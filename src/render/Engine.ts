@@ -28,7 +28,8 @@ export interface EngineOptions {
 
 /**
  * Renderer, resize, frame loop, dt, visibility and fps cap. Knows nothing about the DOM UI:
- * it owns its canvas and listens only to window resize and document visibility.
+ * it owns its canvas and listens only to window resize, device pixel ratio changes and
+ * document visibility.
  */
 export class Engine {
   readonly renderer: WebGLRenderer;
@@ -50,6 +51,8 @@ export class Engine {
   private isPaused = false;
   private speedTarget = 0;
   private frameCount = 0;
+  /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
+  private dprQuery: MediaQueryList | null = null;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -75,6 +78,7 @@ export class Engine {
     if (this.started) return;
     this.started = true;
     window.addEventListener('resize', this.onResize);
+    this.watchPixelRatio();
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.sync();
   }
@@ -113,6 +117,7 @@ export class Engine {
     this.stopLoop();
     this.clock.stop();
     window.removeEventListener('resize', this.onResize);
+    this.unwatchPixelRatio();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.started = false;
     this.timer?.dispose();
@@ -128,6 +133,22 @@ export class Engine {
     this.renderer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Moving to a monitor with another pixel ratio does not always fire `resize`, so also
+   * watch a resolution query for the current ratio, re-armed with each new ratio.
+   */
+  private watchPixelRatio(): void {
+    this.unwatchPixelRatio();
+    if (typeof window.matchMedia !== 'function') return;
+    this.dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    this.dprQuery.addEventListener('change', this.onPixelRatioChange);
+  }
+
+  private unwatchPixelRatio(): void {
+    this.dprQuery?.removeEventListener('change', this.onPixelRatioChange);
+    this.dprQuery = null;
   }
 
   /** Run the loop exactly when started, visible and not paused. */
@@ -166,6 +187,11 @@ export class Engine {
     this.resize();
     // While stopped nothing redraws, so draw the resized frame now (without advancing time).
     if (this.rafId === 0) this.draw(0);
+  };
+
+  private readonly onPixelRatioChange = (): void => {
+    this.watchPixelRatio();
+    this.onResize();
   };
 
   private readonly onVisibilityChange = (): void => {

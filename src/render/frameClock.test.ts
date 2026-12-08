@@ -84,6 +84,26 @@ describe('FrameClock', () => {
     results.forEach((r, i) => expect(r === SKIP, `refresh ${i}`).toBe(i % 2 === 1));
   });
 
+  it.each([119.88, 119.99])(
+    'never draws two refreshes in a row on a slightly slow 120 Hz display (%f Hz, jittered)',
+    (hz) => {
+      // Ten minutes: without re-anchoring on slightly-late frames, the drawn refreshes drift
+      // later than their slots until a skipped one lands inside the early tolerance.
+      const results = run(newClock(), hz, Math.round(hz * 600), jitterSequence(0.5));
+      for (let i = 1; i < results.length; i++) {
+        expect(results[i - 1] !== SKIP && results[i] !== SKIP, `refreshes ${i - 1} and ${i}`).toBe(
+          false,
+        );
+      }
+      expect(drawn(results)).toBeGreaterThanOrEqual(Math.floor(results.length / 2));
+    },
+  );
+
+  it('draws every refresh on a 59.94 Hz display', () => {
+    const results = run(newClock(), 59.94, Math.round(59.94 * 600), jitterSequence(0.5));
+    expect(results).not.toContain(SKIP);
+  });
+
   it.each([75, 90, 144, 165, 240])('averages at most 60 fps at %i Hz', (hz) => {
     const seconds = 60;
     const frames = drawn(run(newClock(), hz, hz * seconds));

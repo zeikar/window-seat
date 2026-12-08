@@ -54,6 +54,25 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
   expect(errors).toEqual([]);
 });
 
+test.describe('on a 3x display', () => {
+  test.use({ deviceScaleFactor: 3 });
+
+  test('the pixel ratio is capped at 2', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto('./');
+    const canvas = page.locator('#app canvas');
+    await expect(canvas).toBeVisible();
+
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBe(3);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.pixelRatio)).toBe(2);
+
+    const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
+    expect(buffer).toEqual({ w: Math.floor(viewport.w * 2), h: Math.floor(viewport.h * 2) });
+    expect(errors).toEqual([]);
+  });
+});
+
 test('the GPU timer overlay appears with ?gpu', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('./?gpu');

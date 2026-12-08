@@ -6,8 +6,10 @@
  * The fps cap keeps a grid of frame slots `1000 / fpsCap` ms apart. A refresh is drawn when
  * it reaches the next slot (minus a small tolerance for timestamp jitter), and the slot then
  * advances by one interval. Because slots advance by a fixed step, the average rate never
- * exceeds the cap on any display (120 Hz draws every other refresh, 144 Hz averages 60),
- * and a 60 Hz display whose timestamps arrive slightly early never drops a frame.
+ * exceeds the cap on any display (120 Hz draws every other refresh, 144 Hz averages 60).
+ * A drawn frame close to its slot re-anchors the grid on itself, so a 60 Hz display whose
+ * timestamps arrive slightly early never drops a frame, and a slightly slow 120 Hz display
+ * (119.88 Hz) never draws two refreshes in a row.
  */
 
 /** Returned by {@link FrameClock.tick} for a refresh that should not be drawn. */
@@ -20,7 +22,7 @@ export interface FrameClockOptions {
   readonly maxDt: number;
   /** How early (ms) a refresh may arrive before its slot and still be drawn. */
   readonly earlyToleranceMs: number;
-  /** A frame drawn at most this many ms early re-anchors the slot grid on it. */
+  /** A frame drawn within this many ms of its slot (early or late) re-anchors the slot grid on it. */
   readonly resyncMs: number;
 }
 
@@ -70,9 +72,11 @@ export class FrameClock {
 
     const elapsed = now - this.last;
     this.last = now;
-    if (early > 0 && early <= this.resyncMs) {
-      // Barely early: re-anchor the grid here so a display slightly faster than the cap
-      // never drifts into a dropped frame.
+    if (early >= -this.resyncMs && early <= this.resyncMs) {
+      // Close to the slot: re-anchor the grid here, so a display slightly faster than the cap
+      // never drifts into a dropped frame, and one slightly slower than a multiple of the cap
+      // (a 119.88 Hz "120 Hz" panel) never drifts until a skipped refresh lands inside the
+      // early tolerance and is drawn back to back.
       this.next = now + this.intervalMs;
     } else {
       this.next += this.intervalMs;

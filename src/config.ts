@@ -21,8 +21,9 @@ export const FPS_CAP = 60;
  */
 export const FRAME_EARLY_TOLERANCE_MS = 4;
 /**
- * A frame drawn at most this many ms early re-anchors the frame slots on it, so a display
- * running slightly faster than the cap does not drift into a dropped frame.
+ * A frame drawn within this many ms of its slot (early or late) re-anchors the frame slots
+ * on it, so a display running slightly faster than the cap does not drift into a dropped
+ * frame, and one slightly slower than twice the cap does not drift into back-to-back draws.
  */
 export const FRAME_RESYNC_MS = 1;
 
