@@ -3,7 +3,6 @@ import {
   CAMERA_FAR_M,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
-  CLEAR_COLOR,
   DPR_CAP,
   FPS_CAP,
   FRAME_EARLY_TOLERANCE_MS,
@@ -12,6 +11,7 @@ import {
   GPU_TIMER_WINDOW,
   MAX_DT_S,
 } from '../config';
+import { CLEAR_COLOR } from '../palette';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 

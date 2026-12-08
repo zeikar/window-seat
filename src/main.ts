@@ -1,17 +1,28 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
 import { installDebugHandle } from './debug';
+import { ACTIVE_PALETTE } from './palette';
+import { getBakedTextures } from './render/bake';
 import { Engine } from './render/Engine';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
+import { Sky } from './render/Sky';
+import { createLook } from './render/toon';
 
 // Bootstrap: wires the engine to the page.
 
 const container = document.getElementById('app');
 if (!container) throw new Error('#app container missing');
 
+// The look and the baked textures are made once, here, and shared by every material.
+const look = createLook(ACTIVE_PALETTE);
+const textures = getBakedTextures();
+const sky = new Sky(look, textures);
+
 const engine = new Engine({
   container,
   measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
+  update: (dt) => sky.update(dt, engine.camera),
 });
+engine.scene.add(sky.object);
 engine.start();
 
 if (engine.timer) showGpuOverlay(engine.timer);
@@ -19,7 +30,7 @@ if (engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine);
+  installDebugHandle(engine, sky);
 }
 
 function formatStats(stats: FrameTimeStats): string {
