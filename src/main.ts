@@ -30,7 +30,7 @@ if (engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky);
+  installDebugHandle(engine, sky, look, textures);
 }
 
 function formatStats(stats: FrameTimeStats): string {

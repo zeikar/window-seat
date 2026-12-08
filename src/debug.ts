@@ -1,7 +1,23 @@
-import { Frustum, Matrix4 } from 'three';
-import { bakeCount } from './render/bake';
+import {
+  BoxGeometry,
+  Frustum,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  PerspectiveCamera,
+  Scene,
+  SphereGeometry,
+  Vector3,
+  WebGLRenderTarget,
+} from 'three';
+import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
+import { bakeCount, type BakedTextures } from './render/bake';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
+import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
+
+type Pixel = [number, number, number, number];
 
 /**
  * Read-only state exposed to end-to-end tests. Installed only by the `e2e` build mode
@@ -27,7 +43,13 @@ export interface DebugHandle {
    * Draw a frame now and read back the pixel at a fraction of the canvas width and height
    * (from the top left), as sRGB bytes `[r, g, b, a]`.
    */
-  readPixel(x: number, y: number): [number, number, number, number];
+  readPixel(x: number, y: number): Pixel;
+  /**
+   * Render a toon-shaded, outlined sphere (plus an instanced, outlined box, so every shader
+   * variant compiles) off screen, side-on to the sun, and read back a texel on its lit side and
+   * one on its shadow side (and a corner of the background), as linear bytes.
+   */
+  probeToon(): { lit: Pixel; shadow: Pixel; background: Pixel };
 }
 
 export const DEBUG_HANDLE_KEY = '__windowSeat';
@@ -38,7 +60,7 @@ declare global {
   }
 }
 
-export function installDebugHandle(engine: Engine, sky: Sky): void {
+export function installDebugHandle(engine: Engine, sky: Sky, look: Look, textures: BakedTextures): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -70,7 +92,10 @@ export function installDebugHandle(engine: Engine, sky: Sky): void {
     get bakes() {
       return bakeCount();
     },
-    readPixel(x: number, y: number): [number, number, number, number] {
+    probeToon() {
+      return probeToon(engine, look, textures);
+    },
+    readPixel(x: number, y: number): Pixel {
       const { renderer, scene, camera } = engine;
       renderer.render(scene, camera);
       const gl = renderer.getContext();
@@ -86,4 +111,60 @@ export function installDebugHandle(engine: Engine, sky: Sky): void {
     writable: false,
     configurable: false,
   });
+}
+
+function probeToon(
+  engine: Engine,
+  look: Look,
+  textures: BakedTextures,
+): { lit: Pixel; shadow: Pixel; background: Pixel } {
+  const size = 64;
+  const scene = new Scene();
+  const sphere = new Mesh(
+    new SphereGeometry(1, 64, 32),
+    createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
+  );
+  const outlineMaterial = createOutlineMaterial(look, ALBEDO.woodGrain[3]);
+  const boxes = new InstancedMesh(new BoxGeometry(0.2, 0.2, 0.2), createToonMaterial(look), 2);
+  const behind = new Group();
+  behind.position.set(0, 0, -4);
+  behind.add(boxes, createOutline(boxes, outlineMaterial));
+  scene.add(sphere, createOutline(sphere, outlineMaterial), behind);
+
+  // Look at the sphere side-on to the sun, so the terminator crosses the middle of the view.
+  const sun = look.uniforms.uSunDir.value;
+  const side = new Vector3(0, 1, 0).cross(sun).normalize();
+  const camera = new PerspectiveCamera(30, 1, 0.1, 100);
+  camera.position.copy(side).multiplyScalar(6);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+
+  // Screen points 0.6 of the radius from the centre, towards and away from the sun: N·L ≈ ±0.6.
+  const at = (sign: number): [number, number] => {
+    const p = sun.clone().projectOnPlane(side).normalize().multiplyScalar(0.6 * sign).project(camera);
+    return [Math.floor(((p.x + 1) / 2) * size), Math.floor(((p.y + 1) / 2) * size)];
+  };
+
+  const target = new WebGLRenderTarget(size, size);
+  const { renderer } = engine;
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  const read = ([x, y]: [number, number]): Pixel => {
+    const out = new Uint8Array(4);
+    renderer.readRenderTargetPixels(target, x, y, 1, 1, out);
+    return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
+  };
+  const result = { lit: read(at(1)), shadow: read(at(-1)), background: read([0, 0]) };
+  renderer.setRenderTarget(previous);
+
+  target.dispose();
+  scene.traverse((object) => {
+    if (object instanceof Mesh) {
+      object.geometry.dispose();
+      (object.material as { dispose(): void }).dispose();
+    }
+  });
+  return result;
 }

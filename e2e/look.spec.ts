@@ -54,6 +54,17 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     `top edge: ${JSON.stringify(top)}`,
   ).toBe(true);
 
+  // The toon material on the GPU: a sphere side-on to the sun shades warm on its lit side and
+  // blue-violet (not grey, not black) on its shadow side.
+  const probe = await page.evaluate(() => window.__windowSeat!.probeToon());
+  const [lr, , lb] = probe.lit;
+  const [sr, , sb] = probe.shadow;
+  expect(probe.lit, 'the probe drew the sphere').not.toEqual(probe.background);
+  expect(probe.shadow, 'the probe drew the sphere').not.toEqual(probe.background);
+  expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((lb / Math.max(lr, 1)) * 1.3);
+  expect(Math.max(sr, sb), JSON.stringify(probe)).toBeGreaterThan(8);
+  expect(lr + lb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
+
   const screenshot = await page.screenshot({
     fullPage: true,
     path: testInfo.outputPath('golden-hour-sky.png'),
