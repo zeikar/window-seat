@@ -1,23 +1,59 @@
-import { Scene, PerspectiveCamera, WebGLRenderer } from 'three';
+import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
 import { installDebugHandle } from './debug';
+import { Engine } from './render/Engine';
+import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 
-// Minimal bootstrap: a full-viewport canvas with a WebGL2 renderer.
-// The engine (frame loop, dt, fps cap) replaces this in a later issue.
+// Bootstrap: wires the engine to the page.
 
 const container = document.getElementById('app');
 if (!container) throw new Error('#app container missing');
 
-const renderer = new WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-container.appendChild(renderer.domElement);
+const engine = new Engine({
+  container,
+  measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
+});
+engine.start();
 
-const scene = new Scene();
-const camera = new PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 5000);
-renderer.render(scene, camera);
+if (engine.timer) showGpuOverlay(engine.timer);
 
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(renderer.getContext() instanceof WebGL2RenderingContext);
+  installDebugHandle(engine);
+}
+
+function formatStats(stats: FrameTimeStats): string {
+  const label = stats.source === 'gpu' ? 'GPU' : 'CPU est.';
+  if (stats.samples === 0) return `${label} frame: waiting for samples`;
+  return (
+    `${label} frame ${stats.current.toFixed(2)} ms` +
+    ` · avg ${stats.average.toFixed(2)} · worst ${stats.worst.toFixed(2)}` +
+    ` (last ${stats.samples})`
+  );
+}
+
+/** A small text overlay with the frame times, refreshed outside the render loop. */
+function showGpuOverlay(timer: GpuTimer): void {
+  const overlay = document.createElement('div');
+  overlay.id = 'gpu-timer';
+  // System colours only: the palette is the one place real colours live.
+  overlay.style.cssText = [
+    'position: fixed',
+    'top: 8px',
+    'left: 8px',
+    'z-index: 10',
+    'padding: 4px 8px',
+    'font: 12px/1.4 ui-monospace, monospace',
+    'color-scheme: dark',
+    'background: Canvas',
+    'color: CanvasText',
+    'opacity: 0.8',
+    'pointer-events: none',
+    'white-space: pre',
+  ].join(';');
+  overlay.textContent = formatStats(timer.stats());
+  document.body.appendChild(overlay);
+  window.setInterval(() => {
+    overlay.textContent = formatStats(timer.stats());
+  }, GPU_OVERLAY_REFRESH_MS);
 }
