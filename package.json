@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "check:base": "node scripts/check-base-paths.ts"
   },
   "dependencies": {
     "three": "^0.187.0"
