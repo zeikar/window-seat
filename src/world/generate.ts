@@ -29,7 +29,7 @@ import {
   WIRE_ATTACH_HEIGHTS,
   WIRE_SAG_RATIO,
 } from '../config';
-import { createRandom, fractalNoise1D, hash, hash01, valueNoise1D } from '../sim/random';
+import { assertSeed, createRandom, fractalNoise1D, hash, hash01, valueNoise1D } from '../sim/random';
 import { trackCentreline } from './track';
 
 /*
@@ -168,6 +168,13 @@ const SALT_CLOUD = 0x6001;
 
 /** Embankment slope noise wavelength (m). */
 const EMBANKMENT_WAVELENGTH = 150;
+
+/**
+ * Largest chunk index magnitude `generateChunk` accepts. Within ±2^40 chunks (±2.2e14 m) every
+ * derived position stays an exact float64 well under 2^53: chunk starts and lengths, pole and
+ * fence-post indices and their nominal positions, so per-chunk loops step and terminate.
+ */
+export const MAX_CHUNK_INDEX = 2 ** 40;
 
 export function chunkStart(index: number): number {
   return index * CHUNK_LENGTH;
@@ -318,11 +325,14 @@ function generateClouds(seed: number, index: number, length: number): Cloud[] {
 
 /**
  * The description of chunk `index` of the line for `seed`. Pure: the same inputs give a
- * deep-equal result whatever else has been generated before.
+ * deep-equal result whatever else has been generated before. `seed` must be a uint32 integer
+ * and `index` an integer within ±MAX_CHUNK_INDEX; anything else throws a RangeError.
  */
 export function generateChunk(seed: number, index: number): ChunkDescription {
-  if (!Number.isSafeInteger(index)) throw new RangeError(`chunk index must be an integer: ${index}`);
-  const s = seed >>> 0;
+  const s = assertSeed(seed);
+  if (!Number.isInteger(index) || Math.abs(index) > MAX_CHUNK_INDEX) {
+    throw new RangeError(`chunk index must be an integer in [-${MAX_CHUNK_INDEX}, ${MAX_CHUNK_INDEX}]: ${index}`);
+  }
   const start = chunkStart(index);
   const end = chunkStart(index + 1);
   const length = end - start;

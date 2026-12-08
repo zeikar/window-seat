@@ -15,6 +15,7 @@ import {
   type ChunkDescription,
   chunkStart,
   generateChunk,
+  MAX_CHUNK_INDEX,
   poleJitter,
   polePosition,
   ridgeHeight,
@@ -84,6 +85,27 @@ describe('generateChunk', () => {
 
   it('rejects non-integer chunk indices', () => {
     expect(() => generateChunk(1, 0.5)).toThrow(RangeError);
+    expect(() => generateChunk(1, Number.NaN)).toThrow(RangeError);
+  });
+
+  it('accepts indices up to ±MAX_CHUNK_INDEX and rejects anything beyond', () => {
+    for (const index of [MAX_CHUNK_INDEX, -MAX_CHUNK_INDEX]) {
+      const chunk = generateChunk(1, index);
+      expect(chunk.start).toBe(index * CHUNK_LENGTH);
+      expect(chunk.length).toBe(CHUNK_LENGTH);
+      expect(chunk.near.poles.length).toBeGreaterThan(0);
+    }
+    for (const index of [MAX_CHUNK_INDEX + 1, -MAX_CHUNK_INDEX - 1, 1.1e14, Number.MAX_SAFE_INTEGER, Infinity]) {
+      expect(() => generateChunk(1, index)).toThrow(RangeError);
+    }
+  });
+
+  it('rejects seeds that are not uint32 integers instead of coercing them', () => {
+    for (const seed of [Number.NaN, 0.5, -1, 2 ** 32, 2 ** 32 + 1, Infinity]) {
+      expect(() => generateChunk(seed, 0)).toThrow(RangeError);
+    }
+    expect(generateChunk(0, 0).seed).toBe(0);
+    expect(generateChunk(0xffffffff, 0).seed).toBe(0xffffffff);
   });
 });
 

@@ -1,5 +1,71 @@
 import { describe, expect, it } from 'vitest';
-import { createRandom, fractalNoise1D, hash, hash01, valueNoise1D } from './random';
+import {
+  assertSeed,
+  createRandom,
+  fractalNoise1D,
+  hash,
+  hash01,
+  isSeed,
+  MAX_SEED,
+  seedFromString,
+  valueNoise1D,
+} from './random';
+
+const BAD_SEEDS = [Number.NaN, 0.5, -1, 2 ** 32, 2 ** 32 + 1, Infinity, -Infinity];
+
+describe('seed validation', () => {
+  it('accepts uint32 integers and rejects everything else', () => {
+    for (const seed of [0, 1, 12345, MAX_SEED]) {
+      expect(isSeed(seed)).toBe(true);
+      expect(assertSeed(seed)).toBe(seed);
+    }
+    for (const seed of BAD_SEEDS) {
+      expect(isSeed(seed)).toBe(false);
+      expect(() => assertSeed(seed)).toThrow(RangeError);
+    }
+  });
+
+  it('makes hash, hash01 and createRandom throw instead of coercing a bad seed', () => {
+    for (const seed of BAD_SEEDS) {
+      expect(() => hash(seed, 0)).toThrow(RangeError);
+      expect(() => hash01(seed, 0)).toThrow(RangeError);
+      expect(() => createRandom(seed)).toThrow(RangeError);
+    }
+  });
+});
+
+describe('seedFromString', () => {
+  it('maps canonical decimal uint32 strings to their value', () => {
+    expect(seedFromString('0')).toBe(0);
+    expect(seedFromString('12345')).toBe(12345);
+    expect(seedFromString('4294967295')).toBe(MAX_SEED);
+  });
+
+  it('hashes every other string to a valid seed, deterministically', () => {
+    for (const s of ['', 'hello', '007', ' 12', '12 ', '-1', '+5', '1e3', '1.5', '4294967296', '99999999999', '夏の窓']) {
+      const seed = seedFromString(s);
+      expect(isSeed(seed)).toBe(true);
+      expect(seedFromString(s)).toBe(seed);
+    }
+    // Non-canonical spellings of a number do not collapse onto it.
+    expect(seedFromString('007')).not.toBe(7);
+    expect(seedFromString('4294967296')).not.toBe(0);
+  });
+
+  it('gives distinct seeds for distinct strings in a sample', () => {
+    const sample = [
+      ...Array.from({ length: 2000 }, (_, i) => `seed-${i}`),
+      ...Array.from({ length: 500 }, (_, i) => `ride ${String.fromCharCode(97 + (i % 26))}${i}`),
+      'a',
+      'b',
+      'ab',
+      'ba',
+      'window-seat',
+    ];
+    const seeds = new Set(sample.map(seedFromString));
+    expect(seeds.size).toBe(sample.length);
+  });
+});
 
 describe('hash', () => {
   it('is a deterministic uint32 of (seed, index, salt)', () => {
