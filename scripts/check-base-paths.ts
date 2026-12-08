@@ -14,7 +14,7 @@
  *
  * Run with `node scripts/check-base-paths.ts [distDir]` (Node 22.18+ strips the types itself).
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -165,7 +165,8 @@ function main(argv: readonly string[]): number {
   return 0;
 }
 
+// Compare real paths: import.meta.url is resolved through symlinks, argv[1] is as typed.
 const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (entry !== undefined && import.meta.url === pathToFileURL(realpathSync(resolve(entry))).href) {
   process.exitCode = main(process.argv.slice(2));
 }
