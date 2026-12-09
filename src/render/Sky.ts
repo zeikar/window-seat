@@ -21,21 +21,27 @@ import {
   SKY_CLOUD_SPAN_MIN_DEG,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
   SKY_RADIUS_M,
+  SUN_LIMB_DARKENING,
 } from '../config';
 import type { Palette } from '../palette';
 import { createRandom } from '../sim/random';
+import { atmosphereUniforms } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+import { SKY_COLOR_GLSL } from './worldMaterials';
 
-// The painted sky: a gradient dome with the sun's glow, and large cumulus billboards from the
-// baked cloud shapes, far away and swaying very slowly. Both follow the camera, so the sky
-// stays at infinity.
+// The sky: a dome showing the physical atmosphere (atmosphere/: its sky-view table, graded by
+// the palette's art direction) with a limb-darkened sun disc in HDR, and large cumulus
+// billboards from the baked cloud shapes, far away and swaying very slowly. Both follow the
+// camera, so the sky stays at infinity.
 
 const DOME_VERTEX = /* glsl */ `
 varying vec3 vDir;
 
 void main() {
-  vDir = position;
+  // The view direction, unit at the vertices: across a facet it is within a percent of unit,
+  // which the sky's lookup allows (it normalises the azimuth itself), so no pixel normalises it.
+  vDir = position * ${(1 / SKY_RADIUS_M).toExponential(8)};
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   // Depth pinned just short of the far plane, as for the clouds: the dome is drawn after the
   // opaque scene, and only where nothing else is.
@@ -45,47 +51,34 @@ void main() {
 
 const DOME_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform sampler2D uDither;
+${SKY_COLOR_GLSL}
+uniform vec3 uSunDiscRadiance;
+uniform float uSunDiscCos;
 varying vec3 vDir;
 
 void main() {
-  vec3 d = normalize(vDir);
-  float cosSun = dot(d, uSunDir);
-  vec2 flatDir = d.xz / max(length(d.xz), 1e-4);
-  vec2 flatSun = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
-  // 1 facing the sun's azimuth, 0 facing away.
-  float sunward = dot(flatDir, flatSun) * 0.5 + 0.5;
-  sunward *= sunward;
+  // The graded sky (below the horizon, the painted ground haze), read from the sky-view table.
+  vec3 color = skyColor(vDir);
 
-  // The gradient is mixed in gamma space, as a painter would blend it, then back to linear.
-  // The warm band reaches higher on the sun's side.
-  vec3 horizon = sqrt(mix(uHorizonAway, uHorizon, sunward));
-  float e = max(d.y, 0.0);
-  float low = mix(0.07, 0.12, sunward);
-  vec3 color = mix(horizon, sqrt(uSkyLow), smoothstep(0.0, low, e));
-  color = mix(color, sqrt(uSkyUpper), smoothstep(low * 0.8, 0.26, e));
-  color = mix(color, sqrt(uSkyTop), smoothstep(0.18, 0.6, e));
-
-  // Below the horizon: distant land under haze, until terrain covers it.
-  float below = max(-d.y, 0.0);
-  vec3 haze = mix(sqrt(uHorizonAway), sqrt(uGroundHaze), 0.35);
-  vec3 ground = mix(haze, sqrt(uGroundHaze), smoothstep(0.0, 0.25, below));
-  color = mix(color, ground, smoothstep(0.0, 0.004, below));
-  color *= color;
-
-  // The sun: a wide warm glow, a tighter bright halo and a soft-edged disc.
-  float s = max(cosSun, 0.0);
-  float glow = 0.45 * pow(s, 6.0) + 0.55 * pow(s, 80.0);
-  color = mix(color, uSunGlow, clamp(glow, 0.0, 1.0));
-  color = mix(color, uSunDisc, smoothstep(0.99955, 0.99975, cosSun));
+  // The sun's disc in HDR, limb-darkened (cooler and dimmer towards its edge), with a soft rim.
+  // Found from the interpolated direction with a margin, then measured on the unit one.
+  if (dot(vDir, uSunDir) > uSunDiscCos - 0.01) {
+    float cosSun = dot(normalize(vDir), uSunDir);
+    float x = sqrt(max(1.0 - cosSun, 0.0) / (1.0 - uSunDiscCos));
+    vec3 limb = pow(vec3(sqrt(max(1.0 - x * x, 0.0))), vec3(${SUN_LIMB_DARKENING.join(', ')}));
+    color = mix(color, uSunDiscRadiance * limb, 1.0 - smoothstep(0.85, 1.0, x));
+  }
 
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #ifdef OUTPUT_DITHER
     // Dither in output space, so the gradient does not band in 8 bits. Drawn straight to the
-    // canvas only: on the HDR path the final pass dithers the whole frame instead.
-    float n = texture2D(uDither, gl_FragCoord.xy / 64.0).r;
+    // canvas only: on the HDR path the final pass dithers the whole frame instead. Interleaved
+    // gradient noise (Jimenez 2014) rather than the baked pattern: on SwiftShader a second
+    // texture fetch on every sky pixel costs about 5% of the dome, and Low's sky must cost no
+    // more than the painted dome's did.
+    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     gl_FragColor.rgb += (n - 0.5) / 255.0;
   #endif
 }
@@ -216,7 +209,10 @@ export interface SkyOptions {
   readonly seed?: number;
 }
 
-/** The painted sky dome and its clouds; add {@link Sky.object} to the scene. */
+/**
+ * The sky dome and its clouds; add {@link Sky.object} to the scene. The dome reads the
+ * atmosphere's uniforms from the look (atmosphere/luts.ts): make the Atmosphere first.
+ */
 export class Sky {
   readonly object = new Group();
   readonly dome: Mesh;
@@ -229,9 +225,10 @@ export class Sky {
   constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
     this.object.name = 'sky';
 
+    atmosphereUniforms(look);
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
-      uniforms: { ...look.uniforms, uDither: { value: textures.dither } },
+      uniforms: { ...look.uniforms },
       vertexShader: DOME_VERTEX,
       fragmentShader: DOME_FRAGMENT,
       side: BackSide,
@@ -241,7 +238,7 @@ export class Sky {
     this.dome = new Mesh(new SphereGeometry(SKY_RADIUS_M, 48, 32), domeMaterial);
     this.dome.name = 'sky-dome';
     // Drawn after every opaque surface (render order 0), so the depth test skips the dome's
-    // costly per-pixel gradient wherever the interior (or later the land) already covers it:
+    // per-pixel sky lookup wherever the interior (or later the land) already covers it:
     // most of the screen. Its pinned depth keeps it behind them all.
     this.dome.renderOrder = 1;
     this.dome.frustumCulled = false;

@@ -46,12 +46,17 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
 
-  // Just above the horizon (below every cloud's base): warm, saturated amber / peach / rose.
-  for (const x of [0.2, 0.5, 0.8]) {
-    const pixel = await sample(x, horizonY - 0.01);
-    expect(pixel[0], `horizon at ${x}: ${pixel}`).toBeGreaterThan(pixel[2]);
-    expect(chroma(pixel), `horizon at ${x}: ${pixel}`).toBeGreaterThan(40);
-  }
+  // Just above the horizon (below every cloud's base): warm, saturated amber / peach / rose,
+  // frame right (towards the sun) included. The physical sky (#52) keeps it: its art direction
+  // pulls the hue to the palette's horizon colours.
+  const expectWarmHorizon = async (where: string): Promise<void> => {
+    for (const x of [0.2, 0.5, 0.8]) {
+      const pixel = await sample(x, horizonY - 0.01);
+      expect(pixel[0], `${where}, horizon at ${x}: ${pixel}`).toBeGreaterThan(pixel[2]);
+      expect(chroma(pixel), `${where}, horizon at ${x}: ${pixel}`).toBeGreaterThan(40);
+    }
+  };
+  await expectWarmHorizon('the palette’s sun');
   // Higher up, in the top of the big window (the high sky is above it, behind the luggage
   // rack and ads): the palette's cool tones, the blue-violet of the upper sky and the
   // lavender of the cloud undersides, somewhere across it.
@@ -65,18 +70,36 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // screen from the eye, 35–65° up, out of the window and turned either way along the line. It
   // is the palette's clear blue-violet everywhere (its skyUpper and skyTop, hue about 227–236),
   // not the warm low sky and not grey.
-  for (const yaw of [0, -60, 60]) {
-    const upper = await page.evaluate((y) => window.__windowSeat!.probeSky(50, y), yaw);
-    expect(upper).toHaveLength(16);
-    for (const p of upper) {
-      const where = `sky 50° up, yaw ${yaw}: ${p}`;
-      expect(p[2], where).toBeGreaterThan(p[0] + 40);
-      expect(p[2], where).toBeGreaterThan(p[1] + 30);
-      expect(hue(p), where).toBeGreaterThan(215);
-      expect(hue(p), where).toBeLessThan(255);
-      expect(chroma(p), where).toBeGreaterThan(60);
+  const expectBlueVioletUpperSky = async (where: string): Promise<void> => {
+    for (const yaw of [0, -60, 60]) {
+      const upper = await page.evaluate((y) => window.__windowSeat!.probeSky(50, y), yaw);
+      expect(upper).toHaveLength(16);
+      for (const p of upper) {
+        const at = `${where}, sky 50° up, yaw ${yaw}: ${p}`;
+        expect(p[2], at).toBeGreaterThan(p[0] + 40);
+        expect(p[2], at).toBeGreaterThan(p[1] + 30);
+        expect(hue(p), at).toBeGreaterThan(215);
+        expect(hue(p), at).toBeLessThan(255);
+        expect(chroma(p), at).toBeGreaterThan(60);
+      }
     }
-  }
+  };
+  await expectBlueVioletUpperSky('the palette’s sun');
+
+  // And with the sun where PLAN §6 puts it (azimuth 60°, elevation 12°: off frame right, where
+  // #50 moves the palette's), through the debug hooks: the same warm horizon and blue-violet
+  // upper sky, the yaw-60 probe now straight above the sun.
+  const palette = await page.evaluate(() => window.__windowSeat!.atmosphere);
+  await page.evaluate(() => {
+    window.__windowSeat!.setSunAzimuth(60);
+    window.__windowSeat!.setSunElevation(12);
+  });
+  await expectWarmHorizon('the sun at 60°/12°');
+  await expectBlueVioletUpperSky('the sun at 60°/12°');
+  await page.evaluate(([az, el]) => {
+    window.__windowSeat!.setSunAzimuth(az);
+    window.__windowSeat!.setSunElevation(el);
+  }, [palette.sunAzimuthDeg, palette.sunElevationDeg] as const);
 
   // The surface material on the GPU: a sphere side-on to the sun shades warm on its lit side and
   // blue-violet (not grey, not black) on its shadow side. Where the sun's mirror highlight falls
