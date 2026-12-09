@@ -26,6 +26,9 @@ import type { Palette } from '../palette';
 import { createRandom } from '../sim/random';
 import type { BakedTextures } from './bake';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+import { HIFI } from './hifi/flag';
+import { createHifiCloudMaterial, createHifiSkyMaterial } from './hifi/materials';
+import { HIFI_CLOUDS_GLSL } from './hifi/shaderlib';
 
 // The painted sky: a gradient dome with the sun's glow, and large cumulus billboards from the
 // baked cloud shapes, far away and swaying very slowly. Both follow the camera, so the sky
@@ -224,7 +227,7 @@ export class Sky {
   constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
     this.object.name = 'sky';
 
-    const domeMaterial = new ShaderMaterial({
+    const domeMaterial = HIFI ? createHifiSkyMaterial(HIFI_CLOUDS_GLSL, false) : new ShaderMaterial({
       name: 'sky-dome',
       uniforms: { ...look.uniforms, uDither: { value: textures.dither } },
       vertexShader: DOME_VERTEX,
@@ -275,6 +278,7 @@ export class Sky {
 }
 
 function cloudMaterial(look: Look, map: Texture, mirror: boolean): ShaderMaterial {
+  if (HIFI) return createHifiCloudMaterial(map, mirror);
   return new ShaderMaterial({
     name: 'sky-cloud',
     uniforms: { ...look.uniforms, uMap: { value: map }, uMirror: { value: mirror ? 1 : 0 } },

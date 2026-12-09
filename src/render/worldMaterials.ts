@@ -2,6 +2,8 @@ import { Color, ShaderMaterial, type Texture } from 'three';
 import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+import { HIFI } from './hifi/flag';
+import { createHifiGroundMaterial, createHifiRidgeMaterial } from './hifi/materials';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies and fields
 // (paddy water mirrors the painted sky), and the far ridges' flat, layered silhouettes. Both
@@ -135,6 +137,7 @@ void main() {
  * with `aLocal` the position within the strip and `aSize` its size (m), for the levees.
  */
 export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
+  if (HIFI) return createHifiGroundMaterial(water, grass) as unknown as ShaderMaterial;
   return new ShaderMaterial({
     name: 'ground',
     uniforms: {
@@ -229,6 +232,7 @@ void main() {
  * depth below the crest (m), pale and flat, with no outline.
  */
 export function createRidgeMaterial(look: Look): ShaderMaterial {
+  if (HIFI) return createHifiRidgeMaterial();
   return new ShaderMaterial({
     name: 'ridge',
     uniforms: {

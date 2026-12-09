@@ -495,11 +495,11 @@ export class Carriage {
     });
 
     const tints = { color: NEUTRAL_ALBEDO, vertexColors: true, ...lit };
-    this.panels = new Mesh(panelGeometry(), createToonMaterial(look, tints));
+    this.panels = new Mesh(panelGeometry(), createToonMaterial(look, { ...tints, surface: 'panel' }));
     this.panels.name = 'carriage-panels';
     this.seat = new Mesh(seatGeometry(), createToonMaterial(look, { ...tints, map: textures.moquette }));
     this.seat.name = 'carriage-seat';
-    this.stainless = new Mesh(stainlessGeometry(), createToonMaterial(look, tints));
+    this.stainless = new Mesh(stainlessGeometry(), createToonMaterial(look, { ...tints, surface: 'stainless' }));
     this.stainless.name = 'carriage-stainless';
     this.posters = new Mesh(
       posterGeometry(),
@@ -508,7 +508,7 @@ export class Carriage {
     this.posters.name = 'carriage-posters';
     this.straps = new InstancedMesh(
       strapGeometry(),
-      createToonMaterial(look, { color: CARRIAGE.strap, ...lit }),
+      createToonMaterial(look, { color: CARRIAGE.strap, ...lit, surface: 'strap' }),
       STRAPS.count,
     );
     this.straps.name = 'carriage-straps';

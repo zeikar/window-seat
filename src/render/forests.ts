@@ -7,6 +7,8 @@ import type { ChunkDescription } from '../world/generate';
 import { kawaraBandV, type KawaraBand } from './bake';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { createToonMaterial } from './toon';
+import { HIFI } from './hifi/flag';
+import { fbm } from './hifi/textures';
 import { CoverGround, placeInstance, refreshInstances } from './villages';
 
 /*
@@ -34,7 +36,30 @@ const LUMP_RINGS = 4;
 
 /** A crown lump of radius `r`, mapped onto the broadleaf band. */
 function lump(r: number): BufferGeometry {
+  if (HIFI) return intoBand(billowy(new SphereGeometry(r, 18, 12), r), 'broadleaf', 1);
   return intoBand(new SphereGeometry(r, LUMP_SEGMENTS, LUMP_RINGS), 'broadleaf', 1);
+}
+
+let lumpSeed = 0;
+/** SPIKE (hifi): a smoother lump with a billowy, cauliflower surface (noise along the normal). */
+function billowy(g: BufferGeometry, r: number): BufferGeometry {
+  const pos = g.getAttribute('position') as BufferAttribute;
+  const seed = lumpSeed++ * 0.37;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const l = Math.hypot(x, y, z) || 1;
+    const u = Math.atan2(z, x) / (Math.PI * 2) + 0.5;
+    const v = Math.acos(y / l) / Math.PI;
+    // Seam-safe: the noise tiles in u.
+    const n = fbm(u + seed, v, 6, 3, 3) - 0.5;
+    const k = 1 + n * 0.45;
+    pos.setXYZ(i, x * k, y * k, z * k);
+  }
+  g.computeVertexNormals();
+  void r;
+  return g;
 }
 
 /** Map a primitive's uvs into an atlas band (v across the band, u repeated `repeat` times). */
@@ -61,10 +86,10 @@ export function treeGeometry(kind: TreeKind): BufferGeometry {
     const trunk = intoBand(new CylinderGeometry(0.22, 0.32, h * 0.32, 6, 1, true), 'bark', 1);
     trunk.translate(0, h * 0.16, 0);
     const lowerHeight = h * 0.56;
-    const lower = intoBand(new ConeGeometry(crown, lowerHeight, 9, 1), 'cedar', 3);
+    const lower = intoBand(new ConeGeometry(crown, lowerHeight, HIFI ? 24 : 9, HIFI ? 4 : 1), 'cedar', 3);
     lower.translate(0, h * 0.17 + lowerHeight / 2, 0);
     const upperHeight = h * 0.55;
-    const upper = intoBand(new ConeGeometry(crown * 0.72, upperHeight, 9, 1), 'cedar', 2);
+    const upper = intoBand(new ConeGeometry(crown * 0.72, upperHeight, HIFI ? 24 : 9, HIFI ? 4 : 1), 'cedar', 2);
     upper.translate(0, h - upperHeight / 2, 0);
     return merged([trunk, lower, upper]);
   }

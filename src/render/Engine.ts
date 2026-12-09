@@ -15,6 +15,7 @@ import { CLEAR_COLOR } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
+import { HIFI } from './hifi/flag';
 
 /**
  * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
@@ -61,6 +62,9 @@ export class Engine {
    */
   readonly ride: Ride;
 
+  /** SPIKE: the hifi look's renderer (post chain), when on. */
+  pipeline: { render(): void; setSize(width: number, height: number, pixelRatio: number): void } | null = null;
+
   private readonly clock = new FrameClock({
     fpsCap: FPS_CAP,
     maxDt: MAX_DT_S,
@@ -83,7 +87,8 @@ export class Engine {
     this.swayAmount = clampSway(options.sway ?? 1);
     this.isFrozen = options.frozen ?? false;
 
-    this.renderer = new WebGLRenderer({ antialias: true });
+    // SPIKE: the hifi look antialiases in its own post chain.
+    this.renderer = new WebGLRenderer({ antialias: !HIFI });
     this.renderer.setClearColor(CLEAR_COLOR);
     options.container.appendChild(this.renderer.domElement);
     this.webgl2 = this.renderer.getContext() instanceof WebGL2RenderingContext;
@@ -218,6 +223,12 @@ export class Engine {
     this.renderer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.pipeline?.setSize(width, height, this.renderer.getPixelRatio());
+  }
+
+  /** SPIKE: resize the pipeline after installing it. */
+  resizeNow(): void {
+    this.resize();
   }
 
   /**
@@ -258,7 +269,9 @@ export class Engine {
     this.timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.info?.reset();
+    if (this.pipeline) this.pipeline.render();
+    else this.renderer.render(this.scene, this.camera);
     this.timer?.end();
     this.frameCount++;
   }

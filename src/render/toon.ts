@@ -26,6 +26,8 @@ import {
   SHADOW_LIFT,
 } from '../config';
 import { NEUTRAL_ALBEDO, type Palette, type RampStop } from '../palette';
+import { HIFI } from './hifi/flag';
+import { createHifiToonMaterial, hifiOutlineWidthScale, type HifiSurface } from './hifi/materials';
 
 // The cel material family: one shared 3-band ramp, coloured shadows, aerial perspective, and
 // inverted-hull outlines. Palettes, not lights, drive the look: no Three.js lights are used.
@@ -314,6 +316,8 @@ export interface ToonOptions {
    * colours), so differently coloured parts can share one mesh and one draw call.
    */
   readonly vertexColors?: boolean;
+  /** SPIKE: what the surface is, for the hifi look's maps and BRDF parameters. */
+  readonly surface?: HifiSurface;
 }
 
 /** The colours of a light, as uniforms that materials lit by it share. */
@@ -335,6 +339,8 @@ export function createLightColors(lit: number, shadowTint: number, ambient: numb
 
 /** A cel-shaded material. Its look uniforms are the shared objects, so a palette change reaches it. */
 export function createToonMaterial(look: Look, options: ToonOptions = {}): ShaderMaterial {
+  // SPIKE: the hifi look swaps in its NPR-PBR material (used only as a Material by callers).
+  if (HIFI) return createHifiToonMaterial(look, options) as unknown as ShaderMaterial;
   const material = new ShaderMaterial({
     name: 'toon',
     uniforms: {
@@ -450,7 +456,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
       ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },
-      uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_M },
+      uOutlineWidth: { value: (options.width ?? OUTLINE_WIDTH_M) * (HIFI ? hifiOutlineWidthScale() : 1) },
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
     },

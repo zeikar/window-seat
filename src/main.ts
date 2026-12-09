@@ -15,6 +15,11 @@ import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
 import { nextStop } from './world/line';
+import { HIFI, VIEW, hifiOn } from './render/hifi/flag';
+import { createTrainShadowCaster } from './render/hifi/trainShadow';
+import { setHifiTextures } from './render/hifi/materials';
+import { createHifiPipeline, enableShadows, prepareHifi } from './render/hifi/pipeline';
+import { HIFI_UNIFORMS } from './render/hifi/shaderlib';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
 
@@ -24,6 +29,11 @@ if (!container) throw new Error('#app container missing');
 // The look and the baked textures are made once, here, and shared by every material.
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
+// SPIKE: the hifi look needs its chunk patches and derived maps before any material is made.
+if (HIFI) {
+  prepareHifi();
+  setHifiTextures(textures);
+}
 const sky = new Sky(look, textures);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
@@ -54,12 +64,53 @@ const engine = new Engine({
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
     world.update(engine.ride.distance, dt);
+    HIFI_UNIFORMS.uHTime.value += dt;
   },
 });
 const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 world.prime(engine.ride.distance);
+if (HIFI) {
+  engine.pipeline = createHifiPipeline(engine.renderer, engine.scene, engine.camera);
+  engine.resizeNow();
+  enableShadows(engine.scene, true);
+  carriage.object.traverse((o) => {
+    o.castShadow = false;
+  });
+  if (hifiOn('trainShadow')) {
+    const caster = createTrainShadowCaster();
+    caster.traverse((o) => o.layers.set(1));
+    carriage.object.add(caster);
+  }
+  // The mirror (paddy reflections) sees neither the ground nor the carriage.
+  carriage.object.traverse((o) => {
+    if ((o as { isCamera?: boolean }).isCamera) return;
+    if (o.name !== 'hifi-train-shadow' && o.parent?.name !== 'hifi-train-shadow') o.layers.set(2);
+  });
+  engine.scene.traverse((o) => {
+    if (/^(paddies|embankment|far-plain|crossing-road|.*-ground)$/.test(o.name)) o.layers.set(2);
+  });
+}
+// SPIKE: frame-cost probes for the spike's measurements (draw calls per whole frame, all passes).
+(window as unknown as { __spike: unknown }).__spike = {
+  renderer: engine.renderer,
+  scene: engine.scene,
+  info() {
+    const i = engine.renderer.info;
+    return { calls: i.render.calls, triangles: i.render.triangles, programs: i.programs?.length ?? 0, geometries: i.memory.geometries, textures: i.memory.textures };
+  },
+};
+engine.renderer.info.autoReset = false;
+// SPIKE: `?view=sky` hides the carriage and looks up and along the line (both looks).
+if (VIEW === 'sky') {
+  carriage.interior.visible = false;
+  carriage.glass.visible = false;
+  engine.camera.clearViewOffset();
+  engine.camera.rotation.set(0.2, 0.55, 0, 'YXZ');
+  engine.camera.fov = 62;
+  engine.camera.updateProjectionMatrix();
+}
 engine.start();
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards.

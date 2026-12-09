@@ -315,12 +315,13 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
       signal: signalGeometry(),
       arm: armGeometry(),
       lens,
-      material: createToonMaterial(look, { vertexColors: true }),
+      material: createToonMaterial(look, { vertexColors: true, surface: 'paint' }),
       outline: createOutlineMaterial(look, CROSSING.stripeYellow),
       // A lit lamp shows its own red, whatever the sun: lit by a white light of its own from
       // straight ahead of its lens, so its face shades to its colour. No glow. (The same
       // shader as the unlit lamp, so lighting it compiles nothing new mid-ride.)
       lampLit: createToonMaterial(look, {
+        surface: 'lamp',
         color: CROSSING.lampLit,
         light: new Vector3(0, 0, 1),
         lightColors: createLightColors(CROSSING.lampLight, CROSSING.lampLight, CROSSING.lampShade),
@@ -431,8 +432,8 @@ class RoadLayer implements FeatureLayer<ChunkDescription> {
 export const crossingRoads: LayerKind<ChunkDescription> = {
   name: 'crossing-roads',
   setup({ look }): LayerFactory<ChunkDescription> {
-    const asphalt = createToonMaterial(look, { color: CROSSING.asphalt });
-    const paintMaterial = createToonMaterial(look, { color: CROSSING.roadLine });
+    const asphalt = createToonMaterial(look, { color: CROSSING.asphalt, surface: 'asphalt' });
+    const paintMaterial = createToonMaterial(look, { color: CROSSING.roadLine, surface: 'paint' });
     const kit: RoadKit = {
       road: roadGeometry(CROSSING_ROAD_INNER, CROSSING_ROAD_OUTER_M, 0),
       line: roadGeometry(EMBANKMENT_CREST_HALF_WIDTH, CROSSING_EDGE_LINE_OUTER_M, 0.012),
