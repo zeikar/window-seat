@@ -10,6 +10,7 @@ import {
 } from '../src/config';
 import type { SimulatedState } from '../src/debug';
 import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 // The line's layout through the debug handle: features and biomes for the test seed, found
 // without hard-coded distances; a frozen view at a crossing; and the first five minutes of the
@@ -93,8 +94,10 @@ test('frozen at a crossing, the view draws and no near pole stands on the road',
 test('from load, the first five minutes pass a crossing, a tunnel and a village and stop at a station, the window on the platform', async ({
   page,
 }, testInfo) => {
-  test.setTimeout(180_000);
   const errors = collectErrors(page);
+  // States and distances only (the screenshots are for people): draw small, so the frames
+  // drawn between the legs stay cheap on SwiftShader.
+  await page.setViewportSize(SMALL_VIEWPORT);
   // Seed 7 also reaches the coast within the five minutes, after the stop.
   await page.goto('./?seed=7&freeze=0');
   await ready(page);

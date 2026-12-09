@@ -1,0 +1,98 @@
+import { expect, type Page } from '@playwright/test';
+import type { QualityPreset } from '../src/render/quality';
+import {
+  budgetOverruns,
+  EXPECTED_RENDER_TARGETS,
+  RENDER_BUDGETS,
+  REFERENCE_VIEWS,
+  referenceQuery,
+  type RenderMeasure,
+  type ReferenceViewName,
+} from './budgets';
+import { RENDER_WAIT } from './timing';
+
+// The reference views (e2e/budgets.ts) in the browser, for the screenshot, preset and budget
+// tests: open one at a preset, check its render budget, and check that frozen frames are
+// pixel-identical. Every check draws at 640×360, so they stay cheap on SwiftShader.
+
+/** The size the screenshot, preset and budget tests draw at. */
+export const SMALL_VIEWPORT = { width: 640, height: 360 } as const;
+
+/** The six reference views, in REFERENCE_VIEWS' order. */
+export const VIEW_NAMES = Object.keys(REFERENCE_VIEWS) as ReferenceViewName[];
+
+/**
+ * Collect page errors, console errors, and WebGL and shader messages (three.js reports shader
+ * compile and link failures, and the browser WebGL errors, on the console). The driver's
+ * performance notes (a read-back stalls the GPU) are not problems.
+ */
+export function watchProblems(page: Page): string[] {
+  const problems: string[] = [];
+  page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    const text = msg.text();
+    if (/GL Driver Message \(OpenGL, Performance/.test(text)) return;
+    if (msg.type() === 'error' || /webgl|shader|program info log|three\./i.test(text)) problems.push(`${msg.type()}: ${text}`);
+  });
+  return problems;
+}
+
+/** Wait until the loop has drawn `count` more frames. */
+export async function waitFrames(page: Page, count: number): Promise<void> {
+  const frames = await page.evaluate(() => window.__windowSeat!.frames);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames), RENDER_WAIT).toBeGreaterThan(frames + count - 1);
+}
+
+/**
+ * Open a reference view, frozen, at a preset (`?quality=`; without one, the e2e build's default,
+ * Low), and wait until it has settled: a few frames drawn, and the station-name face loaded and
+ * painted onto the boards (the repaint happens in the next update, the upload in the next draw).
+ */
+export async function openView(page: Page, view: ReferenceViewName, preset?: QualityPreset): Promise<void> {
+  await page.goto(`./?${referenceQuery(view)}${preset ? `&quality=${preset}` : ''}`);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await expect
+    .poll(() => page.evaluate(() => document.fonts.check('700 32px "Window Seat Station"', '駅')), RENDER_WAIT)
+    .toBe(true);
+  await waitFrames(page, 3);
+}
+
+/**
+ * The counts of one whole frame drawn now: draw calls and triangles over every pass, the live
+ * programs and textures, and the render targets the frame drew into.
+ */
+export function frameCounts(page: Page): Promise<RenderMeasure> {
+  return page.evaluate(() => {
+    const h = window.__windowSeat!;
+    h.readPixel(0.5, 0.5);
+    const { calls, triangles, programs, textures, renderTargets } = h.renderInfo;
+    return { calls, triangles, programs, textures, renderTargets };
+  });
+}
+
+/**
+ * The preset is in force, and a frame of the view is within its render budget, drawing into
+ * exactly the render targets the preset has now. Returns the counts.
+ */
+export async function expectWithinBudget(page: Page, preset: QualityPreset, view: ReferenceViewName): Promise<RenderMeasure> {
+  expect(await page.evaluate(() => window.__windowSeat!.quality.preset)).toBe(preset);
+  const counts = await frameCounts(page);
+  const where = `${preset} at ${view}: ${JSON.stringify(counts)}`;
+  expect(budgetOverruns(counts, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+  expect(counts.renderTargets, where).toBe(EXPECTED_RENDER_TARGETS[preset]);
+  return counts;
+}
+
+/**
+ * Frozen, consecutive frames are pixel-identical: a frame drawn now, the loop's next frames
+ * (each running every update with dt = 0), and a frame drawn after them hash alike, byte for
+ * byte. Anything that moves without the engine's dt (wind, waves, grain on the wall clock)
+ * fails it.
+ */
+export async function expectFrozenFramesIdentical(page: Page, where: string): Promise<void> {
+  const digest = () => page.evaluate(() => window.__windowSeat!.frameDigest());
+  const first = await digest();
+  await waitFrames(page, 2);
+  const second = await digest();
+  expect(second, `${where}: two frozen frames differ`).toEqual(first);
+}

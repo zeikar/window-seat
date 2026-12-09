@@ -1,0 +1,73 @@
+name: E2E tools
+
+# Dispatch-only tools for the e2e suite, kept apart from CI so a dispatch never runs (or turns
+# red) the required `test` check on the dispatched commit, nor the four e2e shards:
+# - `baselines`: regenerate the screenshot baselines on CI's runner image and upload them as the
+#   screenshot-baselines artifact, for a pull request to commit (docs/VERIFICATION.md,
+#   "Screenshot baselines");
+# - `timing`: measure frame times at Low over the reference views and write p10/p50/p90 to the
+#   job summary (e2e/frame-times.trend.ts). Never gating: shared runners are too noisy.
+#
+# Dispatch it on a branch: `gh workflow run e2e-tools.yml --ref <branch> -f baselines=true`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      baselines:
+        description: Regenerate the screenshot baselines on this runner image and upload them as the screenshot-baselines artifact
+        type: boolean
+        default: false
+      timing:
+        description: Measure frame times at Low over the reference views and write p10/p50/p90 to the job summary
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One dispatch per branch at a time; a second waits for the first rather than cancelling it.
+concurrency:
+  group: e2e-tools-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The screenshot tests write every baseline that is missing or no longer matches, and the
+  # whole e2e/__screenshots__/ folder is uploaded.
+  baselines:
+    if: ${{ inputs.baselines }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/screens.spec.ts --update-snapshots=changed
+      - name: Upload the baselines
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-baselines
+          path: e2e/__screenshots__/
+          retention-days: 14
+
+  # The frame-time trend at Low, written to the job summary.
+  timing:
+    if: ${{ inputs.timing }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WS_TIMING: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=timing
