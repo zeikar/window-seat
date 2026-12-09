@@ -531,7 +531,10 @@ export const CROSSING_DECK_DEPTH_M = 0.2;
 /** White edge lines along both sides of the road, in from its edges: width and inset (m). */
 export const CROSSING_EDGE_LINE_M = 0.15;
 export const CROSSING_EDGE_LINE_INSET_M = 0.3;
-/** The edge lines run from the fence line to this far out (m); further out they would be under a pixel wide. */
+/**
+ * The edge lines run from the embankment's crest, down the ramp, to this far out (m); further
+ * out they would be under a pixel wide.
+ */
 export const CROSSING_EDGE_LINE_OUTER_M = 50;
 /** The signal post: lateral, distance beyond the road's edge along the line, height and radius (m). */
 export const CROSSING_POST_LATERAL = 12;

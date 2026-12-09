@@ -35,6 +35,7 @@ import {
   CROSSING_POST_RADIUS,
   CROSSING_RAMP_RUN_M,
   CROSSING_ROAD_OUTER_M,
+  CROSSING_ROAD_WIDTH_M,
   CROSSING_SIGN_ANGLE_DEG,
   CROSSING_SIGN_HEIGHT,
   CROSSING_SIGN_LENGTH,
@@ -75,8 +76,12 @@ import { createLightColors, createOutline, createOutlineMaterial, createToonMate
  *   chunk draws the part of the road inside it.
  */
 
-/** Most crossings with a road in one chunk: the shortest spacing of crossings, plus one cut at each end. */
-export const MAX_CROSSINGS = Math.ceil(CHUNK_LENGTH / (2 * CROSSING_HALF_EXTENT + FEATURE_SPACING_M)) + 2;
+/**
+ * Most crossings with a road in one chunk: their road centres lie within half a road of the
+ * chunk, and two crossings' centres are at least a crossing's extent plus FEATURE_SPACING_M
+ * apart (world/line.ts).
+ */
+export const MAX_CROSSINGS = Math.ceil((CHUNK_LENGTH + CROSSING_ROAD_WIDTH_M) / (2 * CROSSING_HALF_EXTENT + FEATURE_SPACING_M));
 
 const UP_RAD = (CROSSING_ARM_UP_DEG * Math.PI) / 180;
 

@@ -160,8 +160,12 @@ describe('World', () => {
         expect(Math.abs(slot.group.position.x)).toBeLessThan(10_000);
       }
       let instances = 0;
+      // Geometry shared by many meshes (a layer's pooled assemblies) is checked once.
+      const seen = new Set<unknown>();
       world.object.traverse((o) => {
         if (!(o instanceof Mesh)) return;
+        if (!(o instanceof InstancedMesh) && seen.has(o.geometry)) return;
+        seen.add(o.geometry);
         const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
         for (const value of array) expect(Math.abs(value)).toBeLessThan(FAR_CHUNK_LENGTH + 3000);
         // Instance translations are chunk-local too: within a chunk, or a wire's reach past it.

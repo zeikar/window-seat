@@ -32,8 +32,13 @@ async function ready(page: Page): Promise<void> {
 const isLit = ([r, g, b]: Pixel): boolean => r > 200 && g < 90 && b < 90;
 /** An unlit lamp: a dark red lens, far dimmer than a lit one. */
 const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
-/** The barrier's stripes: yellow (in shade, a deep yellow) or black (in shade, a dark blue-black). */
-const isStripe = ([r, g, b]: Pixel): boolean => (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || Math.max(r, g, b) < 100;
+/**
+ * The barrier's stripes: yellow (in shade, a deep yellow, about (164, 135, 70)) or black (in
+ * shade, a dark blue-black, about (53, 53, 80); the asphalt behind is a lighter grey-violet,
+ * about (111, 98, 111)).
+ */
+const isStripe = ([r, g, b]: Pixel): boolean =>
+  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 90 && b >= r);
 
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
@@ -46,11 +51,11 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   const signal = crossingSignal(crossing.roadStart, crossing.roadEnd);
 
   // Freeze with the signal post a little right of the middle: half a period of riding on (at
-  // the frozen ride's speed) carries it a little left of the middle, still in the window, and
-  // the train is passing the crossing all the while.
+  // the ride's speed, which holds: no station is near) carries it a little left of the middle,
+  // still in the window, and the train is passing the crossing all the while.
   const speed = await page.evaluate(() => window.__windowSeat!.speed);
-  const halfPeriod = (CROSSING_BLINK_PERIOD_S / 2) * speed;
-  const at = signal.postX - halfPeriod * 0.8;
+  const halfPeriod = CROSSING_BLINK_PERIOD_S / 2;
+  const at = signal.postX - halfPeriod * speed * 0.8;
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
 
@@ -60,13 +65,14 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
       ([points]) => points.map(([x, h, l]) => window.__windowSeat!.screenPoint(x, h, l)),
       [CROSSING_LAMP_OFFSETS.map((dx) => [signal.postX + dx, CROSSING_LAMP_HEIGHT, signal.postLateral - 0.05] as const)] as const,
     );
-  const arm = () =>
+  /** Points along the lowered arm, `above` metres over its middle. */
+  const arm = (above = 0) =>
     page.evaluate(
       ([points]) => points.map(([x, h, l]) => window.__windowSeat!.screenPoint(x, h, l)),
       [
         Array.from({ length: 9 }, (_, i) => [
           signal.pivotX - CROSSING_ARM_LENGTH * (0.1 + 0.1 * i),
-          CROSSING_BARRIER_PIVOT_HEIGHT,
+          CROSSING_BARRIER_PIVOT_HEIGHT + above,
           signal.armLateral - CROSSING_ARM_RADIUS * 0.5,
         ] as const),
       ] as const,
@@ -74,12 +80,19 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   const read = (points: { x: number; y: number }[]) =>
     page.evaluate((p) => window.__windowSeat!.readPixels(p.map((q) => [q.x, q.y] as const)), points) as Promise<Pixel[]>;
 
+  const shown = (points: { x: number; y: number; hidden: boolean }[]) =>
+    points.filter((p) => !p.hidden && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1);
   const expectBarrierDown = async (): Promise<void> => {
-    const points = (await arm()).filter((p) => !p.hidden && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1);
+    const points = shown(await arm());
     expect(points.length).toBeGreaterThanOrEqual(5);
     const pixels = await read(points);
     const stripes = pixels.filter(isStripe).length;
     expect(stripes, JSON.stringify(pixels)).toBeGreaterThanOrEqual(Math.ceil(points.length * 0.8));
+    // Just above the arm is the road and the fields, not stripes: what the arm would cross if it were up.
+    const over = shown(await arm(CROSSING_ARM_RADIUS + 0.25));
+    expect(over.length).toBeGreaterThanOrEqual(5);
+    const background = await read(over);
+    expect(background.filter(isStripe), JSON.stringify(background)).toEqual([]);
   };
 
   const before = await lamps();
@@ -91,8 +104,11 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-crossing-lamps.png') });
   await testInfo.attach('seed-7-crossing-lamps', { body: shot, contentType: 'image/png' });
 
-  // Half a period on, the other lamp is lit; still frozen, it holds.
-  await page.evaluate((m) => window.__windowSeat!.fastForward(m, m), halfPeriod);
+  // Half a period of ride on (stepped at 60 Hz, independent of the browser's frame rate), the
+  // other lamp is lit; still frozen, it holds.
+  const steps = await page.evaluate((t) => window.__windowSeat!.simulate(t, 1 / 60), halfPeriod);
+  expect(steps.map((s) => s.state)).toEqual(['RUNNING']);
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + halfPeriod * speed, 3);
   const after = await lamps();
   for (const p of after) expect(p.hidden, JSON.stringify(after)).toBe(false);
   expect(after[0]!.x).toBeLessThan(before[0]!.x);

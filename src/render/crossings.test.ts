@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
+  CHUNK_LENGTH,
+  CROSSING_ROAD_WIDTH_M,
+  FEATURE_SPACING_M,
   CROSSING_ARM_UP_DEG,
   CROSSING_ARM_RADIUS,
   CROSSING_BARRIER_PIVOT_HEIGHT,
@@ -14,7 +17,7 @@ import {
 import { GOLDEN_HOUR } from '../palette';
 import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../world/crossings';
 import { generateChunk } from '../world/generate';
-import { nextFeature, type CrossingFeature } from '../world/line';
+import { CROSSING_HALF_EXTENT, featuresIn, nextFeature, type CrossingFeature } from '../world/line';
 import { getBakedTextures } from './bake';
 import { Carriage } from './Carriage';
 import { crossingRoads, crossingSignals, MAX_CROSSINGS } from './crossings';
@@ -79,9 +82,24 @@ describe('crossing layers', () => {
   it('are registered once each, the signals in the near band and the roads in the middle band', () => {
     expect(NEAR_LAYERS.filter((k) => k === crossingSignals)).toHaveLength(1);
     expect(MIDDLE_LAYERS.filter((k) => k === crossingRoads)).toHaveLength(1);
-    for (const seed of [1, 7, 2024]) {
-      for (let index = -5; index < 300; index++) expect(generateChunk(seed, index).near.crossings.length).toBeLessThanOrEqual(MAX_CROSSINGS);
+  });
+
+  it('sizes the signal pool to the most crossings a chunk can hold', () => {
+    // The bound rests on the schedule's spacing: road centres at least a crossing's extent plus
+    // FEATURE_SPACING_M apart.
+    const spacing = 2 * CROSSING_HALF_EXTENT + FEATURE_SPACING_M;
+    let most = 0;
+    for (let i = 0; i < 40; i++) {
+      const seed = (i * 2654435761 + 3) >>> 0;
+      const roads = featuresIn(seed, 0, 60_000).filter((f): f is CrossingFeature => f.kind === 'crossing');
+      for (let j = 1; j < roads.length; j++) {
+        expect(roads[j]!.roadStart - roads[j - 1]!.roadStart).toBeGreaterThanOrEqual(spacing - 1e-9);
+      }
+      for (let index = -5; index < 300; index++) most = Math.max(most, generateChunk(seed, index).near.crossings.length);
     }
+    expect(most).toBeGreaterThanOrEqual(2);
+    expect(most).toBeLessThanOrEqual(MAX_CROSSINGS);
+    expect(MAX_CROSSINGS).toBe(Math.ceil((CHUNK_LENGTH + CROSSING_ROAD_WIDTH_M) / spacing));
   });
 
   it('shows the lamps, the sign and the lowered barrier through the window, above the bench', () => {
