@@ -138,6 +138,12 @@ export interface DebugHandle {
   /** Show or hide the streamed world (to look at the sky alone). */
   setWorldVisible(visible: boolean): void;
   /**
+   * Show or hide every mesh of the streamed world whose name starts with `prefix` (`houses-`
+   * takes the houses and their outlines), until its slot is next built; returns how many. So a
+   * test can check its probes see the thing they look for, not what stands behind it.
+   */
+  setMeshesVisible(prefix: string, visible: boolean): number;
+  /**
    * Draw a frame now and read it back as `cols` × `rows` block averages of sRGB bytes,
    * `[r, g, b, …]` row by row from the top left.
    */
@@ -341,6 +347,15 @@ export function installDebugHandle(
     },
     setWorldVisible(visible: boolean) {
       world.object.visible = visible;
+    },
+    setMeshesVisible(prefix: string, visible: boolean) {
+      let n = 0;
+      world.object.traverse((o) => {
+        if (!(o instanceof Mesh) || !o.name.startsWith(prefix)) return;
+        o.visible = visible;
+        n++;
+      });
+      return n;
     },
     sampleGrid(cols: number, rows: number): number[] {
       const { renderer, scene, camera } = engine;

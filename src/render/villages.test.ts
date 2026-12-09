@@ -1,0 +1,350 @@
+import {
+  type BufferAttribute,
+  type BufferGeometry,
+  ClampToEdgeWrapping,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  Mesh,
+  type Object3D,
+  RepeatWrapping,
+  type ShaderMaterial,
+  Vector3,
+} from 'three';
+import { describe, expect, it } from 'vitest';
+import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
+import { segmentStretches } from '../world/biomes';
+import { MAX_TREES_PER_KIND, TREE_KINDS } from '../world/forests';
+import { generateChunk } from '../world/generate';
+import { HOUSE_TYPES, MAX_HOUSES_PER_TYPE, MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS } from '../world/villages';
+import {
+  bakeCount,
+  getBakedTextures,
+  KAWARA_ATLAS_HEIGHT,
+  KAWARA_ATLAS_WIDTH,
+  KAWARA_BANDS,
+  KAWARA_COLUMNS,
+  kawaraBandV,
+  paintImages,
+  paintKawara,
+  type Raster,
+} from './bake';
+import type { MiddleSlot } from './ChunkBuilder';
+import { forestLayer, treeGeometry } from './forests';
+import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
+import { createLook } from './toon';
+import { houseGeometry, vendingGeometry, villageLayer } from './villages';
+import { World } from './World';
+
+const look = createLook(ACTIVE_PALETTE);
+const textures = getBakedTextures();
+
+/** Mean sRGB luma of a raster's rows [r0, r1). */
+function luma(r: Raster, r0: number, r1: number): number {
+  let sum = 0;
+  for (let y = r0; y < r1; y++) {
+    for (let x = 0; x < r.width; x++) {
+      const i = (y * r.width + x) * 4;
+      sum += (r.data[i] ?? 0) * 0.3 + (r.data[i + 1] ?? 0) * 0.59 + (r.data[i + 2] ?? 0) * 0.11;
+    }
+  }
+  return sum / ((r1 - r0) * r.width);
+}
+
+/** The first village of a seed past the opening, as a world distance in its core. */
+function villageCore(seed: number): number {
+  const village = segmentStretches(seed, 1).at(-1)!;
+  return (village.start + village.end) / 2;
+}
+
+/** The middle slots holding a chunk, with the layer of a kind. */
+function middleLayers(world: World, name: string): { slot: MiddleSlot; index: number; object: Object3D }[] {
+  const out: { slot: MiddleSlot; index: number; object: Object3D }[] = [];
+  world.middle.slots.forEach((slot, i) => {
+    const index = world.middle.indexAt(i);
+    if (Number.isNaN(index)) return;
+    const layer = slot.layers.find((l) => l.object.name === name);
+    if (layer) out.push({ slot, index, object: layer.object });
+  });
+  return out;
+}
+
+const instanced = (object: Object3D, name: string): InstancedMesh =>
+  object.getObjectByName(name) as InstancedMesh;
+
+describe('the kawara atlas', () => {
+  it('is painted once, at startup, with the other textures, and tiles its bands down the atlas', () => {
+    const before = bakeCount();
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(villageCore(7));
+    for (let d = 0; d < 6000; d += 37) world.update(d);
+    expect(bakeCount()).toBe(before);
+    expect(bakeCount()).toBeLessThanOrEqual(1);
+    expect(getBakedTextures().kawara).toBe(textures.kawara);
+    // Every village and forest mesh samples the one baked atlas.
+    const maps = new Set<unknown>();
+    world.object.traverse((o) => {
+      if (o instanceof InstancedMesh && /^(houses|vending|trees)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
+    });
+    expect([...maps]).toEqual([textures.kawara]);
+    world.dispose();
+    // The bands cover the atlas exactly, in order.
+    const bands = Object.values(KAWARA_BANDS).sort((a, b) => a[0] - b[0]);
+    expect(bands[0]?.[0]).toBe(0);
+    for (let i = 1; i < bands.length; i++) expect(bands[i]?.[0]).toBe(bands[i - 1]?.[1]);
+    expect(bands.at(-1)?.[1]).toBe(KAWARA_ATLAS_HEIGHT);
+    // It repeats across, and is clamped down so no band wraps into another.
+    expect(textures.kawara.wrapS).toBe(RepeatWrapping);
+    expect(textures.kawara.wrapT).toBe(ClampToEdgeWrapping);
+    expect(textures.kawara.image.width).toBe(KAWARA_ATLAS_WIDTH);
+  });
+
+  it('paints dark tiles over light walls, the same for a seed', () => {
+    const a = paintKawara(11);
+    expect(paintKawara(11).data).toEqual(a.data);
+    expect(paintImages(11).kawara.data).toEqual(paintKawara(11 + 29).data);
+    const [roof0, roof1] = KAWARA_BANDS.roof;
+    const [wall0, wall1] = KAWARA_BANDS.wallLower;
+    const [plaster0, plaster1] = KAWARA_BANDS.plaster;
+    expect(luma(a, roof0, roof1)).toBeLessThan(110);
+    expect(luma(a, plaster0, plaster1)).toBeGreaterThan(220);
+    expect(luma(a, wall0, wall1)).toBeGreaterThan(1.6 * luma(a, roof0, roof1));
+    // The roof tiles run on across the atlas's wrap without a seam: the wrap is just another
+    // edge between two tile columns.
+    const column = a.width / KAWARA_COLUMNS;
+    let edges = 0;
+    let across = 0;
+    for (let y = roof0; y < roof1; y++) {
+      for (let k = 1; k <= KAWARA_COLUMNS; k++) {
+        const i = (y * a.width + k * column - 1) * 4;
+        const j = (y * a.width + ((k * column) % a.width)) * 4;
+        const d = Math.abs((a.data[i] ?? 0) - (a.data[j] ?? 0));
+        if (k === KAWARA_COLUMNS) across += d;
+        else edges += d / (KAWARA_COLUMNS - 1);
+      }
+    }
+    expect(across).toBeLessThanOrEqual(edges * 1.5);
+  });
+
+  it('maps every band inside its own rows', () => {
+    for (const band of Object.keys(KAWARA_BANDS) as (keyof typeof KAWARA_BANDS)[]) {
+      const [r0, r1] = KAWARA_BANDS[band];
+      const [v0, v1] = kawaraBandV(band);
+      expect(v0).toBeGreaterThan(1 - r1 / KAWARA_ATLAS_HEIGHT);
+      expect(v1).toBeLessThan(1 - r0 / KAWARA_ATLAS_HEIGHT);
+      expect(v1).toBeGreaterThan(v0);
+    }
+  });
+});
+
+describe('village and forest geometries', () => {
+  it('build each house type with walls, a kawara roof above them and a ridge, its front along +z', () => {
+    for (const type of HOUSE_TYPES) {
+      const g = houseGeometry(type);
+      g.computeBoundingBox();
+      const box = g.boundingBox!;
+      expect(box.min.y).toBeGreaterThanOrEqual(0);
+      expect(box.max.y).toBeGreaterThan(4);
+      // Wider along x (its front) than deep.
+      expect(box.max.x - box.min.x).toBeGreaterThan(box.max.z - box.min.z);
+      const uv = g.getAttribute('uv') as BufferAttribute;
+      const [r0, r1] = kawaraBandV('roof');
+      let roofTop = 0;
+      const pos = g.getAttribute('position') as BufferAttribute;
+      const nor = g.getAttribute('normal') as BufferAttribute;
+      for (let i = 0; i < uv.count; i++) {
+        if (uv.getY(i) >= r0 && uv.getY(i) <= r1 && nor.getY(i) > 0.3) roofTop = Math.max(roofTop, pos.getY(i));
+      }
+      // The tiles reach the top of the house.
+      expect(roofTop).toBeGreaterThan(box.max.y - 0.5);
+      g.dispose();
+    }
+  });
+
+  it('build fictional vending machines and trees on the atlas', () => {
+    for (const kind of VILLAGE_VENDING_KINDS) {
+      const g = vendingGeometry(kind);
+      g.computeBoundingBox();
+      expect(g.boundingBox!.max.y).toBeCloseTo(1.83, 5);
+      g.dispose();
+    }
+    for (const kind of TREE_KINDS) {
+      const g = treeGeometry(kind);
+      g.computeBoundingBox();
+      expect(g.boundingBox!.min.y).toBeGreaterThanOrEqual(-1e-6);
+      g.dispose();
+    }
+    // Their colours are the palette's: two schemes, plain product colours, no brand.
+    expect(VILLAGE.vendingBody).toHaveLength(2);
+    for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, VILLAGE.gravel, FOREST.cedar, FOREST.broadleaf, FOREST.bark]) {
+      const l = list.map((c) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);
+      expect([...l].sort((a, b) => a - b)).toEqual(l);
+    }
+    // Dark tiles, light walls.
+    const lumaOf = (c: number) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11;
+    expect(Math.max(...VILLAGE.kawara.map(lumaOf))).toBeLessThan(Math.min(...VILLAGE.plaster.map(lumaOf)) / 1.5);
+  });
+});
+
+describe('the village and forest layers', () => {
+  it('are registered in the middle band, drawing the village and forest covers themselves', () => {
+    expect(MIDDLE_LAYERS).toContain(villageLayer);
+    expect(MIDDLE_LAYERS).toContain(forestLayer);
+    expect(GROUND_COVER_DRAW.village).toBe('none');
+    expect(GROUND_COVER_DRAW.forest).toBe('none');
+  });
+
+  it('size each pool from the most a chunk holds, one instanced mesh per house type, vending scheme and tree kind', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(villageCore(7));
+    const villages = middleLayers(world, 'villages');
+    const forests = middleLayers(world, 'forests');
+    expect(villages.length).toBe(world.middle.slots.filter((s) => s.group.visible).length);
+    for (const { object } of villages) {
+      for (const t of HOUSE_TYPES) expect(instanced(object, `houses-${t}`).instanceMatrix.count).toBe(MAX_HOUSES_PER_TYPE);
+      for (const k of VILLAGE_VENDING_KINDS) expect(instanced(object, `vending-${k}`).instanceMatrix.count).toBe(MAX_VILLAGE_VENDING_PER_KIND);
+      expect(object.children.filter((o) => o instanceof InstancedMesh && /^houses-[a-z]+$/.test(o.name))).toHaveLength(HOUSE_TYPES.length);
+    }
+    for (const { object } of forests) {
+      for (const k of TREE_KINDS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREES_PER_KIND);
+    }
+    world.dispose();
+  });
+
+  it('build every house, vending machine, tree and cover strip of a chunk where the description puts it', () => {
+    for (const seed of [7, 2024]) {
+      const world = new World(look, textures, { seed });
+      world.prime(villageCore(seed));
+      let houses = 0;
+      let strips = 0;
+      const m = new Matrix4();
+      const at = new Vector3();
+      for (const { index, object } of middleLayers(world, 'villages')) {
+        const chunk = generateChunk(seed, index);
+        for (const t of HOUSE_TYPES) {
+          const list = chunk.middle.houses.filter((h) => h.type === t);
+          const mesh = instanced(object, `houses-${t}`);
+          expect(mesh.count).toBe(list.length);
+          list.forEach((h, i) => {
+            mesh.getMatrixAt(i, m);
+            at.setFromMatrixPosition(m);
+            expect(at.x).toBeCloseTo(h.x, 3);
+            expect(at.z).toBeCloseTo(-h.lateral, 3);
+            houses++;
+          });
+        }
+        for (const k of VILLAGE_VENDING_KINDS) {
+          expect(instanced(object, `vending-${k}`).count).toBe(chunk.middle.vendingMachines.filter((v) => v.kind === k).length);
+        }
+        const ground = object.getObjectByName('village-ground') as Mesh;
+        const n = chunk.middle.groundStrips.filter((s) => s.cover === 'village').length;
+        expect((ground.geometry as BufferGeometry).drawRange.count / 6).toBe(n);
+        strips += n;
+      }
+      for (const { index, object } of middleLayers(world, 'forests')) {
+        const chunk = generateChunk(seed, index);
+        for (const k of TREE_KINDS) expect(instanced(object, `trees-${k}`).count).toBe(chunk.middle.trees.filter((t) => t.kind === k).length);
+        const floor = object.getObjectByName('forest-ground') as Mesh;
+        expect((floor.geometry as BufferGeometry).drawRange.count / 6).toBe(chunk.middle.groundStrips.filter((s) => s.cover === 'forest').length);
+      }
+      expect(houses).toBeGreaterThan(10);
+      expect(strips).toBeGreaterThan(3);
+      world.dispose();
+    }
+  });
+
+  it('upload only the instances a chunk uses, and nothing for a pool it leaves empty', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(villageCore(7));
+    let used = 0;
+    let empty = 0;
+    for (const name of ['villages', 'forests']) {
+      for (const { object } of middleLayers(world, name)) {
+        for (const o of object.children) {
+          if (!(o instanceof InstancedMesh) || (o.material as ShaderMaterial).name === 'toon-outline') continue;
+          const matrices = o.instanceMatrix;
+          if (o.count > 0) {
+            expect(matrices.updateRanges, o.name).toEqual([{ start: 0, count: o.count * 16 }]);
+            used++;
+          } else {
+            // Never flagged: no upload for a pool the chunk leaves empty.
+            expect(matrices.version, o.name).toBe(0);
+            empty++;
+          }
+        }
+      }
+    }
+    expect(used).toBeGreaterThan(3);
+    expect(empty).toBeGreaterThan(0);
+    world.dispose();
+  });
+
+  it('outline every house type and vending scheme with an inverted hull sharing its instances', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(villageCore(7));
+    const { object } = middleLayers(world, 'villages')[0]!;
+    for (const name of [...HOUSE_TYPES.map((t) => `houses-${t}`), ...VILLAGE_VENDING_KINDS.map((k) => `vending-${k}`)]) {
+      const mesh = instanced(object, name);
+      const outline = object.children.find((o) => o !== mesh && o instanceof InstancedMesh && o.geometry === mesh.geometry) as InstancedMesh;
+      expect(outline).toBeDefined();
+      expect(outline.instanceMatrix).toBe(mesh.instanceMatrix);
+      expect((outline.material as ShaderMaterial).name).toBe('toon-outline');
+    }
+    world.dispose();
+  });
+
+  it('recycle their pools: chunk churn through villages and forests adds no geometry, material or mesh', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(0);
+    const collect = () => {
+      const geometries = new Set<BufferGeometry>();
+      const materials = new Set<Material>();
+      let meshes = 0;
+      world.object.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        meshes++;
+        geometries.add(o.geometry);
+        materials.add(o.material as Material);
+      });
+      return { geometries, materials, meshes };
+    };
+    const before = collect();
+    let villageInstances = 0;
+    let treeInstances = 0;
+    for (let d = 0; d < 12_000; d += 9) {
+      world.update(d);
+      if (d % 900 !== 0) continue;
+      for (const { object } of middleLayers(world, 'villages')) for (const t of HOUSE_TYPES) villageInstances += instanced(object, `houses-${t}`).count;
+      for (const { object } of middleLayers(world, 'forests')) for (const k of TREE_KINDS) treeInstances += instanced(object, `trees-${k}`).count;
+    }
+    const after = collect();
+    expect(after.meshes).toBe(before.meshes);
+    expect([...after.geometries]).toEqual([...before.geometries]);
+    expect([...after.materials]).toEqual([...before.materials]);
+    // The ride passed villages and forests on the way.
+    expect(villageInstances).toBeGreaterThan(20);
+    expect(treeInstances).toBeGreaterThan(200);
+    world.dispose();
+  });
+
+  it('have no per-frame work, and keep the shared material ready from the first frame', () => {
+    const world = new World(look, textures, { seed: 7 });
+    // The opening's paddies: no village in view.
+    world.prime(500);
+    for (const slot of world.middle.slots) {
+      for (const layer of slot.layers) expect(layer.update).toBeUndefined();
+    }
+    // There are no houses here, but the first house mesh is still drawn (with no instances),
+    // so the atlas and its shader are ready before the first village.
+    const layers = middleLayers(world, 'villages');
+    expect(layers.length).toBeGreaterThan(0);
+    for (const { object } of layers) {
+      const primer = instanced(object, `houses-${HOUSE_TYPES[0]}`);
+      expect(primer.count).toBe(0);
+      expect(primer.visible).toBe(true);
+      expect(primer.frustumCulled).toBe(false);
+      expect(instanced(object, `houses-${HOUSE_TYPES[1]}`).visible).toBe(false);
+    }
+    world.dispose();
+  });
+});

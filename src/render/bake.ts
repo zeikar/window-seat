@@ -11,7 +11,7 @@ import {
   UnsignedByteType,
 } from 'three';
 import { BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
-import { ALBEDO, POSTER, VENDING } from '../palette';
+import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { createRandom, hash, type Random } from '../sim/random';
 
 // Startup texture painting. Everything here runs once, on the CPU, into small RGBA rasters
@@ -633,6 +633,7 @@ export interface BakedImages {
   readonly posters: Raster;
   readonly clouds: readonly Raster[];
   readonly dither: Raster;
+  readonly kawara: Raster;
 }
 
 /** Paint every image for a seed. Pure: the same seed paints the same bytes. */
@@ -645,6 +646,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     posters: paintPosters(POSTER_SEED),
     clouds: Array.from({ length: cloudShapes }, (_, i) => paintCloud(seed + 100 + i)),
     dither: paintDither(seed + 4),
+    kawara: paintKawara(seed + 29),
   };
 }
 
@@ -660,6 +662,8 @@ export interface BakedTextures {
   readonly clouds: readonly DataTexture[];
   /** Screen-space dither, sampled per pixel by gradients that would otherwise band. */
   readonly dither: DataTexture;
+  /** Kawara roof tiles and the village's and forest's other surfaces, in bands (KAWARA_BANDS). */
+  readonly kawara: DataTexture;
 }
 
 type TextureKind = 'tile' | 'atlas' | 'cloud' | 'dither';
@@ -699,6 +703,7 @@ export function createTextures(images: BakedImages): BakedTextures {
     posters: toTexture(images.posters, 'atlas'),
     clouds: images.clouds.map((c) => toTexture(c, 'cloud')),
     dither: toTexture(images.dither, 'dither'),
+    kawara: kawaraTexture(images.kawara),
   };
 }
 
@@ -792,4 +797,269 @@ let stationTextures: { readonly vendingFront: DataTexture } | null = null;
 export function getStationTextures(): { readonly vendingFront: DataTexture } {
   if (!stationTextures) stationTextures = { vendingFront: toTexture(paintVendingFront(BAKE_SEED + 27), 'atlas') };
   return stationTextures;
+}
+
+// Villages and forests: the kawara atlas (render/villages.ts, render/forests.ts)
+//
+// One atlas holds every painted surface of the village and forest layers, so all their
+// instanced meshes share one material: the kawara roof tiles, the walls under them, the
+// vending machines' fronts (fictional, no brand) and the foliage, in horizontal bands, plus flat
+// swatches. It repeats across (u), so a roof or a wall tiles along its length, and each band is
+// mapped from its own rows in v. Bands of similar colour sit next to each other, so the mip
+// levels that blend neighbouring bands far away change little.
+
+/** Size of the kawara atlas (texels). */
+export const KAWARA_ATLAS_WIDTH = 128;
+export const KAWARA_ATLAS_HEIGHT = 512;
+/** The atlas's bands: first and past-the-last raster row (top row first). */
+export const KAWARA_BANDS = {
+  roof: [0, 128],
+  ridge: [128, 144],
+  soffit: [144, 160],
+  wallLower: [160, 224],
+  wallUpper: [224, 272],
+  plaster: [272, 288],
+  footing: [288, 304],
+  bark: [304, 320],
+  cedar: [320, 360],
+  broadleaf: [360, 400],
+  gravel: [400, 416],
+  vendingDeep: [416, 464],
+  vendingPale: [464, 512],
+} as const satisfies Record<string, readonly [number, number]>;
+export type KawaraBand = keyof typeof KAWARA_BANDS;
+/** Tile courses down the roof band, and the slope it spans (m): about 0.35 m a course. */
+export const KAWARA_COURSES = 16;
+export const KAWARA_SLOPE_M = 5.6;
+/** Tile columns across the atlas, and the eave length the atlas's width spans (m). */
+export const KAWARA_COLUMNS = 8;
+export const KAWARA_EAVE_M = 2.4;
+/** The wall bands: the wall length one window repeats over, and the storey height each spans (m). */
+export const WALL_REPEAT_M = 3.6;
+export const WALL_STOREY_M = 2.9;
+
+/**
+ * The v range of an atlas band (v = 1 at the top row), inset a texel and a half from its edges
+ * so that sampling never reaches the neighbouring band at full resolution.
+ */
+export function kawaraBandV(band: KawaraBand): readonly [number, number] {
+  const [r0, r1] = KAWARA_BANDS[band];
+  return [1 - (r1 - 1.5) / KAWARA_ATLAS_HEIGHT, 1 - (r0 + 1.5) / KAWARA_ATLAS_HEIGHT];
+}
+
+/** Set the texel at (x, y), wrapping x. */
+function put(r: Raster, x: number, y: number, color: Rgb): void {
+  const i = (y * r.width + mod(x, r.width)) * 4;
+  r.data[i] = color[0];
+  r.data[i + 1] = color[1];
+  r.data[i + 2] = color[2];
+}
+
+/** Fill the rectangle [x0, x1) × [y0, y1) of a raster with a colour. */
+function rect(r: Raster, x0: number, y0: number, x1: number, y1: number, color: Rgb): void {
+  for (let y = Math.max(0, y0); y < Math.min(r.height, y1); y++) for (let x = x0; x < x1; x++) put(r, x, y, color);
+}
+
+/** Copy a band painted on its own (wrapping both ways while painted) into the atlas's rows. */
+function copyBand(atlas: Raster, band: KawaraBand, painted: Raster): void {
+  const [r0, r1] = KAWARA_BANDS[band];
+  atlas.data.set(painted.data.subarray(0, (r1 - r0) * atlas.width * 4), r0 * atlas.width * 4);
+}
+
+/** The kawara roof: courses of S-shaped tiles, a shadow under each course's lip, a crest highlight. */
+function paintRoofBand(rng: Random): Raster {
+  const [r0, r1] = KAWARA_BANDS.roof;
+  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const colors = VILLAGE.kawara.map(bytesOf);
+  const course = r.height / KAWARA_COURSES;
+  const column = r.width / KAWARA_COLUMNS;
+  // A little patina: some tiles a shade lighter or darker than their neighbours.
+  const patina: number[] = [];
+  for (let i = 0; i < KAWARA_COURSES * KAWARA_COLUMNS; i++) {
+    const p = rng.next();
+    patina.push(p < 0.12 ? -1 : p > 0.9 ? 1 : 0);
+  }
+  for (let y = 0; y < r.height; y++) {
+    const c = Math.floor(y / course);
+    const yi = y - c * course;
+    for (let x = 0; x < r.width; x++) {
+      const k = Math.floor(x / column);
+      const t = (x - k * column + 0.5) / column;
+      // The S-tile's profile across its width: a rounded crest, then a trough.
+      const b = 0.5 + 0.5 * Math.cos(2 * Math.PI * (t - 0.3));
+      let level = b > 0.9 ? 3 : b > 0.4 ? 2 : b > 0.12 ? 1 : 0;
+      if (level > 0 && level < 3) level += patina[c * KAWARA_COLUMNS + k] ?? 0;
+      // Under the lip of the course above: shadow; the lip itself catches the light.
+      if (yi < 1) level = 0;
+      else if (yi < 2) level = Math.min(level, 1);
+      else if (yi >= course - 1) level = Math.max(level, 2);
+      put(r, x, y, colors[Math.min(Math.max(level, 0), 3)] ?? [0, 0, 0]);
+    }
+  }
+  return r;
+}
+
+/** A window: a light frame, sky-reflecting glass, sliding panes and a glint. */
+function paintWindow(r: Raster, x0: number, y0: number, x1: number, y1: number, panes: number): void {
+  const frame = bytesOf(VILLAGE.windowFrame);
+  const glass = VILLAGE.glass.map(bytesOf);
+  rect(r, x0, y0, x1, y1, frame);
+  const gx0 = x0 + 2;
+  const gx1 = x1 - 2;
+  const gy0 = y0 + 2;
+  const gy1 = y1 - 2;
+  for (let y = gy0; y < gy1; y++) {
+    // The sky's reflection, light above and darker below, in flat steps.
+    const f = (y - gy0) / Math.max(gy1 - gy0, 1);
+    rect(r, gx0, y, gx1, y + 1, (f < 0.3 ? glass[2] : f < 0.65 ? glass[1] : glass[0]) ?? frame);
+  }
+  for (let p = 1; p < panes; p++) {
+    const x = Math.round(gx0 + ((gx1 - gx0) * p) / panes);
+    rect(r, x, gy0, x + 1, gy1, frame);
+  }
+  // A diagonal glint across the glass.
+  stroke(r, gx0 + (gx1 - gx0) * 0.55, gy0 + 1, gx0 + (gx1 - gx0) * 0.4, gy1 - 1, 1, glass[2] ?? frame, 0.6);
+}
+
+/** Plaster: flat, with a few faint smears. */
+function paintPlaster(r: Raster, rng: Random): void {
+  const plaster = VILLAGE.plaster.map(bytesOf);
+  rect(r, 0, 0, r.width, r.height, plaster[1] ?? [0, 0, 0]);
+  for (let i = 0; i < 30; i++) {
+    const x = rng.next() * r.width;
+    const y = rng.next() * r.height;
+    stroke(r, x, y, x + rng.range(4, 12), y + rng.range(-1, 1), rng.range(1, 2.5), plaster[2] ?? [0, 0, 0], 0.35);
+  }
+}
+
+/** A storey of wall: plaster under the eaves' shadow, a window, and (`lower`) boards and footing. */
+function paintWallBand(band: 'wallLower' | 'wallUpper', rng: Random): Raster {
+  const [r0, r1] = KAWARA_BANDS[band];
+  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  paintPlaster(r, rng);
+  const wood = VILLAGE.wood.map(bytesOf);
+  const perM = r.height / WALL_STOREY_M;
+  const row = (heightM: number): number => Math.round(r.height - heightM * perM);
+  const col = (m: number): number => Math.round((m / WALL_REPEAT_M) * r.width);
+  // The shadow of the eaves (or the floor above) along the top.
+  rect(r, 0, 0, r.width, 3, wood[0] ?? [0, 0, 0]);
+  if (band === 'wallLower') {
+    // Dark boards along the foot of the wall, on a concrete footing; a wide sliding window.
+    rect(r, 0, row(0.95), r.width, row(0.3), wood[1] ?? [0, 0, 0]);
+    for (let x = 0; x < r.width; x += 4) rect(r, x, row(0.95), x + 1, row(0.3), wood[0] ?? [0, 0, 0]);
+    rect(r, 0, row(0.95), r.width, row(0.95) + 1, wood[2] ?? [0, 0, 0]);
+    rect(r, 0, row(0.3), r.width, r.height, bytesOf(VILLAGE.footing[1]));
+    paintWindow(r, col(0.62), row(2.25), col(2.98), row(1.05), 4);
+  } else {
+    // A smaller window under the eaves; the pent roof's shadow along the foot.
+    paintWindow(r, col(1.0), row(2.3), col(2.6), row(1.15), 2);
+    rect(r, 0, r.height - 2, r.width, r.height, wood[0] ?? [0, 0, 0]);
+  }
+  return r;
+}
+
+/** Foliage: flat steps of green, then short dabs, darker below and lighter on top. */
+function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
+  const [r0, r1] = KAWARA_BANDS[band];
+  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const colors = FOREST[band].map(bytesOf);
+  fillSteps(r, posterisedNoise(r.width, r.height, 8, 2, 3, rng), colors);
+  const dabs = band === 'cedar' ? 220 : 140;
+  for (let i = 0; i < dabs; i++) {
+    const x = rng.next() * r.width;
+    const y = rng.next() * r.height;
+    const light = rng.next() < 0.45;
+    const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
+    if (band === 'cedar') {
+      // Needle sprays: short strokes drooping outwards.
+      const lean = rng.range(-0.9, 0.9);
+      stroke(r, x, y, x + Math.sin(lean) * 4, y + Math.cos(lean) * 3, rng.range(0.5, 0.9), color, 0.8);
+    } else {
+      // Leaf clumps: round dabs.
+      stroke(r, x, y, x + rng.range(-1.5, 1.5), y + rng.range(-1, 1), rng.range(1.2, 2.4), color, 0.75);
+    }
+  }
+  return r;
+}
+
+/** A vending machine's front, 1 m wide by its height: products behind a window, trim, slot and buttons. */
+function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Raster {
+  const [r0, r1] = KAWARA_BANDS[band];
+  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const scheme = band === 'vendingDeep' ? 0 : 1;
+  const body = bytesOf(VILLAGE.vendingBody[scheme]);
+  const trim = bytesOf(VILLAGE.vendingTrim[scheme]);
+  const panel = bytesOf(VILLAGE.vendingPanel);
+  const products = VILLAGE.vendingProducts.map(bytesOf);
+  rect(r, 0, 0, r.width, r.height, body);
+  // Rows by their share of the machine's height, from the top.
+  const row = (f: number): number => Math.round(f * r.height);
+  // The display window, three shelves of products (no brand: plain colours).
+  rect(r, 10, row(0.06), 118, row(0.49), bytesOf(VILLAGE.vendingWindow));
+  for (const shelf of [0.09, 0.22, 0.35]) {
+    for (let x = 12; x + 8 <= 116; x += 10) {
+      rect(r, x, row(shelf), x + 8, row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
+    }
+    rect(r, 12, row(shelf + 0.09), 116, row(shelf + 0.09) + 1, panel);
+  }
+  // The trim stripe, the buttons and the dispensing slot.
+  rect(r, 0, row(0.52), r.width, row(0.58), trim);
+  rect(r, 84, row(0.61), 118, row(0.8), panel);
+  for (let y = row(0.64); y < row(0.78); y += 3) for (let x = 87; x < 116; x += 6) rect(r, x, y, x + 3, y + 1, trim);
+  rect(r, 14, row(0.83), 80, row(0.92), panel);
+  rect(r, 0, r.height - 2, r.width, r.height, panel);
+  return r;
+}
+
+/** A flat swatch band: one colour, or bark streaks, or gravel speckles. */
+function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'bark' | 'gravel', rng: Random): Raster {
+  const [r0, r1] = KAWARA_BANDS[band];
+  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const color = {
+    ridge: VILLAGE.kawara[0],
+    soffit: VILLAGE.wood[0],
+    plaster: VILLAGE.plaster[2],
+    footing: VILLAGE.footing[0],
+    bark: FOREST.bark[1],
+    gravel: VILLAGE.gravel[1],
+  }[band];
+  rect(r, 0, 0, r.width, r.height, bytesOf(color));
+  if (band === 'gravel') {
+    const specks = VILLAGE.gravel.map(bytesOf);
+    for (let i = 0; i < 260; i++) {
+      const x = rng.next() * r.width;
+      const y = rng.next() * r.height;
+      stroke(r, x, y, x + 0.5, y, rng.range(0.4, 0.8), (rng.next() < 0.5 ? specks[0] : specks[2]) ?? [0, 0, 0], 0.7);
+    }
+  }
+  if (band === 'bark') {
+    const dark = bytesOf(FOREST.bark[0]);
+    for (let i = 0; i < 40; i++) {
+      const x = rng.next() * r.width;
+      stroke(r, x, 0, x + rng.range(-1, 1), r.height, rng.range(0.4, 0.8), dark, 0.7);
+    }
+  }
+  return r;
+}
+
+/**
+ * The kawara atlas (KAWARA_BANDS): roof tiles, walls, swatches, foliage and vending fronts,
+ * KAWARA_ATLAS_WIDTH × KAWARA_ATLAS_HEIGHT. Pure: the same seed paints the same bytes.
+ */
+export function paintKawara(seed: number): Raster {
+  const rng = createRandom(seed);
+  const atlas = createRaster(KAWARA_ATLAS_WIDTH, KAWARA_ATLAS_HEIGHT);
+  copyBand(atlas, 'roof', paintRoofBand(rng));
+  for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'bark', 'gravel'] as const) copyBand(atlas, band, paintSwatch(band, rng));
+  for (const band of ['wallLower', 'wallUpper'] as const) copyBand(atlas, band, paintWallBand(band, rng));
+  for (const band of ['cedar', 'broadleaf'] as const) copyBand(atlas, band, paintFoliageBand(band, rng));
+  for (const band of ['vendingDeep', 'vendingPale'] as const) copyBand(atlas, band, paintVendingBand(band, rng));
+  return atlas;
+}
+
+/** The kawara atlas as a texture: repeating across, clamped down so no band wraps into another. */
+function kawaraTexture(raster: Raster): DataTexture {
+  const texture = toTexture(raster, 'tile');
+  texture.wrapT = ClampToEdgeWrapping;
+  return texture;
 }
