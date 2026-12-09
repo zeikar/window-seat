@@ -99,6 +99,9 @@ test('the pause button toggles once, and Space on the focused button toggles onc
   const errors = collectErrors(page);
   await page.goto('./');
   await started(page);
+  // A rider moves the mouse before clicking: on a slow software renderer the start can take
+  // longer than the auto-hide delay, and a hidden bar takes no click until input shows it.
+  await page.mouse.move(100, 100);
   await page.locator('#pause-button').click();
   expect((await ride(page)).paused).toBe(true);
   // The clicked button keeps focus; Space must not also press it.
