@@ -182,6 +182,31 @@ export function paintPaddyWater(seed: number): Raster {
   return r;
 }
 
+// River valleys and the coast (#30): beach sand and river gravel.
+
+/** Sand and gravel: soft patches of the sand colours, with pebbles and wave-laid streaks. */
+export function paintSand(seed: number): Raster {
+  const rng = createRandom(seed);
+  const colors = ALBEDO.sand.map(bytesOf);
+  const r = createRaster(TILE_SIZE, TILE_SIZE);
+  fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 4, 6, 3, rng), colors.slice(1));
+  // Long faint streaks along u, where the waves left the sand in lines.
+  for (let i = 0; i < 70; i++) {
+    const x = rng.next() * TILE_SIZE;
+    const y = rng.next() * TILE_SIZE;
+    const color = (rng.next() < 0.5 ? colors[3] : colors[1]) ?? [0, 0, 0];
+    stroke(r, x, y, x + rng.range(10, 30), y + rng.range(-1, 1), rng.range(0.5, 0.9), color, 0.45);
+  }
+  // Pebbles: small round dabs, dark and light.
+  for (let i = 0; i < 260; i++) {
+    const x = rng.next() * TILE_SIZE;
+    const y = rng.next() * TILE_SIZE;
+    const color = (rng.next() < 0.6 ? colors[0] : colors[3]) ?? [0, 0, 0];
+    stroke(r, x, y, x + rng.range(-0.6, 0.6), y + rng.range(-0.6, 0.6), rng.range(0.6, 1.3), color, 0.7);
+  }
+  return r;
+}
+
 export function paintWoodGrain(seed: number): Raster {
   const rng = createRandom(seed);
   const colors = ALBEDO.woodGrain.map(bytesOf);
@@ -634,6 +659,7 @@ export interface BakedImages {
   readonly clouds: readonly Raster[];
   readonly dither: Raster;
   readonly kawara: Raster;
+  readonly sand: Raster;
 }
 
 /** Paint every image for a seed. Pure: the same seed paints the same bytes. */
@@ -647,6 +673,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     clouds: Array.from({ length: cloudShapes }, (_, i) => paintCloud(seed + 100 + i)),
     dither: paintDither(seed + 4),
     kawara: paintKawara(seed + 29),
+    sand: paintSand(seed + 6),
   };
 }
 
@@ -664,6 +691,8 @@ export interface BakedTextures {
   readonly dither: DataTexture;
   /** Kawara roof tiles and the village's and forest's other surfaces, in bands (KAWARA_BANDS). */
   readonly kawara: DataTexture;
+  /** Beach sand and river gravel. */
+  readonly sand: DataTexture;
 }
 
 type TextureKind = 'tile' | 'atlas' | 'cloud' | 'dither';
@@ -704,6 +733,7 @@ export function createTextures(images: BakedImages): BakedTextures {
     clouds: images.clouds.map((c) => toTexture(c, 'cloud')),
     dither: toTexture(images.dither, 'dither'),
     kawara: kawaraTexture(images.kawara),
+    sand: toTexture(images.sand, 'tile'),
   };
 }
 

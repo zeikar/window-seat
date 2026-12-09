@@ -301,6 +301,111 @@ export const OPENING_CROSSING_MAX_M = 600;
 export const OPENING_VILLAGE_MAX_M = 800;
 export const OPENING_TUNNEL_MAX_M = 500;
 
+// River valleys and bridges (world/river.ts)
+//
+// Every bridge (world/line.ts) carries the line over a river valley. The rail stays level; the
+// ground drops from each abutment down a valley side to the valley floor, and the river runs
+// across the line in a channel cut into the floor, well inside the bridge, then away from the
+// window out to the far tree line. Near the line the river runs straight under the bridge;
+// further out it meanders, and the valley rises back to the ground datum at the middle band's
+// outer edge, where the far plain takes over.
+
+/** How far the valley floor lies below the ground datum at the line (m), per bridge. */
+export const RIVER_VALLEY_DEPTH_MIN_M = 3.5;
+export const RIVER_VALLEY_DEPTH_MAX_M = 5.5;
+/** Length along the line of each valley side, from an abutment down to the floor (m). */
+export const RIVER_VALLEY_SIDE_M = 10;
+/** Width of the gravel bank either side of the water (m). */
+export const RIVER_GRAVEL_M = 3;
+/** Least floor between a valley side's foot and the gravel bank (m): room for a pier. */
+export const RIVER_BANK_MARGIN_M = 4;
+/** Width range of the water at the line (m), each clipped to what the bridge leaves room for. */
+export const RIVER_WIDTH_MIN_M = 12;
+export const RIVER_WIDTH_MAX_M = 34;
+/** The water surface lies this far below the valley floor (m). */
+export const RIVER_WATER_BELOW_FLOOR_M = 0.6;
+/** Largest meander either side of the channel's line, its wavelength, and how far out it runs straight (m). */
+export const RIVER_MEANDER_M = 9;
+export const RIVER_MEANDER_WAVELENGTH_M = 260;
+export const RIVER_STRAIGHT_M = 40;
+/** The valley rises from its full depth back to the ground datum between these lateral distances (m). */
+export const RIVER_VALLEY_LEVEL_FROM_M = 60;
+export const RIVER_VALLEY_LEVEL_TO_M = 150;
+/** The river runs out to here (m): the far tree line (RIDGE_LAYERS[0]) hides it beyond. */
+export const RIVER_REACH_M = 300;
+/** Where the valley has levelled out, the water lies this far above the far plain (m). */
+export const RIVER_WATER_LIFT_M = 0.08;
+/** The river's painted water drifts downstream at this speed (m/s), and tiles every this many metres. */
+export const RIVER_FLOW_SPEED = 0.35;
+export const RIVER_WATER_TILE_M = 8;
+/**
+ * The bridge, a deck plate girder under the track, heights from the rail top (m). The girder
+ * lies below the gauge's track bed, its top just under the bed's bottom; the walkway and its
+ * railing run along the window side beyond the underframe and the car body.
+ */
+export const BRIDGE_GIRDER_HALF_WIDTH = 1.2;
+export const BRIDGE_GIRDER_TOP = -0.55;
+export const BRIDGE_GIRDER_DEPTH = 1.7;
+export const BRIDGE_WALKWAY_LATERAL_MIN = 1.75;
+export const BRIDGE_WALKWAY_LATERAL_MAX = 2.4;
+export const BRIDGE_WALKWAY_TOP = -0.3;
+export const BRIDGE_WALKWAY_THICKNESS = 0.12;
+/** The railing's top above the rail top, its post spacing and post size (m). */
+export const BRIDGE_RAILING_TOP = 0.95;
+export const BRIDGE_RAILING_POST_SPACING = 2;
+export const BRIDGE_RAILING_SIZE = 0.06;
+/** Concrete piers: longest girder span between them over dry ground, and their size (m). */
+export const BRIDGE_SPAN_MAX_M = 22;
+export const BRIDGE_PIER_LENGTH = 1.2;
+export const BRIDGE_PIER_HALF_WIDTH = 1.7;
+/** How far a pier stands clear of the gravel bank (m). */
+export const BRIDGE_PIER_CLEARANCE_M = 1;
+/** Length of an abutment along the line, inside the bridge's end, and its half-width (m). */
+export const BRIDGE_ABUTMENT_M = 2;
+export const BRIDGE_ABUTMENT_HALF_WIDTH = 3.2;
+
+// The coast (world/coast.ts)
+//
+// Where the coast weight (world/biomes.ts) passes COAST_SEA_THRESHOLD, the sea comes in from
+// beyond the far band: its waterline closes in continuously as the weight rises, from
+// SEA_OUTER_M at the threshold to SHORE_NEAR_M in the coast's core, with a sand beach on its
+// landward side and a low sea wall behind the beach. The far ridges scale with
+// (1 − coast weight), so in a coast's core the sea runs out to the horizon.
+
+/** Coast weight above which the sea is present. */
+export const COAST_SEA_THRESHOLD = 0.5;
+/** Lateral distance of the waterline where the coast weight is 1 (m). */
+export const SHORE_NEAR_M = 55;
+/**
+ * The sea's outer edge (m): out where the horizon is, 0.05° below it at the eye's height, and
+ * inside the sky dome wherever it shows through the window.
+ */
+export const SEA_OUTER_M = 4500;
+/** Width of the beach on the landward side of the waterline (m). */
+export const BEACH_WIDTH_M = 28;
+/** The sea wall behind the beach: its height, flat top and seaward slope (m). */
+export const SEA_WALL_HEIGHT_M = 0.6;
+export const SEA_WALL_TOP_M = 0.7;
+export const SEA_WALL_SLOPE_M = 1.2;
+/** The sea wall fades to nothing as its distance from the line grows between these (m). */
+export const SEA_WALL_FADE_FROM_M = 110;
+export const SEA_WALL_FADE_TO_M = 150;
+/** A level crossing's road runs on to the beach through a gap in the sea wall, this much wider than the road each side (m). */
+export const SEA_WALL_GAP_MARGIN_M = 1.5;
+/** Village lots and forest trees keep this far inland of the sea wall's landward face (m). */
+export const COAST_LAND_MARGIN_M = 2;
+/** Step along the line at which an object's span is checked against the shoreline (m). */
+export const COAST_LAND_STEP_M = 2;
+/** The beach and the sea lie this far above the ground and the far plain they cover (m). */
+export const SEA_LIFT_M = 0.06;
+/** Distance between the coast's shoreline samples (m); divides CHUNK_LENGTH. */
+export const COAST_SAMPLE_STEP = 10;
+/** The sea's painted water tile (m; divides CHUNK_LENGTH, so the ripple joins across chunks), and its drift shoreward (m/s). */
+export const SEA_WATER_TILE_M = 20;
+export const SEA_DRIFT_SPEED = 0.25;
+/** Width of the surf along the waterline (m). */
+export const SURF_WIDTH_M = 1.6;
+
 // Structure gauge
 //
 // The space the train sweeps along the line, which no generated object may enter: a cross

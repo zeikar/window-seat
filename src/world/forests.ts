@@ -12,6 +12,7 @@ import {
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { hash01 } from '../sim/random';
+import { landReachOver } from './coast';
 import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './fields';
 import { featuresIn } from './line';
@@ -130,6 +131,8 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
             if (lateral - crown < lateral0 || lateral + crown > lateral1) return;
             if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown)) return;
             if (!biomePresent(seed, 'forest', x)) return;
+            // Never on the coast's beach or in its sea: inland of the sea wall.
+            if (lateral + crown > landReachOver(seed, x - crown, x + crown)) return;
             trees.push({ kind, x: x - start, lateral, height, crown, rotation: turn * Math.PI * 2 });
           };
           if (r(SALT_TREE) < share) {

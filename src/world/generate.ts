@@ -26,10 +26,12 @@ import {
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
+import { generateShore, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
@@ -171,9 +173,16 @@ export interface ChunkDescription {
     crossings: CrossingLayout[];
     /** Station platforms and what stands on them (world/stations.ts). */
     stations: StationProp[];
+    /** The parts of every bridge in the chunk (world/river.ts): girders, walkways, railings, piers, abutments. */
+    bridgeParts: BridgePart[];
   };
   middle: {
+    /** Fields and paddies, none inside a river valley (a bridge's extent). */
     groundStrips: GroundStrip[];
+    /** The river valley under every bridge overlapping the chunk, chunk-local (world/river.ts). */
+    rivers: RiverValley[];
+    /** The coast's shoreline along the chunk where it has sea, else empty (world/coast.ts). */
+    shore: ShoreSample[];
     /** Houses, vending machines and trees on the village and forest fields (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
@@ -316,10 +325,14 @@ function generateFence(seed: number, start: number, end: number): FencePost[] {
   return posts;
 }
 
-function generateEmbankment(seed: number, start: number, length: number): EmbankmentSample[] {
+function generateEmbankment(
+  seed: number,
+  start: number,
+  length: number,
+  features: readonly LineFeature[] = featuresIn(seed, start, start + length),
+): EmbankmentSample[] {
   const samples: EmbankmentSample[] = [];
   const count = Math.round(length / EMBANKMENT_SAMPLE_STEP);
-  const features = featuresIn(seed, start, start + length);
   for (let i = 0; i <= count; i++) {
     const x = i * EMBANKMENT_SAMPLE_STEP;
     const world = start + x;
@@ -352,8 +365,15 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
   return samples;
 }
 
-function generateGround(seed: number, start: number, end: number): GroundStrip[] {
+function generateGround(
+  seed: number,
+  start: number,
+  end: number,
+  features: readonly LineFeature[] = featuresIn(seed, start, end),
+): GroundStrip[] {
   const strips: GroundStrip[] = [];
+  // River valleys drop below the fields: no strip runs into one (world/river.ts).
+  const valleys = features.filter((f) => f.kind === 'bridge');
   for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
     const edge = GROUND_ROW_EDGES[row] ?? 0;
     const lateral1 = GROUND_ROW_EDGES[row + 1] ?? edge;
@@ -365,27 +385,32 @@ function generateGround(seed: number, start: number, end: number): GroundStrip[]
       if (b1 <= start || b0 >= end) continue;
       // The nearest row's fields start at staggered distances from the line, past the verge.
       const lateral0 = row === 0 ? edge + hash01(seed, j, SALT_FIELD_INNER) * FIELD_INNER_JITTER : edge;
-      strips.push({
-        row,
-        field: j,
-        cover: fieldCover(seed, row, j),
-        shade: hash01(seed, j, SALT_FIELD_KIND + 0x100 + row),
-        x0: Math.max(b0, start) - start,
-        x1: Math.min(b1, end) - start,
-        lateral0,
-        lateral1,
-      });
+      for (const [x0, x1] of landSpans(valleys, Math.max(b0, start), Math.min(b1, end))) {
+        strips.push({
+          row,
+          field: j,
+          cover: fieldCover(seed, row, j),
+          shade: hash01(seed, j, SALT_FIELD_KIND + 0x100 + row),
+          x0: x0 - start,
+          x1: x1 - start,
+          lateral0,
+          lateral1,
+        });
+      }
     }
   }
   return strips;
 }
 
-/** Height of far ridge layer `layer` at a world distance (m). */
+/**
+ * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
+ * heights, scaled by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast.
+ */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const spec = RIDGE_LAYERS[layer];
   if (!spec) throw new RangeError(`no ridge layer ${layer}`);
   const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
-  return spec.minHeight + (spec.maxHeight - spec.minHeight) * n;
+  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n) * ridgeScale(seed, distance);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {
@@ -432,7 +457,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const end = chunkStart(index + 1);
   const length = end - start;
   const village = generateVillage(s, start, end);
-  const features = featuresIn(s, start, end).map((f) => toChunkFeature(f, start));
+  const lineFeatures = featuresIn(s, start, end);
+  const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
     seed: s,
     index,
@@ -443,12 +469,15 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     near: {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
-      embankment: generateEmbankment(s, start, length),
+      embankment: generateEmbankment(s, start, length, lineFeatures),
       crossings: crossingLayouts(features, length),
       stations: stationProps(s, features, length),
+      bridgeParts: generateBridgeParts(s, start, end, lineFeatures),
     },
     middle: {
-      groundStrips: generateGround(s, start, end),
+      groundStrips: generateGround(s, start, end, lineFeatures),
+      rivers: generateRivers(s, start, end, lineFeatures),
+      shore: generateShore(s, start, length),
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],

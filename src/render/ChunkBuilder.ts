@@ -307,6 +307,24 @@ function refreshInstances(mesh: InstancedMesh, count: number, outline?: Instance
 
 const scratch = new Matrix4();
 
+/**
+ * Chunk-local `x` of embankment sample `i`: its own, except where it lies under a bridge next to
+ * a sample that does not, where it moves to the bridge's abutment, so the embankment ends there.
+ */
+function groundX(chunk: ChunkDescription, i: number): number {
+  const samples = chunk.near.embankment;
+  const sample = samples[i];
+  if (!sample) return 0;
+  if (sample.structure !== 'bridge') return sample.x;
+  const before = i > 0 && samples[i - 1]?.structure !== 'bridge';
+  const after = i + 1 < samples.length && samples[i + 1]?.structure !== 'bridge';
+  if (!before && !after) return sample.x;
+  for (const f of chunk.features) {
+    if (f.kind === 'bridge' && f.x0 <= sample.x && sample.x < f.x1) return before ? f.x0 : f.x1;
+  }
+  return sample.x;
+}
+
 /** Make one layer per factory and add their objects to a slot's group. */
 function addLayers<C>(group: Group, factories: readonly LayerFactory<C>[]): FeatureLayer<C>[] {
   return factories.map((factory) => {
@@ -328,6 +346,8 @@ export class NearSlot {
   readonly ground: Mesh;
   /** The registered feature layers, built after the poles, fence and embankment. */
   readonly layers: readonly FeatureLayer<ChunkDescription>[];
+  /** The embankment's full triangle index, from which each build leaves out the quads under a bridge. */
+  private readonly groundIndex: Uint16Array | Uint32Array;
 
   constructor(kit: ChunkKit, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.group.name = 'near-chunk';
@@ -362,6 +382,9 @@ export class NearSlot {
     const ground = dynamicGeometry(EMBANKMENT_SAMPLES * 6, { position: 3, normal: 3, uv: 2 }, groundIndex);
     this.ground = new Mesh(ground, kit.embankmentMaterial);
     this.ground.name = 'embankment';
+    const index = ground.index as BufferAttribute;
+    index.setUsage(DynamicDrawUsage);
+    this.groundIndex = (index.array as Uint16Array | Uint32Array).slice();
 
     this.group.add(this.ground, this.posts, this.postOutlines, this.rails, this.poles, this.poleOutlines, this.wires);
     this.layers = addLayers(this.group, layers);
@@ -446,7 +469,7 @@ export class NearSlot {
     for (let i = 0; i < EMBANKMENT_SAMPLES; i++) {
       const sample = samples[Math.min(i, samples.length - 1)];
       if (!sample) break;
-      const x = sample.x;
+      const x = groundX(chunk, Math.min(i, samples.length - 1));
       const crest = sample.centre + sample.crestHalfWidth;
       const toe = sample.centre + sample.toeHalfWidth;
       const run = toe - crest;
@@ -469,7 +492,22 @@ export class NearSlot {
         uv[v * 2 + 1] = l / t;
       }
     }
-    refreshGeometry(g, (EMBANKMENT_SAMPLES - 1) * 3 * 6);
+    // The embankment and its grass end at a bridge's abutments (groundX moves the samples
+    // either side onto them); the quads between two samples under a bridge are left out, and the
+    // river valley's layer draws the ground there.
+    const index = g.index as BufferAttribute;
+    const triangles = index.array as Uint16Array | Uint32Array;
+    triangles.set(this.groundIndex);
+    const quads = EMBANKMENT_SAMPLES - 1;
+    for (let c = 0; c < quads; c++) {
+      if (samples[c]?.structure !== 'bridge' || samples[c + 1]?.structure !== 'bridge') continue;
+      for (let part = 0; part < 3; part++) {
+        const at = (part * quads + c) * 6;
+        triangles.fill(triangles[at] ?? 0, at, at + 6);
+      }
+    }
+    index.needsUpdate = true;
+    refreshGeometry(g, quads * 3 * 6);
   }
 
   dispose(): void {

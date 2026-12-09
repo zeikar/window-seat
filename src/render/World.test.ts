@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Material, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  BRIDGE_RAILING_POST_SPACING,
   CAMERA_ACROSS_AISLE,
   CAMERA_FAR_M,
   CAMERA_HEIGHT,
@@ -17,7 +18,9 @@ import {
   WIRE_SEGMENTS,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
+import { seaWallPieces } from '../world/coast';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
+import { generateRivers } from '../world/river';
 import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
@@ -38,6 +41,9 @@ import { Sky } from './Sky';
 import { createLook } from './toon';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
+import { MAX_CONCRETE, MAX_GIRDERS, MAX_RAILING } from './bridgeLayer';
+import { MAX_WALL_PIECES } from './coastLayer';
+import { MAX_FAR_VALLEYS, MAX_VALLEYS } from './riverLayer';
 
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
@@ -89,6 +95,8 @@ describe('World', () => {
   });
 
   it('keeps every chunk description within the slot capacities', () => {
+    let bridges = 0;
+    let walls = 0;
     for (const seed of [0, 1, 7, 42, 12345, 0xffffffff]) {
       for (let index = -40; index < 160; index++) {
         const chunk = generateChunk(seed, index);
@@ -99,8 +107,32 @@ describe('World', () => {
           MAX_FENCE_RAILS,
         );
         expect(chunk.middle.groundStrips.length).toBeLessThanOrEqual(MAX_GROUND_STRIPS);
+        // River valleys, bridges and the coast (#30).
+        const parts = chunk.near.bridgeParts;
+        const ofKind = (...kinds: string[]) => parts.filter((p) => kinds.includes(p.kind));
+        expect(ofKind('girder').length).toBeLessThanOrEqual(MAX_GIRDERS);
+        expect(ofKind('pier', 'abutment').length).toBeLessThanOrEqual(MAX_CONCRETE);
+        // The walkway, then per railing two rails and a post on every multiple of the spacing.
+        let railing = ofKind('walkway').length;
+        for (const p of ofKind('railing')) {
+          railing += 2;
+          for (let k = Math.ceil((chunk.start + p.x0) / BRIDGE_RAILING_POST_SPACING); k * BRIDGE_RAILING_POST_SPACING < chunk.start + p.x1; k++) railing++;
+        }
+        expect(railing).toBeLessThanOrEqual(MAX_RAILING);
+        expect(chunk.middle.rivers.length).toBeLessThanOrEqual(MAX_VALLEYS);
+        expect(seaWallPieces(chunk).length).toBeLessThanOrEqual(MAX_WALL_PIECES);
+        bridges += ofKind('girder').length;
+        walls += seaWallPieces(chunk).length;
+      }
+      // The far band's rivers, over the same stretch.
+      for (let f = -5; f < 20; f++) {
+        const start = f * FAR_CHUNK_LENGTH;
+        expect(generateRivers(seed, start, start + FAR_CHUNK_LENGTH).length).toBeLessThanOrEqual(MAX_FAR_VALLEYS);
       }
     }
+    // The bridges and the sea wall were there to count.
+    expect(bridges).toBeGreaterThan(0);
+    expect(walls).toBeGreaterThan(0);
   });
 
   it('builds every pole, wire span, fence post and ground strip of a chunk', () => {
