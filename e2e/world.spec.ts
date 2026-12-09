@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { STATION_BOARD_TEXTURES } from '../src/config';
 import { RENDER_WAIT } from './timing';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
@@ -216,8 +215,7 @@ test('fast-forwarding several kilometres leaves renderer resources at a steady l
   // Steady: no growth after the pools are warm, and the warm level is bounded by the pools.
   expect(later).toEqual(warmed);
   expect(latest).toEqual(warmed);
-  // Only the stations layer's textures (made once, uploaded when the first station is drawn).
-  expect(warmed.textures).toBeLessThanOrEqual(start.textures + STATION_BOARD_TEXTURES + 1);
+  expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
   const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
   expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);
