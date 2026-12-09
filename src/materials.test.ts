@@ -19,9 +19,12 @@ import { stripComments } from './testing/source';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
-/** A roughness or metalness given a number: a property, an assignment or a uniform's value. */
+/**
+ * A roughness or metalness given a number: a property, an assignment or a uniform's value,
+ * however the name is reached (`.uRoughness`, `['uRoughness']`, either with a non-null `!`).
+ */
 const NUMERIC_PARAMETER =
-  /\b(?:u?(?:roughness|metalness)(?:Factor)?)\b\s*(?:[:=]|\.value\s*=)\s*(?:\{\s*value\s*:\s*)?[-+]?(?:\d|\.\d)/i;
+  /\b(?:u?(?:roughness|metalness)(?:Factor)?)\b(?:['"`]\]?)?!?\s*(?:[:=]|\.value\s*=)\s*(?:\{\s*value\s*:\s*)?[-+]?(?:\d|\.\d)/i;
 
 /** The lines of a source that give a roughness or metalness a number. */
 function numericParameters(source: string): string[] {
@@ -88,6 +91,11 @@ describe('the surface table', () => {
     expect(shadowed.sort()).toEqual(['foliage', 'grass', 'moquette']);
   });
 
+  it('paints vertex-tinted metal as painted metal, on a neutral albedo', () => {
+    expect(SURFACES.vertexPaintedMetal.albedo).toBe('NEUTRAL_ALBEDO');
+    expect({ ...SURFACES.vertexPaintedMetal, albedo: SURFACES.paintedMetal.albedo }).toEqual(SURFACES.paintedMetal);
+  });
+
   it('gives terrain, foliage, water and glass no outlines (PLAN §6)', () => {
     for (const key of ['grass', 'foliage', 'water', 'glass', 'asphalt', 'roadPaint'] as const) {
       expect(SURFACES[key].outline, key).toBe(false);
@@ -145,6 +153,10 @@ describe('the material guard', () => {
       'uniforms.uMetalness.value = .5;',
       'roughnessFactor = 0.3;',
       'createSurfaceMaterial(look, "concrete", { roughness: 0.2 } as never);',
+      'm.uniforms.uMetalness!.value = 1;',
+      "m.uniforms['uRoughness'].value = 0.5;",
+      'm.uniforms["uMetalness"]!.value = .25;',
+      "uniforms: { 'uRoughness': { value: 0.4 } },",
     ];
     for (const line of hits) expect(numericParameters(line), line).toHaveLength(1);
     const misses = [
@@ -153,6 +165,8 @@ describe('the material guard', () => {
       "createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[0] });",
       '// roughness: 0.5 in a comment',
       'float a = max(uRoughness * uRoughness, 0.002);',
+      "m.uniforms['uRoughness'].value = row.roughness;",
+      'if (m.uniforms.uMetalness!.value === 0) return;',
     ];
     for (const line of misses) expect(numericParameters(line), line).toEqual([]);
   });

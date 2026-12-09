@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
 
 type Pixel = [number, number, number, number];
@@ -80,26 +81,9 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     }
   }
 
-  // The surface material on the GPU (render/surface.ts): a smooth plastic sphere side-on to the
-  // sun shades warm on its lit side and blue-violet (not grey, not black) on its shadow side,
-  // and where the sun's mirror highlight falls, the GGX specular makes it the brightest of the
-  // three, warm with the sun's colour.
-  const probe = await page.evaluate(() => window.__windowSeat!.probeSurface());
-  const [lr, lg, lb] = probe.lit;
-  const [sr, , sb] = probe.shadow;
-  const [hr, hg, hb] = probe.specular;
-  for (const sample of [probe.lit, probe.shadow, probe.specular]) {
-    expect(sample, `the probe drew the sphere: ${JSON.stringify(probe)}`).not.toEqual(probe.background);
-  }
-  expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((lb / Math.max(lr, 1)) * 1.3);
-  expect(Math.max(sr, sb), JSON.stringify(probe)).toBeGreaterThan(8);
-  expect(lr + lb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
-  expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((hb / Math.max(hr, 1)) * 1.3);
-  // Both samples are in the lit band, so the difference is the highlight: clearly brighter, in
-  // the channels the lit band leaves room in (red saturates first under the warm sun).
-  expect(hg + hb, JSON.stringify(probe)).toBeGreaterThan(lg + lb + 40);
-  expect(hr, JSON.stringify(probe)).toBeGreaterThanOrEqual(lr);
-  expect(hr, JSON.stringify(probe)).toBeGreaterThan(hb);
+  // The surface material on the GPU, against its CPU mirror (e2e/surfaceProbe.ts). High's
+  // variants are probed by e2e/presets.spec.ts.
+  await expectSurfaceProbe(page, 'Low');
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
   const screenshot = await page.screenshot({

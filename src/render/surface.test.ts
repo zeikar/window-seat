@@ -21,7 +21,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { OUTLINE_DARKEN } from '../config';
 import { STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACES, surfaceAlbedo } from '../materials';
-import { ALBEDO, GOLDEN_HOUR, type Palette } from '../palette';
+import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
 import {
   applyPalette,
   createLightColors,
@@ -30,6 +30,7 @@ import {
   createOutlineMaterial,
   createSurfaceMaterial,
   envBrdf,
+  fresnel90,
   ggxD,
   outlineColor,
   rampLevel,
@@ -40,6 +41,9 @@ import {
   smithV,
   surfaceEnvSpecular,
   surfaceRampLevel,
+  SURFACE_BRDF_GLSL,
+  SURFACE_HOOKS_GLSL,
+  SURFACE_RAMP_GLSL,
   type LightColorUniforms,
   type Look,
 } from './surface';
@@ -98,18 +102,20 @@ const EDGES = GOLDEN_HOUR.ramp.slice(1).map((stop) => stop.from);
 describe('surface shading (the CPU mirror)', () => {
   const look = createLook(GOLDEN_HOUR);
 
-  it('matches the old toon diffuse within 2/255 at roughness 1, for every row, away from its soft band edges', () => {
+  it('keeps the old toon diffuse within 2/255 away from soft band edges: a dielectric row on its base, stainless (the one metal) on its dielectric part', () => {
+    // The one exception: a metal's diffuse is its dielectric part's, the old diffuse of the base
+    // × (1 − metalness), so stainless's diffuse is 45% under the old toon's.
+    expect(SURFACE_KEYS.filter((key) => SURFACES[key].metalness > 0)).toEqual(['stainless']);
     let compared = 0;
     for (const key of SURFACE_KEYS) {
       const row = SURFACES[key];
       const bases = { ...SAMPLE_BASES, own: linear(surfaceAlbedo(key)) };
       for (const [name, base] of Object.entries(bases)) {
-        // A metal's diffuse is its dielectric part's: the old diffuse of the base × (1 - metalness).
         const dielectric = base.clone().multiplyScalar(1 - row.metalness);
         for (let i = 0; i <= 100; i++) {
           const nDotL = i / 100 - 0.0001;
           if (EDGES.some((edge) => Math.abs(nDotL - edge) <= row.rampSoftness + 0.005)) continue;
-          const shaded = shadeSurface(look, key, base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) }, { roughness: 1 });
+          const shaded = shadeSurface(look, key, base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) });
           const old = oldShadeToon(look, dielectric, nDotL);
           const got = bytes(shaded.diffuse);
           const want = bytes(old);
@@ -419,7 +425,8 @@ describe('the surface material', () => {
   it('multiplies in vertex tints only when asked', () => {
     const look = createLook(GOLDEN_HOUR);
     expect(createSurfaceMaterial(look, 'concrete').vertexColors).toBe(false);
-    const tinted = createSurfaceMaterial(look, 'paintedMetal', { vertexColors: true });
+    const tinted = createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true });
+    expect(tinted.uniforms.uBaseColor!.value.getHex()).toBe(NEUTRAL_ALBEDO);
     expect(tinted.vertexColors).toBe(true);
     expect(tinted.vertexShader).toContain('vTint = color');
     expect(tinted.fragmentShader).toContain('base *= vTint');
@@ -439,6 +446,184 @@ describe('the surface material', () => {
     expect(material).toBeInstanceOf(ShaderMaterial);
     expect(material).not.toBeInstanceOf(MeshBasicMaterial);
     expect(material.lights).toBe(false);
+  });
+});
+
+/** GLSL with its comments dropped and its whitespace collapsed, to compare by text. */
+const normaliseGlsl = (glsl: string): string =>
+  glsl
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([(){};,=*+\-/<>?:])\s*/g, '$1')
+    .trim();
+
+/*
+ * The shader's formulas, pinned term by term to the CPU mirror the rest of this file tests
+ * (shadeSurface and its helpers): a change to either side alone fails here, so the mirror's
+ * tests keep testing what the GPU draws. Change both together, and these pins with them. Each
+ * line names its twin. (e2e/surfaceProbe.ts compares the two on the GPU as well.)
+ */
+
+// surfaceRampLevel.
+const PINNED_RAMP = /* glsl */ `
+float surfaceRamp(float x, float softness) {
+  float w = max(fwidth(x), softness);
+  float a = smoothstep(uRampEdges.x - w, uRampEdges.x + w, x);
+  float b = smoothstep(uRampEdges.y - w, uRampEdges.y + w, x);
+  return uRampLevels.x + (uRampLevels.y - uRampLevels.x) * a + (uRampLevels.z - uRampLevels.y) * b;
+}
+`;
+
+const PINNED_BRDF = /* glsl */ `
+#define SURFACE_PI 3.141592653589793
+float ggxD(float ndh, float a) {                      // ggxD
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / (SURFACE_PI * d * d);
+}
+float smithV(float ndl, float ndv, float a) {         // smithV
+  float a2 = a * a;
+  float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+  float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+  return 0.5 / max(gv + gl, 1e-5);
+}
+vec3 schlickFresnel(vec3 f0, float f90, float vdh) {  // schlickFresnel
+  float c = 1.0 - vdh;
+  float c2 = c * c;
+  return f0 + (f90 - f0) * (c2 * c2 * c);
+}
+vec2 envBrdf(float ndv, float roughness) {            // envBrdf
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = roughness * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+`;
+
+// The hooks' defaults; surfaceEnvRadiance's Low branch and its room are shadeSurface's `fill`.
+const PINNED_HOOKS = /* glsl */ `
+#ifndef SURFACE_NORMAL_MAP
+vec3 surfaceNormal(vec3 n) { return n; }
+#endif
+#ifndef SURFACE_SHADOWS
+float surfaceShadow() { return 1.0; }                 // options.shadow, default 1
+#endif
+#ifndef SURFACE_IBL
+vec3 surfaceAmbient(vec3 n) { return uAmbient; }
+vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
+  vec3 room = mix(uShadowTint, uSunColor, 0.5) + uAmbient;
+  #ifdef SURFACE_ENV_SPECULAR
+    return mix(room, skyColor(normalize(mix(r, n, a))), uEnvSky);
+  #else
+    return mix(room, uShadowTint + uAmbient, uEnvSky);
+  #endif
+}
+#endif
+#ifndef SURFACE_AERIAL
+vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+#endif
+`;
+
+const PINNED_MAIN = /* glsl */ `
+void main() {
+  vec3 base = uBaseColor;
+  #ifdef USE_COLOR
+    base *= vTint;
+  #endif
+  #ifdef USE_SURFACE_MAP
+    base *= texture2D(uMap, vUv).rgb;
+  #endif
+  vec3 n = normalize(vNormalW);
+  if (!gl_FrontFacing) n = -n;
+  n = surfaceNormal(n);
+  vec3 v = normalize(cameraPosition - vWorld);
+  vec3 l = uSunDir;
+  float nl = dot(n, l);
+  float ndl = clamp(nl, 0.0, 1.0);
+  float shadow = surfaceShadow();
+
+  // shadeDiffuse: level, light, base × (1 − metalness) × light + lift × tint.
+  float level = surfaceRamp(ndl * shadow, uRampSoftness);
+  vec3 light = mix(uShadowTint, uSunColor, level) + surfaceAmbient(n);
+  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint;
+
+  // shadeSurface's specular: a, ndv, h, ndh, vdh, f0, f90 (fresnel90), lobe.
+  float a = max(uRoughness * uRoughness, 0.002);
+  float ndv = max(dot(n, v), 1e-4);
+  vec3 h = normalize(l + v);
+  float ndh = clamp(dot(n, h), 0.0, 1.0);
+  float vdh = clamp(dot(v, h), 0.0, 1.0);
+  vec3 f0 = mix(vec3(uF0), base, uMetalness);
+  float f90 = clamp(50.0 * dot(f0, vec3(0.33)), 0.0, 1.0);
+  float lobe = SURFACE_PI * ggxD(ndh, a) * smithV(ndl, ndv, a) * ndl * shadow;
+  #ifdef SURFACE_STEPPED_HIGHLIGHT
+    float edge = max(fwidth(lobe), SURFACE_STEP_EDGE);
+    lobe = smoothstep(SURFACE_STEP_AT - edge, SURFACE_STEP_AT + edge, lobe) * SURFACE_STEP_LEVEL;
+  #endif
+  color += schlickFresnel(f0, f90, vdh) * lobe * uSunColor * uSpecularIntensity;
+
+  // shadeSurface's environment: (f0 × scale + f90 × bias) × fill.
+  vec2 env = envBrdf(ndv, uRoughness);
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a);
+
+  // shadeSurface's rim.
+  float rim = 1.0 - ndv;
+  rim *= rim;
+  rim *= rim;
+  rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
+  color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+describe('the shader, pinned to its CPU mirror', () => {
+  const look = createLook(GOLDEN_HOUR);
+  const fragment = normaliseGlsl(createSurfaceMaterial(look, 'stainless').fragmentShader);
+
+  it('normalises only whitespace and comments, so a changed term shows', () => {
+    expect(normaliseGlsl('return 0.5 / max(gv + gl, 1e-5); // x')).toBe('return 0.5/max(gv+gl,1e-5);');
+    expect(normaliseGlsl('return 0.25 / max(gv + gl, 1e-5);')).not.toBe(normaliseGlsl('return 0.5 / max(gv + gl, 1e-5);'));
+  });
+
+  it('ramps as surfaceRampLevel does', () => {
+    expect(normaliseGlsl(SURFACE_RAMP_GLSL)).toBe(normaliseGlsl(PINNED_RAMP));
+    expect(fragment).toContain(normaliseGlsl(PINNED_RAMP));
+  });
+
+  it('computes GGX, Smith visibility, Schlick Fresnel and the environment BRDF as ggxD, smithV, schlickFresnel and envBrdf do', () => {
+    expect(normaliseGlsl(SURFACE_BRDF_GLSL)).toBe(normaliseGlsl(PINNED_BRDF));
+    expect(fragment).toContain(normaliseGlsl(PINNED_BRDF));
+  });
+
+  it('defaults its hooks to what shadeSurface assumes', () => {
+    expect(normaliseGlsl(SURFACE_HOOKS_GLSL)).toBe(normaliseGlsl(PINNED_HOOKS));
+    expect(fragment).toContain(normaliseGlsl(PINNED_HOOKS));
+  });
+
+  it('shades its main body term by term as shadeDiffuse and shadeSurface do, and nothing more', () => {
+    const main = fragment.slice(fragment.indexOf('void main(){'));
+    expect(main).toBe(normaliseGlsl(PINNED_MAIN));
+  });
+
+  it('mirrors the pinned constants on the CPU', () => {
+    // f90's weights sum as fresnel90's; the step's defines are STEPPED_HIGHLIGHT's.
+    expect(fresnel90({ r: 0.01, g: 0.01, b: 0.01 })).toBeCloseTo(Math.min(50 * 0.33 * 0.03, 1), 12);
+    expect(fresnel90({ r: 0.04, g: 0.04, b: 0.04 })).toBe(1);
+    const stepped = createSurfaceMaterial(look, 'stainless').defines;
+    expect(Number(stepped.SURFACE_STEP_AT)).toBe(STEPPED_HIGHLIGHT.at);
+    expect(Number(stepped.SURFACE_STEP_EDGE)).toBe(STEPPED_HIGHLIGHT.edge);
+    expect(Number(stepped.SURFACE_STEP_LEVEL)).toBe(STEPPED_HIGHLIGHT.level);
+    // smithV's 0.5 and floor, envBrdf at its corners, ggxD's normalisation at its peak.
+    expect(smithV(1, 1, 1)).toBeCloseTo(0.25, 12);
+    const a004 = 2 ** -9.28 + 0.0425;
+    const [scale, bias] = envBrdf(1, 0);
+    expect(scale).toBeCloseTo(1.04 - 1.04 * a004, 12);
+    expect(bias).toBeCloseTo(1.04 * a004 - 0.04, 12);
+    expect(ggxD(1, 0.5)).toBeCloseTo(1 / (Math.PI * 0.25), 12);
   });
 });
 

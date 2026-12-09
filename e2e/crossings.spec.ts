@@ -35,7 +35,9 @@ const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
 /**
  * The barrier's stripes: yellow (in shade, a deep yellow, about (167, 138, 84)) or black (in
  * shade, a dark blue-black, about (61, 62, 91), the sky's reflection on its paint lifting its
- * blue; the asphalt behind is a lighter grey-violet, about (111, 98, 111)).
+ * blue; the asphalt behind is a lighter grey-violet, about (117–122, 103–107, 117–119)). The
+ * black's blue sits only about 9 under its limit of 100: a brighter sky reflection (#54's
+ * image-based light) may need the limit revisited, short of the asphalt's grey.
  */
 const isStripe = ([r, g, b]: Pixel): boolean =>
   (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 100 && b >= r);

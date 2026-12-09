@@ -44,7 +44,7 @@ import {
   EMBANKMENT_CREST_HALF_WIDTH,
   FEATURE_SPACING_M,
 } from '../config';
-import { CROSSING, NEUTRAL_ALBEDO } from '../palette';
+import { CROSSING } from '../palette';
 import {
   CROSSING_ARM_LENGTH,
   CROSSING_COUNTERWEIGHT_M,
@@ -315,7 +315,7 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
       signal: signalGeometry(),
       arm: armGeometry(),
       lens,
-      material: createSurfaceMaterial(look, 'paintedMetal', { color: NEUTRAL_ALBEDO, vertexColors: true }),
+      material: createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true }),
       outline: createOutlineMaterial(look, CROSSING.stripeYellow),
       // A lit lamp shows its own red, whatever the sun: lit by a white light of its own from
       // straight ahead of its lens, so its face shades to its colour. No glow. (The same

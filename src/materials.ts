@@ -158,8 +158,10 @@ export const SURFACES = {
     outline: false,
   },
   /**
-   * Brushed stainless: the carriage's grab poles, luggage rack and kick plate. Mostly metal,
-   * with a hard-edged anime highlight.
+   * Brushed stainless: the carriage's grab poles, luggage rack and kick plate, with a hard-edged
+   * anime highlight. Only partly metallic: brushing and the film on worn steel scatter part of
+   * the light diffusely, and a fuller metalness (its diffuse gone) left the poles a muddy grey
+   * in the carriage's flat light, which gives a mirror little to reflect.
    */
   stainless: {
     albedo: 'CARRIAGE.stainless',
@@ -178,6 +180,22 @@ export const SURFACES = {
    */
   paintedMetal: {
     albedo: 'STATION.roof',
+    roughness: 0.55,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.2,
+    rim: 0.6,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /**
+   * Painted steel in the colours of the geometry's own vertex colours (pass `vertexColors`),
+   * on a neutral albedo: the crossing signals' black-and-yellow masts, arms and backboards,
+   * in one draw. Painted metal's parameters otherwise.
+   */
+  vertexPaintedMetal: {
+    albedo: 'NEUTRAL_ALBEDO',
     roughness: 0.55,
     metalness: 0,
     f0: 0.04,
