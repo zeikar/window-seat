@@ -11,7 +11,7 @@ import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
 import { Sky } from './render/Sky';
-import { createLook } from './render/toon';
+import { createLook, setSurfaceQuality } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
@@ -47,6 +47,9 @@ let motion = motionPrefs(prefersReducedMotion(window));
 // settled on last visit, else Medium.
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
+const initialPreset = startPreset(qualityChoice, storage);
+// The surface material's preset defines, before any surface material is made.
+setSurfaceQuality(look, initialPreset);
 
 // The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
 const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
@@ -64,7 +67,7 @@ const engine = new Engine({
   }),
   sway: motion.sway,
   frozen: frozen !== null,
-  quality: startPreset(qualityChoice, storage),
+  quality: initialPreset,
   // The linear HDR pipeline (#46). `?pipeline=hdr|direct` and `?tonemap=linear|neutral|agx`
   // (e2e and dev builds) force the path and pick the operator, to measure and compare them.
   renderPath: (testable ? renderPathParam(window.location.search) : null) ?? undefined,
@@ -125,7 +128,11 @@ wakeLock.setRiding(!engine.paused);
 const quality = new Quality({
   choice: qualityChoice,
   storage,
-  apply: (preset) => engine.setQuality(preset),
+  apply: (preset) => {
+    // The surfaces' defines first, so Engine.setQuality compiles their new programs.
+    setSurfaceQuality(look, preset);
+    engine.setQuality(preset);
+  },
   measure: (sink) => engine.measureFrames(sink),
 });
 installControls({

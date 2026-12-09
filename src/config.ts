@@ -26,6 +26,9 @@ export const CAMERA_FAR_M = 8000;
  *   that path (#46's candidate).
  * - `shadows`: sun shadow cascades (0 for none), their map size (px) and reach (m), and soft PCF.
  * - `pmremSize`: the sky PMREM's face size (px); 0 for SH + the analytic sky specular only.
+ * - `envSpecular`: surfaces reflect the analytic sky in their environment specular (#50).
+ *   Off on Low, where SwiftShader's ALU is the frame's cost: the term reflects the palette's
+ *   flat sky light instead (render/surface.ts).
  * - `depthEdges`: the depth-edge outline pass on top of the inverted hulls.
  * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions.
  * - `bloom`; `shafts`: sun shafts' resolution (fraction of the frame; 0 for off).
@@ -43,6 +46,7 @@ export const QUALITY_PRESETS = {
     msaaSamples: 4,
     shadows: { cascades: 0, mapSize: 0, distanceM: 0, softPcf: false },
     pmremSize: 0,
+    envSpecular: false,
     depthEdges: false,
     gtao: { resolution: 0, directions: 0 },
     bloom: false,
@@ -59,6 +63,7 @@ export const QUALITY_PRESETS = {
     msaaSamples: 2,
     shadows: { cascades: 1, mapSize: 2048, distanceM: 60, softPcf: false },
     pmremSize: 64,
+    envSpecular: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 8 },
     bloom: true,
@@ -75,6 +80,7 @@ export const QUALITY_PRESETS = {
     msaaSamples: 4,
     shadows: { cascades: 2, mapSize: 2048, distanceM: 150, softPcf: false },
     pmremSize: 128,
+    envSpecular: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 12 },
     bloom: true,
@@ -91,6 +97,7 @@ export const QUALITY_PRESETS = {
     msaaSamples: 4,
     shadows: { cascades: 2, mapSize: 4096, distanceM: 150, softPcf: true },
     pmremSize: 256,
+    envSpecular: true,
     depthEdges: true,
     gtao: { resolution: 1, directions: 16 },
     bloom: true,

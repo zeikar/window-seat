@@ -46,7 +46,7 @@ import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
 import { fieldBoundary, type ChunkDescription, type ChunkRidges, type GroundCover } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
-import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './toon';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
 
 /*
@@ -239,14 +239,14 @@ export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
     postGeometry: post,
     railGeometry: rail,
     plainGeometry: plainGeometry(),
-    poleMaterial: createToonMaterial(look, { color: ALBEDO.concrete[0] }),
+    poleMaterial: createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[0] }),
     poleOutlineMaterial: createOutlineMaterial(look, ALBEDO.concrete[0]),
-    woodMaterial: createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
+    woodMaterial: createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
     woodOutlineMaterial: createOutlineMaterial(look, ALBEDO.woodGrain[0]),
-    wireMaterial: createToonMaterial(look, { color: ALBEDO.wire[0] }),
-    embankmentMaterial: createToonMaterial(look, { color: ALBEDO.fieldTint[1], map: textures.grass }),
+    wireMaterial: createSurfaceMaterial(look, 'wire', { color: ALBEDO.wire[0] }),
+    embankmentMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[1], map: textures.grass }),
     groundMaterial: createGroundMaterial(look, textures.paddyWater, textures.grass),
-    plainMaterial: createToonMaterial(look, { color: ALBEDO.fieldTint[0], map: textures.grass }),
+    plainMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[0], map: textures.grass }),
     ridgeMaterial: createRidgeMaterial(look),
   };
   return {

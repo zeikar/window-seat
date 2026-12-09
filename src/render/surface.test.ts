@@ -1,0 +1,724 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  BackSide,
+  BoxGeometry,
+  Color,
+  InstancedMesh,
+  Matrix3,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  ShaderMaterial,
+  Vector3,
+  type Camera,
+  type Group,
+  type Scene,
+  type WebGLRenderer,
+} from 'three';
+import { describe, expect, it } from 'vitest';
+import { OUTLINE_DARKEN } from '../config';
+import { STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACES, surfaceAlbedo } from '../materials';
+import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
+import {
+  applyPalette,
+  createLightColors,
+  createLook,
+  createOutline,
+  createOutlineMaterial,
+  createSurfaceMaterial,
+  envBrdf,
+  fresnel90,
+  ggxD,
+  outlineColor,
+  rampLevel,
+  schlickFresnel,
+  setSurfaceQuality,
+  shadeDiffuse,
+  shadeSurface,
+  smithV,
+  surfaceEnvSpecular,
+  surfaceRampLevel,
+  SURFACE_BRDF_GLSL,
+  SURFACE_HOOKS_GLSL,
+  SURFACE_RAMP_GLSL,
+  type LightColorUniforms,
+  type Look,
+} from './surface';
+
+const hueDeg = (c: Color): number => c.getHSL({ h: 0, s: 0, l: 0 }).h * 360;
+const hueDistance = (a: number, b: number): number => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+/** Relative luminance of a linear colour. */
+const luma = (c: Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+/** Linear-space colour from an sRGB palette number. */
+const linear = (hex: number): Color => new Color(hex);
+/** A linear colour as the screen shows it: 8-bit sRGB, clamped. */
+const bytes = (c: Color): number[] => {
+  const s = c.clone().convertLinearToSRGB();
+  return [s.r, s.g, s.b].map((v) => Math.round(Math.min(Math.max(v, 0), 1) * 255));
+};
+
+/**
+ * The Phase 1 toon material's CPU mirror (`shadeToon`, removed by #50), kept as the reference
+ * the surface material's diffuse must match.
+ */
+function oldShadeToon(look: Look, base: Color, nDotL: number, lightColors?: LightColorUniforms): Color {
+  const u = lightColors ?? look.uniforms;
+  const level = rampLevel(look.palette.ramp, Math.min(Math.max(nDotL, 0), 1));
+  const lift = (1 - level) * look.uniforms.uShadowLift.value;
+  const light = (c: 'r' | 'g' | 'b'): number =>
+    u.uShadowTint.value[c] + (u.uSunColor.value[c] - u.uShadowTint.value[c]) * level + u.uAmbient.value[c];
+  return new Color(
+    base.r * light('r') + lift * u.uShadowTint.value.r,
+    base.g * light('g') + lift * u.uShadowTint.value.g,
+    base.b * light('b') + lift * u.uShadowTint.value.b,
+  );
+}
+
+const UP = new Vector3(0, 1, 0);
+/** A light at a given N·L to the normal `UP`, tilted about z, on the +x side. */
+const lightAt = (nDotL: number): Vector3 => {
+  const c = Math.min(Math.max(nDotL, -1), 1);
+  return new Vector3(Math.sqrt(1 - c * c), c, 0);
+};
+/** The view straight down the normal. */
+const HEAD_ON = UP;
+
+const SAMPLE_BASES: Record<string, Color> = {
+  grey: new Color().setScalar(0.5),
+  grass: linear(ALBEDO.grass[2]),
+  wood: linear(ALBEDO.woodGrain[2]),
+  water: linear(ALBEDO.paddyWater[2]),
+};
+
+/** The ramp's band edges in N·L. */
+const EDGES = GOLDEN_HOUR.ramp.slice(1).map((stop) => stop.from);
+
+describe('surface shading (the CPU mirror)', () => {
+  const look = createLook(GOLDEN_HOUR);
+
+  it('keeps the old toon diffuse within 2/255 away from soft band edges: a dielectric row on its base, stainless (the one metal) on its dielectric part', () => {
+    // The one exception: a metal's diffuse is its dielectric part's, the old diffuse of the base
+    // × (1 − metalness), so stainless's diffuse is 45% under the old toon's.
+    expect(SURFACE_KEYS.filter((key) => SURFACES[key].metalness > 0)).toEqual(['stainless']);
+    let compared = 0;
+    for (const key of SURFACE_KEYS) {
+      const row = SURFACES[key];
+      const bases = { ...SAMPLE_BASES, own: linear(surfaceAlbedo(key)) };
+      for (const [name, base] of Object.entries(bases)) {
+        const dielectric = base.clone().multiplyScalar(1 - row.metalness);
+        for (let i = 0; i <= 100; i++) {
+          const nDotL = i / 100 - 0.0001;
+          if (EDGES.some((edge) => Math.abs(nDotL - edge) <= row.rampSoftness + 0.005)) continue;
+          const shaded = shadeSurface(look, key, base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) });
+          const old = oldShadeToon(look, dielectric, nDotL);
+          const got = bytes(shaded.diffuse);
+          const want = bytes(old);
+          for (let c = 0; c < 3; c++) {
+            expect(Math.abs(got[c]! - want[c]!), `${key} ${name} N·L ${nDotL}: ${got} vs ${want}`).toBeLessThanOrEqual(2);
+          }
+          compared++;
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(SURFACE_KEYS.length * 5 * 80);
+  });
+
+  for (const key of SURFACE_KEYS) {
+    it(`shifts the shadow of ${key} towards blue-violet: its blue/red ratio is 1.3× the lit band's or more`, () => {
+      const bases = { ...SAMPLE_BASES, own: linear(surfaceAlbedo(key)) };
+      for (const [name, base] of Object.entries(bases)) {
+        const lit = shadeSurface(look, key, base, { normal: UP, view: HEAD_ON, light: lightAt(0.8) }).color.clone();
+        const shadow = shadeSurface(look, key, base, { normal: UP, view: HEAD_ON, light: lightAt(-0.3) }).color.clone();
+        const where = `${key} ${name}: lit ${lit.getHexString()}, shadow ${shadow.getHexString()}`;
+        expect(shadow.b / shadow.r, where).toBeGreaterThan((lit.b / lit.r) * 1.3);
+        // Darker, but never black.
+        expect(luma(shadow), where).toBeLessThan(luma(lit));
+        expect(luma(shadow), where).toBeGreaterThan(luma(lit) * 0.15);
+      }
+    });
+  }
+
+  it('shifts a shadow in hue, not only darker, and shades a neutral surface warm in the light and blue-violet in shadow', () => {
+    for (const base of Object.values(SAMPLE_BASES)) {
+      const lit = shadeSurface(look, 'concrete', base, { normal: UP, view: HEAD_ON, light: lightAt(0.8) }).color.clone();
+      const shadow = shadeSurface(look, 'concrete', base, { normal: UP, view: HEAD_ON, light: lightAt(-0.3) }).color.clone();
+      expect(hueDistance(hueDeg(lit), hueDeg(shadow))).toBeGreaterThan(10);
+    }
+    const grey = SAMPLE_BASES.grey!;
+    const lit = hueDeg(shadeSurface(look, 'concrete', grey, { normal: UP, view: HEAD_ON, light: lightAt(1) }).color);
+    const shadow = hueDeg(shadeSurface(look, 'concrete', grey, { normal: UP, view: HEAD_ON, light: lightAt(0) }).color);
+    expect(lit).toBeGreaterThan(15);
+    expect(lit).toBeLessThan(60);
+    expect(shadow).toBeGreaterThan(220);
+    expect(shadow).toBeLessThan(280);
+  });
+
+  it('keeps three flat bands, with soft edges that rise steadily across the row softness', () => {
+    const shades = new Set<string>();
+    for (let i = 0; i <= 100; i++) {
+      const nDotL = i / 100;
+      if (EDGES.some((edge) => Math.abs(nDotL - edge) <= SURFACES.concrete.rampSoftness)) continue;
+      shades.add(shadeDiffuse(look, 'concrete', SAMPLE_BASES.grey!, nDotL, new Color()).getHexString());
+    }
+    expect(shades.size).toBe(3);
+    // Across an edge the level rises without a step, and is halfway at the edge itself.
+    const soft = SURFACES.concrete.rampSoftness;
+    for (const [i, edge] of EDGES.entries()) {
+      const below = GOLDEN_HOUR.ramp[i]!.level;
+      const above = GOLDEN_HOUR.ramp[i + 1]!.level;
+      let previous = below;
+      for (let t = -1; t <= 1; t += 0.1) {
+        const level = surfaceRampLevel(look, edge + t * soft, soft);
+        expect(level).toBeGreaterThanOrEqual(previous - 1e-12);
+        expect(level - previous).toBeLessThan((above - below) * 0.2);
+        previous = level;
+      }
+      expect(surfaceRampLevel(look, edge, soft)).toBeCloseTo((below + above) / 2, 9);
+    }
+    // At softness 0 it is the hard ramp.
+    for (let i = 0; i <= 100; i++) expect(surfaceRampLevel(look, i / 100, 0)).toBe(rampLevel(GOLDEN_HOUR.ramp, i / 100));
+  });
+
+  it('shades with the colours of a light of its own', () => {
+    const colors = createLightColors(0xfffaf0, 0x7b87c4, 0x15161f);
+    const lit = shadeDiffuse(look, 'carriagePanel', new Color(1, 1, 1), 1, new Color(), colors);
+    expect(lit.r).toBeCloseTo(colors.uSunColor.value.r + colors.uAmbient.value.r, 9);
+    // Its environment term reflects the room that light fills (half lit, half in its shadow
+    // tint), not the sky.
+    const shaded = shadeSurface(look, 'stainless', new Color(1, 1, 1), { normal: UP, view: HEAD_ON, light: UP }, { lightColors: colors });
+    const room = colors.uShadowTint.value.clone().lerp(colors.uSunColor.value, 0.5).add(colors.uAmbient.value);
+    expect(shaded.environment.b / shaded.environment.r).toBeCloseTo(room.b / room.r, 9);
+  });
+});
+
+describe('GGX specular', () => {
+  const look = createLook(GOLDEN_HOUR);
+
+  it('matches the reference energy at normal incidence: F0 / (4 α²) × the sun', () => {
+    for (const roughness of [0.1, 0.25, 0.5, 0.75, 1]) {
+      const alpha = roughness * roughness;
+      // D = 1 / (π α²) and V = 1/4 where N, V and L coincide.
+      expect(ggxD(1, alpha) * Math.PI * alpha * alpha).toBeCloseTo(1, 12);
+      expect(smithV(1, 1, alpha)).toBeCloseTo(0.25, 12);
+      expect(schlickFresnel(0.04, 1)).toBeCloseTo(0.04, 12);
+      const shaded = shadeSurface(look, 'plastic', new Color(1, 1, 1), { normal: UP, view: UP, light: UP }, { roughness });
+      const sun = look.uniforms.uSunColor.value;
+      const reference = (SURFACES.plastic.f0 / (4 * alpha * alpha)) * GOLDEN_HOUR.specularIntensity;
+      expect(shaded.specular.r / (reference * sun.r)).toBeCloseTo(1, 9);
+      expect(shaded.specular.b / (reference * sun.b)).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('is a normalised distribution with Smith visibility that conserves energy', () => {
+    // ∫ D(h) (n·h) dω = 1, and the white-furnace albedo E = ∫ D V (n·l) dω at normal incidence
+    // is at most 1, nearer 1 the smoother: single-scattering GGX loses energy to roughness,
+    // down to exactly 1 - ln 2 at roughness 1 (D = 1/π, V = 1 / (2 (1 + n·l))).
+    const steps = 4000;
+    let previous = 1;
+    for (const roughness of [0.3, 0.5, 0.75, 1]) {
+      const alpha = roughness * roughness;
+      let norm = 0;
+      let albedo = 0;
+      for (let i = 0; i < steps; i++) {
+        const theta = ((i + 0.5) / steps) * (Math.PI / 2);
+        const dOmega = 2 * Math.PI * Math.sin(theta) * (Math.PI / 2 / steps);
+        norm += ggxD(Math.cos(theta), alpha) * Math.cos(theta) * dOmega;
+        // At normal incidence, h sits at half l's angle from n.
+        const nDotL = Math.cos(theta);
+        albedo += ggxD(Math.cos(theta / 2), alpha) * smithV(nDotL, 1, alpha) * nDotL * dOmega;
+      }
+      expect(norm, `roughness ${roughness}`).toBeCloseTo(1, 2);
+      expect(albedo, `roughness ${roughness}`).toBeLessThanOrEqual(previous);
+      if (roughness <= 0.5) expect(albedo, `roughness ${roughness}`).toBeGreaterThan(0.85);
+      previous = albedo;
+    }
+    expect(previous).toBeCloseTo(1 - Math.LN2, 5);
+  });
+
+  it('puts a warm highlight where the sun mirrors into the eye, brightest on smooth surfaces', () => {
+    const l = new Vector3(1, 1, 0).normalize();
+    const v = new Vector3(-1, 1, 0).normalize();
+    const base = linear(surfaceAlbedo('plastic'));
+    const mirror = shadeSurface(look, 'plastic', base, { normal: UP, view: v, light: l }).specular.clone();
+    expect(luma(mirror)).toBeGreaterThan(0.1);
+    expect(mirror.r).toBeGreaterThan(mirror.b);
+    const rough = shadeSurface(look, 'concrete', base, { normal: UP, view: v, light: l }).specular.clone();
+    expect(luma(rough)).toBeLessThan(luma(mirror) * 0.2);
+    // Off the mirror direction, it falls away.
+    const off = shadeSurface(look, 'plastic', base, { normal: UP, view: new Vector3(-0.2, 1, 0.9).normalize(), light: l }).specular;
+    expect(luma(off)).toBeLessThan(luma(mirror) * 0.1);
+  });
+
+  it('steps a surface’s highlight into a flat, hard-edged one when its row asks', () => {
+    const l = new Vector3(1, 1, 0).normalize();
+    const v = new Vector3(-1, 1, 0).normalize();
+    const base = linear(surfaceAlbedo('stainless'));
+    const inside = shadeSurface(look, 'stainless', base, { normal: UP, view: v, light: l }).specular.clone();
+    const f0 = SURFACES.stainless.f0 + (base.r - SURFACES.stainless.f0) * SURFACES.stainless.metalness;
+    expect(inside.r).toBeCloseTo(
+      schlickFresnel(f0, l.dot(new Vector3().addVectors(l, v).normalize())) * STEPPED_HIGHLIGHT.level * look.uniforms.uSunColor.value.r,
+      9,
+    );
+    const outside = shadeSurface(look, 'stainless', base, { normal: UP, view: new Vector3(-0.2, 1, 0.9).normalize(), light: l }).specular;
+    expect(outside.getHex()).toBe(0);
+  });
+
+  it('reflects the palette’s sky light, weighted by the environment BRDF', () => {
+    const base = linear(surfaceAlbedo('concrete'));
+    const shaded = shadeSurface(look, 'concrete', base, { normal: UP, view: HEAD_ON, light: lightAt(0.5) });
+    const [scale, bias] = envBrdf(1, SURFACES.concrete.roughness);
+    const fill = look.uniforms.uShadowTint.value.clone().add(look.uniforms.uAmbient.value);
+    expect(shaded.environment.r).toBeCloseTo((SURFACES.concrete.f0 * scale + bias) * fill.r, 12);
+    // Grazing views reflect more (Fresnel).
+    const grazing = shadeSurface(look, 'concrete', base, { normal: UP, view: new Vector3(1, 0.1, 0).normalize(), light: lightAt(0.5) });
+    expect(luma(grazing.environment)).toBeGreaterThan(luma(shaded.environment));
+  });
+
+  it('rims silhouettes turned to the sun, and nothing face-on or on the far side', () => {
+    const sun = new Vector3(1, 0.2, -0.5).normalize();
+    const base = linear(surfaceAlbedo('concrete'));
+    // A grazing view of a face turned to the sun, the sun beyond it.
+    const view = new Vector3(-0.2, 0, 1).normalize();
+    const normal = new Vector3(1, 0, 0.15).normalize();
+    const rim = shadeSurface(look, 'concrete', base, { normal, view, light: sun }).rim.clone();
+    expect(luma(rim)).toBeGreaterThan(0.02);
+    expect(rim.r).toBeGreaterThan(rim.b);
+    const away = shadeSurface(look, 'concrete', base, { normal: normal.clone().negate().setZ(0.15).normalize(), view, light: sun }).rim;
+    expect(luma(away)).toBe(0);
+    const faceOn = shadeSurface(look, 'concrete', base, { normal: view, view, light: sun }).rim;
+    expect(luma(faceOn)).toBe(0);
+    // Its strength is the palette's.
+    const own = createLook({ ...GOLDEN_HOUR, rimIntensity: GOLDEN_HOUR.rimIntensity * 2 });
+    const double = shadeSurface(own, 'concrete', base, { normal, view, light: sun }).rim;
+    expect(double.r).toBeCloseTo(rim.r * 2, 9);
+  });
+});
+
+describe('the surface material', () => {
+  it('shares one set of look uniform objects across materials', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const a = createSurfaceMaterial(look, 'grass', { color: ALBEDO.grass[1] });
+    const b = createSurfaceMaterial(look, 'wood', { color: ALBEDO.woodGrain[1] });
+    const outline = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
+    for (const name of ['uSunDir', 'uSunColor', 'uShadowTint', 'uFogColor', 'uFogNear', 'uFogFar', 'uRampEdges', 'uRimIntensity']) {
+      expect(a.uniforms[name], name).toBe(look.uniforms[name]);
+      expect(b.uniforms[name], name).toBe(look.uniforms[name]);
+      expect(outline.uniforms[name], name).toBe(look.uniforms[name]);
+    }
+    // Per-material values stay per material.
+    expect(a.uniforms.uBaseColor).not.toBe(b.uniforms.uBaseColor);
+    expect(a.uniforms.uRoughness).not.toBe(b.uniforms.uRoughness);
+  });
+
+  it('takes its parameters from its row of the table, and its colour from the palette', () => {
+    const look = createLook(GOLDEN_HOUR);
+    for (const key of SURFACE_KEYS) {
+      const row = SURFACES[key];
+      const material = createSurfaceMaterial(look, key);
+      expect(material.name).toBe('surface');
+      expect(material.uniforms.uRoughness!.value, key).toBe(row.roughness);
+      expect(material.uniforms.uMetalness!.value, key).toBe(row.metalness);
+      expect(material.uniforms.uF0!.value, key).toBe(row.f0);
+      expect(material.uniforms.uRim!.value, key).toBe(row.rim);
+      expect(material.uniforms.uRampSoftness!.value, key).toBe(row.rampSoftness);
+      expect(material.uniforms.uNormalStrength!.value, key).toBe(row.normalStrength);
+      expect(material.uniforms.uBaseColor!.value.getHex(), key).toBe(new Color(surfaceAlbedo(key)).getHex());
+      expect('SURFACE_STEPPED_HIGHLIGHT' in material.defines, key).toBe(row.steppedHighlight);
+    }
+    // A colour of its own replaces the row's.
+    const roof = createSurfaceMaterial(look, 'paintedMetal', { color: ALBEDO.concrete[0] });
+    expect(roof.uniforms.uBaseColor!.value.getHex()).toBe(new Color(ALBEDO.concrete[0]).getHex());
+  });
+
+  it('reaches every material when a palette is applied, in place', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const material = createSurfaceMaterial(look, 'concrete');
+    const sunColor = look.uniforms.uSunColor.value;
+    const other: Palette = { ...GOLDEN_HOUR, sun: 0x808080, sunAzimuthDeg: -90 };
+    applyPalette(look, other);
+    expect(look.uniforms.uSunColor.value).toBe(sunColor);
+    expect(material.uniforms.uSunColor!.value.getHex()).toBe(0x808080);
+    expect(material.uniforms.uSunDir!.value.x).toBeCloseTo(-Math.cos((other.sunElevationDeg * Math.PI) / 180), 6);
+  });
+
+  it('mixes towards the fog colour by view distance, through the aerial-perspective hook', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const material = createSurfaceMaterial(look, 'concrete');
+    expect(material.fragmentShader).toContain('aerial(color, length(world - cameraPosition))');
+    expect(look.uniforms.uFogNear.value).toBeLessThan(look.uniforms.uFogFar.value);
+    expect(look.uniforms.uFogColor.value.getHex()).toBe(new Color(GOLDEN_HOUR.fog).getHex());
+  });
+
+  it('has a hook for normal maps, shadows, image-based light and aerial perspective, defaulting to today’s look', () => {
+    const shader = createSurfaceMaterial(createLook(GOLDEN_HOUR), 'concrete').fragmentShader;
+    for (const hook of ['SURFACE_NORMAL_MAP', 'SURFACE_SHADOWS', 'SURFACE_IBL', 'SURFACE_AERIAL']) {
+      expect(shader, hook).toContain(`#ifndef ${hook}`);
+    }
+    expect(shader).toContain('n = surfaceNormal(n);');
+    expect(shader).toContain('float shadow = surfaceShadow();');
+    expect(shader).toContain('surfaceRamp(ndl * shadow, uRampSoftness)');
+    expect(shader).toContain('surfaceAmbient(n)');
+    expect(shader).toContain('surfaceEnvRadiance(reflect(-v, n), n, a)');
+    expect(shader).toContain('surfaceAerial(color, vWorld)');
+  });
+
+  it('reflects the analytic sky only on presets that ask, following a preset change', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const before = createSurfaceMaterial(look, 'concrete');
+    const gone = createSurfaceMaterial(look, 'concrete');
+    gone.dispose();
+    expect(surfaceEnvSpecular(look)).toBe(false);
+    expect(before.defines).not.toHaveProperty('SURFACE_ENV_SPECULAR');
+    expect(before.fragmentShader).toContain('skyColor(normalize(mix(r, n, a)))');
+    const version = before.version;
+    setSurfaceQuality(look, 'high');
+    expect(surfaceEnvSpecular(look)).toBe(true);
+    expect(before.defines).toHaveProperty('SURFACE_ENV_SPECULAR');
+    expect(before.version).toBeGreaterThan(version);
+    expect(createSurfaceMaterial(look, 'wood').defines).toHaveProperty('SURFACE_ENV_SPECULAR');
+    // A disposed material is no longer followed.
+    expect(gone.defines).not.toHaveProperty('SURFACE_ENV_SPECULAR');
+    // Another HDR preset changes nothing; Low strips it again.
+    const steady = before.version;
+    setSurfaceQuality(look, 'medium');
+    expect(before.version).toBe(steady);
+    setSurfaceQuality(look, 'low');
+    expect(before.defines).not.toHaveProperty('SURFACE_ENV_SPECULAR');
+    // Each look keeps its own.
+    expect(surfaceEnvSpecular(createLook(GOLDEN_HOUR))).toBe(false);
+  });
+
+  it('takes a light of its own, still shading through the shared ramp', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const light = new Vector3(0, 1, 0);
+    const material = createSurfaceMaterial(look, 'plastic', { light });
+    expect(material.uniforms.uSunDir!.value).toBe(light);
+    expect(material.uniforms.uSunDir).not.toBe(look.uniforms.uSunDir);
+    for (const name of ['uSunColor', 'uShadowTint', 'uAmbient', 'uRampEdges', 'uRampLevels']) {
+      expect(material.uniforms[name], name).toBe(look.uniforms[name]);
+    }
+    expect(createSurfaceMaterial(look, 'plastic').uniforms.uSunDir).toBe(look.uniforms.uSunDir);
+  });
+
+  it('takes the colours of a light of its own, shared by reference, reflecting its fill not the sky', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const colors = createLightColors(0xfffaf0, 0x7b87c4, 0x15161f);
+    const material = createSurfaceMaterial(look, 'carriagePanel', { lightColors: colors });
+    for (const name of ['uSunColor', 'uShadowTint', 'uAmbient'] as const) {
+      expect(material.uniforms[name], name).toBe(colors[name]);
+      expect(material.uniforms[name]).not.toBe(look.uniforms[name]);
+    }
+    expect(material.uniforms.uEnvSky!.value).toBe(0);
+    expect(createSurfaceMaterial(look, 'carriagePanel').uniforms.uEnvSky!.value).toBe(1);
+    const outline = createOutlineMaterial(look, 0xdde2e8, { lightColors: colors, width: 0.004 });
+    expect(outline.uniforms.uShadowTint).toBe(colors.uShadowTint);
+    expect(outline.uniforms.uOutlineWidth!.value).toBe(0.004);
+    expect(createOutlineMaterial(look, 0xdde2e8).uniforms.uShadowTint).toBe(look.uniforms.uShadowTint);
+  });
+
+  it('multiplies in vertex tints only when asked', () => {
+    const look = createLook(GOLDEN_HOUR);
+    expect(createSurfaceMaterial(look, 'concrete').vertexColors).toBe(false);
+    const tinted = createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true });
+    expect(tinted.uniforms.uBaseColor!.value.getHex()).toBe(NEUTRAL_ALBEDO);
+    expect(tinted.vertexColors).toBe(true);
+    expect(tinted.vertexShader).toContain('vTint = color');
+    expect(tinted.fragmentShader).toContain('base *= vTint');
+  });
+
+  it('uses the baked map only when given one', () => {
+    const look = createLook(GOLDEN_HOUR);
+    expect(createSurfaceMaterial(look, 'wood').defines).not.toHaveProperty('USE_SURFACE_MAP');
+    const map = createLook(GOLDEN_HOUR).ramp;
+    const textured = createSurfaceMaterial(look, 'wood', { map });
+    expect(textured.defines).toHaveProperty('USE_SURFACE_MAP');
+    expect(textured.uniforms.uMap!.value).toBe(map);
+  });
+
+  it('builds surface materials as shader materials, independent of scene lights', () => {
+    const material = createSurfaceMaterial(createLook(GOLDEN_HOUR), 'concrete');
+    expect(material).toBeInstanceOf(ShaderMaterial);
+    expect(material).not.toBeInstanceOf(MeshBasicMaterial);
+    expect(material.lights).toBe(false);
+  });
+});
+
+/** GLSL with its comments dropped and its whitespace collapsed, to compare by text. */
+const normaliseGlsl = (glsl: string): string =>
+  glsl
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([(){};,=*+\-/<>?:])\s*/g, '$1')
+    .trim();
+
+/*
+ * The shader's formulas, pinned term by term to the CPU mirror the rest of this file tests
+ * (shadeSurface and its helpers): a change to either side alone fails here, so the mirror's
+ * tests keep testing what the GPU draws. Change both together, and these pins with them. Each
+ * line names its twin. (e2e/surfaceProbe.ts compares the two on the GPU as well.)
+ */
+
+// surfaceRampLevel.
+const PINNED_RAMP = /* glsl */ `
+float surfaceRamp(float x, float softness) {
+  float w = max(fwidth(x), softness);
+  float a = smoothstep(uRampEdges.x - w, uRampEdges.x + w, x);
+  float b = smoothstep(uRampEdges.y - w, uRampEdges.y + w, x);
+  return uRampLevels.x + (uRampLevels.y - uRampLevels.x) * a + (uRampLevels.z - uRampLevels.y) * b;
+}
+`;
+
+const PINNED_BRDF = /* glsl */ `
+#define SURFACE_PI 3.141592653589793
+float ggxD(float ndh, float a) {                      // ggxD
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / (SURFACE_PI * d * d);
+}
+float smithV(float ndl, float ndv, float a) {         // smithV
+  float a2 = a * a;
+  float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+  float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+  return 0.5 / max(gv + gl, 1e-5);
+}
+vec3 schlickFresnel(vec3 f0, float f90, float vdh) {  // schlickFresnel
+  float c = 1.0 - vdh;
+  float c2 = c * c;
+  return f0 + (f90 - f0) * (c2 * c2 * c);
+}
+vec2 envBrdf(float ndv, float roughness) {            // envBrdf
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = roughness * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+`;
+
+// The hooks' defaults; surfaceEnvRadiance's Low branch and its room are shadeSurface's `fill`.
+const PINNED_HOOKS = /* glsl */ `
+#ifndef SURFACE_NORMAL_MAP
+vec3 surfaceNormal(vec3 n) { return n; }
+#endif
+#ifndef SURFACE_SHADOWS
+float surfaceShadow() { return 1.0; }                 // options.shadow, default 1
+#endif
+#ifndef SURFACE_IBL
+vec3 surfaceAmbient(vec3 n) { return uAmbient; }
+vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
+  vec3 room = mix(uShadowTint, uSunColor, 0.5) + uAmbient;
+  #ifdef SURFACE_ENV_SPECULAR
+    return mix(room, skyColor(normalize(mix(r, n, a))), uEnvSky);
+  #else
+    return mix(room, uShadowTint + uAmbient, uEnvSky);
+  #endif
+}
+#endif
+#ifndef SURFACE_AERIAL
+vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+#endif
+`;
+
+const PINNED_MAIN = /* glsl */ `
+void main() {
+  vec3 base = uBaseColor;
+  #ifdef USE_COLOR
+    base *= vTint;
+  #endif
+  #ifdef USE_SURFACE_MAP
+    base *= texture2D(uMap, vUv).rgb;
+  #endif
+  vec3 n = normalize(vNormalW);
+  if (!gl_FrontFacing) n = -n;
+  n = surfaceNormal(n);
+  vec3 v = normalize(cameraPosition - vWorld);
+  vec3 l = uSunDir;
+  float nl = dot(n, l);
+  float ndl = clamp(nl, 0.0, 1.0);
+  float shadow = surfaceShadow();
+
+  // shadeDiffuse: level, light, base × (1 − metalness) × light + lift × tint.
+  float level = surfaceRamp(ndl * shadow, uRampSoftness);
+  vec3 light = mix(uShadowTint, uSunColor, level) + surfaceAmbient(n);
+  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint;
+
+  // shadeSurface's specular: a, ndv, h, ndh, vdh, f0, f90 (fresnel90), lobe.
+  float a = max(uRoughness * uRoughness, 0.002);
+  float ndv = max(dot(n, v), 1e-4);
+  vec3 h = normalize(l + v);
+  float ndh = clamp(dot(n, h), 0.0, 1.0);
+  float vdh = clamp(dot(v, h), 0.0, 1.0);
+  vec3 f0 = mix(vec3(uF0), base, uMetalness);
+  float f90 = clamp(50.0 * dot(f0, vec3(0.33)), 0.0, 1.0);
+  float lobe = SURFACE_PI * ggxD(ndh, a) * smithV(ndl, ndv, a) * ndl * shadow;
+  #ifdef SURFACE_STEPPED_HIGHLIGHT
+    float edge = max(fwidth(lobe), SURFACE_STEP_EDGE);
+    lobe = smoothstep(SURFACE_STEP_AT - edge, SURFACE_STEP_AT + edge, lobe) * SURFACE_STEP_LEVEL;
+  #endif
+  color += schlickFresnel(f0, f90, vdh) * lobe * uSunColor * uSpecularIntensity;
+
+  // shadeSurface's environment: (f0 × scale + f90 × bias) × fill.
+  vec2 env = envBrdf(ndv, uRoughness);
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a);
+
+  // shadeSurface's rim.
+  float rim = 1.0 - ndv;
+  rim *= rim;
+  rim *= rim;
+  rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
+  color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+describe('the shader, pinned to its CPU mirror', () => {
+  const look = createLook(GOLDEN_HOUR);
+  const fragment = normaliseGlsl(createSurfaceMaterial(look, 'stainless').fragmentShader);
+
+  it('normalises only whitespace and comments, so a changed term shows', () => {
+    expect(normaliseGlsl('return 0.5 / max(gv + gl, 1e-5); // x')).toBe('return 0.5/max(gv+gl,1e-5);');
+    expect(normaliseGlsl('return 0.25 / max(gv + gl, 1e-5);')).not.toBe(normaliseGlsl('return 0.5 / max(gv + gl, 1e-5);'));
+  });
+
+  it('ramps as surfaceRampLevel does', () => {
+    expect(normaliseGlsl(SURFACE_RAMP_GLSL)).toBe(normaliseGlsl(PINNED_RAMP));
+    expect(fragment).toContain(normaliseGlsl(PINNED_RAMP));
+  });
+
+  it('computes GGX, Smith visibility, Schlick Fresnel and the environment BRDF as ggxD, smithV, schlickFresnel and envBrdf do', () => {
+    expect(normaliseGlsl(SURFACE_BRDF_GLSL)).toBe(normaliseGlsl(PINNED_BRDF));
+    expect(fragment).toContain(normaliseGlsl(PINNED_BRDF));
+  });
+
+  it('defaults its hooks to what shadeSurface assumes', () => {
+    expect(normaliseGlsl(SURFACE_HOOKS_GLSL)).toBe(normaliseGlsl(PINNED_HOOKS));
+    expect(fragment).toContain(normaliseGlsl(PINNED_HOOKS));
+  });
+
+  it('shades its main body term by term as shadeDiffuse and shadeSurface do, and nothing more', () => {
+    const main = fragment.slice(fragment.indexOf('void main(){'));
+    expect(main).toBe(normaliseGlsl(PINNED_MAIN));
+  });
+
+  it('mirrors the pinned constants on the CPU', () => {
+    // f90's weights sum as fresnel90's; the step's defines are STEPPED_HIGHLIGHT's.
+    expect(fresnel90({ r: 0.01, g: 0.01, b: 0.01 })).toBeCloseTo(Math.min(50 * 0.33 * 0.03, 1), 12);
+    expect(fresnel90({ r: 0.04, g: 0.04, b: 0.04 })).toBe(1);
+    const stepped = createSurfaceMaterial(look, 'stainless').defines;
+    expect(Number(stepped.SURFACE_STEP_AT)).toBe(STEPPED_HIGHLIGHT.at);
+    expect(Number(stepped.SURFACE_STEP_EDGE)).toBe(STEPPED_HIGHLIGHT.edge);
+    expect(Number(stepped.SURFACE_STEP_LEVEL)).toBe(STEPPED_HIGHLIGHT.level);
+    // smithV's 0.5 and floor, envBrdf at its corners, ggxD's normalisation at its peak.
+    expect(smithV(1, 1, 1)).toBeCloseTo(0.25, 12);
+    const a004 = 2 ** -9.28 + 0.0425;
+    const [scale, bias] = envBrdf(1, 0);
+    expect(scale).toBeCloseTo(1.04 - 1.04 * a004, 12);
+    expect(bias).toBeCloseTo(1.04 * a004 - 0.04, 12);
+    expect(ggxD(1, 0.5)).toBeCloseTo(1 / (Math.PI * 0.25), 12);
+  });
+});
+
+describe('outlines', () => {
+  const look = createLook(GOLDEN_HOUR);
+
+  it('are a darkened base colour, not black', () => {
+    const base = linear(ALBEDO.woodGrain[2]);
+    const outline = outlineColor(look, base, new Color());
+    expect(luma(outline)).toBeLessThan(luma(base) * 0.6);
+    expect(luma(outline)).toBeGreaterThan(0.01);
+    expect(hueDistance(hueDeg(outline), hueDeg(base))).toBeLessThan(40);
+  });
+
+  it('take their colour from the live shadow tint, so a palette change reaches them', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const material = createOutlineMaterial(own, ALBEDO.woodGrain[2]);
+    expect(material.uniforms.uShadowTint).toBe(own.uniforms.uShadowTint);
+    expect(material.uniforms.uOutlineDarken!.value).toBe(OUTLINE_DARKEN);
+    expect(material.fragmentShader).toMatch(/uOutlineBase \* uOutlineDarken \* \(0\.5 \+ 0\.5 \* uShadowTint\)/);
+    // What the shader computes, from the material's own uniforms.
+    const shaded = (): Color => outlineColor(own, material.uniforms.uOutlineBase!.value as Color, new Color());
+    const before = shaded();
+    expect(before.equals(outlineColor(own, linear(ALBEDO.woodGrain[2]), new Color()))).toBe(true);
+    applyPalette(own, { ...GOLDEN_HOUR, shadowTint: GOLDEN_HOUR.sun });
+    expect(shaded().equals(before)).toBe(false);
+  });
+
+  it('draw back faces, thinning with distance', () => {
+    const material = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
+    expect(material.side).toBe(BackSide);
+    expect(material.vertexShader).toMatch(/smoothstep\(uOutlineFadeNear, uOutlineFadeFar/);
+    expect(material.uniforms.uOutlineFadeNear!.value).toBeLessThan(material.uniforms.uOutlineFadeFar!.value);
+  });
+
+  it('share the geometry of a mesh, and the instance matrices of an instanced mesh', () => {
+    const material = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
+    const geometry = new BoxGeometry();
+    const mesh = new Mesh(geometry, createSurfaceMaterial(look, 'concrete'));
+    const hull = createOutline(mesh, material);
+    expect(hull.geometry).toBe(geometry);
+    expect(hull.material).toBe(material);
+
+    const poles = new InstancedMesh(geometry, createSurfaceMaterial(look, 'concrete'), 8);
+    const poleHulls = createOutline(poles, material);
+    expect(poleHulls).toBeInstanceOf(InstancedMesh);
+    expect((poleHulls as InstancedMesh).instanceMatrix).toBe(poles.instanceMatrix);
+    expect((poleHulls as InstancedMesh).count).toBe(8);
+    // A later change to the source's count reaches the hulls before they draw.
+    poles.count = 3;
+    poleHulls.onBeforeRender({} as WebGLRenderer, {} as Scene, {} as Camera, geometry, material, {} as Group);
+    expect((poleHulls as InstancedMesh).count).toBe(3);
+  });
+
+  it('keep normals perpendicular under non-uniform scale, in both vertex shaders', () => {
+    const material = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
+    for (const shader of [material.vertexShader, createSurfaceMaterial(look, 'concrete').vertexShader]) {
+      expect(shader).toContain('m * (n / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])))');
+      expect(shader).toContain('transformNormal(mat3(instanceMatrix), n)');
+      expect(shader).toContain('transformNormal(mat3(modelMatrix), n)');
+      expect(shader).not.toMatch(/mat3\((?:instanceMatrix|modelMatrix)\) \* n/);
+    }
+    // The same arithmetic on the CPU matches the true normal matrix (inverse transpose).
+    const m4 = new Matrix4().compose(
+      new Vector3(1, 2, 3),
+      new Quaternion().setFromAxisAngle(new Vector3(1, 1, 0).normalize(), 0.7),
+      new Vector3(1, 6, 0.5),
+    );
+    const m = new Matrix3().setFromMatrix4(m4);
+    const e = m.elements;
+    const col = (i: number): Vector3 => new Vector3(e[i * 3], e[i * 3 + 1], e[i * 3 + 2]);
+    const n = new Vector3(0.3, 0.8, -0.5).normalize();
+    const scaled = new Vector3(n.x / col(0).lengthSq(), n.y / col(1).lengthSq(), n.z / col(2).lengthSq());
+    const ours = scaled.applyMatrix3(m).normalize();
+    const truth = n.clone().applyMatrix3(new Matrix3().getNormalMatrix(m4)).normalize();
+    expect(ours.distanceTo(truth)).toBeLessThan(1e-9);
+  });
+});
+
+describe('palettes drive the light, not Three.js lights', () => {
+  const SRC = fileURLToPath(new URL('..', import.meta.url));
+  const sources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return sources(path);
+      return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
+    });
+
+  it('uses no lit Three.js material and no Three.js light anywhere in src/', () => {
+    const forbidden =
+      /\b(?:MeshStandardMaterial|MeshPhysicalMaterial|MeshPhongMaterial|MeshLambertMaterial|MeshToonMaterial|(?:Ambient|Directional|Hemisphere|Point|Spot|RectArea)Light)\b/;
+    const files = sources(SRC);
+    expect(files.length).toBeGreaterThan(3);
+    const hits = files.filter((file) => forbidden.test(readFileSync(file, 'utf8')));
+    expect(hits).toEqual([]);
+  });
+
+});
