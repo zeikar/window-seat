@@ -37,7 +37,9 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // The textures were painted exactly once, at startup, however many frames have run.
   expect(state?.bakes).toBe(1);
 
-  // The camera looks at the horizon, so the canvas's middle row is the horizon line.
+  // The camera looks at the horizon, so the canvas's middle row is the horizon line. The
+  // streamed world's ridges stand there, so look at the sky alone.
+  await page.evaluate(() => window.__windowSeat!.setWorldVisible(false));
   const sample = (x: number, y: number): Promise<Pixel> =>
     page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
 
@@ -65,6 +67,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   expect(Math.max(sr, sb), JSON.stringify(probe)).toBeGreaterThan(8);
   expect(lr + lb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
 
+  await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
   const screenshot = await page.screenshot({
     fullPage: true,
     path: testInfo.outputPath('golden-hour-sky.png'),
