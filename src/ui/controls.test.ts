@@ -21,6 +21,15 @@ describe('keyAction', () => {
     expect(keyAction({ key: 'ArrowDown' })).toBe('slower');
   });
 
+  it('matches F by the physical key on other layouts, but not while an IME composes', () => {
+    // Russian layout: the F key types 'а'; Japanese kana input types 'は'.
+    expect(keyAction({ key: 'а', code: 'KeyF' })).toBe('fullscreen');
+    expect(keyAction({ key: 'は', code: 'KeyF' })).toBe('fullscreen');
+    expect(keyAction({ key: 'Process', code: 'KeyF', isComposing: true })).toBeNull();
+    expect(keyAction({ key: 'а', code: 'KeyF', ctrlKey: true })).toBeNull();
+    expect(keyAction({ key: 'а', code: 'KeyF', repeat: true })).toBeNull();
+  });
+
   it('ignores other keys, browser shortcuts and held Space / F', () => {
     expect(keyAction({ key: 'a' })).toBeNull();
     expect(keyAction({ key: 't' })).toBeNull();
@@ -147,6 +156,22 @@ describe('IdleTimer', () => {
     }
     expect(idle.visible).toBe(true);
     expect(t.changes).toEqual([]);
+  });
+
+  it('stays shown while held, and hides a full delay after the hold ends', () => {
+    const t = fakeTimers();
+    let held = true;
+    const idle = new IdleTimer({ ...t, hold: () => held });
+    t.advance(10_000);
+    expect(idle.visible).toBe(true);
+    expect(t.pending()).toBe(1);
+    held = false;
+    idle.activity();
+    t.advance(2499);
+    expect(idle.visible).toBe(true);
+    t.advance(1);
+    expect(idle.visible).toBe(false);
+    expect(t.changes).toEqual([false]);
   });
 
   it('stops on dispose', () => {

@@ -5,6 +5,8 @@
 
 /** The parts of a `WakeLockSentinel` used here. */
 export interface WakeLockSentinelLike {
+  /** True once the lock is gone, whoever released it. */
+  readonly released?: boolean;
   release(): Promise<void>;
   addEventListener?(type: 'release', listener: () => void): void;
 }
@@ -96,10 +98,19 @@ export class ScreenWakeLock {
           this.release(sentinel);
           return;
         }
+        // The browser can release the lock before the grant arrives (the page was hidden
+        // meanwhile): treat it as not granted and ask again while still wanted.
+        if (sentinel.released === true) {
+          this.sync();
+          return;
+        }
         this.sentinel = sentinel;
-        // The browser releases the lock itself, e.g. when the page is hidden.
+        // The browser releases the lock itself, e.g. when the page is hidden; ask again if it
+        // is still wanted. A rejected request is only logged, so this cannot loop on refusals.
         sentinel.addEventListener?.('release', () => {
-          if (this.sentinel === sentinel) this.sentinel = null;
+          if (this.sentinel !== sentinel) return;
+          this.sentinel = null;
+          this.sync();
         });
       },
       (error: unknown) => {
@@ -118,16 +129,38 @@ export class ScreenWakeLock {
   }
 }
 
+/** The wake lock installed on a page. */
+export interface InstalledWakeLock {
+  /** A lock is held now. */
+  readonly held: boolean;
+  setRiding(riding: boolean): void;
+  /** Releases the lock and stops following the page visibility. */
+  dispose(): void;
+}
+
 /**
  * A {@link ScreenWakeLock} on the real page: `navigator.wakeLock` and the document's
  * visibility, followed through `visibilitychange`.
  */
-export function installWakeLock(doc: Document, nav: Navigator): ScreenWakeLock {
+export function installWakeLock(
+  doc: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
+  nav: Navigator,
+): InstalledWakeLock {
   const api = (nav as { wakeLock?: WakeLockLike }).wakeLock;
   const lock = new ScreenWakeLock({
     wakeLock: api,
     isVisible: () => doc.visibilityState === 'visible',
   });
-  doc.addEventListener('visibilitychange', () => lock.visibilityChanged());
-  return lock;
+  const onVisibilityChange = (): void => lock.visibilityChanged();
+  doc.addEventListener('visibilitychange', onVisibilityChange);
+  return {
+    get held() {
+      return lock.held;
+    },
+    setRiding: (riding) => lock.setRiding(riding),
+    dispose() {
+      doc.removeEventListener('visibilitychange', onVisibilityChange);
+      lock.dispose();
+    },
+  };
 }

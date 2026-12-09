@@ -28,11 +28,13 @@ export interface KeyLike {
   readonly ctrlKey?: boolean;
   readonly metaKey?: boolean;
   readonly altKey?: boolean;
+  readonly isComposing?: boolean;
 }
 
 /**
  * The control a key press triggers, or null. Shortcuts with Ctrl, Cmd or Alt are left to the
- * browser (Cmd+F is find), and a held Space or F does not repeat; Up / Down do.
+ * browser (Cmd+F is find), and a held Space or F does not repeat; Up / Down do. F is matched
+ * by the physical key too, for non-Latin layouts, except while an IME is composing.
  */
 export function keyAction(event: KeyLike): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -41,6 +43,7 @@ export function keyAction(event: KeyLike): KeyAction | null {
   if (event.repeat) return null;
   if (isSpace(event)) return 'pause';
   if (event.key === 'f' || event.key === 'F') return 'fullscreen';
+  if (event.code === 'KeyF' && !event.isComposing) return 'fullscreen';
   return null;
 }
 
@@ -83,6 +86,8 @@ export interface IdleTimerOptions {
   readonly now: () => number;
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
   readonly clearTimeout: (handle: unknown) => void;
+  /** While this returns true the UI stays shown: a hide that falls due waits a full delay more. */
+  readonly hold?: () => boolean;
 }
 
 /**
@@ -130,6 +135,9 @@ export class IdleTimer {
     const left = this.options.delayMs - (this.options.now() - this.last);
     if (left > 0) {
       this.arm(left);
+    } else if (this.options.hold?.()) {
+      this.last = this.options.now();
+      this.arm(this.options.delayMs);
     } else if (this.shown) {
       this.shown = false;
       this.options.onChange(false);
@@ -374,12 +382,26 @@ export function installControls(options: ControlsOptions): Controls {
     faster.disabled = target >= SPEED_LIMITS.max - 1e-9;
   };
 
+  // The controls stay up while a mouse rests on them or a keyboard user has focus in them
+  // (hiding would drop that focus).
+  let hovered = false;
+  const keyboardFocusInBar = (): boolean => {
+    const active = doc.activeElement;
+    if (!active || !bar.contains(active)) return false;
+    try {
+      return active.matches(':focus-visible');
+    } catch {
+      return true;
+    }
+  };
+
   const idle = new IdleTimer({
     delayMs: options.hideDelayMs ?? UI_HIDE_DELAY_MS,
     onChange: (visible) => root.classList.toggle(IDLE_CLASS, !visible),
     now: () => win.performance.now(),
     setTimeout: (callback, ms) => win.setTimeout(callback, ms),
     clearTimeout: (handle) => win.clearTimeout(handle as number),
+    hold: () => hovered || keyboardFocusInBar(),
   });
 
   const controls: Controls = {
@@ -416,6 +438,20 @@ export function installControls(options: ControlsOptions): Controls {
 
   const onActivity = (): void => idle.activity();
 
+  // Touch has no hover, so only a mouse or pen resting on the bar holds it.
+  const onPointerEnter = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch') hovered = true;
+  };
+  // Leaving or blurring the bar restarts the countdown, but only while it is shown: hiding
+  // drops focus from it, and that must not bring it straight back.
+  const onPointerLeave = (): void => {
+    hovered = false;
+    if (idle.visible) idle.activity();
+  };
+  const onFocusOut = (): void => {
+    if (idle.visible) idle.activity();
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
     idle.activity();
     const action = keyAction(event);
@@ -444,6 +480,9 @@ export function installControls(options: ControlsOptions): Controls {
   win.addEventListener('keyup', onKeyUp);
   win.addEventListener('pointermove', onActivity, { passive: true });
   win.addEventListener('pointerdown', onActivity, { passive: true });
+  bar.addEventListener('pointerenter', onPointerEnter);
+  bar.addEventListener('pointerleave', onPointerLeave);
+  bar.addEventListener('focusout', onFocusOut);
   doc.addEventListener('fullscreenchange', render);
 
   render();

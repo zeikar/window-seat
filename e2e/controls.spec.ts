@@ -156,7 +156,7 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   // The installed clock follows real time until paused, and a software-rendered load is slow:
   // pause it, then start the countdown from a known input.
   const now = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(now + 10);
+  await page.clock.pauseAt(now + 500);
   await page.mouse.move(100, 100);
   await expect(controls).toBeVisible();
   expect(await cursor()).not.toBe('none');
@@ -183,6 +183,69 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   await page.keyboard.press('Shift');
   await expect(controls).toBeVisible();
   expect(await cursor()).not.toBe('none');
+  expect(errors).toEqual([]);
+});
+
+test('the UI stays up while a keyboard user has focus in it or the mouse rests on it', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.clock.install();
+  await page.goto('./');
+  const controls = page.locator('#controls');
+  const pauseButton = page.locator('#pause-button');
+  const html = page.locator('html');
+  // The hide fades out over 300 ms before the bar (and its focus) goes: check the idle class,
+  // and wait out the fade before checking focus.
+  const fade = () => page.waitForTimeout(400);
+  await expect(controls).toHaveCount(1);
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 500);
+
+  // Tab onto the first button: it keeps focus and the bar stays shown past the delay.
+  await page.keyboard.press('Tab');
+  await expect(pauseButton).toBeFocused();
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(pauseButton).toBeFocused();
+  await expect(controls).toBeVisible();
+
+  // Once focus leaves the bar, it hides after the usual delay.
+  await pauseButton.evaluate((el) => (el as HTMLElement).blur());
+  await page.clock.fastForward(2400);
+  await expect(controls).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(controls).toBeHidden();
+
+  // A mouse resting on the bar holds it too; leaving starts the countdown.
+  const box = await page.locator('#speed-value').boundingBox();
+  if (!box) throw new Error('speed label has no box');
+  // The first move shows the bar; the second lands on it now it can be hit.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(controls).toBeVisible();
+  await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2);
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(controls).toBeVisible();
+  await page.mouse.move(100, 100);
+  await page.clock.fastForward(2400);
+  await expect(controls).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(controls).toBeHidden();
+
+  // A button focused by a mouse click does not hold the bar, and losing that focus as the
+  // bar hides does not bring it back.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(controls).toBeVisible();
+  await page.locator('#faster-button').click();
+  await page.locator('#slower-button').click();
+  await expect(page.locator('#slower-button')).toBeFocused();
+  await page.mouse.move(100, 100);
+  await page.clock.fastForward(2600);
+  await expect(controls).toBeHidden();
+  await fade();
+  await expect(html).toHaveClass(/ws-idle/);
+  await expect(controls).toBeHidden();
   expect(errors).toEqual([]);
 });
 
