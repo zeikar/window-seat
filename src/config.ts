@@ -28,8 +28,7 @@ export const CAMERA_FAR_M = 8000;
  * - `pmremSize`: the face size (px) of the cube the sky is captured into for its PMREM (the
  *   surfaces' environment specular) and its SH (their sky light), refreshed only when the sun or
  *   the palette changes (render/light/ibl.ts); 0 for none: the SH projected on the CPU, and the
- *   environment specular as `envSpecular` says. three's PMREMGenerator filters any face under
- *   256 px at 256, so the size sets the capture's sharpness, not the PMREM's memory.
+ *   environment specular as `envSpecular` says. The PMREM is filtered at the same size.
  * - `envSpecular`: surfaces reflect the sky in their environment specular (#50): its PMREM
  *   where the preset has one, else the analytic sky. Off on Low, where SwiftShader's ALU is the
  *   frame's cost: the term reflects the sky light (the SH) at the normal instead

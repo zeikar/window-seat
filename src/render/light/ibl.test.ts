@@ -1,4 +1,4 @@
-import { Color, Vector3, type WebGLRenderer } from 'three';
+import { Color, PMREMGenerator, Vector3, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERE_MULTI_SCATTERING_LUT,
@@ -32,6 +32,7 @@ import {
   shBasis,
   SKY_LIGHT_GLSL,
   SKY_LIGHT_SH_PASS_GLSL,
+  SizedPmremGenerator,
   SkyLight,
   skyLightSh,
   skyLightUniforms,
@@ -243,6 +244,22 @@ describe('SkyLight on the CPU (Low)', () => {
     light.dispose();
     const ownBefore = shadeSurface(createLook(GOLDEN_HOUR), 'plastic', base, geometry, { lightColors: own }).color;
     expect(shadeSurface(look, 'plastic', base, geometry, { lightColors: own }).color.equals(ownBefore)).toBe(true);
+  });
+});
+
+describe('the PMREM', () => {
+  it('is filtered at the capture’s own size, through three’s private size setter, which three would floor at 256', () => {
+    const size = (generator: PMREMGenerator, face: number): number => {
+      const g = generator as unknown as { _setSize(size: number): void; _cubeSize: number };
+      g._setSize(face);
+      return g._cubeSize;
+    };
+    // three's own: what SizedPmremGenerator overrides (a rename in an upgrade fails here).
+    expect(typeof (PMREMGenerator.prototype as unknown as { _setSize?: unknown })._setSize).toBe('function');
+    const renderer = {} as WebGLRenderer;
+    expect(size(new PMREMGenerator(renderer), 64)).toBe(256);
+    const sized = new SizedPmremGenerator(renderer);
+    expect([64, 128, 256, 100, 4].map((face) => size(sized, face))).toEqual([64, 128, 256, 64, 16]);
   });
 });
 

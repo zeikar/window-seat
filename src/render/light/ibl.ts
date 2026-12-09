@@ -432,6 +432,24 @@ function fullScreenTriangle(): BufferGeometry {
 /** Faces of a cube. */
 const FACES = 6;
 
+/** The face size (px) of three's roughest PMREM mip (PMREMGenerator's LOD_MIN, 2³). */
+const PMREM_MIN_LOD_SIZE = 8;
+
+/**
+ * three's PMREMGenerator, filtering at the capture's own size (a power of two, at least
+ * PMREM_MIN_LOD_SIZE × 2). three rounds any face under 256 px up to 256 (its MIN_SIZE, so every
+ * PMREM has the same rough mips): Medium's 64 px sky would cost Ultra's to filter, about a second
+ * on SwiftShader. At 64 px the PMREM has 4 mips (roughness 0, 0.18, 0.42 and 1), which a sky
+ * this soft fills, and the surfaces read its mip count (uEnvMaxLod). It overrides the generator's
+ * private size setter, whose presence the unit tests check, so a three upgrade that drops it fails
+ * there rather than silently filtering at 256.
+ */
+export class SizedPmremGenerator extends PMREMGenerator {
+  _setSize(cubeSize: number): void {
+    (this as unknown as { _cubeSize: number })._cubeSize = Math.max(2 ** Math.floor(Math.log2(cubeSize)), PMREM_MIN_LOD_SIZE * 2);
+  }
+}
+
 /** A capture cube: half-float, mipmapped (the SH pass reads a coarse mip), no depth (the sky is drawn back to front). */
 function captureTarget(size: number): WebGLCubeRenderTarget {
   const target = new WebGLCubeRenderTarget(size, {
@@ -467,7 +485,7 @@ class GpuSkyLight {
     depthBuffer: false,
   });
   pmrem: WebGLCubeRenderTarget | null = null;
-  private readonly generator: PMREMGenerator;
+  private readonly generator: SizedPmremGenerator;
   private readonly cubeCamera: CubeCamera;
   private readonly shPass: ShaderMaterial;
   private readonly quad = new Mesh(fullScreenTriangle());
@@ -476,7 +494,7 @@ class GpuSkyLight {
   constructor(renderer: WebGLRenderer, size: number) {
     this.capture = captureTarget(size);
     this.sh.texture.name = 'sky-light-sh';
-    this.generator = new PMREMGenerator(renderer);
+    this.generator = new SizedPmremGenerator(renderer);
     this.cubeCamera = new CubeCamera(1, CAMERA_FAR_M, this.capture);
     this.cubeCamera.coordinateSystem = renderer.coordinateSystem;
     this.cubeCamera.updateCoordinateSystem();
@@ -503,9 +521,14 @@ class GpuSkyLight {
     return this.capture.width;
   }
 
-  /** A capture cube of another size, in place of this one (the PMREM, its generator and the SH are kept). */
+  /**
+   * A capture cube of another size, in place of this one, and the PMREM made anew at the next
+   * filter (the generator remakes its own copy of the cube); the SH's target is kept.
+   */
   resize(size: number): void {
     if (size === this.size) return;
+    this.pmrem?.dispose();
+    this.pmrem = null;
     this.capture.dispose();
     this.capture = captureTarget(size);
     this.cubeCamera.renderTarget = this.capture;
