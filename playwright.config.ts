@@ -49,7 +49,8 @@ export default defineConfig({
       use: swiftshader,
     },
     // The frame-time trend (e2e/frame-times.trend.ts): not a test of the suite, run only by
-    // CI's dispatched timing job (`--project=timing`), which writes it to the job summary.
+    // the dispatched timing job of e2e-tools.yml (`--project=timing`), which writes it to the job
+    // summary.
     ...(process.env.WS_TIMING
       ? [{ name: 'timing', testMatch: /\.trend\.ts$/, timeout: 300_000, use: { ...swiftshader, viewport: { width: 1280, height: 720 } } }]
       : []),
