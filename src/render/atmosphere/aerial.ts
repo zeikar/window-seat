@@ -19,8 +19,9 @@ import type { Rgb } from './skyRadiance';
 //   surface below it. That is the in-scattering of the whole path to the sky, too bright for
 //   a shorter one at grazing angles: the palette's fogMax caps 1 − T, so no surface ever
 //   reaches the sky's own brightness and a far silhouette always stands out against it.
-// - Nothing within AERIAL_START_M of the eye is touched (the carriage, the nearest scenery): their
-//   fragments skip the sky lookup, and the air between is integrated from there.
+// - Nothing within AERIAL_START_M of the eye is touched (the carriage, the near and middle bands),
+//   as a painted background keeps its foreground clear: their fragments skip the sky lookup, and
+//   the air is integrated from there on.
 //
 // Every material of the world reads it through this one chunk (the surface family and its
 // outlines, the ground, the waterside, the tunnel hill and the far ridges). The far ridges take
