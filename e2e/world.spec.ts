@@ -188,13 +188,44 @@ test('fastForward rejects a step that would never advance', async ({ page }) => 
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(0);
 });
 
-test('fast-forwarding several kilometres leaves renderer resources at a steady level', async ({ page }) => {
+/** Every kind of line feature, and the scenery stretches between them (world/line.ts, world/biomes.ts). */
+const FEATURE_KINDS = ['station', 'crossing', 'tunnel', 'bridge'] as const;
+const STRETCHES = ['village', 'forest', 'river', 'coast'] as const;
+
+test('fast-forwarding several kilometres past every kind of feature leaves renderer resources at a steady level', async ({
+  page,
+}) => {
   test.setTimeout(180_000);
   const errors = collectErrors(page);
-  await page.goto('./?seed=31337&freeze=0');
+  // Seed 4914 passes a station, a crossing, a tunnel and a bridge, and village, forest, river
+  // and coast stretches, in each of the three 6 km legs below: while the pools warm, and twice
+  // more once they are warm.
+  await page.goto('./?seed=4914&freeze=0');
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
-  const forward = (metres: number) => page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
+  const forward = async (metres: number) => {
+    await page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
+    // A read back drains the GPU of the frames fastForward drew, so none outlives the leg.
+    await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
+  };
+  /** The feature kinds that lie wholly between two distances, and the stretches at full weight there. */
+  const passed = (from: number, to: number) =>
+    page.evaluate(
+      ([a, b, kinds, stretches]) => {
+        const h = window.__windowSeat!;
+        const features = kinds.filter((k) => {
+          const f = h.nextFeature(k, a);
+          return f !== null && f.end <= b;
+        });
+        const biomes = stretches.filter((s) => {
+          for (let d = a; d < b; d += 25) if (h.biomeAt(d)[s] === 1) return true;
+          return false;
+        });
+        return { features, biomes };
+      },
+      [from, to, FEATURE_KINDS, STRETCHES] as const,
+    );
+  const every = { features: [...FEATURE_KINDS], biomes: [...STRETCHES] };
 
   const start = await memory();
   // Long enough to cycle every slot of every band through several chunks.
@@ -206,6 +237,10 @@ test('fast-forwarding several kilometres leaves renderer resources at a steady l
   const latest = await memory();
 
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(18_000);
+  // Each leg passed every kind of feature and every stretch.
+  expect(await passed(0, 6000)).toEqual(every);
+  expect(await passed(6000, 12_000)).toEqual(every);
+  expect(await passed(12_000, 18_000)).toEqual(every);
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   // Chunks churned (each band built many), but only into the fixed pools.
   expect(stats.builds.near).toBeGreaterThan(80);
