@@ -4,6 +4,9 @@ import {
   CI_TREND_REFERENCE,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  GTAO_ADDS,
+  MAPS_ADDS,
+  MEDIUM_BEFORE_MAPS,
   frameTimes,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
@@ -126,13 +129,43 @@ describe('render budgets', () => {
     }
   });
 
-  it('give Low no render target (no shadows, no post), and every HDR preset its scene target and a shadow map per sun cascade', () => {
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target, a shadow map per sun cascade and GTAO’s two', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
-      const { renderPath, shadows } = QUALITY_PRESETS[preset];
-      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(renderPath === 'hdr' ? 1 + shadows.cascades : 0);
+      const { renderPath, shadows, gtao } = QUALITY_PRESETS[preset];
+      const expected = renderPath === 'hdr' ? 1 + shadows.cascades + (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) : 0;
+      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(expected);
     }
     expect(QUALITY_PRESETS.low.shadows.cascades).toBe(0);
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
+    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as two.
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const p = QUALITY_PRESETS[preset];
+      if (p.renderPath !== 'hdr') continue;
+      const passes =
+        1 + p.shadows.cascades + (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) + (p.bloom ? 1 : 0) + (p.shafts > 0 ? 1 : 0) + (p.water.reflection > 0 ? 1 : 0);
+      expect(BUDGET_FACTORS[preset].renderTargets, preset).toBe(passes);
+    }
+  });
+
+  it('fit #51’s baked maps on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    for (const view of NAMES) {
+      const before = MEDIUM_BEFORE_MAPS[view];
+      const budget = RENDER_BUDGETS.medium[view];
+      expect(before.programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(before.textures + MAPS_ADDS.textures, view).toBeLessThanOrEqual(budget.textures);
+    }
+    // Raised just so far: 0.05 less of either would not hold the maps somewhere.
+    const base = PRE_EPIC_BASELINE.counts;
+    const fits = (programs: number, textures: number): boolean =>
+      NAMES.every(
+        (view) =>
+          MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs <= Math.floor(base[view].programs * programs) &&
+          MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures <= Math.floor(base[view].textures * textures),
+      );
+    expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
+    expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
+    // The maps add no draw and no target.
+    expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
