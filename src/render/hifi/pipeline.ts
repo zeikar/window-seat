@@ -109,7 +109,7 @@ export function createHifiPipeline(
 
   // The sun.
   const sunDir = HIFI_UNIFORMS.uHSunDir.value;
-  const sun = new DirectionalLight(new Color(1.0, 0.78, 0.55), hifiParam('hifiSun', 3.2));
+  const sun = new DirectionalLight(new Color(1.0, 0.78, 0.55), hifiParam('hifiSun', 3.8));
   sun.name = 'hifi-sun';
   if (hifiOn('shadow')) {
     renderer.shadowMap.enabled = true;

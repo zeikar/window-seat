@@ -40,6 +40,8 @@ export type HifiSurface =
   | 'stainless'
   | 'poster'
   | 'strap'
+  | 'floor'
+  | 'ceiling'
   | 'plain';
 
 export interface HifiToonOptions {
@@ -88,6 +90,17 @@ const PATCH_RE_DIRECT_TO = /* glsl */ `
 
 let materialId = 0;
 
+/** The carriage's own lights (rig-local metres), shared by every interior material. */
+export const INTERIOR_UNIFORMS = {
+  uHIntGain: { value: hifiParam('hifiInterior', 3.0) },
+  uHIntSpecMax: { value: hifiParam('hifiIntSpecMax', 2.0) },
+  uStripY: { value: 2.47 },
+  uStripZ: { value: new Vector2(-0.55, 0.55) },
+  uStripColor: { value: new Color(0.93, 0.97, 1.0).multiplyScalar(hifiParam('hifiStrips', 2.6)) },
+  uFillTop: { value: new Color(1.0, 0.97, 0.92).multiplyScalar(hifiParam('hifiFill', 1.1)) },
+  uFillBottom: { value: new Color(0.62, 0.5, 0.42).multiplyScalar(hifiParam('hifiFill', 1.1)) },
+};
+
 /** Planar reflection of the ground plane (filled by the pipeline each frame). */
 export const REFLECTION_UNIFORMS = {
   uRefl: { value: null as Texture | null },
@@ -119,15 +132,7 @@ interface PatchOptions {
 /** Patch a standard material into the hifi NPR-PBR model. */
 export function patchHifi(material: MeshStandardMaterial, options: PatchOptions = {}): MeshStandardMaterial {
   const key = `hifi-${materialId++}`;
-  const interiorUniforms = options.interior
-    ? {
-        uHIntDir: { value: options.interior.dir },
-        uHIntColor: options.interior.colors.uSunColor,
-        uHIntShadow: options.interior.colors.uShadowTint,
-        uHIntAmbient: options.interior.colors.uAmbient,
-        uHIntGain: { value: hifiParam('hifiInterior', 0.5) },
-      }
-    : {};
+  const interiorUniforms = options.interior ? INTERIOR_UNIFORMS : {};
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, HIFI_UNIFORMS, interiorUniforms, options.uniforms ?? {}, {
       uHRampMix: { value: RAMP_MIX },
@@ -136,7 +141,7 @@ export function patchHifi(material: MeshStandardMaterial, options: PatchOptions 
     let vs = shader.vertexShader;
     vs = vs.replace(
       '#include <common>',
-      `#include <common>\nvarying vec3 vHWorld;\n${options.extraVertexPars ?? ''}`,
+      `#include <common>\nvarying vec3 vHWorld;\n${options.interior ? 'varying vec3 vHRig;' : ''}\n${options.extraVertexPars ?? ''}`,
     );
     if (options.beginNormal) vs = vs.replace('#include <beginnormal_vertex>', options.beginNormal);
     if (options.foliage) {
@@ -164,6 +169,7 @@ export function patchHifi(material: MeshStandardMaterial, options: PatchOptions 
           hw = instanceMatrix * hw;
         #endif
         vHWorld = ( modelMatrix * hw ).xyz;
+        ${options.interior ? 'vHRig = hw.xyz;' : ''}
       }
       ${options.extraVertex ?? ''}`,
     );
@@ -173,7 +179,9 @@ export function patchHifi(material: MeshStandardMaterial, options: PatchOptions 
     fs = fs.replace(
       '#include <common>',
       `#include <common>\nvarying vec3 vHWorld;\n${options.foliage ? 'varying float vFoliage;' : ''}\n${HIFI_UNIFORMS_GLSL}\n${HIFI_SKY_GLSL}\n${HIFI_AERIAL_GLSL}\n${RAMP_GLSL}\n${
-        options.interior ? 'uniform float uHIntGain; uniform vec3 uHIntDir; uniform vec3 uHIntColor; uniform vec3 uHIntShadow; uniform vec3 uHIntAmbient;' : ''
+        options.interior
+          ? 'uniform float uHIntGain; uniform float uHIntSpecMax; uniform float uStripY; uniform vec2 uStripZ; uniform vec3 uStripColor; uniform vec3 uFillTop; uniform vec3 uFillBottom; varying vec3 vHRig;'
+          : ''
       }\n${options.extraFragmentPars ?? ''}`,
     );
     if (options.afterColor) fs = fs.replace('#include <color_fragment>', `#include <color_fragment>\n${options.afterColor}`);
@@ -186,13 +194,42 @@ export function patchHifi(material: MeshStandardMaterial, options: PatchOptions 
         '#include <lights_fragment_end>',
         /* glsl */ `#include <lights_fragment_end>
         {
-          // The carriage's own light: ceiling fluorescents, cool-white, soft ramp.
-          vec3 L = normalize( ( viewMatrix * vec4( uHIntDir, 0.0 ) ).xyz );
-          float ndl = dot( normal, L );
-          float lvl = hifiRamp( ndl );
-          vec3 lightCol = mix( uHIntShadow * 0.55, uHIntColor, lvl ) + uHIntAmbient;
-          reflectedLight.directDiffuse += lightCol * BRDF_Lambert( material.diffuseColor ) * uHIntGain;
-          reflectedLight.directSpecular += uHIntColor * saturate( ndl ) * BRDF_GGX( L, geometryViewDir, normal, material ) * uHIntGain * 0.7;
+          // The carriage's own light: two continuous ceiling strips along the car (line lights
+          // along x, rig-local), cool white. Diffuse from the line's irradiance (1/r, cosine at
+          // both ends), specular from the representative point on the line (Karis 2013), so
+          // stainless and the floor show long strip highlights.
+          vec3 nW = inverseTransformDirection( normal, viewMatrix );
+          vec3 p = vHRig;
+          vec3 vW = inverseTransformDirection( geometryViewDir, viewMatrix );
+          vec3 rW = reflect( -vW, nW );
+          vec3 diff = vec3( 0.0 );
+          vec3 spec = vec3( 0.0 );
+          for ( int i = 0; i < 2; i ++ ) {
+            vec3 c = vec3( 0.0, uStripY, i == 0 ? uStripZ.x : uStripZ.y );
+            vec3 d = vec3( 0.0, c.y - p.y, c.z - p.z );
+            float r = max( length( d ), 0.3 );
+            vec3 l = d / r;
+            float emit = 0.04 + 0.96 * smoothstep( -0.05, 0.5, l.y );     // the cover faces down
+            float ndl = dot( nW, l );
+            float wrap = saturate( ndl * 0.8 + 0.2 );         // soft, big source
+            diff += uStripColor * wrap * emit / r;
+            // Representative point: the line point closest to the reflection ray.
+            vec3 w0 = p - c;
+            float b = rW.x;
+            float den = max( 1.0 - b * b, 1e-3 );
+            float t = ( w0.x - b * dot( rW, w0 ) ) / den;
+            vec3 lp = vec3( t, c.y, c.z );
+            vec3 Ls = lp - p;
+            float ls = length( Ls );
+            vec3 LsV = normalize( ( viewMatrix * vec4( Ls / ls, 0.0 ) ).xyz );
+            float ndls = saturate( dot( normal, LsV ) );
+            spec += uStripColor * ndls * BRDF_GGX( LsV, geometryViewDir, normal, material ) * emit * 0.35 / max( ls, 0.3 );
+          }
+          // Fill: the lit ceiling above, warm bounce from the floor and seats below.
+          vec3 fill = mix( uFillBottom, uFillTop, nW.y * 0.5 + 0.5 );
+          reflectedLight.directDiffuse += ( diff + fill ) * BRDF_Lambert( material.diffuseColor ) * uHIntGain;
+          // Capped below the bloom threshold: a near pole otherwise smears a wide halo.
+          reflectedLight.directSpecular += min( spec * uHIntGain, vec3( uHIntSpecMax ) );
         }`,
       );
     }
@@ -319,7 +356,15 @@ export function createHifiToonMaterial(look: Look, options: HifiToonOptions = {}
       material.metalness = 0.85;
       break;
     case 'poster':
-      material.roughness = 0.35;
+      material.roughness = 0.3;
+      break;
+    case 'floor':
+      set('plaster', 0.35);
+      material.roughness = 0.42;
+      break;
+    case 'ceiling':
+      set('plaster', 0.25);
+      material.roughness = 0.75;
       break;
     case 'strap':
       material.roughness = 0.55;

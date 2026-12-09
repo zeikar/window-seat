@@ -17,6 +17,7 @@ import { installWakeLock } from './ui/wakeLock';
 import { nextStop } from './world/line';
 import { HIFI, VIEW, hifiOn } from './render/hifi/flag';
 import { createTrainShadowCaster } from './render/hifi/trainShadow';
+import { addInteriorLighting } from './render/hifi/interior';
 import { setHifiTextures } from './render/hifi/materials';
 import { createHifiPipeline, enableShadows, prepareHifi } from './render/hifi/pipeline';
 import { HIFI_UNIFORMS } from './render/hifi/shaderlib';
@@ -72,6 +73,7 @@ engine.scene.add(sky.object, carriage.object);
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 world.prime(engine.ride.distance);
 if (HIFI) {
+  if (hifiOn('interior')) addInteriorLighting(carriage, look);
   engine.pipeline = createHifiPipeline(engine.renderer, engine.scene, engine.camera);
   engine.resizeNow();
   enableShadows(engine.scene, true);
@@ -109,6 +111,14 @@ if (VIEW === 'sky') {
   engine.camera.clearViewOffset();
   engine.camera.rotation.set(0.2, 0.55, 0, 'YXZ');
   engine.camera.fov = 62;
+  engine.camera.updateProjectionMatrix();
+}
+// SPIKE: `?view=interior` looks up and along the car: ceiling lights, rack, straps, posters.
+if (VIEW === 'interior') {
+  engine.camera.clearViewOffset();
+  engine.camera.position.z += 0.1;
+  engine.camera.rotation.set(0.34, -0.2, 0, 'YXZ');
+  engine.camera.fov = 66;
   engine.camera.updateProjectionMatrix();
 }
 engine.start();
