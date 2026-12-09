@@ -18,8 +18,9 @@ import type { QualityPreset } from './quality';
 // sampling and deciding allocate nothing: the window is a preallocated ring and the p90 is
 // selected in place in a preallocated scratch copy.
 //
-// - Frame times are GPU timer-query samples where the browser has them, else the interval
-//   between drawn frames (FrameSampleSource). Each source has its own budgets.
+// - Frame times are GPU timer-query samples where the browser has them (and they keep up),
+//   else the interval between drawn frames (FrameSampleSource, gpuTimer.ts's FrameTimeFeed).
+//   Each source has its own budgets, so a change of source starts the window afresh.
 // - The first AUTO_QUALITY_WARMUP_MS after load, a switch or a restart of the loop are
 //   ignored, while shaders compile.
 // - Step down when the p90 over the last AUTO_QUALITY_WINDOW frames stays over the preset's
@@ -203,7 +204,11 @@ export class AutoQualityPolicy {
   sample(ms: number, source: FrameSampleSource, now: number): QualityPreset | null {
     if (this.target !== null) return null;
     if (!(ms >= 0) || !Number.isFinite(ms)) return null;
-    this.lastSource = source;
+    if (source !== this.lastSource) {
+      // GPU time and frame intervals have their own budgets: a window holds only one of them.
+      if (this.lastSource !== null) this.clearWindow();
+      this.lastSource = source;
+    }
     if (Number.isNaN(this.warmupFrom)) this.warmupFrom = now;
     if (now - this.warmupFrom < this.tuning.warmupMs) {
       this.state = 'warmup';
@@ -273,12 +278,8 @@ export class AutoQualityPolicy {
 
   /** Start over from a warm-up with an empty window: after a switch, or the loop restarting. */
   restart(): void {
-    this.index = 0;
-    this.count = 0;
+    this.clearWindow();
     this.warmupFrom = Number.NaN;
-    this.overSince = Number.NaN;
-    this.stableSince = Number.NaN;
-    this.lastP90 = 0;
     if (this.target === null) this.state = 'warmup';
   }
 
@@ -294,6 +295,14 @@ export class AutoQualityPolicy {
       steppedDown: this.down,
       steppedUp: this.up,
     };
+  }
+
+  private clearWindow(): void {
+    this.index = 0;
+    this.count = 0;
+    this.overSince = Number.NaN;
+    this.stableSince = Number.NaN;
+    this.lastP90 = 0;
   }
 
   private budget(preset: QualityPreset, source: FrameSampleSource): number {

@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Scene, WebGLRenderer, type Texture } from 'three';
 import {
+  AUTO_QUALITY_GPU_STARVED_FRAMES,
   CAMERA_FAR_M,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
@@ -114,8 +115,7 @@ export class Engine {
   private gpuTimer: GpuTimer | null = null;
   /** Hands frame times to auto quality; made with its first sink. */
   private feed: FrameTimeFeed | null = null;
-  /** Whether frames are timed: for the overlay, or while auto quality reads them. */
-  private timing = false;
+  /** Time frames for the `?gpu` overlay. */
   private readonly measure: boolean;
 
   constructor(options: EngineOptions) {
@@ -144,7 +144,6 @@ export class Engine {
 
     this.measure = options.measure ?? false;
     if (this.measure) this.makeTimer();
-    this.timing = this.measure;
   }
 
   /** Frame-time measurement, present when created with `measure: true` or once auto quality measures. */
@@ -154,14 +153,14 @@ export class Engine {
 
   /**
    * Hand frame times to `sink` from now on (auto quality, #49), or stop (null): GPU timer-query
-   * samples where the browser has them, else the interval between drawn frames of the loop.
-   * The timer runs while a sink is connected even without `?gpu`; its queries are made at the
-   * first call, outside the frame callback. Call it from input, never from the frame callback.
+   * samples where the browser has them (and they keep up), else the interval between drawn
+   * frames of the loop. The timer's queries run while a sink reads them, even without `?gpu`;
+   * they are made at the first call, outside the frame callback. Call it from input, never
+   * from the frame callback.
    */
   measureFrames(sink: FrameTimeSink | null): void {
-    if (sink && !this.feed) this.feed = new FrameTimeFeed(this.makeTimer());
+    if (sink && !this.feed) this.feed = new FrameTimeFeed(this.makeTimer(), { starvedFrames: AUTO_QUALITY_GPU_STARVED_FRAMES });
     this.feed?.connect(sink);
-    this.timing = this.measure || sink !== null;
   }
 
   /** The quality preset in force. */
@@ -193,6 +192,9 @@ export class Engine {
     this.applyQuality();
     if (this.renderPath !== path) this.onRenderPathChange?.(this.renderPath);
     this.compile();
+    // The new preset's frames are a new run for the frame times (and the timer queries get
+    // another chance where they starved).
+    this.feed?.restart();
     this.redraw();
   }
 
@@ -417,7 +419,8 @@ export class Engine {
 
   private draw(elapsed: number): void {
     const dt = this.isFrozen ? 0 : elapsed;
-    const timer = this.timing ? this.gpuTimer : null;
+    // Timed for the overlay, or while auto quality reads GPU time.
+    const timer = this.measure || this.feed?.timed ? this.gpuTimer : null;
     timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);

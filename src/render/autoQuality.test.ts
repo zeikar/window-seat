@@ -238,6 +238,18 @@ describe('the auto-quality policy', () => {
     expect(capped.steppedUp).toBe(false);
   });
 
+  it('starts the window afresh when the frame times change source', () => {
+    const policy = new AutoQualityPolicy('medium');
+    // GPU frames within budget, then intervals (the queries starved): a p90 of the intervals alone.
+    run(policy, () => 7, { to: 5000 });
+    expect(policy.status()).toMatchObject({ source: 'gpu', samples: 180 > AUTO_QUALITY_WINDOW ? AUTO_QUALITY_WINDOW : 180 });
+    policy.sample(400, 'raf', 5000);
+    expect(policy.status()).toMatchObject({ source: 'raf', samples: 1, phase: 'measuring' });
+    // 2 fps: down to Low, 2 s after five intervals.
+    const down = run(policy, () => 500, { from: 5500, to: 12_000, source: 'raf', interval: 500 });
+    expect(down.map((s) => [s.to, s.at])).toEqual([['low', 9000]]);
+  });
+
   it('ignores frames while a switch waits, and drops it when cancelled', () => {
     const policy = new AutoQualityPolicy('medium');
     let decided: QualityPreset | null = null;
@@ -275,8 +287,10 @@ describe('FrameTimeFeed', () => {
 
   it('hands out the interval between drawn frames without timer queries', () => {
     const gl = { getExtension: () => null } as unknown as WebGLRenderingContext;
-    const feed = new FrameTimeFeed(new GpuTimer(gl, { windowSize: 4, queryPool: 4 }));
+    const feed = new FrameTimeFeed(new GpuTimer(gl, { windowSize: 4, queryPool: 4 }), { starvedFrames: 6 });
     expect(feed.source).toBe('raf');
+    // Nothing for the timer to do on this source.
+    expect(feed.timed).toBe(false);
     const sink = recorder();
     feed.frame(0);
     feed.connect(sink);
@@ -300,7 +314,8 @@ describe('FrameTimeFeed', () => {
     expect(sink.got.length).toBe(4);
   });
 
-  it('hands out GPU samples, stamped with the frame they are read back in, where timer queries exist', () => {
+  /** A WebGL2 stand-in with timer queries, whose results come back when `ready` says. */
+  function fakeTimerQueries(ready: () => boolean) {
     const QUERY_RESULT_AVAILABLE = 0x8867;
     const QUERY_RESULT = 0x8866;
     class FakeWebGL2 {
@@ -315,21 +330,29 @@ describe('FrameTimeFeed', () => {
       };
       endQuery = () => undefined;
       getParameter = () => false;
-      // Every result is ready at once: 4.5 ms of GPU time.
-      getQueryParameter = (_: unknown, name: number) => (name === QUERY_RESULT_AVAILABLE ? true : 4_500_000);
+      // 4.5 ms of GPU time.
+      getQueryParameter = (_: unknown, name: number) => (name === QUERY_RESULT_AVAILABLE ? ready() : 4_500_000);
     }
     vi.stubGlobal('WebGL2RenderingContext', FakeWebGL2);
     const gl = new FakeWebGL2();
     const timer = new GpuTimer(gl as unknown as WebGL2RenderingContext, { windowSize: 4, queryPool: 4 });
-    const feed = new FrameTimeFeed(timer);
+    const feed = new FrameTimeFeed(timer, { starvedFrames: 6 });
+    /** One drawn frame at `now`, as the engine draws it: timed while the feed needs GPU time. */
+    const draw = (now: number) => {
+      feed.frame(now);
+      if (feed.timed) timer.begin();
+      if (feed.timed) timer.end();
+    };
+    return { gl, timer, feed, draw };
+  }
+
+  it('hands out GPU samples, stamped with the frame they are read back in, where timer queries exist', () => {
+    const { gl, feed, draw } = fakeTimerQueries(() => true);
     expect(feed.source).toBe('gpu');
     const sink = recorder();
     feed.connect(sink);
-    for (const now of [0, 16, 33]) {
-      feed.frame(now);
-      timer.begin();
-      timer.end();
-    }
+    expect(feed.timed).toBe(true);
+    for (const now of [0, 16, 33]) draw(now);
     // GPU time only: the intervals are not handed out.
     expect(sink.got).toEqual([
       [4.5, 'gpu', 0],
@@ -337,5 +360,41 @@ describe('FrameTimeFeed', () => {
       [4.5, 'gpu', 33],
     ]);
     expect(gl.begun).toBe(3);
+  });
+
+  it('falls back to the frame interval for the run where timer-query results starve', () => {
+    // Results come back only while `ready` is set (SwiftShader: rarely, and ever later).
+    let ready = true;
+    const { gl, feed, draw } = fakeTimerQueries(() => ready);
+    const sink = recorder();
+    feed.connect(sink);
+    draw(0);
+    expect(sink.got).toEqual([[4.5, 'gpu', 0]]);
+    ready = false;
+    // Six frames without a result are allowed (real GPUs answer one to three frames late)...
+    for (let i = 1; i <= 6; i++) draw(i * 500);
+    expect([feed.source, sink.got.length]).toEqual(['gpu', 1]);
+    // ...the seventh starves: intervals from then on, and no more queries.
+    const begun = gl.begun;
+    draw(3500);
+    draw(4000);
+    expect(feed.source).toBe('raf');
+    expect(feed.timed).toBe(false);
+    expect(sink.got.slice(1)).toEqual([
+      [500, 'raf', 3500],
+      [500, 'raf', 4000],
+    ]);
+    expect(gl.begun).toBe(begun);
+    // A late result is no longer handed out.
+    ready = true;
+    draw(4500);
+    expect(sink.got.slice(3)).toEqual([[500, 'raf', 4500]]);
+    // The next run (a preset switch, the loop restarting) tries the queries again.
+    // Results still in flight timed the starved run's frames, so they are dropped.
+    feed.restart();
+    expect([feed.source, feed.timed]).toEqual(['gpu', true]);
+    draw(9000);
+    draw(9500);
+    expect(sink.got.slice(4)).toEqual([[4.5, 'gpu', 9500]]);
   });
 });

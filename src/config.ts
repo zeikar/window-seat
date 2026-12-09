@@ -124,6 +124,12 @@ export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as 
  * budget on that fallback.
  */
 export const AUTO_QUALITY_RAF_BUDGET_MS = 18;
+/**
+ * Drawn frames without a GPU timer-query result after which auto's timer queries count as
+ * starved for the run, and it reads the frame interval instead (render/gpuTimer.ts,
+ * FrameTimeFeed). Real GPUs return results one to three frames late; SwiftShader's starve.
+ */
+export const AUTO_QUALITY_GPU_STARVED_FRAMES = 6;
 /** Frames in auto's p90 window (the last 120: 2 s at 60 fps). */
 export const AUTO_QUALITY_WINDOW = 120;
 /**

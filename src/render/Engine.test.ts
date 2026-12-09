@@ -102,7 +102,7 @@ describe('Engine', () => {
     expect(renders).toBe(0);
   });
 
-  it('times frames only for the overlay or while auto quality measures, handing auto the frame intervals', () => {
+  it('times frames only for the overlay or while auto quality reads GPU time, handing auto the frame intervals', () => {
     // No timer-query extension: frame times are the intervals between drawn frames.
     const engine = {
       ride: new Ride({ distance: 100 }),
@@ -112,7 +112,6 @@ describe('Engine', () => {
       frameCount: 0,
       gpuTimer: null as GpuTimer | null,
       feed: null as FrameTimeFeed | null,
-      timing: false,
       renderFrame: () => undefined,
       makeTimer: (Engine.prototype as unknown as { makeTimer(): GpuTimer }).makeTimer,
     };
@@ -129,17 +128,20 @@ describe('Engine', () => {
 
     const got: number[] = [];
     measureFrames({ frameTime: (ms) => got.push(ms), restart: () => undefined });
-    expect(engine.timing).toBe(true);
     expect(engine.gpuTimer?.source).toBe('cpu');
     for (const now of [1000, 1016, 1050]) frame(now);
     expect(got).toEqual([16, 34]);
-    expect(engine.gpuTimer?.stats().samples).toBe(3);
-    // Auto off: frames are no longer timed or handed out.
+    // Auto reads intervals here, so it leaves the timer alone; the overlay times every frame.
+    expect(engine.gpuTimer?.stats().samples).toBe(0);
+    engine.measure = true;
+    frame(1066);
+    expect(engine.gpuTimer?.stats().samples).toBe(1);
+    engine.measure = false;
+    // Auto off: frames are no longer handed out.
     measureFrames(null);
-    expect(engine.timing).toBe(false);
     for (const now of [2000, 2016]) frame(now);
-    expect(got).toEqual([16, 34]);
-    expect(engine.gpuTimer?.stats().samples).toBe(3);
+    expect(got).toEqual([16, 34, 16]);
+    expect(engine.gpuTimer?.stats().samples).toBe(1);
   });
 
   it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {

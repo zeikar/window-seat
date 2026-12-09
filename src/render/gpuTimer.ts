@@ -189,6 +189,11 @@ export class GpuTimer {
     };
   }
 
+  /** Drop the results of the queries still in flight: they timed frames before a new run. */
+  discardPending(): void {
+    this.discard = this.inFlight;
+  }
+
   dispose(): void {
     if (this.gl) for (const query of this.queries) this.gl.deleteQuery(query);
     this.queries.length = 0;
@@ -217,8 +222,16 @@ export class GpuTimer {
 
 /**
  * Hands auto quality one frame time per drawn frame: the timer's GPU samples where it has
- * timer queries, else the interval between drawn frames of the loop (rAF timestamps). Bound
- * once; {@link frame} allocates nothing.
+ * timer queries, else the interval between drawn frames of the loop (rAF timestamps).
+ *
+ * Where timer queries exist but their results stop coming back (`starvedFrames` drawn frames
+ * without one, as under SwiftShader, whose queries both slow the frames and starve), the
+ * GPU is not keeping up: for the rest of the run it hands out the frame interval instead and
+ * stops asking for GPU timing ({@link timed}). The next run (a preset switch, a restart of
+ * the loop) tries the queries again. On a real GPU results come back one to three frames
+ * late, and the browser's backpressure keeps the GPU from falling further behind.
+ *
+ * Bound once; {@link frame} allocates nothing.
  */
 export class FrameTimeFeed {
   private sink: FrameTimeSink | null = null;
@@ -226,22 +239,33 @@ export class FrameTimeFeed {
   private last = Number.NaN;
   /** rAF timestamp of the frame being drawn, which GPU samples read back in it are stamped with. */
   private now = 0;
+  /** This run's GPU results starved: intervals instead, until the next run. */
+  private starved = false;
+  /** Drawn frames of this run since the last GPU sample. */
+  private sinceGpu = 0;
   private readonly timer: GpuTimer;
+  private readonly starvedFrames: number;
 
-  constructor(timer: GpuTimer) {
+  constructor(timer: GpuTimer, options: { starvedFrames: number }) {
     this.timer = timer;
+    this.starvedFrames = options.starvedFrames;
     timer.onSample = this.onGpuSample;
   }
 
-  /** The source frame times come from: `gpu` with timer queries, else `raf`. */
+  /** The source frame times come from now: `gpu` with timer queries that keep up, else `raf`. */
   get source(): FrameSampleSource {
-    return this.timer.source === 'gpu' ? 'gpu' : 'raf';
+    return this.timer.source === 'gpu' && !this.starved ? 'gpu' : 'raf';
   }
 
-  /** Hand frame times to `sink` from now on, or to nobody (null). */
+  /** Whether the frames need GPU timing (the timer's begin and end) for the sink. */
+  get timed(): boolean {
+    return this.sink !== null && this.source === 'gpu';
+  }
+
+  /** Hand frame times to `sink` from now on, or to nobody (null). Starts a new run. */
   connect(sink: FrameTimeSink | null): void {
     this.sink = sink;
-    this.last = Number.NaN;
+    this.newRun();
   }
 
   get connected(): boolean {
@@ -250,21 +274,34 @@ export class FrameTimeFeed {
 
   /**
    * A frame of the loop is drawn now (call it before the draw, with the frame's rAF
-   * timestamp). Without timer queries it hands out the interval since the last drawn frame.
+   * timestamp). On the interval source it hands out the interval since the last drawn frame.
    */
   frame(now: number): void {
     this.now = now;
-    if (this.timer.source !== 'gpu' && this.sink && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now);
+    if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) this.starved = true;
+    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now);
     this.last = now;
   }
 
-  /** The loop starts (again): the next interval would span the stop, so it is not handed out. */
+  /**
+   * A new run of frames: the loop starts again (the next interval would span the stop), or a
+   * new preset draws. The sink restarts too.
+   */
   restart(): void {
-    this.last = Number.NaN;
+    this.newRun();
     this.sink?.restart();
   }
 
+  private newRun(): void {
+    this.last = Number.NaN;
+    this.starved = false;
+    this.sinceGpu = 0;
+    this.timer.discardPending();
+  }
+
   private readonly onGpuSample = (ms: number): void => {
+    if (this.starved) return;
+    this.sinceGpu = 0;
     this.sink?.frameTime(ms, 'gpu', this.now);
   };
 }
