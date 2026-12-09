@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { QUALITY_PRESETS } from '../../config';
+import type { AoSettings } from './gtao';
 import { PostChain, RENDER_PATHS, renderPathParam } from './PostChain';
 
 /** A renderer stand-in that records what each draw renders into. */
@@ -26,6 +27,11 @@ function stubRenderer() {
     toneMappingExposure: 1,
     autoClear: true,
     getPixelRatio: () => 1,
+    getClearColor: (color: unknown) => color,
+    setClearColor: () => undefined,
+    getClearAlpha: () => 1,
+    setClearAlpha: () => undefined,
+    clear: () => undefined,
     compiled: [] as { object: unknown; target: WebGLRenderTarget | null; toneMapping: ToneMapping }[],
     compile(object: unknown) {
       renderer.compiled.push({ object, target, toneMapping: renderer.toneMapping });
@@ -48,13 +54,15 @@ function dither(): DataTexture {
   return texture;
 }
 
-function setup(samples = 4) {
+function setup(samples = 4, ao: AoSettings | null = null) {
   const stub = stubRenderer();
   const scene = new Scene();
   const camera = new PerspectiveCamera();
-  const chain = new PostChain(stub.asRenderer, scene, camera, 640, 360, 1.5, { samples, dither: dither() });
-  return { ...stub, scene, chain };
+  const chain = new PostChain(stub.asRenderer, scene, camera, 640, 360, 1.5, { samples, dither: dither(), ao, aoLook: AO_LOOK });
+  return { ...stub, scene, camera, chain };
 }
+
+const AO_LOOK = { tint: 0x8080c0, strength: 0.9 };
 
 describe('PostChain', () => {
   it('draws the scene into a half-float MSAA target with a depth texture, then the final pass to the screen', () => {
@@ -169,6 +177,107 @@ describe('PostChain', () => {
 
   it('can draw without MSAA', () => {
     expect(setup(0).chain.sceneTarget.samples).toBe(0);
+  });
+});
+
+describe('PostChain ambient occlusion (#57)', () => {
+  it('draws the AO from the scene’s depth between the scene and the final pass, which composites it', () => {
+    const { chain, draws, scene } = setup(2, QUALITY_PRESETS.medium.gtao);
+    const ao = chain.ao!;
+    expect(ao.gtao.depthTexture).toBe(chain.sceneTarget.depthTexture);
+    // Its share of the frame: 960 × 540 at half resolution.
+    expect([ao.gtao.width, ao.gtao.height]).toEqual([480, 270]);
+    chain.render();
+    expect(draws.map((d) => d.target)).toEqual([chain.sceneTarget, ao.gtao.gtaoRenderTarget, ao.gtao.pdRenderTarget, null]);
+    // The scene is drawn once: the AO pass draws only its two full-screen triangles.
+    expect(draws.filter((d) => d.object === scene)).toHaveLength(1);
+    const final = chain.finalPass.material;
+    expect(final.defines).toHaveProperty('USE_AO');
+    expect(final.uniforms.tAo?.value).toBe(ao.texture);
+    expect(final.uniforms.tDepth?.value).toBe(chain.sceneTarget.depthTexture);
+    expect(final.uniforms.uAoStrength?.value).toBe(AO_LOOK.strength);
+  });
+
+  it('has none where the preset has none, or without the palette’s look', () => {
+    for (const settings of [null, QUALITY_PRESETS.low.gtao]) {
+      const { chain, draws } = setup(4, settings);
+      expect(chain.ao).toBeNull();
+      expect(chain.finalPass.material.defines).not.toHaveProperty('USE_AO');
+      chain.render();
+      expect(draws).toHaveLength(2);
+    }
+    const stub = stubRenderer();
+    const bare = new PostChain(stub.asRenderer, new Scene(), new PerspectiveCamera(), 640, 360, 1, {
+      samples: 4,
+      dither: dither(),
+      ao: QUALITY_PRESETS.high.gtao,
+    });
+    expect(bare.ao).toBeNull();
+  });
+
+  it('turns AO on and off and back outside the frame, freeing what it made, rebuilding the final shader only on a change', () => {
+    const { chain, draws } = setup(4, QUALITY_PRESETS.high.gtao);
+    const first = chain.ao!;
+    const final = chain.finalPass.material;
+    let version = final.version;
+
+    // High to Ultra: the same pass, reconfigured (its targets resized in place).
+    chain.setAo(QUALITY_PRESETS.ultra.gtao);
+    expect(chain.ao).toBe(first);
+    expect(final.version).toBe(version);
+
+    const freed: string[] = [];
+    for (const target of first.targets) target.addEventListener('dispose', () => freed.push('target'));
+    first.gtao.gtaoMaterial.addEventListener('dispose', () => freed.push('gtao'));
+
+    chain.setAo(null);
+    expect(chain.ao).toBeNull();
+    expect(chain.composer.passes).not.toContain(first);
+    expect(freed.sort()).toEqual(['gtao', 'target', 'target']);
+    expect(final.defines).not.toHaveProperty('USE_AO');
+    expect(final.uniforms.tAo?.value).toBeNull();
+    expect(final.version).toBeGreaterThan(version);
+    version = final.version;
+    draws.length = 0;
+    chain.render();
+    expect(draws).toHaveLength(2);
+
+    chain.setAo(QUALITY_PRESETS.high.gtao);
+    expect(chain.ao).not.toBe(first);
+    expect(chain.composer.passes.indexOf(chain.ao!)).toBe(chain.composer.passes.indexOf(chain.finalPass) - 1);
+    expect(final.defines).toHaveProperty('USE_AO');
+    expect(final.version).toBeGreaterThan(version);
+  });
+
+  it('compiles the AO programs for its targets with the scene’s, before the final pass for the screen', () => {
+    const { chain, renderer, scene } = setup(2, QUALITY_PRESETS.medium.gtao);
+    chain.compile();
+    const ao = chain.ao!;
+    expect(renderer.compiled.map(({ object, target }) => [object === scene ? 'scene' : (object as { name: string }).name, target])).toEqual([
+      ['scene', chain.sceneTarget],
+      ['gtao', ao.gtao.gtaoRenderTarget],
+      ['gtao-denoise', ao.gtao.gtaoRenderTarget],
+      ['', null],
+    ]);
+    expect(renderer.compiled[3]?.object).toBe(chain.finalPass.mesh);
+  });
+
+  it('resizes the AO targets with the frame, at the preset’s share', () => {
+    const { chain } = setup(2, QUALITY_PRESETS.medium.gtao);
+    const ao = chain.ao!;
+    chain.setSize(800, 450, 2);
+    expect([ao.gtao.gtaoRenderTarget.width, ao.gtao.gtaoRenderTarget.height]).toEqual([800, 450]);
+    chain.setAo(QUALITY_PRESETS.ultra.gtao);
+    expect([ao.gtao.pdRenderTarget.width, ao.gtao.pdRenderTarget.height]).toEqual([1600, 900]);
+  });
+
+  it('frees the AO pass with the chain', () => {
+    const { chain } = setup(2, QUALITY_PRESETS.medium.gtao);
+    const freed: string[] = [];
+    for (const target of chain.ao!.targets) target.addEventListener('dispose', () => freed.push('ao'));
+    chain.dispose();
+    expect(freed).toEqual(['ao', 'ao']);
+    expect(chain.ao).toBeNull();
   });
 });
 

@@ -65,6 +65,15 @@ export interface Palette {
   // Light (#46): scales the linear image before tone mapping.
   /** Exposure: 1 leaves the image as lit. */
   readonly exposure: number;
+
+  // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
+  /**
+   * What full occlusion multiplies the image by: a blue-violet like the shadow tint, so creases
+   * and corners darken towards the colour shadows already are, never towards black.
+   */
+  readonly aoTint: number;
+  /** How far full occlusion goes towards {@link aoTint}: 0 leaves the image alone, 1 reaches it. */
+  readonly aoStrength: number;
 }
 
 export const GOLDEN_HOUR: Palette = {
@@ -98,6 +107,9 @@ export const GOLDEN_HOUR: Palette = {
   cloudRim: 0xffd98c,
 
   exposure: 1,
+
+  aoTint: 0x9a98e0,
+  aoStrength: 0.9,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
