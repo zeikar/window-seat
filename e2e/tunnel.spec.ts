@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { nextFeature } from '../src/world/line';
 import { tunnelDarkness, tunnelLampPositions } from '../src/world/tunnel';
 import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 // Tunnels seen from the carriage: frozen deep in the test seed's first tunnel the window is dark,
 // with a lamp in view and the interior's faint reflection on the glass; at the portal the view is
@@ -83,7 +84,7 @@ function firstTunnel(): { start: number; end: number } {
 }
 
 test('deep in the first tunnel the window is dark, a lamp passes and the glass shows the interior', async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(60_000);
   const errors = collectErrors(page);
   const tunnel = firstTunnel();
   // The lamp nearest the tunnel's middle, straight out of the window.
@@ -123,7 +124,7 @@ test('deep in the first tunnel the window is dark, a lamp passes and the glass s
 });
 
 test('at a portal the darkening is partial: daylight behind, the wall ahead', async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(60_000);
   const errors = collectErrors(page);
   const tunnel = firstTunnel();
   const deep = tunnelLampPositions(tunnel)[2]!;
@@ -165,8 +166,9 @@ test('outside a tunnel the frame is exactly the one without the reflection', asy
 });
 
 test('riding through tunnels leaves renderer resources steady', async ({ page }) => {
-  test.setTimeout(180_000);
   const errors = collectErrors(page);
+  // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
+  await page.setViewportSize(SMALL_VIEWPORT);
   await open(page, 'freeze=0');
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
   const forward = async (to: number): Promise<void> => {

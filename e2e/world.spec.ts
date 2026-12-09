@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
 // the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
@@ -195,8 +196,9 @@ const STRETCHES = ['village', 'forest', 'river', 'coast'] as const;
 test('fast-forwarding several kilometres past every kind of feature leaves renderer resources at a steady level', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
   const errors = collectErrors(page);
+  // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
+  await page.setViewportSize(SMALL_VIEWPORT);
   // Seed 4914 passes a station, a crossing, a tunnel and a bridge, and village, forest, river
   // and coast stretches, in each of the three 6 km legs below: while the pools warm, and twice
   // more once they are warm.

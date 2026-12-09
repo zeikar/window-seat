@@ -176,7 +176,7 @@ test('the speed controls drive the train: it speeds up to a higher target and sl
 });
 
 test('Q cycles the quality presets; switching back frees what the switch made', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(60_000);
   const errors = collectErrors(page);
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());

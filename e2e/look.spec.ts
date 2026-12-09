@@ -78,16 +78,22 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     }
   }
 
-  // The toon material on the GPU: a sphere side-on to the sun shades warm on its lit side and
-  // blue-violet (not grey, not black) on its shadow side.
-  const probe = await page.evaluate(() => window.__windowSeat!.probeToon());
+  // The surface material on the GPU: a sphere side-on to the sun shades warm on its lit side and
+  // blue-violet (not grey, not black) on its shadow side. Where the sun's mirror highlight falls
+  // it is in the lit band, warm as the lit side (the material has no specular term yet; the
+  // surface material of #50 makes it the brightest sample).
+  const probe = await page.evaluate(() => window.__windowSeat!.probeSurface());
   const [lr, , lb] = probe.lit;
   const [sr, , sb] = probe.shadow;
-  expect(probe.lit, 'the probe drew the sphere').not.toEqual(probe.background);
-  expect(probe.shadow, 'the probe drew the sphere').not.toEqual(probe.background);
+  const [hr, , hb] = probe.specular;
+  for (const sample of [probe.lit, probe.shadow, probe.specular]) {
+    expect(sample, `the probe drew the sphere: ${JSON.stringify(probe)}`).not.toEqual(probe.background);
+  }
   expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((lb / Math.max(lr, 1)) * 1.3);
   expect(Math.max(sr, sb), JSON.stringify(probe)).toBeGreaterThan(8);
   expect(lr + lb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
+  expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((hb / Math.max(hr, 1)) * 1.3);
+  expect(hr + hb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
   const screenshot = await page.screenshot({

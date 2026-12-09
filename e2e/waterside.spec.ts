@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { LineFeature } from '../src/world/line';
 import { riverValley } from '../src/world/river';
 import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 // River valleys with bridges, and the coast, seen from the seat: found through the debug
 // handle for the test seed (no hard-coded distances), frozen there, and ridden past.
@@ -107,8 +108,9 @@ test('frozen on the coast, the sea meets the sky at the horizon', async ({ page 
 });
 
 test('fast-forwarding past river valleys and the coast leaves renderer resources at a steady level', async ({ page }) => {
-  test.setTimeout(300_000);
   const errors = collectErrors(page);
+  // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
+  await page.setViewportSize(SMALL_VIEWPORT);
   // From just before seed 7's first river valley: on through it, a coast and two more rivers,
   // then another coast.
   const at = (await riverCrossing(page)) - 2500;
