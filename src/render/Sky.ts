@@ -37,6 +37,9 @@ varying vec3 vDir;
 void main() {
   vDir = position;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  // Depth pinned just short of the far plane, as for the clouds: the dome is drawn after the
+  // opaque scene, and only where nothing else is.
+  gl_Position.z = gl_Position.w * 0.999999;
 }
 `;
 
@@ -231,7 +234,10 @@ export class Sky {
     });
     this.dome = new Mesh(new SphereGeometry(SKY_RADIUS_M, 48, 32), domeMaterial);
     this.dome.name = 'sky-dome';
-    this.dome.renderOrder = -1;
+    // Drawn after every opaque surface (render order 0), so the depth test skips the dome's
+    // costly per-pixel gradient wherever the interior (or later the land) already covers it:
+    // most of the screen. Its pinned depth keeps it behind them all.
+    this.dome.renderOrder = 1;
     this.dome.frustumCulled = false;
     this.object.add(this.dome);
 
@@ -257,11 +263,12 @@ export class Sky {
   }
 
   /**
-   * Follow the camera and sway the clouds: a slow, bounded turn about the camera, so they
+   * Follow the camera (its world position) and sway the clouds: a slow, bounded turn about the camera, so they
    * never drift over the sun however long the ride. Allocates nothing.
    */
   update(dt: number, camera: Camera): void {
-    this.object.position.copy(camera.position);
+    // The camera may ride inside the carriage's rig: follow where it is in the world.
+    camera.getWorldPosition(this.object.position);
     this.swayTime = (this.swayTime + dt) % SKY_CLOUD_DRIFT_PERIOD_S;
     this.ring.rotation.y = SWAY_AMPLITUDE_RAD * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
   }

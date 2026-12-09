@@ -1,4 +1,4 @@
-import { BackSide, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
+import { BackSide, Group, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   BAKE_SEED,
@@ -67,14 +67,17 @@ describe('Sky', () => {
   const look = createLook(GOLDEN_HOUR);
   const textures = getBakedTextures();
 
-  it('is a dome inside the far plane, drawn first and behind everything', () => {
+  it('is a dome inside the far plane, drawn after the opaque scene and behind everything', () => {
     const sky = new Sky(look, textures);
     // With margin: the dome's facets stay inside, wherever the camera points.
     expect(SKY_RADIUS_M * 1.2).toBeLessThan(CAMERA_FAR_M);
     const material = sky.dome.material as ShaderMaterial;
     expect(material.side).toBe(BackSide);
     expect(material.depthWrite).toBe(false);
-    expect(sky.dome.renderOrder).toBeLessThan(0);
+    // After the opaque scene, so the depth test rejects it under the interior; its depth is
+    // pinned to the far plane, so it never covers anything drawn before it.
+    expect(sky.dome.renderOrder).toBeGreaterThan(0);
+    expect(material.vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.999999;/);
     expect(material.uniforms.uDither!.value).toBe(textures.dither);
   });
 
@@ -100,6 +103,21 @@ describe('Sky', () => {
     for (const cloud of sky.clouds) {
       expect((cloud.material as ShaderMaterial).vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.9{5,};/);
     }
+  });
+
+  it('follows the camera to its world position when it rides inside a moving rig', () => {
+    const sky = new Sky(look, textures);
+    const rig = new Group();
+    rig.position.set(0, 2.3, 0);
+    rig.rotation.x = 0.01;
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 1.3, 0);
+    rig.add(camera);
+    sky.update(1 / 60, camera);
+    rig.updateMatrixWorld(true);
+    const world = camera.getWorldPosition(new Vector3());
+    expect(sky.object.position.distanceTo(world)).toBeLessThan(1e-12);
+    expect(sky.object.position.y).toBeGreaterThan(3.5);
   });
 
   it('follows the camera and sways the clouds very slowly', () => {

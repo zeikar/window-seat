@@ -12,10 +12,14 @@ import {
   MAX_DT_S,
 } from '../config';
 import { CLEAR_COLOR } from '../palette';
+import { Ride } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 
-/** Called once per drawn frame, before the draw, with the capped dt in seconds. */
+/**
+ * Called once per drawn frame, before the draw, with the capped dt in seconds. The ride has
+ * already advanced by dt.
+ */
 export type UpdateFn = (dt: number) => void;
 
 export interface EngineOptions {
@@ -24,6 +28,13 @@ export interface EngineOptions {
   readonly update?: UpdateFn;
   /** Measure frame times (the `?gpu` overlay). */
   readonly measure?: boolean;
+  /** The ride to drive; a new one cruising from distance 0 by default. */
+  readonly ride?: Ride;
+  /**
+   * Carriage sway and bump: 1 for the full motion, 0 to turn it off (reduced motion), or
+   * anything between. Default 1.
+   */
+  readonly sway?: number;
 }
 
 /**
@@ -38,6 +49,8 @@ export class Engine {
   /** Frame-time measurement, present when created with `measure: true`. */
   readonly timer: GpuTimer | null;
   readonly webgl2: boolean;
+  /** The ride simulation, advanced every drawn frame; it starts riding with the loop. */
+  readonly ride: Ride;
 
   private readonly clock = new FrameClock({
     fpsCap: FPS_CAP,
@@ -49,13 +62,15 @@ export class Engine {
   private rafId = 0;
   private started = false;
   private isPaused = false;
-  private speedTarget = 0;
+  private swayAmount: number;
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
+    this.ride = options.ride ?? new Ride();
+    this.swayAmount = clampSway(options.sway ?? 1);
 
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setClearColor(CLEAR_COLOR);
@@ -83,15 +98,17 @@ export class Engine {
     this.sync();
   }
 
-  /** Stop the clock and the loop. The last frame stays on screen. */
+  /** Stop the ride, the clock and the loop. The last frame stays on screen. */
   pause(): void {
     this.isPaused = true;
+    this.ride.pause();
     this.sync();
   }
 
   /** Restart after {@link pause}, without a jump. */
   resume(): void {
     this.isPaused = false;
+    this.ride.resume();
     this.sync();
   }
 
@@ -99,13 +116,23 @@ export class Engine {
     return this.isPaused;
   }
 
-  /** Target cruise speed in km/h. A stub until the ride simulation takes it over. */
-  setSpeed(kmh: number): void {
-    this.speedTarget = kmh;
+  /** Sets the ride's target speed (m/s); the speed eases towards it. */
+  setSpeed(mps: number): void {
+    this.ride.setTargetSpeed(mps);
   }
 
-  get speed(): number {
-    return this.speedTarget;
+  /** The ride's target speed (m/s). */
+  get targetSpeed(): number {
+    return this.ride.targetSpeed;
+  }
+
+  /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */
+  setSway(amount: number): void {
+    this.swayAmount = clampSway(amount);
+  }
+
+  get sway(): number {
+    return this.swayAmount;
   }
 
   /** Frames drawn since construction. */
@@ -170,6 +197,7 @@ export class Engine {
 
   private draw(dt: number): void {
     this.timer?.begin();
+    this.ride.update(dt);
     this.update?.(dt);
     this.renderer.render(this.scene, this.camera);
     this.timer?.end();
@@ -197,4 +225,8 @@ export class Engine {
   private readonly onVisibilityChange = (): void => {
     this.sync();
   };
+}
+
+function clampSway(amount: number): number {
+  return Number.isFinite(amount) ? Math.min(Math.max(amount, 0), 1) : 0;
 }

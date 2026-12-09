@@ -5,7 +5,6 @@ import {
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
   CRUISE_SPEED,
-  EYE_HEIGHT_M,
   FENCE_RAIL_HEIGHTS,
   RIDGE_LAYERS,
   WIRE_ATTACH_HEIGHTS,
@@ -25,6 +24,7 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
+import { CAMERA_HEIGHT } from './Carriage';
 import { createWorld, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -32,7 +32,7 @@ const textures = getBakedTextures();
 
 function makeWorld(seed: number, poleDensity?: number): World {
   const world = new World(look, textures, { seed, ...(poleDensity === undefined ? {} : { poleDensity }) });
-  world.object.position.y = -EYE_HEIGHT_M;
+  world.object.position.y = -CAMERA_HEIGHT;
   return world;
 }
 

@@ -1,15 +1,25 @@
-import { NoColorSpace, PerspectiveCamera, RepeatWrapping, SRGBColorSpace, type ShaderMaterial } from 'three';
+import { ClampToEdgeWrapping, NoColorSpace, PerspectiveCamera, RepeatWrapping, SRGBColorSpace, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BAKE_CLOUD_SHAPES, BAKE_SEED } from '../config';
-import { GOLDEN_HOUR } from '../palette';
+import { BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
+import { ALBEDO, GOLDEN_HOUR, POSTER } from '../palette';
 import {
   bakeCount,
   getBakedTextures,
+  MOQUETTE_SEAM_U,
   paintCloud,
   paintGrass,
   paintImages,
+  paintMoquette,
   paintPaddyWater,
+  paintPosters,
   paintWoodGrain,
+  POSTER_ATLAS_COLUMNS,
+  POSTER_CELL_HEIGHT,
+  POSTER_CELL_WIDTH,
+  POSTER_COUNT,
+  POSTER_TEMPLATES,
+  posterTemplate,
+  posterUv,
   type Raster,
 } from './bake';
 import { Sky } from './Sky';
@@ -50,6 +60,7 @@ describe('painting', () => {
     ['grass', paintGrass],
     ['paddy water', paintPaddyWater],
     ['wood grain', paintWoodGrain],
+    ['moquette', paintMoquette],
   ] as const) {
     it(`tiles ${name} without a seam`, () => {
       const r = paint(BAKE_SEED);
@@ -114,6 +125,99 @@ describe('painting', () => {
   });
 });
 
+describe('seat moquette', () => {
+  it('stitches the seam between two seats down the middle of each tile', () => {
+    const r = paintMoquette(BAKE_SEED);
+    const luma = (x: number) => {
+      let sum = 0;
+      for (let y = 0; y < r.height; y++) sum += texel(r, x, y, 0) * 0.3 + texel(r, x, y, 1) * 0.59 + texel(r, x, y, 2) * 0.11;
+      return sum / r.height;
+    };
+    const seam = Math.round(r.width * MOQUETTE_SEAM_U);
+    let pile = 0;
+    for (let x = 0; x < r.width / 4; x++) pile += luma(x) / (r.width / 4);
+    expect(luma(seam)).toBeLessThan(pile * 0.85);
+    expect(luma(seam - 1)).toBeLessThan(pile * 0.85);
+  });
+
+  it('is a blue pile', () => {
+    for (const c of ALBEDO.moquette) {
+      const [r, g, b] = [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+      expect(b).toBeGreaterThan(g);
+      expect(g).toBeGreaterThan(r);
+    }
+  });
+});
+
+describe('ad posters', () => {
+  it('choose a layout template by a hash of (seed, index): deterministic, varied, seed-dependent', () => {
+    const templates = (seed: number) => Array.from({ length: POSTER_COUNT }, (_, i) => posterTemplate(seed, i));
+    expect(templates(POSTER_SEED)).toEqual(templates(POSTER_SEED));
+    for (const t of templates(POSTER_SEED)) expect(POSTER_TEMPLATES).toContain(t);
+    // A row of them uses several templates.
+    expect(new Set(templates(POSTER_SEED)).size).toBeGreaterThanOrEqual(3);
+    // Across seeds every template turns up, and another seed gives another set.
+    const all = new Set<string>();
+    for (let seed = 0; seed < 20; seed++) for (const t of templates(seed)) all.add(t);
+    expect(all).toEqual(new Set(POSTER_TEMPLATES));
+    expect(templates(POSTER_SEED + 1)).not.toEqual(templates(POSTER_SEED));
+  });
+
+  it('paint the same atlas for a seed, and another for another seed', () => {
+    const a = paintPosters(POSTER_SEED);
+    expect(paintPosters(POSTER_SEED).data).toEqual(a.data);
+    expect(paintPosters(POSTER_SEED + 1).data).not.toEqual(a.data);
+    expect(a.width).toBe(POSTER_CELL_WIDTH * POSTER_ATLAS_COLUMNS);
+    expect(a.height).toBe(POSTER_CELL_HEIGHT * (POSTER_COUNT / POSTER_ATLAS_COLUMNS));
+  });
+
+  it('paint every poster in the poster palette: a paper, bold shapes and text bars', () => {
+    const r = paintPosters(POSTER_SEED);
+    const palette = [...POSTER.paper, ...POSTER.accent, ...POSTER.ink, POSTER.light].map((c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]);
+    for (let i = 0; i < POSTER_COUNT; i++) {
+      const ox = (i % POSTER_ATLAS_COLUMNS) * POSTER_CELL_WIDTH;
+      const oy = Math.floor(i / POSTER_ATLAS_COLUMNS) * POSTER_CELL_HEIGHT;
+      const counts = new Map<number, number>();
+      let onPalette = 0;
+      let total = 0;
+      for (let y = oy; y < oy + POSTER_CELL_HEIGHT; y++) {
+        for (let x = ox; x < ox + POSTER_CELL_WIDTH; x++) {
+          const t = [texel(r, x, y, 0), texel(r, x, y, 1), texel(r, x, y, 2)];
+          total++;
+          const k = palette.findIndex((p) => Math.abs(p[0]! - t[0]!) + Math.abs(p[1]! - t[1]!) + Math.abs(p[2]! - t[2]!) <= 3);
+          if (k >= 0) {
+            onPalette++;
+            counts.set(k, (counts.get(k) ?? 0) + 1);
+          }
+        }
+      }
+      // Flat palette colours everywhere but the antialiased edges between shapes.
+      expect(onPalette / total, `poster ${i}`).toBeGreaterThan(0.9);
+      // At least three colours each covering a visible share: not a blank card.
+      const used = [...counts.values()].filter((n) => n > total * 0.02);
+      expect(used.length, `poster ${i}`).toBeGreaterThanOrEqual(3);
+      // Dark "text" bars somewhere on it (the headline ink or a bold accent).
+      const ink = palette.findIndex((p) => p[0] === ((POSTER.ink[0] >> 16) & 255) && p[1] === ((POSTER.ink[0] >> 8) & 255));
+      expect((counts.get(ink) ?? 0) + (counts.get(ink + 1) ?? 0), `poster ${i} bars`).toBeGreaterThan(0);
+    }
+  });
+
+  it('map each poster to its own cell, inset half a texel', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < POSTER_COUNT; i++) {
+      const [u0, v0, u1, v1] = posterUv(i);
+      expect(u0).toBeGreaterThan(0);
+      expect(v0).toBeGreaterThan(0);
+      expect(u1).toBeLessThan(1);
+      expect(v1).toBeLessThan(1);
+      expect(u1 - u0).toBeCloseTo(1 / POSTER_ATLAS_COLUMNS, 2);
+      seen.add(`${u0},${v0}`);
+    }
+    expect(seen.size).toBe(POSTER_COUNT);
+    expect(posterUv(POSTER_COUNT)).toEqual(posterUv(0));
+  });
+});
+
 describe('baked textures', () => {
   it('are baked once at startup and reused by every material, never re-baked per frame', () => {
     expect(bakeCount()).toBe(0);
@@ -146,7 +250,7 @@ describe('baked textures', () => {
 
   it('are colour textures for surfaces and data textures for clouds and dither', () => {
     const textures = getBakedTextures();
-    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain]) {
+    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain, textures.moquette]) {
       expect(t.colorSpace).toBe(SRGBColorSpace);
       expect(t.wrapS).toBe(RepeatWrapping);
       expect(t.wrapT).toBe(RepeatWrapping);
@@ -155,5 +259,8 @@ describe('baked textures', () => {
     for (const t of textures.clouds) expect(t.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.wrapS).toBe(RepeatWrapping);
+    // The poster atlas: colours, clamped (it does not tile).
+    expect(textures.posters.colorSpace).toBe(SRGBColorSpace);
+    expect(textures.posters.wrapS).toBe(ClampToEdgeWrapping);
   });
 });

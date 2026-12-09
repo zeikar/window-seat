@@ -1,7 +1,8 @@
-import { EYE_HEIGHT_M, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
+import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { ACTIVE_PALETTE } from './palette';
 import { getBakedTextures } from './render/bake';
+import { Carriage } from './render/Carriage';
 import { Engine } from './render/Engine';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { Sky } from './render/Sky';
@@ -26,23 +27,25 @@ const seed = resolveSeed(window.location, window.history);
 // so every frame is the same.
 const frozen = import.meta.env.MODE === 'e2e' || import.meta.env.DEV ? freezeDistance(window.location.search) : null;
 
-// The ride and the world streamed along it. The world sits below the camera's eye.
+// The ride starts on load, with no interaction: the engine advances it every frame, the
+// carriage (holding the camera) sways with its distance and speed, and the world streams
+// along it.
 const ride = new Ride({ distance: frozen ?? 0 });
-
+if (frozen !== null) ride.pause();
 const engine = new Engine({
   container,
   measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
+  ride,
   update: (dt) => {
-    const step = frozen === null ? dt : 0;
-    ride.update(step);
-    sky.update(step, engine.camera);
-    world.update(ride.distance);
+    carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
+    sky.update(frozen === null ? dt : 0, engine.camera);
+    world.update(engine.ride.distance);
   },
 });
-engine.scene.add(sky.object);
+const carriage = new Carriage(look, textures, engine.camera);
+engine.scene.add(sky.object, carriage.object);
 const world = createWorld(engine.scene, look, textures, seed);
-world.object.position.y = -EYE_HEIGHT_M;
-world.prime(ride.distance);
+world.prime(engine.ride.distance);
 engine.start();
 
 if (engine.timer) showGpuOverlay(engine.timer);
@@ -50,7 +53,7 @@ if (engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, look, textures, { world, ride });
+  installDebugHandle(engine, sky, carriage, look, textures, world);
 }
 
 function formatStats(stats: FrameTimeStats): string {
