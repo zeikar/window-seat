@@ -110,7 +110,8 @@ export interface DebugHandle {
    * streaming and drawing at each step, as a fast ride would. The feature layers' ride time
    * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
    * Afterwards the ride's stop planner is reset (Ride.resetStops), so it plans the first stop
-   * beyond the new distance and a train that was braking or stopped departs again.
+   * beyond the new distance and a train that was braking or stopped departs again. It returns
+   * once the GPU has finished the frames it drew.
    */
   fastForward(metres: number, step?: number): void;
   /**
@@ -279,6 +280,12 @@ export function installDebugHandle(
         // (and holds when the train is at rest).
         world.update(ride.distance, ride.speed > 0 ? d / ride.speed : 0);
         renderer.render(scene, camera);
+      }
+      // Wait for the GPU to finish the frames just drawn (a 1-px read back), so no backlog of
+      // software-rendered frames outlives the call.
+      if (metres > 0) {
+        const gl = renderer.getContext();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       }
       // The jump went round the ride's update: plan afresh from the new distance.
       if (metres > 0) ride.resetStops();
