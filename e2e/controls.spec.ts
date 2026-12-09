@@ -60,6 +60,16 @@ const polesSeenAlong = (page: Page, metres = 400, step = 10) =>
     [metres, step] as const,
   );
 
+/**
+ * Show the controls as a rider would, by moving the mouse. On a slow software renderer the
+ * start can outlast the auto-hide delay, and a hidden bar takes no click (and is not visible)
+ * until input shows it again (#36).
+ */
+const wakeControls = async (page: Page): Promise<void> => {
+  await page.mouse.move(100, 100);
+  await expect(page.locator('#controls')).toBeVisible();
+};
+
 const frames = (page: Page) => page.evaluate(() => window.__windowSeat!.frames);
 
 /** Wait until `n` more frames have been drawn. */
@@ -99,9 +109,7 @@ test('the pause button toggles once, and Space on the focused button toggles onc
   const errors = collectErrors(page);
   await page.goto('./');
   await started(page);
-  // A rider moves the mouse before clicking: on a slow software renderer the start can take
-  // longer than the auto-hide delay, and a hidden bar takes no click until input shows it.
-  await page.mouse.move(100, 100);
+  await wakeControls(page);
   await page.locator('#pause-button').click();
   expect((await ride(page)).paused).toBe(true);
   // The clicked button keeps focus; Space must not also press it.
@@ -193,6 +201,7 @@ test.describe('fullscreen', () => {
     await started(page);
     const calls = () => page.evaluate(() => (window as unknown as { __fullscreenCalls: string[] }).__fullscreenCalls);
     const button = page.locator('#fullscreen-button');
+    await wakeControls(page);
     await expect(button).toBeVisible();
     await expect(button).toHaveAttribute('aria-label', 'Fullscreen');
 
@@ -219,6 +228,7 @@ test.describe('fullscreen', () => {
     });
     await page.goto('./');
     await started(page);
+    await wakeControls(page);
     await expect(page.locator('#pause-button')).toBeVisible();
     await expect(page.locator('#fullscreen-button')).toBeHidden();
     await page.keyboard.press('f');
