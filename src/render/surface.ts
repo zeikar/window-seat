@@ -122,13 +122,21 @@ export function setSurfaceQuality(look: Look, preset: QualityPreset): void {
   const registry = registryOf(look);
   const { envSpecular, normalMaps } = PRESETS[preset];
   if (registry.envSpecular === envSpecular && registry.normalMaps === normalMaps) return;
+  const freeMaps = registry.normalMaps && !normalMaps;
   registry.envSpecular = envSpecular;
   registry.normalMaps = normalMaps;
+  const maps = new Set<Texture>();
   for (const material of registry.materials) {
     setEnvDefine(material, envSpecular);
     setMapDefines(material, normalMaps);
     material.needsUpdate = true;
+    const map = material.uniforms.uSurfaceMaps?.value as Texture | undefined;
+    if (map) maps.add(map);
   }
+  // A preset that draws the rows flat frees the shared map textures' GPU copies, as switching
+  // back must leave no more than the switch made; they keep their data, and a preset that
+  // draws them again uploads them again.
+  if (freeMaps) for (const map of maps) map.dispose();
 }
 
 /** Whether the look's surfaces reflect the sky (see {@link setSurfaceQuality}). */

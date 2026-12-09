@@ -16,6 +16,7 @@ import {
   type Camera,
   type Group,
   type Scene,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -499,7 +500,16 @@ describe('the surface material', () => {
     expect(concrete.vertexShader).toContain('vMapPos = local.xyz');
     for (const m of [stainless, flat]) expect(m.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
     expect(createSurfaceMaterial(look, 'grass').defines).toHaveProperty('SURFACE_NORMAL_MAP');
+    // Leaving the maps frees the shared textures' GPU copies (they keep their data); a switch
+    // between presets that both draw them frees nothing.
+    const freed: Texture[] = [];
+    const maps = [wood, concrete].map((m) => m.uniforms.uSurfaceMaps!.value as Texture);
+    maps[0]!.addEventListener('dispose', () => freed.push(maps[0]!));
+    setSurfaceQuality(look, 'medium');
+    expect(freed).toEqual([]);
     setSurfaceQuality(look, 'low');
+    expect(freed).toEqual([maps[0]]);
+    expect(maps[0]).toBe(maps[1]);
     expect(wood.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
     expect(concrete.defines).not.toHaveProperty('SURFACE_MAP_PROJECTED');
     // The atlas carries its bands' strengths; the others bend at their row's.
