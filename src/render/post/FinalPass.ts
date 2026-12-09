@@ -47,6 +47,48 @@ varying vec2 vUv;
   uniform float uAoStrength;
   uniform float cameraNear;
   uniform float cameraFar;
+
+  float viewDistanceAt(const in ivec2 texel) {
+    return -perspectiveDepthToViewZ(texelFetch(tDepth, texel, 0).r, cameraNear, cameraFar);
+  }
+
+  // A tap of the AO more than this share of the pixel's distance nearer or farther (another
+  // surface: the window frame against the view beyond it) barely counts.
+  const float AO_UPSAMPLE_TOLERANCE = 0.1;
+
+  // The AO at this pixel, from the AO target (half the frame's resolution on Medium and High):
+  // its four nearest texels, as a bilinear filter weighs them, but each also by how near the
+  // depth it was drawn at (the depth texel gtao.ts snapped it to) is to this pixel's. So a
+  // surface takes only its own AO, never a nearer or farther one's: no halo of the frame's
+  // creases on the view, nor of the view on the frame. Where no tap is on this pixel's surface
+  // (a feature thinner than an AO texel), the nearest in depth.
+  float upsampledAo(const in float viewDistance) {
+    ivec2 aoSize = textureSize(tAo, 0);
+    vec2 depthSize = vec2(textureSize(tDepth, 0));
+    vec2 position = vUv * vec2(aoSize) - 0.5;
+    ivec2 base = ivec2(floor(position));
+    vec2 f = position - vec2(base);
+    float ao = 0.0;
+    float total = 0.0;
+    float nearestAo = 1.0;
+    float nearestGap = 1e30;
+    for (int k = 0; k < 4; k++) {
+      ivec2 offset = ivec2(k & 1, k >> 1);
+      ivec2 texel = clamp(base + offset, ivec2(0), aoSize - 1);
+      float tapAo = texelFetch(tAo, texel, 0).r;
+      vec2 tapUv = (vec2(texel) + 0.5) / vec2(aoSize);
+      float gap = abs(viewDistanceAt(ivec2(floor(tapUv * depthSize))) - viewDistance);
+      vec2 bilinear = mix(1.0 - f, f, vec2(offset));
+      float weight = bilinear.x * bilinear.y * max(1.0 - gap / (AO_UPSAMPLE_TOLERANCE * viewDistance), 0.0);
+      ao += weight * tapAo;
+      total += weight;
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearestAo = tapAo;
+      }
+    }
+    return total > 1e-4 ? ao / total : nearestAo;
+  }
 #endif
 
 void main() {
@@ -54,9 +96,9 @@ void main() {
   #ifdef USE_AO
     // View distance from the depth the scene drew: the sky (never written, at the far plane)
     // and everything beyond AO_MAX_DISTANCE skip it, and keep their exact bytes.
-    float viewDistance = -perspectiveDepthToViewZ(texture2D(tDepth, vUv).r, cameraNear, cameraFar);
+    float viewDistance = viewDistanceAt(ivec2(vUv * vec2(textureSize(tDepth, 0))));
     if (viewDistance < AO_MAX_DISTANCE) {
-      float occlusion = (1.0 - texture2D(tAo, vUv).r) * uAoStrength;
+      float occlusion = (1.0 - upsampledAo(viewDistance)) * uAoStrength;
       occlusion *= 1.0 - smoothstep(AO_MAX_DISTANCE - AO_FADE, AO_MAX_DISTANCE, viewDistance);
       // Towards the tint, not black: corners and creases take the shadows' blue-violet.
       color *= mix(vec3(1.0), uAoTint, occlusion);

@@ -13,8 +13,9 @@ import { expectFrozenFramesIdentical, expectWithinBudget, frameCounts, openView,
 // High's first view, the surface material is also probed against its CPU mirror.
 //
 // Then GTAO (#57) at Medium, against the same view with `?ao=0`: creases darken towards the
-// palette's blue-violet AO tint, the sky and the far band keep their exact bytes, and the frame
-// adds only GTAO's own passes (no scene re-render).
+// palette's blue-violet AO tint, the sky and the far band keep their exact bytes, open ground is
+// never lightened nor greyed, the window frame's own AO does not spill onto the view beside it,
+// and the frame adds only GTAO's own passes (no scene re-render).
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -107,8 +108,10 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
     [0.15, 0.29],
     [0.9, 0.28],
   ] as const satisfies readonly Point[];
-  // Open ground, flat and in the open: AO leaves it as it was.
+  // Open ground, flat and in the open: AO never lightens it, and leaves it all but as it was
+  // (on average: grass, where it draws, may darken a point or two of it).
   const GROUND = grid(0.06, 0.3, 0.5, 0.58, 6);
+  const GROUND_MEAN_DARKENING = 4;
 
   test('at the village view: an eave underside darkens towards blue, the sky and far band keep their bytes, no scene re-render', async ({
     page,
@@ -124,10 +127,32 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
     const ground = EAVES.length + SKY.length;
     const groundOn = part(on, ground, GROUND.length);
     const groundOff = part(off, ground, GROUND.length);
-    for (let k = 0; k < GROUND.length; k++) {
-      expect(Math.abs(sum(groundOn[k]!) - sum(groundOff[k]!)), `open ground, point ${k}`).toBeLessThanOrEqual(3);
-    }
+    for (let k = 0; k < GROUND.length; k++) expect(sum(groundOn[k]!), `open ground, point ${k}`).toBeLessThanOrEqual(sum(groundOff[k]!));
+    const darkening = GROUND.reduce((total, _, k) => total + sum(groundOff[k]!) - sum(groundOn[k]!), 0) / GROUND.length;
+    expect(darkening, 'open ground, its mean darkening').toBeLessThanOrEqual(GROUND_MEAN_DARKENING);
     expectGtaoAdds(on.counts, off.counts, 'village');
+    expect(problems).toEqual([]);
+  });
+
+  test('at the paddies: the window frame’s AO stays on the frame, no halo on the view 1–3 px beside it', async ({ page }) => {
+    const problems = watchProblems(page);
+    // The pixel centre of column x, row y (from the top left) of the 640 × 360 frame.
+    const at = (x: number, y: number): Point => [(x + 0.5) / SMALL_VIEWPORT.width, (y + 0.5) / SMALL_VIEWPORT.height];
+    // The foot of the window's middle post (columns 407 to 415), darkened where it meets the
+    // sill, against the paddies' grass a few metres out on either side of it.
+    const ROWS = [232, 234, 236, 238];
+    const FRAME = ROWS.flatMap((y) => [409, 410, 411, 412, 413, 414].map((x) => at(x, y)));
+    const BESIDE = ROWS.flatMap((y) => [404, 405, 406, 416, 417, 418].map((x) => at(x, y)));
+    const on = await mediumFrame(page, 'paddies', true, [...FRAME, ...BESIDE]);
+    const off = await mediumFrame(page, 'paddies', false, [...FRAME, ...BESIDE]);
+    // The frame there has AO that could spill...
+    const frameDarkening = FRAME.reduce((total, _, k) => total + sum(off.pixels[k]!) - sum(on.pixels[k]!), 0) / FRAME.length;
+    expect(frameDarkening, 'the post’s foot, its mean darkening').toBeGreaterThanOrEqual(9);
+    // ...and the view beside it keeps its own (none).
+    for (let k = FRAME.length; k < on.pixels.length; k++) {
+      const detail = `beside the post at ${BESIDE[k - FRAME.length]!.join()}: ${on.pixels[k]} with AO, ${off.pixels[k]} without`;
+      for (let c = 0; c < 3; c++) expect(Math.abs(on.pixels[k]![c]! - off.pixels[k]![c]!), detail).toBeLessThanOrEqual(3);
+    }
     expect(problems).toEqual([]);
   });
 
