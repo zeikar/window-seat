@@ -545,9 +545,12 @@ export const TUNNEL_HILL_PEAK_MIN = 28;
 export const TUNNEL_HILL_PEAK_MAX = 48;
 export const TUNNEL_HILL_VARIATION = 0.15;
 /**
- * Beyond a portal, the hill's flank reaches this many metres along the line per metre it lies
- * beyond the portal face's edge, so near the track the hill ends at the face (m/m).
+ * Beyond a portal, the hill's flank reaches TUNNEL_HILL_FLANK_START_M along the line just beyond
+ * the portal face's edge, and this many metres more per metre further out (m/m). Up to the
+ * face's edge (where the poles and the fence stand) it reaches nowhere: there the hill ends at
+ * the face.
  */
+export const TUNNEL_HILL_FLANK_START_M = 5;
 export const TUNNEL_HILL_FLANK_RUN = 1.2;
 /** Where the hill meets the ground, it sinks this far below the datum (m), so it never flickers against the fields. */
 export const TUNNEL_HILL_SINK_M = 1;

@@ -9,6 +9,7 @@ import {
   TUNNEL_HIDDEN_VIEW_HALF_M,
   TUNNEL_HILL_CREST,
   TUNNEL_HILL_FLANK_RUN,
+  TUNNEL_HILL_FLANK_START_M,
   TUNNEL_HILL_OUTER,
   TUNNEL_HILL_PEAK_MAX,
   TUNNEL_HILL_PEAK_MIN,
@@ -85,7 +86,7 @@ export const TUNNEL_ARCH_CENTRE = TRACK_BED_HEIGHT + TUNNEL_SPRINGLINE;
 /** The lining's back, lateral (m): where the hill starts. */
 export const TUNNEL_HILL_INNER = TUNNEL_WALL_LATERAL + TUNNEL_LINING_M;
 /** Furthest a hill's flank reaches along the line beyond a portal (m). */
-export const TUNNEL_HILL_REACH = (TUNNEL_HILL_OUTER - PORTAL_FACE_LATERAL) * TUNNEL_HILL_FLANK_RUN;
+export const TUNNEL_HILL_REACH = tunnelHillReach(TUNNEL_HILL_OUTER);
 /** Highest a hill can be (m). */
 export const TUNNEL_HILL_TOP = TUNNEL_HILL_PEAK_MAX * (1 + TUNNEL_HILL_VARIATION);
 
@@ -122,6 +123,16 @@ export function tunnelLampPositions(tunnel: { readonly start: number; readonly e
   return Array.from({ length: count }, (_, i) => tunnel.start + first + i * TUNNEL_LAMP_SPACING_M);
 }
 
+/**
+ * How far a hill's flank reaches along the line beyond a portal at a lateral (m): nowhere up to
+ * the portal face's edge, then TUNNEL_HILL_FLANK_START_M and TUNNEL_HILL_FLANK_RUN per metre out.
+ */
+export function tunnelHillReach(lateral: number): number {
+  return lateral > PORTAL_FACE_LATERAL
+    ? TUNNEL_HILL_FLANK_START_M + (lateral - PORTAL_FACE_LATERAL) * TUNNEL_HILL_FLANK_RUN
+    : 0;
+}
+
 function smoothstep01(t: number): number {
   const x = Math.min(Math.max(t, 0), 1);
   return x * x * (3 - 2 * x);
@@ -140,7 +151,7 @@ function smoothstep01(t: number): number {
 export function tunnelHillHeight(length: number, peak: number, phase: number, u: number, lateral: number): number {
   if (lateral < TUNNEL_HILL_INNER + 0.005) return -TUNNEL_HILL_SINK_M;
   const over = Math.max(-u, u - length, 0);
-  const reach = Math.max(lateral - PORTAL_FACE_LATERAL, 0) * TUNNEL_HILL_FLANK_RUN;
+  const reach = tunnelHillReach(lateral);
   const e = over <= 0 ? 1 : reach <= 0 ? 0 : 1 - over / reach;
   const envelope = smoothstep01(e);
   const crest = peak * (1 + TUNNEL_HILL_VARIATION * Math.sin(u * 0.013 + phase) * Math.cos(u * 0.031 + 1.7 * phase));

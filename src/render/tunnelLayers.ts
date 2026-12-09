@@ -23,6 +23,7 @@ import {
   TRACK_BED_HEIGHT,
   TUNNEL_HILL_CREST,
   TUNNEL_HILL_FLANK_RUN,
+  TUNNEL_HILL_FLANK_START_M,
   TUNNEL_HILL_OUTER,
   TUNNEL_HILL_SINK_M,
   TUNNEL_HILL_VARIATION,
@@ -333,10 +334,14 @@ float faceTop(float l) {
   return ${f(PORTAL_FACE_TOP)} + max(0.0, min(l, ${f(PORTAL_FACE_LATERAL)}) - ${f(TUNNEL_HILL_INNER)}) * ${f(PORTAL_FACE_RISE)};
 }
 
+float hillReach(float l) {
+  return l > ${f(PORTAL_FACE_LATERAL)} ? ${f(TUNNEL_HILL_FLANK_START_M)} + (l - ${f(PORTAL_FACE_LATERAL)}) * ${f(TUNNEL_HILL_FLANK_RUN)} : 0.0;
+}
+
 float hillHeight(float len, float peak, float phase, float u, float l) {
   if (l < ${f(TUNNEL_HILL_INNER + 0.005)}) return -${f(TUNNEL_HILL_SINK_M)};
   float over = max(max(-u, u - len), 0.0);
-  float reach = max(l - ${f(PORTAL_FACE_LATERAL)}, 0.0) * ${f(TUNNEL_HILL_FLANK_RUN)};
+  float reach = hillReach(l);
   float e = over <= 0.0 ? 1.0 : (reach <= 0.0 ? 0.0 : 1.0 - over / reach);
   float envelope = smooth01(e);
   float crest = peak * (1.0 + ${f(TUNNEL_HILL_VARIATION)} * sin(u * 0.013 + phase) * cos(u * 0.031 + 1.7 * phase));
@@ -369,18 +374,24 @@ void main() {
   float phase = instanceColor.z;
   // A flank column lies its share of the flank's reach at its lateral beyond the portal, so the
   // flank's end follows a column. Clipped to the chunk: columns beyond its ends fold onto them.
-  float reach = max(aLateral - ${f(PORTAL_FACE_LATERAL)}, 0.0) * ${f(TUNNEL_HILL_FLANK_RUN)};
+  // The flank's columns on the face's edge row stand at the portal, each at the height of its
+  // column just beyond: the hill's side, cut sheer beside the portal face (no wedge over it).
+  bool cut = aAlong.y != 0.0 && abs(aLateral - ${f(PORTAL_FACE_LATERAL)}) < 0.005;
+  float l = cut ? ${f(PORTAL_FACE_LATERAL + 0.01)} : aLateral;
+  float reach = hillReach(l);
   float x = clamp(start + aAlong.x * len + aAlong.y * reach, 0.0, ${f(CHUNK_LENGTH)});
   float u = x - start;
-  float l = aLateral;
   float h = hillHeight(len, peak, phase, u, l);
   // The slope along the line, taken on the vertex's own side of a portal (the hill drops there).
   float s = (u < 0.0 || (u > 0.5 * len && u <= len)) ? -1.0 : 1.0;
   float d = 0.5;
   float hx = (hillHeight(len, peak, phase, u + s * d, l) - h) / (s * d);
-  float hl = (hillHeight(len, peak, phase, u, l + d) - hillHeight(len, peak, phase, u, l - d)) / (2.0 * d);
+  // Across the line, taken outside the portal face's edge beyond a portal (the flank starts there).
+  float lIn = (u < 0.0 || u > len) && l > ${f(PORTAL_FACE_LATERAL)} ? max(l - d, ${f(PORTAL_FACE_LATERAL + 0.001)}) : l - d;
+  float hl = (hillHeight(len, peak, phase, u, l + d) - hillHeight(len, peak, phase, u, lIn)) / (l + d - lIn);
   vNormalW = normalize(mat3(modelMatrix) * vec3(-hx, 1.0, hl));
-  vec4 mv = modelViewMatrix * vec4(x, h, -l, 1.0);
+  float px = cut ? clamp(start + aAlong.x * len, 0.0, ${f(CHUNK_LENGTH)}) : x;
+  vec4 mv = modelViewMatrix * vec4(px, h, -aLateral, 1.0);
   vViewPos = mv.xyz;
   vUv = vec2(x, l) / ${f(FIELD_TILE_M)};
   gl_Position = projectionMatrix * mv;
@@ -408,7 +419,10 @@ void main() {
 }
 `;
 
-/** Lateral rows of the hill's grid (m): the lining's back (twice, for its sheer inner side), out to the foot. */
+/**
+ * Lateral rows of the hill's grid (m): the lining's back (twice, for its sheer inner side), the
+ * portal face's edge (twice, for the flank's sheer side beside the face), out to the foot.
+ */
 const HILL_ROWS = [
   TUNNEL_HILL_INNER,
   TUNNEL_HILL_INNER + 0.01,
@@ -416,6 +430,7 @@ const HILL_ROWS = [
   9,
   12,
   PORTAL_FACE_LATERAL,
+  PORTAL_FACE_LATERAL + 0.01,
   16,
   19,
   23,
