@@ -25,10 +25,9 @@ import {
 } from '../config';
 import type { Palette } from '../palette';
 import { createRandom } from '../sim/random';
-import { atmosphereUniforms } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
-import { SKY_COLOR_GLSL } from './worldMaterials';
+import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The sky: a dome showing the physical atmosphere (atmosphere/: its sky-view table, graded by
 // the palette's art direction) with a limb-darkened sun disc in HDR, and large cumulus
@@ -61,7 +60,9 @@ void main() {
   vec3 color = skyColor(vDir);
 
   // The sun's disc in HDR, limb-darkened (cooler and dimmer towards its edge), with a soft rim.
-  // Found from the interpolated direction with a margin, then measured on the unit one.
+  // Found from the interpolated direction with a margin, then measured on the unit one. Its
+  // radiance clips every channel until #58's bloom spreads it (config.ts, SUN_DISC_RADIANCE), so
+  // the limb darkening shows only then.
   if (dot(vDir, uSunDir) > uSunDiscCos - 0.01) {
     float cosSun = dot(normalize(vDir), uSunDir);
     float x = sqrt(max(1.0 - cosSun, 0.0) / (1.0 - uSunDiscCos));
@@ -225,10 +226,9 @@ export class Sky {
   constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
     this.object.name = 'sky';
 
-    atmosphereUniforms(look);
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
-      uniforms: { ...look.uniforms },
+      uniforms: { ...skyColorUniforms(look) },
       vertexShader: DOME_VERTEX,
       fragmentShader: DOME_FRAGMENT,
       side: BackSide,

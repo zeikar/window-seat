@@ -35,7 +35,6 @@ import {
 import type { Palette } from '../../palette';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../toon';
 import {
-  atmosphereModel,
   createLut,
   fillMultiScatteringLut,
   fillSkyViewLut,
@@ -62,7 +61,9 @@ import {
 // dome reads it on every sky pixel, and on SwiftShader an 8-bit fetch costs far less than a
 // half-float one (Low's sky must cost no more than the painted dome's; see the PR of #52).
 //
-// Where the GPU cannot draw into half-float targets (no EXT_color_buffer_float), the tables are
+// Where the GPU cannot draw into half-float targets (neither EXT_color_buffer_float nor
+// EXT_color_buffer_half_float, which three enables at start and which either make RGBA16F
+// renderable in WebGL2, where filtering it is core), the tables are
 // filled on the CPU instead (skyRadiance.ts, the shaders' mirror) and the sky view uploaded as
 // an 8-bit texture: the same sky, from the same code, at a one-off CPU cost.
 //
@@ -189,6 +190,12 @@ bool hitsGround(float r, float mu) {
   return mu < 0.0 && discriminant(r, mu, uBottomRadius) >= 0.0;
 }
 
+// The near hit of a ray that meets the ground, 0 from on it (never the planet's far side), else -1.
+float groundDistance(float r, float mu) {
+  if (!hitsGround(r, mu)) return -1.0;
+  return max(-r * mu - sqrt(discriminant(r, mu, uBottomRadius)), 0.0);
+}
+
 void sampleMedium(float altitude, out vec3 rayleigh, out float mie, out vec3 extinction) {
   float h = max(altitude, 0.0);
   float dr = exp(-h / uRayleighScaleHeight);
@@ -259,10 +266,9 @@ const MARCH_GLSL = /* glsl */ `
 void marchRay(float r, vec3 d, vec3 s, int steps, out vec3 L, out vec3 F) {
   L = vec3(0.0);
   F = vec3(0.0);
-  float ground = raySphere(r, d.y, uBottomRadius);
-  float top = raySphere(r, d.y, uTopRadius);
-  float len = ground > 0.0 ? ground : max(top, 0.0);
-  if (len <= 0.0) return;
+  float ground = groundDistance(r, d.y);
+  float len = ground >= 0.0 ? ground : max(raySphere(r, d.y, uTopRadius), 0.0);
+  if (ground < 0.0 && len <= 0.0) return;
   float cosTheta = dot(d, s);
   #ifdef SKY_VIEW
     float phaseR = rayleighPhase(cosTheta);
@@ -297,7 +303,7 @@ void marchRay(float r, vec3 d, vec3 s, int steps, out vec3 L, out vec3 F) {
     F += throughput * (scatter - scatter * stepT) / ext;
     throughput *= stepT;
   }
-  if (ground > 0.0) {
+  if (ground >= 0.0) {
     vec3 p = vec3(0.0, r, 0.0) + ground * d;
     float ri = length(p);
     float muS = dot(p, s) / ri;
@@ -529,20 +535,19 @@ class GpuLuts {
   /** Draw the tables: every one (3 passes), or the sky view alone (1). Returns the passes drawn. */
   draw(renderer: WebGLRenderer, all: boolean): number {
     const previous = renderer.getRenderTarget();
-    let passes = 0;
-    const pass = (material: ShaderMaterial, target: WebGLRenderTarget): void => {
-      this.quad.material = material;
-      renderer.setRenderTarget(target);
-      renderer.render(this.quad, this.camera);
-      passes++;
-    };
     if (all) {
-      pass(this.transmittancePass, this.transmittance);
-      pass(this.multiScatteringPass, this.multiScattering);
+      this.pass(renderer, this.transmittancePass, this.transmittance);
+      this.pass(renderer, this.multiScatteringPass, this.multiScattering);
     }
-    pass(this.skyViewPass, this.skyView);
+    this.pass(renderer, this.skyViewPass, this.skyView);
     renderer.setRenderTarget(previous);
-    return passes;
+    return all ? 3 : 1;
+  }
+
+  private pass(renderer: WebGLRenderer, material: ShaderMaterial, target: WebGLRenderTarget): void {
+    this.quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(this.quad, this.camera);
   }
 
   dispose(): void {
@@ -616,9 +621,42 @@ export interface AtmosphereOptions {
 const DEG = Math.PI / 180;
 
 /**
+ * Whether the renderer can draw into half-float targets: in WebGL2, EXT_color_buffer_float or
+ * EXT_color_buffer_half_float (three enables both at start, and counts either as half-float
+ * support) makes RGBA16F colour-renderable, and linear filtering of it is core.
+ */
+export function drawsHalfFloat(renderer: Pick<WebGLRenderer, 'extensions'>): boolean {
+  return renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+}
+
+/**
+ * The sun as the {@link Atmosphere} holds it: the one object, rewritten in place whenever the
+ * sun moves, that every {@link SunListener} is handed.
+ */
+export interface SunState {
+  /** Azimuth and elevation in force (degrees; see Palette). */
+  readonly azimuthDeg: number;
+  readonly elevationDeg: number;
+  /** Unit vector towards the sun: the look's `uSunDir` value, the same object every time. */
+  readonly direction: Readonly<Vector3>;
+}
+
+/**
+ * Told whenever the sun moves (a palette change, {@link Atmosphere.setSun}), with the sun in
+ * force. Read it there and then: the object is rewritten on the next move. Must not move the sun.
+ */
+export type SunListener = (sun: SunState) => void;
+
+/**
  * The physical sky: its tables, the art direction's grade baked into the sky view, and the sun
  * disc's radiance, all in the look's shared uniforms. Make it right after the look (before any
  * material), then {@link attach} the renderer before the first frame.
+ *
+ * It is the sun's one owner. Whatever moves the sun (the debug hooks now, a day cycle later)
+ * calls {@link setSun} or {@link setPalette}, which write the look's `uSunDir`, the sky view and
+ * the disc together. Whatever follows the sun (the shadowed sun of #55, its shadow camera)
+ * subscribes with {@link onSunChange} instead of writing `uSunDir` itself, so that one move
+ * updates the light, the sky and the shadows alike.
  */
 export class Atmosphere {
   readonly uniforms: AtmosphereUniforms;
@@ -630,24 +668,26 @@ export class Atmosphere {
   private cpu: CpuLuts | null = null;
   private current: AtmosphereBackend | null = null;
   private palette: Palette;
-  private model: AtmosphereModel;
-  private inputs: SkyViewInputs;
+  /** The sky view's inputs, the model among them: rewritten in place by a palette change. */
+  private readonly inputs: SkyViewInputs;
   private azimuthDeg: number;
   private elevationDeg: number;
   private readonly sunTransmittance: Rgb = [0, 0, 0];
   private readonly discColour: Rgb = [0, 0, 0];
   private passCount = 0;
   private cpuFillCount = 0;
+  private readonly sun: { azimuthDeg: number; elevationDeg: number; readonly direction: Vector3 };
+  private readonly sunListeners: SunListener[] = [];
 
   constructor(look: Look, options: AtmosphereOptions = {}) {
     this.look = look;
     this.uniforms = atmosphereUniforms(look);
     this.forced = options.backend ?? null;
     this.palette = look.palette;
-    this.model = atmosphereModel(look.palette);
     this.inputs = skyViewInputs(look.palette, 0);
     this.azimuthDeg = look.palette.sunAzimuthDeg;
     this.elevationDeg = look.palette.sunElevationDeg;
+    this.sun = { azimuthDeg: this.azimuthDeg, elevationDeg: this.elevationDeg, direction: look.uniforms.uSunDir.value };
     const v = (): IUniform<Vector3> => ({ value: new Vector3() });
     const n = (): IUniform<number> => ({ value: 0 });
     this.params = {
@@ -700,8 +740,21 @@ export class Atmosphere {
   }
 
   /**
+   * Follow the sun: `listener` is called now with the sun in force, then on every move. Returns
+   * the function that stops it. Subscribing allocates; a move allocates nothing.
+   */
+  onSunChange(listener: SunListener): () => void {
+    this.sunListeners.push(listener);
+    listener(this.sun);
+    return () => {
+      const i = this.sunListeners.indexOf(listener);
+      if (i >= 0) this.sunListeners.splice(i, 1);
+    };
+  }
+
+  /**
    * Draw the tables with this renderer: on the GPU where it can draw into half-float targets
-   * (EXT_color_buffer_float), else on the CPU. Call once, before the first frame.
+   * ({@link drawsHalfFloat}), else on the CPU. Call once, before the first frame.
    */
   attach(renderer: WebGLRenderer): void {
     this.renderer = renderer;
@@ -710,38 +763,47 @@ export class Atmosphere {
 
   /**
    * Switch where the sky view is filled (the e2e fallback test), and fill it there: `gpu` where
-   * the renderer cannot falls back to `cpu`. Outside the frame loop only: the first switch to a
-   * backend allocates its tables.
+   * the renderer cannot falls back to `cpu`. Frees the other backend's tables. Outside the frame
+   * loop only: a switch allocates the new backend's tables.
    */
   useBackend(backend: AtmosphereBackend): void {
     const renderer = this.renderer;
     if (!renderer) throw new Error('Atmosphere.useBackend before attach');
-    const gpu = backend === 'gpu' && renderer.extensions.has('EXT_color_buffer_float');
+    const gpu = backend === 'gpu' && drawsHalfFloat(renderer);
     this.current = gpu ? 'gpu' : 'cpu';
-    if (gpu) this.gpu ??= new GpuLuts(this.params, this.look);
-    else this.cpu ??= new CpuLuts();
+    if (gpu) {
+      this.cpu?.dispose();
+      this.cpu = null;
+      this.gpu ??= new GpuLuts(this.params, this.look);
+    } else {
+      this.gpu?.dispose();
+      this.gpu = null;
+      this.cpu ??= new CpuLuts();
+    }
     this.redraw(true);
   }
 
   /**
    * Put a palette in force: its atmosphere, its grade and its sun. Call after applyPalette(look,
    * palette), which writes the painted colours the grade pulls towards. Redraws every table
-   * (3 passes); allocates only the CPU model's small parameter objects.
+   * (3 passes) and tells the sun's listeners. Allocates nothing: the model and the sky view's
+   * inputs are rewritten in place, so a day cycle can call it every frame.
    */
   setPalette(palette: Palette): void {
     this.palette = palette;
-    this.model = atmosphereModel(palette);
-    this.inputs = skyViewInputs(palette, Math.sin(palette.sunElevationDeg * DEG));
+    skyViewInputs(palette, Math.sin(palette.sunElevationDeg * DEG), this.inputs);
     this.azimuthDeg = palette.sunAzimuthDeg;
     this.elevationDeg = palette.sunElevationDeg;
     this.writeParams();
     this.redraw(true);
+    this.tellSun();
   }
 
   /**
-   * Move the sun (the day cycle's and the debug hooks' way in): the look's sun direction, which
-   * lights everything, the sun disc, and the sky view, redrawn in one pass when the elevation
-   * changes (the table is relative to the sun's azimuth, so a turn needs none). Allocates nothing.
+   * Move the sun: the one way in for anything that moves it (the debug hooks, a day cycle).
+   * Writes the look's sun direction, which lights everything, the sun disc, and the sky view,
+   * redrawn in one pass when the elevation changes (the table is relative to the sun's azimuth,
+   * so a turn needs none); then tells the sun's listeners ({@link onSunChange}). Allocates nothing.
    */
   setSun(azimuthDeg: number, elevationDeg: number): void {
     const elevationChanged = elevationDeg !== this.elevationDeg;
@@ -749,17 +811,28 @@ export class Atmosphere {
     this.elevationDeg = elevationDeg;
     this.writeSun();
     if (elevationChanged) this.redraw(false);
+    this.tellSun();
   }
 
+  /** Free both backends' tables (whichever were made) and stop the sun's listeners. */
   dispose(): void {
     this.gpu?.dispose();
     this.cpu?.dispose();
     this.gpu = null;
     this.cpu = null;
+    this.current = null;
+    this.uniforms.uSkyViewLut.value = null;
+    this.sunListeners.length = 0;
+  }
+
+  private tellSun(): void {
+    this.sun.azimuthDeg = this.azimuthDeg;
+    this.sun.elevationDeg = this.elevationDeg;
+    for (let i = 0; i < this.sunListeners.length; i++) this.sunListeners[i]!(this.sun);
   }
 
   private writeParams(): void {
-    const m = this.model;
+    const m = this.inputs.model;
     const p = this.params;
     const palette = this.palette;
     p.uBottomRadius.value = m.bottomRadius;
@@ -792,10 +865,10 @@ export class Atmosphere {
     this.uniforms.uSunFlat.value.set(Math.sin(az), -Math.cos(az));
     this.inputs.sunY = sunY;
     // The disc: the palette's colour at the luminance of the sunlight that reaches the eye.
-    const r = this.model.bottomRadius + ATMOSPHERE_VIEW_ALTITUDE_KM;
+    const r = this.inputs.model.bottomRadius + ATMOSPHERE_VIEW_ALTITUDE_KM;
     const T = this.sunTransmittance;
-    if (hitsGround(this.model, r, sunY)) T.fill(0);
-    else transmittance(this.model, r, sunY, ATMOSPHERE_TRANSMITTANCE_STEPS, T);
+    if (hitsGround(this.inputs.model, r, sunY)) T.fill(0);
+    else transmittance(this.inputs.model, r, sunY, ATMOSPHERE_TRANSMITTANCE_STEPS, T);
     const k = this.palette.sunIntensity * SUN_DISC_RADIANCE * luminance(T);
     linearRgb(this.palette.sunDisc, this.discColour);
     this.uniforms.uSunDiscRadiance.value.set(this.discColour[0] * k, this.discColour[1] * k, this.discColour[2] * k);
@@ -809,7 +882,7 @@ export class Atmosphere {
       this.passCount += this.gpu.draw(renderer, all);
       this.uniforms.uSkyViewLut.value = this.gpu.skyView.texture;
     } else if (this.cpu) {
-      this.cpu.fill(this.model, this.inputs, all);
+      this.cpu.fill(this.inputs.model, this.inputs, all);
       this.cpuFillCount++;
       this.uniforms.uSkyViewLut.value = this.cpu.texture;
     }

@@ -1,7 +1,7 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
 import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
-import { SKY_VIEW_GLSL } from './atmosphere/luts';
+import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies and fields
@@ -14,6 +14,17 @@ import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
  * palette's art direction, from the atmosphere's sky-view table (atmosphere/luts.ts), as the dome
  * draws it without its sun disc and dither. Paddy water, rivers and the sea reflect it.
  */
+/**
+ * The look's shared uniforms with those {@link SKY_COLOR_GLSL} reads (the atmosphere's sky view and
+ * the sun's azimuth) put in if they are not there yet. A material that compiles `skyColor`
+ * spreads these rather than `look.uniforms`, so it shares them whichever is made first, the
+ * material or the Atmosphere.
+ */
+export function skyColorUniforms(look: Look): Look['uniforms'] & AtmosphereUniforms {
+  atmosphereUniforms(look);
+  return look.uniforms as Look['uniforms'] & AtmosphereUniforms;
+}
+
 export const SKY_COLOR_GLSL = /* glsl */ `
 ${SKY_VIEW_GLSL}
 vec3 skyColor(vec3 d) {
@@ -129,7 +140,7 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
   return new ShaderMaterial({
     name: 'ground',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       uWater: { value: water },
       uGrass: { value: grass },
       uFieldLow: { value: new Color(ALBEDO.fieldTint[0]) },

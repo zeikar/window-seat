@@ -34,22 +34,25 @@ import type { Palette } from '../../palette';
 /** A linear RGB triple. */
 export type Rgb = [number, number, number];
 
-/** The atmosphere's physical parameters, in km and per km. */
+/**
+ * The atmosphere's physical parameters, in km and per km. Mutable, so a palette change rewrites
+ * it in place ({@link atmosphereModel}'s `out`) rather than making a new one.
+ */
 export interface AtmosphereModel {
-  readonly bottomRadius: number;
-  readonly topRadius: number;
+  bottomRadius: number;
+  topRadius: number;
   readonly rayleighScattering: Rgb;
-  readonly rayleighScaleHeight: number;
-  readonly mieScattering: number;
-  readonly mieExtinction: number;
-  readonly mieScaleHeight: number;
-  readonly mieG: number;
+  rayleighScaleHeight: number;
+  mieScattering: number;
+  mieExtinction: number;
+  mieScaleHeight: number;
+  mieG: number;
   readonly ozoneAbsorption: Rgb;
-  readonly ozoneCentre: number;
-  readonly ozoneHalfWidth: number;
-  readonly groundAlbedo: number;
+  ozoneCentre: number;
+  ozoneHalfWidth: number;
+  groundAlbedo: number;
   /** The phase functions' backward lobe (art direction; see {@link phaseLobe}). */
-  readonly backscatter: number;
+  backscatter: number;
 }
 
 /** The palette's fields the atmosphere reads. */
@@ -75,27 +78,45 @@ export type AtmospherePalette = Pick<
   | 'groundHaze'
 >;
 
-/** Earth's atmosphere (config.ts) scaled by a palette. */
+/**
+ * Earth's atmosphere (config.ts) scaled by a palette: written into `out` when given (allocating
+ * nothing), else into a new model. Returns it.
+ */
 export function atmosphereModel(
   palette: Pick<Palette, 'rayleighScale' | 'mieScale' | 'mieG' | 'ozoneScale' | 'groundAlbedo' | 'skyBackscatter'>,
+  out?: AtmosphereModel,
 ): AtmosphereModel {
-  const [rr, rg, rb] = ATMOSPHERE_RAYLEIGH_SCATTERING;
-  const [or, og, ob] = ATMOSPHERE_OZONE_ABSORPTION;
-  return {
-    bottomRadius: ATMOSPHERE_BOTTOM_RADIUS_KM,
-    topRadius: ATMOSPHERE_TOP_RADIUS_KM,
-    rayleighScattering: [rr * palette.rayleighScale, rg * palette.rayleighScale, rb * palette.rayleighScale],
-    rayleighScaleHeight: ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM,
-    mieScattering: ATMOSPHERE_MIE_SCATTERING * palette.mieScale,
-    mieExtinction: (ATMOSPHERE_MIE_SCATTERING + ATMOSPHERE_MIE_ABSORPTION) * palette.mieScale,
-    mieScaleHeight: ATMOSPHERE_MIE_SCALE_HEIGHT_KM,
-    mieG: palette.mieG,
-    ozoneAbsorption: [or * palette.ozoneScale, og * palette.ozoneScale, ob * palette.ozoneScale],
-    ozoneCentre: ATMOSPHERE_OZONE_CENTRE_KM,
-    ozoneHalfWidth: ATMOSPHERE_OZONE_HALF_WIDTH_KM,
-    groundAlbedo: palette.groundAlbedo,
-    backscatter: palette.skyBackscatter,
+  const m: AtmosphereModel = out ?? {
+    bottomRadius: 0,
+    topRadius: 0,
+    rayleighScattering: [0, 0, 0],
+    rayleighScaleHeight: 0,
+    mieScattering: 0,
+    mieExtinction: 0,
+    mieScaleHeight: 0,
+    mieG: 0,
+    ozoneAbsorption: [0, 0, 0],
+    ozoneCentre: 0,
+    ozoneHalfWidth: 0,
+    groundAlbedo: 0,
+    backscatter: 0,
   };
+  m.bottomRadius = ATMOSPHERE_BOTTOM_RADIUS_KM;
+  m.topRadius = ATMOSPHERE_TOP_RADIUS_KM;
+  for (let c = 0; c < 3; c++) {
+    m.rayleighScattering[c] = ATMOSPHERE_RAYLEIGH_SCATTERING[c]! * palette.rayleighScale;
+    m.ozoneAbsorption[c] = ATMOSPHERE_OZONE_ABSORPTION[c]! * palette.ozoneScale;
+  }
+  m.rayleighScaleHeight = ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM;
+  m.mieScattering = ATMOSPHERE_MIE_SCATTERING * palette.mieScale;
+  m.mieExtinction = (ATMOSPHERE_MIE_SCATTERING + ATMOSPHERE_MIE_ABSORPTION) * palette.mieScale;
+  m.mieScaleHeight = ATMOSPHERE_MIE_SCALE_HEIGHT_KM;
+  m.mieG = palette.mieG;
+  m.ozoneCentre = ATMOSPHERE_OZONE_CENTRE_KM;
+  m.ozoneHalfWidth = ATMOSPHERE_OZONE_HALF_WIDTH_KM;
+  m.groundAlbedo = palette.groundAlbedo;
+  m.backscatter = palette.skyBackscatter;
+  return m;
 }
 
 // --- Geometry ---------------------------------------------------------------------------------
@@ -128,6 +149,16 @@ export function distanceToTop(m: AtmosphereModel, r: number, mu: number): number
 /** Whether a ray from radius `r` with zenith cosine `mu` hits the ground. */
 export function hitsGround(m: AtmosphereModel, r: number, mu: number): boolean {
   return mu < 0 && discriminant(r, mu, m.bottomRadius) >= 0;
+}
+
+/**
+ * Distance to the ground along a ray that meets it, else -1: the near hit, and 0 from on the
+ * ground (the multiple-scattering table's bottom row), never the far side of the planet, which
+ * {@link raySphere} would give there (the near hit is not ahead).
+ */
+export function groundDistance(m: AtmosphereModel, r: number, mu: number): number {
+  if (!hitsGround(m, r, mu)) return -1;
+  return Math.max(-r * mu - Math.sqrt(discriminant(r, mu, m.bottomRadius)), 0);
 }
 
 // --- The medium ---------------------------------------------------------------------------------
@@ -359,10 +390,9 @@ export function marchRay(
   const F = out.transfer;
   L[0] = L[1] = L[2] = 0;
   F[0] = F[1] = F[2] = 0;
-  const ground = raySphere(r, dy, m.bottomRadius);
-  const top = raySphere(r, dy, m.topRadius);
-  const length = ground > 0 ? ground : Math.max(top, 0);
-  if (length <= 0) return out;
+  const ground = groundDistance(m, r, dy);
+  const length = ground >= 0 ? ground : Math.max(raySphere(r, dy, m.topRadius), 0);
+  if (ground < 0 && length <= 0) return out;
   const cosTheta = dx * sx + dy * sy + dz * sz;
   const phaseR = ms ? rayleighPhase(cosTheta, m.backscatter) : 1 / (4 * Math.PI);
   const phaseM = ms ? miePhase(cosTheta, m.mieG, m.backscatter) : 1 / (4 * Math.PI);
@@ -393,7 +423,7 @@ export function marchRay(
       throughput[c] = throughput[c]! * stepT;
     }
   }
-  if (ground > 0) {
+  if (ground >= 0) {
     // The ground, lit by the sun through the air and bounced back (Lambertian).
     const px = ground * dx;
     const py = r + ground * dy;
@@ -484,7 +514,7 @@ export function linearRgb(color: number, out: Rgb = [0, 0, 0]): Rgb {
   return out;
 }
 
-/** The painted sky's linear colours: the art direction's targets. */
+/** The painted sky's linear colours: the art direction's targets (each written in place on a palette change). */
 export interface PaintedSky {
   readonly horizon: Rgb;
   readonly horizonAway: Rgb;
@@ -495,16 +525,25 @@ export interface PaintedSky {
   readonly groundHaze: Rgb;
 }
 
-export function paintedSky(palette: AtmospherePalette): PaintedSky {
-  return {
-    horizon: linearRgb(palette.horizon),
-    horizonAway: linearRgb(palette.horizonAway),
-    skyLow: linearRgb(palette.skyLow),
-    skyUpper: linearRgb(palette.skyUpper),
-    skyTop: linearRgb(palette.skyTop),
-    sunGlow: linearRgb(palette.sunGlow),
-    groundHaze: linearRgb(palette.groundHaze),
+/** The palette's painted sky in linear RGB: written into `out` when given (allocating nothing), else into a new one. */
+export function paintedSky(palette: AtmospherePalette, out?: PaintedSky): PaintedSky {
+  const p: PaintedSky = out ?? {
+    horizon: [0, 0, 0],
+    horizonAway: [0, 0, 0],
+    skyLow: [0, 0, 0],
+    skyUpper: [0, 0, 0],
+    skyTop: [0, 0, 0],
+    sunGlow: [0, 0, 0],
+    groundHaze: [0, 0, 0],
   };
+  linearRgb(palette.horizon, p.horizon);
+  linearRgb(palette.horizonAway, p.horizonAway);
+  linearRgb(palette.skyLow, p.skyLow);
+  linearRgb(palette.skyUpper, p.skyUpper);
+  linearRgb(palette.skyTop, p.skyTop);
+  linearRgb(palette.sunGlow, p.sunGlow);
+  linearRgb(palette.groundHaze, p.groundHaze);
+  return p;
 }
 
 const smoothstep = (a: number, b: number, x: number): number => {
@@ -544,12 +583,12 @@ export function paintedTarget(p: PaintedSky, dy: number, cosAz: number, cosSun: 
   return out;
 }
 
-/** The art-direction grade's settings (the palette's). */
+/** The art-direction grade's settings (the palette's; rewritten in place on a palette change). */
 export interface SkyGrade {
-  readonly horizonPull: number;
-  readonly topPull: number;
-  readonly saturation: number;
-  readonly contrast: number;
+  horizonPull: number;
+  topPull: number;
+  saturation: number;
+  contrast: number;
 }
 
 /**
@@ -588,25 +627,41 @@ export function skyShoulder(x: number): number {
   return x <= k ? x : k + (1 - k) * (1 - Math.exp(-(x - k) / (1 - k)));
 }
 
-/** Everything the sky view is drawn from: the model, the art direction and the sun's elevation. */
+/**
+ * Everything the sky view is drawn from: the model, the art direction and the sun's elevation.
+ * Its parts are rewritten in place on a palette change ({@link skyViewInputs}' `out`) and its
+ * `sunY` when the sun moves.
+ */
 export interface SkyViewInputs {
   readonly model: AtmosphereModel;
   readonly painted: PaintedSky;
   readonly grade: SkyGrade;
   /** The palette's sun intensity. */
-  readonly sunIntensity: number;
-  /** Sine of the sun's elevation (set in place when the sun moves). */
+  sunIntensity: number;
+  /** Sine of the sun's elevation. */
   sunY: number;
 }
 
-export function skyViewInputs(palette: AtmospherePalette, sunY: number): SkyViewInputs {
-  return {
+/** The sky view's inputs from a palette: written into `out` when given (allocating nothing), else into new ones. */
+export function skyViewInputs(palette: AtmospherePalette, sunY: number, out?: SkyViewInputs): SkyViewInputs {
+  const inputs: SkyViewInputs = out ?? {
     model: atmosphereModel(palette),
     painted: paintedSky(palette),
-    grade: { horizonPull: palette.skyHorizonPull, topPull: palette.skyTopPull, saturation: palette.skySaturation, contrast: palette.skyContrast },
-    sunIntensity: palette.sunIntensity,
-    sunY,
+    grade: { horizonPull: 0, topPull: 0, saturation: 0, contrast: 0 },
+    sunIntensity: 0,
+    sunY: 0,
   };
+  if (out) {
+    atmosphereModel(palette, out.model);
+    paintedSky(palette, out.painted);
+  }
+  inputs.grade.horizonPull = palette.skyHorizonPull;
+  inputs.grade.topPull = palette.skyTopPull;
+  inputs.grade.saturation = palette.skySaturation;
+  inputs.grade.contrast = palette.skyContrast;
+  inputs.sunIntensity = palette.sunIntensity;
+  inputs.sunY = sunY;
+  return inputs;
 }
 
 const target: Rgb = [0, 0, 0];

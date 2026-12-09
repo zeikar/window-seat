@@ -314,6 +314,10 @@ export const SKY_GRADE_SHOULDER = 0.75;
  * The sun's disc: its angular radius (degrees; drawn larger than the real 0.27°, as painted),
  * its HDR radiance over the sky's sun intensity, and the limb darkening's exponent per channel
  * (the disc's edge is cooler and dimmer than its middle).
+ *
+ * The radiance is deliberately far above the display (about 100 at golden hour), so until #58's
+ * bloom the disc clips to a flat white in every channel on Low and High, and its limb darkening
+ * does not show: it is there for the bloom to spread, which needs the disc's real HDR energy.
  */
 export const SUN_DISC_RADIUS_DEG = 1.3;
 export const SUN_DISC_RADIANCE = 40;
