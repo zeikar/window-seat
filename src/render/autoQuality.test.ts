@@ -99,7 +99,7 @@ describe('the auto-quality policy', () => {
     expect(switches.length).toBe(1);
     const [first] = switches;
     expect(first).toMatchObject({ from: 'medium', to: 'low' });
-    // Warm-up (2 s), enough frames for a p90 (10), then 2 s over budget.
+    // Warm-up (2 s), enough frames for a p90 (5), then 2 s over budget.
     expect(first!.at).toBeGreaterThanOrEqual(AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_OVERLOAD_MS);
     expect(first!.at).toBeLessThan(AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_OVERLOAD_MS + 300);
     expect(policy.preset).toBe('low');
@@ -118,6 +118,19 @@ describe('the auto-quality policy', () => {
     // 7 ms frames: within Medium's budget, without the headroom to step up.
     const spike = new AutoQualityPolicy('medium');
     expect(run(spike, (t) => (Math.abs(t - 5000) < FRAME_MS / 2 ? 250 : 7), { to: 30_000 })).toEqual([]);
+    // Nor as the first frame after the warm-up, while the window holds only a few frames.
+    const early = new AutoQualityPolicy('medium');
+    let spiked = false;
+    const earlyPhases = new Set<string>();
+    const spikeFirst = () => {
+      earlyPhases.add(early.phase);
+      if (spiked || early.phase !== 'measuring') return 7;
+      spiked = true;
+      return 250;
+    };
+    expect(run(early, spikeFirst, { to: 30_000 })).toEqual([]);
+    // It did lift the p90 over budget for a few frames.
+    expect(earlyPhases.has('overloaded')).toBe(true);
 
     // Ten 50 ms frames in a row: under a tenth of the window.
     const burst = new AutoQualityPolicy('medium');
@@ -131,7 +144,7 @@ describe('the auto-quality policy', () => {
     expect(run(short, (t) => (phases.add(short.phase), t >= 6000 && t < burstEnd ? 50 : 7), { to: 30_000 })).toEqual([]);
     expect(phases.has('overloaded')).toBe(true);
     expect(short.phase).toBe('measuring');
-    for (const policy of [spike, burst, short]) expect([policy.preset, policy.steppedDown, policy.steppedUp]).toEqual(['medium', false, false]);
+    for (const policy of [spike, early, burst, short]) expect([policy.preset, policy.steppedDown, policy.steppedUp]).toEqual(['medium', false, false]);
   });
 
   it('ignores the first 2 s after load, and after a switch, while shaders compile', () => {

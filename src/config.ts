@@ -126,8 +126,13 @@ export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as 
 export const AUTO_QUALITY_RAF_BUDGET_MS = 18;
 /** Frames in auto's p90 window (the last 120: 2 s at 60 fps). */
 export const AUTO_QUALITY_WINDOW = 120;
-/** The fewest samples auto reads a p90 from: with fewer, one spike would be the p90. */
-export const AUTO_QUALITY_MIN_SAMPLES = 10;
+/**
+ * The fewest frames auto reads a p90 from. Up to 9 frames the p90 is their worst, so one spike
+ * lifts it, but only until the 10th frame: far short of AUTO_QUALITY_OVERLOAD_MS at any frame
+ * rate within budget. Kept low so a device drawing a few frames a second (SwiftShader) is
+ * judged in seconds, not after waiting for frames.
+ */
+export const AUTO_QUALITY_MIN_SAMPLES = 5;
 /** Time (ms) after load, a preset switch or a restart of the loop whose frames auto ignores (shaders compile). */
 export const AUTO_QUALITY_WARMUP_MS = 2000;
 /** How long (ms) the p90 must stay over the budget before auto steps down. */
