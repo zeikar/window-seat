@@ -1,0 +1,251 @@
+import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
+
+// The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
+// the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
+
+type Pixel = [number, number, number, number];
+
+const GRID = { cols: 80, rows: 45 };
+
+const collectErrors = (page: Page): string[] => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  return errors;
+};
+
+async function ready(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+}
+
+/** Pixels at fractions of the canvas from the top left, all from one drawn frame. */
+const samples = (page: Page, points: readonly (readonly [number, number])[]): Promise<Pixel[]> =>
+  page.evaluate((p) => window.__windowSeat!.readPixels(p), points as [number, number][]);
+
+/** Sum of absolute channel differences. */
+const distance = (a: Pixel, b: Pixel): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+
+/** Interior points of the default 1280 × 720 view (see carriage.spec.ts): wall, ads, bench, kick plate. */
+const INTERIOR: [number, number][] = [
+  [0.01, 0.4],
+  [0.99, 0.4],
+  [0.221, 0.01],
+  [0.5, 0.01],
+  [0.779, 0.01],
+  [0.5, 0.75],
+  [0.5, 0.88],
+  [0.5, 0.99],
+];
+
+/** The frame as block averages (see DebugHandle.sampleGrid). */
+const grid = (page: Page): Promise<number[]> =>
+  page.evaluate(([c, r]) => window.__windowSeat!.sampleGrid(c, r), [GRID.cols, GRID.rows] as const);
+
+/** Mean and largest absolute channel difference between two grids. */
+function diff(a: number[], b: number[]): { mean: number; max: number } {
+  expect(a.length).toBe(b.length);
+  let sum = 0;
+  let max = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs((a[i] ?? 0) - (b[i] ?? 0));
+    sum += d;
+    max = Math.max(max, d);
+  }
+  return { mean: sum / a.length, max };
+}
+
+/** Same seed and freeze: equal within this (8-bit channel levels, block averaged). */
+const SAME_MAX = 2;
+/** A different seed: the mean channel difference exceeds this. */
+const DIFFERENT_MEAN = 4;
+
+test('loading without a seed writes ?seed= into the URL, and reloading it renders the same line', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('./?freeze=800');
+  await ready(page);
+  const url = new URL(page.url());
+  const seed = url.searchParams.get('seed');
+  expect(seed).toMatch(/^\d+$/);
+  expect(url.searchParams.get('freeze')).toBe('800');
+  expect(await page.evaluate(() => window.__windowSeat?.seed)).toBe(Number(seed));
+  const first = await grid(page);
+
+  await page.reload();
+  await ready(page);
+  expect(page.url()).toBe(url.href);
+  expect(await page.evaluate(() => window.__windowSeat?.seed)).toBe(Number(seed));
+  expect(diff(await grid(page), first).max).toBeLessThanOrEqual(SAME_MAX);
+  expect(errors).toEqual([]);
+});
+
+test('the same seed and freeze distance render the same frame; another seed differs', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  const shoot = async (query: string, name: string): Promise<number[]> => {
+    await page.goto(`./${query}`);
+    await ready(page);
+    const pixels = await grid(page);
+    const shot = await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+    await testInfo.attach(name, { body: shot, contentType: 'image/png' });
+    return pixels;
+  };
+  const a = await shoot('?seed=4242&freeze=1500', 'seed-4242-a');
+  const b = await shoot('?seed=4242&freeze=1500', 'seed-4242-b');
+  const c = await shoot('?seed=777&freeze=1500', 'seed-777');
+
+  const same = diff(a, b);
+  const different = diff(a, c);
+  expect(same.max, JSON.stringify(same)).toBeLessThanOrEqual(SAME_MAX);
+  expect(different.mean, JSON.stringify(different)).toBeGreaterThan(DIFFERENT_MEAN);
+  expect(errors).toEqual([]);
+});
+
+test('frozen, the ride, the carriage and the sky hold still and every frame is the same', async ({ page }) => {
+  await page.goto('./?seed=9&freeze=1234.5');
+  await ready(page);
+  const pose = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      return { distance: h.distance, speed: h.speed, roll: h.roll, heave: h.heave, nod: h.nod, straps: h.strapSwing };
+    });
+  const first = await grid(page);
+  const before = await pose();
+  const frames = await page.evaluate(() => window.__windowSeat!.frames);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames), RENDER_WAIT).toBeGreaterThan(frames + 5);
+  // Time is frozen at its source, so nothing driven by dt moved: not the ride, the sway, the
+  // straps or the clouds.
+  expect(before.distance).toBe(1234.5);
+  expect(await pose()).toEqual(before);
+  expect(diff(await grid(page), first).max).toBe(0);
+});
+
+test('the scenery moves through the window while the interior holds still', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  // Seed 7 has a pole standing in the right of the window here.
+  await page.goto('./?seed=7&freeze=1000');
+  await ready(page);
+  // A pole's shaft 2 m up, seen against the fields; the nearest one inside the window.
+  const pole = async () => {
+    const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(2));
+    const inWindow = poles.find((p) => p.x > 0.45 && p.x < 0.85);
+    expect(inWindow, JSON.stringify(poles.slice(0, 4))).toBeDefined();
+    return inWindow!;
+  };
+  const p0 = await pole();
+  const [at0, beside0, ...interior0] = await samples(page, [[p0.x, p0.y], [p0.x + 0.03, p0.y], ...INTERIOR]);
+  // The pole stands out from the fields beside it.
+  expect(distance(at0!, beside0!), `pole ${at0} beside ${beside0}`).toBeGreaterThan(60);
+
+  // One metre further along the line (as a frame or so at speed), swaying and streaming as a
+  // ride does, then drawn.
+  await page.evaluate(() => window.__windowSeat!.fastForward(1, 0.5));
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(1001);
+  const p1 = await pole();
+  // The world moves against the direction of travel: the pole, about 13 m from the eye, slides
+  // left across the window by about 58 px at 720p.
+  const moved = (p0.x - p1.x) * 1280;
+  expect(moved, `pole moved ${moved} px`).toBeGreaterThan(30);
+  expect(moved).toBeLessThan(120);
+  const [at1, old1, ...interior1] = await samples(page, [[p1.x, p1.y], [p0.x, p0.y], ...INTERIOR]);
+  // The pole is drawn where it went, and where it stood the fields show through again.
+  expect(distance(at1!, at0!), `pole ${at0} → ${at1}`).toBeLessThan(30);
+  expect(distance(old1!, at0!), `where the pole stood: ${at0} → ${old1}`).toBeGreaterThan(60);
+  // The interior rides with the camera: not a level changes on screen.
+  interior1.forEach((p, i) => {
+    expect(distance(p, interior0[i]!), `interior at ${INTERIOR[i]}: ${interior0[i]} → ${p}`).toBeLessThanOrEqual(6);
+  });
+
+  const shot = await page.screenshot({ path: testInfo.outputPath('scenery-moved.png') });
+  await testInfo.attach('scenery-moved', { body: shot, contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});
+
+test('the ride moves the world on its own when not frozen', async ({ page }) => {
+  await page.goto('./?seed=9');
+  await ready(page);
+  const start = await page.evaluate(() => window.__windowSeat!.distance);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(start + 5);
+});
+
+test('fastForward rejects a step that would never advance', async ({ page }) => {
+  await page.goto('./?seed=9&freeze=0');
+  await ready(page);
+  for (const step of [0, -1, Number.NaN]) {
+    const error = await page.evaluate((s) => {
+      try {
+        window.__windowSeat!.fastForward(10, s);
+        return null;
+      } catch (e) {
+        return e instanceof RangeError ? 'RangeError' : String(e);
+      }
+    }, step);
+    expect(error, `step ${step}`).toBe('RangeError');
+  }
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(0);
+});
+
+test('fast-forwarding several kilometres leaves renderer resources at a steady level', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await page.goto('./?seed=31337&freeze=0');
+  await ready(page);
+  const memory = () => page.evaluate(() => window.__windowSeat!.memory);
+  const forward = (metres: number) => page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
+
+  const start = await memory();
+  // Long enough to cycle every slot of every band through several chunks.
+  await forward(6000);
+  const warmed = await memory();
+  await forward(6000);
+  const later = await memory();
+  await forward(6000);
+  const latest = await memory();
+
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(18_000);
+  const stats = await page.evaluate(() => window.__windowSeat!.world);
+  // Chunks churned (each band built many), but only into the fixed pools.
+  expect(stats.builds.near).toBeGreaterThan(80);
+  expect(stats.builds.far).toBeGreaterThan(10);
+  expect(stats.active.near).toBeLessThanOrEqual(stats.slots.near);
+
+  // Steady: no growth after the pools are warm, and the warm level is bounded by the pools.
+  expect(later).toEqual(warmed);
+  expect(latest).toEqual(warmed);
+  expect(warmed.textures).toBe(start.textures);
+  expect(warmed.programs).toBe(start.programs);
+  const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
+  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);
+  expect(errors).toEqual([]);
+});
+
+test('golden hour through the carriage window: fence, poles with wires, paddies and far ridges', async ({
+  page,
+}, testInfo) => {
+  const problems = collectErrors(page);
+  page.on('console', (msg) => {
+    if (/GL Driver Message \(OpenGL, Performance/.test(msg.text())) return;
+    if (/webgl|shader|three\./i.test(msg.text())) problems.push(`${msg.type()}: ${msg.text()}`);
+  });
+  // A pole of seed 7 stands in the right of the window here, and a fence runs along the line.
+  await page.goto('./?seed=7&freeze=1000');
+  await ready(page);
+
+  const pixel = (x: number, y: number) =>
+    page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
+  // Below the horizon, in the window: the fields, green, not sky.
+  const ground = await pixel(0.1, 0.55);
+  expect(ground[1], `field ${ground}`).toBeGreaterThan(ground[2]);
+  // Just above the horizon, the far silhouettes stand against the sky: darker than the sky above.
+  const ridge = await pixel(0.3, 0.36);
+  const skyAbove = await pixel(0.3, 0.2);
+  expect(ridge[0] + ridge[1] + ridge[2], `ridge ${ridge} sky ${skyAbove}`).toBeLessThan(skyAbove[0] + skyAbove[1] + skyAbove[2]);
+  // Under the window, the bench: the carriage frames the view.
+  const bench = await pixel(0.5, 0.8);
+  expect(bench[2], `bench ${bench}`).toBeGreaterThan(bench[0] + 40);
+
+  const screenshot = await page.screenshot({ path: testInfo.outputPath('golden-hour-chunks.png') });
+  await testInfo.attach('golden-hour-chunks', { body: screenshot, contentType: 'image/png' });
+  expect(problems).toEqual([]);
+});

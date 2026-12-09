@@ -11,10 +11,13 @@ import {
   Vector3,
   WebGLRenderTarget,
 } from 'three';
+import { CAMERA_FAR_M } from './config';
 import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
+import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
+import type { World, WorldStats } from './render/World';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
 
 type Pixel = [number, number, number, number];
@@ -39,24 +42,75 @@ export interface DebugHandle {
   readonly cloudsInView: number;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
-  /** The ride: distance (m), current and target speed (m/s), and whether it is paused. */
+  /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
   readonly distance: number;
   readonly speed: number;
-  readonly targetSpeed: number;
   readonly paused: boolean;
-  /** Motion preferences the engine started with (reduced motion: no sway, fewer near poles). */
-  readonly motion: { readonly reduced: boolean; readonly sway: boolean; readonly nearDensity: number };
+  /** The ride's target speed (m/s). */
+  readonly targetSpeed: number;
+  /**
+   * Carriage sway amount (1 full, 0 off); the carriage's current roll (rad), heave (m) and
+   * rail-joint nod (rad); and the largest current swing of a hanging strap (rad).
+   */
+  readonly sway: number;
+  readonly roll: number;
+  readonly heave: number;
+  readonly nod: number;
+  readonly strapSwing: number;
+  /**
+   * Where the horizon straight out of the window falls on the canvas, as a fraction of its
+   * height from the top.
+   */
+  readonly horizonY: number;
+  /**
+   * Motion preferences in force: whether reduced motion is asked for, the sway amount and the
+   * share of utility poles built.
+   */
+  readonly motion: { readonly reduced: boolean; readonly sway: number; readonly nearDensity: number };
   /**
    * Draw a frame now and read back the pixel at a fraction of the canvas width and height
    * (from the top left), as sRGB bytes `[r, g, b, a]`.
    */
   readPixel(x: number, y: number): Pixel;
+  /** Like {@link readPixel}, for many points from one drawn frame. */
+  readPixels(points: readonly (readonly [number, number])[]): Pixel[];
   /**
    * Render a toon-shaded, outlined sphere (plus an instanced, outlined box, so every shader
    * variant compiles) off screen, side-on to the sun, and read back a texel on its lit side and
    * one on its shadow side (and a corner of the background), as linear bytes.
    */
   probeToon(): { lit: Pixel; shadow: Pixel; background: Pixel };
+  /**
+   * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
+   * `yawDeg` from straight out of the window (positive towards the direction of travel), and
+   * read back a 4 × 4 grid of texels across that view as sRGB bytes: the upper sky, which
+   * the carriage's ceiling hides from the real view.
+   */
+  probeSky(pitchDeg: number, yawDeg: number): Pixel[];
+  /** The line's seed. */
+  readonly seed: number;
+  /** Chunks built, built now and pooled, per band. */
+  readonly world: WorldStats;
+  /** The renderer's live GPU resources. */
+  readonly memory: { geometries: number; textures: number; programs: number };
+  /**
+   * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
+   * streaming and drawing at each step, as a fast ride would.
+   */
+  fastForward(metres: number, step?: number): void;
+  /**
+   * Where the near band's utility poles are on the canvas, `height` metres up each shaft, as
+   * fractions from the top left: every built pole in front of the eye, nearest the middle
+   * first (some may be off the canvas or behind the interior).
+   */
+  nearPoles(height: number): { x: number; y: number }[];
+  /** Show or hide the streamed world (to look at the sky alone). */
+  setWorldVisible(visible: boolean): void;
+  /**
+   * Draw a frame now and read it back as `cols` × `rows` block averages of sRGB bytes,
+   * `[r, g, b, …]` row by row from the top left.
+   */
+  sampleGrid(cols: number, rows: number): number[];
 }
 
 export const DEBUG_HANDLE_KEY = '__windowSeat';
@@ -67,7 +121,15 @@ declare global {
   }
 }
 
-export function installDebugHandle(engine: Engine, sky: Sky, look: Look, textures: BakedTextures): void {
+export function installDebugHandle(
+  engine: Engine,
+  sky: Sky,
+  carriage: Carriage,
+  look: Look,
+  textures: BakedTextures,
+  world: World,
+  reducedMotion: () => boolean = () => false,
+): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -105,35 +167,139 @@ export function installDebugHandle(engine: Engine, sky: Sky, look: Look, texture
     get speed() {
       return engine.ride.speed;
     },
-    get targetSpeed() {
-      return engine.ride.targetSpeed;
-    },
     get paused() {
-      return engine.paused;
+      return engine.ride.paused;
     },
-    motion: Object.freeze({
-      reduced: engine.motion.reduced,
-      sway: engine.motion.sway,
-      nearDensity: engine.motion.nearDensity,
-    }),
+    get targetSpeed() {
+      return engine.targetSpeed;
+    },
+    get sway() {
+      return engine.sway;
+    },
+    get roll() {
+      return carriage.pose.roll;
+    },
+    get heave() {
+      return carriage.pose.heave;
+    },
+    get nod() {
+      return carriage.pose.nod;
+    },
+    get strapSwing() {
+      return Math.max(...carriage.swings.map((s) => Math.max(Math.abs(s.across), Math.abs(s.along))));
+    },
+    get horizonY() {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      const eye = camera.getWorldPosition(new Vector3());
+      const p = eye.add(new Vector3(0, 0, -1000)).project(camera);
+      return (1 - p.y) / 2;
+    },
+    get motion() {
+      return { reduced: reducedMotion(), sway: engine.sway, nearDensity: world.poleDensity };
+    },
     probeToon() {
       return probeToon(engine, look, textures);
     },
-    readPixel(x: number, y: number): Pixel {
+    probeSky(pitchDeg: number, yawDeg: number) {
+      return probeSky(engine, sky, pitchDeg, yawDeg);
+    },
+    seed: world.seed,
+    get world() {
+      return world.stats;
+    },
+    get memory() {
+      const { memory, programs } = engine.renderer.info;
+      return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
+    },
+    fastForward(metres: number, step = 50) {
+      if (!(step > 0) || !Number.isFinite(step)) throw new RangeError(`fastForward step must be a positive number: ${step}`);
+      if (!Number.isFinite(metres)) throw new RangeError(`fastForward distance must be finite: ${metres}`);
+      const { renderer, scene, camera, ride } = engine;
+      for (let moved = 0; moved < metres; moved += step) {
+        ride.distance += Math.min(step, metres - moved);
+        carriage.update(ride.distance, ride.speed, engine.sway);
+        world.update(ride.distance);
+        renderer.render(scene, camera);
+      }
+    },
+    nearPoles(height: number) {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      world.object.updateMatrixWorld(true);
+      const m = new Matrix4();
+      const out: { x: number; y: number }[] = [];
+      for (const slot of world.near.slots) {
+        if (!slot.group.visible) continue;
+        for (let i = 0; i < slot.poles.count; i++) {
+          slot.poles.getMatrixAt(i, m);
+          const p = new Vector3().setFromMatrixPosition(m);
+          p.y += height;
+          p.applyMatrix4(slot.group.matrixWorld).project(camera);
+          if (p.z < -1 || p.z > 1) continue;
+          out.push({ x: (p.x + 1) / 2, y: (1 - p.y) / 2 });
+        }
+      }
+      return out.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5));
+    },
+    setWorldVisible(visible: boolean) {
+      world.object.visible = visible;
+    },
+    sampleGrid(cols: number, rows: number): number[] {
       const { renderer, scene, camera } = engine;
       renderer.render(scene, camera);
       const gl = renderer.getContext();
-      const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);
-      const py = Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1);
-      const out = new Uint8Array(4);
-      gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
-      return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
+      const w = gl.drawingBufferWidth;
+      const h = gl.drawingBufferHeight;
+      const data = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      const out: number[] = [];
+      for (let r = 0; r < rows; r++) {
+        // Rows are read bottom first; report them top first.
+        const y0 = Math.floor(((rows - 1 - r) * h) / rows);
+        const y1 = Math.floor(((rows - r) * h) / rows);
+        for (let c = 0; c < cols; c++) {
+          const x0 = Math.floor((c * w) / cols);
+          const x1 = Math.floor(((c + 1) * w) / cols);
+          const sum = [0, 0, 0];
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * w + x) * 4;
+              sum[0] = (sum[0] ?? 0) + (data[i] ?? 0);
+              sum[1] = (sum[1] ?? 0) + (data[i + 1] ?? 0);
+              sum[2] = (sum[2] ?? 0) + (data[i + 2] ?? 0);
+            }
+          }
+          const n = Math.max((x1 - x0) * (y1 - y0), 1);
+          out.push((sum[0] ?? 0) / n, (sum[1] ?? 0) / n, (sum[2] ?? 0) / n);
+        }
+      }
+      return out;
+    },
+    readPixel(x: number, y: number): Pixel {
+      return readPixels(engine, [[x, y]])[0] ?? [0, 0, 0, 0];
+    },
+    readPixels(points: readonly (readonly [number, number])[]): Pixel[] {
+      return readPixels(engine, points);
     },
   });
   Object.defineProperty(window, DEBUG_HANDLE_KEY, {
     value: handle,
     writable: false,
     configurable: false,
+  });
+}
+
+function readPixels(engine: Engine, points: readonly (readonly [number, number])[]): Pixel[] {
+  const { renderer, scene, camera } = engine;
+  renderer.render(scene, camera);
+  const gl = renderer.getContext();
+  const out = new Uint8Array(4);
+  return points.map(([x, y]) => {
+    const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);
+    const py = Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1);
+    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   });
 }
 
@@ -191,4 +357,42 @@ function probeToon(
     }
   });
   return result;
+}
+
+/** A linear 8-bit channel as sRGB 8-bit. */
+function linearToSrgb(byte: number): number {
+  const v = byte / 255;
+  const s = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+  return Math.round(Math.min(Math.max(s, 0), 1) * 255);
+}
+
+function probeSky(engine: Engine, sky: Sky, pitchDeg: number, yawDeg: number): Pixel[] {
+  const size = 32;
+  const camera = new PerspectiveCamera(30, 1, 0.1, CAMERA_FAR_M);
+  engine.camera.getWorldPosition(camera.position);
+  // Yaw about the vertical first, then pitch up; yaw 0 looks out of the window (-z), and a
+  // positive yaw turns towards +x, the direction of travel.
+  camera.rotation.set((pitchDeg * Math.PI) / 180, (-yawDeg * Math.PI) / 180, 0, 'YXZ');
+  camera.updateMatrixWorld();
+
+  const target = new WebGLRenderTarget(size, size);
+  const { renderer } = engine;
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  renderer.clear();
+  renderer.render(sky.object, camera);
+  const out: Pixel[] = [];
+  const texel = new Uint8Array(4);
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < 4; i++) {
+      const x = Math.floor(((i + 0.5) / 4) * size);
+      const y = Math.floor(((j + 0.5) / 4) * size);
+      renderer.readRenderTargetPixels(target, x, y, 1, 1, texel);
+      // The target holds linear values; report them as the screen would show them.
+      out.push([linearToSrgb(texel[0] ?? 0), linearToSrgb(texel[1] ?? 0), linearToSrgb(texel[2] ?? 0), texel[3] ?? 0]);
+    }
+  }
+  renderer.setRenderTarget(previous);
+  target.dispose();
+  return out;
 }

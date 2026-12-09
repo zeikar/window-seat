@@ -1,0 +1,244 @@
+import { Color, ShaderMaterial, type Texture } from 'three';
+import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
+import { ALBEDO } from '../palette';
+import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+
+// Materials of the streamed world beyond the toon family: the middle band's paddies and fields
+// (paddy water mirrors the painted sky), and the far ridges' flat, layered silhouettes. Both
+// read the shared look uniforms, so a palette change reaches them. No outlines: terrain and far
+// layers have none.
+
+/**
+ * The painted sky's colour in a world direction: the dome's gradient and sun glow (Sky.ts),
+ * without its dither. Paddy water reflects it.
+ */
+const SKY_COLOR_GLSL = /* glsl */ `
+vec3 skyColor(vec3 d) {
+  vec2 flatDir = d.xz / max(length(d.xz), 1e-4);
+  vec2 flatSun = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
+  float sunward = dot(flatDir, flatSun) * 0.5 + 0.5;
+  sunward *= sunward;
+  vec3 horizon = sqrt(mix(uHorizonAway, uHorizon, sunward));
+  float e = max(d.y, 0.0);
+  float low = mix(0.07, 0.12, sunward);
+  vec3 c = mix(horizon, sqrt(uSkyLow), smoothstep(0.0, low, e));
+  c = mix(c, sqrt(uSkyUpper), smoothstep(low * 0.8, 0.26, e));
+  c = mix(c, sqrt(uSkyTop), smoothstep(0.18, 0.6, e));
+  c *= c;
+  float s = max(dot(d, uSunDir), 0.0);
+  float glow = 0.45 * pow(s, 6.0) + 0.55 * pow(s, 80.0);
+  return mix(c, uSunGlow, clamp(glow, 0.0, 1.0));
+}
+`;
+
+const GROUND_VERTEX = /* glsl */ `
+attribute vec2 aLocal;
+attribute vec2 aSize;
+attribute float aKind;
+attribute float aShade;
+varying vec2 vUv;
+varying vec2 vLocal;
+varying vec2 vSize;
+varying float vKind;
+varying float vShade;
+varying vec3 vWorld;
+varying vec3 vViewPos;
+
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vec4 mv = viewMatrix * world;
+  vWorld = world.xyz;
+  vViewPos = mv.xyz;
+  vUv = uv;
+  vLocal = aLocal;
+  vSize = aSize;
+  vKind = aKind;
+  vShade = aShade;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const GROUND_FRAGMENT = /* glsl */ `
+${LOOK_UNIFORMS_GLSL}
+uniform sampler2D uWater;
+uniform sampler2D uGrass;
+uniform vec3 uFieldLow;
+uniform vec3 uFieldHigh;
+uniform vec3 uLevee;
+uniform vec3 uGrassMid;
+uniform float uLeveeWidth;
+uniform vec3 uRiceLow;
+uniform vec3 uRiceHigh;
+uniform vec3 uPaddyBank;
+uniform float uRiceRow;
+uniform float uRiceCover;
+uniform float uRiceOpacity;
+varying vec2 vUv;
+varying vec2 vLocal;
+varying vec2 vSize;
+varying float vKind;
+varying float vShade;
+varying vec3 vWorld;
+varying vec3 vViewPos;
+${RAMP_GLSL}
+${AERIAL_GLSL}
+${SKY_COLOR_GLSL}
+
+void main() {
+  // Flat ground: the normal is straight up, so N·L is the sun's height.
+  float level = rampLevel(clamp(uSunDir.y, 0.0, 1.0));
+  vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
+  vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 grass = texture2D(uGrass, vUv).rgb;
+
+  vec3 color;
+  if (vKind < 0.5) {
+    // Paddy water: the painted water, mirroring the sky (more as the view grazes it).
+    vec3 dir = normalize(vWorld - cameraPosition);
+    vec3 sky = skyColor(vec3(dir.x, -dir.y, dir.z));
+    vec3 water = texture2D(uWater, vUv).rgb;
+    float ripple = (water.r + water.g + water.b) / 3.0;
+    float fresnel = 0.6 + 0.4 * pow(1.0 - max(-dir.y, 0.0), 5.0);
+    color = mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
+    // RICE_ROWS_BEGIN
+    // Young rice in rows ALONG the line (a function of the lateral position only), standing out
+    // of the water. The train runs parallel to the rows, so they never strobe at any speed.
+    // Crisp where a row spans a few pixels, fading to its average cover where it is narrower.
+    float rows = vLocal.y / uRiceRow;
+    float fw = max(fwidth(rows), 1e-4);
+    float d = abs(fract(rows) - 0.5) * 2.0;
+    float plants = 1.0 - smoothstep(uRiceCover - fw, uRiceCover + fw, d);
+    plants = mix(plants, uRiceCover, smoothstep(0.25, 0.6, fw));
+    // RICE_ROWS_END
+    vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * light + lift;
+    color = mix(color, rice, plants * uRiceOpacity);
+  } else {
+    // Dry fields: flat patches of colour with the grass strokes softened into them.
+    color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
+  }
+
+  // Grass levees round every paddy and field, a fixed width in metres, antialiased.
+  vec2 edges = min(vLocal, vSize - vLocal);
+  float e = min(edges.x, edges.y);
+  float aa = max(fwidth(e), 1e-4);
+  float levee = 1.0 - smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e);
+  vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
+  color = mix(color, grass * bank * light + lift, levee);
+
+  gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * The middle band's ground: paddies (`aKind` 0) and dry fields (`aKind` 1) as flat strips,
+ * with `aLocal` the position within the strip and `aSize` its size (m), for the levees.
+ */
+export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
+  return new ShaderMaterial({
+    name: 'ground',
+    uniforms: {
+      ...look.uniforms,
+      uWater: { value: water },
+      uGrass: { value: grass },
+      uFieldLow: { value: new Color(ALBEDO.fieldTint[0]) },
+      uFieldHigh: { value: new Color(ALBEDO.fieldTint[1]) },
+      uLevee: { value: new Color(ALBEDO.fieldTint[2]) },
+      uGrassMid: { value: new Color(ALBEDO.grass[1]) },
+      uLeveeWidth: { value: LEVEE_WIDTH_M },
+      uRiceLow: { value: new Color(ALBEDO.rice[0]) },
+      uRiceHigh: { value: new Color(ALBEDO.rice[2]) },
+      uPaddyBank: { value: new Color(ALBEDO.fieldTint[0]) },
+      uRiceRow: { value: RICE_ROW_M },
+      uRiceCover: { value: RICE_ROW_COVER },
+      uRiceOpacity: { value: RICE_OPACITY },
+    },
+    vertexShader: GROUND_VERTEX,
+    fragmentShader: GROUND_FRAGMENT,
+  });
+}
+
+const RIDGE_VERTEX = /* glsl */ `
+attribute float aLayer;
+attribute float aBelow;
+varying float vLayer;
+varying float vBelow;
+varying float vHeight;
+varying vec3 vWorld;
+varying vec3 vViewPos;
+
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vec4 mv = viewMatrix * world;
+  vLayer = aLayer;
+  vBelow = aBelow;
+  vHeight = position.y;
+  vWorld = world.xyz;
+  vViewPos = mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const RIDGE_FRAGMENT = /* glsl */ `
+${LOOK_UNIFORMS_GLSL}
+uniform vec3 uRidge[RIDGE_LAYERS];
+uniform float uFogStep[RIDGE_LAYERS];
+uniform float uFootHeight[RIDGE_LAYERS];
+varying float vLayer;
+varying float vBelow;
+varying float vHeight;
+varying vec3 vWorld;
+varying vec3 vViewPos;
+
+void main() {
+  int layer = int(vLayer + 0.5);
+  vec3 base = uRidge[0];
+  float fogStep = uFogStep[0];
+  float foot = uFootHeight[0];
+  for (int i = 1; i < RIDGE_LAYERS; i++) {
+    if (i == layer) {
+      base = uRidge[i];
+      fogStep = uFogStep[i];
+      foot = uFootHeight[i];
+    }
+  }
+
+  // A flat, backlit silhouette: shadow-tinted body, one aerial-perspective step per layer,
+  // and haze gathering at its foot.
+  vec3 haze = mix(uHorizonAway, uSkyLow, 0.5);
+  vec3 color = base * (uShadowTint + uAmbient) * 1.3;
+  color = mix(color, haze, fogStep);
+  color = mix(color, uFogColor, (1.0 - smoothstep(0.0, foot, vHeight)) * 0.25);
+
+  // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels.
+  vec3 dir = normalize(vWorld - cameraPosition);
+  vec2 flatDir = dir.xz / max(length(dir.xz), 1e-4);
+  vec2 flatSun = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
+  float sunward = pow(max(dot(flatDir, flatSun), 0.0), 6.0);
+  float w = max(fwidth(vBelow), 1e-4);
+  float rim = 1.0 - smoothstep(w * 0.5, w * 2.5, vBelow);
+  color = mix(color, uSunGlow, rim * (0.15 + 0.6 * sunward));
+
+  gl_FragColor = vec4(color, 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * The far ridges: vertical silhouette strips with `aLayer` the ridge layer and `aBelow` the
+ * depth below the crest (m), pale and flat, with no outline.
+ */
+export function createRidgeMaterial(look: Look): ShaderMaterial {
+  return new ShaderMaterial({
+    name: 'ridge',
+    uniforms: {
+      ...look.uniforms,
+      uRidge: { value: RIDGE_LAYERS.map((_, i) => new Color(ALBEDO.ridge[Math.min(i, ALBEDO.ridge.length - 1)])) },
+      uFogStep: { value: RIDGE_LAYERS.map((_, i) => RIDGE_FOG_STEPS[i] ?? 0) },
+      uFootHeight: { value: RIDGE_LAYERS.map((l) => l.minHeight + (l.maxHeight - l.minHeight) * 0.6) },
+    },
+    defines: { RIDGE_LAYERS: RIDGE_LAYERS.length },
+    vertexShader: RIDGE_VERTEX,
+    fragmentShader: RIDGE_FRAGMENT,
+  });
+}

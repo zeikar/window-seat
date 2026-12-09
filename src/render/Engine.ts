@@ -11,13 +11,15 @@ import {
   GPU_TIMER_WINDOW,
   MAX_DT_S,
 } from '../config';
-import { FULL_MOTION, type MotionPrefs } from '../motion';
 import { CLEAR_COLOR } from '../palette';
 import { Ride } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 
-/** Called once per drawn frame, before the draw, with the capped dt in seconds. */
+/**
+ * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
+ * engine is frozen). The ride has already advanced by dt.
+ */
 export type UpdateFn = (dt: number) => void;
 
 export interface EngineOptions {
@@ -26,8 +28,18 @@ export interface EngineOptions {
   readonly update?: UpdateFn;
   /** Measure frame times (the `?gpu` overlay). */
   readonly measure?: boolean;
-  /** Motion preferences read at startup; full motion when omitted. */
-  readonly motion?: MotionPrefs;
+  /** The ride to drive; a new one cruising from distance 0 by default. */
+  readonly ride?: Ride;
+  /**
+   * Carriage sway and bump: 1 for the full motion, 0 to turn it off (reduced motion), or
+   * anything between. Default 1.
+   */
+  readonly sway?: number;
+  /**
+   * Start frozen (see {@link Engine.freeze}): every frame still draws, but with dt = 0, so the
+   * ride and everything driven by dt hold still and every frame is the same.
+   */
+  readonly frozen?: boolean;
 }
 
 /**
@@ -42,9 +54,7 @@ export class Engine {
   /** Frame-time measurement, present when created with `measure: true`. */
   readonly timer: GpuTimer | null;
   readonly webgl2: boolean;
-  /** Motion preferences the engine was created with (sway, near-pole density, start speed). */
-  readonly motion: MotionPrefs;
-  /** The ride simulation, stepped once per drawn frame before the update callback. */
+  /** The ride simulation, advanced every drawn frame; it starts riding with the loop. */
   readonly ride: Ride;
 
   private readonly clock = new FrameClock({
@@ -57,14 +67,17 @@ export class Engine {
   private rafId = 0;
   private started = false;
   private isPaused = false;
+  private swayAmount: number;
+  private isFrozen: boolean;
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
-    this.motion = options.motion ?? FULL_MOTION;
-    this.ride = new Ride({ targetSpeed: this.motion.initialSpeed });
+    this.ride = options.ride ?? new Ride();
+    this.swayAmount = clampSway(options.sway ?? 1);
+    this.isFrozen = options.frozen ?? false;
 
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setClearColor(CLEAR_COLOR);
@@ -92,7 +105,7 @@ export class Engine {
     this.sync();
   }
 
-  /** Freeze the ride, stop the clock and the loop. The last frame stays on screen. */
+  /** Stop the ride, the clock and the loop. The last frame stays on screen. */
   pause(): void {
     this.isPaused = true;
     this.ride.pause();
@@ -110,6 +123,24 @@ export class Engine {
     return this.isPaused;
   }
 
+  /**
+   * Freeze time at its source: frames keep drawing, but every dt is 0, so the ride, the sway,
+   * the straps, the sky and every other dt consumer hold still (deterministic frames for
+   * tests). Unlike {@link pause}, the loop keeps running.
+   */
+  freeze(): void {
+    this.isFrozen = true;
+  }
+
+  /** Let time run again after {@link freeze}, without a jump. */
+  unfreeze(): void {
+    this.isFrozen = false;
+  }
+
+  get frozen(): boolean {
+    return this.isFrozen;
+  }
+
   /** Sets the ride's target speed (m/s); the speed eases towards it. */
   setSpeed(mps: number): void {
     this.ride.setTargetSpeed(mps);
@@ -118,6 +149,15 @@ export class Engine {
   /** The ride's target speed (m/s). */
   get targetSpeed(): number {
     return this.ride.targetSpeed;
+  }
+
+  /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */
+  setSway(amount: number): void {
+    this.swayAmount = clampSway(amount);
+  }
+
+  get sway(): number {
+    return this.swayAmount;
   }
 
   /** Frames drawn since construction. */
@@ -180,7 +220,8 @@ export class Engine {
     this.rafId = 0;
   }
 
-  private draw(dt: number): void {
+  private draw(elapsed: number): void {
+    const dt = this.isFrozen ? 0 : elapsed;
     this.timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);
@@ -210,4 +251,8 @@ export class Engine {
   private readonly onVisibilityChange = (): void => {
     this.sync();
   };
+}
+
+function clampSway(amount: number): number {
+  return Number.isFinite(amount) ? Math.min(Math.max(amount, 0), 1) : 0;
 }

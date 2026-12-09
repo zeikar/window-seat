@@ -5,7 +5,7 @@ import { FULL_MOTION, REDUCED_MOTION, REDUCED_MOTION_QUERY, motionPrefs, prefers
 describe('motion preferences', () => {
   it('starts at cruise speed with sway and every near pole by default', () => {
     expect(motionPrefs(false)).toBe(FULL_MOTION);
-    expect(FULL_MOTION).toMatchObject({ reduced: false, initialSpeed: CRUISE_SPEED, sway: true, nearDensity: 1 });
+    expect(FULL_MOTION).toMatchObject({ reduced: false, initialSpeed: CRUISE_SPEED, sway: 1, nearDensity: 1 });
   });
 
   it('under reduced motion starts slower, without sway, with fewer near poles', () => {
@@ -16,7 +16,7 @@ describe('motion preferences', () => {
     // Still a speed the controls can step up from.
     expect(reduced.initialSpeed).toBeGreaterThanOrEqual(SPEED_MIN);
     expect(reduced.initialSpeed).toBeLessThan(SPEED_MAX);
-    expect(reduced.sway).toBe(false);
+    expect(reduced.sway).toBe(0);
     expect(reduced.nearDensity).toBeGreaterThan(0);
     expect(reduced.nearDensity).toBeLessThan(1);
   });

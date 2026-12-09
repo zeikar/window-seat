@@ -375,7 +375,7 @@ test.describe('reduced motion', () => {
     });
     expect(state.targetSpeed).toBeLessThan(60 * KMH);
     expect(state.motion.reduced).toBe(true);
-    expect(state.motion.sway).toBe(false);
+    expect(state.motion.sway).toBe(0);
     expect(state.motion.nearDensity).toBeLessThan(1);
     await expect(page.locator('#speed-value')).toHaveText(`${Math.round(state.targetSpeed * 3.6)} km/h`);
 
@@ -395,7 +395,7 @@ test.describe('reduced motion', () => {
       return { targetSpeed: h.targetSpeed, motion: h.motion };
     });
     expect(state.targetSpeed).toBeCloseTo(60 * KMH, 6);
-    expect(state.motion).toEqual({ reduced: false, sway: true, nearDensity: 1 });
+    expect(state.motion).toEqual({ reduced: false, sway: 1, nearDensity: 1 });
   });
 });
 
