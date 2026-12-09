@@ -16,11 +16,22 @@ import {
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
 import { assertSeed } from '../sim/random';
-import { generateChunk, generateChunkRidges, type ChunkRidges } from '../world/generate';
+import { generateChunk, generateChunkRidges, type ChunkDescription, type ChunkRidges } from '../world/generate';
 import { clampPoleDensity, MAX_WIRE_OVERHANG } from '../world/wires';
 import type { BakedTextures } from './bake';
-import { createChunkKit, FAR_CHUNK_LENGTH, FarSlot, MiddleSlot, NearSlot, type ChunkKit } from './ChunkBuilder';
+import {
+  createChunkKit,
+  FAR_CHUNK_LENGTH,
+  FarSlot,
+  MiddleSlot,
+  NearSlot,
+  type ChunkKit,
+  type FarChunk,
+  type LayerFactory,
+  type LayerKind,
+} from './ChunkBuilder';
 import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
+import { FAR_LAYERS, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import type { Look } from './toon';
 
 /**
@@ -68,6 +79,12 @@ export interface WorldOptions {
    * the chunk descriptions are unchanged, only the built instances.
    */
   readonly poleDensity?: number;
+  /** The feature layers each band builds (default: the registry in render/layers.ts). */
+  readonly layers?: {
+    readonly near?: readonly LayerKind<ChunkDescription>[];
+    readonly middle?: readonly LayerKind<ChunkDescription>[];
+    readonly far?: readonly LayerKind<FarChunk>[];
+  };
 }
 
 export interface WorldStats {
@@ -96,6 +113,12 @@ export class World {
   private density: number;
   /** The ridges of one far chunk's chunks, reused for every far build. */
   private readonly farChunks: ChunkRidges[] = [];
+  /** The far chunk being built, rewritten for every far build. */
+  private readonly farChunk: { seed: number; index: number; start: number; length: number; chunks: ChunkRidges[] };
+  /** The layer kinds' factories, disposed with the world. */
+  private readonly layerFactories: LayerFactory<unknown>[] = [];
+  /** What layers see each frame, rewritten in place. */
+  private readonly frame = { distance: 0, time: 0 };
 
   constructor(look: Look, textures: BakedTextures, options: WorldOptions) {
     this.seed = assertSeed(options.seed);
@@ -103,8 +126,19 @@ export class World {
     this.object.name = 'world';
     this.object.position.set(0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE);
     this.kit = createChunkKit(look, textures);
+    this.farChunk = { seed: this.seed, index: 0, start: 0, length: FAR_CHUNK_LENGTH, chunks: this.farChunks };
 
     const seed = this.seed;
+    const context = { look, textures, kit: this.kit };
+    const setup = <C>(kinds: readonly LayerKind<C>[]): LayerFactory<C>[] =>
+      kinds.map((kind) => {
+        const factory = kind.setup(context);
+        this.layerFactories.push(factory as LayerFactory<unknown>);
+        return factory;
+      });
+    const nearLayers = setup(options.layers?.near ?? NEAR_LAYERS);
+    const middleLayers = setup(options.layers?.middle ?? MIDDLE_LAYERS);
+    const farLayers = setup(options.layers?.far ?? FAR_LAYERS);
     const pool = <S extends { group: Object3D }>(spec: BandSpec, make: () => S): S[] =>
       Array.from({ length: poolSize(spec) }, () => {
         const slot = make();
@@ -120,18 +154,20 @@ export class World {
 
     this.near = new ChunkStreamer<NearSlot>(
       NEAR_BAND,
-      pool(NEAR_BAND, () => new NearSlot(this.kit)),
+      pool(NEAR_BAND, () => new NearSlot(this.kit, nearLayers)),
       { build: (slot, k) => slot.build(generateChunk(seed, k), this.density), release: hide, place },
     );
     this.middle = new ChunkStreamer<MiddleSlot>(
       MIDDLE_BAND,
-      pool(MIDDLE_BAND, () => new MiddleSlot(this.kit)),
+      pool(MIDDLE_BAND, () => new MiddleSlot(this.kit, middleLayers)),
       { build: (slot, k) => slot.build(generateChunk(seed, k)), release: hide, place },
     );
-    this.far = new ChunkStreamer<FarSlot>(FAR_BAND, pool(FAR_BAND, () => new FarSlot(this.kit)), {
+    this.far = new ChunkStreamer<FarSlot>(FAR_BAND, pool(FAR_BAND, () => new FarSlot(this.kit, farLayers)), {
       build: (slot, f) => {
         for (let c = 0; c < FAR_CHUNK_SPAN; c++) this.farChunks[c] = generateChunkRidges(seed, f * FAR_CHUNK_SPAN + c);
-        slot.build(this.farChunks);
+        this.farChunk.index = f;
+        this.farChunk.start = this.farChunks[0]?.start ?? f * FAR_CHUNK_LENGTH;
+        slot.build(this.farChunk);
       },
       release: hide,
       place,
@@ -140,16 +176,26 @@ export class World {
 
   /**
    * Stream to the train's distance (float64 m): every chunk in view is built now, a few more
-   * ahead within the per-frame budget, and every slot is placed camera-relative. Returns the
-   * number of chunks built.
+   * ahead within the per-frame budget, and every slot is placed camera-relative. Then the
+   * feature layers of every built slot update, `dt` seconds (the frame's ride time) on.
+   * Returns the number of chunks built.
    */
-  update(distance: number, budget = CHUNK_BUILDS_PER_FRAME): number {
-    return this.near.update(distance, budget) + this.middle.update(distance, budget) + this.far.update(distance, budget);
+  update(distance: number, dt = 0, budget = CHUNK_BUILDS_PER_FRAME): number {
+    const built =
+      this.near.update(distance, budget) + this.middle.update(distance, budget) + this.far.update(distance, budget);
+    this.frame.distance = distance;
+    if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
+    if (this.layerFactories.length > 0) {
+      for (const slot of this.near.slots) if (slot.group.visible) slot.updateLayers(this.frame);
+      for (const slot of this.middle.slots) if (slot.group.visible) slot.updateLayers(this.frame);
+      for (const slot of this.far.slots) if (slot.group.visible) slot.updateLayers(this.frame);
+    }
+    return built;
   }
 
   /** Stream to `distance` with no budget: everything in view and ahead is built now. */
   prime(distance: number): number {
-    return this.update(distance, Number.POSITIVE_INFINITY);
+    return this.update(distance, 0, Number.POSITIVE_INFINITY);
   }
 
   get poleDensity(): number {
@@ -174,6 +220,7 @@ export class World {
 
   dispose(): void {
     for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) slot.dispose();
+    for (const factory of this.layerFactories) factory.dispose();
     this.kit.dispose();
     this.object.removeFromParent();
   }

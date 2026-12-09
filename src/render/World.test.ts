@@ -14,14 +14,18 @@ import {
   NEAR_GROUND_OUTER,
   VIEW_HALF_WIDTH_TAN,
   RIDGE_LAYERS,
-  WIRE_ATTACH_HEIGHTS,
+  WIRE_SEGMENTS,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
-import { generateChunk, ridgeHeight } from '../world/generate';
-import { MAX_WIRE_OVERHANG } from '../world/wires';
+import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
+import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
   FAR_CHUNK_LENGTH,
+  type FarChunk,
+  type FeatureLayer,
+  type LayerFrame,
+  type LayerKind,
   MAX_FENCE_POSTS,
   MAX_FENCE_RAILS,
   MAX_GROUND_STRIPS,
@@ -209,7 +213,16 @@ describe('World', () => {
     expect(poles(thinned)).toBeGreaterThan(0);
     expect(poles(thinned)).toBeLessThan(poles(full));
     expect(poles(thinned)).toBeGreaterThanOrEqual(Math.floor(poles(full) / 2) - 1);
-    expect(wires(thinned)).toBe((poles(thinned) * WIRE_ATTACH_HEIGHTS.length * wires(full)) / (poles(full) * 3));
+    // Each built span is a ribbon of WIRE_SEGMENTS quads, one span per wire from each kept pole
+    // whose run goes on (world/wires.ts).
+    const spans = (w: World, density: number) =>
+      w.near.slots.reduce((n, _slot, i) => {
+        const index = w.near.indexAt(i);
+        return Number.isNaN(index) ? n : n + keptWireSpans(generateChunk(8, index), density).length;
+      }, 0);
+    expect(wires(thinned)).toBe(spans(thinned, 0.5) * WIRE_SEGMENTS * 6);
+    expect(wires(full)).toBe(spans(full, 1) * WIRE_SEGMENTS * 6);
+    expect(spans(thinned, 0.5)).toBeGreaterThan(0);
     // Changing it at runtime rebuilds the near chunks in place, matching a world built that way.
     full.setPoleDensity(0.5);
     expect(full.poleDensity).toBe(0.5);
@@ -304,6 +317,76 @@ describe('World', () => {
     expect(world.seed).toBe(3);
     world.dispose();
     expect(world.object.parent).toBeNull();
+  });
+
+  it('builds registered feature layers in every slot from its chunk, updates them each frame and disposes them', () => {
+    const log: string[] = [];
+    const frames: LayerFrame[] = [];
+    const built = new Map<string, unknown>();
+    const kind = <C>(name: string, id: (chunk: C) => number): LayerKind<C> => ({
+      name,
+      setup: (context) => {
+        expect(context.look).toBe(look);
+        expect(context.textures).toBe(textures);
+        log.push(`setup ${name}`);
+        let made = 0;
+        return {
+          create: (): FeatureLayer<C> => {
+            const object = new Group();
+            object.name = `${name}-${made++}`;
+            return {
+              object,
+              build: (chunk) => built.set(object.name, id(chunk)),
+              update: (frame) => frames.push(frame),
+              dispose: () => log.push(`dispose ${object.name}`),
+            };
+          },
+          dispose: () => log.push(`dispose kit ${name}`),
+        };
+      },
+    });
+    const byIndex = (chunk: ChunkDescription): number => chunk.index;
+    const world = new World(look, textures, {
+      seed: 21,
+      layers: {
+        near: [kind('near-test', byIndex)],
+        middle: [kind('middle-test', byIndex)],
+        far: [kind('far-test', (far: FarChunk) => far.index)],
+      },
+    });
+    expect(log).toEqual(['setup near-test', 'setup middle-test', 'setup far-test']);
+    world.prime(4000);
+    // Each slot holds its layer, inside its group, built from the chunk the slot holds.
+    const bands = { near: world.near, middle: world.middle, far: world.far } as const;
+    for (const [band, streamer] of Object.entries(bands)) {
+      streamer.slots.forEach((slot, i) => {
+        expect(slot.layers).toHaveLength(1);
+        const layer = slot.layers[0]!;
+        expect(layer.object.parent).toBe(slot.group);
+        const index = streamer.indexAt(i);
+        if (!Number.isNaN(index)) expect(built.get(layer.object.name), `${band} slot ${i}`).toBe(index);
+      });
+    }
+    const farSlot = world.far.slots.find((s) => s.group.visible)!;
+    expect(farSlot).toBeDefined();
+    // Every frame, the built slots' layers see the train's distance and the ride time, in one reused object.
+    frames.length = 0;
+    world.update(4010, 0.25);
+    world.update(4020, 0.25);
+    const active = world.stats.active;
+    expect(frames).toHaveLength(2 * (active.near + active.middle + active.far));
+    expect(new Set(frames).size).toBe(1);
+    expect(frames[0]).toEqual({ distance: 4020, time: 0.5 });
+    world.dispose();
+    const slots = world.stats.slots;
+    expect(log.filter((l) => l.startsWith('dispose near-test-'))).toHaveLength(slots.near);
+    expect(log.filter((l) => l.startsWith('dispose far-test-'))).toHaveLength(slots.far);
+    expect(log.slice(-3)).toEqual(['dispose kit near-test', 'dispose kit middle-test', 'dispose kit far-test']);
+  });
+
+  it('builds no feature layers until a kind is registered', () => {
+    const world = makeWorld(3);
+    for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
   });
 
   it('rejects an invalid seed', () => {

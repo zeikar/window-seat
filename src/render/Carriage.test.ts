@@ -21,8 +21,8 @@ import {
   CARRIAGE_WALL_LATERAL,
   CRUISE_SPEED,
   RAIL_JOINT_SPACING,
+  GAUGE_BODY_HALF_WIDTH,
   TRACK_BED_HEIGHT,
-  TRACK_CLEARANCE,
 } from '../config';
 import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
@@ -216,9 +216,9 @@ describe('Carriage', () => {
       if (!mesh.isMesh) return;
       mesh.geometry.computeBoundingBox();
       const box = mesh.geometry.boundingBox!;
-      // Lateral is -z: nothing reaches past the wall, well inside the clearance envelope.
+      // Lateral is -z: nothing reaches past the wall, inside the gauge's car body.
       expect(-box.min.z, mesh.name).toBeLessThanOrEqual(CARRIAGE_WALL_LATERAL + WINDOW.wallThickness + 0.01);
-      expect(-box.min.z).toBeLessThan(TRACK_CLEARANCE);
+      expect(-box.min.z).toBeLessThan(GAUGE_BODY_HALF_WIDTH);
       // Everything stands at least a metre in front of the eye, across the aisle.
       if (mesh.name !== 'carriage-straps' && mesh.name !== 'carriage-straps-outline') {
         expect(CAMERA_ACROSS_AISLE - box.max.z, mesh.name).toBeGreaterThan(1);

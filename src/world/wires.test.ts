@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { POLE_DENSITY_MIN, POLE_SPACING, WIRE_ATTACH_HEIGHTS, WIRE_SAG_RATIO } from '../config';
-import { generateChunk, polePosition } from './generate';
+import { generateChunk, standingPolePosition } from './generate';
+import { featuresIn } from './line';
 import {
   catenaryDrop,
   catenaryParameter,
@@ -88,12 +89,18 @@ describe('pole thinning', () => {
         const density = 0.5;
         const poles = keptPoles(chunk, density);
         const spans = keptWireSpans(chunk, density);
-        expect(spans).toHaveLength(poles.length * WIRE_ATTACH_HEIGHTS.length);
+        // Every kept pole hangs its wires on to the next kept pole, unless the run breaks there.
+        const breaks = poles.filter((p) => {
+          const next = standingPolePosition(seed, nextKeptPole(p.index, density));
+          if (next === null) return true;
+          return featuresIn(seed, chunk.start + p.x, next).some((f) => f.kind !== 'crossing');
+        });
+        expect(spans).toHaveLength((poles.length - breaks.length) * WIRE_ATTACH_HEIGHTS.length);
         for (const span of spans) {
           const pole = poles.find((p) => p.x === span.from.x);
           expect(pole).toBeDefined();
           const next = nextKeptPole(pole?.index ?? 0, density);
-          expect(span.to.x).toBe(polePosition(seed, next) - chunk.start);
+          expect(span.to.x).toBe((standingPolePosition(seed, next) ?? NaN) - chunk.start);
           expect(span.to.height).toBe(span.from.height);
           expect(span.sag).toBeCloseTo((span.to.x - span.from.x) * WIRE_SAG_RATIO, 12);
           expect(span.to.x - chunk.length).toBeLessThan(MAX_WIRE_OVERHANG);

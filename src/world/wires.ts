@@ -1,9 +1,14 @@
 import { POLE_DENSITY_MIN, POLE_HEIGHT, POLE_LATERAL, POLE_SPACING, POLE_SPACING_JITTER, WIRE_ATTACH_HEIGHTS, WIRE_SAG_RATIO } from '../config';
-import { polePosition, type ChunkDescription, type Pole, type WireSpan } from './generate';
+import { POLE_NUDGE_MAX, wireRunEnd, type ChunkDescription, type Pole, type WireSpan } from './generate';
 
 /*
  * Overhead wires: their catenary shape, and pole thinning (fewer poles under reduced motion)
  * with the wire spans re-hung between the poles that remain. Pure; no Three.js.
+ *
+ * Thinning keeps a built pole by its global index alone; a kept pole's wires run to the next
+ * kept pole unless the run breaks there (world/generate.ts, wireRunEnd: that pole is not built,
+ * or a station, tunnel or bridge lies between), so at every density each span joins two
+ * built poles and none crosses those features.
  */
 
 /** A pole density clamped to [POLE_DENSITY_MIN, 1]; anything not finite keeps every pole. */
@@ -33,8 +38,11 @@ export function nextKeptPole(k: number, density: number): number {
 /** The largest gap between kept poles, in pole indices, at the least density. */
 export const MAX_POLE_GAP = Math.ceil(1 / POLE_DENSITY_MIN);
 
-/** How far (m) a wire span can run past the end of the chunk its first pole is in. */
-export const MAX_WIRE_OVERHANG = MAX_POLE_GAP * (POLE_SPACING + 2 * POLE_SPACING_JITTER);
+/**
+ * How far (m) a wire span can run past the end of the chunk its first pole is in: the widest
+ * gap between kept poles, the last of them moved clear of a crossing.
+ */
+export const MAX_WIRE_OVERHANG = MAX_POLE_GAP * (POLE_SPACING + 2 * POLE_SPACING_JITTER) + POLE_NUDGE_MAX;
 
 /** The chunk's poles that stand at a density. */
 export function keptPoles(chunk: ChunkDescription, density: number): Pole[] {
@@ -45,7 +53,7 @@ export function keptPoles(chunk: ChunkDescription, density: number): Pole[] {
 /**
  * The chunk's wire spans at a density: at 1, exactly the description's spans; below it, one
  * span per wire from each kept pole to the next kept pole (which may be chunks ahead), sagging
- * by the same ratio. The chunk description itself is never changed.
+ * by the same ratio, unless the run breaks there. The chunk description itself is never changed.
  */
 export function keptWireSpans(chunk: ChunkDescription, density: number): WireSpan[] {
   const d = clampPoleDensity(density);
@@ -53,7 +61,9 @@ export function keptWireSpans(chunk: ChunkDescription, density: number): WireSpa
   const spans: WireSpan[] = [];
   for (const pole of chunk.near.poles) {
     if (!poleKept(pole.index, d)) continue;
-    const toX = polePosition(chunk.seed, nextKeptPole(pole.index, d)) - chunk.start;
+    const to = wireRunEnd(chunk.seed, chunk.start + pole.x, nextKeptPole(pole.index, d));
+    if (to === null) continue;
+    const toX = to - chunk.start;
     for (let w = 0; w < WIRE_ATTACH_HEIGHTS.length; w++) {
       const height = WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT;
       spans.push({

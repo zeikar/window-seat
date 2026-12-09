@@ -19,6 +19,8 @@ import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
+import { biomeWeights, type BiomeWeights } from './world/biomes';
+import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 
 type Pixel = [number, number, number, number];
 
@@ -111,6 +113,15 @@ export interface DebugHandle {
    * `[r, g, b, …]` row by row from the top left.
    */
   sampleGrid(cols: number, rows: number): number[];
+  /**
+   * The line's next feature of a kind for this seed (world/line.ts, nextFeature): the first that
+   * starts at or after `from` (m), as plain data (world distances), or null when none comes
+   * within 1000 segments. Freeze there (`?freeze=`) to look at a feature without hard-coding a
+   * distance per seed.
+   */
+  nextFeature(kind: FeatureKind, from: number): LineFeature | null;
+  /** The biome weights at a distance along the line (m) for this seed (world/biomes.ts). */
+  biomeAt(distance: number): BiomeWeights;
 }
 
 export const DEBUG_HANDLE_KEY = '__windowSeat';
@@ -275,6 +286,14 @@ export function installDebugHandle(
         }
       }
       return out;
+    },
+    nextFeature(kind: FeatureKind, from: number) {
+      if (!FEATURE_KINDS.includes(kind)) throw new RangeError(`no feature kind ${kind}`);
+      const feature = nextFeature(world.seed, kind, from);
+      return feature && { ...feature };
+    },
+    biomeAt(distance: number) {
+      return biomeWeights(world.seed, distance);
     },
     readPixel(x: number, y: number): Pixel {
       return readPixels(engine, [[x, y]])[0] ?? [0, 0, 0, 0];

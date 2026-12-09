@@ -118,8 +118,6 @@ export const MIDDLE_BAND_MAX = 150;
 export const FAR_BAND_MIN = 300;
 export const FAR_BAND_MAX = 3000;
 
-/** Half-width of the envelope around the track centreline that no object may enter (m). */
-export const TRACK_CLEARANCE = 2.5;
 /** Height of the rails' running surface above the ground datum (m). */
 export const TRACK_BED_HEIGHT = 1.2;
 /** Half-width of the flat embankment top (m). */
@@ -136,6 +134,8 @@ export const POLE_SPACING_JITTER = 6;
 export const POLE_LATERAL = 12;
 export const POLE_HEIGHT = 8;
 export const POLE_RADIUS = 0.15;
+/** Length of the crossarms under the top wires, across the line (m). */
+export const POLE_CROSSARM_LENGTH = 1.5;
 /** Heights of the wire attachment points on every pole (m), top wire first. */
 export const WIRE_ATTACH_HEIGHTS: readonly number[] = [7.6, 7.0, 6.3];
 /** Wire sag at mid-span as a fraction of the span length. */
@@ -183,6 +183,126 @@ export const RIDGE_LAYERS: readonly {
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
 ];
 
+// Line layout (world/biomes.ts, world/line.ts)
+//
+// The line is planned in segments, one station each, laid end to end from distance 0 (a
+// segment boundary) both ways. A segment is one to STRETCHES_MAX countryside stretches (paddies,
+// forest, river valley, coast or mountain) followed by a village stretch round its station, so
+// a station comes every 2–4 km. Each stretch has one biome; biomes blend over
+// BIOME_TRANSITION_M centred on each stretch boundary, and a stretch's "core" (at least half the
+// transition in from both ends) is that biome alone. Features (stations, crossings, tunnels,
+// bridges) are world-distance intervals placed per segment from hash(seed, segment):
+// stations in a village core, tunnels in a mountain core, bridges in a river-valley core, and
+// crossings in paddies, forest, coast or village stretches, never overlapping and always at
+// least FEATURE_SPACING_M apart.
+
+/** Nominal segment length and the ± jitter of every segment boundary but the origin's (m). */
+export const LINE_SEGMENT_M = 3000;
+export const LINE_SEGMENT_JITTER_M = 400;
+/** Biomes blend over this length (m), centred on each stretch boundary; no stretch is shorter. */
+export const BIOME_TRANSITION_M = 300;
+/** Length range of the village stretch that ends every segment, round its station (m). */
+export const VILLAGE_LENGTH_MIN_M = 700;
+export const VILLAGE_LENGTH_MAX_M = 1000;
+/** Shortest countryside stretch (m), and the most countryside stretches in one segment. */
+export const STRETCH_MIN_M = 600;
+export const STRETCHES_MAX = 3;
+/**
+ * Relative odds of each countryside biome for a stretch (no stretch repeats the one before it
+ * in its segment). Villages come only with stations.
+ */
+export const COUNTRYSIDE_ODDS: Readonly<Record<'paddies' | 'forest' | 'river' | 'coast' | 'mountain', number>> = {
+  paddies: 3,
+  forest: 2,
+  river: 1.5,
+  coast: 1.5,
+  mountain: 2,
+};
+/** Distance between the biome samples of a chunk description (m); divides CHUNK_LENGTH. */
+export const BIOME_SAMPLE_STEP = 20;
+
+/** Least gap between the extents of any two features (m). */
+export const FEATURE_SPACING_M = 30;
+/** Poles and fence posts keep at least this far clear of every feature's extent (m). */
+export const FEATURE_CLEARANCE_M = 1;
+/** Length of the two-car train (m); every platform is longer. */
+export const TRAIN_LENGTH_M = 40;
+/**
+ * Platform length range (m): long enough that the whole train is alongside with the window at
+ * the platform's middle wherever the seat is in it.
+ */
+export const PLATFORM_LENGTH_MIN_M = 70;
+export const PLATFORM_LENGTH_MAX_M = 100;
+/** A station's stop point lies this far before its segment's end (m), so stations are 2–4 km apart. */
+export const STOP_BEFORE_SEGMENT_END_MIN_M = 300;
+export const STOP_BEFORE_SEGMENT_END_MAX_M = 450;
+/** Station spacing the layout guarantees (m), stop point to stop point. */
+export const STATION_SPACING_MIN_M = 2000;
+export const STATION_SPACING_MAX_M = 4000;
+/**
+ * A level crossing: the road's width along the line, and the apron each side of it that holds
+ * the barrier masts and warning lights (m). The crossing's extent is the road plus both aprons.
+ */
+export const CROSSING_ROAD_WIDTH_M = 5;
+export const CROSSING_APRON_M = 3;
+/** Most crossings in one paddies, forest or coast stretch (a village has one, before its station). */
+export const CROSSINGS_PER_STRETCH_MAX = 2;
+/** Tunnel and bridge length ranges (m), each clipped to its stretch's core. */
+export const TUNNEL_LENGTH_MIN_M = 150;
+export const TUNNEL_LENGTH_MAX_M = 800;
+export const BRIDGE_LENGTH_MIN_M = 60;
+export const BRIDGE_LENGTH_MAX_M = 160;
+
+/**
+ * The opening stretch. From distance 0 the ride passes a crossing, a village and a tunnel and
+ * stops at a station within OPENING_STOP_BY_S at cruise speed (PLAN §9 Phase 2, "done when").
+ * OPENING_STOP_RESERVE_S of that is kept for the stop itself: the time braking loses against
+ * cruising on to the stop point, plus the dwell (the ride planner's numbers must fit in it). So
+ * the first station's stop point, and every feature before it, lies within OPENING_STRETCH_M
+ * (4 km) of distance 0, for every seed.
+ */
+export const OPENING_STOP_BY_S = 300;
+export const OPENING_STOP_RESERVE_S = 60;
+export const OPENING_STRETCH_M = CRUISE_SPEED * (OPENING_STOP_BY_S - OPENING_STOP_RESERVE_S);
+/**
+ * Segment 0, from distance 0, is always paddies (with one crossing), then mountain (with a
+ * tunnel), then the village round the first station: the paddies' length range, the crossing
+ * centre's range and the village's length range (m), and the longest opening tunnel.
+ */
+export const OPENING_PADDIES_MIN_M = 800;
+export const OPENING_PADDIES_MAX_M = 1100;
+export const OPENING_CROSSING_MIN_M = 250;
+export const OPENING_CROSSING_MAX_M = 600;
+export const OPENING_VILLAGE_MAX_M = 800;
+export const OPENING_TUNNEL_MAX_M = 500;
+
+// Structure gauge
+//
+// The space the train sweeps along the line, which no generated object may enter: a cross
+// section, the same all along the line, centred on the track centreline (both sides), with
+// heights measured from the rail top. It is the car body (with room for its sway) above the
+// floor, the narrower underframe and bogies below it, and the track bed (rails, sleepers and
+// ballast) under them. So a platform edge just below floor level, a tunnel wall or a bridge
+// girder can stand close to the car without entering it, and only a surface laid on the track
+// bed flush with the rail top (a crossing road's deck) may enter the bed.
+
+/** The car body above the floor: half-width with its sway, and roof height above the rail top (m). */
+export const GAUGE_BODY_HALF_WIDTH = 1.7;
+export const GAUGE_BODY_TOP = 4.1;
+/** Underframe and bogies, from the rail top up to the floor: half-width (m). */
+export const GAUGE_UNDERFRAME_HALF_WIDTH = 1.5;
+/** The track bed: half-width, and depth below the rail top (m). */
+export const GAUGE_BED_HALF_WIDTH = 1.5;
+export const GAUGE_BED_DEPTH = 0.5;
+/** One box of the gauge's cross-section: |lateral| < halfWidth, bottom < height above rail top < top. */
+export interface GaugePart {
+  readonly name: 'body' | 'underframe' | 'bed';
+  readonly halfWidth: number;
+  readonly bottom: number;
+  readonly top: number;
+}
+/* STRUCTURE_GAUGE itself follows the carriage's floor height, below. */
+
 // Carriage and camera
 //
 // The carriage stays put and the world moves past it. The camera's eye at rest is the origin
@@ -217,6 +337,15 @@ export const CAMERA_ACROSS_AISLE = 1.2;
 export const CARRIAGE_FLOOR_HEIGHT = TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL;
 /** Height of the camera's eye above the ground datum at rest (m): the world is drawn this far below the origin. */
 export const CAMERA_HEIGHT = CARRIAGE_FLOOR_HEIGHT + CAMERA_EYE_ABOVE_FLOOR;
+/**
+ * The structure gauge's cross-section (see "Structure gauge" above), body first: the car body
+ * from the floor up, the underframe from the rail top to the floor, and the track bed.
+ */
+export const STRUCTURE_GAUGE: readonly GaugePart[] = [
+  { name: 'body', halfWidth: GAUGE_BODY_HALF_WIDTH, bottom: CARRIAGE_FLOOR_ABOVE_RAIL, top: GAUGE_BODY_TOP },
+  { name: 'underframe', halfWidth: GAUGE_UNDERFRAME_HALF_WIDTH, bottom: 0, top: CARRIAGE_FLOOR_ABOVE_RAIL },
+  { name: 'bed', halfWidth: GAUGE_BED_HALF_WIDTH, bottom: -GAUGE_BED_DEPTH, top: 0 },
+];
 /**
  * The camera looks level, but its frame is shifted down by this fraction of the view's height
  * (a lens shift, so verticals stay vertical): the horizon sits above the middle, the bench
