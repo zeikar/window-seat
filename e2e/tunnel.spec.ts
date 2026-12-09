@@ -10,6 +10,8 @@ import { RENDER_WAIT } from './timing';
 
 const SEED = 7;
 const GRID = { cols: 80, rows: 45 };
+/** Where the resource test counts the pools as warm (m along the test seed's line). */
+const WARM_UNTIL = 8000;
 
 /** The window's glass on the default 1280 × 720 view, as fractions from the top left (inside its frame). */
 const WINDOW = { x0: 0.06, x1: 0.94, y0: 0.2, y1: 0.64 };
@@ -175,21 +177,25 @@ test('riding through tunnels leaves renderer resources steady', async ({ page })
   };
   const start = await memory();
 
-  // Stop at the first tunnel's portals, so every shared part (portal faces included) has been
-  // in view and uploaded, then on long enough to cycle every slot of every band.
+  // Stop at the first tunnel's portals, then through it: its shared parts were uploaded at the
+  // start (render/tunnelLayers.ts, Primer), and the reflection's target and every program exist
+  // from the start, so it adds no texture and no program.
   const first = firstTunnel();
   await forward(first.start);
   await forward(first.end);
-  await forward(6000);
+  const throughFirst = await memory();
+  expect(throughFirst.textures).toBe(start.textures);
+  expect(throughFirst.programs).toBe(start.programs);
+  // On long enough to cycle every slot of every band, past the stations and villages whose
+  // parts upload when first in view.
+  await forward(WARM_UNTIL);
   const warmed = await memory();
-  // Then on through the next tunnel and past it, drawing every step.
-  const next = await page.evaluate(() => window.__windowSeat!.nextFeature('tunnel', 6000));
-  expect(next).not.toBeNull();
+  // Then on through the next tunnel and past it, drawing every step: nothing more.
+  const next = nextFeature(SEED, 'tunnel', WARM_UNTIL);
+  expect(next?.kind).toBe('tunnel');
   await forward(next!.end + 400);
   const later = await memory();
   expect(later).toEqual(warmed);
-  // The reflection's target and every program exist from the start.
-  expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
   expect(errors).toEqual([]);
 });
