@@ -37,8 +37,8 @@ export interface QualitySettings {
   readonly envSpecular: boolean;
   readonly depthEdges: boolean;
   readonly gtao: { readonly resolution: number; readonly directions: number };
-  readonly bloom: boolean;
-  readonly shafts: number;
+  readonly bloom: { readonly levels: number };
+  readonly shafts: { readonly resolution: number; readonly taps: number };
   readonly grade: {
     readonly lut: boolean;
     readonly vignette: boolean;

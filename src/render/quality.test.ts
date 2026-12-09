@@ -67,8 +67,13 @@ describe('the preset table', () => {
     expect(row((n) => PRESETS[n].pmremSize)).toEqual([0, 64, 128, 256]);
     expect(row((n) => PRESETS[n].envSpecular)).toEqual([false, true, true, true]);
     expect(row((n) => PRESETS[n].gtao.resolution)).toEqual([0, 0.5, 0.5, 1]);
-    expect(row((n) => PRESETS[n].bloom)).toEqual([false, true, true, true]);
-    expect(row((n) => PRESETS[n].shafts)).toEqual([0, 0, 0.25, 0.5]);
+    expect(row((n) => PRESETS[n].bloom.levels)).toEqual([0, 4, 5, 6]);
+    expect(row((n) => PRESETS[n].shafts)).toEqual([
+      { resolution: 0, taps: 0 },
+      { resolution: 0, taps: 0 },
+      { resolution: 0.25, taps: 32 },
+      { resolution: 0.5, taps: 48 },
+    ]);
     expect(row((n) => PRESETS[n].water.reflection)).toEqual([0, 0.25, 0.5, 0.5]);
     expect(row((n) => PRESETS[n].grass.rangeM)).toEqual([0, 50, 100, 150]);
   });
@@ -81,6 +86,9 @@ describe('the preset table', () => {
       expect(higher.shadows.cascades).toBeGreaterThanOrEqual(lower.shadows.cascades);
       expect(higher.pmremSize).toBeGreaterThan(lower.pmremSize);
       expect(higher.gtao.directions).toBeGreaterThanOrEqual(lower.gtao.directions);
+      expect(higher.bloom.levels).toBeGreaterThanOrEqual(lower.bloom.levels);
+      expect(higher.shafts.resolution).toBeGreaterThanOrEqual(lower.shafts.resolution);
+      expect(higher.shafts.taps).toBeGreaterThanOrEqual(lower.shafts.taps);
     }
     for (const name of QUALITY_PRESET_NAMES) expect(PRESETS[name].dprCap).toBeLessThanOrEqual(DPR_CAP);
   });

@@ -11,6 +11,7 @@ import {
   type Object3D,
   type Texture,
   type WebGLRenderer,
+  Vector3,
   type WebGLRenderTarget,
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -331,7 +332,7 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false; bloom?: false; shafts?: false } = {},
 ) {
   const mock = mockRenderer();
   const sun = options.sun ? new Sun(createLook(GOLDEN_HOUR)) : null;
@@ -347,6 +348,8 @@ function qualityEngine(
     forcedPath: options.forcedPath ?? null,
     dither: ditherTexture(),
     aoLook: options.ao === false ? null : { tint: 0x8080c0, strength: 0.9 },
+    bloomStrength: options.bloom === false ? null : 0.25,
+    shaftLook: options.shafts === false ? null : { strength: 0.8, sunDirection: new Vector3(0.85, 0.21, -0.49).normalize() },
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
     started: false,
     rafId: 0,
@@ -358,6 +361,13 @@ function qualityEngine(
   engine.renderFrame();
   mock.log.length = 0;
   return { engine, ...mock };
+}
+
+/** The render targets a preset's HDR chain holds: the scene's, GTAO's two, bloom's levels and the shafts' two. */
+function chainTargets(preset: QualityPreset): number {
+  const p = PRESETS[preset];
+  if (p.renderPath !== 'hdr') return 0;
+  return 1 + (p.gtao.resolution > 0 ? 2 : 0) + p.bloom.levels + (p.shafts.resolution > 0 ? 2 : 0);
 }
 
 describe('Engine quality presets', () => {
@@ -407,9 +417,9 @@ describe('Engine quality presets', () => {
         engine.setQuality(name);
         engine.renderFrame();
         // At most one HDR chain is ever alive: its target and its colour and depth textures,
-        // and its AO pass's two targets (GTAO and its denoise) on the presets with AO.
-        const expected = PRESETS[name].renderPath === 'hdr' ? 1 + (PRESETS[name].gtao.resolution > 0 ? 2 : 0) : 0;
-        expect(counts().targets, `${start} → ${name}`).toBe(expected);
+        // its AO pass's two targets (GTAO and its denoise), bloom's levels and the shafts' two
+        // on the presets with them.
+        expect(counts().targets, `${start} → ${name}`).toBe(chainTargets(name));
       }
       expect(engine.quality).toBe(start);
       expect(counts(), start).toEqual(before);
@@ -443,14 +453,54 @@ describe('Engine quality presets', () => {
     expect(off.post?.finalPass.aoOn).toBe(false);
   });
 
+  it('gives each HDR preset its bloom, shafts and lens, kept and reconfigured in place where the chain is kept, and none with each off', () => {
+    viewport(1);
+    const { engine } = qualityEngine('medium');
+    expect(engine.post?.bloom?.bloomSettings).toEqual(PRESETS.medium.bloom);
+    expect(engine.post?.shafts).toBeNull();
+    expect(engine.post?.finalPass.lens).toEqual({ vignette: true, grain: false, chromaticAberration: false });
+    engine.setQuality('high');
+    const bloom = engine.post?.bloom;
+    const shafts = engine.post?.shafts;
+    expect(shafts?.shaftSettings).toEqual(PRESETS.high.shafts);
+    expect(engine.post?.finalPass.lens.grain).toBe(true);
+    // Ultra keeps High's chain: one more bloom level, the shafts at half resolution, CA on.
+    engine.setQuality('ultra');
+    expect(engine.post?.bloom).toBe(bloom);
+    expect(engine.post?.shafts).toBe(shafts);
+    expect(bloom?.targets).toHaveLength(6);
+    expect(shafts?.targets[0]?.width).toBe(640);
+    expect(engine.post?.finalPass.lens.chromaticAberration).toBe(true);
+    // `?bloom=0`, `?shafts=0` (no sun direction): the HDR path without either.
+    const off = qualityEngine('high', { bloom: false, shafts: false }).engine;
+    expect(off.post?.bloom).toBeNull();
+    expect(off.post?.shafts).toBeNull();
+    expect(off.post?.finalPass.bloomOn).toBe(false);
+    expect(off.post?.finalPass.shaftsOn).toBe(false);
+  });
+
+  it('moves the grain on by the frame’s dt, so a frozen engine’s frames keep it', () => {
+    viewport(1);
+    const { engine } = qualityEngine('high');
+    const draw = (engine as unknown as { draw(dt: number): void }).draw.bind(engine);
+    Object.assign(engine, { isFrozen: true, frameCount: 0, gpuTimer: null, measure: false, feed: null, update: undefined });
+    const final = engine.post!.finalPass;
+    const start = final.grainFrame;
+    for (let i = 0; i < 5; i++) draw(0.1);
+    expect(final.grainFrame).toBe(start);
+    engine.unfreeze();
+    draw(0.1);
+    expect(final.grainFrame).not.toBe(start);
+  });
+
   it('with the sun, allocates each preset’s shadow maps at the switch, frees them on Low, and switching back leaves the counts where they started', () => {
     viewport(2);
     for (const start of QUALITY_PRESET_NAMES) {
       const { engine, counts } = qualityEngine(start, { sun: true });
       const before = counts();
-      // The start preset's own: its HDR target and textures (colour, depth), its AO pass's two
+      // The start preset's own: its HDR target and textures (colour, depth), its post passes'
       // targets, and its shadow maps (colour, depth each).
-      const chain = (preset: QualityPreset): number => (PRESETS[preset].renderPath === 'hdr' ? 1 + (PRESETS[preset].gtao.resolution > 0 ? 2 : 0) : 0);
+      const chain = chainTargets;
       const hdr = chain(start);
       expect(before.targets, start).toBe(hdr + PRESETS[start].shadows.cascades);
       for (const name of [...QUALITY_PRESET_NAMES, ...[...QUALITY_PRESET_NAMES].reverse(), start]) {
@@ -491,15 +541,18 @@ describe('Engine quality presets', () => {
     viewport(1);
     const { engine, log } = qualityEngine('low');
     engine.setQuality('medium');
-    // The scene and the AO pass's GTAO and denoise programs for their targets, the final pass for the canvas.
-    const hdr = ['compile scene for target', 'compile gtao for target', 'compile gtao-denoise for target', 'compile final for canvas'];
-    expect(log).toEqual(['path hdr', ...hdr]);
+    // The scene, the AO pass's GTAO and denoise programs and bloom's two for their targets, the
+    // final pass for the canvas.
+    const ao = ['compile scene for target', 'compile gtao for target', 'compile gtao-denoise for target'];
+    const bloom = ['compile bloom-down for target', 'compile bloom-up for target'];
+    expect(log).toEqual(['path hdr', ...ao, ...bloom, 'compile final for canvas']);
     log.length = 0;
-    // Medium to High: the same path, so no announcement; a new target for the new samples.
+    // Medium to High: the same path, so no announcement; a new target for the new samples, and
+    // the shafts' two programs.
     const chain = engine.post;
     engine.setQuality('high');
     expect(engine.post).not.toBe(chain);
-    expect(log).toEqual(hdr);
+    expect(log).toEqual([...ao, 'compile shafts-mask for target', 'compile shafts-blur for target', ...bloom, 'compile final for canvas']);
     log.length = 0;
     // High to Ultra: the same samples, so the chain is kept and resized in place.
     const kept = engine.post;

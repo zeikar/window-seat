@@ -162,9 +162,15 @@ export interface DebugHandle {
   readonly renderInfo: RenderInfo;
   /**
    * How frames reach the screen: the path (`hdr` or `direct`), the MSAA samples of the HDR
-   * target (0 on `direct`), the tone-mapping operator and the exposure, and the ambient
-   * occlusion (#57) in force: null without it, else its resolution (fraction of the frame),
-   * three's samples, and its targets' size (px).
+   * target (0 on `direct`), the tone-mapping operator and the exposure, and the post in force.
+   * - `ao` (#57): null without it, else its resolution (fraction of the frame), three's
+   *   samples, and its targets' size (px).
+   * - `bloom` (#58): null without it, else its levels and each level's size (px), largest first.
+   * - `shafts` (#58): null without them, else their resolution, taps and targets' size (px), and
+   *   as the last frame found the sun: its place in UV (off screen too), how far beyond the
+   *   frame's edge (degrees), the weight the final pass adds them at, and whether the pass drew.
+   * - `lens` (#58): the vignette, grain and chromatic aberration in force, and the grain's
+   *   frame number (it changes only with the engine's dt).
    */
   readonly pipeline: {
     path: 'hdr' | 'direct';
@@ -172,6 +178,18 @@ export interface DebugHandle {
     toneMapping: number;
     exposure: number;
     ao: { resolution: number; directions: number; width: number; height: number } | null;
+    bloom: { levels: number; sizes: [number, number][] } | null;
+    shafts: {
+      resolution: number;
+      taps: number;
+      width: number;
+      height: number;
+      sunUv: [number, number];
+      outsideDeg: number;
+      weight: number;
+      drawn: boolean;
+    } | null;
+    lens: { vignette: boolean; grain: boolean; chromaticAberration: boolean; grainFrame: number } | null;
   };
   /**
    * Quality: the rider's choice (a preset or `auto`), the preset in force, and its pixel ratio
@@ -457,6 +475,9 @@ export function installDebugHandle(
         toneMapping: engine.renderer.toneMapping,
         exposure: engine.renderer.toneMappingExposure,
         ao: aoState(engine),
+        bloom: bloomState(engine),
+        shafts: shaftsState(engine),
+        lens: lensState(engine),
       };
     },
     get quality() {
@@ -659,6 +680,39 @@ function aoState(engine: Engine): DebugHandle['pipeline']['ao'] {
   if (!pass) return null;
   const { resolution, directions } = pass.aoSettings;
   return { resolution, directions, width: pass.gtao.width, height: pass.gtao.height };
+}
+
+/** The bloom in force, for {@link DebugHandle.pipeline}. */
+function bloomState(engine: Engine): DebugHandle['pipeline']['bloom'] {
+  const pass = engine.post?.bloom;
+  if (!pass) return null;
+  return { levels: pass.bloomSettings.levels, sizes: pass.targets.map((t) => [t.width, t.height]) };
+}
+
+/** The sun shafts in force, for {@link DebugHandle.pipeline}. */
+function shaftsState(engine: Engine): DebugHandle['pipeline']['shafts'] {
+  const pass = engine.post?.shafts;
+  if (!pass) return null;
+  const { resolution, taps } = pass.shaftSettings;
+  const [mask] = pass.targets;
+  const sun = pass.sunState;
+  return {
+    resolution,
+    taps,
+    width: mask?.width ?? 0,
+    height: mask?.height ?? 0,
+    sunUv: [sun.uv.x, sun.uv.y],
+    outsideDeg: sun.outsideDeg,
+    weight: pass.weight,
+    drawn: pass.drawn,
+  };
+}
+
+/** The lens in force (null off the HDR path), for {@link DebugHandle.pipeline}. */
+function lensState(engine: Engine): DebugHandle['pipeline']['lens'] {
+  const final = engine.post?.finalPass;
+  if (!final) return null;
+  return { ...final.lens, grainFrame: final.grainFrame };
 }
 
 /**

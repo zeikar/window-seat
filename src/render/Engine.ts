@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, WebGLRenderer, type Texture } from 'three';
+import { PerspectiveCamera, Scene, WebGLRenderer, type Texture, type Vector3 } from 'three';
 import {
   AUTO_QUALITY_GPU_STARVED_FRAMES,
   CAMERA_FAR_M,
@@ -18,7 +18,7 @@ import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import type { Sun } from './light/Sun';
 import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
-import { type AoLook, PostChain, type RenderPath } from './post/PostChain';
+import { type AoLook, PostChain, type RenderPath, type ShaftLook } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
 
@@ -75,6 +75,17 @@ export interface EngineOptions {
    */
   readonly ao?: AoLook | false;
   /**
+   * Bloom on the presets that have it (#58), at the palette's strength by default; `false` turns
+   * it off on every preset (`?bloom=0`, to compare and measure).
+   */
+  readonly bloom?: { readonly strength: number } | false;
+  /**
+   * The direction towards the sun in the world (the look's `uSunDir`, which the physical sky owns
+   * and moves; read every frame): the sun shafts (#58) march towards its place on screen, on the
+   * presets that have them. Without it, no shafts.
+   */
+  readonly sunDirection?: Readonly<Vector3>;
+  /**
    * The sun's shadows (render/light/Sun.ts): added to the scene, put in force with each preset
    * (its cascades' maps allocated and freed at the switch), fitted to the camera at every
    * resize, and locked to the ride's distance every frame. None by default.
@@ -124,6 +135,10 @@ export class Engine {
   private readonly dither: Texture | null;
   /** AO's tint and strength on the `hdr` path; null with AO off. */
   private readonly aoLook: AoLook | null;
+  /** Bloom's strength on the `hdr` path; null with bloom off. */
+  private readonly bloomStrength: number | null;
+  /** The shafts' strength and the sun's direction; null without the sun. */
+  private readonly shaftLook: ShaftLook | null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
   /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
   private gpuTimer: GpuTimer | null = null;
@@ -152,6 +167,8 @@ export class Engine {
     this.dither = options.dither ?? null;
     this.forcedPath = options.renderPath ?? null;
     this.aoLook = options.ao === false ? null : (options.ao ?? { tint: ACTIVE_PALETTE.aoTint, strength: ACTIVE_PALETTE.aoStrength });
+    this.bloomStrength = options.bloom === false ? null : (options.bloom?.strength ?? ACTIVE_PALETTE.bloomStrength);
+    this.shaftLook = options.sunDirection ? { strength: ACTIVE_PALETTE.shaftStrength, sunDirection: options.sunDirection } : null;
     this.onRenderPathChange = options.onRenderPathChange;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
@@ -205,12 +222,13 @@ export class Engine {
 
   /**
    * Put a quality preset in force (PLAN §6): its render path, its pixel ratio cap (the render
-   * scale), its HDR target's MSAA samples, its sun shadows and its AO. Targets the preset no
-   * longer uses (the HDR chain, shadow maps) are disposed and new ones made, sized and allocated
-   * here, and every program the new preset draws with is compiled here, so nothing is made at
-   * the next frame: at the first switch to each number of shadow cascades, one frame is drawn
-   * here as well, which compiles the shadow pass's depth programs for it (three keeps them, so a
-   * later switch to that number needs none). Call it from input, never from the frame callback.
+   * scale), its HDR target's MSAA samples, its sun shadows, its AO, sun shafts, bloom and lens.
+   * Targets the preset no longer uses (the HDR chain, shadow maps, the post passes') are disposed
+   * and new ones made, sized and allocated here, and every program the new preset draws with is
+   * compiled here, so nothing is made at the next frame: at the first switch to each number of
+   * shadow cascades, one frame is drawn here as well, which compiles the shadow pass's depth
+   * programs for it (three keeps them, so a later switch to that number needs none). Call it
+   * from input, never from the frame callback.
    * A paused or hidden view shows the change at once.
    */
   setQuality(preset: QualityPreset): void {
@@ -382,9 +400,10 @@ export class Engine {
   }
 
   /**
-   * Set up the preset's path, render scale, samples and AO: the HDR chain is kept while its
+   * Set up the preset's path, render scale, samples and post: the HDR chain is kept while its
    * samples hold (and resized in place), else disposed, and made anew where the path needs it;
-   * its AO pass is made, reconfigured or disposed for the preset (PostChain.setAo).
+   * its AO, shafts and bloom passes are made, reconfigured or disposed for the preset
+   * (PostChain.setAo, setShafts, setBloom), and its lens put in force (setLens).
    */
   private applyQuality(): void {
     const settings = PRESETS[this.preset];
@@ -401,9 +420,14 @@ export class Engine {
         samples: settings.msaaSamples,
         dither: this.dither,
         aoLook: this.aoLook ?? undefined,
+        bloomStrength: this.bloomStrength ?? undefined,
+        shaftLook: this.shaftLook ?? undefined,
       });
     }
     this.chain?.setAo(this.aoLook ? settings.gtao : null);
+    this.chain?.setShafts(this.shaftLook ? settings.shafts : null);
+    this.chain?.setBloom(this.bloomStrength !== null ? settings.bloom : null);
+    this.chain?.setLens(settings.grade);
   }
 
   /**
@@ -467,6 +491,8 @@ export class Engine {
     timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);
+    // The grain moves on by dt alone: frozen, it holds.
+    this.chain?.advance(dt);
     this.renderFrame();
     timer?.end();
     this.frameCount++;

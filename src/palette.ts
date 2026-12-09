@@ -109,6 +109,16 @@ export interface Palette {
   readonly aoTint: number;
   /** How far full occlusion goes towards {@link aoTint}: 0 leaves the image alone, 1 reaches it. */
   readonly aoStrength: number;
+
+  // Bloom and sun shafts (#58; render/post/bloom.ts, shafts.ts), on the presets that have them.
+  // Neither has a colour of its own: each spreads the light the scene already drew.
+  /**
+   * How much of what is brighter than the bloom threshold (config.ts, BLOOM) spreads round it,
+   * added to the linear image before exposure. Night emissives are Phase 3's tuning.
+   */
+  readonly bloomStrength: number;
+  /** How bright the sun shafts are: the radially blurred sky by the sun, added to the linear image. */
+  readonly shaftStrength: number;
 }
 
 /** Golden hour's shadow tint, which its AO tint shares. */
@@ -161,6 +171,9 @@ export const GOLDEN_HOUR: Palette = {
 
   aoTint: GOLDEN_HOUR_SHADOW_TINT,
   aoStrength: 0.9,
+
+  bloomStrength: 0.25,
+  shaftStrength: 0.8,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
