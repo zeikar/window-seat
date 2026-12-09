@@ -15,8 +15,11 @@ import {
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CRUISE_SPEED, DPR_CAP } from '../config';
+import { GOLDEN_HOUR } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
+import { Sun } from './light/Sun';
+import { createLook } from './toon';
 import type { FrameTimeFeed, FrameTimeSink, GpuTimer } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
 import { PRESETS, QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
@@ -294,6 +297,9 @@ function mockRenderer() {
       buffer.height = Math.floor(height * pixelRatio);
     },
     getRenderTarget: () => target,
+    // The sun's shadow maps are allocated at a switch, before they are first bound.
+    shadowMap: { enabled: false, type: 0 },
+    initRenderTarget: (t: WebGLRenderTarget) => allocateTarget(t),
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
       if (t) allocateTarget(t);
@@ -319,9 +325,10 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean } = {},
 ) {
   const mock = mockRenderer();
+  const sun = options.sun ? new Sun(createLook(GOLDEN_HOUR)) : null;
   const engine = Object.create(Engine.prototype) as Engine;
   Object.assign(engine, {
     renderer: mock.renderer,
@@ -336,6 +343,8 @@ function qualityEngine(
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
     started: false,
     rafId: 0,
+    ride: new Ride(),
+    sun,
   });
   (engine as unknown as { applyQuality(): void }).applyQuality();
   engine.compile();
@@ -392,6 +401,29 @@ describe('Engine quality presets', () => {
         engine.renderFrame();
         // At most one HDR chain is ever alive: its target and its colour and depth textures.
         expect(counts().targets, `${start} → ${name}`).toBeLessThanOrEqual(1);
+      }
+      expect(engine.quality).toBe(start);
+      expect(counts(), start).toEqual(before);
+    }
+  });
+
+  it('with the sun, allocates each preset’s shadow maps at the switch, frees them on Low, and switching back leaves the counts where they started', () => {
+    viewport(2);
+    for (const start of QUALITY_PRESET_NAMES) {
+      const { engine, counts } = qualityEngine(start, { sun: true });
+      const before = counts();
+      // The start preset's own: its HDR target and textures (colour, depth) and its shadow maps
+      // (colour, depth each).
+      const hdr = PRESETS[start].renderPath === 'hdr' ? 1 : 0;
+      expect(before.targets, start).toBe(hdr + PRESETS[start].shadows.cascades);
+      for (const name of [...QUALITY_PRESET_NAMES, ...[...QUALITY_PRESET_NAMES].reverse(), start]) {
+        engine.setQuality(name);
+        // Allocated at the switch, before any frame: exactly the new preset's maps.
+        const path = PRESETS[name].renderPath === 'hdr' ? 1 : 0;
+        expect(counts().targets, `${start} → ${name}`).toBe(path + PRESETS[name].shadows.cascades);
+        expect(engine.renderer.shadowMap.enabled, `${start} → ${name}`).toBe(PRESETS[name].shadows.cascades > 0);
+        engine.renderFrame();
+        expect(counts().targets, `${start} → ${name}`).toBe(path + PRESETS[name].shadows.cascades);
       }
       expect(engine.quality).toBe(start);
       expect(counts(), start).toEqual(before);

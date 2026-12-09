@@ -1,11 +1,13 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
 import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
+import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies and fields
-// (paddy water mirrors the painted sky), and the far ridges' flat, layered silhouettes. Both
-// read the shared look uniforms, so a palette change reaches them. No outlines: terrain and far
+// (paddy water mirrors the painted sky; they receive the sun's cast shadows), and the far
+// ridges' flat, layered silhouettes. Both read the shared look uniforms, so a palette change
+// reaches them. No outlines: terrain and far
 // layers have none.
 
 /**
@@ -43,12 +45,15 @@ varying float vKind;
 varying float vShade;
 varying vec3 vWorld;
 varying vec3 vViewPos;
+${SHADOW_VERTEX_GLSL}
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec4 mv = viewMatrix * world;
   vWorld = world.xyz;
   vViewPos = mv.xyz;
+  // Flat ground: the normal is the model's up.
+  sunShadowVertex(vWorld, normalize(mat3(modelMatrix)[1]), -mv.z);
   vUv = uv;
   vLocal = aLocal;
   vSize = aSize;
@@ -83,10 +88,12 @@ varying vec3 vViewPos;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
+${SHADOW_FRAGMENT_GLSL}
 
 void main() {
-  // Flat ground: the normal is straight up, so N·L is the sun's height.
-  float level = rampLevel(clamp(uSunDir.y, 0.0, 1.0));
+  // Flat ground: the normal is straight up, so N·L is the sun's height; × the sun's cast
+  // shadow, which lands in the shadow band.
+  float level = rampLevel(clamp(uSunDir.y, 0.0, 1.0) * sunShadow());
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
   vec3 grass = texture2D(uGrass, vUv).rgb;
@@ -136,7 +143,7 @@ void main() {
  * with `aLocal` the position within the strip and `aSize` its size (m), for the levees.
  */
 export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
-  return new ShaderMaterial({
+  const material = new ShaderMaterial({
     name: 'ground',
     uniforms: {
       ...look.uniforms,
@@ -157,6 +164,8 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,
   });
+  // The paddies and fields receive the sun's cast shadows (render/light/shadows.ts).
+  return receiveShadows(look, material);
 }
 
 const RIDGE_VERTEX = /* glsl */ `

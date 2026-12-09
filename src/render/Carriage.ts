@@ -8,6 +8,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   Path,
   PlaneGeometry,
   Quaternion,
@@ -25,14 +26,17 @@ import {
   CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_VIEW_SHIFT,
+  CARRIAGE_FLOOR_ABOVE_RAIL,
   CARRIAGE_OUTLINE_WIDTH_M,
   CARRIAGE_WALL_LATERAL,
   INTERIOR_LIGHT_DIRECTION,
+  GAUGE_BODY_TOP,
   INTERIOR_VIEW,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
+import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { MOQUETTE_SEAM_U, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
 import {
   createLightColors,
@@ -402,6 +406,44 @@ function strapGeometry(): BufferGeometry {
   handle.rotateZ(Math.PI / 2);
   handle.translate(0, -s.length - s.handleRadius + s.handleTube, 0);
   return merged([band, handle]);
+}
+
+/** The shadow-only train body (#55): its length (m), and its windows' spacing along the line. */
+const TRAIN_BODY = { length: 120, windowPitch: 5.2 } as const;
+
+/**
+ * The train as the sun's shadow maps see it (#55): both side walls with a row of window openings,
+ * the roof and the underframe, a train's length, as one mesh on SHADOW_ONLY_LAYER. The eye never
+ * draws it (the camera sees layer 0 only), and nothing but the shadow cameras sees that layer, so
+ * no later pass (GTAO, normals) does either. Placed in the scene at the carriage rig's rest pose
+ * (rig-local metres from the floor on the track centreline): add it to the scene and give it to
+ * the Sun, which lets it cast only when its shadow can fall in view (Sun.addTrainBody).
+ */
+export function createTrainShadowBody(): Mesh {
+  const half = TRAIN_BODY.length / 2;
+  const wall = CARRIAGE_WALL_LATERAL + 0.1;
+  const roof = GAUGE_BODY_TOP - CARRIAGE_FLOOR_ABOVE_RAIL;
+  const parts: BufferGeometry[] = [
+    box([-half, half], [roof - 0.1, roof], [-wall, wall]),
+    box([-half, half], [-CARRIAGE_FLOOR_ABOVE_RAIL + 0.3, 0], [-wall + 0.2, wall - 0.2]),
+  ];
+  for (const z of [-wall, wall]) {
+    const side: readonly [number, number] = [z - 0.05, z + 0.05];
+    parts.push(box([-half, half], [0, WINDOW.bottom], side), box([-half, half], [WINDOW.top, roof - 0.1], side));
+    // Piers between the window openings.
+    for (let x = -half; x < half; x += TRAIN_BODY.windowPitch) {
+      const pier = TRAIN_BODY.windowPitch - 2 * WINDOW_HALF_WIDTH_M;
+      parts.push(box([x, x + pier], [WINDOW.bottom, WINDOW.top], side));
+    }
+  }
+  const material = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  material.name = 'train-shadow-body';
+  const mesh = new Mesh(merged(parts), material);
+  mesh.name = 'train-shadow-body';
+  mesh.layers.set(SHADOW_ONLY_LAYER);
+  mesh.castShadow = true;
+  mesh.position.set(0, -CAMERA_EYE_ABOVE_FLOOR, -CAMERA_ACROSS_AISLE);
+  return mesh;
 }
 
 /**

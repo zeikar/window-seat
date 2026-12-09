@@ -1,0 +1,352 @@
+import { Matrix4, Mesh, PerspectiveCamera, Vector3, type WebGLRenderTarget } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CAMERA_FAR_M,
+  CAMERA_FOV_DEG,
+  CAMERA_HEIGHT,
+  CAMERA_NEAR_M,
+  POLE_HEIGHT,
+  QUALITY_PRESETS,
+  SUN_SHADOW_CASTERS_ABOVE_M,
+  SUN_SHADOW_NORMAL_BIAS_TEXELS,
+  SUN_SHADOW_RECEIVERS_ABOVE_M,
+  SUN_SHADOW_RECEIVERS_BELOW_M,
+  SUN_SHADOW_SPLIT_M,
+  RIVER_VALLEY_DEPTH_MAX_M,
+  TREE_SHAPES,
+  TUNNEL_HILL_PEAK_MAX,
+  TUNNEL_HILL_VARIATION,
+} from '../../config';
+import { GOLDEN_HOUR } from '../../palette';
+import { getBakedTextures } from '../bake';
+import { Carriage, createTrainShadowBody, lookAtInterior } from '../Carriage';
+import { QUALITY_PRESET_NAMES } from '../quality';
+import { createLook } from '../toon';
+import { fitCascade, lightBasis, receiverPoints, SHADOW_ONLY_LAYER, shadowTexel, Sun, type ShadowRenderer } from './Sun';
+
+const textures = getBakedTextures();
+const DEG = Math.PI / 180;
+
+/** A renderer stand-in that records the shadow-map settings and the targets it allocated (and frees them on dispose). */
+function mockRenderer() {
+  const live = new Set<WebGLRenderTarget>();
+  const renderer = {
+    shadowMap: { enabled: false, type: -1 },
+    initRenderTarget: (target: WebGLRenderTarget) => {
+      if (live.has(target)) return;
+      live.add(target);
+      const free = (): void => {
+        target.removeEventListener('dispose', free);
+        live.delete(target);
+      };
+      target.addEventListener('dispose', free);
+    },
+  };
+  return { renderer: renderer as unknown as ShadowRenderer & typeof renderer, live };
+}
+
+/** The engine's camera in the carriage at the default 16:9 view (or the interior close-up). */
+function viewCamera(interior = false): PerspectiveCamera {
+  const camera = new PerspectiveCamera(CAMERA_FOV_DEG, 16 / 9, CAMERA_NEAR_M, CAMERA_FAR_M);
+  const carriage = new Carriage(createLook(GOLDEN_HOUR), textures, camera);
+  if (interior) lookAtInterior(camera);
+  camera.aspect = 16 / 9;
+  camera.updateProjectionMatrix();
+  carriage.object.updateMatrixWorld(true);
+  return camera;
+}
+
+/** A sun fitted to the view at a preset. */
+function setup(preset: keyof typeof QUALITY_PRESETS = 'high', interior = false) {
+  const look = createLook(GOLDEN_HOUR);
+  const sun = new Sun(look);
+  const { renderer, live } = mockRenderer();
+  sun.setQuality(QUALITY_PRESETS[preset].shadows, renderer);
+  const camera = viewCamera(interior);
+  sun.fit(camera);
+  return { look, sun, renderer, live, camera };
+}
+
+/** Bring a cascade's shadow matrix up to date, as the renderer does before its shadow pass. */
+function shadowMatrix(sun: Sun, i: number): Matrix4 {
+  const light = sun.lights[i]!;
+  sun.object.updateMatrixWorld(true);
+  light.shadow.updateMatrices(light);
+  return light.shadow.matrix;
+}
+
+/** Whether a world point falls inside a cascade's box (its shadow-map coordinates in [0, 1]³). */
+function inBox(matrix: Matrix4, p: Vector3): boolean {
+  const c = p.clone().applyMatrix4(matrix);
+  const eps = 1e-9;
+  return [c.x, c.y, c.z].every((v) => v >= -eps && v <= 1 + eps);
+}
+
+/** A deterministic sequence in [0, 1). */
+function sequence(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
+/** A point of the view at view depth `depth`, at fractions (x, y) of the frustum across, in world space. */
+function viewPoint(camera: PerspectiveCamera, x: number, y: number, depth: number): Vector3 {
+  const p = new Vector3(x * 2 - 1, y * 2 - 1, -1).applyMatrix4(camera.projectionMatrixInverse);
+  return p.multiplyScalar(depth / -p.z).applyMatrix4(camera.matrixWorld);
+}
+
+describe('the sun’s light basis', () => {
+  it('is orthonormal and right-handed, with the line (x) seen from the sun along u alone', () => {
+    for (const [az, el] of [
+      [60, 12],
+      [22, 9],
+      [120, 40],
+      [-30, 70],
+    ] as const) {
+      const sun = new Vector3(Math.sin(az * DEG) * Math.cos(el * DEG), Math.sin(el * DEG), -Math.cos(az * DEG) * Math.cos(el * DEG));
+      const b = lightBasis(sun, { u: new Vector3(), v: new Vector3(), s: new Vector3() });
+      for (const axis of [b.u, b.v, b.s]) expect(axis.length()).toBeCloseTo(1, 12);
+      expect(b.u.dot(b.v)).toBeCloseTo(0, 12);
+      expect(b.u.dot(b.s)).toBeCloseTo(0, 12);
+      expect(new Vector3().crossVectors(b.u, b.v).distanceTo(b.s)).toBeCloseTo(0, 12);
+      // Moving along the line moves a point along u (and towards or away from the sun), never along v.
+      expect(b.v.x).toBeCloseTo(0, 12);
+      expect(b.u.x).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('cascade fit', () => {
+  const datum = -CAMERA_HEIGHT;
+  const yMin = datum - SUN_SHADOW_RECEIVERS_BELOW_M;
+  const yMax = datum + SUN_SHADOW_RECEIVERS_ABOVE_M;
+
+  it('covers the view out to each preset’s reach in its cascades: two on High and Ultra split at 25 m, one on Medium, none on Low', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const { sun } = setup(preset);
+      const settings = QUALITY_PRESETS[preset].shadows;
+      expect(sun.cascades.length, preset).toBe(settings.cascades);
+      if (settings.cascades === 0) continue;
+      expect(sun.cascades[0]!.near).toBe(CAMERA_NEAR_M);
+      expect(sun.cascades.at(-1)!.far).toBeGreaterThanOrEqual(settings.distanceM);
+      if (settings.cascades === 2) {
+        expect(sun.cascades[0]!.far).toBeGreaterThanOrEqual(SUN_SHADOW_SPLIT_M);
+        expect(sun.cascades[1]!.near).toBeLessThanOrEqual(SUN_SHADOW_SPLIT_M);
+      }
+    }
+  });
+
+  it('contains the view frustum’s slice and every caster towards the sun that can shadow it', () => {
+    for (const [preset, interior] of [
+      ['high', false],
+      ['medium', false],
+      ['high', true],
+    ] as const) {
+      const { sun, camera } = setup(preset, interior);
+      const random = sequence(7);
+      sun.cascades.forEach((cascade, i) => {
+        const matrix = shadowMatrix(sun, i);
+        const s = new Vector3().copy(sun.lights[i]!.position).sub(sun.lights[i]!.target.position).normalize();
+        let tested = 0;
+        for (let n = 0; n < 12000; n++) {
+          const depth = cascade.near + random() * (cascade.far - cascade.near);
+          const p = viewPoint(camera, random(), random(), depth);
+          if (p.y < yMin || p.y > yMax) continue;
+          tested++;
+          expect(inBox(matrix, p), `${preset} cascade ${i}: receiver ${p.toArray()}`).toBe(true);
+          // The caster extrusion: the sun's ray from the receiver up to the tallest caster.
+          const top = p.clone().addScaledVector(s, (datum + SUN_SHADOW_CASTERS_ABOVE_M - p.y) / s.y);
+          expect(inBox(matrix, top), `${preset} cascade ${i}: caster over ${p.toArray()}`).toBe(true);
+        }
+        expect(tested, `${preset} cascade ${i}`).toBeGreaterThan(500);
+      });
+    }
+  });
+
+  it('includes an 8 m pole outside the view whose 38 m shadow falls into it, and leaves out what lies beyond the reach', () => {
+    const { sun, camera } = setup('medium');
+    const matrix = shadowMatrix(sun, 0);
+    const s = sun.lights[0]!.position.clone().sub(sun.lights[0]!.target.position).normalize();
+    // The ground at the right edge of the view, 10 m out: a pole stands up-sun of it, its top
+    // where the sun's ray from that ground point reaches POLE_HEIGHT.
+    const ground = viewPoint(camera, 0.98, 0.5, 10);
+    ground.y = datum;
+    const top = ground.clone().addScaledVector(s, POLE_HEIGHT / s.y);
+    const horizontal = Math.hypot(top.x - ground.x, top.z - ground.z);
+    expect(horizontal).toBeGreaterThan(36);
+    expect(horizontal).toBeLessThan(40);
+    // The pole stands outside the view (beyond its right edge), yet inside the cascade's box.
+    const onScreen = top.clone().project(camera);
+    expect(Math.abs(onScreen.x) > 1 || Math.abs(onScreen.y) > 1).toBe(true);
+    expect(inBox(matrix, top)).toBe(true);
+    expect(inBox(matrix, new Vector3(top.x, datum, top.z))).toBe(true);
+    // The ground well beyond Medium's 60 m is not in its one cascade.
+    expect(inBox(matrix, viewPoint(camera, 0.5, 0.3, 200))).toBe(false);
+  });
+
+  it('builds the receivers’ slice from the frustum cut to the receivers’ heights', () => {
+    const camera = viewCamera();
+    const points = receiverPoints(camera, 25, 150, yMin, yMax);
+    expect(points.length).toBeGreaterThanOrEqual(8);
+    for (const p of points) {
+      expect(p.y).toBeGreaterThanOrEqual(yMin - 1e-9);
+      expect(p.y).toBeLessThanOrEqual(yMax + 1e-9);
+      const depth = -p.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      expect(depth).toBeGreaterThan(25 - 1e-6);
+      expect(depth).toBeLessThan(150 + 1e-6);
+    }
+    const basis = lightBasis(new Vector3(0, 1, 0), { u: new Vector3(), v: new Vector3(), s: new Vector3() });
+    const box = fitCascade([new Vector3(1, 0, 2)], basis, 10, 0.5);
+    expect(box.maxS - box.minS).toBeCloseTo(10 + 1, 12);
+  });
+
+  it('holds every receiver and caster the line has: tall enough for the hills, deep enough for the valleys', () => {
+    expect(SUN_SHADOW_CASTERS_ABOVE_M).toBeGreaterThanOrEqual(TUNNEL_HILL_PEAK_MAX * (1 + TUNNEL_HILL_VARIATION));
+    expect(SUN_SHADOW_RECEIVERS_ABOVE_M).toBeGreaterThanOrEqual(Math.max(...Object.values(TREE_SHAPES).map((t) => t.maxHeight)));
+    expect(SUN_SHADOW_RECEIVERS_BELOW_M).toBeGreaterThanOrEqual(RIVER_VALLEY_DEPTH_MAX_M);
+  });
+
+  it('biases each cascade by its own texels: the normal offset is SUN_SHADOW_NORMAL_BIAS_TEXELS of them', () => {
+    const { sun } = setup('high');
+    const [near, middle] = sun.cascades;
+    expect(near!.texel.u).toBeLessThan(middle!.texel.u);
+    sun.cascades.forEach((c, i) => {
+      const light = sun.lights[i]!;
+      expect(light.shadow.normalBias).toBeCloseTo(SUN_SHADOW_NORMAL_BIAS_TEXELS * Math.max(c.texel.u, c.texel.v), 12);
+      expect(light.shadow.bias).toBeLessThan(0);
+      expect(light.shadow.radius).toBe(0);
+    });
+    // Ultra's soft PCF: a Vogel disk a few texels wide.
+    const ultra = setup('ultra').sun;
+    for (const light of ultra.lights) expect(light.shadow.radius).toBeGreaterThan(0);
+  });
+});
+
+describe('texel locking', () => {
+  /** A point's texel coordinate (u, v) in a cascade at a distance, for a world point fixed on the line. */
+  function texelAt(sun: Sun, i: number, worldX: number, distance: number, y: number, z: number): Vector3 {
+    sun.update(distance);
+    shadowMatrix(sun, i);
+    return shadowTexel(sun.lights[i]!, new Vector3(worldX - distance, y, z), new Vector3());
+  }
+  const frac = (x: number): number => x - Math.floor(x);
+  /** The difference of two fractions on the circle (0.999 and 0.001 are 0.002 apart). */
+  const circular = (a: number, b: number): number => Math.abs(((a - b + 0.5) % 1 + 1) % 1 - 0.5);
+
+  it('keeps a world point’s place in the texel grid within 1e-3 texel as the distance advances, in every cascade', () => {
+    const { sun } = setup('high');
+    const random = sequence(55);
+    sun.cascades.forEach((cascade, i) => {
+      for (const [worldX, y, z] of [
+        [12_345.678, -CAMERA_HEIGHT, -12],
+        [980.25, -CAMERA_HEIGHT + 6, -40],
+      ] as const) {
+        const start = 10_000 + worldX - 20;
+        const first = texelAt(sun, i, worldX + start, start, y, z);
+        let distance = start;
+        let wraps = 0;
+        let previous = first.x;
+        for (let step = 0; step < 400; step++) {
+          distance += random() * cascade.period * 3;
+          const t = texelAt(sun, i, worldX + start, distance, y, z);
+          expect(circular(frac(t.x), frac(first.x)), `cascade ${i} at ${distance}`).toBeLessThan(1e-3);
+          expect(Math.abs(t.y - first.y), `cascade ${i} at ${distance}`).toBeLessThan(1e-3);
+          if (Math.abs(t.x - previous) > 0.5) wraps++;
+          previous = t.x;
+        }
+        // Not vacuous: the camera jumped back a whole texel many times.
+        expect(wraps).toBeGreaterThan(100);
+      }
+    });
+  });
+
+  it('is what holds the grid: without it, a point crawls across its texel', () => {
+    const { sun } = setup('high');
+    sun.update(0);
+    shadowMatrix(sun, 0);
+    const first = shadowTexel(sun.lights[0]!, new Vector3(5, -CAMERA_HEIGHT, -10), new Vector3());
+    const moved = shadowTexel(sun.lights[0]!, new Vector3(5 - sun.cascades[0]!.period * 0.37, -CAMERA_HEIGHT, -10), new Vector3());
+    expect(circular(frac(moved.x), frac(first.x))).toBeGreaterThan(0.3);
+  });
+
+  it('allocates nothing per frame: update writes the same objects and refits nothing', () => {
+    const { sun } = setup('high');
+    const light = sun.lights[0]!;
+    const position = light.position;
+    const target = light.target.position;
+    const projection = light.shadow.camera.projectionMatrix.clone();
+    const cascades = sun.cascades;
+    const spies = [
+      vi.spyOn(Vector3.prototype, 'clone'),
+      vi.spyOn(Matrix4.prototype, 'clone'),
+      vi.spyOn(Array.prototype, 'map'),
+      vi.spyOn(Array.prototype, 'slice'),
+      vi.spyOn(Array.prototype, 'filter'),
+    ];
+    for (let i = 0; i < 1000; i++) sun.update(i * 0.37);
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    }
+    expect(light.position).toBe(position);
+    expect(light.target.position).toBe(target);
+    expect(light.shadow.camera.projectionMatrix.equals(projection)).toBe(true);
+    expect(sun.cascades).toEqual(cascades);
+  });
+});
+
+describe('the sun', () => {
+  it('takes its direction from the palette, and setDirection moves the light and the shadows together', () => {
+    const { look, sun } = setup('high');
+    expect([sun.azimuthDeg, sun.elevationDeg]).toEqual([GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg]);
+    const dir = (): Vector3 => sun.lights[0]!.position.clone().sub(sun.lights[0]!.target.position).normalize();
+    expect(dir().distanceTo(look.uniforms.uSunDir.value)).toBeLessThan(1e-12);
+    const before = sun.cascades[1]!.box;
+    sun.setDirection(60, 40);
+    expect(look.uniforms.uSunDir.value.y).toBeCloseTo(Math.sin(40 * DEG), 12);
+    expect(dir().distanceTo(look.uniforms.uSunDir.value)).toBeLessThan(1e-12);
+    // A higher sun's casters reach less far towards it: a shallower box.
+    expect(sun.cascades[1]!.box.maxS - sun.cascades[1]!.box.minS).toBeLessThan(before.maxS - before.minS);
+  });
+
+  it('allocates each cascade’s map at the preset’s size at the switch, and frees them on Low', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const sun = new Sun(look);
+    const { renderer, live } = mockRenderer();
+    sun.fit(viewCamera());
+    for (const preset of [...QUALITY_PRESET_NAMES, 'medium', 'ultra', 'high', 'low'] as const) {
+      const settings = QUALITY_PRESETS[preset].shadows;
+      sun.setQuality(settings, renderer);
+      expect(live.size, preset).toBe(settings.cascades);
+      expect(renderer.shadowMap.enabled, preset).toBe(settings.cascades > 0);
+      sun.lights.forEach((light, i) => {
+        const on = i < settings.cascades;
+        expect([light.visible, light.castShadow], `${preset} ${i}`).toEqual([on, on]);
+        expect(light.shadow.map?.width ?? 0, `${preset} ${i}`).toBe(on ? settings.mapSize : 0);
+        if (on) expect(live.has(light.shadow.map as WebGLRenderTarget)).toBe(true);
+      });
+      expect(look.uniforms.uSunCascadeSplit.value, preset).toBe(settings.cascades > 1 ? SUN_SHADOW_SPLIT_M : 1e30);
+    }
+    expect(live.size).toBe(0);
+  });
+
+  it('lets the shadow cameras, and only them, see the shadow-only layer; the train body casts only when its shadow can be seen', () => {
+    const { sun, camera } = setup('high');
+    for (const light of sun.lights) {
+      expect(light.shadow.camera.layers.isEnabled(SHADOW_ONLY_LAYER)).toBe(true);
+      expect(light.shadow.camera.layers.isEnabled(0)).toBe(true);
+    }
+    expect(camera.layers.isEnabled(SHADOW_ONLY_LAYER)).toBe(false);
+    const body = createTrainShadowBody();
+    expect(body).toBeInstanceOf(Mesh);
+    expect(body.layers.isEnabled(0)).toBe(false);
+    expect(body.castShadow).toBe(true);
+    sun.addTrainBody(body);
+    // The golden-hour sun stands on the window's side: the train's shadow falls behind the eye.
+    expect(body.visible).toBe(false);
+    sun.setDirection(150, 20);
+    expect(body.visible).toBe(true);
+  });
+});

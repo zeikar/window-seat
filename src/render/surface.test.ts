@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BackSide,
@@ -44,9 +44,14 @@ import {
   SURFACE_BRDF_GLSL,
   SURFACE_HOOKS_GLSL,
   SURFACE_RAMP_GLSL,
+  SURFACE_SHADOW_GLSL,
   type LightColorUniforms,
   type Look,
 } from './surface';
+import { getBakedTextures } from './bake';
+import { SHADOW_DEFINE, shadowReceiversOn } from './light/shadows';
+import { createWatersideMaterial } from './watersideMaterial';
+import { createGroundMaterial } from './worldMaterials';
 
 const hueDeg = (c: Color): number => c.getHSL({ h: 0, s: 0, l: 0 }).h * 360;
 const hueDistance = (a: number, b: number): number => {
@@ -580,6 +585,56 @@ void main() {
 }
 `;
 
+describe('sun shadows (#55)', () => {
+  const textures = getBakedTextures();
+  const receivers = (look: Look): ShaderMaterial[] => [
+    createSurfaceMaterial(look, 'concrete'),
+    createGroundMaterial(look, textures.paddyWater, textures.grass),
+    createWatersideMaterial(look, textures, { water: ALBEDO.grass[0], waterTile: 4, mirror: [0.2, 0.9], glint: 0, surf: false }),
+  ];
+
+  it('are drawn by the sun-lit surfaces, the ground and the waterside where the preset has cascades, and never by a surface with a light of its own', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const own = createSurfaceMaterial(look, 'moquette', { light: new Vector3(0, 1, 0), lightColors: createLightColors(0xffffff, 0x8080ff, 0x202020) });
+    const made = receivers(look);
+    // Low (the default): no lights wired, no shadow GLSL, the programs Low drew before #55.
+    for (const m of [...made, own]) expect([m.name, m.lights, SHADOW_DEFINE in m.defines]).toEqual([m.name, false, false]);
+    for (const preset of ['medium', 'high', 'ultra', 'low', 'high'] as const) {
+      const versions = made.map((m) => m.version);
+      setSurfaceQuality(look, preset);
+      const on = preset !== 'low';
+      expect(shadowReceiversOn(look)).toBe(on);
+      for (const m of made) expect([m.name, m.lights, SHADOW_DEFINE in m.defines], preset).toEqual([m.name, on, on]);
+      expect([own.lights, SHADOW_DEFINE in own.defines]).toEqual([false, false]);
+      // A change of preset that turns them on or off marks each for a new program.
+      if (preset !== 'ultra' && preset !== 'high') made.forEach((m, i) => expect(m.version, `${m.name} ${preset}`).toBeGreaterThan(versions[i]!));
+    }
+    // Made on a preset with shadows: on from the start, each with its own lights uniforms (three
+    // wires each material to the scene it is drawn in).
+    const late = receivers(look);
+    for (const m of late) expect([m.lights, SHADOW_DEFINE in m.defines]).toEqual([true, true]);
+    expect(late[0]!.uniforms.directionalShadowMatrix).toBeDefined();
+    expect(late[0]!.uniforms.directionalShadowMatrix).not.toBe(late[1]!.uniforms.directionalShadowMatrix);
+    expect(late[0]!.uniforms.uSunCascadeSplit).toBe(look.uniforms.uSunCascadeSplit);
+  });
+
+  it('multiply N·L, so a cast shadow lands in the shadow band, in the surface hook, the ground and the waterside', () => {
+    expect(normaliseGlsl(SURFACE_SHADOW_GLSL)).toContain(normaliseGlsl('#ifdef SURFACE_SHADOWS\nfloat surfaceShadow() { return sunShadow(); }\n#endif'));
+    const look = createLook(GOLDEN_HOUR);
+    const [surface, ground, waterside] = receivers(look).map((m) => normaliseGlsl(m.fragmentShader));
+    expect(surface).toContain(normaliseGlsl('surfaceRamp(ndl * shadow, uRampSoftness)'));
+    expect(ground).toContain(normaliseGlsl('rampLevel(clamp(uSunDir.y, 0.0, 1.0) * sunShadow())'));
+    expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunShadow())'));
+    // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
+    const n = new Vector3(0, 1, 0);
+    const base = new Color(0.4, 0.5, 0.3);
+    const shaded = shadeSurface(look, 'concrete', base, { normal: n, view: new Vector3(0, 0, 1) }, { shadow: 0 });
+    expect(shaded.diffuse.equals(shadeDiffuse(look, 'concrete', base, 0, new Color()))).toBe(true);
+    expect(shaded.specular.getHex()).toBe(0);
+    expect(shaded.rim.getHex()).toBe(0);
+  });
+});
+
 describe('the shader, pinned to its CPU mirror', () => {
   const look = createLook(GOLDEN_HOUR);
   const fragment = normaliseGlsl(createSurfaceMaterial(look, 'stainless').fragmentShader);
@@ -712,13 +767,19 @@ describe('palettes drive the light, not Three.js lights', () => {
       return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
     });
 
-  it('uses no lit Three.js material and no Three.js light anywhere in src/', () => {
+  it('uses no lit Three.js material and no Three.js light anywhere in src/, but the sun’s shadow casters', () => {
     const forbidden =
-      /\b(?:MeshStandardMaterial|MeshPhysicalMaterial|MeshPhongMaterial|MeshLambertMaterial|MeshToonMaterial|(?:Ambient|Directional|Hemisphere|Point|Spot|RectArea)Light)\b/;
+      /\b(?:MeshStandardMaterial|MeshPhysicalMaterial|MeshPhongMaterial|MeshLambertMaterial|MeshToonMaterial|(?:Ambient|Hemisphere|Point|Spot|RectArea)Light)\b/;
     const files = sources(SRC);
     expect(files.length).toBeGreaterThan(3);
     const hits = files.filter((file) => forbidden.test(readFileSync(file, 'utf8')));
     expect(hits).toEqual([]);
+    // DirectionalLights are the sun's shadow cascades alone (#55): the receivers read their
+    // shadow maps, never their colours or directions (the palette lights every surface).
+    const directional = files.filter((file) => /\bDirectionalLight\b/.test(readFileSync(file, 'utf8')));
+    expect(directional.map((file) => relative(SRC, file))).toEqual([join('render', 'light', 'Sun.ts')]);
+    const lightColours = files.filter((file) => /\b(?:directionalLights|ambientLightColor|hemisphereLights)\b/.test(readFileSync(file, 'utf8')));
+    expect(lightColours).toEqual([]);
   });
 
 });

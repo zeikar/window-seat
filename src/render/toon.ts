@@ -52,6 +52,11 @@ export interface LookUniforms {
   uRampLevels: IUniform<Vector3>;
   uRimIntensity: IUniform<number>;
   uSpecularIntensity: IUniform<number>;
+  /**
+   * The view depth (m) where the sun's second shadow cascade takes over from the first
+   * (render/light/Sun.ts sets it per preset).
+   */
+  uSunCascadeSplit: IUniform<number>;
 }
 
 /** The shared look: uniforms and the ramp texture, created once and reused by every material. */
@@ -90,7 +95,7 @@ function writeRampData(ramp: readonly RampStop[], data: Uint8Array, width: numbe
 }
 
 /** World-space unit vector towards the sun for a palette, written into `target`. */
-export function sunDirection(palette: Palette, target: Vector3): Vector3 {
+export function sunDirection(palette: Pick<Palette, 'sunAzimuthDeg' | 'sunElevationDeg'>, target: Vector3): Vector3 {
   const el = (palette.sunElevationDeg * Math.PI) / 180;
   const az = (palette.sunAzimuthDeg * Math.PI) / 180;
   return target.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
@@ -139,6 +144,7 @@ export function createLook(palette: Palette): Look {
     uRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
     uSpecularIntensity: { value: 0 },
+    uSunCascadeSplit: { value: 1e30 },
   };
   const look: Look = { uniforms, ramp, palette };
   applyPalette(look, palette);
