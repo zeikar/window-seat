@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.9×, Medium 1.47× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.89×, Medium 1.46× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -237,15 +237,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * there the shafts draw nothing, though their two targets stay allocated and their programs
  * compiled). Measured at 640×360 (main 04d0ff8, with #51's maps, then this branch; paddies,
  * village, station, coast, portal, interior):
- * - Medium (4 levels: 7 calls, 2 programs, 4 textures, 4 targets): 85, 126, 192, 88, 95 and 78
+ * - Medium (4 levels: 6 calls, 2 programs, 4 textures, 4 targets): 84, 125, 191, 87, 94 and 77
  *   calls; 45 programs; 31, 33, 33, 31, 31 and 29 textures; 8 targets;
- * - High (5 levels and the shafts: 11 calls, 4 programs, 7 textures, 7 targets): 97, 156, 248,
- *   99, 110 and 87 calls (the interior's without the shafts' 2); 47 programs; 36, 38, 38, 36, 36
+ * - High (5 levels and the shafts: 10 calls, 4 programs, 7 textures, 7 targets): 96, 155, 247,
+ *   98, 109 and 86 calls (the interior's without the shafts' 2); 47 programs; 36, 38, 38, 36, 36
  *   and 34 textures; 12 targets (10 at the interior);
- * - Ultra (6 levels and the shafts: 13 calls): 99, 158, 250, 101, 112 and 89 calls; 47
+ * - Ultra (6 levels and the shafts: 12 calls): 98, 157, 249, 100, 111 and 88 calls; 47
  *   programs; 37, 39, 39, 37, 37 and 35 textures; 13 targets (11 at the interior).
- * So calls: Medium 1.42× → 1.47× (the station's 192, at its floor exactly) and High 1.85× →
- * 1.9× (the station's 248, at its floor exactly; PLAN §6 changed with both); Ultra's 2× holds
+ * So calls: Medium 1.42× → 1.46× (the station's 191, at its floor exactly) and High 1.85× →
+ * 1.89× (the station's 247, at its floor exactly; PLAN §6 changed with both); Ultra's 2× holds
  * (262). Programs: Medium 1.75× → 1.8× (45) and High 1.8× → 1.88× (47), each at its floor;
  * Ultra's 2× holds (50). Textures: the interior has the fewest of the baseline's (12), so it is
  * the tightest: Medium 2.1× → 2.42× (29) and High 2.5× → 2.84× (34), each at its floor; Ultra's
@@ -267,8 +267,8 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.47, triangles: 2.3, programs: 1.8, textures: 2.42, renderTargets: 9 },
-  high: { calls: 1.9, triangles: 3.55, programs: 1.88, textures: 2.84, renderTargets: 13 },
+  medium: { calls: 1.46, triangles: 2.3, programs: 1.8, textures: 2.42, renderTargets: 9 },
+  high: { calls: 1.89, triangles: 3.55, programs: 1.88, textures: 2.84, renderTargets: 13 },
   ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 14 },
 };
 
@@ -326,11 +326,12 @@ export const GTAO_ADDS: Readonly<RenderMeasure> = {
 /**
  * What bloom (#58) adds to a frame of the presets that have it over the same frame with
  * `?bloom=0`, at every view, for a chain of `levels`: its downsamples (the first thresholds the
- * scene) and upsamples, each one full-screen triangle into its own level (no scene re-render),
+ * scene) and its upsamples back to level 1 (none into level 0), each one full-screen triangle
+ * into its own level (no scene re-render),
  * its two programs (the downsample and the upsample), and a target and its texture per level.
  */
 export function bloomAdds(levels: number): RenderMeasure {
-  return { calls: 2 * levels - 1, triangles: 2 * levels - 1, programs: 2, textures: levels, renderTargets: levels };
+  return { calls: 2 * levels - 2, triangles: 2 * levels - 2, programs: 2, textures: levels, renderTargets: levels };
 }
 
 /**

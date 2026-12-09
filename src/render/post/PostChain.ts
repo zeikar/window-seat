@@ -216,9 +216,9 @@ export class PostChain {
       this.bloomPass = new BloomPass(settings, this.compileGeometry);
       this.composer.insertPass(this.bloomPass, this.composer.passes.indexOf(this.finalPass));
     }
-    // Level 0 holds every level's blur: the palette's strength over the levels, so each preset
-    // blooms as brightly.
-    this.finalPass.setBloom({ texture: this.bloomPass.texture, strength: strength / settings.levels });
+    // Level 1 holds the blur of every level from it down: the palette's strength over those
+    // levels, so each preset blooms as brightly.
+    this.finalPass.setBloom({ texture: this.bloomPass.texture, strength: strength / this.bloomPass.blurLevels });
   }
 
   /** The shafts pass, while the preset has shafts; null otherwise. */

@@ -66,7 +66,7 @@ describe('bloom', () => {
     expect(ACTIVE_PALETTE.bloomStrength).toBeLessThan(1);
   });
 
-  it('thresholds the scene into level 0, downsamples to the last level, then adds each upsample onto the level above', () => {
+  it('thresholds the scene into level 0, downsamples to the last level, then adds each upsample onto the level above, up to level 1', () => {
     const { pass, scene, draws, asRenderer, renderer } = setup(4);
     const [l0, l1, l2, l3] = pass.targets;
     pass.render(asRenderer, scene, scene);
@@ -77,12 +77,13 @@ describe('bloom', () => {
       ['bloom-down', l3],
       ['bloom-up', l2],
       ['bloom-up', l1],
-      ['bloom-up', l0],
     ]);
     // Only the first downsample thresholds, and it reads the scene; each next level reads the one before.
     expect(draws.map((d) => d.prefilter).slice(0, 4)).toEqual([1, 0, 0, 0]);
-    expect(draws.map((d) => d.source)).toEqual([scene.texture, l0!.texture, l1!.texture, l2!.texture, l3!.texture, l2!.texture, l1!.texture]);
-    expect(pass.texture).toBe(l0!.texture);
+    expect(draws.map((d) => d.source)).toEqual([scene.texture, l0!.texture, l1!.texture, l2!.texture, l3!.texture, l2!.texture]);
+    // Level 1 is what the final pass adds: the blur of the three levels from it down.
+    expect(pass.texture).toBe(l1!.texture);
+    expect(pass.blurLevels).toBe(3);
     // Upsamples add onto the level: one to one, no clear.
     const up = (pass as unknown as { upMaterial: ShaderMaterial }).upMaterial;
     expect([up.blending, up.blendSrc, up.blendDst]).toEqual([CustomBlending, OneFactor, OneFactor]);
@@ -95,7 +96,7 @@ describe('bloom', () => {
     const materials = [(pass as unknown as { downMaterial: ShaderMaterial }).downMaterial, (pass as unknown as { upMaterial: ShaderMaterial }).upMaterial];
     const versions = materials.map((m) => m.version);
     for (let i = 0; i < 50; i++) pass.render(asRenderer, scene, scene);
-    expect(draws).toHaveLength(50 * 9);
+    expect(draws).toHaveLength(50 * 8);
     expect(pass.targets).toEqual(targets);
     expect(materials.map((m) => m.version)).toEqual(versions);
   });

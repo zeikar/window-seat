@@ -318,7 +318,7 @@ describe('PostChain bloom, sun shafts and lens (#58)', () => {
       ...chain.ao!.targets,
       ...shafts.targets,
       ...bloom.targets,
-      ...[...bloom.targets].reverse().slice(1),
+      ...[...bloom.targets].reverse().slice(1, -1),
       null,
     ]);
     const final = chain.finalPass.material;
@@ -326,8 +326,8 @@ describe('PostChain bloom, sun shafts and lens (#58)', () => {
     expect(final.defines).toHaveProperty('USE_SHAFTS');
     expect(final.uniforms.tBloom?.value).toBe(bloom.texture);
     expect(final.uniforms.tShafts?.value).toBe(shafts.texture);
-    // The palette's strength over the levels; the shafts' at this frame's weight.
-    expect(final.uniforms.uBloomStrength?.value).toBeCloseTo(0.25 / 5);
+    // The palette's strength over the levels level 1 sums (all but level 0); the shafts' at this frame's weight.
+    expect(final.uniforms.uBloomStrength?.value).toBeCloseTo(0.25 / 4);
     expect(final.uniforms.uShaftStrength?.value).toBeCloseTo(0.8 * shafts.weight);
     expect(shafts.weight).toBeGreaterThan(0);
   });
@@ -373,7 +373,8 @@ describe('PostChain bloom, sun shafts and lens (#58)', () => {
     expect(chain.shafts).toBe(shafts);
     expect(bloom.targets).toHaveLength(6);
     expect(bloom.targets[0]).toBe(level0);
-    expect(chain.finalPass.material.uniforms.uBloomStrength?.value).toBeCloseTo(0.25 / 6);
+    expect(chain.finalPass.material.uniforms.tBloom?.value).toBe(bloom.targets[1]!.texture);
+    expect(chain.finalPass.material.uniforms.uBloomStrength?.value).toBeCloseTo(0.25 / 5);
     const freed: string[] = [];
     for (const target of [...bloom.targets, ...shafts.targets]) target.addEventListener('dispose', () => freed.push(target.texture.name));
     chain.setShafts(QUALITY_PRESETS.medium.shafts);

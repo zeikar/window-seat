@@ -18,16 +18,19 @@ import { FULL_SCREEN_VERTEX } from './FinalPass';
 
 // Bloom (#58; PLAN §6, "Post chain"), on Medium and up: what is brighter than BLOOM's threshold
 // in the exposure-scaled HDR image (the sun's disc, its glints) spreads round it. A dual-filter
-// chain (Bjørge's downsample and upsample kernels): the scene, thresholded with a soft knee as it
-// is first downsampled, into level 0 at half the frame's resolution, then down level by level
-// (each half the one before), then back up, each upsample added onto the level above it. Level 0
-// then holds every level's blur of the bright parts, and the final pass adds it (FinalPass,
-// setBloom), scaled by the palette's strength over the levels.
+// chain (Bjørge's downsample and upsample kernels): the scene, thresholded with a soft knee, into
+// level 0 at half the frame's resolution (one bilinear tap: the 2 × 2 box under each pixel), then
+// down level by level (each half the one before), then back up to level 1, each upsample added
+// onto the level above it. Level 1 then holds the blur of the bright parts at every level from it
+// down, and the final pass adds it (FinalPass, setBloom), scaled by the palette's strength over
+// those levels. Level 0 is only the thresholded source of level 1: its own blur, the tightest,
+// would add little round what the threshold passes, at most of the chain's cost (it is the
+// largest level), so nothing is upsampled into it.
 //
 // One half-float target per level, made at a preset switch (or the chain's start) and resized in
 // place by setSize, never per frame. The upsamples blend additively into the level the downsample
 // left there, so no level needs a second target. Two programs: the downsample (the first,
-// thresholding one among them, by a uniform) and the upsample.
+// thresholding one among them, by a uniform) and the upsample. At least two levels.
 
 /** A preset's bloom (config.ts, QUALITY_PRESETS' `bloom`): its levels, 0 for none. */
 export interface BloomSettings {
@@ -55,37 +58,33 @@ const DOWNSAMPLE = /* glsl */ `
 uniform sampler2D tSource;
 // The source's texel size.
 uniform vec2 uTexel;
-// 1 for the first downsample (from the scene): each tap is thresholded.
+// 1 for the first downsample (from the scene): one tap, thresholded.
 uniform float uPrefilter;
 uniform float uExposure;
 varying vec2 vUv;
 
-// A tap of the source; for the first level, only what is brighter than the threshold, with a
-// soft knee, by its brightest channel after exposure (so the threshold is in what the screen
-// shows), each tap clamped first.
-vec3 tap(const in vec2 uv) {
-  vec3 c = texture2D(tSource, uv).rgb;
+void main() {
+  // The 2 × 2 source texels under this pixel (one bilinear tap at its centre).
+  vec3 centre = texture2D(tSource, vUv).rgb;
   if (uPrefilter > 0.5) {
-    float bright = max(max(c.r, c.g), c.b) * uExposure;
+    // Only what is brighter than the threshold, with a soft knee, by its brightest channel after
+    // exposure (so the threshold is in what the screen shows), clamped first.
+    float bright = max(max(centre.r, centre.g), centre.b) * uExposure;
     if (bright > CLAMP) {
-      c *= CLAMP / bright;
+      centre *= CLAMP / bright;
       bright = CLAMP;
     }
     float soft = clamp(bright - THRESHOLD + KNEE, 0.0, 2.0 * KNEE);
     soft = soft * soft / (4.0 * KNEE);
-    c *= max(soft, bright - THRESHOLD) / max(bright, 1e-4);
+    gl_FragColor = vec4(centre * (max(soft, bright - THRESHOLD) / max(bright, 1e-4)), 1.0);
+    return;
   }
-  return c;
-}
-
-void main() {
-  // The 2 × 2 source texels under this pixel (one bilinear tap at its centre), weighted 4, and
-  // the four diagonal 2 × 2 blocks round them.
-  vec3 sum = tap(vUv) * 4.0;
-  sum += tap(vUv - uTexel);
-  sum += tap(vUv + uTexel);
-  sum += tap(vUv + vec2(uTexel.x, -uTexel.y));
-  sum += tap(vUv - vec2(uTexel.x, -uTexel.y));
+  // Weighted 4, and the four diagonal 2 × 2 blocks round it.
+  vec3 sum = centre * 4.0;
+  sum += texture2D(tSource, vUv - uTexel).rgb;
+  sum += texture2D(tSource, vUv + uTexel).rgb;
+  sum += texture2D(tSource, vUv + vec2(uTexel.x, -uTexel.y)).rgb;
+  sum += texture2D(tSource, vUv - vec2(uTexel.x, -uTexel.y)).rgb;
   gl_FragColor = vec4(sum * 0.125, 1.0);
 }
 `;
@@ -181,9 +180,14 @@ export class BloomPass extends Pass {
     this.syncLevels();
   }
 
-  /** Level 0, which ends up holding every level's blur: what the final pass adds. */
+  /** Level 1, which ends up holding the blur of every level from it down: what the final pass adds. */
   get texture(): Texture {
-    return this.levelTargets[0]!.texture;
+    return this.levelTargets[1]!.texture;
+  }
+
+  /** The levels the final pass's {@link texture} sums (all but level 0, the thresholded source). */
+  get blurLevels(): number {
+    return this.levelTargets.length - 1;
   }
 
   /** The level targets, largest first. */
@@ -243,8 +247,8 @@ export class BloomPass extends Pass {
       renderer.render(this.downMesh, this.camera);
       source = targets[i]!;
     }
-    // Back up, each level's upsample added onto the one above it.
-    for (let i = targets.length - 2; i >= 0; i--) {
+    // Back up to level 1, each level's upsample added onto the one above it.
+    for (let i = targets.length - 2; i >= 1; i--) {
       const smaller = targets[i + 1]!;
       up.tSource!.value = smaller.texture;
       (up.uTexel!.value as Vector2).set(1 / smaller.width, 1 / smaller.height);
@@ -261,9 +265,9 @@ export class BloomPass extends Pass {
     this.upMaterial.dispose();
   }
 
-  /** Make or free targets to the settings' levels (at least one, so {@link texture} always has one). */
+  /** Make or free targets to the settings' levels (at least two, so {@link texture} always has one). */
   private syncLevels(): void {
-    const levels = Math.max(1, this.settings.levels);
+    const levels = Math.max(2, this.settings.levels);
     while (this.levelTargets.length > levels) this.levelTargets.pop()!.dispose();
     while (this.levelTargets.length < levels) this.levelTargets.push(levelTarget(this.levelTargets.length));
     this.resize();

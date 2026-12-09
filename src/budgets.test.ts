@@ -105,14 +105,14 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.9×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.89×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.9);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.89);
     }
     expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.9);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.89);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -160,7 +160,7 @@ describe('render budgets', () => {
   });
 
   it('count bloom’s draws, programs and targets by its levels, and the shafts’ as their two passes', () => {
-    expect(bloomAdds(5)).toEqual({ calls: 9, triangles: 9, programs: 2, textures: 5, renderTargets: 5 });
+    expect(bloomAdds(5)).toEqual({ calls: 8, triangles: 8, programs: 2, textures: 5, renderTargets: 5 });
     expect(SHAFTS_ADDS).toEqual({ calls: 2, triangles: 2, programs: 2, textures: 2, renderTargets: 2 });
   });
 
