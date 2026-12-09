@@ -91,9 +91,11 @@ test('the same seed and freeze distance render the same frame; another seed diff
     await testInfo.attach(name, { body: shot, contentType: 'image/png' });
     return pixels;
   };
-  const a = await shoot('?seed=4242&freeze=1500', 'seed-4242-a');
-  const b = await shoot('?seed=4242&freeze=1500', 'seed-4242-b');
-  const c = await shoot('?seed=777&freeze=1500', 'seed-777');
+  // In the opening paddies, which every seed has (world/biomes.ts), laid out field by field
+  // from the seed.
+  const a = await shoot('?seed=4242&freeze=300', 'seed-4242-a');
+  const b = await shoot('?seed=4242&freeze=300', 'seed-4242-b');
+  const c = await shoot('?seed=777&freeze=300', 'seed-777');
 
   const same = diff(a, b);
   const different = diff(a, c);

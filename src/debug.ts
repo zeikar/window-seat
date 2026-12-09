@@ -19,6 +19,8 @@ import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
+import { biomeWeights, type BiomeWeights } from './world/biomes';
+import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 
 type Pixel = [number, number, number, number];
 
@@ -95,7 +97,8 @@ export interface DebugHandle {
   readonly memory: { geometries: number; textures: number; programs: number };
   /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
-   * streaming and drawing at each step, as a fast ride would.
+   * streaming and drawing at each step, as a fast ride would. The feature layers' ride time
+   * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
    */
   fastForward(metres: number, step?: number): void;
   /**
@@ -111,6 +114,15 @@ export interface DebugHandle {
    * `[r, g, b, …]` row by row from the top left.
    */
   sampleGrid(cols: number, rows: number): number[];
+  /**
+   * The line's next feature of a kind for this seed (world/line.ts, nextFeature): the first that
+   * starts at or after `from` (m), as plain data (world distances), or null when none comes
+   * within 1000 segments. Freeze there (`?freeze=`) to look at a feature without hard-coding a
+   * distance per seed.
+   */
+  nextFeature(kind: FeatureKind, from: number): LineFeature | null;
+  /** The biome weights at a distance along the line (m) for this seed (world/biomes.ts). */
+  biomeAt(distance: number): BiomeWeights;
 }
 
 export const DEBUG_HANDLE_KEY = '__windowSeat';
@@ -217,9 +229,12 @@ export function installDebugHandle(
       if (!Number.isFinite(metres)) throw new RangeError(`fastForward distance must be finite: ${metres}`);
       const { renderer, scene, camera, ride } = engine;
       for (let moved = 0; moved < metres; moved += step) {
-        ride.distance += Math.min(step, metres - moved);
+        const d = Math.min(step, metres - moved);
+        ride.distance += d;
         carriage.update(ride.distance, ride.speed, engine.sway);
-        world.update(ride.distance);
+        // Feature layers' ride time runs on as the step would take at the current speed
+        // (and holds when the train is at rest).
+        world.update(ride.distance, ride.speed > 0 ? d / ride.speed : 0);
         renderer.render(scene, camera);
       }
     },
@@ -275,6 +290,14 @@ export function installDebugHandle(
         }
       }
       return out;
+    },
+    nextFeature(kind: FeatureKind, from: number) {
+      if (!FEATURE_KINDS.includes(kind)) throw new RangeError(`no feature kind ${kind}`);
+      const feature = nextFeature(world.seed, kind, from);
+      return feature && { ...feature };
+    },
+    biomeAt(distance: number) {
+      return biomeWeights(world.seed, distance);
     },
     readPixel(x: number, y: number): Pixel {
       return readPixels(engine, [[x, y]])[0] ?? [0, 0, 0, 0];

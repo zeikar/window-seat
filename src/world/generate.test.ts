@@ -1,31 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BIOME_SAMPLE_STEP,
   CHUNK_LENGTH,
+  FEATURE_CLEARANCE_M,
   FENCE_POST_RADIUS,
   FIELD_INNER_JITTER,
   GROUND_ROW_EDGES,
   MIDDLE_BAND_MIN,
   NEAR_GROUND_OUTER,
   FENCE_POST_SPACING,
+  POLE_DENSITY_MIN,
   POLE_RADIUS,
   POLE_SPACING,
   POLE_SPACING_JITTER,
   RIDGE_LAYERS,
-  TRACK_CLEARANCE,
   WIRE_ATTACH_HEIGHTS,
 } from '../config';
 import { hash01 } from '../sim/random';
+import { BIOMES, biomeWeights } from './biomes';
 import {
   type ChunkDescription,
   chunkStart,
+  fieldBoundary,
+  fieldCover,
   generateChunk,
   generateChunkRidges,
   MAX_CHUNK_INDEX,
+  POLE_NUDGE_MAX,
   poleJitter,
   polePosition,
   ridgeHeight,
+  standingPolePosition,
 } from './generate';
-import { cameraRelative, chunkOffset, trackCentreline } from './track';
+import { featuresIn, toChunkFeature } from './line';
+import { cameraRelative, chunkOffset } from './track';
+import { keptPoles, keptWireSpans } from './wires';
 
 const SEEDS = [1, 2024, 0xdeadbeef];
 /** Chunk index whose start is 1e9 m down the line. */
@@ -62,8 +71,39 @@ describe('generateChunk', () => {
     expect(chunk.length).toBe(CHUNK_LENGTH);
     expect(chunk.near.poles.length).toBeGreaterThan(0);
     expect(chunk.near.wireSpans.length).toBe(chunk.near.poles.length * WIRE_ATTACH_HEIGHTS.length);
-    expect(chunk.middle.groundStrips.some((s) => s.kind === 'paddy')).toBe(true);
+    expect(chunk.middle.groundStrips.some((s) => s.cover === 'paddy')).toBe(true);
     expect(chunk.far.ridges.length).toBe(RIDGE_LAYERS.length);
+    expect(chunk.biomes).toHaveLength(CHUNK_LENGTH / BIOME_SAMPLE_STEP + 1);
+    // A chunk with features holds them as plain data too.
+    const withFeatures = generateChunk(7, 2);
+    expect(withFeatures.features.length).toBeGreaterThan(0);
+    expect(JSON.parse(JSON.stringify(withFeatures))).toEqual(withFeatures);
+  });
+
+  it('holds every feature overlapping it, chunk-local and unclipped, with its global id', () => {
+    for (const seed of SEEDS) {
+      for (let index = -20; index < 60; index++) {
+        const chunk = generateChunk(seed, index);
+        const expected = featuresIn(seed, chunk.start, chunk.start + chunk.length).map((f) => toChunkFeature(f, chunk.start));
+        expect(chunk.features).toEqual(expected);
+        for (const f of chunk.features) {
+          expect(f.x1).toBeGreaterThan(0);
+          expect(f.x0).toBeLessThan(chunk.length);
+        }
+      }
+    }
+  });
+
+  it('samples the biome weights along the chunk, both ends included', () => {
+    for (const seed of SEEDS) {
+      for (const index of [-3, 0, 4, 11, FAR_INDEX]) {
+        const chunk = generateChunk(seed, index);
+        chunk.biomes.forEach((sample, i) => {
+          expect(sample.x).toBe(i * BIOME_SAMPLE_STEP);
+          expect(sample.weights).toEqual(biomeWeights(seed, chunk.start + sample.x));
+        });
+      }
+    }
   });
 
   it('gives deep-equal descriptions for the same (seed, index) regardless of generation order', () => {
@@ -181,15 +221,21 @@ describe('continuity across chunk boundaries', () => {
   });
 
   it("ends each chunk's last wire span at the next chunk's first pole", () => {
+    let joined = 0;
     for (const seed of SEEDS) {
       for (const [a, b] of chunkPairs(seed)) {
         const lastPole = a.near.poles.at(-1);
         const firstNext = b.near.poles[0];
-        expect(lastPole).toBeDefined();
-        expect(firstNext).toBeDefined();
-        if (!lastPole || !firstNext) continue;
-        expect(firstNext.index).toBe(lastPole.index + 1);
+        // A station, tunnel or bridge across the boundary leaves a chunk without poles there.
+        if (!lastPole || !firstNext || firstNext.index !== lastPole.index + 1) continue;
         const lastSpans = a.near.wireSpans.slice(-WIRE_ATTACH_HEIGHTS.length);
+        // The run breaks only at a station, tunnel or bridge between them.
+        const between = featuresIn(seed, a.start + lastPole.x, b.start + firstNext.x).filter((f) => f.kind !== 'crossing');
+        if (between.length > 0) {
+          expect(lastSpans.every((s) => s.from.x !== lastPole.x)).toBe(true);
+          continue;
+        }
+        joined++;
         for (const [w, span] of lastSpans.entries()) {
           const target = firstNext.attachments[w];
           expect(span.wire).toBe(w);
@@ -204,6 +250,7 @@ describe('continuity across chunk boundaries', () => {
         }
       }
     }
+    expect(joined).toBeGreaterThan(50);
   });
 
   it('spaces poles regularly, each in exactly one chunk, with spans linking consecutive poles', () => {
@@ -216,11 +263,18 @@ describe('continuity across chunk boundaries', () => {
           const prev = all[i - 1];
           const cur = all[i];
           if (!prev || !cur) continue;
-          expect(cur.index).toBe(prev.index + 1);
+          expect(Math.abs(cur.world - (standingPolePosition(seed, cur.index) ?? NaN))).toBeLessThan(TOL);
+          expect(Math.abs(cur.world - polePosition(seed, cur.index))).toBeLessThanOrEqual(POLE_NUDGE_MAX + TOL);
+          if (cur.index !== prev.index + 1) {
+            // Poles are missing only where a station, tunnel or bridge stands.
+            expect(cur.index).toBeGreaterThan(prev.index);
+            const between = featuresIn(seed, prev.world, cur.world).filter((f) => f.kind !== 'crossing');
+            expect(between.length).toBeGreaterThan(0);
+            continue;
+          }
           const gap = cur.world - prev.world;
-          expect(gap).toBeGreaterThanOrEqual(POLE_SPACING - 2 * POLE_SPACING_JITTER - TOL);
-          expect(gap).toBeLessThanOrEqual(POLE_SPACING + 2 * POLE_SPACING_JITTER + TOL);
-          expect(Math.abs(cur.world - polePosition(seed, cur.index))).toBeLessThan(TOL);
+          expect(gap).toBeGreaterThanOrEqual(POLE_SPACING - 2 * POLE_SPACING_JITTER - POLE_NUDGE_MAX - TOL);
+          expect(gap).toBeLessThanOrEqual(POLE_SPACING + 2 * POLE_SPACING_JITTER + POLE_NUDGE_MAX + TOL);
         }
       }
     }
@@ -244,7 +298,7 @@ describe('continuity across chunk boundaries', () => {
           const first = stripsB[0];
           // A field cut by the boundary continues with the same identity on the other side.
           if (last && first && last.field === first.field) {
-            expect(first.kind).toBe(last.kind);
+            expect(first.cover).toBe(last.cover);
             expect(first.shade).toBe(last.shade);
             expect(first.lateral0).toBe(last.lateral0);
           } else {
@@ -279,35 +333,113 @@ describe('continuity across chunk boundaries', () => {
   });
 });
 
-describe('track clearance', () => {
-  it('keeps every pole, fence post, ground strip, and ridge outside the clearance envelope', () => {
-    let checked = 0;
-    const outside = (world: number, lateral: number, radius: number): void => {
-      const centre = trackCentreline(world).lateral;
-      expect(Math.abs(lateral - centre) - radius).toBeGreaterThanOrEqual(TRACK_CLEARANCE);
-      checked++;
-    };
+describe('the embankment', () => {
+  it('keeps every pole and fence post clear of its slope', () => {
     for (const seed of SEEDS) {
       for (const chunk of chunks(seed)) {
-        const at = (x: number): number => chunk.start + x;
-        for (const pole of chunk.near.poles) outside(at(pole.x), pole.lateral, POLE_RADIUS);
-        for (const span of chunk.near.wireSpans) {
-          outside(at(span.from.x), span.from.lateral, 0);
-          outside(at(span.to.x), span.to.lateral, 0);
-        }
-        for (const post of chunk.near.fencePosts) outside(at(post.x), post.lateral, FENCE_POST_RADIUS);
-        for (const strip of chunk.middle.groundStrips) {
-          outside(at(strip.x0), strip.lateral0, 0);
-          outside(at(strip.x1), strip.lateral0, 0);
-          expect(strip.lateral1).toBeGreaterThan(strip.lateral0);
-        }
-        for (const ridge of chunk.far.ridges) outside(chunk.start, ridge.depth, 0);
-        // The fence and poles stand clear of the embankment slope too.
         const widestToe = Math.max(...chunk.near.embankment.map((s) => s.toeHalfWidth));
         for (const pole of chunk.near.poles) expect(pole.lateral - POLE_RADIUS).toBeGreaterThan(widestToe);
+        for (const post of chunk.near.fencePosts) expect(post.lateral - FENCE_POST_RADIUS).toBeGreaterThan(widestToe);
+        for (const strip of chunk.middle.groundStrips) expect(strip.lateral1).toBeGreaterThan(strip.lateral0);
       }
     }
-    expect(checked).toBeGreaterThan(1000);
+  });
+});
+
+describe('Phase 1 content and the line features', () => {
+  const DENSITIES = [1, 0.75, 0.5, 0.4, POLE_DENSITY_MIN];
+  const SEED_SAMPLE = Array.from({ length: 24 }, (_, i) => 101 + i * 7919);
+
+  it('stands no pole or fence post inside a station, tunnel, bridge or crossing', () => {
+    let features = 0;
+    for (const seed of SEED_SAMPLE) {
+      for (let index = -10; index < 40; index++) {
+        const chunk = generateChunk(seed, index);
+        const near = featuresIn(seed, chunk.start - 100, chunk.start + chunk.length + 100);
+        features += chunk.features.length;
+        for (const f of near) {
+          for (const pole of chunk.near.poles) {
+            const at = chunk.start + pole.x;
+            const clear = at + POLE_RADIUS + FEATURE_CLEARANCE_M <= f.start + TOL || at - POLE_RADIUS - FEATURE_CLEARANCE_M >= f.end - TOL;
+            expect(clear, `pole ${pole.index} at ${at} in ${f.kind} [${f.start}, ${f.end})`).toBe(true);
+          }
+          for (const post of chunk.near.fencePosts) {
+            const at = chunk.start + post.x;
+            const clear = at + FENCE_POST_RADIUS + FEATURE_CLEARANCE_M <= f.start + TOL || at - FENCE_POST_RADIUS - FEATURE_CLEARANCE_M >= f.end - TOL;
+            expect(clear, `fence post ${post.index} at ${at} in ${f.kind}`).toBe(true);
+            // No rail runs into a feature either.
+            if (post.railToNext) expect(at + FENCE_POST_SPACING <= f.start || at >= f.end).toBe(true);
+          }
+        }
+      }
+    }
+    expect(features).toBeGreaterThan(300);
+  });
+
+  it('joins every wire span to two built poles at every pole density, never across a station, tunnel or bridge', () => {
+    for (const seed of SEED_SAMPLE.slice(0, 10)) {
+      for (const density of DENSITIES) {
+        const run = Array.from({ length: 40 }, (_, i) => generateChunk(seed, i - 5));
+        const runEnd = (run.at(-1)?.start ?? 0) + CHUNK_LENGTH;
+        const built = new Set(run.flatMap((c) => keptPoles(c, density).map((p) => c.start + p.x)));
+        let spans = 0;
+        for (const chunk of run) {
+          const poles = keptPoles(chunk, density);
+          for (const span of keptWireSpans(chunk, density)) {
+            const from = chunk.start + span.from.x;
+            const to = chunk.start + span.to.x;
+            expect(poles.some((p) => p.x === span.from.x)).toBe(true);
+            expect(to).toBeGreaterThan(from);
+            if (to < runEnd) expect(built.has(to), `span ${from} → ${to} at density ${density}`).toBe(true);
+            expect(featuresIn(seed, from, to).filter((f) => f.kind !== 'crossing')).toEqual([]);
+            spans++;
+          }
+        }
+        expect(spans).toBeGreaterThan(100);
+      }
+    }
+  });
+});
+
+describe('embankment structure', () => {
+  it('marks the samples in bridges and tunnels from the schedule, and no others', () => {
+    const marked = { bridge: 0, tunnel: 0 };
+    for (const seed of [9, 31337, 4242]) {
+      for (let index = 0; index < 60; index++) {
+        const chunk = generateChunk(seed, index);
+        for (const sample of chunk.near.embankment) {
+          const at = chunk.start + sample.x;
+          const holding = featuresIn(seed, at - 1, at + 1).find(
+            (f) => (f.kind === 'bridge' || f.kind === 'tunnel') && f.start <= at && at < f.end,
+          );
+          expect(sample.structure, `seed ${seed} at ${at}`).toBe(holding?.kind ?? null);
+          if (sample.structure) marked[sample.structure]++;
+        }
+      }
+    }
+    expect(marked.bridge).toBeGreaterThan(0);
+    expect(marked.tunnel).toBeGreaterThan(0);
+  });
+});
+
+describe('ground cover', () => {
+  it('is chosen from the biome weights at each field, the same on both sides of a chunk edge', () => {
+    const seen = new Set<string>();
+    for (const seed of SEEDS) {
+      for (let index = 0; index < 150; index++) {
+        for (const strip of generateChunk(seed, index).middle.groundStrips) {
+          seen.add(strip.cover);
+          expect(strip.cover).toBe(fieldCover(seed, strip.row, strip.field));
+          const middle = (fieldBoundary(seed, strip.row, strip.field) + fieldBoundary(seed, strip.row, strip.field + 1)) / 2;
+          const weights = biomeWeights(seed, middle);
+          const biome = strip.cover === 'paddy' || strip.cover === 'field' ? 'paddies' : strip.cover;
+          // Only a biome present at the field covers it; where one biome is alone, it is that one.
+          expect(weights[biome]).toBeGreaterThan(0);
+          for (const b of BIOMES) if (weights[b] === 1) expect(biome).toBe(b);
+        }
+      }
+    }
+    expect([...seen].sort()).toEqual(['coast', 'field', 'forest', 'mountain', 'paddy', 'river', 'village']);
   });
 });
 

@@ -14,14 +14,18 @@ import {
   NEAR_GROUND_OUTER,
   VIEW_HALF_WIDTH_TAN,
   RIDGE_LAYERS,
-  WIRE_ATTACH_HEIGHTS,
+  WIRE_SEGMENTS,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
-import { generateChunk, ridgeHeight } from '../world/generate';
-import { MAX_WIRE_OVERHANG } from '../world/wires';
+import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
+import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
   FAR_CHUNK_LENGTH,
+  type FarChunk,
+  type FeatureLayer,
+  type LayerFrame,
+  type LayerKind,
   MAX_FENCE_POSTS,
   MAX_FENCE_RAILS,
   MAX_GROUND_STRIPS,
@@ -32,6 +36,7 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
+import { GROUND_COVER_DRAW } from './layers';
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -209,7 +214,16 @@ describe('World', () => {
     expect(poles(thinned)).toBeGreaterThan(0);
     expect(poles(thinned)).toBeLessThan(poles(full));
     expect(poles(thinned)).toBeGreaterThanOrEqual(Math.floor(poles(full) / 2) - 1);
-    expect(wires(thinned)).toBe((poles(thinned) * WIRE_ATTACH_HEIGHTS.length * wires(full)) / (poles(full) * 3));
+    // Each built span is a ribbon of WIRE_SEGMENTS quads, one span per wire from each kept pole
+    // whose run goes on (world/wires.ts).
+    const spans = (w: World, density: number) =>
+      w.near.slots.reduce((n, _slot, i) => {
+        const index = w.near.indexAt(i);
+        return Number.isNaN(index) ? n : n + keptWireSpans(generateChunk(8, index), density).length;
+      }, 0);
+    expect(wires(thinned)).toBe(spans(thinned, 0.5) * WIRE_SEGMENTS * 6);
+    expect(wires(full)).toBe(spans(full, 1) * WIRE_SEGMENTS * 6);
+    expect(spans(thinned, 0.5)).toBeGreaterThan(0);
     // Changing it at runtime rebuilds the near chunks in place, matching a world built that way.
     full.setPoleDensity(0.5);
     expect(full.poleDensity).toBe(0.5);
@@ -304,6 +318,136 @@ describe('World', () => {
     expect(world.seed).toBe(3);
     world.dispose();
     expect(world.object.parent).toBeNull();
+  });
+
+  it('builds registered feature layers in every slot from its chunk, updates them each frame and disposes them', () => {
+    const log: string[] = [];
+    const frames: LayerFrame[] = [];
+    const kindFrames: string[] = [];
+    const built = new Map<string, unknown>();
+    const kind = <C>(name: string, id: (chunk: C) => number): LayerKind<C> => ({
+      name,
+      setup: (context) => {
+        expect(context.look).toBe(look);
+        expect(context.textures).toBe(textures);
+        log.push(`setup ${name}`);
+        let made = 0;
+        return {
+          create: (): FeatureLayer<C> => {
+            const object = new Group();
+            object.name = `${name}-${made++}`;
+            return {
+              object,
+              build: (chunk) => built.set(object.name, id(chunk)),
+              update: (frame) => frames.push(frame),
+              dispose: () => log.push(`dispose ${object.name}`),
+            };
+          },
+          update: (frame) => kindFrames.push(`${name} ${frame.distance}`),
+          dispose: () => log.push(`dispose kit ${name}`),
+        };
+      },
+    });
+    const byIndex = (chunk: ChunkDescription): number => chunk.index;
+    const world = new World(look, textures, {
+      seed: 21,
+      layers: {
+        near: [kind('near-test', byIndex)],
+        middle: [kind('middle-test', byIndex)],
+        far: [kind('far-test', (far: FarChunk) => far.index)],
+      },
+    });
+    expect(log).toEqual(['setup near-test', 'setup middle-test', 'setup far-test']);
+    world.prime(4000);
+    // Each slot holds its layer, inside its group, built from the chunk the slot holds.
+    const bands = { near: world.near, middle: world.middle, far: world.far } as const;
+    for (const [band, streamer] of Object.entries(bands)) {
+      streamer.slots.forEach((slot, i) => {
+        expect(slot.layers).toHaveLength(1);
+        const layer = slot.layers[0]!;
+        expect(layer.object.parent).toBe(slot.group);
+        const index = streamer.indexAt(i);
+        if (!Number.isNaN(index)) expect(built.get(layer.object.name), `${band} slot ${i}`).toBe(index);
+      });
+    }
+    const farSlot = world.far.slots.find((s) => s.group.visible)!;
+    expect(farSlot).toBeDefined();
+    // Every frame, the built slots' layers see the train's distance and the ride time, in one reused object.
+    frames.length = 0;
+    kindFrames.length = 0;
+    world.update(4010, 0.25);
+    world.update(4020, 0.25);
+    // Each layer kind updates exactly once per frame.
+    expect(kindFrames).toEqual([
+      'near-test 4010',
+      'middle-test 4010',
+      'far-test 4010',
+      'near-test 4020',
+      'middle-test 4020',
+      'far-test 4020',
+    ]);
+    const active = world.stats.active;
+    expect(frames).toHaveLength(2 * (active.near + active.middle + active.far));
+    expect(new Set(frames).size).toBe(1);
+    expect(frames[0]).toEqual({ distance: 4020, time: 0.5 });
+    world.dispose();
+    const slots = world.stats.slots;
+    expect(log.filter((l) => l.startsWith('dispose near-test-'))).toHaveLength(slots.near);
+    expect(log.filter((l) => l.startsWith('dispose far-test-'))).toHaveLength(slots.far);
+    expect(log.slice(-3)).toEqual(['dispose kit near-test', 'dispose kit middle-test', 'dispose kit far-test']);
+  });
+
+  it('hands far layers a fresh, frozen far chunk per build, which they may keep', () => {
+    const kept: FarChunk[] = [];
+    const farKind: LayerKind<FarChunk> = {
+      name: 'far-keeper',
+      setup: () => ({
+        create: () => ({ object: new Group(), build: (far) => kept.push(far), dispose: () => {} }),
+        dispose: () => {},
+      }),
+    };
+    const world = new World(look, textures, { seed: 5, layers: { far: [farKind] } });
+    world.prime(0);
+    const snapshot0 = kept.map((f) => ({ index: f.index, start: f.start, first: f.chunks[0]?.start }));
+    world.prime(40_000);
+    expect(kept.length).toBeGreaterThan(snapshot0.length);
+    expect(new Set(kept).size).toBe(kept.length);
+    for (const far of kept) {
+      expect(Object.isFrozen(far)).toBe(true);
+      expect(Object.isFrozen(far.chunks)).toBe(true);
+      expect(far.start).toBe(far.index * FAR_CHUNK_LENGTH);
+      expect(far.chunks[0]?.start).toBe(far.start);
+    }
+    // What the first builds handed over is unchanged by the later ones.
+    expect(kept.slice(0, snapshot0.length).map((f) => ({ index: f.index, start: f.start, first: f.chunks[0]?.start }))).toEqual(
+      snapshot0,
+    );
+  });
+
+  it("leaves a cover drawn 'none' to its layer, drawing every other strip", () => {
+    const seed = 77;
+    const world = new World(look, textures, {
+      seed,
+      groundCoverDraw: { ...GROUND_COVER_DRAW, mountain: 'none', village: 'none' },
+    });
+    world.prime(1500);
+    let skipped = 0;
+    for (const [i, slot] of world.middle.slots.entries()) {
+      const index = world.middle.indexAt(i);
+      if (Number.isNaN(index)) continue;
+      const strips = generateChunk(seed, index).middle.groundStrips;
+      const drawn = strips.filter((s) => s.cover !== 'mountain' && s.cover !== 'village');
+      skipped += strips.length - drawn.length;
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length);
+    }
+    expect(skipped).toBeGreaterThan(0);
+    // By default every cover is drawn by the band's own ground, as a paddy or a field.
+    expect(Object.values(GROUND_COVER_DRAW).every((d) => d !== 'none')).toBe(true);
+  });
+
+  it('builds no feature layers until a kind is registered', () => {
+    const world = makeWorld(3);
+    for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
   });
 
   it('rejects an invalid seed', () => {

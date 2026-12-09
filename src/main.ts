@@ -48,7 +48,7 @@ const engine = new Engine({
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
-    world.update(engine.ride.distance);
+    world.update(engine.ride.distance, dt);
   },
 });
 const carriage = new Carriage(look, textures, engine.camera);

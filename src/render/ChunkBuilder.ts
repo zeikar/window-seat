@@ -8,6 +8,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  type Object3D,
   type ShaderMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -30,6 +31,7 @@ import {
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
   NEAR_GROUND_SINK_M,
+  POLE_CROSSARM_LENGTH,
   POLE_HEIGHT,
   POLE_RADIUS,
   POLE_SPACING,
@@ -41,7 +43,7 @@ import {
   WIRE_SEGMENTS,
 } from '../config';
 import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
-import { fieldBoundary, type ChunkDescription, type ChunkRidges } from '../world/generate';
+import { fieldBoundary, type ChunkDescription, type ChunkRidges, type GroundCover } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './toon';
@@ -60,7 +62,104 @@ import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
  *   the fence, and the embankment slope with the grass verge out under the nearest fields;
  * - middle (20–150 m): paddies and dry fields with levees, from the baked textures;
  * - far (300 m–3 km): layered ridge silhouettes and the plain below them; no outlines.
+ *
+ * Feature layers extend a band without editing its slot: each slot also holds one
+ * FeatureLayer per registered LayerKind (render/layers.ts), built after the band's own content
+ * from the same chunk, and disposed with the slot. See LayerKind.
  */
+
+/** Everything a layer kind may share across its slots: the look, the baked textures and the band kit. */
+export interface LayerContext {
+  readonly look: Look;
+  readonly textures: BakedTextures;
+  readonly kit: ChunkKit;
+}
+
+/** The ride's state each frame, as layers see it. One object, rewritten in place every frame. */
+export interface LayerFrame {
+  /** The train's distance along the line (float64, m). */
+  readonly distance: number;
+  /** Seconds of ride time since the world was made (stops while paused or frozen). */
+  readonly time: number;
+}
+
+/**
+ * One kind of content in one band's slot, e.g. a station's platforms in the near band. Made
+ * once per slot, up front, and refilled for each chunk the slot holds, like the band's own
+ * content: `build` rewrites instances and vertex data in place, never allocating GPU resources.
+ */
+export interface FeatureLayer<C> {
+  /** Its meshes, added to the slot's group once (positioned chunk-locally inside it). */
+  readonly object: Object3D;
+  /**
+   * Fill with chunk `chunk` (show what it holds, hide the rest). The chunk is plain data made
+   * for this build alone (a fresh ChunkDescription or a fresh, frozen FarChunk), so the layer
+   * may keep a reference to it, or to anything in it, until its next `build`; it must never
+   * change it.
+   *
+   * A feature that runs across a chunk edge is in every chunk it overlaps, each with the
+   * feature's whole extent. Draw the parts of it that lie in [0, length) in each chunk, and a
+   * single-point object of it (a station's name board at `stopX`, a crossing's lights at its
+   * road centre) only in the chunk that owns the point: world/line.ts, `ownsPoint`.
+   */
+  build(chunk: C): void;
+  /**
+   * Optional per-frame update of this slot while it holds a chunk (one crossing's lights and
+   * barriers). Called after streaming, for every slot holding a chunk. Must not allocate.
+   */
+  update?(frame: LayerFrame): void;
+  /** Free the slot's own GPU resources (not those shared by the kind). */
+  dispose(): void;
+}
+
+/** Makes one slot's layer; made once per world by a LayerKind. */
+export interface LayerFactory<C> {
+  create(): FeatureLayer<C>;
+  /**
+   * Optional per-frame update of what the kind shares across its slots (a tunnel's darkness
+   * and the glass reflection, the crossing lights' shared blink uniform). Called exactly once
+   * per World.update, before the slots' updates, whether or not any slot holds a chunk. Must
+   * not allocate.
+   */
+  update?(frame: LayerFrame): void;
+  /** Free what the kind shares across slots (after every slot's layer is disposed). */
+  dispose(): void;
+}
+
+/**
+ * A kind of feature layer for one band, registered in render/layers.ts. `setup` runs once per
+ * world: make the geometries and materials every slot shares (colours from palette.ts,
+ * textures from the bake), and return the factory that makes each slot's layer.
+ */
+export interface LayerKind<C> {
+  readonly name: string;
+  setup(context: LayerContext): LayerFactory<C>;
+}
+
+/** What a far slot builds from: one far chunk (FAR_CHUNK_SPAN chunks). */
+export interface FarChunk {
+  readonly seed: number;
+  /** Far chunk index: it holds chunks index · FAR_CHUNK_SPAN onwards. */
+  readonly index: number;
+  /** World distance of its start (float64) and its length (m). */
+  readonly start: number;
+  readonly length: number;
+  /** The far ridges of its chunks, in order (generateChunkRidges). */
+  readonly chunks: readonly ChunkRidges[];
+}
+
+/**
+ * How the middle band's own ground draws a strip of a cover: as a rice paddy, as a dry field,
+ * or not at all (`none`), leaving the strip to a feature layer that draws that cover itself.
+ * The table lives in render/layers.ts (GROUND_COVER_DRAW).
+ */
+export type GroundDraw = 'paddy' | 'field' | 'none';
+export type GroundCoverDraw = Readonly<Record<GroundCover, GroundDraw>>;
+
+/** The ground material's `aKind` for a drawn strip: 0 a paddy, 1 a dry field. */
+export function groundKind(draw: Exclude<GroundDraw, 'none'>): number {
+  return draw === 'paddy' ? 0 : 1;
+}
 
 /** Most poles in one chunk: nominal spacing, both neighbours jittered inwards, plus one spare. */
 export const MAX_POLES = Math.ceil((CHUNK_LENGTH + 2 * POLE_SPACING_JITTER) / POLE_SPACING) + 1;
@@ -106,7 +205,7 @@ function poleGeometry(): BufferGeometry {
   shaft.translate(0, POLE_HEIGHT / 2, 0);
   const parts: BufferGeometry[] = [shaft];
   for (const h of WIRE_ATTACH_HEIGHTS.slice(0, 2)) {
-    const arm = new BoxGeometry(0.1, 0.1, 1.5);
+    const arm = new BoxGeometry(0.1, 0.1, POLE_CROSSARM_LENGTH);
     arm.translate(0, h - 0.07, 0);
     parts.push(arm);
   }
@@ -208,6 +307,15 @@ function refreshInstances(mesh: InstancedMesh, count: number, outline?: Instance
 
 const scratch = new Matrix4();
 
+/** Make one layer per factory and add their objects to a slot's group. */
+function addLayers<C>(group: Group, factories: readonly LayerFactory<C>[]): FeatureLayer<C>[] {
+  return factories.map((factory) => {
+    const layer = factory.create();
+    group.add(layer.object);
+    return layer;
+  });
+}
+
 /** The near band of one chunk: poles and wires, the fence, and the embankment with its grass. */
 export class NearSlot {
   readonly group = new Group();
@@ -218,8 +326,10 @@ export class NearSlot {
   readonly rails: InstancedMesh;
   readonly wires: Mesh;
   readonly ground: Mesh;
+  /** The registered feature layers, built after the poles, fence and embankment. */
+  readonly layers: readonly FeatureLayer<ChunkDescription>[];
 
-  constructor(kit: ChunkKit) {
+  constructor(kit: ChunkKit, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.group.name = 'near-chunk';
     this.poles = new InstancedMesh(kit.poleGeometry, kit.poleMaterial, MAX_POLES);
     this.poles.name = 'poles';
@@ -254,6 +364,7 @@ export class NearSlot {
     this.ground.name = 'embankment';
 
     this.group.add(this.ground, this.posts, this.postOutlines, this.rails, this.poles, this.poleOutlines, this.wires);
+    this.layers = addLayers(this.group, layers);
   }
 
   build(chunk: ChunkDescription, poleDensity: number): void {
@@ -286,6 +397,7 @@ export class NearSlot {
 
     this.buildWires(chunk, poleDensity);
     this.buildGround(chunk);
+    for (const layer of this.layers) layer.build(chunk);
     this.group.visible = true;
   }
 
@@ -367,6 +479,11 @@ export class NearSlot {
     this.rails.dispose();
     this.wires.geometry.dispose();
     this.ground.geometry.dispose();
+    for (const layer of this.layers) layer.dispose();
+  }
+  /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
+  updateLayers(frame: LayerFrame): void {
+    for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
   }
 }
 
@@ -374,8 +491,13 @@ export class NearSlot {
 export class MiddleSlot {
   readonly group = new Group();
   readonly ground: Mesh;
+  /** The registered feature layers, built after the ground. */
+  readonly layers: readonly FeatureLayer<ChunkDescription>[];
+  /** How each cover's strips are drawn (render/layers.ts, GROUND_COVER_DRAW). */
+  private readonly coverDraw: GroundCoverDraw;
 
-  constructor(kit: ChunkKit) {
+  constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
+    this.coverDraw = coverDraw;
     this.group.name = 'middle-chunk';
     const index: number[] = [];
     for (let q = 0; q < MAX_GROUND_STRIPS; q++) {
@@ -390,6 +512,7 @@ export class MiddleSlot {
     this.ground = new Mesh(g, kit.groundMaterial);
     this.ground.name = 'paddies';
     this.group.add(this.ground);
+    this.layers = addLayers(this.group, layers);
   }
 
   build(chunk: ChunkDescription): void {
@@ -404,6 +527,9 @@ export class MiddleSlot {
     let q = 0;
     for (const strip of chunk.middle.groundStrips) {
       if (q >= MAX_GROUND_STRIPS) break;
+      const draw = this.coverDraw[strip.cover];
+      // A cover drawn by its own layer leaves no strip here.
+      if (draw === 'none') continue;
       // The levees belong to the whole field, so a field cut by a chunk edge keeps its local
       // coordinates from the field's real start and end.
       const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
@@ -423,18 +549,24 @@ export class MiddleSlot {
         local[v * 2 + 1] = l - strip.lateral0;
         size[v * 2] = w;
         size[v * 2 + 1] = h;
-        kind[v] = strip.kind === 'paddy' ? 0 : 1;
+        kind[v] = groundKind(draw);
         shade[v] = strip.shade;
       }
       q++;
     }
     pos.fill(0, q * 12);
     refreshGeometry(g, q * 6);
+    for (const layer of this.layers) layer.build(chunk);
     this.group.visible = true;
   }
 
   dispose(): void {
     this.ground.geometry.dispose();
+    for (const layer of this.layers) layer.dispose();
+  }
+  /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
+  updateLayers(frame: LayerFrame): void {
+    for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
   }
 }
 
@@ -443,10 +575,12 @@ export class FarSlot {
   readonly group = new Group();
   readonly ridges: Mesh;
   readonly plain: Mesh;
+  /** The registered feature layers, built after the ridges. */
+  readonly layers: readonly FeatureLayer<FarChunk>[];
   /** First vertex of each ridge layer. */
   private readonly layerStart: number[] = [];
 
-  constructor(kit: ChunkKit) {
+  constructor(kit: ChunkKit, layers: readonly LayerFactory<FarChunk>[] = []) {
     this.group.name = 'far-chunk';
     const index: number[] = [];
     let vertices = 0;
@@ -462,14 +596,16 @@ export class FarSlot {
     this.plain = new Mesh(kit.plainGeometry, kit.plainMaterial);
     this.plain.name = 'far-plain';
     this.group.add(this.plain, this.ridges);
+    this.layers = addLayers(this.group, layers);
   }
 
   /**
-   * Fill with the far chunk made of `chunks`: the ridges of FAR_CHUNK_SPAN consecutive chunks
-   * (generateChunkRidges), the first at this far chunk's start. Ridge heights come straight
+   * Fill with a far chunk: the ridges of its FAR_CHUNK_SPAN consecutive chunks
+   * (generateChunkRidges), the first at the far chunk's start. Ridge heights come straight
    * from the descriptions.
    */
-  build(chunks: readonly ChunkRidges[]): void {
+  build(far: FarChunk): void {
+    const chunks = far.chunks;
     const g = this.ridges.geometry;
     const pos = float32(g, 'position');
     const layerAttr = float32(g, 'aLayer');
@@ -504,10 +640,16 @@ export class FarSlot {
       if (written !== n) throw new Error(`far chunk at ${origin}: ridge layer ${layer} (step ${spec.step}) has ${written} of ${n} samples`);
     });
     refreshGeometry(g, g.index?.count ?? 0);
+    for (const layer of this.layers) layer.build(far);
     this.group.visible = true;
   }
 
   dispose(): void {
     this.ridges.geometry.dispose();
+    for (const layer of this.layers) layer.dispose();
+  }
+  /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
+  updateLayers(frame: LayerFrame): void {
+    for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
   }
 }

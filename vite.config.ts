@@ -13,5 +13,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
     environment: 'node',
+    // CI runners are shared and slow, and some property sweeps take 2–3 s locally.
+    testTimeout: process.env.CI ? 20_000 : 5_000,
   },
 });

@@ -1,11 +1,14 @@
 import {
+  BIOME_SAMPLE_STEP,
   CHUNK_LENGTH,
   EMBANKMENT_CREST_HALF_WIDTH,
   EMBANKMENT_SAMPLE_STEP,
   EMBANKMENT_SLOPE_MAX,
   EMBANKMENT_SLOPE_MIN,
+  FEATURE_CLEARANCE_M,
   FENCE_LATERAL,
   FENCE_POST_HEIGHT,
+  FENCE_POST_RADIUS,
   FENCE_POST_SPACING,
   FENCE_PRESENCE,
   FENCE_RUN_POSTS,
@@ -16,6 +19,7 @@ import {
   PADDY_SHARE,
   POLE_HEIGHT,
   POLE_LATERAL,
+  POLE_RADIUS,
   POLE_SPACING,
   POLE_SPACING_JITTER,
   RIDGE_LAYERS,
@@ -23,6 +27,8 @@ import {
   WIRE_SAG_RATIO,
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
+import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
+import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { trackCentreline } from './track';
 
 /*
@@ -35,8 +41,15 @@ import { trackCentreline } from './track';
  * config.ts).
  *
  * Continuous features (poles and their wire spans, fence runs, ground strips, ridge heights,
- * the embankment profile) are functions of world distance, not of the chunk, so adjacent
- * chunks meet without gaps wherever they are cut.
+ * the embankment profile, biome weights) are functions of world distance, not of the chunk, so
+ * adjacent chunks meet without gaps wherever they are cut.
+ *
+ * The line's features (world/line.ts) come first: no pole or fence post stands inside a
+ * station, tunnel, bridge or crossing. A pole that would stand in a crossing moves just clear of
+ * it (the wires run on over the road); one that would stand in a station, tunnel or bridge is
+ * not built, and the wire run breaks there: it ends at the last pole before and starts again at
+ * the first pole after, so no wire crosses those features. Fence posts inside any feature are
+ * not built, and the rails stop at the last post before it.
  */
 
 /** A wire attachment point on a pole. */
@@ -82,6 +95,13 @@ export interface FencePost {
 /** A cross-section of the embankment the track runs on, sampled along the line. */
 export interface EmbankmentSample {
   x: number;
+  /**
+   * The structure the track is on or in here, from the schedule (world/line.ts): `bridge`
+   * where the sample lies in a bridge's extent (the ground may drop to the river below a level
+   * rail), `tunnel` in a tunnel's, otherwise null. The embankment is still drawn everywhere;
+   * the layer for each structure decides what to change under it.
+   */
+  structure: 'bridge' | 'tunnel' | null;
   /** Lateral position of the track centreline. */
   centre: number;
   /** Height of the flat top above the ground datum. */
@@ -92,14 +112,21 @@ export interface EmbankmentSample {
   toeHalfWidth: number;
 }
 
-export type GroundKind = 'paddy' | 'field';
+/**
+ * What covers a middle-band field: a rice paddy or a dry field where the biome there is
+ * paddies, otherwise the biome's own cover. Children add the covers their biomes draw (houses
+ * for `village`, trees for `forest`, …); until a cover is drawn by its own layer, the builder
+ * draws it as a dry field.
+ */
+export type GroundCover = 'paddy' | 'field' | Exclude<Biome, 'paddies'>;
 
-/** A rectangle of paddy or field in one middle-band row, clipped to the chunk. */
+/** A rectangle of one cover in one middle-band row, clipped to the chunk. */
 export interface GroundStrip {
   row: number;
   /** Global index of the field within its row; a field cut by a chunk edge keeps it. */
   field: number;
-  kind: GroundKind;
+  /** Chosen from the biome weights at the field's middle, so the covers blend where biomes do. */
+  cover: GroundCover;
   /** Per-field variation in [0, 1) for colour and texture offsets. */
   shade: number;
   x0: number;
@@ -118,12 +145,26 @@ export interface RidgeLayer {
   heights: number[];
 }
 
+/** The biome weights at chunk-local `x`. */
+export interface BiomeSample {
+  x: number;
+  weights: BiomeWeights;
+}
+
 export interface ChunkDescription {
   seed: number;
   index: number;
   /** World distance of the chunk's start (float64). */
   start: number;
   length: number;
+  /**
+   * Every line feature whose extent overlaps [start, start + length), in order, with its global
+   * id and chunk-local, unclipped positions (world/line.ts, ChunkFeature). A feature running
+   * across chunk edges appears in each chunk it overlaps.
+   */
+  features: ChunkFeature[];
+  /** Biome weights every BIOME_SAMPLE_STEP from x = 0 to x = length (both ends). */
+  biomes: BiomeSample[];
   near: {
     poles: Pole[];
     wireSpans: WireSpan[];
@@ -146,6 +187,7 @@ const SALT_FIELD_BOUNDARY = 0x4001;
 const SALT_FIELD_KIND = 0x4801;
 const SALT_FIELD_INNER = 0x4c01;
 const SALT_RIDGE = 0x5001;
+const SALT_FIELD_COVER = 0x5801;
 
 /** Embankment slope noise wavelength (m). */
 const EMBANKMENT_WAVELENGTH = 150;
@@ -171,6 +213,45 @@ export function polePosition(seed: number, k: number): number {
   return k * POLE_SPACING + poleJitter(seed, k);
 }
 
+/** How far a pole's centre keeps from a feature's extent: the clearance plus its radius (m). */
+const POLE_KEEP = FEATURE_CLEARANCE_M + POLE_RADIUS;
+/** How far a fence post's centre keeps from a feature's extent (m). */
+const FENCE_KEEP = FEATURE_CLEARANCE_M + FENCE_POST_RADIUS;
+/** Furthest a pole moves to stand clear of a crossing (m): half the crossing plus its keep. */
+export const POLE_NUDGE_MAX = CROSSING_HALF_EXTENT + POLE_KEEP;
+
+/**
+ * Where utility pole `k` stands (world m), or null where none is built: inside a station,
+ * tunnel or bridge (with FEATURE_CLEARANCE_M). A pole whose position falls in a crossing moves
+ * to the crossing's nearer edge, at most POLE_NUDGE_MAX, so the line of poles carries on over
+ * the road. `features` must hold every feature near the pole (default: looked up).
+ */
+export function standingPolePosition(seed: number, k: number, features?: readonly LineFeature[]): number | null {
+  const p = polePosition(seed, k);
+  for (const f of features ?? featuresIn(seed, p - POLE_KEEP, p + POLE_KEEP)) {
+    const lo = f.start - POLE_KEEP;
+    const hi = f.end + POLE_KEEP;
+    if (p <= lo || p >= hi) continue;
+    if (f.kind !== 'crossing') return null;
+    return p - lo <= hi - p ? lo : hi;
+  }
+  return p;
+}
+
+/**
+ * Where a wire from a standing pole at `fromPos` (world m) to pole `to` ends: pole `to`'s
+ * standing position, or null where the wire run breaks because pole `to` is not built or a
+ * station, tunnel or bridge lies between them. Crossings never break a run. `features` must
+ * hold every feature from `fromPos` to past pole `to` (default: looked up).
+ */
+export function wireRunEnd(seed: number, fromPos: number, to: number, features?: readonly LineFeature[]): number | null {
+  const list = features ?? featuresIn(seed, fromPos, polePosition(seed, to) + POLE_NUDGE_MAX + POLE_KEEP);
+  const q = standingPolePosition(seed, to, list);
+  if (q === null) return null;
+  for (const f of list) if (f.kind !== 'crossing' && f.end > fromPos && f.start < q) return null;
+  return q;
+}
+
 function wirePoint(x: number, w: number): WirePoint {
   return { x, lateral: POLE_LATERAL, height: WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT };
 }
@@ -178,15 +259,20 @@ function wirePoint(x: number, w: number): WirePoint {
 function generatePoles(seed: number, start: number, end: number): Pick<ChunkDescription['near'], 'poles' | 'wireSpans'> {
   const poles: Pole[] = [];
   const wireSpans: WireSpan[] = [];
-  const first = Math.floor((start - POLE_SPACING_JITTER) / POLE_SPACING);
-  const last = Math.ceil((end + POLE_SPACING_JITTER) / POLE_SPACING);
+  const reach = POLE_SPACING_JITTER + POLE_NUDGE_MAX;
+  // Every feature a pole of this chunk, or the pole after the last of them, could meet.
+  const features = featuresIn(seed, start - reach - POLE_KEEP, end + POLE_SPACING + 2 * reach + POLE_KEEP);
+  const first = Math.floor((start - reach) / POLE_SPACING);
+  const last = Math.ceil((end + reach) / POLE_SPACING);
   for (let k = first; k <= last; k++) {
-    const p = polePosition(seed, k);
-    if (p < start || p >= end) continue;
+    const p = standingPolePosition(seed, k, features);
+    if (p === null || p < start || p >= end) continue;
     const x = p - start;
-    const nextX = polePosition(seed, k + 1) - start;
     const attachments = WIRE_ATTACH_HEIGHTS.map((_, w) => wirePoint(x, w));
     poles.push({ index: k, x, lateral: POLE_LATERAL, height: POLE_HEIGHT, attachments });
+    const to = wireRunEnd(seed, p, k + 1, features);
+    if (to === null) continue;
+    const nextX = to - start;
     for (let w = 0; w < WIRE_ATTACH_HEIGHTS.length; w++) {
       wireSpans.push({
         wire: w,
@@ -203,16 +289,25 @@ function fenceRunPresent(seed: number, post: number): boolean {
   return hash01(seed, Math.floor(post / FENCE_RUN_POSTS), SALT_FENCE) < FENCE_PRESENCE;
 }
 
+/** Whether fence post `k` is built: its run is present and it stands clear of every feature. */
+function fencePostStands(seed: number, k: number, features: readonly LineFeature[]): boolean {
+  if (!fenceRunPresent(seed, k)) return false;
+  const p = k * FENCE_POST_SPACING;
+  for (const f of features) if (p > f.start - FENCE_KEEP && p < f.end + FENCE_KEEP) return false;
+  return true;
+}
+
 function generateFence(seed: number, start: number, end: number): FencePost[] {
   const posts: FencePost[] = [];
+  const features = featuresIn(seed, start - FENCE_KEEP, end + FENCE_POST_SPACING + FENCE_KEEP);
   for (let k = Math.ceil(start / FENCE_POST_SPACING); k * FENCE_POST_SPACING < end; k++) {
-    if (!fenceRunPresent(seed, k)) continue;
+    if (!fencePostStands(seed, k, features)) continue;
     posts.push({
       index: k,
       x: k * FENCE_POST_SPACING - start,
       lateral: FENCE_LATERAL,
       height: FENCE_POST_HEIGHT,
-      railToNext: fenceRunPresent(seed, k + 1),
+      railToNext: fencePostStands(seed, k + 1, features),
     });
   }
   return posts;
@@ -221,14 +316,20 @@ function generateFence(seed: number, start: number, end: number): FencePost[] {
 function generateEmbankment(seed: number, start: number, length: number): EmbankmentSample[] {
   const samples: EmbankmentSample[] = [];
   const count = Math.round(length / EMBANKMENT_SAMPLE_STEP);
+  const features = featuresIn(seed, start, start + length);
   for (let i = 0; i <= count; i++) {
     const x = i * EMBANKMENT_SAMPLE_STEP;
     const world = start + x;
+    let structure: EmbankmentSample['structure'] = null;
+    for (const f of features) {
+      if ((f.kind === 'bridge' || f.kind === 'tunnel') && f.start <= world && world < f.end) structure = f.kind;
+    }
     const track = trackCentreline(world);
     const n = valueNoise1D(seed, SALT_EMBANKMENT, world / EMBANKMENT_WAVELENGTH);
     const slope = EMBANKMENT_SLOPE_MIN + (EMBANKMENT_SLOPE_MAX - EMBANKMENT_SLOPE_MIN) * n;
     samples.push({
       x,
+      structure,
       centre: track.lateral,
       height: track.height,
       crestHalfWidth: EMBANKMENT_CREST_HALF_WIDTH,
@@ -244,6 +345,36 @@ export function fieldBoundary(seed: number, row: number, j: number): number {
   return (j + jitter) * FIELD_LENGTH;
 }
 
+/**
+ * The cover of field `j` in ground row `row`: a biome drawn by the weights at the field's
+ * middle (so where two biomes blend, their covers mix field by field), then for paddies a rice
+ * paddy (PADDY_SHARE) or a dry field, and for any other biome that biome's cover.
+ */
+export function fieldCover(seed: number, row: number, j: number): GroundCover {
+  const middle = (fieldBoundary(seed, row, j) + fieldBoundary(seed, row, j + 1)) / 2;
+  const weights = biomeWeights(seed, middle);
+  let r = hash01(seed, j, SALT_FIELD_COVER + row);
+  let biome: Biome = 'paddies';
+  for (const b of BIOMES) {
+    if (weights[b] <= 0) continue;
+    biome = b;
+    r -= weights[b];
+    if (r < 0) break;
+  }
+  if (biome !== 'paddies') return biome;
+  return hash01(seed, j, SALT_FIELD_KIND + row) < PADDY_SHARE ? 'paddy' : 'field';
+}
+
+function generateBiomes(seed: number, start: number, length: number): BiomeSample[] {
+  const samples: BiomeSample[] = [];
+  const count = Math.round(length / BIOME_SAMPLE_STEP);
+  for (let i = 0; i <= count; i++) {
+    const x = i * BIOME_SAMPLE_STEP;
+    samples.push({ x, weights: biomeWeights(seed, start + x) });
+  }
+  return samples;
+}
+
 function generateGround(seed: number, start: number, end: number): GroundStrip[] {
   const strips: GroundStrip[] = [];
   for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
@@ -255,13 +386,12 @@ function generateGround(seed: number, start: number, end: number): GroundStrip[]
       const b0 = fieldBoundary(seed, row, j);
       const b1 = fieldBoundary(seed, row, j + 1);
       if (b1 <= start || b0 >= end) continue;
-      const h = hash01(seed, j, SALT_FIELD_KIND + row);
       // The nearest row's fields start at staggered distances from the line, past the verge.
       const lateral0 = row === 0 ? edge + hash01(seed, j, SALT_FIELD_INNER) * FIELD_INNER_JITTER : edge;
       strips.push({
         row,
         field: j,
-        kind: h < PADDY_SHARE ? 'paddy' : 'field',
+        cover: fieldCover(seed, row, j),
         shade: hash01(seed, j, SALT_FIELD_KIND + 0x100 + row),
         x0: Math.max(b0, start) - start,
         x1: Math.min(b1, end) - start,
@@ -329,6 +459,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     index,
     start,
     length,
+    features: featuresIn(s, start, end).map((f) => toChunkFeature(f, start)),
+    biomes: generateBiomes(s, start, length),
     near: {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
