@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
 import { ALBEDO, CARRIAGE, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from './palette';
-import { bakeCount, type BakedTextures } from './render/bake';
+import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
@@ -61,6 +61,8 @@ export interface DebugHandle {
   readonly cloudsInView: number;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
+  /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
+  readonly bakeTimes: BakeTimes;
   /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
   readonly distance: number;
   readonly speed: number;
@@ -374,6 +376,9 @@ export function installDebugHandle(
     },
     get bakes() {
       return bakeCount();
+    },
+    get bakeTimes() {
+      return bakeTimes();
     },
     get distance() {
       return engine.ride.distance;
@@ -848,8 +853,9 @@ function probePatches(engine: Engine, look: Look): SurfacePatchProbe[] {
   const backNormal = light.clone().add(back).normalize().addScaledVector(light.clone().sub(back), 0.05).normalize();
 
   const materials = {
-    stainless: createSurfaceMaterial(look, 'stainless', { ...lit, color: CARRIAGE.stainless }),
-    moquette: createSurfaceMaterial(look, 'moquette', { ...lit, color: CARRIAGE.seatBack }),
+    // Flat, without their baked maps: the mirror shades a point of known geometry.
+    stainless: createSurfaceMaterial(look, 'stainless', { ...lit, color: CARRIAGE.stainless, flat: true }),
+    moquette: createSurfaceMaterial(look, 'moquette', { ...lit, color: CARRIAGE.seatBack, flat: true }),
   };
   const patches: { name: string; surface: keyof typeof materials; color: number; normal: Vector3; view: Vector3 }[] = [
     { name: 'stainless highlight', surface: 'stainless', color: CARRIAGE.stainless, normal, view: offMirror(24) },

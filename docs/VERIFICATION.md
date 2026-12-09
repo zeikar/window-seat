@@ -100,7 +100,8 @@ The guard reads the table below, so keep to this format:
       redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
       two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts), and bloom and the sun shafts
       (#58) only theirs (`bloomAdds`, `SHAFTS_ADDS`);
-    - textures: Low's room (3 more at the paddies) against #50's per-surface normal and ORM maps;
+    - textures: Low's room (3 more at the paddies), which #51's normal and ORM maps leave alone:
+      Low draws none, and Medium and up hold every surface's pair in two array textures (+2);
     - triangles: Medium's against grass out to 50 m;
     - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
       and the shafts' two (the mask and the blur) are already counted; the shafts draw into

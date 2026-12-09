@@ -7,9 +7,9 @@ import {
   PerspectiveCamera,
   RepeatWrapping,
   Scene,
+  Texture,
   type BufferGeometry,
   type Object3D,
-  type Texture,
   type WebGLRenderer,
   Vector3,
   type WebGLRenderTarget,
@@ -314,6 +314,9 @@ function mockRenderer() {
     compile: (object: Object3D) => {
       log.push(`compile ${object instanceof Scene ? 'scene' : object.name || 'final'} for ${target ? 'target' : 'canvas'}`);
     },
+    initTexture: (texture: Texture) => {
+      log.push(`upload ${texture.name}`);
+    },
     render: (object: Object3D) => {
       allocateGeometries(object);
     },
@@ -332,7 +335,7 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false; bloom?: false; shafts?: false } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false; bloom?: false; shafts?: false; uploads?: () => readonly Texture[] } = {},
 ) {
   const mock = mockRenderer();
   const sun = options.sun ? new Sun(createLook(GOLDEN_HOUR)) : null;
@@ -351,6 +354,7 @@ function qualityEngine(
     bloomStrength: options.bloom === false ? null : 0.25,
     shaftLook: options.shafts === false ? null : { strength: 0.8, sunDirection: new Vector3(0.85, 0.21, -0.49).normalize() },
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
+    uploads: options.uploads,
     started: false,
     rafId: 0,
     ride: new Ride(),
@@ -566,6 +570,30 @@ describe('Engine quality presets', () => {
     // The preset in force again: nothing to do.
     engine.setQuality('low');
     expect(log).toEqual([]);
+  });
+
+  it('uploads the new preset’s textures as it compiles, so the next frame makes none', () => {
+    viewport(1);
+    const maps = new Texture();
+    maps.name = 'maps';
+    let drawn: Texture[] = [];
+    const { engine, log } = qualityEngine('low', { uploads: () => drawn });
+    drawn = [maps];
+    engine.setQuality('medium');
+    expect(log).toEqual([
+      'path hdr',
+      'compile scene for target',
+      'compile gtao for target',
+      'compile gtao-denoise for target',
+      'compile bloom-down for target',
+      'compile bloom-up for target',
+      'compile final for canvas',
+      'upload maps',
+    ]);
+    log.length = 0;
+    drawn = [];
+    engine.setQuality('low');
+    expect(log).toEqual(['path direct', 'compile scene for canvas']);
   });
 
   it('draws direct on every preset where the HDR path is unsupported or direct is forced', () => {

@@ -29,6 +29,11 @@ export const CAMERA_FAR_M = 8000;
  * - `envSpecular`: surfaces reflect the analytic sky in their environment specular (#50).
  *   Off on Low, where SwiftShader's ALU is the frame's cost: the term reflects the palette's
  *   flat sky light instead (render/surface.ts).
+ * - `normalMaps`: surfaces bend their normals by their baked normal maps and take their
+ *   occlusion and roughness from their baked ORM maps (#51). Off on Low: on SwiftShader the two
+ *   extra filtered fetches and the derivative frame per fragment cost about 21% of the frame
+ *   (geometric mean over the reference views; 50% at the interior close-up, where the seat
+ *   fills the view), against the 4% #51 allows, so Low keeps the row's flat values.
  * - `depthEdges`: the depth-edge outline pass on top of the inverted hulls.
  * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions:
  *   three's GTAOPass `samples`, which its shader spreads over 3 slice directions, ceil(n / 3)
@@ -52,6 +57,7 @@ export const QUALITY_PRESETS = {
     shadows: { cascades: 0, mapSize: 0, distanceM: 0, softPcf: false },
     pmremSize: 0,
     envSpecular: false,
+    normalMaps: false,
     depthEdges: false,
     gtao: { resolution: 0, directions: 0 },
     bloom: { levels: 0 },
@@ -69,6 +75,7 @@ export const QUALITY_PRESETS = {
     shadows: { cascades: 1, mapSize: 2048, distanceM: 60, softPcf: false },
     pmremSize: 64,
     envSpecular: true,
+    normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 8 },
     bloom: { levels: 4 },
@@ -86,6 +93,7 @@ export const QUALITY_PRESETS = {
     shadows: { cascades: 2, mapSize: 2048, distanceM: 150, softPcf: false },
     pmremSize: 128,
     envSpecular: true,
+    normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 12 },
     bloom: { levels: 5 },
@@ -103,6 +111,7 @@ export const QUALITY_PRESETS = {
     shadows: { cascades: 2, mapSize: 4096, distanceM: 150, softPcf: true },
     pmremSize: 256,
     envSpecular: true,
+    normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 1, directions: 16 },
     bloom: { levels: 6 },
@@ -366,6 +375,13 @@ export const RAMP_TEXTURE_WIDTH = 256;
 export const OUTLINE_WIDTH_M = 0.018;
 export const OUTLINE_FADE_NEAR_M = 10;
 export const OUTLINE_FADE_FAR_M = 150;
+/**
+ * Baked normal maps (#51) fade out between these view distances (m): a normal mapped from
+ * screen-space derivatives shimmers on distant, minified surfaces, and its relief is lost
+ * there anyway.
+ */
+export const NORMAL_MAP_FADE_NEAR_M = 40;
+export const NORMAL_MAP_FADE_FAR_M = 160;
 /** Outline colour as a fraction of the base colour (darkened, never black). */
 export const OUTLINE_DARKEN = 0.45;
 /** Seed of the startup texture painting, so the baked textures are the same on every load. */

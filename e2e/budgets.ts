@@ -221,35 +221,42 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * {@link GTAO_ADDS}, its two full-screen triangles (2 calls, 2 triangles), 2 programs, 4
  * textures and 2 render targets. That puts Medium's station frame at 185 calls, over the 183
  * its 1.4× floor held exactly, so Medium's calls go 1.4× → 1.42× (186 there). Medium's
- * programs are then 40 at the station, all of its 1.6× (40): the next program on Medium raises
- * its factor. Render targets count GTAO as its two.
+ * programs are then 40 at the station, all of its 1.6× (40). Render targets count GTAO as its
+ * two.
+ *
+ * #51's baked normal and ORM maps add {@link MAPS_ADDS} on Medium and up (nothing on Low, which
+ * draws every row flat): 3 programs and 2 textures at every view. Medium had no room for either:
+ * its programs go 40 → 43, so its factor goes 1.6× → 1.75× (43), and the interior's textures go
+ * 23 → 25, over 2× its 12 (24), so its textures go 2× → 2.1× (25 there). Both stay below
+ * High's, and High and Ultra hold the maps within their factors.
  *
  * Bloom (#58, Medium and up) and the sun shafts (#58, High and up) draw no scene either: bloom
  * adds {@link bloomAdds} (its levels' downsamples and upsamples, two programs, a target and
  * texture per level) and the shafts {@link SHAFTS_ADDS} (their mask and blur), at every view the
  * sun is within reach of (all but the interior close-up, which looks down, 44° from the sun:
  * there the shafts draw nothing, though their two targets stay allocated and their programs
- * compiled). Measured at 640×360 (main 07e17e8, then this branch; paddies, village, station,
- * coast, portal, interior):
+ * compiled). Measured at 640×360 (main 04d0ff8, with #51's maps, then this branch; paddies,
+ * village, station, coast, portal, interior):
  * - Medium (4 levels: 7 calls, 2 programs, 4 textures, 4 targets): 85, 126, 192, 88, 95 and 78
- *   calls; 42 programs; 29, 31, 31, 29, 29 and 27 textures; 8 targets;
+ *   calls; 45 programs; 31, 33, 33, 31, 31 and 29 textures; 8 targets;
  * - High (5 levels and the shafts: 11 calls, 4 programs, 7 textures, 7 targets): 97, 156, 248,
- *   99, 110 and 87 calls (the interior's without the shafts' 2); 44 programs; 34, 36, 36, 34, 34
- *   and 32 textures; 12 targets (10 at the interior);
- * - Ultra (6 levels and the shafts: 13 calls): 99, 158, 250, 101, 112 and 89 calls; 44
- *   programs; 35, 37, 37, 35, 35 and 33 textures; 13 targets (11 at the interior).
+ *   99, 110 and 87 calls (the interior's without the shafts' 2); 47 programs; 36, 38, 38, 36, 36
+ *   and 34 textures; 12 targets (10 at the interior);
+ * - Ultra (6 levels and the shafts: 13 calls): 99, 158, 250, 101, 112 and 89 calls; 47
+ *   programs; 37, 39, 39, 37, 37 and 35 textures; 13 targets (11 at the interior).
  * So calls: Medium 1.42× → 1.47× (the station's 192, at its floor exactly) and High 1.85× →
  * 1.9× (the station's 248, at its floor exactly; PLAN §6 changed with both); Ultra's 2× holds
- * (262). Programs: Medium 1.6× → 1.68× (42; High's 1.8× holds its 44, 45 at its floor).
- * Textures: the interior has the fewest of the baseline's (12), so it is the tightest: Medium
- * 2× → 2.25× (27) and High 2.5× → 2.7× (32); Ultra's 3× holds (36 for 33). Render targets: one
- * per level and two for the shafts, as above.
+ * (262). Programs: Medium 1.75× → 1.8× (45) and High 1.8× → 1.88× (47), each at its floor;
+ * Ultra's 2× holds (50). Textures: the interior has the fewest of the baseline's (12), so it is
+ * the tightest: Medium 2.1× → 2.42× (29) and High 2.5× → 2.84× (34), each at its floor; Ultra's
+ * 3× holds (36 for 35). Render targets: one per level and two for the shafts, as above.
  *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
- * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
- *   normal and ORM maps; the physical sky (#52) keeps its three tables live (transmittance,
- *   multiple scattering, sky view), so Low has 16 of its 17 at the paddies;
+ * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
+ *   its three tables live (transmittance, multiple scattering, sky view), so Low has 16 of its 17
+ *   at the paddies. #51's normal and ORM maps take none of it: Low draws no maps (config.ts,
+ *   `normalMaps`);
  * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
@@ -260,8 +267,8 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.47, triangles: 2.3, programs: 1.68, textures: 2.25, renderTargets: 9 },
-  high: { calls: 1.9, triangles: 3.55, programs: 1.8, textures: 2.7, renderTargets: 13 },
+  medium: { calls: 1.47, triangles: 2.3, programs: 1.8, textures: 2.42, renderTargets: 9 },
+  high: { calls: 1.9, triangles: 3.55, programs: 1.88, textures: 2.84, renderTargets: 13 },
   ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 14 },
 };
 
@@ -341,28 +348,76 @@ export const SHAFTS_ADDS: Readonly<RenderMeasure> = {
 };
 
 /**
- * The programs the surface material (#50) adds over the toon material it replaced: the live
- * programs after one frame (the debug handle's `renderInfo`), the same at every reference view,
- * on main before #50 (7f470bc) and with it, at 640×360 as CI measures them.
+ * What #51's baked normal and ORM maps add to a frame of Medium, High and Ultra, at every view:
+ * 3 programs (the mapped sun-lit surfaces with and without a colour map, each with and without
+ * the sun's shadows, and the carriage's moquette and wood, lit by its own light and in the glass
+ * reflection's lightless bake, less the variants they replace) and 2 textures (every surface's
+ * normal and ORM layers, in the square tiles' array texture and the kawara atlas's). No draw,
+ * no target: the same meshes draw with other programs.
+ */
+export const MAPS_ADDS: Readonly<RenderMeasure> = {
+  calls: 0,
+  triangles: 0,
+  programs: 3,
+  textures: 2,
+  renderTargets: 0,
+};
+
+/**
+ * Medium's counts at main before the maps (07e17e8, #57's GTAO merged), the frame the maps add to:
+ * 40 programs at every view, and its textures.
+ */
+export const MEDIUM_BEFORE_MAPS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
+  paddies: { programs: 40, textures: 25 },
+  village: { programs: 40, textures: 27 },
+  station: { programs: 40, textures: 27 },
+  coast: { programs: 40, textures: 25 },
+  portal: { programs: 40, textures: 25 },
+  interior: { programs: 40, textures: 23 },
+};
+
+/**
+ * The programs the surface material (#50) and its baked maps (#51) add over the toon material
+ * they replaced: the live programs after one frame (the debug handle's `renderInfo`), the same
+ * at every reference view, on main before #50 (7f470bc) and with both, at 640×360 as CI
+ * measures them.
  *
  * Material parameters are uniforms, so the surface rows add programs only through their
  * defines (src/materials.ts, surfaceDefines): `combinations` is how many distinct sets of
- * them the table holds, the default (none) among them, here the default and the stepped
- * highlight (stainless). The preset's own define (the sky's environment specular) replaces a
- * variant rather than adding one. The stepped variant adds one program per output it draws to:
- * on Low the carriage draws to the screen (tone mapped) and into the glass reflection's bake (a
- * linear target), so two; on the HDR presets both are the linear target, so one. Either way no
- * more than `combinations` (src/budgets.test.ts).
+ * them the table holds on each preset, the default (none) among them: the default, the stepped
+ * highlight (stainless), and where the preset draws them (config.ts, `normalMaps`) the baked
+ * normal and ORM maps (#51; a tile projected by position, concrete's and asphalt's, is the
+ * same variant, by a uniform). The preset's own defines (the sky's environment specular, the
+ * sun's shadows) replace a variant rather than adding one. Each set beyond the default adds at most a program per kind
+ * of mesh it draws (instanced or not) and per output it draws to: on Low the carriage draws to
+ * the screen (tone mapped) and into the glass reflection's bake (a linear target), so the
+ * stepped variant adds two; on the HDR presets both are the linear target. Low draws no maps
+ * (config.ts, `normalMaps`), so its count is #50's; on the HDR presets the maps add three to
+ * #50's 21 (see BUDGET_FACTORS). src/budgets.test.ts holds the added
+ * programs to (the preset's combinations − 1) × 2 × its outputs, so map defines leaking onto
+ * Low would not fit.
  */
 export const SURFACE_PROGRAMS: {
-  readonly combinations: number;
+  readonly combinations: Readonly<Record<QualityPreset, number>>;
+  readonly outputs: Readonly<Record<QualityPreset, number>>;
   readonly before: Readonly<Record<QualityPreset, number>>;
   readonly after: Readonly<Record<QualityPreset, number>>;
 } = {
-  combinations: 2,
+  combinations: { low: 2, medium: 3, high: 3, ultra: 3 },
+  outputs: { low: 2, medium: 1, high: 1, ultra: 1 },
   before: { low: 25, medium: 20, high: 20, ultra: 20 },
-  after: { low: 27, medium: 21, high: 21, ultra: 21 },
+  after: { low: 27, medium: 24, high: 24, ultra: 24 },
 };
+
+/**
+ * The startup bake's budget (PLAN §6, "Baked once": 500 ms of CPU or less on the CI runner), and
+ * the share of it #51's normal and ORM maps may add (200 ms), baked when a preset first draws
+ * them (never on Low). e2e/look.spec.ts reads the bake's times from the page (the debug
+ * handle's `bakeTimes`) and reports them; it holds the total to its budget, and the maps, wall
+ * clock on a shared runner, to 1.5× theirs, annotating any time over it.
+ */
+export const STARTUP_BAKE_BUDGET_MS = 500;
+export const MAP_BAKE_BUDGET_MS = 200;
 
 /** The counts over their budget, one line each (empty when every count is within it). */
 export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): string[] {
