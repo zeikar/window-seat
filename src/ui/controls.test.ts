@@ -7,6 +7,8 @@ import {
   fullscreenControl,
   formatSpeed,
   keyAction,
+  qualityLabel,
+  qualityText,
   stepSpeed,
   type IdleTimerOptions,
 } from './controls';
@@ -45,6 +47,41 @@ describe('keyAction', () => {
     expect(keyAction({ key: 'f', repeat: true })).toBeNull();
     // Holding an arrow keeps stepping.
     expect(keyAction({ key: 'ArrowUp', repeat: true })).toBe('faster');
+  });
+});
+
+describe('keyAction: Q for quality', () => {
+  it('maps Q, either case, and not when held', () => {
+    expect(keyAction({ key: 'q', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'Q', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'q', code: 'KeyQ', repeat: true })).toBeNull();
+  });
+
+  it('leaves browser shortcuts alone (Cmd+Q quits)', () => {
+    expect(keyAction({ key: 'q', metaKey: true })).toBeNull();
+    expect(keyAction({ key: 'q', ctrlKey: true })).toBeNull();
+    expect(keyAction({ key: 'q', altKey: true })).toBeNull();
+  });
+
+  it('matches Q by the physical key only where the layout types a letter of another script', () => {
+    // Russian: the Q key types 'й'; Japanese kana input types 'た'.
+    expect(keyAction({ key: 'й', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'た', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'Process', code: 'KeyQ', isComposing: true })).toBeNull();
+    // AZERTY: the Q key types 'a', and 'q' sits at KeyA. Dvorak: the Q key types an apostrophe.
+    expect(keyAction({ key: 'a', code: 'KeyQ' })).toBeNull();
+    expect(keyAction({ key: 'q', code: 'KeyA' })).toBe('quality');
+    expect(keyAction({ key: "'", code: 'KeyQ' })).toBeNull();
+  });
+});
+
+describe('the quality button', () => {
+  it('shows the choice, and labels auto with the preset it is on', () => {
+    expect(qualityText('auto')).toBe('Auto');
+    expect(qualityText('medium')).toBe('Medium');
+    expect(qualityLabel('auto', 'medium')).toBe('Quality: Auto (Medium)');
+    expect(qualityLabel('ultra', 'ultra')).toBe('Quality: Ultra');
+    expect(qualityLabel('low', 'low')).toBe('Quality: Low');
   });
 });
 

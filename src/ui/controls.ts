@@ -1,10 +1,11 @@
 import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_HIDE_DELAY_MS } from '../config';
 import { uiCssVariables } from '../palette';
+import type { QualityChoice, QualityPreset } from '../render/quality';
 
-// The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Fullscreen and
-// Speed buttons plus the keyboard (Space, F, Up / Down). The controls and the cursor show on
-// mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input. The UI calls
-// only the small ride API below; the engine knows nothing about it.
+// The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Quality and
+// Fullscreen buttons plus the keyboard (Space, Up / Down, Q, F). The controls and the cursor
+// show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input. The UI
+// calls only the small ride and quality APIs below; the engine knows nothing about it.
 
 /** The engine API the controls drive. Speeds are in m/s. */
 export interface RideControl {
@@ -15,10 +16,20 @@ export interface RideControl {
   readonly targetSpeed: number;
 }
 
+/** The quality choice the controls cycle (render/quality.ts, Quality). */
+export interface QualityControl {
+  /** The rider's choice: a preset, or `auto`. */
+  readonly choice: QualityChoice;
+  /** The preset in force. */
+  readonly preset: QualityPreset;
+  /** Move to the next choice, putting its preset in force. */
+  cycle(): void;
+}
+
 // ---------------------------------------------------------------------------------------
 // Pure logic
 
-export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower';
+export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality';
 
 /** The parts of a `KeyboardEvent` the key map reads. */
 export interface KeyLike {
@@ -31,10 +42,16 @@ export interface KeyLike {
   readonly isComposing?: boolean;
 }
 
+/** The letter keys, by the letter they type and the physical key for non-Latin layouts. */
+const LETTER_ACTIONS: readonly (readonly [letter: string, code: string, action: KeyAction])[] = [
+  ['f', 'KeyF', 'fullscreen'],
+  ['q', 'KeyQ', 'quality'],
+];
+
 /**
  * The control a key press triggers, or null. Shortcuts with Ctrl, Cmd or Alt are left to the
- * browser (Cmd+F is find), and a held Space or F does not repeat; Up / Down do. On non-Latin
- * layouts F is matched by the physical key, except while an IME is composing.
+ * browser (Cmd+F is find), and a held Space, F or Q does not repeat; Up / Down do. On
+ * non-Latin layouts F and Q are matched by the physical key, except while an IME is composing.
  */
 export function keyAction(event: KeyLike): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -42,10 +59,17 @@ export function keyAction(event: KeyLike): KeyAction | null {
   if (event.key === 'ArrowDown') return 'slower';
   if (event.repeat) return null;
   if (isSpace(event)) return 'pause';
-  if (event.key === 'f' || event.key === 'F') return 'fullscreen';
-  // Only where the layout types no Latin letter there: on Dvorak that key is 'u'.
-  if (event.code === 'KeyF' && !event.isComposing && !/^[a-z]$/i.test(event.key)) return 'fullscreen';
+  for (const [letter, code, action] of LETTER_ACTIONS) {
+    if (event.key.toLowerCase() === letter) return action;
+    // Only where the layout types a letter of another script there (Cyrillic, kana): on Dvorak
+    // the F key types 'u' and the Q key an apostrophe, and on AZERTY the Q key types 'a'.
+    if (event.code === code && !event.isComposing && isNonLatinLetter(event.key)) return action;
+  }
   return null;
+}
+
+function isNonLatinLetter(key: string): boolean {
+  return /^\p{L}$/u.test(key) && !/^[a-z]$/i.test(key);
 }
 
 function isSpace(event: KeyLike): boolean {
@@ -187,6 +211,24 @@ export const ICONS = {
   faster: `${SVG_OPEN}${STROKE}><path d="M12 6.5v11M6.5 12h11"/></svg>`,
 } as const;
 
+const QUALITY_NAMES: Readonly<Record<QualityChoice, string>> = {
+  auto: 'Auto',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  ultra: 'Ultra',
+};
+
+/** The quality button's text: the choice's name. */
+export function qualityText(choice: QualityChoice): string {
+  return QUALITY_NAMES[choice];
+}
+
+/** The quality button's label: the choice, and for `auto` the preset it is on. */
+export function qualityLabel(choice: QualityChoice, preset: QualityPreset): string {
+  return choice === 'auto' ? `Quality: Auto (${QUALITY_NAMES[preset]})` : `Quality: ${QUALITY_NAMES[choice]}`;
+}
+
 /** Class on `<html>` while the UI is hidden: it hides the controls and the cursor. */
 export const IDLE_CLASS = 'ws-idle';
 
@@ -285,6 +327,14 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
 .ws-pill .ws-button[aria-disabled="true"]:hover {
   background: transparent;
 }
+/* The quality button: a text pill, wide enough for its longest name so the bar holds still. */
+.ws-button.ws-quality {
+  width: auto;
+  min-width: 6.2em;
+  padding: 0 12px;
+  font: inherit;
+  letter-spacing: 0.02em;
+}
 .ws-speed-value {
   min-width: 4.6em;
   text-align: center;
@@ -305,6 +355,8 @@ export interface ControlsOptions {
   readonly fullscreen?: FullscreenControl | null;
   /** Called after the controls pause or resume the ride. */
   readonly onPausedChange?: (paused: boolean) => void;
+  /** The quality choice the quality button and Q cycle; null or omitted hides the button. */
+  readonly quality?: QualityControl | null;
   readonly hideDelayMs?: number;
 }
 
@@ -315,6 +367,8 @@ export interface Controls {
   togglePause(): void;
   toggleFullscreen(): void;
   changeSpeed(direction: 1 | -1): void;
+  /** Move to the next quality choice (a no-op without a quality control). */
+  cycleQuality(): void;
   dispose(): void;
 }
 
@@ -368,10 +422,14 @@ export function installControls(options: ControlsOptions): Controls {
   setLabel(faster, 'Faster', 'Up');
   speed.append(slower, speedValue, faster);
 
+  const quality = options.quality ?? null;
+  const qualityButton = button(doc, 'ws-button ws-quality', 'quality-button');
+  qualityButton.hidden = quality === null;
+
   const fullscreenButton = button(doc, 'ws-button', 'fullscreen-button');
   fullscreenButton.hidden = fullscreen === null;
 
-  bar.append(pauseButton, speed, fullscreenButton);
+  bar.append(pauseButton, speed, qualityButton, fullscreenButton);
   doc.body.appendChild(bar);
 
   const render = (): void => {
@@ -381,6 +439,10 @@ export function installControls(options: ControlsOptions): Controls {
     const active = fullscreen?.active ?? false;
     fullscreenButton.innerHTML = active ? ICONS.exitFullscreen : ICONS.enterFullscreen;
     setLabel(fullscreenButton, active ? 'Exit fullscreen' : 'Fullscreen', 'F');
+    if (quality) {
+      qualityButton.textContent = qualityText(quality.choice);
+      setLabel(qualityButton, qualityLabel(quality.choice, quality.preset), 'Q');
+    }
     const target = ride.targetSpeed;
     speedValue.textContent = formatSpeed(target);
     // aria-disabled, not disabled: a disabled button drops its focus, which would also let the
@@ -429,6 +491,11 @@ export function installControls(options: ControlsOptions): Controls {
       ride.setSpeed(stepSpeed(ride.targetSpeed, direction));
       render();
     },
+    cycleQuality() {
+      if (!quality) return;
+      quality.cycle();
+      render();
+    },
     dispose() {
       idle.dispose();
       win.removeEventListener('keydown', onKeyDown);
@@ -475,6 +542,7 @@ export function installControls(options: ControlsOptions): Controls {
     event.preventDefault();
     if (action === 'pause') controls.togglePause();
     else if (action === 'fullscreen') controls.toggleFullscreen();
+    else if (action === 'quality') controls.cycleQuality();
     else controls.changeSpeed(action === 'faster' ? 1 : -1);
   };
 
@@ -485,6 +553,7 @@ export function installControls(options: ControlsOptions): Controls {
 
   pauseButton.addEventListener('click', () => controls.togglePause());
   fullscreenButton.addEventListener('click', () => controls.toggleFullscreen());
+  qualityButton.addEventListener('click', () => controls.cycleQuality());
   slower.addEventListener('click', () => controls.changeSpeed(-1));
   faster.addEventListener('click', () => controls.changeSpeed(1));
   win.addEventListener('keydown', onKeyDown);

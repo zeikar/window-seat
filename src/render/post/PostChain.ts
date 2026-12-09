@@ -104,6 +104,11 @@ export class PostChain {
     return this.composer.readBuffer;
   }
 
+  /** MSAA samples of the HDR target. */
+  get samples(): number {
+    return this.sceneTarget.samples;
+  }
+
   /**
    * Compile the scene's materials for the HDR target (linear output, no tone mapping) and the
    * final pass for the screen, with the renderer's operator, so no program is made at the

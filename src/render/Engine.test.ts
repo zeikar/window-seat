@@ -1,8 +1,24 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { CRUISE_SPEED } from '../config';
+import {
+  DataTexture,
+  LinearToneMapping,
+  Mesh,
+  NearestFilter,
+  PerspectiveCamera,
+  RepeatWrapping,
+  Scene,
+  type BufferGeometry,
+  type Object3D,
+  type Texture,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
+} from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CRUISE_SPEED, DPR_CAP } from '../config';
 import { Ride } from '../sim/Ride';
-import { Engine, openRenderer } from './Engine';
+import { Engine } from './Engine';
+import type { RenderPath } from './post/PostChain';
+import { PRESETS, QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
 
 describe('Engine', () => {
   it('imports nothing from src/ui/', () => {
@@ -132,33 +148,6 @@ describe('Engine', () => {
     expect(calls).toEqual(['canvas']);
   });
 
-  it('falls back to a renderer made for the direct path where half-float targets are missing', () => {
-    const made: string[] = [];
-    const released: string[] = [];
-    const stub = (floatTargets: boolean) => (path: 'hdr' | 'direct') => {
-      made.push(path);
-      return {
-        path,
-        extensions: { has: (name: string) => name === 'EXT_color_buffer_float' && floatTargets },
-        dispose: () => released.push(`dispose ${path}`),
-        forceContextLoss: () => released.push(`lose ${path}`),
-      };
-    };
-
-    const supported = openRenderer('hdr', stub(true));
-    expect([supported.path, supported.renderer.path, made, released]).toEqual(['hdr', 'hdr', ['hdr'], []]);
-
-    made.length = 0;
-    const missing = openRenderer('hdr', stub(false));
-    // The hdr renderer is released, and the path is the one its replacement was made for.
-    expect([missing.path, missing.renderer.path, made, released]).toEqual(['direct', 'direct', ['hdr', 'direct'], ['dispose hdr', 'lose hdr']]);
-
-    made.length = 0;
-    released.length = 0;
-    const direct = openRenderer('direct', stub(false));
-    expect([direct.path, made, released]).toEqual(['direct', ['direct'], []]);
-  });
-
   it('redraws without advancing time only while started and stopped', () => {
     const drawn: number[] = [];
     const engine = { started: false, rafId: 0, draw: (dt: number) => drawn.push(dt) };
@@ -174,5 +163,204 @@ describe('Engine', () => {
     engine.rafId = 7;
     redraw.call(engine);
     expect(drawn).toEqual([0]);
+  });
+});
+
+/**
+ * A renderer stand-in that keeps three.js's books on GPU resources: like WebGLRenderer, it
+ * allocates a render target (its colour and depth textures) when it is first bound and a
+ * geometry when it is first drawn, and frees them on their `dispose` event. It also records
+ * the pixel ratio, the drawing-buffer size and every compile.
+ */
+function mockRenderer() {
+  const live = { targets: new Set<WebGLRenderTarget>(), textures: new Set<Texture>(), geometries: new Set<BufferGeometry>() };
+  const log: string[] = [];
+  let target: WebGLRenderTarget | null = null;
+  let pixelRatio = 1;
+  const buffer = { width: 0, height: 0 };
+
+  const allocateTarget = (t: WebGLRenderTarget): void => {
+    if (live.targets.has(t)) return;
+    live.targets.add(t);
+    const textures = [t.texture, t.depthTexture].filter((x): x is Texture => x !== null);
+    for (const texture of textures) live.textures.add(texture);
+    const free = (): void => {
+      t.removeEventListener('dispose', free);
+      live.targets.delete(t);
+      for (const texture of textures) live.textures.delete(texture);
+    };
+    t.addEventListener('dispose', free);
+  };
+  const allocateGeometries = (object: Object3D): void => {
+    object.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      const geometry = o.geometry as BufferGeometry;
+      if (live.geometries.has(geometry)) return;
+      live.geometries.add(geometry);
+      const free = (): void => {
+        geometry.removeEventListener('dispose', free);
+        live.geometries.delete(geometry);
+      };
+      geometry.addEventListener('dispose', free);
+    });
+  };
+
+  const renderer = {
+    toneMapping: LinearToneMapping,
+    toneMappingExposure: 1,
+    autoClear: true,
+    info: { reset: () => undefined },
+    getPixelRatio: () => pixelRatio,
+    setPixelRatio: (ratio: number) => {
+      pixelRatio = ratio;
+    },
+    setSize: (width: number, height: number) => {
+      buffer.width = Math.floor(width * pixelRatio);
+      buffer.height = Math.floor(height * pixelRatio);
+    },
+    getRenderTarget: () => target,
+    setRenderTarget: (t: WebGLRenderTarget | null) => {
+      target = t;
+      if (t) allocateTarget(t);
+    },
+    compile: (object: Object3D) => {
+      log.push(`compile ${object instanceof Scene ? 'scene' : 'final'} for ${target ? 'target' : 'canvas'}`);
+    },
+    render: (object: Object3D) => {
+      allocateGeometries(object);
+    },
+  };
+  const counts = () => ({ targets: live.targets.size, textures: live.textures.size, geometries: live.geometries.size });
+  return { renderer: renderer as unknown as WebGLRenderer, counts, log, buffer };
+}
+
+function ditherTexture(): DataTexture {
+  const texture = new DataTexture(new Uint8Array(64 * 64 * 4), 64, 64);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.magFilter = texture.minFilter = NearestFilter;
+  return texture;
+}
+
+/** The engine's quality handling on a mock renderer: an Engine without its constructor. */
+function qualityEngine(
+  preset: QualityPreset,
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null } = {},
+) {
+  const mock = mockRenderer();
+  const engine = Object.create(Engine.prototype) as Engine;
+  Object.assign(engine, {
+    renderer: mock.renderer,
+    scene: new Scene(),
+    camera: new PerspectiveCamera(),
+    chain: null,
+    preset,
+    dprCap: 1,
+    hdrSupported: options.hdrSupported ?? true,
+    forcedPath: options.forcedPath ?? null,
+    dither: ditherTexture(),
+    onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
+    started: false,
+    rafId: 0,
+  });
+  (engine as unknown as { applyQuality(): void }).applyQuality();
+  engine.compile();
+  engine.renderFrame();
+  mock.log.length = 0;
+  return { engine, ...mock };
+}
+
+describe('Engine quality presets', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const viewport = (devicePixelRatio: number) =>
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720, devicePixelRatio });
+
+  it('draws each preset on its path, with its MSAA samples and its render scale', () => {
+    viewport(3);
+    for (const name of QUALITY_PRESET_NAMES) {
+      const { engine, buffer } = qualityEngine(name);
+      const settings = PRESETS[name];
+      expect(engine.quality).toBe(name);
+      expect(engine.renderPath, name).toBe(settings.renderPath);
+      expect(engine.post?.samples ?? 0, name).toBe(settings.renderPath === 'hdr' ? settings.msaaSamples : 0);
+      // The drawing buffer is min(devicePixelRatio, dprCap) × the CSS size, and so is the HDR target.
+      const ratio = Math.min(3, settings.dprCap, DPR_CAP);
+      expect(engine.renderer.getPixelRatio(), name).toBe(ratio);
+      expect(buffer, name).toEqual({ width: Math.floor(1280 * ratio), height: Math.floor(720 * ratio) });
+      if (engine.post) {
+        expect([engine.post.sceneTarget.width, engine.post.sceneTarget.height], name).toEqual([buffer.width, buffer.height]);
+      }
+    }
+    // Low is the direct path (#46), and the global cap of 2 is the most any preset draws at.
+    expect(PRESETS.low.renderPath).toBe('direct');
+    expect(Math.max(...QUALITY_PRESET_NAMES.map((n) => PRESETS[n].dprCap))).toBe(DPR_CAP);
+  });
+
+  it('never draws at more than the device pixel ratio', () => {
+    viewport(1);
+    for (const name of QUALITY_PRESET_NAMES) {
+      const { engine, buffer } = qualityEngine(name);
+      expect(engine.renderer.getPixelRatio(), name).toBe(1);
+      expect(buffer, name).toEqual({ width: 1280, height: 720 });
+    }
+  });
+
+  it('switching presets and back leaves the render targets, textures and geometries where they started', () => {
+    viewport(2);
+    for (const start of QUALITY_PRESET_NAMES) {
+      const { engine, counts } = qualityEngine(start);
+      const before = counts();
+      for (const name of [...QUALITY_PRESET_NAMES, ...[...QUALITY_PRESET_NAMES].reverse(), start]) {
+        engine.setQuality(name);
+        engine.renderFrame();
+        // At most one HDR chain is ever alive: its target and its colour and depth textures.
+        expect(counts().targets, `${start} → ${name}`).toBeLessThanOrEqual(1);
+      }
+      expect(engine.quality).toBe(start);
+      expect(counts(), start).toEqual(before);
+    }
+  });
+
+  it('compiles at the switch, for the new path, after the path change is announced', () => {
+    viewport(1);
+    const { engine, log } = qualityEngine('low');
+    engine.setQuality('medium');
+    expect(log).toEqual(['path hdr', 'compile scene for target', 'compile final for canvas']);
+    log.length = 0;
+    // Medium to High: the same path, so no announcement; a new target for the new samples.
+    const chain = engine.post;
+    engine.setQuality('high');
+    expect(engine.post).not.toBe(chain);
+    expect(log).toEqual(['compile scene for target', 'compile final for canvas']);
+    log.length = 0;
+    // High to Ultra: the same samples, so the chain is kept and resized in place.
+    const kept = engine.post;
+    engine.setQuality('ultra');
+    expect(engine.post).toBe(kept);
+    log.length = 0;
+    engine.setQuality('low');
+    expect(log).toEqual(['path direct', 'compile scene for canvas']);
+    expect(engine.post).toBeNull();
+    log.length = 0;
+    // The preset in force again: nothing to do.
+    engine.setQuality('low');
+    expect(log).toEqual([]);
+  });
+
+  it('draws direct on every preset where the HDR path is unsupported or direct is forced', () => {
+    viewport(1);
+    for (const options of [{ hdrSupported: false }, { forcedPath: 'direct' as const }]) {
+      const { engine, log } = qualityEngine('low', options);
+      for (const name of QUALITY_PRESET_NAMES) {
+        engine.setQuality(name);
+        expect(engine.renderPath).toBe('direct');
+      }
+      expect(log.filter((l) => l.startsWith('path'))).toEqual([]);
+    }
+    // And `?pipeline=hdr` puts Low on the HDR path, with #46's 4 samples.
+    const forced = qualityEngine('low', { forcedPath: 'hdr' }).engine;
+    expect([forced.renderPath, forced.post?.samples]).toEqual(['hdr', 4]);
   });
 });

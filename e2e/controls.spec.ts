@@ -175,6 +175,75 @@ test('the speed controls drive the train: it speeds up to a higher target and sl
   expect(errors).toEqual([]);
 });
 
+test('the quality button and Q cycle the presets; switching back frees what the switch made, and the choice persists', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  await page.goto('./?seed=7&freeze=500&quality=low');
+  await started(page);
+  const button = page.locator('#quality-button');
+  await expect(button).toHaveText('Low');
+  await expect(button).toHaveAttribute('title', 'Quality: Low (Q)');
+
+  // After a frame: the live textures (each render target's colour and depth among them) and
+  // geometries, the programs, and the frame's draw calls and triangles.
+  const counts = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      h.readPixel(0.5, 0.5);
+      return h.renderInfo;
+    });
+  // Press Q and draw a frame inside one task, so no frame of the loop comes between: the
+  // switch has compiled every program the new preset draws with (none is made at its first
+  // frame), and the HDR targets are sized.
+  const pressQ = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' }));
+      const compiled = h.memory.programs;
+      h.readPixel(0.5, 0.5);
+      return { quality: h.quality, pipeline: h.pipeline, compiled, programs: h.renderInfo.programs };
+    });
+  const start = await counts();
+  expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'direct', samples: 0 });
+
+  // Low → Medium → High → Ultra → Auto → Low, by Q and by the button.
+  let step = await pressQ();
+  expect(step).toMatchObject({ quality: { choice: 'medium', preset: 'medium' }, pipeline: { path: 'hdr', samples: 2 } });
+  expect(step.programs).toBe(step.compiled);
+  await expect(button).toHaveText('Medium');
+  await wakeControls(page);
+  await button.click();
+  await expect(button).toHaveText('High');
+  expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', samples: 4 });
+  for (const choice of ['ultra', 'auto', 'low'] as const) {
+    step = await pressQ();
+    expect(step.quality.choice).toBe(choice);
+    expect(step.programs, choice).toBe(step.compiled);
+  }
+  expect(step.quality.preset).toBe('low');
+  await expect(button).toHaveText('Low');
+  // Back on Low: the HDR targets, their textures and the final pass's geometry are gone. The
+  // programs of the HDR path stay cached, so only a second round trip must leave them as they are.
+  const back = await counts();
+  expect({ ...back, programs: 0 }).toEqual({ ...start, programs: 0 });
+  for (let i = 0; i < 5; i++) await pressQ();
+  expect(await counts()).toEqual(back);
+
+  // The choice persists: High, then a load without ?quality= starts on it.
+  await pressQ();
+  expect((await pressQ()).quality.choice).toBe('high');
+  await page.goto('./?seed=7&freeze=500');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'high', preset: 'high', dprCap: 1.5 });
+  await expect(button).toHaveText('High');
+  expect(errors).toEqual([]);
+});
+
 test.describe('fullscreen', () => {
   test('F and the button call requestFullscreen / exitFullscreen', async ({ page }) => {
     const errors = collectErrors(page);
@@ -256,6 +325,8 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   await expect(controls).toBeVisible();
   await page.clock.fastForward(200);
   await expect(controls).toBeHidden();
+  // Every control hides with the bar, the quality button among them.
+  await expect(page.locator('#quality-button')).toBeHidden();
   expect(await cursor()).toBe('none');
 
   await page.mouse.move(200, 200);

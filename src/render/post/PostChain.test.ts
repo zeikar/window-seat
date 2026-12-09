@@ -14,7 +14,7 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { HDR_MSAA_SAMPLES, RENDER_PATH } from '../../config';
+import { QUALITY_PRESETS } from '../../config';
 import { PostChain, RENDER_PATHS, renderPathParam } from './PostChain';
 
 /** A renderer stand-in that records what each draw renders into. */
@@ -181,8 +181,10 @@ describe('render paths', () => {
     expect(renderPathParam('')).toBeNull();
   });
 
-  it('defaults to a path on offer, with MSAA in the HDR target', () => {
-    expect(RENDER_PATHS).toContain(RENDER_PATH);
-    expect(HDR_MSAA_SAMPLES).toBe(4);
+  it('gives every preset a path on offer, with MSAA in the HDR target', () => {
+    for (const settings of Object.values(QUALITY_PRESETS)) {
+      expect(RENDER_PATHS).toContain(settings.renderPath);
+      expect(settings.msaaSamples).toBeGreaterThan(0);
+    }
   });
 });

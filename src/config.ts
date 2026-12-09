@@ -8,17 +8,104 @@ export const CAMERA_NEAR_M = 0.1;
 /** Far plane (m): beyond the sky dome, which holds the clouds beyond the farthest ridges. */
 export const CAMERA_FAR_M = 8000;
 
-// Render pipeline (#46; render/post/). Presets (#47) take these over per preset.
+// Render pipeline (#46; render/post/) and quality presets (#47; render/quality.ts).
 /**
- * How frames reach the screen: `hdr` (the scene into a linear half-float target, then one
- * final pass to the canvas) or `direct` (straight to the canvas with its MSAA, no post; every
- * material tone maps and encodes sRGB itself). The Low path is `direct`: on SwiftShader `hdr`
- * cost about 24% over the pre-epic baseline, more than the 8% PLAN §6 allows it
- * (e2e/budgets.ts, LOW_PATH_CANDIDATES). Medium and up will draw `hdr` (#47).
+ * The quality presets (PLAN §6, "Quality presets and budgets"): one entry per preset, with
+ * one flag or size per feature, so each feature reads only its own entry. The values are the
+ * plan's starting point; #71 measures and tunes them.
+ *
+ * - `renderPath`: how frames reach the screen. `hdr` draws the scene into a linear half-float
+ *   target, then one final pass to the canvas; `direct` draws straight to the canvas with its
+ *   MSAA and no post (every material tone maps and encodes sRGB itself). Low is `direct`: on
+ *   SwiftShader `hdr` cost about 24% over the pre-epic baseline, more than the 8% PLAN §6
+ *   allows it (e2e/budgets.ts, LOW_PATH_CANDIDATES).
+ * - `dprCap`: the render scale. A preset draws at min(devicePixelRatio, dprCap, DPR_CAP) ×
+ *   the CSS size, with no separate scale factor.
+ * - `msaaSamples`: MSAA samples of the HDR scene target. Low's 4 are the canvas's on `direct`
+ *   (the browser's default, 4 on SwiftShader) and its target's where `?pipeline=hdr` forces
+ *   that path (#46's candidate).
+ * - `shadows`: sun shadow cascades (0 for none), their map size (px) and reach (m), and soft PCF.
+ * - `pmremSize`: the sky PMREM's face size (px); 0 for SH + the analytic sky specular only.
+ * - `depthEdges`: the depth-edge outline pass on top of the inverted hulls.
+ * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions.
+ * - `bloom`; `shafts`: sun shafts' resolution (fraction of the frame; 0 for off).
+ * - `grade`: the grading LUT, vignette, grain and chromatic aberration in the final pass.
+ * - `clouds`: layers of lit billboards, the raymarched layer, and its higher resolution.
+ * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
+ *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
+ * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
+ * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage.
  */
-export const RENDER_PATH: 'hdr' | 'direct' = 'direct';
-/** MSAA samples of the HDR scene target: as many as the canvas had on the direct path. */
-export const HDR_MSAA_SAMPLES = 4;
+export const QUALITY_PRESETS = {
+  low: {
+    renderPath: 'direct',
+    dprCap: 1,
+    msaaSamples: 4,
+    shadows: { cascades: 0, mapSize: 0, distanceM: 0, softPcf: false },
+    pmremSize: 0,
+    depthEdges: false,
+    gtao: { resolution: 0, directions: 0 },
+    bloom: false,
+    shafts: 0,
+    grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
+    clouds: { layers: 1, raymarched: false, highRes: false },
+    water: { reflection: 0, reflects: 'none' },
+    grass: { rangeM: 0, dense: false },
+    trees: { cards: false, denseFoliage: false },
+  },
+  medium: {
+    renderPath: 'hdr',
+    dprCap: 1.25,
+    msaaSamples: 2,
+    shadows: { cascades: 1, mapSize: 2048, distanceM: 60, softPcf: false },
+    pmremSize: 64,
+    depthEdges: true,
+    gtao: { resolution: 0.5, directions: 8 },
+    bloom: true,
+    shafts: 0,
+    grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
+    clouds: { layers: 3, raymarched: false, highRes: false },
+    water: { reflection: 0.25, reflects: 'far' },
+    grass: { rangeM: 50, dense: false },
+    trees: { cards: true, denseFoliage: false },
+  },
+  high: {
+    renderPath: 'hdr',
+    dprCap: 1.5,
+    msaaSamples: 4,
+    shadows: { cascades: 2, mapSize: 2048, distanceM: 150, softPcf: false },
+    pmremSize: 128,
+    depthEdges: true,
+    gtao: { resolution: 0.5, directions: 12 },
+    bloom: true,
+    shafts: 0.25,
+    grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
+    clouds: { layers: 3, raymarched: true, highRes: false },
+    water: { reflection: 0.5, reflects: 'middle' },
+    grass: { rangeM: 100, dense: false },
+    trees: { cards: true, denseFoliage: false },
+  },
+  ultra: {
+    renderPath: 'hdr',
+    dprCap: 2,
+    msaaSamples: 4,
+    shadows: { cascades: 2, mapSize: 4096, distanceM: 150, softPcf: true },
+    pmremSize: 256,
+    depthEdges: true,
+    gtao: { resolution: 1, directions: 16 },
+    bloom: true,
+    shafts: 0.5,
+    grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
+    clouds: { layers: 3, raymarched: true, highRes: true },
+    water: { reflection: 0.5, reflects: 'vegetation' },
+    grass: { rangeM: 150, dense: true },
+    trees: { cards: true, denseFoliage: true },
+  },
+} as const;
+/** The URL parameter that picks the preset at load (`?quality=low|medium|high|ultra|auto`). */
+export const QUALITY_PARAM = 'quality';
+/** The `localStorage` key the rider's quality choice persists under. */
+export const QUALITY_STORAGE_KEY = 'window-seat.quality';
 /**
  * The tone-mapping operator. `linear` (exposure, then a clamp) keeps the Phase 2 look
  * unchanged; Khronos PBR Neutral (`neutral`) and AgX (`agx`) are there behind `?tonemap=` in

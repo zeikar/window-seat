@@ -7,7 +7,7 @@ import {
   referenceQuery,
   type ReferenceViewName,
 } from '../e2e/budgets';
-import { RENDER_PATH } from './config';
+import { QUALITY_PRESETS } from './config';
 import { biomeWeights } from './world/biomes';
 import { nextFeature, nextStop } from './world/line';
 
@@ -79,6 +79,6 @@ describe('pre-epic baseline', () => {
           NAMES.length,
       );
     const withinBudget = cost('p50') <= 1.08 && cost('p90') <= 1.08;
-    expect(RENDER_PATH).toBe(withinBudget ? 'hdr' : 'direct');
+    expect(QUALITY_PRESETS.low.renderPath).toBe(withinBudget ? 'hdr' : 'direct');
   });
 });
