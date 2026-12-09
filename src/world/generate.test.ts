@@ -236,7 +236,7 @@ describe('continuity across chunk boundaries', () => {
 });
 
 describe('track clearance', () => {
-  it('keeps every pole, fence post, ground strip, ridge and cloud outside the clearance envelope', () => {
+  it('keeps every pole, fence post, ground strip, and ridge outside the clearance envelope', () => {
     let checked = 0;
     const outside = (world: number, lateral: number, radius: number): void => {
       const centre = trackCentreline(world).lateral;
@@ -258,7 +258,6 @@ describe('track clearance', () => {
           expect(strip.lateral1).toBeGreaterThan(strip.lateral0);
         }
         for (const ridge of chunk.far.ridges) outside(chunk.start, ridge.depth, 0);
-        for (const cloud of chunk.sky.clouds) outside(at(cloud.x), cloud.lateral, cloud.width / 2);
         // The fence and poles stand clear of the embankment slope too.
         const widestToe = Math.max(...chunk.near.embankment.map((s) => s.toeHalfWidth));
         for (const pole of chunk.near.poles) expect(pole.lateral - POLE_RADIUS).toBeGreaterThan(widestToe);
@@ -300,7 +299,6 @@ describe('camera-relative offsets', () => {
       ...chunk.near.poles.map((p) => p.x),
       ...chunk.near.fencePosts.map((p) => p.x),
       ...chunk.middle.groundStrips.flatMap((s) => [s.x0, s.x1]),
-      ...chunk.sky.clouds.map((c) => c.x),
     ];
     for (const x of xs) {
       expect(x).toBeGreaterThanOrEqual(0);

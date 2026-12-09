@@ -1,13 +1,5 @@
 import {
   CHUNK_LENGTH,
-  CLOUD_HEIGHT_MAX,
-  CLOUD_HEIGHT_MIN,
-  CLOUD_LATERAL_MAX,
-  CLOUD_LATERAL_MIN,
-  CLOUD_VARIANTS,
-  CLOUD_WIDTH_MAX,
-  CLOUD_WIDTH_MIN,
-  CLOUDS_PER_CHUNK_MAX,
   EMBANKMENT_CREST_HALF_WIDTH,
   EMBANKMENT_SAMPLE_STEP,
   EMBANKMENT_SLOPE_MAX,
@@ -29,7 +21,7 @@ import {
   WIRE_ATTACH_HEIGHTS,
   WIRE_SAG_RATIO,
 } from '../config';
-import { assertSeed, createRandom, fractalNoise1D, hash, hash01, valueNoise1D } from '../sim/random';
+import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { trackCentreline } from './track';
 
 /*
@@ -125,15 +117,6 @@ export interface RidgeLayer {
   heights: number[];
 }
 
-export interface Cloud {
-  x: number;
-  lateral: number;
-  height: number;
-  width: number;
-  /** Which baked cloud shape to use, in [0, CLOUD_VARIANTS). */
-  variant: number;
-}
-
 export interface ChunkDescription {
   seed: number;
   index: number;
@@ -152,9 +135,6 @@ export interface ChunkDescription {
   far: {
     ridges: RidgeLayer[];
   };
-  sky: {
-    clouds: Cloud[];
-  };
 }
 
 // Independent hash streams sharing a seed.
@@ -164,7 +144,6 @@ const SALT_EMBANKMENT = 0x3001;
 const SALT_FIELD_BOUNDARY = 0x4001;
 const SALT_FIELD_KIND = 0x4801;
 const SALT_RIDGE = 0x5001;
-const SALT_CLOUD = 0x6001;
 
 /** Embankment slope noise wavelength (m). */
 const EMBANKMENT_WAVELENGTH = 150;
@@ -307,22 +286,6 @@ function generateRidges(seed: number, start: number, length: number): RidgeLayer
   });
 }
 
-function generateClouds(seed: number, index: number, length: number): Cloud[] {
-  const rng = createRandom(hash(seed, index, SALT_CLOUD));
-  const count = rng.int(0, CLOUDS_PER_CHUNK_MAX + 1);
-  const clouds: Cloud[] = [];
-  for (let i = 0; i < count; i++) {
-    clouds.push({
-      x: rng.range(0, length),
-      lateral: rng.range(CLOUD_LATERAL_MIN, CLOUD_LATERAL_MAX),
-      height: rng.range(CLOUD_HEIGHT_MIN, CLOUD_HEIGHT_MAX),
-      width: rng.range(CLOUD_WIDTH_MIN, CLOUD_WIDTH_MAX),
-      variant: rng.int(0, CLOUD_VARIANTS),
-    });
-  }
-  return clouds;
-}
-
 /**
  * The description of chunk `index` of the line for `seed`. Pure: the same inputs give a
  * deep-equal result whatever else has been generated before. `seed` must be a uint32 integer
@@ -348,6 +311,5 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     },
     middle: { groundStrips: generateGround(s, start, end) },
     far: { ridges: generateRidges(s, start, length) },
-    sky: { clouds: generateClouds(s, index, length) },
   };
 }
