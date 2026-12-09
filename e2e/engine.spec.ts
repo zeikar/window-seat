@@ -55,6 +55,64 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
   expect(errors).toEqual([]);
 });
 
+test('a tab hidden for a long time comes back without the world jumping', async ({ page }) => {
+  const errors = collectErrors(page);
+  // Stub the page visibility, so the test can hide the tab while the browser keeps drawing.
+  await page.addInitScript(() => {
+    let visibility: DocumentVisibilityState = 'visible';
+    (window as unknown as { __setVisibility(state: DocumentVisibilityState): void }).__setVisibility = (state) => {
+      visibility = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => visibility });
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => visibility !== 'visible' });
+  });
+  await page.goto('./');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(1);
+
+  const GRID: [number, number] = [32, 18];
+  const hidden = await page.evaluate((grid) => {
+    const h = window.__windowSeat!;
+    (window as unknown as { __setVisibility(s: string): void }).__setVisibility('hidden');
+    return { distance: h.distance, frames: h.frames, speed: Math.max(h.speed, h.targetSpeed), view: h.sampleGrid(...grid) };
+  }, GRID);
+  expect(hidden.speed).toBeGreaterThan(5);
+
+  // Hidden for 3 s: at this speed a clock that kept counting would carry the train 15 m or more.
+  await page.waitForTimeout(3_000);
+  expect(await page.evaluate(() => [window.__windowSeat!.distance, window.__windowSeat!.frames])).toEqual([
+    hidden.distance,
+    hidden.frames,
+  ]);
+
+  // Back again: the first frame drawn carries on from where the ride was.
+  const back = await page.evaluate(
+    (grid) =>
+      new Promise<{ distance: number; frames: number; view: number[] }>((resolve) => {
+        const h = window.__windowSeat!;
+        const from = h.frames;
+        (window as unknown as { __setVisibility(s: string): void }).__setVisibility('visible');
+        const check = (): void => {
+          if (h.frames > from) resolve({ distance: h.distance, frames: h.frames, view: h.sampleGrid(...grid) });
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      }),
+    GRID,
+  );
+  // The engine asked for its frame first, so this is its first frame back. It is drawn with
+  // dt = 0: the same distance and the same view as when the tab was hidden.
+  expect(back.frames).toBe(hidden.frames + 1);
+  expect(back.distance).toBe(hidden.distance);
+  const largest = Math.max(...back.view.map((v, i) => Math.abs(v - (hidden.view[i] ?? 0))));
+  expect(largest).toBeLessThanOrEqual(2);
+
+  // And the ride carries on.
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(back.distance + 1);
+  expect(errors).toEqual([]);
+});
+
 test.describe('on a 3x display', () => {
   test.use({ deviceScaleFactor: 3 });
 

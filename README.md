@@ -6,7 +6,7 @@ A Japanese local train ride in the browser. You sit at the window while rice pad
 
 A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere). Built with Vite, TypeScript and Three.js.
 
-**Status:** planning. The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md).
+**Status:** Phase 1 (the ride) is complete and live at **<https://zeikar.dev/window-seat/>**. Opening the page puts you on the bench of a commuter car at golden hour, with ad posters above, hanging straps and a big window. The car sways and knocks over the rail joints while the scenery streams past, generated from a seed: paddies and fields, utility poles with sagging wires, the embankment fence, far ridges and painted clouds, all cel-shaded. The seed is written into the URL (`?seed=`), so a link replays the same line. Controls appear on mouse move, touch or key press and hide again: pause and resume (Space), fullscreen (F) and speed (Up / Down). The screen stays on while riding. Under `prefers-reduced-motion` the ride starts slower, without sway and with fewer near poles. Stations, crossings, tunnels, the day cycle and weather come in later phases. The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) maps each item of its verification checklist to the tests or manual steps that check it.
 
 ## Development
 
@@ -22,6 +22,10 @@ npm run test:e2e    # Playwright (Chromium + SwiftShader) against an e2e build i
 ```
 
 Run `npx playwright install chromium` once before the first e2e run.
+
+## Assets and licences
+
+Every asset is original: the scenery, sky, clouds and textures are generated in code at startup, and scene colours live in [src/palette.ts](src/palette.ts). There are no third-party or open-licence assets (images, models, fonts or sounds) as of Phase 1. Any open-licence asset added later is listed here with its source and licence.
 
 ## License
 
