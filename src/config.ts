@@ -74,6 +74,10 @@ export const FRAME_EARLY_TOLERANCE_MS = 4;
  */
 export const FRAME_RESYNC_MS = 1;
 
+// Controls (DOM UI)
+/** The controls and the cursor hide after this long (ms) without input. */
+export const UI_HIDE_DELAY_MS = 2500;
+
 // GPU timer (enabled by the `?gpu` URL flag)
 export const GPU_TIMER_FLAG = 'gpu';
 /** Frames in the rolling average / rolling worst window. */
@@ -96,6 +100,15 @@ export const CHUNK_LENGTH = 200;
 export const CRUISE_SPEED = 60 / 3.6;
 /** Exponential easing rate of the speed towards its target (1/s); time constant 1/rate. */
 export const SPEED_EASING_RATE = 0.5;
+/** Target speed limits and the step the speed control (Up / Down, − / +) moves by (m/s). */
+export const SPEED_MIN = 20 / 3.6;
+export const SPEED_MAX = 100 / 3.6;
+export const SPEED_STEP = 10 / 3.6;
+
+/** Under `prefers-reduced-motion: reduce`: starting target speed (m/s), below CRUISE_SPEED. */
+export const REDUCED_MOTION_SPEED = 30 / 3.6;
+/** Under reduced motion: share (0–1) of near poles that are built; the rest are thinned out. */
+export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;
@@ -120,7 +133,7 @@ export const EMBANKMENT_SAMPLE_STEP = 10;
 /** Utility poles: nominal spacing, ± jitter (< half the spacing), placement and size (m). */
 export const POLE_SPACING = 40;
 export const POLE_SPACING_JITTER = 6;
-export const POLE_LATERAL = 7;
+export const POLE_LATERAL = 12;
 export const POLE_HEIGHT = 8;
 export const POLE_RADIUS = 0.15;
 /** Heights of the wire attachment points on every pole (m), top wire first. */
@@ -128,16 +141,27 @@ export const WIRE_ATTACH_HEIGHTS: readonly number[] = [7.6, 7.0, 6.3];
 /** Wire sag at mid-span as a fraction of the span length. */
 export const WIRE_SAG_RATIO = 0.025;
 
-/** Fence along the line: post spacing, run length in posts, share of runs that are built (m). */
+/**
+ * Fence along the line: post spacing, run length in posts, share of runs that are built (m).
+ * It stands just inside the poles and tall enough that, seen from the seat across the aisle,
+ * its top half shows above the bench's backrest along the bottom of the window (the ground
+ * nearer than about 14 m is hidden below the window).
+ */
 export const FENCE_POST_SPACING = 2.5;
 export const FENCE_RUN_POSTS = 48;
-export const FENCE_PRESENCE = 0.6;
-export const FENCE_LATERAL = 10;
-export const FENCE_POST_HEIGHT = 1.1;
-export const FENCE_POST_RADIUS = 0.06;
+export const FENCE_PRESENCE = 0.8;
+export const FENCE_LATERAL = 11;
+export const FENCE_POST_HEIGHT = 1.4;
+export const FENCE_POST_RADIUS = 0.07;
 
 /** Ground strips (paddies and fields) in the middle band: lateral row edges and field length (m). */
 export const GROUND_ROW_EDGES: readonly number[] = [MIDDLE_BAND_MIN, 48, 90, MIDDLE_BAND_MAX];
+/**
+ * The nearest row's fields each start up to this much beyond MIDDLE_BAND_MIN (m), field by
+ * field, so the grass verge along the line meets them in a staggered edge, not one straight
+ * seam.
+ */
+export const FIELD_INNER_JITTER = 3.5;
 export const FIELD_LENGTH = 60;
 /** Field boundary jitter as a fraction of FIELD_LENGTH (< 0.5 keeps boundaries ordered). */
 export const FIELD_JITTER = 0.3;
@@ -152,7 +176,178 @@ export const RIDGE_LAYERS: readonly {
   readonly minHeight: number;
   readonly maxHeight: number;
 }[] = [
+  // A tree line at the foot of the hills: low, bumpy and dark, hiding the far plain.
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 13 },
   { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
 ];
+
+// Carriage and camera
+//
+// The carriage stays put and the world moves past it. The camera's eye at rest is the origin
+// (PLAN §6), so everything the GPU draws near the view has small coordinates. Three.js world
+// space: `x` runs along the line (the train travels towards +x), `y` is up and `-z` is
+// `lateral`, so the camera looks towards -z, out of the window.
+//
+// - The carriage's rig (render/Carriage.ts) has its origin on the carriage floor, on the track
+//   centreline: at (0, -CAMERA_EYE_ABOVE_FLOOR + heave, -CAMERA_ACROSS_AISLE), so its camera,
+//   at (0, CAMERA_EYE_ABOVE_FLOOR, CAMERA_ACROSS_AISLE) inside it, rests at the origin. The rig
+//   rolls and nods about its origin; its heading never changes.
+// - The streamed world (render/World.ts) has its origin on the ground datum, on the track
+//   centreline at the train's distance: at (0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE). Its
+//   content sits at (x, height, -lateral) inside it, so a point `lateral` out from the track is
+//   `lateral + CAMERA_ACROSS_AISLE` in front of the eye.
+//
+// The interior is a commuter car with longitudinal benches, seen across the aisle: the camera
+// stands on the far side of the aisle and looks at the opposite wall, its bench, its window and
+// the ads above it.
+
+/** Height of the carriage floor above the rails' running surface (m). */
+export const CARRIAGE_FLOOR_ABOVE_RAIL = 1.1;
+/** The camera's eye height above the carriage floor (m). */
+export const CAMERA_EYE_ABOVE_FLOOR = 1.4;
+/**
+ * How far the camera sits from the track centreline across the aisle, away from the window
+ * (+z, m): on the far bench, back against its wall, so the bench below the window and the ads
+ * above it fit the view around a big window.
+ */
+export const CAMERA_ACROSS_AISLE = 1.2;
+/** Height of the carriage floor above the ground datum (m). */
+export const CARRIAGE_FLOOR_HEIGHT = TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL;
+/** Height of the camera's eye above the ground datum at rest (m): the world is drawn this far below the origin. */
+export const CAMERA_HEIGHT = CARRIAGE_FLOOR_HEIGHT + CAMERA_EYE_ABOVE_FLOOR;
+/**
+ * The camera looks level, but its frame is shifted down by this fraction of the view's height
+ * (a lens shift, so verticals stay vertical): the horizon sits above the middle, the bench
+ * frames the view below the window and the luggage rack and ads above it.
+ */
+export const CAMERA_VIEW_SHIFT = 0.09;
+/**
+ * Direction towards the light the carriage interior is shaded by, in world space (normalised
+ * where used): the car's ceiling lights, in front of and above the wall the camera faces. The
+ * wall (N·L about 0.68), the bench's backrest (about 0.81) and every top fall well inside the
+ * lit band; faces turned along the line (+x about 0.2) in the middle band; undersides and the
+ * other side in shadow. No flat face sits near a band edge.
+ */
+export const INTERIOR_LIGHT_DIRECTION: readonly [number, number, number] = [0.2, 0.7, 0.68];
+/** Lateral distance from the track centreline to the inner face of the window-side wall (m). */
+export const CARRIAGE_WALL_LATERAL = 1.4;
+/**
+ * Outline width (m) of the interior's poles, rails and straps: a metre or two from the eye, so
+ * far thinner than outdoors (OUTLINE_WIDTH_M); about 1.5 px at 720p.
+ */
+export const CARRIAGE_OUTLINE_WIDTH_M = 0.0035;
+/** Seed of the interior's ad posters (abstract, fictional; baked once). */
+export const POSTER_SEED = 7310;
+
+// Sway and rail-joint bump. Both are functions of the distance travelled, scaled by speed.
+//
+/** Speed (m/s) at which the sway and bump reach their nominal amplitude; they grow past it. */
+export const SWAY_REFERENCE_SPEED = CRUISE_SPEED;
+/** Peak body roll (rad) and vertical heave (m) at the reference speed. */
+export const SWAY_ROLL_RAD = 0.3 * (Math.PI / 180);
+export const SWAY_HEAVE_M = 0.006;
+/**
+ * Wavelengths of the sway along the line (m): two incommensurate rolls and one heave, so the
+ * motion never visibly repeats. At 60 km/h they are about 0.45, 1.25 and 1.2 Hz.
+ */
+export const SWAY_ROLL_WAVELENGTH_M = 37;
+export const SWAY_ROLL_WOBBLE_WAVELENGTH_M = 13.3;
+export const SWAY_HEAVE_WAVELENGTH_M = 14;
+
+/** Rail length between joints (m): the standard Japanese 25 m rail. */
+export const RAIL_JOINT_SPACING = 25;
+/** Distance between the carriage's two bogie centres, and between a bogie's two axles (m). */
+export const BOGIE_CENTRE_SPACING = 13.8;
+export const BOGIE_AXLE_SPACING = 2.1;
+/** How far the seat sits ahead of the carriage's centre (m), so the near bogie knocks louder. */
+export const SEAT_AHEAD_OF_CENTRE = 3;
+/** Distance past a joint at which an axle's jolt peaks (m); it dies away over a few times this. */
+export const BUMP_RISE_M = 0.3;
+/** Axle jolts fade with the axle's distance from the seat over this length (m). */
+export const BUMP_FALLOFF_M = 8;
+/** Peak vertical jolt (m) and pitch (rad) of the nearest axle's knock at the reference speed. */
+export const BUMP_HEAVE_M = 0.005;
+export const BUMP_PITCH_RAD = 0.07 * (Math.PI / 180);
+/**
+ * Peak vertical nod of the view (rad) at the nearest axle's knock at the reference speed: the
+ * body rocks about the line's axis, so the world outside jumps against the interior, which
+ * rides with the camera. Heave and pitch alone move it about a pixel; this is about 2 px at
+ * 720p.
+ */
+export const BUMP_NOD_RAD = 0.16 * (Math.PI / 180);
+
+// Hanging grab straps: pendulums that lag the body's sway and ring after each rail-joint knock.
+//
+/** Peak swing (rad) towards and away from the window, following the body's roll, at the reference speed. */
+export const STRAP_SWAY_ACROSS_RAD = 4 * (Math.PI / 180);
+/** Peak swing (rad) along the line from the roll's sideways wobble, at the reference speed. */
+export const STRAP_SWAY_ALONG_RAD = 1.2 * (Math.PI / 180);
+/** Swing (rad) along the line that the nearest axle's knock rings up, at the reference speed. */
+export const STRAP_KNOCK_RAD = 2.5 * (Math.PI / 180);
+/** A strap's pendulum lag behind the body (s), its swing period (s) and its ring's decay time (s). */
+export const STRAP_LAG_S = 0.25;
+export const STRAP_PERIOD_S = 1.15;
+export const STRAP_DECAY_S = 0.7;
+
+// Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
+//
+// The builder lays a chunk out in the world group's frame (see "Carriage and camera"): `x`
+// along the line (the train runs towards +x), `y` the height above the ground datum and
+// `z = -lateral`, so the view side is -z. Seen from the eye, a point is `lateral +
+// CAMERA_ACROSS_AISLE` deep.
+
+/**
+ * Tangent of the widest horizontal half field of view the streaming windows cover: about
+ * 60°, a 3.7:1 view at the 50° vertical FOV, with room for camera sway. A band's window
+ * reaches this times its farthest content's depth from the eye along the line each way.
+ */
+export const VIEW_HALF_WIDTH_TAN = 1.75;
+/**
+ * Lateral reach (m) of each band's content: the near grass, the paddies, the far plain. The
+ * near grass runs on under the nearest fields, however far out each starts.
+ */
+export const NEAR_GROUND_OUTER = MIDDLE_BAND_MIN + FIELD_INNER_JITTER;
+/** The near grass's outer edge sinks this far below the ground datum (m), so the fields draw over it where they overlap. */
+export const NEAR_GROUND_SINK_M = 0.05;
+export const FAR_PLAIN_OUTER = 2450;
+/** A far chunk spans this many generated chunks, so a few far chunks cover the far band's view. */
+export const FAR_CHUNK_SPAN = 8;
+/** Build ahead of the view (m), per band, spread across frames. */
+export const NEAR_BUILD_AHEAD_M = 200;
+export const MIDDLE_BUILD_AHEAD_M = 200;
+export const FAR_BUILD_AHEAD_M = 1600;
+/** Keep a chunk this far behind the view (m) before recycling it, so it never pops at the edge. */
+export const KEEP_BEHIND_M = 40;
+/** Chunk builds per band per frame beyond those the view needs at once. */
+export const CHUNK_BUILDS_PER_FRAME = 1;
+/** Least share of utility poles kept when thinned (reduced motion); 1 keeps every pole. */
+export const POLE_DENSITY_MIN = 0.25;
+/** Wire half-thickness (m) and segments per span. */
+export const WIRE_RADIUS = 0.009;
+export const WIRE_SEGMENTS = 20;
+/** Fence rails: heights above the ground (m) and cross-section (m). */
+export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.25];
+export const FENCE_RAIL_SIZE = 0.07;
+/** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
+export const GROUND_TILE_M = 4;
+export const FIELD_TILE_M = 10;
+/** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
+export const FAR_PLAIN_TILE_M = 40;
+/** Width of the grass levees round every paddy and field (m). */
+export const LEVEE_WIDTH_M = 0.45;
+/**
+ * Rows of young rice in a paddy: their spacing (m), running along the line so the train's
+ * motion is parallel to them and they never strobe (across it, a 0.28 m frame step at cruise
+ * would alias against them); the share of a row's width the plants cover; and how strongly
+ * they hide the water mirroring the sky between them (0–1). The spacing is about twice a real
+ * paddy's, so the nearest rows resolve from the seat 20 m away instead of fading to a tint.
+ */
+export const RICE_ROW_M = 0.6;
+export const RICE_ROW_COVER = 0.5;
+export const RICE_OPACITY = 0.6;
+/** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
+export const RIDGE_FOOT_M = 5;
+/** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */
+export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
   FENCE_POST_RADIUS,
+  FIELD_INNER_JITTER,
+  GROUND_ROW_EDGES,
+  MIDDLE_BAND_MIN,
+  NEAR_GROUND_OUTER,
   FENCE_POST_SPACING,
   POLE_RADIUS,
   POLE_SPACING,
@@ -15,6 +19,7 @@ import {
   type ChunkDescription,
   chunkStart,
   generateChunk,
+  generateChunkRidges,
   MAX_CHUNK_INDEX,
   poleJitter,
   polePosition,
@@ -106,6 +111,45 @@ describe('generateChunk', () => {
     }
     expect(generateChunk(0, 0).seed).toBe(0);
     expect(generateChunk(0xffffffff, 0).seed).toBe(0xffffffff);
+  });
+});
+
+describe('generateChunkRidges', () => {
+  it("equals generateChunk's far ridges, with the chunk's start", () => {
+    for (const seed of SEEDS) {
+      for (const index of [-3, 0, 1, 17, FAR_INDEX]) {
+        const chunk = generateChunk(seed, index);
+        expect(generateChunkRidges(seed, index)).toEqual({ start: chunk.start, ridges: chunk.far.ridges });
+      }
+    }
+  });
+
+  it('checks its arguments as generateChunk does', () => {
+    expect(() => generateChunkRidges(1, 0.5)).toThrow(RangeError);
+    expect(() => generateChunkRidges(1, MAX_CHUNK_INDEX + 1)).toThrow(RangeError);
+    expect(() => generateChunkRidges(-1, 0)).toThrow(RangeError);
+  });
+});
+
+describe('ground rows', () => {
+  it("staggers the nearest row's inner edge field by field, keeping the rest straight", () => {
+    for (const seed of SEEDS) {
+      const inner = new Set<number>();
+      for (let index = 0; index < 20; index++) {
+        for (const strip of generateChunk(seed, index).middle.groundStrips) {
+          if (strip.row === 0) {
+            expect(strip.lateral0).toBeGreaterThanOrEqual(MIDDLE_BAND_MIN);
+            expect(strip.lateral0).toBeLessThanOrEqual(MIDDLE_BAND_MIN + FIELD_INNER_JITTER);
+            // The near grass runs on under it, wherever it starts.
+            expect(strip.lateral0).toBeLessThanOrEqual(NEAR_GROUND_OUTER);
+            inner.add(strip.lateral0);
+          } else {
+            expect(strip.lateral0).toBe(GROUND_ROW_EDGES[strip.row]);
+          }
+        }
+      }
+      expect(inner.size).toBeGreaterThan(10);
+    }
   });
 });
 
@@ -202,11 +246,11 @@ describe('continuity across chunk boundaries', () => {
           if (last && first && last.field === first.field) {
             expect(first.kind).toBe(last.kind);
             expect(first.shade).toBe(last.shade);
+            expect(first.lateral0).toBe(last.lateral0);
           } else {
             expect(first?.field).toBe((last?.field ?? NaN) + 1);
           }
           expect(first?.x0).toBe(0);
-          expect(first?.lateral0).toBe(last?.lateral0);
           expect(first?.lateral1).toBe(last?.lateral1);
         }
       }
