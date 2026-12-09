@@ -40,6 +40,7 @@ import type { TunnelView } from './render/tunnelGlass';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
+import type { CascadeState, Sun } from './render/light/Sun';
 import { flatSkyLightSh, SH_COEFFICIENTS, type SkyLight, type SkyLightStats } from './render/light/ibl';
 
 type Pixel = [number, number, number, number];
@@ -137,9 +138,10 @@ export interface DebugHandle {
   };
   /**
    * Move the sun to an elevation (degrees above the horizon), keeping its azimuth: the light on
-   * every surface, the clouds, the sky and its reflections follow. Redraws the sky-view table in
-   * one pass (at most 3); allocates nothing. For the day cycle's sun and the children that need
-   * it in frame (#58 bloom, #62 glints).
+   * every surface, the clouds, the sky and its reflections follow, and the sun's shadow cascades
+   * (#55: the Sun follows the Atmosphere, refitting them). Redraws the sky-view table in one pass
+   * (at most 3). For the day cycle's sun and the children that need it in frame (#58 bloom, #62
+   * glints).
    */
   setSunElevation(deg: number): void;
   /**
@@ -187,6 +189,18 @@ export interface DebugHandle {
    * whether it has stepped down or up this session. Null without a quality control.
    */
   readonly autoQuality: (AutoQualityStatus & { on: boolean }) | null;
+  /**
+   * The sun's shadows (#55): the azimuth and elevation (degrees) its cascades follow (the
+   * Atmosphere's, moved by {@link setSunElevation}), its shadow map size (px, 0 without
+   * shadows) and its cascades as fitted (view depths, light-space box, texel size, texel-lock
+   * period). Null without a sun.
+   */
+  readonly sun: { azimuthDeg: number; elevationDeg: number; mapSize: number; cascades: CascadeState[] } | null;
+  /**
+   * Show or hide the sun's cast shadows without changing the preset (the shadow pass still
+   * draws; the receivers read every point as lit), and redraw.
+   */
+  setSunShadows(visible: boolean): void;
   /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
    * streaming, darkening in tunnels and drawing at each step, as a fast ride would. The feature layers' ride time
@@ -263,6 +277,8 @@ export interface RenderInfo {
    * reflection's bake).
    */
   readonly renderTargets: number;
+  /** The draw calls of the sun's shadow pass, among `calls` (every cascade's casters; 0 without shadows). */
+  readonly shadowCalls: number;
 }
 
 /** {@link DebugHandle.probeSurface}'s texels, as linear bytes. */
@@ -311,9 +327,11 @@ export function installDebugHandle(
   quality?: { readonly choice: QualityChoice },
   autoQuality?: () => AutoQualityStatus & { on: boolean },
   atmosphere?: Atmosphere,
+  sun?: Sun,
   skyLight?: SkyLight,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
+  const shadowCalls = trackShadowCalls(engine.renderer);
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -438,6 +456,7 @@ export function installDebugHandle(
         textures: memory.textures,
         programs: programs?.length ?? 0,
         renderTargets: frameTargets.size,
+        shadowCalls: shadowCalls(),
       };
     },
     get pipeline() {
@@ -454,6 +473,20 @@ export function installDebugHandle(
     },
     get autoQuality() {
       return autoQuality?.() ?? null;
+    },
+    get sun() {
+      return sun
+        ? {
+            azimuthDeg: sun.azimuthDeg,
+            elevationDeg: sun.elevationDeg,
+            mapSize: sun.shadows.cascades > 0 ? sun.shadows.mapSize : 0,
+            cascades: sun.cascades.map((c) => ({ ...c, box: { ...c.box }, texel: { ...c.texel } })),
+          }
+        : null;
+    },
+    setSunShadows(visible: boolean) {
+      sun?.setShadowIntensity(visible ? 1 : 0);
+      engine.redraw();
     },
     fastForward(metres: number, step = 50) {
       if (!(step > 0) || !Number.isFinite(step)) throw new RangeError(`fastForward step must be a positive number: ${step}`);
@@ -648,6 +681,28 @@ function trackFrameTargets(renderer: WebGLRenderer): ReadonlySet<object> {
     reset();
   };
   return drawn;
+}
+
+/**
+ * The draw calls of the renderer's shadow pass since the counts were last reset (with them, as
+ * {@link trackFrameTargets} resets): wraps the shadow map's render, in the e2e build only.
+ */
+function trackShadowCalls(renderer: WebGLRenderer): () => number {
+  let calls = 0;
+  const shadowMap = renderer.shadowMap;
+  const render = shadowMap.render.bind(shadowMap);
+  shadowMap.render = (lights, scene, camera) => {
+    const before = renderer.info.render.calls;
+    render(lights, scene, camera);
+    calls += renderer.info.render.calls - before;
+  };
+  const info = renderer.info;
+  const reset = info.reset.bind(info);
+  info.reset = () => {
+    calls = 0;
+    reset();
+  };
+  return () => calls;
 }
 
 function probeSurface(engine: Engine, look: Look, textures: BakedTextures): SurfaceProbe {

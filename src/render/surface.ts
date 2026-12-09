@@ -2,6 +2,7 @@ import { BackSide, Color, InstancedMesh, Mesh, ShaderMaterial, Vector3, type Buf
 import { OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_FADE_NEAR_M, OUTLINE_WIDTH_M } from '../config';
 import { STEPPED_HIGHLIGHT, SURFACES, surfaceAlbedo, surfaceDefines, type SurfaceKey, type SurfaceParams } from '../materials';
 import { evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
+import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -92,11 +93,14 @@ function setEnvDefines(material: ShaderMaterial, env: SurfaceEnv): void {
  * Put a quality preset's surface defines in force on every surface material of the look, and
  * on those made from now on: on Medium and up the sky's environment specular, from its PMREM
  * where `envMap` says the preset has one (light/ibl.ts, SkyLight.envMap), else the analytic
- * sky; on Low the sky light (config.ts, `envSpecular`). Call before the preset's programs
- * compile (Engine.setQuality compiles them); a change marks each material for a new program.
- * Each preset has one variant, so the define replaces a program rather than adding one.
+ * sky; on Low the sky light (config.ts, `envSpecular`); and the sun's cast shadows on every
+ * receiver (this family's sun-lit surfaces, the ground and the waterside) where the preset has
+ * cascades (render/light/shadows.ts). Call before the preset's programs compile
+ * (Engine.setQuality compiles them); a change marks each material for a new program. Each
+ * preset has one environment variant, so its define replaces a program rather than adding one.
  */
 export function setSurfaceQuality(look: Look, preset: QualityPreset, envMap = false): void {
+  setShadowReceivers(look, PRESETS[preset].shadows.cascades > 0);
   const registry = registryOf(look);
   const settings = PRESETS[preset];
   const env: SurfaceEnv = !settings.envSpecular ? 'flat' : envMap && settings.pmremSize > 0 ? 'map' : 'sky';
@@ -126,6 +130,7 @@ varying vec2 vUv;
   varying vec3 vTint;
 #endif
 ${NORMAL_GLSL}
+${SHADOW_VERTEX_GLSL}
 
 void main() {
   #ifdef USE_COLOR
@@ -142,6 +147,7 @@ void main() {
   vWorld = world.xyz;
   vUv = uv;
   gl_Position = projectionMatrix * viewMatrix * world;
+  sunShadowVertex(vWorld, vNormalW, -(viewMatrix * world).z);
 }
 `;
 
@@ -203,6 +209,7 @@ vec2 envBrdf(float ndv, float roughness) {
  *   from the geometry's, bent by the map at the row's strength (`uNormalStrength`).
  * - SURFACE_SHADOWS (sun shadows, #55): `float surfaceShadow()`, 0 in the sun's shadow, 1 in
  *   its light; the diffuse ramps `N·L × shadow`, so a cast shadow lands in the shadow band.
+ *   Filled in by SURFACE_SHADOW_GLSL on the sun-lit surfaces, where the preset has shadows.
  * - SURFACE_IBL (image-based light, #54, which filled in its defaults): `vec3
  *   surfaceSkyLight(vec3 n)`, the sky light at the normal that the shadow tint and the ambient
  *   are multiplied by (1 for a surface with a light of its own), and `vec3 surfaceEnvRadiance(vec3
@@ -242,6 +249,17 @@ vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world -
 #endif
 `;
 
+/**
+ * The sun shadow hook (#55): the shared receiver GLSL (render/light/shadows.ts), and the hook
+ * reading it. Only a sun-lit surface on a preset with shadows defines SURFACE_SHADOWS.
+ */
+export const SURFACE_SHADOW_GLSL = /* glsl */ `
+${SHADOW_FRAGMENT_GLSL}
+#ifdef SURFACE_SHADOWS
+float surfaceShadow() { return sunShadow(); }
+#endif
+`;
+
 const SURFACE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uBaseColor;
@@ -266,6 +284,7 @@ ${SKY_COLOR_GLSL}
 ${SKY_LIGHT_GLSL}
 ${SURFACE_RAMP_GLSL}
 ${SURFACE_BRDF_GLSL}
+${SURFACE_SHADOW_GLSL}
 ${SURFACE_HOOKS_GLSL}
 
 void main() {
@@ -368,6 +387,8 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
   setEnvDefines(material, registry.env);
   // Three.js declares the `color` attribute and defines USE_COLOR for this.
   if (options.vertexColors) material.vertexColors = true;
+  // Sun-lit surfaces receive the sun's shadows; one lit by a light of its own (the carriage) does not.
+  if (!options.light) receiveShadows(look, material);
   registry.materials.add(material);
   material.addEventListener('dispose', () => registry.materials.delete(material));
   return material;

@@ -497,6 +497,13 @@ void main() {
 }
 `;
 
+/** The hill in a shadow map: only its depth counts (the map compares depths). */
+const HILL_DEPTH_FRAGMENT = /* glsl */ `
+void main() {
+  gl_FragColor = vec4(1.0);
+}
+`;
+
 /**
  * Lateral rows of the hill's grid (m): the lining's back (twice, for its sheer inner side), the
  * portal face's edge (twice, for the flank's sheer side beside the face), out to the foot.
@@ -573,9 +580,11 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   readonly object: InstancedMesh;
   private readonly primer: Primer | null;
 
-  constructor(geometry: BufferGeometry, material: ShaderMaterial, primer: Primer) {
+  constructor(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, primer: Primer) {
     this.object = new InstancedMesh(geometry, material, MAX_TUNNEL_HILLS);
     this.object.name = 'tunnel-hills';
+    // Shaped in the vertex shader, so the sun's shadow pass draws it with the same shader.
+    this.object.customDepthMaterial = depthMaterial;
     this.object.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_TUNNEL_HILLS * 3), 3);
     // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
     this.object.frustumCulled = false;
@@ -616,13 +625,20 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
       vertexShader: HILL_VERTEX,
       fragmentShader: HILL_FRAGMENT,
     });
+    // The hill in the sun's shadow maps (#55): its own vertex shader, depth only.
+    const depthMaterial = new ShaderMaterial({
+      name: 'tunnel-hill-depth',
+      vertexShader: HILL_VERTEX,
+      fragmentShader: HILL_DEPTH_FRAGMENT,
+    });
     const primer = new Primer();
     return {
-      create: () => new TunnelHillLayer(geometry, material, primer),
+      create: () => new TunnelHillLayer(geometry, material, depthMaterial, primer),
       update: () => primer.update(),
       dispose() {
         geometry.dispose();
         material.dispose();
+        depthMaterial.dispose();
       },
     };
   },

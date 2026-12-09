@@ -356,6 +356,44 @@ describe('World', () => {
     expect(VIEW_HALF_WIDTH_TAN).toBeGreaterThan(tanHalfVertical * (21 / 9));
   });
 
+  it('casts the sun’s shadow from the near and middle bands’ standing things, never the ground, wires or outlines, and receives it on both bands only', () => {
+    const world = makeWorld(7);
+    const casters = new Set<string>();
+    const others = new Set<string>();
+    for (const band of [world.bands.near, world.bands.middle]) {
+      band.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        expect(o.receiveShadow, o.name).toBe(true);
+        if (o.castShadow) casters.add(o.name);
+        else others.add(o.name || '(outline)');
+        if (o.castShadow) expect((o.material as Material).name, o.name).not.toBe('surface-outline');
+      });
+    }
+    expect([...casters].sort()).toEqual(
+      [
+        'poles', 'fence-posts', 'fence-rails',
+        'crossing-post', 'crossing-lamp-lit', 'crossing-lamp', 'crossing-arm',
+        'platform', 'platform-ends', 'station-roof', 'station-roof-ends', 'station-rafters', 'station-beam',
+        'station-beam-ends', 'station-pillars', 'name-board-frames', 'name-boards-0', 'name-board-posts', 'station-bench',
+        'station-vending', 'station-vending-front', 'railing-posts', 'railing-rails', 'railing-rail-ends',
+        'bridge-girders', 'bridge-railing', 'bridge-concrete', 'tunnel-portals-entrance', 'tunnel-portals-exit',
+        'houses-hipped', 'houses-gabled', 'houses-storehouse', 'vending-pale', 'vending-deep',
+        'trees-cedar', 'trees-broadleaf', 'trees-bush', 'sea-wall', 'tunnel-hills',
+      ].sort(),
+    );
+    for (const ground of ['embankment', 'wires', 'paddies', 'crossing-road', 'village-ground', 'forest-ground', 'river-valley', 'shore', 'tunnel-walls']) {
+      expect(others.has(ground), ground).toBe(true);
+    }
+    world.bands.far.traverse((o) => {
+      if (o instanceof Mesh) expect([o.name, o.castShadow, o.receiveShadow]).toEqual([o.name, false, false]);
+    });
+    // The hill is shaped in its vertex shader, so its shadow is drawn with the same shader.
+    world.bands.middle.traverse((o) => {
+      if (o instanceof Mesh && o.name === 'tunnel-hills') expect((o.customDepthMaterial as Material | undefined)?.name).toBe('tunnel-hill-depth');
+    });
+    world.dispose();
+  });
+
   it('adds itself to a parent with createWorld, and disposes cleanly', () => {
     const parent = new Group();
     const world = createWorld(parent, look, textures, 3);

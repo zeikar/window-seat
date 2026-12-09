@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { PRESETS, type QualityPreset } from '../src/render/quality';
 import { SKY_LIGHT_RENDER_TARGETS } from './budgets';
+import { expectPlatformShadows } from './shadowProbe';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, VIEW_NAMES, watchProblems } from './views';
 
@@ -8,8 +9,9 @@ import { expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPO
 // `?quality=medium|high|ultra` at 640×360, frozen, a few frames each. Each draws through its
 // HDR target with its MSAA samples and no WebGL, shader or page error, draws into exactly its
 // render targets, stays within its render budget (programs among the counts), keeps its sky
-// light's targets (#54), and frozen frames are pixel-identical. Low's views are checked with its screenshots (e2e/screens.spec.ts). At
-// High's first view, the surface material is also probed against its CPU mirror.
+// light's targets (#54), and frozen frames are pixel-identical. Low's views are checked with its
+// screenshots (e2e/screens.spec.ts). At High's first view, the surface material is also probed
+// against its CPU mirror; at Medium's station, the sun's cast shadows on it are read on and off.
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -37,6 +39,9 @@ for (const preset of PRESETS_ABOVE_LOW) {
         // The surface material at High's defines (the sky's environment specular) against its
         // CPU mirror, once (Low's: e2e/look.spec.ts).
         if (preset === 'high' && view === VIEW_NAMES[0]) await expectSurfaceProbe(page, 'High');
+        // The sun's cast shadows on the surface material (the platform's concrete), on and off,
+        // in this page load (the ground's: e2e/shadows.spec.ts).
+        if (preset === 'medium' && view === 'station') await expectPlatformShadows(page);
         expect(problems).toEqual([]);
       });
     }

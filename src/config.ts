@@ -113,6 +113,44 @@ export const QUALITY_PRESETS = {
     trees: { cards: true, denseFoliage: true },
   },
 } as const;
+/**
+ * Sun shadows (#55; render/light/Sun.ts). A preset's `shadows` sets its cascades, their map size
+ * and reach; with two (High, Ultra), the first covers the view out to this depth (m: the
+ * carriage and the near band) and the second the middle band beyond it.
+ */
+export const SUN_SHADOW_SPLIT_M = 25;
+/**
+ * Where receivers stand, in metres below and above the ground datum: the river valleys' beds
+ * below it, the tallest cedars above. A cascade's box holds the view's slice between these.
+ */
+export const SUN_SHADOW_RECEIVERS_BELOW_M = 6;
+export const SUN_SHADOW_RECEIVERS_ABOVE_M = 20;
+/**
+ * The tallest caster above the ground datum (m): a tunnel's hill at its highest peak. A
+ * cascade's box reaches this far up towards the sun, so a caster outside the view still
+ * shadows what is in it (at 12° a 55 m hill's shadow runs about 260 m).
+ */
+export const SUN_SHADOW_CASTERS_ABOVE_M = 60;
+/** Room (m) round a cascade's box for the carriage's sway (0.3° of roll is 0.8 m at 150 m). */
+export const SUN_SHADOW_FIT_MARGIN_M = 1;
+/**
+ * Normal-offset bias: a receiver looks up its shadow this many of its cascade's texels out
+ * along its normal. At the 12° sun the ground's depth changes by about 4.7 texels across one
+ * texel of the map; raised by 1.5 texels, a ground point sits 1.5 / sin 12° ≈ 7 texels nearer
+ * the sun than the ground under it, so the ground never shadows itself (no acne), while a
+ * shadow moves by under a texel and its caster's foot keeps it (no peter-panning).
+ */
+export const SUN_SHADOW_NORMAL_BIAS_TEXELS = 1.5;
+/** A constant depth bias, in texels of the cascade, towards the sun. */
+export const SUN_SHADOW_DEPTH_BIAS_TEXELS = 0.5;
+/** Soft PCF's Vogel-disk radius (texels) on the presets with `softPcf` (Ultra, 4096 px maps). */
+export const SUN_SHADOW_SOFT_RADIUS_TEXELS = 2;
+/**
+ * The last share of a preset's shadow reach over which the cast shadows fade out to lit, by
+ * view depth: Medium's from 51 m to 60 m, High's and Ultra's from 127.5 m to 150 m. Without it,
+ * a shadow ends where its cascade's box does, on a hard straight line along the track.
+ */
+export const SUN_SHADOW_FADE_FRACTION = 0.15;
 /** The URL parameter that picks the preset at load (`?quality=low|medium|high|ultra|auto`). */
 export const QUALITY_PARAM = 'quality';
 /** The `localStorage` key the rider's quality choice persists under. */

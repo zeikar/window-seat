@@ -1,0 +1,184 @@
+import { UniformsLib, UniformsUtils, type IUniform, type ShaderMaterial } from 'three';
+import { SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../../config';
+
+// The sun's cast shadows on the receiving materials (#55; PLAN §6, "Shading model"): the GLSL
+// every receiver shares, and the switch that puts it in force.
+//
+// Three.js renders the shadow maps: the Sun's cascades are DirectionalLights with `castShadow`
+// (render/light/Sun.ts), and a receiver is a ShaderMaterial with `lights: true`, so the renderer
+// hands it each cascade's depth map, matrix and bias in its own `directionalShadow*` uniforms.
+// The receiver's GLSL is ours, not three's chunks: it reads only the shadow uniforms (never the
+// lights' colours: the palette lights every surface), picks the cascade by view depth, and
+// returns the sun's shadow, 0 in the shadow and 1 in the light. The diffuse ramps
+// `N·L × shadow`, so a cast shadow lands in the coloured shadow band with its soft edge.
+//
+// The receivers draw shadows only where the preset has them (SURFACE_SHADOWS, put in force by
+// setShadowReceivers before the preset's programs compile): Low compiles exactly the programs
+// it drew before #55.
+
+/** The define that turns a receiver's shadow on. */
+export const SHADOW_DEFINE = 'SURFACE_SHADOWS';
+
+/**
+ * Declarations and the vertex half: `sunShadowVertex(world, normal, viewDepth)` writes the
+ * shadow-map coordinates of each cascade, the position pushed out along the world normal by the
+ * cascade's normal bias (normal-offset bias, a few texels of that cascade), and the view depth
+ * that picks the cascade. Without shadows it is empty.
+ */
+export const SHADOW_VERTEX_GLSL = /* glsl */ `
+#if defined(SURFACE_SHADOWS) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+  struct DirectionalLightShadow {
+    float shadowIntensity;
+    float shadowBias;
+    float shadowNormalBias;
+    float shadowRadius;
+    vec2 shadowMapSize;
+  };
+  uniform DirectionalLightShadow directionalLightShadows[NUM_DIR_LIGHT_SHADOWS];
+  uniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];
+  varying vec4 vSunShadowCoord[NUM_DIR_LIGHT_SHADOWS];
+  varying float vSunViewDepth;
+  void sunShadowVertex(vec3 world, vec3 normal, float viewDepth) {
+    vSunShadowCoord[0] = directionalShadowMatrix[0] * vec4(world + normal * directionalLightShadows[0].shadowNormalBias, 1.0);
+    #if NUM_DIR_LIGHT_SHADOWS > 1
+      vSunShadowCoord[1] = directionalShadowMatrix[1] * vec4(world + normal * directionalLightShadows[1].shadowNormalBias, 1.0);
+    #endif
+    vSunViewDepth = viewDepth;
+  }
+#else
+  void sunShadowVertex(vec3 world, vec3 normal, float viewDepth) {}
+#endif
+`;
+
+/**
+ * The fragment half: `sunShadow()`, the sun's shadow here (1 lit, 0 shadowed). The first cascade
+ * draws up to `uSunCascadeSplit` of view depth, the second beyond it, blended across the fit
+ * margin either side of the split (both boxes hold it), so the step in texel size never shows
+ * as a seam; outside its cascade's box a point is lit. Over the last SUN_SHADOW_FADE_FRACTION
+ * of the reach (`uSunShadowFar`) the shadow fades out to lit, so it never ends on the box's
+ * straight edge. Medium and High take one hardware-filtered tap (bilinear PCF); a cascade with
+ * a radius (Ultra, `softPcf`) takes five on a Vogel disk of that many texels, turned per pixel.
+ * A mesh with `receiveShadow` off (the far band) is lit.
+ */
+export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
+#if defined(SURFACE_SHADOWS) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+  struct DirectionalLightShadow {
+    float shadowIntensity;
+    float shadowBias;
+    float shadowNormalBias;
+    float shadowRadius;
+    vec2 shadowMapSize;
+  };
+  uniform DirectionalLightShadow directionalLightShadows[NUM_DIR_LIGHT_SHADOWS];
+  uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
+  uniform float uSunCascadeSplit;
+  uniform float uSunShadowFar;
+  uniform bool receiveShadow;
+  varying vec4 vSunShadowCoord[NUM_DIR_LIGHT_SHADOWS];
+  varying float vSunViewDepth;
+  float sunShadowTap(sampler2DShadow map, DirectionalLightShadow cascade, vec4 coord) {
+    vec3 c = coord.xyz / coord.w;
+    c.z += cascade.shadowBias;
+    if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
+    float lit;
+    if (cascade.shadowRadius > 0.0) {
+      vec2 radius = cascade.shadowRadius / cascade.shadowMapSize;
+      float phi = 6.283185307179586 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      lit = 0.0;
+      for (int i = 0; i < 5; i++) {
+        float r = sqrt((float(i) + 0.5) / 5.0);
+        float theta = float(i) * 2.399963229728653 + phi;
+        lit += texture(map, vec3(c.xy + vec2(cos(theta), sin(theta)) * r * radius, c.z));
+      }
+      lit *= 0.2;
+    } else {
+      lit = texture(map, c);
+    }
+    return mix(1.0, lit, cascade.shadowIntensity);
+  }
+  float sunShadow() {
+    if (!receiveShadow) return 1.0;
+    float fade = smoothstep(uSunShadowFar * ${(1 - SUN_SHADOW_FADE_FRACTION).toFixed(4)}, uSunShadowFar, vSunViewDepth);
+    if (fade >= 1.0) return 1.0;
+    float shadow;
+    #if NUM_DIR_LIGHT_SHADOWS > 1
+      float blend = smoothstep(uSunCascadeSplit - ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, uSunCascadeSplit + ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, vSunViewDepth);
+      if (blend >= 1.0) {
+        shadow = sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]);
+      } else {
+        shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
+        if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);
+      }
+    #else
+      shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
+    #endif
+    return mix(shadow, 1.0, fade);
+  }
+#else
+  float sunShadow() { return 1.0; }
+#endif
+`;
+
+/** The lights uniforms three.js wires a `lights: true` material to: one set per material. */
+export function lightUniforms(): Record<string, IUniform> {
+  return UniformsUtils.clone(UniformsLib.lights) as Record<string, IUniform>;
+}
+
+// The receivers of each look, and whether the preset in force draws shadows.
+interface ReceiverRegistry {
+  on: boolean;
+  readonly materials: Set<ShaderMaterial>;
+}
+
+const registries = new WeakMap<object, ReceiverRegistry>();
+
+function registryOf(look: object): ReceiverRegistry {
+  let registry = registries.get(look);
+  if (!registry) {
+    registry = { on: false, materials: new Set() };
+    registries.set(look, registry);
+  }
+  return registry;
+}
+
+function apply(material: ShaderMaterial, on: boolean): void {
+  // The lights' uniforms are wired, and the shadow GLSL compiled, only where shadows draw.
+  material.lights = on;
+  if (on) material.defines[SHADOW_DEFINE] = '';
+  else delete material.defines[SHADOW_DEFINE];
+}
+
+/**
+ * Make `material` receive the sun's shadows whenever the look's preset has them: it gets its
+ * own lights uniforms (three wires each material to the scene's lights), and follows
+ * {@link setShadowReceivers}. Its shaders include SHADOW_VERTEX_GLSL and SHADOW_FRAGMENT_GLSL,
+ * and its uniforms the look's (`uSunCascadeSplit` and `uSunShadowFar` among them). Returns the material.
+ */
+export function receiveShadows<M extends ShaderMaterial>(look: object, material: M): M {
+  const registry = registryOf(look);
+  Object.assign(material.uniforms, lightUniforms());
+  apply(material, registry.on);
+  registry.materials.add(material);
+  material.addEventListener('dispose', () => registry.materials.delete(material));
+  return material;
+}
+
+/**
+ * Turn the look's receivers' shadows on or off (the preset's `shadows.cascades` > 0): each
+ * material is marked for a new program, which Engine.setQuality compiles. Call before the
+ * preset's programs compile, as setSurfaceQuality does.
+ */
+export function setShadowReceivers(look: object, on: boolean): void {
+  const registry = registryOf(look);
+  if (registry.on === on) return;
+  registry.on = on;
+  for (const material of registry.materials) {
+    apply(material, on);
+    material.needsUpdate = true;
+  }
+}
+
+/** Whether the look's receivers draw shadows now. */
+export function shadowReceiversOn(look: object): boolean {
+  return registryOf(look).on;
+}

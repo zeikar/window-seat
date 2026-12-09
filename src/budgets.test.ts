@@ -102,14 +102,14 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.6×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.85×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.6);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.85);
     }
     expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.6);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.85);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -128,10 +128,12 @@ describe('render budgets', () => {
     }
   });
 
-  it('give Low no render target (no shadows, no post), and every HDR preset its scene target', () => {
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target and a shadow map per sun cascade', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
-      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'hdr' ? 1 : 0);
+      const { renderPath, shadows } = QUALITY_PRESETS[preset];
+      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(renderPath === 'hdr' ? 1 + shadows.cascades : 0);
     }
+    expect(QUALITY_PRESETS.low.shadows.cascades).toBe(0);
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
   });
 
