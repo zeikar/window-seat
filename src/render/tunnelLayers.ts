@@ -43,7 +43,9 @@ import {
   type TunnelPortal,
 } from '../world/tunnel';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
-import { AERIAL_GLSL, createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './surface';
+import { AERIAL_GLSL } from './atmosphere/aerial';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './surface';
+import { skyColorUniforms } from './worldMaterials';
 
 /*
  * Tunnels in the near and middle bands (world/tunnel.ts has the data):
@@ -491,7 +493,7 @@ void main() {
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
-  gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -618,7 +620,7 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
     const material = new ShaderMaterial({
       name: 'tunnel-hill',
       uniforms: {
-        ...context.look.uniforms,
+        ...skyColorUniforms(context.look),
         uBaseColor: { value: new Color(TUNNEL.hill) },
         uMap: { value: context.textures.grass },
       },

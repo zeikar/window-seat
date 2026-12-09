@@ -288,3 +288,62 @@ test('golden hour through the carriage window: fence, poles with wires, paddies 
   await testInfo.attach('golden-hour-chunks', { body: screenshot, contentType: 'image/png' });
   expect(problems).toEqual([]);
 });
+
+/** Relative luminance of an sRGB pixel (linear, 0–1). */
+function luminance(p: Pixel): number {
+  const linear = (c: number): number => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(p[0]) + 0.7152 * linear(p[1]) + 0.0722 * linear(p[2]);
+}
+
+/**
+ * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
+ * two columns: each point a few pixels inside its layer, below the crest's rim, nearest layer
+ * last. Found by drawing each layer in a flat colour of its own; the sky just above the
+ * farthest crest comes first.
+ */
+const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
+  {
+    sky: [1000 / 1280, 186 / 720],
+    layers: [
+      [1000 / 1280, 287 / 720],
+      [1000 / 1280, 263 / 720],
+      [1000 / 1280, 230 / 720],
+      [1000 / 1280, 201 / 720],
+    ],
+  },
+  {
+    sky: [900 / 1280, 186 / 720],
+    layers: [
+      [900 / 1280, 288 / 720],
+      [900 / 1280, 266 / 720],
+      [900 / 1280, 234 / 720],
+      [900 / 1280, 203 / 720],
+    ],
+  },
+];
+
+/** The least luminance step between two ridge layers: they stay apart, never one flat haze. */
+const RIDGE_STEP_MIN = 0.02;
+
+test('the far ridges keep their stepped layers through the atmosphere: brighter from near to far, all darker than the sky', async ({
+  page,
+}, testInfo) => {
+  const problems = collectErrors(page);
+  await page.goto('./?seed=7&freeze=500');
+  await ready(page);
+  for (const [c, column] of RIDGE_COLUMNS.entries()) {
+    const [sky, ...layers] = await samples(page, [column.sky, ...column.layers]);
+    const lum = layers.map((p) => luminance(p));
+    const where = `column ${c}: layers near → far ${layers.map((p, i) => `${p.slice(0, 3)} (${lum[i]!.toFixed(4)})`).join(', ')}; sky ${sky!.slice(0, 3)} (${luminance(sky!).toFixed(4)})`;
+    testInfo.annotations.push({ type: 'ridge luminance', description: where });
+    for (let i = 1; i < lum.length; i++) expect(lum[i]! - lum[i - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
+    // The farthest layer still stands out against the sky behind it (the palette's fogMax).
+    expect(luminance(sky!) - lum[lum.length - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
+  }
+  const screenshot = await page.screenshot({ path: testInfo.outputPath('ridges.png') });
+  await testInfo.attach('ridges', { body: screenshot, contentType: 'image/png' });
+  expect(problems).toEqual([]);
+});

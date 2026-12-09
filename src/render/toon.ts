@@ -10,15 +10,16 @@ import {
   type IUniform,
   type Texture,
 } from 'three';
-import { FOG_FAR_M, FOG_MAX, FOG_NEAR_M, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
+import { ATMOSPHERE_VIEW_ALTITUDE_KM, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
 import type { Palette, RampStop } from '../palette';
+import { airExtinction, atmosphereModel, type AtmosphereModel, type Rgb } from './atmosphere/skyRadiance';
 
 // The shared look: the palette's light and colours as one set of uniforms every material reads
-// (the 3-band ramp, coloured shadows, aerial perspective, the sky's colours), and the GLSL that
-// reads them. The palette drives the light: the sun's direction and colour, the shadow tint and
-// the ambient are palette entries written into these uniforms, and the surface material
-// (surface.ts) does its own lighting maths with them (ramp diffuse, GGX specular, rim), so no
-// Three.js light objects are used.
+// (the 3-band ramp, coloured shadows, aerial perspective's air and haze, the sky's colours), and
+// the GLSL that reads them. The palette drives the light: the sun's direction and colour, the
+// shadow tint and the ambient are palette entries written into these uniforms, and the surface
+// material (surface.ts) does its own lighting maths with them (ramp diffuse, GGX specular, rim),
+// so no Three.js light objects are used.
 
 /** Every palette-driven uniform, as one object whose entries all materials share. */
 export interface LookUniforms {
@@ -31,9 +32,14 @@ export interface LookUniforms {
   uShadowTint: IUniform<Color>;
   uShadowLift: IUniform<number>;
   uAmbient: IUniform<Color>;
-  uFogColor: IUniform<Color>;
-  uFogNear: IUniform<number>;
-  uFogFar: IUniform<number>;
+  /**
+   * Aerial perspective (render/atmosphere/aerial.ts): the air's extinction at the eye (per m,
+   * linear RGB, from the palette's atmosphere), the haze's at the ground (per m) and its falloff
+   * with height (per m), and the most the two may fade a surface (0–1).
+   */
+  uAerialExtinction: IUniform<Vector3>;
+  uFogDensity: IUniform<number>;
+  uFogFalloff: IUniform<number>;
   uFogMax: IUniform<number>;
   uRamp: IUniform<Texture>;
   uHorizon: IUniform<Color>;
@@ -130,10 +136,10 @@ export function createLook(palette: Palette): Look {
     uShadowTint: color(),
     uShadowLift: { value: SHADOW_LIFT },
     uAmbient: color(),
-    uFogColor: color(),
-    uFogNear: { value: FOG_NEAR_M },
-    uFogFar: { value: FOG_FAR_M },
-    uFogMax: { value: FOG_MAX },
+    uAerialExtinction: { value: new Vector3() },
+    uFogDensity: { value: 0 },
+    uFogFalloff: { value: 0 },
+    uFogMax: { value: 0 },
     uRamp: { value: ramp },
     uHorizon: color(),
     uHorizonAway: color(),
@@ -157,6 +163,24 @@ export function createLook(palette: Palette): Look {
   return look;
 }
 
+/** The palette's atmosphere, rewritten in place by every palette change (made by the first). */
+let aerialModel: AtmosphereModel | null = null;
+const aerialExtinction: Rgb = [0, 0, 0];
+
+/**
+ * Aerial perspective's uniforms from a palette, in place: the air's extinction at the eye's
+ * altitude (the palette's atmosphere: what the transmittance table integrates), and the haze's
+ * density, falloff and maximum, per metre as the world is measured.
+ */
+function writeAerial(u: LookUniforms, palette: Palette): void {
+  aerialModel = atmosphereModel(palette, aerialModel ?? undefined);
+  airExtinction(aerialModel, ATMOSPHERE_VIEW_ALTITUDE_KM, aerialExtinction);
+  u.uAerialExtinction.value.set(aerialExtinction[0] / 1000, aerialExtinction[1] / 1000, aerialExtinction[2] / 1000);
+  u.uFogDensity.value = palette.fogDensity / 1000;
+  u.uFogFalloff.value = palette.fogFalloff;
+  u.uFogMax.value = palette.fogMax;
+}
+
 /** Write a palette into the shared uniforms and ramp, in place (no allocation). */
 export function applyPalette(look: Look, palette: Palette): void {
   const u = look.uniforms;
@@ -166,7 +190,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uSunGlow.value.set(palette.sunGlow);
   u.uShadowTint.value.set(palette.shadowTint);
   u.uAmbient.value.set(palette.ambient);
-  u.uFogColor.value.set(palette.fog);
+  writeAerial(u, palette);
   u.uHorizon.value.set(palette.horizon);
   u.uHorizonAway.value.set(palette.horizonAway);
   u.uSkyLow.value.set(palette.skyLow);
@@ -199,9 +223,9 @@ uniform vec3 uSunGlow;
 uniform vec3 uShadowTint;
 uniform float uShadowLift;
 uniform vec3 uAmbient;
-uniform vec3 uFogColor;
-uniform float uFogNear;
-uniform float uFogFar;
+uniform vec3 uAerialExtinction;
+uniform float uFogDensity;
+uniform float uFogFalloff;
 uniform float uFogMax;
 uniform sampler2D uRamp;
 uniform vec3 uHorizon;
@@ -243,14 +267,6 @@ float rampLevel(float x) {
 export const NORMAL_GLSL = /* glsl */ `
 vec3 transformNormal(mat3 m, vec3 n) {
   return m * (n / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])));
-}
-`;
-
-/** Aerial perspective: mix towards the fog colour by view distance. */
-export const AERIAL_GLSL = /* glsl */ `
-vec3 aerial(vec3 color, float viewDistance) {
-  float f = smoothstep(uFogNear, uFogFar, viewDistance) * uFogMax;
-  return mix(color, uFogColor, f);
 }
 `;
 

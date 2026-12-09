@@ -130,9 +130,12 @@ const vec2Literal = (size: { readonly width: number; readonly height: number }):
  * world direction (unit, or within a percent of it: the dome passes its interpolated one),
  * relative to the sun's azimuth (uSunFlat). Mirrors skyRadiance.ts's lookupSky. Kept lean: the
  * dome runs it on every sky pixel. An explicit level of detail spares the derivatives (the
- * table has no mipmaps).
+ * table has no mipmaps). Guarded, so a shader may take it both from `skyColor` and from aerial
+ * perspective (aerial.ts).
  */
 export const SKY_VIEW_GLSL = /* glsl */ `
+#ifndef SKY_VIEW_LOOKUP
+#define SKY_VIEW_LOOKUP
 uniform sampler2D uSkyViewLut;
 uniform vec2 uSunFlat;
 
@@ -143,6 +146,7 @@ vec3 skyView(vec3 d) {
   vec3 encoded = textureLod(uSkyViewLut, 0.5 / size + x * (1.0 - 1.0 / size), 0.0).rgb;
   return encoded * encoded;
 }
+#endif
 `;
 
 const PASS_VERTEX = /* glsl */ `

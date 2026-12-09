@@ -2,8 +2,9 @@ import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
 import { FIELD_TILE_M, SURF_WIDTH_M } from '../config';
 import { ALBEDO, WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
+import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
-import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
+import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The ground by the water, and the water: one material for a river valley's meadow, its gravel
@@ -32,7 +33,6 @@ varying float vKind;
 varying float vEdge;
 varying vec3 vNormalW;
 varying vec3 vWorld;
-varying vec3 vViewPos;
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
 
@@ -40,7 +40,6 @@ void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec4 mv = viewMatrix * world;
   vWorld = world.xyz;
-  vViewPos = mv.xyz;
   vNormalW = normalize(transformNormal(mat3(modelMatrix), normal));
   sunShadowVertex(vWorld, vNormalW, -mv.z);
   vLocal = uv;
@@ -76,7 +75,6 @@ varying float vKind;
 varying float vEdge;
 varying vec3 vNormalW;
 varying vec3 vWorld;
-varying vec3 vViewPos;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
@@ -124,7 +122,7 @@ void main() {
     vec3 grass = texture2D(uGrass, vLocal / uGrassTile).rgb;
     color = mix(uGrassMid, grass, 0.45) * uMeadow * light + lift;
   }
-  gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

@@ -1,15 +1,16 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
-import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
+import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOOT_HAZE_M, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
+import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
-import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies and fields
 // (paddy water mirrors the sky; they receive the sun's cast shadows), and the far ridges' flat,
-// layered silhouettes. Both read the shared look uniforms, so a palette change reaches them. No
-// outlines: terrain and far
-// layers have none.
+// layered silhouettes. Both read the shared look uniforms, so a palette change reaches them, and
+// both are seen through the atmosphere (render/atmosphere/aerial.ts). No outlines: terrain and
+// far layers have none.
 
 /**
  * The sky's colour in a world direction (unit): the physical sky's radiance, graded by the
@@ -45,14 +46,12 @@ varying vec2 vSize;
 varying float vKind;
 varying float vShade;
 varying vec3 vWorld;
-varying vec3 vViewPos;
 ${SHADOW_VERTEX_GLSL}
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec4 mv = viewMatrix * world;
   vWorld = world.xyz;
-  vViewPos = mv.xyz;
   // Flat ground: the normal is the model's up.
   sunShadowVertex(vWorld, normalize(mat3(modelMatrix)[1]), -mv.z);
   vUv = uv;
@@ -85,7 +84,6 @@ varying vec2 vSize;
 varying float vKind;
 varying float vShade;
 varying vec3 vWorld;
-varying vec3 vViewPos;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
@@ -133,7 +131,7 @@ void main() {
   vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
   color = mix(color, grass * bank * light + lift, levee);
 
-  gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -176,7 +174,6 @@ varying float vLayer;
 varying float vBelow;
 varying float vHeight;
 varying vec3 vWorld;
-varying vec3 vViewPos;
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
@@ -185,7 +182,6 @@ void main() {
   vBelow = aBelow;
   vHeight = position.y;
   vWorld = world.xyz;
-  vViewPos = mv.xyz;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -193,36 +189,37 @@ void main() {
 const RIDGE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uRidge[RIDGE_LAYERS];
-uniform float uFogStep[RIDGE_LAYERS];
+uniform float uFogDepth[RIDGE_LAYERS];
 uniform float uFootHeight[RIDGE_LAYERS];
 varying float vLayer;
 varying float vBelow;
 varying float vHeight;
 varying vec3 vWorld;
-varying vec3 vViewPos;
+${AERIAL_GLSL}
 
 void main() {
   int layer = int(vLayer + 0.5);
   vec3 base = uRidge[0];
-  float fogStep = uFogStep[0];
-  float foot = uFootHeight[0];
+  float fogDepth = uFogDepth[0];
+  float footHeight = uFootHeight[0];
   for (int i = 1; i < RIDGE_LAYERS; i++) {
     if (i == layer) {
       base = uRidge[i];
-      fogStep = uFogStep[i];
-      foot = uFootHeight[i];
+      fogDepth = uFogDepth[i];
+      footHeight = uFootHeight[i];
     }
   }
 
-  // A flat, backlit silhouette: shadow-tinted body, one aerial-perspective step per layer,
-  // and haze gathering at its foot.
-  vec3 haze = mix(uHorizonAway, uSkyLow, 0.5);
+  // A flat, backlit silhouette: a shadow-tinted body seen through the atmosphere at one optical
+  // depth per layer (RIDGE_FOG_STEPS), whatever its distance on screen, so the layers stay flat
+  // and stepped apart, with the ground haze gathering at its foot, thinning up its slopes. The
+  // light scattered in is the sky's in its direction, the sky it stands against.
   vec3 color = base * (uShadowTint + uAmbient) * 1.3;
-  color = mix(color, haze, fogStep);
-  color = mix(color, uFogColor, (1.0 - smoothstep(0.0, foot, vHeight)) * 0.25);
+  vec3 dir = normalize(vWorld - cameraPosition);
+  float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);
+  color = atmosphereBlend(color, dir, vec3(fogDepth + foot));
 
   // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels.
-  vec3 dir = normalize(vWorld - cameraPosition);
   vec2 flatDir = dir.xz / max(length(dir.xz), 1e-4);
   vec2 flatSun = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
   float sunward = pow(max(dot(flatDir, flatSun), 0.0), 6.0);
@@ -238,16 +235,17 @@ void main() {
 
 /**
  * The far ridges: vertical silhouette strips with `aLayer` the ridge layer and `aBelow` the
- * depth below the crest (m), pale and flat, with no outline.
+ * depth below the crest (m), pale and flat, with no outline. Each layer is seen through its own
+ * optical depth (render/atmosphere/aerial.ts, ridgeDepth).
  */
 export function createRidgeMaterial(look: Look): ShaderMaterial {
   return new ShaderMaterial({
     name: 'ridge',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       uRidge: { value: RIDGE_LAYERS.map((_, i) => new Color(ALBEDO.ridge[Math.min(i, ALBEDO.ridge.length - 1)])) },
-      uFogStep: { value: RIDGE_LAYERS.map((_, i) => RIDGE_FOG_STEPS[i] ?? 0) },
-      uFootHeight: { value: RIDGE_LAYERS.map((l) => l.minHeight + (l.maxHeight - l.minHeight) * 0.6) },
+      uFogDepth: { value: RIDGE_LAYERS.map((_, i) => ridgeFogDepth(i)) },
+      uFootHeight: { value: RIDGE_LAYERS.map((_, i) => ridgeFootHeight(i)) },
     },
     defines: { RIDGE_LAYERS: RIDGE_LAYERS.length },
     vertexShader: RIDGE_VERTEX,

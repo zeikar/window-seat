@@ -389,7 +389,7 @@ describe('the surface material', () => {
     const a = createSurfaceMaterial(look, 'grass', { color: ALBEDO.grass[1] });
     const b = createSurfaceMaterial(look, 'wood', { color: ALBEDO.woodGrain[1] });
     const outline = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
-    for (const name of ['uSunDir', 'uSunColor', 'uShadowTint', 'uFogColor', 'uFogNear', 'uFogFar', 'uRampEdges', 'uRimIntensity']) {
+    for (const name of ['uSunDir', 'uSunColor', 'uShadowTint', 'uAerialExtinction', 'uFogDensity', 'uFogFalloff', 'uFogMax', 'uSkyViewLut', 'uSunFlat', 'uRampEdges', 'uRimIntensity']) {
       expect(a.uniforms[name], name).toBe(look.uniforms[name]);
       expect(b.uniforms[name], name).toBe(look.uniforms[name]);
       expect(outline.uniforms[name], name).toBe(look.uniforms[name]);
@@ -430,12 +430,13 @@ describe('the surface material', () => {
     expect(material.uniforms.uSunDir!.value.x).toBeCloseTo(-Math.cos((other.sunElevationDeg * Math.PI) / 180), 6);
   });
 
-  it('mixes towards the fog colour by view distance, through the aerial-perspective hook', () => {
+  it('is seen through the atmosphere, its aerial perspective and height fog, by the aerial-perspective hook', () => {
     const look = createLook(GOLDEN_HOUR);
     const material = createSurfaceMaterial(look, 'concrete');
-    expect(material.fragmentShader).toContain('aerial(color, length(world - cameraPosition))');
-    expect(look.uniforms.uFogNear.value).toBeLessThan(look.uniforms.uFogFar.value);
-    expect(look.uniforms.uFogColor.value.getHex()).toBe(new Color(GOLDEN_HOUR.fog).getHex());
+    expect(material.fragmentShader).toContain('vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, world); }');
+    expect(material.fragmentShader).toContain('vec3 atmosphereBlend(vec3 color, vec3 dir, vec3 depth)');
+    expect(look.uniforms.uFogDensity.value).toBe(GOLDEN_HOUR.fogDensity / 1000);
+    expect(look.uniforms.uFogMax.value).toBe(GOLDEN_HOUR.fogMax);
   });
 
   it('has a hook for normal maps, shadows, image-based light and aerial perspective, defaulting to today’s look', () => {
@@ -668,7 +669,7 @@ vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
 }
 #endif
 #ifndef SURFACE_AERIAL
-vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, world); }  // aerial.ts's applyAtmosphere
 #endif
 `;
 
