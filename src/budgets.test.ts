@@ -5,6 +5,8 @@ import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GTAO_ADDS,
+  MAPS_ADDS,
+  MEDIUM_BEFORE_MAPS,
   frameTimes,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
@@ -12,6 +14,7 @@ import {
   PRE_EPIC_BASELINE,
   RENDER_BUDGETS,
   REFERENCE_SEED,
+  SKY_LIGHT_ADDS,
   SKY_LIGHT_RENDER_TARGETS,
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
@@ -147,17 +150,12 @@ describe('render budgets', () => {
     }
   });
 
-  it('hold programs and textures to PLAN §6’s limits above Low: the sky light’s (#54) on Medium and High', () => {
-    expect(BUDGET_FACTORS.medium.programs).toBe(1.85);
-    expect(BUDGET_FACTORS.high.programs).toBe(1.85);
-    expect(BUDGET_FACTORS.ultra.programs).toBe(2);
-    expect(BUDGET_FACTORS.medium.textures).toBe(2.45);
-    expect(BUDGET_FACTORS.high.textures).toBe(2.6);
-    expect(BUDGET_FACTORS.ultra.textures).toBe(3);
-    // The sky light's 46 programs and the interior's 29 (Medium) and 31 (High) textures, exactly.
-    for (const preset of ['medium', 'high'] as const) expect(RENDER_BUDGETS[preset].station.programs, preset).toBe(46);
-    expect(RENDER_BUDGETS.medium.interior.textures).toBe(29);
-    expect(RENDER_BUDGETS.high.interior.textures).toBe(31);
+  it('hold programs and textures to PLAN §6’s limits above Low', () => {
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 1.96, 1.96, 2]);
+    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.59, 2.75, 3]);
+    // High holds the maps and the sky light: 49 programs at every view, 33 textures at the interior.
+    for (const view of NAMES) expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(49);
+    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(33);
   });
 
   it('record the sky light’s targets: its GPU set on every preset with a PMREM, none on Low', () => {
@@ -167,12 +165,40 @@ describe('render budgets', () => {
     expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
+  it('fit #51’s baked maps and the sky light (#54) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    const withBoth = (view: (typeof NAMES)[number]) => ({
+      programs: MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + SKY_LIGHT_ADDS[view].programs,
+      textures: MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + SKY_LIGHT_ADDS[view].textures,
+    });
+    for (const view of NAMES) {
+      const budget = RENDER_BUDGETS.medium[view];
+      expect(withBoth(view).programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(withBoth(view).textures, view).toBeLessThanOrEqual(budget.textures);
+    }
+    // Raised just so far: 0.05 less of either would not hold them somewhere.
+    const base = PRE_EPIC_BASELINE.counts;
+    const fits = (programs: number, textures: number): boolean =>
+      NAMES.every(
+        (view) =>
+          withBoth(view).programs <= Math.floor(base[view].programs * programs) &&
+          withBoth(view).textures <= Math.floor(base[view].textures * textures),
+      );
+    expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
+    expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
+    // The maps add no draw and no target.
+    expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
+  });
+
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
-    expect(SURFACE_PROGRAMS.combinations).toBe(surfaceDefineCombinations());
     for (const preset of QUALITY_PRESET_NAMES) {
+      // Only the sets the preset draws: no map defines where it draws every row flat.
+      expect(SURFACE_PROGRAMS.combinations[preset], preset).toBe(surfaceDefineCombinations(QUALITY_PRESETS[preset].normalMaps));
       const added = SURFACE_PROGRAMS.after[preset] - SURFACE_PROGRAMS.before[preset];
+      // Each non-default set, on instanced and plain meshes, per output (Low: the screen and the
+      // glass reflection's linear bake; the HDR presets: their linear target).
+      expect(SURFACE_PROGRAMS.outputs[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'direct' ? 2 : 1);
       expect(added, preset).toBeGreaterThanOrEqual(0);
-      expect(added, preset).toBeLessThanOrEqual(SURFACE_PROGRAMS.combinations);
+      expect(added, preset).toBeLessThanOrEqual((SURFACE_PROGRAMS.combinations[preset] - 1) * 2 * SURFACE_PROGRAMS.outputs[preset]);
       for (const view of NAMES) expect(SURFACE_PROGRAMS.after[preset], `${preset} ${view}`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].programs);
     }
     // Before #50, the programs were the pre-epic baseline's on Low (its path then).
