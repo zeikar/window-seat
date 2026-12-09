@@ -4,6 +4,7 @@ import {
   CI_TREND_REFERENCE,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  GTAO_ADDS,
   frameTimes,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
@@ -126,13 +127,22 @@ describe('render budgets', () => {
     }
   });
 
-  it('give Low no render target (no shadows, no post), and every HDR preset its scene target and a shadow map per sun cascade', () => {
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target, a shadow map per sun cascade and GTAO’s two', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
-      const { renderPath, shadows } = QUALITY_PRESETS[preset];
-      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(renderPath === 'hdr' ? 1 + shadows.cascades : 0);
+      const { renderPath, shadows, gtao } = QUALITY_PRESETS[preset];
+      const expected = renderPath === 'hdr' ? 1 + shadows.cascades + (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) : 0;
+      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(expected);
     }
     expect(QUALITY_PRESETS.low.shadows.cascades).toBe(0);
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
+    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as two.
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const p = QUALITY_PRESETS[preset];
+      if (p.renderPath !== 'hdr') continue;
+      const passes =
+        1 + p.shadows.cascades + (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) + (p.bloom ? 1 : 0) + (p.shafts > 0 ? 1 : 0) + (p.water.reflection > 0 ? 1 : 0);
+      expect(BUDGET_FACTORS[preset].renderTargets, preset).toBe(passes);
+    }
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

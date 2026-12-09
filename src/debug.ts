@@ -177,9 +177,17 @@ export interface DebugHandle {
   readonly renderInfo: RenderInfo;
   /**
    * How frames reach the screen: the path (`hdr` or `direct`), the MSAA samples of the HDR
-   * target (0 on `direct`), the tone-mapping operator and the exposure.
+   * target (0 on `direct`), the tone-mapping operator and the exposure, and the ambient
+   * occlusion (#57) in force: null without it, else its resolution (fraction of the frame),
+   * three's samples, and its targets' size (px).
    */
-  readonly pipeline: { path: 'hdr' | 'direct'; samples: number; toneMapping: number; exposure: number };
+  readonly pipeline: {
+    path: 'hdr' | 'direct';
+    samples: number;
+    toneMapping: number;
+    exposure: number;
+    ao: { resolution: number; directions: number; width: number; height: number } | null;
+  };
   /**
    * Quality: the rider's choice (a preset or `auto`), the preset in force, and its pixel ratio
    * cap (the render scale).
@@ -522,6 +530,7 @@ export function installDebugHandle(
         samples: engine.post?.sceneTarget.samples ?? 0,
         toneMapping: engine.renderer.toneMapping,
         exposure: engine.renderer.toneMappingExposure,
+        ao: aoState(engine),
       };
     },
     get quality() {
@@ -719,6 +728,14 @@ function readPixels(engine: Engine, points: readonly (readonly [number, number])
     gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
     return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   });
+}
+
+/** The AO in force, for {@link DebugHandle.pipeline}. */
+function aoState(engine: Engine): DebugHandle['pipeline']['ao'] {
+  const pass = engine.post?.ao;
+  if (!pass) return null;
+  const { resolution, directions } = pass.aoSettings;
+  return { resolution, directions, width: pass.gtao.width, height: pass.gtao.height };
 }
 
 /**

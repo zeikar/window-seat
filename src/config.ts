@@ -30,7 +30,9 @@ export const CAMERA_FAR_M = 8000;
  *   Off on Low, where SwiftShader's ALU is the frame's cost: the term reflects the palette's
  *   flat sky light instead (render/surface.ts).
  * - `depthEdges`: the depth-edge outline pass on top of the inverted hulls.
- * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions.
+ * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions:
+ *   three's GTAOPass `samples`, which its shader spreads over 3 slice directions, ceil(n / 3)
+ *   steps each way along every one (render/post/gtao.ts).
  * - `bloom`; `shafts`: sun shafts' resolution (fraction of the frame; 0 for off).
  * - `grade`: the grading LUT, vignette, grain and chromatic aberration in the final pass.
  * - `clouds`: layers of lit billboards, the raymarched layer, and its higher resolution.
@@ -109,6 +111,34 @@ export const QUALITY_PRESETS = {
     trees: { cards: true, denseFoliage: true },
   },
 } as const;
+/**
+ * GTAO (#57; render/post/gtao.ts): ambient occlusion from the HDR target's depth alone (normals
+ * reconstructed from it, no scene re-render), on the presets whose `gtao.resolution` is above 0.
+ * - `radiusM`: the world-space reach (m) of the horizon search; `thicknessM`: a sample more
+ *   than this (m) in front of or behind the pixel is no occluder, so the carriage's near frame
+ *   never occludes the view beyond it (nor the view the frame).
+ * - `distanceExponent`, `distanceFallOff`, `scale`: three's GTAO material parameters (the steps'
+ *   spacing, the far steps' weight, and the AO's exponent).
+ * - `denoise`: three's Poisson denoise over the AO: its samples, rings, radius (px of the AO
+ *   target) and the luma and depth weights (no normal weight: adaptGtaoShader weighs a
+ *   neighbour by the pixel's own normal, so three's normalPhi does nothing).
+ */
+export const GTAO = {
+  radiusM: 0.7,
+  thicknessM: 0.5,
+  distanceExponent: 2,
+  distanceFallOff: 1,
+  scale: 1.25,
+  denoise: { samples: 8, rings: 2, radius: 6, lumaPhi: 10, depthPhi: 2 },
+} as const;
+/**
+ * The AO is composited (FinalPass) only nearer than this (m of view depth), fading out over the
+ * last AO_FADE_M: the sky, the far ridges and the far band are left exactly as drawn.
+ */
+export const AO_MAX_DISTANCE_M = 150;
+export const AO_FADE_M = 30;
+/** The dev and e2e URL parameter that turns ambient occlusion off on every preset (`?ao=0`), to compare and measure. */
+export const AO_PARAM = 'ao';
 /**
  * Sun shadows (#55; render/light/Sun.ts). A preset's `shadows` sets its cascades, their map size
  * and reach; with two (High, Ultra), the first covers the view out to this depth (m: the

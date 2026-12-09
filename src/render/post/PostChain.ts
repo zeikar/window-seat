@@ -2,6 +2,7 @@ import {
   DepthTexture,
   HalfFloatType,
   type Camera,
+  type PerspectiveCamera,
   type Scene,
   type Texture,
   type WebGLRenderer,
@@ -9,12 +10,15 @@ import {
 } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { FinalPass } from './FinalPass';
+import { FinalPass, fullScreenTriangle } from './FinalPass';
+import { type AoSettings, GtaoPass, hasAo } from './gtao';
 
 // The linear HDR pipeline (PLAN §6, "Post chain"): the scene is drawn into a half-float target
 // with MSAA and a depth texture (the later passes read depth), then one final pass takes it to
 // the screen. Every pass between them (GTAO, shafts, bloom) slots in before the final pass.
-// Targets are made here and resized in place by setSize: never per frame.
+// GTAO (#57, post/gtao.ts) reads that depth into its own two targets, and the final pass
+// composites it. Targets are made here (or at a preset change, setAo) and resized in place by
+// setSize: never per frame.
 
 /** How a frame reaches the screen. */
 export const RENDER_PATHS = ['hdr', 'direct'] as const;
@@ -57,6 +61,16 @@ export interface PostChainOptions {
   readonly samples: number;
   /** The baked screen-space dither the final pass adds. */
   readonly dither: Texture;
+  /** Ambient occlusion: the preset's settings (none where its resolution is 0), or null for none. */
+  readonly ao?: AoSettings | null;
+  /** The palette's AO tint (sRGB hex) and strength; required for AO to draw. */
+  readonly aoLook?: AoLook;
+}
+
+/** The palette's AO tint (sRGB hex) and strength (palette.ts, `aoTint` and `aoStrength`). */
+export interface AoLook {
+  readonly tint: number;
+  readonly strength: number;
 }
 
 export class PostChain {
@@ -65,13 +79,18 @@ export class PostChain {
   private readonly scenePass: ScenePass;
   private readonly renderer: WebGLRenderer;
   private readonly scene: Scene;
-  private readonly camera: Camera;
+  private readonly camera: PerspectiveCamera;
+  /** The AO pass, while the preset has AO; null otherwise. */
+  private aoPass: GtaoPass | null = null;
+  private readonly aoLook: AoLook | null;
+  /** The full-screen triangle the AO pass compiles its programs on (never drawn, never uploaded). */
+  private readonly compileGeometry = fullScreenTriangle();
 
   /** Sizes are CSS pixels; the targets are `pixelRatio` times that. */
   constructor(
     renderer: WebGLRenderer,
     scene: Scene,
-    camera: Camera,
+    camera: PerspectiveCamera,
     width: number,
     height: number,
     pixelRatio: number,
@@ -93,7 +112,47 @@ export class PostChain {
     this.finalPass = new FinalPass(options.dither);
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.finalPass);
+    this.aoLook = options.aoLook ?? null;
     this.setSize(width, height, pixelRatio);
+    this.setAo(options.ao ?? null);
+  }
+
+  /** The AO pass, while the preset has AO; null otherwise. */
+  get ao(): GtaoPass | null {
+    return this.aoPass;
+  }
+
+  /**
+   * Put a preset's AO in force: made (its targets sized and allocated at its first draw), kept
+   * and reconfigured in place, or disposed when the preset has none (or `settings` is null).
+   * Outside the frame: compile afterwards ({@link compile}), as a preset change does.
+   */
+  setAo(settings: AoSettings | null): void {
+    const on = settings !== null && hasAo(settings) && this.aoLook !== null;
+    if (!on) {
+      if (!this.aoPass) return;
+      this.composer.removePass(this.aoPass);
+      this.aoPass.dispose();
+      this.aoPass = null;
+      this.finalPass.setAo(null);
+      return;
+    }
+    if (this.aoPass) {
+      this.aoPass.configure(settings);
+      return;
+    }
+    const depth = this.sceneTarget.depthTexture;
+    if (!depth || !this.aoLook) return;
+    this.aoPass = new GtaoPass(this.camera, depth, settings, this.compileGeometry);
+    // After the scene, before the final pass (insertPass sizes it to the frame).
+    this.composer.insertPass(this.aoPass, this.composer.passes.indexOf(this.finalPass));
+    this.finalPass.setAo({
+      ao: this.aoPass.texture,
+      depth,
+      camera: this.camera,
+      tint: this.aoLook.tint,
+      strength: this.aoLook.strength,
+    });
   }
 
   /**
@@ -119,6 +178,7 @@ export class PostChain {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.sceneTarget);
     renderer.compile(this.scene, this.camera);
+    this.aoPass?.compile(renderer, this.camera);
     renderer.setRenderTarget(null);
     this.finalPass.sync(renderer);
     renderer.compile(this.finalPass.mesh, this.finalPass.camera);
@@ -131,14 +191,16 @@ export class PostChain {
     this.composer.setSize(width, height);
   }
 
-  /** Draw one frame: the scene into the HDR target, then the final pass to the screen. */
+  /** Draw one frame: the scene into the HDR target, the AO (where on), then the final pass to the screen. */
   render(): void {
     this.composer.render(0);
   }
 
   dispose(): void {
+    this.setAo(null);
     this.composer.dispose();
     this.scenePass.dispose();
     this.finalPass.dispose();
+    this.compileGeometry.dispose();
   }
 }

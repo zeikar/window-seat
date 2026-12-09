@@ -288,6 +288,12 @@ function mockRenderer() {
     toneMappingExposure: 1,
     autoClear: true,
     info: { reset: () => undefined },
+    // The clear state the AO pass saves, sets and restores around its draws.
+    getClearColor: (color: unknown) => color,
+    setClearColor: () => undefined,
+    getClearAlpha: () => 1,
+    setClearAlpha: () => undefined,
+    clear: () => undefined,
     getPixelRatio: () => pixelRatio,
     setPixelRatio: (ratio: number) => {
       pixelRatio = ratio;
@@ -305,7 +311,7 @@ function mockRenderer() {
       if (t) allocateTarget(t);
     },
     compile: (object: Object3D) => {
-      log.push(`compile ${object instanceof Scene ? 'scene' : 'final'} for ${target ? 'target' : 'canvas'}`);
+      log.push(`compile ${object instanceof Scene ? 'scene' : object.name || 'final'} for ${target ? 'target' : 'canvas'}`);
     },
     render: (object: Object3D) => {
       allocateGeometries(object);
@@ -325,7 +331,7 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false } = {},
 ) {
   const mock = mockRenderer();
   const sun = options.sun ? new Sun(createLook(GOLDEN_HOUR)) : null;
@@ -340,6 +346,7 @@ function qualityEngine(
     hdrSupported: options.hdrSupported ?? true,
     forcedPath: options.forcedPath ?? null,
     dither: ditherTexture(),
+    aoLook: options.ao === false ? null : { tint: 0x8080c0, strength: 0.9 },
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
     started: false,
     rafId: 0,
@@ -399,12 +406,41 @@ describe('Engine quality presets', () => {
       for (const name of [...QUALITY_PRESET_NAMES, ...[...QUALITY_PRESET_NAMES].reverse(), start]) {
         engine.setQuality(name);
         engine.renderFrame();
-        // At most one HDR chain is ever alive: its target and its colour and depth textures.
-        expect(counts().targets, `${start} → ${name}`).toBeLessThanOrEqual(1);
+        // At most one HDR chain is ever alive: its target and its colour and depth textures,
+        // and its AO pass's two targets (GTAO and its denoise) on the presets with AO.
+        const expected = PRESETS[name].renderPath === 'hdr' ? 1 + (PRESETS[name].gtao.resolution > 0 ? 2 : 0) : 0;
+        expect(counts().targets, `${start} → ${name}`).toBe(expected);
       }
       expect(engine.quality).toBe(start);
       expect(counts(), start).toEqual(before);
     }
+  });
+
+  it('gives each HDR preset its AO, kept and reconfigured in place where the chain is kept, and none with AO off', () => {
+    viewport(1);
+    const { engine } = qualityEngine('medium');
+    const ao = engine.post?.ao;
+    expect(ao?.aoSettings).toEqual(PRESETS.medium.gtao);
+    expect([ao?.gtao.width, ao?.gtao.height]).toEqual([640, 360]);
+    // High has another MSAA sample count: a new chain, and a new AO pass with it.
+    engine.setQuality('high');
+    expect(engine.post?.ao).not.toBe(ao);
+    expect(engine.post?.ao?.aoSettings).toEqual(PRESETS.high.gtao);
+    // Ultra keeps High's chain: its AO pass is reconfigured in place, at full resolution.
+    const kept = engine.post?.ao;
+    engine.setQuality('ultra');
+    expect(engine.post?.ao).toBe(kept);
+    expect(engine.post?.ao?.aoSettings).toEqual(PRESETS.ultra.gtao);
+    expect([kept?.gtao.width, kept?.gtao.height]).toEqual([1280, 720]);
+    expect(kept?.gtao.gtaoMaterial.defines.SAMPLES).toBe(PRESETS.ultra.gtao.directions);
+    engine.setQuality('low');
+    expect(engine.post).toBeNull();
+
+    // `?ao=0`: the HDR path without AO on every preset.
+    const off = qualityEngine('high', { ao: false }).engine;
+    expect(off.renderPath).toBe('hdr');
+    expect(off.post?.ao).toBeNull();
+    expect(off.post?.finalPass.aoOn).toBe(false);
   });
 
   it('with the sun, allocates each preset’s shadow maps at the switch, frees them on Low, and switching back leaves the counts where they started', () => {
@@ -412,14 +448,15 @@ describe('Engine quality presets', () => {
     for (const start of QUALITY_PRESET_NAMES) {
       const { engine, counts } = qualityEngine(start, { sun: true });
       const before = counts();
-      // The start preset's own: its HDR target and textures (colour, depth) and its shadow maps
-      // (colour, depth each).
-      const hdr = PRESETS[start].renderPath === 'hdr' ? 1 : 0;
+      // The start preset's own: its HDR target and textures (colour, depth), its AO pass's two
+      // targets, and its shadow maps (colour, depth each).
+      const chain = (preset: QualityPreset): number => (PRESETS[preset].renderPath === 'hdr' ? 1 + (PRESETS[preset].gtao.resolution > 0 ? 2 : 0) : 0);
+      const hdr = chain(start);
       expect(before.targets, start).toBe(hdr + PRESETS[start].shadows.cascades);
       for (const name of [...QUALITY_PRESET_NAMES, ...[...QUALITY_PRESET_NAMES].reverse(), start]) {
         engine.setQuality(name);
         // Allocated at the switch, before any frame: exactly the new preset's maps.
-        const path = PRESETS[name].renderPath === 'hdr' ? 1 : 0;
+        const path = chain(name);
         expect(counts().targets, `${start} → ${name}`).toBe(path + PRESETS[name].shadows.cascades);
         expect(engine.renderer.shadowMap.enabled, `${start} → ${name}`).toBe(PRESETS[name].shadows.cascades > 0);
         engine.renderFrame();
@@ -454,13 +491,15 @@ describe('Engine quality presets', () => {
     viewport(1);
     const { engine, log } = qualityEngine('low');
     engine.setQuality('medium');
-    expect(log).toEqual(['path hdr', 'compile scene for target', 'compile final for canvas']);
+    // The scene and the AO pass's GTAO and denoise programs for their targets, the final pass for the canvas.
+    const hdr = ['compile scene for target', 'compile gtao for target', 'compile gtao-denoise for target', 'compile final for canvas'];
+    expect(log).toEqual(['path hdr', ...hdr]);
     log.length = 0;
     // Medium to High: the same path, so no announcement; a new target for the new samples.
     const chain = engine.post;
     engine.setQuality('high');
     expect(engine.post).not.toBe(chain);
-    expect(log).toEqual(['compile scene for target', 'compile final for canvas']);
+    expect(log).toEqual(hdr);
     log.length = 0;
     // High to Ultra: the same samples, so the chain is kept and resized in place.
     const kept = engine.post;

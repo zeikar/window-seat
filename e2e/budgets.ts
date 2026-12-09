@@ -180,13 +180,14 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.4× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.42× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
- * table: the HDR target, the shadow map per cascade, GTAO, bloom, shafts and the planar
- * reflection.
+ * table, GTAO counted as its two (#57, the AO and its denoise): the HDR target, the shadow map
+ * per cascade, GTAO's two, bloom, shafts and the planar reflection. Medium: 1 + 1 + 2 + 1 + 1
+ * (no shafts) = 6; High and Ultra: 1 + 2 + 2 + 1 + 1 + 1 = 8.
  *
  * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
  * with the measured counts and why. Low's and High's draw calls are PLAN §6's limits, which
@@ -215,9 +216,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * textures (2 more: the maps) and render targets stay within their earlier factors. Low's
  * counts are unchanged, its 30 programs (all its budget) among them.
  *
+ * GTAO (#57) draws no scene: at every view of Medium, High and Ultra it adds exactly
+ * {@link GTAO_ADDS}, its two full-screen triangles (2 calls, 2 triangles), 2 programs, 4
+ * textures and 2 render targets. That puts Medium's station frame at 185 calls, over the 183
+ * its 1.4× floor held exactly, so Medium's calls go 1.4× → 1.42× (186 there). Medium's
+ * programs are then 40 at the station, all of its 1.6× (40): the next program on Medium raises
+ * its factor. Render targets count GTAO as its two.
+ *
  * Raises foreseen now:
- * - calls: a GTAO normal pre-pass, if it has one, redraws the scene again; the planar
- *   reflection (the water child) is a second scene render;
+ * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
  *   normal and ORM maps; the physical sky (#52) keeps its three tables live (transmittance,
  *   multiple scattering, sky view), so Low has 16 of its 17 at the paddies;
@@ -225,16 +232,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
  * - triangles: Medium's against grass out to 50 m;
- * - render targets: GTAO (the AO and its blur) and bloom (a mip chain) usually take more than
- *   one target each.
+ * - render targets: bloom (a mip chain) usually takes more than one.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.4, triangles: 2.3, programs: 1.6, textures: 2, renderTargets: 5 },
-  high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 7 },
-  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 7 },
+  medium: { calls: 1.42, triangles: 2.3, programs: 1.6, textures: 2, renderTargets: 6 },
+  high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 8 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -260,15 +266,30 @@ export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<Refe
 
 /**
  * How many render targets each preset's frame draws into now (the smoke tests expect exactly
- * this): none on Low's direct path; on the others the HDR scene target and a shadow map per sun
- * cascade (#55: one on Medium, two on High and Ultra). A pass that adds a target updates it (and
- * stays within {@link BUDGET_FACTORS}' render targets).
+ * this): none on Low's direct path; on the others the HDR scene target, a shadow map per sun
+ * cascade (#55: one on Medium, two on High and Ultra) and GTAO's two (#57: the AO and its
+ * denoise, at half resolution on Medium and High, full on Ultra). A pass that adds a target
+ * updates it (and stays within {@link BUDGET_FACTORS}' render targets).
  */
 export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
   low: 0,
-  medium: 2,
-  high: 3,
-  ultra: 3,
+  medium: 4,
+  high: 5,
+  ultra: 5,
+};
+
+/**
+ * What GTAO (#57) adds to a frame of the HDR presets over the same frame with `?ao=0`, at every
+ * view: its two full-screen triangles (the AO and its denoise; it re-renders no scene, so the
+ * scene's draw calls are unchanged), its two targets, its two programs, and four textures (its
+ * two targets' and its two noise tiles).
+ */
+export const GTAO_ADDS: Readonly<RenderMeasure> = {
+  calls: 2,
+  triangles: 2,
+  programs: 2,
+  textures: 4,
+  renderTargets: 2,
 };
 
 /**

@@ -13,12 +13,12 @@ import {
   MAX_DT_S,
   TONE_MAPPING,
 } from '../config';
-import { CLEAR_COLOR } from '../palette';
+import { ACTIVE_PALETTE, CLEAR_COLOR } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import type { Sun } from './light/Sun';
 import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
-import { PostChain, type RenderPath } from './post/PostChain';
+import { type AoLook, PostChain, type RenderPath } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
 
@@ -70,6 +70,11 @@ export interface EngineOptions {
   /** The baked screen-space dither the final pass adds; required by the `hdr` path. */
   readonly dither?: Texture;
   /**
+   * Ambient occlusion on the presets that have it (#57): its tint and strength, by default the
+   * palette's; `false` turns it off on every preset (`?ao=0`, to compare and measure).
+   */
+  readonly ao?: AoLook | false;
+  /**
    * The sun's shadows (render/light/Sun.ts): added to the scene, put in force with each preset
    * (its cascades' maps allocated and freed at the switch), fitted to the camera at every
    * resize, and locked to the ride's distance every frame. None by default.
@@ -117,6 +122,8 @@ export class Engine {
   private readonly hdrSupported: boolean;
   private readonly forcedPath: RenderPath | null;
   private readonly dither: Texture | null;
+  /** AO's tint and strength on the `hdr` path; null with AO off. */
+  private readonly aoLook: AoLook | null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
   /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
   private gpuTimer: GpuTimer | null = null;
@@ -144,6 +151,7 @@ export class Engine {
     this.hdrSupported = options.dither !== undefined && this.renderer.extensions.has('EXT_color_buffer_float');
     this.dither = options.dither ?? null;
     this.forcedPath = options.renderPath ?? null;
+    this.aoLook = options.ao === false ? null : (options.ao ?? { tint: ACTIVE_PALETTE.aoTint, strength: ACTIVE_PALETTE.aoStrength });
     this.onRenderPathChange = options.onRenderPathChange;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
@@ -197,13 +205,13 @@ export class Engine {
 
   /**
    * Put a quality preset in force (PLAN §6): its render path, its pixel ratio cap (the render
-   * scale), its HDR target's MSAA samples and its sun shadows. Targets the preset no longer
-   * uses (the HDR chain, shadow maps) are disposed and new ones made, sized and allocated here,
-   * and every program the new preset draws with is compiled here, so nothing is made at the
-   * next frame: at the first switch to each number of shadow cascades, one frame is drawn here as
-   * well, which compiles the shadow pass's depth programs for it (three keeps them, so a later
-   * switch to that number needs none). Call it
-   * from input, never from the frame callback. A paused or hidden view shows the change at once.
+   * scale), its HDR target's MSAA samples, its sun shadows and its AO. Targets the preset no
+   * longer uses (the HDR chain, shadow maps) are disposed and new ones made, sized and allocated
+   * here, and every program the new preset draws with is compiled here, so nothing is made at
+   * the next frame: at the first switch to each number of shadow cascades, one frame is drawn
+   * here as well, which compiles the shadow pass's depth programs for it (three keeps them, so a
+   * later switch to that number needs none). Call it from input, never from the frame callback.
+   * A paused or hidden view shows the change at once.
    */
   setQuality(preset: QualityPreset): void {
     if (preset === this.preset) return;
@@ -374,8 +382,9 @@ export class Engine {
   }
 
   /**
-   * Set up the preset's path, render scale and samples: the HDR chain is kept while its
-   * samples hold (and resized in place), else disposed, and made anew where the path needs it.
+   * Set up the preset's path, render scale, samples and AO: the HDR chain is kept while its
+   * samples hold (and resized in place), else disposed, and made anew where the path needs it;
+   * its AO pass is made, reconfigured or disposed for the preset (PostChain.setAo).
    */
   private applyQuality(): void {
     const settings = PRESETS[this.preset];
@@ -391,8 +400,10 @@ export class Engine {
       this.chain = new PostChain(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight, this.renderer.getPixelRatio(), {
         samples: settings.msaaSamples,
         dither: this.dither,
+        aoLook: this.aoLook ?? undefined,
       });
     }
+    this.chain?.setAo(this.aoLook ? settings.gtao : null);
   }
 
   /**
