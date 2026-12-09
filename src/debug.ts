@@ -170,9 +170,10 @@ export interface DebugHandle {
    */
   sampleGrid(cols: number, rows: number): number[];
   /**
-   * Draw a frame now and digest the whole drawing buffer (every byte of it, FNV-1a), with its
-   * size: two frames are pixel-identical exactly when their digests are equal (barring a hash
-   * collision).
+   * Draw a frame now and digest the whole drawing buffer, with its size: two 32-bit FNV-1a lanes
+   * over the buffer's 32-bit words (one of them rotated), each finished with an avalanche step
+   * (murmur3's fmix32), as 16 hex digits. Equal frames give equal digests; for a frame that
+   * differs, an equal one is a hash collision. For equality checks, not a cryptographic hash.
    */
   frameDigest(): { width: number; height: number; digest: string };
   /**
@@ -475,7 +476,8 @@ export function installDebugHandle(
       const height = gl.drawingBufferHeight;
       const data = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      // FNV-1a over 32-bit words, two independent lanes (offsets differ) for 64 bits.
+      // FNV-1a over 32-bit words in two lanes (different seeds, the second word rotated), each
+      // avalanched at the end so a difference in any byte reaches every bit of the digest.
       const words = new Uint32Array(data.buffer);
       let a = 0x811c9dc5;
       let b = 0x01000193;
@@ -484,7 +486,13 @@ export function installDebugHandle(
         a = Math.imul(a ^ w, 0x01000193) >>> 0;
         b = Math.imul(b ^ ((w << 7) | (w >>> 25)), 0x01000193) >>> 0;
       }
-      return { width, height, digest: a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0') };
+      const fmix = (h: number): number => {
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+        return (h ^ (h >>> 16)) >>> 0;
+      };
+      const hex = (h: number): string => fmix(h).toString(16).padStart(8, '0');
+      return { width, height, digest: hex(a) + hex(b) };
     },
     nextFeature(kind: FeatureKind, from: number) {
       if (!FEATURE_KINDS.includes(kind)) throw new RangeError(`no feature kind ${kind}`);

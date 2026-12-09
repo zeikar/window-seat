@@ -19,10 +19,12 @@ for (const view of VIEW_NAMES) {
     const problems = watchProblems(page);
     await openView(page, view);
     expect(await page.evaluate(() => window.__windowSeat!.pipeline.path)).toBe('direct');
+    // The screenshot first, and soft: the baselines job (e2e-tools.yml) writes it even when a
+    // check below fails, and a mismatch still lets the checks below report.
+    await page.addStyleTag({ content: CANVAS_ONLY });
+    await expect.soft(page).toHaveScreenshot(`${view}.png`);
     await expectWithinBudget(page, 'low', view);
     await expectFrozenFramesIdentical(page, `low at ${view}`);
-    await page.addStyleTag({ content: CANVAS_ONLY });
-    await expect(page).toHaveScreenshot(`${view}.png`);
     expect(problems).toEqual([]);
   });
 }
