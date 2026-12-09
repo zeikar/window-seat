@@ -270,6 +270,14 @@ const POSTER_PAINT_SALT = 0x5a1d;
 /** A signed distance (texels, negative inside) at a cell-local point. */
 type Sdf = (x: number, y: number) => number;
 
+/**
+ * `Math.hypot(x, y)`, exactly, without its cost when either is 0: most texels of a box, so the
+ * poster atlas paints in about half the time at startup.
+ */
+function hypot2(x: number, y: number): number {
+  return x === 0 ? Math.abs(y) : y === 0 ? Math.abs(x) : Math.hypot(x, y);
+}
+
 /** Paints shapes into one cell of an atlas, clipped to the cell, antialiased by distance. */
 class CellPainter {
   constructor(
@@ -289,7 +297,15 @@ class CellPainter {
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
         const coverage = Math.min(Math.max(0.5 - sdf(x + 0.5, y + 0.5), 0), 1);
-        if (coverage > 0) blend(this.r, this.ox + x, this.oy + y, color, coverage * opacity);
+        // The blend of `blend`, inlined: the cell lies inside the atlas, so nothing wraps.
+        if (coverage > 0) {
+          const alpha = coverage * opacity;
+          const i = ((this.oy + y) * this.r.width + this.ox + x) * 4;
+          const d = this.r.data;
+          d[i] = (d[i] as number) + (color[0] - (d[i] as number)) * alpha;
+          d[i + 1] = (d[i + 1] as number) + (color[1] - (d[i + 1] as number)) * alpha;
+          d[i + 2] = (d[i + 2] as number) + (color[2] - (d[i + 2] as number)) * alpha;
+        }
       }
     }
   }
@@ -301,7 +317,7 @@ class CellPainter {
     this.fill(x, y, x + w, y + h, (px, py) => {
       const qx = Math.abs(px - cx) - w / 2 + rad;
       const qy = Math.abs(py - cy) - h / 2 + rad;
-      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
+      return hypot2(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
     }, color);
   }
 
@@ -322,17 +338,21 @@ class CellPainter {
   /** A triangle (a hill, a sail), points in any order. */
   triangle(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, color: Rgb): void {
     const sign = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0 ? 1 : -1;
-    const edge = (x0: number, y0: number, x1: number, y1: number, px: number, py: number): number => {
+    const edge = (x0: number, y0: number, x1: number, y1: number): ((px: number, py: number) => number) => {
       const ex = x1 - x0;
       const ey = y1 - y0;
-      return (sign * (ex * (py - y0) - ey * (px - x0))) / (Math.hypot(ex, ey) || 1);
+      const length = Math.hypot(ex, ey) || 1;
+      return (px, py) => (sign * (ex * (py - y0) - ey * (px - x0))) / length;
     };
+    const ab = edge(ax, ay, bx, by);
+    const bc = edge(bx, by, cx, cy);
+    const ca = edge(cx, cy, ax, ay);
     this.fill(
       Math.min(ax, bx, cx),
       Math.min(ay, by, cy),
       Math.max(ax, bx, cx),
       Math.max(ay, by, cy),
-      (px, py) => -Math.min(edge(ax, ay, bx, by, px, py), edge(bx, by, cx, cy, px, py), edge(cx, cy, ax, ay, px, py)),
+      (px, py) => -Math.min(ab(px, py), bc(px, py), ca(px, py)),
       color,
     );
   }

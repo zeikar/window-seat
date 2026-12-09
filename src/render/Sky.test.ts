@@ -67,14 +67,17 @@ describe('Sky', () => {
   const look = createLook(GOLDEN_HOUR);
   const textures = getBakedTextures();
 
-  it('is a dome inside the far plane, drawn first and behind everything', () => {
+  it('is a dome inside the far plane, drawn after the opaque scene and behind everything', () => {
     const sky = new Sky(look, textures);
     // With margin: the dome's facets stay inside, wherever the camera points.
     expect(SKY_RADIUS_M * 1.2).toBeLessThan(CAMERA_FAR_M);
     const material = sky.dome.material as ShaderMaterial;
     expect(material.side).toBe(BackSide);
     expect(material.depthWrite).toBe(false);
-    expect(sky.dome.renderOrder).toBeLessThan(0);
+    // After the opaque scene, so the depth test rejects it under the interior; its depth is
+    // pinned to the far plane, so it never covers anything drawn before it.
+    expect(sky.dome.renderOrder).toBeGreaterThan(0);
+    expect(material.vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.999999;/);
     expect(material.uniforms.uDither!.value).toBe(textures.dither);
   });
 
