@@ -1,0 +1,191 @@
+import { expect, test, type Page } from '@playwright/test';
+import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { generateChunk, type ChunkDescription } from '../src/world/generate';
+import { RENDER_WAIT } from './timing';
+
+// Villages and forests in the window, for the test seed, found through the debug handle (no
+// hard-coded distances): frozen in a village, tiled roofs stand where the houses are; frozen in
+// a forest, foliage stands where the trees are; frozen where paddies turn into a village, both
+// show, field by field. The frozen frames are attached as screenshots.
+
+type Pixel = [number, number, number, number];
+
+const collectErrors = (page: Page): string[] => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  return errors;
+};
+
+async function ready(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+}
+
+/** The chunk descriptions around a distance, as far along the line as the middle band can be seen. */
+function chunksAround(seed: number, distance: number): ChunkDescription[] {
+  const reach = MIDDLE_BAND_MAX * 2;
+  const out: ChunkDescription[] = [];
+  for (let k = Math.floor((distance - reach) / CHUNK_LENGTH); k * CHUNK_LENGTH < distance + reach; k++) out.push(generateChunk(seed, k));
+  return out;
+}
+
+/**
+ * Where a world point (distance along the line, height, lateral) falls in the frame, as
+ * fractions from the top left, for the camera at rest at `distance` (frozen, it barely sways):
+ * level, looking out across the aisle, its horizon at `horizonY`.
+ */
+function project(distance: number, horizonY: number, aspect: number, x: number, height: number, lateral: number) {
+  const t = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
+  const depth = lateral + CAMERA_ACROSS_AISLE;
+  return {
+    x: 0.5 + (x - distance) / depth / (2 * t * aspect),
+    y: horizonY - (height - CAMERA_HEIGHT) / depth / (2 * t),
+    depth,
+  };
+}
+
+/** Whether a frame point looks out of the window, clear of the window frame, its mullion and the grab poles. */
+function inOpenWindow(p: { x: number; y: number }): boolean {
+  if (p.x < 0.06 || p.x > 0.94 || p.y < 0.24 || p.y > 0.58) return false;
+  return [0.36, 0.64, 0.905].every((post) => Math.abs(p.x - post) > 0.03);
+}
+
+const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
+/** Dark blue-grey kawara (in the light of golden hour), not grass, foliage, plaster or sky. */
+const roofLike = (p: Pixel): boolean => luma(p) < 125 && p[2] >= p[0] && p[2] + 8 >= p[1];
+/** Dark foliage, greener than red (cedars in shadow lean blue), not sky or plaster. */
+const foliageLike = (p: Pixel): boolean => luma(p) < 150 && p[1] > p[0] + 4;
+
+/** Frozen at `distance`: the frame size and horizon, and the pixels at the given world points. */
+async function look(page: Page, distance: number, seed: number): Promise<{ aspect: number; horizonY: number }> {
+  await page.goto(`./?seed=${seed}&freeze=${distance}`);
+  await ready(page);
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(distance);
+  return page.evaluate(() => ({ aspect: window.__windowSeat!.cameraAspect, horizonY: window.__windowSeat!.horizonY }));
+}
+
+/** The roofs of the houses in the open window, nearer than `depth`, as frame points. */
+function roofPoints(chunks: ChunkDescription[], distance: number, frame: { aspect: number; horizonY: number }, depth = 110) {
+  return chunks.flatMap((c) =>
+    c.middle.houses
+      // Just under the ridge, above the house's middle: on the slope facing the window.
+      .map((h) => project(distance, frame.horizonY, frame.aspect, c.start + h.x, h.height - 0.9, h.lateral))
+      .filter((p) => p.depth < depth && inOpenWindow(p)),
+  );
+}
+
+async function shoot(page: Page, testInfo: import('@playwright/test').TestInfo, name: string): Promise<void> {
+  const shot = await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+  await testInfo.attach(name, { body: shot, contentType: 'image/png' });
+}
+
+test('frozen in a village, tiled roofs stand where the houses are', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  const seed = 7;
+  await page.goto(`./?seed=${seed}&freeze=0`);
+  await ready(page);
+  // Stations stand in villages: look out a little past the first one.
+  const station = await page.evaluate(() => window.__windowSeat!.nextFeature('station', 0));
+  expect(station?.kind).toBe('station');
+  const distance = Math.round(station!.end + 70);
+  expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).village, distance)).toBe(1);
+
+  const frame = await look(page, distance, seed);
+  const points = roofPoints(chunksAround(seed, distance), distance, frame);
+  expect(points.length, 'houses in view').toBeGreaterThanOrEqual(4);
+  const pixels = await page.evaluate((pts) => window.__windowSeat!.readPixels(pts), points.map((p) => [p.x, p.y] as const));
+  const roofs = pixels.filter((p) => roofLike(p as Pixel)).length;
+  // Most of them (a nearer house may hide part of one), and several.
+  expect(roofs, JSON.stringify(pixels)).toBeGreaterThanOrEqual(Math.max(3, Math.ceil(points.length * 0.6)));
+  await shoot(page, testInfo, 'seed-7-village');
+  expect(errors).toEqual([]);
+});
+
+test('frozen in a forest, foliage stands where the trees are', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  const seed = 7;
+  await page.goto(`./?seed=${seed}&freeze=0`);
+  await ready(page);
+  // The first forest core: 400 m with nothing but forest, early on the line.
+  const distance = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    for (let d = 0; d < 30_000; d += 50) {
+      let core = true;
+      for (let e = 0; e <= 400 && core; e += 50) core = h.biomeAt(d + e).forest === 1;
+      if (core) return d + 200;
+    }
+    return null;
+  });
+  expect(distance).not.toBeNull();
+
+  const frame = await look(page, distance!, seed);
+  const crowns = chunksAround(seed, distance!).flatMap((c) =>
+    c.middle.trees
+      .map((t) => project(distance!, frame.horizonY, frame.aspect, c.start + t.x, t.height * 0.7, t.lateral))
+      .filter((p) => p.depth < 110 && inOpenWindow(p)),
+  );
+  expect(crowns.length, 'trees in view').toBeGreaterThanOrEqual(20);
+  const pixels = await page.evaluate((pts) => window.__windowSeat!.readPixels(pts), crowns.map((p) => [p.x, p.y] as const));
+  const leaves = pixels.filter((p) => foliageLike(p as Pixel)).length;
+  expect(leaves, JSON.stringify(pixels.slice(0, 20))).toBeGreaterThanOrEqual(Math.ceil(crowns.length * 0.8));
+  await shoot(page, testInfo, 'seed-7-forest');
+  expect(errors).toEqual([]);
+});
+
+test('where paddies turn into a village, fields and houses mix field by field, with no seam', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  const seed = 7;
+  await page.goto(`./?seed=${seed}&freeze=0`);
+  await ready(page);
+  // The first transition between paddies and a village after the first station: a place in it
+  // where both weigh at least 0.3, looking straight out over a rice paddy in the nearest row.
+  const station = await page.evaluate(() => window.__windowSeat!.nextFeature('station', 0));
+  const candidates = await page.evaluate((from) => {
+    const h = window.__windowSeat!;
+    const out: number[] = [];
+    for (let d = from; d < from + 20_000 && out.length < 40; d += 10) {
+      const w = h.biomeAt(d);
+      if (w.paddies >= 0.3 && w.village >= 0.3) out.push(d);
+    }
+    return out;
+  }, Math.round(station!.end));
+  const distance = candidates.find((d) =>
+    chunksAround(seed, d).some((c) =>
+      c.middle.groundStrips.some((s) => s.row === 0 && s.cover === 'paddy' && c.start + s.x0 < d - 10 && c.start + s.x1 > d + 10),
+    ),
+  );
+  expect(distance, `candidates ${candidates}`).toBeDefined();
+
+  const frame = await look(page, distance!, seed);
+  const chunks = chunksAround(seed, distance!);
+  // Along each ground row in view, village fields alternate with paddies and dry fields: the
+  // covers mix field by field rather than switching once at a seam.
+  const t = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * frame.aspect;
+  let switches = 0;
+  let villageFields = 0;
+  let farmFields = 0;
+  for (let row = 0; row < 3; row++) {
+    const strips = chunks
+      .flatMap((c) => c.middle.groundStrips.filter((s) => s.row === row).map((s) => ({ ...s, x0: c.start + s.x0, x1: c.start + s.x1 })))
+      .filter((s) => {
+        const reach = (s.lateral1 + CAMERA_ACROSS_AISLE) * t;
+        return s.x1 > distance! - reach && s.x0 < distance! + reach;
+      });
+    const village = strips.map((s) => s.cover === 'village');
+    villageFields += village.filter(Boolean).length;
+    farmFields += strips.filter((s) => s.cover === 'paddy' || s.cover === 'field').length;
+    for (let i = 1; i < village.length; i++) if (village[i] !== village[i - 1]) switches++;
+  }
+  expect(villageFields).toBeGreaterThan(0);
+  expect(farmFields).toBeGreaterThan(0);
+  expect(switches).toBeGreaterThanOrEqual(3);
+  // And the houses on its village fields are drawn.
+  const points = roofPoints(chunks, distance!, frame, 140);
+  expect(points.length, 'houses in view').toBeGreaterThanOrEqual(1);
+  const pixels = await page.evaluate((pts) => window.__windowSeat!.readPixels(pts), points.map((p) => [p.x, p.y] as const));
+  expect(pixels.filter((p) => roofLike(p as Pixel)).length, JSON.stringify(pixels)).toBeGreaterThanOrEqual(1);
+  await shoot(page, testInfo, 'seed-7-village-transition');
+  expect(errors).toEqual([]);
+});
