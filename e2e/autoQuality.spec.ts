@@ -1,0 +1,53 @@
+import { expect, test } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
+
+// Auto quality (#49): `?quality=auto` measures frame times and steps the preset down on a
+// sustained overload. Medium draws far slower than the 60 fps cap on SwiftShader. Where its
+// Chrome has timer queries (CI's does) their results starve, so auto reads the interval
+// between drawn frames there too (FrameTimeFeed): the rate achieved against what the
+// display's refresh allows.
+
+/** PLAN §6 / #49: under SwiftShader, auto settles on Low within this long. */
+const SETTLE_MS = 10_000;
+
+// At 640×360, like the preset tests, so Medium's start-up stays short (#48: no test takes
+// longer than 60 s on CI).
+test.use({ viewport: SMALL_VIEWPORT });
+
+test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu follows', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.goto('./?seed=7&freeze=500&quality=auto');
+  // Medium can hold the page for seconds under SwiftShader while it builds its pipelines at its
+  // first draws, with or without auto (the stall auto's warm-up is for), after anywhere from 3
+  // to 20 frames; a burst of frames follows as the queued ones flush. The 10 s run from that
+  // burst (past 30 frames), when frames flow, or from Low if auto got there first.
+  await expect
+    .poll(() => page.evaluate(() => (window.__windowSeat?.frames ?? 0) > 30 || window.__windowSeat?.quality.preset === 'low'), RENDER_WAIT)
+    .toBe(true);
+  expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({ on: true, steppedUp: false });
+
+  await expect
+    .poll(() => page.evaluate(() => window.__windowSeat!.quality), { timeout: SETTLE_MS })
+    .toEqual({ choice: 'auto', preset: 'low', dprCap: 1 });
+  expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({
+    on: true,
+    preset: 'low',
+    pending: null,
+    steppedDown: true,
+    steppedUp: false,
+  });
+  expect(await page.evaluate(() => window.__windowSeat!.pipeline.path)).toBe('direct');
+  // The settings menu and the button's tooltip show where auto went.
+  await expect(page.locator('#settings-quality-auto')).toHaveText('Auto (Low)');
+  await expect(page.locator('#settings-button')).toHaveAttribute('title', /Quality: Auto \(Low\)/);
+
+  // The choice stays auto (a URL choice is not stored), and a step decided on frame intervals
+  // holds for this visit only: SwiftShader's timer queries starve long before they could decide
+  // one, so nothing is kept for the next visit.
+  expect(
+    await page.evaluate(() => [localStorage.getItem('window-seat.quality'), localStorage.getItem('window-seat.quality.auto')]),
+  ).toEqual([null, null]);
+  expect(errors).toEqual([]);
+});
