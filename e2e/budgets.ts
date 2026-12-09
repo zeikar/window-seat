@@ -223,6 +223,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * programs are then 40 at the station, all of its 1.6× (40): the next program on Medium raises
  * its factor. Render targets count GTAO as its two.
  *
+ * The lit cloud layers (#60) raise nothing. Each layer is one instanced draw of every billboard,
+ * all three layers one program (the cumulus's, which Low already had), and each layer's shapes
+ * one array texture (render/Sky.ts, cloudBake.ts). Where the cumulus took a draw and a texture per
+ * shape, it now takes one of each: Low draws 4 fewer calls at every outside view (1 fewer at the
+ * interior) with 3 fewer textures (13 of its 17 at the paddies), and its programs stay 30.
+ * Medium and up draw the altocumulus and cirrus too: 2 fewer calls at every outside view (183 at
+ * Medium's station, under its 186), 1 more at the interior, and 1 fewer texture; their
+ * programs are unchanged (Medium's 40).
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface

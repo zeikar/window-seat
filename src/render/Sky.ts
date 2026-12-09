@@ -346,14 +346,13 @@ export class Sky {
     this.dome.frustumCulled = false;
     this.object.add(this.dome);
 
-    // One quad for every billboard of every layer.
-    const quad = new PlaneGeometry(1, 1);
     const seed = options.seed ?? BAKE_SEED;
     this.layers = CLOUD_LAYER_KINDS.map((kind, index) => {
       const spec = SKY_CLOUD_LAYERS[kind];
       const map = textures.clouds[kind];
       const placements = cloudLayout(seed, map.image.depth, look.palette, spec).sort((a, b) => b.distance - a.distance);
-      const mesh = new Mesh(cloudGeometry(quad, placements), cloudMaterial(look, map, spec));
+      // Each layer its own quad (four vertices), so a hidden layer frees its buffers alone.
+      const mesh = new Mesh(cloudGeometry(new PlaneGeometry(1, 1), placements), cloudMaterial(look, map, spec));
       mesh.name = `clouds-${kind}`;
       // The instanced quads are placed in the shader: no bounds to cull by, so the layer is one
       // draw whenever it is shown (a few hundred vertices).
@@ -379,7 +378,8 @@ export class Sky {
    * Draw the first `count` cloud layers (the preset's `clouds.layers`) and hide the rest; a layer
    * shown for the first time has its shapes painted now. Call before the engine compiles the
    * preset (Engine.setQuality), outside the frame loop, so a newly shown layer is ready before
-   * the next frame: with `renderer`, its texture is uploaded here too.
+   * the next frame: with `renderer`, its texture is uploaded here too. A layer hidden frees its
+   * texture and buffers on the GPU.
    */
   setLayers(count: number, renderer?: WebGLRenderer): void {
     this.layerCount = Math.min(Math.max(Math.round(count), 0), this.layers.length);
@@ -390,6 +390,12 @@ export class Sky {
       // the layers it does not draw.
       if (shown) paintCloudLayer(maps);
       if (shown && !layer.mesh.visible && renderer) renderer.initTexture(maps);
+      // A layer hidden again frees its GPU texture and buffers (its shapes stay painted, and are
+      // uploaded again if it is shown again), so going back to Low leaves what Low had.
+      if (!shown && layer.mesh.visible) {
+        maps.dispose();
+        layer.mesh.geometry.dispose();
+      }
       layer.mesh.visible = shown;
     });
   }

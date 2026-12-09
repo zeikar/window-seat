@@ -1,4 +1,4 @@
-import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
+import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type ShaderMaterial, type Texture } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   BAKE_SEED,
@@ -179,8 +179,8 @@ describe('Sky', () => {
       expect(m.uniforms.uMaps!.value).toBe(textures.clouds[layer.kind]);
       expect(m.vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.9{5,};/);
     }
-    // One quad's vertices for every layer.
-    expect(new Set(sky.layers.map((l) => l.mesh.geometry.getAttribute('position'))).size).toBe(1);
+    // A quad of their own each, so a hidden layer frees its buffers alone.
+    expect(new Set(sky.layers.map((l) => l.mesh.geometry.getAttribute('position'))).size).toBe(3);
     // The highest layer is drawn first and the cumulus last, all before the scene's other
     // transparent surfaces.
     const orders = sky.layers.map((l) => l.mesh.renderOrder);
@@ -224,9 +224,18 @@ describe('Sky', () => {
     expect(cloudLayerPaints()).toBe(paints + 2);
     const total = CLOUD_LAYER_KINDS.reduce((n, kind) => n + SKY_CLOUD_LAYERS[kind].count, 0);
     expect(sky.billboards()).toHaveLength(total);
-    // Back to Low and up again: hidden, then shown, painted once.
+    // Back to Low and up again: hidden (freeing their GPU texture and buffers), then shown,
+    // painted once.
+    const freed: string[] = [];
+    for (const layer of sky.layers.slice(1)) {
+      layer.mesh.geometry.addEventListener('dispose', () => freed.push(`${layer.kind} geometry`));
+      (layer.mesh.material.uniforms.uMaps!.value as Texture).addEventListener('dispose', () => freed.push(`${layer.kind} texture`));
+    }
     sky.setLayers(PRESETS.low.clouds.layers);
     expect(sky.layers.map((l) => l.mesh.visible)).toEqual([true, false, false]);
+    expect(freed.sort()).toEqual(['altocumulus geometry', 'altocumulus texture', 'cirrus geometry', 'cirrus texture']);
+    sky.setLayers(PRESETS.low.clouds.layers);
+    expect(freed).toHaveLength(4);
     sky.setLayers(PRESETS.ultra.clouds.layers);
     expect(cloudLayerPaints()).toBe(paints + 2);
     for (const preset of QUALITY_PRESET_NAMES) expect(PRESETS[preset].clouds.layers).toBe(preset === 'low' ? 1 : 3);
