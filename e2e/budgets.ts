@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.89×, Medium 1.46× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.88×, Medium 1.45× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -230,26 +230,42 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * 23 → 25, over 2× its 12 (24), so its textures go 2× → 2.1× (25 there). Both stay below
  * High's, and High and Ultra hold the maps within their factors.
  *
+ * The lit cloud layers (#60): each layer is one instanced draw of every billboard, all three
+ * layers one program (the cumulus's, which Low already had), and each layer's shapes one array
+ * texture (render/Sky.ts, cloudBake.ts). Where the cumulus took a draw and a texture per shape
+ * (uploaded as its clouds were first drawn), it now takes one of each, uploaded at once: Low
+ * draws 4 fewer calls at every outside view (1 fewer at the interior) with 3 fewer textures (13
+ * of its 17 at the paddies), and its programs stay 30. Medium and up draw the altocumulus and
+ * cirrus too, all three layers' textures live wherever the camera looks: 2 fewer calls at every
+ * outside view (183 at Medium's station, under its 186) and 1 more at the interior, and
+ * {@link CLOUD_LAYERS_TEXTURES} (1 fewer texture outside, 1 more at the interior, where the
+ * cumulus's few shapes in view had uploaded only theirs). Their programs are unchanged (43).
+ * Counted at 640×360 (04d0ff8 merged), textures at paddies, village, station, coast, portal and
+ * interior: Medium 26, 28, 28, 26, 26 and 26; High and Ultra 28, 30, 30, 28, 28 and 28. So
+ * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
+ * there), still below High's 2.5×, which holds High's 28 (30).
+ *
  * Bloom (#58, Medium and up) and the sun shafts (#58, High and up) draw no scene either: bloom
  * adds {@link bloomAdds} (its levels' downsamples and upsamples, two programs, a target and
  * texture per level) and the shafts {@link SHAFTS_ADDS} (their mask and blur), at every view the
  * sun is within reach of (all but the interior close-up, which looks down, 44° from the sun:
  * there the shafts draw nothing, though their two targets stay allocated and their programs
- * compiled). Measured at 640×360 (main 04d0ff8, with #51's maps, then this branch; paddies,
- * village, station, coast, portal, interior):
- * - Medium (4 levels: 6 calls, 2 programs, 4 textures, 4 targets): 84, 125, 191, 87, 94 and 77
- *   calls; 45 programs; 31, 33, 33, 31, 31 and 29 textures; 8 targets;
- * - High (5 levels and the shafts: 10 calls, 4 programs, 7 textures, 7 targets): 96, 155, 247,
- *   98, 109 and 86 calls (the interior's without the shafts' 2); 47 programs; 36, 38, 38, 36, 36
- *   and 34 textures; 12 targets (10 at the interior);
- * - Ultra (6 levels and the shafts: 12 calls): 98, 157, 249, 100, 111 and 88 calls; 47
- *   programs; 37, 39, 39, 37, 37 and 35 textures; 13 targets (11 at the interior).
- * So calls: Medium 1.42× → 1.46× (the station's 191, at its floor exactly) and High 1.85× →
- * 1.89× (the station's 247, at its floor exactly; PLAN §6 changed with both); Ultra's 2× holds
- * (262). Programs: Medium 1.75× → 1.8× (45) and High 1.8× → 1.88× (47), each at its floor;
- * Ultra's 2× holds (50). Textures: the interior has the fewest of the baseline's (12), so it is
- * the tightest: Medium 2.1× → 2.42× (29) and High 2.5× → 2.84× (34), each at its floor; Ultra's
- * 3× holds (36 for 35). Render targets: one per level and two for the shafts, as above.
+ * compiled). Measured at 640×360 (main e70a17e, with #51's maps and #60's cloud layers, then
+ * this branch; paddies, village, station, coast, portal, interior):
+ * - Medium (4 levels: 6 calls, 2 programs, 4 textures, 4 targets): 82, 123, 189, 85, 92 and 78
+ *   calls; 45 programs; 30, 32, 32, 30, 30 and 30 textures; 8 targets;
+ * - High (5 levels and the shafts: 10 calls, 4 programs, 7 textures, 7 targets): 94, 153, 245,
+ *   96, 107 and 87 calls (the interior's without the shafts' 2); 47 programs; 35, 37, 37, 35, 35
+ *   and 35 textures; 12 targets (10 at the interior);
+ * - Ultra (6 levels and the shafts: 12 calls): 96, 155, 247, 98, 109 and 89 calls; 47
+ *   programs; 36, 38, 38, 36, 36 and 36 textures; 13 targets (11 at the interior).
+ * So calls: Medium 1.42× → 1.45× (the station's 189, at its floor exactly) and High 1.85× →
+ * 1.88× (the station's 245; 1.87× would allow 244; PLAN §6 changed with both); Ultra's 2×
+ * holds (262). Programs: Medium 1.75× → 1.8× (45) and High 1.8× → 1.88× (47), each at its
+ * floor; Ultra's 2× holds (50). Textures: the interior has the fewest of the baseline's (12),
+ * so it is the tightest: Medium 2.2× → 2.5× (30) and High 2.5× → 2.92× (35), each at its floor;
+ * Ultra's 3× holds (36, at its floor). Render targets: one per level and two for the shafts,
+ * as above.
  *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
@@ -267,8 +283,8 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.46, triangles: 2.3, programs: 1.8, textures: 2.42, renderTargets: 9 },
-  high: { calls: 1.89, triangles: 3.55, programs: 1.88, textures: 2.84, renderTargets: 13 },
+  medium: { calls: 1.45, triangles: 2.3, programs: 1.8, textures: 2.5, renderTargets: 9 },
+  high: { calls: 1.88, triangles: 3.55, programs: 1.88, textures: 2.92, renderTargets: 13 },
   ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 14 },
 };
 
@@ -375,6 +391,20 @@ export const MEDIUM_BEFORE_MAPS: Readonly<Record<ReferenceViewName, Pick<RenderM
   coast: { programs: 40, textures: 25 },
   portal: { programs: 40, textures: 25 },
   interior: { programs: 40, textures: 23 },
+};
+
+/**
+ * The textures the lit cloud layers (#60) change on Medium and up, against main with the maps
+ * (04d0ff8): one array texture per layer, all three live at every view, where the cumulus had a
+ * texture per shape, uploaded as its clouds were first drawn (4 outside, 2 at the interior).
+ */
+export const CLOUD_LAYERS_TEXTURES: Readonly<Record<ReferenceViewName, number>> = {
+  paddies: -1,
+  village: -1,
+  station: -1,
+  coast: -1,
+  portal: -1,
+  interior: 1,
 };
 
 /**

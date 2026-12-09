@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BUDGET_FACTORS,
   CI_TREND_REFERENCE,
+  CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GTAO_ADDS,
@@ -105,14 +106,14 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.89×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.88×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.89);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.88);
     }
     expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.89);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.88);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -164,21 +165,23 @@ describe('render budgets', () => {
     expect(SHAFTS_ADDS).toEqual({ calls: 2, triangles: 2, programs: 2, textures: 2, renderTargets: 2 });
   });
 
-  it('fit #51’s baked maps and #58’s bloom on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps, #60’s cloud layers and #58’s bloom on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
+    const programs = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs;
+    const textures = (view: ReferenceViewName): number =>
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures;
     for (const view of NAMES) {
-      const before = MEDIUM_BEFORE_MAPS[view];
       const budget = RENDER_BUDGETS.medium[view];
-      expect(before.programs + MAPS_ADDS.programs + bloom.programs, view).toBeLessThanOrEqual(budget.programs);
-      expect(before.textures + MAPS_ADDS.textures + bloom.textures, view).toBeLessThanOrEqual(budget.textures);
+      expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
+      expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
     }
-    // Raised just so far: 0.05 less of either would not hold the maps and bloom somewhere.
+    // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
-    const fits = (programs: number, textures: number): boolean =>
+    const fits = (programFactor: number, textureFactor: number): boolean =>
       NAMES.every(
         (view) =>
-          MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs <= Math.floor(base[view].programs * programs) &&
-          MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + bloom.textures <= Math.floor(base[view].textures * textures),
+          programs(view) <= Math.floor(base[view].programs * programFactor) &&
+          textures(view) <= Math.floor(base[view].textures * textureFactor),
       );
     expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
     expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);

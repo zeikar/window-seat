@@ -55,11 +55,14 @@ export interface Palette {
   /** Scales the sun's specular highlight (GGX) on every surface: 1 is physical. */
   readonly specularIntensity: number;
 
-  // Clouds (they shade through the same ramp).
+  // Clouds (#60): art tints over their light, which the atmosphere sets (render/Sky.ts).
+  /** Tints the sunlight on faces turned to the sun. */
   readonly cloudLit: number;
+  /** Tints the sunlight in the terminator, and the light scattered through to the shadow side. */
   readonly cloudMid: number;
+  /** The hue of the sky's light and the ground's bounce on the shadow side and underside (their brightness is the atmosphere's). */
   readonly cloudShadow: number;
-  /** The bright backlit edge of clouds near the sun. */
+  /** Tints the silver lining: sunlight scattered forwards through thin edges near the sun. */
   readonly cloudRim: number;
 
   // Light (#46): scales the linear image before tone mapping.
