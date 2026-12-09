@@ -11,11 +11,13 @@ import {
   PRE_EPIC_BASELINE,
   RENDER_BUDGETS,
   REFERENCE_SEED,
+  SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
   type ReferenceViewName,
 } from '../e2e/budgets';
 import { QUALITY_PRESETS } from './config';
+import { surfaceDefineCombinations } from './materials';
 import { QUALITY_PRESET_NAMES } from './render/quality';
 import { biomeWeights } from './world/biomes';
 import { nextFeature, nextStop } from './world/line';
@@ -129,6 +131,18 @@ describe('render budgets', () => {
       expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'hdr' ? 1 : 0);
     }
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
+  });
+
+  it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
+    expect(SURFACE_PROGRAMS.combinations).toBe(surfaceDefineCombinations());
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const added = SURFACE_PROGRAMS.after[preset] - SURFACE_PROGRAMS.before[preset];
+      expect(added, preset).toBeGreaterThanOrEqual(0);
+      expect(added, preset).toBeLessThanOrEqual(SURFACE_PROGRAMS.combinations);
+      for (const view of NAMES) expect(SURFACE_PROGRAMS.after[preset], `${preset} ${view}`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].programs);
+    }
+    // Before #50, the programs were the pre-epic baseline's on Low (its path then).
+    expect(SURFACE_PROGRAMS.before.low).toBe(PRE_EPIC_BASELINE.counts.paddies.programs);
   });
 
   it('report each count over its budget, and nothing when every count is within it', () => {

@@ -1,0 +1,368 @@
+// Physical parameters per surface (PLAN §6, "Material parameters live only in src/materials.ts").
+//
+// One row per surface: how rough and how metallic it is, its reflectance, how strongly a normal
+// map bends it, its sun-side rim, how soft its ramp's band edges are, whether its highlight is
+// stepped and whether it carries hull outlines, and which palette colour is its albedo. The
+// surface material (render/surface.ts) takes a row's key, never numbers, so these values live
+// here alone (a unit test guards it). Colours stay in palette.ts: a row names its albedo by its
+// key there, `TABLE.key` or `TABLE.key.index` (`ALBEDO.concrete.1`), or `NEUTRAL_ALBEDO` for a
+// surface whose baked texture carries its colours.
+
+import * as palette from './palette';
+
+/** The palette's surface-colour tables, which a row's albedo can come from. */
+export const PALETTE_TABLES = ['ALBEDO', 'CARRIAGE', 'CROSSING', 'FOREST', 'STATION', 'TUNNEL', 'VILLAGE', 'WATERSIDE'] as const;
+export type PaletteTable = (typeof PALETTE_TABLES)[number];
+
+/** A palette colour by its key: `NEUTRAL_ALBEDO`, `TABLE.key` or `TABLE.key.index`. */
+export type PaletteColorKey = 'NEUTRAL_ALBEDO' | `${PaletteTable}.${string}`;
+
+export interface SurfaceParams {
+  /**
+   * The albedo when the call site gives no colour of its own: a palette key. `NEUTRAL_ALBEDO`
+   * for a surface whose baked texture is its colour.
+   */
+  readonly albedo: PaletteColorKey;
+  /** Perceptual roughness, 0 (mirror) to 1; GGX's α is its square. */
+  readonly roughness: number;
+  /** 0 for a dielectric, 1 for a bare metal (whose albedo is its specular colour). */
+  readonly metalness: number;
+  /**
+   * A dielectric's reflectance at normal incidence (0.04 for most; water 0.02). Under 0.02 it
+   * also dims the grazing sheen (Fresnel's f90 = 50 × f0, as in Filament): read as
+   * micro-shadowing, for grass, foliage and cloth, whose blades and pile hide their own sheen.
+   */
+  readonly f0: number;
+  /**
+   * How strongly a normal map tilts the surface (#51 bakes the maps, slopes up to 1): the
+   * tangent-plane slope is scaled by this, so the tilt is at most `atan(normalStrength)`.
+   */
+  readonly normalStrength: number;
+  /** The sun-side rim's strength, 0–1, times the palette's `rimIntensity`. */
+  readonly rim: number;
+  /**
+   * Half-width of the ramp's band edges in `N·L` (0 for edges about two pixels wide, as the
+   * Phase 1 toon had). Wider is softer.
+   */
+  readonly rampSoftness: number;
+  /** A hard-edged anime highlight in place of the smooth GGX lobe (a shader variant). */
+  readonly steppedHighlight: boolean;
+  /** Whether its objects carry inverted-hull outlines (PLAN §6: never terrain or foliage). */
+  readonly outline: boolean;
+}
+
+/**
+ * The stepped highlight (`steppedHighlight`): where the sun's GGX lobe (× π, the ramp's units)
+ * passes `at`, the highlight is a flat `level` × the Fresnel colour × the sun; below it, none.
+ * `edge` is its least antialiasing half-width, in the lobe's units.
+ */
+export const STEPPED_HIGHLIGHT = { at: 1, edge: 0.05, level: 1.5 } as const;
+
+/** Most surfaces' band edges: soft, but well clear of the interior's flat faces (Carriage). */
+const SOFT = 0.03;
+
+/**
+ * The ground's: its flat `N·L` (about 0.21 under the 12° sun) sits about 0.06 above the mid
+ * band's edge (PLAN §6, "The sun"), so its softness and its normal maps' tilt together stay
+ * well inside that gap, and the paddies never break into band noise (materials.test.ts).
+ */
+const GROUND_SOFTNESS = 0.015;
+const GROUND_NORMAL_STRENGTH = 0.03;
+
+export const SURFACES = {
+  /** Utility poles, platforms, the sea wall, bridge piers and tunnel portals. */
+  concrete: {
+    albedo: 'ALBEDO.concrete.1',
+    roughness: 0.9,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.5,
+    rim: 0.5,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** Bare wood over the baked grain: the fence and the bench. */
+  wood: {
+    albedo: 'NEUTRAL_ALBEDO',
+    roughness: 0.8,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.5,
+    rim: 0.5,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** Painted wood: a station's rafters and beam. */
+  paintedWood: {
+    albedo: 'STATION.rafter',
+    roughness: 0.7,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.3,
+    rim: 0.5,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /**
+   * The village atlas (render/bake.ts): kawara roofs over plastered walls, wooden boards and
+   * windows, and the vending machines, in one material. Fired-clay tiles have a soft sheen.
+   */
+  kawara: {
+    albedo: 'NEUTRAL_ALBEDO',
+    roughness: 0.6,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.6,
+    rim: 0.5,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** Plastered walls (the atlas's walls, once #51's ORM maps tell them apart). */
+  plaster: {
+    albedo: 'VILLAGE.plaster.1',
+    roughness: 0.95,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.3,
+    rim: 0.4,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** Crossing roads. */
+  asphalt: {
+    albedo: 'CROSSING.asphalt',
+    roughness: 0.95,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: GROUND_NORMAL_STRENGTH,
+    rim: 0,
+    rampSoftness: GROUND_SOFTNESS,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** The white lines painted on a road. */
+  roadPaint: {
+    albedo: 'CROSSING.roadLine',
+    roughness: 0.8,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: GROUND_NORMAL_STRENGTH,
+    rim: 0,
+    rampSoftness: GROUND_SOFTNESS,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /**
+   * Brushed stainless: the carriage's grab poles, luggage rack and kick plate. Mostly metal,
+   * with a hard-edged anime highlight.
+   */
+  stainless: {
+    albedo: 'CARRIAGE.stainless',
+    roughness: 0.35,
+    metalness: 0.45,
+    f0: 0.04,
+    normalStrength: 0.3,
+    rim: 0.3,
+    rampSoftness: SOFT,
+    steppedHighlight: true,
+    outline: true,
+  },
+  /**
+   * Painted steel: station roofs, pillars, frames and railings, bridge girders, crossing
+   * signals and vending machine cabinets.
+   */
+  paintedMetal: {
+    albedo: 'STATION.roof',
+    roughness: 0.55,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.2,
+    rim: 0.6,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** A crossing's unlit signal lens: smooth glass. */
+  signalLens: {
+    albedo: 'CROSSING.lampUnlit',
+    roughness: 0.3,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0,
+    rim: 0,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /**
+   * A lit lens, shaded by its own light straight down its axis: fully rough, so no highlight
+   * sits on its face and it shows its own red.
+   */
+  litLens: {
+    albedo: 'CROSSING.lampLit',
+    roughness: 1,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0,
+    rim: 0,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** The carriage's seat moquette: a deep pile, with no highlight to speak of. */
+  moquette: {
+    albedo: 'CARRIAGE.seat',
+    roughness: 1,
+    metalness: 0,
+    f0: 0.01,
+    normalStrength: 0.5,
+    rim: 0.2,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** The carriage's painted panels: the wall, the window frame, seams and trim. */
+  carriagePanel: {
+    albedo: 'CARRIAGE.wall',
+    roughness: 0.6,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.2,
+    rim: 0.2,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** Plastic: grab straps, a vending machine's face. */
+  plastic: {
+    albedo: 'CARRIAGE.strap',
+    roughness: 0.45,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.1,
+    rim: 0.3,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** Printed paper behind a sheen of varnish or film: ad posters and station name boards. */
+  paper: {
+    albedo: 'CARRIAGE.poster',
+    roughness: 0.7,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0,
+    rim: 0.2,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** Window glass (render/Carriage.ts and the tunnel glass shade it themselves, for now). */
+  glass: {
+    albedo: 'CARRIAGE.glass',
+    roughness: 0.05,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0,
+    rim: 0,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** Grass over the baked texture: the embankment, the plain, the yards and the forest floor. */
+  grass: {
+    albedo: 'ALBEDO.fieldTint.1',
+    roughness: 1,
+    metalness: 0,
+    f0: 0.008,
+    normalStrength: GROUND_NORMAL_STRENGTH,
+    rim: 0,
+    rampSoftness: GROUND_SOFTNESS,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** The forest atlas: cedar and broadleaf crowns, and their trunks. */
+  foliage: {
+    albedo: 'NEUTRAL_ALBEDO',
+    roughness: 0.85,
+    metalness: 0,
+    f0: 0.015,
+    normalStrength: 0.6,
+    rim: 0.6,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** Open water: the paddies, rivers and the sea (their own materials, for now). */
+  water: {
+    albedo: 'WATERSIDE.riverWater',
+    roughness: 0.08,
+    metalness: 0,
+    f0: 0.02,
+    normalStrength: 0.4,
+    rim: 0,
+    rampSoftness: GROUND_SOFTNESS,
+    steppedHighlight: false,
+    outline: false,
+  },
+  /** Overhead wires: thin dark cable that catches a glint of the sun. */
+  wire: {
+    albedo: 'ALBEDO.wire.0',
+    roughness: 0.45,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0,
+    rim: 0.3,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
+} as const satisfies Record<string, SurfaceParams>;
+
+export type SurfaceKey = keyof typeof SURFACES;
+
+/** The surface keys, in table order. */
+export const SURFACE_KEYS = Object.keys(SURFACES) as SurfaceKey[];
+
+/** The palette colour (sRGB `0xRRGGBB`) a key names, or undefined when it names none. */
+export function paletteColor(key: string): number | undefined {
+  if (key === 'NEUTRAL_ALBEDO') return palette.NEUTRAL_ALBEDO;
+  const [table, name, index, ...rest] = key.split('.');
+  if (!table || !name || rest.length > 0 || !(PALETTE_TABLES as readonly string[]).includes(table)) return undefined;
+  const entry = (palette as unknown as Record<string, unknown>)[table];
+  if (typeof entry !== 'object' || entry === null || !Object.hasOwn(entry, name)) return undefined;
+  let value: unknown = (entry as Record<string, unknown>)[name];
+  if (index !== undefined) {
+    if (!Array.isArray(value) || !/^\d+$/.test(index)) return undefined;
+    value = value[Number(index)];
+  }
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 2 ** 24 ? value : undefined;
+}
+
+/** A surface's default albedo (sRGB `0xRRGGBB`): its row's palette colour. */
+export function surfaceAlbedo(surface: SurfaceKey): number {
+  const color = paletteColor(SURFACES[surface].albedo);
+  if (color === undefined) throw new Error(`surface ${surface}: no palette colour ${SURFACES[surface].albedo}`);
+  return color;
+}
+
+/**
+ * The shader defines a row adds to the surface material, beyond the preset's and the
+ * material's own (a map, vertex tints): each distinct set is a program variant of its own.
+ */
+export function surfaceDefines(surface: SurfaceKey): Record<string, string> {
+  return SURFACES[surface].steppedHighlight ? { SURFACE_STEPPED_HIGHLIGHT: '' } : {};
+}
+
+/**
+ * The distinct sets of row defines across the table, the default (none) among them: the
+ * surface family's program variants per output it draws to (e2e/budgets.ts, SURFACE_PROGRAMS).
+ */
+export function surfaceDefineCombinations(): number {
+  return new Set(SURFACE_KEYS.map((key) => JSON.stringify(Object.keys(surfaceDefines(key)).sort()))).size;
+}

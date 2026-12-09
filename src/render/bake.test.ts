@@ -33,7 +33,7 @@ import {
   type Raster,
 } from './bake';
 import { Sky } from './Sky';
-import { createLook, createToonMaterial } from './toon';
+import { createLook, createSurfaceMaterial } from './surface';
 
 const texel = (r: Raster, x: number, y: number, c = 0): number => r.data[(y * r.width + x) * 4 + c] ?? 0;
 
@@ -254,8 +254,8 @@ describe('baked textures', () => {
 
     // Materials share the same texture objects.
     const look = createLook(GOLDEN_HOUR);
-    const field = createToonMaterial(look, { map: getBakedTextures().grass });
-    const bank = createToonMaterial(look, { map: getBakedTextures().grass });
+    const field = createSurfaceMaterial(look, 'grass', { map: getBakedTextures().grass });
+    const bank = createSurfaceMaterial(look, 'grass', { map: getBakedTextures().grass });
     expect(field.uniforms.uMap!.value).toBe(textures.grass);
     expect(bank.uniforms.uMap!.value).toBe(textures.grass);
 

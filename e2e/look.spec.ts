@@ -78,14 +78,14 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     }
   }
 
-  // The surface material on the GPU: a sphere side-on to the sun shades warm on its lit side and
-  // blue-violet (not grey, not black) on its shadow side. Where the sun's mirror highlight falls
-  // it is in the lit band, warm as the lit side (the material has no specular term yet; the
-  // surface material of #50 makes it the brightest sample).
+  // The surface material on the GPU (render/surface.ts): a smooth plastic sphere side-on to the
+  // sun shades warm on its lit side and blue-violet (not grey, not black) on its shadow side,
+  // and where the sun's mirror highlight falls, the GGX specular makes it the brightest of the
+  // three, warm with the sun's colour.
   const probe = await page.evaluate(() => window.__windowSeat!.probeSurface());
-  const [lr, , lb] = probe.lit;
+  const [lr, lg, lb] = probe.lit;
   const [sr, , sb] = probe.shadow;
-  const [hr, , hb] = probe.specular;
+  const [hr, hg, hb] = probe.specular;
   for (const sample of [probe.lit, probe.shadow, probe.specular]) {
     expect(sample, `the probe drew the sphere: ${JSON.stringify(probe)}`).not.toEqual(probe.background);
   }
@@ -93,7 +93,11 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   expect(Math.max(sr, sb), JSON.stringify(probe)).toBeGreaterThan(8);
   expect(lr + lb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
   expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((hb / Math.max(hr, 1)) * 1.3);
-  expect(hr + hb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
+  // Both samples are in the lit band, so the difference is the highlight: clearly brighter, in
+  // the channels the lit band leaves room in (red saturates first under the warm sun).
+  expect(hg + hb, JSON.stringify(probe)).toBeGreaterThan(lg + lb + 40);
+  expect(hr, JSON.stringify(probe)).toBeGreaterThanOrEqual(lr);
+  expect(hr, JSON.stringify(probe)).toBeGreaterThan(hb);
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
   const screenshot = await page.screenshot({

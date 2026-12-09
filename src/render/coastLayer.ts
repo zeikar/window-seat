@@ -16,7 +16,7 @@ import { seaWallPieces, shoreLateral, type SeaWall, type ShoreSample } from '../
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { MAX_CROSSINGS } from './crossings';
-import { createOutline, createOutlineMaterial, createToonMaterial } from './toon';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
 import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_SAND, SURFACE_WATER } from './watersideMaterial';
 
 /*
@@ -287,7 +287,7 @@ export const coastLayer: LayerKind<ChunkDescription> = {
   name: 'coast',
   setup(context): LayerFactory<ChunkDescription> {
     const water = seaMaterial(context);
-    const concrete = createToonMaterial(context.look, { color: ALBEDO.concrete[2] });
+    const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2] });
     const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2]);
     return {
       create: () => new CoastMiddleLayer(water, concrete, outline),

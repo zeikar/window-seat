@@ -21,7 +21,7 @@ import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import type { RideState, StopTarget } from './sim/Ride';
-import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './render/surface';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 import type { TunnelView } from './render/tunnelGlass';
@@ -90,11 +90,12 @@ export interface DebugHandle {
   /** Like {@link readPixel}, for many points from one drawn frame. */
   readPixels(points: readonly (readonly [number, number])[]): Pixel[];
   /**
-   * Render a lit, outlined sphere of the world's surface material (plus an instanced, outlined
-   * box, so every shader variant compiles) off screen, side-on to the sun, and read back texels
-   * as linear bytes: `lit` on its sunlit side and `shadow` on its shadow side (N·L about ±0.6),
-   * `specular` where the sun's mirror highlight falls (the normal halfway between the sun and
-   * the eye), and a corner of the background.
+   * Render a lit, outlined sphere of the surface material, smooth plastic (plus an instanced,
+   * textured, outlined box, so those variants compile too) off screen, side-on to the sun, in the
+   * preset's surface defines, and read back texels as linear bytes: `lit` on its sunlit side
+   * and `shadow` on its shadow side (N·L about ±0.6), `specular` where the sun's mirror
+   * highlight falls (the normal halfway between the sun and the eye), and a corner of the
+   * background.
    */
   probeSurface(): SurfaceProbe;
   /**
@@ -553,12 +554,14 @@ function trackFrameTargets(renderer: WebGLRenderer): ReadonlySet<object> {
 function probeSurface(engine: Engine, look: Look, textures: BakedTextures): SurfaceProbe {
   const size = 64;
   const scene = new Scene();
-  const sphere = new Mesh(
-    new SphereGeometry(1, 64, 32),
-    createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
-  );
+  // A smooth plastic in its own flat colour, so the sun's highlight stands out of the lit band.
+  const sphere = new Mesh(new SphereGeometry(1, 64, 32), createSurfaceMaterial(look, 'plastic'));
   const outlineMaterial = createOutlineMaterial(look, ALBEDO.woodGrain[3]);
-  const boxes = new InstancedMesh(new BoxGeometry(0.2, 0.2, 0.2), createToonMaterial(look), 2);
+  const boxes = new InstancedMesh(
+    new BoxGeometry(0.2, 0.2, 0.2),
+    createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
+    2,
+  );
   const behind = new Group();
   behind.position.set(0, 0, -4);
   behind.add(boxes, createOutline(boxes, outlineMaterial));

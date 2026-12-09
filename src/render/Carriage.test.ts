@@ -29,7 +29,7 @@ import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
 import { getBakedTextures, POSTER_COUNT } from './bake';
 import { BENCH, Carriage, lookAtInterior, POLES, STRAPS, strapX, WINDOW } from './Carriage';
-import { createLook, rampLevel, shadeToon } from './toon';
+import { createLook, rampLevel, shadeDiffuse } from './surface';
 
 const look = createLook(GOLDEN_HOUR);
 const textures = getBakedTextures();
@@ -271,7 +271,7 @@ describe('Carriage', () => {
     expect(CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL - STRAPS.railOut).toBeGreaterThan(1.5);
   });
 
-  it('is drawn with a handful of meshes, the toon material and palette colours, lit by its own light', () => {
+  it('is drawn with a handful of meshes, the surface material and palette colours, lit by its own light', () => {
     const { carriage } = setup();
     const meshes: Mesh[] = [];
     carriage.object.traverse((o) => {
@@ -280,9 +280,9 @@ describe('Carriage', () => {
     // Few draw calls: the static geometry is merged by material.
     expect(meshes.length).toBeLessThanOrEqual(9);
     const material = (mesh: Mesh): ShaderMaterial => mesh.material as ShaderMaterial;
-    const toon = [carriage.panels, carriage.seat, carriage.stainless, carriage.posters, carriage.straps];
-    for (const mesh of toon) {
-      expect(material(mesh).name, mesh.name).toBe('toon');
+    const surfaces = [carriage.panels, carriage.seat, carriage.stainless, carriage.posters, carriage.straps];
+    for (const mesh of surfaces) {
+      expect(material(mesh).name, mesh.name).toBe('surface');
       expect(material(mesh).uniforms.uSunDir!.value).toBe(carriage.light);
       expect(material(mesh).uniforms.uRamp).toBe(look.uniforms.uRamp);
       // The interior's light colours, not the sun's.
@@ -342,7 +342,8 @@ describe('Carriage', () => {
       }
     }
     // The lit wall reads off-white or cream: bright, near neutral, a touch warm, never pink.
-    const shade = (hex: number, nDotL: number) => shadeToon(look, new Color(hex), nDotL, new Color(), carriage.lightColors);
+    const shade = (hex: number, nDotL: number, surface: 'carriagePanel' | 'moquette' = 'carriagePanel') =>
+      shadeDiffuse(look, surface, new Color(hex), nDotL, new Color(), carriage.lightColors);
     const lit = shade(CARRIAGE.wall, wall).convertLinearToSRGB();
     expect(lit.r).toBeGreaterThan(0.85);
     expect(lit.r - lit.b).toBeLessThan(0.12);
@@ -351,7 +352,7 @@ describe('Carriage', () => {
     // The moquette's shadow band is clearly darker than its lit band, not just bluer.
     const luma = (c: Color) => 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
     const seatBase = 0x2c4292; // a mid moquette texel over the neutral seat colour
-    expect(luma(shade(seatBase, 0.05))).toBeLessThan(luma(shade(seatBase, 0.8)) * 0.7);
+    expect(luma(shade(seatBase, 0.05, 'moquette'))).toBeLessThan(luma(shade(seatBase, 0.8, 'moquette')) * 0.7);
     expect(luma(shade(CARRIAGE.wall, 0.05))).toBeLessThan(luma(lit) * 0.8);
   });
 
