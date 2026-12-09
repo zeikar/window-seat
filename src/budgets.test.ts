@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BUDGET_FACTORS,
   CI_TREND_REFERENCE,
+  CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GTAO_ADDS,
@@ -147,20 +148,20 @@ describe('render budgets', () => {
     }
   });
 
-  it('fit #51’s baked maps on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps and #60’s cloud layers on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    const textures = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view];
     for (const view of NAMES) {
-      const before = MEDIUM_BEFORE_MAPS[view];
       const budget = RENDER_BUDGETS.medium[view];
-      expect(before.programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
-      expect(before.textures + MAPS_ADDS.textures, view).toBeLessThanOrEqual(budget.textures);
+      expect(MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
     }
-    // Raised just so far: 0.05 less of either would not hold the maps somewhere.
+    // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
-    const fits = (programs: number, textures: number): boolean =>
+    const fits = (programs: number, textureFactor: number): boolean =>
       NAMES.every(
         (view) =>
           MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs <= Math.floor(base[view].programs * programs) &&
-          MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures <= Math.floor(base[view].textures * textures),
+          textures(view) <= Math.floor(base[view].textures * textureFactor),
       );
     expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
     expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
