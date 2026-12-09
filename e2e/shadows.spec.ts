@@ -5,7 +5,7 @@ import { GOLDEN_HOUR } from '../src/palette';
 import { sunDirection } from '../src/render/toon';
 import { generateChunk } from '../src/world/generate';
 import type { House } from '../src/world/villages';
-import { REFERENCE_VIEWS } from './budgets';
+import { REFERENCE_SEED, REFERENCE_VIEWS } from './budgets';
 import { openView, SMALL_VIEWPORT, watchProblems } from './views';
 
 // The sun's cast shadows (#55) at Medium, frozen in the village reference view, found through
@@ -38,7 +38,7 @@ function villageHouses(): { distance: number; houses: (House & { at: number })[]
   const distance = REFERENCE_VIEWS.village.freeze;
   const houses: (House & { at: number })[] = [];
   for (let k = Math.floor((distance - MIDDLE_BAND_MAX) / CHUNK_LENGTH); k * CHUNK_LENGTH < distance + MIDDLE_BAND_MAX; k++) {
-    const chunk = generateChunk(7, k);
+    const chunk = generateChunk(REFERENCE_SEED, k);
     for (const h of chunk.middle.houses) houses.push({ ...h, at: chunk.start + h.x });
   }
   return { distance, houses: houses.sort((a, b) => a.lateral - b.lateral) };
