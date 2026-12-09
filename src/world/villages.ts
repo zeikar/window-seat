@@ -1,5 +1,4 @@
 import {
-  CHUNK_LENGTH,
   FIELD_INNER_JITTER,
   FIELD_JITTER,
   FIELD_LENGTH,
@@ -15,13 +14,13 @@ import {
   HOUSE_TYPE_ODDS,
   LOT_MARGIN_M,
   TREE_SHAPES,
-  VENDING_AT_CROSSING_MAX,
-  VENDING_DEPTH_M,
-  VENDING_FRONT_M,
-  VENDING_GROUP_MAX,
-  VENDING_HEIGHT_M,
-  VENDING_SHARE,
-  VENDING_WIDTH_M,
+  VILLAGE_VENDING_AT_CROSSING_MAX,
+  VILLAGE_VENDING_DEPTH_M,
+  VILLAGE_VENDING_FRONT_M,
+  VILLAGE_VENDING_GROUP_MAX,
+  VILLAGE_VENDING_HEIGHT_M,
+  VILLAGE_VENDING_SHARE,
+  VILLAGE_VENDING_WIDTH_M,
   STATION_YARD_LATERAL_M,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
@@ -29,8 +28,8 @@ import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights, type Biome } from './biomes';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
-import { fieldBoundary, fieldCover } from './generate';
-import { CROSSING_HALF_EXTENT, featuresIn, type LineFeature } from './line';
+import { fieldBoundary, fieldCover } from './fields';
+import { featuresIn, type LineFeature } from './line';
 
 /*
  * Villages: houses, vending machines and garden trees on the middle band's village fields.
@@ -61,8 +60,8 @@ export const HOUSE_TYPES = ['hipped', 'gabled', 'storehouse'] as const;
 export type HouseType = (typeof HOUSE_TYPES)[number];
 
 /** Vending machine colour schemes (fictional, no brand). */
-export const VENDING_KINDS = ['pale', 'deep'] as const;
-export type VendingKind = (typeof VENDING_KINDS)[number];
+export const VILLAGE_VENDING_KINDS = ['pale', 'deep'] as const;
+export type VendingKind = (typeof VILLAGE_VENDING_KINDS)[number];
 
 export interface House {
   type: HouseType;
@@ -136,21 +135,15 @@ export function lotsAcross(row: number): number {
 
 
 /**
- * Most lots whose centre a chunk can hold: lots are disjoint and at least HOUSE_LOT_M long. A
- * function (hoisted), so world/forests.ts can use it whichever module loads first.
+ * Pool sizes: the most houses of one type, and vending machines of one scheme, a slot draws per
+ * chunk. The hard bounds (every lot a house of one type: 84; three machines in front of each)
+ * are far above what the shares and odds produce (at most 29 houses of a type and 24 machines
+ * of a scheme over 250 seeds × 600 chunks), so the pools are sized from those with headroom;
+ * world/villages.test.ts checks a sample of chunks stays within 80% of them. A chunk beyond a
+ * pool would drop its extra instances, not fail.
  */
-export function maxLotsPerChunk(): number {
-  let across = 0;
-  for (let row = 0; row < GROUND_ROW_EDGES.length - 1; row++) across += lotsAcross(row);
-  return across * (Math.floor(CHUNK_LENGTH / HOUSE_LOT_M) + 2);
-}
-export const MAX_LOTS_PER_CHUNK = maxLotsPerChunk();
-/** Most houses of one type a chunk can hold (every lot a house of that type). */
-export const MAX_HOUSES_PER_CHUNK = MAX_LOTS_PER_CHUNK;
-/** Most crossings that can meet a chunk: each is 2·CROSSING_HALF_EXTENT long, at least FEATURE_SPACING_M apart. */
-const MAX_CROSSINGS_PER_CHUNK = Math.floor((CHUNK_LENGTH + 2 * VILLAGE_FEATURE_CLEARANCE_M) / (2 * CROSSING_HALF_EXTENT)) + 2;
-/** Most vending machines of one kind a chunk can hold. */
-export const MAX_VENDING_PER_CHUNK = MAX_LOTS_PER_CHUNK * VENDING_GROUP_MAX + MAX_CROSSINGS_PER_CHUNK * VENDING_AT_CROSSING_MAX;
+export const MAX_HOUSES_PER_TYPE = 40;
+export const MAX_VILLAGE_VENDING_PER_KIND = 32;
 
 /** Furthest any village content reaches past its lot's field, along the line (m). */
 const FIELD_REACH = FIELD_LENGTH * (1 + 2 * FIELD_JITTER);
@@ -281,8 +274,8 @@ function fillLot(
     const sin = Math.abs(Math.sin(rotation));
     const halfX = cos * hx + sin * hz;
     const halfLateral = sin * hx + cos * hz;
-    const vending = r(SALT_VENDING) < VENDING_SHARE;
-    const front = vending ? VENDING_FRONT_M : 0;
+    const vending = r(SALT_VENDING) < VILLAGE_VENDING_SHARE;
+    const front = vending ? VILLAGE_VENDING_FRONT_M : 0;
     const xLo = x0 + halfX;
     const xHi = x1 - halfX;
     const lLo = l0 + front + halfLateral;
@@ -296,13 +289,13 @@ function fillLot(
     }
     if (!vending) return;
     // A row of machines in front of the house, facing the line, inside the lot.
-    const count = 1 + Math.floor(r(SALT_VENDING_COUNT) * VENDING_GROUP_MAX);
-    const kind = VENDING_KINDS[r(SALT_VENDING_KIND) < 0.5 ? 0 : 1] as VendingKind;
-    const width = count * VENDING_WIDTH_M;
-    const first = Math.min(Math.max(x - width / 2, x0 + 0.2), x1 - 0.2 - width) + VENDING_WIDTH_M / 2;
-    const at = l0 + 0.3 + VENDING_DEPTH_M / 2;
+    const count = 1 + Math.floor(r(SALT_VENDING_COUNT) * VILLAGE_VENDING_GROUP_MAX);
+    const kind = VILLAGE_VENDING_KINDS[r(SALT_VENDING_KIND) < 0.5 ? 0 : 1] as VendingKind;
+    const width = count * VILLAGE_VENDING_WIDTH_M;
+    const first = Math.min(Math.max(x - width / 2, x0 + 0.2), x1 - 0.2 - width) + VILLAGE_VENDING_WIDTH_M / 2;
+    const at = l0 + 0.3 + VILLAGE_VENDING_DEPTH_M / 2;
     for (let i = 0; i < count; i++) {
-      const mx = first + i * VENDING_WIDTH_M;
+      const mx = first + i * VILLAGE_VENDING_WIDTH_M;
       if (mx >= start && mx < end) out.vendingMachines.push({ kind, x: mx - start, lateral: at, rotation: 0 });
     }
     return;
@@ -328,23 +321,23 @@ function crossingVending(seed: number, features: readonly LineFeature[], start: 
   for (const f of features) {
     if (f.kind !== 'crossing') continue;
     const r = (k: number): number => hash01(seed, f.id, SALT_CROSSING_VENDING + k);
-    const count = Math.floor(r(0) * (VENDING_AT_CROSSING_MAX + 1));
+    const count = Math.floor(r(0) * (VILLAGE_VENDING_AT_CROSSING_MAX + 1));
     if (count === 0) continue;
     const after = r(1) < 0.5;
-    const kind = VENDING_KINDS[r(2) < 0.5 ? 0 : 1] as VendingKind;
-    const lateral = rowInner(0).lateral0 + 1 + VENDING_DEPTH_M / 2;
+    const kind = VILLAGE_VENDING_KINDS[r(2) < 0.5 ? 0 : 1] as VendingKind;
+    const lateral = rowInner(0).lateral0 + 1 + VILLAGE_VENDING_DEPTH_M / 2;
     // Just beyond the crossing's apron, by the road's edge, in a row along the line.
     const gap = 1;
-    const x0 = after ? f.end + gap : f.start - gap - count * VENDING_WIDTH_M;
-    const x1 = x0 + count * VENDING_WIDTH_M;
-    if (!clearOfFeatures(features, x0, x1, lateral - VENDING_DEPTH_M / 2, gap)) continue;
+    const x0 = after ? f.end + gap : f.start - gap - count * VILLAGE_VENDING_WIDTH_M;
+    const x1 = x0 + count * VILLAGE_VENDING_WIDTH_M;
+    if (!clearOfFeatures(features, x0, x1, lateral - VILLAGE_VENDING_DEPTH_M / 2, gap)) continue;
     const row = rowAt(lateral);
     // The whole row of machines stands on one village field.
     const field = fieldAt(seed, row, x0);
     if (fieldBoundary(seed, row, field + 1) < x1 || fieldCover(seed, row, field) !== 'village') continue;
     if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
     for (let i = 0; i < count; i++) {
-      const x = x0 + (i + 0.5) * VENDING_WIDTH_M;
+      const x = x0 + (i + 0.5) * VILLAGE_VENDING_WIDTH_M;
       if (x >= start && x < end) out.vendingMachines.push({ kind, x: x - start, lateral, rotation: 0 });
     }
   }
@@ -378,7 +371,7 @@ export const vendingFootprints: FootprintSource = (chunk, out) => {
       lateral0: m.lateral - halfLateral,
       lateral1: m.lateral + halfLateral,
       bottom: 0,
-      top: VENDING_HEIGHT_M,
+      top: VILLAGE_VENDING_HEIGHT_M,
     });
   }
 };
@@ -388,7 +381,7 @@ export function vendingExtent(rotation: number): { halfX: number; halfLateral: n
   const cos = Math.abs(Math.cos(rotation));
   const sin = Math.abs(Math.sin(rotation));
   return {
-    halfX: (cos * VENDING_WIDTH_M + sin * VENDING_DEPTH_M) / 2,
-    halfLateral: (sin * VENDING_WIDTH_M + cos * VENDING_DEPTH_M) / 2,
+    halfX: (cos * VILLAGE_VENDING_WIDTH_M + sin * VILLAGE_VENDING_DEPTH_M) / 2,
+    halfLateral: (sin * VILLAGE_VENDING_WIDTH_M + cos * VILLAGE_VENDING_DEPTH_M) / 2,
   };
 }

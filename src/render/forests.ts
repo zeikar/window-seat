@@ -2,7 +2,7 @@ import { BufferAttribute, type BufferGeometry, ConeGeometry, CylinderGeometry, G
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TREE_SHAPES } from '../config';
 import { FOREST } from '../palette';
-import { MAX_TREES_PER_CHUNK, TREE_KINDS, type TreeKind } from '../world/forests';
+import { MAX_TREES_PER_KIND, TREE_KINDS, type TreeKind } from '../world/forests';
 import type { ChunkDescription } from '../world/generate';
 import { kawaraBandV, type KawaraBand } from './bake';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
@@ -23,7 +23,19 @@ import { CoverGround, placeInstance, refreshInstances } from './villages';
  */
 
 /** The reference height each kind's geometry is built at (m); its crown is TREE_SHAPES' share of it. */
-export const TREE_REFERENCE_HEIGHT: Readonly<Record<TreeKind, number>> = { cedar: 14, broadleaf: 8 };
+export const TREE_REFERENCE_HEIGHT: Readonly<Record<TreeKind, number>> = { cedar: 14, broadleaf: 8, bush: 3 };
+
+/**
+ * Segments round and up a crown lump: coarse, as a forest frame holds hundreds of lumps and
+ * toon shading draws each as a few flat bands anyway (36 triangles a lump).
+ */
+const LUMP_SEGMENTS = 6;
+const LUMP_RINGS = 4;
+
+/** A crown lump of radius `r`, mapped onto the broadleaf band. */
+function lump(r: number): BufferGeometry {
+  return intoBand(new SphereGeometry(r, LUMP_SEGMENTS, LUMP_RINGS), 'broadleaf', 1);
+}
 
 /** Map a primitive's uvs into an atlas band (v across the band, u repeated `repeat` times). */
 function intoBand(g: BufferGeometry, band: KawaraBand, repeat: number): BufferGeometry {
@@ -56,6 +68,13 @@ export function treeGeometry(kind: TreeKind): BufferGeometry {
     upper.translate(0, h - upperHeight / 2, 0);
     return merged([trunk, lower, upper]);
   }
+  if (kind === 'bush') {
+    // A bush: one low lump, from just above the ground to the reference height.
+    const g = lump(1);
+    g.scale(crown, h * 0.47, crown);
+    g.translate(0, h * 0.53, 0);
+    return merged([g]);
+  }
   // A broadleaf tree: a short trunk under a rounded crown of lumps, low enough to hide most of it.
   const trunk = intoBand(new CylinderGeometry(0.16, 0.26, h * 0.4, 6, 1, true), 'bark', 1);
   trunk.translate(0, h * 0.2, 0);
@@ -67,7 +86,7 @@ export function treeGeometry(kind: TreeKind): BufferGeometry {
     [-0.1, 0.42, 0.45, 0.5],
   ];
   const parts = lumps.map(([x, y, z, r]) => {
-    const g = intoBand(new SphereGeometry(crown * r, 8, 6), 'broadleaf', 1);
+    const g = lump(crown * r);
     g.translate(crown * x, h * y, crown * z);
     return g;
   });
@@ -90,7 +109,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
         object.name = 'forests';
         const floor = new CoverGround(floorMaterial, 'forest');
         const trees = geometries.map((g, k) => {
-          const mesh = new InstancedMesh(g, material, MAX_TREES_PER_CHUNK);
+          const mesh = new InstancedMesh(g, material, MAX_TREES_PER_KIND);
           mesh.name = `trees-${TREE_KINDS[k]}`;
           return mesh;
         });
@@ -105,7 +124,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
               const k = TREE_KINDS.indexOf(t.kind);
               const mesh = trees[k];
               const n = counts[k] ?? 0;
-              if (!mesh || n >= MAX_TREES_PER_CHUNK) continue;
+              if (!mesh || n >= MAX_TREES_PER_KIND) continue;
               placeInstance(mesh, n, t.x, t.lateral, t.rotation, t.height / TREE_REFERENCE_HEIGHT[t.kind]);
               counts[k] = n + 1;
             }

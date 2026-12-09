@@ -4,11 +4,11 @@ import {
   GROUND_ROW_EDGES,
   HOUSE_SHAPES,
   STATION_YARD_LATERAL_M,
-  VENDING_HEIGHT_M,
+  VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { biomeWeights, emptyWeights, segmentStretches, stretchCore, type Biome } from './biomes';
-import { MAX_TREES_PER_CHUNK } from './forests';
+import { MAX_TREES_PER_KIND, TREE_KINDS } from './forests';
 import { gaugeIntrusion, type Footprint } from './gauge';
 import { chunkStart, fieldBoundary, fieldCover, generateChunk, type ChunkDescription } from './generate';
 import { featuresIn, nextFeature, type LineFeature } from './line';
@@ -16,11 +16,11 @@ import {
   generateVillage,
   houseFootprints,
   HOUSE_TYPES,
-  MAX_HOUSES_PER_CHUNK,
-  MAX_VENDING_PER_CHUNK,
+  MAX_HOUSES_PER_TYPE,
+  MAX_VILLAGE_VENDING_PER_KIND,
   vendingExtent,
   vendingFootprints,
-  VENDING_KINDS,
+  VILLAGE_VENDING_KINDS,
 } from './villages';
 import { treeFootprints } from './forests';
 
@@ -225,23 +225,35 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(20_000);
   });
 
-  it('hold no more than the pools allow in any chunk', () => {
-    const most = { houses: 0, vending: 0, trees: 0 };
-    for (const seed of SEEDS) {
-      for (let k = -10; k < 300; k++) {
-        const { houses, vendingMachines, trees } = generateChunk(seed, k).middle;
-        for (const t of HOUSE_TYPES) most.houses = Math.max(most.houses, houses.filter((h) => h.type === t).length);
-        for (const v of VENDING_KINDS) most.vending = Math.max(most.vending, vendingMachines.filter((m) => m.kind === v).length);
-        most.trees = Math.max(most.trees, trees.filter((t) => t.kind === 'cedar').length, trees.filter((t) => t.kind === 'broadleaf').length);
-        // Even every object of one kind fits its pool.
-        expect(houses.length).toBeLessThanOrEqual(MAX_HOUSES_PER_CHUNK);
-        expect(vendingMachines.length).toBeLessThanOrEqual(MAX_VENDING_PER_CHUNK);
-        expect(trees.length).toBeLessThanOrEqual(MAX_TREES_PER_CHUNK);
+  it('stay well within the pools, per house type, vending scheme and tree kind', () => {
+    // The pools are sized from measured maxima, not hard bounds (world/villages.ts,
+    // world/forests.ts): a sample of chunks must stay within 80% of each, so a change to the
+    // shares or the odds that would come near a pool fails here first.
+    const most: Record<string, number> = {};
+    const count = (prefix: string, kinds: readonly string[]): void => {
+      const here = new Map<string, number>();
+      for (const k of kinds) here.set(k, (here.get(k) ?? 0) + 1);
+      for (const [k, n] of here) most[prefix + k] = Math.max(most[prefix + k] ?? 0, n);
+    };
+    for (let seed = 0; seed < 40; seed++) {
+      for (let k = -20; k < 280; k++) {
+        const { houses, vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
+        count('house-', houses.map((h) => h.type));
+        count('vending-', vendingMachines.map((m) => m.kind));
+        count('tree-', trees.map((t) => t.kind));
       }
     }
-    expect(most.houses).toBeGreaterThan(5);
-    expect(most.vending).toBeGreaterThan(2);
-    expect(most.trees).toBeGreaterThan(100);
+    const pools: Record<string, number> = {};
+    for (const t of HOUSE_TYPES) pools[`house-${t}`] = MAX_HOUSES_PER_TYPE;
+    for (const v of VILLAGE_VENDING_KINDS) pools[`vending-${v}`] = MAX_VILLAGE_VENDING_PER_KIND;
+    for (const t of TREE_KINDS) pools[`tree-${t}`] = MAX_TREES_PER_KIND;
+    // Every kind turns up, and no pool is more than about three times what its kind needs.
+    expect(Object.keys(most).sort()).toEqual(Object.keys(pools).sort());
+    for (const [kind, pool] of Object.entries(pools)) {
+      const needed = most[kind] ?? 0;
+      expect(needed, kind).toBeLessThanOrEqual(0.8 * pool);
+      expect(needed, kind).toBeGreaterThan(0.3 * pool);
+    }
   });
 
   it('give each house a seeded quarter-turn orientation, size and type, and its box from them', () => {
@@ -288,6 +300,6 @@ describe('villages', () => {
     }
     expect(total).toBeGreaterThan(50);
     expect(byCrossings).toBeGreaterThan(3);
-    expect(VENDING_HEIGHT_M).toBeLessThan(2);
+    expect(VILLAGE_VENDING_HEIGHT_M).toBeLessThan(2);
   });
 });

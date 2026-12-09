@@ -14,9 +14,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
-import { MAX_TREES_PER_CHUNK, TREE_KINDS } from '../world/forests';
+import { MAX_TREES_PER_KIND, TREE_KINDS } from '../world/forests';
 import { generateChunk } from '../world/generate';
-import { HOUSE_TYPES, MAX_HOUSES_PER_CHUNK, MAX_VENDING_PER_CHUNK, VENDING_KINDS } from '../world/villages';
+import { HOUSE_TYPES, MAX_HOUSES_PER_TYPE, MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS } from '../world/villages';
 import {
   bakeCount,
   getBakedTextures,
@@ -84,7 +84,7 @@ describe('the kawara atlas', () => {
     // Every village and forest mesh samples the one baked atlas.
     const maps = new Set<unknown>();
     world.object.traverse((o) => {
-      if (o instanceof InstancedMesh && /^(houses|vending|trees)-/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
+      if (o instanceof InstancedMesh && /^(houses|vending|trees)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
     });
     expect([...maps]).toEqual([textures.kawara]);
     world.dispose();
@@ -162,7 +162,7 @@ describe('village and forest geometries', () => {
   });
 
   it('build fictional vending machines and trees on the atlas', () => {
-    for (const kind of VENDING_KINDS) {
+    for (const kind of VILLAGE_VENDING_KINDS) {
       const g = vendingGeometry(kind);
       g.computeBoundingBox();
       expect(g.boundingBox!.max.y).toBeCloseTo(1.83, 5);
@@ -194,19 +194,19 @@ describe('the village and forest layers', () => {
     expect(GROUND_COVER_DRAW.forest).toBe('none');
   });
 
-  it('size each pool for the most a chunk can hold, one instanced mesh per house type, vending scheme and tree kind', () => {
+  it('size each pool from the most a chunk holds, one instanced mesh per house type, vending scheme and tree kind', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const villages = middleLayers(world, 'villages');
     const forests = middleLayers(world, 'forests');
     expect(villages.length).toBe(world.middle.slots.filter((s) => s.group.visible).length);
     for (const { object } of villages) {
-      for (const t of HOUSE_TYPES) expect(instanced(object, `houses-${t}`).instanceMatrix.count).toBe(MAX_HOUSES_PER_CHUNK);
-      for (const k of VENDING_KINDS) expect(instanced(object, `vending-${k}`).instanceMatrix.count).toBe(MAX_VENDING_PER_CHUNK);
-      expect(object.children.filter((o) => o instanceof InstancedMesh && o.name.startsWith('houses-'))).toHaveLength(HOUSE_TYPES.length);
+      for (const t of HOUSE_TYPES) expect(instanced(object, `houses-${t}`).instanceMatrix.count).toBe(MAX_HOUSES_PER_TYPE);
+      for (const k of VILLAGE_VENDING_KINDS) expect(instanced(object, `vending-${k}`).instanceMatrix.count).toBe(MAX_VILLAGE_VENDING_PER_KIND);
+      expect(object.children.filter((o) => o instanceof InstancedMesh && /^houses-[a-z]+$/.test(o.name))).toHaveLength(HOUSE_TYPES.length);
     }
     for (const { object } of forests) {
-      for (const k of TREE_KINDS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREES_PER_CHUNK);
+      for (const k of TREE_KINDS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREES_PER_KIND);
     }
     world.dispose();
   });
@@ -233,7 +233,7 @@ describe('the village and forest layers', () => {
             houses++;
           });
         }
-        for (const k of VENDING_KINDS) {
+        for (const k of VILLAGE_VENDING_KINDS) {
           expect(instanced(object, `vending-${k}`).count).toBe(chunk.middle.vendingMachines.filter((v) => v.kind === k).length);
         }
         const ground = object.getObjectByName('village-ground') as Mesh;
@@ -253,12 +253,38 @@ describe('the village and forest layers', () => {
     }
   });
 
-  it('outline every house type with an inverted hull sharing its instances', () => {
+  it('upload only the instances a chunk uses, and nothing for a pool it leaves empty', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(villageCore(7));
+    let used = 0;
+    let empty = 0;
+    for (const name of ['villages', 'forests']) {
+      for (const { object } of middleLayers(world, name)) {
+        for (const o of object.children) {
+          if (!(o instanceof InstancedMesh) || (o.material as ShaderMaterial).name === 'toon-outline') continue;
+          const matrices = o.instanceMatrix;
+          if (o.count > 0) {
+            expect(matrices.updateRanges, o.name).toEqual([{ start: 0, count: o.count * 16 }]);
+            used++;
+          } else {
+            // Never flagged: no upload for a pool the chunk leaves empty.
+            expect(matrices.version, o.name).toBe(0);
+            empty++;
+          }
+        }
+      }
+    }
+    expect(used).toBeGreaterThan(3);
+    expect(empty).toBeGreaterThan(0);
+    world.dispose();
+  });
+
+  it('outline every house type and vending scheme with an inverted hull sharing its instances', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const { object } = middleLayers(world, 'villages')[0]!;
-    for (const t of HOUSE_TYPES) {
-      const mesh = instanced(object, `houses-${t}`);
+    for (const name of [...HOUSE_TYPES.map((t) => `houses-${t}`), ...VILLAGE_VENDING_KINDS.map((k) => `vending-${k}`)]) {
+      const mesh = instanced(object, name);
       const outline = object.children.find((o) => o !== mesh && o instanceof InstancedMesh && o.geometry === mesh.geometry) as InstancedMesh;
       expect(outline).toBeDefined();
       expect(outline.instanceMatrix).toBe(mesh.instanceMatrix);

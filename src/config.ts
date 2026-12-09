@@ -640,16 +640,16 @@ export const HOUSE_SHAPES: Readonly<
 export const HOUSE_OUTLINE_WIDTH_M = 0.1;
 
 /** Share of houses with vending machines out front, and the most in one row there. */
-export const VENDING_SHARE = 0.14;
-export const VENDING_GROUP_MAX = 3;
+export const VILLAGE_VENDING_SHARE = 0.14;
+export const VILLAGE_VENDING_GROUP_MAX = 3;
 /** Most vending machines beside one crossing road (on a village field). */
-export const VENDING_AT_CROSSING_MAX = 3;
+export const VILLAGE_VENDING_AT_CROSSING_MAX = 3;
 /** A vending machine (m): width along its front, depth, height; fictional and unlit. */
-export const VENDING_WIDTH_M = 1;
-export const VENDING_DEPTH_M = 0.8;
-export const VENDING_HEIGHT_M = 1.83;
+export const VILLAGE_VENDING_WIDTH_M = 1;
+export const VILLAGE_VENDING_DEPTH_M = 0.8;
+export const VILLAGE_VENDING_HEIGHT_M = 1.83;
 /** Room kept in front of a house for its vending machines (m). */
-export const VENDING_FRONT_M = 2.4;
+export const VILLAGE_VENDING_FRONT_M = 2.4;
 /** Village content keeps this far clear of every line feature's extent (m). */
 export const VILLAGE_FEATURE_CLEARANCE_M = 6;
 /**
@@ -665,18 +665,20 @@ export const GARDEN_TREES_MAX = 3;
 /** Forest trees: grid pitch (m), share of grid cells holding a tree per ground row (nearest first). */
 export const FOREST_TREE_PITCH_M = 6.5;
 export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
-/** Share of forest cells with a low broadleaf bush in the undergrowth, and its height range (m). */
+/** Share of forest cells with a low bush in the undergrowth (its shape is TREE_SHAPES.bush). */
 export const FOREST_BUSH_SHARE = 0.55;
-export const FOREST_BUSH_HEIGHT_MIN = 2.2;
-export const FOREST_BUSH_HEIGHT_MAX = 3.8;
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
 /** Share of forest fields that are cedar plantations (mostly cedar); the rest are broadleaf woods. */
 export const CEDAR_STAND_SHARE = 0.55;
 /** Share of the other kind mixed into a plantation or a wood. */
 export const FOREST_MIX = 0.12;
-/** Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. */
-export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf', { minHeight: number; maxHeight: number; crown: number }>> = {
+/**
+ * Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. A
+ * `bush` is the forest's undergrowth: one low broadleaf lump, hiding the trunks' feet.
+ */
+export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minHeight: number; maxHeight: number; crown: number }>> = {
   cedar: { minHeight: 11, maxHeight: 17, crown: 0.2 },
   broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.42 },
+  bush: { minHeight: 2.2, maxHeight: 3.8, crown: 0.42 },
 };

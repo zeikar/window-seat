@@ -13,17 +13,17 @@ import {
   FIELD_TILE_M,
   HOUSE_OUTLINE_WIDTH_M,
   HOUSE_SHAPES,
-  VENDING_DEPTH_M,
-  VENDING_HEIGHT_M,
-  VENDING_WIDTH_M,
+  VILLAGE_VENDING_DEPTH_M,
+  VILLAGE_VENDING_HEIGHT_M,
+  VILLAGE_VENDING_WIDTH_M,
 } from '../config';
 import { VILLAGE } from '../palette';
 import type { ChunkDescription, GroundCover } from '../world/generate';
 import {
   HOUSE_TYPES,
-  MAX_HOUSES_PER_CHUNK,
-  MAX_VENDING_PER_CHUNK,
-  VENDING_KINDS,
+  MAX_HOUSES_PER_TYPE,
+  MAX_VILLAGE_VENDING_PER_KIND,
+  VILLAGE_VENDING_KINDS,
   type HouseType,
   type VendingKind,
 } from '../world/villages';
@@ -336,9 +336,9 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
   const band: KawaraBand = kind === 'deep' ? 'vendingDeep' : 'vendingPale';
   const [v0, v1] = kawaraBandV(band);
   const b = new ShapeBuilder();
-  const hx = VENDING_WIDTH_M / 2;
-  const hz = VENDING_DEPTH_M / 2;
-  const h = VENDING_HEIGHT_M;
+  const hx = VILLAGE_VENDING_WIDTH_M / 2;
+  const hz = VILLAGE_VENDING_DEPTH_M / 2;
+  const h = VILLAGE_VENDING_HEIGHT_M;
   // The front, the whole painted band.
   b.face(
     [
@@ -462,12 +462,21 @@ export class CoverGround {
   }
 }
 
-/** Show an instanced mesh's first `count` instances (and its outline's), after they were rewritten. */
+/**
+ * Show an instanced mesh's first `count` instances (and its outline's, which shares the
+ * instance matrices), after they were rewritten. Only those instances are uploaded, and nothing
+ * when there are none: the pool beyond `count` is never drawn.
+ */
 export function refreshInstances(mesh: InstancedMesh, count: number, outline?: InstancedMesh, keepVisible = false): void {
   mesh.count = count;
   mesh.visible = count > 0 || keepVisible;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (count > 0) mesh.computeBoundingSphere();
+  if (count > 0) {
+    const matrices = mesh.instanceMatrix;
+    matrices.clearUpdateRanges();
+    matrices.addUpdateRange(0, count * 16);
+    matrices.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
   if (outline) {
     outline.count = count;
     outline.visible = count > 0;
@@ -484,12 +493,19 @@ export function placeInstance(mesh: InstancedMesh, i: number, x: number, lateral
   mesh.setMatrixAt(i, matrix);
 }
 
+/** An instanced mesh's outline (sharing its instances), named after it. */
+function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh {
+  const outline = createOutline(mesh, material) as InstancedMesh;
+  outline.name = `${mesh.name}-outline`;
+  return outline;
+}
+
 /** The village layer kind: houses, vending machines and the village ground, in the middle band. */
 export const villageLayer: LayerKind<ChunkDescription> = {
   name: 'villages',
   setup({ look, textures }) {
     const houseGeometries = HOUSE_TYPES.map(houseGeometry);
-    const vendingGeometries = VENDING_KINDS.map(vendingGeometry);
+    const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
     const material = createToonMaterial(look, { map: textures.kawara });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { width: HOUSE_OUTLINE_WIDTH_M });
     const groundMaterial = createToonMaterial(look, { color: VILLAGE.yard, map: textures.grass });
@@ -500,23 +516,24 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         const ground = new CoverGround(groundMaterial, 'village');
         object.add(ground.mesh);
         const houses = houseGeometries.map((g, t) => {
-          const mesh = new InstancedMesh(g, material, MAX_HOUSES_PER_CHUNK);
+          const mesh = new InstancedMesh(g, material, MAX_HOUSES_PER_TYPE);
           mesh.name = `houses-${HOUSE_TYPES[t]}`;
           return mesh;
         });
-        const outlines = houses.map((mesh) => createOutline(mesh, outlineMaterial) as InstancedMesh);
+        const outlines = houses.map((mesh) => outlined(mesh, outlineMaterial));
         const vending = vendingGeometries.map((g, k) => {
-          const mesh = new InstancedMesh(g, material, MAX_VENDING_PER_CHUNK);
-          mesh.name = `vending-${VENDING_KINDS[k]}`;
+          const mesh = new InstancedMesh(g, material, MAX_VILLAGE_VENDING_PER_KIND);
+          mesh.name = `vending-${VILLAGE_VENDING_KINDS[k]}`;
           return mesh;
         });
+        const vendingOutlines = vending.map((mesh) => outlined(mesh, outlineMaterial));
         // The first house mesh stays drawn (with no instances) wherever the slot holds a chunk,
         // so the shared material's shader and the atlas are ready from the first frame, not
         // made when the ride first reaches a village.
         const primer = houses[0] as InstancedMesh;
         primer.frustumCulled = false;
-        object.add(...houses, ...outlines, ...vending);
-        const counts = new Array<number>(Math.max(HOUSE_TYPES.length, VENDING_KINDS.length)).fill(0);
+        object.add(...houses, ...outlines, ...vending, ...vendingOutlines);
+        const counts = new Array<number>(Math.max(HOUSE_TYPES.length, VILLAGE_VENDING_KINDS.length)).fill(0);
         return {
           object,
           build(chunk) {
@@ -526,21 +543,21 @@ export const villageLayer: LayerKind<ChunkDescription> = {
               const t = HOUSE_TYPES.indexOf(h.type);
               const mesh = houses[t];
               const n = counts[t] ?? 0;
-              if (!mesh || n >= MAX_HOUSES_PER_CHUNK) continue;
+              if (!mesh || n >= MAX_HOUSES_PER_TYPE) continue;
               placeInstance(mesh, n, h.x, h.lateral, h.rotation, h.scale);
               counts[t] = n + 1;
             }
             houses.forEach((mesh, t) => refreshInstances(mesh, counts[t] ?? 0, outlines[t], mesh === primer));
             counts.fill(0);
             for (const m of chunk.middle.vendingMachines) {
-              const k = VENDING_KINDS.indexOf(m.kind);
+              const k = VILLAGE_VENDING_KINDS.indexOf(m.kind);
               const mesh = vending[k];
               const n = counts[k] ?? 0;
-              if (!mesh || n >= MAX_VENDING_PER_CHUNK) continue;
+              if (!mesh || n >= MAX_VILLAGE_VENDING_PER_KIND) continue;
               placeInstance(mesh, n, m.x, m.lateral, m.rotation, 1);
               counts[k] = n + 1;
             }
-            vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0));
+            vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0, vendingOutlines[k]));
           },
           dispose() {
             ground.dispose();

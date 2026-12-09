@@ -13,10 +13,8 @@ import {
   FENCE_PRESENCE,
   FENCE_RUN_POSTS,
   FIELD_INNER_JITTER,
-  FIELD_JITTER,
   FIELD_LENGTH,
   GROUND_ROW_EDGES,
-  PADDY_SHARE,
   POLE_HEIGHT,
   POLE_LATERAL,
   POLE_RADIUS,
@@ -27,8 +25,9 @@ import {
   WIRE_SAG_RATIO,
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
-import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
+import { biomeWeights, type BiomeWeights } from './biomes';
 import { crossingLayouts, type CrossingLayout } from './crossings';
+import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
 import { trackCentreline } from './track';
@@ -115,13 +114,7 @@ export interface EmbankmentSample {
   toeHalfWidth: number;
 }
 
-/**
- * What covers a middle-band field: a rice paddy or a dry field where the biome there is
- * paddies, otherwise the biome's own cover. Children add the covers their biomes draw (houses
- * for `village`, trees for `forest`, …); until a cover is drawn by its own layer, the builder
- * draws it as a dry field.
- */
-export type GroundCover = 'paddy' | 'field' | Exclude<Biome, 'paddies'>;
+export { fieldBoundary, fieldCover, type GroundCover };
 
 /** A rectangle of one cover in one middle-band row, clipped to the chunk. */
 export interface GroundStrip {
@@ -188,15 +181,13 @@ export interface ChunkDescription {
   };
 }
 
-// Independent hash streams sharing a seed.
+// Independent hash streams sharing a seed (the fields' own, 0x4001, 0x4801 and 0x5801, are in
+// world/fields.ts).
 const SALT_POLE = 0x1001;
 const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
-const SALT_FIELD_BOUNDARY = 0x4001;
-const SALT_FIELD_KIND = 0x4801;
 const SALT_FIELD_INNER = 0x4c01;
 const SALT_RIDGE = 0x5001;
-const SALT_FIELD_COVER = 0x5801;
 
 /** Embankment slope noise wavelength (m). */
 const EMBANKMENT_WAVELENGTH = 150;
@@ -346,32 +337,6 @@ function generateEmbankment(seed: number, start: number, length: number): Embank
     });
   }
   return samples;
-}
-
-/** World distance where field `j` of ground row `row` begins. */
-export function fieldBoundary(seed: number, row: number, j: number): number {
-  const jitter = (hash01(seed, j, SALT_FIELD_BOUNDARY + row) * 2 - 1) * FIELD_JITTER;
-  return (j + jitter) * FIELD_LENGTH;
-}
-
-/**
- * The cover of field `j` in ground row `row`: a biome drawn by the weights at the field's
- * middle (so where two biomes blend, their covers mix field by field), then for paddies a rice
- * paddy (PADDY_SHARE) or a dry field, and for any other biome that biome's cover.
- */
-export function fieldCover(seed: number, row: number, j: number): GroundCover {
-  const middle = (fieldBoundary(seed, row, j) + fieldBoundary(seed, row, j + 1)) / 2;
-  const weights = biomeWeights(seed, middle);
-  let r = hash01(seed, j, SALT_FIELD_COVER + row);
-  let biome: Biome = 'paddies';
-  for (const b of BIOMES) {
-    if (weights[b] <= 0) continue;
-    biome = b;
-    r -= weights[b];
-    if (r < 0) break;
-  }
-  if (biome !== 'paddies') return biome;
-  return hash01(seed, j, SALT_FIELD_KIND + row) < PADDY_SHARE ? 'paddy' : 'field';
 }
 
 function generateBiomes(seed: number, start: number, length: number): BiomeSample[] {

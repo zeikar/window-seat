@@ -1,15 +1,11 @@
 import {
   CEDAR_STAND_SHARE,
-  CHUNK_LENGTH,
   FIELD_JITTER,
   FIELD_LENGTH,
-  FOREST_BUSH_HEIGHT_MAX,
-  FOREST_BUSH_HEIGHT_MIN,
   FOREST_BUSH_SHARE,
   FOREST_MIX,
   FOREST_TREE_PITCH_M,
   FOREST_TREE_SHARE_BY_ROW,
-  GARDEN_TREES_MAX,
   GROUND_ROW_EDGES,
   TREE_JITTER,
   TREE_SHAPES,
@@ -17,9 +13,9 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import type { FootprintSource } from './gauge';
-import { fieldBoundary, fieldCover } from './generate';
+import { fieldBoundary, fieldCover } from './fields';
 import { featuresIn } from './line';
-import { biomePresent, clearOfFeatures, maxLotsPerChunk, rowInner } from './villages';
+import { biomePresent, clearOfFeatures, rowInner } from './villages';
 
 /*
  * Forests: trees on the middle band's forest fields. Pure functions of (seed, world position),
@@ -40,7 +36,7 @@ import { biomePresent, clearOfFeatures, maxLotsPerChunk, rowInner } from './vill
  * Each tree belongs to the chunk holding its trunk (`x` in [0, length)).
  */
 
-export const TREE_KINDS = ['cedar', 'broadleaf'] as const;
+export const TREE_KINDS = ['cedar', 'broadleaf', 'bush'] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 
 export interface Tree {
@@ -67,6 +63,7 @@ const SALT_BUSH = 0xb701;
 const SALT_BUSH_HEIGHT = 0xb801;
 const SALT_BUSH_X = 0xb901;
 const SALT_BUSH_LATERAL = 0xba01;
+const SALT_BUSH_TURN = 0xbb01;
 /** A bush stands within this share of its cell's size of the cell's centre, either way. */
 const BUSH_JITTER = 0.45;
 
@@ -83,15 +80,13 @@ export function treeCellsAcross(row: number): number {
 }
 
 /**
- * Most trees a chunk can hold: forest cells are disjoint and at least FOREST_TREE_PITCH_M long,
- * so at most this many columns per row meet a chunk, each cell a tree and a bush, plus every
- * garden tree its lots can hold.
+ * Pool size: the most trees of one kind a slot draws per chunk. The hard bound (every cell of
+ * every row a tree and a bush, plus every lot's garden trees: over 600 of a kind) is well above
+ * what the shares produce (at most 360 of a kind, cedar, over 250 seeds × 600 chunks), so the
+ * pool is sized from that with headroom; world/villages.test.ts checks a sample of chunks stays
+ * within 80% of it. A chunk beyond it would drop its extra trees, not fail.
  */
-export const MAX_TREES_PER_CHUNK = (() => {
-  let across = 0;
-  for (let row = 0; row < ROWS; row++) across += treeCellsAcross(row);
-  return 2 * across * (Math.floor(CHUNK_LENGTH / FOREST_TREE_PITCH_M) + 2) + maxLotsPerChunk() * GARDEN_TREES_MAX;
-})();
+export const MAX_TREES_PER_KIND = 480;
 
 /** Furthest a field reaches along the line (m). */
 const FIELD_REACH = FIELD_LENGTH * (1 + 2 * FIELD_JITTER);
@@ -145,11 +140,12 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
             const jitter = (salt: number): number => (r(salt) * 2 - 1) * TREE_JITTER;
             plant(kind, height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN));
           }
-          // Undergrowth: a low broadleaf bush, hiding the trunks' feet.
+          // Undergrowth: a low bush, hiding the trunks' feet.
           if (r(SALT_BUSH) < FOREST_BUSH_SHARE) {
-            const height = FOREST_BUSH_HEIGHT_MIN + r(SALT_BUSH_HEIGHT) * (FOREST_BUSH_HEIGHT_MAX - FOREST_BUSH_HEIGHT_MIN);
+            const shape = TREE_SHAPES.bush;
+            const height = shape.minHeight + r(SALT_BUSH_HEIGHT) * (shape.maxHeight - shape.minHeight);
             const jitter = (salt: number): number => (r(salt) * 2 - 1) * BUSH_JITTER;
-            plant('broadleaf', height, jitter(SALT_BUSH_X), jitter(SALT_BUSH_LATERAL), r(SALT_BUSH) * 7);
+            plant('bush', height, jitter(SALT_BUSH_X), jitter(SALT_BUSH_LATERAL), r(SALT_BUSH_TURN));
           }
         }
       }
