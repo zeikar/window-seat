@@ -8,6 +8,7 @@ import { crossingRoads, crossingSignals } from './crossings';
 import { riverFarLayer, riverLayer } from './riverLayer';
 import { STATIONS_LAYER } from './stations';
 import { tunnelHillLayer, tunnelNearLayer } from './tunnelLayers';
+import { grassLayer } from './vegetation/grass';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -64,6 +65,7 @@ export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   riverLayer,
   coastLayer,
   tunnelHillLayer,
+  grassLayer,
 ];
 
 /** Far-band layer kinds, in draw order. Append one line per layer kind. */

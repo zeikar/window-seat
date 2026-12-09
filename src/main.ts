@@ -16,6 +16,7 @@ import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality
 import { Sky } from './render/Sky';
 import { createLook, setSurfaceQuality, surfaceMapTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
+import { setGrassQuality } from './render/vegetation/grass';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
@@ -60,8 +61,9 @@ let motion = motionPrefs(prefersReducedMotion(window));
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
-// The surface material's preset defines, before any surface material is made.
+// The surface material's preset defines, before any surface material is made, and the grass's.
 setSurfaceQuality(look, initialPreset);
+setGrassQuality(look, initialPreset);
 
 // The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
 const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
@@ -155,6 +157,7 @@ const quality = new Quality({
   apply: (preset) => {
     // The surfaces' defines first, so Engine.setQuality compiles their new programs.
     setSurfaceQuality(look, preset);
+    setGrassQuality(look, preset);
     engine.setQuality(preset);
   },
   measure: (sink) => engine.measureFrames(sink),
