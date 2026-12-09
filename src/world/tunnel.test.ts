@@ -223,6 +223,57 @@ describe('tunnel hills', () => {
       }
     }
   });
+
+  it('has no house, vending machine or tree standing on it, over many seeds', () => {
+    const sources = ['middle.houses', 'middle.vendingMachines', 'middle.trees'];
+    const problems: string[] = [];
+    let checked = 0;
+    let hills = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      for (const t of tunnels(seed, 4)) {
+        hills++;
+        for (const index of chunksAround(t)) {
+          const chunk = generateChunk(seed, index);
+          const hill = chunk.middle.tunnelHills.find((h) => h.id === t.id);
+          if (!hill) continue;
+          const length = hill.x1 - hill.x0;
+          for (const box of footprints(chunk).filter((f: Footprint) => sources.includes(f.source))) {
+            checked++;
+            // The hill reaches furthest at the box's outermost lateral still on it (short of its outer foot).
+            const outer = Math.max(box.lateral0, Math.min(box.lateral1, TUNNEL_HILL_OUTER - 0.01));
+            const laterals = [box.lateral0, (box.lateral0 + box.lateral1) / 2, outer, box.lateral1];
+            const xs = [box.x0, (box.x0 + box.x1) / 2, box.x1];
+            const on = laterals.some((l) =>
+              xs.some((x) => tunnelHillHeight(length, hill.peak, hill.phase, x - hill.x0, l) > -TUNNEL_HILL_SINK_M),
+            );
+            if (on) problems.push(`${box.kind} at ${chunk.start + box.x0} m, ${box.lateral0} m out, seed ${seed}`);
+          }
+        }
+      }
+    }
+    expect(problems.slice(0, 10)).toEqual([]);
+    expect(hills).toBeGreaterThan(300);
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('leaves every crossing clear of its flanks (a road reaches the middle band edge), over many seeds', () => {
+    const problems: string[] = [];
+    let pairs = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const features = featuresIn(seed, 0, 30_000);
+      const crossings = features.filter((f) => f.kind === 'crossing');
+      for (const t of features.filter((f) => f.kind === 'tunnel')) {
+        for (const c of crossings) {
+          pairs++;
+          if (c.end > t.start - TUNNEL_HILL_REACH && c.start < t.end + TUNNEL_HILL_REACH) {
+            problems.push(`crossing ${c.start}–${c.end} m by tunnel ${t.start}–${t.end} m, seed ${seed}`);
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(pairs).toBeGreaterThan(1000);
+  });
 });
 
 describe('tunnel footprints', () => {
