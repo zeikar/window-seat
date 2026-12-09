@@ -134,20 +134,33 @@ export const AUTO_QUALITY_RAF_SLOW = 1.25;
 /** The most slots one frame interval counts for in auto's mean (a 2 s stall counts as 4). */
 export const AUTO_QUALITY_RAF_CLIP_SLOTS = 4;
 /**
- * A refresh period (ms) at or above this is a fixed-cadence throttle (Safari's Low Power Mode
- * draws at 30 fps), which frame intervals cannot tell from an overload: the fallback never
- * steps down under it.
+ * A refresh period (ms) at or above this is ambiguous: a fixed-cadence throttle (Safari's Low
+ * Power Mode draws at 30 fps) or a steady overload (frames of 20 to 30 ms land every other
+ * refresh of a 60 Hz panel). The fallback never steps down on it; it probes the display
+ * instead (AUTO_QUALITY_PROBE_INTERVAL_MS), and steps down only once a probe has found a
+ * faster refresh.
  */
 export const AUTO_QUALITY_THROTTLE_MS = 25;
 /**
  * The refresh period is estimated from every rAF callback (skipped refreshes included): the
  * low quantile below of the callback intervals and of the differences between consecutive
  * ones, as rAF timestamps fall on refreshes. Values under the floor (ms) are timestamp jitter;
- * fewer than the minimum values leave it unknown (no step down).
+ * fewer than the minimum values leave it unknown (no step down). The lowest estimate of a run
+ * (from a loop start, a switch or a change of source) holds for the rest of it.
  */
 export const AUTO_QUALITY_REFRESH_QUANTILE = 0.1;
 export const AUTO_QUALITY_REFRESH_FLOOR_MS = 3;
 export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
+/**
+ * Where the refresh estimate is ambiguous (AUTO_QUALITY_THROTTLE_MS or more) or still unknown
+ * after a run's AUTO_QUALITY_WARMUP_MS, the loop leaves one rAF callback undrawn and times the
+ * gap to the next: with nothing drawn, that is one refresh of the display. A gap under
+ * AUTO_QUALITY_THROTTLE_MS is the real refresh period (the cadence was an overload); a longer
+ * one confirms a throttle. At most one probe per this interval (ms), doubled after each
+ * throttle it confirms, up to the maximum, so a throttled display loses a frame rarely.
+ */
+export const AUTO_QUALITY_PROBE_INTERVAL_MS = 4000;
+export const AUTO_QUALITY_PROBE_MAX_INTERVAL_MS = 64_000;
 /**
  * Drawn frames without a GPU timer-query result after which auto's timer queries count as
  * starved for the run, and it reads the frame interval instead (render/gpuTimer.ts,

@@ -1,3 +1,9 @@
+import {
+  AUTO_QUALITY_PROBE_INTERVAL_MS,
+  AUTO_QUALITY_PROBE_MAX_INTERVAL_MS,
+  AUTO_QUALITY_THROTTLE_MS,
+  AUTO_QUALITY_WARMUP_MS,
+} from '../config';
 import { RefreshEstimator } from './autoQuality';
 
 /**
@@ -236,7 +242,13 @@ export class GpuTimer {
  * the loop) tries the queries again. On a real GPU results come back one to three frames
  * late, and the browser's backpressure keeps the GPU from falling further behind.
  *
- * Bound once; {@link frame} allocates nothing.
+ * The refresh period it hands out with an interval is the lowest estimate of the run (a loop
+ * start, a preset switch or a change of source starts one). Where that is ambiguous (a
+ * cadence of `throttleMs` or more: a throttle, or a steady overload) or still unknown after
+ * `warmupMs`, the loop asks it whether to probe ({@link probe}): one callback left undrawn,
+ * the gap to the next is one refresh of the display, which settles the question for the run.
+ *
+ * Bound once; {@link tick}, {@link probe} and {@link frame} allocate nothing.
  */
 export class FrameTimeFeed {
   private sink: FrameTimeSink | null = null;
@@ -250,11 +262,40 @@ export class FrameTimeFeed {
   private sinceGpu = 0;
   private readonly timer: GpuTimer;
   private readonly starvedFrames: number;
+  private readonly throttleMs: number;
+  private readonly warmupMs: number;
+  private readonly probeIntervalMs: number;
+  private readonly probeMaxIntervalMs: number;
   private readonly refresh = new RefreshEstimator();
+  /** rAF timestamp of this run's first callback; NaN before it. */
+  private runFrom = Number.NaN;
+  /** The lowest refresh estimate of this run (Infinity: none yet). */
+  private lowest = Number.POSITIVE_INFINITY;
+  /** The refresh period a probe of this run found (Infinity: none). */
+  private probed = Number.POSITIVE_INFINITY;
+  /** rAF timestamp of the callback left undrawn for a probe, until the next callback; else NaN. */
+  private probeAt = Number.NaN;
+  /** The earliest rAF timestamp of the run's next probe. */
+  private nextProbe = 0;
+  /** The wait (ms) after a probe; doubled after each that confirms a throttle. */
+  private probeWait = 0;
 
-  constructor(timer: GpuTimer, options: { starvedFrames: number }) {
+  constructor(
+    timer: GpuTimer,
+    options: {
+      starvedFrames: number;
+      throttleMs?: number;
+      warmupMs?: number;
+      probeIntervalMs?: number;
+      probeMaxIntervalMs?: number;
+    },
+  ) {
     this.timer = timer;
     this.starvedFrames = options.starvedFrames;
+    this.throttleMs = options.throttleMs ?? AUTO_QUALITY_THROTTLE_MS;
+    this.warmupMs = options.warmupMs ?? AUTO_QUALITY_WARMUP_MS;
+    this.probeIntervalMs = options.probeIntervalMs ?? AUTO_QUALITY_PROBE_INTERVAL_MS;
+    this.probeMaxIntervalMs = options.probeMaxIntervalMs ?? AUTO_QUALITY_PROBE_MAX_INTERVAL_MS;
     timer.onSample = this.onGpuSample;
   }
 
@@ -278,14 +319,46 @@ export class FrameTimeFeed {
     return this.sink !== null;
   }
 
-  /** A rAF callback of the loop at `now` (its timestamp), drawn or skipped by the fps cap. */
+  /** A rAF callback of the loop at `now` (its timestamp), drawn or not (the fps cap, a probe). */
   tick(now: number): void {
     this.refresh.tick(now);
+    if (Number.isNaN(this.runFrom)) this.runFrom = now;
+    if (!Number.isNaN(this.probeAt)) {
+      // Nothing was drawn since the probe's callback: this gap is one refresh of the display.
+      const gap = now - this.probeAt;
+      this.probeAt = Number.NaN;
+      if (gap < this.throttleMs) {
+        if (gap < this.probed) this.probed = gap;
+      } else {
+        // The cadence is the display's: a throttle. Probe it less and less often.
+        this.probeWait = Math.min(this.probeWait * 2, this.probeMaxIntervalMs);
+      }
+      this.nextProbe = now + this.probeWait;
+    }
+    const period = this.refresh.periodMs;
+    if (period < this.lowest) this.lowest = period;
   }
 
-  /** The display's refresh period (ms) as estimated so far; NaN while unknown. */
+  /**
+   * Whether to leave the callback at `now` undrawn, to probe the display's refresh (call it
+   * after {@link tick}; on yes, skip the frame's clock and draw). Only on the interval source,
+   * after the run's warm-up, where its refresh estimate is ambiguous or unknown, and at most
+   * once per probe interval. Never while the engine is frozen: the caller keeps those frames.
+   */
+  probe(now: number): boolean {
+    if (this.sink === null || this.source !== 'raf' || !Number.isNaN(this.probeAt)) return false;
+    if (!(now - this.runFrom >= this.warmupMs) || now < this.nextProbe) return false;
+    if (this.refreshMs < this.throttleMs) return false;
+    this.probeAt = now;
+    // The next drawn frame's interval would span the undrawn callback.
+    this.last = Number.NaN;
+    return true;
+  }
+
+  /** The display's refresh period (ms) for this run: its lowest estimate, or a probe's; NaN while unknown. */
   get refreshMs(): number {
-    return this.refresh.periodMs;
+    const period = this.probed < this.lowest ? this.probed : this.lowest;
+    return period === Number.POSITIVE_INFINITY ? Number.NaN : period;
   }
 
   /**
@@ -294,8 +367,12 @@ export class FrameTimeFeed {
    */
   frame(now: number): void {
     this.now = now;
-    if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) this.starved = true;
-    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now, this.refresh.periodMs);
+    if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) {
+      this.starved = true;
+      // A change of source: the refresh estimate starts over with the intervals.
+      this.newEstimate();
+    }
+    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now, this.refreshMs);
     this.last = now;
   }
 
@@ -311,9 +388,19 @@ export class FrameTimeFeed {
   private newRun(): void {
     this.last = Number.NaN;
     this.refresh.gap();
+    this.runFrom = Number.NaN;
+    this.probeAt = Number.NaN;
+    this.newEstimate();
     this.starved = false;
     this.sinceGpu = 0;
     this.timer.discardPending();
+  }
+
+  private newEstimate(): void {
+    this.lowest = Number.POSITIVE_INFINITY;
+    this.probed = Number.POSITIVE_INFINITY;
+    this.nextProbe = 0;
+    this.probeWait = this.probeIntervalMs;
   }
 
   private readonly onGpuSample = (ms: number): void => {

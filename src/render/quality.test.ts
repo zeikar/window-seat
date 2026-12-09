@@ -95,19 +95,22 @@ describe('choosing the preset', () => {
     const now = 100 * DAY;
     const storage = memoryStorage();
     expect(startPreset('auto', storage, now)).toBe('medium');
-    storeAutoRecord(storage, { preset: 'low', ceiling: 'medium', at: now - DAY });
-    expect(JSON.parse(storage.items[QUALITY_AUTO_STORAGE_KEY] ?? '')).toEqual({ preset: 'low', ceiling: 'medium', at: now - DAY });
-    expect(readAutoRecord(storage, now)).toEqual({ preset: 'low', ceiling: 'medium', at: now - DAY });
+    const record = { preset: 'low', ceiling: 'medium', ceilingAt: now - 2 * DAY, at: now - DAY } as const;
+    storeAutoRecord(storage, record);
+    expect(JSON.parse(storage.items[QUALITY_AUTO_STORAGE_KEY] ?? '')).toEqual(record);
+    expect(readAutoRecord(storage, now)).toEqual(record);
     expect(startPreset('auto', storage, now)).toBe('low');
     // A preset choice is itself, whatever auto's record says.
     expect(startPreset('high', storage, now)).toBe('high');
-    // Older than 7 days: ignored.
+    // Its ceiling older than 7 days: dropped, the rest kept. Older than 7 days: ignored.
+    expect(readAutoRecord(storage, now + 5 * DAY)).toEqual(record);
+    expect(readAutoRecord(storage, now + 6 * DAY)).toEqual({ preset: 'low', ceiling: null, ceilingAt: null, at: now - DAY });
     expect(startPreset('auto', storage, now + 6 * DAY)).toBe('low');
     expect(startPreset('auto', storage, now + 7 * DAY)).toBe('medium');
     clearAutoRecord(storage);
     expect(storage.items).toEqual({});
     expect(() => clearAutoRecord(failingStorage)).not.toThrow();
-    expect(() => storeAutoRecord(failingStorage, { preset: 'low', ceiling: null, at: now })).not.toThrow();
+    expect(() => storeAutoRecord(failingStorage, { preset: 'low', ceiling: null, ceilingAt: null, at: now })).not.toThrow();
     expect(readAutoRecord(failingStorage, now)).toBeNull();
     expect(startPreset('auto', null, now)).toBe('medium');
   });
@@ -120,15 +123,22 @@ describe('choosing the preset', () => {
     expect(read('"low"')).toBeNull();
     expect(read('null')).toBeNull();
     expect(read('{')).toBeNull();
-    expect(read(JSON.stringify({ preset: 'extreme', ceiling: null, at: now }))).toBeNull();
-    expect(read(JSON.stringify({ preset: 'low', ceiling: 'auto', at: now }))).toBeNull();
-    expect(read(JSON.stringify({ preset: 'low', at: now }))).toBeNull();
-    expect(read(JSON.stringify({ preset: 'low', ceiling: null, at: 'yesterday' }))).toBeNull();
-    // Dated in the future (the clock went back), or a ceiling not above the preset.
-    expect(read(JSON.stringify({ preset: 'low', ceiling: null, at: now + DAY }))).toBeNull();
-    expect(read(JSON.stringify({ preset: 'high', ceiling: 'medium', at: now }))).toBeNull();
-    expect(read(JSON.stringify({ preset: 'high', ceiling: 'high', at: now }))).toBeNull();
-    expect(read(JSON.stringify({ preset: 'high', ceiling: null, at: now }))).toEqual({ preset: 'high', ceiling: null, at: now });
+    expect(read(JSON.stringify({ preset: 'extreme', ceiling: null, ceilingAt: null, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: 'auto', ceilingAt: now, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceilingAt: null, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: null, ceilingAt: null, at: 'yesterday' }))).toBeNull();
+    // A ceiling without its date, or a date without a ceiling (the format before ceilings had one).
+    expect(read(JSON.stringify({ preset: 'low', ceiling: 'medium', at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: 'medium', ceilingAt: 'yesterday', at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: null, ceilingAt: now, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: null, at: now }))).toBeNull();
+    // Dated in the future (the clock went back), a ceiling dated after its record, or a
+    // ceiling not above the preset.
+    expect(read(JSON.stringify({ preset: 'low', ceiling: null, ceilingAt: null, at: now + DAY }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: 'medium', ceilingAt: now, at: now - DAY }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'high', ceiling: 'medium', ceilingAt: now, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'high', ceiling: 'high', ceilingAt: now, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'high', ceiling: null, ceilingAt: null, at: now }))).toEqual({ preset: 'high', ceiling: null, ceilingAt: null, at: now });
   });
 
   it('reads every ?quality= value, and falls back to auto for an unknown one', () => {
@@ -283,7 +293,7 @@ describe('Quality on auto', () => {
     // The choice stays auto. A step decided on GPU time is recorded for the next visit, with
     // the preset it stepped down from as the ceiling.
     expect(storage.items[QUALITY_STORAGE_KEY]).toBeUndefined();
-    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'low', ceiling: 'medium', at: NOW });
+    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'low', ceiling: 'medium', ceilingAt: NOW, at: NOW });
     const next = autoQuality({ storage });
     expect(next.quality.preset).toBe('low');
     expect(next.quality.auto).toMatchObject({ preset: 'low', ceiling: 'medium', steppedDown: false });
@@ -304,20 +314,22 @@ describe('Quality on auto', () => {
     expect(autoQuality({ storage }).quality.preset).toBe('medium');
   });
 
-  it('records a GPU step up under the ceiling it started with', () => {
+  it('records a GPU step up under the ceiling it started with, which keeps its own date', () => {
     const storage = memoryStorage();
-    storeAutoRecord(storage, { preset: 'low', ceiling: 'high', at: NOW - DAY });
+    storeAutoRecord(storage, { preset: 'low', ceiling: 'high', ceilingAt: NOW - 6 * DAY, at: NOW - DAY });
     const { quality, applied, frames, runQueued } = autoQuality({ storage });
     frames(2, 15);
     runQueued();
     expect(applied).toEqual(['medium']);
     expect(quality.auto).toMatchObject({ preset: 'medium', steppedUp: true, ceiling: 'high' });
-    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'medium', ceiling: 'high', at: NOW });
+    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'medium', ceiling: 'high', ceilingAt: NOW - 6 * DAY, at: NOW });
+    // The step up did not make the ceiling newer: a week after the step down it is gone.
+    expect(readAutoRecord(storage, NOW + 2 * DAY)).toEqual({ preset: 'medium', ceiling: null, ceilingAt: null, at: NOW });
   });
 
   it('turns auto off on a manual choice, dropping a switch it had decided and clearing its record', () => {
     const storage = memoryStorage();
-    storeAutoRecord(storage, { preset: 'medium', ceiling: 'high', at: NOW - DAY });
+    storeAutoRecord(storage, { preset: 'medium', ceiling: 'high', ceilingAt: NOW - DAY, at: NOW - DAY });
     const { quality, applied, queued, frames, runQueued } = autoQuality({ storage });
     frames(14, 5);
     expect(queued.length).toBe(1);

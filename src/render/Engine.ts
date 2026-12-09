@@ -434,6 +434,9 @@ export class Engine {
     this.rafId = requestAnimationFrame(this.frame);
     // Every callback, skipped or drawn: the display's refresh period for auto quality.
     this.feed?.tick(now);
+    // Auto quality's probe of an ambiguous refresh: this callback stays undrawn, and the clock
+    // never sees it (the next frame's dt spans it). A frozen view draws every frame.
+    if (!this.isFrozen && this.feed?.probe(now)) return;
     const dt = this.clock.tick(now);
     if (dt === SKIP) return;
     // Before the draw: GPU samples read back during it are stamped with this frame's time.

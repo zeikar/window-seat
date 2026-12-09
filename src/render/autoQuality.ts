@@ -32,8 +32,10 @@ import type { QualityPreset } from './quality';
 //     slots) against the slot the display allows, max(1000 / FPS_CAP, its refresh period),
 //     times AUTO_QUALITY_RAF_SLOW. Not the p90: the fps cap draws unevenly where the refresh
 //     is not a multiple of 60 Hz, but averages its slot. Under a fixed cadence of
-//     AUTO_QUALITY_THROTTLE_MS or more (a browser's power-saving throttle), or with the refresh
-//     unknown, the intervals cannot tell a throttle from an overload, so they never step down.
+//     AUTO_QUALITY_THROTTLE_MS or more, or with the refresh unknown, the intervals cannot tell
+//     a browser's power-saving throttle from a steady overload, so they do not step down; the
+//     feed probes the display (one callback left undrawn) and, where it finds a faster refresh,
+//     hands that out. A step-down timer already running keeps running meanwhile.
 // - The first AUTO_QUALITY_WARMUP_MS after load, a switch or a restart of the loop are
 //   ignored, while shaders compile.
 // - Step down when the measure stays over budget for AUTO_QUALITY_OVERLOAD_MS.
@@ -67,7 +69,7 @@ export interface AutoQualityTuning {
   readonly rafSlow: number;
   /** The most slots one interval counts for in the mean. */
   readonly rafClipSlots: number;
-  /** A refresh period (ms) at or above this is a throttle: no step down on intervals. */
+  /** A refresh period (ms) at or above this is ambiguous (a throttle, or a steady overload): no step down on intervals. */
   readonly throttleMs: number;
   /** Frames in the window. */
   readonly window: number;
@@ -350,6 +352,14 @@ export class AutoQualityPolicy {
       }
       return this.decide(lower, source);
     }
+    if (lower !== undefined && this.ambiguous(source, refreshMs)) {
+      // No budget only for want of a clear refresh period (a throttle, or an overload the
+      // feed's probe has yet to tell from one): this judges nothing, so a step-down timer
+      // already running keeps running through it.
+      this.stableSince = Number.NaN;
+      this.state = Number.isNaN(this.overSince) ? 'measuring' : 'overloaded';
+      return null;
+    }
     this.overSince = Number.NaN;
 
     const higher = AUTO_LADDER[rung + 1];
@@ -450,8 +460,13 @@ export class AutoQualityPolicy {
   private budget(preset: QualityPreset, source: FrameSampleSource, refreshMs: number): number {
     if (source === 'gpu') return this.tuning.gpuBudgetMs[preset] ?? Number.POSITIVE_INFINITY;
     // A throttle, or no refresh period yet: nothing the intervals can step down on.
-    if (!(refreshMs < this.tuning.throttleMs)) return Number.POSITIVE_INFINITY;
+    if (this.ambiguous(source, refreshMs)) return Number.POSITIVE_INFINITY;
     return this.tuning.rafSlow * this.slot(refreshMs);
+  }
+
+  /** Whether intervals come without a refresh period to judge them by: unknown, or a cadence of throttleMs or more. */
+  private ambiguous(source: FrameSampleSource, refreshMs: number): boolean {
+    return source === 'raf' && !(refreshMs < this.tuning.throttleMs);
   }
 
   private decide(preset: QualityPreset, source: FrameSampleSource): QualityPreset {

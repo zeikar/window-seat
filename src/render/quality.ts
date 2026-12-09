@@ -144,6 +144,12 @@ export interface AutoRecord {
   readonly preset: QualityPreset;
   /** The preset auto last stepped down from: it never steps up to it or above; null for none. */
   readonly ceiling: QualityPreset | null;
+  /**
+   * When that step down was (ms since the epoch); null without a ceiling. A ceiling is
+   * ignored after QUALITY_AUTO_RECORD_MAX_AGE_MS of its own: a later step up keeps it, and
+   * does not make it newer.
+   */
+  readonly ceilingAt: number | null;
   /** When it was kept (ms since the epoch). */
   readonly at: number;
 }
@@ -151,7 +157,8 @@ export interface AutoRecord {
 /**
  * Auto's record, or null when there is none, it is older than QUALITY_AUTO_RECORD_MAX_AGE_MS
  * (or dated in the future), it is not a record (an older format among them: the bare preset
- * an earlier build kept), its ceiling is not above its preset, or storage fails.
+ * an earlier build kept), its ceiling is not above its preset, or storage fails. A ceiling
+ * older than QUALITY_AUTO_RECORD_MAX_AGE_MS is dropped (null) from a record that is not.
  */
 export function readAutoRecord(storage: QualityStorage | null, now: number): AutoRecord | null {
   try {
@@ -159,14 +166,22 @@ export function readAutoRecord(storage: QualityStorage | null, now: number): Aut
     if (text === null) return null;
     const value: unknown = JSON.parse(text);
     if (typeof value !== 'object' || value === null) return null;
-    const { preset, ceiling, at } = value as Record<string, unknown>;
+    const { preset, ceiling, ceilingAt, at } = value as Record<string, unknown>;
     if (!isQualityPreset(preset) || !(ceiling === null || isQualityPreset(ceiling))) return null;
-    if (typeof at !== 'number' || !(now - at >= 0 && now - at <= QUALITY_AUTO_RECORD_MAX_AGE_MS)) return null;
-    if (ceiling !== null && AUTO_LADDER.indexOf(ceiling) <= AUTO_LADDER.indexOf(preset)) return null;
-    return { preset, ceiling, at };
+    if (!recent(at, now)) return null;
+    if (ceiling === null) return ceilingAt === null ? { preset, ceiling, ceilingAt, at } : null;
+    // A ceiling's step down comes before (or with) the record it is kept in.
+    if (typeof ceilingAt !== 'number' || !(ceilingAt <= at)) return null;
+    if (AUTO_LADDER.indexOf(ceiling) <= AUTO_LADDER.indexOf(preset)) return null;
+    return recent(ceilingAt, now) ? { preset, ceiling, ceilingAt, at } : { preset, ceiling: null, ceilingAt: null, at };
   } catch {
     return null;
   }
+}
+
+/** Whether `at` (ms since the epoch) is a time at most QUALITY_AUTO_RECORD_MAX_AGE_MS before `now`. */
+function recent(at: unknown, now: number): at is number {
+  return typeof at === 'number' && now - at >= 0 && now - at <= QUALITY_AUTO_RECORD_MAX_AGE_MS;
 }
 
 /** Keep auto's record for the next visit; a full or blocked storage just forgets it. */
@@ -228,6 +243,8 @@ export class Quality implements FrameTimeSink {
   private readonly options: QualityOptions;
   private readonly storage: QualityStorage | null;
   private policy: AutoQualityPolicy;
+  /** When auto stepped down from its policy's ceiling (ms since the epoch); null without one. */
+  private ceilingAt: number | null;
   private readonly now: () => number;
   private readonly listeners = new Set<() => void>();
   private scheduled = false;
@@ -240,6 +257,7 @@ export class Quality implements FrameTimeSink {
     // Auto starts on its record's preset, under its ceiling (startPreset), else AUTO_PRESET.
     const record = readAutoRecord(this.storage, this.now());
     this.policy = new AutoQualityPolicy(record?.preset ?? AUTO_PRESET, { ceiling: record?.ceiling ?? null });
+    this.ceilingAt = record?.ceilingAt ?? null;
     if (this.current === 'auto') options.measure?.(this);
   }
 
@@ -273,6 +291,7 @@ export class Quality implements FrameTimeSink {
     } else if (!wasAuto) {
       // Back on auto: afresh, from AUTO_PRESET, with no history and no ceiling.
       this.policy = new AutoQualityPolicy(AUTO_PRESET);
+      this.ceilingAt = null;
     }
     if (this.preset !== before) this.options.apply(this.preset);
     if (!wasAuto && choice === 'auto') this.options.measure?.(this);
@@ -318,10 +337,15 @@ export class Quality implements FrameTimeSink {
     // Commit after the switch, so the warm-up starts with the new preset's first frame.
     this.policy.commit();
     // Only GPU time tells this device's cost apart from the display's pacing or a throttle,
-    // so only its steps outlive the visit. A step down sets the ceiling.
+    // so only its steps outlive the visit. A step down sets the ceiling, dated now; a step up
+    // keeps the ceiling it started under, with that ceiling's own date.
     if (source === 'gpu') {
-      const down = AUTO_LADDER.indexOf(target) < AUTO_LADDER.indexOf(from);
-      storeAutoRecord(this.storage, { preset: target, ceiling: down ? from : this.policy.ceiling, at: this.now() });
+      const at = this.now();
+      if (AUTO_LADDER.indexOf(target) < AUTO_LADDER.indexOf(from)) {
+        storeAutoRecord(this.storage, { preset: target, ceiling: from, ceilingAt: at, at });
+      } else {
+        storeAutoRecord(this.storage, { preset: target, ceiling: this.policy.ceiling, ceilingAt: this.ceilingAt, at });
+      }
     }
     this.changed();
   };
