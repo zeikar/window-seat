@@ -15,7 +15,7 @@ import {
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
-import { AO_PARAM, GTAO } from '../../config';
+import { AO_MAX_DISTANCE_M, AO_PARAM, GTAO } from '../../config';
 import { createRandom } from '../../sim/random';
 
 // Ground-truth ambient occlusion (#57; PLAN §6, "Post chain"), on Medium and up: three's
@@ -69,31 +69,55 @@ export function aoSize(width: number, height: number, resolution: number): { wid
  * - The denoise weighs a neighbour by its distance from the pixel's plane and its luma, not by
  *   its own normal too: rebuilding that from depth (nine depth reads per neighbour) was a large
  *   share of its cost on SwiftShader, for edges the plane distance already keeps.
+ * - A pixel at or beyond AO_MAX_DISTANCE (the sky among them) is written unoccluded at once:
+ *   the final pass never composites AO there, so neither shader spends anything on it.
  */
-export function adaptGtaoShader(fragmentShader: string): string {
-  const declaration = /uniform (?:highp )?sampler2D tDepth;/;
-  const main = 'void main() {';
-  if (!declaration.test(fragmentShader) || fragmentShader.split(main).length !== 2) {
-    throw new Error('gtao: three.js shader changed; review adaptGtaoShader');
-  }
-  const adapted = fragmentShader
-    .replace(
+export function adaptGtaoShader(fragmentShader: string, kind: 'gtao' | 'denoise'): string {
+  const declaration = /uniform (?:highp )?sampler2D tDepth;/g;
+  // Each anchor of three's shader, how many times it must appear, and what it becomes. Any
+  // anchor found another number of times (a three.js update) throws: never a silent miss.
+  const edits: readonly (readonly [anchor: string | RegExp, count: number, replacement: string | ((line: string) => string)])[] = [
+    [
       declaration,
+      1,
       (line) => `${line}
 vec2 snapToDepthTexel(const in vec2 uv) {
   vec2 size = vec2(textureSize(tDepth, 0));
   return (floor(uv * size) + 0.5) / size;
 }`,
-    )
-    // GTAO's horizon samples.
-    .replace('vec2 sampleUv = sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5;', 'vec2 sampleUv = snapToDepthTexel(sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5);')
-    .replaceAll('if (abs(viewDelta.z) < thickness) {', 'if (abs(viewDelta.z) < thickness && dot(viewDelta, viewDelta) > 0.0) {')
-    // The denoise's neighbours, and their normal.
-    .replace('vec2 sampleUv = vUv + offset;', 'vec2 sampleUv = snapToDepthTexel(vUv + offset);')
-    .replace('vec3 sampleNormal = getViewNormal(sampleUv);', 'vec3 sampleNormal = viewNormal;');
-  const [head, body] = adapted.split(main) as [string, string];
-  // The pixel itself, everywhere main reads it.
-  return `${head}${main}\n  vec2 aoUv = snapToDepthTexel(vUv);${body.replace(/\bvUv\b/g, 'aoUv')}`;
+    ],
+    ['void main() {', 1, 'void main() {\n  vec2 aoUv = snapToDepthTexel(vUv);'],
+    // Beyond AO_MAX_DISTANCE the final pass never composites it: unoccluded, at once. The sky
+    // (at the far plane) leaves here too, as it did by its discard.
+    [
+      'float depth = getDepth(vUv.xy);',
+      1,
+      'float depth = getDepth(vUv.xy);\n  if (-getViewPosition(vUv, depth).z >= AO_MAX_DISTANCE) { gl_FragColor = vec4(1.0); return; }',
+    ],
+    ...(kind === 'gtao'
+      ? ([
+          // The horizon samples.
+          ['vec2 sampleUv = sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5;', 1, 'vec2 sampleUv = snapToDepthTexel(sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5);'],
+          ['if (abs(viewDelta.z) < thickness) {', 2, 'if (abs(viewDelta.z) < thickness && dot(viewDelta, viewDelta) > 0.0) {'],
+        ] as const)
+      : ([
+          // The neighbours, and their normal.
+          ['vec2 sampleUv = vUv + offset;', 1, 'vec2 sampleUv = snapToDepthTexel(vUv + offset);'],
+          ['vec3 sampleNormal = getViewNormal(sampleUv);', 1, 'vec3 sampleNormal = viewNormal;'],
+        ] as const)),
+  ];
+  let adapted = fragmentShader;
+  for (const [anchor, count, replacement] of edits) {
+    const pattern = typeof anchor === 'string' ? new RegExp(anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g') : anchor;
+    const found = adapted.match(pattern)?.length ?? 0;
+    if (found !== count) {
+      throw new Error(`gtao: three.js's ${kind} shader changed (${String(anchor)} found ${found} times, not ${count}); review adaptGtaoShader`);
+    }
+    adapted = adapted.replace(pattern, typeof replacement === 'string' ? () => replacement : replacement);
+  }
+  // The pixel itself, everywhere main reads it: the snapped UV.
+  const [head, body] = adapted.split('vec2 aoUv = snapToDepthTexel(vUv);') as [string, string];
+  return `${head}vec2 aoUv = snapToDepthTexel(vUv);${body.replace(/\bvUv\b/g, 'aoUv')}`;
 }
 
 /** The seed of the denoise's rotation noise, so every load draws the same AO. */
@@ -167,8 +191,10 @@ export class GtaoPass extends Pass {
       samples: settings.directions,
     });
     this.gtao.updatePdMaterial(GTAO.denoise);
+    this.gtao.gtaoMaterial.fragmentShader = adaptGtaoShader(this.gtao.gtaoMaterial.fragmentShader, 'gtao');
+    this.gtao.pdMaterial.fragmentShader = adaptGtaoShader(this.gtao.pdMaterial.fragmentShader, 'denoise');
     for (const material of [this.gtao.gtaoMaterial, this.gtao.pdMaterial]) {
-      material.fragmentShader = adaptGtaoShader(material.fragmentShader);
+      material.defines.AO_MAX_DISTANCE = AO_MAX_DISTANCE_M.toFixed(1);
     }
     this.gtao.gtaoMaterial.name = 'gtao';
     this.gtao.pdMaterial.name = 'gtao-denoise';

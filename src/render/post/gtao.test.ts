@@ -2,7 +2,7 @@ import { DepthTexture, Mesh, PerspectiveCamera, Scene, type WebGLRenderer, type 
 import { GTAOShader } from 'three/addons/shaders/GTAOShader.js';
 import { PoissonDenoiseShader } from 'three/addons/shaders/PoissonDenoiseShader.js';
 import { describe, expect, it, vi } from 'vitest';
-import { GTAO, QUALITY_PRESETS } from '../../config';
+import { AO_MAX_DISTANCE_M, GTAO, QUALITY_PRESETS } from '../../config';
 import { fullScreenTriangle } from './FinalPass';
 import { aoParam, aoSize, type AoSettings, GtaoPass, hasAo, adaptGtaoShader } from './gtao';
 
@@ -183,7 +183,7 @@ describe('GTAO', () => {
 
 describe('three’s GTAO shaders, adapted', () => {
   it('rewrites three’s GTAO shader: the pixel, its horizon samples and their guard', () => {
-    const source = adaptGtaoShader(GTAOShader.fragmentShader);
+    const source = adaptGtaoShader(GTAOShader.fragmentShader, 'gtao');
     expect(source).toContain('vec2 snapToDepthTexel(');
     const main = source.slice(source.indexOf('void main() {'));
     expect(main).toContain('vec2 aoUv = snapToDepthTexel(vUv);');
@@ -194,7 +194,7 @@ describe('three’s GTAO shaders, adapted', () => {
   });
 
   it('rewrites three’s denoise shader: the pixel and its neighbours, weighed by the pixel’s plane', () => {
-    const source = adaptGtaoShader(PoissonDenoiseShader.fragmentShader);
+    const source = adaptGtaoShader(PoissonDenoiseShader.fragmentShader, 'denoise');
     const main = source.slice(source.indexOf('void main() {'));
     expect(main).toContain('vec2 aoUv = snapToDepthTexel(vUv);');
     expect(main).toContain('vec2 sampleUv = snapToDepthTexel(aoUv + offset);');
@@ -203,13 +203,37 @@ describe('three’s GTAO shaders, adapted', () => {
     expect(main.split('vec2 aoUv = snapToDepthTexel(vUv);')[1]).not.toMatch(/\bvUv\b/);
   });
 
+  it('ends both at once beyond the distance the final pass composites AO to', () => {
+    for (const [shader, kind] of [
+      [GTAOShader.fragmentShader, 'gtao'],
+      [PoissonDenoiseShader.fragmentShader, 'denoise'],
+    ] as const) {
+      const main = adaptGtaoShader(shader, kind).split('void main() {').at(-1)!;
+      const early = main.indexOf('if (-getViewPosition(aoUv, depth).z >= AO_MAX_DISTANCE) { gl_FragColor = vec4(1.0); return; }');
+      // Right after the depth read, before any normal or sample.
+      expect(early).toBeGreaterThan(main.indexOf('float depth = getDepth(aoUv.xy);'));
+      expect(early).toBeLessThan(main.indexOf('getViewNormal('));
+    }
+  });
+
   it('refuses a shader it does not know, rather than draw it unsnapped', () => {
-    expect(() => adaptGtaoShader('void main() { gl_FragColor = vec4(1.0); }')).toThrow(/review adaptGtaoShader/);
+    expect(() => adaptGtaoShader('void main() { gl_FragColor = vec4(1.0); }', 'gtao')).toThrow(/review adaptGtaoShader/);
+  });
+
+  it('refuses a shader with one of its anchors missing, or found more times than it knows', () => {
+    // The denoise's anchors are not the GTAO's: each kind misses some of the other's.
+    expect(() => adaptGtaoShader(GTAOShader.fragmentShader, 'denoise')).toThrow(/denoise shader changed .*found 0 times, not 1/);
+    expect(() => adaptGtaoShader(PoissonDenoiseShader.fragmentShader, 'gtao')).toThrow(/gtao shader changed .*found 0 times, not 1/);
+    // A third horizon guard: two are known.
+    const extra = GTAOShader.fragmentShader.replace('void main() {', 'void unused(vec3 viewDelta, float thickness) { if (abs(viewDelta.z) < thickness) {} }\nvoid main() {');
+    expect(() => adaptGtaoShader(extra, 'gtao')).toThrow(/found 3 times, not 2/);
   });
 
   it('is what the pass draws with', () => {
     const { pass } = setup();
-    expect(pass.gtao.gtaoMaterial.fragmentShader).toBe(adaptGtaoShader(GTAOShader.fragmentShader));
-    expect(pass.gtao.pdMaterial.fragmentShader).toBe(adaptGtaoShader(PoissonDenoiseShader.fragmentShader));
+    expect(pass.gtao.gtaoMaterial.fragmentShader).toBe(adaptGtaoShader(GTAOShader.fragmentShader, 'gtao'));
+    expect(pass.gtao.pdMaterial.fragmentShader).toBe(adaptGtaoShader(PoissonDenoiseShader.fragmentShader, 'denoise'));
+    expect(pass.gtao.gtaoMaterial.defines.AO_MAX_DISTANCE).toBe(AO_MAX_DISTANCE_M.toFixed(1));
+    expect(pass.gtao.pdMaterial.defines.AO_MAX_DISTANCE).toBe(AO_MAX_DISTANCE_M.toFixed(1));
   });
 });
