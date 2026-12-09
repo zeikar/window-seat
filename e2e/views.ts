@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { QualityPreset } from '../src/render/quality';
+import { PRESETS, type QualityPreset } from '../src/render/quality';
 import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
@@ -72,14 +72,22 @@ export function frameCounts(page: Page): Promise<RenderMeasure> {
 
 /**
  * The preset is in force, and a frame of the view is within its render budget, drawing into
- * exactly the render targets the preset has now. Returns the counts.
+ * exactly the render targets the preset has now. Its sun shadow pass (#55) is counted in the
+ * budget's calls: none on a preset without cascades (Low), some on the others, at every view.
+ * Returns the counts.
  */
 export async function expectWithinBudget(page: Page, preset: QualityPreset, view: ReferenceViewName): Promise<RenderMeasure> {
   expect(await page.evaluate(() => window.__windowSeat!.quality.preset)).toBe(preset);
   const counts = await frameCounts(page);
-  const where = `${preset} at ${view}: ${JSON.stringify(counts)}`;
+  const shadowCalls = await page.evaluate(() => window.__windowSeat!.renderInfo.shadowCalls);
+  const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls })}`;
   expect(budgetOverruns(counts, RENDER_BUDGETS[preset][view]), where).toEqual([]);
   expect(counts.renderTargets, where).toBe(EXPECTED_RENDER_TARGETS[preset]);
+  if (PRESETS[preset].shadows.cascades === 0) expect(shadowCalls, where).toBe(0);
+  else {
+    expect(shadowCalls, where).toBeGreaterThan(0);
+    expect(shadowCalls, where).toBeLessThan(counts.calls);
+  }
   return counts;
 }
 

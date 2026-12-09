@@ -344,9 +344,17 @@ describe('the sun', () => {
     expect(body.layers.isEnabled(0)).toBe(false);
     expect(body.castShadow).toBe(true);
     sun.addTrainBody(body);
-    // The golden-hour sun stands on the window's side: the train's shadow falls behind the eye.
-    expect(body.visible).toBe(false);
+    // The golden-hour sun stands on the window's side: the train's shadow falls behind the eye,
+    // so the body is out of the scene graph (WebGLRenderer.compile compiles hidden meshes too).
+    expect(body.parent).toBeNull();
     sun.setDirection(150, 20);
-    expect(body.visible).toBe(true);
+    expect(body.parent).toBe(sun.object);
+    // Low: no cascades, so no body, wherever the sun stands.
+    sun.setQuality(QUALITY_PRESETS.low.shadows, mockRenderer().renderer);
+    expect(body.parent).toBeNull();
+    sun.setQuality(QUALITY_PRESETS.medium.shadows, mockRenderer().renderer);
+    expect(body.parent).toBe(sun.object);
+    sun.setDirection(60, 12);
+    expect(body.parent).toBeNull();
   });
 });

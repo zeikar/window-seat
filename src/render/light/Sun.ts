@@ -252,10 +252,12 @@ export class Sun {
   }
 
   /**
-   * A shadow-only mesh of the train (on SHADOW_ONLY_LAYER). It casts only while the sun stands
-   * on the aisle's side of the carriage (`uSunDir.z` > 0): with the sun on the window's side,
-   * as at golden hour, its shadow falls behind the eye, so it would cost a draw per cascade for
-   * nothing on screen.
+   * A shadow-only mesh of the train (on SHADOW_ONLY_LAYER), in world coordinates. The sun puts
+   * it in the scene (under {@link object}) only while it can cast into view: on a preset with
+   * cascades, with the sun on the aisle's side of the carriage (`uSunDir.z` > 0). With the sun
+   * on the window's side, as at golden hour, its shadow falls behind the eye, so it would cost a
+   * draw per cascade for nothing on screen. Out of the scene graph rather than hidden, because
+   * WebGLRenderer.compile compiles hidden meshes too: Low compiles no program for it.
    */
   addTrainBody(body: Object3D): void {
     this.trainBodies.push(body);
@@ -291,6 +293,7 @@ export class Sun {
     });
     // The second cascade takes over at the split; with one, it never does.
     this.look.uniforms.uSunCascadeSplit.value = settings.cascades > 1 ? SUN_SHADOW_SPLIT_M : 1e30;
+    this.updateTrainBodies();
     this.refit();
   }
 
@@ -335,8 +338,11 @@ export class Sun {
   }
 
   private updateTrainBodies(): void {
-    const show = this.basis.s.z > 0;
-    for (const body of this.trainBodies) body.visible = show;
+    const cast = this.settings.cascades > 0 && this.basis.s.z > 0;
+    for (const body of this.trainBodies) {
+      if (cast) this.object.add(body);
+      else body.removeFromParent();
+    }
   }
 
   private refit(): void {

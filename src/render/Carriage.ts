@@ -416,8 +416,8 @@ const TRAIN_BODY = { length: 120, windowPitch: 5.2 } as const;
  * the roof and the underframe, a train's length, as one mesh on SHADOW_ONLY_LAYER. The eye never
  * draws it (the camera sees layer 0 only), and nothing but the shadow cameras sees that layer, so
  * no later pass (GTAO, normals) does either. Placed in the scene at the carriage rig's rest pose
- * (rig-local metres from the floor on the track centreline): add it to the scene and give it to
- * the Sun, which lets it cast only when its shadow can fall in view (Sun.addTrainBody).
+ * (rig-local metres from the floor on the track centreline): give it to the Sun, which puts it in
+ * the scene only when its shadow can fall in view (Sun.addTrainBody).
  */
 export function createTrainShadowBody(): Mesh {
   const half = TRAIN_BODY.length / 2;

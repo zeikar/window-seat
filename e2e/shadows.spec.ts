@@ -1,0 +1,165 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Vector3 } from 'three';
+import { CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { GOLDEN_HOUR } from '../src/palette';
+import { sunDirection } from '../src/render/toon';
+import { generateChunk } from '../src/world/generate';
+import type { House } from '../src/world/villages';
+import { REFERENCE_VIEWS } from './budgets';
+import { openView, SMALL_VIEWPORT, watchProblems } from './views';
+
+// The sun's cast shadows (#55) at Medium, frozen in the village reference view, found through
+// the line's own description (no hard-coded pixels): the ground a house shades, seen from the
+// window, is in the shadow band (darker and bluer than the nearest lit ground beside it); with
+// the cast shadows off, or the houses hidden, the same pixel is lit; and moving the sun
+// (`setSunElevation`) moves the shadow with it.
+
+test.use({ viewport: SMALL_VIEWPORT });
+
+type Pixel = [number, number, number, number];
+type Point = { x: number; y: number };
+/** A point on the ground: metres along the line, and out from the track. */
+type Ground = { at: number; lateral: number };
+
+const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
+/** Blue's share of the colour: the shadow band is lit by the sky, through the palette's shadow tint. */
+const blueness = (p: Pixel): number => p[2] / Math.max(1, p[0] + p[1] + p[2]);
+/** Two reads of a pixel alike, but for rounding (a frozen frame redraws byte for byte). */
+const same = (a: Pixel, b: Pixel): boolean => a.every((v, i) => Math.abs(v - b[i]!) <= 2);
+
+/** Out of the window, below the houses' bases' horizon and above the fence, clear of the grab poles and the mullion. */
+function onOpenGround(p: Point): boolean {
+  if (p.x < 0.06 || p.x > 0.94 || p.y < 0.47 || p.y > 0.6) return false;
+  return [0.36, 0.64, 0.905].every((post) => Math.abs(p.x - post) > 0.03);
+}
+
+/** The village view's houses, nearest first, and where the frozen ride stands. */
+function villageHouses(): { distance: number; houses: (House & { at: number })[] } {
+  const distance = REFERENCE_VIEWS.village.freeze;
+  const houses: (House & { at: number })[] = [];
+  for (let k = Math.floor((distance - MIDDLE_BAND_MAX) / CHUNK_LENGTH); k * CHUNK_LENGTH < distance + MIDDLE_BAND_MAX; k++) {
+    const chunk = generateChunk(7, k);
+    for (const h of chunk.middle.houses) houses.push({ ...h, at: chunk.start + h.x });
+  }
+  return { distance, houses: houses.sort((a, b) => a.lateral - b.lateral) };
+}
+
+/**
+ * Where a house's shadow falls for a sun elevation, on the ground: the house's centre a fraction
+ * of the way up its ridge (inside its walls and roof whatever its shape or turn, for 0.6 to 0.9)
+ * projected down along the sunlight. The world's z is −lateral.
+ */
+function shadowOnGround(house: House & { at: number }, elevationDeg: number, up = 0.6): Ground {
+  const s = sunDirection({ sunAzimuthDeg: GOLDEN_HOUR.sunAzimuthDeg, sunElevationDeg: elevationDeg }, new Vector3());
+  const h = house.height * up;
+  return { at: house.at - (s.x / s.y) * h, lateral: house.lateral + (s.z / s.y) * h };
+}
+
+/** Where ground points (metres along the line, lateral) fall in the frame, and whether the carriage hides them. */
+const screenPoints = (page: Page, ground: readonly Ground[]) =>
+  page.evaluate((pts) => pts.map(([d, l]) => window.__windowSeat!.screenPoint(d!, 0, l!)), ground.map((g) => [g.at, g.lateral]));
+const pixelsAt = (page: Page, points: readonly Point[]): Promise<Pixel[]> =>
+  page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], points.map((p) => [p.x, p.y] as const));
+
+/** The ground in each house's shadow that the window shows: its place on the ground and in the frame. */
+async function shadedGround(page: Page, elevationDeg: number, up = 0.6): Promise<{ house: House & { at: number }; ground: Ground; point: Point }[]> {
+  const houses = villageHouses().houses;
+  const ground = houses.map((h) => shadowOnGround(h, elevationDeg, up));
+  const points = await screenPoints(page, ground);
+  return houses
+    .map((house, i) => ({ house, ground: ground[i]!, point: { x: points[i]!.x, y: points[i]!.y }, hidden: points[i]!.hidden }))
+    .filter((s) => s.ground.lateral > 8 && !s.hidden && onOpenGround(s.point))
+    .map(({ house, ground: g, point }) => ({ house, ground: g, point }));
+}
+
+/**
+ * Each point's pixels with the cast shadows on and off (the same frozen frame otherwise), and
+ * with the houses (and their outlines) hidden; shadows and houses back afterwards.
+ */
+async function onOffUnhoused(page: Page, points: readonly Point[]): Promise<{ on: Pixel[]; off: Pixel[]; unhoused: Pixel[] }> {
+  const on = await pixelsAt(page, points);
+  await page.evaluate(() => window.__windowSeat!.setSunShadows(false));
+  const off = await pixelsAt(page, points);
+  await page.evaluate(() => window.__windowSeat!.setSunShadows(true));
+  expect(await page.evaluate(() => window.__windowSeat!.setMeshesVisible('houses-', false))).toBeGreaterThan(0);
+  const unhoused = await pixelsAt(page, points);
+  await page.evaluate(() => window.__windowSeat!.setMeshesVisible('houses-', true));
+  return { on, off, unhoused };
+}
+
+/** Grass: greener than red and blue (a sunlit plaster wall, a roof or a yard is not). */
+const grassLike = (p: Pixel): boolean => p[1] > p[0] && p[1] > p[2];
+
+/**
+ * The nearest lit ground beside a shaded ground point, at the same distance out (so as far from
+ * the eye and as lit by the sun): stepping along the line both ways a metre and a half at a
+ * time, past the end of a low sun's long shadow, the first open-window pixel of grass that
+ * neither the cast shadows nor the houses change.
+ */
+async function litBeside(page: Page, ground: Ground): Promise<{ point: Point; pixel: Pixel } | null> {
+  const along = Array.from({ length: 30 }, (_, i) => (i + 1) * 1.5).flatMap((k) => [k, -k]);
+  const projected = await screenPoints(page, along.map((k) => ({ at: ground.at + k, lateral: ground.lateral })));
+  const steps = projected.filter((p) => !p.hidden && onOpenGround(p)).map((p) => ({ x: p.x, y: p.y }));
+  const { on, off, unhoused } = await onOffUnhoused(page, steps);
+  const i = steps.findIndex((_, j) => grassLike(on[j]!) && same(on[j]!, off[j]!) && same(on[j]!, unhoused[j]!));
+  return i < 0 ? null : { point: steps[i]!, pixel: on[i]! };
+}
+
+test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
+  test('a house shades the ground in the shadow band; with cast shadows off, or the houses hidden, the same pixel is lit', async ({ page }) => {
+    const problems = watchProblems(page);
+    await openView(page, 'village', 'medium');
+    expect(await page.evaluate(() => window.__windowSeat!.sun?.cascades.length)).toBe(1);
+
+    const candidates = await shadedGround(page, GOLDEN_HOUR.sunElevationDeg);
+    const reads = await onOffUnhoused(page, candidates.map((s) => s.point));
+    // Grass where the shadow falls (with the shadows off), not a nearer house in front of it.
+    const shaded = candidates.map((s, i) => ({ ...s, on: reads.on[i]!, off: reads.off[i]!, unhoused: reads.unhoused[i]! })).filter((s) => grassLike(s.off));
+    expect(shaded.length, `houses whose shadow falls on grass in view: ${JSON.stringify(candidates)}`).toBeGreaterThanOrEqual(1);
+
+    let checked = 0;
+    for (const s of shaded) {
+      const where = `house at ${s.house.at.toFixed(1)} m, ${s.house.lateral.toFixed(1)} m out, ${s.house.height.toFixed(1)} m high; frame point ${JSON.stringify(s.point)}`;
+      const lit = await litBeside(page, s.ground);
+      if (!lit) continue;
+      // In the shadow band: darker and bluer than the lit ground beside it.
+      expect(luma(s.on), `${where}: darker than the lit ground ${JSON.stringify(lit)}, read ${s.on}`).toBeLessThan(luma(lit.pixel) - 8);
+      expect(blueness(s.on), `${where}: bluer than the lit ground ${JSON.stringify(lit)}, read ${s.on}`).toBeGreaterThan(blueness(lit.pixel) + 0.02);
+      // Lit with the cast shadows off, and with the houses hidden: their shadow it was.
+      for (const [name, read] of [['cast shadows off', s.off], ['houses hidden', s.unhoused]] as const) {
+        expect(luma(read), `${where}: ${name}, read ${read} against ${s.on}`).toBeGreaterThan(luma(s.on) + 8);
+        expect(blueness(read), `${where}: ${name}, read ${read} against ${s.on}`).toBeLessThan(blueness(s.on) - 0.02);
+      }
+      checked++;
+    }
+    expect(checked, 'shaded points with lit ground beside them').toBeGreaterThanOrEqual(1);
+    expect(problems).toEqual([]);
+  });
+
+  test('setSunElevation moves the shadows: a higher sun lights the ground the low sun shaded, and shades the ground its own shadow falls on', async ({ page }) => {
+    const problems = watchProblems(page);
+    await openView(page, 'village', 'medium');
+    const shadedBy = async (elevationDeg: number, up = 0.6) => {
+      const candidates = await shadedGround(page, elevationDeg, up);
+      const { on, off } = await onOffUnhoused(page, candidates.map((s) => s.point));
+      return candidates.filter((_, i) => grassLike(off[i]!) && luma(on[i]!) < luma(off[i]!) - 8);
+    };
+    const low = await shadedBy(GOLDEN_HOUR.sunElevationDeg);
+    expect(low.length, 'grass the golden-hour sun\'s house shadows fall on').toBeGreaterThanOrEqual(1);
+
+    // High enough that no house's shadow reaches as far as at 12° (the ridge's reaches 1.9 of its
+    // height along the line, the 12° points 2.4), low enough that the shadows still fall clear of the walls.
+    const high = 25;
+    await page.evaluate((deg) => window.__windowSeat!.setSunElevation(deg), high);
+    expect(await page.evaluate(() => window.__windowSeat!.sun?.elevationDeg)).toBe(high);
+    // The low sun's long shadows reach further than the high sun's: where they fell is lit now.
+    const after = await onOffUnhoused(page, low.map((s) => s.point));
+    low.forEach((s, i) => {
+      expect(same(after.on[i]!, after.off[i]!), `${JSON.stringify(s.point)}: lit at ${high}°, read ${after.on[i]} against ${after.off[i]}`).toBe(true);
+    });
+    // And the high sun's own, shorter shadows fall on the ground nearer each house.
+    const nearer = [...(await shadedBy(high, 0.6)), ...(await shadedBy(high, 0.85))];
+    expect(nearer.length, `grass the houses shade at ${high}°`).toBeGreaterThanOrEqual(1);
+    expect(problems).toEqual([]);
+  });
+});

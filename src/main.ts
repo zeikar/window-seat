@@ -96,9 +96,7 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
-const trainBody = createTrainShadowBody();
-engine.scene.add(trainBody);
-sun.addTrainBody(trainBody);
+sun.addTrainBody(createTrainShadowBody());
 sky.setOutputDither(engine.renderPath === 'direct');
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
