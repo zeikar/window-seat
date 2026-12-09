@@ -435,8 +435,8 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     this.faces = boards.entries.map((_, i) => pool(g, `name-boards-${i}`, kit.box, boards.material(i), M.board, undefined, false));
     this.posts = pool(g, 'name-board-posts', kit.box, kit.frame, M.board * 2, kit.frameOutline);
     this.benches = pool(g, 'station-bench', kit.box, kit.wood, M.bench * BENCH_PIECES.length, kit.woodOutline);
-    this.cabinets = pool(g, 'vending-machine', kit.box, kit.vending, M.vending, kit.vendingOutline);
-    this.fronts = pool(g, 'vending-front', kit.box, kit.vendingFront, M.vending, undefined, false);
+    this.cabinets = pool(g, 'station-vending', kit.box, kit.vending, M.vending, kit.vendingOutline);
+    this.fronts = pool(g, 'station-vending-front', kit.box, kit.vendingFront, M.vending, undefined, false);
     this.railPosts = pool(g, 'railing-posts', kit.box, kit.railing, MAX_RAILING_POSTS, kit.railingOutline);
     const rails = STATION_RAILING_RAIL_HEIGHTS.length;
     this.rails = pool(g, 'railing-rails', kit.openBox, kit.railing, rails, kit.railingOutline);

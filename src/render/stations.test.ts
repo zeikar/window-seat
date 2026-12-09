@@ -227,8 +227,8 @@ describe('the stations layer', () => {
     expect(count('name-boards-')).toBe(of('board'));
     expect(count('name-board-posts')).toBe(2 * of('board'));
     expect(count('station-bench')).toBe(BENCH_PIECE_COUNT * of('bench'));
-    expect(count('vending-machine')).toBe(of('vending'));
-    expect(count('vending-front')).toBe(of('vending'));
+    expect(count('station-vending')).toBe(of('vending'));
+    expect(count('station-vending-front')).toBe(of('vending'));
     expect(count('railing-rails')).toBe(2 * of('railing'));
     expect(count('railing-posts')).toBeGreaterThan(10);
     // A capped end for each end of a cut piece that is not at a chunk edge.
@@ -242,7 +242,7 @@ describe('the stations layer', () => {
     // Only the textured faces are drawn out of view; every outline shows with its source.
     layer.object.traverse((o) => {
       if (!(o instanceof InstancedMesh)) return;
-      expect(o.frustumCulled, o.name).toBe(!/^(name-boards-|vending-front)/.test(o.name));
+      expect(o.frustumCulled, o.name).toBe(!/^(name-boards-|station-vending-front)/.test(o.name));
     });
     const meshes = layer.object.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
     for (const hull of meshes.filter((o) => o.name === '')) {
