@@ -5,6 +5,7 @@ import {
   ATMOSPHERE_SKY_VIEW_LUT,
   ATMOSPHERE_TRANSMITTANCE_LUT,
   IBL_CPU_SH_GRID,
+  IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
 import { GOLDEN_HOUR } from '../../palette';
@@ -224,6 +225,32 @@ describe('SkyLight on the CPU (Low)', () => {
     expect(light.stats.cpuFills).toBe(2);
   });
 
+  it('refreshes only for a sun move of IBL_REFRESH_MIN_DEG or more since the light in force, or a new palette', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const atmosphere = new Atmosphere(look);
+    const light = new SkyLight(look, sky, atmosphere);
+    light.attach(renderer, 'low');
+    const az = GOLDEN_HOUR.sunAzimuthDeg;
+    const el = GOLDEN_HOUR.sunElevationDeg;
+    // Creeping up by a tenth of the threshold a step: no refill until the sum reaches it.
+    const step = IBL_REFRESH_MIN_DEG / 10;
+    for (let i = 1; i <= 9; i++) atmosphere.setSun(az, el + i * step);
+    expect(light.stats.cpuFills).toBe(1);
+    atmosphere.setSun(az, el + 10.5 * step);
+    expect(light.stats.cpuFills).toBe(2);
+    // Measured from that light, not from the startup sun.
+    atmosphere.setSun(az + 0.2, el + 10.5 * step);
+    expect(light.stats.cpuFills).toBe(2);
+    atmosphere.setSun(az + 1, el + 10.5 * step);
+    expect(light.stats.cpuFills).toBe(3);
+    // A palette put in force refills whatever its sun.
+    atmosphere.setPalette(look.palette);
+    expect(light.stats.cpuFills).toBe(4);
+    // Low never has a refresh pending.
+    expect(light.stats.pending).toBe(false);
+    light.dispose();
+  });
+
   it('lights a shadow side with the sky: bluer than the flat tint, never grey or black; the interior keeps its own', () => {
     const look = createLook(GOLDEN_HOUR);
     const base = new Color(0.8, 0.6, 0.4); // palette-guard: not a colour
@@ -260,6 +287,13 @@ describe('the PMREM', () => {
     expect(size(new PMREMGenerator(renderer), 64)).toBe(256);
     const sized = new SizedPmremGenerator(renderer);
     expect([64, 128, 256, 100, 4].map((face) => size(sized, face))).toEqual([64, 128, 256, 64, 16]);
+    // three's own copy of the cube and its box, which the sky light frees on Low (a rename fails here).
+    const three = new PMREMGenerator(renderer);
+    expect(three).toHaveProperty('_sourceTarget', null);
+    expect((three as unknown as { _boxMesh: { geometry: unknown } })._boxMesh.geometry).toBeDefined();
+    expect(sized.sourceTarget).toBeNull();
+    sized.freeGpuData();
+    expect(sized.sourceTarget).toBeNull();
   });
 });
 

@@ -25,6 +25,7 @@ import {
   IBL_CPU_SH_GRID,
   IBL_CPU_SKY_VIEW_LUT,
   IBL_CPU_TRANSMITTANCE_LUT,
+  IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
 import type { Palette } from '../../palette';
@@ -60,8 +61,12 @@ import type { Look } from '../toon';
 // to the CPU, so a day cycle never stalls the pipeline. Until the new environment is ready the
 // surfaces keep the previous one: the faces are captured into a cube no surface reads, and the
 // PMREM and the SH are both rewritten in the frame after the last face. The capture runs only
-// when the sun or the palette changes (Atmosphere.onSunChange), never otherwise; at startup and
-// on a preset change it runs whole, outside the frame callback.
+// when the sun moves IBL_REFRESH_MIN_DEG or the palette changes (Atmosphere.onSunChange), never
+// otherwise; a move during a capture starts another once it is filtered. A preset of another size
+// captures the same way, the surfaces keeping the old size's PMREM until the new one is filtered;
+// at startup and on a return from Low (no environment to keep) it runs whole, outside the frame
+// callback. The filter (the PMREM's mips, then the SH) is one synchronous step: splitting it
+// across frames (a PMREM mip a frame, double-buffered) is left to the GPU budgets' tuning (#71).
 //
 // On Low (and where the GPU cannot draw half-float targets) there is no cube: the SH is projected
 // on the CPU from the atmosphere's own CPU model (atmosphere/skyRadiance.ts) at small tables, into
@@ -241,7 +246,15 @@ export class CpuSkySh {
   /** The palette the transmittance and multiple scattering were filled for. */
   private palette: Palette | null = null;
   private readonly sun: [number, number, number] = [0, 0, 0];
-  private readonly radiance: Radiance = (x, y, z, out) => lookupSky(this.skyView, [x, y, z], this.sun, out);
+  /** The direction a sample looks up, rewritten per sample (no allocation). */
+  private readonly direction: [number, number, number] = [0, 0, 0];
+  private readonly radiance: Radiance = (x, y, z, out) => {
+    const d = this.direction;
+    d[0] = x;
+    d[1] = y;
+    d[2] = z;
+    return lookupSky(this.skyView, d, this.sun, out);
+  };
 
   /**
    * The irradiance SH over π of the palette's sky with the sun at an azimuth and elevation
@@ -441,12 +454,29 @@ const PMREM_MIN_LOD_SIZE = 8;
  * PMREM has the same rough mips): Medium's 64 px sky would cost Ultra's to filter, about a second
  * on SwiftShader. At 64 px the PMREM has 4 mips (roughness 0, 0.18, 0.42 and 1), which a sky
  * this soft fills, and the surfaces read its mip count (uEnvMaxLod). It overrides the generator's
- * private size setter, whose presence the unit tests check, so a three upgrade that drops it fails
- * there rather than silently filtering at 256.
+ * private size setter and frees its private copy of the cube and box, whose presence the unit tests
+ * check, and the sky light checks every PMREM's size against its capture's, so a three upgrade
+ * that drops either fails rather than silently filtering at 256.
  */
 export class SizedPmremGenerator extends PMREMGenerator {
   _setSize(cubeSize: number): void {
     (this as unknown as { _cubeSize: number })._cubeSize = Math.max(2 ** Math.floor(Math.log2(cubeSize)), PMREM_MIN_LOD_SIZE * 2);
+  }
+
+  /** The generator's own copy of the cube it filters from (three's `_sourceTarget`), null until the first filter. */
+  get sourceTarget(): WebGLCubeRenderTarget | null {
+    return (this as unknown as { _sourceTarget: WebGLCubeRenderTarget | null })._sourceTarget;
+  }
+
+  /**
+   * Free what the generator holds on the GPU but its materials (and so their programs): its copy
+   * of the cube, and its box's buffers (three's `_boxMesh`). The next filter makes the one and
+   * uploads the other anew.
+   */
+  freeGpuData(): void {
+    this.sourceTarget?.dispose();
+    (this as unknown as { _sourceTarget: WebGLCubeRenderTarget | null })._sourceTarget = null;
+    (this as unknown as { _boxMesh: Mesh })._boxMesh.geometry.dispose();
   }
 }
 
@@ -462,21 +492,9 @@ function captureTarget(size: number): WebGLCubeRenderTarget {
   return target;
 }
 
-/** The capture's mip whose faces are IBL_SH_GRID texels wide. */
-function shSourceLod(size: number): number {
-  return Math.max(Math.log2(size / IBL_SH_GRID), 0);
-}
-
-/**
- * The render targets a GPU sky light keeps (see {@link SkyLight.renderTargets}): the capture
- * cube, the PMREM, PMREMGenerator's own copy of the cube it filters from, and the SH's 9 × 1.
- */
-export const SKY_LIGHT_GPU_TARGETS = 4;
-
-/** The GPU's targets and passes. Only the capture cube depends on the preset's size. */
-class GpuSkyLight {
-  capture: WebGLCubeRenderTarget;
-  readonly sh = new WebGLRenderTarget(SH_COEFFICIENTS, 1, {
+/** The SH's target: 9 × 1 half-float texels, one per coefficient, read with texelFetch. */
+function shTarget(): WebGLRenderTarget {
+  const target = new WebGLRenderTarget(SH_COEFFICIENTS, 1, {
     type: HalfFloatType,
     format: RGBAFormat,
     minFilter: NearestFilter,
@@ -484,25 +502,50 @@ class GpuSkyLight {
     generateMipmaps: false,
     depthBuffer: false,
   });
+  target.texture.name = 'sky-light-sh';
+  return target;
+}
+
+/** The capture's mip whose faces are IBL_SH_GRID texels wide. */
+function shSourceLod(size: number): number {
+  return Math.max(Math.log2(size / IBL_SH_GRID), 0);
+}
+
+/**
+ * The render targets a GPU sky light keeps between refreshes (see {@link SkyLight.renderTargets}):
+ * the capture cube, the PMREM, PMREMGenerator's own copy of the cube it filters from, and the SH's
+ * 9 × 1. Across a preset's new size the old PMREM is kept too, until the new one is filtered.
+ */
+export const SKY_LIGHT_GPU_TARGETS = 4;
+
+/**
+ * The GPU's targets and passes. The passes (the generator's materials, the SH pass) live as long
+ * as the sky light, so a return from Low compiles nothing; the targets are made for a size and
+ * freed on Low.
+ */
+class GpuSkyLight {
+  capture: WebGLCubeRenderTarget | null = null;
+  sh: WebGLRenderTarget | null = null;
   pmrem: WebGLCubeRenderTarget | null = null;
-  private readonly generator: SizedPmremGenerator;
+  /** The PMREM of the size before a preset's new one: still the surfaces' until the new one is filtered. */
+  retired: WebGLCubeRenderTarget | null = null;
+  readonly generator: SizedPmremGenerator;
   private readonly cubeCamera: CubeCamera;
   private readonly shPass: ShaderMaterial;
   private readonly quad = new Mesh(fullScreenTriangle());
   private readonly camera = new Camera();
 
   constructor(renderer: WebGLRenderer, size: number) {
-    this.capture = captureTarget(size);
-    this.sh.texture.name = 'sky-light-sh';
     this.generator = new SizedPmremGenerator(renderer);
+    this.capture = captureTarget(size);
     this.cubeCamera = new CubeCamera(1, CAMERA_FAR_M, this.capture);
     this.cubeCamera.coordinateSystem = renderer.coordinateSystem;
     this.cubeCamera.updateCoordinateSystem();
     this.shPass = new ShaderMaterial({
       name: 'sky-light-sh',
       uniforms: {
-        uSource: { value: this.capture.texture },
-        uSourceLod: { value: shSourceLod(size) },
+        uSource: { value: null },
+        uSourceLod: { value: 0 },
         uGrid: { value: IBL_SH_GRID },
         uChroma: { value: 1 },
       },
@@ -514,26 +557,56 @@ class GpuSkyLight {
     });
     this.quad.material = this.shPass;
     this.quad.frustumCulled = false;
+    this.allocate(size);
   }
 
-  /** The capture cube's face size (px). */
+  /** The capture cube's face size (px), 0 with no targets. */
   get size(): number {
-    return this.capture.width;
+    return this.capture?.width ?? 0;
+  }
+
+  /** Whether the surfaces have an environment from it to keep (a PMREM, of this size or the last). */
+  get bound(): boolean {
+    return this.pmrem !== null || this.retired !== null;
   }
 
   /**
-   * A capture cube of another size, in place of this one, and the PMREM made anew at the next
-   * filter (the generator remakes its own copy of the cube); the SH's target is kept.
+   * Targets for a capture of `size`: a capture cube of that size (in place of another's: no
+   * surface reads it) and the SH's target. A PMREM of another size is retired, not freed: the
+   * surfaces keep it until the next filter makes one of the new size. True when the capture is new.
    */
-  resize(size: number): void {
-    if (size === this.size) return;
-    this.pmrem?.dispose();
-    this.pmrem = null;
-    this.capture.dispose();
+  allocate(size: number): boolean {
+    this.sh ??= shTarget();
+    if (this.capture && this.capture.width === size) return false;
+    this.capture?.dispose();
     this.capture = captureTarget(size);
     this.cubeCamera.renderTarget = this.capture;
     this.shPass.uniforms.uSource!.value = this.capture.texture;
     this.shPass.uniforms.uSourceLod!.value = shSourceLod(size);
+    if (this.pmrem && this.pmrem.width !== size) {
+      this.retired?.dispose();
+      this.retired = this.pmrem;
+      this.pmrem = null;
+    }
+    return true;
+  }
+
+  /** Free every target and buffer (Low), keeping the passes' materials. */
+  freeTargets(): void {
+    this.capture?.dispose();
+    this.sh?.dispose();
+    this.pmrem?.dispose();
+    this.retired?.dispose();
+    this.capture = this.sh = this.pmrem = this.retired = null;
+    this.generator.freeGpuData();
+    // The pass's triangle too (uploaded again at its next draw), so Low keeps no buffer of it.
+    this.quad.geometry.dispose();
+    this.shPass.uniforms.uSource!.value = null;
+  }
+
+  /** The targets alive now: the capture, the SH, the PMREM (and a retired one), and the generator's copy of the cube. */
+  get renderTargets(): number {
+    return [this.capture, this.sh, this.pmrem, this.retired, this.generator.sourceTarget].filter((t) => t !== null).length;
   }
 
   /**
@@ -541,35 +614,46 @@ class GpuSkyLight {
    * cube. Its mips are made once the last face is in, for the SH pass.
    */
   captureFace(renderer: WebGLRenderer, sky: Sky, face: number): void {
+    const capture = this.capture;
+    if (!capture) return;
     this.cubeCamera.position.copy(sky.object.position);
     this.cubeCamera.updateMatrixWorld(true);
-    this.capture.texture.mipmapsAutoUpdate = face === FACES - 1;
+    capture.texture.mipmapsAutoUpdate = face === FACES - 1;
     const previous = renderer.getRenderTarget();
     const previousFace = renderer.getActiveCubeFace();
     const previousLevel = renderer.getActiveMipmapLevel();
-    renderer.setRenderTarget(this.capture, face);
+    renderer.setRenderTarget(capture, face);
     sky.capture(renderer, this.cubeCamera.children[face] as PerspectiveCamera);
     renderer.setRenderTarget(previous, previousFace, previousLevel);
   }
 
-  /** Filter the captured cube into the PMREM and project it into the SH: the new environment, in one go. */
+  /**
+   * Filter the captured cube into the PMREM and project it into the SH: the new environment, in
+   * one go. A retired PMREM is freed once the new one is made. Throws if the PMREM is not the
+   * capture's size (three filtering at its own size after all; see SizedPmremGenerator).
+   */
   filter(renderer: WebGLRenderer, chroma: number): void {
-    // The first call makes the PMREM's target; every later one refilters into it.
-    this.pmrem = this.generator.fromCubemap(this.capture.texture, this.pmrem);
+    const capture = this.capture;
+    const sh = this.sh;
+    if (!capture || !sh) return;
+    // The first filter at a size makes the PMREM's target; every later one refilters into it.
+    this.pmrem = this.generator.fromCubemap(capture.texture, this.pmrem);
+    if (this.pmrem.width !== capture.width) {
+      throw new Error(`sky light: PMREM ${this.pmrem.width} px, capture ${capture.width} px (three's PMREMGenerator._setSize ignored?)`);
+    }
+    this.retired?.dispose();
+    this.retired = null;
     this.shPass.uniforms.uChroma!.value = chroma;
     const previous = renderer.getRenderTarget();
     const previousFace = renderer.getActiveCubeFace();
     const previousLevel = renderer.getActiveMipmapLevel();
-    renderer.setRenderTarget(this.sh);
+    renderer.setRenderTarget(sh);
     renderer.render(this.quad, this.camera);
     renderer.setRenderTarget(previous, previousFace, previousLevel);
   }
 
   dispose(): void {
-    this.capture.dispose();
-    this.sh.dispose();
-    this.pmrem?.dispose();
-    this.pmrem = null;
+    this.freeTargets();
     this.generator.dispose();
     this.shPass.dispose();
     this.quad.geometry.dispose();
@@ -585,16 +669,22 @@ export interface SkyLightStats {
   readonly mode: SkyLightMode | null;
   /** The capture cube's face size (px), 0 on the CPU. */
   readonly size: number;
-  /** Cube faces captured, PMREMs filtered and SH passes drawn on the GPU, SH projected on the CPU. */
+  /** The PMREM's face size (px) in force, 0 with none: the capture's once a refresh at a new size is done. */
+  readonly pmremSize: number;
+  /** Cube faces captured and filters run (a PMREM and an SH each) on the GPU, SH projected on the CPU. */
   readonly faces: number;
   readonly pmrems: number;
-  readonly shPasses: number;
   readonly cpuFills: number;
+  /** Times the GPU's passes (the PMREM generator's materials, the SH pass) were made: once at most, as Low keeps them. */
+  readonly gpuSetups: number;
   /** Whether a refresh is under way (faces still to capture, or the filter). */
   readonly pending: boolean;
-  /** The render targets the sky light keeps now (see SKY_LIGHT_GPU_TARGETS). */
+  /** The render targets alive now (SKY_LIGHT_GPU_TARGETS on the GPU between refreshes). */
   readonly renderTargets: number;
 }
+
+/** Cosine of IBL_REFRESH_MIN_DEG: a sun direction closer to the light's than this is no move. */
+const REFRESH_COS = Math.cos((IBL_REFRESH_MIN_DEG * Math.PI) / 180);
 
 /**
  * The sky's image-based light (see the top of this file): the SH sky light on every preset, and
@@ -609,14 +699,24 @@ export class SkyLight {
   private readonly sky: Sky;
   private readonly atmosphere: Atmosphere;
   private renderer: WebGLRenderer | null = null;
+  /** The GPU's passes, once a preset has needed them (kept on Low, without targets). */
   private gpu: GpuSkyLight | null = null;
+  /** Whether the preset in force draws the sky light on the GPU. */
+  private onGpu = false;
   private cpu: CpuSkySh | null = null;
   private readonly sh = createSh();
   /** The next face to capture (0–5), 6 for the filter, -1 when idle. */
   private step = -1;
+  /** The sun or the palette moved on while a capture was under way: start another once it is filtered. */
+  private dirty = false;
+  /** The sun and the palette (Atmosphere.paletteChanges) the light in force, or under way, was made for. */
+  private madeAzimuthDeg = Number.NaN;
+  private madeElevationDeg = Number.NaN;
+  private madePalette = -1;
   private faceCount = 0;
   private pmremCount = 0;
   private cpuFillCount = 0;
+  private gpuSetupCount = 0;
   private stopSun: (() => void) | null = null;
 
   constructor(look: Look, sky: Sky, atmosphere: Atmosphere) {
@@ -641,42 +741,59 @@ export class SkyLight {
     // Called at once with the sun in force, which the light above was made for.
     let now = true;
     this.stopSun = this.atmosphere.onSunChange(() => {
-      if (!now) this.refresh();
+      if (!now) this.sunMoved();
     });
     now = false;
   }
 
   /**
-   * Put a preset in force: on the GPU its capture cube (a new size makes a new cube; Low frees
-   * every target), on the CPU its tables; then the whole sky light, at once. Outside the frame
-   * callback only: it allocates, and the first PMREM compiles its programs. Call it after
-   * Engine.setQuality, so the sky is captured on the new path.
+   * Put a preset in force. On the GPU at a new size: a capture cube of that size, and a refresh
+   * one face a frame as for a sun move, the surfaces keeping the environment of the size before
+   * until it is filtered (no stall at the switch). Coming from Low (no environment to keep) or at
+   * startup: the whole capture at once. To Low: every GPU target freed (its passes kept, so a
+   * return compiles nothing), and the SH on the CPU at once. Outside the frame callback only: it
+   * allocates, and the first PMREM compiles its programs. Call it after Engine.setQuality, so the
+   * sky is captured on the new path.
    */
   setQuality(preset: QualityPreset): void {
     const renderer = this.renderer;
     if (!renderer) throw new Error('SkyLight.setQuality before attach');
     const size = PRESETS[preset].pmremSize;
     if (this.envMap(preset)) {
-      // Another size makes a new capture cube, and a new PMREM at the filter; the SH's target is kept.
-      this.gpu?.resize(size);
-      this.gpu ??= new GpuSkyLight(renderer, size);
-      this.uniforms.uSkyShMap.value = this.gpu.sh.texture;
+      const gpu = this.gpu;
+      const keep = this.onGpu && gpu !== null && gpu.bound;
+      this.onGpu = true;
+      if (!gpu) {
+        this.gpu = new GpuSkyLight(renderer, size);
+        this.gpuSetupCount++;
+      }
+      const fresh = gpu ? gpu.allocate(size) : true;
+      this.uniforms.uSkyShMap.value = this.gpu!.sh!.texture;
+      if (keep) {
+        // A new size: capture anew, one face a frame (one under way restarts on the new cube).
+        if (fresh) this.start();
+        return;
+      }
+      // Nothing to keep: draw the sky's programs as a capture would, then the whole light now.
       this.sky.repickPrograms();
+      this.refreshNow();
     } else {
-      this.gpu?.dispose();
-      this.gpu = null;
+      this.onGpu = false;
+      this.gpu?.freeTargets();
       this.uniforms.uSkyShMap.value = null;
       this.uniforms.uEnvMap.value = null;
-      this.cpu ??= new CpuSkySh();
+      this.uniforms.uEnvMaxLod.value = 0;
+      this.step = -1;
+      this.dirty = false;
+      this.fillCpu();
     }
-    this.refreshNow();
   }
 
   /** Run the next step of a refresh under way, if any: one face, or the filter. Allocates nothing. */
   update(): void {
     const gpu = this.gpu;
     const renderer = this.renderer;
-    if (this.step < 0 || !gpu || !renderer) return;
+    if (this.step < 0 || !gpu || !renderer || !this.onGpu) return;
     if (this.step < FACES) {
       gpu.captureFace(renderer, this.sky, this.step);
       this.faceCount++;
@@ -685,25 +802,29 @@ export class SkyLight {
     }
     this.filter(gpu, renderer);
     this.step = -1;
+    // The sun moved on during the capture: catch up with it now.
+    if (this.dirty) this.start();
   }
 
   /** The sky light's work since startup, and the targets it keeps. */
   get stats(): SkyLightStats {
+    const gpu = this.onGpu ? this.gpu : null;
     return {
-      mode: this.renderer ? (this.gpu ? 'gpu' : 'cpu') : null,
-      size: this.gpu?.size ?? 0,
+      mode: this.renderer ? (gpu ? 'gpu' : 'cpu') : null,
+      size: gpu?.size ?? 0,
+      pmremSize: gpu ? (gpu.pmrem?.width ?? gpu.retired?.width ?? 0) : 0,
       faces: this.faceCount,
       pmrems: this.pmremCount,
-      shPasses: this.pmremCount,
       cpuFills: this.cpuFillCount,
+      gpuSetups: this.gpuSetupCount,
       pending: this.step >= 0,
       renderTargets: this.renderTargets,
     };
   }
 
-  /** The render targets kept now: SKY_LIGHT_GPU_TARGETS on the GPU, none on the CPU. */
+  /** The render targets alive now: the GPU's (SKY_LIGHT_GPU_TARGETS between refreshes), none on the CPU. */
   get renderTargets(): number {
-    return this.gpu ? SKY_LIGHT_GPU_TARGETS : 0;
+    return this.gpu?.renderTargets ?? 0;
   }
 
   /** Free every target and pass, and stop following the sun. */
@@ -712,32 +833,64 @@ export class SkyLight {
     this.stopSun = null;
     this.gpu?.dispose();
     this.gpu = null;
+    this.onGpu = false;
     this.cpu = null;
+    this.step = -1;
     this.uniforms.uSkyShMap.value = null;
     this.uniforms.uEnvMap.value = null;
   }
 
   /**
-   * The sun or the palette moved: on the CPU, the new SH now; on the GPU, a new capture from its
-   * first face (one still under way starts over), the old environment kept until it is done.
+   * The sun or the palette moved. Only a move of IBL_REFRESH_MIN_DEG or more from the light in
+   * force (or under way), or a new palette, counts. On the CPU, the new SH now; on the GPU, a new
+   * capture from its first face, the old environment kept until it is done; one under way is
+   * finished first, and another started after it (so a sun moved every frame still gets a new
+   * light every 7 frames at most, never none).
    */
-  private refresh(): void {
-    if (this.gpu) this.step = 0;
-    else this.fillCpu();
+  private sunMoved(): void {
+    if (!this.movedSinceMade()) return;
+    if (!this.onGpu) this.fillCpu();
+    else if (this.step >= 0) this.dirty = true;
+    else this.start();
   }
 
-  /** The whole sky light at once (startup and a preset change). */
+  /** Whether the sun is IBL_REFRESH_MIN_DEG or more from the light's, or the palette is another. */
+  private movedSinceMade(): boolean {
+    const atmosphere = this.atmosphere;
+    if (atmosphere.paletteChanges !== this.madePalette) return true;
+    const deg = Math.PI / 180;
+    const e0 = this.madeElevationDeg * deg;
+    const e1 = atmosphere.sunElevationDeg * deg;
+    const cos = Math.sin(e0) * Math.sin(e1) + Math.cos(e0) * Math.cos(e1) * Math.cos((atmosphere.sunAzimuthDeg - this.madeAzimuthDeg) * deg);
+    // NaN (no light made yet) counts as a move.
+    return !(cos >= REFRESH_COS);
+  }
+
+  /** Remember the sun and the palette a light is made for. */
+  private madeNow(): void {
+    this.madeAzimuthDeg = this.atmosphere.sunAzimuthDeg;
+    this.madeElevationDeg = this.atmosphere.sunElevationDeg;
+    this.madePalette = this.atmosphere.paletteChanges;
+  }
+
+  /** Start a capture from its first face, one face a frame (see {@link update}). */
+  private start(): void {
+    this.madeNow();
+    this.dirty = false;
+    this.step = 0;
+  }
+
+  /** The whole GPU sky light at once (startup, and a return from Low). */
   private refreshNow(): void {
     const gpu = this.gpu;
     const renderer = this.renderer;
-    if (gpu && renderer) {
-      for (let face = 0; face < FACES; face++) gpu.captureFace(renderer, this.sky, face);
-      this.faceCount += FACES;
-      this.filter(gpu, renderer);
-      this.step = -1;
-    } else {
-      this.fillCpu();
-    }
+    if (!gpu || !renderer) return;
+    this.madeNow();
+    this.dirty = false;
+    for (let face = 0; face < FACES; face++) gpu.captureFace(renderer, this.sky, face);
+    this.faceCount += FACES;
+    this.filter(gpu, renderer);
+    this.step = -1;
   }
 
   private filter(gpu: GpuSkyLight, renderer: WebGLRenderer): void {
@@ -751,6 +904,7 @@ export class SkyLight {
   private fillCpu(): void {
     const cpu = (this.cpu ??= new CpuSkySh());
     const atmosphere = this.atmosphere;
+    this.madeNow();
     cpu.fill(this.look.palette, atmosphere.sunAzimuthDeg, atmosphere.sunElevationDeg, this.sh);
     skyLightSh(this.sh, this.look.palette.skyLightChroma, this.sh);
     const vectors = this.uniforms.uSkySh.value;

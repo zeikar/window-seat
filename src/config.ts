@@ -430,6 +430,16 @@ export const IBL_CPU_TRANSMITTANCE_LUT = { width: 64, height: 16 } as const;
 export const IBL_CPU_MULTI_SCATTERING_LUT = { width: 8, height: 8 } as const;
 export const IBL_CPU_SKY_VIEW_LUT = { width: 24, height: 16 } as const;
 export const IBL_CPU_SH_GRID = 8;
+/**
+ * The sky light's refresh threshold (degrees): a sun move starts a new capture (or, on the CPU, a
+ * new SH) only once the sun is this far from where the light in force was made, or the palette
+ * changed. A day cycle may move the sun every frame (Atmosphere.setSun); this keeps the 6 faces
+ * and the filter (about 170 ms on Medium on SwiftShader, a few on a GPU) from running back to
+ * back, and bounds how far the light lags the sun: under the sun disc's own width (about 0.53°
+ * across). Angle rather than time, so the refresh follows the sky whatever the frame rate, and
+ * the same moves refresh alike when paused, frozen or simulated.
+ */
+export const IBL_REFRESH_MIN_DEG = 0.5;
 
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */

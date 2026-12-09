@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { SKY_LIGHT_GPU_TARGETS } from '../src/render/light/ibl';
 import { SKY_LIGHT_RENDER_TARGETS } from './budgets';
 import { RENDER_WAIT } from './timing';
 import { waitFrames, watchProblems } from './views';
@@ -39,10 +40,11 @@ for (const [quality, size] of [
     expect(await stats(page)).toEqual({
       mode: 'gpu',
       size,
+      pmremSize: size,
       faces: 6,
       pmrems: 1,
-      shPasses: 1,
       cpuFills: 0,
+      gpuSetups: 1,
       pending: false,
       renderTargets: SKY_LIGHT_RENDER_TARGETS[quality],
     });
@@ -52,7 +54,7 @@ for (const [quality, size] of [
     await page.keyboard.press('Space');
     await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
     await steps(page, 300);
-    expect(await stats(page)).toMatchObject({ faces: 6, pmrems: 1, shPasses: 1, pending: false });
+    expect(await stats(page)).toMatchObject({ faces: 6, pmrems: 1, pending: false });
 
     // A sun move: one face a frame for 6 frames while the surfaces keep the old light, then the
     // PMREM and the SH in the 7th, and nothing after. No texture, program or geometry is made.
@@ -65,16 +67,16 @@ for (const [quality, size] of [
     const shadowBefore = await shadow();
     for (let frame = 1; frame <= 6; frame++) {
       await steps(page, 1);
-      expect(await stats(page), `frame ${frame}`).toMatchObject({ faces: 6 + frame, pmrems: 1, shPasses: 1, pending: true });
+      expect(await stats(page), `frame ${frame}`).toMatchObject({ faces: 6 + frame, pmrems: 1, pending: true });
     }
     // Still the old light on the surfaces.
     expect(await shadow()).toEqual(shadowBefore);
     await steps(page, 1);
-    expect(await stats(page)).toMatchObject({ faces: 12, pmrems: 2, shPasses: 2, pending: false });
+    expect(await stats(page)).toMatchObject({ faces: 12, pmrems: 2, pending: false });
     // The sun 30° up lights the sky's every side: the new light reaches the shadow side.
     expect(await shadow()).not.toEqual(shadowBefore);
     await steps(page, 300);
-    expect(await stats(page)).toMatchObject({ faces: 12, pmrems: 2, shPasses: 2, pending: false });
+    expect(await stats(page)).toMatchObject({ faces: 12, pmrems: 2, pending: false });
     await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
     expect(await memory(page)).toEqual(before);
 
@@ -82,10 +84,93 @@ for (const [quality, size] of [
     await page.keyboard.press('Space');
     await page.evaluate(() => window.__windowSeat!.setSunElevation(12));
     await waitFrames(page, 10);
-    expect(await stats(page)).toMatchObject({ faces: 18, pmrems: 3, shPasses: 3, pending: false });
+    expect(await stats(page)).toMatchObject({ faces: 18, pmrems: 3, pending: false });
     expect(problems).toEqual([]);
   });
 }
+
+test('?quality=medium: a sun moved every frame still gets a new light every 7 frames, the move during a capture caught up after it', async ({
+  page,
+}) => {
+  const problems = watchProblems(page);
+  await open(page, 'medium');
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
+  await steps(page, 10);
+  const start = await stats(page);
+  expect(start).toMatchObject({ pmrems: 1, pending: false });
+  const elevation = await page.evaluate(() => window.__windowSeat!.atmosphere.sunElevationDeg);
+  // A degree a frame (over IBL_REFRESH_MIN_DEG): each capture is overtaken by the sun, yet each
+  // is filtered, and the next starts at once from the sun then.
+  for (let frame = 1; frame <= 20; frame++) {
+    await page.evaluate((deg) => window.__windowSeat!.setSunElevation(deg), elevation + frame);
+    await steps(page, 1);
+  }
+  const moving = await stats(page);
+  expect(moving.pmrems - start.pmrems).toBeGreaterThanOrEqual(2);
+  expect(moving.pending).toBe(true);
+  // The sun still: the capture under way began before the last moves, so it is filtered and one
+  // more is made for the sun now; then nothing.
+  await steps(page, 8);
+  const settled = await stats(page);
+  expect(settled).toMatchObject({ pmrems: moving.pmrems + 2, pending: false, renderTargets: SKY_LIGHT_RENDER_TARGETS.medium });
+  await steps(page, 60);
+  expect(await stats(page)).toMatchObject({ pmrems: settled.pmrems, faces: settled.faces, pending: false });
+  // A move under IBL_REFRESH_MIN_DEG is no move: the light keeps up within a sun's width.
+  await page.evaluate((deg) => window.__windowSeat!.setSunElevation(deg), elevation + 20.3);
+  expect(await stats(page)).toMatchObject({ pending: false });
+  expect(problems).toEqual([]);
+});
+
+test('?quality=medium: a preset switch keeps the old environment until the new size is filtered, one face a frame, and a round trip through Low leaves the textures as they were', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const problems = watchProblems(page);
+  await open(page, 'medium');
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
+  await steps(page, 10);
+  const textures = () =>
+    page.evaluate(() => {
+      window.__windowSeat!.readPixel(0.5, 0.5);
+      return window.__windowSeat!.memory.textures;
+    });
+  const before = await textures();
+  const pressQ = () => page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' })));
+  // Medium → High: the 128 px capture under way, the 64 px PMREM still the surfaces'.
+  // Step until the new size is filtered: at most 7 frames (the paused view's redraw at the switch
+  // may run one), the old size's PMREM the surfaces' until the last.
+  const untilFiltered = async (size: number, old: number): Promise<void> => {
+    for (let frame = 0; frame < 7 && (await stats(page)).pending; frame++) {
+      expect(await stats(page), `frame ${frame}`).toMatchObject({ size, pmremSize: old, renderTargets: SKY_LIGHT_GPU_TARGETS });
+      await steps(page, 1);
+    }
+    expect(await stats(page)).toMatchObject({ size, pmremSize: size, pending: false, renderTargets: SKY_LIGHT_GPU_TARGETS });
+  };
+  await pressQ();
+  expect(await stats(page)).toMatchObject({ mode: 'gpu', size: 128, pmremSize: 64, pending: true, renderTargets: SKY_LIGHT_RENDER_TARGETS.high });
+  await untilFiltered(128, 64);
+  // High → Ultra → Auto (Medium), each filtered in its turn; then Low frees every target.
+  for (const [size, old] of [
+    [256, 128],
+    [64, 256],
+  ] as const) {
+    await pressQ();
+    expect(await stats(page)).toMatchObject({ size, pmremSize: old, pending: true });
+    await untilFiltered(size, old);
+  }
+  await pressQ();
+  expect(await page.evaluate(() => window.__windowSeat!.quality.preset)).toBe('low');
+  expect(await stats(page)).toMatchObject({ mode: 'cpu', size: 0, pmremSize: 0, pending: false, renderTargets: 0, gpuSetups: 1 });
+  // Low → Medium: nothing to keep, so the whole light at once, by the passes made at startup
+  // (kept on Low without their targets), so the switch compiles none of theirs (Low's own first
+  // visit compiles Low's programs, which three keeps, so the program count is no measure here).
+  await pressQ();
+  expect(await stats(page)).toMatchObject({ mode: 'gpu', size: 64, pmremSize: 64, pending: false, renderTargets: SKY_LIGHT_GPU_TARGETS, gpuSetups: 1 });
+  expect(await textures()).toBe(before);
+  expect(problems).toEqual([]);
+});
 
 test('?quality=low: the SH is projected on the CPU at startup and on a sun change only, with no render target', async ({ page }) => {
   const problems = watchProblems(page);
@@ -93,9 +178,10 @@ test('?quality=low: the SH is projected on the CPU at startup and on a sun chang
   expect(await stats(page)).toEqual({
     mode: 'cpu',
     size: 0,
+    pmremSize: 0,
     faces: 0,
     pmrems: 0,
-    shPasses: 0,
+    gpuSetups: 0,
     cpuFills: 1,
     pending: false,
     renderTargets: SKY_LIGHT_RENDER_TARGETS.low,
