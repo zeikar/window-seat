@@ -22,7 +22,7 @@ import {
 } from '../materials';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
-import { evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
+import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
@@ -209,8 +209,12 @@ varying vec2 vUv;
 #ifdef SURFACE_NORMAL_MAP
   varying vec3 vMapPos;
 #endif
+uniform float uEnvSky;
+varying vec3 vSkyEven;
+varying vec3 vSkyOdd;
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
+${SKY_LIGHT_GLSL}
 
 void main() {
   #ifdef USE_COLOR
@@ -225,6 +229,12 @@ void main() {
   vec4 world = modelMatrix * local;
   vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
   vWorld = world.xyz;
+  // The sky light at the vertex's normal (light/ibl.ts), for both faces: its even and odd bands,
+  // the back's light being even − odd. A light of its own (uEnvSky 0) takes 1, no sky.
+  vec3 skyEven, skyOdd;
+  skyLightParts(vNormalW, skyEven, skyOdd);
+  vSkyEven = mix(vec3(1.0), skyEven, uEnvSky);
+  vSkyOdd = skyOdd * uEnvSky;
   vUv = uv;
   #ifdef SURFACE_NORMAL_MAP
     // The object's own position (a chunk's, which stays put as the world streams past), for a
@@ -298,8 +308,9 @@ vec2 envBrdf(float ndv, float roughness) {
  *   its light; the diffuse ramps `N·L × shadow`, so a cast shadow lands in the shadow band.
  *   Filled in by SURFACE_SHADOW_GLSL on the sun-lit surfaces, where the preset has shadows.
  * - SURFACE_IBL (image-based light, #54, which filled in its defaults): `vec3
- *   surfaceSkyLight(vec3 n)`, the sky light at the normal that the shadow tint and the ambient
- *   are multiplied by (1 for a surface with a light of its own), and `vec3 surfaceEnvRadiance(vec3
+ *   surfaceSkyLight(vec3 n)`, the sky light that the shadow tint and the ambient are multiplied
+ *   by (1 for a surface with a light of its own): the default's, at the geometry's normal,
+ *   evaluated per vertex, and `vec3 surfaceEnvRadiance(vec3
  *   r, vec3 n, float a, vec3 sky)`, the radiance reflected (`sky` is the sky light at `n`).
  * - SURFACE_AERIAL (aerial perspective, #53): `vec3 surfaceAerial(vec3 color, vec3 world)`.
  */
@@ -312,9 +323,11 @@ vec3 surfaceOrm() { return vec3(1.0, uRoughness, uMetalness); }
 float surfaceShadow() { return 1.0; }
 #endif
 #ifndef SURFACE_IBL
-// The sky light (light/ibl.ts) for a surface the sky lights; a light of its own (the carriage,
-// uEnvSky 0) lights the shadow band with its own tint alone.
-vec3 surfaceSkyLight(vec3 n) { return mix(vec3(1.0), skyLight(n), uEnvSky); }
+// The sky light (light/ibl.ts) for a surface the sky lights, 1 for a light of its own (the
+// carriage, uEnvSky 0), which lights the shadow band with its own tint alone: evaluated per
+// vertex at the geometry's normal (the SH is smooth, and nine texel reads a fragment are not),
+// the face turned away taking the back's.
+vec3 surfaceSkyLight(vec3 n) { return max(vSkyEven + (gl_FrontFacing ? vSkyOdd : -vSkyOdd), 0.0); }
 vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a, vec3 sky) {
   // A surface with a light of its own reflects the room that light fills: half lit, half in its
   // shadow tint. Others reflect the sky.
@@ -413,12 +426,14 @@ uniform float uEnvSky;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec2 vUv;
+varying vec3 vSkyEven;
+varying vec3 vSkyOdd;
 #ifdef USE_COLOR
   varying vec3 vTint;
 #endif
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
-${SKY_LIGHT_GLSL}
+${ENV_MAP_GLSL}
 ${SURFACE_RAMP_GLSL}
 ${SURFACE_BRDF_GLSL}
 ${SURFACE_MAPS_GLSL}

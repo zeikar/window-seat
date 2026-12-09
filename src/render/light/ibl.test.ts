@@ -31,6 +31,7 @@ import {
   projectIrradianceSh,
   SH_COEFFICIENTS,
   shBasis,
+  ENV_MAP_GLSL,
   SKY_LIGHT_GLSL,
   SKY_LIGHT_SH_PASS_GLSL,
   SizedPmremGenerator,
@@ -88,10 +89,10 @@ describe('the SH projection', () => {
         (v) => +v.toFixed(5),
       ),
     );
-    const glsl = SKY_LIGHT_GLSL.replace(/\s+/g, ' ');
+    const glsl = (SKY_LIGHT_GLSL + ENV_MAP_GLSL).replace(/\s+/g, ' ');
     for (const term of [
       'SKY_SH(0) * 0.282095',
-      'SKY_SH(1) * (0.488603 * n.y)',
+      'odd = SKY_SH(1) * (0.488603 * n.y)',
       'SKY_SH(2) * (0.488603 * n.z)',
       'SKY_SH(3) * (0.488603 * n.x)',
       'SKY_SH(4) * (1.092548 * n.x * n.y)',
@@ -99,7 +100,7 @@ describe('the SH projection', () => {
       'SKY_SH(6) * (0.315392 * (3.0 * n.z * n.z - 1.0))',
       'SKY_SH(7) * (1.092548 * n.x * n.z)',
       'SKY_SH(8) * (0.546274 * (n.x * n.x - n.y * n.y))',
-      'return max(s, 0.0);',
+      'return max(even + odd, 0.0);',
       // three's roughnessToMip.
       'uEnvMaxLod * r * (2.0 - r)',
     ]) {

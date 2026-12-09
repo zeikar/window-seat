@@ -658,7 +658,7 @@ vec3 surfaceOrm() { return vec3(1.0, uRoughness, uMetalness); }  // options.occl
 float surfaceShadow() { return 1.0; }                 // options.shadow, default 1
 #endif
 #ifndef SURFACE_IBL
-vec3 surfaceSkyLight(vec3 n) { return mix(vec3(1.0), skyLight(n), uEnvSky); }   // surfaceSkyLight
+vec3 surfaceSkyLight(vec3 n) { return max(vSkyEven + (gl_FrontFacing ? vSkyOdd : -vSkyOdd), 0.0); }   // surfaceSkyLight
 vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a, vec3 sky) {
   vec3 room = mix(uShadowTint, uSunColor, 0.5) + uAmbient;
   #if defined(SURFACE_ENV_MAP)

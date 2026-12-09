@@ -334,13 +334,12 @@ export function installedSkySh(look: Look): readonly Vector3[] | null {
 }
 
 /**
- * The sky light and the PMREM lookup, for a material that has the look's uniforms (see
- * {@link skyLightUniforms}):
- * - `skyLight(n)`: the sky light at a unit normal (≥ 0), from the uniform array, or from the
- *   GPU's 9 × 1 texture with SKY_LIGHT_MAP. Mirrors {@link evalSh}.
- * - `envMapRadiance(d, roughness)`, with SURFACE_ENV_MAP: the PMREM in a direction at a
- *   perceptual roughness's mip (three's roughnessToMip: the inverse of
- *   PMREMGenerator.lodToRoughness).
+ * The sky light, for a material that has the look's uniforms (see {@link skyLightUniforms}), from
+ * the uniform array, or from the GPU's 9 × 1 texture with SKY_LIGHT_MAP. Mirrors {@link evalSh}.
+ * - `skyLightParts(n, even, odd)`: the SH at a unit normal split into its even bands (0 and 2)
+ *   and its odd band (1), so the light at `n` is `even + odd` and at `−n` `even − odd`: a vertex
+ *   shader evaluates it once for both faces of a surface.
+ * - `skyLight(n)`: the sky light at a unit normal (≥ 0).
  */
 export const SKY_LIGHT_GLSL = /* glsl */ `
 #ifdef SKY_LIGHT_MAP
@@ -350,14 +349,26 @@ export const SKY_LIGHT_GLSL = /* glsl */ `
   uniform vec3 uSkySh[9];
   #define SKY_SH(i) uSkySh[i]
 #endif
-vec3 skyLight(vec3 n) {
-  vec3 s = SKY_SH(0) * ${Y00};
-  s += SKY_SH(1) * (${Y1} * n.y) + SKY_SH(2) * (${Y1} * n.z) + SKY_SH(3) * (${Y1} * n.x);
-  s += SKY_SH(4) * (${Y2} * n.x * n.y) + SKY_SH(5) * (${Y2} * n.y * n.z);
-  s += SKY_SH(6) * (${Y20} * (3.0 * n.z * n.z - 1.0)) + SKY_SH(7) * (${Y2} * n.x * n.z);
-  s += SKY_SH(8) * (${Y22} * (n.x * n.x - n.y * n.y));
-  return max(s, 0.0);
+void skyLightParts(vec3 n, out vec3 even, out vec3 odd) {
+  even = SKY_SH(0) * ${Y00};
+  odd = SKY_SH(1) * (${Y1} * n.y) + SKY_SH(2) * (${Y1} * n.z) + SKY_SH(3) * (${Y1} * n.x);
+  even += SKY_SH(4) * (${Y2} * n.x * n.y) + SKY_SH(5) * (${Y2} * n.y * n.z);
+  even += SKY_SH(6) * (${Y20} * (3.0 * n.z * n.z - 1.0)) + SKY_SH(7) * (${Y2} * n.x * n.z);
+  even += SKY_SH(8) * (${Y22} * (n.x * n.x - n.y * n.y));
 }
+vec3 skyLight(vec3 n) {
+  vec3 even, odd;
+  skyLightParts(n, even, odd);
+  return max(even + odd, 0.0);
+}
+`;
+
+/**
+ * The PMREM lookup, with SURFACE_ENV_MAP: `envMapRadiance(d, roughness)`, the PMREM in a
+ * direction at a perceptual roughness's mip (three's roughnessToMip: the inverse of
+ * PMREMGenerator.lodToRoughness).
+ */
+export const ENV_MAP_GLSL = /* glsl */ `
 #ifdef SURFACE_ENV_MAP
   uniform samplerCube uEnvMap;
   uniform float uEnvMaxLod;
