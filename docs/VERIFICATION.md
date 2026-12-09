@@ -87,24 +87,39 @@ The guard reads the table below, so keep to this format:
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline. A change
-    that needs more raises its preset's factor in its own pull request, with the measured counts.
+    that needs more raises its preset's factor in its own pull request, with the measured counts
+    and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.6×), pinned by
+    src/budgets.test.ts, so raising either goes through PLAN §6 first. Raises foreseen now (the
+    `BUDGET_FACTORS` comment has the numbers):
+    - calls: the shadow cascades redraw every caster, once on Medium and twice on High and Ultra
+      (#55); a GTAO normal pre-pass, if it has one, redraws the scene; the planar reflection
+      (the water child) is a second scene render;
+    - textures: Low's room (3 more at the paddies) against #50's per-surface normal and ORM maps;
+    - triangles: Medium's against grass out to 50 m;
+    - render targets: GTAO and bloom usually take more than one target each.
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
-  - **Frame times.** The CI workflow, dispatched with `timing` (Actions → CI → Run workflow),
-    measures p10, p50 and p90 at Low over the six views, 1280×720, as the pre-epic baseline was
-    measured, and writes them to the job summary next to Low's p90 budget (125% of the
-    baseline's p90). It never gates: shared runners are too noisy.
+  - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with
+    `timing`, measures p10, p50 and p90 at Low over the six views, 1280×720, as the pre-epic
+    baseline was measured, and writes them to the job summary with each p90's ratio to the CI
+    runner's reference (`CI_TREND_REFERENCE` in e2e/budgets.ts, which the within/over verdict
+    holds to 125%) and to the pre-epic p90 (PLAN §6's Low budget, measured on another machine).
+    It never gates: shared runners are too noisy.
 - **Screenshot baselines.** SwiftShader's output can differ between CPUs, so the baselines are
   made on CI's runner image only, never on a workstation (a local run writes a missing baseline
   for itself; don't commit it). CI's e2e run never writes one: a missing or changed baseline
   fails, and the shard's `test-results-shard-N` artifact holds the actual and diff images. To
   update them after a change to the look (and after every rebase onto a main whose baselines
   changed: regenerate, don't merge PNGs):
-  1. Push the branch, then dispatch the CI workflow on it with `baselines` checked:
-     `gh workflow run ci.yml --ref <branch> -f baselines=true` (or Actions → CI → Run workflow).
+  1. Push the branch, then dispatch the E2E tools workflow on it with `baselines` checked:
+     `gh workflow run e2e-tools.yml --ref <branch> -f baselines=true` (or Actions → E2E tools →
+     Run workflow, picking the branch). It is a dispatch-only workflow of its own, so it never
+     runs CI's required `test` check on the commit. GitHub can dispatch a workflow only once its
+     file is on the default branch; from then on `--ref` picks the branch it runs on.
   2. Its `baselines` job runs e2e/screens.spec.ts with `--update-snapshots=changed`, which
      rewrites only the baselines that no longer match (and writes missing ones), and uploads the
-     whole `e2e/__screenshots__/` folder as the `screenshot-baselines` artifact.
+     whole `e2e/__screenshots__/` folder as the `screenshot-baselines` artifact. Each test takes
+     its screenshot before its budget and freeze checks, so a failing check still writes it.
   3. Download it (`gh run download <run id> -n screenshot-baselines -D e2e/__screenshots__`),
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.

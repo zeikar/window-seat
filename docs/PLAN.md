@@ -215,7 +215,7 @@ Definitions the budgets use:
 
 - **Reference views:** seed 7, frozen at the paddies, a village, a station stop, the coast, a tunnel portal and an interior close-up (the six screenshot views of #48).
 - **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it in `e2e/budgets.ts` at all six reference views (`REFERENCE_VIEWS` there; the interior close-up is `?view=interior`): SwiftShader frame-time p10, p50 and p90 at 1280×720, and `renderer.info` counts. The CI Chromium's SwiftShader has no timer queries, so `?gpu` shows only a CPU estimate there: a frame's time is measured as the frame drawn and waited for with a 1-pixel readback (the method is in `e2e/budgets.ts`). Low's budget compares its p90 with the baseline's p90 at 1280×720.
-- **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, High 1.6× or less. Medium and Ultra get their own limits from #48 and #71.
+- **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, Medium 1.4× or less, High 1.6× or less, Ultra 1.75× or less. Medium's and Ultra's limits are #48's starting point; #71 measures and tunes them.
 - **Counts gate, timing trends.** Draw calls, triangles, programs, textures and render targets per preset are deterministic, committed in `e2e/budgets.ts` and checked in CI. Timing on shared runners is noisy, so it is a non-gating trend job, and real-GPU budgets are measured by the maintainer (#71).
 - **No allocation per frame** on any preset. A preset switch reallocates targets and compiles programs outside the frame callback.
 
