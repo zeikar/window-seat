@@ -11,6 +11,7 @@ import {
   WIRE_RADIUS,
   type GaugePart,
 } from '../config';
+import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
 import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
@@ -150,6 +151,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  crossingFootprints,
   stationFootprints,
 ];
 
