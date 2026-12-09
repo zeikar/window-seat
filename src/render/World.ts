@@ -1,4 +1,4 @@
-import { Group, type Object3D } from 'three';
+import { Group, Mesh, type Object3D } from 'three';
 import {
   CAMERA_ACROSS_AISLE,
   CAMERA_HEIGHT,
@@ -42,6 +42,45 @@ import type { Look } from './toon';
  */
 export function viewHalfWidth(lateral: number): number {
   return (lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN;
+}
+
+/**
+ * The near and middle bands' meshes that do not cast the sun's shadow (#55), by name: the ground
+ * and the water (they only receive), the wires (too thin to show at any cascade's texels), and
+ * the tunnel's lining and lamps (inside the hill, whose shadow covers them). Outlines never cast.
+ * Everything else there casts: poles, the fence, houses, vending machines, trees, stations,
+ * crossings, bridges, the sea wall, tunnel portals and hills. The far band neither casts nor
+ * receives: it lies beyond every cascade.
+ */
+export const SHADOW_NON_CASTERS: readonly RegExp[] = [
+  /^embankment$/,
+  /^wires$/,
+  /^paddies$/,
+  /^crossing-road/,
+  /-ground$/,
+  /^river-(valley|water)$/,
+  /^shore$/,
+  /^tunnel-(walls|lamps|lamp-glows)$/,
+];
+
+/** Whether a near- or middle-band mesh casts the sun's shadow (see {@link SHADOW_NON_CASTERS}). */
+export function castsSunShadow(mesh: Mesh): boolean {
+  const material = mesh.material as { name?: string };
+  if (material.name === 'surface-outline') return false;
+  return !SHADOW_NON_CASTERS.some((pattern) => pattern.test(mesh.name));
+}
+
+/**
+ * Set the sun-shadow flags of a band's meshes, once (the pools are made up front): every mesh
+ * receives (its material decides whether it draws the shadow: render/light/shadows.ts), and
+ * those {@link castsSunShadow} picks cast.
+ */
+function setShadowFlags(band: Object3D): void {
+  band.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    object.receiveShadow = true;
+    object.castShadow = castsSunShadow(object);
+  });
 }
 
 /** Streaming windows of the three bands; each sees as far along the line as its farthest content. */
@@ -187,6 +226,10 @@ export class World {
       release: hide,
       place,
     });
+    // The near and middle bands cast and receive the sun's shadows; the far band, beyond every
+    // cascade, does neither.
+    setShadowFlags(this.bands.near);
+    setShadowFlags(this.bands.middle);
   }
 
   /**

@@ -180,10 +180,10 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.6×, and #48's Medium 1.4×
- * and Ultra 1.75× until #71 measures them); the other factors are this plan's starting room for
- * the look: shadow passes redraw their casters, grass and denser foliage add triangles, and the
- * baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.4× and Ultra
+ * 2×, the last two until #71 measures them); the other factors are this plan's starting room
+ * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
+ * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
  * table, GTAO counted as its two (#57, the AO and its denoise): the HDR target, the shadow map
  * per cascade, GTAO's two, bloom, shafts and the planar reflection. Medium: 1 + 1 + 2 + 1 + 1
@@ -191,11 +191,33 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *
  * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
  * with the measured counts and why. Low's and High's draw calls are PLAN §6's limits, which
- * src/budgets.test.ts pins, so raising either is a change to PLAN §6 first (and its table). The
- * raises foreseen now:
- * - calls: the shadow cascades redraw every caster, once on Medium and twice on High and Ultra
- *   (#55), so Medium's 1.4× (91 calls at the paddies) and High's 1.6× (104) will likely fire
- *   there; the planar reflection (the water child) is a second scene render. GTAO (#57) adds
+ * src/budgets.test.ts pins, so raising either is a change to PLAN §6 first (and its table).
+ *
+ * The sun's shadows (#55) raised calls on High and Ultra, and triangles on Medium, High and
+ * Ultra. Measured at 640×360 as CI measures them (the debug handle's `renderInfo`;
+ * `shadowCalls` is the shadow pass's share), main's frame is unchanged and the shadow pass
+ * adds, per view (paddies, village, station, coast, portal, interior):
+ * - Medium (one 2048 map to 60 m): 10, 24, 51, 10, 12 and 10 calls; the worst frame is the
+ *   station's, 183 calls (1.40× its baseline, at 1.4×'s floor exactly) and 65 769 triangles
+ *   (1.75×, over 1.5×);
+ * - High and Ultra (two 2048 maps, 0–25 m and 25–150 m; Ultra's are 4096 with soft PCF, the same
+ *   draws): 18, 50, 103, 17, 23 and 17 calls; the station's frame is 235 calls (1.79×, over
+ *   1.6×) and 95 159 triangles (2.54×, over 2×). The station is the worst view by far (village
+ *   1.55×, the others 1.25–1.33×): its platform furniture is many small meshes, each one draw
+ *   per cascade it falls in.
+ * So calls: Medium stays 1.4× (its floor at the station, 183, holds the station's 183 exactly:
+ * the next pass that draws more there raises it), High 1.6× → 1.85× (242; PLAN §6 changed with it)
+ * and Ultra 1.75× → 2× (no less room than High). Triangles: each preset keeps its earlier room
+ * for its other features and adds the shadow pass's worst share of the baseline, rounded up:
+ * Medium 1.5 + 0.8, High 2 + 1.55, Ultra 2.5 + 1.55. Programs (14 more on Medium and High, 38
+ * with the physical sky's: the receivers' shadowed variants, two depth programs and the tunnel
+ * hill's depth program, and a second variant of each carriage material, which also draws into
+ * the glass reflection's lightless bake: three keys every program by the scene's light count),
+ * textures (2 more: the maps) and render targets stay within their earlier factors. Low's
+ * counts are unchanged, its 30 programs (all its budget) among them.
+ *
+ * Raises foreseen now:
+ * - calls: the planar reflection (the water child) is a second scene render. GTAO (#57) adds
  *   no scene render, only its two full-screen triangles ({@link GTAO_ADDS});
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
  *   normal and ORM maps; the physical sky (#52) keeps its three tables live (transmittance,
@@ -203,16 +225,16 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
- * - triangles: Medium's 1.5× against grass out to 50 m;
+ * - triangles: Medium's against grass out to 50 m;
  * - render targets: bloom (a mip chain) usually takes more than one.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.4, triangles: 1.5, programs: 1.6, textures: 2, renderTargets: 6 },
-  high: { calls: 1.6, triangles: 2, programs: 1.8, textures: 2.5, renderTargets: 8 },
-  ultra: { calls: 1.75, triangles: 2.5, programs: 2, textures: 3, renderTargets: 8 },
+  medium: { calls: 1.4, triangles: 2.3, programs: 1.6, textures: 2, renderTargets: 6 },
+  high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 8 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -238,15 +260,16 @@ export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<Refe
 
 /**
  * How many render targets each preset's frame draws into now (the smoke tests expect exactly
- * this): none on Low's direct path; on the others the HDR scene target and GTAO's two (#57: the
- * AO and its denoise, at half resolution on Medium and High, full on Ultra). A pass that adds a
- * target updates it (and stays within {@link BUDGET_FACTORS}' render targets).
+ * this): none on Low's direct path; on the others the HDR scene target, a shadow map per sun
+ * cascade (#55: one on Medium, two on High and Ultra) and GTAO's two (#57: the AO and its
+ * denoise, at half resolution on Medium and High, full on Ultra). A pass that adds a target
+ * updates it (and stays within {@link BUDGET_FACTORS}' render targets).
  */
 export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
   low: 0,
-  medium: 3,
-  high: 3,
-  ultra: 3,
+  medium: 4,
+  high: 5,
+  ultra: 5,
 };
 
 /**

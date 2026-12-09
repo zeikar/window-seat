@@ -2,6 +2,7 @@ import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
 import { FIELD_TILE_M, SURF_WIDTH_M } from '../config';
 import { ALBEDO, WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
+import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
@@ -33,6 +34,7 @@ varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec3 vViewPos;
 ${NORMAL_GLSL}
+${SHADOW_VERTEX_GLSL}
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
@@ -40,6 +42,7 @@ void main() {
   vWorld = world.xyz;
   vViewPos = mv.xyz;
   vNormalW = normalize(transformNormal(mat3(modelMatrix), normal));
+  sunShadowVertex(vWorld, vNormalW, -mv.z);
   vLocal = uv;
   vKind = aKind;
   vEdge = aEdge;
@@ -77,6 +80,7 @@ varying vec3 vViewPos;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
+${SHADOW_FRAGMENT_GLSL}
 
 void main() {
   // Derivatives first, in uniform control flow.
@@ -84,7 +88,10 @@ void main() {
   // Only this chunk's own stretch: its neighbour draws the rest of a shape that crosses the edge.
   if (vLocal.x < uClip.x || vLocal.x >= uClip.y) discard;
   vec3 n = normalize(vNormalW);
-  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
+  // N·L × the sun's cast shadow, which lands in the shadow band.
+  // The sun's cast shadow here: it darkens the diffuse into the shadow band, and hides the glint.
+  float sunLit = sunShadow();
+  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit);
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
 
@@ -101,7 +108,7 @@ void main() {
     float fresnel = mix(uMirror.x, uMirror.y, pow(1.0 - max(-dir.y, 0.0), 5.0));
     color = mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
     // The sun's path across the water, broken by the ripples.
-    float glint = pow(max(dot(mirrored, uSunDir), 0.0), 40.0) * (0.2 + ripple);
+    float glint = pow(max(dot(mirrored, uSunDir), 0.0), 40.0) * (0.2 + ripple) * sunLit;
     color = mix(color, uSunGlow, clamp(glint * uGlint, 0.0, 1.0));
     // Surf along the waterline, its edge rolling back and forth.
     float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
@@ -148,7 +155,7 @@ export interface WatersideOptions {
  * Call `advanceWater` once a frame to move the water.
  */
 export function createWatersideMaterial(look: Look, textures: BakedTextures, options: WatersideOptions): ShaderMaterial {
-  return new ShaderMaterial({
+  const material = new ShaderMaterial({
     name: 'waterside',
     uniforms: {
       ...skyColorUniforms(look),
@@ -175,6 +182,8 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
   });
+  // The meadow, the banks, the beach and the water receive the sun's cast shadows.
+  return receiveShadows(look, material);
 }
 
 /**

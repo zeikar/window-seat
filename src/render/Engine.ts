@@ -16,6 +16,7 @@ import {
 import { ACTIVE_PALETTE, CLEAR_COLOR } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
+import type { Sun } from './light/Sun';
 import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
 import { type AoLook, PostChain, type RenderPath } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
@@ -73,6 +74,12 @@ export interface EngineOptions {
    * palette's; `false` turns it off on every preset (`?ao=0`, to compare and measure).
    */
   readonly ao?: AoLook | false;
+  /**
+   * The sun's shadows (render/light/Sun.ts): added to the scene, put in force with each preset
+   * (its cascades' maps allocated and freed at the switch), fitted to the camera at every
+   * resize, and locked to the ride's distance every frame. None by default.
+   */
+  readonly sun?: Sun;
 }
 
 /**
@@ -124,6 +131,14 @@ export class Engine {
   private feed: FrameTimeFeed | null = null;
   /** Time frames for the `?gpu` overlay. */
   private readonly measure: boolean;
+  private readonly sun: Sun | null;
+  /**
+   * The cascade counts whose shadow pass a frame has drawn (bit n for n cascades). The pass's
+   * depth programs are keyed by the scene's lights (three keys every program by the light and
+   * shadow counts), so each count compiles its own once; three keeps them, so a switch to a
+   * count already drawn needs no extra frame.
+   */
+  private shadowPassesDrawn = 0;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -147,6 +162,8 @@ export class Engine {
     this.webgl2 = this.renderer.getContext() instanceof WebGL2RenderingContext;
 
     this.camera = new PerspectiveCamera(CAMERA_FOV_DEG, 1, CAMERA_NEAR_M, CAMERA_FAR_M);
+    this.sun = options.sun ?? null;
+    if (this.sun) this.scene.add(this.sun.object);
     this.preset = options.quality ?? AUTO_PRESET;
     this.applyQuality();
 
@@ -188,10 +205,13 @@ export class Engine {
 
   /**
    * Put a quality preset in force (PLAN §6): its render path, its pixel ratio cap (the render
-   * scale), its HDR target's MSAA samples and its AO. Targets the preset no longer uses are disposed
-   * and new ones made, sized and allocated here, and every program the new preset draws with
-   * is compiled here, so nothing is made at the next frame. Call it from input, never from the
-   * frame callback. A paused or hidden view shows the change at once.
+   * scale), its HDR target's MSAA samples, its sun shadows and its AO. Targets the preset no
+   * longer uses (the HDR chain, shadow maps) are disposed and new ones made, sized and allocated
+   * here, and every program the new preset draws with is compiled here, so nothing is made at
+   * the next frame: at the first switch to each number of shadow cascades, one frame is drawn
+   * here as well, which compiles the shadow pass's depth programs for it (three keeps them, so a
+   * later switch to that number needs none). Call it from input, never from the frame callback.
+   * A paused or hidden view shows the change at once.
    */
   setQuality(preset: QualityPreset): void {
     if (preset === this.preset) return;
@@ -203,7 +223,13 @@ export class Engine {
     // The new preset's frames are a new run for the frame times (and the timer queries get
     // another chance where they starved).
     this.feed?.restart();
-    this.redraw();
+    if (this.started && this.rafId === 0) this.redraw();
+    else if (this.sun && this.shadowPassNew(PRESETS[preset].shadows.cascades)) this.renderFrame();
+  }
+
+  /** Whether a shadow pass of this many cascades has yet to be drawn (and compiled). */
+  private shadowPassNew(cascades: number): boolean {
+    return cascades > 0 && (this.shadowPassesDrawn & (1 << cascades)) === 0;
   }
 
   /** Start the frame loop. The clock runs only while visible and not paused. */
@@ -304,12 +330,15 @@ export class Engine {
    * Draw the scene to the screen as it stands, without advancing anything: through the HDR
    * target and the final pass, or straight to the canvas. The frame loop draws with it, and so
    * does anything that reads the screen back (the e2e debug handle), so a read shows exactly
-   * what the screen does. Allocates nothing.
+   * what the screen does. The sun's cascades are locked to the ride's distance first, so the
+   * shadows hold still on the world. Allocates nothing.
    */
   renderFrame(): void {
+    this.sun?.update(this.ride.distance);
     this.renderer.info.reset();
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.camera);
+    if (this.sun && this.renderer.shadowMap.enabled) this.shadowPassesDrawn |= 1 << this.sun.shadows.cascades;
   }
 
   /**
@@ -338,6 +367,7 @@ export class Engine {
     this.gpuTimer?.dispose();
     this.chain?.dispose();
     this.chain = null;
+    this.sun?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -358,6 +388,7 @@ export class Engine {
    */
   private applyQuality(): void {
     const settings = PRESETS[this.preset];
+    this.sun?.setQuality(settings.shadows, this.renderer);
     const path = this.hdrSupported ? (this.forcedPath ?? settings.renderPath) : 'direct';
     if (this.chain && (path === 'direct' || this.chain.samples !== settings.msaaSamples)) {
       this.chain.dispose();
@@ -389,6 +420,7 @@ export class Engine {
     this.chain?.setSize(width, height, pixelRatio);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.sun?.fit(this.camera);
   }
 
   /**
