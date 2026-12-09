@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { QualityChoice } from '../render/quality';
 import { CRUISE_SPEED, REDUCED_MOTION_SPEED, SPEED_MAX, SPEED_MIN, SPEED_STEP } from '../config';
 import { uiCssVariables } from '../palette';
 import {
@@ -7,8 +8,10 @@ import {
   fullscreenControl,
   formatSpeed,
   keyAction,
-  qualityLabel,
-  qualityText,
+  menuFocusTarget,
+  qualityOptionText,
+  qualitySection,
+  qualityStatus,
   stepSpeed,
   type IdleTimerOptions,
 } from './controls';
@@ -75,13 +78,54 @@ describe('keyAction: Q for quality', () => {
   });
 });
 
-describe('the quality button', () => {
-  it('shows the choice, and labels auto with the preset it is on', () => {
-    expect(qualityText('auto')).toBe('Auto');
-    expect(qualityText('medium')).toBe('Medium');
-    expect(qualityLabel('auto', 'medium')).toBe('Quality: Auto (Medium)');
-    expect(qualityLabel('ultra', 'ultra')).toBe('Quality: Ultra');
-    expect(qualityLabel('low', 'low')).toBe('Quality: Low');
+describe('the settings menu', () => {
+  it('names the quality options, showing the preset Auto is on while it is the choice', () => {
+    expect(qualityOptionText('auto', 'auto', 'medium')).toBe('Auto (Medium)');
+    expect(qualityOptionText('auto', 'high', 'high')).toBe('Auto');
+    expect(qualityOptionText('medium', 'auto', 'medium')).toBe('Medium');
+    expect(qualityOptionText('ultra', 'ultra', 'ultra')).toBe('Ultra');
+    expect(qualityStatus('auto', 'medium')).toBe('Quality: Auto (Medium)');
+    expect(qualityStatus('low', 'low')).toBe('Quality: Low');
+  });
+
+  it('builds the quality section over the quality control', () => {
+    const calls: string[] = [];
+    let choice: QualityChoice = 'auto';
+    const section = qualitySection({
+      get choice() {
+        return choice;
+      },
+      get preset() {
+        return choice === 'auto' ? 'medium' : choice;
+      },
+      set: (next) => {
+        calls.push(next);
+        choice = next;
+      },
+      cycle: () => calls.push('cycle'),
+    });
+    expect([section.id, section.heading]).toEqual(['quality', 'Quality']);
+    expect(section.options).toEqual(['auto', 'low', 'medium', 'high', 'ultra']);
+    expect(section.options.map((o) => section.text(o))).toEqual(['Auto (Medium)', 'Low', 'Medium', 'High', 'Ultra']);
+    expect(section.current()).toBe('auto');
+    section.select('high');
+    expect(calls).toEqual(['high']);
+    expect(section.current()).toBe('high');
+    expect(section.text('auto')).toBe('Auto');
+  });
+
+  it('moves focus with the arrows (wrapping), Home and End, and ignores other keys', () => {
+    expect(menuFocusTarget('ArrowDown', 0, 5)).toBe(1);
+    expect(menuFocusTarget('ArrowDown', 4, 5)).toBe(0);
+    expect(menuFocusTarget('ArrowUp', 0, 5)).toBe(4);
+    expect(menuFocusTarget('ArrowUp', 3, 5)).toBe(2);
+    expect(menuFocusTarget('ArrowDown', -1, 5)).toBe(0);
+    expect(menuFocusTarget('ArrowUp', -1, 5)).toBe(4);
+    expect(menuFocusTarget('Home', 3, 5)).toBe(0);
+    expect(menuFocusTarget('End', 1, 5)).toBe(4);
+    expect(menuFocusTarget('Enter', 1, 5)).toBeNull();
+    expect(menuFocusTarget('q', 1, 5)).toBeNull();
+    expect(menuFocusTarget('ArrowDown', 0, 0)).toBeNull();
   });
 });
 

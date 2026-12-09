@@ -175,9 +175,7 @@ test('the speed controls drive the train: it speeds up to a higher target and sl
   expect(errors).toEqual([]);
 });
 
-test('the quality button and Q cycle the presets; switching back frees what the switch made, and the choice persists', async ({
-  page,
-}) => {
+test('Q cycles the quality presets; switching back frees what the switch made', async ({ page }) => {
   test.setTimeout(90_000);
   const errors = collectErrors(page);
   page.on('console', (msg) => {
@@ -185,9 +183,6 @@ test('the quality button and Q cycle the presets; switching back frees what the 
   });
   await page.goto('./?seed=7&freeze=500&quality=low');
   await started(page);
-  const button = page.locator('#quality-button');
-  await expect(button).toHaveText('Low');
-  await expect(button).toHaveAttribute('title', 'Quality: Low (Q)');
 
   // After a frame: the live textures (each render target's colour and depth among them) and
   // geometries, the programs, and the frame's draw calls and triangles.
@@ -211,36 +206,91 @@ test('the quality button and Q cycle the presets; switching back frees what the 
   const start = await counts();
   expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'direct', samples: 0 });
 
-  // Low → Medium → High → Ultra → Auto → Low, by Q and by the button.
-  let step = await pressQ();
-  expect(step).toMatchObject({ quality: { choice: 'medium', preset: 'medium' }, pipeline: { path: 'hdr', samples: 2 } });
-  expect(step.programs).toBe(step.compiled);
-  await expect(button).toHaveText('Medium');
-  await wakeControls(page);
-  await button.click();
-  await expect(button).toHaveText('High');
-  expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', samples: 4 });
-  for (const choice of ['ultra', 'auto', 'low'] as const) {
-    step = await pressQ();
-    expect(step.quality.choice).toBe(choice);
-    expect(step.programs, choice).toBe(step.compiled);
+  // Low → Medium → High → Ultra → Auto → Low, without opening the menu.
+  const seen = [];
+  for (let i = 0; i < 5; i++) {
+    const step = await pressQ();
+    seen.push([step.quality.choice, step.quality.preset, step.pipeline.path, step.pipeline.samples]);
+    expect(step.programs, step.quality.choice).toBe(step.compiled);
   }
-  expect(step.quality.preset).toBe('low');
-  await expect(button).toHaveText('Low');
+  expect(seen).toEqual([
+    ['medium', 'medium', 'hdr', 2],
+    ['high', 'high', 'hdr', 4],
+    ['ultra', 'ultra', 'hdr', 4],
+    ['auto', 'medium', 'hdr', 2],
+    ['low', 'low', 'direct', 0],
+  ]);
+  await expect(page.locator('#settings-menu')).toBeHidden();
   // Back on Low: the HDR targets, their textures and the final pass's geometry are gone. The
   // programs of the HDR path stay cached, so only a second round trip must leave them as they are.
   const back = await counts();
   expect({ ...back, programs: 0 }).toEqual({ ...start, programs: 0 });
   for (let i = 0; i < 5; i++) await pressQ();
   expect(await counts()).toEqual(back);
+  expect(errors).toEqual([]);
+});
 
-  // The choice persists: High, then a load without ?quality= starts on it.
-  await pressQ();
-  expect((await pressQ()).quality.choice).toBe('high');
+test('the settings menu picks the quality, moves by the arrows, persists the choice and closes on Esc', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = collectErrors(page);
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  const gear = page.locator('#settings-button');
+  const menu = page.locator('#settings-menu');
+  const item = (choice: string) => page.locator(`#settings-quality-${choice}`);
+  await expect(menu).toBeHidden();
+  await expect(gear).toHaveAttribute('aria-expanded', 'false');
+
+  await wakeControls(page);
+  await gear.click();
+  await expect(menu).toBeVisible();
+  await expect(gear).toHaveAttribute('aria-expanded', 'true');
+  // The e2e build starts on Low: it is marked, and has focus.
+  await expect(item('low')).toHaveAttribute('aria-checked', 'true');
+  await expect(item('low')).toBeFocused();
+  // The arrows move inside the list (not the speed), wrapping.
+  const speed = (await ride(page)).targetSpeed;
+  await page.keyboard.press('ArrowDown');
+  await expect(item('medium')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(item('auto')).toBeFocused();
+  await expect(item('auto')).toHaveText('Auto');
+  expect((await ride(page)).targetSpeed).toBe(speed);
+
+  await item('high').click();
+  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'high', preset: 'high', dprCap: 1.5 });
+  expect(await page.evaluate(() => localStorage.getItem('window-seat.quality'))).toBe('high');
+  await expect(item('high')).toHaveAttribute('aria-checked', 'true');
+  await expect(item('low')).toHaveAttribute('aria-checked', 'false');
+  // Picking leaves the menu open, so presets can be compared; Esc closes it, focus on the gear.
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(gear).toHaveAttribute('aria-expanded', 'false');
+  await expect(gear).toBeFocused();
+
+  // Auto shows the preset it is on; a press outside closes the menu.
+  await gear.click();
+  await item('auto').click();
+  await expect(item('auto')).toHaveText('Auto (Medium)');
+  await page.mouse.click(200, 200);
+  await expect(menu).toBeHidden();
+
+  // On a narrow phone the menu stays on screen.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await wakeControls(page);
+  await gear.click();
+  const box = await menu.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+
+  // The choice persists: a load without ?quality= starts on it.
   await page.goto('./?seed=7&freeze=500');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
-  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'high', preset: 'high', dprCap: 1.5 });
-  await expect(button).toHaveText('High');
+  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'auto', preset: 'medium', dprCap: 1.25 });
   expect(errors).toEqual([]);
 });
 
@@ -325,8 +375,8 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   await expect(controls).toBeVisible();
   await page.clock.fastForward(200);
   await expect(controls).toBeHidden();
-  // Every control hides with the bar, the quality button among them.
-  await expect(page.locator('#quality-button')).toBeHidden();
+  // Every control hides with the bar, the settings button among them.
+  await expect(page.locator('#settings-button')).toBeHidden();
   expect(await cursor()).toBe('none');
 
   await page.mouse.move(200, 200);
@@ -345,6 +395,17 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   await page.keyboard.press('Shift');
   await expect(controls).toBeVisible();
   expect(await cursor()).not.toBe('none');
+
+  // An open settings menu holds the bar; once it closes, the bar hides after the usual delay.
+  await page.locator('#settings-button').click();
+  await expect(page.locator('#settings-menu')).toBeVisible();
+  await page.mouse.move(100, 100);
+  await page.clock.fastForward(3000);
+  await expect(controls).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settings-menu')).toBeHidden();
+  await page.clock.fastForward(2600);
+  await expect(controls).toBeHidden();
   expect(errors).toEqual([]);
 });
 

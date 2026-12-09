@@ -1,11 +1,13 @@
 import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_HIDE_DELAY_MS } from '../config';
 import { uiCssVariables } from '../palette';
-import type { QualityChoice, QualityPreset } from '../render/quality';
+import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
 
-// The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Quality and
-// Fullscreen buttons plus the keyboard (Space, Up / Down, Q, F). The controls and the cursor
-// show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input. The UI
-// calls only the small ride and quality APIs below; the engine knows nothing about it.
+// The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Settings and
+// Fullscreen buttons plus the keyboard (Space, Up / Down, Q, F). Settings opens a menu above
+// the bar, in sections (Quality first; later settings add theirs). The controls and the cursor
+// show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
+// never while the menu is open. The UI calls only the small ride and quality APIs below; the
+// engine knows nothing about it.
 
 /** The engine API the controls drive. Speeds are in m/s. */
 export interface RideControl {
@@ -16,13 +18,15 @@ export interface RideControl {
   readonly targetSpeed: number;
 }
 
-/** The quality choice the controls cycle (render/quality.ts, Quality). */
+/** The quality choice the settings menu sets and Q cycles (render/quality.ts, Quality). */
 export interface QualityControl {
   /** The rider's choice: a preset, or `auto`. */
   readonly choice: QualityChoice;
   /** The preset in force. */
   readonly preset: QualityPreset;
-  /** Move to the next choice, putting its preset in force. */
+  /** Choose, putting its preset in force and keeping the choice for the next visit. */
+  set(choice: QualityChoice): void;
+  /** Move to the next choice, the same way. */
   cycle(): void;
 }
 
@@ -209,6 +213,7 @@ export const ICONS = {
   exitFullscreen: `${SVG_OPEN}${STROKE}><path d="M9 4.5V8a1 1 0 0 1-1 1H4.5M15 4.5V8a1 1 0 0 0 1 1h3.5M19.5 15H16a1 1 0 0 0-1 1v3.5M4.5 15H8a1 1 0 0 1 1 1v3.5"/></svg>`,
   slower: `${SVG_OPEN}${STROKE}><path d="M6.5 12h11"/></svg>`,
   faster: `${SVG_OPEN}${STROKE}><path d="M12 6.5v11M6.5 12h11"/></svg>`,
+  settings: `${SVG_OPEN}${STROKE}><path d="M18.8 12.8L20.8 14.1L19.7 16.7L17.3 16.2L16.2 17.3L16.7 19.7L14.1 20.8L12.8 18.8L11.2 18.8L9.9 20.8L7.3 19.7L7.8 17.3L6.7 16.2L4.3 16.7L3.2 14.1L5.2 12.8L5.2 11.2L3.2 9.9L4.3 7.3L6.7 7.8L7.8 6.7L7.3 4.3L9.9 3.2L11.2 5.2L12.8 5.2L14.1 3.2L16.7 4.3L16.2 6.7L17.3 7.8L19.7 7.3L20.8 9.9L18.8 11.2z"/><circle cx="12" cy="12" r="2.6"/></svg>`,
 } as const;
 
 const QUALITY_NAMES: Readonly<Record<QualityChoice, string>> = {
@@ -219,14 +224,67 @@ const QUALITY_NAMES: Readonly<Record<QualityChoice, string>> = {
   ultra: 'Ultra',
 };
 
-/** The quality button's text: the choice's name. */
-export function qualityText(choice: QualityChoice): string {
-  return QUALITY_NAMES[choice];
+/**
+ * A quality option's text in the settings menu: its name, and for `auto` while it is the
+ * choice, the preset it is on ("Auto (Medium)").
+ */
+export function qualityOptionText(option: QualityChoice, choice: QualityChoice, preset: QualityPreset): string {
+  return option === 'auto' && choice === 'auto' ? `Auto (${QUALITY_NAMES[preset]})` : QUALITY_NAMES[option];
 }
 
-/** The quality button's label: the choice, and for `auto` the preset it is on. */
-export function qualityLabel(choice: QualityChoice, preset: QualityPreset): string {
-  return choice === 'auto' ? `Quality: Auto (${QUALITY_NAMES[preset]})` : `Quality: ${QUALITY_NAMES[choice]}`;
+/** What the quality in force reads as, for the settings button's tooltip and screen readers. */
+export function qualityStatus(choice: QualityChoice, preset: QualityPreset): string {
+  return `Quality: ${qualityOptionText(choice, choice, preset)}`;
+}
+
+/**
+ * Where focus moves among a menu's `count` items from item `index` (-1 for none) on a key:
+ * Down / Up to the next / previous (wrapping), Home / End to the first / last. Null for any
+ * other key.
+ */
+export function menuFocusTarget(key: string, index: number, count: number): number | null {
+  if (count <= 0) return null;
+  switch (key) {
+    case 'ArrowDown':
+      return index < 0 ? 0 : (index + 1) % count;
+    case 'ArrowUp':
+      return index < 0 ? count - 1 : (index - 1 + count) % count;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    default:
+      return null;
+  }
+}
+
+/**
+ * One section of the settings menu: a heading over a list of radio options, one of them the
+ * current. Quality is the first; later settings (the time of day) add their own.
+ */
+export interface SettingsSection<T extends string = string> {
+  /** Unique within the menu; ids are derived from it. */
+  readonly id: string;
+  readonly heading: string;
+  readonly options: readonly T[];
+  /** The option chosen now. */
+  current(): T;
+  /** An option's text (it may depend on the current choice). */
+  text(option: T): string;
+  /** Choose an option. */
+  select(option: T): void;
+}
+
+/** The settings menu's quality section, over a quality control. */
+export function qualitySection(quality: QualityControl): SettingsSection<QualityChoice> {
+  return {
+    id: 'quality',
+    heading: 'Quality',
+    options: QUALITY_CHOICES,
+    current: () => quality.choice,
+    text: (option) => qualityOptionText(option, quality.choice, quality.preset),
+    select: (option) => quality.set(option),
+  };
 }
 
 /** Class on `<html>` while the UI is hidden: it hides the controls and the cursor. */
@@ -327,13 +385,87 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
 .ws-pill .ws-button[aria-disabled="true"]:hover {
   background: transparent;
 }
-/* The quality button: a text pill, wide enough for its longest name so the bar holds still. */
-.ws-button.ws-quality {
-  width: auto;
-  min-width: 6.2em;
-  padding: 0 12px;
+/* The settings menu: a popover above the bar, right-aligned with it, never wider than the screen. */
+.ws-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  box-sizing: border-box;
+  min-width: 184px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--ws-ui-edge);
+  border-radius: 16px;
+  background: var(--ws-ui-surface);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+}
+.ws-menu[hidden] {
+  display: none;
+}
+.ws-menu-section + .ws-menu-section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ws-ui-edge);
+}
+.ws-menu-heading {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.ws-menu-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
   font: inherit;
-  letter-spacing: 0.02em;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.ws-menu-item:hover {
+  background: var(--ws-ui-highlight);
+}
+.ws-menu-item:focus-visible {
+  outline: 2px solid var(--ws-ui-focus);
+  outline-offset: -2px;
+}
+/* A radio mark: a ring, filled for the current option. */
+.ws-menu-item::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+.ws-menu-item[aria-checked="true"]::before {
+  background: currentColor;
+  opacity: 1;
+}
+.ws-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .ws-speed-value {
   min-width: 4.6em;
@@ -342,7 +474,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   letter-spacing: 0.02em;
 }
 @media (prefers-reduced-motion: reduce) {
-  #controls, html.${IDLE_CLASS} #controls, .ws-button {
+  #controls, html.${IDLE_CLASS} #controls, .ws-button, .ws-menu-item {
     transition: none;
   }
 }
@@ -355,7 +487,10 @@ export interface ControlsOptions {
   readonly fullscreen?: FullscreenControl | null;
   /** Called after the controls pause or resume the ride. */
   readonly onPausedChange?: (paused: boolean) => void;
-  /** The quality choice the quality button and Q cycle; null or omitted hides the button. */
+  /**
+   * The quality choice the settings menu sets and Q cycles; null or omitted leaves both out
+   * (and the settings button with them, while the menu has no other section).
+   */
   readonly quality?: QualityControl | null;
   readonly hideDelayMs?: number;
 }
@@ -369,6 +504,10 @@ export interface Controls {
   changeSpeed(direction: 1 | -1): void;
   /** Move to the next quality choice (a no-op without a quality control). */
   cycleQuality(): void;
+  /** The settings menu is open. */
+  readonly settingsOpen: boolean;
+  /** Open the settings menu, focusing its current option; or close it (focus back on the button). */
+  toggleSettings(): void;
   dispose(): void;
 }
 
@@ -423,13 +562,55 @@ export function installControls(options: ControlsOptions): Controls {
   speed.append(slower, speedValue, faster);
 
   const quality = options.quality ?? null;
-  const qualityButton = button(doc, 'ws-button ws-quality', 'quality-button');
-  qualityButton.hidden = quality === null;
+  const sections: SettingsSection[] = quality ? [qualitySection(quality) as SettingsSection] : [];
+  const settingsButton = button(doc, 'ws-button', 'settings-button');
+  settingsButton.innerHTML = ICONS.settings;
+  settingsButton.hidden = sections.length === 0;
+  settingsButton.setAttribute('aria-haspopup', 'menu');
+  settingsButton.setAttribute('aria-expanded', 'false');
+  settingsButton.setAttribute('aria-controls', 'settings-menu');
+
+  // The menu: one group of radio items per section, built once; render() marks the current.
+  const menu = doc.createElement('div');
+  menu.id = 'settings-menu';
+  menu.className = 'ws-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Settings');
+  menu.hidden = true;
+  const items: { section: SettingsSection; option: string; el: HTMLButtonElement }[] = [];
+  for (const section of sections) {
+    const group = doc.createElement('div');
+    group.className = 'ws-menu-section';
+    group.setAttribute('role', 'group');
+    const heading = doc.createElement('div');
+    heading.className = 'ws-menu-heading';
+    heading.id = `settings-${section.id}-heading`;
+    heading.textContent = section.heading;
+    group.setAttribute('aria-labelledby', heading.id);
+    group.append(heading);
+    for (const option of section.options) {
+      const el = doc.createElement('button');
+      el.type = 'button';
+      el.className = 'ws-menu-item';
+      el.id = `settings-${section.id}-${option}`;
+      el.setAttribute('role', 'menuitemradio');
+      el.tabIndex = -1;
+      items.push({ section, option, el });
+      group.append(el);
+    }
+    menu.append(group);
+  }
+
+  // Q changes the quality without the menu: say so to screen readers.
+  const status = doc.createElement('span');
+  status.className = 'ws-visually-hidden';
+  status.id = 'settings-status';
+  status.setAttribute('aria-live', 'polite');
 
   const fullscreenButton = button(doc, 'ws-button', 'fullscreen-button');
   fullscreenButton.hidden = fullscreen === null;
 
-  bar.append(pauseButton, speed, qualityButton, fullscreenButton);
+  bar.append(pauseButton, speed, settingsButton, fullscreenButton, menu, status);
   doc.body.appendChild(bar);
 
   const render = (): void => {
@@ -439,9 +620,11 @@ export function installControls(options: ControlsOptions): Controls {
     const active = fullscreen?.active ?? false;
     fullscreenButton.innerHTML = active ? ICONS.exitFullscreen : ICONS.enterFullscreen;
     setLabel(fullscreenButton, active ? 'Exit fullscreen' : 'Fullscreen', 'F');
-    if (quality) {
-      qualityButton.textContent = qualityText(quality.choice);
-      setLabel(qualityButton, qualityLabel(quality.choice, quality.preset), 'Q');
+    settingsButton.setAttribute('aria-label', 'Settings');
+    settingsButton.title = quality ? `Settings · ${qualityStatus(quality.choice, quality.preset)} (Q)` : 'Settings';
+    for (const { section, option, el } of items) {
+      el.textContent = section.text(option);
+      el.setAttribute('aria-checked', String(section.current() === option));
     }
     const target = ride.targetSpeed;
     speedValue.textContent = formatSpeed(target);
@@ -458,6 +641,7 @@ export function installControls(options: ControlsOptions): Controls {
   // (shortcuts included) and a clicked one never does.
   let hovered = false;
   let keyboardNavigation = false;
+  let menuOpen = false;
   const keyboardFocusInBar = (): boolean => {
     const active = doc.activeElement;
     return keyboardNavigation && active !== null && bar.contains(active);
@@ -469,8 +653,61 @@ export function installControls(options: ControlsOptions): Controls {
     now: () => win.performance.now(),
     setTimeout: (callback, ms) => win.setTimeout(callback, ms),
     clearTimeout: (handle) => win.clearTimeout(handle as number),
-    hold: () => hovered || keyboardFocusInBar(),
+    // An open settings menu holds the bar too; once it closes the countdown runs again.
+    hold: () => hovered || keyboardFocusInBar() || menuOpen,
   });
+
+  const menuItems = items.map((item) => item.el);
+  const openSettings = (): void => {
+    menuOpen = true;
+    menu.hidden = false;
+    settingsButton.setAttribute('aria-expanded', 'true');
+    render();
+    const checked = menuItems.find((el) => el.getAttribute('aria-checked') === 'true') ?? menuItems[0];
+    checked?.focus();
+  };
+  const closeSettings = (returnFocus: boolean): void => {
+    if (!menuOpen) return;
+    menuOpen = false;
+    menu.hidden = true;
+    settingsButton.setAttribute('aria-expanded', 'false');
+    if (returnFocus) settingsButton.focus();
+    if (idle.visible) idle.activity();
+  };
+
+  /**
+   * Keys while the settings menu is open: Esc closes it (focus back on its button); with focus
+   * in it, the arrows, Home and End move between its options, Space picks one (Enter does by
+   * the button's own click), and Tab closes it and moves on from its button. True when the
+   * key was the menu's.
+   */
+  const menuKey = (event: KeyboardEvent): boolean => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSettings(true);
+      return true;
+    }
+    const active = doc.activeElement;
+    const index = menuItems.indexOf(active as HTMLButtonElement);
+    if (index < 0) return false;
+    const target = menuFocusTarget(event.key, index, menuItems.length);
+    if (target !== null) {
+      event.preventDefault();
+      menuItems[target]?.focus();
+      return true;
+    }
+    if (event.key === 'Tab') {
+      closeSettings(true);
+      return true;
+    }
+    if (isSpace(event)) {
+      // The bar's key-up handler stops Space's own click, so press the option here.
+      event.preventDefault();
+      if (!event.repeat) menuItems[index]?.click();
+      return true;
+    }
+    return event.key === 'Enter';
+  };
 
   const controls: Controls = {
     element: bar,
@@ -495,6 +732,14 @@ export function installControls(options: ControlsOptions): Controls {
       if (!quality) return;
       quality.cycle();
       render();
+      status.textContent = qualityStatus(quality.choice, quality.preset);
+    },
+    get settingsOpen() {
+      return menuOpen;
+    },
+    toggleSettings() {
+      if (menuOpen) closeSettings(true);
+      else openSettings();
     },
     dispose() {
       idle.dispose();
@@ -510,9 +755,12 @@ export function installControls(options: ControlsOptions): Controls {
   };
 
   const onActivity = (): void => idle.activity();
-  const onPointerDown = (): void => {
+  const onPointerDown = (event: PointerEvent): void => {
     keyboardNavigation = false;
     idle.activity();
+    // A press outside the menu (and its button, which toggles it) closes it.
+    const target = event.target as Node | null;
+    if (menuOpen && !(target && (menu.contains(target) || settingsButton.contains(target)))) closeSettings(false);
   };
 
   // Touch has no hover, so only a mouse or pen resting on the bar holds it.
@@ -532,6 +780,7 @@ export function installControls(options: ControlsOptions): Controls {
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Tab') keyboardNavigation = true;
     idle.activity();
+    if (menuOpen && menuKey(event)) return;
     const action = keyAction(event);
     if (action === null) {
       // A held Space would otherwise press a focused button.
@@ -553,7 +802,13 @@ export function installControls(options: ControlsOptions): Controls {
 
   pauseButton.addEventListener('click', () => controls.togglePause());
   fullscreenButton.addEventListener('click', () => controls.toggleFullscreen());
-  qualityButton.addEventListener('click', () => controls.cycleQuality());
+  settingsButton.addEventListener('click', () => controls.toggleSettings());
+  for (const { section, option, el } of items) {
+    el.addEventListener('click', () => {
+      section.select(option);
+      render();
+    });
+  }
   slower.addEventListener('click', () => controls.changeSpeed(-1));
   faster.addEventListener('click', () => controls.changeSpeed(1));
   win.addEventListener('keydown', onKeyDown);
