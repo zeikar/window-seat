@@ -30,8 +30,8 @@ Only a human edits this section.
 
 ## Roadmap
 
-1. Phase 1, the ride: a golden-hour train window with paddies, poles and far ridges, cel-shaded.
-2. Phase 2, the line: stations, crossings, villages, rivers, coast and tunnels.
-3. The look (between Phase 2 and Phase 3): anime NPR shading on physically based materials, a physical sky, sun shadows, image-based light, water reflections, vegetation and an HDR post chain, scaled by Low, Medium, High and Ultra quality presets with per-preset budgets.
-4. Phase 3, time and weather: the day cycle, night, rain, snow and seasons.
-5. Phase 4, polish: soundscape, performance, variety.
+- Phase 1, the ride: a golden-hour train window with paddies, poles and far ridges, cel-shaded.
+- Phase 2, the line: stations, crossings, villages, rivers, coast and tunnels.
+- Between Phases 2 and 3, the look: anime NPR shading on physically based materials, a physical sky, sun shadows, image-based light, water reflections, vegetation and an HDR post chain, scaled by Low, Medium, High and Ultra quality presets with per-preset budgets.
+- Phase 3, time and weather: the day cycle, night, rain, snow and seasons.
+- Phase 4, polish: soundscape, performance, variety.

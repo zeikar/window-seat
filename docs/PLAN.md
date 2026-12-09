@@ -21,11 +21,11 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - Light transport is physically motivated: cast shadows, sky ambient, reflections, atmosphere.
   - Where they conflict, stylisation wins for shape and colour, and physics wins for where light and shadow fall. Mood still beats realism: a physically correct frame that loses the golden-hour colour is wrong.
 - **Japanese by detail.** Sagging power lines, crossing lights, vending machines, kanji station boards, flooded paddies reflecting the sky. The detail carries the setting, not a flag or a famous landmark.
-- **Original art only.** Everything is procedural or made for this repo; stations and towns are fictional.
-  - No third-party textures, models, HDRIs (CC0 ones included), LUTs, noise textures (blue noise included) or game assets, and nothing copied from an anime, a game or a real line.
+- **Original art only.** Everything is procedural or made for this repo, apart from open-licence fonts recorded in the README (the station-name font subset). Stations and towns are fictional.
+  - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
   - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
   - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (Hillaire's atmosphere, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
-  - Why: VISION.md's immutable constraint already forbids copied assets, and a downloaded asset is also the wrong tool here. A captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
+  - Why: so the look stays our own and needs no licence bookkeeping. A downloaded image is also the wrong tool here: a captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
 - **The screen is the star.** UI and cursor stay hidden and appear only on input.
 - **Measure the GPU from day one, per preset.** Elsewhere's fan spun up because a per-pixel procedural surface ran every frame; here the per-frame shaders stay cheap and anything expensive is baked once. The look scales through four quality presets (Low, Medium, High, Ultra), and each has a committed budget: a p90 GPU frame time on its reference hardware, and draw call, triangle, program, texture and render-target counts checked in CI (section 6, "Quality presets and budgets"). A feature that doesn't fit a preset's budget is off on that preset, not made cheaper by looking worse everywhere.
 
@@ -51,7 +51,7 @@ The renderer stays three's `WebGLRenderer` on WebGL2. The look overhaul (#44) do
 - About 30 hand-written GLSL `ShaderMaterial`s, the `?gpu` timer (`EXT_disjoint_timer_query_webgl2`) and the e2e pixel probes are all WebGL-specific. A TSL port would be an epic of its own with no visual gain.
 - Everything section 6 plans fits WebGL2: half-float MSAA render targets, depth textures, 3D textures, instancing and `gl_InstanceID`.
 
-WebGL2 limits the design plans around:
+The design works within these WebGL2 limits:
 
 - **Texture units.** The guaranteed minimum is 16 per fragment shader. A surface can sample base, normal, ORM, ramp, two shadow maps, the environment, the transmittance and the sky-view LUTs, so every child that adds a sampler counts them.
 - **Float render targets.** Half-float colour needs `EXT_color_buffer_float`. Without it, the renderer falls back to the Low path.
@@ -162,7 +162,8 @@ The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° fr
 
 - At the default 16:9 view (50° vertical, about 79° horizontal field of view) the disc is about 20° beyond the right edge of the frame, and its glow fills the right-hand sky. On the widest windows the streaming plans for (3.7:1) it reaches the edge.
 - Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards the direction of travel are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake back along the line towards the viewer (an 8 m pole casts about 38 m).
-- Why not full contre-jour: the Phase 1 palette's sun, about 22° off the view axis and 9° up with the disc in frame, washed the view out with glare in the reference spike, bloom flooded the frame, and almost every visible face sat in the shadow band.
+- The ground at `N·L` about 0.2 sits in the mid band, close to the shadow edge (about 0.05 above it), so a normal map can tip its pixels back and forth across the band edge. #50, #51 and #70 keep the ground's ramp softness and normal strength low enough that the paddies and fields don't break into band noise.
+- Why not full contre-jour: the Phase 1 palette's sun, about 22° off the view axis and 9° up with the disc in frame, washed the view out with glare in the reference spike, and more of the visible faces sat in the shadow band.
 - Why not front light: a sun behind the viewer flattened the world. Faces were lit head-on and the shadows hid behind their casters.
 - The spike settled on 60° and 12°, and its shadowed-sun result there was the single biggest visual gain.
 
@@ -180,8 +181,9 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
 | Reference | CI SwiftShader, old iGPU | Iris Xe / Apple M1 | recent MacBook | RTX 4070-class desktop, 1440p |
-| p90 GPU budget | ≤ 125% of pre-epic SwiftShader baseline | 10 ms | 10 ms | 8 ms |
+| p90 GPU budget | ≤ 125% of the pre-epic SwiftShader p90 | 10 ms | 10 ms | 8 ms |
 | DPR cap | 1 | 1.25 | 1.5 | 2 |
+| MSAA samples | per #46's Low path | 2 | 4 | 4 |
 | Sun shadows | off | 1 × 2048 to 60 m | 2 × 2048 to 150 m | 2 × 4096, soft PCF |
 | IBL | SH + analytic sky specular | PMREM 64 + SH | PMREM 128 + SH | PMREM 256 + SH |
 | Outlines | hulls | hulls + depth edges | same | same |
@@ -191,9 +193,9 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | Clouds | lit billboards | 3 lit layers | + raymarched layer | + higher res |
 | Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
 | Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
-| Trees | crown-normal lumps | alpha cards | + wind | + denser foliage |
+| Trees | crown-normal lumps | alpha cards + wind | same | + denser foliage |
 
-"Same" and "+" read from the column to the left. CA is chromatic aberration. #46's Low path is whichever of (a) direct to the canvas with no post or (b) the HDR target plus the final pass measures cheaper within the Low budget.
+"Same" and "+" read from the column to the left. CA is chromatic aberration. Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post.
 
 High's 10 ms, split by subsystem (p90, ms):
 
@@ -204,6 +206,7 @@ High's 10 ms, split by subsystem (p90, ms):
 | vegetation | 1.5 |
 | water and planar reflection | 1.2 |
 | sky and clouds | 0.8 |
+| depth edges | 0.3 |
 | GTAO | 1.0 |
 | bloom and shafts | 0.6 |
 | final pass | 0.4 |
@@ -211,7 +214,7 @@ High's 10 ms, split by subsystem (p90, ms):
 Definitions the budgets use:
 
 - **Reference views:** seed 7, frozen at the paddies, a village, a station stop, the coast, a tunnel portal and an interior close-up (the six screenshot views of #48).
-- **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it: SwiftShader `?gpu` p10 and p50 at 1280×720, and `renderer.info` counts at the reference views.
+- **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it at all six reference views, the interior close-up included: SwiftShader `?gpu` p10, p50 and p90 at 1280×720, and `renderer.info` counts. Low's budget compares its p90 with the baseline's p90 at 1280×720.
 - **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, High 1.6× or less. Medium and Ultra get their own limits from #48 and #71.
 - **Counts gate, timing trends.** Draw calls, triangles, programs, textures and render targets per preset are deterministic, committed in `e2e/budgets.ts` and checked in CI. Timing on shared runners is noisy, so it is a non-gating trend job, and real-GPU budgets are measured by the maintainer (#71).
 - **No allocation per frame** on any preset. A preset switch reallocates targets and compiles programs outside the frame callback.
@@ -292,12 +295,12 @@ src/
 │   ├── bake.ts          # Startup texture painting
 │   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
 │   ├── ChunkBuilder.ts  # Chunk description → meshes and instances
-│   ├── Sky.ts
+│   ├── Sky.ts           # The sky dome; atmosphere/ supplies its radiance
 │   ├── Carriage.ts      # Interior foreground, sway, glass reflection
 │   ├── gpuTimer.ts
-│   ├── post/            # PostChain, FinalPass, gtao, bloom, shafts, lut
+│   ├── post/            # PostChain, FinalPass, edges, gtao, bloom, shafts, lut
 │   ├── light/           # Sun, shadows, ibl (PMREM and SH)
-│   ├── atmosphere/      # luts, sky, aerial (aerial perspective and height fog)
+│   ├── atmosphere/      # luts, sky, aerial (aerial perspective and height fog), clouds
 │   ├── water/           # waterShading, planarReflection
 │   └── vegetation/      # grass, foliage, wind
 └── ui/
@@ -305,7 +308,7 @@ src/
     └── wakeLock.ts
 ```
 
-`render/toon.ts` becomes `render/surface.ts`: either renamed in place, or kept for one release as a re-export of `surface.ts`. Create only the files the implementation needs. The world generator knows nothing about Three.js, the engine knows nothing about the DOM UI, and the UI calls a small engine API (`pause`, `resume`, `setSpeed`, `setTimeMode`).
+`render/toon.ts` becomes `render/surface.ts`: either renamed in place, or kept for one release as a re-export of `surface.ts`. Create only the files the implementation needs. The world generator knows nothing about Three.js, the engine knows nothing about the DOM UI, and the UI calls a small engine API (`pause`, `resume`, `setSpeed`, `setTimeMode`, `setQuality(preset)`).
 
 ## 9. Phases
 
@@ -342,7 +345,7 @@ src/
 
 ### The look (between Phase 2 and Phase 3)
 
-**Goal:** The window looks like a modern anime film background, in real-time 3D: soft cel shading and clean silhouettes on semi-realistic, physically lit surroundings, scaled by quality presets. Tracked in epic #44. It keeps the phase numbers of Phases 3 and 4.
+**Goal:** The window looks like a modern anime film background, in real-time 3D: soft cel shading and clean silhouettes on semi-realistic, physically lit surroundings, scaled by quality presets. Tracked in epic #44. It has no phase number, so Phases 3 and 4 keep theirs.
 
 - This plan revision (#45), before any rendering change
 - The linear HDR pipeline and the final pass (#46)
@@ -367,7 +370,7 @@ src/
 - Draw calls, triangles, programs, textures and render targets stay within the committed per-preset budgets in the e2e budget check, and nothing new allocates per frame.
 - CI e2e runs at Low by default and is sharded, so every job finishes within its 20-minute limit and every test within 60 s. Screenshot baselines cover the fixed-seed reference views, and Medium, High and Ultra get compile-and-draw smoke tests.
 - A debug hook that changes the sun's elevation updates the sun, shadows, sky, ambient and reflections, with no allocation in the render loop.
-- Every asset is procedural or made for this repo, and the README asset table is current.
+- Every asset is procedural or made for this repo, apart from open-licence fonts recorded in the README, and the README asset table is current.
 - Every PR of the epic that changed the screen included Low e2e screenshots, plus a High screenshot where the feature is Medium-and-up only.
 
 ### Phase 3: Time and weather
@@ -418,7 +421,7 @@ You are a senior frontend and graphics engineer. Using this spec:
 4. The floating train distance, seeded chunks, baked textures, fps cap and GPU timer in section 6 are required design, and so are the linear HDR pipeline, the quality presets and their budgets, `palette.ts` as the only source of colours and light inputs plus `materials.ts` as the only source of material parameters, and baking once at startup whatever can be baked. If you find a reason to do any of them differently, say so in the issue before implementing.
 5. The look matters as much as correctness. A PR that changes what is on screen includes screenshots from the Low e2e run, plus a High screenshot when the feature is on Medium and up only.
 6. Don't build ahead of the current phase. Record new ideas only in `IDEAS.md`.
-7. Every asset is original or under an open licence recorded in the README. No third-party textures, models, HDRIs, LUTs, noise textures or game assets (section 2, "Original art only").
+7. Every asset is procedural or made for this repo, apart from open-licence fonts recorded in the README. No third-party textures, models, HDRIs, LUTs, noise textures or game assets (section 2, "Original art only").
 
 **First target:** a train window at golden hour, paddies and poles sliding past, drawn like a still from an anime.
 
