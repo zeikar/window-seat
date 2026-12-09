@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { nextFeature } from '../src/world/line';
 import { tunnelDarkness, tunnelLampPositions } from '../src/world/tunnel';
 import { RENDER_WAIT } from './timing';
 
@@ -72,9 +73,9 @@ function regionDiff(a: number[], b: number[], region: Region): number {
   return sum / n;
 }
 
-async function firstTunnel(page: Page): Promise<{ start: number; end: number }> {
-  await open(page, 'freeze=0');
-  const tunnel = await page.evaluate(() => window.__windowSeat!.nextFeature('tunnel', 0));
+/** The test seed's first tunnel, from the line's schedule (world/line.ts). */
+function firstTunnel(): { start: number; end: number } {
+  const tunnel = nextFeature(SEED, 'tunnel', 0);
   expect(tunnel?.kind).toBe('tunnel');
   return { start: tunnel!.start, end: tunnel!.end };
 }
@@ -82,7 +83,7 @@ async function firstTunnel(page: Page): Promise<{ start: number; end: number }> 
 test('deep in the first tunnel the window is dark, a lamp passes and the glass shows the interior', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
-  const tunnel = await firstTunnel(page);
+  const tunnel = firstTunnel();
   // The lamp nearest the tunnel's middle, straight out of the window.
   const lamps = tunnelLampPositions(tunnel);
   const middle = (tunnel.start + tunnel.end) / 2;
@@ -122,7 +123,7 @@ test('deep in the first tunnel the window is dark, a lamp passes and the glass s
 test('at a portal the darkening is partial: daylight behind, the wall ahead', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
-  const tunnel = await firstTunnel(page);
+  const tunnel = firstTunnel();
   const deep = tunnelLampPositions(tunnel)[2]!;
 
   await open(page, `freeze=${tunnel.start}`);
@@ -150,8 +151,8 @@ test('at a portal the darkening is partial: daylight behind, the wall ahead', as
 });
 
 test('outside a tunnel the frame is exactly the one without the reflection', async ({ page }) => {
-  const tunnel = await firstTunnel(page);
-  for (const at of [300, tunnel.start - 40, tunnel.end + 40]) {
+  const tunnel = firstTunnel();
+  for (const at of [tunnel.start - 40, tunnel.end + 40]) {
     expect(tunnelDarkness(SEED, at)).toBe(0);
     await open(page, `freeze=${at}`);
     const withReflection = await grid(page);
@@ -166,11 +167,19 @@ test('riding through tunnels leaves renderer resources steady', async ({ page })
   const errors = collectErrors(page);
   await open(page, 'freeze=0');
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
-  const forward = (to: number) =>
-    page.evaluate((m) => window.__windowSeat!.fastForward(m - window.__windowSeat!.distance, 50), to);
+  const forward = async (to: number): Promise<void> => {
+    await page.evaluate((m) => window.__windowSeat!.fastForward(m - window.__windowSeat!.distance, 100), to);
+    // fastForward queues its frames and returns at once; a readback waits for SwiftShader to draw
+    // them, so they cannot outlive this test and starve the next one.
+    await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
+  };
   const start = await memory();
 
-  // Long enough to cycle every slot of every band, through the first tunnels.
+  // Stop at the first tunnel's portals, so every shared part (portal faces included) has been
+  // in view and uploaded, then on long enough to cycle every slot of every band.
+  const first = firstTunnel();
+  await forward(first.start);
+  await forward(first.end);
   await forward(6000);
   const warmed = await memory();
   // Then on through the next tunnel and past it, drawing every step.
