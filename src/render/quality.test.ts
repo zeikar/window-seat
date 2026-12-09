@@ -66,6 +66,7 @@ describe('the preset table', () => {
     expect(row((n) => PRESETS[n].shadows.cascades)).toEqual([0, 1, 2, 2]);
     expect(row((n) => PRESETS[n].pmremSize)).toEqual([0, 64, 128, 256]);
     expect(row((n) => PRESETS[n].envSpecular)).toEqual([false, true, true, true]);
+    expect(row((n) => PRESETS[n].normalMaps)).toEqual([false, true, true, true]);
     expect(row((n) => PRESETS[n].gtao.resolution)).toEqual([0, 0.5, 0.5, 1]);
     expect(row((n) => PRESETS[n].bloom)).toEqual([false, true, true, true]);
     expect(row((n) => PRESETS[n].shafts)).toEqual([0, 0, 0.25, 0.5]);

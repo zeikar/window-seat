@@ -5,6 +5,8 @@ import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GTAO_ADDS,
+  MAPS_ADDS,
+  MEDIUM_BEFORE_MAPS,
   frameTimes,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
@@ -145,12 +147,37 @@ describe('render budgets', () => {
     }
   });
 
+  it('fit #51’s baked maps on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    for (const view of NAMES) {
+      const before = MEDIUM_BEFORE_MAPS[view];
+      const budget = RENDER_BUDGETS.medium[view];
+      expect(before.programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(before.textures + MAPS_ADDS.textures, view).toBeLessThanOrEqual(budget.textures);
+    }
+    // Raised just so far: 0.05 less of either would not hold the maps somewhere.
+    const base = PRE_EPIC_BASELINE.counts;
+    const fits = (programs: number, textures: number): boolean =>
+      NAMES.every(
+        (view) =>
+          MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs <= Math.floor(base[view].programs * programs) &&
+          MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures <= Math.floor(base[view].textures * textures),
+      );
+    expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
+    expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
+    // The maps add no draw and no target.
+    expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
+  });
+
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
-    expect(SURFACE_PROGRAMS.combinations).toBe(surfaceDefineCombinations());
     for (const preset of QUALITY_PRESET_NAMES) {
+      // Only the sets the preset draws: no map defines where it draws every row flat.
+      expect(SURFACE_PROGRAMS.combinations[preset], preset).toBe(surfaceDefineCombinations(QUALITY_PRESETS[preset].normalMaps));
       const added = SURFACE_PROGRAMS.after[preset] - SURFACE_PROGRAMS.before[preset];
+      // Each non-default set, on instanced and plain meshes, per output (Low: the screen and the
+      // glass reflection's linear bake; the HDR presets: their linear target).
+      expect(SURFACE_PROGRAMS.outputs[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'direct' ? 2 : 1);
       expect(added, preset).toBeGreaterThanOrEqual(0);
-      expect(added, preset).toBeLessThanOrEqual(SURFACE_PROGRAMS.combinations);
+      expect(added, preset).toBeLessThanOrEqual((SURFACE_PROGRAMS.combinations[preset] - 1) * 2 * SURFACE_PROGRAMS.outputs[preset]);
       for (const view of NAMES) expect(SURFACE_PROGRAMS.after[preset], `${preset} ${view}`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].programs);
     }
     // Before #50, the programs were the pre-epic baseline's on Low (its path then).

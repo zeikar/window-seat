@@ -63,6 +63,12 @@ export interface EngineOptions {
    * compile, so a material that depends on the path (the sky's own dither) is compiled for it.
    */
   readonly onRenderPathChange?: (path: RenderPath) => void;
+  /**
+   * The textures the preset in force draws that are made at a switch rather than at startup
+   * (the surfaces' baked maps): uploaded as the programs compile, so nothing is made at the
+   * next frame.
+   */
+  readonly uploads?: () => readonly Texture[];
   /** Exposure before tone mapping (the palette's); default 1. */
   readonly exposure?: number;
   /** The tone-mapping operator; default TONE_MAPPING. */
@@ -125,6 +131,7 @@ export class Engine {
   /** AO's tint and strength on the `hdr` path; null with AO off. */
   private readonly aoLook: AoLook | null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
+  private readonly uploads: (() => readonly Texture[]) | undefined;
   /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
   private gpuTimer: GpuTimer | null = null;
   /** Hands frame times to auto quality; made with its first sink. */
@@ -153,6 +160,7 @@ export class Engine {
     this.forcedPath = options.renderPath ?? null;
     this.aoLook = options.ao === false ? null : (options.ao ?? { tint: ACTIVE_PALETTE.aoTint, strength: ACTIVE_PALETTE.aoStrength });
     this.onRenderPathChange = options.onRenderPathChange;
+    this.uploads = options.uploads;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
     this.renderer.toneMappingExposure = options.exposure ?? 1;
@@ -343,12 +351,13 @@ export class Engine {
 
   /**
    * Compile every material in the scene for the path's target (on `hdr`, the HDR target:
-   * linear output, no tone mapping), and the final pass, so programs are steady from the
-   * first frame on.
+   * linear output, no tone mapping), and the final pass, and upload the preset's textures
+   * (`uploads`), so programs and textures are steady from the first frame on.
    */
   compile(): void {
     if (this.post) this.post.compile();
     else this.renderer.compile(this.scene, this.camera);
+    for (const texture of this.uploads?.() ?? []) this.renderer.initTexture(texture);
   }
 
   /** Frames drawn since construction. */
