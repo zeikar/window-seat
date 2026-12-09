@@ -23,6 +23,7 @@ import type { RideState, StopTarget } from './sim/Ride';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
+import type { TunnelView } from './render/tunnelGlass';
 
 type Pixel = [number, number, number, number];
 
@@ -107,7 +108,7 @@ export interface DebugHandle {
   readonly memory: { geometries: number; textures: number; programs: number };
   /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
-   * streaming and drawing at each step, as a fast ride would. The feature layers' ride time
+   * streaming, darkening in tunnels and drawing at each step, as a fast ride would. The feature layers' ride time
    * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
    * Afterwards the ride's stop planner is reset (Ride.resetStops), so it plans the first stop
    * beyond the new distance and a train that was braking or stopped departs again. It returns
@@ -184,6 +185,7 @@ export function installDebugHandle(
   textures: BakedTextures,
   world: World,
   reducedMotion: () => boolean = () => false,
+  tunnels?: Pick<TunnelView, 'update'>,
 ): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
@@ -285,6 +287,7 @@ export function installDebugHandle(
         // Feature layers' ride time runs on as the step would take at the current speed
         // (and holds when the train is at rest).
         world.update(ride.distance, ride.speed > 0 ? d / ride.speed : 0);
+        tunnels?.update(ride.distance);
         renderer.render(scene, camera);
       }
       // Wait for the GPU to finish the frames just drawn (a 1-px read back), so no backlog of

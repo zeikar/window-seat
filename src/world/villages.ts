@@ -23,6 +23,7 @@ import {
   VILLAGE_VENDING_WIDTH_M,
   STATION_YARD_LATERAL_M,
   VILLAGE_FEATURE_CLEARANCE_M,
+  TUNNEL_HILL_OUTER,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights, type Biome } from './biomes';
@@ -31,6 +32,7 @@ import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './fields';
 import { featuresIn, type LineFeature } from './line';
+import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
 
 /*
  * Villages: houses, vending machines and garden trees on the middle band's village fields.
@@ -172,21 +174,24 @@ export function biomePresent(seed: number, biome: Biome, x: number): boolean {
 }
 
 /**
- * Whether an area from `x0` to `x1` along the line (world m), from `lateral0` out, keeps
- * `clearance` (default VILLAGE_FEATURE_CLEARANCE_M) from every feature's extent: from a
+ * Whether an area from `x0` to `x1` along the line (world m), from `lateral0` out to `lateral1`,
+ * keeps `clearance` (default VILLAGE_FEATURE_CLEARANCE_M) from every feature's extent: from a
  * station's only within STATION_YARD_LATERAL_M of the track, from any other's at every lateral
- * distance.
+ * distance. A tunnel's extent takes in its hill's flanks (world/tunnel.ts), which reach further
+ * beyond its portals the further out the area reaches, up to the hill's outer foot.
  */
 export function clearOfFeatures(
   features: readonly LineFeature[],
   x0: number,
   x1: number,
   lateral0: number,
+  lateral1: number,
   clearance = VILLAGE_FEATURE_CLEARANCE_M,
 ): boolean {
   for (const f of features) {
     if (f.kind === 'station' && lateral0 >= STATION_YARD_LATERAL_M) continue;
-    if (x1 > f.start - clearance && x0 < f.end + clearance) return false;
+    const reach = f.kind === 'tunnel' && lateral0 < TUNNEL_HILL_OUTER ? tunnelHillReach(Math.min(lateral1, TUNNEL_HILL_OUTER)) : 0;
+    if (x1 > f.start - reach - clearance && x0 < f.end + reach + clearance) return false;
   }
   return true;
 }
@@ -213,7 +218,8 @@ function fieldAt(seed: number, row: number, x: number): number {
  */
 export function generateVillage(seed: number, start: number, end: number): VillageContent {
   const out: VillageContent = { houses: [], vendingMachines: [], trees: [] };
-  const features = featuresIn(seed, start - FIELD_REACH - VILLAGE_FEATURE_CLEARANCE_M, end + FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M);
+  const margin = FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
+  const features = featuresIn(seed, start - margin, end + margin);
   for (let row = 0; row < ROWS; row++) {
     const across = lotsAcross(row);
     if (across === 0) continue;
@@ -239,7 +245,7 @@ export function generateVillage(seed: number, start: number, end: number): Villa
         for (let c = 0; c < across; c++) {
           const l0 = lateral0 + LOT_MARGIN_M + c * lotDepth;
           if (l0 + lotDepth > reach) continue;
-          if (!clearOfFeatures(features, x0, x1, l0)) continue;
+          if (!clearOfFeatures(features, x0, x1, l0, l0 + lotDepth)) continue;
           fillLot(seed, j, row * ROW_STRIDE + a * LOT_STRIDE + c, row, x0, x1, l0, l0 + lotDepth, start, end, out);
         }
       }
@@ -334,7 +340,7 @@ function crossingVending(seed: number, features: readonly LineFeature[], start: 
     const gap = 1;
     const x0 = after ? f.end + gap : f.start - gap - count * VILLAGE_VENDING_WIDTH_M;
     const x1 = x0 + count * VILLAGE_VENDING_WIDTH_M;
-    if (!clearOfFeatures(features, x0, x1, lateral - VILLAGE_VENDING_DEPTH_M / 2, gap)) continue;
+    if (!clearOfFeatures(features, x0, x1, lateral - VILLAGE_VENDING_DEPTH_M / 2, lateral + VILLAGE_VENDING_DEPTH_M / 2, gap)) continue;
     const row = rowAt(lateral);
     // The whole row of machines stands on one village field.
     const field = fieldAt(seed, row, x0);

@@ -35,6 +35,7 @@ import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type R
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
+import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
 
 /*
  * Chunk descriptions: plain, JSON-able data produced from (seed, chunk index) alone, with no
@@ -175,6 +176,10 @@ export interface ChunkDescription {
     stations: StationProp[];
     /** The parts of every bridge in the chunk (world/river.ts): girders, walkways, railings, piers, abutments. */
     bridgeParts: BridgePart[];
+    /** Tunnels (world/tunnel.ts): the lining's part in the chunk, the lamps and portals the chunk owns. */
+    tunnelWalls: TunnelWall[];
+    tunnelLamps: TunnelLamp[];
+    tunnelPortals: TunnelPortal[];
   };
   middle: {
     /** Fields and paddies, none inside a river valley (a bridge's extent). */
@@ -187,6 +192,8 @@ export interface ChunkDescription {
     houses: House[];
     vendingMachines: VendingMachine[];
     trees: Tree[];
+    /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
+    tunnelHills: TunnelHill[];
   };
   far: {
     ridges: RidgeLayer[];
@@ -404,13 +411,15 @@ function generateGround(
 
 /**
  * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
- * heights, scaled by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast.
+ * heights, scaled by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and
+ * raised in the mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
+ * minHeight · ridgeScale and maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const spec = RIDGE_LAYERS[layer];
   if (!spec) throw new RangeError(`no ridge layer ${layer}`);
   const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
-  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n) * ridgeScale(seed, distance);
+  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n) * ridgeScale(seed, distance) * mountainRidgeScale(seed, layer, distance);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {
@@ -473,6 +482,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       crossings: crossingLayouts(features, length),
       stations: stationProps(s, features, length),
       bridgeParts: generateBridgeParts(s, start, end, lineFeatures),
+      ...generateTunnelNear(s, start, length),
     },
     middle: {
       groundStrips: generateGround(s, start, end, lineFeatures),
@@ -481,6 +491,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
+      tunnelHills: generateTunnelHills(s, start, length),
     },
     far: { ridges: generateRidges(s, start, length) },
   };

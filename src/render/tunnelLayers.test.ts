@@ -1,0 +1,171 @@
+import { BufferGeometry, InstancedMesh, Material, Matrix4, Mesh, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CHUNK_LENGTH } from '../config';
+import { ACTIVE_PALETTE } from '../palette';
+import { generateChunk } from '../world/generate';
+import { nextFeature } from '../world/line';
+import { TUNNEL_HILL_REACH } from '../world/tunnel';
+import { getBakedTextures } from './bake';
+import { MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
+import { createLook } from './toon';
+import {
+  MAX_TUNNEL_HILLS,
+  MAX_TUNNEL_LAMPS,
+  MAX_TUNNEL_PORTALS,
+  MAX_TUNNEL_WALLS,
+  tunnelHillLayer,
+  tunnelNearLayer,
+} from './tunnelLayers';
+import { World } from './World';
+
+const look = createLook(ACTIVE_PALETTE);
+const textures = getBakedTextures();
+const SEEDS = [0, 1, 7, 42, 31337, 0xdeadbeef];
+
+const layerMesh = (group: { children: readonly unknown[] }, name: string): InstancedMesh =>
+  (group.children as InstancedMesh[]).find((c) => c.name === name)!;
+
+describe('tunnel layers', () => {
+  it('are registered in the near and middle bands', () => {
+    expect(NEAR_LAYERS).toContain(tunnelNearLayer);
+    expect(MIDDLE_LAYERS).toContain(tunnelHillLayer);
+  });
+
+  it('fit every chunk description round many tunnels', () => {
+    for (const seed of SEEDS) {
+      let from = 0;
+      for (let n = 0; n < 4; n++) {
+        const t = nextFeature(seed, 'tunnel', from)!;
+        from = t.end;
+        const first = Math.floor((t.start - TUNNEL_HILL_REACH) / CHUNK_LENGTH);
+        const last = Math.floor((t.end + TUNNEL_HILL_REACH) / CHUNK_LENGTH);
+        for (let k = first; k <= last; k++) {
+          const chunk = generateChunk(seed, k);
+          expect(chunk.near.tunnelWalls.length).toBeLessThanOrEqual(MAX_TUNNEL_WALLS);
+          expect(chunk.near.tunnelLamps.length).toBeLessThanOrEqual(MAX_TUNNEL_LAMPS);
+          expect(chunk.near.tunnelPortals.length).toBeLessThanOrEqual(MAX_TUNNEL_PORTALS);
+          expect(chunk.middle.tunnelHills.length).toBeLessThanOrEqual(MAX_TUNNEL_HILLS);
+        }
+      }
+    }
+  });
+
+  it('build each slot from its chunk: the lining, every lamp, the portals and the hill', () => {
+    const t = nextFeature(7, 'tunnel', 0)!;
+    const world = new World(look, textures, { seed: 7 });
+    world.prime((t.start + t.end) / 2);
+    let lamps = 0;
+    let walls = 0;
+    world.near.slots.forEach((slot, i) => {
+      const index = world.near.indexAt(i);
+      if (Number.isNaN(index)) return;
+      const chunk = generateChunk(7, index);
+      const layer = slot.layers.find((l) => l.object.name === 'tunnel-near')!;
+      expect(layer).toBeDefined();
+      const wallMesh = layerMesh(layer.object, 'tunnel-walls');
+      const lampMesh = layerMesh(layer.object, 'tunnel-lamps');
+      const entrances = layerMesh(layer.object, 'tunnel-portals-entrance');
+      const exits = layerMesh(layer.object, 'tunnel-portals-exit');
+      expect(wallMesh.count).toBe(chunk.near.tunnelWalls.length);
+      expect(lampMesh.count).toBe(chunk.near.tunnelLamps.length);
+      expect(layerMesh(layer.object, 'tunnel-lamp-glows').count).toBe(chunk.near.tunnelLamps.length);
+      expect(entrances.count).toBe(chunk.near.tunnelPortals.filter((p) => p.side === 'entrance').length);
+      expect(exits.count).toBe(chunk.near.tunnelPortals.filter((p) => p.side === 'exit').length);
+      expect(layerMesh(layer.object, 'tunnel-portals-entrance-outline').count).toBe(entrances.count);
+      expect(wallMesh.visible).toBe(chunk.near.tunnelWalls.length > 0);
+      const m = new Matrix4();
+      chunk.near.tunnelLamps.forEach((lamp, j) => {
+        lampMesh.getMatrixAt(j, m);
+        const at = new Vector3().setFromMatrixPosition(m);
+        expect(at.x).toBeCloseTo(lamp.x, 4);
+        expect(at.z).toBeCloseTo(-lamp.lateral, 6);
+      });
+      chunk.near.tunnelWalls.forEach((w, j) => {
+        wallMesh.getMatrixAt(j, m);
+        // The unit-long lining, moved to the part's start and stretched to its length.
+        expect(new Vector3(0, 0, 0).applyMatrix4(m).x).toBeCloseTo(w.x0, 4);
+        expect(new Vector3(1, 0, 0).applyMatrix4(m).x).toBeCloseTo(w.x1, 4);
+      });
+      lamps += lampMesh.count;
+      walls += wallMesh.count;
+    });
+    expect(walls).toBeGreaterThan(0);
+    expect(lamps).toBeGreaterThan(0);
+    let hills = 0;
+    world.middle.slots.forEach((slot, i) => {
+      const index = world.middle.indexAt(i);
+      if (Number.isNaN(index)) return;
+      const chunk = generateChunk(7, index);
+      const hill = slot.layers.find((l) => l.object.name === 'tunnel-hills')!.object as InstancedMesh;
+      expect(hill.count).toBe(chunk.middle.tunnelHills.length);
+      chunk.middle.tunnelHills.forEach((h, j) => {
+        expect(hill.instanceColor!.getX(j)).toBeCloseTo(h.x1 - h.x0, 3);
+        expect(hill.instanceColor!.getY(j)).toBeCloseTo(h.peak, 4);
+      });
+      hills += hill.count;
+    });
+    expect(hills).toBeGreaterThan(0);
+    world.dispose();
+  });
+
+  it('keep one slot drawn, empty and unculled, for the first frames, so their geometries upload at the start', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(0);
+    const tunnelMeshes = (): InstancedMesh[] => {
+      const out: InstancedMesh[] = [];
+      world.object.traverse((o) => {
+        if (o instanceof InstancedMesh && o.name.startsWith('tunnel-')) out.push(o);
+      });
+      return out;
+    };
+    // Far from any tunnel: no instances anywhere.
+    expect(tunnelMeshes().every((m) => m.count === 0)).toBe(true);
+    const primed = tunnelMeshes().filter((m) => m.visible);
+    // The near kind's seven meshes (lining, lamps, pools, two portal faces and their outlines) and the hill.
+    expect(primed.map((m) => m.name).sort()).toEqual(
+      [
+        'tunnel-hills',
+        'tunnel-lamp-glows',
+        'tunnel-lamps',
+        'tunnel-portals-entrance',
+        'tunnel-portals-entrance-outline',
+        'tunnel-portals-exit',
+        'tunnel-portals-exit-outline',
+        'tunnel-walls',
+      ].sort(),
+    );
+    expect(primed.every((m) => !m.frustumCulled)).toBe(true);
+    for (let i = 0; i < 3; i++) world.update(i);
+    expect(tunnelMeshes().filter((m) => m.visible)).toEqual([]);
+    expect(primed.filter((m) => m.name !== 'tunnel-hills').every((m) => m.frustumCulled)).toBe(true);
+    world.dispose();
+  });
+
+  it('share their geometries and materials across slots, and add none as tunnels stream past', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(0);
+    const collect = () => {
+      const geometries = new Set<BufferGeometry>();
+      const materials = new Set<Material>();
+      let meshes = 0;
+      world.object.traverse((o) => {
+        if (!(o instanceof Mesh) || !o.name.startsWith('tunnel-')) return;
+        meshes++;
+        geometries.add(o.geometry);
+        materials.add(o.material as Material);
+      });
+      return { geometries, materials, meshes };
+    };
+    const before = collect();
+    // Every tunnel mesh of every slot uses one of the kinds' six geometries and six materials
+    // (the portal faces' outlines share their geometries).
+    expect(before.geometries.size).toBe(6);
+    expect(before.materials.size).toBe(6);
+    for (let d = 0; d < 8000; d += 9) world.update(d);
+    const after = collect();
+    expect(after.meshes).toBe(before.meshes);
+    expect([...after.geometries]).toEqual([...before.geometries]);
+    expect([...after.materials]).toEqual([...before.materials]);
+    world.dispose();
+  });
+});

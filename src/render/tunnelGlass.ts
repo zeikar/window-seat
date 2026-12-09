@@ -1,0 +1,266 @@
+import {
+  AdditiveBlending,
+  Color,
+  LinearFilter,
+  Mesh,
+  PerspectiveCamera,
+  ShaderMaterial,
+  Vector4,
+  WebGLRenderTarget,
+  type Object3D,
+  type WebGLRenderer,
+} from 'three';
+import {
+  CAMERA_ACROSS_AISLE,
+  CAMERA_EYE_ABOVE_FLOOR,
+  CARRIAGE_WALL_LATERAL,
+  REFLECTION_TARGET_HEIGHT,
+  REFLECTION_TARGET_WIDTH,
+} from '../config';
+import { GLASS_REFLECTION_MAX_OPACITY } from '../palette';
+import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
+import { WINDOW, type Carriage } from './Carriage';
+
+/*
+ * The carriage glass in a tunnel: as the view outside darkens (world/tunnel.ts,
+ * tunnelDarkness), the glass shows a faint reflection of the carriage interior, and once the
+ * wall fills the window the bands beyond it are not drawn. Wired from main.ts: feature layers
+ * reach only the world, never the carriage (render/ChunkBuilder.ts, LayerContext).
+ *
+ * The reflection. The glass mirrors the half of the car behind the camera, which Carriage.ts
+ * does not model; the car is symmetric about its centreline, so that half is the modelled one
+ * mirrored across it. Two mirrors make a translation: the reflection is the modelled interior
+ * moved out by twice the glass's distance from the centreline, seen through the glass. Seen from
+ * the eye, that is the modelled interior seen from an eye moved back by the same distance,
+ * through a window the size of the glass at the eye's distance from it. A camera there, with an
+ * off-axis frustum through that window, renders it into a small target the glass samples by its
+ * own coordinates (the glass's UVs are its rig-local x and y), so the image holds at any aspect.
+ *
+ * Two candidates (PLAN §6), the same render either way:
+ * - `baked`: rendered once at startup (straps at rest), then only sampled;
+ * - `live`: rendered every frame while the view is dark at all (darkness > 0), never in
+ *   daylight, so the straps' swing shows in it too.
+ * Both render at startup (the baked image, or a warm-up), so the target and the programs exist
+ * from the first frame and resource counts stay steady. `off` draws no reflection (tests).
+ * The glass shows it additively, at an opacity following the darkness (reflectionOpacity), and
+ * not at all in daylight: there the frame is exactly the one without it.
+ */
+
+export const REFLECTION_MODES = ['baked', 'live', 'off'] as const;
+export type ReflectionMode = (typeof REFLECTION_MODES)[number];
+
+/** The URL parameter (e2e and dev builds) that picks a candidate, for measuring and tests. */
+export const REFLECTION_PARAM = 'reflection';
+
+/** The candidate the ride uses: the cheaper of the two, measured with `?gpu` (see the PR for #31). */
+export const DEFAULT_REFLECTION_MODE: ReflectionMode = 'baked';
+
+/** The reflection mode named by `?reflection=` in a query string, or `fallback`. */
+export function reflectionMode(search: string, fallback: ReflectionMode = DEFAULT_REFLECTION_MODE): ReflectionMode {
+  const value = new URLSearchParams(search).get(REFLECTION_PARAM);
+  return (REFLECTION_MODES as readonly string[]).includes(value ?? '') ? (value as ReflectionMode) : fallback;
+}
+
+/**
+ * The reflection's opacity for a darkness: 0 in daylight, rising with the darkness (as its
+ * square: a reflection shows against the dark, hardly against daylight) to
+ * GLASS_REFLECTION_MAX_OPACITY in full darkness.
+ */
+export function reflectionOpacity(darkness: number): number {
+  if (!(darkness > 0)) return 0;
+  const d = Math.min(darkness, 1);
+  return d * d * GLASS_REFLECTION_MAX_OPACITY;
+}
+
+/** What the reflection asks of the renderer. */
+export type ReflectionRenderer = Pick<
+  WebGLRenderer,
+  'render' | 'setRenderTarget' | 'getRenderTarget' | 'getClearColor' | 'setClearColor' | 'getClearAlpha'
+>;
+
+/** The glass's z in the carriage rig (its distance from the centreline, towards −z). */
+const GLASS_Z = -(CARRIAGE_WALL_LATERAL + WINDOW.wallThickness);
+/** The camera's eye, rig-local. */
+const EYE_Y = CAMERA_EYE_ABOVE_FLOOR;
+const EYE_Z = CAMERA_ACROSS_AISLE;
+/** The reflection camera's near and far planes (m): the interior lies 2.7–6 m from it. */
+const NEAR = 0.5;
+const FAR = 12;
+
+const VERTEX = /* glsl */ `
+varying vec2 vUv;
+
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D uReflection;
+uniform float uOpacity;
+uniform vec4 uWindow;
+varying vec2 vUv;
+
+void main() {
+  // The glass's UVs are its rig-local x and y: map the window onto the image.
+  vec2 st = (vUv - uWindow.xy) * uWindow.zw;
+  gl_FragColor = vec4(texture2D(uReflection, st).rgb, uOpacity);
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * The interior's reflection on the carriage glass. Add nothing: it adds its mesh and camera to
+ * the carriage's rig, and {@link GlassReflection.update} sets it from the darkness every frame.
+ */
+export class GlassReflection {
+  readonly mode: ReflectionMode;
+  /** Over the glass, sharing its geometry; shown only while the opacity is above 0. */
+  readonly mesh: Mesh;
+  /** The interior's image (null when `off`). */
+  readonly target: WebGLRenderTarget | null;
+  /** The reflection camera: behind the eye, its frustum through the glass's mirror image. */
+  readonly camera = new PerspectiveCamera();
+  private readonly renderer: ReflectionRenderer;
+  private readonly interior: Object3D;
+  private readonly rig: Object3D;
+  private readonly material: ShaderMaterial;
+  private readonly savedClear = new Color();
+  private readonly clear = new Color();
+  private draws = 0;
+
+  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass'>, mode: ReflectionMode) {
+    this.renderer = renderer;
+    this.mode = mode;
+    this.interior = carriage.interior;
+    this.rig = carriage.object;
+    this.clear.setScalar(0);
+    this.target =
+      mode === 'off'
+        ? null
+        : new WebGLRenderTarget(REFLECTION_TARGET_WIDTH, REFLECTION_TARGET_HEIGHT, {
+            minFilter: LinearFilter,
+            magFilter: LinearFilter,
+            generateMipmaps: false,
+            depthBuffer: true,
+          });
+    if (this.target) this.target.texture.name = 'glass-reflection';
+
+    // The eye moved back by twice the glass's distance from the centreline, looking out through
+    // the glass's mirror image, at the eye's own distance from the glass.
+    const w = WINDOW;
+    this.camera.name = 'glass-reflection-camera';
+    this.camera.position.set(0, EYE_Y, EYE_Z - 2 * GLASS_Z);
+    const k = NEAR / (EYE_Z - GLASS_Z);
+    this.camera.projectionMatrix.makePerspective(
+      -w.halfWidth * k,
+      w.halfWidth * k,
+      (w.top - EYE_Y) * k,
+      (w.bottom - EYE_Y) * k,
+      NEAR,
+      FAR,
+    );
+    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+    this.rig.add(this.camera);
+
+    this.material = new ShaderMaterial({
+      name: 'glass-reflection',
+      uniforms: {
+        uReflection: { value: this.target?.texture ?? null },
+        uOpacity: { value: 0 },
+        uWindow: {
+          value: new Vector4(-w.halfWidth, w.bottom, 1 / (2 * w.halfWidth), 1 / (w.top - w.bottom)),
+        },
+      },
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
+    this.mesh = new Mesh(carriage.glass.geometry, this.material);
+    this.mesh.name = 'glass-reflection';
+    // Over the glass's own tint.
+    this.mesh.renderOrder = 1;
+    this.mesh.visible = false;
+    this.rig.add(this.mesh);
+
+    // The baked image, or the live candidate's warm-up: the target and the interior's programs
+    // for it are made now, not in the first tunnel.
+    if (this.target) this.draw();
+  }
+
+  /** The reflection's current opacity (0 while hidden). */
+  get opacity(): number {
+    return this.material.uniforms.uOpacity?.value as number;
+  }
+
+  /** How many times the interior has been rendered for the reflection. */
+  get renders(): number {
+    return this.draws;
+  }
+
+  /**
+   * Follow the darkness outside (0 daylight … 1 inside a tunnel): set the opacity, show the
+   * mesh only while it is above 0, and for `live` render the interior again, only then.
+   * Allocates nothing.
+   */
+  update(darkness: number): void {
+    const opacity = this.target ? reflectionOpacity(darkness) : 0;
+    (this.material.uniforms.uOpacity as { value: number }).value = opacity;
+    this.mesh.visible = opacity > 0;
+    if (opacity > 0 && this.mode === 'live') this.draw();
+  }
+
+  /** Render the interior from the reflection camera into the target. */
+  private draw(): void {
+    const r = this.renderer;
+    const previous = r.getRenderTarget();
+    r.getClearColor(this.savedClear);
+    const alpha = r.getClearAlpha();
+    // The camera rides in the rig with the interior; bring both up to the rig's pose.
+    this.rig.updateMatrixWorld();
+    r.setRenderTarget(this.target);
+    r.setClearColor(this.clear, 0);
+    r.render(this.interior, this.camera);
+    r.setRenderTarget(previous);
+    r.setClearColor(this.savedClear, alpha);
+    this.draws++;
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.camera.removeFromParent();
+    this.material.dispose();
+    this.target?.dispose();
+  }
+}
+
+/**
+ * The view in tunnels, every frame: the glass's reflection follows the darkness at the train's
+ * distance, and the objects in `hidden` (the bands beyond the wall and the sky) are not drawn
+ * while the wall fills the window (tunnelHidesView). Allocates nothing.
+ */
+export class TunnelView {
+  /** The darkness at the last update (0–1). */
+  darkness = 0;
+  /** Whether the wall filled the window at the last update. */
+  hidden = false;
+  private readonly seed: number;
+  private readonly reflection: GlassReflection;
+  private readonly hide: readonly Object3D[];
+
+  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[]) {
+    this.seed = seed;
+    this.reflection = reflection;
+    this.hide = hide;
+  }
+
+  update(distance: number): void {
+    this.darkness = tunnelDarkness(this.seed, distance);
+    this.reflection.update(this.darkness);
+    this.hidden = tunnelHidesView(this.seed, distance);
+    for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
+  }
+}

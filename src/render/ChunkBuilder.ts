@@ -116,10 +116,11 @@ export interface FeatureLayer<C> {
 export interface LayerFactory<C> {
   create(): FeatureLayer<C>;
   /**
-   * Optional per-frame update of what the kind shares across its slots (a tunnel's darkness
-   * and the glass reflection, the crossing lights' shared blink uniform). Called exactly once
+   * Optional per-frame update of what the kind shares across its slots (the crossing lights'
+   * shared blink uniform, a shared uniform following the tunnel darkness). Called exactly once
    * per World.update, before the slots' updates, whether or not any slot holds a chunk. Must
-   * not allocate.
+   * not allocate. A layer reaches only the world (LayerContext), never the carriage: the glass
+   * and its reflection are wired from main.ts (render/tunnelGlass.ts).
    */
   update?(frame: LayerFrame): void;
   /** Free what the kind shares across slots (after every slot's layer is disposed). */

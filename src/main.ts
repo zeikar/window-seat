@@ -9,6 +9,7 @@ import { loadStationFont } from './render/fonts';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { Sky } from './render/Sky';
 import { createLook } from './render/toon';
+import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { createWorld } from './render/World';
 import { freezeDistance, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
@@ -54,12 +55,25 @@ const engine = new Engine({
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
     world.update(engine.ride.distance, dt);
+    tunnels.update(engine.ride.distance);
   },
 });
 const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
+// In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
+// and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
+// picks the reflection's candidate, to measure them.
+const reflection = import.meta.env.MODE === 'e2e' || import.meta.env.DEV ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
+const tunnels = new TunnelView(seed, new GlassReflection(engine.renderer, carriage, reflection), [
+  sky.object,
+  world.bands.middle,
+  world.bands.far,
+]);
 world.prime(engine.ride.distance);
+// Compile every material now, the feature layers' not yet in view among them, so the renderer's
+// programs are steady from the first frame on.
+engine.renderer.compile(engine.scene, engine.camera);
 engine.start();
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards.
@@ -87,7 +101,7 @@ if (engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels);
 }
 
 function formatStats(stats: FrameTimeStats): string {

@@ -19,6 +19,7 @@ import { bridgeFootprints, riverFootprints } from './river';
 import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
+import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
 
 /*
  * Footprints and the structure gauge (config.ts, "Structure gauge"). Pure; no Three.js.
@@ -163,6 +164,10 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   riverFootprints,
   shoreFootprints,
   stationFootprints,
+  tunnelWallFootprints,
+  tunnelLampFootprints,
+  tunnelPortalFootprints,
+  tunnelHillFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

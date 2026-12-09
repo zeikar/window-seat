@@ -1,0 +1,625 @@
+import {
+  AdditiveBlending,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  ExtrudeGeometry,
+  Group,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  PlaneGeometry,
+  ShaderMaterial,
+  Shape,
+} from 'three';
+import {
+  CHUNK_LENGTH,
+  FIELD_TILE_M,
+  PORTAL_FACE_LATERAL,
+  PORTAL_FACE_RISE,
+  PORTAL_FACE_TOP,
+  TRACK_BED_HEIGHT,
+  TUNNEL_HILL_CREST,
+  TUNNEL_HILL_FLANK_RUN,
+  TUNNEL_HILL_FLANK_START_M,
+  TUNNEL_HILL_OUTER,
+  TUNNEL_HILL_SINK_M,
+  TUNNEL_HILL_VARIATION,
+  TUNNEL_JOINT_M,
+  TUNNEL_LAMP_GLOW_M,
+  TUNNEL_LAMP_SIZE,
+  TUNNEL_LAMP_SPACING_M,
+  TUNNEL_PORTAL_DEPTH_M,
+  TUNNEL_WALL_LATERAL,
+} from '../config';
+import { TUNNEL } from '../palette';
+import type { ChunkDescription } from '../world/generate';
+import {
+  portalFaceTop,
+  TUNNEL_ARCH_CENTRE,
+  TUNNEL_HILL_INNER,
+  tunnelSection,
+  type TunnelPortal,
+} from '../world/tunnel';
+import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
+import { AERIAL_GLSL, createOutline, createOutlineMaterial, createToonMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './toon';
+
+/*
+ * Tunnels in the near and middle bands (world/tunnel.ts has the data):
+ *
+ * - near: the lining beside the window (side wall and arch, unlit: a dark wall with its joints),
+ *   the lamps on it and the banded pools of light they cast, and the portal faces;
+ * - middle: the wooded hill over each tunnel, shaped on the GPU from its few numbers.
+ *
+ * Every mesh is an InstancedMesh over geometry the kind shares, so a slot holds no geometry of
+ * its own and a tunnel coming into view uploads nothing new. Nothing here runs per frame.
+ */
+
+/** Most tunnel parts, lamps, portals and hills one chunk can hold. */
+export const MAX_TUNNEL_WALLS = 2;
+export const MAX_TUNNEL_LAMPS = Math.ceil(CHUNK_LENGTH / TUNNEL_LAMP_SPACING_M) + 1;
+export const MAX_TUNNEL_PORTALS = 4;
+export const MAX_TUNNEL_HILLS = 3;
+
+/** A GLSL float literal. */
+function f(n: number): string {
+  return Number.isInteger(n) ? `${n}.0` : `${n}`;
+}
+
+const scratch = new Matrix4();
+
+/** Show the first `count` instances of a mesh, hiding it when there are none. */
+function showInstances(mesh: InstancedMesh, count: number, bounds = true): void {
+  mesh.count = count;
+  mesh.visible = count > 0;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  if (count > 0 && bounds) mesh.computeBoundingSphere();
+}
+
+// The lining: unlit, a dark wall with a deeper foot and arch, and the joints between its rings.
+
+const WALL_VERTEX = /* glsl */ `
+varying float vX;
+varying float vY;
+
+void main() {
+  vec4 local = instanceMatrix * vec4(position, 1.0);
+  vX = local.x;
+  vY = local.y;
+  gl_Position = projectionMatrix * modelViewMatrix * local;
+}
+`;
+
+const WALL_FRAGMENT = /* glsl */ `
+uniform vec3 uWall;
+uniform vec3 uWallLow;
+uniform vec3 uArch;
+uniform vec3 uJoint;
+varying float vX;
+varying float vY;
+
+void main() {
+  vec3 c = mix(uWallLow, uWall, smoothstep(${f(TRACK_BED_HEIGHT + 0.5)}, ${f(TRACK_BED_HEIGHT + 0.9)}, vY));
+  c = mix(c, uArch, smoothstep(${f(TUNNEL_ARCH_CENTRE - 0.2)}, ${f(TUNNEL_ARCH_CENTRE + 0.8)}, vY));
+  // Faint streaks down the concrete, a few per metre, so the wall's movement reads between lamps.
+  float streak = fract(sin(floor(vX * 1.7) * 12.9898) * 43758.5453);
+  c *= 0.92 + 0.12 * streak;
+  // The joints between the lining's rings (chunk-local x: they run on across chunk edges).
+  float d = abs(fract(vX / ${f(TUNNEL_JOINT_M)} + 0.5) - 0.5) * ${f(TUNNEL_JOINT_M)};
+  float w = fwidth(vX);
+  c = mix(c, uJoint, 1.0 - smoothstep(0.04, 0.04 + 1.5 * w, d));
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+// A lamp's fitting: flat, unlit, bright.
+
+const FLAT_VERTEX = /* glsl */ `
+varying vec2 vUv;
+
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}
+`;
+
+const LAMP_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+
+void main() {
+  gl_FragColor = vec4(uColor, 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+// A lamp's pool of light: three flat bands, brightest at the lamp, added over the wall.
+
+const GLOW_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+varying vec2 vUv;
+
+float band(float r, float edge, float w) {
+  return 1.0 - smoothstep(edge - w, edge + w, r);
+}
+
+void main() {
+  float r = length((vUv - 0.5) * 2.0);
+  float w = max(fwidth(r), 1e-3);
+  float level = 0.28 * band(r, 0.95, w) + 0.32 * band(r, 0.62, w) + 0.4 * band(r, 0.3, w);
+  gl_FragColor = vec4(uColor * level, 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+/** The lining's inner face: the cross-section (tunnelSection) swept along x from 0 to 1, scaled per part. */
+function wallGeometry(): BufferGeometry {
+  const section = tunnelSection();
+  const positions: number[] = [];
+  for (const x of [0, 1]) for (const [lateral, height] of section) positions.push(x, height, -lateral);
+  const n = section.length;
+  const index: number[] = [];
+  // Wound to face the track (+z), where the window looks from.
+  for (let i = 0; i + 1 < n; i++) index.push(i, n + i + 1, i + 1, i, n + i, n + i + 1);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  g.setIndex(index);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
+ * A portal face across the cutting, in the plane x = 0 (lateral along -z): from the arch's
+ * opening out to PORTAL_FACE_LATERAL, below the ground up to its top (portalFaceTop).
+ */
+function portalGeometry(side: TunnelPortal['side']): BufferGeometry {
+  const r = TUNNEL_WALL_LATERAL;
+  const c = TUNNEL_ARCH_CENTRE;
+  const shape = new Shape();
+  shape.moveTo(0, portalFaceTop(0));
+  shape.lineTo(0, c + r);
+  shape.absarc(0, c, r, Math.PI / 2, 0, true);
+  shape.lineTo(r, -TUNNEL_HILL_SINK_M);
+  shape.lineTo(PORTAL_FACE_LATERAL, -TUNNEL_HILL_SINK_M);
+  shape.lineTo(PORTAL_FACE_LATERAL, portalFaceTop(PORTAL_FACE_LATERAL));
+  shape.lineTo(TUNNEL_HILL_INNER, portalFaceTop(TUNNEL_HILL_INNER));
+  shape.lineTo(0, portalFaceTop(0));
+  // A slab TUNNEL_PORTAL_DEPTH_M thick, so its edges take an outline, standing out of the tunnel
+  // from the portal: before an entrance, after an exit (the lining starts at the portal).
+  const g = new ExtrudeGeometry(shape, { depth: TUNNEL_PORTAL_DEPTH_M, bevelEnabled: false, curveSegments: 12 });
+  if (side === 'entrance') g.translate(0, 0, -TUNNEL_PORTAL_DEPTH_M);
+  // Shape x (lateral) → −z, shape y → height, the slab's depth → along the line.
+  g.rotateY(Math.PI / 2);
+  g.computeBoundingSphere();
+  return g;
+}
+
+interface NearKit {
+  readonly wallGeometry: BufferGeometry;
+  readonly lampGeometry: BufferGeometry;
+  readonly glowGeometry: BufferGeometry;
+  readonly entranceGeometry: BufferGeometry;
+  readonly exitGeometry: BufferGeometry;
+  readonly wallMaterial: ShaderMaterial;
+  readonly lampMaterial: ShaderMaterial;
+  readonly glowMaterial: ShaderMaterial;
+  readonly portalMaterial: ShaderMaterial;
+  readonly portalOutlineMaterial: ShaderMaterial;
+}
+
+function nearKit(context: LayerContext): NearKit {
+  const [along, up, out] = TUNNEL_LAMP_SIZE;
+  const [glowAlong, glowUp] = TUNNEL_LAMP_GLOW_M;
+  return {
+    wallGeometry: wallGeometry(),
+    lampGeometry: new BoxGeometry(along, up, out),
+    glowGeometry: new PlaneGeometry(glowAlong * 2, glowUp * 2),
+    entranceGeometry: portalGeometry('entrance'),
+    exitGeometry: portalGeometry('exit'),
+    wallMaterial: new ShaderMaterial({
+      name: 'tunnel-wall',
+      uniforms: {
+        uWall: { value: new Color(TUNNEL.wall) },
+        uWallLow: { value: new Color(TUNNEL.wallLow) },
+        uArch: { value: new Color(TUNNEL.arch) },
+        uJoint: { value: new Color(TUNNEL.joint) },
+      },
+      vertexShader: WALL_VERTEX,
+      fragmentShader: WALL_FRAGMENT,
+    }),
+    lampMaterial: new ShaderMaterial({
+      name: 'tunnel-lamp',
+      uniforms: { uColor: { value: new Color(TUNNEL.lamp) } },
+      vertexShader: FLAT_VERTEX,
+      fragmentShader: LAMP_FRAGMENT,
+    }),
+    glowMaterial: new ShaderMaterial({
+      name: 'tunnel-lamp-glow',
+      uniforms: { uColor: { value: new Color(TUNNEL.lampGlow) } },
+      vertexShader: FLAT_VERTEX,
+      fragmentShader: GLOW_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    }),
+    portalMaterial: createToonMaterial(context.look, { color: TUNNEL.portal }),
+    portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal),
+  };
+}
+
+/** World.updates a kind's primer lasts: the first frame is drawn between the first and the second. */
+const PRIME_UPDATES = 3;
+
+/**
+ * Keeps one slot's meshes drawn (with no instances, never culled) for the kind's first frames,
+ * so their geometries are uploaded at the start and not when the ride first reaches a tunnel:
+ * the renderer's resources stay level wherever the ride goes. Then (after PRIME_UPDATES World
+ * updates) they are drawn only while they hold instances, culled as before.
+ */
+class Primer {
+  private readonly meshes: InstancedMesh[] = [];
+  private readonly culled: boolean[] = [];
+  private claimed = false;
+  private updates = 0;
+
+  /** The first slot's meshes are primed (returns whether they were); later slots' are not. */
+  claim(meshes: readonly InstancedMesh[]): boolean {
+    if (this.claimed) return false;
+    this.claimed = true;
+    for (const mesh of meshes) {
+      this.meshes.push(mesh);
+      this.culled.push(mesh.frustumCulled);
+      mesh.frustumCulled = false;
+    }
+    this.hold();
+    return true;
+  }
+
+  /** While priming, keep the primed meshes drawn whatever they hold (after each build). */
+  hold(): void {
+    for (const mesh of this.meshes) mesh.visible = true;
+  }
+
+  /** Once per World.update (the kind's LayerFactory.update): ends the priming in time. */
+  update(): void {
+    if (this.meshes.length === 0 || ++this.updates < PRIME_UPDATES) return;
+    this.meshes.forEach((mesh, i) => {
+      mesh.frustumCulled = this.culled[i] ?? true;
+      mesh.visible = mesh.count > 0;
+    });
+    this.meshes.length = 0;
+  }
+}
+
+/** An instanced mesh's outline (sharing its instances), named after it. */
+function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh {
+  const outline = createOutline(mesh, material) as InstancedMesh;
+  outline.name = `${mesh.name}-outline`;
+  return outline;
+}
+
+/** One near slot's tunnels: the lining, the lamps with their pools of light, and the portal faces. */
+class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
+  readonly object = new Group();
+  readonly walls: InstancedMesh;
+  readonly lamps: InstancedMesh;
+  readonly glows: InstancedMesh;
+  /** The portal faces, entrances then exits, each with its outline. */
+  readonly portals: readonly [InstancedMesh, InstancedMesh];
+  readonly portalOutlines: readonly [InstancedMesh, InstancedMesh];
+  private readonly primer: Primer | null;
+
+  constructor(kit: NearKit, primer: Primer) {
+    this.object.name = 'tunnel-near';
+    this.walls = new InstancedMesh(kit.wallGeometry, kit.wallMaterial, MAX_TUNNEL_WALLS);
+    this.walls.name = 'tunnel-walls';
+    this.lamps = new InstancedMesh(kit.lampGeometry, kit.lampMaterial, MAX_TUNNEL_LAMPS);
+    this.lamps.name = 'tunnel-lamps';
+    this.glows = new InstancedMesh(kit.glowGeometry, kit.glowMaterial, MAX_TUNNEL_LAMPS);
+    this.glows.name = 'tunnel-lamp-glows';
+    const portal = (geometry: BufferGeometry, side: TunnelPortal['side']): InstancedMesh => {
+      const mesh = new InstancedMesh(geometry, kit.portalMaterial, MAX_TUNNEL_PORTALS);
+      mesh.name = `tunnel-portals-${side}`;
+      return mesh;
+    };
+    this.portals = [portal(kit.entranceGeometry, 'entrance'), portal(kit.exitGeometry, 'exit')];
+    this.portalOutlines = [outlined(this.portals[0], kit.portalOutlineMaterial), outlined(this.portals[1], kit.portalOutlineMaterial)];
+    this.object.add(this.walls, ...this.portals, ...this.portalOutlines, this.lamps, this.glows);
+    const meshes = [this.walls, this.lamps, this.glows, ...this.portals, ...this.portalOutlines];
+    for (const mesh of meshes) showInstances(mesh, 0);
+    this.primer = primer.claim(meshes) ? primer : null;
+  }
+
+  build(chunk: ChunkDescription): void {
+    const near = chunk.near;
+    let n = 0;
+    for (const w of near.tunnelWalls) {
+      if (n >= MAX_TUNNEL_WALLS) break;
+      if (w.x1 <= w.x0) continue;
+      scratch.makeScale(w.x1 - w.x0, 1, 1).setPosition(w.x0, 0, 0);
+      this.walls.setMatrixAt(n++, scratch);
+    }
+    showInstances(this.walls, n);
+
+    n = 0;
+    for (const lamp of near.tunnelLamps) {
+      if (n >= MAX_TUNNEL_LAMPS) break;
+      scratch.makeTranslation(lamp.x, lamp.height, -lamp.lateral);
+      this.lamps.setMatrixAt(n, scratch);
+      // The pool of light lies on the wall's face, just in front of it.
+      scratch.makeTranslation(lamp.x, lamp.height, -(TUNNEL_WALL_LATERAL - 0.01));
+      this.glows.setMatrixAt(n++, scratch);
+    }
+    showInstances(this.lamps, n);
+    showInstances(this.glows, n);
+
+    let entrances = 0;
+    let exits = 0;
+    for (const portal of near.tunnelPortals) {
+      scratch.makeTranslation(portal.x, 0, 0);
+      if (portal.side === 'entrance' && entrances < MAX_TUNNEL_PORTALS) this.portals[0].setMatrixAt(entrances++, scratch);
+      if (portal.side === 'exit' && exits < MAX_TUNNEL_PORTALS) this.portals[1].setMatrixAt(exits++, scratch);
+    }
+    showInstances(this.portals[0], entrances);
+    showInstances(this.portalOutlines[0], entrances);
+    showInstances(this.portals[1], exits);
+    showInstances(this.portalOutlines[1], exits);
+    this.primer?.hold();
+  }
+
+  dispose(): void {
+    // The geometries and materials belong to the kind; the instance buffers are the slot's.
+    this.walls.dispose();
+    this.lamps.dispose();
+    this.glows.dispose();
+    for (const mesh of [...this.portals, ...this.portalOutlines]) mesh.dispose();
+  }
+}
+
+/** Near band: every tunnel's lining, lamps and portal faces. */
+export const tunnelNearLayer: LayerKind<ChunkDescription> = {
+  name: 'tunnel-near',
+  setup(context: LayerContext): LayerFactory<ChunkDescription> {
+    const kit = nearKit(context);
+    const primer = new Primer();
+    return {
+      create: () => new TunnelNearLayer(kit, primer),
+      update: () => primer.update(),
+      dispose() {
+        for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
+      },
+    };
+  },
+};
+
+// The hill: one instance per tunnel, its shape computed in the vertex shader from the tunnel's
+// start (the instance's translation) and its length, crest and phase (the instance colour),
+// clipped to the chunk. HILL_GLSL mirrors world/tunnel.ts, tunnelHillHeight.
+
+const HILL_GLSL = /* glsl */ `
+float smooth01(float t) {
+  t = clamp(t, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+float faceTop(float l) {
+  return ${f(PORTAL_FACE_TOP)} + max(0.0, min(l, ${f(PORTAL_FACE_LATERAL)}) - ${f(TUNNEL_HILL_INNER)}) * ${f(PORTAL_FACE_RISE)};
+}
+
+float hillReach(float l) {
+  return l > ${f(PORTAL_FACE_LATERAL)} ? ${f(TUNNEL_HILL_FLANK_START_M)} + (l - ${f(PORTAL_FACE_LATERAL)}) * ${f(TUNNEL_HILL_FLANK_RUN)} : 0.0;
+}
+
+float hillHeight(float len, float peak, float phase, float u, float l) {
+  if (l < ${f(TUNNEL_HILL_INNER + 0.005)}) return -${f(TUNNEL_HILL_SINK_M)};
+  float over = max(max(-u, u - len), 0.0);
+  float reach = hillReach(l);
+  float e = over <= 0.0 ? 1.0 : (reach <= 0.0 ? 0.0 : 1.0 - over / reach);
+  float envelope = smooth01(e);
+  float crest = peak * (1.0 + ${f(TUNNEL_HILL_VARIATION)} * sin(u * 0.013 + phase) * cos(u * 0.031 + 1.7 * phase));
+  float edge = faceTop(${f(PORTAL_FACE_LATERAL)});
+  float p;
+  if (l <= ${f(PORTAL_FACE_LATERAL)}) {
+    p = faceTop(l);
+  } else if (l <= ${f(TUNNEL_HILL_CREST)}) {
+    p = edge + (crest - edge) * smooth01((l - ${f(PORTAL_FACE_LATERAL)}) / ${f(TUNNEL_HILL_CREST - PORTAL_FACE_LATERAL)});
+  } else {
+    float fall = smooth01((l - ${f(TUNNEL_HILL_CREST)}) / ${f(TUNNEL_HILL_OUTER - TUNNEL_HILL_CREST)});
+    p = (crest + ${f(TUNNEL_HILL_SINK_M)}) * (1.0 - fall) - ${f(TUNNEL_HILL_SINK_M)};
+  }
+  return envelope * (p + ${f(TUNNEL_HILL_SINK_M)}) - ${f(TUNNEL_HILL_SINK_M)};
+}
+`;
+
+const HILL_VERTEX = /* glsl */ `
+attribute vec2 aAlong;
+attribute float aLateral;
+varying vec3 vNormalW;
+varying vec3 vViewPos;
+varying vec2 vUv;
+${HILL_GLSL}
+
+void main() {
+  float start = instanceMatrix[3][0];
+  float len = instanceColor.x;
+  float peak = instanceColor.y;
+  float phase = instanceColor.z;
+  // A flank column lies its share of the flank's reach at its lateral beyond the portal, so the
+  // flank's end follows a column. Clipped to the chunk: columns beyond its ends fold onto them.
+  // The flank's columns on the face's edge row stand at the portal, each at the height of its
+  // column just beyond: the hill's side, cut sheer beside the portal face (no wedge over it).
+  bool cut = aAlong.y != 0.0 && abs(aLateral - ${f(PORTAL_FACE_LATERAL)}) < 0.005;
+  float l = cut ? ${f(PORTAL_FACE_LATERAL + 0.01)} : aLateral;
+  float reach = hillReach(l);
+  float x = clamp(start + aAlong.x * len + aAlong.y * reach, 0.0, ${f(CHUNK_LENGTH)});
+  float u = x - start;
+  float h = hillHeight(len, peak, phase, u, l);
+  // The slope along the line, taken on the vertex's own side of a portal (the hill drops there).
+  float s = (u < 0.0 || (u > 0.5 * len && u <= len)) ? -1.0 : 1.0;
+  float d = 0.5;
+  float hx = (hillHeight(len, peak, phase, u + s * d, l) - h) / (s * d);
+  // Across the line, taken outside the portal face's edge beyond a portal (the flank starts there).
+  float lIn = (u < 0.0 || u > len) && l > ${f(PORTAL_FACE_LATERAL)} ? max(l - d, ${f(PORTAL_FACE_LATERAL + 0.001)}) : l - d;
+  float hl = (hillHeight(len, peak, phase, u, l + d) - hillHeight(len, peak, phase, u, lIn)) / (l + d - lIn);
+  vNormalW = normalize(mat3(modelMatrix) * vec3(-hx, 1.0, hl));
+  float px = cut ? clamp(start + aAlong.x * len, 0.0, ${f(CHUNK_LENGTH)}) : x;
+  vec4 mv = modelViewMatrix * vec4(px, h, -aLateral, 1.0);
+  vViewPos = mv.xyz;
+  vUv = vec2(x, l) / ${f(FIELD_TILE_M)};
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const HILL_FRAGMENT = /* glsl */ `
+${LOOK_UNIFORMS_GLSL}
+uniform vec3 uBaseColor;
+uniform sampler2D uMap;
+varying vec3 vNormalW;
+varying vec3 vViewPos;
+varying vec2 vUv;
+${RAMP_GLSL}
+${AERIAL_GLSL}
+
+void main() {
+  vec3 base = uBaseColor * texture2D(uMap, vUv).rgb;
+  vec3 n = normalize(vNormalW);
+  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
+  vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
+  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
+  gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Lateral rows of the hill's grid (m): the lining's back (twice, for its sheer inner side), the
+ * portal face's edge (twice, for the flank's sheer side beside the face), out to the foot.
+ */
+const HILL_ROWS = [
+  TUNNEL_HILL_INNER,
+  TUNNEL_HILL_INNER + 0.01,
+  6,
+  9,
+  12,
+  PORTAL_FACE_LATERAL,
+  PORTAL_FACE_LATERAL + 0.01,
+  16,
+  19,
+  23,
+  28,
+  34,
+  41,
+  49,
+  58,
+  68,
+  80,
+  94,
+  110,
+  125,
+  TUNNEL_HILL_OUTER,
+];
+/** Shares of the flank's reach at the columns beyond each portal, outermost first. */
+const FLANK_COLUMNS = [1, 0.9, 0.78, 0.66, 0.54, 0.43, 0.33, 0.24, 0.16, 0.09, 0.04];
+/** Columns over the tunnel itself. */
+const HILL_INNER_COLUMNS = 32;
+
+/**
+ * The hill's grid: each column is `(a, s)`, at `a · length + s · reach` along the line from the
+ * tunnel's entrance, `reach` being the flank's reach at the vertex's lateral (none up to the
+ * portal face's edge): the flank before the entrance (s < 0), the tunnel itself (s = 0), and the
+ * flank after the exit (s > 0). Each row is a lateral. Heights come from the shader.
+ */
+function hillGeometry(): BufferGeometry {
+  const columns: [number, number][] = [];
+  for (const s of FLANK_COLUMNS) columns.push([0, -s]);
+  for (let i = 0; i <= HILL_INNER_COLUMNS; i++) columns.push([i / HILL_INNER_COLUMNS, 0]);
+  for (const s of [...FLANK_COLUMNS].reverse()) columns.push([1, s]);
+  const rows = HILL_ROWS.length;
+  const along = new Float32Array(columns.length * rows * 2);
+  const lateral = new Float32Array(columns.length * rows);
+  columns.forEach(([a, b], c) => {
+    HILL_ROWS.forEach((l, r) => {
+      const v = c * rows + r;
+      along[v * 2] = a;
+      along[v * 2 + 1] = b;
+      lateral[v] = l;
+    });
+  });
+  const index: number[] = [];
+  for (let c = 0; c + 1 < columns.length; c++) {
+    for (let r = 0; r + 1 < rows; r++) {
+      const p = c * rows + r;
+      const q = (c + 1) * rows + r;
+      index.push(p, p + 1, q + 1, p, q + 1, q);
+    }
+  }
+  const g = new BufferGeometry();
+  // Positions come from the shader; three only needs the attribute for the vertex count.
+  g.setAttribute('position', new BufferAttribute(new Float32Array(columns.length * rows * 3), 3));
+  g.setAttribute('aAlong', new BufferAttribute(along, 2));
+  g.setAttribute('aLateral', new BufferAttribute(lateral, 1));
+  g.setIndex(index);
+  return g;
+}
+
+/** One middle slot's tunnel hills. */
+class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
+  readonly object: InstancedMesh;
+  private readonly primer: Primer | null;
+
+  constructor(geometry: BufferGeometry, material: ShaderMaterial, primer: Primer) {
+    this.object = new InstancedMesh(geometry, material, MAX_TUNNEL_HILLS);
+    this.object.name = 'tunnel-hills';
+    this.object.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_TUNNEL_HILLS * 3), 3);
+    // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
+    this.object.frustumCulled = false;
+    showInstances(this.object, 0, false);
+    this.primer = primer.claim([this.object]) ? primer : null;
+  }
+
+  build(chunk: ChunkDescription): void {
+    const colors = this.object.instanceColor as InstancedBufferAttribute;
+    let n = 0;
+    for (const hill of chunk.middle.tunnelHills) {
+      if (n >= MAX_TUNNEL_HILLS) break;
+      scratch.makeTranslation(hill.x0, 0, 0);
+      this.object.setMatrixAt(n, scratch);
+      colors.setXYZ(n++, hill.x1 - hill.x0, hill.peak, hill.phase);
+    }
+    showInstances(this.object, n, false);
+    this.primer?.hold();
+  }
+
+  dispose(): void {
+    this.object.dispose();
+  }
+}
+
+/** Middle band: the wooded hill over every tunnel, out to its flanks. */
+export const tunnelHillLayer: LayerKind<ChunkDescription> = {
+  name: 'tunnel-hills',
+  setup(context: LayerContext): LayerFactory<ChunkDescription> {
+    const geometry = hillGeometry();
+    const material = new ShaderMaterial({
+      name: 'tunnel-hill',
+      uniforms: {
+        ...context.look.uniforms,
+        uBaseColor: { value: new Color(TUNNEL.hill) },
+        uMap: { value: context.textures.grass },
+      },
+      vertexShader: HILL_VERTEX,
+      fragmentShader: HILL_FRAGMENT,
+    });
+    const primer = new Primer();
+    return {
+      create: () => new TunnelHillLayer(geometry, material, primer),
+      update: () => primer.update(),
+      dispose() {
+        geometry.dispose();
+        material.dispose();
+      },
+    };
+  },
+};

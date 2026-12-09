@@ -16,6 +16,7 @@ import { landReachOver } from './coast';
 import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './fields';
 import { featuresIn } from './line';
+import { TUNNEL_HILL_REACH } from './tunnel';
 import { biomePresent, clearOfFeatures, rowInner } from './villages';
 
 /*
@@ -95,7 +96,8 @@ const FIELD_REACH = FIELD_LENGTH * (1 + 2 * FIELD_JITTER);
 /** The forest trees whose trunks lie in [start, end) (world m), chunk-local to `start`. */
 export function generateForest(seed: number, start: number, end: number): Tree[] {
   const trees: Tree[] = [];
-  const features = featuresIn(seed, start - FIELD_REACH - VILLAGE_FEATURE_CLEARANCE_M, end + FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M);
+  const margin = FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
+  const features = featuresIn(seed, start - margin, end + margin);
   for (let row = 0; row < ROWS; row++) {
     const across = treeCellsAcross(row);
     if (across === 0) continue;
@@ -129,7 +131,7 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
             if (x < start || x >= end) return;
             if (x - crown < b0 + TREE_MARGIN_M || x + crown > b1 - TREE_MARGIN_M) return;
             if (lateral - crown < lateral0 || lateral + crown > lateral1) return;
-            if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown)) return;
+            if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
             if (!biomePresent(seed, 'forest', x)) return;
             // Never on the coast's beach or in its sea: inland of the sea wall.
             if (lateral + crown > landReachOver(seed, x - crown, x + crown)) return;

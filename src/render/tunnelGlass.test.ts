@@ -1,0 +1,200 @@
+import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Object3D, type WebGLRenderTarget } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
+import { GLASS_REFLECTION_MAX_OPACITY, GOLDEN_HOUR } from '../palette';
+import { nextFeature } from '../world/line';
+import { tunnelDarkness } from '../world/tunnel';
+import { getBakedTextures } from './bake';
+import { Carriage, WINDOW } from './Carriage';
+import { createLook } from './toon';
+import {
+  DEFAULT_REFLECTION_MODE,
+  GlassReflection,
+  reflectionMode,
+  reflectionOpacity,
+  TunnelView,
+  type ReflectionMode,
+  type ReflectionRenderer,
+} from './tunnelGlass';
+
+const look = createLook(GOLDEN_HOUR);
+const textures = getBakedTextures();
+
+/** A renderer stand-in that records what the reflection asks of it. */
+function fakeRenderer() {
+  const log = {
+    renders: [] as { scene: Object3D; camera: unknown; target: WebGLRenderTarget | null }[],
+    targets: new Set<WebGLRenderTarget | null>(),
+  };
+  let target: WebGLRenderTarget | null = null;
+  const clear = new Color(0.25, 0.5, 0.75); // palette-guard: not a colour
+  let alpha = 1;
+  const renderer = {
+    render: (scene: Object3D, camera: unknown) => log.renders.push({ scene, camera, target }),
+    setRenderTarget: (t: WebGLRenderTarget | null) => {
+      target = t;
+      log.targets.add(t);
+    },
+    getRenderTarget: () => target,
+    getClearColor: (c: Color) => c.copy(clear),
+    setClearColor: (c: Color, a = 1) => {
+      clear.copy(c);
+      alpha = a;
+    },
+    getClearAlpha: () => alpha,
+  };
+  return { renderer: renderer as unknown as ReflectionRenderer, log, state: () => ({ target, clear: clear.getHex(), alpha }) };
+}
+
+function setup(mode: ReflectionMode) {
+  const camera = new PerspectiveCamera(CAMERA_FOV_DEG, 16 / 9, CAMERA_NEAR_M, 8000);
+  const carriage = new Carriage(look, textures, camera);
+  const fake = fakeRenderer();
+  const before = fake.state();
+  const reflection = new GlassReflection(fake.renderer, carriage, mode);
+  return { carriage, reflection, ...fake, before };
+}
+
+describe('reflection opacity', () => {
+  it('is 0 in daylight and never above its maximum, rising with the darkness', () => {
+    expect(reflectionOpacity(0)).toBe(0);
+    for (const d of [-1, Number.NaN, -0]) expect(reflectionOpacity(d)).toBe(0);
+    expect(reflectionOpacity(1)).toBe(GLASS_REFLECTION_MAX_OPACITY);
+    expect(reflectionOpacity(7)).toBe(GLASS_REFLECTION_MAX_OPACITY);
+    let previous = 0;
+    for (let d = 0; d <= 1.0001; d += 0.01) {
+      const o = reflectionOpacity(d);
+      expect(o).toBeGreaterThanOrEqual(previous);
+      expect(o).toBeLessThanOrEqual(GLASS_REFLECTION_MAX_OPACITY);
+      previous = o;
+    }
+    // Low: a faint ghost over the wall.
+    expect(GLASS_REFLECTION_MAX_OPACITY).toBeLessThanOrEqual(0.15);
+  });
+
+  it('follows the line: 0 outside tunnels, the maximum deep inside', () => {
+    const t = nextFeature(7, 'tunnel', 0)!;
+    expect(reflectionOpacity(tunnelDarkness(7, t.start - 100))).toBe(0);
+    expect(reflectionOpacity(tunnelDarkness(7, (t.start + t.end) / 2))).toBe(GLASS_REFLECTION_MAX_OPACITY);
+  });
+});
+
+describe('reflection modes', () => {
+  it('reads ?reflection= and falls back to the measured default', () => {
+    expect(reflectionMode('?reflection=live')).toBe('live');
+    expect(reflectionMode('?seed=7&reflection=off')).toBe('off');
+    expect(reflectionMode('?reflection=baked')).toBe('baked');
+    expect(reflectionMode('?reflection=mirror')).toBe(DEFAULT_REFLECTION_MODE);
+    expect(reflectionMode('')).toBe(DEFAULT_REFLECTION_MODE);
+  });
+});
+
+describe('GlassReflection', () => {
+  it('shows nothing in daylight, and follows the darkness on the glass', () => {
+    const { reflection, carriage } = setup('baked');
+    expect(reflection.mesh.parent).toBe(carriage.object);
+    expect(reflection.mesh.geometry).toBe(carriage.glass.geometry);
+    reflection.update(0);
+    expect(reflection.mesh.visible).toBe(false);
+    expect(reflection.opacity).toBe(0);
+    reflection.update(0.5);
+    expect(reflection.mesh.visible).toBe(true);
+    expect(reflection.opacity).toBe(reflectionOpacity(0.5));
+    reflection.update(1);
+    expect(reflection.opacity).toBe(GLASS_REFLECTION_MAX_OPACITY);
+    reflection.update(0);
+    expect(reflection.mesh.visible).toBe(false);
+  });
+
+  it('bakes the interior once, at startup, into its own target, and restores the renderer', () => {
+    const { reflection, log, carriage, state, before } = setup('baked');
+    expect(log.renders).toHaveLength(1);
+    expect(log.renders[0]!.scene).toBe(carriage.interior);
+    expect(log.renders[0]!.camera).toBe(reflection.camera);
+    expect(log.renders[0]!.target).toBe(reflection.target);
+    expect(state()).toEqual(before);
+    for (let i = 0; i < 100; i++) reflection.update(i % 3 === 0 ? 0 : 1);
+    expect(reflection.renders).toBe(1);
+    expect(log.renders).toHaveLength(1);
+  });
+
+  it('as the live candidate, renders only while the darkness is above 0', () => {
+    const { reflection, log, state, before } = setup('live');
+    // The warm-up at startup.
+    expect(log.renders).toHaveLength(1);
+    for (let i = 0; i < 50; i++) reflection.update(0);
+    expect(log.renders).toHaveLength(1);
+    reflection.update(0.001);
+    reflection.update(1);
+    reflection.update(1);
+    expect(log.renders).toHaveLength(4);
+    reflection.update(0);
+    expect(log.renders).toHaveLength(4);
+    expect(state()).toEqual(before);
+    expect(log.renders.every((r) => r.target === reflection.target)).toBe(true);
+  });
+
+  it('off, has no target and never renders or shows', () => {
+    const { reflection, log } = setup('off');
+    expect(reflection.target).toBeNull();
+    reflection.update(1);
+    expect(log.renders).toHaveLength(0);
+    expect(reflection.mesh.visible).toBe(false);
+  });
+
+  it('keeps its resources steady: one target, one material, nothing added per frame', () => {
+    for (const mode of ['baked', 'live'] as const) {
+      const { reflection, carriage, log } = setup(mode);
+      const target = reflection.target;
+      const material = reflection.mesh.material;
+      const children = carriage.object.children.length;
+      for (let i = 0; i < 500; i++) reflection.update((i % 10) / 9);
+      expect(reflection.target).toBe(target);
+      expect(reflection.mesh.material).toBe(material);
+      expect(carriage.object.children.length).toBe(children);
+      // Only its own target and the screen are ever bound.
+      expect([...log.targets]).toEqual([target, null]);
+    }
+  });
+
+  it("frames the glass's mirror image: the window's corners fill the reflection's view", () => {
+    const { reflection, carriage } = setup('baked');
+    carriage.object.updateMatrixWorld(true);
+    const glassZ = -(CARRIAGE_WALL_LATERAL + WINDOW.wallThickness);
+    const corners: [number, number, number, number][] = [
+      [-WINDOW.halfWidth, WINDOW.bottom, -1, -1],
+      [WINDOW.halfWidth, WINDOW.bottom, 1, -1],
+      [-WINDOW.halfWidth, WINDOW.top, -1, 1],
+      [WINDOW.halfWidth, WINDOW.top, 1, 1],
+    ];
+    for (const [x, y, nx, ny] of corners) {
+      // The glass's mirror image across the centreline, where the reflection camera looks through.
+      const p = carriage.object.localToWorld(new Vector3(x, y, -glassZ)).project(reflection.camera);
+      expect(p.x).toBeCloseTo(nx, 6);
+      expect(p.y).toBeCloseTo(ny, 6);
+    }
+  });
+});
+
+describe('TunnelView', () => {
+  it('sets the reflection from the darkness and hides what lies beyond the wall only while the wall fills the window', () => {
+    const { reflection } = setup('baked');
+    const sky = new Group();
+    const band = new Mesh();
+    const view = new TunnelView(7, reflection, [sky, band]);
+    const t = nextFeature(7, 'tunnel', 0)!;
+    view.update(t.start - 100);
+    expect(view.darkness).toBe(0);
+    expect(sky.visible && band.visible).toBe(true);
+    expect(reflection.mesh.visible).toBe(false);
+    view.update(t.start);
+    expect(view.darkness).toBeCloseTo(0.5, 9);
+    expect(sky.visible).toBe(true);
+    view.update(t.start + TUNNEL_HIDDEN_VIEW_HALF_M + 1);
+    expect(view.darkness).toBe(1);
+    expect(sky.visible || band.visible).toBe(false);
+    expect(reflection.opacity).toBe(GLASS_REFLECTION_MAX_OPACITY);
+    view.update(t.end + 100);
+    expect(sky.visible && band.visible).toBe(true);
+  });
+});
