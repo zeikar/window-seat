@@ -334,6 +334,11 @@ export interface RenderInfo {
   readonly renderTargets: number;
   /** The draw calls of the sun's shadow pass, among `calls` (every cascade's casters; 0 without shadows). */
   readonly shadowCalls: number;
+  /**
+   * The triangles of the grass and rice (#64; meshes named `grass`), among `triangles`: the
+   * budgets hold them to their own allowance, apart from the rest of the frame's.
+   */
+  readonly grassTriangles: number;
 }
 
 /** {@link DebugHandle.probeSurface}'s texels, as linear bytes. */
@@ -387,6 +392,7 @@ export function installDebugHandle(
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
+  const grassTriangles = trackGrassTriangles(engine.renderer);
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -562,6 +568,7 @@ export function installDebugHandle(
         programs: programs?.length ?? 0,
         renderTargets: frameTargets.size,
         shadowCalls: shadowCalls(),
+        grassTriangles: grassTriangles(),
       };
     },
     get pipeline() {
@@ -856,6 +863,24 @@ function trackShadowCalls(renderer: WebGLRenderer): () => number {
     reset();
   };
   return () => calls;
+}
+
+/** The triangles drawn by meshes named `grass` since renderer.info's last reset (each frame). */
+function trackGrassTriangles(renderer: WebGLRenderer): () => number {
+  let triangles = 0;
+  const draw = renderer.renderBufferDirect.bind(renderer);
+  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+    const before = renderer.info.render.triangles;
+    draw(camera, scene, geometry, material, object, group);
+    if (object.name === 'grass') triangles += renderer.info.render.triangles - before;
+  };
+  const info = renderer.info;
+  const reset = info.reset.bind(info);
+  info.reset = () => {
+    triangles = 0;
+    reset();
+  };
+  return () => triangles;
 }
 
 function probeSurface(engine: Engine, look: Look, textures: BakedTextures): SurfaceProbe {

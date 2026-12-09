@@ -1,0 +1,818 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  InstancedBufferGeometry,
+  Mesh,
+  ShaderMaterial,
+  Sphere,
+  Vector2,
+  Vector3,
+  Vector4,
+  type IUniform,
+} from 'three';
+import { BLADE_SHAPES, GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
+import { BLADES } from '../../materials';
+import { ALBEDO } from '../../palette';
+import { hash } from '../../sim/random';
+import { fieldBoundary, type ChunkDescription, type GroundCover } from '../../world/generate';
+import { TUNNEL_HILL_REACH } from '../../world/tunnel';
+import { bakeSurfaceMaps } from '../bake';
+import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from '../ChunkBuilder';
+import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
+import { PRESETS, type QualityPreset } from '../quality';
+import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
+import { Wind } from './wind';
+
+// Dense instanced grass and rice with wind (#64; PLAN §6, "Vegetation"), in the middle band, on
+// the presets whose `grass.rangeM` is above 0 (Medium to 50 m, High to 100 m, Ultra to 150 m and
+// denser). Low draws none: its ground keeps its shader rows (render/worldMaterials.ts), and its
+// programs, draws and startup are as they were.
+//
+// Each middle slot draws its grass in one instanced draw of a clump of blades, with no
+// per-instance attribute: the vertex shader places clump `gl_InstanceID` itself, from the
+// slot's small table of cover regions (uniforms, built from the chunk's ground strips at each
+// build: {@link grassTable}), a hash and the slot's seed. A region is a rectangle of the slot's
+// ground (chunk-local `x`, lateral) with a grid of `cols` × `rows` cells, one clump per cell,
+// and the index of its first clump; the shader finds a clump's region by a binary search over
+// those first indices. Its kind is grass (a dry field, the levees round a paddy, the
+// embankment's verge out to the fields), rice (tufts on the ground's own rows along the line,
+// RICE_ROW_M apart, standing in the paddy's water: the train runs parallel to the rows, so
+// they never strobe) or a village's yard (grass, sparser, clear of every house's box: its
+// gravel yard). Paddy water (the paddy within its levees) holds only rice; a crossing road, a
+// bridge's river valley, a tunnel's hill, the forest and the coast hold none, and no clump is
+// nearer than MIDDLE_BAND_MIN, so none is on a platform or in the near band.
+//
+// Density thins smoothly with lateral distance (GRASS: fewer, larger clumps further out, and
+// none past the range, fading over its last share): a clump is kept when its hash is under the
+// density there over its cell's, and shrinks as it nears that limit, so the thinning has no
+// edge. A clump's lateral distance never changes as the train runs, so no clump ever pops in
+// or out. {@link clumpAt} is the placement's CPU mirror, for tests.
+//
+// Shading: the surface family's ramp over `N·L × shadow`, with each blade's normal leaned to
+// the ground's (materials.ts, BLADES) so the cel bands stay as calm as the field's, colour
+// from root to tip from the palette (ALBEDO.grassBlade, ALBEDO.riceBlade) darkened towards the
+// root, and a backlit translucency term (the golden-hour sun is in front of the camera). Grass
+// receives the sun's shadows and casts none (render/World.ts, SHADOW_NON_CASTERS).
+//
+// Wind: render/vegetation/wind.ts, the gust noise baked with the surface maps
+// (render/bakeMaps.ts), so the grass adds no texture and Low never bakes it.
+
+/** What a clump is, as the table and the shader code it. */
+export const GRASS_KIND = { grass: 0, rice: 1, village: 2 } as const;
+export type GrassKindName = keyof typeof GRASS_KIND;
+type KindCode = (typeof GRASS_KIND)[GrassKindName];
+
+/** A preset's grass: config.ts, QUALITY_PRESETS' `grass`. */
+export interface GrassSettings {
+  readonly rangeM: number;
+  readonly dense: boolean;
+}
+
+/** One cover region of a slot's table: chunk-local `x`, lateral (m), its grid and its first clump. */
+export interface GrassRegion {
+  readonly x0: number;
+  readonly x1: number;
+  readonly l0: number;
+  readonly l1: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly kind: KindCode;
+  /** Index of its first clump in the slot's draw. */
+  readonly start: number;
+}
+
+/** A box no village grass stands in (a house with its yard, a vending machine): chunk-local `x`, lateral (m). */
+export interface GrassBox {
+  readonly x0: number;
+  readonly x1: number;
+  readonly l0: number;
+  readonly l1: number;
+}
+
+/** A slot's grass: its regions in order of their first clump, its village boxes, and its draw. */
+export interface GrassTable {
+  readonly regions: readonly GrassRegion[];
+  readonly exclusions: readonly GrassBox[];
+  /** Clumps drawn (the instance count). */
+  readonly clumps: number;
+  /** The slot's seed for the clumps' hash (24 bits). */
+  readonly seed: number;
+  /** The chunk's start modulo the gust tile (m), so the gusts are anchored to the ground. */
+  readonly gustOrigin: number;
+}
+
+const SALT_GRASS_SEED = 0x9a01;
+/** Binary-search steps over the regions: enough for GRASS.maxEntries. */
+const SEARCH_STEPS = Math.ceil(Math.log2(GRASS.maxEntries));
+/** A clump within this much of its keep limit (in the density's share) is shrunk, so thinning has no edge. */
+const THIN_SOFT = 0.2;
+/** Rice keeps this far (m) inside the levees round its paddy. */
+const RICE_INSET_M = 0.1;
+
+const smoothstep = (e0: number, e1: number, x: number): number => {
+  const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** The base density (clumps per m² at MIDDLE_BAND_MIN) of a kind on a preset. */
+function baseDensity(kind: KindCode, settings: GrassSettings): number {
+  const d = kind === GRASS_KIND.rice ? GRASS.density.rice : kind === GRASS_KIND.village ? GRASS.density.village : GRASS.density.grass;
+  return d * (settings.dense ? GRASS.dense : 1);
+}
+
+/**
+ * Clumps per m² of a kind at a lateral distance on a preset: the base density, thinning as
+ * (MIDDLE_BAND_MIN / lateral)^GRASS.falloff, and fading to none over the range's last
+ * GRASS.fade. Mirrored by `grassDensity` in the shader.
+ */
+export function grassDensity(kind: KindCode, lateral: number, settings: GrassSettings): number {
+  if (settings.rangeM <= 0) return 0;
+  const thin = (MIDDLE_BAND_MIN / Math.max(lateral, MIDDLE_BAND_MIN)) ** GRASS.falloff;
+  const fade = 1 - smoothstep(settings.rangeM * (1 - GRASS.fade), settings.rangeM, lateral);
+  return baseDensity(kind, settings) * thin * fade;
+}
+
+/** How a ground strip's cover grows: rice (with grass levees), grass, a village's yard grass, or nothing. */
+function coverKind(cover: GroundCover): 'paddy' | KindCode | null {
+  switch (cover) {
+    case 'paddy':
+      return 'paddy';
+    case 'field':
+    case 'river':
+    case 'mountain':
+      return GRASS_KIND.grass;
+    case 'village':
+      return GRASS_KIND.village;
+    // The forest's floor is under its trees; the coast's strips run under its sand and sea.
+    case 'forest':
+    case 'coast':
+      return null;
+  }
+}
+
+/** Spans of [x0, x1) clear of every blocked interval (sorted or not). */
+function clearSpans(x0: number, x1: number, blocked: readonly (readonly [number, number])[]): [number, number][] {
+  let spans: [number, number][] = [[x0, x1]];
+  for (const [b0, b1] of blocked) {
+    const next: [number, number][] = [];
+    for (const [a, b] of spans) {
+      if (b1 <= a || b0 >= b) {
+        next.push([a, b]);
+        continue;
+      }
+      if (b0 > a) next.push([a, b0]);
+      if (b1 < b) next.push([b1, b]);
+    }
+    spans = next;
+  }
+  return spans.filter(([a, b]) => b - a > 0.05);
+}
+
+interface Draft {
+  x0: number;
+  x1: number;
+  l0: number;
+  l1: number;
+  cols: number;
+  rows: number;
+  kind: KindCode;
+}
+
+/** A grass region's grid: square cells holding at least the density at its near edge. */
+function gridDraft(x0: number, x1: number, l0: number, l1: number, kind: KindCode, settings: GrassSettings): Draft | null {
+  const rho = grassDensity(kind, l0, settings);
+  if (!(rho > 0) || x1 - x0 <= 0 || l1 - l0 <= 0) return null;
+  const cell = 1 / Math.sqrt(rho);
+  return { x0, x1, l0, l1, cols: Math.max(1, Math.ceil((x1 - x0) / cell)), rows: Math.max(1, Math.ceil((l1 - l0) / cell)), kind };
+}
+
+/** A levee's single row of grass, `l0`–`l1` across, at least the density at its lateral. */
+function leveeDraft(x0: number, x1: number, l0: number, l1: number, settings: GrassSettings): Draft | null {
+  const rho = grassDensity(GRASS_KIND.grass, l0, settings);
+  if (!(rho > 0) || x1 - x0 <= 0) return null;
+  return { x0, x1, l0, l1, cols: Math.max(1, Math.ceil((x1 - x0) * rho * (l1 - l0))), rows: 1, kind: GRASS_KIND.grass };
+}
+
+/**
+ * A paddy's rice, on the ground's rows (lateral0 + (k + ½) · RICE_ROW_M, as the ground's shader
+ * draws them), every `m`-th row as the density thins, clear of the levees; null where none fits.
+ */
+function riceDraft(x0: number, x1: number, lateral0: number, lateral1: number, settings: GrassSettings): Draft | null {
+  const inner0 = Math.max(lateral0 + LEVEE_WIDTH_M + RICE_INSET_M, MIDDLE_BAND_MIN);
+  const inner1 = Math.min(lateral1 - LEVEE_WIDTH_M - RICE_INSET_M, settings.rangeM);
+  const first = Math.ceil((inner0 - lateral0) / RICE_ROW_M - 0.5);
+  const line = (k: number): number => lateral0 + (k + 0.5) * RICE_ROW_M;
+  if (line(first) > inner1 || x1 - x0 <= 0) return null;
+  const rho = grassDensity(GRASS_KIND.rice, line(first), settings);
+  if (!(rho > 0)) return null;
+  const m = Math.max(1, Math.round(1 / Math.sqrt(rho) / RICE_ROW_M));
+  const dl = m * RICE_ROW_M;
+  const rows = Math.floor((inner1 - line(first)) / dl) + 1;
+  const l0 = line(first) - dl / 2;
+  return { x0, x1, l0, l1: l0 + rows * dl, cols: Math.max(1, Math.ceil((x1 - x0) * rho * dl)), rows, kind: GRASS_KIND.rice };
+}
+
+/**
+ * A slot's grass for a chunk on a preset: its cover regions, near first, each a grid holding at
+ * least the density at its near edge (the shader thins the rest), and the village's house
+ * boxes. Regions and clumps beyond the table's room (GRASS.maxEntries, GRASS.maxClumps) are
+ * left out, the farthest first. Pure: the same chunk and settings give the same table.
+ */
+export function grassTable(chunk: ChunkDescription, settings: GrassSettings): GrassTable {
+  const seed = hash(chunk.seed, chunk.index, SALT_GRASS_SEED) >>> 8;
+  const span = WIND.gustTileM;
+  const gustOrigin = ((chunk.start % span) + span) % span;
+  const range = settings.rangeM;
+  if (range <= MIDDLE_BAND_MIN) return { regions: [], exclusions: [], clumps: 0, seed, gustOrigin };
+
+  // Along the line, nothing grows on a crossing road (it runs out across the fields), in a
+  // bridge's river valley, or under a tunnel's hill.
+  const blocked: [number, number][] = [];
+  for (const f of chunk.features) {
+    if (f.kind === 'crossing') blocked.push([f.roadX0 - GRASS.roadMarginM, f.roadX1 + GRASS.roadMarginM]);
+    else if (f.kind === 'bridge') blocked.push([f.x0, f.x1]);
+    else if (f.kind === 'tunnel') blocked.push([f.x0 - TUNNEL_HILL_REACH, f.x1 + TUNNEL_HILL_REACH]);
+  }
+
+  // The village's houses (their gravel yards) and vending machines, nearest first. Village
+  // grass stops short of the nearest box the table has no room for, so none grows in one.
+  const boxes: GrassBox[] = [];
+  for (const h of chunk.middle.houses) {
+    boxes.push({ x0: h.x - h.halfX, x1: h.x + h.halfX, l0: h.lateral - h.halfLateral, l1: h.lateral + h.halfLateral });
+  }
+  for (const v of chunk.middle.vendingMachines) boxes.push({ x0: v.x - 0.8, x1: v.x + 0.8, l0: v.lateral - 0.8, l1: v.lateral + 0.8 });
+  const inReach = boxes.filter((b) => b.l0 < range && b.x1 > 0 && b.x0 < chunk.length).sort((a, b) => a.l0 - b.l0);
+  const exclusions = inReach.slice(0, GRASS.maxExclusions);
+  const villageReach = inReach[GRASS.maxExclusions]?.l0 ?? range;
+
+  const drafts: Draft[] = [];
+  const add = (d: Draft | null): void => {
+    if (d) drafts.push(d);
+  };
+  for (const strip of chunk.middle.groundStrips) {
+    const kind = coverKind(strip.cover);
+    for (const [x0, x1] of clearSpans(strip.x0, strip.x1, blocked)) {
+      // The embankment's grass verge, out from the middle band's edge to the nearest fields.
+      if (strip.row === 0 && strip.lateral0 > MIDDLE_BAND_MIN + 0.2) {
+        add(gridDraft(x0, x1, MIDDLE_BAND_MIN, Math.min(strip.lateral0, range), GRASS_KIND.grass, settings));
+      }
+      if (kind === null || strip.lateral0 >= range) continue;
+      const l0 = Math.max(strip.lateral0, MIDDLE_BAND_MIN);
+      const l1 = Math.min(strip.lateral1, range);
+      if (kind !== 'paddy') {
+        add(gridDraft(x0, x1, l0, kind === GRASS_KIND.village ? Math.min(l1, villageReach) : l1, kind, settings));
+        continue;
+      }
+      // A paddy: rice in its water, inside its levees (the field's own ends, as the ground
+      // draws them, even where a chunk edge cuts it), and grass along its levees.
+      const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
+      const fieldX1 = fieldBoundary(chunk.seed, strip.row, strip.field + 1) - chunk.start;
+      add(riceDraft(Math.max(x0, fieldX0 + LEVEE_WIDTH_M + RICE_INSET_M), Math.min(x1, fieldX1 - LEVEE_WIDTH_M - RICE_INSET_M), strip.lateral0, strip.lateral1, settings));
+      if (strip.lateral0 >= MIDDLE_BAND_MIN) add(leveeDraft(x0, x1, strip.lateral0, strip.lateral0 + LEVEE_WIDTH_M, settings));
+      if (strip.lateral1 <= range) add(leveeDraft(x0, x1, strip.lateral1 - LEVEE_WIDTH_M, strip.lateral1, settings));
+    }
+  }
+
+  // Near first, so the farthest are what the table's room leaves out.
+  drafts.sort((a, b) => a.l0 - b.l0 || a.x0 - b.x0);
+  const regions: GrassRegion[] = [];
+  let clumps = 0;
+  for (const d of drafts) {
+    if (regions.length >= GRASS.maxEntries) break;
+    const n = d.cols * d.rows;
+    if (clumps + n > GRASS.maxClumps) continue;
+    regions.push({ ...d, start: clumps });
+    clumps += n;
+  }
+
+  return { regions, exclusions, clumps, seed, gustOrigin };
+}
+
+// The clumps' hash: PCG (O'Neill), on 32-bit words, mirrored exactly by the shader's
+// `grassPcg`; a value is its top 24 bits, so a float holds it exactly on either side.
+
+/** PCG's output permutation of a 32-bit word. */
+export function pcg(v: number): number {
+  const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+  const w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0;
+  return ((w >>> 22) ^ w) >>> 0;
+}
+
+/** A value in [0, 1) from a key and a channel. */
+function hash24(key: number, channel: number): number {
+  return (pcg((key ^ pcg(channel)) >>> 0) >>> 8) / 16777216;
+}
+
+/** The key of clump `i` of a slot. */
+function clumpKey(seed: number, i: number): number {
+  return pcg((seed ^ pcg(i)) >>> 0);
+}
+
+/** Where a clump stands and how big it is: chunk-local `x`, lateral (m), its kind and its size (1 at MIDDLE_BAND_MIN). */
+export interface Clump {
+  readonly x: number;
+  readonly lateral: number;
+  readonly kind: KindCode;
+  readonly size: number;
+}
+
+/** The region holding clump `i`: the last whose first clump is at or before it. */
+function regionOf(table: GrassTable, i: number): GrassRegion | null {
+  let lo = 0;
+  let hi = table.regions.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (table.regions[mid]!.start <= i) lo = mid;
+    else hi = mid - 1;
+  }
+  return table.regions[lo] ?? null;
+}
+
+/**
+ * Clump `i` of a slot's table on a preset, as the vertex shader places it; null where it is
+ * thinned out (or stands in a village's house box, or is past the draw).
+ */
+export function clumpAt(table: GrassTable, i: number, settings: GrassSettings): Clump | null {
+  if (i < 0 || i >= table.clumps) return null;
+  const r = regionOf(table, i);
+  if (!r) return null;
+  const j = i - r.start;
+  const col = Math.floor(j / r.rows);
+  const row = j - col * r.rows;
+  const dx = (r.x1 - r.x0) / r.cols;
+  const dl = (r.l1 - r.l0) / r.rows;
+  const key = clumpKey(table.seed, i);
+  const x = r.x0 + (col + 0.5 + (hash24(key, 1) - 0.5) * GRASS.jitter) * dx;
+  const jitterL = r.kind === GRASS_KIND.rice ? 0 : (hash24(key, 2) - 0.5) * GRASS.jitter;
+  const lateral = r.l0 + (row + 0.5 + jitterL) * dl;
+  const keep = grassDensity(r.kind, lateral, settings) * dx * dl - hash24(key, 3);
+  if (!(keep > 0)) return null;
+  if (r.kind === GRASS_KIND.village) {
+    for (const b of table.exclusions) if (x > b.x0 && x < b.x1 && lateral > b.l0 && lateral < b.l1) return null;
+  }
+  const edge = GRASS.edgeSize + (1 - GRASS.edgeSize) * smoothstep(MIDDLE_BAND_MIN, MIDDLE_BAND_MIN + GRASS.edgeM, lateral);
+  const size = smoothstep(0, THIN_SOFT, keep) * edge * (lateral / MIDDLE_BAND_MIN) ** GRASS.growth;
+  return { x, lateral, kind: r.kind, size };
+}
+
+function glslFloat(value: number): string {
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
+
+const GRASS_VERTEX = /* glsl */ `
+uniform vec4 uGrassRegion[GRASS_MAX_ENTRIES];
+uniform vec4 uGrassLayout[GRASS_MAX_ENTRIES];
+uniform float uGrassEntries;
+uniform vec4 uGrassExclusion[GRASS_MAX_EXCLUSIONS];
+uniform float uGrassExclusions;
+uniform float uGrassSeed;
+uniform float uGustOrigin;
+uniform vec3 uGrassDensity;
+uniform vec2 uGrassRange;
+uniform vec4 uBladeShape[2];
+uniform vec2 uBladeLean;
+uniform vec2 uWindDir;
+uniform float uWindLean;
+uniform float uWindGust;
+uniform vec2 uGustOffset;
+uniform float uFlutterPhase;
+uniform sampler2DArray uGustMaps;
+uniform float uGustLayer;
+varying float vT;
+varying float vKind;
+varying float vShade;
+varying vec3 vNormalW;
+varying vec3 vWorld;
+${SHADOW_VERTEX_GLSL}
+
+uint grassPcg(uint v) {
+  uint s = v * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+float grassHash(uint key, uint channel) {
+  return float(grassPcg(key ^ grassPcg(channel)) >> 8u) / 16777216.0;
+}
+float grassDensity(float kind, float lateral) {
+  float base = kind < 0.5 ? uGrassDensity.x : (kind < 1.5 ? uGrassDensity.y : uGrassDensity.z);
+  float thin = pow(GRASS_MIN / max(lateral, GRASS_MIN), GRASS_FALLOFF);
+  return base * thin * (1.0 - smoothstep(uGrassRange.y, uGrassRange.x, lateral));
+}
+
+void main() {
+  int id = gl_InstanceID;
+  float fid = float(id);
+  // The region holding this clump: the last whose first clump is at or before it.
+  int lo = 0;
+  int hi = int(uGrassEntries) - 1;
+  for (int s = 0; s < GRASS_SEARCH_STEPS; s++) {
+    if (lo < hi) {
+      int mid = (lo + hi + 1) >> 1;
+      if (uGrassLayout[mid].x <= fid) lo = mid;
+      else hi = mid - 1;
+    }
+  }
+  vec4 region = uGrassRegion[lo];
+  vec4 grid = uGrassLayout[lo];
+  int rows = int(grid.z);
+  int j = id - int(grid.x);
+  int col = j / rows;
+  int row = j - col * rows;
+  float kind = grid.w;
+  float dx = (region.y - region.x) / grid.y;
+  float dl = (region.w - region.z) / grid.z;
+  uint key = grassPcg(uint(uGrassSeed) ^ grassPcg(uint(id)));
+  float x = region.x + (float(col) + 0.5 + (grassHash(key, 1u) - 0.5) * GRASS_JITTER) * dx;
+  float jitterL = abs(kind - 1.0) < 0.5 ? 0.0 : (grassHash(key, 2u) - 0.5) * GRASS_JITTER;
+  float lateral = region.z + (float(row) + 0.5 + jitterL) * dl;
+  float keep = grassDensity(kind, lateral) * dx * dl - grassHash(key, 3u);
+  if (kind > 1.5) {
+    for (int e = 0; e < GRASS_MAX_EXCLUSIONS; e++) {
+      if (float(e) >= uGrassExclusions) break;
+      vec4 b = uGrassExclusion[e];
+      if (x > b.x && x < b.y && lateral > b.z && lateral < b.w) keep = -1.0;
+    }
+  }
+  if (keep <= 0.0) {
+    // Thinned out: every vertex of the clump outside the clip volume, so it draws nothing.
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // palette-guard: not a colour
+    return;
+  }
+  float edge = mix(GRASS_EDGE_SIZE, 1.0, smoothstep(GRASS_MIN, GRASS_MIN + GRASS_EDGE, lateral));
+  float size = smoothstep(0.0, GRASS_THIN_SOFT, keep) * edge * pow(lateral / GRASS_MIN, GRASS_GROWTH);
+  float shade = grassHash(key, 4u);
+
+  // The blade: \`position\` is (side −1…1, height 0…1, blade index).
+  float side = position.x;
+  float t = position.y;
+  float blade = position.z;
+  bool rice = abs(kind - 1.0) < 0.5;
+  vec4 shape = rice ? uBladeShape[1] : uBladeShape[0];
+  uint bkey = grassPcg(key ^ ((uint(blade) + 1u) * 2654435769u));
+  float b1 = grassHash(bkey, 1u);
+  float b2 = grassHash(bkey, 2u);
+  float b3 = grassHash(bkey, 3u);
+  float b4 = grassHash(bkey, 4u);
+  float h = mix(shape.x, shape.y, b1) * size;
+  float angle = (blade + b2) * (6.283185307 / GRASS_BLADES);
+  vec2 outward = vec2(cos(angle), sin(angle));
+  float twist = angle + 1.5707963 + (b3 - 0.5) * 1.2;
+  vec2 across = vec2(cos(twist), sin(twist));
+  vec2 root = vec2(x, lateral) + outward * (shape.w * size * sqrt(b4));
+  float lean = (rice ? uBladeLean.y : uBladeLean.x) * (0.4 + 0.6 * b1);
+
+  // The wind: a steady lean and the gusts passing over the ground (world-anchored), turned a
+  // little by their wander, and a quick flutter in the clump's own phase.
+  vec2 gp = vec2(uGustOrigin + x, lateral) / WIND_TILE + uGustOffset;
+  vec2 gust = textureLod(uGustMaps, vec3(gp, uGustLayer), 0.0).rg;
+  vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
+  float flutter = sin(uFlutterPhase + shade * 6.283185307 + blade * 1.7) * WIND_FLUTTER;
+  vec2 bend = outward * lean + dir * (uWindLean + uWindGust * gust.x) + across * flutter;
+  float t2 = t * t;
+  vec2 p = root + across * (side * 0.5 * shape.z * size * (1.0 - t)) + bend * (h * t2);
+  float y = h * t * (1.0 - 0.3 * dot(bend, bend) * t2);
+  vec3 local = vec3(p.x, y, -p.y);
+
+  vec4 world = modelMatrix * vec4(local, 1.0);
+  vec4 mv = viewMatrix * world;
+  vec2 face = vec2(-across.y, across.x);
+  vNormalW = normalize(mat3(modelMatrix) * vec3(face.x, 0.0, -face.y));
+  vWorld = world.xyz;
+  vT = t;
+  vKind = kind;
+  vShade = shade;
+  // The receiver's offset along the ground's normal: the blade leans its own to it.
+  sunShadowVertex(vWorld, vec3(0.0, 1.0, 0.0), -mv.z); // palette-guard: not a colour
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const GRASS_FRAGMENT = /* glsl */ `
+${LOOK_UNIFORMS_GLSL}
+uniform vec3 uGrassColors[3];
+uniform vec3 uRiceColors[3];
+uniform vec4 uGrassShade;
+uniform vec4 uRiceShade;
+uniform vec2 uTranslucencyPower;
+varying float vT;
+varying float vKind;
+varying float vShade;
+varying vec3 vNormalW;
+varying vec3 vWorld;
+${AERIAL_GLSL}
+${SURFACE_RAMP_GLSL}
+${SHADOW_FRAGMENT_GLSL}
+
+void main() {
+  bool rice = abs(vKind - 1.0) < 0.5;
+  float t = clamp(vT, 0.0, 1.0);
+  vec3 c0 = rice ? uRiceColors[0] : uGrassColors[0];
+  vec3 c1 = rice ? uRiceColors[1] : uGrassColors[1];
+  vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
+  vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
+  base *= 0.86 + 0.28 * vShade;
+  // normal blend, ramp softness, root occlusion, translucency
+  vec4 look = rice ? uRiceShade : uGrassShade;
+
+  // A thin blade is lit through from either side: its face turned to the sun, leaned to the
+  // ground's normal, so it shades in the field's own band.
+  vec3 face = normalize(vNormalW);
+  if (dot(face, uSunDir) < 0.0) face = -face;
+  vec3 n = normalize(mix(face, vec3(0.0, 1.0, 0.0), look.x)); // palette-guard: not a colour
+  float ndl = clamp(dot(n, uSunDir), 0.0, 1.0);
+  float shadow = sunShadow();
+  float level = surfaceRamp(ndl * shadow, look.y);
+  #ifdef SURFACE_SHADOWS
+    level = min(level, surfaceRamp(ndl, look.y));
+  #endif
+  float occlusion = mix(look.z, 1.0, t);
+  vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * occlusion;
+  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
+
+  // Back light through the blade, seen against the sun, rising to the tip.
+  vec3 v = normalize(cameraPosition - vWorld);
+  float power = rice ? uTranslucencyPower.y : uTranslucencyPower.x;
+  float back = pow(clamp(dot(-v, uSunDir), 0.0, 1.0), power);
+  color += base * uSunColor * (back * look.w * t * shadow);
+
+  gl_FragColor = vec4(aerial(color, length(vWorld - cameraPosition)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** One clump: GRASS.blades blades of two segments and a tip (5 vertices, 3 triangles each). */
+export function clumpGeometry(): BufferGeometry {
+  const positions: number[] = [];
+  const index: number[] = [];
+  for (let b = 0; b < GRASS.blades; b++) {
+    const v = positions.length / 3;
+    // (side, height, blade): two pairs up the blade, then its tip.
+    positions.push(-1, 0, b, 1, 0, b, -1, 0.5, b, 1, 0.5, b, 0, 1, b);
+    index.push(v, v + 1, v + 3, v, v + 3, v + 2, v + 2, v + 3, v + 4);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** Triangles per clump. */
+export const CLUMP_TRIANGLES = GRASS.blades * 3;
+
+// Each look's grass quality, and the worlds' grass kinds that follow it.
+interface GrassRegistry {
+  settings: GrassSettings;
+  /** Shared by every slot of the look: base densities (grass, rice, village) and the range and fade start (m). */
+  readonly density: IUniform<Vector3>;
+  readonly range: IUniform<Vector2>;
+  readonly kinds: Set<{ apply(): void }>;
+}
+
+const registries = new WeakMap<object, GrassRegistry>();
+const OFF: GrassSettings = { rangeM: 0, dense: false };
+
+function registryOf(look: object): GrassRegistry {
+  let registry = registries.get(look);
+  if (!registry) {
+    registry = {
+      settings: OFF,
+      density: { value: new Vector3() },
+      range: { value: new Vector2() },
+      kinds: new Set(),
+    };
+    registries.set(look, registry);
+  }
+  return registry;
+}
+
+/**
+ * Put a preset's grass in force on the look's worlds (and those made from now on): its range
+ * and density, every slot's table rebuilt for them, the grass shown, or hidden with its
+ * geometry's GPU copies freed on a preset without grass (Low). The first preset with grass
+ * bakes the gust noise (with the surface maps). Call before the preset's programs compile
+ * (Engine.setQuality compiles them), as setSurfaceQuality; never from the frame callback.
+ */
+export function setGrassQuality(look: Look, preset: QualityPreset): void {
+  const registry = registryOf(look);
+  const settings = PRESETS[preset].grass;
+  if (registry.settings.rangeM === settings.rangeM && registry.settings.dense === settings.dense) return;
+  registry.settings = settings;
+  writeShared(registry);
+  // The gust noise is baked with the surface maps (once).
+  if (settings.rangeM > 0) bakeSurfaceMaps();
+  for (const kind of registry.kinds) kind.apply();
+}
+
+/** The look's grass settings in force (see {@link setGrassQuality}). */
+export function grassSettings(look: Look): GrassSettings {
+  return registryOf(look).settings;
+}
+
+function writeShared(registry: GrassRegistry): void {
+  const s = registry.settings;
+  registry.density.value.set(
+    baseDensity(GRASS_KIND.grass, s),
+    baseDensity(GRASS_KIND.rice, s),
+    baseDensity(GRASS_KIND.village, s),
+  );
+  registry.range.value.set(s.rangeM, s.rangeM * (1 - GRASS.fade));
+}
+
+/** A slot's grass: one instanced draw of its clumps, its table in its own material's uniforms. */
+class GrassSlot implements FeatureLayer<ChunkDescription> {
+  /**
+   * The slot's holder: the grass mesh is in it only while the preset has grass, so a preset
+   * without (Low) neither draws it nor compiles its program (Engine.compile compiles hidden
+   * objects too, so the feature layers out of view are ready).
+   */
+  readonly object = new Group();
+  readonly mesh: Mesh;
+  private readonly geometry: InstancedBufferGeometry;
+  private readonly material: ShaderMaterial;
+  private readonly regionData = new Float32Array(GRASS.maxEntries * 4);
+  private readonly layoutData = new Float32Array(GRASS.maxEntries * 4);
+  private readonly exclusionData = new Float32Array(GRASS.maxExclusions * 4);
+  private chunk: ChunkDescription | null = null;
+
+  constructor(
+    clump: BufferGeometry,
+    shared: Record<string, IUniform>,
+    private readonly registry: GrassRegistry,
+    look: Look,
+  ) {
+    const g = new InstancedBufferGeometry();
+    g.setIndex(clump.index);
+    g.setAttribute('position', clump.getAttribute('position'));
+    g.instanceCount = 0;
+    g.boundingSphere = new Sphere();
+    this.geometry = g;
+    this.material = receiveShadows(
+      look,
+      new ShaderMaterial({
+        name: 'grass',
+        uniforms: {
+          ...shared,
+          uGrassRegion: { value: this.regionData },
+          uGrassLayout: { value: this.layoutData },
+          uGrassEntries: { value: 0 },
+          uGrassExclusion: { value: this.exclusionData },
+          uGrassExclusions: { value: 0 },
+          uGrassSeed: { value: 0 },
+          uGustOrigin: { value: 0 },
+        },
+        defines: GRASS_DEFINES,
+        vertexShader: GRASS_VERTEX,
+        fragmentShader: GRASS_FRAGMENT,
+        side: DoubleSide,
+      }),
+    );
+    this.object.name = 'grass-holder';
+    this.mesh = new Mesh(g, this.material);
+    this.mesh.name = 'grass';
+    this.mesh.visible = false;
+    // It receives the sun's shadows and casts none (render/World.ts sets the same on the meshes
+    // in its bands when made; this one is not in the band then).
+    this.mesh.receiveShadow = true;
+    this.mesh.castShadow = false;
+  }
+
+  build(chunk: ChunkDescription): void {
+    this.chunk = chunk;
+    this.refresh();
+  }
+
+  /** Rebuild the table for the chunk held and the preset in force (a build, or a switch). */
+  refresh(): void {
+    const settings = this.registry.settings;
+    if (settings.rangeM <= 0) {
+      this.release();
+      return;
+    }
+    this.object.add(this.mesh);
+    if (!this.chunk) {
+      this.mesh.visible = false;
+      this.geometry.instanceCount = 0;
+      return;
+    }
+    const table = grassTable(this.chunk, settings);
+    const u = this.material.uniforms;
+    this.regionData.fill(0);
+    this.layoutData.fill(0);
+    table.regions.forEach((r, i) => {
+      this.regionData.set([r.x0, r.x1, r.l0, r.l1], i * 4);
+      this.layoutData.set([r.start, r.cols, r.rows, r.kind], i * 4);
+    });
+    this.exclusionData.fill(0);
+    table.exclusions.forEach((b, i) => this.exclusionData.set([b.x0, b.x1, b.l0, b.l1], i * 4));
+    u.uGrassEntries!.value = table.regions.length;
+    u.uGrassExclusions!.value = table.exclusions.length;
+    u.uGrassSeed!.value = table.seed;
+    u.uGustOrigin!.value = table.gustOrigin;
+    this.geometry.instanceCount = table.clumps;
+    // The slot's ground out to the range, a clump's height above it.
+    const length = this.chunk.length;
+    const l0 = MIDDLE_BAND_MIN;
+    const l1 = Math.max(settings.rangeM, l0);
+    const sphere = this.geometry.boundingSphere!;
+    sphere.center.set(length / 2, 0.5, -(l0 + l1) / 2);
+    sphere.radius = Math.hypot(length / 2 + 1, (l1 - l0) / 2 + 1, 1.5);
+    this.mesh.visible = table.clumps > 0;
+  }
+
+  /**
+   * Take the mesh out (no draw, no program) and free the geometry's GPU copies (uploaded again
+   * when grass next draws). Every slot's geometry shares the clump's index and position
+   * attributes, and `geometry.dispose()` frees their GL buffers for all of them: so the slots
+   * must release together (the kind's `apply`, on a preset without grass), never one alone
+   * while others still draw.
+   */
+  release(): void {
+    if (this.mesh.parent) {
+      this.object.remove(this.mesh);
+      this.geometry.dispose();
+    }
+    this.mesh.visible = false;
+    this.geometry.instanceCount = 0;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+const GRASS_DEFINES: Record<string, string> = {
+  GRASS_MAX_ENTRIES: String(GRASS.maxEntries),
+  GRASS_MAX_EXCLUSIONS: String(GRASS.maxExclusions),
+  GRASS_SEARCH_STEPS: String(SEARCH_STEPS),
+  GRASS_BLADES: glslFloat(GRASS.blades),
+  GRASS_JITTER: glslFloat(GRASS.jitter),
+  GRASS_MIN: glslFloat(MIDDLE_BAND_MIN),
+  GRASS_FALLOFF: glslFloat(GRASS.falloff),
+  GRASS_GROWTH: glslFloat(GRASS.growth),
+  GRASS_THIN_SOFT: glslFloat(THIN_SOFT),
+  GRASS_EDGE: glslFloat(GRASS.edgeM),
+  GRASS_EDGE_SIZE: glslFloat(GRASS.edgeSize),
+  WIND_TILE: glslFloat(WIND.gustTileM),
+  WIND_FLUTTER: glslFloat(WIND.flutter),
+};
+
+const shapeOf = (s: (typeof BLADE_SHAPES)['grass']): Vector4 => new Vector4(s.minHeight, s.maxHeight, s.width, s.spread);
+
+/**
+ * The grass and rice (#64): a middle-band layer kind (render/layers.ts). Its slots draw only
+ * while the look's preset has grass ({@link setGrassQuality}).
+ */
+export const grassLayer: LayerKind<ChunkDescription> = {
+  name: 'grass',
+  setup({ look, textures }): LayerFactory<ChunkDescription> {
+    const registry = registryOf(look);
+    writeShared(registry);
+    const wind = new Wind(textures.maps.layers);
+    const clump = clumpGeometry();
+    const colors = (list: readonly number[]): Color[] => list.map((c) => new Color(c));
+    const shade = (b: { readonly normalBlend: number; readonly rampSoftness: number; readonly rootOcclusion: number; readonly translucency: number }): Vector4 => new Vector4(b.normalBlend, b.rampSoftness, b.rootOcclusion, b.translucency);
+    const shared: Record<string, IUniform> = {
+      ...look.uniforms,
+      ...wind.uniforms,
+      uGrassDensity: registry.density,
+      uGrassRange: registry.range,
+      uBladeShape: { value: [shapeOf(BLADE_SHAPES.grass), shapeOf(BLADE_SHAPES.rice)] },
+      uBladeLean: { value: new Vector2(BLADE_SHAPES.grass.lean, BLADE_SHAPES.rice.lean) },
+      uGrassColors: { value: colors(ALBEDO.grassBlade) },
+      uRiceColors: { value: colors(ALBEDO.riceBlade) },
+      uGrassShade: { value: shade(BLADES.grass) },
+      uRiceShade: { value: shade(BLADES.rice) },
+      uTranslucencyPower: { value: new Vector2(BLADES.grass.translucencyPower, BLADES.rice.translucencyPower) },
+    };
+    const slots = new Set<GrassSlot>();
+    const kind = {
+      apply(): void {
+        const on = registry.settings.rangeM > 0;
+        for (const slot of slots) {
+          if (on) slot.refresh();
+          else slot.release();
+        }
+      },
+    };
+    registry.kinds.add(kind);
+    return {
+      create(): FeatureLayer<ChunkDescription> {
+        const slot = new GrassSlot(clump, shared, registry, look);
+        slots.add(slot);
+        return slot;
+      },
+      update(frame: LayerFrame): void {
+        wind.update(frame.time);
+      },
+      dispose(): void {
+        registry.kinds.delete(kind);
+        clump.dispose();
+      },
+    };
+  },
+};

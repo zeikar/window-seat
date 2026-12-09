@@ -219,6 +219,10 @@ export const ALBEDO = {
   fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
   /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
   rice: [0x4c7f38, 0x6ea544, 0x93c255],
+  /** Grass blades (#64), root → tip: darker at the root, sunlit yellow-green at the tip. */
+  grassBlade: [0x3a6b2f, 0x6c9e3c, 0xa9c95a],
+  /** Young rice blades standing in the water, root → tip: a cooler, bluer green than the grass. */
+  riceBlade: [0x3f7438, 0x5f9c45, 0x8fc163],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.

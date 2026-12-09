@@ -1180,6 +1180,68 @@ export const LEVEE_WIDTH_M = 0.45;
 export const RICE_ROW_M = 0.6;
 export const RICE_ROW_COVER = 0.5;
 export const RICE_OPACITY = 0.6;
+/**
+ * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
+ * `grass.rangeM` is above 0, from MIDDLE_BAND_MIN out to that lateral distance (never the near
+ * band: the window hides the ground nearer than about 14 m, and blades passing at 60 km/h that
+ * close alias). Clumps stand on a jittered grid in each cover region of a middle slot and thin
+ * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
+ * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields, levees and the
+ *   embankment's verge; rice tufts (on the ground's own RICE_ROW_M rows); the village's yards;
+ * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
+ *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
+ * - `fade`: the last share of the range over which the clumps thin to none; `edgeM`: how far
+ *   (m) out from MIDDLE_BAND_MIN the clumps grow from `edgeSize` of their size to all of it, so
+ *   the grass rises out of the embankment's verge instead of starting on a line;
+ * - `dense`: the density factor of the presets with `grass.dense` (Ultra);
+ * - `blades`: blades per clump (each 2 segments, 3 triangles), and `jitter` the share of a
+ *   grid cell a clump may stray from its centre;
+ * - `maxEntries`, `maxExclusions`, `maxClumps`: the per-slot table's room (cover regions; the
+ *   village's house boxes, whose yards are gravel) and the most clumps one slot draws.
+ * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
+ */
+export const GRASS = {
+  density: { grass: 4, rice: 5, village: 2 },
+  falloff: 1.2,
+  growth: 0.6,
+  fade: 0.25,
+  edgeM: 5,
+  edgeSize: 0.3,
+  dense: 1.5,
+  blades: 4,
+  jitter: 0.85,
+  maxEntries: 48,
+  maxExclusions: 32,
+  maxClumps: 40_000,
+  roadMarginM: 1,
+} as const;
+/**
+ * The blades' shape by kind (m): height range at MIDDLE_BAND_MIN (they grow with distance:
+ * GRASS.growth), base width, how far the blades stand round the clump's centre, and how far
+ * the tip leans out at full height (a share of the height). Rice stands taller, narrower and
+ * upright, in tight tufts.
+ */
+export const BLADE_SHAPES: Readonly<Record<'grass' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
+  grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
+  rice: { minHeight: 0.34, maxHeight: 0.52, width: 0.06, spread: 0.06, lean: 0.12 },
+};
+/**
+ * The wind over the grass (render/vegetation/wind.ts): one direction for the whole line
+ * (degrees from the direction of travel, towards the window side), a steady lean, the gusts' extra
+ * lean (a share of the blade's height at the tip), the baked gust noise's tile (m) and the
+ * speed its pattern drifts downwind (m/s), and a quick per-clump flutter (rad/s, its amplitude
+ * as a share of the height). Every phase is advanced by the engine's dt, so frozen frames hold
+ * still.
+ */
+export const WIND = {
+  directionDeg: 200,
+  lean: 0.08,
+  gust: 0.3,
+  gustTileM: 48,
+  gustSpeedMps: 5,
+  flutterRadPerS: 5.5,
+  flutter: 0.035,
+} as const;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
 /** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */

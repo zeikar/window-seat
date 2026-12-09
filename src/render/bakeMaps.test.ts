@@ -17,6 +17,7 @@ import {
 import {
   bakeMaps,
   createMapTextures,
+  GUST_LAYER,
   fillMapTextures,
   kawaraRowSurface,
   layerSurface,
@@ -193,7 +194,8 @@ describe('map textures', () => {
   it('pack each tile’s normal and ORM maps as two layers of one array texture, data, mipmapped once', () => {
     const textures = createMapTextures(images);
     expect(textures.layers).toBeInstanceOf(DataArrayTexture);
-    expect(textures.layers.image.depth).toBe(MAP_LAYERS.length * 2);
+    expect(textures.layers.image.depth).toBe(MAP_LAYERS.length * 2 + 1);
+    expect(GUST_LAYER).toBe(MAP_LAYERS.length * 2);
     expect(textures.kawara.image.depth).toBe(2);
     for (const t of [textures.layers, textures.kawara]) {
       expect(t.colorSpace).toBe(NoColorSpace);

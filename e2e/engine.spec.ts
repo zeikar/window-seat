@@ -136,7 +136,9 @@ test.describe('on a 3x display', () => {
   });
 
   test('each preset draws at its own render scale, and an unknown ?quality= is auto, acting as Medium', async ({ page }) => {
-    test.setTimeout(60_000);
+    // Ultra's frames here are 1280×720 at the paddies, with its grass (#64, 1.45 M triangles)
+    // vertex-shaded on the CPU by SwiftShader: 60 s was at the edge on CI.
+    test.setTimeout(120_000);
     const errors = collectErrors(page);
     // Sizes only: at 640×360 CSS, so Ultra's buffer at 3x is 1280×720 and the switches stay cheap.
     await page.setViewportSize(SMALL_VIEWPORT);

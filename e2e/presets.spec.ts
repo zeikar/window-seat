@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PRESETS, type QualityPreset } from '../src/render/quality';
-import { bloomAdds, GTAO_ADDS, referenceQuery, SHAFTS_ADDS, SKY_LIGHT_RENDER_TARGETS, type ReferenceViewName, type RenderMeasure } from './budgets';
+import { CRUISE_SPEED, STATION_BRAKE_DECEL } from '../src/config';
+import { bloomAdds, GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, referenceQuery, SHAFTS_ADDS, SKY_LIGHT_RENDER_TARGETS, type ReferenceViewName, type RenderMeasure } from './budgets';
 import { expectPlatformShadows } from './shadowProbe';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
@@ -24,6 +25,10 @@ import { expectFrozenFramesIdentical, expectWithinBudget, frameCounts, openView,
 // sun, about 20° beyond the right edge, still draws shafts into the sky at the window's right,
 // against `?shafts=0`, and none onto the carriage; and with the sun moved below the horizon the
 // shafts' two passes are not drawn at all.
+//
+// Then the grass and rice (#64) at Medium and High, standing at the first station: they draw
+// there, hold still while frozen, and sway in the wind as the ride's time runs (and nothing else
+// on that ground moves with it).
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -33,6 +38,9 @@ for (const preset of PRESETS_ABOVE_LOW) {
   test.describe(`?quality=${preset}`, () => {
     for (const view of VIEW_NAMES) {
       test(`at the ${view} view: draws without errors, within its render budget, frozen frames identical`, async ({ page }) => {
+        // Ultra's grass (#64, up to 1.45 M triangles) is vertex-shaded on the CPU by SwiftShader:
+        // its views take 35–60 s on CI, so they get twice the default 60 s.
+        if (preset === 'ultra') test.setTimeout(120_000);
         const problems = watchProblems(page);
         await openView(page, view, preset);
         expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({
@@ -322,4 +330,52 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
     expect(await frame()).toEqual(up);
     expect(problems).toEqual([]);
   });
+});
+
+test.describe('grass and rice (#64), on Medium and up', () => {
+  // Standing at the first station (the station view): the train is at rest, so in the wind only
+  // the grass behind the platform's railing moves. Points over that grass, clear of the posts.
+  const GRASS = grid(0.04, 0.3, 0.49, 0.6, 12, 6);
+  const changed = (a: Pixel[], b: Pixel[]): number => a.filter((p, k) => p.some((v, c) => Math.abs(v - b[k]![c]!) > 2)).length;
+  // 100 m before the braking point at cruise; about 34 s later the train stands at the stop.
+  const stop = REFERENCE_VIEWS.station.freeze;
+  const before = stop - CRUISE_SPEED ** 2 / (2 * STATION_BRAKE_DECEL) - 100;
+
+  for (const preset of ['medium', 'high'] as const) {
+    test(`at ${preset}: draws at the station, holds still while frozen, and sways in the wind as the ride’s time runs`, async ({ page }) => {
+      const problems = watchProblems(page);
+      await page.goto(`./?seed=${REFERENCE_SEED}&freeze=${before}&quality=${preset}`);
+      await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+      const arrival = await page.evaluate(() => window.__windowSeat!.simulate(36, 1 / 30).map((s) => s.state));
+      expect(arrival).toEqual(['RUNNING', 'BRAKING', 'STOPPED']);
+      const where = () => page.evaluate(() => [window.__windowSeat!.rideState, window.__windowSeat!.distance] as const);
+      const at = await where();
+      expect(at[0]).toBe('STOPPED');
+      expect(Math.abs(at[1] - stop)).toBeLessThan(1e-6);
+      const read = () => page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], GRASS);
+      const show = (visible: boolean) => page.evaluate((v) => window.__windowSeat!.setMeshesVisible('grass', v), visible);
+      // A fifth of a second of the ride's time (the wind runs on its dt), standing at the stop.
+      const wait = () => page.evaluate(() => void window.__windowSeat!.simulate(0.2, 1 / 30));
+
+      // Frozen: the same pixels frame after frame.
+      const shown = await read();
+      await waitFrames(page, 2);
+      expect(await read()).toEqual(shown);
+      // The grass is what is drawn there: hidden, most of the points change.
+      expect(await show(false)).toBeGreaterThan(0);
+      const bare = await read();
+      expect(changed(shown, bare), 'points the grass covers').toBeGreaterThan(GRASS.length / 3);
+      // With the grass hidden, the ride's time leaves those points as they were (nothing else
+      // there moves while the train stands)...
+      await wait();
+      expect(changed(await read(), bare), 'points that move without the grass').toBe(0);
+      // ...and with it shown, the wind moves them.
+      await show(true);
+      const still = await read();
+      await wait();
+      expect(changed(still, await read()), 'points the wind moves').toBeGreaterThanOrEqual(3);
+      expect(await where()).toEqual(at);
+      expect(problems).toEqual([]);
+    });
+  }
 });

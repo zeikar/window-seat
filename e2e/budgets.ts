@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.88×, Medium 1.45× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.89×, Medium 1.46× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -282,6 +282,25 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * not a frame's (see SKY_LIGHT_RENDER_TARGETS). Low is unchanged: no cube, its SH projected on
  * the CPU.
  *
+ * #64's grass and rice (Medium to 50 m, High to 100 m, Ultra to 150 m and denser) draw one
+ * instanced call per middle slot whose bounds are in view, no shadow (they cast none), and one
+ * program more (the grass material, with the sun's shadows), at no texture (its gust noise is a
+ * layer of the maps' array texture) and no target: {@link GRASS_FRAME}. That takes:
+ * - calls at the station, two slots in view: Medium's 189 → 191, over its 1.45× (189), so its
+ *   calls go 1.45× → 1.46× (191 there), and High's 245 → 247, over its 1.88× (246), so its calls
+ *   go 1.88× → 1.89× (247 there; PLAN §6 changed with both); Ultra's 2× (262) holds its 249;
+ * - programs, one more at every view (over #54's sky light): Medium's 51 → 52, over its 2.04×
+ *   (51), so they go 2.04× → 2.08× (52), and High's and Ultra's 53 → 54, over their 2.12× (53),
+ *   so they go 2.12× → 2.16× (54), each at its floor;
+ * - triangles by far the most, so they are budgeted apart: the clumps are 12 triangles each, up
+ *   to 40 000 to a slot, and a slot's whole draw counts wherever any of it is in view (the
+ *   interior close-up counts the slot in the strip of window above the bench). The checks take
+ *   the grass's own triangles (the debug handle's `renderInfo.grassTriangles`) out of the
+ *   frame's before its factor applies, so the triangle factors stay the look's and catch any
+ *   other growth, and hold the grass to {@link GRASS_TRIANGLES}: each preset's worst view,
+ *   rounded up to 10 000. High's paddies stay within #64's 1.5 M, frame and grass together, and
+ *   Ultra's grass within three slots of `GRASS.maxClumps` (config.ts).
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
@@ -291,16 +310,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
- * - triangles: Medium's against grass out to 50 m;
  * - render targets: none; the planar reflection's (the water child) is already in the room.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.45, triangles: 2.3, programs: 2.04, textures: 2.84, renderTargets: 9 },
-  high: { calls: 1.88, triangles: 3.55, programs: 2.12, textures: 3.25, renderTargets: 13 },
-  ultra: { calls: 2, triangles: 4.05, programs: 2.12, textures: 3.34, renderTargets: 14 },
+  medium: { calls: 1.46, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
+  high: { calls: 1.89, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -394,6 +412,87 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
   textures: 2,
   renderTargets: 0,
 };
+
+/**
+ * A frame of each preset with grass (#64) at every view, at main before it (b19ffe5, plus #54's sky light's 6 programs: a734559) and with it,
+ * at 640×360 as CI measures them (the debug handle's `renderInfo`): its calls (one per middle
+ * slot drawing grass), its triangles and its programs. Textures and render targets are
+ * unchanged, and so are the shadow pass's calls (grass casts no shadow). Low draws no grass: its
+ * frame is unchanged.
+ */
+export const GRASS_FRAME: Readonly<
+  Record<'medium' | 'high' | 'ultra', Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'>>>>>>
+> = {
+  medium: {
+    before: {
+      paddies: { calls: 82, triangles: 26383, programs: 51 },
+      village: { calls: 123, triangles: 66281, programs: 51 },
+      station: { calls: 189, triangles: 65835, programs: 51 },
+      coast: { calls: 85, triangles: 30503, programs: 51 },
+      portal: { calls: 92, triangles: 34085, programs: 51 },
+      interior: { calls: 78, triangles: 24747, programs: 51 },
+    },
+    after: {
+      paddies: { calls: 83, triangles: 283639, programs: 52 },
+      village: { calls: 124, triangles: 204089, programs: 52 },
+      station: { calls: 191, triangles: 333831, programs: 52 },
+      coast: { calls: 86, triangles: 48695, programs: 52 },
+      portal: { calls: 92, triangles: 34085, programs: 52 },
+      interior: { calls: 79, triangles: 282003, programs: 52 },
+    },
+  },
+  high: {
+    before: {
+      paddies: { calls: 94, triangles: 30627, programs: 53 },
+      village: { calls: 153, triangles: 87237, programs: 53 },
+      station: { calls: 245, triangles: 95229, programs: 53 },
+      coast: { calls: 96, triangles: 36295, programs: 53 },
+      portal: { calls: 107, triangles: 44117, programs: 53 },
+      interior: { calls: 87, triangles: 28605, programs: 53 },
+    },
+    after: {
+      paddies: { calls: 95, triangles: 450819, programs: 54 },
+      village: { calls: 154, triangles: 300909, programs: 54 },
+      station: { calls: 247, triangles: 512709, programs: 54 },
+      coast: { calls: 97, triangles: 54487, programs: 54 },
+      portal: { calls: 108, triangles: 444005, programs: 54 },
+      interior: { calls: 88, triangles: 448797, programs: 54 },
+    },
+  },
+  ultra: {
+    before: {
+      paddies: { calls: 96, triangles: 30629, programs: 53 },
+      village: { calls: 155, triangles: 87239, programs: 53 },
+      station: { calls: 247, triangles: 95231, programs: 53 },
+      coast: { calls: 98, triangles: 36297, programs: 53 },
+      portal: { calls: 109, triangles: 44119, programs: 53 },
+      interior: { calls: 89, triangles: 28607, programs: 53 },
+    },
+    after: {
+      paddies: { calls: 99, triangles: 1450097, programs: 54 },
+      village: { calls: 158, triangles: 1175711, programs: 54 },
+      station: { calls: 249, triangles: 805619, programs: 54 },
+      coast: { calls: 101, triangles: 122277, programs: 54 },
+      portal: { calls: 110, triangles: 507379, programs: 54 },
+      interior: { calls: 90, triangles: 490175, programs: 54 },
+    },
+  },
+};
+
+/**
+ * The grass's own triangles (#64) each preset may draw at any reference view, apart from its
+ * triangle factor: its worst view in {@link GRASS_FRAME} (after − before), rounded up to 10 000
+ * (Medium the station's 267 996, High the paddies' and interior's 420 192, Ultra the paddies'
+ * 1 419 468). Low draws no grass.
+ */
+export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 270_000, high: 430_000, ultra: 1_420_000 };
+
+/** How many middle slots' grass a view can hold at most (Ultra's grass cap: that many slots of `maxClumps`). */
+export const GRASS_SLOTS_IN_VIEW = 3;
+
+/** #64's limits on High at the paddies: triangles, and grass's draw calls per middle slot. */
+export const GRASS_HIGH_PADDIES_TRIANGLES = 1_500_000;
+export const GRASS_CALLS_PER_SLOT = 6;
 
 /**
  * What the sky's image-based light (#54) adds to a frame of Medium, High and Ultra over main

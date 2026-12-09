@@ -107,6 +107,8 @@ export interface BakedMaps {
   readonly layers: Readonly<Record<LayerTile, TileMaps>>;
   /** The kawara atlas's maps, its bands laid out as KAWARA_BANDS lays out its colours. */
   readonly kawara: TileMaps;
+  /** The wind's gust noise (#64; {@link bakeGust}), the square tiles' texture's last layer. */
+  readonly gust: Raster;
 }
 
 /** The surface a square tile's maps are (materials.ts, SURFACE_MAPS: the one row naming it). */
@@ -427,6 +429,36 @@ function bakeKawara(painted: Raster, seed: number): TileMaps {
   return mapsFromHeight(field, width, rows, bands, relief, rowSurface, (y) => SURFACES[rowSurface(y)].normalStrength, noise);
 }
 
+/**
+ * The wind's gust noise (#64; render/vegetation/wind.ts): tiling value noise, R the gusts'
+ * strength and G a second, independent field for their sideways wander, each stretched to the
+ * full 0–1 over the tile, so a gust's peak reaches 1 and its lull 0. A few large cells, so a
+ * gust is a patch of field metres across that the wind carries over the grass. Baked with the
+ * maps (the first time a preset draws them, never on Low), as one more layer of their array
+ * texture, so the grass takes no texture of its own.
+ */
+export function bakeGust(seed: number): Raster {
+  const size = MAP_TILE_SIZE;
+  const rng = createRandom(seed);
+  const raster = createRasterOf(size, size);
+  const fields = [fbm(size, size, 4, 4, 3, rng), fbm(size, size, 3, 3, 2, rng)];
+  fields.forEach((field, channel) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const v of field) {
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    const k = hi > lo ? 1 / (hi - lo) : 0;
+    for (let i = 0; i < field.length; i++) raster.data[i * 4 + channel] = toByte((field[i]! - lo) * k);
+  });
+  for (let i = 0; i < size * size; i++) {
+    raster.data[i * 4 + 2] = 0;
+    raster.data[i * 4 + 3] = 255;
+  }
+  return raster;
+}
+
 /** Salts of each tile's seed, so the tiles' noise is independent. */
 const TILE_SALT: Readonly<Record<MapTile, number>> = {
   grass: 301,
@@ -437,6 +469,8 @@ const TILE_SALT: Readonly<Record<MapTile, number>> = {
   asphalt: 306,
   kawara: 307,
 };
+/** The gust noise's salt. */
+const GUST_SALT = 308;
 
 /** Bake every tile's maps from the painted images. Pure: the same images and seed bake the same bytes. */
 export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
@@ -452,7 +486,7 @@ export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
     LayerTile,
     TileMaps
   >;
-  return { layers, kawara: bakeKawara(images.kawara, seed + TILE_SALT.kawara) };
+  return { layers, kawara: bakeKawara(images.kawara, seed + TILE_SALT.kawara), gust: bakeGust(seed + GUST_SALT) };
 }
 
 // The GPU side: array textures, a tile's normal map in one layer and its ORM map in the next,
@@ -468,8 +502,11 @@ export interface SurfaceMaps {
   readonly projectM: number;
 }
 
+/** The square tiles' texture's layer holding the wind's gust noise (after every tile's two). */
+export const GUST_LAYER = 2 * MAP_LAYERS.length;
+
 export interface MapTextures {
-  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer. */
+  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer, then the gust noise ({@link GUST_LAYER}). */
   readonly layers: DataArrayTexture;
   /** The kawara atlas: its normal, then its ORM layer. */
   readonly kawara: DataArrayTexture;
@@ -499,7 +536,7 @@ function arrayTexture(width: number, height: number, depth: number, wrapV: boole
  */
 export function createMapTextures(images: BakedImages): MapTextures {
   return {
-    layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, 2 * MAP_LAYERS.length, true),
+    layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, GUST_LAYER + 1, true),
     // The atlas repeats across, and is clamped down so no band wraps into another.
     kawara: arrayTexture(images.kawara.width * UPSCALE, images.kawara.height * UPSCALE, 2, false),
   };
@@ -529,7 +566,7 @@ function fillLayers(texture: DataArrayTexture, rasters: readonly Raster[]): void
 export function fillMapTextures(textures: MapTextures, maps: BakedMaps): void {
   fillLayers(
     textures.layers,
-    MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]),
+    [...MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]), maps.gust],
   );
   fillLayers(textures.kawara, [maps.kawara.normal, maps.kawara.orm]);
 }
