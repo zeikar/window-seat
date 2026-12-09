@@ -15,6 +15,8 @@ import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
+import type { World, WorldStats } from './render/World';
+import type { Ride } from './sim/Ride';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
 
 type Pixel = [number, number, number, number];
@@ -50,6 +52,32 @@ export interface DebugHandle {
    * one on its shadow side (and a corner of the background), as linear bytes.
    */
   probeToon(): { lit: Pixel; shadow: Pixel; background: Pixel };
+  /** The line's seed. */
+  readonly seed: number;
+  /** The train's distance along the line (m). */
+  readonly distance: number;
+  /** Chunks built, built now and pooled, per band. */
+  readonly world: WorldStats;
+  /** The renderer's live GPU resources. */
+  readonly memory: { geometries: number; textures: number; programs: number };
+  /**
+   * Move the train `metres` further along the line in steps of `step` metres, streaming and
+   * drawing at each step, as a fast ride would.
+   */
+  fastForward(metres: number, step?: number): void;
+  /** Show or hide the streamed world (to look at the sky alone). */
+  setWorldVisible(visible: boolean): void;
+  /**
+   * Draw a frame now and read it back as `cols` × `rows` block averages of sRGB bytes,
+   * `[r, g, b, …]` row by row from the top left.
+   */
+  sampleGrid(cols: number, rows: number): number[];
+}
+
+/** The ride and world a debug handle reports on. */
+export interface DebugWorld {
+  readonly world: World;
+  readonly ride: Ride;
 }
 
 export const DEBUG_HANDLE_KEY = '__windowSeat';
@@ -60,7 +88,13 @@ declare global {
   }
 }
 
-export function installDebugHandle(engine: Engine, sky: Sky, look: Look, textures: BakedTextures): void {
+export function installDebugHandle(
+  engine: Engine,
+  sky: Sky,
+  look: Look,
+  textures: BakedTextures,
+  { world, ride }: DebugWorld,
+): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -94,6 +128,59 @@ export function installDebugHandle(engine: Engine, sky: Sky, look: Look, texture
     },
     probeToon() {
       return probeToon(engine, look, textures);
+    },
+    seed: world.seed,
+    get distance() {
+      return ride.distance;
+    },
+    get world() {
+      return world.stats;
+    },
+    get memory() {
+      const { memory, programs } = engine.renderer.info;
+      return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
+    },
+    fastForward(metres: number, step = 50) {
+      const { renderer, scene, camera } = engine;
+      for (let moved = 0; moved < metres; moved += step) {
+        ride.distance += Math.min(step, metres - moved);
+        world.update(ride.distance);
+        renderer.render(scene, camera);
+      }
+    },
+    setWorldVisible(visible: boolean) {
+      world.object.visible = visible;
+    },
+    sampleGrid(cols: number, rows: number): number[] {
+      const { renderer, scene, camera } = engine;
+      renderer.render(scene, camera);
+      const gl = renderer.getContext();
+      const w = gl.drawingBufferWidth;
+      const h = gl.drawingBufferHeight;
+      const data = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      const out: number[] = [];
+      for (let r = 0; r < rows; r++) {
+        // Rows are read bottom first; report them top first.
+        const y0 = Math.floor(((rows - 1 - r) * h) / rows);
+        const y1 = Math.floor(((rows - r) * h) / rows);
+        for (let c = 0; c < cols; c++) {
+          const x0 = Math.floor((c * w) / cols);
+          const x1 = Math.floor(((c + 1) * w) / cols);
+          const sum = [0, 0, 0];
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * w + x) * 4;
+              sum[0] = (sum[0] ?? 0) + (data[i] ?? 0);
+              sum[1] = (sum[1] ?? 0) + (data[i + 1] ?? 0);
+              sum[2] = (sum[2] ?? 0) + (data[i + 2] ?? 0);
+            }
+          }
+          const n = Math.max((x1 - x0) * (y1 - y0), 1);
+          out.push((sum[0] ?? 0) / n, (sum[1] ?? 0) / n, (sum[2] ?? 0) / n);
+        }
+      }
+      return out;
     },
     readPixel(x: number, y: number): Pixel {
       const { renderer, scene, camera } = engine;

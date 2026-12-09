@@ -120,7 +120,7 @@ export const EMBANKMENT_SAMPLE_STEP = 10;
 /** Utility poles: nominal spacing, ± jitter (< half the spacing), placement and size (m). */
 export const POLE_SPACING = 40;
 export const POLE_SPACING_JITTER = 6;
-export const POLE_LATERAL = 7;
+export const POLE_LATERAL = 12;
 export const POLE_HEIGHT = 8;
 export const POLE_RADIUS = 0.15;
 /** Heights of the wire attachment points on every pole (m), top wire first. */
@@ -152,7 +152,55 @@ export const RIDGE_LAYERS: readonly {
   readonly minHeight: number;
   readonly maxHeight: number;
 }[] = [
+  // A tree line at the foot of the hills: low, bumpy and dark, hiding the far plain.
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 13 },
   { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
 ];
+
+// Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
+//
+// The builder lays the world out in camera space with `x` along the line (the train runs
+// towards +x), `y` up (height above the ground datum) and `z = -lateral`, so the view side
+// is -z.
+
+/** Height of the camera's eye above the ground datum (m): rails 1.2 m, carriage floor 1.1 m above them, eye 1.4 m above that. The world is drawn this far below the origin. */
+export const EYE_HEIGHT_M = 3.7;
+/**
+ * Tangent of the widest horizontal half field of view the streaming windows cover: about
+ * 60°, a 3.7:1 view at the 50° vertical FOV, with room for camera sway.
+ */
+export const VIEW_HALF_WIDTH_TAN = 1.75;
+/** Lateral reach (m) of each band's content: the near grass, the paddies, the far plain. */
+export const NEAR_GROUND_OUTER = MIDDLE_BAND_MIN;
+export const FAR_PLAIN_OUTER = 2450;
+/** A far chunk spans this many generated chunks, so a few far chunks cover the far band's view. */
+export const FAR_CHUNK_SPAN = 8;
+/** Build ahead of the view (m), per band, spread across frames. */
+export const NEAR_BUILD_AHEAD_M = 200;
+export const MIDDLE_BUILD_AHEAD_M = 200;
+export const FAR_BUILD_AHEAD_M = 1600;
+/** Keep a chunk this far behind the view (m) before recycling it, so it never pops at the edge. */
+export const KEEP_BEHIND_M = 40;
+/** Chunk builds per band per frame beyond those the view needs at once. */
+export const CHUNK_BUILDS_PER_FRAME = 1;
+/** Least share of utility poles kept when thinned (reduced motion); 1 keeps every pole. */
+export const POLE_DENSITY_MIN = 0.25;
+/** Wire half-thickness (m) and segments per span. */
+export const WIRE_RADIUS = 0.009;
+export const WIRE_SEGMENTS = 20;
+/** Fence rails: heights above the ground (m) and cross-section (m). */
+export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.45, 0.9];
+export const FENCE_RAIL_SIZE = 0.05;
+/** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
+export const GROUND_TILE_M = 4;
+export const FIELD_TILE_M = 10;
+/** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
+export const FAR_PLAIN_TILE_M = 40;
+/** Width of the grass levees round every paddy and field (m). */
+export const LEVEE_WIDTH_M = 0.45;
+/** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
+export const RIDGE_FOOT_M = 5;
+/** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */
+export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];

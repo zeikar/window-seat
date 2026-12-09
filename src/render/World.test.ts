@@ -1,0 +1,283 @@
+import { BufferAttribute, BufferGeometry, Group, Material, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  CAMERA_FAR_M,
+  CAMERA_FOV_DEG,
+  CAMERA_NEAR_M,
+  CRUISE_SPEED,
+  EYE_HEIGHT_M,
+  FENCE_RAIL_HEIGHTS,
+  RIDGE_LAYERS,
+  WIRE_ATTACH_HEIGHTS,
+} from '../config';
+import { ACTIVE_PALETTE } from '../palette';
+import { generateChunk, ridgeHeight } from '../world/generate';
+import { getBakedTextures } from './bake';
+import {
+  FAR_CHUNK_LENGTH,
+  MAX_FENCE_POSTS,
+  MAX_FENCE_RAILS,
+  MAX_GROUND_STRIPS,
+  MAX_POLES,
+  MAX_WIRE_SPANS,
+  type FarSlot,
+  type NearSlot,
+} from './ChunkBuilder';
+import { Sky } from './Sky';
+import { createLook } from './toon';
+import { createWorld, World } from './World';
+
+const look = createLook(ACTIVE_PALETTE);
+const textures = getBakedTextures();
+
+function makeWorld(seed: number, poleDensity?: number): World {
+  const world = new World(look, textures, { seed, ...(poleDensity === undefined ? {} : { poleDensity }) });
+  world.object.position.y = -EYE_HEIGHT_M;
+  return world;
+}
+
+/** Every array the world would hand the GPU for the chunks shown now, keyed by band and chunk. */
+function snapshot(world: World): Record<string, number[][]> {
+  world.object.updateMatrixWorld(true);
+  const out: Record<string, number[][]> = {};
+  const bands = { near: world.near, middle: world.middle, far: world.far } as const;
+  for (const [band, streamer] of Object.entries(bands)) {
+    streamer.slots.forEach((slot, i) => {
+      if (!slot.group.visible) return;
+      const arrays: number[][] = [];
+      slot.group.traverse((o) => {
+        if (!o.visible || !(o instanceof Mesh)) return;
+        arrays.push(o.matrixWorld.elements.slice());
+        const g = o.geometry as BufferGeometry;
+        if ('instanceMatrix' in o) {
+          const count = (o as unknown as { count: number }).count;
+          arrays.push(Array.from((o as unknown as { instanceMatrix: BufferAttribute }).instanceMatrix.array.slice(0, count * 16)));
+        } else if (g.drawRange.count !== Number.POSITIVE_INFINITY) {
+          arrays.push(Array.from((g.getAttribute('position') as BufferAttribute).array));
+        }
+      });
+      out[`${band} ${streamer.indexAt(i)}`] = arrays;
+    });
+  }
+  return out;
+}
+
+const visibleNear = (world: World): NearSlot[] => world.near.slots.filter((s) => s.group.visible);
+const visibleFar = (world: World): FarSlot[] => world.far.slots.filter((s) => s.group.visible);
+
+describe('World', () => {
+  it('builds the same meshes for the same seed and distance, and different ones for another seed', () => {
+    const a = makeWorld(1234);
+    const b = makeWorld(1234);
+    const c = makeWorld(4321);
+    a.prime(5000.25);
+    b.update(2000);
+    b.prime(5000.25);
+    c.prime(5000.25);
+    expect(snapshot(b)).toEqual(snapshot(a));
+    expect(snapshot(c)).not.toEqual(snapshot(a));
+  });
+
+  it('keeps every chunk description within the slot capacities', () => {
+    for (const seed of [0, 1, 7, 42, 12345, 0xffffffff]) {
+      for (let index = -40; index < 160; index++) {
+        const chunk = generateChunk(seed, index);
+        expect(chunk.near.poles.length).toBeLessThanOrEqual(MAX_POLES);
+        expect(chunk.near.wireSpans.length).toBeLessThanOrEqual(MAX_WIRE_SPANS);
+        expect(chunk.near.fencePosts.length).toBeLessThanOrEqual(MAX_FENCE_POSTS);
+        expect(chunk.near.fencePosts.filter((p) => p.railToNext).length * FENCE_RAIL_HEIGHTS.length).toBeLessThanOrEqual(
+          MAX_FENCE_RAILS,
+        );
+        expect(chunk.middle.groundStrips.length).toBeLessThanOrEqual(MAX_GROUND_STRIPS);
+      }
+    }
+  });
+
+  it('builds every pole, wire span, fence post and ground strip of a chunk', () => {
+    const world = makeWorld(77);
+    world.prime(0);
+    for (const [i, slot] of world.near.slots.entries()) {
+      const index = world.near.indexAt(i);
+      if (Number.isNaN(index)) continue;
+      const chunk = generateChunk(77, index);
+      expect(slot.poles.count).toBe(chunk.near.poles.length);
+      expect(slot.posts.count).toBe(chunk.near.fencePosts.length);
+      expect(slot.wires.geometry.drawRange.count / 6 / 20).toBe(chunk.near.wireSpans.length);
+      // Poles stand where the description puts them, chunk-local.
+      const m = new Matrix4();
+      chunk.near.poles.forEach((pole, p) => {
+        slot.poles.getMatrixAt(p, m);
+        const at = new Vector3().setFromMatrixPosition(m);
+        expect(at.x).toBe(Math.fround(pole.x));
+        expect(at.z).toBe(-pole.lateral);
+      });
+    }
+    for (const [i, slot] of world.middle.slots.entries()) {
+      const index = world.middle.indexAt(i);
+      if (Number.isNaN(index)) continue;
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(generateChunk(77, index).middle.groundStrips.length);
+    }
+  });
+
+  it('builds far ridges straight from the chunk descriptions, joined across far chunks', () => {
+    const seed = 2024;
+    const world = makeWorld(seed);
+    world.prime(10_000);
+    for (const [i, slot] of world.far.slots.entries()) {
+      const f = world.far.indexAt(i);
+      if (Number.isNaN(f)) continue;
+      const pos = (slot.ridges.geometry.getAttribute('position') as BufferAttribute).array;
+      const layer = (slot.ridges.geometry.getAttribute('aLayer') as BufferAttribute).array;
+      let checked = 0;
+      for (let v = 1; v < layer.length; v += 2) {
+        const spec = RIDGE_LAYERS[layer[v] ?? 0];
+        const x = pos[v * 3] ?? 0;
+        expect(pos[v * 3 + 2]).toBe(-(spec?.depth ?? 0));
+        expect(pos[v * 3 + 1]).toBeCloseTo(ridgeHeight(seed, layer[v] ?? 0, f * FAR_CHUNK_LENGTH + x), 4);
+        checked++;
+      }
+      // Both ends of every layer: far chunk f ends exactly where f + 1 starts.
+      expect(checked).toBe(RIDGE_LAYERS.reduce((n, l) => n + FAR_CHUNK_LENGTH / l.step + 1, 0));
+    }
+  });
+
+  it('hands the GPU only camera-relative positions, however far along the line', () => {
+    const world = makeWorld(99);
+    for (const d of [1e9 + 0.5, 3e11 + 0.125]) {
+      world.prime(d);
+      for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) {
+        if (!slot.group.visible) continue;
+        expect(Math.abs(slot.group.position.x)).toBeLessThan(10_000);
+      }
+      world.object.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
+        for (const value of array) expect(Math.abs(value)).toBeLessThan(FAR_CHUNK_LENGTH + 3000);
+      });
+    }
+  });
+
+  it('recycles its slots: chunk churn over many kilometres adds no geometry, material or mesh', () => {
+    const world = makeWorld(5);
+    world.prime(0);
+    const collect = () => {
+      const geometries = new Set<BufferGeometry>();
+      const materials = new Set<Material>();
+      let meshes = 0;
+      world.object.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        meshes++;
+        geometries.add(o.geometry);
+        materials.add(o.material as Material);
+      });
+      return { geometries, materials, meshes };
+    };
+    const before = collect();
+    for (let d = 0; d < 12_000; d += 7) world.update(d);
+    const after = collect();
+    expect(after.meshes).toBe(before.meshes);
+    expect([...after.geometries]).toEqual([...before.geometries]);
+    expect([...after.materials]).toEqual([...before.materials]);
+    expect(world.stats.builds.near).toBeGreaterThan(50);
+    expect(world.stats.active.near).toBeLessThanOrEqual(world.stats.slots.near);
+  });
+
+  it('thins near poles deterministically without changing the chunk descriptions', () => {
+    const full = makeWorld(8);
+    const thinned = makeWorld(8, 0.5);
+    full.prime(3000);
+    thinned.prime(3000);
+    const poles = (w: World) => visibleNear(w).reduce((n, s) => n + s.poles.count, 0);
+    const wires = (w: World) => visibleNear(w).reduce((n, s) => n + s.wires.geometry.drawRange.count, 0);
+    expect(poles(thinned)).toBeGreaterThan(0);
+    expect(poles(thinned)).toBeLessThan(poles(full));
+    expect(poles(thinned)).toBeGreaterThanOrEqual(Math.floor(poles(full) / 2) - 1);
+    expect(wires(thinned)).toBe((poles(thinned) * WIRE_ATTACH_HEIGHTS.length * wires(full)) / (poles(full) * 3));
+    // Changing it at runtime rebuilds the near chunks in place, matching a world built that way.
+    full.setPoleDensity(0.5);
+    expect(full.poleDensity).toBe(0.5);
+    expect(snapshot(full)).toEqual(snapshot(thinned));
+    full.setPoleDensity(1);
+    expect(poles(full)).toBeGreaterThan(poles(thinned));
+    // The fence, ground and far bands are untouched by thinning.
+    expect(visibleFar(full).length).toBe(visibleFar(thinned).length);
+  });
+
+  it('moves near > middle > far > clouds across the screen as the train runs', () => {
+    const world = makeWorld(31);
+    const sky = new Sky(look, textures);
+    const root = new Group();
+    root.add(world.object, sky.object);
+    const camera = new PerspectiveCamera(CAMERA_FOV_DEG, 16 / 9, CAMERA_NEAR_M, CAMERA_FAR_M);
+    camera.updateMatrixWorld();
+
+    // A tracked point per band, read back from the built meshes in world space.
+    const pole = (): Vector3 => {
+      const slot = world.near.slots.find((s) => s.group.visible && s.poles.count > 0) as NearSlot;
+      const m = new Matrix4();
+      slot.poles.getMatrixAt(0, m);
+      return new Vector3().setFromMatrixPosition(m).applyMatrix4(slot.group.matrixWorld);
+    };
+    const vertex = (mesh: Mesh, v: number): Vector3 =>
+      new Vector3().fromBufferAttribute(mesh.geometry.getAttribute('position') as BufferAttribute, v).applyMatrix4(mesh.matrixWorld);
+    const middleSlot = () => world.middle.slots.find((s) => s.group.visible && s.ground.geometry.drawRange.count > 0);
+    const farSlot = () => world.far.slots.find((s) => s.group.visible);
+    const ridgeTop = (layer: number): Vector3 => {
+      const slot = farSlot();
+      const layers = slot?.ridges.geometry.getAttribute('aLayer') as BufferAttribute;
+      let v = 1;
+      while (layers.getX(v) !== layer) v += 2;
+      return vertex(slot?.ridges as Mesh, v);
+    };
+
+    const d0 = 2500;
+    world.prime(d0);
+    sky.update(0, camera);
+    root.updateMatrixWorld(true);
+    const near0 = pole();
+    const tracked = { middle: middleSlot(), far: farSlot() };
+    const middle0 = vertex(tracked.middle?.ground as Mesh, 0);
+    const ridges0 = RIDGE_LAYERS.map((_, l) => ridgeTop(l));
+    const cloud0 = sky.clouds[0]?.getWorldPosition(new Vector3()) as Vector3;
+
+    // One frame at cruise speed.
+    const dt = 1 / 60;
+    const step = CRUISE_SPEED * dt;
+    world.update(d0 + step);
+    sky.update(dt, camera);
+    root.updateMatrixWorld(true);
+    const near1 = pole();
+    const middle1 = vertex(tracked.middle?.ground as Mesh, 0);
+    const ridges1 = RIDGE_LAYERS.map((_, l) => ridgeTop(l));
+    const cloud1 = sky.clouds[0]?.getWorldPosition(new Vector3()) as Vector3;
+
+    // Apparent speed: how far a point moves across the screen (NDC x) in that frame.
+    const speed = (a: Vector3, b: Vector3): number => Math.abs(b.clone().project(camera).x - a.clone().project(camera).x);
+    const near = speed(near0, near1);
+    const mid = speed(middle0, middle1);
+    const far = ridges0.map((r, l) => speed(r, ridges1[l] as Vector3));
+    const clouds = speed(cloud0, cloud1);
+
+    expect(near).toBeGreaterThan(mid);
+    for (const f of far) expect(mid).toBeGreaterThan(f);
+    // Nearer ridge layers slide faster than those behind them.
+    for (let l = 1; l < far.length; l++) expect(far[l - 1]).toBeGreaterThan(far[l] as number);
+    expect(Math.min(...far)).toBeGreaterThan(clouds);
+    // Parallax: each moves as the inverse of its lateral distance.
+    expect(near / (far[0] as number)).toBeGreaterThan(10);
+  });
+
+  it('adds itself to a parent with createWorld, and disposes cleanly', () => {
+    const parent = new Group();
+    const world = createWorld(parent, look, textures, 3);
+    expect(world.object.parent).toBe(parent);
+    expect(world.seed).toBe(3);
+    world.dispose();
+    expect(world.object.parent).toBeNull();
+  });
+
+  it('rejects an invalid seed', () => {
+    expect(() => makeWorld(-1)).toThrow(RangeError);
+    expect(() => makeWorld(1.5)).toThrow(RangeError);
+  });
+});
