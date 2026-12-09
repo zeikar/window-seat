@@ -3,7 +3,7 @@ import { FIELD_TILE_M, SURF_WIDTH_M } from '../config';
 import { ALBEDO, WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
-import { SKY_COLOR_GLSL } from './worldMaterials';
+import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The ground by the water, and the water: one material for a river valley's meadow, its gravel
 // banks and its river, and for the coast's beach and sea. Water mirrors the painted sky as the
@@ -151,7 +151,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
   return new ShaderMaterial({
     name: 'waterside',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       uWater: { value: textures.paddyWater },
       uSand: { value: textures.sand },
       uGrass: { value: textures.grass },

@@ -2,6 +2,7 @@ import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE } from './palette';
+import { Atmosphere, atmosphereParam } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
@@ -25,8 +26,14 @@ import { nextStop } from './world/line';
 const container = document.getElementById('app');
 if (!container) throw new Error('#app container missing');
 
-// The look and the baked textures are made once, here, and shared by every material.
+const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
+
+// The look and the baked textures are made once, here, and shared by every material. The
+// physical sky (#52) puts its uniforms into the look first, so the dome and every reflection of
+// the sky share them; its tables are drawn once the renderer exists. `?atmosphere=cpu` (e2e and
+// dev builds) forces the CPU fallback.
 const look = createLook(ACTIVE_PALETTE);
+const atmosphere = new Atmosphere(look, { backend: (testable ? atmosphereParam(window.location.search) : null) ?? undefined });
 const textures = getBakedTextures();
 const sky = new Sky(look, textures);
 
@@ -34,7 +41,6 @@ const sky = new Sky(look, textures);
 const seed = resolveSeed(window.location, window.history);
 // `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
 // engine frozen (dt = 0 for everything), so every frame is the same.
-const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 const frozen = testable ? freezeDistance(window.location.search) : null;
 
 // Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
@@ -84,6 +90,8 @@ const engine = new Engine({
     tunnels.update(engine.ride.distance);
   },
 });
+// The atmosphere's tables: drawn now, and again only when the palette or the sun changes.
+atmosphere.attach(engine.renderer);
 const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
@@ -146,7 +154,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere);
 }
 
 function formatStats(stats: FrameTimeStats): string {
