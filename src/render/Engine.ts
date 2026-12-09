@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { PerspectiveCamera, Scene, WebGLRenderer, type Texture } from 'three';
 import {
   CAMERA_FAR_M,
   CAMERA_FOV_DEG,
@@ -9,12 +9,17 @@ import {
   FRAME_RESYNC_MS,
   GPU_TIMER_QUERY_POOL,
   GPU_TIMER_WINDOW,
+  HDR_MSAA_SAMPLES,
   MAX_DT_S,
+  RENDER_PATH,
+  TONE_MAPPING,
 } from '../config';
 import { CLEAR_COLOR } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
+import { PostChain, type RenderPath } from './post/PostChain';
+import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 
 /**
  * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
@@ -41,6 +46,19 @@ export interface EngineOptions {
    * ride and everything driven by dt hold still and every frame is the same.
    */
   readonly frozen?: boolean;
+  /**
+   * How frames reach the screen (see {@link RenderPath}); default RENDER_PATH. Without
+   * `EXT_color_buffer_float` (no half-float targets) the engine falls back to `direct`.
+   */
+  readonly renderPath?: RenderPath;
+  /** MSAA samples of the HDR target; default HDR_MSAA_SAMPLES. */
+  readonly samples?: number;
+  /** Exposure before tone mapping (the palette's); default 1. */
+  readonly exposure?: number;
+  /** The tone-mapping operator; default TONE_MAPPING. */
+  readonly toneMapping?: ToneMappingName;
+  /** The baked screen-space dither the final pass adds; required by the `hdr` path. */
+  readonly dither?: Texture;
 }
 
 /**
@@ -60,6 +78,10 @@ export class Engine {
    * with the loop.
    */
   readonly ride: Ride;
+  /** The path frames take to the screen: as asked, or `direct` where `hdr` is unsupported. */
+  readonly renderPath: RenderPath;
+  /** The HDR target and the final pass, on the `hdr` path; null on `direct`. */
+  readonly post: PostChain | null;
 
   private readonly clock = new FrameClock({
     fpsCap: FPS_CAP,
@@ -83,13 +105,29 @@ export class Engine {
     this.swayAmount = clampSway(options.sway ?? 1);
     this.isFrozen = options.frozen ?? false;
 
-    this.renderer = new WebGLRenderer({ antialias: true });
+    // The HDR path antialiases in its own target, so its canvas needs no MSAA (or depth: only
+    // the final pass's triangle is drawn to it). Half-float colour targets need
+    // EXT_color_buffer_float; without it, start again on the direct path.
+    const { renderer, path } = openRenderer(options.dither ? (options.renderPath ?? RENDER_PATH) : 'direct', createRenderer);
+    this.renderer = renderer;
+    this.renderPath = path;
     this.renderer.setClearColor(CLEAR_COLOR);
+    this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
+    this.renderer.toneMappingExposure = options.exposure ?? 1;
+    // renderer.info counts a whole frame (the scene and every pass): reset by renderFrame.
+    this.renderer.info.autoReset = false;
     options.container.appendChild(this.renderer.domElement);
     this.webgl2 = this.renderer.getContext() instanceof WebGL2RenderingContext;
 
     this.camera = new PerspectiveCamera(CAMERA_FOV_DEG, 1, CAMERA_NEAR_M, CAMERA_FAR_M);
     this.resize();
+    this.post =
+      this.renderPath === 'hdr' && options.dither
+        ? new PostChain(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight, this.renderer.getPixelRatio(), {
+            samples: options.samples ?? HDR_MSAA_SAMPLES,
+            dither: options.dither,
+          })
+        : null;
 
     this.timer = options.measure
       ? new GpuTimer(this.renderer.getContext(), {
@@ -193,6 +231,28 @@ export class Engine {
     if (this.started && this.rafId === 0) this.draw(0);
   }
 
+  /**
+   * Draw the scene to the screen as it stands, without advancing anything: through the HDR
+   * target and the final pass, or straight to the canvas. The frame loop draws with it, and so
+   * does anything that reads the screen back (the e2e debug handle), so a read shows exactly
+   * what the screen does. Allocates nothing.
+   */
+  renderFrame(): void {
+    this.renderer.info.reset();
+    if (this.post) this.post.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Compile every material in the scene for the path's target (on `hdr`, the HDR target:
+   * linear output, no tone mapping), and the final pass, so programs are steady from the
+   * first frame on.
+   */
+  compile(): void {
+    if (this.post) this.post.compile();
+    else this.renderer.compile(this.scene, this.camera);
+  }
+
   /** Frames drawn since construction. */
   get frames(): number {
     return this.frameCount;
@@ -206,16 +266,23 @@ export class Engine {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.started = false;
     this.timer?.dispose();
+    this.post?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 
-  /** Match the viewport: drawing-buffer size, pixel ratio and camera aspect. */
+  /**
+   * Match the viewport: drawing-buffer size, pixel ratio, camera aspect and the HDR targets
+   * (resized in place, so their memory is reallocated only here).
+   */
   private resize(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, DPR_CAP));
+    const pixelRatio = Math.min(window.devicePixelRatio, DPR_CAP);
+    this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
+    // Undefined while the constructor sizes the canvas, before the chain exists.
+    this.post?.setSize(width, height, pixelRatio);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -258,7 +325,7 @@ export class Engine {
     this.timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.timer?.end();
     this.frameCount++;
   }
@@ -284,6 +351,35 @@ export class Engine {
   private readonly onVisibilityChange = (): void => {
     this.sync();
   };
+}
+
+/** The parts of a renderer {@link openRenderer} uses. */
+export interface FallbackRenderer {
+  readonly extensions: { has(name: string): boolean };
+  dispose(): void;
+  forceContextLoss(): void;
+}
+
+/**
+ * A renderer for the path asked for, and the path it can draw. `hdr` needs half-float colour
+ * targets (`EXT_color_buffer_float`): without them the first renderer is let go and one made
+ * for `direct` takes its place, so the path always matches how its canvas was set up.
+ */
+export function openRenderer<R extends FallbackRenderer>(
+  asked: RenderPath,
+  create: (path: RenderPath) => R,
+): { renderer: R; path: RenderPath } {
+  const first = create(asked);
+  if (asked !== 'hdr' || first.extensions.has('EXT_color_buffer_float')) return { renderer: first, path: asked };
+  first.dispose();
+  first.forceContextLoss();
+  return { renderer: create('direct'), path: 'direct' };
+}
+
+/** A renderer for a path: canvas MSAA and depth on `direct` only (`hdr` has its own). */
+function createRenderer(path: RenderPath): WebGLRenderer {
+  const direct = path === 'direct';
+  return new WebGLRenderer({ antialias: direct, depth: direct });
 }
 
 function clampSway(amount: number): number {

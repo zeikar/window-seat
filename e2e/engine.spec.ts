@@ -151,3 +151,72 @@ test('the GPU timer overlay is absent without ?gpu', async ({ page }) => {
   await expect(page.locator('#gpu-timer')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test.describe('the render paths (#46)', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  const pipelineErrors = (page: Page): string[] => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    // Three.js reports shader compile and link failures on the console.
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' || /shader|program info log/i.test(msg.text())) errors.push(msg.text());
+    });
+    return errors;
+  };
+
+  test('the HDR path draws through the final pass, and resizing reallocates its targets without a leak', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors = pipelineErrors(page);
+    await page.goto('./?seed=7&freeze=500&pipeline=hdr');
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+    // SwiftShader has half-float colour targets, so the path is not the fallback.
+    expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', samples: 4 });
+
+    const counts = () =>
+      page.evaluate(() => {
+        const h = window.__windowSeat!;
+        h.readPixel(0.5, 0.5);
+        return h.renderInfo;
+      });
+    const before = await counts();
+    // The whole frame: the scene and the final pass's one triangle.
+    expect(before.calls).toBeGreaterThan(10);
+
+    for (const size of [
+      { width: 900, height: 500 },
+      { width: 480, height: 820 },
+      { width: 1280, height: 720 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect.poll(() => page.evaluate(() => window.__windowSeat!.width)).toBe(size.width);
+      // A frame at each size, so its targets are made.
+      await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
+    }
+    // Back at the first size: the same frame, the same resources, nothing left behind.
+    expect(await counts()).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
+  test('both paths and every tone-mapping operator compile and draw', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors = pipelineErrors(page);
+    // Every path with every operator: the materials' tonemapping_fragment on direct, the final
+    // pass's branches on hdr (hdr with linear is the test above). One load and one frame each.
+    for (const [query, path] of [
+      ['pipeline=direct&tonemap=linear', 'direct'],
+      ['pipeline=direct&tonemap=neutral', 'direct'],
+      ['pipeline=direct&tonemap=agx', 'direct'],
+      ['pipeline=hdr&tonemap=neutral', 'hdr'],
+      ['pipeline=hdr&tonemap=agx', 'hdr'],
+    ] as const) {
+      await page.goto(`./?seed=7&freeze=500&${query}`);
+      await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.__windowSeat!.pipeline.path), query).toBe(path);
+      // The sky through the window is drawn: bright and warm, not the clear colour's black.
+      const pixel = await page.evaluate(() => window.__windowSeat!.readPixel(0.25, 0.2));
+      expect(pixel[0], `${query}: ${pixel}`).toBeGreaterThan(150);
+    }
+    expect(errors).toEqual([]);
+  });
+});

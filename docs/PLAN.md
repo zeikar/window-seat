@@ -134,7 +134,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
 - **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
-- **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, dither, sRGB output). Each pass is gated by preset.
+- **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
   - colours (sky targets, sun, shadow tint, ambient, fog, ramp, albedos)
   - the sun's direction and intensity
@@ -181,21 +181,21 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
 | Reference | CI SwiftShader, old iGPU | Iris Xe / Apple M1 | recent MacBook | RTX 4070-class desktop, 1440p |
-| p90 GPU budget | ≤ 125% of the pre-epic SwiftShader p90 | 10 ms | 10 ms | 8 ms |
+| p90 budget | frame time (whole-frame wall time): ≤ 125% of the pre-epic SwiftShader p90 | GPU: 10 ms | GPU: 10 ms | GPU: 8 ms |
 | DPR cap | 1 | 1.25 | 1.5 | 2 |
-| MSAA samples | per #46's Low path | 2 | 4 | 4 |
+| MSAA samples | canvas MSAA (browser default, 4 on SwiftShader; direct path) | 2 | 4 | 4 |
 | Sun shadows | off | 1 × 2048 to 60 m | 2 × 2048 to 150 m | 2 × 4096, soft PCF |
 | IBL | SH + analytic sky specular | PMREM 64 + SH | PMREM 128 + SH | PMREM 256 + SH |
 | Outlines | hulls | hulls + depth edges | same | same |
 | GTAO | off | ½ res, 8 dirs | ½ res, 12 | full res, 16 |
 | Bloom / shafts | off / off | on / off | on / ¼ res | on / ½ res |
-| Grade LUT, lens | per #46's Low path | LUT, vignette | + grain | + subtle CA |
+| Grade LUT, lens | none (no post on the direct path) | LUT, vignette | + grain | + subtle CA |
 | Clouds | lit billboards | 3 lit layers | + raymarched layer | + higher res |
 | Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
 | Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
 | Trees | crown-normal lumps | alpha cards + wind | same | + denser foliage |
 
-"Same" and "+" read from the column to the left. CA is chromatic aberration. Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post.
+"Same" and "+" read from the column to the left. CA is chromatic aberration. Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post. #46 measured (b) at about 24% (p50 and p90) over the baseline on SwiftShader, so Low draws direct (a): every material tone maps and encodes sRGB itself, and the sky dithers its own gradient. Medium and up draw through the HDR target. Both candidates' numbers are in `e2e/budgets.ts`.
 
 High's 10 ms, split by subsystem (p90, ms):
 
@@ -214,7 +214,7 @@ High's 10 ms, split by subsystem (p90, ms):
 Definitions the budgets use:
 
 - **Reference views:** seed 7, frozen at the paddies, a village, a station stop, the coast, a tunnel portal and an interior close-up (the six screenshot views of #48).
-- **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it at all six reference views, the interior close-up included: SwiftShader `?gpu` p10, p50 and p90 at 1280×720, and `renderer.info` counts. Low's budget compares its p90 with the baseline's p90 at 1280×720.
+- **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it in `e2e/budgets.ts` at all six reference views (`REFERENCE_VIEWS` there; the interior close-up is `?view=interior`): SwiftShader frame-time p10, p50 and p90 at 1280×720, and `renderer.info` counts. The CI Chromium's SwiftShader has no timer queries, so `?gpu` shows only a CPU estimate there: a frame's time is measured as the frame drawn and waited for with a 1-pixel readback (the method is in `e2e/budgets.ts`). Low's budget compares its p90 with the baseline's p90 at 1280×720.
 - **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, High 1.6× or less. Medium and Ultra get their own limits from #48 and #71.
 - **Counts gate, timing trends.** Draw calls, triangles, programs, textures and render targets per preset are deterministic, committed in `e2e/budgets.ts` and checked in CI. Timing on shared runners is noisy, so it is a non-gating trend job, and real-GPU budgets are measured by the maintainer (#71).
 - **No allocation per frame** on any preset. A preset switch reallocates targets and compiles programs outside the frame callback.

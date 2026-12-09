@@ -126,6 +126,7 @@ void main() {
   color = mix(color, grass * bank * light + lift, levee);
 
   gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -220,6 +221,7 @@ void main() {
   color = mix(color, uSunGlow, rim * (0.15 + 0.6 * sunward));
 
   gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

@@ -3,15 +3,17 @@ import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE } from './palette';
 import { getBakedTextures } from './render/bake';
-import { Carriage } from './render/Carriage';
+import { Carriage, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
 import { loadStationFont } from './render/fonts';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
+import { renderPathParam } from './render/post/PostChain';
+import { toneMappingParam } from './render/post/toneMapping';
 import { Sky } from './render/Sky';
 import { createLook } from './render/toon';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { createWorld } from './render/World';
-import { freezeDistance, resolveSeed } from './seed';
+import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
@@ -31,7 +33,8 @@ const sky = new Sky(look, textures);
 const seed = resolveSeed(window.location, window.history);
 // `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
 // engine frozen (dt = 0 for everything), so every frame is the same.
-const frozen = import.meta.env.MODE === 'e2e' || import.meta.env.DEV ? freezeDistance(window.location.search) : null;
+const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
+const frozen = testable ? freezeDistance(window.location.search) : null;
 
 // Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
 // follow the preference live; the start speed applies only at the start, as the speed is the
@@ -51,6 +54,12 @@ const engine = new Engine({
   }),
   sway: motion.sway,
   frozen: frozen !== null,
+  // The linear HDR pipeline (#46). `?pipeline=hdr|direct` and `?tonemap=linear|neutral|agx`
+  // (e2e and dev builds) pick the path and the operator, to measure and compare them.
+  renderPath: (testable ? renderPathParam(window.location.search) : null) ?? undefined,
+  toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
+  exposure: ACTIVE_PALETTE.exposure,
+  dither: textures.dither,
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
@@ -60,20 +69,26 @@ const engine = new Engine({
 });
 const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
+// `?view=interior` (e2e and dev builds): the interior close-up reference view.
+if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
+// On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
+// sky's gradient dithers itself.
+sky.setOutputDither(engine.post === null);
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
 // picks the reflection's candidate, to measure them.
-const reflection = import.meta.env.MODE === 'e2e' || import.meta.env.DEV ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
+const reflection = testable ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
 const tunnels = new TunnelView(seed, new GlassReflection(engine.renderer, carriage, reflection), [
   sky.object,
   world.bands.middle,
   world.bands.far,
 ]);
 world.prime(engine.ride.distance);
-// Compile every material now, the feature layers' not yet in view among them, so the renderer's
-// programs are steady from the first frame on.
-engine.renderer.compile(engine.scene, engine.camera);
+// Compile every material now, the feature layers' not yet in view among them (and the final
+// pass), for the target they draw into, so the renderer's programs are steady from the first
+// frame on.
+engine.compile();
 engine.start();
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards.

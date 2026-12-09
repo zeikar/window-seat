@@ -290,6 +290,7 @@ void main() {
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
   gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -427,6 +428,7 @@ void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
   gl_FragColor = vec4(aerial(color, vViewDistance), 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

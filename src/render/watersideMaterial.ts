@@ -118,6 +118,7 @@ void main() {
     color = mix(uGrassMid, grass, 0.45) * uMeadow * light + lift;
   }
   gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

@@ -4,6 +4,14 @@ import { isSeed, seedFromString } from './sim/random';
 export const SEED_PARAM = 'seed';
 /** The e2e URL parameter that freezes the ride at a distance (m), with dt = 0. */
 export const FREEZE_PARAM = 'freeze';
+/** The e2e and dev URL parameter that picks a reference camera view (`?view=interior`). */
+export const VIEW_PARAM = 'view';
+
+/**
+ * The reference camera views: `window`, out of the window (the ride's own view), and
+ * `interior`, the interior close-up (config.ts, INTERIOR_VIEW).
+ */
+export type ReferenceView = 'window' | 'interior';
 
 /** The parts of `window.location` and `window.history` the seed handling uses. */
 export interface SeedLocation {
@@ -49,4 +57,9 @@ export function freezeDistance(search: string): number | null {
   if (value === null || value.trim() === '') return null;
   const distance = Number(value);
   return Number.isFinite(distance) ? distance : null;
+}
+
+/** The camera view `?view=` asks for: `interior`, or the ride's own `window` view otherwise. */
+export function referenceView(search: string): ReferenceView {
+  return new URLSearchParams(search).get(VIEW_PARAM) === 'interior' ? 'interior' : 'window';
 }

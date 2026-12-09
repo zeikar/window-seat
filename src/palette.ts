@@ -57,6 +57,10 @@ export interface Palette {
   readonly cloudShadow: number;
   /** The bright backlit edge of clouds near the sun. */
   readonly cloudRim: number;
+
+  // Light (#46): scales the linear image before tone mapping.
+  /** Exposure: 1 leaves the image as lit. */
+  readonly exposure: number;
 }
 
 export const GOLDEN_HOUR: Palette = {
@@ -86,6 +90,8 @@ export const GOLDEN_HOUR: Palette = {
   cloudMid: 0xf6bdb0,
   cloudShadow: 0x9c98d6,
   cloudRim: 0xffd98c,
+
+  exposure: 1,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */

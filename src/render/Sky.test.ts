@@ -81,6 +81,24 @@ describe('Sky', () => {
     expect(material.uniforms.uDither!.value).toBe(textures.dither);
   });
 
+  it('dithers its own output only when drawn straight to the canvas (the HDR path dithers in the final pass)', () => {
+    const sky = new Sky(look, textures);
+    const material = sky.dome.material as ShaderMaterial;
+    expect(sky.outputDither).toBe(true);
+    expect(material.fragmentShader).toMatch(/#ifdef OUTPUT_DITHER[\s\S]*uDither[\s\S]*#endif/);
+    const version = material.version;
+    sky.setOutputDither(false);
+    expect(sky.outputDither).toBe(false);
+    expect(material.defines).not.toHaveProperty('OUTPUT_DITHER');
+    expect(material.version).toBeGreaterThan(version);
+    // Setting it again changes nothing (no recompile).
+    const settled = material.version;
+    sky.setOutputDither(false);
+    expect(material.version).toBe(settled);
+    sky.setOutputDither(true);
+    expect(sky.outputDither).toBe(true);
+  });
+
   it('has the cloud billboards, sharing the look uniforms and baked shapes', () => {
     const sky = new Sky(look, textures);
     expect(sky.clouds).toHaveLength(SKY_CLOUD_COUNT);
