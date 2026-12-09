@@ -3,6 +3,15 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      baselines:
+        description: Regenerate the screenshot baselines on this runner image and upload them as the screenshot-baselines artifact
+        type: boolean
+        default: false
+      timing:
+        description: Measure frame times at Low over the reference views and write p10/p50/p90 to the job summary
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,15 +37,17 @@ jobs:
       - run: npm run build
       - run: npm run check:base
 
-  # The Playwright e2e tests, split over two runners. Each shard builds the e2e build and serves
-  # it itself (playwright.config.ts, webServer), and uploads its own report and screenshots.
+  # The Playwright e2e tests, split over three runners, each within 12 minutes. Each shard builds
+  # the e2e build and serves it itself (playwright.config.ts, webServer), and uploads its blob
+  # report and its test results (screenshots, and the actual and diff images of a screenshot
+  # that did not match its baseline). CI never writes a baseline: a missing one fails.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,16 +56,89 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/2
-      - name: Upload Playwright report and screenshots
+      - run: npx playwright test --shard=${{ matrix.shard }}/3
+      - name: Upload the blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-shard-${{ matrix.shard }}
-          path: |
-            playwright-report/
-            test-results/
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
           retention-days: 14
+      - name: Upload the test results and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-shard-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 14
+
+  # One HTML report from every shard's blob report.
+  report:
+    needs: [e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+      - run: npx playwright merge-reports --reporter html ./all-blob-reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+  # Dispatched with `baselines`: the screenshot tests write every baseline that is missing or no
+  # longer matches, on CI's runner image, and the whole e2e/__screenshots__/ folder is uploaded
+  # for a pull request to commit (docs/VERIFICATION.md, "Screenshot baselines").
+  baselines:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.baselines }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/screens.spec.ts --update-snapshots=changed
+      - name: Upload the baselines
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-baselines
+          path: e2e/__screenshots__/
+          retention-days: 14
+
+  # Dispatched with `timing`: the frame-time trend at Low (e2e/frame-times.trend.ts), written to
+  # the job summary. Never gating: shared runners are too noisy to hold a budget on.
+  timing:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.timing }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WS_TIMING: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=timing
 
   # One check named `test`, as before the split: it passes only when the checks and every e2e
   # shard passed.
