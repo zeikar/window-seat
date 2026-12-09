@@ -43,7 +43,7 @@ import {
   type TunnelPortal,
 } from '../world/tunnel';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
-import { AERIAL_GLSL, createOutline, createOutlineMaterial, createToonMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './toon';
+import { AERIAL_GLSL, createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './surface';
 
 /*
  * Tunnels in the near and middle bands (world/tunnel.ts has the data):
@@ -247,7 +247,7 @@ function nearKit(context: LayerContext): NearKit {
       depthWrite: false,
       blending: AdditiveBlending,
     }),
-    portalMaterial: createToonMaterial(context.look, { color: TUNNEL.portal }),
+    portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal }),
     portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal),
   };
 }

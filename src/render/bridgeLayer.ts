@@ -4,7 +4,7 @@ import { ALBEDO, WATERSIDE } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import type { BridgePart } from '../world/river';
 import type { FeatureLayer, LayerFactory, LayerKind } from './ChunkBuilder';
-import { createToonMaterial } from './toon';
+import { createSurfaceMaterial } from './surface';
 import { setDrawn } from './watersideMaterial';
 
 /*
@@ -109,9 +109,9 @@ export const bridgeLayer: LayerKind<ChunkDescription> = {
   setup({ look }): LayerFactory<ChunkDescription> {
     const box = new BoxGeometry(1, 1, 1);
     box.translate(0.5, 0.5, 0.5);
-    const girder = createToonMaterial(look, { color: WATERSIDE.girder });
-    const railing = createToonMaterial(look, { color: WATERSIDE.railing });
-    const concrete = createToonMaterial(look, { color: ALBEDO.concrete[1] });
+    const girder = createSurfaceMaterial(look, 'paintedMetal', { color: WATERSIDE.girder });
+    const railing = createSurfaceMaterial(look, 'paintedMetal', { color: WATERSIDE.railing });
+    const concrete = createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[1] });
     return {
       create: () => new BridgeLayer(box, girder, railing, concrete),
       dispose() {

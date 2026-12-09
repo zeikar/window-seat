@@ -12,7 +12,7 @@ import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, presetFor, Quality, readStoredQuality, resolveQuality } from './render/quality';
 import { Sky } from './render/Sky';
-import { createLook } from './render/toon';
+import { createLook, setSurfaceQuality } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
@@ -52,6 +52,8 @@ let motion = motionPrefs(prefersReducedMotion(window));
 // in the e2e build, so CI draws the same frames on any machine).
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
+// The surface material's preset defines, before any surface material is made.
+setSurfaceQuality(look, presetFor(qualityChoice));
 
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
@@ -124,7 +126,15 @@ const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
 // The controls' quality button and the Q key cycle the choice; a change is put in force from
 // that input (Engine.setQuality), never from the frame callback, and kept for the next visit.
-const quality = new Quality({ choice: qualityChoice, storage, apply: (preset) => engine.setQuality(preset) });
+const quality = new Quality({
+  choice: qualityChoice,
+  storage,
+  apply: (preset) => {
+    // The surfaces' defines first, so Engine.setQuality compiles their new programs.
+    setSurfaceQuality(look, preset);
+    engine.setQuality(preset);
+  },
+});
 installControls({
   ride: engine,
   quality,

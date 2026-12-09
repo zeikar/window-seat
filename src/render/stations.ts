@@ -52,7 +52,7 @@ import { MAX_STATION_PROPS, pillarOffsets, roofTopAt, type StationBoardProp, typ
 import { getStationTextures } from './bake';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
 import { STATION_FONT_FAMILY, STATION_FONT_WEIGHT, stationFontLoaded } from './fonts';
-import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './toon';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 
 /*
  * The stations (#27): a near-band feature layer drawing the props world/stations.ts places in
@@ -301,21 +301,21 @@ function createKit({ look, kit }: LayerContext): StationKit {
   return {
     box: new BoxGeometry(1, 1, 1),
     openBox: openBox(),
-    platform: createToonMaterial(look, { color: STATION.platform }),
+    platform: createSurfaceMaterial(look, 'concrete', { color: STATION.platform }),
     platformOutline: createOutlineMaterial(look, STATION.platform),
-    roof: createToonMaterial(look, { color: STATION.roof }),
+    roof: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.roof }),
     roofOutline: createOutlineMaterial(look, STATION.roof),
-    rafter: createToonMaterial(look, { color: STATION.rafter }),
+    rafter: createSurfaceMaterial(look, 'paintedWood', { color: STATION.rafter }),
     rafterOutline: createOutlineMaterial(look, STATION.rafter),
-    pillar: createToonMaterial(look, { color: STATION.pillar }),
+    pillar: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.pillar }),
     pillarOutline: createOutlineMaterial(look, STATION.pillar),
-    frame: createToonMaterial(look, { color: STATION_BOARD.frame }),
+    frame: createSurfaceMaterial(look, 'paintedMetal', { color: STATION_BOARD.frame }),
     frameOutline: createOutlineMaterial(look, STATION_BOARD.frame),
-    railing: createToonMaterial(look, { color: STATION.railing }),
+    railing: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.railing }),
     railingOutline: createOutlineMaterial(look, STATION.railing),
-    vending: createToonMaterial(look, { color: VENDING.cabinet }),
+    vending: createSurfaceMaterial(look, 'paintedMetal', { color: VENDING.cabinet }),
     vendingOutline: createOutlineMaterial(look, VENDING.band),
-    vendingFront: createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: getStationTextures().vendingFront }),
+    vendingFront: createSurfaceMaterial(look, 'plastic', { color: NEUTRAL_ALBEDO, map: getStationTextures().vendingFront }),
     // The bench is wood, like the fence: the band's own wood material, shared.
     wood: kit.woodMaterial,
     woodOutline: kit.woodOutlineMaterial,
@@ -627,7 +627,7 @@ export class BoardTextures {
       const texture = new Texture(canvas?.image as never);
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = 4;
-      const material = createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: texture });
+      const material = createSurfaceMaterial(look, 'paper', { color: NEUTRAL_ALBEDO, map: texture });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });
   }

@@ -291,6 +291,7 @@ src/
 ├── render/
 │   ├── Engine.ts        # Renderer, resize, frame loop, dt, visibility, fps cap
 │   ├── surface.ts       # Hybrid surface material: ramp diffuse, GGX, rim, outlines (was toon.ts)
+│   ├── toon.ts          # The shared look: palette uniforms, the ramp texture, shared GLSL
 │   ├── quality.ts       # Quality presets, the override and auto-selection
 │   ├── bake.ts          # Startup texture painting
 │   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
@@ -308,7 +309,7 @@ src/
     └── wakeLock.ts
 ```
 
-`render/toon.ts` becomes `render/surface.ts`: either renamed in place, or kept for one release as a re-export of `surface.ts`. Create only the files the implementation needs. The world generator knows nothing about Three.js, the engine knows nothing about the DOM UI, and the UI calls a small engine API (`pause`, `resume`, `setSpeed`, `setTimeMode`, `setQuality(preset)`).
+`render/surface.ts` holds the surface material family (#50): the material, its CPU mirror `shadeSurface`, its quality defines and hooks, and the outlines. `render/toon.ts` keeps the shared look every material reads (the palette's uniforms, the ramp texture and the shared GLSL), and `surface.ts` re-exports it. The split avoids an import cycle: `surface.ts` takes the analytic sky colour from `worldMaterials.ts`, which reads the look. Create only the files the implementation needs. The world generator knows nothing about Three.js, the engine knows nothing about the DOM UI, and the UI calls a small engine API (`pause`, `resume`, `setSpeed`, `setTimeMode`, `setQuality(preset)`).
 
 ## 9. Phases
 

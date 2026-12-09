@@ -35,7 +35,7 @@ import {
   type KawaraBand,
 } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
-import { createOutline, createOutlineMaterial, createToonMaterial } from './toon';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
 
 /*
  * The village layer (middle band): rural houses under dark kawara roofs, the vending machines
@@ -506,9 +506,9 @@ export const villageLayer: LayerKind<ChunkDescription> = {
   setup({ look, textures }) {
     const houseGeometries = HOUSE_TYPES.map(houseGeometry);
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
-    const material = createToonMaterial(look, { map: textures.kawara });
+    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { width: HOUSE_OUTLINE_WIDTH_M });
-    const groundMaterial = createToonMaterial(look, { color: VILLAGE.yard, map: textures.grass });
+    const groundMaterial = createSurfaceMaterial(look, 'grass', { color: VILLAGE.yard, map: textures.grass });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();

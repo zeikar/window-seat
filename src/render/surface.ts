@@ -1,0 +1,610 @@
+import { BackSide, Color, InstancedMesh, Mesh, ShaderMaterial, Vector3, type BufferGeometry, type Texture } from 'three';
+import { OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_FADE_NEAR_M, OUTLINE_WIDTH_M } from '../config';
+import { STEPPED_HIGHLIGHT, SURFACES, surfaceAlbedo, surfaceDefines, type SurfaceKey, type SurfaceParams } from '../materials';
+import { PRESETS, type QualityPreset } from './quality';
+import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
+import { SKY_COLOR_GLSL } from './worldMaterials';
+
+// The surface material family (PLAN §6, "Shading model"): one material shades every lit
+// surface, a hybrid of anime NPR and physically based shading.
+// - Diffuse: the palette's 3-band ramp over `N·L × shadow`, with soft band edges whose width
+//   each surface sets; the shadow band is lit by the shadow tint and the ambient, so shadows
+//   stay coloured, never black.
+// - Specular: GGX (Smith height-correlated visibility, Schlick Fresnel) from the sun, plus an
+//   environment term: the analytic sky (worldMaterials' skyColor) in the reflected direction,
+//   weighted by an analytic environment BRDF. Metalness workflow; a surface may step its
+//   highlight into a hard-edged anime one.
+// - Rim: a sun-side Fresnel rim on silhouettes turned to the sun, its strength the palette's.
+// - Hooks (#define) for the children of #44 to fill in without touching any call site: normal
+//   maps (SURFACE_NORMAL_MAP), sun shadows (SURFACE_SHADOWS), image-based light (SURFACE_IBL)
+//   and aerial perspective (SURFACE_AERIAL). Each child defines its hook and supplies the
+//   function ahead of the defaults (SURFACE_HOOKS_GLSL).
+// Material parameters come from src/materials.ts by surface key only; colours from the palette.
+// The shared look (uniforms, ramp, palette application) is toon.ts, re-exported here.
+
+export * from './toon';
+
+export interface SurfaceOptions {
+  /**
+   * Base (albedo) colour, sRGB `0xRRGGBB` from the palette, in place of the surface row's own
+   * albedo (a station's roof and its pillars are both painted metal, in their own colours).
+   */
+  readonly color?: number;
+  /** A baked texture multiplied into the base colour. */
+  readonly map?: Texture;
+  /**
+   * World-space unit vector towards the light, for surfaces lit by a light of their own rather
+   * than the sun (the carriage interior). Shared by reference. Default: the look's sun.
+   */
+  readonly light?: Vector3;
+  /**
+   * The colours of a light of its own (lit, shadow tint, ambient), for surfaces lit by
+   * something other than the sun and sky. Shared by reference. Default: the look's. Such a
+   * surface reflects the room its light fills, not the sky.
+   */
+  readonly lightColors?: LightColorUniforms;
+  /**
+   * Multiply the base colour by the geometry's `color` attribute (linear RGB, from palette
+   * colours), so differently coloured parts can share one mesh and one draw call.
+   */
+  readonly vertexColors?: boolean;
+}
+
+// The preset's surface defines, per look, and the materials that follow them.
+interface SurfaceRegistry {
+  envSpecular: boolean;
+  readonly materials: Set<ShaderMaterial>;
+}
+
+const registries = new WeakMap<Look, SurfaceRegistry>();
+
+function registryOf(look: Look): SurfaceRegistry {
+  let registry = registries.get(look);
+  if (!registry) {
+    registry = { envSpecular: false, materials: new Set() };
+    registries.set(look, registry);
+  }
+  return registry;
+}
+
+function setEnvDefine(material: ShaderMaterial, on: boolean): void {
+  if (on) material.defines.SURFACE_ENV_SPECULAR = '';
+  else delete material.defines.SURFACE_ENV_SPECULAR;
+}
+
+/**
+ * Put a quality preset's surface defines in force on every surface material of the look, and
+ * on those made from now on: the sky's environment specular on Medium and up, the palette's
+ * flat sky light on Low (config.ts, `envSpecular`). Call before the preset's programs compile
+ * (Engine.setQuality compiles them); a change marks each material for a new program.
+ */
+export function setSurfaceQuality(look: Look, preset: QualityPreset): void {
+  const registry = registryOf(look);
+  const on = PRESETS[preset].envSpecular;
+  if (registry.envSpecular === on) return;
+  registry.envSpecular = on;
+  for (const material of registry.materials) {
+    setEnvDefine(material, on);
+    material.needsUpdate = true;
+  }
+}
+
+/** Whether the look's surfaces reflect the sky (see {@link setSurfaceQuality}). */
+export function surfaceEnvSpecular(look: Look): boolean {
+  return registryOf(look).envSpecular;
+}
+
+const SURFACE_VERTEX = /* glsl */ `
+varying vec3 vNormalW;
+varying vec3 vWorld;
+varying vec2 vUv;
+#ifdef USE_COLOR
+  varying vec3 vTint;
+#endif
+${NORMAL_GLSL}
+
+void main() {
+  #ifdef USE_COLOR
+    vTint = color;
+  #endif
+  vec4 local = vec4(position, 1.0);
+  vec3 n = normal;
+  #ifdef USE_INSTANCING
+    local = instanceMatrix * local;
+    n = transformNormal(mat3(instanceMatrix), n);
+  #endif
+  vec4 world = modelMatrix * local;
+  vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
+  vWorld = world.xyz;
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+/**
+ * The analytic ramp: the palette's three levels with soft edges, `w` either side of each edge
+ * (at least a pixel's worth of `x`, so an edge is never aliased). The CPU mirror is
+ * {@link surfaceRampLevel}.
+ */
+export const SURFACE_RAMP_GLSL = /* glsl */ `
+float surfaceRamp(float x, float softness) {
+  float w = max(fwidth(x), softness);
+  float a = smoothstep(uRampEdges.x - w, uRampEdges.x + w, x);
+  float b = smoothstep(uRampEdges.y - w, uRampEdges.y + w, x);
+  return uRampLevels.x + (uRampLevels.y - uRampLevels.x) * a + (uRampLevels.z - uRampLevels.y) * b;
+}
+`;
+
+/**
+ * GGX specular: the normal distribution, Smith height-correlated visibility and Schlick's
+ * Fresnel, and an analytic environment BRDF (Karis, "Physically Based Shading on Mobile",
+ * 2014), whose scale and bias weight the reflected environment. Fresnel rises to `f90` at
+ * grazing, which is 1 unless the reflectance is under 2%: as in Filament, so low a reflectance
+ * is read as micro-shadowing (grass blades, a moquette's pile hide their own grazing sheen).
+ * Mirrored by {@link ggxD}, {@link smithV}, {@link schlickFresnel}, {@link fresnel90} and
+ * {@link envBrdf}.
+ */
+export const SURFACE_BRDF_GLSL = /* glsl */ `
+#define SURFACE_PI 3.141592653589793
+float ggxD(float ndh, float a) {
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / (SURFACE_PI * d * d);
+}
+float smithV(float ndl, float ndv, float a) {
+  float a2 = a * a;
+  float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+  float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+  return 0.5 / max(gv + gl, 1e-5);
+}
+vec3 schlickFresnel(vec3 f0, float f90, float vdh) {
+  float c = 1.0 - vdh;
+  float c2 = c * c;
+  return f0 + (f90 - f0) * (c2 * c2 * c);
+}
+vec2 envBrdf(float ndv, float roughness) {
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022); // palette-guard: not a colour
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04); // palette-guard: not a colour
+  vec4 r = roughness * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+`;
+
+/**
+ * The hooks' defaults: today's look. A child of #44 that fills one in defines its macro and
+ * supplies the function (and its uniforms) ahead of these, in createSurfaceMaterial, so no call
+ * site changes:
+ * - SURFACE_NORMAL_MAP (normal maps, #51): `vec3 surfaceNormal(vec3 n)`, the shading normal
+ *   from the geometry's, bent by the map at the row's strength (`uNormalStrength`).
+ * - SURFACE_SHADOWS (sun shadows, #55): `float surfaceShadow()`, 0 in the sun's shadow, 1 in
+ *   its light; the diffuse ramps `N·L × shadow`, so a cast shadow lands in the shadow band.
+ * - SURFACE_IBL (image-based light, #54): `vec3 surfaceAmbient(vec3 n)`, the SH sky irradiance
+ *   (the ambient now), and `vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a)`, the PMREM in
+ *   place of the analytic sky.
+ * - SURFACE_AERIAL (aerial perspective, #53): `vec3 surfaceAerial(vec3 color, vec3 world)`.
+ */
+export const SURFACE_HOOKS_GLSL = /* glsl */ `
+#ifndef SURFACE_NORMAL_MAP
+vec3 surfaceNormal(vec3 n) { return n; }
+#endif
+#ifndef SURFACE_SHADOWS
+float surfaceShadow() { return 1.0; }
+#endif
+#ifndef SURFACE_IBL
+vec3 surfaceAmbient(vec3 n) { return uAmbient; }
+vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
+  // A surface with a light of its own (the carriage, uEnvSky 0) reflects the room that light
+  // fills: half lit, half in its shadow tint. Others reflect the sky.
+  vec3 room = mix(uShadowTint, uSunColor, 0.5) + uAmbient;
+  #ifdef SURFACE_ENV_SPECULAR
+    // The analytic sky in the reflected direction, leaning to the normal as roughness widens
+    // the lobe (as three's getIBLRadiance does).
+    return mix(room, skyColor(normalize(mix(r, n, a))), uEnvSky);
+  #else
+    // Low: the palette's sky light (what lights the shadow band), flat but free.
+    return mix(room, uShadowTint + uAmbient, uEnvSky);
+  #endif
+}
+#endif
+#ifndef SURFACE_AERIAL
+vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+#endif
+`;
+
+const SURFACE_FRAGMENT = /* glsl */ `
+${LOOK_UNIFORMS_GLSL}
+uniform vec3 uBaseColor;
+uniform float uRoughness;
+uniform float uMetalness;
+uniform float uF0;
+uniform float uRim;
+uniform float uRampSoftness;
+uniform float uNormalStrength;
+uniform float uEnvSky;
+#ifdef USE_SURFACE_MAP
+  uniform sampler2D uMap;
+#endif
+varying vec3 vNormalW;
+varying vec3 vWorld;
+varying vec2 vUv;
+#ifdef USE_COLOR
+  varying vec3 vTint;
+#endif
+${AERIAL_GLSL}
+${SKY_COLOR_GLSL}
+${SURFACE_RAMP_GLSL}
+${SURFACE_BRDF_GLSL}
+${SURFACE_HOOKS_GLSL}
+
+void main() {
+  vec3 base = uBaseColor;
+  #ifdef USE_COLOR
+    base *= vTint;
+  #endif
+  #ifdef USE_SURFACE_MAP
+    base *= texture2D(uMap, vUv).rgb;
+  #endif
+  vec3 n = normalize(vNormalW);
+  if (!gl_FrontFacing) n = -n;
+  n = surfaceNormal(n);
+  vec3 v = normalize(cameraPosition - vWorld);
+  vec3 l = uSunDir;
+  float nl = dot(n, l);
+  float ndl = clamp(nl, 0.0, 1.0);
+  float shadow = surfaceShadow();
+
+  // Diffuse: the ramp, with the shadow band lit by the shadow tint and the ambient.
+  float level = surfaceRamp(ndl * shadow, uRampSoftness);
+  vec3 light = mix(uShadowTint, uSunColor, level) + surfaceAmbient(n);
+  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint;
+
+  // The sun's specular. The ramp's light is the sun's irradiance over π, so the lobe is × π.
+  float a = max(uRoughness * uRoughness, 0.002);
+  float ndv = max(dot(n, v), 1e-4);
+  vec3 h = normalize(l + v);
+  float ndh = clamp(dot(n, h), 0.0, 1.0);
+  float vdh = clamp(dot(v, h), 0.0, 1.0);
+  vec3 f0 = mix(vec3(uF0), base, uMetalness);
+  float f90 = clamp(50.0 * dot(f0, vec3(0.33)), 0.0, 1.0);
+  float lobe = SURFACE_PI * ggxD(ndh, a) * smithV(ndl, ndv, a) * ndl * shadow;
+  #ifdef SURFACE_STEPPED_HIGHLIGHT
+    // A hard-edged highlight: flat where the lobe passes the step, antialiased over a pixel.
+    float edge = max(fwidth(lobe), SURFACE_STEP_EDGE);
+    lobe = smoothstep(SURFACE_STEP_AT - edge, SURFACE_STEP_AT + edge, lobe) * SURFACE_STEP_LEVEL;
+  #endif
+  color += schlickFresnel(f0, f90, vdh) * lobe * uSunColor * uSpecularIntensity;
+
+  // The environment's specular.
+  vec2 env = envBrdf(ndv, uRoughness);
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a);
+
+  // The sun-side rim: grazing to the eye, on the side turned to the sun, strongest backlit.
+  float rim = 1.0 - ndv;
+  rim *= rim;
+  rim *= rim;
+  rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
+  color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * A surface material: the row `surface` of src/materials.ts, in the palette's light. Its look
+ * uniforms are the shared objects, so a palette change reaches it; its quality defines follow
+ * {@link setSurfaceQuality}.
+ */
+export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: SurfaceOptions = {}): ShaderMaterial {
+  const row: SurfaceParams = SURFACES[surface];
+  const registry = registryOf(look);
+  const material = new ShaderMaterial({
+    name: 'surface',
+    uniforms: {
+      ...look.uniforms,
+      ...(options.light ? { uSunDir: { value: options.light } } : {}),
+      ...options.lightColors,
+      uBaseColor: { value: new Color(options.color ?? surfaceAlbedo(surface)) },
+      uRoughness: { value: row.roughness },
+      uMetalness: { value: row.metalness },
+      uF0: { value: row.f0 },
+      uRim: { value: row.rim },
+      uRampSoftness: { value: row.rampSoftness },
+      uNormalStrength: { value: row.normalStrength },
+      uEnvSky: { value: options.lightColors ? 0 : 1 },
+      ...(options.map ? { uMap: { value: options.map } } : {}),
+    },
+    defines: {
+      ...surfaceDefines(surface),
+      ...(SURFACES[surface].steppedHighlight
+        ? {
+            SURFACE_STEP_AT: glslFloat(STEPPED_HIGHLIGHT.at),
+            SURFACE_STEP_EDGE: glslFloat(STEPPED_HIGHLIGHT.edge),
+            SURFACE_STEP_LEVEL: glslFloat(STEPPED_HIGHLIGHT.level),
+          }
+        : {}),
+      ...(options.map ? { USE_SURFACE_MAP: '' } : {}),
+    },
+    vertexShader: SURFACE_VERTEX,
+    fragmentShader: SURFACE_FRAGMENT,
+  });
+  setEnvDefine(material, registry.envSpecular);
+  // Three.js declares the `color` attribute and defines USE_COLOR for this.
+  if (options.vertexColors) material.vertexColors = true;
+  registry.materials.add(material);
+  material.addEventListener('dispose', () => registry.materials.delete(material));
+  return material;
+}
+
+function glslFloat(value: number): string {
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
+
+// The CPU mirror of the shader, for tests.
+
+const smoothstep = (e0: number, e1: number, x: number): number => {
+  const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+const clamp01 = (x: number): number => Math.min(Math.max(x, 0), 1);
+
+/**
+ * The ramp's light level at `x` (`N·L × shadow`, 0–1), with band edges `softness` wide either
+ * side; mirrors `surfaceRamp` (whose edges are also never under a pixel wide). At softness 0 it
+ * is the hard ramp, {@link rampLevel}.
+ */
+export function surfaceRampLevel(look: Look, x: number, softness: number): number {
+  const [shadow, mid, lit] = look.palette.ramp;
+  const step = (edge: number): number => (softness > 0 ? smoothstep(edge - softness, edge + softness, x) : x >= edge ? 1 : 0);
+  return shadow.level + (mid.level - shadow.level) * step(mid.from) + (lit.level - mid.level) * step(lit.from);
+}
+
+/** GGX's normal distribution at `N·H`, for α = roughness². */
+export function ggxD(nDotH: number, alpha: number): number {
+  const a2 = alpha * alpha;
+  const d = nDotH * nDotH * (a2 - 1) + 1;
+  return a2 / (Math.PI * d * d);
+}
+
+/** Smith's height-correlated visibility (the geometry term over 4 N·L N·V), for α. */
+export function smithV(nDotL: number, nDotV: number, alpha: number): number {
+  const a2 = alpha * alpha;
+  const gv = nDotL * Math.sqrt(nDotV * nDotV * (1 - a2) + a2);
+  const gl = nDotV * Math.sqrt(nDotL * nDotL * (1 - a2) + a2);
+  return 0.5 / Math.max(gv + gl, 1e-5);
+}
+
+/** Schlick's Fresnel from a reflectance at normal incidence `f0` to `f90` at grazing. */
+export function schlickFresnel(f0: number, vDotH: number, f90 = 1): number {
+  return f0 + (f90 - f0) * (1 - vDotH) ** 5;
+}
+
+/** The grazing reflectance for a reflectance `f0` (per channel): 1 unless `f0` is under 2%. */
+export function fresnel90(f0: { r: number; g: number; b: number }): number {
+  return clamp01(50 * 0.33 * (f0.r + f0.g + f0.b));
+}
+
+/** The analytic environment BRDF's scale and bias at `N·V` and a roughness. */
+export function envBrdf(nDotV: number, roughness: number): [number, number] {
+  const r = [-roughness + 1, -0.0275 * roughness + 0.0425, -0.572 * roughness + 1.04, 0.022 * roughness - 0.04] as const;
+  const a004 = Math.min(r[0] * r[0], 2 ** (-9.28 * nDotV)) * r[0] + r[1];
+  return [-1.04 * a004 + r[2], 1.04 * a004 + r[3]];
+}
+
+/** Where a surface is seen from and lit from, for {@link shadeSurface}. Unit vectors, world space. */
+export interface SurfaceGeometry {
+  readonly normal: Vector3;
+  /** Towards the eye. */
+  readonly view: Vector3;
+  /** Towards the light; default the look's sun. */
+  readonly light?: Vector3;
+}
+
+/** {@link shadeSurface}'s result: each term, linear, and their sum. */
+export interface SurfaceShading {
+  readonly diffuse: Color;
+  readonly specular: Color;
+  readonly environment: Color;
+  readonly rim: Color;
+  readonly color: Color;
+}
+
+export interface ShadeOptions {
+  /** As {@link SurfaceOptions.lightColors}. */
+  readonly lightColors?: LightColorUniforms;
+  /** A roughness in place of the row's. */
+  readonly roughness?: number;
+  /** The sun's shadow, 0–1 (default 1: lit, as until #55). */
+  readonly shadow?: number;
+}
+
+export function createSurfaceShading(): SurfaceShading {
+  return { diffuse: new Color(), specular: new Color(), environment: new Color(), rim: new Color(), color: new Color() };
+}
+
+/**
+ * How a surface of linear base colour `base` shades, before aerial perspective: the CPU mirror
+ * of the shader, for tests. The environment term is Low's (the palette's flat sky light, or
+ * the room a light of its own fills): the analytic sky has no mirror. Writes into and returns `out`.
+ */
+export function shadeSurface(
+  look: Look,
+  surface: SurfaceKey,
+  base: Color,
+  geometry: SurfaceGeometry,
+  options: ShadeOptions = {},
+  out: SurfaceShading = createSurfaceShading(),
+): SurfaceShading {
+  const row: SurfaceParams = SURFACES[surface];
+  const u = options.lightColors ?? look.uniforms;
+  const sun = u.uSunColor.value;
+  const tint = u.uShadowTint.value;
+  const ambient = u.uAmbient.value;
+  const n = geometry.normal;
+  const v = geometry.view;
+  const l = geometry.light ?? look.uniforms.uSunDir.value;
+  const roughness = options.roughness ?? row.roughness;
+  const shadow = options.shadow ?? 1;
+  const nl = n.dot(l);
+  const ndl = clamp01(nl);
+
+  shadeDiffuse(look, surface, base, ndl * shadow, out.diffuse, options.lightColors);
+
+  const a = Math.max(roughness * roughness, 0.002);
+  const ndv = Math.max(n.dot(v), 1e-4);
+  const h = new Vector3().addVectors(l, v).normalize();
+  const ndh = clamp01(n.dot(h));
+  const vdh = clamp01(v.dot(h));
+  let lobe = Math.PI * ggxD(ndh, a) * smithV(ndl, ndv, a) * ndl * shadow;
+  if (row.steppedHighlight) lobe = (lobe >= STEPPED_HIGHLIGHT.at ? 1 : 0) * STEPPED_HIGHLIGHT.level;
+  const specularIntensity = look.uniforms.uSpecularIntensity.value;
+  const [scale, bias] = envBrdf(ndv, roughness);
+  const vl = -v.dot(l);
+  let rim = (1 - ndv) ** 4 * smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp01(vl)) * shadow;
+  rim *= row.rim * look.uniforms.uRimIntensity.value;
+  const f0 = { r: 0, g: 0, b: 0 };
+  for (const c of ['r', 'g', 'b'] as const) f0[c] = row.f0 + (base[c] - row.f0) * row.metalness;
+  const f90 = fresnel90(f0);
+  for (const c of ['r', 'g', 'b'] as const) {
+    out.specular[c] = schlickFresnel(f0[c], vdh, f90) * lobe * sun[c] * specularIntensity;
+    // Low's environment: the sky light, or for a light of its own, the room it fills.
+    const fill = options.lightColors ? (tint[c] + sun[c]) / 2 + ambient[c] : tint[c] + ambient[c];
+    out.environment[c] = (f0[c] * scale + f90 * bias) * fill;
+    out.rim[c] = rim * sun[c] * (1 + (base[c] - 1) * 0.5);
+  }
+  out.color.copy(out.diffuse).add(out.specular).add(out.environment).add(out.rim);
+  return out;
+}
+
+/**
+ * A surface's diffuse alone at a given `N·L × shadow` (the ramp, the shadow tint, the
+ * ambient, and the metalness's darkening), linear. Writes into and returns `target`.
+ */
+export function shadeDiffuse(
+  look: Look,
+  surface: SurfaceKey,
+  base: Color,
+  nDotL: number,
+  target: Color,
+  lightColors?: LightColorUniforms,
+): Color {
+  const row: SurfaceParams = SURFACES[surface];
+  const u = lightColors ?? look.uniforms;
+  const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness);
+  const lift = (1 - level) * look.uniforms.uShadowLift.value;
+  const tint = u.uShadowTint.value;
+  const light = (c: 'r' | 'g' | 'b'): number => tint[c] + (u.uSunColor.value[c] - tint[c]) * level + u.uAmbient.value[c];
+  const dielectric = 1 - row.metalness;
+  return target.setRGB(
+    base.r * dielectric * light('r') + lift * tint.r,
+    base.g * dielectric * light('g') + lift * tint.g,
+    base.b * dielectric * light('b') + lift * tint.b,
+  );
+}
+
+// Inverted-hull outlines.
+
+/**
+ * Outline colour for a linear base colour: darkened and pulled slightly towards the shadow
+ * tint. A CPU mirror of OUTLINE_FRAGMENT, which reads the live shared tint.
+ */
+export function outlineColor(look: Look, base: Color, target: Color): Color {
+  const tint = look.uniforms.uShadowTint.value;
+  return target.setRGB(
+    base.r * OUTLINE_DARKEN * (0.5 + 0.5 * tint.r),
+    base.g * OUTLINE_DARKEN * (0.5 + 0.5 * tint.g),
+    base.b * OUTLINE_DARKEN * (0.5 + 0.5 * tint.b),
+  );
+}
+
+const OUTLINE_VERTEX = /* glsl */ `
+uniform float uOutlineWidth;
+uniform float uOutlineFadeNear;
+uniform float uOutlineFadeFar;
+varying float vViewDistance;
+${NORMAL_GLSL}
+
+void main() {
+  vec4 local = vec4(position, 1.0);
+  vec3 n = normal;
+  #ifdef USE_INSTANCING
+    local = instanceMatrix * local;
+    n = transformNormal(mat3(instanceMatrix), n);
+  #endif
+  vec4 world = modelMatrix * local;
+  vec3 worldNormal = normalize(transformNormal(mat3(modelMatrix), n));
+  float dist = length((viewMatrix * world).xyz);
+  // Thins with distance and is gone by the far fade distance.
+  float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
+  world.xyz += worldNormal * width;
+  vec4 mv = viewMatrix * world;
+  vViewDistance = dist;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const OUTLINE_FRAGMENT = /* glsl */ `
+${LOOK_UNIFORMS_GLSL}
+uniform vec3 uOutlineBase;
+uniform float uOutlineDarken;
+varying float vViewDistance;
+${AERIAL_GLSL}
+
+void main() {
+  // Computed here from the shared shadow tint, so a palette change reaches outlines too.
+  vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
+  gl_FragColor = vec4(aerial(color, vViewDistance), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+export interface OutlineOptions {
+  /** Width (m) up close; default OUTLINE_WIDTH_M. */
+  readonly width?: number;
+  /** A light of its own whose shadow tint colours the outline, as in {@link SurfaceOptions}. */
+  readonly lightColors?: LightColorUniforms;
+}
+
+/**
+ * Material of an inverted-hull outline: back faces pushed out along the normals. `baseColor`
+ * is sRGB `0xRRGGBB`; the shader darkens it (see {@link outlineColor}).
+ */
+export function createOutlineMaterial(look: Look, baseColor: number, options: OutlineOptions = {}): ShaderMaterial {
+  return new ShaderMaterial({
+    name: 'surface-outline',
+    uniforms: {
+      ...look.uniforms,
+      ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
+      uOutlineBase: { value: new Color(baseColor) },
+      uOutlineDarken: { value: OUTLINE_DARKEN },
+      uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_M },
+      uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
+      uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
+    },
+    vertexShader: OUTLINE_VERTEX,
+    fragmentShader: OUTLINE_FRAGMENT,
+    side: BackSide,
+  });
+}
+
+/**
+ * An inverted-hull outline for `source`, sharing its geometry (and, for an instanced mesh, its
+ * instance matrices). Add it next to the source, with the same transform; for poles and
+ * structures only, never terrain or far layers.
+ */
+export function createOutline(source: Mesh, material: ShaderMaterial): Mesh {
+  const geometry: BufferGeometry = source.geometry;
+  if (source instanceof InstancedMesh) {
+    const outline = new InstancedMesh(geometry, material, source.count);
+    outline.instanceMatrix = source.instanceMatrix;
+    // Draw as many instances as the source, whenever its count changes (no allocation).
+    outline.onBeforeRender = () => {
+      outline.count = source.count;
+    };
+    return outline;
+  }
+  return new Mesh(geometry, material);
+}

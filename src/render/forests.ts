@@ -6,7 +6,7 @@ import { MAX_TREES_PER_KIND, TREE_KINDS, type TreeKind } from '../world/forests'
 import type { ChunkDescription } from '../world/generate';
 import { kawaraBandV, type KawaraBand } from './bake';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
-import { createToonMaterial } from './toon';
+import { createSurfaceMaterial } from './surface';
 import { CoverGround, placeInstance, refreshInstances } from './villages';
 
 /*
@@ -101,8 +101,8 @@ export const forestLayer: LayerKind<ChunkDescription> = {
   name: 'forests',
   setup({ look, textures }) {
     const geometries = TREE_KINDS.map(treeGeometry);
-    const material = createToonMaterial(look, { map: textures.kawara });
-    const floorMaterial = createToonMaterial(look, { color: FOREST.floor, map: textures.grass });
+    const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara });
+    const floorMaterial = createSurfaceMaterial(look, 'grass', { color: FOREST.floor, map: textures.grass });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();

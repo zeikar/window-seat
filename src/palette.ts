@@ -50,6 +50,10 @@ export interface Palette {
   readonly fog: number;
   /** The three ramp bands, shadow → mid → lit, in increasing `from`. */
   readonly ramp: readonly [RampStop, RampStop, RampStop];
+  /** The sun-side rim's strength (×sun colour) on silhouettes turned to the sun (render/surface.ts). */
+  readonly rimIntensity: number;
+  /** Scales the sun's specular highlight (GGX) on every surface: 1 is physical. */
+  readonly specularIntensity: number;
 
   // Clouds (they shade through the same ramp).
   readonly cloudLit: number;
@@ -106,8 +110,8 @@ export const GOLDEN_HOUR: Palette = {
   skyTop: 0x3d5bc4,
   groundHaze: 0x7b72a8,
 
-  sunElevationDeg: 9,
-  sunAzimuthDeg: 22,
+  sunElevationDeg: 12,
+  sunAzimuthDeg: 60,
   sun: 0xffd9a6,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
@@ -120,6 +124,8 @@ export const GOLDEN_HOUR: Palette = {
     { from: 0.15, level: 0.55 },
     { from: 0.5, level: 1 },
   ],
+  rimIntensity: 0.5,
+  specularIntensity: 1,
 
   cloudLit: 0xfff2e0,
   cloudMid: 0xf6bdb0,
