@@ -108,15 +108,9 @@ export class Engine {
     // The HDR path antialiases in its own target, so its canvas needs no MSAA (or depth: only
     // the final pass's triangle is drawn to it). Half-float colour targets need
     // EXT_color_buffer_float; without it, start again on the direct path.
-    const asked = options.dither ? (options.renderPath ?? RENDER_PATH) : 'direct';
-    let renderer = createRenderer(asked);
-    if (asked === 'hdr' && !renderer.extensions.has('EXT_color_buffer_float')) {
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer = createRenderer('direct');
-    }
+    const { renderer, path } = openRenderer(options.dither ? (options.renderPath ?? RENDER_PATH) : 'direct', createRenderer);
     this.renderer = renderer;
-    this.renderPath = asked === 'hdr' && renderer.extensions.has('EXT_color_buffer_float') ? 'hdr' : 'direct';
+    this.renderPath = path;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
     this.renderer.toneMappingExposure = options.exposure ?? 1;
@@ -357,6 +351,29 @@ export class Engine {
   private readonly onVisibilityChange = (): void => {
     this.sync();
   };
+}
+
+/** The parts of a renderer {@link openRenderer} uses. */
+export interface FallbackRenderer {
+  readonly extensions: { has(name: string): boolean };
+  dispose(): void;
+  forceContextLoss(): void;
+}
+
+/**
+ * A renderer for the path asked for, and the path it can draw. `hdr` needs half-float colour
+ * targets (`EXT_color_buffer_float`): without them the first renderer is let go and one made
+ * for `direct` takes its place, so the path always matches how its canvas was set up.
+ */
+export function openRenderer<R extends FallbackRenderer>(
+  asked: RenderPath,
+  create: (path: RenderPath) => R,
+): { renderer: R; path: RenderPath } {
+  const first = create(asked);
+  if (asked !== 'hdr' || first.extensions.has('EXT_color_buffer_float')) return { renderer: first, path: asked };
+  first.dispose();
+  first.forceContextLoss();
+  return { renderer: create('direct'), path: 'direct' };
 }
 
 /** A renderer for a path: canvas MSAA and depth on `direct` only (`hdr` has its own). */

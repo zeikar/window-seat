@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CRUISE_SPEED } from '../config';
 import { Ride } from '../sim/Ride';
-import { Engine } from './Engine';
+import { Engine, openRenderer } from './Engine';
 
 describe('Engine', () => {
   it('imports nothing from src/ui/', () => {
@@ -130,6 +130,33 @@ describe('Engine', () => {
     calls.length = 0;
     compile.call({ renderer, scene, camera, post: null });
     expect(calls).toEqual(['canvas']);
+  });
+
+  it('falls back to a renderer made for the direct path where half-float targets are missing', () => {
+    const made: string[] = [];
+    const released: string[] = [];
+    const stub = (floatTargets: boolean) => (path: 'hdr' | 'direct') => {
+      made.push(path);
+      return {
+        path,
+        extensions: { has: (name: string) => name === 'EXT_color_buffer_float' && floatTargets },
+        dispose: () => released.push(`dispose ${path}`),
+        forceContextLoss: () => released.push(`lose ${path}`),
+      };
+    };
+
+    const supported = openRenderer('hdr', stub(true));
+    expect([supported.path, supported.renderer.path, made, released]).toEqual(['hdr', 'hdr', ['hdr'], []]);
+
+    made.length = 0;
+    const missing = openRenderer('hdr', stub(false));
+    // The hdr renderer is released, and the path is the one its replacement was made for.
+    expect([missing.path, missing.renderer.path, made, released]).toEqual(['direct', 'direct', ['hdr', 'direct'], ['dispose hdr', 'lose hdr']]);
+
+    made.length = 0;
+    released.length = 0;
+    const direct = openRenderer('direct', stub(false));
+    expect([direct.path, made, released]).toEqual(['direct', ['direct'], []]);
   });
 
   it('redraws without advancing time only while started and stopped', () => {

@@ -116,8 +116,9 @@ export const PRE_EPIC_BASELINE: Measurement = {
  * (config.ts, RENDER_PATH).
  *
  * `hdr`'s counts add the final pass (one call, one triangle, one geometry) and its target's
- * colour and depth textures. It has 4 fewer programs: every material draws into a target
- * (linear output, no tone mapping), the same variant the glass reflection's bake compiles.
+ * colour and depth textures. It has 5 fewer programs (20, the final pass's own included):
+ * every material draws into a target (linear output, no tone mapping), the same variant the
+ * glass reflection's bake compiles.
  */
 export const LOW_PATH_CANDIDATES: Readonly<Record<'direct' | 'hdr', Measurement>> = {
   direct: {
@@ -148,12 +149,12 @@ export const LOW_PATH_CANDIDATES: Readonly<Record<'direct' | 'hdr', Measurement>
       interior: { p10: 105.6, p50: 142.2, p90: 159.3, samples: 267 },
     },
     counts: {
-      paddies: { calls: 66, triangles: 18237, programs: 21, textures: 16, geometries: 60 },
-      village: { calls: 93, triangles: 42323, programs: 21, textures: 18, geometries: 68 },
-      station: { calls: 132, triangles: 37497, programs: 21, textures: 18, geometries: 70 },
-      coast: { calls: 69, triangles: 20689, programs: 21, textures: 16, geometries: 61 },
-      portal: { calls: 74, triangles: 23863, programs: 21, textures: 16, geometries: 57 },
-      interior: { calls: 59, triangles: 16595, programs: 21, textures: 14, geometries: 56 },
+      paddies: { calls: 66, triangles: 18237, programs: 20, textures: 16, geometries: 60 },
+      village: { calls: 93, triangles: 42323, programs: 20, textures: 18, geometries: 68 },
+      station: { calls: 132, triangles: 37497, programs: 20, textures: 18, geometries: 70 },
+      coast: { calls: 69, triangles: 20689, programs: 20, textures: 16, geometries: 61 },
+      portal: { calls: 74, triangles: 23863, programs: 20, textures: 16, geometries: 57 },
+      interior: { calls: 59, triangles: 16595, programs: 20, textures: 14, geometries: 56 },
     },
   },
 };

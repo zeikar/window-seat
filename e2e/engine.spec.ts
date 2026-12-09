@@ -201,13 +201,17 @@ test.describe('the render paths (#46)', () => {
   test('both paths and every tone-mapping operator compile and draw', async ({ page }) => {
     test.setTimeout(90_000);
     const errors = pipelineErrors(page);
+    // Every path with every operator: the materials' tonemapping_fragment on direct, the final
+    // pass's branches on hdr (hdr with linear is the test above). One load and one frame each.
     for (const [query, path] of [
-      ['pipeline=direct', 'direct'],
-      ['pipeline=hdr&tonemap=neutral', 'hdr'],
+      ['pipeline=direct&tonemap=linear', 'direct'],
+      ['pipeline=direct&tonemap=neutral', 'direct'],
       ['pipeline=direct&tonemap=agx', 'direct'],
+      ['pipeline=hdr&tonemap=neutral', 'hdr'],
+      ['pipeline=hdr&tonemap=agx', 'hdr'],
     ] as const) {
       await page.goto(`./?seed=7&freeze=500&${query}`);
-      await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+      await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
       expect(await page.evaluate(() => window.__windowSeat!.pipeline.path), query).toBe(path);
       // The sky through the window is drawn: bright and warm, not the clear colour's black.
       const pixel = await page.evaluate(() => window.__windowSeat!.readPixel(0.25, 0.2));

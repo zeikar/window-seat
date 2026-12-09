@@ -134,7 +134,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
 - **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
-- **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, dither, sRGB output). Each pass is gated by preset.
+- **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
   - colours (sky targets, sun, shadow tint, ambient, fog, ramp, albedos)
   - the sun's direction and intensity
@@ -181,9 +181,9 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
 | Reference | CI SwiftShader, old iGPU | Iris Xe / Apple M1 | recent MacBook | RTX 4070-class desktop, 1440p |
-| p90 GPU budget | ≤ 125% of the pre-epic SwiftShader p90 | 10 ms | 10 ms | 8 ms |
+| p90 budget | frame time (whole-frame wall time): ≤ 125% of the pre-epic SwiftShader p90 | GPU: 10 ms | GPU: 10 ms | GPU: 8 ms |
 | DPR cap | 1 | 1.25 | 1.5 | 2 |
-| MSAA samples | 4 (the canvas's, direct path) | 2 | 4 | 4 |
+| MSAA samples | canvas MSAA (browser default, 4 on SwiftShader; direct path) | 2 | 4 | 4 |
 | Sun shadows | off | 1 × 2048 to 60 m | 2 × 2048 to 150 m | 2 × 4096, soft PCF |
 | IBL | SH + analytic sky specular | PMREM 64 + SH | PMREM 128 + SH | PMREM 256 + SH |
 | Outlines | hulls | hulls + depth edges | same | same |
