@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import {
+  CI_TREND_REFERENCE,
   frameTimes,
   LOW_P90_BUDGET_FACTOR,
   PRE_EPIC_BASELINE,
@@ -11,10 +12,12 @@ import {
 } from './budgets';
 import { RENDER_WAIT } from './timing';
 
-// The frame-time trend at Low (#48): not part of the suite. CI's dispatched timing job runs it
-// (`WS_TIMING=1 npx playwright test --project=timing`) and writes p10/p50/p90 per reference view
-// to the job summary, next to Low's p90 budget (125% of the pre-epic p90). It never gates:
-// shared runners are too noisy (PR #41's medians).
+// The frame-time trend at Low (#48): not part of the suite. e2e-tools' dispatched timing job
+// runs it (`WS_TIMING=1 npx playwright test --project=timing`) and writes p10/p50/p90 per
+// reference view to the job summary, with each p90's ratio to the CI runner's reference
+// (CI_TREND_REFERENCE, from the same kind of runner: the verdict) and to #46's pre-epic p90
+// (PLAN §6's Low budget, measured on another machine, so only indicative here). Both are held
+// to LOW_P90_BUDGET_FACTOR. It never gates: shared runners are too noisy (PR #41's medians).
 //
 // Measured as the pre-epic baseline was (e2e/budgets.ts): 1280×720 at a pixel ratio of 1, and
 // each sample the wall time of one frame drawn and waited for, `readPixel(0.5, 0.5)` (the whole
@@ -50,20 +53,25 @@ test('frame times at Low over the reference views', async ({ page }, testInfo) =
     results[view] = frameTimes(samples);
   }
 
+  const ratio = (a: number, b: number): string => `${Math.round((a / b) * 100)}%`;
   const rows = (Object.keys(results) as ReferenceViewName[]).map((view) => {
     const t = results[view]!;
-    const budget = Math.round(PRE_EPIC_BASELINE.frameMs[view].p90 * LOW_P90_BUDGET_FACTOR * 10) / 10;
-    const verdict = t.p90 <= budget ? 'within' : '**over**';
-    return `| ${view} | ${t.p10} | ${t.p50} | ${t.p90} | ${t.samples} | ${budget} | ${verdict} |`;
+    const reference = CI_TREND_REFERENCE[view].p90;
+    const baseline = PRE_EPIC_BASELINE.frameMs[view].p90;
+    const verdict = t.p90 <= reference * LOW_P90_BUDGET_FACTOR ? 'within' : '**over**';
+    return `| ${view} | ${t.p10} | ${t.p50} | ${t.p90} | ${t.samples} | ${ratio(t.p90, reference)} | ${ratio(t.p90, baseline)} | ${verdict} |`;
   });
+  const budget = `${LOW_P90_BUDGET_FACTOR * 100}%`;
   const summary = [
     '## Frame times at Low (SwiftShader, 1280×720)',
     '',
     `Wall time of a frame drawn and read back (ms), ${SAMPLE_S} s per view after ${WARM_UP_S} s of warm-up. ` +
-      `The p90 budget is ${LOW_P90_BUDGET_FACTOR * 100}% of the pre-epic p90 (e2e/budgets.ts). A trend only: shared runners are noisy.`,
+      `p90 as a share of the CI runner's reference p90 (CI_TREND_REFERENCE in e2e/budgets.ts) and of #46's pre-epic p90 ` +
+      `(PLAN §6's budget, measured on another machine). The verdict holds p90 to ${budget} of the CI reference. ` +
+      'A trend only: shared runners are noisy.',
     '',
-    '| View | p10 | p50 | p90 | Samples | p90 budget | p90 |',
-    '|---|---|---|---|---|---|---|',
+    `| View | p10 | p50 | p90 | Samples | p90 / CI reference | p90 / #46 | p90 within ${budget} of CI reference |`,
+    '|---|---|---|---|---|---|---|---|',
     ...rows,
     '',
   ].join('\n');

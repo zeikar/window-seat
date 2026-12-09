@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUDGET_FACTORS,
+  CI_TREND_REFERENCE,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   frameTimes,
@@ -153,5 +154,16 @@ describe('frame-time percentiles', () => {
 
   it('hold Low’s p90 to 125% of the pre-epic p90 (PLAN §6)', () => {
     expect(LOW_P90_BUDGET_FACTOR).toBe(1.25);
+  });
+
+  it('have a CI-runner trend reference at every reference view', () => {
+    expect(Object.keys(CI_TREND_REFERENCE)).toEqual(NAMES);
+    for (const name of NAMES) {
+      const t = CI_TREND_REFERENCE[name];
+      expect(t.samples, name).toBeGreaterThan(40);
+      expect(t.p10, name).toBeGreaterThan(0);
+      expect(t.p10, name).toBeLessThanOrEqual(t.p50);
+      expect(t.p50, name).toBeLessThanOrEqual(t.p90);
+    }
   });
 });

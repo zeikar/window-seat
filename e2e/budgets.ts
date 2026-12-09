@@ -180,14 +180,27 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.6×; Medium and Ultra from
- * here until #71 measures them); the other factors are this plan's starting room for the look:
- * shadow passes redraw their casters, grass and denser foliage add triangles, and the baked maps
- * (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render targets: none on
- * Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's table: the HDR
- * target, the shadow map per cascade, GTAO, bloom, shafts and the planar reflection. A child
- * that needs more (a bloom mip chain, say) raises its preset's entry in its own pull request,
- * with the measured counts.
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.6×, and #48's Medium 1.4×
+ * and Ultra 1.75× until #71 measures them); the other factors are this plan's starting room for
+ * the look: shadow passes redraw their casters, grass and denser foliage add triangles, and the
+ * baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
+ * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
+ * table: the HDR target, the shadow map per cascade, GTAO, bloom, shafts and the planar
+ * reflection.
+ *
+ * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
+ * with the measured counts and why. Low's and High's draw calls are PLAN §6's limits, which
+ * src/budgets.test.ts pins, so raising either is a change to PLAN §6 first (and its table). The
+ * raises foreseen now:
+ * - calls: the shadow cascades redraw every caster, once on Medium and twice on High and Ultra
+ *   (#55), so Medium's 1.4× (91 calls at the paddies) and High's 1.6× (104) will likely fire
+ *   there; a GTAO normal pre-pass, if it has one, redraws the scene again; the planar
+ *   reflection (the water child) is a second scene render;
+ * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
+ *   normal and ORM maps;
+ * - triangles: Medium's 1.5× against grass out to 50 m;
+ * - render targets: GTAO (the AO and its blur) and bloom (a mip chain) usually take more than
+ *   one target each.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
@@ -241,9 +254,29 @@ export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): s
 /**
  * Low's frame-time budget (PLAN §6): its p90 at most this times the pre-epic baseline's p90 at
  * the same view, at 1280×720. Shared runners are too noisy to gate on (PR #41's medians), so
- * CI's dispatched timing job only reports it (e2e/frame-times.trend.ts).
+ * e2e-tools' dispatched timing job only reports it (e2e/frame-times.trend.ts), against
+ * {@link CI_TREND_REFERENCE} as well as the baseline.
  */
 export const LOW_P90_BUDGET_FACTOR = 1.25;
+
+/**
+ * The frame-time trend's reference on CI's runner: Low at main's rendering (bf67c2c, which draws
+ * Low exactly as the pre-epic baseline did: LOW_PATH_CANDIDATES.direct), measured by
+ * e2e/frame-times.trend.ts in e2e-tools' timing job (then CI's; run 48314315692): 1280×720,
+ * 10 s per view after 2 s of warm-up. #46's baseline was measured on another machine, and a
+ * shared runner is slower (up to +38% at p50 at the station), so the trend's verdict compares
+ * a run's p90 with this reference's p90, from the same kind of runner; the ratio to #46's p90
+ * (PLAN §6's Low budget) is reported beside it. Refresh it from a timing run when the runner
+ * image changes, never to absorb a look change's cost.
+ */
+export const CI_TREND_REFERENCE: Readonly<Record<ReferenceViewName, FrameTimes>> = {
+  paddies: { p10: 138.7, p50: 141.5, p90: 180.4, samples: 67 },
+  village: { p10: 174.7, p50: 177.6, p90: 192.8, samples: 56 },
+  station: { p10: 194.3, p50: 196.7, p90: 202.2, samples: 51 },
+  coast: { p10: 158.6, p50: 161.3, p90: 165.2, samples: 62 },
+  portal: { p10: 178.1, p50: 179.5, p90: 183.8, samples: 56 },
+  interior: { p10: 128.8, p50: 129.9, p90: 133.3, samples: 76 },
+};
 
 /** The p-th percentile (0–100) of samples, interpolated linearly between the nearest ranks. */
 export function percentile(samples: readonly number[], p: number): number {
