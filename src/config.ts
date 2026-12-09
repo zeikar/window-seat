@@ -120,7 +120,8 @@ export const QUALITY_PRESETS = {
  * - `distanceExponent`, `distanceFallOff`, `scale`: three's GTAO material parameters (the steps'
  *   spacing, the far steps' weight, and the AO's exponent).
  * - `denoise`: three's Poisson denoise over the AO: its samples, rings, radius (px of the AO
- *   target) and the luma, depth and normal weights.
+ *   target) and the luma and depth weights (no normal weight: adaptGtaoShader weighs a
+ *   neighbour by the pixel's own normal, so three's normalPhi does nothing).
  */
 export const GTAO = {
   radiusM: 0.7,
@@ -128,7 +129,7 @@ export const GTAO = {
   distanceExponent: 2,
   distanceFallOff: 1,
   scale: 1.25,
-  denoise: { samples: 8, rings: 2, radius: 6, lumaPhi: 10, depthPhi: 2, normalPhi: 3 },
+  denoise: { samples: 8, rings: 2, radius: 6, lumaPhi: 10, depthPhi: 2 },
 } as const;
 /**
  * The AO is composited (FinalPass) only nearer than this (m of view depth), fading out over the

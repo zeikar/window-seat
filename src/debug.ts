@@ -620,12 +620,6 @@ function readPixels(engine: Engine, points: readonly (readonly [number, number])
   });
 }
 
-/**
- * The render targets bound since the renderer's counts were last reset (Engine.renderFrame
- * resets them at frame start, as renderer.info.autoReset is off): a frame's targets, whichever
- * pass binds them (three's shadow maps bind theirs through the same call). Wraps the renderer's
- * own methods, in the e2e build only.
- */
 /** The AO in force, for {@link DebugHandle.pipeline}. */
 function aoState(engine: Engine): DebugHandle['pipeline']['ao'] {
   const pass = engine.post?.ao;
@@ -634,6 +628,12 @@ function aoState(engine: Engine): DebugHandle['pipeline']['ao'] {
   return { resolution, directions, width: pass.gtao.width, height: pass.gtao.height };
 }
 
+/**
+ * The render targets bound since the renderer's counts were last reset (Engine.renderFrame
+ * resets them at frame start, as renderer.info.autoReset is off): a frame's targets, whichever
+ * pass binds them (three's shadow maps bind theirs through the same call). Wraps the renderer's
+ * own methods, in the e2e build only.
+ */
 function trackFrameTargets(renderer: WebGLRenderer): ReadonlySet<object> {
   const drawn = new Set<object>();
   const setRenderTarget = renderer.setRenderTarget.bind(renderer);

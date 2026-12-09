@@ -187,7 +187,7 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | Sun shadows | off | 1 × 2048 to 60 m | 2 × 2048 to 150 m | 2 × 4096, soft PCF |
 | IBL | SH + analytic sky specular | PMREM 64 + SH | PMREM 128 + SH | PMREM 256 + SH |
 | Outlines | hulls | hulls + depth edges | same | same |
-| GTAO | off | ½ res, 8 dirs | ½ res, 12 | full res, 16 |
+| GTAO | off | ½ res, 8 samples | ½ res, 12 | full res, 16 |
 | Bloom / shafts | off / off | on / off | on / ¼ res | on / ½ res |
 | Grade LUT, lens | none (no post on the direct path) | LUT, vignette | + grain | + subtle CA |
 | Clouds | lit billboards | 3 lit layers | + raymarched layer | + higher res |

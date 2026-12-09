@@ -84,7 +84,7 @@ const engine = new Engine({
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
   // builds) turns it off, to compare and measure.
-  ao: (testable ? aoParam(window.location.search) : null) ?? { tint: ACTIVE_PALETTE.aoTint, strength: ACTIVE_PALETTE.aoStrength },
+  ao: (testable ? aoParam(window.location.search) : null) ?? undefined,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,
   update: (dt) => {
