@@ -26,6 +26,7 @@ export interface QualitySettings {
   readonly shadows: { readonly cascades: number; readonly mapSize: number; readonly distanceM: number; readonly softPcf: boolean };
   readonly pmremSize: number;
   readonly envSpecular: boolean;
+  readonly normalMaps: boolean;
   readonly depthEdges: boolean;
   readonly gtao: { readonly resolution: number; readonly directions: number };
   readonly bloom: boolean;

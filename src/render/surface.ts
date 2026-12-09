@@ -1,6 +1,24 @@
 import { BackSide, Color, InstancedMesh, Mesh, ShaderMaterial, Vector3, type BufferGeometry, type Texture } from 'three';
-import { OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_FADE_NEAR_M, OUTLINE_WIDTH_M } from '../config';
-import { STEPPED_HIGHLIGHT, SURFACES, surfaceAlbedo, surfaceDefines, type SurfaceKey, type SurfaceParams } from '../materials';
+import {
+  NORMAL_MAP_FADE_FAR_M,
+  NORMAL_MAP_FADE_NEAR_M,
+  OUTLINE_DARKEN,
+  OUTLINE_FADE_FAR_M,
+  OUTLINE_FADE_NEAR_M,
+  OUTLINE_WIDTH_M,
+} from '../config';
+import {
+  ORM_VARIATION,
+  STEPPED_HIGHLIGHT,
+  SURFACES,
+  surfaceAlbedo,
+  surfaceDefines,
+  surfaceNormalStrength,
+  type SurfaceKey,
+  type SurfaceParams,
+} from '../materials';
+import { getBakedTextures } from './bake';
+import { surfaceMaps } from './bakeMaps';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL } from './worldMaterials';
@@ -19,6 +37,9 @@ import { SKY_COLOR_GLSL } from './worldMaterials';
 //   maps (SURFACE_NORMAL_MAP), sun shadows (SURFACE_SHADOWS), image-based light (SURFACE_IBL)
 //   and aerial perspective (SURFACE_AERIAL). Each child defines its hook and supplies the
 //   function ahead of the defaults (SURFACE_HOOKS_GLSL).
+// - Normal and ORM maps (#51): a surface whose row has baked maps (materials.ts, SURFACE_MAPS)
+//   bends its normal by them, tangent-free, and takes its occlusion, roughness and metalness
+//   from them (SURFACE_MAPS_GLSL).
 // Material parameters come from src/materials.ts by surface key only; colours from the palette.
 // The shared look (uniforms, ramp, palette application) is toon.ts, re-exported here.
 
@@ -48,20 +69,28 @@ export interface SurfaceOptions {
    * colours), so differently coloured parts can share one mesh and one draw call.
    */
   readonly vertexColors?: boolean;
+  /**
+   * Draw without the row's baked normal and ORM maps: flat, with the row's roughness and
+   * metalness, as the CPU mirror shades a point (the probe's patches).
+   */
+  readonly flat?: boolean;
 }
 
 // The preset's surface defines, per look, and the materials that follow them.
 interface SurfaceRegistry {
   envSpecular: boolean;
+  normalMaps: boolean;
   readonly materials: Set<ShaderMaterial>;
 }
 
 const registries = new WeakMap<Look, SurfaceRegistry>();
+/** The normal-map defines of each material with baked maps, in force where the preset has them. */
+const mapDefines = new WeakMap<ShaderMaterial, Readonly<Record<string, string>>>();
 
 function registryOf(look: Look): SurfaceRegistry {
   let registry = registries.get(look);
   if (!registry) {
-    registry = { envSpecular: false, materials: new Set() };
+    registry = { envSpecular: false, normalMaps: false, materials: new Set() };
     registries.set(look, registry);
   }
   return registry;
@@ -72,19 +101,32 @@ function setEnvDefine(material: ShaderMaterial, on: boolean): void {
   else delete material.defines.SURFACE_ENV_SPECULAR;
 }
 
+function setMapDefines(material: ShaderMaterial, on: boolean): void {
+  const defines = mapDefines.get(material);
+  if (!defines) return;
+  for (const [name, value] of Object.entries(defines)) {
+    if (on) material.defines[name] = value;
+    else delete material.defines[name];
+  }
+}
+
 /**
  * Put a quality preset's surface defines in force on every surface material of the look, and
  * on those made from now on: the sky's environment specular on Medium and up, the palette's
- * flat sky light on Low (config.ts, `envSpecular`). Call before the preset's programs compile
- * (Engine.setQuality compiles them); a change marks each material for a new program.
+ * flat sky light on Low (config.ts, `envSpecular`), and the baked normal and ORM maps on
+ * Medium and up, the rows' flat values on Low (`normalMaps`). Call before the preset's
+ * programs compile (Engine.setQuality compiles them); a change marks each material for a new
+ * program.
  */
 export function setSurfaceQuality(look: Look, preset: QualityPreset): void {
   const registry = registryOf(look);
-  const on = PRESETS[preset].envSpecular;
-  if (registry.envSpecular === on) return;
-  registry.envSpecular = on;
+  const { envSpecular, normalMaps } = PRESETS[preset];
+  if (registry.envSpecular === envSpecular && registry.normalMaps === normalMaps) return;
+  registry.envSpecular = envSpecular;
+  registry.normalMaps = normalMaps;
   for (const material of registry.materials) {
-    setEnvDefine(material, on);
+    setEnvDefine(material, envSpecular);
+    setMapDefines(material, normalMaps);
     material.needsUpdate = true;
   }
 }
@@ -94,12 +136,20 @@ export function surfaceEnvSpecular(look: Look): boolean {
   return registryOf(look).envSpecular;
 }
 
+/** Whether the look's surfaces draw their baked normal and ORM maps (see {@link setSurfaceQuality}). */
+export function surfaceNormalMaps(look: Look): boolean {
+  return registryOf(look).normalMaps;
+}
+
 const SURFACE_VERTEX = /* glsl */ `
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec2 vUv;
 #ifdef USE_COLOR
   varying vec3 vTint;
+#endif
+#ifdef SURFACE_MAP_PROJECTED
+  varying vec3 vMapPos;
 #endif
 ${NORMAL_GLSL}
 
@@ -117,6 +167,10 @@ void main() {
   vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
   vWorld = world.xyz;
   vUv = uv;
+  #ifdef SURFACE_MAP_PROJECTED
+    // The object's own position (a chunk's, which stays put as the world streams past).
+    vMapPos = local.xyz;
+  #endif
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -175,8 +229,10 @@ vec2 envBrdf(float ndv, float roughness) {
  * The hooks' defaults: today's look. A child of #44 that fills one in defines its macro and
  * supplies the function (and its uniforms) ahead of these, in createSurfaceMaterial, so no call
  * site changes:
- * - SURFACE_NORMAL_MAP (normal maps, #51): `vec3 surfaceNormal(vec3 n)`, the shading normal
- *   from the geometry's, bent by the map at the row's strength (`uNormalStrength`).
+ * - SURFACE_NORMAL_MAP (normal maps, #51; SURFACE_MAPS_GLSL): `vec3 surfaceNormal(vec3 n)`, the
+ *   shading normal from the geometry's, bent by the map at the row's strength
+ *   (`uNormalStrength`), and `vec3 surfaceOrm()`, the occlusion, roughness and metalness (the
+ *   row's, and no occlusion, by default).
  * - SURFACE_SHADOWS (sun shadows, #55): `float surfaceShadow()`, 0 in the sun's shadow, 1 in
  *   its light; the diffuse ramps `N·L × shadow`, so a cast shadow lands in the shadow band.
  * - SURFACE_IBL (image-based light, #54): `vec3 surfaceAmbient(vec3 n)`, the SH sky irradiance
@@ -187,6 +243,7 @@ vec2 envBrdf(float ndv, float roughness) {
 export const SURFACE_HOOKS_GLSL = /* glsl */ `
 #ifndef SURFACE_NORMAL_MAP
 vec3 surfaceNormal(vec3 n) { return n; }
+vec3 surfaceOrm() { return vec3(1.0, uRoughness, uMetalness); }
 #endif
 #ifndef SURFACE_SHADOWS
 float surfaceShadow() { return 1.0; }
@@ -209,6 +266,58 @@ vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
 #endif
 #ifndef SURFACE_AERIAL
 vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+#endif
+`;
+
+/**
+ * The normal-map hook (SURFACE_NORMAL_MAP, #51): the row's baked normal and ORM maps
+ * (render/bakeMaps.ts), two layers of an array texture (`uMapLayer` and the next), sampled at
+ * the UVs or, for a projected tile
+ * (SURFACE_MAP_PROJECTED: concrete, asphalt), at the object's position across the face's main
+ * axis, `uMapScale` tiles a metre. The normal is bent in a cotangent frame built from
+ * screen-space derivatives (Schüler, "Followup: Normal Mapping Without Precomputed Tangents",
+ * 2013, as three's perturbNormal2Arb), so neither instanced nor custom geometry needs a tangent
+ * attribute. The map holds slopes up to 1, scaled by `uNormalStrength`, and the bend fades out
+ * with view distance (config.ts, NORMAL_MAP_FADE_*): on distant, minified surfaces a derivative
+ * frame shimmers. Seen from behind, the relief is a relief seen from behind.
+ */
+export const SURFACE_MAPS_GLSL = /* glsl */ `
+#ifdef SURFACE_NORMAL_MAP
+uniform sampler2DArray uSurfaceMaps;
+uniform float uMapLayer;
+#ifdef SURFACE_MAP_PROJECTED
+  uniform float uMapScale;
+  varying vec3 vMapPos;
+#endif
+vec2 surfaceMapUv() {
+  #ifdef SURFACE_MAP_PROJECTED
+    // The face's own normal, from the derivatives, so a face takes one projection whole.
+    vec3 f = abs(cross(dFdx(vMapPos), dFdy(vMapPos)));
+    vec2 p = f.x > f.y && f.x > f.z ? vMapPos.zy : (f.y > f.z ? vMapPos.xz : vMapPos.xy);
+    return p * uMapScale;
+  #else
+    return vUv;
+  #endif
+}
+vec3 surfaceNormal(vec3 n) {
+  vec2 uv = surfaceMapUv();
+  vec3 m = texture(uSurfaceMaps, vec3(uv, uMapLayer)).xyz * 2.0 - 1.0;
+  float fade = 1.0 - smoothstep(SURFACE_MAP_FADE_NEAR, SURFACE_MAP_FADE_FAR, length(vWorld - cameraPosition));
+  vec2 slope = m.xy / max(m.z, 0.5) * (uNormalStrength * fade * (gl_FrontFacing ? 1.0 : -1.0));
+  vec3 dp1 = dFdx(vWorld);
+  vec3 dp2 = dFdy(vWorld);
+  vec2 duv1 = dFdx(uv);
+  vec2 duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, n);
+  vec3 dp1perp = cross(n, dp1);
+  vec3 t = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 b = dp2perp * duv1.y + dp1perp * duv2.y;
+  float size = max(dot(t, t), dot(b, b));
+  return size > 0.0 ? normalize(n + (t * slope.x + b * slope.y) * inversesqrt(size)) : n;
+}
+vec3 surfaceOrm() {
+  return texture(uSurfaceMaps, vec3(surfaceMapUv(), uMapLayer + 1.0)).rgb;
+}
 #endif
 `;
 
@@ -235,6 +344,7 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${SURFACE_RAMP_GLSL}
 ${SURFACE_BRDF_GLSL}
+${SURFACE_MAPS_GLSL}
 ${SURFACE_HOOKS_GLSL}
 
 void main() {
@@ -248,24 +358,27 @@ void main() {
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   n = surfaceNormal(n);
+  // Occlusion (of the sky's light), roughness and metalness: the baked ORM map's, or the row's.
+  vec3 orm = surfaceOrm();
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
   float nl = dot(n, l);
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
 
-  // Diffuse: the ramp, with the shadow band lit by the shadow tint and the ambient.
+  // Diffuse: the ramp, with the shadow band lit by the shadow tint and the ambient, both the
+  // sky's light, which a crevice's occlusion dims (and the sun's, by part of it).
   float level = surfaceRamp(ndl * shadow, uRampSoftness);
-  vec3 light = mix(uShadowTint, uSunColor, level) + surfaceAmbient(n);
-  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 light = mix(uShadowTint * orm.r, uSunColor * (1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r)), level) + surfaceAmbient(n) * orm.r;
+  vec3 color = base * (1.0 - orm.b) * light + (1.0 - level) * uShadowLift * uShadowTint;
 
   // The sun's specular. The ramp's light is the sun's irradiance over π, so the lobe is × π.
-  float a = max(uRoughness * uRoughness, 0.002);
+  float a = max(orm.g * orm.g, 0.002);
   float ndv = max(dot(n, v), 1e-4);
   vec3 h = normalize(l + v);
   float ndh = clamp(dot(n, h), 0.0, 1.0);
   float vdh = clamp(dot(v, h), 0.0, 1.0);
-  vec3 f0 = mix(vec3(uF0), base, uMetalness);
+  vec3 f0 = mix(vec3(uF0), base, orm.b);
   float f90 = clamp(50.0 * dot(f0, vec3(0.33)), 0.0, 1.0);
   float lobe = SURFACE_PI * ggxD(ndh, a) * smithV(ndl, ndv, a) * ndl * shadow;
   #ifdef SURFACE_STEPPED_HIGHLIGHT
@@ -275,9 +388,9 @@ void main() {
   #endif
   color += schlickFresnel(f0, f90, vdh) * lobe * uSunColor * uSpecularIntensity;
 
-  // The environment's specular.
-  vec2 env = envBrdf(ndv, uRoughness);
-  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a);
+  // The environment's specular, occluded as the sky's light is.
+  vec2 env = envBrdf(ndv, orm.g);
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a) * orm.r;
 
   // The sun-side rim: grazing to the eye, on the side turned to the sun, strongest backlit.
   float rim = 1.0 - ndv;
@@ -300,6 +413,19 @@ void main() {
 export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: SurfaceOptions = {}): ShaderMaterial {
   const row: SurfaceParams = SURFACES[surface];
   const registry = registryOf(look);
+  // The row's baked maps (shared by every material: getBakedTextures bakes them once).
+  const maps = options.flat ? null : surfaceMaps(getBakedTextures().maps, surface);
+  // The row's map defines go in force only where the preset draws normal maps.
+  const rowDefines = surfaceDefines(surface);
+  const ownMapDefines: Record<string, string> = {};
+  for (const name of ['SURFACE_NORMAL_MAP', 'SURFACE_MAP_PROJECTED']) {
+    if (maps && name in rowDefines) ownMapDefines[name] = rowDefines[name]!;
+    delete rowDefines[name];
+  }
+  if (maps) {
+    ownMapDefines.SURFACE_MAP_FADE_NEAR = glslFloat(NORMAL_MAP_FADE_NEAR_M);
+    ownMapDefines.SURFACE_MAP_FADE_FAR = glslFloat(NORMAL_MAP_FADE_FAR_M);
+  }
   const material = new ShaderMaterial({
     name: 'surface',
     uniforms: {
@@ -312,12 +438,20 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uF0: { value: row.f0 },
       uRim: { value: row.rim },
       uRampSoftness: { value: row.rampSoftness },
-      uNormalStrength: { value: row.normalStrength },
+      uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       ...(options.map ? { uMap: { value: options.map } } : {}),
+      ...(maps
+        ? {
+            uSurfaceMaps: { value: maps.texture },
+            uMapLayer: { value: maps.layer },
+            ...(maps.projectM > 0 ? { uMapScale: { value: 1 / maps.projectM } } : {}),
+          }
+        : {}),
     },
     defines: {
-      ...surfaceDefines(surface),
+      ...rowDefines,
+      SURFACE_SUN_OCCLUSION: glslFloat(ORM_VARIATION.sun),
       ...(SURFACES[surface].steppedHighlight
         ? {
             SURFACE_STEP_AT: glslFloat(STEPPED_HIGHLIGHT.at),
@@ -331,6 +465,10 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
     fragmentShader: SURFACE_FRAGMENT,
   });
   setEnvDefine(material, registry.envSpecular);
+  if (maps) {
+    mapDefines.set(material, ownMapDefines);
+    setMapDefines(material, registry.normalMaps);
+  }
   // Three.js declares the `color` attribute and defines USE_COLOR for this.
   if (options.vertexColors) material.vertexColors = true;
   registry.materials.add(material);
@@ -414,8 +552,12 @@ export interface SurfaceShading {
 export interface ShadeOptions {
   /** As {@link SurfaceOptions.lightColors}. */
   readonly lightColors?: LightColorUniforms;
-  /** A roughness in place of the row's. */
+  /** A roughness in place of the row's (a baked ORM map's G). */
   readonly roughness?: number;
+  /** A metalness in place of the row's (a baked ORM map's B). */
+  readonly metalness?: number;
+  /** The sky light's occlusion, 0–1 (a baked ORM map's R; default 1: open). */
+  readonly occlusion?: number;
   /** The sun's shadow, 0–1 (default 1: lit, as until #55). */
   readonly shadow?: number;
 }
@@ -446,11 +588,13 @@ export function shadeSurface(
   const v = geometry.view;
   const l = geometry.light ?? look.uniforms.uSunDir.value;
   const roughness = options.roughness ?? row.roughness;
+  const metalness = options.metalness ?? row.metalness;
+  const occlusion = options.occlusion ?? 1;
   const shadow = options.shadow ?? 1;
   const nl = n.dot(l);
   const ndl = clamp01(nl);
 
-  shadeDiffuse(look, surface, base, ndl * shadow, out.diffuse, options.lightColors);
+  shadeDiffuse(look, surface, base, ndl * shadow, out.diffuse, options.lightColors, { metalness, occlusion });
 
   const a = Math.max(roughness * roughness, 0.002);
   const ndv = Math.max(n.dot(v), 1e-4);
@@ -465,13 +609,13 @@ export function shadeSurface(
   let rim = (1 - ndv) ** 4 * smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp01(vl)) * shadow;
   rim *= row.rim * look.uniforms.uRimIntensity.value;
   const f0 = { r: 0, g: 0, b: 0 };
-  for (const c of ['r', 'g', 'b'] as const) f0[c] = row.f0 + (base[c] - row.f0) * row.metalness;
+  for (const c of ['r', 'g', 'b'] as const) f0[c] = row.f0 + (base[c] - row.f0) * metalness;
   const f90 = fresnel90(f0);
   for (const c of ['r', 'g', 'b'] as const) {
     out.specular[c] = schlickFresnel(f0[c], vdh, f90) * lobe * sun[c] * specularIntensity;
     // Low's environment: the sky light, or for a light of its own, the room it fills.
     const fill = options.lightColors ? (tint[c] + sun[c]) / 2 + ambient[c] : tint[c] + ambient[c];
-    out.environment[c] = (f0[c] * scale + f90 * bias) * fill;
+    out.environment[c] = (f0[c] * scale + f90 * bias) * fill * occlusion;
     out.rim[c] = rim * sun[c] * (1 + (base[c] - 1) * 0.5);
   }
   out.color.copy(out.diffuse).add(out.specular).add(out.environment).add(out.rim);
@@ -480,7 +624,9 @@ export function shadeSurface(
 
 /**
  * A surface's diffuse alone at a given `N·L × shadow` (the ramp, the shadow tint, the
- * ambient, and the metalness's darkening), linear. Writes into and returns `target`.
+ * ambient, and the metalness's darkening), linear, the sky's light (the tint and the ambient)
+ * occluded by `maps.occlusion` and the sun's by ORM_VARIATION.sun of it, and the metalness the row's unless `maps` gives one. Writes
+ * into and returns `target`.
  */
 export function shadeDiffuse(
   look: Look,
@@ -489,14 +635,18 @@ export function shadeDiffuse(
   nDotL: number,
   target: Color,
   lightColors?: LightColorUniforms,
+  maps: { readonly metalness?: number; readonly occlusion?: number } = {},
 ): Color {
   const row: SurfaceParams = SURFACES[surface];
   const u = lightColors ?? look.uniforms;
   const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness);
   const lift = (1 - level) * look.uniforms.uShadowLift.value;
   const tint = u.uShadowTint.value;
-  const light = (c: 'r' | 'g' | 'b'): number => tint[c] + (u.uSunColor.value[c] - tint[c]) * level + u.uAmbient.value[c];
-  const dielectric = 1 - row.metalness;
+  const occlusion = maps.occlusion ?? 1;
+  const sun = 1 - ORM_VARIATION.sun * (1 - occlusion);
+  const light = (c: 'r' | 'g' | 'b'): number =>
+    tint[c] * occlusion + (u.uSunColor.value[c] * sun - tint[c] * occlusion) * level + u.uAmbient.value[c] * occlusion;
+  const dielectric = 1 - (maps.metalness ?? row.metalness);
   return target.setRGB(
     base.r * dielectric * light('r') + lift * tint.r,
     base.g * dielectric * light('g') + lift * tint.g,

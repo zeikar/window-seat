@@ -186,6 +186,7 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | MSAA samples | canvas MSAA (browser default, 4 on SwiftShader; direct path) | 2 | 4 | 4 |
 | Sun shadows | off | 1 × 2048 to 60 m | 2 × 2048 to 150 m | 2 × 4096, soft PCF |
 | IBL | SH + analytic sky specular | PMREM 64 + SH | PMREM 128 + SH | PMREM 256 + SH |
+| Normal and ORM maps | off (flat rows) | on | same | same |
 | Outlines | hulls | hulls + depth edges | same | same |
 | GTAO | off | ½ res, 8 dirs | ½ res, 12 | full res, 16 |
 | Bloom / shafts | off / off | on / off | on / ¼ res | on / ½ res |

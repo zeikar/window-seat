@@ -94,7 +94,8 @@ The guard reads the table below, so keep to this format:
     - calls: the shadow cascades redraw every caster, once on Medium and twice on High and Ultra
       (#55); a GTAO normal pre-pass, if it has one, redraws the scene; the planar reflection
       (the water child) is a second scene render;
-    - textures: Low's room (3 more at the paddies) against #50's per-surface normal and ORM maps;
+    - textures: Low's room (3 more at the paddies), which #51's normal and ORM maps leave alone:
+      Low draws none, and Medium and up hold every surface's pair in two array textures (+2);
     - triangles: Medium's against grass out to 50 m;
     - render targets: GTAO and bloom usually take more than one target each.
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's

@@ -1,0 +1,486 @@
+import {
+  ClampToEdgeWrapping,
+  DataArrayTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  NoColorSpace,
+  RepeatWrapping,
+  RGBAFormat,
+  UnsignedByteType,
+} from 'three';
+import { PROJECTED_MAP_TILES, SURFACE_MAPS, SURFACES, surfaceOrmRange, type MapTile, type SurfaceKey } from '../materials';
+import { createRandom, type Random } from '../sim/random';
+import { KAWARA_BANDS, type BakedImages, type KawaraBand, type Raster } from './bake';
+
+// Startup map baking (#51): a tangent-space normal map and an ORM map (R ambient occlusion,
+// G roughness, B metalness) for each tile of materials.ts's MAP_TILES, baked once on the CPU as
+// bake.ts paints, in plain byte arithmetic seeded by BAKE_SEED, so the bytes are the same on
+// every browser and every load.
+//
+// Each tile's height field is its painted luminance (so the relief lines up with what is
+// painted: blades, grain, the weave's ribs, roof-tile courses) plus seeded tiling noise; concrete
+// and asphalt have no painted tile and take their relief from the noise alone. From the height:
+// - normals from its slopes (a Sobel gradient), at most 1, so a surface's `normalStrength`
+//   tilts it by at most atan(normalStrength) (materials.ts); stored as `n × 0.5 + 0.5`;
+// - occlusion from how far a texel sits below its neighbourhood (a crevice);
+// - roughness from the surface's row, a little rougher in the crevices and varied by noise,
+//   inside surfaceOrmRange; metalness the row's.
+// The maps are twice the painted tiles' resolution (PLAN §6: the baked maps are finer than the
+// Phase 1 textures), and wrap as their tiles do, so they tile without a seam.
+
+/** The square tiles, one layer each of the shared array textures, in this order. */
+export const MAP_LAYERS = ['grass', 'woodGrain', 'moquette', 'sand', 'concrete', 'asphalt'] as const satisfies readonly MapTile[];
+export type LayerTile = (typeof MAP_LAYERS)[number];
+
+/** How many map texels per painted texel. */
+const UPSCALE = 2;
+/** Side of a square tile's maps (texels): bake.ts's 128-texel tiles, twice over. */
+export const MAP_TILE_SIZE = 128 * UPSCALE;
+
+/** The size (m) a projected tile (materials.ts, PROJECTED_MAP_TILES) spans on a surface. */
+export const PROJECTED_TILE_M: Readonly<Record<'concrete' | 'asphalt', number>> = { concrete: 1.5, asphalt: 3 };
+
+/**
+ * A tile's relief: `paint` scales its painted luminance (0–1) into height, `noise` its seeded
+ * noise (0–1, `cells` lattice cells across the tile, `octaves` of them), both in texels of
+ * height per unit, so the slope between neighbouring texels is about their height difference.
+ * `pits` adds that many small seeded dents (concrete's pores, asphalt's chips) of `pitDepth`.
+ * `cavity` is how fast height below the neighbourhood turns into occlusion (and roughness): fully
+ * occluded `1 / cavity` texels of height down.
+ */
+interface Relief {
+  readonly paint: number;
+  readonly noise: number;
+  readonly cells: number;
+  readonly octaves: number;
+  readonly pits: number;
+  readonly pitDepth: number;
+  readonly cavity: number;
+}
+
+const TILE_RELIEF: Readonly<Record<LayerTile, Relief>> = {
+  grass: { paint: 4, noise: 3, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 3 },
+  woodGrain: { paint: 6, noise: 3, cells: 8, octaves: 3, pits: 0, pitDepth: 0, cavity: 5 },
+  moquette: { paint: 6, noise: 3, cells: 32, octaves: 2, pits: 0, pitDepth: 0, cavity: 6 },
+  sand: { paint: 4, noise: 4, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 3 },
+  concrete: { paint: 0, noise: 14, cells: 8, octaves: 4, pits: 700, pitDepth: 1.5, cavity: 4 },
+  asphalt: { paint: 0, noise: 8, cells: 32, octaves: 3, pits: 1600, pitDepth: 1, cavity: 3 },
+};
+
+/** The kawara atlas's bands: the surface each is (its ORM and normal strength) and its relief. */
+const KAWARA_BAND_SURFACE: Readonly<Record<KawaraBand, SurfaceKey>> = {
+  roof: 'kawara',
+  ridge: 'kawara',
+  soffit: 'wood',
+  wallLower: 'plaster',
+  wallUpper: 'plaster',
+  plaster: 'plaster',
+  footing: 'concrete',
+  bark: 'foliage',
+  cedar: 'foliage',
+  broadleaf: 'foliage',
+  gravel: 'concrete',
+  vendingDeep: 'plastic',
+  vendingPale: 'plastic',
+};
+const KAWARA_RELIEF: Relief = { paint: 7, noise: 1, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 5 };
+
+/** Normal and ORM maps of one tile, RGBA rows top first, like bake.ts's rasters. */
+export interface TileMaps {
+  readonly normal: Raster;
+  readonly orm: Raster;
+}
+
+export interface BakedMaps {
+  readonly layers: Readonly<Record<LayerTile, TileMaps>>;
+  /** The kawara atlas's maps, its bands laid out as KAWARA_BANDS lays out its colours. */
+  readonly kawara: TileMaps;
+}
+
+/** The surface a square tile's maps are (materials.ts, SURFACE_MAPS: the one row naming it). */
+export function layerSurface(tile: LayerTile): SurfaceKey {
+  const keys = (Object.keys(SURFACE_MAPS) as SurfaceKey[]).filter((key) => SURFACE_MAPS[key] === tile);
+  if (keys.length !== 1) throw new Error(`tile ${tile}: ${keys.length} surfaces, not one`);
+  return keys[0]!;
+}
+
+/** The surface an atlas row (top first, in the colour atlas's rows) is. */
+export function kawaraRowSurface(row: number): SurfaceKey {
+  for (const band of Object.keys(KAWARA_BANDS) as KawaraBand[]) {
+    const [r0, r1] = KAWARA_BANDS[band];
+    if (row >= r0 && row < r1) return KAWARA_BAND_SURFACE[band];
+  }
+  throw new Error(`kawara row ${row} is in no band`);
+}
+
+const mod = (a: number, n: number): number => ((a % n) + n) % n;
+
+/**
+ * Tiling value noise in [0, 1]: `octaves` octaves from `cellsX` × `cellsY` lattice cells across
+ * the grid, each twice the last's frequency at half its amplitude. It wraps across x always,
+ * and across y with whole cells (as it has here).
+ */
+function fbm(width: number, height: number, cellsX: number, cellsY: number, octaves: number, rng: Random): Float32Array {
+  const out = new Float32Array(width * height);
+  // Per column (and per row): the lattice cells either side and the smoothed weight between.
+  const x0 = new Int32Array(width);
+  const x1 = new Int32Array(width);
+  const wx = new Float32Array(width);
+  let amplitude = 1;
+  let total = 0;
+  for (let o = 0; o < octaves; o++) {
+    const cx = cellsX << o;
+    const cy = cellsY << o;
+    const lattice = new Float32Array(cx * cy);
+    for (let i = 0; i < lattice.length; i++) lattice[i] = rng.next();
+    for (let x = 0; x < width; x++) {
+      const fx = ((x + 0.5) / width) * cx;
+      const i = Math.floor(fx);
+      const t = fx - i;
+      x0[x] = mod(i, cx);
+      x1[x] = mod(i + 1, cx);
+      wx[x] = t * t * (3 - 2 * t);
+    }
+    for (let y = 0; y < height; y++) {
+      const fy = ((y + 0.5) / height) * cy;
+      const j = Math.floor(fy);
+      const ty = fy - j;
+      const sy = ty * ty * (3 - 2 * ty);
+      const row0 = mod(j, cy) * cx;
+      const row1 = mod(j + 1, cy) * cx;
+      const o = y * width;
+      for (let x = 0; x < width; x++) {
+        const sx = wx[x]!;
+        const a = lattice[row0 + x0[x]!]!;
+        const b = lattice[row0 + x1[x]!]!;
+        const c = lattice[row1 + x0[x]!]!;
+        const d = lattice[row1 + x1[x]!]!;
+        const top = a + (b - a) * sx;
+        out[o + x]! += (top + (c + (d - c) * sx - top) * sy) * amplitude;
+      }
+    }
+    total += amplitude;
+    amplitude *= 0.5;
+  }
+  const scale = 1 / total;
+  for (let i = 0; i < out.length; i++) out[i]! *= scale;
+  return out;
+}
+
+/**
+ * Where a texel's vertical neighbours are: rows wrap round the tile, or (an atlas) stay inside
+ * their band, so no band's relief bleeds into the next. `up[y]` and `down[y]` are row indices.
+ */
+interface Rows {
+  readonly up: Int32Array;
+  readonly down: Int32Array;
+}
+
+function wrappedRows(height: number): Rows {
+  const up = new Int32Array(height);
+  const down = new Int32Array(height);
+  for (let y = 0; y < height; y++) {
+    up[y] = mod(y - 1, height);
+    down[y] = mod(y + 1, height);
+  }
+  return { up, down };
+}
+
+/** Rows clamped inside each band of `bands` (first and past-the-last rows, in map rows). */
+function bandRows(height: number, bands: readonly (readonly [number, number])[]): Rows {
+  const up = new Int32Array(height);
+  const down = new Int32Array(height);
+  for (const [r0, r1] of bands) {
+    for (let y = r0; y < r1; y++) {
+      up[y] = Math.max(y - 1, r0);
+      down[y] = Math.min(y + 1, r1 - 1);
+    }
+  }
+  return { up, down };
+}
+
+/**
+ * The painted raster's luminance, stretched to 0–1 over each of `regions` (row ranges; a dark
+ * tile like the moquette has as much relief as a light one), times `scale`, at `upscale` × its
+ * resolution (bilinear, wrapping), into `out`.
+ */
+function luminanceHeight(
+  painted: Raster,
+  regions: readonly (readonly [number, number])[],
+  upscale: number,
+  scale: number,
+  out: Float32Array,
+): void {
+  const w = painted.width;
+  const h = painted.height;
+  const d = painted.data;
+  if (upscale === 1) {
+    for (const [r0, r1] of regions) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = r0 * w; i < r1 * w; i++) {
+        const l = 0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!;
+        out[i] = l;
+        if (l < lo) lo = l;
+        if (l > hi) hi = l;
+      }
+      const k = hi > lo ? scale / (hi - lo) : 0;
+      for (let i = r0 * w; i < r1 * w; i++) out[i] = (out[i]! - lo) * k;
+    }
+    return;
+  }
+  const lum = new Float32Array(w * h);
+  luminanceHeight(painted, regions, 1, scale, lum);
+  const W = w * upscale;
+  const H = h * upscale;
+  // Each map column's source columns and the weight between them.
+  const c0 = new Int32Array(W);
+  const c1 = new Int32Array(W);
+  const cx = new Float32Array(W);
+  for (let X = 0; X < W; X++) {
+    const fx = (X + 0.5) / upscale - 0.5;
+    const i = Math.floor(fx);
+    c0[X] = mod(i, w);
+    c1[X] = mod(i + 1, w);
+    cx[X] = fx - i;
+  }
+  for (let Y = 0; Y < H; Y++) {
+    const fy = (Y + 0.5) / upscale - 0.5;
+    const j = Math.floor(fy);
+    const ty = fy - j;
+    const o0 = mod(j, h) * w;
+    const o1 = mod(j + 1, h) * w;
+    for (let X = 0; X < W; X++) {
+      const i0 = c0[X]!;
+      const i1 = c1[X]!;
+      const tx = cx[X]!;
+      const top = lum[o0 + i0]! + (lum[o0 + i1]! - lum[o0 + i0]!) * tx;
+      const bottom = lum[o1 + i0]! + (lum[o1 + i1]! - lum[o1 + i0]!) * tx;
+      out[Y * W + X] = top + (bottom - top) * ty;
+    }
+  }
+}
+
+/** Small round dents, wrapping: concrete's pores and asphalt's chips. */
+function addPits(height: Float32Array, size: number, count: number, depth: number, rng: Random): void {
+  for (let p = 0; p < count; p++) {
+    const cx = rng.next() * size;
+    const cy = rng.next() * size;
+    const r = rng.range(0.8, 2.2);
+    const dent = depth * rng.range(0.5, 1);
+    const reach = Math.ceil(r);
+    for (let y = Math.floor(cy) - reach; y <= Math.floor(cy) + reach; y++) {
+      for (let x = Math.floor(cx) - reach; x <= Math.floor(cx) + reach; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        const t = 1 - (dx * dx + dy * dy) / (r * r);
+        if (t > 0) height[mod(y, size) * size + mod(x, size)]! -= dent * t * t;
+      }
+    }
+  }
+}
+
+/**
+ * How far (texels of height) below its neighbours a texel sits before it counts as a crevice:
+ * the noise's gentle dips stay open, so only the painted cracks, seams and courses darken.
+ */
+const CAVITY_FLOOR = 0.1;
+
+/** A 0–1 value as a byte, rounded to nearest. */
+const toByte = (v: number): number => (v * 255 + 0.5) | 0;
+
+function createRasterOf(width: number, height: number): Raster {
+  return { width, height, data: new Uint8Array(width * height * 4) };
+}
+
+/**
+ * Normal and ORM maps from a height field (texels of height). Per row: the surface it is
+ * (its ORM range) and the largest slope its normals may take (1, or an atlas band's strength).
+ */
+function mapsFromHeight(
+  height: Float32Array,
+  width: number,
+  rows: Rows,
+  relief: Relief,
+  rowSurface: (y: number) => SurfaceKey,
+  rowMaxSlope: (y: number) => number,
+  variation: Float32Array,
+): TileMaps {
+  const h = height.length / width;
+  const normal = createRasterOf(width, h);
+  const orm = createRasterOf(width, h);
+  for (let y = 0; y < h; y++) {
+    const up = rows.up[y]! * width;
+    const down = rows.down[y]! * width;
+    const o = y * width;
+    const maxSlope = rowMaxSlope(y);
+    const range = surfaceOrmRange(rowSurface(y));
+    const [r0, r1] = range.roughness;
+    const centre = SURFACES[rowSurface(y)].roughness;
+    const [o0] = range.occlusion;
+    const metal = toByte(range.metalness[0]);
+    for (let x = 0; x < width; x++) {
+      const l = x === 0 ? width - 1 : x - 1;
+      const r = x === width - 1 ? 0 : x + 1;
+      // Sobel, normalised to a height difference per texel.
+      const gx = (height[up + r]! + 2 * height[o + r]! + height[down + r]! - height[up + l]! - 2 * height[o + l]! - height[down + l]!) / 8;
+      const gy = (height[down + l]! + 2 * height[down + x]! + height[down + r]! - height[up + l]! - 2 * height[up + x]! - height[up + r]!) / 8;
+      // The slope along u is -gx; along v (up the image, as v = 1 is its top row) it is +gy.
+      let sx = -gx;
+      let sy = gy;
+      const s = Math.sqrt(sx * sx + sy * sy);
+      if (s > 1) {
+        sx /= s;
+        sy /= s;
+      }
+      sx *= maxSlope;
+      sy *= maxSlope;
+      const inv = 1 / Math.sqrt(sx * sx + sy * sy + 1);
+      const i = (o + x) * 4;
+      normal.data[i] = toByte(sx * inv * 0.5 + 0.5);
+      normal.data[i + 1] = toByte(sy * inv * 0.5 + 0.5);
+      normal.data[i + 2] = toByte(inv * 0.5 + 0.5);
+      normal.data[i + 3] = 255;
+      // A crevice: below its eight neighbours' mean (fully occluded 1 / relief.cavity texels down).
+      const around =
+        (height[up + l]! + height[up + x]! + height[up + r]! + height[o + l]! + height[o + r]! + height[down + l]! + height[down + x]! + height[down + r]!) / 8;
+      const cavity = Math.min(Math.max((around - height[o + x]! - CAVITY_FLOOR) * relief.cavity, 0), 1);
+      const occlusion = 1 - (1 - o0) * cavity;
+      // Rougher in crevices, and varied by noise either way, about the row's roughness.
+      const vary = (variation[o + x]! - 0.5) * 2;
+      const rough = Math.min(Math.max(centre + (r1 - r0) * 0.5 * (0.7 * vary + 0.6 * cavity), r0), r1);
+      orm.data[i] = toByte(occlusion);
+      orm.data[i + 1] = toByte(rough);
+      orm.data[i + 2] = metal;
+      orm.data[i + 3] = 255;
+    }
+  }
+  return { normal, orm };
+}
+
+function bakeLayer(tile: LayerTile, painted: Raster | null, seed: number): TileMaps {
+  const relief = TILE_RELIEF[tile];
+  const size = MAP_TILE_SIZE;
+  const rng = createRandom(seed);
+  const height = new Float32Array(size * size);
+  if (painted && relief.paint > 0) luminanceHeight(painted, [[0, painted.height]], UPSCALE, relief.paint, height);
+  const noise = fbm(size, size, relief.cells, relief.cells, relief.octaves, rng);
+  for (let i = 0; i < height.length; i++) height[i]! += noise[i]! * relief.noise;
+  if (relief.pits > 0) addPits(height, size, relief.pits, relief.pitDepth, rng);
+  const surface = layerSurface(tile);
+  return mapsFromHeight(height, size, wrappedRows(size), relief, () => surface, () => 1, noise);
+}
+
+/**
+ * The kawara atlas's maps, at the atlas's own resolution (it is four tiles' worth of texels, and
+ * its painted bands are crisp already), each band's relief kept inside the band.
+ */
+function bakeKawara(painted: Raster, seed: number): TileMaps {
+  const rng = createRandom(seed);
+  const { width, height } = painted;
+  const bands = Object.values(KAWARA_BANDS);
+  const rows = bandRows(height, bands);
+  const relief = KAWARA_RELIEF;
+  const field = new Float32Array(width * height);
+  luminanceHeight(painted, bands, 1, relief.paint, field);
+  // Square noise cells, `cells` across the atlas.
+  const noise = fbm(width, height, relief.cells, (relief.cells * height) / width, relief.octaves, rng);
+  for (let i = 0; i < field.length; i++) field[i]! += noise[i]! * relief.noise;
+  // Each band bends at its own surface's strength (the atlas's materials apply none of theirs).
+  return mapsFromHeight(field, width, rows, relief, kawaraRowSurface, (y) => SURFACES[kawaraRowSurface(y)].normalStrength, noise);
+}
+
+/** Salts of each tile's seed, so the tiles' noise is independent. */
+const TILE_SALT: Readonly<Record<MapTile, number>> = {
+  grass: 301,
+  woodGrain: 302,
+  moquette: 303,
+  sand: 304,
+  concrete: 305,
+  asphalt: 306,
+  kawara: 307,
+};
+
+/** Bake every tile's maps from the painted images. Pure: the same images and seed bake the same bytes. */
+export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
+  const painted: Readonly<Record<LayerTile, Raster | null>> = {
+    grass: images.grass,
+    woodGrain: images.woodGrain,
+    moquette: images.moquette,
+    sand: images.sand,
+    concrete: null,
+    asphalt: null,
+  };
+  const layers = Object.fromEntries(MAP_LAYERS.map((tile) => [tile, bakeLayer(tile, painted[tile], seed + TILE_SALT[tile])])) as Record<
+    LayerTile,
+    TileMaps
+  >;
+  return { layers, kawara: bakeKawara(images.kawara, seed + TILE_SALT.kawara) };
+}
+
+// The GPU side: array textures, a tile's normal map in one layer and its ORM map in the next,
+// so the six square tiles share one texture and the atlas has one of its own (the render budget
+// counts textures, and a surface samples one texture unit for both maps).
+
+/** A surface's maps: the array texture, its normal map's layer, and its ORM map's (the next). */
+export interface SurfaceMaps {
+  readonly texture: DataArrayTexture;
+  /** The normal map's layer; the ORM map is the layer after it. */
+  readonly layer: number;
+  /** For a projected tile, the size (m) it spans; else 0 (it follows the UVs). */
+  readonly projectM: number;
+}
+
+export interface MapTextures {
+  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer. */
+  readonly layers: DataArrayTexture;
+  /** The kawara atlas: its normal, then its ORM layer. */
+  readonly kawara: DataArrayTexture;
+}
+
+/**
+ * An array texture of rasters of one size, data (not colour), mipmapped once on upload. The
+ * rows go in bottom first: an array texture cannot be flipped on upload, and so v = 1 is each
+ * raster's top row, as for bake.ts's flipped colour textures.
+ */
+function arrayTexture(rasters: readonly Raster[], wrapV: boolean): DataArrayTexture {
+  const { width, height } = rasters[0]!;
+  const row = width * 4;
+  const data = new Uint8Array(row * height * rasters.length);
+  rasters.forEach((r, layer) => {
+    const base = layer * row * height;
+    for (let y = 0; y < height; y++) data.set(r.data.subarray(y * row, (y + 1) * row), base + (height - 1 - y) * row);
+  });
+  const texture = new DataArrayTexture(data, width, height, rasters.length);
+  texture.format = RGBAFormat;
+  texture.type = UnsignedByteType;
+  texture.colorSpace = NoColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = wrapV ? RepeatWrapping : ClampToEdgeWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** The baked maps as GPU textures (uploaded, and mipmapped, on first use). */
+export function createMapTextures(maps: BakedMaps): MapTextures {
+  return {
+    layers: arrayTexture(
+      MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]),
+      true,
+    ),
+    // The atlas repeats across, and is clamped down so no band wraps into another.
+    kawara: arrayTexture([maps.kawara.normal, maps.kawara.orm], false),
+  };
+}
+
+/** The maps a surface samples (materials.ts, SURFACE_MAPS), or null for a flat one. */
+export function surfaceMaps(textures: MapTextures, surface: SurfaceKey): SurfaceMaps | null {
+  const tile = SURFACE_MAPS[surface];
+  if (!tile) return null;
+  if (tile === 'kawara') return { texture: textures.kawara, layer: 0, projectM: 0 };
+  const projectM = PROJECTED_MAP_TILES.includes(tile) ? PROJECTED_TILE_M[tile as 'concrete' | 'asphalt'] : 0;
+  return { texture: textures.layers, layer: 2 * MAP_LAYERS.indexOf(tile), projectM };
+}

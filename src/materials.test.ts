@@ -3,12 +3,19 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  ATLAS_MAP_TILES,
+  MAP_TILES,
+  ORM_VARIATION,
   paletteColor,
+  PROJECTED_MAP_TILES,
   SURFACE_KEYS,
+  SURFACE_MAPS,
   SURFACES,
   surfaceAlbedo,
   surfaceDefineCombinations,
   surfaceDefines,
+  surfaceNormalStrength,
+  surfaceOrmRange,
   type SurfaceParams,
 } from './materials';
 import { ALBEDO, CARRIAGE, GOLDEN_HOUR, NEUTRAL_ALBEDO } from './palette';
@@ -105,13 +112,58 @@ describe('the surface table', () => {
     }
   });
 
-  it('adds a shader variant only for a stepped highlight, counted in its define combinations', () => {
+  it('adds a shader variant only for a stepped highlight and for baked maps (projected or not), counted in its define combinations', () => {
     for (const key of SURFACE_KEYS) {
-      expect(Object.keys(surfaceDefines(key)), key).toEqual(SURFACES[key].steppedHighlight ? ['SURFACE_STEPPED_HIGHLIGHT'] : []);
+      const tile = SURFACE_MAPS[key];
+      const expected = [
+        ...(SURFACES[key].steppedHighlight ? ['SURFACE_STEPPED_HIGHLIGHT'] : []),
+        ...(tile ? ['SURFACE_NORMAL_MAP'] : []),
+        ...(tile && PROJECTED_MAP_TILES.includes(tile) ? ['SURFACE_MAP_PROJECTED'] : []),
+      ];
+      expect(Object.keys(surfaceDefines(key)), key).toEqual(expected);
     }
-    // The default (no row defines) and the stepped highlight.
-    const stepped = SURFACE_KEYS.some((key) => SURFACES[key].steppedHighlight);
-    expect(surfaceDefineCombinations()).toBe(stepped ? 2 : 1);
+    // The default (no row defines), the stepped highlight, the maps, and the projected maps.
+    expect(surfaceDefineCombinations()).toBe(4);
+  });
+});
+
+describe('baked normal and ORM maps (#51)', () => {
+  it('map the surfaces with painted or noise relief to a tile, and the rest flat', () => {
+    for (const [key, tile] of Object.entries(SURFACE_MAPS)) {
+      expect(SURFACE_KEYS, key).toContain(key);
+      expect(MAP_TILES, key).toContain(tile);
+    }
+    // Every tile is some surface's; the roofs, the seats and the concrete among them.
+    expect(new Set(Object.values(SURFACE_MAPS))).toEqual(new Set(MAP_TILES));
+    for (const key of ['kawara', 'moquette', 'wood', 'concrete', 'grass'] as const) expect(SURFACE_MAPS[key], key).toBeDefined();
+    // A surface with no relief to show has no maps.
+    for (const key of SURFACE_KEYS) if (SURFACES[key].normalStrength === 0) expect(SURFACE_MAPS[key], key).toBeUndefined();
+    expect(ATLAS_MAP_TILES).toEqual(['kawara']);
+  });
+
+  it('keep the ORM channels inside 0–1, about the row: roughness either side of it, metalness its own', () => {
+    expect(ORM_VARIATION.occlusion).toBeGreaterThan(0);
+    expect(ORM_VARIATION.occlusion).toBeLessThan(1);
+    expect(ORM_VARIATION.sun).toBeGreaterThanOrEqual(0);
+    expect(ORM_VARIATION.sun).toBeLessThanOrEqual(1);
+    for (const key of SURFACE_KEYS) {
+      const row = SURFACES[key];
+      const range = surfaceOrmRange(key);
+      expect(range.occlusion, key).toEqual([ORM_VARIATION.occlusion, 1]);
+      expect(range.roughness[0], key).toBeGreaterThanOrEqual(0);
+      expect(range.roughness[1], key).toBeLessThanOrEqual(1);
+      expect(range.roughness[0], key).toBeLessThanOrEqual(row.roughness);
+      expect(range.roughness[1], key).toBeGreaterThanOrEqual(row.roughness);
+      expect(range.roughness[1] - range.roughness[0], key).toBeLessThanOrEqual(2 * ORM_VARIATION.roughness + 1e-12);
+      expect(range.metalness, key).toEqual([row.metalness, row.metalness]);
+    }
+  });
+
+  it('bend an atlas at full strength (its bands carry their own), any other map at its row’s', () => {
+    for (const key of SURFACE_KEYS) {
+      const tile = SURFACE_MAPS[key];
+      expect(surfaceNormalStrength(key), key).toBe(tile && ATLAS_MAP_TILES.includes(tile) ? 1 : SURFACES[key].normalStrength);
+    }
   });
 });
 
@@ -124,7 +176,7 @@ describe('the ground under the golden-hour sun', () => {
   const edges = GOLDEN_HOUR.ramp.slice(1).map((stop) => stop.from);
   const elevation = (GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180;
 
-  for (const key of ['grass', 'asphalt', 'roadPaint'] as const) {
+  for (const key of ['grass', 'asphalt', 'roadPaint', 'sand'] as const) {
     it(`keeps ${key}'s softness and normal tilt inside the mid band`, () => {
       const row = SURFACES[key];
       const tilt = Math.atan(row.normalStrength);

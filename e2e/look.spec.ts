@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
 
@@ -38,6 +39,15 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   expect(state?.cloudsInView).toBeGreaterThan(0);
   // The textures were painted exactly once, at startup, however many frames have run.
   expect(state?.bakes).toBe(1);
+  // The startup bake, reported (the CI log and the test's annotations) and within its budget:
+  // the painting and the normal and ORM maps (#51) baked from it.
+  const bake = await page.evaluate(() => window.__windowSeat!.bakeTimes);
+  const report = `painting ${bake.paintMs.toFixed(1)} ms, normal and ORM maps ${bake.mapsMs.toFixed(1)} ms`;
+  console.log(`startup bake: ${report}`);
+  testInfo.annotations.push({ type: 'startup bake', description: report });
+  expect(bake.mapsMs, report).toBeGreaterThan(0);
+  expect(bake.mapsMs, report).toBeLessThanOrEqual(MAP_BAKE_BUDGET_MS);
+  expect(bake.paintMs + bake.mapsMs, report).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
 
   // The sky is seen through the carriage window: the camera looks level, so the horizon is
   // straight out, a little above the canvas's middle. The streamed world's ridges stand there,

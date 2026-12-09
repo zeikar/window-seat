@@ -20,7 +20,7 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { OUTLINE_DARKEN } from '../config';
-import { STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACES, surfaceAlbedo } from '../materials';
+import { ORM_VARIATION, STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACE_MAPS, SURFACES, surfaceAlbedo, surfaceNormalStrength } from '../materials';
 import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
 import {
   applyPalette,
@@ -40,9 +40,11 @@ import {
   shadeSurface,
   smithV,
   surfaceEnvSpecular,
+  surfaceNormalMaps,
   surfaceRampLevel,
   SURFACE_BRDF_GLSL,
   SURFACE_HOOKS_GLSL,
+  SURFACE_MAPS_GLSL,
   SURFACE_RAMP_GLSL,
   type LightColorUniforms,
   type Look,
@@ -197,6 +199,38 @@ describe('surface shading (the CPU mirror)', () => {
   });
 });
 
+describe('a baked ORM map in the CPU mirror', () => {
+  const look = createLook(GOLDEN_HOUR);
+  const base = new Color().setScalar(0.5);
+
+  it('occludes the sky’s light in a crevice, and the sun’s by part of it, as the shader does', () => {
+    const u = look.uniforms;
+    for (const nDotL of [-0.3, 0.8]) {
+      const open = shadeSurface(look, 'moquette', base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) });
+      const occluded = shadeSurface(look, 'moquette', base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) }, { occlusion: 0.6 });
+      expect(luma(occluded.diffuse), `N·L ${nDotL}`).toBeLessThan(luma(open.diffuse));
+      expect(luma(occluded.environment)).toBeCloseTo(luma(open.environment) * 0.6, 10);
+      // The light the ramp mixes: the tint and ambient × 0.6, the sun × (1 − sun share × 0.4).
+      const level = surfaceRampLevel(look, Math.max(nDotL, 0), SURFACES.moquette.rampSoftness);
+      const sun = 1 - ORM_VARIATION.sun * 0.4;
+      const light = (c: 'r' | 'g' | 'b'): number =>
+        u.uShadowTint.value[c] * 0.6 + (u.uSunColor.value[c] * sun - u.uShadowTint.value[c] * 0.6) * level + u.uAmbient.value[c] * 0.6;
+      const lift = (1 - level) * u.uShadowLift.value;
+      expect(occluded.diffuse.r).toBeCloseTo(0.5 * light('r') + lift * u.uShadowTint.value.r, 10);
+      expect(occluded.diffuse.b).toBeCloseTo(0.5 * light('b') + lift * u.uShadowTint.value.b, 10);
+    }
+  });
+
+  it('takes the map’s roughness and metalness in place of the row’s', () => {
+    const geometry = { normal: UP, view: lightAt(0.6).clone().setX(-lightAt(0.6).x), light: lightAt(0.6) };
+    const smooth = shadeSurface(look, 'wood', base, geometry, { roughness: 0.3 });
+    const row = shadeSurface(look, 'wood', base, geometry);
+    expect(luma(smooth.specular)).toBeGreaterThan(luma(row.specular));
+    const metal = shadeSurface(look, 'wood', base, geometry, { metalness: 1 });
+    expect(luma(metal.diffuse)).toBeLessThan(luma(row.diffuse) * 0.2);
+  });
+});
+
 describe('GGX specular', () => {
   const look = createLook(GOLDEN_HOUR);
 
@@ -327,7 +361,7 @@ describe('the surface material', () => {
       expect(material.uniforms.uF0!.value, key).toBe(row.f0);
       expect(material.uniforms.uRim!.value, key).toBe(row.rim);
       expect(material.uniforms.uRampSoftness!.value, key).toBe(row.rampSoftness);
-      expect(material.uniforms.uNormalStrength!.value, key).toBe(row.normalStrength);
+      expect(material.uniforms.uNormalStrength!.value, key).toBe(surfaceNormalStrength(key));
       expect(material.uniforms.uBaseColor!.value.getHex(), key).toBe(new Color(surfaceAlbedo(key)).getHex());
       expect('SURFACE_STEPPED_HIGHLIGHT' in material.defines, key).toBe(row.steppedHighlight);
     }
@@ -441,6 +475,56 @@ describe('the surface material', () => {
     expect(textured.uniforms.uMap!.value).toBe(map);
   });
 
+  it('draws its row’s baked normal and ORM maps on presets that have them, flat on Low and when asked', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const concrete = createSurfaceMaterial(look, 'concrete');
+    const wood = createSurfaceMaterial(look, 'wood');
+    const stainless = createSurfaceMaterial(look, 'stainless');
+    const flat = createSurfaceMaterial(look, 'wood', { flat: true });
+    // Low: the maps are bound, but no program samples them.
+    expect(surfaceNormalMaps(look)).toBe(false);
+    for (const m of [concrete, wood, stainless, flat]) expect(m.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
+    expect(concrete.uniforms.uSurfaceMaps).toBeDefined();
+    expect(flat.uniforms.uSurfaceMaps).toBeUndefined();
+    expect(stainless.uniforms.uSurfaceMaps).toBeUndefined();
+    const version = wood.version;
+    setSurfaceQuality(look, 'high');
+    expect(surfaceNormalMaps(look)).toBe(true);
+    expect(wood.version).toBeGreaterThan(version);
+    expect(wood.defines).toHaveProperty('SURFACE_NORMAL_MAP');
+    expect(wood.defines).not.toHaveProperty('SURFACE_MAP_PROJECTED');
+    // Concrete has no painted tile to follow: it projects its noise by position, a size a tile.
+    expect(concrete.defines).toHaveProperty('SURFACE_MAP_PROJECTED');
+    expect(concrete.uniforms.uMapScale!.value).toBeGreaterThan(0);
+    expect(concrete.vertexShader).toContain('vMapPos = local.xyz');
+    for (const m of [stainless, flat]) expect(m.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
+    expect(createSurfaceMaterial(look, 'grass').defines).toHaveProperty('SURFACE_NORMAL_MAP');
+    setSurfaceQuality(look, 'low');
+    expect(wood.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
+    expect(concrete.defines).not.toHaveProperty('SURFACE_MAP_PROJECTED');
+    // The atlas carries its bands' strengths; the others bend at their row's.
+    expect(createSurfaceMaterial(look, 'kawara').uniforms.uNormalStrength!.value).toBe(1);
+    expect(wood.uniforms.uNormalStrength!.value).toBe(SURFACES.wood.normalStrength);
+    expect(Object.keys(SURFACE_MAPS)).toContain('moquette');
+  });
+
+  it('bends its normal tangent-free, from screen-space derivatives, fading out with distance', () => {
+    const glsl = normaliseGlsl(SURFACE_MAPS_GLSL);
+    for (const term of ['dFdx(vWorld)', 'dFdy(vWorld)', 'dFdx(uv)', 'dFdy(uv)', 'cross(dp2,n)', 'cross(n,dp1)', 'inversesqrt(size)']) {
+      expect(glsl, term).toContain(term);
+    }
+    expect(glsl).toContain('smoothstep(SURFACE_MAP_FADE_NEAR,SURFACE_MAP_FADE_FAR,length(vWorld-cameraPosition))');
+    expect(glsl).toContain('uNormalStrength*fade');
+    // The ORM map is the layer after the normal map.
+    expect(glsl).toContain('texture(uSurfaceMaps,vec3(surfaceMapUv(),uMapLayer+1.0)).rgb');
+    const look = createLook(GOLDEN_HOUR);
+    setSurfaceQuality(look, 'high');
+    const wood = createSurfaceMaterial(look, 'wood');
+    expect(wood.vertexShader).not.toMatch(/\btangent\b/);
+    expect(normaliseGlsl(wood.fragmentShader)).toContain(glsl);
+    expect(Number(wood.defines.SURFACE_MAP_FADE_NEAR)).toBeLessThan(Number(wood.defines.SURFACE_MAP_FADE_FAR));
+  });
+
   it('builds surface materials as shader materials, independent of scene lights', () => {
     const material = createSurfaceMaterial(createLook(GOLDEN_HOUR), 'concrete');
     expect(material).toBeInstanceOf(ShaderMaterial);
@@ -505,6 +589,7 @@ vec2 envBrdf(float ndv, float roughness) {            // envBrdf
 const PINNED_HOOKS = /* glsl */ `
 #ifndef SURFACE_NORMAL_MAP
 vec3 surfaceNormal(vec3 n) { return n; }
+vec3 surfaceOrm() { return vec3(1.0, uRoughness, uMetalness); }  // options.occlusion 1, the row's
 #endif
 #ifndef SURFACE_SHADOWS
 float surfaceShadow() { return 1.0; }                 // options.shadow, default 1
@@ -537,24 +622,26 @@ void main() {
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   n = surfaceNormal(n);
+  vec3 orm = surfaceOrm();                            // options.occlusion, roughness, metalness
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
   float nl = dot(n, l);
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
 
-  // shadeDiffuse: level, light, base × (1 − metalness) × light + lift × tint.
+  // shadeDiffuse: level, light (the sky's occluded, the sun's by ORM_VARIATION.sun of it),
+  // base × (1 − metalness) × light + lift × tint.
   float level = surfaceRamp(ndl * shadow, uRampSoftness);
-  vec3 light = mix(uShadowTint, uSunColor, level) + surfaceAmbient(n);
-  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 light = mix(uShadowTint * orm.r, uSunColor * (1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r)), level) + surfaceAmbient(n) * orm.r;
+  vec3 color = base * (1.0 - orm.b) * light + (1.0 - level) * uShadowLift * uShadowTint;
 
   // shadeSurface's specular: a, ndv, h, ndh, vdh, f0, f90 (fresnel90), lobe.
-  float a = max(uRoughness * uRoughness, 0.002);
+  float a = max(orm.g * orm.g, 0.002);
   float ndv = max(dot(n, v), 1e-4);
   vec3 h = normalize(l + v);
   float ndh = clamp(dot(n, h), 0.0, 1.0);
   float vdh = clamp(dot(v, h), 0.0, 1.0);
-  vec3 f0 = mix(vec3(uF0), base, uMetalness);
+  vec3 f0 = mix(vec3(uF0), base, orm.b);
   float f90 = clamp(50.0 * dot(f0, vec3(0.33)), 0.0, 1.0);
   float lobe = SURFACE_PI * ggxD(ndh, a) * smithV(ndl, ndv, a) * ndl * shadow;
   #ifdef SURFACE_STEPPED_HIGHLIGHT
@@ -563,9 +650,9 @@ void main() {
   #endif
   color += schlickFresnel(f0, f90, vdh) * lobe * uSunColor * uSpecularIntensity;
 
-  // shadeSurface's environment: (f0 × scale + f90 × bias) × fill.
-  vec2 env = envBrdf(ndv, uRoughness);
-  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a);
+  // shadeSurface's environment: (f0 × scale + f90 × bias) × fill × occlusion.
+  vec2 env = envBrdf(ndv, orm.g);
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a) * orm.r;
 
   // shadeSurface's rim.
   float rim = 1.0 - ndv;
@@ -617,6 +704,7 @@ describe('the shader, pinned to its CPU mirror', () => {
     expect(Number(stepped.SURFACE_STEP_AT)).toBe(STEPPED_HIGHLIGHT.at);
     expect(Number(stepped.SURFACE_STEP_EDGE)).toBe(STEPPED_HIGHLIGHT.edge);
     expect(Number(stepped.SURFACE_STEP_LEVEL)).toBe(STEPPED_HIGHLIGHT.level);
+    expect(Number(stepped.SURFACE_SUN_OCCLUSION)).toBe(ORM_VARIATION.sun);
     // smithV's 0.5 and floor, envBrdf at its corners, ggxD's normalisation at its peak.
     expect(smithV(1, 1, 1)).toBeCloseTo(0.25, 12);
     const a004 = 2 ** -9.28 + 0.0425;

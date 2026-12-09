@@ -196,8 +196,10 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   (#55), so Medium's 1.4× (91 calls at the paddies) and High's 1.6× (104) will likely fire
  *   there; a GTAO normal pre-pass, if it has one, redraws the scene again; the planar
  *   reflection (the water child) is a second scene render;
- * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
- *   normal and ORM maps;
+ * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17). #51's normal and ORM maps
+ *   take none of it: Low draws no maps (config.ts, `normalMaps`), and on Medium and up every
+ *   surface's pair is two layers of one of two array textures (the square tiles', the kawara
+ *   atlas's), so they add 2 textures at every view (16 at the paddies, 20 at the village);
  * - triangles: Medium's 1.5× against grass out to 50 m;
  * - render targets: GTAO (the AO and its blur) and bloom (a mip chain) usually take more than
  *   one target each.
@@ -245,28 +247,43 @@ export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = 
 };
 
 /**
- * The programs the surface material (#50) adds over the toon material it replaced: the live
- * programs after one frame (the debug handle's `renderInfo`), the same at every reference view,
- * on main before #50 (7f470bc) and with it, at 640×360 as CI measures them.
+ * The programs the surface material (#50) and its baked maps (#51) add over the toon material
+ * they replaced: the live programs after one frame (the debug handle's `renderInfo`), the same
+ * at every reference view, on main before #50 (7f470bc) and with both, at 640×360 as CI
+ * measures them.
  *
  * Material parameters are uniforms, so the surface rows add programs only through their
  * defines (src/materials.ts, surfaceDefines): `combinations` is how many distinct sets of
- * them the table holds, the default (none) among them, here the default and the stepped
- * highlight (stainless). The preset's own define (the sky's environment specular) replaces a
- * variant rather than adding one. The stepped variant adds one program per output it draws to:
- * on Low the carriage draws to the screen (tone mapped) and into the glass reflection's bake (a
- * linear target), so two; on the HDR presets both are the linear target, so one. Either way no
- * more than `combinations` (src/budgets.test.ts).
+ * them the table holds, the default (none) among them: the default, the stepped highlight
+ * (stainless), the baked normal and ORM maps (#51), and the maps projected by position
+ * (concrete, asphalt). The preset's own defines (the sky's environment specular) replace a
+ * variant rather than adding one. Each set beyond the default adds at most a program per kind
+ * of mesh it draws (instanced or not) and per output it draws to: on Low the carriage draws to
+ * the screen (tone mapped) and into the glass reflection's bake (a linear target), so the
+ * stepped variant adds two; on the HDR presets both are the linear target. Low draws no maps
+ * (config.ts, `normalMaps`), so its count is #50's; on the HDR presets the maps add four (uv
+ * and projected, each instanced and not) to #50's 21. src/budgets.test.ts holds the added
+ * programs to (combinations − 1) × 2 × the outputs.
  */
 export const SURFACE_PROGRAMS: {
   readonly combinations: number;
+  readonly outputs: Readonly<Record<QualityPreset, number>>;
   readonly before: Readonly<Record<QualityPreset, number>>;
   readonly after: Readonly<Record<QualityPreset, number>>;
 } = {
-  combinations: 2,
+  combinations: 4,
+  outputs: { low: 2, medium: 1, high: 1, ultra: 1 },
   before: { low: 25, medium: 20, high: 20, ultra: 20 },
-  after: { low: 27, medium: 21, high: 21, ultra: 21 },
+  after: { low: 27, medium: 25, high: 25, ultra: 25 },
 };
+
+/**
+ * The startup bake's budget (PLAN §6, "Baked once": 500 ms of CPU or less on the CI runner), and
+ * the share of it #51's normal and ORM maps may add (200 ms). e2e/look.spec.ts reads the bake's
+ * times from the page (the debug handle's `bakeTimes`), reports them and holds them to these.
+ */
+export const STARTUP_BAKE_BUDGET_MS = 500;
+export const MAP_BAKE_BUDGET_MS = 200;
 
 /** The counts over their budget, one line each (empty when every count is within it). */
 export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): string[] {

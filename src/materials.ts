@@ -328,6 +328,21 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: false,
   },
+  /**
+   * Beach sand and river gravel (the waterside's own material paints them, for now; their
+   * baked maps are ready in the sand tile).
+   */
+  sand: {
+    albedo: 'ALBEDO.sand.1',
+    roughness: 0.95,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: GROUND_NORMAL_STRENGTH,
+    rim: 0,
+    rampSoftness: GROUND_SOFTNESS,
+    steppedHighlight: false,
+    outline: false,
+  },
   /** Overhead wires: thin dark cable that catches a glint of the sun. */
   wire: {
     albedo: 'ALBEDO.wire.0',
@@ -362,6 +377,80 @@ export function paletteColor(key: string): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 2 ** 24 ? value : undefined;
 }
 
+// Baked normal and ORM maps (#51; render/bakeMaps.ts bakes them at startup).
+
+/**
+ * The tiles with baked normal and ORM (occlusion, roughness, metalness) maps: the painted
+ * tiles of render/bake.ts (their relief follows what is painted), the kawara atlas (roof tiles,
+ * plastered walls, foliage and vending fronts in bands, each band its own surface's), and
+ * concrete and asphalt, which have no painted tile and take their relief from noise alone.
+ */
+export const MAP_TILES = ['grass', 'woodGrain', 'moquette', 'sand', 'concrete', 'asphalt', 'kawara'] as const;
+export type MapTile = (typeof MAP_TILES)[number];
+
+/**
+ * The tiles with no painted colour to line up with, mapped by the object's position (a box
+ * projection, the tile's size in metres) rather than by the geometry's UVs, which poles,
+ * platforms, walls and roads don't lay out for a tiling texture.
+ */
+export const PROJECTED_MAP_TILES: readonly MapTile[] = ['concrete', 'asphalt'];
+
+/**
+ * The atlases: one material draws every band, so each band's relief is baked at its own
+ * surface's `normalStrength` (the walls' plaster's, the roof's kawara's), and the material
+ * bends the map at full strength ({@link surfaceNormalStrength}).
+ */
+export const ATLAS_MAP_TILES: readonly MapTile[] = ['kawara'];
+
+/**
+ * The tile each surface's maps come from. A tile's ORM is its surface's: the roughness of
+ * {@link surfaceOrmRange}, so a tile has one surface (the atlas, one per band). A surface not
+ * listed draws flat, with its row's roughness and metalness.
+ */
+export const SURFACE_MAPS: Readonly<Partial<Record<SurfaceKey, MapTile>>> = {
+  grass: 'grass',
+  wood: 'woodGrain',
+  moquette: 'moquette',
+  sand: 'sand',
+  concrete: 'concrete',
+  asphalt: 'asphalt',
+  kawara: 'kawara',
+  plaster: 'kawara',
+  foliage: 'kawara',
+};
+
+/**
+ * How far a baked ORM map moves a surface from its row: its roughness by up to `roughness`
+ * either way (inside 0–1), and its ambient occlusion (1 open, less in crevices) down to
+ * `occlusion` at least. Metalness stays the row's. The occlusion dims the sky's light (the
+ * shadow band's tint and the ambient) in full, and the sun's by `sun` of it: under the
+ * golden hour's low sun a crevice's walls shade its floor too, and in the ramp's flat bands
+ * that is what draws the relief, as a painter darkens the cracks.
+ */
+export const ORM_VARIATION = { roughness: 0.08, occlusion: 0.55, sun: 0.5 } as const;
+
+/**
+ * How strongly a surface's material bends its baked normal map: its row's `normalStrength`, or
+ * for an atlas (whose bands carry their own) all of it.
+ */
+export function surfaceNormalStrength(surface: SurfaceKey): number {
+  const tile = SURFACE_MAPS[surface];
+  return tile && ATLAS_MAP_TILES.includes(tile) ? 1 : SURFACES[surface].normalStrength;
+}
+
+/** A closed range [min, max]. */
+export type Range = readonly [number, number];
+
+/** The ranges a surface's baked ORM channels keep to (occlusion, roughness, metalness). */
+export function surfaceOrmRange(surface: SurfaceKey): { readonly occlusion: Range; readonly roughness: Range; readonly metalness: Range } {
+  const row: SurfaceParams = SURFACES[surface];
+  return {
+    occlusion: [ORM_VARIATION.occlusion, 1],
+    roughness: [Math.max(row.roughness - ORM_VARIATION.roughness, 0), Math.min(row.roughness + ORM_VARIATION.roughness, 1)],
+    metalness: [row.metalness, row.metalness],
+  };
+}
+
 /** A surface's default albedo (sRGB `0xRRGGBB`): its row's palette colour. */
 export function surfaceAlbedo(surface: SurfaceKey): number {
   const color = paletteColor(SURFACES[surface].albedo);
@@ -374,7 +463,14 @@ export function surfaceAlbedo(surface: SurfaceKey): number {
  * material's own (a map, vertex tints): each distinct set is a program variant of its own.
  */
 export function surfaceDefines(surface: SurfaceKey): Record<string, string> {
-  return SURFACES[surface].steppedHighlight ? { SURFACE_STEPPED_HIGHLIGHT: '' } : {};
+  const defines: Record<string, string> = {};
+  if (SURFACES[surface].steppedHighlight) defines.SURFACE_STEPPED_HIGHLIGHT = '';
+  const tile = SURFACE_MAPS[surface];
+  if (tile) {
+    defines.SURFACE_NORMAL_MAP = '';
+    if (PROJECTED_MAP_TILES.includes(tile)) defines.SURFACE_MAP_PROJECTED = '';
+  }
+  return defines;
 }
 
 /**
