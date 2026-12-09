@@ -12,7 +12,7 @@ import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
 import { Sky } from './render/Sky';
-import { createLook, setSurfaceQuality } from './render/surface';
+import { createLook, setSurfaceQuality, surfaceMapTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
@@ -80,6 +80,8 @@ const engine = new Engine({
   // On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
   // sky's gradient dithers itself.
   onRenderPathChange: (path) => sky.setOutputDither(path === 'direct'),
+  // The surfaces' baked maps, baked when a preset first draws them: uploaded as it compiles.
+  uploads: () => surfaceMapTextures(look),
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,

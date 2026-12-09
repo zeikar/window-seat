@@ -200,7 +200,8 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   its three tables live (transmittance, multiple scattering, sky view), so Low has 16 of its 17
  *   at the paddies. #51's normal and ORM maps take none of it: Low draws no maps (config.ts,
  *   `normalMaps`), and on Medium and up every surface's pair is two layers of one of two array
- *   textures (the square tiles', the kawara atlas's), so they add 2 textures at every view;
+ *   textures (the square tiles', the kawara atlas's), so they add 2 textures at every view
+ *   (on High, 19 → 21 at the paddies and 21 → 23 at the village);
  * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
@@ -258,24 +259,25 @@ export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = 
  *
  * Material parameters are uniforms, so the surface rows add programs only through their
  * defines (src/materials.ts, surfaceDefines): `combinations` is how many distinct sets of
- * them the table holds, the default (none) among them: the default, the stepped highlight
- * (stainless), the baked normal and ORM maps (#51), and the maps projected by position
- * (concrete, asphalt). The preset's own defines (the sky's environment specular) replace a
+ * them the table holds on each preset, the default (none) among them: the default, the stepped
+ * highlight (stainless), and where the preset draws them (config.ts, `normalMaps`) the baked
+ * normal and ORM maps (#51) and the maps projected by position (concrete, asphalt). The preset's own defines (the sky's environment specular) replace a
  * variant rather than adding one. Each set beyond the default adds at most a program per kind
  * of mesh it draws (instanced or not) and per output it draws to: on Low the carriage draws to
  * the screen (tone mapped) and into the glass reflection's bake (a linear target), so the
  * stepped variant adds two; on the HDR presets both are the linear target. Low draws no maps
  * (config.ts, `normalMaps`), so its count is #50's; on the HDR presets the maps add four (uv
  * and projected, each instanced and not) to #50's 21. src/budgets.test.ts holds the added
- * programs to (combinations − 1) × 2 × the outputs.
+ * programs to (the preset's combinations − 1) × 2 × its outputs, so map defines leaking onto
+ * Low would not fit.
  */
 export const SURFACE_PROGRAMS: {
-  readonly combinations: number;
+  readonly combinations: Readonly<Record<QualityPreset, number>>;
   readonly outputs: Readonly<Record<QualityPreset, number>>;
   readonly before: Readonly<Record<QualityPreset, number>>;
   readonly after: Readonly<Record<QualityPreset, number>>;
 } = {
-  combinations: 4,
+  combinations: { low: 2, medium: 4, high: 4, ultra: 4 },
   outputs: { low: 2, medium: 1, high: 1, ultra: 1 },
   before: { low: 25, medium: 20, high: 20, ultra: 20 },
   after: { low: 27, medium: 25, high: 25, ultra: 25 },
@@ -283,8 +285,10 @@ export const SURFACE_PROGRAMS: {
 
 /**
  * The startup bake's budget (PLAN §6, "Baked once": 500 ms of CPU or less on the CI runner), and
- * the share of it #51's normal and ORM maps may add (200 ms). e2e/look.spec.ts reads the bake's
- * times from the page (the debug handle's `bakeTimes`), reports them and holds them to these.
+ * the share of it #51's normal and ORM maps may add (200 ms), baked when a preset first draws
+ * them (never on Low). e2e/look.spec.ts reads the bake's times from the page (the debug
+ * handle's `bakeTimes`) and reports them; it holds the total to its budget, and the maps, wall
+ * clock on a shared runner, to 1.5× theirs, annotating any time over it.
  */
 export const STARTUP_BAKE_BUDGET_MS = 500;
 export const MAP_BAKE_BUDGET_MS = 200;

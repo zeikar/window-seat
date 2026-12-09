@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATLAS_MAP_TILES,
   MAP_TILES,
+  ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
   paletteColor,
   PROJECTED_MAP_TILES,
@@ -122,8 +123,11 @@ describe('the surface table', () => {
       ];
       expect(Object.keys(surfaceDefines(key)), key).toEqual(expected);
     }
-    // The default (no row defines), the stepped highlight, the maps, and the projected maps.
+    // The default (no row defines), the stepped highlight, the maps, and the projected maps;
+    // a preset that draws every row flat, the first two only.
     expect(surfaceDefineCombinations()).toBe(4);
+    expect(surfaceDefineCombinations(false)).toBe(2);
+    for (const key of SURFACE_KEYS) expect(Object.keys(surfaceDefines(key, false)), key).not.toContain('SURFACE_NORMAL_MAP');
   });
 });
 
@@ -149,7 +153,10 @@ describe('baked normal and ORM maps (#51)', () => {
     for (const key of SURFACE_KEYS) {
       const row = SURFACES[key];
       const range = surfaceOrmRange(key);
-      expect(range.occlusion, key).toEqual([ORM_VARIATION.occlusion, 1]);
+      // A mean of 1, crevices down to `occlusion` of the ridges: between that and its inverse,
+      // which the stored byte (over ORM_OCCLUSION_SCALE) holds.
+      expect(range.occlusion, key).toEqual([ORM_VARIATION.occlusion, 1 / ORM_VARIATION.occlusion]);
+      expect(range.occlusion[1] / ORM_OCCLUSION_SCALE, key).toBeLessThanOrEqual(1);
       expect(range.roughness[0], key).toBeGreaterThanOrEqual(0);
       expect(range.roughness[1], key).toBeLessThanOrEqual(1);
       expect(range.roughness[0], key).toBeLessThanOrEqual(row.roughness);

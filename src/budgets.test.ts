@@ -134,14 +134,15 @@ describe('render budgets', () => {
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
-    expect(SURFACE_PROGRAMS.combinations).toBe(surfaceDefineCombinations());
     for (const preset of QUALITY_PRESET_NAMES) {
+      // Only the sets the preset draws: no map defines where it draws every row flat.
+      expect(SURFACE_PROGRAMS.combinations[preset], preset).toBe(surfaceDefineCombinations(QUALITY_PRESETS[preset].normalMaps));
       const added = SURFACE_PROGRAMS.after[preset] - SURFACE_PROGRAMS.before[preset];
       // Each non-default set, on instanced and plain meshes, per output (Low: the screen and the
       // glass reflection's linear bake; the HDR presets: their linear target).
       expect(SURFACE_PROGRAMS.outputs[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'direct' ? 2 : 1);
       expect(added, preset).toBeGreaterThanOrEqual(0);
-      expect(added, preset).toBeLessThanOrEqual((SURFACE_PROGRAMS.combinations - 1) * 2 * SURFACE_PROGRAMS.outputs[preset]);
+      expect(added, preset).toBeLessThanOrEqual((SURFACE_PROGRAMS.combinations[preset] - 1) * 2 * SURFACE_PROGRAMS.outputs[preset]);
       for (const view of NAMES) expect(SURFACE_PROGRAMS.after[preset], `${preset} ${view}`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].programs);
     }
     // Before #50, the programs were the pre-epic baseline's on Low (its path then).

@@ -8,7 +8,10 @@ import {
   OUTLINE_WIDTH_M,
 } from '../config';
 import {
+  ATLAS_MAP_TILES,
+  ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
+  SURFACE_MAPS,
   STEPPED_HIGHLIGHT,
   SURFACES,
   surfaceAlbedo,
@@ -17,7 +20,7 @@ import {
   type SurfaceKey,
   type SurfaceParams,
 } from '../materials';
-import { getBakedTextures } from './bake';
+import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
@@ -125,18 +128,37 @@ export function setSurfaceQuality(look: Look, preset: QualityPreset): void {
   const freeMaps = registry.normalMaps && !normalMaps;
   registry.envSpecular = envSpecular;
   registry.normalMaps = normalMaps;
-  const maps = new Set<Texture>();
   for (const material of registry.materials) {
     setEnvDefine(material, envSpecular);
     setMapDefines(material, normalMaps);
     material.needsUpdate = true;
+  }
+  const maps = mapTexturesOf(registry);
+  // The first preset that draws the maps bakes them (once), before its programs compile.
+  if (normalMaps && maps.length > 0) bakeSurfaceMaps();
+  // A preset that draws the rows flat frees the shared map textures' GPU copies, as switching
+  // back must leave no more than the switch made; they keep their data, and a preset that
+  // draws them again uploads them again (Engine.compile, through surfaceMapTextures).
+  if (freeMaps) for (const map of maps) map.dispose();
+}
+
+function mapTexturesOf(registry: SurfaceRegistry): Texture[] {
+  const maps = new Set<Texture>();
+  for (const material of registry.materials) {
     const map = material.uniforms.uSurfaceMaps?.value as Texture | undefined;
     if (map) maps.add(map);
   }
-  // A preset that draws the rows flat frees the shared map textures' GPU copies, as switching
-  // back must leave no more than the switch made; they keep their data, and a preset that
-  // draws them again uploads them again.
-  if (freeMaps) for (const map of maps) map.dispose();
+  return [...maps];
+}
+
+/**
+ * The shared map textures the look's surfaces draw on the preset in force (none where it draws
+ * them flat), for the engine to upload as it compiles a preset's programs, so nothing is made
+ * at the next frame.
+ */
+export function surfaceMapTextures(look: Look): Texture[] {
+  const registry = registryOf(look);
+  return registry.normalMaps ? mapTexturesOf(registry) : [];
 }
 
 /** Whether the look's surfaces reflect the sky (see {@link setSurfaceQuality}). */
@@ -324,7 +346,8 @@ vec3 surfaceNormal(vec3 n) {
   return size > 0.0 ? normalize(n + (t * slope.x + b * slope.y) * inversesqrt(size)) : n;
 }
 vec3 surfaceOrm() {
-  return texture(uSurfaceMaps, vec3(surfaceMapUv(), uMapLayer + 1.0)).rgb;
+  vec3 orm = texture(uSurfaceMaps, vec3(surfaceMapUv(), uMapLayer + 1.0)).rgb;
+  return vec3(orm.r * SURFACE_OCCLUSION_SCALE, orm.gb);
 }
 #endif
 `;
@@ -421,8 +444,12 @@ void main() {
 export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: SurfaceOptions = {}): ShaderMaterial {
   const row: SurfaceParams = SURFACES[surface];
   const registry = registryOf(look);
-  // The row's baked maps (shared by every material: getBakedTextures bakes them once).
-  const maps = options.flat ? null : surfaceMaps(getBakedTextures().maps, surface);
+  // The row's baked maps (shared by every material, baked once when a preset first draws them).
+  // An atlas's follow its UVs, so they are drawn over the atlas's colours only.
+  const tile = SURFACE_MAPS[surface];
+  const baked = getBakedTextures();
+  const offAtlas = tile !== undefined && ATLAS_MAP_TILES.includes(tile) && options.map !== baked.kawara;
+  const maps = options.flat || offAtlas ? null : surfaceMaps(baked.maps, surface);
   // The row's map defines go in force only where the preset draws normal maps.
   const rowDefines = surfaceDefines(surface);
   const ownMapDefines: Record<string, string> = {};
@@ -433,6 +460,8 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
   if (maps) {
     ownMapDefines.SURFACE_MAP_FADE_NEAR = glslFloat(NORMAL_MAP_FADE_NEAR_M);
     ownMapDefines.SURFACE_MAP_FADE_FAR = glslFloat(NORMAL_MAP_FADE_FAR_M);
+    ownMapDefines.SURFACE_OCCLUSION_SCALE = glslFloat(ORM_OCCLUSION_SCALE);
+    if (registry.normalMaps) bakeSurfaceMaps();
   }
   const material = new ShaderMaterial({
     name: 'surface',
@@ -564,7 +593,10 @@ export interface ShadeOptions {
   readonly roughness?: number;
   /** A metalness in place of the row's (a baked ORM map's B). */
   readonly metalness?: number;
-  /** The sky light's occlusion, 0–1 (a baked ORM map's R; default 1: open). */
+  /**
+   * The sky light's occlusion (a baked ORM map's R, decoded: × ORM_OCCLUSION_SCALE, a mean of 1
+   * over a tile, below 1 in a crevice and above on a ridge; default 1).
+   */
   readonly occlusion?: number;
   /** The sun's shadow, 0–1 (default 1: lit, as until #55). */
   readonly shadow?: number;

@@ -21,7 +21,7 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { OUTLINE_DARKEN } from '../config';
-import { ORM_VARIATION, STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACE_MAPS, SURFACES, surfaceAlbedo, surfaceNormalStrength } from '../materials';
+import { ORM_OCCLUSION_SCALE, ORM_VARIATION, STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACE_MAPS, SURFACES, surfaceAlbedo, surfaceNormalStrength } from '../materials';
 import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
 import {
   applyPalette,
@@ -220,6 +220,23 @@ describe('a baked ORM map in the CPU mirror', () => {
       expect(occluded.diffuse.r).toBeCloseTo(0.5 * light('r') + lift * u.uShadowTint.value.r, 10);
       expect(occluded.diffuse.b).toBeCloseTo(0.5 * light('b') + lift * u.uShadowTint.value.b, 10);
     }
+  });
+
+  it('brightens a ridge as it darkens a crevice: occlusion about a mean of 1, lit in proportion', () => {
+    const geometry = { normal: UP, view: HEAD_ON, light: lightAt(0.8) };
+    const shade = (occlusion: number): number => luma(shadeSurface(look, 'moquette', base, geometry, { occlusion }).diffuse);
+    // The light is linear in the occlusion, so a crevice and a ridge either side of 1 average to
+    // the flat row: the relief moves light about and darkens nothing on the whole.
+    expect((shade(0.7) + shade(1.3)) / 2).toBeCloseTo(shade(1), 10);
+    expect(shade(1.3)).toBeGreaterThan(shade(1));
+    // The shader decodes the map's byte the same way, by the table's scale.
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('orm.r*SURFACE_OCCLUSION_SCALE');
+    const flat = createLook(GOLDEN_HOUR);
+    setSurfaceQuality(flat, 'low');
+    expect(createSurfaceMaterial(flat, 'wood').defines).not.toHaveProperty('SURFACE_OCCLUSION_SCALE');
+    const mapped = createLook(GOLDEN_HOUR);
+    setSurfaceQuality(mapped, 'high');
+    expect(Number(createSurfaceMaterial(mapped, 'wood').defines.SURFACE_OCCLUSION_SCALE)).toBe(ORM_OCCLUSION_SCALE);
   });
 
   it('takes the map’s roughness and metalness in place of the row’s', () => {

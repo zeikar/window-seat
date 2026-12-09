@@ -146,7 +146,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Colours live only in `palette.ts`** (guard-tested, unchanged).
 - **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
 - **Baked once.** Grass, paddy water, roof tiles, cloud shapes and wood grain are still drawn at startup, and so are:
-  - normal and ORM (occlusion, roughness, metalness) maps
+  - normal and ORM (occlusion, roughness, metalness) maps, baked once when a preset that draws them first comes into force (Low never pays for them)
   - wave normals
   - leaf-cluster atlases
   - cloud normal and thickness maps, and cloud noise volumes

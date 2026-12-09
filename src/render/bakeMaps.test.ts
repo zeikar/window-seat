@@ -1,12 +1,23 @@
 import { ClampToEdgeWrapping, DataArrayTexture, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BAKE_SEED } from '../config';
-import { MAP_TILES, SURFACE_MAPS, SURFACES, surfaceOrmRange, type SurfaceKey } from '../materials';
+import { MAP_TILES, ORM_OCCLUSION_SCALE, SURFACE_MAPS, SURFACES, surfaceOrmRange, type SurfaceKey } from '../materials';
 import { GOLDEN_HOUR } from '../palette';
-import { getBakedTextures, KAWARA_ATLAS_HEIGHT, KAWARA_ATLAS_WIDTH, paintImages, type Raster } from './bake';
+import {
+  bakeCount,
+  bakeTimes,
+  getBakedTextures,
+  KAWARA_ATLAS_HEIGHT,
+  KAWARA_ATLAS_WIDTH,
+  KAWARA_BANDS,
+  mapBakeCount,
+  paintImages,
+  type Raster,
+} from './bake';
 import {
   bakeMaps,
   createMapTextures,
+  fillMapTextures,
   kawaraRowSurface,
   layerSurface,
   MAP_LAYERS,
@@ -23,6 +34,9 @@ import { createLook, createSurfaceMaterial, setSurfaceQuality } from './surface'
 const images = paintImages(BAKE_SEED);
 const maps = bakeMaps(images, BAKE_SEED);
 
+/** Map rows per painted atlas row. */
+const ATLAS_UPSCALE = 2;
+
 /** Every tile's maps by name: the array's square layers and the kawara atlas. */
 const ALL: readonly (readonly [string, TileMaps])[] = [...MAP_LAYERS.map((tile) => [tile, maps.layers[tile]] as const), ['kawara', maps.kawara]];
 
@@ -34,8 +48,16 @@ function normalAt(r: Raster, x: number, y: number): [number, number, number] {
 
 /** The surface a texel's ORM is: a square tile's one surface, or the atlas band's. */
 function surfaceAt(name: string, y: number): SurfaceKey {
-  return name === 'kawara' ? kawaraRowSurface(y) : layerSurface(name as (typeof MAP_LAYERS)[number]);
+  return name === 'kawara' ? kawaraRowSurface(Math.floor(y / ATLAS_UPSCALE)) : layerSurface(name as (typeof MAP_LAYERS)[number]);
 }
+
+/** The row ranges a map's occlusion is a mean of 1 over: the tile, or each atlas band. */
+function regionsOf(name: string, r: Raster): (readonly [number, number])[] {
+  return name === 'kawara' ? Object.values(KAWARA_BANDS).map(([r0, r1]) => [r0 * ATLAS_UPSCALE, r1 * ATLAS_UPSCALE] as const) : [[0, r.height]];
+}
+
+/** A texel's occlusion, decoded as the shader does. */
+const occlusionAt = (r: Raster, i: number): number => (r.data[i * 4]! / 255) * ORM_OCCLUSION_SCALE;
 
 /** Mean absolute difference (all four bytes) between two columns, or two rows with `rows`. */
 function lineDifference(r: Raster, a: number, b: number, rows = false): number {
@@ -50,7 +72,7 @@ function lineDifference(r: Raster, a: number, b: number, rows = false): number {
 }
 
 describe('baked maps', () => {
-  it('bake every tile of the table, the square tiles at twice the painted resolution and the atlas at its own', () => {
+  it('bake every tile of the table, at twice the painted resolution', () => {
     expect([...MAP_LAYERS, 'kawara'].sort()).toEqual([...MAP_TILES].sort());
     for (const tile of MAP_LAYERS) {
       for (const r of [maps.layers[tile].normal, maps.layers[tile].orm]) {
@@ -58,7 +80,7 @@ describe('baked maps', () => {
       }
     }
     expect(MAP_TILE_SIZE).toBe(images.grass.width * 2);
-    expect([maps.kawara.normal.width, maps.kawara.normal.height]).toEqual([KAWARA_ATLAS_WIDTH, KAWARA_ATLAS_HEIGHT]);
+    expect([maps.kawara.normal.width, maps.kawara.normal.height]).toEqual([KAWARA_ATLAS_WIDTH * ATLAS_UPSCALE, KAWARA_ATLAS_HEIGHT * ATLAS_UPSCALE]);
   });
 
   it('are deterministic: the same seed bakes the same bytes, another seed others', () => {
@@ -79,7 +101,7 @@ describe('baked maps', () => {
       const r = m.normal;
       let tilted = 0;
       for (let y = 0; y < r.height; y++) {
-        const limit = name === 'kawara' ? SURFACES[kawaraRowSurface(y)].normalStrength : 1;
+        const limit = name === 'kawara' ? SURFACES[surfaceAt(name, y)].normalStrength : 1;
         for (let x = 0; x < r.width; x++) {
           const [nx, ny, nz] = normalAt(r, x, y);
           const length = Math.hypot(nx, ny, nz);
@@ -96,17 +118,20 @@ describe('baked maps', () => {
     }
   });
 
-  it('wrap seamlessly: across a tile’s edge both maps change no more than between neighbouring texels inside it', () => {
+  it('wrap seamlessly: across a tile’s edge both maps change as between neighbouring texels inside it', () => {
     for (const [name, m] of ALL) {
       for (const r of [m.normal, m.orm]) {
         // The atlas repeats across only; its bands are clamped down.
         const axes = name === 'kawara' ? [false] : [false, true];
         for (const rows of axes) {
           const n = rows ? r.height : r.width;
-          let inside = 0;
-          for (let i = 0; i + 1 < n; i++) inside = Math.max(inside, lineDifference(r, i, i + 1, rows));
+          const inside: number[] = [];
+          for (let i = 0; i + 1 < n; i++) inside.push(lineDifference(r, i, i + 1, rows));
+          const mean = inside.reduce((a, b) => a + b, 0) / inside.length;
+          const sd = Math.sqrt(inside.reduce((a, b) => a + (b - mean) ** 2, 0) / inside.length);
           const edge = lineDifference(r, n - 1, 0, rows);
-          expect(edge, `${name} ${rows ? 'top and bottom' : 'left and right'}`).toBeLessThanOrEqual(inside);
+          // A seam would stand out of the neighbours' spread; the edge is one of them.
+          expect(edge, `${name} ${rows ? 'top and bottom' : 'left and right'}`).toBeLessThanOrEqual(mean + 3 * sd);
           expect(edge, name).toBeGreaterThan(0);
         }
       }
@@ -122,13 +147,13 @@ describe('baked maps', () => {
         const range = surfaceOrmRange(surfaceAt(name, y));
         for (let x = 0; x < r.width; x++) {
           const i = (y * r.width + x) * 4;
-          const [o, g, b] = [r.data[i]! / 255, r.data[i + 1]! / 255, r.data[i + 2]! / 255];
-          for (const [channel, value, [lo, hi]] of [
-            ['occlusion', o, range.occlusion],
-            ['roughness', g, range.roughness],
-            ['metalness', b, range.metalness],
+          const [o, g, b] = [occlusionAt(r, y * r.width + x), r.data[i + 1]! / 255, r.data[i + 2]! / 255];
+          for (const [channel, value, [lo, hi], within] of [
+            ['occlusion', o, range.occlusion, tolerance * ORM_OCCLUSION_SCALE],
+            ['roughness', g, range.roughness, tolerance],
+            ['metalness', b, range.metalness, tolerance],
           ] as const) {
-            if (value < lo - tolerance || value > hi + tolerance) expect.fail(`${name} (${x}, ${y}) ${channel} ${value} outside [${lo}, ${hi}]`);
+            if (value < lo - within || value > hi + within) expect.fail(`${name} (${x}, ${y}) ${channel} ${value} outside [${lo}, ${hi}]`);
           }
           if (o < 0.95) occluded++;
         }
@@ -137,11 +162,25 @@ describe('baked maps', () => {
     }
   });
 
+  it('move light about with their occlusion, darkening none: a mean of 1 over every tile and atlas band', () => {
+    for (const [name, m] of ALL) {
+      const r = m.orm;
+      for (const [r0, r1] of regionsOf(name, r)) {
+        let sum = 0;
+        for (let i = r0 * r.width; i < r1 * r.width; i++) sum += occlusionAt(r, i);
+        // Byte rounding aside (half a step, scaled), exactly 1.
+        expect(sum / ((r1 - r0) * r.width), `${name} rows ${r0}–${r1}`).toBeCloseTo(1, 2);
+      }
+    }
+  });
+
   it('give the atlas’s bands their own surfaces’ roughness: glossier roof tiles than plastered walls', () => {
+    // Over painted rows y0–y1.
     const mean = (y0: number, y1: number): number => {
+      const { width, data } = maps.kawara.orm;
       let sum = 0;
-      for (let y = y0; y < y1; y++) for (let x = 0; x < KAWARA_ATLAS_WIDTH; x++) sum += maps.kawara.orm.data[(y * KAWARA_ATLAS_WIDTH + x) * 4 + 1]!;
-      return sum / ((y1 - y0) * KAWARA_ATLAS_WIDTH * 255);
+      for (let y = y0 * ATLAS_UPSCALE; y < y1 * ATLAS_UPSCALE; y++) for (let x = 0; x < width; x++) sum += data[(y * width + x) * 4 + 1]!;
+      return sum / ((y1 - y0) * ATLAS_UPSCALE * width * 255);
     };
     expect(kawaraRowSurface(0)).toBe('kawara');
     expect(kawaraRowSurface(200)).toBe('plaster');
@@ -152,7 +191,7 @@ describe('baked maps', () => {
 
 describe('map textures', () => {
   it('pack each tile’s normal and ORM maps as two layers of one array texture, data, mipmapped once', () => {
-    const textures = createMapTextures(maps);
+    const textures = createMapTextures(images);
     expect(textures.layers).toBeInstanceOf(DataArrayTexture);
     expect(textures.layers.image.depth).toBe(MAP_LAYERS.length * 2);
     expect(textures.kawara.image.depth).toBe(2);
@@ -161,8 +200,15 @@ describe('map textures', () => {
       expect(t.generateMipmaps).toBe(true);
       expect(t.minFilter).toBe(LinearMipmapLinearFilter);
       expect(t.wrapS).toBe(RepeatWrapping);
+      // Empty, and never uploaded, until the maps are baked into it.
+      expect(t.image.data).toBeNull();
+      expect(t.version).toBe(0);
+    }
+    fillMapTextures(textures, maps);
+    for (const t of [textures.layers, textures.kawara]) {
       // Uploaded (and its mipmaps generated) once: one needsUpdate, never again.
       expect(t.version).toBe(1);
+      expect(t.image.data).toBeInstanceOf(Uint8Array);
     }
     expect(textures.layers.wrapT).toBe(RepeatWrapping);
     expect(textures.kawara.wrapT).toBe(ClampToEdgeWrapping);
@@ -176,7 +222,7 @@ describe('map textures', () => {
   });
 
   it('give each mapped surface its layer, and concrete and asphalt a size to project by', () => {
-    const textures = createMapTextures(maps);
+    const textures = createMapTextures(images);
     for (const key of Object.keys(SURFACES) as SurfaceKey[]) {
       const m = surfaceMaps(textures, key);
       const tile = SURFACE_MAPS[key];
@@ -192,17 +238,37 @@ describe('map textures', () => {
     for (const tile of MAP_LAYERS) expect(SURFACE_MAPS[layerSurface(tile)]).toBe(tile);
   });
 
-  it('are baked with the startup textures, once, and shared by every material', () => {
+  it('are baked once, when a preset first draws them (never on Low), and shared by every material', () => {
     const textures = getBakedTextures();
     expect(getBakedTextures().maps).toBe(textures.maps);
     const look = createLook(GOLDEN_HOUR);
-    setSurfaceQuality(look, 'high');
+    setSurfaceQuality(look, 'low');
     const wood = createSurfaceMaterial(look, 'wood');
+    // Low draws every row flat: the startup paints, and bakes no maps.
+    expect(bakeCount()).toBe(1);
+    expect(mapBakeCount()).toBe(0);
+    expect(bakeTimes().mapsMs).toBe(0);
+    expect(textures.maps.layers.image.data).toBeNull();
+    setSurfaceQuality(look, 'high');
+    expect(mapBakeCount()).toBe(1);
+    expect(bakeTimes().mapsMs).toBeGreaterThan(0);
+    expect(textures.maps.layers.image.data).toBeInstanceOf(Uint8Array);
+    expect(textures.maps.kawara.image.data).toBeInstanceOf(Uint8Array);
     const grass = createSurfaceMaterial(look, 'grass');
-    const roof = createSurfaceMaterial(look, 'kawara');
+    const roof = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
+    setSurfaceQuality(look, 'low');
+    setSurfaceQuality(look, 'ultra');
+    expect(mapBakeCount()).toBe(1);
+    expect(bakeCount()).toBe(1);
     expect(wood.uniforms.uSurfaceMaps!.value).toBe(textures.maps.layers);
     expect(grass.uniforms.uSurfaceMaps!.value).toBe(textures.maps.layers);
     expect(roof.uniforms.uSurfaceMaps!.value).toBe(textures.maps.kawara);
     expect(wood.uniforms.uMapLayer!.value).not.toBe(grass.uniforms.uMapLayer!.value);
+    // An atlas's maps follow its UVs: drawn over the atlas only, flat with another map or none.
+    for (const surface of ['kawara', 'plaster', 'foliage'] as const) {
+      expect(createSurfaceMaterial(look, surface, { map: textures.kawara }).uniforms.uSurfaceMaps, surface).toBeDefined();
+      expect(createSurfaceMaterial(look, surface).uniforms.uSurfaceMaps, surface).toBeUndefined();
+      expect(createSurfaceMaterial(look, surface, { map: textures.grass }).uniforms.uSurfaceMaps, surface).toBeUndefined();
+    }
   });
 });

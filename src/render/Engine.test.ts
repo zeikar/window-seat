@@ -7,9 +7,9 @@ import {
   PerspectiveCamera,
   RepeatWrapping,
   Scene,
+  Texture,
   type BufferGeometry,
   type Object3D,
-  type Texture,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
@@ -301,6 +301,9 @@ function mockRenderer() {
     compile: (object: Object3D) => {
       log.push(`compile ${object instanceof Scene ? 'scene' : 'final'} for ${target ? 'target' : 'canvas'}`);
     },
+    initTexture: (texture: Texture) => {
+      log.push(`upload ${texture.name}`);
+    },
     render: (object: Object3D) => {
       allocateGeometries(object);
     },
@@ -319,7 +322,7 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; uploads?: () => readonly Texture[] } = {},
 ) {
   const mock = mockRenderer();
   const engine = Object.create(Engine.prototype) as Engine;
@@ -334,6 +337,7 @@ function qualityEngine(
     forcedPath: options.forcedPath ?? null,
     dither: ditherTexture(),
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
+    uploads: options.uploads,
     started: false,
     rafId: 0,
   });
@@ -422,6 +426,21 @@ describe('Engine quality presets', () => {
     // The preset in force again: nothing to do.
     engine.setQuality('low');
     expect(log).toEqual([]);
+  });
+
+  it('uploads the new preset’s textures as it compiles, so the next frame makes none', () => {
+    viewport(1);
+    const maps = new Texture();
+    maps.name = 'maps';
+    let drawn: Texture[] = [];
+    const { engine, log } = qualityEngine('low', { uploads: () => drawn });
+    drawn = [maps];
+    engine.setQuality('medium');
+    expect(log).toEqual(['path hdr', 'compile scene for target', 'compile final for canvas', 'upload maps']);
+    log.length = 0;
+    drawn = [];
+    engine.setQuality('low');
+    expect(log).toEqual(['path direct', 'compile scene for canvas']);
   });
 
   it('draws direct on every preset where the HDR path is unsupported or direct is forced', () => {
