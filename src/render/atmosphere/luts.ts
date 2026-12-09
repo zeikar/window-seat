@@ -1,8 +1,12 @@
 import {
+  BufferGeometry,
+  Camera,
   ClampToEdgeWrapping,
   DataTexture,
+  Float32BufferAttribute,
   HalfFloatType,
   LinearFilter,
+  Mesh,
   NoBlending,
   RGBAFormat,
   ShaderMaterial,
@@ -14,7 +18,6 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import {
   ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS,
   ATMOSPHERE_MULTI_SCATTERING_LUT,
@@ -508,9 +511,14 @@ class GpuLuts {
   private readonly transmittancePass: ShaderMaterial;
   private readonly multiScatteringPass: ShaderMaterial;
   private readonly skyViewPass: ShaderMaterial;
-  private readonly quad = new FullScreenQuad();
+  // The passes' full-screen triangle (the vertex shader ignores the camera). Their own, not
+  // FullScreenQuad's: that geometry is shared by every post pass, and the post chain's disposal
+  // on a switch to Low would free it from under the tables.
+  private readonly quad = new Mesh(fullScreenTriangle());
+  private readonly camera = new Camera();
 
   constructor(params: ParamUniforms, look: Look) {
+    this.quad.frustumCulled = false;
     params.uTransmittanceLut.value = this.transmittance.texture;
     params.uMultiScatteringLut.value = this.multiScattering.texture;
     this.transmittancePass = passMaterial('atmosphere-transmittance', TRANSMITTANCE_FRAGMENT, params);
@@ -525,7 +533,7 @@ class GpuLuts {
     const pass = (material: ShaderMaterial, target: WebGLRenderTarget): void => {
       this.quad.material = material;
       renderer.setRenderTarget(target);
-      this.quad.render(renderer);
+      renderer.render(this.quad, this.camera);
       passes++;
     };
     if (all) {
@@ -544,7 +552,15 @@ class GpuLuts {
     this.transmittancePass.dispose();
     this.multiScatteringPass.dispose();
     this.skyViewPass.dispose();
+    this.quad.geometry.dispose();
   }
+}
+
+/** A triangle covering clip space, as the passes draw it. */
+function fullScreenTriangle(): BufferGeometry {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+  return geometry;
 }
 
 /** The CPU's tables (the fallback): float arrays, and the sky view uploaded as the GPU's is stored. */
