@@ -193,7 +193,11 @@ export const FIELD_JITTER = 0.3;
 /** Share of fields that are rice paddies; the rest are dry fields. */
 export const PADDY_SHARE = 0.65;
 
-/** Far ridge layers, nearest first: lateral depth, sample step, noise wavelength, height range (m). */
+/**
+ * Far ridge layers, nearest first: lateral depth, sample step, noise wavelength, height range (m).
+ * In the mountain biome, round tunnels, a layer rises above its range: its heights lie between
+ * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight).
+ */
 export const RIDGE_LAYERS: readonly {
   readonly depth: number;
   readonly step: number;
@@ -559,6 +563,8 @@ export const TUNNEL_HIDDEN_VIEW_HALF_M = 4.5;
 export const PORTAL_FACE_LATERAL = 14;
 export const PORTAL_FACE_TOP = 8.5;
 export const PORTAL_FACE_RISE = 0.4;
+/** The portal face's thickness along the line (m), out of the tunnel from the portal. */
+export const TUNNEL_PORTAL_DEPTH_M = 0.4;
 /**
  * The hill over a tunnel: from the lining's back out to its outer foot, cresting at
  * TUNNEL_HILL_CREST (m out) at a height drawn per tunnel from the range (m), which varies by up

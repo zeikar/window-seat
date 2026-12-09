@@ -64,11 +64,14 @@ describe('tunnel layers', () => {
       expect(layer).toBeDefined();
       const wallMesh = layerMesh(layer.object, 'tunnel-walls');
       const lampMesh = layerMesh(layer.object, 'tunnel-lamps');
-      const portalMesh = layerMesh(layer.object, 'tunnel-portals');
+      const entrances = layerMesh(layer.object, 'tunnel-portals-entrance');
+      const exits = layerMesh(layer.object, 'tunnel-portals-exit');
       expect(wallMesh.count).toBe(chunk.near.tunnelWalls.length);
       expect(lampMesh.count).toBe(chunk.near.tunnelLamps.length);
       expect(layerMesh(layer.object, 'tunnel-lamp-glows').count).toBe(chunk.near.tunnelLamps.length);
-      expect(portalMesh.count).toBe(chunk.near.tunnelPortals.length);
+      expect(entrances.count).toBe(chunk.near.tunnelPortals.filter((p) => p.side === 'entrance').length);
+      expect(exits.count).toBe(chunk.near.tunnelPortals.filter((p) => p.side === 'exit').length);
+      expect(layerMesh(layer.object, 'tunnel-portals-entrance-outline').count).toBe(entrances.count);
       expect(wallMesh.visible).toBe(chunk.near.tunnelWalls.length > 0);
       const m = new Matrix4();
       chunk.near.tunnelLamps.forEach((lamp, j) => {
@@ -121,9 +124,10 @@ describe('tunnel layers', () => {
       return { geometries, materials, meshes };
     };
     const before = collect();
-    // Every tunnel mesh of every slot uses one of the kinds' five geometries and materials.
-    expect(before.geometries.size).toBe(5);
-    expect(before.materials.size).toBe(5);
+    // Every tunnel mesh of every slot uses one of the kinds' six geometries and six materials
+    // (the portal faces' outlines share their geometries).
+    expect(before.geometries.size).toBe(6);
+    expect(before.materials.size).toBe(6);
     for (let d = 0; d < 8000; d += 9) world.update(d);
     const after = collect();
     expect(after.meshes).toBe(before.meshes);

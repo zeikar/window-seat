@@ -19,6 +19,7 @@ import {
   TUNNEL_LAMP_HEIGHT,
   TUNNEL_LAMP_SIZE,
   TUNNEL_LAMP_SPACING_M,
+  TUNNEL_PORTAL_DEPTH_M,
   TUNNEL_LINING_M,
   TUNNEL_SPRINGLINE,
   TUNNEL_WALL_FOOT_M,
@@ -336,7 +337,11 @@ export const tunnelLampFootprints: FootprintSource = (chunk, out) => {
 };
 
 export const tunnelPortalFootprints: FootprintSource = (chunk, out) => {
-  for (const p of chunk.near.tunnelPortals) pushBoxes(out, 'near.tunnelPortals', 'tunnel-portal', p.x, p.x, PORTAL_BOXES);
+  for (const p of chunk.near.tunnelPortals) {
+    // The face stands out of the tunnel from the portal: before an entrance, after an exit.
+    const x0 = p.side === 'entrance' ? p.x - TUNNEL_PORTAL_DEPTH_M : p.x;
+    pushBoxes(out, 'near.tunnelPortals', 'tunnel-portal', x0, x0 + TUNNEL_PORTAL_DEPTH_M, PORTAL_BOXES);
+  }
 };
 
 export const tunnelHillFootprints: FootprintSource = (chunk, out) => {

@@ -7,6 +7,7 @@ import {
   FIELD_INNER_JITTER,
   GROUND_ROW_EDGES,
   MIDDLE_BAND_MIN,
+  MOUNTAIN_RIDGE_RAISE,
   NEAR_GROUND_OUTER,
   FENCE_POST_SPACING,
   POLE_DENSITY_MIN,
@@ -207,15 +208,19 @@ describe('continuity across chunk boundaries', () => {
     }
   });
 
-  it('keeps ridge heights continuous between samples', () => {
-    for (const [layer, spec] of RIDGE_LAYERS.entries()) {
-      let previous = ridgeHeight(5, layer, 0);
-      for (let d = 0.5; d < 2000; d += 0.5) {
-        const h = ridgeHeight(5, layer, d);
-        expect(h).toBeGreaterThanOrEqual(spec.minHeight);
-        expect(h).toBeLessThanOrEqual(spec.maxHeight);
-        expect(Math.abs(h - previous)).toBeLessThan(0.5);
-        previous = h;
+  it('keeps ridge heights continuous between samples, within their range (raised round tunnels)', () => {
+    // Seed 7's first tunnel, with its mountain stretch, lies within the first 2 km.
+    for (const seed of [5, 7]) {
+      for (const [layer, spec] of RIDGE_LAYERS.entries()) {
+        const max = spec.maxHeight * (1 + (MOUNTAIN_RIDGE_RAISE[layer] ?? 0));
+        let previous = ridgeHeight(seed, layer, 0);
+        for (let d = 0.5; d < 2000; d += 0.5) {
+          const h = ridgeHeight(seed, layer, d);
+          expect(h).toBeGreaterThanOrEqual(spec.minHeight);
+          expect(h).toBeLessThanOrEqual(max);
+          expect(Math.abs(h - previous)).toBeLessThan(0.5);
+          previous = h;
+        }
       }
     }
   });

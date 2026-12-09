@@ -4,7 +4,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  DoubleSide,
+  ExtrudeGeometry,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -12,7 +12,6 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   Shape,
-  ShapeGeometry,
 } from 'three';
 import {
   CHUNK_LENGTH,
@@ -31,6 +30,7 @@ import {
   TUNNEL_LAMP_GLOW_M,
   TUNNEL_LAMP_SIZE,
   TUNNEL_LAMP_SPACING_M,
+  TUNNEL_PORTAL_DEPTH_M,
   TUNNEL_WALL_LATERAL,
 } from '../config';
 import { TUNNEL } from '../palette';
@@ -40,9 +40,10 @@ import {
   TUNNEL_ARCH_CENTRE,
   TUNNEL_HILL_INNER,
   tunnelSection,
+  type TunnelPortal,
 } from '../world/tunnel';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
-import { AERIAL_GLSL, createToonMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './toon';
+import { AERIAL_GLSL, createOutline, createOutlineMaterial, createToonMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './toon';
 
 /*
  * Tunnels in the near and middle bands (world/tunnel.ts has the data):
@@ -173,7 +174,7 @@ function wallGeometry(): BufferGeometry {
  * A portal face across the cutting, in the plane x = 0 (lateral along -z): from the arch's
  * opening out to PORTAL_FACE_LATERAL, below the ground up to its top (portalFaceTop).
  */
-function portalGeometry(): BufferGeometry {
+function portalGeometry(side: TunnelPortal['side']): BufferGeometry {
   const r = TUNNEL_WALL_LATERAL;
   const c = TUNNEL_ARCH_CENTRE;
   const shape = new Shape();
@@ -185,8 +186,11 @@ function portalGeometry(): BufferGeometry {
   shape.lineTo(PORTAL_FACE_LATERAL, portalFaceTop(PORTAL_FACE_LATERAL));
   shape.lineTo(TUNNEL_HILL_INNER, portalFaceTop(TUNNEL_HILL_INNER));
   shape.lineTo(0, portalFaceTop(0));
-  const g = new ShapeGeometry(shape, 12);
-  // Shape x (lateral) → −z, shape y → height.
+  // A slab TUNNEL_PORTAL_DEPTH_M thick, so its edges take an outline, standing out of the tunnel
+  // from the portal: before an entrance, after an exit (the lining starts at the portal).
+  const g = new ExtrudeGeometry(shape, { depth: TUNNEL_PORTAL_DEPTH_M, bevelEnabled: false, curveSegments: 12 });
+  if (side === 'entrance') g.translate(0, 0, -TUNNEL_PORTAL_DEPTH_M);
+  // Shape x (lateral) → −z, shape y → height, the slab's depth → along the line.
   g.rotateY(Math.PI / 2);
   g.computeBoundingSphere();
   return g;
@@ -196,23 +200,24 @@ interface NearKit {
   readonly wallGeometry: BufferGeometry;
   readonly lampGeometry: BufferGeometry;
   readonly glowGeometry: BufferGeometry;
-  readonly portalGeometry: BufferGeometry;
+  readonly entranceGeometry: BufferGeometry;
+  readonly exitGeometry: BufferGeometry;
   readonly wallMaterial: ShaderMaterial;
   readonly lampMaterial: ShaderMaterial;
   readonly glowMaterial: ShaderMaterial;
   readonly portalMaterial: ShaderMaterial;
+  readonly portalOutlineMaterial: ShaderMaterial;
 }
 
 function nearKit(context: LayerContext): NearKit {
   const [along, up, out] = TUNNEL_LAMP_SIZE;
   const [glowAlong, glowUp] = TUNNEL_LAMP_GLOW_M;
-  const portalMaterial = createToonMaterial(context.look, { color: TUNNEL.portal });
-  portalMaterial.side = DoubleSide;
   return {
     wallGeometry: wallGeometry(),
     lampGeometry: new BoxGeometry(along, up, out),
     glowGeometry: new PlaneGeometry(glowAlong * 2, glowUp * 2),
-    portalGeometry: portalGeometry(),
+    entranceGeometry: portalGeometry('entrance'),
+    exitGeometry: portalGeometry('exit'),
     wallMaterial: new ShaderMaterial({
       name: 'tunnel-wall',
       uniforms: {
@@ -239,8 +244,16 @@ function nearKit(context: LayerContext): NearKit {
       depthWrite: false,
       blending: AdditiveBlending,
     }),
-    portalMaterial,
+    portalMaterial: createToonMaterial(context.look, { color: TUNNEL.portal }),
+    portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal),
   };
+}
+
+/** An instanced mesh's outline (sharing its instances), named after it. */
+function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh {
+  const outline = createOutline(mesh, material) as InstancedMesh;
+  outline.name = `${mesh.name}-outline`;
+  return outline;
 }
 
 /** One near slot's tunnels: the lining, the lamps with their pools of light, and the portal faces. */
@@ -249,7 +262,9 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
   readonly walls: InstancedMesh;
   readonly lamps: InstancedMesh;
   readonly glows: InstancedMesh;
-  readonly portals: InstancedMesh;
+  /** The portal faces, entrances then exits, each with its outline. */
+  readonly portals: readonly [InstancedMesh, InstancedMesh];
+  readonly portalOutlines: readonly [InstancedMesh, InstancedMesh];
 
   constructor(kit: NearKit) {
     this.object.name = 'tunnel-near';
@@ -259,10 +274,15 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     this.lamps.name = 'tunnel-lamps';
     this.glows = new InstancedMesh(kit.glowGeometry, kit.glowMaterial, MAX_TUNNEL_LAMPS);
     this.glows.name = 'tunnel-lamp-glows';
-    this.portals = new InstancedMesh(kit.portalGeometry, kit.portalMaterial, MAX_TUNNEL_PORTALS);
-    this.portals.name = 'tunnel-portals';
-    this.object.add(this.walls, this.portals, this.lamps, this.glows);
-    for (const mesh of [this.walls, this.lamps, this.glows, this.portals]) showInstances(mesh, 0);
+    const portal = (geometry: BufferGeometry, side: TunnelPortal['side']): InstancedMesh => {
+      const mesh = new InstancedMesh(geometry, kit.portalMaterial, MAX_TUNNEL_PORTALS);
+      mesh.name = `tunnel-portals-${side}`;
+      return mesh;
+    };
+    this.portals = [portal(kit.entranceGeometry, 'entrance'), portal(kit.exitGeometry, 'exit')];
+    this.portalOutlines = [outlined(this.portals[0], kit.portalOutlineMaterial), outlined(this.portals[1], kit.portalOutlineMaterial)];
+    this.object.add(this.walls, ...this.portals, ...this.portalOutlines, this.lamps, this.glows);
+    for (const mesh of [this.walls, this.lamps, this.glows, ...this.portals, ...this.portalOutlines]) showInstances(mesh, 0);
   }
 
   build(chunk: ChunkDescription): void {
@@ -288,13 +308,17 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     showInstances(this.lamps, n);
     showInstances(this.glows, n);
 
-    n = 0;
+    let entrances = 0;
+    let exits = 0;
     for (const portal of near.tunnelPortals) {
-      if (n >= MAX_TUNNEL_PORTALS) break;
       scratch.makeTranslation(portal.x, 0, 0);
-      this.portals.setMatrixAt(n++, scratch);
+      if (portal.side === 'entrance' && entrances < MAX_TUNNEL_PORTALS) this.portals[0].setMatrixAt(entrances++, scratch);
+      if (portal.side === 'exit' && exits < MAX_TUNNEL_PORTALS) this.portals[1].setMatrixAt(exits++, scratch);
     }
-    showInstances(this.portals, n);
+    showInstances(this.portals[0], entrances);
+    showInstances(this.portalOutlines[0], entrances);
+    showInstances(this.portals[1], exits);
+    showInstances(this.portalOutlines[1], exits);
   }
 
   dispose(): void {
@@ -302,7 +326,7 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     this.walls.dispose();
     this.lamps.dispose();
     this.glows.dispose();
-    this.portals.dispose();
+    for (const mesh of [...this.portals, ...this.portalOutlines]) mesh.dispose();
   }
 }
 
