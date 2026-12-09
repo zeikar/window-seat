@@ -5,6 +5,7 @@ import { ACTIVE_PALETTE } from './palette';
 import { getBakedTextures } from './render/bake';
 import { Carriage } from './render/Carriage';
 import { Engine } from './render/Engine';
+import { loadStationFont } from './render/fonts';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { Sky } from './render/Sky';
 import { createLook } from './render/toon';
@@ -55,6 +56,11 @@ engine.scene.add(sky.object, carriage.object);
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 world.prime(engine.ride.distance);
 engine.start();
+
+// The station-name font (a Japanese subset) loads in the background, ready for the boards.
+loadStationFont(document.fonts).catch((error: unknown) => {
+  console.warn('window-seat: the station-name font did not load', error);
+});
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
