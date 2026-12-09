@@ -161,20 +161,28 @@ describe('World', () => {
         expect(Math.abs(slot.group.position.x)).toBeLessThan(10_000);
       }
       let instances = 0;
-      // Geometry shared by many meshes (a layer's pooled assemblies) is checked once.
+      // Plain comparisons, failing only on a violation: an `expect` per float is slow.
+      const positionLimit = FAR_CHUNK_LENGTH + 3000;
+      const translationLimit = CHUNK_LENGTH + MAX_WIRE_OVERHANG;
+      // Geometry shared by many meshes (pooled assemblies, outlines) is checked once.
       const seen = new Set<unknown>();
       world.object.traverse((o) => {
         if (!(o instanceof Mesh)) return;
-        if (!(o instanceof InstancedMesh) && seen.has(o.geometry)) return;
-        seen.add(o.geometry);
-        const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
-        for (const value of array) expect(Math.abs(value)).toBeLessThan(FAR_CHUNK_LENGTH + 3000);
+        if (!seen.has(o.geometry)) {
+          seen.add(o.geometry);
+          const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
+          for (let i = 0; i < array.length; i++) {
+            const value = array[i] ?? Number.NaN;
+            if (!(Math.abs(value) < positionLimit)) expect.fail(`${o.name} position ${i} is ${value} at ${d}`);
+          }
+        }
         // Instance translations are chunk-local too: within a chunk, or a wire's reach past it.
         if (o instanceof InstancedMesh && o.visible) {
           const m = o.instanceMatrix.array;
           for (let i = 0; i < o.count; i++) {
-            for (const t of [m[i * 16 + 12], m[i * 16 + 13], m[i * 16 + 14]]) {
-              expect(Math.abs(t ?? Number.NaN), o.name).toBeLessThan(CHUNK_LENGTH + MAX_WIRE_OVERHANG);
+            for (let k = 12; k <= 14; k++) {
+              const t = m[i * 16 + k] ?? Number.NaN;
+              if (!(Math.abs(t) < translationLimit)) expect.fail(`${o.name} instance ${i} translation ${t} at ${d}`);
             }
             instances++;
           }
