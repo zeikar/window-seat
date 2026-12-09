@@ -295,9 +295,9 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   await expect(menu).toBeHidden();
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
   await expect(gear).toBeFocused();
-  // A clicked gear's focus does not hold the bar (only keyboard navigation does), so on a slow
-  // renderer it can hide while the steps above wait for frames (#84): show it again, and rest the
-  // mouse on the gear, which holds it while the click waits for its frames.
+  // Focus after Esc is not a keyboard user's Tab, so the bar's countdown runs: wake it, as the
+  // checks since Esc take a few of Medium's frames on SwiftShader. Then rest the mouse on the
+  // gear, which holds the bar while the click itself waits for its frames (#84).
   await wakeControls(page);
   const at = (await gear.boundingBox())!;
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);

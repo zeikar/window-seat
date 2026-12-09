@@ -91,19 +91,21 @@ The guard reads the table below, so keep to this format:
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline. A change
     that needs more raises its preset's factor in its own pull request, with the measured counts
-    and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.85×), pinned by
+    and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.88×), pinned by
     src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
     preset at every view. Raises foreseen now (the `BUDGET_FACTORS` comment has the numbers):
     - calls: the planar reflection (the water child) is a second scene render. GTAO (#57)
       redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
-      two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts);
+      two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts), and bloom and the sun shafts
+      (#58) only theirs (`bloomAdds`, `SHAFTS_ADDS`);
     - textures: Low's room (3 more at the paddies), which #51's normal and ORM maps leave alone:
       Low draws none, and Medium and up hold every surface's pair in two array textures (+2);
     - triangles: Medium's against grass out to 50 m;
-    - render targets: bloom usually takes more than one target (a mip chain); GTAO's two (the
-      AO and its denoise) are already counted.
+    - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
+      and the shafts' two (the mask and the blur) are already counted; the shafts draw into
+      theirs only where the sun is within their reach (not at the interior close-up).
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with
