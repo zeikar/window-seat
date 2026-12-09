@@ -84,7 +84,7 @@ function firstTunnel(): { start: number; end: number } {
 }
 
 test('deep in the first tunnel the window is dark, a lamp passes and the glass shows the interior', async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(60_000);
   const errors = collectErrors(page);
   const tunnel = firstTunnel();
   // The lamp nearest the tunnel's middle, straight out of the window.
@@ -124,7 +124,7 @@ test('deep in the first tunnel the window is dark, a lamp passes and the glass s
 });
 
 test('at a portal the darkening is partial: daylight behind, the wall ahead', async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(60_000);
   const errors = collectErrors(page);
   const tunnel = firstTunnel();
   const deep = tunnelLampPositions(tunnel)[2]!;

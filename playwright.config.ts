@@ -19,7 +19,9 @@ export default defineConfig({
   // browsers drawing at once starve each other to a frame or two a second.
   workers: process.env.CI ? 1 : undefined,
   // Software rendering on a shared runner is slow; the waits for frames allow for it (see
-  // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails.
+  // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails. No test may
+  // take longer than 60 s on CI (#48), so none sets a longer timeout: one that needs more draws
+  // at 640×360 (e2e/views.ts, SMALL_VIEWPORT) or is split.
   timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: 0,
