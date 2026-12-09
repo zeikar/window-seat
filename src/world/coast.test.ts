@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BEACH_WIDTH_M,
+  COAST_LAND_MARGIN_M,
+  CHUNK_LENGTH,
+  COAST_SAMPLE_STEP,
+  COAST_SEA_THRESHOLD,
+  SEA_OUTER_M,
+  SEA_WALL_FADE_TO_M,
+  SEA_WALL_GAP_MARGIN_M,
+  SEA_WALL_HEIGHT_M,
+  SHORE_NEAR_M,
+  VILLAGE_FEATURE_CLEARANCE_M,
+} from '../config';
+import { BIOME_MAX_RATE, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
+import { coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt } from './coast';
+import { generateChunk } from './generate';
+import { footprints, gaugeIntrusion } from './gauge';
+import { nextFeature } from './line';
+import { generateRivers } from './river';
+
+const SEEDS = [1, 7, 2024, 31337, 0xdeadbeef];
+
+/** The first `count` coast stretches of a seed. */
+function coastStretches(seed: number, count: number): BiomeStretch[] {
+  const out: BiomeStretch[] = [];
+  for (let k = 0; out.length < count && k < 200; k++) for (const s of segmentStretches(seed, k)) if (s.biome === 'coast' && out.length < count) out.push(s);
+  return out;
+}
+
+describe('the coast', () => {
+  it('scales the ridges by one less the coast weight, continuously along the line', () => {
+    for (const seed of SEEDS) {
+      const [stretch] = coastStretches(seed, 1) as [BiomeStretch];
+      let previous = ridgeScale(seed, stretch.start - 400);
+      for (let d = stretch.start - 400; d < stretch.end + 400; d += 1) {
+        const scale = ridgeScale(seed, d);
+        expect(scale).toBe(1 - biomeWeights(seed, d).coast);
+        expect(scale).toBeGreaterThanOrEqual(0);
+        expect(scale).toBeLessThanOrEqual(1);
+        expect(Math.abs(scale - previous)).toBeLessThanOrEqual(BIOME_MAX_RATE + 1e-9);
+        previous = scale;
+      }
+      // Full height inland, gone in the coast's core.
+      const core = stretchCore(stretch);
+      expect(ridgeScale(seed, (core.start + core.end) / 2)).toBe(0);
+      expect(ridgeScale(seed, stretch.start - 400)).toBe(1);
+    }
+  });
+
+  it('has sea wherever the coast weight is above its threshold, and only there', () => {
+    let sea = 0;
+    let land = 0;
+    for (const seed of SEEDS) {
+      for (const stretch of coastStretches(seed, 3)) {
+        for (let d = stretch.start - 300; d < stretch.end + 300; d += 3) {
+          const w = coastWeight(seed, d);
+          const shore = shoreLateral(seed, d);
+          if (w > COAST_SEA_THRESHOLD) {
+            expect(shore, `seed ${seed} at ${d}`).not.toBeNull();
+            expect(shore).toBeGreaterThanOrEqual(SHORE_NEAR_M);
+            expect(shore).toBeLessThan(SEA_OUTER_M);
+            sea++;
+          } else {
+            expect(shore).toBeNull();
+            land++;
+          }
+        }
+      }
+    }
+    expect(sea).toBeGreaterThan(100);
+    expect(land).toBeGreaterThan(100);
+  });
+
+  it('brings the waterline in continuously as the weight rises, from the horizon to SHORE_NEAR_M', () => {
+    expect(shoreForWeight(COAST_SEA_THRESHOLD)).toBeNull();
+    expect(shoreForWeight(1)).toBe(SHORE_NEAR_M);
+    expect(shoreForWeight(COAST_SEA_THRESHOLD + 1e-9)).toBeCloseTo(SEA_OUTER_M, 3);
+    let previous = SEA_OUTER_M;
+    for (let w = COAST_SEA_THRESHOLD + 0.001; w <= 1; w += 0.001) {
+      const shore = shoreForWeight(w) ?? NaN;
+      expect(shore).toBeLessThan(previous);
+      expect(previous - shore).toBeLessThan(10);
+      previous = shore;
+    }
+  });
+
+  it('runs a beach along the waterline and a low sea wall behind it, fading out far from the line', () => {
+    const near = seaWall(SHORE_NEAR_M);
+    expect(near?.height).toBe(SEA_WALL_HEIGHT_M);
+    expect(near?.lateral1).toBe(SHORE_NEAR_M - BEACH_WIDTH_M);
+    expect(near?.lateral0).toBeLessThan(near?.lateral1 ?? 0);
+    expect(seaWall(SEA_WALL_FADE_TO_M + BEACH_WIDTH_M + 10)).toBeNull();
+    let previous = SEA_WALL_HEIGHT_M;
+    for (let shore = SHORE_NEAR_M; shore < SEA_OUTER_M; shore += 0.5) {
+      const h = seaWall(shore)?.height ?? 0;
+      expect(h).toBeLessThanOrEqual(previous);
+      expect(previous - h).toBeLessThan(0.05);
+      previous = h;
+    }
+  });
+
+  it('samples the shoreline along a chunk on a grid shared with its neighbours, or not at all inland', () => {
+    for (const seed of SEEDS) {
+      const [stretch] = coastStretches(seed, 1) as [BiomeStretch];
+      const first = Math.floor((stretch.start - 200) / CHUNK_LENGTH);
+      let withSea = 0;
+      for (let index = first; index < first + Math.ceil((stretch.end - stretch.start + 400) / CHUNK_LENGTH); index++) {
+        const a = generateChunk(seed, index);
+        const b = generateChunk(seed, index + 1);
+        expect(a.middle.shore).toEqual(generateShore(seed, a.start, a.length));
+        if (a.middle.shore.length === 0) {
+          for (let x = 0; x <= CHUNK_LENGTH; x += COAST_SAMPLE_STEP) expect(shoreLateral(seed, a.start + x)).toBeNull();
+          continue;
+        }
+        withSea++;
+        expect(a.middle.shore).toHaveLength(CHUNK_LENGTH / COAST_SAMPLE_STEP + 1);
+        a.middle.shore.forEach((s, i) => expect(s).toEqual({ x: i * COAST_SAMPLE_STEP, shore: shoreLateral(seed, a.start + s.x) }));
+        // The last sample of a chunk is the first of the next.
+        if (b.middle.shore.length > 0) expect(a.middle.shore.at(-1)?.shore).toBe(b.middle.shore[0]?.shore);
+      }
+      expect(withSea).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps every footprint of the beach, the sea and the sea wall out of the structure gauge', () => {
+    let checked = 0;
+    const problems: string[] = [];
+    for (let seed = 1; seed <= 30; seed++) {
+      for (const stretch of coastStretches(seed, 2)) {
+        for (let index = Math.floor(stretch.start / CHUNK_LENGTH) - 1; index <= Math.floor(stretch.end / CHUNK_LENGTH) + 1; index++) {
+          const chunk = generateChunk(seed, index);
+          for (const f of footprints(chunk)) {
+            if (f.source !== 'middle.shore') continue;
+            const part = gaugeIntrusion(f, chunk.start);
+            if (part) problems.push(`${f.kind} of chunk ${index}, seed ${seed}: enters the ${part.name}`);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('opens the sea wall over the road of every level crossing, the wall running whole elsewhere', () => {
+    let gapped = 0;
+    let whole = 0;
+    for (const seed of SEEDS) {
+      for (let index = 0; index < 600; index++) {
+        const chunk = generateChunk(seed, index);
+        const samples = chunk.middle.shore;
+        const pieces = seaWallPieces(chunk);
+        const gaps = chunk.near.crossings.map((c) => [c.roadX0 - SEA_WALL_GAP_MARGIN_M, c.roadX1 + SEA_WALL_GAP_MARGIN_M] as const);
+        // Where the wall stands, its pieces and the gaps cover each shoreline segment exactly once.
+        let expected = 0;
+        for (let i = 0; i + 1 < samples.length; i++) {
+          const a = samples[i]!;
+          const b = samples[i + 1]!;
+          if (wallAt(a.shore).height <= 0 && wallAt(b.shore).height <= 0) continue;
+          let open = 0;
+          for (const [g0, g1] of gaps) open += Math.max(0, Math.min(g1, b.x) - Math.max(g0, a.x));
+          expected += b.x - a.x - open;
+        }
+        const length = pieces.reduce((n, p) => n + (p.x1 - p.x0), 0);
+        expect(length).toBeCloseTo(expected, 9);
+        for (const p of pieces) {
+          expect(p.x1).toBeGreaterThan(p.x0);
+          // No piece of wall stands across a road.
+          for (const [g0, g1] of gaps) expect(p.x1 <= g0 + 1e-9 || p.x0 >= g1 - 1e-9, `seed ${seed} chunk ${index}`).toBe(true);
+          // An end cut by a gap shows its cross-section; one running on to the next piece does not.
+          expect(p.capStart).toBe(gaps.some(([, g1]) => Math.abs(p.x0 - g1) < 1e-9));
+          expect(p.capEnd).toBe(gaps.some(([g0]) => Math.abs(p.x1 - g0) < 1e-9));
+          // Its cross-section is the wall's, between the samples either side.
+          for (const [x, wall] of [[p.x0, p.start], [p.x1, p.end]] as const) {
+            const i = Math.min(Math.floor(x / COAST_SAMPLE_STEP), samples.length - 2);
+            const a = wallAt(samples[i]!.shore);
+            const b = wallAt(samples[i + 1]!.shore);
+            const t = (x - samples[i]!.x) / COAST_SAMPLE_STEP;
+            expect(wall.height).toBeCloseTo(a.height + (b.height - a.height) * t, 9);
+            expect(wall.lateral0).toBeCloseTo(a.lateral0 + (b.lateral0 - a.lateral0) * t, 9);
+          }
+        }
+        // The footprints match: a box round each piece, none over a road.
+        const walls = footprints(chunk).filter((f) => f.kind === 'sea-wall');
+        expect(walls).toHaveLength(pieces.length);
+        for (const f of walls) for (const [g0, g1] of gaps) expect(f.x1 <= g0 + 1e-9 || f.x0 >= g1 - 1e-9).toBe(true);
+        if (pieces.length === 0) continue;
+        if (pieces.some((p) => p.capStart || p.capEnd)) gapped++;
+        else whole++;
+      }
+    }
+    // Crossings on the coast were there to open the wall, and walls without one to run whole.
+    expect(gapped).toBeGreaterThan(10);
+    expect(whole).toBeGreaterThan(10);
+  });
+
+  it('opens the wall where the first coast crossing of seed 7 runs to the beach', () => {
+    // Seed 7's road at about 3829 m crosses the line in its first coast stretch's core.
+    const chunk = generateChunk(7, 19);
+    const [crossing] = chunk.near.crossings;
+    expect(crossing).toBeDefined();
+    const pieces = seaWallPieces(chunk);
+    const before = pieces.find((p) => p.capEnd);
+    const after = pieces.find((p) => p.capStart);
+    expect(before?.x1).toBeCloseTo(crossing!.roadX0 - SEA_WALL_GAP_MARGIN_M, 9);
+    expect(after?.x0).toBeCloseTo(crossing!.roadX1 + SEA_WALL_GAP_MARGIN_M, 9);
+    expect(before!.end.height).toBeCloseTo(SEA_WALL_HEIGHT_M, 2);
+  });
+
+  it('keeps every house, vending machine and tree inland of the sea wall and out of every river valley', () => {
+    const sources = ['middle.houses', 'middle.vendingMachines', 'middle.trees'];
+    let nearSea = 0;
+    let checked = 0;
+    // Seed 8 grows a bush on the beach at chunk 213 unless culled: where a forest field meets the coast.
+    for (const seed of [...SEEDS, 2, 3, 8, 42, 99, 123]) {
+      for (let index = 0; index < 400; index++) {
+        const chunk = generateChunk(seed, index);
+        const boxes = footprints(chunk).filter((f) => sources.includes(f.source));
+        if (boxes.length === 0) continue;
+        const valleys = generateRivers(seed, chunk.start, chunk.start + chunk.length);
+        let seaInBand = false;
+        for (const f of boxes) {
+          checked++;
+          // Along the whole box, every half metre: its far side stays inside the sea wall's landward face.
+          for (let x = f.x0; x <= f.x1 + 1e-9; x += 0.5) {
+            const shore = shoreLateral(seed, chunk.start + Math.min(x, f.x1));
+            if (shore === null) continue;
+            if (shore - WALL_INLAND_M < 200) seaInBand = true;
+            expect(f.lateral1, `seed ${seed} chunk ${index} ${f.kind} at ${x}`).toBeLessThanOrEqual(shore - WALL_INLAND_M);
+          }
+          // Nothing stands in a river valley: under a bridge, its banks and the river's meander.
+          for (const v of valleys) expect(f.x1 <= v.x0 || f.x0 >= v.x1, `seed ${seed} chunk ${index} ${f.kind} in a valley`).toBe(true);
+        }
+        if (seaInBand) nearSea++;
+      }
+    }
+    expect(checked).toBeGreaterThan(10_000);
+    // Houses or trees stood where the sea came into the middle band, so the cull was tested.
+    expect(nearSea).toBeGreaterThan(0);
+  });
+
+  it('reaches inland content to the landward face of the sea wall less a margin, and everywhere without sea', () => {
+    const [stretch] = coastStretches(7, 1) as [BiomeStretch];
+    const core = stretchCore(stretch);
+    const mid = (core.start + core.end) / 2;
+    expect(landReach(7, mid)).toBeCloseTo(SHORE_NEAR_M - WALL_INLAND_M - COAST_LAND_MARGIN_M, 9);
+    expect(landReach(7, stretch.start - 400)).toBe(Infinity);
+  });
+
+  it('keeps the beach, the sea and the sea wall clear of every station platform and its yard', () => {
+    // Stations stand in the core of a village stretch (world/line.ts), where the coast's weight
+    // is 0: no shoreline, so no beach, sea or sea wall, anywhere along a station's extent and
+    // the clearance its yard keeps.
+    let stations = 0;
+    for (const seed of SEEDS) {
+      let after = 0;
+      for (let n = 0; n < 40; n++) {
+        const station = nextFeature(seed, 'station', after);
+        if (!station) break;
+        after = station.end;
+        stations++;
+        for (let d = station.start - VILLAGE_FEATURE_CLEARANCE_M; d <= station.end + VILLAGE_FEATURE_CLEARANCE_M; d += 1) {
+          expect(shoreLateral(seed, d), `seed ${seed} station ${station.id} at ${d}`).toBeNull();
+        }
+        const index = Math.floor((station.start + station.end) / 2 / CHUNK_LENGTH);
+        const chunk = generateChunk(seed, index);
+        expect(chunk.near.stations.length).toBeGreaterThan(0);
+        expect(footprints(chunk).filter((f) => f.source === 'middle.shore')).toEqual([]);
+      }
+    }
+    expect(stations).toBeGreaterThan(100);
+  });
+});

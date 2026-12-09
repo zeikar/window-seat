@@ -12,7 +12,7 @@ import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
  * The painted sky's colour in a world direction: the dome's gradient and sun glow (Sky.ts),
  * without its dither. Paddy water reflects it.
  */
-const SKY_COLOR_GLSL = /* glsl */ `
+export const SKY_COLOR_GLSL = /* glsl */ `
 vec3 skyColor(vec3 d) {
   vec2 flatDir = d.xz / max(length(d.xz), 1e-4);
   vec2 flatSun = uSunDir.xz / max(length(uSunDir.xz), 1e-4);

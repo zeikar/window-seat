@@ -27,6 +27,7 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights, type Biome } from './biomes';
+import { landReachOver } from './coast';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './fields';
@@ -43,7 +44,7 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * in from the field's edges. A lot holds one house (HOUSE_SHARE_BY_ROW), sometimes with a few
  * vending machines in front of it facing the line, or else maybe a few garden trees. Each
  * house's type, size, quarter-turn orientation (jittered) and place in its lot come from
- * hash(seed, field, lot). Everything stays inside its own lot, so nothing overlaps, and a lot
+ * hash(seed, field, lot). No lot reaches past the coast's sea wall (world/coast.ts, landReach). Everything stays inside its own lot, so nothing overlaps, and a lot
  * within VILLAGE_FEATURE_CLEARANCE_M of a line feature's extent is left empty: of a crossing's
  * road and aprons, a tunnel or a bridge at any lateral distance, of a station's platform out to
  * STATION_YARD_LATERAL_M (its building and forecourt), beyond which the village goes on behind
@@ -239,8 +240,11 @@ export function generateVillage(seed: number, start: number, end: number): Villa
         if (x1 <= start || x0 >= end) continue;
         // Where the field reaches past the village weight's end, its lots there stay empty.
         if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
+        // Where the coast's beach and sea come into the band, lots stop inland of its sea wall.
+        const reach = landReachOver(seed, x0, x1);
         for (let c = 0; c < across; c++) {
           const l0 = lateral0 + LOT_MARGIN_M + c * lotDepth;
+          if (l0 + lotDepth > reach) continue;
           if (!clearOfFeatures(features, x0, x1, l0, l0 + lotDepth)) continue;
           fillLot(seed, j, row * ROW_STRIDE + a * LOT_STRIDE + c, row, x0, x1, l0, l0 + lotDepth, start, end, out);
         }
@@ -342,6 +346,7 @@ function crossingVending(seed: number, features: readonly LineFeature[], start: 
     const field = fieldAt(seed, row, x0);
     if (fieldBoundary(seed, row, field + 1) < x1 || fieldCover(seed, row, field) !== 'village') continue;
     if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
+    if (lateral + VILLAGE_VENDING_DEPTH_M / 2 > landReachOver(seed, x0, x1)) continue;
     for (let i = 0; i < count; i++) {
       const x = x0 + (i + 0.5) * VILLAGE_VENDING_WIDTH_M;
       if (x >= start && x < end) out.vendingMachines.push({ kind, x: x - start, lateral, rotation: 0 });

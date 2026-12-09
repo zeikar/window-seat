@@ -11,9 +11,11 @@ import {
   WIRE_RADIUS,
   type GaugePart,
 } from '../config';
+import { shoreFootprints } from './coast';
 import { treeFootprints } from './forests';
 import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
+import { bridgeFootprints, riverFootprints } from './river';
 import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
@@ -158,6 +160,9 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   vendingFootprints,
   treeFootprints,
   crossingFootprints,
+  bridgeFootprints,
+  riverFootprints,
+  shoreFootprints,
   stationFootprints,
   tunnelWallFootprints,
   tunnelLampFootprints,

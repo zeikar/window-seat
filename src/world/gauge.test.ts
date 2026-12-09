@@ -9,6 +9,7 @@ import {
 } from '../config';
 import { generateChunk } from './generate';
 import { FOOTPRINT_SOURCES, footprints, gaugeIntrusion, TRACK_STRUCTURE, type Footprint } from './gauge';
+import { FEATURE_KINDS, nextFeature } from './line';
 
 const SEEDS = [1, 7, 2024, 31337, 0xdeadbeef];
 const RAIL = TRACK_BED_HEIGHT;
@@ -52,7 +53,15 @@ describe('structure gauge', () => {
   it('has footprints from every object array of the chunk description', () => {
     const covered = new Set<string>();
     const arrays = new Set<string>();
-    for (let index = 0; index < 30; index++) {
+    // The first 30 chunks, and the chunks round the first feature of each kind.
+    const indices = new Set<number>();
+    for (let index = 0; index < 30; index++) indices.add(index);
+    for (const kind of FEATURE_KINDS) {
+      const f = nextFeature(7, kind, 0);
+      if (!f) continue;
+      for (let index = Math.floor(f.start / CHUNK_LENGTH) - 1; index <= Math.floor(f.end / CHUNK_LENGTH) + 1; index++) indices.add(index);
+    }
+    for (const index of indices) {
       const chunk = generateChunk(7, index);
       for (const band of ['near', 'middle', 'far'] as const) {
         for (const [key, value] of Object.entries(chunk[band])) {
