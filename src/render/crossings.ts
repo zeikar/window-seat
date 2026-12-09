@@ -4,12 +4,11 @@ import {
   BufferGeometry,
   Color,
   CylinderGeometry,
-  DoubleSide,
   Group,
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
+  Vector3,
   type Material,
   type ShaderMaterial,
 } from 'three';
@@ -59,7 +58,7 @@ import {
 import type { ChunkDescription } from '../world/generate';
 import { CROSSING_HALF_EXTENT, ownsPoint } from '../world/line';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from './ChunkBuilder';
-import { createOutline, createOutlineMaterial, createToonMaterial } from './toon';
+import { createLightColors, createOutline, createOutlineMaterial, createToonMaterial } from './toon';
 
 /*
  * Level crossings (world/crossings.ts), as two feature layers:
@@ -69,7 +68,8 @@ import { createOutline, createOutlineMaterial, createToonMaterial } from './toon
  *   barrier, a machine with a striped arm. Posts, sign and arm are outlined. Drawn by the chunk
  *   that owns the road centre. Every frame each lamp shows the lit or the unlit red and the arm
  *   turns to the barrier's angle, from crossingState: pure in the train's distance and the ride
- *   time, so `?freeze` holds them still. A lit lamp is its flat red, with no glow.
+ *   time, so `?freeze` holds them still. A lit lamp shows its full red whatever the sun, with
+ *   no glow.
  * - `crossingRoads` (middle band, as the road runs out across the fields): each crossing's road
  *   from the track, down its ramp and out to CROSSING_ROAD_OUTER_M, with white edge lines; each
  *   chunk draws the part of the road inside it.
@@ -312,8 +312,14 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
       lens,
       material: createToonMaterial(look, { vertexColors: true }),
       outline: createOutlineMaterial(look, CROSSING.stripeYellow),
-      // A lit lamp is its own flat red, whatever the light: no shading, no glow.
-      lampLit: new MeshBasicMaterial({ color: CROSSING.lampLit, fog: false }),
+      // A lit lamp shows its own red, whatever the sun: lit by a white light of its own from
+      // straight ahead of its lens, so its face shades to its colour. No glow. (The same
+      // shader as the unlit lamp, so lighting it compiles nothing new mid-ride.)
+      lampLit: createToonMaterial(look, {
+        color: CROSSING.lampLit,
+        light: new Vector3(0, 0, 1),
+        lightColors: createLightColors(CROSSING.lampLight, CROSSING.lampLight, CROSSING.lampShade),
+      }),
       lampUnlit: createToonMaterial(look, { color: CROSSING.lampUnlit }),
     };
     return {
@@ -422,8 +428,6 @@ export const crossingRoads: LayerKind<ChunkDescription> = {
   setup({ look }): LayerFactory<ChunkDescription> {
     const asphalt = createToonMaterial(look, { color: CROSSING.asphalt });
     const paintMaterial = createToonMaterial(look, { color: CROSSING.roadLine });
-    asphalt.side = DoubleSide;
-    paintMaterial.side = DoubleSide;
     const kit: RoadKit = {
       road: roadGeometry(CROSSING_ROAD_INNER, CROSSING_ROAD_OUTER_M, 0),
       line: roadGeometry(EMBANKMENT_CREST_HALF_WIDTH, CROSSING_EDGE_LINE_OUTER_M, 0.012),
