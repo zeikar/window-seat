@@ -480,3 +480,82 @@ export const RICE_OPACITY = 0.6;
 export const RIDGE_FOOT_M = 5;
 /** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */
 export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];
+
+// Villages and forests (world/villages.ts, world/forests.ts; render/villages.ts, render/forests.ts)
+//
+// Houses, vending machines and trees stand on the middle band's village and forest fields
+// (GroundStrip.cover), so they follow the biome weights field by field: none where the weight
+// is 0, more as it grows, and blended with paddies in the transitions. A village field is cut
+// into lots, each holding at most one house (with, now and then, vending machines in front)
+// or a few garden trees; a forest field is a jittered grid of trees. Everything keeps
+// VILLAGE_FEATURE_CLEARANCE_M clear of every line feature's extent (stations, crossing roads,
+// tunnels, bridges) and stays inside its own lot or grid cell, so nothing overlaps.
+
+/** A lot's nominal side (m): fields are cut into lots at least this long and this deep. */
+export const HOUSE_LOT_M = 16;
+/** Lots keep this far in from their field's edges (m), so houses stand off the field borders. */
+export const LOT_MARGIN_M = 1.5;
+/** Share of lots holding a house, per middle-band ground row (nearest first). */
+export const HOUSE_SHARE_BY_ROW: readonly number[] = [0.45, 0.55, 0.6];
+/** A house's quarter-turn orientation is jittered by up to this much either way (degrees). */
+export const HOUSE_ROTATION_JITTER_DEG = 9;
+/** A house's size is scaled by a factor in this range. */
+export const HOUSE_SCALE_MIN = 0.92;
+export const HOUSE_SCALE_MAX = 1.08;
+/** House types and their weights when a lot draws one. */
+export const HOUSE_TYPE_ODDS: Readonly<Record<'hipped' | 'gabled' | 'storehouse', number>> = {
+  hipped: 4,
+  gabled: 4,
+  storehouse: 1.5,
+};
+/**
+ * House shapes at scale 1 (m): walls `width` along the house's own x by `depth` along its z,
+ * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run) and its
+ * `overhang` past the walls. `hipped` is a one-storey farmhouse under a hipped kawara roof,
+ * `gabled` a two-storey house under a gabled roof with a pent roof at the first floor, and
+ * `storehouse` a white plastered kura under a steep gabled roof.
+ */
+export const HOUSE_SHAPES: Readonly<
+  Record<
+    'hipped' | 'gabled' | 'storehouse',
+    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number }
+  >
+> = {
+  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8 },
+  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
+  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
+};
+/** Inverted-hull outline width on houses (m): wider than OUTLINE_WIDTH_M, as they stand further away. */
+export const HOUSE_OUTLINE_WIDTH_M = 0.1;
+
+/** Share of houses with vending machines out front, and the most in one row there. */
+export const VENDING_SHARE = 0.14;
+export const VENDING_GROUP_MAX = 3;
+/** Most vending machines beside one crossing road (on a village field). */
+export const VENDING_AT_CROSSING_MAX = 3;
+/** A vending machine (m): width along its front, depth, height; fictional and unlit. */
+export const VENDING_WIDTH_M = 1;
+export const VENDING_DEPTH_M = 0.8;
+export const VENDING_HEIGHT_M = 1.83;
+/** Room kept in front of a house for its vending machines (m). */
+export const VENDING_FRONT_M = 2.4;
+/** Village content keeps this far clear of every line feature's extent (m). */
+export const VILLAGE_FEATURE_CLEARANCE_M = 6;
+
+/** Share of empty village lots with garden trees, and the most trees in one lot. */
+export const GARDEN_TREE_SHARE = 0.6;
+export const GARDEN_TREES_MAX = 3;
+/** Forest trees: grid pitch (m), share of grid cells holding a tree per ground row (nearest first). */
+export const FOREST_TREE_PITCH_M = 6.5;
+export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.6, 0.85, 0.92];
+/** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
+export const TREE_JITTER = 0.3;
+/** Share of forest fields that are cedar plantations (mostly cedar); the rest are broadleaf woods. */
+export const CEDAR_STAND_SHARE = 0.55;
+/** Share of the other kind mixed into a plantation or a wood. */
+export const FOREST_MIX = 0.12;
+/** Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. */
+export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf', { minHeight: number; maxHeight: number; crown: number }>> = {
+  cedar: { minHeight: 11, maxHeight: 17, crown: 0.2 },
+  broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.38 },
+};

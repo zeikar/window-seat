@@ -1,0 +1,126 @@
+import { BufferAttribute, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh, SphereGeometry } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TREE_SHAPES } from '../config';
+import { FOREST } from '../palette';
+import { MAX_TREES_PER_CHUNK, TREE_KINDS, type TreeKind } from '../world/forests';
+import type { ChunkDescription } from '../world/generate';
+import { kawaraBandV, type KawaraBand } from './bake';
+import type { FeatureLayer, LayerKind } from './ChunkBuilder';
+import { createToonMaterial } from './toon';
+import { CoverGround, placeInstance, refreshInstances } from './villages';
+
+/*
+ * The forest layer (middle band): every tree of the chunk (forest trees and village garden
+ * trees), and the forest floor under the `forest` cover, which the band's own ground leaves to
+ * this layer.
+ *
+ * Each tree kind is one shared geometry made once per world at a reference height, its crown
+ * and trunk mapped onto the foliage and bark bands of the kawara atlas (render/bake.ts), so the
+ * trees share one toon material and one texture with the houses. Each slot holds one
+ * InstancedMesh per tree kind, sized for the most a chunk can hold, refilled in place per
+ * chunk; an instance is the reference tree turned and scaled to the tree's height. No
+ * outlines: a forest's crowns are drawn as massed shapes, as in a painted background.
+ */
+
+/** The reference height each kind's geometry is built at (m); its crown is TREE_SHAPES' share of it. */
+export const TREE_REFERENCE_HEIGHT: Readonly<Record<TreeKind, number>> = { cedar: 14, broadleaf: 8 };
+
+/** Map a primitive's uvs into an atlas band (v across the band, u repeated `repeat` times). */
+function intoBand(g: BufferGeometry, band: KawaraBand, repeat: number): BufferGeometry {
+  const [v0, v1] = kawaraBandV(band);
+  const uv = g.getAttribute('uv') as BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * repeat, v0 + uv.getY(i) * (v1 - v0));
+  return g;
+}
+
+function merged(parts: BufferGeometry[]): BufferGeometry {
+  const g = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** A tree kind's geometry: base of the trunk at the origin, TREE_REFERENCE_HEIGHT tall. */
+export function treeGeometry(kind: TreeKind): BufferGeometry {
+  const h = TREE_REFERENCE_HEIGHT[kind];
+  const crown = h * TREE_SHAPES[kind].crown;
+  if (kind === 'cedar') {
+    // A cedar: a straight trunk and a tall, narrow crown of two stacked cones.
+    const trunk = intoBand(new CylinderGeometry(0.22, 0.32, h * 0.32, 6, 1, true), 'bark', 1);
+    trunk.translate(0, h * 0.16, 0);
+    const lowerHeight = h * 0.56;
+    const lower = intoBand(new ConeGeometry(crown, lowerHeight, 9, 1), 'cedar', 3);
+    lower.translate(0, h * 0.17 + lowerHeight / 2, 0);
+    const upperHeight = h * 0.55;
+    const upper = intoBand(new ConeGeometry(crown * 0.72, upperHeight, 9, 1), 'cedar', 2);
+    upper.translate(0, h - upperHeight / 2, 0);
+    return merged([trunk, lower, upper]);
+  }
+  // A broadleaf tree: a short trunk under a rounded crown of three lumps.
+  const trunk = intoBand(new CylinderGeometry(0.16, 0.26, h * 0.5, 6, 1, true), 'bark', 1);
+  trunk.translate(0, h * 0.25, 0);
+  const lumps: [number, number, number, number][] = [
+    // x, y, z, radius as shares of the crown radius (y of the height).
+    [0, 0.66, 0, 0.84],
+    [0.4, 0.55, 0.18, 0.54],
+    [-0.36, 0.58, -0.22, 0.56],
+  ];
+  const parts = lumps.map(([x, y, z, r]) => {
+    const g = intoBand(new SphereGeometry(crown * r, 8, 6), 'broadleaf', 2);
+    g.translate(crown * x, h * y, crown * z);
+    return g;
+  });
+  // Keep the top of the crown at the reference height.
+  const top = h * 0.66 + crown * 0.84;
+  for (const p of parts) p.translate(0, h - top, 0);
+  return merged([trunk, ...parts]);
+}
+
+/** The forest layer kind: trees and the forest floor, in the middle band. */
+export const forestLayer: LayerKind<ChunkDescription> = {
+  name: 'forests',
+  setup({ look, textures }) {
+    const geometries = TREE_KINDS.map(treeGeometry);
+    const material = createToonMaterial(look, { map: textures.kawara });
+    const floorMaterial = createToonMaterial(look, { color: FOREST.floor, map: textures.grass });
+    return {
+      create(): FeatureLayer<ChunkDescription> {
+        const object = new Group();
+        object.name = 'forests';
+        const floor = new CoverGround(floorMaterial, 'forest');
+        const trees = geometries.map((g, k) => {
+          const mesh = new InstancedMesh(g, material, MAX_TREES_PER_CHUNK);
+          mesh.name = `trees-${TREE_KINDS[k]}`;
+          return mesh;
+        });
+        object.add(floor.mesh, ...trees);
+        const counts = new Array<number>(TREE_KINDS.length).fill(0);
+        return {
+          object,
+          build(chunk) {
+            floor.build(chunk);
+            counts.fill(0);
+            for (const t of chunk.middle.trees) {
+              const k = TREE_KINDS.indexOf(t.kind);
+              const mesh = trees[k];
+              const n = counts[k] ?? 0;
+              if (!mesh || n >= MAX_TREES_PER_CHUNK) continue;
+              placeInstance(mesh, n, t.x, t.lateral, t.rotation, t.height / TREE_REFERENCE_HEIGHT[t.kind]);
+              counts[k] = n + 1;
+            }
+            trees.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0));
+          },
+          dispose() {
+            floor.dispose();
+            for (const mesh of trees) mesh.dispose();
+          },
+        };
+      },
+      dispose() {
+        for (const g of geometries) g.dispose();
+        material.dispose();
+        floorMaterial.dispose();
+      },
+    };
+  },
+};

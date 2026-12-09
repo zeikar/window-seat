@@ -29,7 +29,9 @@ import {
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
+import { generateForest, type Tree } from './forests';
 import { trackCentreline } from './track';
+import { generateVillage, type House, type VendingMachine } from './villages';
 
 /*
  * Chunk descriptions: plain, JSON-able data produced from (seed, chunk index) alone, with no
@@ -173,6 +175,10 @@ export interface ChunkDescription {
   };
   middle: {
     groundStrips: GroundStrip[];
+    /** Houses, vending machines and trees on the village and forest fields (world/villages.ts, world/forests.ts). */
+    houses: House[];
+    vendingMachines: VendingMachine[];
+    trees: Tree[];
   };
   far: {
     ridges: RidgeLayer[];
@@ -454,6 +460,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const start = chunkStart(index);
   const end = chunkStart(index + 1);
   const length = end - start;
+  const village = generateVillage(s, start, end);
   return {
     seed: s,
     index,
@@ -466,7 +473,12 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length),
     },
-    middle: { groundStrips: generateGround(s, start, end) },
+    middle: {
+      groundStrips: generateGround(s, start, end),
+      houses: village.houses,
+      vendingMachines: village.vendingMachines,
+      trees: [...generateForest(s, start, end), ...village.trees],
+    },
     far: { ridges: generateRidges(s, start, length) },
   };
 }

@@ -125,7 +125,8 @@ describe('World', () => {
     for (const [i, slot] of world.middle.slots.entries()) {
       const index = world.middle.indexAt(i);
       if (Number.isNaN(index)) continue;
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(generateChunk(77, index).middle.groundStrips.length);
+      const strips = generateChunk(77, index).middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none');
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length);
     }
   });
 
@@ -441,12 +442,13 @@ describe('World', () => {
       expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length);
     }
     expect(skipped).toBeGreaterThan(0);
-    // By default every cover is drawn by the band's own ground, as a paddy or a field.
-    expect(Object.values(GROUND_COVER_DRAW).every((d) => d !== 'none')).toBe(true);
+    // By default the band's own ground draws the paddies and dry fields.
+    expect(GROUND_COVER_DRAW.paddy).toBe('paddy');
+    expect(GROUND_COVER_DRAW.field).toBe('field');
   });
 
-  it('builds no feature layers until a kind is registered', () => {
-    const world = makeWorld(3);
+  it('builds no feature layers when no kind is registered', () => {
+    const world = new World(look, textures, { seed: 3, layers: { near: [], middle: [], far: [] } });
     for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
   });
 
