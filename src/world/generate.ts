@@ -28,6 +28,7 @@ import {
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
+import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { trackCentreline } from './track';
 
@@ -170,6 +171,8 @@ export interface ChunkDescription {
     wireSpans: WireSpan[];
     fencePosts: FencePost[];
     embankment: EmbankmentSample[];
+    /** Level crossings whose road overlaps the chunk (world/crossings.ts). */
+    crossings: CrossingLayout[];
   };
   middle: {
     groundStrips: GroundStrip[];
@@ -454,17 +457,19 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const start = chunkStart(index);
   const end = chunkStart(index + 1);
   const length = end - start;
+  const features = featuresIn(s, start, end).map((f) => toChunkFeature(f, start));
   return {
     seed: s,
     index,
     start,
     length,
-    features: featuresIn(s, start, end).map((f) => toChunkFeature(f, start)),
+    features,
     biomes: generateBiomes(s, start, length),
     near: {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length),
+      crossings: crossingLayouts(features, length),
     },
     middle: { groundStrips: generateGround(s, start, end) },
     far: { ridges: generateRidges(s, start, length) },

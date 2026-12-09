@@ -6,6 +6,7 @@ import {
   Matrix4,
   Mesh,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   SphereGeometry,
   Vector3,
@@ -127,6 +128,12 @@ export interface DebugHandle {
    * first (some may be off the canvas or behind the interior).
    */
   nearPoles(height: number): { x: number; y: number }[];
+  /**
+   * Where a point of the world falls on the canvas now, as fractions from the top left, and
+   * whether the carriage interior hides it: `distance` along the line (world m), `height` above
+   * the ground datum and `lateral` out from the track (m). To find a feature's parts on screen.
+   */
+  screenPoint(distance: number, height: number, lateral: number): { x: number; y: number; hidden: boolean };
   /** Show or hide the streamed world (to look at the sky alone). */
   setWorldVisible(visible: boolean): void;
   /**
@@ -311,6 +318,19 @@ export function installDebugHandle(
         }
       }
       return out.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5));
+    },
+    screenPoint(distance: number, height: number, lateral: number) {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      carriage.object.updateMatrixWorld(true);
+      world.object.updateMatrixWorld(true);
+      const p = world.object.localToWorld(new Vector3(distance - engine.ride.distance, height, -lateral));
+      const eye = camera.getWorldPosition(new Vector3());
+      const toPoint = p.clone().sub(eye);
+      const ray = new Raycaster(eye, toPoint.clone().normalize(), 0, toPoint.length());
+      const hidden = ray.intersectObject(carriage.interior, true).length > 0;
+      const q = p.project(camera);
+      return { x: (q.x + 1) / 2, y: (1 - q.y) / 2, hidden };
     },
     setWorldVisible(visible: boolean) {
       world.object.visible = visible;
