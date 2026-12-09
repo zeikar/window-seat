@@ -24,7 +24,8 @@ import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { PRESETS, type QualityPreset } from './quality';
-import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
+import { AERIAL_GLSL } from './atmosphere/aerial';
+import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The surface material family (PLAN §6, "Shading model"): one material shades every lit
@@ -40,7 +41,8 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 // - Hooks (#define) for the children of #44 to fill in without touching any call site: normal
 //   maps (SURFACE_NORMAL_MAP), sun shadows (SURFACE_SHADOWS), image-based light (SURFACE_IBL)
 //   and aerial perspective (SURFACE_AERIAL). Each child defines its hook and supplies the
-//   function ahead of the defaults (SURFACE_HOOKS_GLSL).
+//   function ahead of the defaults (SURFACE_HOOKS_GLSL). Aerial perspective's default is the
+//   atmosphere's (#53; render/atmosphere/aerial.ts), on every preset.
 // - Normal and ORM maps (#51): a surface whose row has baked maps (materials.ts, SURFACE_MAPS)
 //   bends its normal by them, tangent-free, and takes its occlusion, roughness and metalness
 //   from them (SURFACE_MAPS_GLSL).
@@ -275,7 +277,9 @@ vec2 envBrdf(float ndv, float roughness) {
  * - SURFACE_IBL (image-based light, #54): `vec3 surfaceAmbient(vec3 n)`, the SH sky irradiance
  *   (the ambient now), and `vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a)`, the PMREM in
  *   place of the analytic sky.
- * - SURFACE_AERIAL (aerial perspective, #53): `vec3 surfaceAerial(vec3 color, vec3 world)`.
+ * - SURFACE_AERIAL (aerial perspective, #53): `vec3 surfaceAerial(vec3 color, vec3 world)`. Its
+ *   default is the atmosphere's aerial perspective and height fog (render/atmosphere/aerial.ts),
+ *   on every preset; the hook is left for a preset that would draw it otherwise.
  */
 export const SURFACE_HOOKS_GLSL = /* glsl */ `
 #ifndef SURFACE_NORMAL_MAP
@@ -302,7 +306,7 @@ vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
 }
 #endif
 #ifndef SURFACE_AERIAL
-vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, world); }
 #endif
 `;
 
@@ -741,7 +745,7 @@ const OUTLINE_VERTEX = /* glsl */ `
 uniform float uOutlineWidth;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
-varying float vViewDistance;
+varying vec3 vWorld;
 ${NORMAL_GLSL}
 
 void main() {
@@ -758,7 +762,7 @@ void main() {
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
   world.xyz += worldNormal * width;
   vec4 mv = viewMatrix * world;
-  vViewDistance = dist;
+  vWorld = world.xyz;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -767,13 +771,13 @@ const OUTLINE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uOutlineBase;
 uniform float uOutlineDarken;
-varying float vViewDistance;
+varying vec3 vWorld;
 ${AERIAL_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
-  gl_FragColor = vec4(aerial(color, vViewDistance), 1.0);
+  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -794,7 +798,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
   return new ShaderMaterial({
     name: 'surface-outline',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },

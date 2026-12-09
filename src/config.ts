@@ -292,11 +292,14 @@ export const TONE_MAPPING: 'linear' | 'neutral' | 'agx' = 'linear';
 export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
 
 // Look (colours live in palette.ts)
-/** Aerial perspective: view distances (m) where the fade towards the fog colour starts and ends. */
-export const FOG_NEAR_M = 60;
-export const FOG_FAR_M = 3000;
-/** Strongest fade towards the fog colour (0–1), reached at FOG_FAR_M. */
-export const FOG_MAX = 0.85;
+/**
+ * Aerial perspective and height fog (#53; render/atmosphere/aerial.ts) start this far from the
+ * eye (m), as a painted background keeps its near and middle ground clear and hazes only the
+ * distance: the air is integrated from here on. Within it the carriage and the scenery of the
+ * near and middle bands are drawn as lit, and their fragments skip the sky lookup. (The palette
+ * sets the fog's density, falloff and maximum.)
+ */
+export const AERIAL_START_M = 150;
 /** Extra shadow-tint colour added in the shadow band, so dark surfaces still shade to a hue. */
 export const SHADOW_LIFT = 0.05;
 /** Width (texels) of the shared toon ramp texture. */
@@ -1073,8 +1076,21 @@ export const RICE_ROW_COVER = 0.5;
 export const RICE_OPACITY = 0.6;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
-/** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */
+/**
+ * Aerial-perspective step of each ridge layer, nearest first: how far (0–1) the atmosphere fades
+ * it into the sky's light in its direction (1 − transmittance). Each layer takes one optical
+ * depth, −ln(1 − step), whatever its distance on screen, so the layers stay flat and stepped
+ * apart (render/atmosphere/aerial.ts, ridgeFogDepth).
+ */
 export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];
+/**
+ * The haze gathering at a ridge's foot: the palette's ground haze (its density at the ground)
+ * over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³ at
+ * RIDGE_FOOT_HEIGHT of its height range. Each layer stands for hills of its own size, its foot in
+ * the haze of its own valley, so the haze parts each layer from the one in front of it.
+ */
+export const RIDGE_FOOT_HAZE_M = 290;
+export const RIDGE_FOOT_HEIGHT = 0.6;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
 //

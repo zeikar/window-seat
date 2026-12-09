@@ -136,10 +136,10 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
 - **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
-  - colours (sky targets, sun, shadow tint, ambient, fog, ramp, albedos)
+  - colours (sky targets, sun, shadow tint, ambient, ramp, albedos; distance fades into the sky itself, so there is no fog colour)
   - the sun's direction and intensity
   - exposure
-  - atmosphere parameters (Rayleigh and Mie scale, ozone, fog density and falloff)
+  - atmosphere parameters (Rayleigh and Mie scale, ozone, fog density, falloff and maximum)
   - grade parameters
 
   Changing the palette updates every derived input (the sky LUTs, the PMREM, the SH, the grading LUT) without allocating, which keeps it ready for Phase 3's day cycle. This phase builds no palette blending and no cycle.
