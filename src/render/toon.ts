@@ -214,6 +214,17 @@ float rampLevel(float x) {
 }
 `;
 
+/**
+ * A normal from object to world space by `m`'s upper 3×3: divided by each axis's squared
+ * scale first, which inverts a non-uniform scale (as three's defaultnormal_vertex does), so
+ * squashed or stretched shapes keep perpendicular normals. Normalise the result.
+ */
+export const NORMAL_GLSL = /* glsl */ `
+vec3 transformNormal(mat3 m, vec3 n) {
+  return m * (n / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])));
+}
+`;
+
 /** Aerial perspective: mix towards the fog colour by view distance. */
 export const AERIAL_GLSL = /* glsl */ `
 vec3 aerial(vec3 color, float viewDistance) {
@@ -226,16 +237,17 @@ const TOON_VERTEX = /* glsl */ `
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying vec2 vUv;
+${NORMAL_GLSL}
 
 void main() {
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
     local = instanceMatrix * local;
-    n = mat3(instanceMatrix) * n;
+    n = transformNormal(mat3(instanceMatrix), n);
   #endif
   vec4 world = modelMatrix * local;
-  vNormalW = normalize(mat3(modelMatrix) * n);
+  vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
   vec4 mv = viewMatrix * world;
   vViewPos = mv.xyz;
   vUv = uv;
@@ -310,7 +322,10 @@ export function shadeToon(look: Look, base: Color, nDotL: number, target: Color)
   );
 }
 
-/** Outline colour for a base colour: darkened and pulled slightly towards the shadow tint. */
+/**
+ * Outline colour for a linear base colour: darkened and pulled slightly towards the shadow
+ * tint. A CPU mirror of OUTLINE_FRAGMENT, which reads the live shared tint.
+ */
 export function outlineColor(look: Look, base: Color, target: Color): Color {
   const tint = look.uniforms.uShadowTint.value;
   return target.setRGB(
@@ -325,16 +340,17 @@ uniform float uOutlineWidth;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
 varying float vViewDistance;
+${NORMAL_GLSL}
 
 void main() {
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
     local = instanceMatrix * local;
-    n = mat3(instanceMatrix) * n;
+    n = transformNormal(mat3(instanceMatrix), n);
   #endif
   vec4 world = modelMatrix * local;
-  vec3 worldNormal = normalize(mat3(modelMatrix) * n);
+  vec3 worldNormal = normalize(transformNormal(mat3(modelMatrix), n));
   float dist = length((viewMatrix * world).xyz);
   // Thins with distance and is gone by the far fade distance.
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
@@ -347,23 +363,30 @@ void main() {
 
 const OUTLINE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform vec3 uOutlineColor;
+uniform vec3 uOutlineBase;
+uniform float uOutlineDarken;
 varying float vViewDistance;
 ${AERIAL_GLSL}
 
 void main() {
-  gl_FragColor = vec4(aerial(uOutlineColor, vViewDistance), 1.0);
+  // Computed here from the shared shadow tint, so a palette change reaches outlines too.
+  vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
+  gl_FragColor = vec4(aerial(color, vViewDistance), 1.0);
   #include <colorspace_fragment>
 }
 `;
 
-/** Material of an inverted-hull outline: back faces pushed out along the normals. */
+/**
+ * Material of an inverted-hull outline: back faces pushed out along the normals. `baseColor`
+ * is sRGB `0xRRGGBB`; the shader darkens it (see {@link outlineColor}).
+ */
 export function createOutlineMaterial(look: Look, baseColor: number): ShaderMaterial {
   return new ShaderMaterial({
     name: 'toon-outline',
     uniforms: {
       ...look.uniforms,
-      uOutlineColor: { value: outlineColor(look, new Color(baseColor), new Color()) },
+      uOutlineBase: { value: new Color(baseColor) },
+      uOutlineDarken: { value: OUTLINE_DARKEN },
       uOutlineWidth: { value: OUTLINE_WIDTH_M },
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
@@ -384,6 +407,10 @@ export function createOutline(source: Mesh, material: ShaderMaterial): Mesh {
   if (source instanceof InstancedMesh) {
     const outline = new InstancedMesh(geometry, material, source.count);
     outline.instanceMatrix = source.instanceMatrix;
+    // Draw as many instances as the source, whenever its count changes (no allocation).
+    outline.onBeforeRender = () => {
+      outline.count = source.count;
+    };
     return outline;
   }
   return new Mesh(geometry, material);

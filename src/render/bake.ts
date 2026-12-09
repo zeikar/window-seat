@@ -12,6 +12,7 @@ import {
 } from 'three';
 import { BAKE_CLOUD_SHAPES, BAKE_SEED } from '../config';
 import { ALBEDO } from '../palette';
+import { createRandom, type Random } from '../sim/random';
 
 // Startup texture painting. Everything here runs once, on the CPU, into small RGBA rasters
 // (brush-like strokes over posterised noise); the GPU only samples the results. Painting
@@ -31,20 +32,6 @@ export interface Raster {
   readonly height: number;
   /** RGBA, row-major, top row first. */
   readonly data: Uint8Array;
-}
-
-export type Rng = () => number;
-
-/** A small seeded PRNG (mulberry32): uniform in [0, 1). */
-export function createRng(seed: number): Rng {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 type Rgb = readonly [number, number, number];
@@ -116,10 +103,10 @@ function posterisedNoise(
   cellsX: number,
   cellsY: number,
   levels: number,
-  rng: Rng,
+  rng: Random,
 ): Uint8Array {
   const octave = (cx: number, cy: number): Float32Array => {
-    const lattice = Float32Array.from({ length: cx * cy }, () => rng());
+    const lattice = Float32Array.from({ length: cx * cy }, () => rng.next());
     const at = (i: number, j: number): number => lattice[mod(j, cy) * cx + mod(i, cx)] ?? 0;
     const out = new Float32Array(width * height);
     for (let y = 0; y < height; y++) {
@@ -159,46 +146,44 @@ function fillSteps(r: Raster, steps: Uint8Array, colors: readonly Rgb[]): void {
   }
 }
 
-const range = (rng: Rng, min: number, max: number): number => min + (max - min) * rng();
-
 export function paintGrass(seed: number): Raster {
-  const rng = createRng(seed);
+  const rng = createRandom(seed);
   const colors = ALBEDO.grass.map(bytesOf);
   const r = createRaster(TILE_SIZE, TILE_SIZE);
   fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 4, 4, 3, rng), colors);
   // Blades: short, nearly upright dabs, dark and light.
   for (let i = 0; i < 520; i++) {
-    const x = rng() * TILE_SIZE;
-    const y = rng() * TILE_SIZE;
-    const length = range(rng, 4, 10);
-    const lean = range(rng, -0.35, 0.35);
-    const pick = rng();
+    const x = rng.next() * TILE_SIZE;
+    const y = rng.next() * TILE_SIZE;
+    const length = rng.range(4, 10);
+    const lean = rng.range(-0.35, 0.35);
+    const pick = rng.next();
     const color = (pick < 0.35 ? colors[0] : pick < 0.75 ? colors[2] : colors[3]) ?? [0, 0, 0];
-    stroke(r, x, y, x + Math.sin(lean) * length, y - Math.cos(lean) * length, range(rng, 0.6, 1.1), color, 0.85);
+    stroke(r, x, y, x + Math.sin(lean) * length, y - Math.cos(lean) * length, rng.range(0.6, 1.1), color, 0.85);
   }
   return r;
 }
 
 export function paintPaddyWater(seed: number): Raster {
-  const rng = createRng(seed);
+  const rng = createRandom(seed);
   const colors = ALBEDO.paddyWater.map(bytesOf);
   const r = createRaster(TILE_SIZE, TILE_SIZE);
   // Long horizontal patches, then ripple streaks and glints.
   fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 2, 8, 3, rng), colors);
   for (let i = 0; i < 180; i++) {
-    const x = rng() * TILE_SIZE;
-    const y = rng() * TILE_SIZE;
-    const length = range(rng, 8, 30);
-    const tilt = range(rng, -1.5, 1.5);
-    const light = rng() < 0.6;
+    const x = rng.next() * TILE_SIZE;
+    const y = rng.next() * TILE_SIZE;
+    const length = rng.range(8, 30);
+    const tilt = rng.range(-1.5, 1.5);
+    const light = rng.next() < 0.6;
     const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
-    stroke(r, x, y, x + length, y + tilt, range(rng, 0.45, 0.9), color, light ? 0.75 : 0.5);
+    stroke(r, x, y, x + length, y + tilt, rng.range(0.45, 0.9), color, light ? 0.75 : 0.5);
   }
   return r;
 }
 
 export function paintWoodGrain(seed: number): Raster {
-  const rng = createRng(seed);
+  const rng = createRandom(seed);
   const colors = ALBEDO.woodGrain.map(bytesOf);
   const r = createRaster(TILE_SIZE, TILE_SIZE);
   // Planks of grain run along y: broad bands across x, stretched along y.
@@ -206,13 +191,13 @@ export function paintWoodGrain(seed: number): Raster {
   // Grain lines: wavy strokes the full height of the tile, with whole waves so they tile.
   const segment = 8;
   for (let i = 0; i < 46; i++) {
-    const x0 = rng() * TILE_SIZE;
-    const amplitude = range(rng, 0.5, 2.5);
-    const waves = 1 + Math.floor(rng() * 3);
-    const phase = rng() * Math.PI * 2;
-    const dark = rng() < 0.7;
+    const x0 = rng.next() * TILE_SIZE;
+    const amplitude = rng.range(0.5, 2.5);
+    const waves = 1 + Math.floor(rng.next() * 3);
+    const phase = rng.next() * Math.PI * 2;
+    const dark = rng.next() < 0.7;
     const color = (dark ? colors[0] : colors[3]) ?? [0, 0, 0];
-    const radius = range(rng, 0.35, 0.75);
+    const radius = rng.range(0.35, 0.75);
     const xAt = (y: number): number =>
       x0 + amplitude * Math.sin(phase + (y / TILE_SIZE) * Math.PI * 2 * waves);
     for (let y = 0; y < TILE_SIZE; y += segment) {
@@ -246,7 +231,7 @@ const CLOUD_CREASE = 2.5;
 /** Softness of the smooth union of the billows' outlines (fraction of a billow's radius). */
 const CLOUD_MERGE = 0.06;
 
-function cloudPuffs(rng: Rng): Puff[] {
+function cloudPuffs(rng: Random): Puff[] {
   const w = CLOUD_WIDTH;
   const h = CLOUD_HEIGHT;
   const baseY = h * CLOUD_BASE;
@@ -254,35 +239,35 @@ function cloudPuffs(rng: Rng): Puff[] {
   const puffs: Puff[] = [];
   const add = (x: number, y: number, r: number): void => {
     const fit = Math.min(r, y - margin, x - margin, w - margin - x);
-    if (fit > 2.5) puffs.push({ x, y, r: fit, z: rng() * fit * 0.4 });
+    if (fit > 2.5) puffs.push({ x, y, r: fit, z: rng.next() * fit * 0.4 });
   };
   // A mound peaking off-centre: 0 at the ends, 1 at the peak.
-  const peak = range(rng, 0.38, 0.62);
+  const peak = rng.range(0.38, 0.62);
   const profile = (t: number): number =>
     Math.pow(Math.max(t < peak ? (t - 0.06) / (peak - 0.06) : (0.94 - t) / (0.94 - peak), 0), 0.7);
   // The body: overlapping billows sitting on the flat base.
-  const body = 9 + Math.floor(rng() * 3);
+  const body = 9 + Math.floor(rng.next() * 3);
   for (let i = 0; i < body; i++) {
-    const t = 0.1 + (0.8 * (i + range(rng, 0.3, 0.7))) / body;
+    const t = 0.1 + (0.8 * (i + rng.range(0.3, 0.7))) / body;
     const p = profile(t);
-    const r = h * (0.1 + 0.12 * p) * range(rng, 0.85, 1.15);
+    const r = h * (0.1 + 0.12 * p) * rng.range(0.85, 1.15);
     add(w * t, baseY - r * 0.5 - p * h * 0.06, r);
   }
   // Towers heaped on the mound, highest at its peak.
-  const towers = 12 + Math.floor(rng() * 5);
+  const towers = 12 + Math.floor(rng.next() * 5);
   for (let i = 0; i < towers; i++) {
-    const t = range(rng, peak - 0.26, peak + 0.26);
+    const t = rng.range(peak - 0.26, peak + 0.26);
     const p = profile(t);
-    const r = h * range(rng, 0.06, 0.12) * (0.7 + 0.5 * p);
-    add(w * t, baseY - h * (0.14 + 0.4 * p * range(rng, 0.5, 1)), r);
+    const r = h * rng.range(0.06, 0.12) * (0.7 + 0.5 * p);
+    add(w * t, baseY - h * (0.14 + 0.4 * p * rng.range(0.5, 1)), r);
   }
   // Small billows on the upper outline of the big ones: the cauliflower edge.
   const big = puffs.slice();
   for (let i = 0; i < 22; i++) {
-    const p = big[Math.floor(rng() * big.length)];
+    const p = big[Math.floor(rng.next() * big.length)];
     if (!p) break;
-    const a = range(rng, -Math.PI * 0.92, -Math.PI * 0.08);
-    add(p.x + Math.cos(a) * p.r * 0.85, p.y + Math.sin(a) * p.r * 0.85, p.r * range(rng, 0.22, 0.42));
+    const a = rng.range(-Math.PI * 0.92, -Math.PI * 0.08);
+    add(p.x + Math.cos(a) * p.r * 0.85, p.y + Math.sin(a) * p.r * 0.85, p.r * rng.range(0.22, 0.42));
   }
   return puffs;
 }
@@ -293,7 +278,7 @@ function cloudPuffs(rng: Rng): Puff[] {
  * combines the rounding of a smooth union of billows with darkening towards the flat base.
  */
 export function paintCloud(seed: number): Raster {
-  const rng = createRng(seed);
+  const rng = createRandom(seed);
   const w = CLOUD_WIDTH;
   const h = CLOUD_HEIGHT;
   const r = createRaster(w, h);
@@ -349,9 +334,9 @@ export function paintCloud(seed: number): Raster {
 
 /** Uniform random bytes in R: an ordered-free dither pattern sampled by screen position. */
 export function paintDither(seed: number): Raster {
-  const rng = createRng(seed);
+  const rng = createRandom(seed);
   const r = createRaster(DITHER_SIZE, DITHER_SIZE);
-  for (let i = 0; i < DITHER_SIZE * DITHER_SIZE; i++) r.data[i * 4] = Math.floor(rng() * 256);
+  for (let i = 0; i < DITHER_SIZE * DITHER_SIZE; i++) r.data[i * 4] = Math.floor(rng.next() * 256);
   return r;
 }
 

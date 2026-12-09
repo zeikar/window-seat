@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { stripComments } from './testing/source';
 
 // The simulation and world generator, and the config they import, stay pure: no Three.js, no
 // renderer, no DOM UI.
@@ -10,40 +11,6 @@ const SRC = dirname(fileURLToPath(import.meta.url));
 /** Directories and files under src/ the guard checks. */
 const GUARDED = ['sim', 'world', 'config.ts'];
 const FORBIDDEN_DIRS = ['render', 'ui'];
-
-/**
- * `source` with its `//` and `/* *\/` comments blanked out (newlines kept). String-aware for
- * '…', "…" and `…` literals, so comment markers inside strings survive; it does not parse
- * regex literals or `${}` nesting, which the guarded files do not need.
- */
-export function stripComments(source: string): string {
-  let out = '';
-  let i = 0;
-  while (i < source.length) {
-    const c = source[i] ?? '';
-    const next = source[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < source.length && source[i] !== '\n') i++;
-      out += ' ';
-    } else if (c === '/' && next === '*') {
-      const close = source.indexOf('*/', i + 2);
-      const stop = close === -1 ? source.length : close + 2;
-      out += ' ' + source.slice(i, stop).replace(/[^\n]/g, '');
-      i = stop;
-    } else if (c === "'" || c === '"' || c === '`') {
-      let j = i + 1;
-      while (j < source.length && source[j] !== c && (c === '`' || source[j] !== '\n')) {
-        j += source[j] === '\\' ? 2 : 1;
-      }
-      out += source.slice(i, j + 1);
-      i = j + 1;
-    } else {
-      out += c;
-      i++;
-    }
-  }
-  return out;
-}
 
 /** Every module specifier a TypeScript source imports or re-exports, static or dynamic. */
 export function importSpecifiers(source: string): string[] {

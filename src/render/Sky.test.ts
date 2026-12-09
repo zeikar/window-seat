@@ -1,12 +1,14 @@
-import { BackSide, PerspectiveCamera, type ShaderMaterial } from 'three';
+import { BackSide, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   BAKE_SEED,
   CAMERA_FAR_M,
+  RIDGE_LAYERS,
   SKY_CLOUD_COUNT,
   SKY_CLOUD_DISTANCE_MAX_M,
   SKY_CLOUD_DISTANCE_MIN_M,
-  SKY_CLOUD_DRIFT_RAD_S,
+  SKY_CLOUD_DRIFT_AMPLITUDE_DEG,
+  SKY_CLOUD_DRIFT_PERIOD_S,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
   SKY_RADIUS_M,
 } from '../config';
@@ -34,6 +36,9 @@ describe('cloud layout', () => {
       // Inside the dome.
       expect(Math.hypot(c.distance, c.y + c.width / 4)).toBeLessThan(SKY_RADIUS_M);
     }
+    // Beyond the farthest ridge layer, so no cloud stands in front of a ridge.
+    const farthestRidge = Math.max(...RIDGE_LAYERS.map((r) => r.depth));
+    expect(SKY_CLOUD_DISTANCE_MIN_M).toBeGreaterThan(farthestRidge + 500);
     // No gap around the ring wider than a 60-degree view.
     const azimuths = layout.map((c) => ((c.azimuth % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b);
     const gaps = azimuths.map((a, i) => (azimuths[(i + 1) % azimuths.length] ?? 0) - a + (i === azimuths.length - 1 ? 2 * Math.PI : 0));
@@ -64,7 +69,8 @@ describe('Sky', () => {
 
   it('is a dome inside the far plane, drawn first and behind everything', () => {
     const sky = new Sky(look, textures);
-    expect(SKY_RADIUS_M).toBeLessThan(CAMERA_FAR_M);
+    // With margin: the dome's facets stay inside, wherever the camera points.
+    expect(SKY_RADIUS_M * 1.2).toBeLessThan(CAMERA_FAR_M);
     const material = sky.dome.material as ShaderMaterial;
     expect(material.side).toBe(BackSide);
     expect(material.depthWrite).toBe(false);
@@ -89,7 +95,14 @@ describe('Sky', () => {
     expect(new Set(sky.clouds.map((c) => c.geometry)).size).toBe(1);
   });
 
-  it('follows the camera and drifts the clouds very slowly', () => {
+  it('pins the clouds behind every ridge in depth, at any heading', () => {
+    const sky = new Sky(look, textures);
+    for (const cloud of sky.clouds) {
+      expect((cloud.material as ShaderMaterial).vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.9{5,};/);
+    }
+  });
+
+  it('follows the camera and sways the clouds very slowly', () => {
     const sky = new Sky(look, textures);
     const camera = new PerspectiveCamera();
     camera.position.set(12, 3, -40);
@@ -100,9 +113,62 @@ describe('Sky', () => {
     expect(sky.object.position.toArray()).toEqual([12, 3, -40]);
     sky.object.updateMatrixWorld(true);
     const after = cloud.getWorldPosition(cloud.position.clone()).sub(camera.position);
-    // Ten seconds of drift: a small, nonzero turn about the camera.
+    // Ten seconds of sway: a small, nonzero turn about the camera.
     const turned = Math.abs(Math.atan2(after.x, -after.z) - Math.atan2(before.x, -before.z));
-    expect(turned).toBeCloseTo(SKY_CLOUD_DRIFT_RAD_S * 10, 6);
+    const expected = SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG * Math.sin((10 / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
+    expect(turned).toBeCloseTo(expected, 6);
+    expect(turned).toBeGreaterThan(0);
     expect(turned).toBeLessThan(0.1 * DEG * 10);
+  });
+
+  /**
+   * Step the sky for `seconds` in `dt` steps, and at every step check that no cloud covers the
+   * sun: every cloud whose angular extent reaches within the clearance of the sun's azimuth
+   * keeps its flat base at least the clearance above the sun. Returns the widest sway seen.
+   */
+  function expectSunNeverCovered(seconds: number, dt: number): number {
+    const sky = new Sky(look, textures);
+    const camera = new PerspectiveCamera();
+    camera.position.set(-300, 4, 25);
+    const world = new Vector3();
+    const start = sky.clouds.map((cloud) => {
+      sky.object.updateMatrixWorld(true);
+      cloud.getWorldPosition(world).sub(sky.object.position);
+      return Math.atan2(world.x, -world.z);
+    });
+    let widest = 0;
+    const steps = Math.round(seconds / dt);
+    for (let step = 1; step <= steps; step++) {
+      sky.update(dt, camera);
+      sky.object.updateMatrixWorld(true);
+      sky.clouds.forEach((cloud, i) => {
+        cloud.getWorldPosition(world).sub(camera.position);
+        const distance = Math.hypot(world.x, world.z);
+        const azimuth = Math.atan2(world.x, -world.z);
+        const sway = Math.abs(((azimuth - (start[i] ?? 0) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+        widest = Math.max(widest, sway);
+        const span = (2 * Math.atan(cloud.scale.x / 2 / distance)) / DEG;
+        const offSun = Math.abs((((azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
+        if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG) {
+          const baseElevation = Math.atan2(world.y - cloud.scale.y * 0.3, distance) / DEG;
+          expect(baseElevation, `cloud ${i} at ${step * dt} s`).toBeGreaterThanOrEqual(
+            GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-6,
+          );
+        }
+      });
+    }
+    return widest;
+  }
+
+  it('never lets a cloud cover the sun in half an hour of frames', () => {
+    const widest = expectSunNeverCovered(30 * 60, 1 / 60);
+    // The sway reached its full, bounded amplitude.
+    expect(widest).toBeCloseTo(SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG, 3);
+    expect(widest).toBeLessThanOrEqual(SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG + 1e-9);
+  });
+
+  it('never lets a cloud cover the sun in a three-hour ride', () => {
+    const widest = expectSunNeverCovered(3 * 60 * 60, 0.25);
+    expect(widest).toBeLessThanOrEqual(SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG + 1e-9);
   });
 });

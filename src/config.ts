@@ -5,7 +5,8 @@
 export const DPR_CAP = 2;
 export const CAMERA_FOV_DEG = 50;
 export const CAMERA_NEAR_M = 0.1;
-export const CAMERA_FAR_M = 5000;
+/** Far plane (m): beyond the sky dome, which holds the clouds beyond the farthest ridges. */
+export const CAMERA_FAR_M = 8000;
 
 // Look (colours live in palette.ts)
 /** Aerial perspective: view distances (m) where the fade towards the fog colour starts and ends. */
@@ -17,8 +18,11 @@ export const FOG_MAX = 0.85;
 export const SHADOW_LIFT = 0.05;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
-/** Inverted-hull outlines: width (m) up close, fading to none between these view distances (m). */
-export const OUTLINE_WIDTH_M = 0.05;
+/**
+ * Inverted-hull outlines: width (m) up close, fading to none between these view distances (m).
+ * 0.018 m is about 2–3 CSS px on a pole 7 m away (50° FOV, 720–1080 px tall view).
+ */
+export const OUTLINE_WIDTH_M = 0.018;
 export const OUTLINE_FADE_NEAR_M = 10;
 export const OUTLINE_FADE_FAR_M = 150;
 /** Outline colour as a fraction of the base colour (darkened, never black). */
@@ -28,11 +32,14 @@ export const BAKE_SEED = 20260;
 /** Number of baked cumulus shapes. */
 export const BAKE_CLOUD_SHAPES = 4;
 /** Sky dome radius (m): inside the camera's far plane, beyond everything else. */
-export const SKY_RADIUS_M = 4500;
-/** Cumulus billboards around the camera: count and distance (m). */
+export const SKY_RADIUS_M = 6000;
+/**
+ * Cumulus billboards around the camera: count and distance (m). The nearest is beyond the
+ * farthest ridge layer (RIDGE_LAYERS, 2400 m), so no cloud stands in front of a ridge.
+ */
 export const SKY_CLOUD_COUNT = 16;
-export const SKY_CLOUD_DISTANCE_MIN_M = 2000;
-export const SKY_CLOUD_DISTANCE_MAX_M = 3600;
+export const SKY_CLOUD_DISTANCE_MIN_M = 3000;
+export const SKY_CLOUD_DISTANCE_MAX_M = 4200;
 /** A cloud's width as an angle seen from the camera (degrees). */
 export const SKY_CLOUD_SPAN_MIN_DEG = 24;
 export const SKY_CLOUD_SPAN_MAX_DEG = 40;
@@ -41,8 +48,13 @@ export const SKY_CLOUD_BASE_MIN_DEG = 2;
 export const SKY_CLOUD_BASE_MAX_DEG = 11;
 /** Clouds near the sun's azimuth keep their base this far above it, so the sun stays in view. */
 export const SKY_CLOUD_SUN_CLEARANCE_DEG = 4;
-/** How fast the clouds drift around the camera (rad/s): about 2 m/s at their distance. */
-export const SKY_CLOUD_DRIFT_RAD_S = 0.0006;
+/**
+ * The clouds sway slowly back and forth about the camera, never drifting further than this
+ * (degrees of azimuth), so they never reach the sun; one full sway takes the period (s).
+ * Peak speed is about 0.03 degrees a second.
+ */
+export const SKY_CLOUD_DRIFT_AMPLITUDE_DEG = 3;
+export const SKY_CLOUD_DRIFT_PERIOD_S = 600;
 
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */
@@ -144,14 +156,3 @@ export const RIDGE_LAYERS: readonly {
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
 ];
-
-/** Clouds: count per chunk and placement ranges (m). */
-export const CLOUDS_PER_CHUNK_MAX = 2;
-export const CLOUD_LATERAL_MIN = 1800;
-export const CLOUD_LATERAL_MAX = 3200;
-export const CLOUD_HEIGHT_MIN = 350;
-export const CLOUD_HEIGHT_MAX = 900;
-export const CLOUD_WIDTH_MIN = 250;
-export const CLOUD_WIDTH_MAX = 700;
-/** Number of baked cloud shapes a cloud's `variant` indexes. */
-export const CLOUD_VARIANTS = 4;

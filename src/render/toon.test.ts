@@ -6,13 +6,20 @@ import {
   BoxGeometry,
   Color,
   InstancedMesh,
+  Matrix3,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
+  Quaternion,
   ShaderMaterial,
   Vector3,
+  type Camera,
+  type Group,
+  type Scene,
+  type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { RAMP_TEXTURE_WIDTH } from '../config';
+import { OUTLINE_DARKEN, RAMP_TEXTURE_WIDTH } from '../config';
 import { ALBEDO, GOLDEN_HOUR, type Palette } from '../palette';
 import {
   applyPalette,
@@ -176,6 +183,20 @@ describe('outlines', () => {
     expect(hueDistance(hueDeg(outline), hueDeg(base))).toBeLessThan(40);
   });
 
+  it('take their colour from the live shadow tint, so a palette change reaches them', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const material = createOutlineMaterial(own, ALBEDO.woodGrain[2]);
+    expect(material.uniforms.uShadowTint).toBe(own.uniforms.uShadowTint);
+    expect(material.uniforms.uOutlineDarken!.value).toBe(OUTLINE_DARKEN);
+    expect(material.fragmentShader).toMatch(/uOutlineBase \* uOutlineDarken \* \(0\.5 \+ 0\.5 \* uShadowTint\)/);
+    // What the shader computes, from the material's own uniforms.
+    const shaded = (): Color => outlineColor(own, material.uniforms.uOutlineBase!.value as Color, new Color());
+    const before = shaded();
+    expect(before.equals(outlineColor(own, linear(ALBEDO.woodGrain[2]), new Color()))).toBe(true);
+    applyPalette(own, { ...GOLDEN_HOUR, shadowTint: GOLDEN_HOUR.sun });
+    expect(shaded().equals(before)).toBe(false);
+  });
+
   it('draw back faces, thinning with distance', () => {
     const material = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
     expect(material.side).toBe(BackSide);
@@ -196,6 +217,34 @@ describe('outlines', () => {
     expect(poleHulls).toBeInstanceOf(InstancedMesh);
     expect((poleHulls as InstancedMesh).instanceMatrix).toBe(poles.instanceMatrix);
     expect((poleHulls as InstancedMesh).count).toBe(8);
+    // A later change to the source's count reaches the hulls before they draw.
+    poles.count = 3;
+    poleHulls.onBeforeRender({} as WebGLRenderer, {} as Scene, {} as Camera, geometry, material, {} as Group);
+    expect((poleHulls as InstancedMesh).count).toBe(3);
+  });
+
+  it('keep normals perpendicular under non-uniform scale, in both vertex shaders', () => {
+    const material = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
+    for (const shader of [material.vertexShader, createToonMaterial(look).vertexShader]) {
+      expect(shader).toContain('m * (n / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])))');
+      expect(shader).toContain('transformNormal(mat3(instanceMatrix), n)');
+      expect(shader).toContain('transformNormal(mat3(modelMatrix), n)');
+      expect(shader).not.toMatch(/mat3\((?:instanceMatrix|modelMatrix)\) \* n/);
+    }
+    // The same arithmetic on the CPU matches the true normal matrix (inverse transpose).
+    const m4 = new Matrix4().compose(
+      new Vector3(1, 2, 3),
+      new Quaternion().setFromAxisAngle(new Vector3(1, 1, 0).normalize(), 0.7),
+      new Vector3(1, 6, 0.5),
+    );
+    const m = new Matrix3().setFromMatrix4(m4);
+    const e = m.elements;
+    const col = (i: number): Vector3 => new Vector3(e[i * 3], e[i * 3 + 1], e[i * 3 + 2]);
+    const n = new Vector3(0.3, 0.8, -0.5).normalize();
+    const scaled = new Vector3(n.x / col(0).lengthSq(), n.y / col(1).lengthSq(), n.z / col(2).lengthSq());
+    const ours = scaled.applyMatrix3(m).normalize();
+    const truth = n.clone().applyMatrix3(new Matrix3().getNormalMatrix(m4)).normalize();
+    expect(ours.distanceTo(truth)).toBeLessThan(1e-9);
   });
 });
 

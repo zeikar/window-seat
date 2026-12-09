@@ -15,18 +15,20 @@ import {
   SKY_CLOUD_COUNT,
   SKY_CLOUD_DISTANCE_MAX_M,
   SKY_CLOUD_DISTANCE_MIN_M,
-  SKY_CLOUD_DRIFT_RAD_S,
+  SKY_CLOUD_DRIFT_AMPLITUDE_DEG,
+  SKY_CLOUD_DRIFT_PERIOD_S,
   SKY_CLOUD_SPAN_MAX_DEG,
   SKY_CLOUD_SPAN_MIN_DEG,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
   SKY_RADIUS_M,
 } from '../config';
 import type { Palette } from '../palette';
-import { createRng, type BakedTextures } from './bake';
+import { createRandom } from '../sim/random';
+import type { BakedTextures } from './bake';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // The painted sky: a gradient dome with the sun's glow, and large cumulus billboards from the
-// baked cloud shapes, far away and drifting very slowly. Both follow the camera, so the sky
+// baked cloud shapes, far away and swaying very slowly. Both follow the camera, so the sky
 // stays at infinity.
 
 const DOME_VERTEX = /* glsl */ `
@@ -92,13 +94,16 @@ varying float vHaze;
 
 void main() {
   // Upright billboard: turns about the world's vertical axis to face the camera.
-  vec3 centre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vec3 centre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; // palette-guard: not a colour
   vec3 toCamera = cameraPosition - centre;
   vec3 facing = normalize(vec3(toCamera.x, 0.0, toCamera.z));
   vec3 right = vec3(facing.z, 0.0, -facing.x);
   vec2 size = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
   vec3 world = centre + right * position.x * size.x + vec3(0.0, position.y * size.y, 0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  // Depth pinned just short of the far plane: the clouds are part of the sky, behind every
+  // ridge at any heading, however far along the line it is.
+  gl_Position.z = gl_Position.w * 0.999999;
   vUv = vec2(mix(uv.x, 1.0 - uv.x, uMirror), uv.y);
 
   vec3 view = normalize(centre - cameraPosition);
@@ -162,27 +167,28 @@ export interface CloudPlacement {
 }
 
 const DEG = Math.PI / 180;
+const SWAY_AMPLITUDE_RAD = SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG;
 
 /**
  * The cloud layout: spread evenly around the camera with jitter (so any heading sees a few),
  * alternating nearer and farther, sized by the angle they span, with bases above the horizon
- * and clear of the sun. Pure and seeded.
+ * and clear of the sun however far they sway. Pure and seeded.
  */
 export function cloudLayout(seed: number, shapes: number, palette: Palette): CloudPlacement[] {
-  const rng = createRng(seed + 500);
-  const range = (min: number, max: number): number => min + (max - min) * rng();
+  const rng = createRandom(seed + 500);
   const midDistance = (SKY_CLOUD_DISTANCE_MIN_M + SKY_CLOUD_DISTANCE_MAX_M) / 2;
   const placements: CloudPlacement[] = [];
   for (let i = 0; i < SKY_CLOUD_COUNT; i++) {
-    const azimuth = ((i + range(-0.3, 0.3)) / SKY_CLOUD_COUNT) * Math.PI * 2;
+    const azimuth = ((i + rng.range(-0.3, 0.3)) / SKY_CLOUD_COUNT) * Math.PI * 2;
     const distance =
-      i % 2 === 1 ? range(midDistance, SKY_CLOUD_DISTANCE_MAX_M) : range(SKY_CLOUD_DISTANCE_MIN_M, midDistance);
-    const span = range(SKY_CLOUD_SPAN_MIN_DEG, SKY_CLOUD_SPAN_MAX_DEG);
+      i % 2 === 1 ? rng.range(midDistance, SKY_CLOUD_DISTANCE_MAX_M) : rng.range(SKY_CLOUD_DISTANCE_MIN_M, midDistance);
+    const span = rng.range(SKY_CLOUD_SPAN_MIN_DEG, SKY_CLOUD_SPAN_MAX_DEG);
     const width = 2 * distance * Math.tan((span / 2) * DEG);
-    let base = range(SKY_CLOUD_BASE_MIN_DEG, SKY_CLOUD_BASE_MAX_DEG);
+    let base = rng.range(SKY_CLOUD_BASE_MIN_DEG, SKY_CLOUD_BASE_MAX_DEG);
     // Angular distance in azimuth to the sun, wrapped to [0, 180] degrees.
     const offSun = Math.abs(((azimuth / DEG - palette.sunAzimuthDeg + 540) % 360) - 180);
-    if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG) {
+    // The sway can bring a cloud up to its amplitude closer to the sun.
+    if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG + SKY_CLOUD_DRIFT_AMPLITUDE_DEG) {
       base = Math.max(base, palette.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG);
     }
     placements.push({
@@ -191,7 +197,7 @@ export function cloudLayout(seed: number, shapes: number, palette: Palette): Clo
       y: distance * Math.tan(base * DEG) + (width / 2) * 0.3,
       width,
       shape: i % shapes,
-      mirror: rng() < 0.5,
+      mirror: rng.next() < 0.5,
     });
   }
   return placements;
@@ -207,8 +213,10 @@ export class Sky {
   readonly object = new Group();
   readonly dome: Mesh;
   readonly clouds: readonly Mesh[];
-  /** The clouds' ring, turned slowly about the camera so they drift without ever popping. */
+  /** The clouds' ring, swayed slowly about the camera so they drift without ever popping. */
   private readonly ring = new Group();
+  /** Time (s) into the current sway period. */
+  private swayTime = 0;
 
   constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
     this.object.name = 'sky';
@@ -248,10 +256,14 @@ export class Sky {
     this.object.add(this.ring);
   }
 
-  /** Follow the camera and drift the clouds. Allocates nothing. */
+  /**
+   * Follow the camera and sway the clouds: a slow, bounded turn about the camera, so they
+   * never drift over the sun however long the ride. Allocates nothing.
+   */
   update(dt: number, camera: Camera): void {
     this.object.position.copy(camera.position);
-    this.ring.rotation.y = (this.ring.rotation.y + SKY_CLOUD_DRIFT_RAD_S * dt) % (Math.PI * 2);
+    this.swayTime = (this.swayTime + dt) % SKY_CLOUD_DRIFT_PERIOD_S;
+    this.ring.rotation.y = SWAY_AMPLITUDE_RAD * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
   }
 }
 
