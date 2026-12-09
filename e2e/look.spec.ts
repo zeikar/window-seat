@@ -150,9 +150,19 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
 });
 
 /**
+ * The luma (sRGB bytes) of the top band of the widest cumulus at the paddies view with the
+ * palette's flat cloud colours, before the clouds were lit (main at 04d0ff8, measured the same
+ * way on the same pixels at Low and at High: 236.3 and 235.1). The lit clouds keep their
+ * sunlit, cream tops at least this bright, within {@link TOP_LUMA_SLACK}.
+ */
+const UNLIT_TOP_LUMA = 235;
+const TOP_LUMA_SLACK = 4;
+
+/**
  * The lit clouds (#60) on a frozen view, the sky alone (no world, no carriage): a cumulus's
- * sun-facing rim (the sun is off frame right) is brighter than its centre, and its underside is
- * bluer than its top (the sky's light below, the warm sun above). The cumulus's pixels are told
+ * sun-facing rim (the sun is off frame right) is brighter than its centre, its underside is
+ * bluer than its top (the sky's light below, the warm sun above), and its top is as bright as
+ * the flat cream tops it had before it was lit (#60's review). The cumulus's pixels are told
  * from the sky's by drawing the frame with the cumulus layer and without it. Returns the numbers.
  */
 async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> {
@@ -191,20 +201,9 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const by0 = Math.ceil(box!.y0 * rows);
   const by1 = Math.min(Math.floor(box!.baseY * rows), rows - 1);
 
-  // The longest run of the cloud along a row, and down a column, inside its box.
+  // The longest run of the cloud down a column, and along a row inside its box: a row in its
+  // body, above the flat base (its lowest 30%), which lies in the cloud's own shadow.
   type Run = { at: number; from: number; to: number };
-  let row: Run = { at: 0, from: 0, to: -1 };
-  for (let y = by0; y <= by1; y++) {
-    let from = -1;
-    for (let x = bx0; x <= bx1 + 1; x++) {
-      if (x <= bx1 && cloud(x, y)) {
-        if (from < 0) from = x;
-      } else if (from >= 0) {
-        if (x - 1 - from > row.to - row.from) row = { at: y, from, to: x - 1 };
-        from = -1;
-      }
-    }
-  }
   let column: Run = { at: 0, from: 0, to: -1 };
   for (let x = bx0; x <= bx1; x++) {
     let from = -1;
@@ -213,6 +212,19 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
         if (from < 0) from = y;
       } else if (from >= 0) {
         if (y - 1 - from > column.to - column.from) column = { at: x, from, to: y - 1 };
+        from = -1;
+      }
+    }
+  }
+  const bodyTo = Math.min(by1, column.from + Math.round((column.to - column.from + 1) * 0.7));
+  let row: Run = { at: 0, from: 0, to: -1 };
+  for (let y = by0; y <= bodyTo; y++) {
+    let from = -1;
+    for (let x = bx0; x <= bx1 + 1; x++) {
+      if (x <= bx1 && cloud(x, y)) {
+        if (from < 0) from = x;
+      } else if (from >= 0) {
+        if (x - 1 - from > row.to - row.from) row = { at: y, from, to: x - 1 };
         from = -1;
       }
     }
@@ -233,7 +245,20 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const fifth = Math.max(2, Math.round(columnLength / 5));
   const top = span(column.from + 1, column.from + fifth, (y) => at(column.at, y));
   const underside = span(column.to - fifth, column.to - 1, (y) => at(column.at, y));
+  // Across the whole cloud: every column's top fifth, under its antialiased first pixel.
+  const band: Pixel[] = [];
+  for (let x = bx0; x <= bx1; x++) {
+    let y = by0;
+    while (y <= by1 && !cloud(x, y)) y++;
+    const from = y;
+    while (y <= by1 && cloud(x, y)) y++;
+    const length = y - from;
+    if (length < 5) continue;
+    for (let k = 1; k <= Math.max(2, Math.round(length / 5)); k++) band.push(at(x, from + k));
+  }
+  expect(band.length, `${where}: the cumulus's top band`).toBeGreaterThan(100);
   const result: CloudLight = {
+    topLuma: mean(band, luma),
     rimLuma: mean(rim, luma),
     centreLuma: mean(centre, luma),
     topBlueness: mean(top, blueness),
@@ -242,6 +267,7 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const detail = `${where}: ${JSON.stringify({ ...result, box, row, column })}`;
   expect(result.rimLuma, detail).toBeGreaterThan(result.centreLuma + 4);
   expect(result.undersideBlueness, detail).toBeGreaterThan(result.topBlueness + 0.01);
+  expect(result.topLuma, detail).toBeGreaterThanOrEqual(UNLIT_TOP_LUMA - TOP_LUMA_SLACK);
 
   await page.evaluate(() => {
     window.__windowSeat!.setWorldVisible(true);
@@ -251,6 +277,8 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
 }
 
 interface CloudLight {
+  /** The mean luma of the top fifth of every column of the cloud. */
+  readonly topLuma: number;
   readonly rimLuma: number;
   readonly centreLuma: number;
   readonly topBlueness: number;
@@ -258,7 +286,7 @@ interface CloudLight {
 }
 
 for (const preset of ['low', 'high'] as const) {
-  test(`the clouds are lit at ${preset}: a cumulus's sun-facing rim is brighter than its centre, its underside bluer than its top`, async ({
+  test(`the clouds are lit at ${preset}: a cumulus's sun-facing rim is brighter than its centre, its underside bluer than its top, its top as bright as it was unlit`, async ({
     page,
   }, testInfo) => {
     const problems = watchProblems(page);

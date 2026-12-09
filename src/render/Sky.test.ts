@@ -12,6 +12,7 @@ import {
   SKY_CLOUD_DRIFT_PERIOD_S,
   SKY_CLOUD_LAYERS,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
+  SUN_DISC_RADIUS_DEG,
   SKY_RADIUS_M,
 } from '../config';
 import { GOLDEN_HOUR } from '../palette';
@@ -22,6 +23,17 @@ import { cloudLayout, Sky } from './Sky';
 import { createLook } from './toon';
 
 const DEG = Math.PI / 180;
+
+/**
+ * The elevation (°) of a camera-facing billboard's lowest edge (`lowest` m above the eye, at
+ * `distance` m across the ground) where it is nearest the sun, `offSun`° of azimuth from its
+ * centre: at the sun's azimuth when that crosses the billboard (`span`° wide), else at its nearer
+ * corner. The flat edge dips towards its ends: `φ` across, it is `distance / cos φ` away.
+ */
+function edgeElevationNearSun(lowest: number, distance: number, offSun: number, span: number): number {
+  const phi = Math.min(offSun, span / 2) * DEG;
+  return Math.atan((lowest * Math.cos(phi)) / distance) / DEG;
+}
 const shapes = 4;
 
 describe('cloud layout', () => {
@@ -57,7 +69,8 @@ describe('cloud layout', () => {
       const span = (2 * Math.atan(c.width / 2 / c.distance)) / DEG;
       const offSun = Math.abs((((c.azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
       if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG) {
-        expect(baseElevation).toBeGreaterThanOrEqual(GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-9);
+        const atSun = edgeElevationNearSun(baseY, c.distance, offSun, span);
+        expect(atSun).toBeGreaterThanOrEqual(GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-9);
       }
     }
   });
@@ -93,7 +106,11 @@ describe('cloud layers', () => {
         const span = (2 * Math.atan(c.width / 2 / c.distance)) / DEG;
         const offSun = Math.abs((((c.azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
         if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG + SKY_CLOUD_DRIFT_AMPLITUDE_DEG) {
-          expect(baseElevation).toBeGreaterThanOrEqual(GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-9);
+          // Wherever the sway brings the sun across it, its corners included.
+          const lowest = c.y - c.height * spec.baseBelow;
+          expect(edgeElevationNearSun(lowest, c.distance, span / 2, span)).toBeGreaterThanOrEqual(
+            GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-9,
+          );
         }
       }
     });
@@ -195,8 +212,17 @@ describe('Sky', () => {
     // read from the sky-view table once per corner, not per pixel.
     expect(m.vertexShader.match(/skyView\(/g)?.length).toBeGreaterThanOrEqual(4);
     expect(m.fragmentShader).not.toMatch(/skyView\(/);
-    // Henyey–Greenstein forward scattering per corner.
-    expect(m.vertexShader).toMatch(/vPhase = \(1\.0 - g \* g\) \/ \(k \* sqrt\(k\)\)/);
+    // Henyey–Greenstein forward scattering per pixel (it peaks too sharply near the sun to
+    // interpolate across a big quad), from the view's direction.
+    expect(m.vertexShader).not.toMatch(/\bk \* sqrt\(k\)/);
+    expect(m.fragmentShader).toMatch(/float cosSun = dot\(normalize\(vView\), uSunDir\)/);
+    expect(m.fragmentShader).toMatch(/phase = \(1\.0 - g \* g\) \/ \(k \* sqrt\(k\)\)/);
+    // Faded out round the sun wherever it is: from the clearance in to just beyond its disc.
+    const fade = m.fragmentShader.match(/alpha \*= 1\.0 - smoothstep\(([\d.]+), ([\d.]+), cosSun\)/);
+    expect(fade, 'the sun fade').toBeTruthy();
+    expect(Math.acos(Number(fade![1])) / DEG).toBeCloseTo(SKY_CLOUD_SUN_CLEARANCE_DEG, 4);
+    expect(Math.acos(Number(fade![2])) / DEG).toBeGreaterThan(SUN_DISC_RADIUS_DEG);
+    expect(Math.acos(Number(fade![2])) / DEG).toBeLessThan(SKY_CLOUD_SUN_CLEARANCE_DEG);
     // Each pixel reads one texture, the layer's shapes; the normal fades towards the outline.
     expect([...m.fragmentShader.matchAll(/\b(?:texture\w*|texelFetch)\((\w+)/g)].map((x) => x[1])).toEqual(['uMaps']);
     expect(m.fragmentShader).toMatch(/smoothstep\(0\.0, 0\.5, t\.a\)/);
@@ -231,6 +257,8 @@ describe('Sky', () => {
       layer.mesh.geometry.addEventListener('dispose', () => freed.push(`${layer.kind} geometry`));
       (layer.mesh.material.uniforms.uMaps!.value as Texture).addEventListener('dispose', () => freed.push(`${layer.kind} texture`));
     }
+    // One hidden for a frame first (as the debug handle does): it is still freed.
+    sky.layers[2]!.mesh.visible = false;
     sky.setLayers(PRESETS.low.clouds.layers);
     expect(sky.layers.map((l) => l.mesh.visible)).toEqual([true, false, false]);
     expect(freed.sort()).toEqual(['altocumulus geometry', 'altocumulus texture', 'cirrus geometry', 'cirrus texture']);
@@ -304,9 +332,9 @@ describe('Sky', () => {
           const span = (2 * Math.atan(c.width / 2 / distance)) / DEG;
           const offSun = Math.abs((((azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
           if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG) {
-            const baseElevation = Math.atan2(y - c.height * layer.spec.baseBelow, distance) / DEG;
-            if (baseElevation < GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-6) {
-              expect.fail(`${layer.kind} cloud at ${step * dt} s: base ${baseElevation}° under the sun's clearance`);
+            const atSun = edgeElevationNearSun(y - c.height * layer.spec.baseBelow, distance, offSun, span);
+            if (atSun < GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-6) {
+              expect.fail(`${layer.kind} cloud at ${step * dt} s: its lowest edge at the sun's azimuth ${atSun}° under the sun's clearance`);
             }
           }
           i++;

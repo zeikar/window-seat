@@ -446,10 +446,15 @@ export const SKY_CLOUD_LAYERS: Readonly<Record<CloudLayerKind, CloudLayerSpec>> 
  * ground's bounce (from below) fill their shadow side.
  */
 export const CLOUD_PHASE_G = 0.6;
-/** The sunlight on the clouds, relative to the palette's sun colour (their albedo is high). */
-export const CLOUD_SUN = 1.7;
-export const CLOUD_SKY_AMBIENT = 1.1;
-export const CLOUD_GROUND_BOUNCE = 0.6;
+/** The sunlight on the clouds, relative to the palette's sun (their albedo is high). */
+export const CLOUD_SUN = 2.0;
+/**
+ * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
+ * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review).
+ */
+export const CLOUD_SUN_HUE = 0.5;
+export const CLOUD_SKY_AMBIENT = 1.2;
+export const CLOUD_GROUND_BOUNCE = 1.6;
 
 // Atmosphere (#52; render/atmosphere/): Hillaire's 2020 model of Earth's, in km and per km. The
 // palette scales the Rayleigh, Mie and ozone terms and sets the ground albedo, the phase's g and

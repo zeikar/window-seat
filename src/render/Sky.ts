@@ -21,11 +21,13 @@ import {
   CLOUD_PHASE_G,
   CLOUD_SKY_AMBIENT,
   CLOUD_SUN,
+  CLOUD_SUN_HUE,
   SKY_CLOUD_DRIFT_AMPLITUDE_DEG,
   SKY_CLOUD_DRIFT_PERIOD_S,
   SKY_CLOUD_LAYERS,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
   SKY_RADIUS_M,
+  SUN_DISC_RADIUS_DEG,
   SUN_LIMB_DARKENING,
   type CloudLayerKind,
   type CloudLayerSpec,
@@ -49,6 +51,8 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 // silver lining of clouds near the sun; the sky's light from above and the ground's bounce from
 // below, both read from the sky-view table (#54's SH will take over the sky's share); and the
 // sky in front of them as their aerial perspective. The palette's cloud colours tint that light.
+
+const DEG = Math.PI / 180;
 
 const DOME_VERTEX = /* glsl */ `
 varying vec3 vDir;
@@ -116,7 +120,7 @@ varying vec3 vSkyLight;
 varying vec3 vBounce;
 varying vec3 vSkyFront;
 varying float vHaze;
-varying float vPhase;
+varying vec3 vView;
 
 void main() {
   // Upright billboard: turns about the world's vertical axis to face the camera.
@@ -151,11 +155,9 @@ void main() {
   // more air), the same over a whole cloud.
   vec3 toCloud = normalize(centre - cameraPosition);
   vHaze = uLayer.w + (1.0 - uLayer.w) * 0.3 * (1.0 - smoothstep(0.0, 0.25, toCloud.y));
-  // Henyey–Greenstein forward scattering (relative to an even scatter): bright on clouds near
-  // the sun, the silver lining towards frame right.
-  float g = ${CLOUD_PHASE_G.toFixed(3)};
-  float k = 1.0 + g * g - 2.0 * g * dot(view, uSunDir);
-  vPhase = (1.0 - g * g) / (k * sqrt(k));
+  // The view's direction for each pixel's sun angle (the forward scattering, the sun's
+  // clearance): it changes too fast near the sun to interpolate the results across a big quad.
+  vView = world - cameraPosition;
 }
 `;
 
@@ -171,7 +173,7 @@ varying vec3 vSkyLight;
 varying vec3 vBounce;
 varying vec3 vSkyFront;
 varying float vHaze;
-varying float vPhase;
+varying vec3 vView;
 
 void main() {
   // R density (outline at 0.5), G and B the normal's x and y, A the thickness (cloudBake.ts).
@@ -182,6 +184,10 @@ void main() {
   float w = max(fwidth(t.r) * 0.75, uLayer.z);
   if (uLayer.y > 0.0) w = max(w, mix(0.1, 0.004, smoothstep(uLayer.y - 0.03, uLayer.y + 0.1, vUv.y)));
   float alpha = smoothstep(0.5 - w, 0.5 + w, t.r) * uLayerLight.y;
+  // Clear of the sun wherever it is (the layouts keep clear of the palette's sun; a sun moved
+  // by the day or the debug hooks may not be): faded out from the clearance to the disc.
+  float cosSun = dot(normalize(vView), uSunDir);
+  alpha *= 1.0 - smoothstep(${Math.cos(SKY_CLOUD_SUN_CLEARANCE_DEG * DEG).toFixed(8)}, ${Math.cos((SUN_DISC_RADIUS_DEG + 0.5) * DEG).toFixed(8)}, cosSun);
   if (alpha <= 0.002) discard;
 
   // The 2.5D normal, faded to face the camera towards the outline (where the shape is thin), so
@@ -190,26 +196,38 @@ void main() {
   vec2 nxy = (t.gb * 2.0 - 1.0) * (uLayerLight.z * smoothstep(0.0, 0.5, t.a));
   vec3 n = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
 
-  // How high in the shape: its tops see the sun, while its base lies in the shadow of the cloud
-  // above it (a cumulus's flat base is thick, however near its outline).
-  float up = clamp((vUv.y - uLayer.y) / (0.8 - uLayer.y), 0.0, 1.0);
+  // How high in a cumulus: its tops see the sun, while its base lies in the shadow of the cloud
+  // above it (its flat base is thick, however near its outline). The thin layers have no base.
+  float up = uLayer.y > 0.0 ? clamp((vUv.y - uLayer.y) / (0.8 - uLayer.y), 0.0, 1.0) : 1.0;
   float base = uLayer.y > 0.0 ? smoothstep(uLayer.y, uLayer.y + 0.15, vUv.y) : 1.0;
+  // Henyey–Greenstein forward scattering (relative to an even scatter): bright on clouds near
+  // the sun, the silver lining towards frame right.
+  float g = ${CLOUD_PHASE_G.toFixed(3)};
+  float k = 1.0 + g * g - 2.0 * g * cosSun;
+  float phase = (1.0 - g * g) / (k * sqrt(k));
 
-  // The sun: a wrapped lobe (light scatters round into the cloud), tinted from the palette's mid
-  // tone in the terminator to its lit tone; light scattered many times inside, which reaches
-  // its shadow side in the mid tone; and forward scattering through its thin parts, the silver
-  // lining (vPhase is strongest near the sun).
-  float ndl = dot(n, vSun);
-  float diffuse = clamp((ndl + 0.6) / 1.6, 0.0, 1.0) * mix(0.3, 1.0, up);
-  vec3 tint = mix(uCloudMid, uCloudLit, smoothstep(0.3, 0.75, diffuse));
-  vec3 color = ${CLOUD_SUN.toFixed(3)} * uSunColor * (tint * diffuse + uCloudMid * (0.15 * (1.0 - 0.4 * thickness) * mix(0.2, 1.0, up)));
-  color += uSunColor * uCloudRim * (0.45 * vPhase * exp(-1.5 * thickness) * base);
-  // The sky's light on faces turned up, the ground's bounce on the underside: their brightness
-  // from the atmosphere, their hue mostly the palette's shadow tint.
-  vec3 ambient = mix(vBounce, vSkyLight, 0.5 + 0.5 * n.y);
+  // The sun, as anime clouds are lit (#60's review: white-gold tops, cool undersides): its key
+  // comes from the sun's side but lifted towards the zenith and never from behind the cloud,
+  // so the sun-facing tops are lit even by a low sun beyond them; a cumulus's upper parts lean
+  // lit and its base leans shadowed. A wrapped lobe (light scatters round into the cloud), tinted
+  // from the palette's mid tone in the terminator to its lit tone; light scattered many times
+  // inside, which reaches its shadow side in the mid tone; and forward scattering through its
+  // thin parts, the silver lining (the phase is strongest near the sun). The sun's strength is
+  // its own, its hue only partly: the palette's lit tint colours the rest.
+  vec3 key = normalize(vec3(vSun.x, max(vSun.y, 0.0) + 0.6, max(vSun.z, 0.0) + 0.3));
+  float ndl = dot(n, key);
+  float diffuse = clamp((ndl + 0.6) / 1.6 + 0.6 * (up - 0.5), 0.0, 1.0) * mix(0.3, 1.0, up);
+  vec3 tint = mix(uCloudMid, uCloudLit, smoothstep(0.1, 0.5, diffuse));
   vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+  vec3 sun = ${CLOUD_SUN.toFixed(3)} * mix(vec3(dot(uSunColor, lumaWeights)), uSunColor, ${CLOUD_SUN_HUE.toFixed(3)});
+  vec3 color = sun * (tint * diffuse + uCloudMid * (0.15 * (1.0 - 0.4 * thickness) * mix(0.2, 1.0, up)));
+  color += uSunColor * uCloudRim * (0.45 * phase * exp(-1.5 * thickness) * base);
+  // The sky's light on faces turned up, the ground's bounce on the underside: their brightness
+  // from the atmosphere, their hue mostly the palette's shadow tint. It shows in the shadow
+  // (where the sun is, it is swamped), so the sunlit tops stay warm and the undersides cool.
+  vec3 ambient = mix(vBounce, vSkyLight, 0.5 + 0.5 * n.y);
   float luma = dot(ambient, lumaWeights);
-  color += mix(ambient, uCloudShadow * (luma / max(dot(uCloudShadow, lumaWeights), 1e-3)), 0.85);
+  color += mix(ambient, uCloudShadow * (luma / max(dot(uCloudShadow, lumaWeights), 1e-3)), 0.85) * (1.0 - 0.8 * diffuse);
   color = mix(color, vSkyFront, vHaze);
 
   gl_FragColor = vec4(color, alpha);
@@ -233,7 +251,6 @@ export interface CloudPlacement {
   readonly mirror: boolean;
 }
 
-const DEG = Math.PI / 180;
 const SWAY_AMPLITUDE_RAD = SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG;
 
 /**
@@ -261,9 +278,12 @@ export function cloudLayout(
     let base = rng.range(layer.baseDeg[0], layer.baseDeg[1]);
     // Angular distance in azimuth to the sun, wrapped to [0, 180] degrees.
     const offSun = Math.abs(((azimuth / DEG - palette.sunAzimuthDeg + 540) % 360) - 180);
-    // The sway can bring a cloud up to its amplitude closer to the sun.
+    // The sway can bring a cloud up to its amplitude closer to the sun. A flat billboard's lowest
+    // edge dips towards its ends (seen at `φ` across, at atan(tan(base)·cos φ)), so the sun's
+    // clearance is kept to its corners.
     if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG + SKY_CLOUD_DRIFT_AMPLITUDE_DEG) {
-      base = Math.max(base, palette.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG);
+      const clear = Math.tan((palette.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG) * DEG) / Math.cos((span / 2) * DEG);
+      base = Math.max(base, Math.atan(clear) / DEG);
     }
     placements.push({
       azimuth,
@@ -324,6 +344,11 @@ export class Sky {
   /** Time (s) into the current sway period. */
   private swayTime = 0;
   private layerCount: number;
+  /**
+   * Which layers are shown, so their textures and buffers are on the GPU: kept apart from their
+   * meshes' visibility, which a test may turn off for a frame (the debug handle).
+   */
+  private readonly shown: boolean[];
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
@@ -364,7 +389,7 @@ export class Sky {
       return { kind, spec, mesh, placements };
     });
     this.layerCount = 0;
-    for (const layer of this.layers) layer.mesh.visible = false;
+    this.shown = this.layers.map(() => false);
     this.setLayers(options.layers ?? this.layers.length);
     this.object.add(this.ring);
   }
@@ -389,13 +414,14 @@ export class Sky {
       // A layer's shapes are painted when it is first shown (cloudBake.ts), so Low never bakes
       // the layers it does not draw.
       if (shown) paintCloudLayer(maps);
-      if (shown && !layer.mesh.visible && renderer) renderer.initTexture(maps);
+      if (shown && !this.shown[i] && renderer) renderer.initTexture(maps);
       // A layer hidden again frees its GPU texture and buffers (its shapes stay painted, and are
       // uploaded again if it is shown again), so going back to Low leaves what Low had.
-      if (!shown && layer.mesh.visible) {
+      if (!shown && this.shown[i]) {
         maps.dispose();
         layer.mesh.geometry.dispose();
       }
+      this.shown[i] = shown;
       layer.mesh.visible = shown;
     });
   }
