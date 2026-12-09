@@ -185,8 +185,9 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * the look: shadow passes redraw their casters, grass and denser foliage add triangles, and the
  * baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
- * table: the HDR target, the shadow map per cascade, GTAO, bloom, shafts and the planar
- * reflection.
+ * table, GTAO counted as its two (#57, the AO and its denoise): the HDR target, the shadow map
+ * per cascade, GTAO's two, bloom, shafts and the planar reflection. Medium: 1 + 1 + 2 + 1 + 1
+ * (no shafts) = 6; High and Ultra: 1 + 2 + 2 + 1 + 1 + 1 = 8.
  *
  * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
  * with the measured counts and why. Low's and High's draw calls are PLAN §6's limits, which
@@ -203,16 +204,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
  * - triangles: Medium's 1.5× against grass out to 50 m;
- * - render targets: GTAO takes two (the AO and its denoise; {@link EXPECTED_RENDER_TARGETS}),
- *   and bloom (a mip chain) usually more than one.
+ * - render targets: bloom (a mip chain) usually takes more than one.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.4, triangles: 1.5, programs: 1.6, textures: 2, renderTargets: 5 },
-  high: { calls: 1.6, triangles: 2, programs: 1.8, textures: 2.5, renderTargets: 7 },
-  ultra: { calls: 1.75, triangles: 2.5, programs: 2, textures: 3, renderTargets: 7 },
+  medium: { calls: 1.4, triangles: 1.5, programs: 1.6, textures: 2, renderTargets: 6 },
+  high: { calls: 1.6, triangles: 2, programs: 1.8, textures: 2.5, renderTargets: 8 },
+  ultra: { calls: 1.75, triangles: 2.5, programs: 2, textures: 3, renderTargets: 8 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */

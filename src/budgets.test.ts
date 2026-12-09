@@ -134,6 +134,14 @@ describe('render budgets', () => {
       expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(expected);
     }
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
+    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as two.
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const p = QUALITY_PRESETS[preset];
+      if (p.renderPath !== 'hdr') continue;
+      const passes =
+        1 + p.shadows.cascades + (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) + (p.bloom ? 1 : 0) + (p.shafts > 0 ? 1 : 0) + (p.water.reflection > 0 ? 1 : 0);
+      expect(BUDGET_FACTORS[preset].renderTargets, preset).toBe(passes);
+    }
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
