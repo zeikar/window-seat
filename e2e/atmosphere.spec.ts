@@ -36,15 +36,16 @@ test('the atmosphere draws its tables only at startup and on a sun change, in at
   expect(await page.evaluate(() => window.__windowSeat!.frames)).toBeGreaterThanOrEqual(frames);
   expect((await atmosphere()).passes).toBe(3);
 
-  // The sun hooks: a new elevation redraws the sky view (1 pass, at most 3), a turn redraws
-  // nothing, and neither makes a texture, program or geometry.
+  // The sun hooks, moving it from the palette's 60°/12° to 22°/9°: a new elevation redraws the
+  // sky view (1 pass, at most 3), a turn or the same elevation again redraws nothing, and
+  // neither makes a texture, program or geometry.
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
   const before = await memory();
-  await page.evaluate(() => window.__windowSeat!.setSunElevation(12));
+  await page.evaluate(() => window.__windowSeat!.setSunElevation(9));
   expect((await atmosphere()).passes).toBe(4);
-  await page.evaluate(() => window.__windowSeat!.setSunAzimuth(60));
-  await page.evaluate(() => window.__windowSeat!.setSunElevation(12));
-  expect(await atmosphere()).toMatchObject({ passes: 4, sunAzimuthDeg: 60, sunElevationDeg: 12 });
+  await page.evaluate(() => window.__windowSeat!.setSunAzimuth(22));
+  await page.evaluate(() => window.__windowSeat!.setSunElevation(9));
+  expect(await atmosphere()).toMatchObject({ passes: 4, sunAzimuthDeg: 22, sunElevationDeg: 9 });
   await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
   expect(await memory()).toEqual(before);
 
