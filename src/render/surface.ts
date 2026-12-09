@@ -21,7 +21,7 @@ import { getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
-import { SKY_COLOR_GLSL } from './worldMaterials';
+import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The surface material family (PLAN §6, "Shading model"): one material shades every lit
 // surface, a hybrid of anime NPR and physically based shading.
@@ -437,7 +437,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
   const material = new ShaderMaterial({
     name: 'surface',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       ...(options.light ? { uSunDir: { value: options.light } } : {}),
       ...options.lightColors,
       uBaseColor: { value: new Color(options.color ?? surfaceAlbedo(surface)) },

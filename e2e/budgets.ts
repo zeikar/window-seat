@@ -196,10 +196,14 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   (#55), so Medium's 1.4× (91 calls at the paddies) and High's 1.6× (104) will likely fire
  *   there; a GTAO normal pre-pass, if it has one, redraws the scene again; the planar
  *   reflection (the water child) is a second scene render;
- * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17). #51's normal and ORM maps
- *   take none of it: Low draws no maps (config.ts, `normalMaps`), and on Medium and up every
- *   surface's pair is two layers of one of two array textures (the square tiles', the kawara
- *   atlas's), so they add 2 textures at every view (16 at the paddies, 20 at the village);
+ * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
+ *   its three tables live (transmittance, multiple scattering, sky view), so Low has 16 of its 17
+ *   at the paddies. #51's normal and ORM maps take none of it: Low draws no maps (config.ts,
+ *   `normalMaps`), and on Medium and up every surface's pair is two layers of one of two array
+ *   textures (the square tiles', the kawara atlas's), so they add 2 textures at every view;
+ * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
+ *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
+ *   (25 × 1.2), and the next program on Low raises its factor;
  * - triangles: Medium's 1.5× against grass out to 50 m;
  * - render targets: GTAO (the AO and its blur) and bloom (a mip chain) usually take more than
  *   one target each.
