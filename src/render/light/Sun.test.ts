@@ -328,6 +328,9 @@ describe('the sun', () => {
         if (on) expect(live.has(light.shadow.map as WebGLRenderTarget)).toBe(true);
       });
       expect(look.uniforms.uSunCascadeSplit.value, preset).toBe(settings.cascades > 1 ? SUN_SHADOW_SPLIT_M : 1e30);
+      expect(look.uniforms.uSunShadowFar.value, preset).toBe(settings.cascades > 0 ? settings.distanceM : 0);
+      // The fade ends inside the last cascade, which holds the view out to the reach and beyond.
+      if (settings.cascades > 0) expect(sun.cascades[settings.cascades - 1]!.far, preset).toBeGreaterThan(settings.distanceM);
     }
     expect(live.size).toBe(0);
   });

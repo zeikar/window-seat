@@ -430,6 +430,23 @@ describe('Engine quality presets', () => {
     }
   });
 
+  it('with the sun, draws a frame at the switch only until the shadow pass has been drawn once (its depth programs then exist)', () => {
+    viewport(1);
+    const { engine } = qualityEngine('low', { sun: true });
+    const draw = vi.spyOn(engine, 'renderFrame');
+    engine.setQuality('medium');
+    // The first switch to shadows draws one frame, which compiles the depth programs.
+    expect(draw).toHaveBeenCalledTimes(1);
+    for (const name of ['low', 'high', 'ultra', 'low', 'medium'] as const) engine.setQuality(name);
+    expect(draw).toHaveBeenCalledTimes(1);
+    // Started at a shadowed preset, its first frame has drawn the pass already.
+    const shadowed = qualityEngine('high', { sun: true }).engine;
+    const again = vi.spyOn(shadowed, 'renderFrame');
+    shadowed.setQuality('low');
+    shadowed.setQuality('medium');
+    expect(again).not.toHaveBeenCalled();
+  });
+
   it('compiles at the switch, for the new path, after the path change is announced', () => {
     viewport(1);
     const { engine, log } = qualityEngine('low');

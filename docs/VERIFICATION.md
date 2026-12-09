@@ -90,7 +90,7 @@ The guard reads the table below, so keep to this format:
     that needs more raises its preset's factor in its own pull request, with the measured counts
     and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.85×), pinned by
     src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
-    (#55) raised Medium's, High's and Ultra's calls and triangles; every preset's frame reports
+    (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
     preset at every view. Raises foreseen now (the `BUDGET_FACTORS` comment has the numbers):
     - calls: a GTAO normal pre-pass, if it has one, redraws the scene; the planar reflection

@@ -1,4 +1,5 @@
 import { UniformsLib, UniformsUtils, type IUniform, type ShaderMaterial } from 'three';
+import { SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../../config';
 
 // The sun's cast shadows on the receiving materials (#55; PLAN §6, "Shading model"): the GLSL
 // every receiver shares, and the switch that puts it in force.
@@ -51,9 +52,12 @@ export const SHADOW_VERTEX_GLSL = /* glsl */ `
 
 /**
  * The fragment half: `sunShadow()`, the sun's shadow here (1 lit, 0 shadowed). The first cascade
- * draws up to `uSunCascadeSplit` of view depth, the second beyond it; outside its cascade's box a
- * point is lit. Medium and High take one hardware-filtered tap (bilinear PCF); a cascade with a
- * radius (Ultra, `softPcf`) takes five on a Vogel disk of that many texels, turned per pixel.
+ * draws up to `uSunCascadeSplit` of view depth, the second beyond it, blended across the fit
+ * margin either side of the split (both boxes hold it), so the step in texel size never shows
+ * as a seam; outside its cascade's box a point is lit. Over the last SUN_SHADOW_FADE_FRACTION
+ * of the reach (`uSunShadowFar`) the shadow fades out to lit, so it never ends on the box's
+ * straight edge. Medium and High take one hardware-filtered tap (bilinear PCF); a cascade with
+ * a radius (Ultra, `softPcf`) takes five on a Vogel disk of that many texels, turned per pixel.
  * A mesh with `receiveShadow` off (the far band) is lit.
  */
 export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
@@ -68,6 +72,7 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
   uniform DirectionalLightShadow directionalLightShadows[NUM_DIR_LIGHT_SHADOWS];
   uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
   uniform float uSunCascadeSplit;
+  uniform float uSunShadowFar;
   uniform bool receiveShadow;
   varying vec4 vSunShadowCoord[NUM_DIR_LIGHT_SHADOWS];
   varying float vSunViewDepth;
@@ -93,12 +98,21 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
   }
   float sunShadow() {
     if (!receiveShadow) return 1.0;
+    float fade = smoothstep(uSunShadowFar * ${(1 - SUN_SHADOW_FADE_FRACTION).toFixed(4)}, uSunShadowFar, vSunViewDepth);
+    if (fade >= 1.0) return 1.0;
+    float shadow;
     #if NUM_DIR_LIGHT_SHADOWS > 1
-      if (vSunViewDepth >= uSunCascadeSplit) {
-        return sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]);
+      float blend = smoothstep(uSunCascadeSplit - ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, uSunCascadeSplit + ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, vSunViewDepth);
+      if (blend >= 1.0) {
+        shadow = sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]);
+      } else {
+        shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
+        if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);
       }
+    #else
+      shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
     #endif
-    return sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
+    return mix(shadow, 1.0, fade);
   }
 #else
   float sunShadow() { return 1.0; }
@@ -138,7 +152,7 @@ function apply(material: ShaderMaterial, on: boolean): void {
  * Make `material` receive the sun's shadows whenever the look's preset has them: it gets its
  * own lights uniforms (three wires each material to the scene's lights), and follows
  * {@link setShadowReceivers}. Its shaders include SHADOW_VERTEX_GLSL and SHADOW_FRAGMENT_GLSL,
- * and its uniforms the look's (`uSunCascadeSplit` among them). Returns the material.
+ * and its uniforms the look's (`uSunCascadeSplit` and `uSunShadowFar` among them). Returns the material.
  */
 export function receiveShadows<M extends ShaderMaterial>(look: object, material: M): M {
   const registry = registryOf(look);

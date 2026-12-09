@@ -293,6 +293,9 @@ export class Sun {
     });
     // The second cascade takes over at the split; with one, it never does.
     this.look.uniforms.uSunCascadeSplit.value = settings.cascades > 1 ? SUN_SHADOW_SPLIT_M : 1e30;
+    // The shadows fade out by the preset's reach, inside the last cascade's box (it holds the
+    // view out to the reach and the fit margin beyond).
+    this.look.uniforms.uSunShadowFar.value = settings.cascades > 0 ? settings.distanceM : 0;
     this.updateTrainBodies();
     this.refit();
   }

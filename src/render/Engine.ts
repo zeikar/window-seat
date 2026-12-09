@@ -125,6 +125,11 @@ export class Engine {
   /** Time frames for the `?gpu` overlay. */
   private readonly measure: boolean;
   private readonly sun: Sun | null;
+  /**
+   * Whether a frame has drawn the sun's shadow pass: from then on its depth programs exist
+   * (three's shadow map keeps its depth materials), so a switch to shadows draws no extra frame.
+   */
+  private shadowPassDrawn = false;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -193,9 +198,9 @@ export class Engine {
    * scale), its HDR target's MSAA samples and its sun shadows. Targets the preset no longer
    * uses (the HDR chain, shadow maps) are disposed and new ones made, sized and allocated here,
    * and every program the new preset draws with is compiled here, so nothing is made at the
-   * next frame: with shadows, one frame is drawn here as well, which compiles the shadow pass's
-   * depth programs. Call it from input, never from the frame callback. A paused or hidden view
-   * shows the change at once.
+   * next frame: at the first switch to shadows, one frame is drawn here as well, which compiles
+   * the shadow pass's depth programs (three keeps them, so later switches need none). Call it
+   * from input, never from the frame callback. A paused or hidden view shows the change at once.
    */
   setQuality(preset: QualityPreset): void {
     if (preset === this.preset) return;
@@ -208,7 +213,7 @@ export class Engine {
     // another chance where they starved).
     this.feed?.restart();
     if (this.started && this.rafId === 0) this.redraw();
-    else if (this.sun && PRESETS[preset].shadows.cascades > 0) this.renderFrame();
+    else if (this.sun && PRESETS[preset].shadows.cascades > 0 && !this.shadowPassDrawn) this.renderFrame();
   }
 
   /** Start the frame loop. The clock runs only while visible and not paused. */
@@ -317,6 +322,7 @@ export class Engine {
     this.renderer.info.reset();
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.camera);
+    if (this.sun && !this.shadowPassDrawn && this.renderer.shadowMap.enabled) this.shadowPassDrawn = true;
   }
 
   /**

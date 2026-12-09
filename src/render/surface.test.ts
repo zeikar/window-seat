@@ -19,7 +19,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { OUTLINE_DARKEN } from '../config';
+import { OUTLINE_DARKEN, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import { STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACES, surfaceAlbedo } from '../materials';
 import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
 import {
@@ -49,7 +49,7 @@ import {
   type Look,
 } from './surface';
 import { getBakedTextures } from './bake';
-import { SHADOW_DEFINE, shadowReceiversOn } from './light/shadows';
+import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
 
@@ -616,6 +616,7 @@ describe('sun shadows (#55)', () => {
     expect(late[0]!.uniforms.directionalShadowMatrix).toBeDefined();
     expect(late[0]!.uniforms.directionalShadowMatrix).not.toBe(late[1]!.uniforms.directionalShadowMatrix);
     expect(late[0]!.uniforms.uSunCascadeSplit).toBe(look.uniforms.uSunCascadeSplit);
+    expect(late[0]!.uniforms.uSunShadowFar).toBe(look.uniforms.uSunShadowFar);
   });
 
   it('multiply N·L, so a cast shadow lands in the shadow band, in the surface hook, the ground and the waterside', () => {
@@ -624,7 +625,10 @@ describe('sun shadows (#55)', () => {
     const [surface, ground, waterside] = receivers(look).map((m) => normaliseGlsl(m.fragmentShader));
     expect(surface).toContain(normaliseGlsl('surfaceRamp(ndl * shadow, uRampSoftness)'));
     expect(ground).toContain(normaliseGlsl('rampLevel(clamp(uSunDir.y, 0.0, 1.0) * sunShadow())'));
-    expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunShadow())'));
+    expect(waterside).toContain(normaliseGlsl('float sunLit = sunShadow();'));
+    expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
+    // A cast shadow on the water hides the sun's glint there too.
+    expect(waterside).toContain(normaliseGlsl('float glint = pow(max(dot(mirrored, uSunDir), 0.0), 40.0) * (0.2 + ripple) * sunLit;'));
     // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
     const n = new Vector3(0, 1, 0);
     const base = new Color(0.4, 0.5, 0.3);
@@ -632,6 +636,25 @@ describe('sun shadows (#55)', () => {
     expect(shaded.diffuse.equals(shadeDiffuse(look, 'concrete', base, 0, new Color()))).toBe(true);
     expect(shaded.specular.getHex()).toBe(0);
     expect(shaded.rim.getHex()).toBe(0);
+  });
+
+  it('fade out to lit over the last of the reach, and blend the cascades across the fit margin at the split', () => {
+    const glsl = normaliseGlsl(SHADOW_FRAGMENT_GLSL);
+    expect(SUN_SHADOW_FADE_FRACTION).toBe(0.15);
+    expect(SUN_SHADOW_FIT_MARGIN_M).toBe(1);
+    // Lit from the reach on (Medium 51–60 m, High and Ultra 127.5–150 m), never cut by the box's edge.
+    expect(glsl).toContain(normaliseGlsl('float fade = smoothstep(uSunShadowFar * 0.8500, uSunShadowFar, vSunViewDepth);'));
+    expect(glsl).toContain(normaliseGlsl('if (fade >= 1.0) return 1.0;'));
+    expect(glsl).toContain(normaliseGlsl('return mix(shadow, 1.0, fade);'));
+    // The second cascade takes over across the split ± the margin, where both boxes hold the view.
+    expect(glsl).toContain(
+      normaliseGlsl('float blend = smoothstep(uSunCascadeSplit - 1.0000, uSunCascadeSplit + 1.0000, vSunViewDepth);'),
+    );
+    expect(glsl).toContain(
+      normaliseGlsl(
+        'if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);',
+      ),
+    );
   });
 });
 

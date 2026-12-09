@@ -141,6 +141,12 @@ export const SUN_SHADOW_NORMAL_BIAS_TEXELS = 1.5;
 export const SUN_SHADOW_DEPTH_BIAS_TEXELS = 0.5;
 /** Soft PCF's Vogel-disk radius (texels) on the presets with `softPcf` (Ultra, 4096 px maps). */
 export const SUN_SHADOW_SOFT_RADIUS_TEXELS = 2;
+/**
+ * The last share of a preset's shadow reach over which the cast shadows fade out to lit, by
+ * view depth: Medium's from 51 m to 60 m, High's and Ultra's from 127.5 m to 150 m. Without it,
+ * a shadow ends where its cascade's box does, on a hard straight line along the track.
+ */
+export const SUN_SHADOW_FADE_FRACTION = 0.15;
 /** The URL parameter that picks the preset at load (`?quality=low|medium|high|ultra|auto`). */
 export const QUALITY_PARAM = 'quality';
 /** The `localStorage` key the rider's quality choice persists under. */

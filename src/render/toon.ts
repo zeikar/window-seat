@@ -57,6 +57,11 @@ export interface LookUniforms {
    * (render/light/Sun.ts sets it per preset).
    */
   uSunCascadeSplit: IUniform<number>;
+  /**
+   * The view depth (m) where the sun's cast shadows have faded out: the preset's shadow reach
+   * (render/light/Sun.ts sets it per preset; 0 without shadows).
+   */
+  uSunShadowFar: IUniform<number>;
 }
 
 /** The shared look: uniforms and the ramp texture, created once and reused by every material. */
@@ -145,6 +150,7 @@ export function createLook(palette: Palette): Look {
     uRimIntensity: { value: 0 },
     uSpecularIntensity: { value: 0 },
     uSunCascadeSplit: { value: 1e30 },
+    uSunShadowFar: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette };
   applyPalette(look, palette);
