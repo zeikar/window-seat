@@ -3,6 +3,7 @@ import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 import { forestLayer } from './forests';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
+import { STATIONS_LAYER } from './stations';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -45,6 +46,7 @@ import { crossingRoads, crossingSignals } from './crossings';
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
   crossingSignals,
+  STATIONS_LAYER,
 ];
 
 /** Middle-band layer kinds, in draw order. Append one line per layer kind. */

@@ -44,5 +44,18 @@ export async function loadStationFont(
     display: 'block',
   });
   fonts.add(face);
-  return await face.load();
+  const loaded = await face.load();
+  stationFontIsLoaded = true;
+  return loaded;
+}
+
+let stationFontIsLoaded = false;
+
+/**
+ * Whether the station-name face has loaded (loadStationFont resolved), so Canvas2D can draw
+ * with it. The station boards are painted without text until then, and painted again once it
+ * is (render/stations.ts). Cheap: a flag, safe to ask every frame.
+ */
+export function stationFontLoaded(): boolean {
+  return stationFontIsLoaded;
 }

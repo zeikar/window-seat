@@ -506,6 +506,106 @@ export const RIDGE_FOOT_M = 5;
 /** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */
 export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];
 
+// Stations (#27; world/stations.ts, render/stations.ts)
+//
+// A station is a platform on the window side of the line, from its feature's `start` to `end`
+// (world/line.ts), with a roof over its middle, a row of pillars holding the roof at the back,
+// name boards facing the track, a bench, a vending machine and a railing along its back edge.
+// Positions along the line are measured from the stop point (the platform's middle, where the
+// train stops with the window centred on it). Seen from the seat across the aisle, the window
+// frames heights within about ±0.25 m per metre of depth of the eye (the bench's backrest hides
+// anything lower), and about ±0.77 m along the line per metre of depth; the props are placed and
+// sized so the roof, a name board, the bench and the vending machine read through it at the stop.
+
+/** The platform's top, just below the carriage floor, outside the gauge's underframe (m). */
+export const PLATFORM_HEIGHT_M = CARRIAGE_FLOOR_HEIGHT - 0.1;
+/** Lateral distance of the platform's track-side edge, just past the underframe (m). */
+export const PLATFORM_EDGE_LATERAL_M = GAUGE_UNDERFRAME_HALF_WIDTH + 0.1;
+/** The platform's width, from its edge to its back (m). */
+export const PLATFORM_WIDTH_M = 5;
+/** Lateral distance of the platform's back edge (m). */
+export const PLATFORM_BACK_LATERAL_M = PLATFORM_EDGE_LATERAL_M + PLATFORM_WIDTH_M;
+/**
+ * The roof's pillars: how many, their spacing, the middle one's offset from the stop point, and
+ * their lateral distance and radius (m). They stand at the back, holding the roof out over the
+ * platform, clear of the boards, the bench and the vending machine.
+ */
+export const STATION_PILLARS = 5;
+export const STATION_PILLAR_SPACING_M = 6.5;
+export const STATION_PILLAR_OFFSET_M = -2.2;
+export const STATION_PILLAR_LATERAL_M = 6.2;
+export const STATION_PILLAR_RADIUS_M = 0.1;
+/**
+ * The roof: a single-pitch slab from just outside the car's body to the platform's back, falling
+ * towards the back. It runs this far past the end pillars (m). Heights of its top at the front
+ * and the back, and its thickness (m). Its underside reads along the top of the window at the
+ * stop.
+ */
+export const STATION_ROOF_OVERHANG_M = 1.4;
+export const STATION_ROOF_FRONT_LATERAL_M = GAUGE_BODY_HALF_WIDTH + 0.4;
+export const STATION_ROOF_FRONT_HEIGHT_M = PLATFORM_HEIGHT_M + 2.95;
+export const STATION_ROOF_BACK_HEIGHT_M = PLATFORM_HEIGHT_M + 2.65;
+export const STATION_ROOF_THICKNESS_M = 0.14;
+/**
+ * Under the roof: rafters across the platform every half pillar spacing, from the pillars'
+ * positions, and a beam along the line over the pillars; their width and depth (m).
+ */
+export const STATION_RAFTER_WIDTH_M = 0.1;
+export const STATION_RAFTER_DEPTH_M = 0.16;
+/**
+ * Name boards: the panel's width, height, thickness, and its bottom above the platform (m); the
+ * lateral distance of its face, the main board's offset from the stop point (at the stop it
+ * fills the window's wide pane between the grab pole and the mullion), and the spacing of the
+ * other boards along the platform (m).
+ */
+export const STATION_BOARD_WIDTH_M = 2.4;
+export const STATION_BOARD_HEIGHT_M = 0.8;
+export const STATION_BOARD_THICKNESS_M = 0.08;
+export const STATION_BOARD_BOTTOM_M = 1.15;
+export const STATION_BOARD_LATERAL_M = 4.6;
+export const STATION_BOARD_OFFSET_M = 0;
+export const STATION_BOARD_SPACING_M = 24;
+/** The board's two posts: their radius, and their distance in from the panel's ends (m). */
+export const STATION_BOARD_POST_RADIUS_M = 0.045;
+export const STATION_BOARD_POST_INSET_M = 0.3;
+/** Name board texture size (texels), 3:1 like the panel. */
+export const STATION_BOARD_TEXTURE_WIDTH = 960;
+export const STATION_BOARD_TEXTURE_HEIGHT = 320;
+/**
+ * Name board textures the stations layer keeps (render/stations.ts): station `n` shows texture
+ * `n mod STATION_BOARD_TEXTURES`. Stations sharing one are at least that many station spacings
+ * apart (STATION_SPACING_MIN_M), and the near band's slots hold far less of the line, so one is
+ * enough: it is uploaded at the first station and only repainted in place after that.
+ */
+export const STATION_BOARD_TEXTURES = 1;
+/**
+ * Where a chunk edge cuts the platform, the roof or the railing, each chunk's piece runs this far
+ * past the edge, flush under its neighbour's (m). The pieces are drawn without end faces there
+ * (render/stations.ts), so no seam shows; the overlap keeps the joint closed.
+ */
+export const STATION_SEAM_OVERLAP_M = 0.05;
+/** Board props keep this far inside the platform's ends (m). */
+export const STATION_PROP_MARGIN_M = 1;
+/** The bench: offset of its middle from the stop point, length, depth, seat and back heights, lateral of its front (m). */
+export const STATION_BENCH_OFFSET_M = 0;
+export const STATION_BENCH_LENGTH_M = 1.6;
+export const STATION_BENCH_DEPTH_M = 0.45;
+export const STATION_BENCH_SEAT_M = 0.44;
+export const STATION_BENCH_HEIGHT_M = 0.85;
+export const STATION_BENCH_LATERAL_M = 5.6;
+/** The vending machine: offset of its middle from the stop point, width, depth, height, lateral of its front (m). */
+export const VENDING_OFFSET_M = 3.2;
+export const VENDING_WIDTH_M = 0.9;
+export const VENDING_DEPTH_M = 0.7;
+export const VENDING_HEIGHT_M = 1.85;
+export const VENDING_LATERAL_M = 5.6;
+/** The railing along the platform's back: lateral, height, post spacing, rail heights and size (m). */
+export const STATION_RAILING_LATERAL_M = PLATFORM_BACK_LATERAL_M - 0.1;
+export const STATION_RAILING_HEIGHT_M = 1.1;
+export const STATION_RAILING_POST_SPACING_M = 2;
+export const STATION_RAILING_RAIL_HEIGHTS: readonly number[] = [0.55, 1.05];
+export const STATION_RAILING_SIZE_M = 0.06;
+
 // Level crossings (world/crossings.ts, render/crossings.ts)
 //
 // A crossing's road runs straight out from the line on the window side: over the track flush
