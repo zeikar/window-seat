@@ -12,7 +12,7 @@ import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/
 import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
-import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
+import { defaultQuality, pageStorage, PRESETS, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
 import { Sky } from './render/Sky';
 import { createLook, setSurfaceQuality, surfaceMapTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
@@ -37,7 +37,6 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 const look = createLook(ACTIVE_PALETTE);
 const atmosphere = new Atmosphere(look, { backend: (testable ? atmosphereParam(window.location.search) : null) ?? undefined });
 const textures = getBakedTextures();
-const sky = new Sky(look, textures);
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
 // sun's one owner, the physical sky: whatever moves the sun moves them too.
 const sun = new Sun(look);
@@ -60,8 +59,10 @@ let motion = motionPrefs(prefersReducedMotion(window));
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
-// The surface material's preset defines, before any surface material is made.
+// The surface material's preset defines, before any surface material is made; and the sky with
+// the preset's cloud layers (Low draws the cumulus alone, and never paints the others).
 setSurfaceQuality(look, initialPreset);
+const sky = new Sky(look, textures, { layers: PRESETS[initialPreset].clouds.layers });
 
 // The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
 const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
@@ -153,8 +154,10 @@ const quality = new Quality({
   choice: qualityChoice,
   storage,
   apply: (preset) => {
-    // The surfaces' defines first, so Engine.setQuality compiles their new programs.
+    // The surfaces' defines and the cloud layers first, so Engine.setQuality compiles their new
+    // programs (and a newly shown layer's textures are uploaded now, not at the next frame).
     setSurfaceQuality(look, preset);
+    sky.setLayers(PRESETS[preset].clouds.layers, engine.renderer);
     engine.setQuality(preset);
   },
   measure: (sink) => engine.measureFrames(sink),
