@@ -9,6 +9,7 @@ import { loadStationFont } from './render/fonts';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
+import { defaultQuality, pageStorage, presetFor, Quality, readStoredQuality, resolveQuality } from './render/quality';
 import { Sky } from './render/Sky';
 import { createLook } from './render/toon';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
@@ -41,6 +42,11 @@ const frozen = testable ? freezeDistance(window.location.search) : null;
 // rider's from then on.
 let motion = motionPrefs(prefersReducedMotion(window));
 
+// The quality preset (PLAN §6): `?quality=`, else the rider's stored choice, else `auto` (`low`
+// in the e2e build, so CI draws the same frames on any machine).
+const storage = pageStorage(window);
+const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
+
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed.
@@ -54,9 +60,13 @@ const engine = new Engine({
   }),
   sway: motion.sway,
   frozen: frozen !== null,
+  quality: presetFor(qualityChoice),
   // The linear HDR pipeline (#46). `?pipeline=hdr|direct` and `?tonemap=linear|neutral|agx`
-  // (e2e and dev builds) pick the path and the operator, to measure and compare them.
+  // (e2e and dev builds) force the path and pick the operator, to measure and compare them.
   renderPath: (testable ? renderPathParam(window.location.search) : null) ?? undefined,
+  // On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
+  // sky's gradient dithers itself.
+  onRenderPathChange: (path) => sky.setOutputDither(path === 'direct'),
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,
@@ -71,9 +81,7 @@ const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
-// On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
-// sky's gradient dithers itself.
-sky.setOutputDither(engine.post === null);
+sky.setOutputDither(engine.renderPath === 'direct');
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
@@ -106,8 +114,12 @@ watchReducedMotion(window, (reduced) => {
 // Riding means not paused: a station stop is still riding, so the lock stays held while stopped.
 const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
+// The controls' quality button and the Q key cycle the choice; a change is put in force from
+// that input (Engine.setQuality), never from the frame callback, and kept for the next visit.
+const quality = new Quality({ choice: qualityChoice, storage, apply: (preset) => engine.setQuality(preset) });
 installControls({
   ride: engine,
+  quality,
   onPausedChange: (paused) => wakeLock.setRiding(!paused),
 });
 
@@ -116,7 +128,7 @@ if (engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality);
 }
 
 function formatStats(stats: FrameTimeStats): string {

@@ -9,9 +9,7 @@ import {
   FRAME_RESYNC_MS,
   GPU_TIMER_QUERY_POOL,
   GPU_TIMER_WINDOW,
-  HDR_MSAA_SAMPLES,
   MAX_DT_S,
-  RENDER_PATH,
   TONE_MAPPING,
 } from '../config';
 import { CLEAR_COLOR } from '../palette';
@@ -20,6 +18,7 @@ import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 import { PostChain, type RenderPath } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
+import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
 
 /**
  * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
@@ -47,12 +46,21 @@ export interface EngineOptions {
    */
   readonly frozen?: boolean;
   /**
-   * How frames reach the screen (see {@link RenderPath}); default RENDER_PATH. Without
-   * `EXT_color_buffer_float` (no half-float targets) the engine falls back to `direct`.
+   * The quality preset to start on (see {@link Engine.setQuality}); default AUTO_PRESET. It
+   * sets the render path, the pixel ratio cap and the HDR target's MSAA samples.
+   */
+  readonly quality?: QualityPreset;
+  /**
+   * Force a render path on every preset (`?pipeline=`, to measure and compare the paths);
+   * by default each preset's own. Without `EXT_color_buffer_float` (no half-float targets)
+   * the engine draws `direct` whatever is asked.
    */
   readonly renderPath?: RenderPath;
-  /** MSAA samples of the HDR target; default HDR_MSAA_SAMPLES. */
-  readonly samples?: number;
+  /**
+   * Called when a preset change moves the frames to the other path, before the programs
+   * compile, so a material that depends on the path (the sky's own dither) is compiled for it.
+   */
+  readonly onRenderPathChange?: (path: RenderPath) => void;
   /** Exposure before tone mapping (the palette's); default 1. */
   readonly exposure?: number;
   /** The tone-mapping operator; default TONE_MAPPING. */
@@ -78,10 +86,6 @@ export class Engine {
    * with the loop.
    */
   readonly ride: Ride;
-  /** The path frames take to the screen: as asked, or `direct` where `hdr` is unsupported. */
-  readonly renderPath: RenderPath;
-  /** The HDR target and the final pass, on the `hdr` path; null on `direct`. */
-  readonly post: PostChain | null;
 
   private readonly clock = new FrameClock({
     fpsCap: FPS_CAP,
@@ -98,6 +102,16 @@ export class Engine {
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
+  /** The HDR target and the final pass, on the `hdr` path; null on `direct`. */
+  private chain: PostChain | null = null;
+  private preset: QualityPreset;
+  /** The preset's render scale: the pixel ratio is the device's, capped at this and DPR_CAP. */
+  private dprCap = 1;
+  /** Whether the `hdr` path can draw here: half-float colour targets and the dither. */
+  private readonly hdrSupported: boolean;
+  private readonly forcedPath: RenderPath | null;
+  private readonly dither: Texture | null;
+  private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -105,12 +119,12 @@ export class Engine {
     this.swayAmount = clampSway(options.sway ?? 1);
     this.isFrozen = options.frozen ?? false;
 
-    // The HDR path antialiases in its own target, so its canvas needs no MSAA (or depth: only
-    // the final pass's triangle is drawn to it). Half-float colour targets need
-    // EXT_color_buffer_float; without it, start again on the direct path.
-    const { renderer, path } = openRenderer(options.dither ? (options.renderPath ?? RENDER_PATH) : 'direct', createRenderer);
-    this.renderer = renderer;
-    this.renderPath = path;
+    // One renderer and canvas for every preset: see createRenderer.
+    this.renderer = createRenderer();
+    this.hdrSupported = options.dither !== undefined && this.renderer.extensions.has('EXT_color_buffer_float');
+    this.dither = options.dither ?? null;
+    this.forcedPath = options.renderPath ?? null;
+    this.onRenderPathChange = options.onRenderPathChange;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
     this.renderer.toneMappingExposure = options.exposure ?? 1;
@@ -120,14 +134,8 @@ export class Engine {
     this.webgl2 = this.renderer.getContext() instanceof WebGL2RenderingContext;
 
     this.camera = new PerspectiveCamera(CAMERA_FOV_DEG, 1, CAMERA_NEAR_M, CAMERA_FAR_M);
-    this.resize();
-    this.post =
-      this.renderPath === 'hdr' && options.dither
-        ? new PostChain(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight, this.renderer.getPixelRatio(), {
-            samples: options.samples ?? HDR_MSAA_SAMPLES,
-            dither: options.dither,
-          })
-        : null;
+    this.preset = options.quality ?? AUTO_PRESET;
+    this.applyQuality();
 
     this.timer = options.measure
       ? new GpuTimer(this.renderer.getContext(), {
@@ -135,6 +143,38 @@ export class Engine {
           queryPool: GPU_TIMER_QUERY_POOL,
         })
       : null;
+  }
+
+  /** The quality preset in force. */
+  get quality(): QualityPreset {
+    return this.preset;
+  }
+
+  /** The path frames take to the screen: the preset's (or the forced one), `direct` where `hdr` is unsupported. */
+  get renderPath(): RenderPath {
+    return this.chain ? 'hdr' : 'direct';
+  }
+
+  /** The HDR target and the final pass, on the `hdr` path; null on `direct`. */
+  get post(): PostChain | null {
+    return this.chain;
+  }
+
+  /**
+   * Put a quality preset in force (PLAN §6): its render path, its pixel ratio cap (the render
+   * scale) and its HDR target's MSAA samples. Targets the preset no longer uses are disposed
+   * and new ones made, sized and allocated here, and every program the new preset draws with
+   * is compiled here, so nothing is made at the next frame. Call it from input, never from the
+   * frame callback. A paused or hidden view shows the change at once.
+   */
+  setQuality(preset: QualityPreset): void {
+    if (preset === this.preset) return;
+    const path = this.renderPath;
+    this.preset = preset;
+    this.applyQuality();
+    if (this.renderPath !== path) this.onRenderPathChange?.(this.renderPath);
+    this.compile();
+    this.redraw();
   }
 
   /** Start the frame loop. The clock runs only while visible and not paused. */
@@ -266,23 +306,45 @@ export class Engine {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.started = false;
     this.timer?.dispose();
-    this.post?.dispose();
+    this.chain?.dispose();
+    this.chain = null;
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 
   /**
-   * Match the viewport: drawing-buffer size, pixel ratio, camera aspect and the HDR targets
-   * (resized in place, so their memory is reallocated only here).
+   * Set up the preset's path, render scale and samples: the HDR chain is kept while its
+   * samples hold (and resized in place), else disposed, and made anew where the path needs it.
+   */
+  private applyQuality(): void {
+    const settings = PRESETS[this.preset];
+    const path = this.hdrSupported ? (this.forcedPath ?? settings.renderPath) : 'direct';
+    if (this.chain && (path === 'direct' || this.chain.samples !== settings.msaaSamples)) {
+      this.chain.dispose();
+      this.chain = null;
+    }
+    this.dprCap = settings.dprCap;
+    this.resize();
+    if (path === 'hdr' && !this.chain && this.dither) {
+      this.chain = new PostChain(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight, this.renderer.getPixelRatio(), {
+        samples: settings.msaaSamples,
+        dither: this.dither,
+      });
+    }
+  }
+
+  /**
+   * Match the viewport: drawing-buffer size, pixel ratio (the device's, capped by the preset
+   * and DPR_CAP), camera aspect and the HDR targets (resized in place, so their memory is
+   * reallocated only here).
    */
   private resize(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const pixelRatio = Math.min(window.devicePixelRatio, DPR_CAP);
+    const pixelRatio = Math.min(window.devicePixelRatio, this.dprCap, DPR_CAP);
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
-    // Undefined while the constructor sizes the canvas, before the chain exists.
-    this.post?.setSize(width, height, pixelRatio);
+    this.chain?.setSize(width, height, pixelRatio);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -353,33 +415,16 @@ export class Engine {
   };
 }
 
-/** The parts of a renderer {@link openRenderer} uses. */
-export interface FallbackRenderer {
-  readonly extensions: { has(name: string): boolean };
-  dispose(): void;
-  forceContextLoss(): void;
-}
-
 /**
- * A renderer for the path asked for, and the path it can draw. `hdr` needs half-float colour
- * targets (`EXT_color_buffer_float`): without them the first renderer is let go and one made
- * for `direct` takes its place, so the path always matches how its canvas was set up.
+ * The renderer, made once for every preset. Its canvas has MSAA and a depth buffer, exactly as
+ * before the HDR pipeline (#46) and the pre-epic baseline: Low draws straight to it (the
+ * `direct` path) at exactly its measured cost. Medium and up draw the scene into their own
+ * MSAA half-float target and only the final pass's one triangle to the canvas, so its MSAA and
+ * depth go unused there; in exchange, a preset change never makes a new WebGL context (which
+ * would upload every texture and geometry again and lose the glass reflection's bake).
  */
-export function openRenderer<R extends FallbackRenderer>(
-  asked: RenderPath,
-  create: (path: RenderPath) => R,
-): { renderer: R; path: RenderPath } {
-  const first = create(asked);
-  if (asked !== 'hdr' || first.extensions.has('EXT_color_buffer_float')) return { renderer: first, path: asked };
-  first.dispose();
-  first.forceContextLoss();
-  return { renderer: create('direct'), path: 'direct' };
-}
-
-/** A renderer for a path: canvas MSAA and depth on `direct` only (`hdr` has its own). */
-function createRenderer(path: RenderPath): WebGLRenderer {
-  const direct = path === 'direct';
-  return new WebGLRenderer({ antialias: direct, depth: direct });
+function createRenderer(): WebGLRenderer {
+  return new WebGLRenderer({ antialias: true, depth: true });
 }
 
 function clampSway(amount: number): number {

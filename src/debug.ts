@@ -24,6 +24,7 @@ import { createOutline, createOutlineMaterial, createToonMaterial, type Look } f
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 import type { TunnelView } from './render/tunnelGlass';
+import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 
 type Pixel = [number, number, number, number];
 
@@ -117,6 +118,11 @@ export interface DebugHandle {
    */
   readonly pipeline: { path: 'hdr' | 'direct'; samples: number; toneMapping: number; exposure: number };
   /**
+   * Quality: the rider's choice (a preset or `auto`), the preset in force, and its pixel ratio
+   * cap (the render scale).
+   */
+  readonly quality: { choice: QualityChoice; preset: QualityPreset; dprCap: number };
+  /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
    * streaming, darkening in tunnels and drawing at each step, as a fast ride would. The feature layers' ride time
    * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
@@ -207,6 +213,7 @@ export function installDebugHandle(
   world: World,
   reducedMotion: () => boolean = () => false,
   tunnels?: Pick<TunnelView, 'update'>,
+  quality?: { readonly choice: QualityChoice },
 ): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
@@ -316,6 +323,10 @@ export function installDebugHandle(
         toneMapping: engine.renderer.toneMapping,
         exposure: engine.renderer.toneMappingExposure,
       };
+    },
+    get quality() {
+      const preset = engine.quality;
+      return { choice: quality?.choice ?? preset, preset, dprCap: PRESETS[preset].dprCap };
     },
     fastForward(metres: number, step = 50) {
       if (!(step > 0) || !Number.isFinite(step)) throw new RangeError(`fastForward step must be a positive number: ${step}`);

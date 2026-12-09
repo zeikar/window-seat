@@ -249,6 +249,11 @@ export const UI_COLORS = {
   surfaceOpacity: 0.38,
   /** Button fill under the pointer. */
   surfaceHoverOpacity: 0.55,
+  /**
+   * The settings menu's fill: more opaque than a button's, as the menu is taller and sits over
+   * brighter scenery. At 0.7 the ink keeps over 5:1 contrast even over a white view.
+   */
+  menuSurfaceOpacity: 0.7,
   /** Icons and text. */
   ink: 0xfff4e4,
   /** Thin edge around each button. */
@@ -275,6 +280,7 @@ export function uiCssVariables(): Record<string, string> {
   return {
     '--ws-ui-surface': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceOpacity),
     '--ws-ui-surface-hover': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceHoverOpacity),
+    '--ws-ui-menu-surface': cssRgb(UI_COLORS.surface, UI_COLORS.menuSurfaceOpacity),
     '--ws-ui-ink': cssRgb(UI_COLORS.ink),
     '--ws-ui-edge': cssRgb(UI_COLORS.edge, UI_COLORS.edgeOpacity),
     '--ws-ui-highlight': cssRgb(UI_COLORS.ink, UI_COLORS.highlightOpacity),

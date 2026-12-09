@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import type { QualityChoice } from '../render/quality';
 import { CRUISE_SPEED, REDUCED_MOTION_SPEED, SPEED_MAX, SPEED_MIN, SPEED_STEP } from '../config';
-import { uiCssVariables } from '../palette';
+import { UI_COLORS, uiCssVariables } from '../palette';
 import {
   CONTROLS_CSS,
   IdleTimer,
   fullscreenControl,
   formatSpeed,
   keyAction,
+  menuFocusTarget,
+  qualityOptionText,
+  qualitySection,
+  qualityStatus,
   stepSpeed,
   type IdleTimerOptions,
 } from './controls';
@@ -45,6 +50,82 @@ describe('keyAction', () => {
     expect(keyAction({ key: 'f', repeat: true })).toBeNull();
     // Holding an arrow keeps stepping.
     expect(keyAction({ key: 'ArrowUp', repeat: true })).toBe('faster');
+  });
+});
+
+describe('keyAction: Q for quality', () => {
+  it('maps Q, either case, and not when held', () => {
+    expect(keyAction({ key: 'q', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'Q', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'q', code: 'KeyQ', repeat: true })).toBeNull();
+  });
+
+  it('leaves browser shortcuts alone (Cmd+Q quits)', () => {
+    expect(keyAction({ key: 'q', metaKey: true })).toBeNull();
+    expect(keyAction({ key: 'q', ctrlKey: true })).toBeNull();
+    expect(keyAction({ key: 'q', altKey: true })).toBeNull();
+  });
+
+  it('matches Q by the physical key only where the layout types a letter of another script', () => {
+    // Russian: the Q key types 'й'; Japanese kana input types 'た'.
+    expect(keyAction({ key: 'й', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'た', code: 'KeyQ' })).toBe('quality');
+    expect(keyAction({ key: 'Process', code: 'KeyQ', isComposing: true })).toBeNull();
+    // AZERTY: the Q key types 'a', and 'q' sits at KeyA. Dvorak: the Q key types an apostrophe.
+    expect(keyAction({ key: 'a', code: 'KeyQ' })).toBeNull();
+    expect(keyAction({ key: 'q', code: 'KeyA' })).toBe('quality');
+    expect(keyAction({ key: "'", code: 'KeyQ' })).toBeNull();
+  });
+});
+
+describe('the settings menu', () => {
+  it('names the quality options, showing the preset Auto is on while it is the choice', () => {
+    expect(qualityOptionText('auto', 'auto', 'medium')).toBe('Auto (Medium)');
+    expect(qualityOptionText('auto', 'high', 'high')).toBe('Auto');
+    expect(qualityOptionText('medium', 'auto', 'medium')).toBe('Medium');
+    expect(qualityOptionText('ultra', 'ultra', 'ultra')).toBe('Ultra');
+    expect(qualityStatus('auto', 'medium')).toBe('Quality: Auto (Medium)');
+    expect(qualityStatus('low', 'low')).toBe('Quality: Low');
+  });
+
+  it('builds the quality section over the quality control', () => {
+    const calls: string[] = [];
+    let choice: QualityChoice = 'auto';
+    const section = qualitySection({
+      get choice() {
+        return choice;
+      },
+      get preset() {
+        return choice === 'auto' ? 'medium' : choice;
+      },
+      set: (next) => {
+        calls.push(next);
+        choice = next;
+      },
+      cycle: () => calls.push('cycle'),
+    });
+    expect([section.id, section.heading]).toEqual(['quality', 'Quality']);
+    expect(section.options).toEqual(['auto', 'low', 'medium', 'high', 'ultra']);
+    expect(section.options.map((o) => section.text(o))).toEqual(['Auto (Medium)', 'Low', 'Medium', 'High', 'Ultra']);
+    expect(section.current()).toBe('auto');
+    section.select('high');
+    expect(calls).toEqual(['high']);
+    expect(section.current()).toBe('high');
+    expect(section.text('auto')).toBe('Auto');
+  });
+
+  it('moves focus with the arrows (wrapping), Home and End, and ignores other keys', () => {
+    expect(menuFocusTarget('ArrowDown', 0, 5)).toBe(1);
+    expect(menuFocusTarget('ArrowDown', 4, 5)).toBe(0);
+    expect(menuFocusTarget('ArrowUp', 0, 5)).toBe(4);
+    expect(menuFocusTarget('ArrowUp', 3, 5)).toBe(2);
+    expect(menuFocusTarget('ArrowDown', -1, 5)).toBe(0);
+    expect(menuFocusTarget('ArrowUp', -1, 5)).toBe(4);
+    expect(menuFocusTarget('Home', 3, 5)).toBe(0);
+    expect(menuFocusTarget('End', 1, 5)).toBe(4);
+    expect(menuFocusTarget('Enter', 1, 5)).toBeNull();
+    expect(menuFocusTarget('q', 1, 5)).toBeNull();
+    expect(menuFocusTarget('ArrowDown', 0, 0)).toBeNull();
   });
 });
 
@@ -241,6 +322,24 @@ describe('controls stylesheet', () => {
     expect(used.length).toBeGreaterThan(0);
     for (const name of used) expect(defined, name).toContain(name);
     for (const value of Object.values(uiCssVariables())) expect(value).toMatch(/^rgb\(\d+ \d+ \d+( \/ [\d.]+)?\)$/);
+  });
+
+  it('backs the settings menu with its own surface, its text readable (4.5:1) even over a white view', () => {
+    expect(CONTROLS_CSS).toMatch(/\.ws-menu \{[^}]*background: var\(--ws-ui-menu-surface\);/);
+    const channels = (color: number) => [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+    const luminance = (rgb: number[]) => {
+      const [r = 0, g = 0, b = 0] = rgb.map((c) => {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const a = UI_COLORS.menuSurfaceOpacity;
+    const over = (view: number) => channels(UI_COLORS.surface).map((c, i) => a * c + (1 - a) * (channels(view)[i] ?? 0));
+    const ink = luminance(channels(UI_COLORS.ink));
+    for (const view of [0xffffff, 0xfff4e4]) {
+      expect((ink + 0.05) / (luminance(over(view)) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('hides the cursor with the controls', () => {

@@ -118,7 +118,8 @@ test.describe('on a 3x display', () => {
 
   test('the pixel ratio is capped at 2', async ({ page }) => {
     const errors = collectErrors(page);
-    await page.goto('./');
+    // Ultra, the preset whose own cap is the global one (the e2e build starts on Low).
+    await page.goto('./?quality=ultra');
     const canvas = page.locator('#app canvas');
     await expect(canvas).toBeVisible();
 
@@ -128,6 +129,44 @@ test.describe('on a 3x display', () => {
     const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
     expect(buffer).toEqual({ w: Math.floor(viewport.w * 2), h: Math.floor(viewport.h * 2) });
+    expect(errors).toEqual([]);
+  });
+
+  test('each preset draws at its own render scale, and an unknown ?quality= is auto, acting as Medium', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors = collectErrors(page);
+    await page.goto('./?seed=7&freeze=500&quality=unknown');
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
+    const canvas = page.locator('#app canvas');
+    const state = () =>
+      page.evaluate(() => {
+        const h = window.__windowSeat!;
+        const el = document.querySelector<HTMLCanvasElement>('#app canvas')!;
+        return { quality: h.quality, pixelRatio: h.pixelRatio, path: h.pipeline.path, w: el.width, h: el.height };
+      });
+    const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    await expect(canvas).toBeVisible();
+
+    // The drawing buffer is min(devicePixelRatio, the preset's cap) × the CSS size, at load and
+    // after every switch: Q cycles auto, low, medium, high, ultra and back to auto.
+    const steps = [
+      ['auto', 'medium', 1.25, 'hdr'],
+      ['low', 'low', 1, 'direct'],
+      ['medium', 'medium', 1.25, 'hdr'],
+      ['high', 'high', 1.5, 'hdr'],
+      ['ultra', 'ultra', 2, 'hdr'],
+      ['auto', 'medium', 1.25, 'hdr'],
+    ] as const;
+    for (const [i, [choice, preset, ratio, path]] of steps.entries()) {
+      if (i > 0) await page.keyboard.press('q');
+      expect(await state(), choice).toEqual({
+        quality: { choice, preset, dprCap: ratio },
+        pixelRatio: ratio,
+        path,
+        w: Math.floor(viewport.w * ratio),
+        h: Math.floor(viewport.h * ratio),
+      });
+    }
     expect(errors).toEqual([]);
   });
 });
