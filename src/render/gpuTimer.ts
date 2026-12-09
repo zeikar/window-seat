@@ -1,6 +1,7 @@
 import {
   AUTO_QUALITY_PROBE_INTERVAL_MS,
   AUTO_QUALITY_PROBE_MAX_INTERVAL_MS,
+  AUTO_QUALITY_REFRESH_STALE_MS,
   AUTO_QUALITY_THROTTLE_MS,
   AUTO_QUALITY_WARMUP_MS,
 } from '../config';
@@ -243,10 +244,16 @@ export class GpuTimer {
  * late, and the browser's backpressure keeps the GPU from falling further behind.
  *
  * The refresh period it hands out with an interval is the lowest estimate of the run (a loop
- * start, a preset switch or a change of source starts one). Where that is ambiguous (a
- * cadence of `throttleMs` or more: a throttle, or a steady overload) or still unknown after
- * `warmupMs`, the loop asks it whether to probe ({@link probe}): one callback left undrawn,
- * the gap to the next is one refresh of the display, which settles the question for the run.
+ * start, a preset switch or a change of source starts one, with a new estimate). That holds
+ * while the refresh shows in the callbacks: an interval or a difference under `throttleMs` at
+ * least every `staleMs`. Where it stops showing (a steady overload, or a throttle, from the
+ * start of the run or from midway), or the estimate is `throttleMs` or more, the refresh is
+ * ambiguous: it hands out NaN, or the cadence, and after `warmupMs` the loop asks it whether
+ * to probe ({@link probe}). One callback is left undrawn, and the gap to the next is one
+ * refresh of the display: under `throttleMs` it is the period (an overload), else the
+ * cadence is a throttle's. That answer holds until the refresh shows again and stops again.
+ * When a throttle ends, the sink restarts: intervals drawn at its cadence do not judge the
+ * display's.
  *
  * Bound once; {@link tick}, {@link probe} and {@link frame} allocate nothing.
  */
@@ -267,15 +274,26 @@ export class FrameTimeFeed {
   private readonly probeIntervalMs: number;
   private readonly probeMaxIntervalMs: number;
   private readonly refresh = new RefreshEstimator();
+  private readonly staleMs: number;
   /** rAF timestamp of this run's first callback; NaN before it. */
   private runFrom = Number.NaN;
   /** The lowest refresh estimate of this run (Infinity: none yet). */
   private lowest = Number.POSITIVE_INFINITY;
-  /** The refresh period a probe of this run found (Infinity: none). */
+  /** The gap the last probe since the refresh stopped showing found (Infinity: none). */
   private probed = Number.POSITIVE_INFINITY;
+  /** rAF timestamp of the last callback that showed the refresh (a value under throttleMs); NaN for none. */
+  private shownAt = Number.NaN;
+  /** Whether the refresh has stopped showing (see {@link staleMs}); true at the start of an estimate. */
+  private hidden = true;
+  /** The last probe found a throttle's cadence. */
+  private throttled = false;
+  /** Callbacks whose values are the probe's gap, not the display's pacing. */
+  private quiet = 0;
   /** rAF timestamp of the callback left undrawn for a probe, until the next callback; else NaN. */
   private probeAt = Number.NaN;
-  /** The earliest rAF timestamp of the run's next probe. */
+  /** rAF timestamp of the estimate's last probe; NaN for none. */
+  private lastProbe = Number.NaN;
+  /** The earliest rAF timestamp of the estimate's next probe. */
   private nextProbe = 0;
   /** The wait (ms) after a probe; doubled after each that confirms a throttle. */
   private probeWait = 0;
@@ -286,6 +304,7 @@ export class FrameTimeFeed {
       starvedFrames: number;
       throttleMs?: number;
       warmupMs?: number;
+      staleMs?: number;
       probeIntervalMs?: number;
       probeMaxIntervalMs?: number;
     },
@@ -294,6 +313,7 @@ export class FrameTimeFeed {
     this.starvedFrames = options.starvedFrames;
     this.throttleMs = options.throttleMs ?? AUTO_QUALITY_THROTTLE_MS;
     this.warmupMs = options.warmupMs ?? AUTO_QUALITY_WARMUP_MS;
+    this.staleMs = options.staleMs ?? AUTO_QUALITY_REFRESH_STALE_MS;
     this.probeIntervalMs = options.probeIntervalMs ?? AUTO_QUALITY_PROBE_INTERVAL_MS;
     this.probeMaxIntervalMs = options.probeMaxIntervalMs ?? AUTO_QUALITY_PROBE_MAX_INTERVAL_MS;
     timer.onSample = this.onGpuSample;
@@ -321,19 +341,36 @@ export class FrameTimeFeed {
 
   /** A rAF callback of the loop at `now` (its timestamp), drawn or not (the fps cap, a probe). */
   tick(now: number): void {
-    this.refresh.tick(now);
+    const smallest = this.refresh.tick(now);
     if (Number.isNaN(this.runFrom)) this.runFrom = now;
     if (!Number.isNaN(this.probeAt)) {
       // Nothing was drawn since the probe's callback: this gap is one refresh of the display.
-      const gap = now - this.probeAt;
+      this.probed = now - this.probeAt;
       this.probeAt = Number.NaN;
-      if (gap < this.throttleMs) {
-        if (gap < this.probed) this.probed = gap;
-      } else {
-        // The cadence is the display's: a throttle. Probe it less and less often.
-        this.probeWait = Math.min(this.probeWait * 2, this.probeMaxIntervalMs);
-      }
+      this.throttled = !(this.probed < this.throttleMs);
+      // A throttle's cadence: probe it less and less often.
+      if (this.throttled) this.probeWait = Math.min(this.probeWait * 2, this.probeMaxIntervalMs);
       this.nextProbe = now + this.probeWait;
+      // This callback's values and the next's are the gap's, not the pacing's.
+      this.quiet = 2;
+    }
+    if (this.quiet > 0) this.quiet--;
+    else if (smallest < this.throttleMs) this.shownAt = now;
+    const hidden = !(now - this.shownAt <= this.staleMs);
+    if (hidden !== this.hidden) {
+      this.hidden = hidden;
+      if (hidden) {
+        // The refresh stopped showing (an overload, or a throttle that just started): ask
+        // again, as soon as the probe interval allows.
+        this.probed = Number.POSITIVE_INFINITY;
+        this.probeWait = this.probeIntervalMs;
+        this.nextProbe = Number.isNaN(this.lastProbe) ? 0 : this.lastProbe + this.probeIntervalMs;
+      } else if (this.throttled) {
+        // It shows again: the throttle is over, and the intervals drawn at its cadence do not
+        // judge the display's.
+        this.throttled = false;
+        this.sink?.restart();
+      }
     }
     const period = this.refresh.periodMs;
     if (period < this.lowest) this.lowest = period;
@@ -342,21 +379,30 @@ export class FrameTimeFeed {
   /**
    * Whether to leave the callback at `now` undrawn, to probe the display's refresh (call it
    * after {@link tick}; on yes, skip the frame's clock and draw). Only on the interval source,
-   * after the run's warm-up, where its refresh estimate is ambiguous or unknown, and at most
-   * once per probe interval. Never while the engine is frozen: the caller keeps those frames.
+   * after the run's warm-up, where its refresh is ambiguous or unknown, and at most once per
+   * probe interval. Never while the engine is frozen: the caller keeps those frames.
    */
   probe(now: number): boolean {
     if (this.sink === null || this.source !== 'raf' || !Number.isNaN(this.probeAt)) return false;
     if (!(now - this.runFrom >= this.warmupMs) || now < this.nextProbe) return false;
     if (this.refreshMs < this.throttleMs) return false;
     this.probeAt = now;
+    this.lastProbe = now;
     // The next drawn frame's interval would span the undrawn callback.
     this.last = Number.NaN;
     return true;
   }
 
-  /** The display's refresh period (ms) for this run: its lowest estimate, or a probe's; NaN while unknown. */
+  /**
+   * The display's refresh period (ms) for this run: its lowest estimate, or a probe's, while
+   * the refresh shows; once it stops, NaN until a probe answers, then the period that probe
+   * found, or the throttle's cadence. NaN while unknown.
+   */
   get refreshMs(): number {
+    if (this.hidden) {
+      if (this.probed === Number.POSITIVE_INFINITY) return Number.NaN;
+      if (this.throttled) return this.probed;
+    }
     const period = this.probed < this.lowest ? this.probed : this.lowest;
     return period === Number.POSITIVE_INFINITY ? Number.NaN : period;
   }
@@ -387,7 +433,6 @@ export class FrameTimeFeed {
 
   private newRun(): void {
     this.last = Number.NaN;
-    this.refresh.gap();
     this.runFrom = Number.NaN;
     this.probeAt = Number.NaN;
     this.newEstimate();
@@ -396,9 +441,16 @@ export class FrameTimeFeed {
     this.timer.discardPending();
   }
 
+  /** A new refresh estimate: from the next callbacks only (another preset, source or run paces them). */
   private newEstimate(): void {
+    this.refresh.reset();
     this.lowest = Number.POSITIVE_INFINITY;
     this.probed = Number.POSITIVE_INFINITY;
+    this.shownAt = Number.NaN;
+    this.hidden = true;
+    this.throttled = false;
+    this.quiet = 0;
+    this.lastProbe = Number.NaN;
     this.nextProbe = 0;
     this.probeWait = this.probeIntervalMs;
   }

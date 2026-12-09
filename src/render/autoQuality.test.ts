@@ -387,30 +387,102 @@ describe('FrameTimeFeed', () => {
     // Not connected: no probe, whatever the cadence.
     for (let t = 0; t < 5000; t += 50) expect(callback(t)).toBe(false);
     feed.connect(sink);
-    // A second at 60 Hz, then a steady 50 ms (an overload) for 9 s: the estimate of the last
-    // callbacks climbs to 50 ms, but the run keeps its lowest, so nothing is ambiguous.
+    // A second at 60 Hz, then 9 s of frames landing every other refresh, with one landing
+    // three refreshes late every 26: so few differences of a refresh that the estimate of the
+    // last callbacks climbs to 33.3 ms, but the refresh still shows, and the run keeps its
+    // lowest estimate. Nothing is ambiguous.
     let t = 10_000;
     for (; t < 11_000; t += FRAME_MS) expect(callback(t)).toBe(false);
-    for (; t < 20_000; t += 50) expect(callback(t)).toBe(false);
+    for (let i = 0; t < 20_000; i++) {
+      expect(callback(t)).toBe(false);
+      t += i % 26 === 25 ? 3 * FRAME_MS : 2 * FRAME_MS;
+    }
+    const live = new RefreshEstimator();
+    for (let u = 0, i = 0; i < 200; i++) {
+      live.tick(u);
+      u += i % 26 === 25 ? 3 * FRAME_MS : 2 * FRAME_MS;
+    }
+    expect(live.periodMs).toBeCloseTo(2 * FRAME_MS, 6);
     expect(feed.refreshMs).toBeCloseTo(FRAME_MS, 0);
-    expect(sink.got.at(-1)).toEqual([50, 'raf', t - 50]);
 
-    // A new run (a switch): its estimate is the cadence, 50 ms. After the warm-up one callback
-    // is left undrawn; the next comes a refresh later, and that is the run's refresh period.
+    // A new run (a switch), at a steady 50 ms: the refresh never shows, so it is unknown.
+    // After the warm-up one callback is left undrawn; the next comes a refresh later, and that
+    // is the run's refresh period.
     feed.restart();
     const from = t;
     for (; t < from + AUTO_QUALITY_WARMUP_MS; t += 50) expect(callback(t)).toBe(false);
-    expect(feed.refreshMs).toBeCloseTo(50, 6);
+    expect(feed.refreshMs).toBeNaN();
     const got = sink.got.length;
     expect(callback(t)).toBe(true);
     t += FRAME_MS;
     expect(callback(t)).toBe(false);
     expect(feed.refreshMs).toBeCloseTo(FRAME_MS, 6);
-    // The frame after the probe hands out no interval spanning it; the next ones do.
+    // The frame after the probe hands out no interval spanning it; the next ones do. The
+    // answer holds: no more probes, however long the cadence stays.
     expect(sink.got.length).toBe(got);
-    for (let i = 0; i < 100; i++) expect(callback((t += 50))).toBe(false);
-    expect(sink.got.length).toBe(got + 100);
+    for (let i = 0; i < 400; i++) expect(callback((t += 50))).toBe(false);
+    expect(sink.got.length).toBe(got + 400);
     expect(sink.got.at(-1)?.[0]).toBeCloseTo(50, 6);
+    expect(feed.refreshMs).toBeCloseTo(FRAME_MS, 6);
+  });
+
+  it('asks again when the refresh stops showing midway, and restarts the sink when a throttle ends', () => {
+    const gl = { getExtension: () => null } as unknown as WebGLRenderingContext;
+    const feed = new FrameTimeFeed(new GpuTimer(gl, { windowSize: 4, queryPool: 4 }), { starvedFrames: 6 });
+    const sink = recorder();
+    const probes: number[] = [];
+    /** The refresh period handed out as each probe was decided. */
+    const before: number[] = [];
+    const callback = (now: number) => {
+      feed.tick(now);
+      const refreshMs = feed.refreshMs;
+      if (!feed.probe(now)) return feed.frame(now);
+      probes.push(now);
+      before.push(refreshMs);
+    };
+    feed.connect(sink);
+    // 60 Hz for 10 s: clear, no probe.
+    let t = 0;
+    for (; t < 10_000; t += FRAME_MS) callback(t);
+    expect([feed.refreshMs, probes.length]).toEqual([expect.closeTo(FRAME_MS, 6), 0]);
+    // A 30 fps throttle starts: within a second without a refresh shown it is unknown again,
+    // long before the estimate of the callbacks moves, and the probe follows.
+    const throttleFrom = t;
+    while (probes.length === 0 && t < throttleFrom + 10_000) {
+      t += 2 * FRAME_MS;
+      callback(t);
+    }
+    expect(before).toEqual([Number.NaN]);
+    expect(probes[0]! - throttleFrom).toBeGreaterThan(1000);
+    expect(probes[0]! - throttleFrom).toBeLessThan(1100);
+    // Its gap is the cadence: a throttle, probed again ever less often.
+    t += 2 * FRAME_MS;
+    callback(t);
+    expect(feed.refreshMs).toBeCloseTo(2 * FRAME_MS, 6);
+    while (t < throttleFrom + 30_000) {
+      t += 2 * FRAME_MS;
+      callback(t);
+    }
+    expect(feed.refreshMs).toBeCloseTo(2 * FRAME_MS, 6);
+    expect(probes.length).toBe(3);
+    expect(sink.restarts).toBe(0);
+    // The throttle ends: the refresh shows again, and the sink starts over.
+    for (const end = t + 1000; t < end; ) callback((t += FRAME_MS));
+    expect(feed.refreshMs).toBeCloseTo(FRAME_MS, 6);
+    expect(sink.restarts).toBe(1);
+  });
+
+  it('starts each run on a new estimate: a display of another refresh is not judged by the last', () => {
+    const gl = { getExtension: () => null } as unknown as WebGLRenderingContext;
+    const feed = new FrameTimeFeed(new GpuTimer(gl, { windowSize: 4, queryPool: 4 }), { starvedFrames: 6 });
+    feed.connect(recorder());
+    let t = 0;
+    for (; t < 5000; t += 1000 / 144) feed.tick(t);
+    expect(feed.refreshMs).toBeCloseTo(1000 / 144, 6);
+    // The window moved to a 50 Hz display while the page was hidden: the loop restarts.
+    feed.restart();
+    for (const end = t + 1000; t < end; t += 20) feed.tick(t);
+    expect(feed.refreshMs).toBeCloseTo(20, 6);
   });
 
   it('never probes on GPU samples, whatever their cadence', () => {
@@ -550,6 +622,11 @@ describe('RefreshEstimator', () => {
     paused.tick(60_000);
     paused.tick(60_000 + 1000 / 60);
     expect(paused.periodMs).toBeCloseTo(1000 / 60, 6);
+    // Reset: no values at all.
+    paused.reset();
+    paused.tick(70_000);
+    paused.tick(70_000 + 1000 / 60);
+    expect(paused.periodMs).toBeNaN();
   });
 });
 
@@ -570,9 +647,16 @@ describe('the frame-interval fallback on real display pacing', () => {
    * hands the feed its interval and keeps the main thread busy `work(i)` ms, so the next
    * callback is the first refresh after that. A decided switch is put in force before the next
    * callback (a task of its own), starting a new run of the feed, as Engine.setQuality does.
-   * Returns the switches and the callbacks probed.
+   * From `throttle.from` to `throttle.to` (ms) the browser throttles the callbacks to every
+   * other refresh (30 fps on a 60 Hz panel). Returns the switches and the callbacks probed.
    */
-  function ride(hz: number, start: QualityPreset, work: (frame: number) => number, seconds: number) {
+  function ride(
+    hz: number,
+    start: QualityPreset,
+    work: (frame: number) => number,
+    seconds: number,
+    throttle: { from: number; to: number } = { from: Number.POSITIVE_INFINITY, to: Number.POSITIVE_INFINITY },
+  ) {
     const period = 1000 / hz;
     const clock = new FrameClock({ fpsCap: FPS_CAP, maxDt: MAX_DT_S, earlyToleranceMs: FRAME_EARLY_TOLERANCE_MS, resyncMs: FRAME_RESYNC_MS });
     const noQueries = { getExtension: () => null } as unknown as WebGLRenderingContext;
@@ -596,7 +680,12 @@ describe('the frame-interval fallback on real display pacing', () => {
     });
     const noise = jitter(hz);
     let frame = 0;
-    for (let refresh = 0; refresh * period < seconds * 1000; ) {
+    /** The first refresh from `refresh` on that gets a callback. */
+    const next = (refresh: number) => {
+      const at = refresh * period;
+      return at >= throttle.from && at < throttle.to ? Math.ceil(refresh / 2) * 2 : refresh;
+    };
+    for (let refresh = 0; refresh * period < seconds * 1000; refresh = next(refresh)) {
       if (commit) {
         feed.restart();
         policy.commit();
@@ -643,6 +732,17 @@ describe('the frame-interval fallback on real display pacing', () => {
       expect(probes[0]).toBeGreaterThanOrEqual(AUTO_QUALITY_WARMUP_MS - 1);
       for (let i = 1; i < probes.length; i++) expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(8000);
     }
+  });
+
+  it('never steps down under a 30 fps throttle that starts midway (Low Power Mode on unplug), nor when it ends', () => {
+    // 60 Hz idle, then throttled from 20 s: the run's estimate is 16.7 ms, but the refresh
+    // stops showing, so the probe comes before any step down and finds the throttle.
+    const midway = ride(60, 'ultra', () => 2, 60, { from: 20_000, to: Number.POSITIVE_INFINITY });
+    expect(midway.switches).toEqual([]);
+    expect(midway.probes[0]).toBeGreaterThan(20_000);
+    expect(midway.probes[0]).toBeLessThan(21_200);
+    // Throttled from 20 s to 40 s, then 60 Hz again: its intervals do not judge the display's.
+    expect(ride(60, 'ultra', () => 2, 60, { from: 20_000, to: 40_000 }).switches).toEqual([]);
   });
 
   it('steps down where frames genuinely run late, on a 144 Hz panel and a 60 Hz one', () => {

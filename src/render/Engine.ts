@@ -431,6 +431,11 @@ export class Engine {
 
   // Bound once, so the loop allocates nothing per frame.
   private readonly frame = (now: number): void => {
+    this.onFrame(now);
+  };
+
+  /** One rAF callback of the loop, at `now` (its timestamp). */
+  private onFrame(now: number): void {
     this.rafId = requestAnimationFrame(this.frame);
     // Every callback, skipped or drawn: the display's refresh period for auto quality.
     this.feed?.tick(now);
@@ -442,7 +447,7 @@ export class Engine {
     // Before the draw: GPU samples read back during it are stamped with this frame's time.
     this.feed?.frame(now);
     this.draw(dt);
-  };
+  }
 
   private readonly onResize = (): void => {
     this.resize();

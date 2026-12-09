@@ -162,6 +162,14 @@ export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
 export const AUTO_QUALITY_PROBE_INTERVAL_MS = 4000;
 export const AUTO_QUALITY_PROBE_MAX_INTERVAL_MS = 64_000;
 /**
+ * How long (ms) the callbacks may go without a value under AUTO_QUALITY_THROTTLE_MS (an
+ * interval or a difference: the refresh showing) before the refresh counts as ambiguous again,
+ * however low the run's estimate: a throttle that starts mid-run (Low Power Mode on unplug)
+ * and a steady overload both hide it. Shorter than AUTO_QUALITY_OVERLOAD_MS, so no step down
+ * comes before the probe.
+ */
+export const AUTO_QUALITY_REFRESH_STALE_MS = 1000;
+/**
  * Drawn frames without a GPU timer-query result after which auto's timer queries count as
  * starved for the run, and it reads the frame interval instead (render/gpuTimer.ts,
  * FrameTimeFeed). Real GPUs return results one to three frames late; SwiftShader's starve.

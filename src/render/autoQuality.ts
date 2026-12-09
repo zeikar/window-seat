@@ -32,10 +32,11 @@ import type { QualityPreset } from './quality';
 //     slots) against the slot the display allows, max(1000 / FPS_CAP, its refresh period),
 //     times AUTO_QUALITY_RAF_SLOW. Not the p90: the fps cap draws unevenly where the refresh
 //     is not a multiple of 60 Hz, but averages its slot. Under a fixed cadence of
-//     AUTO_QUALITY_THROTTLE_MS or more, or with the refresh unknown, the intervals cannot tell
-//     a browser's power-saving throttle from a steady overload, so they do not step down; the
-//     feed probes the display (one callback left undrawn) and, where it finds a faster refresh,
-//     hands that out. A step-down timer already running keeps running meanwhile.
+//     AUTO_QUALITY_THROTTLE_MS or more, or with the refresh unknown (the feed hands out NaN
+//     where it stops showing in the callbacks), the intervals cannot tell a browser's
+//     power-saving throttle from a steady overload, so they do not step down; the feed probes
+//     the display (one callback left undrawn) and, where it finds a faster refresh, hands that
+//     out. A step-down timer already running keeps running meanwhile.
 // - The first AUTO_QUALITY_WARMUP_MS after load, a switch or a restart of the loop are
 //   ignored, while shaders compile.
 // - Step down when the measure stays over budget for AUTO_QUALITY_OVERLOAD_MS.
@@ -197,24 +198,42 @@ export class RefreshEstimator {
     this.quantile = options.quantile ?? AUTO_QUALITY_REFRESH_QUANTILE;
   }
 
-  /** One rAF callback's timestamp (ms). */
-  tick(now: number): void {
+  /**
+   * One rAF callback's timestamp (ms). Returns the smallest value it took in (an interval or
+   * a difference; Infinity for none): a hint of the refresh period from this callback alone.
+   */
+  tick(now: number): number {
+    let smallest = Number.POSITIVE_INFINITY;
     if (!Number.isNaN(this.last)) {
       const interval = now - this.last;
-      if (interval >= this.floorMs) this.push(interval);
+      if (interval >= this.floorMs) {
+        this.push(interval);
+        smallest = interval;
+      }
       if (!Number.isNaN(this.lastInterval)) {
         const step = Math.abs(interval - this.lastInterval);
-        if (step >= this.floorMs) this.push(step);
+        if (step >= this.floorMs) {
+          this.push(step);
+          if (step < smallest) smallest = step;
+        }
       }
       this.lastInterval = interval;
     }
     this.last = now;
+    return smallest;
   }
 
   /** The callbacks stopped (pause, a hidden page): the next interval would span the stop. */
   gap(): void {
     this.last = Number.NaN;
     this.lastInterval = Number.NaN;
+  }
+
+  /** Forget every value: a new estimate from the next callbacks on. */
+  reset(): void {
+    this.gap();
+    this.index = 0;
+    this.count = 0;
   }
 
   /** The refresh period (ms), or NaN with too few callbacks yet. Allocates nothing. */

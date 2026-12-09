@@ -13,7 +13,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CRUISE_SPEED, DPR_CAP } from '../config';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
@@ -142,6 +142,38 @@ describe('Engine', () => {
     for (const now of [2000, 2016]) frame(now);
     expect(got).toEqual([16, 34, 16]);
     expect(engine.gpuTimer?.stats().samples).toBe(1);
+  });
+
+  it("leaves a callback undrawn for auto quality's probe, but never while frozen", () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    // A feed that would probe every callback, and a clock that draws every one.
+    const feed = { tick: vi.fn(), probe: vi.fn(() => true), frame: vi.fn() };
+    const engine = {
+      isFrozen: true,
+      rafId: 0,
+      feed,
+      frame: () => undefined,
+      clock: { tick: vi.fn(() => 0.016) },
+      draw: vi.fn(),
+    };
+    const onFrame = (Engine.prototype as unknown as { onFrame(now: number): void }).onFrame;
+    for (let i = 0; i < 5; i++) onFrame.call(engine, i * 16);
+    // Frozen: every callback draws, and the probe is never asked.
+    expect(engine.draw).toHaveBeenCalledTimes(5);
+    expect(engine.clock.tick).toHaveBeenCalledTimes(5);
+    expect(feed.frame).toHaveBeenCalledTimes(5);
+    expect(feed.probe).not.toHaveBeenCalled();
+    expect(feed.tick).toHaveBeenCalledTimes(5);
+    // Running: the probed callback is neither drawn nor seen by the clock.
+    engine.isFrozen = false;
+    onFrame.call(engine, 100);
+    expect(feed.probe).toHaveBeenCalledWith(100);
+    expect(engine.draw).toHaveBeenCalledTimes(5);
+    expect(engine.clock.tick).toHaveBeenCalledTimes(5);
+    expect(feed.frame).toHaveBeenCalledTimes(5);
   });
 
   it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {
