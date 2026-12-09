@@ -28,9 +28,9 @@ import {
 } from '../../config';
 import { sunDirection, type Look } from '../toon';
 
-// The sun (#55; PLAN §6, "The sun" and "Quality presets and budgets"): its direction, which
-// every surface shades by (the look's `uSunDir`), and its cast shadows, as cascades of three.js
-// DirectionalLights with `castShadow`. Cascade 0 covers the carriage and the near band (view
+// The sun's cast shadows (#55; PLAN §6, "The sun" and "Quality presets and budgets"), as
+// cascades of three.js DirectionalLights with `castShadow`, following the sun's direction (the
+// look's `uSunDir`, which the physical sky owns and moves: Atmosphere.setSun, #52). Cascade 0 covers the carriage and the near band (view
 // depth up to SUN_SHADOW_SPLIT_M), cascade 1 the middle band out to the preset's reach; Medium
 // has one map to its reach, Low none.
 //
@@ -178,8 +178,17 @@ export interface CascadeState {
 export type ShadowRenderer = Pick<WebGLRenderer, 'shadowMap' | 'initRenderTarget'>;
 
 /**
- * The sun: its direction (the look's `uSunDir`) and its shadow cascades. Add {@link Sun.object}
- * to the scene; the engine puts a preset in force (`setQuality`), fits the cascades to the camera
+ * Where the sun comes from: the physical sky (render/atmosphere/luts.ts, Atmosphere), the sun's
+ * one owner, which writes the look's `uSunDir` and tells its listeners of every move.
+ */
+export interface SunSource {
+  onSunChange(listener: (sun: { readonly azimuthDeg: number; readonly elevationDeg: number }) => void): () => void;
+}
+
+/**
+ * The sun's shadow cascades, following the sun's direction (never writing it: the look's
+ * `uSunDir` is the Atmosphere's, which {@link follow} subscribes to). Add {@link Sun.object} to
+ * the scene; the engine puts a preset in force (`setQuality`), fits the cascades to the camera
  * (`fit`) and locks them to the distance every frame (`update`).
  */
 export class Sun {
@@ -197,6 +206,9 @@ export class Sun {
   private readonly states: (CascadeState | null)[] = Array.from({ length: MAX_CASCADES }, () => null);
   private readonly trainBodies: Object3D[] = [];
   private distance = 0;
+  /** The direction towards the sun the cascades are fitted for (a copy: `uSunDir` is not ours). */
+  private readonly direction = new Vector3();
+  private unfollow: (() => void) | null = null;
 
   constructor(look: Look) {
     this.look = look;
@@ -237,14 +249,25 @@ export class Sun {
   }
 
   /**
-   * Move the sun: azimuth and elevation in degrees, as the palette's `sunAzimuthDeg` and
-   * `sunElevationDeg`. Every surface's light follows (the look's `uSunDir`), the cascades are
-   * refitted, and the train body casts only where its shadow can be seen (below).
+   * Follow the sun's owner: the cascades take its direction now and at every move after (until
+   * {@link dispose}). The one way the sun moves the shadows in the app.
+   */
+  follow(source: SunSource): void {
+    this.unfollow?.();
+    this.unfollow = source.onSunChange((sun) => this.setDirection(sun.azimuthDeg, sun.elevationDeg));
+  }
+
+  /**
+   * Fit the cascades for a sun at this azimuth and elevation (degrees, as the palette's
+   * `sunAzimuthDeg` and `sunElevationDeg`): the shadow cameras turn to it, the cascades are
+   * refitted, and the train body casts only where its shadow can be seen (below). It only
+   * follows the sun, the look's `uSunDir` is left alone: the Atmosphere moves the sun and calls
+   * this ({@link follow}). Refitting allocates, so a move costs a little garbage, never a frame.
    */
   setDirection(azimuthDeg: number, elevationDeg: number): void {
     this.azimuth = azimuthDeg;
     this.elevation = elevationDeg;
-    const sun = sunDirection({ sunAzimuthDeg: azimuthDeg, sunElevationDeg: elevationDeg }, this.look.uniforms.uSunDir.value);
+    const sun = sunDirection({ sunAzimuthDeg: azimuthDeg, sunElevationDeg: elevationDeg }, this.direction);
     lightBasis(sun, this.basis);
     for (const light of this.lights) light.shadow.camera.up.copy(this.basis.v);
     this.updateTrainBodies();
@@ -333,6 +356,8 @@ export class Sun {
   }
 
   dispose(): void {
+    this.unfollow?.();
+    this.unfollow = null;
     for (const light of this.lights) {
       disposeMap(light);
       light.dispose();

@@ -223,8 +223,11 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
   await expect(page.locator('#settings-menu')).toBeHidden();
   // Back on Low: the HDR targets, their textures and the final pass's geometry are gone. The
   // programs of the HDR path stay cached, so only a second round trip must leave them as they are.
+  // So does one texture: the baked dither, which the final pass uploads at its first frame and
+  // Low's sky dome no longer samples (#52 computes its dither), shared and kept, not made by the
+  // switch.
   const back = await counts();
-  expect({ ...back, programs: 0 }).toEqual({ ...start, programs: 0 });
+  expect({ ...back, programs: 0 }).toEqual({ ...start, programs: 0, textures: start.textures + 1 });
   for (let i = 0; i < 5; i++) await pressQ();
   expect(await counts()).toEqual(back);
   expect(errors).toEqual([]);

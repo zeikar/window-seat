@@ -208,17 +208,22 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * the next pass that draws more there raises it), High 1.6× → 1.85× (242; PLAN §6 changed with it)
  * and Ultra 1.75× → 2× (no less room than High). Triangles: each preset keeps its earlier room
  * for its other features and adds the shadow pass's worst share of the baseline, rounded up:
- * Medium 1.5 + 0.8, High 2 + 1.55, Ultra 2.5 + 1.55. Programs (35 on Medium and High, from
- * main's 21: the receivers' shadowed variants, two depth programs and the tunnel hill's depth
- * program, and a second variant of each carriage material, which also draws into the glass
- * reflection's lightless bake: three keys every program by the scene's light count), textures
- * (2 more: the maps) and render targets stay within their earlier factors.
+ * Medium 1.5 + 0.8, High 2 + 1.55, Ultra 2.5 + 1.55. Programs (14 more on Medium and High, 38
+ * with the physical sky's: the receivers' shadowed variants, two depth programs and the tunnel
+ * hill's depth program, and a second variant of each carriage material, which also draws into
+ * the glass reflection's lightless bake: three keys every program by the scene's light count),
+ * textures (2 more: the maps) and render targets stay within their earlier factors. Low's
+ * counts are unchanged, its 30 programs (all its budget) among them.
  *
  * Raises foreseen now:
  * - calls: a GTAO normal pre-pass, if it has one, redraws the scene again; the planar
  *   reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
- *   normal and ORM maps;
+ *   normal and ORM maps; the physical sky (#52) keeps its three tables live (transmittance,
+ *   multiple scattering, sky view), so Low has 16 of its 17 at the paddies;
+ * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
+ *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
+ *   (25 × 1.2), and the next program on Low raises its factor;
  * - triangles: Medium's against grass out to 50 m;
  * - render targets: GTAO (the AO and its blur) and bloom (a mip chain) usually take more than
  *   one target each.

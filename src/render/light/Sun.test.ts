@@ -18,6 +18,7 @@ import {
   TUNNEL_HILL_VARIATION,
 } from '../../config';
 import { GOLDEN_HOUR } from '../../palette';
+import { Atmosphere } from '../atmosphere/luts';
 import { getBakedTextures } from '../bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from '../Carriage';
 import { QUALITY_PRESET_NAMES } from '../quality';
@@ -298,17 +299,28 @@ describe('texel locking', () => {
 });
 
 describe('the sun', () => {
-  it('takes its direction from the palette, and setDirection moves the light and the shadows together', () => {
+  it('follows the Atmosphere, the sun’s one owner: a move there turns the shadows with the light, and the Sun never writes uSunDir', () => {
     const { look, sun } = setup('high');
+    const atmosphere = new Atmosphere(look);
+    sun.follow(atmosphere);
     expect([sun.azimuthDeg, sun.elevationDeg]).toEqual([GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg]);
     const dir = (): Vector3 => sun.lights[0]!.position.clone().sub(sun.lights[0]!.target.position).normalize();
     expect(dir().distanceTo(look.uniforms.uSunDir.value)).toBeLessThan(1e-12);
     const before = sun.cascades[1]!.box;
-    sun.setDirection(60, 40);
+    atmosphere.setSun(60, 40);
+    expect([sun.azimuthDeg, sun.elevationDeg]).toEqual([60, 40]);
     expect(look.uniforms.uSunDir.value.y).toBeCloseTo(Math.sin(40 * DEG), 12);
     expect(dir().distanceTo(look.uniforms.uSunDir.value)).toBeLessThan(1e-12);
     // A higher sun's casters reach less far towards it: a shallower box.
     expect(sun.cascades[1]!.box.maxS - sun.cascades[1]!.box.minS).toBeLessThan(before.maxS - before.minS);
+    // The Sun fits its cascades to a direction; it never moves the look's.
+    const owned = look.uniforms.uSunDir.value.clone();
+    sun.setDirection(100, 20);
+    expect(look.uniforms.uSunDir.value.equals(owned)).toBe(true);
+    // Disposed, it stops following.
+    sun.dispose();
+    atmosphere.setSun(30, 15);
+    expect([sun.azimuthDeg, sun.elevationDeg]).toEqual([100, 20]);
   });
 
   it('allocates each cascade’s map at the preset’s size at the switch, and frees them on Low', () => {
