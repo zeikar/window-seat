@@ -126,10 +126,12 @@ export class Engine {
   private readonly measure: boolean;
   private readonly sun: Sun | null;
   /**
-   * Whether a frame has drawn the sun's shadow pass: from then on its depth programs exist
-   * (three's shadow map keeps its depth materials), so a switch to shadows draws no extra frame.
+   * The cascade counts whose shadow pass a frame has drawn (bit n for n cascades). The pass's
+   * depth programs are keyed by the scene's lights (three keys every program by the light and
+   * shadow counts), so each count compiles its own once; three keeps them, so a switch to a
+   * count already drawn needs no extra frame.
    */
-  private shadowPassDrawn = false;
+  private shadowPassesDrawn = 0;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -198,8 +200,9 @@ export class Engine {
    * scale), its HDR target's MSAA samples and its sun shadows. Targets the preset no longer
    * uses (the HDR chain, shadow maps) are disposed and new ones made, sized and allocated here,
    * and every program the new preset draws with is compiled here, so nothing is made at the
-   * next frame: at the first switch to shadows, one frame is drawn here as well, which compiles
-   * the shadow pass's depth programs (three keeps them, so later switches need none). Call it
+   * next frame: at the first switch to each number of shadow cascades, one frame is drawn here as
+   * well, which compiles the shadow pass's depth programs for it (three keeps them, so a later
+   * switch to that number needs none). Call it
    * from input, never from the frame callback. A paused or hidden view shows the change at once.
    */
   setQuality(preset: QualityPreset): void {
@@ -213,7 +216,12 @@ export class Engine {
     // another chance where they starved).
     this.feed?.restart();
     if (this.started && this.rafId === 0) this.redraw();
-    else if (this.sun && PRESETS[preset].shadows.cascades > 0 && !this.shadowPassDrawn) this.renderFrame();
+    else if (this.sun && this.shadowPassNew(PRESETS[preset].shadows.cascades)) this.renderFrame();
+  }
+
+  /** Whether a shadow pass of this many cascades has yet to be drawn (and compiled). */
+  private shadowPassNew(cascades: number): boolean {
+    return cascades > 0 && (this.shadowPassesDrawn & (1 << cascades)) === 0;
   }
 
   /** Start the frame loop. The clock runs only while visible and not paused. */
@@ -322,7 +330,7 @@ export class Engine {
     this.renderer.info.reset();
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.camera);
-    if (this.sun && !this.shadowPassDrawn && this.renderer.shadowMap.enabled) this.shadowPassDrawn = true;
+    if (this.sun && this.renderer.shadowMap.enabled) this.shadowPassesDrawn |= 1 << this.sun.shadows.cascades;
   }
 
   /**

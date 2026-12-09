@@ -430,21 +430,24 @@ describe('Engine quality presets', () => {
     }
   });
 
-  it('with the sun, draws a frame at the switch only until the shadow pass has been drawn once (its depth programs then exist)', () => {
+  it('with the sun, draws a frame at the switch only for a number of cascades whose shadow pass has not been drawn (its depth programs)', () => {
     viewport(1);
     const { engine } = qualityEngine('low', { sun: true });
     const draw = vi.spyOn(engine, 'renderFrame');
-    engine.setQuality('medium');
-    // The first switch to shadows draws one frame, which compiles the depth programs.
-    expect(draw).toHaveBeenCalledTimes(1);
-    for (const name of ['low', 'high', 'ultra', 'low', 'medium'] as const) engine.setQuality(name);
-    expect(draw).toHaveBeenCalledTimes(1);
-    // Started at a shadowed preset, its first frame has drawn the pass already.
+    const drawsAt = (name: QualityPreset): number => {
+      const before = draw.mock.calls.length;
+      engine.setQuality(name);
+      return draw.mock.calls.length - before;
+    };
+    // One cascade (Medium) compiles its depth programs, then two (High); Ultra's two are High's.
+    expect(['medium', 'low', 'high', 'ultra', 'low', 'medium', 'high'].map((n) => drawsAt(n as QualityPreset))).toEqual([1, 0, 1, 0, 0, 0, 0]);
+    // Started at High, its first frame has drawn two cascades' pass, not one's.
     const shadowed = qualityEngine('high', { sun: true }).engine;
     const again = vi.spyOn(shadowed, 'renderFrame');
-    shadowed.setQuality('low');
-    shadowed.setQuality('medium');
+    shadowed.setQuality('ultra');
     expect(again).not.toHaveBeenCalled();
+    shadowed.setQuality('medium');
+    expect(again).toHaveBeenCalledTimes(1);
   });
 
   it('compiles at the switch, for the new path, after the path change is announced', () => {
