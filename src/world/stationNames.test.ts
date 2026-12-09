@@ -47,6 +47,14 @@ describe('stationName', () => {
     }
   });
 
+  it('pins golden names for seed 1', () => {
+    expect(stationName(1, 5)).toEqual({ kanji: '藤尾', kana: 'ふじお', romaji: 'Fujio' });
+    // Voiced after the prefix: 田 た → だ.
+    expect(stationName(1, 1)).toEqual({ kanji: '春田', kana: 'はるだ', romaji: 'Haruda' });
+    // An unvoiced pair: 藤島 stays ふじしま.
+    expect(stationName(1, 8)).toEqual({ kanji: '藤島', kana: 'ふじしま', romaji: 'Fujishima' });
+  });
+
   it('gives consecutive stations different names', () => {
     for (const seed of SEEDS) {
       let previous = stationName(seed, -1).kanji;
@@ -115,7 +123,7 @@ describe('real places', () => {
     expect(isRealPlace('新宿')).toBe(true);
     expect(isRealPlace('北海道')).toBe(true);
     // Real places the parts can spell with their real reading.
-    for (const kanji of ['松江', '大森', '青山', '月島', '鶴橋', '霧島', '北浜', '東山', '鶴岡', '長谷', '鶴ヶ島']) {
+    for (const kanji of ['松江', '大森', '青山', '月島', '鶴橋', '霧島', '北浜', '東山', '鶴岡', '長谷', '鶴ヶ島', '稲沢', '大川', '高坂']) {
       expect(isRealPlace(kanji), kanji).toBe(true);
     }
   });
@@ -207,6 +215,8 @@ describe('hepburn', () => {
       ['鶴', 'ノ', '川', 'つるのかわ', 'Tsurunokawa'],
       ['高', '', '橋', 'たかはし', 'Takahashi'],
       ['大', '', '川', 'おおかわ', 'Ōkawa'],
+      ['西', '', '川', 'にしかわ', 'Nishikawa'],
+      ['藤', '', '田', 'ふじた', 'Fujita'],
       ['北', '', '浜', 'きたはま', 'Kitahama'],
       ['深', '', '谷', 'ふかや', 'Fukaya'],
     ];
