@@ -74,6 +74,10 @@ export const FRAME_EARLY_TOLERANCE_MS = 4;
  */
 export const FRAME_RESYNC_MS = 1;
 
+// Controls (DOM UI)
+/** The controls and the cursor hide after this long (ms) without input. */
+export const UI_HIDE_DELAY_MS = 2500;
+
 // GPU timer (enabled by the `?gpu` URL flag)
 export const GPU_TIMER_FLAG = 'gpu';
 /** Frames in the rolling average / rolling worst window. */
@@ -96,6 +100,15 @@ export const CHUNK_LENGTH = 200;
 export const CRUISE_SPEED = 60 / 3.6;
 /** Exponential easing rate of the speed towards its target (1/s); time constant 1/rate. */
 export const SPEED_EASING_RATE = 0.5;
+/** Target speed limits and the step the speed control (Up / Down, − / +) moves by (m/s). */
+export const SPEED_MIN = 20 / 3.6;
+export const SPEED_MAX = 100 / 3.6;
+export const SPEED_STEP = 10 / 3.6;
+
+/** Under `prefers-reduced-motion: reduce`: starting target speed (m/s), below CRUISE_SPEED. */
+export const REDUCED_MOTION_SPEED = 30 / 3.6;
+/** Under reduced motion: share (0–1) of near poles that are built; the rest are thinned out. */
+export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;

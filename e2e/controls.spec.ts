@@ -1,0 +1,573 @@
+import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
+
+// The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
+// Speeds are in m/s on the debug handle; the label shows km/h.
+
+const KMH = 1 / 3.6;
+
+const collectErrors = (page: Page): string[] => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  return errors;
+};
+
+const ride = (page: Page) =>
+  page.evaluate(() => {
+    const h = window.__windowSeat!;
+    return { distance: h.distance, targetSpeed: h.targetSpeed, paused: h.paused };
+  });
+
+const started = async (page: Page): Promise<void> => {
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(0);
+};
+
+/** The carriage's motion now: body roll, heave and rail-joint nod, and the largest strap swing. */
+const pose = (page: Page) =>
+  page.evaluate(() => {
+    const h = window.__windowSeat!;
+    return { roll: h.roll, heave: h.heave, nod: h.nod, strapSwing: h.strapSwing };
+  });
+
+const swayMagnitude = async (page: Page): Promise<number> => {
+  const p = await pose(page);
+  return Math.abs(p.roll) + Math.abs(p.heave) + Math.abs(p.nod) + Math.abs(p.strapSwing);
+};
+
+/** Near utility poles in front of the eye, and how many of them are on the canvas. */
+const nearPoles = (page: Page) =>
+  page.evaluate(() => {
+    const poles = window.__windowSeat!.nearPoles(2);
+    return { built: poles.length, onCanvas: poles.filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1).length };
+  });
+
+/**
+ * Near poles seen on the canvas along the next `metres` of line, sampled every `step` metres
+ * (each pole is on the canvas for a couple of samples): moves the train on by `metres`.
+ */
+const polesSeenAlong = (page: Page, metres = 400, step = 10) =>
+  page.evaluate(
+    ([metres, step]) => {
+      const h = window.__windowSeat!;
+      let seen = 0;
+      for (let ridden = 0; ridden < metres; ridden += step) {
+        h.fastForward(step, step);
+        seen += h.nearPoles(2).filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1).length;
+      }
+      return seen;
+    },
+    [metres, step] as const,
+  );
+
+const frames = (page: Page) => page.evaluate(() => window.__windowSeat!.frames);
+
+/** Wait until `n` more frames have been drawn. */
+const moreFrames = async (page: Page, n = 2): Promise<void> => {
+  const from = await frames(page);
+  await expect.poll(() => frames(page), RENDER_WAIT).toBeGreaterThanOrEqual(from + n);
+};
+
+test('Space toggles pause: the distance freezes, then advances again', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('./');
+  await started(page);
+  const pauseButton = page.locator('#pause-button');
+  await expect(pauseButton).toHaveAttribute('aria-label', 'Pause');
+
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(true);
+  await expect(pauseButton).toHaveAttribute('aria-label', 'Resume');
+  const frozen = (await ride(page)).distance;
+  const held = await pose(page);
+  const speed = await page.evaluate(() => window.__windowSeat!.speed);
+  await page.waitForTimeout(400);
+  expect((await ride(page)).distance).toBe(frozen);
+  // The whole view holds: the carriage's sway, the knock's nod and the straps stop with it.
+  expect(await pose(page)).toEqual(held);
+  expect(await page.evaluate(() => window.__windowSeat!.speed)).toBe(speed);
+
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(false);
+  await expect(pauseButton).toHaveAttribute('aria-label', 'Pause');
+  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(frozen);
+  await expect.poll(() => pose(page), RENDER_WAIT).not.toEqual(held);
+  expect(errors).toEqual([]);
+});
+
+test('the pause button toggles once, and Space on the focused button toggles once more', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('./');
+  await started(page);
+  await page.locator('#pause-button').click();
+  expect((await ride(page)).paused).toBe(true);
+  // The clicked button keeps focus; Space must not also press it.
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(false);
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('Up / Down and the speed buttons change the target speed within the limits', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('./');
+  await started(page);
+  const label = page.locator('#speed-value');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(60 * KMH, 6);
+  await expect(label).toHaveText('60 km/h');
+
+  await page.keyboard.press('ArrowUp');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(70 * KMH, 6);
+  await expect(label).toHaveText('70 km/h');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(50 * KMH, 6);
+  await page.locator('#faster-button').click();
+  expect((await ride(page)).targetSpeed).toBeCloseTo(60 * KMH, 6);
+  await page.locator('#slower-button').click();
+  expect((await ride(page)).targetSpeed).toBeCloseTo(50 * KMH, 6);
+
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowUp');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(100 * KMH, 6);
+  await expect(label).toHaveText('100 km/h');
+  await expect(page.locator('#faster-button')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#slower-button')).toHaveAttribute('aria-disabled', 'false');
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(20 * KMH, 6);
+  await expect(page.locator('#slower-button')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#faster-button')).toHaveAttribute('aria-disabled', 'false');
+  // A press at the limit does nothing (forced: Playwright waits for aria-disabled to clear).
+  await page.locator('#slower-button').click({ force: true });
+  expect((await ride(page)).targetSpeed).toBeCloseTo(20 * KMH, 6);
+  expect(errors).toEqual([]);
+});
+
+test('the speed controls drive the train: it speeds up to a higher target and slows to a lower one', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('./');
+  await started(page);
+  const speed = () => page.evaluate(() => window.__windowSeat!.speed);
+  expect(await speed()).toBeCloseTo(60 * KMH, 1);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
+  // The speed eases towards the new target, so the distance gains faster.
+  await expect.poll(speed, RENDER_WAIT).toBeGreaterThan(80 * KMH);
+  const fast = await speed();
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+  await expect.poll(speed, RENDER_WAIT).toBeLessThan(40 * KMH);
+  expect(await speed()).toBeLessThan(fast);
+  // Still riding at the lowest target.
+  const at = (await ride(page)).distance;
+  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(at);
+  expect(errors).toEqual([]);
+});
+
+test.describe('fullscreen', () => {
+  test('F and the button call requestFullscreen / exitFullscreen', async ({ page }) => {
+    const errors = collectErrors(page);
+    // Record the calls and fake the fullscreen state, so headless Chromium needs no real window.
+    await page.addInitScript(() => {
+      const calls: string[] = [];
+      let element: Element | null = null;
+      (window as unknown as { __fullscreenCalls: string[] }).__fullscreenCalls = calls;
+      Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => element });
+      Element.prototype.requestFullscreen = function (this: Element) {
+        calls.push('request');
+        element = this;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      };
+      Document.prototype.exitFullscreen = function () {
+        calls.push('exit');
+        element = null;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      };
+    });
+    await page.goto('./');
+    await started(page);
+    const calls = () => page.evaluate(() => (window as unknown as { __fullscreenCalls: string[] }).__fullscreenCalls);
+    const button = page.locator('#fullscreen-button');
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAttribute('aria-label', 'Fullscreen');
+
+    await page.keyboard.press('f');
+    expect(await calls()).toEqual(['request']);
+    await expect(button).toHaveAttribute('aria-label', 'Exit fullscreen');
+    await page.keyboard.press('Shift+F');
+    expect(await calls()).toEqual(['request', 'exit']);
+    await button.click();
+    expect(await calls()).toEqual(['request', 'exit', 'request']);
+    await button.click();
+    expect(await calls()).toEqual(['request', 'exit', 'request', 'exit']);
+    // Cmd / Ctrl + F stays the browser's.
+    await page.keyboard.press('Control+f');
+    expect(await calls()).toHaveLength(4);
+    expect(errors).toEqual([]);
+  });
+
+  test('the button is hidden where the Fullscreen API is missing', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.addInitScript(() => {
+      delete (Element.prototype as Partial<Element>).requestFullscreen;
+      delete (Document.prototype as Partial<Document>).exitFullscreen;
+    });
+    await page.goto('./');
+    await started(page);
+    await expect(page.locator('#pause-button')).toBeVisible();
+    await expect(page.locator('#fullscreen-button')).toBeHidden();
+    await page.keyboard.press('f');
+    expect(errors).toEqual([]);
+  });
+});
+
+test('the UI and the cursor hide after 2.5 s without input and return on input', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.clock.install();
+  await page.goto('./');
+  const controls = page.locator('#controls');
+  const canvas = page.locator('#app canvas');
+  const cursor = () => canvas.evaluate((el) => getComputedStyle(el).cursor);
+  await expect(controls).toHaveCount(1);
+  // The installed clock follows real time until paused, and a software-rendered load is slow:
+  // pause it, then start the countdown from a known input.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 500);
+  await page.mouse.move(100, 100);
+  await expect(controls).toBeVisible();
+  expect(await cursor()).not.toBe('none');
+
+  await page.clock.fastForward(2400);
+  await expect(controls).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(controls).toBeHidden();
+  expect(await cursor()).toBe('none');
+
+  await page.mouse.move(200, 200);
+  await expect(controls).toBeVisible();
+  expect(await cursor()).not.toBe('none');
+
+  // Input keeps it up: the countdown runs from the last input.
+  await page.clock.fastForward(2000);
+  await page.mouse.move(220, 210);
+  await page.clock.fastForward(2000);
+  await expect(controls).toBeVisible();
+  await page.clock.fastForward(600);
+  await expect(controls).toBeHidden();
+  expect(await cursor()).toBe('none');
+
+  await page.keyboard.press('Shift');
+  await expect(controls).toBeVisible();
+  expect(await cursor()).not.toBe('none');
+  expect(errors).toEqual([]);
+});
+
+test('the UI stays up while a keyboard user has focus in it or the mouse rests on it', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.clock.install();
+  await page.goto('./');
+  const controls = page.locator('#controls');
+  const pauseButton = page.locator('#pause-button');
+  const html = page.locator('html');
+  // The hide fades out over 300 ms before the bar (and its focus) goes: check the idle class,
+  // and wait out the fade before checking focus.
+  const fade = () => page.waitForTimeout(400);
+  await expect(controls).toHaveCount(1);
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 500);
+
+  // Tab onto the first button: it keeps focus and the bar stays shown past the delay.
+  await page.keyboard.press('Tab');
+  await expect(pauseButton).toBeFocused();
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(pauseButton).toBeFocused();
+  await expect(controls).toBeVisible();
+  // Shortcuts pressed while there keep the hold.
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(true);
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(false);
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(pauseButton).toBeFocused();
+  await expect(controls).toBeVisible();
+
+  // Tab on to Faster and press it with Enter up to the limit and once more: at the limit the
+  // button is only marked aria-disabled, so it keeps focus and the bar stays.
+  const faster = page.locator('#faster-button');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(faster).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Enter');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(100 * KMH, 6);
+  await expect(faster).toHaveAttribute('aria-disabled', 'true');
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(faster).toBeFocused();
+  await expect(controls).toBeVisible();
+
+  // Once focus leaves the bar, it hides after the usual delay.
+  await faster.evaluate((el) => (el as HTMLElement).blur());
+  await page.clock.fastForward(2400);
+  await expect(controls).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(controls).toBeHidden();
+
+  // A mouse resting on the bar holds it too; leaving starts the countdown.
+  const box = await page.locator('#speed-value').boundingBox();
+  if (!box) throw new Error('speed label has no box');
+  // The first move shows the bar; the second lands on it now it can be hit.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(controls).toBeVisible();
+  await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2);
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(controls).toBeVisible();
+  await page.mouse.move(100, 100);
+  await page.clock.fastForward(2400);
+  await expect(controls).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(controls).toBeHidden();
+
+  // A button focused by a mouse click does not hold the bar, and losing that focus as the
+  // bar hides does not bring it back.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(controls).toBeVisible();
+  // (The speed is at its limit here: Slower first, so Faster is enabled when clicked.)
+  await page.locator('#slower-button').click();
+  await page.locator('#faster-button').click();
+  await expect(page.locator('#faster-button')).toBeFocused();
+  await page.mouse.move(100, 100);
+  await page.clock.fastForward(2600);
+  await expect(controls).toBeHidden();
+  await fade();
+  await expect(html).toHaveClass(/ws-idle/);
+  await expect(controls).toBeHidden();
+
+  // Nor does it once a shortcut is pressed: Chrome then shows the clicked button's focus ring.
+  const cursor = () => page.locator('#app canvas').evaluate((el) => getComputedStyle(el).cursor);
+  for (const [id, key] of [
+    ['#pause-button', 'Space'],
+    ['#slower-button', 'ArrowUp'],
+  ] as const) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(controls).toBeVisible();
+    await page.locator(id).click();
+    await page.mouse.move(100, 100);
+    await page.keyboard.press(key);
+    await expect(page.locator(id)).toBeFocused();
+    await page.clock.fastForward(2600);
+    await expect(controls).toBeHidden();
+    expect(await cursor()).toBe('none');
+  }
+  expect((await ride(page)).paused).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test.describe('wake lock', () => {
+  /** Stubs `navigator.wakeLock` and the page visibility, recording requests and releases. */
+  const stubWakeLock = (page: Page, reject = false) =>
+    page.addInitScript((rejectRequests) => {
+      const log: string[] = [];
+      let visibility: DocumentVisibilityState = 'visible';
+      const w = window as unknown as { __wakeLog: string[]; __setVisibility(state: DocumentVisibilityState): void };
+      w.__wakeLog = log;
+      w.__setVisibility = (state) => {
+        visibility = state;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => visibility });
+      Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => visibility !== 'visible' });
+      const wakeLock = {
+        request(type: string) {
+          log.push(`request:${type}`);
+          if (rejectRequests) return Promise.reject(new DOMException('Wake Lock denied', 'NotAllowedError'));
+          const sentinel = Object.assign(new EventTarget(), {
+            type,
+            released: false,
+            release() {
+              log.push('release');
+              sentinel.released = true;
+              return Promise.resolve();
+            },
+          });
+          return Promise.resolve(sentinel);
+        },
+      };
+      Object.defineProperty(Navigator.prototype, 'wakeLock', { configurable: true, get: () => wakeLock });
+    }, reject);
+
+  const wakeLog = (page: Page) => page.evaluate(() => (window as unknown as { __wakeLog: string[] }).__wakeLog);
+  const setVisibility = (page: Page, state: DocumentVisibilityState) =>
+    page.evaluate((s) => (window as unknown as { __setVisibility(s: string): void }).__setVisibility(s), state);
+
+  test('held while riding and visible; released on pause; re-requested on resume and return', async ({ page }) => {
+    const errors = collectErrors(page);
+    await stubWakeLock(page);
+    await page.goto('./');
+    await started(page);
+    await expect.poll(() => wakeLog(page)).toEqual(['request:screen']);
+
+    await page.keyboard.press('Space');
+    await expect.poll(() => wakeLog(page)).toEqual(['request:screen', 'release']);
+    await page.keyboard.press('Space');
+    await expect.poll(() => wakeLog(page)).toEqual(['request:screen', 'release', 'request:screen']);
+
+    await setVisibility(page, 'hidden');
+    await expect.poll(() => wakeLog(page)).toEqual(['request:screen', 'release', 'request:screen', 'release']);
+    await setVisibility(page, 'visible');
+    await expect
+      .poll(() => wakeLog(page))
+      .toEqual(['request:screen', 'release', 'request:screen', 'release', 'request:screen']);
+
+    // Returning to visibility while paused does not take a lock.
+    await page.keyboard.press('Space');
+    await setVisibility(page, 'hidden');
+    await setVisibility(page, 'visible');
+    await page.waitForTimeout(100);
+    expect((await wakeLog(page)).filter((e) => e.startsWith('request'))).toHaveLength(3);
+    expect(errors).toEqual([]);
+  });
+
+  test('a rejected request is logged, not thrown', async ({ page }) => {
+    const errors = collectErrors(page);
+    const warnings: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning') warnings.push(msg.text());
+    });
+    await stubWakeLock(page, true);
+    await page.goto('./');
+    await started(page);
+    await expect.poll(() => warnings.some((w) => w.includes('Wake Lock request failed'))).toBe(true);
+    // The ride carries on, and pausing and resuming still work.
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Space');
+    await expect.poll(() => wakeLog(page)).toEqual(['request:screen', 'request:screen']);
+    expect((await ride(page)).paused).toBe(false);
+    expect(errors).toEqual([]);
+    // Nothing is shown on the page for the failure.
+    await expect(page.getByText(/wake lock/i)).toHaveCount(0);
+  });
+});
+
+test.describe('reduced motion', () => {
+  test('starts slower, without sway, with fewer near poles, and Up still raises the speed', async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('./');
+    await started(page);
+    const state = await page.evaluate(() => {
+      const h = window.__windowSeat!;
+      return { targetSpeed: h.targetSpeed, motion: h.motion, sway: h.sway };
+    });
+    expect(state.targetSpeed).toBeLessThan(60 * KMH);
+    expect(state.motion.reduced).toBe(true);
+    expect(state.motion.sway).toBe(0);
+    expect(state.sway).toBe(0);
+    expect(state.motion.nearDensity).toBeLessThan(1);
+    await expect(page.locator('#speed-value')).toHaveText(`${Math.round(state.targetSpeed * 3.6)} km/h`);
+    // Sway amplitude 0: the body, the knock's nod and the straps all hold still while riding.
+    await moreFrames(page, 3);
+    expect(await swayMagnitude(page)).toBe(0);
+
+    await page.keyboard.press('ArrowUp');
+    expect((await ride(page)).targetSpeed).toBeGreaterThan(state.targetSpeed);
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowUp');
+    expect((await ride(page)).targetSpeed).toBeCloseTo(100 * KMH, 6);
+    expect(errors).toEqual([]);
+  });
+
+  test('without the preference, the ride starts at cruise speed with sway and every near pole', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('./');
+    await started(page);
+    const state = await page.evaluate(() => {
+      const h = window.__windowSeat!;
+      return { targetSpeed: h.targetSpeed, motion: h.motion };
+    });
+    expect(state.targetSpeed).toBeCloseTo(60 * KMH, 6);
+    expect(state.motion).toEqual({ reduced: false, sway: 1, nearDensity: 1 });
+    await expect.poll(() => swayMagnitude(page), RENDER_WAIT).toBeGreaterThan(0);
+  });
+
+  test('the same view has fewer near poles under reduced motion', async ({ page }) => {
+    // Frozen at one place on one line, so both loads see exactly the same stretch.
+    const url = './?seed=7&freeze=1000';
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(url);
+    await started(page);
+    const full = { built: (await nearPoles(page)).built, seen: await polesSeenAlong(page) };
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(url);
+    await started(page);
+    const reduced = { built: (await nearPoles(page)).built, seen: await polesSeenAlong(page) };
+    const detail = JSON.stringify({ full, reduced });
+    // About half as many: thinned by the pole's index along the line, not at random.
+    expect(reduced.seen, detail).toBeLessThan(full.seen * 0.75);
+    expect(reduced.seen, detail).toBeGreaterThan(0);
+    expect(reduced.built, detail).toBeLessThan(full.built);
+  });
+
+  test('turning the preference on mid-ride stops the sway and thins the poles, and off brings them back', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    const url = './?seed=7&freeze=1000';
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(url);
+    await started(page);
+    const full = await nearPoles(page);
+    const motion = () => page.evaluate(() => window.__windowSeat!.motion);
+    expect(await swayMagnitude(page)).toBeGreaterThan(0);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(motion, RENDER_WAIT).toEqual({ reduced: true, sway: 0, nearDensity: 0.5 });
+    await moreFrames(page);
+    expect(await swayMagnitude(page)).toBe(0);
+    // The near chunks already built are rebuilt with fewer poles.
+    const thinned = await nearPoles(page);
+    expect(thinned.built, JSON.stringify({ full, thinned })).toBeLessThan(full.built);
+    // The speed is the rider's once riding: a live change leaves it alone.
+    expect((await ride(page)).targetSpeed).toBeCloseTo(60 * KMH, 6);
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(motion, RENDER_WAIT).toEqual({ reduced: false, sway: 1, nearDensity: 1 });
+    await moreFrames(page);
+    expect(await swayMagnitude(page)).toBeGreaterThan(0);
+    expect(await nearPoles(page)).toEqual(full);
+    expect(errors).toEqual([]);
+  });
+
+  test('a preference change while paused shows at once', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('./?seed=7');
+    await started(page);
+    await page.keyboard.press('Space');
+    expect((await ride(page)).paused).toBe(true);
+    const full = await nearPoles(page);
+    expect(await swayMagnitude(page)).toBeGreaterThan(0);
+    const before = await frames(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(() => frames(page), RENDER_WAIT).toBe(before + 1);
+    expect(await swayMagnitude(page)).toBe(0);
+    expect((await nearPoles(page)).built).toBeLessThan(full.built);
+    expect((await ride(page)).paused).toBe(true);
+  });
+});
+
+test('screenshot with the controls shown', async ({ page }, testInfo) => {
+  await page.goto('./');
+  await started(page);
+  await page.mouse.move(640, 360);
+  await expect(page.locator('#controls')).toBeVisible();
+  await page.locator('#faster-button').hover();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: testInfo.outputPath('controls.png') });
+});

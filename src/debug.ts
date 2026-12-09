@@ -63,6 +63,11 @@ export interface DebugHandle {
    */
   readonly horizonY: number;
   /**
+   * Motion preferences in force: whether reduced motion is asked for, the sway amount and the
+   * share of utility poles built.
+   */
+  readonly motion: { readonly reduced: boolean; readonly sway: number; readonly nearDensity: number };
+  /**
    * Draw a frame now and read back the pixel at a fraction of the canvas width and height
    * (from the top left), as sRGB bytes `[r, g, b, a]`.
    */
@@ -123,6 +128,7 @@ export function installDebugHandle(
   look: Look,
   textures: BakedTextures,
   world: World,
+  reducedMotion: () => boolean = () => false,
 ): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
@@ -188,6 +194,9 @@ export function installDebugHandle(
       const eye = camera.getWorldPosition(new Vector3());
       const p = eye.add(new Vector3(0, 0, -1000)).project(camera);
       return (1 - p.y) / 2;
+    },
+    get motion() {
+      return { reduced: reducedMotion(), sway: engine.sway, nearDensity: world.poleDensity };
     },
     probeToon() {
       return probeToon(engine, look, textures);

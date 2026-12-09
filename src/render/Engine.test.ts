@@ -63,4 +63,21 @@ describe('Engine', () => {
     expect(seen[seen.length - 1]).toBe(0.016);
     expect(ride.distance).toBeGreaterThan(held);
   });
+
+  it('redraws without advancing time only while started and stopped', () => {
+    const drawn: number[] = [];
+    const engine = { started: false, rafId: 0, draw: (dt: number) => drawn.push(dt) };
+    const redraw = Engine.prototype.redraw;
+    // Not started yet: nothing to show.
+    redraw.call(engine);
+    expect(drawn).toEqual([]);
+    // Paused or hidden: one frame with dt = 0.
+    engine.started = true;
+    redraw.call(engine);
+    expect(drawn).toEqual([0]);
+    // Running: the next frame shows it.
+    engine.rafId = 7;
+    redraw.call(engine);
+    expect(drawn).toEqual([0]);
+  });
 });
