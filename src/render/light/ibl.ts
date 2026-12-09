@@ -544,8 +544,8 @@ class GpuSkyLight {
     this.shPass = new ShaderMaterial({
       name: 'sky-light-sh',
       uniforms: {
-        uSource: { value: null },
-        uSourceLod: { value: 0 },
+        uSource: { value: this.capture.texture },
+        uSourceLod: { value: shSourceLod(size) },
         uGrid: { value: IBL_SH_GRID },
         uChroma: { value: 1 },
       },
@@ -557,7 +557,7 @@ class GpuSkyLight {
     });
     this.quad.material = this.shPass;
     this.quad.frustumCulled = false;
-    this.allocate(size);
+    this.sh = shTarget();
   }
 
   /** The capture cube's face size (px), 0 with no targets. */

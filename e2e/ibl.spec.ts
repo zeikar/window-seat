@@ -49,6 +49,12 @@ for (const [quality, size] of [
       renderTargets: SKY_LIGHT_RENDER_TARGETS[quality],
     });
 
+    // The startup light reaches the shadow side: lit by the sky, never black (an SH projected from
+    // no capture would be).
+    const [r, g, b] = await page.evaluate(() => window.__windowSeat!.probeSurface().shadow);
+    expect(Math.max(r!, g!, b!), `shadow ${[r, g, b]}`).toBeGreaterThan(100);
+    expect(b! / r!, `shadow ${[r, g, b]}`).toBeGreaterThan(1.5);
+
     // Frames of the loop (frozen: each runs the update), then 300 frames' updates: no work.
     await waitFrames(page, 10);
     await page.keyboard.press('Space');
