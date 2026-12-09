@@ -6,7 +6,7 @@ A Japanese local train ride in the browser. You sit at the window while rice pad
 
 A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere). Built with Vite, TypeScript and Three.js.
 
-**Status:** planning. The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md).
+**Status:** Phase 1 (the ride) is nearly done. The engine, the seeded world generator and the cel-shaded golden-hour look are in; the carriage and camera, chunk streaming with the seed in the URL, and the controls are being finished. The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) maps each item of its verification checklist to the tests or manual steps that check it.
 
 ## Development
 
@@ -22,6 +22,10 @@ npm run test:e2e    # Playwright (Chromium + SwiftShader) against an e2e build i
 ```
 
 Run `npx playwright install chromium` once before the first e2e run.
+
+## Assets and licences
+
+Every asset is original: the scenery, sky, clouds and textures are generated in code at startup, and the colours live in [src/palette.ts](src/palette.ts). There are no third-party assets (images, models, fonts or sounds) yet. Any open-licence asset added later is listed here with its source and licence.
 
 ## License
 
