@@ -106,3 +106,43 @@ export const ALBEDO = {
   paddyWater: [0x5d7f8f, 0x7fa3ad, 0xa9c6c4, 0xd3e3d6],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
 } as const satisfies Record<string, readonly number[]>;
+
+/**
+ * The on-screen controls: small translucent dusk-violet pills with warm cream icons, so they
+ * sit on the painted sky without shouting. Opacities are 0–1.
+ */
+export const UI_COLORS = {
+  /** Button fill, shown at `surfaceOpacity` over a blur of the view. */
+  surface: 0x2a2347,
+  surfaceOpacity: 0.38,
+  /** Button fill under the pointer. */
+  surfaceHoverOpacity: 0.55,
+  /** Icons and text. */
+  ink: 0xfff4e4,
+  /** Thin edge around each button. */
+  edge: 0xfff4e4,
+  edgeOpacity: 0.22,
+  /** Keyboard focus ring: the warm cloud-rim gold. */
+  focus: 0xffd98c,
+} as const;
+
+function cssRgb(color: number, opacity = 1): string {
+  const r = (color >> 16) & 255;
+  const g = (color >> 8) & 255;
+  const b = color & 255;
+  return opacity >= 1 ? `rgb(${r} ${g} ${b})` : `rgb(${r} ${g} ${b} / ${opacity})`;
+}
+
+/**
+ * The UI colours as CSS custom properties (`--ws-…` → CSS colour), set on the document root at
+ * startup, so the controls' stylesheet names only `var(…)` and no colour of its own.
+ */
+export function uiCssVariables(): Record<string, string> {
+  return {
+    '--ws-ui-surface': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceOpacity),
+    '--ws-ui-surface-hover': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceHoverOpacity),
+    '--ws-ui-ink': cssRgb(UI_COLORS.ink),
+    '--ws-ui-edge': cssRgb(UI_COLORS.edge, UI_COLORS.edgeOpacity),
+    '--ws-ui-focus': cssRgb(UI_COLORS.focus),
+  };
+}

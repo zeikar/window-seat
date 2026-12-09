@@ -11,7 +11,9 @@ import {
   GPU_TIMER_WINDOW,
   MAX_DT_S,
 } from '../config';
+import { FULL_MOTION, type MotionPrefs } from '../motion';
 import { CLEAR_COLOR } from '../palette';
+import { Ride } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 
@@ -24,6 +26,8 @@ export interface EngineOptions {
   readonly update?: UpdateFn;
   /** Measure frame times (the `?gpu` overlay). */
   readonly measure?: boolean;
+  /** Motion preferences read at startup; full motion when omitted. */
+  readonly motion?: MotionPrefs;
 }
 
 /**
@@ -38,6 +42,10 @@ export class Engine {
   /** Frame-time measurement, present when created with `measure: true`. */
   readonly timer: GpuTimer | null;
   readonly webgl2: boolean;
+  /** Motion preferences the engine was created with (sway, near-pole density, start speed). */
+  readonly motion: MotionPrefs;
+  /** The ride simulation, stepped once per drawn frame before the update callback. */
+  readonly ride: Ride;
 
   private readonly clock = new FrameClock({
     fpsCap: FPS_CAP,
@@ -49,13 +57,14 @@ export class Engine {
   private rafId = 0;
   private started = false;
   private isPaused = false;
-  private speedTarget = 0;
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
+    this.motion = options.motion ?? FULL_MOTION;
+    this.ride = new Ride({ targetSpeed: this.motion.initialSpeed });
 
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setClearColor(CLEAR_COLOR);
@@ -83,15 +92,17 @@ export class Engine {
     this.sync();
   }
 
-  /** Stop the clock and the loop. The last frame stays on screen. */
+  /** Freeze the ride, stop the clock and the loop. The last frame stays on screen. */
   pause(): void {
     this.isPaused = true;
+    this.ride.pause();
     this.sync();
   }
 
   /** Restart after {@link pause}, without a jump. */
   resume(): void {
     this.isPaused = false;
+    this.ride.resume();
     this.sync();
   }
 
@@ -99,13 +110,14 @@ export class Engine {
     return this.isPaused;
   }
 
-  /** Target cruise speed in km/h. A stub until the ride simulation takes it over. */
-  setSpeed(kmh: number): void {
-    this.speedTarget = kmh;
+  /** Sets the ride's target speed (m/s); the speed eases towards it. */
+  setSpeed(mps: number): void {
+    this.ride.setTargetSpeed(mps);
   }
 
-  get speed(): number {
-    return this.speedTarget;
+  /** The ride's target speed (m/s). */
+  get targetSpeed(): number {
+    return this.ride.targetSpeed;
   }
 
   /** Frames drawn since construction. */
@@ -170,6 +182,7 @@ export class Engine {
 
   private draw(dt: number): void {
     this.timer?.begin();
+    this.ride.update(dt);
     this.update?.(dt);
     this.renderer.render(this.scene, this.camera);
     this.timer?.end();

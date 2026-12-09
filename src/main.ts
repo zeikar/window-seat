@@ -1,13 +1,16 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
 import { installDebugHandle } from './debug';
+import { motionPrefs, prefersReducedMotion } from './motion';
 import { ACTIVE_PALETTE } from './palette';
 import { getBakedTextures } from './render/bake';
 import { Engine } from './render/Engine';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { Sky } from './render/Sky';
 import { createLook } from './render/toon';
+import { installControls } from './ui/controls';
+import { installWakeLock } from './ui/wakeLock';
 
-// Bootstrap: wires the engine to the page.
+// Bootstrap: wires the engine to the page and the UI to the engine.
 
 const container = document.getElementById('app');
 if (!container) throw new Error('#app container missing');
@@ -17,13 +20,24 @@ const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
 const sky = new Sky(look, textures);
 
+// Read once at startup: a slower start, no sway and fewer near poles under reduced motion.
+const motion = motionPrefs(prefersReducedMotion(window));
+
 const engine = new Engine({
   container,
+  motion,
   measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
   update: (dt) => sky.update(dt, engine.camera),
 });
 engine.scene.add(sky.object);
 engine.start();
+
+const wakeLock = installWakeLock(document, navigator);
+wakeLock.setRiding(!engine.paused);
+installControls({
+  ride: engine,
+  onPausedChange: (paused) => wakeLock.setRiding(!paused),
+});
 
 if (engine.timer) showGpuOverlay(engine.timer);
 

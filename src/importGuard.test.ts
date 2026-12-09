@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { stripComments } from './testing/source';
 
-// The simulation and world generator, and the config they import, stay pure: no Three.js, no
-// renderer, no DOM UI.
+// The simulation and world generator, and the config and motion preferences they import, stay
+// pure: no Three.js, no renderer, no DOM UI. And the engine knows nothing about the DOM UI:
+// nothing under src/render/ imports src/ui/.
 
 const SRC = dirname(fileURLToPath(import.meta.url));
-/** Directories and files under src/ the guard checks. */
-const GUARDED = ['sim', 'world', 'config.ts'];
+/** Directories and files under src/ the purity guard checks. */
+const GUARDED = ['sim', 'world', 'config.ts', 'motion.ts'];
 const FORBIDDEN_DIRS = ['render', 'ui'];
 
 /** Every module specifier a TypeScript source imports or re-exports, static or dynamic. */
@@ -24,12 +25,20 @@ export function importSpecifiers(source: string): string[] {
   return patterns.flatMap((re) => [...code.matchAll(re)].map((m) => m[1] ?? ''));
 }
 
-/** Why `specifier`, imported from `file`, breaks the guard, or null when it is allowed. */
-function violation(file: string, specifier: string): string | null {
-  if (specifier === 'three' || specifier.startsWith('three/')) return `imports ${specifier}`;
+/**
+ * Why `specifier`, imported from `file`, breaks the guard, or null when it is allowed. The
+ * guard forbids the `forbidden` directories under src/, and Three.js unless `allowThree`.
+ */
+function violation(
+  file: string,
+  specifier: string,
+  forbidden: readonly string[] = FORBIDDEN_DIRS,
+  allowThree = false,
+): string | null {
+  if (!allowThree && (specifier === 'three' || specifier.startsWith('three/'))) return `imports ${specifier}`;
   if (!specifier.startsWith('.')) return null;
   const target = relative(SRC, resolve(dirname(file), specifier));
-  for (const dir of FORBIDDEN_DIRS) {
+  for (const dir of forbidden) {
     if (target === dir || target.startsWith(dir + sep)) return `imports src/${target}`;
   }
   return null;
@@ -79,6 +88,15 @@ describe('import guard', () => {
     expect(violation(file, '../config')).toBeNull();
     expect(violation(file, '../sim/random')).toBeNull();
     expect(violation(file, '../renderer-free')).toBeNull();
+    // The render guard: Three.js and the rest of src/ are fine, src/ui/ is not.
+    const engine = join(SRC, 'render', 'Engine.ts');
+    expect(violation(engine, 'three', ['ui'], true)).toBeNull();
+    expect(violation(engine, '../sim/Ride', ['ui'], true)).toBeNull();
+    expect(violation(engine, '../motion', ['ui'], true)).toBeNull();
+    expect(violation(engine, './toon', ['ui'], true)).toBeNull();
+    expect(violation(engine, '../ui/controls', ['ui'], true)).not.toBeNull();
+    expect(violation(engine, '../ui', ['ui'], true)).not.toBeNull();
+    expect(violation(engine, '../uikit', ['ui'], true)).toBeNull();
   });
 
   it('keeps src/sim, src/world and src/config.ts free of three, src/render and src/ui', () => {
@@ -91,6 +109,18 @@ describe('import guard', () => {
     const problems = files.flatMap((file) =>
       importSpecifiers(readFileSync(file, 'utf8'))
         .map((specifier) => violation(file, specifier))
+        .filter((v): v is string => v !== null)
+        .map((v) => `${relative(SRC, file)} ${v}`),
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it('keeps src/render free of src/ui', () => {
+    const files = tsFiles(join(SRC, 'render'));
+    expect(files).toContain(join(SRC, 'render', 'Engine.ts'));
+    const problems = files.flatMap((file) =>
+      importSpecifiers(readFileSync(file, 'utf8'))
+        .map((specifier) => violation(file, specifier, ['ui'], true))
         .filter((v): v is string => v !== null)
         .map((v) => `${relative(SRC, file)} ${v}`),
     );

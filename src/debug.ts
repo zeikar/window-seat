@@ -39,6 +39,13 @@ export interface DebugHandle {
   readonly cloudsInView: number;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
+  /** The ride: distance (m), current and target speed (m/s), and whether it is paused. */
+  readonly distance: number;
+  readonly speed: number;
+  readonly targetSpeed: number;
+  readonly paused: boolean;
+  /** Motion preferences the engine started with (reduced motion: no sway, fewer near poles). */
+  readonly motion: { readonly reduced: boolean; readonly sway: boolean; readonly nearDensity: number };
   /**
    * Draw a frame now and read back the pixel at a fraction of the canvas width and height
    * (from the top left), as sRGB bytes `[r, g, b, a]`.
@@ -92,6 +99,23 @@ export function installDebugHandle(engine: Engine, sky: Sky, look: Look, texture
     get bakes() {
       return bakeCount();
     },
+    get distance() {
+      return engine.ride.distance;
+    },
+    get speed() {
+      return engine.ride.speed;
+    },
+    get targetSpeed() {
+      return engine.ride.targetSpeed;
+    },
+    get paused() {
+      return engine.paused;
+    },
+    motion: Object.freeze({
+      reduced: engine.motion.reduced,
+      sway: engine.motion.sway,
+      nearDensity: engine.motion.nearDensity,
+    }),
     probeToon() {
       return probeToon(engine, look, textures);
     },
