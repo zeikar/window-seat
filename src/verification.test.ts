@@ -195,6 +195,74 @@ test.describe.fixme('pw group', () => {
     ]);
   });
 
+  it('treats curried .each and .for describes as describes without a citable title', () => {
+    const index = testTitles(`
+describe.each([1, 2])('table %i', (n) => {
+  it('inside each', () => {});
+});
+describe.for([1, 2])('for %i', (n) => {
+  describe('inner', () => {
+    it('inside for', () => {});
+  });
+});
+describe.concurrent.each\`
+  a | b
+  \${1} | \${2}
+\`('tagged $a', ({ a }) => {
+  it('inside tagged each', () => {});
+});
+it.each([1, 2])('each %i', () => {});
+test.for([1, 2])('for %i', () => {});
+describe('plain', () => {
+  it('after them', () => {});
+});
+`);
+    expect([...index.tests]).toEqual(['plain › after them']);
+    expect(index.skipped.size).toBe(0);
+  });
+
+  it('counts curried .skipIf and .runIf tests and describes as conditional, so not as running', () => {
+    const index = testTitles(`
+describe.skipIf(process.env.CI)('skipped on CI', () => {
+  it('inside skipIf', () => {});
+});
+describe.runIf(isLinux())('linux only', () => {
+  describe('inner', () => {
+    it('inside runIf', () => {});
+  });
+});
+describe('runs', () => {
+  it.skipIf(slow)('conditional test', () => {});
+  test.runIf(fast())('another conditional', () => {});
+  it('always', () => {});
+});
+describe.skipIf(a).each([1])('both %i', () => {
+  it('inside both', () => {});
+});
+`);
+    expect([...index.tests]).toEqual(['runs › always']);
+    expect([...index.skipped].sort()).toEqual([
+      'linux only › inner › inside runIf',
+      'runs › another conditional',
+      'runs › conditional test',
+      'skipped on CI › inside skipIf',
+    ]);
+  });
+
+  it('reads `x++ / 2` and `x-- / 2` as division, and a slash after a prefix ++ as a regex', () => {
+    const index = testTitles(`
+let x = 4;
+const half = x++ / 2; it('after a postfix increment', () => {}); const z = 1 / 2;
+const third = (x)-- / 3; it('after a postfix decrement', () => {}); const w = 1 / 3;
+const re = ++/['"]/.lastIndex; it('after a prefix increment', () => {});
+`);
+    expect([...index.tests]).toEqual([
+      'after a postfix increment',
+      'after a postfix decrement',
+      'after a prefix increment',
+    ]);
+  });
+
   it('decodes the escapes in a title', () => {
     const index = testTitles(String.raw`
 it('tab\there, \'quoted\', \"double\", back\\slash, \u0041\u{42}\x43, new\nline', () => {});
@@ -337,13 +405,18 @@ describe('cruising', () => {});
     ]);
   });
 
-  it('fails when a cited test is skipped, unless its row is pending', () => {
-    const skipped = ['line 5: cited test "Ride › starts on load" in src/ride.test.ts is skipped'];
+  it('fails when a cited test is skipped or conditional, unless its row is pending', () => {
+    const skipped = ['line 5: cited test "Ride › starts on load" in src/ride.test.ts is skipped or conditional'];
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('starts on load', () => {})", "it.todo('starts on load')"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "describe('", "describe.skip('"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('e2e/seed.spec.ts', /^test\(/m, 'test.fixme('))).toEqual([
-      'line 6: cited test "the same seed gives the same frames" in e2e/seed.spec.ts is skipped',
+      'line 6: cited test "the same seed gives the same frames" in e2e/seed.spec.ts is skipped or conditional',
+    ]);
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "describe('Ride'", "describe.skipIf(process.env.CI)('Ride'"))).toEqual(skipped);
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.runIf(fast)('"))).toEqual(skipped);
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "describe('Ride'", "describe.each([1])('Ride'"))).toEqual([
+      'line 5: no test "Ride › starts on load" in src/ride.test.ts',
     ]);
     const partial = MAP.replace('| covered | `test: src/ride', '| partial: Phase 2 | `test: src/ride');
     expect(checkVerification(partial, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual(skipped);

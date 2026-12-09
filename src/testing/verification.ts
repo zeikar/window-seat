@@ -146,6 +146,12 @@ const TEST_MODIFIERS = new Set(['only', 'skip', 'todo', 'fails', 'fail', 'fixme'
 const DESCRIBE_MODIFIERS = new Set(['only', 'skip', 'todo', 'fixme', 'concurrent', 'sequential', 'serial', 'parallel']);
 /** Modifiers that keep a test, or every test in a describe block, from running. */
 const SKIP_MODIFIERS = new Set(['skip', 'todo', 'fixme']);
+/** Modifiers whose call returns the function that takes the title: `describe.each(table)('title', …)`. */
+const CURRIED_MODIFIERS = new Set(['each', 'for', 'skipIf', 'runIf']);
+/** Curried modifiers that run a test, or a describe block, once per table row; the title is a format string. */
+const TABLE_MODIFIERS = new Set(['each', 'for']);
+/** Curried modifiers that run a test, or a describe block, only when a condition holds. */
+const CONDITIONAL_MODIFIERS = new Set(['skipIf', 'runIf']);
 
 /** Keywords after which a `/` starts a regex literal rather than dividing. */
 const REGEX_KEYWORDS = new Set([
@@ -202,6 +208,19 @@ function classify(source: string): Uint8Array {
       let start = last;
       while (start > 0 && isWordChar(source[start - 1])) start--;
       return REGEX_KEYWORDS.has(source.slice(start, last + 1));
+    }
+    if ((c === '+' || c === '-') && source[last - 1] === c) {
+      // `++` / `--`: postfix after an operand (`x++ / 2` divides), prefix otherwise.
+      let before = last - 2;
+      while (before >= 0 && isSpace(source[before])) before--;
+      const b = source[before];
+      if (before >= 0 && (b === ')' || b === ']' || isWordChar(b))) {
+        if (!isWordChar(b)) return false;
+        let start = before;
+        while (start > 0 && isWordChar(source[start - 1])) start--;
+        return REGEX_KEYWORDS.has(source.slice(start, before + 1));
+      }
+      return true;
     }
     return c !== ')' && c !== ']' && c !== '}';
   };
@@ -275,7 +294,7 @@ function escapeAt(source: string, at: number): { value: string; end: number } {
   if (simple !== undefined) return { value: simple, end: at + 2 };
   if (c === '0' && !/\d/.test(source[at + 2] ?? '')) return { value: '\0', end: at + 2 };
   if (c === '\r') return { value: '', end: source[at + 2] === '\n' ? at + 3 : at + 2 };
-  if (c === '\n' || c === ' ' || c === ' ') return { value: '', end: at + 2 };
+  if (c === '\n' || c === '\u2028' || c === '\u2029') return { value: '', end: at + 2 };
   const hex = c === 'x' ? /^[\da-f]{2}/i.exec(source.slice(at + 2, at + 4)) : null;
   if (hex) return { value: String.fromCodePoint(parseInt(hex[0], 16)), end: at + 4 };
   if (c === 'u') {
@@ -320,7 +339,10 @@ export function testKey(describes: readonly string[], title: string): string {
 export interface TestIndex {
   /** The keys (see testKey) of the tests that run. */
   tests: Set<string>;
-  /** The keys of `.skip`, `.todo` and `.fixme` tests, and of every test in such a describe block. */
+  /**
+   * The keys of the tests that may not run: `.skip`, `.todo`, `.fixme`, and the conditional
+   * `.skipIf(…)` and `.runIf(…)` tests, and every test in such a describe block.
+   */
   skipped: Set<string>;
 }
 
@@ -328,10 +350,12 @@ export interface TestIndex {
  * The tests in a Vitest or Playwright source, each keyed by its full path: the titles of the
  * `describe(…)` / `test.describe(…)` calls that enclose its `it(…)` / `test(…)` call, outermost
  * first, then its own title (see testKey). Modifiers such as `.only` and `.skip` are allowed;
- * skipped tests are kept apart. A title counts only when it is a plain string literal that is
- * the whole first argument. Calls in comments and in string, template and regex literals,
- * `.each` titles (they are format strings), interpolated template literals, and tests inside a
- * describe block without a literal title are left out: none of them can be cited.
+ * skipped and conditional (`.skipIf(…)`, `.runIf(…)`) tests are kept apart. A title counts only
+ * when it is a plain string literal that is the whole first argument (of the second call, for
+ * the curried `.skipIf(…)('title', …)`). Calls in comments and in string, template and regex
+ * literals, `.each` / `.for` titles (they are format strings), interpolated template literals,
+ * and tests inside a describe block without a literal title (`describe.each(…)('%s', …)`
+ * included) are left out: none of them can be cited.
  */
 export function testTitles(source: string): TestIndex {
   const kind = classify(source);
@@ -362,6 +386,14 @@ export function testTitles(source: string): TestIndex {
     return n;
   };
 
+  /** The index just past the literal starting at `from` (a template table, for `.each`). */
+  const literalEnd = (from: number): number => {
+    let j = from;
+    while (j < n && kind[j] === LITERAL) j++;
+    return j;
+  };
+  const identifier = /[A-Za-z]+/y;
+
   interface Call {
     at: number;
     title: string | null;
@@ -369,23 +401,54 @@ export function testTitles(source: string): TestIndex {
   }
   const describes: (Call & { close: number })[] = [];
   const calls: Call[] = [];
-  const call = /(?<![\w$.])(describe|it|test)((?:\s*\.\s*[A-Za-z]+)*)\s*\(/g;
-  for (const match of source.matchAll(call)) {
+  const head = /(?<![\w$.])(describe|it|test)(?![\w$])/g;
+  for (const match of source.matchAll(head)) {
     const at = match.index ?? 0;
-    const open = at + match[0].length - 1;
-    if (kind[at] !== CODE || kind[open] !== CODE) continue;
+    if (kind[at] !== CODE) continue;
     const name = match[1] ?? '';
-    const modifiers = (match[2] ?? '').split('.').map((m) => m.trim()).filter(Boolean);
-    const skipped = modifiers.some((m) => SKIP_MODIFIERS.has(m));
-    const title = titleAt(open + 1);
-    if (
-      (name === 'describe' && modifiers.every((m) => DESCRIBE_MODIFIERS.has(m))) ||
-      (name === 'test' && modifiers[0] === 'describe' && modifiers.slice(1).every((m) => DESCRIBE_MODIFIERS.has(m)))
-    ) {
-      describes.push({ at, title, skipped, close: closingParen(open) });
-    } else if (name !== 'describe' && modifiers.every((m) => TEST_MODIFIERS.has(m))) {
-      calls.push({ at, title, skipped });
+    // Walk the chain of modifiers and calls: `describe.skipIf(c)('title', …)` and
+    // `it.each(table)('title', …)` take one more call for each curried modifier, and the last
+    // call holds the title and the body.
+    const modifiers: string[] = [];
+    let curried = 0;
+    let made = 0;
+    let open = -1;
+    let close = -1;
+    let j = at + name.length;
+    for (;;) {
+      const k = skipGap(j);
+      if (source[k] === '.' && kind[k] === CODE) {
+        const start = skipGap(k + 1);
+        identifier.lastIndex = start;
+        const id = kind[start] === CODE ? identifier.exec(source) : null;
+        if (!id) break;
+        modifiers.push(id[0]);
+        if (CURRIED_MODIFIERS.has(id[0])) curried++;
+        j = start + id[0].length;
+      } else if (source[k] === '(' && kind[k] === CODE) {
+        made++;
+        if (made === curried + 1) {
+          open = k;
+          close = closingParen(k);
+          break;
+        }
+        j = closingParen(k) + 1;
+      } else if (source[k] === '`' && kind[k] === LITERAL && made < curried) {
+        made++; // a tagged-template table: describe.each`…`('title', …)
+        j = literalEnd(k);
+      } else {
+        break;
+      }
     }
+    if (open === -1) continue;
+    const isDescribe = name === 'describe' || (name === 'test' && modifiers[0] === 'describe');
+    const own = name === 'test' && isDescribe ? modifiers.slice(1) : modifiers;
+    const allowed = isDescribe ? DESCRIBE_MODIFIERS : TEST_MODIFIERS;
+    if (!own.every((m) => allowed.has(m) || CURRIED_MODIFIERS.has(m))) continue;
+    const skipped = own.some((m) => SKIP_MODIFIERS.has(m) || CONDITIONAL_MODIFIERS.has(m));
+    const title = own.some((m) => TABLE_MODIFIERS.has(m)) ? null : titleAt(open + 1);
+    if (isDescribe) describes.push({ at, title, skipped, close });
+    else calls.push({ at, title, skipped });
   }
 
   const index: TestIndex = { tests: new Set(), skipped: new Set() };
@@ -409,8 +472,8 @@ export type ReadFile = (path: string) => string | undefined;
  * malformed rows, rows that don't match the section 10 checklist one to one, rows that cite
  * nothing although they are not pending, cited files or tests that are missing (a test must
  * sit inside exactly the cited describe blocks, in that order), and cited tests that are
- * skipped. Empty when the map is sound. Citations on pending rows are checked too, except that
- * they may cite a skipped test; a pending row just needs none.
+ * skipped or conditional. Empty when the map is sound. Citations on pending rows are checked
+ * too, except that they may cite a skipped test; a pending row just needs none.
  */
 export function checkVerification(map: string, plan: string, readFile: ReadFile): string[] {
   const { rows, problems } = parseVerificationMap(map);
@@ -462,7 +525,7 @@ export function checkVerification(map: string, plan: string, readFile: ReadFile)
       if (!index.skipped.has(key)) {
         problems.push(`${at}: no test "${key}" in ${cite.file}`);
       } else if (row.status?.kind !== 'pending') {
-        problems.push(`${at}: cited test "${key}" in ${cite.file} is skipped`);
+        problems.push(`${at}: cited test "${key}" in ${cite.file} is skipped or conditional`);
       }
     }
   }
