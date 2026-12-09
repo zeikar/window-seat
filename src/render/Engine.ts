@@ -116,14 +116,14 @@ export class Engine {
     return this.isPaused;
   }
 
-  /** Target cruise speed in km/h; the ride eases towards it. */
-  setSpeed(kmh: number): void {
-    this.ride.setTargetSpeed(kmh / 3.6);
+  /** Sets the ride's target speed (m/s); the speed eases towards it. */
+  setSpeed(mps: number): void {
+    this.ride.setTargetSpeed(mps);
   }
 
-  /** The ride's target speed in km/h. */
-  get speed(): number {
-    return this.ride.targetSpeed * 3.6;
+  /** The ride's target speed (m/s). */
+  get targetSpeed(): number {
+    return this.ride.targetSpeed;
   }
 
   /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */
