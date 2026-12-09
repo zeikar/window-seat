@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Scene, WebGLRenderer, type Texture } from 'three';
 import {
+  AUTO_QUALITY_GPU_STARVED_FRAMES,
   CAMERA_FAR_M,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
@@ -15,7 +16,7 @@ import {
 import { CLEAR_COLOR } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
-import { GpuTimer } from './gpuTimer';
+import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
 import { PostChain, type RenderPath } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
@@ -31,7 +32,7 @@ export interface EngineOptions {
   /** Element the canvas is appended to. The canvas fills the viewport. */
   readonly container: HTMLElement;
   readonly update?: UpdateFn;
-  /** Measure frame times (the `?gpu` overlay). */
+  /** Measure frame times for the `?gpu` overlay. Auto quality turns measuring on by itself ({@link Engine.measureFrames}). */
   readonly measure?: boolean;
   /** The ride to drive; a new one cruising from distance 0 by default. */
   readonly ride?: Ride;
@@ -78,8 +79,6 @@ export class Engine {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera: PerspectiveCamera;
-  /** Frame-time measurement, present when created with `measure: true`. */
-  readonly timer: GpuTimer | null;
   readonly webgl2: boolean;
   /**
    * The ride simulation, advanced every drawn frame (and by {@link advance}); it starts riding
@@ -112,6 +111,12 @@ export class Engine {
   private readonly forcedPath: RenderPath | null;
   private readonly dither: Texture | null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
+  /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
+  private gpuTimer: GpuTimer | null = null;
+  /** Hands frame times to auto quality; made with its first sink. */
+  private feed: FrameTimeFeed | null = null;
+  /** Time frames for the `?gpu` overlay. */
+  private readonly measure: boolean;
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -137,12 +142,25 @@ export class Engine {
     this.preset = options.quality ?? AUTO_PRESET;
     this.applyQuality();
 
-    this.timer = options.measure
-      ? new GpuTimer(this.renderer.getContext(), {
-          windowSize: GPU_TIMER_WINDOW,
-          queryPool: GPU_TIMER_QUERY_POOL,
-        })
-      : null;
+    this.measure = options.measure ?? false;
+    if (this.measure) this.makeTimer();
+  }
+
+  /** Frame-time measurement, present when created with `measure: true` or once auto quality measures. */
+  get timer(): GpuTimer | null {
+    return this.gpuTimer;
+  }
+
+  /**
+   * Hand frame times to `sink` from now on (auto quality, #49), or stop (null): GPU timer-query
+   * samples where the browser has them (and they keep up), else the interval between drawn
+   * frames of the loop. The timer's queries run while a sink reads them, even without `?gpu`;
+   * they are made at the first call, outside the frame callback. Call it from input, never
+   * from the frame callback.
+   */
+  measureFrames(sink: FrameTimeSink | null): void {
+    if (sink && !this.feed) this.feed = new FrameTimeFeed(this.makeTimer(), { starvedFrames: AUTO_QUALITY_GPU_STARVED_FRAMES });
+    this.feed?.connect(sink);
   }
 
   /** The quality preset in force. */
@@ -174,6 +192,9 @@ export class Engine {
     this.applyQuality();
     if (this.renderPath !== path) this.onRenderPathChange?.(this.renderPath);
     this.compile();
+    // The new preset's frames are a new run for the frame times (and the timer queries get
+    // another chance where they starved).
+    this.feed?.restart();
     this.redraw();
   }
 
@@ -305,11 +326,21 @@ export class Engine {
     this.unwatchPixelRatio();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.started = false;
-    this.timer?.dispose();
+    this.feed?.connect(null);
+    this.gpuTimer?.dispose();
     this.chain?.dispose();
     this.chain = null;
     this.renderer.dispose();
     this.renderer.domElement.remove();
+  }
+
+  /** The frame timer, made once. */
+  private makeTimer(): GpuTimer {
+    this.gpuTimer ??= new GpuTimer(this.renderer.getContext(), {
+      windowSize: GPU_TIMER_WINDOW,
+      queryPool: GPU_TIMER_QUERY_POOL,
+    });
+    return this.gpuTimer;
   }
 
   /**
@@ -370,7 +401,11 @@ export class Engine {
     const shouldRun = this.started && !this.isPaused && document.visibilityState !== 'hidden';
     if (shouldRun) {
       this.clock.start();
-      if (this.rafId === 0) this.rafId = requestAnimationFrame(this.frame);
+      if (this.rafId === 0) {
+        // A new run of frames: the first interval would span the stop.
+        this.feed?.restart();
+        this.rafId = requestAnimationFrame(this.frame);
+      }
     } else {
       this.clock.stop();
       this.stopLoop();
@@ -384,20 +419,35 @@ export class Engine {
 
   private draw(elapsed: number): void {
     const dt = this.isFrozen ? 0 : elapsed;
-    this.timer?.begin();
+    // Timed for the overlay, or while auto quality reads GPU time.
+    const timer = this.measure || this.feed?.timed ? this.gpuTimer : null;
+    timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);
     this.renderFrame();
-    this.timer?.end();
+    timer?.end();
     this.frameCount++;
   }
 
   // Bound once, so the loop allocates nothing per frame.
   private readonly frame = (now: number): void => {
-    this.rafId = requestAnimationFrame(this.frame);
-    const dt = this.clock.tick(now);
-    if (dt !== SKIP) this.draw(dt);
+    this.onFrame(now);
   };
+
+  /** One rAF callback of the loop, at `now` (its timestamp). */
+  private onFrame(now: number): void {
+    this.rafId = requestAnimationFrame(this.frame);
+    // Every callback, skipped or drawn: the display's refresh period for auto quality.
+    this.feed?.tick(now);
+    // Auto quality's probe of an ambiguous refresh: this callback stays undrawn, and the clock
+    // never sees it (the next frame's dt spans it). A frozen view draws every frame.
+    if (!this.isFrozen && this.feed?.probe(now)) return;
+    const dt = this.clock.tick(now);
+    if (dt === SKIP) return;
+    // Before the draw: GPU samples read back during it are stamped with this frame's time.
+    this.feed?.frame(now);
+    this.draw(dt);
+  }
 
   private readonly onResize = (): void => {
     this.resize();

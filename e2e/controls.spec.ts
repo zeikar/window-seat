@@ -312,7 +312,9 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(360);
 
-  // The choice persists: a load without ?quality= starts on it.
+  // The choice persists: a load without ?quality= starts on it. Auto starts on Medium: picking
+  // High cleared its record, and a step it took since on frame intervals held for that visit
+  // only (#49).
   await page.goto('./?seed=7&freeze=500');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'auto', preset: 'medium', dprCap: 1.25 });

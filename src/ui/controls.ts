@@ -28,6 +28,11 @@ export interface QualityControl {
   set(choice: QualityChoice): void;
   /** Move to the next choice, the same way. */
   cycle(): void;
+  /**
+   * Call `listener` whenever the choice or the preset in force changes, `auto` moving to
+   * another preset included; returns the unsubscribe.
+   */
+  subscribe?(listener: () => void): () => void;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -748,6 +753,7 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('pointermove', onActivity);
       win.removeEventListener('pointerdown', onPointerDown);
       doc.removeEventListener('fullscreenchange', render);
+      unsubscribeQuality?.();
       root.classList.remove(IDLE_CLASS);
       bar.remove();
       style.remove();
@@ -825,6 +831,8 @@ export function installControls(options: ControlsOptions): Controls {
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
   doc.addEventListener('fullscreenchange', render);
+  // Auto moves the preset on its own: the menu ("Auto (Low)") and the tooltip follow it.
+  const unsubscribeQuality = quality?.subscribe?.(render);
 
   render();
   return controls;

@@ -13,10 +13,11 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CRUISE_SPEED, DPR_CAP } from '../config';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
+import type { FrameTimeFeed, FrameTimeSink, GpuTimer } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
 import { PRESETS, QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
 
@@ -99,6 +100,80 @@ describe('Engine', () => {
     expect(ride.distance).toBe(300);
     expect(seen).toHaveLength(400);
     expect(renders).toBe(0);
+  });
+
+  it('times frames only for the overlay or while auto quality reads GPU time, handing auto the frame intervals', () => {
+    // No timer-query extension: frame times are the intervals between drawn frames.
+    const engine = {
+      ride: new Ride({ distance: 100 }),
+      renderer: { getContext: () => ({ getExtension: () => null }) },
+      measure: false,
+      isFrozen: false,
+      frameCount: 0,
+      gpuTimer: null as GpuTimer | null,
+      feed: null as FrameTimeFeed | null,
+      renderFrame: () => undefined,
+      makeTimer: (Engine.prototype as unknown as { makeTimer(): GpuTimer }).makeTimer,
+    };
+    const draw = (Engine.prototype as unknown as { draw(dt: number): void }).draw;
+    // What the loop's frame callback does with a drawn frame.
+    const frame = (now: number) => {
+      engine.feed?.frame(now);
+      draw.call(engine, 0.016);
+    };
+    const measureFrames = (sink: FrameTimeSink | null) => Engine.prototype.measureFrames.call(engine as unknown as Engine, sink);
+    frame(0);
+    // Off: no timer at all.
+    expect(engine.gpuTimer).toBeNull();
+
+    const got: number[] = [];
+    measureFrames({ frameTime: (ms) => got.push(ms), restart: () => undefined });
+    expect(engine.gpuTimer?.source).toBe('cpu');
+    for (const now of [1000, 1016, 1050]) frame(now);
+    expect(got).toEqual([16, 34]);
+    // Auto reads intervals here, so it leaves the timer alone; the overlay times every frame.
+    expect(engine.gpuTimer?.stats().samples).toBe(0);
+    engine.measure = true;
+    frame(1066);
+    expect(engine.gpuTimer?.stats().samples).toBe(1);
+    engine.measure = false;
+    // Auto off: frames are no longer handed out.
+    measureFrames(null);
+    for (const now of [2000, 2016]) frame(now);
+    expect(got).toEqual([16, 34, 16]);
+    expect(engine.gpuTimer?.stats().samples).toBe(1);
+  });
+
+  it("leaves a callback undrawn for auto quality's probe, but never while frozen", () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    // A feed that would probe every callback, and a clock that draws every one.
+    const feed = { tick: vi.fn(), probe: vi.fn(() => true), frame: vi.fn() };
+    const engine = {
+      isFrozen: true,
+      rafId: 0,
+      feed,
+      frame: () => undefined,
+      clock: { tick: vi.fn(() => 0.016) },
+      draw: vi.fn(),
+    };
+    const onFrame = (Engine.prototype as unknown as { onFrame(now: number): void }).onFrame;
+    for (let i = 0; i < 5; i++) onFrame.call(engine, i * 16);
+    // Frozen: every callback draws, and the probe is never asked.
+    expect(engine.draw).toHaveBeenCalledTimes(5);
+    expect(engine.clock.tick).toHaveBeenCalledTimes(5);
+    expect(feed.frame).toHaveBeenCalledTimes(5);
+    expect(feed.probe).not.toHaveBeenCalled();
+    expect(feed.tick).toHaveBeenCalledTimes(5);
+    // Running: the probed callback is neither drawn nor seen by the clock.
+    engine.isFrozen = false;
+    onFrame.call(engine, 100);
+    expect(feed.probe).toHaveBeenCalledWith(100);
+    expect(engine.draw).toHaveBeenCalledTimes(5);
+    expect(engine.clock.tick).toHaveBeenCalledTimes(5);
+    expect(feed.frame).toHaveBeenCalledTimes(5);
   });
 
   it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {
