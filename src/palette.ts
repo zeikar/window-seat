@@ -270,3 +270,43 @@ export const CROSSING = {
   asphalt: 0x77727a,
   roadLine: 0xf1eee4,
 } as const satisfies Record<string, number>;
+
+// Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
+
+/**
+ * Village surfaces: dark kawara roofs over light walls, as rural Japanese houses are, and the
+ * vending machines out front (fictional schemes, no brand, unlit). Lists run dark → light.
+ */
+export const VILLAGE = {
+  /** Kawara roof tiles: the shadow between courses, the tile body, its sheen, the crest highlight. */
+  kawara: [0x262b36, 0x3b4252, 0x535c70, 0x7a8499],
+  /** Plastered walls, and the white plaster of a storehouse. */
+  plaster: [0xcfc6b2, 0xe6dfcd, 0xf5f1e6],
+  /** Dark wooden boards along the foot of the walls, and the eaves' undersides. */
+  wood: [0x3e2c22, 0x553d2e, 0x6e523d],
+  /** Window glass reflecting the sky, and its light frame. */
+  glass: [0x42546a, 0x627a94, 0xa4b8c8],
+  windowFrame: 0xd6d0c2,
+  /** The concrete footing under the walls, and a storehouse's dark lower walls. */
+  footing: [0x3d424c, 0x7c7a78, 0x99958f],
+  /** The gardens of a village field, over the grass texture. */
+  yard: 0xd9d2a6,
+  /** The gravel yard round each house. */
+  gravel: [0x9c9384, 0xc2b8a3, 0xdcd4c2],
+  /** Vending machine bodies (two schemes), their trim, display window and the products in it. */
+  vendingBody: [0x24428c, 0xf3f1ea],
+  vendingTrim: [0x2f9a6e, 0xe0483c],
+  vendingWindow: 0xdde7ee,
+  vendingProducts: [0xe65a4e, 0xf2973b, 0xf4cd47, 0x58b66f, 0x3b7bd3, 0xf6f2e6],
+  /** The dark panel of a vending machine's slot and buttons. */
+  vendingPanel: 0x2c2f38,
+} as const;
+
+/** Forest surfaces: cedar and broadleaf foliage, bark and the forest floor. Lists run dark → light. */
+export const FOREST = {
+  cedar: [0x1b3529, 0x264a37, 0x356245, 0x4f7f56],
+  broadleaf: [0x2f5a2c, 0x467536, 0x629443, 0x8cb658],
+  bark: [0x35271f, 0x4d392b, 0x67503c],
+  /** The forest floor, over the grass texture. */
+  floor: 0x5f7a52,
+} as const;

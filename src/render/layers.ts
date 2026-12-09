@@ -2,6 +2,8 @@ import type { ChunkDescription } from '../world/generate';
 import { bridgeLayer } from './bridgeLayer';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 import { coastLayer, seaLayer } from './coastLayer';
+import { forestLayer } from './forests';
+import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
 import { riverLayer } from './riverLayer';
 
@@ -53,6 +55,8 @@ export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
 export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
   crossingRoads,
+  villageLayer,
+  forestLayer,
   riverLayer,
   coastLayer,
 ];
@@ -70,8 +74,8 @@ export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
 export const GROUND_COVER_DRAW: GroundCoverDraw = {
   paddy: 'paddy',
   field: 'field',
-  village: 'field',
-  forest: 'field',
+  village: 'none',
+  forest: 'none',
   river: 'field',
   coast: 'field',
   mountain: 'field',
