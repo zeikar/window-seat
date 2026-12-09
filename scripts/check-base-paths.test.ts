@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { BASE as VITE_BASE } from '../vite.config';
-import { BASE, type BuiltFile, checkBasePaths, extractUrls, readBuild } from './check-base-paths';
+import { BASE, type BuiltFile, checkBasePaths, extractUrls, kindOf, readBuild } from './check-base-paths';
 
 const html = (body: string): BuiltFile => ({ path: 'index.html', text: `<!doctype html><html>${body}</html>` });
 
@@ -125,21 +125,43 @@ describe('readBuild', () => {
 describe('the production build', () => {
   type Output = { output: Array<{ type: string; fileName: string; code?: string; source?: unknown }> };
 
+  let built: Promise<BuiltFile[]> | undefined;
+  /** The production build, in memory, made once for the tests below. */
+  const productionBuild = (): Promise<BuiltFile[]> =>
+    (built ??= (
+      build({
+        configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+        mode: 'production',
+        logLevel: 'silent',
+        build: { write: false },
+      }) as unknown as Promise<Output | Output[]>
+    ).then((result) =>
+      (Array.isArray(result) ? result : [result])
+        .flatMap((o) => o.output)
+        .map((chunk) => ({
+          path: chunk.fileName,
+          text: chunk.type === 'chunk' ? (chunk.code ?? '') : String(chunk.source ?? ''),
+        })),
+    ));
+
   it('passes the base-path check', async () => {
-    const result = (await build({
-      configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
-      mode: 'production',
-      logLevel: 'silent',
-      build: { write: false },
-    })) as unknown as Output | Output[];
-    const files: BuiltFile[] = (Array.isArray(result) ? result : [result])
-      .flatMap((o) => o.output)
-      .map((chunk) => ({
-        path: chunk.fileName,
-        text: chunk.type === 'chunk' ? (chunk.code ?? '') : String(chunk.source ?? ''),
-      }));
+    const files = await productionBuild();
     const { checked, problems } = checkBasePaths(files, BASE);
     expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('emits the station-name font subset and resolves its URL under /window-seat/', async () => {
+    const files = await productionBuild();
+    const fonts = files.filter((file) => /^assets\/station-names-[\w-]+\.woff2$/.test(file.path));
+    expect(fonts.map((file) => file.path)).toHaveLength(1);
+    const url = BASE + (fonts[0]?.path ?? '');
+    const scripts = files.filter((file) => kindOf(file.path) === 'js');
+    // The loader's URL is in the bundle as a root-absolute path the check reads and resolves.
+    expect(scripts.flatMap((file) => extractUrls('js', file.text ?? ''))).toContain(url);
+    expect(checkBasePaths(files, BASE).problems).toEqual([]);
+    // Drop the font from the build and the check reports its URL.
+    const without = files.filter((file) => file !== fonts[0]);
+    expect(checkBasePaths(without, BASE).problems.join('\n')).toContain(`${url} points at a missing file`);
   }, 60_000);
 });
