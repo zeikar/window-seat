@@ -6,11 +6,12 @@ import {
   COAST_SEA_THRESHOLD,
   SEA_OUTER_M,
   SEA_WALL_FADE_TO_M,
+  SEA_WALL_GAP_MARGIN_M,
   SEA_WALL_HEIGHT_M,
   SHORE_NEAR_M,
 } from '../config';
 import { BIOME_MAX_RATE, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { coastWeight, generateShore, ridgeScale, seaWall, shoreForWeight, shoreLateral } from './coast';
+import { coastWeight, generateShore, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, wallAt } from './coast';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
 
@@ -136,5 +137,70 @@ describe('the coast', () => {
     }
     expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('opens the sea wall over the road of every level crossing, the wall running whole elsewhere', () => {
+    let gapped = 0;
+    let whole = 0;
+    for (const seed of SEEDS) {
+      for (let index = 0; index < 600; index++) {
+        const chunk = generateChunk(seed, index);
+        const samples = chunk.middle.shore;
+        const pieces = seaWallPieces(chunk);
+        const gaps = chunk.near.crossings.map((c) => [c.roadX0 - SEA_WALL_GAP_MARGIN_M, c.roadX1 + SEA_WALL_GAP_MARGIN_M] as const);
+        // Where the wall stands, its pieces and the gaps cover each shoreline segment exactly once.
+        let expected = 0;
+        for (let i = 0; i + 1 < samples.length; i++) {
+          const a = samples[i]!;
+          const b = samples[i + 1]!;
+          if (wallAt(a.shore).height <= 0 && wallAt(b.shore).height <= 0) continue;
+          let open = 0;
+          for (const [g0, g1] of gaps) open += Math.max(0, Math.min(g1, b.x) - Math.max(g0, a.x));
+          expected += b.x - a.x - open;
+        }
+        const length = pieces.reduce((n, p) => n + (p.x1 - p.x0), 0);
+        expect(length).toBeCloseTo(expected, 9);
+        for (const p of pieces) {
+          expect(p.x1).toBeGreaterThan(p.x0);
+          // No piece of wall stands across a road.
+          for (const [g0, g1] of gaps) expect(p.x1 <= g0 + 1e-9 || p.x0 >= g1 - 1e-9, `seed ${seed} chunk ${index}`).toBe(true);
+          // An end cut by a gap shows its cross-section; one running on to the next piece does not.
+          expect(p.capStart).toBe(gaps.some(([, g1]) => Math.abs(p.x0 - g1) < 1e-9));
+          expect(p.capEnd).toBe(gaps.some(([g0]) => Math.abs(p.x1 - g0) < 1e-9));
+          // Its cross-section is the wall's, between the samples either side.
+          for (const [x, wall] of [[p.x0, p.start], [p.x1, p.end]] as const) {
+            const i = Math.min(Math.floor(x / COAST_SAMPLE_STEP), samples.length - 2);
+            const a = wallAt(samples[i]!.shore);
+            const b = wallAt(samples[i + 1]!.shore);
+            const t = (x - samples[i]!.x) / COAST_SAMPLE_STEP;
+            expect(wall.height).toBeCloseTo(a.height + (b.height - a.height) * t, 9);
+            expect(wall.lateral0).toBeCloseTo(a.lateral0 + (b.lateral0 - a.lateral0) * t, 9);
+          }
+        }
+        // The footprints match: a box round each piece, none over a road.
+        const walls = footprints(chunk).filter((f) => f.kind === 'sea-wall');
+        expect(walls).toHaveLength(pieces.length);
+        for (const f of walls) for (const [g0, g1] of gaps) expect(f.x1 <= g0 + 1e-9 || f.x0 >= g1 - 1e-9).toBe(true);
+        if (pieces.length === 0) continue;
+        if (pieces.some((p) => p.capStart || p.capEnd)) gapped++;
+        else whole++;
+      }
+    }
+    // Crossings on the coast were there to open the wall, and walls without one to run whole.
+    expect(gapped).toBeGreaterThan(10);
+    expect(whole).toBeGreaterThan(10);
+  });
+
+  it('opens the wall where the first coast crossing of seed 7 runs to the beach', () => {
+    // Seed 7's road at about 3829 m crosses the line in its first coast stretch's core.
+    const chunk = generateChunk(7, 19);
+    const [crossing] = chunk.near.crossings;
+    expect(crossing).toBeDefined();
+    const pieces = seaWallPieces(chunk);
+    const before = pieces.find((p) => p.capEnd);
+    const after = pieces.find((p) => p.capStart);
+    expect(before?.x1).toBeCloseTo(crossing!.roadX0 - SEA_WALL_GAP_MARGIN_M, 9);
+    expect(after?.x0).toBeCloseTo(crossing!.roadX1 + SEA_WALL_GAP_MARGIN_M, 9);
+    expect(before!.end.height).toBeCloseTo(SEA_WALL_HEIGHT_M, 2);
   });
 });

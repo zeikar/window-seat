@@ -1,9 +1,8 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, type ShaderMaterial } from 'three';
-import { RIVER_FLOW_SPEED, RIVER_WATER_TILE_M } from '../config';
+import { CHUNK_LENGTH, RIVER_FLOW_SPEED, RIVER_WATER_TILE_M } from '../config';
 import { WATERSIDE } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import {
-  interpolateKnots,
   RIVER_ROWS,
   VALLEY_KNOTS,
   VALLEY_ROWS,
@@ -21,9 +20,10 @@ import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_MEADOW, SURFAC
  * meadow down the sides and over the floor, gravel along the water) and the river, which runs
  * out from under the line to the far tree line and mirrors the sky. The fields stop at the
  * valley (world/generate.ts) and the near band's embankment at the abutments
- * (render/ChunkBuilder.ts), so nothing else covers it. Each chunk draws the part of a valley
- * inside [0, length); clipped edges take their heights from the valley's own polyline, so
- * neighbouring chunks meet exactly.
+ * (render/ChunkBuilder.ts), so nothing else covers it. Each chunk writes the whole of every
+ * valley overlapping it, the same polygons as its neighbour's, and its material draws only
+ * the part inside [0, CHUNK_LENGTH): the two halves meet exactly along the chunk edge, however
+ * the meander carries the channel across it.
  */
 
 /** Most river valleys in one chunk (a bridge per river-valley core, cores far apart). */
@@ -132,19 +132,17 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
   }
 
   build(chunk: ChunkDescription): void {
-    const length = chunk.length;
-    const clamp = (x: number): number => Math.min(Math.max(x, 0), length);
     let count = 0;
     for (const valley of chunk.middle.rivers) {
       if (count >= MAX_VALLEYS) break;
-      // The ground, row by row: the valley's polyline with its knots clipped to the chunk.
+      // The ground, row by row: the valley's polyline, whole.
       for (let r = 0; r < VALLEY_ROWS; r++) {
         const lateral = RIVER_ROWS[r] ?? 0;
         valleyKnots(valley, lateral, knotX, knotH, knotG);
         for (let k = 0; k < VALLEY_KNOTS; k++) {
-          const x = clamp(knotX[k] ?? 0);
-          const h = interpolateKnots(knotX, knotH, x);
-          const gravel = interpolateKnots(knotX, knotG, x);
+          const x = knotX[k] ?? 0;
+          const h = knotH[k] ?? 0;
+          const gravel = knotG[k] ?? 0;
           const v = (count * VALLEY_ROWS + r) * VALLEY_KNOTS + k;
           writeVertex(this.ground.geometry, v, x, h, lateral, groundNormal(valley, x, lateral), gravel > 0.5 ? SURFACE_SAND : SURFACE_MEADOW, 0);
         }
@@ -155,8 +153,8 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
         const [e0, e1] = channelEdges(valley, lateral);
         const y = waterHeight(valley, lateral);
         const v = (count * RIVER_ROWS.length + r) * 2;
-        writeVertex(this.water.geometry, v, clamp(e0), y, lateral, null, SURFACE_WATER, 1e3);
-        writeVertex(this.water.geometry, v + 1, clamp(e1), y, lateral, null, SURFACE_WATER, 1e3);
+        writeVertex(this.water.geometry, v, e0, y, lateral, null, SURFACE_WATER, 1e3);
+        writeVertex(this.water.geometry, v + 1, e1, y, lateral, null, SURFACE_WATER, 1e3);
       }
       count++;
     }
@@ -180,6 +178,7 @@ export const riverLayer: LayerKind<ChunkDescription> = {
       mirror: [0.45, 0.9],
       glint: 0.4,
       surf: false,
+      clip: CHUNK_LENGTH,
     });
     return {
       create: () => new RiverLayer(material),

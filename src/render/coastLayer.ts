@@ -8,15 +8,15 @@ import {
   SEA_DRIFT_SPEED,
   SEA_LIFT_M,
   SEA_OUTER_M,
-  SEA_WALL_FADE_TO_M,
   SEA_WALL_TOP_M,
   SEA_WATER_TILE_M,
 } from '../config';
 import { ALBEDO, WATERSIDE } from '../palette';
-import { seaWall, shoreLateral, type ShoreSample } from '../world/coast';
+import { seaWallPieces, shoreLateral, type SeaWall, type ShoreSample } from '../world/coast';
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
-import { createToonMaterial } from './toon';
+import { MAX_CROSSINGS } from './crossings';
+import { createOutline, createOutlineMaterial, createToonMaterial } from './toon';
 import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_SAND, SURFACE_WATER } from './watersideMaterial';
 
 /*
@@ -25,7 +25,8 @@ import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_SAND, SURFACE_
  * the sky at the horizon; a low concrete sea wall stands behind the beach. The middle band
  * draws what lies within it (with the sea wall), the far band the rest out to the horizon,
  * both from the same shoreline sampled every COAST_SAMPLE_STEP on the same grid, so they meet
- * along MIDDLE_BAND_MAX. Beach and sea lie just above the fields and the far plain they cover.
+ * along MIDDLE_BAND_MAX. Beach and sea lie just above the fields and the far plain they cover,
+ * and above a crossing's road, which runs through a gap in the sea wall and ends under the sand.
  */
 
 /** Shoreline samples in a chunk, and in a far chunk (both ends included). */
@@ -124,49 +125,91 @@ class CoastSurface {
   }
 }
 
-/** The sea wall behind the beach, where it lies within the middle band. */
+/**
+ * Most pieces of sea wall in a chunk: one per shoreline segment, plus one more for each
+ * crossing whose gap splits a segment in two.
+ */
+export const MAX_WALL_PIECES = CHUNK_SAMPLES - 1 + MAX_CROSSINGS;
+/** Vertices per piece of sea wall: its cross-section at each end (WALL_VERTICES each), then a cap at each end. */
+const PIECE_VERTICES = 2 * WALL_VERTICES + 2 * 4;
+
+/** Index of every piece: its landward face, top and seaward slope from end to end, then its two caps. */
+function wallIndex(): number[] {
+  const index: number[] = [];
+  for (let i = 0; i < MAX_WALL_PIECES; i++) {
+    const p = i * PIECE_VERTICES;
+    const q = p + WALL_VERTICES;
+    for (const [a, b] of [[0, 1], [2, 3], [4, 5]] as const) index.push(p + a, q + a, q + b, p + a, q + b, p + b);
+    // The caps' corners: (lateral0, 0), (lateral0, height), (top edge, height), (lateral1, 0).
+    const s = p + 2 * WALL_VERTICES;
+    const e = s + 4;
+    index.push(s, s + 1, s + 2, s, s + 2, s + 3); // facing back along the line (−x)
+    index.push(e, e + 2, e + 1, e, e + 3, e + 2); // facing on along it (+x)
+  }
+  return index;
+}
+
+/** The sea wall behind the beach, where it lies within the middle band, with a gap at each crossing; outlined. */
 class SeaWallMesh {
   readonly mesh: Mesh;
+  readonly outline: Mesh;
 
-  constructor(material: ShaderMaterial) {
-    const g = dynamicGeometry(CHUNK_SAMPLES * WALL_VERTICES, { position: 3, normal: 3 }, stripIndex(CHUNK_SAMPLES, WALL_VERTICES, [[0, 1], [2, 3], [4, 5]]));
+  constructor(material: ShaderMaterial, outline: ShaderMaterial) {
+    const g = dynamicGeometry(MAX_WALL_PIECES * PIECE_VERTICES, { position: 3, normal: 3 }, wallIndex());
     this.mesh = new Mesh(g, material);
     this.mesh.name = 'sea-wall';
+    this.outline = createOutline(this.mesh, outline);
+    this.outline.name = 'sea-wall-outline';
   }
 
-  write(i: number, x: number, shore: number | null): void {
+  /** Write one end's cross-section of piece `i` (end 0 or 1) at chunk-local `x`, and its cap (or a degenerate one). */
+  private writeEnd(i: number, end: 0 | 1, x: number, wall: SeaWall, cap: boolean): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
-    const wall = shore === null ? null : seaWall(shore);
-    const l0 = wall ? wall.lateral0 : SEA_WALL_FADE_TO_M;
-    const l1 = wall ? wall.lateral1 : SEA_WALL_FADE_TO_M;
-    const h = wall ? wall.height : 0;
+    const { lateral0: l0, lateral1: l1, height: h } = wall;
     const top = l0 + SEA_WALL_TOP_M;
     const slope = Math.hypot(l1 - top, h) || 1;
-    // Landward face (towards the window), flat top, seaward slope.
-    const verts: readonly (readonly [number, number, number, number, number])[] = [
-      [l0, 0, 0, 0, 1],
-      [l0, h, 0, 0, 1],
-      [l0, h, 0, 1, 0],
-      [top, h, 0, 1, 0],
-      [top, h, 0, (l1 - top) / slope, -h / slope],
-      [l1, 0, 0, (l1 - top) / slope, -h / slope],
-    ];
-    for (let j = 0; j < WALL_VERTICES; j++) {
-      const [l, y, nx, ny, nz] = verts[j] ?? [0, 0, 0, 1, 0];
-      const v = i * WALL_VERTICES + j;
+    const set = (v: number, l: number, y: number, nx: number, ny: number, nz: number): void => {
       pos[v * 3] = x;
       pos[v * 3 + 1] = y;
       pos[v * 3 + 2] = -l;
       nor[v * 3] = nx;
       nor[v * 3 + 1] = ny;
       nor[v * 3 + 2] = nz;
-    }
+    };
+    // Landward face (towards the window), flat top, seaward slope.
+    const v = i * PIECE_VERTICES + end * WALL_VERTICES;
+    set(v, l0, 0, 0, 0, 1);
+    set(v + 1, l0, h, 0, 0, 1);
+    set(v + 2, l0, h, 0, 1, 0);
+    set(v + 3, top, h, 0, 1, 0);
+    set(v + 4, top, h, 0, (l1 - top) / slope, -h / slope);
+    set(v + 5, l1, 0, 0, (l1 - top) / slope, -h / slope);
+    // The cap: the cross-section, or all four corners on one point where the wall runs on.
+    const c = i * PIECE_VERTICES + 2 * WALL_VERTICES + end * 4;
+    const nx = end === 0 ? -1 : 1;
+    const ch = cap ? h : 0;
+    set(c, l0, 0, nx, 0, 0);
+    set(c + 1, l0, ch, nx, 0, 0);
+    set(c + 2, cap ? top : l0, ch, nx, 0, 0);
+    set(c + 3, cap ? l1 : l0, 0, nx, 0, 0);
   }
 
-  finish(count: number): void {
-    refresh(this.mesh, count, 3);
+  build(chunk: ChunkDescription): void {
+    let count = 0;
+    for (const piece of seaWallPieces(chunk)) {
+      if (count >= MAX_WALL_PIECES) break;
+      this.writeEnd(count, 0, piece.x0, piece.start, piece.capStart);
+      this.writeEnd(count, 1, piece.x1, piece.end, piece.capEnd);
+      count++;
+    }
+    const g = this.mesh.geometry;
+    for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    g.setDrawRange(0, count * (3 + 2) * 6);
+    if (count > 0) g.computeBoundingSphere();
+    setDrawn(this.mesh, count > 0);
+    setDrawn(this.outline, count > 0);
   }
 }
 
@@ -175,12 +218,12 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
   readonly surface: CoastSurface;
   readonly wall: SeaWallMesh;
 
-  constructor(water: ShaderMaterial, concrete: ShaderMaterial) {
+  constructor(water: ShaderMaterial, concrete: ShaderMaterial, outline: ShaderMaterial) {
     this.object.name = 'coast';
     this.surface = new CoastSurface(water, CHUNK_SAMPLES, MIDDLE_BAND_MIN, MIDDLE_BAND_MAX);
     this.surface.mesh.name = 'shore';
-    this.wall = new SeaWallMesh(concrete);
-    this.object.add(this.surface.mesh, this.wall.mesh);
+    this.wall = new SeaWallMesh(concrete, outline);
+    this.object.add(this.surface.mesh, this.wall.mesh, this.wall.outline);
   }
 
   build(chunk: ChunkDescription): void {
@@ -189,10 +232,9 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
     for (let i = 0; i < count; i++) {
       const s = shore[i] as ShoreSample;
       this.surface.write(i, s.x, s.shore);
-      this.wall.write(i, s.x, s.shore);
     }
     this.surface.finish(count);
-    this.wall.finish(count);
+    this.wall.build(chunk);
   }
 
   dispose(): void {
@@ -246,14 +288,16 @@ export const coastLayer: LayerKind<ChunkDescription> = {
   setup(context): LayerFactory<ChunkDescription> {
     const water = seaMaterial(context);
     const concrete = createToonMaterial(context.look, { color: ALBEDO.concrete[2] });
+    const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2]);
     return {
-      create: () => new CoastMiddleLayer(water, concrete),
+      create: () => new CoastMiddleLayer(water, concrete, outline),
       update(frame) {
         advanceWater(water, frame.time, FLOW_X, FLOW_Y);
       },
       dispose() {
         water.dispose();
         concrete.dispose();
+        outline.dispose();
       },
     };
   },

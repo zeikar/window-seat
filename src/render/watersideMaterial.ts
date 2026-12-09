@@ -18,6 +18,8 @@ export const SURFACE_MEADOW = 2;
 
 /** Sand texture tile (m); divides CHUNK_LENGTH, so the sand runs on across chunk edges. */
 const SAND_TILE_M = 4;
+/** A clip far beyond any chunk: no clip at all (m). */
+const NO_CLIP = 1e9;
 /** Surf wobble wavelength along the shore (m); divides CHUNK_LENGTH. */
 const SURF_WAVELENGTH_M = 20;
 
@@ -65,6 +67,7 @@ uniform vec3 uWetSand;
 uniform float uSandTile;
 uniform float uGrassTile;
 uniform float uSurfWavelength;
+uniform vec2 uClip;
 varying vec2 vLocal;
 varying float vKind;
 varying float vEdge;
@@ -76,6 +79,10 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 
 void main() {
+  // Derivatives first, in uniform control flow.
+  float edgeWidth = max(fwidth(vEdge), 1e-3);
+  // Only this chunk's own stretch: its neighbour draws the rest of a shape that crosses the edge.
+  if (vLocal.x < uClip.x || vLocal.x >= uClip.y) discard;
   vec3 n = normalize(vNormalW);
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
@@ -98,8 +105,7 @@ void main() {
     color = mix(color, uSunGlow, clamp(glint * uGlint, 0.0, 1.0));
     // Surf along the waterline, its edge rolling back and forth.
     float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
-    float w = max(fwidth(vEdge), 1e-3);
-    float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - w, uSurfWidth * (0.75 + wobble) + w, vEdge);
+    float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - edgeWidth, uSurfWidth * (0.75 + wobble) + edgeWidth, vEdge);
     color = mix(color, uSurfColor * light + lift, surf * uSurf);
   } else if (vKind < 1.5) {
     // Sand and gravel, darker where the waves wet it.
@@ -127,6 +133,11 @@ export interface WatersideOptions {
   readonly glint: number;
   /** Whether surf breaks along the waterline, and the sand is wet beside it. */
   readonly surf: boolean;
+  /**
+   * Draw only chunk-local x in [0, clip): for geometry written past its chunk's edges, so a
+   * shape crossing an edge is cut there exactly, half in each chunk (default: no clip).
+   */
+  readonly clip?: number;
 }
 
 /**
@@ -158,6 +169,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uSandTile: { value: SAND_TILE_M },
       uGrassTile: { value: FIELD_TILE_M },
       uSurfWavelength: { value: SURF_WAVELENGTH_M },
+      uClip: { value: new Vector2(options.clip === undefined ? -NO_CLIP : 0, options.clip ?? NO_CLIP) },
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,

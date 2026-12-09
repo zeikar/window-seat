@@ -6,6 +6,7 @@ import {
   SEA_OUTER_M,
   SEA_WALL_FADE_FROM_M,
   SEA_WALL_FADE_TO_M,
+  SEA_WALL_GAP_MARGIN_M,
   SEA_WALL_HEIGHT_M,
   SEA_WALL_SLOPE_M,
   SEA_WALL_TOP_M,
@@ -13,6 +14,7 @@ import {
 } from '../config';
 import { biomeWeights, emptyWeights } from './biomes';
 import type { FootprintSource } from './gauge';
+import type { ChunkDescription } from './generate';
 
 /*
  * The coast: pure functions of (seed, world distance), no Three.js.
@@ -24,7 +26,8 @@ import type { FootprintSource } from './gauge';
  * - above COAST_SEA_THRESHOLD there is sea, its waterline (`shoreLateral`) closing in
  *   continuously from SEA_OUTER_M at the threshold to SHORE_NEAR_M at weight 1;
  * - a beach BEACH_WIDTH_M wide runs along the landward side of the waterline, and a low sea
- *   wall behind it (`seaWall`), fading out as it lies further from the line.
+ *   wall behind it (`seaWall`), fading out as it lies further from the line, with a gap where
+ *   a level crossing's road runs on to the beach (`seaWallPieces`).
  */
 
 /** The coast's shoreline at a chunk-local `x`: the waterline's lateral distance, or null where there is no sea. */
@@ -82,6 +85,73 @@ export function seaWall(shore: number): SeaWall | null {
   return height > 0 ? { lateral0, lateral1, height } : null;
 }
 
+/** A sea wall's cross-section where there is none: flat on the ground where the wall fades out. */
+const NO_WALL: SeaWall = { lateral0: SEA_WALL_FADE_TO_M, lateral1: SEA_WALL_FADE_TO_M, height: 0 };
+
+/** The sea wall's cross-section at a shoreline sample: NO_WALL where there is no sea, or the wall has faded out. */
+export function wallAt(shore: number | null): SeaWall {
+  return (shore === null ? null : seaWall(shore)) ?? NO_WALL;
+}
+
+/**
+ * One straight run of sea wall, chunk-local: from `x0` to `x1`, its cross-section changing
+ * linearly from `start` to `end`. `capStart` and `capEnd` mark an end cut by a crossing's gap,
+ * which shows its cross-section.
+ */
+export interface SeaWallPiece {
+  x0: number;
+  x1: number;
+  start: SeaWall;
+  end: SeaWall;
+  capStart: boolean;
+  capEnd: boolean;
+}
+
+function lerpWall(a: SeaWall, b: SeaWall, t: number): SeaWall {
+  return {
+    lateral0: a.lateral0 + (b.lateral0 - a.lateral0) * t,
+    lateral1: a.lateral1 + (b.lateral1 - a.lateral1) * t,
+    height: a.height + (b.height - a.height) * t,
+  };
+}
+
+/**
+ * The sea wall along a chunk, piece by piece: between each two shoreline samples where the
+ * wall stands at either, less a gap over each level crossing's road (SEA_WALL_GAP_MARGIN_M
+ * wider each side), so the road runs through the wall and on to the beach. Pieces either side
+ * of a chunk edge meet there exactly: both take the cross-section from the same samples.
+ */
+export function seaWallPieces(chunk: Pick<ChunkDescription, 'middle' | 'near'>): SeaWallPiece[] {
+  const samples = chunk.middle.shore;
+  const pieces: SeaWallPiece[] = [];
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const a = samples[i] as ShoreSample;
+    const b = samples[i + 1] as ShoreSample;
+    const wa = wallAt(a.shore);
+    const wb = wallAt(b.shore);
+    if (wa.height <= 0 && wb.height <= 0) continue;
+    // The segment less every gap: walk along it, stepping over the gaps that overlap it.
+    let from = a.x;
+    let capStart = false;
+    const cut = (to: number, capEnd: boolean): void => {
+      if (to - from <= 1e-9) return;
+      const span = b.x - a.x;
+      pieces.push({ x0: from, x1: to, start: lerpWall(wa, wb, (from - a.x) / span), end: lerpWall(wa, wb, (to - a.x) / span), capStart, capEnd });
+    };
+    const gaps = chunk.near.crossings
+      .map((c) => [c.roadX0 - SEA_WALL_GAP_MARGIN_M, c.roadX1 + SEA_WALL_GAP_MARGIN_M] as const)
+      .filter(([g0, g1]) => g1 > a.x && g0 < b.x)
+      .sort((p, q) => p[0] - q[0]);
+    for (const [g0, g1] of gaps) {
+      if (g0 > from) cut(g0, true);
+      from = Math.max(from, g1);
+      capStart = true;
+    }
+    if (from < b.x) cut(b.x, false);
+  }
+  return pieces;
+}
+
 /**
  * The shoreline along the chunk at `start`, every COAST_SAMPLE_STEP from x = 0 to x = length
  * (both ends, so neighbouring chunks share their edge sample), or none at all when the chunk
@@ -102,7 +172,8 @@ export function generateShore(seed: number, start: number, length: number): Shor
 
 /**
  * Footprints of the coast: between each two shoreline samples with sea, the beach and the sea
- * as one flat box out to SEA_OUTER_M, and the sea wall's box where it stands.
+ * as one flat box out to SEA_OUTER_M; and a box round each piece of sea wall (`seaWallPieces`),
+ * none over a crossing's gap.
  */
 export const shoreFootprints: FootprintSource = (chunk, out) => {
   const samples = chunk.middle.shore;
@@ -112,18 +183,17 @@ export const shoreFootprints: FootprintSource = (chunk, out) => {
     if (a.shore === null || b.shore === null) continue;
     const near = Math.min(a.shore, b.shore);
     out.push({ source: 'middle.shore', kind: 'sea', x0: a.x, x1: b.x, lateral0: near - BEACH_WIDTH_M, lateral1: SEA_OUTER_M, bottom: 0, top: SEA_LIFT_M });
-    const wa = seaWall(a.shore);
-    const wb = seaWall(b.shore);
-    if (!wa && !wb) continue;
+  }
+  for (const p of seaWallPieces(chunk)) {
     out.push({
       source: 'middle.shore',
       kind: 'sea-wall',
-      x0: a.x,
-      x1: b.x,
-      lateral0: Math.min(wa?.lateral0 ?? Infinity, wb?.lateral0 ?? Infinity),
-      lateral1: Math.max(wa?.lateral1 ?? -Infinity, wb?.lateral1 ?? -Infinity),
+      x0: p.x0,
+      x1: p.x1,
+      lateral0: Math.min(p.start.lateral0, p.end.lateral0),
+      lateral1: Math.max(p.start.lateral1, p.end.lateral1),
       bottom: 0,
-      top: Math.max(wa?.height ?? 0, wb?.height ?? 0),
+      top: Math.max(p.start.height, p.end.height),
     });
   }
 };

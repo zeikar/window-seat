@@ -101,9 +101,9 @@ describe('river valleys, bridges and the coast in the world', () => {
       const bridge = firstBridge(seed);
       const world = new World(look, textures, { seed });
       world.prime((bridge.start + bridge.end) / 2);
-      // Vertices on each chunk edge, by row, in world distance.
-      const atEdge = new Map<string, number[]>();
-      let built = 0;
+      // Each chunk writes the whole valley, in world distance, and draws only its own stretch.
+      const written: { ground: number[]; water: number[] }[] = [];
+      let crossesEdge = false;
       for (const [i, slot] of world.middle.slots.entries()) {
         const index = world.middle.indexAt(i);
         if (Number.isNaN(index)) continue;
@@ -115,37 +115,41 @@ describe('river valleys, bridges and the coast in the world', () => {
         expect(ground.visible && water.visible).toBe(true);
         expect(ground.geometry.drawRange.count > 0).toBe(chunk.middle.rivers.length > 0);
         expect(water.geometry.drawRange.count > 0).toBe(chunk.middle.rivers.length > 0);
-        if (chunk.middle.rivers.length === 0) continue;
-        built++;
-        expect(ground.geometry.drawRange.count).toBe((VALLEY_ROWS - 1) * (VALLEY_KNOTS - 1) * 6);
-        const pos = positions(ground);
-        for (let r = 0; r < VALLEY_ROWS; r++) {
-          for (let k = 0; k < VALLEY_KNOTS; k++) {
-            const v = r * VALLEY_KNOTS + k;
-            const x = pos[v * 3] ?? NaN;
-            expect(x).toBeGreaterThanOrEqual(0);
-            expect(x).toBeLessThanOrEqual(chunk.length);
-            if (x === 0 || x === chunk.length) {
-              const key = `${chunk.start + x} ${r}`;
-              atEdge.set(key, [...(atEdge.get(key) ?? []), pos[v * 3 + 1] ?? NaN]);
-            }
-          }
+        for (const mesh of [ground, water]) {
+          const clip = (mesh.material as ShaderMaterial).uniforms.uClip?.value as Vector2;
+          expect([clip.x, clip.y]).toEqual([0, CHUNK_LENGTH]);
         }
-        // The water: within the chunk, below the datum near the line.
-        const w = positions(water);
-        expect(w[1]).toBeLessThan(-3);
-        for (let r = 0; r < RIVER_ROWS.length * 2; r++) expect(w[r * 3] ?? NaN).toBeLessThanOrEqual(chunk.length);
+        if (chunk.middle.rivers.length === 0) continue;
+        expect(ground.geometry.drawRange.count).toBe((VALLEY_ROWS - 1) * (VALLEY_KNOTS - 1) * 6);
+        const toWorld = (pos: Float32Array, n: number): number[] => {
+          const out: number[] = [];
+          for (let v = 0; v < n; v++) {
+            const x = pos[v * 3] ?? NaN;
+            if (x < 0 || x > chunk.length) crossesEdge = true;
+            out.push(chunk.start + x, pos[v * 3 + 1] ?? NaN, pos[v * 3 + 2] ?? NaN);
+          }
+          return out;
+        };
+        written.push({
+          ground: toWorld(positions(ground), VALLEY_ROWS * VALLEY_KNOTS),
+          water: toWorld(positions(water), RIVER_ROWS.length * 2),
+        });
+        // The water lies below the datum near the line.
+        expect(positions(water)[1]).toBeLessThan(-3);
       }
-      expect(built).toBeGreaterThan(0);
-      // Where two chunks share an edge inside the valley, both draw the same heights there.
-      let shared = 0;
-      for (const heights of atEdge.values()) {
-        if (heights.length < 2) continue;
-        const first = heights[0] ?? NaN;
-        for (const h of heights) expect(h).toBeCloseTo(first, 5);
-        shared++;
+      // The valley crosses a chunk edge, and every chunk it crosses writes the same polygons,
+      // so the halves either side of the edge (each chunk's clip) meet exactly, meander and all.
+      expect(written.length).toBeGreaterThan(1);
+      expect(crossesEdge).toBe(true);
+      const [first, ...rest] = written;
+      for (const other of rest) {
+        for (const part of ['ground', 'water'] as const) {
+          const a = first?.[part] ?? [];
+          const b = other[part];
+          expect(b).toHaveLength(a.length);
+          for (let k = 0; k < a.length; k++) expect(b[k] ?? NaN).toBeCloseTo(a[k] ?? NaN, 3);
+        }
       }
-      expect(shared).toBeGreaterThan(0);
       world.dispose();
     }
   });

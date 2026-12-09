@@ -107,7 +107,7 @@ test('frozen on the coast, the sea meets the sky at the horizon', async ({ page 
 });
 
 test('fast-forwarding past river valleys and the coast leaves renderer resources at a steady level', async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const errors = collectErrors(page);
   // From just before seed 7's first river valley: on through it, a coast and two more rivers,
   // then another coast.
@@ -115,7 +115,17 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
-  const forward = (metres: number) => page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
+  // In batches of 3 km, each ending with a pixel read back, so the GPU drains its queued
+  // frames as it goes rather than all at once.
+  const forward = async (metres: number) => {
+    for (let moved = 0; moved < metres; moved += 3000) {
+      await page.evaluate((m) => {
+        const h = window.__windowSeat!;
+        h.fastForward(m, 100);
+        h.readPixel(0.5, 0.5);
+      }, Math.min(3000, metres - moved));
+    }
+  };
   const passed = async (from: number, to: number) =>
     page.evaluate(
       ([a, b]) => {
@@ -130,23 +140,25 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
 
   const start = await memory();
   // Long enough for every slot of every band to have shown its content once: on this seed
-  // the base pools are still warming their last slots six kilometres in.
-  await forward(9000);
+  // the pools (the middle band's widened to the rivers' reach) are still warming their last
+  // slots fifteen kilometres in.
+  await forward(18_000);
   const warmed = await memory();
   await forward(6000);
   const later = await memory();
   await forward(6000);
   const latest = await memory();
-  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + 21_000, 3);
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + 30_000, 3);
   // The ride passed bridges and coast after the pools were warm.
-  expect(await passed(at + 9000, at + 21_000)).toEqual({ coast: true, bridge: true });
+  expect(await passed(at + 18_000, at + 30_000)).toEqual({ coast: true, bridge: true });
 
-  // Steady once the first river and coast have been in view: their shaders and the sand
-  // texture are made once, and nothing grows as more of them pass.
+  // Steady once the pools are warm: nothing grows as more rivers and coast pass.
   expect(later).toEqual(warmed);
   expect(latest).toEqual(warmed);
-  expect(warmed.textures).toBeLessThanOrEqual(start.textures + 1);
-  expect(warmed.programs).toBeLessThanOrEqual(start.programs + 1);
+  // Every texture and shader exists from the first frame: none is made when the first river or
+  // coast comes into view.
+  expect(warmed.textures).toBe(start.textures);
+  expect(warmed.programs).toBe(start.programs);
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
   expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);

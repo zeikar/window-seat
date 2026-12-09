@@ -390,6 +390,8 @@ export const SEA_WALL_SLOPE_M = 1.2;
 /** The sea wall fades to nothing as its distance from the line grows between these (m). */
 export const SEA_WALL_FADE_FROM_M = 110;
 export const SEA_WALL_FADE_TO_M = 150;
+/** A level crossing's road runs on to the beach through a gap in the sea wall, this much wider than the road each side (m). */
+export const SEA_WALL_GAP_MARGIN_M = 1.5;
 /** The beach and the sea lie this far above the ground and the far plain they cover (m). */
 export const SEA_LIFT_M = 0.06;
 /** Distance between the coast's shoreline samples (m); divides CHUNK_LENGTH. */
