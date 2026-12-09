@@ -15,6 +15,7 @@ import { freezeDistance, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
+import { nextStop } from './world/line';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
 
@@ -39,11 +40,15 @@ let motion = motionPrefs(prefersReducedMotion(window));
 
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
-// along it.
+// along it. The ride stops at the line's stations, found from the seed.
 const engine = new Engine({
   container,
   measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
-  ride: new Ride({ distance: frozen ?? 0, targetSpeed: motion.initialSpeed }),
+  ride: new Ride({
+    distance: frozen ?? 0,
+    targetSpeed: motion.initialSpeed,
+    stops: (after) => nextStop(seed, after),
+  }),
   sway: motion.sway,
   frozen: frozen !== null,
   update: (dt) => {
@@ -83,6 +88,7 @@ watchReducedMotion(window, (reduced) => {
   engine.redraw();
 });
 
+// Riding means not paused: a station stop is still riding, so the lock stays held while stopped.
 const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
 installControls({

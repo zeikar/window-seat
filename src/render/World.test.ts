@@ -36,7 +36,7 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
-import { GROUND_COVER_DRAW } from './layers';
+import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -160,8 +160,12 @@ describe('World', () => {
         expect(Math.abs(slot.group.position.x)).toBeLessThan(10_000);
       }
       let instances = 0;
+      // Geometry shared by many meshes (a layer's pooled assemblies) is checked once.
+      const seen = new Set<unknown>();
       world.object.traverse((o) => {
         if (!(o instanceof Mesh)) return;
+        if (!(o instanceof InstancedMesh) && seen.has(o.geometry)) return;
+        seen.add(o.geometry);
         const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
         for (const value of array) expect(Math.abs(value)).toBeLessThan(FAR_CHUNK_LENGTH + 3000);
         // Instance translations are chunk-local too: within a chunk, or a wire's reach past it.
@@ -445,9 +449,11 @@ describe('World', () => {
     expect(Object.values(GROUND_COVER_DRAW).every((d) => d !== 'none')).toBe(true);
   });
 
-  it('builds no feature layers when no kind is registered', () => {
-    const world = new World(look, textures, { seed: 3, layers: { near: [], middle: [], far: [] } });
-    for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
+  it('builds one layer per registered kind in every slot', () => {
+    const world = makeWorld(3);
+    for (const slot of world.near.slots) expect(slot.layers).toHaveLength(NEAR_LAYERS.length);
+    for (const slot of world.middle.slots) expect(slot.layers).toHaveLength(MIDDLE_LAYERS.length);
+    for (const slot of world.far.slots) expect(slot.layers).toHaveLength(FAR_LAYERS.length);
   });
 
   it('rejects an invalid seed', () => {

@@ -1,5 +1,6 @@
 import type { ChunkDescription } from '../world/generate';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
+import { crossingRoads, crossingSignals } from './crossings';
 import { tunnelHillLayer, tunnelNearLayer } from './tunnelLayers';
 
 /*
@@ -42,12 +43,14 @@ import { tunnelHillLayer, tunnelNearLayer } from './tunnelLayers';
 /** Near-band layer kinds, in draw order. Append one line per layer kind. */
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  crossingSignals,
   tunnelNearLayer,
 ];
 
 /** Middle-band layer kinds, in draw order. Append one line per layer kind. */
 export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  crossingRoads,
   tunnelHillLayer,
 ];
 

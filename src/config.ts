@@ -110,6 +110,31 @@ export const REDUCED_MOTION_SPEED = 30 / 3.6;
 /** Under reduced motion: share (0–1) of near poles that are built; the rest are thinned out. */
 export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 
+// Station stops (sim/Ride.ts)
+//
+// The ride's states: RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING. Braking begins where
+// the distance left to the next stop point is the braking distance at STATION_BRAKE_DECEL, and
+// follows the remaining distance so the window's centre ends at the platform's middle. A train
+// that cannot stop with the whole window inside the platform even at STATION_BRAKE_DECEL_MAX
+// (joining late, or a jump along the line) runs through and plans the next station. Braking
+// from cruise loses CRUISE_SPEED / (2 · STATION_BRAKE_DECEL) ≈ 13.9 s against cruising on to the
+// stop point; that plus the dwell fits in OPENING_STOP_RESERVE_S (a unit test checks it).
+
+/** Comfortable service deceleration into a station (m/s²). */
+export const STATION_BRAKE_DECEL = 0.6;
+/** Strongest service deceleration (m/s²): beyond it, the train runs through the station. */
+export const STATION_BRAKE_DECEL_MAX = 1.0;
+/** How long the train stands at a platform (s). */
+export const STATION_DWELL_S = 10;
+/** Constant acceleration away from a station, up to the rider's target speed (m/s²). */
+export const STATION_DEPART_ACCEL = 0.6;
+/**
+ * Half the window's span along the line (m), centred on the camera and so on the train's
+ * distance: the whole span stops inside the platform. render/Carriage.ts's WINDOW.halfWidth
+ * is this value (a Carriage test keeps them equal).
+ */
+export const WINDOW_HALF_WIDTH_M = 2.05;
+
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;
 export const NEAR_BAND_MAX = 15;
@@ -562,3 +587,88 @@ export const MOUNTAIN_RIDGE_RAISE: readonly number[] = [0, 0.3, 0.25, 0.12];
 /** The interior's reflection in the glass (render/tunnelGlass.ts): its image size (texels). */
 export const REFLECTION_TARGET_WIDTH = 512;
 export const REFLECTION_TARGET_HEIGHT = 168;
+
+// Level crossings (world/crossings.ts, render/crossings.ts)
+//
+// A crossing's road runs straight out from the line on the window side: over the track flush
+// with the rail top, down a ramp off the embankment, through the gap in the fence and on across
+// the fields. Its signal post (two red lamps under the black-and-yellow crossing sign) and its
+// barrier stand by the road where it leaves the railway's land at the fence line: the window
+// shows nothing of the ground nearer than about 14 m, and the barrier's arm, a metre up, only
+// clears the bench's backrest from about 11 m out. The post stands on the road's far side along
+// the line (+x, the left of road traffic coming towards the track), and the barrier's arm
+// reaches back across the road from beside it.
+//
+// The lights and the barrier are pure functions of the train's distance and the ride time
+// (crossingState). The seat may be anywhere in the two-car train, so the train is taken to
+// reach CROSSING_TRAIN_REACH_M either side of it.
+
+/** The road beyond the embankment's crest: its ramp down to the ground, and how far out it runs (m). */
+export const CROSSING_RAMP_RUN_M = 7;
+export const CROSSING_ROAD_OUTER_M = MIDDLE_BAND_MAX;
+/** The road's surface lies this far above the ground off the embankment, over the fields (m). */
+export const CROSSING_ROAD_LIFT_M = 0.04;
+/** The road deck's thickness over the track and the ramp (m). */
+export const CROSSING_DECK_DEPTH_M = 0.2;
+/** White edge lines along both sides of the road, in from its edges: width and inset (m). */
+export const CROSSING_EDGE_LINE_M = 0.15;
+export const CROSSING_EDGE_LINE_INSET_M = 0.3;
+/**
+ * The edge lines run from the embankment's crest, down the ramp, to this far out (m); further
+ * out they would be under a pixel wide.
+ */
+export const CROSSING_EDGE_LINE_OUTER_M = 50;
+/** The signal post: lateral, distance beyond the road's edge along the line, height and radius (m). */
+export const CROSSING_POST_LATERAL = 12;
+export const CROSSING_POST_OFFSET_M = 0.8;
+export const CROSSING_POST_HEIGHT = 3.5;
+export const CROSSING_POST_RADIUS = 0.08;
+/** Black and yellow bands up the post (m), up to the lamps. */
+export const CROSSING_POST_BAND_M = 0.25;
+/** The two lamps: height of their centres, half the distance between them, lens and backplate radii (m). */
+export const CROSSING_LAMP_HEIGHT = 2.45;
+export const CROSSING_LAMP_HALF_SPACING = 0.45;
+export const CROSSING_LAMP_RADIUS = 0.16;
+export const CROSSING_LAMP_PLATE_RADIUS = 0.26;
+/** The crossing sign (an X of two striped boards): its centre's height, board length and width (m), and the boards' angle from level (degrees). */
+export const CROSSING_SIGN_HEIGHT = 3.1;
+export const CROSSING_SIGN_LENGTH = 1.3;
+export const CROSSING_SIGN_WIDTH = 0.2;
+export const CROSSING_SIGN_ANGLE_DEG = 35;
+/** Black and yellow bands along the sign's boards and the barrier's arm (m). */
+export const CROSSING_STRIPE_M = 0.22;
+export const CROSSING_ARM_STRIPE_M = 0.45;
+/**
+ * The barrier: its arm's lateral (just behind the post, seen from the train), how far its pivot
+ * stands from the post towards the road, the pivot's height, and the machine's lateral behind
+ * the arm (m).
+ */
+export const CROSSING_BARRIER_LATERAL = 12.2;
+export const CROSSING_BARRIER_OFFSET_M = 0.35;
+export const CROSSING_BARRIER_PIVOT_HEIGHT = 0.95;
+export const CROSSING_MACHINE_LATERAL = 12.48;
+/** The arm reaches across the road to this far short of its other edge (m); its radius (m). */
+export const CROSSING_ARM_TIP_INSET_M = 0.3;
+export const CROSSING_ARM_RADIUS = 0.06;
+/** The raised arm's angle from level (degrees). */
+export const CROSSING_ARM_UP_DEG = 85;
+/**
+ * How far the train reaches either side of the seat (m): the seat may be anywhere in the
+ * two-car train, so the whole train lies within this of it.
+ */
+export const CROSSING_TRAIN_REACH_M = TRAIN_LENGTH_M;
+/**
+ * The lights come on when the train's front is this far from the crossing's centre (m): about
+ * 20 s at cruise speed. They go off once the train's rear has cleared the road.
+ */
+export const CROSSING_WARNING_M = 330;
+/** The barrier lowers while the train's front comes from the first to the second distance before the crossing (m). */
+export const CROSSING_LOWER_START_M = 250;
+export const CROSSING_LOWER_END_M = 160;
+/** The barrier rises while the train's rear runs this far past the road (m). */
+export const CROSSING_RAISE_M = 60;
+/**
+ * The lamps alternate with this period (s): each is lit for half of it, one at a time, so each
+ * flashes once a second, well under the 3 Hz flash limit.
+ */
+export const CROSSING_BLINK_PERIOD_S = 1;
