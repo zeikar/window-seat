@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BIOME_SAMPLE_STEP,
   CHUNK_LENGTH,
+  FAR_CHUNK_SPAN,
   FEATURE_CLEARANCE_M,
   FENCE_POST_RADIUS,
   FIELD_INNER_JITTER,
@@ -17,7 +18,8 @@ import {
   WIRE_ATTACH_HEIGHTS,
 } from '../config';
 import { hash01 } from '../sim/random';
-import { BIOMES, biomeWeights } from './biomes';
+import { BIOMES, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
+import { ridgeScale } from './coast';
 import {
   type ChunkDescription,
   chunkStart,
@@ -33,6 +35,7 @@ import {
   standingPolePosition,
 } from './generate';
 import { featuresIn, toChunkFeature } from './line';
+import { landSpans } from './river';
 import { cameraRelative, chunkOffset } from './track';
 import { keptPoles, keptWireSpans } from './wires';
 
@@ -55,6 +58,11 @@ function* chunkPairs(seed: number): Generator<[ChunkDescription, ChunkDescriptio
       previous = next;
     }
   }
+}
+
+/** The first coast stretch of a seed. */
+function firstCoast(seed: number): BiomeStretch {
+  for (let k = 0; ; k++) for (const s of segmentStretches(seed, k)) if (s.biome === 'coast') return s;
 }
 
 function* chunks(seed: number): Generator<ChunkDescription> {
@@ -212,10 +220,55 @@ describe('continuity across chunk boundaries', () => {
       let previous = ridgeHeight(5, layer, 0);
       for (let d = 0.5; d < 2000; d += 0.5) {
         const h = ridgeHeight(5, layer, d);
-        expect(h).toBeGreaterThanOrEqual(spec.minHeight);
-        expect(h).toBeLessThanOrEqual(spec.maxHeight);
+        const scale = ridgeScale(5, d);
+        expect(h).toBeGreaterThanOrEqual(spec.minHeight * scale);
+        expect(h).toBeLessThanOrEqual(spec.maxHeight * scale);
         expect(Math.abs(h - previous)).toBeLessThan(0.5);
         previous = h;
+      }
+    }
+  });
+
+  it('sinks the ridges continuously towards the coast, by ridgeScale, joined across every chunk edge', () => {
+    for (const seed of SEEDS) {
+      const coast = firstCoast(seed);
+      const core = stretchCore(coast);
+      for (const [layer, spec] of RIDGE_LAYERS.entries()) {
+        // Through the whole blend in and out: no jump between samples a metre apart.
+        let previous = ridgeHeight(seed, layer, coast.start - 300);
+        for (let d = coast.start - 300; d < coast.end + 300; d += 1) {
+          const h = ridgeHeight(seed, layer, d);
+          expect(h).toBeLessThanOrEqual(spec.maxHeight * ridgeScale(seed, d) + 1e-9);
+          expect(Math.abs(h - previous)).toBeLessThan(2);
+          previous = h;
+        }
+        // Gone in the coast's core: the sea runs out to the horizon there.
+        expect(ridgeHeight(seed, layer, (core.start + core.end) / 2)).toBe(0);
+      }
+      // Chunk by chunk across the coast, each chunk's ridges end where the next one's start.
+      let a = generateChunk(seed, Math.floor((coast.start - 300) / CHUNK_LENGTH));
+      while (a.start < coast.end + 300) {
+        const b = generateChunk(seed, a.index + 1);
+        for (const [layer, ridge] of a.far.ridges.entries()) {
+          expect(ridge.heights.at(-1)).toBe(b.far.ridges[layer]?.heights[0]);
+          ridge.heights.forEach((h, i) => expect(h).toBe(ridgeHeight(seed, layer, a.start + i * ridge.step)));
+        }
+        a = b;
+      }
+    }
+  });
+
+  it('joins far chunks of ridges exactly where the coast sinks them', () => {
+    for (const seed of SEEDS) {
+      const coast = firstCoast(seed);
+      const span = CHUNK_LENGTH * FAR_CHUNK_SPAN;
+      // Every far-chunk boundary within reach of the coast's blend.
+      for (let f = Math.floor((coast.start - 300) / span); f * span < coast.end + 300; f++) {
+        const lastOfThis = generateChunkRidges(seed, (f + 1) * FAR_CHUNK_SPAN - 1);
+        const firstOfNext = generateChunkRidges(seed, (f + 1) * FAR_CHUNK_SPAN);
+        for (const [layer, ridge] of lastOfThis.ridges.entries()) {
+          expect(ridge.heights.at(-1), `seed ${seed}, far chunk ${f}, layer ${layer}`).toBe(firstOfNext.ridges[layer]?.heights[0]);
+        }
       }
     }
   });
@@ -285,15 +338,28 @@ describe('continuity across chunk boundaries', () => {
       for (const [a, b] of chunkPairs(seed)) {
         const rows = new Set(a.middle.groundStrips.map((s) => s.row));
         expect(rows.size).toBeGreaterThan(0);
+        // The fields cover all the ground but the river valleys, which drop below them.
+        const land = landSpans(
+          a.middle.rivers.map((v) => ({ start: v.x0, end: v.x1 })),
+          0,
+          CHUNK_LENGTH,
+        );
         for (const row of rows) {
           const stripsA = a.middle.groundStrips.filter((s) => s.row === row);
           const stripsB = b.middle.groundStrips.filter((s) => s.row === row);
-          expect(stripsA[0]?.x0).toBe(0);
-          expect(stripsA.at(-1)?.x1).toBe(CHUNK_LENGTH);
-          for (let i = 1; i < stripsA.length; i++) {
-            expect(stripsA[i]?.x0).toBe(stripsA[i - 1]?.x1);
-            expect(stripsA[i]?.field).toBe((stripsA[i - 1]?.field ?? NaN) + 1);
+          const covered: [number, number][] = [];
+          for (const [i, s] of stripsA.entries()) {
+            const span = covered.at(-1);
+            if (span && span[1] === s.x0) span[1] = s.x1;
+            else covered.push([s.x0, s.x1]);
+            // The next field, or the same one again on the far side of a valley.
+            const previous = stripsA[i - 1];
+            if (previous && previous.x1 === s.x0) expect(s.field).toBe(previous.field + 1);
+            else if (previous) expect(s.field - previous.field).toBeLessThanOrEqual(1);
           }
+          expect(covered).toEqual(land);
+          // A valley across the boundary leaves no field to continue.
+          if (land.at(-1)?.[1] !== CHUNK_LENGTH || b.middle.rivers.some((v) => v.x0 <= 0)) continue;
           const last = stripsA.at(-1);
           const first = stripsB[0];
           // A field cut by the boundary continues with the same identity on the other side.

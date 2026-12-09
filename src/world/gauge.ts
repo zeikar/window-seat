@@ -11,7 +11,9 @@ import {
   WIRE_RADIUS,
   type GaugePart,
 } from '../config';
+import { shoreFootprints } from './coast';
 import type { ChunkDescription } from './generate';
+import { bridgeFootprints, riverFootprints } from './river';
 import { trackCentreline } from './track';
 
 /*
@@ -149,6 +151,9 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  bridgeFootprints,
+  riverFootprints,
+  shoreFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

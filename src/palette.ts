@@ -120,7 +120,31 @@ export const ALBEDO = {
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.
    */
   moquette: [0x1c2a6b, 0x283c88, 0x2c4292, 0x4862b0],
+  /** Beach sand and river gravel (the baked sand texture paints with these). */
+  sand: [0xb59a7a, 0xcdb48e, 0xe2cfa6, 0xf2e5c4],
 } as const satisfies Record<string, readonly number[]>;
+
+/**
+ * River valleys, bridges and the coast: the water's own colour under the sky it mirrors, the
+ * surf, the meadow on the valley floor, the wet sand at the waterline and the bridge's paint.
+ * The piers, abutments and sea wall are concrete (ALBEDO.concrete).
+ */
+export const WATERSIDE = {
+  /** A clear river over a stony bed: green-blue, multiplied into the baked water. */
+  riverWater: 0x86b8ae,
+  /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon. */
+  seaWater: 0x4a90e0,
+  /** The surf breaking along the waterline. */
+  surf: 0xfdf8ec,
+  /** Tint over the grass on the valley floor and sides: a lush meadow. */
+  meadow: 0xd8ecb0,
+  /** Tint over the sand where the waves wet it. */
+  wetSand: 0xa89a90,
+  /** The bridge's girders: oxide-red paint. */
+  girder: 0x9a4c3c,
+  /** The walkway and its railing: grey-blue painted steel. */
+  railing: 0x8d96a8,
+} as const satisfies Record<string, number>;
 
 /**
  * The carriage interior, a bright daytime commuter car: flat colours for its surfaces (the
