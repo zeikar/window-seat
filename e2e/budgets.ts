@@ -251,12 +251,14 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * - Medium's calls at the station 183 → 185 (two slots in view), within its 1.42× (186);
  * - Medium's programs 43 → 44 at every view, over its 1.75× (43), so they go 1.75× → 1.76× (44);
  *   High's 1.8× (45) and Ultra's 2× (50) hold theirs;
- * - triangles by far the most: the clumps are 12 triangles each, a few tens of thousands to a
- *   slot, and a slot's whole draw counts wherever any of it is in view (the interior close-up
- *   counts the slot in the strip of window above the bench). Each preset's factor goes to its
- *   worst view's ratio, rounded up: Medium 2.3× → 17.5× (the interior, 16.99×), High 3.55× → 28×
- *   (the interior, 27.04×; the paddies' 450 809 against #64's 1.5 M there) and Ultra 4.05× → 82×
- *   (the paddies, 79.5×, three slots; 82× puts the paddies' budget at #64's 1.5 M).
+ * - triangles by far the most, so they are budgeted apart: the clumps are 12 triangles each, up
+ *   to 40 000 to a slot, and a slot's whole draw counts wherever any of it is in view (the
+ *   interior close-up counts the slot in the strip of window above the bench). The checks take
+ *   the grass's own triangles (the debug handle's `renderInfo.grassTriangles`) out of the
+ *   frame's before its factor applies, so the triangle factors stay the look's and catch any
+ *   other growth, and hold the grass to {@link GRASS_TRIANGLES}: each preset's worst view,
+ *   rounded up to 10 000. High's paddies stay within #64's 1.5 M, frame and grass together, and
+ *   Ultra's grass within three slots of `GRASS.maxClumps` (config.ts).
  *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
@@ -273,9 +275,9 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.42, triangles: 17.5, programs: 1.76, textures: 2.2, renderTargets: 6 },
-  high: { calls: 1.85, triangles: 28, programs: 1.8, textures: 2.5, renderTargets: 8 },
-  ultra: { calls: 2, triangles: 82, programs: 2, textures: 3, renderTargets: 8 },
+  medium: { calls: 1.42, triangles: 2.3, programs: 1.76, textures: 2.2, renderTargets: 6 },
+  high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 8 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -408,6 +410,17 @@ export const GRASS_FRAME: Readonly<
     },
   },
 };
+
+/**
+ * The grass's own triangles (#64) each preset may draw at any reference view, apart from its
+ * triangle factor: its worst view in {@link GRASS_FRAME} (after − before), rounded up to 10 000
+ * (Medium the station's 267 996, High the paddies' and interior's 420 192, Ultra the paddies'
+ * 1 419 468). Low draws no grass.
+ */
+export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 270_000, high: 430_000, ultra: 1_420_000 };
+
+/** How many middle slots' grass a view can hold at most (Ultra's grass cap: that many slots of `maxClumps`). */
+export const GRASS_SLOTS_IN_VIEW = 3;
 
 /** #64's limits on High at the paddies: triangles, and grass's draw calls per middle slot. */
 export const GRASS_HIGH_PADDIES_TRIANGLES = 1_500_000;

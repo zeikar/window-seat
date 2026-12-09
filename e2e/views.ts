@@ -3,6 +3,7 @@ import { PRESETS, type QualityPreset } from '../src/render/quality';
 import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  GRASS_TRIANGLES,
   RENDER_BUDGETS,
   REFERENCE_VIEWS,
   referenceQuery,
@@ -74,14 +75,17 @@ export function frameCounts(page: Page): Promise<RenderMeasure> {
  * The preset is in force, and a frame of the view is within its render budget, drawing into
  * exactly the render targets the preset has now. Its sun shadow pass (#55) is counted in the
  * budget's calls: none on a preset without cascades (Low), some on the others, at every view.
+ * Its grass's triangles (#64) are held to their own allowance, apart from the factor's.
  * Returns the counts.
  */
 export async function expectWithinBudget(page: Page, preset: QualityPreset, view: ReferenceViewName): Promise<RenderMeasure> {
   expect(await page.evaluate(() => window.__windowSeat!.quality.preset)).toBe(preset);
   const counts = await frameCounts(page);
-  const shadowCalls = await page.evaluate(() => window.__windowSeat!.renderInfo.shadowCalls);
-  const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls })}`;
-  expect(budgetOverruns(counts, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+  const { shadowCalls, grassTriangles } = await page.evaluate(() => window.__windowSeat!.renderInfo);
+  const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls, grassTriangles })}`;
+  // The grass's triangles (#64) have their own allowance; the factor holds the rest.
+  expect(budgetOverruns({ ...counts, triangles: counts.triangles - grassTriangles }, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+  expect(grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
   expect(counts.renderTargets, where).toBe(EXPECTED_RENDER_TARGETS[preset]);
   if (PRESETS[preset].shadows.cascades === 0) expect(shadowCalls, where).toBe(0);
   else {

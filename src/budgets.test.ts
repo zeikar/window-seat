@@ -7,6 +7,8 @@ import {
   EXPECTED_RENDER_TARGETS,
   GRASS_CALLS_PER_SLOT,
   GRASS_FRAME,
+  GRASS_SLOTS_IN_VIEW,
+  GRASS_TRIANGLES,
   GRASS_HIGH_PADDIES_TRIANGLES,
   GTAO_ADDS,
   MAPS_ADDS,
@@ -23,9 +25,10 @@ import {
   referenceQuery,
   type ReferenceViewName,
 } from '../e2e/budgets';
-import { QUALITY_PRESETS } from './config';
+import { GRASS, QUALITY_PRESETS } from './config';
 import { surfaceDefineCombinations } from './materials';
 import { QUALITY_PRESET_NAMES } from './render/quality';
+import { CLUMP_TRIANGLES } from './render/vegetation/grass';
 import { biomeWeights } from './world/biomes';
 import { nextFeature, nextStop } from './world/line';
 
@@ -172,28 +175,37 @@ describe('render budgets', () => {
     expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
   });
 
-  it('fit #64’s grass on every preset with it, High within 1.5 M triangles at the paddies, and Medium’s programs raised no higher than needed', () => {
+  it('fit #64’s grass on every preset with it: the frame within its factors, the grass within its own allowance, no higher than needed', () => {
     for (const preset of ['medium', 'high', 'ultra'] as const) {
+      const grass = (view: ReferenceViewName): number => GRASS_FRAME[preset].after[view].triangles - GRASS_FRAME[preset].before[view].triangles;
       for (const view of NAMES) {
         const { before, after } = { before: GRASS_FRAME[preset].before[view], after: GRASS_FRAME[preset].after[view] };
         const budget = RENDER_BUDGETS[preset][view];
         expect(after.calls, `${preset} ${view}`).toBeLessThanOrEqual(budget.calls);
-        expect(after.triangles, `${preset} ${view}`).toBeLessThanOrEqual(budget.triangles);
         expect(after.programs, `${preset} ${view}`).toBeLessThanOrEqual(budget.programs);
+        // The rest of the frame's triangles within the preset's factor, the grass's within its allowance.
+        expect(after.triangles - grass(view), `${preset} ${view}`).toBeLessThanOrEqual(budget.triangles);
+        expect(grass(view), `${preset} ${view}`).toBeGreaterThanOrEqual(0);
+        expect(grass(view), `${preset} ${view}`).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
         // One program, and at most GRASS_CALLS_PER_SLOT calls per middle slot: one per slot
-        // drawing grass, and there are never more than three of them in view.
+        // drawing grass, and there are never more than GRASS_SLOTS_IN_VIEW of them in view.
         expect(after.programs - before.programs, `${preset} ${view}`).toBe(1);
         expect(after.calls - before.calls, `${preset} ${view}`).toBeGreaterThanOrEqual(0);
-        expect(after.calls - before.calls, `${preset} ${view}`).toBeLessThanOrEqual(3);
-        expect(after.triangles, `${preset} ${view}`).toBeGreaterThanOrEqual(before.triangles);
+        expect(after.calls - before.calls, `${preset} ${view}`).toBeLessThanOrEqual(GRASS_SLOTS_IN_VIEW);
       }
-      // The preset's triangle factor is its worst view's ratio, rounded up (no more room than that, but for Ultra's 1.5 M).
-      const worst = Math.max(...NAMES.map((view) => GRASS_FRAME[preset].after[view].triangles / PRE_EPIC_BASELINE.counts[view].triangles));
-      expect(BUDGET_FACTORS[preset].triangles).toBeGreaterThanOrEqual(worst);
+      // The allowance is the worst view's grass rounded up to 10 000: no higher than needed.
+      const worst = Math.max(...NAMES.map(grass));
+      expect(GRASS_TRIANGLES[preset], preset).toBe(Math.ceil(worst / 10_000) * 10_000);
+      // At most GRASS_SLOTS_IN_VIEW slots of the cap's clumps.
+      expect(GRASS_TRIANGLES[preset], preset).toBeLessThanOrEqual(GRASS_SLOTS_IN_VIEW * GRASS.maxClumps * CLUMP_TRIANGLES);
     }
+    // The triangle factors are the look's, unraised by the grass.
+    expect([BUDGET_FACTORS.medium.triangles, BUDGET_FACTORS.high.triangles, BUDGET_FACTORS.ultra.triangles]).toEqual([2.3, 3.55, 4.05]);
+    // #64: High at the paddies within 1.5 M triangles, frame and grass together (measured, and its budget).
     expect(GRASS_FRAME.high.after.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
-    expect(RENDER_BUDGETS.high.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
-    expect(RENDER_BUDGETS.ultra.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    expect(RENDER_BUDGETS.high.paddies.triangles + GRASS_TRIANGLES.high).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    // Ultra's grass within GRASS_SLOTS_IN_VIEW slots of GRASS.maxClumps (above), and within 1.5 M with its frame.
+    expect(RENDER_BUDGETS.ultra.paddies.triangles + GRASS_TRIANGLES.ultra).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
     // Medium's calls hold the grass at 1.42×; its programs' 1.76×, 0.01 less would not.
     const base = PRE_EPIC_BASELINE.counts;
@@ -205,6 +217,7 @@ describe('render budgets', () => {
     expect(fits('programs', BUDGET_FACTORS.medium.programs - 0.01)).toBe(false);
     // Low draws no grass (config.ts), so its counts and budget are unchanged.
     expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
+    expect(GRASS_TRIANGLES.low).toBe(0);
     expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 });
   });
 

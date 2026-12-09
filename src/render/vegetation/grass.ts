@@ -723,7 +723,13 @@ class GrassSlot implements FeatureLayer<ChunkDescription> {
     this.mesh.visible = table.clumps > 0;
   }
 
-  /** Take the mesh out (no draw, no program) and free the geometry's GPU copies (uploaded again when grass next draws). */
+  /**
+   * Take the mesh out (no draw, no program) and free the geometry's GPU copies (uploaded again
+   * when grass next draws). Every slot's geometry shares the clump's index and position
+   * attributes, and `geometry.dispose()` frees their GL buffers for all of them: so the slots
+   * must release together (the kind's `apply`, on a preset without grass), never one alone
+   * while others still draw.
+   */
   release(): void {
     if (this.mesh.parent) {
       this.object.remove(this.mesh);
