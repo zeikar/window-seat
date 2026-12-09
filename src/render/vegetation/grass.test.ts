@@ -267,34 +267,31 @@ describe('the grass layer', () => {
     expect(MIDDLE_LAYERS).toContain(grassLayer);
   });
 
-  it('draws on Medium and up only, comes up and goes down cleanly on a switch, freeing its geometry on Low', () => {
+  it('draws on Medium and up only, comes up and goes down cleanly on a switch, out of the scene and its geometry freed on Low', () => {
     const world = grassWorld();
-    const meshes = grassMeshes(world);
-    expect(meshes.length).toBe(world.middle.slots.length);
-    // Low: nothing drawn, and no map bake for it.
+    // Low: no grass in the scene (so none is drawn or compiled), and no map bake for it.
     expect(grassSettings(look).rangeM).toBe(0);
-    expect(meshes.every((m) => !m.visible)).toBe(true);
+    expect(grassMeshes(world)).toEqual([]);
     const freed = new Set<unknown>();
-    for (const m of meshes) m.geometry.addEventListener('dispose', () => freed.add(m.geometry));
     let wasOn = false;
     for (const preset of [...QUALITY_PRESET_NAMES, 'medium', 'low', 'ultra', 'low'] as const) {
       setGrassQuality(look, preset);
       const on = QUALITY_PRESETS[preset].grass.rangeM > 0;
-      const built = meshes.filter((m) => m.parent?.visible);
+      const meshes = grassMeshes(world);
+      if (!on) {
+        expect(meshes, preset).toEqual([]);
+        if (wasOn) expect(freed.size, preset).toBeGreaterThan(0);
+        wasOn = false;
+        continue;
+      }
+      wasOn = true;
+      expect(meshes.length, preset).toBe(world.middle.slots.length);
+      for (const m of meshes) m.geometry.addEventListener('dispose', () => freed.add(m.geometry));
+      expect(mapBakeCount()).toBe(1);
+      const built = meshes.filter((m) => m.parent?.parent?.visible);
       expect(built.length, preset).toBeGreaterThan(0);
-      for (const m of built) {
-        const g = m.geometry as InstancedBufferGeometry;
-        expect(m.visible, preset).toBe(on && g.instanceCount > 0);
-        if (!on) expect(g.instanceCount).toBe(0);
-      }
-      if (on) {
-        expect(mapBakeCount()).toBe(1);
-        // At least one slot in view draws, and every drawn slot's count is its table's.
-        expect(built.some((m) => m.visible)).toBe(true);
-      } else if (wasOn) {
-        expect(freed.size, preset).toBeGreaterThan(0);
-      }
-      wasOn = on;
+      for (const m of built) expect(m.visible, preset).toBe((m.geometry as InstancedBufferGeometry).instanceCount > 0);
+      expect(built.some((m) => m.visible), preset).toBe(true);
     }
   });
 

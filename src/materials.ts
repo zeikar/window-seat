@@ -456,8 +456,8 @@ export const ORM_OCCLUSION_SCALE = 2;
  *   `translucencyPower` sharpens it about the sun's direction.
  */
 export const BLADES = {
-  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 3 },
-  rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 3 },
+  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2 },
+  rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
 } as const;
 
 /**

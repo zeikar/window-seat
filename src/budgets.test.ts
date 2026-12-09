@@ -4,6 +4,9 @@ import {
   CI_TREND_REFERENCE,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  GRASS_CALLS_PER_SLOT,
+  GRASS_FRAME,
+  GRASS_HIGH_PADDIES_TRIANGLES,
   GTAO_ADDS,
   MAPS_ADDS,
   MEDIUM_BEFORE_MAPS,
@@ -166,6 +169,42 @@ describe('render budgets', () => {
     expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
     // The maps add no draw and no target.
     expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
+  });
+
+  it('fit #64’s grass on every preset with it, High within 1.5 M triangles at the paddies, and Medium’s raised factors no higher than needed', () => {
+    for (const preset of ['medium', 'high', 'ultra'] as const) {
+      for (const view of NAMES) {
+        const { before, after } = { before: GRASS_FRAME[preset].before[view], after: GRASS_FRAME[preset].after[view] };
+        const budget = RENDER_BUDGETS[preset][view];
+        expect(after.calls, `${preset} ${view}`).toBeLessThanOrEqual(budget.calls);
+        expect(after.triangles, `${preset} ${view}`).toBeLessThanOrEqual(budget.triangles);
+        expect(after.programs, `${preset} ${view}`).toBeLessThanOrEqual(budget.programs);
+        // One program, and at most GRASS_CALLS_PER_SLOT calls per middle slot: one per slot
+        // drawing grass, and there are never more than three of them in view.
+        expect(after.programs - before.programs, `${preset} ${view}`).toBe(1);
+        expect(after.calls - before.calls, `${preset} ${view}`).toBeGreaterThanOrEqual(0);
+        expect(after.calls - before.calls, `${preset} ${view}`).toBeLessThanOrEqual(3);
+        expect(after.triangles, `${preset} ${view}`).toBeGreaterThanOrEqual(before.triangles);
+      }
+      // The preset's triangle factor is its worst view's ratio, rounded up (no more room than that, but for Ultra's 1.5 M).
+      const worst = Math.max(...NAMES.map((view) => GRASS_FRAME[preset].after[view].triangles / PRE_EPIC_BASELINE.counts[view].triangles));
+      expect(BUDGET_FACTORS[preset].triangles).toBeGreaterThanOrEqual(worst);
+    }
+    expect(GRASS_FRAME.high.after.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    expect(RENDER_BUDGETS.high.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    expect(RENDER_BUDGETS.ultra.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    expect(GRASS_CALLS_PER_SLOT).toBe(6);
+    // Medium's calls and programs: 0.01 less of either would not hold the grass somewhere.
+    const base = PRE_EPIC_BASELINE.counts;
+    const fits = (key: 'calls' | 'programs', factor: number): boolean =>
+      NAMES.every((view) => GRASS_FRAME.medium.after[view][key] <= Math.floor(base[view][key] * factor));
+    expect(fits('calls', BUDGET_FACTORS.medium.calls)).toBe(true);
+    expect(fits('calls', BUDGET_FACTORS.medium.calls - 0.01)).toBe(false);
+    expect(fits('programs', BUDGET_FACTORS.medium.programs)).toBe(true);
+    expect(fits('programs', BUDGET_FACTORS.medium.programs - 0.01)).toBe(false);
+    // Low draws no grass (config.ts), so its counts and budget are unchanged.
+    expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
+    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 });
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

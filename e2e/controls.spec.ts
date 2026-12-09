@@ -295,11 +295,15 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   await expect(menu).toBeHidden();
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
   await expect(gear).toBeFocused();
+  // The bar's countdown runs again once the menu closes: wake it, as slow frames (SwiftShader
+  // on Medium) can let it hide before the next click.
+  await wakeControls(page);
   await gear.click();
   await expect(menu).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(menu).toBeHidden();
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
+  await wakeControls(page);
   await gear.click();
   await expect(menu).toBeVisible();
   await page.mouse.click(200, 200);

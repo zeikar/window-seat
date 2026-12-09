@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   Color,
   DoubleSide,
+  Group,
   InstancedBufferGeometry,
   Mesh,
   ShaderMaterial,
@@ -623,7 +624,13 @@ function writeShared(registry: GrassRegistry): void {
 
 /** A slot's grass: one instanced draw of its clumps, its table in its own material's uniforms. */
 class GrassSlot implements FeatureLayer<ChunkDescription> {
-  readonly object: Mesh;
+  /**
+   * The slot's holder: the grass mesh is in it only while the preset has grass, so a preset
+   * without (Low) neither draws it nor compiles its program (Engine.compile compiles hidden
+   * objects too, so the feature layers out of view are ready).
+   */
+  readonly object = new Group();
+  readonly mesh: Mesh;
   private readonly geometry: InstancedBufferGeometry;
   private readonly material: ShaderMaterial;
   private readonly regionData = new Float32Array(GRASS.maxEntries * 4);
@@ -663,9 +670,14 @@ class GrassSlot implements FeatureLayer<ChunkDescription> {
         side: DoubleSide,
       }),
     );
-    this.object = new Mesh(g, this.material);
-    this.object.name = 'grass';
-    this.object.visible = false;
+    this.object.name = 'grass-holder';
+    this.mesh = new Mesh(g, this.material);
+    this.mesh.name = 'grass';
+    this.mesh.visible = false;
+    // It receives the sun's shadows and casts none (render/World.ts sets the same on the meshes
+    // in its bands when made; this one is not in the band then).
+    this.mesh.receiveShadow = true;
+    this.mesh.castShadow = false;
   }
 
   build(chunk: ChunkDescription): void {
@@ -676,8 +688,13 @@ class GrassSlot implements FeatureLayer<ChunkDescription> {
   /** Rebuild the table for the chunk held and the preset in force (a build, or a switch). */
   refresh(): void {
     const settings = this.registry.settings;
-    if (!this.chunk || settings.rangeM <= 0) {
-      this.object.visible = false;
+    if (settings.rangeM <= 0) {
+      this.release();
+      return;
+    }
+    this.object.add(this.mesh);
+    if (!this.chunk) {
+      this.mesh.visible = false;
       this.geometry.instanceCount = 0;
       return;
     }
@@ -703,14 +720,17 @@ class GrassSlot implements FeatureLayer<ChunkDescription> {
     const sphere = this.geometry.boundingSphere!;
     sphere.center.set(length / 2, 0.5, -(l0 + l1) / 2);
     sphere.radius = Math.hypot(length / 2 + 1, (l1 - l0) / 2 + 1, 1.5);
-    this.object.visible = table.clumps > 0;
+    this.mesh.visible = table.clumps > 0;
   }
 
-  /** Free the geometry's GPU copies (it is uploaded again when grass next draws). */
+  /** Take the mesh out (no draw, no program) and free the geometry's GPU copies (uploaded again when grass next draws). */
   release(): void {
-    this.object.visible = false;
+    if (this.mesh.parent) {
+      this.object.remove(this.mesh);
+      this.geometry.dispose();
+    }
+    this.mesh.visible = false;
     this.geometry.instanceCount = 0;
-    this.geometry.dispose();
   }
 
   dispose(): void {
