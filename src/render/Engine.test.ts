@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CRUISE_SPEED, DPR_CAP } from '../config';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
+import type { FrameTimeFeed, FrameTimeSink, GpuTimer } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
 import { PRESETS, QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
 
@@ -99,6 +100,46 @@ describe('Engine', () => {
     expect(ride.distance).toBe(300);
     expect(seen).toHaveLength(400);
     expect(renders).toBe(0);
+  });
+
+  it('times frames only for the overlay or while auto quality measures, handing auto the frame intervals', () => {
+    // No timer-query extension: frame times are the intervals between drawn frames.
+    const engine = {
+      ride: new Ride({ distance: 100 }),
+      renderer: { getContext: () => ({ getExtension: () => null }) },
+      measure: false,
+      isFrozen: false,
+      frameCount: 0,
+      gpuTimer: null as GpuTimer | null,
+      feed: null as FrameTimeFeed | null,
+      timing: false,
+      renderFrame: () => undefined,
+      makeTimer: (Engine.prototype as unknown as { makeTimer(): GpuTimer }).makeTimer,
+    };
+    const draw = (Engine.prototype as unknown as { draw(dt: number): void }).draw;
+    // What the loop's frame callback does with a drawn frame.
+    const frame = (now: number) => {
+      engine.feed?.frame(now);
+      draw.call(engine, 0.016);
+    };
+    const measureFrames = (sink: FrameTimeSink | null) => Engine.prototype.measureFrames.call(engine as unknown as Engine, sink);
+    frame(0);
+    // Off: no timer at all.
+    expect(engine.gpuTimer).toBeNull();
+
+    const got: number[] = [];
+    measureFrames({ frameTime: (ms) => got.push(ms), restart: () => undefined });
+    expect(engine.timing).toBe(true);
+    expect(engine.gpuTimer?.source).toBe('cpu');
+    for (const now of [1000, 1016, 1050]) frame(now);
+    expect(got).toEqual([16, 34]);
+    expect(engine.gpuTimer?.stats().samples).toBe(3);
+    // Auto off: frames are no longer timed or handed out.
+    measureFrames(null);
+    expect(engine.timing).toBe(false);
+    for (const now of [2000, 2016]) frame(now);
+    expect(got).toEqual([16, 34]);
+    expect(engine.gpuTimer?.stats().samples).toBe(3);
   });
 
   it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {

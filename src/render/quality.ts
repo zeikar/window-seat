@@ -171,8 +171,6 @@ export interface QualityOptions {
    * task of its own (`setTimeout(run, 0)`).
    */
   readonly schedule?: (run: () => void) => void;
-  /** The preset auto starts on; by default the stored one ({@link readStoredAutoPreset}), else AUTO_PRESET. */
-  readonly autoPreset?: QualityPreset;
 }
 
 /**
@@ -194,7 +192,8 @@ export class Quality implements FrameTimeSink {
     this.options = options;
     this.current = options.choice;
     this.storage = options.storage ?? null;
-    this.policy = new AutoQualityPolicy(options.autoPreset ?? readStoredAutoPreset(this.storage) ?? AUTO_PRESET);
+    // Auto starts on the preset it settled on last visit, else AUTO_PRESET (startPreset).
+    this.policy = new AutoQualityPolicy(startPreset('auto', this.storage));
     if (this.current === 'auto') options.measure?.(this);
   }
 
