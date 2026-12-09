@@ -110,6 +110,31 @@ export const REDUCED_MOTION_SPEED = 30 / 3.6;
 /** Under reduced motion: share (0–1) of near poles that are built; the rest are thinned out. */
 export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 
+// Station stops (sim/Ride.ts)
+//
+// The ride's states: RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING. Braking begins where
+// the distance left to the next stop point is the braking distance at STATION_BRAKE_DECEL, and
+// follows the remaining distance so the window's centre ends at the platform's middle. A train
+// that cannot stop with the whole window inside the platform even at STATION_BRAKE_DECEL_MAX
+// (joining late, or a jump along the line) runs through and plans the next station. Braking
+// from cruise loses CRUISE_SPEED / (2 · STATION_BRAKE_DECEL) ≈ 13.9 s against cruising on to the
+// stop point; that plus the dwell fits in OPENING_STOP_RESERVE_S (a unit test checks it).
+
+/** Comfortable service deceleration into a station (m/s²). */
+export const STATION_BRAKE_DECEL = 0.6;
+/** Strongest service deceleration (m/s²): beyond it, the train runs through the station. */
+export const STATION_BRAKE_DECEL_MAX = 1.0;
+/** How long the train stands at a platform (s). */
+export const STATION_DWELL_S = 10;
+/** Constant acceleration away from a station, up to the rider's target speed (m/s²). */
+export const STATION_DEPART_ACCEL = 0.6;
+/**
+ * Half the window's span along the line (m), centred on the camera and so on the train's
+ * distance: the whole span stops inside the platform. render/Carriage.ts's WINDOW.halfWidth
+ * is this value (a Carriage test keeps them equal).
+ */
+export const WINDOW_HALF_WIDTH_M = 2.05;
+
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;
 export const NEAR_BAND_MAX = 15;

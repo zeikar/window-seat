@@ -23,6 +23,7 @@ import {
   RAIL_JOINT_SPACING,
   GAUGE_BODY_HALF_WIDTH,
   TRACK_BED_HEIGHT,
+  WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
@@ -185,6 +186,25 @@ describe('Carriage', () => {
     expect(wide / narrow).toBeGreaterThan(1.5);
     const m = screenOf(carriage, camera, new Vector3(w.mullionX, CAMERA_EYE_ABOVE_FLOOR, glassZ + 0.01));
     expect(hitAt(carriage, camera, m.x, horizonY(camera))?.name).toBe('carriage-panels');
+  });
+
+  it('opens the window over the half-width the ride stops inside the platform (config WINDOW_HALF_WIDTH_M)', () => {
+    // The ride (src/sim, which cannot import render code) reads the window's span from config.
+    expect(WINDOW.halfWidth).toBe(WINDOW_HALF_WIDTH_M);
+    // And the drawn opening really spans it: at eye height on the glass, just inside each end
+    // is the outside, and just beyond the frame is the carriage.
+    const { carriage, camera } = setup();
+    const glassZ = -CARRIAGE_WALL_LATERAL - WINDOW.wallThickness;
+    const at = (x: number) => {
+      const p = screenOf(carriage, camera, new Vector3(x, CAMERA_EYE_ABOVE_FLOOR, glassZ));
+      expect(p.x).toBeGreaterThan(0);
+      expect(p.x).toBeLessThan(1);
+      return hitAt(carriage, camera, p.x, p.y, true)?.name ?? 'outside';
+    };
+    for (const sx of [-1, 1]) {
+      expect(at(sx * (WINDOW_HALF_WIDTH_M - 0.03)), `inside ${sx}`).toBe('outside');
+      expect(at(sx * (WINDOW_HALF_WIDTH_M + WINDOW.frame + 0.03)), `beyond ${sx}`).not.toBe('outside');
+    }
   });
 
   for (const [label, aspect] of [
