@@ -398,7 +398,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   padding: 6px;
   border: 1px solid var(--ws-ui-edge);
   border-radius: 16px;
-  background: var(--ws-ui-surface);
+  background: var(--ws-ui-menu-surface);
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
   backdrop-filter: blur(10px) saturate(1.2);
 }
@@ -676,10 +676,12 @@ export function installControls(options: ControlsOptions): Controls {
   };
 
   /**
-   * Keys while the settings menu is open: Esc closes it (focus back on its button); with focus
-   * in it, the arrows, Home and End move between its options, Space picks one (Enter does by
-   * the button's own click), and Tab closes it and moves on from its button. True when the
-   * key was the menu's.
+   * Keys while the settings menu is open, wherever focus is (a click on its heading, or a
+   * browser that does not focus a clicked button, leaves it outside the options): Esc closes
+   * it (focus back on its button); the arrows, Home and End move between its options (into
+   * them from outside); Space picks the focused option and is swallowed otherwise, so it never
+   * pauses under the menu (Enter picks by the button's own click); Tab closes it and moves on
+   * from its button. True when the key was the menu's.
    */
   const menuKey = (event: KeyboardEvent): boolean => {
     if (event.key === 'Escape') {
@@ -687,9 +689,7 @@ export function installControls(options: ControlsOptions): Controls {
       closeSettings(true);
       return true;
     }
-    const active = doc.activeElement;
-    const index = menuItems.indexOf(active as HTMLButtonElement);
-    if (index < 0) return false;
+    const index = menuItems.indexOf(doc.activeElement as HTMLButtonElement);
     const target = menuFocusTarget(event.key, index, menuItems.length);
     if (target !== null) {
       event.preventDefault();
@@ -703,7 +703,7 @@ export function installControls(options: ControlsOptions): Controls {
     if (isSpace(event)) {
       // The bar's key-up handler stops Space's own click, so press the option here.
       event.preventDefault();
-      if (!event.repeat) menuItems[index]?.click();
+      if (index >= 0 && !event.repeat) menuItems[index]?.click();
       return true;
     }
     return event.key === 'Enter';
@@ -803,6 +803,12 @@ export function installControls(options: ControlsOptions): Controls {
   pauseButton.addEventListener('click', () => controls.togglePause());
   fullscreenButton.addEventListener('click', () => controls.toggleFullscreen());
   settingsButton.addEventListener('click', () => controls.toggleSettings());
+  // A press on the menu's heading or padding keeps focus where it is (on an option), instead of
+  // dropping it to the page. Cancelling mousedown is what stops the focus change: a cancelled
+  // pointerdown does not in Chrome, and touch fires mousedown too.
+  menu.addEventListener('mousedown', (event) => {
+    if (!(event.target instanceof Element && event.target.closest('.ws-menu-item'))) event.preventDefault();
+  });
   for (const { section, option, el } of items) {
     el.addEventListener('click', () => {
       section.select(option);

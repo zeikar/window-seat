@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QualityChoice } from '../render/quality';
 import { CRUISE_SPEED, REDUCED_MOTION_SPEED, SPEED_MAX, SPEED_MIN, SPEED_STEP } from '../config';
-import { uiCssVariables } from '../palette';
+import { UI_COLORS, uiCssVariables } from '../palette';
 import {
   CONTROLS_CSS,
   IdleTimer,
@@ -322,6 +322,24 @@ describe('controls stylesheet', () => {
     expect(used.length).toBeGreaterThan(0);
     for (const name of used) expect(defined, name).toContain(name);
     for (const value of Object.values(uiCssVariables())) expect(value).toMatch(/^rgb\(\d+ \d+ \d+( \/ [\d.]+)?\)$/);
+  });
+
+  it('backs the settings menu with its own surface, its text readable (4.5:1) even over a white view', () => {
+    expect(CONTROLS_CSS).toMatch(/\.ws-menu \{[^}]*background: var\(--ws-ui-menu-surface\);/);
+    const channels = (color: number) => [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+    const luminance = (rgb: number[]) => {
+      const [r = 0, g = 0, b = 0] = rgb.map((c) => {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const a = UI_COLORS.menuSurfaceOpacity;
+    const over = (view: number) => channels(UI_COLORS.surface).map((c, i) => a * c + (1 - a) * (channels(view)[i] ?? 0));
+    const ink = luminance(channels(UI_COLORS.ink));
+    for (const view of [0xffffff, 0xfff4e4]) {
+      expect((ink + 0.05) / (luminance(over(view)) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('hides the cursor with the controls', () => {

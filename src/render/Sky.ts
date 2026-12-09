@@ -270,7 +270,8 @@ export class Sky {
 
   /**
    * Whether the dome dithers its own output (it is drawn straight to the canvas) or leaves
-   * that to the final pass (the HDR path). Set once, before the first compile.
+   * that to the final pass (the HDR path). Set before the first compile, and again (before the
+   * recompile) when a preset change moves to the other path.
    */
   setOutputDither(on: boolean): void {
     const material = this.dome.material as ShaderMaterial;

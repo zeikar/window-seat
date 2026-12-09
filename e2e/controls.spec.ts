@@ -263,17 +263,42 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   expect(await page.evaluate(() => localStorage.getItem('window-seat.quality'))).toBe('high');
   await expect(item('high')).toHaveAttribute('aria-checked', 'true');
   await expect(item('low')).toHaveAttribute('aria-checked', 'false');
-  // Picking leaves the menu open, so presets can be compared; Esc closes it, focus on the gear.
+  // Picking leaves the menu open, so presets can be compared.
   await expect(menu).toBeVisible();
+
+  // While the menu is open, Space and the arrows are the menu's wherever focus is: a click on
+  // its heading keeps focus on the option, and with focus off the options (as where a browser
+  // does not focus a clicked button) Space is swallowed and the arrows move into the list.
+  // Neither pauses the ride nor changes its speed.
+  await page.locator('.ws-menu-heading').click();
+  await expect(menu).toBeVisible();
+  await expect(item('high')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(item('medium')).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await expect(item('auto')).toBeFocused();
+  expect(await ride(page)).toMatchObject({ targetSpeed: speed, paused: false });
+  expect(await page.evaluate(() => window.__windowSeat!.quality.choice)).toBe('high');
+  // Space on an option picks it; Auto then shows the preset it is on.
+  await page.keyboard.press('Space');
+  await expect(item('auto')).toHaveText('Auto (Medium)');
+  await expect(item('auto')).toHaveAttribute('aria-checked', 'true');
+  expect(await ride(page)).toMatchObject({ targetSpeed: speed, paused: false });
+
+  // Esc closes the menu, focus back on the gear; Tab and a press outside close it too.
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
   await expect(gear).toBeFocused();
-
-  // Auto shows the preset it is on; a press outside closes the menu.
   await gear.click();
-  await item('auto').click();
-  await expect(item('auto')).toHaveText('Auto (Medium)');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(menu).toBeHidden();
+  await expect(gear).toHaveAttribute('aria-expanded', 'false');
+  await gear.click();
+  await expect(menu).toBeVisible();
   await page.mouse.click(200, 200);
   await expect(menu).toBeHidden();
 
