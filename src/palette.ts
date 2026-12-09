@@ -122,6 +122,8 @@ export const UI_COLORS = {
   /** Thin edge around each button. */
   edge: 0xfff4e4,
   edgeOpacity: 0.22,
+  /** Hover tint inside the speed pill: the ink, faintly. */
+  highlightOpacity: 0.16,
   /** Keyboard focus ring: the warm cloud-rim gold. */
   focus: 0xffd98c,
 } as const;
@@ -143,6 +145,7 @@ export function uiCssVariables(): Record<string, string> {
     '--ws-ui-surface-hover': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceHoverOpacity),
     '--ws-ui-ink': cssRgb(UI_COLORS.ink),
     '--ws-ui-edge': cssRgb(UI_COLORS.edge, UI_COLORS.edgeOpacity),
+    '--ws-ui-highlight': cssRgb(UI_COLORS.ink, UI_COLORS.highlightOpacity),
     '--ws-ui-focus': cssRgb(UI_COLORS.focus),
   };
 }

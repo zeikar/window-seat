@@ -270,7 +270,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   border-radius: 0 19px 19px 0;
 }
 .ws-pill .ws-button:hover {
-  background: var(--ws-ui-surface-hover);
+  background: var(--ws-ui-highlight);
 }
 .ws-speed-value {
   min-width: 4.6em;
