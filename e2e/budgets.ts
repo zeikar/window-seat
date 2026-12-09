@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.4× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.42× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -216,9 +216,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * textures (2 more: the maps) and render targets stay within their earlier factors. Low's
  * counts are unchanged, its 30 programs (all its budget) among them.
  *
+ * GTAO (#57) draws no scene: at every view of Medium, High and Ultra it adds exactly
+ * {@link GTAO_ADDS}, its two full-screen triangles (2 calls, 2 triangles), 2 programs, 4
+ * textures and 2 render targets. That puts Medium's station frame at 185 calls, over the 183
+ * its 1.4× floor held exactly, so Medium's calls go 1.4× → 1.42× (186 there). Medium's
+ * programs are then 40 at the station, all of its 1.6× (40): the next program on Medium raises
+ * its factor. Render targets count GTAO as its two.
+ *
  * Raises foreseen now:
- * - calls: the planar reflection (the water child) is a second scene render. GTAO (#57) adds
- *   no scene render, only its two full-screen triangles ({@link GTAO_ADDS});
+ * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
  *   normal and ORM maps; the physical sky (#52) keeps its three tables live (transmittance,
  *   multiple scattering, sky view), so Low has 16 of its 17 at the paddies;
@@ -232,7 +238,7 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.4, triangles: 2.3, programs: 1.6, textures: 2, renderTargets: 6 },
+  medium: { calls: 1.42, triangles: 2.3, programs: 1.6, textures: 2, renderTargets: 6 },
   high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 8 },
   ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
 };
