@@ -548,10 +548,11 @@ export const STATION_BOARD_TEXTURE_WIDTH = 960;
 export const STATION_BOARD_TEXTURE_HEIGHT = 320;
 /**
  * Name board textures the stations layer keeps (render/stations.ts): station `n` shows texture
- * `n mod STATION_BOARD_TEXTURES`. Stations sharing one are at least two station spacings apart,
- * far beyond the near band's slots, so two are plenty.
+ * `n mod STATION_BOARD_TEXTURES`. Stations sharing one are at least that many station spacings
+ * apart (STATION_SPACING_MIN_M), and the near band's slots hold far less of the line, so one is
+ * enough: it is uploaded at the first station and only repainted in place after that.
  */
-export const STATION_BOARD_TEXTURES = 2;
+export const STATION_BOARD_TEXTURES = 1;
 /** Board props keep this far inside the platform's ends (m). */
 export const STATION_PROP_MARGIN_M = 1;
 /** The bench: offset of its middle from the stop point, length, depth, seat and back heights, lateral of its front (m). */

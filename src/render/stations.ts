@@ -62,8 +62,8 @@ import { createOutline, createOutlineMaterial, createToonMaterial, type Look } f
  * with an inverted-hull outline; colours come from palette.ts (STATION, STATION_BOARD, VENDING).
  *
  * Each slot has fixed pools (InstancedMesh, MAX_STATION_PROPS of each kind) refilled in place
- * for each chunk. The name boards are painted with Canvas2D into a small pool of textures the
- * kind shares, BOARD_TEXTURES of them, one per station by its number: every board of a station
+ * for each chunk. The name boards are painted with Canvas2D into a pool of textures the kind
+ * shares (STATION_BOARD_TEXTURES of them, picked by station number): every board of a station
  * shows the same face, so all the chunks of one station share one texture, and stations using
  * the same texture are far further apart than the near band's slots reach (a unit test checks
  * it). A board is painted when a chunk with boards is built and its texture shows another
@@ -327,8 +327,15 @@ function pool(
   mesh.name = name;
   mesh.count = 0;
   mesh.visible = false;
+  // Drawn whenever its slot holds a station, in view or not (a few draw calls), so every
+  // resource of the layer is uploaded at the first station, never later.
+  mesh.frustumCulled = false;
   group.add(mesh);
-  if (outline) group.add(createOutline(mesh, outline));
+  if (outline) {
+    const hull = createOutline(mesh, outline);
+    hull.frustumCulled = false;
+    group.add(hull);
+  }
   return mesh;
 }
 
