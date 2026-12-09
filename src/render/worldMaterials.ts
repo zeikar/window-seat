@@ -1,33 +1,34 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
 import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
+import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies and fields
-// (paddy water mirrors the painted sky), and the far ridges' flat, layered silhouettes. Both
+// (paddy water mirrors the sky), and the far ridges' flat, layered silhouettes. Both
 // read the shared look uniforms, so a palette change reaches them. No outlines: terrain and far
 // layers have none.
 
 /**
- * The painted sky's colour in a world direction: the dome's gradient and sun glow (Sky.ts),
- * without its dither. Paddy water reflects it.
+ * The sky's colour in a world direction (unit): the physical sky's radiance, graded by the
+ * palette's art direction, from the atmosphere's sky-view table (atmosphere/luts.ts), as the dome
+ * draws it without its sun disc and dither. Paddy water, rivers and the sea reflect it.
  */
+/**
+ * The look's shared uniforms with those {@link SKY_COLOR_GLSL} reads (the atmosphere's sky view and
+ * the sun's azimuth) put in if they are not there yet. A material that compiles `skyColor`
+ * spreads these rather than `look.uniforms`, so it shares them whichever is made first, the
+ * material or the Atmosphere.
+ */
+export function skyColorUniforms(look: Look): Look['uniforms'] & AtmosphereUniforms {
+  atmosphereUniforms(look);
+  return look.uniforms as Look['uniforms'] & AtmosphereUniforms;
+}
+
 export const SKY_COLOR_GLSL = /* glsl */ `
+${SKY_VIEW_GLSL}
 vec3 skyColor(vec3 d) {
-  vec2 flatDir = d.xz / max(length(d.xz), 1e-4);
-  vec2 flatSun = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
-  float sunward = dot(flatDir, flatSun) * 0.5 + 0.5;
-  sunward *= sunward;
-  vec3 horizon = sqrt(mix(uHorizonAway, uHorizon, sunward));
-  float e = max(d.y, 0.0);
-  float low = mix(0.07, 0.12, sunward);
-  vec3 c = mix(horizon, sqrt(uSkyLow), smoothstep(0.0, low, e));
-  c = mix(c, sqrt(uSkyUpper), smoothstep(low * 0.8, 0.26, e));
-  c = mix(c, sqrt(uSkyTop), smoothstep(0.18, 0.6, e));
-  c *= c;
-  float s = max(dot(d, uSunDir), 0.0);
-  float glow = 0.45 * pow(s, 6.0) + 0.55 * pow(s, 80.0);
-  return mix(c, uSunGlow, clamp(glow, 0.0, 1.0));
+  return skyView(d);
 }
 `;
 
@@ -139,7 +140,7 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
   return new ShaderMaterial({
     name: 'ground',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       uWater: { value: water },
       uGrass: { value: grass },
       uFieldLow: { value: new Color(ALBEDO.fieldTint[0]) },

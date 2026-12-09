@@ -36,6 +36,7 @@ import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from '
 import type { TunnelView } from './render/tunnelGlass';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { AutoQualityStatus } from './render/autoQuality';
+import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
 
 type Pixel = [number, number, number, number];
 
@@ -116,6 +117,35 @@ export interface DebugHandle {
    * the carriage's ceiling hides from the real view.
    */
   probeSky(pitchDeg: number, yawDeg: number): Pixel[];
+  /**
+   * The physical sky (#52): where its sky-view table is filled (`gpu`, or `cpu` without
+   * half-float render targets), the full-screen passes its tables have taken on the GPU since
+   * startup (3 at startup; they are redrawn only on a palette or sun change), the CPU fills
+   * (the fallback), and the sun's azimuth and elevation in force (degrees).
+   */
+  readonly atmosphere: {
+    backend: AtmosphereBackend | null;
+    passes: number;
+    cpuFills: number;
+    sunAzimuthDeg: number;
+    sunElevationDeg: number;
+  };
+  /**
+   * Move the sun to an elevation (degrees above the horizon), keeping its azimuth: the light on
+   * every surface, the clouds, the sky and its reflections follow. Redraws the sky-view table in
+   * one pass (at most 3); allocates nothing. For the day cycle's sun and the children that need
+   * it in frame (#58 bloom, #62 glints).
+   */
+  setSunElevation(deg: number): void;
+  /**
+   * Turn the sun to an azimuth (degrees clockwise from straight out of the window towards the
+   * direction of travel; the palette's convention), keeping its elevation: as {@link
+   * setSunElevation}, with no pass at all (the sky view is relative to the sun's azimuth). Around
+   * 20° puts the default sun's disc in frame.
+   */
+  setSunAzimuth(deg: number): void;
+  /** Fill the sky view on the GPU or (the fallback) the CPU, from now on. */
+  setAtmosphereBackend(backend: AtmosphereBackend): void;
   /** The line's seed. */
   readonly seed: number;
   /** Chunks built, built now and pooled, per band. */
@@ -275,6 +305,7 @@ export function installDebugHandle(
   tunnels?: Pick<TunnelView, 'update'>,
   quality?: { readonly choice: QualityChoice },
   autoQuality?: () => AutoQualityStatus & { on: boolean },
+  atmosphere?: Atmosphere,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   // Frozen, with getters, so tests read live values but cannot change anything.
@@ -357,6 +388,27 @@ export function installDebugHandle(
     },
     probeSky(pitchDeg: number, yawDeg: number) {
       return probeSky(engine, sky, pitchDeg, yawDeg);
+    },
+    get atmosphere() {
+      return {
+        backend: atmosphere?.backend ?? null,
+        passes: atmosphere?.passes ?? 0,
+        cpuFills: atmosphere?.cpuFills ?? 0,
+        sunAzimuthDeg: atmosphere?.sunAzimuthDeg ?? look.palette.sunAzimuthDeg,
+        sunElevationDeg: atmosphere?.sunElevationDeg ?? look.palette.sunElevationDeg,
+      };
+    },
+    setSunElevation(deg: number) {
+      if (!atmosphere) throw new Error('no atmosphere');
+      atmosphere.setSun(atmosphere.sunAzimuthDeg, deg);
+    },
+    setSunAzimuth(deg: number) {
+      if (!atmosphere) throw new Error('no atmosphere');
+      atmosphere.setSun(deg, atmosphere.sunElevationDeg);
+    },
+    setAtmosphereBackend(backend: AtmosphereBackend) {
+      if (!atmosphere) throw new Error('no atmosphere');
+      atmosphere.useBackend(backend);
     },
     seed: world.seed,
     get world() {

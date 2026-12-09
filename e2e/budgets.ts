@@ -197,7 +197,11 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   there; the planar reflection (the water child) is a second scene render. GTAO (#57) adds
  *   no scene render, only its two full-screen triangles ({@link GTAO_ADDS});
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
- *   normal and ORM maps;
+ *   normal and ORM maps; the physical sky (#52) keeps its three tables live (transmittance,
+ *   multiple scattering, sky view), so Low has 16 of its 17 at the paddies;
+ * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
+ *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
+ *   (25 × 1.2), and the next program on Low raises its factor;
  * - triangles: Medium's 1.5× against grass out to 50 m;
  * - render targets: GTAO takes two (the AO and its denoise; {@link EXPECTED_RENDER_TARGETS}),
  *   and bloom (a mip chain) usually more than one.

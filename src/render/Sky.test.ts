@@ -78,14 +78,16 @@ describe('Sky', () => {
     // pinned to the far plane, so it never covers anything drawn before it.
     expect(sky.dome.renderOrder).toBeGreaterThan(0);
     expect(material.vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.999999;/);
-    expect(material.uniforms.uDither!.value).toBe(textures.dither);
+    // Its dither is computed, not fetched: the dome samples one texture, the sky view.
+    expect(material.uniforms).not.toHaveProperty('uDither');
+    expect([...material.fragmentShader.matchAll(/\b(?:texture\w*|texelFetch)\((\w+)/g)].map((m) => m[1])).toEqual(['uSkyViewLut']);
   });
 
   it('dithers its own output only when drawn straight to the canvas (the HDR path dithers in the final pass)', () => {
     const sky = new Sky(look, textures);
     const material = sky.dome.material as ShaderMaterial;
     expect(sky.outputDither).toBe(true);
-    expect(material.fragmentShader).toMatch(/#ifdef OUTPUT_DITHER[\s\S]*uDither[\s\S]*#endif/);
+    expect(material.fragmentShader).toMatch(/#ifdef OUTPUT_DITHER[\s\S]*gl_FragCoord[\s\S]*#endif/);
     const version = material.version;
     sky.setOutputDither(false);
     expect(sky.outputDither).toBe(false);

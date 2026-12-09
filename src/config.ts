@@ -291,6 +291,67 @@ export const SKY_CLOUD_SUN_CLEARANCE_DEG = 4;
 export const SKY_CLOUD_DRIFT_AMPLITUDE_DEG = 3;
 export const SKY_CLOUD_DRIFT_PERIOD_S = 600;
 
+// Atmosphere (#52; render/atmosphere/): Hillaire's 2020 model of Earth's, in km and per km. The
+// palette scales the Rayleigh, Mie and ozone terms and sets the ground albedo, the phase's g and
+// the sun's strength (palette.ts); these are the physical constants it scales.
+/** Radius of the ground and of the atmosphere's top (km). */
+export const ATMOSPHERE_BOTTOM_RADIUS_KM = 6360;
+export const ATMOSPHERE_TOP_RADIUS_KM = 6460;
+/** Rayleigh scattering at the ground (per km, for red, green and blue) and its scale height (km). */
+export const ATMOSPHERE_RAYLEIGH_SCATTERING = [5.802e-3, 13.558e-3, 33.1e-3] as const;
+export const ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM = 8;
+/** Mie (aerosol) scattering and absorption at the ground (per km, grey) and their scale height (km). */
+export const ATMOSPHERE_MIE_SCATTERING = 3.996e-3;
+export const ATMOSPHERE_MIE_ABSORPTION = 0.444e-3;
+export const ATMOSPHERE_MIE_SCALE_HEIGHT_KM = 1.2;
+/** Ozone absorption at its peak (per km, for red, green and blue), in a tent-shaped layer: its peak's altitude and half-width (km). */
+export const ATMOSPHERE_OZONE_ABSORPTION = [0.65e-3, 1.881e-3, 0.085e-3] as const;
+export const ATMOSPHERE_OZONE_CENTRE_KM = 25;
+export const ATMOSPHERE_OZONE_HALF_WIDTH_KM = 15;
+/** The eye's altitude in the atmosphere (km): the sky is seen from the ground, as from the carriage. */
+export const ATMOSPHERE_VIEW_ALTITUDE_KM = 0.005;
+/**
+ * The precomputed tables (texels; half-float, linearly filtered): transmittance over altitude and
+ * view angle, multiple scattering over altitude and sun angle, and the sky seen from the eye over
+ * elevation and azimuth from the sun. Each is drawn once per palette in one full-screen pass; a
+ * sun move redraws the sky-view table only.
+ */
+export const ATMOSPHERE_TRANSMITTANCE_LUT = { width: 256, height: 64 } as const;
+export const ATMOSPHERE_MULTI_SCATTERING_LUT = { width: 32, height: 32 } as const;
+export const ATMOSPHERE_SKY_VIEW_LUT = { width: 192, height: 108 } as const;
+/**
+ * Ray-march samples per texel: along a transmittance ray, along each of the multiple-scattering
+ * table's directions (a grid of `MULTI_SCATTERING_DIRECTIONS`² over the sphere), and along a
+ * sky-view ray.
+ */
+export const ATMOSPHERE_TRANSMITTANCE_STEPS = 40;
+export const ATMOSPHERE_MULTI_SCATTERING_STEPS = 20;
+export const ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS = 8;
+export const ATMOSPHERE_SKY_VIEW_STEPS = 32;
+/**
+ * The art-direction grade's pull runs from the palette's horizon pull at the horizon to its top
+ * pull at this elevation (sine of the angle above the horizon) and above.
+ */
+export const SKY_GRADE_TOP_ELEVATION = 0.6;
+/**
+ * The grade keeps the sky within the display's range without bleaching its hue: above this
+ * level its brightest channel rolls off smoothly towards 1, and the other channels with it, so
+ * the glow round the sun stays golden instead of clipping to white. Only the sun's disc is HDR.
+ */
+export const SKY_GRADE_SHOULDER = 0.75;
+/**
+ * The sun's disc: its angular radius (degrees; drawn larger than the real 0.27°, as painted),
+ * its HDR radiance over the sky's sun intensity, and the limb darkening's exponent per channel
+ * (the disc's edge is cooler and dimmer than its middle).
+ *
+ * The radiance is deliberately far above the display (about 100 at golden hour), so until #58's
+ * bloom the disc clips to a flat white in every channel on Low and High, and its limb darkening
+ * does not show: it is there for the bloom to spread, which needs the disc's real HDR energy.
+ */
+export const SUN_DISC_RADIUS_DEG = 1.3;
+export const SUN_DISC_RADIANCE = 40;
+export const SUN_LIMB_DARKENING = [0.397, 0.503, 0.652] as const;
+
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */
 export const MAX_DT_S = 0.1;

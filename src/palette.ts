@@ -66,6 +66,41 @@ export interface Palette {
   /** Exposure: 1 leaves the image as lit. */
   readonly exposure: number;
 
+  // Atmosphere (#52): the physical sky (render/atmosphere/). Scales of Earth's atmosphere
+  // (config.ts, ATMOSPHERE_*), so 1 is Earth's clear air.
+  /** Rayleigh (air) scattering: more is a deeper blue overhead and a redder sun low down. */
+  readonly rayleighScale: number;
+  /** Mie (aerosol) scattering and absorption: more is a hazier, whiter horizon and a wider glow round the sun. */
+  readonly mieScale: number;
+  /** Mie phase asymmetry (0–1): higher keeps the haze's glow tighter round the sun. */
+  readonly mieG: number;
+  /** Ozone absorption: more takes orange out of the low sun's light, deepening the blue of the upper sky. */
+  readonly ozoneScale: number;
+  /** Ground albedo (0–1): light the ground bounces back into the air. */
+  readonly groundAlbedo: number;
+  /** The sun's illuminance in the sky's units: scales the whole sky's radiance (linear, before exposure). */
+  readonly sunIntensity: number;
+
+  // Art direction (#52): the physical sky's hue is pulled towards the painted gradient above
+  // (horizon, horizonAway, skyLow, skyUpper, skyTop, sunGlow, groundHaze) while its luminance
+  // stays physical, so golden hour keeps its warm horizon and blue-violet top.
+  /** How far (0–1) the hue is pulled to the painted one at the horizon. */
+  readonly skyHorizonPull: number;
+  /** How far (0–1) the hue is pulled to the painted one high up (config.ts, SKY_GRADE_TOP_ELEVATION). */
+  readonly skyTopPull: number;
+  /** Saturation after the pull: 1 leaves it, more is more vivid. */
+  readonly skySaturation: number;
+  /**
+   * The sky's luminance range: its luminance is raised to this power about 1 (1 is physical;
+   * lower lifts the deep blue overhead and keeps the glow round the sun from burning out).
+   */
+  readonly skyContrast: number;
+  /**
+   * How much light the air scatters back away from the sun (0–1; 1 is physical). Below 1 the
+   * sky brightens steadily towards the sun, as painted, instead of also brightening opposite it.
+   */
+  readonly skyBackscatter: number;
+
   // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
   /**
    * What full occlusion multiplies the image by: a blue-violet like the shadow tint, so creases
@@ -107,6 +142,19 @@ export const GOLDEN_HOUR: Palette = {
   cloudRim: 0xffd98c,
 
   exposure: 1,
+
+  rayleighScale: 1,
+  mieScale: 2,
+  mieG: 0.8,
+  ozoneScale: 1,
+  groundAlbedo: 0.3,
+  sunIntensity: 7,
+
+  skyHorizonPull: 0.9,
+  skyTopPull: 0.8,
+  skySaturation: 1.15,
+  skyContrast: 0.7,
+  skyBackscatter: 0,
 
   aoTint: 0x9a98e0,
   aoStrength: 0.9,
