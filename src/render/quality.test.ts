@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DPR_CAP, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
+import { DPR_CAP, QUALITY_AUTO_STORAGE_KEY, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
+import type { FrameTimeSink } from './gpuTimer';
 import {
   AUTO_PRESET,
   PRESETS,
@@ -11,8 +12,11 @@ import {
   pageStorage,
   presetFor,
   qualityParam,
+  readStoredAutoPreset,
   readStoredQuality,
   resolveQuality,
+  startPreset,
+  storeAutoPreset,
   storeQuality,
   type QualityPreset,
   type QualityStorage,
@@ -72,10 +76,22 @@ describe('the preset table', () => {
 });
 
 describe('choosing the preset', () => {
-  it('acts as Medium on auto, until auto-selection (#49)', () => {
+  it('starts auto on the preset it settled on last visit, else Medium', () => {
     expect(AUTO_PRESET).toBe('medium');
     expect(presetFor('auto')).toBe('medium');
-    for (const name of QUALITY_PRESET_NAMES) expect(presetFor(name)).toBe(name);
+    expect(presetFor('auto', 'low')).toBe('low');
+    for (const name of QUALITY_PRESET_NAMES) expect(presetFor(name, 'low')).toBe(name);
+    const storage = memoryStorage();
+    expect(startPreset('auto', storage)).toBe('medium');
+    storeAutoPreset(storage, 'low');
+    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBe('low');
+    expect(startPreset('auto', storage)).toBe('low');
+    // A preset choice is itself, whatever auto settled on.
+    expect(startPreset('high', storage)).toBe('high');
+    expect(startPreset('auto', memoryStorage({ [QUALITY_AUTO_STORAGE_KEY]: 'auto' }))).toBe('medium');
+    expect(readStoredAutoPreset(failingStorage)).toBeNull();
+    expect(() => storeAutoPreset(failingStorage, 'low')).not.toThrow();
+    expect(startPreset('auto', null)).toBe('medium');
   });
 
   it('reads every ?quality= value, and falls back to auto for an unknown one', () => {
@@ -167,5 +183,86 @@ describe('Quality', () => {
     quality.cycle();
     expect(quality.choice).toBe('medium');
     expect(applied).toEqual(['medium']);
+  });
+});
+
+describe('Quality on auto', () => {
+  /** A Quality on `auto` whose scheduled switches run only when the test says. */
+  function autoQuality(options: { choice?: 'auto' | QualityPreset; storage?: QualityStorage & { items: Record<string, string> } } = {}) {
+    const applied: QualityPreset[] = [];
+    const queued: (() => void)[] = [];
+    const sinks: (FrameTimeSink | null)[] = [];
+    const storage = options.storage ?? memoryStorage();
+    const quality = new Quality({
+      choice: options.choice ?? 'auto',
+      storage,
+      apply: (preset) => applied.push(preset),
+      measure: (sink) => sinks.push(sink),
+      schedule: (run) => queued.push(run),
+    });
+    let now = 0;
+    /** Frames of `ms` GPU time, 60 a second, for `seconds`. */
+    const frames = (ms: number, seconds: number) => {
+      for (const end = now + seconds * 1000; now < end; now += 1000 / 60) quality.frameTime(ms, 'gpu', now);
+    };
+    const runQueued = () => {
+      for (const run of queued.splice(0)) run();
+    };
+    return { quality, applied, queued, sinks, storage, frames, runQueued };
+  }
+
+  it('measures only while auto is the choice', () => {
+    const { quality, sinks } = autoQuality();
+    expect(sinks).toEqual([quality]);
+    quality.set('low');
+    expect(sinks).toEqual([quality, null]);
+    quality.set('auto');
+    expect(sinks).toEqual([quality, null, quality]);
+    const manual = autoQuality({ choice: 'high' });
+    expect(manual.sinks).toEqual([]);
+  });
+
+  it('puts a switch it decides in force outside the frame callback, and tells the controls', () => {
+    const { quality, applied, queued, storage, frames, runQueued } = autoQuality();
+    const seen: string[] = [];
+    quality.subscribe(() => seen.push(`${quality.choice} ${quality.preset}`));
+    frames(14, 5);
+    // Decided inside a frame, but not applied there: one switch queued, nothing applied yet.
+    expect(queued.length).toBe(1);
+    expect(applied).toEqual([]);
+    expect(quality.preset).toBe('medium');
+    expect(quality.auto).toMatchObject({ on: true, phase: 'switching', pending: 'low' });
+    frames(14, 1);
+    expect(queued.length).toBe(1);
+    runQueued();
+    expect(applied).toEqual(['low']);
+    expect([quality.choice, quality.preset]).toEqual(['auto', 'low']);
+    expect(seen).toEqual(['auto low']);
+    expect(quality.auto).toMatchObject({ on: true, preset: 'low', phase: 'warmup', steppedDown: true });
+    // The choice stays auto; the preset it settled on is kept for the next visit.
+    expect(storage.items[QUALITY_STORAGE_KEY]).toBeUndefined();
+    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBe('low');
+    const next = autoQuality({ storage });
+    expect(next.quality.preset).toBe('low');
+  });
+
+  it('turns auto off on a manual choice, dropping a switch it had decided', () => {
+    const { quality, applied, queued, frames, runQueued } = autoQuality();
+    frames(14, 5);
+    expect(queued.length).toBe(1);
+    quality.set('high');
+    runQueued();
+    expect(applied).toEqual(['high']);
+    expect(quality.auto).toMatchObject({ on: false, pending: null, preset: 'medium' });
+    // Frames still arriving change nothing.
+    frames(30, 20);
+    runQueued();
+    expect(applied).toEqual(['high']);
+    expect(quality.preset).toBe('high');
+    // Q cycles on to Ultra, then back to auto: on the preset auto was on, warming up again.
+    quality.cycle();
+    quality.cycle();
+    expect([quality.choice, quality.preset, quality.auto.phase]).toEqual(['auto', 'medium', 'warmup']);
+    expect(applied).toEqual(['high', 'ultra', 'medium']);
   });
 });

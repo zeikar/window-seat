@@ -107,6 +107,38 @@ export const QUALITY_PARAM = 'quality';
 /** The `localStorage` key the rider's quality choice persists under. */
 export const QUALITY_STORAGE_KEY = 'window-seat.quality';
 /**
+ * The `localStorage` key of the preset `auto` last settled on (render/autoQuality.ts), so the
+ * next visit's `auto` starts there instead of on Medium. The choice itself stays `auto`.
+ */
+export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto';
+/**
+ * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) each preset must keep
+ * under (PLAN §6, "Quality presets and budgets"). Low has none here: its budget is whole-frame
+ * wall time against the pre-epic SwiftShader baseline (e2e/budgets.ts), and it is the floor
+ * auto never steps below.
+ */
+export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as const;
+/**
+ * Without timer queries auto reads the interval between drawn frames: at the 60 fps cap
+ * (16.7 ms) a p90 above this means the GPU or the CPU is not keeping up. It is every preset's
+ * budget on that fallback.
+ */
+export const AUTO_QUALITY_RAF_BUDGET_MS = 18;
+/** Frames in auto's p90 window (the last 120: 2 s at 60 fps). */
+export const AUTO_QUALITY_WINDOW = 120;
+/** The fewest samples auto reads a p90 from: with fewer, one spike would be the p90. */
+export const AUTO_QUALITY_MIN_SAMPLES = 10;
+/** Time (ms) after load, a preset switch or a restart of the loop whose frames auto ignores (shaders compile). */
+export const AUTO_QUALITY_WARMUP_MS = 2000;
+/** How long (ms) the p90 must stay over the budget before auto steps down. */
+export const AUTO_QUALITY_OVERLOAD_MS = 2000;
+/** How long (ms) the p90 must stay under AUTO_QUALITY_HEADROOM of the next preset's budget before auto steps up. */
+export const AUTO_QUALITY_STABLE_MS = 10_000;
+/** Auto steps up only while the p90 is under this fraction of the next preset's budget. */
+export const AUTO_QUALITY_HEADROOM = 0.6;
+/** The p90 auto reads: this quantile of the window. */
+export const AUTO_QUALITY_QUANTILE = 0.9;
+/**
  * The tone-mapping operator. `linear` (exposure, then a clamp) keeps the Phase 2 look
  * unchanged; Khronos PBR Neutral (`neutral`) and AgX (`agx`) are there behind `?tonemap=` in
  * dev and e2e builds, and #59 settles the operator with the grading LUT.

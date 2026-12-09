@@ -25,6 +25,7 @@ import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 import type { TunnelView } from './render/tunnelGlass';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
+import type { AutoQualityStatus } from './render/autoQuality';
 
 type Pixel = [number, number, number, number];
 
@@ -123,6 +124,13 @@ export interface DebugHandle {
    */
   readonly quality: { choice: QualityChoice; preset: QualityPreset; dprCap: number };
   /**
+   * Auto quality (#49): whether `auto` is the choice (`on`), the preset it resolves to, its
+   * phase (warm-up, measuring, overloaded, headroom, switching) and pending switch, the frame
+   * times' source (`gpu` or `raf`), the last p90 (ms) and the frames it was read from, and
+   * whether it has stepped down or up this session. Null without a quality control.
+   */
+  readonly autoQuality: (AutoQualityStatus & { on: boolean }) | null;
+  /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
    * streaming, darkening in tunnels and drawing at each step, as a fast ride would. The feature layers' ride time
    * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
@@ -214,6 +222,7 @@ export function installDebugHandle(
   reducedMotion: () => boolean = () => false,
   tunnels?: Pick<TunnelView, 'update'>,
   quality?: { readonly choice: QualityChoice },
+  autoQuality?: () => AutoQualityStatus & { on: boolean },
 ): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
@@ -327,6 +336,9 @@ export function installDebugHandle(
     get quality() {
       const preset = engine.quality;
       return { choice: quality?.choice ?? preset, preset, dprCap: PRESETS[preset].dprCap };
+    },
+    get autoQuality() {
+      return autoQuality?.() ?? null;
     },
     fastForward(metres: number, step = 50) {
       if (!(step > 0) || !Number.isFinite(step)) throw new RangeError(`fastForward step must be a positive number: ${step}`);

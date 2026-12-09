@@ -1,5 +1,5 @@
 /**
- * Frame-time measurement for the `?gpu` overlay.
+ * Frame-time measurement for the `?gpu` overlay and auto quality (#49).
  *
  * With `EXT_disjoint_timer_query_webgl2` each frame's GPU time is read from a small ring of
  * timer queries (results arrive a few frames late). Without it, the CPU time spent in the
@@ -8,6 +8,25 @@
  */
 
 export type FrameTimeSource = 'gpu' | 'cpu';
+
+/**
+ * Where a frame time auto quality reads comes from: a GPU timer query, or (without timer
+ * queries) the interval between drawn frames, which shows the GPU and the CPU not keeping up
+ * alike.
+ */
+export type FrameSampleSource = 'gpu' | 'raf';
+
+/** Takes the frame times {@link FrameTimeFeed} hands out (render/quality.ts, Quality). */
+export interface FrameTimeSink {
+  /**
+   * One frame's time (ms) from `source`, at `now`: the rAF timestamp (ms) of the drawn frame
+   * it arrived in. Called from the frame callback, so it must allocate nothing and must not
+   * switch presets itself.
+   */
+  frameTime(ms: number, source: FrameSampleSource, now: number): void;
+  /** The loop (re)started after a stop (load, pause, a hidden page): the frames before are another run. */
+  restart(): void;
+}
 
 /** A summary of recent frame times, in milliseconds. */
 export interface FrameTimeStats {
@@ -79,6 +98,8 @@ type TimerQueryExt = {
 
 export class GpuTimer {
   readonly source: FrameTimeSource;
+  /** Called with each GPU sample (ms) as it is read back; the CPU estimate is not handed out. */
+  onSample: ((ms: number) => void) | null = null;
   private readonly samples: RollingWindow;
   private readonly now: () => number;
 
@@ -185,7 +206,65 @@ export class GpuTimer {
       this.readIndex = (this.readIndex + 1) % this.queries.length;
       this.inFlight--;
       if (this.discard > 0) this.discard--;
-      else this.samples.push(ns / 1e6);
+      else {
+        const ms = ns / 1e6;
+        this.samples.push(ms);
+        this.onSample?.(ms);
+      }
     }
   }
+}
+
+/**
+ * Hands auto quality one frame time per drawn frame: the timer's GPU samples where it has
+ * timer queries, else the interval between drawn frames of the loop (rAF timestamps). Bound
+ * once; {@link frame} allocates nothing.
+ */
+export class FrameTimeFeed {
+  private sink: FrameTimeSink | null = null;
+  /** rAF timestamp of the last drawn frame of this run; NaN at the start of a run. */
+  private last = Number.NaN;
+  /** rAF timestamp of the frame being drawn, which GPU samples read back in it are stamped with. */
+  private now = 0;
+  private readonly timer: GpuTimer;
+
+  constructor(timer: GpuTimer) {
+    this.timer = timer;
+    timer.onSample = this.onGpuSample;
+  }
+
+  /** The source frame times come from: `gpu` with timer queries, else `raf`. */
+  get source(): FrameSampleSource {
+    return this.timer.source === 'gpu' ? 'gpu' : 'raf';
+  }
+
+  /** Hand frame times to `sink` from now on, or to nobody (null). */
+  connect(sink: FrameTimeSink | null): void {
+    this.sink = sink;
+    this.last = Number.NaN;
+  }
+
+  get connected(): boolean {
+    return this.sink !== null;
+  }
+
+  /**
+   * A frame of the loop is drawn now (call it before the draw, with the frame's rAF
+   * timestamp). Without timer queries it hands out the interval since the last drawn frame.
+   */
+  frame(now: number): void {
+    this.now = now;
+    if (this.timer.source !== 'gpu' && this.sink && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now);
+    this.last = now;
+  }
+
+  /** The loop starts (again): the next interval would span the stop, so it is not handed out. */
+  restart(): void {
+    this.last = Number.NaN;
+    this.sink?.restart();
+  }
+
+  private readonly onGpuSample = (ms: number): void => {
+    this.sink?.frameTime(ms, 'gpu', this.now);
+  };
 }

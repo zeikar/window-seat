@@ -1,11 +1,13 @@
-import { QUALITY_PARAM, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
+import { QUALITY_AUTO_STORAGE_KEY, QUALITY_PARAM, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
+import { AutoQualityPolicy, type AutoQualityStatus } from './autoQuality';
+import type { FrameSampleSource, FrameTimeSink } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
 
 // Quality presets (PLAN §6, "Quality presets and budgets"; #47). Four presets scale the look;
 // their table is config.ts's QUALITY_PRESETS, and each feature reads only its own entry. The
-// rider picks one with `?quality=`, the controls' quality button or the Q key, or leaves it on
-// `auto`; the choice persists in localStorage. Auto-selection by measured frame time is #49:
-// until then `auto` acts as AUTO_PRESET.
+// rider picks one with `?quality=`, the settings menu or the Q key, or leaves it on `auto`; the
+// choice persists in localStorage. On `auto` the preset follows measured frame times
+// (render/autoQuality.ts, #49), starting from the preset auto last settled on, or AUTO_PRESET.
 
 /** The presets, lowest first. */
 export const QUALITY_PRESET_NAMES = ['low', 'medium', 'high', 'ultra'] as const;
@@ -15,7 +17,7 @@ export type QualityPreset = (typeof QUALITY_PRESET_NAMES)[number];
 export const QUALITY_CHOICES = ['auto', ...QUALITY_PRESET_NAMES] as const;
 export type QualityChoice = (typeof QUALITY_CHOICES)[number];
 
-/** The preset `auto` acts as until auto-selection (#49) measures the device. */
+/** The preset `auto` starts on where it has not settled on one before (see {@link readStoredAutoPreset}). */
 export const AUTO_PRESET: QualityPreset = 'medium';
 
 /** One preset's entry: every per-preset flag and size (config.ts, QUALITY_PRESETS, has the units). */
@@ -48,9 +50,13 @@ export function isQualityChoice(value: unknown): value is QualityChoice {
   return (QUALITY_CHOICES as readonly unknown[]).includes(value);
 }
 
-/** The preset a choice puts in force: itself, or {@link AUTO_PRESET} for `auto`. */
-export function presetFor(choice: QualityChoice): QualityPreset {
-  return choice === 'auto' ? AUTO_PRESET : choice;
+export function isQualityPreset(value: unknown): value is QualityPreset {
+  return (QUALITY_PRESET_NAMES as readonly unknown[]).includes(value);
+}
+
+/** The preset a choice puts in force: itself, or for `auto` the preset auto is on (by default {@link AUTO_PRESET}). */
+export function presetFor(choice: QualityChoice, autoPreset: QualityPreset = AUTO_PRESET): QualityPreset {
+  return choice === 'auto' ? autoPreset : choice;
 }
 
 /**
@@ -120,26 +126,76 @@ export function storeQuality(storage: QualityStorage | null, choice: QualityChoi
   }
 }
 
+/**
+ * The preset auto last settled on, or null when it has not settled on one, it is not a preset,
+ * or storage fails. Auto starts its next visit there.
+ */
+export function readStoredAutoPreset(storage: QualityStorage | null): QualityPreset | null {
+  try {
+    const value = storage?.getItem(QUALITY_AUTO_STORAGE_KEY) ?? null;
+    return isQualityPreset(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the preset auto settled on for the next visit; a full or blocked storage just forgets it. */
+export function storeAutoPreset(storage: QualityStorage | null, preset: QualityPreset): void {
+  try {
+    storage?.setItem(QUALITY_AUTO_STORAGE_KEY, preset);
+  } catch {
+    // Not kept: the next visit's auto starts on AUTO_PRESET.
+  }
+}
+
+/** The preset the engine starts on for a choice: for `auto`, the one auto last settled on, else AUTO_PRESET. */
+export function startPreset(choice: QualityChoice, storage: QualityStorage | null): QualityPreset {
+  return presetFor(choice, readStoredAutoPreset(storage) ?? AUTO_PRESET);
+}
+
 export interface QualityOptions {
-  /** The choice at load (see {@link resolveQuality}); the engine already draws its preset. */
+  /** The choice at load (see {@link resolveQuality}); the engine already draws its preset ({@link startPreset}). */
   readonly choice: QualityChoice;
-  /** Put a preset in force (Engine.setQuality); called only when the preset changes. */
+  /** Put a preset in force (Engine.setQuality); called only when the preset changes, never from the frame callback. */
   readonly apply: (preset: QualityPreset) => void;
-  /** Where a manual choice persists; null keeps it for this visit only. */
+  /** Where a manual choice, and the preset auto settles on, persist; null keeps them for this visit only. */
   readonly storage?: QualityStorage | null;
+  /**
+   * Turn frame-time measurement on for auto (Engine.measureFrames): called with the sink to
+   * feed while the choice is `auto`, and with null when it is not. Omitted, auto stays on its
+   * starting preset.
+   */
+  readonly measure?: (sink: FrameTimeSink | null) => void;
+  /**
+   * Run a switch auto decided in the frame callback, later and outside it; by default in a
+   * task of its own (`setTimeout(run, 0)`).
+   */
+  readonly schedule?: (run: () => void) => void;
+  /** The preset auto starts on; by default the stored one ({@link readStoredAutoPreset}), else AUTO_PRESET. */
+  readonly autoPreset?: QualityPreset;
 }
 
 /**
- * The rider's quality choice and the preset it puts in force. A change comes from input (the
- * controls, the Q key), never from the frame callback, and is stored for the next visit.
+ * The rider's quality choice and the preset it puts in force. A choice comes from input (the
+ * settings menu, the Q key) and is stored for the next visit. On `auto`, the frame times the
+ * engine feeds it ({@link frameTime}) move the preset: a switch is decided in the frame
+ * callback but put in force later, outside it (see {@link QualityOptions.schedule}), and the
+ * preset auto settles on is stored too. Any other choice turns auto off.
  */
-export class Quality {
+export class Quality implements FrameTimeSink {
   private current: QualityChoice;
   private readonly options: QualityOptions;
+  private readonly storage: QualityStorage | null;
+  private readonly policy: AutoQualityPolicy;
+  private readonly listeners = new Set<() => void>();
+  private scheduled = false;
 
   constructor(options: QualityOptions) {
     this.options = options;
     this.current = options.choice;
+    this.storage = options.storage ?? null;
+    this.policy = new AutoQualityPolicy(options.autoPreset ?? readStoredAutoPreset(this.storage) ?? AUTO_PRESET);
+    if (this.current === 'auto') options.measure?.(this);
   }
 
   get choice(): QualityChoice {
@@ -148,19 +204,79 @@ export class Quality {
 
   /** The preset in force. */
   get preset(): QualityPreset {
-    return presetFor(this.current);
+    return presetFor(this.current, this.policy.preset);
+  }
+
+  /** Auto's state (allocates: for the debug handle), whether or not auto is the choice. */
+  get auto(): AutoQualityStatus & { readonly on: boolean } {
+    return { on: this.current === 'auto', ...this.policy.status() };
   }
 
   /** Choose, store the choice, and put its preset in force if that changes it. */
   set(choice: QualityChoice): void {
     const before = this.preset;
+    const wasAuto = this.current === 'auto';
     this.current = choice;
-    storeQuality(this.options.storage ?? null, choice);
+    storeQuality(this.storage, choice);
+    if (wasAuto && choice !== 'auto') {
+      // A manual choice turns auto off, and drops a switch it had decided.
+      this.options.measure?.(null);
+      if (this.policy.pending !== null) this.policy.cancel();
+    }
     if (this.preset !== before) this.options.apply(this.preset);
+    if (!wasAuto && choice === 'auto') {
+      // Back on auto, from a warm-up on the preset it was on.
+      this.policy.restart();
+      this.options.measure?.(this);
+    }
+    this.changed();
   }
 
   /** Move to the next choice in the cycle ({@link nextQuality}). */
   cycle(): void {
     this.set(nextQuality(this.current));
   }
+
+  /** Call `listener` whenever the choice or the preset in force changes (auto included); returns the unsubscribe. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** One frame time, from the frame callback (FrameTimeSink): auto reads it. Allocates nothing. */
+  frameTime(ms: number, source: FrameSampleSource, now: number): void {
+    if (this.current !== 'auto') return;
+    if (this.policy.sample(ms, source, now) === null || this.scheduled) return;
+    this.scheduled = true;
+    (this.options.schedule ?? defaultSchedule)(this.applyAuto);
+  }
+
+  /** The loop restarted (FrameTimeSink): auto warms up again. */
+  restart(): void {
+    if (this.policy.pending === null) this.policy.restart();
+  }
+
+  /** Put auto's decided switch in force, outside the frame callback. Bound once. */
+  private readonly applyAuto = (): void => {
+    this.scheduled = false;
+    const target = this.policy.pending;
+    if (target === null) return;
+    if (this.current !== 'auto') {
+      this.policy.cancel();
+      return;
+    }
+    this.options.apply(target);
+    // Commit after the switch, so the warm-up starts with the new preset's first frame.
+    this.policy.commit();
+    storeAutoPreset(this.storage, target);
+    this.changed();
+  };
+
+  private changed(): void {
+    for (const listener of this.listeners) listener();
+  }
+}
+
+function defaultSchedule(run: () => void): void {
+  setTimeout(run, 0);
 }
