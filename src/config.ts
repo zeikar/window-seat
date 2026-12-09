@@ -480,3 +480,82 @@ export const RICE_OPACITY = 0.6;
 export const RIDGE_FOOT_M = 5;
 /** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */
 export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];
+
+// Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
+//
+// A tunnel (world/line.ts) is lined with concrete: a vertical side wall beside the window that
+// turns at the springline into a quarter-circle arch over the track, round the centreline. Only
+// the window side is drawn (the far side of the line is not). Lamps stand on the wall at a fixed
+// spacing, each lighting a pool of the wall. Each portal is a concrete face across the cutting,
+// with a hill rising behind it over the whole tunnel; the hill's flanks reach out along the line
+// beyond the portals, further the further out from the track they are. Heights are above the
+// ground datum unless they say "above the rail top".
+
+/** The lining's inner face beside the window, lateral (m): clear of the car body's gauge half-width. */
+export const TUNNEL_WALL_LATERAL = 2.6;
+/** The lining's thickness (m). */
+export const TUNNEL_LINING_M = 0.4;
+/** Where the side wall turns into the arch, above the rail top (m). The arch's inner radius is TUNNEL_WALL_LATERAL. */
+export const TUNNEL_SPRINGLINE = 3.1;
+/** How far the side wall's foot reaches below the ground datum (m). */
+export const TUNNEL_WALL_FOOT_M = 0.3;
+/** Straight segments of the quarter-circle arch, springline to crown. */
+export const TUNNEL_ARCH_SEGMENTS = 6;
+/** Lining joints along the wall (m); divides CHUNK_LENGTH, so they run on across chunk edges. */
+export const TUNNEL_JOINT_M = 10;
+/**
+ * Lamps on the wall: spacing along the line, the least distance from each portal (m), and the
+ * lamps' centre above the rail top (m): a little below the eye, so they pass through the middle
+ * of the window.
+ */
+export const TUNNEL_LAMP_SPACING_M = 12;
+export const TUNNEL_LAMP_END_MARGIN_M = 6;
+export const TUNNEL_LAMP_HEIGHT = 2.2;
+/** A lamp fitting's size: along the line, up, and out from the wall (m). */
+export const TUNNEL_LAMP_SIZE: readonly [number, number, number] = [0.42, 0.16, 0.12];
+/** Half-size of the pool of light a lamp casts on the wall: along the line and up (m). */
+export const TUNNEL_LAMP_GLOW_M: readonly [number, number] = [1.2, 0.75];
+/**
+ * Darkness (world/tunnel.ts, tunnelDarkness) ramps from 0 to 1 over this length centred on each
+ * portal (m): about the stretch of wall the window shows, so it is full once only the wall is in
+ * view.
+ */
+export const TUNNEL_DARKNESS_RAMP_M = 8;
+/**
+ * The window shows nothing but the tunnel's wall once the tunnel runs on at least this far along
+ * the line either side of the eye (m): the window's half-width seen on the wall (about 2.9 m),
+ * plus room for the sway. Then the middle and far bands and the sky are not drawn.
+ */
+export const TUNNEL_HIDDEN_VIEW_HALF_M = 4.5;
+/**
+ * A portal's face: it runs from the track out to this lateral (m), its top PORTAL_FACE_TOP
+ * above the ground at the lining (m) and rising PORTAL_FACE_RISE per metre out.
+ */
+export const PORTAL_FACE_LATERAL = 14;
+export const PORTAL_FACE_TOP = 8.5;
+export const PORTAL_FACE_RISE = 0.4;
+/**
+ * The hill over a tunnel: from the lining's back out to its outer foot, cresting at
+ * TUNNEL_HILL_CREST (m out) at a height drawn per tunnel from the range (m), which varies by up
+ * to TUNNEL_HILL_VARIATION (a fraction) along the line.
+ */
+export const TUNNEL_HILL_CREST = 45;
+export const TUNNEL_HILL_OUTER = 140;
+export const TUNNEL_HILL_PEAK_MIN = 28;
+export const TUNNEL_HILL_PEAK_MAX = 48;
+export const TUNNEL_HILL_VARIATION = 0.15;
+/**
+ * Beyond a portal, the hill's flank reaches this many metres along the line per metre it lies
+ * beyond the portal face's edge, so near the track the hill ends at the face (m/m).
+ */
+export const TUNNEL_HILL_FLANK_RUN = 1.2;
+/** Where the hill meets the ground, it sinks this far below the datum (m), so it never flickers against the fields. */
+export const TUNNEL_HILL_SINK_M = 1;
+/**
+ * Far ridges in the mountain biome, round every tunnel: each layer, nearest first, rises by this
+ * share of its height where the mountain weight is 1 (and in proportion to the weight elsewhere).
+ */
+export const MOUNTAIN_RIDGE_RAISE: readonly number[] = [0, 0.3, 0.25, 0.12];
+/** The interior's reflection in the glass (render/tunnelGlass.ts): its image size (texels). */
+export const REFLECTION_TARGET_WIDTH = 512;
+export const REFLECTION_TARGET_HEIGHT = 168;

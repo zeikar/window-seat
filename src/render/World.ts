@@ -109,6 +109,11 @@ export interface WorldStats {
  */
 export class World {
   readonly object = new Group();
+  /**
+   * Each band's slots, under {@link World.object}, so a band can be left undrawn as a whole
+   * (inside a tunnel the wall hides the middle and far bands). Visible by default.
+   */
+  readonly bands = { near: new Group(), middle: new Group(), far: new Group() } as const;
   readonly seed: number;
   readonly near: ChunkStreamer<NearSlot>;
   readonly middle: ChunkStreamer<MiddleSlot>;
@@ -124,6 +129,10 @@ export class World {
     this.seed = assertSeed(options.seed);
     this.density = clampPoleDensity(options.poleDensity ?? 1);
     this.object.name = 'world';
+    this.bands.near.name = 'near-band';
+    this.bands.middle.name = 'middle-band';
+    this.bands.far.name = 'far-band';
+    this.object.add(this.bands.near, this.bands.middle, this.bands.far);
     this.object.position.set(0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE);
     this.kit = createChunkKit(look, textures);
 
@@ -138,10 +147,10 @@ export class World {
     const nearLayers = setup(options.layers?.near ?? NEAR_LAYERS);
     const middleLayers = setup(options.layers?.middle ?? MIDDLE_LAYERS);
     const farLayers = setup(options.layers?.far ?? FAR_LAYERS);
-    const pool = <S extends { group: Object3D }>(spec: BandSpec, make: () => S): S[] =>
+    const pool = <S extends { group: Object3D }>(spec: BandSpec, band: Group, make: () => S): S[] =>
       Array.from({ length: poolSize(spec) }, () => {
         const slot = make();
-        this.object.add(slot.group);
+        band.add(slot.group);
         return slot;
       });
     const hide = (slot: { group: Object3D }): void => {
@@ -153,15 +162,15 @@ export class World {
 
     this.near = new ChunkStreamer<NearSlot>(
       NEAR_BAND,
-      pool(NEAR_BAND, () => new NearSlot(this.kit, nearLayers)),
+      pool(NEAR_BAND, this.bands.near, () => new NearSlot(this.kit, nearLayers)),
       { build: (slot, k) => slot.build(generateChunk(seed, k), this.density), release: hide, place },
     );
     this.middle = new ChunkStreamer<MiddleSlot>(
       MIDDLE_BAND,
-      pool(MIDDLE_BAND, () => new MiddleSlot(this.kit, options.groundCoverDraw ?? GROUND_COVER_DRAW, middleLayers)),
+      pool(MIDDLE_BAND, this.bands.middle, () => new MiddleSlot(this.kit, options.groundCoverDraw ?? GROUND_COVER_DRAW, middleLayers)),
       { build: (slot, k) => slot.build(generateChunk(seed, k)), release: hide, place },
     );
-    this.far = new ChunkStreamer<FarSlot>(FAR_BAND, pool(FAR_BAND, () => new FarSlot(this.kit, farLayers)), {
+    this.far = new ChunkStreamer<FarSlot>(FAR_BAND, pool(FAR_BAND, this.bands.far, () => new FarSlot(this.kit, farLayers)), {
       build: (slot, f) => {
         // A fresh, frozen far chunk per build (far builds are rare), so a layer may keep it.
         const chunks: ChunkRidges[] = [];

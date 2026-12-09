@@ -13,6 +13,7 @@ import {
 } from '../config';
 import type { ChunkDescription } from './generate';
 import { trackCentreline } from './track';
+import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
 
 /*
  * Footprints and the structure gauge (config.ts, "Structure gauge"). Pure; no Three.js.
@@ -149,6 +150,10 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  tunnelWallFootprints,
+  tunnelLampFootprints,
+  tunnelPortalFootprints,
+  tunnelHillFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

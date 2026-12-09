@@ -152,6 +152,36 @@ export const CARRIAGE = {
 export const GLASS_TINT_OPACITY = 0.07;
 
 /**
+ * Tunnels: the concrete lining seen from the window in the dark, its lamps and the pools of
+ * light they cast, the portal faces and the wooded hill over the tunnel. The lining is a deep,
+ * cool blue-grey, never black, so the dark window still reads as painted.
+ */
+export const TUNNEL = {
+  /** The lining's wall between the lamps. */
+  wall: 0x2a2b3a,
+  /** The wall's foot along the cable trough, a shade deeper. */
+  wallLow: 0x1f2030,
+  /** The arch over the track, deeper still. */
+  arch: 0x1c1c2a,
+  /** The lining's joints. */
+  joint: 0x15151f,
+  /** A lamp's fitting: a warm white. */
+  lamp: 0xfff1cc,
+  /** The pool of light a lamp casts on the wall, added in bands over the wall. */
+  lampGlow: 0x8a6a3c,
+  /** The portal faces: weathered concrete. */
+  portal: 0xa9a297,
+  /** Over the grass texture: the wooded hill over the tunnel. */
+  hill: 0x6f9a5a,
+} as const satisfies Record<string, number>;
+
+/**
+ * The glass's reflection of the interior in a tunnel: its opacity in full darkness (0–1). Low,
+ * so it stays a faint ghost over the wall and lamps.
+ */
+export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
+
+/**
  * The interior's light: the car's ceiling lights, a clean daylight white, constant whatever
  * the time outside. Its shadow band is a cool blue, darker than the lit band, never grey.
  */

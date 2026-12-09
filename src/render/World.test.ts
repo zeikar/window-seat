@@ -445,8 +445,8 @@ describe('World', () => {
     expect(Object.values(GROUND_COVER_DRAW).every((d) => d !== 'none')).toBe(true);
   });
 
-  it('builds no feature layers until a kind is registered', () => {
-    const world = makeWorld(3);
+  it('builds no feature layers when no kind is registered', () => {
+    const world = new World(look, textures, { seed: 3, layers: { near: [], middle: [], far: [] } });
     for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
   });
 

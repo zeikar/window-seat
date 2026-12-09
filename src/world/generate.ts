@@ -30,6 +30,7 @@ import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random'
 import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { trackCentreline } from './track';
+import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
 
 /*
  * Chunk descriptions: plain, JSON-able data produced from (seed, chunk index) alone, with no
@@ -170,9 +171,15 @@ export interface ChunkDescription {
     wireSpans: WireSpan[];
     fencePosts: FencePost[];
     embankment: EmbankmentSample[];
+    /** Tunnels (world/tunnel.ts): the lining's part in the chunk, the lamps and portals the chunk owns. */
+    tunnelWalls: TunnelWall[];
+    tunnelLamps: TunnelLamp[];
+    tunnelPortals: TunnelPortal[];
   };
   middle: {
     groundStrips: GroundStrip[];
+    /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
+    tunnelHills: TunnelHill[];
   };
   far: {
     ridges: RidgeLayer[];
@@ -403,12 +410,12 @@ function generateGround(seed: number, start: number, end: number): GroundStrip[]
   return strips;
 }
 
-/** Height of far ridge layer `layer` at a world distance (m). */
+/** Height of far ridge layer `layer` at a world distance (m), raised in the mountain biome round tunnels (world/tunnel.ts). */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const spec = RIDGE_LAYERS[layer];
   if (!spec) throw new RangeError(`no ridge layer ${layer}`);
   const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
-  return spec.minHeight + (spec.maxHeight - spec.minHeight) * n;
+  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n) * mountainRidgeScale(seed, layer, distance);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {
@@ -465,8 +472,9 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length),
+      ...generateTunnelNear(s, start, length),
     },
-    middle: { groundStrips: generateGround(s, start, end) },
+    middle: { groundStrips: generateGround(s, start, end), tunnelHills: generateTunnelHills(s, start, length) },
     far: { ridges: generateRidges(s, start, length) },
   };
 }
