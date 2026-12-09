@@ -28,6 +28,7 @@ import {
   CARRIAGE_OUTLINE_WIDTH_M,
   CARRIAGE_WALL_LATERAL,
   INTERIOR_LIGHT_DIRECTION,
+  WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
@@ -71,8 +72,8 @@ export const WINDOW = {
    */
   bottom: 0.72,
   top: 2.05,
-  /** Half the opening's width along the line. */
-  halfWidth: 2.05,
+  /** Half the opening's width along the line (the ride stops this span inside the platform). */
+  halfWidth: WINDOW_HALF_WIDTH_M,
   /** Radius of its strongly rounded corners. */
   cornerRadius: 0.26,
   /** Wall thickness: the glass line is this far beyond the wall's inner face. */

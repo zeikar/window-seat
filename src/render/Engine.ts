@@ -12,7 +12,7 @@ import {
   MAX_DT_S,
 } from '../config';
 import { CLEAR_COLOR } from '../palette';
-import { Ride } from '../sim/Ride';
+import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 
@@ -149,6 +149,24 @@ export class Engine {
   /** The ride's target speed (m/s). */
   get targetSpeed(): number {
     return this.ride.targetSpeed;
+  }
+
+  /**
+   * The ride's state (RUNNING, BRAKING, STOPPED or DEPARTING), read-only: the ride changes it
+   * as it runs. A stop is still riding, not a pause: the loop and the Wake Lock carry on.
+   */
+  get rideState(): RideState {
+    return this.ride.state;
+  }
+
+  /**
+   * Step the simulation by `dt` seconds without drawing: the ride, then the update callback,
+   * exactly as a frame does (for debug-driven simulation; the frame loop never calls it). It
+   * ignores {@link freeze}, so a frozen view can still be stepped deterministically.
+   */
+  advance(dt: number): void {
+    this.ride.update(dt);
+    this.update?.(dt);
   }
 
   /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */
