@@ -249,6 +249,50 @@ function nearKit(context: LayerContext): NearKit {
   };
 }
 
+/** World.updates a kind's primer lasts: the first frame is drawn between the first and the second. */
+const PRIME_UPDATES = 3;
+
+/**
+ * Keeps one slot's meshes drawn (with no instances, never culled) for the kind's first frames,
+ * so their geometries are uploaded at the start and not when the ride first reaches a tunnel:
+ * the renderer's resources stay level wherever the ride goes. Then (after PRIME_UPDATES World
+ * updates) they are drawn only while they hold instances, culled as before.
+ */
+class Primer {
+  private readonly meshes: InstancedMesh[] = [];
+  private readonly culled: boolean[] = [];
+  private claimed = false;
+  private updates = 0;
+
+  /** The first slot's meshes are primed (returns whether they were); later slots' are not. */
+  claim(meshes: readonly InstancedMesh[]): boolean {
+    if (this.claimed) return false;
+    this.claimed = true;
+    for (const mesh of meshes) {
+      this.meshes.push(mesh);
+      this.culled.push(mesh.frustumCulled);
+      mesh.frustumCulled = false;
+    }
+    this.hold();
+    return true;
+  }
+
+  /** While priming, keep the primed meshes drawn whatever they hold (after each build). */
+  hold(): void {
+    for (const mesh of this.meshes) mesh.visible = true;
+  }
+
+  /** Once per World.update (the kind's LayerFactory.update): ends the priming in time. */
+  update(): void {
+    if (this.meshes.length === 0 || ++this.updates < PRIME_UPDATES) return;
+    this.meshes.forEach((mesh, i) => {
+      mesh.frustumCulled = this.culled[i] ?? true;
+      mesh.visible = mesh.count > 0;
+    });
+    this.meshes.length = 0;
+  }
+}
+
 /** An instanced mesh's outline (sharing its instances), named after it. */
 function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh {
   const outline = createOutline(mesh, material) as InstancedMesh;
@@ -265,8 +309,9 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
   /** The portal faces, entrances then exits, each with its outline. */
   readonly portals: readonly [InstancedMesh, InstancedMesh];
   readonly portalOutlines: readonly [InstancedMesh, InstancedMesh];
+  private readonly primer: Primer | null;
 
-  constructor(kit: NearKit) {
+  constructor(kit: NearKit, primer: Primer) {
     this.object.name = 'tunnel-near';
     this.walls = new InstancedMesh(kit.wallGeometry, kit.wallMaterial, MAX_TUNNEL_WALLS);
     this.walls.name = 'tunnel-walls';
@@ -282,7 +327,9 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     this.portals = [portal(kit.entranceGeometry, 'entrance'), portal(kit.exitGeometry, 'exit')];
     this.portalOutlines = [outlined(this.portals[0], kit.portalOutlineMaterial), outlined(this.portals[1], kit.portalOutlineMaterial)];
     this.object.add(this.walls, ...this.portals, ...this.portalOutlines, this.lamps, this.glows);
-    for (const mesh of [this.walls, this.lamps, this.glows, ...this.portals, ...this.portalOutlines]) showInstances(mesh, 0);
+    const meshes = [this.walls, this.lamps, this.glows, ...this.portals, ...this.portalOutlines];
+    for (const mesh of meshes) showInstances(mesh, 0);
+    this.primer = primer.claim(meshes) ? primer : null;
   }
 
   build(chunk: ChunkDescription): void {
@@ -319,6 +366,7 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     showInstances(this.portalOutlines[0], entrances);
     showInstances(this.portals[1], exits);
     showInstances(this.portalOutlines[1], exits);
+    this.primer?.hold();
   }
 
   dispose(): void {
@@ -335,8 +383,10 @@ export const tunnelNearLayer: LayerKind<ChunkDescription> = {
   name: 'tunnel-near',
   setup(context: LayerContext): LayerFactory<ChunkDescription> {
     const kit = nearKit(context);
+    const primer = new Primer();
     return {
-      create: () => new TunnelNearLayer(kit),
+      create: () => new TunnelNearLayer(kit, primer),
+      update: () => primer.update(),
       dispose() {
         for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
       },
@@ -517,14 +567,16 @@ function hillGeometry(): BufferGeometry {
 /** One middle slot's tunnel hills. */
 class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   readonly object: InstancedMesh;
+  private readonly primer: Primer | null;
 
-  constructor(geometry: BufferGeometry, material: ShaderMaterial) {
+  constructor(geometry: BufferGeometry, material: ShaderMaterial, primer: Primer) {
     this.object = new InstancedMesh(geometry, material, MAX_TUNNEL_HILLS);
     this.object.name = 'tunnel-hills';
     this.object.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_TUNNEL_HILLS * 3), 3);
     // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
     this.object.frustumCulled = false;
     showInstances(this.object, 0, false);
+    this.primer = primer.claim([this.object]) ? primer : null;
   }
 
   build(chunk: ChunkDescription): void {
@@ -537,6 +589,7 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
       colors.setXYZ(n++, hill.x1 - hill.x0, hill.peak, hill.phase);
     }
     showInstances(this.object, n, false);
+    this.primer?.hold();
   }
 
   dispose(): void {
@@ -559,8 +612,10 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
       vertexShader: HILL_VERTEX,
       fragmentShader: HILL_FRAGMENT,
     });
+    const primer = new Primer();
     return {
-      create: () => new TunnelHillLayer(geometry, material),
+      create: () => new TunnelHillLayer(geometry, material, primer),
+      update: () => primer.update(),
       dispose() {
         geometry.dispose();
         material.dispose();

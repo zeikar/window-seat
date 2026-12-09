@@ -108,6 +108,39 @@ describe('tunnel layers', () => {
     world.dispose();
   });
 
+  it('keep one slot drawn, empty and unculled, for the first frames, so their geometries upload at the start', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(0);
+    const tunnelMeshes = (): InstancedMesh[] => {
+      const out: InstancedMesh[] = [];
+      world.object.traverse((o) => {
+        if (o instanceof InstancedMesh && o.name.startsWith('tunnel-')) out.push(o);
+      });
+      return out;
+    };
+    // Far from any tunnel: no instances anywhere.
+    expect(tunnelMeshes().every((m) => m.count === 0)).toBe(true);
+    const primed = tunnelMeshes().filter((m) => m.visible);
+    // The near kind's seven meshes (lining, lamps, pools, two portal faces and their outlines) and the hill.
+    expect(primed.map((m) => m.name).sort()).toEqual(
+      [
+        'tunnel-hills',
+        'tunnel-lamp-glows',
+        'tunnel-lamps',
+        'tunnel-portals-entrance',
+        'tunnel-portals-entrance-outline',
+        'tunnel-portals-exit',
+        'tunnel-portals-exit-outline',
+        'tunnel-walls',
+      ].sort(),
+    );
+    expect(primed.every((m) => !m.frustumCulled)).toBe(true);
+    for (let i = 0; i < 3; i++) world.update(i);
+    expect(tunnelMeshes().filter((m) => m.visible)).toEqual([]);
+    expect(primed.filter((m) => m.name !== 'tunnel-hills').every((m) => m.frustumCulled)).toBe(true);
+    world.dispose();
+  });
+
   it('share their geometries and materials across slots, and add none as tunnels stream past', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(0);
