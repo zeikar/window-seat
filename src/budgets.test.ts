@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BUDGET_FACTORS,
   CI_TREND_REFERENCE,
+  CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GTAO_ADDS,
@@ -152,10 +153,11 @@ describe('render budgets', () => {
 
   it('hold programs and textures to PLAN §6’s limits above Low', () => {
     expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 1.96, 1.96, 2]);
-    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.59, 2.75, 3]);
-    // High holds the maps and the sky light: 49 programs at every view, 33 textures at the interior.
+    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.5, 2.67, 3]);
+    // High holds the maps, the cloud layers and the sky light: 49 programs at every view, 32
+    // textures at the interior.
     for (const view of NAMES) expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(49);
-    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(33);
+    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(32);
   });
 
   it('record the sky light’s targets: its GPU set on every preset with a PMREM, none on Low', () => {
@@ -165,23 +167,22 @@ describe('render budgets', () => {
     expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
-  it('fit #51’s baked maps and the sky light (#54) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
-    const withBoth = (view: (typeof NAMES)[number]) => ({
-      programs: MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + SKY_LIGHT_ADDS[view].programs,
-      textures: MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + SKY_LIGHT_ADDS[view].textures,
-    });
+  it('fit #51’s baked maps, #60’s cloud layers and the sky light (#54) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    const programs = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + SKY_LIGHT_ADDS[view].programs;
+    const textures = (view: ReferenceViewName): number =>
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + SKY_LIGHT_ADDS[view].textures;
     for (const view of NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
-      expect(withBoth(view).programs, view).toBeLessThanOrEqual(budget.programs);
-      expect(withBoth(view).textures, view).toBeLessThanOrEqual(budget.textures);
+      expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
+      expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
     }
     // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
-    const fits = (programs: number, textures: number): boolean =>
+    const fits = (programFactor: number, textureFactor: number): boolean =>
       NAMES.every(
         (view) =>
-          withBoth(view).programs <= Math.floor(base[view].programs * programs) &&
-          withBoth(view).textures <= Math.floor(base[view].textures * textures),
+          programs(view) <= Math.floor(base[view].programs * programFactor) &&
+          textures(view) <= Math.floor(base[view].textures * textureFactor),
       );
     expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
     expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);

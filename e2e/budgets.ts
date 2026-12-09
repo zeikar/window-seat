@@ -229,18 +229,33 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * 23 → 25, over 2× its 12 (24), so its textures go 2× → 2.1× (25 there). Both stay below
  * High's, and High and Ultra hold the maps within their factors.
  *
+ * The lit cloud layers (#60): each layer is one instanced draw of every billboard, all three
+ * layers one program (the cumulus's, which Low already had), and each layer's shapes one array
+ * texture (render/Sky.ts, cloudBake.ts). Where the cumulus took a draw and a texture per shape
+ * (uploaded as its clouds were first drawn), it now takes one of each, uploaded at once: Low
+ * draws 4 fewer calls at every outside view (1 fewer at the interior) with 3 fewer textures (13
+ * of its 17 at the paddies), and its programs stay 30. Medium and up draw the altocumulus and
+ * cirrus too, all three layers' textures live wherever the camera looks: 2 fewer calls at every
+ * outside view (183 at Medium's station, under its 186) and 1 more at the interior, and
+ * {@link CLOUD_LAYERS_TEXTURES} (1 fewer texture outside, 1 more at the interior, where the
+ * cumulus's few shapes in view had uploaded only theirs). Their programs are unchanged (43).
+ * Counted at 640×360 (04d0ff8 merged), textures at paddies, village, station, coast, portal and
+ * interior: Medium 26, 28, 28, 26, 26 and 26; High and Ultra 28, 30, 30, 28, 28 and 28. So
+ * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
+ * there), still below High's 2.5×, which holds High's 28 (30).
  * The sky's image-based light (#54; src/render/light/ibl.ts) adds {@link SKY_LIGHT_ADDS} on
- * Medium, High and Ultra, over the maps: at every view 6 programs (three's PMREMGenerator's
- * three: the cube's copy, the GGX filter and the rough mips' integration; the SH pass; and a
- * second variant of the sky dome and of the clouds, which it captures without the scene's lights,
- * as three keys every program by the light count), kept compiled so a sun or palette change
- * compiles nothing, and 4 textures (its capture cube, the PMREM, the generator's copy of the cube
- * and the SH), and at the interior close-up 2 more (the clouds' textures: the capture draws the
- * sky where the view shows none). So programs go 43 → 49 on Medium and High: Medium 1.75× →
- * 1.96× and High 1.8× → 1.96× (49; Ultra's 2× holds them). Textures go 25 → 31 at Medium's
- * interior (2.1× → 2.59×, 31 there) and 27 → 33 at High's (2.5× → 2.75×, 33 there); Ultra's 3×
- * holds its 33. Its own render targets are not a frame's (see SKY_LIGHT_RENDER_TARGETS). Low is
- * unchanged: no cube, its SH projected on the CPU.
+ * Medium, High and Ultra, over the maps and the cloud layers, at every view: 6 programs (three's
+ * PMREMGenerator's three: the cube's copy, the GGX filter and the rough mips' integration; the
+ * SH pass; and a second variant of the sky dome and of the clouds, which it captures without the
+ * scene's lights, as three keys every program by the light count), kept compiled so a sun or
+ * palette change compiles nothing, and 4 textures (its capture cube, the PMREM, the generator's
+ * copy of the cube and the SH). Counted at 640×360 (e70a17e merged): programs 49 on Medium, High
+ * and Ultra (from 43); textures Medium 30, 32, 32, 30, 30 and 30, High and Ultra 32, 34, 34, 32,
+ * 32 and 32. So programs: Medium 1.75× → 1.96× and High 1.8× → 1.96× (49; Ultra's 2× holds
+ * them). Textures, for the interior (the fewest baseline textures, 12): Medium 2.2× → 2.5× (30
+ * there) and High 2.5× → 2.67× (32 there); Ultra's 3× holds its 32. Its own render targets are
+ * not a frame's (see SKY_LIGHT_RENDER_TARGETS). Low is unchanged: no cube, its SH projected on
+ * the CPU.
  *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
@@ -258,8 +273,8 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.42, triangles: 2.3, programs: 1.96, textures: 2.59, renderTargets: 6 },
-  high: { calls: 1.85, triangles: 3.55, programs: 1.96, textures: 2.75, renderTargets: 8 },
+  medium: { calls: 1.42, triangles: 2.3, programs: 1.96, textures: 2.5, renderTargets: 6 },
+  high: { calls: 1.85, triangles: 3.55, programs: 1.96, textures: 2.67, renderTargets: 8 },
   ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
 };
 
@@ -330,10 +345,9 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
 
 /**
  * What the sky's image-based light (#54) adds to a frame of Medium, High and Ultra over main with
- * #51's maps (04d0ff8), at each view: 6 programs and 4 textures (see BUDGET_FACTORS), and at the
- * interior close-up 2 textures more, the clouds', which only its capture draws there. No draw
- * and no target of the frame's: it captures and filters only when the sun or the palette
- * changes, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
+ * #51's maps and #60's cloud layers (e70a17e), at each view: 6 programs and 4 textures (see
+ * BUDGET_FACTORS). No draw and no target of the frame's: it captures and filters only when the
+ * sun or the palette changes, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
  */
 export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
   paddies: { programs: 6, textures: 4 },
@@ -341,7 +355,7 @@ export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasu
   station: { programs: 6, textures: 4 },
   coast: { programs: 6, textures: 4 },
   portal: { programs: 6, textures: 4 },
-  interior: { programs: 6, textures: 6 },
+  interior: { programs: 6, textures: 4 },
 };
 
 /**
@@ -355,6 +369,20 @@ export const MEDIUM_BEFORE_MAPS: Readonly<Record<ReferenceViewName, Pick<RenderM
   coast: { programs: 40, textures: 25 },
   portal: { programs: 40, textures: 25 },
   interior: { programs: 40, textures: 23 },
+};
+
+/**
+ * The textures the lit cloud layers (#60) change on Medium and up, against main with the maps
+ * (04d0ff8): one array texture per layer, all three live at every view, where the cumulus had a
+ * texture per shape, uploaded as its clouds were first drawn (4 outside, 2 at the interior).
+ */
+export const CLOUD_LAYERS_TEXTURES: Readonly<Record<ReferenceViewName, number>> = {
+  paddies: -1,
+  village: -1,
+  station: -1,
+  coast: -1,
+  portal: -1,
+  interior: 1,
 };
 
 /**
