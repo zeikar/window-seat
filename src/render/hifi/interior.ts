@@ -49,7 +49,7 @@ export function addInteriorLighting(carriage: Carriage, look: Look): void {
   });
   const ceiling = new Mesh(
     mergeGeometries([flat, ...coves, ...housings].map((g) => (g.index ? g.toNonIndexed() : g))),
-    createToonMaterial(look, { ...lit, color: 0xf4f1ea, surface: 'ceiling' }),
+    createToonMaterial(look, { ...lit, color: 0xf0f0ed, surface: 'ceiling' }),
   );
   ceiling.name = 'carriage-ceiling';
 
@@ -103,13 +103,13 @@ void main() {
   vec3 v = normalize(vRig - vCamRig);
   vec3 r = reflect(v, vec3(0.0, 0.0, 1.0));
   float cosT = abs(v.z);
-  float F = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
+  float F = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
   vec3 refl = vec3(0.06, 0.06, 0.055);
   if (r.y > 0.0) {
     float s = (uStripY - vRig.y) / r.y;
     vec3 h = vRig + r * s;
     float ceilingLit = smoothstep(2.9, 0.4, abs(h.z));
-    refl = mix(refl, vec3(0.55, 0.55, 0.53), ceilingLit * step(0.0, s));
+    refl = mix(refl, vec3(0.3, 0.3, 0.3), ceilingLit * step(0.0, s));
     float strip = 0.0;
     for (int i = 0; i < 2; i++) {
       float zc = i == 0 ? uStripZ.x : uStripZ.y;
@@ -132,8 +132,8 @@ function createGlassMaterial(): ShaderMaterial {
       uStripZ: INTERIOR_UNIFORMS.uStripZ,
       uStripColor: INTERIOR_UNIFORMS.uStripColor,
       uTint: { value: new Color(0x9fc4d0) },
-      uTintOpacity: { value: 0.05 },
-      uReflect: { value: hifiParam('hifiGlassReflect', 1.3) },
+      uTintOpacity: { value: hifiParam('hifiGlassTint', 0.02) },
+      uReflect: { value: hifiParam('hifiGlassReflect', 0.8) },
     },
     vertexShader: GLASS_VERTEX,
     fragmentShader: GLASS_FRAGMENT,

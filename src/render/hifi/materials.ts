@@ -92,13 +92,13 @@ let materialId = 0;
 
 /** The carriage's own lights (rig-local metres), shared by every interior material. */
 export const INTERIOR_UNIFORMS = {
-  uHIntGain: { value: hifiParam('hifiInterior', 3.0) },
-  uHIntSpecMax: { value: hifiParam('hifiIntSpecMax', 2.0) },
+  uHIntGain: { value: hifiParam('hifiInterior', 2.4) },
+  uHIntSpecMax: { value: hifiParam('hifiIntSpecMax', 1.2) },
   uStripY: { value: 2.47 },
   uStripZ: { value: new Vector2(-0.55, 0.55) },
   uStripColor: { value: new Color(0.93, 0.97, 1.0).multiplyScalar(hifiParam('hifiStrips', 2.6)) },
-  uFillTop: { value: new Color(1.0, 0.97, 0.92).multiplyScalar(hifiParam('hifiFill', 1.1)) },
-  uFillBottom: { value: new Color(0.62, 0.5, 0.42).multiplyScalar(hifiParam('hifiFill', 1.1)) },
+  uFillTop: { value: new Color(0.98, 0.98, 0.97).multiplyScalar(hifiParam('hifiFill', 0.9)) },
+  uFillBottom: { value: new Color(0.62, 0.58, 0.55).multiplyScalar(hifiParam('hifiFill', 0.9)) },
 };
 
 /** Planar reflection of the ground plane (filled by the pipeline each frame). */
@@ -209,7 +209,7 @@ export function patchHifi(material: MeshStandardMaterial, options: PatchOptions 
             vec3 d = vec3( 0.0, c.y - p.y, c.z - p.z );
             float r = max( length( d ), 0.3 );
             vec3 l = d / r;
-            float emit = 0.04 + 0.96 * smoothstep( -0.05, 0.5, l.y );     // the cover faces down
+            float emit = 0.14 + 0.86 * smoothstep( -0.05, 0.5, l.y );       // the cover faces down; its housing lights the ceiling
             float ndl = dot( nW, l );
             float wrap = saturate( ndl * 0.8 + 0.2 );         // soft, big source
             diff += uStripColor * wrap * emit / r;
@@ -228,8 +228,11 @@ export function patchHifi(material: MeshStandardMaterial, options: PatchOptions 
           // Fill: the lit ceiling above, warm bounce from the floor and seats below.
           vec3 fill = mix( uFillBottom, uFillTop, nW.y * 0.5 + 0.5 );
           reflectedLight.directDiffuse += ( diff + fill ) * BRDF_Lambert( material.diffuseColor ) * uHIntGain;
-          // Capped below the bloom threshold: a near pole otherwise smears a wide halo.
-          reflectedLight.directSpecular += min( spec * uHIntGain, vec3( uHIntSpecMax ) );
+          reflectedLight.directSpecular += spec * uHIntGain;
+          // Cap the carriage's whole specular (sun, sky env and strips) below the bloom
+          // threshold: the sun's glint on a near stainless pole otherwise blooms into a wide halo.
+          reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( uHIntSpecMax ) );
+          reflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( uHIntSpecMax ) );
         }`,
       );
     }

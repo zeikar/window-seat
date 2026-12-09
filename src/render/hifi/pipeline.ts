@@ -245,9 +245,9 @@ export function createHifiPipeline(
     if (hifiOn('bloom')) {
       bloom = new UnrealBloomPass(
         new Vector2(size.x, size.y),
-        hifiParam('hifiBloom', 0.25),
+        hifiParam('hifiBloom', 0.18),
         hifiParam('hifiBloomRadius', 0.6),
-        hifiParam('hifiBloomThreshold', 4.0),
+        hifiParam('hifiBloomThreshold', 5.0),
       );
       composer.addPass(bloom);
     }
