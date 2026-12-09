@@ -9,7 +9,7 @@ import { loadStationFont } from './render/fonts';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
-import { defaultQuality, pageStorage, presetFor, Quality, readStoredQuality, resolveQuality } from './render/quality';
+import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
 import { Sky } from './render/Sky';
 import { createLook, setSurfaceQuality } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
@@ -43,18 +43,23 @@ const frozen = testable ? freezeDistance(window.location.search) : null;
 let motion = motionPrefs(prefersReducedMotion(window));
 
 // The quality preset (PLAN §6): `?quality=`, else the rider's stored choice, else `auto` (`low`
-// in the e2e build, so CI draws the same frames on any machine).
+// in the e2e build, so CI draws the same frames on any machine). `auto` starts on the preset it
+// settled on last visit, else Medium.
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
+const initialPreset = startPreset(qualityChoice, storage);
 // The surface material's preset defines, before any surface material is made.
-setSurfaceQuality(look, presetFor(qualityChoice));
+setSurfaceQuality(look, initialPreset);
+
+// The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
+const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed.
 const engine = new Engine({
   container,
-  measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
+  measure: gpuOverlay,
   ride: new Ride({
     distance: frozen ?? 0,
     targetSpeed: motion.initialSpeed,
@@ -62,7 +67,7 @@ const engine = new Engine({
   }),
   sway: motion.sway,
   frozen: frozen !== null,
-  quality: presetFor(qualityChoice),
+  quality: initialPreset,
   // The linear HDR pipeline (#46). `?pipeline=hdr|direct` and `?tonemap=linear|neutral|agx`
   // (e2e and dev builds) force the path and pick the operator, to measure and compare them.
   renderPath: (testable ? renderPathParam(window.location.search) : null) ?? undefined,
@@ -116,8 +121,10 @@ watchReducedMotion(window, (reduced) => {
 // Riding means not paused: a station stop is still riding, so the lock stays held while stopped.
 const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
-// The controls' quality button and the Q key cycle the choice; a change is put in force from
-// that input (Engine.setQuality), never from the frame callback, and kept for the next visit.
+// The settings menu and the Q key set the choice; a change is put in force from that input
+// (Engine.setQuality), never from the frame callback, and kept for the next visit. On `auto`
+// the engine feeds it frame times (timing frames even without `?gpu`), and a switch auto
+// decides in the frame callback is put in force in a task of its own, after that frame.
 const quality = new Quality({
   choice: qualityChoice,
   storage,
@@ -126,6 +133,7 @@ const quality = new Quality({
     setSurfaceQuality(look, preset);
     engine.setQuality(preset);
   },
+  measure: (sink) => engine.measureFrames(sink),
 });
 installControls({
   ride: engine,
@@ -133,12 +141,12 @@ installControls({
   onPausedChange: (paused) => wakeLock.setRiding(!paused),
 });
 
-if (engine.timer) showGpuOverlay(engine.timer);
+if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto);
 }
 
 function formatStats(stats: FrameTimeStats): string {

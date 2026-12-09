@@ -123,6 +123,94 @@ export const QUALITY_PARAM = 'quality';
 /** The `localStorage` key the rider's quality choice persists under. */
 export const QUALITY_STORAGE_KEY = 'window-seat.quality';
 /**
+ * The `localStorage` key of auto's record (render/quality.ts, AutoRecord): the preset a step
+ * decided on GPU timer samples settled on, the preset auto last stepped down from (the
+ * ceiling), and when. The next visit's `auto` starts there instead of on Medium. The choice
+ * itself stays `auto`.
+ */
+export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto';
+/** Auto's record is ignored once it is older than this (ms): 7 days. */
+export const QUALITY_AUTO_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) each preset must keep
+ * under (PLAN §6, "Quality presets and budgets"). Low has none here: its budget is whole-frame
+ * wall time against the pre-epic SwiftShader baseline (e2e/budgets.ts), and it is the floor
+ * auto never steps below.
+ */
+export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as const;
+/**
+ * Without timer queries auto reads the interval between drawn frames, judged by the frame rate
+ * achieved, not frame by frame: the fps cap draws unevenly on a display whose refresh is not
+ * a multiple of 60 Hz (75 Hz draws 13.3 and 26.7 ms apart), but averages the cap's slot. The
+ * window's mean interval (each clipped at AUTO_QUALITY_RAF_CLIP_SLOTS slots, so one stall does
+ * not swamp it) over the expected slot, max(1000 / FPS_CAP, the refresh period), above this
+ * ratio is an overload: under 80% of the rate the display allows (48 fps at 60).
+ */
+export const AUTO_QUALITY_RAF_SLOW = 1.25;
+/** The most slots one frame interval counts for in auto's mean (a 2 s stall counts as 4). */
+export const AUTO_QUALITY_RAF_CLIP_SLOTS = 4;
+/**
+ * A refresh period (ms) at or above this is ambiguous: a fixed-cadence throttle (Safari's Low
+ * Power Mode draws at 30 fps) or a steady overload (frames of 20 to 30 ms land every other
+ * refresh of a 60 Hz panel). The fallback never steps down on it; it probes the display
+ * instead (AUTO_QUALITY_PROBE_INTERVAL_MS), and steps down only once a probe has found a
+ * faster refresh.
+ */
+export const AUTO_QUALITY_THROTTLE_MS = 25;
+/**
+ * The refresh period is estimated from every rAF callback (skipped refreshes included): the
+ * low quantile below of the callback intervals and of the differences between consecutive
+ * ones, as rAF timestamps fall on refreshes. Values under the floor (ms) are timestamp jitter;
+ * fewer than the minimum values leave it unknown (no step down). The lowest estimate of a run
+ * (from a loop start, a switch or a change of source) holds for the rest of it.
+ */
+export const AUTO_QUALITY_REFRESH_QUANTILE = 0.1;
+export const AUTO_QUALITY_REFRESH_FLOOR_MS = 3;
+export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
+/**
+ * Where the refresh estimate is ambiguous (AUTO_QUALITY_THROTTLE_MS or more) or still unknown
+ * after a run's AUTO_QUALITY_WARMUP_MS, the loop leaves one rAF callback undrawn and times the
+ * gap to the next: with nothing drawn, that is one refresh of the display. A gap under
+ * AUTO_QUALITY_THROTTLE_MS is the real refresh period (the cadence was an overload); a longer
+ * one confirms a throttle. At most one probe per this interval (ms), doubled after each
+ * throttle it confirms, up to the maximum, so a throttled display loses a frame rarely.
+ */
+export const AUTO_QUALITY_PROBE_INTERVAL_MS = 4000;
+export const AUTO_QUALITY_PROBE_MAX_INTERVAL_MS = 64_000;
+/**
+ * How long (ms) the callbacks may go without a value under AUTO_QUALITY_THROTTLE_MS (an
+ * interval or a difference: the refresh showing) before the refresh counts as ambiguous again,
+ * however low the run's estimate: a throttle that starts mid-run (Low Power Mode on unplug)
+ * and a steady overload both hide it. Shorter than AUTO_QUALITY_OVERLOAD_MS, so no step down
+ * comes before the probe.
+ */
+export const AUTO_QUALITY_REFRESH_STALE_MS = 1000;
+/**
+ * Drawn frames without a GPU timer-query result after which auto's timer queries count as
+ * starved for the run, and it reads the frame interval instead (render/gpuTimer.ts,
+ * FrameTimeFeed). Real GPUs return results one to three frames late; SwiftShader's starve.
+ */
+export const AUTO_QUALITY_GPU_STARVED_FRAMES = 6;
+/** Frames in auto's p90 window (the last 120: 2 s at 60 fps). */
+export const AUTO_QUALITY_WINDOW = 120;
+/**
+ * The fewest frames auto reads a p90 from. Up to 9 frames the p90 is their worst, so one spike
+ * lifts it, but only until the 10th frame: far short of AUTO_QUALITY_OVERLOAD_MS at any frame
+ * rate within budget. Kept low so a device drawing a few frames a second (SwiftShader) is
+ * judged in seconds, not after waiting for frames.
+ */
+export const AUTO_QUALITY_MIN_SAMPLES = 5;
+/** Time (ms) after load, a preset switch or a restart of the loop whose frames auto ignores (shaders compile). */
+export const AUTO_QUALITY_WARMUP_MS = 2000;
+/** How long (ms) the p90 must stay over the budget before auto steps down. */
+export const AUTO_QUALITY_OVERLOAD_MS = 2000;
+/** How long (ms) the p90 must stay under AUTO_QUALITY_HEADROOM of the next preset's budget before auto steps up. */
+export const AUTO_QUALITY_STABLE_MS = 10_000;
+/** Auto steps up only while the p90 is under this fraction of the next preset's budget. */
+export const AUTO_QUALITY_HEADROOM = 0.6;
+/** The p90 auto reads: this quantile of the window. */
+export const AUTO_QUALITY_QUANTILE = 0.9;
+/**
  * The tone-mapping operator. `linear` (exposure, then a clamp) keeps the Phase 2 look
  * unchanged; Khronos PBR Neutral (`neutral`) and AgX (`agx`) are there behind `?tonemap=` in
  * dev and e2e builds, and #59 settles the operator with the grading LUT.

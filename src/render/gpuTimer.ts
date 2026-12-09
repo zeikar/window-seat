@@ -1,5 +1,14 @@
+import {
+  AUTO_QUALITY_PROBE_INTERVAL_MS,
+  AUTO_QUALITY_PROBE_MAX_INTERVAL_MS,
+  AUTO_QUALITY_REFRESH_STALE_MS,
+  AUTO_QUALITY_THROTTLE_MS,
+  AUTO_QUALITY_WARMUP_MS,
+} from '../config';
+import { RefreshEstimator } from './autoQuality';
+
 /**
- * Frame-time measurement for the `?gpu` overlay.
+ * Frame-time measurement for the `?gpu` overlay and auto quality (#49).
  *
  * With `EXT_disjoint_timer_query_webgl2` each frame's GPU time is read from a small ring of
  * timer queries (results arrive a few frames late). Without it, the CPU time spent in the
@@ -8,6 +17,26 @@
  */
 
 export type FrameTimeSource = 'gpu' | 'cpu';
+
+/**
+ * Where a frame time auto quality reads comes from: a GPU timer query, or (without timer
+ * queries) the interval between drawn frames, which shows the GPU and the CPU not keeping up
+ * alike.
+ */
+export type FrameSampleSource = 'gpu' | 'raf';
+
+/** Takes the frame times {@link FrameTimeFeed} hands out (render/quality.ts, Quality). */
+export interface FrameTimeSink {
+  /**
+   * One frame's time (ms) from `source`, at `now`: the rAF timestamp (ms) of the drawn frame
+   * it arrived in; an interval comes with the display's refresh period (ms; NaN when not yet
+   * known, and on GPU time). Called from the frame callback, so it must allocate nothing and
+   * must not switch presets itself.
+   */
+  frameTime(ms: number, source: FrameSampleSource, now: number, refreshMs: number): void;
+  /** The loop (re)started after a stop (load, pause, a hidden page): the frames before are another run. */
+  restart(): void;
+}
 
 /** A summary of recent frame times, in milliseconds. */
 export interface FrameTimeStats {
@@ -79,6 +108,8 @@ type TimerQueryExt = {
 
 export class GpuTimer {
   readonly source: FrameTimeSource;
+  /** Called with each GPU sample (ms) as it is read back; the CPU estimate is not handed out. */
+  onSample: ((ms: number) => void) | null = null;
   private readonly samples: RollingWindow;
   private readonly now: () => number;
 
@@ -168,6 +199,11 @@ export class GpuTimer {
     };
   }
 
+  /** Drop the results of the queries still in flight: they timed frames before a new run. */
+  discardPending(): void {
+    this.discard = this.inFlight;
+  }
+
   dispose(): void {
     if (this.gl) for (const query of this.queries) this.gl.deleteQuery(query);
     this.queries.length = 0;
@@ -185,7 +221,243 @@ export class GpuTimer {
       this.readIndex = (this.readIndex + 1) % this.queries.length;
       this.inFlight--;
       if (this.discard > 0) this.discard--;
-      else this.samples.push(ns / 1e6);
+      else {
+        const ms = ns / 1e6;
+        this.samples.push(ms);
+        this.onSample?.(ms);
+      }
     }
   }
+}
+
+/**
+ * Hands auto quality one frame time per drawn frame: the timer's GPU samples where it has
+ * timer queries, else the interval between drawn frames of the loop (rAF timestamps), with the
+ * display's refresh period estimated from every rAF callback ({@link tick}, skipped refreshes
+ * included; RefreshEstimator).
+ *
+ * Where timer queries exist but their results stop coming back (`starvedFrames` drawn frames
+ * without one, as under SwiftShader, whose queries both slow the frames and starve), the
+ * GPU is not keeping up: for the rest of the run it hands out the frame interval instead and
+ * stops asking for GPU timing ({@link timed}). The next run (a preset switch, a restart of
+ * the loop) tries the queries again. On a real GPU results come back one to three frames
+ * late, and the browser's backpressure keeps the GPU from falling further behind.
+ *
+ * The refresh period it hands out with an interval is the lowest estimate of the run (a loop
+ * start, a preset switch or a change of source starts one, with a new estimate). That holds
+ * while the refresh shows in the callbacks: an interval or a difference under `throttleMs` at
+ * least every `staleMs`. Where it stops showing (a steady overload, or a throttle, from the
+ * start of the run or from midway), or the estimate is `throttleMs` or more, the refresh is
+ * ambiguous: it hands out NaN, or the cadence, and after `warmupMs` the loop asks it whether
+ * to probe ({@link probe}). One callback is left undrawn, and the gap to the next is one
+ * refresh of the display: under `throttleMs` it is the period (an overload), else the
+ * cadence is a throttle's. That answer holds until the refresh shows again and stops again.
+ * When a throttle ends, the sink restarts: intervals drawn at its cadence do not judge the
+ * display's.
+ *
+ * Bound once; {@link tick}, {@link probe} and {@link frame} allocate nothing.
+ */
+export class FrameTimeFeed {
+  private sink: FrameTimeSink | null = null;
+  /** rAF timestamp of the last drawn frame of this run; NaN at the start of a run. */
+  private last = Number.NaN;
+  /** rAF timestamp of the frame being drawn, which GPU samples read back in it are stamped with. */
+  private now = 0;
+  /** This run's GPU results starved: intervals instead, until the next run. */
+  private starved = false;
+  /** Drawn frames of this run since the last GPU sample. */
+  private sinceGpu = 0;
+  private readonly timer: GpuTimer;
+  private readonly starvedFrames: number;
+  private readonly throttleMs: number;
+  private readonly warmupMs: number;
+  private readonly probeIntervalMs: number;
+  private readonly probeMaxIntervalMs: number;
+  private readonly refresh = new RefreshEstimator();
+  private readonly staleMs: number;
+  /** rAF timestamp of this run's first callback; NaN before it. */
+  private runFrom = Number.NaN;
+  /** The lowest refresh estimate of this run (Infinity: none yet). */
+  private lowest = Number.POSITIVE_INFINITY;
+  /** The gap the last probe since the refresh stopped showing found (Infinity: none). */
+  private probed = Number.POSITIVE_INFINITY;
+  /** rAF timestamp of the last callback that showed the refresh (a value under throttleMs); NaN for none. */
+  private shownAt = Number.NaN;
+  /** Whether the refresh has stopped showing (see {@link staleMs}); true at the start of an estimate. */
+  private hidden = true;
+  /** The last probe found a throttle's cadence. */
+  private throttled = false;
+  /** Callbacks whose values are the probe's gap, not the display's pacing. */
+  private quiet = 0;
+  /** rAF timestamp of the callback left undrawn for a probe, until the next callback; else NaN. */
+  private probeAt = Number.NaN;
+  /** rAF timestamp of the estimate's last probe; NaN for none. */
+  private lastProbe = Number.NaN;
+  /** The earliest rAF timestamp of the estimate's next probe. */
+  private nextProbe = 0;
+  /** The wait (ms) after a probe; doubled after each that confirms a throttle. */
+  private probeWait = 0;
+
+  constructor(
+    timer: GpuTimer,
+    options: {
+      starvedFrames: number;
+      throttleMs?: number;
+      warmupMs?: number;
+      staleMs?: number;
+      probeIntervalMs?: number;
+      probeMaxIntervalMs?: number;
+    },
+  ) {
+    this.timer = timer;
+    this.starvedFrames = options.starvedFrames;
+    this.throttleMs = options.throttleMs ?? AUTO_QUALITY_THROTTLE_MS;
+    this.warmupMs = options.warmupMs ?? AUTO_QUALITY_WARMUP_MS;
+    this.staleMs = options.staleMs ?? AUTO_QUALITY_REFRESH_STALE_MS;
+    this.probeIntervalMs = options.probeIntervalMs ?? AUTO_QUALITY_PROBE_INTERVAL_MS;
+    this.probeMaxIntervalMs = options.probeMaxIntervalMs ?? AUTO_QUALITY_PROBE_MAX_INTERVAL_MS;
+    timer.onSample = this.onGpuSample;
+  }
+
+  /** The source frame times come from now: `gpu` with timer queries that keep up, else `raf`. */
+  get source(): FrameSampleSource {
+    return this.timer.source === 'gpu' && !this.starved ? 'gpu' : 'raf';
+  }
+
+  /** Whether the frames need GPU timing (the timer's begin and end) for the sink. */
+  get timed(): boolean {
+    return this.sink !== null && this.source === 'gpu';
+  }
+
+  /** Hand frame times to `sink` from now on, or to nobody (null). Starts a new run. */
+  connect(sink: FrameTimeSink | null): void {
+    this.sink = sink;
+    this.newRun();
+  }
+
+  get connected(): boolean {
+    return this.sink !== null;
+  }
+
+  /** A rAF callback of the loop at `now` (its timestamp), drawn or not (the fps cap, a probe). */
+  tick(now: number): void {
+    const smallest = this.refresh.tick(now);
+    if (Number.isNaN(this.runFrom)) this.runFrom = now;
+    if (!Number.isNaN(this.probeAt)) {
+      // Nothing was drawn since the probe's callback: this gap is one refresh of the display.
+      this.probed = now - this.probeAt;
+      this.probeAt = Number.NaN;
+      this.throttled = !(this.probed < this.throttleMs);
+      // A throttle's cadence: probe it less and less often.
+      if (this.throttled) this.probeWait = Math.min(this.probeWait * 2, this.probeMaxIntervalMs);
+      this.nextProbe = now + this.probeWait;
+      // This callback's values and the next's are the gap's, not the pacing's.
+      this.quiet = 2;
+    }
+    if (this.quiet > 0) this.quiet--;
+    else if (smallest < this.throttleMs) this.shownAt = now;
+    const hidden = !(now - this.shownAt <= this.staleMs);
+    if (hidden !== this.hidden) {
+      this.hidden = hidden;
+      if (hidden) {
+        // The refresh stopped showing (an overload, or a throttle that just started): ask
+        // again, as soon as the probe interval allows.
+        this.probed = Number.POSITIVE_INFINITY;
+        this.probeWait = this.probeIntervalMs;
+        this.nextProbe = Number.isNaN(this.lastProbe) ? 0 : this.lastProbe + this.probeIntervalMs;
+      } else if (this.throttled) {
+        // It shows again: the throttle is over, and the intervals drawn at its cadence do not
+        // judge the display's.
+        this.throttled = false;
+        this.sink?.restart();
+      }
+    }
+    const period = this.refresh.periodMs;
+    if (period < this.lowest) this.lowest = period;
+  }
+
+  /**
+   * Whether to leave the callback at `now` undrawn, to probe the display's refresh (call it
+   * after {@link tick}; on yes, skip the frame's clock and draw). Only on the interval source,
+   * after the run's warm-up, where its refresh is ambiguous or unknown, and at most once per
+   * probe interval. Never while the engine is frozen: the caller keeps those frames.
+   */
+  probe(now: number): boolean {
+    if (this.sink === null || this.source !== 'raf' || !Number.isNaN(this.probeAt)) return false;
+    if (!(now - this.runFrom >= this.warmupMs) || now < this.nextProbe) return false;
+    if (this.refreshMs < this.throttleMs) return false;
+    this.probeAt = now;
+    this.lastProbe = now;
+    // The next drawn frame's interval would span the undrawn callback.
+    this.last = Number.NaN;
+    return true;
+  }
+
+  /**
+   * The display's refresh period (ms) for this run: its lowest estimate, or a probe's, while
+   * the refresh shows; once it stops, NaN until a probe answers, then the period that probe
+   * found, or the throttle's cadence. NaN while unknown.
+   */
+  get refreshMs(): number {
+    if (this.hidden) {
+      if (this.probed === Number.POSITIVE_INFINITY) return Number.NaN;
+      if (this.throttled) return this.probed;
+    }
+    const period = this.probed < this.lowest ? this.probed : this.lowest;
+    return period === Number.POSITIVE_INFINITY ? Number.NaN : period;
+  }
+
+  /**
+   * A frame of the loop is drawn now (call it before the draw, with the frame's rAF
+   * timestamp). On the interval source it hands out the interval since the last drawn frame.
+   */
+  frame(now: number): void {
+    this.now = now;
+    if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) {
+      this.starved = true;
+      // A change of source: the refresh estimate starts over with the intervals.
+      this.newEstimate();
+    }
+    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now, this.refreshMs);
+    this.last = now;
+  }
+
+  /**
+   * A new run of frames: the loop starts again (the next interval would span the stop), or a
+   * new preset draws. The sink restarts too.
+   */
+  restart(): void {
+    this.newRun();
+    this.sink?.restart();
+  }
+
+  private newRun(): void {
+    this.last = Number.NaN;
+    this.runFrom = Number.NaN;
+    this.probeAt = Number.NaN;
+    this.newEstimate();
+    this.starved = false;
+    this.sinceGpu = 0;
+    this.timer.discardPending();
+  }
+
+  /** A new refresh estimate: from the next callbacks only (another preset, source or run paces them). */
+  private newEstimate(): void {
+    this.refresh.reset();
+    this.lowest = Number.POSITIVE_INFINITY;
+    this.probed = Number.POSITIVE_INFINITY;
+    this.shownAt = Number.NaN;
+    this.hidden = true;
+    this.throttled = false;
+    this.quiet = 0;
+    this.lastProbe = Number.NaN;
+    this.nextProbe = 0;
+    this.probeWait = this.probeIntervalMs;
+  }
+
+  private readonly onGpuSample = (ms: number): void => {
+    if (this.starved) return;
+    this.sinceGpu = 0;
+    this.sink?.frameTime(ms, 'gpu', this.now, Number.NaN);
+  };
 }
