@@ -99,15 +99,20 @@ describe('feature schedule', () => {
   it('puts no crossing inside a tunnel, station or bridge', () => {
     for (const seed of SEEDS) {
       const features = line(seed);
-      const others = features.filter((f) => f.kind !== 'crossing');
-      for (const c of features.filter((f) => f.kind === 'crossing')) {
-        for (const o of others) expect(c.end <= o.start || c.start >= o.end).toBe(true);
+      // The schedule is in order of start; when every feature ends before the next one starts,
+      // no two features overlap at all, so no crossing overlaps a tunnel, station or bridge.
+      // Checking neighbours is enough.
+      let crossings = 0;
+      features.forEach((f, i) => {
+        const next = features[i + 1];
+        if (next) expect(f.end <= next.start, `${f.kind} ${f.id} runs into ${next.kind} ${next.id}`).toBe(true);
+        if (f.kind !== 'crossing') return;
+        crossings++;
         // Its road lies within its extent.
-        if (c.kind === 'crossing') {
-          expect(c.roadStart).toBeGreaterThan(c.start);
-          expect(c.roadEnd).toBeLessThan(c.end);
-        }
-      }
+        expect(f.roadStart).toBeGreaterThan(f.start);
+        expect(f.roadEnd).toBeLessThan(f.end);
+      });
+      expect(crossings).toBeGreaterThan(0);
     }
   });
 
