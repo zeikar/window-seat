@@ -15,8 +15,11 @@ import {
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CRUISE_SPEED, DPR_CAP } from '../config';
+import { GOLDEN_HOUR } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
+import { Sun } from './light/Sun';
+import { createLook } from './toon';
 import type { FrameTimeFeed, FrameTimeSink, GpuTimer } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
 import { PRESETS, QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
@@ -294,6 +297,9 @@ function mockRenderer() {
       buffer.height = Math.floor(height * pixelRatio);
     },
     getRenderTarget: () => target,
+    // The sun's shadow maps are allocated at a switch, before they are first bound.
+    shadowMap: { enabled: false, type: 0 },
+    initRenderTarget: (t: WebGLRenderTarget) => allocateTarget(t),
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
       if (t) allocateTarget(t);
@@ -322,9 +328,10 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; uploads?: () => readonly Texture[] } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; uploads?: () => readonly Texture[] } = {},
 ) {
   const mock = mockRenderer();
+  const sun = options.sun ? new Sun(createLook(GOLDEN_HOUR)) : null;
   const engine = Object.create(Engine.prototype) as Engine;
   Object.assign(engine, {
     renderer: mock.renderer,
@@ -340,6 +347,8 @@ function qualityEngine(
     uploads: options.uploads,
     started: false,
     rafId: 0,
+    ride: new Ride(),
+    sun,
   });
   (engine as unknown as { applyQuality(): void }).applyQuality();
   engine.compile();
@@ -400,6 +409,49 @@ describe('Engine quality presets', () => {
       expect(engine.quality).toBe(start);
       expect(counts(), start).toEqual(before);
     }
+  });
+
+  it('with the sun, allocates each preset’s shadow maps at the switch, frees them on Low, and switching back leaves the counts where they started', () => {
+    viewport(2);
+    for (const start of QUALITY_PRESET_NAMES) {
+      const { engine, counts } = qualityEngine(start, { sun: true });
+      const before = counts();
+      // The start preset's own: its HDR target and textures (colour, depth) and its shadow maps
+      // (colour, depth each).
+      const hdr = PRESETS[start].renderPath === 'hdr' ? 1 : 0;
+      expect(before.targets, start).toBe(hdr + PRESETS[start].shadows.cascades);
+      for (const name of [...QUALITY_PRESET_NAMES, ...[...QUALITY_PRESET_NAMES].reverse(), start]) {
+        engine.setQuality(name);
+        // Allocated at the switch, before any frame: exactly the new preset's maps.
+        const path = PRESETS[name].renderPath === 'hdr' ? 1 : 0;
+        expect(counts().targets, `${start} → ${name}`).toBe(path + PRESETS[name].shadows.cascades);
+        expect(engine.renderer.shadowMap.enabled, `${start} → ${name}`).toBe(PRESETS[name].shadows.cascades > 0);
+        engine.renderFrame();
+        expect(counts().targets, `${start} → ${name}`).toBe(path + PRESETS[name].shadows.cascades);
+      }
+      expect(engine.quality).toBe(start);
+      expect(counts(), start).toEqual(before);
+    }
+  });
+
+  it('with the sun, draws a frame at the switch only for a number of cascades whose shadow pass has not been drawn (its depth programs)', () => {
+    viewport(1);
+    const { engine } = qualityEngine('low', { sun: true });
+    const draw = vi.spyOn(engine, 'renderFrame');
+    const drawsAt = (name: QualityPreset): number => {
+      const before = draw.mock.calls.length;
+      engine.setQuality(name);
+      return draw.mock.calls.length - before;
+    };
+    // One cascade (Medium) compiles its depth programs, then two (High); Ultra's two are High's.
+    expect(['medium', 'low', 'high', 'ultra', 'low', 'medium', 'high'].map((n) => drawsAt(n as QualityPreset))).toEqual([1, 0, 1, 0, 0, 0, 0]);
+    // Started at High, its first frame has drawn two cascades' pass, not one's.
+    const shadowed = qualityEngine('high', { sun: true }).engine;
+    const again = vi.spyOn(shadowed, 'renderFrame');
+    shadowed.setQuality('ultra');
+    expect(again).not.toHaveBeenCalled();
+    shadowed.setQuality('medium');
+    expect(again).toHaveBeenCalledTimes(1);
   });
 
   it('compiles at the switch, for the new path, after the path change is announced', () => {

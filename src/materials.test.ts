@@ -113,19 +113,17 @@ describe('the surface table', () => {
     }
   });
 
-  it('adds a shader variant only for a stepped highlight and for baked maps (projected or not), counted in its define combinations', () => {
+  it('adds a shader variant only for a stepped highlight and for baked maps (projected or not, one variant), counted in its define combinations', () => {
     for (const key of SURFACE_KEYS) {
       const tile = SURFACE_MAPS[key];
-      const expected = [
-        ...(SURFACES[key].steppedHighlight ? ['SURFACE_STEPPED_HIGHLIGHT'] : []),
-        ...(tile ? ['SURFACE_NORMAL_MAP'] : []),
-        ...(tile && PROJECTED_MAP_TILES.includes(tile) ? ['SURFACE_MAP_PROJECTED'] : []),
-      ];
+      const expected = [...(SURFACES[key].steppedHighlight ? ['SURFACE_STEPPED_HIGHLIGHT'] : []), ...(tile ? ['SURFACE_NORMAL_MAP'] : [])];
       expect(Object.keys(surfaceDefines(key)), key).toEqual(expected);
     }
-    // The default (no row defines), the stepped highlight, the maps, and the projected maps;
-    // a preset that draws every row flat, the first two only.
-    expect(surfaceDefineCombinations()).toBe(4);
+    // A projected tile's projection is its material's uniform, not a variant.
+    expect(PROJECTED_MAP_TILES.length).toBeGreaterThan(0);
+    // The default (no row defines), the stepped highlight and the maps; a preset that draws
+    // every row flat, the first two only.
+    expect(surfaceDefineCombinations()).toBe(3);
     expect(surfaceDefineCombinations(false)).toBe(2);
     for (const key of SURFACE_KEYS) expect(Object.keys(surfaceDefines(key, false)), key).not.toContain('SURFACE_NORMAL_MAP');
   });

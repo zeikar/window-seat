@@ -4,9 +4,10 @@ import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion'
 import { ACTIVE_PALETTE } from './palette';
 import { Atmosphere, atmosphereParam } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
-import { Carriage, lookAtInterior } from './render/Carriage';
+import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
 import { loadStationFont } from './render/fonts';
+import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
@@ -36,6 +37,10 @@ const look = createLook(ACTIVE_PALETTE);
 const atmosphere = new Atmosphere(look, { backend: (testable ? atmosphereParam(window.location.search) : null) ?? undefined });
 const textures = getBakedTextures();
 const sky = new Sky(look, textures);
+// The sun's shadow cascades, which the engine puts in force with each preset. They follow the
+// sun's one owner, the physical sky: whatever moves the sun moves them too.
+const sun = new Sun(look);
+sun.follow(atmosphere);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = resolveSeed(window.location, window.history);
@@ -85,6 +90,7 @@ const engine = new Engine({
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,
+  sun,
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
@@ -98,6 +104,10 @@ const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
+// The cascades fit the view from the carriage (the engine refits them at every resize), and the
+// train's own shadow comes from a shadow-only body.
+sun.fit(engine.camera);
+sun.addTrainBody(createTrainShadowBody());
 sky.setOutputDither(engine.renderPath === 'direct');
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
@@ -156,7 +166,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun);
 }
 
 function formatStats(stats: FrameTimeStats): string {

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BackSide,
@@ -20,8 +20,17 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { OUTLINE_DARKEN } from '../config';
-import { ORM_OCCLUSION_SCALE, ORM_VARIATION, STEPPED_HIGHLIGHT, SURFACE_KEYS, SURFACE_MAPS, SURFACES, surfaceAlbedo, surfaceNormalStrength } from '../materials';
+import { OUTLINE_DARKEN, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import {
+  ORM_OCCLUSION_SCALE,
+  ORM_VARIATION,
+  STEPPED_HIGHLIGHT,
+  SURFACE_KEYS,
+  SURFACE_MAPS,
+  SURFACES,
+  surfaceAlbedo,
+  surfaceNormalStrength,
+} from '../materials';
 import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
 import {
   applyPalette,
@@ -47,9 +56,14 @@ import {
   SURFACE_HOOKS_GLSL,
   SURFACE_MAPS_GLSL,
   SURFACE_RAMP_GLSL,
+  SURFACE_SHADOW_GLSL,
   type LightColorUniforms,
   type Look,
 } from './surface';
+import { getBakedTextures } from './bake';
+import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
+import { createWatersideMaterial } from './watersideMaterial';
+import { createGroundMaterial } from './worldMaterials';
 
 const hueDeg = (c: Color): number => c.getHSL({ h: 0, s: 0, l: 0 }).h * 360;
 const hueDistance = (a: number, b: number): number => {
@@ -223,12 +237,16 @@ describe('a baked ORM map in the CPU mirror', () => {
   });
 
   it('brightens a ridge as it darkens a crevice: occlusion about a mean of 1, lit in proportion', () => {
-    const geometry = { normal: UP, view: HEAD_ON, light: lightAt(0.8) };
-    const shade = (occlusion: number): number => luma(shadeSurface(look, 'moquette', base, geometry, { occlusion }).diffuse);
-    // The light is linear in the occlusion, so a crevice and a ridge either side of 1 average to
-    // the flat row: the relief moves light about and darkens nothing on the whole.
-    expect((shade(0.7) + shade(1.3)) / 2).toBeCloseTo(shade(1), 10);
-    expect(shade(1.3)).toBeGreaterThan(shade(1));
+    const shade = (nDotL: number, occlusion: number): number =>
+      luma(shadeSurface(look, 'moquette', base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) }, { occlusion }).diffuse);
+    // In the shadow band the light is linear in the occlusion, so a crevice and a ridge either
+    // side of 1 average to the flat row: the relief moves light about and darkens nothing.
+    expect((shade(-0.3, 0.7) + shade(-0.3, 1.3)) / 2).toBeCloseTo(shade(-0.3, 1), 10);
+    // In the light a ridge keeps the sky light it gains beyond the sun's share, a little more.
+    const lit = (shade(0.8, 0.7) + shade(0.8, 1.3)) / 2;
+    expect(lit).toBeGreaterThanOrEqual(shade(0.8, 1));
+    expect(lit).toBeLessThan(shade(0.8, 1) * 1.05);
+    for (const nDotL of [-0.3, 0.8]) expect(shade(nDotL, 1.3)).toBeGreaterThan(shade(nDotL, 1));
     // The shader decodes the map's byte the same way, by the table's scale.
     expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('orm.r*SURFACE_OCCLUSION_SCALE');
     const flat = createLook(GOLDEN_HOUR);
@@ -237,6 +255,19 @@ describe('a baked ORM map in the CPU mirror', () => {
     const mapped = createLook(GOLDEN_HOUR);
     setSurfaceQuality(mapped, 'high');
     expect(Number(createSurfaceMaterial(mapped, 'wood').defines.SURFACE_OCCLUSION_SCALE)).toBe(ORM_OCCLUSION_SCALE);
+  });
+
+  it('never brightens a surface in shadow, a ridge (occlusion over 1) or a crevice', () => {
+    for (const occlusion of [ORM_VARIATION.occlusion, 0.8, 1, 1.3, 1 / ORM_VARIATION.occlusion]) {
+      let last = -Infinity;
+      for (let nDotL = 0; nDotL <= 1.0001; nDotL += 0.02) {
+        // From the shadow band to the light it rises (or holds), as without a map: so a cast
+        // shadow, which lowers N·L × shadow, never brightens it (e2e/shadowProbe.ts).
+        const value = luma(shadeDiffuse(look, 'concrete', base, nDotL, new Color(), undefined, { occlusion }));
+        expect(value, `occlusion ${occlusion}, N·L ${nDotL.toFixed(2)}`).toBeGreaterThanOrEqual(last - 1e-12);
+        last = value;
+      }
+    }
   });
 
   it('takes the map’s roughness and metalness in place of the row’s', () => {
@@ -510,11 +541,15 @@ describe('the surface material', () => {
     expect(surfaceNormalMaps(look)).toBe(true);
     expect(wood.version).toBeGreaterThan(version);
     expect(wood.defines).toHaveProperty('SURFACE_NORMAL_MAP');
-    expect(wood.defines).not.toHaveProperty('SURFACE_MAP_PROJECTED');
-    // Concrete has no painted tile to follow: it projects its noise by position, a size a tile.
-    expect(concrete.defines).toHaveProperty('SURFACE_MAP_PROJECTED');
+    // Concrete has no painted tile to follow: it projects its noise by position, a size a tile,
+    // in the same program as wood's, which follows its UVs (a scale of 0).
     expect(concrete.uniforms.uMapScale!.value).toBeGreaterThan(0);
+    expect(wood.uniforms.uMapScale!.value).toBe(0);
+    expect(concrete.defines).toEqual(wood.defines);
     expect(concrete.vertexShader).toContain('vMapPos = local.xyz');
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('return uMapScale>0.0?p*uMapScale:vUv;');
+    // Its derivatives are taken outside any branch: no `if` in the maps' GLSL.
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).not.toMatch(/\bif\(/);
     for (const m of [stainless, flat]) expect(m.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
     expect(createSurfaceMaterial(look, 'grass').defines).toHaveProperty('SURFACE_NORMAL_MAP');
     // Leaving the maps frees the shared textures' GPU copies (they keep their data); a switch
@@ -528,7 +563,7 @@ describe('the surface material', () => {
     expect(freed).toEqual([maps[0]]);
     expect(maps[0]).toBe(maps[1]);
     expect(wood.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
-    expect(concrete.defines).not.toHaveProperty('SURFACE_MAP_PROJECTED');
+    expect(concrete.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
     // The atlas carries its bands' strengths; the others bend at their row's.
     expect(createSurfaceMaterial(look, 'kawara').uniforms.uNormalStrength!.value).toBe(1);
     expect(wood.uniforms.uNormalStrength!.value).toBe(SURFACES.wood.normalStrength);
@@ -656,10 +691,15 @@ void main() {
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
 
-  // shadeDiffuse: level, light (the sky's occluded, the sun's by ORM_VARIATION.sun of it),
-  // base × (1 − metalness) × light + lift × tint.
+  // shadeDiffuse: level, light (the sky's occluded, the sun's by ORM_VARIATION.sun of it, a
+  // ridge's extra sky light in the light too), base × (1 − metalness) × light + lift × tint.
   float level = surfaceRamp(ndl * shadow, uRampSoftness);
-  vec3 light = mix(uShadowTint * orm.r, uSunColor * (1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r)), level) + surfaceAmbient(n) * orm.r;
+  #ifdef SURFACE_SHADOWS
+    level = min(level, surfaceRamp(ndl, uRampSoftness));
+  #endif
+  float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
+  vec3 sunLight = uSunColor * sunOcclusion + uShadowTint * max(orm.r - sunOcclusion, 0.0);
+  vec3 light = mix(uShadowTint * orm.r, sunLight, level) + surfaceAmbient(n) * orm.r;
   vec3 color = base * (1.0 - orm.b) * light + (1.0 - level) * uShadowLift * uShadowTint;
 
   // shadeSurface's specular: a, ndv, h, ndh, vdh, f0, f90 (fresnel90), lobe.
@@ -693,6 +733,79 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+describe('sun shadows (#55)', () => {
+  const textures = getBakedTextures();
+  const receivers = (look: Look): ShaderMaterial[] => [
+    createSurfaceMaterial(look, 'concrete'),
+    createGroundMaterial(look, textures.paddyWater, textures.grass),
+    createWatersideMaterial(look, textures, { water: ALBEDO.grass[0], waterTile: 4, mirror: [0.2, 0.9], glint: 0, surf: false }),
+  ];
+
+  it('are drawn by the sun-lit surfaces, the ground and the waterside where the preset has cascades, and never by a surface with a light of its own', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const own = createSurfaceMaterial(look, 'moquette', { light: new Vector3(0, 1, 0), lightColors: createLightColors(0xffffff, 0x8080ff, 0x202020) });
+    const made = receivers(look);
+    // Low (the default): no lights wired, no shadow GLSL, the programs Low drew before #55.
+    for (const m of [...made, own]) expect([m.name, m.lights, SHADOW_DEFINE in m.defines]).toEqual([m.name, false, false]);
+    for (const preset of ['medium', 'high', 'ultra', 'low', 'high'] as const) {
+      const versions = made.map((m) => m.version);
+      setSurfaceQuality(look, preset);
+      const on = preset !== 'low';
+      expect(shadowReceiversOn(look)).toBe(on);
+      for (const m of made) expect([m.name, m.lights, SHADOW_DEFINE in m.defines], preset).toEqual([m.name, on, on]);
+      expect([own.lights, SHADOW_DEFINE in own.defines]).toEqual([false, false]);
+      // A change of preset that turns them on or off marks each for a new program.
+      if (preset !== 'ultra' && preset !== 'high') made.forEach((m, i) => expect(m.version, `${m.name} ${preset}`).toBeGreaterThan(versions[i]!));
+    }
+    // Made on a preset with shadows: on from the start, each with its own lights uniforms (three
+    // wires each material to the scene it is drawn in).
+    const late = receivers(look);
+    for (const m of late) expect([m.lights, SHADOW_DEFINE in m.defines]).toEqual([true, true]);
+    expect(late[0]!.uniforms.directionalShadowMatrix).toBeDefined();
+    expect(late[0]!.uniforms.directionalShadowMatrix).not.toBe(late[1]!.uniforms.directionalShadowMatrix);
+    expect(late[0]!.uniforms.uSunCascadeSplit).toBe(look.uniforms.uSunCascadeSplit);
+    expect(late[0]!.uniforms.uSunShadowFar).toBe(look.uniforms.uSunShadowFar);
+  });
+
+  it('multiply N·L, so a cast shadow lands in the shadow band, in the surface hook, the ground and the waterside', () => {
+    expect(normaliseGlsl(SURFACE_SHADOW_GLSL)).toContain(normaliseGlsl('#ifdef SURFACE_SHADOWS\nfloat surfaceShadow() { return sunShadow(); }\n#endif'));
+    const look = createLook(GOLDEN_HOUR);
+    const [surface, ground, waterside] = receivers(look).map((m) => normaliseGlsl(m.fragmentShader));
+    expect(surface).toContain(normaliseGlsl('surfaceRamp(ndl * shadow, uRampSoftness)'));
+    expect(ground).toContain(normaliseGlsl('rampLevel(clamp(uSunDir.y, 0.0, 1.0) * sunShadow())'));
+    expect(waterside).toContain(normaliseGlsl('float sunLit = sunShadow();'));
+    expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
+    // A cast shadow on the water hides the sun's glint there too.
+    expect(waterside).toContain(normaliseGlsl('float glint = pow(max(dot(mirrored, uSunDir), 0.0), 40.0) * (0.2 + ripple) * sunLit;'));
+    // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
+    const n = new Vector3(0, 1, 0);
+    const base = new Color(0.4, 0.5, 0.3);
+    const shaded = shadeSurface(look, 'concrete', base, { normal: n, view: new Vector3(0, 0, 1) }, { shadow: 0 });
+    expect(shaded.diffuse.equals(shadeDiffuse(look, 'concrete', base, 0, new Color()))).toBe(true);
+    expect(shaded.specular.getHex()).toBe(0);
+    expect(shaded.rim.getHex()).toBe(0);
+  });
+
+  it('fade out to lit over the last of the reach, and blend the cascades across the fit margin at the split', () => {
+    const glsl = normaliseGlsl(SHADOW_FRAGMENT_GLSL);
+    expect(SUN_SHADOW_FADE_FRACTION).toBe(0.15);
+    expect(SUN_SHADOW_FIT_MARGIN_M).toBe(1);
+    // Lit from the reach on (Medium 51–60 m, High and Ultra 127.5–150 m), never cut by the box's edge.
+    expect(glsl).toContain(normaliseGlsl('float fade = smoothstep(uSunShadowFar * 0.8500, uSunShadowFar, vSunViewDepth);'));
+    expect(glsl).toContain(normaliseGlsl('if (fade >= 1.0) return 1.0;'));
+    expect(glsl).toContain(normaliseGlsl('return mix(shadow, 1.0, fade);'));
+    // The second cascade takes over across the split ± the margin, where both boxes hold the view.
+    expect(glsl).toContain(
+      normaliseGlsl('float blend = smoothstep(uSunCascadeSplit - 1.0000, uSunCascadeSplit + 1.0000, vSunViewDepth);'),
+    );
+    expect(glsl).toContain(
+      normaliseGlsl(
+        'if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);',
+      ),
+    );
+  });
+});
 
 describe('the shader, pinned to its CPU mirror', () => {
   const look = createLook(GOLDEN_HOUR);
@@ -827,13 +940,19 @@ describe('palettes drive the light, not Three.js lights', () => {
       return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [path] : [];
     });
 
-  it('uses no lit Three.js material and no Three.js light anywhere in src/', () => {
+  it('uses no lit Three.js material and no Three.js light anywhere in src/, but the sun’s shadow casters', () => {
     const forbidden =
-      /\b(?:MeshStandardMaterial|MeshPhysicalMaterial|MeshPhongMaterial|MeshLambertMaterial|MeshToonMaterial|(?:Ambient|Directional|Hemisphere|Point|Spot|RectArea)Light)\b/;
+      /\b(?:MeshStandardMaterial|MeshPhysicalMaterial|MeshPhongMaterial|MeshLambertMaterial|MeshToonMaterial|(?:Ambient|Hemisphere|Point|Spot|RectArea)Light)\b/;
     const files = sources(SRC);
     expect(files.length).toBeGreaterThan(3);
     const hits = files.filter((file) => forbidden.test(readFileSync(file, 'utf8')));
     expect(hits).toEqual([]);
+    // DirectionalLights are the sun's shadow cascades alone (#55): the receivers read their
+    // shadow maps, never their colours or directions (the palette lights every surface).
+    const directional = files.filter((file) => /\bDirectionalLight\b/.test(readFileSync(file, 'utf8')));
+    expect(directional.map((file) => relative(SRC, file))).toEqual([join('render', 'light', 'Sun.ts')]);
+    const lightColours = files.filter((file) => /\b(?:directionalLights|ambientLightColor|hemisphereLights)\b/.test(readFileSync(file, 'utf8')));
+    expect(lightColours).toEqual([]);
   });
 
 });

@@ -482,10 +482,8 @@ export function surfaceDefines(surface: SurfaceKey, maps = true): Record<string,
   const defines: Record<string, string> = {};
   if (SURFACES[surface].steppedHighlight) defines.SURFACE_STEPPED_HIGHLIGHT = '';
   const tile = SURFACE_MAPS[surface];
-  if (tile && maps) {
-    defines.SURFACE_NORMAL_MAP = '';
-    if (PROJECTED_MAP_TILES.includes(tile)) defines.SURFACE_MAP_PROJECTED = '';
-  }
+  // A projected tile is the same variant: the material's uniform picks the projection.
+  if (tile && maps) defines.SURFACE_NORMAL_MAP = '';
   return defines;
 }
 
