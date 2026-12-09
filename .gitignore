@@ -4,3 +4,5 @@ dist-e2e/
 test-results/
 playwright-report/
 .DS_Store
+blob-report/
+all-blob-reports/

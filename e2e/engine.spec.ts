@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 const collectErrors = (page: Page): string[] => {
   const errors: string[] = [];
@@ -133,8 +134,10 @@ test.describe('on a 3x display', () => {
   });
 
   test('each preset draws at its own render scale, and an unknown ?quality= is auto, acting as Medium', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(60_000);
     const errors = collectErrors(page);
+    // Sizes only: at 640×360 CSS, so Ultra's buffer at 3x is 1280×720 and the switches stay cheap.
+    await page.setViewportSize(SMALL_VIEWPORT);
     await page.goto('./?seed=7&freeze=500&quality=unknown');
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
     const canvas = page.locator('#app canvas');
@@ -205,7 +208,7 @@ test.describe('the render paths (#46)', () => {
   };
 
   test('the HDR path draws through the final pass, and resizing reallocates its targets without a leak', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(60_000);
     const errors = pipelineErrors(page);
     await page.goto('./?seed=7&freeze=500&pipeline=hdr');
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
@@ -238,7 +241,7 @@ test.describe('the render paths (#46)', () => {
   });
 
   test('both paths and every tone-mapping operator compile and draw', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(60_000);
     const errors = pipelineErrors(page);
     // Every path with every operator: the materials' tonemapping_fragment on direct, the final
     // pass's branches on hdr (hdr with linear is the test above). One load and one frame each.

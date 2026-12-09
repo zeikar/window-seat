@@ -13,6 +13,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
 import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
@@ -152,8 +153,9 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
 });
 
 test('riding past several stations leaves renderer resources at a steady level', async ({ page }) => {
-  test.setTimeout(180_000);
   const errors = collectErrors(page);
+  // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto(`./?seed=${SEED}&freeze=0`);
   await ready(page);
   const stops: number[] = [];

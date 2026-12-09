@@ -11,6 +11,7 @@ import {
   SphereGeometry,
   Vector3,
   WebGLRenderTarget,
+  type WebGLRenderer,
 } from 'three';
 import { CAMERA_FAR_M, MAX_DT_S } from './config';
 import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
@@ -89,11 +90,13 @@ export interface DebugHandle {
   /** Like {@link readPixel}, for many points from one drawn frame. */
   readPixels(points: readonly (readonly [number, number])[]): Pixel[];
   /**
-   * Render a toon-shaded, outlined sphere (plus an instanced, outlined box, so every shader
-   * variant compiles) off screen, side-on to the sun, and read back a texel on its lit side and
-   * one on its shadow side (and a corner of the background), as linear bytes.
+   * Render a lit, outlined sphere of the world's surface material (plus an instanced, outlined
+   * box, so every shader variant compiles) off screen, side-on to the sun, and read back texels
+   * as linear bytes: `lit` on its sunlit side and `shadow` on its shadow side (N·L about ±0.6),
+   * `specular` where the sun's mirror highlight falls (the normal halfway between the sun and
+   * the eye), and a corner of the background.
    */
-  probeToon(): { lit: Pixel; shadow: Pixel; background: Pixel };
+  probeSurface(): SurfaceProbe;
   /**
    * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
    * `yawDeg` from straight out of the window (positive towards the direction of travel), and
@@ -109,7 +112,8 @@ export interface DebugHandle {
   readonly memory: { geometries: number; textures: number; programs: number };
   /**
    * The last frame's renderer.info: draw calls, triangles, points and lines over the whole
-   * frame (the scene and every pass), with the live geometries, textures and programs.
+   * frame (the scene and every pass; the engine resets the counts at frame start), the live
+   * geometries, textures and programs, and the render targets the frame drew into.
    */
   readonly renderInfo: RenderInfo;
   /**
@@ -166,6 +170,13 @@ export interface DebugHandle {
    */
   sampleGrid(cols: number, rows: number): number[];
   /**
+   * Draw a frame now and digest the whole drawing buffer, with its size: two 32-bit FNV-1a lanes
+   * over the buffer's 32-bit words (one of them rotated), each finished with an avalanche step
+   * (murmur3's fmix32), as 16 hex digits. Equal frames give equal digests; for a frame that
+   * differs, an equal one is a hash collision. For equality checks, not a cryptographic hash.
+   */
+  frameDigest(): { width: number; height: number; digest: string };
+  /**
    * The line's next feature of a kind for this seed (world/line.ts, nextFeature): the first that
    * starts at or after `from` (m), as plain data (world distances), or null when none comes
    * within 1000 segments. Freeze there (`?freeze=`) to look at a feature without hard-coding a
@@ -185,6 +196,20 @@ export interface RenderInfo {
   readonly geometries: number;
   readonly textures: number;
   readonly programs: number;
+  /**
+   * The distinct render targets the frame drew into: shadow maps, the HDR scene target and any
+   * pass's own; not the canvas, and not a target drawn once outside the frame (the glass
+   * reflection's bake).
+   */
+  readonly renderTargets: number;
+}
+
+/** {@link DebugHandle.probeSurface}'s texels, as linear bytes. */
+export interface SurfaceProbe {
+  readonly lit: Pixel;
+  readonly shadow: Pixel;
+  readonly specular: Pixel;
+  readonly background: Pixel;
 }
 
 /** The ride at one moment of {@link DebugHandle.simulate}. */
@@ -215,6 +240,7 @@ export function installDebugHandle(
   tunnels?: Pick<TunnelView, 'update'>,
   quality?: { readonly choice: QualityChoice },
 ): void {
+  const frameTargets = trackFrameTargets(engine.renderer);
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -290,8 +316,8 @@ export function installDebugHandle(
     get motion() {
       return { reduced: reducedMotion(), sway: engine.sway, nearDensity: world.poleDensity };
     },
-    probeToon() {
-      return probeToon(engine, look, textures);
+    probeSurface() {
+      return probeSurface(engine, look, textures);
     },
     probeSky(pitchDeg: number, yawDeg: number) {
       return probeSky(engine, sky, pitchDeg, yawDeg);
@@ -314,6 +340,7 @@ export function installDebugHandle(
         geometries: memory.geometries,
         textures: memory.textures,
         programs: programs?.length ?? 0,
+        renderTargets: frameTargets.size,
       };
     },
     get pipeline() {
@@ -442,6 +469,31 @@ export function installDebugHandle(
       }
       return out;
     },
+    frameDigest() {
+      engine.renderFrame();
+      const gl = engine.renderer.getContext();
+      const width = gl.drawingBufferWidth;
+      const height = gl.drawingBufferHeight;
+      const data = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      // FNV-1a over 32-bit words in two lanes (different seeds, the second word rotated), each
+      // avalanched at the end so a difference in any byte reaches every bit of the digest.
+      const words = new Uint32Array(data.buffer);
+      let a = 0x811c9dc5;
+      let b = 0x01000193;
+      for (let i = 0; i < words.length; i++) {
+        const w = words[i] ?? 0;
+        a = Math.imul(a ^ w, 0x01000193) >>> 0;
+        b = Math.imul(b ^ ((w << 7) | (w >>> 25)), 0x01000193) >>> 0;
+      }
+      const fmix = (h: number): number => {
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+        return (h ^ (h >>> 16)) >>> 0;
+      };
+      const hex = (h: number): string => fmix(h).toString(16).padStart(8, '0');
+      return { width, height, digest: hex(a) + hex(b) };
+    },
     nextFeature(kind: FeatureKind, from: number) {
       if (!FEATURE_KINDS.includes(kind)) throw new RangeError(`no feature kind ${kind}`);
       const feature = nextFeature(world.seed, kind, from);
@@ -476,11 +528,29 @@ function readPixels(engine: Engine, points: readonly (readonly [number, number])
   });
 }
 
-function probeToon(
-  engine: Engine,
-  look: Look,
-  textures: BakedTextures,
-): { lit: Pixel; shadow: Pixel; background: Pixel } {
+/**
+ * The render targets bound since the renderer's counts were last reset (Engine.renderFrame
+ * resets them at frame start, as renderer.info.autoReset is off): a frame's targets, whichever
+ * pass binds them (three's shadow maps bind theirs through the same call). Wraps the renderer's
+ * own methods, in the e2e build only.
+ */
+function trackFrameTargets(renderer: WebGLRenderer): ReadonlySet<object> {
+  const drawn = new Set<object>();
+  const setRenderTarget = renderer.setRenderTarget.bind(renderer);
+  renderer.setRenderTarget = (target, activeCubeFace, activeMipmapLevel) => {
+    if (target) drawn.add(target);
+    setRenderTarget(target, activeCubeFace, activeMipmapLevel);
+  };
+  const info = renderer.info;
+  const reset = info.reset.bind(info);
+  info.reset = () => {
+    drawn.clear();
+    reset();
+  };
+  return drawn;
+}
+
+function probeSurface(engine: Engine, look: Look, textures: BakedTextures): SurfaceProbe {
   const size = 64;
   const scene = new Scene();
   const sphere = new Mesh(
@@ -504,10 +574,14 @@ function probeToon(
   camera.updateMatrixWorld();
 
   // Screen points 0.6 of the radius from the centre, towards and away from the sun: N·L ≈ ±0.6.
-  const at = (sign: number): [number, number] => {
-    const p = sun.clone().projectOnPlane(side).normalize().multiplyScalar(0.6 * sign).project(camera);
+  const texel = (p: Vector3): [number, number] => {
+    p.project(camera);
     return [Math.floor(((p.x + 1) / 2) * size), Math.floor(((p.y + 1) / 2) * size)];
   };
+  const at = (sign: number): [number, number] => texel(sun.clone().projectOnPlane(side).normalize().multiplyScalar(0.6 * sign));
+  // The mirror highlight: the point of the unit sphere whose normal is halfway between the sun
+  // and the eye (the eye looks along -side, from far enough that the view direction is ~side).
+  const highlight = texel(sun.clone().add(side).normalize());
 
   const target = new WebGLRenderTarget(size, size);
   const { renderer } = engine;
@@ -519,7 +593,7 @@ function probeToon(
     renderer.readRenderTargetPixels(target, x, y, 1, 1, out);
     return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   };
-  const result = { lit: read(at(1)), shadow: read(at(-1)), background: read([0, 0]) };
+  const result = { lit: read(at(1)), shadow: read(at(-1)), specular: read(highlight), background: read([0, 0]) };
   renderer.setRenderTarget(previous);
 
   target.dispose();
