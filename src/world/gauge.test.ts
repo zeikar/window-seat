@@ -29,20 +29,23 @@ const box = (lateral0: number, lateral1: number, bottom: number, top: number, ex
 describe('structure gauge', () => {
   it('keeps every footprint out of the structure gauge, over many seeds and chunks', () => {
     let checked = 0;
+    const problems: string[] = [];
     for (const seed of SEEDS) {
       for (const from of [-10, 0, 1e6]) {
         for (let index = from; index < from + 60; index++) {
           const chunk = generateChunk(seed, index);
           for (const f of footprints(chunk)) {
-            expect(f.x1).toBeGreaterThanOrEqual(f.x0);
-            expect(f.lateral1).toBeGreaterThanOrEqual(f.lateral0);
-            expect(f.top).toBeGreaterThanOrEqual(f.bottom);
-            expect(gaugeIntrusion(f, chunk.start), `${f.kind} of chunk ${index}, seed ${seed}`).toBeNull();
+            // Collected, not asserted one by one: a few hundred thousand checks.
+            const where = `${f.kind} of chunk ${index}, seed ${seed}`;
+            if (!(f.x1 >= f.x0 && f.lateral1 >= f.lateral0 && f.top >= f.bottom)) problems.push(`${where}: inverted box`);
+            const part = gaugeIntrusion(f, chunk.start);
+            if (part) problems.push(`${where}: enters the ${part.name}`);
             checked++;
           }
         }
       }
     }
+    expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(10_000);
   });
 

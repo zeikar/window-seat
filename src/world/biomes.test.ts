@@ -23,16 +23,21 @@ describe('biome weights', () => {
   it('are each in [0, 1] and sum to 1, near the origin, behind it and far down the line', () => {
     for (const seed of SEEDS) {
       for (const base of [-20_000, 0, 1e9, 3e13]) {
+        // Plain loops, one assertion per run: the extremes over every sample.
+        let lowest = Infinity;
+        let highest = -Infinity;
+        let worstSum = 0;
         for (let d = base; d < base + 20_000; d += 7.3) {
           const w = biomeWeights(seed, d);
           let sum = 0;
           for (const b of BIOMES) {
-            expect(w[b]).toBeGreaterThanOrEqual(0);
-            expect(w[b]).toBeLessThanOrEqual(1);
+            lowest = Math.min(lowest, w[b]);
+            highest = Math.max(highest, w[b]);
             sum += w[b];
           }
-          expect(Math.abs(sum - 1)).toBeLessThan(TOL);
+          worstSum = Math.max(worstSum, Math.abs(sum - 1));
         }
+        expect({ lowest, highest, worstSum: worstSum < TOL }).toEqual({ lowest: 0, highest: 1, worstSum: true });
       }
     }
   });
@@ -41,12 +46,20 @@ describe('biome weights', () => {
     for (const seed of SEEDS) {
       let previous = biomeWeights(seed, -5000);
       let blends = 0;
+      let steepest = 0;
+      // Plain loops, one assertion per seed: 45 000 samples of six weights each.
       for (let d = -5000 + 1; d < 40_000; d += 1) {
         const w = biomeWeights(seed, d);
-        for (const b of BIOMES) expect(Math.abs(w[b] - previous[b])).toBeLessThanOrEqual(BIOME_MAX_RATE + TOL);
-        if (BIOMES.filter((b) => w[b] > 0).length > 1) blends++;
+        let present = 0;
+        for (const b of BIOMES) {
+          steepest = Math.max(steepest, Math.abs(w[b] - previous[b]));
+          if (w[b] > 0) present++;
+        }
+        if (present > 1) blends++;
         previous = w;
       }
+      expect(steepest).toBeLessThanOrEqual(BIOME_MAX_RATE + TOL);
+      expect(steepest).toBeGreaterThan(BIOME_MAX_RATE * 0.9);
       // The blends are there, and each takes the whole transition length.
       expect(blends).toBeGreaterThan(10 * (BIOME_TRANSITION_M - 2));
     }
