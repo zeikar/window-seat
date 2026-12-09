@@ -33,12 +33,12 @@ const isLit = ([r, g, b]: Pixel): boolean => r > 200 && g < 90 && b < 90;
 /** An unlit lamp: a dark red lens, far dimmer than a lit one. */
 const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
 /**
- * The barrier's stripes: yellow (in shade, a deep yellow, about (164, 135, 70)) or black (in
- * shade, a dark blue-black, about (53, 53, 80); the asphalt behind is a lighter grey-violet,
- * about (111, 98, 111)).
+ * The barrier's stripes: yellow (in shade, a deep yellow, about (167, 138, 84)) or black (in
+ * shade, a dark blue-black, about (61, 62, 91), the sky's reflection on its paint lifting its
+ * blue; the asphalt behind is a lighter grey-violet, about (111, 98, 111)).
  */
 const isStripe = ([r, g, b]: Pixel): boolean =>
-  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 90 && b >= r);
+  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 100 && b >= r);
 
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
