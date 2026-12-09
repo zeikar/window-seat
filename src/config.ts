@@ -107,10 +107,14 @@ export const QUALITY_PARAM = 'quality';
 /** The `localStorage` key the rider's quality choice persists under. */
 export const QUALITY_STORAGE_KEY = 'window-seat.quality';
 /**
- * The `localStorage` key of the preset `auto` last settled on (render/autoQuality.ts), so the
- * next visit's `auto` starts there instead of on Medium. The choice itself stays `auto`.
+ * The `localStorage` key of auto's record (render/quality.ts, AutoRecord): the preset a step
+ * decided on GPU timer samples settled on, the preset auto last stepped down from (the
+ * ceiling), and when. The next visit's `auto` starts there instead of on Medium. The choice
+ * itself stays `auto`.
  */
 export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto';
+/** Auto's record is ignored once it is older than this (ms): 7 days. */
+export const QUALITY_AUTO_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) each preset must keep
  * under (PLAN §6, "Quality presets and budgets"). Low has none here: its budget is whole-frame
@@ -119,11 +123,31 @@ export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto';
  */
 export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as const;
 /**
- * Without timer queries auto reads the interval between drawn frames: at the 60 fps cap
- * (16.7 ms) a p90 above this means the GPU or the CPU is not keeping up. It is every preset's
- * budget on that fallback.
+ * Without timer queries auto reads the interval between drawn frames, judged by the frame rate
+ * achieved, not frame by frame: the fps cap draws unevenly on a display whose refresh is not
+ * a multiple of 60 Hz (75 Hz draws 13.3 and 26.7 ms apart), but averages the cap's slot. The
+ * window's mean interval (each clipped at AUTO_QUALITY_RAF_CLIP_SLOTS slots, so one stall does
+ * not swamp it) over the expected slot, max(1000 / FPS_CAP, the refresh period), above this
+ * ratio is an overload: under 80% of the rate the display allows (48 fps at 60).
  */
-export const AUTO_QUALITY_RAF_BUDGET_MS = 18;
+export const AUTO_QUALITY_RAF_SLOW = 1.25;
+/** The most slots one frame interval counts for in auto's mean (a 2 s stall counts as 4). */
+export const AUTO_QUALITY_RAF_CLIP_SLOTS = 4;
+/**
+ * A refresh period (ms) at or above this is a fixed-cadence throttle (Safari's Low Power Mode
+ * draws at 30 fps), which frame intervals cannot tell from an overload: the fallback never
+ * steps down under it.
+ */
+export const AUTO_QUALITY_THROTTLE_MS = 25;
+/**
+ * The refresh period is estimated from every rAF callback (skipped refreshes included): the
+ * low quantile below of the callback intervals and of the differences between consecutive
+ * ones, as rAF timestamps fall on refreshes. Values under the floor (ms) are timestamp jitter;
+ * fewer than the minimum values leave it unknown (no step down).
+ */
+export const AUTO_QUALITY_REFRESH_QUANTILE = 0.1;
+export const AUTO_QUALITY_REFRESH_FLOOR_MS = 3;
+export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
 /**
  * Drawn frames without a GPU timer-query result after which auto's timer queries count as
  * starved for the run, and it reads the frame interval instead (render/gpuTimer.ts,

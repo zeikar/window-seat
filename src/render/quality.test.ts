@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DPR_CAP, QUALITY_AUTO_STORAGE_KEY, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
-import type { FrameTimeSink } from './gpuTimer';
+import { DPR_CAP, QUALITY_AUTO_RECORD_MAX_AGE_MS, QUALITY_AUTO_STORAGE_KEY, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
+import type { FrameSampleSource, FrameTimeSink } from './gpuTimer';
 import {
   AUTO_PRESET,
   PRESETS,
@@ -12,11 +12,12 @@ import {
   pageStorage,
   presetFor,
   qualityParam,
-  readStoredAutoPreset,
+  clearAutoRecord,
+  readAutoRecord,
   readStoredQuality,
   resolveQuality,
   startPreset,
-  storeAutoPreset,
+  storeAutoRecord,
   storeQuality,
   type QualityPreset,
   type QualityStorage,
@@ -30,6 +31,9 @@ function memoryStorage(initial: Record<string, string> = {}): QualityStorage & {
     setItem: (key, value) => {
       items[key] = value;
     },
+    removeItem: (key) => {
+      delete items[key];
+    },
   };
 }
 
@@ -40,7 +44,13 @@ const failingStorage: QualityStorage = {
   setItem: () => {
     throw new Error('QuotaExceededError');
   },
+  removeItem: () => {
+    throw new Error('SecurityError');
+  },
 };
+
+/** A day, in ms. */
+const DAY = 24 * 60 * 60 * 1000;
 
 describe('the preset table', () => {
   it('has the four presets, lowest first, and nothing else', () => {
@@ -76,22 +86,49 @@ describe('the preset table', () => {
 });
 
 describe('choosing the preset', () => {
-  it('starts auto on the preset it settled on last visit, else Medium', () => {
+  it("starts auto on its record's preset for 7 days, else Medium", () => {
     expect(AUTO_PRESET).toBe('medium');
     expect(presetFor('auto')).toBe('medium');
     expect(presetFor('auto', 'low')).toBe('low');
     for (const name of QUALITY_PRESET_NAMES) expect(presetFor(name, 'low')).toBe(name);
+    expect(QUALITY_AUTO_RECORD_MAX_AGE_MS).toBe(7 * DAY);
+    const now = 100 * DAY;
     const storage = memoryStorage();
-    expect(startPreset('auto', storage)).toBe('medium');
-    storeAutoPreset(storage, 'low');
-    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBe('low');
-    expect(startPreset('auto', storage)).toBe('low');
-    // A preset choice is itself, whatever auto settled on.
-    expect(startPreset('high', storage)).toBe('high');
-    expect(startPreset('auto', memoryStorage({ [QUALITY_AUTO_STORAGE_KEY]: 'auto' }))).toBe('medium');
-    expect(readStoredAutoPreset(failingStorage)).toBeNull();
-    expect(() => storeAutoPreset(failingStorage, 'low')).not.toThrow();
-    expect(startPreset('auto', null)).toBe('medium');
+    expect(startPreset('auto', storage, now)).toBe('medium');
+    storeAutoRecord(storage, { preset: 'low', ceiling: 'medium', at: now - DAY });
+    expect(JSON.parse(storage.items[QUALITY_AUTO_STORAGE_KEY] ?? '')).toEqual({ preset: 'low', ceiling: 'medium', at: now - DAY });
+    expect(readAutoRecord(storage, now)).toEqual({ preset: 'low', ceiling: 'medium', at: now - DAY });
+    expect(startPreset('auto', storage, now)).toBe('low');
+    // A preset choice is itself, whatever auto's record says.
+    expect(startPreset('high', storage, now)).toBe('high');
+    // Older than 7 days: ignored.
+    expect(startPreset('auto', storage, now + 6 * DAY)).toBe('low');
+    expect(startPreset('auto', storage, now + 7 * DAY)).toBe('medium');
+    clearAutoRecord(storage);
+    expect(storage.items).toEqual({});
+    expect(() => clearAutoRecord(failingStorage)).not.toThrow();
+    expect(() => storeAutoRecord(failingStorage, { preset: 'low', ceiling: null, at: now })).not.toThrow();
+    expect(readAutoRecord(failingStorage, now)).toBeNull();
+    expect(startPreset('auto', null, now)).toBe('medium');
+  });
+
+  it("treats an old or invalid record as none", () => {
+    const now = 100 * DAY;
+    const read = (value: string) => readAutoRecord(memoryStorage({ [QUALITY_AUTO_STORAGE_KEY]: value }), now);
+    // What an earlier build kept: the bare preset.
+    expect(read('low')).toBeNull();
+    expect(read('"low"')).toBeNull();
+    expect(read('null')).toBeNull();
+    expect(read('{')).toBeNull();
+    expect(read(JSON.stringify({ preset: 'extreme', ceiling: null, at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: 'auto', at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'low', ceiling: null, at: 'yesterday' }))).toBeNull();
+    // Dated in the future (the clock went back), or a ceiling not above the preset.
+    expect(read(JSON.stringify({ preset: 'low', ceiling: null, at: now + DAY }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'high', ceiling: 'medium', at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'high', ceiling: 'high', at: now }))).toBeNull();
+    expect(read(JSON.stringify({ preset: 'high', ceiling: null, at: now }))).toEqual({ preset: 'high', ceiling: null, at: now });
   });
 
   it('reads every ?quality= value, and falls back to auto for an unknown one', () => {
@@ -188,6 +225,9 @@ describe('Quality', () => {
 
 describe('Quality on auto', () => {
   /** A Quality on `auto` whose scheduled switches run only when the test says. */
+  /** The wall clock auto's records are dated by. */
+  const NOW = 100 * DAY;
+
   function autoQuality(options: { choice?: 'auto' | QualityPreset; storage?: QualityStorage & { items: Record<string, string> } } = {}) {
     const applied: QualityPreset[] = [];
     const queued: (() => void)[] = [];
@@ -199,11 +239,12 @@ describe('Quality on auto', () => {
       apply: (preset) => applied.push(preset),
       measure: (sink) => sinks.push(sink),
       schedule: (run) => queued.push(run),
+      now: () => NOW,
     });
     let now = 0;
-    /** Frames of `ms` GPU time, 60 a second, for `seconds`. */
-    const frames = (ms: number, seconds: number) => {
-      for (const end = now + seconds * 1000; now < end; now += 1000 / 60) quality.frameTime(ms, 'gpu', now);
+    /** Frames of `ms` GPU time (or `ms` intervals on a 60 Hz display), 60 a second, for `seconds`. */
+    const frames = (ms: number, seconds: number, source: FrameSampleSource = 'gpu') => {
+      for (const end = now + seconds * 1000; now < end; now += 1000 / 60) quality.frameTime(ms, source, now, source === 'raf' ? 1000 / 60 : Number.NaN);
     };
     const runQueued = () => {
       for (const run of queued.splice(0)) run();
@@ -239,30 +280,74 @@ describe('Quality on auto', () => {
     expect([quality.choice, quality.preset]).toEqual(['auto', 'low']);
     expect(seen).toEqual(['auto low']);
     expect(quality.auto).toMatchObject({ on: true, preset: 'low', phase: 'warmup', steppedDown: true });
-    // The choice stays auto; the preset it settled on is kept for the next visit.
+    // The choice stays auto. A step decided on GPU time is recorded for the next visit, with
+    // the preset it stepped down from as the ceiling.
     expect(storage.items[QUALITY_STORAGE_KEY]).toBeUndefined();
-    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBe('low');
+    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'low', ceiling: 'medium', at: NOW });
     const next = autoQuality({ storage });
     expect(next.quality.preset).toBe('low');
+    expect(next.quality.auto).toMatchObject({ preset: 'low', ceiling: 'medium', steppedDown: false });
+    // There, Low with all the headroom in the world never steps up to Medium again.
+    next.frames(2, 60);
+    next.runQueued();
+    expect(next.applied).toEqual([]);
   });
 
-  it('turns auto off on a manual choice, dropping a switch it had decided', () => {
-    const { quality, applied, queued, frames, runQueued } = autoQuality();
+  it('keeps a step decided on frame intervals for this visit only', () => {
+    const { quality, applied, storage, frames, runQueued } = autoQuality();
+    // 40 ms intervals on a 60 Hz display.
+    frames(40, 5, 'raf');
+    runQueued();
+    expect(applied).toEqual(['low']);
+    expect(quality.preset).toBe('low');
+    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBeUndefined();
+    expect(autoQuality({ storage }).quality.preset).toBe('medium');
+  });
+
+  it('records a GPU step up under the ceiling it started with', () => {
+    const storage = memoryStorage();
+    storeAutoRecord(storage, { preset: 'low', ceiling: 'high', at: NOW - DAY });
+    const { quality, applied, frames, runQueued } = autoQuality({ storage });
+    frames(2, 15);
+    runQueued();
+    expect(applied).toEqual(['medium']);
+    expect(quality.auto).toMatchObject({ preset: 'medium', steppedUp: true, ceiling: 'high' });
+    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'medium', ceiling: 'high', at: NOW });
+  });
+
+  it('turns auto off on a manual choice, dropping a switch it had decided and clearing its record', () => {
+    const storage = memoryStorage();
+    storeAutoRecord(storage, { preset: 'medium', ceiling: 'high', at: NOW - DAY });
+    const { quality, applied, queued, frames, runQueued } = autoQuality({ storage });
     frames(14, 5);
     expect(queued.length).toBe(1);
     quality.set('high');
     runQueued();
     expect(applied).toEqual(['high']);
     expect(quality.auto).toMatchObject({ on: false, pending: null, preset: 'medium' });
+    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBeUndefined();
     // Frames still arriving change nothing.
     frames(30, 20);
     runQueued();
     expect(applied).toEqual(['high']);
     expect(quality.preset).toBe('high');
-    // Q cycles on to Ultra, then back to auto: on the preset auto was on, warming up again.
+    // Q cycles on to Ultra, then back to auto: afresh, from Medium, with no ceiling and no history.
     quality.cycle();
     quality.cycle();
-    expect([quality.choice, quality.preset, quality.auto.phase]).toEqual(['auto', 'medium', 'warmup']);
+    expect([quality.choice, quality.preset]).toEqual(['auto', 'medium']);
+    expect(quality.auto).toMatchObject({ phase: 'warmup', ceiling: null, steppedDown: false, steppedUp: false });
     expect(applied).toEqual(['high', 'ultra', 'medium']);
+  });
+
+  it('starts afresh from Medium when auto is picked again after auto had stepped down', () => {
+    const { quality, applied, storage, frames, runQueued } = autoQuality();
+    frames(14, 5);
+    runQueued();
+    expect(quality.preset).toBe('low');
+    quality.set('low');
+    expect(storage.items[QUALITY_AUTO_STORAGE_KEY]).toBeUndefined();
+    quality.set('auto');
+    expect([quality.preset, quality.auto.steppedDown]).toEqual(['medium', false]);
+    expect(applied).toEqual(['low', 'medium']);
   });
 });

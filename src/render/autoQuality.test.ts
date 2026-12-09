@@ -3,12 +3,18 @@ import {
   AUTO_QUALITY_GPU_BUDGET_MS,
   AUTO_QUALITY_HEADROOM,
   AUTO_QUALITY_OVERLOAD_MS,
-  AUTO_QUALITY_RAF_BUDGET_MS,
+  AUTO_QUALITY_RAF_SLOW,
   AUTO_QUALITY_STABLE_MS,
+  AUTO_QUALITY_THROTTLE_MS,
   AUTO_QUALITY_WARMUP_MS,
   AUTO_QUALITY_WINDOW,
+  FPS_CAP,
+  FRAME_EARLY_TOLERANCE_MS,
+  FRAME_RESYNC_MS,
+  MAX_DT_S,
 } from '../config';
-import { AUTO_LADDER, AutoQualityPolicy, selectQuantile } from './autoQuality';
+import { AUTO_LADDER, AutoQualityPolicy, RefreshEstimator, selectQuantile } from './autoQuality';
+import { FrameClock, SKIP } from './frameClock';
 import { FrameTimeFeed, GpuTimer, type FrameSampleSource, type FrameTimeSink } from './gpuTimer';
 import { QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
 
@@ -29,7 +35,7 @@ interface Switch {
 function run(
   policy: AutoQualityPolicy,
   frameTime: (t: number, preset: QualityPreset) => number,
-  options: { from?: number; to: number; source?: FrameSampleSource; interval?: number; applyMs?: number },
+  options: { from?: number; to: number; source?: FrameSampleSource; interval?: number; applyMs?: number; refreshMs?: number },
 ): Switch[] {
   const switches: Switch[] = [];
   const interval = options.interval ?? FRAME_MS;
@@ -41,7 +47,8 @@ function run(
       commitAt = Number.NaN;
     }
     const from = policy.preset;
-    const to = policy.sample(frameTime(t, from), source, t);
+    // Intervals come with the refresh period: a 60 Hz display unless the test says.
+    const to = policy.sample(frameTime(t, from), source, t, source === 'raf' ? (options.refreshMs ?? FRAME_MS) : Number.NaN);
     if (to !== null) {
       switches.push({ at: t, from, to });
       commitAt = t + (options.applyMs ?? 1);
@@ -84,8 +91,9 @@ describe('the auto-quality policy', () => {
     // GPU p90 budgets: Medium and High 10 ms, Ultra 8 ms. Low's is whole-frame wall time
     // against the pre-epic SwiftShader baseline, and auto never steps below Low anyway.
     expect(AUTO_QUALITY_GPU_BUDGET_MS).toEqual({ medium: 10, high: 10, ultra: 8 });
-    // Without timer queries: the frame interval's p90 against the 60 fps cap's 16.7 ms.
-    expect(AUTO_QUALITY_RAF_BUDGET_MS).toBe(18);
+    // Without timer queries: the rate achieved, under 80% of what the display allows, and
+    // never under a fixed cadence of 25 ms or more (a throttle).
+    expect([AUTO_QUALITY_RAF_SLOW, AUTO_QUALITY_THROTTLE_MS]).toEqual([1.25, 25]);
     expect(AUTO_QUALITY_WINDOW).toBe(120);
     expect([AUTO_QUALITY_WARMUP_MS, AUTO_QUALITY_OVERLOAD_MS, AUTO_QUALITY_STABLE_MS]).toEqual([2000, 2000, 10_000]);
     expect(AUTO_QUALITY_HEADROOM).toBe(0.6);
@@ -151,7 +159,7 @@ describe('the auto-quality policy', () => {
     const policy = new AutoQualityPolicy('high');
     // Compiling: 200 ms frames for the first 1.9 s, then 7 ms. Nothing happens.
     expect(run(policy, (t) => (t < 1900 ? 200 : 7), { to: 1900, interval: 50 })).toEqual([]);
-    expect(policy.status()).toMatchObject({ phase: 'warmup', samples: 0, p90: 0 });
+    expect(policy.status()).toMatchObject({ phase: 'warmup', samples: 0, measured: 0 });
     expect(run(policy, () => 7, { from: 1900, to: 30_000 })).toEqual([]);
     expect(policy.preset).toBe('high');
 
@@ -219,23 +227,51 @@ describe('the auto-quality policy', () => {
     expect(both.map((s) => s.to)).toEqual(['high', 'medium']);
   });
 
-  it('falls back to the frame interval without timer queries: 18 ms, and it never steps up', () => {
-    // 15 ms: over Medium's GPU budget, but a 15 ms interval is keeping up with 60 fps.
+  it('falls back to the rate the frame intervals achieve without timer queries, and never steps up on them', () => {
+    // 15 ms: over Medium's GPU budget, but 15 ms intervals keep up with 60 fps.
     const keepingUp = new AutoQualityPolicy('medium');
     expect(run(keepingUp, () => 15, { to: 30_000, source: 'raf' })).toEqual([]);
-    expect(keepingUp.status().source).toBe('raf');
+    expect(keepingUp.status()).toMatchObject({ source: 'raf', refreshMs: FRAME_MS });
     const gpu = new AutoQualityPolicy('medium');
     expect(run(gpu, () => 15, { to: 30_000 }).map((s) => s.to)).toEqual(['low']);
 
-    // Frames drawn at 30 fps (33 ms apart): not keeping up, so down, once the warm-up and 2 s pass.
+    // Frames drawn at 30 fps on a 60 Hz display: half the rate, so down, once the warm-up and 2 s pass.
     const slow = new AutoQualityPolicy('ultra');
     const down = run(slow, () => 33.3, { to: 12_000, source: 'raf', interval: 33.3 });
     expect(down.map((s) => s.to)).toEqual(['high', 'medium']);
+    expect(slow.status().budget).toBeCloseTo(AUTO_QUALITY_RAF_SLOW * FRAME_MS, 6);
 
-    // At the cap, the interval never shows headroom: no step up, however long.
-    const capped = new AutoQualityPolicy('low');
-    expect(run(capped, () => FRAME_MS, { to: 120_000, source: 'raf' })).toEqual([]);
-    expect(capped.steppedUp).toBe(false);
+    // The same 30 fps where the display itself refreshes at 30 (a power-saving throttle), or
+    // with the refresh not known yet: nothing to step down on.
+    for (const refreshMs of [1000 / 30, Number.NaN]) {
+      const throttled = new AutoQualityPolicy('ultra');
+      expect(run(throttled, () => 33.3, { to: 60_000, source: 'raf', interval: 33.3, refreshMs })).toEqual([]);
+      expect(throttled.status().budget).toBe(Number.POSITIVE_INFINITY);
+    }
+
+    // One long stall counts for at most 4 slots, so it does not drag the mean over.
+    const stall = new AutoQualityPolicy('medium');
+    expect(run(stall, (t) => (Math.abs(t - 6000) < FRAME_MS / 2 ? 2000 : FRAME_MS), { to: 30_000, source: 'raf' })).toEqual([]);
+
+    // 8 ms intervals would show the headroom to step up (8 < 60% of 1.25 × 16.7 ms), but only
+    // GPU time steps up: the intervals hide a light frame behind the cap.
+    const fast = new AutoQualityPolicy('low');
+    expect(run(fast, () => 8, { to: 120_000, source: 'raf', interval: 8 })).toEqual([]);
+    expect([fast.steppedUp, fast.phase]).toEqual([false, 'measuring']);
+    const fastGpu = new AutoQualityPolicy('low');
+    expect(run(fastGpu, () => 3, { to: 120_000 }).map((s) => s.to)).toEqual(['medium']);
+  });
+
+  it('never steps up to the ceiling (where an earlier visit stepped down from) or above', () => {
+    const capped = new AutoQualityPolicy('low', { ceiling: 'medium' });
+    expect(run(capped, () => 2, { to: 120_000 })).toEqual([]);
+    expect(capped.status()).toMatchObject({ ceiling: 'medium', steppedUp: false });
+    // Below it, the one step up is still there.
+    const room = new AutoQualityPolicy('low', { ceiling: 'high' });
+    expect(run(room, () => 2, { to: 120_000 }).map((s) => s.to)).toEqual(['medium']);
+    // A step down is never held back by it.
+    const down = new AutoQualityPolicy('medium', { ceiling: 'high' });
+    expect(run(down, () => 14, { to: 30_000 }).map((s) => s.to)).toEqual(['low']);
   });
 
   it('starts the window afresh when the frame times change source', () => {
@@ -243,9 +279,9 @@ describe('the auto-quality policy', () => {
     // GPU frames within budget, then intervals (the queries starved): a p90 of the intervals alone.
     run(policy, () => 7, { to: 5000 });
     expect(policy.status()).toMatchObject({ source: 'gpu', samples: 180 > AUTO_QUALITY_WINDOW ? AUTO_QUALITY_WINDOW : 180 });
-    policy.sample(400, 'raf', 5000);
+    policy.sample(400, 'raf', 5000, FRAME_MS);
     expect(policy.status()).toMatchObject({ source: 'raf', samples: 1, phase: 'measuring' });
-    // 2 fps: down to Low, 2 s after five intervals.
+    // 2 fps on a 60 Hz display: down to Low, 2 s after five intervals.
     const down = run(policy, () => 500, { from: 5500, to: 12_000, source: 'raf', interval: 500 });
     expect(down.map((s) => [s.to, s.at])).toEqual([['low', 9000]]);
   });
@@ -337,11 +373,15 @@ describe('FrameTimeFeed', () => {
     const gl = new FakeWebGL2();
     const timer = new GpuTimer(gl as unknown as WebGL2RenderingContext, { windowSize: 4, queryPool: 4 });
     const feed = new FrameTimeFeed(timer, { starvedFrames: 6 });
-    /** One drawn frame at `now`, as the engine draws it: timed while the feed needs GPU time. */
-    const draw = (now: number) => {
+    /**
+     * One drawn frame at `now`, as the engine draws it: timed while the feed needs GPU time,
+     * or always with the `?gpu` overlay on.
+     */
+    const draw = (now: number, overlay = false) => {
       feed.frame(now);
-      if (feed.timed) timer.begin();
-      if (feed.timed) timer.end();
+      const timed = overlay || feed.timed;
+      if (timed) timer.begin();
+      if (timed) timer.end();
     };
     return { gl, timer, feed, draw };
   }
@@ -365,7 +405,7 @@ describe('FrameTimeFeed', () => {
   it('falls back to the frame interval for the run where timer-query results starve', () => {
     // Results come back only while `ready` is set (SwiftShader: rarely, and ever later).
     let ready = true;
-    const { gl, feed, draw } = fakeTimerQueries(() => ready);
+    const { gl, timer, feed, draw } = fakeTimerQueries(() => ready);
     const sink = recorder();
     feed.connect(sink);
     draw(0);
@@ -385,16 +425,133 @@ describe('FrameTimeFeed', () => {
       [500, 'raf', 4000],
     ]);
     expect(gl.begun).toBe(begun);
-    // A late result is no longer handed out.
+    // Late results are no longer handed out, even where the `?gpu` overlay keeps the timer
+    // collecting them.
     ready = true;
-    draw(4500);
-    expect(sink.got.slice(3)).toEqual([[500, 'raf', 4500]]);
+    const collected = timer.stats().samples;
+    draw(4500, true);
+    draw(5000, true);
+    expect(timer.stats().samples).toBeGreaterThan(collected);
+    expect(sink.got.slice(3)).toEqual([
+      [500, 'raf', 4500],
+      [500, 'raf', 5000],
+    ]);
     // The next run (a preset switch, the loop restarting) tries the queries again.
     // Results still in flight timed the starved run's frames, so they are dropped.
     feed.restart();
     expect([feed.source, feed.timed]).toEqual(['gpu', true]);
     draw(9000);
     draw(9500);
-    expect(sink.got.slice(4)).toEqual([[4.5, 'gpu', 9500]]);
+    expect(sink.got.slice(5)).toEqual([
+      [4.5, 'gpu', 9000],
+      [4.5, 'gpu', 9500],
+    ]);
+  });
+});
+
+describe('RefreshEstimator', () => {
+  it('finds the refresh period from callback timestamps, and a fixed cadence as itself', () => {
+    const period = (timestamps: number[]) => {
+      const estimator = new RefreshEstimator();
+      for (const t of timestamps) estimator.tick(t);
+      return estimator.periodMs;
+    };
+    const every = (ms: number, n: number, jitter = 0) => Array.from({ length: n }, (_, i) => i * ms + (i % 3 === 1 ? jitter : -jitter));
+    /** Within the ±0.3 ms timestamp jitter (two of them make an interval). */
+    const near = (value: number, ms: number) => expect(Math.abs(value - ms), `${value} vs ${ms}`).toBeLessThanOrEqual(0.61);
+    near(period(every(1000 / 144, 60, 0.3)), 1000 / 144);
+    near(period(every(20, 60, 0.3)), 20);
+    // Safari's Low Power Mode: 30 fps, jitter and all.
+    near(period(every(1000 / 30, 60, 0.3)), 1000 / 30);
+    // Late frames on a 60 Hz display land on refreshes 2, 3 or 4 apart: their steps show 16.7 ms.
+    const late: number[] = [0];
+    for (let i = 1; i < 60; i++) late.push((late[i - 1] ?? 0) + (2 + (i % 3)) * (1000 / 60));
+    expect(period(late)).toBeCloseTo(1000 / 60, 0);
+    // Too few callbacks: unknown. A gap (a pause) is not an interval.
+    expect(period(every(1000 / 60, 4))).toBeNaN();
+    const paused = new RefreshEstimator();
+    for (const t of every(1000 / 60, 30)) paused.tick(t);
+    paused.gap();
+    paused.tick(60_000);
+    paused.tick(60_000 + 1000 / 60);
+    expect(paused.periodMs).toBeCloseTo(1000 / 60, 6);
+  });
+});
+
+describe('the frame-interval fallback on real display pacing', () => {
+  /** A deterministic jitter of up to ±0.3 ms on rAF timestamps. */
+  function jitter(seed: number): () => number {
+    let x = seed;
+    return () => {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      return (x / 2147483648 - 0.5) * 0.6;
+    };
+  }
+
+  /**
+   * Ride `seconds` on a `hz` display without timer queries, as the engine does: every rAF
+   * callback goes to the feed's refresh estimate and to the fps cap's FrameClock; each drawn
+   * frame hands the feed its interval and keeps the main thread busy `work(i)` ms, so the next
+   * callback is the first refresh after that. A decided switch is put in force before the next
+   * callback (a task of its own). Returns the switches.
+   */
+  function ride(hz: number, start: QualityPreset, work: (frame: number) => number, seconds: number): Switch[] {
+    const period = 1000 / hz;
+    const clock = new FrameClock({ fpsCap: FPS_CAP, maxDt: MAX_DT_S, earlyToleranceMs: FRAME_EARLY_TOLERANCE_MS, resyncMs: FRAME_RESYNC_MS });
+    const noQueries = { getExtension: () => null } as unknown as WebGLRenderingContext;
+    const feed = new FrameTimeFeed(new GpuTimer(noQueries, { windowSize: 4, queryPool: 4 }), { starvedFrames: 6 });
+    const policy = new AutoQualityPolicy(start);
+    const switches: Switch[] = [];
+    let commit = false;
+    feed.connect({
+      frameTime(ms, source, now, refreshMs) {
+        const from = policy.preset;
+        const to = policy.sample(ms, source, now, refreshMs);
+        if (to === null) return;
+        switches.push({ at: now, from, to });
+        commit = true;
+      },
+      restart: () => policy.restart(),
+    });
+    const noise = jitter(hz);
+    let frame = 0;
+    for (let refresh = 0; refresh * period < seconds * 1000; ) {
+      if (commit) {
+        policy.commit();
+        commit = false;
+      }
+      const now = refresh * period + noise();
+      feed.tick(now);
+      if (clock.tick(now) === SKIP) {
+        refresh++;
+        continue;
+      }
+      feed.frame(now);
+      refresh = Math.max(refresh + 1, Math.floor((refresh * period + work(frame++)) / period) + 1);
+    }
+    return switches;
+  }
+
+  it.each([50, 60, 75, 90, 100, 120, 144, 165, 240])('never steps down at %i Hz with an idle GPU', (hz) => {
+    expect(ride(hz, 'ultra', () => 2, 60)).toEqual([]);
+  });
+
+  it('never steps down under a 30 fps throttle (Safari Low Power Mode), light or heavy', () => {
+    expect(ride(30, 'ultra', () => 2, 60)).toEqual([]);
+    // Even frames running late by whole throttled refreshes: at a fixed cadence of 25 ms or
+    // more the intervals cannot tell a throttle from an overload, so they never step down.
+    expect(ride(30, 'ultra', (frame) => 35 + ((frame * 37) % 60), 60)).toEqual([]);
+  });
+
+  it('steps down where frames genuinely run late, on a 144 Hz panel and a 60 Hz one', () => {
+    // 22 to 38 ms of work a frame: about 30 fps, on whichever refresh comes next.
+    const heavy = (frame: number) => 22 + ((frame * 7919) % 17);
+    for (const hz of [144, 60]) {
+      const switches = ride(hz, 'ultra', heavy, 20);
+      expect(switches.map((s) => s.to), `${hz} Hz`).toEqual(['high', 'medium', 'low']);
+      // Each after its warm-up and 2 s over budget.
+      expect(switches[0]!.at).toBeGreaterThanOrEqual(AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_OVERLOAD_MS);
+      expect(switches[0]!.at).toBeLessThan(AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_OVERLOAD_MS + 1000);
+    }
   });
 });

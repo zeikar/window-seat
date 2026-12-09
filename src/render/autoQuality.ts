@@ -4,10 +4,16 @@ import {
   AUTO_QUALITY_MIN_SAMPLES,
   AUTO_QUALITY_OVERLOAD_MS,
   AUTO_QUALITY_QUANTILE,
-  AUTO_QUALITY_RAF_BUDGET_MS,
+  AUTO_QUALITY_RAF_CLIP_SLOTS,
+  AUTO_QUALITY_RAF_SLOW,
+  AUTO_QUALITY_REFRESH_FLOOR_MS,
+  AUTO_QUALITY_REFRESH_MIN_VALUES,
+  AUTO_QUALITY_REFRESH_QUANTILE,
   AUTO_QUALITY_STABLE_MS,
+  AUTO_QUALITY_THROTTLE_MS,
   AUTO_QUALITY_WARMUP_MS,
   AUTO_QUALITY_WINDOW,
+  FPS_CAP,
 } from '../config';
 import type { FrameSampleSource } from './gpuTimer';
 import type { QualityPreset } from './quality';
@@ -15,20 +21,26 @@ import type { QualityPreset } from './quality';
 // Auto quality (#49; PLAN §6, "Quality presets and budgets"): picks the preset `auto` resolves
 // to from measured frame times. Pure: no DOM, no renderer, no clock of its own (every sample
 // carries its timestamp), so tests feed it synthetic series. The frame callback feeds it, so
-// sampling and deciding allocate nothing: the window is a preallocated ring and the p90 is
+// sampling and deciding allocate nothing: the window is a preallocated ring, and its p90 is
 // selected in place in a preallocated scratch copy.
 //
 // - Frame times are GPU timer-query samples where the browser has them (and they keep up),
 //   else the interval between drawn frames (FrameSampleSource, gpuTimer.ts's FrameTimeFeed).
-//   Each source has its own budgets, so a change of source starts the window afresh.
+//   Each source is measured its own way, so a change of source starts the window afresh:
+//   - GPU: the p90 of the window against the preset's budget (AUTO_QUALITY_GPU_BUDGET_MS).
+//   - Intervals: the rate achieved, i.e. the window's mean interval (each clipped at a few
+//     slots) against the slot the display allows, max(1000 / FPS_CAP, its refresh period),
+//     times AUTO_QUALITY_RAF_SLOW. Not the p90: the fps cap draws unevenly where the refresh
+//     is not a multiple of 60 Hz, but averages its slot. Under a fixed cadence of
+//     AUTO_QUALITY_THROTTLE_MS or more (a browser's power-saving throttle), or with the refresh
+//     unknown, the intervals cannot tell a throttle from an overload, so they never step down.
 // - The first AUTO_QUALITY_WARMUP_MS after load, a switch or a restart of the loop are
 //   ignored, while shaders compile.
-// - Step down when the p90 over the last AUTO_QUALITY_WINDOW frames stays over the preset's
-//   budget for AUTO_QUALITY_OVERLOAD_MS.
-// - Step up at most once, after AUTO_QUALITY_STABLE_MS with the p90 under AUTO_QUALITY_HEADROOM
-//   of the next preset's budget. Never after a step down, so it never oscillates. Only GPU
-//   samples can show that headroom: under the 60 fps cap the frame interval never drops much
-//   below 16.7 ms, however light the frame, so the interval fallback only ever steps down.
+// - Step down when the measure stays over budget for AUTO_QUALITY_OVERLOAD_MS.
+// - Step up at most once, after AUTO_QUALITY_STABLE_MS under AUTO_QUALITY_HEADROOM of the next
+//   preset's budget, and only on GPU samples (the cap hides any headroom from the intervals).
+//   Never after a step down, so it never oscillates, and never to the ceiling (the preset
+//   auto stepped down from on an earlier visit) or above.
 
 /** The presets auto steps between, lowest first: render/quality.ts's QUALITY_PRESET_NAMES (a test checks). */
 export const AUTO_LADDER: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
@@ -37,11 +49,11 @@ export const AUTO_LADDER: readonly QualityPreset[] = ['low', 'medium', 'high', '
 export type AutoQualityPhase =
   /** Ignoring frames after load, a switch or a restart. */
   | 'warmup'
-  /** Reading frames: within budget, or not enough of them yet for a p90. */
+  /** Reading frames: within budget, too few of them yet, or nothing they could decide. */
   | 'measuring'
-  /** The p90 is over budget; a step down follows if it stays so. */
+  /** Over budget; a step down follows if it stays so. */
   | 'overloaded'
-  /** The p90 has the headroom for the next preset up; a step up follows if it keeps it. */
+  /** With the headroom for the next preset up; a step up follows if it keeps it. */
   | 'headroom'
   /** A switch is decided and waits to be put in force (outside the frame callback). */
   | 'switching';
@@ -49,24 +61,33 @@ export type AutoQualityPhase =
 export interface AutoQualityTuning {
   /** p90 GPU frame-time budget (ms) per preset; a preset with none is never stepped down from. */
   readonly gpuBudgetMs: Readonly<Partial<Record<QualityPreset, number>>>;
-  /** p90 frame-interval budget (ms) of every preset, without timer queries. */
-  readonly rafBudgetMs: number;
-  /** Frames in the p90 window. */
+  /** The fps cap's slot (ms): the shortest mean frame interval there is. */
+  readonly capSlotMs: number;
+  /** Over the expected slot, the mean interval ratio that is an overload. */
+  readonly rafSlow: number;
+  /** The most slots one interval counts for in the mean. */
+  readonly rafClipSlots: number;
+  /** A refresh period (ms) at or above this is a throttle: no step down on intervals. */
+  readonly throttleMs: number;
+  /** Frames in the window. */
   readonly window: number;
-  /** The fewest frames a p90 is read from. */
+  /** The fewest frames a decision is read from. */
   readonly minSamples: number;
   readonly quantile: number;
   readonly warmupMs: number;
   readonly overloadMs: number;
   readonly stableMs: number;
-  /** Fraction of the next preset's budget the p90 must stay under to step up. */
+  /** Fraction of the next preset's budget the measure must stay under to step up. */
   readonly headroom: number;
 }
 
 /** The tuning config.ts sets. */
 export const AUTO_QUALITY_TUNING: AutoQualityTuning = {
   gpuBudgetMs: AUTO_QUALITY_GPU_BUDGET_MS,
-  rafBudgetMs: AUTO_QUALITY_RAF_BUDGET_MS,
+  capSlotMs: 1000 / FPS_CAP,
+  rafSlow: AUTO_QUALITY_RAF_SLOW,
+  rafClipSlots: AUTO_QUALITY_RAF_CLIP_SLOTS,
+  throttleMs: AUTO_QUALITY_THROTTLE_MS,
   window: AUTO_QUALITY_WINDOW,
   minSamples: AUTO_QUALITY_MIN_SAMPLES,
   quantile: AUTO_QUALITY_QUANTILE,
@@ -85,12 +106,18 @@ export interface AutoQualityStatus {
   readonly pending: QualityPreset | null;
   /** Where the last frame time came from; null before the first. */
   readonly source: FrameSampleSource | null;
-  /** The last p90 read (ms); 0 before there were enough frames. */
-  readonly p90: number;
+  /** The last measure (ms): the p90 GPU time, or the clipped mean interval; 0 before a decision could be read. */
+  readonly measured: number;
+  /** The budget it was held to (ms); Infinity where it cannot step down. */
+  readonly budget: number;
+  /** The display's refresh period (ms) the last interval came with; NaN when unknown or on GPU time. */
+  readonly refreshMs: number;
   /** Frames in the window. */
   readonly samples: number;
   readonly steppedDown: boolean;
   readonly steppedUp: boolean;
+  /** Auto never steps up to this preset or above (it stepped down from it on an earlier visit); null for none. */
+  readonly ceiling: QualityPreset | null;
 }
 
 /**
@@ -138,10 +165,75 @@ function swap(a: Float64Array, i: number, j: number): void {
 }
 
 /**
+ * The display's refresh period, estimated from rAF callback timestamps (every callback, the
+ * refreshes the fps cap skips included). Timestamps fall on refreshes, so the period is about
+ * the shortest callback interval, and, where frames run late by whole refreshes, the
+ * difference between two consecutive intervals. It is a low quantile of both (values under a
+ * jitter floor dropped), so one stray value does not move it. A fixed cadence (a 30 fps
+ * throttle) gives intervals all alike and no differences: its period is the cadence. Pure and
+ * preallocated; {@link tick} allocates nothing.
+ */
+export class RefreshEstimator {
+  private readonly values: Float64Array;
+  private readonly scratch: Float64Array;
+  private index = 0;
+  private count = 0;
+  private last = Number.NaN;
+  private lastInterval = Number.NaN;
+  private readonly floorMs: number;
+  private readonly minValues: number;
+  private readonly quantile: number;
+
+  constructor(
+    options: { size?: number; floorMs?: number; minValues?: number; quantile?: number } = {},
+  ) {
+    const size = options.size ?? AUTO_QUALITY_WINDOW;
+    this.values = new Float64Array(size);
+    this.scratch = new Float64Array(size);
+    this.floorMs = options.floorMs ?? AUTO_QUALITY_REFRESH_FLOOR_MS;
+    this.minValues = options.minValues ?? AUTO_QUALITY_REFRESH_MIN_VALUES;
+    this.quantile = options.quantile ?? AUTO_QUALITY_REFRESH_QUANTILE;
+  }
+
+  /** One rAF callback's timestamp (ms). */
+  tick(now: number): void {
+    if (!Number.isNaN(this.last)) {
+      const interval = now - this.last;
+      if (interval >= this.floorMs) this.push(interval);
+      if (!Number.isNaN(this.lastInterval)) {
+        const step = Math.abs(interval - this.lastInterval);
+        if (step >= this.floorMs) this.push(step);
+      }
+      this.lastInterval = interval;
+    }
+    this.last = now;
+  }
+
+  /** The callbacks stopped (pause, a hidden page): the next interval would span the stop. */
+  gap(): void {
+    this.last = Number.NaN;
+    this.lastInterval = Number.NaN;
+  }
+
+  /** The refresh period (ms), or NaN with too few callbacks yet. Allocates nothing. */
+  get periodMs(): number {
+    if (this.count < this.minValues) return Number.NaN;
+    this.scratch.set(this.values);
+    return selectQuantile(this.scratch, this.count, this.quantile);
+  }
+
+  private push(value: number): void {
+    this.values[this.index] = value;
+    this.index = (this.index + 1) % this.values.length;
+    if (this.count < this.values.length) this.count++;
+  }
+}
+
+/**
  * The auto-quality policy: feed it every frame time ({@link sample}); when it returns a preset,
  * put that preset in force outside the frame callback and then call {@link commit} (or
- * {@link cancel} if auto was turned off meanwhile). It starts on the preset given, and keeps
- * its step-up and step-down history for its whole life: one session.
+ * {@link cancel} if auto was turned off meanwhile). It starts on the preset given, under the
+ * ceiling given, and keeps its step-up and step-down history for its whole life: one session.
  */
 export class AutoQualityPolicy {
   private readonly tuning: AutoQualityTuning;
@@ -152,23 +244,30 @@ export class AutoQualityPolicy {
   private index = 0;
   private count = 0;
   private current: QualityPreset;
+  private readonly ceilingPreset: QualityPreset | null;
   private target: QualityPreset | null = null;
+  /** The source the pending switch was decided on. */
+  private targetSource: FrameSampleSource | null = null;
   /** Timestamp the warm-up started at; NaN starts it at the next frame. */
   private warmupFrom = Number.NaN;
-  /** Since when the p90 has been over budget (NaN: it is not). */
+  /** Since when the measure has been over budget (NaN: it is not). */
   private overSince = Number.NaN;
-  /** Since when the p90 has had the headroom to step up (NaN: it has not). */
+  /** Since when the measure has had the headroom to step up (NaN: it has not). */
   private stableSince = Number.NaN;
   private down = false;
   private up = false;
   private lastSource: FrameSampleSource | null = null;
-  private lastP90 = 0;
+  private lastMeasured = 0;
+  private lastBudget = Number.POSITIVE_INFINITY;
+  private lastRefresh = Number.NaN;
   private state: AutoQualityPhase = 'warmup';
 
-  constructor(start: QualityPreset, tuning: AutoQualityTuning = AUTO_QUALITY_TUNING) {
+  constructor(start: QualityPreset, options: { tuning?: AutoQualityTuning; ceiling?: QualityPreset | null } = {}) {
+    const tuning = options.tuning ?? AUTO_QUALITY_TUNING;
     if (!(tuning.window >= 1) || !(tuning.minSamples >= 1)) throw new RangeError('auto quality needs a window of at least one frame');
     this.tuning = tuning;
     this.current = start;
+    this.ceilingPreset = options.ceiling ?? null;
     this.ring = new Float64Array(tuning.window);
     this.scratch = new Float64Array(tuning.window);
   }
@@ -181,6 +280,16 @@ export class AutoQualityPolicy {
   /** The decided switch waiting to be put in force, or null. */
   get pending(): QualityPreset | null {
     return this.target;
+  }
+
+  /** The source the pending switch was decided on, or null. */
+  get pendingSource(): FrameSampleSource | null {
+    return this.targetSource;
+  }
+
+  /** Auto never steps up to this preset or above; null for no ceiling. */
+  get ceiling(): QualityPreset | null {
+    return this.ceilingPreset;
   }
 
   get phase(): AutoQualityPhase {
@@ -198,17 +307,20 @@ export class AutoQualityPolicy {
   }
 
   /**
-   * One frame time (ms) from `source`, at `now` (ms, any monotonic clock). Returns the preset
-   * to switch to when this frame decides a switch, else null. Allocates nothing.
+   * One frame time (ms) from `source`, at `now` (ms, any monotonic clock); for an interval,
+   * with the display's refresh period (ms; NaN when unknown, see {@link RefreshEstimator}).
+   * Returns the preset to switch to when this frame decides a switch, else null. Allocates
+   * nothing.
    */
-  sample(ms: number, source: FrameSampleSource, now: number): QualityPreset | null {
+  sample(ms: number, source: FrameSampleSource, now: number, refreshMs = Number.NaN): QualityPreset | null {
     if (this.target !== null) return null;
     if (!(ms >= 0) || !Number.isFinite(ms)) return null;
     if (source !== this.lastSource) {
-      // GPU time and frame intervals have their own budgets: a window holds only one of them.
+      // GPU time and frame intervals are measured differently: a window holds only one of them.
       if (this.lastSource !== null) this.clearWindow();
       this.lastSource = source;
     }
+    this.lastRefresh = source === 'raf' ? refreshMs : Number.NaN;
     if (Number.isNaN(this.warmupFrom)) this.warmupFrom = now;
     if (now - this.warmupFrom < this.tuning.warmupMs) {
       this.state = 'warmup';
@@ -222,31 +334,36 @@ export class AutoQualityPolicy {
       this.state = 'measuring';
       return null;
     }
-    this.scratch.set(this.ring);
-    const p90 = selectQuantile(this.scratch, this.count, this.tuning.quantile);
-    this.lastP90 = p90;
+    const measured = this.measure(source, refreshMs);
+    this.lastMeasured = measured;
 
     const rung = AUTO_LADDER.indexOf(this.current);
-    const budget = this.budget(this.current, source);
-    if (p90 > budget) {
+    const lower = rung > 0 ? AUTO_LADDER[rung - 1] : undefined;
+    const budget = lower === undefined ? Number.POSITIVE_INFINITY : this.budget(this.current, source, refreshMs);
+    this.lastBudget = budget;
+    if (measured > budget && lower !== undefined) {
       this.stableSince = Number.NaN;
-      const lower = rung > 0 ? AUTO_LADDER[rung - 1] : undefined;
-      if (lower === undefined) {
-        this.state = 'measuring';
-        return null;
-      }
       if (Number.isNaN(this.overSince)) this.overSince = now;
       if (now - this.overSince < this.tuning.overloadMs) {
         this.state = 'overloaded';
         return null;
       }
-      return this.decide(lower);
+      return this.decide(lower, source);
     }
     this.overSince = Number.NaN;
 
     const higher = AUTO_LADDER[rung + 1];
-    // One step up a session, never after a step down, and only on GPU samples (see above).
-    if (this.up || this.down || higher === undefined || source !== 'gpu' || !(p90 < this.tuning.headroom * this.budget(higher, source))) {
+    const ceiling = this.ceilingPreset === null ? AUTO_LADDER.length : AUTO_LADDER.indexOf(this.ceilingPreset);
+    // One step up a session, never after a step down, never to the ceiling or above, and only
+    // on GPU samples (see above).
+    if (
+      this.up ||
+      this.down ||
+      higher === undefined ||
+      rung + 1 >= ceiling ||
+      source !== 'gpu' ||
+      !(measured < this.tuning.headroom * this.budget(higher, source, refreshMs))
+    ) {
       this.stableSince = Number.NaN;
       this.state = 'measuring';
       return null;
@@ -256,7 +373,7 @@ export class AutoQualityPolicy {
       this.state = 'headroom';
       return null;
     }
-    return this.decide(higher);
+    return this.decide(higher, source);
   }
 
   /** The pending switch is in force: auto is on it now, and its frames start a new warm-up. */
@@ -267,12 +384,14 @@ export class AutoQualityPolicy {
     else this.up = true;
     this.current = target;
     this.target = null;
+    this.targetSource = null;
     this.restart();
   }
 
   /** Drop the pending switch (auto was turned off before it was put in force). */
   cancel(): void {
     this.target = null;
+    this.targetSource = null;
     this.restart();
   }
 
@@ -290,10 +409,13 @@ export class AutoQualityPolicy {
       phase: this.state,
       pending: this.target,
       source: this.lastSource,
-      p90: this.lastP90,
+      measured: this.lastMeasured,
+      budget: this.lastBudget,
+      refreshMs: this.lastRefresh,
       samples: this.count,
       steppedDown: this.down,
       steppedUp: this.up,
+      ceiling: this.ceilingPreset,
     };
   }
 
@@ -302,16 +424,39 @@ export class AutoQualityPolicy {
     this.count = 0;
     this.overSince = Number.NaN;
     this.stableSince = Number.NaN;
-    this.lastP90 = 0;
+    this.lastMeasured = 0;
   }
 
-  private budget(preset: QualityPreset, source: FrameSampleSource): number {
-    if (source === 'raf') return this.tuning.rafBudgetMs;
-    return this.tuning.gpuBudgetMs[preset] ?? Number.POSITIVE_INFINITY;
+  /** The window's measure: the p90 GPU time, or the mean interval with each clipped. */
+  private measure(source: FrameSampleSource, refreshMs: number): number {
+    if (source === 'gpu') {
+      this.scratch.set(this.ring);
+      return selectQuantile(this.scratch, this.count, this.tuning.quantile);
+    }
+    const clip = this.tuning.rafClipSlots * this.slot(refreshMs);
+    let sum = 0;
+    for (let i = 0; i < this.count; i++) {
+      const v = this.ring[i] as number;
+      sum += v < clip ? v : clip;
+    }
+    return sum / this.count;
   }
 
-  private decide(preset: QualityPreset): QualityPreset {
+  /** The mean interval the display allows: the cap's slot, or the refresh period where longer. */
+  private slot(refreshMs: number): number {
+    return refreshMs > this.tuning.capSlotMs ? refreshMs : this.tuning.capSlotMs;
+  }
+
+  private budget(preset: QualityPreset, source: FrameSampleSource, refreshMs: number): number {
+    if (source === 'gpu') return this.tuning.gpuBudgetMs[preset] ?? Number.POSITIVE_INFINITY;
+    // A throttle, or no refresh period yet: nothing the intervals can step down on.
+    if (!(refreshMs < this.tuning.throttleMs)) return Number.POSITIVE_INFINITY;
+    return this.tuning.rafSlow * this.slot(refreshMs);
+  }
+
+  private decide(preset: QualityPreset, source: FrameSampleSource): QualityPreset {
     this.target = preset;
+    this.targetSource = source;
     this.state = 'switching';
     return preset;
   }

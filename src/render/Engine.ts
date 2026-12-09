@@ -432,6 +432,8 @@ export class Engine {
   // Bound once, so the loop allocates nothing per frame.
   private readonly frame = (now: number): void => {
     this.rafId = requestAnimationFrame(this.frame);
+    // Every callback, skipped or drawn: the display's refresh period for auto quality.
+    this.feed?.tick(now);
     const dt = this.clock.tick(now);
     if (dt === SKIP) return;
     // Before the draw: GPU samples read back during it are stamped with this frame's time.

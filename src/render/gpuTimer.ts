@@ -1,3 +1,5 @@
+import { RefreshEstimator } from './autoQuality';
+
 /**
  * Frame-time measurement for the `?gpu` overlay and auto quality (#49).
  *
@@ -20,10 +22,11 @@ export type FrameSampleSource = 'gpu' | 'raf';
 export interface FrameTimeSink {
   /**
    * One frame's time (ms) from `source`, at `now`: the rAF timestamp (ms) of the drawn frame
-   * it arrived in. Called from the frame callback, so it must allocate nothing and must not
-   * switch presets itself.
+   * it arrived in; an interval comes with the display's refresh period (ms; NaN when not yet
+   * known, and on GPU time). Called from the frame callback, so it must allocate nothing and
+   * must not switch presets itself.
    */
-  frameTime(ms: number, source: FrameSampleSource, now: number): void;
+  frameTime(ms: number, source: FrameSampleSource, now: number, refreshMs: number): void;
   /** The loop (re)started after a stop (load, pause, a hidden page): the frames before are another run. */
   restart(): void;
 }
@@ -222,7 +225,9 @@ export class GpuTimer {
 
 /**
  * Hands auto quality one frame time per drawn frame: the timer's GPU samples where it has
- * timer queries, else the interval between drawn frames of the loop (rAF timestamps).
+ * timer queries, else the interval between drawn frames of the loop (rAF timestamps), with the
+ * display's refresh period estimated from every rAF callback ({@link tick}, skipped refreshes
+ * included; RefreshEstimator).
  *
  * Where timer queries exist but their results stop coming back (`starvedFrames` drawn frames
  * without one, as under SwiftShader, whose queries both slow the frames and starve), the
@@ -245,6 +250,7 @@ export class FrameTimeFeed {
   private sinceGpu = 0;
   private readonly timer: GpuTimer;
   private readonly starvedFrames: number;
+  private readonly refresh = new RefreshEstimator();
 
   constructor(timer: GpuTimer, options: { starvedFrames: number }) {
     this.timer = timer;
@@ -272,6 +278,16 @@ export class FrameTimeFeed {
     return this.sink !== null;
   }
 
+  /** A rAF callback of the loop at `now` (its timestamp), drawn or skipped by the fps cap. */
+  tick(now: number): void {
+    this.refresh.tick(now);
+  }
+
+  /** The display's refresh period (ms) as estimated so far; NaN while unknown. */
+  get refreshMs(): number {
+    return this.refresh.periodMs;
+  }
+
   /**
    * A frame of the loop is drawn now (call it before the draw, with the frame's rAF
    * timestamp). On the interval source it hands out the interval since the last drawn frame.
@@ -279,7 +295,7 @@ export class FrameTimeFeed {
   frame(now: number): void {
     this.now = now;
     if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) this.starved = true;
-    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now);
+    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now, this.refresh.periodMs);
     this.last = now;
   }
 
@@ -294,6 +310,7 @@ export class FrameTimeFeed {
 
   private newRun(): void {
     this.last = Number.NaN;
+    this.refresh.gap();
     this.starved = false;
     this.sinceGpu = 0;
     this.timer.discardPending();
@@ -302,6 +319,6 @@ export class FrameTimeFeed {
   private readonly onGpuSample = (ms: number): void => {
     if (this.starved) return;
     this.sinceGpu = 0;
-    this.sink?.frameTime(ms, 'gpu', this.now);
+    this.sink?.frameTime(ms, 'gpu', this.now, Number.NaN);
   };
 }

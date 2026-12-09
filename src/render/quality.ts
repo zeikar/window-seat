@@ -1,5 +1,11 @@
-import { QUALITY_AUTO_STORAGE_KEY, QUALITY_PARAM, QUALITY_PRESETS, QUALITY_STORAGE_KEY } from '../config';
-import { AutoQualityPolicy, type AutoQualityStatus } from './autoQuality';
+import {
+  QUALITY_AUTO_RECORD_MAX_AGE_MS,
+  QUALITY_AUTO_STORAGE_KEY,
+  QUALITY_PARAM,
+  QUALITY_PRESETS,
+  QUALITY_STORAGE_KEY,
+} from '../config';
+import { AUTO_LADDER, AutoQualityPolicy, type AutoQualityStatus } from './autoQuality';
 import type { FrameSampleSource, FrameTimeSink } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
 
@@ -7,7 +13,8 @@ import type { RenderPath } from './post/PostChain';
 // their table is config.ts's QUALITY_PRESETS, and each feature reads only its own entry. The
 // rider picks one with `?quality=`, the settings menu or the Q key, or leaves it on `auto`; the
 // choice persists in localStorage. On `auto` the preset follows measured frame times
-// (render/autoQuality.ts, #49), starting from the preset auto last settled on, or AUTO_PRESET.
+// (render/autoQuality.ts, #49), starting from auto's record of an earlier visit (AutoRecord),
+// or AUTO_PRESET.
 
 /** The presets, lowest first. */
 export const QUALITY_PRESET_NAMES = ['low', 'medium', 'high', 'ultra'] as const;
@@ -93,6 +100,7 @@ export function nextQuality(choice: QualityChoice): QualityChoice {
 export interface QualityStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 
 /**
@@ -127,30 +135,61 @@ export function storeQuality(storage: QualityStorage | null, choice: QualityChoi
 }
 
 /**
- * The preset auto last settled on, or null when it has not settled on one, it is not a preset,
- * or storage fails. Auto starts its next visit there.
+ * Auto's record of an earlier visit (PLAN §6, "Quality preset selection"): kept only for a
+ * step decided on GPU timer samples (a step decided on frame intervals holds for its visit
+ * only), and ignored after QUALITY_AUTO_RECORD_MAX_AGE_MS. A manual choice clears it.
  */
-export function readStoredAutoPreset(storage: QualityStorage | null): QualityPreset | null {
+export interface AutoRecord {
+  /** The preset auto settled on: the next visit's `auto` starts there. */
+  readonly preset: QualityPreset;
+  /** The preset auto last stepped down from: it never steps up to it or above; null for none. */
+  readonly ceiling: QualityPreset | null;
+  /** When it was kept (ms since the epoch). */
+  readonly at: number;
+}
+
+/**
+ * Auto's record, or null when there is none, it is older than QUALITY_AUTO_RECORD_MAX_AGE_MS
+ * (or dated in the future), it is not a record (an older format among them: the bare preset
+ * an earlier build kept), its ceiling is not above its preset, or storage fails.
+ */
+export function readAutoRecord(storage: QualityStorage | null, now: number): AutoRecord | null {
   try {
-    const value = storage?.getItem(QUALITY_AUTO_STORAGE_KEY) ?? null;
-    return isQualityPreset(value) ? value : null;
+    const text = storage?.getItem(QUALITY_AUTO_STORAGE_KEY) ?? null;
+    if (text === null) return null;
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null) return null;
+    const { preset, ceiling, at } = value as Record<string, unknown>;
+    if (!isQualityPreset(preset) || !(ceiling === null || isQualityPreset(ceiling))) return null;
+    if (typeof at !== 'number' || !(now - at >= 0 && now - at <= QUALITY_AUTO_RECORD_MAX_AGE_MS)) return null;
+    if (ceiling !== null && AUTO_LADDER.indexOf(ceiling) <= AUTO_LADDER.indexOf(preset)) return null;
+    return { preset, ceiling, at };
   } catch {
     return null;
   }
 }
 
-/** Keep the preset auto settled on for the next visit; a full or blocked storage just forgets it. */
-export function storeAutoPreset(storage: QualityStorage | null, preset: QualityPreset): void {
+/** Keep auto's record for the next visit; a full or blocked storage just forgets it. */
+export function storeAutoRecord(storage: QualityStorage | null, record: AutoRecord): void {
   try {
-    storage?.setItem(QUALITY_AUTO_STORAGE_KEY, preset);
+    storage?.setItem(QUALITY_AUTO_STORAGE_KEY, JSON.stringify(record));
   } catch {
     // Not kept: the next visit's auto starts on AUTO_PRESET.
   }
 }
 
-/** The preset the engine starts on for a choice: for `auto`, the one auto last settled on, else AUTO_PRESET. */
-export function startPreset(choice: QualityChoice, storage: QualityStorage | null): QualityPreset {
-  return presetFor(choice, readStoredAutoPreset(storage) ?? AUTO_PRESET);
+/** Forget auto's record (a manual choice). */
+export function clearAutoRecord(storage: QualityStorage | null): void {
+  try {
+    storage?.removeItem(QUALITY_AUTO_STORAGE_KEY);
+  } catch {
+    // Blocked storage: nothing was kept either.
+  }
+}
+
+/** The preset the engine starts on for a choice: for `auto`, its record's, else AUTO_PRESET. */
+export function startPreset(choice: QualityChoice, storage: QualityStorage | null, now: number = Date.now()): QualityPreset {
+  return presetFor(choice, readAutoRecord(storage, now)?.preset ?? AUTO_PRESET);
 }
 
 export interface QualityOptions {
@@ -158,8 +197,10 @@ export interface QualityOptions {
   readonly choice: QualityChoice;
   /** Put a preset in force (Engine.setQuality); called only when the preset changes, never from the frame callback. */
   readonly apply: (preset: QualityPreset) => void;
-  /** Where a manual choice, and the preset auto settles on, persist; null keeps them for this visit only. */
+  /** Where a manual choice, and auto's record, persist; null keeps them for this visit only. */
   readonly storage?: QualityStorage | null;
+  /** The wall clock (ms since the epoch) auto's record is dated by; Date.now by default. */
+  readonly now?: () => number;
   /**
    * Turn frame-time measurement on for auto (Engine.measureFrames): called with the sink to
    * feed while the choice is `auto`, and with null when it is not. Omitted, auto stays on its
@@ -177,14 +218,17 @@ export interface QualityOptions {
  * The rider's quality choice and the preset it puts in force. A choice comes from input (the
  * settings menu, the Q key) and is stored for the next visit. On `auto`, the frame times the
  * engine feeds it ({@link frameTime}) move the preset: a switch is decided in the frame
- * callback but put in force later, outside it (see {@link QualityOptions.schedule}), and the
- * preset auto settles on is stored too. Any other choice turns auto off.
+ * callback but put in force later, outside it (see {@link QualityOptions.schedule}); a step
+ * decided on GPU timer samples is recorded for the next visit (AutoRecord). Any other choice
+ * turns auto off and clears that record, and choosing `auto` again starts it afresh on
+ * AUTO_PRESET.
  */
 export class Quality implements FrameTimeSink {
   private current: QualityChoice;
   private readonly options: QualityOptions;
   private readonly storage: QualityStorage | null;
-  private readonly policy: AutoQualityPolicy;
+  private policy: AutoQualityPolicy;
+  private readonly now: () => number;
   private readonly listeners = new Set<() => void>();
   private scheduled = false;
 
@@ -192,8 +236,10 @@ export class Quality implements FrameTimeSink {
     this.options = options;
     this.current = options.choice;
     this.storage = options.storage ?? null;
-    // Auto starts on the preset it settled on last visit, else AUTO_PRESET (startPreset).
-    this.policy = new AutoQualityPolicy(startPreset('auto', this.storage));
+    this.now = options.now ?? Date.now;
+    // Auto starts on its record's preset, under its ceiling (startPreset), else AUTO_PRESET.
+    const record = readAutoRecord(this.storage, this.now());
+    this.policy = new AutoQualityPolicy(record?.preset ?? AUTO_PRESET, { ceiling: record?.ceiling ?? null });
     if (this.current === 'auto') options.measure?.(this);
   }
 
@@ -217,17 +263,19 @@ export class Quality implements FrameTimeSink {
     const wasAuto = this.current === 'auto';
     this.current = choice;
     storeQuality(this.storage, choice);
-    if (wasAuto && choice !== 'auto') {
-      // A manual choice turns auto off, and drops a switch it had decided.
-      this.options.measure?.(null);
-      if (this.policy.pending !== null) this.policy.cancel();
+    if (choice !== 'auto') {
+      // A manual choice clears auto's record, turns auto off and drops a switch it had decided.
+      clearAutoRecord(this.storage);
+      if (wasAuto) {
+        this.options.measure?.(null);
+        if (this.policy.pending !== null) this.policy.cancel();
+      }
+    } else if (!wasAuto) {
+      // Back on auto: afresh, from AUTO_PRESET, with no history and no ceiling.
+      this.policy = new AutoQualityPolicy(AUTO_PRESET);
     }
     if (this.preset !== before) this.options.apply(this.preset);
-    if (!wasAuto && choice === 'auto') {
-      // Back on auto, from a warm-up on the preset it was on.
-      this.policy.restart();
-      this.options.measure?.(this);
-    }
+    if (!wasAuto && choice === 'auto') this.options.measure?.(this);
     this.changed();
   }
 
@@ -243,9 +291,9 @@ export class Quality implements FrameTimeSink {
   }
 
   /** One frame time, from the frame callback (FrameTimeSink): auto reads it. Allocates nothing. */
-  frameTime(ms: number, source: FrameSampleSource, now: number): void {
+  frameTime(ms: number, source: FrameSampleSource, now: number, refreshMs: number): void {
     if (this.current !== 'auto') return;
-    if (this.policy.sample(ms, source, now) === null || this.scheduled) return;
+    if (this.policy.sample(ms, source, now, refreshMs) === null || this.scheduled) return;
     this.scheduled = true;
     (this.options.schedule ?? defaultSchedule)(this.applyAuto);
   }
@@ -264,10 +312,17 @@ export class Quality implements FrameTimeSink {
       this.policy.cancel();
       return;
     }
+    const from = this.policy.preset;
+    const source = this.policy.pendingSource;
     this.options.apply(target);
     // Commit after the switch, so the warm-up starts with the new preset's first frame.
     this.policy.commit();
-    storeAutoPreset(this.storage, target);
+    // Only GPU time tells this device's cost apart from the display's pacing or a throttle,
+    // so only its steps outlive the visit. A step down sets the ceiling.
+    if (source === 'gpu') {
+      const down = AUTO_LADDER.indexOf(target) < AUTO_LADDER.indexOf(from);
+      storeAutoRecord(this.storage, { preset: target, ceiling: down ? from : this.policy.ceiling, at: this.now() });
+    }
     this.changed();
   };
 
