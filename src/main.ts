@@ -9,8 +9,10 @@ import { Engine } from './render/Engine';
 import { loadStationFont } from './render/fonts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
+import { bloomParam } from './render/post/bloom';
 import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
+import { shaftsParam } from './render/post/shafts';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, PRESETS, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
 import { Sky } from './render/Sky';
@@ -93,6 +95,11 @@ const engine = new Engine({
   // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
   // builds) turns it off, to compare and measure.
   ao: (testable ? aoParam(window.location.search) : null) ?? undefined,
+  // Bloom on Medium and up, sun shafts on High and up (#58), at the palette's strengths; the
+  // shafts march towards the sun the physical sky moves. `?bloom=0` and `?shafts=0` (e2e and dev
+  // builds) turn either off, to compare and measure.
+  bloom: (testable ? bloomParam(window.location.search) : null) ?? undefined,
+  sunDirection: testable && shaftsParam(window.location.search) === false ? undefined : look.uniforms.uSunDir.value,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,
   sun,

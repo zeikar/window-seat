@@ -295,6 +295,9 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   await expect(menu).toBeHidden();
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
   await expect(gear).toBeFocused();
+  // Focus after Esc is not a keyboard user's Tab, so the bar's countdown runs: wake it, as the
+  // checks since Esc take a few of Medium's frames on SwiftShader.
+  await wakeControls(page);
   await gear.click();
   await expect(menu).toBeVisible();
   await page.keyboard.press('Tab');

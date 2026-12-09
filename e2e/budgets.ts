@@ -180,14 +180,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.42× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.88×, Medium 1.45× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
- * table, GTAO counted as its two (#57, the AO and its denoise): the HDR target, the shadow map
- * per cascade, GTAO's two, bloom, shafts and the planar reflection. Medium: 1 + 1 + 2 + 1 + 1
- * (no shafts) = 6; High and Ultra: 1 + 2 + 2 + 1 + 1 + 1 = 8.
+ * table, GTAO counted as its two (#57, the AO and its denoise), bloom as its levels and the
+ * shafts as their two (#58, the mask and the blur): the HDR target, the shadow map per cascade,
+ * GTAO's two, bloom's levels, the shafts' two and the planar reflection. Medium: 1 + 1 + 2 + 4
+ * + 1 (no shafts) = 9; High: 1 + 2 + 2 + 5 + 2 + 1 = 13; Ultra: 1 + 2 + 2 + 6 + 2 + 1 = 14.
  *
  * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
  * with the measured counts and why. Low's and High's draw calls are PLAN §6's limits, which
@@ -244,6 +245,28 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
  * there), still below High's 2.5×, which holds High's 28 (30).
  *
+ * Bloom (#58, Medium and up) and the sun shafts (#58, High and up) draw no scene either: bloom
+ * adds {@link bloomAdds} (its levels' downsamples and upsamples, two programs, a target and
+ * texture per level) and the shafts {@link SHAFTS_ADDS} (their mask and blur), at every view the
+ * sun is within reach of (all but the interior close-up, which looks down, 44° from the sun:
+ * there the shafts draw nothing, though their two targets stay allocated and their programs
+ * compiled). Measured at 640×360 (main e70a17e, with #51's maps and #60's cloud layers, then
+ * this branch; paddies, village, station, coast, portal, interior):
+ * - Medium (4 levels: 6 calls, 2 programs, 4 textures, 4 targets): 82, 123, 189, 85, 92 and 78
+ *   calls; 45 programs; 30, 32, 32, 30, 30 and 30 textures; 8 targets;
+ * - High (5 levels and the shafts: 10 calls, 4 programs, 7 textures, 7 targets): 94, 153, 245,
+ *   96, 107 and 87 calls (the interior's without the shafts' 2); 47 programs; 35, 37, 37, 35, 35
+ *   and 35 textures; 12 targets (10 at the interior);
+ * - Ultra (6 levels and the shafts: 12 calls): 96, 155, 247, 98, 109 and 89 calls; 47
+ *   programs; 36, 38, 38, 36, 36 and 36 textures; 13 targets (11 at the interior).
+ * So calls: Medium 1.42× → 1.45× (the station's 189, at its floor exactly) and High 1.85× →
+ * 1.88× (the station's 245; 1.87× would allow 244; PLAN §6 changed with both); Ultra's 2×
+ * holds (262). Programs: Medium 1.75× → 1.8× (45) and High 1.8× → 1.88× (47), each at its
+ * floor; Ultra's 2× holds (50). Textures: the interior has the fewest of the baseline's (12),
+ * so it is the tightest: Medium 2.2× → 2.5× (30) and High 2.5× → 2.92× (35), each at its floor;
+ * Ultra's 3× holds (36, at its floor). Render targets: one per level and two for the shafts,
+ * as above.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
@@ -254,15 +277,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
  * - triangles: Medium's against grass out to 50 m;
- * - render targets: bloom (a mip chain) usually takes more than one.
+ * - render targets: none; the planar reflection's (the water child) is already in the room.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.42, triangles: 2.3, programs: 1.75, textures: 2.2, renderTargets: 6 },
-  high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 8 },
-  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
+  medium: { calls: 1.45, triangles: 2.3, programs: 1.8, textures: 2.5, renderTargets: 9 },
+  high: { calls: 1.88, triangles: 3.55, programs: 1.88, textures: 2.92, renderTargets: 13 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -289,15 +312,17 @@ export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<Refe
 /**
  * How many render targets each preset's frame draws into now (the smoke tests expect exactly
  * this): none on Low's direct path; on the others the HDR scene target, a shadow map per sun
- * cascade (#55: one on Medium, two on High and Ultra) and GTAO's two (#57: the AO and its
- * denoise, at half resolution on Medium and High, full on Ultra). A pass that adds a target
+ * cascade (#55: one on Medium, two on High and Ultra), GTAO's two (#57: the AO and its
+ * denoise, at half resolution on Medium and High, full on Ultra), bloom's levels (#58: 4, 5 and
+ * 6) and the shafts' two (#58, High and Ultra; not drawn into where the sun is out of their
+ * reach, as at the interior close-up: e2e/views.ts allows for it). A pass that adds a target
  * updates it (and stays within {@link BUDGET_FACTORS}' render targets).
  */
 export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
   low: 0,
-  medium: 4,
-  high: 5,
-  ultra: 5,
+  medium: 8,
+  high: 12,
+  ultra: 13,
 };
 
 /**
@@ -311,6 +336,31 @@ export const GTAO_ADDS: Readonly<RenderMeasure> = {
   triangles: 2,
   programs: 2,
   textures: 4,
+  renderTargets: 2,
+};
+
+/**
+ * What bloom (#58) adds to a frame of the presets that have it over the same frame with
+ * `?bloom=0`, at every view, for a chain of `levels`: its downsamples (the first thresholds the
+ * scene) and its upsamples back to level 1 (none into level 0), each one full-screen triangle
+ * into its own level (no scene re-render),
+ * its two programs (the downsample and the upsample), and a target and its texture per level.
+ */
+export function bloomAdds(levels: number): RenderMeasure {
+  return { calls: 2 * levels - 2, triangles: 2 * levels - 2, programs: 2, textures: levels, renderTargets: levels };
+}
+
+/**
+ * What the sun shafts (#58) add to a frame where they draw: the mask and the radial blur, each a
+ * full-screen triangle into its own target, with their two programs and the targets' textures.
+ * Where the sun is out of their reach they draw nothing: no call and no target drawn into, while
+ * the programs and textures stay (made at the preset switch, never at a sun move).
+ */
+export const SHAFTS_ADDS: Readonly<RenderMeasure> = {
+  calls: 2,
+  triangles: 2,
+  programs: 2,
+  textures: 2,
   renderTargets: 2,
 };
 

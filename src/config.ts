@@ -38,7 +38,10 @@ export const CAMERA_FAR_M = 8000;
  * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions:
  *   three's GTAOPass `samples`, which its shader spreads over 3 slice directions, ceil(n / 3)
  *   steps each way along every one (render/post/gtao.ts).
- * - `bloom`; `shafts`: sun shafts' resolution (fraction of the frame; 0 for off).
+ * - `bloom`: the bloom chain's levels (0 for off), from half the frame's resolution down, each
+ *   half the one before (render/post/bloom.ts).
+ * - `shafts`: sun shafts' resolution (fraction of the frame; 0 for off) and the taps of their
+ *   radial blur (render/post/shafts.ts).
  * - `grade`: the grading LUT, vignette, grain and chromatic aberration in the final pass.
  * - `clouds`: layers of lit billboards, the raymarched layer, and its higher resolution.
  * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
@@ -57,8 +60,8 @@ export const QUALITY_PRESETS = {
     normalMaps: false,
     depthEdges: false,
     gtao: { resolution: 0, directions: 0 },
-    bloom: false,
-    shafts: 0,
+    bloom: { levels: 0 },
+    shafts: { resolution: 0, taps: 0 },
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     clouds: { layers: 1, raymarched: false, highRes: false },
     water: { reflection: 0, reflects: 'none' },
@@ -75,8 +78,8 @@ export const QUALITY_PRESETS = {
     normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 8 },
-    bloom: true,
-    shafts: 0,
+    bloom: { levels: 4 },
+    shafts: { resolution: 0, taps: 0 },
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
     clouds: { layers: 3, raymarched: false, highRes: false },
     water: { reflection: 0.25, reflects: 'far' },
@@ -93,8 +96,8 @@ export const QUALITY_PRESETS = {
     normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 12 },
-    bloom: true,
-    shafts: 0.25,
+    bloom: { levels: 5 },
+    shafts: { resolution: 0.25, taps: 32 },
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
     clouds: { layers: 3, raymarched: true, highRes: false },
     water: { reflection: 0.5, reflects: 'middle' },
@@ -111,8 +114,8 @@ export const QUALITY_PRESETS = {
     normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 1, directions: 16 },
-    bloom: true,
-    shafts: 0.5,
+    bloom: { levels: 6 },
+    shafts: { resolution: 0.5, taps: 48 },
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
     clouds: { layers: 3, raymarched: true, highRes: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
@@ -148,6 +151,78 @@ export const AO_MAX_DISTANCE_M = 150;
 export const AO_FADE_M = 30;
 /** The dev and e2e URL parameter that turns ambient occlusion off on every preset (`?ao=0`), to compare and measure. */
 export const AO_PARAM = 'ao';
+/**
+ * Bloom (#58; render/post/bloom.ts), on the presets whose `bloom.levels` is above 0: what is
+ * brighter than the threshold, in the exposure-scaled HDR image, spread by a dual-filter chain.
+ * - `threshold`: the brightness (the brightest channel × exposure) where bloom is at full
+ *   strength's slope. It sits well above the brightest lit albedo (about 1.18 on the reference
+ *   views: the ad posters under the interior light; the sky by the window stays under 1), so
+ *   only the sun's disc, its glints and anything as bright bloom, and the image never floods.
+ * - `knee`: the soft knee's half-width either side of the threshold: from threshold − knee
+ *   (1.25, still above every lit surface) bloom fades in smoothly, never at a hard edge.
+ * - `clamp`: a tap brighter than this counts as this, so a sub-pixel glint cannot spread a
+ *   frame-wide flash (the sun's disc is up to about 120).
+ * Its strength is the palette's (`bloomStrength`).
+ */
+export const BLOOM = { threshold: 1.5, knee: 0.25, clamp: 64 } as const;
+/** The dev and e2e URL parameter that turns bloom off on every preset (`?bloom=0`), to compare and measure. */
+export const BLOOM_PARAM = 'bloom';
+/**
+ * Sun shafts (#58; render/post/shafts.ts), on the presets whose `shafts.resolution` is above 0:
+ * the sky by the sun, masked by depth (the sky is never written, so it sits at the far plane),
+ * blurred radially from the sun's place on screen, even off it.
+ * - `fadeStartDeg`, `marginDeg`: how far beyond the frame's edge (degrees) the sun can be. Up
+ *   to `fadeStartDeg` the shafts are at full strength; they fade out to none at `marginDeg`, and
+ *   beyond it (or with the sun behind the camera, the carriage wall's side) they are not drawn.
+ *   The default sun is about 20° beyond the right edge: half strength.
+ * - `inFrame`: their share of that strength with the sun in frame, where bloom spreads its
+ *   glow and the shafts' blurred sky would wash over the view; it rises to full over the first
+ *   `fadeStartDeg` beyond the edge.
+ * - `horizonFadeDeg`: they fade in over the sun's first degrees above the horizon, and are not
+ *   drawn with the sun on or below it.
+ * - `focus`: the mask keeps the sky by the sun, weighted by cos(angle to the sun) to this
+ *   power: the glow round the sun, not the whole sky.
+ * - `density`: the share of the way to the sun the blur marches from each pixel; `decay`: each
+ *   tap's weight over the one before. Each pixel takes the mean light along its march, over the
+ *   taps outside the carriage, fading out where fewer than `minTaps` (of weight) were.
+ * - `clamp`: the brightest a mask tap's channel counts for after exposure (as BLOOM's threshold
+ *   reads it), so the sun's disc (about 100) in frame lets through as much light as the bright
+ *   sky round it, not a hundred times more, which would flood the view.
+ * - `carriageDepthM`: view depth (m) nearer than which a pixel is the carriage (the window wall
+ *   is CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL = 2.6 m from the eye; outside, only a
+ *   platform's nearest metre is nearer than this): it neither occludes the shafts (it is in front
+ *   of the air they are in) nor takes them.
+ * Its strength is the palette's (`shaftStrength`).
+ */
+export const SHAFTS = {
+  fadeStartDeg: 10,
+  marginDeg: 30,
+  inFrame: 0.4,
+  horizonFadeDeg: 2,
+  focus: 8,
+  density: 0.9,
+  decay: 0.97,
+  minTaps: 4,
+  clamp: 1.5,
+  carriageDepthM: 3.5,
+} as const;
+/** The dev and e2e URL parameter that turns the sun shafts off on every preset (`?shafts=0`), to compare and measure. */
+export const SHAFTS_PARAM = 'shafts';
+/**
+ * The lens, in the final pass (#58; the preset's `grade`):
+ * - `vignette`: how far the corners darken (0–1) and where it starts (the distance from the
+ *   centre, as a share of the half-diagonal), on Medium and up;
+ * - `grain`: its amplitude (sRGB, ±, at mid-grey; less in the shadows and highlights), how
+ *   many times a second its pattern changes (by the engine's dt, so a frozen frame keeps it)
+ *   and the seed of its pattern, on High and up;
+ * - `aberration`: how far (px of the frame at its corners) red and blue part, outward and
+ *   inward, nothing at the centre, on Ultra.
+ */
+export const LENS = {
+  vignette: { strength: 0.22, start: 0.45 },
+  grain: { amount: 0.03, fps: 24, seed: 58 },
+  aberration: { px: 1.5 },
+} as const;
 /**
  * Sun shadows (#55; render/light/Sun.ts). A preset's `shadows` sets its cascades, their map size
  * and reach; with two (High, Ultra), the first covers the view out to this depth (m: the

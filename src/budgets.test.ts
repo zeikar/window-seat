@@ -6,6 +6,8 @@ import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GTAO_ADDS,
+  bloomAdds,
+  SHAFTS_ADDS,
   MAPS_ADDS,
   MEDIUM_BEFORE_MAPS,
   frameTimes,
@@ -104,14 +106,14 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.85×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.88×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.85);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.88);
     }
     expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.85);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.88);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -130,37 +132,55 @@ describe('render budgets', () => {
     }
   });
 
-  it('give Low no render target (no shadows, no post), and every HDR preset its scene target, a shadow map per sun cascade and GTAO’s two', () => {
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target, a shadow map per sun cascade, GTAO’s two, bloom’s levels and the shafts’ two', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
-      const { renderPath, shadows, gtao } = QUALITY_PRESETS[preset];
-      const expected = renderPath === 'hdr' ? 1 + shadows.cascades + (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) : 0;
+      const { renderPath, shadows, gtao, bloom, shafts } = QUALITY_PRESETS[preset];
+      const post =
+        (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) +
+        (bloom.levels > 0 ? bloomAdds(bloom.levels).renderTargets : 0) +
+        (shafts.resolution > 0 ? SHAFTS_ADDS.renderTargets : 0);
+      const expected = renderPath === 'hdr' ? 1 + shadows.cascades + post : 0;
       expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(expected);
     }
     expect(QUALITY_PRESETS.low.shadows.cascades).toBe(0);
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
-    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as two.
+    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as
+    // two, bloom's levels as one each and the shafts' two as two.
     for (const preset of QUALITY_PRESET_NAMES) {
       const p = QUALITY_PRESETS[preset];
       if (p.renderPath !== 'hdr') continue;
       const passes =
-        1 + p.shadows.cascades + (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) + (p.bloom ? 1 : 0) + (p.shafts > 0 ? 1 : 0) + (p.water.reflection > 0 ? 1 : 0);
+        1 +
+        p.shadows.cascades +
+        (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) +
+        p.bloom.levels +
+        (p.shafts.resolution > 0 ? SHAFTS_ADDS.renderTargets : 0) +
+        (p.water.reflection > 0 ? 1 : 0);
       expect(BUDGET_FACTORS[preset].renderTargets, preset).toBe(passes);
     }
   });
 
-  it('fit #51’s baked maps and #60’s cloud layers on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
-    const textures = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view];
+  it('count bloom’s draws, programs and targets by its levels, and the shafts’ as their two passes', () => {
+    expect(bloomAdds(5)).toEqual({ calls: 8, triangles: 8, programs: 2, textures: 5, renderTargets: 5 });
+    expect(SHAFTS_ADDS).toEqual({ calls: 2, triangles: 2, programs: 2, textures: 2, renderTargets: 2 });
+  });
+
+  it('fit #51’s baked maps, #60’s cloud layers and #58’s bloom on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
+    const programs = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs;
+    const textures = (view: ReferenceViewName): number =>
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures;
     for (const view of NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
-      expect(MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
       expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
     }
     // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
-    const fits = (programs: number, textureFactor: number): boolean =>
+    const fits = (programFactor: number, textureFactor: number): boolean =>
       NAMES.every(
         (view) =>
-          MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs <= Math.floor(base[view].programs * programs) &&
+          programs(view) <= Math.floor(base[view].programs * programFactor) &&
           textures(view) <= Math.floor(base[view].textures * textureFactor),
       );
     expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
