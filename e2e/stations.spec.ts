@@ -151,8 +151,14 @@ test('riding past several stations leaves renderer resources at a steady level',
   });
   expect(stops.length).toBe(7);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
+  // Each fast-forward draws a frame every 100 m; reading a pixel back afterwards waits for the
+  // GPU to finish them, so no backlog of software-rendered frames outlives the test.
   const forwardTo = (d: number) =>
-    page.evaluate((to) => window.__windowSeat!.fastForward(to - window.__windowSeat!.distance, 50), d);
+    page.evaluate((to) => {
+      const h = window.__windowSeat!;
+      h.fastForward(to - h.distance, 100);
+      h.readPixel(0.5, 0.5);
+    }, d);
 
   const start = await memory();
   // Through the first three stations, so the pools are warm: every slot has held a chunk, and
