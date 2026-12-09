@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PRESETS, type QualityPreset } from '../src/render/quality';
 import { CRUISE_SPEED, STATION_BRAKE_DECEL } from '../src/config';
-import { bloomAdds, GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, referenceQuery, SHAFTS_ADDS, type ReferenceViewName, type RenderMeasure } from './budgets';
+import { bloomAdds, GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, referenceQuery, SHAFTS_ADDS, SKY_LIGHT_RENDER_TARGETS, type ReferenceViewName, type RenderMeasure } from './budgets';
 import { expectPlatformShadows } from './shadowProbe';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
@@ -10,10 +10,10 @@ import { expectFrozenFramesIdentical, expectWithinBudget, frameCounts, openView,
 // Smoke tests of the presets above Low (#48), at every reference view of e2e/budgets.ts:
 // `?quality=medium|high|ultra` at 640×360, frozen, a few frames each. Each draws through its
 // HDR target with its MSAA samples and no WebGL, shader or page error, draws into exactly its
-// render targets, stays within its render budget (programs among the counts), and frozen frames
-// are pixel-identical. Low's views are checked with its screenshots (e2e/screens.spec.ts). At
-// High's first view, the surface material is also probed against its CPU mirror; at Medium's
-// station, the sun's cast shadows on it are read on and off.
+// render targets, stays within its render budget (programs among the counts), keeps its sky
+// light's targets (#54), and frozen frames are pixel-identical. Low's views are checked with its
+// screenshots (e2e/screens.spec.ts). At High's first view, the surface material is also probed
+// against its CPU mirror; at Medium's station, the sun's cast shadows on it are read on and off.
 //
 // Then GTAO (#57) at Medium, against the same view with `?ao=0`: creases darken towards the
 // palette's blue-violet AO tint, the sky and the far band keep their exact bytes, open ground is
@@ -56,6 +56,13 @@ for (const preset of PRESETS_ABOVE_LOW) {
           },
         });
         await expectWithinBudget(page, preset, view);
+        // The sky light keeps its capture, its PMREM and its SH (src/render/light/ibl.ts).
+        expect(await page.evaluate(() => window.__windowSeat!.skyLight)).toMatchObject({
+          mode: 'gpu',
+          size: PRESETS[preset].pmremSize,
+          pending: false,
+          renderTargets: SKY_LIGHT_RENDER_TARGETS[preset],
+        });
         await expectFrozenFramesIdentical(page, `${preset} at ${view}`);
         // The surface material at High's defines (the sky's environment specular) against its
         // CPU mirror, once (Low's: e2e/look.spec.ts).

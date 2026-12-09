@@ -33,14 +33,15 @@ const isLit = ([r, g, b]: Pixel): boolean => r > 200 && g < 90 && b < 90;
 /** An unlit lamp: a dark red lens, far dimmer than a lit one. */
 const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
 /**
- * The barrier's stripes: yellow (in shade, a deep yellow, about (167, 138, 84)) or black (in
- * shade, a dark blue-black, about (61, 62, 91), the sky's reflection on its paint lifting its
- * blue; the asphalt behind is a lighter grey-violet, about (117–122, 103–107, 117–119)). The
- * black's blue sits only about 9 under its limit of 100: a brighter sky reflection (#54's
- * image-based light) may need the limit revisited, short of the asphalt's grey.
+ * The barrier's stripes: yellow (in shade, a deep yellow, about (165, 133, 94)) or black (in
+ * shade, a dark blue-black, about (60, 60, 102), the sky's reflection on its paint and the sky
+ * light in its shadow band (#54) lifting its blue; the asphalt behind is a lighter grey-violet,
+ * about (114–120, 102–106, 132–134)). The black's limit of 115 sits about halfway between the
+ * black's brightest channel and the asphalt's, and its red under 90 keeps the asphalt's (114 and
+ * up) well out.
  */
 const isStripe = ([r, g, b]: Pixel): boolean =>
-  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 100 && b >= r);
+  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 115 && b >= r && r < 90);
 
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);

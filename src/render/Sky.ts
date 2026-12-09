@@ -12,6 +12,7 @@ import {
   Vector4,
   type Camera,
   type DataArrayTexture,
+  type IUniform,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -34,6 +35,7 @@ import {
 } from '../config';
 import type { Palette } from '../palette';
 import { createRandom } from '../sim/random';
+import { atmosphereUniforms } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
 import { paintCloudLayer } from './cloudBake';
 import { SKY_VIEW_GLSL } from './atmosphere/luts';
@@ -44,7 +46,7 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 // the palette's art direction) with a limb-darkened sun disc in HDR, and layers of cloud
 // billboards from the baked cloud shapes (#60): the cumulus, a mid altocumulus band and high
 // cirrus streaks, far away and swaying very slowly. Both follow the camera, so the sky stays at
-// infinity.
+// infinity. The sky light (light/ibl.ts) captures it into a cube ({@link Sky.capture}).
 //
 // The clouds are lit by the atmosphere, every preset alike (#60): the sun through the shapes'
 // baked normals and thickness (cloudBake.ts), with Henyey–Greenstein forward scattering for the
@@ -343,6 +345,8 @@ export class Sky {
   private readonly ring = new Group();
   /** Time (s) into the current sway period. */
   private swayTime = 0;
+  /** Cosine of the sun disc's radius (the look's, shared): above 1 while capturing, so no disc is drawn. */
+  private readonly discCos: IUniform<number>;
   private layerCount: number;
   /**
    * Which layers are shown, so their textures and buffers are on the GPU: kept apart from their
@@ -352,6 +356,7 @@ export class Sky {
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
+    this.discCos = atmosphereUniforms(look).uSunDiscCos;
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
@@ -469,6 +474,36 @@ export class Sky {
   /** Whether the dome dithers its own output (see {@link setOutputDither}). */
   get outputDither(): boolean {
     return 'OUTPUT_DITHER' in (this.dome.material as ShaderMaterial).defines;
+  }
+
+  /**
+   * Have the dome and the clouds pick their programs anew at their next draw. Neither uses three's
+   * lights, so each keeps the program it last picked, and three keys that by the light count of
+   * what it was drawn with: after a preset switch, a capture drawn first would pick a lightless
+   * one, the scene drawn first a lit one. The sky light calls this before its capture at each
+   * switch, so a switch compiles the same programs whichever is drawn first (and a round trip
+   * through the presets makes no more). Allocates nothing.
+   */
+  repickPrograms(): void {
+    (this.dome.material as ShaderMaterial).needsUpdate = true;
+    for (const layer of this.layers) layer.mesh.material.needsUpdate = true;
+  }
+
+  /**
+   * Draw the sky as an environment into the render target (a cube face) in force: from `camera`,
+   * at the sky's centre (where it follows the eye), without the sun's disc, as surfaces light by
+   * the sun themselves, and even where the tunnels hide it. The dome and clouds draw with a render
+   * target's programs (linear, not tone mapped), as for the HDR scene, which the scene's draws and
+   * the captures share (see {@link repickPrograms}), so a refresh compiles none. Allocates nothing.
+   */
+  capture(renderer: WebGLRenderer, camera: Camera): void {
+    const visible = this.object.visible;
+    const discCos = this.discCos.value;
+    this.object.visible = true;
+    this.discCos.value = 2;
+    renderer.render(this.object, camera);
+    this.discCos.value = discCos;
+    this.object.visible = visible;
   }
 
   /**

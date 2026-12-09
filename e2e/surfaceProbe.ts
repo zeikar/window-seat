@@ -9,6 +9,8 @@ const MIRROR_TOLERANCE = 3;
  * - A smooth plastic sphere side-on to the sun shades warm on its lit side and blue-violet (not
  *   grey, not black) on its shadow side, and where the sun's mirror highlight falls, the GGX
  *   specular makes it the brightest of the three, warm with the sun's colour.
+ * - The sky light (#54) gives the shadow side the sky's blue: its blue/red ratio is higher than
+ *   with the sky light flat (the shadow tint and ambient alone, as before), still not grey.
  * - Flat patches of the carriage's stainless (on and off its stepped highlight) and moquette
  *   (backlit, where its low f0 caps the grazing Fresnel) draw what the CPU mirror, shadeSurface,
  *   shades there, within a few bytes: so the mirror the unit tests test is what the GPU draws.
@@ -31,6 +33,9 @@ export async function expectSurfaceProbe(page: Page, where: string): Promise<voi
   expect(hg + hb, detail).toBeGreaterThan(lg + lb + 40);
   expect(hr, detail).toBeGreaterThanOrEqual(lr);
   expect(hr, detail).toBeGreaterThan(hb);
+  const [fr, , fb] = probe.shadowFlatSky;
+  expect(sb / Math.max(sr, 1), detail).toBeGreaterThan((fb / Math.max(fr, 1)) * 1.1);
+  expect(sb - sr, detail).toBeGreaterThan(40);
 
   expect(probe.patches.map((patch) => patch.name)).toEqual(['stainless highlight', 'stainless', 'moquette backlit']);
   for (const { name, drawn, mirrored } of probe.patches) {

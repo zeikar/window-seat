@@ -42,10 +42,22 @@ export interface Palette {
   readonly sunGlow: number;
 
   // Toon light.
-  /** Light in the shadow band: a blue-violet tint, bright enough that shadows stay coloured. */
+  /**
+   * Light in the shadow band: a blue-violet tint, bright enough that shadows stay coloured. On
+   * sky-lit surfaces it is multiplied by the sky light (render/light/ibl.ts): the sky's SH
+   * irradiance in the surface's direction, over the whole sky's mean luminance, so a face's
+   * shadow is brighter and bluer where it looks at more sky and warmer where it looks to the
+   * sun. A face turned away from the sun keeps about this brightness.
+   */
   readonly shadowTint: number;
-  /** Fill light added to every band. */
+  /** Fill light added to every band: the sky light's art multiplier on sky-lit surfaces. */
   readonly ambient: number;
+  /**
+   * How much of the sky's own colour (0–1) the sky light lends the shadow band and the ambient:
+   * 0 takes only how its brightness varies with direction, 1 its full colour too. Under 1 because
+   * the shadow tint is already the sky's blue, and the two multiplied would oversaturate it.
+   */
+  readonly skyLightChroma: number;
   /** Aerial perspective: what distant surfaces fade towards. */
   readonly fog: number;
   /** The three ramp bands, shadow → mid → lit, in increasing `from`. */
@@ -143,6 +155,7 @@ export const GOLDEN_HOUR: Palette = {
 
   shadowTint: GOLDEN_HOUR_SHADOW_TINT,
   ambient: 0x2b2640,
+  skyLightChroma: 0.3,
   fog: 0xf4c2a8,
   ramp: [
     { from: 0, level: 0 },

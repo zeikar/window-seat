@@ -22,6 +22,8 @@ import {
   PRE_EPIC_BASELINE,
   RENDER_BUDGETS,
   REFERENCE_SEED,
+  SKY_LIGHT_ADDS,
+  SKY_LIGHT_RENDER_TARGETS,
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
@@ -29,6 +31,7 @@ import {
 } from '../e2e/budgets';
 import { GRASS, QUALITY_PRESETS } from './config';
 import { surfaceDefineCombinations } from './materials';
+import { SKY_LIGHT_GPU_TARGETS } from './render/light/ibl';
 import { QUALITY_PRESET_NAMES } from './render/quality';
 import { CLUMP_TRIANGLES } from './render/vegetation/grass';
 import { biomeWeights } from './world/biomes';
@@ -171,11 +174,32 @@ describe('render budgets', () => {
     expect(SHAFTS_ADDS).toEqual({ calls: 2, triangles: 2, programs: 2, textures: 2, renderTargets: 2 });
   });
 
-  it('fit #51’s baked maps, #60’s cloud layers and #58’s bloom on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('hold programs and textures to PLAN §6’s limits', () => {
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2.08, 2.16, 2.16]);
+    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.84, 3.25, 3.34]);
+    // High and Ultra hold the maps, the cloud layers, the post (bloom and the shafts), the sky
+    // light and the grass (#64): 54 programs at every view; 39 textures at the interior on High, 40 on Ultra.
+    for (const view of NAMES) {
+      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(54);
+      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(54);
+    }
+    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(39);
+    expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(40);
+  });
+
+  it('record the sky light’s targets: its GPU set on every preset with a PMREM, none on Low', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      expect(SKY_LIGHT_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].pmremSize > 0 ? SKY_LIGHT_GPU_TARGETS : 0);
+    }
+    expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
+  });
+
+  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom and the sky light (#54) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
-    const programs = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs;
+    const programs = (view: ReferenceViewName): number =>
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs;
     const textures = (view: ReferenceViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures;
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures;
     for (const view of NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
       expect(programs(view), view).toBeLessThanOrEqual(budget.programs);

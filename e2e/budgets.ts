@@ -244,7 +244,6 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * interior: Medium 26, 28, 28, 26, 26 and 26; High and Ultra 28, 30, 30, 28, 28 and 28. So
  * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
  * there), still below High's 2.5×, which holds High's 28 (30).
- *
  * Bloom (#58, Medium and up) and the sun shafts (#58, High and up) draw no scene either: bloom
  * adds {@link bloomAdds} (its levels' downsamples and upsamples, two programs, a target and
  * texture per level) and the shafts {@link SHAFTS_ADDS} (their mask and blur), at every view the
@@ -267,6 +266,22 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * Ultra's 3× holds (36, at its floor). Render targets: one per level and two for the shafts,
  * as above.
  *
+ * The sky's image-based light (#54; src/render/light/ibl.ts) adds {@link SKY_LIGHT_ADDS} on
+ * Medium, High and Ultra, over the maps, the cloud layers and the post, at every view: 6 programs
+ * (three's PMREMGenerator's three: the cube's copy, the GGX filter and the rough mips'
+ * integration; the SH pass; and a second variant of the sky dome and of the clouds, which it
+ * captures without the scene's lights, as three keys every program by the light count), kept
+ * compiled so a sun or palette change compiles nothing, and 4 textures (its capture cube, the
+ * PMREM, the generator's copy of the cube and the SH). Counted at 640×360 (b19ffe5 merged;
+ * paddies, village, station, coast, portal, interior): programs 51 on Medium (from 45) and 53 on
+ * High and Ultra (from 47); textures Medium 34, 36, 36, 34, 34 and 34, High 39, 41, 41, 39, 39
+ * and 39, Ultra 40, 42, 42, 40, 40 and 40; calls and the frame's targets unchanged. So programs:
+ * Medium 1.8× → 2.04× (51), High 1.88× → 2.12× and Ultra 2× → 2.12× (53), each at its floor.
+ * Textures, for the interior (the fewest baseline textures, 12): Medium 2.5× → 2.84× (34), High
+ * 2.92× → 3.25× (39) and Ultra 3× → 3.34× (40), each at its floor. Its own render targets are
+ * not a frame's (see SKY_LIGHT_RENDER_TARGETS). Low is unchanged: no cube, its SH projected on
+ * the CPU.
+ *
  * #64's grass and rice (Medium to 50 m, High to 100 m, Ultra to 150 m and denser) draw one
  * instanced call per middle slot whose bounds are in view, no shadow (they cast none), and one
  * program more (the grass material, with the sun's shadows), at no texture (its gust noise is a
@@ -274,9 +289,9 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * - calls at the station, two slots in view: Medium's 189 → 191, over its 1.45× (189), so its
  *   calls go 1.45× → 1.46× (191 there), and High's 245 → 247, over its 1.88× (246), so its calls
  *   go 1.88× → 1.89× (247 there; PLAN §6 changed with both); Ultra's 2× (262) holds its 249;
- * - programs, one more at every view: Medium's 45 → 46, over its 1.8× (45), so they go 1.8× →
- *   1.84× (46), and High's 47 → 48, over its 1.88× (47), so they go 1.88× → 1.92× (48), each at
- *   its floor; Ultra's 2× (50) holds its 48;
+ * - programs, one more at every view (over #54's sky light): Medium's 51 → 52, over its 2.04×
+ *   (51), so they go 2.04× → 2.08× (52), and High's and Ultra's 53 → 54, over their 2.12× (53),
+ *   so they go 2.12× → 2.16× (54), each at its floor;
  * - triangles by far the most, so they are budgeted apart: the clumps are 12 triangles each, up
  *   to 40 000 to a slot, and a slot's whole draw counts wherever any of it is in view (the
  *   interior close-up counts the slot in the strip of window above the bench). The checks take
@@ -301,9 +316,9 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.46, triangles: 2.3, programs: 1.84, textures: 2.5, renderTargets: 9 },
-  high: { calls: 1.89, triangles: 3.55, programs: 1.92, textures: 2.92, renderTargets: 13 },
-  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 14 },
+  medium: { calls: 1.46, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
+  high: { calls: 1.89, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -399,7 +414,7 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
 };
 
 /**
- * A frame of each preset with grass (#64) at every view, at main before it (b19ffe5) and with it,
+ * A frame of each preset with grass (#64) at every view, at main before it (b19ffe5, plus #54's sky light's 6 programs: a734559) and with it,
  * at 640×360 as CI measures them (the debug handle's `renderInfo`): its calls (one per middle
  * slot drawing grass), its triangles and its programs. Textures and render targets are
  * unchanged, and so are the shadow pass's calls (grass casts no shadow). Low draws no grass: its
@@ -410,56 +425,56 @@ export const GRASS_FRAME: Readonly<
 > = {
   medium: {
     before: {
-      paddies: { calls: 82, triangles: 26383, programs: 45 },
-      village: { calls: 123, triangles: 66281, programs: 45 },
-      station: { calls: 189, triangles: 65835, programs: 45 },
-      coast: { calls: 85, triangles: 30503, programs: 45 },
-      portal: { calls: 92, triangles: 34085, programs: 45 },
-      interior: { calls: 78, triangles: 24747, programs: 45 },
+      paddies: { calls: 82, triangles: 26383, programs: 51 },
+      village: { calls: 123, triangles: 66281, programs: 51 },
+      station: { calls: 189, triangles: 65835, programs: 51 },
+      coast: { calls: 85, triangles: 30503, programs: 51 },
+      portal: { calls: 92, triangles: 34085, programs: 51 },
+      interior: { calls: 78, triangles: 24747, programs: 51 },
     },
     after: {
-      paddies: { calls: 83, triangles: 283639, programs: 46 },
-      village: { calls: 124, triangles: 204089, programs: 46 },
-      station: { calls: 191, triangles: 333831, programs: 46 },
-      coast: { calls: 86, triangles: 48695, programs: 46 },
-      portal: { calls: 92, triangles: 34085, programs: 46 },
-      interior: { calls: 79, triangles: 282003, programs: 46 },
+      paddies: { calls: 83, triangles: 283639, programs: 52 },
+      village: { calls: 124, triangles: 204089, programs: 52 },
+      station: { calls: 191, triangles: 333831, programs: 52 },
+      coast: { calls: 86, triangles: 48695, programs: 52 },
+      portal: { calls: 92, triangles: 34085, programs: 52 },
+      interior: { calls: 79, triangles: 282003, programs: 52 },
     },
   },
   high: {
     before: {
-      paddies: { calls: 94, triangles: 30627, programs: 47 },
-      village: { calls: 153, triangles: 87237, programs: 47 },
-      station: { calls: 245, triangles: 95229, programs: 47 },
-      coast: { calls: 96, triangles: 36295, programs: 47 },
-      portal: { calls: 107, triangles: 44117, programs: 47 },
-      interior: { calls: 87, triangles: 28605, programs: 47 },
+      paddies: { calls: 94, triangles: 30627, programs: 53 },
+      village: { calls: 153, triangles: 87237, programs: 53 },
+      station: { calls: 245, triangles: 95229, programs: 53 },
+      coast: { calls: 96, triangles: 36295, programs: 53 },
+      portal: { calls: 107, triangles: 44117, programs: 53 },
+      interior: { calls: 87, triangles: 28605, programs: 53 },
     },
     after: {
-      paddies: { calls: 95, triangles: 450819, programs: 48 },
-      village: { calls: 154, triangles: 300909, programs: 48 },
-      station: { calls: 247, triangles: 512709, programs: 48 },
-      coast: { calls: 97, triangles: 54487, programs: 48 },
-      portal: { calls: 108, triangles: 444005, programs: 48 },
-      interior: { calls: 88, triangles: 448797, programs: 48 },
+      paddies: { calls: 95, triangles: 450819, programs: 54 },
+      village: { calls: 154, triangles: 300909, programs: 54 },
+      station: { calls: 247, triangles: 512709, programs: 54 },
+      coast: { calls: 97, triangles: 54487, programs: 54 },
+      portal: { calls: 108, triangles: 444005, programs: 54 },
+      interior: { calls: 88, triangles: 448797, programs: 54 },
     },
   },
   ultra: {
     before: {
-      paddies: { calls: 96, triangles: 30629, programs: 47 },
-      village: { calls: 155, triangles: 87239, programs: 47 },
-      station: { calls: 247, triangles: 95231, programs: 47 },
-      coast: { calls: 98, triangles: 36297, programs: 47 },
-      portal: { calls: 109, triangles: 44119, programs: 47 },
-      interior: { calls: 89, triangles: 28607, programs: 47 },
+      paddies: { calls: 96, triangles: 30629, programs: 53 },
+      village: { calls: 155, triangles: 87239, programs: 53 },
+      station: { calls: 247, triangles: 95231, programs: 53 },
+      coast: { calls: 98, triangles: 36297, programs: 53 },
+      portal: { calls: 109, triangles: 44119, programs: 53 },
+      interior: { calls: 89, triangles: 28607, programs: 53 },
     },
     after: {
-      paddies: { calls: 99, triangles: 1450097, programs: 48 },
-      village: { calls: 158, triangles: 1175711, programs: 48 },
-      station: { calls: 249, triangles: 805619, programs: 48 },
-      coast: { calls: 101, triangles: 122277, programs: 48 },
-      portal: { calls: 110, triangles: 507379, programs: 48 },
-      interior: { calls: 90, triangles: 490175, programs: 48 },
+      paddies: { calls: 99, triangles: 1450097, programs: 54 },
+      village: { calls: 158, triangles: 1175711, programs: 54 },
+      station: { calls: 249, triangles: 805619, programs: 54 },
+      coast: { calls: 101, triangles: 122277, programs: 54 },
+      portal: { calls: 110, triangles: 507379, programs: 54 },
+      interior: { calls: 90, triangles: 490175, programs: 54 },
     },
   },
 };
@@ -478,6 +493,21 @@ export const GRASS_SLOTS_IN_VIEW = 3;
 /** #64's limits on High at the paddies: triangles, and grass's draw calls per middle slot. */
 export const GRASS_HIGH_PADDIES_TRIANGLES = 1_500_000;
 export const GRASS_CALLS_PER_SLOT = 6;
+
+/**
+ * What the sky's image-based light (#54) adds to a frame of Medium, High and Ultra over main
+ * with #51's maps, #60's cloud layers and #58's post (b19ffe5), at each view: 6 programs and 4
+ * textures (see BUDGET_FACTORS). No draw and no target of the frame's: it captures and filters only when the
+ * sun or the palette changes, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
+ */
+export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
+  paddies: { programs: 6, textures: 4 },
+  village: { programs: 6, textures: 4 },
+  station: { programs: 6, textures: 4 },
+  coast: { programs: 6, textures: 4 },
+  portal: { programs: 6, textures: 4 },
+  interior: { programs: 6, textures: 4 },
+};
 
 /**
  * Medium's counts at main before the maps (07e17e8, #57's GTAO merged), the frame the maps add to:
@@ -605,3 +635,19 @@ export function frameTimes(samples: readonly number[]): FrameTimes {
     samples: samples.length,
   };
 }
+
+/**
+ * The render targets the sky's image-based light (#54; src/render/light/ibl.ts) keeps on each
+ * preset, besides those a frame draws into ({@link EXPECTED_RENDER_TARGETS}): on Medium and up
+ * the capture cube (its face the preset's `pmremSize`), the PMREM, three's PMREMGenerator's copy
+ * of the cube it filters from, and the 9 × 1 SH target (SKY_LIGHT_GPU_TARGETS); none on Low,
+ * whose SH is projected on the CPU. They are drawn only at startup and when the sun or the
+ * palette moves, never in a steady frame, so no frame's count includes them. Their textures are
+ * among each preset's live textures.
+ */
+export const SKY_LIGHT_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
+  low: 0,
+  medium: 4,
+  high: 4,
+  ultra: 4,
+};
