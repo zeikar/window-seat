@@ -11,6 +11,7 @@ import {
   WIRE_RADIUS,
   type GaugePart,
 } from '../config';
+import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
 import { trackCentreline } from './track';
 
@@ -149,6 +150,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  crossingFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

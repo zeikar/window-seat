@@ -1,0 +1,107 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  CROSSING_ARM_RADIUS,
+  CROSSING_BARRIER_PIVOT_HEIGHT,
+  CROSSING_BLINK_PERIOD_S,
+  CROSSING_LAMP_HEIGHT,
+} from '../src/config';
+import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../src/world/crossings';
+import { RENDER_WAIT } from './timing';
+
+// A level crossing seen from the window, frozen for the test seed: the lamps alternate red,
+// half a blink period apart, and the barrier is down across the road. Where the lamps and the
+// arm fall on the canvas comes from the crossing's layout (world/crossings.ts) through the
+// debug handle, so nothing here hard-codes a distance or a pixel.
+
+type Pixel = [number, number, number, number];
+
+const collectErrors = (page: Page): string[] => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  return errors;
+};
+
+async function ready(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+}
+
+/** A lit lamp: a clear, bright red. */
+const isLit = ([r, g, b]: Pixel): boolean => r > 200 && g < 90 && b < 90;
+/** An unlit lamp: a dark red lens, far dimmer than a lit one. */
+const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
+/** The barrier's stripes: yellow (in shade, a deep yellow) or black (in shade, a dark blue-black). */
+const isStripe = ([r, g, b]: Pixel): boolean => (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || Math.max(r, g, b) < 100;
+
+test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('./?seed=7&freeze=0');
+  await ready(page);
+  const crossing = await page.evaluate(() => window.__windowSeat!.nextFeature('crossing', 0));
+  expect(crossing?.kind).toBe('crossing');
+  if (crossing?.kind !== 'crossing') return;
+  const signal = crossingSignal(crossing.roadStart, crossing.roadEnd);
+
+  // Freeze with the signal post a little right of the middle: half a period of riding on (at
+  // the frozen ride's speed) carries it a little left of the middle, still in the window, and
+  // the train is passing the crossing all the while.
+  const speed = await page.evaluate(() => window.__windowSeat!.speed);
+  const halfPeriod = (CROSSING_BLINK_PERIOD_S / 2) * speed;
+  const at = signal.postX - halfPeriod * 0.8;
+  await page.goto(`./?seed=7&freeze=${at}`);
+  await ready(page);
+
+  // The lamps' lenses, facing the train, and points along the lowered arm.
+  const lamps = () =>
+    page.evaluate(
+      ([points]) => points.map(([x, h, l]) => window.__windowSeat!.screenPoint(x, h, l)),
+      [CROSSING_LAMP_OFFSETS.map((dx) => [signal.postX + dx, CROSSING_LAMP_HEIGHT, signal.postLateral - 0.05] as const)] as const,
+    );
+  const arm = () =>
+    page.evaluate(
+      ([points]) => points.map(([x, h, l]) => window.__windowSeat!.screenPoint(x, h, l)),
+      [
+        Array.from({ length: 9 }, (_, i) => [
+          signal.pivotX - CROSSING_ARM_LENGTH * (0.1 + 0.1 * i),
+          CROSSING_BARRIER_PIVOT_HEIGHT,
+          signal.armLateral - CROSSING_ARM_RADIUS * 0.5,
+        ] as const),
+      ] as const,
+    );
+  const read = (points: { x: number; y: number }[]) =>
+    page.evaluate((p) => window.__windowSeat!.readPixels(p.map((q) => [q.x, q.y] as const)), points) as Promise<Pixel[]>;
+
+  const expectBarrierDown = async (): Promise<void> => {
+    const points = (await arm()).filter((p) => !p.hidden && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1);
+    expect(points.length).toBeGreaterThanOrEqual(5);
+    const pixels = await read(points);
+    const stripes = pixels.filter(isStripe).length;
+    expect(stripes, JSON.stringify(pixels)).toBeGreaterThanOrEqual(Math.ceil(points.length * 0.8));
+  };
+
+  const before = await lamps();
+  for (const p of before) expect(p.hidden, JSON.stringify(before)).toBe(false);
+  const [lit0, unlit1] = await read(before);
+  expect(isLit(lit0!), JSON.stringify(lit0)).toBe(true);
+  expect(isUnlit(unlit1!), JSON.stringify(unlit1)).toBe(true);
+  await expectBarrierDown();
+  const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-crossing-lamps.png') });
+  await testInfo.attach('seed-7-crossing-lamps', { body: shot, contentType: 'image/png' });
+
+  // Half a period on, the other lamp is lit; still frozen, it holds.
+  await page.evaluate((m) => window.__windowSeat!.fastForward(m, m), halfPeriod);
+  const after = await lamps();
+  for (const p of after) expect(p.hidden, JSON.stringify(after)).toBe(false);
+  expect(after[0]!.x).toBeLessThan(before[0]!.x);
+  const [unlit0, lit1] = await read(after);
+  expect(isUnlit(unlit0!), JSON.stringify(unlit0)).toBe(true);
+  expect(isLit(lit1!), JSON.stringify(lit1)).toBe(true);
+  await expectBarrierDown();
+  expect(await read(after)).toEqual([unlit0, lit1]);
+  const shot2 = await page.screenshot({ path: testInfo.outputPath('seed-7-crossing-lamps-half-period.png') });
+  await testInfo.attach('seed-7-crossing-lamps-half-period', { body: shot2, contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});

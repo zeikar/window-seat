@@ -221,3 +221,22 @@ export function uiCssVariables(): Record<string, string> {
     '--ws-ui-focus': cssRgb(UI_COLORS.focus),
   };
 }
+
+/**
+ * Level crossings: the black-and-yellow stripes of the signal post, the crossing sign and the
+ * barrier's arm, the lamps (a lit lamp is drawn flat in its colour, unshaded; no glow), the
+ * lamps' black backplates, and the road with its white edge lines.
+ */
+export const CROSSING = {
+  /** The yellow of the stripes and the barrier's machine. */
+  stripeYellow: 0xffcc12,
+  /** The black of the stripes, the lamps' backplates and their bracket. */
+  stripeBlack: 0x26232c,
+  /** A lit lamp: a clear signal red, drawn flat. */
+  lampLit: 0xff2a1f,
+  /** An unlit lamp: a dark red lens, toon-shaded. */
+  lampUnlit: 0x8e2027,
+  /** The road's asphalt and its white edge lines. */
+  asphalt: 0x77727a,
+  roadLine: 0xf1eee4,
+} as const satisfies Record<string, number>;
