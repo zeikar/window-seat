@@ -12,6 +12,7 @@ import {
   type GaugePart,
 } from '../config';
 import type { ChunkDescription } from './generate';
+import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 
 /*
@@ -149,6 +150,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  stationFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

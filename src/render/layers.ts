@@ -1,5 +1,6 @@
 import type { ChunkDescription } from '../world/generate';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
+import { STATIONS_LAYER } from './stations';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -41,6 +42,7 @@ import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 /** Near-band layer kinds, in draw order. Append one line per layer kind. */
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  STATIONS_LAYER,
 ];
 
 /** Middle-band layer kinds, in draw order. Append one line per layer kind. */

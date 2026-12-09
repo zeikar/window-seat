@@ -36,7 +36,7 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
-import { GROUND_COVER_DRAW } from './layers';
+import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -445,9 +445,11 @@ describe('World', () => {
     expect(Object.values(GROUND_COVER_DRAW).every((d) => d !== 'none')).toBe(true);
   });
 
-  it('builds no feature layers until a kind is registered', () => {
+  it('builds one feature layer per registered kind in every slot of its band', () => {
     const world = makeWorld(3);
-    for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
+    for (const slot of world.near.slots) expect(slot.layers.length).toBe(NEAR_LAYERS.length);
+    for (const slot of world.middle.slots) expect(slot.layers.length).toBe(MIDDLE_LAYERS.length);
+    for (const slot of world.far.slots) expect(slot.layers.length).toBe(FAR_LAYERS.length);
   });
 
   it('rejects an invalid seed', () => {

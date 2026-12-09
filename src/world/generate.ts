@@ -29,6 +29,7 @@ import {
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
+import { generateStations, type StationProp } from './stations';
 import { trackCentreline } from './track';
 
 /*
@@ -170,6 +171,8 @@ export interface ChunkDescription {
     wireSpans: WireSpan[];
     fencePosts: FencePost[];
     embankment: EmbankmentSample[];
+    /** Station platforms and what stands on them (world/stations.ts). */
+    stations: StationProp[];
   };
   middle: {
     groundStrips: GroundStrip[];
@@ -465,6 +468,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length),
+      stations: generateStations(s, start, length),
     },
     middle: { groundStrips: generateGround(s, start, end) },
     far: { ridges: generateRidges(s, start, length) },
