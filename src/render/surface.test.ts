@@ -363,8 +363,8 @@ describe('the surface material', () => {
     expect(shader).toContain('n = surfaceNormal(n);');
     expect(shader).toContain('float shadow = surfaceShadow();');
     expect(shader).toContain('surfaceRamp(ndl * shadow, uRampSoftness)');
-    expect(shader).toContain('surfaceAmbient(n)');
-    expect(shader).toContain('surfaceEnvRadiance(reflect(-v, n), n, a)');
+    expect(shader).toContain('vec3 sky = surfaceSkyLight(n);');
+    expect(shader).toContain('surfaceEnvRadiance(reflect(-v, n), n, a, sky)');
     expect(shader).toContain('surfaceAerial(color, vWorld)');
   });
 
@@ -510,13 +510,15 @@ vec3 surfaceNormal(vec3 n) { return n; }
 float surfaceShadow() { return 1.0; }                 // options.shadow, default 1
 #endif
 #ifndef SURFACE_IBL
-vec3 surfaceAmbient(vec3 n) { return uAmbient; }
-vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
+vec3 surfaceSkyLight(vec3 n) { return mix(vec3(1.0), skyLight(n), uEnvSky); }   // surfaceSkyLight
+vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a, vec3 sky) {
   vec3 room = mix(uShadowTint, uSunColor, 0.5) + uAmbient;
-  #ifdef SURFACE_ENV_SPECULAR
+  #if defined(SURFACE_ENV_MAP)
+    return mix(room, envMapRadiance(normalize(mix(r, n, a * a)), uRoughness), uEnvSky);
+  #elif defined(SURFACE_ENV_SPECULAR)
     return mix(room, skyColor(normalize(mix(r, n, a))), uEnvSky);
   #else
-    return mix(room, uShadowTint + uAmbient, uEnvSky);
+    return mix(room, (uShadowTint + uAmbient) * sky, uEnvSky);
   #endif
 }
 #endif
@@ -543,10 +545,12 @@ void main() {
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
 
-  // shadeDiffuse: level, light, base × (1 − metalness) × light + lift × tint.
+  // shadeDiffuse: level, light, base × (1 − metalness) × light + lift × tint, the tint and the
+  // ambient each times the sky light.
   float level = surfaceRamp(ndl * shadow, uRampSoftness);
-  vec3 light = mix(uShadowTint, uSunColor, level) + surfaceAmbient(n);
-  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 sky = surfaceSkyLight(n);
+  vec3 light = mix(uShadowTint * sky, uSunColor, level) + uAmbient * sky;
+  vec3 color = base * (1.0 - uMetalness) * light + (1.0 - level) * uShadowLift * uShadowTint * sky;
 
   // shadeSurface's specular: a, ndv, h, ndh, vdh, f0, f90 (fresnel90), lobe.
   float a = max(uRoughness * uRoughness, 0.002);
@@ -565,7 +569,7 @@ void main() {
 
   // shadeSurface's environment: (f0 × scale + f90 × bias) × fill.
   vec2 env = envBrdf(ndv, uRoughness);
-  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a);
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a, sky);
 
   // shadeSurface's rim.
   float rim = 1.0 - ndv;

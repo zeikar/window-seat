@@ -328,3 +328,19 @@ export function frameTimes(samples: readonly number[]): FrameTimes {
     samples: samples.length,
   };
 }
+
+/**
+ * The render targets the sky's image-based light (#54; src/render/light/ibl.ts) keeps on each
+ * preset, besides those a frame draws into ({@link EXPECTED_RENDER_TARGETS}): on Medium and up
+ * the capture cube (its face the preset's `pmremSize`), the PMREM, three's PMREMGenerator's copy
+ * of the cube it filters from, and the 9 × 1 SH target (SKY_LIGHT_GPU_TARGETS); none on Low,
+ * whose SH is projected on the CPU. They are drawn only at startup and when the sun or the
+ * palette moves, never in a steady frame, so no frame's count includes them. Their textures are
+ * among each preset's live textures.
+ */
+export const SKY_LIGHT_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
+  low: 0,
+  medium: 4,
+  high: 4,
+  ultra: 4,
+};

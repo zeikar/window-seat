@@ -11,6 +11,7 @@ import {
   PRE_EPIC_BASELINE,
   RENDER_BUDGETS,
   REFERENCE_SEED,
+  SKY_LIGHT_RENDER_TARGETS,
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
@@ -18,6 +19,7 @@ import {
 } from '../e2e/budgets';
 import { QUALITY_PRESETS } from './config';
 import { surfaceDefineCombinations } from './materials';
+import { SKY_LIGHT_GPU_TARGETS } from './render/light/ibl';
 import { QUALITY_PRESET_NAMES } from './render/quality';
 import { biomeWeights } from './world/biomes';
 import { nextFeature, nextStop } from './world/line';
@@ -131,6 +133,13 @@ describe('render budgets', () => {
       expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'hdr' ? 1 : 0);
     }
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
+  });
+
+  it('record the sky light’s targets: its GPU set on every preset with a PMREM, none on Low', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      expect(SKY_LIGHT_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].pmremSize > 0 ? SKY_LIGHT_GPU_TARGETS : 0);
+    }
+    expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

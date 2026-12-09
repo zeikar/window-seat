@@ -6,7 +6,9 @@ import {
   ShaderMaterial,
   SphereGeometry,
   type Camera,
+  type IUniform,
   type Texture,
+  type WebGLRenderer,
 } from 'three';
 import {
   BAKE_SEED,
@@ -25,6 +27,7 @@ import {
 } from '../config';
 import type { Palette } from '../palette';
 import { createRandom } from '../sim/random';
+import { atmosphereUniforms } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -32,7 +35,8 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 // The sky: a dome showing the physical atmosphere (atmosphere/: its sky-view table, graded by
 // the palette's art direction) with a limb-darkened sun disc in HDR, and large cumulus
 // billboards from the baked cloud shapes, far away and swaying very slowly. Both follow the
-// camera, so the sky stays at infinity.
+// camera, so the sky stays at infinity. The sky light (light/ibl.ts) captures it into a cube
+// ({@link Sky.capture}).
 
 const DOME_VERTEX = /* glsl */ `
 varying vec3 vDir;
@@ -222,9 +226,12 @@ export class Sky {
   private readonly ring = new Group();
   /** Time (s) into the current sway period. */
   private swayTime = 0;
+  /** Cosine of the sun disc's radius (the look's, shared): above 1 while capturing, so no disc is drawn. */
+  private readonly discCos: IUniform<number>;
 
   constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
     this.object.name = 'sky';
+    this.discCos = atmosphereUniforms(look).uSunDiscCos;
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
@@ -281,6 +288,23 @@ export class Sky {
   /** Whether the dome dithers its own output (see {@link setOutputDither}). */
   get outputDither(): boolean {
     return 'OUTPUT_DITHER' in (this.dome.material as ShaderMaterial).defines;
+  }
+
+  /**
+   * Draw the sky as an environment into the render target (a cube face) in force: from `camera`,
+   * at the sky's centre (where it follows the eye), without the sun's disc, as surfaces light by
+   * the sun themselves, and even where the tunnels hide it. The dome and clouds draw with the
+   * programs they draw the HDR scene with (a render target's: linear, not tone mapped), so a
+   * capture compiles none. Allocates nothing.
+   */
+  capture(renderer: WebGLRenderer, camera: Camera): void {
+    const visible = this.object.visible;
+    const discCos = this.discCos.value;
+    this.object.visible = true;
+    this.discCos.value = 2;
+    renderer.render(this.object, camera);
+    this.discCos.value = discCos;
+    this.object.visible = visible;
   }
 
   /**

@@ -11,6 +11,7 @@ import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/
 import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
+import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
 import { createLook, setSurfaceQuality } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
@@ -36,6 +37,9 @@ const look = createLook(ACTIVE_PALETTE);
 const atmosphere = new Atmosphere(look, { backend: (testable ? atmosphereParam(window.location.search) : null) ?? undefined });
 const textures = getBakedTextures();
 const sky = new Sky(look, textures);
+// The sky's image-based light (#54): its SH sky light and, on Medium and up, its PMREM. Made
+// once the renderer exists (below), and refreshed only when the sun or the palette moves.
+const skyLight = new SkyLight(look, sky, atmosphere);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = resolveSeed(window.location, window.history);
@@ -86,6 +90,8 @@ const engine = new Engine({
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
+    // A refresh of the sky light under way captures one face a frame, then filters.
+    skyLight.update();
     world.update(engine.ride.distance, dt);
     tunnels.update(engine.ride.distance);
   },
@@ -97,6 +103,10 @@ engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
 sky.setOutputDither(engine.renderPath === 'direct');
+// The sky light, on the path in force (its capture draws the sky), and the surfaces' defines for
+// it: the PMREM where the preset has one and the GPU draws half-float targets.
+skyLight.attach(engine.renderer, initialPreset);
+setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
@@ -137,9 +147,13 @@ const quality = new Quality({
   choice: qualityChoice,
   storage,
   apply: (preset) => {
-    // The surfaces' defines first, so Engine.setQuality compiles their new programs.
-    setSurfaceQuality(look, preset);
+    // The surfaces' defines first, so Engine.setQuality compiles their new programs; the sky
+    // light after it, on the new path (its targets made or freed, and refreshed whole), then the
+    // frame again where the loop is stopped.
+    setSurfaceQuality(look, preset, skyLight.envMap(preset));
     engine.setQuality(preset);
+    skyLight.setQuality(preset);
+    engine.redraw();
   },
   measure: (sink) => engine.measureFrames(sink),
 });
@@ -154,7 +168,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, skyLight);
 }
 
 function formatStats(stats: FrameTimeStats): string {

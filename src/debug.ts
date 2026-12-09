@@ -1,6 +1,9 @@
 import {
   BoxGeometry,
   Color,
+  DataTexture,
+  FloatType,
+  RGBAFormat,
   Frustum,
   Group,
   InstancedMesh,
@@ -37,6 +40,7 @@ import type { TunnelView } from './render/tunnelGlass';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
+import { flatSkyLightSh, SH_COEFFICIENTS, type SkyLight, type SkyLightStats } from './render/light/ibl';
 
 type Pixel = [number, number, number, number];
 
@@ -106,7 +110,8 @@ export interface DebugHandle {
    * preset's surface defines, and read back texels as linear bytes: `lit` on its sunlit side
    * and `shadow` on its shadow side (N·L about ±0.6), `specular` where the sun's mirror
    * highlight falls (the normal halfway between the sun and the eye), and a corner of the
-   * background. Then draw flat patches of carriage surfaces at known geometry, each beside what
+   * background; and `shadowFlatSky`, the shadow side again with the sky light flat (1 in every
+   * direction: the shadow tint and ambient alone, as before the sky lit surfaces, #54). Then draw flat patches of carriage surfaces at known geometry, each beside what
    * the CPU mirror (render/surface.ts, shadeSurface) shades there (`patches`).
    */
   probeSurface(): SurfaceProbe;
@@ -146,6 +151,13 @@ export interface DebugHandle {
   setSunAzimuth(deg: number): void;
   /** Fill the sky view on the GPU or (the fallback) the CPU, from now on. */
   setAtmosphereBackend(backend: AtmosphereBackend): void;
+  /**
+   * The sky's image-based light (#54; render/light/ibl.ts): where its SH comes from (`gpu`, with
+   * a PMREM, or `cpu`), the capture cube's size, the cube faces captured, PMREMs filtered, SH
+   * passes drawn and CPU projections since startup, whether a refresh is under way, and the
+   * render targets it keeps. Null without one.
+   */
+  readonly skyLight: SkyLightStats | null;
   /** The line's seed. */
   readonly seed: number;
   /** Chunks built, built now and pooled, per band. */
@@ -259,6 +271,7 @@ export interface SurfaceProbe {
   readonly shadow: Pixel;
   readonly specular: Pixel;
   readonly background: Pixel;
+  readonly shadowFlatSky: Pixel;
   readonly patches: readonly SurfacePatchProbe[];
 }
 
@@ -298,6 +311,7 @@ export function installDebugHandle(
   quality?: { readonly choice: QualityChoice },
   autoQuality?: () => AutoQualityStatus & { on: boolean },
   atmosphere?: Atmosphere,
+  skyLight?: SkyLight,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   // Frozen, with getters, so tests read live values but cannot change anything.
@@ -401,6 +415,9 @@ export function installDebugHandle(
     setAtmosphereBackend(backend: AtmosphereBackend) {
       if (!atmosphere) throw new Error('no atmosphere');
       atmosphere.useBackend(backend);
+    },
+    get skyLight() {
+      return skyLight?.stats ?? null;
     },
     seed: world.seed,
     get world() {
@@ -679,11 +696,26 @@ function probeSurface(engine: Engine, look: Look, textures: BakedTextures): Surf
     return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   };
   const sphereTexels = { lit: read(at(1)), shadow: read(at(-1)), specular: read(highlight), background: read([0, 0]) };
+  // The same with the sky light flat: this material's own SH uniforms, 1 in every direction.
+  const flat = flatSkyLightSh();
+  const flatMap = new DataTexture(new Float32Array(SH_COEFFICIENTS * 4), SH_COEFFICIENTS, 1, RGBAFormat, FloatType);
+  for (let k = 0; k < SH_COEFFICIENTS; k++) flatMap.image.data!.set(flat.subarray(k * 3, k * 3 + 3), k * 4);
+  flatMap.needsUpdate = true;
+  const flatMaterial = createSurfaceMaterial(look, 'plastic');
+  flatMaterial.uniforms.uSkySh = { value: Array.from({ length: SH_COEFFICIENTS }, (_, k) => new Vector3().fromArray(flat, k * 3)) };
+  flatMaterial.uniforms.uSkyShMap = { value: flatMap };
+  const litMaterial = sphere.material;
+  sphere.material = flatMaterial;
+  renderer.render(scene, camera);
+  const shadowFlatSky = read(at(-1));
+  sphere.material = litMaterial;
+  flatMaterial.dispose();
+  flatMap.dispose();
   renderer.setRenderTarget(previous);
 
   target.dispose();
   disposeScene(scene);
-  return { ...sphereTexels, patches: probePatches(engine, look) };
+  return { ...sphereTexels, shadowFlatSky, patches: probePatches(engine, look) };
 }
 
 function disposeScene(scene: Scene): void {
