@@ -10,11 +10,13 @@ import {
   SEA_WALL_GAP_MARGIN_M,
   SEA_WALL_HEIGHT_M,
   SHORE_NEAR_M,
+  VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { BIOME_MAX_RATE, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
 import { coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt } from './coast';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
+import { nextFeature } from './line';
 import { generateRivers } from './river';
 
 const SEEDS = [1, 7, 2024, 31337, 0xdeadbeef];
@@ -244,5 +246,29 @@ describe('the coast', () => {
     const mid = (core.start + core.end) / 2;
     expect(landReach(7, mid)).toBeCloseTo(SHORE_NEAR_M - WALL_INLAND_M - COAST_LAND_MARGIN_M, 9);
     expect(landReach(7, stretch.start - 400)).toBe(Infinity);
+  });
+
+  it('keeps the beach, the sea and the sea wall clear of every station platform and its yard', () => {
+    // Stations stand in the core of a village stretch (world/line.ts), where the coast's weight
+    // is 0: no shoreline, so no beach, sea or sea wall, anywhere along a station's extent and
+    // the clearance its yard keeps.
+    let stations = 0;
+    for (const seed of SEEDS) {
+      let after = 0;
+      for (let n = 0; n < 40; n++) {
+        const station = nextFeature(seed, 'station', after);
+        if (!station) break;
+        after = station.end;
+        stations++;
+        for (let d = station.start - VILLAGE_FEATURE_CLEARANCE_M; d <= station.end + VILLAGE_FEATURE_CLEARANCE_M; d += 1) {
+          expect(shoreLateral(seed, d), `seed ${seed} station ${station.id} at ${d}`).toBeNull();
+        }
+        const index = Math.floor((station.start + station.end) / 2 / CHUNK_LENGTH);
+        const chunk = generateChunk(seed, index);
+        expect(chunk.near.stations.length).toBeGreaterThan(0);
+        expect(footprints(chunk).filter((f) => f.source === 'middle.shore')).toEqual([]);
+      }
+    }
+    expect(stations).toBeGreaterThan(100);
   });
 });
