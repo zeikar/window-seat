@@ -2,7 +2,8 @@
 //
 // #46 records the pre-epic baseline here, before any rendering change of the look overhaul
 // (#44): main at 455947c, which renders exactly as the Phase 2 sign-off (8f513e6). #48 turns it
-// into the per-preset budget checks; #71 signs the presets off against it.
+// into the per-preset budget checks (RENDER_BUDGETS, checked by e2e/screens.spec.ts at Low and
+// e2e/presets.spec.ts at Medium, High and Ultra); #71 signs the presets off against it.
 //
 // How it was measured (to repeat it, measure the same way):
 // - The e2e build (`npm run build:e2e`), served by `vite preview`, in Playwright's Chromium
@@ -19,6 +20,8 @@
 // - Counts: renderer.info after a frame (the debug handle's `renderInfo`; on main, a
 //   measurement-only getter): draw calls and triangles over the whole frame, and the live
 //   programs, textures and geometries.
+
+import { QUALITY_PRESET_NAMES, type QualityPreset } from '../src/render/quality';
 
 /** The seed of every reference view. */
 export const REFERENCE_SEED = 7;
@@ -158,3 +161,109 @@ export const LOW_PATH_CANDIDATES: Readonly<Record<'direct' | 'hdr', Measurement>
     },
   },
 };
+
+/**
+ * The counts a preset is held to at a reference view, over one whole frame (the debug handle's
+ * `renderInfo`): draw calls and triangles over every pass, the live programs and textures, and
+ * the render targets the frame draws into.
+ */
+export interface RenderBudget {
+  readonly calls: number;
+  readonly triangles: number;
+  readonly programs: number;
+  readonly textures: number;
+  readonly renderTargets: number;
+}
+
+/** The counts {@link RenderBudget} limits, as measured. */
+export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
+
+/**
+ * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.6×; Medium and Ultra from
+ * here until #71 measures them); the other factors are this plan's starting room for the look:
+ * shadow passes redraw their casters, grass and denser foliage add triangles, and the baked maps
+ * (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render targets: none on
+ * Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's table: the HDR
+ * target, the shadow map per cascade, GTAO, bloom, shafts and the planar reflection. A child
+ * that needs more (a bloom mip chain, say) raises its preset's entry in its own pull request,
+ * with the measured counts.
+ */
+export const BUDGET_FACTORS: Readonly<
+  Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
+> = {
+  low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
+  medium: { calls: 1.4, triangles: 1.5, programs: 1.6, textures: 2, renderTargets: 5 },
+  high: { calls: 1.6, triangles: 2, programs: 1.8, textures: 2.5, renderTargets: 7 },
+  ultra: { calls: 1.75, triangles: 2.5, programs: 2, textures: 3, renderTargets: 7 },
+};
+
+/** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
+function budgetAt(preset: QualityPreset, view: ReferenceViewName): RenderBudget {
+  const f = BUDGET_FACTORS[preset];
+  const base = PRE_EPIC_BASELINE.counts[view];
+  return {
+    calls: Math.floor(base.calls * f.calls),
+    triangles: Math.floor(base.triangles * f.triangles),
+    programs: Math.floor(base.programs * f.programs),
+    textures: Math.floor(base.textures * f.textures),
+    renderTargets: f.renderTargets,
+  };
+}
+
+/** Every preset's render budget at every reference view (CI checks them at 640×360). */
+export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<ReferenceViewName, RenderBudget>>>> = Object.fromEntries(
+  QUALITY_PRESET_NAMES.map((preset) => [
+    preset,
+    Object.fromEntries((Object.keys(REFERENCE_VIEWS) as ReferenceViewName[]).map((view) => [view, budgetAt(preset, view)])),
+  ]),
+) as Record<QualityPreset, Record<ReferenceViewName, RenderBudget>>;
+
+/**
+ * How many render targets each preset's frame draws into now (the smoke tests expect exactly
+ * this): none on Low's direct path, the HDR scene target on the others. A pass that adds a
+ * target updates it (and stays within {@link BUDGET_FACTORS}' render targets).
+ */
+export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
+  low: 0,
+  medium: 1,
+  high: 1,
+  ultra: 1,
+};
+
+/** The counts over their budget, one line each (empty when every count is within it). */
+export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): string[] {
+  return (Object.keys(budget) as (keyof RenderBudget)[])
+    .filter((key) => measured[key] > budget[key])
+    .map((key) => `${key}: ${measured[key]} > budget ${budget[key]}`);
+}
+
+/**
+ * Low's frame-time budget (PLAN §6): its p90 at most this times the pre-epic baseline's p90 at
+ * the same view, at 1280×720. Shared runners are too noisy to gate on (PR #41's medians), so
+ * CI's dispatched timing job only reports it (e2e/frame-times.trend.ts).
+ */
+export const LOW_P90_BUDGET_FACTOR = 1.25;
+
+/** The p-th percentile (0–100) of samples, interpolated linearly between the nearest ranks. */
+export function percentile(samples: readonly number[], p: number): number {
+  if (samples.length === 0) return Number.NaN;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const rank = (Math.min(Math.max(p, 0), 100) / 100) * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  const a = sorted[lo] ?? Number.NaN;
+  const b = sorted[hi] ?? Number.NaN;
+  return a + (b - a) * (rank - lo);
+}
+
+/** Frame-time samples (ms) as {@link FrameTimes}, rounded to 0.1 ms. */
+export function frameTimes(samples: readonly number[]): FrameTimes {
+  const round = (v: number): number => Math.round(v * 10) / 10;
+  return {
+    p10: round(percentile(samples, 10)),
+    p50: round(percentile(samples, 50)),
+    p90: round(percentile(samples, 90)),
+    samples: samples.length,
+  };
+}

@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUDGET_FACTORS,
+  budgetOverruns,
+  EXPECTED_RENDER_TARGETS,
+  frameTimes,
   LOW_PATH_CANDIDATES,
+  LOW_P90_BUDGET_FACTOR,
+  percentile,
   PRE_EPIC_BASELINE,
+  RENDER_BUDGETS,
   REFERENCE_SEED,
   REFERENCE_VIEWS,
   referenceQuery,
   type ReferenceViewName,
 } from '../e2e/budgets';
 import { QUALITY_PRESETS } from './config';
+import { QUALITY_PRESET_NAMES } from './render/quality';
 import { biomeWeights } from './world/biomes';
 import { nextFeature, nextStop } from './world/line';
 
@@ -80,5 +88,70 @@ describe('pre-epic baseline', () => {
       );
     const withinBudget = cost('p50') <= 1.08 && cost('p90') <= 1.08;
     expect(QUALITY_PRESETS.low.renderPath).toBe(withinBudget ? 'hdr' : 'direct');
+  });
+});
+
+describe('render budgets', () => {
+  it('give every preset a budget at every reference view', () => {
+    expect(Object.keys(RENDER_BUDGETS)).toEqual([...QUALITY_PRESET_NAMES]);
+    for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
+  });
+
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.6×', () => {
+    for (const name of NAMES) {
+      const base = PRE_EPIC_BASELINE.counts[name].calls;
+      expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.6);
+    }
+    expect(BUDGET_FACTORS.low.calls).toBe(1.15);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.6);
+  });
+
+  it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
+    for (const name of NAMES) {
+      const base = PRE_EPIC_BASELINE.counts[name];
+      for (const preset of QUALITY_PRESET_NAMES) {
+        const budget = RENDER_BUDGETS[preset][name];
+        expect(budgetOverruns({ ...base, renderTargets: 0 }, budget), `${preset} at ${name}`).toEqual([]);
+        expect(budget.renderTargets, preset).toBeGreaterThanOrEqual(EXPECTED_RENDER_TARGETS[preset]);
+      }
+      for (let i = 1; i < QUALITY_PRESET_NAMES.length; i++) {
+        const lower = RENDER_BUDGETS[QUALITY_PRESET_NAMES[i - 1]!][name];
+        const higher = RENDER_BUDGETS[QUALITY_PRESET_NAMES[i]!][name];
+        for (const key of Object.keys(lower) as (keyof typeof lower)[]) expect(higher[key], `${name} ${key}`).toBeGreaterThanOrEqual(lower[key]);
+      }
+    }
+  });
+
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'hdr' ? 1 : 0);
+    }
+    expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
+  });
+
+  it('report each count over its budget, and nothing when every count is within it', () => {
+    const budget = RENDER_BUDGETS.low.paddies;
+    expect(budgetOverruns(budget, budget)).toEqual([]);
+    expect(budgetOverruns({ ...budget, calls: budget.calls + 1, renderTargets: 1 }, budget)).toEqual([
+      `calls: ${budget.calls + 1} > budget ${budget.calls}`,
+      `renderTargets: 1 > budget 0`,
+    ]);
+  });
+});
+
+describe('frame-time percentiles', () => {
+  it('interpolate between the nearest ranks', () => {
+    const samples = [5, 1, 4, 2, 3, 6, 7, 8, 9, 10];
+    expect(percentile(samples, 0)).toBe(1);
+    expect(percentile(samples, 100)).toBe(10);
+    expect(percentile(samples, 50)).toBe(5.5);
+    expect(percentile(samples, 90)).toBeCloseTo(9.1, 10);
+    expect(percentile([], 50)).toBeNaN();
+    expect(frameTimes(samples)).toEqual({ p10: 1.9, p50: 5.5, p90: 9.1, samples: 10 });
+  });
+
+  it('hold Low’s p90 to 125% of the pre-epic p90 (PLAN §6)', () => {
+    expect(LOW_P90_BUDGET_FACTOR).toBe(1.25);
   });
 });
