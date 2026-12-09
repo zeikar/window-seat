@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CARRIAGE_FLOOR_HEIGHT,
+  CHUNK_LENGTH,
+  GAUGE_UNDERFRAME_HALF_WIDTH,
+  PLATFORM_BACK_LATERAL_M,
+  PLATFORM_EDGE_LATERAL_M,
+  PLATFORM_HEIGHT_M,
+  STATION_BOARD_OFFSET_M,
+  STATION_BOARD_WIDTH_M,
+  STATION_PILLARS,
+  STATION_PROP_MARGIN_M,
+} from '../config';
+import { footprints, gaugeIntrusion } from './gauge';
+import { generateChunk, type ChunkDescription } from './generate';
+import { nextStop, type StationFeature } from './line';
+import { stationName } from './stationNames';
+import {
+  boardOffsets,
+  generateStations,
+  MAX_STATION_PROPS,
+  roofSpan,
+  STATION_PROP_KINDS,
+  type StationProp,
+  type StationPropKind,
+} from './stations';
+
+const SEEDS = Array.from({ length: 40 }, (_, i) => (i * 2654435761 + 7) >>> 0);
+const EPS = 1e-6;
+
+/** The first `count` stations of a seed's line. */
+function stations(seed: number, count: number): StationFeature[] {
+  const out: StationFeature[] = [];
+  let after = -1;
+  while (out.length < count) {
+    const f = nextStop(seed, after);
+    out.push(f);
+    after = f.stop;
+  }
+  return out;
+}
+
+/** Every chunk a station overlaps. */
+function chunksOf(seed: number, f: StationFeature): ChunkDescription[] {
+  const out: ChunkDescription[] = [];
+  for (let i = Math.floor(f.start / CHUNK_LENGTH); i * CHUNK_LENGTH < f.end; i++) out.push(generateChunk(seed, i));
+  return out;
+}
+
+/** A station's props in each of its chunks, with the chunk. */
+function propsOf(seed: number, f: StationFeature): { chunk: ChunkDescription; props: StationProp[] }[] {
+  return chunksOf(seed, f).map((chunk) => ({ chunk, props: chunk.near.stations.filter((p) => p.station === f.id) }));
+}
+
+describe('station props', () => {
+  it('are the same for a chunk whatever was generated before, and come only with stations', () => {
+    for (const seed of SEEDS.slice(0, 5)) {
+      const f = stations(seed, 3)[2] as StationFeature;
+      const index = Math.floor(f.stop / CHUNK_LENGTH);
+      const first = generateChunk(seed, index).near.stations;
+      generateChunk(seed, index + 50);
+      generateChunk(seed, -index);
+      expect(generateChunk(seed, index).near.stations).toEqual(first);
+      expect(generateStations(seed, index * CHUNK_LENGTH, CHUNK_LENGTH)).toEqual(first);
+      expect(first.length).toBeGreaterThan(0);
+    }
+    // Far from any station, a chunk has none.
+    const seed = SEEDS[0] as number;
+    const [a, b] = stations(seed, 2) as [StationFeature, StationFeature];
+    const between = Math.floor((a.end + b.start) / 2 / CHUNK_LENGTH);
+    expect(generateChunk(seed, between).near.stations).toEqual([]);
+  });
+
+  it('stand inside their platform, the platform on the window side below the carriage floor', () => {
+    let checked = 0;
+    for (const seed of SEEDS) {
+      for (const f of stations(seed, 4)) {
+        for (const { chunk, props } of propsOf(seed, f)) {
+          for (const p of props) {
+            const where = `${p.kind} of station ${f.id}, seed ${seed}, chunk ${chunk.index}`;
+            // Along the line: inside the platform's ends.
+            expect(p.x0, where).toBeGreaterThanOrEqual(f.start - chunk.start - EPS);
+            expect(p.x1, where).toBeLessThanOrEqual(f.end - chunk.start + EPS);
+            expect(p.x1, where).toBeGreaterThan(p.x0);
+            // Across the line: between its edge and its back.
+            expect(p.lateral0, where).toBeGreaterThanOrEqual(PLATFORM_EDGE_LATERAL_M - EPS);
+            expect(p.lateral1, where).toBeLessThanOrEqual(PLATFORM_BACK_LATERAL_M + EPS);
+            // Everything but the platform stands on it.
+            if (p.kind === 'platform') expect(p.top).toBe(PLATFORM_HEIGHT_M);
+            else expect(p.bottom, where).toBeGreaterThanOrEqual(PLATFORM_HEIGHT_M - EPS);
+            // Platform, roof and railing are clipped to the chunk; single objects are owned by it.
+            if (p.kind === 'platform' || p.kind === 'roof' || p.kind === 'railing') {
+              expect(p.x0, where).toBeGreaterThanOrEqual(0);
+              expect(p.x1, where).toBeLessThanOrEqual(chunk.length);
+            } else {
+              const middle = (p.x0 + p.x1) / 2;
+              expect(middle >= 0 && middle < chunk.length, where).toBe(true);
+            }
+            expect(p.stopX).toBeCloseTo(f.stop - chunk.start, 9);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(PLATFORM_HEIGHT_M).toBeLessThan(CARRIAGE_FLOOR_HEIGHT);
+    expect(PLATFORM_EDGE_LATERAL_M).toBeGreaterThan(GAUGE_UNDERFRAME_HALF_WIDTH);
+  });
+
+  it('builds each platform, roof and railing once along their length, and each single object once', () => {
+    for (const seed of SEEDS.slice(0, 20)) {
+      for (const f of stations(seed, 3)) {
+        const all = propsOf(seed, f).flatMap(({ props }) => props);
+        const length = (kind: StationPropKind) => all.filter((p) => p.kind === kind).reduce((sum, p) => sum + p.x1 - p.x0, 0);
+        const count = (kind: StationPropKind) => all.filter((p) => p.kind === kind).length;
+        expect(length('platform')).toBeCloseTo(f.end - f.start, 6);
+        expect(length('railing')).toBeCloseTo(f.end - f.start, 6);
+        const roof = roofSpan();
+        expect(length('roof')).toBeCloseTo(roof.to - roof.from, 6);
+        expect(count('pillar')).toBe(STATION_PILLARS);
+        expect(count('bench')).toBe(1);
+        expect(count('vending')).toBe(1);
+        const offsets = boardOffsets((f.end - f.start) / 2);
+        expect(count('board')).toBe(offsets.length);
+        // The main board stands at the stop point, and more along the platform.
+        expect(offsets).toContain(STATION_BOARD_OFFSET_M);
+        expect(offsets.length).toBeGreaterThanOrEqual(3);
+        for (const o of offsets) expect(Math.abs(o) + STATION_BOARD_WIDTH_M / 2).toBeLessThanOrEqual((f.end - f.start) / 2 - STATION_PROP_MARGIN_M);
+      }
+    }
+  });
+
+  it('writes each board with its station name, and its neighbours either side', () => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      for (const f of stations(seed, 3)) {
+        const boards = propsOf(seed, f).flatMap(({ props }) => props.filter((p) => p.kind === 'board'));
+        expect(boards.length).toBeGreaterThan(0);
+        for (const b of boards) {
+          if (b.kind !== 'board') continue;
+          expect(b.name).toEqual(stationName(seed, f.segment));
+          expect(b.previous).toEqual(stationName(seed, f.segment - 1));
+          expect(b.next).toEqual(stationName(seed, f.segment + 1));
+          expect(b.segment).toBe(f.segment);
+        }
+      }
+    }
+  });
+
+  it('fit the layer pools: at most MAX_STATION_PROPS of each kind in a chunk', () => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      for (const f of stations(seed, 3)) {
+        for (const chunk of chunksOf(seed, f)) {
+          for (const kind of STATION_PROP_KINDS) {
+            expect(chunk.near.stations.filter((p) => p.kind === kind).length).toBeLessThanOrEqual(MAX_STATION_PROPS[kind]);
+          }
+        }
+      }
+    }
+  });
+
+  it('keep every footprint out of the structure gauge, over many seeds and stations', () => {
+    let checked = 0;
+    const problems: string[] = [];
+    for (const seed of SEEDS) {
+      for (const f of stations(seed, 5)) {
+        for (const chunk of chunksOf(seed, f)) {
+          for (const box of footprints(chunk)) {
+            if (box.source !== 'near.stations') continue;
+            const part = gaugeIntrusion(box, chunk.start);
+            if (part) problems.push(`${box.kind} of station ${f.id}, seed ${seed}: enters the ${part.name}`);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(checked).toBeGreaterThan(2000);
+    // Every kind of prop has a footprint.
+    const kinds = new Set<string>();
+    for (const chunk of chunksOf(7, stations(7, 1)[0] as StationFeature)) for (const box of footprints(chunk)) kinds.add(box.kind);
+    for (const kind of STATION_PROP_KINDS) expect(kinds).toContain(`station-${kind}`);
+  });
+});

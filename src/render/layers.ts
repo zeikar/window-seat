@@ -6,6 +6,7 @@ import { forestLayer } from './forests';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
 import { riverFarLayer, riverLayer } from './riverLayer';
+import { STATIONS_LAYER } from './stations';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -48,6 +49,7 @@ import { riverFarLayer, riverLayer } from './riverLayer';
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
   crossingSignals,
+  STATIONS_LAYER,
   bridgeLayer,
 ];
 

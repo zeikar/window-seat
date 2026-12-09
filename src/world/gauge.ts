@@ -16,6 +16,7 @@ import { treeFootprints } from './forests';
 import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
 import { bridgeFootprints, riverFootprints } from './river';
+import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
 
@@ -161,6 +162,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   bridgeFootprints,
   riverFootprints,
   shoreFootprints,
+  stationFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

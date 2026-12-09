@@ -32,6 +32,7 @@ import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
+import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
 
@@ -170,6 +171,8 @@ export interface ChunkDescription {
     embankment: EmbankmentSample[];
     /** Level crossings whose road overlaps the chunk (world/crossings.ts). */
     crossings: CrossingLayout[];
+    /** Station platforms and what stands on them (world/stations.ts). */
+    stations: StationProp[];
     /** The parts of every bridge in the chunk (world/river.ts): girders, walkways, railings, piers, abutments. */
     bridgeParts: BridgePart[];
   };
@@ -468,6 +471,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length, lineFeatures),
       crossings: crossingLayouts(features, length),
+      stations: stationProps(s, features, length),
       bridgeParts: generateBridgeParts(s, start, end, lineFeatures),
     },
     middle: {
