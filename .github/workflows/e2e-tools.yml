@@ -9,6 +9,9 @@ name: E2E tools
 #   job summary (e2e/frame-times.trend.ts). Never gating: shared runners are too noisy.
 #
 # Dispatch it on a branch: `gh workflow run e2e-tools.yml --ref <branch> -f baselines=true`.
+# Or over REST: `gh api -X POST repos/{owner}/{repo}/actions/workflows/e2e-tools.yml/dispatches
+#   -f ref=<branch> -f 'inputs[baselines]=true'`. A new workflow file is only dispatchable once a
+#   push to the default branch has changed it (that push registers it on Actions).
 
 on:
   workflow_dispatch:
