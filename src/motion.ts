@@ -36,6 +36,28 @@ export function motionPrefs(reduced: boolean): MotionPrefs {
 }
 
 /** Whether the media query reports reduced motion; false where `matchMedia` is missing. */
-export function prefersReducedMotion(win: { matchMedia?: (query: string) => { matches: boolean } }): boolean {
+export function prefersReducedMotion(win: MediaQueryWindow): boolean {
   return typeof win.matchMedia === 'function' && win.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+/** The parts of `window` {@link watchReducedMotion} uses. */
+export interface MediaQueryWindow {
+  matchMedia?: (query: string) => {
+    readonly matches: boolean;
+    addEventListener?(type: 'change', listener: () => void): void;
+    removeEventListener?(type: 'change', listener: () => void): void;
+  };
+}
+
+/**
+ * Calls `onChange` with the new value whenever the reduced-motion preference changes (the user
+ * flips the system setting mid-ride). Returns a function that stops watching. Does nothing
+ * where `matchMedia` is missing.
+ */
+export function watchReducedMotion(win: MediaQueryWindow, onChange: (reduced: boolean) => void): () => void {
+  if (typeof win.matchMedia !== 'function') return () => {};
+  const query = win.matchMedia(REDUCED_MOTION_QUERY);
+  const listener = (): void => onChange(query.matches);
+  query.addEventListener?.('change', listener);
+  return () => query.removeEventListener?.('change', listener);
 }

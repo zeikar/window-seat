@@ -160,6 +160,15 @@ export class Engine {
     return this.swayAmount;
   }
 
+  /**
+   * Show a change made outside the loop (the sway amount, the world) now: while the loop is
+   * stopped (paused or hidden) draw one frame without advancing time; a running loop draws
+   * it on its next frame anyway.
+   */
+  redraw(): void {
+    if (this.started && this.rafId === 0) this.draw(0);
+  }
+
   /** Frames drawn since construction. */
   get frames(): number {
     return this.frameCount;

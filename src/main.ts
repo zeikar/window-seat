@@ -1,6 +1,6 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
 import { installDebugHandle } from './debug';
-import { motionPrefs, prefersReducedMotion } from './motion';
+import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE } from './palette';
 import { getBakedTextures } from './render/bake';
 import { Carriage } from './render/Carriage';
@@ -30,8 +30,10 @@ const seed = resolveSeed(window.location, window.history);
 // engine frozen (dt = 0 for everything), so every frame is the same.
 const frozen = import.meta.env.MODE === 'e2e' || import.meta.env.DEV ? freezeDistance(window.location.search) : null;
 
-// Under reduced motion: a slower start, no sway and fewer near poles.
-const motion = motionPrefs(prefersReducedMotion(window));
+// Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
+// follow the preference live; the start speed applies only at the start, as the speed is the
+// rider's from then on.
+let motion = motionPrefs(prefersReducedMotion(window));
 
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
@@ -53,6 +55,13 @@ engine.scene.add(sky.object, carriage.object);
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 world.prime(engine.ride.distance);
 engine.start();
+
+watchReducedMotion(window, (reduced) => {
+  motion = motionPrefs(reduced);
+  engine.setSway(motion.sway);
+  world.setPoleDensity(motion.nearDensity);
+  engine.redraw();
+});
 
 const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
 
 // The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
 // Speeds are in m/s on the debug handle; the label shows km/h.
@@ -18,8 +19,53 @@ const ride = (page: Page) =>
   });
 
 const started = async (page: Page): Promise<void> => {
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(3);
-  await expect.poll(async () => (await ride(page)).distance).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(0);
+};
+
+/** The carriage's motion now: body roll, heave and rail-joint nod, and the largest strap swing. */
+const pose = (page: Page) =>
+  page.evaluate(() => {
+    const h = window.__windowSeat!;
+    return { roll: h.roll, heave: h.heave, nod: h.nod, strapSwing: h.strapSwing };
+  });
+
+const swayMagnitude = async (page: Page): Promise<number> => {
+  const p = await pose(page);
+  return Math.abs(p.roll) + Math.abs(p.heave) + Math.abs(p.nod) + Math.abs(p.strapSwing);
+};
+
+/** Near utility poles in front of the eye, and how many of them are on the canvas. */
+const nearPoles = (page: Page) =>
+  page.evaluate(() => {
+    const poles = window.__windowSeat!.nearPoles(2);
+    return { built: poles.length, onCanvas: poles.filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1).length };
+  });
+
+/**
+ * Near poles seen on the canvas along the next `metres` of line, sampled every `step` metres
+ * (each pole is on the canvas for a couple of samples): moves the train on by `metres`.
+ */
+const polesSeenAlong = (page: Page, metres = 400, step = 10) =>
+  page.evaluate(
+    ([metres, step]) => {
+      const h = window.__windowSeat!;
+      let seen = 0;
+      for (let ridden = 0; ridden < metres; ridden += step) {
+        h.fastForward(step, step);
+        seen += h.nearPoles(2).filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1).length;
+      }
+      return seen;
+    },
+    [metres, step] as const,
+  );
+
+const frames = (page: Page) => page.evaluate(() => window.__windowSeat!.frames);
+
+/** Wait until `n` more frames have been drawn. */
+const moreFrames = async (page: Page, n = 2): Promise<void> => {
+  const from = await frames(page);
+  await expect.poll(() => frames(page), RENDER_WAIT).toBeGreaterThanOrEqual(from + n);
 };
 
 test('Space toggles pause: the distance freezes, then advances again', async ({ page }) => {
@@ -371,13 +417,17 @@ test.describe('reduced motion', () => {
     await started(page);
     const state = await page.evaluate(() => {
       const h = window.__windowSeat!;
-      return { targetSpeed: h.targetSpeed, motion: h.motion };
+      return { targetSpeed: h.targetSpeed, motion: h.motion, sway: h.sway };
     });
     expect(state.targetSpeed).toBeLessThan(60 * KMH);
     expect(state.motion.reduced).toBe(true);
     expect(state.motion.sway).toBe(0);
+    expect(state.sway).toBe(0);
     expect(state.motion.nearDensity).toBeLessThan(1);
     await expect(page.locator('#speed-value')).toHaveText(`${Math.round(state.targetSpeed * 3.6)} km/h`);
+    // Sway amplitude 0: the body, the knock's nod and the straps all hold still while riding.
+    await moreFrames(page, 3);
+    expect(await swayMagnitude(page)).toBe(0);
 
     await page.keyboard.press('ArrowUp');
     expect((await ride(page)).targetSpeed).toBeGreaterThan(state.targetSpeed);
@@ -396,6 +446,71 @@ test.describe('reduced motion', () => {
     });
     expect(state.targetSpeed).toBeCloseTo(60 * KMH, 6);
     expect(state.motion).toEqual({ reduced: false, sway: 1, nearDensity: 1 });
+    await expect.poll(() => swayMagnitude(page), RENDER_WAIT).toBeGreaterThan(0);
+  });
+
+  test('the same view has fewer near poles under reduced motion', async ({ page }) => {
+    // Frozen at one place on one line, so both loads see exactly the same stretch.
+    const url = './?seed=7&freeze=1000';
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(url);
+    await started(page);
+    const full = { built: (await nearPoles(page)).built, seen: await polesSeenAlong(page) };
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(url);
+    await started(page);
+    const reduced = { built: (await nearPoles(page)).built, seen: await polesSeenAlong(page) };
+    const detail = JSON.stringify({ full, reduced });
+    // About half as many: thinned by the pole's index along the line, not at random.
+    expect(reduced.seen, detail).toBeLessThan(full.seen * 0.75);
+    expect(reduced.seen, detail).toBeGreaterThan(0);
+    expect(reduced.built, detail).toBeLessThan(full.built);
+  });
+
+  test('turning the preference on mid-ride stops the sway and thins the poles, and off brings them back', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    const url = './?seed=7&freeze=1000';
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(url);
+    await started(page);
+    const full = await nearPoles(page);
+    const motion = () => page.evaluate(() => window.__windowSeat!.motion);
+    expect(await swayMagnitude(page)).toBeGreaterThan(0);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(motion, RENDER_WAIT).toEqual({ reduced: true, sway: 0, nearDensity: 0.5 });
+    await moreFrames(page);
+    expect(await swayMagnitude(page)).toBe(0);
+    // The near chunks already built are rebuilt with fewer poles.
+    const thinned = await nearPoles(page);
+    expect(thinned.built, JSON.stringify({ full, thinned })).toBeLessThan(full.built);
+    // The speed is the rider's once riding: a live change leaves it alone.
+    expect((await ride(page)).targetSpeed).toBeCloseTo(60 * KMH, 6);
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(motion, RENDER_WAIT).toEqual({ reduced: false, sway: 1, nearDensity: 1 });
+    await moreFrames(page);
+    expect(await swayMagnitude(page)).toBeGreaterThan(0);
+    expect(await nearPoles(page)).toEqual(full);
+    expect(errors).toEqual([]);
+  });
+
+  test('a preference change while paused shows at once', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('./?seed=7');
+    await started(page);
+    await page.keyboard.press('Space');
+    expect((await ride(page)).paused).toBe(true);
+    const full = await nearPoles(page);
+    expect(await swayMagnitude(page)).toBeGreaterThan(0);
+    const before = await frames(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(() => frames(page), RENDER_WAIT).toBe(before + 1);
+    expect(await swayMagnitude(page)).toBe(0);
+    expect((await nearPoles(page)).built).toBeLessThan(full.built);
+    expect((await ride(page)).paused).toBe(true);
   });
 });
 

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE_SPEED, SPEED_MAX, SPEED_MIN } from './config';
-import { FULL_MOTION, REDUCED_MOTION, REDUCED_MOTION_QUERY, motionPrefs, prefersReducedMotion } from './motion';
+import {
+  FULL_MOTION,
+  REDUCED_MOTION,
+  REDUCED_MOTION_QUERY,
+  motionPrefs,
+  prefersReducedMotion,
+  watchReducedMotion,
+} from './motion';
 
 describe('motion preferences', () => {
   it('starts at cruise speed with sway and every near pole by default', () => {
@@ -33,5 +40,50 @@ describe('motion preferences', () => {
     expect(prefersReducedMotion(win(false))).toBe(false);
     expect(prefersReducedMotion({})).toBe(false);
     expect(queries).toEqual([REDUCED_MOTION_QUERY, REDUCED_MOTION_QUERY]);
+  });
+});
+
+describe('watchReducedMotion', () => {
+  function fakeWindow() {
+    const listeners = new Set<() => void>();
+    const query = {
+      matches: false,
+      addEventListener: (_type: 'change', l: () => void) => listeners.add(l),
+      removeEventListener: (_type: 'change', l: () => void) => listeners.delete(l),
+    };
+    const queries: string[] = [];
+    const win = {
+      matchMedia: (q: string) => {
+        queries.push(q);
+        return query;
+      },
+    };
+    const flip = (matches: boolean) => {
+      query.matches = matches;
+      listeners.forEach((l) => l());
+    };
+    return { win, listeners, flip, queries };
+  }
+
+  it('reports each change of the preference until stopped', () => {
+    const { win, listeners, flip, queries } = fakeWindow();
+    const seen: boolean[] = [];
+    const stop = watchReducedMotion(win, (reduced) => seen.push(reduced));
+    expect(queries).toEqual([REDUCED_MOTION_QUERY]);
+    expect(seen).toEqual([]);
+    flip(true);
+    flip(false);
+    expect(seen).toEqual([true, false]);
+    stop();
+    expect(listeners.size).toBe(0);
+    flip(true);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('does nothing without matchMedia', () => {
+    const stop = watchReducedMotion({}, () => {
+      throw new Error('called');
+    });
+    expect(() => stop()).not.toThrow();
   });
 });
