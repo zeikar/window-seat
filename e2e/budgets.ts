@@ -244,7 +244,6 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * interior: Medium 26, 28, 28, 26, 26 and 26; High and Ultra 28, 30, 30, 28, 28 and 28. So
  * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
  * there), still below High's 2.5×, which holds High's 28 (30).
- *
  * Bloom (#58, Medium and up) and the sun shafts (#58, High and up) draw no scene either: bloom
  * adds {@link bloomAdds} (its levels' downsamples and upsamples, two programs, a target and
  * texture per level) and the shafts {@link SHAFTS_ADDS} (their mask and blur), at every view the
@@ -267,6 +266,22 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * Ultra's 3× holds (36, at its floor). Render targets: one per level and two for the shafts,
  * as above.
  *
+ * The sky's image-based light (#54; src/render/light/ibl.ts) adds {@link SKY_LIGHT_ADDS} on
+ * Medium, High and Ultra, over the maps, the cloud layers and the post, at every view: 6 programs
+ * (three's PMREMGenerator's three: the cube's copy, the GGX filter and the rough mips'
+ * integration; the SH pass; and a second variant of the sky dome and of the clouds, which it
+ * captures without the scene's lights, as three keys every program by the light count), kept
+ * compiled so a sun or palette change compiles nothing, and 4 textures (its capture cube, the
+ * PMREM, the generator's copy of the cube and the SH). Counted at 640×360 (b19ffe5 merged;
+ * paddies, village, station, coast, portal, interior): programs 51 on Medium (from 45) and 53 on
+ * High and Ultra (from 47); textures Medium 34, 36, 36, 34, 34 and 34, High 39, 41, 41, 39, 39
+ * and 39, Ultra 40, 42, 42, 40, 40 and 40; calls and the frame's targets unchanged. So programs:
+ * Medium 1.8× → 2.04× (51), High 1.88× → 2.12× and Ultra 2× → 2.12× (53), each at its floor.
+ * Textures, for the interior (the fewest baseline textures, 12): Medium 2.5× → 2.84× (34), High
+ * 2.92× → 3.25× (39) and Ultra 3× → 3.34× (40), each at its floor. Its own render targets are
+ * not a frame's (see SKY_LIGHT_RENDER_TARGETS). Low is unchanged: no cube, its SH projected on
+ * the CPU.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
@@ -283,9 +298,9 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.45, triangles: 2.3, programs: 1.8, textures: 2.5, renderTargets: 9 },
-  high: { calls: 1.88, triangles: 3.55, programs: 1.88, textures: 2.92, renderTargets: 13 },
-  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 14 },
+  medium: { calls: 1.45, triangles: 2.3, programs: 2.04, textures: 2.84, renderTargets: 9 },
+  high: { calls: 1.88, triangles: 3.55, programs: 2.12, textures: 3.25, renderTargets: 13 },
+  ultra: { calls: 2, triangles: 4.05, programs: 2.12, textures: 3.34, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -378,6 +393,21 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
   programs: 3,
   textures: 2,
   renderTargets: 0,
+};
+
+/**
+ * What the sky's image-based light (#54) adds to a frame of Medium, High and Ultra over main
+ * with #51's maps, #60's cloud layers and #58's post (b19ffe5), at each view: 6 programs and 4
+ * textures (see BUDGET_FACTORS). No draw and no target of the frame's: it captures and filters only when the
+ * sun or the palette changes, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
+ */
+export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
+  paddies: { programs: 6, textures: 4 },
+  village: { programs: 6, textures: 4 },
+  station: { programs: 6, textures: 4 },
+  coast: { programs: 6, textures: 4 },
+  portal: { programs: 6, textures: 4 },
+  interior: { programs: 6, textures: 4 },
 };
 
 /**
@@ -506,3 +536,19 @@ export function frameTimes(samples: readonly number[]): FrameTimes {
     samples: samples.length,
   };
 }
+
+/**
+ * The render targets the sky's image-based light (#54; src/render/light/ibl.ts) keeps on each
+ * preset, besides those a frame draws into ({@link EXPECTED_RENDER_TARGETS}): on Medium and up
+ * the capture cube (its face the preset's `pmremSize`), the PMREM, three's PMREMGenerator's copy
+ * of the cube it filters from, and the 9 × 1 SH target (SKY_LIGHT_GPU_TARGETS); none on Low,
+ * whose SH is projected on the CPU. They are drawn only at startup and when the sun or the
+ * palette moves, never in a steady frame, so no frame's count includes them. Their textures are
+ * among each preset's live textures.
+ */
+export const SKY_LIGHT_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
+  low: 0,
+  medium: 4,
+  high: 4,
+  ultra: 4,
+};

@@ -676,6 +676,7 @@ export class Atmosphere {
   private readonly discColour: Rgb = [0, 0, 0];
   private passCount = 0;
   private cpuFillCount = 0;
+  private paletteCount = 0;
   private readonly sun: { azimuthDeg: number; elevationDeg: number; readonly direction: Vector3 };
   private readonly sunListeners: SunListener[] = [];
 
@@ -728,6 +729,11 @@ export class Atmosphere {
   /** Times the CPU filled the sky view (the fallback). */
   get cpuFills(): number {
     return this.cpuFillCount;
+  }
+
+  /** Palettes put in force since construction ({@link setPalette}): a change of count is a new palette, even one changed in place. */
+  get paletteChanges(): number {
+    return this.paletteCount;
   }
 
   /** The sun's azimuth and elevation in force (degrees; see Palette). */
@@ -791,6 +797,7 @@ export class Atmosphere {
    */
   setPalette(palette: Palette): void {
     this.palette = palette;
+    this.paletteCount++;
     skyViewInputs(palette, Math.sin(palette.sunElevationDeg * DEG), this.inputs);
     this.azimuthDeg = palette.sunAzimuthDeg;
     this.elevationDeg = palette.sunElevationDeg;

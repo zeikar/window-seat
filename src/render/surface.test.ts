@@ -52,6 +52,7 @@ import {
   surfaceEnvSpecular,
   surfaceNormalMaps,
   surfaceRampLevel,
+  surfaceSkyLight,
   SURFACE_BRDF_GLSL,
   SURFACE_HOOKS_GLSL,
   SURFACE_MAPS_GLSL,
@@ -446,8 +447,8 @@ describe('the surface material', () => {
     expect(shader).toContain('n = surfaceNormal(n);');
     expect(shader).toContain('float shadow = surfaceShadow();');
     expect(shader).toContain('surfaceRamp(ndl * shadow, uRampSoftness)');
-    expect(shader).toContain('surfaceAmbient(n)');
-    expect(shader).toContain('surfaceEnvRadiance(reflect(-v, n), n, a)');
+    expect(shader).toContain('vec3 sky = surfaceSkyLight(n);');
+    expect(shader).toContain('surfaceEnvRadiance(reflect(-v, n), n, a, sky)');
     expect(shader).toContain('surfaceAerial(color, vWorld)');
   });
 
@@ -657,13 +658,15 @@ vec3 surfaceOrm() { return vec3(1.0, uRoughness, uMetalness); }  // options.occl
 float surfaceShadow() { return 1.0; }                 // options.shadow, default 1
 #endif
 #ifndef SURFACE_IBL
-vec3 surfaceAmbient(vec3 n) { return uAmbient; }
-vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a) {
+vec3 surfaceSkyLight(vec3 n) { return max(vSkyEven + (gl_FrontFacing ? vSkyOdd : -vSkyOdd), 0.0); }   // surfaceSkyLight
+vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a, vec3 sky) {
   vec3 room = mix(uShadowTint, uSunColor, 0.5) + uAmbient;
-  #ifdef SURFACE_ENV_SPECULAR
+  #if defined(SURFACE_ENV_MAP)
+    return mix(room, envMapRadiance(normalize(mix(r, n, a * a)), sqrt(a)), uEnvSky);
+  #elif defined(SURFACE_ENV_SPECULAR)
     return mix(room, skyColor(normalize(mix(r, n, a))), uEnvSky);
   #else
-    return mix(room, uShadowTint + uAmbient, uEnvSky);
+    return mix(room, (uShadowTint + uAmbient) * sky, uEnvSky);
   #endif
 }
 #endif
@@ -692,15 +695,18 @@ void main() {
   float shadow = surfaceShadow();
 
   // shadeDiffuse: level, light (the sky's occluded, the sun's by ORM_VARIATION.sun of it, a
-  // ridge's extra sky light in the light too), base × (1 − metalness) × light + lift × tint.
+  // ridge's extra sky light in the light too), base × (1 − metalness) × light + lift × tint, the
+  // tint and the ambient each times the sky light.
   float level = surfaceRamp(ndl * shadow, uRampSoftness);
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
+  vec3 sky = surfaceSkyLight(n);
+  vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
-  vec3 sunLight = uSunColor * sunOcclusion + uShadowTint * max(orm.r - sunOcclusion, 0.0);
-  vec3 light = mix(uShadowTint * orm.r, sunLight, level) + surfaceAmbient(n) * orm.r;
-  vec3 color = base * (1.0 - orm.b) * light + (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 sunLight = uSunColor * sunOcclusion + tint * max(orm.r - sunOcclusion, 0.0);
+  vec3 light = mix(tint * orm.r, sunLight, level) + uAmbient * sky * orm.r;
+  vec3 color = base * (1.0 - orm.b) * light + (1.0 - level) * uShadowLift * tint;
 
   // shadeSurface's specular: a, ndv, h, ndh, vdh, f0, f90 (fresnel90), lobe.
   float a = max(orm.g * orm.g, 0.002);
@@ -719,7 +725,7 @@ void main() {
 
   // shadeSurface's environment: (f0 × scale + f90 × bias) × fill × occlusion.
   vec2 env = envBrdf(ndv, orm.g);
-  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a) * orm.r;
+  color += (f0 * env.x + f90 * env.y) * surfaceEnvRadiance(reflect(-v, n), n, a, sky) * orm.r;
 
   // shadeSurface's rim.
   float rim = 1.0 - ndv;
@@ -782,7 +788,9 @@ describe('sun shadows (#55)', () => {
     const n = new Vector3(0, 1, 0);
     const base = new Color(0.4, 0.5, 0.3);
     const shaded = shadeSurface(look, 'concrete', base, { normal: n, view: new Vector3(0, 0, 1) }, { shadow: 0 });
-    expect(shaded.diffuse.equals(shadeDiffuse(look, 'concrete', base, 0, new Color()))).toBe(true);
+    // (In the same sky light, #54: the one at its normal.)
+    const sky = surfaceSkyLight(look, n, new Color());
+    expect(shaded.diffuse.equals(shadeDiffuse(look, 'concrete', base, 0, new Color(), undefined, {}, sky))).toBe(true);
     expect(shaded.specular.getHex()).toBe(0);
     expect(shaded.rim.getHex()).toBe(0);
   });

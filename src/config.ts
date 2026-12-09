@@ -25,10 +25,14 @@ export const CAMERA_FAR_M = 8000;
  *   (the browser's default, 4 on SwiftShader) and its target's where `?pipeline=hdr` forces
  *   that path (#46's candidate).
  * - `shadows`: sun shadow cascades (0 for none), their map size (px) and reach (m), and soft PCF.
- * - `pmremSize`: the sky PMREM's face size (px); 0 for SH + the analytic sky specular only.
- * - `envSpecular`: surfaces reflect the analytic sky in their environment specular (#50).
- *   Off on Low, where SwiftShader's ALU is the frame's cost: the term reflects the palette's
- *   flat sky light instead (render/surface.ts).
+ * - `pmremSize`: the face size (px) of the cube the sky is captured into for its PMREM (the
+ *   surfaces' environment specular) and its SH (their sky light), refreshed only when the sun or
+ *   the palette changes (render/light/ibl.ts); 0 for none: the SH projected on the CPU, and the
+ *   environment specular as `envSpecular` says. The PMREM is filtered at the same size.
+ * - `envSpecular`: surfaces reflect the sky in their environment specular (#50): its PMREM
+ *   where the preset has one, else the analytic sky. Off on Low, where SwiftShader's ALU is the
+ *   frame's cost: the term reflects the sky light (the SH) at the normal instead
+ *   (render/surface.ts).
  * - `normalMaps`: surfaces bend their normals by their baked normal maps and take their
  *   occlusion and roughness from their baked ORM maps (#51). Off on Low: on SwiftShader the two
  *   extra filtered fetches and the derivative frame per fragment cost about 21% of the frame
@@ -591,6 +595,36 @@ export const SKY_GRADE_SHOULDER = 0.75;
 export const SUN_DISC_RADIUS_DEG = 1.3;
 export const SUN_DISC_RADIANCE = 40;
 export const SUN_LIMB_DARKENING = [0.397, 0.503, 0.652] as const;
+
+// Image-based light from the sky (#54; render/light/ibl.ts). The cube's face size per preset is
+// QUALITY_PRESETS' `pmremSize`.
+/**
+ * The spherical-harmonic projection's samples: a grid of this many by this many texel centres
+ * on each of the cube's six faces, each weighted by its solid angle. On the GPU (Medium and up)
+ * it reads the captured cube at the mip level this grid matches, so every texel is averaged in.
+ */
+export const IBL_SH_GRID = 16;
+/**
+ * Low's (and any preset's without half-float targets) SH: projected on the CPU, once per sun or
+ * palette change, from the atmosphere's own CPU model (atmosphere/skyRadiance.ts) at small
+ * tables, as the SH keeps only the sky's lowest frequencies: transmittance and multiple
+ * scattering (per palette, about 20 ms), a sky view (per sun, about 4 ms) and a coarser grid.
+ * Against the full-size tables its coefficients differ by under 2% of the mean sky.
+ */
+export const IBL_CPU_TRANSMITTANCE_LUT = { width: 64, height: 16 } as const;
+export const IBL_CPU_MULTI_SCATTERING_LUT = { width: 8, height: 8 } as const;
+export const IBL_CPU_SKY_VIEW_LUT = { width: 24, height: 16 } as const;
+export const IBL_CPU_SH_GRID = 8;
+/**
+ * The sky light's refresh threshold (degrees): a sun move starts a new capture (or, on the CPU, a
+ * new SH) only once the sun is this far from where the light in force was made, or the palette
+ * changed. A day cycle may move the sun every frame (Atmosphere.setSun); this keeps the 6 faces
+ * and the filter (about 170 ms on Medium on SwiftShader, a few on a GPU) from running back to
+ * back, and bounds how far the light lags the sun: under the sun disc's own width (about 0.53°
+ * across). Angle rather than time, so the refresh follows the sky whatever the frame rate, and
+ * the same moves refresh alike when paused, frozen or simulated.
+ */
+export const IBL_REFRESH_MIN_DEG = 0.5;
 
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */
