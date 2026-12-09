@@ -657,10 +657,11 @@ export class SkyLight {
     if (!renderer) throw new Error('SkyLight.setQuality before attach');
     const size = PRESETS[preset].pmremSize;
     if (this.envMap(preset)) {
-      // Another size makes a new capture cube only; the PMREM and the SH are kept.
+      // Another size makes a new capture cube, and a new PMREM at the filter; the SH's target is kept.
       this.gpu?.resize(size);
       this.gpu ??= new GpuSkyLight(renderer, size);
       this.uniforms.uSkyShMap.value = this.gpu.sh.texture;
+      this.sky.repickPrograms();
     } else {
       this.gpu?.dispose();
       this.gpu = null;

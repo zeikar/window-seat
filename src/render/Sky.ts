@@ -291,11 +291,24 @@ export class Sky {
   }
 
   /**
+   * Have the dome and the clouds pick their programs anew at their next draw. Neither uses three's
+   * lights, so each keeps the program it last picked, and three keys that by the light count of
+   * what it was drawn with: after a preset switch, a capture drawn first would pick a lightless
+   * one, the scene drawn first a lit one. The sky light calls this before its capture at each
+   * switch, so a switch compiles the same programs whichever is drawn first (and a round trip
+   * through the presets makes no more). Allocates nothing.
+   */
+  repickPrograms(): void {
+    (this.dome.material as ShaderMaterial).needsUpdate = true;
+    for (const cloud of this.clouds) (cloud.material as ShaderMaterial).needsUpdate = true;
+  }
+
+  /**
    * Draw the sky as an environment into the render target (a cube face) in force: from `camera`,
    * at the sky's centre (where it follows the eye), without the sun's disc, as surfaces light by
-   * the sun themselves, and even where the tunnels hide it. The dome and clouds draw with the
-   * programs they draw the HDR scene with (a render target's: linear, not tone mapped), so a
-   * capture compiles none. Allocates nothing.
+   * the sun themselves, and even where the tunnels hide it. The dome and clouds draw with a render
+   * target's programs (linear, not tone mapped), as for the HDR scene, which the scene's draws and
+   * the captures share (see {@link repickPrograms}), so a refresh compiles none. Allocates nothing.
    */
   capture(renderer: WebGLRenderer, camera: Camera): void {
     const visible = this.object.visible;
