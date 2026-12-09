@@ -29,4 +29,38 @@ describe('Engine', () => {
     Engine.prototype.setSpeed.call(engine, CRUISE_SPEED);
     expect(targetSpeed?.call(engine)).toBe(CRUISE_SPEED);
   });
+
+  it('freezes time at the source: frozen, every frame draws with dt = 0 for the ride and the update', () => {
+    // The frame step needs no real renderer: run it on a stand-in with a counting one.
+    const ride = new Ride({ distance: 100 });
+    const seen: number[] = [];
+    let renders = 0;
+    const engine = {
+      ride,
+      isFrozen: false,
+      frameCount: 0,
+      timer: null,
+      update: (dt: number) => seen.push(dt),
+      renderer: { render: () => renders++ },
+    };
+    const draw = (Engine.prototype as unknown as { draw(dt: number): void }).draw;
+    const freeze = Engine.prototype.freeze;
+    const unfreeze = Engine.prototype.unfreeze;
+    const frozen = Object.getOwnPropertyDescriptor(Engine.prototype, 'frozen')?.get;
+
+    draw.call(engine, 0.016);
+    expect(ride.distance).toBeGreaterThan(100);
+    freeze.call(engine);
+    expect(frozen?.call(engine)).toBe(true);
+    const held = ride.distance;
+    for (let i = 0; i < 5; i++) draw.call(engine, 0.016);
+    expect(ride.distance).toBe(held);
+    expect(seen).toEqual([0.016, 0, 0, 0, 0, 0]);
+    expect(renders).toBe(6);
+    expect(engine.frameCount).toBe(6);
+    unfreeze.call(engine);
+    draw.call(engine, 0.016);
+    expect(seen[seen.length - 1]).toBe(0.016);
+    expect(ride.distance).toBeGreaterThan(held);
+  });
 });

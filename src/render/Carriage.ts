@@ -25,11 +25,9 @@ import {
   CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_VIEW_SHIFT,
-  CARRIAGE_FLOOR_ABOVE_RAIL,
   CARRIAGE_OUTLINE_WIDTH_M,
   CARRIAGE_WALL_LATERAL,
   INTERIOR_LIGHT_DIRECTION,
-  TRACK_BED_HEIGHT,
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
@@ -50,28 +48,28 @@ import {
 // poles in front, and above, the luggage rack, a rail of hanging straps and a row of ad
 // posters cut off by the top of the view.
 //
-// The carriage is a rig at the origin: the camera and the interior are its children, so they
-// sway together and the interior holds still on screen while the world outside appears to
-// move. Only the straps swing against it, and the rail-joint knock nods the view, rocking the
-// world outside against the interior. The rig's heading never turns: the camera always looks
-// out sideways towards -z (`lateral`), and the line runs along x (see config.ts).
+// The carriage is a rig: the camera and the interior are its children, so they sway together
+// and the interior holds still on screen while the world outside appears to move. Only the
+// straps swing against it, and the rail-joint knock nods the view, rocking the world outside
+// against the interior. The rig's heading never turns: the camera always looks out sideways
+// towards -z (`lateral`), and the line runs along x (see config.ts).
 //
-// Rig-local units are metres from the carriage floor, on the track centreline.
+// Rig-local units are metres from the carriage floor, on the track centreline. The rig sits so
+// that its camera rests at the world origin (config.ts, "Carriage and camera").
 
 const DEG = Math.PI / 180;
-
-/** Height of the carriage floor above the ground datum (m). */
-export const CARRIAGE_FLOOR_HEIGHT = TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL;
-/** Height of the camera above the ground datum at rest (m). */
-export const CAMERA_HEIGHT = CARRIAGE_FLOOR_HEIGHT + CAMERA_EYE_ABOVE_FLOOR;
 
 /** The window-side wall's inner face, rig-local z. */
 const WALL_Z = -CARRIAGE_WALL_LATERAL;
 
 /** The window, in rig-local metres. */
 export const WINDOW = {
-  /** Bottom and top of the glass opening above the floor. */
-  bottom: 0.8,
+  /**
+   * Bottom and top of the glass opening above the floor. The bottom is a little below the
+   * bench's backrest as seen from across the aisle, so the backrest overlaps the sill and the
+   * view out reaches right down to it: the near fence shows along the bottom of the window.
+   */
+  bottom: 0.72,
   top: 2.05,
   /** Half the opening's width along the line. */
   halfWidth: 2.05,
@@ -555,8 +553,8 @@ export class Carriage {
 
   private apply(distance: number, speed: number, amount: number): void {
     // Roll and the knock's nod about the line's axis (x), pitch about the lateral axis (z); the
-    // pivot is the floor.
-    this.object.position.set(0, CARRIAGE_FLOOR_HEIGHT + this.pose.heave, 0);
+    // pivot is the floor on the track centreline. At rest the camera is at the origin.
+    this.object.position.set(0, -CAMERA_EYE_ABOVE_FLOOR + this.pose.heave, -CAMERA_ACROSS_AISLE);
     this.object.rotation.set(this.pose.roll + this.pose.nod, 0, this.pose.pitch);
     for (let i = 0; i < STRAPS.count; i++) {
       const swing = this.swings[i] as StrapSwing;

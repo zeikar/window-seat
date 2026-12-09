@@ -1,0 +1,513 @@
+import {
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  CylinderGeometry,
+  DynamicDrawUsage,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  type ShaderMaterial,
+} from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  CHUNK_LENGTH,
+  EMBANKMENT_SAMPLE_STEP,
+  FAR_CHUNK_SPAN,
+  FAR_PLAIN_OUTER,
+  FAR_PLAIN_TILE_M,
+  FENCE_POST_HEIGHT,
+  FENCE_POST_RADIUS,
+  FENCE_POST_SPACING,
+  FENCE_RAIL_HEIGHTS,
+  FENCE_RAIL_SIZE,
+  FIELD_JITTER,
+  FIELD_LENGTH,
+  FIELD_TILE_M,
+  GROUND_ROW_EDGES,
+  GROUND_TILE_M,
+  MIDDLE_BAND_MAX,
+  NEAR_GROUND_OUTER,
+  NEAR_GROUND_SINK_M,
+  POLE_HEIGHT,
+  POLE_RADIUS,
+  POLE_SPACING,
+  POLE_SPACING_JITTER,
+  RIDGE_FOOT_M,
+  RIDGE_LAYERS,
+  WIRE_ATTACH_HEIGHTS,
+  WIRE_RADIUS,
+  WIRE_SEGMENTS,
+} from '../config';
+import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
+import { fieldBoundary, type ChunkDescription, type ChunkRidges } from '../world/generate';
+import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
+import type { BakedTextures } from './bake';
+import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './toon';
+import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
+
+/*
+ * Chunk description → meshes. Each depth band has a slot type holding one chunk's meshes;
+ * slots are made once, up front, and refilled in place for each new chunk (instances and
+ * vertex data rewritten, never reallocated), so chunk churn allocates no GPU resources.
+ *
+ * Layout, in the world group's frame (config.ts, "Carriage and camera"): `x` along the line,
+ * chunk-local inside a slot (the slot's group sits at `chunk start − train distance`); `y` the
+ * height above the ground datum; `z = −lateral`.
+ *
+ * - near (5–15 m): concrete poles with inverted-hull outlines, catenary wires between them,
+ *   the fence, and the embankment slope with the grass verge out under the nearest fields;
+ * - middle (20–150 m): paddies and dry fields with levees, from the baked textures;
+ * - far (300 m–3 km): layered ridge silhouettes and the plain below them; no outlines.
+ */
+
+/** Most poles in one chunk: nominal spacing, both neighbours jittered inwards, plus one spare. */
+export const MAX_POLES = Math.ceil((CHUNK_LENGTH + 2 * POLE_SPACING_JITTER) / POLE_SPACING) + 1;
+export const MAX_WIRE_SPANS = MAX_POLES * WIRE_ATTACH_HEIGHTS.length;
+export const MAX_FENCE_POSTS = Math.ceil(CHUNK_LENGTH / FENCE_POST_SPACING) + 1;
+export const MAX_FENCE_RAILS = MAX_FENCE_POSTS * FENCE_RAIL_HEIGHTS.length;
+/** Most ground strips in one chunk: the shortest fields, plus a field cut at each end, per row. */
+export const MAX_GROUND_STRIPS =
+  (GROUND_ROW_EDGES.length - 1) * (Math.ceil(CHUNK_LENGTH / (FIELD_LENGTH * (1 - 2 * FIELD_JITTER))) + 2);
+/** Embankment samples per chunk, both ends included. */
+export const EMBANKMENT_SAMPLES = Math.round(CHUNK_LENGTH / EMBANKMENT_SAMPLE_STEP) + 1;
+/** A far chunk's length (m). */
+export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
+
+/** Ridge samples per layer in one far chunk, both ends included. */
+export function ridgeSamples(layer: number): number {
+  const spec = RIDGE_LAYERS[layer];
+  if (!spec) throw new RangeError(`no ridge layer ${layer}`);
+  return Math.round(CHUNK_LENGTH / spec.step) * FAR_CHUNK_SPAN + 1;
+}
+
+/** Shared geometries and materials of every slot: made once, disposed once. */
+export interface ChunkKit {
+  readonly poleGeometry: BufferGeometry;
+  readonly postGeometry: BufferGeometry;
+  readonly railGeometry: BufferGeometry;
+  readonly plainGeometry: BufferGeometry;
+  readonly poleMaterial: ShaderMaterial;
+  readonly poleOutlineMaterial: ShaderMaterial;
+  readonly woodMaterial: ShaderMaterial;
+  readonly woodOutlineMaterial: ShaderMaterial;
+  readonly wireMaterial: ShaderMaterial;
+  readonly embankmentMaterial: ShaderMaterial;
+  readonly groundMaterial: ShaderMaterial;
+  readonly plainMaterial: ShaderMaterial;
+  readonly ridgeMaterial: ShaderMaterial;
+  dispose(): void;
+}
+
+/** A concrete pole, base at the origin: a tapered shaft and two crossarms under the top wires. */
+function poleGeometry(): BufferGeometry {
+  const shaft = new CylinderGeometry(POLE_RADIUS * 0.72, POLE_RADIUS, POLE_HEIGHT, 10, 1);
+  shaft.translate(0, POLE_HEIGHT / 2, 0);
+  const parts: BufferGeometry[] = [shaft];
+  for (const h of WIRE_ATTACH_HEIGHTS.slice(0, 2)) {
+    const arm = new BoxGeometry(0.1, 0.1, 1.5);
+    arm.translate(0, h - 0.07, 0);
+    parts.push(arm);
+  }
+  const merged = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return merged;
+}
+
+/** The far plain under the ridges, one far chunk long, from the middle band out (faces up). */
+function plainGeometry(): BufferGeometry {
+  const g = new BufferGeometry();
+  const x1 = FAR_CHUNK_LENGTH;
+  const l0 = MIDDLE_BAND_MAX;
+  const l1 = FAR_PLAIN_OUTER;
+  g.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, -l0, x1, 0, -l0, x1, 0, -l1, 0, 0, -l1]), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+  const t = FAR_PLAIN_TILE_M;
+  g.setAttribute('uv', new BufferAttribute(new Float32Array([0, l0 / t, x1 / t, l0 / t, x1 / t, l1 / t, 0, l1 / t]), 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
+export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
+  const rail = new BoxGeometry(1, FENCE_RAIL_SIZE, FENCE_RAIL_SIZE * 0.6);
+  rail.translate(0.5, 0, 0);
+  const post = new CylinderGeometry(FENCE_POST_RADIUS, FENCE_POST_RADIUS, FENCE_POST_HEIGHT, 6, 1);
+  post.translate(0, FENCE_POST_HEIGHT / 2, 0);
+  const kit: Omit<ChunkKit, 'dispose'> = {
+    poleGeometry: poleGeometry(),
+    postGeometry: post,
+    railGeometry: rail,
+    plainGeometry: plainGeometry(),
+    poleMaterial: createToonMaterial(look, { color: ALBEDO.concrete[0] }),
+    poleOutlineMaterial: createOutlineMaterial(look, ALBEDO.concrete[0]),
+    woodMaterial: createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
+    woodOutlineMaterial: createOutlineMaterial(look, ALBEDO.woodGrain[0]),
+    wireMaterial: createToonMaterial(look, { color: ALBEDO.wire[0] }),
+    embankmentMaterial: createToonMaterial(look, { color: ALBEDO.fieldTint[1], map: textures.grass }),
+    groundMaterial: createGroundMaterial(look, textures.paddyWater, textures.grass),
+    plainMaterial: createToonMaterial(look, { color: ALBEDO.fieldTint[0], map: textures.grass }),
+    ridgeMaterial: createRidgeMaterial(look),
+  };
+  return {
+    ...kit,
+    dispose() {
+      for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
+    },
+  };
+}
+
+/** A geometry with fixed-size dynamic attributes and a static index, refilled per chunk. */
+function dynamicGeometry(vertices: number, attributes: Record<string, number>, index: number[]): BufferGeometry {
+  const g = new BufferGeometry();
+  for (const [name, size] of Object.entries(attributes)) {
+    const attribute = new BufferAttribute(new Float32Array(vertices * size), size);
+    attribute.setUsage(DynamicDrawUsage);
+    g.setAttribute(name, attribute);
+  }
+  g.setIndex(index);
+  return g;
+}
+
+/** Triangle indices of a grid of `columns` × `rows` vertices, stored column by column. */
+function quadIndex(columns: number, rows: number): number[] {
+  const index: number[] = [];
+  for (let c = 0; c + 1 < columns; c++) {
+    for (let r = 0; r + 1 < rows; r++) {
+      const a = c * rows + r;
+      const b = (c + 1) * rows + r;
+      index.push(a, b, b + 1, a, b + 1, a + 1);
+    }
+  }
+  return index;
+}
+
+function float32(g: BufferGeometry, name: string): Float32Array {
+  return (g.getAttribute(name) as BufferAttribute).array as Float32Array;
+}
+
+/** Mark a refilled geometry's attributes for upload and refresh its bounds (no allocation). */
+function refreshGeometry(g: BufferGeometry, drawCount: number): void {
+  for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
+  g.setDrawRange(0, drawCount);
+  g.computeBoundingSphere();
+}
+
+/** Refresh an instanced mesh (and its outline) after its instances were rewritten. */
+function refreshInstances(mesh: InstancedMesh, count: number, outline?: InstancedMesh): void {
+  mesh.count = count;
+  mesh.visible = count > 0;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (count > 0) mesh.computeBoundingSphere();
+  if (outline) {
+    outline.count = count;
+    outline.visible = count > 0;
+    if (count > 0) outline.computeBoundingSphere();
+  }
+}
+
+const scratch = new Matrix4();
+
+/** The near band of one chunk: poles and wires, the fence, and the embankment with its grass. */
+export class NearSlot {
+  readonly group = new Group();
+  readonly poles: InstancedMesh;
+  readonly poleOutlines: InstancedMesh;
+  readonly posts: InstancedMesh;
+  readonly postOutlines: InstancedMesh;
+  readonly rails: InstancedMesh;
+  readonly wires: Mesh;
+  readonly ground: Mesh;
+
+  constructor(kit: ChunkKit) {
+    this.group.name = 'near-chunk';
+    this.poles = new InstancedMesh(kit.poleGeometry, kit.poleMaterial, MAX_POLES);
+    this.poles.name = 'poles';
+    this.poleOutlines = createOutline(this.poles, kit.poleOutlineMaterial) as InstancedMesh;
+    this.posts = new InstancedMesh(kit.postGeometry, kit.woodMaterial, MAX_FENCE_POSTS);
+    this.posts.name = 'fence-posts';
+    this.postOutlines = createOutline(this.posts, kit.woodOutlineMaterial) as InstancedMesh;
+    this.rails = new InstancedMesh(kit.railGeometry, kit.woodMaterial, MAX_FENCE_RAILS);
+    this.rails.name = 'fence-rails';
+
+    // Wires: a vertical ribbon per span, WIRE_SEGMENTS + 1 columns of two vertices.
+    const wireIndex: number[] = [];
+    const columns = WIRE_SEGMENTS + 1;
+    for (let s = 0; s < MAX_WIRE_SPANS; s++) {
+      for (const i of quadIndex(columns, 2)) wireIndex.push(i + s * columns * 2);
+    }
+    const wires = dynamicGeometry(MAX_WIRE_SPANS * columns * 2, { position: 3, normal: 3, uv: 2 }, wireIndex);
+    this.wires = new Mesh(wires, kit.wireMaterial);
+    this.wires.name = 'wires';
+
+    // Embankment and grass: per sample, the crest, the slope and the flat out to the middle band,
+    // each its own pair of vertices so the normals stay sharp at the folds.
+    const groundIndex: number[] = [];
+    for (let part = 0; part < 3; part++) {
+      for (const i of quadIndex(EMBANKMENT_SAMPLES, 2)) {
+        const column = Math.floor(i / 2);
+        groundIndex.push(column * 6 + part * 2 + (i % 2));
+      }
+    }
+    const ground = dynamicGeometry(EMBANKMENT_SAMPLES * 6, { position: 3, normal: 3, uv: 2 }, groundIndex);
+    this.ground = new Mesh(ground, kit.embankmentMaterial);
+    this.ground.name = 'embankment';
+
+    this.group.add(this.ground, this.posts, this.postOutlines, this.rails, this.poles, this.poleOutlines, this.wires);
+  }
+
+  build(chunk: ChunkDescription, poleDensity: number): void {
+    // Poles (thinned by index under reduced motion; the description is untouched).
+    const poles = keptPoles(chunk, poleDensity);
+    let n = 0;
+    for (const pole of poles) {
+      if (n >= MAX_POLES) break;
+      scratch.makeScale(1, pole.height / POLE_HEIGHT, 1).setPosition(pole.x, 0, -pole.lateral);
+      this.poles.setMatrixAt(n++, scratch);
+    }
+    refreshInstances(this.poles, n, this.poleOutlines);
+
+    // Fence posts and the rails between them.
+    let posts = 0;
+    let rails = 0;
+    for (const post of chunk.near.fencePosts) {
+      if (posts >= MAX_FENCE_POSTS) break;
+      scratch.makeScale(1, post.height / FENCE_POST_HEIGHT, 1).setPosition(post.x, 0, -post.lateral);
+      this.posts.setMatrixAt(posts++, scratch);
+      if (!post.railToNext) continue;
+      for (const h of FENCE_RAIL_HEIGHTS) {
+        if (rails >= MAX_FENCE_RAILS) break;
+        scratch.makeScale(FENCE_POST_SPACING, 1, 1).setPosition(post.x, h * (post.height / FENCE_POST_HEIGHT), -post.lateral);
+        this.rails.setMatrixAt(rails++, scratch);
+      }
+    }
+    refreshInstances(this.posts, posts, this.postOutlines);
+    refreshInstances(this.rails, rails);
+
+    this.buildWires(chunk, poleDensity);
+    this.buildGround(chunk);
+    this.group.visible = true;
+  }
+
+  private buildWires(chunk: ChunkDescription, poleDensity: number): void {
+    const g = this.wires.geometry;
+    const pos = float32(g, 'position');
+    const nor = float32(g, 'normal');
+    const columns = WIRE_SEGMENTS + 1;
+    let s = 0;
+    for (const span of keptWireSpans(chunk, poleDensity)) {
+      if (s >= MAX_WIRE_SPANS) break;
+      const dx = span.to.x - span.from.x;
+      const a = catenaryParameter(Math.abs(dx), span.sag);
+      for (let c = 0; c < columns; c++) {
+        const t = c / WIRE_SEGMENTS;
+        const x = span.from.x + dx * t;
+        const y = span.from.height + (span.to.height - span.from.height) * t - catenaryDrop(t, Math.abs(dx), span.sag, a);
+        const z = -(span.from.lateral + (span.to.lateral - span.from.lateral) * t);
+        const p = (s * columns + c) * 6;
+        pos[p] = x;
+        pos[p + 1] = y - WIRE_RADIUS;
+        pos[p + 2] = z;
+        pos[p + 3] = x;
+        pos[p + 4] = y + WIRE_RADIUS;
+        pos[p + 5] = z;
+        nor[p] = 0;
+        nor[p + 1] = 1;
+        nor[p + 2] = 0;
+        nor[p + 3] = 0;
+        nor[p + 4] = 1;
+        nor[p + 5] = 0;
+      }
+      s++;
+    }
+    pos.fill(0, s * columns * 6);
+    refreshGeometry(g, s * WIRE_SEGMENTS * 6);
+  }
+
+  private buildGround(chunk: ChunkDescription): void {
+    const g = this.ground.geometry;
+    const pos = float32(g, 'position');
+    const nor = float32(g, 'normal');
+    const uv = float32(g, 'uv');
+    const t = GROUND_TILE_M;
+    const samples = chunk.near.embankment;
+    for (let i = 0; i < EMBANKMENT_SAMPLES; i++) {
+      const sample = samples[Math.min(i, samples.length - 1)];
+      if (!sample) break;
+      const x = sample.x;
+      const crest = sample.centre + sample.crestHalfWidth;
+      const toe = sample.centre + sample.toeHalfWidth;
+      const run = toe - crest;
+      const len = Math.hypot(run, sample.height) || 1;
+      // Crest (flat top), slope (facing the view side and up), flat grass on out under the
+      // nearest fields (its outer edge sinks a little, so they draw over it): six vertices, a
+      // pair per part, so the normals stay sharp at the folds.
+      for (let j = 0; j < 6; j++) {
+        const l = j === 0 ? sample.centre : j < 3 ? crest : j < 5 ? toe : NEAR_GROUND_OUTER;
+        const slope = j === 2 || j === 3;
+        const v = i * 6 + j;
+        const p = v * 3;
+        pos[p] = x;
+        pos[p + 1] = j < 3 ? sample.height : j === 5 ? -NEAR_GROUND_SINK_M : 0;
+        pos[p + 2] = -l;
+        nor[p] = 0;
+        nor[p + 1] = slope ? run / len : 1;
+        nor[p + 2] = slope ? -sample.height / len : 0;
+        uv[v * 2] = x / t;
+        uv[v * 2 + 1] = l / t;
+      }
+    }
+    refreshGeometry(g, (EMBANKMENT_SAMPLES - 1) * 3 * 6);
+  }
+
+  dispose(): void {
+    // Shared geometries and materials belong to the kit; outlines share the source's instances.
+    this.poles.dispose();
+    this.posts.dispose();
+    this.rails.dispose();
+    this.wires.geometry.dispose();
+    this.ground.geometry.dispose();
+  }
+}
+
+/** The middle band of one chunk: its paddies and fields as flat strips with levees. */
+export class MiddleSlot {
+  readonly group = new Group();
+  readonly ground: Mesh;
+
+  constructor(kit: ChunkKit) {
+    this.group.name = 'middle-chunk';
+    const index: number[] = [];
+    for (let q = 0; q < MAX_GROUND_STRIPS; q++) {
+      const v = q * 4;
+      index.push(v, v + 1, v + 2, v, v + 2, v + 3);
+    }
+    const g = dynamicGeometry(
+      MAX_GROUND_STRIPS * 4,
+      { position: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 },
+      index,
+    );
+    this.ground = new Mesh(g, kit.groundMaterial);
+    this.ground.name = 'paddies';
+    this.group.add(this.ground);
+  }
+
+  build(chunk: ChunkDescription): void {
+    const g = this.ground.geometry;
+    const pos = float32(g, 'position');
+    const uv = float32(g, 'uv');
+    const local = float32(g, 'aLocal');
+    const size = float32(g, 'aSize');
+    const kind = float32(g, 'aKind');
+    const shade = float32(g, 'aShade');
+    const t = FIELD_TILE_M;
+    let q = 0;
+    for (const strip of chunk.middle.groundStrips) {
+      if (q >= MAX_GROUND_STRIPS) break;
+      // The levees belong to the whole field, so a field cut by a chunk edge keeps its local
+      // coordinates from the field's real start and end.
+      const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
+      const w = fieldBoundary(chunk.seed, strip.row, strip.field + 1) - chunk.start - fieldX0;
+      const h = strip.lateral1 - strip.lateral0;
+      for (let c = 0; c < 4; c++) {
+        // Corners counter-clockwise from (x0, lateral0).
+        const x = c === 1 || c === 2 ? strip.x1 : strip.x0;
+        const l = c >= 2 ? strip.lateral1 : strip.lateral0;
+        const v = q * 4 + c;
+        pos[v * 3] = x;
+        pos[v * 3 + 1] = 0;
+        pos[v * 3 + 2] = -l;
+        uv[v * 2] = x / t;
+        uv[v * 2 + 1] = l / t;
+        local[v * 2] = x - fieldX0;
+        local[v * 2 + 1] = l - strip.lateral0;
+        size[v * 2] = w;
+        size[v * 2 + 1] = h;
+        kind[v] = strip.kind === 'paddy' ? 0 : 1;
+        shade[v] = strip.shade;
+      }
+      q++;
+    }
+    pos.fill(0, q * 12);
+    refreshGeometry(g, q * 6);
+    this.group.visible = true;
+  }
+
+  dispose(): void {
+    this.ground.geometry.dispose();
+  }
+}
+
+/** The far band of one far chunk (FAR_CHUNK_SPAN chunks): the ridge layers and the plain. */
+export class FarSlot {
+  readonly group = new Group();
+  readonly ridges: Mesh;
+  readonly plain: Mesh;
+  /** First vertex of each ridge layer. */
+  private readonly layerStart: number[] = [];
+
+  constructor(kit: ChunkKit) {
+    this.group.name = 'far-chunk';
+    const index: number[] = [];
+    let vertices = 0;
+    RIDGE_LAYERS.forEach((_, layer) => {
+      const n = ridgeSamples(layer);
+      this.layerStart.push(vertices);
+      for (const i of quadIndex(n, 2)) index.push(i + vertices);
+      vertices += n * 2;
+    });
+    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1 }, index);
+    this.ridges = new Mesh(g, kit.ridgeMaterial);
+    this.ridges.name = 'ridges';
+    this.plain = new Mesh(kit.plainGeometry, kit.plainMaterial);
+    this.plain.name = 'far-plain';
+    this.group.add(this.plain, this.ridges);
+  }
+
+  /**
+   * Fill with the far chunk made of `chunks`: the ridges of FAR_CHUNK_SPAN consecutive chunks
+   * (generateChunkRidges), the first at this far chunk's start. Ridge heights come straight
+   * from the descriptions.
+   */
+  build(chunks: readonly ChunkRidges[]): void {
+    const g = this.ridges.geometry;
+    const pos = float32(g, 'position');
+    const layerAttr = float32(g, 'aLayer');
+    const below = float32(g, 'aBelow');
+    const origin = chunks[0]?.start ?? 0;
+    RIDGE_LAYERS.forEach((spec, layer) => {
+      let v = this.layerStart[layer] ?? 0;
+      let written = 0;
+      const n = ridgeSamples(layer);
+      chunks.forEach((chunk, c) => {
+        const ridge = chunk.ridges[layer];
+        if (!ridge) return;
+        // Each chunk repeats its neighbour's end sample; take it from the first chunk only.
+        for (let i = c === 0 ? 0 : 1; i < ridge.heights.length && written < n; i++) {
+          const x = chunk.start - origin + i * ridge.step;
+          const h = ridge.heights[i] ?? 0;
+          const p = v * 3;
+          pos[p] = x;
+          pos[p + 1] = -RIDGE_FOOT_M;
+          pos[p + 2] = -ridge.depth;
+          pos[p + 3] = x;
+          pos[p + 4] = h;
+          pos[p + 5] = -ridge.depth;
+          layerAttr[v] = layer;
+          layerAttr[v + 1] = layer;
+          below[v] = h + RIDGE_FOOT_M;
+          below[v + 1] = 0;
+          v += 2;
+          written++;
+        }
+      });
+      if (written !== n) throw new Error(`far chunk at ${origin}: ridge layer ${layer} (step ${spec.step}) has ${written} of ${n} samples`);
+    });
+    refreshGeometry(g, g.index?.count ?? 0);
+    this.group.visible = true;
+  }
+
+  dispose(): void {
+    this.ridges.geometry.dispose();
+  }
+}

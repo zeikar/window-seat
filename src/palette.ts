@@ -105,6 +105,16 @@ export const ALBEDO = {
   grass: [0x3f7a3a, 0x5c9a3f, 0x86b84a, 0xb5d36a],
   paddyWater: [0x5d7f8f, 0x7fa3ad, 0xa9c6c4, 0xd3e3d6],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
+  /** Concrete utility poles. */
+  concrete: [0x8f8a86, 0xaca59e, 0xcdc6bb],
+  /** Overhead wires: crisp dark lines against the sky. */
+  wire: [0x2b2735, 0x3a3446, 0x4b4458],
+  /** Far silhouettes, nearest layer (the tree line) first; aerial perspective pales them further. */
+  ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
+  /** Tints over the grass texture: dry fields between the shades, levees the lightest. */
+  fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
+  /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
+  rice: [0x4c7f38, 0x6ea544, 0x93c255],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.

@@ -15,6 +15,7 @@ import {
   CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_FOV_DEG,
+  CAMERA_HEIGHT,
   CAMERA_NEAR_M,
   CARRIAGE_FLOOR_ABOVE_RAIL,
   CARRIAGE_WALL_LATERAL,
@@ -26,7 +27,7 @@ import {
 import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
 import { getBakedTextures, POSTER_COUNT } from './bake';
-import { BENCH, CAMERA_HEIGHT, Carriage, POLES, STRAPS, strapX, WINDOW } from './Carriage';
+import { BENCH, Carriage, POLES, STRAPS, strapX, WINDOW } from './Carriage';
 import { createLook, rampLevel, shadeToon } from './toon';
 
 const look = createLook(GOLDEN_HOUR);
@@ -91,16 +92,19 @@ function outsideShare(carriage: Carriage, camera: PerspectiveCamera): number {
 const KNOCK_PEAK = -AXLE_OFFSETS[1]! + 4 * RAIL_JOINT_SPACING + 0.3;
 
 describe('Carriage', () => {
-  it('holds the camera at eye height across the aisle, looking sideways out of the window', () => {
+  it('rests the camera at the origin, at eye height across the aisle, looking sideways out of the window', () => {
     const { carriage, camera } = setup();
     expect(camera.parent).toBe(carriage.object);
     expect(CAMERA_HEIGHT).toBeCloseTo(TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL + CAMERA_EYE_ABOVE_FLOOR, 12);
+    // PLAN §6: the eye at rest is the world origin.
     const eye = camera.getWorldPosition(new Vector3());
-    expect(eye.x).toBeCloseTo(0, 12);
-    expect(eye.y).toBeCloseTo(CAMERA_HEIGHT, 12);
-    // On the far side of the aisle, inside the car's far wall.
-    expect(eye.z).toBeCloseTo(CAMERA_ACROSS_AISLE, 12);
-    expect(eye.z).toBeLessThan(CARRIAGE_WALL_LATERAL);
+    expect(eye.toArray().map((v) => Number(v.toFixed(12)))).toEqual([0, 0, 0]);
+    // The rig's origin is the carriage floor on the track centreline: the eye is
+    // CAMERA_EYE_ABOVE_FLOOR above it and CAMERA_ACROSS_AISLE across the aisle, inside the
+    // car's far wall, so the ground datum is CAMERA_HEIGHT below the eye.
+    expect(carriage.object.position.toArray()).toEqual([0, -CAMERA_EYE_ABOVE_FLOOR, -CAMERA_ACROSS_AISLE]);
+    expect(camera.position.toArray()).toEqual([0, CAMERA_EYE_ABOVE_FLOOR, CAMERA_ACROSS_AISLE]);
+    expect(CAMERA_ACROSS_AISLE).toBeLessThan(CARRIAGE_WALL_LATERAL);
     const forward = camera.getWorldDirection(new Vector3());
     expect(forward.toArray().map((v) => Number(v.toFixed(9)))).toEqual([0, 0, -1]);
     // The horizon sits above the middle of the view, about 0.41 down, inside the window.
@@ -119,16 +123,15 @@ describe('Carriage', () => {
       expect(hitAt(carriage, camera, x, y), `${x}, ${y}`).toBeNull();
     }
     // Down a column clear of the poles, mullion and straps: ads (cut off by the top of the
-    // view), the strap rail and luggage rack, the wall and window frame, the view out, the
-    // frame and wall again, the bench, and the kick plate under it.
+    // view), the strap rail and luggage rack, the wall and window frame, the view out, then
+    // the bench, whose backrest overlaps the sill, and the kick plate under it.
     const labels = column(carriage, camera, 0.27);
     expect(labels[0]).toBe('carriage-posters');
     expect(labels.indexOf('carriage-stainless')).toBeGreaterThan(0);
     const out = labels.indexOf('outside');
     expect(out).toBeGreaterThan(labels.indexOf('carriage-stainless'));
     expect(labels[out - 1]).toBe('carriage-panels');
-    expect(labels[out + 1]).toBe('carriage-panels');
-    expect(labels[out + 2]).toBe('carriage-seat');
+    expect(labels[out + 1]).toBe('carriage-seat');
     expect(labels[labels.length - 1]).toBe('carriage-stainless');
     expect(labels.filter((l) => l === 'outside')).toHaveLength(1);
     // The ads run along the whole top of the view.
@@ -160,7 +163,8 @@ describe('Carriage', () => {
     const w = WINDOW;
     expect(w.cornerRadius).toBeGreaterThan(0.2);
     // Each corner of the opening: on the diagonal just inside the square corner is the frame
-    // and wall; just inside the rounded corner is the outside.
+    // and wall (or, at the bottom, the backrest in front of them); just inside the rounded
+    // corner is the outside.
     const glassZ = -CARRIAGE_WALL_LATERAL - w.wallThickness;
     const r = w.cornerRadius;
     for (const sx of [-1, 1]) {
@@ -172,7 +176,7 @@ describe('Carriage', () => {
           const p = screenOf(carriage, camera, new Vector3(sx * (w.halfWidth - inset), y - sy * inset, glassZ));
           return hitAt(carriage, camera, p.x, p.y, true)?.name ?? 'outside';
         };
-        expect(at(0.02), `square corner ${sx}, ${sy}`).toBe('carriage-panels');
+        expect(at(0.02), `square corner ${sx}, ${sy}`).toBe(sy < 0 ? 'carriage-seat' : 'carriage-panels');
         expect(at(r * 0.4), `inside the rounded corner ${sx}, ${sy}`).toBe('outside');
       }
     }
@@ -330,7 +334,7 @@ describe('Carriage', () => {
   it('sways with speed, holds still at rest or with sway off, and never turns its heading', () => {
     const { carriage, camera } = setup();
     const rest = { y: carriage.object.position.y, roll: carriage.object.rotation.x };
-    expect(rest).toEqual({ y: TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL, roll: 0 });
+    expect(rest).toEqual({ y: -CAMERA_EYE_ABOVE_FLOOR, roll: 0 });
 
     for (let d = 0; d < 200; d += 0.7) {
       carriage.update(d, 0, 1);

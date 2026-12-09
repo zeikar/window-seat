@@ -677,8 +677,11 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     const tiles = kind === 'tile';
     texture.wrapS = texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
     texture.magFilter = LinearFilter;
-    texture.minFilter = LinearMipmapLinearFilter;
-    texture.generateMipmaps = true;
+    // The poster atlas is seen at a fixed distance, near its own size, so it needs no mipmaps:
+    // their smaller levels would blend each cell's edge with its neighbour's.
+    const atlas = kind === 'atlas';
+    texture.minFilter = atlas ? LinearFilter : LinearMipmapLinearFilter;
+    texture.generateMipmaps = !atlas;
     // Surface textures and posters are colours; cloud channels are data.
     texture.colorSpace = kind === 'cloud' ? NoColorSpace : SRGBColorSpace;
   }
