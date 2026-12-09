@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.43× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.42× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -229,19 +229,33 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * 23 → 25, over 2× its 12 (24), so its textures go 2× → 2.1× (25 there). Both stay below
  * High's, and High and Ultra hold the maps within their factors.
  *
+ * The lit cloud layers (#60): each layer is one instanced draw of every billboard, all three
+ * layers one program (the cumulus's, which Low already had), and each layer's shapes one array
+ * texture (render/Sky.ts, cloudBake.ts). Where the cumulus took a draw and a texture per shape
+ * (uploaded as its clouds were first drawn), it now takes one of each, uploaded at once: Low
+ * draws 4 fewer calls at every outside view (1 fewer at the interior) with 3 fewer textures (13
+ * of its 17 at the paddies), and its programs stay 30. Medium and up draw the altocumulus and
+ * cirrus too, all three layers' textures live wherever the camera looks: 2 fewer calls at every
+ * outside view (183 at Medium's station, under its 186) and 1 more at the interior, and
+ * {@link CLOUD_LAYERS_TEXTURES} (1 fewer texture outside, 1 more at the interior, where the
+ * cumulus's few shapes in view had uploaded only theirs). Their programs are unchanged (43).
+ * Counted at 640×360 (04d0ff8 merged), textures at paddies, village, station, coast, portal and
+ * interior: Medium 26, 28, 28, 26, 26 and 26; High and Ultra 28, 30, 30, 28, 28 and 28. So
+ * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
+ * there), still below High's 2.5×, which holds High's 28 (30).
+ *
  * #64's grass and rice (Medium to 50 m, High to 100 m, Ultra to 150 m and denser) draw one
  * instanced call per middle slot whose bounds are in view, no shadow (they cast none), and one
  * program more (the grass material, with the sun's shadows), at no texture (its gust noise is a
  * layer of the maps' array texture) and no target: {@link GRASS_FRAME}. That takes:
- * - Medium's calls at the station 185 → 187 (two slots in view), over its 1.42× (186), so its
- *   calls go 1.42× → 1.43× (187 there; PLAN §6 changed with it);
+ * - Medium's calls at the station 183 → 185 (two slots in view), within its 1.42× (186);
  * - Medium's programs 43 → 44 at every view, over its 1.75× (43), so they go 1.75× → 1.76× (44);
  *   High's 1.8× (45) and Ultra's 2× (50) hold theirs;
  * - triangles by far the most: the clumps are 12 triangles each, a few tens of thousands to a
  *   slot, and a slot's whole draw counts wherever any of it is in view (the interior close-up
  *   counts the slot in the strip of window above the bench). Each preset's factor goes to its
  *   worst view's ratio, rounded up: Medium 2.3× → 17.5× (the interior, 16.99×), High 3.55× → 28×
- *   (the interior, 27.04×; the paddies' 450 751 against #64's 1.5 M there) and Ultra 4.05× → 82×
+ *   (the interior, 27.04×; the paddies' 450 809 against #64's 1.5 M there) and Ultra 4.05× → 82×
  *   (the paddies, 79.5×, three slots; 82× puts the paddies' budget at #64's 1.5 M).
  *
  * Raises foreseen now:
@@ -259,7 +273,7 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.43, triangles: 17.5, programs: 1.76, textures: 2.1, renderTargets: 6 },
+  medium: { calls: 1.42, triangles: 17.5, programs: 1.76, textures: 2.2, renderTargets: 6 },
   high: { calls: 1.85, triangles: 28, programs: 1.8, textures: 2.5, renderTargets: 8 },
   ultra: { calls: 2, triangles: 82, programs: 2, textures: 3, renderTargets: 8 },
 };
@@ -330,7 +344,7 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
 };
 
 /**
- * A frame of each preset with grass (#64) at every view, at main before it (04d0ff8) and with it,
+ * A frame of each preset with grass (#64) at every view, at main before it (e70a17e) and with it,
  * at 640×360 as CI measures them (the debug handle's `renderInfo`): its calls (one per middle
  * slot drawing grass), its triangles and its programs. Textures and render targets are
  * unchanged, and so are the shadow pass's calls (grass casts no shadow). Low draws no grass: its
@@ -341,56 +355,56 @@ export const GRASS_FRAME: Readonly<
 > = {
   medium: {
     before: {
-      paddies: { calls: 78, triangles: 26319, programs: 43 },
-      village: { calls: 119, triangles: 66217, programs: 43 },
-      station: { calls: 185, triangles: 65771, programs: 43 },
-      coast: { calls: 81, triangles: 30439, programs: 43 },
-      portal: { calls: 88, triangles: 34021, programs: 43 },
-      interior: { calls: 71, triangles: 24677, programs: 43 },
+      paddies: { calls: 76, triangles: 26377, programs: 43 },
+      village: { calls: 117, triangles: 66275, programs: 43 },
+      station: { calls: 183, triangles: 65829, programs: 43 },
+      coast: { calls: 79, triangles: 30497, programs: 43 },
+      portal: { calls: 86, triangles: 34079, programs: 43 },
+      interior: { calls: 72, triangles: 24741, programs: 43 },
     },
     after: {
-      paddies: { calls: 79, triangles: 283575, programs: 44 },
-      village: { calls: 120, triangles: 204025, programs: 44 },
-      station: { calls: 187, triangles: 333767, programs: 44 },
-      coast: { calls: 82, triangles: 48631, programs: 44 },
-      portal: { calls: 88, triangles: 34021, programs: 44 },
-      interior: { calls: 72, triangles: 281933, programs: 44 },
+      paddies: { calls: 77, triangles: 283633, programs: 44 },
+      village: { calls: 118, triangles: 204083, programs: 44 },
+      station: { calls: 185, triangles: 333825, programs: 44 },
+      coast: { calls: 80, triangles: 48689, programs: 44 },
+      portal: { calls: 86, triangles: 34079, programs: 44 },
+      interior: { calls: 73, triangles: 281997, programs: 44 },
     },
   },
   high: {
     before: {
-      paddies: { calls: 86, triangles: 30559, programs: 43 },
-      village: { calls: 145, triangles: 87169, programs: 43 },
-      station: { calls: 237, triangles: 95161, programs: 43 },
-      coast: { calls: 88, triangles: 36227, programs: 43 },
-      portal: { calls: 99, triangles: 44049, programs: 43 },
-      interior: { calls: 78, triangles: 28533, programs: 43 },
+      paddies: { calls: 84, triangles: 30617, programs: 43 },
+      village: { calls: 143, triangles: 87227, programs: 43 },
+      station: { calls: 235, triangles: 95219, programs: 43 },
+      coast: { calls: 86, triangles: 36285, programs: 43 },
+      portal: { calls: 97, triangles: 44107, programs: 43 },
+      interior: { calls: 79, triangles: 28597, programs: 43 },
     },
     after: {
-      paddies: { calls: 87, triangles: 450751, programs: 44 },
-      village: { calls: 146, triangles: 300841, programs: 44 },
-      station: { calls: 239, triangles: 512641, programs: 44 },
-      coast: { calls: 89, triangles: 54419, programs: 44 },
-      portal: { calls: 100, triangles: 443937, programs: 44 },
-      interior: { calls: 79, triangles: 448725, programs: 44 },
+      paddies: { calls: 85, triangles: 450809, programs: 44 },
+      village: { calls: 144, triangles: 300899, programs: 44 },
+      station: { calls: 237, triangles: 512699, programs: 44 },
+      coast: { calls: 87, triangles: 54477, programs: 44 },
+      portal: { calls: 98, triangles: 443995, programs: 44 },
+      interior: { calls: 80, triangles: 448789, programs: 44 },
     },
   },
   ultra: {
     before: {
-      paddies: { calls: 86, triangles: 30559, programs: 43 },
-      village: { calls: 145, triangles: 87169, programs: 43 },
-      station: { calls: 237, triangles: 95161, programs: 43 },
-      coast: { calls: 88, triangles: 36227, programs: 43 },
-      portal: { calls: 99, triangles: 44049, programs: 43 },
-      interior: { calls: 78, triangles: 28533, programs: 43 },
+      paddies: { calls: 84, triangles: 30617, programs: 43 },
+      village: { calls: 143, triangles: 87227, programs: 43 },
+      station: { calls: 235, triangles: 95219, programs: 43 },
+      coast: { calls: 86, triangles: 36285, programs: 43 },
+      portal: { calls: 97, triangles: 44107, programs: 43 },
+      interior: { calls: 79, triangles: 28597, programs: 43 },
     },
     after: {
-      paddies: { calls: 89, triangles: 1450027, programs: 44 },
-      village: { calls: 148, triangles: 1246873, programs: 44 },
-      station: { calls: 239, triangles: 851041, programs: 44 },
-      coast: { calls: 91, triangles: 122207, programs: 44 },
-      portal: { calls: 100, triangles: 507309, programs: 44 },
-      interior: { calls: 79, triangles: 490101, programs: 44 },
+      paddies: { calls: 87, triangles: 1450085, programs: 44 },
+      village: { calls: 146, triangles: 1175699, programs: 44 },
+      station: { calls: 237, triangles: 805607, programs: 44 },
+      coast: { calls: 89, triangles: 122265, programs: 44 },
+      portal: { calls: 98, triangles: 507367, programs: 44 },
+      interior: { calls: 80, triangles: 490165, programs: 44 },
     },
   },
 };
@@ -410,6 +424,20 @@ export const MEDIUM_BEFORE_MAPS: Readonly<Record<ReferenceViewName, Pick<RenderM
   coast: { programs: 40, textures: 25 },
   portal: { programs: 40, textures: 25 },
   interior: { programs: 40, textures: 23 },
+};
+
+/**
+ * The textures the lit cloud layers (#60) change on Medium and up, against main with the maps
+ * (04d0ff8): one array texture per layer, all three live at every view, where the cumulus had a
+ * texture per shape, uploaded as its clouds were first drawn (4 outside, 2 at the interior).
+ */
+export const CLOUD_LAYERS_TEXTURES: Readonly<Record<ReferenceViewName, number>> = {
+  paddies: -1,
+  village: -1,
+  station: -1,
+  coast: -1,
+  portal: -1,
+  interior: 1,
 };
 
 /**

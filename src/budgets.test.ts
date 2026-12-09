@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BUDGET_FACTORS,
   CI_TREND_REFERENCE,
+  CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GRASS_CALLS_PER_SLOT,
@@ -150,20 +151,20 @@ describe('render budgets', () => {
     }
   });
 
-  it('fit #51’s baked maps on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps and #60’s cloud layers on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    const textures = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view];
     for (const view of NAMES) {
-      const before = MEDIUM_BEFORE_MAPS[view];
       const budget = RENDER_BUDGETS.medium[view];
-      expect(before.programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
-      expect(before.textures + MAPS_ADDS.textures, view).toBeLessThanOrEqual(budget.textures);
+      expect(MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
     }
-    // Raised just so far: 0.05 less of either would not hold the maps somewhere.
+    // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
-    const fits = (programs: number, textures: number): boolean =>
+    const fits = (programs: number, textureFactor: number): boolean =>
       NAMES.every(
         (view) =>
           MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs <= Math.floor(base[view].programs * programs) &&
-          MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures <= Math.floor(base[view].textures * textures),
+          textures(view) <= Math.floor(base[view].textures * textureFactor),
       );
     expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
     expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
@@ -171,7 +172,7 @@ describe('render budgets', () => {
     expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
   });
 
-  it('fit #64’s grass on every preset with it, High within 1.5 M triangles at the paddies, and Medium’s raised factors no higher than needed', () => {
+  it('fit #64’s grass on every preset with it, High within 1.5 M triangles at the paddies, and Medium’s programs raised no higher than needed', () => {
     for (const preset of ['medium', 'high', 'ultra'] as const) {
       for (const view of NAMES) {
         const { before, after } = { before: GRASS_FRAME[preset].before[view], after: GRASS_FRAME[preset].after[view] };
@@ -194,12 +195,12 @@ describe('render budgets', () => {
     expect(RENDER_BUDGETS.high.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
     expect(RENDER_BUDGETS.ultra.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
-    // Medium's calls and programs: 0.01 less of either would not hold the grass somewhere.
+    // Medium's calls hold the grass at 1.42×; its programs' 1.76×, 0.01 less would not.
     const base = PRE_EPIC_BASELINE.counts;
     const fits = (key: 'calls' | 'programs', factor: number): boolean =>
       NAMES.every((view) => GRASS_FRAME.medium.after[view][key] <= Math.floor(base[view][key] * factor));
+    expect(BUDGET_FACTORS.medium.calls).toBe(1.42);
     expect(fits('calls', BUDGET_FACTORS.medium.calls)).toBe(true);
-    expect(fits('calls', BUDGET_FACTORS.medium.calls - 0.01)).toBe(false);
     expect(fits('programs', BUDGET_FACTORS.medium.programs)).toBe(true);
     expect(fits('programs', BUDGET_FACTORS.medium.programs - 0.01)).toBe(false);
     // Low draws no grass (config.ts), so its counts and budget are unchanged.

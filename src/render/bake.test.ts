@@ -9,7 +9,7 @@ import {
   type ShaderMaterial,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
+import { BAKE_ALTOCUMULUS_SHAPES, BAKE_CIRRUS_SHAPES, BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
 import { ALBEDO, GOLDEN_HOUR, POSTER } from '../palette';
 import {
   bakeCount,
@@ -129,25 +129,44 @@ describe('painting', () => {
     // Nothing below the flat base.
     const base = Math.ceil(r.height * 0.8);
     for (let y = base; y < r.height; y++) for (let x = 0; x < r.width; x++) expect(texel(r, x, y)).toBeLessThan(128);
-    // A substantial body, brighter in its upper half than its lower half.
+    // A substantial body.
     let inside = 0;
-    const light = { upper: 0, upperN: 0, lower: 0, lowerN: 0 };
+    for (let i = 0; i < r.width * r.height; i++) if ((r.data[i * 4] ?? 0) >= 128) inside++;
+    expect(inside).toBeGreaterThan(r.width * r.height * 0.15);
+    // Its lighting maps (#60; cloudBake.ts): the 2.5D normal (G: x, B: y) faces up over the upper
+    // half and down at the flat base, out to the left and right along each row's ends; the
+    // thickness (A) is 0 at the outline and grows inwards.
+    const normals = { upper: 0, upperN: 0, base: 0, baseN: 0, left: 0, right: 0, rows: 0 };
     for (let y = 0; y < r.height; y++) {
+      let first = -1;
+      let last = -1;
       for (let x = 0; x < r.width; x++) {
         if (texel(r, x, y) < 128) continue;
-        inside++;
-        const l = (texel(r, x, y, 1) + texel(r, x, y, 2)) / 2;
+        if (first < 0) first = x;
+        last = x;
         if (y < base / 2) {
-          light.upper += l;
-          light.upperN++;
-        } else {
-          light.lower += l;
-          light.lowerN++;
+          normals.upper += texel(r, x, y, 2);
+          normals.upperN++;
+        } else if (y >= base - 4) {
+          normals.base += texel(r, x, y, 2);
+          normals.baseN++;
         }
       }
+      if (first < 0 || last - first < 20 || y >= base - 6) continue;
+      normals.left += texel(r, first, y, 1);
+      normals.right += texel(r, last, y, 1);
+      normals.rows++;
     }
-    expect(inside).toBeGreaterThan(r.width * r.height * 0.15);
-    expect(light.upper / light.upperN).toBeGreaterThan((light.lower / light.lowerN) * 1.3);
+    expect(normals.upper / normals.upperN).toBeGreaterThan(140);
+    expect(normals.base / normals.baseN).toBeLessThan(100);
+    expect(normals.left / normals.rows).toBeLessThan(90);
+    expect(normals.right / normals.rows).toBeGreaterThan(166);
+    const middle = Math.round(base * 0.6);
+    const row = Array.from({ length: r.width }, (_, x) => x).filter((x) => texel(r, x, middle) >= 128);
+    const edge = texel(r, row[0] ?? 0, middle, 3);
+    const deep = texel(r, Math.round(((row[0] ?? 0) + (row.at(-1) ?? 0)) / 2), middle, 3);
+    expect(edge).toBeLessThan(90);
+    expect(deep).toBeGreaterThan(200);
   });
 });
 
@@ -259,14 +278,12 @@ describe('baked textures', () => {
     expect(field.uniforms.uMap!.value).toBe(textures.grass);
     expect(bank.uniforms.uMap!.value).toBe(textures.grass);
 
-    // Two skies use the same cloud textures.
+    // Two skies use the same cloud textures, one per layer.
     const skyA = new Sky(look, getBakedTextures());
     const skyB = new Sky(look, getBakedTextures());
-    const maps = (sky: Sky): Set<unknown> =>
-      new Set(sky.clouds.map((c) => (c.material as ShaderMaterial).uniforms.uMap!.value));
-    for (const map of maps(skyA)) expect(textures.clouds).toContain(map);
-    const shared = maps(skyA);
-    expect([...maps(skyB)].every((map) => shared.has(map))).toBe(true);
+    const maps = (sky: Sky): unknown[] => sky.layers.map((layer) => (layer.mesh.material as ShaderMaterial).uniforms.uMaps!.value);
+    expect(maps(skyA)).toEqual([textures.clouds.cumulus, textures.clouds.altocumulus, textures.clouds.cirrus]);
+    expect(maps(skyB).every((map, i) => map === maps(skyA)[i])).toBe(true);
 
     // Running frames paints nothing more.
     const camera = new PerspectiveCamera();
@@ -281,8 +298,15 @@ describe('baked textures', () => {
       expect(t.wrapS).toBe(RepeatWrapping);
       expect(t.wrapT).toBe(RepeatWrapping);
     }
-    expect(textures.clouds).toHaveLength(BAKE_CLOUD_SHAPES);
-    for (const t of textures.clouds) expect(t.colorSpace).toBe(NoColorSpace);
+    // One array texture per cloud layer, a layer of it per shape: data, mipmapped.
+    expect(textures.clouds.cumulus.image.depth).toBe(BAKE_CLOUD_SHAPES);
+    expect(textures.clouds.altocumulus.image.depth).toBe(BAKE_ALTOCUMULUS_SHAPES);
+    expect(textures.clouds.cirrus.image.depth).toBe(BAKE_CIRRUS_SHAPES);
+    for (const t of Object.values(textures.clouds)) {
+      expect(t.colorSpace).toBe(NoColorSpace);
+      expect(t.minFilter).toBe(LinearMipmapLinearFilter);
+      expect(t.wrapS).toBe(ClampToEdgeWrapping);
+    }
     expect(textures.dither.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.wrapS).toBe(RepeatWrapping);
     // The poster atlas: colours, clamped (it does not tile), with no mipmaps, whose smaller

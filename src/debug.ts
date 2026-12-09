@@ -56,9 +56,24 @@ export interface DebugHandle {
   readonly pixelRatio: number;
   /** Frames drawn so far. */
   readonly frames: number;
-  /** Cloud billboards in the sky, and how many of them are inside the camera's view. */
+  /**
+   * Cloud billboards drawn in the sky (every shown layer's), how many of them are inside the
+   * camera's view, and how many layers the preset draws (#60: Low the cumulus alone).
+   */
   readonly clouds: number;
   readonly cloudsInView: number;
+  readonly cloudLayers: number;
+  /**
+   * The cloud billboards inside the camera's view, as rectangles on the canvas (fractions from
+   * the top left; they may reach past its edges), with their layer, and where the shape's lowest
+   * point falls (`baseY`), nearest the middle of the canvas first.
+   */
+  cloudBoxes(): CloudBox[];
+  /**
+   * Show or hide the preset's cloud layers, or one of them (`cumulus`, `altocumulus`, `cirrus`), to
+   * tell the clouds' pixels from the sky's, and redraw.
+   */
+  setCloudsVisible(visible: boolean, layer?: string): void;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
@@ -231,6 +246,8 @@ export interface DebugHandle {
   screenPoint(distance: number, height: number, lateral: number): { x: number; y: number; hidden: boolean };
   /** Show or hide the streamed world (to look at the sky alone). */
   setWorldVisible(visible: boolean): void;
+  /** Show or hide the carriage (its interior and window frame), to look at the sky unobstructed. */
+  setCarriageVisible(visible: boolean): void;
   /**
    * Show or hide every mesh of the streamed world whose name starts with `prefix` (`houses-`
    * takes the houses and their outlines), until its slot is next built; returns how many. So a
@@ -258,6 +275,16 @@ export interface DebugHandle {
   nextFeature(kind: FeatureKind, from: number): LineFeature | null;
   /** The biome weights at a distance along the line (m) for this seed (world/biomes.ts). */
   biomeAt(distance: number): BiomeWeights;
+}
+
+/** A cloud billboard on the canvas (see {@link DebugHandle.cloudBoxes}). */
+export interface CloudBox {
+  readonly layer: string;
+  readonly x0: number;
+  readonly x1: number;
+  readonly y0: number;
+  readonly y1: number;
+  readonly baseY: number;
 }
 
 /** renderer.info over one frame (see {@link DebugHandle.renderInfo}). */
@@ -346,15 +373,62 @@ export function installDebugHandle(
     get frames() {
       return engine.frames;
     },
-    clouds: sky.clouds.length,
+    get clouds() {
+      return sky.billboards().length;
+    },
     get cloudsInView() {
       const camera = engine.camera;
       camera.updateMatrixWorld();
-      sky.object.updateMatrixWorld();
       const frustum = new Frustum().setFromProjectionMatrix(
         new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       );
-      return sky.clouds.filter((cloud) => frustum.intersectsObject(cloud)).length;
+      return sky.billboards().filter((cloud) => frustum.intersectsSphere(cloud.bounds)).length;
+    },
+    get cloudLayers() {
+      return sky.cloudLayers;
+    },
+    cloudBoxes() {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      const frustum = new Frustum().setFromProjectionMatrix(
+        new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      );
+      const eye = camera.getWorldPosition(new Vector3());
+      const toCanvas = (p: Vector3): { x: number; y: number } => {
+        const ndc = p.clone().project(camera);
+        return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
+      };
+      return sky
+        .billboards()
+        .filter((cloud) => frustum.intersectsSphere(cloud.bounds))
+        .map((cloud) => {
+          // Upright, facing the camera across: its right edge is along the horizontal normal.
+          const facing = new Vector3(eye.x - cloud.centre.x, 0, eye.z - cloud.centre.z).normalize();
+          const right = new Vector3(facing.z, 0, -facing.x).multiplyScalar(cloud.width / 2);
+          const up = new Vector3(0, cloud.height / 2, 0);
+          const corners = [
+            toCanvas(cloud.centre.clone().sub(right).add(up)),
+            toCanvas(cloud.centre.clone().add(right).add(up)),
+            toCanvas(cloud.centre.clone().sub(right).sub(up)),
+            toCanvas(cloud.centre.clone().add(right).sub(up)),
+          ];
+          const base = toCanvas(new Vector3(cloud.centre.x, cloud.baseY, cloud.centre.z));
+          return {
+            layer: cloud.layer,
+            x0: Math.min(...corners.map((c) => c.x)),
+            x1: Math.max(...corners.map((c) => c.x)),
+            y0: Math.min(...corners.map((c) => c.y)),
+            y1: Math.max(...corners.map((c) => c.y)),
+            baseY: base.y,
+          };
+        })
+        .sort((a, b) => Math.hypot((a.x0 + a.x1) / 2 - 0.5, (a.y0 + a.y1) / 2 - 0.5) - Math.hypot((b.x0 + b.x1) / 2 - 0.5, (b.y0 + b.y1) / 2 - 0.5));
+    },
+    setCloudsVisible(visible: boolean, kind?: string) {
+      sky.layers.forEach((layer, i) => {
+        if (i < sky.cloudLayers && (kind === undefined || kind === layer.kind)) layer.mesh.visible = visible;
+      });
+      engine.redraw();
     },
     get bakes() {
       return bakeCount();
@@ -559,6 +633,9 @@ export function installDebugHandle(
     },
     setWorldVisible(visible: boolean) {
       world.object.visible = visible;
+    },
+    setCarriageVisible(visible: boolean) {
+      carriage.object.visible = visible;
     },
     setMeshesVisible(prefix: string, visible: boolean) {
       let n = 0;
