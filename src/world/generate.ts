@@ -95,6 +95,13 @@ export interface FencePost {
 /** A cross-section of the embankment the track runs on, sampled along the line. */
 export interface EmbankmentSample {
   x: number;
+  /**
+   * The structure the track is on or in here, from the schedule (world/line.ts): `bridge`
+   * where the sample lies in a bridge's extent (the ground may drop to the river below a level
+   * rail), `tunnel` in a tunnel's, otherwise null. The embankment is still drawn everywhere;
+   * the layer for each structure decides what to change under it.
+   */
+  structure: 'bridge' | 'tunnel' | null;
   /** Lateral position of the track centreline. */
   centre: number;
   /** Height of the flat top above the ground datum. */
@@ -309,14 +316,20 @@ function generateFence(seed: number, start: number, end: number): FencePost[] {
 function generateEmbankment(seed: number, start: number, length: number): EmbankmentSample[] {
   const samples: EmbankmentSample[] = [];
   const count = Math.round(length / EMBANKMENT_SAMPLE_STEP);
+  const features = featuresIn(seed, start, start + length);
   for (let i = 0; i <= count; i++) {
     const x = i * EMBANKMENT_SAMPLE_STEP;
     const world = start + x;
+    let structure: EmbankmentSample['structure'] = null;
+    for (const f of features) {
+      if ((f.kind === 'bridge' || f.kind === 'tunnel') && f.start <= world && world < f.end) structure = f.kind;
+    }
     const track = trackCentreline(world);
     const n = valueNoise1D(seed, SALT_EMBANKMENT, world / EMBANKMENT_WAVELENGTH);
     const slope = EMBANKMENT_SLOPE_MIN + (EMBANKMENT_SLOPE_MAX - EMBANKMENT_SLOPE_MIN) * n;
     samples.push({
       x,
+      structure,
       centre: track.lateral,
       height: track.height,
       crestHalfWidth: EMBANKMENT_CREST_HALF_WIDTH,

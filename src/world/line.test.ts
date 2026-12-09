@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHUNK_LENGTH,
   CRUISE_SPEED,
   FEATURE_SPACING_M,
   OPENING_STOP_BY_S,
@@ -17,6 +18,7 @@ import {
   featuresIn,
   nextFeature,
   nextStop,
+  ownsPoint,
   segmentFeatures,
   toChunkFeature,
   type LineFeature,
@@ -147,6 +149,21 @@ describe('feature schedule', () => {
           expect(segmentStart(seed, k + 1) - f.end).toBeGreaterThanOrEqual(FEATURE_SPACING_M / 2);
         }
         expect(segmentFeatures(seed, k).filter((f) => f.kind === 'station')).toHaveLength(1);
+      }
+    }
+  });
+
+  it('gives each single point of a feature, a stop or a road centre, to exactly one chunk', () => {
+    for (const seed of SEEDS.slice(0, 6)) {
+      for (const f of line(seed, 0, 30_000)) {
+        const point = f.kind === 'station' ? f.stop : f.kind === 'crossing' ? (f.roadStart + f.roadEnd) / 2 : f.start;
+        const owners: number[] = [];
+        for (let index = Math.floor(f.start / CHUNK_LENGTH) - 1; index <= Math.ceil(f.end / CHUNK_LENGTH); index++) {
+          const local = toChunkFeature(f, index * CHUNK_LENGTH);
+          if (local.x1 <= 0 || local.x0 >= CHUNK_LENGTH) continue;
+          if (ownsPoint({ length: CHUNK_LENGTH }, point - index * CHUNK_LENGTH)) owners.push(index);
+        }
+        expect(owners, `${f.kind} ${f.id}`).toEqual([Math.floor(point / CHUNK_LENGTH)]);
       }
     }
   });

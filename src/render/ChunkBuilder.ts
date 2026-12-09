@@ -91,9 +91,22 @@ export interface LayerFrame {
 export interface FeatureLayer<C> {
   /** Its meshes, added to the slot's group once (positioned chunk-locally inside it). */
   readonly object: Object3D;
-  /** Fill with chunk `chunk` (show what it holds, hide the rest). */
+  /**
+   * Fill with chunk `chunk` (show what it holds, hide the rest). The chunk is plain data made
+   * for this build alone (a fresh ChunkDescription or a fresh, frozen FarChunk), so the layer
+   * may keep a reference to it, or to anything in it, until its next `build`; it must never
+   * change it.
+   *
+   * A feature that runs across a chunk edge is in every chunk it overlaps, each with the
+   * feature's whole extent. Draw the parts of it that lie in [0, length) in each chunk, and a
+   * single-point object of it (a station's name board at `stopX`, a crossing's lights at its
+   * road centre) only in the chunk that owns the point: world/line.ts, `ownsPoint`.
+   */
   build(chunk: C): void;
-  /** Optional per-frame update while the slot holds a chunk (crossing lights, barriers). Must not allocate. */
+  /**
+   * Optional per-frame update of this slot while it holds a chunk (one crossing's lights and
+   * barriers). Called after streaming, for every slot holding a chunk. Must not allocate.
+   */
   update?(frame: LayerFrame): void;
   /** Free the slot's own GPU resources (not those shared by the kind). */
   dispose(): void;
@@ -102,6 +115,13 @@ export interface FeatureLayer<C> {
 /** Makes one slot's layer; made once per world by a LayerKind. */
 export interface LayerFactory<C> {
   create(): FeatureLayer<C>;
+  /**
+   * Optional per-frame update of what the kind shares across its slots (a tunnel's darkness
+   * and the glass reflection, the crossing lights' shared blink uniform). Called exactly once
+   * per World.update, before the slots' updates, whether or not any slot holds a chunk. Must
+   * not allocate.
+   */
+  update?(frame: LayerFrame): void;
   /** Free what the kind shares across slots (after every slot's layer is disposed). */
   dispose(): void;
 }
@@ -128,9 +148,17 @@ export interface FarChunk {
   readonly chunks: readonly ChunkRidges[];
 }
 
-/** How the ground material draws a cover: 0 a paddy, 1 a dry field (every cover no layer draws yet). */
-export function groundKind(cover: GroundCover): number {
-  return cover === 'paddy' ? 0 : 1;
+/**
+ * How the middle band's own ground draws a strip of a cover: as a rice paddy, as a dry field,
+ * or not at all (`none`), leaving the strip to a feature layer that draws that cover itself.
+ * The table lives in render/layers.ts (GROUND_COVER_DRAW).
+ */
+export type GroundDraw = 'paddy' | 'field' | 'none';
+export type GroundCoverDraw = Readonly<Record<GroundCover, GroundDraw>>;
+
+/** The ground material's `aKind` for a drawn strip: 0 a paddy, 1 a dry field. */
+export function groundKind(draw: Exclude<GroundDraw, 'none'>): number {
+  return draw === 'paddy' ? 0 : 1;
 }
 
 /** Most poles in one chunk: nominal spacing, both neighbours jittered inwards, plus one spare. */
@@ -455,7 +483,7 @@ export class NearSlot {
   }
   /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
   updateLayers(frame: LayerFrame): void {
-    for (const layer of this.layers) layer.update?.(frame);
+    for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
   }
 }
 
@@ -465,8 +493,11 @@ export class MiddleSlot {
   readonly ground: Mesh;
   /** The registered feature layers, built after the ground. */
   readonly layers: readonly FeatureLayer<ChunkDescription>[];
+  /** How each cover's strips are drawn (render/layers.ts, GROUND_COVER_DRAW). */
+  private readonly coverDraw: GroundCoverDraw;
 
-  constructor(kit: ChunkKit, layers: readonly LayerFactory<ChunkDescription>[] = []) {
+  constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
+    this.coverDraw = coverDraw;
     this.group.name = 'middle-chunk';
     const index: number[] = [];
     for (let q = 0; q < MAX_GROUND_STRIPS; q++) {
@@ -496,6 +527,9 @@ export class MiddleSlot {
     let q = 0;
     for (const strip of chunk.middle.groundStrips) {
       if (q >= MAX_GROUND_STRIPS) break;
+      const draw = this.coverDraw[strip.cover];
+      // A cover drawn by its own layer leaves no strip here.
+      if (draw === 'none') continue;
       // The levees belong to the whole field, so a field cut by a chunk edge keeps its local
       // coordinates from the field's real start and end.
       const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
@@ -515,7 +549,7 @@ export class MiddleSlot {
         local[v * 2 + 1] = l - strip.lateral0;
         size[v * 2] = w;
         size[v * 2 + 1] = h;
-        kind[v] = groundKind(strip.cover);
+        kind[v] = groundKind(draw);
         shade[v] = strip.shade;
       }
       q++;
@@ -532,7 +566,7 @@ export class MiddleSlot {
   }
   /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
   updateLayers(frame: LayerFrame): void {
-    for (const layer of this.layers) layer.update?.(frame);
+    for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
   }
 }
 
@@ -616,6 +650,6 @@ export class FarSlot {
   }
   /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
   updateLayers(frame: LayerFrame): void {
-    for (const layer of this.layers) layer.update?.(frame);
+    for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
   }
 }

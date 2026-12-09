@@ -97,7 +97,8 @@ export interface DebugHandle {
   readonly memory: { geometries: number; textures: number; programs: number };
   /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
-   * streaming and drawing at each step, as a fast ride would.
+   * streaming and drawing at each step, as a fast ride would. The feature layers' ride time
+   * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
    */
   fastForward(metres: number, step?: number): void;
   /**
@@ -228,9 +229,12 @@ export function installDebugHandle(
       if (!Number.isFinite(metres)) throw new RangeError(`fastForward distance must be finite: ${metres}`);
       const { renderer, scene, camera, ride } = engine;
       for (let moved = 0; moved < metres; moved += step) {
-        ride.distance += Math.min(step, metres - moved);
+        const d = Math.min(step, metres - moved);
+        ride.distance += d;
         carriage.update(ride.distance, ride.speed, engine.sway);
-        world.update(ride.distance);
+        // Feature layers' ride time runs on as the step would take at the current speed
+        // (and holds when the train is at rest).
+        world.update(ride.distance, ride.speed > 0 ? d / ride.speed : 0);
         renderer.render(scene, camera);
       }
     },

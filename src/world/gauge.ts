@@ -142,8 +142,14 @@ const ridges: FootprintSource = (chunk, out) => {
   }
 };
 
-/** Every footprint source, one per kind of generated object. Add yours here. */
-export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [poles, wires, fence, ground, ridges];
+/** Every footprint source, one per kind of generated object. Append one line for yours. */
+export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
+  poles,
+  wires,
+  fence,
+  ground,
+  ridges,
+];
 
 /** A box round every object the chunk description makes (at full pole density). */
 export function footprints(chunk: ChunkDescription): Footprint[] {

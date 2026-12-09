@@ -207,7 +207,9 @@ export function featuresIn(seed: number, from: number, to: number): LineFeature[
  * nothing once the segment's layout is cached, so it can be asked every frame.
  */
 export function featureAt(seed: number, distance: number): LineFeature | null {
-  for (const f of segmentFeatures(seed, segmentIndexAt(seed, distance))) {
+  const features = segmentFeatures(seed, segmentIndexAt(seed, distance));
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i] as LineFeature;
     if (f.start <= distance && distance < f.end) return f;
   }
   return null;
@@ -244,12 +246,28 @@ interface ChunkFeatureBase {
   x1: number;
 }
 
-/** A feature as a chunk description holds it: plain data, positions chunk-local (`x` names). */
+/**
+ * A feature as a chunk description holds it: plain data, positions chunk-local (`x` names).
+ *
+ * A feature that runs across a chunk edge appears in every chunk it overlaps, each with its
+ * whole extent. Each chunk draws the part of it inside [0, length); a single-point object of
+ * the feature is drawn only by the chunk that owns the point (`ownsPoint`): a station's stop
+ * point `stopX` (its name board, the stop marker), a crossing's road centre
+ * `(roadX0 + roadX1) / 2` (its lights and barrier masts).
+ */
 export type ChunkFeature =
   | (ChunkFeatureBase & { kind: 'station'; /** The stop point. */ stopX: number })
   | (ChunkFeatureBase & { kind: 'crossing'; /** The road's edges. */ roadX0: number; roadX1: number })
   | (ChunkFeatureBase & { kind: 'tunnel' })
   | (ChunkFeatureBase & { kind: 'bridge' });
+
+/**
+ * Whether a chunk owns the chunk-local point `x`: it lies in [0, length). Every point along
+ * the line is owned by exactly one chunk, so an object drawn there is drawn once.
+ */
+export function ownsPoint(chunk: { readonly length: number }, x: number): boolean {
+  return x >= 0 && x < chunk.length;
+}
 
 /** A feature in the frame of a chunk starting at `chunkStart`. */
 export function toChunkFeature(f: LineFeature, chunkStart: number): ChunkFeature {

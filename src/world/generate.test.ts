@@ -401,6 +401,27 @@ describe('Phase 1 content and the line features', () => {
   });
 });
 
+describe('embankment structure', () => {
+  it('marks the samples in bridges and tunnels from the schedule, and no others', () => {
+    const marked = { bridge: 0, tunnel: 0 };
+    for (const seed of [9, 31337, 4242]) {
+      for (let index = 0; index < 60; index++) {
+        const chunk = generateChunk(seed, index);
+        for (const sample of chunk.near.embankment) {
+          const at = chunk.start + sample.x;
+          const holding = featuresIn(seed, at - 1, at + 1).find(
+            (f) => (f.kind === 'bridge' || f.kind === 'tunnel') && f.start <= at && at < f.end,
+          );
+          expect(sample.structure, `seed ${seed} at ${at}`).toBe(holding?.kind ?? null);
+          if (sample.structure) marked[sample.structure]++;
+        }
+      }
+    }
+    expect(marked.bridge).toBeGreaterThan(0);
+    expect(marked.tunnel).toBeGreaterThan(0);
+  });
+});
+
 describe('ground cover', () => {
   it('is chosen from the biome weights at each field, the same on both sides of a chunk edge', () => {
     const seen = new Set<string>();

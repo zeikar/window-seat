@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { OPENING_STRETCH_M } from '../src/config';
 import { RENDER_WAIT } from './timing';
 
 // The line's layout through the debug handle: features and biomes for the test seed, found
@@ -34,13 +35,13 @@ test('the debug handle finds the next feature of each kind and the biome mix for
   expect(crossing?.kind).toBe('crossing');
   expect(tunnel?.kind).toBe('tunnel');
   expect(station?.kind).toBe('station');
-  // The opening: a crossing, then a tunnel, then the first stop, all within about 5 km.
+  // The opening: a crossing, then a tunnel, then the first stop, all within the opening stretch.
   expect(crossing!.start).toBeGreaterThan(0);
   expect(tunnel!.start).toBeGreaterThan(crossing!.end);
   expect(station!.start).toBeGreaterThan(tunnel!.end);
   const stop = station!.kind === 'station' ? station!.stop : Number.NaN;
   expect(stop).toBeGreaterThan(station!.start);
-  expect(stop).toBeLessThan(5000);
+  expect(stop).toBeLessThan(OPENING_STRETCH_M);
   const sum = Object.values(atStart).reduce((a, b) => a + b, 0);
   expect(sum).toBeCloseTo(1, 9);
   expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).village, stop)).toBe(1);

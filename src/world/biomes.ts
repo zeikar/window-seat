@@ -187,7 +187,7 @@ function smoothstep(f: number): number {
  * boundary. Pure and continuous in distance.
  */
 export function biomeWeights(seed: number, distance: number, out: BiomeWeights = emptyWeights()): BiomeWeights {
-  for (const b of BIOMES) out[b] = 0;
+  for (let i = 0; i < BIOMES.length; i++) out[BIOMES[i] as Biome] = 0;
   const segment = segmentIndexAt(seed, distance);
   const stretches = segmentStretches(seed, segment);
   const index = stretchIndex(stretches, distance);

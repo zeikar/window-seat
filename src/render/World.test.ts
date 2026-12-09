@@ -36,6 +36,7 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
+import { GROUND_COVER_DRAW } from './layers';
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -322,6 +323,7 @@ describe('World', () => {
   it('builds registered feature layers in every slot from its chunk, updates them each frame and disposes them', () => {
     const log: string[] = [];
     const frames: LayerFrame[] = [];
+    const kindFrames: string[] = [];
     const built = new Map<string, unknown>();
     const kind = <C>(name: string, id: (chunk: C) => number): LayerKind<C> => ({
       name,
@@ -341,6 +343,7 @@ describe('World', () => {
               dispose: () => log.push(`dispose ${object.name}`),
             };
           },
+          update: (frame) => kindFrames.push(`${name} ${frame.distance}`),
           dispose: () => log.push(`dispose kit ${name}`),
         };
       },
@@ -371,8 +374,18 @@ describe('World', () => {
     expect(farSlot).toBeDefined();
     // Every frame, the built slots' layers see the train's distance and the ride time, in one reused object.
     frames.length = 0;
+    kindFrames.length = 0;
     world.update(4010, 0.25);
     world.update(4020, 0.25);
+    // Each layer kind updates exactly once per frame.
+    expect(kindFrames).toEqual([
+      'near-test 4010',
+      'middle-test 4010',
+      'far-test 4010',
+      'near-test 4020',
+      'middle-test 4020',
+      'far-test 4020',
+    ]);
     const active = world.stats.active;
     expect(frames).toHaveLength(2 * (active.near + active.middle + active.far));
     expect(new Set(frames).size).toBe(1);
@@ -382,6 +395,54 @@ describe('World', () => {
     expect(log.filter((l) => l.startsWith('dispose near-test-'))).toHaveLength(slots.near);
     expect(log.filter((l) => l.startsWith('dispose far-test-'))).toHaveLength(slots.far);
     expect(log.slice(-3)).toEqual(['dispose kit near-test', 'dispose kit middle-test', 'dispose kit far-test']);
+  });
+
+  it('hands far layers a fresh, frozen far chunk per build, which they may keep', () => {
+    const kept: FarChunk[] = [];
+    const farKind: LayerKind<FarChunk> = {
+      name: 'far-keeper',
+      setup: () => ({
+        create: () => ({ object: new Group(), build: (far) => kept.push(far), dispose: () => {} }),
+        dispose: () => {},
+      }),
+    };
+    const world = new World(look, textures, { seed: 5, layers: { far: [farKind] } });
+    world.prime(0);
+    const snapshot0 = kept.map((f) => ({ index: f.index, start: f.start, first: f.chunks[0]?.start }));
+    world.prime(40_000);
+    expect(kept.length).toBeGreaterThan(snapshot0.length);
+    expect(new Set(kept).size).toBe(kept.length);
+    for (const far of kept) {
+      expect(Object.isFrozen(far)).toBe(true);
+      expect(Object.isFrozen(far.chunks)).toBe(true);
+      expect(far.start).toBe(far.index * FAR_CHUNK_LENGTH);
+      expect(far.chunks[0]?.start).toBe(far.start);
+    }
+    // What the first builds handed over is unchanged by the later ones.
+    expect(kept.slice(0, snapshot0.length).map((f) => ({ index: f.index, start: f.start, first: f.chunks[0]?.start }))).toEqual(
+      snapshot0,
+    );
+  });
+
+  it("leaves a cover drawn 'none' to its layer, drawing every other strip", () => {
+    const seed = 77;
+    const world = new World(look, textures, {
+      seed,
+      groundCoverDraw: { ...GROUND_COVER_DRAW, mountain: 'none', village: 'none' },
+    });
+    world.prime(1500);
+    let skipped = 0;
+    for (const [i, slot] of world.middle.slots.entries()) {
+      const index = world.middle.indexAt(i);
+      if (Number.isNaN(index)) continue;
+      const strips = generateChunk(seed, index).middle.groundStrips;
+      const drawn = strips.filter((s) => s.cover !== 'mountain' && s.cover !== 'village');
+      skipped += strips.length - drawn.length;
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length);
+    }
+    expect(skipped).toBeGreaterThan(0);
+    // By default every cover is drawn by the band's own ground, as a paddy or a field.
+    expect(Object.values(GROUND_COVER_DRAW).every((d) => d !== 'none')).toBe(true);
   });
 
   it('builds no feature layers until a kind is registered', () => {
