@@ -26,6 +26,10 @@ function stubRenderer() {
     toneMappingExposure: 1,
     autoClear: true,
     getPixelRatio: () => 1,
+    compiled: [] as { object: unknown; target: WebGLRenderTarget | null; toneMapping: ToneMapping }[],
+    compile(object: unknown) {
+      renderer.compiled.push({ object, target, toneMapping: renderer.toneMapping });
+    },
     getRenderTarget: () => target,
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
@@ -135,6 +139,22 @@ describe('PostChain', () => {
     expect(material.defines).not.toHaveProperty('NEUTRAL_TONE_MAPPING');
     // The dither tile's size reaches the shader.
     expect(material.defines.DITHER_SIZE).toBe('64.0');
+  });
+
+  it('compiles the scene for the HDR target and the final pass, with its operator, for the screen', () => {
+    const { chain, renderer, scene } = setup();
+    renderer.toneMapping = NeutralToneMapping;
+    chain.compile();
+    expect(renderer.compiled).toEqual([
+      { object: scene, target: chain.sceneTarget, toneMapping: NeutralToneMapping },
+      { object: chain.finalPass.mesh, target: null, toneMapping: NeutralToneMapping },
+    ]);
+    // The final pass's shader already has the operator: the first frame rebuilds nothing.
+    expect(chain.finalPass.material.defines).toHaveProperty('NEUTRAL_TONE_MAPPING');
+    const version = chain.finalPass.material.version;
+    chain.render();
+    expect(chain.finalPass.material.version).toBe(version);
+    expect(renderer.getRenderTarget()).toBeNull();
   });
 
   it('frees its targets and the final pass on dispose', () => {

@@ -63,6 +63,9 @@ export class PostChain {
   readonly composer: EffectComposer;
   readonly finalPass: FinalPass;
   private readonly scenePass: ScenePass;
+  private readonly renderer: WebGLRenderer;
+  private readonly scene: Scene;
+  private readonly camera: Camera;
 
   /** Sizes are CSS pixels; the targets are `pixelRatio` times that. */
   constructor(
@@ -74,6 +77,9 @@ export class PostChain {
     pixelRatio: number,
     options: PostChainOptions,
   ) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
     const w = Math.max(1, Math.floor(width * pixelRatio));
     const h = Math.max(1, Math.floor(height * pixelRatio));
     const target = new WebGLRenderTarget(w, h, {
@@ -96,6 +102,22 @@ export class PostChain {
    */
   get sceneTarget(): WebGLRenderTarget {
     return this.composer.readBuffer;
+  }
+
+  /**
+   * Compile the scene's materials for the HDR target (linear output, no tone mapping) and the
+   * final pass for the screen, with the renderer's operator, so no program is made at the
+   * first frame.
+   */
+  compile(): void {
+    const renderer = this.renderer;
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.sceneTarget);
+    renderer.compile(this.scene, this.camera);
+    renderer.setRenderTarget(null);
+    this.finalPass.sync(renderer);
+    renderer.compile(this.finalPass.mesh, this.finalPass.camera);
+    renderer.setRenderTarget(previous);
   }
 
   /** Resize every target in place (CSS pixels × pixel ratio); a no-op at the same size. */

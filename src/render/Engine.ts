@@ -255,17 +255,8 @@ export class Engine {
    * first frame on.
    */
   compile(): void {
-    const { renderer } = this;
-    if (this.post) {
-      const previous = renderer.getRenderTarget();
-      renderer.setRenderTarget(this.post.sceneTarget);
-      renderer.compile(this.scene, this.camera);
-      renderer.setRenderTarget(null);
-      renderer.compile(this.post.finalPass.mesh, this.post.finalPass.camera);
-      renderer.setRenderTarget(previous);
-    } else {
-      renderer.compile(this.scene, this.camera);
-    }
+    if (this.post) this.post.compile();
+    else this.renderer.compile(this.scene, this.camera);
   }
 
   /** Frames drawn since construction. */

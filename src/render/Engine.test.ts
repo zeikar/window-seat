@@ -119,33 +119,17 @@ describe('Engine', () => {
     expect(calls).toEqual(['reset', 'canvas']);
   });
 
-  it('compiles the scene for the HDR target, and the final pass for the screen', () => {
-    const bound: unknown[] = [];
-    const compiled: [unknown, unknown, unknown][] = [];
-    let target: unknown = null;
-    const renderer = {
-      getRenderTarget: () => target,
-      setRenderTarget: (t: unknown) => {
-        target = t;
-        bound.push(t);
-      },
-      compile: (s: unknown, c: unknown) => compiled.push([s, c, target]),
-    };
+  it('compiles through the post chain on the HDR path, or the scene for the canvas', () => {
+    const calls: string[] = [];
     const scene = {};
     const camera = {};
-    const sceneTarget = {};
-    const finalPass = { mesh: {}, camera: {} };
+    const renderer = { compile: (s: unknown, c: unknown) => calls.push(s === scene && c === camera ? 'canvas' : 'other') };
     const compile = Engine.prototype.compile;
-
-    compile.call({ renderer, scene, camera, post: { sceneTarget, finalPass } });
-    expect(compiled).toEqual([
-      [scene, camera, sceneTarget],
-      [finalPass.mesh, finalPass.camera, null],
-    ]);
-    expect(target).toBeNull();
-    compiled.length = 0;
+    compile.call({ renderer, scene, camera, post: { compile: () => calls.push('post') } });
+    expect(calls).toEqual(['post']);
+    calls.length = 0;
     compile.call({ renderer, scene, camera, post: null });
-    expect(compiled).toEqual([[scene, camera, null]]);
+    expect(calls).toEqual(['canvas']);
   });
 
   it('redraws without advancing time only while started and stopped', () => {
