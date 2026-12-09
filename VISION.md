@@ -4,7 +4,7 @@ The project's constitution. The design detail lives in [docs/PLAN.md](docs/PLAN.
 
 ## Goal
 
-An endless ride at the window of a rural Japanese local train, in the browser, that looks like a background painting from a slice-of-life anime and is worth leaving on for an evening.
+An endless ride at the window of a rural Japanese local train, in the browser, that looks like a modern anime film background, in real-time 3D (soft cel shading and clean silhouettes on semi-realistic, physically lit surroundings), and is worth leaving on for an evening.
 
 ## Target users
 
@@ -14,7 +14,7 @@ An endless ride at the window of a rural Japanese local train, in the browser, t
 ## Quality bar
 
 - Every phase meets its "done when" in docs/PLAN.md before the next starts.
-- 60 fps on a recent MacBook without the fan spinning up, checked with the GPU timer overlay.
+- 60 fps on a recent MacBook at the High quality preset without the fan spinning up, checked with the GPU timer overlay. Each preset meets its budget in docs/PLAN.md, and Low still runs in CI's SwiftShader.
 - A 30-minute soak shows no heap growth, frame-time drift or renderer resource drift.
 - A change to what is on screen ships with a screenshot.
 
@@ -32,5 +32,6 @@ Only a human edits this section.
 
 1. Phase 1, the ride: a golden-hour train window with paddies, poles and far ridges, cel-shaded.
 2. Phase 2, the line: stations, crossings, villages, rivers, coast and tunnels.
-3. Phase 3, time and weather: the day cycle, night, rain, snow and seasons.
-4. Phase 4, polish: soundscape, performance, variety.
+3. The look (between Phase 2 and Phase 3): anime NPR shading on physically based materials, a physical sky, sun shadows, image-based light, water reflections, vegetation and an HDR post chain, scaled by Low, Medium, High and Ultra quality presets with per-preset budgets.
+4. Phase 3, time and weather: the day cycle, night, rain, snow and seasons.
+5. Phase 4, polish: soundscape, performance, variety.

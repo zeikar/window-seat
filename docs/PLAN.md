@@ -2,13 +2,13 @@
 
 > The next station is somewhere you've never been.
 
-**Document version:** v0.1
-**Project:** A Japanese local train ride in the browser, drawn like an anime background
+**Document version:** v0.2 (the look overhaul, epic #44)
+**Project:** A Japanese local train ride in the browser, drawn like a modern anime film background, in real-time 3D
 **Goal:** A small side project that stands on its own as something to watch, a ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere)
 
 ## 1. Summary
 
-You sit in the window seat of a two-car local train somewhere in rural Japan, and the line never ends. Rice paddies, utility poles, level crossings, small wooden stations, rivers, sea coast and mountain tunnels slide past outside, all procedurally generated from a seed, all shaded like a hand-painted anime background. Time of day, weather and season change slowly, so the view you left on in the afternoon is a dusk sea coast an hour later.
+You sit in the window seat of a two-car local train somewhere in rural Japan, and the line never ends. Rice paddies, utility poles, level crossings, small wooden stations, rivers, sea coast and mountain tunnels slide past outside, all procedurally generated from a seed, and drawn like a modern anime film background, in real-time 3D: stylised anime light and colour on semi-realistic, physically lit surroundings. Time of day, weather and season change slowly, so the view you left on in the afternoon is a dusk sea coast an hour later.
 
 **Identity:** an ambient ride. Elsewhere is mostly empty space with an event every 40 seconds; Window Seat is the opposite, a view that is full every second. The interest is density and rhythm (poles ticking past, a crossing bell rising and falling, a station stop every few minutes), not encounters.
 
@@ -16,18 +16,25 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
 
 - **The train drives itself.** No steering, no game, no missions, no score.
 - **Always something in the window.** Every frame has a near layer, a middle layer and a far layer. No empty plains.
-- **Painted, not photographed.** The look is cel shading, flat colour bands, coloured shadows and big painted skies. Realism loses to mood whenever they conflict.
+- **Anime light, real materials.** The look is a hybrid of anime non-photorealistic rendering and physically based environments:
+  - Shading, silhouettes and colour are stylised: a soft ramp diffuse, coloured shadows, clean outlines and a vibrant but natural palette.
+  - Light transport is physically motivated: cast shadows, sky ambient, reflections, atmosphere.
+  - Where they conflict, stylisation wins for shape and colour, and physics wins for where light and shadow fall. Mood still beats realism: a physically correct frame that loses the golden-hour colour is wrong.
 - **Japanese by detail.** Sagging power lines, crossing lights, vending machines, kanji station boards, flooded paddies reflecting the sky. The detail carries the setting, not a flag or a famous landmark.
-- **Original art only.** Everything is drawn by code or made for this repo. No textures, models or art copied from an anime or a real line; stations and towns are fictional.
+- **Original art only.** Everything is procedural or made for this repo; stations and towns are fictional.
+  - No third-party textures, models, HDRIs (CC0 ones included), LUTs, noise textures (blue noise included) or game assets, and nothing copied from an anime, a game or a real line.
+  - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
+  - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (Hillaire's atmosphere, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
+  - Why: VISION.md's immutable constraint already forbids copied assets, and a downloaded asset is also the wrong tool here. A captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
 - **The screen is the star.** UI and cursor stay hidden and appear only on input.
-- **Measure the GPU from day one.** Elsewhere's fan spun up because a per-pixel procedural surface ran every frame; here the per-frame shaders stay cheap and anything expensive is baked once.
+- **Measure the GPU from day one, per preset.** Elsewhere's fan spun up because a per-pixel procedural surface ran every frame; here the per-frame shaders stay cheap and anything expensive is baked once. The look scales through four quality presets (Low, Medium, High, Ultra), and each has a committed budget: a p90 GPU frame time on its reference hardware, and draw call, triangle, program, texture and render-target counts checked in CI (section 6, "Quality presets and budgets"). A feature that doesn't fit a preset's budget is off on that preset, not made cheaper by looking worse everywhere.
 
 ## 3. Tech stack
 
 | Area | Technology |
 | --- | --- |
 | Build | Vite + TypeScript |
-| 3D | Three.js |
+| 3D | Three.js, WebGL2 through `WebGLRenderer` |
 | UI | DOM + CSS (no framework) |
 | Tests | Vitest (unit), Playwright with SwiftShader (e2e, soak) |
 | Hosting | GitHub Pages (`zeikar/window-seat` → `https://zeikar.dev/window-seat/`) |
@@ -35,6 +42,24 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
 - The UI is a handful of buttons and auto-hide, so no React, no state library and no Tailwind.
 - No backend, accounts, database or network calls after load.
 - Vite's `base` is `/window-seat/`. Deploy with GitHub Actions; a check after `build` confirms every asset path resolves under that base.
+
+### Renderer: WebGL2, not WebGPU
+
+The renderer stays three's `WebGLRenderer` on WebGL2. The look overhaul (#44) does not move to `WebGPURenderer` or TSL, because:
+
+- CI renders the e2e tests with SwiftShader through WebGL2.
+- About 30 hand-written GLSL `ShaderMaterial`s, the `?gpu` timer (`EXT_disjoint_timer_query_webgl2`) and the e2e pixel probes are all WebGL-specific. A TSL port would be an epic of its own with no visual gain.
+- Everything section 6 plans fits WebGL2: half-float MSAA render targets, depth textures, 3D textures, instancing and `gl_InstanceID`.
+
+WebGL2 limits the design plans around:
+
+- **Texture units.** The guaranteed minimum is 16 per fragment shader. A surface can sample base, normal, ORM, ramp, two shadow maps, the environment, the transmittance and the sky-view LUTs, so every child that adds a sampler counts them.
+- **Float render targets.** Half-float colour needs `EXT_color_buffer_float`. Without it, the renderer falls back to the Low path.
+- **Timer queries.** Safari and Firefox lack them, so frame-time measurement falls back to `requestAnimationFrame` timing.
+- **No compute shaders.** Placement happens in vertex shaders, and raymarching is amortised in fragment shaders.
+- **Compile hitches.** A preset switch compiles its programs at the switch with `renderer.compile`, never on first use.
+
+The lighting maths lives in shared GLSL chunks, so a later port is mechanical. Revisit the decision after Phase 4.
 
 ## 4. Core experience
 
@@ -56,8 +81,9 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Carriage interior foreground (window frame, sill, seat edge) with the camera looking out sideways
 - [ ] Infinite track along a gently curving path, generated in seeded chunks
 - [ ] Three depth bands per chunk: near (poles and wires, fences, embankment), middle (paddies, fields, houses, trees), far (layered mountain ridges, sea)
-- [ ] Toon shading with a shared gradient ramp and coloured shadows; aerial perspective that fades far layers toward the sky colour
-- [ ] Painted sky gradient and large cumulus clouds
+- [ ] Hybrid surface shading: a soft ramp diffuse with coloured shadows and clean outlines, over physically based specular, normal and roughness maps, a shadowed sun and image-based light from the sky
+- [ ] A physical sky with a palette art-direction layer, aerial perspective and height fog from the same atmosphere, and large lit cumulus clouds
+- [ ] Quality presets picked from measured frame time, with an override
 - [ ] Utility poles with sagging catenary wires
 - [ ] Level crossings with alternating red lights
 - [ ] Station stops with a procedurally named kanji board, platform, roof, bench and vending machine
@@ -85,7 +111,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - Real lines, real station names, real places
 - Passengers, characters, dialogue
 - Driving the train, timetables, a destination
-- Photographic textures, downloaded 3D assets
+- Photographic textures, downloaded 3D assets, HDRIs, LUTs and other downloaded image data, and any game's assets
 - Multiplayer, accounts, any backend
 
 Future ideas go in `IDEAS.md` and are not added to the current scope.
@@ -94,16 +120,101 @@ Future ideas go in `IDEAS.md` and are not added to the current scope.
 
 ### The look
 
-The target is the background painting of a slice-of-life anime: flat, saturated, readable shapes with a few clean light bands, not a 3D game with outlines added.
+The target is a modern anime film background, in real-time 3D: readable stylised shapes, clean silhouettes and a vibrant but natural palette, lit by a physically motivated sun and sky with real shadows, reflections and atmosphere. It is neither a flat toon shader nor a photoreal game with outlines added. The world, the line and the ride are unchanged by the look; only how they are drawn changes.
 
-- **Cel shading.** One custom material family. Diffuse light is `N·L` mapped through a shared 3-step gradient ramp texture (shadow, mid, lit) with soft 1–2 px band edges, so the whole world shades from one ramp. The shadow band is hue-shifted toward blue or violet by the current sky palette, never multiplied toward black.
-- **Rim light.** At golden hour and dusk, faces turned away from the camera but toward the sun get a thin warm rim, the backlit edge that makes anime skies glow.
-- **Outlines.** Only near and middle objects with real silhouettes (poles, houses, station structures) get inverted-hull outlines, coloured as a darkened base colour, not black, and thinning with distance. Terrain and far layers have none.
-- **Aerial perspective.** Every material mixes toward the sky's horizon colour by view distance. Far ridges become pale flat silhouettes in two or three steps, which gives the layered-depth feel of a painted background.
-- **Palettes, not lights.** Each time of day is a palette entry: sky top and horizon colours, sun colour, shadow tint, ambient, fog, and the ramp. Changing the time blends two palette entries. A palette table is the one place colours live.
-- **Painted textures, baked once.** Grass, paddy water, roof tiles, cloud shapes and wood grain are drawn at startup (Canvas2D or a one-off shader pass) as small tiling textures with brush-like strokes and posterised noise. Nothing procedural is evaluated per pixel per frame that could be baked.
-- **Clouds.** Large cumulus as camera-facing billboards built from baked cloud textures with a lit top, a shaded underside tinted by the palette and a bright rim near the sun. They sit at the far layer and drift very slowly.
-- **Bloom.** Subtle, threshold-gated, for the sun, crossing lights and lit windows at night only.
+- **Shading model.** One surface material family (`render/surface.ts`) shades every lit surface: world, carriage, ground and water.
+  - The diffuse is `N·L × shadow` mapped through the palette ramp, with a soft band edge whose softness is set per surface. Cast shadows land in the same shadow band as faces turned away from the sun, so both read as one painted shadow.
+  - The shadow band is lit by the SH sky irradiance × the palette's shadow tint, so shadows stay coloured (bluer and cooler than the lit band) and never go black.
+  - Specular is GGX (Smith-correlated visibility, Schlick Fresnel) from the sun and from a PMREM of the sky. A per-surface option steps the highlight into a hard-edged anime highlight.
+  - A sun-side rim lights silhouettes turned towards the sun.
+  - Normal mapping is tangent-free, from screen-space derivatives, so no geometry needs tangents.
+  - Materials use the metalness and roughness workflow.
+- **Outlines.** Inverted hulls with a constant pixel width outline near silhouettes (poles, houses, stations, the carriage), plus a depth-edge pass on Medium and up. The outline colour is a darkened albedo, never black. Terrain and far layers have none. With real light and shadow, outlines carry less of the look than in Phase 1, so they stay thin.
+- **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model. The far ridges keep their stepped, layered fade, now tinted by the sky in their direction.
+- **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
+- **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
+- **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
+- **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, dither, sRGB output). Each pass is gated by preset.
+- **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
+  - colours (sky targets, sun, shadow tint, ambient, fog, ramp, albedos)
+  - the sun's direction and intensity
+  - exposure
+  - atmosphere parameters (Rayleigh and Mie scale, ozone, fog density and falloff)
+  - grade parameters
+
+  Changing the palette updates every derived input (the sky LUTs, the PMREM, the SH, the grading LUT) without allocating, which keeps it ready for Phase 3's day cycle. This phase builds no palette blending and no cycle.
+- **Colours live only in `palette.ts`** (guard-tested, unchanged).
+- **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
+- **Baked once.** Grass, paddy water, roof tiles, cloud shapes and wood grain are still drawn at startup, and so are:
+  - normal and ORM (occlusion, roughness, metalness) maps
+  - wave normals
+  - leaf-cluster atlases
+  - cloud normal and thickness maps, and cloud noise volumes
+  - blue noise
+  - the grading LUT
+
+  The Phase 1 textures (128 px, posterised) pixelate next to physically lit surfaces, so the baked maps are higher resolution and less posterised. Nothing procedural is evaluated per pixel per frame that could be baked. Startup bake budget: 500 ms of CPU or less on the CI runner.
+- **Bloom** belongs to this look: threshold-gated, for the sun, the glints on water and the bright sky. Bloom tuning for night emissives (lit windows, crossing lights, vending machines) stays in Phase 3.
+
+#### The sun: three-quarter backlight, just off frame
+
+The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° from the view axis towards the direction of travel (frame right), 12° above the horizon.
+
+- At the default 16:9 view (50° vertical, about 79° horizontal field of view) the disc is about 20° beyond the right edge of the frame, and its glow fills the right-hand sky. On the widest windows the streaming plans for (3.7:1) it reaches the edge.
+- Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards the direction of travel are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake back along the line towards the viewer (an 8 m pole casts about 38 m).
+- Why not full contre-jour: the Phase 1 palette's sun, about 22° off the view axis and 9° up with the disc in frame, washed the view out with glare in the reference spike, bloom flooded the frame, and almost every visible face sat in the shadow band.
+- Why not front light: a sun behind the viewer flattened the world. Faces were lit head-on and the shadows hid behind their casters.
+- The spike settled on 60° and 12°, and its shadowed-sun result there was the single biggest visual gain.
+
+Consequences for the children of #44:
+
+- The palette's `sunAzimuthDeg` and `sunElevationDeg` move from 22° and 9° to 60° and 12° in #50, the first change that lights by the new model. They stay palette values, tuned in #71 if needed, and the debug sun-elevation hook moves the sun, shadows, sky, ambient and reflections together.
+- The sky's clouds already keep clear of the sun's azimuth from the palette, so they follow the move.
+- Sun shafts (#58) take the sun's screen position even when it is just off frame, so the shafts fall in from the right edge. They are skipped only beyond that margin or when the sun is behind the carriage wall.
+- Shadow cascades (#55) extend their fit towards the sun for casters outside the view.
+
+#### Quality presets and budgets
+
+Four presets scale the look. One table in `config.ts` holds every per-preset flag and size, so each feature reads only its own entry. The numbers below are the plan's starting point: #71 measures every preset on its reference hardware and tunes them, and the table here is updated with it.
+
+| | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Reference | CI SwiftShader, old iGPU | Iris Xe / Apple M1 | recent MacBook | RTX 4070-class desktop, 1440p |
+| p90 GPU budget | ≤ 125% of pre-epic SwiftShader baseline | 10 ms | 10 ms | 8 ms |
+| DPR cap | 1 | 1.25 | 1.5 | 2 |
+| Sun shadows | off | 1 × 2048 to 60 m | 2 × 2048 to 150 m | 2 × 4096, soft PCF |
+| IBL | SH + analytic sky specular | PMREM 64 + SH | PMREM 128 + SH | PMREM 256 + SH |
+| Outlines | hulls | hulls + depth edges | same | same |
+| GTAO | off | ½ res, 8 dirs | ½ res, 12 | full res, 16 |
+| Bloom / shafts | off / off | on / off | on / ¼ res | on / ½ res |
+| Grade LUT, lens | per #46's Low path | LUT, vignette | + grain | + subtle CA |
+| Clouds | lit billboards | 3 lit layers | + raymarched layer | + higher res |
+| Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
+| Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
+| Trees | crown-normal lumps | alpha cards | + wind | + denser foliage |
+
+"Same" and "+" read from the column to the left. CA is chromatic aberration. #46's Low path is whichever of (a) direct to the canvas with no post or (b) the HDR target plus the final pass measures cheaper within the Low budget.
+
+High's 10 ms, split by subsystem (p90, ms):
+
+| Subsystem | ms |
+|---|---|
+| shadows | 1.2 |
+| opaque world and interior | 3.0 |
+| vegetation | 1.5 |
+| water and planar reflection | 1.2 |
+| sky and clouds | 0.8 |
+| GTAO | 1.0 |
+| bloom and shafts | 0.6 |
+| final pass | 0.4 |
+
+Definitions the budgets use:
+
+- **Reference views:** seed 7, frozen at the paddies, a village, a station stop, the coast, a tunnel portal and an interior close-up (the six screenshot views of #48).
+- **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it: SwiftShader `?gpu` p10 and p50 at 1280×720, and `renderer.info` counts at the reference views.
+- **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, High 1.6× or less. Medium and Ultra get their own limits from #48 and #71.
+- **Counts gate, timing trends.** Draw calls, triangles, programs, textures and render targets per preset are deterministic, committed in `e2e/budgets.ts` and checked in CI. Timing on shared runners is noisy, so it is a non-gating trend job, and real-GPU budgets are measured by the maintainer (#71).
+- **No allocation per frame** on any preset. A preset switch reallocates targets and compiles programs outside the frame callback.
 
 ### Coordinates and the moving window
 
@@ -141,15 +252,16 @@ The target is the background painting of a slice-of-life anime: flat, saturated,
 ### Performance
 
 - A GPU timer overlay (`EXT_disjoint_timer_query_webgl2`, with a CPU-side estimate where the extension is missing) exists from the first phase, behind a URL flag.
-- DPR cap 2, kept as a setting.
+- **Quality preset selection.** `?quality=low|medium|high|ultra|auto` picks the preset at load; `auto` is the default. A UI control and the Q key cycle the presets, and the choice persists in `localStorage`. Auto-selection measures GPU frame time (timer queries, or `requestAnimationFrame` timing where they are missing) and steps the preset down on a sustained overload, and up at most once per session, with hysteresis so it never flips back and forth (#49). A manual choice turns auto off. The e2e build defaults to Low unless the URL says otherwise.
+- The global DPR cap of 2 stays as the maximum, kept as a setting; each preset caps lower (the table above).
 - Reuse geometry, materials and textures; dispose what leaves. No allocation inside the render loop.
-- The aim is 60 fps on a recent MacBook without the fan spinning up; trust measurement over the aim.
+- The aim is 60 fps on a recent MacBook at High without the fan spinning up, and Ultra's budget on a high-end desktop GPU; trust measurement over the aim. Real-GPU readings follow the procedure of GitHub issue #21.
 
 ## 7. Screen and input
 
-- **UI:** Pause / Resume, Fullscreen, Speed, Time (auto or locked to one time of day). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
+- **UI:** Pause / Resume, Fullscreen, Speed, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
 - **Cursor:** hidden whenever the UI is.
-- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, T cycles the time setting.
+- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, Q cycles the quality preset, T cycles the time setting.
 - **Touch:** a tap shows the UI. Mobile works correctly; optimisation targets desktop.
 - **Fullscreen:** hide the button where the Fullscreen API is missing.
 - **Wake Lock:** held while riding and visible, re-requested on return, released on pause; failures are logged, not shown.
@@ -162,8 +274,9 @@ The target is the background painting of a slice-of-life anime: flat, saturated,
 index.html
 src/
 ├── main.ts              # Bootstrap: wires the engine to the UI
-├── config.ts            # Speeds, distances, chunk length, timings, DPR cap
-├── palette.ts           # Time-of-day palettes; the one place colours live
+├── config.ts            # Speeds, distances, chunk length, timings, DPR cap, the quality preset table
+├── palette.ts           # Time-of-day palettes; the one place colours and light, exposure and atmosphere inputs live
+├── materials.ts         # Physical parameters per surface; the one place material numbers live
 ├── sim/
 │   ├── Ride.ts          # Distance (float64), speed, ride states (pure update)
 │   ├── Clock.ts         # Time of day progression (pure)
@@ -174,18 +287,25 @@ src/
 │   └── stationNames.ts
 ├── render/
 │   ├── Engine.ts        # Renderer, resize, frame loop, dt, visibility, fps cap
-│   ├── toon.ts          # Cel material, ramp, outlines, aerial perspective
+│   ├── surface.ts       # Hybrid surface material: ramp diffuse, GGX, rim, outlines (was toon.ts)
+│   ├── quality.ts       # Quality presets, the override and auto-selection
 │   ├── bake.ts          # Startup texture painting
+│   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
 │   ├── ChunkBuilder.ts  # Chunk description → meshes and instances
 │   ├── Sky.ts
 │   ├── Carriage.ts      # Interior foreground, sway, glass reflection
-│   └── gpuTimer.ts
+│   ├── gpuTimer.ts
+│   ├── post/            # PostChain, FinalPass, gtao, bloom, shafts, lut
+│   ├── light/           # Sun, shadows, ibl (PMREM and SH)
+│   ├── atmosphere/      # luts, sky, aerial (aerial perspective and height fog)
+│   ├── water/           # waterShading, planarReflection
+│   └── vegetation/      # grass, foliage, wind
 └── ui/
     ├── controls.ts
     └── wakeLock.ts
 ```
 
-Create only the files the implementation needs. The world generator knows nothing about Three.js, the engine knows nothing about the DOM UI, and the UI calls a small engine API (`pause`, `resume`, `setSpeed`, `setTimeMode`).
+`render/toon.ts` becomes `render/surface.ts`: either renamed in place, or kept for one release as a re-export of `surface.ts`. Create only the files the implementation needs. The world generator knows nothing about Three.js, the engine knows nothing about the DOM UI, and the UI calls a small engine API (`pause`, `resume`, `setSpeed`, `setTimeMode`).
 
 ## 9. Phases
 
@@ -220,11 +340,41 @@ Create only the files the implementation needs. The world generator knows nothin
 
 **Done when:** within about five minutes the ride passes a crossing, a village and a tunnel and stops at a station; the train never stops past the platform end; no object intersects the track.
 
+### The look (between Phase 2 and Phase 3)
+
+**Goal:** The window looks like a modern anime film background, in real-time 3D: soft cel shading and clean silhouettes on semi-realistic, physically lit surroundings, scaled by quality presets. Tracked in epic #44. It keeps the phase numbers of Phases 3 and 4.
+
+- This plan revision (#45), before any rendering change
+- The linear HDR pipeline and the final pass (#46)
+- Quality presets with an override (#47) and auto-selection (#49)
+- The e2e overhaul: Low by default, sharded CI, screenshot baselines, preset smoke tests and render-budget checks (#48)
+- The hybrid surface material and the material table (#50), with baked normal and roughness maps (#51)
+- A physical sky (#52), aerial perspective and height fog (#53), image-based light from the sky (#54), and a shadowed sun (#55)
+- Refined outlines (#56), GTAO (#57), bloom, sun shafts and lens effects (#58), and the grading LUT and tone mapping (#59)
+- Lit clouds (#60) and a raymarched cumulus layer on High and Ultra (#61)
+- Water shading (#62) and planar reflections (#63)
+- Instanced grass and rice (#64), and card-foliage trees (#65), with wind
+- A PBR carriage interior (#66)
+- More detail on poles, wires and fences (#67), houses (#68), stations (#69), and terrain and ridges (#70)
+- A sign-off against the per-preset budgets on real hardware (#71)
+
+**Done when:**
+
+- Low, Medium, High and Ultra exist. `?quality=` and the UI control override the choice, and auto-selection picks a preset from measured frame time with hysteresis.
+- Every lit surface (world, carriage, ground, water) uses the hybrid surface lighting, and no 3-band-only material remains.
+- The scene has a physical sky, aerial perspective and height fog, image-based lighting, sun shadows (Medium and up), GTAO, bloom and sun shafts (gated by preset), lit layered clouds, shaded and reflective water, grass, rice and card-foliage trees with wind, a PBR carriage interior, and detailed poles, wires, houses, stations and terrain.
+- Each preset is within its p90 GPU budget at the reference views (section 6), measured on real hardware by the procedure of GitHub issue #21, and the 60 fps cap still holds.
+- Draw calls, triangles, programs, textures and render targets stay within the committed per-preset budgets in the e2e budget check, and nothing new allocates per frame.
+- CI e2e runs at Low by default and is sharded, so every job finishes within its 20-minute limit and every test within 60 s. Screenshot baselines cover the fixed-seed reference views, and Medium, High and Ultra get compile-and-draw smoke tests.
+- A debug hook that changes the sun's elevation updates the sun, shadows, sky, ambient and reflections, with no allocation in the render loop.
+- Every asset is procedural or made for this repo, and the README asset table is current.
+- Every PR of the epic that changed the screen included Low e2e screenshots, plus a High screenshot where the feature is Medium-and-up only.
+
 ### Phase 3: Time and weather
 
 **Goal:** A view worth leaving on for an evening.
 
-- Day cycle across all palettes, night lighting, bloom
+- Day cycle across all palettes, driving the light rig built in "The look" (sun, sky, shadows, image-based light, exposure and grade all follow the palette), night lighting, night emissive bloom tuning
 - Time setting in the UI
 - Rain on the glass, snow, overcast (optional list)
 - Seasons (optional list)
@@ -253,6 +403,8 @@ Create only the files the implementation needs. The world generator knows nothin
 - [ ] The aspect ratio is correct after resizing.
 - [ ] After 30 minutes, heap, frame time and renderer resource counts have not drifted.
 - [ ] Asset paths, including the font subset, resolve at `https://zeikar.dev/window-seat/`.
+- [ ] Each quality preset stays within its frame budget at the reference views.
+- [ ] The quality preset is picked automatically and can be overridden.
 
 Each item maps to a test or a manual step in `docs/VERIFICATION.md`, and a unit test fails if a file or test title that map cites goes missing.
 
@@ -263,10 +415,10 @@ You are a senior frontend and graphics engineer. Using this spec:
 1. Work phase by phase. A phase's "done when" holds before the next phase starts.
 2. Start with Vite + TypeScript + Three.js. Add no UI framework.
 3. Keep the world generator free of Three.js, and the engine free of the DOM UI.
-4. The floating train distance, seeded chunks, baked textures, fps cap and GPU timer in section 6 are required design. If you find a reason to do any of them differently, say so in the issue before implementing.
-5. The look matters as much as correctness. A PR that changes what is on screen includes a screenshot from the e2e run.
+4. The floating train distance, seeded chunks, baked textures, fps cap and GPU timer in section 6 are required design, and so are the linear HDR pipeline, the quality presets and their budgets, `palette.ts` as the only source of colours and light inputs plus `materials.ts` as the only source of material parameters, and baking once at startup whatever can be baked. If you find a reason to do any of them differently, say so in the issue before implementing.
+5. The look matters as much as correctness. A PR that changes what is on screen includes screenshots from the Low e2e run, plus a High screenshot when the feature is on Medium and up only.
 6. Don't build ahead of the current phase. Record new ideas only in `IDEAS.md`.
-7. Every asset is original or under an open licence recorded in the README.
+7. Every asset is original or under an open licence recorded in the README. No third-party textures, models, HDRIs, LUTs, noise textures or game assets (section 2, "Original art only").
 
 **First target:** a train window at golden hour, paddies and poles sliding past, drawn like a still from an anime.
 

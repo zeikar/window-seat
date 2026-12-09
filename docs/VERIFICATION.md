@@ -49,6 +49,8 @@ The guard reads the table below, so keep to this format:
 | The aspect ratio is correct after resizing. | covered | `test: e2e/engine.spec.ts › resizing keeps the canvas on the viewport and the camera aspect at width / height`<br>`test: e2e/engine.spec.ts › on a 3x display › the pixel ratio is capped at 2` |
 | After 30 minutes, heap, frame time and renderer resource counts have not drifted. | pending: Phase 3 | `test: e2e/world.spec.ts › fast-forwarding several kilometres past every kind of feature leaves renderer resources at a steady level`<br>`test: e2e/stations.spec.ts › riding past several stations leaves renderer resources at a steady level`<br>`test: e2e/tunnel.spec.ts › riding through tunnels leaves renderer resources steady`<br>`test: e2e/waterside.spec.ts › fast-forwarding past river valleys and the coast leaves renderer resources at a steady level`<br>`test: src/render/World.test.ts › World › recycles its slots: chunk churn over many kilometres adds no geometry, material or mesh`<br>`test: src/render/bake.test.ts › baked textures › are baked once at startup and reused by every material, never re-baked per frame` |
 | Asset paths, including the font subset, resolve at `https://zeikar.dev/window-seat/`. | covered | `test: scripts/check-base-paths.test.ts › the production build › passes the base-path check`<br>`test: scripts/check-base-paths.test.ts › checkBasePaths › fails on a URL under the base that points at a missing file`<br>`test: src/build.test.ts › build › references every asset in index.html under the /window-seat/ base`<br>`test: e2e/smoke.spec.ts › loads under /window-seat/ with a WebGL2 canvas`<br>`test: scripts/check-base-paths.test.ts › the production build › emits the station-name font subset and resolves its URL under /window-seat/`<br>`test: e2e/fonts.spec.ts › loads the station-name font subset under /window-seat/`<br>`manual: after a deploy, open https://zeikar.dev/window-seat/ with the browser's network panel open and check that every request succeeds` |
+| Each quality preset stays within its frame budget at the reference views. | pending: #44 | |
+| The quality preset is picked automatically and can be overridden. | pending: #44 | |
 
 ## Notes
 
@@ -71,6 +73,9 @@ The guard reads the table below, so keep to this format:
   - **The font subset.** The production build emits the station-name font subset, the
     base-path check resolves its URL under `/window-seat/`, and the e2e test loads it there; the
     manual step checks the live site's requests after a deploy.
+- **The look (#44).** The two quality-preset rows are pending until the overhaul's sign-off
+  (#71), which measures every preset on its reference hardware by the procedure of GitHub issue
+  #21 and flips them to cite the preset and render-budget e2e tests and the manual measurements.
 - **Phase 3.** The time setting (in the controls row) and the 30-minute soak remain. The tests
   cited on the soak row show part of it already: fast-forwarding many kilometres past every kind
   of feature (stations, crossings, tunnels, bridges, villages, forests, river valleys and the
