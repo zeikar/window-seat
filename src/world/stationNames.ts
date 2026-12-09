@@ -18,6 +18,11 @@ import { isRealPlace } from './realPlaces';
 export interface NamePart {
   readonly kanji: string;
   readonly kana: string;
+  /**
+   * A place element's voiced (rendaku) reading, used when it directly follows a prefix:
+   * 川 かわ → 中川 なかがわ. After ノ or ヶ it keeps `kana` (鶴ヶ島 つるがしま).
+   */
+  readonly voiced?: string;
 }
 
 /** A station name as the board shows it: kanji, the hiragana reading and Hepburn romaji. */
@@ -27,7 +32,8 @@ export interface StationName {
   readonly romaji: string;
 }
 
-const part = (kanji: string, kana: string): NamePart => ({ kanji, kana });
+const part = (kanji: string, kana: string, voiced?: string): NamePart =>
+  voiced === undefined ? { kanji, kana } : { kanji, kana, voiced };
 
 /** First parts: directions, sizes, trees, flowers, birds, weather and the seasons. */
 export const PREFIXES: readonly NamePart[] = [
@@ -50,15 +56,37 @@ export const PREFIXES: readonly NamePart[] = [
 /** Optional middle parts, read の and が. */
 export const LINKERS: readonly NamePart[] = [part('ノ', 'の'), part('ヶ', 'が')];
 
-/** Place elements: the last part of every name. */
+/**
+ * Place elements: the last part of every name. Those that usually voice after a prefix carry
+ * their voiced reading (川 がわ, 島 じま, 田 だ, 沢 ざわ, 崎 ざき, 橋 ばし, 坂 ざか, 平 だいら). 谷
+ * reads や in either place (深谷, 市ヶ谷), and 原 is left unvoiced, as it more often is.
+ */
 export const SUFFIXES: readonly NamePart[] = [
-  part('浜', 'はま'), part('谷', 'や'), part('原', 'はら'), part('川', 'かわ'),
-  part('坂', 'さか'), part('野', 'の'), part('田', 'た'), part('沢', 'さわ'),
-  part('崎', 'さき'), part('浦', 'うら'), part('台', 'だい'), part('岡', 'おか'),
-  part('山', 'やま'), part('橋', 'はし'), part('島', 'しま'), part('里', 'さと'),
-  part('森', 'もり'), part('瀬', 'せ'), part('江', 'え'), part('平', 'ひら'),
+  part('浜', 'はま'), part('谷', 'や'), part('原', 'はら'), part('川', 'かわ', 'がわ'),
+  part('坂', 'さか', 'ざか'), part('野', 'の'), part('田', 'た', 'だ'), part('沢', 'さわ', 'ざわ'),
+  part('崎', 'さき', 'ざき'), part('浦', 'うら'), part('台', 'だい'), part('岡', 'おか'),
+  part('山', 'やま'), part('橋', 'はし', 'ばし'), part('島', 'しま', 'じま'), part('里', 'さと'),
+  part('森', 'もり'), part('瀬', 'せ'), part('江', 'え'), part('平', 'ひら', 'だいら'),
   part('尾', 'お'),
 ];
+
+/**
+ * Prefix and place-element pairs that keep the unvoiced reading although the element usually
+ * voices, as the common real names with these spellings do (高橋 たかはし, 大川 おおかわ).
+ */
+export const UNVOICED_PAIRS: ReadonlySet<string> = new Set([
+  '高橋', '大川', '大沢', '長沢', '黒沢', '岩崎', '高坂', '大平', '広田', '岩田', '早田',
+]);
+
+/**
+ * The parts of a name, with the place element's reading resolved: voiced when it directly
+ * follows the prefix (unless the pair is in UNVOICED_PAIRS), plain after a linker.
+ */
+export function nameParts(prefix: NamePart, linker: NamePart | undefined, suffix: NamePart): NamePart[] {
+  if (linker !== undefined) return [prefix, linker, part(suffix.kanji, suffix.kana)];
+  const voice = suffix.voiced !== undefined && !UNVOICED_PAIRS.has(prefix.kanji + suffix.kanji);
+  return [prefix, part(suffix.kanji, voice ? (suffix.voiced ?? suffix.kana) : suffix.kana)];
+}
 
 /** Out of every eight names, one takes ノ and one takes ヶ; the rest have no linker. */
 const LINKER_SLOTS = 8;
@@ -165,7 +193,8 @@ function partsOf(index: number): NamePart[] {
   const slot = Math.floor(rest / SUFFIXES.length);
   if (prefix === undefined || suffix === undefined) throw new RangeError(`no combination ${index}`);
   const linker = LINKERS[slot];
-  return linker === undefined ? [prefix, suffix] : [prefix, linker, suffix];
+  // No ノ before 野: のの reads badly, so that slot gives the plain name.
+  return nameParts(prefix, linker?.kanji === 'ノ' && suffix.kanji === '野' ? undefined : linker, suffix);
 }
 
 /**
@@ -206,15 +235,15 @@ export function stationName(seed: number, stationId: number): StationName {
 
 /** Every name the generator can return: each combination of parts that is not a real place. */
 export function allStationNames(): StationName[] {
-  const names: StationName[] = [];
+  const names = new Map<string, StationName>();
   for (let index = 0; index < COMBINATIONS; index++) {
     const slot = Math.floor(index / (PREFIXES.length * SUFFIXES.length));
     // Slots past the linkers repeat the plain name; count each name once.
     if (slot > LINKERS.length) continue;
     const name = composeStationName(partsOf(index));
-    if (!isRealPlace(name.kanji)) names.push(name);
+    if (!isRealPlace(name.kanji)) names.set(name.kanji, name);
   }
-  return names;
+  return [...names.values()];
 }
 
 /**

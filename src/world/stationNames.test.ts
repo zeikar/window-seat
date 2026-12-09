@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGNATED_CITIES, FAMOUS_STATIONS, isRealPlace, PREFECTURES, REAL_PLACE_NAMES } from './realPlaces';
+import {
+  DESIGNATED_CITIES,
+  FAMOUS_STATIONS,
+  isRealPlace,
+  PREFECTURAL_CAPITALS,
+  PREFECTURES,
+  REAL_PLACE_NAMES,
+} from './realPlaces';
 import {
   allStationNames,
   composeStationName,
   hepburn,
   LINKERS,
+  nameParts,
   PREFIXES,
   STATION_NAME_CHARACTERS,
   stationName,
   SUFFIXES,
+  UNVOICED_PAIRS,
 } from './stationNames';
 
 const SEEDS = [0, 1, 2024, 0xdeadbeef];
@@ -36,7 +45,6 @@ describe('stationName', () => {
         expect(stationName(seed, id)).toEqual(stationName(seed, id));
       }
     }
-    expect(stationName(1, 5)).toEqual({ kanji: '藤尾', kana: 'ふじお', romaji: 'Fujio' });
   });
 
   it('gives consecutive stations different names', () => {
@@ -63,9 +71,15 @@ describe('stationName', () => {
       const parts = decompose(name.kanji);
       expect(parts, name.kanji).not.toBeNull();
       if (!parts) continue;
-      const list = [PREFIXES[parts.prefix], LINKERS[parts.linker], SUFFIXES[parts.suffix]].filter((p) => p !== undefined);
-      expect(name.kana).toBe(list.map((p) => p.kana).join(''));
-      expect(name).toEqual(composeStationName(list));
+      const prefix = PREFIXES[parts.prefix];
+      const linker = LINKERS[parts.linker];
+      const suffix = SUFFIXES[parts.suffix];
+      if (!prefix || !suffix) throw new Error(name.kanji);
+      // The place element voices directly after the prefix, unless the pair is an exception.
+      const voice = !linker && suffix.voiced !== undefined && !UNVOICED_PAIRS.has(prefix.kanji + suffix.kanji);
+      const reading = voice ? suffix.voiced : suffix.kana;
+      expect(name.kana).toBe(prefix.kana + (linker?.kana ?? '') + reading);
+      expect(name).toEqual(composeStationName(nameParts(prefix, linker, suffix)));
     }
   });
 
@@ -79,6 +93,11 @@ describe('stationName', () => {
     }
   });
 
+  it('never puts ノ before 野', () => {
+    expect(allStationNames().filter((n) => n.kanji.includes('ノ野'))).toEqual([]);
+    for (let id = 0; id < IDS; id++) expect(stationName(3, id).kanji).not.toContain('ノ野');
+  });
+
   it('rejects a seed or id out of range', () => {
     expect(() => stationName(-1, 0)).toThrow(RangeError);
     expect(() => stationName(1, 0.5)).toThrow(RangeError);
@@ -89,11 +108,16 @@ describe('stationName', () => {
 describe('real places', () => {
   it('lists the 47 prefectures, the 20 designated cities and a few dozen famous stations', () => {
     expect(new Set(PREFECTURES).size).toBe(47);
+    expect(new Set(PREFECTURAL_CAPITALS).size).toBe(47);
     expect(new Set(DESIGNATED_CITIES).size).toBe(20);
     expect(FAMOUS_STATIONS.length).toBeGreaterThanOrEqual(36);
     expect(isRealPlace('横浜')).toBe(true);
     expect(isRealPlace('新宿')).toBe(true);
     expect(isRealPlace('北海道')).toBe(true);
+    // Real places the parts can spell with their real reading.
+    for (const kanji of ['松江', '大森', '青山', '月島', '鶴橋', '霧島', '北浜', '東山', '鶴岡', '長谷', '鶴ヶ島']) {
+      expect(isRealPlace(kanji), kanji).toBe(true);
+    }
   });
 
   it('holds real names the parts can spell, so the re-roll is exercised', () => {
@@ -160,6 +184,35 @@ describe('hepburn', () => {
     ];
     for (const [kana, romaji] of cases) expect(hepburn(kana), kana).toBe(romaji);
     expect(() => hepburn('カ')).toThrow(RangeError);
+  });
+
+  it('voices the place element directly after a prefix (rendaku), not after a linker', () => {
+    const name = (prefix: string, linker: string, suffix: string) => {
+      const p = PREFIXES.find((x) => x.kanji === prefix);
+      const l = LINKERS.find((x) => x.kanji === linker);
+      const s = SUFFIXES.find((x) => x.kanji === suffix);
+      if (!p || !s) throw new Error(prefix + suffix);
+      return composeStationName(nameParts(p, l, s));
+    };
+    const cases: Array<[string, string, string, string, string]> = [
+      ['中', '', '川', 'なかがわ', 'Nakagawa'],
+      ['桜', '', '島', 'さくらじま', 'Sakurajima'],
+      ['松', '', '田', 'まつだ', 'Matsuda'],
+      ['石', '', '橋', 'いしばし', 'Ishibashi'],
+      ['北', '', '沢', 'きたざわ', 'Kitazawa'],
+      ['松', '', '崎', 'まつざき', 'Matsuzaki'],
+      ['桜', '', '坂', 'さくらざか', 'Sakurazaka'],
+      ['小', '', '平', 'こだいら', 'Kodaira'],
+      ['新', 'ヶ', '島', 'しんがしま', 'Shingashima'],
+      ['鶴', 'ノ', '川', 'つるのかわ', 'Tsurunokawa'],
+      ['高', '', '橋', 'たかはし', 'Takahashi'],
+      ['大', '', '川', 'おおかわ', 'Ōkawa'],
+      ['北', '', '浜', 'きたはま', 'Kitahama'],
+      ['深', '', '谷', 'ふかや', 'Fukaya'],
+    ];
+    for (const [prefix, linker, suffix, kana, romaji] of cases) {
+      expect(name(prefix, linker, suffix), prefix + linker + suffix).toEqual({ kanji: prefix + linker + suffix, kana, romaji });
+    }
   });
 
   it('joins parts without merging vowels across them, with n\' after ん', () => {

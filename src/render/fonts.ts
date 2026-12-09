@@ -29,9 +29,11 @@ export interface FontSetLike {
 
 /**
  * Registers the station-name face with `fonts` (the page's `document.fonts`) and starts
- * loading it. Resolves once the face is ready to draw, and rejects if it fails to load.
+ * loading it. Resolves once the face is ready to draw, and rejects if it fails to load. Async,
+ * so a synchronous failure (no `FontFace`, no `document.fonts`) is a rejection too, never a
+ * throw that would stop the caller.
  */
-export function loadStationFont(
+export async function loadStationFont(
   fonts: FontSetLike,
   Face: FontFaceConstructor = FontFace,
   url: string = STATION_FONT_URL,
@@ -42,5 +44,5 @@ export function loadStationFont(
     display: 'block',
   });
   fonts.add(face);
-  return face.load();
+  return await face.load();
 }

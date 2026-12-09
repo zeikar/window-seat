@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { STATION_NAME_CHARACTERS } from '../src/world/stationNames';
 import { OUTPUT, subsetArguments } from './subset-font';
@@ -70,8 +71,50 @@ describe('subsetArguments', () => {
   });
 });
 
+/** Big-endian bytes for a list of [value, byte width] fields. */
+function be(fields: ReadonlyArray<readonly [number, 1 | 2 | 4]>): number[] {
+  return fields.flatMap(([value, width]) => Array.from({ length: width }, (_, i) => (value >>> ((width - 1 - i) * 8)) & 0xff));
+}
+
+/**
+ * A tiny WOFF2 font in memory: a format-12 cmap (U+1F683 → glyph 1, 'A'..'C' → glyphs 2-4) and
+ * a maxp with 5 glyphs. `maxpLength` is the length the directory claims for maxp (6 is true).
+ */
+function tinyWoff2(maxpLength = 6): Uint8Array {
+  const groups: Array<[number, number, number]> = [
+    [0x41, 0x43, 2],
+    [0x1f683, 0x1f683, 1],
+  ];
+  const subtable = be([
+    [12, 2], [0, 2], [16 + groups.length * 12, 4], [0, 4], [groups.length, 4],
+    ...groups.flatMap(([start, end, glyph]) => [[start, 4], [end, 4], [glyph, 4]] as const),
+  ]);
+  const cmap = [...be([[0, 2], [1, 2], [3, 2], [10, 2], [12, 4]]), ...subtable];
+  const maxp = be([[0x00005000, 4], [5, 2]]);
+  const compressed = brotliCompressSync(new Uint8Array([...cmap, ...maxp]));
+  // Directory: known-table indices 0 (cmap) and 4 (maxp), untransformed, one-byte lengths.
+  const directory = [0, cmap.length, 4, maxpLength];
+  const length = 48 + directory.length + compressed.byteLength;
+  const header = be([
+    [0x774f4632, 4], [0x00010000, 4], [length, 4], [2, 2], [0, 2], [12 + 32 + cmap.length + maxp.length, 4],
+    [compressed.byteLength, 4], [1, 2], [0, 2], [0, 4], [0, 4], [0, 4], [0, 4], [0, 4],
+  ]);
+  return new Uint8Array([...header, ...directory, ...compressed]);
+}
+
 describe('readWoff2', () => {
   it('rejects a file that is not WOFF2', () => {
     expect(() => readWoff2(new Uint8Array(64))).toThrow(/not a WOFF2/);
+  });
+
+  it('reads a format-12 cmap with an astral code point, and the glyph count', () => {
+    const tiny = readWoff2(tinyWoff2());
+    expect(tiny.tables.map((t) => t.tag)).toEqual(['cmap', 'maxp']);
+    expect([...cmapCodePoints(tiny)].sort((a, b) => a - b)).toEqual([0x41, 0x42, 0x43, 0x1f683]);
+    expect(glyphCount(tiny)).toBe(5);
+  });
+
+  it('rejects a directory whose table lengths disagree with the table data', () => {
+    expect(() => readWoff2(tinyWoff2(7))).toThrow(/table data is 58 bytes, the directory says 59/);
   });
 });

@@ -5,8 +5,12 @@
  *
  * Names are built from kanji parts, so no list can promise that no real village shares a
  * two-character name. This list covers the places a rider would recognise: every prefecture,
- * every designated city, and well-known stations, including the real names the generator's
- * parts can spell.
+ * prefectural capital and designated city, well-known stations, and the real stations,
+ * municipalities and landmarks found in a pass over every name the parts can spell.
+ *
+ * The list is deliberately broader than the set of names the parts can spell: many entries
+ * (北海道, 名古屋, 秋葉原, ...) use characters the generator never produces. They stay, so the
+ * list keeps covering real places if the parts change.
  */
 
 /** The 47 prefectures. */
@@ -18,6 +22,20 @@ export const PREFECTURES: readonly string[] = [
   '鳥取', '島根', '岡山', '広島', '山口',
   '徳島', '香川', '愛媛', '高知',
   '福岡', '佐賀', '長崎', '熊本', '大分', '宮崎', '鹿児島', '沖縄',
+];
+
+/**
+ * The 47 prefectural capitals (県庁所在地). Tokyo's government sits in 新宿, listed with the
+ * stations below; 東京 itself is a prefecture.
+ */
+export const PREFECTURAL_CAPITALS: readonly string[] = [
+  '札幌', '青森', '盛岡', '仙台', '秋田', '山形', '福島',
+  '水戸', '宇都宮', '前橋', 'さいたま', '千葉', '東京', '横浜',
+  '新潟', '富山', '金沢', '福井', '甲府', '長野', '岐阜', '静岡', '名古屋',
+  '津', '大津', '京都', '大阪', '神戸', '奈良', '和歌山',
+  '鳥取', '松江', '岡山', '広島', '山口',
+  '徳島', '高松', '松山', '高知',
+  '福岡', '佐賀', '長崎', '熊本', '大分', '宮崎', '鹿児島', '那覇',
 ];
 
 /** The 20 designated cities (政令指定都市). */
@@ -41,11 +59,36 @@ export const FAMOUS_STATIONS: readonly string[] = [
   '鹿島', '古川', '上田', '深谷', '長岡', '小山', '桃山', '小川', '大原', '高田',
 ];
 
+/**
+ * Real stations, municipalities and landmarks the parts can spell, from a pass over every name
+ * the generator can make (cautious: a name a rider might know as real is listed).
+ */
+export const SPELLABLE_REAL_PLACES: readonly string[] = [
+  // Prefix + 野, 浜, 谷, 原.
+  '小野', '高野', '下野', '北浜', '小浜', '高浜', '大谷', '長谷', '小谷', '下谷', '北谷',
+  '上原', '中原', '松原', '竹原', '栗原', '藤原', '萩原', '西原', '宮原',
+  // + 川, 坂, 田, 沢, 崎.
+  '中川', '深川', '早川', '黒川', '柳川', '桜川', '白川', '上川', '鶴川', '秋川', '天川',
+  '大坂', '小坂', '松坂', '下田', '大田', '小田', '長田', '新田', '松田', '竹田', '亀田',
+  '桜田', '杉田', '北沢', '深沢', '松崎', '黒崎', '藤崎',
+  // + 浦, 台, 岡, 山, 橋.
+  '松浦', '桜台', '鶴岡', '亀岡', '藤岡', '石岡', '白岡', '青山', '東山', '北山', '本山',
+  '亀山', '中山', '大山', '白山', '石山', '月山', '栗山', '上山', '石橋', '鶴橋', '竹橋',
+  '柳橋', '栗橋',
+  // + 島, 森, 江, 平, 尾.
+  '月島', '霧島', '桜島', '中島', '大島', '高島', '長島', '青島', '竹島', '新島', '大森',
+  '松江', '長江', '小平', '赤平', '広尾', '上尾', '西尾', '松尾',
+  // With a linker.
+  '鶴ヶ島', '鶴ヶ岡', '月ヶ瀬', '柳ヶ瀬',
+];
+
 /** Every denied name, de-duplicated. */
 export const REAL_PLACE_NAMES: ReadonlySet<string> = new Set([
   ...PREFECTURES,
+  ...PREFECTURAL_CAPITALS,
   ...DESIGNATED_CITIES,
   ...FAMOUS_STATIONS,
+  ...SPELLABLE_REAL_PLACES,
 ]);
 
 /** Whether `kanji` is the name of a prominent real place. */

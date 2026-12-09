@@ -39,6 +39,26 @@ describe('loadStationFont', () => {
     await expect(loadStationFont({ add: () => undefined }, BrokenFace)).rejects.toThrow('network');
   });
 
+  it('rejects, rather than throws, when FontFace or document.fonts is missing', async () => {
+    class ThrowingFace implements FontFaceLike {
+      constructor() {
+        throw new TypeError('FontFace is not supported');
+      }
+      load(): Promise<FontFaceLike> {
+        return Promise.resolve(this);
+      }
+    }
+    const loading = loadStationFont({ add: () => undefined }, ThrowingFace);
+    expect(loading).toBeInstanceOf(Promise);
+    await expect(loading).rejects.toThrow('FontFace is not supported');
+    const noFonts = undefined as unknown as { add: () => undefined };
+    await expect(loadStationFont(noFonts, class implements FontFaceLike {
+      load(): Promise<FontFaceLike> {
+        return Promise.resolve(this);
+      }
+    })).rejects.toThrow(TypeError);
+  });
+
   it('points at the WOFF2 subset by default', () => {
     expect(STATION_FONT_URL).toMatch(/station-names.*\.woff2$/);
   });
