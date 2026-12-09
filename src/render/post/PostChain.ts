@@ -5,20 +5,26 @@ import {
   type PerspectiveCamera,
   type Scene,
   type Texture,
+  type Vector3,
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { FinalPass, fullScreenTriangle } from './FinalPass';
+import { BloomPass, type BloomSettings, hasBloom } from './bloom';
+import { FinalPass, fullScreenTriangle, type LensSettings, NO_LENS } from './FinalPass';
 import { type AoSettings, GtaoPass, hasAo } from './gtao';
+import { hasShafts, type ShaftSettings, ShaftsPass } from './shafts';
 
 // The linear HDR pipeline (PLAN §6, "Post chain"): the scene is drawn into a half-float target
 // with MSAA and a depth texture (the later passes read depth), then one final pass takes it to
 // the screen. Every pass between them (GTAO, shafts, bloom) slots in before the final pass.
 // GTAO (#57, post/gtao.ts) reads that depth into its own two targets, and the final pass
-// composites it. Targets are made here (or at a preset change, setAo) and resized in place by
-// setSize: never per frame.
+// composites it. The sun shafts (#58, post/shafts.ts) read the depth and the scene into their
+// two, and bloom (#58, post/bloom.ts) the scene into its chain of levels; the final pass adds
+// both, and applies the lens (vignette, grain, chromatic aberration). Targets are made here (or
+// at a preset change: setAo, setShafts, setBloom) and resized in place by setSize: never per
+// frame.
 
 /** How a frame reaches the screen. */
 export const RENDER_PATHS = ['hdr', 'direct'] as const;
@@ -65,6 +71,25 @@ export interface PostChainOptions {
   readonly ao?: AoSettings | null;
   /** The palette's AO tint (sRGB hex) and strength; required for AO to draw. */
   readonly aoLook?: AoLook;
+  /** Bloom: the preset's levels (none at 0), or null for none. */
+  readonly bloom?: BloomSettings | null;
+  /** The palette's bloom strength; required for bloom to draw. */
+  readonly bloomStrength?: number;
+  /** Sun shafts: the preset's settings (none where its resolution is 0), or null for none. */
+  readonly shafts?: ShaftSettings | null;
+  /**
+   * The palette's shaft strength and the direction towards the sun in the world (the look's
+   * `uSunDir`, read every frame); both required for shafts to draw.
+   */
+  readonly shaftLook?: ShaftLook;
+  /** The lens effects in force; none by default. */
+  readonly lens?: LensSettings;
+}
+
+/** The palette's shaft strength (palette.ts, `shaftStrength`) and the sun's direction (the look's `uSunDir`). */
+export interface ShaftLook {
+  readonly strength: number;
+  readonly sunDirection: Readonly<Vector3>;
 }
 
 /** The palette's AO tint (sRGB hex) and strength (palette.ts, `aoTint` and `aoStrength`). */
@@ -83,6 +108,12 @@ export class PostChain {
   /** The AO pass, while the preset has AO; null otherwise. */
   private aoPass: GtaoPass | null = null;
   private readonly aoLook: AoLook | null;
+  /** The bloom pass, while the preset has bloom; null otherwise. */
+  private bloomPass: BloomPass | null = null;
+  private readonly bloomStrength: number | null;
+  /** The shafts pass, while the preset has shafts; null otherwise. */
+  private shaftsPass: ShaftsPass | null = null;
+  private readonly shaftLook: ShaftLook | null;
   /** The full-screen triangle the AO pass compiles its programs on (never drawn, never uploaded). */
   private readonly compileGeometry = fullScreenTriangle();
 
@@ -113,8 +144,13 @@ export class PostChain {
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.finalPass);
     this.aoLook = options.aoLook ?? null;
+    this.bloomStrength = options.bloomStrength ?? null;
+    this.shaftLook = options.shaftLook ?? null;
     this.setSize(width, height, pixelRatio);
     this.setAo(options.ao ?? null);
+    this.setShafts(options.shafts ?? null);
+    this.setBloom(options.bloom ?? null);
+    this.setLens(options.lens ?? NO_LENS);
   }
 
   /** The AO pass, while the preset has AO; null otherwise. */
@@ -155,6 +191,87 @@ export class PostChain {
     });
   }
 
+  /** The bloom pass, while the preset has bloom; null otherwise. */
+  get bloom(): BloomPass | null {
+    return this.bloomPass;
+  }
+
+  /**
+   * Put a preset's bloom in force: made (its level targets sized, and allocated at compile), kept
+   * and reconfigured in place (levels added or freed), or disposed when the preset has none (or
+   * `settings` is null). Outside the frame: compile afterwards ({@link compile}).
+   */
+  setBloom(settings: BloomSettings | null): void {
+    const strength = this.bloomStrength;
+    if (settings === null || !hasBloom(settings) || strength === null) {
+      if (!this.bloomPass) return;
+      this.composer.removePass(this.bloomPass);
+      this.bloomPass.dispose();
+      this.bloomPass = null;
+      this.finalPass.setBloom(null);
+      return;
+    }
+    if (this.bloomPass) this.bloomPass.configure(settings);
+    else {
+      this.bloomPass = new BloomPass(settings, this.compileGeometry);
+      this.composer.insertPass(this.bloomPass, this.composer.passes.indexOf(this.finalPass));
+    }
+    // Level 1 holds the blur of every level from it down: the palette's strength over those
+    // levels, so each preset blooms as brightly.
+    this.finalPass.setBloom({ texture: this.bloomPass.texture, strength: strength / this.bloomPass.blurLevels });
+  }
+
+  /** The shafts pass, while the preset has shafts; null otherwise. */
+  get shafts(): ShaftsPass | null {
+    return this.shaftsPass;
+  }
+
+  /**
+   * Put a preset's sun shafts in force: made, kept and reconfigured in place, or disposed when
+   * the preset has none (or `settings` is null). Outside the frame: compile afterwards.
+   */
+  setShafts(settings: ShaftSettings | null): void {
+    const look = this.shaftLook;
+    const depth = this.sceneTarget.depthTexture;
+    if (settings === null || !hasShafts(settings) || look === null || !depth) {
+      if (!this.shaftsPass) return;
+      this.composer.removePass(this.shaftsPass);
+      this.shaftsPass.dispose();
+      this.shaftsPass = null;
+      this.finalPass.setShafts(null);
+      return;
+    }
+    if (this.shaftsPass) {
+      this.shaftsPass.configure(settings);
+      return;
+    }
+    const pass = new ShaftsPass(this.camera, depth, look.sunDirection, settings, this.compileGeometry);
+    this.shaftsPass = pass;
+    // After the AO, before the bloom and the final pass (PLAN §6's order).
+    const bloom = this.bloomPass ? this.composer.passes.indexOf(this.bloomPass) : -1;
+    this.composer.insertPass(pass, bloom >= 0 ? bloom : this.composer.passes.indexOf(this.finalPass));
+    this.finalPass.setShafts({
+      texture: pass.texture,
+      get weight() {
+        return pass.weight;
+      },
+      strength: look.strength,
+    });
+  }
+
+  /** Put a preset's lens effects in force (the final pass's). Outside the frame: compile afterwards. */
+  setLens(lens: LensSettings): void {
+    this.finalPass.setLens(lens);
+  }
+
+  /**
+   * Move the time-driven parts of the post on by the engine's dt (s): the grain. A frozen
+   * engine's dt is 0, so its frames stay identical. Allocates nothing.
+   */
+  advance(dt: number): void {
+    this.finalPass.advance(dt);
+  }
+
   /**
    * The HDR target the scene is drawn into. Bind it while compiling the scene's materials, so
    * they compile for the target (linear output, no tone mapping) and not for the canvas.
@@ -179,6 +296,8 @@ export class PostChain {
     renderer.setRenderTarget(this.sceneTarget);
     renderer.compile(this.scene, this.camera);
     this.aoPass?.compile(renderer, this.camera);
+    this.shaftsPass?.compile(renderer);
+    this.bloomPass?.compile(renderer);
     renderer.setRenderTarget(null);
     this.finalPass.sync(renderer);
     renderer.compile(this.finalPass.mesh, this.finalPass.camera);
@@ -191,13 +310,18 @@ export class PostChain {
     this.composer.setSize(width, height);
   }
 
-  /** Draw one frame: the scene into the HDR target, the AO (where on), then the final pass to the screen. */
+  /**
+   * Draw one frame: the scene into the HDR target, the AO, the shafts and the bloom (where on),
+   * then the final pass to the screen.
+   */
   render(): void {
     this.composer.render(0);
   }
 
   dispose(): void {
     this.setAo(null);
+    this.setShafts(null);
+    this.setBloom(null);
     this.composer.dispose();
     this.scenePass.dispose();
     this.finalPass.dispose();
