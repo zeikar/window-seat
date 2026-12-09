@@ -41,7 +41,7 @@ describe('Engine', () => {
       frameCount: 0,
       timer: null,
       update: (dt: number) => seen.push(dt),
-      renderer: { render: () => renders++ },
+      renderFrame: () => renders++,
     };
     const draw = (Engine.prototype as unknown as { draw(dt: number): void }).draw;
     const freeze = Engine.prototype.freeze;
@@ -72,7 +72,7 @@ describe('Engine', () => {
       ride,
       isFrozen: true,
       update: (dt: number) => seen.push(dt),
-      renderer: { render: () => renders++ },
+      renderFrame: () => renders++,
     };
     const rideState = Object.getOwnPropertyDescriptor(Engine.prototype, 'rideState');
     expect(rideState?.set).toBeUndefined();
@@ -101,6 +101,51 @@ describe('Engine', () => {
     for (let i = 0; i < 5; i++) advance.call(engine, 0.1);
     expect(ride.distance).toBe(moved);
     expect(seen).toEqual([0.1, 0, 0, 0, 0, 0]);
+  });
+
+  it('draws a frame through the final pass on the HDR path, or straight to the canvas, counting the whole frame', () => {
+    const calls: string[] = [];
+    const info = { reset: () => calls.push('reset') };
+    const scene = { name: 'scene' };
+    const camera = { name: 'camera' };
+    const renderer = { info, render: (s: unknown, c: unknown) => calls.push(s === scene && c === camera ? 'canvas' : 'other') };
+    const renderFrame = Engine.prototype.renderFrame;
+
+    renderFrame.call({ renderer, scene, camera, post: { render: () => calls.push('post') } });
+    // renderer.info is reset once, before every pass of the frame draws.
+    expect(calls).toEqual(['reset', 'post']);
+    calls.length = 0;
+    renderFrame.call({ renderer, scene, camera, post: null });
+    expect(calls).toEqual(['reset', 'canvas']);
+  });
+
+  it('compiles the scene for the HDR target, and the final pass for the screen', () => {
+    const bound: unknown[] = [];
+    const compiled: [unknown, unknown, unknown][] = [];
+    let target: unknown = null;
+    const renderer = {
+      getRenderTarget: () => target,
+      setRenderTarget: (t: unknown) => {
+        target = t;
+        bound.push(t);
+      },
+      compile: (s: unknown, c: unknown) => compiled.push([s, c, target]),
+    };
+    const scene = {};
+    const camera = {};
+    const sceneTarget = {};
+    const finalPass = { mesh: {}, camera: {} };
+    const compile = Engine.prototype.compile;
+
+    compile.call({ renderer, scene, camera, post: { sceneTarget, finalPass } });
+    expect(compiled).toEqual([
+      [scene, camera, sceneTarget],
+      [finalPass.mesh, finalPass.camera, null],
+    ]);
+    expect(target).toBeNull();
+    compiled.length = 0;
+    compile.call({ renderer, scene, camera, post: null });
+    expect(compiled).toEqual([[scene, camera, null]]);
   });
 
   it('redraws without advancing time only while started and stopped', () => {

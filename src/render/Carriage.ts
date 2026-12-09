@@ -28,6 +28,7 @@ import {
   CARRIAGE_OUTLINE_WIDTH_M,
   CARRIAGE_WALL_LATERAL,
   INTERIOR_LIGHT_DIRECTION,
+  INTERIOR_VIEW,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
@@ -403,6 +404,17 @@ function strapGeometry(): BufferGeometry {
   return merged([band, handle]);
 }
 
+/**
+ * Turn the carriage's camera to the interior close-up reference view (INTERIOR_VIEW): from the
+ * same eye, pitched down and zoomed onto the bench, a grab pole and the kick plate. Call once,
+ * after the {@link Carriage} has placed its camera; the lens shift stays.
+ */
+export function lookAtInterior(camera: PerspectiveCamera): void {
+  camera.rotation.set(INTERIOR_VIEW.pitchDeg * DEG, INTERIOR_VIEW.yawDeg * DEG, 0, 'YXZ');
+  camera.fov = INTERIOR_VIEW.fovDeg;
+  camera.updateProjectionMatrix();
+}
+
 /** Where strap `i` hangs along the line. */
 export function strapX(i: number): number {
   return STRAPS.offset + (i - Math.floor(STRAPS.count / 2)) * STRAPS.spacing;
@@ -420,6 +432,7 @@ uniform float uOpacity;
 
 void main() {
   gl_FragColor = vec4(uColor, uOpacity);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

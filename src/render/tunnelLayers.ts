@@ -111,6 +111,7 @@ void main() {
   float w = fwidth(vX);
   c = mix(c, uJoint, 1.0 - smoothstep(0.04, 0.04 + 1.5 * w, d));
   gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -131,6 +132,7 @@ uniform vec3 uColor;
 
 void main() {
   gl_FragColor = vec4(uColor, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -150,6 +152,7 @@ void main() {
   float w = max(fwidth(r), 1e-3);
   float level = 0.28 * band(r, 0.95, w) + 0.32 * band(r, 0.62, w) + 0.4 * band(r, 0.3, w);
   gl_FragColor = vec4(uColor * level, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -489,6 +492,7 @@ void main() {
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
   gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

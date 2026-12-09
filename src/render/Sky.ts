@@ -80,10 +80,14 @@ void main() {
   color = mix(color, uSunDisc, smoothstep(0.99955, 0.99975, cosSun));
 
   gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  // Dither in output space, so the gradient does not band in 8 bits.
-  float n = texture2D(uDither, gl_FragCoord.xy / 64.0).r;
-  gl_FragColor.rgb += (n - 0.5) / 255.0;
+  #ifdef OUTPUT_DITHER
+    // Dither in output space, so the gradient does not band in 8 bits. Drawn straight to the
+    // canvas only: on the HDR path the final pass dithers the whole frame instead.
+    float n = texture2D(uDither, gl_FragCoord.xy / 64.0).r;
+    gl_FragColor.rgb += (n - 0.5) / 255.0;
+  #endif
 }
 `;
 
@@ -151,6 +155,7 @@ void main() {
 
   color = mix(color, uFogColor, vHaze);
   gl_FragColor = vec4(color, alpha);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -232,6 +237,7 @@ export class Sky {
       side: BackSide,
       depthWrite: false,
     });
+    domeMaterial.defines = { OUTPUT_DITHER: '' };
     this.dome = new Mesh(new SphereGeometry(SKY_RADIUS_M, 48, 32), domeMaterial);
     this.dome.name = 'sky-dome';
     // Drawn after every opaque surface (render order 0), so the depth test skips the dome's
@@ -260,6 +266,23 @@ export class Sky {
     }
     this.clouds = clouds;
     this.object.add(this.ring);
+  }
+
+  /**
+   * Whether the dome dithers its own output (it is drawn straight to the canvas) or leaves
+   * that to the final pass (the HDR path). Set once, before the first compile.
+   */
+  setOutputDither(on: boolean): void {
+    const material = this.dome.material as ShaderMaterial;
+    if (('OUTPUT_DITHER' in material.defines) === on) return;
+    if (on) material.defines.OUTPUT_DITHER = '';
+    else delete material.defines.OUTPUT_DITHER;
+    material.needsUpdate = true;
+  }
+
+  /** Whether the dome dithers its own output (see {@link setOutputDither}). */
+  get outputDither(): boolean {
+    return 'OUTPUT_DITHER' in (this.dome.material as ShaderMaterial).defines;
   }
 
   /**

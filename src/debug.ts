@@ -107,6 +107,16 @@ export interface DebugHandle {
   /** The renderer's live GPU resources. */
   readonly memory: { geometries: number; textures: number; programs: number };
   /**
+   * The last frame's renderer.info: draw calls, triangles, points and lines over the whole
+   * frame (the scene and every pass), with the live geometries, textures and programs.
+   */
+  readonly renderInfo: RenderInfo;
+  /**
+   * How frames reach the screen: the path (`hdr` or `direct`), the MSAA samples of the HDR
+   * target (0 on `direct`), the tone-mapping operator and the exposure.
+   */
+  readonly pipeline: { path: 'hdr' | 'direct'; samples: number; toneMapping: number; exposure: number };
+  /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
    * streaming, darkening in tunnels and drawing at each step, as a fast ride would. The feature layers' ride time
    * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
@@ -158,6 +168,17 @@ export interface DebugHandle {
   nextFeature(kind: FeatureKind, from: number): LineFeature | null;
   /** The biome weights at a distance along the line (m) for this seed (world/biomes.ts). */
   biomeAt(distance: number): BiomeWeights;
+}
+
+/** renderer.info over one frame (see {@link DebugHandle.renderInfo}). */
+export interface RenderInfo {
+  readonly calls: number;
+  readonly triangles: number;
+  readonly points: number;
+  readonly lines: number;
+  readonly geometries: number;
+  readonly textures: number;
+  readonly programs: number;
 }
 
 /** The ride at one moment of {@link DebugHandle.simulate}. */
@@ -276,10 +297,30 @@ export function installDebugHandle(
       const { memory, programs } = engine.renderer.info;
       return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
     },
+    get renderInfo() {
+      const { render, memory, programs } = engine.renderer.info;
+      return {
+        calls: render.calls,
+        triangles: render.triangles,
+        points: render.points,
+        lines: render.lines,
+        geometries: memory.geometries,
+        textures: memory.textures,
+        programs: programs?.length ?? 0,
+      };
+    },
+    get pipeline() {
+      return {
+        path: engine.renderPath,
+        samples: engine.post?.sceneTarget.samples ?? 0,
+        toneMapping: engine.renderer.toneMapping,
+        exposure: engine.renderer.toneMappingExposure,
+      };
+    },
     fastForward(metres: number, step = 50) {
       if (!(step > 0) || !Number.isFinite(step)) throw new RangeError(`fastForward step must be a positive number: ${step}`);
       if (!Number.isFinite(metres)) throw new RangeError(`fastForward distance must be finite: ${metres}`);
-      const { renderer, scene, camera, ride } = engine;
+      const { renderer, ride } = engine;
       for (let moved = 0; moved < metres; moved += step) {
         const d = Math.min(step, metres - moved);
         ride.distance += d;
@@ -288,7 +329,7 @@ export function installDebugHandle(
         // (and holds when the train is at rest).
         world.update(ride.distance, ride.speed > 0 ? d / ride.speed : 0);
         tunnels?.update(ride.distance);
-        renderer.render(scene, camera);
+        engine.renderFrame();
       }
       // Wait for the GPU to finish the frames just drawn (a 1-px read back), so no backlog of
       // software-rendered frames outlives the call.
@@ -313,7 +354,7 @@ export function installDebugHandle(
         engine.advance(step);
         if (ride.state !== before) changes.push(at(Math.min(seconds, (i + 1) * dt)));
       }
-      engine.renderer.render(engine.scene, engine.camera);
+      engine.renderFrame();
       return changes;
     },
     nearPoles(height: number) {
@@ -361,9 +402,8 @@ export function installDebugHandle(
       return n;
     },
     sampleGrid(cols: number, rows: number): number[] {
-      const { renderer, scene, camera } = engine;
-      renderer.render(scene, camera);
-      const gl = renderer.getContext();
+      engine.renderFrame();
+      const gl = engine.renderer.getContext();
       const w = gl.drawingBufferWidth;
       const h = gl.drawingBufferHeight;
       const data = new Uint8Array(w * h * 4);
@@ -414,9 +454,8 @@ export function installDebugHandle(
 }
 
 function readPixels(engine: Engine, points: readonly (readonly [number, number])[]): Pixel[] {
-  const { renderer, scene, camera } = engine;
-  renderer.render(scene, camera);
-  const gl = renderer.getContext();
+  engine.renderFrame();
+  const gl = engine.renderer.getContext();
   const out = new Uint8Array(4);
   return points.map(([x, y]) => {
     const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);

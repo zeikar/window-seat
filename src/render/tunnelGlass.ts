@@ -106,6 +106,7 @@ void main() {
   // The glass's UVs are its rig-local x and y: map the window onto the image.
   vec2 st = (vUv - uWindow.xy) * uWindow.zw;
   gl_FragColor = vec4(texture2D(uReflection, st).rgb, uOpacity);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

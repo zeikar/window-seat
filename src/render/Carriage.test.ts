@@ -28,7 +28,7 @@ import {
 import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
 import { getBakedTextures, POSTER_COUNT } from './bake';
-import { BENCH, Carriage, POLES, STRAPS, strapX, WINDOW } from './Carriage';
+import { BENCH, Carriage, lookAtInterior, POLES, STRAPS, strapX, WINDOW } from './Carriage';
 import { createLook, rampLevel, shadeToon } from './toon';
 
 const look = createLook(GOLDEN_HOUR);
@@ -157,6 +157,29 @@ describe('Carriage', () => {
     expect(share).toBeGreaterThan(0.43);
     const square = setup(4 / 3);
     expect(outsideShare(square.carriage, square.camera)).toBeGreaterThan(share);
+  });
+
+  it('has an interior close-up reference view: the bench, a grab pole and the kick plate fill most of it', () => {
+    const { carriage, camera } = setup();
+    lookAtInterior(camera);
+    camera.updateMatrixWorld(true);
+    // The same eye, looking down at the bench, zoomed in.
+    expect(camera.getWorldPosition(new Vector3()).length()).toBeLessThan(1e-9);
+    expect(camera.fov).toBeLessThan(CAMERA_FOV_DEG / 2);
+    expect(outsideShare(carriage, camera)).toBeLessThan(0.3);
+    // Down the middle: a strip of the view out along the top, then the bench, then the kick
+    // plate to the bottom edge (no floor is modelled, so none may show).
+    expect(column(carriage, camera, 0.5)).toEqual(['outside', 'carriage-seat', 'carriage-stainless']);
+    // A grab pole stands in it, top to bottom (its axis is a straight line on screen).
+    const z = -CARRIAGE_WALL_LATERAL + POLES.out;
+    const foot = screenOf(carriage, camera, new Vector3(POLES.x[0], 0, z));
+    const head = screenOf(carriage, camera, new Vector3(POLES.x[0], POLES.height, z));
+    for (const y of [0.1, 0.5, 0.95]) {
+      const x = foot.x + ((head.x - foot.x) * (y - foot.y)) / (head.y - foot.y);
+      expect(x, `pole at ${y}`).toBeGreaterThan(0.05);
+      expect(x, `pole at ${y}`).toBeLessThan(0.95);
+      expect(hitAt(carriage, camera, x, y)?.name, `pole at ${y}`).toBe('carriage-stainless');
+    }
   });
 
   it('shows its strongly rounded window corners and a mullion splitting a wide and a narrow pane', () => {

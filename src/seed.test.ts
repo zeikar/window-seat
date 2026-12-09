@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freezeDistance, randomSeed, resolveSeed, type SeedHistory } from './seed';
+import { freezeDistance, randomSeed, referenceView, resolveSeed, type SeedHistory } from './seed';
 import { isSeed, seedFromString } from './sim/random';
 
 function fakeHistory(): SeedHistory & { urls: string[] } {
@@ -53,5 +53,14 @@ describe('?freeze=', () => {
     expect(freezeDistance('?freeze=')).toBeNull();
     expect(freezeDistance('?freeze=abc')).toBeNull();
     expect(freezeDistance('?freeze=Infinity')).toBeNull();
+  });
+});
+
+describe('?view=', () => {
+  it('reads the reference camera view from ?view=, the window view by default', () => {
+    expect(referenceView('?seed=7&freeze=500&view=interior')).toBe('interior');
+    expect(referenceView('?view=window')).toBe('window');
+    expect(referenceView('?view=ceiling')).toBe('window');
+    expect(referenceView('')).toBe('window');
   });
 });

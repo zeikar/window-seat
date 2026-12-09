@@ -8,6 +8,30 @@ export const CAMERA_NEAR_M = 0.1;
 /** Far plane (m): beyond the sky dome, which holds the clouds beyond the farthest ridges. */
 export const CAMERA_FAR_M = 8000;
 
+// Render pipeline (#46; render/post/). Presets (#47) take these over per preset.
+/**
+ * How frames reach the screen: `hdr` (the scene into a linear half-float target, then one
+ * final pass to the canvas) or `direct` (straight to the canvas with its MSAA, no post; every
+ * material tone maps and encodes sRGB itself). The Low path is `direct`: on SwiftShader `hdr`
+ * cost about 24% over the pre-epic baseline, more than the 8% PLAN §6 allows it
+ * (e2e/budgets.ts, LOW_PATH_CANDIDATES). Medium and up will draw `hdr` (#47).
+ */
+export const RENDER_PATH: 'hdr' | 'direct' = 'direct';
+/** MSAA samples of the HDR scene target: as many as the canvas had on the direct path. */
+export const HDR_MSAA_SAMPLES = 4;
+/**
+ * The tone-mapping operator. `linear` (exposure, then a clamp) keeps the Phase 2 look
+ * unchanged; Khronos PBR Neutral (`neutral`) and AgX (`agx`) are there behind `?tonemap=` in
+ * dev and e2e builds, and #59 settles the operator with the grading LUT.
+ */
+export const TONE_MAPPING: 'linear' | 'neutral' | 'agx' = 'linear';
+/**
+ * The interior close-up reference view (`?view=interior`, dev and e2e builds): the camera
+ * pitched down and zoomed onto the bench below the window, a grab pole and the kick plate,
+ * with a strip of the view out of the window along the top.
+ */
+export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
+
 // Look (colours live in palette.ts)
 /** Aerial perspective: view distances (m) where the fade towards the fog colour starts and ends. */
 export const FOG_NEAR_M = 60;
