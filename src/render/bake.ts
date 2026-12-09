@@ -749,10 +749,11 @@ export const KAWARA_BANDS = {
   plaster: [272, 288],
   footing: [288, 304],
   bark: [304, 320],
-  cedar: [320, 352],
-  broadleaf: [352, 384],
-  vendingDeep: [384, 448],
-  vendingPale: [448, 512],
+  cedar: [320, 360],
+  broadleaf: [360, 400],
+  gravel: [400, 416],
+  vendingDeep: [416, 464],
+  vendingPale: [464, 512],
 } as const satisfies Record<string, readonly [number, number]>;
 export type KawaraBand = keyof typeof KAWARA_BANDS;
 /** Tile courses down the roof band, and the slope it spans (m): about 0.35 m a course. */
@@ -848,10 +849,15 @@ function paintWindow(r: Raster, x0: number, y0: number, x1: number, y1: number, 
   stroke(r, gx0 + (gx1 - gx0) * 0.55, gy0 + 1, gx0 + (gx1 - gx0) * 0.4, gy1 - 1, 1, glass[2] ?? frame, 0.6);
 }
 
-/** Plaster with a faint, flat mottle. */
+/** Plaster: flat, with a few faint smears. */
 function paintPlaster(r: Raster, rng: Random): void {
   const plaster = VILLAGE.plaster.map(bytesOf);
-  fillSteps(r, posterisedNoise(r.width, r.height, 4, 2, 2, rng).map((s) => s + 1), plaster);
+  rect(r, 0, 0, r.width, r.height, plaster[1] ?? [0, 0, 0]);
+  for (let i = 0; i < 30; i++) {
+    const x = rng.next() * r.width;
+    const y = rng.next() * r.height;
+    stroke(r, x, y, x + rng.range(4, 12), y + rng.range(-1, 1), rng.range(1, 2.5), plaster[2] ?? [0, 0, 0], 0.35);
+  }
 }
 
 /** A storey of wall: plaster under the eaves' shadow, a window, and (`lower`) boards and footing. */
@@ -914,25 +920,27 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
   const panel = bytesOf(VILLAGE.vendingPanel);
   const products = VILLAGE.vendingProducts.map(bytesOf);
   rect(r, 0, 0, r.width, r.height, body);
+  // Rows by their share of the machine's height, from the top.
+  const row = (f: number): number => Math.round(f * r.height);
   // The display window, three shelves of products (no brand: plain colours).
-  rect(r, 10, 4, 118, 31, bytesOf(VILLAGE.vendingWindow));
-  for (const shelf of [6, 14, 22]) {
+  rect(r, 10, row(0.06), 118, row(0.49), bytesOf(VILLAGE.vendingWindow));
+  for (const shelf of [0.09, 0.22, 0.35]) {
     for (let x = 12; x + 8 <= 116; x += 10) {
-      rect(r, x, shelf, x + 8, shelf + 6, products[Math.floor(rng.next() * products.length)] ?? body);
+      rect(r, x, row(shelf), x + 8, row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
     }
-    rect(r, 12, shelf + 6, 116, shelf + 7, panel);
+    rect(r, 12, row(shelf + 0.09), 116, row(shelf + 0.09) + 1, panel);
   }
   // The trim stripe, the buttons and the dispensing slot.
-  rect(r, 0, 33, r.width, 37, trim);
-  rect(r, 84, 39, 118, 51, panel);
-  for (let y = 41; y < 50; y += 4) for (let x = 87; x < 116; x += 6) rect(r, x, y, x + 3, y + 2, trim);
-  rect(r, 14, 53, 80, 59, panel);
+  rect(r, 0, row(0.52), r.width, row(0.58), trim);
+  rect(r, 84, row(0.61), 118, row(0.8), panel);
+  for (let y = row(0.64); y < row(0.78); y += 3) for (let x = 87; x < 116; x += 6) rect(r, x, y, x + 3, y + 1, trim);
+  rect(r, 14, row(0.83), 80, row(0.92), panel);
   rect(r, 0, r.height - 2, r.width, r.height, panel);
   return r;
 }
 
-/** A flat swatch band: one colour, or bark streaks. */
-function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'bark', rng: Random): Raster {
+/** A flat swatch band: one colour, or bark streaks, or gravel speckles. */
+function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'bark' | 'gravel', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
   const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
   const color = {
@@ -941,8 +949,17 @@ function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'bark', 
     plaster: VILLAGE.plaster[2],
     footing: VILLAGE.footing[0],
     bark: FOREST.bark[1],
+    gravel: VILLAGE.gravel[1],
   }[band];
   rect(r, 0, 0, r.width, r.height, bytesOf(color));
+  if (band === 'gravel') {
+    const specks = VILLAGE.gravel.map(bytesOf);
+    for (let i = 0; i < 260; i++) {
+      const x = rng.next() * r.width;
+      const y = rng.next() * r.height;
+      stroke(r, x, y, x + 0.5, y, rng.range(0.4, 0.8), (rng.next() < 0.5 ? specks[0] : specks[2]) ?? [0, 0, 0], 0.7);
+    }
+  }
   if (band === 'bark') {
     const dark = bytesOf(FOREST.bark[0]);
     for (let i = 0; i < 40; i++) {
@@ -961,7 +978,7 @@ export function paintKawara(seed: number): Raster {
   const rng = createRandom(seed);
   const atlas = createRaster(KAWARA_ATLAS_WIDTH, KAWARA_ATLAS_HEIGHT);
   copyBand(atlas, 'roof', paintRoofBand(rng));
-  for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'bark'] as const) copyBand(atlas, band, paintSwatch(band, rng));
+  for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'bark', 'gravel'] as const) copyBand(atlas, band, paintSwatch(band, rng));
   for (const band of ['wallLower', 'wallUpper'] as const) copyBand(atlas, band, paintWallBand(band, rng));
   for (const band of ['cedar', 'broadleaf'] as const) copyBand(atlas, band, paintFoliageBand(band, rng));
   for (const band of ['vendingDeep', 'vendingPale'] as const) copyBand(atlas, band, paintVendingBand(band, rng));

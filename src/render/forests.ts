@@ -56,22 +56,23 @@ export function treeGeometry(kind: TreeKind): BufferGeometry {
     upper.translate(0, h - upperHeight / 2, 0);
     return merged([trunk, lower, upper]);
   }
-  // A broadleaf tree: a short trunk under a rounded crown of three lumps.
-  const trunk = intoBand(new CylinderGeometry(0.16, 0.26, h * 0.5, 6, 1, true), 'bark', 1);
-  trunk.translate(0, h * 0.25, 0);
+  // A broadleaf tree: a short trunk under a rounded crown of lumps, low enough to hide most of it.
+  const trunk = intoBand(new CylinderGeometry(0.16, 0.26, h * 0.4, 6, 1, true), 'bark', 1);
+  trunk.translate(0, h * 0.2, 0);
   const lumps: [number, number, number, number][] = [
-    // x, y, z, radius as shares of the crown radius (y of the height).
-    [0, 0.66, 0, 0.84],
-    [0.4, 0.55, 0.18, 0.54],
-    [-0.36, 0.58, -0.22, 0.56],
+    // x, y, z, radius as shares of the crown radius (y of the height); none reaches past the crown.
+    [0, 0.64, 0, 0.8],
+    [0.42, 0.44, 0.2, 0.53],
+    [-0.38, 0.47, -0.24, 0.53],
+    [-0.1, 0.42, 0.45, 0.5],
   ];
   const parts = lumps.map(([x, y, z, r]) => {
-    const g = intoBand(new SphereGeometry(crown * r, 8, 6), 'broadleaf', 2);
+    const g = intoBand(new SphereGeometry(crown * r, 8, 6), 'broadleaf', 1);
     g.translate(crown * x, h * y, crown * z);
     return g;
   });
   // Keep the top of the crown at the reference height.
-  const top = h * 0.66 + crown * 0.84;
+  const top = h * 0.64 + crown * 0.8;
   for (const p of parts) p.translate(0, h - top, 0);
   return merged([trunk, ...parts]);
 }

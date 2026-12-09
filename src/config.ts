@@ -510,20 +510,21 @@ export const HOUSE_TYPE_ODDS: Readonly<Record<'hipped' | 'gabled' | 'storehouse'
 };
 /**
  * House shapes at scale 1 (m): walls `width` along the house's own x by `depth` along its z,
- * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run) and its
- * `overhang` past the walls. `hipped` is a one-storey farmhouse under a hipped kawara roof,
- * `gabled` a two-storey house under a gabled roof with a pent roof at the first floor, and
- * `storehouse` a white plastered kura under a steep gabled roof.
+ * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run), its
+ * `overhang` past the walls, and the gravel `yard` round the walls. `hipped` is a one-storey
+ * farmhouse under a hipped kawara roof, `gabled` a two-storey house under a gabled roof with a
+ * pent roof at the first floor, and `storehouse` a white plastered kura under a steep gabled
+ * roof.
  */
 export const HOUSE_SHAPES: Readonly<
   Record<
     'hipped' | 'gabled' | 'storehouse',
-    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number }
+    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number; yard: number }
   >
 > = {
-  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8 },
-  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
-  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
+  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8, yard: 2 },
+  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6, yard: 2 },
+  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5, yard: 1.2 },
 };
 /** Inverted-hull outline width on houses (m): wider than OUTLINE_WIDTH_M, as they stand further away. */
 export const HOUSE_OUTLINE_WIDTH_M = 0.1;
@@ -541,13 +542,23 @@ export const VENDING_HEIGHT_M = 1.83;
 export const VENDING_FRONT_M = 2.4;
 /** Village content keeps this far clear of every line feature's extent (m). */
 export const VILLAGE_FEATURE_CLEARANCE_M = 6;
+/**
+ * A station keeps its extent (plus the clearance) free out to this lateral distance (m), for
+ * its platform, building and forecourt; beyond it the village goes on behind the station.
+ * Crossing roads, tunnels and bridges keep their extent free at every lateral distance.
+ */
+export const STATION_YARD_LATERAL_M = 48;
 
 /** Share of empty village lots with garden trees, and the most trees in one lot. */
 export const GARDEN_TREE_SHARE = 0.6;
 export const GARDEN_TREES_MAX = 3;
 /** Forest trees: grid pitch (m), share of grid cells holding a tree per ground row (nearest first). */
 export const FOREST_TREE_PITCH_M = 6.5;
-export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.6, 0.85, 0.92];
+export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
+/** Share of forest cells with a low broadleaf bush in the undergrowth, and its height range (m). */
+export const FOREST_BUSH_SHARE = 0.55;
+export const FOREST_BUSH_HEIGHT_MIN = 2.2;
+export const FOREST_BUSH_HEIGHT_MAX = 3.8;
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
 /** Share of forest fields that are cedar plantations (mostly cedar); the rest are broadleaf woods. */
@@ -557,5 +568,5 @@ export const FOREST_MIX = 0.12;
 /** Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. */
 export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf', { minHeight: number; maxHeight: number; crown: number }>> = {
   cedar: { minHeight: 11, maxHeight: 17, crown: 0.2 },
-  broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.38 },
+  broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.42 },
 };

@@ -22,9 +22,11 @@ import {
   VENDING_HEIGHT_M,
   VENDING_SHARE,
   VENDING_WIDTH_M,
+  STATION_YARD_LATERAL_M,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { hash01 } from '../sim/random';
+import { biomeWeights, emptyWeights, type Biome } from './biomes';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './generate';
@@ -41,13 +43,16 @@ import { CROSSING_HALF_EXTENT, featuresIn, type LineFeature } from './line';
  * vending machines in front of it facing the line, or else maybe a few garden trees. Each
  * house's type, size, quarter-turn orientation (jittered) and place in its lot come from
  * hash(seed, field, lot). Everything stays inside its own lot, so nothing overlaps, and a lot
- * within VILLAGE_FEATURE_CLEARANCE_M of any line feature's extent (a station's platform, a
- * crossing's road and aprons, a tunnel, a bridge) is left empty. Beside each crossing whose
- * corner is on a village field, a few vending machines stand by the road, facing the line.
+ * within VILLAGE_FEATURE_CLEARANCE_M of a line feature's extent is left empty: of a crossing's
+ * road and aprons, a tunnel or a bridge at any lateral distance, of a station's platform out to
+ * STATION_YARD_LATERAL_M (its building and forecourt), beyond which the village goes on behind
+ * the station. Beside each crossing whose corner is on a village field, a few vending machines
+ * stand by the road, facing the line.
  *
  * So the village content follows the biome weight field by field: none where the village
- * weight is 0, as dense as the lots allow in a village's core, and mixed with paddies and
- * other covers through a transition.
+ * weight is 0 (a field reaching past the weight's end leaves its lots there empty), as dense as
+ * the lots allow in a village's core, and mixed with paddies and other covers through a
+ * transition.
  *
  * Each object belongs to the chunk holding its centre (`x` in [0, length)).
  */
@@ -71,7 +76,7 @@ export interface House {
   rotation: number;
   /** Size relative to HOUSE_SHAPES[type]. */
   scale: number;
-  /** Half the extent of the box round it, eaves included, along the line and across it (m). */
+  /** Half the extent of the box round it, eaves and yard included, along the line and across it (m). */
   halfX: number;
   halfLateral: number;
   /** Height of its ridge above the ground (m). */
@@ -161,9 +166,34 @@ function pickType(r: number): HouseType {
   return HOUSE_TYPES[HOUSE_TYPES.length - 1] as HouseType;
 }
 
-/** Whether [x0, x1] (world m) keeps VILLAGE_FEATURE_CLEARANCE_M from every feature's extent. */
-function clearOfFeatures(features: readonly LineFeature[], x0: number, x1: number, clearance = VILLAGE_FEATURE_CLEARANCE_M): boolean {
-  for (const f of features) if (x1 > f.start - clearance && x0 < f.end + clearance) return false;
+const presence = emptyWeights();
+
+/**
+ * Whether a biome has any weight at world distance `x`. A field's cover is drawn from the
+ * weights at its middle, so a field may reach a little past where its biome ends; content is
+ * only placed where its biome is present, so it is exactly absent where the weight is 0.
+ */
+export function biomePresent(seed: number, biome: Biome, x: number): boolean {
+  return biomeWeights(seed, x, presence)[biome] > 0;
+}
+
+/**
+ * Whether an area from `x0` to `x1` along the line (world m), from `lateral0` out, keeps
+ * `clearance` (default VILLAGE_FEATURE_CLEARANCE_M) from every feature's extent: from a
+ * station's only within STATION_YARD_LATERAL_M of the track, from any other's at every lateral
+ * distance.
+ */
+export function clearOfFeatures(
+  features: readonly LineFeature[],
+  x0: number,
+  x1: number,
+  lateral0: number,
+  clearance = VILLAGE_FEATURE_CLEARANCE_M,
+): boolean {
+  for (const f of features) {
+    if (f.kind === 'station' && lateral0 >= STATION_YARD_LATERAL_M) continue;
+    if (x1 > f.start - clearance && x0 < f.end + clearance) return false;
+  }
   return true;
 }
 
@@ -208,9 +238,11 @@ export function generateVillage(seed: number, start: number, end: number): Villa
         const x1 = x0 + lotLength;
         // A lot is wholly in or out of a chunk's reach; skip those that cannot hold its content.
         if (x1 <= start || x0 >= end) continue;
-        if (!clearOfFeatures(features, x0, x1)) continue;
+        // Where the field reaches past the village weight's end, its lots there stay empty.
+        if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
         for (let c = 0; c < across; c++) {
           const l0 = lateral0 + LOT_MARGIN_M + c * lotDepth;
+          if (!clearOfFeatures(features, x0, x1, l0)) continue;
           fillLot(seed, j, row * ROW_STRIDE + a * LOT_STRIDE + c, row, x0, x1, l0, l0 + lotDepth, start, end, out);
         }
       }
@@ -241,8 +273,10 @@ function fillLot(
     const jitter = ((r(SALT_JITTER) * 2 - 1) * HOUSE_ROTATION_JITTER_DEG * Math.PI) / 180;
     const rotation = (r(SALT_TURN) < 0.5 ? 0 : Math.PI / 2) + jitter;
     const scale = HOUSE_SCALE_MIN + r(SALT_SCALE) * (HOUSE_SCALE_MAX - HOUSE_SCALE_MIN);
-    const hx = (shape.width / 2 + shape.overhang) * scale;
-    const hz = (shape.depth / 2 + shape.overhang) * scale;
+    // The box round the house: its eaves or its yard, whichever reaches further.
+    const reach = Math.max(shape.overhang, shape.yard);
+    const hx = (shape.width / 2 + reach) * scale;
+    const hz = (shape.depth / 2 + reach) * scale;
     const cos = Math.abs(Math.cos(rotation));
     const sin = Math.abs(Math.sin(rotation));
     const halfX = cos * hx + sin * hz;
@@ -303,11 +337,12 @@ function crossingVending(seed: number, features: readonly LineFeature[], start: 
     const gap = 1;
     const x0 = after ? f.end + gap : f.start - gap - count * VENDING_WIDTH_M;
     const x1 = x0 + count * VENDING_WIDTH_M;
-    if (!clearOfFeatures(features, x0, x1, gap)) continue;
+    if (!clearOfFeatures(features, x0, x1, lateral - VENDING_DEPTH_M / 2, gap)) continue;
     const row = rowAt(lateral);
     // The whole row of machines stands on one village field.
     const field = fieldAt(seed, row, x0);
     if (fieldBoundary(seed, row, field + 1) < x1 || fieldCover(seed, row, field) !== 'village') continue;
+    if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
     for (let i = 0; i < count; i++) {
       const x = x0 + (i + 0.5) * VENDING_WIDTH_M;
       if (x >= start && x < end) out.vendingMachines.push({ kind, x: x - start, lateral, rotation: 0 });
@@ -331,19 +366,29 @@ export const houseFootprints: FootprintSource = (chunk, out) => {
   }
 };
 
-/** The vending machines' footprints: the box round each, whichever way it is turned. */
+/** The vending machines' footprints: the box round each, as it is turned. */
 export const vendingFootprints: FootprintSource = (chunk, out) => {
-  const reach = Math.hypot(VENDING_WIDTH_M, VENDING_DEPTH_M) / 2;
   for (const m of chunk.middle.vendingMachines) {
+    const { halfX, halfLateral } = vendingExtent(m.rotation);
     out.push({
       source: 'middle.vendingMachines',
       kind: 'vending-machine',
-      x0: m.x - reach,
-      x1: m.x + reach,
-      lateral0: m.lateral - reach,
-      lateral1: m.lateral + reach,
+      x0: m.x - halfX,
+      x1: m.x + halfX,
+      lateral0: m.lateral - halfLateral,
+      lateral1: m.lateral + halfLateral,
       bottom: 0,
       top: VENDING_HEIGHT_M,
     });
   }
 };
+
+/** Half the extent of the box round a vending machine turned by `rotation`, along the line and across it (m). */
+export function vendingExtent(rotation: number): { halfX: number; halfLateral: number } {
+  const cos = Math.abs(Math.cos(rotation));
+  const sin = Math.abs(Math.sin(rotation));
+  return {
+    halfX: (cos * VENDING_WIDTH_M + sin * VENDING_DEPTH_M) / 2,
+    halfLateral: (sin * VENDING_WIDTH_M + cos * VENDING_DEPTH_M) / 2,
+  };
+}

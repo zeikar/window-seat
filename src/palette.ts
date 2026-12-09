@@ -240,8 +240,10 @@ export const VILLAGE = {
   windowFrame: 0xd6d0c2,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
-  /** The yards and gardens of a village field, over the grass texture. */
+  /** The gardens of a village field, over the grass texture. */
   yard: 0xd9d2a6,
+  /** The gravel yard round each house. */
+  gravel: [0x9c9384, 0xc2b8a3, 0xdcd4c2],
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */
   vendingBody: [0x24428c, 0xf3f1ea],
   vendingTrim: [0x2f9a6e, 0xe0483c],
@@ -257,5 +259,5 @@ export const FOREST = {
   broadleaf: [0x2f5a2c, 0x467536, 0x629443, 0x8cb658],
   bark: [0x35271f, 0x4d392b, 0x67503c],
   /** The forest floor, over the grass texture. */
-  floor: 0x7d9468,
+  floor: 0x5f7a52,
 } as const;

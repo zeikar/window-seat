@@ -114,6 +114,8 @@ const unit = (a: V3): V3 => {
 };
 const lower = (p: V3, d: number): V3 => [p[0], p[1] - d, p[2]];
 
+/** Height of a house's gravel yard above the ground (m): enough to stay in front of it far away. */
+const YARD_HEIGHT = 0.06;
 /** Thickness of a roof slab at its edges (m). */
 const ROOF_THICKNESS = 0.14;
 
@@ -252,6 +254,19 @@ export function houseGeometry(type: HouseType): BufferGeometry {
   const hz = s.depth / 2 + s.overhang;
   const eave = s.wallHeight - s.overhang * s.pitch;
   const ridge = s.wallHeight + (s.depth / 2) * s.pitch;
+  // The gravel yard round the walls, just above the ground.
+  const yx = s.width / 2 + s.yard;
+  const yz = s.depth / 2 + s.yard;
+  b.swatch(
+    [
+      [-yx, YARD_HEIGHT, yz],
+      [yx, YARD_HEIGHT, yz],
+      [yx, YARD_HEIGHT, -yz],
+      [-yx, YARD_HEIGHT, -yz],
+    ],
+    'gravel',
+    [0, 1, 0],
+  );
   if (type === 'storehouse') {
     // A kura: a dark footing and lower wall, white plaster above.
     const skirt = 1.3;
