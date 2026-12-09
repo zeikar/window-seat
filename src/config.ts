@@ -175,6 +175,9 @@ export const BLOOM_PARAM = 'bloom';
  *   to `fadeStartDeg` the shafts are at full strength; they fade out to none at `marginDeg`, and
  *   beyond it (or with the sun behind the camera, the carriage wall's side) they are not drawn.
  *   The default sun is about 20° beyond the right edge: half strength.
+ * - `inFrame`: their share of that strength with the sun in frame, where bloom spreads its
+ *   glow and the shafts' blurred sky would wash over the view; it rises to full over the first
+ *   `fadeStartDeg` beyond the edge.
  * - `horizonFadeDeg`: they fade in over the sun's first degrees above the horizon, and are not
  *   drawn with the sun on or below it.
  * - `focus`: the mask keeps the sky by the sun, weighted by cos(angle to the sun) to this
@@ -182,6 +185,9 @@ export const BLOOM_PARAM = 'bloom';
  * - `density`: the share of the way to the sun the blur marches from each pixel; `decay`: each
  *   tap's weight over the one before. Each pixel takes the mean light along its march, over the
  *   taps outside the carriage, fading out where fewer than `minTaps` (of weight) were.
+ * - `clamp`: the brightest a mask tap's channel counts for after exposure (as BLOOM's threshold
+ *   reads it), so the sun's disc (about 100) in frame lets through as much light as the bright
+ *   sky round it, not a hundred times more, which would flood the view.
  * - `carriageDepthM`: view depth (m) nearer than which a pixel is the carriage (the window wall
  *   is CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL = 2.6 m from the eye; outside, only a
  *   platform's nearest metre is nearer than this): it neither occludes the shafts (it is in front
@@ -191,11 +197,13 @@ export const BLOOM_PARAM = 'bloom';
 export const SHAFTS = {
   fadeStartDeg: 10,
   marginDeg: 30,
+  inFrame: 0.4,
   horizonFadeDeg: 2,
   focus: 8,
   density: 0.9,
   decay: 0.97,
   minTaps: 4,
+  clamp: 1.5,
   carriageDepthM: 3.5,
 } as const;
 /** The dev and e2e URL parameter that turns the sun shafts off on every preset (`?shafts=0`), to compare and measure. */

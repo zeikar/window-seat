@@ -41,7 +41,8 @@ describe('sun shafts: the sun on screen', () => {
     expect(sun.uv.x).toBeCloseTo(point.x * 0.5 + 0.5, 6);
     expect(sun.uv.y).toBeCloseTo(point.y * 0.5 + 0.5, 6);
     expect(sun.outsideDeg).toBe(0);
-    expect(sun.weight).toBe(1);
+    // In frame, bloom spreads its glow: the shafts at their in-frame share.
+    expect(sun.weight).toBeCloseTo(SHAFTS.inFrame, 6);
   });
 
   it('finds the default sun about 20° beyond the right edge (PLAN §6), its shafts drawn at part strength from off frame right', () => {
@@ -53,17 +54,27 @@ describe('sun shafts: the sun on screen', () => {
     expect(sun.uv.y).toBeLessThan(1.1);
     expect(sun.weight).toBeGreaterThan(0.3);
     expect(sun.weight).toBeLessThan(0.7);
-    // On the widest windows the plan streams for (3.7:1), the sun reaches the edge: full strength.
-    expect(sunAt(GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg, carriageCamera(3.7)).weight).toBe(1);
+    // On the widest windows the plan streams for (3.7:1), the sun is just beyond the edge, where
+    // the shafts rise from their in-frame share.
+    const wide = sunAt(GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg, carriageCamera(3.7));
+    expect(wide.outsideDeg).toBeLessThan(SHAFTS.fadeStartDeg);
+    expect(wide.weight).toBeGreaterThan(SHAFTS.inFrame);
+    expect(wide.weight).toBeLessThan(1);
   });
 
-  it('fades out over the margin beyond the frame, and draws nothing past it, behind the camera, or with the sun down', () => {
-    let last = 1;
-    for (let az = 20; az <= 90; az += 5) {
-      const { weight } = sunAt(az, 12);
-      expect(weight, `${az}°`).toBeLessThanOrEqual(last);
-      last = weight;
+  it('rises from its in-frame share to full just beyond the edge, fades out over the margin, and draws nothing past it, behind the camera, or with the sun down', () => {
+    // Turning the sun out of the frame to the right: up to full strength fadeStartDeg beyond
+    // the edge, then down.
+    let peak = 0;
+    let last = sunAt(20, 12);
+    for (let az = 21; az <= 90; az += 1) {
+      const now = sunAt(az, 12);
+      if (now.outsideDeg <= SHAFTS.fadeStartDeg) expect(now.weight, `${az}°`).toBeGreaterThanOrEqual(last.weight);
+      if (last.outsideDeg >= SHAFTS.fadeStartDeg) expect(now.weight, `${az}°`).toBeLessThanOrEqual(last.weight);
+      peak = Math.max(peak, now.weight);
+      last = now;
     }
+    expect(peak).toBeCloseTo(1, 2);
     const pastMargin = sunAt(80, 12);
     expect(pastMargin.outsideDeg).toBeGreaterThan(SHAFTS.marginDeg);
     expect(pastMargin.weight).toBe(0);
@@ -146,7 +157,7 @@ describe('sun shafts: the pass', () => {
     sunDirection(20, 12, sun);
     pass.render(asRenderer, scene, scene);
     expect(draws).toHaveLength(2);
-    expect(pass.weight).toBe(1);
+    expect(pass.weight).toBeCloseTo(SHAFTS.inFrame, 6);
   });
 
   it('follows the camera’s sway: a roll moves the sun’s place', () => {

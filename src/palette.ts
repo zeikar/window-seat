@@ -176,7 +176,7 @@ export const GOLDEN_HOUR: Palette = {
   aoStrength: 0.9,
 
   bloomStrength: 0.25,
-  shaftStrength: 0.8,
+  shaftStrength: 0.6,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */

@@ -114,7 +114,9 @@ export function sunOnScreen(view: Readonly<Vector3>, elevationDeg: number, proje
   const across = beyond(slopeX, (shiftX - 1) / scaleX, (shiftX + 1) / scaleX);
   const up = beyond(slopeY, (shiftY - 1) / scaleY, (shiftY + 1) / scaleY);
   out.outsideDeg = Math.max(across, up) / DEG;
-  out.weight = (1 - smoothstep(SHAFTS.fadeStartDeg, SHAFTS.marginDeg, out.outsideDeg)) * smoothstep(0, SHAFTS.horizonFadeDeg, elevationDeg);
+  const rise = SHAFTS.inFrame + (1 - SHAFTS.inFrame) * smoothstep(0, SHAFTS.fadeStartDeg, out.outsideDeg);
+  const fade = 1 - smoothstep(SHAFTS.fadeStartDeg, SHAFTS.marginDeg, out.outsideDeg);
+  out.weight = rise * fade * smoothstep(0, SHAFTS.horizonFadeDeg, elevationDeg);
   return out;
 }
 
@@ -128,6 +130,7 @@ uniform float cameraFar;
 uniform vec2 uTexel;
 // Towards the sun, in view space.
 uniform vec3 uSunView;
+uniform float uExposure;
 // The projection's scales and its view offset's shift (shafts.ts, Projection).
 uniform vec2 uScale;
 uniform vec2 uShift;
@@ -145,7 +148,10 @@ void main() {
     vec2 uv = vUv + (vec2(float(k & 1), float(k >> 1)) - 0.5) * 0.5 * uTexel;
     float depth = texture2D(tDepth, uv).r;
     if (depth >= 1.0) {
-      sky += texture2D(tDiffuse, uv).rgb;
+      // Clamped by its brightest channel after exposure: the sun's disc no brighter than CLAMP.
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+      float bright = max(max(c.r, c.g), c.b) * uExposure;
+      sky += bright > CLAMP ? c * (CLAMP / bright) : c;
       outside += 1.0;
     } else if (-perspectiveDepthToViewZ(depth, cameraNear, cameraFar) > CARRIAGE_DEPTH) {
       outside += 1.0;
@@ -253,12 +259,13 @@ export class ShaftsPass extends Pass {
         tDepth: { value: depth },
         uTexel: { value: new Vector2() },
         uSunView: { value: new Vector3() },
+        uExposure: { value: 1 },
         uScale: { value: new Vector2() },
         uShift: { value: new Vector2() },
         cameraNear: { value: camera.near },
         cameraFar: { value: camera.far },
       },
-      defines: { FOCUS: SHAFTS.focus.toFixed(1), CARRIAGE_DEPTH: SHAFTS.carriageDepthM.toFixed(2) },
+      defines: { FOCUS: SHAFTS.focus.toFixed(1), CLAMP: SHAFTS.clamp.toFixed(2), CARRIAGE_DEPTH: SHAFTS.carriageDepthM.toFixed(2) },
       vertexShader: FULL_SCREEN_VERTEX,
       fragmentShader: MASK,
       depthTest: false,
@@ -368,6 +375,7 @@ export class ShaftsPass extends Pass {
     mask.tDiffuse!.value = readBuffer.texture;
     (mask.uTexel!.value as Vector2).set(1 / this.maskTarget.width, 1 / this.maskTarget.height);
     (mask.uSunView!.value as Vector3).copy(view);
+    mask.uExposure!.value = renderer.toneMappingExposure;
     (mask.uScale!.value as Vector2).set(projection.scaleX, projection.scaleY);
     (mask.uShift!.value as Vector2).set(projection.shiftX, projection.shiftY);
     mask.cameraNear!.value = camera.near;
