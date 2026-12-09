@@ -75,8 +75,8 @@ export const GOLDEN_HOUR: Palette = {
   skyTop: 0x3d5bc4,
   groundHaze: 0x7b72a8,
 
-  sunElevationDeg: 9,
-  sunAzimuthDeg: 22,
+  sunElevationDeg: 12,
+  sunAzimuthDeg: 60,
   sun: 0xffd9a6,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,

@@ -230,25 +230,25 @@ describe('Carriage', () => {
     }
   });
 
-  for (const [label, aspect] of [
-    ['16:9', 16 / 9],
-    ['4:3', 4 / 3],
+  // PLAN §6, "The sun": a three-quarter backlight just off frame. At 16:9 the disc is about 20°
+  // beyond the right edge (towards the direction of travel), low over the horizon; the widest
+  // window streaming plans for (3.7:1) brings it to the edge.
+  for (const [label, aspect, from, to] of [
+    ['16:9', 16 / 9, 1.8, 2.4],
+    ['4:3', 4 / 3, 2.4, 3.2],
+    ['3.7:1', 3.7, 0.95, 1.1],
   ] as const) {
-    it(`shows the low golden-hour sun through the window at ${label}`, () => {
-      const { carriage, camera } = setup(aspect);
+    it(`keeps the low golden-hour sun just off the right of the frame at ${label}`, () => {
+      const { camera } = setup(aspect);
       const sun = look.uniforms.uSunDir.value;
       const eye = camera.getWorldPosition(new Vector3());
       const p = eye.clone().add(sun.clone().multiplyScalar(1000)).project(camera);
-      expect(Math.abs(p.x)).toBeLessThan(0.9);
-      expect(Math.abs(p.y)).toBeLessThan(0.9);
-      expect(new Raycaster(eye, sun).intersectObject(carriage.interior, true)).toEqual([]);
-      // Nor do the straps cover it as they swing.
-      for (let d = 0; d < 100; d += 1.3) {
-        carriage.update(d, CRUISE_SPEED, 1);
-        carriage.object.updateMatrixWorld(true);
-        eye.copy(camera.getWorldPosition(new Vector3()));
-        expect(new Raycaster(eye, sun).intersectObject(carriage.straps, false), `at ${d}`).toEqual([]);
-      }
+      // In front of the camera (not mirrored from behind it), off to the right. (So far off
+      // axis, the 12° sun projects about level with the frame's top.)
+      expect(p.z).toBeLessThan(1);
+      expect(p.x, `${p.x}, ${p.y}`).toBeGreaterThan(from);
+      expect(p.x, `${p.x}, ${p.y}`).toBeLessThan(to);
+      expect(Math.abs(p.y), `${p.x}, ${p.y}`).toBeLessThan(1.2);
     });
   }
 

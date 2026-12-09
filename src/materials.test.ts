@@ -11,7 +11,7 @@ import {
   surfaceDefines,
   type SurfaceParams,
 } from './materials';
-import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
+import { ALBEDO, CARRIAGE, GOLDEN_HOUR, NEUTRAL_ALBEDO } from './palette';
 import { stripComments } from './testing/source';
 
 // The material table (PLAN §6, "Material parameters live only in src/materials.ts"), and its
@@ -104,6 +104,35 @@ describe('the surface table', () => {
     // The default (no row defines) and the stepped highlight.
     const stepped = SURFACE_KEYS.some((key) => SURFACES[key].steppedHighlight);
     expect(surfaceDefineCombinations()).toBe(stepped ? 2 : 1);
+  });
+});
+
+describe('the ground under the golden-hour sun', () => {
+  // PLAN §6, "The sun": flat ground at N·L = sin(12°), about 0.21, sits in the mid band about
+  // 0.06 above its edge, so a normal map could tip its pixels back and forth across it. The
+  // ground's band edges (its softness either side) and its normals' tilt (at most
+  // atan(normalStrength)) together keep every pixel clear of both edges: the paddies and fields
+  // shade as one flat mid band, with no band noise.
+  const edges = GOLDEN_HOUR.ramp.slice(1).map((stop) => stop.from);
+  const elevation = (GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180;
+
+  for (const key of ['grass', 'asphalt', 'roadPaint'] as const) {
+    it(`keeps ${key}'s softness and normal tilt inside the mid band`, () => {
+      const row = SURFACES[key];
+      const tilt = Math.atan(row.normalStrength);
+      // Tilted towards or away from the sun, in its vertical plane, N·L moves the most.
+      const low = Math.sin(elevation - tilt) - row.rampSoftness;
+      const high = Math.sin(elevation + tilt) + row.rampSoftness;
+      expect(low, key).toBeGreaterThan(edges[0]! + 0.01);
+      expect(high, key).toBeLessThan(edges[1]!);
+      // Low enough to stay so: a tilt of at most 2°, and band edges narrower than the gap.
+      expect(tilt).toBeLessThan((2 * Math.PI) / 180);
+      expect(row.rampSoftness).toBeLessThan(Math.sin(elevation) - edges[0]! - tilt);
+    });
+  }
+
+  it('lights flat ground in the mid band, at about 0.2', () => {
+    expect(Math.sin(elevation)).toBeCloseTo(0.208, 3);
   });
 });
 

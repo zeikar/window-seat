@@ -64,7 +64,9 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // The upper sky, which the carriage's ceiling and ads hide from the real view: rendered off
   // screen from the eye, 35–65° up, out of the window and turned either way along the line. It
   // is the palette's clear blue-violet everywhere (its skyUpper and skyTop, hue about 227–236),
-  // not the warm low sky and not grey.
+  // not the warm low sky and not grey. Turned 60° along the line it faces the sun's azimuth
+  // (PLAN §6, "The sun"), whose glow 38° away pulls it a little towards violet and paler (hue
+  // up to about 257, chroma down to about 60).
   for (const yaw of [0, -60, 60]) {
     const upper = await page.evaluate((y) => window.__windowSeat!.probeSky(50, y), yaw);
     expect(upper).toHaveLength(16);
@@ -73,8 +75,8 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
       expect(p[2], where).toBeGreaterThan(p[0] + 40);
       expect(p[2], where).toBeGreaterThan(p[1] + 30);
       expect(hue(p), where).toBeGreaterThan(215);
-      expect(hue(p), where).toBeLessThan(255);
-      expect(chroma(p), where).toBeGreaterThan(60);
+      expect(hue(p), where).toBeLessThan(yaw === 60 ? 265 : 255);
+      expect(chroma(p), where).toBeGreaterThan(yaw === 60 ? 50 : 60);
     }
   }
 
