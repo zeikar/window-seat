@@ -112,7 +112,19 @@ export interface Palette {
    * sky brightens steadily towards the sun, as painted, instead of also brightening opposite it.
    */
   readonly skyBackscatter: number;
+
+  // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
+  /**
+   * What full occlusion multiplies the image by: a blue-violet like the shadow tint, so creases
+   * and corners darken towards the colour shadows already are, never towards black.
+   */
+  readonly aoTint: number;
+  /** How far full occlusion goes towards {@link aoTint}: 0 leaves the image alone, 1 reaches it. */
+  readonly aoStrength: number;
 }
+
+/** Golden hour's shadow tint, which its AO tint shares. */
+const GOLDEN_HOUR_SHADOW_TINT = 0x9a98e0;
 
 export const GOLDEN_HOUR: Palette = {
   horizon: 0xffc98a,
@@ -128,7 +140,7 @@ export const GOLDEN_HOUR: Palette = {
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
-  shadowTint: 0x9a98e0,
+  shadowTint: GOLDEN_HOUR_SHADOW_TINT,
   ambient: 0x2b2640,
   skyLightChroma: 0.3,
   fog: 0xf4c2a8,
@@ -159,6 +171,9 @@ export const GOLDEN_HOUR: Palette = {
   skySaturation: 1.15,
   skyContrast: 0.7,
   skyBackscatter: 0,
+
+  aoTint: GOLDEN_HOUR_SHADOW_TINT,
+  aoStrength: 0.9,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
