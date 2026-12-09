@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
+import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
@@ -39,6 +40,19 @@ export interface DebugHandle {
   readonly cloudsInView: number;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
+  /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
+  readonly distance: number;
+  readonly speed: number;
+  readonly paused: boolean;
+  /** Carriage sway amount (1 full, 0 off), and the carriage's current roll (rad) and heave (m). */
+  readonly sway: number;
+  readonly roll: number;
+  readonly heave: number;
+  /**
+   * Where the horizon straight out of the window falls on the canvas, as a fraction of its
+   * height from the top.
+   */
+  readonly horizonY: number;
   /**
    * Draw a frame now and read back the pixel at a fraction of the canvas width and height
    * (from the top left), as sRGB bytes `[r, g, b, a]`.
@@ -60,7 +74,13 @@ declare global {
   }
 }
 
-export function installDebugHandle(engine: Engine, sky: Sky, look: Look, textures: BakedTextures): void {
+export function installDebugHandle(
+  engine: Engine,
+  sky: Sky,
+  carriage: Carriage,
+  look: Look,
+  textures: BakedTextures,
+): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -91,6 +111,31 @@ export function installDebugHandle(engine: Engine, sky: Sky, look: Look, texture
     },
     get bakes() {
       return bakeCount();
+    },
+    get distance() {
+      return engine.ride.distance;
+    },
+    get speed() {
+      return engine.ride.speed;
+    },
+    get paused() {
+      return engine.ride.paused;
+    },
+    get sway() {
+      return engine.sway;
+    },
+    get roll() {
+      return carriage.pose.roll;
+    },
+    get heave() {
+      return carriage.pose.heave;
+    },
+    get horizonY() {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      const eye = camera.getWorldPosition(new Vector3());
+      const p = eye.add(new Vector3(0, 0, -1000)).project(camera);
+      return (1 - p.y) / 2;
     },
     probeToon() {
       return probeToon(engine, look, textures);

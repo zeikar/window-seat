@@ -162,6 +162,18 @@ describe('the shared look', () => {
     expect(look.uniforms.uFogColor.value.getHex()).toBe(new Color(GOLDEN_HOUR.fog).getHex());
   });
 
+  it('takes a light of its own, still shading through the shared ramp and colours', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const light = new Vector3(0, 1, 0);
+    const material = createToonMaterial(look, { light });
+    expect(material.uniforms.uSunDir!.value).toBe(light);
+    expect(material.uniforms.uSunDir).not.toBe(look.uniforms.uSunDir);
+    for (const name of ['uSunColor', 'uShadowTint', 'uAmbient', 'uRamp']) {
+      expect(material.uniforms[name], name).toBe(look.uniforms[name]);
+    }
+    expect(createToonMaterial(look).uniforms.uSunDir).toBe(look.uniforms.uSunDir);
+  });
+
   it('uses the baked map only when given one', () => {
     const look = createLook(GOLDEN_HOUR);
     expect(createToonMaterial(look).defines).not.toHaveProperty('USE_TOON_MAP');

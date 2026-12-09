@@ -156,3 +156,62 @@ export const RIDGE_LAYERS: readonly {
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
 ];
+
+// Carriage and camera
+//
+// The carriage stays put and the world moves past it. In Three.js world space `x` is the
+// distance along the line relative to the train (the train travels towards +x), `y` is the
+// height above the ground datum, and `-z` is `lateral`, so the camera looks towards -z, out of
+// the window. The camera sits on the track centreline at `x = 0` (the origin of the line's
+// horizontal plane), at eye height above the carriage floor; its heading never changes.
+
+/** Height of the carriage floor above the rails' running surface (m). */
+export const CARRIAGE_FLOOR_ABOVE_RAIL = 1.1;
+/** The camera's eye height above the carriage floor (m). */
+export const CAMERA_EYE_ABOVE_FLOOR = 1.3;
+/**
+ * The camera looks level, but its frame is shifted down by this fraction of the view's height
+ * (a lens shift, so verticals stay vertical): the horizon sits above the middle, and the sill
+ * and seat edge frame the view below it.
+ */
+export const CAMERA_VIEW_SHIFT = 0.09;
+/**
+ * Direction towards the light the carriage interior is shaded by, in world space (normalised
+ * where used): from above and behind the camera, the ceiling and the sunlit far side of the
+ * carriage. The window wall faces away from the low sun outside, so lit by the sun alone the
+ * whole interior would be one flat shadow band; with this, tops catch the light, faces towards
+ * the camera fall in the middle band and undersides in shadow.
+ */
+export const INTERIOR_LIGHT_DIRECTION: readonly [number, number, number] = [0.25, 0.85, 0.35];
+/** Lateral distance from the track centreline to the inner face of the window-side wall (m). */
+export const CARRIAGE_WALL_LATERAL = 1.4;
+
+// Sway and rail-joint bump. Both are functions of the distance travelled, scaled by speed.
+//
+/** Speed (m/s) at which the sway and bump reach their nominal amplitude; they grow past it. */
+export const SWAY_REFERENCE_SPEED = CRUISE_SPEED;
+/** Peak body roll (rad) and vertical heave (m) at the reference speed. */
+export const SWAY_ROLL_RAD = 0.3 * (Math.PI / 180);
+export const SWAY_HEAVE_M = 0.006;
+/**
+ * Wavelengths of the sway along the line (m): two incommensurate rolls and one heave, so the
+ * motion never visibly repeats. At 60 km/h they are about 0.45, 1.25 and 1.2 Hz.
+ */
+export const SWAY_ROLL_WAVELENGTH_M = 37;
+export const SWAY_ROLL_WOBBLE_WAVELENGTH_M = 13.3;
+export const SWAY_HEAVE_WAVELENGTH_M = 14;
+
+/** Rail length between joints (m): the standard Japanese 25 m rail. */
+export const RAIL_JOINT_SPACING = 25;
+/** Distance between the carriage's two bogie centres, and between a bogie's two axles (m). */
+export const BOGIE_CENTRE_SPACING = 13.8;
+export const BOGIE_AXLE_SPACING = 2.1;
+/** How far the seat sits ahead of the carriage's centre (m), so the near bogie knocks louder. */
+export const SEAT_AHEAD_OF_CENTRE = 3;
+/** Distance past a joint at which an axle's jolt peaks (m); it dies away over a few times this. */
+export const BUMP_RISE_M = 0.3;
+/** Axle jolts fade with the axle's distance from the seat over this length (m). */
+export const BUMP_FALLOFF_M = 8;
+/** Peak vertical jolt (m) and pitch (rad) of the nearest axle's knock at the reference speed. */
+export const BUMP_HEAVE_M = 0.005;
+export const BUMP_PITCH_RAD = 0.07 * (Math.PI / 180);

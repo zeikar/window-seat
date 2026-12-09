@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACTIVE_PALETTE, ALBEDO, GOLDEN_HOUR } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, GOLDEN_HOUR } from './palette';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -223,6 +223,10 @@ describe('palette', () => {
   it('keeps the sun low, as at golden hour', () => {
     expect(GOLDEN_HOUR.sunElevationDeg).toBeGreaterThan(0);
     expect(GOLDEN_HOUR.sunElevationDeg).toBeLessThan(20);
+  });
+
+  it('gives the carriage interior valid colours', () => {
+    for (const [name, c] of Object.entries(CARRIAGE)) expect(isRgb(c), name).toBe(true);
   });
 
   it('gives every albedo list valid colours, dark to light', () => {

@@ -8,6 +8,7 @@ import {
   paintCloud,
   paintGrass,
   paintImages,
+  paintMoquette,
   paintPaddyWater,
   paintWoodGrain,
   type Raster,
@@ -50,6 +51,7 @@ describe('painting', () => {
     ['grass', paintGrass],
     ['paddy water', paintPaddyWater],
     ['wood grain', paintWoodGrain],
+    ['moquette', paintMoquette],
   ] as const) {
     it(`tiles ${name} without a seam`, () => {
       const r = paint(BAKE_SEED);
@@ -146,7 +148,7 @@ describe('baked textures', () => {
 
   it('are colour textures for surfaces and data textures for clouds and dither', () => {
     const textures = getBakedTextures();
-    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain]) {
+    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain, textures.moquette]) {
       expect(t.colorSpace).toBe(SRGBColorSpace);
       expect(t.wrapS).toBe(RepeatWrapping);
       expect(t.wrapT).toBe(RepeatWrapping);

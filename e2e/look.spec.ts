@@ -37,21 +37,24 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // The textures were painted exactly once, at startup, however many frames have run.
   expect(state?.bakes).toBe(1);
 
-  // The camera looks at the horizon, so the canvas's middle row is the horizon line.
+  // The sky is seen through the carriage window: the camera looks level, so the horizon is
+  // straight out, a little above the canvas's middle.
   const sample = (x: number, y: number): Promise<Pixel> =>
     page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
+  const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
 
   // Just above the horizon (below every cloud's base): warm, saturated amber / peach / rose.
-  for (const x of [0.1, 0.5, 0.9]) {
-    const pixel = await sample(x, 0.49);
+  for (const x of [0.2, 0.5, 0.8]) {
+    const pixel = await sample(x, horizonY - 0.01);
     expect(pixel[0], `horizon at ${x}: ${pixel}`).toBeGreaterThan(pixel[2]);
     expect(chroma(pixel), `horizon at ${x}: ${pixel}`).toBeGreaterThan(40);
   }
-  // The top of the sky: a clear blue-violet somewhere along the top edge (clouds may cover some).
-  const top = await Promise.all([0.05, 0.3, 0.5, 0.7, 0.95].map((x) => sample(x, 0.01)));
+  // Higher up, just under the window's top: a clear blue-violet somewhere along it (clouds may
+  // cover some).
+  const top = await Promise.all([0.15, 0.3, 0.45, 0.6, 0.7, 0.8].map((x) => sample(x, 0.13)));
   expect(
     top.some((p) => p[2] > p[0] && hue(p) > 200 && hue(p) < 290 && chroma(p) > 40),
-    `top edge: ${JSON.stringify(top)}`,
+    `top of the window: ${JSON.stringify(top)}`,
   ).toBe(true);
 
   // The toon material on the GPU: a sphere side-on to the sun shades warm on its lit side and

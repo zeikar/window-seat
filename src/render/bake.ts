@@ -207,6 +207,28 @@ export function paintWoodGrain(seed: number): Raster {
   return r;
 }
 
+export function paintMoquette(seed: number): Raster {
+  const rng = createRandom(seed);
+  const colors = ALBEDO.moquette.map(bytesOf);
+  const r = createRaster(TILE_SIZE, TILE_SIZE);
+  // A finely mottled pile in two close flat steps.
+  fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 16, 16, 2, rng).map((s) => s + 1), colors);
+  // Fine ribs of the weave across the tile (every fourth row, so they tile).
+  const dark = colors[0] ?? [0, 0, 0];
+  for (let y = 0; y < TILE_SIZE; y += 4) {
+    for (let x = 0; x < TILE_SIZE; x++) blend(r, x, y, dark, 0.3);
+  }
+  // Flecks of the pile catching the light, and dark tufts.
+  for (let i = 0; i < 700; i++) {
+    const x = rng.next() * TILE_SIZE;
+    const y = rng.next() * TILE_SIZE;
+    const light = rng.next() < 0.55;
+    const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
+    stroke(r, x, y, x + rng.range(0.5, 1.5), y + rng.range(-0.5, 0.5), rng.range(0.4, 0.7), color, light ? 0.35 : 0.4);
+  }
+  return r;
+}
+
 interface Puff {
   readonly x: number;
   readonly y: number;
@@ -344,6 +366,7 @@ export interface BakedImages {
   readonly grass: Raster;
   readonly paddyWater: Raster;
   readonly woodGrain: Raster;
+  readonly moquette: Raster;
   readonly clouds: readonly Raster[];
   readonly dither: Raster;
 }
@@ -354,6 +377,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     grass: paintGrass(seed + 1),
     paddyWater: paintPaddyWater(seed + 2),
     woodGrain: paintWoodGrain(seed + 3),
+    moquette: paintMoquette(seed + 5),
     clouds: Array.from({ length: cloudShapes }, (_, i) => paintCloud(seed + 100 + i)),
     dither: paintDither(seed + 4),
   };
@@ -363,6 +387,8 @@ export interface BakedTextures {
   readonly grass: DataTexture;
   readonly paddyWater: DataTexture;
   readonly woodGrain: DataTexture;
+  /** Seat fabric. */
+  readonly moquette: DataTexture;
   /** Cumulus shapes: R density (outline at 0.5), G light from the left, B from the right. */
   readonly clouds: readonly DataTexture[];
   /** Screen-space dither, sampled per pixel by gradients that would otherwise band. */
@@ -399,6 +425,7 @@ export function createTextures(images: BakedImages): BakedTextures {
     grass: toTexture(images.grass, 'tile'),
     paddyWater: toTexture(images.paddyWater, 'tile'),
     woodGrain: toTexture(images.woodGrain, 'tile'),
+    moquette: toTexture(images.moquette, 'tile'),
     clouds: images.clouds.map((c) => toTexture(c, 'cloud')),
     dither: toTexture(images.dither, 'dither'),
   };

@@ -287,6 +287,11 @@ export interface ToonOptions {
   readonly color?: number;
   /** A baked texture multiplied into the base colour. */
   readonly map?: Texture;
+  /**
+   * World-space unit vector towards the light, for surfaces lit by a light of their own rather
+   * than the sun (the carriage interior). Shared by reference. Default: the look's sun.
+   */
+  readonly light?: Vector3;
 }
 
 /** A cel-shaded material. Its look uniforms are the shared objects, so a palette change reaches it. */
@@ -295,6 +300,7 @@ export function createToonMaterial(look: Look, options: ToonOptions = {}): Shade
     name: 'toon',
     uniforms: {
       ...look.uniforms,
+      ...(options.light ? { uSunDir: { value: options.light } } : {}),
       uBaseColor: { value: new Color(options.color ?? NEUTRAL_ALBEDO) },
       ...(options.map ? { uMap: { value: options.map } } : {}),
     },

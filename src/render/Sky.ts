@@ -257,11 +257,12 @@ export class Sky {
   }
 
   /**
-   * Follow the camera and sway the clouds: a slow, bounded turn about the camera, so they
+   * Follow the camera (its world position) and sway the clouds: a slow, bounded turn about the camera, so they
    * never drift over the sun however long the ride. Allocates nothing.
    */
   update(dt: number, camera: Camera): void {
-    this.object.position.copy(camera.position);
+    // The camera may ride inside the carriage's rig: follow where it is in the world.
+    camera.getWorldPosition(this.object.position);
     this.swayTime = (this.swayTime + dt) % SKY_CLOUD_DRIFT_PERIOD_S;
     this.ring.rotation.y = SWAY_AMPLITUDE_RAD * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
   }
