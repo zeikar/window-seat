@@ -1,10 +1,8 @@
 // The verification-map guard (docs/PLAN.md section 10): parses docs/VERIFICATION.md and checks
-// that every cited file exists and every cited test title is still in it, and that the map has
-// one row per section 10 checklist item. Pure: file access comes in through a callback, so the
+// that every cited file exists and every cited test is still in it, at the cited describe path
+// and not skipped, and that the map has one row per section 10 checklist item. Pure: file access comes in through a callback, so the
 // tests can run it against fixtures. The map's format is documented at the top of
 // docs/VERIFICATION.md; keep the two in step.
-
-import { stripComments } from './source';
 
 /** Separates the file and the title segments of a test citation. */
 export const SEGMENT_SEPARATOR = ' › ';
@@ -146,64 +144,261 @@ export function checklistItems(plan: string): string[] {
 
 const TEST_MODIFIERS = new Set(['only', 'skip', 'todo', 'fails', 'fail', 'fixme', 'slow', 'concurrent', 'sequential']);
 const DESCRIBE_MODIFIERS = new Set(['only', 'skip', 'todo', 'fixme', 'concurrent', 'sequential', 'serial', 'parallel']);
+/** Modifiers that keep a test, or every test in a describe block, from running. */
+const SKIP_MODIFIERS = new Set(['skip', 'todo', 'fixme']);
 
-/** The string literal starting at `source[start]`, unescaped, or null (template literals with `${` too). */
-function stringLiteralAt(source: string, start: number): string | null {
+/** Keywords after which a `/` starts a regex literal rather than dividing. */
+const REGEX_KEYWORDS = new Set([
+  'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await',
+]);
+
+const CODE = 0;
+const COMMENT = 1;
+const LITERAL = 2;
+
+const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/.test(c);
+const isWordChar = (c: string | undefined): boolean => c !== undefined && /[\w$]/.test(c);
+
+/**
+ * Classifies each character of `source` as CODE, COMMENT or LITERAL (a string, template or
+ * regex literal, delimiters included). The code inside a template's `${…}` counts as LITERAL,
+ * so calls there are never taken for tests. A `/` starts a regex literal where an operand is
+ * expected (after an operator, an opening bracket, a keyword such as `return`, or at the start).
+ */
+function classify(source: string): Uint8Array {
+  const n = source.length;
+  const kind = new Uint8Array(n);
+  /** The brace depth at which each open `${` of an enclosing template started. */
+  const templates: number[] = [];
+  let braces = 0;
+  /** The index of the last significant code character, 'literal' after a literal, null at the start. */
+  let last: number | 'literal' | null = null;
+  let i = 0;
+
+  const mark = (from: number, to: number, k: number): void => {
+    kind.fill(templates.length > 0 ? LITERAL : k, from, to);
+  };
+  /** Reads a template chunk from the backtick or `}` at `from` to the closing backtick or next `${`. */
+  const templateChunk = (from: number): void => {
+    let j = from + 1;
+    while (j < n && source[j] !== '`' && !(source[j] === '$' && source[j + 1] === '{')) {
+      j += source[j] === '\\' ? 2 : 1;
+    }
+    kind.fill(LITERAL, from, j + (source[j] === '$' ? 2 : 1));
+    if (source[j] === '$') {
+      templates.push(braces);
+      i = j + 2;
+      last = null;
+    } else {
+      i = j + 1;
+      last = 'literal';
+    }
+  };
+  const regexAllowed = (): boolean => {
+    if (last === null) return true;
+    if (last === 'literal') return false;
+    const c = source[last];
+    if (isWordChar(c)) {
+      let start = last;
+      while (start > 0 && isWordChar(source[start - 1])) start--;
+      return REGEX_KEYWORDS.has(source.slice(start, last + 1));
+    }
+    return c !== ')' && c !== ']' && c !== '}';
+  };
+  /** The index just past the regex literal starting at `from`, or -1 when there is none. */
+  const regexEnd = (from: number): number => {
+    let inClass = false;
+    for (let j = from + 1; j < n; j++) {
+      const c = source[j];
+      if (c === '\n') return -1;
+      if (c === '\\') j++;
+      else if (c === '[') inClass = true;
+      else if (c === ']') inClass = false;
+      else if (c === '/' && !inClass) {
+        j++;
+        while (j < n && /[a-z]/i.test(source[j] ?? '')) j++;
+        return j;
+      }
+    }
+    return -1;
+  };
+
+  while (i < n) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (c === '`') {
+      templateChunk(i);
+    } else if (c === '}' && templates.length > 0 && templates[templates.length - 1] === braces) {
+      templates.pop();
+      templateChunk(i);
+    } else if (c === "'" || c === '"') {
+      let j = i + 1;
+      while (j < n && source[j] !== c && source[j] !== '\n') j += source[j] === '\\' ? 2 : 1;
+      mark(i, j + 1, LITERAL);
+      i = j + 1;
+      last = 'literal';
+    } else if (c === '/' && next === '/') {
+      const end = source.indexOf('\n', i);
+      const stop = end === -1 ? n : end;
+      mark(i, stop, COMMENT);
+      i = stop;
+    } else if (c === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      const stop = end === -1 ? n : end + 2;
+      mark(i, stop, COMMENT);
+      i = stop;
+    } else if (c === '/' && regexAllowed() && regexEnd(i) !== -1) {
+      const stop = regexEnd(i);
+      mark(i, stop, LITERAL);
+      i = stop;
+      last = 'literal';
+    } else {
+      if (c === '{') braces++;
+      else if (c === '}') braces--;
+      mark(i, i + 1, CODE);
+      if (!isSpace(c)) last = i;
+      i++;
+    }
+  }
+  return kind;
+}
+
+/** The largest Unicode code point (written in decimal: the palette guard reads hex as colours). */
+const MAX_CODE_POINT = 1_114_111;
+
+const SIMPLE_ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v' };
+
+/** The escape sequence at `source[at]` (a backslash): its value and the index just past it. */
+function escapeAt(source: string, at: number): { value: string; end: number } {
+  const c = source[at + 1] ?? '';
+  const simple = SIMPLE_ESCAPES[c];
+  if (simple !== undefined) return { value: simple, end: at + 2 };
+  if (c === '0' && !/\d/.test(source[at + 2] ?? '')) return { value: '\0', end: at + 2 };
+  if (c === '\r') return { value: '', end: source[at + 2] === '\n' ? at + 3 : at + 2 };
+  if (c === '\n' || c === ' ' || c === ' ') return { value: '', end: at + 2 };
+  const hex = c === 'x' ? /^[\da-f]{2}/i.exec(source.slice(at + 2, at + 4)) : null;
+  if (hex) return { value: String.fromCodePoint(parseInt(hex[0], 16)), end: at + 4 };
+  if (c === 'u') {
+    const unicode = /^(?:\{([\da-f]{1,6})\}|([\da-f]{4}))/i.exec(source.slice(at + 2, at + 10));
+    const code = unicode ? parseInt(unicode[1] ?? unicode[2] ?? '', 16) : NaN;
+    if (unicode && code <= MAX_CODE_POINT) return { value: String.fromCodePoint(code), end: at + 2 + unicode[0].length };
+  }
+  return { value: c, end: at + 2 };
+}
+
+/**
+ * The string literal starting at `source[start]` with its escapes decoded, and the index just
+ * past it; null when there is none there, or it is a template literal with a `${…}`.
+ */
+function stringLiteralAt(source: string, start: number): { value: string; end: number } | null {
   const quote = source[start];
   if (quote !== "'" && quote !== '"' && quote !== '`') return null;
-  let raw = '';
-  for (let i = start + 1; i < source.length; i++) {
+  let value = '';
+  for (let i = start + 1; i < source.length; ) {
     const c = source[i];
     if (c === '\\') {
-      raw += c + (source[i + 1] ?? '');
-      i++;
+      const escape = escapeAt(source, i);
+      value += escape.value;
+      i = escape.end;
     } else if (c === quote) {
-      if (quote === '`' && raw.includes('${')) return null;
-      return raw.replace(/\\(.)/g, '$1');
-    } else if (c === '\n' && quote !== '`') {
+      return { value, end: i + 1 };
+    } else if ((c === '\n' && quote !== '`') || (quote === '`' && c === '$' && source[i + 1] === '{')) {
       return null;
     } else {
-      raw += c;
+      value += c;
+      i++;
     }
   }
   return null;
 }
 
-export interface TestTitles {
-  describes: Set<string>;
+/** The key of a test in a TestIndex: its enclosing describe titles, outermost first, then its title. */
+export function testKey(describes: readonly string[], title: string): string {
+  return [...describes, title].join(SEGMENT_SEPARATOR);
+}
+
+export interface TestIndex {
+  /** The keys (see testKey) of the tests that run. */
   tests: Set<string>;
+  /** The keys of `.skip`, `.todo` and `.fixme` tests, and of every test in such a describe block. */
+  skipped: Set<string>;
 }
 
 /**
- * The literal titles of the describe blocks and tests in a Vitest or Playwright source: the
- * first argument of `describe(…)` / `test.describe(…)` and of `it(…)` / `test(…)` (modifiers
- * such as `.only` and `.skip` allowed), when it is a plain string literal. Titles in comments,
- * `.each` titles (they are format strings) and interpolated template literals are not titles.
+ * The tests in a Vitest or Playwright source, each keyed by its full path: the titles of the
+ * `describe(…)` / `test.describe(…)` calls that enclose its `it(…)` / `test(…)` call, outermost
+ * first, then its own title (see testKey). Modifiers such as `.only` and `.skip` are allowed;
+ * skipped tests are kept apart. A title counts only when it is a plain string literal that is
+ * the whole first argument. Calls in comments and in string, template and regex literals,
+ * `.each` titles (they are format strings), interpolated template literals, and tests inside a
+ * describe block without a literal title are left out: none of them can be cited.
  */
-export function testTitles(source: string): TestTitles {
-  const code = stripComments(source);
-  const describes = new Set<string>();
-  const tests = new Set<string>();
-  const call = /(?<![\w$.])(describe|it|test)((?:\s*\.\s*[A-Za-z]+)*)\s*\(\s*/g;
-  for (const match of code.matchAll(call)) {
+export function testTitles(source: string): TestIndex {
+  const kind = classify(source);
+  const n = source.length;
+  /** The first index at or after `from` that is neither whitespace nor a comment. */
+  const skipGap = (from: number): number => {
+    let j = from;
+    while (j < n && (kind[j] === COMMENT || (kind[j] === CODE && isSpace(source[j])))) j++;
+    return j;
+  };
+  /** The literal title that is the whole first argument after `from`, or null. */
+  const titleAt = (from: number): string | null => {
+    const start = skipGap(from);
+    if (kind[start] !== LITERAL) return null;
+    const literal = stringLiteralAt(source, start);
+    if (!literal) return null;
+    const after = source[skipGap(literal.end)];
+    return after === ',' || after === ')' ? literal.value : null;
+  };
+  /** The index of the `)` closing the `(` at `open`, or the end of the source. */
+  const closingParen = (open: number): number => {
+    let depth = 0;
+    for (let j = open; j < n; j++) {
+      if (kind[j] !== CODE) continue;
+      if (source[j] === '(') depth++;
+      else if (source[j] === ')' && --depth === 0) return j;
+    }
+    return n;
+  };
+
+  interface Call {
+    at: number;
+    title: string | null;
+    skipped: boolean;
+  }
+  const describes: (Call & { close: number })[] = [];
+  const calls: Call[] = [];
+  const call = /(?<![\w$.])(describe|it|test)((?:\s*\.\s*[A-Za-z]+)*)\s*\(/g;
+  for (const match of source.matchAll(call)) {
+    const at = match.index ?? 0;
+    const open = at + match[0].length - 1;
+    if (kind[at] !== CODE || kind[open] !== CODE) continue;
     const name = match[1] ?? '';
     const modifiers = (match[2] ?? '').split('.').map((m) => m.trim()).filter(Boolean);
-    let target: Set<string> | null = null;
-    if (name === 'describe' && modifiers.every((m) => DESCRIBE_MODIFIERS.has(m))) {
-      target = describes;
-    } else if (
-      name === 'test' &&
-      modifiers[0] === 'describe' &&
-      modifiers.slice(1).every((m) => DESCRIBE_MODIFIERS.has(m))
+    const skipped = modifiers.some((m) => SKIP_MODIFIERS.has(m));
+    const title = titleAt(open + 1);
+    if (
+      (name === 'describe' && modifiers.every((m) => DESCRIBE_MODIFIERS.has(m))) ||
+      (name === 'test' && modifiers[0] === 'describe' && modifiers.slice(1).every((m) => DESCRIBE_MODIFIERS.has(m)))
     ) {
-      target = describes;
+      describes.push({ at, title, skipped, close: closingParen(open) });
     } else if (name !== 'describe' && modifiers.every((m) => TEST_MODIFIERS.has(m))) {
-      target = tests;
+      calls.push({ at, title, skipped });
     }
-    const title = target && stringLiteralAt(code, (match.index ?? 0) + match[0].length);
-    if (target && title !== null) target.add(title);
   }
-  return { describes, tests };
+
+  const index: TestIndex = { tests: new Set(), skipped: new Set() };
+  for (const test of calls) {
+    if (test.title === null) continue;
+    const enclosing = describes.filter((d) => d.at < test.at && test.at < d.close).sort((a, b) => a.at - b.at);
+    const path: string[] = [];
+    for (const d of enclosing) if (d.title !== null) path.push(d.title);
+    if (path.length < enclosing.length) continue;
+    const skipped = test.skipped || enclosing.some((d) => d.skipped);
+    (skipped ? index.skipped : index.tests).add(testKey(path, test.title));
+  }
+  return index;
 }
 
 /** Reads a repository-relative file; undefined when it does not exist. */
@@ -212,9 +407,10 @@ export type ReadFile = (path: string) => string | undefined;
 /**
  * Every problem with a verification map, given the plan and a way to read the repository:
  * malformed rows, rows that don't match the section 10 checklist one to one, rows that cite
- * nothing although they are not pending, and cited files or titles that are missing. Empty
- * when the map is sound. Citations on pending rows are checked too; a pending row just
- * needs none.
+ * nothing although they are not pending, cited files or tests that are missing (a test must
+ * sit inside exactly the cited describe blocks, in that order), and cited tests that are
+ * skipped. Empty when the map is sound. Citations on pending rows are checked too, except that
+ * they may cite a skipped test; a pending row just needs none.
  */
 export function checkVerification(map: string, plan: string, readFile: ReadFile): string[] {
   const { rows, problems } = parseVerificationMap(map);
@@ -233,8 +429,8 @@ export function checkVerification(map: string, plan: string, readFile: ReadFile)
     if (!seen.has(item)) problems.push(`no row for the section 10 item "${item}"`);
   }
 
-  const sources = new Map<string, TestTitles | null>();
-  const titlesOf = (file: string): TestTitles | null => {
+  const sources = new Map<string, TestIndex | null>();
+  const indexOf = (file: string): TestIndex | null => {
     if (!sources.has(file)) {
       const text = readFile(file);
       sources.set(file, text === undefined ? null : testTitles(text));
@@ -256,18 +452,17 @@ export function checkVerification(map: string, plan: string, readFile: ReadFile)
       problems.push(`${at}: "partial" needs evidence for the part covered now`);
     }
     for (const cite of tests) {
-      const titles = titlesOf(cite.file);
-      if (!titles) {
+      const index = indexOf(cite.file);
+      if (!index) {
         problems.push(`${at}: cited file ${cite.file} does not exist`);
         continue;
       }
-      for (const describe of cite.describes) {
-        if (!titles.describes.has(describe)) {
-          problems.push(`${at}: no describe block titled "${describe}" in ${cite.file}`);
-        }
-      }
-      if (!titles.tests.has(cite.title)) {
-        problems.push(`${at}: no test titled "${cite.title}" in ${cite.file}`);
+      const key = testKey(cite.describes, cite.title);
+      if (index.tests.has(key)) continue;
+      if (!index.skipped.has(key)) {
+        problems.push(`${at}: no test "${key}" in ${cite.file}`);
+      } else if (row.status?.kind !== 'pending') {
+        problems.push(`${at}: cited test "${key}" in ${cite.file} is skipped`);
       }
     }
   }

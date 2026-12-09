@@ -14,8 +14,9 @@ import {
 
 // The verification-map guard (docs/PLAN.md section 10): docs/VERIFICATION.md maps every
 // checklist item to tests or manual steps, and this fails when a cited file or test title goes
-// missing. The parser and checker live in src/testing/verification.ts; the fixtures below show
-// they catch a renamed file, a changed title and a dropped item.
+// missing, moves out of its cited describe path or is skipped. The parser and checker live in
+// src/testing/verification.ts; the fixtures below show they catch a renamed file, a changed or
+// moved title, a skipped test and a dropped item.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -138,14 +139,14 @@ describe('verification map parser', () => {
 });
 
 describe('test titles', () => {
-  it('finds literal describe and test titles in Vitest and Playwright files', () => {
-    const titles = testTitles(`
+  it('keys literal tests by their describe path, outermost first, in Vitest and Playwright files', () => {
+    const index = testTitles(`
 describe('outer', () => {
-  describe.skip("inner \\"quoted\\"", () => {
+  describe.concurrent("inner \\"quoted\\"", () => {
     it('a', () => {});
     it.only("it's b", () => {});
-    test.skip(\`c\`, () => {});
   });
+  it('c', () => {});
 });
 test.describe('pw group', () => {
   test.use({ deviceScaleFactor: 3 });
@@ -154,32 +155,98 @@ test.describe('pw group', () => {
     async () => {},
   );
 });
+test('top level', async () => {});
 `);
-    expect([...titles.describes].sort()).toEqual(['inner "quoted"', 'outer', 'pw group']);
-    expect([...titles.tests].sort()).toEqual(['a', 'c', "it's b", 'pw test on its own line']);
+    expect([...index.tests].sort()).toEqual([
+      'outer › c',
+      'outer › inner "quoted" › a',
+      "outer › inner \"quoted\" › it's b",
+      'pw group › pw test on its own line',
+      'top level',
+    ]);
+    expect(index.skipped.size).toBe(0);
   });
 
-  it('ignores titles in comments, .each titles, interpolated templates and method calls named test', () => {
-    const titles = testTitles(`
+  it('keeps skipped tests and the tests in skipped describe blocks apart', () => {
+    const index = testTitles(`
+describe('runs', () => {
+  it.skip('skipped', () => {});
+  it.todo('to do');
+  test.fixme('to fix', async () => {});
+  it.fails('expected to fail', () => {});
+  it('runs', () => {});
+});
+describe.skip('skipped group', () => {
+  describe('inner', () => {
+    it('inside', () => {});
+  });
+});
+test.describe.fixme('pw group', () => {
+  test('inside', async () => {});
+});
+`);
+    expect([...index.tests].sort()).toEqual(['runs › expected to fail', 'runs › runs']);
+    expect([...index.skipped].sort()).toEqual([
+      'pw group › inside',
+      'runs › skipped',
+      'runs › to do',
+      'runs › to fix',
+      'skipped group › inner › inside',
+    ]);
+  });
+
+  it('decodes the escapes in a title', () => {
+    const index = testTitles(String.raw`
+it('tab\there, \'quoted\', \"double\", back\\slash, \u0041\u{42}\x43, new\nline', () => {});
+it("a line \
+continued", () => {});
+it(` + '`template \\` tick`' + String.raw`, () => {});
+`);
+    expect([...index.tests]).toEqual([
+      'tab\there, \'quoted\', "double", back\\slash, ABC, new\nline',
+      'a line continued',
+      'template ` tick',
+    ]);
+  });
+
+  it('ignores calls in comments and literals, and titles that are not a whole literal', () => {
+    const index = testTitles(`
 // it('commented out', () => {});
 /* describe('block comment', () => {}); */
+const fixture = "describe('in a string', () => { it('in a string', () => {}); });";
+const other = 'it("in a single-quoted string", () => {});';
+const template = \`
+  it('in a template', () => {});
+  \${render(\`it('in a nested template', () => {});\`)}
+\`;
+const re = /it\\('in a regex'\\)['"(]/;
 it.each([1, 2])('each %i', () => {});
 it(\`interpolated \${name}\`, () => {});
+it('x' + 'y', () => {});
 const ok = /x/.test('not a title');
+describe(name, () => {
+  it('in a describe without a literal title', () => {});
+});
+it('still found after all that', () => {});
 `);
-    expect(titles.describes.size).toBe(0);
-    expect(titles.tests.size).toBe(0);
+    expect([...index.tests]).toEqual(['still found after all that']);
+    expect(index.skipped.size).toBe(0);
   });
 });
 
 describe('verification guard', () => {
+  /** The fixture files with src/ride.test.ts replaced by `source`. */
+  const ride = (source: string): ReadFile => reader({ ...FILES, 'src/ride.test.ts': source });
+  /** The fixture map citing `path` in src/ride.test.ts instead of "Ride › starts on load". */
+  const citing = (path: string): string => MAP.replace('Ride › starts on load', path);
+
   it('passes a sound map', () => {
     expect(checkVerification(MAP, PLAN, reader(FILES))).toEqual([]);
   });
 
   it('fails when a cited file is renamed', () => {
-    const { 'src/ride.test.ts': ride = '', ...rest } = FILES;
-    const renamed = reader({ ...rest, 'src/sim/ride.test.ts': ride });
+    const { 'src/ride.test.ts': rideTest = '', ...rest } = FILES;
+    const renamed = reader({ ...rest, 'src/sim/ride.test.ts': rideTest });
     expect(checkVerification(MAP, PLAN, renamed)).toEqual([
       'line 5: cited file src/ride.test.ts does not exist',
     ]);
@@ -188,22 +255,101 @@ describe('verification guard', () => {
   it('fails when a cited test title is changed', () => {
     const changed = edited('src/ride.test.ts', 'starts on load', 'starts');
     expect(checkVerification(MAP, PLAN, changed)).toEqual([
-      'line 5: no test titled "starts on load" in src/ride.test.ts',
+      'line 5: no test "Ride › starts on load" in src/ride.test.ts',
     ]);
   });
 
   it('fails when an enclosing describe title is changed', () => {
     const changed = edited('src/ride.test.ts', "'Ride'", "'The ride'");
     expect(checkVerification(MAP, PLAN, changed)).toEqual([
-      'line 5: no describe block titled "Ride" in src/ride.test.ts',
+      'line 5: no test "Ride › starts on load" in src/ride.test.ts',
     ]);
   });
 
   it('fails when a test is commented out', () => {
     const commented = edited('e2e/seed.spec.ts', /^test\(/m, '// test(');
     expect(checkVerification(MAP, PLAN, commented)).toEqual([
-      'line 6: no test titled "the same seed gives the same frames" in e2e/seed.spec.ts',
+      'line 6: no test "the same seed gives the same frames" in e2e/seed.spec.ts',
     ]);
+  });
+
+  it('fails when a cited test only appears inside a string', () => {
+    const quoted = ride(`const fixture = "describe('Ride', () => { it('starts on load', () => {}); });";`);
+    expect(checkVerification(MAP, PLAN, quoted)).toEqual([
+      'line 5: no test "Ride › starts on load" in src/ride.test.ts',
+    ]);
+  });
+
+  it('checks the describe path of a citation as a path', () => {
+    const missing = ['line 5: no test "Ride › starts on load" in src/ride.test.ts'];
+    const movedToSibling = ride(`
+describe('Ride', () => {});
+describe('Station', () => {
+  it('starts on load', () => {});
+});
+`);
+    expect(checkVerification(MAP, PLAN, movedToSibling)).toEqual(missing);
+    const staleWithDuplicate = ride(`
+describe('Ride', () => {
+  it('starts at once', () => {});
+});
+describe('Station', () => {
+  it('starts on load', () => {});
+});
+`);
+    expect(checkVerification(MAP, PLAN, staleWithDuplicate)).toEqual(missing);
+    const topLevel = ride(`
+describe('Ride', () => {
+  it('stops', () => {});
+});
+it('starts on load', () => {});
+`);
+    expect(checkVerification(MAP, PLAN, topLevel)).toEqual(missing);
+    const nestedButCitedTopLevel = edited('e2e/seed.spec.ts', /^test\((.*)$/m, "test.describe('seed', () => { test($1 });");
+    expect(checkVerification(MAP, PLAN, nestedButCitedTopLevel)).toEqual([
+      'line 6: no test "the same seed gives the same frames" in e2e/seed.spec.ts',
+    ]);
+  });
+
+  it('needs every enclosing describe, in order', () => {
+    const nested = `
+describe('Ride', () => {
+  describe('cruising', () => {
+    it('starts on load', () => {});
+  });
+});
+`;
+    expect(checkVerification(citing('Ride › cruising › starts on load'), PLAN, ride(nested))).toEqual([]);
+    expect(checkVerification(citing('cruising › Ride › starts on load'), PLAN, ride(nested))).toEqual([
+      'line 5: no test "cruising › Ride › starts on load" in src/ride.test.ts',
+    ]);
+    expect(checkVerification(citing('cruising › starts on load'), PLAN, ride(nested))).toEqual([
+      'line 5: no test "cruising › starts on load" in src/ride.test.ts',
+    ]);
+    const missingEnclosing = ride(`
+describe('Ride', () => {
+  it('starts on load', () => {});
+});
+describe('cruising', () => {});
+`);
+    expect(checkVerification(citing('Ride › cruising › starts on load'), PLAN, missingEnclosing)).toEqual([
+      'line 5: no test "Ride › cruising › starts on load" in src/ride.test.ts',
+    ]);
+  });
+
+  it('fails when a cited test is skipped, unless its row is pending', () => {
+    const skipped = ['line 5: cited test "Ride › starts on load" in src/ride.test.ts is skipped'];
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual(skipped);
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('starts on load', () => {})", "it.todo('starts on load')"))).toEqual(skipped);
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "describe('", "describe.skip('"))).toEqual(skipped);
+    expect(checkVerification(MAP, PLAN, edited('e2e/seed.spec.ts', /^test\(/m, 'test.fixme('))).toEqual([
+      'line 6: cited test "the same seed gives the same frames" in e2e/seed.spec.ts is skipped',
+    ]);
+    const partial = MAP.replace('| covered | `test: src/ride', '| partial: Phase 2 | `test: src/ride');
+    expect(checkVerification(partial, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual(skipped);
+    const pending = MAP.replace('| covered | `test: src/ride', '| pending: #7 | `test: src/ride');
+    expect(checkVerification(pending, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual([]);
+    expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.only('"))).toEqual([]);
   });
 
   it('fails when a checklist item has no row, or a row is not a checklist item', () => {

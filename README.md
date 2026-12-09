@@ -25,7 +25,7 @@ Run `npx playwright install chromium` once before the first e2e run.
 
 ## Assets and licences
 
-Every asset is original: the scenery, sky, clouds and textures are generated in code at startup, and the colours live in [src/palette.ts](src/palette.ts). There are no third-party assets (images, models, fonts or sounds) yet. Any open-licence asset added later is listed here with its source and licence.
+Every asset is original: the scenery, sky, clouds and textures are generated in code at startup, and scene colours live in [src/palette.ts](src/palette.ts). There are no third-party assets (images, models, fonts or sounds) yet. Any open-licence asset added later is listed here with its source and licence.
 
 ## License
 
