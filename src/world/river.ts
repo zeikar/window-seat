@@ -247,10 +247,18 @@ export function channelEdges(valley: RiverValley, lateral: number): [number, num
   return [valley.channelX0 + swing, valley.channelX1 + swing];
 }
 
-/** Every river valley overlapping [start, end) for a seed, in the frame of a chunk starting at `start`. */
-export function generateRivers(seed: number, start: number, end: number): RiverValley[] {
+/**
+ * Every river valley overlapping [start, end) for a seed, in the frame of a chunk starting at
+ * `start`. `features` must hold the line's features overlapping the range (default: looked up).
+ */
+export function generateRivers(
+  seed: number,
+  start: number,
+  end: number,
+  features: readonly LineFeature[] = featuresIn(seed, start, end),
+): RiverValley[] {
   const out: RiverValley[] = [];
-  for (const f of featuresIn(seed, start, end)) if (f.kind === 'bridge') out.push(valleyInChunk(riverValley(seed, f), start));
+  for (const f of features) if (f.kind === 'bridge') out.push(valleyInChunk(riverValley(seed, f), start));
   return out;
 }
 
@@ -329,11 +337,17 @@ export function bridgeParts(seed: number, bridge: LineFeature & { readonly kind:
 /**
  * The bridge parts in the chunk [start, end), chunk-local: the girder, walkway and railing
  * clipped to the chunk, and each pier and abutment in the chunk that owns its middle.
+ * `features` must hold the line's features overlapping the range (default: looked up).
  */
-export function generateBridgeParts(seed: number, start: number, end: number): BridgePart[] {
+export function generateBridgeParts(
+  seed: number,
+  start: number,
+  end: number,
+  features: readonly LineFeature[] = featuresIn(seed, start, end),
+): BridgePart[] {
   const out: BridgePart[] = [];
   const chunk = { length: end - start };
-  for (const f of featuresIn(seed, start, end)) {
+  for (const f of features) {
     if (f.kind !== 'bridge') continue;
     for (const p of bridgeParts(seed, f)) {
       const x0 = p.x0 - start;

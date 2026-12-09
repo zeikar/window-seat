@@ -29,6 +29,7 @@ import {
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, BIOMES, type Biome, type BiomeWeights } from './biomes';
 import { generateShore, ridgeScale, type ShoreSample } from './coast';
+import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { trackCentreline } from './track';
@@ -172,6 +173,8 @@ export interface ChunkDescription {
     wireSpans: WireSpan[];
     fencePosts: FencePost[];
     embankment: EmbankmentSample[];
+    /** Level crossings whose road overlaps the chunk (world/crossings.ts). */
+    crossings: CrossingLayout[];
     /** The parts of every bridge in the chunk (world/river.ts): girders, walkways, railings, piers, abutments. */
     bridgeParts: BridgePart[];
   };
@@ -322,10 +325,14 @@ function generateFence(seed: number, start: number, end: number): FencePost[] {
   return posts;
 }
 
-function generateEmbankment(seed: number, start: number, length: number): EmbankmentSample[] {
+function generateEmbankment(
+  seed: number,
+  start: number,
+  length: number,
+  features: readonly LineFeature[] = featuresIn(seed, start, start + length),
+): EmbankmentSample[] {
   const samples: EmbankmentSample[] = [];
   const count = Math.round(length / EMBANKMENT_SAMPLE_STEP);
-  const features = featuresIn(seed, start, start + length);
   for (let i = 0; i <= count; i++) {
     const x = i * EMBANKMENT_SAMPLE_STEP;
     const world = start + x;
@@ -384,10 +391,15 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
   return samples;
 }
 
-function generateGround(seed: number, start: number, end: number): GroundStrip[] {
+function generateGround(
+  seed: number,
+  start: number,
+  end: number,
+  features: readonly LineFeature[] = featuresIn(seed, start, end),
+): GroundStrip[] {
   const strips: GroundStrip[] = [];
   // River valleys drop below the fields: no strip runs into one (world/river.ts).
-  const valleys = featuresIn(seed, start, end).filter((f) => f.kind === 'bridge');
+  const valleys = features.filter((f) => f.kind === 'bridge');
   for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
     const edge = GROUND_ROW_EDGES[row] ?? 0;
     const lateral1 = GROUND_ROW_EDGES[row + 1] ?? edge;
@@ -470,22 +482,25 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const start = chunkStart(index);
   const end = chunkStart(index + 1);
   const length = end - start;
+  const lineFeatures = featuresIn(s, start, end);
+  const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
     seed: s,
     index,
     start,
     length,
-    features: featuresIn(s, start, end).map((f) => toChunkFeature(f, start)),
+    features,
     biomes: generateBiomes(s, start, length),
     near: {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
-      embankment: generateEmbankment(s, start, length),
-      bridgeParts: generateBridgeParts(s, start, end),
+      embankment: generateEmbankment(s, start, length, lineFeatures),
+      crossings: crossingLayouts(features, length),
+      bridgeParts: generateBridgeParts(s, start, end, lineFeatures),
     },
     middle: {
-      groundStrips: generateGround(s, start, end),
-      rivers: generateRivers(s, start, end),
+      groundStrips: generateGround(s, start, end, lineFeatures),
+      rivers: generateRivers(s, start, end, lineFeatures),
       shore: generateShore(s, start, length),
     },
     far: { ridges: generateRidges(s, start, length) },

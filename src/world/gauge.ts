@@ -12,6 +12,7 @@ import {
   type GaugePart,
 } from '../config';
 import { shoreFootprints } from './coast';
+import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
 import { bridgeFootprints, riverFootprints } from './river';
 import { trackCentreline } from './track';
@@ -151,6 +152,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  crossingFootprints,
   bridgeFootprints,
   riverFootprints,
   shoreFootprints,

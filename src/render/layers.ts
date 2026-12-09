@@ -2,6 +2,7 @@ import type { ChunkDescription } from '../world/generate';
 import { bridgeLayer } from './bridgeLayer';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 import { coastLayer, seaLayer } from './coastLayer';
+import { crossingRoads, crossingSignals } from './crossings';
 import { riverLayer } from './riverLayer';
 
 /*
@@ -44,12 +45,14 @@ import { riverLayer } from './riverLayer';
 /** Near-band layer kinds, in draw order. Append one line per layer kind. */
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  crossingSignals,
   bridgeLayer,
 ];
 
 /** Middle-band layer kinds, in draw order. Append one line per layer kind. */
 export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  crossingRoads,
   riverLayer,
   coastLayer,
 ];
