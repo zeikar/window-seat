@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BEACH_WIDTH_M,
+  COAST_LAND_MARGIN_M,
   CHUNK_LENGTH,
   COAST_SAMPLE_STEP,
   COAST_SEA_THRESHOLD,
@@ -11,9 +12,10 @@ import {
   SHORE_NEAR_M,
 } from '../config';
 import { BIOME_MAX_RATE, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { coastWeight, generateShore, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, wallAt } from './coast';
+import { coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt } from './coast';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
+import { generateRivers } from './river';
 
 const SEEDS = [1, 7, 2024, 31337, 0xdeadbeef];
 
@@ -202,5 +204,45 @@ describe('the coast', () => {
     expect(before?.x1).toBeCloseTo(crossing!.roadX0 - SEA_WALL_GAP_MARGIN_M, 9);
     expect(after?.x0).toBeCloseTo(crossing!.roadX1 + SEA_WALL_GAP_MARGIN_M, 9);
     expect(before!.end.height).toBeCloseTo(SEA_WALL_HEIGHT_M, 2);
+  });
+
+  it('keeps every house, vending machine and tree inland of the sea wall and out of every river valley', () => {
+    const sources = ['middle.houses', 'middle.vendingMachines', 'middle.trees'];
+    let nearSea = 0;
+    let checked = 0;
+    // Seed 8 grows a bush on the beach at chunk 213 unless culled: where a forest field meets the coast.
+    for (const seed of [...SEEDS, 2, 3, 8, 42, 99, 123]) {
+      for (let index = 0; index < 400; index++) {
+        const chunk = generateChunk(seed, index);
+        const boxes = footprints(chunk).filter((f) => sources.includes(f.source));
+        if (boxes.length === 0) continue;
+        const valleys = generateRivers(seed, chunk.start, chunk.start + chunk.length);
+        let seaInBand = false;
+        for (const f of boxes) {
+          checked++;
+          // Along the whole box, every half metre: its far side stays inside the sea wall's landward face.
+          for (let x = f.x0; x <= f.x1 + 1e-9; x += 0.5) {
+            const shore = shoreLateral(seed, chunk.start + Math.min(x, f.x1));
+            if (shore === null) continue;
+            if (shore - WALL_INLAND_M < 200) seaInBand = true;
+            expect(f.lateral1, `seed ${seed} chunk ${index} ${f.kind} at ${x}`).toBeLessThanOrEqual(shore - WALL_INLAND_M);
+          }
+          // Nothing stands in a river valley: under a bridge, its banks and the river's meander.
+          for (const v of valleys) expect(f.x1 <= v.x0 || f.x0 >= v.x1, `seed ${seed} chunk ${index} ${f.kind} in a valley`).toBe(true);
+        }
+        if (seaInBand) nearSea++;
+      }
+    }
+    expect(checked).toBeGreaterThan(10_000);
+    // Houses or trees stood where the sea came into the middle band, so the cull was tested.
+    expect(nearSea).toBeGreaterThan(0);
+  });
+
+  it('reaches inland content to the landward face of the sea wall less a margin, and everywhere without sea', () => {
+    const [stretch] = coastStretches(7, 1) as [BiomeStretch];
+    const core = stretchCore(stretch);
+    const mid = (core.start + core.end) / 2;
+    expect(landReach(7, mid)).toBeCloseTo(SHORE_NEAR_M - WALL_INLAND_M - COAST_LAND_MARGIN_M, 9);
+    expect(landReach(7, stretch.start - 400)).toBe(Infinity);
   });
 });

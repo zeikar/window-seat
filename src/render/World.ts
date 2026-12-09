@@ -10,7 +10,6 @@ import {
   FENCE_POST_SPACING,
   KEEP_BEHIND_M,
   MIDDLE_BAND_MAX,
-  RIVER_REACH_M,
   MIDDLE_BUILD_AHEAD_M,
   NEAR_BUILD_AHEAD_M,
   NEAR_GROUND_OUTER,
@@ -60,8 +59,7 @@ export const MIDDLE_BAND: BandSpec = {
   length: CHUNK_LENGTH,
   reachBefore: 0,
   reachAfter: 0,
-  // A river (render/riverLayer.ts) runs on beyond the fields, out to RIVER_REACH_M.
-  view: viewHalfWidth(Math.max(MIDDLE_BAND_MAX, RIVER_REACH_M)),
+  view: viewHalfWidth(MIDDLE_BAND_MAX),
   ahead: MIDDLE_BUILD_AHEAD_M,
   keepBehind: KEEP_BEHIND_M,
 };

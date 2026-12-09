@@ -392,6 +392,10 @@ export const SEA_WALL_FADE_FROM_M = 110;
 export const SEA_WALL_FADE_TO_M = 150;
 /** A level crossing's road runs on to the beach through a gap in the sea wall, this much wider than the road each side (m). */
 export const SEA_WALL_GAP_MARGIN_M = 1.5;
+/** Village lots and forest trees keep this far inland of the sea wall's landward face (m). */
+export const COAST_LAND_MARGIN_M = 2;
+/** Step along the line at which an object's span is checked against the shoreline (m). */
+export const COAST_LAND_STEP_M = 2;
 /** The beach and the sea lie this far above the ground and the far plain they cover (m). */
 export const SEA_LIFT_M = 0.06;
 /** Distance between the coast's shoreline samples (m); divides CHUNK_LENGTH. */

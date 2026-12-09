@@ -138,19 +138,22 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
       [from, to] as const,
     );
 
+  // A kilometre on, through the village before the river: its own content makes the last of
+  // its shader and texture as it first comes into view (render/villages.ts), so count from
+  // here, still well before the first river valley comes into the bands.
+  await forward(1000);
   const start = await memory();
   // Long enough for every slot of every band to have shown its content once: on this seed
-  // the pools (the middle band's widened to the rivers' reach) are still warming their last
-  // slots fifteen kilometres in.
+  // the pools are still warming their last slots many kilometres in.
   await forward(18_000);
   const warmed = await memory();
   await forward(6000);
   const later = await memory();
   await forward(6000);
   const latest = await memory();
-  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + 30_000, 3);
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + 31_000, 3);
   // The ride passed bridges and coast after the pools were warm.
-  expect(await passed(at + 18_000, at + 30_000)).toEqual({ coast: true, bridge: true });
+  expect(await passed(at + 19_000, at + 31_000)).toEqual({ coast: true, bridge: true });
 
   // Steady once the pools are warm: nothing grows as more rivers and coast pass.
   expect(later).toEqual(warmed);

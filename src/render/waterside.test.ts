@@ -14,14 +14,14 @@ import { segmentStretches, stretchCore, type BiomeStretch } from '../world/biome
 import { shoreLateral } from '../world/coast';
 import { generateChunk } from '../world/generate';
 import { nextFeature, type LineFeature } from '../world/line';
-import { RIVER_ROWS, riverValley, VALLEY_KNOTS, VALLEY_ROWS } from '../world/river';
+import { generateRivers, RIVER_ROWS, riverValley, VALLEY_KNOTS, VALLEY_ROWS } from '../world/river';
 import { getBakedTextures } from './bake';
 import { bridgeLayer } from './bridgeLayer';
 import { Carriage } from './Carriage';
 import { FAR_CHUNK_LENGTH, type FarSlot, type MiddleSlot, type NearSlot } from './ChunkBuilder';
 import { coastLayer, seaLayer } from './coastLayer';
 import { FAR_LAYERS, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
-import { riverLayer } from './riverLayer';
+import { riverFarLayer, riverLayer } from './riverLayer';
 import { createLook } from './toon';
 import { World } from './World';
 
@@ -43,6 +43,9 @@ function riverMiddle(seed: number): number {
   return (v.channelX0 + v.channelX1) / 2;
 }
 
+/** The water's rows in the middle band: out to MIDDLE_BAND_MAX, where the far band's go on. */
+const MIDDLE_ROWS = RIVER_ROWS.filter((l) => l <= MIDDLE_BAND_MAX).length;
+
 function positions(mesh: Mesh): Float32Array {
   return (mesh.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
 }
@@ -57,6 +60,7 @@ describe('river valleys, bridges and the coast in the world', () => {
   it('are registered in their bands, one line each', () => {
     expect(NEAR_LAYERS).toContain(bridgeLayer);
     expect(MIDDLE_LAYERS).toContain(riverLayer);
+    expect(FAR_LAYERS).toContain(riverFarLayer);
     expect(MIDDLE_LAYERS).toContain(coastLayer);
     expect(FAR_LAYERS).toContain(seaLayer);
   });
@@ -132,7 +136,7 @@ describe('river valleys, bridges and the coast in the world', () => {
         };
         written.push({
           ground: toWorld(positions(ground), VALLEY_ROWS * VALLEY_KNOTS),
-          water: toWorld(positions(water), RIVER_ROWS.length * 2),
+          water: toWorld(positions(water), MIDDLE_ROWS * 2),
         });
         // The water lies below the datum near the line.
         expect(positions(water)[1]).toBeLessThan(-3);
@@ -150,6 +154,53 @@ describe('river valleys, bridges and the coast in the world', () => {
           for (let k = 0; k < a.length; k++) expect(b[k] ?? NaN).toBeCloseTo(a[k] ?? NaN, 3);
         }
       }
+      world.dispose();
+    }
+  });
+
+  it('runs each river on in the far band from MIDDLE_BAND_MAX to the tree line, meeting the water of the middle band', () => {
+    for (const seed of [7, 31337]) {
+      const bridge = firstBridge(seed);
+      const valley = riverValley(seed, bridge);
+      const world = new World(look, textures, { seed });
+      world.prime((bridge.start + bridge.end) / 2);
+      // The middle band's water, its outermost row in world distance.
+      let middleEdge: number[] | null = null;
+      for (const [i, slot] of world.middle.slots.entries()) {
+        const index = world.middle.indexAt(i);
+        if (Number.isNaN(index) || generateChunk(seed, index).middle.rivers.length === 0) continue;
+        const w = positions(layerMesh((slot as MiddleSlot).group, 'river-water'));
+        const v = (MIDDLE_ROWS - 1) * 2;
+        middleEdge = [index * CHUNK_LENGTH + (w[v * 3] ?? NaN), w[v * 3 + 1] ?? NaN, index * CHUNK_LENGTH + (w[(v + 1) * 3] ?? NaN)];
+        expect(-(w[v * 3 + 2] ?? NaN)).toBe(MIDDLE_BAND_MAX);
+        break;
+      }
+      expect(middleEdge).not.toBeNull();
+      let far = 0;
+      for (const [i, slot] of world.far.slots.entries()) {
+        const f = world.far.indexAt(i);
+        if (Number.isNaN(f)) continue;
+        const water = layerMesh((slot as FarSlot).group, 'far-river-water');
+        const clip = (water.material as ShaderMaterial).uniforms.uClip?.value as Vector2;
+        expect([clip.x, clip.y]).toEqual([0, FAR_CHUNK_LENGTH]);
+        const start = f * FAR_CHUNK_LENGTH;
+        const valleys = generateRivers(seed, start, start + FAR_CHUNK_LENGTH);
+        expect(water.geometry.drawRange.count > 0).toBe(valleys.length > 0);
+        const copy = valleys.findIndex((v) => v.id === valley.id);
+        if (copy < 0) continue;
+        far++;
+        const w = positions(water).subarray(copy * (RIVER_ROWS.length - MIDDLE_ROWS + 1) * 2 * 3);
+        // Its first row is the middle band's last, at MIDDLE_BAND_MAX; its last at RIVER_REACH_M.
+        expect([start + (w[0] ?? NaN), w[1] ?? NaN, start + (w[3] ?? NaN)].map((n, k) => n - (middleEdge?.[k] ?? NaN))).toEqual([
+          expect.closeTo(0, 3),
+          expect.closeTo(0, 3),
+          expect.closeTo(0, 3),
+        ]);
+        expect(-(w[2] ?? NaN)).toBe(MIDDLE_BAND_MAX);
+        const last = (RIVER_ROWS.length - MIDDLE_ROWS) * 2;
+        expect(-(w[last * 3 + 2] ?? NaN)).toBe(RIVER_ROWS[RIVER_ROWS.length - 1]);
+      }
+      expect(far).toBeGreaterThan(0);
       world.dispose();
     }
   });

@@ -1,5 +1,7 @@
 import {
   BEACH_WIDTH_M,
+  COAST_LAND_MARGIN_M,
+  COAST_LAND_STEP_M,
   COAST_SAMPLE_STEP,
   COAST_SEA_THRESHOLD,
   SEA_LIFT_M,
@@ -27,7 +29,9 @@ import type { ChunkDescription } from './generate';
  *   continuously from SEA_OUTER_M at the threshold to SHORE_NEAR_M at weight 1;
  * - a beach BEACH_WIDTH_M wide runs along the landward side of the waterline, and a low sea
  *   wall behind it (`seaWall`), fading out as it lies further from the line, with a gap where
- *   a level crossing's road runs on to the beach (`seaWallPieces`).
+ *   a level crossing's road runs on to the beach (`seaWallPieces`);
+ * - village lots and forest trees stand only inland of the sea wall (`landReach`), never on
+ *   the beach or in the sea.
  */
 
 /** The coast's shoreline at a chunk-local `x`: the waterline's lateral distance, or null where there is no sea. */
@@ -83,6 +87,28 @@ export function seaWall(shore: number): SeaWall | null {
   const t = Math.min(Math.max((lateral0 - SEA_WALL_FADE_FROM_M) / (SEA_WALL_FADE_TO_M - SEA_WALL_FADE_FROM_M), 0), 1);
   const height = SEA_WALL_HEIGHT_M * (1 - t * t * (3 - 2 * t));
   return height > 0 ? { lateral0, lateral1, height } : null;
+}
+
+/** How far the sea wall's landward face lies inland of its waterline (m): the beach, then the wall. */
+export const WALL_INLAND_M = BEACH_WIDTH_M + SEA_WALL_TOP_M + SEA_WALL_SLOPE_M;
+
+/**
+ * How far from the line inland content may reach at a world distance (lateral m): the sea
+ * wall's landward face (where the wall stands or would stand) less COAST_LAND_MARGIN_M, or
+ * Infinity where there is no sea.
+ */
+export function landReach(seed: number, distance: number): number {
+  const shore = shoreLateral(seed, distance);
+  return shore === null ? Infinity : shore - WALL_INLAND_M - COAST_LAND_MARGIN_M;
+}
+
+/** The least landReach along [x0, x1] (world m): at both ends and every COAST_LAND_STEP_M between. */
+export function landReachOver(seed: number, x0: number, x1: number): number {
+  let reach = Math.min(landReach(seed, x0), landReach(seed, x1));
+  for (let x = Math.ceil(x0 / COAST_LAND_STEP_M) * COAST_LAND_STEP_M; x < x1; x += COAST_LAND_STEP_M) {
+    reach = Math.min(reach, landReach(seed, x));
+  }
+  return reach;
 }
 
 /** A sea wall's cross-section where there is none: flat on the ground where the wall fades out. */

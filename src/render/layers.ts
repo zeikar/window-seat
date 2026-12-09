@@ -5,7 +5,7 @@ import { coastLayer, seaLayer } from './coastLayer';
 import { forestLayer } from './forests';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
-import { riverLayer } from './riverLayer';
+import { riverFarLayer, riverLayer } from './riverLayer';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -64,6 +64,7 @@ export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
 /** Far-band layer kinds, in draw order. Append one line per layer kind. */
 export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
   // yourLayerKind,
+  riverFarLayer,
   seaLayer,
 ];
 

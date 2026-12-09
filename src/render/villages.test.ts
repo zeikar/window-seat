@@ -329,9 +329,8 @@ describe('the village and forest layers', () => {
 
   it('have no per-frame work, and keep the shared material ready from the first frame', () => {
     const world = new World(look, textures, { seed: 7 });
-    // The opening's paddies: no village in the middle band (its view reaches a river's
-    // RIVER_REACH_M, so it holds chunks 1–8 here, clear of the houses of chunks 0 and 10).
-    world.prime(900);
+    // The opening's paddies: no village in view.
+    world.prime(500);
     for (const slot of world.middle.slots) {
       for (const layer of slot.layers) expect(layer.update).toBeUndefined();
     }

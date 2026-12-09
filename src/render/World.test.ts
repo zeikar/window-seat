@@ -13,7 +13,6 @@ import {
   FENCE_RAIL_HEIGHTS,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
-  RIVER_REACH_M,
   VIEW_HALF_WIDTH_TAN,
   RIDGE_LAYERS,
   WIRE_SEGMENTS,
@@ -21,6 +20,7 @@ import {
 import { ACTIVE_PALETTE } from '../palette';
 import { seaWallPieces } from '../world/coast';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
+import { generateRivers } from '../world/river';
 import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
@@ -43,7 +43,7 @@ import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './lay
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 import { MAX_CONCRETE, MAX_GIRDERS, MAX_RAILING } from './bridgeLayer';
 import { MAX_WALL_PIECES } from './coastLayer';
-import { MAX_VALLEYS } from './riverLayer';
+import { MAX_FAR_VALLEYS, MAX_VALLEYS } from './riverLayer';
 
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
@@ -123,6 +123,11 @@ describe('World', () => {
         expect(seaWallPieces(chunk).length).toBeLessThanOrEqual(MAX_WALL_PIECES);
         bridges += ofKind('girder').length;
         walls += seaWallPieces(chunk).length;
+      }
+      // The far band's rivers, over the same stretch.
+      for (let f = -5; f < 20; f++) {
+        const start = f * FAR_CHUNK_LENGTH;
+        expect(generateRivers(seed, start, start + FAR_CHUNK_LENGTH).length).toBeLessThanOrEqual(MAX_FAR_VALLEYS);
       }
     }
     // The bridges and the sea wall were there to count.
@@ -343,8 +348,7 @@ describe('World', () => {
     expect(world.object.position.toArray()).toEqual([0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE]);
     // A band's content is its lateral reach plus the aisle deep from the eye.
     expect(NEAR_BAND.view).toBeCloseTo((NEAR_GROUND_OUTER + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
-    // The middle band's rivers run on past its fields, to RIVER_REACH_M.
-    expect(MIDDLE_BAND.view).toBeCloseTo((Math.max(MIDDLE_BAND_MAX, RIVER_REACH_M) + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
+    expect(MIDDLE_BAND.view).toBeCloseTo((MIDDLE_BAND_MAX + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
     expect(FAR_BAND.view).toBeCloseTo((FAR_PLAIN_OUTER + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
     expect(viewHalfWidth(0)).toBeCloseTo(CAMERA_ACROSS_AISLE * VIEW_HALF_WIDTH_TAN, 9);
     // The windows cover a wide 21:9 view's horizontal half field of view.
