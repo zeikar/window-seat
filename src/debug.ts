@@ -12,13 +12,14 @@ import {
   Vector3,
   WebGLRenderTarget,
 } from 'three';
-import { CAMERA_FAR_M } from './config';
+import { CAMERA_FAR_M, MAX_DT_S } from './config';
 import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
+import type { RideState, StopTarget } from './sim/Ride';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
@@ -51,6 +52,14 @@ export interface DebugHandle {
   readonly paused: boolean;
   /** The ride's target speed (m/s). */
   readonly targetSpeed: number;
+  /** The ride state: RUNNING, BRAKING, STOPPED or DEPARTING. */
+  readonly rideState: RideState;
+  /**
+   * The station the ride is heading for (or standing at) as plain data in world distances (the
+   * platform's `start` and `end`, and the `stop` point at its middle), or null before the first
+   * update has planned one.
+   */
+  readonly nextStop: StopTarget | null;
   /**
    * Carriage sway amount (1 full, 0 off); the carriage's current roll (rad), heave (m) and
    * rail-joint nod (rad); and the largest current swing of a hanging strap (rad).
@@ -100,8 +109,19 @@ export interface DebugHandle {
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
    * streaming and drawing at each step, as a fast ride would. The feature layers' ride time
    * (LayerFrame.time) advances by each step's length over the current speed, and holds at rest.
+   * Afterwards the ride's stop planner is reset (Ride.resetStops), so it plans the first stop
+   * beyond the new distance and a train that was braking or stopped departs again.
    */
   fastForward(metres: number, step?: number): void;
+  /**
+   * Run the real simulation for `seconds` in steps of `dt` (0 < dt ≤ MAX_DT_S, the last step
+   * shortened to fit): each step advances the ride and then the carriage, sky and world exactly
+   * as a frame does, without drawing, so a test sees what a ride of that length does whatever
+   * the browser's frame rate. Works while frozen (frames keep showing the stepped state) and
+   * holds while paused. Draws one frame at the end, and returns the ride state at the start and
+   * after every step that ends in a new state, with the simulated time (s) at that step's end.
+   */
+  simulate(seconds: number, dt?: number): SimulatedState[];
   /**
    * Where the near band's utility poles are on the canvas, `height` metres up each shaft, as
    * fractions from the top left: every built pole in front of the eye, nearest the middle
@@ -130,6 +150,15 @@ export interface DebugHandle {
   nextFeature(kind: FeatureKind, from: number): LineFeature | null;
   /** The biome weights at a distance along the line (m) for this seed (world/biomes.ts). */
   biomeAt(distance: number): BiomeWeights;
+}
+
+/** The ride at one moment of {@link DebugHandle.simulate}. */
+export interface SimulatedState {
+  /** Simulated time since the call (s). */
+  readonly time: number;
+  readonly state: RideState;
+  readonly distance: number;
+  readonly speed: number;
 }
 
 export const DEBUG_HANDLE_KEY = '__windowSeat';
@@ -192,6 +221,13 @@ export function installDebugHandle(
     get targetSpeed() {
       return engine.targetSpeed;
     },
+    get rideState() {
+      return engine.rideState;
+    },
+    get nextStop() {
+      const plan = engine.ride.plannedStop;
+      return plan && { start: plan.start, end: plan.end, stop: plan.stop };
+    },
     get sway() {
       return engine.sway;
     },
@@ -244,6 +280,25 @@ export function installDebugHandle(
         world.update(ride.distance, ride.speed > 0 ? d / ride.speed : 0);
         renderer.render(scene, camera);
       }
+      // The jump went round the ride's update: plan afresh from the new distance.
+      if (metres > 0) ride.resetStops();
+    },
+    simulate(seconds: number, dt = 1 / 60) {
+      if (!(dt > 0) || dt > MAX_DT_S) throw new RangeError(`simulate dt must be in (0, ${MAX_DT_S}]: ${dt}`);
+      if (!(seconds >= 0) || !Number.isFinite(seconds)) throw new RangeError(`simulate time must be finite and >= 0: ${seconds}`);
+      const { ride } = engine;
+      const at = (time: number): SimulatedState => ({ time, state: ride.state, distance: ride.distance, speed: ride.speed });
+      const changes = [at(0)];
+      const steps = Math.ceil(seconds / dt - 1e-9);
+      for (let i = 0; i < steps; i++) {
+        const step = Math.min(dt, seconds - i * dt);
+        if (!(step > 0)) break;
+        const before = ride.state;
+        engine.advance(step);
+        if (ride.state !== before) changes.push(at(Math.min(seconds, (i + 1) * dt)));
+      }
+      engine.renderer.render(engine.scene, engine.camera);
+      return changes;
     },
     nearPoles(height: number) {
       const camera = engine.camera;
