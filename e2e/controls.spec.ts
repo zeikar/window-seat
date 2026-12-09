@@ -208,6 +208,16 @@ test('the UI stays up while a keyboard user has focus in it or the mouse rests o
   await fade();
   await expect(pauseButton).toBeFocused();
   await expect(controls).toBeVisible();
+  // Shortcuts pressed while there keep the hold.
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(true);
+  await page.keyboard.press('Space');
+  expect((await ride(page)).paused).toBe(false);
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(pauseButton).toBeFocused();
+  await expect(controls).toBeVisible();
 
   // Once focus leaves the bar, it hides after the usual delay.
   await pauseButton.evaluate((el) => (el as HTMLElement).blur());
@@ -246,6 +256,24 @@ test('the UI stays up while a keyboard user has focus in it or the mouse rests o
   await fade();
   await expect(html).toHaveClass(/ws-idle/);
   await expect(controls).toBeHidden();
+
+  // Nor does it once a shortcut is pressed: Chrome then shows the clicked button's focus ring.
+  const cursor = () => page.locator('#app canvas').evaluate((el) => getComputedStyle(el).cursor);
+  for (const [id, key] of [
+    ['#pause-button', 'Space'],
+    ['#faster-button', 'ArrowUp'],
+  ] as const) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(controls).toBeVisible();
+    await page.locator(id).click();
+    await page.mouse.move(100, 100);
+    await page.keyboard.press(key);
+    await expect(page.locator(id)).toBeFocused();
+    await page.clock.fastForward(2600);
+    await expect(controls).toBeHidden();
+    expect(await cursor()).toBe('none');
+  }
+  expect((await ride(page)).paused).toBe(false);
   expect(errors).toEqual([]);
 });
 

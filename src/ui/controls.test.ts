@@ -28,6 +28,10 @@ describe('keyAction', () => {
     expect(keyAction({ key: 'Process', code: 'KeyF', isComposing: true })).toBeNull();
     expect(keyAction({ key: 'а', code: 'KeyF', ctrlKey: true })).toBeNull();
     expect(keyAction({ key: 'а', code: 'KeyF', repeat: true })).toBeNull();
+    // Dvorak: the key at F's place types 'u', and its 'f' sits at KeyY.
+    expect(keyAction({ key: 'u', code: 'KeyF' })).toBeNull();
+    expect(keyAction({ key: 'U', code: 'KeyF' })).toBeNull();
+    expect(keyAction({ key: 'f', code: 'KeyY' })).toBe('fullscreen');
   });
 
   it('ignores other keys, browser shortcuts and held Space / F', () => {

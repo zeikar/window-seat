@@ -33,8 +33,8 @@ export interface KeyLike {
 
 /**
  * The control a key press triggers, or null. Shortcuts with Ctrl, Cmd or Alt are left to the
- * browser (Cmd+F is find), and a held Space or F does not repeat; Up / Down do. F is matched
- * by the physical key too, for non-Latin layouts, except while an IME is composing.
+ * browser (Cmd+F is find), and a held Space or F does not repeat; Up / Down do. On non-Latin
+ * layouts F is matched by the physical key, except while an IME is composing.
  */
 export function keyAction(event: KeyLike): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -43,7 +43,8 @@ export function keyAction(event: KeyLike): KeyAction | null {
   if (event.repeat) return null;
   if (isSpace(event)) return 'pause';
   if (event.key === 'f' || event.key === 'F') return 'fullscreen';
-  if (event.code === 'KeyF' && !event.isComposing) return 'fullscreen';
+  // Only where the layout types no Latin letter there: on Dvorak that key is 'u'.
+  if (event.code === 'KeyF' && !event.isComposing && !/^[a-z]$/i.test(event.key)) return 'fullscreen';
   return null;
 }
 
@@ -383,16 +384,15 @@ export function installControls(options: ControlsOptions): Controls {
   };
 
   // The controls stay up while a mouse rests on them or a keyboard user has focus in them
-  // (hiding would drop that focus).
+  // (hiding would drop that focus). Keyboard navigation is tracked here, not read from
+  // :focus-visible, which Chrome turns on for a clicked button as soon as any key is pressed:
+  // Tab starts it and a pointer press ends it, so a button reached by Tab holds the bar
+  // (shortcuts included) and a clicked one never does.
   let hovered = false;
+  let keyboardNavigation = false;
   const keyboardFocusInBar = (): boolean => {
     const active = doc.activeElement;
-    if (!active || !bar.contains(active)) return false;
-    try {
-      return active.matches(':focus-visible');
-    } catch {
-      return true;
-    }
+    return keyboardNavigation && active !== null && bar.contains(active);
   };
 
   const idle = new IdleTimer({
@@ -428,7 +428,7 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('keydown', onKeyDown);
       win.removeEventListener('keyup', onKeyUp);
       win.removeEventListener('pointermove', onActivity);
-      win.removeEventListener('pointerdown', onActivity);
+      win.removeEventListener('pointerdown', onPointerDown);
       doc.removeEventListener('fullscreenchange', render);
       root.classList.remove(IDLE_CLASS);
       bar.remove();
@@ -437,6 +437,10 @@ export function installControls(options: ControlsOptions): Controls {
   };
 
   const onActivity = (): void => idle.activity();
+  const onPointerDown = (): void => {
+    keyboardNavigation = false;
+    idle.activity();
+  };
 
   // Touch has no hover, so only a mouse or pen resting on the bar holds it.
   const onPointerEnter = (event: PointerEvent): void => {
@@ -453,6 +457,7 @@ export function installControls(options: ControlsOptions): Controls {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Tab') keyboardNavigation = true;
     idle.activity();
     const action = keyAction(event);
     if (action === null) {
@@ -479,7 +484,7 @@ export function installControls(options: ControlsOptions): Controls {
   win.addEventListener('keydown', onKeyDown);
   win.addEventListener('keyup', onKeyUp);
   win.addEventListener('pointermove', onActivity, { passive: true });
-  win.addEventListener('pointerdown', onActivity, { passive: true });
+  win.addEventListener('pointerdown', onPointerDown, { passive: true });
   bar.addEventListener('pointerenter', onPointerEnter);
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
