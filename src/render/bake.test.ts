@@ -21,6 +21,7 @@ import {
   paintMoquette,
   paintPaddyWater,
   paintPosters,
+  paintSand,
   paintWoodGrain,
   POSTER_ATLAS_COLUMNS,
   POSTER_CELL_HEIGHT,
@@ -70,6 +71,7 @@ describe('painting', () => {
     ['paddy water', paintPaddyWater],
     ['wood grain', paintWoodGrain],
     ['moquette', paintMoquette],
+    ['sand', paintSand],
   ] as const) {
     it(`tiles ${name} without a seam`, () => {
       const r = paint(BAKE_SEED);
@@ -96,6 +98,21 @@ describe('painting', () => {
     }
     expect(colours.size).toBeGreaterThan(8);
     expect(green).toBeGreaterThan(red);
+  });
+
+  it('paints sand and gravel in the sand colours, with pebbles light and dark', () => {
+    const r = paintSand(BAKE_SEED);
+    const colours = new Set<string>();
+    let red = 0;
+    let blue = 0;
+    for (let i = 0; i < r.data.length; i += 4) {
+      colours.add(`${r.data[i]},${r.data[i + 1]},${r.data[i + 2]}`);
+      red += r.data[i] ?? 0;
+      blue += r.data[i + 2] ?? 0;
+    }
+    expect(colours.size).toBeGreaterThan(8);
+    // Warm, as the sand colours are.
+    expect(red).toBeGreaterThan(blue);
   });
 
   it('paints a cumulus: clear edges, a flat base, lit above and shaded below', () => {
@@ -259,7 +276,7 @@ describe('baked textures', () => {
 
   it('are colour textures for surfaces and data textures for clouds and dither', () => {
     const textures = getBakedTextures();
-    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain, textures.moquette]) {
+    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain, textures.moquette, textures.sand]) {
       expect(t.colorSpace).toBe(SRGBColorSpace);
       expect(t.wrapS).toBe(RepeatWrapping);
       expect(t.wrapT).toBe(RepeatWrapping);

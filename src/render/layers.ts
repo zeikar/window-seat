@@ -1,5 +1,8 @@
 import type { ChunkDescription } from '../world/generate';
+import { bridgeLayer } from './bridgeLayer';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
+import { coastLayer, seaLayer } from './coastLayer';
+import { riverLayer } from './riverLayer';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -41,16 +44,20 @@ import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 /** Near-band layer kinds, in draw order. Append one line per layer kind. */
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  bridgeLayer,
 ];
 
 /** Middle-band layer kinds, in draw order. Append one line per layer kind. */
 export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  riverLayer,
+  coastLayer,
 ];
 
 /** Far-band layer kinds, in draw order. Append one line per layer kind. */
 export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
   // yourLayerKind,
+  seaLayer,
 ];
 
 /**
