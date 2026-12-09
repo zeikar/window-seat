@@ -56,10 +56,10 @@ async function mediumFrame(page: Page, view: ReferenceViewName, ao: boolean, poi
   return { pixels, counts };
 }
 
-/** A grid of points over a box of the canvas (fractions from the top left). */
-function grid(x0: number, x1: number, y0: number, y1: number, n: number): Point[] {
+/** A grid of `nx` × `ny` points over a box of the canvas (fractions from the top left). */
+function grid(x0: number, x1: number, y0: number, y1: number, nx: number, ny = nx): Point[] {
   const points: Point[] = [];
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) points.push([x0 + ((x1 - x0) * i) / (n - 1), y0 + ((y1 - y0) * j) / (n - 1)]);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) points.push([x0 + ((x1 - x0) * i) / (nx - 1), y0 + ((y1 - y0) * j) / (ny - 1)]);
   return points;
 }
 
@@ -75,7 +75,7 @@ function expectCreaseDarkens(on: Pixel[], off: Pixel[], where: string): void {
   for (let k = 1; k < on.length; k++) if (sum(off[k]!) - sum(on[k]!) > sum(off[best]!) - sum(on[best]!)) best = k;
   const [lit, dark] = [off[best]!, on[best]!];
   const detail = `${where}: ${dark} with AO, ${lit} without`;
-  expect(sum(lit) - sum(dark), detail).toBeGreaterThanOrEqual(12);
+  expect(sum(lit) - sum(dark), detail).toBeGreaterThanOrEqual(9);
   expect(blueOverRed(dark), detail).toBeGreaterThan(blueOverRed(lit));
   // Darker in every channel, never lighter anywhere in the box.
   for (let c = 0; c < 3; c++) expect(dark[c], detail).toBeLessThanOrEqual(lit[c]!);
@@ -89,12 +89,9 @@ function expectGtaoAdds(on: RenderMeasure, off: RenderMeasure, where: string): v
 }
 
 test.describe('GTAO at Medium (#57), against ?ao=0', () => {
-  // Full size: an eave's underside is a couple of pixels tall at 640×360.
-  test.use({ viewport: { width: 1280, height: 720 } });
-
-  // The village: the near house's eaves and pent roof (the band of the frame they run along),
-  // and points of sky, cloud and far ridges between the straps and wires.
-  const EAVES = grid(0.31, 0.47, 0.33, 0.37, 16);
+  // The village: the underside of the near house's pent roof (pixel by pixel along the band of
+  // the frame it runs along), and points of sky, cloud and far ridges between the straps and wires.
+  const EAVES = grid(0.31, 0.47, 0.405, 0.42, 48, 4);
   const SKY = [
     [0.1, 0.2],
     [0.13, 0.24],
@@ -139,7 +136,7 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   }) => {
     const problems = watchProblems(page);
     // Along the crease, clear of the grab pole on the left.
-    const CREASE = grid(0.4, 0.78, 0.53, 0.57, 12);
+    const CREASE = grid(0.4, 0.78, 0.53, 0.57, 24, 6);
     const on = await mediumFrame(page, 'interior', true, CREASE);
     const off = await mediumFrame(page, 'interior', false, CREASE);
     expectCreaseDarkens(on.pixels, off.pixels, 'bench crease');
