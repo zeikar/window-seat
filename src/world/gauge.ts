@@ -11,9 +11,11 @@ import {
   WIRE_RADIUS,
   type GaugePart,
 } from '../config';
+import { treeFootprints } from './forests';
 import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
 import { trackCentreline } from './track';
+import { houseFootprints, vendingFootprints } from './villages';
 
 /*
  * Footprints and the structure gauge (config.ts, "Structure gauge"). Pure; no Three.js.
@@ -150,6 +152,9 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   fence,
   ground,
   ridges,
+  houseFootprints,
+  vendingFootprints,
+  treeFootprints,
   crossingFootprints,
 ];
 
