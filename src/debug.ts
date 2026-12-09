@@ -1,11 +1,13 @@
 import {
   BoxGeometry,
+  Color,
   Frustum,
   Group,
   InstancedMesh,
   Matrix4,
   Mesh,
   PerspectiveCamera,
+  PlaneGeometry,
   Raycaster,
   Scene,
   SphereGeometry,
@@ -13,15 +15,22 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
-import { CAMERA_FAR_M, MAX_DT_S } from './config';
-import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
+import { CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
+import { ALBEDO, CARRIAGE, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import type { RideState, StopTarget } from './sim/Ride';
-import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
+import {
+  createLightColors,
+  createOutline,
+  createOutlineMaterial,
+  createSurfaceMaterial,
+  shadeSurface,
+  type Look,
+} from './render/surface';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 import type { TunnelView } from './render/tunnelGlass';
@@ -90,11 +99,13 @@ export interface DebugHandle {
   /** Like {@link readPixel}, for many points from one drawn frame. */
   readPixels(points: readonly (readonly [number, number])[]): Pixel[];
   /**
-   * Render a lit, outlined sphere of the world's surface material (plus an instanced, outlined
-   * box, so every shader variant compiles) off screen, side-on to the sun, and read back texels
-   * as linear bytes: `lit` on its sunlit side and `shadow` on its shadow side (N·L about ±0.6),
-   * `specular` where the sun's mirror highlight falls (the normal halfway between the sun and
-   * the eye), and a corner of the background.
+   * Render a lit, outlined sphere of the surface material, smooth plastic (plus an instanced,
+   * textured, outlined box, so those variants compile too) off screen, side-on to the sun, in the
+   * preset's surface defines, and read back texels as linear bytes: `lit` on its sunlit side
+   * and `shadow` on its shadow side (N·L about ±0.6), `specular` where the sun's mirror
+   * highlight falls (the normal halfway between the sun and the eye), and a corner of the
+   * background. Then draw flat patches of carriage surfaces at known geometry, each beside what
+   * the CPU mirror (render/surface.ts, shadeSurface) shades there (`patches`).
    */
   probeSurface(): SurfaceProbe;
   /**
@@ -210,6 +221,14 @@ export interface SurfaceProbe {
   readonly shadow: Pixel;
   readonly specular: Pixel;
   readonly background: Pixel;
+  readonly patches: readonly SurfacePatchProbe[];
+}
+
+/** A flat patch of a surface, as the GPU drew it and as the CPU mirror shades it (linear bytes). */
+export interface SurfacePatchProbe {
+  readonly name: string;
+  readonly drawn: Pixel;
+  readonly mirrored: Pixel;
 }
 
 /** The ride at one moment of {@link DebugHandle.simulate}. */
@@ -553,12 +572,14 @@ function trackFrameTargets(renderer: WebGLRenderer): ReadonlySet<object> {
 function probeSurface(engine: Engine, look: Look, textures: BakedTextures): SurfaceProbe {
   const size = 64;
   const scene = new Scene();
-  const sphere = new Mesh(
-    new SphereGeometry(1, 64, 32),
-    createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
-  );
+  // A smooth plastic in its own flat colour, so the sun's highlight stands out of the lit band.
+  const sphere = new Mesh(new SphereGeometry(1, 64, 32), createSurfaceMaterial(look, 'plastic'));
   const outlineMaterial = createOutlineMaterial(look, ALBEDO.woodGrain[3]);
-  const boxes = new InstancedMesh(new BoxGeometry(0.2, 0.2, 0.2), createToonMaterial(look), 2);
+  const boxes = new InstancedMesh(
+    new BoxGeometry(0.2, 0.2, 0.2),
+    createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
+    2,
+  );
   const behind = new Group();
   behind.position.set(0, 0, -4);
   behind.add(boxes, createOutline(boxes, outlineMaterial));
@@ -593,16 +614,93 @@ function probeSurface(engine: Engine, look: Look, textures: BakedTextures): Surf
     renderer.readRenderTargetPixels(target, x, y, 1, 1, out);
     return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   };
-  const result = { lit: read(at(1)), shadow: read(at(-1)), specular: read(highlight), background: read([0, 0]) };
+  const sphereTexels = { lit: read(at(1)), shadow: read(at(-1)), specular: read(highlight), background: read([0, 0]) };
   renderer.setRenderTarget(previous);
 
   target.dispose();
+  disposeScene(scene);
+  return { ...sphereTexels, patches: probePatches(engine, look) };
+}
+
+function disposeScene(scene: Scene): void {
   scene.traverse((object) => {
     if (object instanceof Mesh) {
       object.geometry.dispose();
       (object.material as { dispose(): void }).dispose();
     }
   });
+}
+
+/**
+ * Flat patches of the carriage's stainless and moquette, lit as the carriage lights them (its
+ * light's direction and colours, so their environment term is the room that light fills on
+ * every preset, which the CPU mirror has), each drawn alone and read at the middle texel of an
+ * odd-sized target: there the eye's ray meets the patch at the origin, so N·L, N·V and V·L are
+ * known exactly and the CPU mirror can shade the same point.
+ */
+function probePatches(engine: Engine, look: Look): SurfacePatchProbe[] {
+  const light = new Vector3(...INTERIOR_LIGHT_DIRECTION).normalize();
+  const lit = { light, lightColors: createLightColors(INTERIOR_LIGHT.lit, INTERIOR_LIGHT.shadowTint, INTERIOR_LIGHT.ambient) };
+  const up = new Vector3(0, 1, 0);
+  // Stainless faces halfway between the light and up. Its eye is off the mirror direction by
+  // 24°, where the GGX lobe is about 1.6, so the stepped highlight is on (and would be off at
+  // half the visibility), and by 40° (lobe about 0.5: no highlight; the diffuse, which the
+  // metalness darkens, and the environment).
+  const normal = light.clone().add(up).normalize();
+  const mirror = normal.clone().multiplyScalar(2 * normal.dot(light)).sub(light);
+  const axis = normal.clone().cross(mirror).normalize();
+  const offMirror = (degrees: number): Vector3 => mirror.clone().applyAxisAngle(axis, (degrees * Math.PI) / 180);
+  // The moquette backlit: the eye nearly against the light (V·L −0.9) and the normal just past
+  // halfway between them, towards the light, so Fresnel nears the grazing reflectance that its
+  // low f0 caps (Filament's f90 under 1).
+  const across = light.clone().cross(up).normalize();
+  const back = light.clone().multiplyScalar(-0.9).addScaledVector(across, Math.sqrt(1 - 0.9 * 0.9));
+  const backNormal = light.clone().add(back).normalize().addScaledVector(light.clone().sub(back), 0.05).normalize();
+
+  const materials = {
+    stainless: createSurfaceMaterial(look, 'stainless', { ...lit, color: CARRIAGE.stainless }),
+    moquette: createSurfaceMaterial(look, 'moquette', { ...lit, color: CARRIAGE.seatBack }),
+  };
+  const patches: { name: string; surface: keyof typeof materials; color: number; normal: Vector3; view: Vector3 }[] = [
+    { name: 'stainless highlight', surface: 'stainless', color: CARRIAGE.stainless, normal, view: offMirror(24) },
+    { name: 'stainless', surface: 'stainless', color: CARRIAGE.stainless, normal, view: offMirror(40) },
+    { name: 'moquette backlit', surface: 'moquette', color: CARRIAGE.seatBack, normal: backNormal, view: back },
+  ];
+
+  const size = 15;
+  const middle = (size - 1) / 2;
+  const target = new WebGLRenderTarget(size, size);
+  const { renderer } = engine;
+  const previous = renderer.getRenderTarget();
+  const z = new Vector3(0, 0, 1);
+  const out = new Uint8Array(4);
+  const toByte = (x: number): number => Math.round(Math.min(Math.max(x, 0), 1) * 255);
+  const result = patches.map(({ name, surface, color, normal: n, view }): SurfacePatchProbe => {
+    const scene = new Scene();
+    const patch = new Mesh(new PlaneGeometry(1, 1), materials[surface]);
+    patch.quaternion.setFromUnitVectors(z, n);
+    scene.add(patch);
+    const camera = new PerspectiveCamera(30, 1, 0.1, 10);
+    camera.position.copy(view).multiplyScalar(2);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(target, middle, middle, 1, 1, out);
+    patch.geometry.dispose();
+    const shaded = shadeSurface(look, surface, new Color(color), { normal: n, view, light }, { lightColors: lit.lightColors }).color;
+    return {
+      name,
+      drawn: [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0],
+      mirrored: [toByte(shaded.r), toByte(shaded.g), toByte(shaded.b), 255],
+    };
+  });
+  renderer.setRenderTarget(previous);
+  target.dispose();
+  materials.stainless.dispose();
+  materials.moquette.dispose();
   return result;
 }
 

@@ -244,6 +244,30 @@ export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = 
   ultra: 1,
 };
 
+/**
+ * The programs the surface material (#50) adds over the toon material it replaced: the live
+ * programs after one frame (the debug handle's `renderInfo`), the same at every reference view,
+ * on main before #50 (7f470bc) and with it, at 640×360 as CI measures them.
+ *
+ * Material parameters are uniforms, so the surface rows add programs only through their
+ * defines (src/materials.ts, surfaceDefines): `combinations` is how many distinct sets of
+ * them the table holds, the default (none) among them, here the default and the stepped
+ * highlight (stainless). The preset's own define (the sky's environment specular) replaces a
+ * variant rather than adding one. The stepped variant adds one program per output it draws to:
+ * on Low the carriage draws to the screen (tone mapped) and into the glass reflection's bake (a
+ * linear target), so two; on the HDR presets both are the linear target, so one. Either way no
+ * more than `combinations` (src/budgets.test.ts).
+ */
+export const SURFACE_PROGRAMS: {
+  readonly combinations: number;
+  readonly before: Readonly<Record<QualityPreset, number>>;
+  readonly after: Readonly<Record<QualityPreset, number>>;
+} = {
+  combinations: 2,
+  before: { low: 25, medium: 20, high: 20, ultra: 20 },
+  after: { low: 27, medium: 21, high: 21, ultra: 21 },
+};
+
 /** The counts over their budget, one line each (empty when every count is within it). */
 export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): string[] {
   return (Object.keys(budget) as (keyof RenderBudget)[])

@@ -38,10 +38,10 @@ import {
   createLightColors,
   createOutline,
   createOutlineMaterial,
-  createToonMaterial,
+  createSurfaceMaterial,
   type LightColorUniforms,
   type Look,
-} from './toon';
+} from './surface';
 
 // The carriage interior and the camera inside it.
 //
@@ -508,20 +508,20 @@ export class Carriage {
     });
 
     const tints = { color: NEUTRAL_ALBEDO, vertexColors: true, ...lit };
-    this.panels = new Mesh(panelGeometry(), createToonMaterial(look, tints));
+    this.panels = new Mesh(panelGeometry(), createSurfaceMaterial(look, 'carriagePanel', tints));
     this.panels.name = 'carriage-panels';
-    this.seat = new Mesh(seatGeometry(), createToonMaterial(look, { ...tints, map: textures.moquette }));
+    this.seat = new Mesh(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette }));
     this.seat.name = 'carriage-seat';
-    this.stainless = new Mesh(stainlessGeometry(), createToonMaterial(look, tints));
+    this.stainless = new Mesh(stainlessGeometry(), createSurfaceMaterial(look, 'stainless', tints));
     this.stainless.name = 'carriage-stainless';
     this.posters = new Mesh(
       posterGeometry(),
-      createToonMaterial(look, { color: CARRIAGE.poster, map: textures.posters, ...lit }),
+      createSurfaceMaterial(look, 'paper', { color: CARRIAGE.poster, map: textures.posters, ...lit }),
     );
     this.posters.name = 'carriage-posters';
     this.straps = new InstancedMesh(
       strapGeometry(),
-      createToonMaterial(look, { color: CARRIAGE.strap, ...lit }),
+      createSurfaceMaterial(look, 'plastic', { color: CARRIAGE.strap, ...lit }),
       STRAPS.count,
     );
     this.straps.name = 'carriage-straps';

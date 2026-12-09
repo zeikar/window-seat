@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
 
 type Pixel = [number, number, number, number];
@@ -64,7 +65,9 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // The upper sky, which the carriage's ceiling and ads hide from the real view: rendered off
   // screen from the eye, 35–65° up, out of the window and turned either way along the line. It
   // is the palette's clear blue-violet everywhere (its skyUpper and skyTop, hue about 227–236),
-  // not the warm low sky and not grey.
+  // not the warm low sky and not grey. Turned 60° along the line it faces the sun's azimuth
+  // (PLAN §6, "The sun"), whose glow 38° away pulls it a little towards violet and paler (hue
+  // up to about 257, chroma down to about 60).
   for (const yaw of [0, -60, 60]) {
     const upper = await page.evaluate((y) => window.__windowSeat!.probeSky(50, y), yaw);
     expect(upper).toHaveLength(16);
@@ -73,27 +76,14 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
       expect(p[2], where).toBeGreaterThan(p[0] + 40);
       expect(p[2], where).toBeGreaterThan(p[1] + 30);
       expect(hue(p), where).toBeGreaterThan(215);
-      expect(hue(p), where).toBeLessThan(255);
-      expect(chroma(p), where).toBeGreaterThan(60);
+      expect(hue(p), where).toBeLessThan(yaw === 60 ? 265 : 255);
+      expect(chroma(p), where).toBeGreaterThan(yaw === 60 ? 50 : 60);
     }
   }
 
-  // The surface material on the GPU: a sphere side-on to the sun shades warm on its lit side and
-  // blue-violet (not grey, not black) on its shadow side. Where the sun's mirror highlight falls
-  // it is in the lit band, warm as the lit side (the material has no specular term yet; the
-  // surface material of #50 makes it the brightest sample).
-  const probe = await page.evaluate(() => window.__windowSeat!.probeSurface());
-  const [lr, , lb] = probe.lit;
-  const [sr, , sb] = probe.shadow;
-  const [hr, , hb] = probe.specular;
-  for (const sample of [probe.lit, probe.shadow, probe.specular]) {
-    expect(sample, `the probe drew the sphere: ${JSON.stringify(probe)}`).not.toEqual(probe.background);
-  }
-  expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((lb / Math.max(lr, 1)) * 1.3);
-  expect(Math.max(sr, sb), JSON.stringify(probe)).toBeGreaterThan(8);
-  expect(lr + lb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
-  expect(sb / Math.max(sr, 1), JSON.stringify(probe)).toBeGreaterThan((hb / Math.max(hr, 1)) * 1.3);
-  expect(hr + hb, JSON.stringify(probe)).toBeGreaterThan(sr + sb);
+  // The surface material on the GPU, against its CPU mirror (e2e/surfaceProbe.ts). High's
+  // variants are probed by e2e/presets.spec.ts.
+  await expectSurfaceProbe(page, 'Low');
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
   const screenshot = await page.screenshot({

@@ -261,7 +261,7 @@ describe('the village and forest layers', () => {
     for (const name of ['villages', 'forests']) {
       for (const { object } of middleLayers(world, name)) {
         for (const o of object.children) {
-          if (!(o instanceof InstancedMesh) || (o.material as ShaderMaterial).name === 'toon-outline') continue;
+          if (!(o instanceof InstancedMesh) || (o.material as ShaderMaterial).name === 'surface-outline') continue;
           const matrices = o.instanceMatrix;
           if (o.count > 0) {
             expect(matrices.updateRanges, o.name).toEqual([{ start: 0, count: o.count * 16 }]);
@@ -288,7 +288,7 @@ describe('the village and forest layers', () => {
       const outline = object.children.find((o) => o !== mesh && o instanceof InstancedMesh && o.geometry === mesh.geometry) as InstancedMesh;
       expect(outline).toBeDefined();
       expect(outline.instanceMatrix).toBe(mesh.instanceMatrix);
-      expect((outline.material as ShaderMaterial).name).toBe('toon-outline');
+      expect((outline.material as ShaderMaterial).name).toBe('surface-outline');
     }
     world.dispose();
   });

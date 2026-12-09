@@ -1,34 +1,24 @@
 import {
-  BackSide,
   ClampToEdgeWrapping,
   Color,
   DataTexture,
-  InstancedMesh,
   LinearFilter,
-  Mesh,
   RGBAFormat,
-  ShaderMaterial,
   UnsignedByteType,
+  Vector2,
   Vector3,
-  type BufferGeometry,
   type IUniform,
   type Texture,
 } from 'three';
-import {
-  FOG_FAR_M,
-  FOG_MAX,
-  FOG_NEAR_M,
-  OUTLINE_DARKEN,
-  OUTLINE_FADE_FAR_M,
-  OUTLINE_FADE_NEAR_M,
-  OUTLINE_WIDTH_M,
-  RAMP_TEXTURE_WIDTH,
-  SHADOW_LIFT,
-} from '../config';
-import { NEUTRAL_ALBEDO, type Palette, type RampStop } from '../palette';
+import { FOG_FAR_M, FOG_MAX, FOG_NEAR_M, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
+import type { Palette, RampStop } from '../palette';
 
-// The cel material family: one shared 3-band ramp, coloured shadows, aerial perspective, and
-// inverted-hull outlines. Palettes, not lights, drive the look: no Three.js lights are used.
+// The shared look: the palette's light and colours as one set of uniforms every material reads
+// (the 3-band ramp, coloured shadows, aerial perspective, the sky's colours), and the GLSL that
+// reads them. The palette drives the light: the sun's direction and colour, the shadow tint and
+// the ambient are palette entries written into these uniforms, and the surface material
+// (surface.ts) does its own lighting maths with them (ramp diffuse, GGX specular, rim), so no
+// Three.js light objects are used.
 
 /** Every palette-driven uniform, as one object whose entries all materials share. */
 export interface LookUniforms {
@@ -56,6 +46,12 @@ export interface LookUniforms {
   uCloudMid: IUniform<Color>;
   uCloudShadow: IUniform<Color>;
   uCloudRim: IUniform<Color>;
+  /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
+  uRampEdges: IUniform<Vector2>;
+  /** The ramp's three levels (shadow, mid, lit). */
+  uRampLevels: IUniform<Vector3>;
+  uRimIntensity: IUniform<number>;
+  uSpecularIntensity: IUniform<number>;
 }
 
 /** The shared look: uniforms and the ramp texture, created once and reused by every material. */
@@ -139,6 +135,10 @@ export function createLook(palette: Palette): Look {
     uCloudMid: color(),
     uCloudShadow: color(),
     uCloudRim: color(),
+    uRampEdges: { value: new Vector2() },
+    uRampLevels: { value: new Vector3() },
+    uRimIntensity: { value: 0 },
+    uSpecularIntensity: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette };
   applyPalette(look, palette);
@@ -165,6 +165,11 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uCloudMid.value.set(palette.cloudMid);
   u.uCloudShadow.value.set(palette.cloudShadow);
   u.uCloudRim.value.set(palette.cloudRim);
+  const [shadow, mid, lit] = palette.ramp;
+  u.uRampEdges.value.set(mid.from, lit.from);
+  u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
+  u.uRimIntensity.value = palette.rimIntensity;
+  u.uSpecularIntensity.value = palette.specularIntensity;
   const image = look.ramp.image as { data: Uint8Array; width: number };
   writeRampData(palette.ramp, image.data, image.width);
   look.ramp.needsUpdate = true;
@@ -197,6 +202,10 @@ uniform vec3 uCloudLit;
 uniform vec3 uCloudMid;
 uniform vec3 uCloudShadow;
 uniform vec3 uCloudRim;
+uniform vec2 uRampEdges;
+uniform vec3 uRampLevels;
+uniform float uRimIntensity;
+uniform float uSpecularIntensity;
 `;
 
 /**
@@ -233,90 +242,6 @@ vec3 aerial(vec3 color, float viewDistance) {
 }
 `;
 
-const TOON_VERTEX = /* glsl */ `
-varying vec3 vNormalW;
-varying vec3 vViewPos;
-varying vec2 vUv;
-#ifdef USE_COLOR
-  varying vec3 vTint;
-#endif
-${NORMAL_GLSL}
-
-void main() {
-  #ifdef USE_COLOR
-    vTint = color;
-  #endif
-  vec4 local = vec4(position, 1.0);
-  vec3 n = normal;
-  #ifdef USE_INSTANCING
-    local = instanceMatrix * local;
-    n = transformNormal(mat3(instanceMatrix), n);
-  #endif
-  vec4 world = modelMatrix * local;
-  vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
-  vec4 mv = viewMatrix * world;
-  vViewPos = mv.xyz;
-  vUv = uv;
-  gl_Position = projectionMatrix * mv;
-}
-`;
-
-const TOON_FRAGMENT = /* glsl */ `
-${LOOK_UNIFORMS_GLSL}
-uniform vec3 uBaseColor;
-#ifdef USE_TOON_MAP
-  uniform sampler2D uMap;
-#endif
-varying vec3 vNormalW;
-varying vec3 vViewPos;
-varying vec2 vUv;
-#ifdef USE_COLOR
-  varying vec3 vTint;
-#endif
-${RAMP_GLSL}
-${AERIAL_GLSL}
-
-void main() {
-  vec3 base = uBaseColor;
-  #ifdef USE_COLOR
-    base *= vTint;
-  #endif
-  #ifdef USE_TOON_MAP
-    base *= texture2D(uMap, vUv).rgb;
-  #endif
-  vec3 n = normalize(vNormalW);
-  if (!gl_FrontFacing) n = -n;
-  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
-  vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
-  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
-  gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
-export interface ToonOptions {
-  /** Base (albedo) colour, sRGB `0xRRGGBB` from the palette's ALBEDO. Default neutral. */
-  readonly color?: number;
-  /** A baked texture multiplied into the base colour. */
-  readonly map?: Texture;
-  /**
-   * World-space unit vector towards the light, for surfaces lit by a light of their own rather
-   * than the sun (the carriage interior). Shared by reference. Default: the look's sun.
-   */
-  readonly light?: Vector3;
-  /**
-   * The colours of a light of its own (lit, shadow tint, ambient), for surfaces lit by
-   * something other than the sun and sky. Shared by reference. Default: the look's.
-   */
-  readonly lightColors?: LightColorUniforms;
-  /**
-   * Multiply the base colour by the geometry's `color` attribute (linear RGB, from palette
-   * colours), so differently coloured parts can share one mesh and one draw call.
-   */
-  readonly vertexColors?: boolean;
-}
-
 /** The colours of a light, as uniforms that materials lit by it share. */
 export interface LightColorUniforms {
   [name: string]: IUniform;
@@ -332,151 +257,4 @@ export function createLightColors(lit: number, shadowTint: number, ambient: numb
     uShadowTint: { value: new Color(shadowTint) },
     uAmbient: { value: new Color(ambient) },
   };
-}
-
-/** A cel-shaded material. Its look uniforms are the shared objects, so a palette change reaches it. */
-export function createToonMaterial(look: Look, options: ToonOptions = {}): ShaderMaterial {
-  const material = new ShaderMaterial({
-    name: 'toon',
-    uniforms: {
-      ...look.uniforms,
-      ...(options.light ? { uSunDir: { value: options.light } } : {}),
-      ...options.lightColors,
-      uBaseColor: { value: new Color(options.color ?? NEUTRAL_ALBEDO) },
-      ...(options.map ? { uMap: { value: options.map } } : {}),
-    },
-    vertexShader: TOON_VERTEX,
-    fragmentShader: TOON_FRAGMENT,
-  });
-  if (options.map) material.defines = { USE_TOON_MAP: '' };
-  // Three.js declares the `color` attribute and defines USE_COLOR for this.
-  if (options.vertexColors) material.vertexColors = true;
-  return material;
-}
-
-/**
- * The colour a toon surface of linear base colour `base` shades to at a given `N·L`, before
- * aerial perspective; a CPU mirror of the shader for tests. Writes into and returns `target`.
- * `lightColors` mirrors {@link ToonOptions.lightColors}.
- */
-export function shadeToon(
-  look: Look,
-  base: Color,
-  nDotL: number,
-  target: Color,
-  lightColors?: LightColorUniforms,
-): Color {
-  const u = lightColors ?? look.uniforms;
-  const level = rampLevel(look.palette.ramp, Math.min(Math.max(nDotL, 0), 1));
-  const lift = (1 - level) * look.uniforms.uShadowLift.value;
-  const light = (c: 'r' | 'g' | 'b'): number =>
-    u.uShadowTint.value[c] + (u.uSunColor.value[c] - u.uShadowTint.value[c]) * level + u.uAmbient.value[c];
-  return target.setRGB(
-    base.r * light('r') + lift * u.uShadowTint.value.r,
-    base.g * light('g') + lift * u.uShadowTint.value.g,
-    base.b * light('b') + lift * u.uShadowTint.value.b,
-  );
-}
-
-/**
- * Outline colour for a linear base colour: darkened and pulled slightly towards the shadow
- * tint. A CPU mirror of OUTLINE_FRAGMENT, which reads the live shared tint.
- */
-export function outlineColor(look: Look, base: Color, target: Color): Color {
-  const tint = look.uniforms.uShadowTint.value;
-  return target.setRGB(
-    base.r * OUTLINE_DARKEN * (0.5 + 0.5 * tint.r),
-    base.g * OUTLINE_DARKEN * (0.5 + 0.5 * tint.g),
-    base.b * OUTLINE_DARKEN * (0.5 + 0.5 * tint.b),
-  );
-}
-
-const OUTLINE_VERTEX = /* glsl */ `
-uniform float uOutlineWidth;
-uniform float uOutlineFadeNear;
-uniform float uOutlineFadeFar;
-varying float vViewDistance;
-${NORMAL_GLSL}
-
-void main() {
-  vec4 local = vec4(position, 1.0);
-  vec3 n = normal;
-  #ifdef USE_INSTANCING
-    local = instanceMatrix * local;
-    n = transformNormal(mat3(instanceMatrix), n);
-  #endif
-  vec4 world = modelMatrix * local;
-  vec3 worldNormal = normalize(transformNormal(mat3(modelMatrix), n));
-  float dist = length((viewMatrix * world).xyz);
-  // Thins with distance and is gone by the far fade distance.
-  float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
-  world.xyz += worldNormal * width;
-  vec4 mv = viewMatrix * world;
-  vViewDistance = dist;
-  gl_Position = projectionMatrix * mv;
-}
-`;
-
-const OUTLINE_FRAGMENT = /* glsl */ `
-${LOOK_UNIFORMS_GLSL}
-uniform vec3 uOutlineBase;
-uniform float uOutlineDarken;
-varying float vViewDistance;
-${AERIAL_GLSL}
-
-void main() {
-  // Computed here from the shared shadow tint, so a palette change reaches outlines too.
-  vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
-  gl_FragColor = vec4(aerial(color, vViewDistance), 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
-export interface OutlineOptions {
-  /** Width (m) up close; default OUTLINE_WIDTH_M. */
-  readonly width?: number;
-  /** A light of its own whose shadow tint colours the outline, as in {@link ToonOptions}. */
-  readonly lightColors?: LightColorUniforms;
-}
-
-/**
- * Material of an inverted-hull outline: back faces pushed out along the normals. `baseColor`
- * is sRGB `0xRRGGBB`; the shader darkens it (see {@link outlineColor}).
- */
-export function createOutlineMaterial(look: Look, baseColor: number, options: OutlineOptions = {}): ShaderMaterial {
-  return new ShaderMaterial({
-    name: 'toon-outline',
-    uniforms: {
-      ...look.uniforms,
-      ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
-      uOutlineBase: { value: new Color(baseColor) },
-      uOutlineDarken: { value: OUTLINE_DARKEN },
-      uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_M },
-      uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
-      uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
-    },
-    vertexShader: OUTLINE_VERTEX,
-    fragmentShader: OUTLINE_FRAGMENT,
-    side: BackSide,
-  });
-}
-
-/**
- * An inverted-hull outline for `source`, sharing its geometry (and, for an instanced mesh, its
- * instance matrices). Add it next to the source, with the same transform; for poles and
- * structures only, never terrain or far layers.
- */
-export function createOutline(source: Mesh, material: ShaderMaterial): Mesh {
-  const geometry: BufferGeometry = source.geometry;
-  if (source instanceof InstancedMesh) {
-    const outline = new InstancedMesh(geometry, material, source.count);
-    outline.instanceMatrix = source.instanceMatrix;
-    // Draw as many instances as the source, whenever its count changes (no allocation).
-    outline.onBeforeRender = () => {
-      outline.count = source.count;
-    };
-    return outline;
-  }
-  return new Mesh(geometry, material);
 }
