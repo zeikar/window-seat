@@ -2,6 +2,7 @@ import type { ChunkDescription } from '../world/generate';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 import { forestLayer } from './forests';
 import { villageLayer } from './villages';
+import { crossingRoads, crossingSignals } from './crossings';
 
 /*
  * The feature-layer registry: what each band's slots build beyond Phase 1's own content, and
@@ -43,11 +44,13 @@ import { villageLayer } from './villages';
 /** Near-band layer kinds, in draw order. Append one line per layer kind. */
 export const NEAR_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  crossingSignals,
 ];
 
 /** Middle-band layer kinds, in draw order. Append one line per layer kind. */
 export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   // yourLayerKind,
+  crossingRoads,
   villageLayer,
   forestLayer,
 ];

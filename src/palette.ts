@@ -222,6 +222,31 @@ export function uiCssVariables(): Record<string, string> {
   };
 }
 
+/**
+ * Level crossings: the black-and-yellow stripes of the signal post, the crossing sign and the
+ * barrier's arm, the lamps (a lit lamp shows its colour whatever the sun; no glow), the lamps'
+ * black backplates, and the road with its white edge lines.
+ */
+export const CROSSING = {
+  /** The yellow of the stripes and the barrier's machine. */
+  stripeYellow: 0xffcc12,
+  /** The black of the stripes, the lamps' backplates and their bracket. */
+  stripeBlack: 0x26232c,
+  /** A lit lamp: a clear signal red. */
+  lampLit: 0xff2a1f,
+  /** An unlit lamp: a dark red lens, toon-shaded. */
+  lampUnlit: 0x8e2027,
+  /**
+   * The light a lit lamp is shaded by, its own (white, so the lens shows its colour), and that
+   * light's ambient (none).
+   */
+  lampLight: 0xffffff,
+  lampShade: 0x000000,
+  /** The road's asphalt and its white edge lines. */
+  asphalt: 0x77727a,
+  roadLine: 0xf1eee4,
+} as const satisfies Record<string, number>;
+
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
 
 /**

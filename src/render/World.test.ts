@@ -36,7 +36,7 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
-import { GROUND_COVER_DRAW } from './layers';
+import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -161,8 +161,12 @@ describe('World', () => {
         expect(Math.abs(slot.group.position.x)).toBeLessThan(10_000);
       }
       let instances = 0;
+      // Geometry shared by many meshes (a layer's pooled assemblies) is checked once.
+      const seen = new Set<unknown>();
       world.object.traverse((o) => {
         if (!(o instanceof Mesh)) return;
+        if (!(o instanceof InstancedMesh) && seen.has(o.geometry)) return;
+        seen.add(o.geometry);
         const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
         for (const value of array) expect(Math.abs(value)).toBeLessThan(FAR_CHUNK_LENGTH + 3000);
         // Instance translations are chunk-local too: within a chunk, or a wire's reach past it.
@@ -445,6 +449,13 @@ describe('World', () => {
     // By default the band's own ground draws the paddies and dry fields.
     expect(GROUND_COVER_DRAW.paddy).toBe('paddy');
     expect(GROUND_COVER_DRAW.field).toBe('field');
+  });
+
+  it('builds one layer per registered kind in every slot', () => {
+    const world = makeWorld(3);
+    for (const slot of world.near.slots) expect(slot.layers).toHaveLength(NEAR_LAYERS.length);
+    for (const slot of world.middle.slots) expect(slot.layers).toHaveLength(MIDDLE_LAYERS.length);
+    for (const slot of world.far.slots) expect(slot.layers).toHaveLength(FAR_LAYERS.length);
   });
 
   it('builds no feature layers when no kind is registered', () => {

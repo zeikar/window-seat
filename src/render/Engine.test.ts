@@ -64,6 +64,45 @@ describe('Engine', () => {
     expect(ride.distance).toBeGreaterThan(held);
   });
 
+  it('exposes the ride state read-only, and advances the ride and the update without drawing, even frozen', () => {
+    const ride = new Ride({ stops: (after) => (after < 300 ? { start: 260, end: 340, stop: 300 } : null) });
+    const seen: number[] = [];
+    let renders = 0;
+    const engine = {
+      ride,
+      isFrozen: true,
+      update: (dt: number) => seen.push(dt),
+      renderer: { render: () => renders++ },
+    };
+    const rideState = Object.getOwnPropertyDescriptor(Engine.prototype, 'rideState');
+    expect(rideState?.set).toBeUndefined();
+    expect(rideState?.get?.call(engine)).toBe('RUNNING');
+    const advance = Engine.prototype.advance;
+    for (let i = 0; i < 400; i++) advance.call(engine, 0.1);
+    expect(rideState?.get?.call(engine)).toBe('STOPPED');
+    expect(ride.distance).toBe(300);
+    expect(seen).toHaveLength(400);
+    expect(renders).toBe(0);
+  });
+
+  it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {
+    const ride = new Ride({ distance: 100 });
+    const seen: number[] = [];
+    const engine = { ride, isPaused: false, update: (dt: number) => seen.push(dt) };
+    const advance = Engine.prototype.advance;
+    const pause = () => {
+      engine.isPaused = true;
+      ride.pause();
+    };
+    advance.call(engine, 0.1);
+    const moved = ride.distance;
+    expect(moved).toBeGreaterThan(100);
+    pause();
+    for (let i = 0; i < 5; i++) advance.call(engine, 0.1);
+    expect(ride.distance).toBe(moved);
+    expect(seen).toEqual([0.1, 0, 0, 0, 0, 0]);
+  });
+
   it('redraws without advancing time only while started and stopped', () => {
     const drawn: number[] = [];
     const engine = { started: false, rafId: 0, draw: (dt: number) => drawn.push(dt) };
