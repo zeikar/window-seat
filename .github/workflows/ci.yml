@@ -37,7 +37,7 @@ jobs:
       - run: npm run build
       - run: npm run check:base
 
-  # The Playwright e2e tests, split over three runners, each within 12 minutes. Each shard builds
+  # The Playwright e2e tests, split over four runners, each within 12 minutes. Each shard builds
   # the e2e build and serves it itself (playwright.config.ts, webServer), and uploads its blob
   # report and its test results (screenshots, and the actual and diff images of a screenshot
   # that did not match its baseline). CI never writes a baseline: a missing one fails.
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,7 +56,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/3
+      - run: npx playwright test --shard=${{ matrix.shard }}/4
       - name: Upload the blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

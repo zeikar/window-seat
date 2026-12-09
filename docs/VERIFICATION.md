@@ -108,7 +108,7 @@ The guard reads the table below, so keep to this format:
   3. Download it (`gh run download <run id> -n screenshot-baselines -D e2e/__screenshots__`),
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
-- **CI.** The e2e tests run in three shards (`--shard=i/3`), each within 12 minutes, one test at
+- **CI.** The e2e tests run in four shards (`--shard=i/4`), each within 12 minutes, one test at
   a time per shard, and no test takes over 60 s; the `report` job merges the shards' blob
   reports into one HTML report (the `playwright-report` artifact). The required check is still
   the `test` job, which passes only when the checks and every shard passed.
