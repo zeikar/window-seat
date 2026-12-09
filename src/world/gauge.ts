@@ -14,6 +14,7 @@ import {
 import { treeFootprints } from './forests';
 import { crossingFootprints } from './crossings';
 import type { ChunkDescription } from './generate';
+import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
 import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
@@ -157,6 +158,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   vendingFootprints,
   treeFootprints,
   crossingFootprints,
+  stationFootprints,
   tunnelWallFootprints,
   tunnelLampFootprints,
   tunnelPortalFootprints,

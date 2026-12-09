@@ -252,6 +252,65 @@ export function uiCssVariables(): Record<string, string> {
   };
 }
 
+// Stations (#27): the platform, its roof and pillars, the name boards, the railing and the
+// vending machine. Surface colours, lit by the palette like ALBEDO.
+
+/** Station structures: flat base colours of the toon material. */
+export const STATION = {
+  /** The platform's concrete. */
+  platform: 0xc9c1b2,
+  /** The roof: painted corrugated sheet, a faded rust red; its rafters and beam, and the pillars. */
+  roof: 0xa65a46,
+  rafter: 0xe6d8bc,
+  pillar: 0x8d8478,
+  /** The railing along the platform's back. */
+  railing: 0xe8e2d0,
+} as const satisfies Record<string, number>;
+
+/**
+ * A station's name board, painted with Canvas2D (render/stations.ts): a white panel, the name
+ * in a dark navy ink, a line-colour stripe along the bottom holding the neighbouring stations'
+ * names in white, and a thin frame round it all.
+ */
+export const STATION_BOARD = {
+  panel: 0xfdfcf6,
+  ink: 0x1f2747,
+  /** The reading and the romaji, a softer ink. */
+  subInk: 0x48506e,
+  /** The line colour, a country green, with the neighbours' names on it. */
+  stripe: 0x2f8a5a,
+  stripeInk: 0xffffff,
+  /** The frame round the panel, and the boards' steel frames and posts. */
+  frame: 0x34405e,
+} as const satisfies Record<string, number>;
+
+/**
+ * The vending machine's face (render/bake.ts, paintVendingFront): fictional, with no brand or
+ * writing. A cabinet front with a band of colour along the top, a lit-looking window of drink
+ * dummies in abstract colour blocks over rows of buttons, a dark coin panel and a dark take-out
+ * slot. It is unlit (night lighting is Phase 3).
+ */
+export const VENDING = {
+  /** The cabinet: its face's ground, and its sides and top. */
+  cabinet: 0xf2f4f6,
+  /** The band of colour across the top, and a thin stripe along the bottom. */
+  band: 0x3b7bd3,
+  /** Behind the drink dummies: a pale display case. */
+  display: 0xdfe9f2,
+  /** The drink dummies: cans and bottles as rounded colour blocks. */
+  drinks: [0xe65a4e, 0xf2973b, 0xf4cd47, 0x58b66f, 0x2ea39c, 0x3b7bd3, 0x7a66c6, 0xee86a9, 0xfaf3e3],
+  /** The buttons under each row of dummies. */
+  button: 0x9aa4b4,
+  /** The coin panel and the take-out slot. */
+  panel: 0x4a5266,
+  slot: 0x22273a,
+} as const;
+
+/** A palette colour (sRGB `0xRRGGBB`) as a CSS colour, for Canvas2D painting. */
+export function canvasColor(color: number): string {
+  return cssRgb(color);
+}
+
 /**
  * Level crossings: the black-and-yellow stripes of the signal post, the crossing sign and the
  * barrier's arm, the lamps (a lit lamp shows its colour whatever the sun; no glow), the lamps'

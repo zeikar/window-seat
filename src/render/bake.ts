@@ -11,7 +11,7 @@ import {
   UnsignedByteType,
 } from 'three';
 import { BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
-import { ALBEDO, FOREST, POSTER, VILLAGE } from '../palette';
+import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { createRandom, hash, type Random } from '../sim/random';
 
 // Startup texture painting. Everything here runs once, on the CPU, into small RGBA rasters
@@ -725,6 +725,78 @@ export function getBakedTextures(): BakedTextures {
 /** How many times the textures have been painted (at most once). */
 export function bakeCount(): number {
   return bakes;
+}
+
+// Stations (#27): the vending machine's face, painted once like the posters: fictional, with
+// no brand and no writing, only colour blocks (palette.ts, VENDING). Its cache is its own, so
+// the startup bake above is unchanged; the station layer asks for it once per world.
+
+/** The vending machine face's size (texels), about the cabinet's 0.9 × 1.85 m front. */
+export const VENDING_FRONT_WIDTH = 128;
+export const VENDING_FRONT_HEIGHT = 256;
+const VENDING_PAINT_SALT = 0x7e4d;
+
+/**
+ * The vending machine's face: a colour band along the top, a display window of drink dummies
+ * (three rows of rounded colour blocks over small buttons), a dark coin panel at the right and
+ * a dark take-out slot near the bottom. Pure: the same seed paints the same bytes.
+ */
+export function paintVendingFront(seed: number): Raster {
+  const w = VENDING_FRONT_WIDTH;
+  const h = VENDING_FRONT_HEIGHT;
+  const r = createRaster(w, h);
+  const p = new CellPainter(r, 0, 0, w, h);
+  const rng = createRandom(hash(seed, 0, VENDING_PAINT_SALT));
+  const cabinet = bytesOf(VENDING.cabinet);
+  const band = bytesOf(VENDING.band);
+  const drinks = VENDING.drinks.map(bytesOf);
+  p.rect(0, 0, w, h, cabinet);
+  // The band of colour across the top, and a thin stripe along the bottom.
+  p.rect(0, 0, w, h * 0.08, band);
+  p.rect(0, h * 0.95, w, h * 0.05, band);
+  // The display window: three shelves of dummies, each over a row of buttons.
+  const left = w * 0.07;
+  const right = w * 0.93;
+  const top = h * 0.11;
+  const bottom = h * 0.56;
+  p.rect(left - 2, top - 2, right - left + 4, bottom - top + 4, bytesOf(VENDING.panel), 3);
+  p.rect(left, top, right - left, bottom - top, bytesOf(VENDING.display), 2);
+  const rows = 3;
+  const columns = 5;
+  const shelf = (bottom - top) / rows;
+  const slot = (right - left) / columns;
+  for (let row = 0; row < rows; row++) {
+    for (let c = 0; c < columns; c++) {
+      const color = pick(rng, drinks);
+      const cx = left + slot * (c + 0.5);
+      const base = top + shelf * (row + 1) - shelf * 0.24;
+      // A can (short, round-shouldered) or a bottle (tall, with a cap).
+      const bottle = rng.next() < 0.4;
+      const dw = slot * (bottle ? 0.5 : 0.62);
+      const dh = shelf * (bottle ? 0.66 : 0.5);
+      p.rect(cx - dw / 2, base - dh, dw, dh, color, dw * 0.3);
+      if (bottle) p.rect(cx - dw * 0.22, base - dh - shelf * 0.08, dw * 0.44, shelf * 0.1, color, 1);
+      else p.rect(cx - dw / 2, base - dh * 0.6, dw, dh * 0.22, bytesOf(VENDING.drinks[8]), 1);
+      // The button under it.
+      p.rect(cx - slot * 0.22, base + shelf * 0.07, slot * 0.44, shelf * 0.1, bytesOf(VENDING.button), 1.5);
+    }
+  }
+  // The coin panel, right of the middle, and a small block of colour beside it.
+  p.rect(w * 0.62, h * 0.6, w * 0.3, h * 0.17, bytesOf(VENDING.panel), 3);
+  p.rect(w * 0.7, h * 0.63, w * 0.06, h * 0.05, bytesOf(VENDING.button), 1);
+  p.rect(w * 0.66, h * 0.71, w * 0.22, h * 0.03, bytesOf(VENDING.slot), 1);
+  p.rect(w * 0.08, h * 0.62, w * 0.44, h * 0.08, band, 3);
+  // The take-out slot.
+  p.rect(w * 0.12, h * 0.81, w * 0.76, h * 0.1, bytesOf(VENDING.slot), 4);
+  return r;
+}
+
+let stationTextures: { readonly vendingFront: DataTexture } | null = null;
+
+/** The stations' baked textures: painted on the first call, the same textures after. */
+export function getStationTextures(): { readonly vendingFront: DataTexture } {
+  if (!stationTextures) stationTextures = { vendingFront: toTexture(paintVendingFront(BAKE_SEED + 27), 'atlas') };
+  return stationTextures;
 }
 
 // Villages and forests: the kawara atlas (render/villages.ts, render/forests.ts)

@@ -30,6 +30,7 @@ import { crossingLayouts, type CrossingLayout } from './crossings';
 import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
 import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
@@ -169,6 +170,8 @@ export interface ChunkDescription {
     embankment: EmbankmentSample[];
     /** Level crossings whose road overlaps the chunk (world/crossings.ts). */
     crossings: CrossingLayout[];
+    /** Station platforms and what stands on them (world/stations.ts). */
+    stations: StationProp[];
     /** Tunnels (world/tunnel.ts): the lining's part in the chunk, the lamps and portals the chunk owns. */
     tunnelWalls: TunnelWall[];
     tunnelLamps: TunnelLamp[];
@@ -453,6 +456,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length),
       crossings: crossingLayouts(features, length),
+      stations: stationProps(s, features, length),
       ...generateTunnelNear(s, start, length),
     },
     middle: {
