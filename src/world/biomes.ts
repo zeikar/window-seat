@@ -150,12 +150,18 @@ export function segmentStretches(seed: number, k: number): readonly BiomeStretch
   return stretchesOf(seed, assertSegment(k));
 }
 
+/** Index of the stretch holding `distance` among a segment's stretches. */
+function stretchIndex(stretches: readonly BiomeStretch[], distance: number): number {
+  let index = 0;
+  while (index < stretches.length - 1 && (stretches[index]?.end ?? Infinity) <= distance) index++;
+  return index;
+}
+
 /** The stretch holding a world distance, with its segment and its index in the segment. */
 export function stretchAt(seed: number, distance: number): { segment: number; index: number; stretch: BiomeStretch } {
   const segment = segmentIndexAt(seed, distance);
   const stretches = segmentStretches(seed, segment);
-  let index = 0;
-  while (index < stretches.length - 1 && (stretches[index]?.end ?? Infinity) <= distance) index++;
+  const index = stretchIndex(stretches, distance);
   return { segment, index, stretch: stretches[index] as BiomeStretch };
 }
 
@@ -182,8 +188,10 @@ function smoothstep(f: number): number {
  */
 export function biomeWeights(seed: number, distance: number, out: BiomeWeights = emptyWeights()): BiomeWeights {
   for (const b of BIOMES) out[b] = 0;
-  const { segment, index, stretch } = stretchAt(seed, distance);
+  const segment = segmentIndexAt(seed, distance);
   const stretches = segmentStretches(seed, segment);
+  const index = stretchIndex(stretches, distance);
+  const stretch = stretches[index] as BiomeStretch;
   const half = BIOME_TRANSITION_M / 2;
   let from: Biome = stretch.biome;
   let to: Biome = stretch.biome;
