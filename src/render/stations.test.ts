@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Mesh, PerspectiveCamera, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
+import { Group, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_ACROSS_AISLE,
@@ -17,6 +17,7 @@ import {
   STATION_BOARD_TEXTURES,
   STATION_BOARD_WIDTH_M,
   STATION_ROOF_THICKNESS_M,
+  STATION_SEAM_OVERLAP_M,
   STATION_SPACING_MIN_M,
   VENDING_HEIGHT_M,
   VENDING_LATERAL_M,
@@ -34,7 +35,10 @@ import { poolSize } from './ChunkStreamer';
 import { STATION_FONT_FAMILY } from './fonts';
 import { NEAR_LAYERS } from './layers';
 import {
+  BENCH_PIECE_COUNT,
+  END_CAP_M,
   boardFont,
+  MAX_RAFTERS,
   createStationLayerKind,
   paintStationBoard,
   STATIONS_LAYER,
@@ -208,7 +212,8 @@ describe('the stations layer', () => {
     const count = (name: string): number => {
       let n = 0;
       layer.object.traverse((o) => {
-        if (o instanceof InstancedMesh && o.name.startsWith(name) && o.visible) n += o.count;
+        const named = name.endsWith('-') ? o.name.startsWith(name) : o.name === name;
+        if (o instanceof InstancedMesh && named && o.visible) n += o.count;
       });
       return n;
     };
@@ -221,14 +226,85 @@ describe('the stations layer', () => {
     expect(count('name-board-frames')).toBe(of('board'));
     expect(count('name-boards-')).toBe(of('board'));
     expect(count('name-board-posts')).toBe(2 * of('board'));
-    expect(count('station-bench')).toBe(of('bench'));
+    expect(count('station-bench')).toBe(BENCH_PIECE_COUNT * of('bench'));
     expect(count('vending-machine')).toBe(of('vending'));
     expect(count('vending-front')).toBe(of('vending'));
     expect(count('railing-rails')).toBe(2 * of('railing'));
     expect(count('railing-posts')).toBeGreaterThan(10);
+    // A capped end for each end of a cut piece that is not at a chunk edge.
+    const ends = (kind: string) =>
+      props.filter((p) => p.kind === kind).reduce((e, p) => e + (p.x0 > 0 ? 1 : 0) + (p.x1 < chunk.length ? 1 : 0), 0);
+    expect(count('platform-ends')).toBe(ends('platform'));
+    expect(count('station-roof-ends')).toBe(ends('roof'));
+    expect(count('station-beam-ends')).toBe(ends('roof'));
+    expect(count('railing-rail-ends')).toBe(2 * ends('railing'));
+
+    // Only the textured faces are drawn out of view; every outline shows with its source.
+    layer.object.traverse((o) => {
+      if (!(o instanceof InstancedMesh)) return;
+      expect(o.frustumCulled, o.name).toBe(!/^(name-boards-|vending-front)/.test(o.name));
+    });
+    const meshes = layer.object.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
+    for (const hull of meshes.filter((o) => o.name === '')) {
+      const source = meshes.find((o) => o !== hull && o.instanceMatrix === hull.instanceMatrix) as InstancedMesh;
+      expect(hull.visible).toBe(source.visible);
+      expect(hull.count).toBe(source.count);
+    }
 
     layer.build(chunkAt(a.start - 1000));
     expect(layer.object.visible).toBe(false);
+    for (const o of meshes) expect(o.visible).toBe(false);
+    layer.dispose();
+    factory.dispose();
+  });
+
+  it('draws every rafter of a roof once, runs pieces cut by a chunk edge on under the next, and caps real ends', () => {
+    const { factory } = setupKind();
+    const layer = factory.create();
+    const pool = (name: string) => layer.object.children.find((o) => o.name === name) as InstancedMesh;
+    const m = new Matrix4();
+    const position = new Vector3();
+    const size = new Vector3();
+    let checked = 0;
+    // The cut pieces' bodies have no end faces (four sides of six faces, six indices each).
+    for (const name of ['platform', 'station-roof', 'station-beam', 'railing-rails']) {
+      expect(pool(name).geometry.getIndex()?.count, name).toBe(24);
+      expect(pool(`${name === 'railing-rails' ? 'railing-rail' : name}-ends`).geometry.getIndex()?.count, name).toBe(36);
+    }
+    const span = (mesh: InstancedMesh, i: number): [number, number] => {
+      mesh.getMatrixAt(i, m);
+      m.decompose(position, new Quaternion(), size);
+      return [position.x - size.x / 2, position.x + size.x / 2];
+    };
+    for (const f of stations(6)) {
+      let rafters = 0;
+      for (let i = Math.floor(f.start / CHUNK_LENGTH); i * CHUNK_LENGTH < f.end; i++) {
+        const chunk = generateChunk(SEED, i);
+        layer.build(chunk);
+        rafters += pool('station-rafters').count;
+        const platform = chunk.near.stations.find((p) => p.kind === 'platform');
+        if (!platform) continue;
+        const [x0, x1] = span(pool('platform'), 0);
+        // Cut by the chunk's start or end: past the edge by the overlap. A real end is capped:
+        // the body stops short by the cap, which closes the platform at its end.
+        const cut0 = platform.x0 <= 0;
+        const cut1 = platform.x1 >= chunk.length;
+        expect(x0).toBeCloseTo(cut0 ? -STATION_SEAM_OVERLAP_M : platform.x0 + END_CAP_M, 3);
+        expect(x1).toBeCloseTo(cut1 ? chunk.length + STATION_SEAM_OVERLAP_M : platform.x1 - END_CAP_M, 3);
+        const caps = Array.from({ length: pool('platform-ends').count }, (_, i) => span(pool('platform-ends'), i));
+        const expected: [number, number][] = [];
+        if (!cut0) expected.push([platform.x0, platform.x0 + END_CAP_M]);
+        if (!cut1) expected.push([platform.x1 - END_CAP_M, platform.x1]);
+        expect(caps).toHaveLength(expected.length);
+        caps.forEach(([c0, c1], i) => {
+          expect(c0).toBeCloseTo(expected[i]![0], 3);
+          expect(c1).toBeCloseTo(expected[i]![1], 3);
+        });
+        checked++;
+      }
+      expect(rafters, `station ${f.id}`).toBe(MAX_RAFTERS);
+    }
+    expect(checked).toBeGreaterThan(6);
     layer.dispose();
     factory.dispose();
   });

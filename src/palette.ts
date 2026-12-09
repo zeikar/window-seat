@@ -233,12 +233,8 @@ export const STATION = {
   roof: 0xa65a46,
   rafter: 0xe6d8bc,
   pillar: 0x8d8478,
-  /** The name boards' steel frame and posts. */
-  boardFrame: 0x34405e,
   /** The railing along the platform's back. */
   railing: 0xe8e2d0,
-  /** The vending machine's cabinet (its front is the baked VENDING face). */
-  vending: 0xf2f4f6,
 } as const satisfies Record<string, number>;
 
 /**
@@ -254,6 +250,7 @@ export const STATION_BOARD = {
   /** The line colour, a country green, with the neighbours' names on it. */
   stripe: 0x2f8a5a,
   stripeInk: 0xffffff,
+  /** The frame round the panel, and the boards' steel frames and posts. */
   frame: 0x34405e,
 } as const satisfies Record<string, number>;
 
@@ -264,6 +261,7 @@ export const STATION_BOARD = {
  * slot. It is unlit (night lighting is Phase 3).
  */
 export const VENDING = {
+  /** The cabinet: its face's ground, and its sides and top. */
   cabinet: 0xf2f4f6,
   /** The band of colour across the top, and a thin stripe along the bottom. */
   band: 0x3b7bd3,

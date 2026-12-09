@@ -1,18 +1,15 @@
 import {
   BoxGeometry,
   type BufferGeometry,
-  CylinderGeometry,
   Group,
   InstancedMesh,
   Matrix4,
-  PlaneGeometry,
   Quaternion,
   type ShaderMaterial,
   SRGBColorSpace,
   Texture,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   CHUNK_LENGTH,
   PLATFORM_BACK_LATERAL_M,
@@ -43,12 +40,14 @@ import {
   STATION_PILLARS,
   STATION_RAFTER_DEPTH_M,
   STATION_RAFTER_WIDTH_M,
+  STATION_SEAM_OVERLAP_M,
   VENDING_HEIGHT_M,
   VENDING_WIDTH_M,
 } from '../config';
 import { canvasColor, NEUTRAL_ALBEDO, STATION, STATION_BOARD, VENDING } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import type { StationName } from '../world/stationNames';
+import { ownsPoint } from '../world/line';
 import { MAX_STATION_PROPS, pillarOffsets, roofTopAt, type StationBoardProp, type StationProp } from '../world/stations';
 import { getStationTextures } from './bake';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
@@ -235,10 +234,10 @@ export const MAX_RAILING_POSTS = Math.floor(CHUNK_LENGTH / STATION_RAILING_POST_
 
 /** Everything a stations layer kind shares across its slots, made once per world. */
 interface StationKit {
+  /** A unit box, centred: every station part is an instance of it or of its open-ended copy. */
   readonly box: BufferGeometry;
-  readonly cylinder: BufferGeometry;
-  readonly plane: BufferGeometry;
-  readonly bench: BufferGeometry;
+  /** The same box without its ends (the ±x faces): the bodies of pieces a chunk edge may cut. */
+  readonly openBox: BufferGeometry;
   readonly platform: ShaderMaterial;
   readonly platformOutline: ShaderMaterial;
   readonly roof: ShaderMaterial;
@@ -258,41 +257,50 @@ interface StationKit {
   readonly woodOutline: ShaderMaterial;
 }
 
+/** One box of the bench: size (w, h, d) and centre (x, y, z), from the middle of its front at its foot. */
+type BenchPiece = readonly [number, number, number, number, number, number];
+
 /** The bench: a slatted wooden seat and back on two side frames, its front at z = 0, x centred. */
-function benchGeometry(): BufferGeometry {
+const BENCH_PIECES: readonly BenchPiece[] = (() => {
   const L = STATION_BENCH_LENGTH_M;
   const D = STATION_BENCH_DEPTH_M;
-  const parts: BufferGeometry[] = [];
-  const add = (w: number, h: number, d: number, x: number, y: number, z: number): void => {
-    const g = new BoxGeometry(w, h, d);
-    g.translate(x, y, z);
-    parts.push(g);
-  };
+  const pieces: BenchPiece[] = [];
   // Seat slats, front to back.
-  for (let i = 0; i < 3; i++) add(L, 0.045, D * 0.27, 0, STATION_BENCH_SEAT_M, -D * (0.15 + i * 0.3));
+  for (let i = 0; i < 3; i++) pieces.push([L, 0.045, D * 0.27, 0, STATION_BENCH_SEAT_M, -D * (0.15 + i * 0.3)]);
   // Back slats, at the back.
-  for (let i = 0; i < 2; i++) add(L, 0.11, 0.035, 0, STATION_BENCH_SEAT_M + 0.18 + i * 0.16, -D + 0.02);
-  // Side frames: legs and the back's uprights.
+  for (let i = 0; i < 2; i++) pieces.push([L, 0.11, 0.035, 0, STATION_BENCH_SEAT_M + 0.18 + i * 0.16, -D + 0.02]);
+  // Side frames: legs, the back's uprights, and the rail under the seat.
   for (const side of [-1, 1]) {
     const x = side * (L / 2 - 0.12);
-    add(0.06, STATION_BENCH_SEAT_M, 0.06, x, STATION_BENCH_SEAT_M / 2, -0.08);
-    add(0.06, STATION_BENCH_HEIGHT_M, 0.06, x, STATION_BENCH_HEIGHT_M / 2, -D + 0.02);
-    add(0.06, 0.05, D, x, STATION_BENCH_SEAT_M - 0.05, -D / 2);
+    pieces.push([0.06, STATION_BENCH_SEAT_M, 0.06, x, STATION_BENCH_SEAT_M / 2, -0.08]);
+    pieces.push([0.06, STATION_BENCH_HEIGHT_M, 0.06, x, STATION_BENCH_HEIGHT_M / 2, -D + 0.02]);
+    pieces.push([0.06, 0.05, D, x, STATION_BENCH_SEAT_M - 0.05, -D / 2]);
   }
-  const merged = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  return merged;
+  return pieces;
+})();
+
+/** Boxes in one bench. */
+export const BENCH_PIECE_COUNT = BENCH_PIECES.length;
+
+/** How far a textured face (a board's, the vending machine's) stands in front of its box, and its thickness (m). */
+const FACE_GAP_M = 0.004;
+const FACE_THICKNESS_M = 0.002;
+
+/** A unit box without its ends: BoxGeometry's first two faces, six indices each, are +x and −x. */
+function openBox(): BufferGeometry {
+  const box = new BoxGeometry(1, 1, 1);
+  box.setIndex(Array.from(box.getIndex()!.array).slice(12));
+  box.clearGroups();
+  return box;
 }
 
+/** How thick the closed cap on a cut piece's real end is (m). */
+export const END_CAP_M = 0.01;
+
 function createKit({ look, kit }: LayerContext): StationKit {
-  const box = new BoxGeometry(1, 1, 1);
-  const cylinder = new CylinderGeometry(1, 1, 1, 10, 1);
-  cylinder.translate(0, 0.5, 0);
   return {
-    box,
-    cylinder,
-    plane: new PlaneGeometry(1, 1),
-    bench: benchGeometry(),
+    box: new BoxGeometry(1, 1, 1),
+    openBox: openBox(),
     platform: createToonMaterial(look, { color: STATION.platform }),
     platformOutline: createOutlineMaterial(look, STATION.platform),
     roof: createToonMaterial(look, { color: STATION.roof }),
@@ -301,11 +309,11 @@ function createKit({ look, kit }: LayerContext): StationKit {
     rafterOutline: createOutlineMaterial(look, STATION.rafter),
     pillar: createToonMaterial(look, { color: STATION.pillar }),
     pillarOutline: createOutlineMaterial(look, STATION.pillar),
-    frame: createToonMaterial(look, { color: STATION.boardFrame }),
-    frameOutline: createOutlineMaterial(look, STATION.boardFrame),
+    frame: createToonMaterial(look, { color: STATION_BOARD.frame }),
+    frameOutline: createOutlineMaterial(look, STATION_BOARD.frame),
     railing: createToonMaterial(look, { color: STATION.railing }),
     railingOutline: createOutlineMaterial(look, STATION.railing),
-    vending: createToonMaterial(look, { color: STATION.vending }),
+    vending: createToonMaterial(look, { color: VENDING.cabinet }),
     vendingOutline: createOutlineMaterial(look, VENDING.band),
     vendingFront: createToonMaterial(look, { color: NEUTRAL_ALBEDO, map: getStationTextures().vendingFront }),
     // The bench is wood, like the fence: the band's own wood material, shared.
@@ -314,7 +322,14 @@ function createKit({ look, kit }: LayerContext): StationKit {
   };
 }
 
-/** An instanced pool of `count`, optionally outlined, named and added to `group`. */
+/** Outline hulls by their source pool. */
+const hulls = new WeakMap<InstancedMesh, InstancedMesh>();
+
+/**
+ * An instanced pool of `count`, optionally outlined, named and added to `group`. `culled`
+ * false draws it whenever its slot holds a station, in view or not: only the textured faces,
+ * so their textures upload at the first station, never later.
+ */
 function pool(
   group: Group,
   name: string,
@@ -322,29 +337,53 @@ function pool(
   material: ShaderMaterial,
   count: number,
   outline?: ShaderMaterial,
+  culled = true,
 ): InstancedMesh {
   const mesh = new InstancedMesh(geometry, material, count);
   mesh.name = name;
   mesh.count = 0;
   mesh.visible = false;
-  // Drawn whenever its slot holds a station, in view or not (a few draw calls), so every
-  // resource of the layer is uploaded at the first station, never later.
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = culled;
   group.add(mesh);
   if (outline) {
-    const hull = createOutline(mesh, outline);
-    hull.frustumCulled = false;
+    const hull = createOutline(mesh, outline) as InstancedMesh;
+    hull.count = 0;
+    hull.visible = false;
+    hull.frustumCulled = culled;
+    hulls.set(mesh, hull);
     group.add(hull);
   }
   return mesh;
 }
 
-/** Refresh an instanced pool after `count` instances were written. */
+/** Refresh an instanced pool (and its outline) after `count` instances were written. */
 function finish(mesh: InstancedMesh, count: number): void {
   mesh.count = count;
   mesh.visible = count > 0;
   mesh.instanceMatrix.needsUpdate = true;
-  if (count > 0) mesh.computeBoundingSphere();
+  // Bounds matter only to a pool that is culled.
+  if (count > 0 && mesh.frustumCulled) mesh.computeBoundingSphere();
+  const hull = hulls.get(mesh);
+  if (hull) {
+    hull.count = count;
+    hull.visible = count > 0;
+    if (count > 0 && hull.frustumCulled) hull.computeBoundingSphere();
+  }
+}
+
+/**
+ * Lay a piece from x0 to x1 that a chunk edge may cut (the platform, the roof and its beam, the
+ * railing's rails) with `place(body, a, b)`. Its body is open-ended (kit.openBox) and runs on a
+ * little past a cut end, under the next chunk's piece: the two bodies' faces overlap flush in one
+ * colour, with no end face or end-face outline between them, so no seam shows. Each real end is
+ * closed by a thin capping box (outlined like the piece), inside the piece's extent.
+ */
+function cutPiece(x0: number, x1: number, length: number, place: (body: boolean, a: number, b: number) => void): void {
+  const cut0 = x0 <= 0;
+  const cut1 = x1 >= length;
+  place(true, cut0 ? x0 - STATION_SEAM_OVERLAP_M : x0 + END_CAP_M, cut1 ? x1 + STATION_SEAM_OVERLAP_M : x1 - END_CAP_M);
+  if (!cut0) place(false, x0, x0 + END_CAP_M);
+  if (!cut1) place(false, x1 - END_CAP_M, x1);
 }
 
 /** Write a box instance: centre (x, height, −lateral), size, optional tilt about the line. */
@@ -358,9 +397,12 @@ function setBox(mesh: InstancedMesh, i: number, x0: number, x1: number, l0: numb
 class StationLayer implements FeatureLayer<ChunkDescription> {
   readonly object = new Group();
   private readonly platforms: InstancedMesh;
+  private readonly platformEnds: InstancedMesh;
   private readonly roofs: InstancedMesh;
+  private readonly roofEnds: InstancedMesh;
   private readonly rafters: InstancedMesh;
   private readonly beams: InstancedMesh;
+  private readonly beamEnds: InstancedMesh;
   private readonly pillars: InstancedMesh;
   private readonly frames: InstancedMesh;
   /** The board faces, one pool per pooled board texture (so no slot ever swaps a material). */
@@ -373,6 +415,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   private readonly fronts: InstancedMesh;
   private readonly railPosts: InstancedMesh;
   private readonly rails: InstancedMesh;
+  private readonly railEnds: InstancedMesh;
   private readonly boards: BoardTextures;
 
   constructor(kit: StationKit, boards: BoardTextures) {
@@ -380,19 +423,24 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     this.boards = boards;
     const M = MAX_STATION_PROPS;
     const g = this.object;
-    this.platforms = pool(g, 'platform', kit.box, kit.platform, M.platform, kit.platformOutline);
-    this.roofs = pool(g, 'station-roof', kit.box, kit.roof, M.roof, kit.roofOutline);
+    this.platforms = pool(g, 'platform', kit.openBox, kit.platform, M.platform, kit.platformOutline);
+    this.platformEnds = pool(g, 'platform-ends', kit.box, kit.platform, 2 * M.platform, kit.platformOutline);
+    this.roofs = pool(g, 'station-roof', kit.openBox, kit.roof, M.roof, kit.roofOutline);
+    this.roofEnds = pool(g, 'station-roof-ends', kit.box, kit.roof, 2 * M.roof, kit.roofOutline);
     this.rafters = pool(g, 'station-rafters', kit.box, kit.rafter, MAX_RAFTERS, kit.rafterOutline);
-    this.beams = pool(g, 'station-beam', kit.box, kit.rafter, M.roof, kit.rafterOutline);
-    this.pillars = pool(g, 'station-pillars', kit.cylinder, kit.pillar, M.pillar, kit.pillarOutline);
+    this.beams = pool(g, 'station-beam', kit.openBox, kit.rafter, M.roof, kit.rafterOutline);
+    this.beamEnds = pool(g, 'station-beam-ends', kit.box, kit.rafter, 2 * M.roof, kit.rafterOutline);
+    this.pillars = pool(g, 'station-pillars', kit.box, kit.pillar, M.pillar, kit.pillarOutline);
     this.frames = pool(g, 'name-board-frames', kit.box, kit.frame, M.board, kit.frameOutline);
-    this.faces = boards.entries.map((_, i) => pool(g, `name-boards-${i}`, kit.plane, boards.material(i), M.board));
-    this.posts = pool(g, 'name-board-posts', kit.cylinder, kit.frame, M.board * 2, kit.frameOutline);
-    this.benches = pool(g, 'station-bench', kit.bench, kit.wood, M.bench, kit.woodOutline);
+    this.faces = boards.entries.map((_, i) => pool(g, `name-boards-${i}`, kit.box, boards.material(i), M.board, undefined, false));
+    this.posts = pool(g, 'name-board-posts', kit.box, kit.frame, M.board * 2, kit.frameOutline);
+    this.benches = pool(g, 'station-bench', kit.box, kit.wood, M.bench * BENCH_PIECES.length, kit.woodOutline);
     this.cabinets = pool(g, 'vending-machine', kit.box, kit.vending, M.vending, kit.vendingOutline);
-    this.fronts = pool(g, 'vending-front', kit.plane, kit.vendingFront, M.vending);
+    this.fronts = pool(g, 'vending-front', kit.box, kit.vendingFront, M.vending, undefined, false);
     this.railPosts = pool(g, 'railing-posts', kit.box, kit.railing, MAX_RAILING_POSTS, kit.railingOutline);
-    this.rails = pool(g, 'railing-rails', kit.box, kit.railing, STATION_RAILING_RAIL_HEIGHTS.length, kit.railingOutline);
+    const rails = STATION_RAILING_RAIL_HEIGHTS.length;
+    this.rails = pool(g, 'railing-rails', kit.openBox, kit.railing, rails, kit.railingOutline);
+    this.railEnds = pool(g, 'railing-rail-ends', kit.box, kit.railing, 2 * rails, kit.railingOutline);
   }
 
   build(chunk: ChunkDescription): void {
@@ -401,20 +449,22 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     let shown: StationBoardProp | null = null;
     for (const p of props) if (p.kind === 'board') shown ??= p;
     this.face = shown ? this.boards.show(chunk.seed, shown) : 0;
-    const n = { platform: 0, roof: 0, rafter: 0, pillar: 0, board: 0, post: 0, bench: 0, vending: 0, railPost: 0, rail: 0 };
+    const n = { platform: 0, platformEnd: 0, roof: 0, roofEnd: 0, beamEnd: 0, rafter: 0, pillar: 0, board: 0, post: 0, bench: 0, benchPiece: 0, vending: 0, railPost: 0, rail: 0, railEnd: 0 };
     for (const p of props) {
       switch (p.kind) {
         case 'platform':
-          if (n.platform < MAX_STATION_PROPS.platform) setBox(this.platforms, n.platform++, p.x0, p.x1, p.lateral0, p.lateral1, p.bottom, p.top);
+          if (n.platform < MAX_STATION_PROPS.platform) {
+            cutPiece(p.x0, p.x1, chunk.length, (body, a, b) =>
+              setBox(body ? this.platforms : this.platformEnds, body ? n.platform : n.platformEnd++, a, b, p.lateral0, p.lateral1, p.bottom, p.top),
+            );
+            n.platform++;
+          }
           break;
         case 'roof':
-          if (n.roof < MAX_STATION_PROPS.roof) this.setRoof(p, n);
+          if (n.roof < MAX_STATION_PROPS.roof) this.setRoof(p, chunk.length, n);
           break;
         case 'pillar':
-          if (n.pillar >= MAX_STATION_PROPS.pillar) break;
-          position.set((p.x0 + p.x1) / 2, p.bottom, -(p.lateral0 + p.lateral1) / 2);
-          scale.set((p.x1 - p.x0) / 2, p.top - p.bottom, (p.lateral1 - p.lateral0) / 2);
-          this.pillars.setMatrixAt(n.pillar++, scratch.compose(position, noRotation, scale));
+          if (n.pillar < MAX_STATION_PROPS.pillar) setBox(this.pillars, n.pillar++, p.x0, p.x1, p.lateral0, p.lateral1, p.bottom, p.top);
           break;
         case 'board':
           if (n.board >= MAX_STATION_PROPS.board) break;
@@ -423,53 +473,64 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
           break;
         case 'bench':
           if (n.bench >= MAX_STATION_PROPS.bench) break;
-          scratch.makeTranslation((p.x0 + p.x1) / 2, p.bottom, -p.lateral0);
-          this.benches.setMatrixAt(n.bench++, scratch);
+          n.bench++;
+          for (const [w, h, d, x, y, z] of BENCH_PIECES) {
+            position.set((p.x0 + p.x1) / 2 + x, p.bottom + y, -p.lateral0 + z);
+            scale.set(w, h, d);
+            this.benches.setMatrixAt(n.benchPiece++, scratch.compose(position, noRotation, scale));
+          }
           break;
         case 'vending':
           if (n.vending >= MAX_STATION_PROPS.vending) break;
           setBox(this.cabinets, n.vending, p.x0, p.x1, p.lateral0, p.lateral1, p.bottom, p.top);
           // The face, a hair in front of the cabinet, inset from its edges.
-          position.set((p.x0 + p.x1) / 2, p.bottom + VENDING_HEIGHT_M * 0.5, -p.lateral0 + 0.004);
-          scale.set(VENDING_WIDTH_M * 0.94, VENDING_HEIGHT_M * 0.97, 1);
+          position.set((p.x0 + p.x1) / 2, p.bottom + VENDING_HEIGHT_M * 0.5, -(p.lateral0 - FACE_GAP_M));
+          scale.set(VENDING_WIDTH_M * 0.94, VENDING_HEIGHT_M * 0.97, FACE_THICKNESS_M);
           this.fronts.setMatrixAt(n.vending++, scratch.compose(position, noRotation, scale));
           break;
         case 'railing':
-          this.setRailing(chunk.start, p, n);
+          this.setRailing(chunk.start, chunk.length, p, n);
           break;
       }
     }
     finish(this.platforms, n.platform);
+    finish(this.platformEnds, n.platformEnd);
     finish(this.roofs, n.roof);
+    finish(this.roofEnds, n.roofEnd);
     finish(this.beams, n.roof);
+    finish(this.beamEnds, n.beamEnd);
     finish(this.rafters, n.rafter);
     finish(this.pillars, n.pillar);
     finish(this.frames, n.board);
     for (let i = 0; i < this.faces.length; i++) finish(this.faces[i] as InstancedMesh, i === this.face ? n.board : 0);
     finish(this.posts, n.post);
-    finish(this.benches, n.bench);
+    finish(this.benches, n.benchPiece);
     finish(this.cabinets, n.vending);
     finish(this.fronts, n.vending);
     finish(this.railPosts, n.railPost);
     finish(this.rails, n.rail);
+    finish(this.railEnds, n.railEnd);
     this.object.visible = props.length > 0;
   }
 
   /** The roof slab, falling towards the back; the rafters under it; the beam over the pillars. */
-  private setRoof(p: StationProp, n: { roof: number; rafter: number }): void {
+  private setRoof(p: StationProp, length: number, n: { roof: number; roofEnd: number; beamEnd: number; rafter: number }): void {
     const depth = Math.hypot(p.lateral1 - p.lateral0, STATION_ROOF_FRONT_HEIGHT_M - STATION_ROOF_BACK_HEIGHT_M);
     const midLateral = (p.lateral0 + p.lateral1) / 2;
     const midTop = roofTopAt(midLateral);
     rotation.setFromAxisAngle(xAxis, ROOF_TILT);
-    position.set((p.x0 + p.x1) / 2, midTop - STATION_ROOF_THICKNESS_M / 2, -midLateral);
-    scale.set(p.x1 - p.x0, STATION_ROOF_THICKNESS_M, depth);
-    this.roofs.setMatrixAt(n.roof, scratch.compose(position, rotation, scale));
-    // Rafters across, every half pillar spacing from the first pillar to the last.
+    cutPiece(p.x0, p.x1, length, (body, a, b) => {
+      position.set((a + b) / 2, midTop - STATION_ROOF_THICKNESS_M / 2, -midLateral);
+      scale.set(b - a, STATION_ROOF_THICKNESS_M, depth);
+      (body ? this.roofs : this.roofEnds).setMatrixAt(body ? n.roof : n.roofEnd++, scratch.compose(position, rotation, scale));
+    });
+    // Rafters across, every half pillar spacing from the first pillar to the last, each drawn by
+    // the chunk that owns its middle (inside the roof, so that chunk has a piece of it).
     const first = p.stopX + (pillarOffsets()[0] ?? 0);
     const step = STATION_PILLAR_SPACING_M / 2;
     for (let k = 0; k < MAX_RAFTERS; k++) {
       const x = first + k * step;
-      if (x - STATION_RAFTER_WIDTH_M / 2 < p.x0 || x + STATION_RAFTER_WIDTH_M / 2 > p.x1) continue;
+      if (!ownsPoint({ length }, x)) continue;
       position.set(x, midTop - STATION_ROOF_THICKNESS_M - STATION_RAFTER_DEPTH_M / 2, -midLateral);
       scale.set(STATION_RAFTER_WIDTH_M, STATION_RAFTER_DEPTH_M, depth);
       this.rafters.setMatrixAt(n.rafter++, scratch.compose(position, rotation, scale));
@@ -477,7 +538,18 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     // The beam along the line, on the pillars, under the rafters.
     const beamTop = roofTopAt(STATION_PILLAR_LATERAL_M) - STATION_ROOF_THICKNESS_M;
     const w = STATION_RAFTER_WIDTH_M * 1.4;
-    setBox(this.beams, n.roof, p.x0, p.x1, STATION_PILLAR_LATERAL_M - w / 2, STATION_PILLAR_LATERAL_M + w / 2, beamTop - STATION_RAFTER_DEPTH_M, beamTop);
+    cutPiece(p.x0, p.x1, length, (body, a, b) =>
+      setBox(
+        body ? this.beams : this.beamEnds,
+        body ? n.roof : n.beamEnd++,
+        a,
+        b,
+        STATION_PILLAR_LATERAL_M - w / 2,
+        STATION_PILLAR_LATERAL_M + w / 2,
+        beamTop - STATION_RAFTER_DEPTH_M,
+        beamTop,
+      ),
+    );
     n.roof++;
   }
 
@@ -487,19 +559,19 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     const top = bottom + STATION_BOARD_HEIGHT_M;
     const face = p.lateral0;
     setBox(this.frames, i, p.x0, p.x1, face, face + STATION_BOARD_THICKNESS_M, bottom, top);
-    position.set(x, (bottom + top) / 2, -face + 0.004);
-    scale.set(STATION_BOARD_WIDTH_M, STATION_BOARD_HEIGHT_M, 1);
+    position.set(x, (bottom + top) / 2, -(face - FACE_GAP_M));
+    scale.set(STATION_BOARD_WIDTH_M, STATION_BOARD_HEIGHT_M, FACE_THICKNESS_M);
     (this.faces[this.face] as InstancedMesh).setMatrixAt(i, scratch.compose(position, noRotation, scale));
     const postLateral = face + STATION_BOARD_THICKNESS_M + STATION_BOARD_POST_RADIUS_M;
+    const r = STATION_BOARD_POST_RADIUS_M;
     for (const side of [-1, 1]) {
-      position.set(x + side * (STATION_BOARD_WIDTH_M / 2 - STATION_BOARD_POST_INSET_M), PLATFORM_HEIGHT_M, -postLateral);
-      scale.set(STATION_BOARD_POST_RADIUS_M, top + 0.05 - PLATFORM_HEIGHT_M, STATION_BOARD_POST_RADIUS_M);
-      this.posts.setMatrixAt(post + (side < 0 ? 0 : 1), scratch.compose(position, noRotation, scale));
+      const px = x + side * (STATION_BOARD_WIDTH_M / 2 - STATION_BOARD_POST_INSET_M);
+      setBox(this.posts, post + (side < 0 ? 0 : 1), px - r, px + r, postLateral - r, postLateral + r, PLATFORM_HEIGHT_M, top + 0.05);
     }
   }
 
   /** The railing's posts (at whole multiples of their spacing along the line, so they run on across chunk edges) and rails. */
-  private setRailing(chunkStart: number, p: StationProp, n: { railPost: number; rail: number }): void {
+  private setRailing(chunkStart: number, length: number, p: StationProp, n: { railPost: number; rail: number; railEnd: number }): void {
     const s = STATION_RAILING_POST_SPACING_M;
     const half = STATION_RAILING_SIZE_M / 2;
     const lateral = (p.lateral0 + p.lateral1) / 2;
@@ -510,7 +582,10 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     for (const h of STATION_RAILING_RAIL_HEIGHTS) {
       if (n.rail >= STATION_RAILING_RAIL_HEIGHTS.length) break;
       const y = PLATFORM_HEIGHT_M + Math.min(h, STATION_RAILING_HEIGHT_M - half);
-      setBox(this.rails, n.rail++, p.x0, p.x1, lateral - half * 0.6, lateral + half * 0.6, y - half, y + half);
+      cutPiece(p.x0, p.x1, length, (body, a, b) =>
+        setBox(body ? this.rails : this.railEnds, body ? n.rail : n.railEnd++, a, b, lateral - half * 0.6, lateral + half * 0.6, y - half, y + half),
+      );
+      n.rail++;
     }
   }
 
@@ -622,7 +697,8 @@ export function createStationLayerKind(options: StationLayerOptions = {}): Layer
         update: () => boards.update(),
         dispose() {
           boards.dispose();
-          for (const value of [kit.box, kit.cylinder, kit.plane, kit.bench]) value.dispose();
+          kit.box.dispose();
+          kit.openBox.dispose();
           for (const m of [
             kit.platform,
             kit.platformOutline,

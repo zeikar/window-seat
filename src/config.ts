@@ -578,6 +578,12 @@ export const STATION_BOARD_TEXTURE_HEIGHT = 320;
  * enough: it is uploaded at the first station and only repainted in place after that.
  */
 export const STATION_BOARD_TEXTURES = 1;
+/**
+ * Where a chunk edge cuts the platform, the roof or the railing, each chunk's piece runs this far
+ * past the edge, flush under its neighbour's (m). The pieces are drawn without end faces there
+ * (render/stations.ts), so no seam shows; the overlap keeps the joint closed.
+ */
+export const STATION_SEAM_OVERLAP_M = 0.05;
 /** Board props keep this far inside the platform's ends (m). */
 export const STATION_PROP_MARGIN_M = 1;
 /** The bench: offset of its middle from the stop point, length, depth, seat and back heights, lateral of its front (m). */
