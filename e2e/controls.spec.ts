@@ -79,13 +79,19 @@ test('Space toggles pause: the distance freezes, then advances again', async ({ 
   expect((await ride(page)).paused).toBe(true);
   await expect(pauseButton).toHaveAttribute('aria-label', 'Resume');
   const frozen = (await ride(page)).distance;
+  const held = await pose(page);
+  const speed = await page.evaluate(() => window.__windowSeat!.speed);
   await page.waitForTimeout(400);
   expect((await ride(page)).distance).toBe(frozen);
+  // The whole view holds: the carriage's sway, the knock's nod and the straps stop with it.
+  expect(await pose(page)).toEqual(held);
+  expect(await page.evaluate(() => window.__windowSeat!.speed)).toBe(speed);
 
   await page.keyboard.press('Space');
   expect((await ride(page)).paused).toBe(false);
   await expect(pauseButton).toHaveAttribute('aria-label', 'Pause');
-  await expect.poll(async () => (await ride(page)).distance).toBeGreaterThan(frozen);
+  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(frozen);
+  await expect.poll(() => pose(page), RENDER_WAIT).not.toEqual(held);
   expect(errors).toEqual([]);
 });
 
@@ -134,6 +140,27 @@ test('Up / Down and the speed buttons change the target speed within the limits'
   // A press at the limit does nothing (forced: Playwright waits for aria-disabled to clear).
   await page.locator('#slower-button').click({ force: true });
   expect((await ride(page)).targetSpeed).toBeCloseTo(20 * KMH, 6);
+  expect(errors).toEqual([]);
+});
+
+test('the speed controls drive the train: it speeds up to a higher target and slows to a lower one', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('./');
+  await started(page);
+  const speed = () => page.evaluate(() => window.__windowSeat!.speed);
+  expect(await speed()).toBeCloseTo(60 * KMH, 1);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
+  // The speed eases towards the new target, so the distance gains faster.
+  await expect.poll(speed, RENDER_WAIT).toBeGreaterThan(80 * KMH);
+  const fast = await speed();
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+  await expect.poll(speed, RENDER_WAIT).toBeLessThan(40 * KMH);
+  expect(await speed()).toBeLessThan(fast);
+  // Still riding at the lowest target.
+  const at = (await ride(page)).distance;
+  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(at);
   expect(errors).toEqual([]);
 });
 
