@@ -84,6 +84,9 @@ The guard reads the table below, so keep to this format:
   - **Presets.** [e2e/presets.spec.ts](../e2e/presets.spec.ts) loads every reference view at
     `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the HDR path
     with the preset's MSAA samples, and exactly the render targets the preset draws into now.
+    GTAO (#57) is compared at Medium against `?ao=0`: creases darken towards the AO tint, the
+    sky and far band keep their bytes, open ground is never lightened, the window frame's AO
+    does not spill onto the view 1–3 px beside it, and the frame adds only GTAO's own passes.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline. A change
@@ -93,11 +96,13 @@ The guard reads the table below, so keep to this format:
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
     preset at every view. Raises foreseen now (the `BUDGET_FACTORS` comment has the numbers):
-    - calls: a GTAO normal pre-pass, if it has one, redraws the scene; the planar reflection
-      (the water child) is a second scene render;
+    - calls: the planar reflection (the water child) is a second scene render. GTAO (#57)
+      redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
+      two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts);
     - textures: Low's room (3 more at the paddies) against #50's per-surface normal and ORM maps;
     - triangles: Medium's against grass out to 50 m;
-    - render targets: GTAO and bloom usually take more than one target each.
+    - render targets: bloom usually takes more than one target (a mip chain); GTAO's two (the
+      AO and its denoise) are already counted.
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with

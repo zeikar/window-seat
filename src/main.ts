@@ -9,6 +9,7 @@ import { Engine } from './render/Engine';
 import { loadStationFont } from './render/fonts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
+import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
@@ -86,6 +87,9 @@ const engine = new Engine({
   // sky's gradient dithers itself.
   onRenderPathChange: (path) => sky.setOutputDither(path === 'direct'),
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
+  // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
+  // builds) turns it off, to compare and measure.
+  ao: (testable ? aoParam(window.location.search) : null) ?? undefined,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,
   sun,
