@@ -1,38 +1,54 @@
 import {
   BackSide,
   Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
   Mesh,
   PlaneGeometry,
   ShaderMaterial,
+  Sphere,
   SphereGeometry,
+  Vector3,
+  Vector4,
   type Camera,
-  type Texture,
+  type DataArrayTexture,
+  type WebGLRenderer,
 } from 'three';
 import {
   BAKE_SEED,
-  SKY_CLOUD_BASE_MAX_DEG,
-  SKY_CLOUD_BASE_MIN_DEG,
-  SKY_CLOUD_COUNT,
-  SKY_CLOUD_DISTANCE_MAX_M,
-  SKY_CLOUD_DISTANCE_MIN_M,
+  CLOUD_GROUND_BOUNCE,
+  CLOUD_LAYER_KINDS,
+  CLOUD_PHASE_G,
+  CLOUD_SKY_AMBIENT,
+  CLOUD_SUN,
   SKY_CLOUD_DRIFT_AMPLITUDE_DEG,
   SKY_CLOUD_DRIFT_PERIOD_S,
-  SKY_CLOUD_SPAN_MAX_DEG,
-  SKY_CLOUD_SPAN_MIN_DEG,
+  SKY_CLOUD_LAYERS,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
   SKY_RADIUS_M,
   SUN_LIMB_DARKENING,
+  type CloudLayerKind,
+  type CloudLayerSpec,
 } from '../config';
 import type { Palette } from '../palette';
 import { createRandom } from '../sim/random';
 import type { BakedTextures } from './bake';
-import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+import { paintCloudLayer } from './cloudBake';
+import { SKY_VIEW_GLSL } from './atmosphere/luts';
+import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The sky: a dome showing the physical atmosphere (atmosphere/: its sky-view table, graded by
-// the palette's art direction) with a limb-darkened sun disc in HDR, and large cumulus
-// billboards from the baked cloud shapes, far away and swaying very slowly. Both follow the
-// camera, so the sky stays at infinity.
+// the palette's art direction) with a limb-darkened sun disc in HDR, and layers of cloud
+// billboards from the baked cloud shapes (#60): the cumulus, a mid altocumulus band and high
+// cirrus streaks, far away and swaying very slowly. Both follow the camera, so the sky stays at
+// infinity.
+//
+// The clouds are lit by the atmosphere, every preset alike (#60): the sun through the shapes'
+// baked normals and thickness (cloudBake.ts), with Henyey–Greenstein forward scattering for the
+// silver lining of clouds near the sun; the sky's light from above and the ground's bounce from
+// below, both read from the sky-view table (#54's SH will take over the sky's share); and the
+// sky in front of them as their aerial perspective. The palette's cloud colours tint that light.
 
 const DOME_VERTEX = /* glsl */ `
 varying vec3 vDir;
@@ -87,67 +103,115 @@ void main() {
 
 const CLOUD_VERTEX = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform float uMirror;
-varying vec2 vUv;
-varying float vSunRight;
-varying float vBacklit;
+${SKY_VIEW_GLSL}
+// Per billboard: its centre in the ring's space (m) and width (m); its shape (the array
+// texture's layer) and whether it is mirrored.
+attribute vec4 aCloud;
+attribute vec2 aShape;
+// The layer: height over width, the flat base's v (0 for none), the edge's softness, its haze.
+uniform vec4 uLayer;
+varying vec3 vUv;
+varying vec3 vSun;
+varying vec3 vSkyLight;
+varying vec3 vBounce;
+varying vec3 vSkyFront;
 varying float vHaze;
+varying float vPhase;
 
 void main() {
   // Upright billboard: turns about the world's vertical axis to face the camera.
-  vec3 centre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; // palette-guard: not a colour
+  vec3 centre = (modelMatrix * vec4(aCloud.xyz, 1.0)).xyz;
   vec3 toCamera = cameraPosition - centre;
   vec3 facing = normalize(vec3(toCamera.x, 0.0, toCamera.z));
   vec3 right = vec3(facing.z, 0.0, -facing.x);
-  vec2 size = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
-  vec3 world = centre + right * position.x * size.x + vec3(0.0, position.y * size.y, 0.0);
+  vec2 size = vec2(aCloud.w, aCloud.w * uLayer.x);
+  vec3 world = centre + right * (position.x * size.x) + vec3(0.0, position.y * size.y, 0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   // Depth pinned just short of the far plane: the clouds are part of the sky, behind every
   // ridge at any heading, however far along the line it is.
   gl_Position.z = gl_Position.w * 0.999999;
-  vUv = vec2(mix(uv.x, 1.0 - uv.x, uMirror), uv.y);
+  float mirror = aShape.y;
+  vUv = vec3(mix(uv.x, 1.0 - uv.x, mirror), uv.y, aShape.x);
+  // The sun in the shape's frame (x right, y up, z towards the camera): a mirrored shape's
+  // normals point the other way across.
+  vSun = vec3(dot(uSunDir, right) * (1.0 - 2.0 * mirror), uSunDir.y, dot(uSunDir, facing));
 
-  vec3 view = normalize(centre - cameraPosition);
-  // Which side the sun lights, and how far the cloud is backlit by a sun behind it.
-  vSunRight = smoothstep(-0.35, 0.35, dot(uSunDir, right));
-  vBacklit = smoothstep(0.5, 0.97, dot(view, uSunDir));
-  // Low clouds sink into the horizon haze.
-  vHaze = 0.4 * (1.0 - smoothstep(0.02, 0.3, view.y));
+  // The atmosphere's light, from the sky-view table once per corner (#54's SH will replace the
+  // sky's share): the sky overhead (half-way and near the zenith, towards the cloud), the
+  // ground's bounce (the hazy ground below the horizon), and the sky in front of the cloud's
+  // middle (one colour over the cloud, so its base is not warmed by the horizon behind it).
+  vec3 view = normalize(world - cameraPosition);
+  vec2 across = normalize(view.xz);
+  vSkyLight = ${CLOUD_SKY_AMBIENT.toFixed(3)} * 0.5 * (
+    skyView(normalize(vec3(across.x, 1.0, across.y))) + skyView(normalize(vec3(across.x * 0.3, 1.0, across.y * 0.3)))
+  );
+  vBounce = ${CLOUD_GROUND_BOUNCE.toFixed(3)} * skyView(normalize(vec3(across.x, -0.3, across.y)));
+  vSkyFront = skyView(normalize(centre - cameraPosition));
+  // Aerial perspective: the layer's haze, more for clouds low over the horizon (seen through
+  // more air), the same over a whole cloud.
+  vec3 toCloud = normalize(centre - cameraPosition);
+  vHaze = uLayer.w + (1.0 - uLayer.w) * 0.3 * (1.0 - smoothstep(0.0, 0.25, toCloud.y));
+  // Henyey–Greenstein forward scattering (relative to an even scatter): bright on clouds near
+  // the sun, the silver lining towards frame right.
+  float g = ${CLOUD_PHASE_G.toFixed(3)};
+  float k = 1.0 + g * g - 2.0 * g * dot(view, uSunDir);
+  vPhase = (1.0 - g * g) / (k * sqrt(k));
 }
 `;
 
 const CLOUD_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform sampler2D uMap;
-uniform float uMirror;
-varying vec2 vUv;
-varying float vSunRight;
-varying float vBacklit;
+uniform sampler2DArray uMaps;
+uniform vec4 uLayer;
+// The layer's thickness scale, opacity and normal strength.
+uniform vec3 uLayerLight;
+varying vec3 vUv;
+varying vec3 vSun;
+varying vec3 vSkyLight;
+varying vec3 vBounce;
+varying vec3 vSkyFront;
 varying float vHaze;
-${RAMP_GLSL}
+varying float vPhase;
 
 void main() {
-  vec4 t = texture2D(uMap, vUv);
-  // Crisp, antialiased outline at the density's 0.5 level.
-  // The flat base is feathered; everywhere else the edge is about a pixel wide.
-  float w = max(fwidth(t.r) * 0.75, mix(0.1, 0.004, smoothstep(0.17, 0.3, vUv.y)));
-  float alpha = smoothstep(0.5 - w, 0.5 + w, t.r);
+  // R density (outline at 0.5), G and B the normal's x and y, A the thickness (cloudBake.ts).
+  // The array's rows are stored top first.
+  vec4 t = texture(uMaps, vec3(vUv.x, 1.0 - vUv.y, vUv.z));
+  // An antialiased outline at the density's 0.5 level: about a pixel wide, or the layer's soft
+  // edge; a cumulus's flat base is feathered.
+  float w = max(fwidth(t.r) * 0.75, uLayer.z);
+  if (uLayer.y > 0.0) w = max(w, mix(0.1, 0.004, smoothstep(uLayer.y - 0.03, uLayer.y + 0.1, vUv.y)));
+  float alpha = smoothstep(0.5 - w, 0.5 + w, t.r) * uLayerLight.y;
   if (alpha <= 0.002) discard;
 
-  // The same ramp as every surface: shadow → mid → lit.
-  // A mirrored shape swaps its left- and right-lit channels.
-  vec2 lit = mix(t.gb, t.bg, uMirror);
-  float light = mix(lit.x, lit.y, vSunRight) * mix(1.0, 0.4, vBacklit);
-  float level = rampLevel(light);
-  vec3 color = mix(uCloudShadow, uCloudMid, clamp(level * 2.0, 0.0, 1.0));
-  color = mix(color, uCloudLit, clamp(level * 2.0 - 1.0, 0.0, 1.0));
+  // The 2.5D normal, faded to face the camera towards the outline (where the shape is thin), so
+  // the billboard's edge never shades as a hard, flat cut-out.
+  float thickness = t.a * uLayerLight.x;
+  vec2 nxy = (t.gb * 2.0 - 1.0) * (uLayerLight.z * smoothstep(0.0, 0.5, t.a));
+  vec3 n = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
 
-  // Bright rim along the outline of clouds near the sun.
-  // Only along the upper outline: the flat base stays soft.
-  float edge = (1.0 - smoothstep(0.5, mix(0.58, 0.8, vBacklit), t.r)) * smoothstep(0.3, 0.45, vUv.y);
-  color = mix(color, uCloudRim, edge * (0.2 + 0.8 * vBacklit));
+  // How high in the shape: its tops see the sun, while its base lies in the shadow of the cloud
+  // above it (a cumulus's flat base is thick, however near its outline).
+  float up = clamp((vUv.y - uLayer.y) / (0.8 - uLayer.y), 0.0, 1.0);
+  float base = uLayer.y > 0.0 ? smoothstep(uLayer.y, uLayer.y + 0.15, vUv.y) : 1.0;
 
-  color = mix(color, uFogColor, vHaze);
+  // The sun: a wrapped lobe (light scatters round into the cloud), tinted from the palette's mid
+  // tone in the terminator to its lit tone; light scattered many times inside, which reaches
+  // its shadow side in the mid tone; and forward scattering through its thin parts, the silver
+  // lining (vPhase is strongest near the sun).
+  float ndl = dot(n, vSun);
+  float diffuse = clamp((ndl + 0.6) / 1.6, 0.0, 1.0) * mix(0.3, 1.0, up);
+  vec3 tint = mix(uCloudMid, uCloudLit, smoothstep(0.3, 0.75, diffuse));
+  vec3 color = ${CLOUD_SUN.toFixed(3)} * uSunColor * (tint * diffuse + uCloudMid * (0.15 * (1.0 - 0.4 * thickness) * mix(0.2, 1.0, up)));
+  color += uSunColor * uCloudRim * (0.45 * vPhase * exp(-1.5 * thickness) * base);
+  // The sky's light on faces turned up, the ground's bounce on the underside: their brightness
+  // from the atmosphere, their hue mostly the palette's shadow tint.
+  vec3 ambient = mix(vBounce, vSkyLight, 0.5 + 0.5 * n.y);
+  vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+  float luma = dot(ambient, lumaWeights);
+  color += mix(ambient, uCloudShadow * (luma / max(dot(uCloudShadow, lumaWeights), 1e-3)), 0.85);
+  color = mix(color, vSkyFront, vHaze);
+
   gl_FragColor = vec4(color, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -160,10 +224,11 @@ export interface CloudPlacement {
   readonly azimuth: number;
   /** Horizontal distance from the camera (m). */
   readonly distance: number;
-  /** Height of the billboard's centre (m); the shape's flat base is 0.3 of its height below. */
+  /** Height of the billboard's centre (m); the shape's lowest point is `baseBelow` of its height below it. */
   readonly y: number;
-  /** Billboard width (m); its height is half that. */
+  /** Billboard width (m); its height is the layer's `aspect` of that. */
   readonly width: number;
+  readonly height: number;
   readonly shape: number;
   readonly mirror: boolean;
 }
@@ -172,21 +237,28 @@ const DEG = Math.PI / 180;
 const SWAY_AMPLITUDE_RAD = SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG;
 
 /**
- * The cloud layout: spread evenly around the camera with jitter (so any heading sees a few),
- * alternating nearer and farther, sized by the angle they span, with bases above the horizon
- * and clear of the sun however far they sway. Pure and seeded.
+ * A cloud layer's layout (the cumulus's by default): spread evenly around the camera with
+ * jitter (so any heading sees a few), alternating nearer and farther, sized by the angle they
+ * span, with their lowest points above the horizon and clear of the sun however far they sway.
+ * Pure and seeded.
  */
-export function cloudLayout(seed: number, shapes: number, palette: Palette): CloudPlacement[] {
-  const rng = createRandom(seed + 500);
-  const midDistance = (SKY_CLOUD_DISTANCE_MIN_M + SKY_CLOUD_DISTANCE_MAX_M) / 2;
+export function cloudLayout(
+  seed: number,
+  shapes: number,
+  palette: Palette,
+  layer: CloudLayerSpec = SKY_CLOUD_LAYERS.cumulus,
+): CloudPlacement[] {
+  const rng = createRandom(seed + layer.seedOffset);
+  const [nearest, farthest] = layer.distanceM;
+  const midDistance = (nearest + farthest) / 2;
   const placements: CloudPlacement[] = [];
-  for (let i = 0; i < SKY_CLOUD_COUNT; i++) {
-    const azimuth = ((i + rng.range(-0.3, 0.3)) / SKY_CLOUD_COUNT) * Math.PI * 2;
-    const distance =
-      i % 2 === 1 ? rng.range(midDistance, SKY_CLOUD_DISTANCE_MAX_M) : rng.range(SKY_CLOUD_DISTANCE_MIN_M, midDistance);
-    const span = rng.range(SKY_CLOUD_SPAN_MIN_DEG, SKY_CLOUD_SPAN_MAX_DEG);
+  for (let i = 0; i < layer.count; i++) {
+    const azimuth = ((i + rng.range(-0.3, 0.3)) / layer.count) * Math.PI * 2;
+    const distance = i % 2 === 1 ? rng.range(midDistance, farthest) : rng.range(nearest, midDistance);
+    const span = rng.range(layer.spanDeg[0], layer.spanDeg[1]);
     const width = 2 * distance * Math.tan((span / 2) * DEG);
-    let base = rng.range(SKY_CLOUD_BASE_MIN_DEG, SKY_CLOUD_BASE_MAX_DEG);
+    const height = width * layer.aspect;
+    let base = rng.range(layer.baseDeg[0], layer.baseDeg[1]);
     // Angular distance in azimuth to the sun, wrapped to [0, 180] degrees.
     const offSun = Math.abs(((azimuth / DEG - palette.sunAzimuthDeg + 540) % 360) - 180);
     // The sway can bring a cloud up to its amplitude closer to the sun.
@@ -196,8 +268,9 @@ export function cloudLayout(seed: number, shapes: number, palette: Palette): Clo
     placements.push({
       azimuth,
       distance,
-      y: distance * Math.tan(base * DEG) + (width / 2) * 0.3,
+      y: distance * Math.tan(base * DEG) + height * layer.baseBelow,
       width,
+      height,
       shape: i % shapes,
       mirror: rng.next() < 0.5,
     });
@@ -205,9 +278,36 @@ export function cloudLayout(seed: number, shapes: number, palette: Palette): Clo
   return placements;
 }
 
+/** One layer of cloud billboards: every billboard in one instanced draw. */
+export interface CloudLayer {
+  readonly kind: CloudLayerKind;
+  readonly spec: CloudLayerSpec;
+  readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  /** Its billboards, in the draw's order: farthest first, so nearer ones blend over them. */
+  readonly placements: readonly CloudPlacement[];
+}
+
+/** A cloud billboard as the camera sees it now (see {@link Sky.billboards}). */
+export interface CloudBillboard {
+  readonly layer: CloudLayerKind;
+  /** World-space centre (m). */
+  readonly centre: Vector3;
+  readonly width: number;
+  readonly height: number;
+  /** World height (m) of the shape's lowest point. */
+  readonly baseY: number;
+  /** A sphere round the billboard however it turns, for view tests. */
+  readonly bounds: Sphere;
+}
+
 export interface SkyOptions {
   /** Seed of the cloud layout. */
   readonly seed?: number;
+  /**
+   * How many cloud layers are drawn (the preset's `clouds.layers`); default all. Only the shown
+   * layers' shapes are painted.
+   */
+  readonly layers?: number;
 }
 
 /**
@@ -217,11 +317,13 @@ export interface SkyOptions {
 export class Sky {
   readonly object = new Group();
   readonly dome: Mesh;
-  readonly clouds: readonly Mesh[];
+  /** The cloud layers, lowest first (CLOUD_LAYER_KINDS); a preset draws the first few. */
+  readonly layers: readonly CloudLayer[];
   /** The clouds' ring, swayed slowly about the camera so they drift without ever popping. */
   private readonly ring = new Group();
   /** Time (s) into the current sway period. */
   private swayTime = 0;
+  private layerCount: number;
 
   constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
     this.object.name = 'sky';
@@ -244,25 +346,79 @@ export class Sky {
     this.dome.frustumCulled = false;
     this.object.add(this.dome);
 
-    // Two materials per baked shape (as painted and mirrored); they share its texture.
-    const materials = textures.clouds.flatMap((map) => [
-      cloudMaterial(look, map, false),
-      cloudMaterial(look, map, true),
-    ]);
+    // One quad for every billboard of every layer.
     const quad = new PlaneGeometry(1, 1);
-    const clouds: Mesh[] = [];
-    for (const c of cloudLayout(options.seed ?? BAKE_SEED, textures.clouds.length, look.palette)) {
-      const material = materials[c.shape * 2 + (c.mirror ? 1 : 0)];
-      if (!material) continue;
-      const cloud = new Mesh(quad, material);
-      cloud.name = 'cloud';
-      cloud.position.set(Math.sin(c.azimuth) * c.distance, c.y, -Math.cos(c.azimuth) * c.distance);
-      cloud.scale.set(c.width, c.width / 2, 1);
-      clouds.push(cloud);
-      this.ring.add(cloud);
-    }
-    this.clouds = clouds;
+    const seed = options.seed ?? BAKE_SEED;
+    this.layers = CLOUD_LAYER_KINDS.map((kind, index) => {
+      const spec = SKY_CLOUD_LAYERS[kind];
+      const map = textures.clouds[kind];
+      const placements = cloudLayout(seed, map.image.depth, look.palette, spec).sort((a, b) => b.distance - a.distance);
+      const mesh = new Mesh(cloudGeometry(quad, placements), cloudMaterial(look, map, spec));
+      mesh.name = `clouds-${kind}`;
+      // The instanced quads are placed in the shader: no bounds to cull by, so the layer is one
+      // draw whenever it is shown (a few hundred vertices).
+      mesh.frustumCulled = false;
+      // The farthest layer first, and every layer before the scene's other transparent
+      // surfaces (the carriage's glass): the clouds are behind them all.
+      mesh.renderOrder = -1 - index;
+      this.ring.add(mesh);
+      return { kind, spec, mesh, placements };
+    });
+    this.layerCount = 0;
+    for (const layer of this.layers) layer.mesh.visible = false;
+    this.setLayers(options.layers ?? this.layers.length);
     this.object.add(this.ring);
+  }
+
+  /** How many cloud layers are drawn. */
+  get cloudLayers(): number {
+    return this.layerCount;
+  }
+
+  /**
+   * Draw the first `count` cloud layers (the preset's `clouds.layers`) and hide the rest; a layer
+   * shown for the first time has its shapes painted now. Call before the engine compiles the
+   * preset (Engine.setQuality), outside the frame loop, so a newly shown layer is ready before
+   * the next frame: with `renderer`, its texture is uploaded here too.
+   */
+  setLayers(count: number, renderer?: WebGLRenderer): void {
+    this.layerCount = Math.min(Math.max(Math.round(count), 0), this.layers.length);
+    this.layers.forEach((layer, i) => {
+      const shown = i < this.layerCount;
+      const maps = layer.mesh.material.uniforms.uMaps!.value as DataArrayTexture;
+      // A layer's shapes are painted when it is first shown (cloudBake.ts), so Low never bakes
+      // the layers it does not draw.
+      if (shown) paintCloudLayer(maps);
+      if (shown && !layer.mesh.visible && renderer) renderer.initTexture(maps);
+      layer.mesh.visible = shown;
+    });
+  }
+
+  /**
+   * Every cloud billboard drawn now (the shown layers'), as the camera sees it: its world
+   * centre, size and lowest point, and bounds. Updates the sky's world matrices; allocates
+   * (for tests and the debug handle, not the frame loop).
+   */
+  billboards(): CloudBillboard[] {
+    this.object.updateMatrixWorld(true);
+    const out: CloudBillboard[] = [];
+    for (const layer of this.layers) {
+      if (!layer.mesh.visible) continue;
+      for (const c of layer.placements) {
+        const centre = new Vector3(Math.sin(c.azimuth) * c.distance, c.y, -Math.cos(c.azimuth) * c.distance).applyMatrix4(
+          layer.mesh.matrixWorld,
+        );
+        out.push({
+          layer: layer.kind,
+          centre,
+          width: c.width,
+          height: c.height,
+          baseY: centre.y - c.height * layer.spec.baseBelow,
+          bounds: new Sphere(centre.clone(), Math.hypot(c.width, c.height) / 2),
+        });
+      }
+    }
+    return out;
   }
 
   /**
@@ -295,10 +451,37 @@ export class Sky {
   }
 }
 
-function cloudMaterial(look: Look, map: Texture, mirror: boolean): ShaderMaterial {
+/** A layer's billboards as instances of the shared quad: centre and width, shape and mirroring. */
+function cloudGeometry(quad: PlaneGeometry, placements: readonly CloudPlacement[]): InstancedBufferGeometry {
+  const geometry = new InstancedBufferGeometry();
+  geometry.setIndex(quad.index);
+  geometry.setAttribute('position', quad.getAttribute('position'));
+  geometry.setAttribute('uv', quad.getAttribute('uv'));
+  const cloud = new Float32Array(placements.length * 4);
+  const shape = new Float32Array(placements.length * 2);
+  placements.forEach((c, i) => {
+    cloud.set([Math.sin(c.azimuth) * c.distance, c.y, -Math.cos(c.azimuth) * c.distance, c.width], i * 4);
+    shape.set([c.shape, c.mirror ? 1 : 0], i * 2);
+  });
+  geometry.setAttribute('aCloud', new InstancedBufferAttribute(cloud, 4));
+  geometry.setAttribute('aShape', new InstancedBufferAttribute(shape, 2));
+  geometry.instanceCount = placements.length;
+  return geometry;
+}
+
+/**
+ * A layer's material. Every layer's is the same program (the layer's look is in uniforms), so
+ * the three layers cost one program, the one Low's cumulus alone has.
+ */
+function cloudMaterial(look: Look, maps: DataArrayTexture, spec: CloudLayerSpec): ShaderMaterial {
   return new ShaderMaterial({
     name: 'sky-cloud',
-    uniforms: { ...look.uniforms, uMap: { value: map }, uMirror: { value: mirror ? 1 : 0 } },
+    uniforms: {
+      ...skyColorUniforms(look),
+      uMaps: { value: maps },
+      uLayer: { value: new Vector4(spec.aspect, spec.flatBase, spec.softness, spec.haze) },
+      uLayerLight: { value: new Vector3(spec.thickness, spec.opacity, spec.normalStrength) },
+    },
     vertexShader: CLOUD_VERTEX,
     fragmentShader: CLOUD_FRAGMENT,
     transparent: true,

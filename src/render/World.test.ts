@@ -314,7 +314,7 @@ describe('World', () => {
     const tracked = { middle: middleSlot(), far: farSlot() };
     const middle0 = vertex(tracked.middle?.ground as Mesh, 0);
     const ridges0 = RIDGE_LAYERS.map((_, l) => ridgeTop(l));
-    const cloud0 = sky.clouds[0]?.getWorldPosition(new Vector3()) as Vector3;
+    const cloud0 = sky.billboards()[0]?.centre as Vector3;
 
     // One frame at cruise speed.
     const dt = 1 / 60;
@@ -325,7 +325,7 @@ describe('World', () => {
     const near1 = pole();
     const middle1 = vertex(tracked.middle?.ground as Mesh, 0);
     const ridges1 = RIDGE_LAYERS.map((_, l) => ridgeTop(l));
-    const cloud1 = sky.clouds[0]?.getWorldPosition(new Vector3()) as Vector3;
+    const cloud1 = sky.billboards()[0]?.centre as Vector3;
 
     // Apparent speed: how far a point moves across the screen (NDC x) in that frame.
     const speed = (a: Vector3, b: Vector3): number => Math.abs(b.clone().project(camera).x - a.clone().project(camera).x);

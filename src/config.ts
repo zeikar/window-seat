@@ -275,6 +275,9 @@ export const OUTLINE_DARKEN = 0.45;
 export const BAKE_SEED = 20260;
 /** Number of baked cumulus shapes. */
 export const BAKE_CLOUD_SHAPES = 4;
+/** Number of baked altocumulus and cirrus shapes (#60; render/cloudBake.ts). */
+export const BAKE_ALTOCUMULUS_SHAPES = 2;
+export const BAKE_CIRRUS_SHAPES = 2;
 /** Sky dome radius (m): inside the camera's far plane, beyond everything else. */
 export const SKY_RADIUS_M = 6000;
 /**
@@ -299,6 +302,108 @@ export const SKY_CLOUD_SUN_CLEARANCE_DEG = 4;
  */
 export const SKY_CLOUD_DRIFT_AMPLITUDE_DEG = 3;
 export const SKY_CLOUD_DRIFT_PERIOD_S = 600;
+
+/**
+ * The sky's cloud layers (#60; render/Sky.ts), lowest first: the cumulus, a mid altocumulus band
+ * and high cirrus streaks. A preset draws the first `clouds.layers` of them (QUALITY_PRESETS):
+ * Low the cumulus alone, Medium and up all three. Each layer is one draw.
+ */
+export const CLOUD_LAYER_KINDS = ['cumulus', 'altocumulus', 'cirrus'] as const;
+export type CloudLayerKind = (typeof CLOUD_LAYER_KINDS)[number];
+
+/** One cloud layer's billboards and how they are lit (see {@link SKY_CLOUD_LAYERS}). */
+export interface CloudLayerSpec {
+  /** Billboards around the camera, spread evenly with jitter. */
+  readonly count: number;
+  /** Horizontal distance from the camera (m), alternating nearer and farther. */
+  readonly distanceM: readonly [number, number];
+  /** Width as an angle seen from the camera (degrees). */
+  readonly spanDeg: readonly [number, number];
+  /** Elevation of the shape's lowest point above the horizon (degrees). */
+  readonly baseDeg: readonly [number, number];
+  /** A billboard's height over its width (its shapes are 2:1, so below 0.5 squashes them). */
+  readonly aspect: number;
+  /** How far below the billboard's centre the shape's lowest point is, as a fraction of its height. */
+  readonly baseBelow: number;
+  /** The flat base's height in the shape (v, 0 at the bottom), feathered; 0 for none. */
+  readonly flatBase: number;
+  /** Width of the outline's soft edge in density (0 for a crisp, pixel-wide edge). */
+  readonly softness: number;
+  /** How far the sky in front veils the layer: its aerial perspective (0–1). */
+  readonly haze: number;
+  /** Scales the baked thickness: thinner layers let more light through (the silver lining). */
+  readonly thickness: number;
+  /** The layer's opacity at its densest. */
+  readonly opacity: number;
+  /** How strongly the baked normals shade it (1 full; small cloudlets and streaks read flatter). */
+  readonly normalStrength: number;
+  /** Offset of the layout's seed from the sky's. */
+  readonly seedOffset: number;
+}
+
+/**
+ * The cloud layers. The cumulus keeps the SKY_CLOUD_* values above; the altocumulus is a band of
+ * cloudlets just above it, and the cirrus thin streaks higher still, both farther and hazier,
+ * peeking out between and above the cumulus (they are drawn behind it). All follow the cumulus's
+ * rules: inside the sky dome, beyond the far ridges, clear of the sun and swaying with it.
+ */
+export const SKY_CLOUD_LAYERS: Readonly<Record<CloudLayerKind, CloudLayerSpec>> = {
+  cumulus: {
+    count: SKY_CLOUD_COUNT,
+    distanceM: [SKY_CLOUD_DISTANCE_MIN_M, SKY_CLOUD_DISTANCE_MAX_M],
+    spanDeg: [SKY_CLOUD_SPAN_MIN_DEG, SKY_CLOUD_SPAN_MAX_DEG],
+    baseDeg: [SKY_CLOUD_BASE_MIN_DEG, SKY_CLOUD_BASE_MAX_DEG],
+    aspect: 0.5,
+    baseBelow: 0.3,
+    flatBase: 0.2,
+    softness: 0,
+    haze: 0.08,
+    thickness: 1,
+    opacity: 1,
+    normalStrength: 1,
+    seedOffset: 500,
+  },
+  altocumulus: {
+    count: 9,
+    distanceM: [4250, 4650],
+    spanDeg: [26, 40],
+    baseDeg: [3, 9],
+    aspect: 0.3,
+    baseBelow: 0.5,
+    flatBase: 0,
+    softness: 0.18,
+    haze: 0.22,
+    thickness: 0.6,
+    opacity: 0.85,
+    normalStrength: 0.3,
+    seedOffset: 600,
+  },
+  cirrus: {
+    count: 9,
+    distanceM: [4700, 5000],
+    spanDeg: [30, 48],
+    baseDeg: [3, 7],
+    aspect: 0.16,
+    baseBelow: 0.5,
+    flatBase: 0,
+    softness: 0.32,
+    haze: 0.12,
+    thickness: 0.25,
+    opacity: 0.9,
+    normalStrength: 0.25,
+    seedOffset: 700,
+  },
+};
+/**
+ * The clouds' light (#60): the Henyey–Greenstein asymmetry of their forward scattering (the
+ * silver lining of clouds near the sun), the sun's strength on them, and how strongly the sky's light (from above) and the
+ * ground's bounce (from below) fill their shadow side.
+ */
+export const CLOUD_PHASE_G = 0.6;
+/** The sunlight on the clouds, relative to the palette's sun colour (their albedo is high). */
+export const CLOUD_SUN = 1.7;
+export const CLOUD_SKY_AMBIENT = 1.1;
+export const CLOUD_GROUND_BOUNCE = 0.6;
 
 // Atmosphere (#52; render/atmosphere/): Hillaire's 2020 model of Earth's, in km and per km. The
 // palette scales the Rayleigh, Mie and ozone terms and sets the ground albedo, the phase's g and

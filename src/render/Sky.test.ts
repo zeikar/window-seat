@@ -1,19 +1,23 @@
-import { BackSide, Group, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
+import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   BAKE_SEED,
   CAMERA_FAR_M,
+  CLOUD_LAYER_KINDS,
   RIDGE_LAYERS,
   SKY_CLOUD_COUNT,
   SKY_CLOUD_DISTANCE_MAX_M,
   SKY_CLOUD_DISTANCE_MIN_M,
   SKY_CLOUD_DRIFT_AMPLITUDE_DEG,
   SKY_CLOUD_DRIFT_PERIOD_S,
+  SKY_CLOUD_LAYERS,
   SKY_CLOUD_SUN_CLEARANCE_DEG,
   SKY_RADIUS_M,
 } from '../config';
 import { GOLDEN_HOUR } from '../palette';
-import { getBakedTextures } from './bake';
+import { createTextures, getBakedTextures, paintImages } from './bake';
+import { cloudLayerPainted, cloudLayerPaints } from './cloudBake';
+import { PRESETS, QUALITY_PRESET_NAMES } from './quality';
 import { cloudLayout, Sky } from './Sky';
 import { createLook } from './toon';
 
@@ -61,6 +65,52 @@ describe('cloud layout', () => {
   it('uses every shape', () => {
     expect(new Set(layout.map((c) => c.shape))).toEqual(new Set([0, 1, 2, 3]));
   });
+
+  it('is the cumulus layer’s, as it was before the layers (#60)', () => {
+    expect(cloudLayout(BAKE_SEED, shapes, GOLDEN_HOUR, SKY_CLOUD_LAYERS.cumulus)).toEqual(layout);
+    for (const c of layout) expect(c.height).toBeCloseTo(c.width / 2, 9);
+  });
+});
+
+describe('cloud layers', () => {
+  const farthestRidge = Math.max(...RIDGE_LAYERS.map((r) => r.depth));
+  for (const kind of CLOUD_LAYER_KINDS) {
+    const spec = SKY_CLOUD_LAYERS[kind];
+    const layout = cloudLayout(BAKE_SEED, 2, GOLDEN_HOUR, spec);
+
+    it(`lays out the ${kind}: seeded, beyond the ridges, inside the dome, its lowest point above the horizon and clear of the sun`, () => {
+      expect(cloudLayout(BAKE_SEED, 2, GOLDEN_HOUR, spec)).toEqual(layout);
+      expect(layout).toHaveLength(spec.count);
+      expect(spec.distanceM[0]).toBeGreaterThan(farthestRidge + 500);
+      for (const c of layout) {
+        expect(c.distance).toBeGreaterThanOrEqual(spec.distanceM[0]);
+        expect(c.distance).toBeLessThanOrEqual(spec.distanceM[1]);
+        expect(c.height).toBeCloseTo(c.width * spec.aspect, 9);
+        // Inside the dome, to its farthest corner.
+        expect(Math.hypot(c.distance, c.width / 2, c.y + c.height / 2)).toBeLessThan(SKY_RADIUS_M);
+        const baseElevation = Math.atan2(c.y - c.height * spec.baseBelow, c.distance) / DEG;
+        expect(baseElevation).toBeGreaterThanOrEqual(spec.baseDeg[0] - 1e-9);
+        const span = (2 * Math.atan(c.width / 2 / c.distance)) / DEG;
+        const offSun = Math.abs((((c.azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
+        if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG + SKY_CLOUD_DRIFT_AMPLITUDE_DEG) {
+          expect(baseElevation).toBeGreaterThanOrEqual(GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-9);
+        }
+      }
+    });
+  }
+
+  it('stacks the layers: each higher one farther and hazier, the thinner ones softer', () => {
+    const [cumulus, alto, cirrus] = CLOUD_LAYER_KINDS.map((kind) => SKY_CLOUD_LAYERS[kind]);
+    expect(alto!.distanceM[0]).toBeGreaterThanOrEqual(cumulus!.distanceM[1]);
+    expect(cirrus!.distanceM[0]).toBeGreaterThanOrEqual(alto!.distanceM[1]);
+    expect(alto!.haze).toBeGreaterThan(cumulus!.haze);
+    expect(cirrus!.softness).toBeGreaterThan(alto!.softness);
+    expect(alto!.softness).toBeGreaterThan(cumulus!.softness);
+    expect(cirrus!.thickness).toBeLessThan(alto!.thickness);
+    // Only the cumulus has a flat base.
+    expect(cumulus!.flatBase).toBeGreaterThan(0);
+    expect(alto!.flatBase + cirrus!.flatBase).toBe(0);
+  });
 });
 
 describe('Sky', () => {
@@ -101,28 +151,85 @@ describe('Sky', () => {
     expect(sky.outputDither).toBe(true);
   });
 
-  it('has the cloud billboards, sharing the look uniforms and baked shapes', () => {
+  it('has three cloud layers, each one instanced draw of the shared quad, all one program', () => {
     const sky = new Sky(look, textures);
-    expect(sky.clouds).toHaveLength(SKY_CLOUD_COUNT);
-    const materials = new Set(sky.clouds.map((c) => c.material as ShaderMaterial));
-    // At most a material per shape and mirroring: clouds share them.
-    expect(materials.size).toBeLessThanOrEqual(textures.clouds.length * 2);
-    for (const m of materials) {
+    expect(sky.layers.map((l) => l.kind)).toEqual([...CLOUD_LAYER_KINDS]);
+    const programs = new Set(sky.layers.map((l) => `${l.mesh.material.vertexShader}\n${l.mesh.material.fragmentShader}`));
+    // The same shaders and defines: one program for every layer, as Low's one cumulus program.
+    expect(programs.size).toBe(1);
+    expect(new Set(sky.layers.map((l) => JSON.stringify(l.mesh.material.defines ?? {}))).size).toBe(1);
+    for (const layer of sky.layers) {
+      const { mesh, spec } = layer;
+      const m = mesh.material;
+      expect(mesh.geometry).toBeInstanceOf(InstancedBufferGeometry);
+      expect(mesh.geometry.instanceCount).toBe(spec.count);
+      expect(layer.placements).toHaveLength(spec.count);
+      // Farthest first, so nearer billboards blend over farther ones within the draw.
+      for (let i = 1; i < layer.placements.length; i++) {
+        expect(layer.placements[i]!.distance).toBeLessThanOrEqual(layer.placements[i - 1]!.distance);
+      }
+      expect(mesh.frustumCulled).toBe(false);
       expect(m.transparent).toBe(true);
       expect(m.depthWrite).toBe(false);
+      // The look's and the atmosphere's uniforms, shared: a sun move or a sky redraw reaches them.
       expect(m.uniforms.uSunDir).toBe(look.uniforms.uSunDir);
+      expect(m.uniforms.uSunColor).toBe(look.uniforms.uSunColor);
       expect(m.uniforms.uCloudShadow).toBe(look.uniforms.uCloudShadow);
-      expect(textures.clouds).toContain(m.uniforms.uMap!.value);
+      expect(m.uniforms.uSkyViewLut).toBe(look.uniforms.uSkyViewLut);
+      expect(m.uniforms.uMaps!.value).toBe(textures.clouds[layer.kind]);
+      expect(m.vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.9{5,};/);
     }
-    // One quad for all of them.
-    expect(new Set(sky.clouds.map((c) => c.geometry)).size).toBe(1);
+    // One quad's vertices for every layer.
+    expect(new Set(sky.layers.map((l) => l.mesh.geometry.getAttribute('position'))).size).toBe(1);
+    // The highest layer is drawn first and the cumulus last, all before the scene's other
+    // transparent surfaces.
+    const orders = sky.layers.map((l) => l.mesh.renderOrder);
+    expect(orders[2]).toBeLessThan(orders[1]!);
+    expect(orders[1]).toBeLessThan(orders[0]!);
+    expect(orders[0]).toBeLessThan(0);
   });
 
-  it('pins the clouds behind every ridge in depth, at any heading', () => {
-    const sky = new Sky(look, textures);
-    for (const cloud of sky.clouds) {
-      expect((cloud.material as ShaderMaterial).vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.9{5,};/);
-    }
+  it('lights the clouds by the atmosphere: the sky view per corner, the sun through the baked normals', () => {
+    const m = new Sky(look, textures).layers[0]!.mesh.material;
+    // The sky's light above, the ground's bounce below and the sky in front (aerial perspective),
+    // read from the sky-view table once per corner, not per pixel.
+    expect(m.vertexShader.match(/skyView\(/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(m.fragmentShader).not.toMatch(/skyView\(/);
+    // Henyey–Greenstein forward scattering per corner.
+    expect(m.vertexShader).toMatch(/vPhase = \(1\.0 - g \* g\) \/ \(k \* sqrt\(k\)\)/);
+    // Each pixel reads one texture, the layer's shapes; the normal fades towards the outline.
+    expect([...m.fragmentShader.matchAll(/\b(?:texture\w*|texelFetch)\((\w+)/g)].map((x) => x[1])).toEqual(['uMaps']);
+    expect(m.fragmentShader).toMatch(/smoothstep\(0\.0, 0\.5, t\.a\)/);
+    // The palette's cloud colours tint the light.
+    for (const tint of ['uCloudLit', 'uCloudMid', 'uCloudShadow', 'uCloudRim']) expect(m.fragmentShader).toContain(tint);
+  });
+
+  it('draws the preset’s layers, painting the altocumulus and cirrus only when first shown', () => {
+    const own = createTextures(paintImages(BAKE_SEED + 1), BAKE_SEED + 1);
+    const paints = cloudLayerPaints();
+    const sky = new Sky(look, own, { layers: PRESETS.low.clouds.layers });
+    expect(sky.cloudLayers).toBe(1);
+    expect(sky.layers.map((l) => l.mesh.visible)).toEqual([true, false, false]);
+    expect(sky.billboards()).toHaveLength(SKY_CLOUD_COUNT);
+    expect(new Set(sky.billboards().map((b) => b.layer))).toEqual(new Set(['cumulus']));
+    // Low never paints the layers it does not draw.
+    expect(cloudLayerPainted(own.clouds.altocumulus)).toBe(false);
+    expect(cloudLayerPainted(own.clouds.cirrus)).toBe(false);
+    expect(cloudLayerPaints()).toBe(paints);
+
+    sky.setLayers(PRESETS.medium.clouds.layers);
+    expect(sky.layers.map((l) => l.mesh.visible)).toEqual([true, true, true]);
+    expect(cloudLayerPainted(own.clouds.altocumulus)).toBe(true);
+    expect(cloudLayerPainted(own.clouds.cirrus)).toBe(true);
+    expect(cloudLayerPaints()).toBe(paints + 2);
+    const total = CLOUD_LAYER_KINDS.reduce((n, kind) => n + SKY_CLOUD_LAYERS[kind].count, 0);
+    expect(sky.billboards()).toHaveLength(total);
+    // Back to Low and up again: hidden, then shown, painted once.
+    sky.setLayers(PRESETS.low.clouds.layers);
+    expect(sky.layers.map((l) => l.mesh.visible)).toEqual([true, false, false]);
+    sky.setLayers(PRESETS.ultra.clouds.layers);
+    expect(cloudLayerPaints()).toBe(paints + 2);
+    for (const preset of QUALITY_PRESET_NAMES) expect(PRESETS[preset].clouds.layers).toBe(preset === 'low' ? 1 : 3);
   });
 
   it('follows the camera to its world position when it rides inside a moving rig', () => {
@@ -144,13 +251,10 @@ describe('Sky', () => {
     const sky = new Sky(look, textures);
     const camera = new PerspectiveCamera();
     camera.position.set(12, 3, -40);
-    const cloud = sky.clouds[0]!;
-    sky.object.updateMatrixWorld(true);
-    const before = cloud.getWorldPosition(cloud.position.clone());
+    const before = sky.billboards()[0]!.centre;
     for (let i = 0; i < 600; i++) sky.update(1 / 60, camera);
     expect(sky.object.position.toArray()).toEqual([12, 3, -40]);
-    sky.object.updateMatrixWorld(true);
-    const after = cloud.getWorldPosition(cloud.position.clone()).sub(camera.position);
+    const after = sky.billboards()[0]!.centre.sub(camera.position);
     // Ten seconds of sway: a small, nonzero turn about the camera.
     const turned = Math.abs(Math.atan2(after.x, -after.z) - Math.atan2(before.x, -before.z));
     const expected = SKY_CLOUD_DRIFT_AMPLITUDE_DEG * DEG * Math.sin((10 / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
@@ -168,32 +272,37 @@ describe('Sky', () => {
     const sky = new Sky(look, textures);
     const camera = new PerspectiveCamera();
     camera.position.set(-300, 4, 25);
-    const world = new Vector3();
-    const start = sky.clouds.map((cloud) => {
-      sky.object.updateMatrixWorld(true);
-      cloud.getWorldPosition(world).sub(sky.object.position);
-      return Math.atan2(world.x, -world.z);
-    });
+    const start = sky.billboards().map((b) => Math.atan2(b.centre.x, -b.centre.z));
     let widest = 0;
     const steps = Math.round(seconds / dt);
     for (let step = 1; step <= steps; step++) {
       sky.update(dt, camera);
+      // Every layer's billboards, without allocating per cloud: the ring's turn applies to each.
       sky.object.updateMatrixWorld(true);
-      sky.clouds.forEach((cloud, i) => {
-        cloud.getWorldPosition(world).sub(camera.position);
-        const distance = Math.hypot(world.x, world.z);
-        const azimuth = Math.atan2(world.x, -world.z);
-        const sway = Math.abs(((azimuth - (start[i] ?? 0) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
-        widest = Math.max(widest, sway);
-        const span = (2 * Math.atan(cloud.scale.x / 2 / distance)) / DEG;
-        const offSun = Math.abs((((azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
-        if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG) {
-          const baseElevation = Math.atan2(world.y - cloud.scale.y * 0.3, distance) / DEG;
-          expect(baseElevation, `cloud ${i} at ${step * dt} s`).toBeGreaterThanOrEqual(
-            GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-6,
-          );
+      let i = 0;
+      for (const layer of sky.layers) {
+        const m = layer.mesh.matrixWorld.elements;
+        for (const c of layer.placements) {
+          const lx = Math.sin(c.azimuth) * c.distance;
+          const lz = -Math.cos(c.azimuth) * c.distance;
+          const x = m[0]! * lx + m[4]! * c.y + m[8]! * lz + m[12]! - camera.position.x;
+          const y = m[1]! * lx + m[5]! * c.y + m[9]! * lz + m[13]! - camera.position.y;
+          const z = m[2]! * lx + m[6]! * c.y + m[10]! * lz + m[14]! - camera.position.z;
+          const distance = Math.hypot(x, z);
+          const azimuth = Math.atan2(x, -z);
+          const sway = Math.abs(((azimuth - (start[i] ?? 0) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+          widest = Math.max(widest, sway);
+          const span = (2 * Math.atan(c.width / 2 / distance)) / DEG;
+          const offSun = Math.abs((((azimuth / DEG - GOLDEN_HOUR.sunAzimuthDeg) % 360) + 540) % 360 - 180);
+          if (offSun < span / 2 + SKY_CLOUD_SUN_CLEARANCE_DEG) {
+            const baseElevation = Math.atan2(y - c.height * layer.spec.baseBelow, distance) / DEG;
+            if (baseElevation < GOLDEN_HOUR.sunElevationDeg + SKY_CLOUD_SUN_CLEARANCE_DEG - 1e-6) {
+              expect.fail(`${layer.kind} cloud at ${step * dt} s: base ${baseElevation}° under the sun's clearance`);
+            }
+          }
+          i++;
         }
-      });
+      }
     }
     return widest;
   }
