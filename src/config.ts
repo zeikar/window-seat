@@ -324,9 +324,16 @@ export const FIELD_TILE_M = 10;
 export const FAR_PLAIN_TILE_M = 40;
 /** Width of the grass levees round every paddy and field (m). */
 export const LEVEE_WIDTH_M = 0.45;
-/** Spacing of the rows of young rice in a paddy (m), running out from the line, and the share of a row's width the plants cover. */
-export const RICE_ROW_M = 0.3;
+/**
+ * Rows of young rice in a paddy: their spacing (m), running along the line so the train's
+ * motion is parallel to them and they never strobe (across it, a 0.28 m frame step at cruise
+ * would alias against them); the share of a row's width the plants cover; and how strongly
+ * they hide the water mirroring the sky between them (0–1). The spacing is about twice a real
+ * paddy's, so the nearest rows resolve from the seat 20 m away instead of fading to a tint.
+ */
+export const RICE_ROW_M = 0.6;
 export const RICE_ROW_COVER = 0.5;
+export const RICE_OPACITY = 0.6;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
 /** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */

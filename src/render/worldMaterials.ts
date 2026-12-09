@@ -1,5 +1,5 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
-import { LEVEE_WIDTH_M, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
+import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
@@ -72,6 +72,7 @@ uniform vec3 uRiceHigh;
 uniform vec3 uPaddyBank;
 uniform float uRiceRow;
 uniform float uRiceCover;
+uniform float uRiceOpacity;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -92,22 +93,25 @@ void main() {
 
   vec3 color;
   if (vKind < 0.5) {
-    // Paddy water: the painted water, mirroring the sky more as the view grazes it.
+    // Paddy water: the painted water, mirroring the sky (more as the view grazes it).
     vec3 dir = normalize(vWorld - cameraPosition);
     vec3 sky = skyColor(vec3(dir.x, -dir.y, dir.z));
     vec3 water = texture2D(uWater, vUv).rgb;
     float ripple = (water.r + water.g + water.b) / 3.0;
-    float fresnel = 0.45 + 0.5 * pow(1.0 - max(-dir.y, 0.0), 5.0);
-    color = mix(water * light + lift, sky * (0.78 + 0.45 * ripple), fresnel);
-    // Young rice in rows running out from the line, standing out of the water: crisp rows up
-    // close, fading to their average cover where a row is narrower than a couple of pixels.
-    float rows = vLocal.x / uRiceRow;
+    float fresnel = 0.6 + 0.4 * pow(1.0 - max(-dir.y, 0.0), 5.0);
+    color = mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
+    // RICE_ROWS_BEGIN
+    // Young rice in rows ALONG the line (a function of the lateral position only), standing out
+    // of the water. The train runs parallel to the rows, so they never strobe at any speed.
+    // Crisp where a row spans a few pixels, fading to its average cover where it is narrower.
+    float rows = vLocal.y / uRiceRow;
     float fw = max(fwidth(rows), 1e-4);
     float d = abs(fract(rows) - 0.5) * 2.0;
     float plants = 1.0 - smoothstep(uRiceCover - fw, uRiceCover + fw, d);
     plants = mix(plants, uRiceCover, smoothstep(0.25, 0.6, fw));
-    vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * (0.85 + 0.3 * grass.g) * light + lift;
-    color = mix(color, rice, plants);
+    // RICE_ROWS_END
+    vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * light + lift;
+    color = mix(color, rice, plants * uRiceOpacity);
   } else {
     // Dry fields: flat patches of colour with the grass strokes softened into them.
     color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
@@ -147,6 +151,7 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
       uPaddyBank: { value: new Color(ALBEDO.fieldTint[0]) },
       uRiceRow: { value: RICE_ROW_M },
       uRiceCover: { value: RICE_ROW_COVER },
+      uRiceOpacity: { value: RICE_OPACITY },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,
