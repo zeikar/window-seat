@@ -24,6 +24,7 @@ import { ALBEDO, GOLDEN_HOUR, type Palette } from '../palette';
 import {
   applyPalette,
   buildRampData,
+  createLightColors,
   createLook,
   createOutline,
   createOutlineMaterial,
@@ -172,6 +173,33 @@ describe('the shared look', () => {
       expect(material.uniforms[name], name).toBe(look.uniforms[name]);
     }
     expect(createToonMaterial(look).uniforms.uSunDir).toBe(look.uniforms.uSunDir);
+  });
+
+  it('takes the colours of a light of its own, shared by reference, for shading and outlines', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const colors = createLightColors(0xfffaf0, 0x7b87c4, 0x15161f);
+    const material = createToonMaterial(look, { lightColors: colors });
+    for (const name of ['uSunColor', 'uShadowTint', 'uAmbient'] as const) {
+      expect(material.uniforms[name], name).toBe(colors[name]);
+      expect(material.uniforms[name]).not.toBe(look.uniforms[name]);
+    }
+    expect(material.uniforms.uRamp).toBe(look.uniforms.uRamp);
+    const outline = createOutlineMaterial(look, 0xdde2e8, { lightColors: colors, width: 0.004 });
+    expect(outline.uniforms.uShadowTint).toBe(colors.uShadowTint);
+    expect(outline.uniforms.uOutlineWidth!.value).toBe(0.004);
+    expect(createOutlineMaterial(look, 0xdde2e8).uniforms.uShadowTint).toBe(look.uniforms.uShadowTint);
+    // The CPU mirror shades with the same colours.
+    const lit = shadeToon(look, new Color(1, 1, 1), 1, new Color(), colors);
+    expect(lit.r).toBeCloseTo(colors.uSunColor.value.r + colors.uAmbient.value.r, 9);
+  });
+
+  it('multiplies in vertex tints only when asked', () => {
+    const look = createLook(GOLDEN_HOUR);
+    expect(createToonMaterial(look).vertexColors).toBe(false);
+    const tinted = createToonMaterial(look, { vertexColors: true });
+    expect(tinted.vertexColors).toBe(true);
+    expect(tinted.vertexShader).toContain('vTint = color');
+    expect(tinted.fragmentShader).toContain('base *= vTint');
   });
 
   it('uses the baked map only when given one', () => {

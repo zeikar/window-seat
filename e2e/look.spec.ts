@@ -49,13 +49,14 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     expect(pixel[0], `horizon at ${x}: ${pixel}`).toBeGreaterThan(pixel[2]);
     expect(chroma(pixel), `horizon at ${x}: ${pixel}`).toBeGreaterThan(40);
   }
-  // Higher up, just under the window's top: a clear blue-violet somewhere along it (clouds may
-  // cover some).
-  const top = await Promise.all([0.15, 0.3, 0.45, 0.6, 0.7, 0.8].map((x) => sample(x, 0.13)));
-  expect(
-    top.some((p) => p[2] > p[0] && hue(p) > 200 && hue(p) < 290 && chroma(p) > 40),
-    `top of the window: ${JSON.stringify(top)}`,
-  ).toBe(true);
+  // Higher up, in the top of the big window (the high sky is above it, behind the luggage
+  // rack and ads): the palette's cool tones, the blue-violet of the upper sky and the
+  // lavender of the cloud undersides, somewhere across it.
+  const grid: [number, number][] = [];
+  for (let y = 0.16; y < horizonY - 0.06; y += 0.015) for (let x = 0.06; x < 0.95; x += 0.02) grid.push([x, y]);
+  const upper = await page.evaluate((points) => window.__windowSeat!.readPixels(points), grid);
+  const cool = upper.filter((p) => p[2] > p[0] && hue(p) > 200 && hue(p) < 290 && chroma(p) > 40);
+  expect(cool.length, `upper window: ${JSON.stringify(upper.slice(0, 40))}`).toBeGreaterThan(5);
 
   // The toon material on the GPU: a sphere side-on to the sun shades warm on its lit side and
   // blue-violet (not grey, not black) on its shadow side.

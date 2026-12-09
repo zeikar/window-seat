@@ -1,19 +1,33 @@
-import { Color, PerspectiveCamera, Raycaster, Vector2, Vector3, type Mesh, type ShaderMaterial } from 'three';
+import {
+  Color,
+  Matrix4,
+  PerspectiveCamera,
+  Quaternion,
+  Raycaster,
+  Vector2,
+  Vector3,
+  type InstancedMesh,
+  type Mesh,
+  type ShaderMaterial,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
   CARRIAGE_FLOOR_ABOVE_RAIL,
   CARRIAGE_WALL_LATERAL,
   CRUISE_SPEED,
+  RAIL_JOINT_SPACING,
   TRACK_BED_HEIGHT,
   TRACK_CLEARANCE,
 } from '../config';
-import { CARRIAGE, GOLDEN_HOUR } from '../palette';
-import { getBakedTextures } from './bake';
-import { CAMERA_HEIGHT, Carriage, WINDOW } from './Carriage';
-import { createLook } from './toon';
+import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
+import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
+import { getBakedTextures, POSTER_COUNT } from './bake';
+import { BENCH, CAMERA_HEIGHT, Carriage, POLES, STRAPS, strapX, WINDOW } from './Carriage';
+import { createLook, rampLevel, shadeToon } from './toon';
 
 const look = createLook(GOLDEN_HOUR);
 const textures = getBakedTextures();
@@ -29,11 +43,19 @@ function setup(aspect = 16 / 9): { carriage: Carriage; camera: PerspectiveCamera
 }
 
 /** What a screen point (fractions of the canvas from the top left) sees of the interior. */
-function hitAt(carriage: Carriage, camera: PerspectiveCamera, x: number, y: number) {
+function hitAt(carriage: Carriage, camera: PerspectiveCamera, x: number, y: number, ignoreStraps = false) {
   const raycaster = new Raycaster();
   raycaster.setFromCamera(new Vector2(x * 2 - 1, 1 - y * 2), camera);
-  const [hit] = raycaster.intersectObject(carriage.interior, true);
-  return hit ? { name: hit.object.name, normal: hit.face!.normal.clone(), distance: hit.distance } : null;
+  const hit = raycaster
+    .intersectObject(carriage.interior, true)
+    .find((h) => !h.object.name.endsWith('-outline') && !(ignoreStraps && h.object === carriage.straps));
+  return hit ? { name: hit.object.name, normal: hit.face!.normal.clone(), point: hit.point.clone() } : null;
+}
+
+/** Where a rig-local point falls on the canvas, as fractions from the top left. */
+function screenOf(carriage: Carriage, camera: PerspectiveCamera, local: Vector3): { x: number; y: number } {
+  const p = carriage.object.localToWorld(local.clone()).project(camera);
+  return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 };
 }
 
 /** The fraction of the canvas from the top at which the horizon straight out falls. */
@@ -42,47 +64,123 @@ function horizonY(camera: PerspectiveCamera): number {
   return (1 - p.y) / 2;
 }
 
+/** Labels down a column of the view, with repeats collapsed. */
+function column(carriage: Carriage, camera: PerspectiveCamera, x: number): string[] {
+  const labels: string[] = [];
+  for (let y = 0.005; y < 1; y += 0.005) {
+    const label = hitAt(carriage, camera, x, y)?.name ?? 'outside';
+    if (labels[labels.length - 1] !== label) labels.push(label);
+  }
+  return labels;
+}
+
+/** Share of a grid over the view that sees straight out through the window. */
+function outsideShare(carriage: Carriage, camera: PerspectiveCamera): number {
+  let outside = 0;
+  let total = 0;
+  for (let j = 0; j < 72; j++) {
+    for (let i = 0; i < 128; i++) {
+      total++;
+      if (!hitAt(carriage, camera, (i + 0.5) / 128, (j + 0.5) / 72)) outside++;
+    }
+  }
+  return outside / total;
+}
+
+/** The ride distance at the peak of the nearest axle's rail-joint knock. */
+const KNOCK_PEAK = -AXLE_OFFSETS[1]! + 4 * RAIL_JOINT_SPACING + 0.3;
+
 describe('Carriage', () => {
-  it('holds the camera at eye height on the track centreline, looking sideways out of the window', () => {
+  it('holds the camera at eye height across the aisle, looking sideways out of the window', () => {
     const { carriage, camera } = setup();
     expect(camera.parent).toBe(carriage.object);
     expect(CAMERA_HEIGHT).toBeCloseTo(TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL + CAMERA_EYE_ABOVE_FLOOR, 12);
     const eye = camera.getWorldPosition(new Vector3());
     expect(eye.x).toBeCloseTo(0, 12);
     expect(eye.y).toBeCloseTo(CAMERA_HEIGHT, 12);
-    expect(eye.z).toBeCloseTo(0, 12);
+    // On the far side of the aisle, inside the car's far wall.
+    expect(eye.z).toBeCloseTo(CAMERA_ACROSS_AISLE, 12);
+    expect(eye.z).toBeLessThan(CARRIAGE_WALL_LATERAL);
     const forward = camera.getWorldDirection(new Vector3());
     expect(forward.toArray().map((v) => Number(v.toFixed(9)))).toEqual([0, 0, -1]);
-    // The horizon sits above the middle of the view, inside the window.
-    expect(horizonY(camera)).toBeGreaterThan(0.3);
-    expect(horizonY(camera)).toBeLessThan(0.5);
+    // The horizon sits above the middle of the view, about 0.41 down, inside the window.
+    expect(horizonY(camera)).toBeCloseTo(0.41, 3);
   });
 
-  it('frames the sky with the upper frame, pillars, sill and seat edge', () => {
+  it('frames the window with the ads and rack above and the bench below', () => {
     const { carriage, camera } = setup();
     const horizon = horizonY(camera);
     // Straight out, at the horizon and a little above and below: nothing but the outside.
     for (const [x, y] of [
       [0.5, horizon],
-      [0.2, horizon - 0.2],
-      [0.8, horizon + 0.2],
+      [0.2, horizon - 0.15],
+      [0.6, horizon + 0.2],
     ] as const) {
       expect(hitAt(carriage, camera, x, y), `${x}, ${y}`).toBeNull();
     }
-    expect(hitAt(carriage, camera, 0.5, 0.01)?.name).toBe('carriage-wall');
-    expect(hitAt(carriage, camera, 0.01, horizon)?.name).toBe('carriage-wall');
-    expect(hitAt(carriage, camera, 0.99, horizon)?.name).toBe('carriage-wall');
-    expect(hitAt(carriage, camera, 0.5, 0.99)?.name).toBe('carriage-seat');
-    // Below the window: the sill's top, facing up, then its front.
-    const below: string[] = [];
-    for (let y = horizon; y < 1; y += 0.01) {
-      const hit = hitAt(carriage, camera, 0.4, y);
-      const label = hit ? `${hit.name}${hit.normal.y > 0.9 ? ' top' : ''}` : 'outside';
-      if (below[below.length - 1] !== label) below.push(label);
+    // Down a column clear of the poles, mullion and straps: ads (cut off by the top of the
+    // view), the strap rail and luggage rack, the wall and window frame, the view out, the
+    // frame and wall again, the bench, and the kick plate under it.
+    const labels = column(carriage, camera, 0.27);
+    expect(labels[0]).toBe('carriage-posters');
+    expect(labels.indexOf('carriage-stainless')).toBeGreaterThan(0);
+    const out = labels.indexOf('outside');
+    expect(out).toBeGreaterThan(labels.indexOf('carriage-stainless'));
+    expect(labels[out - 1]).toBe('carriage-panels');
+    expect(labels[out + 1]).toBe('carriage-panels');
+    expect(labels[out + 2]).toBe('carriage-seat');
+    expect(labels[labels.length - 1]).toBe('carriage-stainless');
+    expect(labels.filter((l) => l === 'outside')).toHaveLength(1);
+    // The ads run along the whole top of the view.
+    for (const x of [-1.2, 0, 0.6, 1.2]) {
+      const p = screenOf(carriage, camera, new Vector3(x, 2.3, -CARRIAGE_WALL_LATERAL));
+      expect(hitAt(carriage, camera, p.x, 0.01)?.name, `poster at ${x}`).toBe('carriage-posters');
     }
-    expect(below.slice(0, 3)).toEqual(['outside', 'carriage-wood top', 'carriage-wood']);
-    expect(below).toContain('carriage-seat');
-    expect(below[below.length - 1]).toBe('carriage-seat');
+    // The grab poles stand floor to ceiling, in front of the window.
+    let poles = 0;
+    for (const x of POLES.x) {
+      const sx = screenOf(carriage, camera, new Vector3(x, CAMERA_EYE_ABOVE_FLOOR, -CARRIAGE_WALL_LATERAL + POLES.out)).x;
+      if (sx < 0 || sx > 1) continue;
+      poles++;
+      for (const y of [0.02, horizon, 0.98]) expect(hitAt(carriage, camera, sx, y)?.name, `pole ${x} at ${y}`).toBe('carriage-stainless');
+    }
+    expect(poles).toBe(2);
+  });
+
+  it('keeps the view out dominant: about half the frame, at 16:9 and more at 4:3', () => {
+    const wide = setup(16 / 9);
+    const share = outsideShare(wide.carriage, wide.camera);
+    expect(share).toBeGreaterThan(0.43);
+    const square = setup(4 / 3);
+    expect(outsideShare(square.carriage, square.camera)).toBeGreaterThan(share);
+  });
+
+  it('shows its strongly rounded window corners and a mullion splitting a wide and a narrow pane', () => {
+    const { carriage, camera } = setup();
+    const w = WINDOW;
+    expect(w.cornerRadius).toBeGreaterThan(0.2);
+    // Each corner of the opening: on the diagonal just inside the square corner is the frame
+    // and wall; just inside the rounded corner is the outside.
+    const glassZ = -CARRIAGE_WALL_LATERAL - w.wallThickness;
+    const r = w.cornerRadius;
+    for (const sx of [-1, 1]) {
+      for (const [sy, y] of [
+        [-1, w.bottom],
+        [1, w.top],
+      ] as const) {
+        const at = (inset: number) => {
+          const p = screenOf(carriage, camera, new Vector3(sx * (w.halfWidth - inset), y - sy * inset, glassZ));
+          return hitAt(carriage, camera, p.x, p.y, true)?.name ?? 'outside';
+        };
+        expect(at(0.02), `square corner ${sx}, ${sy}`).toBe('carriage-panels');
+        expect(at(r * 0.4), `inside the rounded corner ${sx}, ${sy}`).toBe('outside');
+      }
+    }
+    const wide = w.mullionX + w.halfWidth;
+    const narrow = w.halfWidth - w.mullionX;
+    expect(wide / narrow).toBeGreaterThan(1.5);
+    const m = screenOf(carriage, camera, new Vector3(w.mullionX, CAMERA_EYE_ABOVE_FLOOR, glassZ + 0.01));
+    expect(hitAt(carriage, camera, m.x, horizonY(camera))?.name).toBe('carriage-panels');
   });
 
   for (const [label, aspect] of [
@@ -97,12 +195,19 @@ describe('Carriage', () => {
       expect(Math.abs(p.x)).toBeLessThan(0.9);
       expect(Math.abs(p.y)).toBeLessThan(0.9);
       expect(new Raycaster(eye, sun).intersectObject(carriage.interior, true)).toEqual([]);
+      // Nor do the straps cover it as they swing.
+      for (let d = 0; d < 100; d += 1.3) {
+        carriage.update(d, CRUISE_SPEED, 1);
+        carriage.object.updateMatrixWorld(true);
+        eye.copy(camera.getWorldPosition(new Vector3()));
+        expect(new Raycaster(eye, sun).intersectObject(carriage.straps, false), `at ${d}`).toEqual([]);
+      }
     });
   }
 
-  it('stays inside the carriage body, clear of the track envelope and beyond the near plane', () => {
+  it('stays inside the carriage body, clear of the track envelope and well in front of the eye', () => {
     const { carriage } = setup();
-    carriage.interior.traverse((object) => {
+    carriage.object.traverse((object) => {
       const mesh = object as Mesh;
       if (!mesh.isMesh) return;
       mesh.geometry.computeBoundingBox();
@@ -110,28 +215,116 @@ describe('Carriage', () => {
       // Lateral is -z: nothing reaches past the wall, well inside the clearance envelope.
       expect(-box.min.z, mesh.name).toBeLessThanOrEqual(CARRIAGE_WALL_LATERAL + WINDOW.wallThickness + 0.01);
       expect(-box.min.z).toBeLessThan(TRACK_CLEARANCE);
-      // Everything is at least a metre in front of the eye.
-      expect(-box.max.z, mesh.name).toBeGreaterThan(1);
+      // Everything stands at least a metre in front of the eye, across the aisle.
+      if (mesh.name !== 'carriage-straps' && mesh.name !== 'carriage-straps-outline') {
+        expect(CAMERA_ACROSS_AISLE - box.max.z, mesh.name).toBeGreaterThan(1);
+      }
     });
+    // The straps hang from their rail, which is over a metre and a half away.
+    expect(CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL - STRAPS.railOut).toBeGreaterThan(1.5);
   });
 
-  it('is drawn with the toon material, baked textures and palette colours, lit by its own light', () => {
+  it('is drawn with a handful of meshes, the toon material and palette colours, lit by its own light', () => {
     const { carriage } = setup();
+    const meshes: Mesh[] = [];
+    carriage.object.traverse((o) => {
+      if ((o as Mesh).isMesh) meshes.push(o as Mesh);
+    });
+    // Few draw calls: the static geometry is merged by material.
+    expect(meshes.length).toBeLessThanOrEqual(9);
     const material = (mesh: Mesh): ShaderMaterial => mesh.material as ShaderMaterial;
-    for (const mesh of [carriage.wall, carriage.wood, carriage.seat]) {
-      expect(material(mesh).name).toBe('toon');
+    const toon = [carriage.panels, carriage.seat, carriage.stainless, carriage.posters, carriage.straps];
+    for (const mesh of toon) {
+      expect(material(mesh).name, mesh.name).toBe('toon');
       expect(material(mesh).uniforms.uSunDir!.value).toBe(carriage.light);
       expect(material(mesh).uniforms.uRamp).toBe(look.uniforms.uRamp);
-      expect(material(mesh).uniforms.uShadowTint).toBe(look.uniforms.uShadowTint);
+      // The interior's light colours, not the sun's.
+      expect(material(mesh).uniforms.uShadowTint).toBe(carriage.lightColors.uShadowTint);
+      expect(material(mesh).uniforms.uSunColor).toBe(carriage.lightColors.uSunColor);
     }
-    expect(material(carriage.wall).uniforms.uBaseColor!.value.getHex()).toBe(new Color(CARRIAGE.wall).getHex());
-    expect(material(carriage.wood).uniforms.uMap!.value).toBe(textures.woodGrain);
+    expect(carriage.lightColors.uSunColor.value.getHex()).toBe(new Color(INTERIOR_LIGHT.lit).getHex());
+    expect(carriage.lightColors.uShadowTint.value.getHex()).toBe(new Color(INTERIOR_LIGHT.shadowTint).getHex());
     expect(material(carriage.seat).uniforms.uMap!.value).toBe(textures.moquette);
-    // From above, so tops (the sill, the seat's edge) catch it and faces towards the camera are
-    // lit more dimly.
+    expect(material(carriage.posters).uniforms.uMap!.value).toBe(textures.posters);
+    expect(material(carriage.straps).uniforms.uBaseColor!.value.getHex()).toBe(new Color(CARRIAGE.strap).getHex());
+    // Vertex tints are palette colours: the wall and the trim, the cushion and the backrest.
+    const tints = (mesh: Mesh): Set<number> => {
+      const color = mesh.geometry.getAttribute('color');
+      const out = new Set<number>();
+      for (let i = 0; i < color.count; i++) out.add(new Color(color.getX(i), color.getY(i), color.getZ(i)).getHex());
+      return out;
+    };
+    const hex = (c: number) => new Color(c).getHex();
+    expect(tints(carriage.panels)).toEqual(new Set([hex(CARRIAGE.wall), hex(CARRIAGE.trim)]));
+    expect(tints(carriage.seat)).toEqual(new Set([hex(CARRIAGE.seat), hex(CARRIAGE.seatBack)]));
+    expect(tints(carriage.stainless)).toEqual(new Set([hex(CARRIAGE.stainless), hex(CARRIAGE.kickPlate)]));
+    // The glass is a faint transparent tint over the view.
+    expect(material(carriage.glass).transparent).toBe(true);
+    expect(material(carriage.glass).uniforms.uOpacity!.value).toBeLessThan(0.15);
     expect(carriage.light.length()).toBeCloseTo(1, 9);
-    expect(carriage.light.y).toBeGreaterThan(carriage.light.z);
-    expect(carriage.light.z).toBeGreaterThan(0);
+  });
+
+  it('puts the wall and backrest clearly inside the lit band, with an off-white wall and a darker shadow', () => {
+    const { carriage } = setup();
+    const ramp = GOLDEN_HOUR.ramp;
+    const edges = ramp.slice(1).map((stop) => stop.from);
+    const clear = (nDotL: number) => Math.min(...edges.map((e) => Math.abs(nDotL - e)));
+    const wall = new Vector3(0, 0, 1).dot(carriage.light);
+    const tilt = (BENCH.backTiltDeg * Math.PI) / 180;
+    const backrest = new Vector3(0, Math.sin(tilt), Math.cos(tilt)).dot(carriage.light);
+    const top = new Vector3(0, 1, 0).dot(carriage.light);
+    for (const [name, n] of [
+      ['wall', wall],
+      ['backrest', backrest],
+      ['cushion top', top],
+    ] as const) {
+      expect(rampLevel(ramp, n), name).toBe(1);
+      expect(clear(n), `${name} N·L ${n}`).toBeGreaterThan(0.1);
+    }
+    // Every flat face of the panels and the seat sits well away from a band edge.
+    for (const mesh of [carriage.panels, carriage.seat]) {
+      const normal = mesh.geometry.getAttribute('normal');
+      const seen = new Set<string>();
+      for (let i = 0; i < normal.count; i++) {
+        const n = new Vector3().fromBufferAttribute(normal, i);
+        const axisAligned = [n.x, n.y, n.z].filter((v) => Math.abs(Math.abs(v) - 1) < 1e-6).length === 1;
+        const key = n.toArray().map((v) => v.toFixed(3)).join();
+        if (!axisAligned || seen.has(key)) continue;
+        seen.add(key);
+        expect(clear(n.dot(carriage.light)), `${mesh.name} face ${key}`).toBeGreaterThan(0.04);
+      }
+    }
+    // The lit wall reads off-white or cream: bright, near neutral, a touch warm, never pink.
+    const shade = (hex: number, nDotL: number) => shadeToon(look, new Color(hex), nDotL, new Color(), carriage.lightColors);
+    const lit = shade(CARRIAGE.wall, wall).convertLinearToSRGB();
+    expect(lit.r).toBeGreaterThan(0.85);
+    expect(lit.r - lit.b).toBeLessThan(0.12);
+    expect(lit.r - lit.g).toBeLessThan(0.05);
+    expect(lit.r).toBeGreaterThanOrEqual(lit.b);
+    // The moquette's shadow band is clearly darker than its lit band, not just bluer.
+    const luma = (c: Color) => 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+    const seatBase = 0x2c4292; // a mid moquette texel over the neutral seat colour
+    expect(luma(shade(seatBase, 0.05))).toBeLessThan(luma(shade(seatBase, 0.8)) * 0.7);
+    expect(luma(shade(CARRIAGE.wall, 0.05))).toBeLessThan(luma(lit) * 0.8);
+  });
+
+  it('maps every poster to its own cell of the baked atlas', () => {
+    const { carriage } = setup();
+    const uv = carriage.posters.geometry.getAttribute('uv');
+    const cells = new Set<string>();
+    for (let i = 0; i < uv.count; i += 6) {
+      let u = 0;
+      let v = 0;
+      for (let k = 0; k < 6; k++) {
+        u += uv.getX(i + k) / 6;
+        v += uv.getY(i + k) / 6;
+        expect(uv.getX(i + k)).toBeGreaterThanOrEqual(0);
+        expect(uv.getX(i + k)).toBeLessThanOrEqual(1);
+      }
+      cells.add(`${u.toFixed(3)},${v.toFixed(3)}`);
+    }
+    expect(cells.size).toBe(uv.count / 6);
+    expect(cells.size).toBeLessThanOrEqual(POSTER_COUNT);
   });
 
   it('sways with speed, holds still at rest or with sway off, and never turns its heading', () => {
@@ -142,6 +335,7 @@ describe('Carriage', () => {
     for (let d = 0; d < 200; d += 0.7) {
       carriage.update(d, 0, 1);
       expect(carriage.object.position.y).toBe(rest.y);
+      expect(carriage.object.rotation.x).toBe(0);
       carriage.update(d, CRUISE_SPEED, 0);
       expect(carriage.object.rotation.x).toBe(0);
       expect(carriage.object.rotation.z).toBe(0);
@@ -159,6 +353,71 @@ describe('Carriage', () => {
       expect(Math.abs(forward.x)).toBeLessThan(1e-12);
     }
     expect(moved).toBeGreaterThan(0);
-    expect(carriage.pose.roll).toBe(carriage.object.rotation.x);
+    expect(carriage.object.rotation.x).toBe(carriage.pose.roll + carriage.pose.nod);
+  });
+
+  it('nods the view at a rail-joint knock, moving the horizon at least a pixel at 720p', () => {
+    const { carriage, camera } = setup();
+    expect(railJointBump(KNOCK_PEAK)).toBeGreaterThan(0.6);
+    carriage.update(KNOCK_PEAK, CRUISE_SPEED, 1);
+    carriage.object.updateMatrixWorld(true);
+    const withNod = horizonY(camera) * 720;
+    expect(carriage.pose.nod).toBeLessThan(0);
+    // The same pose without the nod: the roll alone.
+    carriage.object.rotation.x = carriage.pose.roll;
+    carriage.object.updateMatrixWorld(true);
+    const rollOnly = horizonY(camera) * 720;
+    expect(Math.abs(withNod - rollOnly)).toBeGreaterThanOrEqual(1);
+    // Over the knock, the horizon jumps by more than the roll alone moves it.
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let d = KNOCK_PEAK - 0.4; d < KNOCK_PEAK + 0.3; d += 0.05) {
+      carriage.update(d, CRUISE_SPEED, 1);
+      carriage.object.updateMatrixWorld(true);
+      const y = horizonY(camera) * 720;
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+    expect(hi - lo).toBeGreaterThanOrEqual(1);
+    // ... and the interior, riding with the camera, does not move on screen at all.
+    const seatPoint = new Vector3(0, BENCH.backTop - 0.1, -CARRIAGE_WALL_LATERAL + 0.12);
+    const onScreen = (d: number) => {
+      carriage.update(d, CRUISE_SPEED, 1);
+      carriage.object.updateMatrixWorld(true);
+      return screenOf(carriage, camera, seatPoint);
+    };
+    const a = onScreen(KNOCK_PEAK - 0.4);
+    const b = onScreen(KNOCK_PEAK);
+    expect(Math.abs(a.y - b.y) * 720).toBeLessThan(1e-6);
+  });
+
+  it('hangs the straps from their rail, swinging only while moving, within a few degrees', () => {
+    const { carriage } = setup();
+    const straps = carriage.straps as InstancedMesh;
+    expect(straps.count).toBe(STRAPS.count);
+    const m = new Matrix4();
+    const position = new Vector3();
+    const q = new Quaternion();
+    const scale = new Vector3();
+    const angle = (i: number): number => {
+      straps.getMatrixAt(i, m);
+      m.decompose(position, q, scale);
+      expect(position.x).toBeCloseTo(strapX(i), 5);
+      expect(position.y).toBeCloseTo(STRAPS.railHeight - STRAPS.railRadius, 5);
+      return 2 * Math.acos(Math.min(Math.abs(q.w), 1));
+    };
+    for (let d = 0; d < 100; d += 2.3) {
+      carriage.update(d, 0, 1);
+      for (let i = 0; i < STRAPS.count; i++) expect(angle(i)).toBe(0);
+      carriage.update(d, CRUISE_SPEED, 0);
+      for (let i = 0; i < STRAPS.count; i++) expect(angle(i)).toBe(0);
+    }
+    let peak = 0;
+    for (let d = 0; d < 200; d += 0.37) {
+      carriage.update(d, CRUISE_SPEED, 1);
+      for (let i = 0; i < STRAPS.count; i++) peak = Math.max(peak, angle(i));
+    }
+    expect(peak).toBeGreaterThan((1 * Math.PI) / 180);
+    expect(peak).toBeLessThan((10 * Math.PI) / 180);
   });
 });

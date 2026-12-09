@@ -237,9 +237,15 @@ const TOON_VERTEX = /* glsl */ `
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying vec2 vUv;
+#ifdef USE_COLOR
+  varying vec3 vTint;
+#endif
 ${NORMAL_GLSL}
 
 void main() {
+  #ifdef USE_COLOR
+    vTint = color;
+  #endif
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
@@ -264,11 +270,17 @@ uniform vec3 uBaseColor;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying vec2 vUv;
+#ifdef USE_COLOR
+  varying vec3 vTint;
+#endif
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 
 void main() {
   vec3 base = uBaseColor;
+  #ifdef USE_COLOR
+    base *= vTint;
+  #endif
   #ifdef USE_TOON_MAP
     base *= texture2D(uMap, vUv).rgb;
   #endif
@@ -292,6 +304,33 @@ export interface ToonOptions {
    * than the sun (the carriage interior). Shared by reference. Default: the look's sun.
    */
   readonly light?: Vector3;
+  /**
+   * The colours of a light of its own (lit, shadow tint, ambient), for surfaces lit by
+   * something other than the sun and sky. Shared by reference. Default: the look's.
+   */
+  readonly lightColors?: LightColorUniforms;
+  /**
+   * Multiply the base colour by the geometry's `color` attribute (linear RGB, from palette
+   * colours), so differently coloured parts can share one mesh and one draw call.
+   */
+  readonly vertexColors?: boolean;
+}
+
+/** The colours of a light, as uniforms that materials lit by it share. */
+export interface LightColorUniforms {
+  [name: string]: IUniform;
+  uSunColor: IUniform<Color>;
+  uShadowTint: IUniform<Color>;
+  uAmbient: IUniform<Color>;
+}
+
+/** Light colour uniforms from sRGB `0xRRGGBB` numbers (from the palette). */
+export function createLightColors(lit: number, shadowTint: number, ambient: number): LightColorUniforms {
+  return {
+    uSunColor: { value: new Color(lit) },
+    uShadowTint: { value: new Color(shadowTint) },
+    uAmbient: { value: new Color(ambient) },
+  };
 }
 
 /** A cel-shaded material. Its look uniforms are the shared objects, so a palette change reaches it. */
@@ -301,6 +340,7 @@ export function createToonMaterial(look: Look, options: ToonOptions = {}): Shade
     uniforms: {
       ...look.uniforms,
       ...(options.light ? { uSunDir: { value: options.light } } : {}),
+      ...options.lightColors,
       uBaseColor: { value: new Color(options.color ?? NEUTRAL_ALBEDO) },
       ...(options.map ? { uMap: { value: options.map } } : {}),
     },
@@ -308,17 +348,26 @@ export function createToonMaterial(look: Look, options: ToonOptions = {}): Shade
     fragmentShader: TOON_FRAGMENT,
   });
   if (options.map) material.defines = { USE_TOON_MAP: '' };
+  // Three.js declares the `color` attribute and defines USE_COLOR for this.
+  if (options.vertexColors) material.vertexColors = true;
   return material;
 }
 
 /**
  * The colour a toon surface of linear base colour `base` shades to at a given `N·L`, before
  * aerial perspective; a CPU mirror of the shader for tests. Writes into and returns `target`.
+ * `lightColors` mirrors {@link ToonOptions.lightColors}.
  */
-export function shadeToon(look: Look, base: Color, nDotL: number, target: Color): Color {
-  const u = look.uniforms;
+export function shadeToon(
+  look: Look,
+  base: Color,
+  nDotL: number,
+  target: Color,
+  lightColors?: LightColorUniforms,
+): Color {
+  const u = lightColors ?? look.uniforms;
   const level = rampLevel(look.palette.ramp, Math.min(Math.max(nDotL, 0), 1));
-  const lift = (1 - level) * u.uShadowLift.value;
+  const lift = (1 - level) * look.uniforms.uShadowLift.value;
   const light = (c: 'r' | 'g' | 'b'): number =>
     u.uShadowTint.value[c] + (u.uSunColor.value[c] - u.uShadowTint.value[c]) * level + u.uAmbient.value[c];
   return target.setRGB(
@@ -382,18 +431,26 @@ void main() {
 }
 `;
 
+export interface OutlineOptions {
+  /** Width (m) up close; default OUTLINE_WIDTH_M. */
+  readonly width?: number;
+  /** A light of its own whose shadow tint colours the outline, as in {@link ToonOptions}. */
+  readonly lightColors?: LightColorUniforms;
+}
+
 /**
  * Material of an inverted-hull outline: back faces pushed out along the normals. `baseColor`
  * is sRGB `0xRRGGBB`; the shader darkens it (see {@link outlineColor}).
  */
-export function createOutlineMaterial(look: Look, baseColor: number): ShaderMaterial {
+export function createOutlineMaterial(look: Look, baseColor: number, options: OutlineOptions = {}): ShaderMaterial {
   return new ShaderMaterial({
     name: 'toon-outline',
     uniforms: {
       ...look.uniforms,
+      ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },
-      uOutlineWidth: { value: OUTLINE_WIDTH_M },
+      uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_M },
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
     },

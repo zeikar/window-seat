@@ -1,32 +1,60 @@
 import {
+  BufferAttribute,
   BoxGeometry,
   CylinderGeometry,
+  Euler,
+  ExtrudeGeometry,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
+  Path,
+  PlaneGeometry,
+  Quaternion,
+  ShaderMaterial,
+  Shape,
+  ShapeGeometry,
+  TorusGeometry,
   Vector3,
+  Color,
   type BufferGeometry,
   type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_VIEW_SHIFT,
   CARRIAGE_FLOOR_ABOVE_RAIL,
+  CARRIAGE_OUTLINE_WIDTH_M,
   CARRIAGE_WALL_LATERAL,
   INTERIOR_LIGHT_DIRECTION,
   TRACK_BED_HEIGHT,
 } from '../config';
-import { CARRIAGE } from '../palette';
-import { createSwayPose, swayPose, type SwayPose } from '../sim/sway';
-import type { BakedTextures } from './bake';
-import { createToonMaterial, type Look } from './toon';
+import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
+import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
+import { MOQUETTE_SEAM_U, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
+import {
+  createLightColors,
+  createOutline,
+  createOutlineMaterial,
+  createToonMaterial,
+  type LightColorUniforms,
+  type Look,
+} from './toon';
 
 // The carriage interior and the camera inside it.
 //
-// The carriage is a rig at the origin: the camera and the interior foreground (window frame,
-// sill, seat edge) are its children, so they sway together and the interior holds still on
-// screen while the world outside appears to move. Its heading never turns: the camera always
-// looks out sideways towards -z (`lateral`), and the line runs along x (see config.ts).
+// A commuter car with longitudinal benches, seen across the aisle: the opposite wall with a
+// big round-cornered window (a wide pane and a narrow one), the blue bench below it, grab
+// poles in front, and above, the luggage rack, a rail of hanging straps and a row of ad
+// posters cut off by the top of the view.
+//
+// The carriage is a rig at the origin: the camera and the interior are its children, so they
+// sway together and the interior holds still on screen while the world outside appears to
+// move. Only the straps swing against it, and the rail-joint knock nods the view, rocking the
+// world outside against the interior. The rig's heading never turns: the camera always looks
+// out sideways towards -z (`lateral`), and the line runs along x (see config.ts).
 //
 // Rig-local units are metres from the carriage floor, on the track centreline.
 
@@ -37,173 +65,383 @@ export const CARRIAGE_FLOOR_HEIGHT = TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAI
 /** Height of the camera above the ground datum at rest (m). */
 export const CAMERA_HEIGHT = CARRIAGE_FLOOR_HEIGHT + CAMERA_EYE_ABOVE_FLOOR;
 
-/** The window and the wall around it, in rig-local metres. */
+/** The window-side wall's inner face, rig-local z. */
+const WALL_Z = -CARRIAGE_WALL_LATERAL;
+
+/** The window, in rig-local metres. */
 export const WINDOW = {
-  /** Top of the sill (its inner edge) above the floor. */
-  sill: 0.86,
-  /** Top of the opening above the floor. */
-  top: 1.72,
+  /** Bottom and top of the glass opening above the floor. */
+  bottom: 0.8,
+  top: 2.05,
   /** Half the opening's width along the line. */
-  halfWidth: 0.95,
-  /** Pillar of wall between neighbouring windows. */
-  pillar: 0.42,
+  halfWidth: 2.05,
+  /** Radius of its strongly rounded corners. */
+  cornerRadius: 0.26,
   /** Wall thickness: the glass line is this far beyond the wall's inner face. */
-  wallThickness: 0.07,
-  /** Width of the wooden frame around the opening, and how far it stands proud of the wall. */
-  frame: 0.045,
-  frameProud: 0.015,
-  /** The sill: thickness, how far it reaches into the carriage, and its tilt towards the glass. */
-  sillThickness: 0.035,
-  sillDepth: 0.13,
-  sillTiltDeg: 4,
+  wallThickness: 0.05,
+  /** Face width of the thin metal frame around the opening, and how far it stands proud. */
+  frame: 0.04,
+  frameProud: 0.012,
+  /** The mullion splitting a wide pane (towards -x) from a narrow one: centre and half-width. */
+  mullionX: 0.62,
+  mullionHalfWidth: 0.022,
 } as const;
 
-/** The bench seat under the window: the rolled top of its backrest and the backrest itself. */
-const SEAT = {
-  rollRadius: 0.075,
-  /** Centre of the roll above the floor, and in front of the wall. */
-  rollHeight: 0.73,
-  rollOut: 0.17,
-  backBottom: 0.4,
-  backThickness: 0.08,
-  backTiltDeg: 10,
-  halfLength: 3,
+/** The bench below the window, in rig-local metres (z measured out from the wall). */
+export const BENCH = {
+  halfLength: 4.5,
+  /** One seat's width along the line: the moquette's seams fall every this many metres. */
+  seatWidth: 0.46,
+  cushionTop: 0.44,
+  cushionThickness: 0.1,
+  /** The cushion's back and front, out from the wall. */
+  cushionBack: 0.05,
+  cushionFront: 0.54,
+  /** Radius of the cushion's rolled front edge. */
+  frontRadius: 0.05,
+  /** The backrest: height of its top, its lean back towards the wall, thickness, top roll. */
+  backTop: 0.74,
+  backTiltDeg: 12,
+  backThickness: 0.07,
+  backTopRadius: 0.035,
+  /** The stainless kick plate under the cushion's front, set back this far from it. */
+  kickInset: 0.04,
 } as const;
 
-/** How far along the line the wall runs each way (m), with windows repeating along it. */
-const WALL_HALF_LENGTH = 6;
-/** Metres of surface per repeat of a baked texture. */
-const WOOD_TILE_M = 0.6;
-const MOQUETTE_TILE_M = 0.3;
+/** The luggage rack above the window and the strap rail in front of it. */
+const RACK = {
+  height: 2.1,
+  /** Its longitudinal rods, out from the wall, and the front rail. */
+  rods: [0.06, 0.11, 0.16, 0.21, 0.26] as const,
+  rodRadius: 0.0055,
+  front: 0.31,
+  frontRadius: 0.012,
+  /** Brackets holding the rack to the wall, along the line. */
+  brackets: [-4.1, -2.25, 2.25, 4.1] as const,
+} as const;
 
-type Axis = 'x' | 'y' | 'z';
-const AXES: readonly Axis[] = ['x', 'y', 'z'];
+/** The hanging grab straps, in rig-local metres. */
+export const STRAPS = {
+  /** The rail they hang from: height, out from the wall, radius. */
+  railHeight: 2.15,
+  railOut: 0.42,
+  railRadius: 0.012,
+  /**
+   * Where they hang along the line: evenly, but with the low golden-hour sun's line of sight
+   * falling between two of them.
+   */
+  spacing: 0.55,
+  offset: 0.55,
+  count: 15,
+  /** The strap band: length, width, thickness. */
+  length: 0.22,
+  width: 0.024,
+  thickness: 0.004,
+  /** The triangular handle: circumradius and tube radius. */
+  handleRadius: 0.075,
+  handleTube: 0.011,
+} as const;
 
-interface Slab {
-  readonly x: readonly [number, number];
-  readonly y: readonly [number, number];
-  readonly z: readonly [number, number];
-}
+/** The stainless grab poles in front of the bench, floor to ceiling. */
+export const POLES = {
+  /** Along the line, on the seams between seats. */
+  x: [-0.46, 1.38] as const,
+  /** Out from the wall: at the cushion's front edge. */
+  out: 0.56,
+  radius: 0.018,
+  height: 2.55,
+} as const;
+
+/** The ad posters: a row along the top of the wall, and one beside the window each side. */
+export const POSTERS = {
+  width: 0.51,
+  height: 0.34,
+  /** The top row: bottom edge above the floor, and the spacing of their centres. */
+  rowBottom: 2.16,
+  rowPitch: 0.6,
+  rowCount: 13,
+  /** The two beside the window: centre x either side, and bottom edge. */
+  sideX: 2.48,
+  sideBottom: 1.22,
+  /** Width of their thin metal frames. */
+  frame: 0.012,
+} as const;
+
+/** Wall extent: along the line each way, and up to the ceiling. */
+const WALL_HALF_LENGTH = 4.5;
+const WALL_HEIGHT = 2.55;
+/** Panel seams in the wall: vertical ones along the line, and a horizontal one under the rack. */
+const SEAMS_X = [-3.6, -2.17, 2.17, 3.6] as const;
+const SEAM_Y = 2.08;
+const SEAM_WIDTH = 0.006;
+
+/** The attributes a merged part keeps. */
+const KEPT_ATTRIBUTES = ['position', 'normal', 'uv', 'color'];
 
 /**
- * A box between two corners, with UVs mapped from its own position (texture `v` running along
- * `grain`), so a baked texture tiles at a constant size on every face instead of stretching.
- * Tilted by `tiltDeg` about the along-line axis through its centre.
+ * Merge parts into one geometry (non-indexed: position, normal, uv, and color when every part
+ * is tinted), disposing the parts.
  */
-function slab(s: Slab, tile: number, grain: Axis, tiltDeg = 0): BufferGeometry {
-  const size = (a: readonly [number, number]): number => Math.abs(a[1] - a[0]);
-  const mid = (a: readonly [number, number]): number => (a[0] + a[1]) / 2;
-  const geometry = new BoxGeometry(size(s.x), size(s.y), size(s.z));
-  const position = geometry.getAttribute('position');
-  const normal = geometry.getAttribute('normal');
-  const uv = geometry.getAttribute('uv');
-  const centre = { x: mid(s.x), y: mid(s.y), z: mid(s.z) };
-  for (let i = 0; i < position.count; i++) {
-    const p = { x: position.getX(i) + centre.x, y: position.getY(i) + centre.y, z: position.getZ(i) + centre.z };
-    const n = [Math.abs(normal.getX(i)), Math.abs(normal.getY(i)), Math.abs(normal.getZ(i))];
-    const facing = AXES[n.indexOf(Math.max(...n))] ?? 'z';
-    const across = AXES.filter((a) => a !== facing);
-    const v = facing === grain ? (across[1] ?? 'y') : grain;
-    const u = across.find((a) => a !== v) ?? 'x';
-    uv.setXY(i, p[u] / tile, p[v] / tile);
-  }
-  geometry.rotateX(tiltDeg * DEG);
-  geometry.translate(centre.x, centre.y, centre.z);
+function merged(parts: BufferGeometry[]): BufferGeometry {
+  const flat = parts.map((part) => {
+    const out = part.index ? part.toNonIndexed() : part;
+    if (out !== part) part.dispose();
+    for (const name of Object.keys(out.attributes)) {
+      if (!KEPT_ATTRIBUTES.includes(name)) out.deleteAttribute(name);
+    }
+    return out;
+  });
+  const geometry = mergeGeometries(flat, false);
+  for (const part of flat) part.dispose();
+  if (!geometry) throw new Error('carriage geometry failed to merge');
+  geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
   return geometry;
 }
 
-/** A round bar along the line (x), with UVs in metres / tile. */
-function bar(radius: number, halfLength: number, y: number, z: number, tile: number): BufferGeometry {
-  const geometry = new CylinderGeometry(radius, radius, halfLength * 2, 24, 1);
-  const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, (uv.getX(i) * 2 * Math.PI * radius) / tile, (uv.getY(i) * halfLength * 2) / tile);
-  }
+/** Give every vertex of a part the same tint (a palette colour), for a vertex-coloured mesh. */
+function tinted(geometry: BufferGeometry, hex: number): BufferGeometry {
+  const c = new Color(hex);
+  const count = geometry.getAttribute('position').count;
+  const data = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) data.set([c.r, c.g, c.b], i * 3);
+  geometry.setAttribute('color', new BufferAttribute(data, 3));
+  return geometry;
+}
+
+/** A box between two corners. */
+function box(x: readonly [number, number], y: readonly [number, number], z: readonly [number, number]): BufferGeometry {
+  const geometry = new BoxGeometry(x[1] - x[0], y[1] - y[0], z[1] - z[0]);
+  geometry.translate((x[0] + x[1]) / 2, (y[0] + y[1]) / 2, (z[0] + z[1]) / 2);
+  return geometry;
+}
+
+/** A round bar along the line (x), centred at (y, z). */
+function rod(radius: number, halfLength: number, y: number, z: number, segments = 16): BufferGeometry {
+  const geometry = new CylinderGeometry(radius, radius, halfLength * 2, segments, 1);
   geometry.rotateZ(Math.PI / 2);
   geometry.translate(0, y, z);
   return geometry;
 }
 
-function merged(parts: BufferGeometry[]): BufferGeometry {
-  const geometry = mergeGeometries(parts, false);
-  for (const part of parts) part.dispose();
-  if (!geometry) throw new Error('carriage geometry failed to merge');
-  geometry.computeBoundingSphere();
+/** A rounded rectangle as a path (counter-clockwise), for shapes and holes. */
+function roundedRect(path: Path, x0: number, y0: number, x1: number, y1: number, r: number): Path {
+  path.moveTo(x0 + r, y0);
+  path.lineTo(x1 - r, y0);
+  path.absarc(x1 - r, y0 + r, r, -Math.PI / 2, 0, false);
+  path.lineTo(x1, y1 - r);
+  path.absarc(x1 - r, y1 - r, r, 0, Math.PI / 2, false);
+  path.lineTo(x0 + r, y1);
+  path.absarc(x0 + r, y1 - r, r, Math.PI / 2, Math.PI, false);
+  path.lineTo(x0, y0 + r);
+  path.absarc(x0 + r, y0 + r, r, Math.PI, Math.PI * 1.5, false);
+  return path;
+}
+
+/** The window opening's outline (the glass), grown by `grow` metres all round. */
+function windowOutline(path: Path, grow: number): Path {
+  const w = WINDOW;
+  return roundedRect(path, -w.halfWidth - grow, w.bottom - grow, w.halfWidth + grow, w.top + grow, w.cornerRadius + grow);
+}
+
+/** Corner segments of the rounded shapes. */
+const CURVE_SEGMENTS = 16;
+
+/** The wall: off-white panels around the window opening (and its frame). */
+function wallGeometry(): BufferGeometry {
+  const shape = new Shape();
+  shape.moveTo(-WALL_HALF_LENGTH, 0);
+  shape.lineTo(WALL_HALF_LENGTH, 0);
+  shape.lineTo(WALL_HALF_LENGTH, WALL_HEIGHT);
+  shape.lineTo(-WALL_HALF_LENGTH, WALL_HEIGHT);
+  shape.lineTo(-WALL_HALF_LENGTH, 0);
+  shape.holes.push(windowOutline(new Path(), WINDOW.frame));
+  const geometry = new ShapeGeometry(shape, CURVE_SEGMENTS);
+  geometry.translate(0, 0, WALL_Z);
   return geometry;
 }
 
-/** Wall panels and pillars: cream painted metal. */
-function wallGeometry(): BufferGeometry {
-  const w = WINDOW;
-  const face = -CARRIAGE_WALL_LATERAL;
-  const z = [face - w.wallThickness, face] as const;
-  const span = [-WALL_HALF_LENGTH, WALL_HALF_LENGTH] as const;
-  const parts = [
-    // Below the sill (its top hidden inside the sill), and above the window frame.
-    slab({ x: span, y: [0, w.sill - 0.03], z }, 1, 'x'),
-    slab({ x: span, y: [w.top + 0.01, 2.6], z }, 1, 'x'),
-  ];
-  // Pillars between the windows, tucked just behind the frames so their sides never fight them.
-  const pitch = 2 * w.halfWidth + w.pillar;
-  for (let k = -3; k <= 2; k++) {
-    const x0 = k * pitch + w.halfWidth + 0.01;
-    const x1 = (k + 1) * pitch - w.halfWidth - 0.01;
-    if (x1 < -WALL_HALF_LENGTH || x0 > WALL_HALF_LENGTH) continue;
-    parts.push(slab({ x: [x0, x1], y: [w.sill - 0.03, w.top + 0.02], z }, 1, 'x'));
-  }
-  return merged(parts);
+/** The painted panels: the off-white wall, and its light grey metal trim. One mesh. */
+function panelGeometry(): BufferGeometry {
+  return merged([tinted(wallGeometry(), CARRIAGE.wall), ...trimParts().map((part) => tinted(part, CARRIAGE.trim))]);
 }
 
-/** The window frames and the sill: varnished wood. */
-function woodGeometry(): BufferGeometry {
+/** Light grey metal: the window frame lining the opening, the mullion, seams, poster frames. */
+function trimParts(): BufferGeometry[] {
   const w = WINDOW;
-  const face = -CARRIAGE_WALL_LATERAL;
-  const glass = face - w.wallThickness;
-  const z = [glass, face + w.frameProud] as const;
-  const parts: BufferGeometry[] = [];
-  const pitch = 2 * w.halfWidth + w.pillar;
-  for (let k = -2; k <= 2; k++) {
-    const c = k * pitch;
-    const outer = w.halfWidth + w.frame;
-    if (c + outer < -WALL_HALF_LENGTH || c - outer > WALL_HALF_LENGTH) continue;
-    // Stiles either side, and the head rail across the top: they line the opening's reveal.
-    parts.push(slab({ x: [c - outer, c - w.halfWidth], y: [w.sill - 0.01, w.top + w.frame], z }, WOOD_TILE_M, 'y'));
-    parts.push(slab({ x: [c + w.halfWidth, c + outer], y: [w.sill - 0.01, w.top + w.frame], z }, WOOD_TILE_M, 'y'));
-    parts.push(slab({ x: [c - outer, c + outer], y: [w.top, w.top + w.frame], z }, WOOD_TILE_M, 'x'));
-  }
-  // The sill: one ledge along the wall, reaching to the glass, tilted a little towards it.
-  parts.push(
-    slab(
-      {
-        x: [-WALL_HALF_LENGTH, WALL_HALF_LENGTH],
-        y: [w.sill - w.sillThickness, w.sill],
-        z: [glass, face + w.sillDepth],
-      },
-      WOOD_TILE_M,
-      'x',
-      -w.sillTiltDeg,
+  const glass = WALL_Z - w.wallThickness;
+  // The frame: a rounded ring, its face proud of the wall and its inner side lining the reveal
+  // back to the glass.
+  const ring = new Shape();
+  windowOutline(ring, w.frame);
+  ring.holes.push(windowOutline(new Path(), 0));
+  const frame = new ExtrudeGeometry(ring, {
+    depth: w.wallThickness + w.frameProud,
+    bevelEnabled: false,
+    curveSegments: CURVE_SEGMENTS,
+  });
+  frame.translate(0, 0, glass);
+  const parts: BufferGeometry[] = [
+    frame,
+    box(
+      [w.mullionX - w.mullionHalfWidth, w.mullionX + w.mullionHalfWidth],
+      [w.bottom - 0.01, w.top + 0.01],
+      [glass, WALL_Z + w.frameProud * 0.5],
     ),
-  );
+  ];
+  // Panel seams: thin strips just proud of the wall.
+  const seam = [WALL_Z, WALL_Z + 0.002] as const;
+  for (const x of SEAMS_X) parts.push(box([x - SEAM_WIDTH / 2, x + SEAM_WIDTH / 2], [0, WALL_HEIGHT], seam));
+  parts.push(box([-WALL_HALF_LENGTH, WALL_HALF_LENGTH], [SEAM_Y - SEAM_WIDTH / 2, SEAM_Y + SEAM_WIDTH / 2], seam));
+  // Poster frames.
+  const p = POSTERS;
+  const z = [WALL_Z, WALL_Z + 0.01] as const;
+  for (const [cx, bottom] of posterPlaces()) {
+    const x0 = cx - p.width / 2 - p.frame;
+    const x1 = cx + p.width / 2 + p.frame;
+    const y0 = bottom - p.frame;
+    const y1 = bottom + p.height + p.frame;
+    parts.push(box([x0, x1], [y0, bottom], z), box([x0, x1], [bottom + p.height, y1], z));
+    parts.push(box([x0, cx - p.width / 2], [bottom, bottom + p.height], z));
+    parts.push(box([cx + p.width / 2, x1], [bottom, bottom + p.height], z));
+  }
+  return parts;
+}
+
+/** Centre x and bottom edge of every poster: the top row, then the two beside the window. */
+function posterPlaces(): [number, number][] {
+  const p = POSTERS;
+  const places: [number, number][] = [];
+  for (let i = 0; i < p.rowCount; i++) places.push([(i - (p.rowCount - 1) / 2) * p.rowPitch, p.rowBottom]);
+  places.push([-p.sideX, p.sideBottom], [p.sideX, p.sideBottom]);
+  return places;
+}
+
+/** The posters: one quad each, mapped to its own cell of the baked atlas. */
+function posterGeometry(): BufferGeometry {
+  const p = POSTERS;
+  const parts = posterPlaces().map(([cx, bottom], i) => {
+    const quad = new PlaneGeometry(p.width, p.height);
+    const [u0, v0, u1, v1] = posterUv(i % POSTER_COUNT);
+    const uv = quad.getAttribute('uv');
+    for (let k = 0; k < uv.count; k++) {
+      uv.setXY(k, uv.getX(k) > 0.5 ? u1 : u0, uv.getY(k) > 0.5 ? v1 : v0);
+    }
+    quad.translate(cx, bottom + p.height / 2, WALL_Z + 0.006);
+    return quad;
+  });
   return merged(parts);
 }
 
-/** The bench seat's backrest under the window, with its rolled moquette top edge. */
+/** Moquette UVs: u along the line, one tile per seat with the seam on the seat boundaries. */
+function seatUvs(geometry: BufferGeometry): BufferGeometry {
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  const s = BENCH.seatWidth;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, position.getX(i) / s + MOQUETTE_SEAM_U, (position.getY(i) + position.getZ(i)) / s);
+  }
+  return geometry;
+}
+
+/** The bench: its cushion with a rolled front edge, and the leaning backrest with a rolled top. */
 function seatGeometry(): BufferGeometry {
-  const s = SEAT;
-  const face = -CARRIAGE_WALL_LATERAL;
-  const rollZ = face + s.rollOut;
-  const back = slab(
-    {
-      x: [-s.halfLength, s.halfLength],
-      y: [s.backBottom, s.rollHeight],
-      z: [rollZ - s.backThickness / 2, rollZ + s.backThickness / 2],
-    },
-    MOQUETTE_TILE_M,
-    'x',
-    // Top leaning back towards the wall.
-    -s.backTiltDeg,
+  const b = BENCH;
+  const back = WALL_Z + b.cushionBack;
+  const front = WALL_Z + b.cushionFront;
+  const cushion = box(
+    [-b.halfLength, b.halfLength],
+    [b.cushionTop - b.cushionThickness, b.cushionTop],
+    [back, front - b.frontRadius],
   );
-  return merged([back, bar(s.rollRadius, s.halfLength, s.rollHeight, rollZ, MOQUETTE_TILE_M)]);
+  const roll = rod(b.frontRadius, b.halfLength, b.cushionTop - b.frontRadius, front - b.frontRadius, 24);
+  // The backrest leans back towards the wall, pivoting at its foot on the cushion.
+  const height = (b.backTop - b.cushionTop) / Math.cos(b.backTiltDeg * DEG);
+  const rest = new BoxGeometry(b.halfLength * 2, height, b.backThickness);
+  rest.translate(0, height / 2, b.backThickness / 2);
+  rest.rotateX(-b.backTiltDeg * DEG);
+  const foot = back + b.backThickness * 0.6;
+  rest.translate(0, b.cushionTop - 0.02, foot);
+  const topZ = foot + b.backThickness / 2 - Math.sin(b.backTiltDeg * DEG) * height;
+  const top = rod(b.backTopRadius, b.halfLength, b.backTop, topZ, 24);
+  return merged([
+    ...[cushion, roll].map((part) => tinted(seatUvs(part), CARRIAGE.seat)),
+    ...[rest, top].map((part) => tinted(seatUvs(part), CARRIAGE.seatBack)),
+  ]);
+}
+
+/** Brushed stainless: grab poles, the luggage rack, the strap rail, the kick plate. Tinted. */
+function stainlessGeometry(): BufferGeometry {
+  const b = BENCH;
+  const r = RACK;
+  const parts: BufferGeometry[] = [];
+  for (const x of POLES.x) {
+    const pole = new CylinderGeometry(POLES.radius, POLES.radius, POLES.height, 20, 1);
+    pole.translate(x, POLES.height / 2, WALL_Z + POLES.out);
+    parts.push(pole);
+  }
+  for (const out of r.rods) parts.push(rod(r.rodRadius, WALL_HALF_LENGTH, r.height, WALL_Z + out, 8));
+  parts.push(rod(r.frontRadius, WALL_HALF_LENGTH, r.height + 0.005, WALL_Z + r.front));
+  for (const x of r.brackets) parts.push(box([x - 0.006, x + 0.006], [r.height - 0.05, r.height + 0.01], [WALL_Z, WALL_Z + r.front]));
+  parts.push(rod(STRAPS.railRadius, WALL_HALF_LENGTH, STRAPS.railHeight, WALL_Z + STRAPS.railOut));
+  // The kick plate: from the floor up under the cushion, a little behind its front.
+  const kick = box(
+    [-b.halfLength, b.halfLength],
+    [0.02, b.cushionTop - b.cushionThickness],
+    [WALL_Z + b.cushionBack, WALL_Z + b.cushionFront - b.kickInset],
+  );
+  return merged([...parts.map((part) => tinted(part, CARRIAGE.stainless)), tinted(kick, CARRIAGE.kickPlate)]);
+}
+
+/** One strap, hanging from its pivot at the origin: a band and a triangular handle, point up. */
+function strapGeometry(): BufferGeometry {
+  const s = STRAPS;
+  const band = box([-s.width / 2, s.width / 2], [-s.length, 0], [-s.thickness / 2, s.thickness / 2]);
+  // Three tubular segments make the ring a triangle; turned so a corner points up to the band.
+  const handle = new TorusGeometry(s.handleRadius, s.handleTube, 8, 3);
+  handle.rotateZ(Math.PI / 2);
+  handle.translate(0, -s.length - s.handleRadius + s.handleTube, 0);
+  return merged([band, handle]);
+}
+
+/** Where strap `i` hangs along the line. */
+export function strapX(i: number): number {
+  return STRAPS.offset + (i - Math.floor(STRAPS.count / 2)) * STRAPS.spacing;
+}
+
+const GLASS_VERTEX = /* glsl */ `
+void main() {
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const GLASS_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+uniform float uOpacity;
+
+void main() {
+  gl_FragColor = vec4(uColor, uOpacity);
+  #include <colorspace_fragment>
+}
+`;
+
+/** The window glass: a faint flat tint over the view. */
+function glassMesh(): Mesh {
+  const shape = new Shape();
+  windowOutline(shape, 0);
+  const geometry = new ShapeGeometry(shape, CURVE_SEGMENTS);
+  geometry.translate(0, 0, WALL_Z - WINDOW.wallThickness + 0.004);
+  const material = new ShaderMaterial({
+    name: 'carriage-glass',
+    uniforms: { uColor: { value: new Color(CARRIAGE.glass) }, uOpacity: { value: GLASS_TINT_OPACITY } },
+    vertexShader: GLASS_VERTEX,
+    fragmentShader: GLASS_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+  });
+  const mesh = new Mesh(geometry, material);
+  mesh.name = 'carriage-glass';
+  return mesh;
 }
 
 /**
@@ -213,38 +451,88 @@ function seatGeometry(): BufferGeometry {
 export class Carriage {
   /** The rig: moves with the carriage body's sway. */
   readonly object = new Group();
-  /** The interior foreground meshes. */
+  /** The opaque interior meshes (everything but the glass). */
   readonly interior = new Group();
-  readonly wall: Mesh;
-  readonly wood: Mesh;
+  /** The wall and its trim (window frame, mullion, seams, poster frames), vertex-coloured. */
+  readonly panels: Mesh;
   readonly seat: Mesh;
+  readonly stainless: Mesh;
+  readonly posters: Mesh;
+  readonly straps: InstancedMesh;
+  readonly glass: Mesh;
   /** The current sway pose (read-only outside). */
   readonly pose: SwayPose = createSwayPose();
+  /** Each strap's current swing (read-only outside). */
+  readonly swings: readonly StrapSwing[];
   /** World-space direction towards the interior's light, shared by its materials. */
   readonly light = new Vector3(...INTERIOR_LIGHT_DIRECTION).normalize();
+  /** The interior light's colours, shared by its materials. */
+  readonly lightColors: LightColorUniforms = createLightColors(
+    INTERIOR_LIGHT.lit,
+    INTERIOR_LIGHT.shadowTint,
+    INTERIOR_LIGHT.ambient,
+  );
+
+  // Scratch objects for the strap matrices, so update allocates nothing.
+  private readonly strapPivots: readonly Vector3[];
+  private readonly euler = new Euler();
+  private readonly quaternion = new Quaternion();
+  private readonly unit = new Vector3(1, 1, 1);
+  private readonly matrix = new Matrix4();
 
   constructor(look: Look, textures: BakedTextures, camera: PerspectiveCamera) {
     this.object.name = 'carriage';
     this.interior.name = 'carriage-interior';
 
-    // Lit by the interior's own light, shaded through the shared ramp and palette colours.
-    const light = this.light;
-    this.wall = new Mesh(wallGeometry(), createToonMaterial(look, { color: CARRIAGE.wall, light }));
-    this.wall.name = 'carriage-wall';
-    this.wood = new Mesh(
-      woodGeometry(),
-      createToonMaterial(look, { color: CARRIAGE.wood, map: textures.woodGrain, light }),
-    );
-    this.wood.name = 'carriage-wood';
-    this.seat = new Mesh(
-      seatGeometry(),
-      createToonMaterial(look, { color: CARRIAGE.seat, map: textures.moquette, light }),
-    );
-    this.seat.name = 'carriage-seat';
-    this.interior.add(this.wall, this.wood, this.seat);
+    // Lit by the interior's own light, shaded through the shared ramp.
+    const lit = { light: this.light, lightColors: this.lightColors };
+    const outline = createOutlineMaterial(look, CARRIAGE.stainless, {
+      width: CARRIAGE_OUTLINE_WIDTH_M,
+      lightColors: this.lightColors,
+    });
+    const strapOutline = createOutlineMaterial(look, CARRIAGE.strap, {
+      width: CARRIAGE_OUTLINE_WIDTH_M,
+      lightColors: this.lightColors,
+    });
 
-    // Level, looking out of the window (-z); the lens shift frames the sill and seat below.
-    camera.position.set(0, CAMERA_EYE_ABOVE_FLOOR, 0);
+    const tints = { color: NEUTRAL_ALBEDO, vertexColors: true, ...lit };
+    this.panels = new Mesh(panelGeometry(), createToonMaterial(look, tints));
+    this.panels.name = 'carriage-panels';
+    this.seat = new Mesh(seatGeometry(), createToonMaterial(look, { ...tints, map: textures.moquette }));
+    this.seat.name = 'carriage-seat';
+    this.stainless = new Mesh(stainlessGeometry(), createToonMaterial(look, tints));
+    this.stainless.name = 'carriage-stainless';
+    this.posters = new Mesh(
+      posterGeometry(),
+      createToonMaterial(look, { color: CARRIAGE.poster, map: textures.posters, ...lit }),
+    );
+    this.posters.name = 'carriage-posters';
+    this.straps = new InstancedMesh(
+      strapGeometry(),
+      createToonMaterial(look, { color: CARRIAGE.strap, ...lit }),
+      STRAPS.count,
+    );
+    this.straps.name = 'carriage-straps';
+    // They swing a little about their pivots; never cull them by the rest pose's bounds.
+    this.straps.frustumCulled = false;
+    const stainlessOutline = createOutline(this.stainless, outline);
+    stainlessOutline.name = 'carriage-stainless-outline';
+    const strapsOutline = createOutline(this.straps, strapOutline);
+    strapsOutline.name = 'carriage-straps-outline';
+    strapsOutline.frustumCulled = false;
+    this.interior.add(this.panels, this.seat, this.stainless, this.posters, this.straps);
+    this.interior.add(stainlessOutline, strapsOutline);
+    this.glass = glassMesh();
+
+    this.strapPivots = Array.from(
+      { length: STRAPS.count },
+      (_, i) => new Vector3(strapX(i), STRAPS.railHeight - STRAPS.railRadius, WALL_Z + STRAPS.railOut),
+    );
+    this.swings = Array.from({ length: STRAPS.count }, createStrapSwing);
+
+    // Level, looking out of the window (-z) from across the aisle; the lens shift frames the
+    // bench below and the rack and posters above.
+    camera.position.set(0, CAMERA_EYE_ABOVE_FLOOR, CAMERA_ACROSS_AISLE);
     camera.rotation.set(0, 0, 0);
     // Offsets are fractions of a 1 × 1 full view, so the shift holds at any aspect ratio.
     // (setViewOffset also sets the aspect to the full view's, so put the real one back.)
@@ -252,8 +540,8 @@ export class Carriage {
     camera.setViewOffset(1, 1, 0, CAMERA_VIEW_SHIFT, 1, 1);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
-    this.object.add(this.interior, camera);
-    this.apply();
+    this.object.add(this.interior, this.glass, camera);
+    this.apply(0, 0, 0);
   }
 
   /**
@@ -262,12 +550,22 @@ export class Carriage {
    */
   update(distance: number, speed: number, amount: number): void {
     swayPose(distance, speed, amount, this.pose);
-    this.apply();
+    this.apply(distance, speed, amount);
   }
 
-  private apply(): void {
-    // Roll about the line's axis (x), pitch about the lateral axis (z); the pivot is the floor.
+  private apply(distance: number, speed: number, amount: number): void {
+    // Roll and the knock's nod about the line's axis (x), pitch about the lateral axis (z); the
+    // pivot is the floor.
     this.object.position.set(0, CARRIAGE_FLOOR_HEIGHT + this.pose.heave, 0);
-    this.object.rotation.set(this.pose.roll, 0, this.pose.pitch);
+    this.object.rotation.set(this.pose.roll + this.pose.nod, 0, this.pose.pitch);
+    for (let i = 0; i < STRAPS.count; i++) {
+      const swing = this.swings[i] as StrapSwing;
+      strapSwing(distance, speed, amount, i, swing);
+      this.euler.set(swing.across, 0, swing.along);
+      this.quaternion.setFromEuler(this.euler);
+      this.matrix.compose(this.strapPivots[i] as Vector3, this.quaternion, this.unit);
+      this.straps.setMatrixAt(i, this.matrix);
+    }
+    this.straps.instanceMatrix.needsUpdate = true;
   }
 }

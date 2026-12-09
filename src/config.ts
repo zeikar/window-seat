@@ -162,29 +162,44 @@ export const RIDGE_LAYERS: readonly {
 // The carriage stays put and the world moves past it. In Three.js world space `x` is the
 // distance along the line relative to the train (the train travels towards +x), `y` is the
 // height above the ground datum, and `-z` is `lateral`, so the camera looks towards -z, out of
-// the window. The camera sits on the track centreline at `x = 0` (the origin of the line's
-// horizontal plane), at eye height above the carriage floor; its heading never changes.
+// the window. The carriage's rig sits on the track centreline at `x = 0` (the origin of the
+// line's horizontal plane); its heading never changes. The interior is a commuter car with
+// longitudinal benches, seen across the aisle: the camera stands on the far side of the aisle
+// and looks at the opposite wall, its bench, its window and the ads above it.
 
 /** Height of the carriage floor above the rails' running surface (m). */
 export const CARRIAGE_FLOOR_ABOVE_RAIL = 1.1;
 /** The camera's eye height above the carriage floor (m). */
-export const CAMERA_EYE_ABOVE_FLOOR = 1.3;
+export const CAMERA_EYE_ABOVE_FLOOR = 1.4;
+/**
+ * How far the camera sits from the track centreline across the aisle, away from the window
+ * (+z, m): on the far bench, back against its wall, so the bench below the window and the ads
+ * above it fit the view around a big window.
+ */
+export const CAMERA_ACROSS_AISLE = 1.2;
 /**
  * The camera looks level, but its frame is shifted down by this fraction of the view's height
- * (a lens shift, so verticals stay vertical): the horizon sits above the middle, and the sill
- * and seat edge frame the view below it.
+ * (a lens shift, so verticals stay vertical): the horizon sits above the middle, the bench
+ * frames the view below the window and the luggage rack and ads above it.
  */
 export const CAMERA_VIEW_SHIFT = 0.09;
 /**
  * Direction towards the light the carriage interior is shaded by, in world space (normalised
- * where used): from above and behind the camera, the ceiling and the sunlit far side of the
- * carriage. The window wall faces away from the low sun outside, so lit by the sun alone the
- * whole interior would be one flat shadow band; with this, tops catch the light, faces towards
- * the camera fall in the middle band and undersides in shadow.
+ * where used): the car's ceiling lights, in front of and above the wall the camera faces. The
+ * wall (N·L about 0.68), the bench's backrest (about 0.81) and every top fall well inside the
+ * lit band; faces turned along the line (+x about 0.2) in the middle band; undersides and the
+ * other side in shadow. No flat face sits near a band edge.
  */
-export const INTERIOR_LIGHT_DIRECTION: readonly [number, number, number] = [0.25, 0.85, 0.35];
+export const INTERIOR_LIGHT_DIRECTION: readonly [number, number, number] = [0.2, 0.7, 0.68];
 /** Lateral distance from the track centreline to the inner face of the window-side wall (m). */
 export const CARRIAGE_WALL_LATERAL = 1.4;
+/**
+ * Outline width (m) of the interior's poles, rails and straps: a metre or two from the eye, so
+ * far thinner than outdoors (OUTLINE_WIDTH_M); about 1.5 px at 720p.
+ */
+export const CARRIAGE_OUTLINE_WIDTH_M = 0.0035;
+/** Seed of the interior's ad posters (abstract, fictional; baked once). */
+export const POSTER_SEED = 7310;
 
 // Sway and rail-joint bump. Both are functions of the distance travelled, scaled by speed.
 //
@@ -215,3 +230,23 @@ export const BUMP_FALLOFF_M = 8;
 /** Peak vertical jolt (m) and pitch (rad) of the nearest axle's knock at the reference speed. */
 export const BUMP_HEAVE_M = 0.005;
 export const BUMP_PITCH_RAD = 0.07 * (Math.PI / 180);
+/**
+ * Peak vertical nod of the view (rad) at the nearest axle's knock at the reference speed: the
+ * body rocks about the line's axis, so the world outside jumps against the interior, which
+ * rides with the camera. Heave and pitch alone move it about a pixel; this is about 2 px at
+ * 720p.
+ */
+export const BUMP_NOD_RAD = 0.16 * (Math.PI / 180);
+
+// Hanging grab straps: pendulums that lag the body's sway and ring after each rail-joint knock.
+//
+/** Peak swing (rad) towards and away from the window, following the body's roll, at the reference speed. */
+export const STRAP_SWAY_ACROSS_RAD = 4 * (Math.PI / 180);
+/** Peak swing (rad) along the line from the roll's sideways wobble, at the reference speed. */
+export const STRAP_SWAY_ALONG_RAD = 1.2 * (Math.PI / 180);
+/** Swing (rad) along the line that the nearest axle's knock rings up, at the reference speed. */
+export const STRAP_KNOCK_RAD = 2.5 * (Math.PI / 180);
+/** A strap's pendulum lag behind the body (s), its swing period (s) and its ring's decay time (s). */
+export const STRAP_LAG_S = 0.25;
+export const STRAP_PERIOD_S = 1.15;
+export const STRAP_DECAY_S = 0.7;

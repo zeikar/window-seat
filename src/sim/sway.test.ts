@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CRUISE_SPEED, RAIL_JOINT_SPACING, SWAY_REFERENCE_SPEED } from '../config';
+import { BUMP_NOD_RAD, CRUISE_SPEED, RAIL_JOINT_SPACING, SWAY_REFERENCE_SPEED } from '../config';
 import { Ride } from './Ride';
-import { AXLE_OFFSETS, createSwayPose, railJointBump, swayGain, swayPose, type SwayPose } from './sway';
+import {
+  AXLE_OFFSETS,
+  createStrapSwing,
+  createSwayPose,
+  railJointBump,
+  strapSwing,
+  swayGain,
+  swayPose,
+  type SwayPose,
+} from './sway';
+
+const REST: SwayPose = { roll: 0, pitch: 0, heave: 0, nod: 0 };
 
 /** Felt as a knock: above this share of the nearest axle's full jolt. */
 const KNOCK = 0.3;
@@ -15,6 +26,7 @@ function peak(speed: number, amount = 1): SwayPose {
     max.roll = Math.max(max.roll, Math.abs(pose.roll));
     max.pitch = Math.max(max.pitch, Math.abs(pose.pitch));
     max.heave = Math.max(max.heave, Math.abs(pose.heave));
+    max.nod = Math.max(max.nod, Math.abs(pose.nod));
   }
   return max;
 }
@@ -40,7 +52,7 @@ function knockDistances(dt: number, seconds: number): number[] {
 describe('sway', () => {
   it('is 0 at speed 0 and grows with speed', () => {
     expect(swayGain(0)).toBe(0);
-    expect(peak(0)).toEqual({ roll: 0, pitch: 0, heave: 0 });
+    expect(peak(0)).toEqual(REST);
     const speeds = [2, 5, 10, CRUISE_SPEED, 25, 40];
     const peaks = speeds.map((s) => peak(s));
     for (let i = 1; i < peaks.length; i++) {
@@ -48,6 +60,7 @@ describe('sway', () => {
       expect(b.roll, `roll at ${speeds[i]}`).toBeGreaterThan(a.roll);
       expect(b.pitch, `pitch at ${speeds[i]}`).toBeGreaterThan(a.pitch);
       expect(b.heave, `heave at ${speeds[i]}`).toBeGreaterThan(a.heave);
+      expect(b.nod, `nod at ${speeds[i]}`).toBeGreaterThan(a.nod);
     }
     expect(swayGain(SWAY_REFERENCE_SPEED)).toBeCloseTo(1, 12);
     // Small: well under a degree of roll and a centimetre of heave at cruise.
@@ -59,7 +72,7 @@ describe('sway', () => {
 
   it('gives zero offset at any speed when disabled', () => {
     for (const speed of [0, 1, CRUISE_SPEED, 30, 80]) {
-      expect(peak(speed, 0), `speed ${speed}`).toEqual({ roll: 0, pitch: 0, heave: 0 });
+      expect(peak(speed, 0), `speed ${speed}`).toEqual(REST);
     }
     // A partial amount scales the motion.
     const full = peak(CRUISE_SPEED, 1);
@@ -140,7 +153,89 @@ describe('rail-joint bump', () => {
     // The knock's place on the line is where a jolt peaks; standing there, nothing moves.
     const knock = -AXLE_OFFSETS[1]! + RAIL_JOINT_SPACING + 0.3;
     expect(railJointBump(knock)).toBeGreaterThan(KNOCK);
-    expect(swayPose(knock, 0, 1, pose)).toEqual({ roll: 0, pitch: 0, heave: 0 });
+    expect(swayPose(knock, 0, 1, pose)).toEqual(REST);
     expect(swayPose(knock, CRUISE_SPEED, 1, pose).heave).toBeLessThan(0);
+    // ... and it nods the view down, by a fraction of a degree.
+    expect(pose.nod).toBeLessThan(0);
+    expect(-pose.nod).toBeGreaterThan(0.5 * BUMP_NOD_RAD);
+    expect(-pose.nod).toBeLessThan(0.25 * (Math.PI / 180));
+    // Between knocks, there is no nod.
+    const between = -AXLE_OFFSETS[1]! + RAIL_JOINT_SPACING - 3;
+    expect(railJointBump(between)).toBeLessThan(0.05);
+    expect(Math.abs(swayPose(between, CRUISE_SPEED, 1, pose).nod)).toBeLessThan(0.05 * BUMP_NOD_RAD);
+  });
+});
+
+describe('strap swing', () => {
+  const DEG = Math.PI / 180;
+
+  it('is zero at rest and with the motion off, for every strap', () => {
+    const swing = createStrapSwing();
+    for (let i = 0; i < 15; i++) {
+      for (let d = 0; d < 300; d += 1.7) {
+        expect(strapSwing(d, 0, 1, i, swing)).toEqual({ across: 0, along: 0 });
+        expect(strapSwing(d, CRUISE_SPEED, 0, i, swing)).toEqual({ across: 0, along: 0 });
+      }
+    }
+  });
+
+  it('swings within a few degrees at any speed, more at speed', () => {
+    const swing = createStrapSwing();
+    const peakAt = (speed: number) => {
+      let peak = 0;
+      for (let i = 0; i < 15; i++) {
+        for (let d = 0; d < 500; d += 0.11) {
+          strapSwing(d, speed, 1, i, swing);
+          expect(Number.isFinite(swing.across) && Number.isFinite(swing.along)).toBe(true);
+          peak = Math.max(peak, Math.abs(swing.across), Math.abs(swing.along));
+        }
+      }
+      return peak;
+    };
+    const slow = peakAt(3);
+    const cruise = peakAt(CRUISE_SPEED);
+    const fast = peakAt(40);
+    expect(slow).toBeGreaterThan(0);
+    expect(cruise).toBeGreaterThan(slow);
+    expect(cruise).toBeGreaterThan(1 * DEG);
+    expect(cruise).toBeLessThan(8 * DEG);
+    expect(fast).toBeLessThan(12 * DEG);
+  });
+
+  it('is a pure function of distance, speed, amount and strap, writing into its target', () => {
+    const a = createStrapSwing();
+    expect(strapSwing(1234.5, CRUISE_SPEED, 1, 3, a)).toBe(a);
+    expect(strapSwing(1234.5, CRUISE_SPEED, 1, 3, createStrapSwing())).toEqual(a);
+    // Neighbouring straps never swing exactly in step.
+    expect(strapSwing(1234.5, CRUISE_SPEED, 1, 4, createStrapSwing())).not.toEqual(a);
+    // Far down the line, still finite and small.
+    strapSwing(3.6e6 + 0.37, CRUISE_SPEED, 1, 7, a);
+    expect(Math.abs(a.across)).toBeLessThan(8 * DEG);
+    expect(Math.abs(a.along)).toBeLessThan(8 * DEG);
+  });
+
+  it('lags the body: it trails the roll, and rings along the line after a knock', () => {
+    // Trailing: the strap's across swing is the body's roll shape a short distance back.
+    const pose = createSwayPose();
+    const swing = createStrapSwing();
+    let best = { lag: 0, score: -Infinity };
+    for (let lag = 0; lag <= 10; lag += 0.25) {
+      let score = 0;
+      for (let d = 100; d < 400; d += 0.5) {
+        swayPose(d - lag, CRUISE_SPEED, 1, pose);
+        strapSwing(d, CRUISE_SPEED, 1, 0, swing);
+        score -= swing.across * pose.roll;
+      }
+      if (score > best.score) best = { lag, score };
+    }
+    expect(best.lag).toBeGreaterThan(1);
+    expect(best.lag).toBeLessThan(8);
+    // Ringing: just after the nearest axle crosses a joint, the along swing changes sign as it
+    // dies away, and stays well inside its peak once the next knocks are far off.
+    const joint = -AXLE_OFFSETS[1]! + 4 * RAIL_JOINT_SPACING;
+    const along: number[] = [];
+    for (let d = joint; d < joint + CRUISE_SPEED * 1.2; d += 0.2) along.push(strapSwing(d, CRUISE_SPEED, 1, 0, swing).along);
+    const signs = new Set(along.map((v) => Math.sign(v)));
+    expect(signs.has(1) && signs.has(-1)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, GOLDEN_HOUR } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, GLASS_TINT_OPACITY, GOLDEN_HOUR, INTERIOR_LIGHT, POSTER } from './palette';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -227,6 +227,26 @@ describe('palette', () => {
 
   it('gives the carriage interior valid colours', () => {
     for (const [name, c] of Object.entries(CARRIAGE)) expect(isRgb(c), name).toBe(true);
+    expect(GLASS_TINT_OPACITY).toBeGreaterThan(0);
+    expect(GLASS_TINT_OPACITY).toBeLessThan(0.15);
+  });
+
+  it('lights the interior with a bright light and a darker, blue-shifted shadow', () => {
+    for (const [name, c] of Object.entries(INTERIOR_LIGHT)) expect(isRgb(c), name).toBe(true);
+    const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255] as const;
+    const luma = (c: number) => rgb(c)[0] * 0.3 + rgb(c)[1] * 0.59 + rgb(c)[2] * 0.11;
+    expect(luma(INTERIOR_LIGHT.shadowTint)).toBeLessThan(luma(INTERIOR_LIGHT.lit) * 0.7);
+    const [r, , b] = rgb(INTERIOR_LIGHT.shadowTint);
+    expect(b).toBeGreaterThan(r + 40);
+    expect(luma(INTERIOR_LIGHT.lit)).toBeGreaterThan(240);
+  });
+
+  it('gives the ad posters a small palette of valid colours', () => {
+    const all = [...POSTER.paper, ...POSTER.accent, ...POSTER.ink, POSTER.light];
+    for (const c of all) expect(isRgb(c), `${c}`).toBe(true);
+    expect(POSTER.paper.length).toBeGreaterThanOrEqual(3);
+    expect(POSTER.accent.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(all).size).toBe(all.length);
   });
 
   it('gives every albedo list valid colours, dark to light', () => {
