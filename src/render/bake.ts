@@ -21,6 +21,7 @@ import {
 } from '../config';
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { createRandom, hash, type Random } from '../sim/random';
+import { bakeMaps, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
 import {
   ALTOCUMULUS_SIZE,
   CIRRUS_SIZE,
@@ -639,6 +640,8 @@ export function paintDither(seed: number): Raster {
 }
 
 export interface BakedImages {
+  /** The seed the images were painted from (the lazily painted cloud layers use it too). */
+  readonly seed: number;
   readonly grass: Raster;
   readonly paddyWater: Raster;
   readonly woodGrain: Raster;
@@ -654,6 +657,7 @@ export interface BakedImages {
 /** Paint every image for a seed. Pure: the same seed paints the same bytes. */
 export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): BakedImages {
   return {
+    seed,
     grass: paintGrass(seed + 1),
     paddyWater: paintPaddyWater(seed + 2),
     woodGrain: paintWoodGrain(seed + 3),
@@ -688,6 +692,11 @@ export interface BakedTextures {
   readonly kawara: DataTexture;
   /** Beach sand and river gravel. */
   readonly sand: DataTexture;
+  /**
+   * The tiles' normal and ORM maps (render/bakeMaps.ts): empty until a preset first draws them
+   * ({@link bakeSurfaceMaps}).
+   */
+  readonly maps: MapTextures;
 }
 
 type TextureKind = 'tile' | 'atlas' | 'dither';
@@ -718,10 +727,11 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
 }
 
 /**
- * Turn painted images into GPU textures (uploaded on first use). `seed` is the images', for the
- * cloud layers painted on first use.
+ * Turn painted images into GPU textures (uploaded on first use). The altocumulus and cirrus
+ * layers are painted on first use, from the images' seed.
  */
-export function createTextures(images: BakedImages, seed = BAKE_SEED): BakedTextures {
+export function createTextures(images: BakedImages): Omit<BakedTextures, 'maps'> {
+  const { seed } = images;
   return {
     grass: toTexture(images.grass, 'tile'),
     paddyWater: toTexture(images.paddyWater, 'tile'),
@@ -741,22 +751,66 @@ export function createTextures(images: BakedImages, seed = BAKE_SEED): BakedText
 
 let baked: BakedTextures | null = null;
 let bakes = 0;
+/** The painted images, kept (their textures hold the same data) until the maps are baked. */
+let paintedImages: BakedImages | null = null;
+let mapBakes = 0;
+let times: BakeTimes = { paintMs: 0, mapsMs: 0 };
+
+/**
+ * How long the bake took (ms of CPU on the main thread): the startup painting, and the normal
+ * and ORM maps with their textures' layers (0 until a preset first draws them).
+ */
+export interface BakeTimes {
+  readonly paintMs: number;
+  readonly mapsMs: number;
+}
 
 /**
  * The startup textures. The first call paints them; every later call returns the same
- * textures, so materials share them and nothing is ever re-painted.
+ * textures, so materials share them and nothing is ever re-painted. The maps' textures are
+ * made empty here, and filled by {@link bakeSurfaceMaps}.
  */
 export function getBakedTextures(): BakedTextures {
   if (!baked) {
     bakes++;
-    baked = createTextures(paintImages(BAKE_SEED), BAKE_SEED);
+    const start = performance.now();
+    const images = paintImages(BAKE_SEED);
+    times = { paintMs: performance.now() - start, mapsMs: 0 };
+    paintedImages = images;
+    baked = { ...createTextures(images), maps: createMapTextures(images) };
   }
   return baked;
+}
+
+/**
+ * Bake the normal and ORM maps from the painting into the shared map textures: once, the first
+ * time a preset draws them (render/surface.ts), so Low, which never does, never pays for them.
+ */
+export function bakeSurfaceMaps(): MapTextures {
+  const { maps } = getBakedTextures();
+  if (paintedImages) {
+    mapBakes++;
+    const start = performance.now();
+    fillMapTextures(maps, bakeMaps(paintedImages, BAKE_SEED));
+    times = { ...times, mapsMs: performance.now() - start };
+    paintedImages = null;
+  }
+  return maps;
+}
+
+/** How many times the maps have been baked (at most once). */
+export function mapBakeCount(): number {
+  return mapBakes;
 }
 
 /** How many times the textures have been painted (at most once). */
 export function bakeCount(): number {
   return bakes;
+}
+
+/** How long the bake took (zero before it, and the maps' before they are baked). */
+export function bakeTimes(): BakeTimes {
+  return times;
 }
 
 // Stations (#27): the vending machine's face, painted once like the posters: fictional, with

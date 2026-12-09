@@ -325,7 +325,7 @@ export class Sky {
   private swayTime = 0;
   private layerCount: number;
 
-  constructor(look: Look, textures: BakedTextures, options: SkyOptions = {}) {
+  constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
 
     const domeMaterial = new ShaderMaterial({

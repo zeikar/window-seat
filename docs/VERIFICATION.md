@@ -99,7 +99,8 @@ The guard reads the table below, so keep to this format:
     - calls: the planar reflection (the water child) is a second scene render. GTAO (#57)
       redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
       two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts);
-    - textures: Low's room (3 more at the paddies) against #50's per-surface normal and ORM maps;
+    - textures: Low's room (3 more at the paddies), which #51's normal and ORM maps leave alone:
+      Low draws none, and Medium and up hold every surface's pair in two array textures (+2);
     - triangles: Medium's against grass out to 50 m;
     - render targets: bloom usually takes more than one target (a mip chain); GTAO's two (the
       AO and its denoise) are already counted.

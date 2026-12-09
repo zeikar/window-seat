@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PRESETS } from '../src/render/quality';
+import { MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
 import { openView, SMALL_VIEWPORT, watchProblems } from './views';
@@ -40,6 +41,11 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   expect(state?.cloudsInView).toBeGreaterThan(0);
   // The textures were painted exactly once, at startup, however many frames have run.
   expect(state?.bakes).toBe(1);
+  // Low draws every surface flat, so its startup paints and bakes no normal and ORM maps (#51):
+  // they are baked when a preset first draws them (at the end of this test).
+  const lowBake = await page.evaluate(() => window.__windowSeat!.bakeTimes);
+  expect(lowBake.mapsMs).toBe(0);
+  expect(lowBake.paintMs).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
 
   // The sky is seen through the carriage window: the camera looks level, so the horizon is
   // straight out, a little above the canvas's middle. The streamed world's ridges stand there,
@@ -117,6 +123,28 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     path: testInfo.outputPath('golden-hour-sky.png'),
   });
   await testInfo.attach('golden-hour-sky', { body: screenshot, contentType: 'image/png' });
+
+  // Q to Medium, the first preset that draws the maps: they are baked at the switch, once.
+  // Reported (the CI log and the test's annotations) and within their budget: the painting and
+  // the maps together within the startup's (PLAN §6), held hard; the maps' own share is
+  // wall-clock time on a shared runner, reported over its budget and held only at 1.5× it.
+  const bake = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' }));
+    h.readPixel(0.5, 0.5);
+    return { preset: h.quality.preset, bakes: h.bakes, ...h.bakeTimes };
+  });
+  expect(bake.preset).toBe('medium');
+  expect(bake.bakes).toBe(1);
+  const report = `painting ${bake.paintMs.toFixed(1)} ms, normal and ORM maps ${bake.mapsMs.toFixed(1)} ms`;
+  console.log(`startup bake: ${report}`);
+  testInfo.annotations.push({ type: 'startup bake', description: report });
+  if (bake.mapsMs > MAP_BAKE_BUDGET_MS) {
+    testInfo.annotations.push({ type: 'over budget', description: `maps ${bake.mapsMs.toFixed(1)} ms > ${MAP_BAKE_BUDGET_MS} ms` });
+  }
+  expect(bake.mapsMs, report).toBeGreaterThan(0);
+  expect(bake.mapsMs, report).toBeLessThanOrEqual(MAP_BAKE_BUDGET_MS * 1.5);
+  expect(bake.paintMs + bake.mapsMs, report).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
 
   expect(problems).toEqual([]);
 });

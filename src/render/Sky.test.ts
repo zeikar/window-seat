@@ -205,7 +205,7 @@ describe('Sky', () => {
   });
 
   it('draws the preset’s layers, painting the altocumulus and cirrus only when first shown', () => {
-    const own = createTextures(paintImages(BAKE_SEED + 1), BAKE_SEED + 1);
+    const own = createTextures(paintImages(BAKE_SEED + 1));
     const paints = cloudLayerPaints();
     const sky = new Sky(look, own, { layers: PRESETS.low.clouds.layers });
     expect(sky.cloudLayers).toBe(1);
