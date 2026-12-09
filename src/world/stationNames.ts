@@ -1,0 +1,228 @@
+import { assertSeed, hash } from '../sim/random';
+import { isRealPlace } from './realPlaces';
+
+/*
+ * Fictional station names (PLAN §6 "Stations"). A name is a prefix part, an optional linker
+ * (ノ or ヶ, as in many real names) and a place element such as 浜, 谷, 原, 川, 坂 or 野. Each part
+ * carries its hiragana reading, so the board's reading and romaji follow the kanji. Romaji is
+ * modified Hepburn: macrons for long o and u (おお, おう, うう), and an apostrophe after ん before a
+ * vowel or y.
+ *
+ * A name is a pure function of (seed, station id). Names that match a prominent real place
+ * (`realPlaces.ts`) are re-rolled deterministically, and consecutive stations never share a
+ * name. `STATION_NAME_CHARACTERS` is exactly the set of characters the generator can produce;
+ * the Japanese font subset is built from it (scripts/subset-font.ts).
+ */
+
+/** A kanji (or kana) part of a name with its hiragana reading. */
+export interface NamePart {
+  readonly kanji: string;
+  readonly kana: string;
+}
+
+/** A station name as the board shows it: kanji, the hiragana reading and Hepburn romaji. */
+export interface StationName {
+  readonly kanji: string;
+  readonly kana: string;
+  readonly romaji: string;
+}
+
+const part = (kanji: string, kana: string): NamePart => ({ kanji, kana });
+
+/** First parts: directions, sizes, trees, flowers, birds, weather and the seasons. */
+export const PREFIXES: readonly NamePart[] = [
+  part('北', 'きた'), part('南', 'みなみ'), part('東', 'ひがし'), part('西', 'にし'),
+  part('上', 'かみ'), part('下', 'しも'), part('中', 'なか'), part('大', 'おお'),
+  part('小', 'こ'), part('高', 'たか'), part('長', 'なが'), part('広', 'ひろ'),
+  part('深', 'ふか'), part('早', 'はや'), part('古', 'ふる'), part('新', 'しん'),
+  part('本', 'もと'), part('天', 'てん'), part('白', 'しら'), part('青', 'あお'),
+  part('赤', 'あか'), part('黒', 'くろ'), part('石', 'いし'), part('岩', 'いわ'),
+  part('松', 'まつ'), part('竹', 'たけ'), part('杉', 'すぎ'), part('柳', 'やなぎ'),
+  part('桜', 'さくら'), part('梅', 'うめ'), part('桃', 'もも'), part('栗', 'くり'),
+  part('柿', 'かき'), part('藤', 'ふじ'), part('萩', 'はぎ'), part('花', 'はな'),
+  part('稲', 'いな'), part('麦', 'むぎ'), part('若', 'わか'), part('宮', 'みや'),
+  part('鶴', 'つる'), part('亀', 'かめ'), part('鷺', 'さぎ'), part('燕', 'つばめ'),
+  part('鹿', 'しか'), part('蛍', 'ほたる'), part('霧', 'きり'), part('雲', 'くも'),
+  part('星', 'ほし'), part('月', 'つき'), part('朝', 'あさ'), part('夕', 'ゆう'),
+  part('春', 'はる'), part('秋', 'あき'),
+];
+
+/** Optional middle parts, read の and が. */
+export const LINKERS: readonly NamePart[] = [part('ノ', 'の'), part('ヶ', 'が')];
+
+/** Place elements: the last part of every name. */
+export const SUFFIXES: readonly NamePart[] = [
+  part('浜', 'はま'), part('谷', 'や'), part('原', 'はら'), part('川', 'かわ'),
+  part('坂', 'さか'), part('野', 'の'), part('田', 'た'), part('沢', 'さわ'),
+  part('崎', 'さき'), part('浦', 'うら'), part('台', 'だい'), part('岡', 'おか'),
+  part('山', 'やま'), part('橋', 'はし'), part('島', 'しま'), part('里', 'さと'),
+  part('森', 'もり'), part('瀬', 'せ'), part('江', 'え'), part('平', 'ひら'),
+  part('尾', 'お'),
+];
+
+/** Out of every eight names, one takes ノ and one takes ヶ; the rest have no linker. */
+const LINKER_SLOTS = 8;
+/** Hash salt of the name stream; attempt k uses salt + k. */
+const NAME_SALT = 0x5717;
+/** Hashed attempts before the deterministic scan over every combination. */
+const HASHED_ATTEMPTS = 32;
+
+// Hiragana to modified Hepburn. Small ゃ ゅ ょ combine with the i-row before them.
+const MONOGRAPHS: Readonly<Record<string, string>> = {
+  あ: 'a', い: 'i', う: 'u', え: 'e', お: 'o',
+  か: 'ka', き: 'ki', く: 'ku', け: 'ke', こ: 'ko',
+  が: 'ga', ぎ: 'gi', ぐ: 'gu', げ: 'ge', ご: 'go',
+  さ: 'sa', し: 'shi', す: 'su', せ: 'se', そ: 'so',
+  ざ: 'za', じ: 'ji', ず: 'zu', ぜ: 'ze', ぞ: 'zo',
+  た: 'ta', ち: 'chi', つ: 'tsu', て: 'te', と: 'to',
+  だ: 'da', ぢ: 'ji', づ: 'zu', で: 'de', ど: 'do',
+  な: 'na', に: 'ni', ぬ: 'nu', ね: 'ne', の: 'no',
+  は: 'ha', ひ: 'hi', ふ: 'fu', へ: 'he', ほ: 'ho',
+  ば: 'ba', び: 'bi', ぶ: 'bu', べ: 'be', ぼ: 'bo',
+  ぱ: 'pa', ぴ: 'pi', ぷ: 'pu', ぺ: 'pe', ぽ: 'po',
+  ま: 'ma', み: 'mi', む: 'mu', め: 'me', も: 'mo',
+  や: 'ya', ゆ: 'yu', よ: 'yo',
+  ら: 'ra', り: 'ri', る: 'ru', れ: 're', ろ: 'ro',
+  わ: 'wa', を: 'o', ん: 'n',
+};
+const SMALL_Y: Readonly<Record<string, string>> = { ゃ: 'a', ゅ: 'u', ょ: 'o' };
+const MACRON: Readonly<Record<string, string>> = { o: 'ō', u: 'ū' };
+
+/**
+ * Modified Hepburn romaji (lower case) for one part's hiragana reading: digraphs (きょ kyo,
+ * しゃ sha, ちゅ chu, じょ jo), っ doubling the next consonant (っち tch), ん before a vowel or y as
+ * n', and long o and u written with a macron (おお, おう → ō; うう → ū). Throws on any character
+ * outside hiragana.
+ */
+export function hepburn(kana: string): string {
+  const chars = [...kana];
+  const syllables: string[] = [];
+  let double = false;
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i] ?? '';
+    if (c === 'っ') {
+      double = true;
+      continue;
+    }
+    let syllable = MONOGRAPHS[c];
+    if (syllable === undefined) throw new RangeError(`not a hiragana reading: ${kana}`);
+    const small = SMALL_Y[chars[i + 1] ?? ''];
+    if (small !== undefined && syllable.endsWith('i') && syllable.length > 1) {
+      // き + ょ → kyo; し, ち, じ drop the y: sho, cho, jo.
+      const stem = syllable.slice(0, -1);
+      syllable = (/(?:sh|ch|j)$/.test(stem) ? stem : stem + 'y') + small;
+      i++;
+    }
+    if (double) {
+      syllable = (syllable.startsWith('ch') ? 't' : syllable[0]) + syllable;
+      double = false;
+    }
+    syllables.push(syllable);
+  }
+  let out = '';
+  for (let i = 0; i < syllables.length; i++) {
+    const s = syllables[i] ?? '';
+    const last = out.at(-1) ?? '';
+    if ((s === 'u' && (last === 'o' || last === 'u')) || (s === 'o' && last === 'o')) {
+      out = out.slice(0, -1) + (MACRON[last] ?? last);
+    } else if (last === 'n' && syllables[i - 1] === 'n' && /^[aiueoy]/.test(s)) {
+      out += "'" + s;
+    } else {
+      out += s;
+    }
+  }
+  return out;
+}
+
+/**
+ * The board name for parts joined in order. Kanji and kana are the parts' concatenation;
+ * romaji is each part's Hepburn joined (an apostrophe after a final ん before a vowel or y, so
+ * 新浦 is Shin'ura), with the first letter capitalised. Long vowels are only merged within a
+ * part, never across a join (小浦 is Koura, not Kōra).
+ */
+export function composeStationName(parts: readonly NamePart[]): StationName {
+  let romaji = '';
+  parts.forEach((p, i) => {
+    const r = hepburn(p.kana);
+    if (i > 0 && parts[i - 1]?.kana.endsWith('ん') && /^[aiueoāīūēōy]/.test(r)) romaji += "'";
+    romaji += r;
+  });
+  return {
+    kanji: parts.map((p) => p.kanji).join(''),
+    kana: parts.map((p) => p.kana).join(''),
+    romaji: romaji.charAt(0).toUpperCase() + romaji.slice(1),
+  };
+}
+
+/** Number of (prefix, linker slot, suffix) combinations a candidate index addresses. */
+const COMBINATIONS = PREFIXES.length * LINKER_SLOTS * SUFFIXES.length;
+
+/** The parts of combination `index` in [0, COMBINATIONS). */
+function partsOf(index: number): NamePart[] {
+  const prefix = PREFIXES[index % PREFIXES.length];
+  const rest = Math.floor(index / PREFIXES.length);
+  const suffix = SUFFIXES[rest % SUFFIXES.length];
+  const slot = Math.floor(rest / SUFFIXES.length);
+  if (prefix === undefined || suffix === undefined) throw new RangeError(`no combination ${index}`);
+  const linker = LINKERS[slot];
+  return linker === undefined ? [prefix, suffix] : [prefix, linker, suffix];
+}
+
+/**
+ * The first name in (seed, id)'s candidate stream that is not a real place and not in
+ * `avoid`. The stream is hashed attempts, then a scan over every combination, so it always
+ * ends (the parts can spell far more names than the denylist and `avoid` hold).
+ */
+function firstName(seed: number, id: number, avoid: readonly string[]): StationName {
+  const accept = (index: number): StationName | null => {
+    const name = composeStationName(partsOf(index));
+    return isRealPlace(name.kanji) || avoid.includes(name.kanji) ? null : name;
+  };
+  let index = 0;
+  for (let attempt = 0; attempt < HASHED_ATTEMPTS; attempt++) {
+    index = hash(seed, id, NAME_SALT + attempt) % COMBINATIONS;
+    const name = accept(index);
+    if (name) return name;
+  }
+  for (let step = 1; step <= COMBINATIONS; step++) {
+    const name = accept((index + step) % COMBINATIONS);
+    if (name) return name;
+  }
+  throw new Error('no station name is left after the denylist');
+}
+
+/**
+ * The name of station `stationId` (any safe integer) on the line of `seed`. Deterministic.
+ * Even ids take the first acceptable name of their own stream; odd ids also skip their two
+ * (even) neighbours' names, so consecutive stations always differ without a chain of lookups.
+ */
+export function stationName(seed: number, stationId: number): StationName {
+  assertSeed(seed);
+  if (!Number.isSafeInteger(stationId)) throw new RangeError(`station id must be a safe integer: ${stationId}`);
+  if (stationId % 2 === 0) return firstName(seed, stationId, []);
+  const neighbours = [firstName(seed, stationId - 1, []).kanji, firstName(seed, stationId + 1, []).kanji];
+  return firstName(seed, stationId, neighbours);
+}
+
+/** Every name the generator can return: each combination of parts that is not a real place. */
+export function allStationNames(): StationName[] {
+  const names: StationName[] = [];
+  for (let index = 0; index < COMBINATIONS; index++) {
+    const slot = Math.floor(index / (PREFIXES.length * SUFFIXES.length));
+    // Slots past the linkers repeat the plain name; count each name once.
+    if (slot > LINKERS.length) continue;
+    const name = composeStationName(partsOf(index));
+    if (!isRealPlace(name.kanji)) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Exactly the characters the generator can produce, in kanji, kana and romaji, sorted by code
+ * point. Station boards draw Japanese text only through the font subset built from this set.
+ */
+export const STATION_NAME_CHARACTERS: string = [
+  ...new Set(allStationNames().flatMap((name) => [...name.kanji, ...name.kana, ...name.romaji])),
+]
+  .sort((a, b) => (a.codePointAt(0) ?? 0) - (b.codePointAt(0) ?? 0))
+  .join('');

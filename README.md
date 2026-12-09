@@ -25,7 +25,11 @@ Run `npx playwright install chromium` once before the first e2e run.
 
 ## Assets and licences
 
-Every asset is original: the scenery, sky, clouds and textures are generated in code at startup, and scene colours live in [src/palette.ts](src/palette.ts). There are no third-party or open-licence assets (images, models, fonts or sounds) as of Phase 1. Any open-licence asset added later is listed here with its source and licence.
+Every asset is original except the one listed below: the scenery, sky, clouds and textures are generated in code at startup, and scene colours live in [src/palette.ts](src/palette.ts). Any open-licence asset added later is listed here with its source and licence.
+
+| Asset | Source | Licence |
+|---|---|---|
+| [src/assets/fonts/station-names.woff2](src/assets/fonts/station-names.woff2): the station-name font, a subset of **Noto Sans JP** (version 2.004, Bold) holding only the characters the station name generator can produce | [`ofl/notosansjp/NotoSansJP[wght].ttf`](https://github.com/google/fonts/blob/1179807583d55291a13604e30b6affd988d08bb4/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf) in [google/fonts](https://github.com/google/fonts) at commit `1179807`, subset by [scripts/subset-font.ts](scripts/subset-font.ts) | [SIL Open Font License 1.1](src/assets/fonts/OFL.txt), © 2014-2021 Adobe, with Reserved Font Name 'Source' |
 
 ## License
 
