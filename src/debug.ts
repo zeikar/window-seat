@@ -274,7 +274,7 @@ export function installDebugHandle(
         renderer.render(scene, camera);
       }
       // The jump went round the ride's update: plan afresh from the new distance.
-      ride.resetStops();
+      if (metres > 0) ride.resetStops();
     },
     simulate(seconds: number, dt = 1 / 60) {
       if (!(dt > 0) || dt > MAX_DT_S) throw new RangeError(`simulate dt must be in (0, ${MAX_DT_S}]: ${dt}`);

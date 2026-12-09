@@ -125,7 +125,7 @@ export const STATION_BRAKE_DECEL = 0.6;
 /** Strongest service deceleration (m/s²): beyond it, the train runs through the station. */
 export const STATION_BRAKE_DECEL_MAX = 1.0;
 /** How long the train stands at a platform (s). */
-export const STATION_DWELL_S = 15;
+export const STATION_DWELL_S = 10;
 /** Constant acceleration away from a station, up to the rider's target speed (m/s²). */
 export const STATION_DEPART_ACCEL = 0.6;
 /**

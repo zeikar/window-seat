@@ -176,7 +176,11 @@ export class Ride {
     if (this.rideState !== 'RUNNING') this.rideState = this.speed < this.target ? 'DEPARTING' : 'RUNNING';
   }
 
-  /** Advances the ride by `dt` seconds. Non-finite or non-positive dt is ignored. */
+  /**
+   * Advances the ride by `dt` seconds. Non-finite or non-positive dt is ignored. dt is
+   * expected to be at most MAX_DT_S (the frame clock's cap); a longer dt is still integrated
+   * exactly, through at most MAX_PHASES state phases.
+   */
   update(dt: number): void {
     if (this.isPaused || !Number.isFinite(dt) || dt <= 0) return;
     let left = dt;
@@ -194,7 +198,9 @@ export class Ride {
           break;
       }
     }
-    // Only a lookup that keeps returning stations the train must run through can get here.
+    // Reached only when the phases ran out with time left: a lookup that keeps returning
+    // stations the train must run through, or a single dt long enough to span several stops.
+    // The rest of the step then runs on without stopping.
     if (left > 0 && (this.rideState === 'RUNNING' || this.rideState === 'DEPARTING')) {
       this.probe(left);
       this.distance = this.probeDistance;

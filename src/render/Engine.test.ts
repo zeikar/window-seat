@@ -85,6 +85,24 @@ describe('Engine', () => {
     expect(renders).toBe(0);
   });
 
+  it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {
+    const ride = new Ride({ distance: 100 });
+    const seen: number[] = [];
+    const engine = { ride, isPaused: false, update: (dt: number) => seen.push(dt) };
+    const advance = Engine.prototype.advance;
+    const pause = () => {
+      engine.isPaused = true;
+      ride.pause();
+    };
+    advance.call(engine, 0.1);
+    const moved = ride.distance;
+    expect(moved).toBeGreaterThan(100);
+    pause();
+    for (let i = 0; i < 5; i++) advance.call(engine, 0.1);
+    expect(ride.distance).toBe(moved);
+    expect(seen).toEqual([0.1, 0, 0, 0, 0, 0]);
+  });
+
   it('redraws without advancing time only while started and stopped', () => {
     const drawn: number[] = [];
     const engine = { started: false, rafId: 0, draw: (dt: number) => drawn.push(dt) };

@@ -18,7 +18,8 @@ import { GpuTimer } from './gpuTimer';
 
 /**
  * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
- * engine is frozen). The ride has already advanced by dt.
+ * engine is frozen), and once per {@link Engine.advance} step (0 while paused). The ride has
+ * already advanced by dt.
  */
 export type UpdateFn = (dt: number) => void;
 
@@ -54,7 +55,10 @@ export class Engine {
   /** Frame-time measurement, present when created with `measure: true`. */
   readonly timer: GpuTimer | null;
   readonly webgl2: boolean;
-  /** The ride simulation, advanced every drawn frame; it starts riding with the loop. */
+  /**
+   * The ride simulation, advanced every drawn frame (and by {@link advance}); it starts riding
+   * with the loop.
+   */
   readonly ride: Ride;
 
   private readonly clock = new FrameClock({
@@ -162,11 +166,13 @@ export class Engine {
   /**
    * Step the simulation by `dt` seconds without drawing: the ride, then the update callback,
    * exactly as a frame does (for debug-driven simulation; the frame loop never calls it). It
-   * ignores {@link freeze}, so a frozen view can still be stepped deterministically.
+   * ignores {@link freeze}, so a frozen view can still be stepped deterministically. While
+   * paused, time holds: the ride does not move and the update callback gets dt = 0.
    */
   advance(dt: number): void {
-    this.ride.update(dt);
-    this.update?.(dt);
+    const step = this.isPaused ? 0 : dt;
+    this.ride.update(step);
+    this.update?.(step);
   }
 
   /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */
