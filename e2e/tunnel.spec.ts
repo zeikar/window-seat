@@ -1,0 +1,186 @@
+import { expect, test, type Page } from '@playwright/test';
+import { tunnelDarkness, tunnelLampPositions } from '../src/world/tunnel';
+import { RENDER_WAIT } from './timing';
+
+// Tunnels seen from the carriage: frozen deep in the test seed's first tunnel the window is dark,
+// with a lamp in view and the interior's faint reflection on the glass; at the portal the view is
+// part daylight, part wall; outside a tunnel the frame is exactly the one without the reflection;
+// and riding through tunnels leaves the renderer's resources steady.
+
+const SEED = 7;
+const GRID = { cols: 80, rows: 45 };
+
+/** The window's glass on the default 1280 × 720 view, as fractions from the top left (inside its frame). */
+const WINDOW = { x0: 0.06, x1: 0.94, y0: 0.2, y1: 0.64 };
+/** Round the middle of the window, clear of the grab poles and the mullion: where a lamp straight out shows. */
+const MIDDLE = { x0: 0.4, x1: 0.6, y0: 0.35, y1: 0.64 };
+
+type Region = typeof WINDOW;
+
+const collectErrors = (page: Page): string[] => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  return errors;
+};
+
+async function open(page: Page, query: string): Promise<void> {
+  await page.goto(`./?seed=${SEED}&${query}`);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+}
+
+/** The frame as block averages (see DebugHandle.sampleGrid). */
+const grid = (page: Page): Promise<number[]> =>
+  page.evaluate(([c, r]) => window.__windowSeat!.sampleGrid(c, r), [GRID.cols, GRID.rows] as const);
+
+/** The luminance of every block whose centre lies in a region. */
+function blocks(g: number[], region: Region): number[] {
+  const out: number[] = [];
+  for (let r = 0; r < GRID.rows; r++) {
+    for (let c = 0; c < GRID.cols; c++) {
+      const x = (c + 0.5) / GRID.cols;
+      const y = (r + 0.5) / GRID.rows;
+      if (x < region.x0 || x > region.x1 || y < region.y0 || y > region.y1) continue;
+      const i = (r * GRID.cols + c) * 3;
+      out.push(0.2126 * (g[i] ?? 0) + 0.7152 * (g[i + 1] ?? 0) + 0.0722 * (g[i + 2] ?? 0));
+    }
+  }
+  return out;
+}
+
+const mean = (v: number[]): number => v.reduce((a, b) => a + b, 0) / v.length;
+const median = (v: number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
+
+/** Mean absolute channel difference between two grids, over the blocks in a region. */
+function regionDiff(a: number[], b: number[], region: Region): number {
+  let sum = 0;
+  let n = 0;
+  for (let r = 0; r < GRID.rows; r++) {
+    for (let c = 0; c < GRID.cols; c++) {
+      const x = (c + 0.5) / GRID.cols;
+      const y = (r + 0.5) / GRID.rows;
+      if (x < region.x0 || x > region.x1 || y < region.y0 || y > region.y1) continue;
+      for (let k = 0; k < 3; k++) {
+        const i = (r * GRID.cols + c) * 3 + k;
+        sum += Math.abs((a[i] ?? 0) - (b[i] ?? 0));
+        n++;
+      }
+    }
+  }
+  return sum / n;
+}
+
+async function firstTunnel(page: Page): Promise<{ start: number; end: number }> {
+  await open(page, 'freeze=0');
+  const tunnel = await page.evaluate(() => window.__windowSeat!.nextFeature('tunnel', 0));
+  expect(tunnel?.kind).toBe('tunnel');
+  return { start: tunnel!.start, end: tunnel!.end };
+}
+
+test('deep in the first tunnel the window is dark, a lamp passes and the glass shows the interior', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  const tunnel = await firstTunnel(page);
+  // The lamp nearest the tunnel's middle, straight out of the window.
+  const lamps = tunnelLampPositions(tunnel);
+  const middle = (tunnel.start + tunnel.end) / 2;
+  const lamp = lamps.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a));
+  expect(tunnelDarkness(SEED, lamp)).toBe(1);
+
+  await open(page, `freeze=${lamp}`);
+  const inside = await grid(page);
+  const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-tunnel-inside.png') });
+  await testInfo.attach('seed-7-tunnel-inside', { body: shot, contentType: 'image/png' });
+
+  // Dark: most of the window is the wall, far darker than daylight through it.
+  const glass = blocks(inside, WINDOW);
+  expect(median(glass), `window median ${median(glass)}`).toBeLessThan(90);
+  // A lamp: in the middle of the window, blocks as bright as its fitting, over the dark wall.
+  const centre = blocks(inside, MIDDLE);
+  expect(Math.max(...centre), `brightest ${Math.max(...centre)}`).toBeGreaterThan(200);
+  expect(Math.max(...centre)).toBeGreaterThan(median(glass) + 120);
+
+  // The reflection: the same frame without it differs inside the window, and is darker.
+  await open(page, `freeze=${lamp}&reflection=off`);
+  const bare = await grid(page);
+  const d = regionDiff(inside, bare, WINDOW);
+  expect(d, `window difference ${d}`).toBeGreaterThan(3);
+  expect(mean(blocks(inside, WINDOW))).toBeGreaterThan(mean(blocks(bare, WINDOW)));
+  // Faint: it lifts the dark wall a little, never washes it out.
+  expect(median(blocks(inside, WINDOW)) - median(blocks(bare, WINDOW))).toBeLessThan(40);
+  // The interior outside the window is not touched.
+  expect(regionDiff(inside, bare, { x0: 0, x1: 1, y0: 0.75, y1: 1 })).toBe(0);
+
+  // The live candidate shows the same picture (the straps hold still while frozen).
+  await open(page, `freeze=${lamp}&reflection=live`);
+  expect(regionDiff(await grid(page), inside, WINDOW)).toBeLessThan(1);
+  expect(errors).toEqual([]);
+});
+
+test('at a portal the darkening is partial: daylight behind, the wall ahead', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  const tunnel = await firstTunnel(page);
+  const deep = tunnelLampPositions(tunnel)[2]!;
+
+  await open(page, `freeze=${tunnel.start}`);
+  const portal = await grid(page);
+  const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-tunnel-portal.png') });
+  await testInfo.attach('seed-7-tunnel-portal', { body: shot, contentType: 'image/png' });
+  expect(tunnelDarkness(SEED, tunnel.start)).toBeCloseTo(0.5, 9);
+
+  await open(page, `freeze=${tunnel.start - 60}`);
+  const before = await grid(page);
+  await open(page, `freeze=${deep + 6}`);
+  const inside = await grid(page);
+
+  // The window's back half (behind the portal, to the left) still sees daylight, its front half the wall.
+  const back = mean(blocks(portal, { ...WINDOW, x1: 0.3 }));
+  const front = mean(blocks(portal, { ...WINDOW, x0: 0.7 }));
+  expect(back, `back ${back} front ${front}`).toBeGreaterThan(front + 30);
+  // As a whole, darker than in daylight and lighter than deep inside.
+  const day = mean(blocks(before, WINDOW));
+  const dark = mean(blocks(inside, WINDOW));
+  const partial = mean(blocks(portal, WINDOW));
+  expect(partial, `day ${day} portal ${partial} inside ${dark}`).toBeLessThan(day - 5);
+  expect(partial, `day ${day} portal ${partial} inside ${dark}`).toBeGreaterThan(dark + 5);
+  expect(errors).toEqual([]);
+});
+
+test('outside a tunnel the frame is exactly the one without the reflection', async ({ page }) => {
+  const tunnel = await firstTunnel(page);
+  for (const at of [300, tunnel.start - 40, tunnel.end + 40]) {
+    expect(tunnelDarkness(SEED, at)).toBe(0);
+    await open(page, `freeze=${at}`);
+    const withReflection = await grid(page);
+    await open(page, `freeze=${at}&reflection=off`);
+    const without = await grid(page);
+    expect(regionDiff(withReflection, without, { x0: 0, x1: 1, y0: 0, y1: 1 }), `at ${at}`).toBe(0);
+  }
+});
+
+test('riding through tunnels leaves renderer resources steady', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await open(page, 'freeze=0');
+  const memory = () => page.evaluate(() => window.__windowSeat!.memory);
+  const forward = (to: number) =>
+    page.evaluate((m) => window.__windowSeat!.fastForward(m - window.__windowSeat!.distance, 50), to);
+  const start = await memory();
+
+  // Long enough to cycle every slot of every band, through the first tunnels.
+  await forward(6000);
+  const warmed = await memory();
+  // Then on through the next tunnel and past it, drawing every step.
+  const next = await page.evaluate(() => window.__windowSeat!.nextFeature('tunnel', 6000));
+  expect(next).not.toBeNull();
+  await forward(next!.end + 400);
+  const later = await memory();
+  expect(later).toEqual(warmed);
+  // The reflection's target and every program exist from the start.
+  expect(warmed.textures).toBe(start.textures);
+  expect(warmed.programs).toBe(start.programs);
+  expect(errors).toEqual([]);
+});
