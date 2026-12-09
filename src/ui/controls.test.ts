@@ -230,6 +230,11 @@ describe('fullscreenControl', () => {
 });
 
 describe('controls stylesheet', () => {
+  it('dims a speed button at its limit by aria-disabled, never :disabled (which drops focus)', () => {
+    expect(CONTROLS_CSS).toContain('.ws-button[aria-disabled="true"]');
+    expect(CONTROLS_CSS).not.toContain(':disabled');
+  });
+
   it('uses only the UI colour variables the palette defines', () => {
     const defined = Object.keys(uiCssVariables());
     const used = [...CONTROLS_CSS.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]);

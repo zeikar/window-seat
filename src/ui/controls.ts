@@ -252,7 +252,8 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   outline: 2px solid var(--ws-ui-focus);
   outline-offset: 2px;
 }
-.ws-button:disabled {
+/* A speed button at its limit: aria-disabled, not disabled, so it keeps keyboard focus. */
+.ws-button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
@@ -280,6 +281,9 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
 }
 .ws-pill .ws-button:hover {
   background: var(--ws-ui-highlight);
+}
+.ws-pill .ws-button[aria-disabled="true"]:hover {
+  background: transparent;
 }
 .ws-speed-value {
   min-width: 4.6em;
@@ -379,8 +383,10 @@ export function installControls(options: ControlsOptions): Controls {
     setLabel(fullscreenButton, active ? 'Exit fullscreen' : 'Fullscreen', 'F');
     const target = ride.targetSpeed;
     speedValue.textContent = formatSpeed(target);
-    slower.disabled = target <= SPEED_LIMITS.min + 1e-9;
-    faster.disabled = target >= SPEED_LIMITS.max - 1e-9;
+    // aria-disabled, not disabled: a disabled button drops its focus, which would also let the
+    // bar hide under a keyboard user. A press at the limit does nothing (stepSpeed clamps).
+    slower.setAttribute('aria-disabled', String(target <= SPEED_LIMITS.min + 1e-9));
+    faster.setAttribute('aria-disabled', String(target >= SPEED_LIMITS.max - 1e-9));
   };
 
   // The controls stay up while a mouse rests on them or a keyboard user has focus in them

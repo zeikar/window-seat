@@ -125,10 +125,15 @@ test('Up / Down and the speed buttons change the target speed within the limits'
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowUp');
   expect((await ride(page)).targetSpeed).toBeCloseTo(100 * KMH, 6);
   await expect(label).toHaveText('100 km/h');
-  await expect(page.locator('#faster-button')).toBeDisabled();
+  await expect(page.locator('#faster-button')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#slower-button')).toHaveAttribute('aria-disabled', 'false');
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
   expect((await ride(page)).targetSpeed).toBeCloseTo(20 * KMH, 6);
-  await expect(page.locator('#slower-button')).toBeDisabled();
+  await expect(page.locator('#slower-button')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#faster-button')).toHaveAttribute('aria-disabled', 'false');
+  // A press at the limit does nothing (forced: Playwright waits for aria-disabled to clear).
+  await page.locator('#slower-button').click({ force: true });
+  expect((await ride(page)).targetSpeed).toBeCloseTo(20 * KMH, 6);
   expect(errors).toEqual([]);
 });
 
@@ -265,8 +270,23 @@ test('the UI stays up while a keyboard user has focus in it or the mouse rests o
   await expect(pauseButton).toBeFocused();
   await expect(controls).toBeVisible();
 
+  // Tab on to Faster and press it with Enter up to the limit and once more: at the limit the
+  // button is only marked aria-disabled, so it keeps focus and the bar stays.
+  const faster = page.locator('#faster-button');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(faster).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Enter');
+  expect((await ride(page)).targetSpeed).toBeCloseTo(100 * KMH, 6);
+  await expect(faster).toHaveAttribute('aria-disabled', 'true');
+  await page.clock.fastForward(3000);
+  await expect(html).not.toHaveClass(/ws-idle/);
+  await fade();
+  await expect(faster).toBeFocused();
+  await expect(controls).toBeVisible();
+
   // Once focus leaves the bar, it hides after the usual delay.
-  await pauseButton.evaluate((el) => (el as HTMLElement).blur());
+  await faster.evaluate((el) => (el as HTMLElement).blur());
   await page.clock.fastForward(2400);
   await expect(controls).toBeVisible();
   await page.clock.fastForward(200);
@@ -293,9 +313,10 @@ test('the UI stays up while a keyboard user has focus in it or the mouse rests o
   // bar hides does not bring it back.
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(controls).toBeVisible();
-  await page.locator('#faster-button').click();
+  // (The speed is at its limit here: Slower first, so Faster is enabled when clicked.)
   await page.locator('#slower-button').click();
-  await expect(page.locator('#slower-button')).toBeFocused();
+  await page.locator('#faster-button').click();
+  await expect(page.locator('#faster-button')).toBeFocused();
   await page.mouse.move(100, 100);
   await page.clock.fastForward(2600);
   await expect(controls).toBeHidden();
@@ -307,7 +328,7 @@ test('the UI stays up while a keyboard user has focus in it or the mouse rests o
   const cursor = () => page.locator('#app canvas').evaluate((el) => getComputedStyle(el).cursor);
   for (const [id, key] of [
     ['#pause-button', 'Space'],
-    ['#faster-button', 'ArrowUp'],
+    ['#slower-button', 'ArrowUp'],
   ] as const) {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect(controls).toBeVisible();
