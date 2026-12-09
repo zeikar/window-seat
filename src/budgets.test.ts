@@ -4,6 +4,7 @@ import {
   CI_TREND_REFERENCE,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  GTAO_ADDS,
   frameTimes,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
@@ -126,9 +127,11 @@ describe('render budgets', () => {
     }
   });
 
-  it('give Low no render target (no shadows, no post), and every HDR preset its scene target', () => {
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target and GTAO’s two', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
-      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'hdr' ? 1 : 0);
+      const { renderPath, gtao } = QUALITY_PRESETS[preset];
+      const expected = renderPath === 'hdr' ? 1 + (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) : 0;
+      expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(expected);
     }
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
   });

@@ -194,13 +194,13 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * raises foreseen now:
  * - calls: the shadow cascades redraw every caster, once on Medium and twice on High and Ultra
  *   (#55), so Medium's 1.4× (91 calls at the paddies) and High's 1.6× (104) will likely fire
- *   there; a GTAO normal pre-pass, if it has one, redraws the scene again; the planar
- *   reflection (the water child) is a second scene render;
+ *   there; the planar reflection (the water child) is a second scene render. GTAO (#57) adds
+ *   no scene render, only its two full-screen triangles ({@link GTAO_ADDS});
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17), and #50 adds per-surface
  *   normal and ORM maps;
  * - triangles: Medium's 1.5× against grass out to 50 m;
- * - render targets: GTAO (the AO and its blur) and bloom (a mip chain) usually take more than
- *   one target each.
+ * - render targets: GTAO takes two (the AO and its denoise; {@link EXPECTED_RENDER_TARGETS}),
+ *   and bloom (a mip chain) usually more than one.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
@@ -234,14 +234,29 @@ export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<Refe
 
 /**
  * How many render targets each preset's frame draws into now (the smoke tests expect exactly
- * this): none on Low's direct path, the HDR scene target on the others. A pass that adds a
+ * this): none on Low's direct path; on the others the HDR scene target and GTAO's two (#57: the
+ * AO and its denoise, at half resolution on Medium and High, full on Ultra). A pass that adds a
  * target updates it (and stays within {@link BUDGET_FACTORS}' render targets).
  */
 export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
   low: 0,
-  medium: 1,
-  high: 1,
-  ultra: 1,
+  medium: 3,
+  high: 3,
+  ultra: 3,
+};
+
+/**
+ * What GTAO (#57) adds to a frame of the HDR presets over the same frame with `?ao=0`, at every
+ * view: its two full-screen triangles (the AO and its denoise; it re-renders no scene, so the
+ * scene's draw calls are unchanged), its two targets, its two programs, and four textures (its
+ * two targets' and its two noise tiles).
+ */
+export const GTAO_ADDS: Readonly<RenderMeasure> = {
+  calls: 2,
+  triangles: 2,
+  programs: 2,
+  textures: 4,
+  renderTargets: 2,
 };
 
 /**
