@@ -68,7 +68,7 @@ export const GOLDEN_HOUR: Palette = {
   groundHaze: 0x7b72a8,
 
   sunElevationDeg: 9,
-  sunAzimuthDeg: 28,
+  sunAzimuthDeg: 22,
   sun: 0xffd9a6,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
@@ -105,4 +105,66 @@ export const ALBEDO = {
   grass: [0x3f7a3a, 0x5c9a3f, 0x86b84a, 0xb5d36a],
   paddyWater: [0x5d7f8f, 0x7fa3ad, 0xa9c6c4, 0xd3e3d6],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
+  /**
+   * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
+   * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.
+   */
+  moquette: [0x1c2a6b, 0x283c88, 0x2c4292, 0x4862b0],
 } as const satisfies Record<string, readonly number[]>;
+
+/**
+ * The carriage interior, a bright daytime commuter car: flat colours for its surfaces (the
+ * seat fabric and the ad posters multiply these into their baked textures). The interior's
+ * own light (INTERIOR_LIGHT) shades them, from its own direction (config.ts).
+ */
+export const CARRIAGE = {
+  /** Off-white painted panels: the wall around the window. */
+  wall: 0xf1eee6,
+  /** Light grey metal: the window frame and mullion, panel seams and poster frames. */
+  trim: 0xc3c9d1,
+  /** Brushed stainless: grab poles, the luggage rack and the strap rail. */
+  stainless: 0xdde2e8,
+  /** The stainless kick plate, in the shade under the bench's cushion. */
+  kickPlate: 0x9fa6b8,
+  /** Over the seat moquette: the cushion, catching the ceiling light. */
+  seat: NEUTRAL_ALBEDO,
+  /** Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion. */
+  seatBack: 0xc4c9dc,
+  /** Over the baked ad posters. */
+  poster: NEUTRAL_ALBEDO,
+  /** The hanging grab straps and their triangular handles: pale ivory plastic. */
+  strap: 0xf4f0e4,
+  /** The faint tint of the window glass. */
+  glass: 0xc4e4ec,
+} as const satisfies Record<string, number>;
+
+/** Opacity of the window glass's tint (0–1): faint, so the view stays clear. */
+export const GLASS_TINT_OPACITY = 0.07;
+
+/**
+ * The interior's light: the car's ceiling lights, a clean daylight white, constant whatever
+ * the time outside. Its shadow band is a cool blue, darker than the lit band, never grey.
+ */
+export const INTERIOR_LIGHT = {
+  /** Light on faces turned to the ceiling lights. */
+  lit: 0xfffaf0,
+  /** Light in the shadow band: cool, hue-shifted towards blue, and clearly darker. */
+  shadowTint: 0x7b87c4,
+  /** Fill light added to every band. */
+  ambient: 0x15161f,
+} as const satisfies Record<string, number>;
+
+/**
+ * The ad posters' small palette: fictional, abstract advertising (colour blocks, simple
+ * shapes and bars standing in for text). The baked posters paint only with these.
+ */
+export const POSTER = {
+  /** Poster backgrounds: pale papers. */
+  paper: [0xfffaf0, 0xe6f1fb, 0xfdeef0, 0xebf6ea, 0xfff3cf],
+  /** Bold blocks and shapes. */
+  accent: [0xe65a4e, 0xf2973b, 0xf4cd47, 0x58b66f, 0x2ea39c, 0x3b7bd3, 0x7a66c6, 0xee86a9],
+  /** Bars standing in for text: a dark headline ink and a lighter body ink. */
+  ink: [0x323c5a, 0x8a90a8],
+  /** Light parts of a picture: a sun's core, a cup's highlight, white bars. */
+  light: 0xffffff,
+} as const;

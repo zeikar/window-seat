@@ -10,9 +10,9 @@ import {
   SRGBColorSpace,
   UnsignedByteType,
 } from 'three';
-import { BAKE_CLOUD_SHAPES, BAKE_SEED } from '../config';
-import { ALBEDO } from '../palette';
-import { createRandom, type Random } from '../sim/random';
+import { BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
+import { ALBEDO, POSTER } from '../palette';
+import { createRandom, hash, type Random } from '../sim/random';
 
 // Startup texture painting. Everything here runs once, on the CPU, into small RGBA rasters
 // (brush-like strokes over posterised noise); the GPU only samples the results. Painting
@@ -207,6 +207,291 @@ export function paintWoodGrain(seed: number): Raster {
   return r;
 }
 
+export function paintMoquette(seed: number): Raster {
+  const rng = createRandom(seed);
+  const colors = ALBEDO.moquette.map(bytesOf);
+  const r = createRaster(TILE_SIZE, TILE_SIZE);
+  // A finely mottled pile in two close flat steps.
+  fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 32, 32, 2, rng).map((s) => s + 1), colors);
+  // Fine ribs of the weave across the tile (every fourth row, so they tile).
+  const dark = colors[0] ?? [0, 0, 0];
+  for (let y = 0; y < TILE_SIZE; y += 4) {
+    for (let x = 0; x < TILE_SIZE; x++) blend(r, x, y, dark, 0.3);
+  }
+  // Flecks of the pile catching the light, and dark tufts.
+  for (let i = 0; i < 700; i++) {
+    const x = rng.next() * TILE_SIZE;
+    const y = rng.next() * TILE_SIZE;
+    const light = rng.next() < 0.55;
+    const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
+    stroke(r, x, y, x + rng.range(0.5, 1.5), y + rng.range(-0.5, 0.5), rng.range(0.4, 0.7), color, light ? 0.35 : 0.4);
+  }
+  // One seat per tile: the stitched seam between two seats down the middle (MOQUETTE_SEAM_U),
+  // a dark groove with the pile raised a little either side, so the bench reads as seats.
+  const seam = TILE_SIZE * MOQUETTE_SEAM_U;
+  const lightest = colors[3] ?? [0, 0, 0];
+  for (let y = 0; y < TILE_SIZE; y++) {
+    blend(r, seam - 1, y, dark, 0.75);
+    blend(r, seam, y, dark, 0.75);
+    blend(r, seam - 3, y, lightest, 0.3);
+    blend(r, seam + 2, y, lightest, 0.3);
+  }
+  return r;
+}
+
+/** Where across the moquette tile (0–1) the seam between two seats runs. */
+export const MOQUETTE_SEAM_U = 0.5;
+
+// Ad posters: fictional, abstract adverts in the interior. Each is built from a layout
+// template (chosen by a hash of the seed and the poster's index) out of colour blocks, simple
+// shapes (a sun over hills, a cup, circles, waves) and rounded bars standing in for text. No
+// writing, no brands, no places: every colour comes from POSTER in the palette.
+
+/** One poster's cell in the atlas (texels), 3:2 landscape. */
+export const POSTER_CELL_WIDTH = 192;
+export const POSTER_CELL_HEIGHT = 128;
+/** Cells across and down the atlas. */
+export const POSTER_ATLAS_COLUMNS = 4;
+export const POSTER_ATLAS_ROWS = 4;
+/** How many posters the atlas holds. */
+export const POSTER_COUNT = POSTER_ATLAS_COLUMNS * POSTER_ATLAS_ROWS;
+/** The layout templates a poster is drawn from. */
+export const POSTER_TEMPLATES = ['landscape', 'cup', 'headline', 'split', 'waves'] as const;
+export type PosterTemplate = (typeof POSTER_TEMPLATES)[number];
+
+/** The layout template of poster `index` for a seed: a hash of (seed, index). */
+export function posterTemplate(seed: number, index: number): PosterTemplate {
+  return POSTER_TEMPLATES[hash(seed, index, POSTER_TEMPLATE_SALT) % POSTER_TEMPLATES.length] ?? 'headline';
+}
+
+const POSTER_TEMPLATE_SALT = 0x51a7;
+const POSTER_PAINT_SALT = 0x5a1d;
+
+/** A signed distance (texels, negative inside) at a cell-local point. */
+type Sdf = (x: number, y: number) => number;
+
+/**
+ * `Math.hypot(x, y)`, exactly, without its cost when either is 0: most texels of a box, so the
+ * poster atlas paints in about half the time at startup.
+ */
+function hypot2(x: number, y: number): number {
+  return x === 0 ? Math.abs(y) : y === 0 ? Math.abs(x) : Math.hypot(x, y);
+}
+
+/** Paints shapes into one cell of an atlas, clipped to the cell, antialiased by distance. */
+class CellPainter {
+  constructor(
+    private readonly r: Raster,
+    private readonly ox: number,
+    private readonly oy: number,
+    readonly w: number,
+    readonly h: number,
+  ) {}
+
+  /** Fill where `sdf` < 0 inside the box (x0, y0)–(x1, y1), with a one-texel soft edge. */
+  fill(x0: number, y0: number, x1: number, y1: number, sdf: Sdf, color: Rgb, opacity = 1): void {
+    const minX = Math.max(Math.floor(x0) - 1, 0);
+    const maxX = Math.min(Math.ceil(x1) + 1, this.w - 1);
+    const minY = Math.max(Math.floor(y0) - 1, 0);
+    const maxY = Math.min(Math.ceil(y1) + 1, this.h - 1);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const coverage = Math.min(Math.max(0.5 - sdf(x + 0.5, y + 0.5), 0), 1);
+        // The blend of `blend`, inlined: the cell lies inside the atlas, so nothing wraps.
+        if (coverage > 0) {
+          const alpha = coverage * opacity;
+          const i = ((this.oy + y) * this.r.width + this.ox + x) * 4;
+          const d = this.r.data;
+          d[i] = (d[i] as number) + (color[0] - (d[i] as number)) * alpha;
+          d[i + 1] = (d[i + 1] as number) + (color[1] - (d[i + 1] as number)) * alpha;
+          d[i + 2] = (d[i + 2] as number) + (color[2] - (d[i + 2] as number)) * alpha;
+        }
+      }
+    }
+  }
+
+  rect(x: number, y: number, w: number, h: number, color: Rgb, radius = 0): void {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const rad = Math.min(radius, w / 2, h / 2);
+    this.fill(x, y, x + w, y + h, (px, py) => {
+      const qx = Math.abs(px - cx) - w / 2 + rad;
+      const qy = Math.abs(py - cy) - h / 2 + rad;
+      return hypot2(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
+    }, color);
+  }
+
+  /** A rounded bar standing in for a line of text. */
+  bar(x: number, y: number, w: number, h: number, color: Rgb): void {
+    this.rect(x, y, w, h, color, h / 2);
+  }
+
+  circle(cx: number, cy: number, radius: number, color: Rgb): void {
+    this.fill(cx - radius, cy - radius, cx + radius, cy + radius, (px, py) => Math.hypot(px - cx, py - cy) - radius, color);
+  }
+
+  ring(cx: number, cy: number, radius: number, width: number, color: Rgb): void {
+    const outer = radius + width / 2;
+    this.fill(cx - outer, cy - outer, cx + outer, cy + outer, (px, py) => Math.abs(Math.hypot(px - cx, py - cy) - radius) - width / 2, color);
+  }
+
+  /** A triangle (a hill, a sail), points in any order. */
+  triangle(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, color: Rgb): void {
+    const sign = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0 ? 1 : -1;
+    const edge = (x0: number, y0: number, x1: number, y1: number): ((px: number, py: number) => number) => {
+      const ex = x1 - x0;
+      const ey = y1 - y0;
+      const length = Math.hypot(ex, ey) || 1;
+      return (px, py) => (sign * (ex * (py - y0) - ey * (px - x0))) / length;
+    };
+    const ab = edge(ax, ay, bx, by);
+    const bc = edge(bx, by, cx, cy);
+    const ca = edge(cx, cy, ax, ay);
+    this.fill(
+      Math.min(ax, bx, cx),
+      Math.min(ay, by, cy),
+      Math.max(ax, bx, cx),
+      Math.max(ay, by, cy),
+      (px, py) => -Math.min(ab(px, py), bc(px, py), ca(px, py)),
+      color,
+    );
+  }
+
+  /** Everything below a wave line across the cell, from row `y` with an amplitude and wavelength. */
+  wave(y: number, amplitude: number, wavelength: number, phase: number, color: Rgb): void {
+    this.fill(0, y - amplitude, this.w, this.h, (px, py) => y + amplitude * Math.sin((px / wavelength) * Math.PI * 2 + phase) - py, color);
+  }
+}
+
+/** Pick one of `items` with the generator. */
+function pick<T>(rng: Random, items: readonly T[]): T {
+  const item = items[Math.floor(rng.next() * items.length)];
+  if (item === undefined) throw new Error('pick from an empty list');
+  return item;
+}
+
+/** Two different picks from `items`. */
+function pickTwo<T>(rng: Random, items: readonly T[]): [T, T] {
+  const i = Math.floor(rng.next() * items.length);
+  const j = (i + 1 + Math.floor(rng.next() * (items.length - 1))) % items.length;
+  return [items[i] as T, items[j] as T];
+}
+
+/** Lines of "text": rounded bars of varied lengths, left-aligned at (x, y). */
+function textLines(p: CellPainter, rng: Random, x: number, y: number, width: number, lines: number, height: number, gap: number, color: Rgb): void {
+  for (let i = 0; i < lines; i++) {
+    const w = width * (i === lines - 1 ? rng.range(0.35, 0.6) : rng.range(0.7, 1));
+    p.bar(x, y + i * (height + gap), w, height, color);
+  }
+}
+
+/** Paint poster `index` for a seed into its cell of the atlas raster. */
+function paintPoster(r: Raster, seed: number, index: number): void {
+  const col = index % POSTER_ATLAS_COLUMNS;
+  const row = Math.floor(index / POSTER_ATLAS_COLUMNS);
+  const p = new CellPainter(r, col * POSTER_CELL_WIDTH, row * POSTER_CELL_HEIGHT, POSTER_CELL_WIDTH, POSTER_CELL_HEIGHT);
+  const rng = createRandom(hash(seed, index, POSTER_PAINT_SALT));
+  const w = POSTER_CELL_WIDTH;
+  const h = POSTER_CELL_HEIGHT;
+  const paper = bytesOf(pick(rng, POSTER.paper));
+  const [a, b] = pickTwo(rng, POSTER.accent).map(bytesOf) as [Rgb, Rgb];
+  const headline = bytesOf(POSTER.ink[0]);
+  const body = bytesOf(POSTER.ink[1]);
+  const light = bytesOf(POSTER.light);
+  p.rect(0, 0, w, h, paper);
+
+  switch (posterTemplate(seed, index)) {
+    case 'landscape': {
+      // A picture panel: sun over two hills, with a caption below it.
+      const ph = h * 0.66;
+      p.rect(0, 0, w, ph, a);
+      const sx = w * rng.range(0.55, 0.8);
+      p.circle(sx, ph * 0.38, h * 0.16, bytesOf(POSTER.accent[2]));
+      p.circle(sx, ph * 0.38, h * 0.09, light);
+      p.triangle(-w * 0.1, ph, w * rng.range(0.25, 0.4), ph * rng.range(0.25, 0.4), w * 0.8, ph, b);
+      p.triangle(w * 0.35, ph, w * rng.range(0.65, 0.8), ph * rng.range(0.4, 0.55), w * 1.1, ph, bytesOf(POSTER.accent[4]));
+      p.bar(w * 0.08, ph + h * 0.08, w * 0.5, h * 0.09, headline);
+      textLines(p, rng, w * 0.08, ph + h * 0.21, w * 0.42, 1, h * 0.045, h * 0.03, body);
+      p.circle(w * 0.84, ph + h * 0.17, h * 0.1, b);
+      break;
+    }
+    case 'cup': {
+      // A product on a big disc, with bars to its right.
+      p.circle(w * 0.3, h * 0.52, h * 0.4, a);
+      const cx = w * 0.3;
+      const cw = h * 0.34;
+      p.ring(cx + cw * 0.55, h * 0.52, h * 0.08, h * 0.04, light);
+      p.rect(cx - cw / 2, h * 0.36, cw, h * 0.34, light, h * 0.06);
+      p.rect(cx - cw / 2 + h * 0.04, h * 0.42, cw * 0.18, h * 0.2, b, h * 0.03);
+      p.bar(cx - cw * 0.8, h * 0.74, cw * 1.6, h * 0.05, light);
+      p.bar(w * 0.6, h * 0.22, w * 0.32, h * 0.11, headline);
+      textLines(p, rng, w * 0.6, h * 0.42, w * 0.3, 3, h * 0.045, h * 0.045, body);
+      p.bar(w * 0.6, h * 0.76, w * 0.2, h * 0.09, b);
+      break;
+    }
+    case 'headline': {
+      // A colour band across the top, big stacked headline bars, circles in a corner.
+      p.rect(0, 0, w, h * 0.2, a);
+      p.bar(w * 0.07, h * 0.3, w * rng.range(0.55, 0.7), h * 0.12, headline);
+      p.bar(w * 0.07, h * 0.48, w * rng.range(0.4, 0.55), h * 0.12, b);
+      textLines(p, rng, w * 0.07, h * 0.68, w * 0.45, 2, h * 0.045, h * 0.05, body);
+      p.circle(w * 0.8, h * 0.66, h * 0.2, b);
+      p.circle(w * 0.9, h * 0.42, h * 0.1, a);
+      p.circle(w * 0.72, h * 0.86, h * 0.06, bytesOf(POSTER.accent[2]));
+      break;
+    }
+    case 'split': {
+      // Two blocks side by side: a bold circle motif on one, bars on the paper.
+      const left = rng.next() < 0.5;
+      const bx = left ? 0 : w * 0.5;
+      const tx = left ? w * 0.56 : w * 0.06;
+      p.rect(bx, 0, w * 0.5, h, a);
+      p.circle(bx + w * 0.25, h * 0.5, h * 0.3, light);
+      p.circle(bx + w * 0.25, h * 0.5, h * 0.18, b);
+      p.circle(bx + w * 0.38, h * 0.24, h * 0.07, light);
+      p.bar(tx, h * 0.2, w * 0.36, h * 0.1, headline);
+      textLines(p, rng, tx, h * 0.4, w * 0.36, 3, h * 0.045, h * 0.05, body);
+      p.bar(tx, h * 0.78, w * 0.18, h * 0.08, a);
+      break;
+    }
+    case 'waves': {
+      // A sea of layered waves under a sky, a sail, and a caption box.
+      p.rect(0, 0, w, h, a);
+      p.circle(w * 0.18, h * 0.24, h * 0.1, light);
+      p.wave(h * 0.55, h * 0.04, w * 0.35, rng.next() * 6, b);
+      p.wave(h * 0.7, h * 0.035, w * 0.28, rng.next() * 6, bytesOf(POSTER.accent[5]));
+      p.triangle(w * 0.62, h * 0.52, w * 0.62, h * 0.2, w * 0.76, h * 0.52, light);
+      p.rect(w * 0.06, h * 0.78, w * 0.6, h * 0.16, paper, h * 0.04);
+      p.bar(w * 0.1, h * 0.83, w * 0.32, h * 0.06, headline);
+      p.circle(w * 0.86, h * 0.84, h * 0.08, bytesOf(POSTER.accent[2]));
+      break;
+    }
+  }
+}
+
+/** The poster atlas: POSTER_COUNT posters for a seed, in a grid of cells. Pure. */
+export function paintPosters(seed: number): Raster {
+  const r = createRaster(POSTER_CELL_WIDTH * POSTER_ATLAS_COLUMNS, POSTER_CELL_HEIGHT * POSTER_ATLAS_ROWS);
+  for (let i = 0; i < POSTER_COUNT; i++) paintPoster(r, seed, i);
+  return r;
+}
+
+/** The atlas rectangle (u0, v0, u1, v1; v = 1 at the top) of poster `index`, for its quad's UVs. */
+export function posterUv(index: number): readonly [number, number, number, number] {
+  const i = ((index % POSTER_COUNT) + POSTER_COUNT) % POSTER_COUNT;
+  const col = i % POSTER_ATLAS_COLUMNS;
+  const row = Math.floor(i / POSTER_ATLAS_COLUMNS);
+  // Half a texel in from each edge, so filtering never bleeds in a neighbour.
+  const du = 0.5 / (POSTER_CELL_WIDTH * POSTER_ATLAS_COLUMNS);
+  const dv = 0.5 / (POSTER_CELL_HEIGHT * POSTER_ATLAS_ROWS);
+  return [
+    col / POSTER_ATLAS_COLUMNS + du,
+    1 - (row + 1) / POSTER_ATLAS_ROWS + dv,
+    (col + 1) / POSTER_ATLAS_COLUMNS - du,
+    1 - row / POSTER_ATLAS_ROWS - dv,
+  ];
+}
+
 interface Puff {
   readonly x: number;
   readonly y: number;
@@ -344,6 +629,8 @@ export interface BakedImages {
   readonly grass: Raster;
   readonly paddyWater: Raster;
   readonly woodGrain: Raster;
+  readonly moquette: Raster;
+  readonly posters: Raster;
   readonly clouds: readonly Raster[];
   readonly dither: Raster;
 }
@@ -354,6 +641,8 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     grass: paintGrass(seed + 1),
     paddyWater: paintPaddyWater(seed + 2),
     woodGrain: paintWoodGrain(seed + 3),
+    moquette: paintMoquette(seed + 5),
+    posters: paintPosters(POSTER_SEED),
     clouds: Array.from({ length: cloudShapes }, (_, i) => paintCloud(seed + 100 + i)),
     dither: paintDither(seed + 4),
   };
@@ -363,13 +652,17 @@ export interface BakedTextures {
   readonly grass: DataTexture;
   readonly paddyWater: DataTexture;
   readonly woodGrain: DataTexture;
+  /** Seat fabric: one seat per tile, the seam between seats down its middle. */
+  readonly moquette: DataTexture;
+  /** The interior's ad posters, one per cell (see {@link posterUv}). */
+  readonly posters: DataTexture;
   /** Cumulus shapes: R density (outline at 0.5), G light from the left, B from the right. */
   readonly clouds: readonly DataTexture[];
   /** Screen-space dither, sampled per pixel by gradients that would otherwise band. */
   readonly dither: DataTexture;
 }
 
-type TextureKind = 'tile' | 'cloud' | 'dither';
+type TextureKind = 'tile' | 'atlas' | 'cloud' | 'dither';
 
 function toTexture(raster: Raster, kind: TextureKind): DataTexture {
   const texture = new DataTexture(raster.data, raster.width, raster.height, RGBAFormat, UnsignedByteType);
@@ -386,8 +679,8 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     texture.magFilter = LinearFilter;
     texture.minFilter = LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    // Surface textures are colours; cloud channels are data.
-    texture.colorSpace = tiles ? SRGBColorSpace : NoColorSpace;
+    // Surface textures and posters are colours; cloud channels are data.
+    texture.colorSpace = kind === 'cloud' ? NoColorSpace : SRGBColorSpace;
   }
   texture.needsUpdate = true;
   return texture;
@@ -399,6 +692,8 @@ export function createTextures(images: BakedImages): BakedTextures {
     grass: toTexture(images.grass, 'tile'),
     paddyWater: toTexture(images.paddyWater, 'tile'),
     woodGrain: toTexture(images.woodGrain, 'tile'),
+    moquette: toTexture(images.moquette, 'tile'),
+    posters: toTexture(images.posters, 'atlas'),
     clouds: images.clouds.map((c) => toTexture(c, 'cloud')),
     dither: toTexture(images.dither, 'dither'),
   };

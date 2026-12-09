@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
+import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { Sky } from './render/Sky';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './render/toon';
@@ -39,11 +40,33 @@ export interface DebugHandle {
   readonly cloudsInView: number;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
+  /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
+  readonly distance: number;
+  readonly speed: number;
+  readonly paused: boolean;
+  /** The ride's target speed (m/s). */
+  readonly targetSpeed: number;
+  /**
+   * Carriage sway amount (1 full, 0 off); the carriage's current roll (rad), heave (m) and
+   * rail-joint nod (rad); and the largest current swing of a hanging strap (rad).
+   */
+  readonly sway: number;
+  readonly roll: number;
+  readonly heave: number;
+  readonly nod: number;
+  readonly strapSwing: number;
+  /**
+   * Where the horizon straight out of the window falls on the canvas, as a fraction of its
+   * height from the top.
+   */
+  readonly horizonY: number;
   /**
    * Draw a frame now and read back the pixel at a fraction of the canvas width and height
    * (from the top left), as sRGB bytes `[r, g, b, a]`.
    */
   readPixel(x: number, y: number): Pixel;
+  /** Like {@link readPixel}, for many points from one drawn frame. */
+  readPixels(points: readonly (readonly [number, number])[]): Pixel[];
   /**
    * Render a toon-shaded, outlined sphere (plus an instanced, outlined box, so every shader
    * variant compiles) off screen, side-on to the sun, and read back a texel on its lit side and
@@ -60,7 +83,13 @@ declare global {
   }
 }
 
-export function installDebugHandle(engine: Engine, sky: Sky, look: Look, textures: BakedTextures): void {
+export function installDebugHandle(
+  engine: Engine,
+  sky: Sky,
+  carriage: Carriage,
+  look: Look,
+  textures: BakedTextures,
+): void {
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -92,24 +121,67 @@ export function installDebugHandle(engine: Engine, sky: Sky, look: Look, texture
     get bakes() {
       return bakeCount();
     },
+    get distance() {
+      return engine.ride.distance;
+    },
+    get speed() {
+      return engine.ride.speed;
+    },
+    get paused() {
+      return engine.ride.paused;
+    },
+    get targetSpeed() {
+      return engine.targetSpeed;
+    },
+    get sway() {
+      return engine.sway;
+    },
+    get roll() {
+      return carriage.pose.roll;
+    },
+    get heave() {
+      return carriage.pose.heave;
+    },
+    get nod() {
+      return carriage.pose.nod;
+    },
+    get strapSwing() {
+      return Math.max(...carriage.swings.map((s) => Math.max(Math.abs(s.across), Math.abs(s.along))));
+    },
+    get horizonY() {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      const eye = camera.getWorldPosition(new Vector3());
+      const p = eye.add(new Vector3(0, 0, -1000)).project(camera);
+      return (1 - p.y) / 2;
+    },
     probeToon() {
       return probeToon(engine, look, textures);
     },
     readPixel(x: number, y: number): Pixel {
-      const { renderer, scene, camera } = engine;
-      renderer.render(scene, camera);
-      const gl = renderer.getContext();
-      const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);
-      const py = Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1);
-      const out = new Uint8Array(4);
-      gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
-      return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
+      return readPixels(engine, [[x, y]])[0] ?? [0, 0, 0, 0];
+    },
+    readPixels(points: readonly (readonly [number, number])[]): Pixel[] {
+      return readPixels(engine, points);
     },
   });
   Object.defineProperty(window, DEBUG_HANDLE_KEY, {
     value: handle,
     writable: false,
     configurable: false,
+  });
+}
+
+function readPixels(engine: Engine, points: readonly (readonly [number, number])[]): Pixel[] {
+  const { renderer, scene, camera } = engine;
+  renderer.render(scene, camera);
+  const gl = renderer.getContext();
+  const out = new Uint8Array(4);
+  return points.map(([x, y]) => {
+    const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);
+    const py = Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1);
+    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   });
 }
 
