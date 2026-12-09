@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
 
 const collectErrors = (page: Page): string[] => {
   const errors: string[] = [];
@@ -9,7 +10,7 @@ const collectErrors = (page: Page): string[] => {
 test('the frame loop draws continuously', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('./');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(10);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
   expect(errors).toEqual([]);
 });
 
@@ -78,14 +79,17 @@ test('the GPU timer overlay appears with ?gpu', async ({ page }) => {
   await page.goto('./?gpu');
   const overlay = page.locator('#gpu-timer');
   await expect(overlay).toBeVisible();
-  await expect(overlay).toContainText(/frame \d+\.\d\d ms · avg \d+\.\d\d · worst \d+\.\d\d/);
+  await expect(overlay).toContainText(
+    /frame \d+\.\d\d ms · avg \d+\.\d\d · worst \d+\.\d\d/,
+    GPU_SAMPLES_WAIT,
+  );
   expect(errors).toEqual([]);
 });
 
 test('the GPU timer overlay is absent without ?gpu', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('./');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
   await expect(page.locator('#gpu-timer')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

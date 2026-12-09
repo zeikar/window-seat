@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
 
 type Pixel = [number, number, number, number];
 
@@ -35,7 +36,7 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.goto('./');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(5);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
 
   const first = await page.evaluate(() => {
     const h = window.__windowSeat!;
@@ -47,12 +48,17 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   expect(first.targetSpeed).toBeCloseTo(60 / 3.6, 6);
   expect(first.sway).toBe(1);
   // No click, no key: the distance keeps growing on its own.
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance)).toBeGreaterThan(first.distance + 1);
+  await expect
+    .poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT)
+    .toBeGreaterThan(first.distance + 1);
   // ... and the carriage sways with it, and the straps swing.
   await expect
-    .poll(() => page.evaluate(() => Math.abs(window.__windowSeat!.roll) + Math.abs(window.__windowSeat!.heave)))
+    .poll(
+      () => page.evaluate(() => Math.abs(window.__windowSeat!.roll) + Math.abs(window.__windowSeat!.heave)),
+      RENDER_WAIT,
+    )
     .toBeGreaterThan(0);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.strapSwing)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.strapSwing), RENDER_WAIT).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
 
@@ -66,7 +72,7 @@ test('a commuter-car interior frames a big window onto the moving view', async (
   });
 
   await page.goto('./');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(10);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
   expect(await page.evaluate(() => [window.__windowSeat!.width, window.__windowSeat!.height])).toEqual([1280, 720]);
 
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
@@ -140,7 +146,7 @@ test('a commuter-car interior frames a big window onto the moving view', async (
       const h = await page.evaluate(() => ({ y: window.__windowSeat!.horizonY, d: window.__windowSeat!.distance }));
       horizons.push(h.y);
       return h.d - start;
-    })
+    }, RENDER_WAIT)
     .toBeGreaterThan(20);
   const after = await samples(page, still);
   after.forEach((p, i) => {

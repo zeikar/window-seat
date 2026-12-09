@@ -7,6 +7,12 @@ const PORT = 4174;
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  // On CI, one test at a time: SwiftShader renders on the CPU and uses every core, so two
+  // browsers drawing at once starve each other to a frame or two a second.
+  workers: process.env.CI ? 1 : undefined,
+  // Software rendering on a shared runner is slow; the waits for frames allow for it (see
+  // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails.
+  timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
 
 type Pixel = [number, number, number, number];
 
@@ -26,7 +27,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   });
 
   await page.goto('./');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(10);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
 
   const state = await page.evaluate(() => {
     const h = window.__windowSeat;
