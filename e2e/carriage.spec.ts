@@ -80,6 +80,8 @@ test('a commuter-car interior frames a big window onto the moving view', async (
   expect(horizonY).toBeGreaterThan(0.38);
   expect(horizonY).toBeLessThan(0.44);
 
+  // The streamed world's ridges stand on the horizon; look at the sky alone for its colour.
+  await page.evaluate(() => window.__windowSeat!.setWorldVisible(false));
   const [sky, ...interior] = await samples(page, [
     [0.5, horizonY - 0.02],
     ...AT.wall,
@@ -131,6 +133,8 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     expect(chroma(p!), `${name} ${p}`).toBeLessThan(30);
     expect(luma(p!), `${name} ${p}`).toBeGreaterThan(120);
   }
+
+  await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
 
   // Riding on, the interior holds still on screen (it rides with the camera) while the view
   // through the window moves against it: the body's roll and the rail-joint knock move the

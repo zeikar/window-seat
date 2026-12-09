@@ -128,16 +128,27 @@ export const WIRE_ATTACH_HEIGHTS: readonly number[] = [7.6, 7.0, 6.3];
 /** Wire sag at mid-span as a fraction of the span length. */
 export const WIRE_SAG_RATIO = 0.025;
 
-/** Fence along the line: post spacing, run length in posts, share of runs that are built (m). */
+/**
+ * Fence along the line: post spacing, run length in posts, share of runs that are built (m).
+ * It stands just inside the poles and tall enough that, seen from the seat across the aisle,
+ * its top half shows above the bench's backrest along the bottom of the window (the ground
+ * nearer than about 14 m is hidden below the window).
+ */
 export const FENCE_POST_SPACING = 2.5;
 export const FENCE_RUN_POSTS = 48;
-export const FENCE_PRESENCE = 0.6;
-export const FENCE_LATERAL = 10;
-export const FENCE_POST_HEIGHT = 1.1;
-export const FENCE_POST_RADIUS = 0.06;
+export const FENCE_PRESENCE = 0.8;
+export const FENCE_LATERAL = 11;
+export const FENCE_POST_HEIGHT = 1.4;
+export const FENCE_POST_RADIUS = 0.07;
 
 /** Ground strips (paddies and fields) in the middle band: lateral row edges and field length (m). */
 export const GROUND_ROW_EDGES: readonly number[] = [MIDDLE_BAND_MIN, 48, 90, MIDDLE_BAND_MAX];
+/**
+ * The nearest row's fields each start up to this much beyond MIDDLE_BAND_MIN (m), field by
+ * field, so the grass verge along the line meets them in a staggered edge, not one straight
+ * seam.
+ */
+export const FIELD_INNER_JITTER = 3.5;
 export const FIELD_LENGTH = 60;
 /** Field boundary jitter as a fraction of FIELD_LENGTH (< 0.5 keeps boundaries ordered). */
 export const FIELD_JITTER = 0.3;
@@ -161,13 +172,23 @@ export const RIDGE_LAYERS: readonly {
 
 // Carriage and camera
 //
-// The carriage stays put and the world moves past it. In Three.js world space `x` is the
-// distance along the line relative to the train (the train travels towards +x), `y` is the
-// height above the ground datum, and `-z` is `lateral`, so the camera looks towards -z, out of
-// the window. The carriage's rig sits on the track centreline at `x = 0` (the origin of the
-// line's horizontal plane); its heading never changes. The interior is a commuter car with
-// longitudinal benches, seen across the aisle: the camera stands on the far side of the aisle
-// and looks at the opposite wall, its bench, its window and the ads above it.
+// The carriage stays put and the world moves past it. The camera's eye at rest is the origin
+// (PLAN §6), so everything the GPU draws near the view has small coordinates. Three.js world
+// space: `x` runs along the line (the train travels towards +x), `y` is up and `-z` is
+// `lateral`, so the camera looks towards -z, out of the window.
+//
+// - The carriage's rig (render/Carriage.ts) has its origin on the carriage floor, on the track
+//   centreline: at (0, -CAMERA_EYE_ABOVE_FLOOR + heave, -CAMERA_ACROSS_AISLE), so its camera,
+//   at (0, CAMERA_EYE_ABOVE_FLOOR, CAMERA_ACROSS_AISLE) inside it, rests at the origin. The rig
+//   rolls and nods about its origin; its heading never changes.
+// - The streamed world (render/World.ts) has its origin on the ground datum, on the track
+//   centreline at the train's distance: at (0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE). Its
+//   content sits at (x, height, -lateral) inside it, so a point `lateral` out from the track is
+//   `lateral + CAMERA_ACROSS_AISLE` in front of the eye.
+//
+// The interior is a commuter car with longitudinal benches, seen across the aisle: the camera
+// stands on the far side of the aisle and looks at the opposite wall, its bench, its window and
+// the ads above it.
 
 /** Height of the carriage floor above the rails' running surface (m). */
 export const CARRIAGE_FLOOR_ABOVE_RAIL = 1.1;
@@ -179,6 +200,10 @@ export const CAMERA_EYE_ABOVE_FLOOR = 1.4;
  * above it fit the view around a big window.
  */
 export const CAMERA_ACROSS_AISLE = 1.2;
+/** Height of the carriage floor above the ground datum (m). */
+export const CARRIAGE_FLOOR_HEIGHT = TRACK_BED_HEIGHT + CARRIAGE_FLOOR_ABOVE_RAIL;
+/** Height of the camera's eye above the ground datum at rest (m): the world is drawn this far below the origin. */
+export const CAMERA_HEIGHT = CARRIAGE_FLOOR_HEIGHT + CAMERA_EYE_ABOVE_FLOOR;
 /**
  * The camera looks level, but its frame is shifted down by this fraction of the view's height
  * (a lens shift, so verticals stay vertical): the horizon sits above the middle, the bench
@@ -255,17 +280,24 @@ export const STRAP_DECAY_S = 0.7;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //
-// The builder lays the world out in camera space with `x` along the line (the train runs
-// towards +x), `y` up (height above the ground datum) and `z = -lateral`, so the view side
-// is -z.
+// The builder lays a chunk out in the world group's frame (see "Carriage and camera"): `x`
+// along the line (the train runs towards +x), `y` the height above the ground datum and
+// `z = -lateral`, so the view side is -z. Seen from the eye, a point is `lateral +
+// CAMERA_ACROSS_AISLE` deep.
 
 /**
  * Tangent of the widest horizontal half field of view the streaming windows cover: about
- * 60°, a 3.7:1 view at the 50° vertical FOV, with room for camera sway.
+ * 60°, a 3.7:1 view at the 50° vertical FOV, with room for camera sway. A band's window
+ * reaches this times its farthest content's depth from the eye along the line each way.
  */
 export const VIEW_HALF_WIDTH_TAN = 1.75;
-/** Lateral reach (m) of each band's content: the near grass, the paddies, the far plain. */
-export const NEAR_GROUND_OUTER = MIDDLE_BAND_MIN;
+/**
+ * Lateral reach (m) of each band's content: the near grass, the paddies, the far plain. The
+ * near grass runs on under the nearest fields, however far out each starts.
+ */
+export const NEAR_GROUND_OUTER = MIDDLE_BAND_MIN + FIELD_INNER_JITTER;
+/** The near grass's outer edge sinks this far below the ground datum (m), so the fields draw over it where they overlap. */
+export const NEAR_GROUND_SINK_M = 0.05;
 export const FAR_PLAIN_OUTER = 2450;
 /** A far chunk spans this many generated chunks, so a few far chunks cover the far band's view. */
 export const FAR_CHUNK_SPAN = 8;
@@ -283,8 +315,8 @@ export const POLE_DENSITY_MIN = 0.25;
 export const WIRE_RADIUS = 0.009;
 export const WIRE_SEGMENTS = 20;
 /** Fence rails: heights above the ground (m) and cross-section (m). */
-export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.45, 0.9];
-export const FENCE_RAIL_SIZE = 0.05;
+export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.25];
+export const FENCE_RAIL_SIZE = 0.07;
 /** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
 export const GROUND_TILE_M = 4;
 export const FIELD_TILE_M = 10;
@@ -292,6 +324,9 @@ export const FIELD_TILE_M = 10;
 export const FAR_PLAIN_TILE_M = 40;
 /** Width of the grass levees round every paddy and field (m). */
 export const LEVEE_WIDTH_M = 0.45;
+/** Spacing of the rows of young rice in a paddy (m), running out from the line, and the share of a row's width the plants cover. */
+export const RICE_ROW_M = 0.3;
+export const RICE_ROW_COVER = 0.5;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
 /** Aerial-perspective step of each ridge layer, nearest first: its mix towards the fog colour. */

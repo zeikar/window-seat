@@ -17,8 +17,8 @@ import { FrameClock, SKIP } from './frameClock';
 import { GpuTimer } from './gpuTimer';
 
 /**
- * Called once per drawn frame, before the draw, with the capped dt in seconds. The ride has
- * already advanced by dt.
+ * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
+ * engine is frozen). The ride has already advanced by dt.
  */
 export type UpdateFn = (dt: number) => void;
 
@@ -35,6 +35,11 @@ export interface EngineOptions {
    * anything between. Default 1.
    */
   readonly sway?: number;
+  /**
+   * Start frozen (see {@link Engine.freeze}): every frame still draws, but with dt = 0, so the
+   * ride and everything driven by dt hold still and every frame is the same.
+   */
+  readonly frozen?: boolean;
 }
 
 /**
@@ -63,6 +68,7 @@ export class Engine {
   private started = false;
   private isPaused = false;
   private swayAmount: number;
+  private isFrozen: boolean;
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
@@ -71,6 +77,7 @@ export class Engine {
     this.update = options.update;
     this.ride = options.ride ?? new Ride();
     this.swayAmount = clampSway(options.sway ?? 1);
+    this.isFrozen = options.frozen ?? false;
 
     this.renderer = new WebGLRenderer({ antialias: true });
     this.renderer.setClearColor(CLEAR_COLOR);
@@ -114,6 +121,24 @@ export class Engine {
 
   get paused(): boolean {
     return this.isPaused;
+  }
+
+  /**
+   * Freeze time at its source: frames keep drawing, but every dt is 0, so the ride, the sway,
+   * the straps, the sky and every other dt consumer hold still (deterministic frames for
+   * tests). Unlike {@link pause}, the loop keeps running.
+   */
+  freeze(): void {
+    this.isFrozen = true;
+  }
+
+  /** Let time run again after {@link freeze}, without a jump. */
+  unfreeze(): void {
+    this.isFrozen = false;
+  }
+
+  get frozen(): boolean {
+    return this.isFrozen;
   }
 
   /** Sets the ride's target speed (m/s); the speed eases towards it. */
@@ -195,7 +220,8 @@ export class Engine {
     this.rafId = 0;
   }
 
-  private draw(dt: number): void {
+  private draw(elapsed: number): void {
+    const dt = this.isFrozen ? 0 : elapsed;
     this.timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);

@@ -52,14 +52,22 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     expect(pixel[0], `horizon at ${x}: ${pixel}`).toBeGreaterThan(pixel[2]);
     expect(chroma(pixel), `horizon at ${x}: ${pixel}`).toBeGreaterThan(40);
   }
-  // Higher up, in the top of the big window (the high sky is above it, behind the luggage
-  // rack and ads): the palette's cool tones, the blue-violet of the upper sky and the
-  // lavender of the cloud undersides, somewhere across it.
-  const grid: [number, number][] = [];
-  for (let y = 0.16; y < horizonY - 0.06; y += 0.015) for (let x = 0.06; x < 0.95; x += 0.02) grid.push([x, y]);
-  const upper = await page.evaluate((points) => window.__windowSeat!.readPixels(points), grid);
-  const cool = upper.filter((p) => p[2] > p[0] && hue(p) > 200 && hue(p) < 290 && chroma(p) > 40);
-  expect(cool.length, `upper window: ${JSON.stringify(upper.slice(0, 40))}`).toBeGreaterThan(5);
+  // The upper sky, which the carriage's ceiling and ads hide from the real view: rendered off
+  // screen from the eye, 35–65° up, out of the window and turned either way along the line. It
+  // is the palette's clear blue-violet everywhere (its skyUpper and skyTop, hue about 227–236),
+  // not the warm low sky and not grey.
+  for (const yaw of [0, -60, 60]) {
+    const upper = await page.evaluate((y) => window.__windowSeat!.probeSky(50, y), yaw);
+    expect(upper).toHaveLength(16);
+    for (const p of upper) {
+      const where = `sky 50° up, yaw ${yaw}: ${p}`;
+      expect(p[2], where).toBeGreaterThan(p[0] + 40);
+      expect(p[2], where).toBeGreaterThan(p[1] + 30);
+      expect(hue(p), where).toBeGreaterThan(215);
+      expect(hue(p), where).toBeLessThan(255);
+      expect(chroma(p), where).toBeGreaterThan(60);
+    }
+  }
 
   // The toon material on the GPU: a sphere side-on to the sun shades warm on its lit side and
   // blue-violet (not grey, not black) on its shadow side.

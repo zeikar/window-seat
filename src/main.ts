@@ -23,22 +23,21 @@ const sky = new Sky(look, textures);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = resolveSeed(window.location, window.history);
-// `?freeze=<distance>` (e2e and dev builds only) holds the ride at a distance with dt = 0,
-// so every frame is the same.
+// `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
+// engine frozen (dt = 0 for everything), so every frame is the same.
 const frozen = import.meta.env.MODE === 'e2e' || import.meta.env.DEV ? freezeDistance(window.location.search) : null;
 
-// The ride starts on load, with no interaction: the engine advances it every frame, the
-// carriage (holding the camera) sways with its distance and speed, and the world streams
+// The ride starts on load, with no interaction: the engine advances its one ride every frame,
+// the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it.
-const ride = new Ride({ distance: frozen ?? 0 });
-if (frozen !== null) ride.pause();
 const engine = new Engine({
   container,
   measure: isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG),
-  ride,
+  ride: new Ride({ distance: frozen ?? 0 }),
+  frozen: frozen !== null,
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
-    sky.update(frozen === null ? dt : 0, engine.camera);
+    sky.update(dt, engine.camera);
     world.update(engine.ride.distance);
   },
 });

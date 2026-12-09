@@ -1,5 +1,7 @@
 import { Group, type Object3D } from 'three';
 import {
+  CAMERA_ACROSS_AISLE,
+  CAMERA_HEIGHT,
   CHUNK_BUILDS_PER_FRAME,
   CHUNK_LENGTH,
   FAR_BUILD_AHEAD_M,
@@ -14,12 +16,20 @@ import {
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
 import { assertSeed } from '../sim/random';
-import { generateChunk, type ChunkDescription } from '../world/generate';
+import { generateChunk, generateChunkRidges, type ChunkRidges } from '../world/generate';
 import { clampPoleDensity, MAX_WIRE_OVERHANG } from '../world/wires';
 import type { BakedTextures } from './bake';
 import { createChunkKit, FAR_CHUNK_LENGTH, FarSlot, MiddleSlot, NearSlot, type ChunkKit } from './ChunkBuilder';
 import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
 import type { Look } from './toon';
+
+/**
+ * Half-width (m) of the stretch of line in view at a lateral distance from the track: the eye
+ * is CAMERA_ACROSS_AISLE behind the centreline, so that content is this much deeper.
+ */
+export function viewHalfWidth(lateral: number): number {
+  return (lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN;
+}
 
 /** Streaming windows of the three bands; each sees as far along the line as its farthest content. */
 export const NEAR_BAND: BandSpec = {
@@ -27,7 +37,7 @@ export const NEAR_BAND: BandSpec = {
   reachBefore: 0,
   // Wires run on to the next pole, rails to the next post.
   reachAfter: Math.max(MAX_WIRE_OVERHANG, FENCE_POST_SPACING),
-  view: NEAR_GROUND_OUTER * VIEW_HALF_WIDTH_TAN,
+  view: viewHalfWidth(NEAR_GROUND_OUTER),
   ahead: NEAR_BUILD_AHEAD_M,
   keepBehind: KEEP_BEHIND_M,
 };
@@ -36,7 +46,7 @@ export const MIDDLE_BAND: BandSpec = {
   length: CHUNK_LENGTH,
   reachBefore: 0,
   reachAfter: 0,
-  view: MIDDLE_BAND_MAX * VIEW_HALF_WIDTH_TAN,
+  view: viewHalfWidth(MIDDLE_BAND_MAX),
   ahead: MIDDLE_BUILD_AHEAD_M,
   keepBehind: KEEP_BEHIND_M,
 };
@@ -46,7 +56,7 @@ export const FAR_BAND: BandSpec = {
   length: FAR_CHUNK_LENGTH,
   reachBefore: 0,
   reachAfter: 0,
-  view: FAR_PLAIN_OUTER * VIEW_HALF_WIDTH_TAN,
+  view: viewHalfWidth(FAR_PLAIN_OUTER),
   ahead: FAR_BUILD_AHEAD_M,
   keepBehind: KEEP_BEHIND_M,
 };
@@ -72,7 +82,9 @@ export interface WorldStats {
 /**
  * The streamed world: the near, middle and far bands for one seed, built from chunk
  * descriptions into fixed pools of slots. Add {@link World.object} to the scene and call
- * {@link World.update} with the train's distance every frame.
+ * {@link World.update} with the train's distance every frame. The object places the ground
+ * datum below the eye and the track centreline across the aisle from it, with the camera at
+ * rest at the origin (config.ts, "Carriage and camera").
  */
 export class World {
   readonly object = new Group();
@@ -82,13 +94,14 @@ export class World {
   readonly far: ChunkStreamer<FarSlot>;
   private readonly kit: ChunkKit;
   private density: number;
-  /** Descriptions of one far chunk, reused for every far build. */
-  private readonly farChunks: ChunkDescription[] = [];
+  /** The ridges of one far chunk's chunks, reused for every far build. */
+  private readonly farChunks: ChunkRidges[] = [];
 
   constructor(look: Look, textures: BakedTextures, options: WorldOptions) {
     this.seed = assertSeed(options.seed);
     this.density = clampPoleDensity(options.poleDensity ?? 1);
     this.object.name = 'world';
+    this.object.position.set(0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE);
     this.kit = createChunkKit(look, textures);
 
     const seed = this.seed;
@@ -117,7 +130,7 @@ export class World {
     );
     this.far = new ChunkStreamer<FarSlot>(FAR_BAND, pool(FAR_BAND, () => new FarSlot(this.kit)), {
       build: (slot, f) => {
-        for (let c = 0; c < FAR_CHUNK_SPAN; c++) this.farChunks[c] = generateChunk(seed, f * FAR_CHUNK_SPAN + c);
+        for (let c = 0; c < FAR_CHUNK_SPAN; c++) this.farChunks[c] = generateChunkRidges(seed, f * FAR_CHUNK_SPAN + c);
         slot.build(this.farChunks);
       },
       release: hide,

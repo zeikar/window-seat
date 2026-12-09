@@ -9,6 +9,7 @@ import {
   FENCE_POST_SPACING,
   FENCE_PRESENCE,
   FENCE_RUN_POSTS,
+  FIELD_INNER_JITTER,
   FIELD_JITTER,
   FIELD_LENGTH,
   GROUND_ROW_EDGES,
@@ -143,6 +144,7 @@ const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
 const SALT_FIELD_BOUNDARY = 0x4001;
 const SALT_FIELD_KIND = 0x4801;
+const SALT_FIELD_INNER = 0x4c01;
 const SALT_RIDGE = 0x5001;
 
 /** Embankment slope noise wavelength (m). */
@@ -245,8 +247,8 @@ export function fieldBoundary(seed: number, row: number, j: number): number {
 function generateGround(seed: number, start: number, end: number): GroundStrip[] {
   const strips: GroundStrip[] = [];
   for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
-    const lateral0 = GROUND_ROW_EDGES[row] ?? 0;
-    const lateral1 = GROUND_ROW_EDGES[row + 1] ?? lateral0;
+    const edge = GROUND_ROW_EDGES[row] ?? 0;
+    const lateral1 = GROUND_ROW_EDGES[row + 1] ?? edge;
     const first = Math.floor(start / FIELD_LENGTH) - 1;
     const last = Math.ceil(end / FIELD_LENGTH) + 1;
     for (let j = first; j <= last; j++) {
@@ -254,6 +256,8 @@ function generateGround(seed: number, start: number, end: number): GroundStrip[]
       const b1 = fieldBoundary(seed, row, j + 1);
       if (b1 <= start || b0 >= end) continue;
       const h = hash01(seed, j, SALT_FIELD_KIND + row);
+      // The nearest row's fields start at staggered distances from the line, past the verge.
+      const lateral0 = row === 0 ? edge + hash01(seed, j, SALT_FIELD_INNER) * FIELD_INNER_JITTER : edge;
       strips.push({
         row,
         field: j,
@@ -286,6 +290,29 @@ function generateRidges(seed: number, start: number, length: number): RidgeLayer
   });
 }
 
+function assertChunkIndex(index: number): number {
+  if (!Number.isInteger(index) || Math.abs(index) > MAX_CHUNK_INDEX) {
+    throw new RangeError(`chunk index must be an integer in [-${MAX_CHUNK_INDEX}, ${MAX_CHUNK_INDEX}]: ${index}`);
+  }
+  return index;
+}
+
+/** Only the far ridges of a chunk, with its start: what a far build needs, for far less work. */
+export interface ChunkRidges {
+  start: number;
+  ridges: RidgeLayer[];
+}
+
+/**
+ * The far ridges of chunk `index` for `seed`: deep-equal to `generateChunk(seed, index)`'s
+ * `far.ridges`, without generating the rest of the chunk. Same argument checks.
+ */
+export function generateChunkRidges(seed: number, index: number): ChunkRidges {
+  const s = assertSeed(seed);
+  const start = chunkStart(assertChunkIndex(index));
+  return { start, ridges: generateRidges(s, start, chunkStart(index + 1) - start) };
+}
+
 /**
  * The description of chunk `index` of the line for `seed`. Pure: the same inputs give a
  * deep-equal result whatever else has been generated before. `seed` must be a uint32 integer
@@ -293,9 +320,7 @@ function generateRidges(seed: number, start: number, length: number): RidgeLayer
  */
 export function generateChunk(seed: number, index: number): ChunkDescription {
   const s = assertSeed(seed);
-  if (!Number.isInteger(index) || Math.abs(index) > MAX_CHUNK_INDEX) {
-    throw new RangeError(`chunk index must be an integer in [-${MAX_CHUNK_INDEX}, ${MAX_CHUNK_INDEX}]: ${index}`);
-  }
+  assertChunkIndex(index);
   const start = chunkStart(index);
   const end = chunkStart(index + 1);
   const length = end - start;

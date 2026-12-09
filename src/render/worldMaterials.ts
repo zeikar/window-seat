@@ -1,5 +1,5 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
-import { LEVEE_WIDTH_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
+import { LEVEE_WIDTH_M, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO } from '../palette';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
@@ -67,6 +67,11 @@ uniform vec3 uFieldHigh;
 uniform vec3 uLevee;
 uniform vec3 uGrassMid;
 uniform float uLeveeWidth;
+uniform vec3 uRiceLow;
+uniform vec3 uRiceHigh;
+uniform vec3 uPaddyBank;
+uniform float uRiceRow;
+uniform float uRiceCover;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -94,6 +99,15 @@ void main() {
     float ripple = (water.r + water.g + water.b) / 3.0;
     float fresnel = 0.45 + 0.5 * pow(1.0 - max(-dir.y, 0.0), 5.0);
     color = mix(water * light + lift, sky * (0.78 + 0.45 * ripple), fresnel);
+    // Young rice in rows running out from the line, standing out of the water: crisp rows up
+    // close, fading to their average cover where a row is narrower than a couple of pixels.
+    float rows = vLocal.x / uRiceRow;
+    float fw = max(fwidth(rows), 1e-4);
+    float d = abs(fract(rows) - 0.5) * 2.0;
+    float plants = 1.0 - smoothstep(uRiceCover - fw, uRiceCover + fw, d);
+    plants = mix(plants, uRiceCover, smoothstep(0.25, 0.6, fw));
+    vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * (0.85 + 0.3 * grass.g) * light + lift;
+    color = mix(color, rice, plants);
   } else {
     // Dry fields: flat patches of colour with the grass strokes softened into them.
     color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
@@ -104,7 +118,8 @@ void main() {
   float e = min(edges.x, edges.y);
   float aa = max(fwidth(e), 1e-4);
   float levee = 1.0 - smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e);
-  color = mix(color, grass * uLevee * light + lift, levee);
+  vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
+  color = mix(color, grass * bank * light + lift, levee);
 
   gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
   #include <colorspace_fragment>
@@ -127,6 +142,11 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
       uLevee: { value: new Color(ALBEDO.fieldTint[2]) },
       uGrassMid: { value: new Color(ALBEDO.grass[1]) },
       uLeveeWidth: { value: LEVEE_WIDTH_M },
+      uRiceLow: { value: new Color(ALBEDO.rice[0]) },
+      uRiceHigh: { value: new Color(ALBEDO.rice[2]) },
+      uPaddyBank: { value: new Color(ALBEDO.fieldTint[0]) },
+      uRiceRow: { value: RICE_ROW_M },
+      uRiceCover: { value: RICE_ROW_COVER },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,

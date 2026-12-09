@@ -1,4 +1,13 @@
-import { ClampToEdgeWrapping, NoColorSpace, PerspectiveCamera, RepeatWrapping, SRGBColorSpace, type ShaderMaterial } from 'three';
+import {
+  ClampToEdgeWrapping,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  NoColorSpace,
+  PerspectiveCamera,
+  RepeatWrapping,
+  SRGBColorSpace,
+  type ShaderMaterial,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
 import { ALBEDO, GOLDEN_HOUR, POSTER } from '../palette';
@@ -259,8 +268,12 @@ describe('baked textures', () => {
     for (const t of textures.clouds) expect(t.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.wrapS).toBe(RepeatWrapping);
-    // The poster atlas: colours, clamped (it does not tile).
+    // The poster atlas: colours, clamped (it does not tile), with no mipmaps, whose smaller
+    // levels would bleed a neighbouring cell into each poster's edge.
     expect(textures.posters.colorSpace).toBe(SRGBColorSpace);
     expect(textures.posters.wrapS).toBe(ClampToEdgeWrapping);
+    expect(textures.posters.generateMipmaps).toBe(false);
+    expect(textures.posters.minFilter).toBe(LinearFilter);
+    expect(textures.grass.minFilter).toBe(LinearMipmapLinearFilter);
   });
 });

@@ -1,16 +1,24 @@
-import { BufferAttribute, BufferGeometry, Group, Material, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Material, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  CAMERA_ACROSS_AISLE,
   CAMERA_FAR_M,
+  CAMERA_HEIGHT,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
+  CHUNK_LENGTH,
   CRUISE_SPEED,
+  FAR_PLAIN_OUTER,
   FENCE_RAIL_HEIGHTS,
+  MIDDLE_BAND_MAX,
+  NEAR_GROUND_OUTER,
+  VIEW_HALF_WIDTH_TAN,
   RIDGE_LAYERS,
   WIRE_ATTACH_HEIGHTS,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { generateChunk, ridgeHeight } from '../world/generate';
+import { MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
   FAR_CHUNK_LENGTH,
@@ -24,16 +32,13 @@ import {
 } from './ChunkBuilder';
 import { Sky } from './Sky';
 import { createLook } from './toon';
-import { CAMERA_HEIGHT } from './Carriage';
-import { createWorld, World } from './World';
+import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
 
 function makeWorld(seed: number, poleDensity?: number): World {
-  const world = new World(look, textures, { seed, ...(poleDensity === undefined ? {} : { poleDensity }) });
-  world.object.position.y = -CAMERA_HEIGHT;
-  return world;
+  return new World(look, textures, { seed, ...(poleDensity === undefined ? {} : { poleDensity }) });
 }
 
 /** Every array the world would hand the GPU for the chunks shown now, keyed by band and chunk. */
@@ -149,11 +154,23 @@ describe('World', () => {
         if (!slot.group.visible) continue;
         expect(Math.abs(slot.group.position.x)).toBeLessThan(10_000);
       }
+      let instances = 0;
       world.object.traverse((o) => {
         if (!(o instanceof Mesh)) return;
         const array = (o.geometry.getAttribute('position') as BufferAttribute).array;
         for (const value of array) expect(Math.abs(value)).toBeLessThan(FAR_CHUNK_LENGTH + 3000);
+        // Instance translations are chunk-local too: within a chunk, or a wire's reach past it.
+        if (o instanceof InstancedMesh && o.visible) {
+          const m = o.instanceMatrix.array;
+          for (let i = 0; i < o.count; i++) {
+            for (const t of [m[i * 16 + 12], m[i * 16 + 13], m[i * 16 + 14]]) {
+              expect(Math.abs(t ?? Number.NaN), o.name).toBeLessThan(CHUNK_LENGTH + MAX_WIRE_OVERHANG);
+            }
+            instances++;
+          }
+        }
       });
+      expect(instances).toBeGreaterThan(0);
     }
   });
 
@@ -265,6 +282,19 @@ describe('World', () => {
     expect(Math.min(...far)).toBeGreaterThan(clouds);
     // Parallax: each moves as the inverse of its lateral distance.
     expect(near / (far[0] as number)).toBeGreaterThan(10);
+  });
+
+  it('sits one eye height below the camera, the track across the aisle, and streams as wide as each band is deep', () => {
+    const world = makeWorld(1);
+    expect(world.object.position.toArray()).toEqual([0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE]);
+    // A band's content is its lateral reach plus the aisle deep from the eye.
+    expect(NEAR_BAND.view).toBeCloseTo((NEAR_GROUND_OUTER + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
+    expect(MIDDLE_BAND.view).toBeCloseTo((MIDDLE_BAND_MAX + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
+    expect(FAR_BAND.view).toBeCloseTo((FAR_PLAIN_OUTER + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN, 9);
+    expect(viewHalfWidth(0)).toBeCloseTo(CAMERA_ACROSS_AISLE * VIEW_HALF_WIDTH_TAN, 9);
+    // The windows cover a wide 21:9 view's horizontal half field of view.
+    const tanHalfVertical = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
+    expect(VIEW_HALF_WIDTH_TAN).toBeGreaterThan(tanHalfVertical * (21 / 9));
   });
 
   it('adds itself to a parent with createWorld, and disposes cleanly', () => {

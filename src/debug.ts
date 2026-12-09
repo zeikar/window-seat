@@ -11,6 +11,7 @@ import {
   Vector3,
   WebGLRenderTarget,
 } from 'three';
+import { CAMERA_FAR_M } from './config';
 import { ALBEDO, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, type BakedTextures } from './render/bake';
 import type { Carriage } from './render/Carriage';
@@ -74,6 +75,13 @@ export interface DebugHandle {
    * one on its shadow side (and a corner of the background), as linear bytes.
    */
   probeToon(): { lit: Pixel; shadow: Pixel; background: Pixel };
+  /**
+   * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
+   * `yawDeg` from straight out of the window (positive towards the direction of travel), and
+   * read back a 4 × 4 grid of texels across that view as sRGB bytes: the upper sky, which
+   * the carriage's ceiling hides from the real view.
+   */
+  probeSky(pitchDeg: number, yawDeg: number): Pixel[];
   /** The line's seed. */
   readonly seed: number;
   /** Chunks built, built now and pooled, per band. */
@@ -81,10 +89,16 @@ export interface DebugHandle {
   /** The renderer's live GPU resources. */
   readonly memory: { geometries: number; textures: number; programs: number };
   /**
-   * Move the train `metres` further along the line in steps of `step` metres, streaming and
-   * drawing at each step, as a fast ride would.
+   * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
+   * streaming and drawing at each step, as a fast ride would.
    */
   fastForward(metres: number, step?: number): void;
+  /**
+   * Where the near band's utility poles are on the canvas, `height` metres up each shaft, as
+   * fractions from the top left: every built pole in front of the eye, nearest the middle
+   * first (some may be off the canvas or behind the interior).
+   */
+  nearPoles(height: number): { x: number; y: number }[];
   /** Show or hide the streamed world (to look at the sky alone). */
   setWorldVisible(visible: boolean): void;
   /**
@@ -178,6 +192,9 @@ export function installDebugHandle(
     probeToon() {
       return probeToon(engine, look, textures);
     },
+    probeSky(pitchDeg: number, yawDeg: number) {
+      return probeSky(engine, sky, pitchDeg, yawDeg);
+    },
     seed: world.seed,
     get world() {
       return world.stats;
@@ -187,12 +204,34 @@ export function installDebugHandle(
       return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
     },
     fastForward(metres: number, step = 50) {
-      const { renderer, scene, camera } = engine;
+      if (!(step > 0) || !Number.isFinite(step)) throw new RangeError(`fastForward step must be a positive number: ${step}`);
+      if (!Number.isFinite(metres)) throw new RangeError(`fastForward distance must be finite: ${metres}`);
+      const { renderer, scene, camera, ride } = engine;
       for (let moved = 0; moved < metres; moved += step) {
-        engine.ride.distance += Math.min(step, metres - moved);
-        world.update(engine.ride.distance);
+        ride.distance += Math.min(step, metres - moved);
+        carriage.update(ride.distance, ride.speed, engine.sway);
+        world.update(ride.distance);
         renderer.render(scene, camera);
       }
+    },
+    nearPoles(height: number) {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      world.object.updateMatrixWorld(true);
+      const m = new Matrix4();
+      const out: { x: number; y: number }[] = [];
+      for (const slot of world.near.slots) {
+        if (!slot.group.visible) continue;
+        for (let i = 0; i < slot.poles.count; i++) {
+          slot.poles.getMatrixAt(i, m);
+          const p = new Vector3().setFromMatrixPosition(m);
+          p.y += height;
+          p.applyMatrix4(slot.group.matrixWorld).project(camera);
+          if (p.z < -1 || p.z > 1) continue;
+          out.push({ x: (p.x + 1) / 2, y: (1 - p.y) / 2 });
+        }
+      }
+      return out.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5));
     },
     setWorldVisible(visible: boolean) {
       world.object.visible = visible;
@@ -309,4 +348,42 @@ function probeToon(
     }
   });
   return result;
+}
+
+/** A linear 8-bit channel as sRGB 8-bit. */
+function linearToSrgb(byte: number): number {
+  const v = byte / 255;
+  const s = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+  return Math.round(Math.min(Math.max(s, 0), 1) * 255);
+}
+
+function probeSky(engine: Engine, sky: Sky, pitchDeg: number, yawDeg: number): Pixel[] {
+  const size = 32;
+  const camera = new PerspectiveCamera(30, 1, 0.1, CAMERA_FAR_M);
+  engine.camera.getWorldPosition(camera.position);
+  // Yaw about the vertical first, then pitch up; yaw 0 looks out of the window (-z), and a
+  // positive yaw turns towards +x, the direction of travel.
+  camera.rotation.set((pitchDeg * Math.PI) / 180, (-yawDeg * Math.PI) / 180, 0, 'YXZ');
+  camera.updateMatrixWorld();
+
+  const target = new WebGLRenderTarget(size, size);
+  const { renderer } = engine;
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  renderer.clear();
+  renderer.render(sky.object, camera);
+  const out: Pixel[] = [];
+  const texel = new Uint8Array(4);
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < 4; i++) {
+      const x = Math.floor(((i + 0.5) / 4) * size);
+      const y = Math.floor(((j + 0.5) / 4) * size);
+      renderer.readRenderTargetPixels(target, x, y, 1, 1, texel);
+      // The target holds linear values; report them as the screen would show them.
+      out.push([linearToSrgb(texel[0] ?? 0), linearToSrgb(texel[1] ?? 0), linearToSrgb(texel[2] ?? 0), texel[3] ?? 0]);
+    }
+  }
+  renderer.setRenderTarget(previous);
+  target.dispose();
+  return out;
 }

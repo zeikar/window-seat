@@ -113,6 +113,8 @@ export const ALBEDO = {
   ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
   /** Tints over the grass texture: dry fields between the shades, levees the lightest. */
   fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
+  /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
+  rice: [0x4c7f38, 0x6ea544, 0x93c255],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.

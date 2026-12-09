@@ -29,6 +29,7 @@ import {
   GROUND_TILE_M,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
+  NEAR_GROUND_SINK_M,
   POLE_HEIGHT,
   POLE_RADIUS,
   POLE_SPACING,
@@ -40,7 +41,7 @@ import {
   WIRE_SEGMENTS,
 } from '../config';
 import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
-import { fieldBoundary, type ChunkDescription } from '../world/generate';
+import { fieldBoundary, type ChunkDescription, type ChunkRidges } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
 import { createOutline, createOutlineMaterial, createToonMaterial, type Look } from './toon';
@@ -51,11 +52,12 @@ import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
  * slots are made once, up front, and refilled in place for each new chunk (instances and
  * vertex data rewritten, never reallocated), so chunk churn allocates no GPU resources.
  *
- * Layout (camera space): `x` along the line, chunk-local inside a slot (the slot's group sits
- * at `chunk start − train distance`); `y` the height above the ground datum; `z = −lateral`.
+ * Layout, in the world group's frame (config.ts, "Carriage and camera"): `x` along the line,
+ * chunk-local inside a slot (the slot's group sits at `chunk start − train distance`); `y` the
+ * height above the ground datum; `z = −lateral`.
  *
  * - near (5–15 m): concrete poles with inverted-hull outlines, catenary wires between them,
- *   the fence, and the embankment slope with the grass out to the middle band;
+ *   the fence, and the embankment slope with the grass verge out under the nearest fields;
  * - middle (20–150 m): paddies and dry fields with levees, from the baked textures;
  * - far (300 m–3 km): layered ridge silhouettes and the plain below them; no outlines.
  */
@@ -302,9 +304,19 @@ export class NearSlot {
         const x = span.from.x + dx * t;
         const y = span.from.height + (span.to.height - span.from.height) * t - catenaryDrop(t, Math.abs(dx), span.sag, a);
         const z = -(span.from.lateral + (span.to.lateral - span.from.lateral) * t);
-        const v = (s * columns + c) * 2;
-        pos.set([x, y - WIRE_RADIUS, z, x, y + WIRE_RADIUS, z], v * 3);
-        nor.set([0, 1, 0, 0, 1, 0], v * 3);
+        const p = (s * columns + c) * 6;
+        pos[p] = x;
+        pos[p + 1] = y - WIRE_RADIUS;
+        pos[p + 2] = z;
+        pos[p + 3] = x;
+        pos[p + 4] = y + WIRE_RADIUS;
+        pos[p + 5] = z;
+        nor[p] = 0;
+        nor[p + 1] = 1;
+        nor[p + 2] = 0;
+        nor[p + 3] = 0;
+        nor[p + 4] = 1;
+        nor[p + 5] = 0;
       }
       s++;
     }
@@ -327,17 +339,23 @@ export class NearSlot {
       const toe = sample.centre + sample.toeHalfWidth;
       const run = toe - crest;
       const len = Math.hypot(run, sample.height) || 1;
-      // Crest (flat top), slope (facing the view side and up), flat grass to the middle band.
-      const lateral = [sample.centre, crest, crest, toe, toe, NEAR_GROUND_OUTER];
-      const height = [sample.height, sample.height, sample.height, 0, 0, 0];
-      const normal = [0, 1, 0, 0, 1, 0, 0, run / len, -sample.height / len, 0, run / len, -sample.height / len, 0, 1, 0, 0, 1, 0];
+      // Crest (flat top), slope (facing the view side and up), flat grass on out under the
+      // nearest fields (its outer edge sinks a little, so they draw over it): six vertices, a
+      // pair per part, so the normals stay sharp at the folds.
       for (let j = 0; j < 6; j++) {
+        const l = j === 0 ? sample.centre : j < 3 ? crest : j < 5 ? toe : NEAR_GROUND_OUTER;
+        const slope = j === 2 || j === 3;
         const v = i * 6 + j;
-        const l = lateral[j] ?? 0;
-        pos.set([x, height[j] ?? 0, -l], v * 3);
-        uv.set([x / t, l / t], v * 2);
+        const p = v * 3;
+        pos[p] = x;
+        pos[p + 1] = j < 3 ? sample.height : j === 5 ? -NEAR_GROUND_SINK_M : 0;
+        pos[p + 2] = -l;
+        nor[p] = 0;
+        nor[p + 1] = slope ? run / len : 1;
+        nor[p + 2] = slope ? -sample.height / len : 0;
+        uv[v * 2] = x / t;
+        uv[v * 2 + 1] = l / t;
       }
-      nor.set(normal, i * 18);
     }
     refreshGeometry(g, (EMBANKMENT_SAMPLES - 1) * 3 * 6);
   }
@@ -391,19 +409,20 @@ export class MiddleSlot {
       const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
       const w = fieldBoundary(chunk.seed, strip.row, strip.field + 1) - chunk.start - fieldX0;
       const h = strip.lateral1 - strip.lateral0;
-      const corners = [
-        [strip.x0, strip.lateral0],
-        [strip.x1, strip.lateral0],
-        [strip.x1, strip.lateral1],
-        [strip.x0, strip.lateral1],
-      ] as const;
       for (let c = 0; c < 4; c++) {
-        const [x, l] = corners[c] ?? [0, 0];
+        // Corners counter-clockwise from (x0, lateral0).
+        const x = c === 1 || c === 2 ? strip.x1 : strip.x0;
+        const l = c >= 2 ? strip.lateral1 : strip.lateral0;
         const v = q * 4 + c;
-        pos.set([x, 0, -l], v * 3);
-        uv.set([x / t, l / t], v * 2);
-        local.set([x - fieldX0, l - strip.lateral0], v * 2);
-        size.set([w, h], v * 2);
+        pos[v * 3] = x;
+        pos[v * 3 + 1] = 0;
+        pos[v * 3 + 2] = -l;
+        uv[v * 2] = x / t;
+        uv[v * 2 + 1] = l / t;
+        local[v * 2] = x - fieldX0;
+        local[v * 2 + 1] = l - strip.lateral0;
+        size[v * 2] = w;
+        size[v * 2 + 1] = h;
         kind[v] = strip.kind === 'paddy' ? 0 : 1;
         shade[v] = strip.shade;
       }
@@ -446,10 +465,11 @@ export class FarSlot {
   }
 
   /**
-   * Fill with the far chunk made of `chunks`: FAR_CHUNK_SPAN consecutive chunk descriptions,
-   * the first at this far chunk's start. Ridge heights come straight from the descriptions.
+   * Fill with the far chunk made of `chunks`: the ridges of FAR_CHUNK_SPAN consecutive chunks
+   * (generateChunkRidges), the first at this far chunk's start. Ridge heights come straight
+   * from the descriptions.
    */
-  build(chunks: readonly ChunkDescription[]): void {
+  build(chunks: readonly ChunkRidges[]): void {
     const g = this.ridges.geometry;
     const pos = float32(g, 'position');
     const layerAttr = float32(g, 'aLayer');
@@ -460,13 +480,19 @@ export class FarSlot {
       let written = 0;
       const n = ridgeSamples(layer);
       chunks.forEach((chunk, c) => {
-        const ridge = chunk.far.ridges[layer];
+        const ridge = chunk.ridges[layer];
         if (!ridge) return;
         // Each chunk repeats its neighbour's end sample; take it from the first chunk only.
         for (let i = c === 0 ? 0 : 1; i < ridge.heights.length && written < n; i++) {
           const x = chunk.start - origin + i * ridge.step;
           const h = ridge.heights[i] ?? 0;
-          pos.set([x, -RIDGE_FOOT_M, -ridge.depth, x, h, -ridge.depth], v * 3);
+          const p = v * 3;
+          pos[p] = x;
+          pos[p + 1] = -RIDGE_FOOT_M;
+          pos[p + 2] = -ridge.depth;
+          pos[p + 3] = x;
+          pos[p + 4] = h;
+          pos[p + 5] = -ridge.depth;
           layerAttr[v] = layer;
           layerAttr[v + 1] = layer;
           below[v] = h + RIDGE_FOOT_M;

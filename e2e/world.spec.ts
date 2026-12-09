@@ -1,7 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
 
-// The streamed world: the seed in the URL, deterministic frozen frames, no leak from chunk
-// churn, and the golden-hour look.
+// The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
+// the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
+
+type Pixel = [number, number, number, number];
 
 const GRID = { cols: 80, rows: 45 };
 
@@ -15,8 +18,27 @@ const collectErrors = (page: Page): string[] => {
 };
 
 async function ready(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0)).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
 }
+
+/** Pixels at fractions of the canvas from the top left, all from one drawn frame. */
+const samples = (page: Page, points: readonly (readonly [number, number])[]): Promise<Pixel[]> =>
+  page.evaluate((p) => window.__windowSeat!.readPixels(p), points as [number, number][]);
+
+/** Sum of absolute channel differences. */
+const distance = (a: Pixel, b: Pixel): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+
+/** Interior points of the default 1280 × 720 view (see carriage.spec.ts): wall, ads, bench, kick plate. */
+const INTERIOR: [number, number][] = [
+  [0.01, 0.4],
+  [0.99, 0.4],
+  [0.221, 0.01],
+  [0.5, 0.01],
+  [0.779, 0.01],
+  [0.5, 0.75],
+  [0.5, 0.88],
+  [0.5, 0.99],
+];
 
 /** The frame as block averages (see DebugHandle.sampleGrid). */
 const grid = (page: Page): Promise<number[]> =>
@@ -80,21 +102,88 @@ test('the same seed and freeze distance render the same frame; another seed diff
   expect(errors).toEqual([]);
 });
 
-test('frozen, the ride holds its distance and every frame is the same', async ({ page }) => {
+test('frozen, the ride, the carriage and the sky hold still and every frame is the same', async ({ page }) => {
   await page.goto('./?seed=9&freeze=1234.5');
   await ready(page);
+  const pose = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      return { distance: h.distance, speed: h.speed, roll: h.roll, heave: h.heave, nod: h.nod, straps: h.strapSwing };
+    });
   const first = await grid(page);
+  const before = await pose();
   const frames = await page.evaluate(() => window.__windowSeat!.frames);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames)).toBeGreaterThan(frames + 5);
-  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(1234.5);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames), RENDER_WAIT).toBeGreaterThan(frames + 5);
+  // Time is frozen at its source, so nothing driven by dt moved: not the ride, the sway, the
+  // straps or the clouds.
+  expect(before.distance).toBe(1234.5);
+  expect(await pose()).toEqual(before);
   expect(diff(await grid(page), first).max).toBe(0);
+});
+
+test('the scenery moves through the window while the interior holds still', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  // Seed 7 has a pole standing in the right of the window here.
+  await page.goto('./?seed=7&freeze=1000');
+  await ready(page);
+  // A pole's shaft 2 m up, seen against the fields; the nearest one inside the window.
+  const pole = async () => {
+    const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(2));
+    const inWindow = poles.find((p) => p.x > 0.45 && p.x < 0.85);
+    expect(inWindow, JSON.stringify(poles.slice(0, 4))).toBeDefined();
+    return inWindow!;
+  };
+  const p0 = await pole();
+  const [at0, beside0, ...interior0] = await samples(page, [[p0.x, p0.y], [p0.x + 0.03, p0.y], ...INTERIOR]);
+  // The pole stands out from the fields beside it.
+  expect(distance(at0!, beside0!), `pole ${at0} beside ${beside0}`).toBeGreaterThan(60);
+
+  // One metre further along the line (as a frame or so at speed), swaying and streaming as a
+  // ride does, then drawn.
+  await page.evaluate(() => window.__windowSeat!.fastForward(1, 0.5));
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(1001);
+  const p1 = await pole();
+  // The world moves against the direction of travel: the pole, about 13 m from the eye, slides
+  // left across the window by about 58 px at 720p.
+  const moved = (p0.x - p1.x) * 1280;
+  expect(moved, `pole moved ${moved} px`).toBeGreaterThan(30);
+  expect(moved).toBeLessThan(120);
+  const [at1, old1, ...interior1] = await samples(page, [[p1.x, p1.y], [p0.x, p0.y], ...INTERIOR]);
+  // The pole is drawn where it went, and where it stood the fields show through again.
+  expect(distance(at1!, at0!), `pole ${at0} → ${at1}`).toBeLessThan(30);
+  expect(distance(old1!, at0!), `where the pole stood: ${at0} → ${old1}`).toBeGreaterThan(60);
+  // The interior rides with the camera: not a level changes on screen.
+  interior1.forEach((p, i) => {
+    expect(distance(p, interior0[i]!), `interior at ${INTERIOR[i]}: ${interior0[i]} → ${p}`).toBeLessThanOrEqual(6);
+  });
+
+  const shot = await page.screenshot({ path: testInfo.outputPath('scenery-moved.png') });
+  await testInfo.attach('scenery-moved', { body: shot, contentType: 'image/png' });
+  expect(errors).toEqual([]);
 });
 
 test('the ride moves the world on its own when not frozen', async ({ page }) => {
   await page.goto('./?seed=9');
   await ready(page);
   const start = await page.evaluate(() => window.__windowSeat!.distance);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance)).toBeGreaterThan(start + 5);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(start + 5);
+});
+
+test('fastForward rejects a step that would never advance', async ({ page }) => {
+  await page.goto('./?seed=9&freeze=0');
+  await ready(page);
+  for (const step of [0, -1, Number.NaN]) {
+    const error = await page.evaluate((s) => {
+      try {
+        window.__windowSeat!.fastForward(10, s);
+        return null;
+      } catch (e) {
+        return e instanceof RangeError ? 'RangeError' : String(e);
+      }
+    }, step);
+    expect(error, `step ${step}`).toBe('RangeError');
+  }
+  expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(0);
 });
 
 test('fast-forwarding several kilometres leaves renderer resources at a steady level', async ({ page }) => {
@@ -131,25 +220,30 @@ test('fast-forwarding several kilometres leaves renderer resources at a steady l
   expect(errors).toEqual([]);
 });
 
-test('golden hour: paddies, poles with wires, embankment and far ridges', async ({ page }, testInfo) => {
+test('golden hour through the carriage window: fence, poles with wires, paddies and far ridges', async ({
+  page,
+}, testInfo) => {
   const problems = collectErrors(page);
   page.on('console', (msg) => {
     if (/GL Driver Message \(OpenGL, Performance/.test(msg.text())) return;
     if (/webgl|shader|three\./i.test(msg.text())) problems.push(`${msg.type()}: ${msg.text()}`);
   });
-  // A pole of seed 7 stands a few metres to the right of the window here.
+  // A pole of seed 7 stands in the right of the window here, and a fence runs along the line.
   await page.goto('./?seed=7&freeze=1000');
   await ready(page);
 
   const pixel = (x: number, y: number) =>
     page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
-  // The lower half is ground (green grass, or paddy water mirroring the warm sky), not sky.
-  const ground = await pixel(0.1, 0.9);
-  expect(ground[1], `grass ${ground}`).toBeGreaterThan(ground[2]);
-  // Just below the horizon, the far silhouettes stand against the sky: darker than the sky above.
-  const ridge = await pixel(0.3, 0.47);
+  // Below the horizon, in the window: the fields, green, not sky.
+  const ground = await pixel(0.1, 0.55);
+  expect(ground[1], `field ${ground}`).toBeGreaterThan(ground[2]);
+  // Just above the horizon, the far silhouettes stand against the sky: darker than the sky above.
+  const ridge = await pixel(0.3, 0.36);
   const skyAbove = await pixel(0.3, 0.2);
   expect(ridge[0] + ridge[1] + ridge[2], `ridge ${ridge} sky ${skyAbove}`).toBeLessThan(skyAbove[0] + skyAbove[1] + skyAbove[2]);
+  // Under the window, the bench: the carriage frames the view.
+  const bench = await pixel(0.5, 0.8);
+  expect(bench[2], `bench ${bench}`).toBeGreaterThan(bench[0] + 40);
 
   const screenshot = await page.screenshot({ path: testInfo.outputPath('golden-hour-chunks.png') });
   await testInfo.attach('golden-hour-chunks', { body: screenshot, contentType: 'image/png' });
