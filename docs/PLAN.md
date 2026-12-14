@@ -402,7 +402,7 @@ src/
 2. **The place.** The land-use layout (below). It comes before the detail children because detail on badly placed objects is wasted.
 3. **Light, line and depth.** Aerial perspective and height fog (#53, draft PR #87), the ink lines (#56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
 4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (#62), so flooded paddies reflect the sky.
-5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70).
+5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70), with a procedural wear layer baked into the maps (grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
 7. **Sign-off** (#71), against the budgets and the art targets.
 
