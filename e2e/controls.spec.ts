@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
 
 // The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
@@ -18,8 +19,10 @@ const ride = (page: Page) =>
     return { distance: h.distance, targetSpeed: h.targetSpeed, paused: h.paused };
   });
 
+/** The ride is drawing and, past its first station's stop (it starts standing there), running. */
 const started = async (page: Page): Promise<void> => {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+  await departStation(page);
   await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(0);
 };
 

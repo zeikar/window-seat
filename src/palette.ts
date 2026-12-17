@@ -32,7 +32,7 @@ export interface Palette {
   // Sun.
   /** Sun direction: degrees above the horizon. */
   readonly sunElevationDeg: number;
-  /** Sun direction: degrees clockwise (towards +x) from the camera's starting view (-z). */
+  /** Sun direction: degrees clockwise (towards +x, frame right: the rear of travel) from the camera's starting view (-z). */
   readonly sunAzimuthDeg: number;
   /** Colour of direct sunlight on lit faces. */
   readonly sun: number;

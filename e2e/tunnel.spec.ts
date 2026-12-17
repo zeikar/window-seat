@@ -140,9 +140,10 @@ test('at a portal the darkening is partial: daylight behind, the wall ahead', as
   await open(page, `freeze=${deep + 6}`);
   const inside = await grid(page);
 
-  // The window's back half (behind the portal, to the left) still sees daylight, its front half the wall.
-  const back = mean(blocks(portal, { ...WINDOW, x1: 0.3 }));
-  const front = mean(blocks(portal, { ...WINDOW, x0: 0.7 }));
+  // The window's back half (behind the portal, to the right: the train travels towards frame
+  // left) still sees daylight, its front half the wall.
+  const back = mean(blocks(portal, { ...WINDOW, x0: 0.7 }));
+  const front = mean(blocks(portal, { ...WINDOW, x1: 0.3 }));
   expect(back, `back ${back} front ${front}`).toBeGreaterThan(front + 30);
   // As a whole, darker than in daylight and lighter than deep inside.
   const day = mean(blocks(before, WINDOW));

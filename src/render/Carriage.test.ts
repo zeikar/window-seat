@@ -23,6 +23,7 @@ import {
   RAIL_JOINT_SPACING,
   GAUGE_BODY_HALF_WIDTH,
   TRACK_BED_HEIGHT,
+  TRAVEL_SCREEN_X,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
@@ -402,6 +403,22 @@ describe('Carriage', () => {
     }
     expect(moved).toBeGreaterThan(0);
     expect(carriage.object.rotation.x).toBe(carriage.pose.roll + carriage.pose.nod);
+  });
+
+  it('pitches the nose up towards the direction of travel, frame left', () => {
+    const { carriage } = setup();
+    let checked = 0;
+    for (let d = 0; d < 200; d += 0.37) {
+      carriage.update(d, CRUISE_SPEED, 1);
+      if (Math.abs(carriage.pose.pitch) < 1e-6) continue;
+      // Nose up (pitch > 0) lifts the end ahead of the seat: towards -x on screen.
+      carriage.object.updateMatrixWorld(true);
+      const ahead = new Vector3(TRAVEL_SCREEN_X, 0, 0).applyMatrix4(carriage.object.matrixWorld);
+      const behind = new Vector3(-TRAVEL_SCREEN_X, 0, 0).applyMatrix4(carriage.object.matrixWorld);
+      expect(Math.sign(ahead.y - behind.y)).toBe(Math.sign(carriage.pose.pitch));
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(10);
   });
 
   it('nods the view at a rail-joint knock, moving the horizon at least a pixel at 720p', () => {

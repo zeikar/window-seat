@@ -30,6 +30,7 @@ import {
   SKY_RADIUS_M,
   SUN_DISC_RADIUS_DEG,
   SUN_LIMB_DARKENING,
+  TRAVEL_SCREEN_X,
   type CloudLayerKind,
   type CloudLayerSpec,
 } from '../config';
@@ -514,7 +515,9 @@ export class Sky {
     // The camera may ride inside the carriage's rig: follow where it is in the world.
     camera.getWorldPosition(this.object.position);
     this.swayTime = (this.swayTime + dt) % SKY_CLOUD_DRIFT_PERIOD_S;
-    this.ring.rotation.y = SWAY_AMPLITUDE_RAD * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
+    // The sway sets off the way the landscape slides past, against the direction of travel
+    // (TRAVEL_SCREEN_X): a positive turn about y moves the clouds towards -x.
+    this.ring.rotation.y = TRAVEL_SCREEN_X * SWAY_AMPLITUDE_RAD * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
   }
 }
 

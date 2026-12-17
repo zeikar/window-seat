@@ -32,6 +32,7 @@ import {
   INTERIOR_LIGHT_DIRECTION,
   GAUGE_BODY_TOP,
   INTERIOR_VIEW,
+  TRAVEL_SCREEN_X,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
@@ -408,6 +409,11 @@ function strapGeometry(): BufferGeometry {
   return merged([band, handle]);
 }
 
+/** A turn about the lateral axis, signed towards the direction of travel (TRAVEL_SCREEN_X); at rest exactly 0, never −0. */
+function alongTravel(angle: number): number {
+  return TRAVEL_SCREEN_X * angle || 0;
+}
+
 /** The shadow-only train body (#55): its length (m), and its windows' spacing along the line. */
 const TRAIN_BODY = { length: 120, windowPitch: 5.2 } as const;
 
@@ -609,13 +615,15 @@ export class Carriage {
 
   private apply(distance: number, speed: number, amount: number): void {
     // Roll and the knock's nod about the line's axis (x), pitch about the lateral axis (z); the
-    // pivot is the floor on the track centreline. At rest the camera is at the origin.
+    // pivot is the floor on the track centreline. At rest the camera is at the origin. The pitch
+    // (nose up positive) and the straps' swing along the line follow the direction of travel,
+    // which runs towards frame left (TRAVEL_SCREEN_X).
     this.object.position.set(0, -CAMERA_EYE_ABOVE_FLOOR + this.pose.heave, -CAMERA_ACROSS_AISLE);
-    this.object.rotation.set(this.pose.roll + this.pose.nod, 0, this.pose.pitch);
+    this.object.rotation.set(this.pose.roll + this.pose.nod, 0, alongTravel(this.pose.pitch));
     for (let i = 0; i < STRAPS.count; i++) {
       const swing = this.swings[i] as StrapSwing;
       strapSwing(distance, speed, amount, i, swing);
-      this.euler.set(swing.across, 0, swing.along);
+      this.euler.set(swing.across, 0, alongTravel(swing.along));
       this.quaternion.setFromEuler(this.euler);
       this.matrix.compose(this.strapPivots[i] as Vector3, this.quaternion, this.unit);
       this.straps.setMatrixAt(i, this.matrix);

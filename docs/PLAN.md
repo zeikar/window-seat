@@ -68,8 +68,8 @@ The lighting maths lives in shared GLSL chunks, so a later port is mechanical. R
 
 ## 4. Core experience
 
-1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the countryside already moving. No click needed.
-2. The camera looks out sideways through the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
+1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After the usual dwell it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
+2. The camera looks out sideways through the window, on the train's right-hand side: the train travels towards frame left, so the landscape slides past to the right, and on a left-hand double track the opposite track (and, later, trains passing on it) lies right in front of the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
 3. The carriage sways and bumps slightly with a rail-joint rhythm.
 4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stops for a few seconds, then pulls away.
 5. Now and then the line enters a tunnel. The window goes dark and the glass shows a faint reflection of the carriage interior until daylight floods back.
@@ -189,10 +189,10 @@ None of them leans on bloom, reflections or volumetric clouds for the look. So f
 
 #### The sun: three-quarter backlight, just off frame
 
-The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° from the view axis towards the direction of travel (frame right), 12° above the horizon.
+The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° from the view axis towards frame right, 12° above the horizon. The train travels towards frame left, so the sun lies towards the rear of travel, behind the train's shoulder.
 
 - At the default 16:9 view (50° vertical, about 79° horizontal field of view) the disc is about 20° beyond the right edge of the frame, and its glow fills the right-hand sky. On the widest windows the streaming plans for (3.7:1) it reaches the edge.
-- Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards the direction of travel are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake back along the line towards the viewer (an 8 m pole casts about 38 m).
+- Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards frame right (the rear of travel) are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake along the line towards frame left and the viewer (an 8 m pole casts about 38 m).
 - The ground at `N·L` about 0.2 sits in the mid band, close to the shadow edge (about 0.05 above it), so a normal map can tip its pixels back and forth across the band edge. #50, #51 and #70 keep the ground's ramp softness and normal strength low enough that the paddies and fields don't break into band noise.
 - Why not full contre-jour: the Phase 1 palette's sun, about 22° off the view axis and 9° up with the disc in frame, washed the view out with glare in the reference spike, and more of the visible faces sat in the shadow band.
 - Why not front light: a sun behind the viewer flattened the world. Faces were lit head-on and the shadows hid behind their casters.
@@ -256,6 +256,7 @@ Definitions the budgets use:
 ### Coordinates and the moving window
 
 - The camera sits at the origin inside the carriage and looks along the train's side. Only the world moves.
+- The train travels towards frame left (`TRAVEL_SCREEN_X` in config.ts). The streamed world is laid out with the line running towards +x, as the generator describes it, and drawn as its mirror image (the world group's `scale.x = -1`; three.js turns the faces' winding for a negative determinant). Text is counter-mirrored where it is painted: the boxes the name boards' and vending machines' faces sit on run their `u` along −x, and the name board puts the next station on its left, towards the direction of travel. Whatever moves with the direction of travel (the carriage's pitch, the straps' swing along the line, the clouds' sway) takes its sign from the same constant; the sun keeps its place on screen.
 - The train's distance along the line is a float64 `number` on the CPU. Chunk positions are computed on the CPU as `chunk start - train distance` before reaching the GPU, so float32 never sees large values.
 - The line's heading stays fixed in camera space: the carriage always points the same way and the world is laid out along a path whose curves show only as the near ground curving away. (Elsewhere's slow heading drift turned its "fixed" backdrop and was removed; don't repeat it.)
 

@@ -1011,8 +1011,9 @@ export interface GaugePart {
 //
 // The carriage stays put and the world moves past it. The camera's eye at rest is the origin
 // (PLAN §6), so everything the GPU draws near the view has small coordinates. Three.js world
-// space: `x` runs along the line (the train travels towards +x), `y` is up and `-z` is
-// `lateral`, so the camera looks towards -z, out of the window.
+// space: `x` runs along the line, `y` is up and `-z` is `lateral`, so the camera looks towards
+// -z, out of the window. The train travels towards frame left (-x, TRAVEL_SCREEN_X): the window
+// is on its right-hand side.
 //
 // - The carriage's rig (render/Carriage.ts) has its origin on the carriage floor, on the track
 //   centreline: at (0, -CAMERA_EYE_ABOVE_FLOOR + heave, -CAMERA_ACROSS_AISLE), so its camera,
@@ -1021,12 +1022,22 @@ export interface GaugePart {
 // - The streamed world (render/World.ts) has its origin on the ground datum, on the track
 //   centreline at the train's distance: at (0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE). Its
 //   content sits at (x, height, -lateral) inside it, so a point `lateral` out from the track is
-//   `lateral + CAMERA_ACROSS_AISLE` in front of the eye.
+//   `lateral + CAMERA_ACROSS_AISLE` in front of the eye. Its `x` runs the way the train
+//   travels, so the group is mirrored to it (scale.x = TRAVEL_SCREEN_X).
 //
 // The interior is a commuter car with longitudinal benches, seen across the aisle: the camera
 // stands on the far side of the aisle and looks at the opposite wall, its bench, its window and
 // the ads above it.
 
+/**
+ * Which way the train travels across the frame: -1, towards frame left (-x), as if the window
+ * is on the train's right-hand side, so on a left-hand double track the opposite track lies
+ * in front of it. The streamed world's group is mirrored by it (render/World.ts), its text
+ * counter-mirrored; whatever moves with the direction of travel (the carriage's pitch and the
+ * straps' swing along the line, the clouds' sway) takes its sign from it. The sun keeps its
+ * place on screen, at frame right.
+ */
+export const TRAVEL_SCREEN_X = -1;
 /** Height of the carriage floor above the rails' running surface (m). */
 export const CARRIAGE_FLOOR_ABOVE_RAIL = 1.1;
 /** The camera's eye height above the carriage floor (m). */
@@ -1127,7 +1138,8 @@ export const STRAP_DECAY_S = 0.7;
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //
 // The builder lays a chunk out in the world group's frame (see "Carriage and camera"): `x`
-// along the line (the train runs towards +x), `y` the height above the ground datum and
+// along the line (the train runs towards +x in it; the group is mirrored on screen by
+// TRAVEL_SCREEN_X), `y` the height above the ground datum and
 // `z = -lateral`, so the view side is -z. Seen from the eye, a point is `lateral +
 // CAMERA_ACROSS_AISLE` deep.
 

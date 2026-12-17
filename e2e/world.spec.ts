@@ -126,13 +126,13 @@ test('frozen, the ride, the carriage and the sky hold still and every frame is t
 
 test('the scenery moves through the window while the interior holds still', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  // Seed 7 has a pole standing in the right of the window here.
+  // Seed 7 has a pole standing in the left of the window here.
   await page.goto('./?seed=7&freeze=1000');
   await ready(page);
   // A pole's shaft 2 m up, seen against the fields; the nearest one inside the window.
   const pole = async () => {
     const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(2));
-    const inWindow = poles.find((p) => p.x > 0.45 && p.x < 0.85);
+    const inWindow = poles.find((p) => p.x > 0.15 && p.x < 0.55);
     expect(inWindow, JSON.stringify(poles.slice(0, 4))).toBeDefined();
     return inWindow!;
   };
@@ -146,9 +146,9 @@ test('the scenery moves through the window while the interior holds still', asyn
   await page.evaluate(() => window.__windowSeat!.fastForward(1, 0.5));
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(1001);
   const p1 = await pole();
-  // The world moves against the direction of travel: the pole, about 13 m from the eye, slides
-  // left across the window by about 58 px at 720p.
-  const moved = (p0.x - p1.x) * 1280;
+  // The world moves against the direction of travel (frame left): the pole, about 13 m from the
+  // eye, slides right across the window by about 58 px at 720p.
+  const moved = (p1.x - p0.x) * 1280;
   expect(moved, `pole moved ${moved} px`).toBeGreaterThan(30);
   expect(moved).toBeLessThan(120);
   const [at1, old1, ...interior1] = await samples(page, [[p1.x, p1.y], [p0.x, p0.y], ...INTERIOR]);

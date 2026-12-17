@@ -13,6 +13,7 @@ import {
   FIELD_TILE_M,
   HOUSE_OUTLINE_WIDTH_M,
   HOUSE_SHAPES,
+  TRAVEL_SCREEN_X,
   VILLAGE_VENDING_DEPTH_M,
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_VENDING_WIDTH_M,
@@ -339,7 +340,9 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
   const hx = VILLAGE_VENDING_WIDTH_M / 2;
   const hz = VILLAGE_VENDING_DEPTH_M / 2;
   const h = VILLAGE_VENDING_HEIGHT_M;
-  // The front, the whole painted band.
+  // The front, the whole painted band: `u` runs along −x when the world is a mirror image
+  // (TRAVEL_SCREEN_X), so the front reads the right way round.
+  const [u0, u1] = TRAVEL_SCREEN_X < 0 ? [1, 0] : [0, 1];
   b.face(
     [
       [-hx, 0, hz],
@@ -348,10 +351,10 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
       [-hx, h, hz],
     ],
     [
-      [0, v0],
-      [1, v0],
-      [1, v1],
-      [0, v1],
+      [u0, v0],
+      [u1, v0],
+      [u1, v1],
+      [u0, v1],
     ],
     [0, 0, 1],
   );

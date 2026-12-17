@@ -53,9 +53,10 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   if (crossing?.kind !== 'crossing') return;
   const signal = crossingSignal(crossing.roadStart, crossing.roadEnd);
 
-  // Freeze with the signal post a little right of the middle: half a period of riding on (at
-  // the ride's speed, which holds: no station is near) carries it a little left of the middle,
-  // still in the window, and the train is passing the crossing all the while.
+  // Freeze with the signal post a little left of the middle: half a period of riding on (at
+  // the ride's speed, which holds: no station is near) carries it a little right of the middle
+  // (the train travels towards frame left), still in the window, and the train is passing the
+  // crossing all the while.
   const speed = await page.evaluate(() => window.__windowSeat!.speed);
   const halfPeriod = CROSSING_BLINK_PERIOD_S / 2;
   const at = signal.postX - halfPeriod * speed * 0.8;
@@ -114,7 +115,7 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + halfPeriod * speed, 3);
   const after = await lamps();
   for (const p of after) expect(p.hidden, JSON.stringify(after)).toBe(false);
-  expect(after[0]!.x).toBeLessThan(before[0]!.x);
+  expect(after[0]!.x).toBeGreaterThan(before[0]!.x);
   const [unlit0, lit1] = await read(after);
   expect(isUnlit(unlit0!), JSON.stringify(unlit0)).toBe(true);
   expect(isLit(lit1!), JSON.stringify(lit1)).toBe(true);
