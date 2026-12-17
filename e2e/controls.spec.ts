@@ -314,9 +314,12 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   await page.mouse.click(200, 200);
   await expect(menu).toBeHidden();
 
-  // On a narrow phone the menu stays on screen.
+  // On a narrow phone the menu stays on screen. Rest the mouse on the gear again, so the bar
+  // holds while the click waits for its frames (#84).
   await page.setViewportSize({ width: 360, height: 740 });
   await wakeControls(page);
+  const narrow = (await gear.boundingBox())!;
+  await page.mouse.move(narrow.x + narrow.width / 2, narrow.y + narrow.height / 2);
   await gear.click();
   const box = await menu.boundingBox();
   expect(box).not.toBeNull();
