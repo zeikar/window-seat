@@ -135,7 +135,7 @@ export interface DebugHandle {
   probeSurface(): SurfaceProbe;
   /**
    * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
-   * `yawDeg` from straight out of the window (positive towards the direction of travel), and
+   * `yawDeg` from straight out of the window (positive towards frame right, +x: the rear of travel), and
    * read back a 4 × 4 grid of texels across that view as sRGB bytes: the upper sky, which
    * the carriage's ceiling hides from the real view.
    */
@@ -162,8 +162,8 @@ export interface DebugHandle {
    */
   setSunElevation(deg: number): void;
   /**
-   * Turn the sun to an azimuth (degrees clockwise from straight out of the window towards the
-   * direction of travel; the palette's convention), keeping its elevation: as {@link
+   * Turn the sun to an azimuth (degrees clockwise from straight out of the window towards frame
+   * right, +x, the rear of travel; the palette's convention), keeping its elevation: as {@link
    * setSunElevation}, with no pass at all (the sky view is relative to the sun's azimuth). Around
    * 20° puts the default sun's disc in frame.
    */
@@ -268,6 +268,13 @@ export interface DebugHandle {
    * first (some may be off the canvas or behind the interior).
    */
   nearPoles(height: number): { x: number; y: number }[];
+  /**
+   * The station name board face nearest the middle of the canvas, as drawn: where its
+   * texture's left (u = 0) and right (u = 1) edges fall on its track-facing side (fractions of
+   * the canvas width, so `left < right` when it reads the right way round), and its mesh's
+   * world-matrix determinant (−1 in the world's mirror image). Null when none is built.
+   */
+  boardFace(): { left: number; right: number; determinant: number } | null;
   /**
    * Where a point of the world falls on the canvas now, as fractions from the top left, and
    * whether the carriage interior hides it: `distance` along the line (world m), `height` above
@@ -663,6 +670,36 @@ export function installDebugHandle(
       }
       return out.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5));
     },
+    boardFace() {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      world.object.updateMatrixWorld(true);
+      const instance = new Matrix4();
+      const p = new Vector3();
+      let best: { left: number; right: number; determinant: number } | null = null;
+      world.object.traverse((o) => {
+        if (!(o instanceof InstancedMesh) || !/^name-boards-\d+$/.test(o.name) || o.count === 0 || !o.parent?.visible) return;
+        const position = o.geometry.getAttribute('position');
+        const normal = o.geometry.getAttribute('normal');
+        const uv = o.geometry.getAttribute('uv');
+        for (let k = 0; k < o.count; k++) {
+          o.getMatrixAt(k, instance);
+          const edge = [0, 0];
+          const n = [0, 0];
+          for (let i = 0; i < position.count; i++) {
+            if (normal.getZ(i) !== 1) continue;
+            p.fromBufferAttribute(position, i).applyMatrix4(instance).applyMatrix4(o.matrixWorld).project(camera);
+            const side = uv.getX(i) < 0.5 ? 0 : 1;
+            edge[side]! += (p.x + 1) / 2;
+            n[side]!++;
+          }
+          const face = { left: edge[0]! / n[0]!, right: edge[1]! / n[1]!, determinant: o.matrixWorld.determinant() };
+          const mid = (face.left + face.right) / 2;
+          if (!best || Math.abs(mid - 0.5) < Math.abs((best.left + best.right) / 2 - 0.5)) best = face;
+        }
+      });
+      return best;
+    },
     screenPoint(distance: number, height: number, lateral: number) {
       const camera = engine.camera;
       camera.updateMatrixWorld();
@@ -1046,7 +1083,7 @@ function probeSky(engine: Engine, sky: Sky, pitchDeg: number, yawDeg: number): P
   const camera = new PerspectiveCamera(30, 1, 0.1, CAMERA_FAR_M);
   engine.camera.getWorldPosition(camera.position);
   // Yaw about the vertical first, then pitch up; yaw 0 looks out of the window (-z), and a
-  // positive yaw turns towards +x, the direction of travel.
+  // positive yaw turns towards +x, frame right (the rear of travel: TRAVEL_SCREEN_X).
   camera.rotation.set((pitchDeg * Math.PI) / 180, (-yawDeg * Math.PI) / 180, 0, 'YXZ');
   camera.updateMatrixWorld();
 

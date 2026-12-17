@@ -28,7 +28,7 @@ export interface StopTarget {
 export type StopLookup = (after: number) => StopTarget | null;
 
 export interface RideOptions {
-  /** Starting distance along the line (m). Defaults to 0. */
+  /** Starting distance along the line (m). Defaults to 0; ignored with {@link startAt}. */
   distance?: number;
   /** Target speed (m/s). Defaults to the cruise speed. */
   targetSpeed?: number;
@@ -48,6 +48,11 @@ export interface RideOptions {
   departAccel?: number;
   /** Half the window's span along the line (m), which must stop inside the platform. */
   windowHalfWidth?: number;
+  /**
+   * Start standing at this station (PLAN §4): at its stop point, at rest, STOPPED with the whole
+   * dwell ahead, then departing as from any stop. Overrides `distance` and `speed`.
+   */
+  startAt?: StopTarget;
 }
 
 /** Most state phases one update may pass through; each but a run-through consumes time. */
@@ -119,6 +124,15 @@ export class Ride {
     this.dwellTime = Math.max(0, options.dwell ?? STATION_DWELL_S);
     this.departAccel = positive(options.departAccel, STATION_DEPART_ACCEL);
     this.halfWindow = Math.max(0, options.windowHalfWidth ?? WINDOW_HALF_WIDTH_M);
+    const start = options.startAt;
+    if (start) {
+      this.distance = start.stop;
+      this.speed = 0;
+      this.rideState = 'STOPPED';
+      this.dwellLeft = this.dwellTime;
+      this.plan = start;
+      this.planned = true;
+    }
   }
 
   get targetSpeed(): number {

@@ -12,6 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { TRAVEL_SCREEN_X } from '../config';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { MAX_TREES_PER_KIND, TREE_KINDS } from '../world/forests';
@@ -166,6 +167,19 @@ describe('village and forest geometries', () => {
       const g = vendingGeometry(kind);
       g.computeBoundingBox();
       expect(g.boundingBox!.max.y).toBeCloseTo(1.83, 5);
+      // The front's u runs along −x, so in the world's mirror image (TRAVEL_SCREEN_X) it reads
+      // the right way round: u grows towards frame right.
+      const pos = g.getAttribute('position');
+      const nor = g.getAttribute('normal');
+      const uv = g.getAttribute('uv');
+      let front = 0;
+      for (let i = 0; i < pos.count; i++) {
+        if (nor.getZ(i) < 0.99) continue;
+        const screenX = TRAVEL_SCREEN_X * pos.getX(i);
+        expect(uv.getX(i)).toBe(screenX > 0 ? 1 : 0);
+        front++;
+      }
+      expect(front).toBeGreaterThanOrEqual(4);
       g.dispose();
     }
     for (const kind of TREE_KINDS) {

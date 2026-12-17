@@ -19,6 +19,7 @@ import {
   STATION_ROOF_THICKNESS_M,
   STATION_SEAM_OVERLAP_M,
   STATION_SPACING_MIN_M,
+  TRAVEL_SCREEN_X,
   VENDING_HEIGHT_M,
   VENDING_LATERAL_M,
   VENDING_OFFSET_M,
@@ -41,6 +42,7 @@ import {
   MAX_RAFTERS,
   createStationLayerKind,
   paintStationBoard,
+  readingBox,
   STATIONS_LAYER,
   type BoardContext,
   type BoardSurfaceFactory,
@@ -135,9 +137,35 @@ describe('station name boards', () => {
       ...board.name.kanji,
       board.name.kana,
       board.name.romaji,
-      `${board.previous.kanji}  ${board.previous.romaji}`,
+      // The next station on the left, towards the direction of travel (frame left), the previous on the right.
       `${board.next.kanji}  ${board.next.romaji}`,
+      `${board.previous.kanji}  ${board.previous.romaji}`,
     ]);
+  });
+
+  it('read the right way round in the mirrored world: their faces counter-mirror the texture', () => {
+    // The world group is a mirror image along the line (render/World.ts); a box face across the
+    // line must still run its texture from frame left to frame right.
+    const world = new Group();
+    world.scale.x = TRAVEL_SCREEN_X;
+    const mesh = new Mesh(readingBox());
+    world.add(mesh);
+    world.updateMatrixWorld(true);
+    expect(mesh.matrixWorld.determinant()).toBeCloseTo(-1, 9);
+    const position = mesh.geometry.getAttribute('position');
+    const normal = mesh.geometry.getAttribute('normal');
+    const uv = mesh.geometry.getAttribute('uv');
+    for (const facing of [1, -1]) {
+      // The face towards the track (+z) and its back: u grows towards frame right on the front.
+      const at: [number, number][] = [];
+      for (let i = 0; i < position.count; i++) {
+        if (normal.getZ(i) !== facing) continue;
+        at.push([new Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).x, uv.getX(i)]);
+      }
+      expect(at.length).toBe(4);
+      at.sort((a, b) => a[0] - b[0]);
+      if (facing === 1) expect(at.map(([, u]) => u)).toEqual([0, 0, 1, 1]);
+    }
   });
 
   it('are painted without text until the face has loaded', () => {

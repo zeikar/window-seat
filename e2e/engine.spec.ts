@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
 
@@ -70,6 +71,8 @@ test('a tab hidden for a long time comes back without the world jumping', async 
   });
   await page.goto('./');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  // It starts standing at its first station: ride on through the stop first.
+  await departStation(page);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(1);
 
   const GRID: [number, number] = [32, 18];
@@ -121,8 +124,10 @@ test.describe('on a 3x display', () => {
     const errors = collectErrors(page);
     // Ultra, the preset whose own cap is the global one (the e2e build starts on Low). Sizes
     // only, so without its AO (#57): full-resolution GTAO at 2560×1440 takes seconds a frame on
-    // SwiftShader (its draws are tested by e2e/presets.spec.ts).
-    await page.goto('./?quality=ultra&ao=0');
+    // SwiftShader (its draws are tested by e2e/presets.spec.ts). Frozen at the start of the line,
+    // as a ride used to start: a fresh ride now starts at its first station (#92), whose frame at
+    // Ultra is the heaviest of all.
+    await page.goto('./?seed=7&freeze=0&quality=ultra&ao=0');
     const canvas = page.locator('#app canvas');
     await expect(canvas).toBeVisible();
 

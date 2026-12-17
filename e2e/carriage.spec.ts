@@ -1,5 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
+import {
+  PLATFORM_HEIGHT_M,
+  STATION_BOARD_BOTTOM_M,
+  STATION_BOARD_HEIGHT_M,
+  STATION_BOARD_LATERAL_M,
+  STATION_BOARD_OFFSET_M,
+  STATION_DWELL_S,
+} from '../src/config';
+import { nextStop } from '../src/world/line';
+import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
+
+const SEED = 7;
 
 type Pixel = [number, number, number, number];
 
@@ -35,19 +47,37 @@ const AT = {
 test('the ride starts on load with no interaction, and distance increases', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./');
+  await page.goto(`./?seed=${SEED}`);
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
 
   const first = await page.evaluate(() => {
     const h = window.__windowSeat!;
-    return { distance: h.distance, speed: h.speed, targetSpeed: h.targetSpeed, paused: h.paused, sway: h.sway };
+    return { distance: h.distance, speed: h.speed, targetSpeed: h.targetSpeed, paused: h.paused, sway: h.sway, state: h.rideState };
   });
+  // It starts standing at the line's first station (PLAN §4): the window at the platform's
+  // middle, at rest, with the station's name board in view.
+  const station = nextStop(SEED, 0);
   expect(first.paused).toBe(false);
-  expect(first.speed).toBeGreaterThan(0);
+  expect(first.distance).toBe(station.stop);
+  expect(first.state).toBe('STOPPED');
+  expect(first.speed).toBe(0);
   // The target is in m/s: the default cruise, about 60 km/h.
   expect(first.targetSpeed).toBeCloseTo(60 / 3.6, 6);
   expect(first.sway).toBe(1);
-  // No click, no key: the distance keeps growing on its own.
+  const board = await page.evaluate(
+    ([d, h, l]) => window.__windowSeat!.screenPoint(d, h, l),
+    [station.stop + STATION_BOARD_OFFSET_M, PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2, STATION_BOARD_LATERAL_M - 0.01] as const,
+  );
+  expect(board.hidden, JSON.stringify(board)).toBe(false);
+  expect(board.x).toBeGreaterThan(0.3);
+  expect(board.x).toBeLessThan(0.7);
+
+  // No click, no key: after the dwell it departs on its own, and the distance keeps growing.
+  // (Most of the dwell is stepped through by the real simulation, so the frame rate does not
+  // matter; the last second runs on the clock.)
+  await page.evaluate((dwell) => window.__windowSeat!.simulate(dwell - 1, 0.1), STATION_DWELL_S);
+  expect(await page.evaluate(() => window.__windowSeat!.rideState)).toBe('STOPPED');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('DEPARTING');
   await expect
     .poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT)
     .toBeGreaterThan(first.distance + 1);
@@ -135,6 +165,8 @@ test('a commuter-car interior frames a big window onto the moving view', async (
   }
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
+  // The ride starts standing at its first station: ride on through the stop first.
+  await departStation(page);
 
   // Riding on, the interior holds still on screen (it rides with the camera) while the view
   // through the window moves against it: the body's roll and the rail-joint knock move the

@@ -13,6 +13,7 @@ import {
   MIDDLE_BUILD_AHEAD_M,
   NEAR_BUILD_AHEAD_M,
   NEAR_GROUND_OUTER,
+  TRAVEL_SCREEN_X,
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
 import { assertSeed } from '../sim/random';
@@ -145,7 +146,8 @@ export interface WorldStats {
  * descriptions into fixed pools of slots. Add {@link World.object} to the scene and call
  * {@link World.update} with the train's distance every frame. The object places the ground
  * datum below the eye and the track centreline across the aisle from it, with the camera at
- * rest at the origin (config.ts, "Carriage and camera").
+ * rest at the origin (config.ts, "Carriage and camera"), mirrored so the line runs towards
+ * frame left (TRAVEL_SCREEN_X).
  */
 export class World {
   readonly object = new Group();
@@ -174,6 +176,10 @@ export class World {
     this.bands.far.name = 'far-band';
     this.object.add(this.bands.near, this.bands.middle, this.bands.far);
     this.object.position.set(0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE);
+    // The line's `x` runs the way the train travels: towards frame left, so the group is a
+    // mirror image (three.js turns the faces' winding for it). Its text is counter-mirrored where
+    // it is painted (render/stations.ts, render/villages.ts).
+    this.object.scale.x = TRAVEL_SCREEN_X;
     this.kit = createChunkKit(look, textures);
 
     const seed = this.seed;

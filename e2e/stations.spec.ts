@@ -78,13 +78,24 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames), RENDER_WAIT).toBeGreaterThan(frames + 3);
   const height = await page.evaluate(() => window.__windowSeat!.height);
 
-  // The main board, in the middle of the window: its panel's corners on the canvas.
+  // The main board, in the middle of the window: its panel's corners on the canvas. The train
+  // travels towards frame left, so the board's end further along the line is on the left.
   const bottom = PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M;
   const board = stop + STATION_BOARD_OFFSET_M;
   const [topLeft, bottomRight] = (await screenPoints(page, [
-    [board - STATION_BOARD_WIDTH_M / 2, bottom + STATION_BOARD_HEIGHT_M, STATION_BOARD_LATERAL_M],
-    [board + STATION_BOARD_WIDTH_M / 2, bottom, STATION_BOARD_LATERAL_M],
+    [board + STATION_BOARD_WIDTH_M / 2, bottom + STATION_BOARD_HEIGHT_M, STATION_BOARD_LATERAL_M],
+    [board - STATION_BOARD_WIDTH_M / 2, bottom, STATION_BOARD_LATERAL_M],
   ])) as [Point, Point];
+  expect(topLeft.x).toBeLessThan(bottomRight.x);
+  // Not mirrored: the world is drawn as a mirror image along the line (its board mesh's world
+  // matrix has determinant −1), and the board's face counter-mirrors its texture, so the painted
+  // board runs from its left edge (u = 0) to its right edge (u = 1) left to right on screen.
+  const face = await page.evaluate(() => window.__windowSeat!.boardFace());
+  expect(face, 'a board face is built').not.toBeNull();
+  expect(face!.determinant).toBeCloseTo(-1, 6);
+  expect(face!.left, JSON.stringify(face)).toBeLessThan(face!.right);
+  expect(face!.left).toBeCloseTo(topLeft.x, 2);
+  expect(face!.right).toBeCloseTo(bottomRight.x, 2);
   const at = (u: number, v: number) => ({
     x: topLeft.x + (bottomRight.x - topLeft.x) * u,
     y: topLeft.y + (bottomRight.y - topLeft.y) * v,

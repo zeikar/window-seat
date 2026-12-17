@@ -15,6 +15,7 @@ import {
   NEAR_GROUND_OUTER,
   VIEW_HALF_WIDTH_TAN,
   RIDGE_LAYERS,
+  TRAVEL_SCREEN_X,
   WIRE_SEGMENTS,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
@@ -341,6 +342,25 @@ describe('World', () => {
     expect(Math.min(...far)).toBeGreaterThan(clouds);
     // Parallax: each moves as the inverse of its lateral distance.
     expect(near / (far[0] as number)).toBeGreaterThan(10);
+    // The train travels towards frame left, so the landscape slides towards frame right, and the
+    // clouds' sway sets off the same way.
+    expect(TRAVEL_SCREEN_X).toBe(-1);
+    const dx = (a: Vector3, b: Vector3): number => b.clone().project(camera).x - a.clone().project(camera).x;
+    expect(dx(near0, near1)).toBeGreaterThan(0);
+    expect(dx(middle0, middle1)).toBeGreaterThan(0);
+    for (const [l, r] of ridges0.entries()) expect(dx(r, ridges1[l] as Vector3)).toBeGreaterThan(0);
+    expect(dx(cloud0, cloud1)).toBeGreaterThan(0);
+  });
+
+  it('is a mirror image along the line, so the line runs towards frame left, with every band under it', () => {
+    const world = makeWorld(1);
+    expect(world.object.scale.toArray()).toEqual([TRAVEL_SCREEN_X, 1, 1]);
+    world.prime(1000);
+    world.object.updateMatrixWorld(true);
+    for (const band of Object.values(world.bands)) expect(band.matrixWorld.determinant()).toBeCloseTo(-1, 9);
+    // A point further along the line lies further towards frame left (-x).
+    const at = (x: number): number => world.object.localToWorld(new Vector3(x, 0, 0)).x;
+    expect(at(10)).toBeLessThan(at(0));
   });
 
   it('sits one eye height below the camera, the track across the aisle, and streams as wide as each band is deep', () => {

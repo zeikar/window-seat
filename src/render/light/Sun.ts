@@ -229,7 +229,7 @@ export class Sun {
     this.setDirection(this.azimuth, this.elevation);
   }
 
-  /** The sun's azimuth (degrees from the view axis towards the direction of travel) and elevation (degrees). */
+  /** The sun's azimuth (degrees from the view axis towards frame right, +x: the rear of travel) and elevation (degrees). */
   get azimuthDeg(): number {
     return this.azimuth;
   }

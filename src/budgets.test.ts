@@ -7,6 +7,7 @@ import {
   EXPECTED_RENDER_TARGETS,
   GRASS_CALLS_PER_SLOT,
   GRASS_FRAME,
+  LEFTWARD_CALLS,
   GRASS_SLOTS_IN_VIEW,
   GRASS_TRIANGLES,
   GRASS_HIGH_PADDIES_TRIANGLES,
@@ -115,14 +116,14 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.89×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.9×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.89);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.9);
     }
     expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.89);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.9);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -251,11 +252,14 @@ describe('render budgets', () => {
     // Ultra's grass within GRASS_SLOTS_IN_VIEW slots of GRASS.maxClumps (above), and within 1.5 M with its frame.
     expect(RENDER_BUDGETS.ultra.paddies.triangles + GRASS_TRIANGLES.ultra).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
-    // Medium's and High's calls and programs, raised for the grass: 0.01 less would not hold it.
+    // Medium's and High's calls and programs, raised for the grass (and High's calls for running
+    // towards frame left, #92: LEFTWARD_CALLS): 0.01 less would not hold them.
     const base = PRE_EPIC_BASELINE.counts;
     for (const preset of ['medium', 'high'] as const) {
+      const measured = (key: 'calls' | 'programs', view: ReferenceViewName): number =>
+        Math.max(GRASS_FRAME[preset].after[view][key], key === 'calls' ? (LEFTWARD_CALLS[preset]?.[view] ?? 0) : 0);
       const fits = (key: 'calls' | 'programs', factor: number): boolean =>
-        NAMES.every((view) => GRASS_FRAME[preset].after[view][key] <= Math.floor(base[view][key] * factor));
+        NAMES.every((view) => measured(key, view) <= Math.floor(base[view][key] * factor));
       for (const key of ['calls', 'programs'] as const) {
         expect(fits(key, BUDGET_FACTORS[preset][key]), `${preset} ${key}`).toBe(true);
         expect(fits(key, BUDGET_FACTORS[preset][key] - 0.01), `${preset} ${key}`).toBe(false);
