@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
 
@@ -70,6 +71,8 @@ test('a tab hidden for a long time comes back without the world jumping', async 
   });
   await page.goto('./');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  // It starts standing at its first station: ride on through the stop first.
+  await departStation(page);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(1);
 
   const GRID: [number, number] = [32, 18];

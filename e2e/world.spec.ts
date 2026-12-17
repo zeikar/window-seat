@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
 
@@ -168,6 +169,8 @@ test('the scenery moves through the window while the interior holds still', asyn
 test('the ride moves the world on its own when not frozen', async ({ page }) => {
   await page.goto('./?seed=9');
   await ready(page);
+  // It starts standing at its first station: ride on through the stop first.
+  await departStation(page);
   const start = await page.evaluate(() => window.__windowSeat!.distance);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(start + 5);
 });
