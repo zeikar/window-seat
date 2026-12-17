@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX, TRAVEL_SCREEN_X } from '../src/config';
 import { generateChunk, type ChunkDescription } from '../src/world/generate';
 import { RENDER_WAIT } from './timing';
 
@@ -40,7 +40,8 @@ function project(distance: number, horizonY: number, aspect: number, x: number, 
   const t = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
   const depth = lateral + CAMERA_ACROSS_AISLE;
   return {
-    x: 0.5 + (x - distance) / depth / (2 * t * aspect),
+    // The line runs towards frame left (TRAVEL_SCREEN_X).
+    x: 0.5 + (TRAVEL_SCREEN_X * (x - distance)) / depth / (2 * t * aspect),
     y: horizonY - (height - CAMERA_HEIGHT) / depth / (2 * t),
     depth,
   };
@@ -59,8 +60,12 @@ const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
  * lit and [56,62,83] in shade; a ridge behind them about [134,114,144]).
  */
 const roofLike = (p: Pixel): boolean => luma(p) < 105 && p[2] - p[0] >= 25;
-/** How many of `points` read as roof: most of them (a nearer house may hide part of one), and at least `least`. */
-const roofsNeeded = (points: readonly unknown[], least: number): number => Math.max(least, Math.ceil(points.length * 0.6));
+/**
+ * How many of `points` read as roof: half of them (a nearer house may hide one: in the line's
+ * mirror image, #92, two of seed 7's six village roofs in the open window stand behind nearer
+ * houses), and at least `least`.
+ */
+const roofsNeeded = (points: readonly unknown[], least: number): number => Math.max(least, Math.ceil(points.length * 0.5));
 
 /** The pixels at frame points, from a frame drawn now. */
 const pixelsAt = (page: Page, points: readonly { x: number; y: number }[]): Promise<Pixel[]> =>

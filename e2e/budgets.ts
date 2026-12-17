@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.89×, Medium 1.46× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.9×, Medium 1.46× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -288,7 +288,10 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * layer of the maps' array texture) and no target: {@link GRASS_FRAME}. That takes:
  * - calls at the station, two slots in view: Medium's 189 → 191, over its 1.45× (189), so its
  *   calls go 1.45× → 1.46× (191 there), and High's 245 → 247, over its 1.88× (246), so its calls
- *   go 1.88× → 1.89× (247 there; PLAN §6 changed with both); Ultra's 2× (262) holds its 249;
+ *   go 1.88× → 1.89× (247 there; PLAN §6 changed with both); Ultra's 2× (262) holds its 249.
+ *   The line's mirror image (#92: the train runs towards frame left, the sun now at the rear of
+ *   travel) puts one more caster in High's cascades at the station (shadow draws 103 → 104,
+ *   248 calls), over its 1.89× (247), so High's calls go 1.89× → 1.9× (248 there);
  * - programs, one more at every view (over #54's sky light): Medium's 51 → 52, over its 2.04×
  *   (51), so they go 2.04× → 2.08× (52), and High's and Ultra's 53 → 54, over their 2.12× (53),
  *   so they go 2.12× → 2.16× (54), each at its floor;
@@ -317,7 +320,7 @@ export const BUDGET_FACTORS: Readonly<
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
   medium: { calls: 1.46, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
-  high: { calls: 1.89, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  high: { calls: 1.9, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
   ultra: { calls: 2, triangles: 4.05, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
@@ -411,6 +414,15 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
   programs: 3,
   textures: 2,
   renderTargets: 0,
+};
+
+/**
+ * Draw calls that running towards frame left (#92) raised, at 640×360 as CI measures them: the
+ * line's mirror image puts one more caster in High's two cascades at the station (shadow draws
+ * 103 → 104). Every other count at every view is as {@link GRASS_FRAME}'s `after` has it.
+ */
+export const LEFTWARD_CALLS: Readonly<Partial<Record<QualityPreset, Partial<Record<ReferenceViewName, number>>>>> = {
+  high: { station: 248 },
 };
 
 /**

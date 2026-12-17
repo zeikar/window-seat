@@ -125,7 +125,9 @@ function expectGtaoAdds(on: RenderMeasure, off: RenderMeasure, where: string): v
 test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   // The village: the underside of the near house's pent roof (pixel by pixel along the band of
   // the frame it runs along), and points of sky, cloud and far ridges between the straps and wires.
-  const EAVES = grid(0.31, 0.47, 0.405, 0.42, 48, 4);
+  // (The world is drawn as a mirror image, the line running towards frame left: the house that
+  // stood at 0.31–0.47 of the frame's width stands at 0.53–0.69.)
+  const EAVES = grid(0.53, 0.69, 0.405, 0.42, 48, 4);
   const SKY = [
     [0.1, 0.2],
     [0.13, 0.24],
@@ -143,7 +145,7 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   ] as const satisfies readonly Point[];
   // Open ground, flat and in the open: AO never lightens it, and leaves it all but as it was
   // (on average: grass, where it draws, may darken a point or two of it).
-  const GROUND = grid(0.06, 0.3, 0.5, 0.58, 6);
+  const GROUND = grid(0.7, 0.94, 0.5, 0.58, 6);
   const GROUND_MEAN_DARKENING = 4;
 
   test('at the village view: an eave underside darkens towards blue, the sky and far band keep their bytes, no scene re-render', async ({
@@ -334,8 +336,9 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
 
 test.describe('grass and rice (#64), on Medium and up', () => {
   // Standing at the first station (the station view): the train is at rest, so in the wind only
-  // the grass behind the platform's railing moves. Points over that grass, clear of the posts.
-  const GRASS = grid(0.04, 0.3, 0.49, 0.6, 12, 6);
+  // the grass behind the platform's railing moves. Points over that grass, clear of the posts (at
+  // the window's right, between the grab poles: the vending machine stands at its left).
+  const GRASS = grid(0.665, 0.885, 0.49, 0.6, 12, 6);
   const changed = (a: Pixel[], b: Pixel[]): number => a.filter((p, k) => p.some((v, c) => Math.abs(v - b[k]![c]!) > 2)).length;
   // 100 m before the braking point at cruise; about 34 s later the train stands at the stop.
   const stop = REFERENCE_VIEWS.station.freeze;

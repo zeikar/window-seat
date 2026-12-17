@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Vector3 } from 'three';
-import { CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { CHUNK_LENGTH, MIDDLE_BAND_MAX, TRAVEL_SCREEN_X } from '../src/config';
 import { GOLDEN_HOUR } from '../src/palette';
 import { sunDirection } from '../src/render/toon';
 import { generateChunk } from '../src/world/generate';
@@ -47,12 +47,13 @@ function villageHouses(): { distance: number; houses: (House & { at: number })[]
 /**
  * Where a house's shadow falls for a sun elevation, on the ground: the house's centre a fraction
  * of the way up its ridge (inside its walls and roof whatever its shape or turn, for 0.6 to 0.9)
- * projected down along the sunlight. The world's z is −lateral.
+ * projected down along the sunlight. The world's z is −lateral, and its x runs the line's way
+ * times TRAVEL_SCREEN_X (the line runs towards frame left).
  */
 function shadowOnGround(house: House & { at: number }, elevationDeg: number, up = 0.6): Ground {
   const s = sunDirection({ sunAzimuthDeg: GOLDEN_HOUR.sunAzimuthDeg, sunElevationDeg: elevationDeg }, new Vector3());
   const h = house.height * up;
-  return { at: house.at - (s.x / s.y) * h, lateral: house.lateral + (s.z / s.y) * h };
+  return { at: house.at - TRAVEL_SCREEN_X * (s.x / s.y) * h, lateral: house.lateral + (s.z / s.y) * h };
 }
 
 /** Where ground points (metres along the line, lateral) fall in the frame, and whether the carriage hides them. */
@@ -113,8 +114,11 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
 
     const candidates = await shadedGround(page, GOLDEN_HOUR.sunElevationDeg);
     const reads = await onOffUnhoused(page, candidates.map((s) => s.point));
-    // Grass where the shadow falls (with the shadows off), not a nearer house in front of it.
-    const shaded = candidates.map((s, i) => ({ ...s, on: reads.on[i]!, off: reads.off[i]!, unhoused: reads.unhoused[i]! })).filter((s) => grassLike(s.off));
+    // Grass where the shadow falls (with the shadows off), not a nearer house in front of it, and
+    // no other caster's shadow (a tree's) over the house's there.
+    const shaded = candidates
+      .map((s, i) => ({ ...s, on: reads.on[i]!, off: reads.off[i]!, unhoused: reads.unhoused[i]! }))
+      .filter((s) => grassLike(s.off) && same(s.unhoused, s.off));
     expect(shaded.length, `houses whose shadow falls on grass in view: ${JSON.stringify(candidates)}`).toBeGreaterThanOrEqual(1);
 
     let checked = 0;
@@ -141,8 +145,9 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
     await openView(page, 'village', 'medium');
     const shadedBy = async (elevationDeg: number, up = 0.6) => {
       const candidates = await shadedGround(page, elevationDeg, up);
-      const { on, off } = await onOffUnhoused(page, candidates.map((s) => s.point));
-      return candidates.filter((_, i) => grassLike(off[i]!) && luma(on[i]!) < luma(off[i]!) - 8);
+      const { on, off, unhoused } = await onOffUnhoused(page, candidates.map((s) => s.point));
+      // Shaded by a house alone: no other caster's shadow (a tree's) falls there too.
+      return candidates.filter((_, i) => grassLike(off[i]!) && luma(on[i]!) < luma(off[i]!) - 8 && same(unhoused[i]!, off[i]!));
     };
     const low = await shadedBy(GOLDEN_HOUR.sunElevationDeg);
     expect(low.length, 'grass the golden-hour sun\'s house shadows fall on').toBeGreaterThanOrEqual(1);
