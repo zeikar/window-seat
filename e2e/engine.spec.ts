@@ -124,8 +124,9 @@ test.describe('on a 3x display', () => {
     const errors = collectErrors(page);
     // Ultra, the preset whose own cap is the global one (the e2e build starts on Low). Sizes
     // only, so without its AO (#57): full-resolution GTAO at 2560×1440 takes seconds a frame on
-    // SwiftShader (its draws are tested by e2e/presets.spec.ts).
-    await page.goto('./?quality=ultra&ao=0');
+    // SwiftShader (its draws are tested by e2e/presets.spec.ts). Frozen at the paddies: a fresh
+    // ride starts at its first station (#92), whose frame at Ultra is the heaviest of all.
+    await page.goto('./?seed=7&freeze=500&quality=ultra&ao=0');
     const canvas = page.locator('#app canvas');
     await expect(canvas).toBeVisible();
 
