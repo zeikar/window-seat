@@ -322,6 +322,7 @@ src/
 ├── world/
 │   ├── generate.ts      # Chunk descriptions from (seed, index), no Three.js
 │   ├── biomes.ts
+│   ├── landuse.ts       # Land use before objects: lanes, farm tracks, ditches, parcels (no Three.js)
 │   └── stationNames.ts
 ├── render/
 │   ├── Engine.ts        # Renderer, resize, frame loop, dt, visibility, fps cap

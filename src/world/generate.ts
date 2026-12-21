@@ -31,6 +31,7 @@ import { crossingLayouts, type CrossingLayout } from './crossings';
 import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { generateLandUse, type LandDitch, type LandParcel, type LandRoad } from './landuse';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
@@ -194,6 +195,14 @@ export interface ChunkDescription {
     trees: Tree[];
     /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
     tunnelHills: TunnelHill[];
+    /**
+     * The land use (world/landuse.ts): every lane, farm track, irrigation ditch and parcel
+     * overlapping the chunk, each with its id and its whole extent along the line (chunk-local
+     * and unclipped: draw what lies in [0, length)). Not drawn yet.
+     */
+    roads: LandRoad[];
+    ditches: LandDitch[];
+    parcels: LandParcel[];
   };
   far: {
     ridges: RidgeLayer[];
@@ -466,6 +475,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const end = chunkStart(index + 1);
   const length = end - start;
   const village = generateVillage(s, start, end);
+  const land = generateLandUse(s, start, end);
   const lineFeatures = featuresIn(s, start, end);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
@@ -492,6 +502,9 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
       tunnelHills: generateTunnelHills(s, start, length),
+      roads: land.roads,
+      ditches: land.ditches,
+      parcels: land.parcels,
     },
     far: { ridges: generateRidges(s, start, length) },
   };

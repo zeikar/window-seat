@@ -1619,3 +1619,54 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minH
   broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.42 },
   bush: { minHeight: 2.2, maxHeight: 3.8, crown: 0.42 },
 };
+
+// Land use (world/landuse.ts)
+//
+// The middle band is laid out the way land is used before anything stands on it (PLAN §9, "The
+// place"). Along the line, cross tracks (farm tracks perpendicular to the line) cut the land
+// into blocks; a crossing's road, running on as a lane, is a block boundary too. Across the
+// line, each block is cut into three rows near the ground rows' edges, with a farm track
+// parallel to the line along a row edge where the block calls for one. An irrigation ditch runs
+// beside every farm track, on the side of the block or row it feeds, and parcels (paddy blocks,
+// dry fields, orchards, groves, hamlet land and forest) tile what is left. Nothing of it is drawn
+// yet: it is data for the layers that will draw and fill it.
+
+/** Nominal block length along the line, between cross tracks (m), and each inner boundary's jitter as a share of it. */
+export const LANDUSE_BLOCK_M = 110;
+export const LANDUSE_BLOCK_JITTER = 0.25;
+/**
+ * A line segment's first cross track moves to a crossing whose road centre lies within this of
+ * the segment's start (m), so no block between them is too short for a parcel.
+ */
+export const LANDUSE_SNAP_M = 40;
+/** A farm track: its width (m) and its surface's height above the ground (m). */
+export const LANDUSE_TRACK_WIDTH_M = 3;
+export const LANDUSE_TRACK_TOP_M = 0.15;
+/** An irrigation ditch (a concrete U-channel): its width, its depth below the ground and its rim's height above it (m). */
+export const LANDUSE_DITCH_WIDTH_M = 1.2;
+export const LANDUSE_DITCH_DEPTH_M = 0.6;
+export const LANDUSE_DITCH_RIM_M = 0.1;
+/**
+ * Where a block's rows meet across the line: each edge lies at the ground rows' edge
+ * (GROUND_ROW_EDGES[1] and [2]) plus up to LANDUSE_ROW_EDGE_JITTER_M, hashed per block. The
+ * first is never nearer than STATION_YARD_LATERAL_M, so a track there runs on behind a station.
+ */
+export const LANDUSE_ROW_EDGES: readonly number[] = [48, 90];
+export const LANDUSE_ROW_EDGE_JITTER_M = 6;
+/** Share of blocks with a farm track parallel to the line along each row edge (where a row beside it is farmland). */
+export const LANDUSE_PARALLEL_TRACK_SHARE = 0.55;
+/** A parcel is at least this long along the line and this deep across it (m). */
+export const LANDUSE_PARCEL_MIN_LENGTH_M = 20;
+export const LANDUSE_PARCEL_MIN_DEPTH_M = 12;
+/** A row of farmland is cut across the line into parcels about this deep (m). */
+export const LANDUSE_FARM_PARCEL_DEPTH_M = 25;
+/** Share of the parcels at the woods' edge (forest or mountain meeting open land) that are orchards; the rest are groves. */
+export const LANDUSE_ORCHARD_SHARE = 0.5;
+/** A farm track and its ditch cut shorter than this by an exclusion are left out (m). */
+export const LANDUSE_CORRIDOR_MIN_M = 10;
+/**
+ * A house fronts a road (world/landuse.ts, frontsRoad) when its front edge stands at most this
+ * far back from the road's edge (m) and is turned at most this far from parallel to it (degrees).
+ */
+export const LANDUSE_FRONT_SETBACK_M = 6;
+export const LANDUSE_FRONT_TURN_DEG = 10;
