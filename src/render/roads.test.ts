@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, CROSSING_ROAD_LIFT_M, LANDUSE_DITCH_RIM_M, LANDUSE_DITCH_WALL_M, LANDUSE_DITCH_WATER_M, LANDUSE_TRACK_TOP_M, NEAR_GROUND_OUTER } from '../config';
+import {
+  CHUNK_LENGTH,
+  CROSSING_ROAD_LIFT_M,
+  FENCE_LATERAL,
+  LANDUSE_DITCH_RIM_M,
+  LANDUSE_DITCH_WALL_M,
+  LANDUSE_DITCH_WATER_M,
+  LANDUSE_TRACK_INNER_M,
+  LANDUSE_TRACK_TOP_M,
+  NEAR_GROUND_OUTER,
+  POLE_RADIUS,
+} from '../config';
 import { LAND } from '../palette';
 import { generateChunk, type ChunkDescription } from '../world/generate';
 import { LANE_INNER, type LandBox } from '../world/landuse';
@@ -99,6 +110,40 @@ function* runs(seeds: number, length: number): Generator<[ChunkDescription, Chun
 }
 
 describe('lanes, farm tracks and ditches', () => {
+  it('brings every cross track in over the near band’s grass from beyond the poles, above that grass, its ditch opening where the grass ends', () => {
+    let tracks = 0;
+    let ditches = 0;
+    for (const [a] of runs(30, 10)) {
+      const quads = landQuads(a);
+      // The near band's grass lies flat from the embankment's toe out, at or below the ground
+      // (its outer edge sinks under the fields): every cross track's start is beyond the toe,
+      // the fence and the poles.
+      for (const e of a.near.embankment) expect(e.centre + e.toeHalfWidth).toBeLessThan(LANDUSE_TRACK_INNER_M);
+      for (const p of a.near.poles) expect(p.lateral + POLE_RADIUS).toBeLessThan(LANDUSE_TRACK_INNER_M);
+      expect(FENCE_LATERAL).toBeLessThan(LANDUSE_TRACK_INNER_M);
+      for (const r of a.middle.roads) {
+        if (r.kind !== 'track' || r.axis !== 'across' || Math.min(r.x1, a.length) <= Math.max(r.x0, 0)) continue;
+        tracks++;
+        expect(r.lateral0).toBe(LANDUSE_TRACK_INNER_M);
+        // Its top stands clear above the grass all the way in, so neither fights the other's depth.
+        const top = tops(quads, GROUND_KIND.track, roadTop(r)).filter((q) => q.l0 === f32(r.lateral0) && q.x0 >= f32(Math.max(r.x0, 0)) - 1e-3);
+        expect(top.length).toBeGreaterThan(0);
+        expect(roadTop(r)).toBeGreaterThan(0.04);
+      }
+      // A cross track's ditch draws nothing nearer than the grass's outer edge: it runs in a
+      // culvert under it, and comes out at its edge through a grassy bank.
+      for (const d of a.middle.ditches) {
+        if (d.axis !== 'across' || Math.min(d.x1, a.length) <= Math.max(d.x0, 0)) continue;
+        ditches++;
+        const mine = quads.filter((q) => q.kind !== GROUND_KIND.track && q.kind !== GROUND_KIND.lane && q.x1 > Math.max(d.x0, 0) + 1e-3 && q.x0 < Math.min(d.x1, a.length) - 1e-3 && q.l1 > d.lateral0 + 1e-3 && q.l0 < d.lateral1 - 1e-3);
+        expect(mine.length).toBeGreaterThan(0);
+        expect(Math.min(...mine.map((q) => q.l0))).toBe(f32(Math.max(NEAR_GROUND_OUTER, d.lateral0)));
+      }
+    }
+    expect(tracks).toBeGreaterThan(50);
+    expect(ditches).toBeGreaterThan(50);
+  });
+
   it('draws every road, track and ditch of a chunk where it lies in [0, length), meeting the next chunk’s at the edge with no gap', () => {
     let roads = 0;
     let ditches = 0;
@@ -138,16 +183,18 @@ describe('lanes, farm tracks and ditches', () => {
         const x1 = Math.min(d.x1, a.length);
         if (x1 <= x0) continue;
         ditches++;
-        // Its rims (or lids) cover its whole width where it lies in the chunk, and its water runs
-        // between them; across the line, under lids over the near band's grass.
+        // Its rims cover its whole width where it lies in the chunk, and its water runs between
+        // them; across the line, from where it comes out of its culvert under the near band's
+        // grass (nothing of it drawn nearer), through a grassy bank across its whole width.
         // (Quads are float32: a neighbour's edge may round a hair past this ditch's.)
         const mine = (q: Quad): boolean => q.x1 > x0 + 1e-3 && q.x0 < x1 - 1e-3 && q.l1 > d.lateral0 + 1e-3 && q.l0 < d.lateral1 - 1e-3;
         const rims = tops(qa, GROUND_KIND.concrete, LANDUSE_DITCH_RIM_M).filter(mine);
         const water = tops(qa, GROUND_KIND.water, -LANDUSE_DITCH_WATER_M).filter(mine);
         const area = (qs: Quad[]): number => qs.reduce((s, q) => s + (Math.min(q.x1, x1) - Math.max(q.x0, x0)) * (q.l1 - q.l0), 0);
         const t = LANDUSE_DITCH_WALL_M;
-        const lid = d.axis === 'across' ? Math.max(0, Math.min(NEAR_GROUND_OUTER, d.lateral1) - d.lateral0) : 0;
-        const open = d.lateral1 - d.lateral0 - lid;
+        const opens = d.axis === 'across' ? Math.max(NEAR_GROUND_OUTER, d.lateral0) : d.lateral0;
+        const open = d.lateral1 - opens - t;
+        if (d.axis === 'across') expect(rims.concat(water).every((q) => q.l0 >= f32(opens) - 1e-3)).toBe(true);
         if (d.axis === 'along') {
           expect(area(rims), `seed ${a.seed} chunk ${a.index} ${JSON.stringify(d)}`).toBeCloseTo((x1 - x0) * 2 * t, 2);
           expect(area(water)).toBeCloseTo((x1 - x0) * (d.lateral1 - d.lateral0 - 2 * t), 2);
@@ -155,11 +202,13 @@ describe('lanes, farm tracks and ditches', () => {
           across++;
           const rimX = Math.max(0, Math.min(d.x0 + t, x1) - x0) + Math.max(0, x1 - Math.max(d.x1 - t, x0));
           const waterX = Math.max(0, Math.min(d.x1 - t, x1) - Math.max(d.x0 + t, x0));
-          expect(area(rims), `seed ${a.seed} chunk ${a.index} ${JSON.stringify(d)}`).toBeCloseTo((x1 - x0) * lid + rimX * open, 2);
+          expect(area(rims), `seed ${a.seed} chunk ${a.index} ${JSON.stringify(d)}`).toBeCloseTo(rimX * open, 2);
+          const bank = tops(qa, GROUND_KIND.field, LANDUSE_DITCH_RIM_M).filter(mine);
+          expect(area(bank)).toBeCloseTo((x1 - x0) * t, 2);
           expect(area(water)).toBeCloseTo(waterX * open, 2);
         }
         if (d.x1 > a.length) {
-          // Its rim, lid or water goes on from x = 0, as its part in this chunk reaches x = length.
+          // Its rim or water goes on from x = 0, as its part in this chunk reaches x = length.
           const edge = (qs: Quad[], x: number, at: 'x0' | 'x1'): Quad[] => qs.filter((q) => q[at] === x && q.l1 > d.lateral0 + 1e-3 && q.l0 < d.lateral1 - 1e-3);
           const here = [...edge(rims, a.length, 'x1'), ...edge(water, a.length, 'x1')];
           expect(here.length).toBeGreaterThan(0);

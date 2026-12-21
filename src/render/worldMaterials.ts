@@ -159,20 +159,27 @@ void main() {
       // A lane: the crossing road's asphalt, a little uneven.
       base = uAsphalt * (0.9 + 0.25 * grain);
     } else if (vKind < 3.5) {
-      // A farm track: dusty tan, paler along its crown, with two darker wheel ruts and a thin
-      // line of grass down the middle; its sides are the darker earth.
+      // A farm track: dusty earth, a shade lighter along its crown, two worn wheel ruts, a thin
+      // line of grass down the middle, and its edges worn into the verge's grass (ragged with
+      // the grass's grain), so it lies in the field rather than on it. Its low sides are that
+      // grass too: no light rim.
       float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-      vec3 body = mix(uTrack[1], uTrack[2], 0.6 * band(across, 0.18) + 0.3 * grain);
-      body = mix(body, uTrack[0], 0.55 * band(abs(across) - 0.27, 0.06));
-      body = mix(body, mix(uGrassMid, grass, 0.5) * uFieldLow, band(across, 0.04));
-      base = mix(uTrack[0], body, top);
+      vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.5);
+      vec3 body = uTrack[1] * (0.94 + 0.12 * grain);
+      body = mix(body, uTrack[2], 0.4 * band(across, 0.16));
+      body = mix(body, uTrack[0], 0.45 * band(abs(across) - 0.27, 0.05));
+      body = mix(body, verge, (0.6 + 0.4 * grain) * band(across, 0.035));
+      float worn = smoothstep(0.36, 0.5, abs(across) + 0.06 * (grain - 0.5));
+      body = mix(body, verge, 0.85 * worn);
+      base = mix(verge * 0.85, body, top);
     } else if (vKind < 4.5) {
       // A ditch's concrete: its rims in the light, its walls darker.
       base = mix(uDitch[0], uDitch[1], vShade) * (0.92 + 0.16 * grain);
     } else {
       base = vec3(0.0);
     }
-    color = vKind > 4.5 ? waterColor(uDitchWater, light * 0.8, lift) : base * light + lift;
+    // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
+    color = vKind > 4.5 ? waterColor(uDitchWater, light * 0.8, lift) * 0.7 : base * light + lift;
     // An ink line along a road's edges, about a pixel wide whatever the distance, in its own
     // darkened colour, as the outlines of the things that stand beside it.
     if (vKind < 3.5 && top > 0.5) {

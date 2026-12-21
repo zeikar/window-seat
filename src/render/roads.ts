@@ -21,11 +21,13 @@ import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, t
  * - A lane (a crossing's road running on from the foot of its ramp, where the crossing layer's
  *   road ends: render/crossings.ts) is the crossing road's asphalt, CROSSING_ROAD_LIFT_M up.
  * - A farm track is packed earth and gravel, LANDUSE_TRACK_TOP_M up, with its sides down to the
- *   ground; the shader draws its wheel ruts and the grass along its crown.
+ *   ground; the shader draws its wheel ruts, the grass along its crown and its edges worn into
+ *   the verge. A cross track comes in over the near band's grass from beyond the line's poles.
  * - A ditch is a concrete U-channel: rims LANDUSE_DITCH_RIM_M up and LANDUSE_DITCH_WALL_M thick,
  *   inner walls down to its water LANDUSE_DITCH_WATER_M below the ground (the paddies' water
- *   look), and an end wall where it stops. Over the near band's grass, nearer than
- *   NEAR_GROUND_OUTER, it runs under concrete lids.
+ *   look), and an end wall where it stops. A cross track's ditch opens where the near band's
+ *   grass ends (NEAR_GROUND_OUTER): nearer, it runs in a culvert under the grass, so nothing of
+ *   it is drawn there.
  *
  * Every item is drawn where it lies in [0, length) (its whole extent is in the chunk, unclipped):
  * its tops are clipped to the chunk, and a face across the line at `x` (an end, a wall) is drawn
@@ -204,9 +206,10 @@ export const DITCH_WALL_SHADE = 0;
 
 /**
  * A ditch: a concrete U-channel with its water. Along the line: its near rim's outer face, both
- * rims, the water, the far inner wall and the end walls. Across the line: both rims with their
- * outer faces and inner walls, the water, its near end's outer face and its far end's inner wall,
- * and concrete lids over it where it runs over the near band's grass.
+ * rims, the water, the far inner wall and the end walls. Across the line, from where it comes
+ * out of its culvert under the near band's grass: the grassy bank over the culvert's mouth (its
+ * top and its face), both rims with their outer faces and inner walls, the water and its far
+ * end's inner wall.
  */
 function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
   const x0 = Math.max(d.x0, 0);
@@ -225,8 +228,8 @@ function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
   const wallX = (x: number, facing: '+x' | '-x', b0: number, b1: number, y0: number, shade: number): void => {
     if (owns(length, x) && b1 > b0) w.quad(facing, x, x, b0, b1, y0, rim, concrete, shade, 0, 0, 0, 0, 0, 0);
   };
-  const wallL = (l: number, y0: number, shade: number): void => {
-    w.quad('-lateral', x0, x1, l, l, y0, rim, concrete, shade, 0, 0, 0, 0, 0, 0);
+  const wallL = (l: number, y0: number, shade: number, kind: GroundKind = concrete): void => {
+    w.quad('-lateral', x0, x1, l, l, y0, rim, kind, shade, 0, 0, 0, 0, 0, 0);
   };
   if (d.axis === 'along') {
     wallL(d.lateral0, skirt, DITCH_WALL_SHADE);
@@ -241,18 +244,20 @@ function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
     wallX(d.x1, '-x', d.lateral0 + t, d.lateral1 - t, water, DITCH_WALL_SHADE);
     return;
   }
-  // Across the line: lidded over the near band's grass, then open.
-  const open = Math.min(Math.max(NEAR_GROUND_OUTER, d.lateral0), d.lateral1);
-  top(d.x0, d.x1, d.lateral0, open, rim, concrete, DITCH_RIM_SHADE);
-  wallL(d.lateral0, skirt, DITCH_WALL_SHADE);
-  if (open >= d.lateral1) return;
-  top(d.x0, d.x0 + t, open, d.lateral1, rim, concrete, DITCH_RIM_SHADE);
-  top(d.x1 - t, d.x1, open, d.lateral1, rim, concrete, DITCH_RIM_SHADE);
-  top(d.x0 + t, d.x1 - t, open, d.lateral1, water, GROUND_KIND.water, 0.5);
-  wallX(d.x0, '-x', d.lateral0, d.lateral1, skirt, DITCH_WALL_SHADE);
-  wallX(d.x0 + t, '+x', open, d.lateral1, water, DITCH_WALL_SHADE);
-  wallX(d.x1 - t, '-x', open, d.lateral1, water, DITCH_WALL_SHADE);
-  wallX(d.x1, '+x', d.lateral0, d.lateral1, skirt, DITCH_WALL_SHADE);
+  // Across the line: out of its culvert under the near band's grass, through a grassy bank (the
+  // field's grass, which the ground draws on any surface of its kind), then open.
+  const open = Math.max(NEAR_GROUND_OUTER, d.lateral0);
+  if (open + 2 * t >= d.lateral1) return;
+  const inner = open + t;
+  top(d.x0, d.x1, open, inner, rim, GROUND_KIND.field, DITCH_RIM_SHADE);
+  wallL(open, skirt, DITCH_WALL_SHADE, GROUND_KIND.field);
+  top(d.x0, d.x0 + t, inner, d.lateral1, rim, concrete, DITCH_RIM_SHADE);
+  top(d.x1 - t, d.x1, inner, d.lateral1, rim, concrete, DITCH_RIM_SHADE);
+  top(d.x0 + t, d.x1 - t, inner, d.lateral1, water, GROUND_KIND.water, 0.5);
+  wallX(d.x0, '-x', open, d.lateral1, skirt, DITCH_WALL_SHADE);
+  wallX(d.x0 + t, '+x', inner, d.lateral1, water, DITCH_WALL_SHADE);
+  wallX(d.x1 - t, '-x', inner, d.lateral1, water, DITCH_WALL_SHADE);
+  wallX(d.x1, '+x', open, d.lateral1, skirt, DITCH_WALL_SHADE);
   // The far end's inner wall, turned to the line, between the inner walls.
   const e0 = Math.max(d.x0 + t, x0);
   const e1 = Math.min(d.x1 - t, x1);

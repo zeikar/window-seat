@@ -1638,8 +1638,8 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minH
 // line, each block is cut into three rows near the ground rows' edges, with a farm track
 // parallel to the line along a row edge where the block calls for one. An irrigation ditch runs
 // beside every farm track, on the side of the block or row it feeds, and parcels (paddy blocks,
-// dry fields, orchards, groves, hamlet land and forest) tile what is left. Nothing of it is drawn
-// yet: it is data for the layers that will draw and fill it.
+// dry fields, orchards, groves, hamlet land and forest) tile what is left. The middle band's
+// ground draws the lanes, tracks and ditches (render/roads.ts); the parcels are not drawn yet.
 
 /** Nominal block length along the line, between cross tracks (m), and each inner boundary's jitter as a share of it. */
 export const LANDUSE_BLOCK_M = 110;
@@ -1649,17 +1649,27 @@ export const LANDUSE_BLOCK_JITTER = 0.25;
  * the segment's start (m), so no block between them is too short for a parcel.
  */
 export const LANDUSE_SNAP_M = 40;
-/** A farm track: its width (m) and its surface's height above the ground (m). */
+/**
+ * A farm track: its width (m) and its surface's height above the ground (m): a low bed of packed
+ * earth, its sides little more than a step out of the grass.
+ */
 export const LANDUSE_TRACK_WIDTH_M = 3;
-export const LANDUSE_TRACK_TOP_M = 0.15;
+export const LANDUSE_TRACK_TOP_M = 0.06;
+/**
+ * Where a cross track starts across the line (m): it runs in over the near band's grass to just
+ * beyond the line's poles (POLE_LATERAL), the foot of the railway's land, below the window's
+ * sill, so it never starts in a field. It passes a station's yard (STATION_YARD_LATERAL_M: open
+ * ground behind the platform), leading to the station.
+ */
+export const LANDUSE_TRACK_INNER_M = POLE_LATERAL + 1;
 /** An irrigation ditch (a concrete U-channel): its width, its depth below the ground and its rim's height above it (m). */
 export const LANDUSE_DITCH_WIDTH_M = 1.2;
 export const LANDUSE_DITCH_DEPTH_M = 0.6;
 export const LANDUSE_DITCH_RIM_M = 0.1;
 /**
  * How a ditch is drawn (render/roads.ts): its concrete walls' thickness, and how far below the
- * ground its water stands (m). Where it runs over the near band's grass (nearer than
- * NEAR_GROUND_OUTER) it is covered by concrete lids, flush with its rims.
+ * ground its water stands (m). A cross track's ditch starts where the near band's grass ends
+ * (NEAR_GROUND_OUTER): nearer, it runs on in a culvert under the grass.
  */
 export const LANDUSE_DITCH_WALL_M = 0.12;
 export const LANDUSE_DITCH_WATER_M = 0.35;

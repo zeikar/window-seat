@@ -8,6 +8,7 @@ import {
   LANDUSE_PARCEL_MIN_LENGTH_M,
   LANDUSE_ROW_EDGE_JITTER_M,
   LANDUSE_ROW_EDGES,
+  LANDUSE_TRACK_INNER_M,
   LANDUSE_TRACK_WIDTH_M,
   MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
@@ -258,7 +259,7 @@ describe('land use', () => {
     expect(covered).toBeGreaterThanOrEqual(required);
   });
 
-  it('keeps everything but the lanes out of the exclusions village content keeps out of', () => {
+  it('keeps everything but the lanes out of the exclusions village content keeps out of (the cross tracks and their ditches pass a station\u2019s yard)', () => {
     let checked = 0;
     const problems: string[] = [];
     for (const seed of SWEEP_SEEDS) {
@@ -269,8 +270,12 @@ describe('land use', () => {
           const where = `${i.kind} ${i.id} at ${i.x0}–${i.x1}, ${i.lateral0}–${i.lateral1}, seed ${seed}`;
           if (!(i.x1 > i.x0 && i.lateral1 > i.lateral0)) problems.push(`${where}: empty`);
           if (i.kind === 'lane') continue;
-          if (i.lateral0 < MIDDLE_BAND_MIN - EPS || i.lateral1 > MIDDLE_BAND_MAX + EPS) problems.push(`${where}: outside the band`);
-          if (!clearOfFeatures(features, i.x0, i.x1, i.lateral0, i.lateral1)) problems.push(`${where}: in a feature's exclusion`);
+          // A cross track comes in from the railway's land, and with its ditches passes a station's yard.
+          const across = 'axis' in i && i.axis === 'across';
+          const inner = i.kind === 'track' && across ? LANDUSE_TRACK_INNER_M : MIDDLE_BAND_MIN;
+          if (i.lateral0 < inner - EPS || i.lateral1 > MIDDLE_BAND_MAX + EPS) problems.push(`${where}: outside the band`);
+          const keepOut = across ? features.filter((f) => f.kind !== 'station') : features;
+          if (!clearOfFeatures(keepOut, i.x0, i.x1, i.lateral0, i.lateral1)) problems.push(`${where}: in a feature's exclusion`);
           if (i.lateral1 > landReachOver(seed, i.x0, i.x1)) problems.push(`${where}: beyond the coast's land reach`);
           checked++;
         }
@@ -337,6 +342,48 @@ describe('land use', () => {
     expect(along).toBeGreaterThan(300);
   });
 
+  it('ends every farm track at another road, the railway\u2019s land, the band\u2019s outer edge or where the land ends: never in a field', () => {
+    const ends = { joined: 0, railway: 0, outer: 0, landEnds: 0 };
+    const problems: string[] = [];
+    for (const seed of SWEEP_SEEDS) {
+      const reach = reachBelow(seed);
+      for (const [from, to] of spansOf(seed)) {
+        const land = landUseIn(seed, from - 300, to + 300);
+        const features = featuresIn(seed, from - 700, to + 700);
+        const { at } = indexed(items(land));
+        /** What lies just beyond an end, at (x, lateral): another road, no land the layout must cover, or a dead end. */
+        const beyond = (t: LandRoad, end: string, x: number, lateral: number): void => {
+          const here = at(x, lateral);
+          if (here.some((i) => i.kind === 'lane' || i.kind === 'track')) ends.joined++;
+          else if (here.length === 0 && !mustBeLand(features, reach, x, lateral)) ends.landEnds++;
+          else problems.push(`${t.axis} track ${t.id}'s ${end} end, seed ${seed}: ${here.map((i) => i.kind).join(', ') || 'a gap'} beyond it at ${x}, ${lateral}`);
+        };
+        for (const t of land.roads) {
+          if (t.kind !== 'track' || t.x0 < from || t.x1 > to) continue;
+          const midX = (t.x0 + t.x1) / 2;
+          const midL = (t.lateral0 + t.lateral1) / 2;
+          if (t.axis === 'across') {
+            // Its near end comes in over the near band's grass from the railway's land, beyond the poles.
+            if (Math.abs(t.lateral0 - LANDUSE_TRACK_INNER_M) < EPS) ends.railway++;
+            else problems.push(`across track ${t.id}, seed ${seed}: starts at ${t.lateral0}`);
+            if (t.lateral1 >= MIDDLE_BAND_MAX - EPS) ends.outer++;
+            else beyond(t, 'far', midX, t.lateral1 + 0.5);
+          } else {
+            beyond(t, '-x', t.x0 - 0.5, midL);
+            beyond(t, '+x', t.x1 + 0.5, midL);
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    // Most ends join a road or reach the band's edges; some meet an exclusion or the shore.
+    expect(ends.railway).toBeGreaterThan(500);
+    expect(ends.joined).toBeGreaterThan(500);
+    expect(ends.outer).toBeGreaterThan(300);
+    expect(ends.landEnds).toBeGreaterThan(0);
+    expect(ends.landEnds).toBeLessThan(ends.joined / 4);
+  });
+
   it('puts a ditch beside every farm track, and borders every paddy block with a road or track and a ditch', () => {
     let tracks = 0;
     let paddies = 0;
@@ -361,7 +408,7 @@ describe('land use', () => {
           }
           // A cross track's ditch runs its whole length but where a parallel track runs over it.
           const sides = [...new Set(mine.map((d) => (d.x0 >= t.x1 - EPS ? 1 : -1)))];
-          for (let l = t.lateral0 + 0.25; l < t.lateral1; l += 0.5) {
+          for (let l = Math.max(t.lateral0, MIDDLE_BAND_MIN) + 0.25; l < t.lateral1; l += 0.5) {
             for (const side of sides) {
               const x = side > 0 ? t.x1 + LANDUSE_DITCH_WIDTH_M / 2 : t.x0 - LANDUSE_DITCH_WIDTH_M / 2;
               const here = at(x, l)[0];
