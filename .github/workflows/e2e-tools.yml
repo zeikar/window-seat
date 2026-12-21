@@ -6,8 +6,7 @@ name: E2E tools
 #   screenshot-baselines artifact, for a pull request to commit (docs/VERIFICATION.md,
 #   "Screenshot baselines");
 # - `timing`: measure frame times at Low over the reference views and write p10/p50/p90 to the
-#   job summary (e2e/frame-times.trend.ts), and the startup bake's times against their budgets
-#   (e2e/bake-times.trend.ts). Never gating: shared runners are too noisy.
+#   job summary (e2e/frame-times.trend.ts). Never gating: shared runners are too noisy.
 #
 # Dispatch it on a branch: `gh workflow run e2e-tools.yml --ref <branch> -f baselines=true`.
 # Or over REST: `gh api -X POST repos/{owner}/{repo}/actions/workflows/e2e-tools.yml/dispatches
@@ -22,7 +21,7 @@ on:
         type: boolean
         default: false
       timing:
-        description: Measure frame times at Low over the reference views (p10/p50/p90) and the startup bake's times, and write them to the job summary
+        description: Measure frame times at Low over the reference views and write p10/p50/p90 to the job summary
         type: boolean
         default: false
 
@@ -58,7 +57,7 @@ jobs:
           path: e2e/__screenshots__/
           retention-days: 14
 
-  # The frame-time trend at Low and the startup bake's times, written to the job summary.
+  # The frame-time trend at Low, written to the job summary.
   timing:
     if: ${{ inputs.timing }}
     continue-on-error: true
