@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
 // the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
@@ -85,6 +85,8 @@ test('loading without a seed writes ?seed= into the URL, and reloading it render
 
 test('the same seed and freeze distance render the same frame; another seed differs', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
+  // Three loads, compared as block averages: draw small, so they stay cheap on SwiftShader (#78).
+  await page.setViewportSize(SMALL_VIEWPORT);
   const shoot = async (query: string, name: string): Promise<number[]> => {
     await page.goto(`./${query}`);
     await ready(page);
@@ -201,7 +203,7 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
 }) => {
   const errors = collectErrors(page);
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
-  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.setViewportSize(COUNTS_VIEWPORT);
   // Seed 4914 passes a station, a crossing, a tunnel and a bridge, and village, forest, river
   // and coast stretches, in each of the three 6 km legs below: while the pools warm, and twice
   // more once they are warm.

@@ -114,6 +114,13 @@ The guard reads the table below, so keep to this format:
     runner's reference (`CI_TREND_REFERENCE` in e2e/budgets.ts, which the within/over verdict
     holds to 125%) and to the pre-epic p90 (PLAN §6's Low budget, measured on another machine).
     It never gates: shared runners are too noisy.
+  - **Startup bake times.** The same `timing` job loads the page several times and writes the
+    median, fastest and slowest of Low's startup painting, of the normal and ORM maps baked at the
+    first switch to Medium, and of the two together to the job summary, each against its budget
+    (`STARTUP_BAKE_BUDGET_MS` and `MAP_BAKE_BUDGET_MS` in e2e/budgets.ts, PLAN §6's 500 ms
+    startup bake), with a within/over verdict on the median (e2e/bake-times.trend.ts). It never
+    gates either. In CI, e2e/look.spec.ts reports one load's times and holds the maps only to 3×
+    their budget (`BAKE_WALL_CLOCK_SLACK`): a loaded runner stretches that one sample to 2× (#89).
 - **Screenshot baselines.** SwiftShader's output can differ between CPUs, so the baselines are
   made on CI's runner image only, never on a workstation (a local run writes a missing baseline
   for itself; don't commit it). CI's e2e run never writes one: a missing or changed baseline

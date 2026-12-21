@@ -584,12 +584,24 @@ export const SURFACE_PROGRAMS: {
 /**
  * The startup bake's budget (PLAN §6, "Baked once": 500 ms of CPU or less on the CI runner), and
  * the share of it #51's normal and ORM maps may add (200 ms), baked when a preset first draws
- * them (never on Low). e2e/look.spec.ts reads the bake's times from the page (the debug
- * handle's `bakeTimes`) and reports them; it holds the total to its budget, and the maps, wall
- * clock on a shared runner, to 1.5× theirs, annotating any time over it.
+ * them (never on Low). The times are wall clock, read from the page (the debug handle's
+ * `bakeTimes`). The timing job's bake trend (e2e/bake-times.trend.ts) measures the median of
+ * several loads against both budgets (the maps' own, and the painting and the maps together
+ * against the startup's) and gives a within/over verdict for each, never gating, as the
+ * frame-time trend. e2e/look.spec.ts reports one load's times, annotates the maps' over their
+ * budget, holds Low's painting to the startup's, and holds the maps only to
+ * {@link BAKE_WALL_CLOCK_SLACK} times theirs.
  */
 export const STARTUP_BAKE_BUDGET_MS = 500;
 export const MAP_BAKE_BUDGET_MS = 200;
+
+/**
+ * How far over its budget one load's map bake may run in the suite before it fails. One
+ * wall-clock sample on a shared runner is not a budget check: a loaded CI runner baked the maps
+ * in 300–415 ms (#89), up to about 2× MAP_BAKE_BUDGET_MS, where a typical CI run takes 215–240 ms.
+ * 3× still catches a bake gone badly wrong (several times the work it does now).
+ */
+export const BAKE_WALL_CLOCK_SLACK = 3;
 
 /** The counts over their budget, one line each (empty when every count is within it). */
 export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): string[] {
