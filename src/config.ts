@@ -1214,6 +1214,11 @@ export const RICE_OPACITY = 0.6;
  *   chunks need up to about 80 (90% of them 58 or fewer, over 3 seeds × 60 chunks), and those
  *   the table leaves out are its farthest, in the range's fade. 64 regions and the exclusions
  *   stay within WebGL 2's least vertex uniforms (256 vectors) with the rest of the shader's.
+ *   Ultra fills `maxClumps` in most chunks (the table skips a region past the room and takes
+ *   the smaller ones after it), and the land use's smaller pieces pack it closer still, so
+ *   the cap is what holds Ultra's grass (#96; 40 000 before): 39 445 is the least whose three
+ *   slots (GRASS_SLOTS_IN_VIEW, 12 triangles a clump: 1 420 020) still reach its allowance
+ *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M), which src/budgets.test.ts asks of the cap.
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
@@ -1228,7 +1233,7 @@ export const GRASS = {
   jitter: 0.85,
   maxEntries: 64,
   maxExclusions: 32,
-  maxClumps: 40_000,
+  maxClumps: 39_445,
   roadMarginM: 1,
 } as const;
 /**

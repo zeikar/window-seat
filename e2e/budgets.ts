@@ -296,7 +296,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   (51), so they go 2.04× → 2.08× (52), and High's and Ultra's 53 → 54, over their 2.12× (53),
  *   so they go 2.12× → 2.16× (54), each at its floor;
  * - triangles by far the most, so they are budgeted apart: the clumps are 12 triangles each, up
- *   to 40 000 to a slot, and a slot's whole draw counts wherever any of it is in view (the
+ *   to `GRASS.maxClumps` (39 445; 40 000 until #96) to a slot, and a slot's whole draw counts wherever any of it is in view (the
  *   interior close-up counts the slot in the strip of window above the bench). The checks take
  *   the grass's own triangles (the debug handle's `renderInfo.grassTriangles`) out of the
  *   frame's before its factor applies, so the triangle factors stay the look's and catch any
