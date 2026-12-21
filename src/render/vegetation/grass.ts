@@ -42,13 +42,12 @@ import { Wind } from './wind';
 // rice (tufts on the ground's own rows along the line, RICE_ROW_M apart, standing in a paddy
 // block's water: the train runs parallel to the rows, so they never strobe), a levee's grass
 // (a row along the top of each of the four levees round a paddy block, lifted onto it:
-// render/parcels.ts) or a hamlet's yard (grass, sparser, clear of every house's box: its gravel
-// yard). A paddy's water (the parcel within its levees, all four sides) holds only rice; a
-// crossing road, a bridge's river valley, a tunnel's hill, the forest, the groves and the verge
-// the land use leaves beside the line's features (which reaches under the coast's sand) hold
-// none, and no clump is nearer than MIDDLE_BAND_MIN, so none is on a platform or in the near
-// band. The land use's lanes, farm tracks and ditches hold none either: they lie between the
-// parcels.
+// render/parcels.ts) or a yard's (grass, sparser: a hamlet's, clear of every house's box and its
+// gravel yard, and the verge the land use leaves beside the line's features). A paddy's water (the parcel within its levees, all four sides) holds only rice; a
+// crossing road, a bridge's river valley, a tunnel's hill, the forest, the groves and the shore
+// (the ground beyond the coast's land reach, under its sand) hold none, and no clump is nearer
+// than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's lanes,
+// farm tracks and ditches hold none either: they lie between the parcels.
 //
 // Density thins smoothly with lateral distance (GRASS: fewer, larger clumps further out, and
 // none past the range, fading over its last share): a clump is kept when its hash is under the
@@ -148,13 +147,16 @@ function coverKind(cover: GroundCover): 'paddy' | KindCode | null {
     case 'field':
     case 'orchard':
       return GRASS_KIND.grass;
+    // The verge beside the line's features (a station's yard) is rough, sparse grass, as a
+    // hamlet's yard is.
+    case 'verge':
     case 'hamlet':
       return GRASS_KIND.village;
-    // The forest's and the groves' floor is under their trees; the verge runs under the coast's
-    // sand and sea, and into a station's yard.
+    // The forest's and the groves' floor is under their trees; the shore under the coast's
+    // sea wall, sand and sea.
     case 'forest':
     case 'grove':
-    case 'verge':
+    case 'shore':
       return null;
   }
 }

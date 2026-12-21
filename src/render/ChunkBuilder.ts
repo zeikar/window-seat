@@ -170,10 +170,10 @@ export const MAX_FENCE_POSTS = Math.ceil(CHUNK_LENGTH / FENCE_POST_SPACING) + 1;
 export const MAX_FENCE_RAILS = MAX_FENCE_POSTS * FENCE_RAIL_HEIGHTS.length;
 /**
  * Most ground strips in one chunk: a strip per parcel (the land use's pool,
- * MAX_LAND_PARCELS_PER_CHUNK, holds them all) and the verge pieces between them beside the line's
- * features. The most measured is 25 (12 of them verge) over 300 seeds × 300 chunks, so the pool is sized from that
- * with headroom (render/World.test.ts checks a sample of chunks stays within 80% of it). A chunk
- * beyond it would drop its extra strips, not fail.
+ * MAX_LAND_PARCELS_PER_CHUNK, holds them all) and the verge and shore pieces between them beside
+ * the line's features. The most measured is 32 (19 of them verge and shore) over 300 seeds × 300
+ * chunks, so the pool is sized from that with headroom (render/World.test.ts checks a sample of
+ * chunks stays within 80% of it). A chunk beyond it would drop its extra strips, not fail.
  */
 export const MAX_GROUND_STRIPS = 48;
 /** Embankment samples per chunk, both ends included. */

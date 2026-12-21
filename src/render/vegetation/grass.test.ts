@@ -100,7 +100,7 @@ describe('the grass table and placement', () => {
     }
   });
 
-  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, the verge, a forest or a grove, and rice only inside a paddy’s levees', () => {
+  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, a forest, a grove or the shore, and rice only inside a paddy’s levees', () => {
     const problems: string[] = [];
     let checked = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
@@ -128,15 +128,15 @@ describe('the grass table and placement', () => {
           if (c.kind === GRASS_KIND.village && houses.some((h) => c.x > h.x0 && c.x < h.x1 && c.lateral > h.lateral0 && c.lateral < h.lateral1)) {
             fail(c, 'in a house’s box');
           }
-          // The parcel under it: grass on a field or an orchard, a hamlet's yard grass, a
-          // paddy's rice on one of its rows inside its levees, and grass on its levees; never on
-          // the verge, a forest or a grove (their floor is under the trees).
+          // The parcel under it: grass on a field or an orchard, the sparser yard grass on a
+          // hamlet or the verge, a paddy's rice on one of its rows inside its levees, and grass on its levees;
+          // never on a forest or a grove (their floor is under the trees) or the shore.
           const strip = strips.find((s) => c.x >= s.x0 && c.x <= s.x1 && c.lateral >= s.lateral0 && c.lateral <= s.lateral1);
           if (!strip) {
             fail(c, 'off the parcels');
             continue;
           }
-          if (strip.cover === 'verge' || strip.cover === 'forest' || strip.cover === 'grove') fail(c, `on ${strip.cover}`);
+          if (strip.cover === 'shore' || strip.cover === 'forest' || strip.cover === 'grove') fail(c, `on ${strip.cover}`);
           // Inside the paddy's levees on all four sides, at the parcel's own ends.
           const wx = Math.min(LEVEE_WIDTH_M, (strip.parcelX1 - strip.parcelX0) / 2);
           const wl = Math.min(LEVEE_WIDTH_M, (strip.lateral1 - strip.lateral0) / 2);
@@ -153,7 +153,7 @@ describe('the grass table and placement', () => {
           } else if (strip.cover === 'paddy') {
             if (inWater) fail(c, 'grass in paddy water');
             if (c.kind !== GRASS_KIND.levee) fail(c, 'not levee grass on a levee');
-          } else if (c.kind !== (strip.cover === 'hamlet' ? GRASS_KIND.village : GRASS_KIND.grass)) {
+          } else if (c.kind !== (strip.cover === 'hamlet' || strip.cover === 'verge' ? GRASS_KIND.village : GRASS_KIND.grass)) {
             fail(c, `the wrong kind on ${strip.cover}`);
           }
         }

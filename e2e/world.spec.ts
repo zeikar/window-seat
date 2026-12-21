@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TREE_KINDS } from '../src/world/forests';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
 import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
@@ -259,8 +260,10 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
   expect(latest).toEqual(warmed);
   expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
+  // Each slot's own geometries, and the shared ones a start may not have drawn yet: the tree
+  // kinds' four (#97), drawn once a wood, an orchard or a grove of each is in view.
   const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
-  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);
+  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots + TREE_KINDS.length);
   expect(errors).toEqual([]);
 });
 

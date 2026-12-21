@@ -151,8 +151,9 @@ void main() {
     // Dry fields: flat patches of colour with the grass strokes softened into them.
     color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
   } else if (vKind > 5.5) {
-    // Plain grass (6): the verge the land use leaves beside the line's features and an
-    // orchard's floor, the farm tracks' verge a shade apart per parcel. A paddy's raised levee
+    // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
+    // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
+    // verge a shade apart per parcel. A paddy's raised levee
     // (7): the painted levee's grass, lit by its own faces, so the face it turns to the line
     // falls in the shadow band and draws the ridge (render/parcels.ts).
     vec3 tint = vKind < 6.5 ? mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.3 + 0.4 * vShade) : grass * uPaddyBank;

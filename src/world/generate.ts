@@ -25,7 +25,7 @@ import {
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
-import { generateShore, ridgeScale, type ShoreSample } from './coast';
+import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
@@ -118,17 +118,18 @@ export interface EmbankmentSample {
 }
 
 /**
- * What covers a ground strip: its parcel's kind (world/landuse.ts), or `verge` for open ground
- * the land use leaves out beside a line feature (a station's yard, a bridge's or a tunnel's
- * clearance, the land behind the coast's sea wall).
+ * What covers a ground strip: its parcel's kind (world/landuse.ts), `verge` for open grass the
+ * land use leaves out beside a line feature (a station's yard, a crossing's, a bridge's or a
+ * tunnel's clearance), or `shore` for what it leaves out beyond the coast's land reach (the
+ * ground under the sea wall, the sand and the sea: world/coast.ts, landReach).
  */
-export type GroundCover = ParcelKind | 'verge';
+export type GroundCover = ParcelKind | 'verge' | 'shore';
 
 /**
  * The middle band's ground in a chunk: one strip for each parcel of the land use
- * (world/landuse.ts) that lies in the chunk, clipped to it, and `verge` strips for the open
- * ground the layout leaves out between them (none lies under a road, farm track, ditch, parcel
- * or river valley). The parcels lie between the roads, tracks and ditches and keep clear of the
+ * (world/landuse.ts) that lies in the chunk, clipped to it, and `verge` and `shore` strips for
+ * the open ground the layout leaves out between them (none lies under a road, farm track,
+ * ditch, parcel or river valley). The parcels lie between the roads, tracks and ditches and keep clear of the
  * river valleys, so nothing is cut out of them.
  */
 export interface GroundStrip {
@@ -424,21 +425,23 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
   }
   // The open ground the layout leaves out beside the line's features (world/landuse.ts,
   // exclusions): everything of the band the parcels, roads, tracks and ditches leave, but the
-  // river valleys, which drop below the ground (world/river.ts).
+  // river valleys, which drop below the ground (world/river.ts). A piece is verge out to the
+  // coast's land reach along it, and shore beyond.
   const valleys = features.filter((f) => f.kind === 'bridge');
   const cuts: LandBox[] = [...land.roads, ...land.ditches, ...land.parcels];
+  const open = (piece: LandBox, cover: 'verge' | 'shore'): void => {
+    strips.push({ parcel: null, row: parcelRow(piece), parcelX0: piece.x0, parcelX1: piece.x1, cover, shade: 0.5, ...piece });
+  };
   for (const [a, b] of landSpans(valleys, start, end)) {
     for (const piece of cutByLand(cuts, a - start, b - start, MIDDLE_BAND_MIN, MIDDLE_BAND_MAX)) {
       if (piece.x1 - piece.x0 < VERGE_MIN_M || piece.lateral1 - piece.lateral0 < VERGE_MIN_M) continue;
-      strips.push({
-        parcel: null,
-        row: parcelRow(piece),
-        parcelX0: piece.x0,
-        parcelX1: piece.x1,
-        cover: 'verge',
-        shade: 0.5,
-        ...piece,
-      });
+      const reach = landReachOver(seed, start + piece.x0, start + piece.x1);
+      if (reach - piece.lateral0 < VERGE_MIN_M) open(piece, 'shore');
+      else if (piece.lateral1 - reach < VERGE_MIN_M) open(piece, 'verge');
+      else {
+        open({ ...piece, lateral1: reach }, 'verge');
+        open({ ...piece, lateral0: reach }, 'shore');
+      }
     }
   }
   return strips;

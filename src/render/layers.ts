@@ -90,4 +90,6 @@ export const GROUND_COVER_DRAW: GroundCoverDraw = {
   hamlet: 'none',
   forest: 'none',
   verge: 'grass',
+  // Under the coast's sea wall, sand and sea (render/coastLayer.ts), as the verge it meets.
+  shore: 'grass',
 };

@@ -18,7 +18,7 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { ridgeScale } from './coast';
+import { landReachOver, ridgeScale } from './coast';
 import {
   type ChunkDescription,
   chunkStart,
@@ -189,6 +189,7 @@ describe('ground strips', () => {
   it('lay one strip per parcel, clipped to the chunk, of its kind, with its whole extent along the line (200 seeds)', () => {
     let parcels = 0;
     const kinds = new Set<string>();
+    const open = new Set<string>();
     for (const seed of MANY_SEEDS) {
       for (const index of [-2, 3, 11, 24]) {
         const chunk = generateChunk(seed, index);
@@ -210,13 +211,18 @@ describe('ground strips', () => {
           expect(s.shade).toBeGreaterThanOrEqual(0);
           expect(s.shade).toBeLessThan(1);
         }
-        // Every other strip is the open verge between them, within the band.
+        // Every other strip is the open ground between them, within the band.
         for (const s of strips) {
           if (s.parcel !== null) {
             expect(chunk.middle.parcels.some((p) => p.id === s.parcel)).toBe(true);
             continue;
           }
-          expect(s.cover).toBe('verge');
+          // Verge on the land, shore beyond the coast's land reach.
+          const reach = landReachOver(seed, chunk.start + s.x0, chunk.start + s.x1);
+          expect(['verge', 'shore']).toContain(s.cover);
+          open.add(s.cover);
+          if (s.cover === 'verge') expect(s.lateral1).toBeLessThanOrEqual(reach);
+          else expect(s.lateral0).toBeGreaterThanOrEqual(reach);
           expect([s.parcelX0, s.parcelX1]).toEqual([s.x0, s.x1]);
           expect(s.lateral0).toBeGreaterThanOrEqual(MIDDLE_BAND_MIN);
           expect(s.lateral1).toBeLessThanOrEqual(MIDDLE_BAND_MAX);
@@ -228,6 +234,7 @@ describe('ground strips', () => {
     }
     expect(parcels).toBeGreaterThan(5000);
     expect([...kinds].sort()).toEqual([...PARCEL_KINDS].sort());
+    expect(open.has('verge') && open.has('shore')).toBe(true);
   });
 
   it('overlap no other strip, road, farm track, ditch or river valley, and keep the parcels out of the exclusions (200 seeds)', () => {
