@@ -17,7 +17,8 @@ import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './fields';
 import { featuresIn } from './line';
 import { TUNNEL_HILL_REACH } from './tunnel';
-import { biomePresent, clearOfFeatures, rowInner } from './villages';
+import { overlapsAny } from './landuse';
+import { biomePresent, clearOfFeatures, landRoadsAndDitches, rowInner } from './villages';
 
 /*
  * Forests: trees on the middle band's forest fields. Pure functions of (seed, world position),
@@ -30,7 +31,8 @@ import { biomePresent, clearOfFeatures, rowInner } from './villages';
  * (CEDAR_STAND_SHARE, mostly cedar) or a broadleaf wood (mostly broadleaf). A tree's crown
  * stays inside its field, so it never reaches over a neighbouring village lot, and every tree
  * keeps clear of the line's features as village content does (world/villages.ts,
- * clearOfFeatures: a crossing road through a forest runs through a clearing). So trees follow
+ * clearOfFeatures: a crossing road through a forest runs through a clearing), and no crown
+ * reaches over a road, farm track or ditch of the land use (world/landuse.ts). So trees follow
  * the forest weight field by field, and stand only where it is above 0.
  * Villages add a few garden trees of their own (world/villages.ts); a chunk's `middle.trees`
  * holds both.
@@ -84,7 +86,7 @@ export function treeCellsAcross(row: number): number {
 /**
  * Pool size: the most trees of one kind a slot draws per chunk. The hard bound (every cell of
  * every row a tree and a bush, plus every lot's garden trees: over 600 of a kind) is well above
- * what the shares produce (at most 360 of a kind, cedar, over 250 seeds × 600 chunks), so the
+ * what the shares produce (at most 335 of a kind, cedar, over 250 seeds × 600 chunks), so the
  * pool is sized from that with headroom; world/villages.test.ts checks a sample of chunks stays
  * within 80% of it. A chunk beyond it would drop its extra trees, not fail.
  */
@@ -98,6 +100,7 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
   const trees: Tree[] = [];
   const margin = FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
   const features = featuresIn(seed, start - margin, end + margin);
+  const roads = landRoadsAndDitches(seed, start - margin, end + margin);
   for (let row = 0; row < ROWS; row++) {
     const across = treeCellsAcross(row);
     if (across === 0) continue;
@@ -132,6 +135,7 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
             if (x - crown < b0 + TREE_MARGIN_M || x + crown > b1 - TREE_MARGIN_M) return;
             if (lateral - crown < lateral0 || lateral + crown > lateral1) return;
             if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
+            if (overlapsAny(roads, x - crown, x + crown, lateral - crown, lateral + crown)) return;
             if (!biomePresent(seed, 'forest', x)) return;
             // Never on the coast's beach or in its sea: inland of the sea wall.
             if (lateral + crown > landReachOver(seed, x - crown, x + crown)) return;

@@ -779,7 +779,7 @@ describe('sun shadows (#55)', () => {
     const look = createLook(GOLDEN_HOUR);
     const [surface, ground, waterside] = receivers(look).map((m) => normaliseGlsl(m.fragmentShader));
     expect(surface).toContain(normaliseGlsl('surfaceRamp(ndl * shadow, uRampSoftness)'));
-    expect(ground).toContain(normaliseGlsl('rampLevel(clamp(uSunDir.y, 0.0, 1.0) * sunShadow())'));
+    expect(ground).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunShadow())'));
     expect(waterside).toContain(normaliseGlsl('float sunLit = sunShadow();'));
     expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
     // A cast shadow on the water hides the sun's glint there too.

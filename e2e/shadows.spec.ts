@@ -59,8 +59,30 @@ function shadowOnGround(house: House & { at: number }, elevationDeg: number, up 
 /** Where ground points (metres along the line, lateral) fall in the frame, and whether the carriage hides them. */
 const screenPoints = (page: Page, ground: readonly Ground[]) =>
   page.evaluate((pts) => pts.map(([d, l]) => window.__windowSeat!.screenPoint(d!, 0, l!)), ground.map((g) => [g.at, g.lateral]));
-const pixelsAt = (page: Page, points: readonly Point[]): Promise<Pixel[]> =>
-  page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], points.map((p) => [p.x, p.y] as const));
+/**
+ * Pixels either side of a point that its read takes in: the mean of a square 2·BLOCK + 1 a
+ * side, about half a metre of ground at the village's shadows, well inside a house's shadow.
+ */
+const BLOCK = 4;
+/**
+ * Each point's colour: the mean over the pixels round it, so grass reads at its clumps' scale.
+ * One pixel of it is a single blade or the ground between, whichever the clumps' grid puts
+ * there, and a blade's shadow band is darker or lighter than the ground's by its own shading:
+ * a single pixel's darkening ran from 5 to 14 in luma where the mean's is 9 to 10 (#96's land
+ * use moved the grid under one house's shadow).
+ */
+async function pixelsAt(page: Page, points: readonly Point[]): Promise<Pixel[]> {
+  const offsets: number[] = Array.from({ length: 2 * BLOCK + 1 }, (_, i) => i - BLOCK);
+  const block = points.flatMap((p) =>
+    offsets.flatMap((dy) => offsets.map((dx) => [p.x + dx / SMALL_VIEWPORT.width, p.y + dy / SMALL_VIEWPORT.height] as const)),
+  );
+  const read = (await page.evaluate((pts) => window.__windowSeat!.readPixels(pts), block)) as Pixel[];
+  const n = offsets.length ** 2;
+  return points.map((_, i) => {
+    const px = read.slice(i * n, (i + 1) * n);
+    return [0, 1, 2, 3].map((c) => Math.round(px.reduce((sum, q) => sum + q[c]!, 0) / n)) as Pixel;
+  });
+}
 
 /** The ground in each house's shadow that the window shows: its place on the ground and in the frame. */
 async function shadedGround(page: Page, elevationDeg: number, up = 0.6): Promise<{ house: House & { at: number }; ground: Ground; point: Point }[]> {

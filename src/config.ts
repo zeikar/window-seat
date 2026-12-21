@@ -1209,7 +1209,16 @@ export const RICE_OPACITY = 0.6;
  * - `blades`: blades per clump (each 2 segments, 3 triangles), and `jitter` the share of a
  *   grid cell a clump may stray from its centre;
  * - `maxEntries`, `maxExclusions`, `maxClumps`: the per-slot table's room (cover regions; the
- *   village's house boxes, whose yards are gravel) and the most clumps one slot draws.
+ *   village's house boxes, whose yards are gravel) and the most clumps one slot draws. The land
+ *   use's tracks and ditches cut the fields into pieces (#96), each its own regions: High's
+ *   chunks need up to about 80 (90% of them 58 or fewer, over 3 seeds × 60 chunks), and those
+ *   the table leaves out are its farthest, in the range's fade. 64 regions and the exclusions
+ *   stay within WebGL 2's least vertex uniforms (256 vectors) with the rest of the shader's.
+ *   Ultra fills `maxClumps` in most chunks (the table skips a region past the room and takes
+ *   the smaller ones after it), and the land use's smaller pieces pack it closer still, so
+ *   the cap is what holds Ultra's grass (#96; 40 000 before): 39 445 is the least whose three
+ *   slots (GRASS_SLOTS_IN_VIEW, 12 triangles a clump: 1 420 020) still reach its allowance
+ *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M), which src/budgets.test.ts asks of the cap.
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
@@ -1222,9 +1231,9 @@ export const GRASS = {
   dense: 1.5,
   blades: 4,
   jitter: 0.85,
-  maxEntries: 48,
+  maxEntries: 64,
   maxExclusions: 32,
-  maxClumps: 40_000,
+  maxClumps: 39_445,
   roadMarginM: 1,
 } as const;
 /**
@@ -1450,9 +1459,10 @@ export const STATION_RAILING_SIZE_M = 0.06;
 // the fields. Its signal post (two red lamps under the black-and-yellow crossing sign) and its
 // barrier stand by the road where it leaves the railway's land at the fence line: the window
 // shows nothing of the ground nearer than about 14 m, and the barrier's arm, a metre up, only
-// clears the bench's backrest from about 11 m out. The post stands on the road's far side along
-// the line (+x, the left of road traffic coming towards the track), and the barrier's arm
-// reaches back across the road from beside it.
+// clears the bench's backrest from about 11 m out. The post stands beyond the road's −x edge
+// along the line: the world is drawn mirrored (TRAVEL_SCREEN_X), so that is the road's
+// screen-right edge, on the left of road traffic coming towards the track, as Japan drives. The
+// barrier's pivot stands beside the post, and its arm reaches across the road towards +x.
 //
 // The lights and the barrier are pure functions of the train's distance and the ride time
 // (crossingState). The seat may be anywhere in the two-car train, so the train is taken to
@@ -1473,7 +1483,7 @@ export const CROSSING_EDGE_LINE_INSET_M = 0.3;
  * out they would be under a pixel wide.
  */
 export const CROSSING_EDGE_LINE_OUTER_M = 50;
-/** The signal post: lateral, distance beyond the road's edge along the line, height and radius (m). */
+/** The signal post: lateral, distance beyond the road's −x edge along the line, height and radius (m). */
 export const CROSSING_POST_LATERAL = 12;
 export const CROSSING_POST_OFFSET_M = 0.8;
 export const CROSSING_POST_HEIGHT = 3.5;
@@ -1628,8 +1638,8 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minH
 // line, each block is cut into three rows near the ground rows' edges, with a farm track
 // parallel to the line along a row edge where the block calls for one. An irrigation ditch runs
 // beside every farm track, on the side of the block or row it feeds, and parcels (paddy blocks,
-// dry fields, orchards, groves, hamlet land and forest) tile what is left. Nothing of it is drawn
-// yet: it is data for the layers that will draw and fill it.
+// dry fields, orchards, groves, hamlet land and forest) tile what is left. The middle band's
+// ground draws the lanes, tracks and ditches (render/roads.ts); the parcels are not drawn yet.
 
 /** Nominal block length along the line, between cross tracks (m), and each inner boundary's jitter as a share of it. */
 export const LANDUSE_BLOCK_M = 110;
@@ -1639,13 +1649,30 @@ export const LANDUSE_BLOCK_JITTER = 0.25;
  * the segment's start (m), so no block between them is too short for a parcel.
  */
 export const LANDUSE_SNAP_M = 40;
-/** A farm track: its width (m) and its surface's height above the ground (m). */
+/**
+ * A farm track: its width (m) and its surface's height above the ground (m): a low bed of packed
+ * earth, its sides little more than a step out of the grass.
+ */
 export const LANDUSE_TRACK_WIDTH_M = 3;
-export const LANDUSE_TRACK_TOP_M = 0.15;
+export const LANDUSE_TRACK_TOP_M = 0.06;
+/**
+ * Where a cross track starts across the line (m): it runs in over the near band's grass to just
+ * beyond the line's poles (POLE_LATERAL), the foot of the railway's land, below the window's
+ * sill, so it never starts in a field. It passes a station's yard (STATION_YARD_LATERAL_M: open
+ * ground behind the platform), leading to the station.
+ */
+export const LANDUSE_TRACK_INNER_M = POLE_LATERAL + 1;
 /** An irrigation ditch (a concrete U-channel): its width, its depth below the ground and its rim's height above it (m). */
 export const LANDUSE_DITCH_WIDTH_M = 1.2;
 export const LANDUSE_DITCH_DEPTH_M = 0.6;
 export const LANDUSE_DITCH_RIM_M = 0.1;
+/**
+ * How a ditch is drawn (render/roads.ts): its concrete walls' thickness, and how far below the
+ * ground its water stands (m). A cross track's ditch starts where the near band's grass ends
+ * (NEAR_GROUND_OUTER): nearer, it runs on in a culvert under the grass.
+ */
+export const LANDUSE_DITCH_WALL_M = 0.12;
+export const LANDUSE_DITCH_WATER_M = 0.35;
 /**
  * Where a block's rows meet across the line: each edge lies at the ground rows' edge
  * (GROUND_ROW_EDGES[1] and [2]) plus up to LANDUSE_ROW_EDGE_JITTER_M, hashed per block. The

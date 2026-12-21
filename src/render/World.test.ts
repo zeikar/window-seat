@@ -45,6 +45,24 @@ import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } f
 import { MAX_CONCRETE, MAX_GIRDERS, MAX_RAILING } from './bridgeLayer';
 import { MAX_WALL_PIECES } from './coastLayer';
 import { MAX_FAR_VALLEYS, MAX_VALLEYS } from './riverLayer';
+import { GroundWriter, MAX_LAND_QUADS, writeLandUse } from './roads';
+
+/** How many quads a chunk's lanes, farm tracks and ditches are drawn with (render/roads.ts). */
+function landQuads(chunk: ChunkDescription): number {
+  const n = 4 * MAX_LAND_QUADS;
+  const arrays = {
+    position: new Float32Array(n * 3),
+    normal: new Float32Array(n * 3),
+    uv: new Float32Array(n * 2),
+    local: new Float32Array(n * 2),
+    size: new Float32Array(n * 2),
+    kind: new Float32Array(n),
+    shade: new Float32Array(n),
+  };
+  const writer = new GroundWriter(arrays, 0, MAX_LAND_QUADS + 1);
+  writeLandUse(writer, chunk);
+  return writer.count;
+}
 
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
@@ -98,6 +116,8 @@ describe('World', () => {
   it('keeps every chunk description within the slot capacities', () => {
     let bridges = 0;
     let walls = 0;
+    let strips = 0;
+    let quads = 0;
     for (const seed of [0, 1, 7, 42, 12345, 0xffffffff]) {
       for (let index = -40; index < 160; index++) {
         const chunk = generateChunk(seed, index);
@@ -107,7 +127,9 @@ describe('World', () => {
         expect(chunk.near.fencePosts.filter((p) => p.railToNext).length * FENCE_RAIL_HEIGHTS.length).toBeLessThanOrEqual(
           MAX_FENCE_RAILS,
         );
-        expect(chunk.middle.groundStrips.length).toBeLessThanOrEqual(MAX_GROUND_STRIPS);
+        // The ground strips and the land use's quads are sized from measured maxima (render/ChunkBuilder.ts, render/roads.ts).
+        strips = Math.max(strips, chunk.middle.groundStrips.length);
+        quads = Math.max(quads, landQuads(chunk));
         // River valleys, bridges and the coast (#30).
         const parts = chunk.near.bridgeParts;
         const ofKind = (...kinds: string[]) => parts.filter((p) => kinds.includes(p.kind));
@@ -134,6 +156,9 @@ describe('World', () => {
     // The bridges and the sea wall were there to count.
     expect(bridges).toBeGreaterThan(0);
     expect(walls).toBeGreaterThan(0);
+    expect(strips).toBeLessThanOrEqual(0.8 * MAX_GROUND_STRIPS);
+    expect(quads).toBeLessThanOrEqual(0.8 * MAX_LAND_QUADS);
+    expect(quads).toBeGreaterThan(0);
   });
 
   it('builds every pole, wire span, fence post and ground strip of a chunk', () => {
@@ -158,8 +183,10 @@ describe('World', () => {
     for (const [i, slot] of world.middle.slots.entries()) {
       const index = world.middle.indexAt(i);
       if (Number.isNaN(index)) continue;
-      const strips = generateChunk(77, index).middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none');
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length);
+      const chunk = generateChunk(77, index);
+      const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none');
+      // The strips, then the lanes, farm tracks and ditches.
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length + landQuads(chunk));
     }
   });
 
@@ -538,10 +565,11 @@ describe('World', () => {
     for (const [i, slot] of world.middle.slots.entries()) {
       const index = world.middle.indexAt(i);
       if (Number.isNaN(index)) continue;
-      const strips = generateChunk(seed, index).middle.groundStrips;
+      const chunk = generateChunk(seed, index);
+      const strips = chunk.middle.groundStrips;
       const drawn = strips.filter((s) => s.cover !== 'mountain' && s.cover !== 'village');
       skipped += strips.length - drawn.length;
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length);
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length + landQuads(chunk));
     }
     expect(skipped).toBeGreaterThan(0);
     // By default the band's own ground draws the paddies and dry fields.

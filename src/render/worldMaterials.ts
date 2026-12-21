@@ -1,12 +1,13 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
 import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
-import { ALBEDO } from '../palette';
+import { ALBEDO, CROSSING, LAND } from '../palette';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies and fields
-// (paddy water mirrors the sky; they receive the sun's cast shadows), and the far ridges' flat,
+// with the lanes, farm tracks and ditches between them (paddy and ditch water mirror the sky;
+// they receive the sun's cast shadows), and the far ridges' flat,
 // layered silhouettes. Both read the shared look uniforms, so a palette change reaches them. No
 // outlines: terrain and far
 // layers have none.
@@ -44,6 +45,7 @@ varying vec2 vLocal;
 varying vec2 vSize;
 varying float vKind;
 varying float vShade;
+varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec3 vViewPos;
 ${SHADOW_VERTEX_GLSL}
@@ -53,8 +55,10 @@ void main() {
   vec4 mv = viewMatrix * world;
   vWorld = world.xyz;
   vViewPos = mv.xyz;
-  // Flat ground: the normal is the model's up.
-  sunShadowVertex(vWorld, normalize(mat3(modelMatrix)[1]), -mv.z);
+  // The fields are flat (normal up); a road's sides and a ditch's walls stand upright. The
+  // world group's mirror is a pure reflection, so the model's 3×3 carries normals.
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  sunShadowVertex(vWorld, vNormalW, -mv.z);
   vUv = uv;
   vLocal = aLocal;
   vSize = aSize;
@@ -79,11 +83,16 @@ uniform vec3 uPaddyBank;
 uniform float uRiceRow;
 uniform float uRiceCover;
 uniform float uRiceOpacity;
+uniform vec3 uAsphalt;
+uniform vec3 uTrack[3];
+uniform vec3 uDitch[2];
+uniform vec3 uDitchWater;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
 varying float vKind;
 varying float vShade;
+varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec3 vViewPos;
 ${RAMP_GLSL}
@@ -91,10 +100,33 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 
+// Water mirroring the sky (more as the view grazes it), over the painted water tinted by tint.
+vec3 waterColor(vec3 tint, vec3 light, vec3 lift) {
+  vec3 dir = normalize(vWorld - cameraPosition);
+  vec3 sky = skyColor(vec3(dir.x, -dir.y, dir.z));
+  vec3 water = texture2D(uWater, vUv).rgb * tint;
+  float ripple = (water.r + water.g + water.b) / 3.0;
+  float fresnel = 0.6 + 0.4 * pow(1.0 - max(-dir.y, 0.0), 5.0);
+  return mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
+}
+
+// 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
+float inkLine(float e) {
+  float aa = max(fwidth(e), 1e-4);
+  return 1.0 - smoothstep(0.6 * aa, 1.6 * aa, e);
+}
+
+// A band of w metres either side of d = 0, antialiased.
+float band(float d, float w) {
+  float aa = max(fwidth(d), 1e-4);
+  return 1.0 - smoothstep(w - aa, w + aa, abs(d));
+}
+
 void main() {
-  // Flat ground: the normal is straight up, so N·L is the sun's height; × the sun's cast
-  // shadow, which lands in the shadow band.
-  float level = rampLevel(clamp(uSunDir.y, 0.0, 1.0) * sunShadow());
+  // N·L × the sun's cast shadow, which lands in the shadow band. The fields' normal is straight
+  // up, so there N·L is the sun's height.
+  vec3 n = normalize(vNormalW);
+  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunShadow());
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
   vec3 grass = texture2D(uGrass, vUv).rgb;
@@ -102,12 +134,7 @@ void main() {
   vec3 color;
   if (vKind < 0.5) {
     // Paddy water: the painted water, mirroring the sky (more as the view grazes it).
-    vec3 dir = normalize(vWorld - cameraPosition);
-    vec3 sky = skyColor(vec3(dir.x, -dir.y, dir.z));
-    vec3 water = texture2D(uWater, vUv).rgb;
-    float ripple = (water.r + water.g + water.b) / 3.0;
-    float fresnel = 0.6 + 0.4 * pow(1.0 - max(-dir.y, 0.0), 5.0);
-    color = mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
+    color = waterColor(vec3(1.0), light, lift);
     // RICE_ROWS_BEGIN
     // Young rice in rows ALONG the line (a function of the lateral position only), standing out
     // of the water. The train runs parallel to the rows, so they never strobe at any speed.
@@ -120,18 +147,56 @@ void main() {
     // RICE_ROWS_END
     vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * light + lift;
     color = mix(color, rice, plants * uRiceOpacity);
-  } else {
+  } else if (vKind < 1.5) {
     // Dry fields: flat patches of colour with the grass strokes softened into them.
     color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
+  } else {
+    // The land use's lanes, farm tracks and ditches (render/roads.ts).
+    float top = step(0.5, n.y);
+    float grain = (grass.r + grass.g + grass.b) / 3.0;
+    vec3 base;
+    if (vKind < 2.5) {
+      // A lane: the crossing road's asphalt, a little uneven.
+      base = uAsphalt * (0.9 + 0.25 * grain);
+    } else if (vKind < 3.5) {
+      // A farm track: dusty earth, a shade lighter along its crown, two worn wheel ruts, a thin
+      // line of grass down the middle, and its edges worn into the verge's grass (ragged with
+      // the grass's grain), so it lies in the field rather than on it. Its low sides are that
+      // grass too: no light rim.
+      float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
+      vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.5);
+      vec3 body = uTrack[1] * (0.94 + 0.12 * grain);
+      body = mix(body, uTrack[2], 0.4 * band(across, 0.16));
+      body = mix(body, uTrack[0], 0.45 * band(abs(across) - 0.27, 0.05));
+      body = mix(body, verge, (0.6 + 0.4 * grain) * band(across, 0.035));
+      float worn = smoothstep(0.36, 0.5, abs(across) + 0.06 * (grain - 0.5));
+      body = mix(body, verge, 0.85 * worn);
+      base = mix(verge * 0.85, body, top);
+    } else if (vKind < 4.5) {
+      // A ditch's concrete: its rims in the light, its walls darker.
+      base = mix(uDitch[0], uDitch[1], vShade) * (0.92 + 0.16 * grain);
+    } else {
+      base = vec3(0.0);
+    }
+    // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
+    color = vKind > 4.5 ? waterColor(uDitchWater, light * 0.8, lift) * 0.7 : base * light + lift;
+    // An ink line along a road's edges, about a pixel wide whatever the distance, in its own
+    // darkened colour, as the outlines of the things that stand beside it.
+    if (vKind < 3.5 && top > 0.5) {
+      float e = min(vLocal.x, vSize.x - vLocal.x);
+      color = mix(color, color * 0.55, inkLine(e));
+    }
   }
 
-  // Grass levees round every paddy and field, a fixed width in metres, antialiased.
-  vec2 edges = min(vLocal, vSize - vLocal);
-  float e = min(edges.x, edges.y);
-  float aa = max(fwidth(e), 1e-4);
-  float levee = 1.0 - smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e);
-  vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
-  color = mix(color, grass * bank * light + lift, levee);
+  if (vKind < 1.5) {
+    // Grass levees round every paddy and field, a fixed width in metres, antialiased.
+    vec2 edges = min(vLocal, vSize - vLocal);
+    float e = min(edges.x, edges.y);
+    float aa = max(fwidth(e), 1e-4);
+    float levee = 1.0 - smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e);
+    vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
+    color = mix(color, grass * bank * light + lift, levee);
+  }
 
   gl_FragColor = vec4(aerial(color, length(vViewPos)), 1.0);
   #include <tonemapping_fragment>
@@ -140,8 +205,10 @@ void main() {
 `;
 
 /**
- * The middle band's ground: paddies (`aKind` 0) and dry fields (`aKind` 1) as flat strips,
- * with `aLocal` the position within the strip and `aSize` its size (m), for the levees.
+ * The middle band's ground: paddies (`aKind` 0) and dry fields (1) as flat strips, with
+ * `aLocal` the position within the strip and `aSize` its size (m), for the levees; and the land
+ * use's lanes (2), farm tracks (3), ditches' concrete (4) and water (5), upright where they stand
+ * (render/roads.ts, GROUND_KIND).
  */
 export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
   const material = new ShaderMaterial({
@@ -161,6 +228,10 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
       uRiceRow: { value: RICE_ROW_M },
       uRiceCover: { value: RICE_ROW_COVER },
       uRiceOpacity: { value: RICE_OPACITY },
+      uAsphalt: { value: new Color(CROSSING.asphalt) },
+      uTrack: { value: LAND.track.map((c) => new Color(c)) },
+      uDitch: { value: LAND.ditch.map((c) => new Color(c)) },
+      uDitchWater: { value: new Color(LAND.ditchWater) },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,

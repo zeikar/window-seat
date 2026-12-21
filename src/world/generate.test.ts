@@ -36,7 +36,6 @@ import {
   standingPolePosition,
 } from './generate';
 import { featuresIn, toChunkFeature } from './line';
-import { landSpans } from './river';
 import { cameraRelative, chunkOffset } from './track';
 import { keptPoles, keptWireSpans } from './wires';
 
@@ -181,11 +180,19 @@ describe('generateChunkRidges', () => {
 });
 
 describe('ground rows', () => {
-  it("staggers the nearest row's inner edge field by field, keeping the rest straight", () => {
+  it("staggers the nearest row's inner edge field by field, keeping the rest straight but where a track or ditch cuts a field", () => {
     for (const seed of SEEDS) {
       const inner = new Set<number>();
       for (let index = 0; index < 20; index++) {
-        for (const strip of generateChunk(seed, index).middle.groundStrips) {
+        const chunk = generateChunk(seed, index);
+        const cuts = [...chunk.middle.roads, ...chunk.middle.ditches];
+        for (const strip of chunk.middle.groundStrips) {
+          // A piece of a field cut off across the line by a track or ditch starts at its edge
+          // and ends at the next one; otherwise the rows' own edges.
+          const cutStart = cuts.some((c) => c.lateral1 === strip.lateral0);
+          const cutEnd = cuts.some((c) => c.lateral0 === strip.lateral1);
+          if (!cutEnd) expect(strip.lateral1).toBe(GROUND_ROW_EDGES[strip.row + 1]);
+          if (cutStart) continue;
           if (strip.row === 0) {
             expect(strip.lateral0).toBeGreaterThanOrEqual(MIDDLE_BAND_MIN);
             expect(strip.lateral0).toBeLessThanOrEqual(MIDDLE_BAND_MIN + FIELD_INNER_JITTER);
@@ -337,45 +344,50 @@ describe('continuity across chunk boundaries', () => {
     }
   });
 
-  it('tiles every ground row across chunks without gaps', () => {
+  it('tiles every ground row across chunks without gaps, round the lanes, farm tracks and ditches', () => {
     for (const seed of SEEDS) {
+      let pair = 0;
       for (const [a, b] of chunkPairs(seed)) {
+        // Every third pair is sampled point by point (all of them would be slow).
+        const sample = pair++ % 3 === 0;
         const rows = new Set(a.middle.groundStrips.map((s) => s.row));
         expect(rows.size).toBeGreaterThan(0);
-        // The fields cover all the ground but the river valleys, which drop below them.
-        const land = landSpans(
-          a.middle.rivers.map((v) => ({ start: v.x0, end: v.x1 })),
-          0,
-          CHUNK_LENGTH,
-        );
+        // The fields cover all the ground but the river valleys, which drop below them, and the
+        // land use's roads, tracks and ditches, which the fields are cut round: every point of a
+        // row (out past the nearest row's staggered start) is in exactly one strip, or in a
+        // valley or a road, track or ditch and in no strip.
+        const valleys = a.middle.rivers;
+        const cuts = [...a.middle.roads, ...a.middle.ditches];
         for (const row of rows) {
-          const stripsA = a.middle.groundStrips.filter((s) => s.row === row);
-          const stripsB = b.middle.groundStrips.filter((s) => s.row === row);
-          const covered: [number, number][] = [];
-          for (const [i, s] of stripsA.entries()) {
-            const span = covered.at(-1);
-            if (span && span[1] === s.x0) span[1] = s.x1;
-            else covered.push([s.x0, s.x1]);
-            // The next field, or the same one again on the far side of a valley.
-            const previous = stripsA[i - 1];
-            if (previous && previous.x1 === s.x0) expect(s.field).toBe(previous.field + 1);
-            else if (previous) expect(s.field - previous.field).toBeLessThanOrEqual(1);
+          const l0 = row === 0 ? NEAR_GROUND_OUTER + 0.05 : (GROUND_ROW_EDGES[row] as number) + 0.05;
+          const l1 = (GROUND_ROW_EDGES[row + 1] as number) - 0.05;
+          const strips = a.middle.groundStrips.filter((s) => s.row === row);
+          for (let x = 0.13; sample && x < CHUNK_LENGTH; x += 1.37) {
+            for (let l = l0; l < l1; l += 1.09) {
+              const inStrips = strips.filter((s) => x >= s.x0 && x < s.x1 && l >= s.lateral0 && l < s.lateral1).length;
+              const cut = cuts.some((c) => x >= c.x0 && x < c.x1 && l >= c.lateral0 && l < c.lateral1);
+              const valley = valleys.some((v) => x >= v.x0 && x < v.x1);
+              expect(inStrips, `seed ${seed} chunk ${a.index} row ${row} at ${x}, ${l}`).toBe(cut || valley ? 0 : 1);
+            }
           }
-          expect(covered).toEqual(land);
-          // A valley across the boundary leaves no field to continue.
-          if (land.at(-1)?.[1] !== CHUNK_LENGTH || b.middle.rivers.some((v) => v.x0 <= 0)) continue;
-          const last = stripsA.at(-1);
-          const first = stripsB[0];
-          // A field cut by the boundary continues with the same identity on the other side.
-          if (last && first && last.field === first.field) {
-            expect(first.cover).toBe(last.cover);
-            expect(first.shade).toBe(last.shade);
-            expect(first.lateral0).toBe(last.lateral0);
-          } else {
-            expect(first?.field).toBe((last?.field ?? NaN) + 1);
+          // A strip is a piece of its field: within the piece, and the piece within the field.
+          for (const s of strips) {
+            expect(s.x0).toBeGreaterThanOrEqual(s.pieceX0 - TOL);
+            expect(s.x1).toBeLessThanOrEqual(s.pieceX1 + TOL);
+            expect(s.pieceX0).toBeGreaterThanOrEqual(fieldBoundary(seed, row, s.field) - a.start - TOL);
+            expect(s.pieceX1).toBeLessThanOrEqual(fieldBoundary(seed, row, s.field + 1) - a.start + TOL);
           }
-          expect(first?.x0).toBe(0);
-          expect(first?.lateral1).toBe(last?.lateral1);
+          // A piece cut by the boundary continues with the same identity on the other side.
+          for (const last of strips.filter((s) => s.x1 === CHUNK_LENGTH)) {
+            const first = b.middle.groundStrips.find((s) => s.row === row && s.x0 === 0 && s.lateral0 === last.lateral0);
+            expect(first, `seed ${seed} chunk ${a.index} row ${row}`).toBeDefined();
+            expect(first?.field).toBe(last.field);
+            expect(first?.cover).toBe(last.cover);
+            expect(first?.shade).toBe(last.shade);
+            expect(first?.lateral1).toBe(last.lateral1);
+            expect(first?.pieceX0).toBeCloseTo(last.pieceX0 - CHUNK_LENGTH, 9);
+            expect(first?.pieceX1).toBeCloseTo(last.pieceX1 - CHUNK_LENGTH, 9);
+          }
         }
       }
     }

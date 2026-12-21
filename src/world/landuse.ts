@@ -20,6 +20,7 @@ import {
   LANDUSE_ROW_EDGE_JITTER_M,
   LANDUSE_ROW_EDGES,
   LANDUSE_SNAP_M,
+  LANDUSE_TRACK_INNER_M,
   LANDUSE_TRACK_TOP_M,
   LANDUSE_TRACK_WIDTH_M,
   MIDDLE_BAND_MAX,
@@ -50,7 +51,11 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * - Lanes. Every crossing's road runs on as a lane from the foot of its ramp off the embankment
  *   out to MIDDLE_BAND_MAX, and is a block boundary.
  * - Cross tracks. Between the lanes and the segment's boundaries, farm tracks perpendicular to
- *   the line cut the land into blocks about LANDUSE_BLOCK_M long, their spacing hashed.
+ *   the line cut the land into blocks about LANDUSE_BLOCK_M long, their spacing hashed. Each
+ *   comes in from the railway's land, LANDUSE_TRACK_INNER_M out (beyond the poles, over the near
+ *   band's grass, and through a station's yard), and runs out to MIDDLE_BAND_MAX or to where the
+ *   land ends (a tunnel's hill, the shore). A parallel track runs from cross track to cross track
+ *   or to where the land ends. So no track ends in a field (world/landuse.test.ts).
  * - Rows and parallel tracks. Across the line, each block has three rows, meeting near the
  *   ground rows' edges (LANDUSE_ROW_EDGES, hashed per block). Along a row edge, a farm track
  *   parallel to the line runs the block's length from cross track to cross track where the block
@@ -287,20 +292,23 @@ class Exclusions {
     return r;
   }
 
-  /** The open intervals along the line a box across [lateral0, lateral1] must keep out of, as clearOfFeatures has them. */
-  private blocked(lateral0: number, lateral1: number): [number, number][] {
+  /**
+   * The open intervals along the line a box across [lateral0, lateral1] must keep out of, as
+   * clearOfFeatures has them; a station's yard only where `yards` is set.
+   */
+  private blocked(lateral0: number, lateral1: number, yards = true): [number, number][] {
     const out: [number, number][] = [];
     for (const f of this.features) {
-      if (f.kind === 'station' && lateral0 >= STATION_YARD_LATERAL_M) continue;
+      if (f.kind === 'station' && (!yards || lateral0 >= STATION_YARD_LATERAL_M)) continue;
       const reach = f.kind === 'tunnel' && lateral0 < TUNNEL_HILL_OUTER ? tunnelHillReach(Math.min(lateral1, TUNNEL_HILL_OUTER)) : 0;
       out.push([f.start - reach - VILLAGE_FEATURE_CLEARANCE_M, f.end + reach + VILLAGE_FEATURE_CLEARANCE_M]);
     }
     return out.sort((a, b) => a[0] - b[0]);
   }
 
-  /** Whether a box is clear of every feature's exclusion (the coast aside). */
-  clear(x0: number, x1: number, lateral0: number, lateral1: number): boolean {
-    for (const [a, b] of this.blocked(lateral0, lateral1)) if (x1 > a && x0 < b) return false;
+  /** Whether a box is clear of every feature's exclusion (the coast aside; a station's yard only where `yards` is set). */
+  clear(x0: number, x1: number, lateral0: number, lateral1: number, yards = true): boolean {
+    for (const [a, b] of this.blocked(lateral0, lateral1, yards)) if (x1 > a && x0 < b) return false;
     return true;
   }
 
@@ -358,28 +366,30 @@ class Exclusions {
 
 /**
  * The lateral span a cross track and its ditches (the box `x0`–`x1` along the line) keep across
- * the band: from MIDDLE_BAND_MIN (or STATION_YARD_LATERAL_M beside a station's yard) out to
- * MIDDLE_BAND_MAX or as far as the exclusions let it; null when less than LANDUSE_CORRIDOR_MIN_M.
+ * the line: from LANDUSE_TRACK_INNER_M, beyond the line's poles (through a station's yard, open
+ * ground behind its platform), out to MIDDLE_BAND_MAX or as far as the exclusions let it; null
+ * where its near part is not clear, or it would reach less than LANDUSE_CORRIDOR_MIN_M into the
+ * band. So it never starts in a field: it comes in from the railway's land. Its ditches keep to
+ * the band, from MIDDLE_BAND_MIN (drawn open from NEAR_GROUND_OUTER: render/roads.ts).
  */
 function crossSpan(ex: Exclusions, x0: number, x1: number): [number, number] | null {
-  for (const lo of [MIDDLE_BAND_MIN, STATION_YARD_LATERAL_M]) {
-    if (!ex.clear(x0, x1, lo, lo + LANDUSE_CORRIDOR_MIN_M)) continue;
-    let hi = Math.min(MIDDLE_BAND_MAX, ex.reachOver(x0, x1));
-    if (hi - lo < LANDUSE_CORRIDOR_MIN_M) return null;
-    if (!ex.clear(x0, x1, lo, hi)) {
-      // A tunnel's flank reaches further the further out: find how far out the track stays clear.
-      let good = lo + LANDUSE_CORRIDOR_MIN_M;
-      let bad = hi;
-      for (let i = 0; i < 40; i++) {
-        const mid = (good + bad) / 2;
-        if (ex.clear(x0, x1, lo, mid)) good = mid;
-        else bad = mid;
-      }
-      hi = good;
+  const lo = LANDUSE_TRACK_INNER_M;
+  const least = MIDDLE_BAND_MIN + LANDUSE_CORRIDOR_MIN_M;
+  if (!ex.clear(x0, x1, lo, least, false)) return null;
+  let hi = Math.min(MIDDLE_BAND_MAX, ex.reachOver(x0, x1));
+  if (hi < least) return null;
+  if (!ex.clear(x0, x1, lo, hi, false)) {
+    // A tunnel's flank reaches further the further out: find how far out the track stays clear.
+    let good = least;
+    let bad = hi;
+    for (let i = 0; i < 40; i++) {
+      const mid = (good + bad) / 2;
+      if (ex.clear(x0, x1, lo, mid, false)) good = mid;
+      else bad = mid;
     }
-    return [lo, hi];
+    hi = good;
   }
-  return null;
+  return [lo, hi];
 }
 
 /** The block boundaries of segment `k`'s land, from its own boundary to the next segment's, in order. */
@@ -579,7 +589,7 @@ function computeSegment(seed: number, k: number): SegmentLayout {
       if (!span || x1 - x0 <= EPS) return;
       const over: [number, number][] = [];
       for (const a of along) if (a.pieces.some(([p0, p1]) => p0 < x1 && p1 > x0)) over.push([a.lateral0, a.lateral1]);
-      for (const [l0, l1] of cutSpan(span[0], span[1], over)) {
+      for (const [l0, l1] of cutSpan(Math.max(span[0], MIDDLE_BAND_MIN), span[1], over)) {
         const ditch: LandDitch = { id: id(), kind: 'ditch', axis: 'across', track: boundaryId(b), x0, x1, lateral0: l0, lateral1: l1 };
         ditches.push(ditch);
         near.push(ditch);
@@ -681,6 +691,55 @@ export function landUseAt(seed: number, x: number, lateral: number): LandItem | 
   return null;
 }
 
+/** Whether a box overlaps any of `items` by a positive area (one frame for both). Boxes that only touch do not. */
+export function overlapsAny(items: readonly LandBox[], x0: number, x1: number, lateral0: number, lateral1: number): boolean {
+  for (const i of items) {
+    if (Math.min(i.x1, x1) - Math.max(i.x0, x0) > EPS && Math.min(i.lateral1, lateral1) - Math.max(i.lateral0, lateral0) > EPS) return true;
+  }
+  return false;
+}
+
+/**
+ * The rectangle from `x0` to `x1` along the line and `lateral0` to `lateral1` across it, less
+ * every box of `cuts` (one frame for all): rectangles that tile what is left, none overlapping a
+ * cut. It is cut into columns at the cuts' edges along the line, each column across the line by
+ * the cuts that span it, and a piece runs on through the next columns while its lateral edges
+ * stay the same, so a cut through the middle leaves as few pieces as it can. Pure: the same
+ * rectangle and cuts give the same pieces, whatever frame they are in, in order along the line.
+ */
+export function cutByLand(cuts: readonly LandBox[], x0: number, x1: number, lateral0: number, lateral1: number): LandBox[] {
+  const hits = cuts.filter((c) => Math.min(c.x1, x1) - Math.max(c.x0, x0) > EPS && Math.min(c.lateral1, lateral1) - Math.max(c.lateral0, lateral0) > EPS);
+  if (hits.length === 0) return [{ x0, x1, lateral0, lateral1 }];
+  const xs = [x0, x1];
+  for (const c of hits) for (const x of [c.x0, c.x1]) if (x > x0 && x < x1) xs.push(x);
+  xs.sort((a, b) => a - b);
+  const out: LandBox[] = [];
+  /** The pieces still running on into the next column, by their lateral edges. */
+  let open: LandBox[] = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i] as number;
+    const b = xs[i + 1] as number;
+    if (b - a <= 0) continue;
+    const over: [number, number][] = [];
+    for (const c of hits) if (c.x0 < b && c.x1 > a) over.push([c.lateral0, c.lateral1]);
+    const next: LandBox[] = [];
+    for (const [l0, l1] of cutSpan(lateral0, lateral1, over)) {
+      const k = open.findIndex((p) => p.lateral0 === l0 && p.lateral1 === l1);
+      if (k >= 0) {
+        const p = open.splice(k, 1)[0] as LandBox;
+        p.x1 = b;
+        next.push(p);
+      } else {
+        next.push({ x0: a, x1: b, lateral0: l0, lateral1: l1 });
+      }
+    }
+    out.push(...open);
+    open = next;
+  }
+  out.push(...open);
+  return out.sort((p, q) => p.x0 - q.x0 || p.lateral0 - q.lateral0);
+}
+
 /** Parcel kinds that are open field cover: nothing may stand on them (PLAN §2, "A place, not props"). */
 export const OPEN_FIELD_KINDS: readonly ParcelKind[] = ['paddy', 'field'];
 
@@ -689,11 +748,8 @@ export const OPEN_FIELD_KINDS: readonly ParcelKind[] = ['paddy', 'field'];
  * block or a dry field by a positive area. Boxes that only touch one's edge do not.
  */
 export function standsOnOpenField(items: readonly LandItem[], box: LandBox): boolean {
-  for (const i of items) {
-    if (!(OPEN_FIELD_KINDS as readonly string[]).includes(i.kind)) continue;
-    if (Math.min(i.x1, box.x1) - Math.max(i.x0, box.x0) > EPS && Math.min(i.lateral1, box.lateral1) - Math.max(i.lateral0, box.lateral0) > EPS) return true;
-  }
-  return false;
+  const open = items.filter((i) => (OPEN_FIELD_KINDS as readonly string[]).includes(i.kind));
+  return overlapsAny(open, box.x0, box.x1, box.lateral0, box.lateral1);
 }
 
 /**

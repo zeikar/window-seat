@@ -23,10 +23,7 @@ import {
   FENCE_POST_SPACING,
   FENCE_RAIL_HEIGHTS,
   FENCE_RAIL_SIZE,
-  FIELD_JITTER,
-  FIELD_LENGTH,
   FIELD_TILE_M,
-  GROUND_ROW_EDGES,
   GROUND_TILE_M,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
@@ -43,9 +40,10 @@ import {
   WIRE_SEGMENTS,
 } from '../config';
 import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
-import { fieldBoundary, type ChunkDescription, type ChunkRidges, type GroundCover } from '../world/generate';
+import type { ChunkDescription, ChunkRidges, GroundCover } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
+import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays } from './roads';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
 
@@ -60,7 +58,8 @@ import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
  *
  * - near (5–15 m): concrete poles with inverted-hull outlines, catenary wires between them,
  *   the fence, and the embankment slope with the grass verge out under the nearest fields;
- * - middle (20–150 m): paddies and dry fields with levees, from the baked textures;
+ * - middle (20–150 m): paddies and dry fields with levees, from the baked textures, and the
+ *   land use's lanes, farm tracks and ditches between them (render/roads.ts);
  * - far (300 m–3 km): layered ridge silhouettes and the plain below them; no outlines.
  *
  * Feature layers extend a band without editing its slot: each slot also holds one
@@ -157,9 +156,9 @@ export interface FarChunk {
 export type GroundDraw = 'paddy' | 'field' | 'none';
 export type GroundCoverDraw = Readonly<Record<GroundCover, GroundDraw>>;
 
-/** The ground material's `aKind` for a drawn strip: 0 a paddy, 1 a dry field. */
+/** The ground material's `aKind` for a drawn strip: 0 a paddy, 1 a dry field (render/roads.ts, GROUND_KIND). */
 export function groundKind(draw: Exclude<GroundDraw, 'none'>): number {
-  return draw === 'paddy' ? 0 : 1;
+  return draw === 'paddy' ? GROUND_KIND.paddy : GROUND_KIND.field;
 }
 
 /** Most poles in one chunk: nominal spacing, both neighbours jittered inwards, plus one spare. */
@@ -167,9 +166,14 @@ export const MAX_POLES = Math.ceil((CHUNK_LENGTH + 2 * POLE_SPACING_JITTER) / PO
 export const MAX_WIRE_SPANS = MAX_POLES * WIRE_ATTACH_HEIGHTS.length;
 export const MAX_FENCE_POSTS = Math.ceil(CHUNK_LENGTH / FENCE_POST_SPACING) + 1;
 export const MAX_FENCE_RAILS = MAX_FENCE_POSTS * FENCE_RAIL_HEIGHTS.length;
-/** Most ground strips in one chunk: the shortest fields, plus a field cut at each end, per row. */
-export const MAX_GROUND_STRIPS =
-  (GROUND_ROW_EDGES.length - 1) * (Math.ceil(CHUNK_LENGTH / (FIELD_LENGTH * (1 - 2 * FIELD_JITTER))) + 2);
+/**
+ * Most ground strips in one chunk. Uncut, a row holds at most its shortest fields plus a field
+ * cut at each end (33 strips in all); the land use's roads, tracks and ditches cut fields into
+ * pieces (world/generate.ts), which takes the most to 36 over 100 seeds × 300 chunks, so the
+ * pool is sized from that with headroom (render/World.test.ts checks a sample of chunks stays
+ * within 80% of it). A chunk beyond it would drop its extra strips, not fail.
+ */
+export const MAX_GROUND_STRIPS = 48;
 /** Embankment samples per chunk, both ends included. */
 export const EMBANKMENT_SAMPLES = Math.round(CHUNK_LENGTH / EMBANKMENT_SAMPLE_STEP) + 1;
 /** A far chunk's length (m). */
@@ -526,7 +530,11 @@ export class NearSlot {
   }
 }
 
-/** The middle band of one chunk: its paddies and fields as flat strips with levees. */
+/**
+ * The middle band of one chunk: its paddies and fields as flat strips with levees, and the land
+ * use's lanes, farm tracks and ditches (render/roads.ts), all in one dynamic mesh of the ground
+ * material, refilled per chunk.
+ */
 export class MiddleSlot {
   readonly group = new Group();
   readonly ground: Mesh;
@@ -534,20 +542,33 @@ export class MiddleSlot {
   readonly layers: readonly FeatureLayer<ChunkDescription>[];
   /** How each cover's strips are drawn (render/layers.ts, GROUND_COVER_DRAW). */
   private readonly coverDraw: GroundCoverDraw;
+  private readonly arrays: GroundArrays;
+  private readonly writer: GroundWriter;
 
   constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.coverDraw = coverDraw;
     this.group.name = 'middle-chunk';
+    const quads = MAX_GROUND_STRIPS + MAX_LAND_QUADS;
     const index: number[] = [];
-    for (let q = 0; q < MAX_GROUND_STRIPS; q++) {
+    for (let q = 0; q < quads; q++) {
       const v = q * 4;
       index.push(v, v + 1, v + 2, v, v + 2, v + 3);
     }
     const g = dynamicGeometry(
-      MAX_GROUND_STRIPS * 4,
-      { position: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 },
+      quads * 4,
+      { position: 3, normal: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 },
       index,
     );
+    this.arrays = {
+      position: float32(g, 'position'),
+      normal: float32(g, 'normal'),
+      uv: float32(g, 'uv'),
+      local: float32(g, 'aLocal'),
+      size: float32(g, 'aSize'),
+      kind: float32(g, 'aKind'),
+      shade: float32(g, 'aShade'),
+    };
+    this.writer = new GroundWriter(this.arrays, 0, quads);
     this.ground = new Mesh(g, kit.groundMaterial);
     this.ground.name = 'paddies';
     this.group.add(this.ground);
@@ -556,12 +577,7 @@ export class MiddleSlot {
 
   build(chunk: ChunkDescription): void {
     const g = this.ground.geometry;
-    const pos = float32(g, 'position');
-    const uv = float32(g, 'uv');
-    const local = float32(g, 'aLocal');
-    const size = float32(g, 'aSize');
-    const kind = float32(g, 'aKind');
-    const shade = float32(g, 'aShade');
+    const { position: pos, normal: nor, uv, local, size, kind, shade } = this.arrays;
     const t = FIELD_TILE_M;
     let q = 0;
     for (const strip of chunk.middle.groundStrips) {
@@ -569,10 +585,10 @@ export class MiddleSlot {
       const draw = this.coverDraw[strip.cover];
       // A cover drawn by its own layer leaves no strip here.
       if (draw === 'none') continue;
-      // The levees belong to the whole field, so a field cut by a chunk edge keeps its local
-      // coordinates from the field's real start and end.
-      const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
-      const w = fieldBoundary(chunk.seed, strip.row, strip.field + 1) - chunk.start - fieldX0;
+      // The levees belong to the whole piece of field, so a piece cut by a chunk edge (or a
+      // river valley) keeps its local coordinates from the piece's real start and end.
+      const fieldX0 = strip.pieceX0;
+      const w = strip.pieceX1 - strip.pieceX0;
       const h = strip.lateral1 - strip.lateral0;
       for (let c = 0; c < 4; c++) {
         // Corners counter-clockwise from (x0, lateral0).
@@ -582,6 +598,9 @@ export class MiddleSlot {
         pos[v * 3] = x;
         pos[v * 3 + 1] = 0;
         pos[v * 3 + 2] = -l;
+        nor[v * 3] = 0;
+        nor[v * 3 + 1] = 1;
+        nor[v * 3 + 2] = 0;
         uv[v * 2] = x / t;
         uv[v * 2 + 1] = l / t;
         local[v * 2] = x - fieldX0;
@@ -593,6 +612,10 @@ export class MiddleSlot {
       }
       q++;
     }
+    // Then the lanes, farm tracks and ditches, on the same ground.
+    this.writer.count = q;
+    writeLandUse(this.writer, chunk);
+    q = this.writer.count;
     pos.fill(0, q * 12);
     refreshGeometry(g, q * 6);
     for (const layer of this.layers) layer.build(chunk);
