@@ -749,18 +749,18 @@ export const FENCE_LATERAL = 11;
 export const FENCE_POST_HEIGHT = 1.4;
 export const FENCE_POST_RADIUS = 0.07;
 
-/** Ground strips (paddies and fields) in the middle band: lateral row edges and field length (m). */
+/**
+ * The middle band's nominal rows across the line (m): a block of the land use (world/landuse.ts)
+ * has three rows, meeting near these edges (LANDUSE_ROW_EDGES), and a parcel's row is the one its
+ * near edge lies in (world/landuse.ts, parcelRow).
+ */
 export const GROUND_ROW_EDGES: readonly number[] = [MIDDLE_BAND_MIN, 48, 90, MIDDLE_BAND_MAX];
 /**
- * The nearest row's fields each start up to this much beyond MIDDLE_BAND_MIN (m), field by
- * field, so the grass verge along the line meets them in a staggered edge, not one straight
- * seam.
+ * How far the near band's grass runs on under the nearest row of parcels, beyond
+ * MIDDLE_BAND_MIN (m): NEAR_GROUND_OUTER.
  */
 export const FIELD_INNER_JITTER = 3.5;
-export const FIELD_LENGTH = 60;
-/** Field boundary jitter as a fraction of FIELD_LENGTH (< 0.5 keeps boundaries ordered). */
-export const FIELD_JITTER = 0.3;
-/** Share of fields that are rice paddies; the rest are dry fields. */
+/** Share of farmland parcels that are rice paddy blocks; the rest are dry fields. */
 export const PADDY_SHARE = 0.65;
 
 /**
@@ -1180,8 +1180,14 @@ export const GROUND_TILE_M = 4;
 export const FIELD_TILE_M = 10;
 /** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
 export const FAR_PLAIN_TILE_M = 40;
-/** Width of the grass levees round every paddy and field (m). */
+/** Width of the grass levees round every paddy and field (m): the painted band, and a paddy's raised levee on it. */
 export const LEVEE_WIDTH_M = 0.45;
+/**
+ * A paddy block's levees are low grassy ridges on all four sides of it (render/parcels.ts), each
+ * LEVEE_WIDTH_M wide and this high above the paddy's water (m), standing on its painted band. The
+ * grass on a levee grows from its top (render/vegetation/grass.ts).
+ */
+export const LEVEE_HEIGHT_M = 0.15;
 /**
  * Rows of young rice in a paddy: their spacing (m), running along the line so the train's
  * motion is parallel to them and they never strobe (across it, a 0.28 m frame step at cruise
@@ -1540,19 +1546,20 @@ export const CROSSING_BLINK_PERIOD_S = 1;
 
 // Villages and forests (world/villages.ts, world/forests.ts; render/villages.ts, render/forests.ts)
 //
-// Houses, vending machines and trees stand on the middle band's village and forest fields
-// (GroundStrip.cover), so they follow the biome weights field by field: none where the weight
-// is 0, more as it grows, and blended with paddies in the transitions. A village field is cut
-// into lots, each holding at most one house (with, now and then, vending machines in front)
-// or a few garden trees; a forest field is a jittered grid of trees. Everything keeps
-// VILLAGE_FEATURE_CLEARANCE_M clear of every line feature's extent (stations, crossing roads,
-// tunnels, bridges) and stays inside its own lot or grid cell, so nothing overlaps.
+// Houses, vending machines and trees stand on the land use's hamlet, forest, orchard and grove
+// parcels (world/landuse.ts), whose kinds follow the biome weights block row by block row. A
+// hamlet parcel is cut into lots, each holding at most one house (with, now and then, vending
+// machines in front) or a few garden trees; a forest parcel is a jittered grid of trees, an
+// orchard a square grid of small fruit trees and a grove one of bamboo or broadleaf clumps.
+// Everything keeps VILLAGE_FEATURE_CLEARANCE_M clear of every line feature's extent (stations,
+// crossing roads, tunnels, bridges) and stays inside its own lot or grid cell, so nothing
+// overlaps.
 
-/** A lot's nominal side (m): fields are cut into lots at least this long and this deep. */
+/** A lot's nominal side (m): hamlet parcels are cut into lots at least this long and this deep. */
 export const HOUSE_LOT_M = 16;
-/** Lots keep this far in from their field's edges (m), so houses stand off the field borders. */
+/** Lots keep this far in from their parcel's edges (m), so houses stand off its borders. */
 export const LOT_MARGIN_M = 1.5;
-/** Share of lots holding a house, per middle-band ground row (nearest first). */
+/** Share of lots holding a house, per row of the land use's blocks (world/landuse.ts, parcelRow; nearest first). */
 export const HOUSE_SHARE_BY_ROW: readonly number[] = [0.45, 0.55, 0.6];
 /** A house's quarter-turn orientation is jittered by up to this much either way (degrees). */
 export const HOUSE_ROTATION_JITTER_DEG = 9;
@@ -1589,7 +1596,7 @@ export const HOUSE_OUTLINE_WIDTH_M = 0.1;
 /** Share of houses with vending machines out front, and the most in one row there. */
 export const VILLAGE_VENDING_SHARE = 0.14;
 export const VILLAGE_VENDING_GROUP_MAX = 3;
-/** Most vending machines beside one crossing road (on a village field). */
+/** Most vending machines beside one crossing road (on a hamlet parcel). */
 export const VILLAGE_VENDING_AT_CROSSING_MAX = 3;
 /** A vending machine (m): width along its front, depth, height; fictional and unlit. */
 export const VILLAGE_VENDING_WIDTH_M = 1;
@@ -1609,26 +1616,49 @@ export const STATION_YARD_LATERAL_M = 48;
 /** Share of empty village lots with garden trees, and the most trees in one lot. */
 export const GARDEN_TREE_SHARE = 0.6;
 export const GARDEN_TREES_MAX = 3;
-/** Forest trees: grid pitch (m), share of grid cells holding a tree per ground row (nearest first). */
+/** Forest trees: grid pitch (m), share of grid cells holding a tree per row (world/landuse.ts, parcelRow; nearest first). */
 export const FOREST_TREE_PITCH_M = 6.5;
 export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
 /** Share of forest cells with a low bush in the undergrowth (its shape is TREE_SHAPES.bush). */
 export const FOREST_BUSH_SHARE = 0.55;
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
-/** Share of forest fields that are cedar plantations (mostly cedar); the rest are broadleaf woods. */
+/**
+ * Share of forest parcels that are cedar plantations (mostly cedar); the rest are broadleaf woods.
+ * On the mountains round the tunnels (where the mountain biome outweighs the forest at a parcel's
+ * centre) most are plantations: MOUNTAIN_CEDAR_STAND_SHARE.
+ */
 export const CEDAR_STAND_SHARE = 0.55;
+export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 /** Share of the other kind mixed into a plantation or a wood. */
 export const FOREST_MIX = 0.12;
 /**
  * Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. A
- * `bush` is the forest's undergrowth: one low broadleaf lump, hiding the trunks' feet.
+ * `bush` is the forest's undergrowth: one low broadleaf lump, hiding the trunks' feet. A
+ * `bamboo` is a clump of tall culms under drooping plumes of leaves, in a bamboo grove.
  */
-export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minHeight: number; maxHeight: number; crown: number }>> = {
+export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamboo', { minHeight: number; maxHeight: number; crown: number }>> = {
   cedar: { minHeight: 11, maxHeight: 17, crown: 0.2 },
   broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.42 },
   bush: { minHeight: 2.2, maxHeight: 3.8, crown: 0.42 },
+  bamboo: { minHeight: 8, maxHeight: 12, crown: 0.24 },
 };
+/**
+ * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
+ * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),
+ * in straight rows along and across the line; a cell holds one with this share, so a few gaps
+ * break the rows.
+ */
+export const ORCHARD_TREE_PITCH_M = 5;
+export const ORCHARD_TREE_SHARE = 0.93;
+/**
+ * A grove parcel is a bamboo grove (this share of them) or a broadleaf grove: clumps on a grid
+ * this far apart (m), jittered as forest trees are, a cell holding one with GROVE_TREE_SHARE. A
+ * broadleaf grove has the forest's undergrowth (FOREST_BUSH_SHARE); a bamboo grove has none.
+ */
+export const GROVE_BAMBOO_SHARE = 0.5;
+export const GROVE_TREE_PITCH_M = 5.2;
+export const GROVE_TREE_SHARE = 0.85;
 
 // Land use (world/landuse.ts)
 //
@@ -1639,7 +1669,9 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minH
 // parallel to the line along a row edge where the block calls for one. An irrigation ditch runs
 // beside every farm track, on the side of the block or row it feeds, and parcels (paddy blocks,
 // dry fields, orchards, groves, hamlet land and forest) tile what is left. The middle band's
-// ground draws the lanes, tracks and ditches (render/roads.ts); the parcels are not drawn yet.
+// ground draws the lanes, tracks and ditches (render/roads.ts) and a strip per parcel
+// (world/generate.ts, render/ChunkBuilder.ts); trees fill the forest, orchard and grove parcels
+// (world/forests.ts) and the hamlet's lots its parcels (world/villages.ts).
 
 /** Nominal block length along the line, between cross tracks (m), and each inner boundary's jitter as a share of it. */
 export const LANDUSE_BLOCK_M = 110;

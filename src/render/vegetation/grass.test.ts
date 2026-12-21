@@ -100,7 +100,7 @@ describe('the grass table and placement', () => {
     }
   });
 
-  it('puts no clump in the near band, past the range, in paddy water, on a road, a farm track, a ditch, a platform, a river valley, a house or the sea', () => {
+  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, the verge, a forest or a grove, and rice only inside a paddy’s levees', () => {
     const problems: string[] = [];
     let checked = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
@@ -112,7 +112,7 @@ describe('the grass table and placement', () => {
         const roads = chunk.features.flatMap((f) => (f.kind === 'crossing' ? [[f.roadX0, f.roadX1] as const] : []));
         const valleys = chunk.features.flatMap((f) => (f.kind === 'bridge' ? [[f.x0, f.x1] as const] : []));
         const land = [...chunk.middle.roads, ...chunk.middle.ditches];
-        const fields = chunk.middle.groundStrips.map((s) => ({ ...s, fieldX0: s.pieceX0, fieldX1: s.pieceX1 }));
+        const strips = chunk.middle.groundStrips;
         const fail = (c: Clump & { i: number }, why: string): void => {
           if (problems.length < 20) problems.push(`seed ${chunk.seed} chunk ${chunk.index} (${settings.rangeM} m) clump ${c.i} at ${c.x.toFixed(2)}, ${c.lateral.toFixed(2)}: ${why}`);
         };
@@ -128,27 +128,33 @@ describe('the grass table and placement', () => {
           if (c.kind === GRASS_KIND.village && houses.some((h) => c.x > h.x0 && c.x < h.x1 && c.lateral > h.lateral0 && c.lateral < h.lateral1)) {
             fail(c, 'in a house’s box');
           }
-          // The strip under it: grass on a field, a levee, a village or the verge before the
-          // nearest fields; rice in a paddy's water, on one of its rows; never forest or coast.
-          const strip = fields.find((s) => c.x >= s.x0 && c.x <= s.x1 && c.lateral >= s.lateral0 && c.lateral <= s.lateral1);
+          // The parcel under it: grass on a field or an orchard, a hamlet's yard grass, a
+          // paddy's rice on one of its rows inside its levees, and grass on its levees; never on
+          // the verge, a forest or a grove (their floor is under the trees).
+          const strip = strips.find((s) => c.x >= s.x0 && c.x <= s.x1 && c.lateral >= s.lateral0 && c.lateral <= s.lateral1);
           if (!strip) {
-            if (c.kind !== GRASS_KIND.grass || c.lateral >= MIDDLE_BAND_MIN + 4) fail(c, 'off the fields and the verge');
+            fail(c, 'off the parcels');
             continue;
           }
-          if (strip.cover === 'forest' || strip.cover === 'coast') fail(c, `on ${strip.cover}`);
+          if (strip.cover === 'verge' || strip.cover === 'forest' || strip.cover === 'grove') fail(c, `on ${strip.cover}`);
+          // Inside the paddy's levees on all four sides, at the parcel's own ends.
+          const wx = Math.min(LEVEE_WIDTH_M, (strip.parcelX1 - strip.parcelX0) / 2);
+          const wl = Math.min(LEVEE_WIDTH_M, (strip.lateral1 - strip.lateral0) / 2);
           const inWater =
             strip.cover === 'paddy' &&
-            c.x > strip.fieldX0 + LEVEE_WIDTH_M &&
-            c.x < strip.fieldX1 - LEVEE_WIDTH_M &&
-            c.lateral > strip.lateral0 + LEVEE_WIDTH_M &&
-            c.lateral < strip.lateral1 - LEVEE_WIDTH_M;
+            c.x > strip.parcelX0 + wx &&
+            c.x < strip.parcelX1 - wx &&
+            c.lateral > strip.lateral0 + wl &&
+            c.lateral < strip.lateral1 - wl;
           if (c.kind === GRASS_KIND.rice) {
             if (!inWater) fail(c, 'rice out of the water');
             const row = (c.lateral - strip.lateral0) / RICE_ROW_M - 0.5;
             if (Math.abs(row - Math.round(row)) > 1e-6) fail(c, 'rice off its row');
-          } else {
+          } else if (strip.cover === 'paddy') {
             if (inWater) fail(c, 'grass in paddy water');
-            if (c.kind !== (strip.cover === 'village' ? GRASS_KIND.village : GRASS_KIND.grass)) fail(c, `the wrong kind on ${strip.cover}`);
+            if (c.kind !== GRASS_KIND.levee) fail(c, 'not levee grass on a levee');
+          } else if (c.kind !== (strip.cover === 'hamlet' ? GRASS_KIND.village : GRASS_KIND.grass)) {
+            fail(c, `the wrong kind on ${strip.cover}`);
           }
         }
       }
@@ -157,31 +163,92 @@ describe('the grass table and placement', () => {
     expect(checked).toBeGreaterThan(100_000);
   }, 60_000);
 
-  it('grows rice in the paddies and grass on the fields, levees and verge at the paddies view', () => {
+  it('grows rice in the paddies, grass on their levees and on the fields at the paddies view', () => {
     const table = grassTable(generateChunk(7, 2), HIGH);
     const all = clumps(table, HIGH);
     expect(all.filter((c) => c.kind === GRASS_KIND.rice).length).toBeGreaterThan(2000);
-    expect(all.filter((c) => c.kind === GRASS_KIND.grass).length).toBeGreaterThan(5000);
+    expect(all.filter((c) => c.kind === GRASS_KIND.levee).length).toBeGreaterThan(300);
+    expect(all.filter((c) => c.kind === GRASS_KIND.grass).length).toBeGreaterThan(2000);
   });
 
+  it('takes its regions from the parcels: a paddy’s rice inside its levees, a row of levee grass along each levee in reach', () => {
+    let paddies = 0;
+    let planted = 0;
+    // Medium's table has room for all its regions (High's and Ultra's leave the farthest out).
+    const range = MEDIUM.rangeM;
+    for (let k = 0; k < 120; k++) {
+      const chunk = generateChunk(7, k);
+      if (chunk.features.some((f) => f.kind === 'crossing' || f.kind === 'bridge' || f.kind === 'tunnel')) continue;
+      const table = grassTable(chunk, MEDIUM);
+      expect(table.regions.length).toBeLessThan(GRASS.maxEntries);
+      for (const s of chunk.middle.groundStrips) {
+        if (s.cover !== 'paddy' || s.lateral0 >= range) continue;
+        paddies++;
+        const where = `chunk ${k} paddy ${s.parcel}`;
+        const wx = Math.min(LEVEE_WIDTH_M, (s.parcelX1 - s.parcelX0) / 2);
+        const wl = Math.min(LEVEE_WIDTH_M, (s.lateral1 - s.lateral0) / 2);
+        const levees = table.regions.filter((r) => r.kind === GRASS_KIND.levee);
+        // Its long levees, along its near edge and its far one in reach, in one row each.
+        for (const l0 of [s.lateral0, s.lateral1 - wl]) {
+          if (l0 + wl > range || !(grassDensity(GRASS_KIND.levee, l0, MEDIUM) > 0)) continue;
+          const row = levees.find((r) => r.l0 === l0 && r.l1 === l0 + wl && r.x0 === s.x0 && r.x1 === s.x1);
+          expect(row, `${where} long levee at ${l0}`).toBeDefined();
+          expect(row?.rows).toBe(1);
+        }
+        // Its levees across the line, at its own ends within the chunk, out to the range.
+        for (const e of [s.parcelX0, s.parcelX1 - wx]) {
+          if (e < s.x0 || e + wx > s.x1 || s.lateral0 + wl >= range || !(grassDensity(GRASS_KIND.levee, s.lateral0 + wl, MEDIUM) > 0)) continue;
+          const row = levees.find((r) => r.x0 === e && r.x1 === e + wx && r.l0 === s.lateral0 + wl && r.l1 === Math.min(s.lateral1 - wl, range));
+          expect(row, `${where} levee across at ${e}`).toBeDefined();
+          expect(row?.cols).toBe(1);
+        }
+        // Its rice within them.
+        const rice = table.regions.filter((r) => r.kind === GRASS_KIND.rice && r.x0 >= s.x0 && r.x1 <= s.x1 && r.l0 >= s.lateral0 && r.l1 <= s.lateral1);
+        if (rice.length > 0) planted++;
+        for (const r of rice) {
+          expect(r.x0, where).toBeGreaterThanOrEqual(s.parcelX0 + wx);
+          expect(r.x1, where).toBeLessThanOrEqual(s.parcelX1 - wx);
+        }
+      }
+    }
+    expect(paddies).toBeGreaterThan(20);
+    expect(planted).toBeGreaterThan(paddies / 2);
+  });
+
+
   it('thins smoothly with lateral distance, larger clumps further out, to none at the range', () => {
-    const chunk = generateChunk(7, 2);
+    // Seed 7's chunk with the most fields and orchards in reach (the grass grows on them) whose
+    // grass all fits Ultra's table (which leaves out regions past its room).
+    const grassy = (c: ChunkDescription) => c.middle.groundStrips.filter((st) => (st.cover === 'field' || st.cover === 'orchard') && st.lateral0 < ULTRA.rangeM);
+    const grassyArea = (c: ChunkDescription): number =>
+      grassy(c).reduce((sum, st) => sum + (st.x1 - st.x0) * (Math.min(st.lateral1, ULTRA.rangeM) - Math.max(st.lateral0, MIDDLE_BAND_MIN)), 0);
+    const fits = (c: ChunkDescription): boolean => {
+      const regions = grassTable(c, ULTRA).regions;
+      return grassy(c).every((st) => regions.some((r) => r.kind === GRASS_KIND.grass && r.x0 === st.x0 && r.l0 === Math.max(st.lateral0, MIDDLE_BAND_MIN)));
+    };
+    let chunk = generateChunk(7, 2);
+    for (let k = 0; k < 40; k++) {
+      const c = generateChunk(7, k);
+      if (grassyArea(c) > grassyArea(chunk) && fits(c)) chunk = c;
+    }
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
       const all = clumps(grassTable(chunk, settings), settings);
-      // Clumps per metre of lateral distance, in 5 m bands out from the middle band's edge, over
-      // the ground the band's lanes, farm tracks and ditches leave (scaled to the whole band).
-      const land = [...chunk.middle.roads, ...chunk.middle.ditches];
+      // Grass clumps per metre of lateral distance, in 5 m bands out from the middle band's
+      // edge, over the fields and orchards they grow on (scaled to the whole band); bands mostly
+      // under other cover are left out.
+      const grassy = chunk.middle.groundStrips.filter((st) => st.cover === 'field' || st.cover === 'orchard');
       const perBand: number[] = [];
       for (let l = MIDDLE_BAND_MIN + 5; l + 5 <= settings.rangeM; l += 5) {
-        let taken = 0;
-        for (const r of land) {
-          const dx = Math.min(r.x1, chunk.length) - Math.max(r.x0, 0);
-          const dl = Math.min(r.lateral1, l + 5) - Math.max(r.lateral0, l);
-          if (dx > 0 && dl > 0) taken += dx * dl;
+        let area = 0;
+        for (const st of grassy) {
+          const dl = Math.min(st.lateral1, l + 5) - Math.max(st.lateral0, l);
+          if (dl > 0) area += (st.x1 - st.x0) * dl;
         }
-        const count = all.filter((c) => c.kind !== GRASS_KIND.rice && c.lateral >= l && c.lateral < l + 5).length;
-        perBand.push(Math.round((count * chunk.length * 5) / (chunk.length * 5 - taken)));
+        if (area < chunk.length * 5 * 0.25) continue;
+        const count = all.filter((c) => c.kind === GRASS_KIND.grass && c.lateral >= l && c.lateral < l + 5).length;
+        perBand.push(Math.round((count * chunk.length * 5) / area));
       }
+      expect(perBand.length).toBeGreaterThan(Math.floor((settings.rangeM - MIDDLE_BAND_MIN) / 5) / 2 - 1);
       // No band holds more than 1.6× the next, nor jumps up by more than noise and a field's edge.
       for (let i = 1; i < perBand.length; i++) expect(perBand[i]!, `${settings.rangeM} m: ${perBand}`).toBeLessThan(perBand[i - 1]! * 1.6 + 40);
       expect(perBand.at(-1)!, `${perBand}`).toBeLessThan(perBand[0]! * 0.5);

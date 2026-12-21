@@ -401,15 +401,14 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
 }
 
 /**
- * A ground mesh for the strips of one cover: a fixed-size pool of flat quads (normal up,
+ * A ground mesh for the strips of some covers: a fixed-size pool of flat quads (normal up,
  * uv in FIELD_TILE_M tiles), refilled per chunk. Shared by the village and forest layers.
  */
 export class CoverGround {
   readonly mesh: Mesh;
-  constructor(
-    material: ShaderMaterial,
-    private readonly cover: GroundCover,
-  ) {
+  private readonly covers: readonly GroundCover[];
+  constructor(material: ShaderMaterial, ...covers: GroundCover[]) {
+    this.covers = covers;
     const g = new BufferGeometry();
     for (const [name, size] of [
       ['position', 3],
@@ -424,7 +423,7 @@ export class CoverGround {
     for (let q = 0; q < MAX_GROUND_STRIPS; q++) index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3);
     g.setIndex(index);
     this.mesh = new Mesh(g, material);
-    this.mesh.name = `${cover}-ground`;
+    this.mesh.name = `${covers[0]}-ground`;
   }
 
   build(chunk: ChunkDescription): void {
@@ -436,7 +435,7 @@ export class CoverGround {
     let q = 0;
     for (let i = 0; i < strips.length && q < MAX_GROUND_STRIPS; i++) {
       const s = strips[i];
-      if (!s || s.cover !== this.cover) continue;
+      if (!s || !this.covers.includes(s.cover)) continue;
       for (let c = 0; c < 4; c++) {
         // Corners counter-clockwise seen from above, from (x0, lateral0).
         const x = c === 1 || c === 2 ? s.x1 : s.x0;
@@ -516,7 +515,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();
         object.name = 'villages';
-        const ground = new CoverGround(groundMaterial, 'village');
+        const ground = new CoverGround(groundMaterial, 'hamlet');
         object.add(ground.mesh);
         const houses = houseGeometries.map((g, t) => {
           const mesh = new InstancedMesh(g, material, MAX_HOUSES_PER_TYPE);

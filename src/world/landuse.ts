@@ -423,7 +423,7 @@ type RowUse = 'farm' | 'dry' | 'hamlet' | 'woods';
 
 const weights = emptyWeights();
 
-/** A biome drawn by `weights` with `r` in [0, 1), as world/fields.ts's fieldCover draws one. */
+/** A biome drawn by `weights` with `r` in [0, 1). */
 function drawBiome(w: BiomeWeights, r: number): Biome {
   let biome: Biome = 'paddies';
   for (const b of BIOMES) {
@@ -738,6 +738,18 @@ export function cutByLand(cuts: readonly LandBox[], x0: number, x1: number, late
   }
   out.push(...open);
   return out.sort((p, q) => p.x0 - q.x0 || p.lateral0 - q.lateral0);
+}
+
+/**
+ * The row of its block a box lies in, across the line, nearest first (0–2): the row holding its
+ * near edge. A block's rows meet at LANDUSE_ROW_EDGES plus up to LANDUSE_ROW_EDGE_JITTER_M, and a
+ * row's parcels all start at or beyond its near edge and before its far one, so each parcel
+ * reads its own row.
+ */
+export function parcelRow(box: LandBox): number {
+  let row = 0;
+  for (const edge of LANDUSE_ROW_EDGES) if (box.lateral0 >= edge) row++;
+  return row;
 }
 
 /** Parcel kinds that are open field cover: nothing may stand on them (PLAN §2, "A place, not props"). */

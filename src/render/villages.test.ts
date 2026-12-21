@@ -201,11 +201,12 @@ describe('village and forest geometries', () => {
 });
 
 describe('the village and forest layers', () => {
-  it('are registered in the middle band, drawing the village and forest covers themselves', () => {
+  it('are registered in the middle band, drawing the hamlet, forest and grove covers themselves', () => {
     expect(MIDDLE_LAYERS).toContain(villageLayer);
     expect(MIDDLE_LAYERS).toContain(forestLayer);
-    expect(GROUND_COVER_DRAW.village).toBe('none');
+    expect(GROUND_COVER_DRAW.hamlet).toBe('none');
     expect(GROUND_COVER_DRAW.forest).toBe('none');
+    expect(GROUND_COVER_DRAW.grove).toBe('none');
   });
 
   it('size each pool from the most a chunk holds, one instanced mesh per house type, vending scheme and tree kind', () => {
@@ -250,8 +251,8 @@ describe('the village and forest layers', () => {
         for (const k of VILLAGE_VENDING_KINDS) {
           expect(instanced(object, `vending-${k}`).count).toBe(chunk.middle.vendingMachines.filter((v) => v.kind === k).length);
         }
-        const ground = object.getObjectByName('village-ground') as Mesh;
-        const n = chunk.middle.groundStrips.filter((s) => s.cover === 'village').length;
+        const ground = object.getObjectByName('hamlet-ground') as Mesh;
+        const n = chunk.middle.groundStrips.filter((s) => s.cover === 'hamlet').length;
         expect((ground.geometry as BufferGeometry).drawRange.count / 6).toBe(n);
         strips += n;
       }
@@ -259,7 +260,8 @@ describe('the village and forest layers', () => {
         const chunk = generateChunk(seed, index);
         for (const k of TREE_KINDS) expect(instanced(object, `trees-${k}`).count).toBe(chunk.middle.trees.filter((t) => t.kind === k).length);
         const floor = object.getObjectByName('forest-ground') as Mesh;
-        expect((floor.geometry as BufferGeometry).drawRange.count / 6).toBe(chunk.middle.groundStrips.filter((s) => s.cover === 'forest').length);
+        const floors = chunk.middle.groundStrips.filter((s) => s.cover === 'forest' || s.cover === 'grove').length;
+        expect((floor.geometry as BufferGeometry).drawRange.count / 6).toBe(floors);
       }
       expect(houses).toBeGreaterThan(10);
       expect(strips).toBeGreaterThan(3);

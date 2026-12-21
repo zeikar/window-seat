@@ -7,6 +7,7 @@ import {
   RENDER_BUDGETS,
   REFERENCE_VIEWS,
   SHAFTS_ADDS,
+  TREE_TRIANGLES,
   referenceQuery,
   type RenderMeasure,
   type ReferenceViewName,
@@ -84,21 +85,24 @@ export function frameCounts(page: Page): Promise<RenderMeasure> {
  * exactly the render targets the preset has now (less the sun shafts' two where the sun is out of
  * their reach, as at the interior close-up: #58). Its sun shadow pass (#55) is counted in the
  * budget's calls: none on a preset without cascades (Low), some on the others, at every view.
- * Its grass's triangles (#64) are held to their own allowance, apart from the factor's.
+ * Its grass's triangles (#64) and its trees' (#97) are held to their own allowances, apart from the factor's.
  * Returns the counts.
  */
 export async function expectWithinBudget(page: Page, preset: QualityPreset, view: ReferenceViewName): Promise<RenderMeasure> {
   expect(await page.evaluate(() => window.__windowSeat!.quality.preset)).toBe(preset);
   const counts = await frameCounts(page);
-  const { shadowCalls, grassTriangles, shafts } = await page.evaluate(() => ({
+  const { shadowCalls, grassTriangles, treeTriangles, shafts } = await page.evaluate(() => ({
     shadowCalls: window.__windowSeat!.renderInfo.shadowCalls,
     grassTriangles: window.__windowSeat!.renderInfo.grassTriangles,
+    treeTriangles: window.__windowSeat!.renderInfo.treeTriangles,
     shafts: window.__windowSeat!.pipeline.shafts,
   }));
-  const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls, grassTriangles, shaftsDrawn: shafts?.drawn ?? null })}`;
-  // The grass's triangles (#64) have their own allowance; the factor holds the rest.
-  expect(budgetOverruns({ ...counts, triangles: counts.triangles - grassTriangles }, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+  const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls, grassTriangles, treeTriangles, shaftsDrawn: shafts?.drawn ?? null })}`;
+  // The grass's triangles (#64) and the trees' (#97) have their own allowances; the factor holds the rest.
+  const rest = counts.triangles - grassTriangles - treeTriangles;
+  expect(budgetOverruns({ ...counts, triangles: rest }, RENDER_BUDGETS[preset][view]), where).toEqual([]);
   expect(grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
+  expect(treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
   const undrawn = shafts && !shafts.drawn ? SHAFTS_ADDS.renderTargets : 0;
   expect(counts.renderTargets, where).toBe(EXPECTED_RENDER_TARGETS[preset] - undrawn);
   // The shafts draw at every view but the interior close-up, which looks down, away from the sun.

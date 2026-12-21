@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
-  GROUND_ROW_EDGES,
   HOUSE_SHAPES,
   STATION_YARD_LATERAL_M,
   VILLAGE_VENDING_HEIGHT_M,
@@ -10,7 +9,7 @@ import {
 import { biomeWeights, emptyWeights, segmentStretches, stretchCore, type Biome } from './biomes';
 import { MAX_TREES_PER_KIND, TREE_KINDS } from './forests';
 import { gaugeIntrusion, type Footprint } from './gauge';
-import { chunkStart, fieldBoundary, fieldCover, generateChunk, type ChunkDescription } from './generate';
+import { chunkStart, generateChunk, type ChunkDescription } from './generate';
 import { featuresIn, nextFeature, type LineFeature } from './line';
 import {
   generateVillage,
@@ -91,25 +90,32 @@ describe('villages', () => {
     }
   });
 
-  it('stand only where the village weight is above 0, on village fields', () => {
+  it('stand only where the village weight is above 0, inside the hamlet parcels', () => {
     let houses = 0;
+    let machines = 0;
     for (const seed of SEEDS) {
       for (let k = -5; k < 80; k++) {
         const chunk = generateChunk(seed, k);
+        const hamlets = chunk.middle.parcels.filter((p) => p.kind === 'hamlet');
+        const inHamlet = (x0: number, x1: number, lateral0: number, lateral1: number): boolean =>
+          hamlets.some((p) => x0 >= p.x0 - 1e-9 && x1 <= p.x1 + 1e-9 && lateral0 >= p.lateral0 - 1e-9 && lateral1 <= p.lateral1 + 1e-9);
         for (const h of chunk.middle.houses) {
           const x = chunk.start + h.x;
           expect(biomeWeights(seed, x).village, `house at ${x}, seed ${seed}`).toBeGreaterThan(0);
-          // On a village field of its row.
-          const row = GROUND_ROW_EDGES.findIndex((e, i) => h.lateral >= e && h.lateral < (GROUND_ROW_EDGES[i + 1] ?? 0));
-          let j = Math.floor(x / 60) - 2;
-          while (fieldBoundary(seed, row, j + 1) <= x) j++;
-          expect(fieldCover(seed, row, j)).toBe('village');
+          // Its whole box, yard and eaves, on its lot of a hamlet parcel.
+          expect(inHamlet(h.x - h.halfX, h.x + h.halfX, h.lateral - h.halfLateral, h.lateral + h.halfLateral), `house at ${x}, seed ${seed}`).toBe(true);
           houses++;
         }
-        for (const m of chunk.middle.vendingMachines) expect(biomeWeights(seed, chunk.start + m.x).village).toBeGreaterThan(0);
+        for (const m of chunk.middle.vendingMachines) {
+          expect(biomeWeights(seed, chunk.start + m.x).village).toBeGreaterThan(0);
+          const { halfX, halfLateral } = vendingExtent(m.rotation);
+          expect(inHamlet(m.x - halfX, m.x + halfX, m.lateral - halfLateral, m.lateral + halfLateral), `machine at ${chunk.start + m.x}, seed ${seed}`).toBe(true);
+          machines++;
+        }
       }
     }
     expect(houses).toBeGreaterThan(500);
+    expect(machines).toBeGreaterThan(50);
   });
 
   it('grow denser with the village weight: none at 0, the most in a village core, and no step at chunk edges', () => {

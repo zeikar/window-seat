@@ -346,6 +346,12 @@ export interface RenderInfo {
    * budgets hold them to their own allowance, apart from the rest of the frame's.
    */
   readonly grassTriangles: number;
+  /**
+   * The triangles of the trees (#97; meshes named `trees-<kind>`), among `triangles`, every
+   * pass's (the sun's shadow pass redraws them): the budgets hold them to their own allowance,
+   * apart from the rest of the frame's, as the grass's.
+   */
+  readonly treeTriangles: number;
 }
 
 /** {@link DebugHandle.probeSurface}'s texels, as linear bytes. */
@@ -399,7 +405,8 @@ export function installDebugHandle(
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
-  const grassTriangles = trackGrassTriangles(engine.renderer);
+  const grassTriangles = trackTriangles(engine.renderer, (name) => name === 'grass');
+  const treeTriangles = trackTriangles(engine.renderer, (name) => name.startsWith('trees-'));
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -576,6 +583,7 @@ export function installDebugHandle(
         renderTargets: frameTargets.size,
         shadowCalls: shadowCalls(),
         grassTriangles: grassTriangles(),
+        treeTriangles: treeTriangles(),
       };
     },
     get pipeline() {
@@ -902,14 +910,14 @@ function trackShadowCalls(renderer: WebGLRenderer): () => number {
   return () => calls;
 }
 
-/** The triangles drawn by meshes named `grass` since renderer.info's last reset (each frame). */
-function trackGrassTriangles(renderer: WebGLRenderer): () => number {
+/** The triangles drawn by meshes whose names `match` since renderer.info's last reset (each frame). */
+function trackTriangles(renderer: WebGLRenderer, match: (name: string) => boolean): () => number {
   let triangles = 0;
   const draw = renderer.renderBufferDirect.bind(renderer);
   renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
     const before = renderer.info.render.triangles;
     draw(camera, scene, geometry, material, object, group);
-    if (object.name === 'grass') triangles += renderer.info.render.triangles - before;
+    if (match(object.name)) triangles += renderer.info.render.triangles - before;
   };
   const info = renderer.info;
   const reset = info.reset.bind(info);

@@ -24,8 +24,9 @@ import { grassLayer } from './vegetation/grass';
  *    - `factory.create()` makes one slot's `FeatureLayer`: its `object` (added to the slot's
  *      group; positions chunk-local, `x` along the line, `y` up, `z = −lateral`) and fixed-size
  *      pools (InstancedMesh, dynamic attributes) that `build(chunk)` refills in place.
- *    - Read the chunk's `features` (world/line.ts, ChunkFeature), `biomes` samples and ground
- *      strips' `cover`; ask world/line.ts and world/biomes.ts for anything beyond the chunk.
+ *    - Read the chunk's `features` (world/line.ts, ChunkFeature), `biomes` samples, land use
+ *      (world/landuse.ts) and ground strips' `cover`; ask world/line.ts, world/biomes.ts and
+ *      world/landuse.ts for anything beyond the chunk.
  *    - A feature across a chunk edge is in both chunks: draw what lies in [0, length) of each,
  *      and a single-point object (a name board at `stopX`, a crossing's lights at its road
  *      centre) only where `ownsPoint(chunk, x)` (world/line.ts) holds.
@@ -35,8 +36,8 @@ import { grassLayer } from './vegetation/grass';
  * 2. Register it: append one line to its band's list below. Nothing else in the slots or the
  *    world changes.
  * 3. If the middle band's own ground should not draw your cover (your layer draws it), change
- *    your cover's line in GROUND_COVER_DRAW to `'none'`. A new cover kind goes in GroundCover
- *    (world/generate.ts) and gets its own line here.
+ *    your cover's line in GROUND_COVER_DRAW to `'none'`. A new cover kind goes in ParcelKind
+ *    (world/landuse.ts) or GroundCover (world/generate.ts) and gets its own line here.
  * 4. Footprints: add a `FootprintSource` for your objects to FOOTPRINT_SOURCES in
  *    world/gauge.ts (one line), boxes in the description's frame. If your objects are new data
  *    in ChunkDescription, generate them in world/ (no Three.js), and the footprint-coverage
@@ -76,15 +77,17 @@ export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
 ];
 
 /**
- * How the middle band's own ground draws each cover: as a paddy, as a dry field, or `none`
- * where a layer draws that cover itself. Change only your cover's line.
+ * How the middle band's own ground draws each cover: as a paddy block (with its levees), as a
+ * dry field, as plain grass, or `none` where a layer draws that cover itself. Change only your
+ * cover's line.
  */
 export const GROUND_COVER_DRAW: GroundCoverDraw = {
   paddy: 'paddy',
   field: 'field',
-  village: 'none',
+  // An orchard's trees stand in mown grass (render/forests.ts draws the trees).
+  orchard: 'grass',
+  grove: 'none',
+  hamlet: 'none',
   forest: 'none',
-  river: 'field',
-  coast: 'field',
-  mountain: 'field',
+  verge: 'grass',
 };

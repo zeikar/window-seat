@@ -18,6 +18,7 @@ import { featuresIn, type CrossingFeature } from '../world/line';
 import { getBakedTextures } from './bake';
 import { createChunkKit, MiddleSlot } from './ChunkBuilder';
 import { GROUND_COVER_DRAW } from './layers';
+import { writeLevees } from './parcels';
 import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, roadTop, writeLandUse, type GroundArrays } from './roads';
 import { createLook } from './toon';
 import { PRESETS } from './quality';
@@ -248,7 +249,7 @@ describe('lanes, farm tracks and ditches', () => {
     expect(LANDUSE_TRACK_TOP_M).toBeGreaterThan(CROSSING_ROAD_LIFT_M);
   });
 
-  it('draws them in the middle slot’s own ground mesh, after its strips, in its one material', () => {
+  it('draws them in the middle slot’s own ground mesh, after its strips and the paddies’ levees, in its one material', () => {
     const look = createLook(GOLDEN_HOUR);
     const kit = createChunkKit(look, getBakedTextures());
     const slot = new MiddleSlot(kit, GROUND_COVER_DRAW);
@@ -258,7 +259,12 @@ describe('lanes, farm tracks and ditches', () => {
     const g = slot.ground.geometry;
     const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none').length;
     const quads = landQuads(chunk);
-    expect(g.drawRange.count / 6).toBe(strips + quads.length);
+    // The paddies' levees, between the strips and the land use (render/parcels.ts).
+    const counter = { count: 0, quad: () => counter.count++ };
+    for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'paddy') writeLevees(counter as unknown as GroundWriter, s, chunk.length);
+    const levees = counter.count;
+    expect(levees).toBeGreaterThan(0);
+    expect(g.drawRange.count / 6).toBe(strips + levees + quads.length);
     expect(slot.ground.material).toBe(kit.groundMaterial);
     // The same quads, after the strips.
     const arrays: GroundArrays = {
@@ -270,7 +276,7 @@ describe('lanes, farm tracks and ditches', () => {
       kind: g.getAttribute('aKind').array as Float32Array,
       shade: g.getAttribute('aShade').array as Float32Array,
     };
-    expect(quadsOf(arrays, strips, strips + quads.length)).toEqual(quads);
+    expect(quadsOf(arrays, strips + levees, strips + levees + quads.length)).toEqual(quads);
     for (const q of quadsOf(arrays, 0, strips)) expect(q.normal).toEqual([0, 1, 0]);
     // Rebuilt for another chunk, in place.
     const before = g.getAttribute('position').array;
@@ -306,7 +312,7 @@ describe('what keeps off the lanes, farm tracks and ditches', () => {
         };
         for (const g of chunk.middle.groundStrips) {
           strips++;
-          fail(`strip ${g.row}/${g.field}`, over(land, g.x0, g.x1, g.lateral0, g.lateral1));
+          fail(`${g.cover} strip ${g.parcel}`, over(land, g.x0, g.x1, g.lateral0, g.lateral1));
         }
         for (const h of chunk.middle.houses) {
           houses++;

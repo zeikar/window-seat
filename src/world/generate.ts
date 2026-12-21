@@ -12,9 +12,8 @@ import {
   FENCE_POST_SPACING,
   FENCE_PRESENCE,
   FENCE_RUN_POSTS,
-  FIELD_INNER_JITTER,
-  FIELD_LENGTH,
-  GROUND_ROW_EDGES,
+  MIDDLE_BAND_MAX,
+  MIDDLE_BAND_MIN,
   POLE_HEIGHT,
   POLE_LATERAL,
   POLE_RADIUS,
@@ -28,10 +27,9 @@ import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random'
 import { biomeWeights, type BiomeWeights } from './biomes';
 import { generateShore, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
-import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
-import { cutByLand, generateLandUse, landUseIn, type LandBox, type LandDitch, type LandParcel, type LandRoad } from './landuse';
+import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
@@ -119,27 +117,34 @@ export interface EmbankmentSample {
   toeHalfWidth: number;
 }
 
-export { fieldBoundary, fieldCover, type GroundCover };
+/**
+ * What covers a ground strip: its parcel's kind (world/landuse.ts), or `verge` for open ground
+ * the land use leaves out beside a line feature (a station's yard, a bridge's or a tunnel's
+ * clearance, the land behind the coast's sea wall).
+ */
+export type GroundCover = ParcelKind | 'verge';
 
 /**
- * A rectangle of one cover in one middle-band row, clipped to the chunk. A field is cut into
- * pieces where the land use's roads, farm tracks and ditches (world/landuse.ts) run through it,
- * so no strip lies under one; a piece is then cut by river valleys and chunk edges.
+ * The middle band's ground in a chunk: one strip for each parcel of the land use
+ * (world/landuse.ts) that lies in the chunk, clipped to it, and `verge` strips for the open
+ * ground the layout leaves out between them (none lies under a road, farm track, ditch, parcel
+ * or river valley). The parcels lie between the roads, tracks and ditches and keep clear of the
+ * river valleys, so nothing is cut out of them.
  */
 export interface GroundStrip {
+  /** The parcel's id (world/landuse.ts), or null for a verge strip. */
+  parcel: number | null;
+  /** The row of its block the strip lies in, nearest first (world/landuse.ts, parcelRow). */
   row: number;
-  /** Global index of the field within its row; a field cut by a chunk edge keeps it. */
-  field: number;
   /**
-   * The whole extent along the line of the piece of the field this strip is part of
-   * (chunk-local, unclipped): its levees run round the piece, so a piece cut by a chunk edge or a
-   * river valley keeps them where the piece really ends. Across the line the piece is the strip.
+   * The parcel's whole extent along the line (chunk-local, unclipped): its levees run round the
+   * whole parcel, so a parcel cut by a chunk edge keeps them where it really ends. A verge
+   * strip's is its own. Across the line the parcel is the strip.
    */
-  pieceX0: number;
-  pieceX1: number;
-  /** Chosen from the biome weights at the field's middle, so the covers blend where biomes do. */
+  parcelX0: number;
+  parcelX1: number;
   cover: GroundCover;
-  /** Per-field variation in [0, 1) for colour and texture offsets. */
+  /** Per-parcel variation in [0, 1) for colour and texture offsets. */
   shade: number;
   x0: number;
   x1: number;
@@ -194,13 +199,13 @@ export interface ChunkDescription {
     tunnelPortals: TunnelPortal[];
   };
   middle: {
-    /** Fields and paddies, none inside a river valley (a bridge's extent). */
+    /** The parcels' strips and the open verge between them, none inside a river valley (a bridge's extent). */
     groundStrips: GroundStrip[];
     /** The river valley under every bridge overlapping the chunk, chunk-local (world/river.ts). */
     rivers: RiverValley[];
     /** The coast's shoreline along the chunk where it has sea, else empty (world/coast.ts). */
     shore: ShoreSample[];
-    /** Houses, vending machines and trees on the village and forest fields (world/villages.ts, world/forests.ts). */
+    /** Houses, vending machines and trees on the hamlet, forest, orchard and grove parcels (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
     trees: Tree[];
@@ -210,7 +215,7 @@ export interface ChunkDescription {
      * The land use (world/landuse.ts): every lane, farm track, irrigation ditch and parcel
      * overlapping the chunk, each with its id and its whole extent along the line (chunk-local
      * and unclipped: draw what lies in [0, length)). The middle band's ground draws the roads,
-     * tracks and ditches (render/roads.ts); the parcels are not drawn yet.
+     * tracks and ditches (render/roads.ts), and the parcels from `groundStrips`.
      */
     roads: LandRoad[];
     ditches: LandDitch[];
@@ -221,13 +226,15 @@ export interface ChunkDescription {
   };
 }
 
-// Independent hash streams sharing a seed (the fields' own, 0x4001, 0x4801 and 0x5801, are in
-// world/fields.ts).
+// Independent hash streams sharing a seed.
 const SALT_POLE = 0x1001;
 const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
-const SALT_FIELD_INNER = 0x4c01;
+/** A parcel's shade, by its id. */
+const SALT_PARCEL_SHADE = 0x4901;
 const SALT_RIDGE = 0x5001;
+/** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
+const VERGE_MIN_M = 0.01;
 
 /** Embankment slope noise wavelength (m). */
 const EMBANKMENT_WAVELENGTH = 150;
@@ -393,50 +400,45 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
   return samples;
 }
 
-function generateGround(
-  seed: number,
-  start: number,
-  end: number,
-  features: readonly LineFeature[] = featuresIn(seed, start, end),
-): GroundStrip[] {
+function generateGround(seed: number, start: number, end: number, land: LandUse, features: readonly LineFeature[]): GroundStrip[] {
+  const length = end - start;
   const strips: GroundStrip[] = [];
-  // River valleys drop below the fields: no strip runs into one (world/river.ts).
+  // One strip per parcel in the chunk: the parcels lie between the roads, tracks and ditches,
+  // and clear of the river valleys (world/landuse.ts).
+  for (const p of land.parcels) {
+    const x0 = Math.max(p.x0, 0);
+    const x1 = Math.min(p.x1, length);
+    if (x1 <= x0) continue;
+    strips.push({
+      parcel: p.id,
+      row: parcelRow(p),
+      parcelX0: p.x0,
+      parcelX1: p.x1,
+      cover: p.kind,
+      shade: hash01(seed, p.id, SALT_PARCEL_SHADE),
+      x0,
+      x1,
+      lateral0: p.lateral0,
+      lateral1: p.lateral1,
+    });
+  }
+  // The open ground the layout leaves out beside the line's features (world/landuse.ts,
+  // exclusions): everything of the band the parcels, roads, tracks and ditches leave, but the
+  // river valleys, which drop below the ground (world/river.ts).
   const valleys = features.filter((f) => f.kind === 'bridge');
-  // Nor under a road, farm track or ditch: the fields round them are cut into pieces, the same
-  // in every chunk a field reaches (each piece is cut from the whole field, in world distances).
-  const reach = 2 * FIELD_LENGTH;
-  const land = landUseIn(seed, start - reach, end + reach);
-  const cuts: LandBox[] = [...land.roads, ...land.ditches];
-  for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
-    const edge = GROUND_ROW_EDGES[row] ?? 0;
-    const lateral1 = GROUND_ROW_EDGES[row + 1] ?? edge;
-    const first = Math.floor(start / FIELD_LENGTH) - 1;
-    const last = Math.ceil(end / FIELD_LENGTH) + 1;
-    for (let j = first; j <= last; j++) {
-      const b0 = fieldBoundary(seed, row, j);
-      const b1 = fieldBoundary(seed, row, j + 1);
-      if (b1 <= start || b0 >= end) continue;
-      // The nearest row's fields start at staggered distances from the line, past the verge.
-      const lateral0 = row === 0 ? edge + hash01(seed, j, SALT_FIELD_INNER) * FIELD_INNER_JITTER : edge;
-      const cover = fieldCover(seed, row, j);
-      const shade = hash01(seed, j, SALT_FIELD_KIND + 0x100 + row);
-      for (const piece of cutByLand(cuts, b0, b1, lateral0, lateral1)) {
-        if (piece.x1 <= start || piece.x0 >= end) continue;
-        for (const [x0, x1] of landSpans(valleys, Math.max(piece.x0, start), Math.min(piece.x1, end))) {
-          strips.push({
-            row,
-            field: j,
-            pieceX0: piece.x0 - start,
-            pieceX1: piece.x1 - start,
-            cover,
-            shade,
-            x0: x0 - start,
-            x1: x1 - start,
-            lateral0: piece.lateral0,
-            lateral1: piece.lateral1,
-          });
-        }
-      }
+  const cuts: LandBox[] = [...land.roads, ...land.ditches, ...land.parcels];
+  for (const [a, b] of landSpans(valleys, start, end)) {
+    for (const piece of cutByLand(cuts, a - start, b - start, MIDDLE_BAND_MIN, MIDDLE_BAND_MAX)) {
+      if (piece.x1 - piece.x0 < VERGE_MIN_M || piece.lateral1 - piece.lateral0 < VERGE_MIN_M) continue;
+      strips.push({
+        parcel: null,
+        row: parcelRow(piece),
+        parcelX0: piece.x0,
+        parcelX1: piece.x1,
+        cover: 'verge',
+        shade: 0.5,
+        ...piece,
+      });
     }
   }
   return strips;
@@ -519,7 +521,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       ...generateTunnelNear(s, start, length),
     },
     middle: {
-      groundStrips: generateGround(s, start, end, lineFeatures),
+      groundStrips: generateGround(s, start, end, land, lineFeatures),
       rivers: generateRivers(s, start, end, lineFeatures),
       shore: generateShore(s, start, length),
       houses: village.houses,

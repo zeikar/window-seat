@@ -13,7 +13,7 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, FIELD_INNER_JITTER, GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
+import { BLADE_SHAPES, GRASS, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
 import { BLADES } from '../../materials';
 import { ALBEDO } from '../../palette';
 import { hash } from '../../sim/random';
@@ -37,15 +37,18 @@ import { Wind } from './wind';
 // build: {@link grassTable}), a hash and the slot's seed. A region is a rectangle of the slot's
 // ground (chunk-local `x`, lateral) with a grid of `cols` × `rows` cells, one clump per cell,
 // and the index of its first clump; the shader finds a clump's region by a binary search over
-// those first indices. Its kind is grass (a dry field, the levees round a paddy, the
-// embankment's verge out to the fields), rice (tufts on the ground's own rows along the line,
-// RICE_ROW_M apart, standing in the paddy's water: the train runs parallel to the rows, so
-// they never strobe) or a village's yard (grass, sparser, clear of every house's box: its
-// gravel yard). Paddy water (the paddy within its levees) holds only rice; a crossing road, a
-// bridge's river valley, a tunnel's hill, the forest and the coast hold none, and no clump is
-// nearer than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's
-// lanes, farm tracks and ditches hold none either: the ground strips are cut round them
-// (world/generate.ts), and the verge's grass stops where they cross it.
+// those first indices. The regions come from the land use's parcels (world/landuse.ts; one
+// ground strip each, world/generate.ts). Its kind is grass (a dry field, an orchard's floor),
+// rice (tufts on the ground's own rows along the line, RICE_ROW_M apart, standing in a paddy
+// block's water: the train runs parallel to the rows, so they never strobe), a levee's grass
+// (a row along the top of each of the four levees round a paddy block, lifted onto it:
+// render/parcels.ts) or a hamlet's yard (grass, sparser, clear of every house's box: its gravel
+// yard). A paddy's water (the parcel within its levees, all four sides) holds only rice; a
+// crossing road, a bridge's river valley, a tunnel's hill, the forest, the groves and the verge
+// the land use leaves beside the line's features (which reaches under the coast's sand) hold
+// none, and no clump is nearer than MIDDLE_BAND_MIN, so none is on a platform or in the near
+// band. The land use's lanes, farm tracks and ditches hold none either: they lie between the
+// parcels.
 //
 // Density thins smoothly with lateral distance (GRASS: fewer, larger clumps further out, and
 // none past the range, fading over its last share): a clump is kept when its hash is under the
@@ -62,8 +65,8 @@ import { Wind } from './wind';
 // Wind: render/vegetation/wind.ts, the gust noise baked with the surface maps
 // (render/bakeMaps.ts), so the grass adds no texture and Low never bakes it.
 
-/** What a clump is, as the table and the shader code it. */
-export const GRASS_KIND = { grass: 0, rice: 1, village: 2 } as const;
+/** What a clump is, as the table and the shader code it: a levee's is grass, standing on the levee's top. */
+export const GRASS_KIND = { grass: 0, rice: 1, village: 2, levee: 3 } as const;
 export type GrassKindName = keyof typeof GRASS_KIND;
 type KindCode = (typeof GRASS_KIND)[GrassKindName];
 
@@ -137,20 +140,21 @@ export function grassDensity(kind: KindCode, lateral: number, settings: GrassSet
   return baseDensity(kind, settings) * thin * fade;
 }
 
-/** How a ground strip's cover grows: rice (with grass levees), grass, a village's yard grass, or nothing. */
+/** How a ground strip's cover grows: rice (with grass levees), grass, a hamlet's yard grass, or nothing. */
 function coverKind(cover: GroundCover): 'paddy' | KindCode | null {
   switch (cover) {
     case 'paddy':
       return 'paddy';
     case 'field':
-    case 'river':
-    case 'mountain':
+    case 'orchard':
       return GRASS_KIND.grass;
-    case 'village':
+    case 'hamlet':
       return GRASS_KIND.village;
-    // The forest's floor is under its trees; the coast's strips run under its sand and sea.
+    // The forest's and the groves' floor is under their trees; the verge runs under the coast's
+    // sand and sea, and into a station's yard.
     case 'forest':
-    case 'coast':
+    case 'grove':
+    case 'verge':
       return null;
   }
 }
@@ -191,11 +195,16 @@ function gridDraft(x0: number, x1: number, l0: number, l1: number, kind: KindCod
   return { x0, x1, l0, l1, cols: Math.max(1, Math.ceil((x1 - x0) / cell)), rows: Math.max(1, Math.ceil((l1 - l0) / cell)), kind };
 }
 
-/** A levee's single row of grass, `l0`–`l1` across, at least the density at its lateral. */
-function leveeDraft(x0: number, x1: number, l0: number, l1: number, settings: GrassSettings): Draft | null {
-  const rho = grassDensity(GRASS_KIND.grass, l0, settings);
-  if (!(rho > 0) || x1 - x0 <= 0) return null;
-  return { x0, x1, l0, l1, cols: Math.max(1, Math.ceil((x1 - x0) * rho * (l1 - l0))), rows: 1, kind: GRASS_KIND.grass };
+/**
+ * A levee's single row of grass along its top, at least the density at its near edge: along
+ * the line (`x0`–`x1`, `l0`–`l1` its width) or, for a levee across the line, across it
+ * (`l0`–`l1`, `x0`–`x1` its width).
+ */
+function leveeDraft(x0: number, x1: number, l0: number, l1: number, across: boolean, settings: GrassSettings): Draft | null {
+  const rho = grassDensity(GRASS_KIND.levee, l0, settings);
+  if (!(rho > 0) || x1 - x0 <= 0 || l1 - l0 <= 0) return null;
+  const n = Math.max(1, Math.ceil((x1 - x0) * (l1 - l0) * rho));
+  return { x0, x1, l0, l1, cols: across ? 1 : n, rows: across ? n : 1, kind: GRASS_KIND.levee };
 }
 
 /**
@@ -256,29 +265,29 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
   };
   for (const strip of chunk.middle.groundStrips) {
     const kind = coverKind(strip.cover);
+    if (kind === null || strip.lateral0 >= range) continue;
+    const l0 = Math.max(strip.lateral0, MIDDLE_BAND_MIN);
+    const l1 = Math.min(strip.lateral1, range);
     for (const [x0, x1] of clearSpans(strip.x0, strip.x1, blocked)) {
-      // The embankment's grass verge, out from the middle band's edge to the nearest fields: in
-      // front of a piece of the nearest row that starts there (not one a track or ditch cut off
-      // further out), so never over a cut.
-      if (strip.row === 0 && strip.lateral0 > MIDDLE_BAND_MIN + 0.2 && strip.lateral0 <= MIDDLE_BAND_MIN + FIELD_INNER_JITTER) {
-        add(gridDraft(x0, x1, MIDDLE_BAND_MIN, Math.min(strip.lateral0, range), GRASS_KIND.grass, settings));
-      }
-      if (kind === null || strip.lateral0 >= range) continue;
-      const l0 = Math.max(strip.lateral0, MIDDLE_BAND_MIN);
-      const l1 = Math.min(strip.lateral1, range);
       if (kind !== 'paddy') {
         add(gridDraft(x0, x1, l0, kind === GRASS_KIND.village ? Math.min(l1, villageReach) : l1, kind, settings));
         continue;
       }
-      // A paddy: rice in its water, inside its levees (the piece of field's own ends, as the
-      // ground draws them, even where a chunk edge cuts it), and grass along its levees.
-      const fieldX0 = strip.pieceX0;
-      const fieldX1 = strip.pieceX1;
-      add(riceDraft(Math.max(x0, fieldX0 + LEVEE_WIDTH_M + RICE_INSET_M), Math.min(x1, fieldX1 - LEVEE_WIDTH_M - RICE_INSET_M), strip.lateral0, strip.lateral1, settings));
-      // (A sliver of a piece, narrower than two levees, is all levee: neither runs past it.)
-      const levee = Math.min(LEVEE_WIDTH_M, strip.lateral1 - strip.lateral0);
-      if (strip.lateral0 >= MIDDLE_BAND_MIN) add(leveeDraft(x0, x1, strip.lateral0, strip.lateral0 + levee, settings));
-      if (strip.lateral1 <= range) add(leveeDraft(x0, x1, strip.lateral1 - levee, strip.lateral1, settings));
+      // A paddy block: rice in its water, inside its levees on all four sides (the parcel's own
+      // ends, as the ground draws them, even where a chunk edge cuts it), and grass along the
+      // tops of its levees. A parcel narrower than two levees either way is all levee that way,
+      // as the ground draws it (render/parcels.ts, writeLevees).
+      const X0 = strip.parcelX0;
+      const X1 = strip.parcelX1;
+      const wx = Math.min(LEVEE_WIDTH_M, (X1 - X0) / 2);
+      const wl = Math.min(LEVEE_WIDTH_M, (strip.lateral1 - strip.lateral0) / 2);
+      add(riceDraft(Math.max(x0, X0 + wx + RICE_INSET_M), Math.min(x1, X1 - wx - RICE_INSET_M), strip.lateral0, strip.lateral1, settings));
+      // The long levees, at its near and far edges, and those across the line at its ends.
+      add(leveeDraft(x0, x1, strip.lateral0, strip.lateral0 + wl, false, settings));
+      if (strip.lateral1 <= range) add(leveeDraft(x0, x1, strip.lateral1 - wl, strip.lateral1, false, settings));
+      for (const e of [X0, X1 - wx]) {
+        add(leveeDraft(Math.max(x0, e), Math.min(x1, e + wx), strip.lateral0 + wl, Math.min(strip.lateral1 - wl, range), true, settings));
+      }
     }
   }
 
@@ -403,7 +412,8 @@ float grassHash(uint key, uint channel) {
   return float(grassPcg(key ^ grassPcg(channel)) >> 8u) / 16777216.0;
 }
 float grassDensity(float kind, float lateral) {
-  float base = kind < 0.5 ? uGrassDensity.x : (kind < 1.5 ? uGrassDensity.y : uGrassDensity.z);
+  // Grass, and a levee's grass (3), at the grass's density.
+  float base = kind < 0.5 || kind > 2.5 ? uGrassDensity.x : (kind < 1.5 ? uGrassDensity.y : uGrassDensity.z);
   float thin = pow(GRASS_MIN / max(lateral, GRASS_MIN), GRASS_FALLOFF);
   return base * thin * (1.0 - smoothstep(uGrassRange.y, uGrassRange.x, lateral));
 }
@@ -435,7 +445,7 @@ void main() {
   float jitterL = abs(kind - 1.0) < 0.5 ? 0.0 : (grassHash(key, 2u) - 0.5) * GRASS_JITTER;
   float lateral = region.z + (float(row) + 0.5 + jitterL) * dl;
   float keep = grassDensity(kind, lateral) * dx * dl - grassHash(key, 3u);
-  if (kind > 1.5) {
+  if (abs(kind - 2.0) < 0.5) {
     for (int e = 0; e < GRASS_MAX_EXCLUSIONS; e++) {
       if (float(e) >= uGrassExclusions) break;
       vec4 b = uGrassExclusion[e];
@@ -480,7 +490,9 @@ void main() {
   float t2 = t * t;
   vec2 p = root + across * (side * 0.5 * shape.z * size * (1.0 - t)) + bend * (h * t2);
   float y = h * t * (1.0 - 0.3 * dot(bend, bend) * t2);
-  vec3 local = vec3(p.x, y, -p.y);
+  // A levee's grass grows from the levee's top (render/parcels.ts).
+  float lift = kind > 2.5 ? GRASS_LEVEE_LIFT : 0.0;
+  vec3 local = vec3(p.x, y + lift, -p.y);
 
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
@@ -763,6 +775,7 @@ const GRASS_DEFINES: Record<string, string> = {
   GRASS_THIN_SOFT: glslFloat(THIN_SOFT),
   GRASS_EDGE: glslFloat(GRASS.edgeM),
   GRASS_EDGE_SIZE: glslFloat(GRASS.edgeSize),
+  GRASS_LEVEE_LIFT: glslFloat(LEVEE_HEIGHT_M),
   WIND_TILE: glslFloat(WIND.gustTileM),
   WIND_FLUTTER: glslFloat(WIND.flutter),
 };

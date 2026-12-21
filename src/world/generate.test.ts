@@ -5,11 +5,9 @@ import {
   FAR_CHUNK_SPAN,
   FEATURE_CLEARANCE_M,
   FENCE_POST_RADIUS,
-  FIELD_INNER_JITTER,
-  GROUND_ROW_EDGES,
+  MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
   MOUNTAIN_RIDGE_RAISE,
-  NEAR_GROUND_OUTER,
   FENCE_POST_SPACING,
   POLE_DENSITY_MIN,
   POLE_RADIUS,
@@ -19,13 +17,12 @@ import {
   WIRE_ATTACH_HEIGHTS,
 } from '../config';
 import { hash01 } from '../sim/random';
-import { BIOMES, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
+import { biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
 import { ridgeScale } from './coast';
 import {
   type ChunkDescription,
   chunkStart,
-  fieldBoundary,
-  fieldCover,
+  type GroundStrip,
   generateChunk,
   generateChunkRidges,
   MAX_CHUNK_INDEX,
@@ -35,8 +32,10 @@ import {
   ridgeHeight,
   standingPolePosition,
 } from './generate';
+import { PARCEL_KINDS, parcelRow, type LandBox } from './landuse';
 import { featuresIn, toChunkFeature } from './line';
 import { cameraRelative, chunkOffset } from './track';
+import { clearOfFeatures } from './villages';
 import { keptPoles, keptWireSpans } from './wires';
 
 const SEEDS = [1, 2024, 0xdeadbeef];
@@ -179,33 +178,81 @@ describe('generateChunkRidges', () => {
   });
 });
 
-describe('ground rows', () => {
-  it("staggers the nearest row's inner edge field by field, keeping the rest straight but where a track or ditch cuts a field", () => {
-    for (const seed of SEEDS) {
-      const inner = new Set<number>();
-      for (let index = 0; index < 20; index++) {
+/** Two boxes share some area. */
+const overlap = (a: LandBox, b: LandBox): boolean =>
+  Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > TOL && Math.min(a.lateral1, b.lateral1) - Math.max(a.lateral0, b.lateral0) > TOL;
+
+/** 200 seeds, spread over the uint32 range. */
+const MANY_SEEDS = Array.from({ length: 200 }, (_, i) => (Math.imul(i + 1, 0x9e3779b1) >>> 0) % 0xffffffff);
+
+describe('ground strips', () => {
+  it('lay one strip per parcel, clipped to the chunk, of its kind, with its whole extent along the line (200 seeds)', () => {
+    let parcels = 0;
+    const kinds = new Set<string>();
+    for (const seed of MANY_SEEDS) {
+      for (const index of [-2, 3, 11, 24]) {
         const chunk = generateChunk(seed, index);
-        const cuts = [...chunk.middle.roads, ...chunk.middle.ditches];
-        for (const strip of chunk.middle.groundStrips) {
-          // A piece of a field cut off across the line by a track or ditch starts at its edge
-          // and ends at the next one; otherwise the rows' own edges.
-          const cutStart = cuts.some((c) => c.lateral1 === strip.lateral0);
-          const cutEnd = cuts.some((c) => c.lateral0 === strip.lateral1);
-          if (!cutEnd) expect(strip.lateral1).toBe(GROUND_ROW_EDGES[strip.row + 1]);
-          if (cutStart) continue;
-          if (strip.row === 0) {
-            expect(strip.lateral0).toBeGreaterThanOrEqual(MIDDLE_BAND_MIN);
-            expect(strip.lateral0).toBeLessThanOrEqual(MIDDLE_BAND_MIN + FIELD_INNER_JITTER);
-            // The near grass runs on under it, wherever it starts.
-            expect(strip.lateral0).toBeLessThanOrEqual(NEAR_GROUND_OUTER);
-            inner.add(strip.lateral0);
-          } else {
-            expect(strip.lateral0).toBe(GROUND_ROW_EDGES[strip.row]);
+        const strips = chunk.middle.groundStrips;
+        for (const p of chunk.middle.parcels) {
+          const mine = strips.filter((s) => s.parcel === p.id);
+          if (p.x1 <= 0 || p.x0 >= chunk.length) {
+            expect(mine).toEqual([]);
+            continue;
+          }
+          parcels++;
+          kinds.add(p.kind);
+          expect(mine.length, `seed ${seed} chunk ${index} parcel ${p.id}`).toBe(1);
+          const s = mine[0] as GroundStrip;
+          expect(s.cover).toBe(p.kind);
+          expect(s.row).toBe(parcelRow(p));
+          expect([s.x0, s.x1, s.lateral0, s.lateral1]).toEqual([Math.max(p.x0, 0), Math.min(p.x1, chunk.length), p.lateral0, p.lateral1]);
+          expect([s.parcelX0, s.parcelX1]).toEqual([p.x0, p.x1]);
+          expect(s.shade).toBeGreaterThanOrEqual(0);
+          expect(s.shade).toBeLessThan(1);
+        }
+        // Every other strip is the open verge between them, within the band.
+        for (const s of strips) {
+          if (s.parcel !== null) {
+            expect(chunk.middle.parcels.some((p) => p.id === s.parcel)).toBe(true);
+            continue;
+          }
+          expect(s.cover).toBe('verge');
+          expect([s.parcelX0, s.parcelX1]).toEqual([s.x0, s.x1]);
+          expect(s.lateral0).toBeGreaterThanOrEqual(MIDDLE_BAND_MIN);
+          expect(s.lateral1).toBeLessThanOrEqual(MIDDLE_BAND_MAX);
+          expect(s.x0).toBeGreaterThanOrEqual(0);
+          expect(s.x1).toBeLessThanOrEqual(chunk.length);
+          expect(Math.min(s.x1 - s.x0, s.lateral1 - s.lateral0)).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(parcels).toBeGreaterThan(5000);
+    expect([...kinds].sort()).toEqual([...PARCEL_KINDS].sort());
+  });
+
+  it('overlap no other strip, road, farm track, ditch or river valley, and keep the parcels out of the exclusions (200 seeds)', () => {
+    const problems: string[] = [];
+    let checked = 0;
+    for (const seed of MANY_SEEDS) {
+      for (const index of [-2, 3, 11, 24, 37]) {
+        const chunk = generateChunk(seed, index);
+        const { groundStrips: strips, roads, ditches, rivers } = chunk.middle;
+        const features = featuresIn(seed, chunk.start - 600, chunk.start + chunk.length + 600).filter((f) => f.kind !== 'crossing');
+        for (let i = 0; i < strips.length; i++) {
+          const s = strips[i] as GroundStrip;
+          const where = `seed ${seed} chunk ${index} ${s.cover} ${s.x0}–${s.x1}, ${s.lateral0}–${s.lateral1}`;
+          checked++;
+          for (let j = i + 1; j < strips.length; j++) if (overlap(s, strips[j] as GroundStrip)) problems.push(`${where}: overlaps a strip`);
+          for (const r of [...roads, ...ditches]) if (overlap(s, r)) problems.push(`${where}: overlaps ${r.kind} ${r.id}`);
+          for (const v of rivers) if (Math.min(s.x1, v.x1) - Math.max(s.x0, v.x0) > TOL) problems.push(`${where}: in a river valley`);
+          if (s.parcel !== null && !clearOfFeatures(features, chunk.start + s.x0, chunk.start + s.x1, s.lateral0, s.lateral1)) {
+            problems.push(`${where}: in a feature's exclusion`);
           }
         }
       }
-      expect(inner.size).toBeGreaterThan(10);
     }
+    expect(problems).toEqual([]);
+    expect(checked).toBeGreaterThan(10_000);
   });
 });
 
@@ -344,50 +391,36 @@ describe('continuity across chunk boundaries', () => {
     }
   });
 
-  it('tiles every ground row across chunks without gaps, round the lanes, farm tracks and ditches', () => {
+  it('tiles the middle band across chunks without gaps, round the lanes, farm tracks, ditches and river valleys', () => {
     for (const seed of SEEDS) {
       let pair = 0;
       for (const [a, b] of chunkPairs(seed)) {
-        // Every third pair is sampled point by point (all of them would be slow).
+        // Every third pair is sampled point by point (all of them would be slow): every point of
+        // the band is in exactly one strip, or in a river valley (which drops below the ground)
+        // or a road, track or ditch (which the strips are cut round) and in no strip.
         const sample = pair++ % 3 === 0;
-        const rows = new Set(a.middle.groundStrips.map((s) => s.row));
-        expect(rows.size).toBeGreaterThan(0);
-        // The fields cover all the ground but the river valleys, which drop below them, and the
-        // land use's roads, tracks and ditches, which the fields are cut round: every point of a
-        // row (out past the nearest row's staggered start) is in exactly one strip, or in a
-        // valley or a road, track or ditch and in no strip.
+        const strips = a.middle.groundStrips;
+        expect(strips.length).toBeGreaterThan(0);
         const valleys = a.middle.rivers;
         const cuts = [...a.middle.roads, ...a.middle.ditches];
-        for (const row of rows) {
-          const l0 = row === 0 ? NEAR_GROUND_OUTER + 0.05 : (GROUND_ROW_EDGES[row] as number) + 0.05;
-          const l1 = (GROUND_ROW_EDGES[row + 1] as number) - 0.05;
-          const strips = a.middle.groundStrips.filter((s) => s.row === row);
-          for (let x = 0.13; sample && x < CHUNK_LENGTH; x += 1.37) {
-            for (let l = l0; l < l1; l += 1.09) {
-              const inStrips = strips.filter((s) => x >= s.x0 && x < s.x1 && l >= s.lateral0 && l < s.lateral1).length;
-              const cut = cuts.some((c) => x >= c.x0 && x < c.x1 && l >= c.lateral0 && l < c.lateral1);
-              const valley = valleys.some((v) => x >= v.x0 && x < v.x1);
-              expect(inStrips, `seed ${seed} chunk ${a.index} row ${row} at ${x}, ${l}`).toBe(cut || valley ? 0 : 1);
-            }
+        for (let x = 0.13; sample && x < CHUNK_LENGTH; x += 1.37) {
+          for (let l = MIDDLE_BAND_MIN + 0.05; l < MIDDLE_BAND_MAX; l += 1.09) {
+            const inStrips = strips.filter((s) => x >= s.x0 && x < s.x1 && l >= s.lateral0 && l < s.lateral1).length;
+            const cut = cuts.some((c) => x >= c.x0 && x < c.x1 && l >= c.lateral0 && l < c.lateral1);
+            const valley = valleys.some((v) => x >= v.x0 && x < v.x1);
+            expect(inStrips, `seed ${seed} chunk ${a.index} at ${x}, ${l}`).toBe(cut || valley ? 0 : 1);
           }
-          // A strip is a piece of its field: within the piece, and the piece within the field.
-          for (const s of strips) {
-            expect(s.x0).toBeGreaterThanOrEqual(s.pieceX0 - TOL);
-            expect(s.x1).toBeLessThanOrEqual(s.pieceX1 + TOL);
-            expect(s.pieceX0).toBeGreaterThanOrEqual(fieldBoundary(seed, row, s.field) - a.start - TOL);
-            expect(s.pieceX1).toBeLessThanOrEqual(fieldBoundary(seed, row, s.field + 1) - a.start + TOL);
-          }
-          // A piece cut by the boundary continues with the same identity on the other side.
-          for (const last of strips.filter((s) => s.x1 === CHUNK_LENGTH)) {
-            const first = b.middle.groundStrips.find((s) => s.row === row && s.x0 === 0 && s.lateral0 === last.lateral0);
-            expect(first, `seed ${seed} chunk ${a.index} row ${row}`).toBeDefined();
-            expect(first?.field).toBe(last.field);
-            expect(first?.cover).toBe(last.cover);
-            expect(first?.shade).toBe(last.shade);
-            expect(first?.lateral1).toBe(last.lateral1);
-            expect(first?.pieceX0).toBeCloseTo(last.pieceX0 - CHUNK_LENGTH, 9);
-            expect(first?.pieceX1).toBeCloseTo(last.pieceX1 - CHUNK_LENGTH, 9);
-          }
+        }
+        // A parcel cut by the boundary continues as the same strip on the other side.
+        for (const last of strips.filter((s) => s.x1 === CHUNK_LENGTH && s.parcel !== null)) {
+          const first = b.middle.groundStrips.find((s) => s.parcel === last.parcel);
+          expect(first, `seed ${seed} chunk ${a.index} parcel ${last.parcel}`).toBeDefined();
+          expect(first?.x0).toBe(0);
+          expect(first?.cover).toBe(last.cover);
+          expect(first?.shade).toBe(last.shade);
+          expect([first?.lateral0, first?.lateral1]).toEqual([last.lateral0, last.lateral1]);
+          expect(first?.parcelX0).toBeCloseTo(last.parcelX0 - CHUNK_LENGTH, 9);
+          expect(first?.parcelX1).toBeCloseTo(last.parcelX1 - CHUNK_LENGTH, 9);
         }
       }
     }
@@ -501,27 +534,6 @@ describe('embankment structure', () => {
     }
     expect(marked.bridge).toBeGreaterThan(0);
     expect(marked.tunnel).toBeGreaterThan(0);
-  });
-});
-
-describe('ground cover', () => {
-  it('is chosen from the biome weights at each field, the same on both sides of a chunk edge', () => {
-    const seen = new Set<string>();
-    for (const seed of SEEDS) {
-      for (let index = 0; index < 150; index++) {
-        for (const strip of generateChunk(seed, index).middle.groundStrips) {
-          seen.add(strip.cover);
-          expect(strip.cover).toBe(fieldCover(seed, strip.row, strip.field));
-          const middle = (fieldBoundary(seed, strip.row, strip.field) + fieldBoundary(seed, strip.row, strip.field + 1)) / 2;
-          const weights = biomeWeights(seed, middle);
-          const biome = strip.cover === 'paddy' || strip.cover === 'field' ? 'paddies' : strip.cover;
-          // Only a biome present at the field covers it; where one biome is alone, it is that one.
-          expect(weights[biome]).toBeGreaterThan(0);
-          for (const b of BIOMES) if (weights[b] === 1) expect(biome).toBe(b);
-        }
-      }
-    }
-    expect([...seen].sort()).toEqual(['coast', 'field', 'forest', 'mountain', 'paddy', 'river', 'village']);
   });
 });
 
