@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT } from './views';
 
 // The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
 // Speeds are in m/s on the debug handle; the label shows km/h.
@@ -184,6 +185,9 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
   });
+  // Counts only, which do not depend on the canvas's size: draw small, so the frames of High
+  // and Ultra between the presses stay cheap on SwiftShader (#78).
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=7&freeze=500&quality=low');
   await started(page);
 
@@ -236,9 +240,15 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
   expect(errors).toEqual([]);
 });
 
-test('the settings menu picks the quality, moves by the arrows, persists the choice and closes on Esc', async ({ page }) => {
+// The settings menu in two tests (#78): picking and keeping a preset, which switches the
+// renderer to Medium and draws its frames from then on, and closing the menu, which switches
+// nothing, so its many waits for the bar run on Low's cheap frames. Every preset's switch is
+// covered by the Q cycle above. Both draw at 640×360, where the menu (about 240 px tall) still
+// fits above the bar, so the frames each action waits for stay cheap on SwiftShader.
+test('the settings menu picks the quality, moves by the arrows and persists the choice', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=7&freeze=500');
   await started(page);
   const gear = page.locator('#settings-button');
@@ -264,10 +274,12 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   await expect(item('auto')).toHaveText('Auto');
   expect((await ride(page)).targetSpeed).toBe(speed);
 
-  await item('high').click();
-  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'high', preset: 'high', dprCap: 1.5 });
-  expect(await page.evaluate(() => localStorage.getItem('window-seat.quality'))).toBe('high');
-  await expect(item('high')).toHaveAttribute('aria-checked', 'true');
+  // Medium, the one preset this test switches to: Auto acts as it below, so picking Auto
+  // compiles nothing more.
+  await item('medium').click();
+  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'medium', preset: 'medium', dprCap: 1.25 });
+  expect(await page.evaluate(() => localStorage.getItem('window-seat.quality'))).toBe('medium');
+  await expect(item('medium')).toHaveAttribute('aria-checked', 'true');
   await expect(item('low')).toHaveAttribute('aria-checked', 'false');
   // Picking leaves the menu open, so presets can be compared.
   await expect(menu).toBeVisible();
@@ -278,20 +290,41 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   // Neither pauses the ride nor changes its speed.
   await page.locator('.ws-menu-heading').click();
   await expect(menu).toBeVisible();
-  await expect(item('high')).toBeFocused();
-  await page.keyboard.press('ArrowUp');
   await expect(item('medium')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(item('low')).toBeFocused();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowDown');
   await expect(item('auto')).toBeFocused();
   expect(await ride(page)).toMatchObject({ targetSpeed: speed, paused: false });
-  expect(await page.evaluate(() => window.__windowSeat!.quality.choice)).toBe('high');
+  expect(await page.evaluate(() => window.__windowSeat!.quality.choice)).toBe('medium');
   // Space on an option picks it; Auto then shows the preset it is on.
   await page.keyboard.press('Space');
   await expect(item('auto')).toHaveText('Auto (Medium)');
   await expect(item('auto')).toHaveAttribute('aria-checked', 'true');
   expect(await ride(page)).toMatchObject({ targetSpeed: speed, paused: false });
+
+  // The choice persists: a load without ?quality= starts on it. Auto starts on Medium: picking
+  // Medium cleared its record, and a step it took since on frame intervals held for that visit
+  // only (#49).
+  await page.goto('./?seed=7&freeze=500');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'auto', preset: 'medium', dprCap: 1.25 });
+  expect(errors).toEqual([]);
+});
+
+test('the settings menu closes on Esc, Tab and a press outside, and stays on screen on a narrow phone', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  const gear = page.locator('#settings-button');
+  const menu = page.locator('#settings-menu');
+  await wakeControls(page);
+  await gear.click();
+  await expect(menu).toBeVisible();
+  await expect(page.locator('#settings-quality-low')).toBeFocused();
 
   // Esc closes the menu, focus back on the gear; Tab and a press outside close it too.
   await page.keyboard.press('Escape');
@@ -299,8 +332,8 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
   await expect(gear).toBeFocused();
   // Focus after Esc is not a keyboard user's Tab, so the bar's countdown runs: wake it, as the
-  // checks since Esc take a few of Medium's frames on SwiftShader. Then rest the mouse on the
-  // gear, which holds the bar while the click itself waits for its frames (#84).
+  // checks since Esc can take a few frames on SwiftShader. Then rest the mouse on the gear, which
+  // holds the bar while the click itself waits for its frames (#84).
   await wakeControls(page);
   const at = (await gear.boundingBox())!;
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -326,13 +359,8 @@ test('the settings menu picks the quality, moves by the arrows, persists the cho
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(360);
-
-  // The choice persists: a load without ?quality= starts on it. Auto starts on Medium: picking
-  // High cleared its record, and a step it took since on frame intervals held for that visit
-  // only (#49).
-  await page.goto('./?seed=7&freeze=500');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
-  expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'auto', preset: 'medium', dprCap: 1.25 });
+  // Closing switched nothing: the ride is still on the e2e build's Low.
+  expect(await page.evaluate(() => window.__windowSeat!.quality.choice)).toBe('low');
   expect(errors).toEqual([]);
 });
 
@@ -685,8 +713,11 @@ test.describe('reduced motion', () => {
   });
 
   test('the same view has fewer near poles under reduced motion', async ({ page }) => {
-    // Frozen at one place on one line, so both loads see exactly the same stretch.
+    // Frozen at one place on one line, so both loads see exactly the same stretch. Drawn small,
+    // so the 80 frames of the two rides along it stay cheap on SwiftShader (#78): a pole's place
+    // is a fraction of the canvas, the same at any size of the same aspect.
     const url = './?seed=7&freeze=1000';
+    await page.setViewportSize(SMALL_VIEWPORT);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(url);
     await started(page);

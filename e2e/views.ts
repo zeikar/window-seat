@@ -20,6 +20,13 @@ import { RENDER_WAIT } from './timing';
 /** The size the screenshot, preset and budget tests draw at. */
 export const SMALL_VIEWPORT = { width: 640, height: 360 } as const;
 
+/**
+ * The size the long resource-count rides draw at (#78): they draw hundreds of frames, and
+ * nothing they count depends on the canvas's size (the same 16:9 view, a quarter of
+ * SMALL_VIEWPORT's pixels to fill on SwiftShader).
+ */
+export const COUNTS_VIEWPORT = { width: 320, height: 180 } as const;
+
 /** The six reference views, in REFERENCE_VIEWS' order. */
 export const VIEW_NAMES = Object.keys(REFERENCE_VIEWS) as ReferenceViewName[];
 
