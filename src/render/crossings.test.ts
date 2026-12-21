@@ -120,7 +120,7 @@ describe('crossing layers', () => {
       let shown = 0;
       let inView = 0;
       for (let t = 0.05; t <= 1; t += 0.1) {
-        const x = signal.pivotX - CROSSING_ARM_LENGTH * t;
+        const x = signal.pivotX + CROSSING_ARM_LENGTH * t;
         const arm = seen(view, x, CROSSING_BARRIER_PIVOT_HEIGHT - CROSSING_ARM_RADIUS, signal.armLateral);
         if (arm.x < 0.05 || arm.x > 0.95) continue;
         inView++;
@@ -151,11 +151,33 @@ describe('crossing layers', () => {
     expect(litLamps(assembly!)).toEqual([0]);
     const pivot = assembly!.getObjectByName('crossing-barrier')!;
     expect(Math.abs(pivot.rotation.z)).toBe(0);
+    // Down, the arm runs from beside the post (beyond the road's −x edge) across the road to
+    // just short of its +x edge, at the arm's lateral.
+    world.object.updateMatrixWorld(true);
+    /** A point of the arm (in the pivot's frame) as (world distance, height, lateral), the train at `distance`. */
+    const along = (local: Vector3, distance = at): Vector3 => {
+      const p = world.object.worldToLocal(pivot.localToWorld(local));
+      return new Vector3(p.x + distance, p.y, -p.z);
+    };
+    const root = along(new Vector3(0, 0, 0));
+    const tip = along(new Vector3(CROSSING_ARM_LENGTH, 0, 0));
+    expect(root.x).toBeCloseTo(signal.pivotX, 6);
+    expect(root.x).toBeLessThan(crossing.roadStart);
+    expect(tip.x).toBeCloseTo(signal.tipX, 6);
+    expect(tip.x).toBeGreaterThan(crossing.roadEnd - 0.5);
+    expect(tip.x).toBeLessThan(crossing.roadEnd);
+    expect(tip.y).toBeCloseTo(CROSSING_BARRIER_PIVOT_HEIGHT, 6);
+    expect(tip.z).toBeCloseTo(signal.armLateral, 6);
     // Well past, the lights are off and the arm is up, nearly upright.
     world.update(at + 120, CROSSING_BLINK_PERIOD_S / 4);
     expect(assembly!.visible).toBe(true);
     expect(litLamps(assembly!)).toEqual([]);
-    expect(pivot.rotation.z).toBeCloseTo((-CROSSING_ARM_UP_DEG * Math.PI) / 180, 9);
+    expect(pivot.rotation.z).toBeCloseTo((CROSSING_ARM_UP_DEG * Math.PI) / 180, 9);
+    // Up, its tip stands over the pivot's side of the road, not over the road.
+    world.object.updateMatrixWorld(true);
+    const up = along(new Vector3(CROSSING_ARM_LENGTH, 0, 0), at + 120);
+    expect(up.y).toBeGreaterThan(CROSSING_BARRIER_PIVOT_HEIGHT + 0.9 * CROSSING_ARM_LENGTH);
+    expect(Math.abs(up.x - signal.pivotX)).toBeLessThan(0.1 * CROSSING_ARM_LENGTH);
     world.dispose();
   });
 });

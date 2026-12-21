@@ -34,7 +34,6 @@ import {
   CROSSING_POST_LATERAL,
   CROSSING_POST_RADIUS,
   CROSSING_RAMP_RUN_M,
-  CROSSING_ROAD_OUTER_M,
   CROSSING_ROAD_WIDTH_M,
   CROSSING_SIGN_ANGLE_DEG,
   CROSSING_SIGN_HEIGHT,
@@ -57,6 +56,7 @@ import {
   crossingState,
 } from '../world/crossings';
 import type { ChunkDescription } from '../world/generate';
+import { LANE_INNER } from '../world/landuse';
 import { CROSSING_HALF_EXTENT, ownsPoint } from '../world/line';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from './ChunkBuilder';
 import { createLightColors, createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
@@ -72,8 +72,10 @@ import { createLightColors, createOutline, createOutlineMaterial, createSurfaceM
  *   time, so `?freeze` holds them still. A lit lamp shows its full red whatever the sun, with
  *   no glow.
  * - `crossingRoads` (middle band, as the road runs out across the fields): each crossing's road
- *   from the track, down its ramp and out to CROSSING_ROAD_OUTER_M, with white edge lines; each
- *   chunk draws the part of the road inside it.
+ *   from the track down its ramp to LANE_INNER, with white edge lines out to
+ *   CROSSING_EDGE_LINE_OUTER_M; each chunk draws the part of the road inside it. From the ramp's
+ *   foot the road runs on as the land use's lane (world/landuse.ts), which the middle band's
+ *   ground draws with the farm tracks and ditches (render/roads.ts), so nothing is drawn twice.
  */
 
 /**
@@ -161,8 +163,8 @@ function signalGeometry(): BufferGeometry {
     }
   });
 
-  // The barrier's machine, behind the arm, with a black band.
-  const mx = -CROSSING_BARRIER_OFFSET_M;
+  // The barrier's machine, behind the arm's pivot (towards the road, +x), with a black band.
+  const mx = CROSSING_BARRIER_OFFSET_M;
   const mz = -(CROSSING_MACHINE_LATERAL - CROSSING_POST_LATERAL);
   const size = 2 * CROSSING_MACHINE_HALF_SIZE;
   const machine = new BoxGeometry(size, CROSSING_MACHINE_HEIGHT, size);
@@ -174,7 +176,7 @@ function signalGeometry(): BufferGeometry {
   return merge(parts);
 }
 
-/** The barrier's arm in black and yellow stripes, along −x from its pivot, with the counterweight beyond it. */
+/** The barrier's arm in black and yellow stripes, along +x from its pivot (across the road), with the counterweight behind it. */
 function armGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const stripes = 2 * Math.round((CROSSING_ARM_LENGTH / CROSSING_ARM_STRIPE_M - 1) / 2) + 1;
@@ -182,11 +184,11 @@ function armGeometry(): BufferGeometry {
   for (let i = 0; i < stripes; i++) {
     const g = new CylinderGeometry(CROSSING_ARM_RADIUS, CROSSING_ARM_RADIUS, piece, 10, 1);
     g.rotateZ(Math.PI / 2);
-    g.translate(-piece * (i + 0.5), 0, 0);
+    g.translate(piece * (i + 0.5), 0, 0);
     parts.push(paint(g, stripe(i, true)));
   }
   const weight = new BoxGeometry(CROSSING_COUNTERWEIGHT_M, 0.2, 0.16);
-  weight.translate(CROSSING_COUNTERWEIGHT_M / 2, 0, 0);
+  weight.translate(-CROSSING_COUNTERWEIGHT_M / 2, 0, 0);
   parts.push(paint(weight, CROSSING.stripeBlack));
   const hub = new CylinderGeometry(0.1, 0.1, 0.2, 12, 1);
   hub.rotateX(Math.PI / 2);
@@ -232,7 +234,7 @@ function signalAssembly(kit: SignalKit): SignalAssembly {
   const unlit: [Mesh, Mesh] = [lens(0, false), lens(1, false)];
   const pivot = new Group();
   pivot.name = 'crossing-barrier';
-  pivot.position.set(-CROSSING_BARRIER_OFFSET_M, CROSSING_BARRIER_PIVOT_HEIGHT, -(CROSSING_BARRIER_LATERAL - CROSSING_POST_LATERAL));
+  pivot.position.set(CROSSING_BARRIER_OFFSET_M, CROSSING_BARRIER_PIVOT_HEIGHT, -(CROSSING_BARRIER_LATERAL - CROSSING_POST_LATERAL));
   const arm = new Mesh(kit.arm, kit.material);
   arm.name = 'crossing-arm';
   pivot.add(arm, createOutline(arm, kit.outline));
@@ -249,7 +251,8 @@ function show({ lit, unlit, pivot }: SignalAssembly, lamp: number, down: number)
   unlit[0].visible = lamp !== 0;
   lit[1].visible = lamp === 1;
   unlit[1].visible = lamp !== 1;
-  pivot.rotation.z = -(1 - down) * UP_RAD;
+  // The arm runs along +x: a positive turn about z lifts its tip.
+  pivot.rotation.z = (1 - down) * UP_RAD;
 }
 
 const state = createCrossingState();
@@ -434,7 +437,7 @@ export const crossingRoads: LayerKind<ChunkDescription> = {
     const asphalt = createSurfaceMaterial(look, 'asphalt', { color: CROSSING.asphalt });
     const paintMaterial = createSurfaceMaterial(look, 'roadPaint', { color: CROSSING.roadLine });
     const kit: RoadKit = {
-      road: roadGeometry(CROSSING_ROAD_INNER, CROSSING_ROAD_OUTER_M, 0),
+      road: roadGeometry(CROSSING_ROAD_INNER, LANE_INNER, 0),
       line: roadGeometry(EMBANKMENT_CREST_HALF_WIDTH, CROSSING_EDGE_LINE_OUTER_M, 0.012),
       asphalt,
       paint: paintMaterial,

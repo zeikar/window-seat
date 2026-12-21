@@ -39,7 +39,8 @@ import { trackCentreline } from './track';
  * A crossing's road runs straight out from the line on the window side, across the track flush
  * with the rail top, down a ramp off the embankment and on across the fields. Its signal post
  * (two red lamps under the black-and-yellow crossing sign) and barrier stand by the road at the
- * fence line, where the window shows them; the generator already leaves the fence open and the
+ * fence line, on the road's −x side (its screen-right edge, the world being mirrored), where the
+ * window shows them; the generator already leaves the fence open and the
  * utility poles clear across the crossing's extent.
  */
 
@@ -71,20 +72,26 @@ export interface CrossingLayout {
 export const CROSSING_ARM_LENGTH =
   CROSSING_ROAD_WIDTH_M + CROSSING_POST_OFFSET_M - CROSSING_BARRIER_OFFSET_M - CROSSING_ARM_TIP_INSET_M;
 
-/** Along-line offsets of the two lamps' centres from the post (m): lamp 0 on the road's side, lamp 1 beyond. */
-export const CROSSING_LAMP_OFFSETS: readonly [number, number] = [-CROSSING_LAMP_HALF_SPACING, CROSSING_LAMP_HALF_SPACING];
+/** Along-line offsets of the two lamps' centres from the post (m): lamp 0 on the road's side (+x), lamp 1 beyond. */
+export const CROSSING_LAMP_OFFSETS: readonly [number, number] = [CROSSING_LAMP_HALF_SPACING, -CROSSING_LAMP_HALF_SPACING];
 
-/** Where a crossing's signal post and barrier stand, given its road's edges along the line (any frame). */
+/**
+ * Where a crossing's signal post and barrier stand, given its road's edges along the line (any
+ * frame): the post CROSSING_POST_OFFSET_M beyond the road's −x edge, the barrier's pivot beside
+ * it towards the road, and the arm reaching across the road towards +x. The world is drawn
+ * mirrored (config.ts, TRAVEL_SCREEN_X), so the post stands at the road's screen-right edge: on
+ * the left of road traffic coming towards the track, as Japan drives.
+ */
 export function crossingSignal(roadX0: number, roadX1: number): CrossingSignal {
-  const postX = roadX1 + CROSSING_POST_OFFSET_M;
-  const pivotX = postX - CROSSING_BARRIER_OFFSET_M;
+  const postX = roadX0 - CROSSING_POST_OFFSET_M;
+  const pivotX = postX + CROSSING_BARRIER_OFFSET_M;
   return {
     centreX: (roadX0 + roadX1) / 2,
     postX,
     postLateral: CROSSING_POST_LATERAL,
     pivotX,
     armLateral: CROSSING_BARRIER_LATERAL,
-    tipX: pivotX - CROSSING_ARM_LENGTH,
+    tipX: pivotX + CROSSING_ARM_LENGTH,
   };
 }
 
@@ -174,14 +181,15 @@ export const crossingFootprints: FootprintSource = (chunk, out) => {
       bottom: 0,
       top: CROSSING_MACHINE_HEIGHT,
     });
-    // The arm sweeps from level, across the road, up to nearly upright: the box round both.
+    // The arm sweeps from level, across the road (+x), up to nearly upright, its counterweight
+    // behind the pivot (−x): the box round both.
     const up = (CROSSING_ARM_UP_DEG * Math.PI) / 180;
     const reach = CROSSING_ARM_LENGTH + CROSSING_ARM_RADIUS;
     out.push({
       source,
       kind: 'crossing-barrier-arm',
-      x0: s.tipX - CROSSING_ARM_RADIUS,
-      x1: s.pivotX + CROSSING_COUNTERWEIGHT_M + CROSSING_ARM_RADIUS,
+      x0: s.pivotX - CROSSING_COUNTERWEIGHT_M - CROSSING_ARM_RADIUS,
+      x1: s.tipX + CROSSING_ARM_RADIUS,
       lateral0: s.armLateral - CROSSING_ARM_RADIUS,
       lateral1: s.armLateral + CROSSING_ARM_RADIUS,
       bottom: CROSSING_BARRIER_PIVOT_HEIGHT - CROSSING_COUNTERWEIGHT_M * Math.sin(up) - CROSSING_ARM_RADIUS,

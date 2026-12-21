@@ -31,6 +31,7 @@ import { landReachOver } from './coast';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { fieldBoundary, fieldCover } from './fields';
+import { landUseIn, overlapsAny, type LandBox } from './landuse';
 import { featuresIn, type LineFeature } from './line';
 import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
 
@@ -48,8 +49,9 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * within VILLAGE_FEATURE_CLEARANCE_M of a line feature's extent is left empty: of a crossing's
  * road and aprons, a tunnel or a bridge at any lateral distance, of a station's platform out to
  * STATION_YARD_LATERAL_M (its building and forecourt), beyond which the village goes on behind
- * the station. Beside each crossing whose corner is on a village field, a few vending machines
- * stand by the road, facing the line.
+ * the station. A lot a road, farm track or ditch of the land use runs through (world/landuse.ts)
+ * is left empty too. Beside each crossing whose corner is on a village field, a few vending
+ * machines stand by the road, facing the line, where no farm track or ditch runs.
  *
  * So the village content follows the biome weight field by field: none where the village
  * weight is 0 (a field reaching past the weight's end leaves its lots there empty), as dense as
@@ -140,12 +142,13 @@ export function lotsAcross(row: number): number {
 /**
  * Pool sizes: the most houses of one type, and vending machines of one scheme, a slot draws per
  * chunk. The hard bounds (every lot a house of one type: 84; three machines in front of each)
- * are far above what the shares and odds produce (at most 29 houses of a type and 24 machines
- * of a scheme over 250 seeds × 600 chunks), so the pools are sized from those with headroom;
+ * are far above what the shares and odds produce (at most 27 houses of a type and 22 machines
+ * of a scheme over 250 seeds × 600 chunks, since the lots a road, farm track or ditch runs
+ * through stay empty), so the pools are sized from those with headroom;
  * world/villages.test.ts checks a sample of chunks stays within 80% of them. A chunk beyond a
  * pool would drop its extra instances, not fail.
  */
-export const MAX_HOUSES_PER_TYPE = 40;
+export const MAX_HOUSES_PER_TYPE = 36;
 export const MAX_VILLAGE_VENDING_PER_KIND = 32;
 
 /** Furthest any village content reaches past its lot's field, along the line (m). */
@@ -220,6 +223,7 @@ export function generateVillage(seed: number, start: number, end: number): Villa
   const out: VillageContent = { houses: [], vendingMachines: [], trees: [] };
   const margin = FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
   const features = featuresIn(seed, start - margin, end + margin);
+  const roads = landRoadsAndDitches(seed, start - margin, end + margin);
   for (let row = 0; row < ROWS; row++) {
     const across = lotsAcross(row);
     if (across === 0) continue;
@@ -246,13 +250,20 @@ export function generateVillage(seed: number, start: number, end: number): Villa
           const l0 = lateral0 + LOT_MARGIN_M + c * lotDepth;
           if (l0 + lotDepth > reach) continue;
           if (!clearOfFeatures(features, x0, x1, l0, l0 + lotDepth)) continue;
+          if (overlapsAny(roads, x0, x1, l0, l0 + lotDepth)) continue;
           fillLot(seed, j, row * ROW_STRIDE + a * LOT_STRIDE + c, row, x0, x1, l0, l0 + lotDepth, start, end, out);
         }
       }
     }
   }
-  crossingVending(seed, features, start, end, out);
+  crossingVending(seed, features, roads, start, end, out);
   return out;
+}
+
+/** The land use's roads, farm tracks and ditches overlapping [from, to) (world m): nothing stands on them. */
+export function landRoadsAndDitches(seed: number, from: number, to: number): LandBox[] {
+  const land = landUseIn(seed, from, to);
+  return [...land.roads, ...land.ditches];
 }
 
 /** One lot's content, kept if its centre is in [start, end). `id` is the lot within field `j`. */
@@ -327,7 +338,14 @@ function fillLot(
 }
 
 /** Vending machines beside each crossing road whose corner lies on a village field. */
-function crossingVending(seed: number, features: readonly LineFeature[], start: number, end: number, out: VillageContent): void {
+function crossingVending(
+  seed: number,
+  features: readonly LineFeature[],
+  roads: readonly LandBox[],
+  start: number,
+  end: number,
+  out: VillageContent,
+): void {
   for (const f of features) {
     if (f.kind !== 'crossing') continue;
     const r = (k: number): number => hash01(seed, f.id, SALT_CROSSING_VENDING + k);
@@ -347,6 +365,7 @@ function crossingVending(seed: number, features: readonly LineFeature[], start: 
     if (fieldBoundary(seed, row, field + 1) < x1 || fieldCover(seed, row, field) !== 'village') continue;
     if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
     if (lateral + VILLAGE_VENDING_DEPTH_M / 2 > landReachOver(seed, x0, x1)) continue;
+    if (overlapsAny(roads, x0, x1, lateral - VILLAGE_VENDING_DEPTH_M / 2, lateral + VILLAGE_VENDING_DEPTH_M / 2)) continue;
     for (let i = 0; i < count; i++) {
       const x = x0 + (i + 0.5) * VILLAGE_VENDING_WIDTH_M;
       if (x >= start && x < end) out.vendingMachines.push({ kind, x: x - start, lateral, rotation: 0 });

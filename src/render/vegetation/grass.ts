@@ -13,11 +13,11 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
+import { BLADE_SHAPES, FIELD_INNER_JITTER, GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
 import { BLADES } from '../../materials';
 import { ALBEDO } from '../../palette';
 import { hash } from '../../sim/random';
-import { fieldBoundary, type ChunkDescription, type GroundCover } from '../../world/generate';
+import type { ChunkDescription, GroundCover } from '../../world/generate';
 import { TUNNEL_HILL_REACH } from '../../world/tunnel';
 import { bakeSurfaceMaps } from '../bake';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from '../ChunkBuilder';
@@ -43,7 +43,9 @@ import { Wind } from './wind';
 // they never strobe) or a village's yard (grass, sparser, clear of every house's box: its
 // gravel yard). Paddy water (the paddy within its levees) holds only rice; a crossing road, a
 // bridge's river valley, a tunnel's hill, the forest and the coast hold none, and no clump is
-// nearer than MIDDLE_BAND_MIN, so none is on a platform or in the near band.
+// nearer than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's
+// lanes, farm tracks and ditches hold none either: the ground strips are cut round them
+// (world/generate.ts), and the verge's grass stops where they cross it.
 //
 // Density thins smoothly with lateral distance (GRASS: fewer, larger clumps further out, and
 // none past the range, fading over its last share): a clump is kept when its hash is under the
@@ -255,8 +257,10 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
   for (const strip of chunk.middle.groundStrips) {
     const kind = coverKind(strip.cover);
     for (const [x0, x1] of clearSpans(strip.x0, strip.x1, blocked)) {
-      // The embankment's grass verge, out from the middle band's edge to the nearest fields.
-      if (strip.row === 0 && strip.lateral0 > MIDDLE_BAND_MIN + 0.2) {
+      // The embankment's grass verge, out from the middle band's edge to the nearest fields: in
+      // front of a piece of the nearest row that starts there (not one a track or ditch cut off
+      // further out), so never over a cut.
+      if (strip.row === 0 && strip.lateral0 > MIDDLE_BAND_MIN + 0.2 && strip.lateral0 <= MIDDLE_BAND_MIN + FIELD_INNER_JITTER) {
         add(gridDraft(x0, x1, MIDDLE_BAND_MIN, Math.min(strip.lateral0, range), GRASS_KIND.grass, settings));
       }
       if (kind === null || strip.lateral0 >= range) continue;
@@ -266,13 +270,15 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
         add(gridDraft(x0, x1, l0, kind === GRASS_KIND.village ? Math.min(l1, villageReach) : l1, kind, settings));
         continue;
       }
-      // A paddy: rice in its water, inside its levees (the field's own ends, as the ground
-      // draws them, even where a chunk edge cuts it), and grass along its levees.
-      const fieldX0 = fieldBoundary(chunk.seed, strip.row, strip.field) - chunk.start;
-      const fieldX1 = fieldBoundary(chunk.seed, strip.row, strip.field + 1) - chunk.start;
+      // A paddy: rice in its water, inside its levees (the piece of field's own ends, as the
+      // ground draws them, even where a chunk edge cuts it), and grass along its levees.
+      const fieldX0 = strip.pieceX0;
+      const fieldX1 = strip.pieceX1;
       add(riceDraft(Math.max(x0, fieldX0 + LEVEE_WIDTH_M + RICE_INSET_M), Math.min(x1, fieldX1 - LEVEE_WIDTH_M - RICE_INSET_M), strip.lateral0, strip.lateral1, settings));
-      if (strip.lateral0 >= MIDDLE_BAND_MIN) add(leveeDraft(x0, x1, strip.lateral0, strip.lateral0 + LEVEE_WIDTH_M, settings));
-      if (strip.lateral1 <= range) add(leveeDraft(x0, x1, strip.lateral1 - LEVEE_WIDTH_M, strip.lateral1, settings));
+      // (A sliver of a piece, narrower than two levees, is all levee: neither runs past it.)
+      const levee = Math.min(LEVEE_WIDTH_M, strip.lateral1 - strip.lateral0);
+      if (strip.lateral0 >= MIDDLE_BAND_MIN) add(leveeDraft(x0, x1, strip.lateral0, strip.lateral0 + levee, settings));
+      if (strip.lateral1 <= range) add(leveeDraft(x0, x1, strip.lateral1 - levee, strip.lateral1, settings));
     }
   }
 

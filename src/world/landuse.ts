@@ -681,6 +681,55 @@ export function landUseAt(seed: number, x: number, lateral: number): LandItem | 
   return null;
 }
 
+/** Whether a box overlaps any of `items` by a positive area (one frame for both). Boxes that only touch do not. */
+export function overlapsAny(items: readonly LandBox[], x0: number, x1: number, lateral0: number, lateral1: number): boolean {
+  for (const i of items) {
+    if (Math.min(i.x1, x1) - Math.max(i.x0, x0) > EPS && Math.min(i.lateral1, lateral1) - Math.max(i.lateral0, lateral0) > EPS) return true;
+  }
+  return false;
+}
+
+/**
+ * The rectangle from `x0` to `x1` along the line and `lateral0` to `lateral1` across it, less
+ * every box of `cuts` (one frame for all): rectangles that tile what is left, none overlapping a
+ * cut. It is cut into columns at the cuts' edges along the line, each column across the line by
+ * the cuts that span it, and a piece runs on through the next columns while its lateral edges
+ * stay the same, so a cut through the middle leaves as few pieces as it can. Pure: the same
+ * rectangle and cuts give the same pieces, whatever frame they are in, in order along the line.
+ */
+export function cutByLand(cuts: readonly LandBox[], x0: number, x1: number, lateral0: number, lateral1: number): LandBox[] {
+  const hits = cuts.filter((c) => Math.min(c.x1, x1) - Math.max(c.x0, x0) > EPS && Math.min(c.lateral1, lateral1) - Math.max(c.lateral0, lateral0) > EPS);
+  if (hits.length === 0) return [{ x0, x1, lateral0, lateral1 }];
+  const xs = [x0, x1];
+  for (const c of hits) for (const x of [c.x0, c.x1]) if (x > x0 && x < x1) xs.push(x);
+  xs.sort((a, b) => a - b);
+  const out: LandBox[] = [];
+  /** The pieces still running on into the next column, by their lateral edges. */
+  let open: LandBox[] = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i] as number;
+    const b = xs[i + 1] as number;
+    if (b - a <= 0) continue;
+    const over: [number, number][] = [];
+    for (const c of hits) if (c.x0 < b && c.x1 > a) over.push([c.lateral0, c.lateral1]);
+    const next: LandBox[] = [];
+    for (const [l0, l1] of cutSpan(lateral0, lateral1, over)) {
+      const k = open.findIndex((p) => p.lateral0 === l0 && p.lateral1 === l1);
+      if (k >= 0) {
+        const p = open.splice(k, 1)[0] as LandBox;
+        p.x1 = b;
+        next.push(p);
+      } else {
+        next.push({ x0: a, x1: b, lateral0: l0, lateral1: l1 });
+      }
+    }
+    out.push(...open);
+    open = next;
+  }
+  out.push(...open);
+  return out.sort((p, q) => p.x0 - q.x0 || p.lateral0 - q.lateral0);
+}
+
 /** Parcel kinds that are open field cover: nothing may stand on them (PLAN §2, "A place, not props"). */
 export const OPEN_FIELD_KINDS: readonly ParcelKind[] = ['paddy', 'field'];
 
@@ -689,11 +738,8 @@ export const OPEN_FIELD_KINDS: readonly ParcelKind[] = ['paddy', 'field'];
  * block or a dry field by a positive area. Boxes that only touch one's edge do not.
  */
 export function standsOnOpenField(items: readonly LandItem[], box: LandBox): boolean {
-  for (const i of items) {
-    if (!(OPEN_FIELD_KINDS as readonly string[]).includes(i.kind)) continue;
-    if (Math.min(i.x1, box.x1) - Math.max(i.x0, box.x0) > EPS && Math.min(i.lateral1, box.lateral1) - Math.max(i.lateral0, box.lateral0) > EPS) return true;
-  }
-  return false;
+  const open = items.filter((i) => (OPEN_FIELD_KINDS as readonly string[]).includes(i.kind));
+  return overlapsAny(open, box.x0, box.x1, box.lateral0, box.lateral1);
 }
 
 /**

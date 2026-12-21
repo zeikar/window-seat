@@ -1209,7 +1209,11 @@ export const RICE_OPACITY = 0.6;
  * - `blades`: blades per clump (each 2 segments, 3 triangles), and `jitter` the share of a
  *   grid cell a clump may stray from its centre;
  * - `maxEntries`, `maxExclusions`, `maxClumps`: the per-slot table's room (cover regions; the
- *   village's house boxes, whose yards are gravel) and the most clumps one slot draws.
+ *   village's house boxes, whose yards are gravel) and the most clumps one slot draws. The land
+ *   use's tracks and ditches cut the fields into pieces (#96), each its own regions: High's
+ *   chunks need up to about 80 (90% of them 58 or fewer, over 3 seeds × 60 chunks), and those
+ *   the table leaves out are its farthest, in the range's fade. 64 regions and the exclusions
+ *   stay within WebGL 2's least vertex uniforms (256 vectors) with the rest of the shader's.
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
@@ -1222,7 +1226,7 @@ export const GRASS = {
   dense: 1.5,
   blades: 4,
   jitter: 0.85,
-  maxEntries: 48,
+  maxEntries: 64,
   maxExclusions: 32,
   maxClumps: 40_000,
   roadMarginM: 1,
@@ -1450,9 +1454,10 @@ export const STATION_RAILING_SIZE_M = 0.06;
 // the fields. Its signal post (two red lamps under the black-and-yellow crossing sign) and its
 // barrier stand by the road where it leaves the railway's land at the fence line: the window
 // shows nothing of the ground nearer than about 14 m, and the barrier's arm, a metre up, only
-// clears the bench's backrest from about 11 m out. The post stands on the road's far side along
-// the line (+x, the left of road traffic coming towards the track), and the barrier's arm
-// reaches back across the road from beside it.
+// clears the bench's backrest from about 11 m out. The post stands beyond the road's −x edge
+// along the line: the world is drawn mirrored (TRAVEL_SCREEN_X), so that is the road's
+// screen-right edge, on the left of road traffic coming towards the track, as Japan drives. The
+// barrier's pivot stands beside the post, and its arm reaches across the road towards +x.
 //
 // The lights and the barrier are pure functions of the train's distance and the ride time
 // (crossingState). The seat may be anywhere in the two-car train, so the train is taken to
@@ -1473,7 +1478,7 @@ export const CROSSING_EDGE_LINE_INSET_M = 0.3;
  * out they would be under a pixel wide.
  */
 export const CROSSING_EDGE_LINE_OUTER_M = 50;
-/** The signal post: lateral, distance beyond the road's edge along the line, height and radius (m). */
+/** The signal post: lateral, distance beyond the road's −x edge along the line, height and radius (m). */
 export const CROSSING_POST_LATERAL = 12;
 export const CROSSING_POST_OFFSET_M = 0.8;
 export const CROSSING_POST_HEIGHT = 3.5;
@@ -1646,6 +1651,13 @@ export const LANDUSE_TRACK_TOP_M = 0.15;
 export const LANDUSE_DITCH_WIDTH_M = 1.2;
 export const LANDUSE_DITCH_DEPTH_M = 0.6;
 export const LANDUSE_DITCH_RIM_M = 0.1;
+/**
+ * How a ditch is drawn (render/roads.ts): its concrete walls' thickness, and how far below the
+ * ground its water stands (m). Where it runs over the near band's grass (nearer than
+ * NEAR_GROUND_OUTER) it is covered by concrete lids, flush with its rims.
+ */
+export const LANDUSE_DITCH_WALL_M = 0.12;
+export const LANDUSE_DITCH_WATER_M = 0.35;
 /**
  * Where a block's rows meet across the line: each edge lies at the ground rows' edge
  * (GROUND_ROW_EDGES[1] and [2]) plus up to LANDUSE_ROW_EDGE_JITTER_M, hashed per block. The

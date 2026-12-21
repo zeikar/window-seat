@@ -31,7 +31,7 @@ import { crossingLayouts, type CrossingLayout } from './crossings';
 import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
-import { generateLandUse, type LandDitch, type LandParcel, type LandRoad } from './landuse';
+import { cutByLand, generateLandUse, landUseIn, type LandBox, type LandDitch, type LandParcel, type LandRoad } from './landuse';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
@@ -121,11 +121,22 @@ export interface EmbankmentSample {
 
 export { fieldBoundary, fieldCover, type GroundCover };
 
-/** A rectangle of one cover in one middle-band row, clipped to the chunk. */
+/**
+ * A rectangle of one cover in one middle-band row, clipped to the chunk. A field is cut into
+ * pieces where the land use's roads, farm tracks and ditches (world/landuse.ts) run through it,
+ * so no strip lies under one; a piece is then cut by river valleys and chunk edges.
+ */
 export interface GroundStrip {
   row: number;
   /** Global index of the field within its row; a field cut by a chunk edge keeps it. */
   field: number;
+  /**
+   * The whole extent along the line of the piece of the field this strip is part of
+   * (chunk-local, unclipped): its levees run round the piece, so a piece cut by a chunk edge or a
+   * river valley keeps them where the piece really ends. Across the line the piece is the strip.
+   */
+  pieceX0: number;
+  pieceX1: number;
   /** Chosen from the biome weights at the field's middle, so the covers blend where biomes do. */
   cover: GroundCover;
   /** Per-field variation in [0, 1) for colour and texture offsets. */
@@ -198,7 +209,8 @@ export interface ChunkDescription {
     /**
      * The land use (world/landuse.ts): every lane, farm track, irrigation ditch and parcel
      * overlapping the chunk, each with its id and its whole extent along the line (chunk-local
-     * and unclipped: draw what lies in [0, length)). Not drawn yet.
+     * and unclipped: draw what lies in [0, length)). The middle band's ground draws the roads,
+     * tracks and ditches (render/roads.ts); the parcels are not drawn yet.
      */
     roads: LandRoad[];
     ditches: LandDitch[];
@@ -390,6 +402,11 @@ function generateGround(
   const strips: GroundStrip[] = [];
   // River valleys drop below the fields: no strip runs into one (world/river.ts).
   const valleys = features.filter((f) => f.kind === 'bridge');
+  // Nor under a road, farm track or ditch: the fields round them are cut into pieces, the same
+  // in every chunk a field reaches (each piece is cut from the whole field, in world distances).
+  const reach = 2 * FIELD_LENGTH;
+  const land = landUseIn(seed, start - reach, end + reach);
+  const cuts: LandBox[] = [...land.roads, ...land.ditches];
   for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
     const edge = GROUND_ROW_EDGES[row] ?? 0;
     const lateral1 = GROUND_ROW_EDGES[row + 1] ?? edge;
@@ -401,17 +418,24 @@ function generateGround(
       if (b1 <= start || b0 >= end) continue;
       // The nearest row's fields start at staggered distances from the line, past the verge.
       const lateral0 = row === 0 ? edge + hash01(seed, j, SALT_FIELD_INNER) * FIELD_INNER_JITTER : edge;
-      for (const [x0, x1] of landSpans(valleys, Math.max(b0, start), Math.min(b1, end))) {
-        strips.push({
-          row,
-          field: j,
-          cover: fieldCover(seed, row, j),
-          shade: hash01(seed, j, SALT_FIELD_KIND + 0x100 + row),
-          x0: x0 - start,
-          x1: x1 - start,
-          lateral0,
-          lateral1,
-        });
+      const cover = fieldCover(seed, row, j);
+      const shade = hash01(seed, j, SALT_FIELD_KIND + 0x100 + row);
+      for (const piece of cutByLand(cuts, b0, b1, lateral0, lateral1)) {
+        if (piece.x1 <= start || piece.x0 >= end) continue;
+        for (const [x0, x1] of landSpans(valleys, Math.max(piece.x0, start), Math.min(piece.x1, end))) {
+          strips.push({
+            row,
+            field: j,
+            pieceX0: piece.x0 - start,
+            pieceX1: piece.x1 - start,
+            cover,
+            shade,
+            x0: x0 - start,
+            x1: x1 - start,
+            lateral0: piece.lateral0,
+            lateral1: piece.lateral1,
+          });
+        }
       }
     }
   }

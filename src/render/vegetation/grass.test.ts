@@ -4,7 +4,7 @@ import { InstancedBufferGeometry, Matrix4, Mesh, type ShaderMaterial, Vector2, V
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE_ROW_M, WIND } from '../../config';
 import { ACTIVE_PALETTE } from '../../palette';
-import { fieldBoundary, generateChunk, type ChunkDescription } from '../../world/generate';
+import { generateChunk, type ChunkDescription } from '../../world/generate';
 import { footprints } from '../../world/gauge';
 import { nextFeature } from '../../world/line';
 import { getBakedTextures, mapBakeCount } from '../bake';
@@ -100,7 +100,7 @@ describe('the grass table and placement', () => {
     }
   });
 
-  it('puts no clump in the near band, past the range, in paddy water, on a road, a platform, a river valley, a house or the sea', () => {
+  it('puts no clump in the near band, past the range, in paddy water, on a road, a farm track, a ditch, a platform, a river valley, a house or the sea', () => {
     const problems: string[] = [];
     let checked = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
@@ -111,11 +111,8 @@ describe('the grass table and placement', () => {
         const houses = boxes.filter((b) => b.kind.startsWith('house-') || b.kind === 'vending-machine');
         const roads = chunk.features.flatMap((f) => (f.kind === 'crossing' ? [[f.roadX0, f.roadX1] as const] : []));
         const valleys = chunk.features.flatMap((f) => (f.kind === 'bridge' ? [[f.x0, f.x1] as const] : []));
-        const fields = chunk.middle.groundStrips.map((s) => ({
-          ...s,
-          fieldX0: fieldBoundary(chunk.seed, s.row, s.field) - chunk.start,
-          fieldX1: fieldBoundary(chunk.seed, s.row, s.field + 1) - chunk.start,
-        }));
+        const land = [...chunk.middle.roads, ...chunk.middle.ditches];
+        const fields = chunk.middle.groundStrips.map((s) => ({ ...s, fieldX0: s.pieceX0, fieldX1: s.pieceX1 }));
         const fail = (c: Clump & { i: number }, why: string): void => {
           if (problems.length < 20) problems.push(`seed ${chunk.seed} chunk ${chunk.index} (${settings.rangeM} m) clump ${c.i} at ${c.x.toFixed(2)}, ${c.lateral.toFixed(2)}: ${why}`);
         };
@@ -124,6 +121,8 @@ describe('the grass table and placement', () => {
           if (c.lateral < MIDDLE_BAND_MIN || c.lateral > settings.rangeM) fail(c, 'out of the band');
           if (c.x < 0 || c.x > chunk.length) fail(c, 'out of the chunk');
           if (roads.some(([x0, x1]) => c.x > x0 && c.x < x1)) fail(c, 'on a road');
+          const on = land.find((r) => c.x > r.x0 && c.x < r.x1 && c.lateral > r.lateral0 && c.lateral < r.lateral1);
+          if (on) fail(c, `on a ${on.kind}`);
           if (valleys.some(([x0, x1]) => c.x > x0 && c.x < x1)) fail(c, 'in a river valley');
           if (platforms.some((p) => c.x > p.x0 && c.x < p.x1 && c.lateral > p.lateral0 && c.lateral < p.lateral1)) fail(c, 'on a platform');
           if (c.kind === GRASS_KIND.village && houses.some((h) => c.x > h.x0 && c.x < h.x1 && c.lateral > h.lateral0 && c.lateral < h.lateral1)) {
@@ -169,10 +168,19 @@ describe('the grass table and placement', () => {
     const chunk = generateChunk(7, 2);
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
       const all = clumps(grassTable(chunk, settings), settings);
-      // Clumps per metre of lateral distance, in 5 m bands out from the middle band's edge.
+      // Clumps per metre of lateral distance, in 5 m bands out from the middle band's edge, over
+      // the ground the band's lanes, farm tracks and ditches leave (scaled to the whole band).
+      const land = [...chunk.middle.roads, ...chunk.middle.ditches];
       const perBand: number[] = [];
       for (let l = MIDDLE_BAND_MIN + 5; l + 5 <= settings.rangeM; l += 5) {
-        perBand.push(all.filter((c) => c.kind !== GRASS_KIND.rice && c.lateral >= l && c.lateral < l + 5).length);
+        let taken = 0;
+        for (const r of land) {
+          const dx = Math.min(r.x1, chunk.length) - Math.max(r.x0, 0);
+          const dl = Math.min(r.lateral1, l + 5) - Math.max(r.lateral0, l);
+          if (dx > 0 && dl > 0) taken += dx * dl;
+        }
+        const count = all.filter((c) => c.kind !== GRASS_KIND.rice && c.lateral >= l && c.lateral < l + 5).length;
+        perBand.push(Math.round((count * chunk.length * 5) / (chunk.length * 5 - taken)));
       }
       // No band holds more than 1.6× the next, nor jumps up by more than noise and a field's edge.
       for (let i = 1; i < perBand.length; i++) expect(perBand[i]!, `${settings.rangeM} m: ${perBand}`).toBeLessThan(perBand[i - 1]! * 1.6 + 40);

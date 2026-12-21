@@ -474,6 +474,23 @@ export const CROSSING = {
   roadLine: 0xf1eee4,
 } as const satisfies Record<string, number>;
 
+/**
+ * The land use's roads, farm tracks and ditches (render/roads.ts, drawn by the middle band's
+ * ground material). A lane is the crossing road's asphalt (CROSSING.asphalt). Lists run dark →
+ * light.
+ */
+export const LAND = {
+  /**
+   * A farm track's packed earth and gravel: its sides and wheel ruts, its dusty tan body, and the
+   * pale dust along its crown.
+   */
+  track: [0x8c7a5e, 0xc2ad86, 0xdccba5],
+  /** An irrigation ditch's precast concrete: its walls, and its rims in the light. */
+  ditch: [0x8d8a86, 0xc4beb3],
+  /** The ditch's water under the sky it mirrors: a shallow green-grey. */
+  ditchWater: 0x6f8f84,
+} as const;
+
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
 
 /**

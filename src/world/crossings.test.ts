@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
+  CROSSING_APRON_M,
   CROSSING_BLINK_PERIOD_S,
+  CROSSING_POST_OFFSET_M,
   CROSSING_ROAD_WIDTH_M,
   CROSSING_TRAIN_REACH_M,
   CROSSING_WARNING_M,
@@ -13,6 +15,7 @@ import {
 import { CROSSING } from '../palette';
 import { Ride } from '../sim/Ride';
 import {
+  CROSSING_ARM_LENGTH,
   createCrossingState,
   crossingFootprints,
   crossingLayouts,
@@ -180,12 +183,32 @@ describe('crossing layout', () => {
     }
   });
 
-  it('stands the signal post and barrier inside the crossing, out at the fence line, with the arm across the road', () => {
+  it('stands the signal post and barrier inside the crossing, out at the fence line, on the road’s −x side, with the arm across the road', () => {
     const s = crossingSignal(100, 100 + CROSSING_ROAD_WIDTH_M);
     expect(s.centreX).toBe(100 + CROSSING_ROAD_WIDTH_M / 2);
-    expect(s.tipX).toBeGreaterThan(100);
-    expect(s.tipX).toBeLessThan(100.5);
-    expect(s.pivotX).toBeGreaterThan(100 + CROSSING_ROAD_WIDTH_M);
+    // The post beyond the road's −x edge (drawn mirrored, its screen-right edge: the left of
+    // traffic coming towards the track), the pivot beside it towards the road, and the arm,
+    // down, across the road to just short of its +x edge.
+    expect(s.postX).toBe(100 - CROSSING_POST_OFFSET_M);
+    expect(s.pivotX).toBeGreaterThan(s.postX);
+    expect(s.pivotX).toBeLessThan(100);
+    expect(s.tipX).toBe(s.pivotX + CROSSING_ARM_LENGTH);
+    expect(s.tipX).toBeLessThan(100 + CROSSING_ROAD_WIDTH_M);
+    expect(s.tipX).toBeGreaterThan(100 + CROSSING_ROAD_WIDTH_M - 0.5);
+    // Its footprints stay within the crossing's extent (the road and its aprons), the arm's
+    // box across the road.
+    const chunk = generateChunk(1, 0);
+    const boxes: Footprint[] = [];
+    crossingFootprints({ ...chunk, near: { ...chunk.near, crossings: [{ id: 0, roadX0: 100, roadX1: 100 + CROSSING_ROAD_WIDTH_M, signal: s }] } }, boxes);
+    const mine = boxes.filter((b) => b.kind === 'crossing-signal' || b.kind.startsWith('crossing-barrier'));
+    expect(mine).toHaveLength(3);
+    for (const b of mine) {
+      expect(b.x0, b.kind).toBeGreaterThanOrEqual(100 - CROSSING_APRON_M);
+      expect(b.x1, b.kind).toBeLessThanOrEqual(100 + CROSSING_ROAD_WIDTH_M + CROSSING_APRON_M);
+    }
+    const arm = mine.find((b) => b.kind === 'crossing-barrier-arm')!;
+    expect(arm.x0).toBeLessThan(100);
+    expect(arm.x1).toBeGreaterThan(s.tipX);
     expect(s.postLateral).toBeGreaterThanOrEqual(FENCE_LATERAL);
     expect(s.armLateral).toBeGreaterThanOrEqual(FENCE_LATERAL);
     // The road runs from the rail top down the ramp to just above the ground.
