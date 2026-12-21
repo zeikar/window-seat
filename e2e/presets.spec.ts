@@ -149,15 +149,17 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   const GROUND = grid(0.7, 0.94, 0.5, 0.58, 6);
   const GROUND_MEAN_DARKENING = 4;
 
-  test('at the station and village views: an eave underside darkens towards blue, the sky and far band keep their bytes, no scene re-render', async ({
-    page,
-  }) => {
+  test('at the station view: the platform roof’s eave underside darkens towards blue, no scene re-render', async ({ page }) => {
     const problems = watchProblems(page);
-    const eavesOn = await mediumFrame(page, 'station', true, EAVES);
-    const eavesOff = await mediumFrame(page, 'station', false, EAVES);
-    expectCreaseDarkens(eavesOn.pixels, eavesOff.pixels, 'station eave');
-    expectGtaoAdds(eavesOn.counts, eavesOff.counts, 'station');
+    const on = await mediumFrame(page, 'station', true, EAVES);
+    const off = await mediumFrame(page, 'station', false, EAVES);
+    expectCreaseDarkens(on.pixels, off.pixels, 'station eave');
+    expectGtaoAdds(on.counts, off.counts, 'station');
+    expect(problems).toEqual([]);
+  });
 
+  test('at the village view: the sky and far band keep their bytes, open ground all but as it was, no scene re-render', async ({ page }) => {
+    const problems = watchProblems(page);
     const points = [...SKY, ...GROUND];
     const on = await mediumFrame(page, 'village', true, points);
     const off = await mediumFrame(page, 'village', false, points);
