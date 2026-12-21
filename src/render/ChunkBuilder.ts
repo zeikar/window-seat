@@ -23,7 +23,6 @@ import {
   FENCE_POST_SPACING,
   FENCE_RAIL_HEIGHTS,
   FENCE_RAIL_SIZE,
-  FIELD_TILE_M,
   GROUND_TILE_M,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
@@ -43,7 +42,8 @@ import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
 import type { ChunkDescription, ChunkRidges, GroundCover } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
-import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays } from './roads';
+import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
+import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays, type GroundKind } from './roads';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
 
@@ -58,8 +58,9 @@ import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
  *
  * - near (5–15 m): concrete poles with inverted-hull outlines, catenary wires between them,
  *   the fence, and the embankment slope with the grass verge out under the nearest fields;
- * - middle (20–150 m): paddies and dry fields with levees, from the baked textures, and the
- *   land use's lanes, farm tracks and ditches between them (render/roads.ts);
+ * - middle (20–150 m): the land use's parcels, paddy blocks with their levees and dry fields
+ *   (render/parcels.ts), from the baked textures, and its lanes, farm tracks and ditches between
+ *   them (render/roads.ts);
  * - far (300 m–3 km): layered ridge silhouettes and the plain below them; no outlines.
  *
  * Feature layers extend a band without editing its slot: each slot also holds one
@@ -149,16 +150,17 @@ export interface FarChunk {
 }
 
 /**
- * How the middle band's own ground draws a strip of a cover: as a rice paddy, as a dry field,
- * or not at all (`none`), leaving the strip to a feature layer that draws that cover itself.
- * The table lives in render/layers.ts (GROUND_COVER_DRAW).
+ * How the middle band's own ground draws a strip of a cover: as a rice paddy (with its raised
+ * levees: render/parcels.ts), as a dry field, as plain grass, or not at all (`none`), leaving the
+ * strip to a feature layer that draws that cover itself. The table lives in render/layers.ts
+ * (GROUND_COVER_DRAW).
  */
-export type GroundDraw = 'paddy' | 'field' | 'none';
+export type GroundDraw = 'paddy' | 'field' | 'grass' | 'none';
 export type GroundCoverDraw = Readonly<Record<GroundCover, GroundDraw>>;
 
-/** The ground material's `aKind` for a drawn strip: 0 a paddy, 1 a dry field (render/roads.ts, GROUND_KIND). */
-export function groundKind(draw: Exclude<GroundDraw, 'none'>): number {
-  return draw === 'paddy' ? GROUND_KIND.paddy : GROUND_KIND.field;
+/** The ground material's `aKind` for a drawn strip (render/roads.ts, GROUND_KIND). */
+export function groundKind(draw: Exclude<GroundDraw, 'none'>): GroundKind {
+  return GROUND_KIND[draw];
 }
 
 /** Most poles in one chunk: nominal spacing, both neighbours jittered inwards, plus one spare. */
@@ -167,11 +169,11 @@ export const MAX_WIRE_SPANS = MAX_POLES * WIRE_ATTACH_HEIGHTS.length;
 export const MAX_FENCE_POSTS = Math.ceil(CHUNK_LENGTH / FENCE_POST_SPACING) + 1;
 export const MAX_FENCE_RAILS = MAX_FENCE_POSTS * FENCE_RAIL_HEIGHTS.length;
 /**
- * Most ground strips in one chunk. Uncut, a row holds at most its shortest fields plus a field
- * cut at each end (33 strips in all); the land use's roads, tracks and ditches cut fields into
- * pieces (world/generate.ts), which takes the most to 36 over 100 seeds × 300 chunks, so the
- * pool is sized from that with headroom (render/World.test.ts checks a sample of chunks stays
- * within 80% of it). A chunk beyond it would drop its extra strips, not fail.
+ * Most ground strips in one chunk: a strip per parcel (the land use's pool,
+ * MAX_LAND_PARCELS_PER_CHUNK, holds them all) and the verge and shore pieces between them beside
+ * the line's features. The most measured is 32 (19 of them verge and shore) over 300 seeds × 300
+ * chunks, so the pool is sized from that with headroom (render/World.test.ts checks a sample of
+ * chunks stays within 80% of it). A chunk beyond it would drop its extra strips, not fail.
  */
 export const MAX_GROUND_STRIPS = 48;
 /** Embankment samples per chunk, both ends included. */
@@ -531,9 +533,9 @@ export class NearSlot {
 }
 
 /**
- * The middle band of one chunk: its paddies and fields as flat strips with levees, and the land
- * use's lanes, farm tracks and ditches (render/roads.ts), all in one dynamic mesh of the ground
- * material, refilled per chunk.
+ * The middle band of one chunk: its parcels as flat strips, the paddies with their raised levees
+ * (render/parcels.ts), and the land use's lanes, farm tracks and ditches (render/roads.ts), all
+ * in one dynamic mesh of the ground material, refilled per chunk.
  */
 export class MiddleSlot {
   readonly group = new Group();
@@ -548,7 +550,7 @@ export class MiddleSlot {
   constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.coverDraw = coverDraw;
     this.group.name = 'middle-chunk';
-    const quads = MAX_GROUND_STRIPS + MAX_LAND_QUADS;
+    const quads = MAX_GROUND_STRIPS + MAX_LEVEE_QUADS + MAX_LAND_QUADS;
     const index: number[] = [];
     for (let q = 0; q < quads; q++) {
       const v = q * 4;
@@ -577,46 +579,22 @@ export class MiddleSlot {
 
   build(chunk: ChunkDescription): void {
     const g = this.ground.geometry;
-    const { position: pos, normal: nor, uv, local, size, kind, shade } = this.arrays;
-    const t = FIELD_TILE_M;
-    let q = 0;
+    const w = this.writer;
+    // The strips, each one quad (no more than the strips' share of the pool), then the paddies'
+    // levees, then the lanes, farm tracks and ditches, on the same ground.
+    w.count = 0;
+    w.capacity = MAX_GROUND_STRIPS;
     for (const strip of chunk.middle.groundStrips) {
-      if (q >= MAX_GROUND_STRIPS) break;
       const draw = this.coverDraw[strip.cover];
       // A cover drawn by its own layer leaves no strip here.
-      if (draw === 'none') continue;
-      // The levees belong to the whole piece of field, so a piece cut by a chunk edge (or a
-      // river valley) keeps its local coordinates from the piece's real start and end.
-      const fieldX0 = strip.pieceX0;
-      const w = strip.pieceX1 - strip.pieceX0;
-      const h = strip.lateral1 - strip.lateral0;
-      for (let c = 0; c < 4; c++) {
-        // Corners counter-clockwise from (x0, lateral0).
-        const x = c === 1 || c === 2 ? strip.x1 : strip.x0;
-        const l = c >= 2 ? strip.lateral1 : strip.lateral0;
-        const v = q * 4 + c;
-        pos[v * 3] = x;
-        pos[v * 3 + 1] = 0;
-        pos[v * 3 + 2] = -l;
-        nor[v * 3] = 0;
-        nor[v * 3 + 1] = 1;
-        nor[v * 3 + 2] = 0;
-        uv[v * 2] = x / t;
-        uv[v * 2 + 1] = l / t;
-        local[v * 2] = x - fieldX0;
-        local[v * 2 + 1] = l - strip.lateral0;
-        size[v * 2] = w;
-        size[v * 2 + 1] = h;
-        kind[v] = groundKind(draw);
-        shade[v] = strip.shade;
-      }
-      q++;
+      if (draw !== 'none') writeStrip(w, strip, groundKind(draw));
     }
-    // Then the lanes, farm tracks and ditches, on the same ground.
-    this.writer.count = q;
-    writeLandUse(this.writer, chunk);
-    q = this.writer.count;
-    pos.fill(0, q * 12);
+    w.capacity = w.count + MAX_LEVEE_QUADS;
+    for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'paddy') writeLevees(w, strip, chunk.length);
+    w.capacity = w.count + MAX_LAND_QUADS;
+    writeLandUse(w, chunk);
+    const q = w.count;
+    this.arrays.position.fill(0, q * 12);
     refreshGeometry(g, q * 6);
     for (const layer of this.layers) layer.build(chunk);
     this.group.visible = true;

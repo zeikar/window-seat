@@ -36,8 +36,12 @@ import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, t
  * the camera is always nearer the line than any of them.
  */
 
-/** The ground material's `aKind` of each surface it draws (render/worldMaterials.ts). */
-export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5 } as const;
+/**
+ * The ground material's `aKind` of each surface it draws (render/worldMaterials.ts): a paddy's
+ * water, a dry field, a lane, a farm track, a ditch's concrete and its water, plain grass (the
+ * verge, an orchard's floor) and a paddy's raised levee (render/parcels.ts).
+ */
+export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7 } as const;
 export type GroundKind = (typeof GROUND_KIND)[keyof typeof GROUND_KIND];
 
 /** How far below the ground the sides of a road or ditch reach, under the strips round it (m). */
@@ -71,12 +75,15 @@ type Facing = 'up' | '+x' | '-x' | '-lateral';
  */
 export class GroundWriter {
   count: number;
+  /** The quad the writer stops before: quads from it on are dropped. */
+  capacity: number;
   constructor(
     private readonly a: GroundArrays,
     first: number,
-    private readonly capacity: number,
+    capacity: number,
   ) {
     this.count = first;
+    this.capacity = capacity;
   }
 
   /**

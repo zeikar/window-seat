@@ -128,11 +128,21 @@ async function litBeside(page: Page, ground: Ground): Promise<{ point: Point; pi
   return i < 0 ? null : { point: steps[i]!, pixel: on[i]! };
 }
 
+/**
+ * Hide the trees (and their shadows): the hamlets' garden trees and the orchards and groves
+ * among them (#97) shade most of the ground between the houses at golden hour, leaving no lit
+ * ground beside a house's shadow. Only the houses cast then.
+ */
+async function hideTrees(page: Page): Promise<void> {
+  expect(await page.evaluate(() => window.__windowSeat!.setMeshesVisible('trees-', false))).toBeGreaterThan(0);
+}
+
 test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
   test('a house shades the ground in the shadow band; with cast shadows off, or the houses hidden, the same pixel is lit', async ({ page }) => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
     expect(await page.evaluate(() => window.__windowSeat!.sun?.cascades.length)).toBe(1);
+    await hideTrees(page);
 
     const candidates = await shadedGround(page, GOLDEN_HOUR.sunElevationDeg);
     const reads = await onOffUnhoused(page, candidates.map((s) => s.point));
@@ -165,18 +175,22 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
   test('setSunElevation moves the shadows: a higher sun lights the ground the low sun shaded, and shades the ground its own shadow falls on', async ({ page }) => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
+    await hideTrees(page);
     const shadedBy = async (elevationDeg: number, up = 0.6) => {
       const candidates = await shadedGround(page, elevationDeg, up);
       const { on, off, unhoused } = await onOffUnhoused(page, candidates.map((s) => s.point));
       // Shaded by a house alone: no other caster's shadow (a tree's) falls there too.
       return candidates.filter((_, i) => grassLike(off[i]!) && luma(on[i]!) < luma(off[i]!) - 8 && same(unhoused[i]!, off[i]!));
     };
-    const low = await shadedBy(GOLDEN_HOUR.sunElevationDeg);
+    // The golden-hour sun's shadows of the houses' upper parts, at their far ends.
+    const low = await shadedBy(GOLDEN_HOUR.sunElevationDeg, 0.85);
     expect(low.length, 'grass the golden-hour sun\'s house shadows fall on').toBeGreaterThanOrEqual(1);
 
-    // High enough that no house's shadow reaches as far as at 12° (the ridge's reaches 1.9 of its
-    // height along the line, the 12° points 2.4), low enough that the shadows still fall clear of the walls.
-    const high = 25;
+    // High enough that no house's shadow reaches as far as at 12° (the ridge's reaches 2.7 of its
+    // height along the line, the 12° points 3.4), low enough that the shadows still fall clear of
+    // the walls and the yards (in #97's hamlet lots, a 25° sun's shadows fall within the houses'
+    // own gravel yards).
+    const high = 18;
     await page.evaluate((deg) => window.__windowSeat!.setSunElevation(deg), high);
     expect(await page.evaluate(() => window.__windowSeat!.sun?.elevationDeg)).toBe(high);
     // The low sun's long shadows reach further than the high sun's: where they fell is lit now.

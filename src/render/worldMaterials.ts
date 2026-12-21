@@ -5,8 +5,8 @@ import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './at
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
-// Materials of the streamed world beyond the toon family: the middle band's paddies and fields
-// with the lanes, farm tracks and ditches between them (paddy and ditch water mirror the sky;
+// Materials of the streamed world beyond the toon family: the middle band's paddies (with their
+// raised levees), fields and verge with the lanes, farm tracks and ditches between them (paddy and ditch water mirror the sky;
 // they receive the sun's cast shadows), and the far ridges' flat,
 // layered silhouettes. Both read the shared look uniforms, so a palette change reaches them. No
 // outlines: terrain and far
@@ -150,6 +150,14 @@ void main() {
   } else if (vKind < 1.5) {
     // Dry fields: flat patches of colour with the grass strokes softened into them.
     color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
+  } else if (vKind > 5.5) {
+    // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
+    // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
+    // verge a shade apart per parcel. A paddy's raised levee
+    // (7): the painted levee's grass, lit by its own faces, so the face it turns to the line
+    // falls in the shadow band and draws the ridge (render/parcels.ts).
+    vec3 tint = vKind < 6.5 ? mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.3 + 0.4 * vShade) : grass * uPaddyBank;
+    color = tint * light + lift;
   } else {
     // The land use's lanes, farm tracks and ditches (render/roads.ts).
     float top = step(0.5, n.y);
@@ -206,9 +214,10 @@ void main() {
 
 /**
  * The middle band's ground: paddies (`aKind` 0) and dry fields (1) as flat strips, with
- * `aLocal` the position within the strip and `aSize` its size (m), for the levees; and the land
+ * `aLocal` the position within the parcel and `aSize` its size (m), for the levees; the land
  * use's lanes (2), farm tracks (3), ditches' concrete (4) and water (5), upright where they stand
- * (render/roads.ts, GROUND_KIND).
+ * (render/roads.ts, GROUND_KIND); plain grass (6) and a paddy's raised levees (7)
+ * (render/parcels.ts).
  */
 export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
   const material = new ShaderMaterial({

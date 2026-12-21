@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.9×, Medium 1.46× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.92×, Medium 1.49× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -304,6 +304,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *   rounded up to 10 000. High's paddies stay within #64's 1.5 M, frame and grass together, and
  *   Ultra's grass within three slots of `GRASS.maxClumps` (config.ts).
  *
+ * #97's parcels ({@link PARCEL_FRAME}): the hamlets' lots move, so the station's slots hold
+ * another vending scheme and a storehouse more: Medium's calls go 1.46× → 1.49× (195 there) and
+ * High's 1.9× → 1.92× (251 there; PLAN §6 changed with both), each its floor. The trees, now
+ * filling the forests', orchards' and groves' parcels (and the mountain's woods round the
+ * tunnels), are budgeted apart as the grass is: the checks take their triangles (the debug
+ * handle's `renderInfo.treeTriangles`) out of the frame's too and hold them to
+ * {@link TREE_TRIANGLES}, so the triangle factors stay the look's. Medium's grass goes to
+ * 280 000 ({@link GRASS_TRIANGLES}).
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
@@ -319,8 +328,8 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.46, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
-  high: { calls: 1.9, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  medium: { calls: 1.49, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
+  high: { calls: 1.92, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
   ultra: { calls: 2, triangles: 4.05, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
@@ -493,11 +502,126 @@ export const GRASS_FRAME: Readonly<
 
 /**
  * The grass's own triangles (#64) each preset may draw at any reference view, apart from its
- * triangle factor: its worst view in {@link GRASS_FRAME} (after − before), rounded up to 10 000
- * (Medium the station's 267 996, High the paddies' and interior's 420 192, Ultra the paddies'
- * 1 419 468). Low draws no grass.
+ * triangle factor: its worst view in {@link GRASS_FRAME} (after − before) or in
+ * {@link PARCEL_FRAME} (`grassTriangles`), rounded up to 10 000 (Medium the paddies' and
+ * interior's 271 800 with #97's levees, over #64's 270 000; High the paddies' and interior's
+ * 420 192 at #64; Ultra the paddies' 1 419 468 at #64). Low draws no grass.
  */
-export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 270_000, high: 430_000, ultra: 1_420_000 };
+export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 280_000, high: 430_000, ultra: 1_420_000 };
+
+/** A frame's counts with the grass's and the trees' triangles among them (the debug handle's `renderInfo`). */
+type ParcelFrameCounts = Pick<RenderMeasure, 'calls' | 'triangles'> & { readonly grassTriangles: number };
+
+/**
+ * A frame of each preset at every view with #97's parcels (paddy blocks with levees, dry fields,
+ * orchards, groves, forests and hamlets laid on the land use's parcels), at main before it
+ * (59946f8) and with it, at 640×360 as CI measures them: calls, triangles, and the grass's and
+ * the trees' triangles among them (`renderInfo.grassTriangles` and `treeTriangles`; main's
+ * handle had no `treeTriangles`). Programs, textures and render targets are unchanged: the
+ * levees draw in the ground's own mesh and material, the bamboo in an instanced mesh of the
+ * trees' material, as the other tree kinds.
+ * - Calls: the hamlets' lots and machines fall elsewhere, so another vending scheme and a
+ *   storehouse stand in the station's two slots (with their outlines and shadows): 195 on
+ *   Medium, over its 1.46× (191), and 251 on High, over its 1.9× (248), so their calls go to
+ *   1.49× and 1.92× (each its floor; PLAN §6 changed with both). Ultra's 253 fits its 2× (262).
+ * - Trees: forests, orchards and groves now fill their parcels in the forest's and the
+ *   mountain's stretches (the mountain had none before), and an instanced slot's whole draw
+ *   counts wherever any of it is in view, shadow passes included: at the portal the mountain's
+ *   woods are 27 408 triangles on Low (the frame 51 320, over Low's 1.15× of 27 441). So the
+ *   trees are budgeted apart, as the grass is: {@link TREE_TRIANGLES}.
+ * - Grass: the levees' rows take Medium's paddies and interior to 271 800, over #64's 270 000
+ *   ({@link GRASS_TRIANGLES}).
+ */
+export const PARCEL_FRAME: Readonly<
+  Record<
+    QualityPreset,
+    {
+      readonly before: Readonly<Record<ReferenceViewName, ParcelFrameCounts>>;
+      readonly after: Readonly<Record<ReferenceViewName, ParcelFrameCounts & { readonly treeTriangles: number }>>;
+    }
+  >
+> = {
+  low: {
+    before: {
+      paddies: { calls: 60, triangles: 18926, grassTriangles: 0 },
+      village: { calls: 89, triangles: 37806, grassTriangles: 0 },
+      station: { calls: 126, triangles: 34516, grassTriangles: 0 },
+      coast: { calls: 62, triangles: 20872, grassTriangles: 0 },
+      portal: { calls: 69, triangles: 23950, grassTriangles: 0 },
+      interior: { calls: 56, triangles: 16898, grassTriangles: 0 },
+    },
+    after: {
+      paddies: { calls: 60, triangles: 19284, grassTriangles: 0, treeTriangles: 0 },
+      village: { calls: 88, triangles: 34270, grassTriangles: 0, treeTriangles: 8112 },
+      station: { calls: 129, triangles: 36960, grassTriangles: 0, treeTriangles: 7488 },
+      coast: { calls: 62, triangles: 20850, grassTriangles: 0, treeTriangles: 0 },
+      portal: { calls: 73, triangles: 51320, grassTriangles: 0, treeTriangles: 27408 },
+      interior: { calls: 56, triangles: 17014, grassTriangles: 0, treeTriangles: 0 },
+    },
+  },
+  medium: {
+    before: {
+      paddies: { calls: 82, triangles: 277695, grassTriangles: 250668 },
+      village: { calls: 126, triangles: 189551, grassTriangles: 130824 },
+      station: { calls: 189, triangles: 315641, grassTriangles: 258504 },
+      coast: { calls: 82, triangles: 45017, grassTriangles: 18192 },
+      portal: { calls: 94, triangles: 37991, grassTriangles: 0 },
+      interior: { calls: 78, triangles: 275667, grassTriangles: 250668 },
+    },
+    after: {
+      paddies: { calls: 82, triangles: 299185, grassTriangles: 271800, treeTriangles: 0 },
+      village: { calls: 124, triangles: 188423, grassTriangles: 133776, treeTriangles: 18720 },
+      station: { calls: 195, triangles: 342501, grassTriangles: 269328, treeTriangles: 29640 },
+      coast: { calls: 82, triangles: 43243, grassTriangles: 16440, treeTriangles: 0 },
+      portal: { calls: 104, triangles: 93369, grassTriangles: 0, treeTriangles: 55416 },
+      interior: { calls: 78, triangles: 296915, grassTriangles: 271800, treeTriangles: 0 },
+    },
+  },
+  high: {
+    before: {
+      paddies: { calls: 94, triangles: 399011, grassTriangles: 367740 },
+      village: { calls: 154, triangles: 278667, grassTriangles: 203544 },
+      station: { calls: 244, triangles: 484403, grassTriangles: 403452 },
+      coast: { calls: 93, triangles: 50829, grassTriangles: 18192 },
+      portal: { calls: 113, triangles: 436483, grassTriangles: 384492 },
+      interior: { calls: 87, triangles: 396597, grassTriangles: 367740 },
+    },
+    after: {
+      paddies: { calls: 94, triangles: 410649, grassTriangles: 379020, treeTriangles: 0 },
+      village: { calls: 153, triangles: 277731, grassTriangles: 204888, treeTriangles: 26208 },
+      station: { calls: 251, triangles: 521013, grassTriangles: 410424, treeTriangles: 51792 },
+      coast: { calls: 93, triangles: 49055, grassTriangles: 16440, treeTriangles: 0 },
+      portal: { calls: 127, triangles: 174317, grassTriangles: 39396, treeTriangles: 82968 },
+      interior: { calls: 87, triangles: 407993, grassTriangles: 379020, treeTriangles: 0 },
+    },
+  },
+  ultra: {
+    before: {
+      paddies: { calls: 98, triangles: 1439101, grassTriangles: 1407828 },
+      village: { calls: 158, triangles: 1193897, grassTriangles: 1118772 },
+      station: { calls: 246, triangles: 811897, grassTriangles: 730944 },
+      coast: { calls: 97, triangles: 116255, grassTriangles: 83616 },
+      portal: { calls: 115, triangles: 524277, grassTriangles: 472284 },
+      interior: { calls: 89, triangles: 502199, grassTriangles: 473340 },
+    },
+    after: {
+      paddies: { calls: 98, triangles: 1446347, grassTriangles: 1414716, treeTriangles: 0 },
+      village: { calls: 157, triangles: 1122017, grassTriangles: 1049172, treeTriangles: 26208 },
+      station: { calls: 253, triangles: 772355, grassTriangles: 661764, treeTriangles: 51792 },
+      coast: { calls: 97, triangles: 654553, grassTriangles: 621936, treeTriangles: 0 },
+      portal: { calls: 129, triangles: 236995, grassTriangles: 102072, treeTriangles: 82968 },
+      interior: { calls: 89, triangles: 498247, grassTriangles: 469272, treeTriangles: 0 },
+    },
+  },
+};
+
+/**
+ * The trees' own triangles (#97: forests, orchards, groves and the hamlets' garden trees, every
+ * pass's) each preset may draw at any reference view, apart from its triangle factor: its worst
+ * view in {@link PARCEL_FRAME} (`treeTriangles`), rounded up to 10 000 (the portal's on every
+ * preset: Low 27 408, Medium 55 416, High and Ultra 82 968, the shadow cascades redrawing them).
+ */
+export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 30_000, medium: 60_000, high: 90_000, ultra: 90_000 };
 
 /** How many middle slots' grass a view can hold at most (Ultra's grass cap: that many slots of `maxClumps`). */
 export const GRASS_SLOTS_IN_VIEW = 3;

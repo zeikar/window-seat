@@ -123,11 +123,12 @@ function expectGtaoAdds(on: RenderMeasure, off: RenderMeasure, where: string): v
 }
 
 test.describe('GTAO at Medium (#57), against ?ao=0', () => {
-  // The village: the underside of the near house's pent roof (pixel by pixel along the band of
-  // the frame it runs along), and points of sky, cloud and far ridges between the straps and wires.
-  // (The world is drawn as a mirror image, the line running towards frame left: the house that
-  // stood at 0.31–0.47 of the frame's width stands at 0.53–0.69.)
-  const EAVES = grid(0.53, 0.69, 0.405, 0.42, 48, 4);
+  // The station: the underside of the platform roof's eave, where it meets the beam along it
+  // (pixel by pixel along the band of the frame it runs along, between the window's left edge and
+  // the first grab pole). The village view's houses stand back in their hamlet lots since #97
+  // (its nearest about 40 m out), too far for the AO to darken their eaves clearly.
+  const EAVES = grid(0.15, 0.33, 0.255, 0.267, 48, 4);
+  // The village: points of sky, cloud and far ridges between the straps and wires.
   const SKY = [
     [0.1, 0.2],
     [0.13, 0.24],
@@ -148,18 +149,24 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   const GROUND = grid(0.7, 0.94, 0.5, 0.58, 6);
   const GROUND_MEAN_DARKENING = 4;
 
-  test('at the village view: an eave underside darkens towards blue, the sky and far band keep their bytes, no scene re-render', async ({
-    page,
-  }) => {
+  test('at the station view: the platform roof’s eave underside darkens towards blue, no scene re-render', async ({ page }) => {
     const problems = watchProblems(page);
-    const points = [...EAVES, ...SKY, ...GROUND];
+    const on = await mediumFrame(page, 'station', true, EAVES);
+    const off = await mediumFrame(page, 'station', false, EAVES);
+    expectCreaseDarkens(on.pixels, off.pixels, 'station eave');
+    expectGtaoAdds(on.counts, off.counts, 'station');
+    expect(problems).toEqual([]);
+  });
+
+  test('at the village view: the sky and far band keep their bytes, open ground all but as it was, no scene re-render', async ({ page }) => {
+    const problems = watchProblems(page);
+    const points = [...SKY, ...GROUND];
     const on = await mediumFrame(page, 'village', true, points);
     const off = await mediumFrame(page, 'village', false, points);
     const part = (frame: { pixels: Pixel[] }, from: number, count: number) => frame.pixels.slice(from, from + count);
 
-    expectCreaseDarkens(part(on, 0, EAVES.length), part(off, 0, EAVES.length), 'village eave');
-    expect(part(on, EAVES.length, SKY.length), 'the sky and far band, bit for bit').toEqual(part(off, EAVES.length, SKY.length));
-    const ground = EAVES.length + SKY.length;
+    expect(part(on, 0, SKY.length), 'the sky and far band, bit for bit').toEqual(part(off, 0, SKY.length));
+    const ground = SKY.length;
     const groundOn = part(on, ground, GROUND.length);
     const groundOff = part(off, ground, GROUND.length);
     for (let k = 0; k < GROUND.length; k++) expect(sum(groundOn[k]!), `open ground, point ${k}`).toBeLessThanOrEqual(sum(groundOff[k]!));
@@ -337,8 +344,9 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
 test.describe('grass and rice (#64), on Medium and up', () => {
   // Standing at the first station (the station view): the train is at rest, so in the wind only
   // the grass behind the platform's railing moves. Points over that grass, clear of the posts (at
-  // the window's right, between the grab poles: the vending machine stands at its left).
-  const GRASS = grid(0.665, 0.885, 0.49, 0.6, 12, 6);
+  // the window's right, between the grab poles: the vending machine stands at its left), down to
+  // the station yard's verge just beyond the railing (#97: its grass is a yard's, sparser).
+  const GRASS = grid(0.665, 0.885, 0.49, 0.56, 12, 6);
   const changed = (a: Pixel[], b: Pixel[]): number => a.filter((p, k) => p.some((v, c) => Math.abs(v - b[k]![c]!) > 2)).length;
   // 100 m before the braking point at cruise; about 34 s later the train stands at the stop.
   const stop = REFERENCE_VIEWS.station.freeze;
