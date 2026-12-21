@@ -21,7 +21,8 @@ export default defineConfig({
   // Software rendering on a shared runner is slow; the waits for frames allow for it (see
   // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails. No test may
   // take longer than 60 s on CI (#48), so none sets a longer timeout: one that needs more draws
-  // at 640×360 (e2e/views.ts, SMALL_VIEWPORT) or is split.
+  // at 640×360 (e2e/views.ts, SMALL_VIEWPORT; a long ride that only counts resources at 320×180,
+  // COUNTS_VIEWPORT) or is split.
   timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: 0,
