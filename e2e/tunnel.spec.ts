@@ -166,6 +166,35 @@ test('outside a tunnel the frame is exactly the one without the reflection', asy
   }
 });
 
+test('the low sun rims a grab pole’s edge at Medium, and in a tunnel the rim is gone', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  await open(page, 'freeze=500&quality=medium');
+  const lamps = tunnelLampPositions(firstTunnel());
+  // Between two lamps, deep inside.
+  const deep = (lamps[2]! + lamps[3]!) / 2;
+  expect(tunnelDarkness(SEED, deep)).toBe(1);
+  // The left pole over the fields, darker than it, just below the horizon: its columns, from its
+  // middle to its edge on the sun's side, each averaged down a few rows.
+  const read = await page.evaluate(async (metres) => {
+    const h = window.__windowSeat!;
+    const across = (): number[] =>
+      Array.from({ length: 5 }, (_, i) => 232.5 + i).map((x) => {
+        const rows = h.readPixels([166.5, 170.5, 174.5, 178.5, 182.5].map((y) => [x / 640, y / 360] as [number, number]));
+        return rows.reduce((sum, [r, g, b]) => sum + 0.3 * r + 0.59 * g + 0.11 * b, 0) / rows.length;
+      });
+    const day = across();
+    h.fastForward(metres, metres);
+    return JSON.stringify({ day, dark: across(), distance: h.distance });
+  }, deep - 500);
+  const { day, dark, distance } = JSON.parse(read) as { day: number[]; dark: number[]; distance: number };
+  expect(distance).toBeCloseTo(deep, 3);
+  const rim = (columns: number[]): number => Math.max(...columns.slice(2)) - columns[0]!;
+  expect(rim(day), read).toBeGreaterThan(25);
+  expect(rim(dark), read).toBeLessThan(8);
+  expect(errors).toEqual([]);
+});
+
 test('riding through tunnels leaves renderer resources steady', async ({ page }) => {
   const errors = collectErrors(page);
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.

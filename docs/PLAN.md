@@ -143,6 +143,12 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included, from Medium up; the sky-view table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. Planar reflections by preset are #63.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
 - **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
+- **The carriage's light** (#66, `render/light/cabin.ts`). The interior is lit by its own room, on every preset alike, with nothing captured, sampled or baked for it, so it costs no texture and no pass, and its fragments leave out the world's terms (the sky light, the shadow maps, the haze).
+  - The ceiling lights go through the ramp, a little dimmer than the window, so the view stays the brightest thing. They fall off towards the floor and into the contacts: each vertex holds how open the room is there, worked out once as the carriage is built, which darkens the wall down to the bench and under the rack, the seats' crease and the kick plate under the cushion.
+  - The sun comes in through the window: a point is lit where the way to the sun leaves by the opening, so the window frame, the mullion and the bench's back cast soft shadows with no shadow map. The true 12° sun passes over the bench to the floor, out of the frame, so the bench alone sees it lifted to 34° on the same bearing, as a painter would, and its light falls across the seats. The window frame, the grab poles and the straps take the true sun. It fades out in tunnels and as the sun sets.
+  - Stainless reflects the room worked out from its planes: the window ahead, brightest, then the windows across the aisle, the ceiling, the dim floor and the dimmer length of the car.
+  - The moquette is one small woven figure; the seats' rounding, seams, wear and the sheen of the pile are drawn over it.
+  - Its colours are palette entries of their own (`cabin*`), and none of it is bright enough to bloom.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
   - colours (sky targets, sun, shadow tint, ambient, ramp, albedos; distance fades into the sky itself, so there is no fog colour)
   - the sun's direction and intensity
@@ -359,7 +365,7 @@ src/
 │   ├── Carriage.ts      # Interior foreground, sway, glass reflection
 │   ├── gpuTimer.ts
 │   ├── post/            # PostChain, FinalPass, edges, gtao, bloom, shafts, lut
-│   ├── light/           # Sun, shadows, ibl (PMREM and SH)
+│   ├── light/           # Sun, shadows, ibl (PMREM and SH), cabin (the carriage's own light)
 │   ├── atmosphere/      # luts, sky, aerial (aerial perspective and height fog), clouds
 │   ├── water/           # waterShading, planarReflection
 │   └── vegetation/      # grass, foliage, wind
@@ -417,7 +423,7 @@ src/
 - Lit clouds (#60) and a raymarched cumulus layer on High and Ultra (#61)
 - Water shading (#62) and planar reflections (#63)
 - Instanced grass and rice (#64), and card-foliage trees (#65), with wind
-- A PBR carriage interior (#66)
+- A PBR carriage interior (#66, done)
 - More detail on poles, wires and fences (#67, done), houses (#68), stations (#69), and terrain and ridges (#70)
 - A sign-off against the per-preset budgets on real hardware (#71)
 
@@ -428,7 +434,7 @@ src/
 3. **Light, line and depth.** Aerial perspective and height fog (done, #53), the ink lines (done, #56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
 4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (done, #62), so flooded paddies reflect the sky.
 5. **Variety and life.** Houses (#68), stations (#69), the near band (done, #67) and terrain (#70), with a procedural wear layer baked into the maps (`render/wear.ts`, on the stations since #69: grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
-6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
+6. **The carriage** (done, #66). Its interior light and what its metal reflects; the interior's modelling is kept, but for the bench, now one swept cross-section.
 7. **Sign-off** (#71), against the budgets and the art targets.
 
 Deferred until after the sign-off, and dropped if they don't earn their cost: the raymarched cumulus layer (#61) and planar reflections (#63). Time of day, weather and seasons wait for Phase 3 (section 2, "One hour, one town").

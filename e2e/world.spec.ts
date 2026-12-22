@@ -289,8 +289,8 @@ test('golden hour through the carriage window: fence, poles with wires, paddies 
   const ridge = await pixel(0.3, 0.36);
   const skyAbove = await pixel(0.3, 0.2);
   expect(ridge[0] + ridge[1] + ridge[2], `ridge ${ridge} sky ${skyAbove}`).toBeLessThan(skyAbove[0] + skyAbove[1] + skyAbove[2]);
-  // Under the window, the bench: the carriage frames the view.
-  const bench = await pixel(0.5, 0.8);
+  // Under the window, the bench (off its seams): the carriage frames the view.
+  const bench = await pixel(0.57, 0.72);
   expect(bench[2], `bench ${bench}`).toBeGreaterThan(bench[0] + 40);
 
   const screenshot = await page.screenshot({ path: testInfo.outputPath('golden-hour-chunks.png') });

@@ -37,8 +37,10 @@ const AT = {
     [0.639, 0.01],
     [0.779, 0.01],
   ],
-  backrest: [0.5, 0.75],
-  cushion: [0.5, 0.88],
+  /** The bench, off its seams: the backrest, the cushion in the shade by the window's end, and in the sun. */
+  backrest: [0.57, 0.72],
+  cushion: [0.97, 0.88],
+  sunlit: [0.57, 0.87],
   kickPlate: [0.5, 0.99],
   /** The left grab pole, beside the horizon. */
   pole: [0.364, 0.5],
@@ -118,21 +120,23 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     ...AT.posters,
     AT.backrest,
     AT.cushion,
+    AT.sunlit,
     AT.kickPlate,
     AT.pole,
   ]);
-  const [wallL, wallR, p1, p2, p3, p4, backrest, cushion, kick, pole] = interior as Pixel[];
+  const [wallL, wallR, p1, p2, p3, p4, backrest, cushion, sunlit, kick, pole] = interior as Pixel[];
 
   // Through the window, just above the horizon: the warm sky.
   expect(sky![0], `sky ${sky}`).toBeGreaterThan(sky![2]!);
   expect(luma(sky!)).toBeGreaterThan(150);
 
-  // The wall: off-white or cream, bright and nearly neutral, never pink.
+  // The wall: off-white or cream, light and nearly neutral, never pink, and calmer than the window.
   for (const [name, p] of [
     ['left wall', wallL],
     ['right wall', wallR],
   ] as const) {
-    expect(luma(p!), `${name} ${p}`).toBeGreaterThan(200);
+    expect(luma(p!), `${name} ${p}`).toBeGreaterThan(165);
+    expect(luma(p!), `${name} ${p}`).toBeLessThan(200);
     expect(p![0] - p![2], `${name} ${p}`).toBeGreaterThanOrEqual(0);
     expect(p![0] - p![2], `${name} ${p}`).toBeLessThan(40);
     expect(Math.abs(p![0] - p![1]), `${name} ${p}`).toBeLessThan(15);
@@ -154,14 +158,18 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     expect(luma(p!), `${name} ${p} vs sky ${sky}`).toBeLessThan(luma(sky!) * 0.6);
   }
   expect(luma(cushion!)).toBeGreaterThan(luma(backrest!));
+  // The low sun falls across the seats: warmer and lighter there, and still well under the sky.
+  expect(sunlit![0] - sunlit![2], `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(cushion![0] - cushion![2] + 20);
+  expect(luma(sunlit!), `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(luma(cushion!) + 25);
+  expect(luma(sunlit!), `sunlit ${sunlit} sky ${sky}`).toBeLessThan(luma(sky!) * 0.8);
 
-  // Stainless: the kick plate under the bench and a grab pole, light and nearly grey.
-  for (const [name, p] of [
-    ['kick plate', kick],
-    ['pole', pole],
+  // Stainless, nearly grey: a grab pole, light, and the kick plate, in the shade under the bench.
+  for (const [name, p, least] of [
+    ['kick plate', kick, 80],
+    ['pole', pole, 120],
   ] as const) {
     expect(chroma(p!), `${name} ${p}`).toBeLessThan(30);
-    expect(luma(p!), `${name} ${p}`).toBeGreaterThan(120);
+    expect(luma(p!), `${name} ${p}`).toBeGreaterThan(least);
   }
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));

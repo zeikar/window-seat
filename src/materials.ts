@@ -492,7 +492,7 @@ export const PILE = {
   wear: 0.07,
   sheen: 0.35,
   sunSheen: 0.3,
-  glowOnBack: 0.3,
+  glowOnBack: 0.2,
   glowHalfM: 0.08,
 } as const;
 
