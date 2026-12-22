@@ -20,12 +20,13 @@ import type { ChunkDescription } from '../world/generate';
 import { POLE_FITTING_KINDS, type PoleFittingKind } from '../world/poles';
 import { clampPoleDensity, poleKept } from '../world/wires';
 import { box, merge, paint, type ProfilePoint, turned } from './parts';
+import { createOutline } from './surface';
 
 /*
  * The utility poles' geometry: the concrete shaft with its two crossarms (drawn with an inverted
  * hull: ChunkBuilder's NearSlot), and what hangs on it (world/poles.ts), one vertex-coloured
- * geometry and one instanced mesh a kind. The fittings carry no hull: they are a few pixels
- * across at the poles' distance, where a line would swallow them. Nor do they cast shadows
+ * geometry and one instanced mesh a kind. Of them only the transformers carry a hull: the rest
+ * are a few pixels across at the poles' distance, where a line would swallow them. Nor do they cast shadows
  * (World.ts, SHADOW_NON_CASTERS), so they have no backs.
  *
  * Origin at the pole's foot, x along the line, z = −lateral (the train is on +z).
@@ -73,6 +74,9 @@ function hardwareGeometry(): BufferGeometry {
     brace.translate(shaftRadius(top), top - 0.36, side * TOP_RADIUS * 0.4);
     parts.push(paint(brace, POLE_FITTINGS.steel));
   }
+  // The telephone cable's clamp, holding it off the shaft.
+  const clamp = -(WIRE_OFFSETS[CABLE] ?? 0);
+  parts.push(paint(box([0.09, 0.08, clamp], [0, WIRE_ATTACH_HEIGHTS[CABLE]!, clamp / 2], ['-z', '+y']), POLE_FITTINGS.steel));
   let i = 0;
   for (let h = POLE_BOLT_FROM_M; h < ARM_TOPS[1]! - 0.2; h += POLE_BOLT_STEP_M, i++) {
     const side = i % 2 === 0 ? 1 : -1;
@@ -147,12 +151,16 @@ export function poleFittingGeometries(): PoleFittingGeometries {
 
 const scratch = new Matrix4();
 
-/** One near slot's pole fittings: an instanced mesh a kind, refilled for each chunk. */
+/**
+ * One near slot's pole fittings: an instanced mesh a kind, refilled for each chunk, and the
+ * transformers' hull: their drum alone is big enough for a line, as the pole's.
+ */
 export class PoleFittings {
   readonly object = new Group();
   readonly meshes: Readonly<Record<PoleFittingKind, InstancedMesh>>;
+  private readonly outline: InstancedMesh;
 
-  constructor(geometries: PoleFittingGeometries, material: ShaderMaterial, capacity: number) {
+  constructor(geometries: PoleFittingGeometries, material: ShaderMaterial, outline: ShaderMaterial, capacity: number) {
     this.object.name = 'pole-fittings';
     const mesh = (kind: PoleFittingKind): InstancedMesh => {
       const m = new InstancedMesh(geometries[kind], material, capacity);
@@ -161,6 +169,8 @@ export class PoleFittings {
       return m;
     };
     this.meshes = { hardware: mesh('hardware'), transformer: mesh('transformer'), 'cable-box': mesh('cable-box') };
+    this.outline = createOutline(this.meshes.transformer, outline) as InstancedMesh;
+    this.object.add(this.outline);
   }
 
   /** The fittings of the poles that stand at a density (world/wires.ts, keptPoles). */
@@ -177,6 +187,11 @@ export class PoleFittings {
       mesh.visible = n > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (n > 0) mesh.computeBoundingSphere();
+      if (kind === 'transformer') {
+        this.outline.count = n;
+        this.outline.visible = n > 0;
+        if (n > 0) this.outline.computeBoundingSphere();
+      }
     }
   }
 

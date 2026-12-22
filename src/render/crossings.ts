@@ -62,7 +62,7 @@ import { LANE_INNER } from '../world/landuse';
 import { CROSSING_HALF_EXTENT, ownsPoint } from '../world/line';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from './ChunkBuilder';
 import { box, merge, paint, solid, turned } from './parts';
-import { createLightColors, createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
+import { createLightColors, createOutline, createOutlineMaterial, createSurfaceMaterial, surfaceEnvSpecular } from './surface';
 
 /*
  * Level crossings (world/crossings.ts), as two feature layers:
@@ -97,7 +97,7 @@ function stripe(i: number, firstYellow: boolean): number {
 }
 
 /**
- * The signal post: its black and yellow bands, the horn loudspeaker on its top, the crossing sign,
+ * The signal post: its black and yellow bands, the two horns on its top, the crossing sign,
  * the two lamps' round black housings with their hoods, the box with the arrows that say which way
  * a train comes, a warning board and a control box, and the barrier's machine beside it: one
  * vertex-coloured geometry, its origin at the post's foot, `z = −lateral` (the train's side is +z).
@@ -113,14 +113,14 @@ function signalGeometry(): BufferGeometry {
   }
   parts.push(paint(turned([[r * 1.25, CROSSING_POST_HEIGHT - 0.02], [r * 1.25, CROSSING_POST_HEIGHT + 0.04]], 10, true), black));
 
-  // The horn, its mouth towards the road's traffic and a little down, on a stub over the cap.
-  const [mouth, throat, horn] = [CROSSING_HORN_RADIUS, 0.045, CROSSING_HORN_LENGTH];
+  // The horns: a trumpet each way along the line on a stub over the cap, dark inside.
+  const [mouth, throat, horn] = [CROSSING_HORN_RADIUS, 0.04, CROSSING_HORN_LENGTH];
+  parts.push(paint(turned([[0.03, CROSSING_POST_HEIGHT], [0.03, CROSSING_HORN_HEIGHT]], 6), CROSSING.fitting));
   for (const side of [1, -1]) {
-    const bell = turned([[throat, 0], [throat * 1.3, horn * 0.45], [mouth, horn]], 10);
-    // The mouth's inside: the same cone from within, dark.
-    const inside = turned([[mouth, horn], [throat * 1.3, horn * 0.45]], 10);
+    const bell = turned([[throat, 0], [throat * 1.4, horn * 0.5], [mouth, horn]], 10);
+    const inside = turned([[mouth, horn], [0, horn * 0.4]], 10);
     for (const [g, hex] of [[bell, CROSSING.fitting], [inside, black]] as const) {
-      g.rotateX(side * (Math.PI / 2 + 0.12));
+      g.rotateZ(-side * (Math.PI / 2 + 0.15));
       g.translate(0, CROSSING_HORN_HEIGHT, 0);
       parts.push(paint(g, hex));
     }
@@ -182,8 +182,13 @@ function signalGeometry(): BufferGeometry {
   }
   board(0.5, 0.36, CROSSING_BOARD_HEIGHT, front, black);
   mark(0.45, 0.31, 0, CROSSING_BOARD_HEIGHT, front + 0.022, CROSSING.stripeYellow);
-  for (const [w, h, x, y] of [[0.3, 0.035, 0, 0.09], [0.035, 0.14, -0.1, 0.01], [0.035, 0.14, 0.1, 0.01], [0.3, 0.035, 0, -0.09]] as const) {
-    mark(w, h, x, CROSSING_BOARD_HEIGHT + y, front + 0.026, black);
+  // Its four characters, two by two, as strokes: too small to read from the train, but writing.
+  for (const x of [-0.1, 0.1]) {
+    for (const y of [0.075, -0.075]) {
+      for (const [w, h, dy] of [[0.12, 0.022, 0.045], [0.09, 0.02, 0], [0.13, 0.022, -0.048], [0.024, 0.1, 0]] as const) {
+        mark(w, h, x, CROSSING_BOARD_HEIGHT + y + dy, front + 0.026, black);
+      }
+    }
   }
   board(0.26, 0.42, CROSSING_BOARD_HEIGHT - 0.02, 0, CROSSING.fitting, -0.4, 0.2);
   parts.push(paint(box([0.2, 0.06, 0.05], [-0.2, CROSSING_BOARD_HEIGHT, 0], ['+x', '-x']), CROSSING.fitting));
@@ -402,17 +407,15 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
   name: 'crossing-signals',
   setup({ look }): LayerFactory<ChunkDescription> {
     const lampLight = createLightColors(CROSSING.lampLight, CROSSING.lampLight, CROSSING.lampShade);
-    lampLight.uSunColor.value.multiplyScalar(CROSSING_LAMP_LIT_INTENSITY);
     const kit: SignalKit = {
       signal: signalGeometry(),
       arm: armGeometry(),
       lens: lensGeometry(),
       material: createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true }),
       armMaterial: createSurfaceMaterial(look, 'barrierPaint', { vertexColors: true }),
-      outline: createOutlineMaterial(look, CROSSING.stripeYellow),
+      outline: createOutlineMaterial(look, CROSSING.ink),
       // A lit lamp shows its own red, whatever the sun: lit by a white light of its own from
-      // straight ahead of its lens, so its face shades to its colour, brighter than white can be
-      // on screen, so the bloom (Medium and up) puts a glow round it. (The same shader as the
+      // straight ahead of its lens, so its face shades to its colour. (The same shader as the
       // unlit lamp, so lighting it compiles nothing new mid-ride.)
       lampLit: createSurfaceMaterial(look, 'litLens', {
         color: CROSSING.lampLit,
@@ -421,8 +424,12 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
       }),
       lampUnlit: createSurfaceMaterial(look, 'signalLens', { color: CROSSING.lampUnlit }),
     };
+    const plain = lampLight.uSunColor.value.clone();
     return {
       create: () => new SignalLayer(kit),
+      // Where the frame is HDR (Medium and up) a lit lamp is brighter than the screen can show, so
+      // the bloom puts a glow round it; straight to the canvas it would only clip to a paler red.
+      update: () => void lampLight.uSunColor.value.copy(plain).multiplyScalar(surfaceEnvSpecular(look) ? CROSSING_LAMP_LIT_INTENSITY : 1),
       dispose() {
         for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
       },

@@ -505,7 +505,9 @@ export const CROSSING = {
   lampLight: 0xffffff,
   lampShade: 0x000000,
   /** Grey steel: the horns, the control box, the barrier machine's lid. */
-  fitting: 0xb9bcc0,
+  fitting: 0xa39f98,
+  /** What the furniture's outlines darken: between its yellow and its black, so the line sits on both. */
+  ink: 0x7a6236,
   /** The arrows that say which way a train comes. */
   arrow: 0xd8452c,
   /** The road's asphalt and its white edge lines. */

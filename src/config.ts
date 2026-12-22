@@ -784,7 +784,7 @@ export const POLE_CROSSARM_LENGTH = 1.5;
  * radius (m).
  */
 export const WIRE_ATTACH_HEIGHTS: readonly number[] = [6.55, 6.55, 6.55, 5.95, 5.95, 5.15];
-export const WIRE_OFFSETS: readonly number[] = [-0.66, -0.26, 0.66, -0.36, 0.36, -0.2];
+export const WIRE_OFFSETS: readonly number[] = [-0.66, -0.26, 0.66, -0.36, 0.36, -0.32];
 export const WIRE_RADII: readonly number[] = [0.009, 0.009, 0.009, 0.011, 0.011, 0.018];
 /** Wire sag at mid-span as a fraction of the span length. */
 export const WIRE_SAG_RATIO = 0.02;
@@ -1616,9 +1616,9 @@ export const CROSSING_SIGN_WIDTH = 0.2;
 export const CROSSING_SIGN_ANGLE_DEG = 35;
 /** A lamp's hood stands out this far from its housing over the lens (m). */
 export const CROSSING_HOOD_DEPTH_M = 0.2;
-/** A lit lens's light, against the sun's 1: past the bloom's threshold on Medium and up; its screen colour holds, clipped, on Low. */
-export const CROSSING_LAMP_LIT_INTENSITY = 3;
-/** The horn loudspeakers on the post's top, one towards each side of the line: their axis's height, mouth radius and length (m). */
+/** A lit lens's brightness from Medium up, where the frame is HDR, against its colour on Low: well past the bloom's threshold. */
+export const CROSSING_LAMP_LIT_INTENSITY = 5;
+/** The horns on the post's top, one each way along the line: their axis's height, mouth radius and length (m). */
 export const CROSSING_HORN_HEIGHT = CROSSING_POST_HEIGHT + 0.16;
 export const CROSSING_HORN_RADIUS = 0.13;
 export const CROSSING_HORN_LENGTH = 0.24;

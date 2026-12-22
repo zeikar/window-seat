@@ -1,6 +1,7 @@
-import { Box3, type BufferAttribute, Group, Mesh, type Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { Box3, type BufferAttribute, type Color, Group, Mesh, type Object3D, PerspectiveCamera, Raycaster, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  BLOOM,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
   CHUNK_LENGTH,
@@ -11,6 +12,7 @@ import {
   CROSSING_BARRIER_PIVOT_HEIGHT,
   CROSSING_BLINK_PERIOD_S,
   CROSSING_LAMP_HEIGHT,
+  CROSSING_LAMP_LIT_INTENSITY,
   CROSSING_LAMP_RADIUS,
   CROSSING_SIGN_HEIGHT,
 } from '../config';
@@ -25,6 +27,7 @@ import { Carriage } from './Carriage';
 import type { LayerContext } from './ChunkBuilder';
 import { crossingRoads, crossingSignals, MAX_CROSSINGS } from './crossings';
 import { MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
+import { setSurfaceQuality } from './surface';
 import { createLook } from './toon';
 import { World } from './World';
 
@@ -162,6 +165,20 @@ describe('crossing layers', () => {
     });
     expect(parts).toBeGreaterThanOrEqual(8);
     layer.dispose();
+    factory.dispose();
+  });
+
+  it('lights a lamp past what the screen can show where the frame is HDR, for the bloom, and to its own red on Low', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const factory = crossingSignals.setup({ look: own, textures } as unknown as LayerContext);
+    const lit = factory.create().object.getObjectByName('crossing-lamp-lit') as Mesh;
+    const light = (): number => ((lit.material as ShaderMaterial).uniforms.uSunColor!.value as Color).r;
+    for (const [preset, level] of [['low', 1], ['medium', CROSSING_LAMP_LIT_INTENSITY], ['ultra', CROSSING_LAMP_LIT_INTENSITY], ['low', 1]] as const) {
+      setSurfaceQuality(own, preset);
+      factory.update?.({ distance: 0, time: 0 });
+      expect(light(), preset).toBe(level);
+    }
+    expect(CROSSING_LAMP_LIT_INTENSITY * own.palette.exposure).toBeGreaterThan(2 * BLOOM.threshold);
     factory.dispose();
   });
 

@@ -9,7 +9,6 @@ import {
   CROSSING_DECK_DEPTH_M,
   CROSSING_HOOD_DEPTH_M,
   CROSSING_HORN_HEIGHT,
-  CROSSING_HORN_LENGTH,
   CROSSING_HORN_RADIUS,
   CROSSING_LAMP_HALF_SPACING,
   CROSSING_LAMP_PLATE_RADIUS,
@@ -130,8 +129,8 @@ export const CROSSING_ROAD_INNER = -EMBANKMENT_CREST_HALF_WIDTH;
 /** Half the post assembly's reach along the line: the lamps' backplates or the sign's boards (m). */
 const SIGN_HALF_SPAN = (CROSSING_SIGN_LENGTH / 2) * Math.cos((CROSSING_SIGN_ANGLE_DEG * Math.PI) / 180) + CROSSING_SIGN_WIDTH;
 const POST_HALF_SPAN = Math.max(CROSSING_LAMP_HALF_SPACING + CROSSING_LAMP_PLATE_RADIUS, SIGN_HALF_SPAN);
-/** The post assembly's reach across the line, either side of the post: its lamps' hoods and its horns (m). */
-const POST_HALF_DEPTH = Math.max(CROSSING_HOOD_DEPTH_M + 0.06, CROSSING_HORN_LENGTH + 0.02);
+/** The post assembly's reach across the line, either side of the post: its lamps' hoods (m). */
+const POST_HALF_DEPTH = CROSSING_HOOD_DEPTH_M + 0.06;
 /** The barrier's machine: half its size along and across the line, and its height (m). */
 export const CROSSING_MACHINE_HALF_SIZE = 0.16;
 export const CROSSING_MACHINE_HEIGHT = CROSSING_BARRIER_PIVOT_HEIGHT + 0.12;
