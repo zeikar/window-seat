@@ -140,7 +140,7 @@ describe('baked normal and ORM maps (#51)', () => {
     for (const key of ['kawara', 'moquette', 'wood', 'concrete', 'grass'] as const) expect(SURFACE_MAPS[key], key).toBeDefined();
     // A surface with no relief to show has no maps.
     for (const key of SURFACE_KEYS) if (SURFACES[key].normalStrength === 0) expect(SURFACE_MAPS[key], key).toBeUndefined();
-    expect(ATLAS_MAP_TILES).toEqual(['kawara']);
+    expect(ATLAS_MAP_TILES).toEqual(['kawara', 'station']);
   });
 
   it('keep the ORM channels inside 0–1, about the row: roughness either side of it, metalness its own', () => {

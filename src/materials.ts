@@ -11,7 +11,7 @@
 import * as palette from './palette';
 
 /** The palette's surface-colour tables, which a row's albedo can come from. */
-export const PALETTE_TABLES = ['ALBEDO', 'CARRIAGE', 'CROSSING', 'FOREST', 'STATION', 'TUNNEL', 'VILLAGE', 'WATERSIDE'] as const;
+export const PALETTE_TABLES = ['ALBEDO', 'CARRIAGE', 'CROSSING', 'FOREST', 'STATION', 'STATION_BOARD', 'TUNNEL', 'VILLAGE', 'WATERSIDE'] as const;
 export type PaletteTable = (typeof PALETTE_TABLES)[number];
 
 /** A palette colour by its key: `NEUTRAL_ALBEDO`, `TABLE.key` or `TABLE.key.index`. */
@@ -280,6 +280,49 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: false,
   },
+  /**
+   * The station's trim (render/stationAtlas.ts): everything on a platform in one material, over
+   * its painted atlas, whose maps give each band its own surface's roughness and relief. The row
+   * is what Low, which draws no maps, shades it all with: weathered concrete and paint.
+   */
+  stationTrim: {
+    albedo: 'NEUTRAL_ALBEDO',
+    roughness: 0.75,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.5,
+    rim: 0.5,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** Corrugated sheet under faded paint: a station's roof (a band of the trim atlas). */
+  corrugated: {
+    albedo: 'STATION.roof',
+    roughness: 0.6,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.8,
+    rim: 0.5,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /**
+   * A glossy face: a station's enamelled name board, and the panes over its vending machine's
+   * and its notice board's fronts (a band of the trim atlas).
+   */
+  glossPanel: {
+    albedo: 'STATION_BOARD.panel',
+    roughness: 0.22,
+    metalness: 0,
+    f0: 0.04,
+    normalStrength: 0.1,
+    rim: 0.2,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
   /** Window glass (render/Carriage.ts and the tunnel glass shade it themselves, for now). */
   glass: {
     albedo: 'CARRIAGE.glass',
@@ -420,10 +463,11 @@ export function paletteColor(key: string): number | undefined {
 /**
  * The tiles with baked normal and ORM (occlusion, roughness, metalness) maps: the painted
  * tiles of render/bake.ts (their relief follows what is painted), the kawara atlas (roof tiles,
- * plastered walls, foliage and vending fronts in bands, each band its own surface's), and
+ * plastered walls, foliage and vending fronts in bands, each band its own surface's), the
+ * station's trim atlas (its relief painted beside its colours: render/stationAtlas.ts), and
  * concrete and asphalt, which have no painted tile and take their relief from noise alone.
  */
-export const MAP_TILES = ['grass', 'woodGrain', 'moquette', 'sand', 'concrete', 'asphalt', 'kawara'] as const;
+export const MAP_TILES = ['grass', 'woodGrain', 'moquette', 'sand', 'concrete', 'asphalt', 'station', 'kawara'] as const;
 export type MapTile = (typeof MAP_TILES)[number];
 
 /**
@@ -440,7 +484,7 @@ export const PROJECTED_MAP_TILES: readonly MapTile[] = ['concrete', 'asphalt'];
  * UVs, so a surface draws them only over the atlas's colours (its material's `map`); with any
  * other map, or none, it draws flat (render/surface.ts).
  */
-export const ATLAS_MAP_TILES: readonly MapTile[] = ['kawara'];
+export const ATLAS_MAP_TILES: readonly MapTile[] = ['kawara', 'station'];
 
 /**
  * The tile each surface's maps come from. A tile's ORM is its surface's: the roughness of
@@ -457,6 +501,7 @@ export const SURFACE_MAPS: Readonly<Partial<Record<SurfaceKey, MapTile>>> = {
   kawara: 'kawara',
   plaster: 'kawara',
   foliage: 'kawara',
+  stationTrim: 'station',
 };
 
 /**

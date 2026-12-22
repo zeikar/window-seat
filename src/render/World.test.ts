@@ -446,9 +446,7 @@ describe('World', () => {
       [
         'poles', 'fence-posts', 'fence-rails',
         'crossing-post', 'crossing-lamp-lit', 'crossing-lamp', 'crossing-arm',
-        'platform', 'platform-ends', 'station-roof', 'station-roof-ends', 'station-rafters', 'station-beam',
-        'station-beam-ends', 'station-pillars', 'name-board-frames', 'name-boards-0', 'name-board-posts', 'station-bench',
-        'station-vending', 'station-vending-front', 'railing-posts', 'railing-rails', 'railing-rail-ends',
+        'station-trim', 'name-boards-0',
         'bridge-girders', 'bridge-railing', 'bridge-concrete', 'tunnel-portals-entrance', 'tunnel-portals-exit',
         'houses-hipped', 'houses-gabled', 'houses-storehouse', 'vending-pale', 'vending-deep',
         'hamlet-boundaries', 'trees-parts', 'trees-skirts', 'sea-wall', 'tunnel-hills',

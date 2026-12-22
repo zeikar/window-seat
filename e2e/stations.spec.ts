@@ -1,14 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   CHUNK_LENGTH,
+  PLATFORM_COPING_M,
+  PLATFORM_EDGE_LATERAL_M,
   PLATFORM_HEIGHT_M,
+  PLATFORM_SLAB_M,
+  PLATFORM_TACTILE_M,
   STATION_BOARD_BOTTOM_M,
   STATION_BOARD_HEIGHT_M,
   STATION_BOARD_LATERAL_M,
   STATION_BOARD_OFFSET_M,
   STATION_BOARD_TEXTURES,
   STATION_BOARD_WIDTH_M,
+  STATION_EXIT_OFFSET_M,
   STATION_ROOF_THICKNESS_M,
+  STATION_SHEET_THICKNESS_M,
 } from '../src/config';
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
@@ -17,7 +23,8 @@ import { SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
-// bench and the vending machine, with no seam where a chunk edge cuts the roof. And riding past
+// bench and the vending machine, with no seam where a chunk edge cuts the roof. Its tactile paving
+// is yellow along the platform's edge and on the path to the exit (#69). And riding past
 // several stations keeps the renderer's resources steady: props and boards are refilled in
 // their slots' pools.
 
@@ -53,6 +60,9 @@ const pixels = async (page: Page, points: readonly { x: number; y: number }[]): 
   ) as Pixel[];
 
 const brightness = (p: Pixel): number => p[0] + p[1] + p[2];
+const chroma = ([r, g, b]: Pixel): number => Math.max(r, g, b) - Math.min(r, g, b);
+/** The hue (degrees) of a colour whose red is its largest channel: reds, oranges and yellows. */
+const warmHue = ([r, g, b]: Pixel): number => (60 * (g - b)) / Math.max(r - b, 1);
 
 /**
  * Where to look for the roof's underside: along the line from the stop (between the rafters,
@@ -68,6 +78,8 @@ const SEAM_PLATFORM_LATERALS = [5.0, 5.1, 5.2, 5.3, 5.4, 5.5];
 const SEAM_ROOF_LATERALS = [4.5, 4.75, 5.0, 5.25, 5.5];
 /** Pixels either side of the edge to look along: past both pieces' overlapping ends. */
 const SEAM_HALF_WIDTH_PX = 7;
+/** How far (of 765) the joint at the edge may lie outside its neighbours' range of brightness: their wear. */
+const SEAM_TOLERANCE = 25;
 
 test('frozen at the first stop, the window shows the roof and a legible name board', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
@@ -144,30 +156,77 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   }
 
   // Seed 7's stop is within a metre of a chunk edge, which cuts the platform and the roof in the
-  // window. Across the edge (and the two pieces' overlapping ends either side of it), the
-  // platform's top and the roof's underside are each one flat colour, with no seam, end face or
-  // outline between the two chunks' pieces: a seam darkens or lightens pixels by 15 or more.
+  // window, at a joint between two slabs and a lap between two roof sheets. That joint looks like
+  // the next ones either side, inside the chunks: nothing shows through it, and no end face or
+  // outline stands along it (a gap, or an outline, is darker or lighter by far more).
   const edge = Math.ceil(stop / CHUNK_LENGTH) * CHUNK_LENGTH;
   expect(edge - stop).toBeLessThan(2);
-  const across = await screenPoints(page, [
-    ...SEAM_PLATFORM_LATERALS.map((l) => [edge, PLATFORM_HEIGHT_M, l] as const),
-    ...SEAM_ROOF_LATERALS.map((l) => [edge, roofTopAt(l) - STATION_ROOF_THICKNESS_M - 0.03, l] as const),
-  ]);
+  const laterals = [
+    ...SEAM_PLATFORM_LATERALS.map((l) => [PLATFORM_HEIGHT_M, l] as const),
+    ...SEAM_ROOF_LATERALS.map((l) => [roofTopAt(l) - STATION_SHEET_THICKNESS_M, l] as const),
+  ];
+  const joints = [edge, edge - PLATFORM_SLAB_M, edge + PLATFORM_SLAB_M];
+  const across = await screenPoints(page, joints.flatMap((d) => laterals.map(([h, l]) => [d, h, l] as const)));
+  for (const seam of across) expect(seam.hidden).toBe(false);
   const length = 2 * SEAM_HALF_WIDTH_PX + 1;
   const strips = await pixels(
     page,
     across.flatMap((seam) => Array.from({ length }, (_, i) => ({ x: seam.x + (i - SEAM_HALF_WIDTH_PX) / width, y: seam.y }))),
   );
   expect(strips).toHaveLength(across.length * length);
-  for (const [k, seam] of across.entries()) {
-    expect(seam.hidden).toBe(false);
-    const strip = strips.slice(k * length, (k + 1) * length);
-    const values = strip.map(brightness);
-    expect(Math.max(...values) - Math.min(...values), `across the edge: ${JSON.stringify(strip)}`).toBeLessThan(6);
+  /** The darkest and the lightest pixel across joint `j` over a surface's laterals. */
+  const range = (j: number, from: number, to: number): [number, number] => {
+    const values = strips.slice((j * laterals.length + from) * length, (j * laterals.length + to) * length).map(brightness);
+    return [Math.min(...values), Math.max(...values)];
+  };
+  for (const [name, from, to] of [
+    ['platform', 0, SEAM_PLATFORM_LATERALS.length],
+    ['roof', SEAM_PLATFORM_LATERALS.length, laterals.length],
+  ] as const) {
+    const [seam, before, after] = [range(0, from, to), range(1, from, to), range(2, from, to)];
+    const where = `${name}: across the edge ${seam}, the joints either side ${before} and ${after}`;
+    expect(seam[0], where).toBeGreaterThan(Math.min(before[0], after[0]) - SEAM_TOLERANCE);
+    expect(seam[1], where).toBeLessThan(Math.max(before[1], after[1]) + SEAM_TOLERANCE);
   }
 
   const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-station.png') });
   await testInfo.attach('seed-7-station', { body: shot, contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});
+
+test('the tactile paving is yellow along the platform edge, and on the path to the exit through the window', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  const stop = nextStop(SEED, 0).stop;
+  await page.goto(`./?seed=${SEED}&freeze=${stop}`);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+  await stopLoop(page);
+  // From the seat the bench's back hides the platform's edge, at the stop and all the way in, but
+  // the guide path across the platform shows its end by the railing.
+  const paving = PLATFORM_EDGE_LATERAL_M + PLATFORM_COPING_M + PLATFORM_TACTILE_M / 2;
+  const path = [5.2, 5.4, 5.6, 5.8].map((l) => [stop + STATION_EXIT_OFFSET_M, PLATFORM_HEIGHT_M, l] as const);
+  const edge = Array.from({ length: 24 }, (_, i) => [stop - 1.6 + i * 0.13, PLATFORM_HEIGHT_M, paving] as const);
+  const line = Array.from({ length: 12 }, (_, i) => [stop - 1.6 + i * 0.26, PLATFORM_HEIGHT_M, PLATFORM_EDGE_LATERAL_M + 0.2] as const);
+  const pathPoints = await screenPoints(page, path);
+  for (const p of pathPoints) expect(p.hidden).toBe(false);
+  const edgePoints = await screenPoints(page, [...edge, ...line]);
+  for (const p of edgePoints) expect([p.x > 0, p.x < 1, p.y > 0, p.y < 1], JSON.stringify(p)).toEqual([true, true, true, true]);
+  const seen = await pixels(page, pathPoints);
+  // With the carriage out of the way, the edge itself.
+  await page.evaluate(() => window.__windowSeat!.setCarriageVisible(false));
+  const bare = await pixels(page, edgePoints);
+  for (const [i, p] of [...seen, ...bare.slice(0, edge.length)].entries()) {
+    const where = `${i < seen.length ? 'path' : 'edge'} ${i}: ${p}`;
+    expect(p[0], where).toBe(Math.max(p[0], p[1], p[2]));
+    expect(warmHue(p), where).toBeGreaterThan(40);
+    expect(warmHue(p), where).toBeLessThan(65);
+    expect(chroma(p), where).toBeGreaterThan(60);
+  }
+  // The line along the edge is white beside it: lighter in blue, and barely coloured.
+  const median = (list: Pixel[], of: (p: Pixel) => number): number => list.map(of).sort((a, b) => a - b)[Math.floor(list.length / 2)]!;
+  const [yellow, white] = [bare.slice(0, edge.length), bare.slice(edge.length)];
+  expect(median(white, (p) => p[2]), JSON.stringify(white)).toBeGreaterThan(median(yellow, (p) => p[2]) + 40);
+  expect(median(white, chroma)).toBeLessThan(median(yellow, chroma) * 0.7);
   expect(errors).toEqual([]);
 });
 
@@ -189,7 +248,7 @@ test('riding past several stations leaves renderer resources at a steady level',
 
   const start = await memory();
   // Through the first three stations, so the pools are warm: every slot has held a chunk, and
-  // the board texture and the vending face have been drawn (uploaded the first time).
+  // the board texture and the trim atlas have been drawn (uploaded the first time).
   await forwardTo(stops[2]! + 300);
   const warmed = await memory();
   await forwardTo(stops[4]! + 300);
@@ -199,8 +258,8 @@ test('riding past several stations leaves renderer resources at a steady level',
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   expect(stats.builds.near).toBeGreaterThan(stops[6]! / 200);
 
-  // Steady once warm. The station layer adds exactly its board textures and the vending
-  // machine's face, and no shader program of its own.
+  // Steady once warm. The station layer adds exactly its board textures and its trim atlas, and
+  // no shader program of its own.
   expect(later).toEqual(warmed);
   expect(latest).toEqual(warmed);
   expect(warmed.textures).toBe(start.textures + STATION_BOARD_TEXTURES + 1);
