@@ -154,15 +154,16 @@ type Lit = { point: Point; pixel: Pixel };
  * over the ground along the line (past the end of a low sun's long shadow) and across it, an
  * open-window point that neither the cast shadows nor the houses change. A hamlet's houses stand
  * close along their lanes (#98), so level with one's shadow the ground is often another's; the
- * ground is flat, so lit by the sun alike a few metres nearer or further out.
+ * ground is flat, so lit by the sun alike a few metres nearer or further out. The grid is fine:
+ * little of that ground is wholly lit, and on a 1.5 m one the best match lay half in a shadow's edge.
  */
 async function litGround(page: Page, frames: Frames, shaded: readonly Ground[]): Promise<(Lit | null)[]> {
-  const STEP = 1.5;
+  const STEP = 0.5;
   const away = (a: Ground, b: Ground): number => Math.hypot(a.at - b.at, a.lateral - b.lateral);
   const grid = new Map<string, Ground>();
   for (const s of shaded) {
-    for (let k = -30; k <= 30; k++) {
-      for (let l = -6; l <= 6; l++) {
+    for (let k = -90; k <= 90; k++) {
+      for (let l = -18; l <= 18; l++) {
         const g = { at: (Math.round(s.at / STEP) + k) * STEP, lateral: (Math.round(s.lateral / STEP) + l) * STEP };
         if (surfaceAt(g) === surfaceAt(s) && evenGround(g)) grid.set(`${g.at} ${g.lateral}`, g);
       }
@@ -181,7 +182,7 @@ async function litGround(page: Page, frames: Frames, shaded: readonly Ground[]):
     open
       .filter((o) => surfaceAt(o.ground) === surfaceAt(s))
       .sort((a, b) => away(a.ground, s) - away(b.ground, s))
-      .slice(0, 6)
+      .slice(0, 24)
       .map((o) => o.point),
   );
   const means = lit(nearest.flat(), BLOCK);
