@@ -19,7 +19,7 @@ import { CoverGround, placeInstance, refreshInstances } from './villages';
  * trees share one toon material and one texture with the houses. Each slot holds one
  * InstancedMesh per tree kind, sized for the most a chunk can hold, refilled in place per
  * chunk; an instance is the reference tree turned and scaled to the tree's height. No
- * outlines: a forest's crowns are drawn as massed shapes, as in a painted background.
+ * hulls: from Medium up the depth edges draw the crowns' silhouettes, as in a painted background.
  */
 
 /** The reference height each kind's geometry is built at (m); its crown is TREE_SHAPES' share of it. */

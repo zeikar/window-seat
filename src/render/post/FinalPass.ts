@@ -24,10 +24,11 @@ import { EDGES_GLSL, inkLens } from './edges';
 // small chromatic aberration towards the corners (#58). Ambient occlusion next, where the preset
 // has it (#57): the image multiplied towards the palette's AO tint by the occlusion, nearer than
 // AO_MAX_DISTANCE_M only, so the sky and the far band are drawn exactly as without it. The depth
-// edges' ink lines darken that (#56, Medium and up; post/edges.ts). Then the sun shafts and the bloom are added (#58; post/shafts.ts, post/bloom.ts), each in the linear
-// image. Then exposure and tone mapping (the renderer's `toneMappingExposure` and `toneMapping`),
-// the vignette, sRGB output, the film grain (#58: seeded, and moved on only by the engine's dt,
-// so a frozen frame keeps it), and the baked dither in output space, so smooth gradients do not
+// edges' ink lines darken that (#56, Medium and up; post/edges.ts). Then the sun shafts and the
+// bloom are added (#58; post/shafts.ts, post/bloom.ts), each in the linear image, over the lines.
+// Then exposure and tone mapping (the renderer's `toneMappingExposure` and `toneMapping`), the
+// vignette, sRGB output, the film grain (#58: seeded, and moved on only by the engine's dt, so a
+// frozen frame keeps it), and the baked dither in output space, so smooth gradients do not
 // band in 8 bits. The grading LUT (#59) comes here too (PLAN §6, "Post chain").
 
 /** The vertex shader of every full-screen pass: one triangle over the whole view, its UVs 0–1. */

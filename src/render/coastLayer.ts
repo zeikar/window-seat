@@ -149,7 +149,7 @@ function wallIndex(): number[] {
   return index;
 }
 
-/** The sea wall behind the beach, where it lies within the middle band, with a gap at each crossing; outlined. */
+/** The sea wall behind the beach, where it lies within the middle band, with a gap at each crossing; outlined (from Medium up by the depth edges). */
 class SeaWallMesh {
   readonly mesh: Mesh;
   readonly outline: Mesh;

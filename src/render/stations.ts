@@ -59,7 +59,7 @@ import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look 
  * The stations (#27): a near-band feature layer drawing the props world/stations.ts places in
  * each chunk (`near.stations`): the platform, its roof and pillars, the name boards, the bench,
  * the vending machine and the railing along the platform's back. Every structure is toon-shaded
- * with an inverted-hull outline; colours come from palette.ts (STATION, STATION_BOARD, VENDING).
+ * with an inverted-hull outline, or inked by the depth edges from Medium up (post/edges.ts); colours come from palette.ts (STATION, STATION_BOARD, VENDING).
  *
  * Each slot has fixed pools (InstancedMesh, MAX_STATION_PROPS of each kind) refilled in place
  * for each chunk. The name boards are painted with Canvas2D into a pool of textures the kind
