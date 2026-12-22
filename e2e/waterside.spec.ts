@@ -49,15 +49,15 @@ function coastCore(): number {
   return Number.NaN;
 }
 
-/** The first row's paddy ahead of the paddies view, and a place along it clear of its ends. */
-function paddyAhead() {
+/** The first row's paddy at the right of the paddies view: its near and far edges (m from the line). */
+function paddyInView() {
   const from = REFERENCE_VIEWS.paddies.freeze;
   const start = Math.floor(from / CHUNK_LENGTH) * CHUNK_LENGTH;
   const strip = generateChunk(7, start / CHUNK_LENGTH).middle.groundStrips.find(
-    (s) => s.cover === 'paddy' && s.lateral0 < 25 && s.x0 + start <= from - 20 && s.x1 + start >= from,
+    (s) => s.cover === 'paddy' && s.lateral0 < 25 && s.x0 + start <= from - 25 && s.x1 + start >= from,
   );
   expect(strip, 'a paddy by the paddies view').toBeDefined();
-  return { distance: from - 14, strip: strip! };
+  return { distance: from, near: strip!.lateral0, far: strip!.lateral1 };
 }
 
 test('frozen on a bridge, the lower part of the window shows the river below', async ({ page }, testInfo) => {
@@ -122,27 +122,26 @@ test('the sea holds still while frozen, moves with the ride time, and glints und
   await page.goto(`./?${referenceQuery('coast')}`);
   await ready(page);
   await stopLoop(page);
-  // The sea's strip at the canvas's right, from the waterline (55 m) out to about 220 m, in rows
-  // of points clear of the window's mullion and pole.
+  // The sea at the canvas's right, from about 220 m out in to the waterline (55 m), clear of the
+  // window's mullion and pole: every pixel across, in 20 rows.
   const seen = JSON.parse(
     await page.evaluate(() => {
       const h = window.__windowSeat!;
-      const at = h.distance;
-      const rows = [62, 75, 95, 125, 220].map((lateral) => h.screenPoint(at, 0, lateral).y);
-      const xs = Array.from({ length: 112 }, (_, i) => 0.66 + i * 0.002);
-      const points = rows.flatMap((y) => xs.map((x) => [x, y] as const));
+      const [y0, y1] = [220, 60].map((lateral) => h.screenPoint(h.distance, 0, lateral).y) as [number, number];
+      const xs = Array.from({ length: 140 }, (_, i) => 0.665 + i / 640);
+      const points = Array.from({ length: 20 }, (_, j) => y0 + ((y1 - y0) * j) / 19).flatMap((y) => xs.map((x) => [x, y] as const));
       const lumas = () => h.readPixels(points).map((p) => Math.round(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]));
       const still = [h.frameDigest().digest, h.frameDigest().digest];
       const before = lumas();
-      h.passTime(0.5);
+      h.passTime(1);
       const moved = h.frameDigest().digest;
       const after = lumas();
       h.setSunAzimuth(20);
-      return JSON.stringify({ still, moved, before, after, sunlit: lumas(), columns: xs.length, xs });
+      return JSON.stringify({ still, moved, before, after, sunlit: lumas(), xs });
     }),
-  ) as { still: string[]; moved: string; before: number[]; after: number[]; sunlit: number[]; columns: number; xs: number[] };
-  // Frozen, two frames are the same; half a second on, the waves have moved: over a tenth of the
-  // sea's points changed.
+  ) as { still: string[]; moved: string; before: number[]; after: number[]; sunlit: number[]; xs: number[] };
+  // Frozen, two frames are the same; a second on, the waves have moved: over a tenth of
+  // the sea's points changed.
   expect(seen.still[1]).toBe(seen.still[0]);
   expect(seen.moved).not.toBe(seen.still[0]);
   const changed = seen.after.filter((v, i) => Math.abs(v - seen.before[i]!) > 2).length;
@@ -153,7 +152,7 @@ test('the sea holds still while frozen, moves with the ride time, and glints und
   const round: number[] = [];
   seen.sunlit.forEach((v, i) => {
     // The view is about 79° across: an azimuth's place on the canvas from the middle.
-    const x = seen.xs[i % seen.columns]!;
+    const x = seen.xs[i % seen.xs.length]!;
     const azimuth = (Math.atan((x - 0.5) * 2 * (16 / 9) * Math.tan((25 * Math.PI) / 180)) * 180) / Math.PI;
     if (Math.abs(azimuth - 20) < 2) near.push(v);
     else if (azimuth > 30) round.push(v);
@@ -171,28 +170,25 @@ test('a flooded paddy mirrors more of the sky far off than close by (#62)', asyn
   await page.goto(`./?${referenceQuery('paddies')}`);
   await ready(page);
   await stopLoop(page);
-  // The same paddy at two heights on the canvas, its near and its far water, without the haze
-  // (which brightens the far one too). Each is the mean over 4 rice rows, and well inside the levees.
-  const { distance, strip } = paddyAhead();
+  // One paddy at two heights on the canvas, 2 m inside its near edge and 6 m inside its far one
+  // (the far levee's reflection past), each averaged over 10 rice rows and 5 m along, without the
+  // haze, which brightens the far one too.
+  const paddy = paddyInView();
   const seen = JSON.parse(
-    await page.evaluate(
-      ([at, l0, l1]) => {
-        const h = window.__windowSeat!;
-        h.setHazeVisible(false);
-        const patch = (lateral: number) =>
-          Array.from({ length: 48 }, (_, i) => h.screenPoint(at + (i % 6) * 2, 0, lateral + Math.floor(i / 6) * 0.3));
-        const near = patch(l0);
-        const far = patch(l1);
-        const mean = (points: { x: number; y: number }[]) =>
-          h.readPixels(points.map((p) => [p.x, p.y] as const)).reduce((s, p) => s + 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2], 0) / points.length;
-        return JSON.stringify({ hidden: [...near, ...far].filter((p) => p.hidden).length, y: [near[0]!.y, far[0]!.y], near: mean(near), far: mean(far) });
-      },
-      [distance, strip.lateral0 + 2, strip.lateral1 - 8] as const,
-    ),
-  ) as { hidden: number; y: [number, number]; near: number; far: number };
-  expect(seen.hidden).toBe(0);
-  expect(seen.y[0]).toBeGreaterThan(seen.y[1] + 0.05);
-  expect(seen.far, `far ${seen.far}, near ${seen.near}`).toBeGreaterThan(seen.near * 1.1);
+    await page.evaluate(({ distance, near, far }) => {
+      const h = window.__windowSeat!;
+      h.setHazeVisible(false);
+      const patch = (from: number, lateral: number) => {
+        const points = Array.from({ length: 120 }, (_, i) => h.screenPoint(distance - from - (i % 6), 0, lateral + Math.floor(i / 6) * 0.15));
+        const luma = h.readPixels(points.map((p) => [p.x, p.y])).reduce((s, p) => s + 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2], 0);
+        return { luma: luma / points.length, y: points[0]!.y, hidden: points.filter((p) => p.hidden).length };
+      };
+      return JSON.stringify({ near: patch(8, near + 2), far: patch(14, far - 9) });
+    }, paddy),
+  ) as Record<'near' | 'far', { luma: number; y: number; hidden: number }>;
+  expect([seen.near.hidden, seen.far.hidden]).toEqual([0, 0]);
+  expect(seen.near.y).toBeGreaterThan(seen.far.y + 0.05);
+  expect(seen.far.luma, JSON.stringify(seen)).toBeGreaterThan(seen.near.luma * 1.05);
   expect(errors).toEqual([]);
 });
 

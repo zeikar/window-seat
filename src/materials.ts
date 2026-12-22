@@ -373,7 +373,7 @@ export const SURFACES = {
  *   seen more along it: still paddies at 5 to 10° should read as sky, not mud.
  */
 export const WATERS = {
-  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.55 },
+  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85 },
   river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1 },
   sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1 },
 } as const;

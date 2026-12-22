@@ -1029,7 +1029,7 @@ export const SURF_WIDTH_M = 1.6;
 export const WAVES = {
   paddy: { tileM: 20, tilesPerDoubling: 1, drift: { swell: [0.01, 0.01], ripple: [-0.013, 0.02] } },
   river: { tileM: 25, tilesPerDoubling: 1, drift: { swell: [0, -0.02], ripple: [0.01, -0.04] } },
-  sea: { tileM: 40, tilesPerDoubling: 1, drift: { swell: [0, 0.02], ripple: [0.01, 0.03] } },
+  sea: { tileM: 40, tilesPerDoubling: 1, drift: { swell: [0, 0.035], ripple: [0.015, 0.06] } },
 } as const;
 /** The distance out from the line (m) over which the waves keep their size, before they grow with it. */
 export const WATER_NEAR_M = 15;
