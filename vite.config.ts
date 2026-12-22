@@ -1,10 +1,24 @@
+import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
 
 // Served from https://zeikar.dev/window-seat/, so every asset URL lives under this base.
 export const BASE = '/window-seat/';
 
+/** The commit this build is made from, which `?measure` prints: CI's, else git's (`-dirty` with local changes). */
+function buildCommit(): string {
+  const sha = process.env.GITHUB_SHA;
+  if (sha) return sha.slice(0, 12);
+  try {
+    const args = ['describe', '--always', '--dirty', '--abbrev=12', '--exclude=*'];
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export default defineConfig({
   base: BASE,
+  define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   build: {
     target: 'es2022',
     // Three.js alone is ~500 kB minified (~130 kB gzipped); warn only beyond that.

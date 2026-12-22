@@ -698,6 +698,8 @@ export const GPU_TIMER_WINDOW = 120;
 export const GPU_TIMER_QUERY_POOL = 4;
 /** How often (ms) the overlay text is refreshed. */
 export const GPU_OVERLAY_REFRESH_MS = 250;
+/** The URL flag of the measuring run (#123); its own tunables are in src/measure/plan.ts, out of the page's bundle. */
+export const MEASURE_FLAG = 'measure';
 
 // Ride and world
 //
