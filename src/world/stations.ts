@@ -1,12 +1,22 @@
 import {
   PLATFORM_BACK_LATERAL_M,
+  PLATFORM_COPING_M,
   PLATFORM_EDGE_LATERAL_M,
   PLATFORM_HEIGHT_M,
+  PLATFORM_KERB_WIDTH_M,
+  PLATFORM_LENGTH_MAX_M,
+  PLATFORM_SLAB_M,
+  PLATFORM_TACTILE_M,
   STATION_BENCH_DEPTH_M,
   STATION_BENCH_HEIGHT_M,
   STATION_BENCH_LATERAL_M,
   STATION_BENCH_LENGTH_M,
   STATION_BENCH_OFFSET_M,
+  STATION_BIN_DEPTH_M,
+  STATION_BIN_HEIGHT_M,
+  STATION_BIN_LATERAL_M,
+  STATION_BIN_OFFSET_M,
+  STATION_BIN_WIDTH_M,
   STATION_BOARD_BOTTOM_M,
   STATION_BOARD_HEIGHT_M,
   STATION_BOARD_LATERAL_M,
@@ -15,11 +25,34 @@ import {
   STATION_BOARD_SPACING_M,
   STATION_BOARD_THICKNESS_M,
   STATION_BOARD_WIDTH_M,
+  STATION_EXIT_OFFSET_M,
+  STATION_EXIT_WIDTH_M,
+  STATION_LAMP_DROP_M,
+  STATION_LAMP_HEIGHT_M,
+  STATION_LAMP_LATERAL_M,
+  STATION_LAMP_LENGTH_M,
+  STATION_LAMP_POST_HEIGHT_M,
+  STATION_LAMP_POST_LATERAL_M,
+  STATION_LAMP_POST_OFFSET_M,
+  STATION_LAMP_POST_RADIUS_M,
+  STATION_LAMP_POST_REACH_M,
+  STATION_LAMP_WIDTH_M,
+  STATION_NOTICE_DEPTH_M,
+  STATION_NOTICE_HEIGHT_M,
+  STATION_NOTICE_LATERAL_M,
+  STATION_NOTICE_OFFSET_M,
+  STATION_NOTICE_WIDTH_M,
   STATION_PILLAR_LATERAL_M,
   STATION_PILLAR_OFFSET_M,
   STATION_PILLAR_RADIUS_M,
   STATION_PILLAR_SPACING_M,
   STATION_PILLARS,
+  STATION_PIPE_RADIUS_M,
+  STATION_PLANTER_DEPTH_M,
+  STATION_PLANTER_HEIGHT_M,
+  STATION_PLANTER_LATERAL_M,
+  STATION_PLANTER_LENGTH_M,
+  STATION_PLANTER_OFFSET_M,
   STATION_PROP_MARGIN_M,
   STATION_RAFTER_DEPTH_M,
   STATION_RAILING_HEIGHT_M,
@@ -30,12 +63,16 @@ import {
   STATION_ROOF_FRONT_LATERAL_M,
   STATION_ROOF_OVERHANG_M,
   STATION_ROOF_THICKNESS_M,
+  STATION_WEED_HEIGHT_M,
+  STATION_WEED_SHARE,
+  STATION_WEED_WIDTH_M,
   VENDING_DEPTH_M,
   VENDING_HEIGHT_M,
   VENDING_LATERAL_M,
   VENDING_OFFSET_M,
   VENDING_WIDTH_M,
 } from '../config';
+import { hash01 } from '../sim/random';
 import type { FootprintSource } from './gauge';
 import { featuresIn, ownsPoint, toChunkFeature, type ChunkFeature } from './line';
 import { stationName, type StationName } from './stationNames';
@@ -48,16 +85,35 @@ import { stationName, type StationName } from './stationNames';
  * below the carriage floor. Over the platform's middle, round the stop point, a roof falls
  * towards the back, held up by a row of pillars at the back; name boards face the track, one in
  * the window's wide pane at the stop and more every STATION_BOARD_SPACING_M along the platform,
- * so one passes as the train comes in; a bench and a vending machine stand at the back, in the
- * window at the stop; and a railing runs along the platform's back edge (config.ts, "Stations").
+ * so one passes as the train comes in; a bench, a vending machine with its bottle bin, a notice
+ * board and a planter stand at the back, in the window at the stop; light fittings hang under the
+ * roof and a lamp post stands either side beyond it; and a railing runs along the platform's back
+ * edge, open at the exit, which a line of tactile guide blocks leads to (config.ts, "Stations").
+ * Weeds grow in some of the slabs' joints along the back.
  *
  * A station across a chunk edge is in both chunks. The platform, the roof and the railing are
- * clipped to each chunk's [0, length); a single object (a pillar, a board, the bench, the vending
- * machine) belongs to the one chunk that owns its middle (world/line.ts, `ownsPoint`), and its
+ * clipped to each chunk's [0, length); a single object (a pillar, a board, the bench, the guide
+ * path) belongs to the one chunk that owns its middle (world/line.ts, `ownsPoint`), and its
  * box may run a little past that chunk's edge.
  */
 
-export const STATION_PROP_KINDS = ['platform', 'roof', 'pillar', 'board', 'bench', 'vending', 'railing'] as const;
+export const STATION_PROP_KINDS = [
+  'platform',
+  'roof',
+  'pillar',
+  'board',
+  'bench',
+  'vending',
+  'railing',
+  'guide',
+  'downpipe',
+  'lamp',
+  'lamp-post',
+  'notice',
+  'planter',
+  'bin',
+  'weeds',
+] as const;
 export type StationPropKind = (typeof STATION_PROP_KINDS)[number];
 
 interface StationPropBase {
@@ -102,8 +158,27 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   board: 5,
   bench: 1,
   vending: 1,
-  railing: 1,
+  // Either side of the exit.
+  railing: 2,
+  guide: 1,
+  downpipe: Math.ceil(STATION_PILLARS / 2),
+  lamp: STATION_PILLARS,
+  'lamp-post': 2,
+  notice: 1,
+  planter: 1,
+  bin: 1,
+  // A tuft at every joint of the longest platform, at most.
+  weeds: Math.ceil(PLATFORM_LENGTH_MAX_M / PLATFORM_SLAB_M) + 1,
 };
+
+const WEED_SALT = 0x7eed;
+
+/** Offsets from the stop point of the light fittings' middles: in every other bay between the rafters. */
+export function lampOffsets(): number[] {
+  return pillarOffsets()
+    .slice(0, -1)
+    .map((offset) => offset + STATION_PILLAR_SPACING_M / 4);
+}
 
 /** Offsets from the stop point of each pillar's middle (m). */
 export function pillarOffsets(): number[] {
@@ -146,8 +221,8 @@ export function boardOffsets(half: number): number[] {
 
 type Station = Extract<ChunkFeature, { kind: 'station' }>;
 
-/** Push the props of one station in a chunk `length` long. */
-function pushStation(seed: number, f: Station, length: number, out: StationProp[]): void {
+/** Push the props of one station in the chunk that starts at `start` and is `length` long. */
+function pushStation(seed: number, f: Station, start: number, length: number, out: StationProp[]): void {
   const base = { station: f.id, segment: f.segment, stopX: f.stopX };
   const stop = f.stopX;
   const clip0 = Math.max(f.x0, 0);
@@ -164,16 +239,25 @@ function pushStation(seed: number, f: Station, length: number, out: StationProp[
       bottom: 0,
       top: PLATFORM_HEIGHT_M,
     });
-    out.push({
-      ...base,
-      kind: 'railing',
-      x0: clip0,
-      x1: clip1,
-      lateral0: STATION_RAILING_LATERAL_M - STATION_RAILING_SIZE_M / 2,
-      lateral1: STATION_RAILING_LATERAL_M + STATION_RAILING_SIZE_M / 2,
-      bottom: PLATFORM_HEIGHT_M,
-      top: PLATFORM_HEIGHT_M + STATION_RAILING_HEIGHT_M,
-    });
+    // The railing, either side of the exit's gap.
+    const exit0 = stop + STATION_EXIT_OFFSET_M - STATION_EXIT_WIDTH_M / 2;
+    const exit1 = exit0 + STATION_EXIT_WIDTH_M;
+    for (const [from, to] of [
+      [clip0, Math.min(clip1, exit0)],
+      [Math.max(clip0, exit1), clip1],
+    ] as const) {
+      if (to <= from) continue;
+      out.push({
+        ...base,
+        kind: 'railing',
+        x0: from,
+        x1: to,
+        lateral0: STATION_RAILING_LATERAL_M - STATION_RAILING_SIZE_M / 2,
+        lateral1: STATION_RAILING_LATERAL_M + STATION_RAILING_SIZE_M / 2,
+        bottom: PLATFORM_HEIGHT_M,
+        top: PLATFORM_HEIGHT_M + STATION_RAILING_HEIGHT_M,
+      });
+    }
   }
   const roof = roofSpan();
   const roof0 = Math.max(stop + roof.from, f.x0, 0);
@@ -231,42 +315,83 @@ function pushStation(seed: number, f: Station, length: number, out: StationProp[
       });
     }
   }
-  const bench = stop + STATION_BENCH_OFFSET_M;
-  if (ownsPoint({ length }, bench)) {
+  /** A box on the platform (or `raise` above it), its middle `offset` from the stop, in the chunk that owns that. */
+  const place = (
+    kind: Exclude<StationPropKind, 'board'>,
+    offset: number,
+    width: number,
+    lateral: number,
+    depth: number,
+    height: number,
+    raise = 0,
+  ): void => {
+    const x = stop + offset;
+    if (!ownsPoint({ length }, x)) return;
     out.push({
       ...base,
-      kind: 'bench',
-      x0: bench - STATION_BENCH_LENGTH_M / 2,
-      x1: bench + STATION_BENCH_LENGTH_M / 2,
-      lateral0: STATION_BENCH_LATERAL_M,
-      lateral1: STATION_BENCH_LATERAL_M + STATION_BENCH_DEPTH_M,
-      bottom: PLATFORM_HEIGHT_M,
-      top: PLATFORM_HEIGHT_M + STATION_BENCH_HEIGHT_M,
+      kind,
+      x0: x - width / 2,
+      x1: x + width / 2,
+      lateral0: lateral,
+      lateral1: lateral + depth,
+      bottom: PLATFORM_HEIGHT_M + raise,
+      top: PLATFORM_HEIGHT_M + raise + height,
     });
+  };
+  place('bench', STATION_BENCH_OFFSET_M, STATION_BENCH_LENGTH_M, STATION_BENCH_LATERAL_M, STATION_BENCH_DEPTH_M, STATION_BENCH_HEIGHT_M);
+  place('vending', VENDING_OFFSET_M, VENDING_WIDTH_M, VENDING_LATERAL_M, VENDING_DEPTH_M, VENDING_HEIGHT_M);
+  place('bin', STATION_BIN_OFFSET_M, STATION_BIN_WIDTH_M, STATION_BIN_LATERAL_M, STATION_BIN_DEPTH_M, STATION_BIN_HEIGHT_M);
+  place('notice', STATION_NOTICE_OFFSET_M, STATION_NOTICE_WIDTH_M, STATION_NOTICE_LATERAL_M, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
+  place('planter', STATION_PLANTER_OFFSET_M, STATION_PLANTER_LENGTH_M, STATION_PLANTER_LATERAL_M, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
+  // The guide path, from the paving along the edge to the exit: laid flush, so a surface.
+  const pathStart = PLATFORM_EDGE_LATERAL_M + PLATFORM_COPING_M + PLATFORM_TACTILE_M;
+  place('guide', STATION_EXIT_OFFSET_M, PLATFORM_TACTILE_M, pathStart, PLATFORM_BACK_LATERAL_M - pathStart, 0);
+  // A pipe from the gutter down the side of every other pillar.
+  const pipe = STATION_PIPE_RADIUS_M;
+  const pipes = pillarOffsets()
+    .filter((_, i) => i % 2 === 0)
+    .map((offset) => offset - STATION_PILLAR_RADIUS_M - 1.6 * pipe);
+  for (const offset of pipes) {
+    const top = roofTopAt(STATION_PILLAR_LATERAL_M) - STATION_ROOF_THICKNESS_M - PLATFORM_HEIGHT_M;
+    place('downpipe', offset, 2 * pipe, STATION_PILLAR_LATERAL_M - pipe, PLATFORM_BACK_LATERAL_M - STATION_PILLAR_LATERAL_M + pipe, top);
   }
-  const vending = stop + VENDING_OFFSET_M;
-  if (ownsPoint({ length }, vending)) {
-    out.push({
-      ...base,
-      kind: 'vending',
-      x0: vending - VENDING_WIDTH_M / 2,
-      x1: vending + VENDING_WIDTH_M / 2,
-      lateral0: VENDING_LATERAL_M,
-      lateral1: VENDING_LATERAL_M + VENDING_DEPTH_M,
-      bottom: PLATFORM_HEIGHT_M,
-      top: PLATFORM_HEIGHT_M + VENDING_HEIGHT_M,
-    });
+  // The light fittings: under the roof, and on a post either side beyond it.
+  const lampTop = roofTopAt(STATION_LAMP_LATERAL_M) - STATION_LAMP_DROP_M - PLATFORM_HEIGHT_M;
+  for (const offset of lampOffsets()) {
+    place('lamp', offset, STATION_LAMP_LENGTH_M, STATION_LAMP_LATERAL_M - STATION_LAMP_WIDTH_M / 2, STATION_LAMP_WIDTH_M, STATION_LAMP_HEIGHT_M, lampTop - STATION_LAMP_HEIGHT_M);
+  }
+  for (const side of [-1, 1]) {
+    const offset = side * STATION_LAMP_POST_OFFSET_M;
+    if (Math.abs(offset) > (f.x1 - f.x0) / 2 - STATION_PROP_MARGIN_M) continue;
+    const r = STATION_LAMP_POST_RADIUS_M;
+    place('lamp-post', offset, 0.24, STATION_LAMP_POST_LATERAL_M + r - STATION_LAMP_POST_REACH_M, STATION_LAMP_POST_REACH_M, STATION_LAMP_POST_HEIGHT_M);
+  }
+  // Weeds, in some of the slabs' joints along the kerb (by world position), clear of what stands there.
+  const w = STATION_WEED_WIDTH_M / 2;
+  const taken: (readonly [offset: number, half: number])[] = [
+    [STATION_EXIT_OFFSET_M, STATION_EXIT_WIDTH_M / 2],
+    [VENDING_OFFSET_M, VENDING_WIDTH_M / 2],
+    ...pillarOffsets().map((offset) => [offset, STATION_PILLAR_RADIUS_M + 4 * pipe] as const),
+  ];
+  const kerb = PLATFORM_BACK_LATERAL_M - PLATFORM_KERB_WIDTH_M;
+  for (let k = Math.ceil((start + Math.max(f.x0 + w, 0)) / PLATFORM_SLAB_M); ; k++) {
+    const x = k * PLATFORM_SLAB_M - start;
+    if (x > f.x1 - w || !ownsPoint({ length }, x)) break;
+    if (hash01(seed, k, WEED_SALT) >= STATION_WEED_SHARE) continue;
+    if (taken.some(([offset, half]) => Math.abs(x - stop - offset) < half + w)) continue;
+    const size = 0.6 + 0.4 * hash01(seed, k, WEED_SALT + 1);
+    place('weeds', x - stop, 2 * w * size, kerb - 0.12, 0.12, STATION_WEED_HEIGHT_M * size);
   }
 }
 
 /**
  * The station props of the chunk of `seed` that starts at `start` and is `length` long, in the
  * chunk's frame: for each station overlapping it, its platform, roof and railing clipped to the
- * chunk, then the pillars, boards, bench and vending machine it owns. Pure and deterministic.
+ * chunk, then the single objects it owns. Pure and deterministic.
  */
-export function stationProps(seed: number, features: readonly ChunkFeature[], length: number): StationProp[] {
+export function stationProps(seed: number, features: readonly ChunkFeature[], start: number, length: number): StationProp[] {
   const out: StationProp[] = [];
-  for (const f of features) if (f.kind === 'station') pushStation(seed, f, length, out);
+  for (const f of features) if (f.kind === 'station') pushStation(seed, f, start, length, out);
   return out;
 }
 
@@ -275,6 +400,7 @@ export function generateStations(seed: number, start: number, length: number): S
   return stationProps(
     seed,
     featuresIn(seed, start, start + length).map((f) => toChunkFeature(f, start)),
+    start,
     length,
   );
 }

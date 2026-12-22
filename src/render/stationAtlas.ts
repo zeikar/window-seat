@@ -1,0 +1,426 @@
+import {
+  PLATFORM_COPING_M,
+  PLATFORM_HEIGHT_M,
+  PLATFORM_SLAB_M,
+  PLATFORM_TACTILE_M,
+  STATION_BIN_HEIGHT_M,
+  STATION_BIN_WIDTH_M,
+  STATION_NOTICE_BOTTOM_M,
+  STATION_NOTICE_HEIGHT_M,
+  STATION_NOTICE_WIDTH_M,
+} from '../config';
+import type { SurfaceKey } from '../materials';
+import { NOTICES, STATION, STATION_BOARD, VENDING } from '../palette';
+import { createRandom, type Random } from '../sim/random';
+import { bytesOf, CellPainter, createRaster, paintVendingFront, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH, type Raster } from './bake';
+import { fbm } from './noise';
+import { RELIEF_FLAT, weather } from './wear';
+
+/*
+ * The station's trim atlas (#69): every painted surface of a platform in one texture, so all of
+ * it draws as one mesh with one material (render/stations.ts). Horizontal bands, each one
+ * surface of materials.ts (its normal and ORM maps are baked with the others', render/bakeMaps.ts):
+ * precast deck slabs, the edge's coping and tactile paving, the platform's face and the roof's
+ * corrugated sheet, which run along the line and repeat every STATION_TILE_M; painted steel and
+ * plants as small cells; and the glazed fronts. Colours are palette.ts's (STATION, VENDING,
+ * NOTICES); the wear over them is render/wear.ts's. Its alpha is its relief (RELIEF_FLAT level),
+ * which the shaders never read as an opacity. Painted once, in plain byte arithmetic.
+ */
+
+/** The atlas's side (texels), and the length of line it spans across (m). */
+export const STATION_ATLAS_SIZE = 512;
+export const STATION_TILE_M = 4;
+
+/** The bands: first and past-the-last raster row (top row first). */
+export const STATION_BANDS = {
+  coping: [0, 32],
+  dots: [32, 64],
+  guide: [64, 96],
+  deckA: [96, 192],
+  deckB: [192, 288],
+  face: [288, 320],
+  roof: [320, 368],
+  wood: [368, 384],
+  paint: [384, 408],
+  gloss: [408, 512],
+} as const satisfies Record<string, readonly [number, number]>;
+export type StationBand = keyof typeof STATION_BANDS;
+
+const BAND_SURFACE: Readonly<Record<StationBand, SurfaceKey>> = {
+  coping: 'concrete',
+  dots: 'concrete',
+  guide: 'concrete',
+  deckA: 'concrete',
+  deckB: 'concrete',
+  face: 'concrete',
+  roof: 'corrugated',
+  wood: 'wood',
+  paint: 'paintedMetal',
+  gloss: 'glossPanel',
+};
+
+/** The surface an atlas row (top first) is. */
+export function stationRowSurface(row: number): SurfaceKey {
+  for (const band of Object.keys(STATION_BANDS) as StationBand[]) {
+    const [r0, r1] = STATION_BANDS[band];
+    if (row >= r0 && row < r1) return BAND_SURFACE[band];
+  }
+  throw new Error(`station atlas row ${row} is in no band`);
+}
+
+/** Panels painted side by side across a band that runs along the line (deck, face, roof): a slab long each. */
+export const STATION_PANELS = STATION_TILE_M / PLATFORM_SLAB_M;
+/** The deck's panels, over its two bands. */
+export const DECK_PANELS = 2 * STATION_PANELS;
+
+/** The painted cells, in order across the paint band: flat colours, grimier (and rustier) at their foot. */
+const PAINT = {
+  rafter: STATION.rafter,
+  railing: STATION.railing,
+  lampHousing: STATION.lampHousing,
+  lampTube: STATION.lampTube,
+  cabinet: VENDING.cabinet,
+  kerb: STATION.platform,
+  gutter: STATION.gutter,
+  pillar: STATION.pillar,
+  joint: STATION.joint,
+  purlin: STATION.purlin,
+  planter: STATION.planter,
+  flowerPink: STATION.flowerPink,
+  flowerWhite: STATION.flowerWhite,
+  weed: STATION.weed,
+  leaf: STATION.leaf,
+  leafDark: STATION.leafDark,
+  noticeFrame: STATION.noticeFrame,
+  bin: STATION.bin,
+  frame: STATION_BOARD.frame,
+} as const satisfies Record<string, number>;
+export type PaintCell = keyof typeof PAINT;
+const PAINT_CELL_PX = 26;
+/** The cells that rust at their foot. */
+const RUSTS: readonly PaintCell[] = ['railing', 'gutter', 'pillar', 'purlin', 'noticeFrame'];
+const PLANTS: readonly PaintCell[] = ['weed', 'leaf', 'leafDark', 'flowerPink', 'flowerWhite'];
+
+/** The glazed fronts' cells across the gloss band (first texel, width). The vending machine's lies on its side. */
+const GLOSS = {
+  vending: [0, VENDING_FRONT_HEIGHT],
+  notice: [VENDING_FRONT_HEIGHT + 4, 152],
+  bin: [VENDING_FRONT_HEIGHT + 160, 50],
+} as const satisfies Record<string, readonly [number, number]>;
+export type GlossCell = keyof typeof GLOSS;
+
+/** A rectangle of the atlas in UV: v1 is its top. */
+export interface AtlasCell {
+  readonly u0: number;
+  readonly u1: number;
+  readonly v0: number;
+  readonly v1: number;
+}
+
+const cell = (x0: number, x1: number, y0: number, y1: number, inset: number): AtlasCell => ({
+  u0: (x0 + inset) / STATION_ATLAS_SIZE,
+  u1: (x1 - inset) / STATION_ATLAS_SIZE,
+  v0: 1 - (y1 - inset) / STATION_ATLAS_SIZE,
+  v1: 1 - (y0 + inset) / STATION_ATLAS_SIZE,
+});
+
+/** A band's whole width (it repeats across), inset from its neighbours above and below. */
+export function bandCell(band: StationBand): AtlasCell {
+  const [r0, r1] = STATION_BANDS[band];
+  const { v0, v1 } = cell(0, 0, r0, r1, 1);
+  return { u0: 0, u1: 1, v0, v1 };
+}
+
+/** Panel `panel` of a band laid in panels: the roof's, the face's, or the deck's (over both its bands). */
+export function panelCell(band: 'deck' | 'face' | 'roof', panel: number): AtlasCell {
+  const own = band === 'deck' ? (panel < STATION_PANELS ? 'deckA' : 'deckB') : band;
+  const { v0, v1 } = bandCell(own);
+  const k = panel % STATION_PANELS;
+  return { u0: k / STATION_PANELS, u1: (k + 1) / STATION_PANELS, v0, v1 };
+}
+
+export function paintCell(name: PaintCell): AtlasCell {
+  const i = (Object.keys(PAINT) as PaintCell[]).indexOf(name);
+  return cell(i * PAINT_CELL_PX, (i + 1) * PAINT_CELL_PX, ...STATION_BANDS.paint, 3);
+}
+
+export function glossCell(name: GlossCell): AtlasCell {
+  const [x, w] = GLOSS[name];
+  return cell(x, x + w, ...STATION_BANDS.gloss, 1);
+}
+
+type Rgb = readonly [number, number, number];
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const clamp01 = (v: number): number => Math.min(Math.max(v, 0), 1);
+
+/** Fill a rectangle of the atlas from a function of its texel: a colour, and its relief about flat. */
+function fill(r: Raster, x0: number, y0: number, x1: number, y1: number, at: (x: number, y: number) => readonly [Rgb, number]): void {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const [c, relief] = at(x - x0, y - y0);
+      const i = (y * r.width + x) * 4;
+      r.data[i] = c[0];
+      r.data[i + 1] = c[1];
+      r.data[i + 2] = c[2];
+      r.data[i + 3] = Math.min(Math.max(RELIEF_FLAT + relief, 0), 255);
+    }
+  }
+}
+
+/** Texels a metre along the line, in the bands that run along it. */
+const PX = STATION_ATLAS_SIZE / STATION_TILE_M;
+
+/** One precast deck slab: broom-finished concrete, a joint round it, and its own wear. */
+function paintSlab(r: Raster, x0: number, [y0, y1]: readonly [number, number], depth: number, tone: number, wear: Parameters<typeof weather>[2], rng: Random): void {
+  const w = PLATFORM_SLAB_M * PX;
+  const h = y1 - y0;
+  const base = mix([0, 0, 0], bytesOf(STATION.platform), tone);
+  const joint = bytesOf(STATION.joint);
+  const grain = fbm(w, h, 64, 48, 2, rng);
+  fill(r, x0, y0, x0 + w, y1, (x, y) => {
+    const g = grain[y * w + x]! - 0.5;
+    return [mix(base, joint, clamp01(-g * 0.35)), g * 24];
+  });
+  weather(r, { x0, y0, x1: x0 + w, y1, width: PLATFORM_SLAB_M, height: depth, relief: true }, wear, rng);
+  // The joint last: dirt fills it whatever lies on the slab.
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const e = Math.min(x, w - 1 - x, (y * PX * depth) / h, ((h - 1 - y) * PX * depth) / h);
+      if (e >= 3) continue;
+      const a = e < 1.5 ? 0.75 : 0.25;
+      const i = ((y0 + y) * r.width + x0 + x) * 4;
+      for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (joint[c]! - r.data[i + c]!) * a;
+      r.data[i + 3] = Math.max(r.data[i + 3]! - a * 60, 0);
+    }
+  }
+}
+
+/** Tactile paving, one block deep: rounded dots (a warning), or bars along the way (a guide). */
+function paintTactile(r: Raster, band: 'dots' | 'guide', rng: Random): void {
+  const [y0, y1] = STATION_BANDS[band];
+  const h = y1 - y0;
+  const size = STATION_ATLAS_SIZE;
+  const base = bytesOf(STATION.tactile);
+  const high = bytesOf(STATION.tactileHigh);
+  const low = bytesOf(STATION.tactileLow);
+  const block = PLATFORM_TACTILE_M * PX;
+  // A square block either way: its rows are coarser than its columns.
+  const n = band === 'dots' ? 5 : 4;
+  fill(r, 0, y0, size, y1, (x, y) => {
+    const u = ((x + 0.5) % block) / block;
+    const v = (y + 0.5) / h;
+    const edge = Math.min(u, 1 - u, v, 1 - v);
+    if (edge < 0.025) return [low, -50];
+    const cv = Math.abs(((v * n) % 1) - 0.5);
+    const cu = band === 'dots' ? Math.abs(((u * n) % 1) - 0.5) : Math.max(Math.abs(u - 0.5) * 1 - 0.36, 0) * n;
+    const d = band === 'dots' ? Math.hypot(cu, cv) / 0.34 : Math.hypot(cu, cv) / 0.3;
+    const top = clamp01((1 - d) * 2.5);
+    const ring = d >= 1 && d < 1.3 ? 0.35 : 0;
+    return [mix(mix(base, high, top), low, ring), top * 80];
+  });
+  weather(r, { x0: 0, y0, x1: size, y1, width: STATION_TILE_M, height: PLATFORM_TACTILE_M }, { mottle: 0.07, grime: 0.18, grimeReach: 0.05, stains: 3, stainOpacity: 0.12 }, rng);
+}
+
+/** The coping: its white line worn through in places, the anti-slip grooves of its nosing outside it. */
+function paintCoping(r: Raster, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.coping;
+  const h = y1 - y0;
+  const size = STATION_ATLAS_SIZE;
+  const base = bytesOf(STATION.coping);
+  const white = bytesOf(STATION.whiteLine);
+  const joint = bytesOf(STATION.joint);
+  const worn = fbm(size, h, 24, 4, 3, rng);
+  fill(r, 0, y0, size, y1, (x, y) => {
+    // From the platform's edge (the band's foot), in metres.
+    const m = ((h - y - 0.5) / h) * PLATFORM_COPING_M;
+    const seam = Math.min(x % (PLATFORM_SLAB_M * PX), PLATFORM_SLAB_M * PX - 1 - (x % (PLATFORM_SLAB_M * PX))) < 1.5;
+    if (seam) return [joint, -60];
+    if (m > 0.12 && m < 0.27) return [mix(base, white, worn[y * size + x]! < 0.3 ? 0.55 : 0.96), 6];
+    return [mix(base, joint, m < 0.1 && y % 2 === 0 ? 0.25 : 0), 0];
+  });
+  weather(r, { x0: 0, y0, x1: size, y1, width: STATION_TILE_M, height: PLATFORM_COPING_M, relief: true }, { mottle: 0.09, stains: 2.5, stainOpacity: 0.16, cracks: 1 }, rng);
+}
+
+/** One precast panel of the platform's face: the coping's shadow, lifting sockets, water runs and moss. */
+function paintFace(r: Raster, x0: number, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.face;
+  const w = PLATFORM_SLAB_M * PX;
+  const base = mix([0, 0, 0], bytesOf(STATION.platform), 0.94);
+  const joint = bytesOf(STATION.joint);
+  fill(r, x0, y0, x0 + w, y1, (x) => (Math.min(x, w - 1 - x) < 2 ? [joint, -60] : [base, 0]));
+  weather(
+    r,
+    { x0, y0, x1: x0 + w, y1, width: PLATFORM_SLAB_M, height: PLATFORM_HEIGHT_M, relief: true },
+    { mottle: 0.1, grime: 0.4, grimeReach: 0.8, runs: 5, runOpacity: 0.4, moss: 0.4, cracks: 1, rust: 0.4 },
+    rng,
+  );
+  const p = new CellPainter(r, x0, y0, w, y1 - y0);
+  for (const u of [0.22, 0.78]) p.rect(w * u - 3, 7, 6, 3, joint, 1);
+  fill(r, x0, y0, x0 + w, y0 + 2, () => [mix(base, joint, 0.75), -40]);
+}
+
+/** One corrugated roof sheet: its waves running down the fall, a lap at its edges, rust and grime. */
+function paintSheet(r: Raster, x0: number, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.roof;
+  const w = PLATFORM_SLAB_M * PX;
+  const high = bytesOf(STATION.roof);
+  const low = bytesOf(STATION.roofLow);
+  // A whole number of waves a sheet, even about its middle, so a sheet turned round still meets the next.
+  const waves = 20;
+  fill(r, x0, y0, x0 + w, y1, (x) => {
+    const t = 0.5 - 0.5 * Math.cos((2 * Math.PI * waves * (x + 0.5)) / w);
+    const lap = Math.min(x, w - 1 - x) < 3;
+    return [mix(low, high, lap ? 0.1 : 0.25 + 0.75 * t), (t - 0.5) * 90];
+  });
+  weather(
+    r,
+    { x0, y0, x1: x0 + w, y1, width: PLATFORM_SLAB_M, height: 4.5 },
+    { mottle: 0.12, grime: 0.35, grimeReach: 0.9, rust: 2.5, rustFoot: 0.3, stains: 0.5, stainOpacity: 0.15 },
+    rng,
+  );
+}
+
+/** The bench's boards: grain along them. */
+function paintWood(r: Raster, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.wood;
+  const size = STATION_ATLAS_SIZE;
+  const light = bytesOf(STATION.wood);
+  const dark = bytesOf(STATION.woodDark);
+  const grain = fbm(size, y1 - y0, 10, 8, 2, rng);
+  fill(r, 0, y0, size, y1, (x, y) => {
+    const g = grain[y * size + x]!;
+    return [mix(dark, light, clamp01((g - 0.25) * 1.9)), (g - 0.5) * 60];
+  });
+}
+
+/** The painted cells: grimier towards the foot, the outdoor steel rusting there. */
+function paintPaint(r: Raster, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.paint;
+  (Object.keys(PAINT) as PaintCell[]).forEach((name, i) => {
+    const x0 = i * PAINT_CELL_PX;
+    const x1 = i === Object.keys(PAINT).length - 1 ? STATION_ATLAS_SIZE : x0 + PAINT_CELL_PX;
+    const base = bytesOf(PAINT[name]);
+    fill(r, x0, y0, x1, y1, () => [base, 0]);
+    if (PLANTS.includes(name)) return;
+    const clean = name === 'cabinet' || name === 'lampTube' || name === 'lampHousing';
+    weather(
+      r,
+      { x0, y0, x1, y1, width: 0.5, height: 1 },
+      { mottle: clean ? 0.02 : 0.05, grime: clean ? 0.12 : 0.28, grimeReach: 0.35, rustFoot: RUSTS.includes(name) ? 0.4 : 0 },
+      rng,
+    );
+  });
+}
+
+/** Sink a rectangle of the raster's relief. */
+function sink(r: Raster, x0: number, y0: number, x1: number, y1: number, depth: number): void {
+  for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) r.data[(y * r.width + x) * 4 + 3] = RELIEF_FLAT - depth;
+}
+
+/** A pane's glare: soft slanting bands of light across it, as a painter shows glass. */
+function glare(r: Raster, x0: number, y0: number, w: number, h: number, bands: readonly (readonly [at: number, width: number, opacity: number])[]): void {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const t = x / w + (y / h) * (h / w) * 0.45;
+      for (const [at, width, opacity] of bands) {
+        const a = clamp01((width / 2 - Math.abs(t - at)) * 40) * opacity;
+        if (a <= 0) continue;
+        const i = ((y0 + y) * r.width + x0 + x) * 4;
+        for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (255 - r.data[i + c]!) * a;
+      }
+    }
+  }
+}
+
+/** The glazed fronts: the vending machine's face, the notice board's sheets and the bottle bin's. */
+function paintGloss(r: Raster, vendingSeed: number, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.gloss;
+  const h = y1 - y0;
+  fill(r, 0, y0, STATION_ATLAS_SIZE, y1, () => [bytesOf(STATION.noticeFrame), 0]);
+
+  // The vending machine's face, with its glare, laid on its side: its top at the cell's left.
+  const front = paintVendingFront(vendingSeed);
+  glare(front, Math.round(front.width * 0.07), Math.round(front.height * 0.11), Math.round(front.width * 0.86), Math.round(front.height * 0.45), [
+    [0.42, 0.2, 0.44],
+    [0.66, 0.06, 0.36],
+  ]);
+  for (let y = 0; y < front.height; y++) {
+    for (let x = 0; x < front.width; x++) {
+      const from = (y * front.width + x) * 4;
+      const to = ((y0 + x) * r.width + GLOSS.vending[0] + y) * 4;
+      for (let c = 0; c < 3; c++) r.data[to + c] = front.data[from + c]!;
+    }
+  }
+  const sunk = (a: number, b: number, c: number, d: number, depth: number): void =>
+    sink(r, a * VENDING_FRONT_HEIGHT, y0 + c * h, b * VENDING_FRONT_HEIGHT, y0 + d * h, depth);
+  sunk(0.1, 0.57, 0.05, 0.95, 24);
+  sunk(0.6, 0.77, 0.62, 0.92, 24);
+  sunk(0.81, 0.91, 0.12, 0.88, 60);
+
+  // The notice board: sheets of abstract blocks pinned to its backing, behind glass.
+  const [nx, nw] = GLOSS.notice;
+  const n = new CellPainter(r, nx, y0, nw, h);
+  n.rect(0, 0, nw, h, bytesOf(STATION.noticeBack));
+  const sheet = (x: number, y: number, w: number, tall: number): void => {
+    const paper = bytesOf(NOTICES.papers[rng.int(0, NOTICES.papers.length)]!);
+    const block = bytesOf(NOTICES.blocks[rng.int(0, NOTICES.blocks.length)]!);
+    n.rect(x + 1.5, y + 1.5, w, tall, mix(bytesOf(STATION.noticeBack), bytesOf(STATION.joint), 0.45));
+    n.rect(x, y, w, tall, paper);
+    n.rect(x + 3, y + 5, w - 6, tall * 0.34, block, 1);
+    if (rng.next() < 0.6) n.circle(x + w * rng.range(0.3, 0.7), y + 5 + tall * 0.17, tall * 0.1, bytesOf(NOTICES.papers[0]));
+    for (let l = 0, at = y + tall * 0.34 + 10; at < y + tall - 5; l++, at += 5) n.rect(x + 4, at, (w - 8) * rng.range(0.55, 1), 2, bytesOf(NOTICES.bar), 1);
+    n.circle(x + w / 2, y + 2.5, 1.6, bytesOf(NOTICES.pin));
+  };
+  sheet(8, 10, 40, 56);
+  sheet(56, 14, 52, 38);
+  sheet(116, 9, 28, 40);
+  sheet(60, 58, 30, 38);
+  sheet(98, 56, 44, 36);
+  sheet(14, 72, 30, 24);
+  glare(r, nx, y0, nw, h, [
+    [0.5, 0.14, 0.28],
+    [0.68, 0.04, 0.22],
+  ]);
+
+  // The bottle bin: a wide flap in a pale panel, over the shapes of a bottle and a can.
+  const [bx, bw] = GLOSS.bin;
+  const b = new CellPainter(r, bx, y0, bw, h);
+  const pale = bytesOf(VENDING.cabinet);
+  b.rect(0, 0, bw, h, bytesOf(STATION.bin));
+  b.rect(bw * 0.1, h * 0.07, bw * 0.8, h * 0.25, pale, 3);
+  b.rect(bw * 0.2, h * 0.13, bw * 0.6, h * 0.12, bytesOf(STATION.binHole), 4);
+  b.rect(bw * 0.24, h * 0.5, bw * 0.16, h * 0.22, pale, 3);
+  b.rect(bw * 0.28, h * 0.43, bw * 0.08, h * 0.1, pale, 1);
+  b.rect(bw * 0.56, h * 0.53, bw * 0.2, h * 0.19, pale, 2);
+  weather(r, { x0: bx, y0, x1: bx + bw, y1, width: STATION_BIN_WIDTH_M, height: STATION_BIN_HEIGHT_M }, { grime: 0.3, grimeReach: 0.25, mottle: 0.03 }, rng);
+}
+
+/** The notice board's glazed panel's size on its cell, for the mesh to keep its proportions (m). */
+export const NOTICE_PANEL_M = [STATION_NOTICE_WIDTH_M - 0.1, STATION_NOTICE_HEIGHT_M - STATION_NOTICE_BOTTOM_M - 0.1] as const;
+
+/** The depth of one row of the deck's slabs (m). */
+export const DECK_SLAB_DEPTH_M = 1.9;
+
+/** Paint the atlas. Pure: the same seeds paint the same bytes. */
+export function paintStationAtlas(seed: number, vendingSeed: number): Raster {
+  if (VENDING_FRONT_WIDTH !== STATION_BANDS.gloss[1] - STATION_BANDS.gloss[0]) throw new Error('the vending face does not fit its band');
+  const r = createRaster(STATION_ATLAS_SIZE, STATION_ATLAS_SIZE);
+  const rng = createRandom(seed);
+  paintCoping(r, rng);
+  paintTactile(r, 'dots', rng);
+  paintTactile(r, 'guide', rng);
+  const w = PLATFORM_SLAB_M * PX;
+  const old = { mottle: 0.1, grime: 0.22, grimeReach: 0.12, grimeRound: true } as const;
+  paintSlab(r, 0, STATION_BANDS.deckA, DECK_SLAB_DEPTH_M, 1, { ...old, stains: 1.2 }, rng);
+  paintSlab(r, w, STATION_BANDS.deckA, DECK_SLAB_DEPTH_M, 0.955, { ...old, stains: 2, cracks: 2 }, rng);
+  paintSlab(r, 0, STATION_BANDS.deckB, DECK_SLAB_DEPTH_M, 1.03, { ...old, stains: 0.8, patches: 1, cracks: 1 }, rng);
+  paintSlab(r, w, STATION_BANDS.deckB, DECK_SLAB_DEPTH_M, 0.975, { ...old, stains: 1.5, moss: 0.35 }, rng);
+  for (let k = 0; k < STATION_PANELS; k++) {
+    paintFace(r, k * w, rng);
+    paintSheet(r, k * w, rng);
+  }
+  paintWood(r, rng);
+  paintPaint(r, rng);
+  paintGloss(r, vendingSeed, rng);
+  return r;
+}

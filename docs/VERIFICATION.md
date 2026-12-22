@@ -119,7 +119,8 @@ The guard reads the table below, so keep to this format:
     - textures: Low's room (2 more at the interior, 4 at the paddies), which #51's normal and ORM
       maps leave alone: Low draws none, and Medium and up hold every surface's pair in two array
       textures (+2);
-    - triangles: any detail at the station, where the factors have about 2% to spare at most;
+    - triangles: any detail at the station, where the factors have next to nothing to spare
+      (34 triangles on Medium, 0.6% on Low), though a fitting in its one mesh costs no draw;
     - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
       and the shafts' two (the mask and the blur) are already counted; the shafts draw into
       theirs only where the sun is within their reach (not at the interior close-up).
