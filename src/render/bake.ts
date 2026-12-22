@@ -20,6 +20,7 @@ import {
   type CloudLayerKind,
 } from '../config';
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
+import { paintStationAtlas } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeRelief, bakeWaves, createMapTextures, fillMapTextures, slopeTexture, type MapTextures } from './bakeMaps';
 import {
@@ -51,14 +52,14 @@ export interface Raster {
   readonly data: Uint8Array;
 }
 
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 
 /** Bytes of an sRGB `0xRRGGBB` number. */
-function bytesOf(hex: number): Rgb {
+export function bytesOf(hex: number): Rgb {
   return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
 }
 
-function createRaster(width: number, height: number): Raster {
+export function createRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
   return { width, height, data };
@@ -303,7 +304,7 @@ function hypot2(x: number, y: number): number {
 }
 
 /** Paints shapes into one cell of an atlas, clipped to the cell, antialiased by distance. */
-class CellPainter {
+export class CellPainter {
   constructor(
     private readonly r: Raster,
     private readonly ox: number,
@@ -636,6 +637,8 @@ export interface BakedImages {
   readonly dither: Raster;
   readonly kawara: Raster;
   readonly sand: Raster;
+  /** The station's trim atlas, its relief in its alpha (stationAtlas.ts). */
+  readonly station: Raster;
 }
 
 /** Paint every image for a seed. Pure: the same seed paints the same bytes. */
@@ -652,6 +655,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     dither: paintDither(seed + 4),
     kawara: paintKawara(seed + 29),
     sand: paintSand(seed + 6),
+    station: paintStationAtlas(seed + 30, seed + 27),
   };
 }
 
@@ -678,6 +682,8 @@ export interface BakedTextures {
   readonly kawara: DataTexture;
   /** Beach sand and river gravel. */
   readonly sand: DataTexture;
+  /** The station's trim atlas: its platform, roof, furniture and fronts, in bands (stationAtlas.ts). */
+  readonly station: DataTexture;
   /**
    * The tiles' normal and ORM maps (render/bakeMaps.ts): empty until a preset first draws them
    * ({@link bakeSurfaceMaps}).
@@ -732,6 +738,7 @@ export function createTextures(images: BakedImages): Omit<BakedTextures, 'maps'>
     dither: toTexture(images.dither, 'dither'),
     kawara: kawaraTexture(images.kawara),
     sand: toTexture(images.sand, 'tile'),
+    station: stationTexture(images.station),
   };
 }
 
@@ -800,12 +807,12 @@ export function bakeTimes(): BakeTimes {
 }
 
 // Stations (#27): the vending machine's face, painted once like the posters: fictional, with
-// no brand and no writing, only colour blocks (palette.ts, VENDING). Its cache is its own, so
-// the startup bake above is unchanged; the station layer asks for it once per world.
+// no brand and no writing, only colour blocks (palette.ts, VENDING), into the station's trim
+// atlas (stationAtlas.ts).
 
 /** The vending machine face's size (texels), about the cabinet's 0.9 × 1.85 m front. */
-export const VENDING_FRONT_WIDTH = 128;
-export const VENDING_FRONT_HEIGHT = 256;
+export const VENDING_FRONT_WIDTH = 104;
+export const VENDING_FRONT_HEIGHT = 212;
 const VENDING_PAINT_SALT = 0x7e4d;
 
 /**
@@ -863,12 +870,15 @@ export function paintVendingFront(seed: number): Raster {
   return r;
 }
 
-let stationTextures: { readonly vendingFront: DataTexture } | null = null;
-
-/** The stations' baked textures: painted on the first call, the same textures after. */
-export function getStationTextures(): { readonly vendingFront: DataTexture } {
-  if (!stationTextures) stationTextures = { vendingFront: toTexture(paintVendingFront(BAKE_SEED + 27), 'atlas') };
-  return stationTextures;
+/**
+ * The trim atlas repeats along the line and is clamped down, so no band wraps. The deck is seen at
+ * a grazing angle: without anisotropy the exit path loses its bars at Low, and 4 costs Low more.
+ */
+function stationTexture(raster: Raster): DataTexture {
+  const texture = toTexture(raster, 'tile');
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.anisotropy = 2;
+  return texture;
 }
 
 // Villages and forests: the kawara atlas (render/villages.ts, render/forests.ts)

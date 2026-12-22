@@ -1572,6 +1572,75 @@ export const STATION_RAILING_HEIGHT_M = 1.1;
 export const STATION_RAILING_POST_SPACING_M = 2;
 export const STATION_RAILING_RAIL_HEIGHTS: readonly number[] = [0.55, 1.05];
 export const STATION_RAILING_SIZE_M = 0.06;
+/**
+ * The platform's deck, from its edge inwards (m): the coping with the white line, a strip of
+ * tactile paving (one 0.4 m block wide), then precast slabs this long in two rows to the back,
+ * where a low kerb carries the railing. Slabs lie at whole multiples of their length along the
+ * line, so they run on across chunk edges.
+ */
+export const PLATFORM_COPING_M = 0.8;
+export const PLATFORM_TACTILE_M = 0.4;
+export const PLATFORM_SLAB_M = 2;
+export const PLATFORM_KERB_WIDTH_M = 0.2;
+export const PLATFORM_KERB_HEIGHT_M = 0.09;
+/**
+ * The exit: a gap in the railing and its kerb, its middle's offset from the stop point and its
+ * width (m). A line of tactile guide blocks leads to it from the paving along the edge: the
+ * platform's edge lies below the window's bench from the seat, but the path's end is in view.
+ */
+export const STATION_EXIT_OFFSET_M = 2.05;
+export const STATION_EXIT_WIDTH_M = 1.3;
+/**
+ * Under the roof: the corrugated sheet's thickness, and the purlins along the line between it and
+ * the rafters (the last closes the gap over the beam): their laterals and width (m; their depth is the rest of STATION_ROOF_THICKNESS_M).
+ */
+export const STATION_SHEET_THICKNESS_M = 0.04;
+export const STATION_PURLIN_LATERALS: readonly number[] = [2.2, 3.2, 4.2, 5.2, 6.15];
+export const STATION_PURLIN_WIDTH_M = 0.07;
+/** The gutter along the roof's back edge: its width, its depth and how far under the roof's top it hangs; and the pipe down every other pillar: its radius (m). */
+export const STATION_GUTTER_WIDTH_M = 0.13;
+export const STATION_GUTTER_DEPTH_M = 0.12;
+export const STATION_GUTTER_DROP_M = 0.2;
+export const STATION_PIPE_RADIUS_M = 0.04;
+/**
+ * Light fittings, unlit by day (their light is Phase 3's): one in the middle of every other bay
+ * between the rafters, hung this far under the roof's top; and a lamp post either side beyond the
+ * roof. Offsets from the stop point, laterals and sizes (m).
+ */
+export const STATION_LAMP_LATERAL_M = 5;
+export const STATION_LAMP_LENGTH_M = 1.25;
+export const STATION_LAMP_WIDTH_M = 0.16;
+export const STATION_LAMP_DROP_M = 0.16;
+export const STATION_LAMP_HEIGHT_M = 0.13;
+export const STATION_LAMP_POST_OFFSET_M = 30;
+export const STATION_LAMP_POST_LATERAL_M = 6.2;
+export const STATION_LAMP_POST_HEIGHT_M = 3.1;
+export const STATION_LAMP_POST_REACH_M = 0.9;
+export const STATION_LAMP_POST_RADIUS_M = 0.05;
+/** The notice board at the back: offset of its middle, lateral of its front, width, depth, its panel's bottom and its top (m). */
+export const STATION_NOTICE_OFFSET_M = -3.55;
+export const STATION_NOTICE_LATERAL_M = 6.15;
+export const STATION_NOTICE_WIDTH_M = 1.3;
+export const STATION_NOTICE_DEPTH_M = 0.12;
+export const STATION_NOTICE_BOTTOM_M = 0.85;
+export const STATION_NOTICE_HEIGHT_M = 1.75;
+/** The planter under it: offset of its middle, lateral of its front, length, depth, its box's height and its plants' top (m). */
+export const STATION_PLANTER_OFFSET_M = -3.5;
+export const STATION_PLANTER_LATERAL_M = 5.75;
+export const STATION_PLANTER_LENGTH_M = 1;
+export const STATION_PLANTER_DEPTH_M = 0.3;
+export const STATION_PLANTER_BOX_M = 0.26;
+export const STATION_PLANTER_HEIGHT_M = 0.6;
+/** The bottle bin beside the vending machine: offset of its middle, lateral of its front, width, depth and height (m). */
+export const STATION_BIN_OFFSET_M = 3.98;
+export const STATION_BIN_LATERAL_M = 5.72;
+export const STATION_BIN_WIDTH_M = 0.44;
+export const STATION_BIN_DEPTH_M = 0.38;
+export const STATION_BIN_HEIGHT_M = 0.92;
+/** Weeds in the slabs' joints along the kerb: the share of joints with a tuft, and its widest and tallest (m). */
+export const STATION_WEED_SHARE = 0.4;
+export const STATION_WEED_WIDTH_M = 0.34;
+export const STATION_WEED_HEIGHT_M = 0.3;
 
 // Level crossings (world/crossings.ts, render/crossings.ts)
 //
