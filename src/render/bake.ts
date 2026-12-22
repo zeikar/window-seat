@@ -22,7 +22,7 @@ import {
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { paintStationAtlas } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
-import { bakeMaps, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
+import { bakeMaps, bakeWaves, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
 import {
   ALTOCUMULUS_SIZE,
   CIRRUS_SIZE,
@@ -178,24 +178,6 @@ export function paintGrass(seed: number): Raster {
     const pick = rng.next();
     const color = (pick < 0.35 ? colors[0] : pick < 0.75 ? colors[2] : colors[3]) ?? [0, 0, 0];
     stroke(r, x, y, x + Math.sin(lean) * length, y - Math.cos(lean) * length, rng.range(0.6, 1.1), color, 0.85);
-  }
-  return r;
-}
-
-export function paintPaddyWater(seed: number): Raster {
-  const rng = createRandom(seed);
-  const colors = ALBEDO.paddyWater.map(bytesOf);
-  const r = createRaster(TILE_SIZE, TILE_SIZE);
-  // Long horizontal patches, then ripple streaks and glints.
-  fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 2, 8, 3, rng), colors);
-  for (let i = 0; i < 180; i++) {
-    const x = rng.next() * TILE_SIZE;
-    const y = rng.next() * TILE_SIZE;
-    const length = rng.range(8, 30);
-    const tilt = rng.range(-1.5, 1.5);
-    const light = rng.next() < 0.6;
-    const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
-    stroke(r, x, y, x + length, y + tilt, rng.range(0.45, 0.9), color, light ? 0.75 : 0.5);
   }
   return r;
 }
@@ -644,7 +626,7 @@ export interface BakedImages {
   /** The seed the images were painted from (the lazily painted cloud layers use it too). */
   readonly seed: number;
   readonly grass: Raster;
-  readonly paddyWater: Raster;
+  readonly waves: Raster;
   readonly woodGrain: Raster;
   readonly moquette: Raster;
   readonly posters: Raster;
@@ -662,7 +644,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
   return {
     seed,
     grass: paintGrass(seed + 1),
-    paddyWater: paintPaddyWater(seed + 2),
+    waves: bakeWaves(seed + 2),
     woodGrain: paintWoodGrain(seed + 3),
     moquette: paintMoquette(seed + 5),
     posters: paintPosters(POSTER_SEED),
@@ -676,7 +658,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
 
 export interface BakedTextures {
   readonly grass: DataTexture;
-  readonly paddyWater: DataTexture;
+  readonly waves: DataTexture;
   readonly woodGrain: DataTexture;
   /** Seat fabric: one seat per tile, the seam between seats down its middle. */
   readonly moquette: DataTexture;
@@ -705,7 +687,7 @@ export interface BakedTextures {
   readonly maps: MapTextures;
 }
 
-type TextureKind = 'tile' | 'atlas' | 'dither';
+type TextureKind = 'tile' | 'atlas' | 'dither' | 'waves';
 
 function toTexture(raster: Raster, kind: TextureKind): DataTexture {
   const texture = new DataTexture(raster.data, raster.width, raster.height, RGBAFormat, UnsignedByteType);
@@ -717,7 +699,7 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     texture.colorSpace = NoColorSpace;
     texture.generateMipmaps = false;
   } else {
-    const tiles = kind === 'tile';
+    const tiles = kind === 'tile' || kind === 'waves';
     texture.wrapS = texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
     texture.magFilter = LinearFilter;
     // The poster atlas is seen at a fixed distance, near its own size, so it needs no mipmaps:
@@ -726,7 +708,7 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     texture.minFilter = atlas ? LinearFilter : LinearMipmapLinearFilter;
     texture.generateMipmaps = !atlas;
     // Surface textures and posters are colours.
-    texture.colorSpace = SRGBColorSpace;
+    texture.colorSpace = kind === 'waves' ? NoColorSpace : SRGBColorSpace;
   }
   texture.needsUpdate = true;
   return texture;
@@ -740,7 +722,7 @@ export function createTextures(images: BakedImages): Omit<BakedTextures, 'maps'>
   const { seed } = images;
   return {
     grass: toTexture(images.grass, 'tile'),
-    paddyWater: toTexture(images.paddyWater, 'tile'),
+    waves: toTexture(images.waves, 'waves'),
     woodGrain: toTexture(images.woodGrain, 'tile'),
     moquette: toTexture(images.moquette, 'tile'),
     posters: toTexture(images.posters, 'atlas'),

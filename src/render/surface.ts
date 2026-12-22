@@ -25,6 +25,7 @@ import { surfaceMaps } from './bakeMaps';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { INK_LEVELS, type Ink } from './post/edges';
+import { setWaterEnvMap } from './water/waterShading';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
@@ -164,6 +165,7 @@ function setMapDefines(material: ShaderMaterial, on: boolean): void {
  */
 export function setSurfaceQuality(look: Look, preset: QualityPreset, envMap = false): void {
   setShadowReceivers(look, PRESETS[preset].shadows.cascades > 0);
+  setWaterEnvMap(look, envMap && PRESETS[preset].pmremSize > 0);
   const registry = registryOf(look);
   const settings = PRESETS[preset];
   const { normalMaps } = settings;

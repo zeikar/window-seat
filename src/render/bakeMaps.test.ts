@@ -16,6 +16,7 @@ import {
 } from './bake';
 import {
   bakeMaps,
+  bakeWaves,
   createMapTextures,
   GUST_LAYER,
   fillMapTextures,
@@ -24,6 +25,7 @@ import {
   MAP_LAYERS,
   MAP_TILE_SIZE,
   surfaceMaps,
+  WAVE_TILE_SIZE,
   type TileMaps,
 } from './bakeMaps';
 import { STATION_BANDS, stationRowSurface } from './stationAtlas';
@@ -286,6 +288,56 @@ describe('map textures', () => {
       expect(createSurfaceMaterial(look, surface, { map: textures.kawara }).uniforms.uSurfaceMaps, surface).toBeDefined();
       expect(createSurfaceMaterial(look, surface).uniforms.uSurfaceMaps, surface).toBeUndefined();
       expect(createSurfaceMaterial(look, surface, { map: textures.grass }).uniforms.uSurfaceMaps, surface).toBeUndefined();
+    }
+  });
+});
+
+describe('the wave tiles (#62)', () => {
+  const waves = bakeWaves(BAKE_SEED);
+  /** A tile's slope (channel 0 or 1 of the swell, 2 or 3 of the ripples), wrapping. */
+  const slope = (x: number, y: number, c: number): number => {
+    const n = WAVE_TILE_SIZE;
+    return (waves.data[(((y + n) % n) * n + ((x + n) % n)) * 4 + c]! / 255) * 2 - 1;
+  };
+
+  it('are deterministic: the same seed bakes the same bytes, another seed others', () => {
+    expect([waves.width, waves.height]).toEqual([WAVE_TILE_SIZE, WAVE_TILE_SIZE]);
+    expect(bakeWaves(BAKE_SEED).data).toEqual(waves.data);
+    expect(bakeWaves(BAKE_SEED + 1).data).not.toEqual(waves.data);
+    // The startup painting's own.
+    expect(images.waves.data).toEqual(bakeWaves(BAKE_SEED + 2).data);
+  });
+
+  it('wrap seamlessly: across a tile’s edge the slopes change as between neighbouring texels inside it', () => {
+    for (const rows of [false, true]) {
+      const inside: number[] = [];
+      for (let i = 0; i + 1 < WAVE_TILE_SIZE; i++) inside.push(lineDifference(waves, i, i + 1, rows));
+      expect(lineDifference(waves, WAVE_TILE_SIZE - 1, 0, rows)).toBeLessThanOrEqual(Math.max(...inside));
+    }
+  });
+
+  it('are the slopes of one surface: level on the whole, using the full range, and curl-free, across the seam too', () => {
+    for (const c of [0, 1, 2, 3]) {
+      let sum = 0;
+      for (let i = 0; i < WAVE_TILE_SIZE ** 2; i++) sum += (waves.data[i * 4 + c]! / 255) * 2 - 1;
+      // Mipmapped away, far water is level: its smallest mip leans less than a byte's step.
+      expect(Math.abs(sum / WAVE_TILE_SIZE ** 2), `channel ${c}`).toBeLessThan(1 / 255);
+    }
+    for (const tile of [0, 2]) {
+      let steepest = 0;
+      let curl = 0;
+      let bend = 0;
+      for (let y = 0; y < WAVE_TILE_SIZE; y++) {
+        for (let x = 0; x < WAVE_TILE_SIZE; x++) {
+          steepest = Math.max(steepest, Math.abs(slope(x, y, tile)), Math.abs(slope(x, y, tile + 1)));
+          const acrossY = slope(x, y + 1, tile) - slope(x, y - 1, tile);
+          const acrossX = slope(x + 1, y, tile + 1) - slope(x - 1, y, tile + 1);
+          curl += Math.abs(acrossY - acrossX);
+          bend += Math.abs(acrossY) + Math.abs(acrossX);
+        }
+      }
+      expect(steepest, `tile ${tile}`).toBeGreaterThan(0.99);
+      expect(curl / bend, `tile ${tile}`).toBeLessThan(0.1);
     }
   });
 });

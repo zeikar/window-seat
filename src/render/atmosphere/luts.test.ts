@@ -46,7 +46,7 @@ describe('Atmosphere', () => {
     const textures = getBakedTextures();
     const sky = new Sky(look, textures);
     const dome = sky.dome.material as ShaderMaterial;
-    const ground = createGroundMaterial(look, textures.paddyWater, textures.grass);
+    const ground = createGroundMaterial(look, textures.waves, textures.grass);
     for (const material of [dome, ground]) {
       expect(material.uniforms.uSkyViewLut).toBe(atmosphere.uniforms.uSkyViewLut);
       expect(material.fragmentShader).toContain('uniform sampler2D uSkyViewLut;');
@@ -211,15 +211,15 @@ describe('Atmosphere', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     const textures = getBakedTextures();
-    const water = createWatersideMaterial(look, textures, { water: 0, waterTile: 10, mirror: [0.5, 0.9], glint: 1, surf: false });
+    const water = createWatersideMaterial(look, textures, { water: 'river', surf: false });
     expect(water.uniforms.uSkyViewLut).toBe(atmosphere.uniforms.uSkyViewLut);
   });
 
   it('shares the sky view with every material that reads the sky, whether made before or after it', () => {
     const look = createLook(GOLDEN_HOUR);
     const textures = getBakedTextures();
-    const ground = createGroundMaterial(look, textures.paddyWater, textures.grass);
-    const water = createWatersideMaterial(look, textures, { water: 0, waterTile: 10, mirror: [0.5, 0.9], glint: 1, surf: false });
+    const ground = createGroundMaterial(look, textures.waves, textures.grass);
+    const water = createWatersideMaterial(look, textures, { water: 'river', surf: false });
     const surface = createSurfaceMaterial(look, 'plastic');
     const dome = new Sky(look, textures).dome.material as ShaderMaterial;
     const atmosphere = new Atmosphere(look);

@@ -359,7 +359,7 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: false,
   },
-  /** Open water: the paddies, rivers and the sea (their own materials, for now). */
+  /** Open water: the paddies, rivers and the sea (WATERS holds what tells them apart). */
   water: {
     albedo: 'WATERSIDE.riverWater',
     roughness: 0.08,
@@ -399,6 +399,44 @@ export const SURFACES = {
     outline: false,
   },
 } as const satisfies Record<string, SurfaceParams>;
+
+/**
+ * The waters (render/water/waterShading.ts), over the `water` row's reflectance. How their waves
+ * lie and move is config.ts's (WAVES); their own colours are palette.ts's.
+ * - `slope`: the steepest slope of the swell and of the ripples: how far the reflection breaks up
+ *   (a paddy is nearly a mirror);
+ * - `roughness`, near and far: how blurred the reflected sky is, growing with distance, where
+ *   a pixel holds many waves;
+ * - `lean`, near and far: how far the facets one sees lean to the eye on the whole. Seen along
+ *   the surface, a wave's near face hides its far one, so water with waves mirrors a higher,
+ *   bluer sky and less of it, which parts the sea from the horizon's glow;
+ * - `rise`: the least the mirrored ray rises: keeps the mirror off the horizon's orange band
+ *   (hidden by hills over the paddies) and on the pink above it;
+ * - `graze`: scales the angle to the surface in the Fresnel term. Below 1 the water mirrors as if
+ *   seen more along it: still paddies at 5 to 10° should read as sky, not mud.
+ */
+export const WATERS = {
+  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85 },
+  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1 },
+  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1 },
+} as const;
+export type WaterKey = keyof typeof WATERS;
+
+/**
+ * The sun's glints on every water, as multiples of the palette's sun glow, so in HDR. Both are
+ * flat shapes with a soft edge, like the stepped highlight:
+ * - `calmM`: the distance (m) by which the facets that glint are half as steep: farther off a wave
+ *   is thinner than a pixel, and would sparkle;
+ * - `path`: where the facets, `steepen` times as steep as those that mirror the sky, turn the
+ *   sun to the eye: GGX's denominator at `roughness`, full under `full` and none over `none`;
+ * - `dash`: the crests whose slope towards the sun passes `none` to `full`, wherever one looks
+ *   somewhat sunward, so there are a few with the sun outside the frame.
+ */
+export const WATER_GLINT = {
+  calmM: 220,
+  path: { roughness: 0.35, steepen: 3, full: 0.03, none: 0.1, level: 5 },
+  dash: { none: 0.07, full: 0.12, level: 1.5 },
+} as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
 

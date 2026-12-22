@@ -5,13 +5,11 @@ import {
   COAST_SAMPLE_STEP,
   MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
-  SEA_DRIFT_SPEED,
   SEA_LIFT_M,
   SEA_OUTER_M,
   SEA_WALL_TOP_M,
-  SEA_WATER_TILE_M,
 } from '../config';
-import { ALBEDO, WATERSIDE } from '../palette';
+import { ALBEDO } from '../palette';
 import { seaWallPieces, shoreLateral, type SeaWall, type ShoreSample } from '../world/coast';
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
@@ -36,9 +34,6 @@ const FAR_SAMPLES = Math.round(FAR_CHUNK_LENGTH / COAST_SAMPLE_STEP) + 1;
 const SURFACE_VERTICES = 4;
 /** Vertices per sea-wall sample: its landward face, its top and its seaward slope, two each. */
 const WALL_VERTICES = 6;
-/** The water drifts slowly in towards the shore. */
-const FLOW_X = 0;
-const FLOW_Y = -SEA_DRIFT_SPEED;
 /** `aEdge` where there is no sea: far from any waterline. */
 const NO_SHORE_EDGE = 1e4;
 
@@ -274,10 +269,7 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
 /** One water material per band's kind, its water moved once a frame. */
 function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0]): ShaderMaterial {
   return createWatersideMaterial(context.look, context.textures, {
-    water: WATERSIDE.seaWater,
-    waterTile: SEA_WATER_TILE_M,
-    mirror: [0.05, 0.2],
-    glint: 0.9,
+    water: 'sea',
     surf: true,
   });
 }
@@ -292,7 +284,7 @@ export const coastLayer: LayerKind<ChunkDescription> = {
     return {
       create: () => new CoastMiddleLayer(water, concrete, outline),
       update(frame) {
-        advanceWater(water, frame.time, FLOW_X, FLOW_Y);
+        advanceWater(water, 'sea', frame.time);
       },
       dispose() {
         water.dispose();
@@ -311,7 +303,7 @@ export const seaLayer: LayerKind<FarChunk> = {
     return {
       create: () => new CoastFarLayer(water),
       update(frame) {
-        advanceWater(water, frame.time, FLOW_X, FLOW_Y);
+        advanceWater(water, 'sea', frame.time);
       },
       dispose() {
         water.dispose();
