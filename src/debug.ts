@@ -815,13 +815,27 @@ export function installDebugHandle(
 
 function readPixels(engine: Engine, points: readonly (readonly [number, number])[]): Pixel[] {
   engine.renderFrame();
+  if (points.length === 0) return [];
   const gl = engine.renderer.getContext();
-  const out = new Uint8Array(4);
-  return points.map(([x, y]) => {
-    const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);
-    const py = Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1);
-    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
+  const at = points.map(([x, y]) => [
+    Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1),
+    Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1),
+  ] as const);
+  // One read of the box round them all: a read each is a round trip to the GPU process, and the
+  // tests read thousands of points a frame.
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of at) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const width = x1 - x0 + 1;
+  const data = new Uint8Array(width * (y1 - y0 + 1) * 4);
+  gl.readPixels(x0, y0, width, y1 - y0 + 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  return at.map(([x, y]) => {
+    const i = ((y - y0) * width + x - x0) * 4;
+    return [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0, data[i + 3] ?? 0];
   });
 }
 
