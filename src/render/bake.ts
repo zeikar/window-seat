@@ -1084,7 +1084,7 @@ function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
   for (let i = 0; i < dabs; i++) {
     const x = rng.next() * r.width;
     const y = rng.next() * r.height;
-    const color = green(x, lightAt(x, y) + (rng.next() < 0.45 ? 0.9 : -0.6));
+    const color = green(x, lightAt(x, y) + (rng.next() < 0.5 ? 0.55 : -0.5));
     if (band === 'cedar') {
       // Needle sprays: short strokes drooping outwards.
       const lean = rng.range(-0.9, 0.9);

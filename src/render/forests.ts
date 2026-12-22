@@ -30,34 +30,36 @@ import { CoverGround } from './villages';
  * ragged edge is its line.
  */
 
-/** Points round a solid mass's edge: every other one drawn in, for a leafy outline. */
-const SOLID_POINTS = 16;
-/** How deep its outline is cut. */
-const SOLID_CUT = 0.18;
+/**
+ * A solid mass's outline: its lobes, each the share of a turn it takes and how far out it reaches.
+ * Uneven, as leaves gather, but the same on every mass: its roll and its proportions vary it.
+ */
+const SOLID_LOBES: readonly (readonly [turn: number, reach: number])[] = [
+  [0.19, 0.96],
+  [0.14, 1],
+  [0.2, 0.93],
+  [0.15, 0.99],
+  [0.18, 0.95],
+  [0.14, 1],
+];
+/** How deep the outline is cut between two lobes. */
+const SOLID_CUT = 0.15;
 /** How much of the atlas's width a mass spans. */
 const SOLID_REPEAT = 0.3;
 
-/** The solid mass: a flat, leaf-edged disc of radius 1 facing +z, its normal running outwards across it. */
+/** The solid mass: a flat, lobed disc of radius 1 facing +z, its normal running outwards across it. */
 export function solidGeometry(): BufferGeometry {
-  const [v0, v1] = kawaraBandV('broadleaf');
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const index: number[] = [];
-  for (let i = 0; i < SOLID_POINTS; i++) {
-    const a = ((i + (i % 2 ? 0.16 : 0)) / SOLID_POINTS) * Math.PI * 2;
-    // Uneven, as leaves are, but the same on every mass: its roll and proportions vary it.
-    const r = i % 2 ? 1 - SOLID_CUT * (0.75 + 0.5 * ((i * 0.618) % 1)) : 1 - 0.05 * ((i * 0.382) % 1);
-    const x = Math.cos(a) * r;
-    const y = Math.sin(a) * r;
-    positions.push(x, y, 0);
-    normals.push(MASS_CURVE * x, MASS_CURVE * y, 1);
-    uvs.push(x * SOLID_REPEAT * 0.5, (v0 + v1) / 2 + (y * (v1 - v0)) / 2);
-    // Each tip over the two cuts beside it, and the cuts' own ring as a fan.
-    if (i % 2 === 0) index.push(i, i + 1, (i + SOLID_POINTS - 1) % SOLID_POINTS);
-    else if (i > 3) index.push(1, i - 2, i);
+  const outline: [number, number][] = [];
+  let turn = 0;
+  for (const [share, reach] of SOLID_LOBES) {
+    // The cut before the lobe, then its two shoulders.
+    for (const [t, r] of [[0, reach - SOLID_CUT], [0.3, reach], [0.72, reach]] as const) {
+      const a = (turn + t * share) * Math.PI * 2;
+      outline.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    turn += share;
   }
-  return solidShape(positions, normals, uvs, index);
+  return solidShape(outline);
 }
 
 /** A solid conifer's skirt of boughs, from its top round to a ragged foot, in the same frame as the disc (from the top: right side, foot, left side). */
@@ -78,25 +80,17 @@ const SKIRT_OUTLINE: readonly (readonly [number, number])[] = [
 
 /** The solid skirt, facing +z. */
 export function skirtGeometry(): BufferGeometry {
-  const [v0, v1] = kawaraBandV('broadleaf');
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  SKIRT_OUTLINE.forEach(([x, y]) => {
-    positions.push(x, y, 0);
-    normals.push(MASS_CURVE * x, MASS_CURVE * y, 1);
-    uvs.push(x * SOLID_REPEAT * 0.5, (v0 + v1) / 2 + (y * (v1 - v0)) / 2);
-  });
-  const faces = ShapeUtils.triangulateShape(SKIRT_OUTLINE.map(([x, y]) => new Vector2(x, y)), []);
-  return solidShape(positions, normals, uvs, faces.flat());
+  return solidShape(SKIRT_OUTLINE);
 }
 
-function solidShape(positions: number[], normals: number[], uvs: number[], index: number[]): BufferGeometry {
+/** A flat shape within the unit square, facing +z: the normal running outwards across it, the atlas's foliage from its foot to its head. */
+function solidShape(outline: readonly (readonly [number, number])[]): BufferGeometry {
+  const [v0, v1] = kawaraBandV('broadleaf');
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  g.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
-  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-  g.setIndex(index);
+  g.setAttribute('position', new BufferAttribute(new Float32Array(outline.flatMap(([x, y]) => [x, y, 0])), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(outline.flatMap(([x, y]) => [MASS_CURVE * x, MASS_CURVE * y, 1])), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(outline.flatMap(([x, y]) => [x * SOLID_REPEAT * 0.5, (v0 + v1) / 2 + (y * (v1 - v0)) / 2])), 2));
+  g.setIndex(ShapeUtils.triangulateShape(outline.map(([x, y]) => new Vector2(x, y)), []).flat());
   return g;
 }
 
