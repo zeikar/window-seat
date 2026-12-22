@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TONE_MAPPING } from '../../config';
 import { ALBEDO, GOLDEN_HOUR } from '../../palette';
 import { deltaE2000, hueOf, labDifference, labOf, linearToSrgb, mapRgb, rgbOf, srgbToLinear } from '../../testing/color';
-import { createGradeUniforms, gradeColor, gradeParam, GRADE_GLSL, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade } from './grade';
+import { createGradeUniforms, gradeColor, gradeParam, GRADE_GLSL, IDENTITY_GRADE, installDirectGrade, lowEncode, shareGradeUniforms, writeGrade } from './grade';
 import { neutralToneMap, type Rgb } from './toneMapping';
 
 const golden = createGradeUniforms(GOLDEN_HOUR);
@@ -148,7 +148,20 @@ describe('the direct path’s grade (Low)', () => {
     installDirectGrade();
     expect(ShaderChunk.tonemapping_pars_fragment.split('vec3 gradeOutput').length).toBe(2);
     expect(ShaderChunk.colorspace_fragment.split('gradeOutput').length).toBe(2);
-    expect(ShaderChunk.colorspace_fragment.replace(/\s+/g, ' ')).toContain('#ifdef TONE_MAPPING gl_FragColor.rgb = gradeOutput(max(1.055 * pow(gl_FragColor.rgb, vec3(0.41666)) - 0.055, 0.0));');
+    // Three.js's own conversion stays for the rest.
+    expect(ShaderChunk.colorspace_fragment.replace(/\s+/g, ' ')).toMatch(/^#ifdef TONE_MAPPING vec3 lowRoot = sqrt\(gl_FragColor\.rgb\); gl_FragColor\.rgb = gradeOutput\(.*#else .*linearToOutputTexel.*#endif/);
+  });
+
+  it('encodes with square roots, within 2.5 levels of the sRGB curve and never falling', () => {
+    let last = -1;
+    for (let i = 0; i <= 2000; i++) {
+      const x = (i / 2000) ** 2;
+      const encoded = lowEncode(x);
+      expect(Math.abs(encoded - linearToSrgb(x)) * 255, `at ${x}`).toBeLessThan(2.5);
+      // Near black it dips under 0 by less than a level, which the canvas clamps.
+      expect(Math.max(encoded, 0), `at ${x}`).toBeGreaterThanOrEqual(last);
+      last = Math.max(encoded, 0);
+    }
   });
 
   it('shares one set of uniforms with every tone-mapped material, and leaves the rest alone', () => {

@@ -1,6 +1,6 @@
 import { Color, ShaderChunk, ShaderMaterial, Vector3, Vector4, type IUniform, type Mesh, type Object3D } from 'three';
 import type { Palette } from '../../palette';
-import type { Rgb } from './toneMapping';
+import { NEUTRAL_COMPRESSION_START, NEUTRAL_DESATURATION, type Rgb } from './toneMapping';
 
 // The colour grade (#59; PLAN §6, "Post chain"): the palette's lift, gamma, gain, saturation and
 // split toning, applied to the tone-mapped image in output (sRGB) space, as the eye sees it. One
@@ -134,6 +134,19 @@ vec3 gradeOutput(vec3 color) {
 }
 `;
 
+/** The sRGB curve on Low ({@link lowEncode}): its square root, fourth root and linear terms. */
+const LOW_ENCODE = [1.4213, -0.1348, -0.2953] as const;
+
+/**
+ * The sRGB curve as Low draws it, of a linear channel in 0–1: square roots instead of a power,
+ * within 2.5/255 of it all along. The power, on three channels of every fragment, cost Low more than
+ * the operator and the grade together do. Mirrored in GLSL by {@link installDirectGrade}.
+ */
+export function lowEncode(x: number): number {
+  const root = Math.sqrt(x);
+  return LOW_ENCODE[0] * root + LOW_ENCODE[1] * Math.sqrt(root) + LOW_ENCODE[2] * x;
+}
+
 let installed = false;
 
 /**
@@ -141,15 +154,35 @@ let installed = false;
  * alone) grade its output as it encodes it. It extends the two shader chunks each of them already
  * includes, so no material's own shader says anything of the grade, on Low or elsewhere, and none
  * can forget it. Call before any program compiles; again does nothing.
+ *
+ * Every fragment Low draws runs this, so it is kept as cheap as it can be with the same look: the
+ * sRGB curve is {@link lowEncode}, and Neutral is three.js's own but for its toe, the same
+ * numbers without a branch.
  */
 export function installDirectGrade(): void {
   if (installed) return;
   installed = true;
-  ShaderChunk.tonemapping_pars_fragment += `\n#ifdef TONE_MAPPING\n${GRADE_GLSL}\n#endif\n`;
-  // The canvas is sRGB. Its curve without the straight toe below 0.0031: within 3/255 of it, in
-  // near-black alone, and it saves every fragment a comparison and a mix.
+  ShaderChunk.tonemapping_pars_fragment += `
+#ifdef TONE_MAPPING
+${GRADE_GLSL}
+vec3 lowNeutral(vec3 color) {
+  color *= toneMappingExposure;
+  float toe = min(min(color.r, min(color.g, color.b)), 0.08);
+  color += toe * (6.25 * toe - 1.0);
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < ${NEUTRAL_COMPRESSION_START}) return color;
+  const float d = ${1 - NEUTRAL_COMPRESSION_START};
+  float newPeak = 1.0 - d * d / (peak + d - ${NEUTRAL_COMPRESSION_START});
+  float white = 1.0 - 1.0 / (${NEUTRAL_DESATURATION} * (peak - newPeak) + 1.0);
+  return color * (newPeak / peak * (1.0 - white)) + newPeak * white;
+}
+// What three.js's own toneMapping(), written after this, calls.
+#define NeutralToneMapping lowNeutral
+#endif
+`;
   ShaderChunk.colorspace_fragment = `#ifdef TONE_MAPPING
-  gl_FragColor.rgb = gradeOutput(max(1.055 * pow(gl_FragColor.rgb, vec3(0.41666)) - 0.055, 0.0)); // palette-guard: not a colour
+  vec3 lowRoot = sqrt(gl_FragColor.rgb);
+  gl_FragColor.rgb = gradeOutput(${LOW_ENCODE[0]} * lowRoot + ${LOW_ENCODE[1]} * sqrt(lowRoot) + ${LOW_ENCODE[2]} * gl_FragColor.rgb);
 #else
 ${ShaderChunk.colorspace_fragment}
 #endif

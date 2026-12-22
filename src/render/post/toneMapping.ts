@@ -51,7 +51,8 @@ export function linearToneMap(color: Rgb, exposure: number, out: Rgb): Rgb {
 export const NEUTRAL_COMPRESSION_START = 0.8 - 0.04;
 /** Khronos PBR Neutral: the toe's largest offset, subtracted from every channel. */
 export const NEUTRAL_TOE_OFFSET = 0.04;
-const NEUTRAL_DESATURATION = 0.15;
+/** Khronos PBR Neutral: how fast a compressed highlight goes to white. */
+export const NEUTRAL_DESATURATION = 0.15;
 
 /**
  * CPU mirror of three.js's `NeutralToneMapping` (Khronos PBR Neutral), for tests: exposure, a
@@ -77,7 +78,7 @@ export function neutralToneMap(color: Rgb, exposure: number, out: Rgb): Rgb {
   const d = 1 - NEUTRAL_COMPRESSION_START;
   const newPeak = 1 - (d * d) / (peak + d - NEUTRAL_COMPRESSION_START);
   const scale = newPeak / peak;
-  const k = 1 - 1 / (NEUTRAL_DESATURATION * (peak - NEUTRAL_COMPRESSION_START) + 1);
+  const k = 1 - 1 / (NEUTRAL_DESATURATION * (peak - newPeak) + 1);
   out.r = r * scale + (newPeak - r * scale) * k;
   out.g = g * scale + (newPeak - g * scale) * k;
   out.b = b * scale + (newPeak - b * scale) * k;
