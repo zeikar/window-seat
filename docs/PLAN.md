@@ -23,7 +23,7 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - Light transport is physically motivated: cast shadows, sky ambient, reflections, atmosphere.
   - Where they conflict, stylisation wins for shape and colour, and physics wins for where light and shadow fall. Mood still beats realism: a physically correct frame that loses the golden-hour colour is wrong.
 - **A place, not props.** The countryside is laid out the way land is used, before anything stands on it: roads and farm tracks, irrigation ditches, paddy blocks and their levees, then a hamlet's lanes, lots, gardens, walls and hedges, and only then houses, trees and props in the places that layout made. Nothing is scattered over an open field. A better house generator can't fix a house standing alone on grass; a village generator can.
-- **One hour, one town, done beautifully first.** Golden hour over paddies and a farming hamlet is taken to its art targets (section 6) before another time of day, season or weather is added.
+- **One hour, one town, done beautifully first.** Golden hour over paddies and a farming hamlet is taken to its sign-off (#71) before another time of day, season or weather is added.
 - **Japanese by detail.** Sagging power lines, crossing lights, vending machines, kanji station boards, flooded paddies reflecting the sky. The detail carries the setting, not a flag or a famous landmark.
 - **Original art only.** Everything is procedural or made for this repo, apart from open-licence fonts recorded in the README (the station-name font subset). Stations and towns are fictional.
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
@@ -189,7 +189,7 @@ Halfway through #44 (17 of 27 children merged), the look was reviewed against th
 
 None of them leans on bloom, reflections or volumetric clouds for the look. So for the rest of #44, line work, the grade, aerial perspective and density come before the expensive physical features, which move to the end or out (section 9).
 
-**Art targets.** Each outside reference view (paddies, village, station, coast) gets a concept frame at the window's default framing, made for this repo from its own screenshot with the carriage and window kept in place: the target quality for that view. They live in `docs/art/` and are never loaded by the app (section 2, "Original art only"). Each screen-changing PR from here on puts its screenshot beside the target for the view it changes, and #71 signs off against them as well as against the budgets.
+**Art targets (optional).** Each outside reference view (paddies, village, station, coast) may get a concept frame at the window's default framing, made for this repo from its own screenshot with the carriage and window kept in place: the target quality for that view. They live in `docs/art/` and are never loaded by the app (section 2, "Original art only"). Each screen-changing PR from here on puts its screenshot beside the target for the view it changes, and #71 compares with those that exist. Nothing waits for them: the look is signed off by the maintainer's own eye, on the live page.
 
 #### The sun: three-quarter backlight, just off frame
 
@@ -211,7 +211,7 @@ Consequences for the children of #44:
 
 #### Quality presets and budgets
 
-Four presets scale the look. One table in `config.ts` holds every per-preset flag and size, so each feature reads only its own entry. The numbers below are the plan's starting point: #71 measures every preset on its reference hardware and tunes them, and the table here is updated with it.
+Four presets scale the look. One table in `config.ts` holds every per-preset flag and size, so each feature reads only its own entry. The numbers below are the plan's starting point: #71 measures them on the maintainer's Mac and tunes them, and the table here is updated with it. The hardware in the table is what each preset aims at; only High's budget is a gate, on that Mac, and the other presets' readings there are recorded beside it.
 
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
@@ -253,7 +253,7 @@ Definitions the budgets use:
 - **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it in `e2e/budgets.ts` at all six reference views (`REFERENCE_VIEWS` there; the interior close-up is `?view=interior`): SwiftShader frame-time p10, p50 and p90 at 1280×720, and `renderer.info` counts. The CI Chromium's SwiftShader has no timer queries, so `?gpu` shows only a CPU estimate there: a frame's time is measured as the frame drawn and waited for with a 1-pixel readback (the method is in `e2e/budgets.ts`). Low's budget compares its p90 with the baseline's p90 at 1280×720.
 - **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, Medium 2× or less, High and Ultra 3× or less. Low draws no more than the baseline at any view. From Medium up the station stop draws the most: a hamlet stands behind it, and every shadow cascade redraws the casters in it (28 of Medium's calls there, 58 of High's and Ultra's). It draws 88 calls on Low, 117 on Medium, 151 on High and 153 on Ultra; the platform, its roof and its furniture are one mesh (#69), so a fitting there adds triangles and no draw, and a slot's houses are one mesh and a second draw for their thin fittings (#68). Medium's, High's and Ultra's limits leave room above that (262 on Medium, 393 on High and Ultra there), so that detail isn't given up for a few draws; they are provisional until #71 measures real GPUs. Each caster still costs a draw in every cascade, so a change that adds draws reports how many. The post adds only full-screen triangles (GTAO 2, bloom 6 to 10 by its levels, the shafts 2; the depth edges none, as part of the final pass), the grass and rice one instanced draw per middle slot in view, a slot's trees another (in each cascade too), and a slot's block walls, hedges, shrine and props are one mesh. The lanes, tracks, ditches, levees, yards and gardens draw in the ground's own mesh.
 - **Programs and textures**, against the same baseline: Low 1.2× and 1.25×, Medium 2× and 2.84×, High 2.08× and 3.25×, Ultra 2.08× and 3.34×. Every view has the same programs: 30 on Low, 50 on Medium, 52 on High and Ultra, all of each limit. Textures are tightest at the interior close-up, whose baseline has the fewest: 34 on Medium, 39 on High and 40 on Ultra, all of each limit, and 13 of 15 on Low. Low draws no baked maps, no post and no grass, and projects its SH on the CPU, so none of them adds to it.
-- **Triangles** hold the look's factors (Low 1.15×, Medium 1.7×, High and Ultra 2.4×) without the grass and the trees, which have their own allowances per preset: a middle slot's whole instanced draw counts wherever any of it is in view, so the checks take the grass's and the trees' triangles out of the frame's and hold each to its worst reference view, rounded up to 10 000. The factors are tightest at the village on Low (47 726 triangles) and at the station from Medium up (63 532 on Medium, 88 462 on High and 88 464 on Ultra, whose frame is High's but for the grass and its post), rounded up to 0.1 from Medium up. A house within 46 m of the line takes 330 triangles on average and 533 at most, from Medium up, and one past 82 m about 60. The grass (`GRASS_TRIANGLES` in `e2e/budgets.ts`), worst at the paddies: Medium 280 000, High 380 000, Ultra 1.42 M, at most three slots of its clump cap (39 445 clumps a slot). The trees (`TREE_TRIANGLES`), worst at the tunnel portal, where the mountain's woods stand and every shadow cascade redraws them: Low 30 000, Medium 50 000, High 70 000, Ultra 90 000. High draws at most 1.5 M at the paddies, frame, grass and trees together.
+- **Triangles** hold the look's factors (Low 1.15×, Medium 1.7×, High and Ultra 2.4×) without the grass and the trees, which have their own allowances per preset: a middle slot's whole instanced draw counts wherever any of it is in view, so the checks take the grass's and the trees' triangles out of the frame's and hold each to its worst reference view, rounded up to 10 000. The factors are tightest at the village on Low (47 726 triangles) and at the station from Medium up (63 532 on Medium, 88 462 on High and 88 464 on Ultra, whose frame is High's but for the grass and its post), rounded up to 0.1 from Medium up. A house within 46 m of the line takes 330 triangles on average and 533 at most, from Medium up, and one past 82 m about 60. The grass (`GRASS_TRIANGLES` in `e2e/budgets.ts`), worst at the paddies: Medium 200 000, High 290 000, Ultra 1.41 M, at most three slots of its clump cap (39 445 clumps a slot). The trees (`TREE_TRIANGLES`), worst at the tunnel portal, where the mountain's woods stand and every shadow cascade redraws them: Low 30 000, Medium 50 000, High 70 000, Ultra 90 000. High draws at most 1.5 M at the paddies, frame, grass and trees together.
 - **What the place cost** (section 9): `PLACE_FRAME` in `e2e/budgets.ts` holds every preset's counts at every view before and after it. It adds no program, texture or render target. Its worst added draws are at the portal (4 calls on Low, 10 on Medium, 14 on High and Ultra), then the village and station (3 on Medium, 6 or 7 on High and Ultra). The hamlet's walls and hedges and the mountain's woods are the triangles it adds, and its yards and gardens grow no grass, so from Medium up the village and station draw fewer triangles in all.
 - **Counts gate, timing trends.** Draw calls, triangles, programs, textures and render targets per preset are deterministic, committed in `e2e/budgets.ts` and checked in CI. Timing on shared runners is noisy, so it is a non-gating trend job, and real-GPU budgets are measured by the maintainer (#71).
 - **No allocation per frame** on any preset. A preset switch reallocates targets and compiles programs outside the frame callback.
@@ -300,7 +300,7 @@ Definitions the budgets use:
 - **Quality preset selection.** `?quality=low|medium|high|ultra|auto` picks the preset at load; `auto` is the default. A UI control and the Q key cycle the presets, and the choice persists in `localStorage`. Auto-selection measures GPU frame time (timer queries, or `requestAnimationFrame` timing where they are missing) and steps the preset down on a sustained overload, and up at most once per session, with hysteresis so it never flips back and forth (#49). Without timer queries (or where their results starve) auto reads the frame interval, judged by the rate achieved: the window's mean interval against the slot the display allows (the cap's 16.7 ms, or its refresh period where longer, estimated from every rAF callback). Each run (a loop start, a switch or a change of source) starts a new estimate and keeps its lowest. It only steps down on that. The refresh is ambiguous where the estimate is 25 ms or more, or where no callback interval (or difference) under 25 ms has shown it for 1 s: a browser's power-saving throttle, from the start or from midway, or a steady overload landing every other refresh. There auto probes at most once every few seconds, never while frozen: it leaves one callback undrawn and times the gap to the next. A gap under 25 ms is the real refresh period, and auto judges by it. A longer one confirms a throttle, which never steps a preset down, and the probes back off. When the refresh shows again after a throttle, auto's window starts over. A step-down timer already running keeps running while the refresh is ambiguous. The choice stays `auto` in `localStorage`. Only a step decided on GPU timer samples outlives the visit: auto keeps `{preset, ceiling, ceilingAt, at}`, where `ceiling` is the preset it last stepped down from and `ceilingAt` when. The next visit's `auto` starts on `preset` and never steps up to `ceiling` or above. The record is ignored after 7 days, and so is a ceiling 7 days after its own step down (a step up keeps its date). An older or invalid record counts as none. A step decided on frame intervals holds for its visit only. A manual choice turns auto off and clears the record, and choosing Auto again starts afresh from Medium. The e2e build defaults to Low unless the URL says otherwise.
 - The global DPR cap of 2 stays as the maximum, kept as a setting; each preset caps lower (the table above).
 - Reuse geometry, materials and textures; dispose what leaves. No allocation inside the render loop.
-- The aim is 60 fps on a recent MacBook at High without the fan spinning up, and Ultra's budget on a high-end desktop GPU; trust measurement over the aim. Real-GPU readings follow the procedure of GitHub issue #21.
+- The aim is 60 fps on a recent MacBook at High without the fan spinning up, and Ultra's budget on a high-end desktop GPU; trust measurement over the aim. Real-GPU readings are taken on the maintainer's Mac by the procedure of GitHub issue #71.
 
 ## 7. Screen and input
 
@@ -421,22 +421,22 @@ src/
 - The hybrid surface material and the material table (#50), with baked normal and roughness maps (#51)
 - A physical sky (#52), aerial perspective and height fog (#53), image-based light from the sky (#54), and a shadowed sun (#55)
 - Refined outlines (#56, done), GTAO (#57), bloom, sun shafts and lens effects (#58), and the grading LUT and tone mapping (#59)
-- Lit clouds (#60) and a raymarched cumulus layer on High and Ultra (#61)
-- Water shading (#62) and planar reflections (#63)
+- Lit clouds (#60)
+- Water shading (#62)
 - Instanced grass and rice (#64), and card-foliage trees (#65), with wind
 - A PBR carriage interior (#66)
 - More detail on poles, wires and fences (#67, done), houses (#68), stations (#69), and terrain and ridges (#70, done)
-- A sign-off against the per-preset budgets on real hardware (#71)
+- A sign-off by eye and against the budgets on the maintainer's Mac (#71)
 
 **Order of the remaining work (v0.3).** After the mid-epic review (section 6), the open children and the new work run in this order. Each step starts once the one before it is merged, unless it touches different files.
 
-1. **Art targets.** Concept frames for the paddies, village, station and coast views (section 6, "Art targets"). Made outside the code; the maintainer commits them to `docs/art/`.
+1. **Art targets** (optional). Concept frames for the paddies, village, station and coast views (section 6, "Art targets"). Made outside the code; the maintainer commits them to `docs/art/`. No other step waits for them.
 2. **The place** (done, #94). The land-use layout (below). It came before the detail children because detail on badly placed objects is wasted.
 3. **Light, line and depth.** Aerial perspective and height fog (done, #53), the ink lines (done, #56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
 4. **Vegetation and water.** Card-foliage trees with varied crowns (done, #65) and water shading (done, #62), so flooded paddies reflect the sky.
 5. **Variety and life.** Houses (done, #68), stations (#69), the near band (done, #67) and terrain (done, #70), with a procedural wear layer baked into the maps (`render/wear.ts`, on the stations since #69 and the houses since #68: grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
-7. **Sign-off** (#71), against the budgets and the art targets.
+7. **Sign-off** (#71), by eye on the live page and against the budgets.
 
 Deferred until after the sign-off, and dropped if they don't earn their cost: the raymarched cumulus layer (#61) and planar reflections (#63). Time of day, weather and seasons wait for Phase 3 (section 2, "One hour, one town").
 
@@ -456,27 +456,29 @@ The rules it keeps are in section 10.
 - Low, Medium, High and Ultra exist. `?quality=` and the UI control override the choice, and auto-selection picks a preset from measured frame time with hysteresis.
 - Every lit surface (world, carriage, ground, water) uses the hybrid surface lighting, and no 3-band-only material remains.
 - The scene has a physical sky, aerial perspective and height fog, image-based lighting, sun shadows (Medium and up), GTAO, bloom and sun shafts (gated by preset), lit layered clouds, shaded and reflective water, grass, rice and card-foliage trees with wind, a PBR carriage interior, and detailed poles, wires, houses, stations and terrain.
-- Each preset is within its p90 GPU budget at the reference views (section 6), measured on real hardware by the procedure of GitHub issue #21, and the 60 fps cap still holds.
+- High is within its p90 GPU budget at the reference views (section 6) on the maintainer's Mac, by the procedure of GitHub issue #71, with the other presets' readings recorded, and the 60 fps cap still holds.
 - Draw calls, triangles, programs, textures and render targets stay within the committed per-preset budgets in the e2e budget check, and nothing new allocates per frame.
 - CI e2e runs at Low by default and is sharded, so every job finishes within its 25-minute limit and every test within its 120 s: both leave room for a slow runner, where a shard typically takes 7 to 13 minutes and a test should take well under 60 s. Screenshot baselines cover the fixed-seed reference views, and Medium, High and Ultra get compile-and-draw smoke tests.
 - A debug hook that changes the sun's elevation updates the sun, shadows, sky, ambient and reflections, with no allocation in the render loop.
 - Every asset is procedural or made for this repo, apart from open-licence fonts recorded in the README, and the README asset table is current.
 - Every PR of the epic that changed the screen included Low e2e screenshots, plus a High screenshot where the feature is Medium-and-up only.
-- Each outside reference view sits beside its art target in #71's sign-off, and the maintainer accepts the comparison.
+- The maintainer rides the live page and accepts the look, view by view, beside the art targets that exist.
 - [x] No house, tree or vending machine stands on open field cover: each is in a lot, a garden, a grove or by a road, and every house fronts a lane or road.
 
 ### Phase 3: Time and weather
 
 **Goal:** A view worth leaving on for an evening.
 
-- Day cycle across all palettes, driving the light rig built in "The look" (sun, sky, shadows, image-based light, exposure and grade all follow the palette), night lighting, night emissive bloom tuning
-- Time setting in the UI
-- Rain on the glass, snow, overcast (optional list)
-- Seasons (optional list)
+It starts after the look's sign-off (#71): one hour and one town made beautiful before more hours and weathers are added. It comes in this order, each step a picture worth keeping by itself:
 
-It starts only after the look's sign-off against its art targets: one hour and one town made beautiful before more hours and weathers are added.
+1. **More hours, held still.** A palette each for dawn, day, dusk and night beside golden hour, chosen by `?time=` and frozen there. Each hour is composed as golden hour was (where the sun or the moon stands, what is lit, what is dark) and accepted by eye before anything moves between them.
+2. **Night as its own picture.** The moon or the sky's last light as the key light, and the lamps as the subject: windows, vending machines, station tubes, crossing lamps, the train's own light on the embankment, stars. The dark window reflects the carriage, as it already does in tunnels, and only as far as the view outside survives it.
+3. **The cycle.** The hours blend over minutes, never cutting. The palette already drives every light, but what is derived from it (the sky tables, the reflections, the ambient light, the grade) is computed at once on a change: a cycle has to spread that over frames, with no allocation and no visible step. Shadows turn with the sun without crawling.
+4. **The time setting** in the controls and on T: auto, or locked to one hour.
+5. **Rain** (optional): drops that run backwards across the glass, wet ground that mirrors the lamps, a low grey sky. Best at dusk and night, so it follows them.
+6. **Seasons, snow and overcast** (optional). They change the fields, trees and generator data as well as the light, so they cost the most and come last.
 
-**Done when:** a full day cycle runs without a visible cut, night is readable and lit, and a 30-minute soak stays flat.
+**Done when:** each hour is accepted by eye at the reference views, a full day runs without a visible cut, night is readable and lit, every preset stays within its budgets at every hour, and a 30-minute soak stays flat.
 
 ### Phase 4: Polish
 

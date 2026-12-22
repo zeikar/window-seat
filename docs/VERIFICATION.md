@@ -80,8 +80,8 @@ The guard reads the table below, so keep to this format:
     base-path check resolves its URL under `/window-seat/`, and the e2e test loads it there; the
     manual step checks the live site's requests after a deploy.
 - **The look (#44).** The two quality-preset rows are pending until the overhaul's sign-off
-  (#71), which measures every preset on its reference hardware by the procedure of GitHub issue
-  #21 and flips them to cite the preset and render-budget e2e tests and the manual measurements.
+  (#71), which measures the presets on the maintainer's Mac and flips them to cite the preset and
+  render-budget e2e tests and the manual measurements.
   The guard rails for the look's changes (#48) run in CI already:
   - **Screenshots.** [e2e/screens.spec.ts](../e2e/screens.spec.ts) compares the six reference
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
