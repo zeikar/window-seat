@@ -378,7 +378,7 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
  * eye (m). Within it nothing is touched: the carriage, the fence and the poles stay crisp, and
  * their fragments skip the haze. From here on it builds up gently through the middle band, so its
  * rows of houses and paddies step back: with the golden hour's haze (palette.ts, fogDensity) a
- * house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%. At 150 m
+ * house at 30 m fades about 3% into the sky's light, at 70 m 11% and at 120 m 21%. At 150 m
  * (where it began at first) the whole middle band was clear and its scale didn't read.
  */
 export const AERIAL_START_M = 15;
@@ -548,10 +548,11 @@ export const SKY_CLOUD_LAYERS: Readonly<Record<CloudLayerKind, CloudLayerSpec>> 
  */
 export const CLOUD_PHASE_G = 0.6;
 /** The sunlight on the clouds, relative to the palette's sun (their albedo is high). */
-export const CLOUD_SUN = 2.0;
+export const CLOUD_SUN = 2.6;
 /**
  * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
- * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review).
+ * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review),
+ * under the grade's amber sun too (#59).
  */
 export const CLOUD_SUN_HUE = 0.3;
 export const CLOUD_SKY_AMBIENT = 1.2;

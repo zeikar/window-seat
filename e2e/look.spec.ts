@@ -5,7 +5,7 @@ import { PRESETS } from '../src/render/quality';
 import { BAKE_WALL_CLOCK_SLACK, MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
-import { openView, SMALL_VIEWPORT, watchProblems } from './views';
+import { openView, SMALL_VIEWPORT, UNGRADED, watchProblems } from './views';
 
 type Pixel = [number, number, number, number];
 
@@ -299,7 +299,8 @@ for (const preset of ['low', 'high'] as const) {
   }, testInfo) => {
     const problems = watchProblems(page);
     await page.setViewportSize(SMALL_VIEWPORT);
-    await openView(page, 'paddies', preset === 'low' ? undefined : preset);
+    // Ungraded: the light on the clouds, which the grade then softens on every surface alike.
+    await openView(page, 'paddies', preset === 'low' ? undefined : preset, UNGRADED);
     expect(await page.evaluate(() => window.__windowSeat!.cloudLayers)).toBe(PRESETS[preset].clouds.layers);
     const light = await expectLitCumulus(page, preset);
     await testInfo.attach(`cloud-light-${preset}`, { body: JSON.stringify(light), contentType: 'application/json' });

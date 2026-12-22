@@ -87,15 +87,19 @@ async function behindRoofs(page: Page, points: readonly { x: number; y: number }
 const foliageLike = (p: Pixel): boolean => luma(p) < 150 && p[1] > p[0] + 4;
 
 /**
- * Frozen at `distance`: the frame size and horizon, with the haze (#53) taken away. The checks here
- * tell tile and leaf by their own colours as lit, which the haze shifts towards the sky's with
- * distance; {@link shoot} puts it back for the picture.
+ * Frozen at `distance`: the frame size and horizon, with the haze (#53) and the colour
+ * grade (#59) taken away. The checks here tell tile and leaf by their own colours as lit, which
+ * the haze shifts towards the sky's with distance, and the grade towards its split tones; {@link
+ * shoot} puts both back for the picture.
  */
 async function look(page: Page, distance: number, seed: number): Promise<{ aspect: number; horizonY: number }> {
   await page.goto(`./?seed=${seed}&freeze=${distance}`);
   await ready(page);
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(distance);
-  await page.evaluate(() => window.__windowSeat!.setHazeVisible(false));
+  await page.evaluate(() => {
+    window.__windowSeat!.setHazeVisible(false);
+    window.__windowSeat!.setGradeVisible(false);
+  });
   return page.evaluate(() => ({ aspect: window.__windowSeat!.cameraAspect, horizonY: window.__windowSeat!.horizonY }));
 }
 
@@ -115,9 +119,15 @@ function roofPoints(chunks: ChunkDescription[], distance: number, frame: { aspec
 }
 
 async function shoot(page: Page, testInfo: import('@playwright/test').TestInfo, name: string): Promise<void> {
-  await page.evaluate(() => window.__windowSeat!.setHazeVisible(true));
+  await page.evaluate(() => {
+    window.__windowSeat!.setHazeVisible(true);
+    window.__windowSeat!.setGradeVisible(true);
+  });
   const shot = await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
-  await page.evaluate(() => window.__windowSeat!.setHazeVisible(false));
+  await page.evaluate(() => {
+    window.__windowSeat!.setHazeVisible(false);
+    window.__windowSeat!.setGradeVisible(false);
+  });
   await testInfo.attach(name, { body: shot, contentType: 'image/png' });
 }
 

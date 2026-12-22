@@ -7,6 +7,7 @@ import {
 } from '../src/config';
 import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../src/world/crossings';
 import { RENDER_WAIT } from './timing';
+import { UNGRADED } from './views';
 
 // A level crossing seen from the window, frozen for the test seed: the lamps alternate red,
 // half a blink period apart, and the barrier is down across the road, its post on the road's
@@ -60,7 +61,8 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   const speed = await page.evaluate(() => window.__windowSeat!.speed);
   const halfPeriod = CROSSING_BLINK_PERIOD_S / 2;
   const at = (signal.postX + signal.tipX) / 2 - (halfPeriod * speed) / 2;
-  await page.goto(`./?seed=7&freeze=${at}`);
+  // Ungraded: the arm's stripes, the lamps and the fields are told apart by their colours.
+  await page.goto(`./?seed=7&freeze=${at}&${UNGRADED}`);
   await ready(page);
 
   // The lamps' lenses, facing the train, and points along the lowered arm.
