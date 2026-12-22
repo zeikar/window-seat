@@ -255,7 +255,7 @@ varying vec3 vCabin;
  * the baked maps ahead of it): a `main` of its own, without the world's terms (the sky light, the
  * sun's shadow maps, aerial perspective, which starts 15 m out), so it costs less than they would.
  * - `uPile` 1 is the moquette: each seat a soft cushion between two seams, its middle worn paler,
- *   with a pile that is lighter seen along it and glows where the sun shines through it;
+ *   with a pile that is lighter seen along it, and that scatters the sun in the cloth's own colour;
  * - `uGloss` 1 reflects the room: stainless wholly, plastic faintly.
  */
 export const CABIN_FRAGMENT_GLSL = /* glsl */ `
@@ -265,6 +265,8 @@ uniform float uPile;
 uniform float uGloss;
 uniform float uStepped;
 uniform vec3 uPileSheen;
+uniform vec3 uPileSunlit;
+uniform vec3 uPileGilt;
 uniform vec3 uCabinSun;
 uniform vec3 uCabinSunColor;
 uniform vec3 uCabinSky;
@@ -330,6 +332,7 @@ void main() {
   vec3 at = vCabin;
   float facing = smoothstep(0.0, ${f(CABIN.sunWrap)}, dot(n, uCabinSun));
   float sheen = 0.0;
+  float yarn = 0.0;
   if (uPile > 0.5) {
     float seat = fract(vCabin.x * ${f(1 / BENCH_SEAT_WIDTH_M)});
     float side = seat - 0.5;
@@ -340,7 +343,14 @@ void main() {
     // The seam itself takes less of every light, the sun's too.
     float groove = 1.0 - ${f(PILE.groove)} * (1.0 - smoothstep(0.0, ${f(PILE.grooveM)}, seam));
     open *= groove;
-    facing *= groove;
+    // The sun finds each seat's shape: one side of its crown nearer to it than the other, no two seats
+    // quite alike, and less of it the farther out from the window.
+    float crown = side * ${f(2 * PILE.crown)};
+    facing = smoothstep(0.0, ${f(PILE.sunWrap)}, dot(n, uCabinSun) + crown * abs(crown) * ${f(1 / PILE.crown)} * uCabinSun.x);
+    facing *= groove * (1.0 - ${f(PILE.own)} * fract(floor(vCabin.x * ${f(1 / BENCH_SEAT_WIDTH_M)}) * 0.618));
+    facing *= 1.0 - ${f(PILE.fade)} * smoothstep(0.0, ${f(PILE.fadeM)}, vCabin.z - uCabinBack.y);
+    yarn = min(base.r * ${f(1 / PILE.giltAt)}, 1.0);
+    yarn *= yarn;
     base = mix(base, uPileSheen, ${f(PILE.wear)} * (1.0 - 4.0 * side * side));
     sheen = 1.0 - clamp(dot(n, normalize(cameraPosition - vWorld)), 0.0, 1.0);
     sheen *= sheen;
@@ -356,8 +366,9 @@ void main() {
   float level = surfaceRamp(clamp(dot(n, uSunDir), 0.0, 1.0), uRampSoftness);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * open;
   vec3 color = base * (1.0 - uMetalness) * (light + sun);
-  // The pile's tips, seen along them: the room's light in their own colour, the sun's in the sun's.
-  color += sheen * (uPileSheen * light * ${f(PILE.sheen)} + sun * ${f(PILE.sunSheen)});
+  // The pile's tips, seen along them, in their own colour in the sun too: blue in its gold is a grey
+  // near neutral, over the blue ground. The figure's light yarn glints gold.
+  color += sheen * (uPileSheen * light * ${f(PILE.sheen)} + sun * mix(uPileSunlit * ${f(PILE.sunSheen)}, uPileGilt * ${f(PILE.gilt)}, yarn));
 
   if (uGloss > 0.5) {
     vec3 v = normalize(cameraPosition - vWorld);

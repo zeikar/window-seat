@@ -322,6 +322,13 @@ export const CARRIAGE = {
   strapBand: 0xd8d4cc,
   /** The tips of the moquette's pile, seen along it, and where it is worn: a dusty blue. */
   pileSheen: 0x8e9ed0,
+  /**
+   * What the pile scatters of the low sun: a clear blue, for the sun's gold turns it a grey near
+   * neutral. A paler one would go pink.
+   */
+  pileSunlit: 0x6683cc,
+  /** What the light yarn of its figure glints with: greener than gold, for the low sun is redder. */
+  pileGilt: 0xd8f0a4,
   /** The faint tint of the window glass. */
   glass: 0xc4e4ec,
 } as const satisfies Record<string, number>;

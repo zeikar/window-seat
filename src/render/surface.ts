@@ -658,6 +658,8 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
             uCabinSun: { value: options.cabin.sun },
             uPile: { value: surface === 'moquette' ? 1 : 0 },
             uPileSheen: { value: new Color(CARRIAGE.pileSheen) },
+            uPileSunlit: { value: new Color(CARRIAGE.pileSunlit) },
+            uPileGilt: { value: new Color(CARRIAGE.pileGilt) },
             uGloss: { value: row.roughness < CABIN.glossBelow ? 1 : 0 },
             uStepped: { value: row.steppedHighlight ? 1 : 0 },
           }

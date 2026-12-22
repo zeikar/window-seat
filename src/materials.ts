@@ -457,8 +457,8 @@ export const WATER_GLINT = {
  * - `cap`: the brightest any of it gets, under where bloom starts.
  */
 export const CABIN = {
-  lamp: 0.71,
-  lampAtFloor: 0.55,
+  lamp: 0.67,
+  lampAtFloor: 0.52,
   lampHeightM: 2,
   contact: 1.3,
   contactFloor: 0.22,
@@ -467,7 +467,7 @@ export const CABIN = {
   sun: 1.4,
   sunWrap: 0.45,
   edge: 0.012,
-  edgeSpread: 0.03,
+  edgeSpread: 0.07,
   glossBelow: 0.5,
   blur: 0.14,
   across: 0.85,
@@ -480,7 +480,12 @@ export const CABIN = {
  * - `rollM`, `rollLit`, `rollShade`: how far from a seam a seat's pile rolls down into it, and how much
  *   lighter and darker its two sides are; `grooveM`, `groove`: the seam's own dark line;
  * - `wear`: how far the middle of a seat is worn towards the sheen's paler colour;
- * - `sheen`, `sunSheen`: how much of the room's light and of the sun the pile's tips scatter seen along them;
+ * - `sheen`, `sunSheen`: how much of the room's light and of the sun the pile's tips scatter seen along
+ *   them, in the cloth's own blues (CARRIAGE.pileSheen, pileSunlit); `gilt`: how much of the sun
+ *   the figure's light yarn glints with there (pileGilt), `giltAt` being how light it is woven;
+ * - `sunWrap`: the `N·L` by which the cloth has all the sun, high, so that its shape shows; `crown`: how
+ *   far a seat's sides turn away from its middle, which the light takes; `own`: how much each seat
+ *   differs from the next; `fade`, `fadeM`: how much of the sun is lost over that depth of the seat;
  * - `glowOnBack`, `glowHalfM`: the sunlit seat's glow on the back above it, and the height that halves it.
  */
 export const PILE = {
@@ -491,7 +496,14 @@ export const PILE = {
   groove: 0.55,
   wear: 0.07,
   sheen: 0.35,
-  sunSheen: 0.4,
+  sunSheen: 1.8,
+  gilt: 1.3,
+  giltAt: 0.06,
+  sunWrap: 0.95,
+  crown: 0.3,
+  own: 0.12,
+  fade: 0.4,
+  fadeM: 0.55,
   glowOnBack: 0.2,
   glowHalfM: 0.08,
 } as const;

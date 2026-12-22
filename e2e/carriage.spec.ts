@@ -158,9 +158,11 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     expect(luma(p!), `${name} ${p} vs sky ${sky}`).toBeLessThan(luma(sky!) * 0.6);
   }
   expect(luma(cushion!)).toBeGreaterThan(luma(backrest!));
-  // The low sun falls across the seats: warmer and lighter there, and still well under the sky.
-  expect(sunlit![0] - sunlit![2], `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(cushion![0] - cushion![2] + 20);
-  expect(luma(sunlit!), `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(luma(cushion!) + 25);
+  // The low sun falls across the seats: warmer and lighter there, blue cloth all the same, and still
+  // well under the sky.
+  expect(sunlit![0] - sunlit![2], `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(cushion![0] - cushion![2] + 10);
+  expect(sunlit![2], `sunlit ${sunlit}`).toBeGreaterThan(sunlit![0] + 10);
+  expect(luma(sunlit!), `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(luma(cushion!) + 15);
   expect(luma(sunlit!), `sunlit ${sunlit} sky ${sky}`).toBeLessThan(luma(sky!) * 0.8);
 
   // Stainless, nearly grey: a grab pole, light, and the kick plate, in the shade under the bench.
