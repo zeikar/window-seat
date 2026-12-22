@@ -135,16 +135,16 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - Normal mapping is tangent-free, from screen-space derivatives, so no geometry needs tangents.
   - Materials use the metalness and roughness workflow.
 - **Outlines.** Inverted hulls with a constant pixel width outline near silhouettes (poles, houses, stations, the carriage), plus a depth-edge pass on Medium and up. The outline colour is a darkened albedo, never black. Terrain and far layers have none. Line work is one of the cheapest and strongest parts of the anime read (section 6, "The mid-epic review"), so the depth-edge pass is not optional on Medium and up: lines stay thin, are coloured from the scene, ink convex silhouettes and ridges strongly and inside corners faintly (a second difference of linear depth keeps oblique ground clean), and fade with distance so the far view stays quiet.
-- **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model. The far ridges keep their stepped, layered fade, now tinted by the sky in their direction.
+- **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model (`render/atmosphere/aerial.ts`), through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the sky's model, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
 - **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
 - **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
-  - colours (sky targets, sun, shadow tint, ambient, fog, ramp, albedos)
+  - colours (sky targets, sun, shadow tint, ambient, ramp, albedos; distance fades into the sky itself, so there is no fog colour)
   - the sun's direction and intensity
   - exposure
-  - atmosphere parameters (Rayleigh and Mie scale, ozone, fog density and falloff)
+  - atmosphere parameters (Rayleigh and Mie scale, ozone, fog density, falloff and maximum)
   - grade parameters
 
   Changing the palette updates every derived input (the sky LUTs, the PMREM, the SH, the grading LUT) without allocating, which keeps it ready for Phase 3's day cycle. This phase builds no palette blending and no cycle.
@@ -171,7 +171,7 @@ Halfway through #44 (17 of 27 children merged), the look was reviewed against th
 
 1. **Layout** (addressed: section 9, "The place"). Houses and trees stood on a big grass plane: every middle-band field took its cover on its own, and village houses sat in lots cut from a field, facing the line. No lanes, farm tracks, ditches, walls or gardens related them, so the parts looked placed, not lived in. This was the largest gap, and no amount of detail on the objects would have fixed it. The land is now laid out first, and everything in the middle band stands in a place that layout made.
 2. **Light coherence.** The sky is a pink golden hour, but the ground, roofs and trees don't carry its warmth. The lit band of every outside surface should sit in the sun's colour family at that hour, and the shadows in the sky's.
-3. **Depth.** The far ridges step back, but the middle and near distance have little aerial perspective, so the scale of the land doesn't read.
+3. **Depth** (addressed: #53). The far ridges stepped back, but the middle and near distance had little aerial perspective, so the scale of the land didn't read: a house at 100 m had nearly the contrast of one at 25 m. The haze now builds up through the middle band, and a unit test holds its steps at 30, 70 and 120 m.
 4. **Vegetation.** Tree crowns are uniform lumps. A crown needs several masses of different size, lean and colour, and trees need to differ from each other.
 5. **Life.** Stations and villages need the small things that say people use them: tactile paving, stained and patched concrete, roof structure, drainpipes, timetables, weeds in cracks.
 
@@ -412,7 +412,7 @@ src/
 
 1. **Art targets.** Concept frames for the paddies, village, station and coast views (section 6, "Art targets"). Made outside the code; the maintainer commits them to `docs/art/`.
 2. **The place** (done, #94). The land-use layout (below). It came before the detail children because detail on badly placed objects is wasted.
-3. **Light, line and depth.** Aerial perspective and height fog (#53, draft PR #87), the ink lines (#56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
+3. **Light, line and depth.** Aerial perspective and height fog (done, #53), the ink lines (#56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
 4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (#62), so flooded paddies reflect the sky.
 5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70), with a procedural wear layer baked into the maps (grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.

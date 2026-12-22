@@ -19,6 +19,10 @@ import {
   type WebGLRenderer,
 } from 'three';
 import {
+  AERIAL_CPU_MULTI_SCATTERING_LUT,
+  AERIAL_CPU_TRANSMITTANCE_LUT,
+  AERIAL_SKY_LIFT,
+  AERIAL_SKY_SAMPLES,
   ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS,
   ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_MULTI_SCATTERING_STEPS,
@@ -43,8 +47,10 @@ import {
   linearRgb,
   luminance,
   skyViewInputs,
+  skyViewRadiance,
   transmittance,
   type AtmosphereModel,
+  type Lut,
   type Rgb,
   type SkyViewInputs,
 } from './skyRadiance';
@@ -97,7 +103,15 @@ export interface AtmosphereUniforms {
   uSunDiscRadiance: IUniform<Vector3>;
   /** Cosine of the disc's angular radius. */
   uSunDiscCos: IUniform<number>;
+  /**
+   * The light aerial perspective scatters in (aerial.ts, `aerialSky`): the sky near the horizon
+   * round the azimuths, fitted ({@link AerialSkyFit}) so that no surface reads the sky view for it.
+   */
+  uAerialSky: IUniform<Vector3[]>;
 }
+
+/** The fit's terms: the horizon away from the sun and what the sun adds, then the lifted sky's difference from both. */
+export const AERIAL_SKY_TERMS = 4;
 
 const installed = new WeakMap<Look, AtmosphereUniforms>();
 
@@ -115,6 +129,7 @@ export function atmosphereUniforms(look: Look): AtmosphereUniforms {
       uSunFlat: { value: new Vector2() },
       uSunDiscRadiance: { value: new Vector3() },
       uSunDiscCos: { value: Math.cos((SUN_DISC_RADIUS_DEG * Math.PI) / 180) },
+      uAerialSky: { value: Array.from({ length: AERIAL_SKY_TERMS }, () => new Vector3()) },
     };
     Object.assign(look.uniforms, uniforms);
     installed.set(look, uniforms);
@@ -125,16 +140,27 @@ export function atmosphereUniforms(look: Look): AtmosphereUniforms {
 const vec2Literal = (size: { readonly width: number; readonly height: number }): string =>
   `vec2(${size.width.toFixed(1)}, ${size.height.toFixed(1)})`;
 
+/** The sun's azimuth, declared once for the chunks that read it (guarded). */
+export const SUN_FLAT_GLSL = /* glsl */ `
+#ifndef SUN_FLAT
+#define SUN_FLAT
+uniform vec2 uSunFlat;
+#endif
+`;
+
 /**
  * The sky-view table's lookup, shared by the dome and `skyColor`: the graded sky's radiance in a
  * world direction (unit, or within a percent of it: the dome passes its interpolated one),
  * relative to the sun's azimuth (uSunFlat). Mirrors skyRadiance.ts's lookupSky. Kept lean: the
  * dome runs it on every sky pixel. An explicit level of detail spares the derivatives (the
- * table has no mipmaps).
+ * table has no mipmaps). Guarded, so a shader may take it both from `skyColor` and from aerial
+ * perspective (aerial.ts).
  */
 export const SKY_VIEW_GLSL = /* glsl */ `
+#ifndef SKY_VIEW_LOOKUP
+#define SKY_VIEW_LOOKUP
+${SUN_FLAT_GLSL}
 uniform sampler2D uSkyViewLut;
-uniform vec2 uSunFlat;
 
 vec3 skyView(vec3 d) {
   float cosAz = dot(d.xz, uSunFlat) * inversesqrt(max(dot(d.xz, d.xz), 1e-8));
@@ -143,6 +169,7 @@ vec3 skyView(vec3 d) {
   vec3 encoded = textureLod(uSkyViewLut, 0.5 / size + x * (1.0 - 1.0 / size), 0.0).rgb;
   return encoded * encoded;
 }
+#endif
 `;
 
 const PASS_VERTEX = /* glsl */ `
@@ -647,6 +674,58 @@ export interface SunState {
  */
 export type SunListener = (sun: SunState) => void;
 
+const AERIAL_FIT_COS: readonly number[] = Array.from({ length: AERIAL_SKY_SAMPLES }, (_, i) => Math.cos((i / (AERIAL_SKY_SAMPLES - 1)) * Math.PI));
+
+/**
+ * The light aerial perspective scatters in, fitted from the CPU's model of the same graded sky the
+ * sky view holds (skyRadiance.ts, skyViewRadiance): at the horizon and AERIAL_SKY_LIFT above it,
+ * `a + b · max(cos, 0)²` of the azimuth from the sun, by least squares over AERIAL_SKY_SAMPLES
+ * azimuths. Low over the land the sky is that smooth, and a surface so needs no texture read (on
+ * Low, the read alone cost more than the whole budget). Its tables are small (config.ts,
+ * AERIAL_CPU_*), filled once per palette; a sun move only samples the sky again. Made once; a
+ * fit allocates nothing.
+ */
+export class AerialSkyFit {
+  private readonly transmittance: Lut = createLut(AERIAL_CPU_TRANSMITTANCE_LUT.width, AERIAL_CPU_TRANSMITTANCE_LUT.height);
+  private readonly multiScattering: Lut = createLut(AERIAL_CPU_MULTI_SCATTERING_LUT.width, AERIAL_CPU_MULTI_SCATTERING_LUT.height);
+  private readonly sample: Rgb = [0, 0, 0];
+
+  /** Refill the tables for the inputs' model (a new palette). */
+  setModel(inputs: SkyViewInputs): void {
+    fillTransmittanceLut(inputs.model, this.transmittance);
+    fillMultiScatteringLut(inputs.model, this.transmittance, this.multiScattering);
+  }
+
+  /** Fit the inputs' sky into `out` (AERIAL_SKY_TERMS vectors), in place. */
+  fit(inputs: SkyViewInputs, out: readonly Vector3[]): void {
+    this.fitAt(inputs, 0, out[0]!, out[1]!);
+    this.fitAt(inputs, AERIAL_SKY_LIFT, out[2]!, out[3]!);
+    out[2]!.sub(out[0]!);
+    out[3]!.sub(out[1]!);
+  }
+
+  private fitAt(inputs: SkyViewInputs, dy: number, a: Vector3, b: Vector3): void {
+    let ss = 0;
+    let s2 = 0;
+    a.setScalar(0);
+    b.setScalar(0);
+    for (const cos of AERIAL_FIT_COS) {
+      const s = Math.max(cos, 0) ** 2;
+      const [x, y, z] = skyViewRadiance(inputs, this.transmittance, this.multiScattering, dy, cos, this.sample);
+      ss += s;
+      s2 += s * s;
+      a.set(a.x + x, a.y + y, a.z + z);
+      b.set(b.x + x * s, b.y + y * s, b.z + z * s);
+    }
+    // The normal equations of [1, s]: a holds Σ sky and b Σ s · sky until solved.
+    const n = AERIAL_FIT_COS.length;
+    const det = n * s2 - ss * ss;
+    const solve = (sum: number, weighted: number): number => (n * weighted - ss * sum) / det;
+    b.set(solve(a.x, b.x), solve(a.y, b.y), solve(a.z, b.z));
+    a.set((a.x - b.x * ss) / n, (a.y - b.y * ss) / n, (a.z - b.z * ss) / n);
+  }
+}
+
 /**
  * The physical sky: its tables, the art direction's grade baked into the sky view, and the sun
  * disc's radiance, all in the look's shared uniforms. Make it right after the look (before any
@@ -672,6 +751,7 @@ export class Atmosphere {
   private readonly inputs: SkyViewInputs;
   private azimuthDeg: number;
   private elevationDeg: number;
+  private readonly aerial = new AerialSkyFit();
   private readonly sunTransmittance: Rgb = [0, 0, 0];
   private readonly discColour: Rgb = [0, 0, 0];
   private passCount = 0;
@@ -860,6 +940,7 @@ export class Atmosphere {
     p.uTopPull.value = palette.skyTopPull;
     p.uSaturation.value = palette.skySaturation;
     p.uContrast.value = palette.skyContrast;
+    this.aerial.setModel(this.inputs);
     this.writeSun();
   }
 
@@ -871,6 +952,7 @@ export class Atmosphere {
     this.look.uniforms.uSunDir.value.set(Math.sin(az) * Math.cos(el), sunY, -Math.cos(az) * Math.cos(el));
     this.uniforms.uSunFlat.value.set(Math.sin(az), -Math.cos(az));
     this.inputs.sunY = sunY;
+    this.aerial.fit(this.inputs, this.uniforms.uAerialSky.value);
     // The disc: the palette's colour at the luminance of the sunlight that reaches the eye.
     const r = this.inputs.model.bottomRadius + ATMOSPHERE_VIEW_ALTITUDE_KM;
     const T = this.sunTransmittance;

@@ -20,7 +20,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { OUTLINE_DARKEN, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import { CAMERA_HEIGHT, OUTLINE_DARKEN, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import {
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
@@ -390,7 +390,7 @@ describe('the surface material', () => {
     const a = createSurfaceMaterial(look, 'grass', { color: ALBEDO.grass[1] });
     const b = createSurfaceMaterial(look, 'wood', { color: ALBEDO.woodGrain[1] });
     const outline = createOutlineMaterial(look, ALBEDO.woodGrain[1]);
-    for (const name of ['uSunDir', 'uSunColor', 'uShadowTint', 'uFogColor', 'uFogNear', 'uFogFar', 'uRampEdges', 'uRimIntensity']) {
+    for (const name of ['uSunDir', 'uSunColor', 'uShadowTint', 'uAerialExtinction', 'uFogDensity', 'uFogFalloff', 'uFogMax', 'uAerialSky', 'uSkyViewLut', 'uSunFlat', 'uRampEdges', 'uRimIntensity']) {
       expect(a.uniforms[name], name).toBe(look.uniforms[name]);
       expect(b.uniforms[name], name).toBe(look.uniforms[name]);
       expect(outline.uniforms[name], name).toBe(look.uniforms[name]);
@@ -431,12 +431,13 @@ describe('the surface material', () => {
     expect(material.uniforms.uSunDir!.value.x).toBeCloseTo(-Math.cos((other.sunElevationDeg * Math.PI) / 180), 6);
   });
 
-  it('mixes towards the fog colour by view distance, through the aerial-perspective hook', () => {
+  it('is seen through the atmosphere, its aerial perspective and height fog, by the aerial-perspective hook', () => {
     const look = createLook(GOLDEN_HOUR);
     const material = createSurfaceMaterial(look, 'concrete');
-    expect(material.fragmentShader).toContain('aerial(color, length(world - cameraPosition))');
-    expect(look.uniforms.uFogNear.value).toBeLessThan(look.uniforms.uFogFar.value);
-    expect(look.uniforms.uFogColor.value.getHex()).toBe(new Color(GOLDEN_HOUR.fog).getHex());
+    expect(material.fragmentShader).toContain('vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, world); }');
+    expect(material.fragmentShader).toContain('vec3 atmosphereBlend(vec3 color, vec3 sky, vec3 through)');
+    expect(look.uniforms.uFogDensity.value).toBeCloseTo((GOLDEN_HOUR.fogDensity / 1000) * Math.exp(-GOLDEN_HOUR.fogFalloff * CAMERA_HEIGHT), 12);
+    expect(look.uniforms.uFogMax.value).toBe(GOLDEN_HOUR.fogMax);
   });
 
   it('has a hook for normal maps, shadows, image-based light and aerial perspective, defaulting to today’s look', () => {
@@ -671,7 +672,7 @@ vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a, vec3 sky) {
 }
 #endif
 #ifndef SURFACE_AERIAL
-vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, world); }  // aerial.ts's applyAtmosphere
 #endif
 `;
 

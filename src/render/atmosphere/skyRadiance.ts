@@ -190,6 +190,20 @@ export function sampleMedium(m: AtmosphereModel, altitude: number, out: Medium):
 const medium = newMedium();
 
 /**
+ * The air's extinction (Rayleigh, Mie and ozone, per km) at an altitude (km): what the
+ * transmittance table integrates, at one point. Aerial perspective (aerial.ts) attenuates a
+ * surface by it over the few kilometres of nearly level air between the eye and the surface,
+ * where it hardly changes. Writes into and returns `out`.
+ */
+export function airExtinction(m: AtmosphereModel, altitude: number, out: Rgb): Rgb {
+  sampleMedium(m, altitude, medium);
+  out[0] = medium.extinction[0];
+  out[1] = medium.extinction[1];
+  out[2] = medium.extinction[2];
+  return out;
+}
+
+/**
  * Optical depth from radius `r` along zenith cosine `mu` to the atmosphere's top, by `steps`
  * midpoint samples spaced quadratically (t = length·x²), so they crowd where the air is
  * densest, at the start. The ray must not hit the ground.

@@ -58,8 +58,6 @@ export interface Palette {
    * the shadow tint is already the sky's blue, and the two multiplied would oversaturate it.
    */
   readonly skyLightChroma: number;
-  /** Aerial perspective: what distant surfaces fade towards. */
-  readonly fog: number;
   /** The three ramp bands, shadow → mid → lit, in increasing `from`. */
   readonly ramp: readonly [RampStop, RampStop, RampStop];
   /** The sun-side rim's strength (×sun colour) on silhouettes turned to the sun (render/surface.ts). */
@@ -95,6 +93,25 @@ export interface Palette {
   readonly groundAlbedo: number;
   /** The sun's illuminance in the sky's units: scales the whole sky's radiance (linear, before exposure). */
   readonly sunIntensity: number;
+
+  // Aerial perspective and height fog (#53; render/atmosphere/aerial.ts): between the eye and a
+  // surface the air (the model above) and a low ground haze attenuate the surface's light and
+  // scatter in the sky's, near the horizon in the direction looked.
+  /**
+   * The haze's extinction at the ground (per km), over the air's own: the most of the fading
+   * with distance (at 1 per km a surface 1 km off keeps e⁻¹ of its light). It is an evening's
+   * ground haze, dense enough that the middle band's rows step back (config.ts, AERIAL_START_M);
+   * much denser and a hillside 60 m off turns brown.
+   */
+  readonly fogDensity: number;
+  /** How fast the haze thins with height (per m): its density falls by e every 1/falloff metres up. */
+  readonly fogFalloff: number;
+  /**
+   * The most (0–1) the atmosphere may fade a surface into the sky's light. The light it scatters
+   * in is that of the whole path to the sky, too bright for a shorter one: held under this, a far
+   * silhouette never melts into the sky behind it.
+   */
+  readonly fogMax: number;
 
   // Art direction (#52): the physical sky's hue is pulled towards the painted gradient above
   // (horizon, horizonAway, skyLow, skyUpper, skyTop, sunGlow, groundHaze) while its luminance
@@ -156,7 +173,6 @@ export const GOLDEN_HOUR: Palette = {
   shadowTint: GOLDEN_HOUR_SHADOW_TINT,
   ambient: 0x2b2640,
   skyLightChroma: 0.3,
-  fog: 0xf4c2a8,
   ramp: [
     { from: 0, level: 0 },
     { from: 0.15, level: 0.55 },
@@ -178,6 +194,10 @@ export const GOLDEN_HOUR: Palette = {
   ozoneScale: 1,
   groundAlbedo: 0.3,
   sunIntensity: 7,
+
+  fogDensity: 3.0,
+  fogFalloff: 0.06,
+  fogMax: 0.92,
 
   skyHorizonPull: 0.9,
   skyTopPull: 0.8,

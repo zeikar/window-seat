@@ -212,6 +212,9 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
     await openView(page, 'village', 'medium');
     expect(await page.evaluate(() => window.__windowSeat!.sun?.cascades.length)).toBe(1);
     await hideAllButHouses(page);
+    // The ground's own colours: the haze (#53) between the eye and it is another colour towards
+    // the sun, where a shadow and the lit ground it is compared with stand apart.
+    await page.evaluate(() => window.__windowSeat!.setHazeVisible(false));
 
     // Along each house's shadow, from its walls' to its ridge's: its far end is what reaches past
     // the yards that the houses beside it shade too.

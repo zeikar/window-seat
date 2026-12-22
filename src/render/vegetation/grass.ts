@@ -19,11 +19,13 @@ import { ALBEDO } from '../../palette';
 import { hash } from '../../sim/random';
 import type { ChunkDescription, GroundCover } from '../../world/generate';
 import { TUNNEL_HILL_REACH } from '../../world/tunnel';
+import { AERIAL_GLSL } from '../atmosphere/aerial';
 import { bakeSurfaceMaps } from '../bake';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from '../ChunkBuilder';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { PRESETS, type QualityPreset } from '../quality';
-import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
+import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
+import { skyColorUniforms } from '../worldMaterials';
 import { Wind } from './wind';
 
 // Dense instanced grass and rice with wind (#64; PLAN §6, "Vegetation"), in the middle band, on
@@ -564,7 +566,7 @@ void main() {
   float back = pow(clamp(dot(-v, uSunDir), 0.0, 1.0), power);
   color += base * uSunColor * (back * look.w * t * shadow);
 
-  gl_FragColor = vec4(aerial(color, length(vWorld - cameraPosition)), 1.0);
+  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -804,7 +806,7 @@ export const grassLayer: LayerKind<ChunkDescription> = {
     const colors = (list: readonly number[]): Color[] => list.map((c) => new Color(c));
     const shade = (b: { readonly normalBlend: number; readonly rampSoftness: number; readonly rootOcclusion: number; readonly translucency: number }): Vector4 => new Vector4(b.normalBlend, b.rampSoftness, b.rootOcclusion, b.translucency);
     const shared: Record<string, IUniform> = {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       ...wind.uniforms,
       uGrassDensity: registry.density,
       uGrassRange: registry.range,

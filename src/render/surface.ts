@@ -25,7 +25,8 @@ import { surfaceMaps } from './bakeMaps';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { PRESETS, type QualityPreset } from './quality';
-import { AERIAL_GLSL, LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
+import { AERIAL_GLSL } from './atmosphere/aerial';
+import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The surface material family (PLAN §6, "Shading model"): one material shades every lit
@@ -42,8 +43,9 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 // - Rim: a sun-side Fresnel rim on silhouettes turned to the sun, its strength the palette's.
 // - Hooks (#define) for the children of #44 to fill in without touching any call site: normal
 //   maps (SURFACE_NORMAL_MAP), sun shadows (SURFACE_SHADOWS), image-based light (SURFACE_IBL,
-//   whose defaults #54 filled in) and aerial perspective (SURFACE_AERIAL). Each child defines its hook and supplies the
-//   function ahead of the defaults (SURFACE_HOOKS_GLSL).
+//   whose defaults #54 filled in) and aerial perspective (SURFACE_AERIAL, whose default is the
+//   atmosphere's on every preset: #53, render/atmosphere/aerial.ts). Each child defines its hook
+//   and supplies the function ahead of the defaults (SURFACE_HOOKS_GLSL).
 // - Normal and ORM maps (#51): a surface whose row has baked maps (materials.ts, SURFACE_MAPS)
 //   bends its normal by them, tangent-free, and takes its occlusion, roughness and metalness
 //   from them (SURFACE_MAPS_GLSL).
@@ -312,7 +314,9 @@ vec2 envBrdf(float ndv, float roughness) {
  *   by (1 for a surface with a light of its own): the default's, at the geometry's normal,
  *   evaluated per vertex, and `vec3 surfaceEnvRadiance(vec3
  *   r, vec3 n, float a, vec3 sky)`, the radiance reflected (`sky` is the sky light at `n`).
- * - SURFACE_AERIAL (aerial perspective, #53): `vec3 surfaceAerial(vec3 color, vec3 world)`.
+ * - SURFACE_AERIAL (aerial perspective, #53): `vec3 surfaceAerial(vec3 color, vec3 world)`. Its
+ *   default is the atmosphere's aerial perspective and height fog (render/atmosphere/aerial.ts),
+ *   on every preset; the hook is left for a preset that would draw it otherwise.
  */
 export const SURFACE_HOOKS_GLSL = /* glsl */ `
 #ifndef SURFACE_NORMAL_MAP
@@ -347,7 +351,7 @@ vec3 surfaceEnvRadiance(vec3 r, vec3 n, float a, vec3 sky) {
 }
 #endif
 #ifndef SURFACE_AERIAL
-vec3 surfaceAerial(vec3 color, vec3 world) { return aerial(color, length(world - cameraPosition)); }
+vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, world); }
 #endif
 `;
 
@@ -815,7 +819,7 @@ const OUTLINE_VERTEX = /* glsl */ `
 uniform float uOutlineWidth;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
-varying float vViewDistance;
+varying vec3 vWorld;
 ${NORMAL_GLSL}
 
 void main() {
@@ -832,7 +836,7 @@ void main() {
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
   world.xyz += worldNormal * width;
   vec4 mv = viewMatrix * world;
-  vViewDistance = dist;
+  vWorld = world.xyz;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -841,13 +845,13 @@ const OUTLINE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uOutlineBase;
 uniform float uOutlineDarken;
-varying float vViewDistance;
+varying vec3 vWorld;
 ${AERIAL_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
-  gl_FragColor = vec4(aerial(color, vViewDistance), 1.0);
+  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -868,7 +872,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
   return new ShaderMaterial({
     name: 'surface-outline',
     uniforms: {
-      ...look.uniforms,
+      ...skyColorUniforms(look),
       ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },

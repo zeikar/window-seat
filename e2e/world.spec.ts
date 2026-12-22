@@ -296,3 +296,106 @@ test('golden hour through the carriage window: fence, poles with wires, paddies 
   await testInfo.attach('golden-hour-chunks', { body: screenshot, contentType: 'image/png' });
   expect(problems).toEqual([]);
 });
+
+/** Relative luminance of an sRGB pixel (linear, 0–1). */
+function luminance(p: Pixel): number {
+  const linear = (c: number): number => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(p[0]) + 0.7152 * linear(p[1]) + 0.0722 * linear(p[2]);
+}
+
+/**
+ * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
+ * two columns: each point a few pixels inside its layer, below the crest's rim, nearest layer
+ * first; and the sky just above the farthest crest, clear of the wires (with the clouds hidden).
+ */
+const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
+  {
+    sky: [200 / 1280, 187 / 720],
+    layers: [
+      [200 / 1280, 283 / 720],
+      [200 / 1280, 260 / 720],
+      [200 / 1280, 218 / 720],
+      [200 / 1280, 202 / 720],
+    ],
+  },
+  {
+    sky: [390 / 1280, 190 / 720],
+    layers: [
+      [390 / 1280, 283 / 720],
+      [390 / 1280, 264 / 720],
+      [390 / 1280, 220 / 720],
+      [390 / 1280, 204 / 720],
+    ],
+  },
+];
+
+/** The least luminance step between two ridge layers: they stay apart, never one flat haze. */
+const RIDGE_STEP_MIN = 0.02;
+
+test('the far ridges keep their stepped layers through the atmosphere: brighter from near to far, all darker than the sky', async ({
+  page,
+}, testInfo) => {
+  const problems = collectErrors(page);
+  await page.goto('./?seed=7&freeze=500');
+  await ready(page);
+  // The clear sky behind the farthest ridge, whatever cloud stands there.
+  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false));
+  for (const [c, column] of RIDGE_COLUMNS.entries()) {
+    const [sky, ...layers] = await samples(page, [column.sky, ...column.layers]);
+    const lum = layers.map((p) => luminance(p));
+    const where = `column ${c}: layers near → far ${layers.map((p, i) => `${p.slice(0, 3)} (${lum[i]!.toFixed(4)})`).join(', ')}; sky ${sky!.slice(0, 3)} (${luminance(sky!).toFixed(4)})`;
+    testInfo.annotations.push({ type: 'ridge luminance', description: where });
+    for (let i = 1; i < lum.length; i++) expect(lum[i]! - lum[i - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
+    // The farthest layer still stands out against the sky behind it (the palette's fogMax).
+    expect(luminance(sky!) - lum[lum.length - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
+  }
+  // The haze at the tree line's foot is the sky's light in its direction: warmer (red over blue)
+  // on the sun's side of the frame, its right, than on the other.
+  const [left, right] = await samples(page, [
+    [100 / 1280, 300 / 720],
+    [1100 / 1280, 300 / 720],
+  ]);
+  const haze = `haze left ${left!.slice(0, 3)}, right ${right!.slice(0, 3)}`;
+  testInfo.annotations.push({ type: 'haze', description: haze });
+  expect(right![0]! - right![2]!, haze).toBeGreaterThan(left![0]! - left![2]! + 15);
+  const screenshot = await page.screenshot({ path: testInfo.outputPath('ridges.png') });
+  await testInfo.attach('ridges', { body: screenshot, contentType: 'image/png' });
+  expect(problems).toEqual([]);
+});
+
+/**
+ * Fixed points on the grass and rice at the paddies view (seed 7, 500 m, 1280 × 720), nearest
+ * first, each on green ground alike when the haze is taken away.
+ */
+const MIDDLE_BAND_GREENS: readonly { readonly metres: number; readonly at: [number, number] }[] = [
+  { metres: 15, at: [560 / 1280, 462 / 720] },
+  { metres: 30, at: [317 / 1280, 392 / 720] },
+  { metres: 70, at: [309 / 1280, 337 / 720] },
+  { metres: 200, at: [309 / 1280, 309 / 720] },
+];
+
+test('the haze steps the middle band back: none on the near ground, more on each row further out', async ({ page }, testInfo) => {
+  const problems = collectErrors(page);
+  await page.goto('./?seed=7&freeze=500');
+  await ready(page);
+  const points = MIDDLE_BAND_GREENS.map((g) => g.at);
+  const seen = await samples(page, points);
+  await page.evaluate(() => window.__windowSeat!.setHazeVisible(false));
+  const lit = await samples(page, points);
+  // The haze is pink and the ground green, so its blue is what the haze adds to most.
+  const added = seen.map((p, i) => p[2]! - lit[i]![2]!);
+  const where = MIDDLE_BAND_GREENS.map((g, i) => `${g.metres} m: ${lit[i]!.slice(0, 3)} → ${seen[i]!.slice(0, 3)}`).join('; ');
+  testInfo.annotations.push({ type: 'middle band', description: where });
+  for (const p of lit) expect(p[1]! - p[2]!, `green ground: ${where}`).toBeGreaterThan(20);
+  const [near, first, middle, far] = added as [number, number, number, number];
+  expect(Math.abs(near), where).toBeLessThanOrEqual(2);
+  expect(first, where).toBeGreaterThan(5);
+  // The first row past the near band stays crisp.
+  expect(first, where).toBeLessThan(20);
+  expect(middle, where).toBeGreaterThan(first + 8);
+  expect(far, where).toBeGreaterThan(middle + 8);
+  expect(problems).toEqual([]);
+});

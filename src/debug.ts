@@ -78,6 +78,12 @@ export interface DebugHandle {
    * tell the clouds' pixels from the sky's, and redraw.
    */
   setCloudsVisible(visible: boolean, layer?: string): void;
+  /**
+   * Take the haze between the eye and the world away (aerial perspective and height fog,
+   * render/atmosphere/aerial.ts), or put it back, and redraw: to compare near and far colours as
+   * lit, or to measure the haze itself.
+   */
+  setHazeVisible(visible: boolean): void;
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
@@ -480,6 +486,10 @@ export function installDebugHandle(
       sky.layers.forEach((layer, i) => {
         if (i < sky.cloudLayers && (kind === undefined || kind === layer.kind)) layer.mesh.visible = visible;
       });
+      engine.redraw();
+    },
+    setHazeVisible(visible: boolean) {
+      look.uniforms.uFogMax.value = visible ? look.palette.fogMax : 0;
       engine.redraw();
     },
     get bakes() {

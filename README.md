@@ -14,7 +14,7 @@ A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere). Buil
 - **The look.** Soft cel shading on physically based materials, a physical sky with lit clouds, and light from that sky; Medium and up add sun shadows, ambient occlusion, bloom, and grass and rice that sway in the wind. Low to Ultra quality presets are picked from the measured frame time or chosen in the settings menu (Q cycles them).
 - **The controls.** They appear on mouse move, touch or key press and hide again: pause and resume (Space), fullscreen (F), speed (Up / Down) and quality. The screen stays on while riding. Under `prefers-reduced-motion` the ride starts slower, without sway and with fewer near poles.
 
-Next in the overhaul come aerial perspective, ink lines and the colour grade. The day cycle, the time setting and weather follow in Phase 3. The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) maps each item of its verification checklist to the tests or manual steps that check it.
+Next in the overhaul come ink lines and the colour grade. The day cycle, the time setting and weather follow in Phase 3. The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) maps each item of its verification checklist to the tests or manual steps that check it.
 
 ## Development
 
