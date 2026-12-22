@@ -1,8 +1,8 @@
 // The verification-map guard (docs/PLAN.md section 10): parses docs/VERIFICATION.md and checks
-// that every cited file exists and every cited test is still in it, at the cited describe path
-// and not skipped, and that the map has one row per section 10 checklist item. Pure: file access comes in through a callback, so the
-// tests can run it against fixtures. The map's format is documented at the top of
-// docs/VERIFICATION.md; keep the two in step.
+// that every cited file exists and every cited test is still in it, at the cited describe path,
+// not skipped and not expected to fail, and that the map has one row per section 10 checklist
+// item. Pure: file access comes in through a callback, so the tests can run it against fixtures.
+// The map's format is documented at the top of docs/VERIFICATION.md; keep the two in step.
 
 /** Separates the file and the title segments of a test citation. */
 export const SEGMENT_SEPARATOR = ' › ';
@@ -144,8 +144,13 @@ export function checklistItems(plan: string): string[] {
 
 const TEST_MODIFIERS = new Set(['only', 'skip', 'todo', 'fails', 'fail', 'fixme', 'slow', 'concurrent', 'sequential']);
 const DESCRIBE_MODIFIERS = new Set(['only', 'skip', 'todo', 'fixme', 'concurrent', 'sequential', 'serial', 'parallel']);
-/** Modifiers that keep a test, or every test in a describe block, from running. */
-const SKIP_MODIFIERS = new Set(['skip', 'todo', 'fixme']);
+/**
+ * Modifiers that keep a test, or every test in a describe block, from being evidence: it does
+ * not run, or (`.fails` / `.fail`) it passes only when what its title says does not hold.
+ */
+const SKIP_MODIFIERS = new Set(['skip', 'todo', 'fixme', 'fails', 'fail']);
+/** Playwright's modifiers that also annotate from inside: `test.skip(condition, 'why')`, `test.fail()`. */
+const ANNOTATION_MODIFIERS = new Set(['skip', 'fixme', 'fail']);
 /** Modifiers whose call returns the function that takes the title: `describe.each(table)('title', …)`. */
 const CURRIED_MODIFIERS = new Set(['each', 'for', 'skipIf', 'runIf']);
 /** Curried modifiers that run a test, or a describe block, once per table row; the title is a format string. */
@@ -337,11 +342,12 @@ export function testKey(describes: readonly string[], title: string): string {
 }
 
 export interface TestIndex {
-  /** The keys (see testKey) of the tests that run. */
+  /** The keys (see testKey) of the tests that run and are expected to pass. */
   tests: Set<string>;
   /**
-   * The keys of the tests that may not run: `.skip`, `.todo`, `.fixme`, and the conditional
-   * `.skipIf(…)` and `.runIf(…)` tests, and every test in such a describe block.
+   * The keys of the tests that are no evidence: `.skip`, `.todo`, `.fixme`, `.fails` and `.fail`
+   * tests, the conditional `.skipIf(…)` and `.runIf(…)` tests, those annotated from inside with
+   * `test.skip(…)`, `test.fixme(…)` or `test.fail(…)`, and every test in such a describe block.
    */
   skipped: Set<string>;
 }
@@ -350,12 +356,14 @@ export interface TestIndex {
  * The tests in a Vitest or Playwright source, each keyed by its full path: the titles of the
  * `describe(…)` / `test.describe(…)` calls that enclose its `it(…)` / `test(…)` call, outermost
  * first, then its own title (see testKey). Modifiers such as `.only` and `.skip` are allowed;
- * skipped and conditional (`.skipIf(…)`, `.runIf(…)`) tests are kept apart. A title counts only
+ * skipped, conditional (`.skipIf(…)`, `.runIf(…)`) and expected-to-fail tests are kept apart. A
+ * `test.skip(…)`, `test.fixme(…)` or `test.fail(…)` that declares no test annotates the innermost
+ * test or describe around it, or the whole file, whatever its condition. A title counts only
  * when it is a plain string literal that is the whole first argument (of the second call, for
  * the curried `.skipIf(…)('title', …)`). Calls in comments and in string, template and regex
  * literals, `.each` / `.for` titles (they are format strings), interpolated template literals,
  * and tests inside a describe block without a literal title (`describe.each(…)('%s', …)`
- * included) are left out: none of them can be cited.
+ * included) or with an unknown modifier are left out: none of them can be cited.
  */
 export function testTitles(source: string): TestIndex {
   const kind = classify(source);
@@ -392,15 +400,40 @@ export function testTitles(source: string): TestIndex {
     while (j < n && kind[j] === LITERAL) j++;
     return j;
   };
+  /**
+   * Whether the `.skip(…)`, `.fixme(…)` or `.fail(…)` call at `open` declares a test: its first
+   * argument is a whole string or template literal, or its second is a function or an options
+   * object. Otherwise it is an annotation: `test.skip()`, `test.skip(condition, 'why')`.
+   */
+  const declaresTest = (open: number, close: number): boolean => {
+    const first = skipGap(open + 1);
+    if (kind[first] === LITERAL && /[,)]/.test(source[skipGap(literalEnd(first))] ?? '')) return true;
+    let depth = 0;
+    let comma = first;
+    for (; comma < close; comma++) {
+      if (kind[comma] !== CODE) continue;
+      const c = source[comma] ?? '';
+      if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) depth--;
+      else if (c === ',' && depth === 0) break;
+    }
+    const second = skipGap(comma + 1);
+    if (second >= close || kind[second] !== CODE) return false;
+    if (source[second] === '(') return /^(?:=>|:)/.test(source.slice(skipGap(closingParen(second) + 1)));
+    return /^(?:\{|(?:async|function)\b|[\w$]+\s*=>)/.test(source.slice(second, close));
+  };
   const identifier = /[A-Za-z]+/y;
 
   interface Call {
     at: number;
+    close: number;
     title: string | null;
     skipped: boolean;
   }
-  const describes: (Call & { close: number })[] = [];
+  const describes: Call[] = [];
   const calls: Call[] = [];
+  /** Where the annotations (see declaresTest) are. */
+  const annotations: number[] = [];
   const head = /(?<![\w$.])(describe|it|test)(?![\w$])/g;
   for (const match of source.matchAll(head)) {
     const at = match.index ?? 0;
@@ -444,11 +477,28 @@ export function testTitles(source: string): TestIndex {
     const isDescribe = name === 'describe' || (name === 'test' && modifiers[0] === 'describe');
     const own = name === 'test' && isDescribe ? modifiers.slice(1) : modifiers;
     const allowed = isDescribe ? DESCRIBE_MODIFIERS : TEST_MODIFIERS;
-    if (!own.every((m) => allowed.has(m) || CURRIED_MODIFIERS.has(m))) continue;
+    if (!own.every((m) => allowed.has(m) || CURRIED_MODIFIERS.has(m))) {
+      if (!isDescribe) continue;
+      // An unknown modifier, perhaps a curried one: the block still encloses its tests, so none
+      // of them may be indexed as if it were not there.
+      while (source[skipGap(close + 1)] === '(') close = closingParen(skipGap(close + 1));
+      describes.push({ at, close, title: null, skipped: false });
+      continue;
+    }
+    if (!isDescribe && own.length === 1 && ANNOTATION_MODIFIERS.has(own[0] ?? '') && !declaresTest(open, close)) {
+      annotations.push(at);
+      continue;
+    }
     const skipped = own.some((m) => SKIP_MODIFIERS.has(m) || CONDITIONAL_MODIFIERS.has(m));
     const title = own.some((m) => TABLE_MODIFIERS.has(m)) ? null : titleAt(open + 1);
-    if (isDescribe) describes.push({ at, title, skipped, close });
-    else calls.push({ at, title, skipped });
+    (isDescribe ? describes : calls).push({ at, close, title, skipped });
+  }
+
+  let fileSkipped = false;
+  for (const at of annotations) {
+    const enclosing = [...describes, ...calls].filter((c) => c.at < at && at < c.close);
+    if (enclosing.length === 0) fileSkipped = true;
+    else enclosing.reduce((a, b) => (b.at > a.at ? b : a)).skipped = true;
   }
 
   const index: TestIndex = { tests: new Set(), skipped: new Set() };
@@ -458,7 +508,7 @@ export function testTitles(source: string): TestIndex {
     const path: string[] = [];
     for (const d of enclosing) if (d.title !== null) path.push(d.title);
     if (path.length < enclosing.length) continue;
-    const skipped = test.skipped || enclosing.some((d) => d.skipped);
+    const skipped = fileSkipped || test.skipped || enclosing.some((d) => d.skipped);
     (skipped ? index.skipped : index.tests).add(testKey(path, test.title));
   }
   return index;
@@ -472,8 +522,8 @@ export type ReadFile = (path: string) => string | undefined;
  * malformed rows, rows that don't match the section 10 checklist one to one, rows that cite
  * nothing although they are not pending, cited files or tests that are missing (a test must
  * sit inside exactly the cited describe blocks, in that order), and cited tests that are
- * skipped or conditional. Empty when the map is sound. Citations on pending rows are checked
- * too, except that they may cite a skipped test; a pending row just needs none.
+ * skipped, conditional or expected to fail. Empty when the map is sound. Citations on pending
+ * rows are checked too, except that they may cite such a test; a pending row just needs none.
  */
 export function checkVerification(map: string, plan: string, readFile: ReadFile): string[] {
   const { rows, problems } = parseVerificationMap(map);
@@ -525,7 +575,7 @@ export function checkVerification(map: string, plan: string, readFile: ReadFile)
       if (!index.skipped.has(key)) {
         problems.push(`${at}: no test "${key}" in ${cite.file}`);
       } else if (row.status?.kind !== 'pending') {
-        problems.push(`${at}: cited test "${key}" in ${cite.file} is skipped or conditional`);
+        problems.push(`${at}: cited test "${key}" in ${cite.file} is skipped, conditional or expected to fail`);
       }
     }
   }

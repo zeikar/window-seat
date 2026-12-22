@@ -83,7 +83,9 @@ test('a tab hidden for a long time comes back without the world jumping', async 
   }, GRID);
   expect(hidden.speed).toBeGreaterThan(5);
 
-  // Hidden for 3 s: at this speed a clock that kept counting would carry the train 15 m or more.
+  // Hidden for 3 s: nothing is drawn and the ride stands still. dt is capped at MAX_DT_S (0.1 s), so
+  // a clock that counted the hidden time would jump only about 1.7 m on the first frame back (the
+  // cap × the cruise speed): hence the exact comparisons below.
   await page.waitForTimeout(3_000);
   expect(await page.evaluate(() => [window.__windowSeat!.distance, window.__windowSeat!.frames])).toEqual([
     hidden.distance,
