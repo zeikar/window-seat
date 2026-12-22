@@ -14,9 +14,9 @@ import {
 
 // The verification-map guard (docs/PLAN.md section 10): docs/VERIFICATION.md maps every
 // checklist item to tests or manual steps, and this fails when a cited file or test title goes
-// missing, moves out of its cited describe path or is skipped. The parser and checker live in
-// src/testing/verification.ts; the fixtures below show they catch a renamed file, a changed or
-// moved title, a skipped test and a dropped item.
+// missing, moves out of its cited describe path, is skipped or is expected to fail. The parser
+// and checker live in src/testing/verification.ts; the fixtures below show they catch a renamed
+// file, a changed or moved title, a skipped or failing test and a dropped item.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -167,13 +167,14 @@ test('top level', async () => {});
     expect(index.skipped.size).toBe(0);
   });
 
-  it('keeps skipped tests and the tests in skipped describe blocks apart', () => {
+  it('keeps skipped and expected-to-fail tests and the tests in skipped describe blocks apart', () => {
     const index = testTitles(`
 describe('runs', () => {
   it.skip('skipped', () => {});
   it.todo('to do');
   test.fixme('to fix', async () => {});
   it.fails('expected to fail', () => {});
+  test.fail('expected to fail in Playwright', async () => {});
   it('runs', () => {});
 });
 describe.skip('skipped group', () => {
@@ -185,9 +186,11 @@ test.describe.fixme('pw group', () => {
   test('inside', async () => {});
 });
 `);
-    expect([...index.tests].sort()).toEqual(['runs › expected to fail', 'runs › runs']);
+    expect([...index.tests].sort()).toEqual(['runs › runs']);
     expect([...index.skipped].sort()).toEqual([
       'pw group › inside',
+      'runs › expected to fail',
+      'runs › expected to fail in Playwright',
       'runs › skipped',
       'runs › to do',
       'runs › to fix',
@@ -247,6 +250,116 @@ describe.skipIf(a).each([1])('both %i', () => {
       'runs › conditional test',
       'skipped on CI › inside skipIf',
     ]);
+  });
+
+  it('counts a test annotated from inside with test.skip, test.fixme or test.fail as skipped', () => {
+    const index = testTitles(`
+test.describe('group', () => {
+  test('skips on a condition', async ({ browserName }) => {
+    test.skip(browserName === 'firefox', 'why');
+  });
+  test('skips on a computed reason', async ({ browserName }) => {
+    test.skip(browserName === 'firefox', reason);
+  });
+  test('skips on a string comparison', async ({ browserName }) => {
+    test.skip('firefox' === browserName, 'why');
+  });
+  test('skips in a branch', async () => {
+    if (slow) test.skip();
+  });
+  test('to fix', async () => {
+    test.fixme();
+  });
+  test('fails in a step', async () => {
+    await test.step('step', async () => {
+      test.fail(true, 'why');
+    });
+  });
+  test('runs', async () => {
+    test.slow();
+    test.setTimeout(60_000);
+  });
+});
+`);
+    expect([...index.tests]).toEqual(['group › runs']);
+    expect([...index.skipped].sort()).toEqual([
+      'group › fails in a step',
+      'group › skips in a branch',
+      'group › skips on a computed reason',
+      'group › skips on a condition',
+      'group › skips on a string comparison',
+      'group › to fix',
+    ]);
+  });
+
+  it('applies an annotation outside a test to the innermost describe, or else to the whole file', () => {
+    const inDescribe = testTitles(`
+test.describe('outer', () => {
+  test('before', async () => {});
+  test.describe('on some browsers', () => {
+    test('above the skip', async () => {});
+    test.skip(({ browserName }) => browserName !== 'chromium', 'why');
+    test.describe('inner', () => {
+      test('inside', async () => {});
+    });
+  });
+  test.describe('skips in a hook', () => {
+    test.beforeEach(({ isMobile }) => {
+      test.fixme(isMobile, 'why');
+    });
+    test('hooked', async () => {});
+  });
+});
+`);
+    expect([...inDescribe.tests]).toEqual(['outer › before']);
+    expect([...inDescribe.skipped].sort()).toEqual([
+      'outer › on some browsers › above the skip',
+      'outer › on some browsers › inner › inside',
+      'outer › skips in a hook › hooked',
+    ]);
+    const inFile = testTitles(`
+test.skip(({ browserName }) => browserName !== 'chromium');
+test('top level', async () => {});
+test.describe('group', () => {
+  test('inside', async () => {});
+});
+`);
+    expect(inFile.tests.size).toBe(0);
+    expect([...inFile.skipped].sort()).toEqual(['group › inside', 'top level']);
+  });
+
+  it('does not take a skipped test with a computed title for an annotation', () => {
+    const index = testTitles(`
+describe('group', () => {
+  it.skip(\`interpolated \${name}\`, body);
+  it.skip('x' + 'y', () => {});
+  it.skip(name, async () => {});
+  it.skip(name, ({ task }): void => {});
+  test.fixme(name, { tag: '@slow' }, async () => {});
+  test.fail(name, function () {});
+  it('runs', () => {});
+});
+`);
+    expect([...index.tests]).toEqual(['group › runs']);
+    expect(index.skipped.size).toBe(0);
+  });
+
+  it('keeps the tests in a describe with an unknown modifier uncitable, rather than dropping the block', () => {
+    const index = testTitles(`
+describe('outer', () => {
+  describe.shuffle('A', () => {
+    it('shuffled', () => {});
+  });
+  describe.someday(1)('B', () => {
+    it('curried', () => {});
+  });
+  it('plain', () => {});
+});
+test.describe.configure({ mode: 'parallel' });
+test('after configure', async () => {});
+`);
+    expect([...index.tests].sort()).toEqual(['after configure', 'outer › plain']);
+    expect(index.skipped.size).toBe(0);
   });
 
   it('reads `x++ / 2` and `x-- / 2` as division, and a slash after a prefix ++ as a regex', () => {
@@ -405,13 +518,13 @@ describe('cruising', () => {});
     ]);
   });
 
-  it('fails when a cited test is skipped or conditional, unless its row is pending', () => {
-    const skipped = ['line 5: cited test "Ride › starts on load" in src/ride.test.ts is skipped or conditional'];
+  it('fails when a cited test is skipped, conditional or expected to fail, unless its row is pending', () => {
+    const skipped = ['line 5: cited test "Ride › starts on load" in src/ride.test.ts is skipped, conditional or expected to fail'];
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('starts on load', () => {})", "it.todo('starts on load')"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "describe('", "describe.skip('"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('e2e/seed.spec.ts', /^test\(/m, 'test.fixme('))).toEqual([
-      'line 6: cited test "the same seed gives the same frames" in e2e/seed.spec.ts is skipped or conditional',
+      'line 6: cited test "the same seed gives the same frames" in e2e/seed.spec.ts is skipped, conditional or expected to fail',
     ]);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "describe('Ride'", "describe.skipIf(process.env.CI)('Ride'"))).toEqual(skipped);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.runIf(fast)('"))).toEqual(skipped);
@@ -423,6 +536,28 @@ describe('cruising', () => {});
     const pending = MAP.replace('| covered | `test: src/ride', '| pending: #7 | `test: src/ride');
     expect(checkVerification(pending, PLAN, edited('src/ride.test.ts', "it('", "it.skip('"))).toEqual([]);
     expect(checkVerification(MAP, PLAN, edited('src/ride.test.ts', "it('", "it.only('"))).toEqual([]);
+  });
+
+  it('fails when a cited test is expected to fail, or skips itself at run time, unless its row is pending', () => {
+    const skipped = ['line 5: cited test "Ride › starts on load" in src/ride.test.ts is skipped, conditional or expected to fail'];
+    const pending = MAP.replace('| covered | `test: src/ride', '| pending: #7 | `test: src/ride');
+    for (const file of [
+      edited('src/ride.test.ts', "it('", "it.fails('"),
+      edited('src/ride.test.ts', "it('", "test.fail('"),
+      edited('src/ride.test.ts', '() => {});\n}', "() => { test.skip(slow, 'why'); });\n}"),
+      edited('src/ride.test.ts', '() => {});\n}', '() => { test.fail(); });\n}'),
+      edited('src/ride.test.ts', "  it('", "  test.fixme(({ isMobile }) => isMobile);\n  it('"),
+    ]) {
+      expect(checkVerification(MAP, PLAN, file)).toEqual(skipped);
+      expect(checkVerification(pending, PLAN, file)).toEqual([]);
+    }
+  });
+
+  it('fails when an enclosing describe has an unknown modifier, whatever path is cited', () => {
+    const shuffled = edited('src/ride.test.ts', "describe('Ride'", "describe.shuffle('Ride'");
+    for (const path of ['Ride › starts on load', 'starts on load']) {
+      expect(checkVerification(citing(path), PLAN, shuffled)).toEqual([`line 5: no test "${path}" in src/ride.test.ts`]);
+    }
   });
 
   it('fails when a checklist item has no row, or a row is not a checklist item', () => {
