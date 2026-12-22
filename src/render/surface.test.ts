@@ -742,7 +742,7 @@ void main() {
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
-  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0);
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -852,11 +852,10 @@ describe('the shader, pinned to its CPU mirror', () => {
     expect(main).toBe(normaliseGlsl(PINNED_MAIN));
   });
 
-  it('differs from it only in the alpha, which holds the depth edges’ ink (#56): 1 without ink', () => {
+  it('uses the depth edges’ ink (#56) in the alpha only, never in the colour: 1 without ink', () => {
     const main = fragment.slice(fragment.indexOf('void main(){'));
-    const ink = '1.0-uInk*(1.0+gl_FragCoord.w)';
-    expect(main.split(ink)).toHaveLength(2);
-    expect(main.replace(ink, '1.0')).toBe(normaliseGlsl(PINNED_MAIN));
+    expect(main.split('uInk')).toHaveLength(2);
+    expect(main).toContain('gl_FragColor=vec4(surfaceAerial(color,vWorld),1.0-uInk*(1.0+gl_FragCoord.w));');
     const look = createLook(GOLDEN_HOUR);
     expect(createSurfaceMaterial(look, 'concrete').uniforms.uInk!.value).toBe(0);
     expect(createSurfaceMaterial(look, 'concrete', { ink: 'solid' }).uniforms.uInk!.value).toBe(INK_LEVELS.solid);
