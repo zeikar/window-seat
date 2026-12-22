@@ -14,6 +14,7 @@ import {
   PARCEL_FRAME,
   TREE_TRIANGLES,
   GTAO_ADDS,
+  HAMLET_FRAME,
   bloomAdds,
   SHAFTS_ADDS,
   MAPS_ADDS,
@@ -306,6 +307,22 @@ describe('render budgets', () => {
     expect([BUDGET_FACTORS.low.triangles, BUDGET_FACTORS.medium.triangles, BUDGET_FACTORS.high.triangles, BUDGET_FACTORS.ultra.triangles]).toEqual([
       1.15, 2.3, 3.55, 4.05,
     ]);
+  });
+
+  it('fit #98’s hamlet on every preset with no raise: fewer calls and less grass than #97’s at both views it changes', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      for (const view of ['village', 'station'] as const) {
+        const now = HAMLET_FRAME[preset][view];
+        const before = PARCEL_FRAME[preset].after[view];
+        const budget = RENDER_BUDGETS[preset][view];
+        const where = `${preset} ${view}`;
+        expect(now.calls, where).toBeLessThanOrEqual(budget.calls);
+        expect(now.calls, where).toBeLessThan(before.calls);
+        expect(now.triangles - now.grassTriangles - now.treeTriangles, where).toBeLessThanOrEqual(budget.triangles);
+        expect(now.grassTriangles, where).toBeLessThanOrEqual(before.grassTriangles / 3);
+        expect(now.treeTriangles, where).toBeLessThanOrEqual(before.treeTriangles);
+      }
+    }
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
