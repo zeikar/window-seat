@@ -62,6 +62,8 @@ export interface Tree {
   crown: number;
   /** Turn about the vertical (rad), for variety. */
   rotation: number;
+  /** An orchard's fruit tree: a `bush` on a short trunk, its crown pruned round. */
+  fruit?: true;
 }
 
 /**
@@ -90,12 +92,12 @@ const BUSH_JITTER = 0.45;
 export const TREE_MARGIN_M = 0.5;
 
 /**
- * Pool size: the most trees of one kind a slot draws per chunk. The hard bound (every cell of
- * every parcel a tree and a bush, plus every lot's garden trees: over 1 500 of a kind) is well
- * above what the shares produce (at most 828 of a kind, the bush, an orchard's fruit trees, over
- * 300 seeds × 300 chunks; cedar 379, broadleaf 426, bamboo 568), so the pool is sized from that
- * with headroom; world/villages.test.ts checks a sample of chunks stays within 80% of it. A
- * chunk beyond it would drop its extra trees, not fail.
+ * The most trees of one kind a chunk may hold, which world/villages.test.ts keeps a sample of
+ * chunks within 80% of. The hard bound (every cell of every parcel a tree and a bush, plus every
+ * lot's garden trees: over 1 500 of a kind) is well above what the shares produce (at most 828 of
+ * a kind, the bush, an orchard's fruit trees, over 300 seeds × 300 chunks; cedar 379, broadleaf
+ * 426, bamboo 568). The renderer's pool, of the parts they are drawn in, is config.ts's
+ * MAX_TREE_PARTS.
  */
 export const MAX_TREES_PER_KIND = 1024;
 
@@ -111,7 +113,7 @@ function woodsPresent(seed: number, x: number): boolean {
 interface Planting {
   pitch: number;
   /** A cell's tree: its kind and height (from the cell's hash), or null for none. */
-  tree(r: (salt: number) => number): { kind: TreeKind; height: number } | null;
+  tree(r: (salt: number) => number): { kind: TreeKind; height: number; fruit?: true } | null;
   /** How far a tree stands from its cell's centre, as a share of the cell, either way. */
   jitter: number;
   /** Share of cells with a bush in the undergrowth. */
@@ -151,7 +153,7 @@ function planting(seed: number, p: LandParcel): Planting | null {
         tree(r) {
           if (r(SALT_TREE) >= ORCHARD_TREE_SHARE) return null;
           // The upper half of a bush's heights: a row of round crowns.
-          return { kind: 'bush', height: height('bush', 0.5 + 0.5 * r(SALT_TREE_HEIGHT)) };
+          return { kind: 'bush', height: height('bush', 0.5 + 0.5 * r(SALT_TREE_HEIGHT)), fruit: true };
         },
       };
     case 'grove': {
@@ -209,7 +211,7 @@ function plantParcel(
       const cl = p.lateral0 + TREE_MARGIN_M + cellDepth * (c + 0.5);
       // Plant a tree of `kind` and `height` at the cell's centre plus a jitter (shares of the
       // cell), if its crown stays inside the parcel and clear of every feature.
-      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number): void => {
+      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number, fruit?: true): void => {
         const crown = h * TREE_SHAPES[kind].crown;
         const x = cx + cellLength * jx;
         const lateral = cl + cellDepth * jl;
@@ -218,12 +220,12 @@ function plantParcel(
         if (lateral - crown < p.lateral0 + TREE_MARGIN_M || lateral + crown > p.lateral1 - TREE_MARGIN_M) return;
         if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
         if (!woodsPresent(seed, x)) return;
-        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2 });
+        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2, ...(fruit ? { fruit } : {}) });
       };
       const tree = plan.tree(r);
       if (tree) {
         const jitter = (salt: number): number => (r(salt) * 2 - 1) * plan.jitter;
-        plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN));
+        plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN), tree.fruit);
       }
       // Undergrowth: a low bush, hiding the trunks' feet.
       if (r(SALT_BUSH) < plan.bushes) {

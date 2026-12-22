@@ -33,6 +33,7 @@ import {
 } from './bakeMaps';
 import { STATION_BANDS, stationRowSurface } from './stationAtlas';
 import { createLook, createSurfaceMaterial, setSurfaceQuality } from './surface';
+import { LEAF_LAYERS } from './vegetation/leafBake';
 
 // The baked normal and ORM maps (#51): deterministic, unit normals with slopes the table's
 // strengths assume, seamless where their tiles repeat, and ORM channels inside the table's
@@ -100,6 +101,7 @@ describe('baked maps', () => {
 
   it('are deterministic: the same seed bakes the same bytes, another seed others', () => {
     const again = bakeMaps(paintImages(BAKE_SEED), BAKE_SEED);
+    expect(again.leaves.map((r) => r.data)).toEqual(maps.leaves.map((r) => r.data));
     for (const tile of MAP_LAYERS) {
       expect(again.layers[tile].normal.data, tile).toEqual(maps.layers[tile].normal.data);
       expect(again.layers[tile].orm.data, tile).toEqual(maps.layers[tile].orm.data);
@@ -208,10 +210,10 @@ describe('baked maps', () => {
 });
 
 describe('map textures', () => {
-  it('pack each tile’s normal and ORM maps as two layers of one array texture, data, mipmapped once', () => {
+  it('pack each tile’s normal and ORM maps as two layers of one array texture, then the gusts and the leaves, data, mipmapped once', () => {
     const textures = createMapTextures(images);
     expect(textures.layers).toBeInstanceOf(DataArrayTexture);
-    expect(textures.layers.image.depth).toBe(MAP_LAYERS.length * 2 + 1);
+    expect(textures.layers.image.depth).toBe(MAP_LAYERS.length * 2 + 1 + LEAF_LAYERS.length);
     expect(GUST_LAYER).toBe(MAP_LAYERS.length * 2);
     expect(textures.kawara.image.depth).toBe(2);
     for (const t of [textures.layers, textures.kawara]) {

@@ -22,6 +22,7 @@ import { createRandom, type Random } from '../sim/random';
 import { KAWARA_BANDS, type BakedImages, type KawaraBand, type Raster } from './bake';
 import { fbm } from './noise';
 import { STATION_BANDS, stationRowSurface, type StationBand } from './stationAtlas';
+import { bakeLeaves, LEAF_LAYERS } from './vegetation/leafBake';
 
 // Startup map baking (#51): a tangent-space normal map and an ORM map (R ambient occlusion,
 // G roughness, B metalness) for each tile of materials.ts's MAP_TILES, baked once on the CPU as
@@ -113,6 +114,8 @@ export interface BakedMaps {
   readonly kawara: TileMaps;
   /** The wind's gust noise (#64; {@link bakeGust}), the square tiles' texture's last layer. */
   readonly gust: Raster;
+  /** The leaf cards' clusters (#65; render/vegetation/leafBake.ts), in LEAF_LAYERS' order: the layers after it. */
+  readonly leaves: readonly Raster[];
 }
 
 /** The surface a square tile's maps are (materials.ts, SURFACE_MAPS: the one row naming it). */
@@ -293,6 +296,9 @@ function mapsFromHeight(
   const normal = createRasterOf(width, h);
   const orm = createRasterOf(width, h);
   const occlusions = new Float32Array(width * h);
+  const normals = normal.data;
+  const orms = orm.data;
+  const { cavity: depth } = relief;
   for (let y = 0; y < h; y++) {
     const up = rows.up[y]! * width;
     const down = rows.down[y]! * width;
@@ -303,12 +309,23 @@ function mapsFromHeight(
     const centre = SURFACES[rowSurface(y)].roughness;
     const [o0] = range.occlusion;
     const metal = toByte(range.metalness[0]);
+    const spread = (r1 - r0) * 0.5;
+    const open = 1 - o0;
+    // The three columns round a texel (above, beside, below), handed on from one to the next.
+    let ul = height[up + width - 1]!;
+    let ol = height[o + width - 1]!;
+    let dl = height[down + width - 1]!;
+    let uc = height[up]!;
+    let oc = height[o]!;
+    let dc = height[down]!;
     for (let x = 0; x < width; x++) {
-      const l = x === 0 ? width - 1 : x - 1;
       const r = x === width - 1 ? 0 : x + 1;
+      const ur = height[up + r]!;
+      const or = height[o + r]!;
+      const dr = height[down + r]!;
       // Sobel, normalised to a height difference per texel.
-      const gx = (height[up + r]! + 2 * height[o + r]! + height[down + r]! - height[up + l]! - 2 * height[o + l]! - height[down + l]!) / 8;
-      const gy = (height[down + l]! + 2 * height[down + x]! + height[down + r]! - height[up + l]! - 2 * height[up + x]! - height[up + r]!) / 8;
+      const gx = (ur + 2 * or + dr - ul - 2 * ol - dl) / 8;
+      const gy = (dl + 2 * dc + dr - ul - 2 * uc - ur) / 8;
       // The slope along u is -gx; along v (up the image, as v = 1 is its top row) it is +gy.
       let sx = -gx;
       let sy = gy;
@@ -321,21 +338,26 @@ function mapsFromHeight(
       sy *= maxSlope;
       const inv = 1 / Math.sqrt(sx * sx + sy * sy + 1);
       const i = (o + x) * 4;
-      normal.data[i] = toByte(sx * inv * 0.5 + 0.5);
-      normal.data[i + 1] = toByte(sy * inv * 0.5 + 0.5);
-      normal.data[i + 2] = toByte(inv * 0.5 + 0.5);
-      normal.data[i + 3] = 255;
+      normals[i] = toByte(sx * inv * 0.5 + 0.5);
+      normals[i + 1] = toByte(sy * inv * 0.5 + 0.5);
+      normals[i + 2] = toByte(inv * 0.5 + 0.5);
+      normals[i + 3] = 255;
       // A crevice: below its eight neighbours' mean (fully occluded 1 / relief.cavity texels down).
-      const around =
-        (height[up + l]! + height[up + x]! + height[up + r]! + height[o + l]! + height[o + r]! + height[down + l]! + height[down + x]! + height[down + r]!) / 8;
-      const cavity = Math.min(Math.max((around - height[o + x]! - CAVITY_FLOOR) * relief.cavity, 0), 1);
-      occlusions[o + x] = 1 - (1 - o0) * cavity;
+      const around = (ul + uc + ur + ol + or + dl + dc + dr) / 8;
+      const cavity = Math.min(Math.max((around - oc - CAVITY_FLOOR) * depth, 0), 1);
+      occlusions[o + x] = 1 - open * cavity;
       // Rougher in crevices, and varied by noise either way, about the row's roughness.
       const vary = (variation[o + x]! - 0.5) * 2;
-      const rough = Math.min(Math.max(centre + (r1 - r0) * 0.5 * (0.7 * vary + 0.6 * cavity), r0), r1);
-      orm.data[i + 1] = toByte(rough);
-      orm.data[i + 2] = metal;
-      orm.data[i + 3] = 255;
+      const rough = Math.min(Math.max(centre + spread * (0.7 * vary + 0.6 * cavity), r0), r1);
+      orms[i + 1] = toByte(rough);
+      orms[i + 2] = metal;
+      orms[i + 3] = 255;
+      ul = uc;
+      ol = oc;
+      dl = dc;
+      uc = ur;
+      oc = or;
+      dc = dr;
     }
   }
   // Each region's occlusion over its mean, so the relief only moves light about (stored over
@@ -344,7 +366,7 @@ function mapsFromHeight(
     let sum = 0;
     for (let i = r0 * width; i < r1 * width; i++) sum += occlusions[i]!;
     const k = ((r1 - r0) * width) / sum / ORM_OCCLUSION_SCALE;
-    for (let i = r0 * width; i < r1 * width; i++) orm.data[i * 4] = toByte(occlusions[i]! * k);
+    for (let i = r0 * width; i < r1 * width; i++) orms[i * 4] = toByte(occlusions[i]! * k);
   }
   return { normal, orm };
 }
@@ -642,8 +664,9 @@ const TILE_SALT: Readonly<Record<MapTile, number>> = {
   kawara: 307,
   station: 309,
 };
-/** The gust noise's salt. */
+/** The gust noise's salt, and the first of the leaf clusters'. */
 const GUST_SALT = 308;
+const LEAF_SALT = 310;
 
 /** Bake every tile's maps from the painted images. Pure: the same images and seed bake the same bytes. */
 export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
@@ -664,7 +687,12 @@ export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
     LayerTile,
     TileMaps
   >;
-  return { layers, kawara: bakeKawara(images.kawara, seed + TILE_SALT.kawara), gust: bakeGust(seed + GUST_SALT) };
+  return {
+    layers,
+    kawara: bakeKawara(images.kawara, seed + TILE_SALT.kawara),
+    gust: bakeGust(seed + GUST_SALT),
+    leaves: LEAF_LAYERS.map((layer, i) => bakeLeaves(layer, MAP_TILE_SIZE, seed + LEAF_SALT + i)),
+  };
 }
 
 // The GPU side: array textures, a tile's normal map in one layer and its ORM map in the next,
@@ -682,9 +710,11 @@ export interface SurfaceMaps {
 
 /** The square tiles' texture's layer holding the wind's gust noise (after every tile's two). */
 export const GUST_LAYER = 2 * MAP_LAYERS.length;
+/** Its first layer of leaf clusters (LEAF_LAYERS, in order): the last ones. */
+export const LEAF_LAYER = GUST_LAYER + 1;
 
 export interface MapTextures {
-  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer, then the gust noise ({@link GUST_LAYER}). */
+  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer, the gust noise ({@link GUST_LAYER}) and the leaf clusters ({@link LEAF_LAYER}). */
   readonly layers: DataArrayTexture;
   /** The kawara atlas: its normal, then its ORM layer. */
   readonly kawara: DataArrayTexture;
@@ -714,7 +744,7 @@ function arrayTexture(width: number, height: number, depth: number, wrapV: boole
  */
 export function createMapTextures(images: BakedImages): MapTextures {
   return {
-    layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, GUST_LAYER + 1, true),
+    layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, LEAF_LAYER + LEAF_LAYERS.length, true),
     // The atlas repeats across, and is clamped down so no band wraps into another.
     kawara: arrayTexture(images.kawara.width * UPSCALE, images.kawara.height * UPSCALE, 2, false),
   };
@@ -744,7 +774,7 @@ function fillLayers(texture: DataArrayTexture, rasters: readonly Raster[]): void
 export function fillMapTextures(textures: MapTextures, maps: BakedMaps): void {
   fillLayers(
     textures.layers,
-    [...MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]), maps.gust],
+    [...MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]), maps.gust, ...maps.leaves],
   );
   fillLayers(textures.kawara, [maps.kawara.normal, maps.kawara.orm]);
 }

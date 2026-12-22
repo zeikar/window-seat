@@ -21,6 +21,7 @@ import { ALBEDO, GOLDEN_HOUR, VILLAGE, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { createOutlineMaterial, createSurfaceMaterial, shadeSurface } from '../surface';
 import { applyPalette, createLook, sunDirection, type Look } from '../toon';
+import { setTreeQuality } from '../forests';
 import { setGrassQuality } from '../vegetation/grass';
 import { createWatersideMaterial } from '../watersideMaterial';
 import { World } from '../World';
@@ -399,8 +400,9 @@ describe('the shared chunk', () => {
   it('reaches everything a world draws outside the carriage, new kinds of layer too', () => {
     const look = createLook(GOLDEN_HOUR);
     const world = new World(look, getBakedTextures(), { seed: 7 });
-    // Medium and up draw the grass as well.
+    // Medium and up draw the grass, and the trees as cards of leaves, as well.
     setGrassQuality(look, 'high');
+    setTreeQuality(look, 'high');
     // Lit by lamps inside the tunnel, a few metres from the eye.
     const inside = new Set(['tunnel-wall', 'tunnel-lamp', 'tunnel-lamp-glow']);
     const seen = new Set<string>();
@@ -413,7 +415,7 @@ describe('the shared chunk', () => {
         expect(material.uniforms.uAerialSky, `${object.name}: ${material.name}`).toBe(look.uniforms.uAerialSky);
       }
     });
-    expect([...seen]).toEqual(expect.arrayContaining(['surface', 'surface-outline', 'ground', 'waterside', 'ridge', 'tunnel-hill', 'grass']));
+    expect([...seen]).toEqual(expect.arrayContaining(['surface', 'surface-outline', 'ground', 'waterside', 'ridge', 'tunnel-hill', 'grass', 'leaves']));
     world.dispose();
   });
 

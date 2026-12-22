@@ -36,14 +36,24 @@ export function fbm(width: number, height: number, cellsX: number, cellsY: numbe
       const row0 = mod(j, cy) * cx;
       const row1 = mod(j + 1, cy) * cx;
       const o = y * width;
+      // The cell's corners, read once as a row enters it.
+      let cell = -1;
+      let a = 0;
+      let ab = 0;
+      let c = 0;
+      let cd = 0;
       for (let x = 0; x < width; x++) {
+        const i = x0[x]!;
+        if (i !== cell) {
+          cell = i;
+          a = lattice[row0 + i]!;
+          ab = lattice[row0 + x1[x]!]! - a;
+          c = lattice[row1 + i]!;
+          cd = lattice[row1 + x1[x]!]! - c;
+        }
         const sx = wx[x]!;
-        const a = lattice[row0 + x0[x]!]!;
-        const b = lattice[row0 + x1[x]!]!;
-        const c = lattice[row1 + x0[x]!]!;
-        const d = lattice[row1 + x1[x]!]!;
-        const top = a + (b - a) * sx;
-        out[o + x]! += (top + (c + (d - c) * sx - top) * sy) * amplitude;
+        const top = a + ab * sx;
+        out[o + x]! += (top + (c + cd * sx - top) * sy) * amplitude;
       }
     }
     total += amplitude;
