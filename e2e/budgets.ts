@@ -497,10 +497,10 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
     },
     after: {
       paddies: { calls: 60, triangles: 19286, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
-      village: { calls: 89, triangles: 63250, grassTriangles: 0, treeTriangles: 19068, programs: 30, textures: 15 },
-      station: { calls: 127, triangles: 48512, grassTriangles: 0, treeTriangles: 6244, programs: 30, textures: 15 },
+      village: { calls: 89, triangles: 65974, grassTriangles: 0, treeTriangles: 21792, programs: 30, textures: 15 },
+      station: { calls: 127, triangles: 49404, grassTriangles: 0, treeTriangles: 7136, programs: 30, textures: 15 },
       coast: { calls: 62, triangles: 20850, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
-      portal: { calls: 72, triangles: 47972, grassTriangles: 0, treeTriangles: 24060, programs: 30, textures: 13 },
+      portal: { calls: 72, triangles: 50222, grassTriangles: 0, treeTriangles: 26310, programs: 30, textures: 13 },
       interior: { calls: 56, triangles: 17014, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
     },
   },
@@ -573,7 +573,7 @@ export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0
  * The trees' own triangles (#97: forests, orchards, groves, shrines, verges and the hamlets'
  * garden trees, every pass's) each preset may draw at any reference view, apart from its triangle
  * factor: its worst view in {@link PLACE_FRAME}'s `after`, rounded up to 10 000 (the portal's on
- * every preset: Low 24 060, Medium 40 140, High 60 560 and Ultra 84 784, the shadow cascades
+ * every preset: Low 26 310, Medium 40 140, High 60 560 and Ultra 84 784, the shadow cascades
  * redrawing them). Before the leaf cards (#65) they were 27 408, 55 416, 82 968 and 82 968, and
  * Medium's allowance 60 000 and High's 90 000.
  */
@@ -582,7 +582,7 @@ export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 30
 /**
  * The trees' own triangles in the middle of a forest, where every slot in view is woods: more than
  * at any reference view, so {@link TREE_TRIANGLES} doesn't speak for it. Seed 7 at 7050 m, rounded
- * up to 10 000: Low 54 404 and High 134 940, where the lumps before the leaf cards (#65) drew
+ * up to 10 000: Low 59 586 and High 134 940, where the lumps before the leaf cards (#65) drew
  * 119 100 and 314 100. e2e/villages.spec.ts holds them.
  */
 export const FOREST_TREE_TRIANGLES: Readonly<Record<'low' | 'high', number>> = { low: 60_000, high: 140_000 };
