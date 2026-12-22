@@ -2,6 +2,7 @@ import {
   AgXToneMapping,
   Color,
   DataTexture,
+  type Texture,
   DepthTexture,
   HalfFloatType,
   LinearToneMapping,
@@ -39,6 +40,10 @@ function stubRenderer() {
     compiled: [] as { object: unknown; target: WebGLRenderTarget | null; toneMapping: ToneMapping }[],
     compile(object: unknown) {
       renderer.compiled.push({ object, target, toneMapping: renderer.toneMapping });
+    },
+    uploaded: [] as Texture[],
+    initTexture(texture: Texture) {
+      renderer.uploaded.push(texture);
     },
     getRenderTarget: () => target,
     setRenderTarget: (t: WebGLRenderTarget | null) => {
@@ -264,6 +269,8 @@ describe('PostChain ambient occlusion (#57)', () => {
       ['', null],
     ]);
     expect(renderer.compiled[3]?.object).toBe(chain.finalPass.mesh);
+    // And the passes' own textures are uploaded there: the AO's two noises and the final pass's dither.
+    expect(renderer.uploaded).toEqual([ao.gtao.gtaoNoiseTexture, ao.gtao.pdNoiseTexture, chain.finalPass.material.uniforms.uDither!.value]);
   });
 
   it('resizes the AO targets with the frame, at the preset’s share', () => {

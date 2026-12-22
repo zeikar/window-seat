@@ -42,7 +42,7 @@ import {
   tunnelSection,
   type TunnelPortal,
 } from '../world/tunnel';
-import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
+import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './surface';
 import { skyColorUniforms } from './worldMaterials';
@@ -577,17 +577,23 @@ function hillGeometry(): BufferGeometry {
   return g;
 }
 
+/** Room for `count` hills. */
+function hillMesh(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, count: number): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, count);
+  // Shaped in the vertex shader, so the sun's shadow pass draws it with the same shader.
+  mesh.customDepthMaterial = depthMaterial;
+  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  return mesh;
+}
+
 /** One middle slot's tunnel hills. */
 class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   readonly object: InstancedMesh;
   private readonly primer: Primer | null;
 
   constructor(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, primer: Primer) {
-    this.object = new InstancedMesh(geometry, material, MAX_TUNNEL_HILLS);
+    this.object = hillMesh(geometry, material, depthMaterial, MAX_TUNNEL_HILLS);
     this.object.name = 'tunnel-hills';
-    // Shaped in the vertex shader, so the sun's shadow pass draws it with the same shader.
-    this.object.customDepthMaterial = depthMaterial;
-    this.object.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_TUNNEL_HILLS * 3), 3);
     // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
     this.object.frustumCulled = false;
     showInstances(this.object, 0, false);
@@ -634,8 +640,10 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
       fragmentShader: HILL_DEPTH_FRAGMENT,
     });
     const primer = new Primer();
+    const caster = emptyCaster(hillMesh(geometry, material, depthMaterial, 1));
     return {
       create: () => new TunnelHillLayer(geometry, material, depthMaterial, primer),
+      casters: [caster],
       update: () => primer.update(),
       dispose() {
         geometry.dispose();

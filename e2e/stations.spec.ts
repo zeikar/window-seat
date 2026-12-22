@@ -10,7 +10,6 @@ import {
   STATION_BOARD_HEIGHT_M,
   STATION_BOARD_LATERAL_M,
   STATION_BOARD_OFFSET_M,
-  STATION_BOARD_TEXTURES,
   STATION_BOARD_WIDTH_M,
   STATION_EXIT_OFFSET_M,
   STATION_ROOF_THICKNESS_M,
@@ -19,7 +18,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
@@ -233,22 +232,23 @@ test('the tactile paving is yellow along the platform edge, and on the path to t
 test('riding past several stations leaves renderer resources at a steady level', async ({ page }) => {
   const errors = collectErrors(page);
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
-  await page.setViewportSize(SMALL_VIEWPORT);
-  await page.goto(`./?seed=${SEED}&freeze=0`);
-  await ready(page);
+  await page.setViewportSize(COUNTS_VIEWPORT);
   const stops: number[] = [];
   for (let after = 0; stops.length < 7; ) {
     after = nextStop(SEED, after).stop;
     stops.push(after);
   }
+  // From the first station, where a ride starts.
+  await keepFirstFrameResources(page);
+  await page.goto(`./?seed=${SEED}&freeze=${stops[0]}`);
+  await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
   // A frame every 100 m (fastForward waits for the GPU to finish them before it returns).
   const forwardTo = (d: number) =>
     page.evaluate((to) => window.__windowSeat!.fastForward(to - window.__windowSeat!.distance, 100), d);
 
-  const start = await memory();
-  // Through the first three stations, so the pools are warm: every slot has held a chunk, and
-  // the board texture and the trim atlas have been drawn (uploaded the first time).
+  const start = await firstFrameResources(page);
+  // Through the first three stations, so the pools are warm: every slot has held a chunk.
   await forwardTo(stops[2]! + 300);
   const warmed = await memory();
   await forwardTo(stops[4]! + 300);
@@ -258,11 +258,10 @@ test('riding past several stations leaves renderer resources at a steady level',
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   expect(stats.builds.near).toBeGreaterThan(stops[6]! / 200);
 
-  // Steady once warm. The station layer adds exactly its board textures and its trim atlas, and
-  // no shader program of its own.
+  // Steady once warm, and every texture and program made by the first frame (#42).
   expect(later).toEqual(warmed);
   expect(latest).toEqual(warmed);
-  expect(warmed.textures).toBe(start.textures + STATION_BOARD_TEXTURES + 1);
+  expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
   expect(errors).toEqual([]);
 });

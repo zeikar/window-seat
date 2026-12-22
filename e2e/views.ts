@@ -57,6 +57,33 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction((n) => window.__windowSeat!.frames >= n, frames + count, RENDER_WAIT);
 }
 
+/** The renderer's live resources (the debug handle's `memory`). */
+export type Resources = NonNullable<typeof window.__windowSeat>['memory'];
+
+/**
+ * Keep the renderer's resources as the ride's very first frame leaves them, for
+ * {@link firstFrameResources}. Call before the page is opened.
+ */
+export async function keepFirstFrameResources(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request((time) => {
+        callback(time);
+        const h = window.__windowSeat;
+        if (h && h.frames > 0) (window as { __firstFrame?: unknown }).__firstFrame ??= { ...h.memory, frames: h.frames };
+      });
+  });
+}
+
+/** What the first frame left, once it is drawn: every program and texture of the ride (#42), and the geometries in view. */
+export async function firstFrameResources(page: Page): Promise<Resources> {
+  const kept = await page.waitForFunction(() => (window as { __firstFrame?: Resources & { frames: number } }).__firstFrame, null, RENDER_WAIT);
+  const { frames, ...resources } = (await kept.jsonValue())!;
+  expect(frames).toBe(1);
+  return resources;
+}
+
 /**
  * Open a reference view, frozen, at a preset (`?quality=`; without one, the e2e build's default,
  * Low), and wait until it has settled: a few frames drawn, and the station-name face loaded and

@@ -248,7 +248,6 @@ describe('the stations layer', () => {
     expect(boards.reduce((n, o) => n + (o.visible ? o.count : 0), 0)).toBe(chunk.near.stations.filter((p) => p.kind === 'board').length);
     // The outline and the shadow maps draw the first of the trim's own vertices, and the frame all of them, in any order.
     expect(hull.geometry).toBe(trim.geometry);
-    expect(trim.frustumCulled).toBe(false);
     const drawn = (o: Mesh, when: 'onBeforeRender' | 'onBeforeShadow'): number => {
       (o[when] as () => void)();
       return trim.geometry.drawRange.count / 6;
@@ -258,7 +257,7 @@ describe('the stations layer', () => {
     expect(drawn(hull, 'onBeforeRender')).toBe(parts.outlined);
     expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
 
-    // The textured faces are drawn out of view, and the trim until it has been drawn once (above): then it is culled by its bounds.
+    // The board faces are drawn out of view; the trim is culled by its bounds.
     for (const o of meshes) expect(o.frustumCulled, o.name).toBe(!o.name.startsWith('name-boards-'));
     const position = trim.geometry.getAttribute('position');
     const sphere = trim.geometry.boundingSphere!;

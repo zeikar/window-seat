@@ -328,6 +328,7 @@ function mockRenderer() {
 
 function ditherTexture(): DataTexture {
   const texture = new DataTexture(new Uint8Array(64 * 64 * 4), 64, 64);
+  texture.name = 'dither';
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.magFilter = texture.minFilter = NearestFilter;
   return texture;
@@ -573,18 +574,19 @@ describe('Engine quality presets', () => {
     viewport(1);
     const { engine, log } = qualityEngine('low');
     engine.setQuality('medium');
-    // The scene, the AO pass's GTAO and denoise programs and bloom's two for their targets, the
-    // final pass for the canvas.
-    const ao = ['compile scene for target', 'compile gtao for target', 'compile gtao-denoise for target'];
+    // The scene, the AO pass's GTAO and denoise programs (and its noises) and bloom's two for their
+    // targets, the final pass (and its dither) for the canvas.
+    const ao = ['compile scene for target', 'compile gtao for target', 'compile gtao-denoise for target', 'upload gtao-noise', 'upload gtao-denoise-noise'];
     const bloom = ['compile bloom-down for target', 'compile bloom-up for target'];
-    expect(log).toEqual(['path hdr', ...ao, ...bloom, 'compile final for canvas']);
+    const final = ['compile final for canvas', 'upload dither'];
+    expect(log).toEqual(['path hdr', ...ao, ...bloom, ...final]);
     log.length = 0;
     // Medium to High: the same path, so no announcement; a new target for the new samples, and
     // the shafts' two programs.
     const chain = engine.post;
     engine.setQuality('high');
     expect(engine.post).not.toBe(chain);
-    expect(log).toEqual([...ao, 'compile shafts-mask for target', 'compile shafts-blur for target', ...bloom, 'compile final for canvas']);
+    expect(log).toEqual([...ao, 'compile shafts-mask for target', 'compile shafts-blur for target', ...bloom, ...final]);
     log.length = 0;
     // High to Ultra: the same samples, so the chain is kept and resized in place.
     const kept = engine.post;
@@ -613,9 +615,12 @@ describe('Engine quality presets', () => {
       'compile scene for target',
       'compile gtao for target',
       'compile gtao-denoise for target',
+      'upload gtao-noise',
+      'upload gtao-denoise-noise',
       'compile bloom-down for target',
       'compile bloom-up for target',
       'compile final for canvas',
+      'upload dither',
       'upload maps',
     ]);
     log.length = 0;

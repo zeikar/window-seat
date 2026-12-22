@@ -5,6 +5,7 @@ import {
   CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  FIRST_FRAME_TEXTURES,
   GRASS_CALLS_PER_SLOT,
   GRASS_SLOTS_IN_VIEW,
   GRASS_TRIANGLES,
@@ -182,15 +183,15 @@ describe('render budgets', () => {
 
   it('hold programs and textures to PLAN §6’s limits', () => {
     expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2, 2.08, 2.08]);
-    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.84, 3.25, 3.34]);
+    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 3, 3.42, 3.5]);
     // High and Ultra hold the maps, the cloud layers, the post (bloom and the shafts), the sky
-    // light, the grass (#64) and the leaf cards (#65), less the near band's (#67): 52 programs at every view; 39 textures at the interior on High, 40 on Ultra.
+    // light, the grass (#64) and the leaf cards (#65), less the near band's (#67): 52 programs at every view; 41 textures at the interior on High, 42 on Ultra, with every texture there from the first frame (#42).
     for (const view of NAMES) {
       expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(52);
       expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(52);
     }
-    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(39);
-    expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(40);
+    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(41);
+    expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(42);
   });
 
   it('record the sky light’s targets: its GPU set on every preset with a PMREM, none on Low', () => {
@@ -205,7 +206,7 @@ describe('render budgets', () => {
     const programs = (view: ReferenceViewName): number =>
       MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + LEAF_PROGRAMS + NEAR_BAND_PROGRAMS;
     const textures = (view: ReferenceViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures;
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + FIRST_FRAME_TEXTURES[view];
     for (const view of NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
       expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
