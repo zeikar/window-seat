@@ -327,6 +327,8 @@ export class HouseWriter {
       const u = run / KAWARA_EAVE_M;
       this.face(FACE, [o, q, down(q, -thick, 0), down(o, -thick, 0)], [[0, EAVES.v1], [u, EAVES.v1], [u, EAVES.v0], [0, EAVES.v0]], out);
     } else this.plain(FACE, [o, q, down(q, -thick, 0), down(o, -thick, 0)], CAPS[finish], out);
+    // The underside shows only from near, or from the middle distance on the sides towards the line.
+    if (this.far || (!this.near && !this.seen(out))) return;
     const r = run / RAFTERS_REPEAT_M;
     const rise = eaves * pitch - thick;
     this.face(SOLID, [down(o, -thick, 0), down(q, -thick, 0), down(q, rise, eaves), down(o, rise, eaves)], [[0, RAFTERS.v0], [r, RAFTERS.v0], [r, RAFTERS.v1], [0, RAFTERS.v1]], [0, -1, 0]);
@@ -340,8 +342,10 @@ export class HouseWriter {
     const c = (p: P3, s: number, y: number): P3 => [p[0] + sx * s, p[1] + y, p[2] + sz * s];
     const level = Math.abs(a[1] - b[1]) < 1e-6;
     const low = -0.12;
-    for (const s of [-1, 1]) this.plain(SOLID, [c(a, s, low), c(b, s, low), c(b, s * 0.45, height), c(a, s * 0.45, height)], paint, [sx * s, 0.4 * width, sz * s]);
-    this.plain(SOLID, [c(a, -0.45, height), c(b, -0.45, height), c(b, 0.45, height), c(a, 0.45, height)], paint, [0, 1, 0]);
+    // A far one is too thin for an outline or a shadow of its own.
+    const part = this.far ? FACE : SOLID;
+    for (const s of [-1, 1]) this.plain(part, [c(a, s, low), c(b, s, low), c(b, s * 0.45, height), c(a, s * 0.45, height)], paint, [sx * s, 0.4 * width, sz * s]);
+    this.plain(part, [c(a, -0.45, height), c(b, -0.45, height), c(b, 0.45, height), c(a, 0.45, height)], paint, [0, 1, 0]);
     if (!level) return;
     const d: P3 = [(b[0] - a[0]) / run, 0, (b[2] - a[2]) / run];
     this.plain(FACE, [c(a, -1, low), c(a, 1, low), c(a, 0.45, height), c(a, -0.45, height)], paint, [-d[0], 0, -d[2]]);
