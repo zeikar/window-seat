@@ -40,8 +40,8 @@ import { bakeLeaves, LEAF_LAYERS } from './vegetation/leafBake';
 //   ORM_OCCLUSION_SCALE;
 // - roughness from the surface's row, a little rougher in the crevices and varied by noise,
 //   inside surfaceOrmRange; metalness the row's.
-// The maps are twice the painted tiles' (and atlas's) resolution (PLAN §6: the baked maps are
-// finer than the Phase 1 textures), and wrap as their tiles do, so they tile without a seam.
+// The maps are twice the painted tiles' resolution (PLAN §6: the baked maps are finer than the
+// Phase 1 textures; the kawara atlas is painted at its maps' own), and wrap as their tiles do, so they tile without a seam.
 // They are baked when a preset first draws them (bake.ts, bakeSurfaceMaps), not on Low.
 
 /** The square tiles (and the station's trim atlas, as square), one layer each of the shared array textures, in this order. */
@@ -86,13 +86,25 @@ const TILE_RELIEF: Readonly<Record<Exclude<LayerTile, 'station'>, Relief>> = {
 /** The kawara atlas's bands: the surface each is (its ORM and normal strength) and its relief. */
 const KAWARA_BAND_SURFACE: Readonly<Record<KawaraBand, SurfaceKey>> = {
   roof: 'kawara',
+  roofSilver: 'kawara',
+  roofBrown: 'kawara',
+  roofTin: 'corrugated',
+  wallTin: 'corrugated',
+  wallMortar: 'plaster',
+  wallPlaster: 'plaster',
+  wallOchre: 'plaster',
+  wallBoards: 'wood',
+  wallYakisugi: 'wood',
+  glazing: 'windowPane',
+  windows: 'windowPane',
+  rafters: 'wood',
+  eaves: 'kawara',
   ridge: 'kawara',
   soffit: 'wood',
-  wallLower: 'plaster',
-  wallUpper: 'plaster',
   plaster: 'plaster',
   footing: 'concrete',
   vermilion: 'wood',
+  paint: 'paintedMetal',
   bark: 'foliage',
   cedar: 'foliage',
   broadleaf: 'foliage',
@@ -100,7 +112,7 @@ const KAWARA_BAND_SURFACE: Readonly<Record<KawaraBand, SurfaceKey>> = {
   vendingDeep: 'plastic',
   vendingPale: 'plastic',
 };
-const KAWARA_RELIEF: Relief = { paint: 7, noise: 1, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 5 };
+const KAWARA_RELIEF: Relief = { paint: 3.5, noise: 1, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 5 };
 
 /** Normal and ORM maps of one tile, RGBA rows top first, like bake.ts's rasters. */
 export interface TileMaps {
@@ -384,23 +396,18 @@ function bakeLayer(tile: Exclude<LayerTile, 'station'>, painted: Raster | null, 
   return mapsFromHeight(height, size, wrappedRows(size), [[0, size]], relief, () => surface, () => 1, noise);
 }
 
-/** The kawara atlas's maps, at twice its resolution, each band's relief kept inside the band. */
+/** The kawara atlas's maps, texel for texel, each band's relief kept inside the band. */
 function bakeKawara(painted: Raster, seed: number): TileMaps {
-  const rng = createRandom(seed);
-  const width = painted.width * UPSCALE;
-  const height = painted.height * UPSCALE;
-  const painterBands = Object.values(KAWARA_BANDS);
-  const bands = painterBands.map(([r0, r1]): Range => [r0 * UPSCALE, r1 * UPSCALE]);
-  const rows = bandRows(height, bands);
+  const { width, height } = painted;
+  const bands = Object.values(KAWARA_BANDS);
   const relief = KAWARA_RELIEF;
   const field = new Float32Array(width * height);
-  luminanceHeight(painted, painterBands, UPSCALE, relief.paint, field, false);
+  luminanceHeight(painted, bands, 1, relief.paint, field, false);
   // Square noise cells, `cells` across the atlas.
-  const noise = fbm(width, height, relief.cells, (relief.cells * height) / width, relief.octaves, rng);
+  const noise = fbm(width, height, relief.cells, (relief.cells * height) / width, relief.octaves, createRandom(seed));
   for (let i = 0; i < field.length; i++) field[i]! += noise[i]! * relief.noise;
   // Each band bends at its own surface's strength (the atlas's materials apply none of theirs).
-  const rowSurface = (y: number): SurfaceKey => kawaraRowSurface(Math.floor(y / UPSCALE));
-  return mapsFromHeight(field, width, rows, bands, relief, rowSurface, (y) => SURFACES[rowSurface(y)].normalStrength, noise);
+  return mapsFromHeight(field, width, bandRows(height, bands), bands, relief, kawaraRowSurface, (y) => SURFACES[kawaraRowSurface(y)].normalStrength, noise);
 }
 
 /** The trim atlas's relief: the height (texels) its painted alpha spans, and how fast its hollows darken. */
@@ -621,7 +628,7 @@ export function createMapTextures(images: BakedImages): MapTextures {
   return {
     layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, LEAF_LAYER + LEAF_LAYERS.length, true),
     // The atlas repeats across, and is clamped down so no band wraps into another.
-    kawara: arrayTexture(images.kawara.width * UPSCALE, images.kawara.height * UPSCALE, 2, false),
+    kawara: arrayTexture(images.kawara.width, images.kawara.height, 2, false),
   };
 }
 

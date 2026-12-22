@@ -17,7 +17,6 @@ import {
   generateVillage,
   houseFootprints,
   HOUSE_TYPES,
-  MAX_HOUSES_PER_TYPE,
   MAX_VILLAGE_VENDING_PER_KIND,
   vendingExtent,
   vendingFootprints,
@@ -30,6 +29,8 @@ const SEEDS = [1, 7, 2024, 31337, 0xdeadbeef];
 /** A box in world distances: what an object of a chunk occupies, with what it is. */
 interface Box {
   what: string;
+  /** Which house of its chunk it is part of, if it is. */
+  house: string;
   x0: number;
   x1: number;
   lateral0: number;
@@ -42,7 +43,10 @@ function boxes(chunk: ChunkDescription): Box[] {
   houseFootprints(chunk, out);
   vendingFootprints(chunk, out);
   treeFootprints(chunk, out);
-  return out.map((f) => ({ what: f.kind, x0: chunk.start + f.x0, x1: chunk.start + f.x1, lateral0: f.lateral0, lateral1: f.lateral1 }));
+  // A house's own come after it: its porch, then its washing.
+  let house = 0;
+  const owner = (kind: string): string => (kind.startsWith('house-') ? `${chunk.index}:${++house}` : kind === 'porch' || kind === 'washing' ? `${chunk.index}:${house}` : '');
+  return out.map((f) => ({ what: f.kind, house: owner(f.kind), x0: chunk.start + f.x0, x1: chunk.start + f.x1, lateral0: f.lateral0, lateral1: f.lateral1 }));
 }
 
 /** Chunk indices covering a world interval. */
@@ -158,7 +162,7 @@ describe('villages', () => {
     expect(Math.abs(edge.before - edge.after)).toBeLessThan(0.2 * (edge.before + edge.after));
   });
 
-  it('never overlap: no house, vending machine or tree reaches into another house or machine', () => {
+  it('never overlap: no house, porch, washing, vending machine or tree reaches into another house, porch, washing or machine', () => {
     const problems: string[] = [];
     for (const seed of SEEDS) {
       for (const village of stretchesOf(seed, 'village', 4)) {
@@ -173,7 +177,9 @@ describe('villages', () => {
           for (let i = first; i < solid.length; i++) {
             const other = solid[i] as Box;
             if (other.x0 >= a.x1) break;
-            if (a !== other && overlaps(a, other)) problems.push(`${a.what} at ${a.x0} and ${other.what} at ${other.x0}, seed ${seed}`);
+            // A porch joins its own house's front, under its eaves.
+            const joined = a.house !== '' && a.house === other.house && (a.what === 'porch' || other.what === 'porch') && a.what !== 'washing' && other.what !== 'washing';
+            if (a !== other && !joined && overlaps(a, other)) problems.push(`${a.what} at ${a.x0} and ${other.what} at ${other.x0}, seed ${seed}`);
           }
         }
       }
@@ -246,12 +252,11 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(20_000);
   });
 
-  describe('stay well within the pools, per house type, vending scheme and tree kind', () => {
+  describe('stay well within the pools, per vending scheme and tree kind (the houses’: render/houseMesh.test.ts)', () => {
     // The pools are sized from measured maxima, not hard bounds (world/villages.ts,
     // world/forests.ts): a sample of chunks must stay within 80% of each, so a change to the
     // shares or the odds that would come near a pool fails here first.
     const pools: Record<string, number> = {};
-    for (const t of HOUSE_TYPES) pools[`house-${t}`] = MAX_HOUSES_PER_TYPE;
     for (const v of VILLAGE_VENDING_KINDS) pools[`vending-${v}`] = MAX_VILLAGE_VENDING_PER_KIND;
     for (const t of TREE_KINDS) pools[`tree-${t}`] = MAX_TREES_PER_KIND;
 
@@ -265,8 +270,7 @@ describe('villages', () => {
       };
       for (let seed = half - 1; seed < 40; seed += 2) {
         for (let k = -20; k < 280; k++) {
-          const { houses, vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
-          count('house-', houses.map((h) => h.type));
+          const { vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
           count('vending-', vendingMachines.map((m) => m.kind));
           count('tree-', trees.map((t) => t.kind));
         }

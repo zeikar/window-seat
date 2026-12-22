@@ -48,7 +48,7 @@ export function viewHalfWidth(lateral: number): number {
 
 /**
  * The near and middle bands' meshes that do not cast the sun's shadow (#55), by name: the ground,
- * the water and the grass (they only receive), the wires (too thin to show at any cascade's
+ * the water and the grass (they only receive), the wires and the houses' small fittings (too thin to show at any cascade's
  * texels), and the tunnel's lining and lamps (inside the hill, whose shadow covers them). Outlines never cast.
  * Everything else there casts: poles, the fence, houses, vending machines, trees, stations,
  * crossings, bridges, the sea wall, tunnel portals and hills. The far band neither casts nor
@@ -66,6 +66,7 @@ export const SHADOW_NON_CASTERS: readonly RegExp[] = [
   /^shore$/,
   /^tunnel-(walls|lamps|lamp-glows)$/,
   /^grass$/,
+  /^houses-fittings$/,
 ];
 
 /** Whether a near- or middle-band mesh casts the sun's shadow (see {@link SHADOW_NON_CASTERS}). */

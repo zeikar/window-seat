@@ -1784,9 +1784,9 @@ export const HOUSE_TYPE_ODDS: Readonly<Record<'hipped' | 'gabled' | 'storehouse'
 /**
  * House shapes at scale 1 (m): walls `width` along the house's own x by `depth` along its z,
  * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run), its
- * `overhang` past the walls. `hipped` is a one-storey farmhouse under a hipped kawara roof,
- * `gabled` a two-storey house under a gabled roof with a pent roof at the first floor, and
- * `storehouse` a white plastered kura under a steep gabled roof.
+ * `overhang` past the walls. `hipped` is a one-storey farmhouse, `gabled` a house of two storeys
+ * and `storehouse` a storehouse or a farm shed: the box each keeps to, in which its forms
+ * (HOUSE_RIDGE_M, world/houseLooks.ts) differ.
  */
 export const HOUSE_SHAPES: Readonly<
   Record<
@@ -1798,6 +1798,43 @@ export const HOUSE_SHAPES: Readonly<
   gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
   storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
 };
+
+/**
+ * The top of each form's ridge at scale 1 (m; world/houseLooks.ts, HOUSE_FORMS): the forms of one
+ * type fill the same plot of ground and differ in what stands on it (render/houseMesh.ts).
+ */
+export const HOUSE_RIDGE_M = {
+  yosemune: 5.3,
+  irimoya: 5.55,
+  minka: 7.1,
+  wing: 4.75,
+  full: 7.7,
+  stepped: 7.1,
+  modern: 7.4,
+  front: 7.95,
+  kura: 6.35,
+  board: 6.35,
+  shed: 5.05,
+} as const;
+/** The television aerial on a ridge (m above it). */
+export const HOUSE_AERIAL_M = 1.5;
+/** An entrance's small roof (m), out in front of the house's front wall past its eaves: the share of houses with one, its width and its reach. */
+export const HOUSE_PORCH = { share: 0.6, widthM: 2.5, reachM: 1.45 } as const;
+/**
+ * Washing out to dry on poles in the yard: the share of houses with any, how far off the eaves it
+ * hangs, its poles' length and the room it takes across them (m). It and a porch keep this far off
+ * everything else on the lot, and `edgeM` inside the lot's edge, where its wall or hedge is.
+ */
+export const LAUNDRY = { share: 0.6, gapM: 0.75, widthM: 3, depthM: 0.8 } as const;
+export const HOUSE_SPOT = { gapM: 0.25, edgeM: 0.75 } as const;
+/** Houses with a light on indoors at the golden hour: their share, and the most windows lit in one. */
+export const HOUSE_LIT = { share: 0.3, most: 2 } as const;
+/**
+ * How much of a house is built (render/houseMesh.ts), by its distance from the track (m): with all
+ * its fittings before `nearM`, the ones that show before `midM`, and beyond that only its roof, walls
+ * and windows.
+ */
+export const HOUSE_DETAIL = { nearM: 46, midM: 82 } as const;
 
 /** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
 export const VILLAGE_VENDING_SHARE = 0.09;
