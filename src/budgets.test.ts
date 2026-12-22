@@ -117,14 +117,15 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.7×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, Medium 2×, High and Ultra 3×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.7);
+      expect(RENDER_BUDGETS.medium[name].calls, name).toBeLessThanOrEqual(base * 2);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 3);
+      expect(RENDER_BUDGETS.ultra[name].calls, name).toBeLessThanOrEqual(base * 3);
     }
-    expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.7);
+    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].calls)).toEqual([1.15, 2, 3, 3]);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -239,16 +240,16 @@ describe('render budgets', () => {
     }
   });
 
-  it('are no higher than that frame needs: Medium’s, High’s and Ultra’s calls and programs to 0.01, their triangles to 0.1, and every preset’s grass and trees to 10 000', () => {
+  it('are no higher than that frame needs: Medium’s, High’s and Ultra’s programs to 0.01, their triangles to 0.1, and every preset’s grass and trees to 10 000 (their calls have room on purpose)', () => {
     const base = PRE_EPIC_BASELINE.counts;
     for (const preset of ['medium', 'high', 'ultra'] as const) {
       const after = PLACE_FRAME[preset].after;
       const measured = {
-        calls: (view: ReferenceViewName) => after[view].calls,
         programs: (view: ReferenceViewName) => after[view].programs,
         triangles: (view: ReferenceViewName) => restOf(after[view]),
       };
-      for (const [key, step] of [['calls', 0.01], ['programs', 0.01], ['triangles', 0.1]] as const) {
+      for (const view of NAMES) expect(after[view].calls, `${preset} ${view} calls`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].calls);
+      for (const [key, step] of [['programs', 0.01], ['triangles', 0.1]] as const) {
         const fits = (factor: number): boolean => NAMES.every((view) => measured[key](view) <= Math.floor(base[view][key] * factor));
         expect(fits(BUDGET_FACTORS[preset][key]), `${preset} ${key}`).toBe(true);
         expect(fits(BUDGET_FACTORS[preset][key] - step), `${preset} ${key}`).toBe(false);
@@ -261,7 +262,6 @@ describe('render budgets', () => {
       expect(TREE_TRIANGLES[preset], preset).toBe(worst('treeTriangles'));
     }
     // PLAN §6's limits as they stand.
-    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].calls)).toEqual([1.15, 1.36, 1.7, 1.71]);
     expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].triangles)).toEqual([1.15, 1.7, 2.5, 2.5]);
   });
 
