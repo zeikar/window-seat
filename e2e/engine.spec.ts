@@ -134,7 +134,7 @@ test.describe('on a 3x display', () => {
     await expect(canvas).toBeVisible();
 
     expect(await page.evaluate(() => window.devicePixelRatio)).toBe(3);
-    await expect.poll(() => page.evaluate(() => window.__windowSeat?.pixelRatio)).toBe(2);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.pixelRatio), RENDER_WAIT).toBe(2);
 
     const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
