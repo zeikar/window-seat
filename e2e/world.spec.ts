@@ -335,6 +335,16 @@ const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers:
 /** The least luminance step between two ridge layers: they stay apart, never one flat haze. */
 const RIDGE_STEP_MIN = 0.02;
 
+/**
+ * Pairs of points at one height on the second ridge layer in the same view: a hillside facing the
+ * sun, and one facing away further to the right. The haze brightens to the right, so only the
+ * relief can make the first the brighter.
+ */
+const RIDGE_SLOPES: readonly { readonly sunward: [number, number]; readonly away: [number, number] }[] = [
+  { sunward: [390 / 1280, 266 / 720], away: [510 / 1280, 266 / 720] },
+  { sunward: [690 / 1280, 262 / 720], away: [790 / 1280, 262 / 720] },
+];
+
 test('the far ridges keep their stepped layers through the atmosphere: brighter from near to far, all darker than the sky', async ({
   page,
 }, testInfo) => {
@@ -351,6 +361,13 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
     for (let i = 1; i < lum.length; i++) expect(lum[i]! - lum[i - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
     // The farthest layer still stands out against the sky behind it (the palette's fogMax).
     expect(luminance(sky!) - lum[lum.length - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
+  }
+  // The low sun models the second layer's hillsides (#70).
+  for (const { sunward, away } of RIDGE_SLOPES) {
+    const [lit, shaded] = await samples(page, [sunward, away]);
+    const where = `sunward ${lit!.slice(0, 3)} (${luminance(lit!).toFixed(4)}), away ${shaded!.slice(0, 3)} (${luminance(shaded!).toFixed(4)})`;
+    testInfo.annotations.push({ type: 'ridge relief', description: where });
+    expect(luminance(lit!), where).toBeGreaterThan(luminance(shaded!));
   }
   // The haze at the tree line's foot is the sky's light in its direction: warmer (red over blue)
   // on the sun's side of the frame, its right, than on the other.

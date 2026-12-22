@@ -763,10 +763,10 @@ export const FAR_BAND_MAX = 3000;
  * all crowns. Farther layers have broader hills and no crowns: big calm shapes, never noise.
  */
 export const RIDGE_RELIEF: readonly { readonly hillM: number; readonly crownM: number; readonly hill: number; readonly crown: number }[] = [
-  { hillM: 400, crownM: 50, hill: 0.2, crown: 0.8 },
+  { hillM: 400, crownM: 50, hill: 0, crown: 0.9 },
   { hillM: 1600 / 3, crownM: 64, hill: 1, crown: 0.45 },
-  { hillM: 800, crownM: 160, hill: 1, crown: 0.2 },
-  { hillM: 1600, crownM: 400, hill: 1, crown: 0 },
+  { hillM: 800, crownM: 160, hill: 0.5, crown: 0 },
+  { hillM: 1600, crownM: 400, hill: 0, crown: 0 },
 ];
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;

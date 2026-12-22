@@ -529,7 +529,6 @@ export function bakeWaves(seed: number): Raster {
   return raster;
 }
 
-
 // The land's relief (#70; render/relief.ts).
 
 /**

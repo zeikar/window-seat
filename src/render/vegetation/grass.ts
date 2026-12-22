@@ -557,7 +557,7 @@ void main() {
   vec3 c1 = rice ? uRiceColors[1] : uGrassColors[1];
   vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
-  base = mix(base, uStraw * (0.45 + 0.55 * t), GRASS_STRAW * vStraw);
+  base = mix(base, uStraw * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
   base *= 0.86 + 0.28 * vShade;
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;

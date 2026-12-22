@@ -404,21 +404,21 @@ export const WATER_GLINT = {
  * the shadow tint to the full sun. The flat ground sits just above the shadow band's edge, so
  * these are kept low: a slope shades, it never flips a band.
  * - `grass`, `soil`: the clumps of a verge, a bank or a dry field; `blades`: the broad swells the
- *   grass blades lie in, over the whole field;
+ *   grass blades lie in, over the whole field; `meadow`: the same swells down a river valley;
  * - `furrow`: a dry field's furrows; `levee`: the round of a levee's bank; `track`: a farm track's
  *   ruts and crown; `sand`: a beach's hummocks;
  * - `straw`: how far the grass is dry straw everywhere, and how much more so where it leans to the
  *   sun (per unit of its form): the tops the sun has bleached;
  * - `tone`: how much brighter (or darker) the same slope is in the sky's light, in sun or shade.
  */
-export const LAND_FORM = { grass: 0.35, blades: 0.3, soil: 0.35, furrow: 0.25, levee: 0.45, track: 0.2, sand: 0.3, straw: [0.1, 0.9], tone: 0.3 } as const;
+export const LAND_FORM = { grass: 0.35, blades: 0.3, meadow: 0.5, soil: 0.35, furrow: 0.25, levee: 0.45, track: 0.2, sand: 0.25, straw: [0.1, 0.9], tone: 0.3 } as const;
 
 /**
  * The far ridges' relief: how strongly the crest's own slope (rise per metre) and the baked spurs
  * and crowns (−1…1) lean the hillside to the sun, and between which leans (as render/relief.ts's
  * `form`) it passes from the shadow band to full light.
  */
-export const RIDGE_FORM = { crest: 1.6, hill: 0.5, crown: 0.6, dark: -0.3, lit: 0.6 } as const;
+export const RIDGE_FORM = { crest: 1.6, hill: 0.6, crown: 0.6, dark: -0.4, lit: 0.8 } as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
 
@@ -520,7 +520,7 @@ export const ORM_OCCLUSION_SCALE = 2;
  * - `straw`: how far a dry field's grass turns to the straw of its stubble, on its ridges.
  */
 export const BLADES = {
-  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2, straw: 0.6 },
+  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2, straw: 0.7 },
   rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
 } as const;
 

@@ -1,5 +1,5 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { FIELD_TILE_M, SURF_WIDTH_M } from '../config';
+import { FIELD_TILE_M, LAND_SWELL, SURF_WIDTH_M } from '../config';
 import { LAND_FORM } from '../materials';
 import { ALBEDO, WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
@@ -93,8 +93,11 @@ void main() {
   // N·L × the sun's cast shadow, which lands in the shadow band.
   // The sun's cast shadow here: it darkens the diffuse into the shadow band, and hides the glint.
   float sunLit = sunShadow();
-  // The land's hummocks lean the light either side of that (render/relief.ts); water is level.
-  float form = vKind < 0.5 ? 0.0 : (vKind < 1.5 ? FORM_SAND : FORM_GRASS) * landForm(landClumps(vLocal, 1.0));
+  // The land leans the light either side of that (render/relief.ts), the sand in hummocks and the
+  // meadow, seen from high above, in broad swells; water is level.
+  bool sandy = vKind < 1.5;
+  float form = 0.0;
+  if (vKind > 0.5) form = (sandy ? FORM_SAND : FORM_MEADOW) * landForm(landClumps(vLocal, sandy ? 1.0 : MEADOW_SWELL));
   float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
@@ -174,7 +177,8 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
     },
     defines: {
       FORM_SAND: LAND_FORM.sand.toFixed(3),
-      FORM_GRASS: LAND_FORM.grass.toFixed(3),
+      FORM_MEADOW: LAND_FORM.meadow.toFixed(3),
+      MEADOW_SWELL: LAND_SWELL.toFixed(1),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
     },
     vertexShader: VERTEX,

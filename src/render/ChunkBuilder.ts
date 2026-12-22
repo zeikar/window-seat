@@ -235,7 +235,8 @@ function plainGeometry(): BufferGeometry {
   return g;
 }
 
-export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
+/** The shared geometries and materials of a world (`seed`: where the ridges' hillsides lie). */
+export function createChunkKit(look: Look, textures: BakedTextures, seed = 0): ChunkKit {
   const rail = new BoxGeometry(1, FENCE_RAIL_SIZE, FENCE_RAIL_SIZE * 0.6);
   rail.translate(0.5, 0, 0);
   const post = new CylinderGeometry(FENCE_POST_RADIUS, FENCE_POST_RADIUS, FENCE_POST_HEIGHT, 6, 1);
@@ -252,7 +253,7 @@ export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
     wireMaterial: createSurfaceMaterial(look, 'wire', { color: ALBEDO.wire[0] }),
     groundMaterial: createGroundMaterial(look, textures.waves, textures.grass),
     plainMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[0], map: textures.grass }),
-    ridgeMaterial: createRidgeMaterial(look, textures.waves),
+    ridgeMaterial: createRidgeMaterial(look, textures.waves, seed),
   };
   return {
     ...kit,
