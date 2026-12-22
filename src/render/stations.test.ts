@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Mesh, PerspectiveCamera, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
+import { Group, InstancedMesh, Mesh, PerspectiveCamera, Points, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_ACROSS_AISLE,
@@ -234,31 +234,30 @@ describe('the stations layer', () => {
     const [a] = stations(1) as [StationFeature];
     const chunk = chunkAt(a.stop);
     layer.build(chunk);
-    const meshes = layer.object.children as Mesh[];
+    const meshes = layer.object.children.filter((o): o is Mesh => o instanceof Mesh);
     const named = (name: string) => meshes.find((o) => o.name === name) as Mesh;
     const trim = named('station-trim');
     const hull = named('');
     const boards = meshes.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
     expect(meshes).toHaveLength(2 + STATION_BOARD_TEXTURES);
-    expect(layer.object.visible).toBe(true);
     // Every prop in the one mesh; the board faces, with their own texture, beside it.
     const writer = new TrimWriter(MAX_STATION_QUADS);
     const parts = writeStation(writer, chunk);
-    expect(trim.visible).toBe(true);
-    expect(trim.geometry.drawRange.count).toBe(writer.count * 6);
-    expect(hull.geometry.drawRange.count).toBe(parts.outlined * 6);
+    expect([trim.visible, hull.visible]).toEqual([true, true]);
     expect(boards.reduce((n, o) => n + (o.visible ? o.count : 0), 0)).toBe(chunk.near.stations.filter((p) => p.kind === 'board').length);
-    // The outline is drawn over the trim's own vertices.
-    for (const name of ['position', 'normal', 'uv']) expect(hull.geometry.getAttribute(name)).toBe(trim.geometry.getAttribute(name));
+    // The outline and the shadow maps draw the first of the trim's own vertices, and the frame all of them, in any order.
+    expect(hull.geometry).toBe(trim.geometry);
+    expect(trim.frustumCulled).toBe(false);
+    const drawn = (o: Mesh, when: 'onBeforeRender' | 'onBeforeShadow'): number => {
+      (o[when] as () => void)();
+      return trim.geometry.drawRange.count / 6;
+    };
+    expect(drawn(trim, 'onBeforeShadow')).toBe(parts.casting);
+    expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
+    expect(drawn(hull, 'onBeforeRender')).toBe(parts.outlined);
+    expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
 
-    // The shadow maps draw only what casts, and leave the mesh whole for the frame.
-    const shadow = (when: 'onBeforeShadow' | 'onAfterShadow') => (trim[when] as () => void)();
-    shadow('onBeforeShadow');
-    expect(trim.geometry.drawRange.count).toBe(parts.casting * 6);
-    shadow('onAfterShadow');
-    expect(trim.geometry.drawRange.count).toBe(writer.count * 6);
-
-    // Only the textured faces are drawn out of view; the rest is culled by its bounds.
+    // The textured faces are drawn out of view, and the trim until it has been drawn once (above): then it is culled by its bounds.
     for (const o of meshes) expect(o.frustumCulled, o.name).toBe(!o.name.startsWith('name-boards-'));
     const position = trim.geometry.getAttribute('position');
     const sphere = trim.geometry.boundingSphere!;
@@ -267,8 +266,21 @@ describe('the stations layer', () => {
     }
 
     layer.build(chunkAt(a.start - 1000));
-    expect(layer.object.visible).toBe(false);
-    for (const o of meshes) expect(o.visible).toBe(false);
+    for (const o of meshes) expect(o.visible, o.name).toBe(false);
+    layer.dispose();
+    factory.dispose();
+  });
+
+  it('keeps every slot’s buffers in the renderer from the first frame, station or none, and draws nothing for it', () => {
+    const { factory } = setupKind();
+    const layer = factory.create();
+    const [a] = stations(1) as [StationFeature];
+    layer.build(chunkAt(a.start - 1000));
+    const keeper = layer.object.children.find((o): o is Points => o instanceof Points)!;
+    // In every frame's scene, so three.js uploads its geometry; with no material, it draws nothing and compiles no program.
+    expect([layer.object.visible, keeper.visible, keeper.frustumCulled]).toEqual([true, true, false]);
+    expect(keeper.geometry).toBe((layer.object.children.find((o) => o.name === 'station-trim') as Mesh).geometry);
+    expect(keeper.material).toEqual([]);
     layer.dispose();
     factory.dispose();
   });

@@ -7,8 +7,10 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  Points,
   Quaternion,
   type ShaderMaterial,
+  Sphere,
   SRGBColorSpace,
   Texture,
   Vector3,
@@ -28,7 +30,7 @@ import type { StationName } from '../world/stationNames';
 import { MAX_STATION_PROPS, type StationBoardProp } from '../world/stations';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
 import { STATION_FONT_FAMILY, STATION_FONT_WEIGHT, stationFontLoaded } from './fonts';
-import { FACE_GAP_M, MAX_STATION_QUADS, TrimWriter, writeStation } from './stationMesh';
+import { FACE_GAP_M, MAX_STATION_QUADS, TrimWriter, writeStation, type StationParts } from './stationMesh';
 import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 
 /*
@@ -249,10 +251,11 @@ function quadIndex(quads: number): BufferAttribute {
 class StationLayer implements FeatureLayer<ChunkDescription> {
   readonly object = new Group();
   private readonly writer = new TrimWriter(MAX_STATION_QUADS);
+  /** The trim's and the outline's: each pass draws its own first part of it. */
+  private readonly geometry = new BufferGeometry();
   private readonly trim: Mesh;
   private readonly hull: Mesh;
-  /** How many of the trim's quads cast a shadow: its first ones. */
-  private casting = 0;
+  private parts: StationParts = { outlined: 0, casting: 0 };
   /** The board faces, one pool per pooled board texture (so no slot ever swaps a material). */
   private readonly faces: InstancedMesh[];
   private readonly boards: BoardTextures;
@@ -260,16 +263,16 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   constructor(kit: StationKit, boards: BoardTextures) {
     this.object.name = 'stations';
     this.boards = boards;
-    // Two geometries over the same attributes: the hull draws only the outlined pieces.
+    const { geometry, writer } = this;
     const attribute = (array: Float32Array, size: number): BufferAttribute => new BufferAttribute(array, size).setUsage(DynamicDrawUsage);
-    const attributes = { position: attribute(this.writer.position, 3), normal: attribute(this.writer.normal, 3), uv: attribute(this.writer.uv, 2) };
-    const index = quadIndex(MAX_STATION_QUADS);
+    geometry.setAttribute('position', attribute(writer.position, 3));
+    geometry.setAttribute('normal', attribute(writer.normal, 3));
+    geometry.setAttribute('uv', attribute(writer.uv, 2));
+    geometry.setIndex(quadIndex(MAX_STATION_QUADS));
+    geometry.setDrawRange(0, 0);
+    geometry.boundingSphere = new Sphere();
     const mesh = (name: string, material: ShaderMaterial): Mesh => {
-      const g = new BufferGeometry();
-      for (const [key, value] of Object.entries(attributes)) g.setAttribute(key, value);
-      g.setIndex(index);
-      g.computeBoundingSphere();
-      const m = new Mesh(g, material);
+      const m = new Mesh(geometry, material);
       m.name = name;
       m.visible = false;
       this.object.add(m);
@@ -277,9 +280,21 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     };
     this.trim = mesh('station-trim', kit.trim);
     this.hull = mesh('', kit.outline);
+    // Drawn once wherever the first station stands, in view or not, as the board faces are, so the
+    // atlas is uploaded with it, never later; from then on culled.
+    this.trim.frustumCulled = false;
+    this.trim.onBeforeRender = () => {
+      this.trim.frustumCulled = true;
+      this.drawFirst(writer.count);
+    };
+    this.hull.onBeforeRender = () => this.drawFirst(this.parts.outlined);
     // The shadow maps leave out the laid surfaces and the thin fittings, whose shadows nobody sees.
-    this.trim.onBeforeShadow = () => this.trim.geometry.setDrawRange(0, this.casting * 6);
-    this.trim.onAfterShadow = () => this.trim.geometry.setDrawRange(0, this.writer.count * 6);
+    this.trim.onBeforeShadow = () => this.drawFirst(this.parts.casting);
+    // Never drawn (it has no material, so no program either), but in every frame's scene: so the renderer has
+    // each slot's buffers from the first frame on, and none is made when a slot first holds a station.
+    const keeper = new Points(geometry, []);
+    keeper.frustumCulled = false;
+    this.object.add(keeper);
     this.faces = boards.entries.map((_, i) => {
       const faces = new InstancedMesh(kit.box, boards.material(i), MAX_STATION_PROPS.board);
       faces.name = `name-boards-${i}`;
@@ -293,15 +308,20 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     });
   }
 
+  private drawFirst(quads: number): void {
+    this.geometry.setDrawRange(0, quads * 6);
+  }
+
   build(chunk: ChunkDescription): void {
     const props = chunk.near.stations;
-    this.object.visible = props.length > 0;
-    const parts = writeStation(this.writer, chunk);
+    this.parts = writeStation(this.writer, chunk);
     const { count } = this.writer;
-    this.casting = parts.casting;
-    this.show(this.trim, count);
-    this.show(this.hull, parts.outlined);
-    if (count > 0) for (const name of ['position', 'normal', 'uv']) (this.trim.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    this.trim.visible = count > 0;
+    this.hull.visible = this.parts.outlined > 0;
+    if (count > 0) {
+      this.bound(count);
+      for (const name of ['position', 'normal', 'uv']) (this.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    }
 
     // The boards show their station's pooled texture, painted now if it shows another station.
     let shown = -1;
@@ -320,10 +340,8 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     });
   }
 
-  /** Show a mesh's first `quads` quads, with their bounds (culling), or hide it. */
-  private show(mesh: Mesh, quads: number): void {
-    mesh.visible = quads > 0;
-    mesh.geometry.setDrawRange(0, quads * 6);
+  /** Set the geometry's bounds (culling) round its first `quads` quads. */
+  private bound(quads: number): void {
     const { position: p } = this.writer;
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
@@ -332,20 +350,14 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
       if (p[i]! < lo[k]!) lo[k] = p[i]!;
       if (p[i]! > hi[k]!) hi[k] = p[i]!;
     }
-    const sphere = mesh.geometry.boundingSphere!;
-    if (quads === 0) {
-      sphere.center.set(0, 0, 0);
-      sphere.radius = 0;
-      return;
-    }
+    const sphere = this.geometry.boundingSphere!;
     sphere.center.set((lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2);
     sphere.radius = Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2;
   }
 
   dispose(): void {
     // Materials and the board textures belong to the kind; the geometry and the instances are the slot's.
-    this.trim.geometry.dispose();
-    this.hull.geometry.dispose();
+    this.geometry.dispose();
     for (const faces of this.faces) faces.dispose();
   }
 }
