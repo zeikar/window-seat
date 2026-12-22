@@ -6,8 +6,9 @@ import { RENDER_WAIT } from './timing';
 import { frameCounts, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
 
 // The effects of the presets above Low, each at a reference view of e2e/budgets.ts at 640×360,
-// against the same frame without it (the views and their budgets: e2e/presets.spec.ts). A file of
-// its own, so that CI's shards (split in the files' order) share the slow tests out evenly.
+// against the same frame without it (the views and their budgets: e2e/viewPresets.spec.ts). A file of
+// its own, named to run early, so that CI's shards (split in the files' order:
+// playwright.config.ts) share the slow tests out evenly.
 //
 // GTAO (#57) at Medium, against the same view with `?ao=0`: creases darken towards the
 // palette's blue-violet AO tint, the sky and the far band keep their exact bytes, open ground is

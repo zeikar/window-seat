@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, VIEW_NAMES, watchProblems } from './views';
+import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, stopLoop, VIEW_NAMES, watchProblems } from './views';
 
 // Screenshot baselines (#48): the six reference views of e2e/budgets.ts (seed 7, frozen) at Low,
 // the e2e build's default preset, at 640×360, against the PNGs in e2e/__screenshots__/. They
@@ -23,8 +23,10 @@ for (const view of VIEW_NAMES) {
     // check below fails, and a mismatch still lets the checks below report.
     await page.addStyleTag({ content: CANVAS_ONLY });
     await expect.soft(page).toHaveScreenshot(`${view}.png`);
-    await expectWithinBudget(page, 'low', view);
-    await expectFrozenFramesIdentical(page, `low at ${view}`);
+    const drawn = await drawFrozen(page);
+    expectWithinBudget(drawn, 'low', view);
+    expectFrozenFramesIdentical(drawn, `low at ${view}`);
     expect(problems).toEqual([]);
+    await stopLoop(page);
   });
 }

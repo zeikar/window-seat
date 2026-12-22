@@ -3,7 +3,7 @@
 // #46 records the pre-epic baseline here, before any rendering change of the look overhaul
 // (#44): main at 455947c, which renders exactly as the Phase 2 sign-off (8f513e6). #48 turns it
 // into the per-preset budget checks (RENDER_BUDGETS, checked by e2e/screens.spec.ts at Low and
-// e2e/presets.spec.ts at Medium, High and Ultra); #71 signs the presets off against it.
+// e2e/viewPresets.spec.ts at Medium, High and Ultra); #71 signs the presets off against it.
 //
 // How it was measured (to repeat it, measure the same way):
 // - The e2e build (`npm run build:e2e`), served by `vite preview`, in Playwright's Chromium

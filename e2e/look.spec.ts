@@ -114,7 +114,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   }, [palette.sunAzimuthDeg, palette.sunElevationDeg] as const);
 
   // The surface material on the GPU, against its CPU mirror (e2e/surfaceProbe.ts). High's
-  // variants are probed by e2e/presets.spec.ts.
+  // variants are probed by e2e/viewPresets.spec.ts.
   await expectSurfaceProbe(page, 'Low');
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));

@@ -47,10 +47,14 @@ export function watchProblems(page: Page): string[] {
   return problems;
 }
 
-/** Wait until the loop has drawn `count` more frames. */
+/**
+ * Wait until the loop has drawn `count` more frames. The page itself watches for them, once a
+ * frame: a poll from the test's side waits up to a second between looks, and each look queues
+ * behind the frames drawn meanwhile (a second or more each at Ultra on CI).
+ */
 export async function waitFrames(page: Page, count: number): Promise<void> {
   const frames = await page.evaluate(() => window.__windowSeat!.frames);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames), RENDER_WAIT).toBeGreaterThan(frames + count - 1);
+  await page.waitForFunction((n) => window.__windowSeat!.frames >= n, frames + count, RENDER_WAIT);
 }
 
 /**
@@ -60,10 +64,8 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
  */
 export async function openView(page: Page, view: ReferenceViewName, preset?: QualityPreset): Promise<void> {
   await page.goto(`./?${referenceQuery(view)}${preset ? `&quality=${preset}` : ''}`);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
-  await expect
-    .poll(() => page.evaluate(() => document.fonts.check('700 32px "Window Seat Station"', '駅')), RENDER_WAIT)
-    .toBe(true);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+  await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
   await waitFrames(page, 3);
 }
 
@@ -81,50 +83,69 @@ export function frameCounts(page: Page): Promise<RenderMeasure> {
 }
 
 /**
- * The preset is in force, and a frame of the view is within its render budget, drawing into
+ * A frame of the frozen view drawn now, the loop's next two (each running every update with
+ * dt = 0), and another drawn after them: the two drawn frames' digests, and the first one's
+ * counts and state. All in one call, as each call from the test's side waits behind the frames
+ * the loop draws meanwhile (a second or more each at Ultra on CI).
+ */
+export function drawFrozen(page: Page) {
+  return page.evaluate(async () => {
+    const h = window.__windowSeat!;
+    const first = h.frameDigest();
+    const { quality, renderInfo, pipeline, skyLight } = h;
+    const next = h.frames + 2;
+    while (h.frames < next) await new Promise((resolve) => requestAnimationFrame(resolve));
+    return { first, second: h.frameDigest(), quality, renderInfo, pipeline, skyLight };
+  });
+}
+
+/** What {@link drawFrozen} drew. */
+export type FrozenView = Awaited<ReturnType<typeof drawFrozen>>;
+
+/**
+ * The preset is in force, and the frame drawn is within its render budget, drawing into
  * exactly the render targets the preset has now (less the sun shafts' two where the sun is out of
  * their reach, as at the interior close-up: #58). Its sun shadow pass (#55) is counted in the
  * budget's calls: none on a preset without cascades (Low), some on the others, at every view.
  * Its grass's triangles (#64) and its trees' (#97) are held to their own allowances, apart from the factor's.
- * Returns the counts.
  */
-export async function expectWithinBudget(page: Page, preset: QualityPreset, view: ReferenceViewName): Promise<RenderMeasure> {
-  expect(await page.evaluate(() => window.__windowSeat!.quality.preset)).toBe(preset);
-  const counts = await frameCounts(page);
-  const { shadowCalls, grassTriangles, treeTriangles, shafts } = await page.evaluate(() => ({
-    shadowCalls: window.__windowSeat!.renderInfo.shadowCalls,
-    grassTriangles: window.__windowSeat!.renderInfo.grassTriangles,
-    treeTriangles: window.__windowSeat!.renderInfo.treeTriangles,
-    shafts: window.__windowSeat!.pipeline.shafts,
-  }));
+export function expectWithinBudget({ quality, renderInfo, pipeline: { shafts } }: FrozenView, preset: QualityPreset, view: ReferenceViewName): void {
+  expect(quality.preset).toBe(preset);
+  const { calls, triangles, programs, textures, renderTargets, shadowCalls, grassTriangles, treeTriangles } = renderInfo;
+  const counts: RenderMeasure = { calls, triangles, programs, textures, renderTargets };
   const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls, grassTriangles, treeTriangles, shaftsDrawn: shafts?.drawn ?? null })}`;
   // The grass's triangles (#64) and the trees' (#97) have their own allowances; the factor holds the rest.
-  const rest = counts.triangles - grassTriangles - treeTriangles;
+  const rest = triangles - grassTriangles - treeTriangles;
   expect(budgetOverruns({ ...counts, triangles: rest }, RENDER_BUDGETS[preset][view]), where).toEqual([]);
   expect(grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
   expect(treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
   const undrawn = shafts && !shafts.drawn ? SHAFTS_ADDS.renderTargets : 0;
-  expect(counts.renderTargets, where).toBe(EXPECTED_RENDER_TARGETS[preset] - undrawn);
+  expect(renderTargets, where).toBe(EXPECTED_RENDER_TARGETS[preset] - undrawn);
   // The shafts draw at every view but the interior close-up, which looks down, away from the sun.
   if (shafts) expect(shafts.drawn, where).toBe(view !== 'interior');
   if (PRESETS[preset].shadows.cascades === 0) expect(shadowCalls, where).toBe(0);
   else {
     expect(shadowCalls, where).toBeGreaterThan(0);
-    expect(shadowCalls, where).toBeLessThan(counts.calls);
+    expect(shadowCalls, where).toBeLessThan(calls);
   }
-  return counts;
 }
 
 /**
- * Frozen, consecutive frames are pixel-identical: a frame drawn now, the loop's next frames
- * (each running every update with dt = 0), and a frame drawn after them hash alike, byte for
- * byte. Anything that moves without the engine's dt (wind, waves, grain on the wall clock)
- * fails it.
+ * Frozen, consecutive frames are pixel-identical: the frames {@link drawFrozen} drew before and
+ * after the loop's hash alike, byte for byte. Anything that moves without the engine's dt (wind,
+ * waves, grain on the wall clock) fails it.
  */
-export async function expectFrozenFramesIdentical(page: Page, where: string): Promise<void> {
-  const digest = () => page.evaluate(() => window.__windowSeat!.frameDigest());
-  const first = await digest();
-  await waitFrames(page, 2);
-  const second = await digest();
+export function expectFrozenFramesIdentical({ first, second }: FrozenView, where: string): void {
   expect(second, `${where}: two frozen frames differ`).toEqual(first);
+}
+
+/**
+ * Stop the frame loop, once a test has nothing left to check: Playwright's screenshot at the
+ * test's end (playwright.config.ts) otherwise waits behind the frames the loop goes on drawing.
+ * The last frame stays on the canvas.
+ */
+export async function stopLoop(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
 }

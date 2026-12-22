@@ -82,10 +82,10 @@ The guard reads the table below, so keep to this format:
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
     stop, coast, tunnel portal and the interior close-up) at Low, 640×360, with their baselines
     in `e2e/__screenshots__/`, within `maxDiffPixelRatio` 0.01 and `threshold` 0.15.
-  - **Presets.** [e2e/presets.spec.ts](../e2e/presets.spec.ts) loads every reference view at
+  - **Presets.** [e2e/viewPresets.spec.ts](../e2e/viewPresets.spec.ts) loads every reference view at
     `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the HDR path
     with the preset's MSAA samples, and exactly the render targets the preset draws into now.
-    In [e2e/effects.spec.ts](../e2e/effects.spec.ts), GTAO (#57) is compared at Medium against
+    In [e2e/addedEffects.spec.ts](../e2e/addedEffects.spec.ts), GTAO (#57) is compared at Medium against
     `?ao=0`: creases darken towards the AO tint, the
     sky and far band keep their bytes, open ground is never lightened, the window frame's AO
     does not spill onto the view 1–3 px beside it, and the frame adds only GTAO's own passes.
