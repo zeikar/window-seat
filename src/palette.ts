@@ -591,7 +591,7 @@ export const VILLAGE = {
   kawaraBrown: [0x2f1d18, 0x573329, 0x744637, 0x9c6650],
   /** Painted roofing sheet, over an old thatch or a shed: faded red oxide, and the blue-green of sheet walls (the furrow, the rib, a bleached sheet). */
   tinRed: [0x5a2c26, 0x8a4438, 0xa56a56],
-  tinBlue: [0x3c5a5c, 0x588486, 0x8caaa2],
+  tinBlue: [0x42605f, 0x5f8683, 0x91aaa2],
   /** Plastered walls, and the white plaster of a storehouse. */
   plaster: [0xcfc6b2, 0xe6dfcd, 0xf5f1e6],
   /** Ochre clay plaster (its shade, its body), and the clay under a coat that has come off. */

@@ -268,7 +268,7 @@ Definitions the budgets use:
 - The line is split into chunks of fixed length. A chunk's content (biome, objects, whether a station or tunnel starts) comes from `hash(seed, chunk index)`, so the same seed gives the same line wherever you join it.
 - A chunk is a pure description (data) produced by a generator with no Three.js dependency, then turned into meshes by a builder. The generator is unit-tested for determinism and for rules (no pole inside a station, no crossing inside a tunnel).
 - Chunks are built ahead of the visible window and disposed behind it. Building is spread across frames so no single frame stalls.
-- Repeated objects (poles, trees, rice plants, fence posts, houses by type) use `InstancedMesh`, one per kind per chunk pool, with instances recycled rather than reallocated.
+- Repeated objects (poles, trees, rice plants, fence posts, vending machines) use `InstancedMesh`, one per kind per chunk pool, with instances recycled rather than reallocated.
 - Biomes (paddies, village, forest, river valley, coast, mountain) blend over a transition length; they never switch at a chunk edge.
 
 ### Depth bands and speed
@@ -282,6 +282,7 @@ Definitions the budgets use:
 - A station is a multi-chunk feature placed by the generator. The ride planner knows the stop position the moment the station chunk is generated, so braking follows the remaining distance and the train stops with the window at the platform's middle, never past its end.
 - Station names are generated from a small set of kanji parts (place elements like 浜, 谷, 原, 川, 坂, 野 combined with prefixes), with a hiragana reading and romaji below, the way real boards show them. The font is a subset of an open-licence Japanese font (for example Noto Sans JP, OFL) built at build time from exactly the characters the generator can produce, so the download stays small.
 - A station's platform, roof and furniture are one mesh over one painted trim atlas, with their outlines and the name boards beside it, so a fitting costs triangles and no draw. The atlas holds a few differently worn panels of deck, face and roof (the wear layer, `render/wear.ts`), and each place along the line draws one of them by its world position. From the seat the bench's back hides the platform's edge, with its white line and tactile paving, even at the stop; the tactile guide path across the platform to the exit is what shows of the paving.
+- **Houses** (#68) are drawn from a description: `world/houseLooks.ts` gives each lot's house a form (eleven, within the boxes of the three types), finishes for its walls, foot and roof that go together by age, and fittings, from a random stream of its own, so a look moves nothing else. `render/houseMesh.ts` writes them, no two alike, into one mesh a chunk over the village atlas (`render/houseAtlas.ts`): the body, which alone casts shadows and carries Low's hull; the windows and eave ends; from Medium up the relief (hoods, shutter boxes, a veranda); and the thin fittings (gutters, pipes, air conditioners, washing), a second draw with no ink, as a pipe two pixels wide would be nothing but its line. Only what the train can see is built, and less of it further out. A window is part mirror (`materials.ts`, `windowPane`) under a painted sky. A few are lit, by the atlas's alpha times `WINDOW_GLOW`: a map's own light, for any material that asks, with no program of its own.
 - A crossing's lights alternate while the train is within a set distance, and its barrier is down while the train passes.
 - In a tunnel, the outside darkens toward the tunnel wall colour with passing lamps, and the glass shows a low-opacity reflection of the carriage interior (a second render of the interior from a mirrored camera into a small target, or a baked interior image; pick the cheaper after measuring).
 
@@ -331,6 +332,7 @@ src/
 │   ├── hamletEdges.ts   # The block walls and hedges along those lots (no Three.js; drawn by render/hamletEdges.ts)
 │   ├── shrine.ts        # A hamlet's shrine grove: its lot, gate, hall and trees (no Three.js)
 │   ├── villages.ts      # What stands on the lots by rule: houses, vending machines, garden trees (no Three.js)
+│   ├── houseLooks.ts    # Each house's form, finishes and fittings, by seed and lot (no Three.js)
 │   ├── props.ts         # What stands on the grassy plots by roads: farm sheds, marker stones, trees (no Three.js)
 │   ├── stations.ts      # What stands on a platform: roof, boards, furniture, fittings, paving (no Three.js)
 │   ├── panels.ts        # Which worn panel lies where along a surface (no Three.js)
@@ -347,6 +349,9 @@ src/
 │   ├── parcels.ts       # Parcels' ground and the paddies' levees, in the same mesh
 │   ├── hamletEdges.ts   # A chunk's block walls, hedges, shrine and props as one mesh
 │   ├── props.ts         # The shapes of the farm sheds and marker stones in that mesh
+│   ├── villages.ts      # A chunk's houses as one mesh, vending machines, and the shapes others build with
+│   ├── houseMesh.ts     # A house written from its description: walls, roof, windows, fittings
+│   ├── houseAtlas.ts    # The houses' bands of the kawara atlas: roofs, worn walls, windows
 │   ├── stations.ts      # A chunk's station: its trim mesh, outline and painted name boards
 │   ├── stationMesh.ts   # Every part of a platform as quads over the trim atlas
 │   ├── stationAtlas.ts  # The station's painted trim atlas, with its relief
@@ -423,7 +428,7 @@ src/
 2. **The place** (done, #94). The land-use layout (below). It came before the detail children because detail on badly placed objects is wasted.
 3. **Light, line and depth.** Aerial perspective and height fog (done, #53), the ink lines (done, #56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
 4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (done, #62), so flooded paddies reflect the sky.
-5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70), with a procedural wear layer baked into the maps (`render/wear.ts`, on the stations since #69: grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
+5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70), with a procedural wear layer baked into the maps (`render/wear.ts`, on the stations since #69 and the houses since #68: grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
 7. **Sign-off** (#71), against the budgets and the art targets.
 

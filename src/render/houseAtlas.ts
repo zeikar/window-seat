@@ -303,7 +303,7 @@ function peel(atlas: Raster, band: KawaraBand, count: number, rng: Random): void
       for (let x = Math.floor(cx - rx * 1.4); x < cx + rx * 1.4; x++) {
         const n = noise[(((y % 32) + 32) % 32) * 64 + (x & 63)]! - 0.5;
         const t = Math.hypot((x - cx) / rx, (y - cy) / ry) + n * 1.6;
-        if (t < 1) p.blend(x, y, t > 0.86 ? edge : clay, 0.9);
+        if (t < 1) p.blend(x, y, t > 0.86 ? edge : clay, 0.75);
       }
     }
   }
@@ -475,13 +475,12 @@ export function paintHouses(atlas: Raster, seed: number): void {
   paintKawaraBand(atlas, 'roof', VILLAGE.kawara, 0.12, own());
   paintKawaraBand(atlas, 'roofSilver', VILLAGE.kawaraSilver, 0.26, own());
   paintKawaraBand(atlas, 'roofBrown', VILLAGE.kawaraBrown, 0.14, own());
+  // Only an old roof and a sheet one are weathered: the others' tiles vary enough by themselves, and a roof is the most to paint.
   const roofWear = (band: KawaraBand, amounts: WearAmounts): void => {
     const [r0, r1] = KAWARA_BANDS[band];
     weather(atlas, { x0: 0, y0: r0, x1: atlas.width, y1: r1, width: WALL_REPEAT_M, height: KAWARA_SLOPE_M }, amounts, own());
   };
-  roofWear('roof', { mottle: 0.12 });
   roofWear('roofSilver', { mottle: 0.16, stains: 1.1, stainOpacity: 0.3, runs: 0.8, runOpacity: 0.25 });
-  roofWear('roofBrown', { mottle: 0.1 });
   paintSheetBand(atlas, 'roofTin', VILLAGE.tinRed, own());
   roofWear('roofTin', { mottle: 0.16, grime: 0.25, grimeReach: 1, rust: 1.6, rustFoot: 0.35 });
 
@@ -492,7 +491,7 @@ export function paintHouses(atlas: Raster, seed: number): void {
   paintCoat(atlas, 'wallOchre', VILLAGE.ochre[1]);
   const clay = own();
   wearWall(atlas, 'wallOchre', { mottle: 0.12, grime: 0.4, grimeReach: 0.8, runs: 1.6, runOpacity: 0.26, cracks: 1 }, clay);
-  peel(atlas, 'wallOchre', 4, clay);
+  peel(atlas, 'wallOchre', 2, clay);
   paintCoat(atlas, 'wallMortar', VILLAGE.mortar[1]);
   wearWall(atlas, 'wallMortar', { mottle: 0.1, grime: 0.36, grimeReach: 0.9, runs: 3.4, runOpacity: 0.4, stains: 0.4, stainOpacity: 0.16, cracks: 2 }, own());
   paintBoards(atlas, 'wallYakisugi', VILLAGE.yakisugi, 0.22, own());

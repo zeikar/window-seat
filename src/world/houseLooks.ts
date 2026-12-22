@@ -105,7 +105,7 @@ const FORM_ODDS: Readonly<Record<HouseType, Weights<HouseForm>>> = {
 
 /** Walls and roofs by age: old houses' and newer ones'. */
 const OLD_WALLS: Weights<WallFinish> = [['plaster', 3], ['ochre', 3], ['yakisugi', 3], ['boards', 2.5]];
-const NEW_WALLS: Weights<WallFinish> = [['mortar', 4], ['plaster', 2.5], ['ochre', 1.5], ['tin', 0.8]];
+const NEW_WALLS: Weights<WallFinish> = [['mortar', 4], ['plaster', 2.5], ['ochre', 1.5], ['tin', 0.4]];
 const OLD_ROOFS: Weights<RoofFinish> = [['ibushi', 5], ['silver', 4], ['brown', 0.8]];
 const NEW_ROOFS: Weights<RoofFinish> = [['ibushi', 4], ['brown', 3], ['tinBlue', 1.2], ['silver', 1]];
 
