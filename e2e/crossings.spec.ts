@@ -37,10 +37,11 @@ const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
 /**
  * The barrier's stripes: yellow (in shade, a deep yellow, about (165, 133, 94)) or black (in
  * shade, a dark blue-black, about (60, 60, 102), the sky's reflection on its paint and the sky
- * light in its shadow band (#54) lifting its blue; the grass in the low sun, about (115, 116, 55), is
- * no redder than it is green (#59); the lane behind, which the ground draws
+ * light in its shadow band (#54) lifting its blue; the lane behind, which the ground draws
  * (#96), is a lighter grey, about (108–110, 95–98, 109–110)). The black's limit of 115 keeps
  * out the brighter fields and sky, and its red under 90 keeps the lane's (108 and up) out.
+ * The paint is redder than it is green, which keeps out grass in the low sun (#59), about
+ * (115, 116, 55).
  */
 const isStripe = ([r, g, b]: Pixel): boolean =>
   (r > 110 && r > b + 60 && g > b + 30 && r - g > 10 && r - g < 90) || (Math.max(r, g, b) < 115 && b >= r && r < 90);
