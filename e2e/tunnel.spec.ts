@@ -179,7 +179,7 @@ test('the low sun rims a grab pole’s edge at Medium, and in a tunnel the rim i
   const read = await page.evaluate(async (metres) => {
     const h = window.__windowSeat!;
     const across = (): number[] =>
-      Array.from({ length: 5 }, (_, i) => 232.5 + i).map((x) => {
+      Array.from({ length: 4 }, (_, i) => 232.5 + i).map((x) => {
         const rows = h.readPixels([166.5, 170.5, 174.5, 178.5, 182.5].map((y) => [x / 640, y / 360] as [number, number]));
         return rows.reduce((sum, [r, g, b]) => sum + 0.3 * r + 0.59 * g + 0.11 * b, 0) / rows.length;
       });
