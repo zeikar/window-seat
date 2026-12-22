@@ -708,8 +708,8 @@ export const MAP_BAKE_BUDGET_MS = 200;
 /**
  * How far over its budget one load's map bake may run in the suite before it fails. One
  * wall-clock sample on a shared runner is not a budget check: a loaded CI runner baked the maps
- * in 300–415 ms (#89), up to about 2× MAP_BAKE_BUDGET_MS, where a typical CI run takes 215–240 ms.
- * 3× still catches a bake gone badly wrong (several times the work it does now).
+ * in 300–415 ms (#89), up to about 2× MAP_BAKE_BUDGET_MS, where a typical CI run then took 215–240 ms
+ * (and 110–135 ms since #122). 3× still catches a bake gone badly wrong.
  */
 export const BAKE_WALL_CLOCK_SLACK = 3;
 
