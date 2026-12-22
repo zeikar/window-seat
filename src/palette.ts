@@ -96,18 +96,20 @@ export interface Palette {
 
   // Aerial perspective and height fog (#53; render/atmosphere/aerial.ts): between the eye and a
   // surface the air (the model above) and a low ground haze attenuate the surface's light and
-  // scatter in the sky's, read from the sky view in the direction looked.
+  // scatter in the sky's, near the horizon in the direction looked.
   /**
    * The haze's extinction at the ground (per km), over the air's own: the most of the fading
-   * with distance (at 1 per km a surface 1 km off keeps e⁻¹ of its light).
+   * with distance (at 1 per km a surface 1 km off keeps e⁻¹ of its light). It is an evening's
+   * ground haze, dense enough that the middle band's rows step back (config.ts, AERIAL_START_M);
+   * much denser and a hillside 60 m off turns brown.
    */
   readonly fogDensity: number;
   /** How fast the haze thins with height (per m): its density falls by e every 1/falloff metres up. */
   readonly fogFalloff: number;
   /**
-   * The most (0–1) the atmosphere may fade a surface into the sky's light. The in-scattering it
-   * takes from the sky view is that of the whole sky's path, too bright at grazing angles: held
-   * under this, a far silhouette never melts into the sky behind it.
+   * The most (0–1) the atmosphere may fade a surface into the sky's light. The light it scatters
+   * in is that of the whole path to the sky, too bright for a shorter one: held under this, a far
+   * silhouette never melts into the sky behind it.
    */
   readonly fogMax: number;
 
@@ -193,8 +195,8 @@ export const GOLDEN_HOUR: Palette = {
   groundAlbedo: 0.3,
   sunIntensity: 7,
 
-  fogDensity: 1,
-  fogFalloff: 0.08,
+  fogDensity: 3.0,
+  fogFalloff: 0.06,
   fogMax: 0.92,
 
   skyHorizonPull: 0.9,

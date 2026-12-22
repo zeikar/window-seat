@@ -373,12 +373,29 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
 // Look (colours live in palette.ts)
 /**
  * Aerial perspective and height fog (#53; render/atmosphere/aerial.ts) start this far from the
- * eye (m), as a painted background keeps its near and middle ground clear and hazes only the
- * distance: the air is integrated from here on. Within it the carriage and the scenery of the
- * near and middle bands are drawn as lit, and their fragments skip the sky lookup. (The palette
- * sets the fog's density, falloff and maximum.)
+ * eye (m). Within it nothing is touched: the carriage, the fence and the poles stay crisp, and
+ * their fragments skip the haze. From here on it builds up gently through the middle band, so its
+ * rows of houses and paddies step back: with the golden hour's haze (palette.ts, fogDensity) a
+ * house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%. At 150 m
+ * (where it began at first) the whole middle band was clear and its scale didn't read.
  */
-export const AERIAL_START_M = 150;
+export const AERIAL_START_M = 15;
+/**
+ * A thin haze scatters the light of the sky this far above the horizon (the sine of the
+ * elevation, about 7°), which is pink-violet away from the sun and peach towards it; as it
+ * thickens its light becomes the horizon's own. The horizon's alone, a dusty orange all round,
+ * browned the middle band's greens.
+ */
+export const AERIAL_SKY_LIFT = 0.13;
+/** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
+export const AERIAL_SKY_SAMPLES = 13;
+/**
+ * The CPU tables that fit is drawn from, filled once per palette (about 5 ms); a sun move only
+ * samples the sky again (about 0.3 ms). Multiple scattering keeps its sun angles, which a low sun
+ * needs, and only the ends of its altitudes. Within 2% of the full tables' sky at the golden hour.
+ */
+export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
+export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
 /** Extra shadow-tint colour added in the shadow band, so dark surfaces still shade to a hue. */
 export const SHADOW_LIFT = 0.05;
 /** Width (texels) of the shared toon ramp texture. */
@@ -1278,17 +1295,27 @@ export const RIDGE_FOOT_M = 5;
  * Aerial-perspective step of each ridge layer, nearest first: how far (0–1) the atmosphere fades
  * it into the sky's light in its direction (1 − transmittance). Each layer takes one optical
  * depth, −ln(1 − step), whatever its distance on screen, so the layers stay flat and stepped
- * apart (render/atmosphere/aerial.ts, ridgeFogDepth).
+ * apart (render/atmosphere/aerial.ts, ridgeFogDepth). The nearest two rise above the ground haze
+ * the plain before them lies in, so their crests stay the darkest things in the distance, and
+ * the farthest is nearly the sky's own colour.
  */
-export const RIDGE_FOG_STEPS: readonly number[] = [0.04, 0.12, 0.4, 0.66];
+export const RIDGE_FOG_STEPS: readonly number[] = [0.12, 0.25, 0.52, 0.8];
 /**
- * The haze gathering at a ridge's foot: the palette's ground haze (its density at the ground)
- * over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³ at
- * RIDGE_FOOT_HEIGHT of its height range. Each layer stands for hills of its own size, its foot in
- * the haze of its own valley, so the haze parts each layer from the one in front of it.
+ * A ridge's haze takes the sky's light at the ridge's own elevation, up to this share of
+ * AERIAL_SKY_LIFT: at the horizon's, the far ridges would stand brown against a pink sky, and at
+ * all of it they would lose their pink.
  */
-export const RIDGE_FOOT_HAZE_M = 290;
-export const RIDGE_FOOT_HEIGHT = 0.6;
+export const RIDGE_SKY_LIFT = 0.8;
+/**
+ * The haze gathering at a ridge's foot: the ground haze (the palette's density, at the eye's
+ * height) over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³
+ * at RIDGE_FOOT_HEIGHT of its height range. About what lies between the eye and the tree line
+ * (300 m), so the plain runs into the tree line's foot without an edge. Each layer stands for
+ * hills of its own size, its foot in the haze of its own valley, so the haze parts each layer
+ * from the one in front of it.
+ */
+export const RIDGE_FOOT_HAZE_M = 330;
+export const RIDGE_FOOT_HEIGHT = 0.5;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
 //

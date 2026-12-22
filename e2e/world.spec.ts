@@ -309,26 +309,25 @@ function luminance(p: Pixel): number {
 /**
  * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
  * two columns: each point a few pixels inside its layer, below the crest's rim, nearest layer
- * last. Found by drawing each layer in a flat colour of its own; the sky just above the
- * farthest crest comes first.
+ * first; and the sky just above the farthest crest, clear of the wires (with the clouds hidden).
  */
 const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
   {
-    sky: [1000 / 1280, 186 / 720],
+    sky: [200 / 1280, 187 / 720],
     layers: [
-      [1000 / 1280, 287 / 720],
-      [1000 / 1280, 263 / 720],
-      [1000 / 1280, 230 / 720],
-      [1000 / 1280, 201 / 720],
+      [200 / 1280, 283 / 720],
+      [200 / 1280, 260 / 720],
+      [200 / 1280, 218 / 720],
+      [200 / 1280, 202 / 720],
     ],
   },
   {
-    sky: [900 / 1280, 186 / 720],
+    sky: [390 / 1280, 190 / 720],
     layers: [
-      [900 / 1280, 288 / 720],
-      [900 / 1280, 266 / 720],
-      [900 / 1280, 234 / 720],
-      [900 / 1280, 203 / 720],
+      [390 / 1280, 283 / 720],
+      [390 / 1280, 264 / 720],
+      [390 / 1280, 220 / 720],
+      [390 / 1280, 204 / 720],
     ],
   },
 ];
@@ -342,6 +341,8 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   const problems = collectErrors(page);
   await page.goto('./?seed=7&freeze=500');
   await ready(page);
+  // The clear sky behind the farthest ridge, whatever cloud stands there.
+  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false));
   for (const [c, column] of RIDGE_COLUMNS.entries()) {
     const [sky, ...layers] = await samples(page, [column.sky, ...column.layers]);
     const lum = layers.map((p) => luminance(p));
@@ -351,6 +352,15 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
     // The farthest layer still stands out against the sky behind it (the palette's fogMax).
     expect(luminance(sky!) - lum[lum.length - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
   }
+  // The haze at the tree line's foot is the sky's light in its direction: warmer (red over blue)
+  // on the sun's side of the frame, its right, than on the other.
+  const [left, right] = await samples(page, [
+    [100 / 1280, 300 / 720],
+    [1100 / 1280, 300 / 720],
+  ]);
+  const haze = `haze left ${left!.slice(0, 3)}, right ${right!.slice(0, 3)}`;
+  testInfo.annotations.push({ type: 'haze', description: haze });
+  expect(right![0]! - right![2]!, haze).toBeGreaterThan(left![0]! - left![2]! + 15);
   const screenshot = await page.screenshot({ path: testInfo.outputPath('ridges.png') });
   await testInfo.attach('ridges', { body: screenshot, contentType: 'image/png' });
   expect(problems).toEqual([]);

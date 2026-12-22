@@ -10,7 +10,7 @@ import {
   type IUniform,
   type Texture,
 } from 'three';
-import { ATMOSPHERE_VIEW_ALTITUDE_KM, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
+import { ATMOSPHERE_VIEW_ALTITUDE_KM, CAMERA_HEIGHT, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
 import type { Palette, RampStop } from '../palette';
 import { airExtinction, atmosphereModel, type AtmosphereModel, type Rgb } from './atmosphere/skyRadiance';
 
@@ -34,7 +34,7 @@ export interface LookUniforms {
   uAmbient: IUniform<Color>;
   /**
    * Aerial perspective (render/atmosphere/aerial.ts): the air's extinction at the eye (per m,
-   * linear RGB, from the palette's atmosphere), the haze's at the ground (per m) and its falloff
+   * linear RGB, from the palette's atmosphere), the haze's at the eye's height (per m) and its falloff
    * with height (per m), and the most the two may fade a surface (0–1).
    */
   uAerialExtinction: IUniform<Vector3>;
@@ -176,7 +176,7 @@ function writeAerial(u: LookUniforms, palette: Palette): void {
   aerialModel = atmosphereModel(palette, aerialModel ?? undefined);
   airExtinction(aerialModel, ATMOSPHERE_VIEW_ALTITUDE_KM, aerialExtinction);
   u.uAerialExtinction.value.set(aerialExtinction[0] / 1000, aerialExtinction[1] / 1000, aerialExtinction[2] / 1000);
-  u.uFogDensity.value = palette.fogDensity / 1000;
+  u.uFogDensity.value = (palette.fogDensity / 1000) * Math.exp(-palette.fogFalloff * CAMERA_HEIGHT);
   u.uFogFalloff.value = palette.fogFalloff;
   u.uFogMax.value = palette.fogMax;
 }

@@ -1,5 +1,15 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
-import { GARDEN_ROW_M, LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOOT_HAZE_M, RIDGE_LAYERS } from '../config';
+import {
+  AERIAL_SKY_LIFT,
+  GARDEN_ROW_M,
+  LEVEE_WIDTH_M,
+  RICE_OPACITY,
+  RICE_ROW_COVER,
+  RICE_ROW_M,
+  RIDGE_FOOT_HAZE_M,
+  RIDGE_LAYERS,
+  RIDGE_SKY_LIFT,
+} from '../config';
 import { ALBEDO, CROSSING, LAND } from '../palette';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
@@ -322,11 +332,14 @@ void main() {
   // A flat, backlit silhouette: a shadow-tinted body seen through the atmosphere at one optical
   // depth per layer (RIDGE_FOG_STEPS), whatever its distance on screen, so the layers stay flat
   // and stepped apart, with the ground haze gathering at its foot, thinning up its slopes. The
-  // light scattered in is the sky's in its direction, the sky it stands against.
+  // light scattered in is the sky's in its azimuth, from the horizon's at its foot (as the
+  // plain's before it) to the sky's it stands against (RIDGE_SKY_LIFT).
   vec3 color = base * (uShadowTint + uAmbient) * 1.3;
   vec3 dir = normalize(vWorld - cameraPosition);
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);
-  color = atmosphereBlend(color, dir, vec3(fogDepth + foot));
+  float through = exp(-(fogDepth + foot));
+  float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
+  color = atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through));
 
   // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels.
   vec2 flatDir = dir.xz / max(length(dir.xz), 1e-4);
