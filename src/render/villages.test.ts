@@ -7,6 +7,7 @@ import {
   Matrix4,
   Mesh,
   type Object3D,
+  Points,
   RepeatWrapping,
   type ShaderMaterial,
   Vector3,
@@ -17,14 +18,13 @@ import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { MAX_TREES_PER_KIND, TREE_KINDS } from '../world/forests';
 import { generateChunk } from '../world/generate';
-import { HOUSE_TYPES, MAX_HOUSES_PER_TYPE, MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS } from '../world/villages';
+import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS } from '../world/villages';
 import {
   bakeCount,
   getBakedTextures,
   KAWARA_ATLAS_HEIGHT,
   KAWARA_ATLAS_WIDTH,
   KAWARA_BANDS,
-  KAWARA_COLUMNS,
   kawaraBandV,
   paintImages,
   paintKawara,
@@ -32,9 +32,10 @@ import {
 } from './bake';
 import type { MiddleSlot } from './ChunkBuilder';
 import { forestLayer, treeGeometry } from './forests';
+import { KAWARA_COLUMNS } from './houseAtlas';
 import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
 import { createLook } from './toon';
-import { houseGeometry, vendingGeometry, villageLayer } from './villages';
+import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES, vendingGeometry, villageLayer } from './villages';
 import { World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -72,6 +73,7 @@ function middleLayers(world: World, name: string): { slot: MiddleSlot; index: nu
 
 const instanced = (object: Object3D, name: string): InstancedMesh =>
   object.getObjectByName(name) as InstancedMesh;
+const housesOf = (object: Object3D): Mesh<BufferGeometry> => object.getObjectByName('houses-body') as Mesh<BufferGeometry>;
 
 describe('the kawara atlas', () => {
   it('is painted once, at startup, with the other textures, and tiles its bands down the atlas', () => {
@@ -85,7 +87,7 @@ describe('the kawara atlas', () => {
     // Every village and forest mesh samples the one baked atlas.
     const maps = new Set<unknown>();
     world.object.traverse((o) => {
-      if (o instanceof InstancedMesh && /^(houses|vending|trees)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
+      if (o instanceof Mesh && /^(houses|vending|trees)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
     });
     expect([...maps]).toEqual([textures.kawara]);
     world.dispose();
@@ -105,7 +107,7 @@ describe('the kawara atlas', () => {
     expect(paintKawara(11).data).toEqual(a.data);
     expect(paintImages(11).kawara.data).toEqual(paintKawara(11 + 29).data);
     const [roof0, roof1] = KAWARA_BANDS.roof;
-    const [wall0, wall1] = KAWARA_BANDS.wallLower;
+    const [wall0, wall1] = KAWARA_BANDS.wallPlaster;
     const [plaster0, plaster1] = KAWARA_BANDS.plaster;
     expect(luma(a, roof0, roof1)).toBeLessThan(110);
     expect(luma(a, plaster0, plaster1)).toBeGreaterThan(220);
@@ -139,29 +141,6 @@ describe('the kawara atlas', () => {
 });
 
 describe('village and forest geometries', () => {
-  it('build each house type with walls, a kawara roof above them and a ridge, its front along +z', () => {
-    for (const type of HOUSE_TYPES) {
-      const g = houseGeometry(type);
-      g.computeBoundingBox();
-      const box = g.boundingBox!;
-      expect(box.min.y).toBeGreaterThanOrEqual(0);
-      expect(box.max.y).toBeGreaterThan(4);
-      // Wider along x (its front) than deep.
-      expect(box.max.x - box.min.x).toBeGreaterThan(box.max.z - box.min.z);
-      const uv = g.getAttribute('uv') as BufferAttribute;
-      const [r0, r1] = kawaraBandV('roof');
-      let roofTop = 0;
-      const pos = g.getAttribute('position') as BufferAttribute;
-      const nor = g.getAttribute('normal') as BufferAttribute;
-      for (let i = 0; i < uv.count; i++) {
-        if (uv.getY(i) >= r0 && uv.getY(i) <= r1 && nor.getY(i) > 0.3) roofTop = Math.max(roofTop, pos.getY(i));
-      }
-      // The tiles reach the top of the house.
-      expect(roofTop).toBeGreaterThan(box.max.y - 0.5);
-      g.dispose();
-    }
-  });
-
   it('build fictional vending machines and trees on the atlas', () => {
     for (const kind of VILLAGE_VENDING_KINDS) {
       const g = vendingGeometry(kind);
@@ -252,16 +231,18 @@ describe('the village and forest layers', () => {
     expect([...turns].sort((a, b) => a - b)).toEqual([-Math.PI / 2, 0, Math.PI / 2, Math.PI]);
   });
 
-  it('size each pool from the most a chunk holds, one instanced mesh per house type, vending scheme and tree kind', () => {
+  it('size each pool from the most a chunk holds: one house mesh a slot, and an instanced one per vending scheme and tree kind', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const villages = middleLayers(world, 'villages');
     const forests = middleLayers(world, 'forests');
     expect(villages.length).toBe(world.middle.slots.filter((s) => s.group.visible).length);
     for (const { object } of villages) {
-      for (const t of HOUSE_TYPES) expect(instanced(object, `houses-${t}`).instanceMatrix.count).toBe(MAX_HOUSES_PER_TYPE);
+      const { geometry } = housesOf(object);
+      expect(geometry.getAttribute('position').count).toBe(MAX_HOUSE_VERTICES);
+      expect(geometry.index!.count).toBe(MAX_HOUSE_TRIANGLES * 3);
       for (const k of VILLAGE_VENDING_KINDS) expect(instanced(object, `vending-${k}`).instanceMatrix.count).toBe(MAX_VILLAGE_VENDING_PER_KIND);
-      expect(object.children.filter((o) => o instanceof InstancedMesh && /^houses-[a-z]+$/.test(o.name))).toHaveLength(HOUSE_TYPES.length);
+      expect(object.children.filter((o) => o instanceof Mesh && /^houses-[a-z]+$/.test(o.name)).map((o) => (o as Mesh).geometry)).toEqual([geometry, geometry]);
     }
     for (const { object } of forests) {
       for (const k of TREE_KINDS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREES_PER_KIND);
@@ -274,26 +255,19 @@ describe('the village and forest layers', () => {
       const world = new World(look, textures, { seed });
       world.prime(villageCore(seed));
       let houses = 0;
-      const m = new Matrix4();
-      const at = new Vector3();
       for (const { index, object } of middleLayers(world, 'villages')) {
         const chunk = generateChunk(seed, index);
-        for (const t of HOUSE_TYPES) {
-          const list = chunk.middle.houses.filter((h) => h.type === t);
-          const mesh = instanced(object, `houses-${t}`);
-          expect(mesh.count).toBe(list.length);
-          list.forEach((h, i) => {
-            mesh.getMatrixAt(i, m);
-            at.setFromMatrixPosition(m);
-            expect(at.x).toBeCloseTo(h.x, 3);
-            expect(at.z).toBeCloseTo(-h.lateral, 3);
-            // Its front, the geometry's +z, towards the road it is turned to.
-            const f = new Vector3(0, 0, 1).transformDirection(m);
-            expect(f.x).toBeCloseTo(Math.sin(h.rotation), 5);
-            expect(f.z).toBeCloseTo(Math.cos(h.rotation), 5);
-            houses++;
-          });
+        // The slot's mesh is what its houses write (render/houseMesh.test.ts: each where it stands).
+        const { geometry } = housesOf(object);
+        const want = createHouseGeometry();
+        const triangles = fillHouses(want.geometry, want.writer, chunk.middle.houses);
+        expect(housesOf(object).visible).toBe(triangles > 0);
+        for (const name of ['position', 'normal', 'uv']) {
+          const [got, wanted] = [geometry, want.geometry].map((g) => (g.getAttribute(name) as BufferAttribute).array.slice(0, want.writer.vertices * (name === 'uv' ? 2 : 3)));
+          expect(got, name).toEqual(wanted);
         }
+        expect(geometry.index!.array.slice(0, triangles * 3)).toEqual(want.geometry.index!.array.slice(0, triangles * 3));
+        houses += chunk.middle.houses.length;
         for (const k of VILLAGE_VENDING_KINDS) {
           expect(instanced(object, `vending-${k}`).count).toBe(chunk.middle.vendingMachines.filter((v) => v.kind === k).length);
         }
@@ -331,16 +305,32 @@ describe('the village and forest layers', () => {
         }
       }
     }
+    // The houses' vertices and index likewise.
+    let filled = 0;
+    for (const { index, object } of middleLayers(world, 'villages')) {
+      const { geometry } = housesOf(object);
+      const { houses } = generateChunk(7, index).middle;
+      if (houses.length === 0) continue;
+      const want = createHouseGeometry();
+      const triangles = fillHouses(want.geometry, want.writer, houses);
+      expect((geometry.getAttribute('position') as BufferAttribute).updateRanges).toEqual([{ start: 0, count: want.writer.vertices * 3 }]);
+      expect(geometry.index!.updateRanges).toEqual([{ start: 0, count: triangles * 3 }]);
+      filled++;
+    }
+    expect(filled).toBeGreaterThan(0);
     expect(used).toBeGreaterThan(3);
     expect(empty).toBeGreaterThan(0);
     world.dispose();
   });
 
-  it('outline every house type and vending scheme with an inverted hull sharing its instances', () => {
+  it('outline the houses with an inverted hull on their own geometry, and every vending scheme with one sharing its instances', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const { object } = middleLayers(world, 'villages')[0]!;
-    for (const name of [...HOUSE_TYPES.map((t) => `houses-${t}`), ...VILLAGE_VENDING_KINDS.map((k) => `vending-${k}`)]) {
+    const hull = object.getObjectByName('houses-body-outline') as Mesh;
+    expect(hull.geometry).toBe(housesOf(object).geometry);
+    expect((hull.material as ShaderMaterial).name).toBe('surface-outline');
+    for (const name of VILLAGE_VENDING_KINDS.map((k) => `vending-${k}`)) {
       const mesh = instanced(object, name);
       const outline = object.children.find((o) => o !== mesh && o instanceof InstancedMesh && o.geometry === mesh.geometry) as InstancedMesh;
       expect(outline).toBeDefined();
@@ -366,12 +356,12 @@ describe('the village and forest layers', () => {
       return { geometries, materials, meshes };
     };
     const before = collect();
-    let villageInstances = 0;
+    let villages = 0;
     let treeInstances = 0;
     for (let d = 0; d < 12_000; d += 9) {
       world.update(d);
       if (d % 900 !== 0) continue;
-      for (const { object } of middleLayers(world, 'villages')) for (const t of HOUSE_TYPES) villageInstances += instanced(object, `houses-${t}`).count;
+      for (const { object } of middleLayers(world, 'villages')) if (housesOf(object).visible) villages++;
       for (const { object } of middleLayers(world, 'forests')) for (const k of TREE_KINDS) treeInstances += instanced(object, `trees-${k}`).count;
     }
     const after = collect();
@@ -379,7 +369,7 @@ describe('the village and forest layers', () => {
     expect([...after.geometries]).toEqual([...before.geometries]);
     expect([...after.materials]).toEqual([...before.materials]);
     // The ride passed villages and forests on the way.
-    expect(villageInstances).toBeGreaterThan(20);
+    expect(villages).toBeGreaterThan(5);
     expect(treeInstances).toBeGreaterThan(200);
     world.dispose();
   });
@@ -391,16 +381,19 @@ describe('the village and forest layers', () => {
     for (const slot of world.middle.slots) {
       for (const layer of slot.layers) expect(layer.update).toBeUndefined();
     }
-    // There are no houses here, but the first house mesh is still drawn (with no instances),
+    // There are no machines here, but their first mesh is still drawn (with no instances),
     // so the atlas and its shader are ready before the first village.
     const layers = middleLayers(world, 'villages');
     expect(layers.length).toBeGreaterThan(0);
     for (const { object } of layers) {
-      const primer = instanced(object, `houses-${HOUSE_TYPES[0]}`);
+      const primer = instanced(object, `vending-${VILLAGE_VENDING_KINDS[0]}`);
       expect(primer.count).toBe(0);
       expect(primer.visible).toBe(true);
       expect(primer.frustumCulled).toBe(false);
-      expect(instanced(object, `houses-${HOUSE_TYPES[1]}`).visible).toBe(false);
+      expect(instanced(object, `vending-${VILLAGE_VENDING_KINDS[1]}`).visible).toBe(false);
+      expect(housesOf(object).visible).toBe(false);
+      // And the houses' buffers are in every frame's scene, so none is made mid-ride.
+      expect(object.children.some((o) => o instanceof Points && o.geometry === housesOf(object).geometry && o.visible && !o.frustumCulled)).toBe(true);
     }
     world.dispose();
   });

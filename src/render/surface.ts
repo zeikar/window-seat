@@ -90,6 +90,12 @@ export interface SurfaceOptions {
    * into the target's alpha. Only for a surface that carries no hull there; none by default.
    */
   readonly ink?: Ink;
+  /**
+   * How strongly the map's own light shines: its alpha is the share of a texel's colour that is
+   * lit from elsewhere, 1 for all of it, and the rest shines this many times itself (a lit window,
+   * render/houseAtlas.ts). None by default.
+   */
+  readonly glow?: number;
 }
 
 /**
@@ -465,6 +471,8 @@ uniform float uEnvSky;
 uniform float uInk;
 #ifdef USE_SURFACE_MAP
   uniform sampler2D uMap;
+  // How strongly the map's own light shines (its alpha: 1 for none), 0 for none.
+  uniform float uGlow;
 #endif
 varying vec3 vNormalW;
 varying vec3 vWorld;
@@ -489,7 +497,8 @@ void main() {
     base *= vTint;
   #endif
   #ifdef USE_SURFACE_MAP
-    base *= texture2D(uMap, vUv).rgb;
+    vec4 texel = texture2D(uMap, vUv);
+    base *= texel.rgb;
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
@@ -547,6 +556,10 @@ void main() {
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
+  #ifdef USE_SURFACE_MAP
+    color += base * (uGlow * (1.0 - texel.a));
+  #endif
+
   // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));
   #include <tonemapping_fragment>
@@ -596,7 +609,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
-      ...(options.map ? { uMap: { value: options.map } } : {}),
+      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 } } : {}),
       ...(maps
         ? {
             uSurfaceMaps: { value: maps.texture },

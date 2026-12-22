@@ -6,49 +6,41 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  Points,
   type ShaderMaterial,
+  Sphere,
   Vector3,
 } from 'three';
 import {
   FIELD_TILE_M,
-  HOUSE_SHAPES,
   TRAVEL_SCREEN_X,
   VILLAGE_VENDING_DEPTH_M,
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_VENDING_WIDTH_M,
 } from '../config';
+import { WINDOW_GLOW } from '../materials';
 import { VILLAGE } from '../palette';
 import type { ChunkDescription, GroundCover } from '../world/generate';
-import {
-  HOUSE_TYPES,
-  MAX_HOUSES_PER_TYPE,
-  MAX_VILLAGE_VENDING_PER_KIND,
-  VILLAGE_VENDING_KINDS,
-  type HouseType,
-  type VendingKind,
-} from '../world/villages';
-import {
-  KAWARA_EAVE_M,
-  KAWARA_SLOPE_M,
-  kawaraBandV,
-  WALL_REPEAT_M,
-  type KawaraBand,
-} from './bake';
+import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type VendingKind } from '../world/villages';
+import { kawaraBandV, type KawaraBand } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
+import { KAWARA_EAVE_M, KAWARA_SLOPE_M } from './houseAtlas';
+import { HouseWriter } from './houseMesh';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, surfaceNormalMaps } from './surface';
 
 /*
  * The village layer (middle band): rural houses under dark kawara roofs, the vending machines
  * in front of some of them and by the crossing roads, and the village ground they stand on
  * (the `village` cover, which the band's own ground leaves to this layer).
  *
- * Every house type and vending scheme is one shared geometry, made once per world, mapped onto
- * the kawara atlas (render/bake.ts): roof slopes onto the tile courses, walls onto the plaster
- * storeys with their windows, ridges and eaves onto flat swatches. So every mesh of the layer
- * shares one toon material and one texture. Each slot holds one InstancedMesh per house type
- * (with an inverted-hull outline sharing its instances, drawn on Low: from Medium up the depth
- * edges ink the houses, post/edges.ts) and per vending scheme, sized for the
- * most a chunk can hold, and a ground mesh of fixed size, all refilled in place per chunk.
+ * No two houses are alike, so a chunk's are written house by house into one mesh of its slot
+ * (render/houseMesh.ts), of a fixed size and refilled in place. Every surface of it is on the
+ * kawara atlas (render/bake.ts, render/houseAtlas.ts), so it is one draw, with one more for the
+ * thin fittings, which take no ink, and one per shadow cascade. A vending scheme is one shared
+ * geometry, an InstancedMesh a slot, sized for the most a chunk can hold.
+ *
+ * On Low an inverted hull outlines the houses and the machines; from Medium up the depth edges ink
+ * them (post/edges.ts). Low draws the houses without their relief and fittings.
  */
 
 export type V3 = readonly [number, number, number];
@@ -181,48 +173,20 @@ export function bar(b: ShapeBuilder, x0: number, x1: number, y0: readonly [numbe
 export const block = (b: ShapeBuilder, x: number, z: number, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void =>
   bar(b, x - width / 2, x + width / 2, [y0, y1], [y0, y1], depth, band, z);
 
-/**
- * The four walls of a box `width` × `depth` from height `y0` to `y1`, mapped onto a wall band
- * (a storey, windows centred on each face) or a swatch.
- */
+/** The four walls of a box `width` × `depth` from height `y0` to `y1`, in a swatch. */
 export function walls(b: ShapeBuilder, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void {
   const hx = width / 2;
   const hz = depth / 2;
-  const [v0, v1] = kawaraBandV(band);
   const sides: [V3, V3, V3][] = [
     [[-hx, 0, hz], [hx, 0, hz], [0, 0, 1]],
     [[hx, 0, hz], [hx, 0, -hz], [1, 0, 0]],
     [[hx, 0, -hz], [-hx, 0, -hz], [0, 0, -1]],
     [[-hx, 0, -hz], [-hx, 0, hz], [-1, 0, 0]],
   ];
-  const storey = band === 'wallLower' || band === 'wallUpper';
-  for (const [p, q, n] of sides) {
-    const corners: V3[] = [
-      [p[0], y0, p[2]],
-      [q[0], y0, q[2]],
-      [q[0], y1, q[2]],
-      [p[0], y1, p[2]],
-    ];
-    if (!storey) {
-      b.swatch(corners, band, n);
-      continue;
-    }
-    const length = Math.hypot(q[0] - p[0], q[2] - p[2]) / WALL_REPEAT_M;
-    const u0 = 0.5 - length / 2;
-    b.face(
-      corners,
-      [
-        [u0, v0],
-        [u0 + length, v0],
-        [u0 + length, v1],
-        [u0, v1],
-      ],
-      n,
-    );
-  }
+  for (const [p, q, n] of sides) b.swatch([[p[0], y0, p[2]], [q[0], y0, q[2]], [q[0], y1, q[2]], [p[0], y1, p[2]]], band, n);
 }
 
-/** The plastered gable triangles at both ends (±x) of a gabled roof. */
+/** The gable triangles at both ends (±x) of a gabled roof, in a swatch. */
 export function gables(b: ShapeBuilder, width: number, depth: number, wallHeight: number, ridge: number, band: KawaraBand = 'plaster'): void {
   for (const sx of [-1, 1]) {
     const x = (sx * width) / 2;
@@ -236,99 +200,6 @@ export function gables(b: ShapeBuilder, width: number, depth: number, wallHeight
       [sx, 0, 0],
     );
   }
-}
-
-/** A pent roof (hisashi) along both long walls at the first floor of a two-storey house. */
-function pentRoofs(b: ShapeBuilder, width: number, depth: number, at: number): void {
-  const reach = 0.85;
-  const drop = reach * 0.45;
-  const hx = width / 2 + 0.15;
-  for (const sz of [1, -1]) {
-    const wall = (sz * depth) / 2;
-    const edge = sz * (depth / 2 + reach);
-    roofSlab(
-      b,
-      [
-        [-hx, at - drop, edge],
-        [hx, at - drop, edge],
-        [hx, at, wall],
-        [-hx, at, wall],
-      ],
-      [0, 1, 3],
-    );
-  }
-}
-
-/** One house type's geometry at scale 1: base centred at the origin, its front (+z) a long wall. */
-export function houseGeometry(type: HouseType): BufferGeometry {
-  const s = HOUSE_SHAPES[type];
-  const b = new ShapeBuilder();
-  const hx = s.width / 2 + s.overhang;
-  const hz = s.depth / 2 + s.overhang;
-  const eave = s.wallHeight - s.overhang * s.pitch;
-  const ridge = s.wallHeight + (s.depth / 2) * s.pitch;
-  if (type === 'storehouse') {
-    // A kura: a dark footing and lower wall, white plaster above.
-    const skirt = 1.3;
-    walls(b, s.width, s.depth, 0, skirt, 'footing');
-    walls(b, s.width, s.depth, skirt, s.wallHeight, 'plaster');
-  } else {
-    for (let storey = 0; storey < s.storeys; storey++) {
-      const y0 = (s.wallHeight * storey) / s.storeys;
-      const y1 = (s.wallHeight * (storey + 1)) / s.storeys;
-      walls(b, s.width, s.depth, y0, y1, storey === 0 ? 'wallLower' : 'wallUpper');
-    }
-  }
-  if (type === 'hipped') {
-    // A hipped roof: two long slopes up to a short ridge, and a triangular hip at each end.
-    const run = hz;
-    const r0 = -hx + run;
-    const r1 = hx - run;
-    for (const sz of [1, -1]) {
-      roofSlab(
-        b,
-        [
-          [-hx * sz, eave, hz * sz],
-          [hx * sz, eave, hz * sz],
-          [r1 * sz, ridge, 0],
-          [r0 * sz, ridge, 0],
-        ],
-        [0],
-      );
-      roofSlab(
-        b,
-        [
-          [hx * sz, eave, hz * sz],
-          [hx * sz, eave, -hz * sz],
-          [r1 * sz, ridge, 0],
-        ],
-        [0],
-      );
-      // Hip caps down each corner.
-      beam(b, [r1 * sz, ridge, 0], [hx * sz, eave, hz], 0.32, 0.22);
-      beam(b, [r1 * sz, ridge, 0], [hx * sz, eave, -hz], 0.32, 0.22);
-    }
-    beam(b, [r0 - 0.15, ridge, 0], [r1 + 0.15, ridge, 0], 0.42, 0.32);
-  } else {
-    // A gabled roof: two slopes over the long walls, overhanging the gables too.
-    gables(b, s.width, s.depth, s.wallHeight, ridge);
-    for (const sz of [1, -1]) {
-      roofSlab(
-        b,
-        [
-          [-hx, eave, hz * sz],
-          [hx, eave, hz * sz],
-          [hx, ridge, 0],
-          [-hx, ridge, 0],
-        ],
-        [0, 1, 3],
-      );
-    }
-    const cap = type === 'storehouse' ? 0.55 : 0.4;
-    beam(b, [-hx - 0.1, ridge, 0], [hx + 0.1, ridge, 0], cap, cap * 0.75);
-    if (s.storeys > 1) pentRoofs(b, s.width, s.depth, s.wallHeight / s.storeys + 0.35);
-  }
-  return b.geometry();
 }
 
 /** A vending machine's geometry: base centred at the origin, its front (+z) painted from its scheme's band. */
@@ -501,50 +372,118 @@ function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh 
   return outline;
 }
 
+/**
+ * The most vertices and triangles one chunk's houses are written in. render/houseMesh.test.ts checks
+ * a sample of chunks stays within 80% of them; past them whole faces would be left out.
+ */
+export const MAX_HOUSE_VERTICES = 24_000;
+export const MAX_HOUSE_TRIANGLES = 13_000;
+
+/** A slot's empty house geometry, and the writer that fills it. */
+export function createHouseGeometry(): { geometry: BufferGeometry; writer: HouseWriter } {
+  const geometry = new BufferGeometry();
+  const attribute = (name: string, size: number): Float32Array => {
+    const a = new BufferAttribute(new Float32Array(MAX_HOUSE_VERTICES * size), size);
+    a.setUsage(DynamicDrawUsage);
+    geometry.setAttribute(name, a);
+    return a.array as Float32Array;
+  };
+  const index = new BufferAttribute(new Uint16Array(MAX_HOUSE_TRIANGLES * 3), 1);
+  index.setUsage(DynamicDrawUsage);
+  geometry.setIndex(index);
+  geometry.setDrawRange(0, 0);
+  geometry.boundingSphere = new Sphere();
+  return { geometry, writer: new HouseWriter(attribute('position', 3), attribute('normal', 3), attribute('uv', 2), index.array as Uint16Array) };
+}
+
+/** Write houses into a slot's geometry, bound it by them, and flag what they use of it for upload; returns the triangles. */
+export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses: readonly House[]): number {
+  const filled = writer.vertices;
+  writer.reset();
+  for (const h of houses) writer.house(h);
+  // Nothing of the last chunk is left past what this one wrote.
+  if (filled > writer.vertices) writer.position.fill(0, writer.vertices * 3, filled * 3);
+  const triangles = writer.finish();
+  if (triangles === 0) return 0;
+  for (const a of [geometry.getAttribute('position'), geometry.getAttribute('normal'), geometry.getAttribute('uv'), geometry.index] as BufferAttribute[]) {
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, a === geometry.index ? triangles * 3 : writer.vertices * a.itemSize);
+    a.needsUpdate = true;
+  }
+  const p = writer.position;
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < writer.vertices * 3; i++) {
+    const k = i % 3;
+    if (p[i]! < lo[k]!) lo[k] = p[i]!;
+    if (p[i]! > hi[k]!) hi[k] = p[i]!;
+  }
+  const { center } = geometry.boundingSphere!;
+  center.set((lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2);
+  geometry.boundingSphere!.radius = Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2;
+  return triangles;
+}
+
 /** The village layer kind: houses, vending machines and the village ground, in the middle band. */
 export const villageLayer: LayerKind<ChunkDescription> = {
   name: 'villages',
   setup({ look, textures }) {
-    const houseGeometries = HOUSE_TYPES.map(houseGeometry);
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
-    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid' });
+    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid', glow: WINDOW_GLOW });
+    // A gutter or a washing pole is a pixel or two wide: inked, it would be a black line and no more.
+    const fittingMaterial = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { large: true });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();
         object.name = 'villages';
-        const houses = houseGeometries.map((g, t) => {
-          const mesh = new InstancedMesh(g, material, MAX_HOUSES_PER_TYPE);
-          mesh.name = `houses-${HOUSE_TYPES[t]}`;
+        const { geometry, writer } = createHouseGeometry();
+        const own = (name: string, of: ShaderMaterial): Mesh => {
+          const mesh = new Mesh(geometry, of);
+          mesh.name = name;
+          mesh.visible = false;
+          object.add(mesh);
           return mesh;
-        });
-        const outlines = houses.map((mesh) => outlined(mesh, outlineMaterial));
+        };
+        const houses = own('houses-body', material);
+        const hull = own('houses-body-outline', outlineMaterial);
+        const fittings = own('houses-fittings', fittingMaterial);
+        // Each pass draws its own run of the one index, set as it comes to it.
+        const [solid, face, relief, fitting] = [0, 1, 2, 3] as const;
+        const upTo = (part: number): number => {
+          let n = 0;
+          for (let k = 0; k <= part; k++) n += writer.triangles[k]!;
+          return n * 3;
+        };
+        houses.onBeforeRender = () => geometry.setDrawRange(0, upTo(surfaceNormalMaps(look) ? relief : face));
+        houses.onBeforeShadow = () => geometry.setDrawRange(0, upTo(solid));
+        hull.onBeforeRender = () => geometry.setDrawRange(0, upTo(solid));
+        fittings.onBeforeRender = () => geometry.setDrawRange(upTo(relief), surfaceNormalMaps(look) ? writer.triangles[fitting]! * 3 : 0);
+        // Never drawn (it has no material), but in every frame's scene, so the renderer has each slot's
+        // buffers from the first frame on, and makes none when a slot first holds a house.
+        const keeper = new Points(geometry, []);
+        keeper.frustumCulled = false;
+        object.add(keeper);
+
         const vending = vendingGeometries.map((g, k) => {
           const mesh = new InstancedMesh(g, material, MAX_VILLAGE_VENDING_PER_KIND);
           mesh.name = `vending-${VILLAGE_VENDING_KINDS[k]}`;
           return mesh;
         });
         const vendingOutlines = vending.map((mesh) => outlined(mesh, outlineMaterial));
-        // The first house mesh stays drawn (with no instances) wherever the slot holds a chunk,
+        // The first machine mesh stays drawn (with no instances) wherever the slot holds a chunk,
         // so the shared material's shader and the atlas are ready from the first frame, not
         // made when the ride first reaches a village.
-        const primer = houses[0] as InstancedMesh;
+        const primer = vending[0] as InstancedMesh;
         primer.frustumCulled = false;
-        object.add(...houses, ...outlines, ...vending, ...vendingOutlines);
-        const counts = new Array<number>(Math.max(HOUSE_TYPES.length, VILLAGE_VENDING_KINDS.length)).fill(0);
+        object.add(...vending, ...vendingOutlines);
+        const counts = new Array<number>(VILLAGE_VENDING_KINDS.length).fill(0);
         return {
           object,
           build(chunk) {
-            counts.fill(0);
-            for (const h of chunk.middle.houses) {
-              const t = HOUSE_TYPES.indexOf(h.type);
-              const mesh = houses[t];
-              const n = counts[t] ?? 0;
-              if (!mesh || n >= MAX_HOUSES_PER_TYPE) continue;
-              placeInstance(mesh, n, h.x, h.lateral, h.rotation, h.scale);
-              counts[t] = n + 1;
-            }
-            houses.forEach((mesh, t) => refreshInstances(mesh, counts[t] ?? 0, outlines[t], mesh === primer));
+            const triangles = fillHouses(geometry, writer, chunk.middle.houses);
+            houses.visible = hull.visible = triangles > 0;
+            fittings.visible = writer.triangles[fitting]! > 0;
             counts.fill(0);
             for (const m of chunk.middle.vendingMachines) {
               const k = VILLAGE_VENDING_KINDS.indexOf(m.kind);
@@ -554,16 +493,18 @@ export const villageLayer: LayerKind<ChunkDescription> = {
               placeInstance(mesh, n, m.x, m.lateral, m.rotation, 1);
               counts[k] = n + 1;
             }
-            vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0, vendingOutlines[k]));
+            vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0, vendingOutlines[k], mesh === primer));
           },
           dispose() {
-            for (const mesh of [...houses, ...vending]) mesh.dispose();
+            geometry.dispose();
+            for (const mesh of vending) mesh.dispose();
           },
         };
       },
       dispose() {
-        for (const g of [...houseGeometries, ...vendingGeometries]) g.dispose();
+        for (const g of vendingGeometries) g.dispose();
         material.dispose();
+        fittingMaterial.dispose();
         outlineMaterial.dispose();
       },
     };
