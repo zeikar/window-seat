@@ -42,10 +42,10 @@ import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, t
 /**
  * The ground material's `aKind` of each surface it draws (render/worldMaterials.ts): a paddy's
  * water, a dry field, a lane, a farm track, a ditch's concrete and its water, plain grass (the
- * verge, an orchard's floor), a paddy's raised levee (render/parcels.ts), and a hamlet lot's bare
- * yard and its garden (world/hamlets.ts).
+ * verge, an orchard's floor), a paddy's raised levee (render/parcels.ts), a hamlet lot's bare
+ * yard and its garden (world/hamlets.ts), and a forest's or a grove's floor (render/forests.ts).
  */
-export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7, yard: 8, garden: 9 } as const;
+export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7, yard: 8, garden: 9, forest: 10 } as const;
 export type GroundKind = (typeof GROUND_KIND)[keyof typeof GROUND_KIND];
 
 /** How far below the ground the sides of a road or ditch reach, under the strips round it (m). */

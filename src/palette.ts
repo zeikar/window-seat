@@ -648,6 +648,6 @@ export const FOREST = {
   /** Bamboo: its plumes, a pale yellow-green. */
   bamboo: [0x446a30, 0x6c9340, 0x9dbb58, 0xcfdc85],
   bark: [0x35271f, 0x4d392b, 0x67503c],
-  /** The forest floor, over the grass texture. */
-  floor: 0x5f7a52,
+  /** The forest floor: moss and fern, and the leaf litter between them. */
+  floor: [0x55703a, 0x8f6f42],
 } as const;

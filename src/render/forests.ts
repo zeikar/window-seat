@@ -1,14 +1,15 @@
 import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, ShapeUtils, Sphere, Vector2, Vector3 } from 'three';
 import { LEAF_CARDS, MAX_TREE_PARTS, WIND } from '../config';
-import { FOREST } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import { bakeSurfaceMaps, kawaraBandV } from './bake';
-import type { FeatureLayer, LayerFrame, LayerKind } from './ChunkBuilder';
+import { GROUND_RENDER_ORDER, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { createSurfaceMaterial, surfaceEnv, type Look } from './surface';
 import { cardGeometry, createFoliageKit, createLeafMaterials, type FoliageKit, packPart, setLeafCards, setLeafQuality } from './vegetation/foliage';
 import { MASS_CURVE, PART_KIND, type TreePart, treeParts, treeSway } from './vegetation/treeForms';
+import { GROUND_KIND } from './roads';
 import { CoverGround } from './villages';
+import { createGroundMaterial } from './worldMaterials';
 
 /*
  * The forest layer (middle band): every tree of the chunk (the forest, orchard and grove
@@ -229,7 +230,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     floorMaterial: ShaderMaterial,
   ) {
     this.object.name = 'forests';
-    this.floor = new CoverGround(floorMaterial, 'forest', 'grove');
+    this.floor = new CoverGround(floorMaterial, GROUND_KIND.forest, 'forest', 'grove');
+    this.floor.mesh.renderOrder = GROUND_RENDER_ORDER;
     this.leaves = createLeafMaterials(look, kit, this.gustOrigin);
     this.mesh = pool('trees-parts', solid.geometry, solid.material);
     this.skirts = pool('trees-skirts', solid.skirt, solid.material);
@@ -308,7 +310,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const registry = registryOf(look);
     const kit = createFoliageKit(look, textures.maps);
     const solid = { geometry: solidGeometry(), skirt: skirtGeometry(), material: createSurfaceMaterial(look, 'foliage', { map: textures.kawara }) };
-    const floorMaterial = createSurfaceMaterial(look, 'grass', { color: FOREST.floor, map: textures.grass });
+    const floorMaterial = createGroundMaterial(look, textures.waves, textures.grass);
     const slots: TreeSlot[] = [];
     let cards: BufferGeometry | null = null;
     let quads = 0;

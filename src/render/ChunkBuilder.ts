@@ -23,7 +23,7 @@ import {
   FENCE_RAIL_HEIGHTS,
   FENCE_RAIL_SAG_M,
   FENCE_RAIL_SIZE,
-  FIELD_TILE_M,
+  GROUND_TILE_M,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
   NEAR_GROUND_SINK_M,
@@ -190,7 +190,7 @@ export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
  * under the houses and trees, and the plain and the ridges behind them and under the sea, so their
  * relief is shaded only where it shows.
  */
-const GROUND_RENDER_ORDER = 0.25;
+export const GROUND_RENDER_ORDER = 0.25;
 const FAR_RENDER_ORDER = 0.5;
 
 /**
@@ -530,7 +530,7 @@ export class NearSlot {
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
     const uv = float32(g, 'uv');
-    const t = FIELD_TILE_M;
+    const t = GROUND_TILE_M;
     const samples = chunk.near.embankment;
     for (let i = 0; i < EMBANKMENT_SAMPLES; i++) {
       const sample = samples[Math.min(i, samples.length - 1)];

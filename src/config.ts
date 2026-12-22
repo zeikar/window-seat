@@ -1284,6 +1284,8 @@ export const CHUNK_BUILDS_PER_FRAME = 1;
 export const LAND_CLUMPS = { tileM: 10, tilesPerDoubling: 1.8 } as const;
 /** How much broader the swells are that the grass blades (render/vegetation/grass.ts) lie in: the same clumps, 40 m to a tile. */
 export const LAND_SWELL = 4;
+/** How much broader the forest floor's drifts of moss and litter are than those clumps. */
+export const FOREST_SWELL = 2;
 /**
  * A dry field's furrows: their spacing (m), along the line, as the rice rows and for the same
  * reason (RICE_ROW_M); they fade out where they are too narrow to draw.
@@ -1306,7 +1308,8 @@ export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.25];
 export const FENCE_RAIL_SIZE = 0.08;
 /** How far a rail sags at its middle (m). */
 export const FENCE_RAIL_SAG_M = 0.035;
-/** Ground texture tile (m), near and middle; divides CHUNK_LENGTH so textures run on across chunk edges. */
+/** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
+export const GROUND_TILE_M = 4;
 export const FIELD_TILE_M = 10;
 /** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
 export const FAR_PLAIN_TILE_M = 40;

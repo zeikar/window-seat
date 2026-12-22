@@ -4,9 +4,11 @@ import {
   CHUNK_LENGTH,
   FAR_CHUNK_SPAN,
   FIELD_TILE_M,
+  FOREST_SWELL,
   FURROW_M,
   FURROW_WANDER,
   GARDEN_ROW_M,
+  GROUND_TILE_M,
   LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
   RICE_OPACITY,
@@ -22,11 +24,12 @@ import {
   TRAVEL_SCREEN_X,
 } from '../config';
 import { LAND_FORM, RIDGE_FORM } from '../materials';
-import { ALBEDO, CROSSING, LAND } from '../palette';
+import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { RELIEF_LAYER, WAVE_TILE_SIZE } from './bakeMaps';
+import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -74,7 +77,13 @@ varying float vKind;
 varying float vShade;
 varying vec3 vNormalW;
 varying vec3 vWorld;
+flat varying vec3 vSky;
 ${SHADOW_VERTEX_GLSL}
+// The ground follows the preset's sky by one define (water/waterShading.ts, WATER_ENV_DEFINE).
+#if defined(SURFACE_ENV_MAP) && !defined(SKY_LIGHT_MAP)
+#define SKY_LIGHT_MAP
+#endif
+${SKY_LIGHT_GLSL}
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
@@ -89,6 +98,9 @@ void main() {
   vSize = aSize;
   vKind = aKind;
   vShade = aShade;
+  // The embankment's grass (a shade past a parcel's) and a forest's floor lie in the sky's light
+  // (light/ibl.ts), as the surfaces that stand on them do, so a shadow falls as deep on both.
+  vSky = aKind > 9.5 || aShade > 1.0 ? skyLight(vec3(0.0, 1.0, 0.0)) : vec3(1.0);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -121,6 +133,7 @@ uniform vec3 uGardenRow[2];
 uniform float uGardenRowM;
 uniform vec3 uFieldSoil;
 uniform vec3 uStubble;
+uniform vec3 uForest[2];
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -128,6 +141,7 @@ varying float vKind;
 varying float vShade;
 varying vec3 vNormalW;
 varying vec3 vWorld;
+flat varying vec3 vSky;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
@@ -184,7 +198,8 @@ float groundForm(vec2 clumps, float rows, float seen) {
     vec2 bevel = vec2(vSize.x > 0.0 ? 1.0 - 2.0 * vLocal.x / vSize.x : 0.0, vSize.y > 0.0 ? 1.0 - 2.0 * vLocal.y / vSize.y : 0.0);
     return FORM_LEVEE * landForm(clamp(bevel, -1.0, 1.0)) + 0.5 * FORM_GRASS * landForm(clumps);
   }
-  return 0.0;
+  // A forest's floor.
+  return FORM_GRASS * landForm(clumps);
 }
 
 void main() {
@@ -195,12 +210,15 @@ void main() {
   float sunLit = sunShadow();
   // Only land turned up has it: not water, a lane, concrete, a swept yard, or a side that stands
   // upright.
-  bool land = n.y > 0.5 && ((vKind > 0.5 && vKind < 1.5) || (vKind > 2.5 && vKind < 3.5) || (vKind > 5.5 && vKind < 7.5));
+  bool land = n.y > 0.5 && ((vKind > 0.5 && vKind < 1.5) || (vKind > 2.5 && vKind < 3.5) || (vKind > 5.5 && vKind < 7.5) || vKind > 9.5);
   float form = 0.0;
   float furrow = 0.0;
   float seen = 0.0;
+  vec2 clumps = vec2(0.0);
   if (land) {
-    vec2 clumps = landClumps(vec2(vUv.x * FIELD_TILE, -vWorld.z), 1.0);
+    // The embankment's grass lies in the near band's smaller tiles.
+    float along = vUv.x * (vKind < 9.5 && vShade > 1.0 ? GROUND_TILE : FIELD_TILE);
+    clumps = landClumps(vec2(along, -vWorld.z), vKind > 9.5 ? FOREST_SWELL : 1.0);
     // A dry field's furrows wander with its clods.
     furrow = vLocal.y / FURROW;
     seen = rowsSeen(furrow);
@@ -212,8 +230,10 @@ void main() {
     form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
   }
   float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
-  vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
-  vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
+  // Under the trees the sun comes in low between the trunks and lies in pools on the drifts.
+  if (vKind > 9.5) level = mix(level, 1.0, FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
+  vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
+  vec3 lift = (1.0 - level) * uShadowLift * uShadowTint * vSky;
   vec3 grass = texture2D(uGrass, vUv).rgb;
 
   vec3 color;
@@ -250,6 +270,11 @@ void main() {
     vec3 field = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade);
     field = mix(field, mix(uFieldSoil, uStubble, mix(0.4, ridge, seen)), 0.2 + 0.25 * vShade);
     color = field * light + lift;
+  } else if (vKind > 9.5) {
+    // The floor of a forest or a grove (10): moss and fern, with drifts of leaf litter.
+    float grain = (grass.r + grass.g + grass.b) / 3.0;
+    float litter = smoothstep(-0.35, 0.45, clumps.y + 1.6 * (grain - 0.4));
+    color = mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain) * light + lift;
   } else if (vKind > 7.5) {
     // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
     // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
@@ -344,7 +369,8 @@ void main() {
  * `aLocal` the position within the parcel and `aSize` its size (m), for the levees; the land
  * use's lanes (2), farm tracks (3), ditches' concrete (4) and water (5), upright where they stand
  * (render/roads.ts, GROUND_KIND); plain grass (6), a paddy's raised levees (7)
- * (render/parcels.ts), and a hamlet lot's yard (8) and garden (9).
+ * (render/parcels.ts), a hamlet lot's yard (8) and garden (9), and a forest's floor (10;
+ * render/forests.ts).
  */
 export function createGroundMaterial(look: Look, waves: Texture, grass: Texture): ShaderMaterial {
   const { wave, finish, mirror } = waterParams('paddy');
@@ -352,6 +378,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
     name: 'ground',
     defines: {
       FIELD_TILE: FIELD_TILE_M.toFixed(1),
+      GROUND_TILE: GROUND_TILE_M.toFixed(1),
       LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),
       RICE_UNDER_BLADES: RICE_UNDER_BLADES.toFixed(2),
       FURROW: FURROW_M.toFixed(3),
@@ -363,10 +390,13 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_TRACK: LAND_FORM.track.toFixed(3),
       FORM_STRAW: `vec2(${LAND_FORM.straw.map((x) => x.toFixed(3)).join(', ')})`,
       FORM_TONE: LAND_FORM.tone.toFixed(3),
+      FORM_POOLS: LAND_FORM.pools.toFixed(3),
+      FOREST_SWELL: FOREST_SWELL.toFixed(1),
     },
     uniforms: {
       ...skyColorUniforms(look),
       ...waterUniforms(look, waves),
+      ...skyLightUniforms(look),
       uPaddyWave: { value: wave },
       uPaddyFinish: { value: finish },
       uPaddyMirror: { value: mirror },
@@ -393,6 +423,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uGardenRowM: { value: GARDEN_ROW_M },
       uFieldSoil: { value: new Color(LAND.fieldSoil) },
       uStubble: { value: new Color(LAND.stubble) },
+      uForest: { value: FOREST.floor.map((c) => new Color(c)) },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,

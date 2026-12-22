@@ -35,6 +35,7 @@ import {
   type KawaraBand,
 } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
+import type { GroundKind } from './roads';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
 
 /*
@@ -401,12 +402,13 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
 
 /**
  * A ground mesh for the strips of some covers: a fixed-size pool of flat quads (normal up,
- * uv in FIELD_TILE_M tiles), refilled per chunk. Shared by the village and forest layers.
+ * uv in FIELD_TILE_M tiles), refilled per chunk, all of one `kind` of the ground's material
+ * (render/worldMaterials.ts). The forest layer's floor.
  */
 export class CoverGround {
   readonly mesh: Mesh;
   private readonly covers: readonly GroundCover[];
-  constructor(material: ShaderMaterial, ...covers: GroundCover[]) {
+  constructor(material: ShaderMaterial, kind: GroundKind, ...covers: GroundCover[]) {
     this.covers = covers;
     const g = new BufferGeometry();
     for (const [name, size] of [
@@ -418,6 +420,11 @@ export class CoverGround {
       attribute.setUsage(DynamicDrawUsage);
       g.setAttribute(name, attribute);
     }
+    const corners = MAX_GROUND_STRIPS * 4;
+    g.setAttribute('aLocal', new BufferAttribute(new Float32Array(corners * 2), 2));
+    g.setAttribute('aSize', new BufferAttribute(new Float32Array(corners * 2), 2));
+    g.setAttribute('aKind', new BufferAttribute(new Float32Array(corners).fill(kind), 1));
+    g.setAttribute('aShade', new BufferAttribute(new Float32Array(corners).fill(0.5), 1));
     const index: number[] = [];
     for (let q = 0; q < MAX_GROUND_STRIPS; q++) index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3);
     g.setIndex(index);
