@@ -331,9 +331,10 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  *
  * The near band (#67: the poles' fittings, the wires, the fence and the crossings) adds no program,
  * texture or target. It takes 4 programs away from Medium up ({@link NEAR_BAND_PROGRAMS}): the
- * wires draw with the hulls' program, and the crossings, the sea wall and the hamlets' edges are
- * drawn as one instance each, so with the instanced programs that were there. So programs: Medium
- * 2.08× → 1.92× (48) and High and Ultra 2.16× → 2× (50), each at its floor. Low keeps its 30.
+ * wires draw with the hulls' program, and the crossings, the sea wall, the hamlets' edges and the
+ * stations are drawn as one instance each, so with the instanced programs that were there. So
+ * programs: Medium 2.08× → 1.92× (48) and High and Ultra 2.16× → 2× (50), each at its floor. Low
+ * keeps its 30.
  *
  * Room for draw calls (the owner's decision, after #56): from Medium up the calls' limits are no
  * longer the least that holds the frame, but 2× on Medium and 3× on High and Ultra (262 and 393 at
