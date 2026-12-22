@@ -1810,7 +1810,7 @@ export const TREE_FORMS = { rowsM: [48, 90] } as const;
  */
 export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
 /** Quads of leaves a mass is made of, on the presets with cards, and with the denser foliage (Ultra). */
-export const LEAF_CARDS = { quads: 5, dense: 8 } as const;
+export const LEAF_CARDS = { quads: 5, dense: 7 } as const;
 /**
  * The most parts (masses and trunks) one chunk’s trees draw: a slot’s instance pool. The most over
  * 60 seeds × 300 chunks is 4 295 (an orchard behind a grove); treeForms.test.ts keeps a sample

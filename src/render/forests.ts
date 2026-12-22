@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, ShapeUtils, Sphere, Vector2 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, ShapeUtils, Sphere, Vector2, Vector3 } from 'three';
 import { LEAF_CARDS, MAX_TREE_PARTS, WIND } from '../config';
 import { FOREST } from '../palette';
 import type { ChunkDescription } from '../world/generate';
@@ -7,7 +7,7 @@ import type { FeatureLayer, LayerFrame, LayerKind } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { createSurfaceMaterial, surfaceEnv, type Look } from './surface';
 import { cardGeometry, createFoliageKit, createLeafMaterials, type FoliageKit, packPart, setLeafQuality } from './vegetation/foliage';
-import { MASS_CURVE, PART_KIND, type TreePart, treeParts } from './vegetation/treeForms';
+import { MASS_CURVE, PART_KIND, type TreePart, treeParts, treeSway } from './vegetation/treeForms';
 import { CoverGround } from './villages';
 
 /*
@@ -32,7 +32,7 @@ import { CoverGround } from './villages';
 /** Points round a solid mass's edge: every other one drawn in, for a leafy outline. */
 const SOLID_POINTS = 16;
 /** How deep its outline is cut. */
-const SOLID_CUT = 0.13;
+const SOLID_CUT = 0.18;
 /** How much of the atlas's width a mass spans. */
 const SOLID_REPEAT = 0.3;
 
@@ -110,7 +110,8 @@ const BAND = { broadleaf: kawaraBandV('broadleaf'), cedar: kawaraBandV('cedar'),
 export function placeSolid(p: Readonly<TreePart>, out: { [i: number]: number }, at: number): void {
   const c = Math.cos(p.roll);
   const s = Math.sin(p.roll);
-  const r = Math.sqrt(p.rx * p.ry);
+  // A trunk is round across its width alone.
+  const r = p.kind === PART_KIND.bark ? p.rx : Math.sqrt(p.rx * p.ry);
   const facing = r / (p.ox * p.ox + p.oy * p.oy + p.oz * p.oz);
   const band = p.kind === PART_KIND.bark ? BAND.bark : p.kind === PART_KIND.conifer ? BAND.cedar : BAND.broadleaf;
   const [v0, v1] = BAND.broadleaf;
@@ -194,17 +195,23 @@ function pool(name: string, geometry: BufferGeometry, material: ShaderMaterial):
   return mesh;
 }
 
-/** Draw `count` of a pool's instances, whose trees reach `top` high and `far` from the line (m). */
-function show(mesh: InstancedMesh, count: number, length: number, top: number, far: number): void {
+/** Draw `count` of a pool's instances, whose parts fill `bounds`. */
+function show(mesh: InstancedMesh, count: number, bounds: Box3): void {
   mesh.count = count;
   mesh.visible = count > 0;
   if (count === 0) return;
-  const sphere = mesh.boundingSphere as Sphere;
-  sphere.center.set(length / 2, top / 2, -far / 2);
-  sphere.radius = Math.hypot(length / 2 + 6, top / 2 + 1, far / 2 + 1);
+  bounds.getBoundingSphere(mesh.boundingSphere as Sphere);
   mesh.instanceMatrix.clearUpdateRanges();
   mesh.instanceMatrix.addUpdateRange(0, count * 16);
   mesh.instanceMatrix.needsUpdate = true;
+}
+
+const corner = new Vector3();
+
+/** Widen `bounds` to a part, turned any way and bent by the wind. */
+function include(bounds: Box3, p: Readonly<TreePart>): void {
+  const r = Math.hypot(p.rx, p.ry) + treeSway(p.y + p.ry);
+  bounds.expandByPoint(corner.set(p.x - r, p.y - r, p.z - 0.5)).expandByPoint(corner.set(p.x + r, p.y + r, p.z + 0.5));
 }
 
 /** A slot's trees: one instanced draw of their parts. */
@@ -216,6 +223,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly floor: CoverGround;
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly leaves: { cards: ShaderMaterial; depth: ShaderMaterial };
+  private readonly bounds = new Box3();
+  private readonly skirtBounds = new Box3();
   private chunk: ChunkDescription | null = null;
 
   constructor(
@@ -259,24 +268,27 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     const cards = this.mesh.material !== this.solid.material;
     let parts = 0;
     let skirts = 0;
-    let far = 0;
-    let top = 0;
+    this.bounds.makeEmpty();
+    this.skirtBounds.makeEmpty();
     const put = (p: Readonly<TreePart>): void => {
-      if (cards) {
-        if (parts < MAX_TREE_PARTS) packPart(p, this.mesh.instanceMatrix.array, parts++ * 16);
-      } else if (p.kind === PART_KIND.conifer) {
-        if (skirts < MAX_TREE_PARTS) placeSolid(p, this.skirts.instanceMatrix.array, skirts++ * 16);
-      } else if (solidDraws(p) && parts < MAX_TREE_PARTS) placeSolid(p, this.mesh.instanceMatrix.array, parts++ * 16);
+      if (!cards && !solidDraws(p)) return;
+      const skirt = !cards && p.kind === PART_KIND.conifer;
+      const n = skirt ? skirts : parts;
+      if (n >= MAX_TREE_PARTS) return;
+      const out = (skirt ? this.skirts : this.mesh).instanceMatrix.array;
+      if (cards) packPart(p, out, n * 16);
+      else placeSolid(p, out, n * 16);
+      include(skirt ? this.skirtBounds : this.bounds, p);
+      if (skirt) skirts++;
+      else parts++;
     };
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
     for (const t of [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral)) {
       treeParts(t, chunk.seed, chunk.start, put);
-      far = Math.max(far, t.lateral + t.crown);
-      top = Math.max(top, t.height);
     }
-    show(this.mesh, parts, chunk.length, top, far);
-    show(this.skirts, skirts, chunk.length, top, far);
+    show(this.mesh, parts, this.bounds);
+    show(this.skirts, skirts, this.skirtBounds);
   }
 
   /** Draw the mesh whatever it holds and wherever it is (`on`), or as it is. */

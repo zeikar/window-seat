@@ -37,7 +37,7 @@ import { Wind } from './wind';
 /** A leaf card's half-size, as a share of its mass's longer half-width. */
 const CARD_SIZE = 0.62;
 /** Of a dense preset's smaller, more numerous cards. */
-const CARD_SIZE_DENSE = 0.5;
+const CARD_SIZE_DENSE = 0.54;
 /** How far apart a mass's cards stand towards the line (m). */
 const CARD_STEP_M = 0.05;
 const GOLDEN_ANGLE = 2.399963;
@@ -129,7 +129,7 @@ uniform sampler2DArray uGustMaps;
 uniform float uGustLayer;
 uniform float uGustOrigin;
 varying vec3 vLeafUv;
-varying float vBark;
+varying vec3 vCard;
 #ifndef LEAF_DEPTH
   uniform vec3 uSunDir;
   uniform vec3 uLeafColors[LEAF_COLORS];
@@ -159,6 +159,7 @@ void main() {
 
   // The card, in the part's own axes (leafCard mirrors it).
   vec2 at;
+  vCard = vec3(0.0);
   // The directions its cluster's right and up lie along.
   vec2 right = vec2(1.0, 0.0);
   vec2 up = vec2(0.0, 1.0);
@@ -184,10 +185,11 @@ void main() {
     up = vec2(-right.y, right.x);
     if (fract(own * 17.3) < 0.5) right = -right;
     vec2 uv = vec2(dot(right, position.xy), dot(up, position.xy));
+    vCard.xy = uv;
     vec2 tile = floor(vec2(fract(own * 5.1), fract(own * 9.7)) * LEAF_TILES);
     vLeafUv = vec3((tile + uv * 0.5 + 0.5) / LEAF_TILES, LEAF_FIRST_LAYER + kind);
   }
-  vBark = bark ? 1.0 : 0.0;
+  vCard.z = bark ? 1.0 : 0.0;
   float rc = cos(roll);
   float rs = sin(roll);
   vec3 local = middle + vec3(rc * at.x - rs * at.y, rs * at.x + rc * at.y, bark ? 0.0 : (card - 0.5 * LEAF_QUADS) * LEAF_STEP);
@@ -235,15 +237,18 @@ void main() {
 const LEAF_ALPHA_GLSL = /* glsl */ `
 uniform sampler2DArray uGustMaps;
 varying vec3 vLeafUv;
-varying float vBark;
+// Where on its cluster (−1…1 across and up), and whether it is bark.
+varying vec3 vCard;
 float leafCoverage(float painted) {
   // A cluster's coverage averages out as its texels shrink: grown back by the mip level.
   vec2 texels = vLeafUv.xy * LEAF_TEXELS;
   vec2 dx = dFdx(texels);
   vec2 dy = dFdy(texels);
   float lod = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0);
-  float a = painted * (1.0 + 0.3 * lod);
-  return mix(clamp((a - LEAF_CUT) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0), 1.0, vBark);
+  // A turned card's corners lie over its neighbours' leaves: none of those are its own.
+  float own = step(max(abs(vCard.x), abs(vCard.y)), 1.0);
+  float a = painted * (1.0 + 0.3 * lod) * own;
+  return mix(clamp((a - LEAF_CUT) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0), 1.0, vCard.z);
 }
 `;
 
@@ -274,12 +279,12 @@ void main() {
   #endif
 
   // How light the leaves are painted: the cluster's own, over the mass's and the crown's.
-  float painted = vBark > 0.5 ? leaf.r * 0.7 : leaf.b * 0.62 + vMass.x * 0.42 + vMass.y * 0.16 - 0.06;
+  float painted = vCard.z > 0.5 ? leaf.r * 0.7 : leaf.b * 0.62 + vMass.x * 0.42 + vMass.y * 0.16 - 0.06;
   float t = clamp(painted, 0.0, 1.0) * 3.0;
   vec3 base = t < 1.0 ? mix(vShade0, vShade1, t) : (t < 2.0 ? mix(vShade1, vShade2, t - 1.0) : mix(vShade2, vShade3, t - 2.0));
 
   // The crown's normal, tilted by the leaf's.
-  vec2 tilt = (leaf.rg * 2.0 - 1.0) * (1.0 - vBark);
+  vec2 tilt = (leaf.rg * 2.0 - 1.0) * (1.0 - vCard.z);
   vec3 n = normalize(normalize(vNormalW) + vec3(vLeafAxes.xy * tilt.x + vLeafAxes.zw * tilt.y, 0.0) * LEAF_NORMAL);
   float ndl = clamp((dot(n, uSunDir) + LEAF_WRAP) / (1.0 + LEAF_WRAP), 0.0, 1.0);
   float shadow = sunShadow();
@@ -295,7 +300,7 @@ void main() {
   // Back light through the leaves, seen against the sun, most at the crown's sunny side.
   vec3 v = normalize(cameraPosition - vWorld);
   float back = pow(clamp(dot(-v, uSunDir), 0.0, 1.0), LEAF_BACK_POWER);
-  color += base * uSunColor * (back * LEAF_BACK * (1.0 - vBark) * ndl * shadow);
+  color += base * uSunColor * (back * LEAF_BACK * (1.0 - vCard.z) * ndl * shadow);
 
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), coverage);
   #include <tonemapping_fragment>

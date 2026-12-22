@@ -233,8 +233,8 @@ function crown(t: Tree, rng: Random, habit: 0 | 1 | 2, clear: number, emit: (p: 
     part.x = midX + u * a;
     part.y = midY + w * v;
     part.z = -t.lateral + depth * room;
-    part.rx = s * a * 1.06;
-    part.ry = s * v * 0.94;
+    part.rx = s * a * 1.14;
+    part.ry = s * v;
     part.roll = roll;
     const r = Math.sqrt(part.rx * part.ry);
     part.ox = (u * a) / r * 0.8;
