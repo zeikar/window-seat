@@ -153,7 +153,7 @@ test('the scenery moves through the window while the interior holds still', asyn
   // The world moves against the direction of travel (frame left): the pole, about 13 m from the
   // eye, slides right across the window by about 58 px at 720p.
   const moved = (p1.x - p0.x) * 1280;
-  expect(moved, `pole moved ${moved} px`).toBeGreaterThan(20);
+  expect(moved, `pole moved ${moved} px`).toBeGreaterThan(30);
   expect(moved).toBeLessThan(120);
   const [at1, old1, ...interior1] = await samples(page, [[p1.x, p1.y], [p0.x, p0.y], ...INTERIOR]);
   // The pole is drawn where it went, and where it stood the fields show through again.
