@@ -884,11 +884,14 @@ export function paintVendingFront(seed: number): Raster {
   return r;
 }
 
-/** The trim atlas repeats along the line, is clamped down so no band wraps, and stays sharp along the deck, seen at a grazing angle. */
+/**
+ * The trim atlas repeats along the line and is clamped down, so no band wraps. The deck is seen at
+ * a grazing angle: without anisotropy the exit path loses its bars at Low, and 4 costs Low more.
+ */
 function stationTexture(raster: Raster): DataTexture {
   const texture = toTexture(raster, 'tile');
   texture.wrapT = ClampToEdgeWrapping;
-  texture.anisotropy = 4;
+  texture.anisotropy = 2;
   return texture;
 }
 

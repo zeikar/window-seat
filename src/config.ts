@@ -1539,10 +1539,10 @@ export const STATION_EXIT_OFFSET_M = 2.05;
 export const STATION_EXIT_WIDTH_M = 1.3;
 /**
  * Under the roof: the corrugated sheet's thickness, and the purlins along the line between it and
- * the rafters: their laterals and width (m; their depth is the rest of STATION_ROOF_THICKNESS_M).
+ * the rafters (the last closes the gap over the beam): their laterals and width (m; their depth is the rest of STATION_ROOF_THICKNESS_M).
  */
 export const STATION_SHEET_THICKNESS_M = 0.04;
-export const STATION_PURLIN_LATERALS: readonly number[] = [2.2, 3.2, 4.2, 5.2];
+export const STATION_PURLIN_LATERALS: readonly number[] = [2.2, 3.2, 4.2, 5.2, 6.15];
 export const STATION_PURLIN_WIDTH_M = 0.07;
 /** The gutter along the roof's back edge: its width, its depth and how far under the roof's top it hangs; and the pipe down every other pillar: its radius (m). */
 export const STATION_GUTTER_WIDTH_M = 0.13;
