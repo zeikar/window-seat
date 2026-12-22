@@ -1050,25 +1050,47 @@ function paintWallBand(band: 'wallLower' | 'wallUpper', rng: Random): Raster {
   return r;
 }
 
-/** Foliage: flat steps of green, then short dabs, darker below and lighter on top. */
+/**
+ * Foliage (Low's trees and the hedges): from dark at its foot to light at its top in soft-edged,
+ * uneven steps of green, broken up by small leaves or sprays a step lighter or darker than where
+ * they lie. Its green wanders from the plant's cool end to its warm one and back across the band,
+ * so each tree, taking a place of its own along it (render/forests.ts), has its own.
+ */
 function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
   const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
-  const colors = FOREST[band].map(bytesOf);
-  fillSteps(r, posterisedNoise(r.width, r.height, 8, 2, 3, rng), colors);
-  const dabs = band === 'cedar' ? 220 : 140;
+  const cool = FOREST[band].map(bytesOf);
+  const warm = FOREST[`${band}Warm`].map(bytesOf);
+  const patches = posterisedNoise(r.width, r.height, 8, 3, 5, rng);
+  /** The green at `x`, `light` steps up from the darkest. */
+  const green = (x: number, light: number): Rgb => {
+    const s = Math.min(Math.max(light, 0), 2.999);
+    const k = Math.floor(s);
+    const w = 0.4 - 0.4 * Math.cos((x / r.width) * Math.PI * 2);
+    const at = (i: number): number => {
+      const c0 = cool[k]![i]! + (warm[k]![i]! - cool[k]![i]!) * w;
+      const c1 = cool[k + 1]![i]! + (warm[k + 1]![i]! - cool[k + 1]![i]!) * w;
+      return Math.round(c0 + (c1 - c0) * (s - k));
+    };
+    return [at(0), at(1), at(2)];
+  };
+  const lightAt = (x: number, y: number): number => {
+    const patch = patches[Math.min(Math.floor(y), r.height - 1) * r.width + Math.floor(mod(x, r.width))]!;
+    return (1 - y / r.height) * 1.9 + (patch - 2) * 0.22;
+  };
+  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) put(r, x, y, green(x, lightAt(x, y)));
+  const dabs = band === 'cedar' ? 300 : 260;
   for (let i = 0; i < dabs; i++) {
     const x = rng.next() * r.width;
     const y = rng.next() * r.height;
-    const light = rng.next() < 0.45;
-    const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
+    const color = green(x, lightAt(x, y) + (rng.next() < 0.5 ? 0.55 : -0.5));
     if (band === 'cedar') {
       // Needle sprays: short strokes drooping outwards.
       const lean = rng.range(-0.9, 0.9);
       stroke(r, x, y, x + Math.sin(lean) * 4, y + Math.cos(lean) * 3, rng.range(0.5, 0.9), color, 0.8);
     } else {
-      // Leaf clumps: round dabs.
-      stroke(r, x, y, x + rng.range(-1.5, 1.5), y + rng.range(-1, 1), rng.range(1.2, 2.4), color, 0.75);
+      // Leaves: small dabs, a little longer than wide.
+      stroke(r, x, y, x + rng.range(-1.6, 1.6), y + rng.range(-0.8, 0.8), rng.range(0.7, 1.3), color, 0.8);
     }
   }
   return r;

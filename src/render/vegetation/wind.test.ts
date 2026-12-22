@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BAKE_SEED, WIND } from '../../config';
 import { getBakedTextures } from '../bake';
-import { bakeGust, GUST_LAYER, MAP_LAYERS, MAP_TILE_SIZE } from '../bakeMaps';
+import { bakeGust, GUST_LAYER, LEAF_LAYER, MAP_LAYERS, MAP_TILE_SIZE } from '../bakeMaps';
+import { LEAF_LAYERS } from './leafBake';
 import { flutterPhase, gustOffset, Wind, windDirection } from './wind';
 
 // The wind over the grass (#64): its phases follow the ride time alone (so frozen frames are
@@ -44,7 +45,7 @@ describe('the wind', () => {
 });
 
 describe('the gust noise', () => {
-  it('is baked deterministically, a full-range tile, as the maps texture’s last layer', () => {
+  it('is baked deterministically, a full-range tile, as a layer of the maps texture', () => {
     const a = bakeGust(BAKE_SEED + 308);
     expect(bakeGust(BAKE_SEED + 308).data).toEqual(a.data);
     expect(bakeGust(BAKE_SEED + 309).data).not.toEqual(a.data);
@@ -68,6 +69,8 @@ describe('the gust noise', () => {
     }
     expect(seam).toBeLessThan(inside * 2 + a.height);
     expect(GUST_LAYER).toBe(2 * MAP_LAYERS.length);
-    expect(getBakedTextures().maps.layers.image.depth).toBe(GUST_LAYER + 1);
+    // The leaf clusters (#65) follow it.
+    expect(LEAF_LAYER).toBe(GUST_LAYER + 1);
+    expect(getBakedTextures().maps.layers.image.depth).toBe(LEAF_LAYER + LEAF_LAYERS.length);
   });
 });

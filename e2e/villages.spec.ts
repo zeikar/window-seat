@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX, TRAVEL_SCREEN_X } from '../src/config';
+import { biomeWeights } from '../src/world/biomes';
 import { generateChunk, type ChunkDescription } from '../src/world/generate';
 import { landUseIn, parcelRow } from '../src/world/landuse';
+import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
+import { drawFrozen, expectFrozenFramesIdentical, SMALL_VIEWPORT, stopLoop } from './views';
 
 // Villages and forests in the window, for the test seed, found through the debug handle (no
 // hard-coded distances): frozen in a village, tiled roofs stand where the houses are; frozen in
@@ -22,6 +25,14 @@ const collectErrors = (page: Page): string[] => {
 
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+}
+
+/** The middle of the first 400 m with nothing but forest on a seed's line. */
+function forestCore(seed: number): number {
+  for (let d = 0; d < 30_000; d += 50) {
+    if (Array.from({ length: 9 }, (_, i) => biomeWeights(seed, d + i * 50).forest).every((w) => w === 1)) return d + 200;
+  }
+  throw new Error(`no forest on seed ${seed}'s line`);
 }
 
 /** The chunk descriptions around a distance, as far along the line as the middle band can be seen. */
@@ -174,6 +185,27 @@ test('frozen in a forest, foliage stands where the trees are', async ({ page }, 
   await shoot(page, testInfo, 'seed-7-forest');
   expect(errors).toEqual([]);
 });
+
+// #65: solid crowns on Low, cards of leaves in the wind from Medium up.
+for (const preset of ['low', 'high'] as const) {
+  test(`frozen in a forest on ${preset}, its trees hold still, within their allowance`, async ({ page }, testInfo) => {
+    const errors = collectErrors(page);
+    await page.setViewportSize(SMALL_VIEWPORT);
+    await page.goto(`./?seed=7&freeze=${forestCore(7)}&quality=${preset}`);
+    await ready(page);
+    const drawn = await drawFrozen(page);
+    expect(drawn.quality.preset).toBe(preset);
+    expectFrozenFramesIdentical(drawn, `the forest on ${preset}`);
+    const { treeTriangles } = drawn.renderInfo;
+    // The forest is there, drawn as the preset draws it: nothing else holds this many triangles.
+    expect(treeTriangles).toBeGreaterThan(8_000);
+    expect(treeTriangles, JSON.stringify(drawn.renderInfo)).toBeLessThanOrEqual(FOREST_TREE_TRIANGLES[preset]);
+    await stopLoop(page);
+    const shot = await page.screenshot({ path: testInfo.outputPath(`seed-7-forest-${preset}.png`) });
+    await testInfo.attach(`seed-7-forest-${preset}`, { body: shot, contentType: 'image/png' });
+    expect(errors).toEqual([]);
+  });
+}
 
 test('where paddies turn into a village, fields and houses mix field by field, with no seam', async ({ page }, testInfo) => {
   const errors = collectErrors(page);

@@ -107,6 +107,13 @@ The guard reads the table below, so keep to this format:
     clouds. [src/render/poles.test.ts](../src/render/poles.test.ts) holds their coverage (as much
     paler as they are widened), their place in the draw order between the clouds and the glass, and
     that they share the hulls' program. By eye, in motion: no wire crawls or breaks up.
+  - **Trees (#65).** Unit tests hold each tree inside the description's crown radius and height in
+    the strongest gust, the same tree to the same parts, neighbours apart, and the leaf cards'
+    normals to one continuous ramp across a mass, with no step at a card's edge
+    (src/render/vegetation/treeForms.test.ts and foliage.test.ts).
+    [e2e/villages.spec.ts](../e2e/villages.spec.ts) freezes a forest at Low and High: two frames
+    are the same byte for byte, within the trees' allowance. By eye, in motion, from Medium up:
+    crowns sway with the grass, no edge sparkles, and no mass pops or swaps places.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
