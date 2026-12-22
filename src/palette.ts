@@ -183,7 +183,7 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffb66c,
+  sun: 0xffc488,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
@@ -192,7 +192,7 @@ export const GOLDEN_HOUR: Palette = {
   skyLightChroma: 0.35,
   ramp: [
     { from: 0, level: 0 },
-    { from: 0.15, level: 0.86 },
+    { from: 0.15, level: 0.8 },
     { from: 0.5, level: 1 },
   ],
   rimIntensity: 0.5,

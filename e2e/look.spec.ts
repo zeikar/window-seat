@@ -37,7 +37,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
 
   const state = await page.evaluate(() => {
     const h = window.__windowSeat;
-    return h && { clouds: h.clouds, cloudsInView: h.cloudsInView, bakes: h.bakes };
+    return h && { clouds: h.clouds, cloudsInView: h.cloudsInView, bakes: h.bakes, lutBakes: h.gradeLut.bakes };
   });
   expect(state?.clouds).toBeGreaterThan(0);
   expect(state?.cloudsInView).toBeGreaterThan(0);
@@ -49,7 +49,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   expect(lowBake.mapsMs).toBe(0);
   expect(lowBake.paintMs).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
   // Nor does Low bake the grade's LUT (#59): it has no final pass to read it.
-  expect(await page.evaluate(() => window.__windowSeat!.gradeLut.bakes)).toBe(0);
+  expect(state?.lutBakes).toBe(0);
 
   // The sky is seen through the carriage window: the camera looks level, so the horizon is
   // straight out, a little above the canvas's middle. The streamed world's ridges stand there,

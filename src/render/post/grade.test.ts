@@ -106,8 +106,8 @@ describe('palette fidelity (PLAN §6: vibrant but natural)', () => {
       const seen = adapt(mapRgb(shown(times(linear(hex), lightAt(1))), srgbToLinear), white);
       return deltaE2000(mapRgb(seen, (x) => linearToSrgb(Math.min(Math.max(x, 0), 1))), rgbOf(hex));
     });
-    expect(differences.reduce((sum, d) => sum + d, 0) / differences.length).toBeLessThan(6);
-    expect(Math.max(...differences)).toBeLessThan(13);
+    expect(differences.reduce((sum, d) => sum + d, 0) / differences.length).toBeLessThan(5);
+    expect(Math.max(...differences)).toBeLessThan(10);
   });
 });
 
