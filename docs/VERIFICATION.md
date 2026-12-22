@@ -69,7 +69,7 @@ The guard reads the table below, so keep to this format:
     end. The e2e tests step the real ride with the debug handle's `simulate`, so no wait depends
     on the frame rate: one brakes into a station and departs again, and one rides the first five
     minutes from load, past a crossing, a tunnel and a village to the first stop.
-  - **Nothing in the track's way.** Every object the generator makes (poles, wires, the fence,
+  - **Nothing in the track's way.** Every object the generator makes (poles and what hangs on them, wires, the fence,
     ground strips, ridges, stations, crossings, houses, vending machines, trees, block walls and
     hedges, shrines, farm sheds and marker stones, bridges and their valleys, the beach,
     sea and sea wall, and tunnel linings, lamps, portals and hills) has a footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
@@ -102,6 +102,11 @@ The guard reads the table below, so keep to this format:
     hull shows on both sides at Low and Medium. Unit tests hold the hull's width at 7 m and 40 m,
     both fades, and the hulls' switch at a preset change. By eye, in motion: no line crawls or
     flickers, and `?edges=0` (dev and e2e builds) shows the hulls everywhere instead.
+  - **Wires (#67).** [e2e/world.spec.ts](../e2e/world.spec.ts) moves the near band's wires 100 m
+    out at Low and finds every one unbroken in at least 95% of its columns, over the sky and its
+    clouds. [src/render/poles.test.ts](../src/render/poles.test.ts) holds their coverage (as much
+    paler as they are widened), their place in the draw order between the clouds and the glass, and
+    that they share the hulls' program. By eye, in motion: no wire crawls or breaks up.
   - **Trees (#65).** Unit tests hold each tree inside the description's crown radius and height in
     the strongest gust, the same tree to the same parts, neighbours apart, and the leaf cards'
     normals to one continuous ramp across a mass, with no step at a card's edge
