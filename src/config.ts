@@ -1989,6 +1989,28 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamb
   bamboo: { minHeight: 8, maxHeight: 12, crown: 0.24 },
 };
 /**
+ * How a tree is drawn (render/vegetation/treeForms.ts): a handful of flat leafy masses at their
+ * own depths, all facing the line (the camera never turns), and a trunk. The rows of the land use
+ * (LANDUSE_ROW_EDGES) set how many: a tree's distance from the line never changes, so a cheaper
+ * form further out never pops. `rowsM` are where the second and third forms start (m from the
+ * line).
+ */
+export const TREE_FORMS = { rowsM: [48, 90] } as const;
+/**
+ * The trees' share of the wind (WIND, render/vegetation/foliage.ts): how far a tree's top bends at
+ * `atM` high under a full lean of 1 (m; the bend grows as the height to `power`), and how far a
+ * mass of leaves shifts in its own time (m). A crown is drawn that much inside the description's.
+ */
+export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
+/** Quads of leaves a mass is made of, on the presets with cards, and with the denser foliage (Ultra). */
+export const LEAF_CARDS = { quads: 5, dense: 7 } as const;
+/**
+ * The most parts (masses and trunks) one chunk’s trees draw: a slot’s instance pool. The most over
+ * 60 seeds × 300 chunks is 4 295 (an orchard behind a grove); treeForms.test.ts keeps a sample
+ * within 80% of it. A chunk beyond it would drop its farthest trees, not fail.
+ */
+export const MAX_TREE_PARTS = 5376;
+/**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
  * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),
  * in straight rows along and across the line; a cell holds one with this share, so a few gaps

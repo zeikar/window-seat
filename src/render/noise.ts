@@ -13,9 +13,6 @@ export function fbm(width: number, height: number, cellsX: number, cellsY: numbe
   const x0 = new Int32Array(width);
   const x1 = new Int32Array(width);
   const wx = new Float32Array(width);
-  // The lattice's rows either side of a texel row, smoothed across x: kept while the texel rows stay between them.
-  let above = new Float64Array(width);
-  let below = new Float64Array(width);
   let amplitude = 1;
   let total = 0;
   for (let o = 0; o < octaves; o++) {
@@ -31,28 +28,32 @@ export function fbm(width: number, height: number, cellsX: number, cellsY: numbe
       x1[x] = mod(i + 1, cx);
       wx[x] = t * t * (3 - 2 * t);
     }
-    const across = (row: number, into: Float64Array): void => {
-      for (let x = 0; x < width; x++) {
-        const a = lattice[row + x0[x]!]!;
-        into[x] = a + (lattice[row + x1[x]!]! - a) * wx[x]!;
-      }
-    };
-    let at = -1;
     for (let y = 0; y < height; y++) {
       const fy = ((y + 0.5) / height) * cy;
       const j = Math.floor(fy);
       const ty = fy - j;
       const sy = ty * ty * (3 - 2 * ty);
-      if (j !== at) {
-        if (j === at + 1 && at >= 0) [above, below] = [below, above];
-        else across(mod(j, cy) * cx, above);
-        across(mod(j + 1, cy) * cx, below);
-        at = j;
-      }
+      const row0 = mod(j, cy) * cx;
+      const row1 = mod(j + 1, cy) * cx;
       const o = y * width;
+      // The cell's corners, read once as a row enters it.
+      let cell = -1;
+      let a = 0;
+      let ab = 0;
+      let c = 0;
+      let cd = 0;
       for (let x = 0; x < width; x++) {
-        const top = above[x]!;
-        out[o + x]! += (top + (below[x]! - top) * sy) * amplitude;
+        const i = x0[x]!;
+        if (i !== cell) {
+          cell = i;
+          a = lattice[row0 + i]!;
+          ab = lattice[row0 + x1[x]!]! - a;
+          c = lattice[row1 + i]!;
+          cd = lattice[row1 + x1[x]!]! - c;
+        }
+        const sx = wx[x]!;
+        const top = a + ab * sx;
+        out[o + x]! += (top + (c + cd * sx - top) * sy) * amplitude;
       }
     }
     total += amplitude;
