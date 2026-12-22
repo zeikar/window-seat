@@ -180,7 +180,7 @@ test('the speed controls drive the train: it speeds up to a higher target and sl
 });
 
 test('Q cycles the quality presets; switching back frees what the switch made', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const errors = collectErrors(page);
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
@@ -246,7 +246,7 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
 // covered by the Q cycle above. Both draw at 640×360, where the menu (about 240 px tall) still
 // fits above the bar, so the frames each action waits for stay cheap on SwiftShader.
 test('the settings menu picks the quality, moves by the arrows and persists the choice', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const errors = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=7&freeze=500');

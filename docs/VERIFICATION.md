@@ -190,9 +190,9 @@ The guard reads the table below, so keep to this format:
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
 - **CI.** The e2e tests run in four shards (`--shard=i/4`), one test at a time per shard, each in
-  about 11 minutes or less on a typical runner (its job may take 15). The shards split the tests in
-  file order, so a slow file's name places it (playwright.config.ts). A test should take under
-  60 s, its time limit; only Ultra's preset views and the 3× display's test may take 120 s. The
+  7 to 13 minutes on a typical runner (its job may take 25). The shards split the tests in
+  file order, so a slow file's name places it (playwright.config.ts). A test should take well
+  under 60 s; its time limit is 120 s, as room for a slow runner. The
   `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
   artifact). The required check is still the `test` job, which passes only when the checks and
   every shard passed.
