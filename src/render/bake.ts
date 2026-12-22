@@ -246,32 +246,43 @@ const MOQUETTE_FIGURE = 32;
 export function paintMoquette(seed: number): Raster {
   const rng = createRandom(seed);
   const colors = ALBEDO.moquette.map(bytesOf);
-  const [dark, ground, raised, light] = colors as [Rgb, Rgb, Rgb, Rgb];
   const r = createRaster(TILE_SIZE, TILE_SIZE);
-  const n = MOQUETTE_FIGURE;
-  for (let y = 0; y < TILE_SIZE; y++) {
-    for (let x = 0; x < TILE_SIZE; x++) {
-      // Across the lozenge's two diagonals, from the nearest lattice line.
-      const u = (x + y) % n;
-      const v = (x - y + TILE_SIZE) % n;
-      const near = Math.min(u, n - u, v, n - v);
-      const along = Math.min(u, n - u) < Math.min(v, n - v) ? v : u;
-      const dot = Math.abs(u - n / 2) + Math.abs(v - n / 2);
-      const twill = (x + 2 * y) % 4 < 2 ? 0.35 : 0;
-      let color = ground;
-      let toward = raised;
-      let k = twill;
-      if (near < 2 && along % 8 < 5) [toward, k] = [light, 0.5 - 0.15 * near];
-      else if (dot < 5) [toward, k] = [light, 0.6];
-      else if (near < 4) [toward, k] = [dark, 0.3];
-      // Every tuft of the pile stands a little differently.
-      const tuft = 0.9 + 0.2 * rng.next();
-      const i = (y * TILE_SIZE + x) * 4;
-      for (let c = 0; c < 3; c++) r.data[i + c] = Math.min(255, (color[c]! + (toward[c]! - color[c]!) * k) * tuft);
-      r.data[i + 3] = 255;
-    }
-  }
+  for (let y = 0; y < TILE_SIZE; y++) moquetteRow(r, y, rng, colors as [Rgb, Rgb, Rgb, Rgb]);
   return r;
+}
+
+/** One row of {@link paintMoquette}, of its yarns: dark, ground, raised and light. */
+function moquetteRow(r: Raster, y: number, rng: Random, yarns: readonly [Rgb, Rgb, Rgb, Rgb]): void {
+  const [dark, ground, raised, light] = yarns;
+  const n = MOQUETTE_FIGURE;
+  for (let x = 0, i = y * TILE_SIZE * 4; x < TILE_SIZE; x++, i += 4) {
+    // Across the lozenge's two diagonals, from the nearest lattice line.
+    const u = (x + y) % n;
+    const v = (x - y + TILE_SIZE) % n;
+    const toU = Math.min(u, n - u);
+    const toV = Math.min(v, n - v);
+    const near = Math.min(toU, toV);
+    const along = toU < toV ? v : u;
+    // Over a twill, the lattice's dashes, the dot in the lozenge, and a darker line beside the dashes.
+    let toward = raised;
+    let k = (x + 2 * y) % 4 < 2 ? 0.35 : 0;
+    if (near < 2 && along % 8 < 5) {
+      toward = light;
+      k = 0.5 - 0.15 * near;
+    } else if (Math.abs(u - n / 2) + Math.abs(v - n / 2) < 5) {
+      toward = light;
+      k = 0.6;
+    } else if (near < 4) {
+      toward = dark;
+      k = 0.3;
+    }
+    // Every tuft of the pile stands a little differently.
+    const tuft = 0.9 + 0.2 * rng.next();
+    r.data[i] = Math.min(255, (ground[0] + (toward[0] - ground[0]) * k) * tuft);
+    r.data[i + 1] = Math.min(255, (ground[1] + (toward[1] - ground[1]) * k) * tuft);
+    r.data[i + 2] = Math.min(255, (ground[2] + (toward[2] - ground[2]) * k) * tuft);
+    r.data[i + 3] = 255;
+  }
 }
 
 // Ad posters: fictional, abstract adverts in the interior. Each is built from a layout
