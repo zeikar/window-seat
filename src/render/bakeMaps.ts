@@ -21,6 +21,7 @@ import {
 import { createRandom, type Random } from '../sim/random';
 import { KAWARA_BANDS, type BakedImages, type KawaraBand, type Raster } from './bake';
 import { fbm } from './noise';
+import { texelOf, texelsOf } from './raster';
 import { STATION_BANDS, stationRowSurface, type StationBand } from './stationAtlas';
 import { bakeLeaves, LEAF_LAYERS } from './vegetation/leafBake';
 
@@ -180,97 +181,83 @@ function bandRows(height: number, bands: readonly Range[]): Rows {
   return { up, down };
 }
 
-/**
- * The painted raster's luminance, stretched to 0–1 over each of `regions` (row ranges; a dark
- * tile like the moquette has as much relief as a light one), times `scale`, at `upscale` × its
- * resolution (bilinear, into `out`). Columns wrap; rows wrap round a tile (`wrapRows`), or
- * stay inside their region (an atlas's band), so no band blends into the next.
- */
-function luminanceHeight(
-  painted: Raster,
-  regions: readonly Range[],
-  upscale: number,
-  scale: number,
-  out: Float32Array,
-  wrapRows = true,
-): void {
-  const w = painted.width;
-  const h = painted.height;
-  const d = painted.data;
-  if (upscale === 1) {
-    for (const [r0, r1] of regions) {
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (let i = r0 * w; i < r1 * w; i++) {
-        const l = 0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!;
-        out[i] = l;
-        if (l < lo) lo = l;
-        if (l > hi) hi = l;
-      }
-      const k = hi > lo ? scale / (hi - lo) : 0;
-      for (let i = r0 * w; i < r1 * w; i++) out[i] = (out[i]! - lo) * k;
-    }
-    return;
+/** The luminance of a raster's texels `from` to `to`, stretched to 0–`scale` over them. */
+function luminance(d: Uint8Array, from: number, to: number, scale: number, out: Float32Array): void {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = from; i < to; i++) {
+    const l = 0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!;
+    out[i] = l;
+    if (l < lo) lo = l;
+    if (l > hi) hi = l;
   }
-  const lum = new Float32Array(w * h);
-  luminanceHeight(painted, regions, 1, scale, lum);
-  // Each painted row's region (first and last row), for rows that stay inside it.
-  const lo = new Int32Array(h);
-  const hi = new Int32Array(h);
-  for (const [r0, r1] of regions) {
-    for (let j = r0; j < r1; j++) {
-      lo[j] = r0;
-      hi[j] = r1 - 1;
-    }
-  }
-  const W = w * upscale;
-  const H = h * upscale;
-  // Each map column's source columns and the weight between them.
-  const c0 = new Int32Array(W);
-  const c1 = new Int32Array(W);
-  const cx = new Float32Array(W);
-  for (let X = 0; X < W; X++) {
-    const fx = (X + 0.5) / upscale - 0.5;
+  const k = hi > lo ? scale / (hi - lo) : 0;
+  for (let i = from; i < to; i++) out[i] = (out[i]! - lo) * k;
+}
+
+/** Interpolate a row of `width` painted texels to UPSCALE times as many, wrapping. */
+function widenRow(lum: Float32Array, o: number, width: number, out: Float64Array): void {
+  for (let X = 0; X < out.length; X++) {
+    const fx = (X + 0.5) / UPSCALE - 0.5;
     const i = Math.floor(fx);
-    c0[X] = mod(i, w);
-    c1[X] = mod(i + 1, w);
-    cx[X] = fx - i;
+    const a = lum[o + (i < 0 ? width - 1 : i)]!;
+    out[X] = a + (lum[o + (i + 1 === width ? 0 : i + 1)]! - a) * (fx - i);
   }
-  for (let Y = 0; Y < H; Y++) {
-    const fy = (Y + 0.5) / upscale - 0.5;
-    const j = Math.floor(fy);
-    const ty = fy - j;
-    const own = Math.floor(Y / upscale);
-    const j0 = wrapRows ? mod(j, h) : Math.min(Math.max(j, lo[own]!), hi[own]!);
-    const j1 = wrapRows ? mod(j + 1, h) : Math.min(Math.max(j + 1, lo[own]!), hi[own]!);
-    const o0 = j0 * w;
-    const o1 = j1 * w;
-    for (let X = 0; X < W; X++) {
-      const i0 = c0[X]!;
-      const i1 = c1[X]!;
-      const tx = cx[X]!;
-      const top = lum[o0 + i0]! + (lum[o0 + i1]! - lum[o0 + i0]!) * tx;
-      const bottom = lum[o1 + i0]! + (lum[o1 + i1]! - lum[o1 + i0]!) * tx;
-      out[Y * W + X] = top + (bottom - top) * ty;
+}
+
+/** Write the row `t` of the way from one row to the next. */
+function betweenRows(top: Float64Array, bottom: Float64Array, t: number, out: Float32Array, o: number): void {
+  for (let x = 0; x < top.length; x++) out[o + x] = top[x]! + (bottom[x]! - top[x]!) * t;
+}
+
+/**
+ * A painted tile's luminance, stretched to 0–`scale` over it (a dark tile like the moquette has as
+ * much relief as a light one), at UPSCALE times its resolution: bilinear, wrapping both ways.
+ */
+function luminanceHeight(painted: Raster, scale: number, out: Float32Array): void {
+  const { width, height } = painted;
+  const lum = new Float32Array(width * height);
+  luminance(painted.data, 0, lum.length, scale, lum);
+  const W = width * UPSCALE;
+  let top = new Float64Array(W);
+  let bottom = new Float64Array(W);
+  widenRow(lum, (height - 1) * width, width, bottom);
+  // The rows between the painted rows j and j + 1, from the last (before the first) round to it.
+  for (let j = -1; j < height; j++) {
+    const spare = top;
+    top = bottom;
+    bottom = spare;
+    widenRow(lum, mod(j + 1, height) * width, width, bottom);
+    for (let k = 0; k < UPSCALE; k++) {
+      const Y = j * UPSCALE + UPSCALE / 2 + k;
+      if (Y >= 0 && Y < height * UPSCALE) betweenRows(top, bottom, (k + 0.5) / UPSCALE, out, Y * W);
     }
   }
 }
 
-/** Small round dents, wrapping: concrete's pores and asphalt's chips. */
+/** A dent's row: `dy` off its middle, over the columns `reach` either side of `cx`. */
+function dentRow(height: Float32Array, o: number, last: number, cx: number, reach: number, dy2: number, r2: number, dent: number): void {
+  const middle = Math.floor(cx);
+  for (let x = middle - reach; x <= middle + reach; x++) {
+    const dx = x + 0.5 - cx;
+    const t = 1 - (dx * dx + dy2) / r2;
+    if (t > 0) height[o + (x & last)]! -= dent * t * t;
+  }
+}
+
+/** Small round dents, wrapping: concrete's pores and asphalt's chips. `size` is a power of two. */
 function addPits(height: Float32Array, size: number, count: number, depth: number, rng: Random): void {
+  const last = size - 1;
   for (let p = 0; p < count; p++) {
     const cx = rng.next() * size;
     const cy = rng.next() * size;
     const r = rng.range(0.8, 2.2);
     const dent = depth * rng.range(0.5, 1);
     const reach = Math.ceil(r);
-    for (let y = Math.floor(cy) - reach; y <= Math.floor(cy) + reach; y++) {
-      for (let x = Math.floor(cx) - reach; x <= Math.floor(cx) + reach; x++) {
-        const dx = x + 0.5 - cx;
-        const dy = y + 0.5 - cy;
-        const t = 1 - (dx * dx + dy * dy) / (r * r);
-        if (t > 0) height[mod(y, size) * size + mod(x, size)]! -= dent * t * t;
-      }
+    const middle = Math.floor(cy);
+    for (let y = middle - reach; y <= middle + reach; y++) {
+      const dy = y + 0.5 - cy;
+      dentRow(height, (y & last) * size, last, cx, reach, dy * dy, r * r, dent);
     }
   }
 }
@@ -288,11 +275,113 @@ function createRasterOf(width: number, height: number): Raster {
   return { width, height, data: new Uint8Array(width * height * 4) };
 }
 
+/** What a surface makes of a height field (see {@link mapsFromHeight}). */
+interface RowShape {
+  /** The largest slope its normals may take. */
+  readonly maxSlope: number;
+  /** Its roughness's range, its middle and half its width; its least occlusion; its metalness as a byte. */
+  readonly smoothest: number;
+  readonly roughest: number;
+  readonly roughness: number;
+  readonly spread: number;
+  readonly darkest: number;
+  readonly metal: number;
+}
+
+function rowShape(surface: SurfaceKey, banded: boolean): RowShape {
+  const range = surfaceOrmRange(surface);
+  const [smoothest, roughest] = range.roughness;
+  return {
+    maxSlope: banded ? SURFACES[surface].normalStrength : 1,
+    smoothest,
+    roughest,
+    roughness: SURFACES[surface].roughness,
+    spread: (roughest - smoothest) * 0.5,
+    darkest: range.occlusion[0],
+    metal: toByte(range.metalness[0]),
+  };
+}
+
+/** One row of {@link mapsFromHeight}: its normals and ORM but for the occlusion, which goes to `occlusions`. The rows start at the texels `o`, `up` (above) and `down`. */
+function mapRow(
+  height: Float32Array,
+  width: number,
+  o: number,
+  up: number,
+  down: number,
+  shape: RowShape,
+  depth: number,
+  variation: Float32Array,
+  normals: Uint8Array,
+  orms: Uint8Array,
+  occlusions: Float32Array,
+): void {
+  const { maxSlope, smoothest, roughest, roughness, spread, metal } = shape;
+  const open = 1 - shape.darkest;
+  // The three columns round a texel (above, beside, below), handed on from one to the next.
+  let ul = height[up + width - 1]!;
+  let ol = height[o + width - 1]!;
+  let dl = height[down + width - 1]!;
+  let uc = height[up]!;
+  let oc = height[o]!;
+  let dc = height[down]!;
+  for (let x = 0; x < width; x++) {
+    const r = x === width - 1 ? 0 : x + 1;
+    const ur = height[up + r]!;
+    const or = height[o + r]!;
+    const dr = height[down + r]!;
+    // Sobel, normalised to a height difference per texel.
+    const gx = (ur + 2 * or + dr - ul - 2 * ol - dl) / 8;
+    const gy = (dl + 2 * dc + dr - ul - 2 * uc - ur) / 8;
+    // The slope along u is -gx; along v (up the image, as v = 1 is its top row) it is +gy.
+    let sx = -gx;
+    let sy = gy;
+    const s2 = sx * sx + sy * sy;
+    if (s2 > 1) {
+      const s = Math.sqrt(s2);
+      sx /= s;
+      sy /= s;
+    }
+    sx *= maxSlope;
+    sy *= maxSlope;
+    const inv = 1 / Math.sqrt(sx * sx + sy * sy + 1);
+    const i = (o + x) * 4;
+    normals[i] = toByte(sx * inv * 0.5 + 0.5);
+    normals[i + 1] = toByte(sy * inv * 0.5 + 0.5);
+    normals[i + 2] = toByte(inv * 0.5 + 0.5);
+    normals[i + 3] = 255;
+    // A crevice: below its eight neighbours' mean (fully occluded 1 / relief.cavity texels down).
+    const around = (ul + uc + ur + ol + or + dl + dc + dr) / 8;
+    const cavity = Math.min(Math.max((around - oc - CAVITY_FLOOR) * depth, 0), 1);
+    occlusions[o + x] = 1 - open * cavity;
+    // Rougher in crevices, and varied by noise either way, about the row's roughness.
+    const vary = (variation[o + x]! - 0.5) * 2;
+    orms[i + 1] = toByte(Math.min(Math.max(roughness + spread * (0.7 * vary + 0.6 * cavity), smoothest), roughest));
+    orms[i + 2] = metal;
+    orms[i + 3] = 255;
+    ul = uc;
+    ol = oc;
+    dl = dc;
+    uc = ur;
+    oc = or;
+    dc = dr;
+  }
+}
+
+/** Store a region's occlusion (the texels `from` to `to`) in its ORM, over its mean and ORM_OCCLUSION_SCALE. */
+function levelOcclusion(occlusions: Float32Array, from: number, to: number, orms: Uint8Array): void {
+  let sum = 0;
+  for (let i = from; i < to; i++) sum += occlusions[i]!;
+  const k = (to - from) / sum / ORM_OCCLUSION_SCALE;
+  for (let i = from; i < to; i++) orms[i * 4] = toByte(occlusions[i]! * k);
+}
+
 /**
- * Normal and ORM maps from a height field (texels of height). Per row: the surface it is
- * (its ORM range) and the largest slope its normals may take (1, or an atlas band's strength).
+ * Normal and ORM maps from a height field (texels of height). Per row: the surface it is (its ORM
+ * range), and the largest slope its normals may take (1, or an atlas band's (`banded`) strength).
  * Occlusion is scaled to a mean of 1 over each of `regions` (row ranges: the tile, or each of
- * an atlas's bands).
+ * an atlas's bands), so the relief only moves light about (stored over ORM_OCCLUSION_SCALE: a
+ * ridge reaches past 1).
  */
 function mapsFromHeight(
   height: Float32Array,
@@ -301,86 +390,27 @@ function mapsFromHeight(
   regions: readonly Range[],
   relief: Relief,
   rowSurface: (y: number) => SurfaceKey,
-  rowMaxSlope: (y: number) => number,
+  banded: boolean,
   variation: Float32Array,
 ): TileMaps {
   const h = height.length / width;
   const normal = createRasterOf(width, h);
   const orm = createRasterOf(width, h);
   const occlusions = new Float32Array(width * h);
-  const normals = normal.data;
-  const orms = orm.data;
-  const { cavity: depth } = relief;
+  let surface = rowSurface(0);
+  let shape = rowShape(surface, banded);
   for (let y = 0; y < h; y++) {
-    const up = rows.up[y]! * width;
-    const down = rows.down[y]! * width;
-    const o = y * width;
-    const maxSlope = rowMaxSlope(y);
-    const range = surfaceOrmRange(rowSurface(y));
-    const [r0, r1] = range.roughness;
-    const centre = SURFACES[rowSurface(y)].roughness;
-    const [o0] = range.occlusion;
-    const metal = toByte(range.metalness[0]);
-    const spread = (r1 - r0) * 0.5;
-    const open = 1 - o0;
-    // The three columns round a texel (above, beside, below), handed on from one to the next.
-    let ul = height[up + width - 1]!;
-    let ol = height[o + width - 1]!;
-    let dl = height[down + width - 1]!;
-    let uc = height[up]!;
-    let oc = height[o]!;
-    let dc = height[down]!;
-    for (let x = 0; x < width; x++) {
-      const r = x === width - 1 ? 0 : x + 1;
-      const ur = height[up + r]!;
-      const or = height[o + r]!;
-      const dr = height[down + r]!;
-      // Sobel, normalised to a height difference per texel.
-      const gx = (ur + 2 * or + dr - ul - 2 * ol - dl) / 8;
-      const gy = (dl + 2 * dc + dr - ul - 2 * uc - ur) / 8;
-      // The slope along u is -gx; along v (up the image, as v = 1 is its top row) it is +gy.
-      let sx = -gx;
-      let sy = gy;
-      const s = Math.sqrt(sx * sx + sy * sy);
-      if (s > 1) {
-        sx /= s;
-        sy /= s;
-      }
-      sx *= maxSlope;
-      sy *= maxSlope;
-      const inv = 1 / Math.sqrt(sx * sx + sy * sy + 1);
-      const i = (o + x) * 4;
-      normals[i] = toByte(sx * inv * 0.5 + 0.5);
-      normals[i + 1] = toByte(sy * inv * 0.5 + 0.5);
-      normals[i + 2] = toByte(inv * 0.5 + 0.5);
-      normals[i + 3] = 255;
-      // A crevice: below its eight neighbours' mean (fully occluded 1 / relief.cavity texels down).
-      const around = (ul + uc + ur + ol + or + dl + dc + dr) / 8;
-      const cavity = Math.min(Math.max((around - oc - CAVITY_FLOOR) * depth, 0), 1);
-      occlusions[o + x] = 1 - open * cavity;
-      // Rougher in crevices, and varied by noise either way, about the row's roughness.
-      const vary = (variation[o + x]! - 0.5) * 2;
-      const rough = Math.min(Math.max(centre + spread * (0.7 * vary + 0.6 * cavity), r0), r1);
-      orms[i + 1] = toByte(rough);
-      orms[i + 2] = metal;
-      orms[i + 3] = 255;
-      ul = uc;
-      ol = oc;
-      dl = dc;
-      uc = ur;
-      oc = or;
-      dc = dr;
-    }
+    const own = rowSurface(y);
+    if (own !== surface) shape = rowShape((surface = own), banded);
+    mapRow(height, width, y * width, rows.up[y]! * width, rows.down[y]! * width, shape, relief.cavity, variation, normal.data, orm.data, occlusions);
   }
-  // Each region's occlusion over its mean, so the relief only moves light about (stored over
-  // ORM_OCCLUSION_SCALE: a ridge reaches past 1).
-  for (const [r0, r1] of regions) {
-    let sum = 0;
-    for (let i = r0 * width; i < r1 * width; i++) sum += occlusions[i]!;
-    const k = ((r1 - r0) * width) / sum / ORM_OCCLUSION_SCALE;
-    for (let i = r0 * width; i < r1 * width; i++) orms[i * 4] = toByte(occlusions[i]! * k);
-  }
+  for (const [r0, r1] of regions) levelOcclusion(occlusions, r0 * width, r1 * width, orm.data);
   return { normal, orm };
+}
+
+/** Raise a height field by its noise, `scale` times over. */
+function addNoise(height: Float32Array, noise: Float32Array, scale: number): void {
+  for (let i = 0; i < height.length; i++) height[i]! += noise[i]! * scale;
 }
 
 function bakeLayer(tile: Exclude<LayerTile, 'station'>, painted: Raster | null, seed: number): TileMaps {
@@ -388,12 +418,12 @@ function bakeLayer(tile: Exclude<LayerTile, 'station'>, painted: Raster | null, 
   const size = MAP_TILE_SIZE;
   const rng = createRandom(seed);
   const height = new Float32Array(size * size);
-  if (painted && relief.paint > 0) luminanceHeight(painted, [[0, painted.height]], UPSCALE, relief.paint, height);
+  if (painted && relief.paint > 0) luminanceHeight(painted, relief.paint, height);
   const noise = fbm(size, size, relief.cells, relief.cells, relief.octaves, rng);
-  for (let i = 0; i < height.length; i++) height[i]! += noise[i]! * relief.noise;
+  addNoise(height, noise, relief.noise);
   if (relief.pits > 0) addPits(height, size, relief.pits, relief.pitDepth, rng);
   const surface = layerSurface(tile);
-  return mapsFromHeight(height, size, wrappedRows(size), [[0, size]], relief, () => surface, () => 1, noise);
+  return mapsFromHeight(height, size, wrappedRows(size), [[0, size]], relief, () => surface, false, noise);
 }
 
 /** The kawara atlas's maps, texel for texel, each band's relief kept inside the band. */
@@ -402,16 +432,26 @@ function bakeKawara(painted: Raster, seed: number): TileMaps {
   const bands = Object.values(KAWARA_BANDS);
   const relief = KAWARA_RELIEF;
   const field = new Float32Array(width * height);
-  luminanceHeight(painted, bands, 1, relief.paint, field, false);
+  for (const [r0, r1] of bands) luminance(painted.data, r0 * width, r1 * width, relief.paint, field);
   // Square noise cells, `cells` across the atlas.
   const noise = fbm(width, height, relief.cells, (relief.cells * height) / width, relief.octaves, createRandom(seed));
-  for (let i = 0; i < field.length; i++) field[i]! += noise[i]! * relief.noise;
+  addNoise(field, noise, relief.noise);
   // Each band bends at its own surface's strength (the atlas's materials apply none of theirs).
-  return mapsFromHeight(field, width, bandRows(height, bands), bands, relief, kawaraRowSurface, (y) => SURFACES[kawaraRowSurface(y)].normalStrength, noise);
+  return mapsFromHeight(field, width, bandRows(height, bands), bands, relief, kawaraRowSurface, true, noise);
 }
 
 /** The trim atlas's relief: the height (texels) its painted alpha spans, and how fast its hollows darken. */
 const STATION_RELIEF: Relief = { paint: 5, noise: 0.35, cells: 32, octaves: 1, pits: 0, pitDepth: 0, cavity: 3 };
+
+/** A row of the trim atlas's relief: the mean of the `step` × `step` alphas under each texel, and its noise. */
+function reliefRow(painted: Raster, step: number, y: number, noise: Float32Array, height: Float32Array, o: number): void {
+  const { data, width } = painted;
+  for (let x = 0; x < width / step; x++) {
+    let sum = 0;
+    for (let j = 0; j < step; j++) for (let i = 0; i < step; i++) sum += data[((y * step + j) * width + x * step + i) * 4 + 3]!;
+    height[o + x] = (sum / (step * step * 255)) * STATION_RELIEF.paint + noise[o + x]! * STATION_RELIEF.noise;
+  }
+}
 
 /**
  * The station's trim atlas's maps (#69; render/stationAtlas.ts), a layer of the square tiles'
@@ -424,16 +464,9 @@ function bakeStation(painted: Raster, seed: number): TileMaps {
   const relief = STATION_RELIEF;
   const noise = fbm(size, size, relief.cells, relief.cells, relief.octaves, createRandom(seed));
   const height = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let sum = 0;
-      for (let j = 0; j < step; j++) for (let i = 0; i < step; i++) sum += painted.data[((y * step + j) * painted.width + x * step + i) * 4 + 3]!;
-      height[y * size + x] = (sum / (step * step * 255)) * relief.paint + noise[y * size + x]! * relief.noise;
-    }
-  }
+  for (let y = 0; y < size; y++) reliefRow(painted, step, y, noise, height, y * size);
   const bands = (Object.keys(STATION_BANDS) as StationBand[]).map((band): Range => [STATION_BANDS[band][0] / step, STATION_BANDS[band][1] / step]);
-  const rowSurface = (y: number): SurfaceKey => stationRowSurface(y * step);
-  return mapsFromHeight(height, size, bandRows(size, bands), bands, relief, rowSurface, (y) => SURFACES[rowSurface(y)].normalStrength, noise);
+  return mapsFromHeight(height, size, bandRows(size, bands), bands, relief, (y) => stationRowSurface(y * step), true, noise);
 }
 
 /**
@@ -448,24 +481,24 @@ export function bakeGust(seed: number): Raster {
   const size = MAP_TILE_SIZE;
   const rng = createRandom(seed);
   const raster = createRasterOf(size, size);
-  const fields = [fbm(size, size, 4, 4, 3, rng), fbm(size, size, 3, 3, 2, rng)];
-  fields.forEach((field, channel) => {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const v of field) {
-      lo = Math.min(lo, v);
-      hi = Math.max(hi, v);
-    }
-    const k = hi > lo ? 1 / (hi - lo) : 0;
-    for (let i = 0; i < field.length; i++) raster.data[i * 4 + channel] = toByte((field[i]! - lo) * k);
-  });
-  for (let i = 0; i < size * size; i++) {
-    raster.data[i * 4 + 2] = 0;
-    raster.data[i * 4 + 3] = 255;
-  }
+  texelsOf(raster.data).fill(texelOf([0, 0, 0]));
+  storeStretched(fbm(size, size, 4, 4, 3, rng), raster.data, 0);
+  storeStretched(fbm(size, size, 3, 3, 2, rng), raster.data, 1);
   return raster;
 }
 
+/** Store a field in one channel, stretched to the full range of a byte. */
+function storeStretched(field: Float32Array, data: Uint8Array, channel: number): void {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < field.length; i++) {
+    const v = field[i]!;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const k = hi > lo ? 1 / (hi - lo) : 0;
+  for (let i = 0; i < field.length; i++) data[i * 4 + channel] = toByte((field[i]! - lo) * k);
+}
 
 // The waves (#62; render/water/waterShading.ts).
 
@@ -485,6 +518,30 @@ const WAVE_FIELDS: readonly [WaveField, WaveField] = [
   { count: 12, along: 9, away: [4, 14] },
 ];
 
+/** Add one wave's slopes to a row of {@link WAVE_TILE_SIZE} texels, `step` phases apart from `phase` on. */
+function addWaveRow(slopes: Float32Array, slopeX: Float64Array, slopeY: Float64Array, o: number, phase: number, step: number): void {
+  const last = WAVE_TILE_SIZE - 1;
+  for (let i = o, at = phase & last; i < o + 2 * WAVE_TILE_SIZE; i += 2, at = (at + step) & last) {
+    slopes[i]! += slopeX[at]!;
+    slopes[i + 1]! += slopeY[at]!;
+  }
+}
+
+/** The steepest of a row of slopes. */
+function steepest(slopes: Float32Array, from: number): number {
+  let max = 0;
+  for (let i = from; i < from + 2 * WAVE_TILE_SIZE; i++) max = Math.max(max, Math.abs(slopes[i]!));
+  return max;
+}
+
+/** Store a row of slopes, over the steepest, as two bytes of each texel. */
+function storeSlopes(slopes: Float32Array, from: number, max: number, data: Uint8Array, to: number): void {
+  for (let x = 0; x < WAVE_TILE_SIZE; x++) {
+    data[to + x * 4] = toByte((slopes[from + x * 2]! / max) * 0.5 + 0.5);
+    data[to + x * 4 + 1] = toByte((slopes[from + x * 2 + 1]! / max) * 0.5 + 0.5);
+  }
+}
+
 /**
  * The wave normals, as slopes: two tiles in one texture, the swell's in R (along the line) and G
  * (out from it), the ripples' in B and A, each −1…1 over the tile's steepest, as `s × 0.5 + 0.5`.
@@ -496,41 +553,29 @@ export function bakeWaves(seed: number): Raster {
   const size = WAVE_TILE_SIZE;
   const rng = createRandom(seed);
   const raster = createRasterOf(size, size);
-  const sinX = new Float64Array(size);
-  const cosX = new Float64Array(size);
+  const slopeX = new Float64Array(size);
+  const slopeY = new Float64Array(size);
   WAVE_FIELDS.forEach((field, k) => {
-    const sx = new Float32Array(size * size);
-    const sy = new Float32Array(size * size);
+    // Both slopes of each texel, side by side.
+    const slopes = new Float32Array(2 * size * size);
     for (let c = 0; c < field.count; c++) {
       const kx = Math.floor(rng.range(-field.along, field.along + 1));
       const ky = Math.floor(rng.range(field.away[0], field.away[1] + 1));
       const phase = rng.next() * Math.PI * 2;
       const amplitude = rng.range(0.6, 1) / Math.hypot(kx, ky);
-      for (let x = 0; x < size; x++) {
-        const a = (2 * Math.PI * kx * x) / size;
-        sinX[x] = Math.sin(a);
-        cosX[x] = Math.cos(a);
+      // With whole numbers of waves both ways, the tile holds only `size` different phases.
+      for (let i = 0; i < size; i++) {
+        const angle = (2 * Math.PI * i) / size + phase;
+        // The height is ½ (1 + sin)², its crests narrower than its troughs.
+        const slope = amplitude * (1 + Math.sin(angle)) * Math.cos(angle);
+        slopeX[i] = slope * kx;
+        slopeY[i] = slope * ky;
       }
-      for (let y = 0; y < size; y++) {
-        const b = (2 * Math.PI * ky * y) / size + phase;
-        const sinY = Math.sin(b);
-        const cosY = Math.cos(b);
-        for (let x = 0; x < size; x++) {
-          // The height is ½ (1 + sin)², its crests narrower than its troughs.
-          const sin = sinX[x]! * cosY + cosX[x]! * sinY;
-          const cos = cosX[x]! * cosY - sinX[x]! * sinY;
-          const slope = amplitude * (1 + sin) * cos;
-          sx[y * size + x]! += slope * kx;
-          sy[y * size + x]! += slope * ky;
-        }
-      }
+      for (let y = 0; y < size; y++) addWaveRow(slopes, slopeX, slopeY, y * size * 2, ky * y, kx);
     }
     let max = 0;
-    for (let i = 0; i < sx.length; i++) max = Math.max(max, Math.abs(sx[i]!), Math.abs(sy[i]!));
-    for (let i = 0; i < sx.length; i++) {
-      raster.data[i * 4 + 2 * k] = toByte((sx[i]! / max) * 0.5 + 0.5);
-      raster.data[i * 4 + 2 * k + 1] = toByte((sy[i]! / max) * 0.5 + 0.5);
-    }
+    for (let y = 0; y < size; y++) max = Math.max(max, steepest(slopes, y * size * 2));
+    for (let y = 0; y < size; y++) storeSlopes(slopes, y * size * 2, max, raster.data, y * size * 4 + 2 * k);
   });
   return raster;
 }
