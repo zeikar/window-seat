@@ -270,15 +270,16 @@ function paintSiding(atlas: Raster, band: KawaraBand, tones: readonly number[], 
   const [gap, body, pale] = tones.map(bytesOf) as [Rgb, Rgb, Rgb];
   const lap = 4;
   for (let y = 0; y < p.h; y += lap) {
-    for (let x = 0; x < p.w; x += 64) {
-      const c = mix(body, pale, rng.next() < 0.4 ? rng.range(0.3, 0.9) : rng.range(0, 0.3));
-      p.rect(x, y, 64, lap, c);
-      p.rect(x, y, 64, 1, mix(c, gap, 0.75));
+    // Long boards, close in tone: short ones of many tones read as bricks.
+    for (let x = 0; x < p.w; x += 128) {
+      const c = mix(body, pale, rng.next() < 0.2 ? rng.range(0.2, 0.45) : rng.range(0, 0.2));
+      p.rect(x, y, 128, lap, c);
+      p.rect(x, y, 128, 1, mix(c, gap, 0.7));
     }
   }
   for (let x = 12; x < p.w; x += 32) {
-    p.rect(x, 0, 2, p.h, mix(body, pale, 0.45));
-    p.rect(x + 2, 0, 1, p.h, gap);
+    p.rect(x, 0, 2, p.h, mix(body, pale, 0.3));
+    p.rect(x + 2, 0, 1, p.h, mix(body, gap, 0.6));
   }
 }
 

@@ -529,11 +529,11 @@ function openings(w: HouseWriter, o: Openings): void {
       }
       continue;
     }
-    if (side % 2 === 0) {
-      // A back or an upper front: two or three windows, not quite evenly spaced.
-      const count = Math.max(Math.round(length / 3.2), 1);
+    if (side % 2 === 0 || length > 6.5) {
+      // A back, an upper front or a long end: two or three windows, not quite evenly spaced.
+      const count = Math.max(Math.round(length / (side % 2 === 0 ? 3.2 : 3.6)), 1);
       for (let i = 0; i < count; i++) {
-        const small = side === 2 && draw(i) < 0.45;
+        const small = side !== 0 && draw(i) < 0.35;
         pane(w, o, side, small ? 'small' : 'sash', length * ((i + 0.5) / count - 0.5) + (draw(i + 4) - 0.5) * 0.5, id + Math.min(i, 3));
       }
     } else if (o.storey > 0 || draw(0) < 0.85) {

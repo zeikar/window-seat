@@ -1,8 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX, TRAVEL_SCREEN_X } from '../src/config';
+import { houseCell } from '../src/render/houseAtlas';
+import { createHouseGeometry, fillHouses } from '../src/render/villages';
 import { generateChunk, type ChunkDescription } from '../src/world/generate';
+import type { RoofFinish } from '../src/world/houseLooks';
 import { landUseIn, parcelRow } from '../src/world/landuse';
 import { RENDER_WAIT } from './timing';
+import { stopLoop, waitFrames } from './views';
 
 // Villages and forests in the window, for the test seed, found through the debug handle (no
 // hard-coded distances): frozen in a village, tiled roofs stand where the houses are; frozen in
@@ -61,7 +65,16 @@ const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
  * [74,79,126] lit and [56,62,83] in shade; a ridge behind them about [134,114,144]; a garden
  * tree's crown in shade behind a roof about [64,85,98], bluer than red but green over it).
  */
-const roofLike = (p: Pixel): boolean => luma(p) < 105 && p[2] - p[0] >= 25 && p[1] - p[0] < 12;
+const kawaraLike = (p: Pixel): boolean => luma(p) < 105 && p[2] - p[0] >= 25 && p[1] - p[0] < 12;
+/** Whether a pixel reads as a roof of its house's finish (#68): each kawara and sheet its own hue. */
+const ROOF_LIKE: Readonly<Record<RoofFinish, (p: Pixel) => boolean>> = {
+  ibushi: kawaraLike,
+  silver: (p) => luma(p) < 150 && p[2] - p[0] >= 10,
+  brown: (p) => luma(p) < 105 && p[0] - p[1] >= 15,
+  tinRed: (p) => luma(p) < 110 && p[0] - p[1] >= 20,
+  tinBlue: (p) => luma(p) < 140 && p[1] - p[0] >= 10,
+};
+const roofLike = (p: Pixel, i: number, points: readonly { roof: RoofFinish }[]): boolean => ROOF_LIKE[points[i]!.roof](p);
 /**
  * How many of `points` read as roof: half of them (a nearer house may hide one: in the line's
  * mirror image, #92, two of seed 7's six village roofs in the open window stand behind nearer
@@ -109,7 +122,7 @@ function roofPoints(chunks: ChunkDescription[], distance: number, frame: { aspec
     c.middle.houses
       .filter((h) => h.type === 'hipped' || Math.abs(Math.sin(h.rotation)) < 0.5)
       // Just under the ridge, above the house's middle: on the slope facing the window.
-      .map((h) => project(distance, frame.horizonY, frame.aspect, c.start + h.x, h.height - 0.9, h.lateral))
+      .map((h) => ({ roof: h.look.roof, ...project(distance, frame.horizonY, frame.aspect, c.start + h.x, h.height - 0.9, h.lateral) }))
       .filter((p) => p.depth < depth && inOpenWindow(p)),
   );
 }
@@ -137,10 +150,10 @@ test('frozen in a village, tiled roofs stand where the houses are', async ({ pag
   expect(points.length, 'houses in view').toBeGreaterThanOrEqual(4);
   const pixels = await pixelsAt(page, points);
   const needed = roofsNeeded(points, 3);
-  expect(pixels.filter(roofLike).length, JSON.stringify(pixels)).toBeGreaterThanOrEqual(needed);
+  expect(pixels.filter((p, i) => roofLike(p, i, points)).length, JSON.stringify(points.map((p, i) => [p.roof, pixels[i]]))).toBeGreaterThanOrEqual(needed);
   await shoot(page, testInfo, 'seed-7-village');
   const behind = await behindRoofs(page, points);
-  expect(behind.filter(roofLike).length, JSON.stringify(behind)).toBeLessThan(needed);
+  expect(behind.filter((p, i) => roofLike(p, i, points)).length, JSON.stringify(behind)).toBeLessThan(needed);
   expect(errors).toEqual([]);
 });
 
@@ -234,9 +247,62 @@ test('where paddies turn into a village, fields and houses mix field by field, w
   expect(points.length, 'houses in view').toBeGreaterThanOrEqual(2);
   const pixels = await pixelsAt(page, points);
   const needed = roofsNeeded(points, 2);
-  expect(pixels.filter(roofLike).length, JSON.stringify(pixels)).toBeGreaterThanOrEqual(needed);
+  expect(pixels.filter((p, i) => roofLike(p, i, points)).length, JSON.stringify(points.map((p, i) => [p.roof, pixels[i]]))).toBeGreaterThanOrEqual(needed);
   await shoot(page, testInfo, 'seed-7-village-transition');
   const behind = await behindRoofs(page, points);
-  expect(behind.filter(roofLike).length, JSON.stringify(behind)).toBeLessThan(needed);
+  expect(behind.filter((p, i) => roofLike(p, i, points)).length, JSON.stringify(behind)).toBeLessThan(needed);
+  expect(errors).toEqual([]);
+});
+
+test('the panes of the village’s windows hold the sky: brighter and bluer than the walls beside them, at Medium (#68)', async ({ page }) => {
+  const errors = collectErrors(page);
+  const seed = 7;
+  // Looking out at three old houses by the line, their boarded fronts to the window.
+  const distance = 2560;
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.goto(`./?seed=${seed}&freeze=${distance}&quality=medium`);
+  await ready(page);
+  await waitFrames(page, 2);
+  const frame = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    h.setHazeVisible(false);
+    return { aspect: h.cameraAspect, horizonY: h.horizonY };
+  });
+  // Every pane that faces the window, from the houses' own meshes: a point in the glass, high in its
+  // second light, and one on the wall to either side of the frame.
+  const pairs: { glass: { x: number; y: number }; walls: { x: number; y: number }[] }[] = [];
+  const { geometry, writer } = createHouseGeometry();
+  const cells = [['sash4', 0.375], ['sash2', 0.27], ['sash2Curtain', 0.4]] as const;
+  for (const c of chunksAround(seed, distance)) {
+    for (const h of c.middle.houses.filter((o) => o.lateral < 40 && (o.look.walls === 'yakisugi' || o.look.walls === 'boards'))) {
+      fillHouses(geometry, writer, [h]);
+      for (let i = 0; i + 3 < writer.vertices; i++) {
+        for (const [name, across] of cells) {
+          const r = houseCell(name);
+          if (Math.abs(writer.uv[i * 2]! - r.u0) > 1e-6 || Math.abs(writer.uv[i * 2 + 1]! - r.v0) > 1e-6 || writer.normal[i * 3 + 2]! < 0.9) continue;
+          // The cell's corners in order: its foot's two ends, then its head's.
+          const at = (k: number): number[] => [...writer.position.slice((i + k) * 3, (i + k) * 3 + 3)];
+          const [a, b, top] = [at(0), at(1), at(2)] as [number[], number[], number[]];
+          const point = (u: number, v: number): { x: number; y: number } =>
+            project(distance, frame.horizonY, frame.aspect, c.start + a[0]! + (b[0]! - a[0]!) * u, a[1]! + (top[1]! - a[1]!) * v, -(a[2]! + (b[2]! - a[2]!) * u));
+          const width = Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!);
+          const pair = { glass: point(across, 0.75), walls: [point(-0.25 / width, 0.7), point(1 + 0.25 / width, 0.7)] };
+          if ([pair.glass, ...pair.walls].every(inOpenWindow)) pairs.push(pair);
+        }
+      }
+    }
+  }
+  expect(pairs.length, 'panes in view').toBeGreaterThanOrEqual(3);
+  const pixels = await pixelsAt(page, pairs.flatMap((p) => [p.glass, ...p.walls]));
+  await stopLoop(page);
+  const blueness = (p: Pixel): number => p[2] - p[0];
+  const read = pairs.map((_, i) => {
+    const [glass, left, right] = pixels.slice(i * 3, i * 3 + 3) as [Pixel, Pixel, Pixel];
+    // The darker side: the other may be a shutter's box or a post, lit on its edge.
+    const wall = luma(left) < luma(right) ? left : right;
+    return { glass, wall, sky: luma(glass) > luma(wall) + 15 && blueness(glass) > blueness(wall) + 8 };
+  });
+  // A porch's post or the washing may stand before one of them.
+  expect(read.filter((r) => r.sky).length, JSON.stringify(read)).toBeGreaterThanOrEqual(Math.ceil(read.length * 0.7));
   expect(errors).toEqual([]);
 });
