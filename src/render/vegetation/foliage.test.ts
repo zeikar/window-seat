@@ -1,4 +1,4 @@
-import { type InstancedMesh, ShaderMaterial, Vector3 } from 'three';
+import { CustomBlending, type InstancedMesh, OneFactor, OneMinusSrcAlphaFactor, type ShaderMaterial, Vector3, ZeroFactor } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LEAF_CARDS } from '../../config';
 import { LEAVES } from '../../materials';
@@ -134,6 +134,11 @@ describe('the presets’ trees', () => {
     expect(names()).toEqual(['leaves']);
     expect(parts.every((m) => (m.customDepthMaterial as ShaderMaterial).name === 'leaves-depth')).toBe(true);
     expect((parts[0]!.material as ShaderMaterial).alphaToCoverage).toBe(true);
+    // The scene target's alpha is the depth edges' mask: the coverage it needs there blends to 1
+    // over whatever carries no ink, and the colour is written as it is.
+    const cards = parts[0]!.material as ShaderMaterial;
+    expect([cards.blending, cards.transparent]).toEqual([CustomBlending, false]);
+    expect([cards.blendSrc, cards.blendDst, cards.blendSrcAlpha, cards.blendDstAlpha]).toEqual([OneFactor, ZeroFactor, OneFactor, OneMinusSrcAlphaFactor]);
     // One draw a slot: the conifers are among the parts.
     expect(meshes('trees-skirts').every((m) => m.count === 0 && !m.visible)).toBe(true);
     const drawn = parts.reduce((n, m) => n + m.count, 0);
