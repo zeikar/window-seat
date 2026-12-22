@@ -17,7 +17,6 @@ import {
   RIDGE_HILL_ASPECT,
   RIDGE_LAYERS,
   RIDGE_RELIEF,
-  RIDGE_RELIEF_LOW_LAYERS,
   RIDGE_SKY_LIFT,
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
@@ -27,7 +26,7 @@ import { ALBEDO, CROSSING, LAND } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
-import { RELIEF_LAYER } from './bakeMaps';
+import { RELIEF_LAYER, WAVE_TILE_SIZE } from './bakeMaps';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -405,6 +404,21 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
 /** Sets the ridges' hillsides apart from the seed's other streams. */
 const SALT_RIDGE_RELIEF = 0x70e1;
 
+/**
+ * A ridge's relief tile (config.ts, RIDGE_RELIEF), read per pixel from Medium up and per vertex on
+ * Low: where a place on the hillside lies in it, its spurs splayed down the way the crest falls,
+ * and the slope read there. Needs `vRelief` and `vSpurs`.
+ */
+const RIDGE_HILLSIDE_GLSL = /* glsl */ `
+${SLOPE_TILES_GLSL}
+vec3 hillsideAt(float along, float height, float below, float slope) {
+  return vec3(vec2(along + vSpurs * slope * below * RIDGE_SPLAY, height) * vRelief.xy, RELIEF_LAYER);
+}
+vec2 hillside(vec4 tile) {
+  return mix(tile.zw * 2.0 - 1.0, tile.xy * 2.0 - 1.0, vSpurs) * vRelief.z;
+}
+`;
+
 const RIDGE_VERTEX = /* glsl */ `
 attribute float aLayer;
 attribute float aBelow;
@@ -414,6 +428,7 @@ uniform vec3 uRidgeLit[RIDGE_LAYERS];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
 uniform float uRidgeSpurs[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
+uniform float uRidgeStep[RIDGE_LAYERS];
 uniform float uFogDepth[RIDGE_LAYERS];
 uniform float uFootHeight[RIDGE_LAYERS];
 ${LOOK_UNIFORMS_GLSL}
@@ -427,6 +442,10 @@ varying float vHeight;
 varying float vBelow;
 varying float vSlope;
 varying vec3 vWorld;
+${RIDGE_HILLSIDE_GLSL}
+#ifndef SURFACE_ENV_MAP
+varying vec2 vHillside;
+#endif
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
@@ -438,16 +457,18 @@ void main() {
   vLit = uRidgeLit[layer] * (uSunColor + uAmbient);
   vRelief = uRidgeRelief[layer];
   vSpurs = uRidgeSpurs[layer];
-  #ifndef SURFACE_ENV_MAP
-    // Low reads the relief on the nearest layers only: the farther take their crests' slopes.
-    if (layer >= RIDGE_RELIEF_LOW) vRelief.z = 0.0;
-  #endif
   vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
   vAlong = position.x + uRidgePhase[layer];
   vHeight = position.y;
   vBelow = aBelow;
   vSlope = aSlope;
+  #ifndef SURFACE_ENV_MAP
+    // Low reads the relief here and not at every pixel, about as softly as the crest is sampled:
+    // the spurs stay, the crowns on them don't. Two chunks read the same at the edge they share.
+    float texels = uRidgeStep[layer] * vRelief.x * RELIEF_TEXELS;
+    vHillside = hillside(textureLod(uWaves, hillsideAt(vAlong, vHeight, vBelow, vSlope), max(log2(texels) - LOW_SHARPEN, 0.0))) * LOW_GAIN;
+  #endif
   vWorld = world.xyz;
   gl_Position = projectionMatrix * mv;
 }
@@ -466,18 +487,21 @@ varying float vBelow;
 varying float vSlope;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
-${SLOPE_TILES_GLSL}
+${RIDGE_HILLSIDE_GLSL}
+#ifndef SURFACE_ENV_MAP
+varying vec2 vHillside;
+#endif
 
 void main() {
   // The hillside: its crest's own slope, falling away in spurs that splay down the way the crest
   // does, or the tree line's crowns. All of it slopes of one hill, and how far they lean to the
   // sun (as render/relief.ts's landForm) takes it from the shadow band to the light.
   vec2 slope = vec2(vSlope * FORM_CREST, 0.0);
-  if (vRelief.z > 0.0) {
-    vec2 at = vec2(vAlong + vSpurs * vSlope * vBelow * RIDGE_SPLAY, vHeight) * vRelief.xy;
-    vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER), vRelief.w) * 2.0 - 1.0;
-    slope += mix(tile.zw, tile.xy, vSpurs) * vRelief.z;
-  }
+  #ifdef SURFACE_ENV_MAP
+    if (vRelief.z > 0.0) slope += hillside(texture(uWaves, hillsideAt(vAlong, vHeight, vBelow, vSlope), vRelief.w));
+  #else
+    slope += vHillside;
+  #endif
   float level = smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
 
   // Seen through the atmosphere at one optical depth per layer (RIDGE_FOG_STEPS), whatever its
@@ -533,18 +557,21 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uRidgeRelief: layered(relief),
       uRidgeSpurs: layered((i) => (RIDGE_RELIEF[i]!.spurs ? 1 : 0)),
       uRidgePhase: layered((i) => hash01(seed, i, SALT_RIDGE_RELIEF) * CHUNK_LENGTH * FAR_CHUNK_SPAN),
+      uRidgeStep: layered((i) => RIDGE_LAYERS[i]!.step),
       uFogDepth: layered(ridgeFogDepth),
       uFootHeight: layered(ridgeFootHeight),
     },
     defines: {
       RIDGE_LAYERS: RIDGE_LAYERS.length,
-      RIDGE_RELIEF_LOW: RIDGE_RELIEF_LOW_LAYERS,
+      RELIEF_TEXELS: WAVE_TILE_SIZE.toFixed(1),
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),
       FORM_CREST: RIDGE_FORM.crest.toFixed(3),
       FORM_DARK: RIDGE_FORM.dark.toFixed(3),
       FORM_LIT: RIDGE_FORM.lit.toFixed(3),
+      LOW_SHARPEN: RIDGE_FORM.lowSharpen.toFixed(2),
+      LOW_GAIN: RIDGE_FORM.lowGain.toFixed(2),
     },
     vertexShader: RIDGE_VERTEX,
     fragmentShader: RIDGE_FRAGMENT,

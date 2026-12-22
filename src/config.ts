@@ -769,8 +769,6 @@ export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: bo
   { tileM: 800, spurs: true, soften: 2 },
   { tileM: 1600, spurs: true, soften: 2 },
 ];
-/** How many of the ridge layers, nearest first, read their relief tile on Low. */
-export const RIDGE_RELIEF_LOW_LAYERS = 2;
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;
 /** How far (m per metre below the crest, per unit of its slope) a ridge's spurs run down the way its crest falls. */

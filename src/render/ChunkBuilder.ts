@@ -193,6 +193,13 @@ export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
 const GROUND_RENDER_ORDER = 0.25;
 const FAR_RENDER_ORDER = 0.5;
 
+/**
+ * The embankment's shade in the ground's material (render/worldMaterials.ts, plain grass): past a
+ * parcel's 0–1, to the light field tint itself (palette.ts, fieldTint), as the grass nearest the
+ * line is the brightest.
+ */
+const EMBANKMENT_SHADE = 1.75;
+
 /** Ridge samples per layer in one far chunk, both ends included. */
 export function ridgeSamples(layer: number): number {
   const spec = RIDGE_LAYERS[layer];
@@ -429,7 +436,7 @@ export class NearSlot {
     // fields' in one light and one relief.
     const ground = dynamicGeometry(EMBANKMENT_SAMPLES * 6, { position: 3, normal: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 }, groundIndex);
     float32(ground, 'aKind').fill(GROUND_KIND.grass);
-    float32(ground, 'aShade').fill(0.5);
+    float32(ground, 'aShade').fill(EMBANKMENT_SHADE);
     this.ground = new Mesh(ground, kit.groundMaterial);
     this.ground.name = 'embankment';
     this.ground.renderOrder = GROUND_RENDER_ORDER;
