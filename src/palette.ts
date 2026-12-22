@@ -424,7 +424,7 @@ export const STATION = {
   /** Tactile paving: a lemon yellow, which the golden light turns to the paving's own; the raised dots and bars catching the light, and the grooves round them. */
   tactile: 0xf0e61e,
   tactileHigh: 0xfff23e,
-  tactileLow: 0xc8ac18,
+  tactileLow: 0xbdb218,
   /** The roof: painted corrugated sheet, a faded rust red; its troughs, and the purlins under it. */
   roof: 0xa65a46,
   roofLow: 0x84442f,
