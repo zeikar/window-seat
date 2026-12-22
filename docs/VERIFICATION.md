@@ -28,9 +28,9 @@ The guard reads the table below, so keep to this format:
     pending, the test must not be skipped, conditional or expected to fail: neither it nor an
     enclosing describe may be `.skip`, `.todo`, `.fixme`, `.fails`, `.fail`, `.skipIf(…)` or
     `.runIf(…)`, nor hold a `test.skip(…)`, `test.fixme(…)` or `test.fail(…)` annotation, whatever
-    its condition (one outside every block counts for the whole file). The guard sees no other way
-    to skip a test (`testInfo.skip()`, Vitest's `{ skip: true }` option), so don't cite one that
-    uses it. Titles built at run time (`.each` / `.for` format strings, templates with `${…}`, a
+    its condition (one outside every block counts for the whole file). The guard sees no other
+    form (`testInfo.skip()`, Vitest's `{ skip: true }` and `{ fails: true }` options), so don't
+    cite a test that uses one. Titles built at run time (`.each` / `.for` format strings, templates with `${…}`, a
     describe with a computed title) can't be cited, nor can a test inside such a describe or one
     with a modifier the guard doesn't know (`describe.shuffle`); cite a test with a literal title.
   - `manual: <step>` describes a manual check.
