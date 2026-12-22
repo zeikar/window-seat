@@ -17,7 +17,11 @@ import { openView, SMALL_VIEWPORT, watchProblems } from './views';
 
 test.use({ viewport: SMALL_VIEWPORT });
 
-type Pixel = [number, number, number, number];
+type Pixel = [number, number, number];
+/** A whole frame's sRGB bytes, `r, g, b` pixel by pixel from the top left. */
+type Frame = readonly number[];
+/** The same frozen frame with the cast shadows on and off, and with the houses (and their outlines) hidden. */
+type Frames = { on: Frame; off: Frame; unhoused: Frame };
 type Point = { x: number; y: number };
 /** A point on the ground: metres along the line, and out from the track. */
 type Ground = { at: number; lateral: number };
@@ -72,16 +76,19 @@ const BLOCK = 4;
  * a single pixel's darkening ran from 5 to 14 in luma where the mean's is 9 to 10 (#96's land
  * use moved the grid under one house's shadow).
  */
-async function pixelsAt(page: Page, points: readonly Point[], by = BLOCK): Promise<Pixel[]> {
-  const offsets: number[] = Array.from({ length: 2 * by + 1 }, (_, i) => i - by);
-  const block = points.flatMap((p) =>
-    offsets.flatMap((dy) => offsets.map((dx) => [p.x + dx / SMALL_VIEWPORT.width, p.y + dy / SMALL_VIEWPORT.height] as const)),
-  );
-  const read = (await page.evaluate((pts) => window.__windowSeat!.readPixels(pts), block)) as Pixel[];
-  const n = offsets.length ** 2;
-  return points.map((_, i) => {
-    const px = read.slice(i * n, (i + 1) * n);
-    return [0, 1, 2, 3].map((c) => Math.round(px.reduce((sum, q) => sum + q[c]!, 0) / n)) as Pixel;
+function pixelsAt(frame: Frame, points: readonly Point[], by = BLOCK): Pixel[] {
+  const { width, height } = SMALL_VIEWPORT;
+  const clamp = (v: number, size: number): number => Math.min(Math.max(v, 0), size - 1);
+  return points.map((p) => {
+    const [cx, cy] = [Math.floor(p.x * width), Math.floor(p.y * height)];
+    const sum: Pixel = [0, 0, 0];
+    for (let y = cy - by; y <= cy + by; y++) {
+      for (let x = cx - by; x <= cx + by; x++) {
+        const i = (clamp(y, height) * width + clamp(x, width)) * 3;
+        for (const c of [0, 1, 2] as const) sum[c] += frame[i + c]!;
+      }
+    }
+    return sum.map((v) => Math.round(v / (2 * by + 1) ** 2)) as Pixel;
   });
 }
 
@@ -97,19 +104,30 @@ async function shadedGround(page: Page, elevationDeg: number, up = 0.6): Promise
 }
 
 /**
- * Each point's pixels with the cast shadows on and off (the same frozen frame otherwise), and
- * with the houses (and their outlines) hidden; shadows and houses back afterwards.
+ * The frame with the cast shadows on and off, and with the houses hidden; shadows and houses back
+ * afterwards. Drawn once each and read whole: a frame here takes SwiftShader seconds on a slow
+ * runner, so everything a test asks of it comes from the one read.
  */
-async function onOffUnhoused(page: Page, points: readonly Point[], by = BLOCK): Promise<{ on: Pixel[]; off: Pixel[]; unhoused: Pixel[] }> {
-  const on = await pixelsAt(page, points, by);
+async function readFrames(page: Page): Promise<Frames> {
+  // As one string: Playwright copies an array out of the page an element at a time, seconds for a frame's.
+  const read = async (): Promise<Frame> =>
+    JSON.parse(await page.evaluate(([w, h]) => JSON.stringify(window.__windowSeat!.sampleGrid(w, h)), [SMALL_VIEWPORT.width, SMALL_VIEWPORT.height] as const)) as number[];
+  const on = await read();
   await page.evaluate(() => window.__windowSeat!.setSunShadows(false));
-  const off = await pixelsAt(page, points, by);
+  const off = await read();
   await page.evaluate(() => window.__windowSeat!.setSunShadows(true));
   expect(await page.evaluate(() => window.__windowSeat!.setMeshesVisible('houses-', false))).toBeGreaterThan(0);
-  const unhoused = await pixelsAt(page, points, by);
+  const unhoused = await read();
   await page.evaluate(() => window.__windowSeat!.setMeshesVisible('houses-', true));
   return { on, off, unhoused };
 }
+
+/** Each point's colour in each of the frames. */
+const onOffUnhoused = (frames: Frames, points: readonly Point[], by = BLOCK): { on: Pixel[]; off: Pixel[]; unhoused: Pixel[] } => ({
+  on: pixelsAt(frames.on, points, by),
+  off: pixelsAt(frames.off, points, by),
+  unhoused: pixelsAt(frames.unhoused, points, by),
+});
 
 /**
  * The surface the ground is at a point: a lot's yard or its garden (#98), the land use's parcel,
@@ -138,7 +156,7 @@ type Lit = { point: Point; pixel: Pixel };
  * close along their lanes (#98), so level with one's shadow the ground is often another's; the
  * ground is flat, so lit by the sun alike a few metres nearer or further out.
  */
-async function litGround(page: Page, shaded: readonly Ground[]): Promise<(Lit | null)[]> {
+async function litGround(page: Page, frames: Frames, shaded: readonly Ground[]): Promise<(Lit | null)[]> {
   const STEP = 1.5;
   const away = (a: Ground, b: Ground): number => Math.hypot(a.at - b.at, a.lateral - b.lateral);
   const grid = new Map<string, Ground>();
@@ -152,12 +170,12 @@ async function litGround(page: Page, shaded: readonly Ground[]): Promise<(Lit | 
   }
   const ground = [...grid.values()];
   const shown = (await screenPoints(page, ground)).flatMap((p, i) => (!p.hidden && onOpenGround(p) ? [{ ground: ground[i]!, point: { x: p.x, y: p.y } }] : []));
-  const lit = async (points: readonly Point[], by: number): Promise<(Pixel | null)[]> => {
-    const { on, off, unhoused } = await onOffUnhoused(page, points, by);
+  const lit = (points: readonly Point[], by: number): (Pixel | null)[] => {
+    const { on, off, unhoused } = onOffUnhoused(frames, points, by);
     return on.map((pixel, i) => (same(pixel, off[i]!) && same(pixel, unhoused[i]!) ? pixel : null));
   };
   // All of it a pixel each, then the mean round the nearest few that pass to each shaded point.
-  const single = await lit(shown.map((s) => s.point), 0);
+  const single = lit(shown.map((s) => s.point), 0);
   const open = shown.filter((_, i) => single[i]);
   const nearest = shaded.map((s) =>
     open
@@ -166,7 +184,7 @@ async function litGround(page: Page, shaded: readonly Ground[]): Promise<(Lit | 
       .slice(0, 6)
       .map((o) => o.point),
   );
-  const means = await lit(nearest.flat(), BLOCK);
+  const means = lit(nearest.flat(), BLOCK);
   let read = 0;
   return nearest.map((points) => {
     const pixels = means.slice(read, (read += points.length));
@@ -199,7 +217,8 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
     // the yards that the houses beside it shade too.
     const candidates: Awaited<ReturnType<typeof shadedGround>> = [];
     for (const up of [0.6, 0.7, 0.8, 0.9]) candidates.push(...(await shadedGround(page, GOLDEN_HOUR.sunElevationDeg, up)));
-    const reads = await onOffUnhoused(page, candidates.map((s) => s.point));
+    const frames = await readFrames(page);
+    const reads = onOffUnhoused(frames, candidates.map((s) => s.point));
     // Open ground where the shadow falls: no nearer house in front of it (with the shadows off it
     // reads as with the houses hidden), and no other caster's shadow (a tree's) there.
     const shaded = candidates
@@ -207,7 +226,7 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
       .filter((s) => evenGround(s.ground) && same(s.unhoused, s.off));
     expect(shaded.length, `houses whose shadow falls on open ground in view: ${JSON.stringify(candidates)}`).toBeGreaterThanOrEqual(1);
 
-    const beside = await litGround(page, shaded.map((s) => s.ground));
+    const beside = await litGround(page, frames, shaded.map((s) => s.ground));
     let checked = 0;
     for (const [i, s] of shaded.entries()) {
       const where = `house at ${s.house.at.toFixed(1)} m, ${s.house.lateral.toFixed(1)} m out, ${s.house.height.toFixed(1)} m high; frame point ${JSON.stringify(s.point)}`;
@@ -231,14 +250,14 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
     await hideAllButHouses(page);
-    const shadedBy = async (elevationDeg: number, up = 0.6) => {
+    const shadedBy = async (frames: Frames, elevationDeg: number, up: number) => {
       const candidates = await shadedGround(page, elevationDeg, up);
-      const { on, off, unhoused } = await onOffUnhoused(page, candidates.map((s) => s.point));
+      const { on, off, unhoused } = onOffUnhoused(frames, candidates.map((s) => s.point));
       // Shaded by a house alone: no other caster's shadow (a tree's) falls there too.
       return candidates.filter((s, i) => evenGround(s.ground) && luma(on[i]!) < luma(off[i]!) - 8 && same(unhoused[i]!, off[i]!));
     };
     // The golden-hour sun's shadows of the houses' upper parts, at their far ends.
-    const low = await shadedBy(GOLDEN_HOUR.sunElevationDeg, 0.85);
+    const low = await shadedBy(await readFrames(page), GOLDEN_HOUR.sunElevationDeg, 0.85);
     expect(low.length, 'ground the golden-hour sun\'s house shadows fall on').toBeGreaterThanOrEqual(1);
 
     // High enough that no house's shadow reaches as far as at 12° (the ridge's reaches 2.7 of its
@@ -248,12 +267,13 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
     await page.evaluate((deg) => window.__windowSeat!.setSunElevation(deg), high);
     expect(await page.evaluate(() => window.__windowSeat!.sun?.elevationDeg)).toBe(high);
     // The low sun's long shadows reach further than the high sun's: where they fell is lit now.
-    const after = await onOffUnhoused(page, low.map((s) => s.point));
+    const risen = await readFrames(page);
+    const after = onOffUnhoused(risen, low.map((s) => s.point));
     low.forEach((s, i) => {
       expect(same(after.on[i]!, after.off[i]!), `${JSON.stringify(s.point)}: lit at ${high}°, read ${after.on[i]} against ${after.off[i]}`).toBe(true);
     });
     // And the high sun's own, shorter shadows fall on the ground nearer each house.
-    const nearer = [...(await shadedBy(high, 0.6)), ...(await shadedBy(high, 0.85))];
+    const nearer = [...(await shadedBy(risen, high, 0.6)), ...(await shadedBy(risen, high, 0.85))];
     expect(nearer.length, `ground the houses shade at ${high}°`).toBeGreaterThanOrEqual(1);
     expect(problems).toEqual([]);
   });
