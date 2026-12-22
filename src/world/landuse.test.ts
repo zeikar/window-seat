@@ -187,10 +187,12 @@ function reachBelow(seed: number): (x0: number, x1: number) => number {
 }
 
 describe('land use', () => {
-  it('is deterministic: the same chunks whatever came first, and a span is its chunks joined (200 seeds × 50 chunks)', () => {
+  // In two halves, each well inside CI's time for one test.
+  it.each([1, 2])('is deterministic: the same chunks whatever came first, and a span is its chunks joined (200 seeds × 50 chunks, half %i)', (half) => {
     let compared = 0;
     const problems: string[] = [];
     SEEDS.forEach((seed, n) => {
+      if (n % 2 !== half - 1) return;
       const from = RUN_STARTS[n % RUN_STARTS.length] as number;
       const forward: LandUse[] = [];
       for (let k = from; k < from + 50; k++) forward.push(generateLandUse(seed, chunkStart(k), chunkStart(k + 1)));
@@ -223,7 +225,7 @@ describe('land use', () => {
       }
     });
     expect(problems).toEqual([]);
-    expect(compared).toBe(SEEDS.length * 50);
+    expect(compared).toBe((SEEDS.length / 2) * 50);
   });
 
   it('is what a chunk description holds, as plain JSON-able data', () => {

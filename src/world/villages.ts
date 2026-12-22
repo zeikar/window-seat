@@ -128,8 +128,8 @@ const SALT_GARDEN_TREE = 0xc001;
 /**
  * Pool sizes: the most houses of one type, and vending machines of one scheme, a slot draws per
  * chunk. The hard bounds (a house of one type on every lot a chunk holds, about 75; three
- * machines before each) are far above what the shares and odds produce (at most 35 houses
- * of a type, gabled, and 26 machines of a scheme over 300 seeds × 300 chunks), so the pools are
+ * machines before each) are far above what the shares and odds produce (at most 34 houses
+ * of a type and 27 machines of a scheme over 300 seeds × 300 chunks), so the pools are
  * sized from those with headroom; world/villages.test.ts checks a sample of chunks stays within 80% of them. A chunk beyond a
  * pool would drop its extra instances, not fail.
  */

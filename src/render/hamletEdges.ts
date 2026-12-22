@@ -38,7 +38,7 @@ import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villa
 
 /**
  * Pool sizes: the most vertices and triangles one slot draws. The most a chunk needs over 300
- * seeds × 300 chunks is 10 938 and 6 932 (render/hamletEdges.test.ts checks a sample stays
+ * seeds × 300 chunks is 10 926 and 6 934 (render/hamletEdges.test.ts checks a sample stays
  * within 80% of them). A chunk beyond them would leave out its last runs, not fail.
  */
 export const MAX_EDGE_VERTICES = 14_000;

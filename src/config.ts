@@ -1601,7 +1601,7 @@ export const HOUSE_SHAPES: Readonly<
 export const HOUSE_OUTLINE_WIDTH_M = 0.1;
 
 /** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
-export const VILLAGE_VENDING_SHARE = 0.12;
+export const VILLAGE_VENDING_SHARE = 0.09;
 export const VILLAGE_VENDING_GROUP_MAX = 3;
 /** A vending machine (m): width along its front, depth, height; fictional and unlit. */
 export const VILLAGE_VENDING_WIDTH_M = 1;
@@ -1708,7 +1708,7 @@ export const SHRINE_BROADLEAF = { minHeight: 6.5, maxHeight: 8 } as const;
  * road by the line has machines or nothing, with a share of its own. They stand this far from the
  * corner along either road (m), and this far off anything else on the lot.
  */
-export const HAMLET_CORNER = { crossingVending: 0.85, vending: 0.24, marker: 0.18, tree: 0.24, insetM: 1, gapM: 0.3 } as const;
+export const HAMLET_CORNER = { crossingVending: 0.85, vending: 0.2, marker: 0.18, tree: 0.24, insetM: 1, gapM: 0.3 } as const;
 /**
  * Garden trees: the share of gardens with any, per row of the land use's blocks (as
  * HOUSE_SHARE_BY_ROW), the most in one, their heights (m), and the least worth planting where a

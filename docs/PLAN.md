@@ -326,6 +326,8 @@ src/
 │   ├── hamlets.ts       # A hamlet's lanes and the lots fronting them, with their yards and gardens (no Three.js)
 │   ├── hamletEdges.ts   # The block walls and hedges along those lots (no Three.js; drawn by render/hamletEdges.ts)
 │   ├── shrine.ts        # A hamlet's shrine grove: its lot, gate, hall and trees (no Three.js)
+│   ├── villages.ts      # What stands on the lots by rule: houses, vending machines, garden trees (no Three.js)
+│   ├── props.ts         # What stands on the grassy plots by roads: farm sheds, marker stones, trees (no Three.js)
 │   └── stationNames.ts
 ├── render/
 │   ├── Engine.ts        # Renderer, resize, frame loop, dt, visibility, fps cap

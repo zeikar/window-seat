@@ -182,16 +182,17 @@ const CORNER_RUN_M = 6;
  */
 export function lotCorner(seed: number, lot: LandBox, roads: readonly LandRoad[], lots: readonly LandBox[], ends: readonly number[]): LotCorner | null {
   let best: LotCorner | null = null;
+  const round = roads.filter((r) => r.x1 >= lot.x0 - EPS && r.x0 <= lot.x1 + EPS && r.lateral1 >= lot.lateral0 - EPS && r.lateral0 <= lot.lateral1 + EPS);
   for (const x of ['-x', '+x'] as const) {
     const cx = x === '-x' ? lot.x0 : lot.x1;
     for (const lateral of ['-lateral', '+lateral'] as const) {
       const cl = lateral === '-lateral' ? lot.lateral0 : lot.lateral1;
       // The road along each side, from the corner on.
-      const across = roads.find((r) => {
+      const across = round.find((r) => {
         if (Math.abs((x === '-x' ? r.x1 : r.x0) - cx) > EPS || r.lateral0 > cl + EPS || r.lateral1 < cl - EPS) return false;
         return (lateral === '-lateral' ? r.lateral1 - cl : cl - r.lateral0) >= CORNER_RUN_M;
       });
-      const along = roads.find((r) => {
+      const along = round.find((r) => {
         if (Math.abs((lateral === '-lateral' ? r.lateral1 : r.lateral0) - cl) > EPS || r.x0 > cx + EPS || r.x1 < cx - EPS) return false;
         return (x === '-x' ? r.x1 - cx : cx - r.x0) >= CORNER_RUN_M;
       });
