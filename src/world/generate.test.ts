@@ -32,7 +32,7 @@ import {
   ridgeHeight,
   standingPolePosition,
 } from './generate';
-import { PARCEL_KINDS, parcelRow, type LandBox } from './landuse';
+import { cutByLand, PARCEL_KINDS, parcelRow, type LandBox } from './landuse';
 import { featuresIn, toChunkFeature } from './line';
 import { cameraRelative, chunkOffset } from './track';
 import { clearOfFeatures } from './villages';
@@ -204,9 +204,15 @@ describe('ground strips', () => {
           parcels++;
           kinds.add(p.kind);
           // A hamlet's lot is its yard and its garden, each its own strip where it lies in the chunk.
-          const laid: { cover: string; box: LandBox }[] = p.lot
-            ? [...(p.lot.yard ? [{ cover: 'yard', box: p.lot.yard }] : []), { cover: 'garden', box: p.lot.garden }]
-            : [{ cover: p.kind, box: p }];
+          // Its shrine grove is swept along its path and round its hall, and grass everywhere else.
+          const laid: { cover: string; box: LandBox }[] = p.shrine
+            ? [
+                ...p.shrine.swept.map((box) => ({ cover: 'yard', box })),
+                ...cutByLand(p.shrine.swept, p.x0, p.x1, p.lateral0, p.lateral1).map((box) => ({ cover: p.kind, box })),
+              ]
+            : p.lot
+              ? [...(p.lot.yard ? [{ cover: 'yard', box: p.lot.yard }] : []), { cover: 'garden', box: p.lot.garden }]
+              : [{ cover: p.kind, box: p }];
           const here = laid.filter(({ box }) => box.x1 > 0 && box.x0 < chunk.length);
           expect(mine.map((s) => s.cover), `seed ${seed} chunk ${index} parcel ${p.id}`).toEqual(here.map((l) => l.cover));
           here.forEach(({ cover, box }, i) => {

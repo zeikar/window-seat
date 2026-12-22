@@ -13,10 +13,12 @@ import {
 } from '../config';
 import { shoreFootprints } from './coast';
 import { treeFootprints } from './forests';
+import { hamletEdgeFootprints } from './hamletEdges';
 import { crossingFootprints } from './crossings';
 import { landDitchFootprints, landParcelFootprints, landRoadFootprints } from './landuse';
 import type { ChunkDescription } from './generate';
 import { bridgeFootprints, riverFootprints } from './river';
+import { shrineFootprints } from './shrine';
 import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
@@ -160,6 +162,8 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   houseFootprints,
   vendingFootprints,
   treeFootprints,
+  hamletEdgeFootprints,
+  shrineFootprints,
   crossingFootprints,
   bridgeFootprints,
   riverFootprints,

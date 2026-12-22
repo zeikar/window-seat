@@ -32,6 +32,7 @@ import type { FootprintSource } from './gauge';
 import { FRONT_ROTATION, lotPoint, lotSize, type HamletLot } from './hamlets';
 import { landUseIn, overlapsAny, type LandParcel, type LandUse } from './landuse';
 import { featuresIn, type LineFeature } from './line';
+import { shrineTrees } from './shrine';
 import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
 
 /*
@@ -48,7 +49,8 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * may hold a few garden trees. Each house's type, size, turn and place in its yard come from
  * hash(seed, lot). Everything stays inside its own lot, and the lots lie between the roads, farm
  * tracks and ditches and clear of the exclusions (world/landuse.ts), so nothing overlaps or
- * reaches over one.
+ * reaches over one. A hamlet's shrine grove (world/shrine.ts) has its own trees, which are among
+ * the village's.
  *
  * Beside each crossing whose corner is on a lot, a few vending machines stand by the road, facing
  * the line, where no road or ditch runs; a lot's own house stands further in.
@@ -181,10 +183,26 @@ export function generateVillage(seed: number, start: number, end: number): Villa
   const out: VillageContent = { houses: [], vendingMachines: [], trees: [] };
   // Every lot overlapping the chunk: a lot's content stays inside it.
   const land = landUseIn(seed, start, end);
-  for (const p of land.parcels) if (p.lot) fillLot(seed, p, p.lot, start, end, out);
-  const margin = VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
-  crossingVending(seed, featuresIn(seed, start - margin, end + margin), land, start, end, out);
+  for (const p of land.parcels) {
+    if (p.lot) fillLot(seed, p, p.lot, start, end, out);
+    if (p.shrine) for (const t of shrineTrees(seed, p, p.shrine)) if (t.x >= start && t.x < end) out.trees.push({ ...t, x: t.x - start });
+  }
+  crossingVending(seed, land, start, end, out);
   return out;
+}
+
+/** Everything standing on one lot, wherever the chunks' edges fall, with positions from the lot's `x0`. */
+export function lotContent(seed: number, p: LandParcel, lot: HamletLot): VillageContent {
+  const own: VillageContent = { houses: [], vendingMachines: [], trees: [] };
+  fillLot(seed, p, lot, p.x0, p.x1, own);
+  return own;
+}
+
+/** The vending machines by crossing roads whose centres lie in [start, end) (world m), from `start`; `land` is the land use there. */
+export function crossingMachines(seed: number, land: LandUse, start: number, end: number): VendingMachine[] {
+  const out: VillageContent = { houses: [], vendingMachines: [], trees: [] };
+  crossingVending(seed, land, start, end, out);
+  return out.vendingMachines;
 }
 
 /** One lot's content, kept where its centre is in [start, end). */
@@ -253,8 +271,7 @@ function fillLot(seed: number, p: LandParcel, lot: HamletLot, start: number, end
 
 /** Whether a box of a lot (world m) keeps VILLAGE_VENDING_EDGE_M from the house, machines and trees on it. */
 function lotClear(seed: number, p: LandParcel, lot: HamletLot, x0: number, x1: number, lateral0: number, lateral1: number): boolean {
-  const own: VillageContent = { houses: [], vendingMachines: [], trees: [] };
-  fillLot(seed, p, lot, p.x0, p.x1, own);
+  const own = lotContent(seed, p, lot);
   const gap = VILLAGE_VENDING_EDGE_M;
   const clear = (o: { x: number; lateral: number }, halfX: number, halfLateral: number): boolean =>
     Math.abs(p.x0 + o.x - (x0 + x1) / 2) >= halfX + (x1 - x0) / 2 + gap ||
@@ -272,12 +289,13 @@ const CROSSING_VENDING_LATERAL = NEAR_GROUND_OUTER + 1 + VILLAGE_VENDING_DEPTH_M
 /** Vending machines beside each crossing road whose corner lies on a hamlet's lot. */
 function crossingVending(
   seed: number,
-  features: readonly LineFeature[],
   land: LandUse,
   start: number,
   end: number,
   out: VillageContent,
 ): void {
+  const margin = VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
+  const features = featuresIn(seed, start - margin, end + margin);
   for (const f of features) {
     if (f.kind !== 'crossing') continue;
     const r = (k: number): number => hash01(seed, f.id, SALT_CROSSING_VENDING + k);
@@ -295,7 +313,7 @@ function crossingVending(
     if (!clearOfFeatures(features, x0, x1, l0, l1, gap)) continue;
     // The whole row of machines stands on one hamlet parcel, clear of what stands on its lot.
     const corner = land.parcels.find((p) => p.kind === 'hamlet' && p.x0 <= x0 && p.x1 >= x1 && p.lateral0 <= l0 && p.lateral1 >= l1);
-    if (!corner || (corner.lot && !lotClear(seed, corner, corner.lot, x0, x1, l0, l1))) continue;
+    if (!corner || corner.shrine || (corner.lot && !lotClear(seed, corner, corner.lot, x0, x1, l0, l1))) continue;
     if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
     if (l1 > landReachOver(seed, x0, x1)) continue;
     if (overlapsAny([...land.roads, ...land.ditches], x0, x1, l0, l1)) continue;

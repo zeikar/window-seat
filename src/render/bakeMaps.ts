@@ -88,10 +88,11 @@ const KAWARA_BAND_SURFACE: Readonly<Record<KawaraBand, SurfaceKey>> = {
   wallUpper: 'plaster',
   plaster: 'plaster',
   footing: 'concrete',
+  vermilion: 'wood',
   bark: 'foliage',
   cedar: 'foliage',
   broadleaf: 'foliage',
-  gravel: 'concrete',
+  blocks: 'concrete',
   vendingDeep: 'plastic',
   vendingPale: 'plastic',
 };

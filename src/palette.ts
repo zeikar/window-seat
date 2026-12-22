@@ -518,8 +518,10 @@ export const VILLAGE = {
   windowFrame: 0xd6d0c2,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
-  /** Fine gravel: a band of the baked atlas (render/bake.ts, KAWARA_BANDS). */
-  gravel: [0x9c9384, 0xc2b8a3, 0xdcd4c2],
+  /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */
+  blockWall: [0x6f6c69, 0x9f9b94, 0xb9b4a9],
+  /** The faded vermilion of a shrine's gate. */
+  vermilion: 0xb5452f,
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */
   vendingBody: [0x24428c, 0xf3f1ea],
   vendingTrim: [0x2f9a6e, 0xe0483c],

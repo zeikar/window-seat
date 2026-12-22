@@ -180,7 +180,7 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.92×, Medium 1.49× and Ultra
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.94×, Medium 1.5× and Ultra
  * 2×, the last two until #71 measures them); the other factors are this plan's starting room
  * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
  * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
@@ -313,6 +313,11 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * {@link TREE_TRIANGLES}, so the triangle factors stay the look's. Medium's grass goes to
  * 280 000 ({@link GRASS_TRIANGLES}).
  *
+ * #99's block walls, hedges and shrine ({@link EDGES_FRAME}) are one mesh per middle slot: at the
+ * station a draw for each of the two slots in view and one for each of the three in each cascade.
+ * So Medium's calls go 1.49× → 1.5× (196 there) and High's 1.92× → 1.94× (253 there, where 1.93×
+ * allows 252; PLAN §6 changed with both), each its floor.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
@@ -328,8 +333,8 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.49, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
-  high: { calls: 1.92, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  medium: { calls: 1.5, triangles: 2.3, programs: 2.08, textures: 2.84, renderTargets: 9 },
+  high: { calls: 1.94, triangles: 3.55, programs: 2.16, textures: 3.25, renderTargets: 13 },
   ultra: { calls: 2, triangles: 4.05, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
@@ -624,7 +629,7 @@ export const PARCEL_FRAME: Readonly<
  *   in the band's own ground mesh, where the village layer had a mesh of its own per slot.
  * - Grass: yards and gardens grow none, so the hamlets' is a fraction of what it was.
  * - Trees: fewer lots are without a house, so fewer hold garden trees.
- * The factors stay as #97 left them; its station is still the frame that needs them.
+ * The factors stay as #97 left them.
  */
 export const HAMLET_FRAME: Readonly<
   Record<QualityPreset, Readonly<Record<'village' | 'station', ParcelFrameCounts & { readonly treeTriangles: number }>>>
@@ -644,6 +649,39 @@ export const HAMLET_FRAME: Readonly<
   ultra: {
     village: { calls: 156, triangles: 251497, grassTriangles: 186120, treeTriangles: 9828 },
     station: { calls: 247, triangles: 162457, grassTriangles: 87840, treeTriangles: 7488 },
+  },
+};
+
+/**
+ * A frame of each preset at the two views #99's hamlet boundaries change (block walls, hedges and
+ * the shrine groves), at 640×360 as CI measures them; before it the frame was
+ * {@link HAMLET_FRAME} (e1bcedd). Every other view, and the programs, textures and render targets
+ * at both, are unchanged: a slot's walls, hedges, shrine gate and hall are one mesh, in the
+ * foliage's surface on the kawara atlas.
+ * - Calls: that mesh's draw per slot in view (2 at the station) and per cascade a slot falls in (3
+ *   on Medium's one map, 6 on High's and Ultra's two): 191 → 196 on Medium, over its 1.49× (195),
+ *   and 245 → 253 on High, over its 1.92× (251), so they go to 1.5× and 1.94×. The village's also
+ *   hold the shrine's trees.
+ * - Triangles, the trees' apart: 13 462 more at Low's village and 8 782 at its station, which
+ *   leaves the station 672 under its 1.15×. Hedges are the most of them, so they are coarser the
+ *   further out they run (config.ts, HAMLET_HEDGE_STEP).
+ */
+export const EDGES_FRAME: typeof HAMLET_FRAME = {
+  low: {
+    village: { calls: 88, triangles: 47180, grassTriangles: 0, treeTriangles: 2964 },
+    station: { calls: 129, triangles: 45412, grassTriangles: 0, treeTriangles: 2964 },
+  },
+  medium: {
+    village: { calls: 129, triangles: 106571, grassTriangles: 29004, treeTriangles: 7488 },
+    station: { calls: 196, triangles: 134853, grassTriangles: 58308, treeTriangles: 5928 },
+  },
+  high: {
+    village: { calls: 160, triangles: 130777, grassTriangles: 29004, treeTriangles: 10452 },
+    station: { calls: 253, triangles: 166245, grassTriangles: 58308, treeTriangles: 7488 },
+  },
+  ultra: {
+    village: { calls: 164, triangles: 303159, grassTriangles: 201384, treeTriangles: 10452 },
+    station: { calls: 255, triangles: 195779, grassTriangles: 87840, treeTriangles: 7488 },
   },
 };
 
