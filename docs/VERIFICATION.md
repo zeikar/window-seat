@@ -49,6 +49,7 @@ The guard reads the table below, so keep to this format:
 | The aspect ratio is correct after resizing. | covered | `test: e2e/engine.spec.ts › resizing keeps the canvas on the viewport and the camera aspect at width / height`<br>`test: e2e/engine.spec.ts › on a 3x display › the pixel ratio is capped at 2` |
 | After 30 minutes, heap, frame time and renderer resource counts have not drifted. | pending: Phase 3 | `test: e2e/world.spec.ts › fast-forwarding several kilometres past every kind of feature leaves renderer resources at a steady level`<br>`test: e2e/stations.spec.ts › riding past several stations leaves renderer resources at a steady level`<br>`test: e2e/tunnel.spec.ts › riding through tunnels leaves renderer resources steady`<br>`test: e2e/waterside.spec.ts › fast-forwarding past river valleys and the coast leaves renderer resources at a steady level`<br>`test: src/render/World.test.ts › World › recycles its slots: chunk churn over many kilometres adds no geometry, material or mesh`<br>`test: src/render/bake.test.ts › baked textures › are baked once at startup and reused by every material, never re-baked per frame` |
 | Asset paths, including the font subset, resolve at `https://zeikar.dev/window-seat/`. | covered | `test: scripts/check-base-paths.test.ts › the production build › passes the base-path check`<br>`test: scripts/check-base-paths.test.ts › checkBasePaths › fails on a URL under the base that points at a missing file`<br>`test: src/build.test.ts › build › references every asset in index.html under the /window-seat/ base`<br>`test: e2e/smoke.spec.ts › loads under /window-seat/ with a WebGL2 canvas`<br>`test: scripts/check-base-paths.test.ts › the production build › emits the station-name font subset and resolves its URL under /window-seat/`<br>`test: e2e/fonts.spec.ts › loads the station-name font subset under /window-seat/`<br>`manual: after a deploy, open https://zeikar.dev/window-seat/ with the browser's network panel open and check that every request succeeds` |
+| No house, tree or vending machine stands on open field cover, and every house fronts a lane or road. | covered | `test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 1 of 4)`<br>`test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 2 of 4)`<br>`test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 3 of 4)`<br>`test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 4 of 4)`<br>`test: src/world/hamlets.test.ts › a hamlet's houses › each front a lane or a farm track within the setback, the front parallel to its edge and facing it, on the lot’s own road (200 seeds)`<br>`test: src/world/hamlets.test.ts › a hamlet's lots › each lie along the road they front, a lane or a farm track, for their whole front (200 seeds)` |
 | Each quality preset stays within its frame budget at the reference views. | pending: #44 | |
 | The quality preset is picked automatically and can be overridden. | pending: #44 | |
 
@@ -65,9 +66,9 @@ The guard reads the table below, so keep to this format:
     on the frame rate: one brakes into a station and departs again, and one rides the first five
     minutes from load, past a crossing, a tunnel and a village to the first stop.
   - **Nothing in the track's way.** Every object the generator makes (poles, wires, the fence,
-    ground strips, ridges, stations, crossings, houses, vending machines, trees, bridges and their
-    valleys, the beach, sea and sea wall, and tunnel linings, lamps, portals and hills) has a
-    footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
+    ground strips, ridges, stations, crossings, houses, vending machines, trees, block walls and
+    hedges, shrines, farm sheds and marker stones, bridges and their valleys, the beach,
+    sea and sea wall, and tunnel linings, lamps, portals and hills) has a footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
     gauge (the swept car body plus the track bed) over many seeds; a test fails if a description
     array has no footprint. The carriage itself stays inside the car body.
   - **The font subset.** The production build emits the station-name font subset, the
@@ -81,18 +82,19 @@ The guard reads the table below, so keep to this format:
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
     stop, coast, tunnel portal and the interior close-up) at Low, 640×360, with their baselines
     in `e2e/__screenshots__/`, within `maxDiffPixelRatio` 0.01 and `threshold` 0.15.
-  - **Presets.** [e2e/presets.spec.ts](../e2e/presets.spec.ts) loads every reference view at
-    `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the HDR path
-    with the preset's MSAA samples, and exactly the render targets the preset draws into now.
-    In [e2e/effects.spec.ts](../e2e/effects.spec.ts), GTAO (#57) is compared at Medium against
-    `?ao=0`: creases darken towards the AO tint, the
-    sky and far band keep their bytes, open ground is never lightened, the window frame's AO
-    does not spill onto the view 1–3 px beside it, and the frame adds only GTAO's own passes.
+  - **Presets.** [e2e/visualPresets.spec.ts](../e2e/visualPresets.spec.ts) loads every reference
+    view at `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the
+    HDR path with the preset's MSAA samples, and exactly the render targets the preset draws into
+    now.
+    In [e2e/withoutEffects.spec.ts](../e2e/withoutEffects.spec.ts), GTAO (#57) is compared at
+    Medium against `?ao=0`: creases darken towards the AO tint, the sky and far band keep their
+    bytes, open ground is never lightened, the window frame's AO does not spill onto the view 1–3
+    px beside it, and the frame adds only GTAO's own passes.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
-    within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline. A change
-    that needs more raises its preset's factor in its own pull request, with the measured counts
-    and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.94×), pinned by
+    within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
+    and the trees' triangles are held to allowances of their own. A change that needs more raises
+    its preset's factor in its own pull request, with the measured counts and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.94×), pinned by
     src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
@@ -101,9 +103,10 @@ The guard reads the table below, so keep to this format:
       redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
       two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts), and bloom and the sun shafts
       (#58) only theirs (`bloomAdds`, `SHAFTS_ADDS`);
-    - textures: Low's room (3 more at the paddies), which #51's normal and ORM maps leave alone:
-      Low draws none, and Medium and up hold every surface's pair in two array textures (+2);
-    - triangles: Medium's against grass out to 50 m;
+    - textures: Low's room (2 more at the interior, 4 at the paddies), which #51's normal and ORM
+      maps leave alone: Low draws none, and Medium and up hold every surface's pair in two array
+      textures (+2);
+    - triangles: any detail at the station, where the factors have about 2% to spare at most;
     - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
       and the shafts' two (the mask and the blur) are already counted; the shafts draw into
       theirs only where the sun is within their reach (not at the interior close-up).
@@ -140,10 +143,13 @@ The guard reads the table below, so keep to this format:
   3. Download it (`gh run download <run id> -n screenshot-baselines -D e2e/__screenshots__`),
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
-- **CI.** The e2e tests run in four shards (`--shard=i/4`), each within 12 minutes, one test at
-  a time per shard, and no test takes over 60 s; the `report` job merges the shards' blob
-  reports into one HTML report (the `playwright-report` artifact). The required check is still
-  the `test` job, which passes only when the checks and every shard passed.
+- **CI.** The e2e tests run in four shards (`--shard=i/4`), one test at a time per shard, each in
+  about 11 minutes or less on a typical runner (its job may take 15). The shards split the tests in
+  file order, so a slow file's name places it (playwright.config.ts). A test should take under
+  60 s, its time limit; only Ultra's preset views and the 3× display's test may take 120 s. The
+  `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
+  artifact). The required check is still the `test` job, which passes only when the checks and
+  every shard passed.
 - **Phase 3.** The time setting (in the controls row) and the 30-minute soak remain. The tests
   cited on the soak row show part of it already: fast-forwarding many kilometres past every kind
   of feature (stations, crossings, tunnels, bridges, villages, forests, river valleys and the

@@ -75,35 +75,42 @@ function misplaced({ what, box }: Standing, p: LandParcel): string | null {
   }
 }
 
-describe('placement by rule', () => {
-  for (const part of PARTS) {
-    it(`stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part ${part + 1} of 4)`, () => {
-      const problems: string[] = [];
-      const seen = { house: 0, machine: 0, tree: 0, prop: 0 };
-      for (const chunk of chunksOf(part)) {
-        const { roads, ditches, parcels } = chunk.middle;
-        const items: LandItem[] = [...roads, ...ditches, ...parcels];
-        // What isn't a house's, a tree's or a prop's place, to test against once.
-        const surfaces: LandBox[] = [...roads, ...ditches];
-        const fields = items.filter((i) => i.kind === 'paddy' || i.kind === 'field');
-        for (const s of standing(chunk)) {
-          seen[s.what]++;
-          const { box } = s;
-          const where = `${s.what} at ${chunk.start + box.x0}, ${box.lateral0}, seed ${chunk.seed}`;
-          if (standsOnOpenField(fields, box)) problems.push(`${where}: on open field cover`);
-          if (overlapsAny(surfaces, box.x0, box.x1, box.lateral0, box.lateral1)) problems.push(`${where}: on a road, track or ditch`);
-          const place = parcels.find((p) => inside(box, p));
-          const why = place ? misplaced(s, place) : 'in no parcel';
-          if (why) problems.push(`${where}: ${why}`);
-        }
-      }
-      expect(problems).toEqual([]);
-      expect(seen.house).toBeGreaterThan(1000);
-      expect(seen.machine).toBeGreaterThan(100);
-      expect(seen.tree).toBeGreaterThan(20_000);
-      expect(seen.prop).toBeGreaterThan(100);
-    });
+/** A part's houses, trees, machines and props all stand where a rule may put them, on nothing else. */
+function expectPlaced(part: (typeof PARTS)[number]): void {
+  const problems: string[] = [];
+  const seen = { house: 0, machine: 0, tree: 0, prop: 0 };
+  for (const chunk of chunksOf(part)) {
+    const { roads, ditches, parcels } = chunk.middle;
+    const items: LandItem[] = [...roads, ...ditches, ...parcels];
+    // What isn't a house's, a tree's or a prop's place, to test against once.
+    const surfaces: LandBox[] = [...roads, ...ditches];
+    const fields = items.filter((i) => i.kind === 'paddy' || i.kind === 'field');
+    for (const s of standing(chunk)) {
+      seen[s.what]++;
+      const { box } = s;
+      const where = `${s.what} at ${chunk.start + box.x0}, ${box.lateral0}, seed ${chunk.seed}`;
+      if (standsOnOpenField(fields, box)) problems.push(`${where}: on open field cover`);
+      if (overlapsAny(surfaces, box.x0, box.x1, box.lateral0, box.lateral1)) problems.push(`${where}: on a road, track or ditch`);
+      const place = parcels.find((p) => inside(box, p));
+      const why = place ? misplaced(s, place) : 'in no parcel';
+      if (why) problems.push(`${where}: ${why}`);
+    }
+  }
+  expect(problems).toEqual([]);
+  expect(seen.house).toBeGreaterThan(1000);
+  expect(seen.machine).toBeGreaterThan(100);
+  expect(seen.tree).toBeGreaterThan(20_000);
+  expect(seen.prop).toBeGreaterThan(100);
+}
 
+describe('placement by rule', () => {
+  // Literal titles, one a part: docs/VERIFICATION.md cites them, and it can't cite a computed one.
+  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 1 of 4)', () => expectPlaced(0));
+  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 2 of 4)', () => expectPlaced(1));
+  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 3 of 4)', () => expectPlaced(2));
+  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 4 of 4)', () => expectPlaced(3));
+
+  for (const part of PARTS) {
     it(`keeps machines, props, houses, shrines, walls and hedges off each other, no tree in a house, a machine or a prop, and every prop out of the gauge (60 seeds × 32 chunks, part ${part + 1} of 4)`, () => {
       const problems: string[] = [];
       for (const chunk of chunksOf(part)) {

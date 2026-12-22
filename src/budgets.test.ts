@@ -6,17 +6,11 @@ import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   GRASS_CALLS_PER_SLOT,
-  GRASS_FRAME,
-  LEFTWARD_CALLS,
   GRASS_SLOTS_IN_VIEW,
   GRASS_TRIANGLES,
   GRASS_HIGH_PADDIES_TRIANGLES,
-  EDGES_FRAME,
-  PARCEL_FRAME,
-  PLACEMENT_FRAME,
   TREE_TRIANGLES,
   GTAO_ADDS,
-  HAMLET_FRAME,
   bloomAdds,
   SHAFTS_ADDS,
   MAPS_ADDS,
@@ -25,6 +19,7 @@ import {
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
   percentile,
+  PLACE_FRAME,
   PRE_EPIC_BASELINE,
   RENDER_BUDGETS,
   REFERENCE_SEED,
@@ -33,6 +28,7 @@ import {
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
+  type PlaceCounts,
   type ReferenceViewName,
 } from '../e2e/budgets';
 import { GRASS, QUALITY_PRESETS } from './config';
@@ -225,140 +221,60 @@ describe('render budgets', () => {
     expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
   });
 
-  it('fit #64’s grass on every preset with it: the frame within its factors, the grass within its own allowance, no higher than needed', () => {
-    for (const preset of ['medium', 'high', 'ultra'] as const) {
-      const grass = (view: ReferenceViewName): number => GRASS_FRAME[preset].after[view].triangles - GRASS_FRAME[preset].before[view].triangles;
+  /** A frame's triangles without the grass's and the trees', which have their own allowances. */
+  const restOf = (c: PlaceCounts): number => c.triangles - c.grassTriangles - c.treeTriangles;
+
+  it('hold the place’s frame (#94) on every preset at every view: calls, programs, textures and the rest of the triangles within the factors, the grass and the trees within their own allowances', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const { after } = PLACE_FRAME[preset];
       for (const view of NAMES) {
-        const { before, after } = { before: GRASS_FRAME[preset].before[view], after: GRASS_FRAME[preset].after[view] };
-        const budget = RENDER_BUDGETS[preset][view];
-        expect(after.calls, `${preset} ${view}`).toBeLessThanOrEqual(budget.calls);
-        expect(after.programs, `${preset} ${view}`).toBeLessThanOrEqual(budget.programs);
-        // The rest of the frame's triangles within the preset's factor, the grass's within its allowance.
-        expect(after.triangles - grass(view), `${preset} ${view}`).toBeLessThanOrEqual(budget.triangles);
-        expect(grass(view), `${preset} ${view}`).toBeGreaterThanOrEqual(0);
-        expect(grass(view), `${preset} ${view}`).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
-        // One program, and at most GRASS_CALLS_PER_SLOT calls per middle slot: one per slot
-        // drawing grass, and there are never more than GRASS_SLOTS_IN_VIEW of them in view.
-        expect(after.programs - before.programs, `${preset} ${view}`).toBe(1);
-        expect(after.calls - before.calls, `${preset} ${view}`).toBeGreaterThanOrEqual(0);
-        expect(after.calls - before.calls, `${preset} ${view}`).toBeLessThanOrEqual(GRASS_SLOTS_IN_VIEW);
+        const c = after[view];
+        const where = `${preset} ${view}`;
+        const measured = { calls: c.calls, triangles: restOf(c), programs: c.programs, textures: c.textures, renderTargets: EXPECTED_RENDER_TARGETS[preset] };
+        expect(budgetOverruns(measured, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+        expect(restOf(c), where).toBeGreaterThan(0);
+        expect(c.grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
+        expect(c.treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
       }
-      // The allowance is the worst view's grass (#64's, or with #97's levees) rounded up to 10 000: no higher than needed.
-      const worst = Math.max(...NAMES.map(grass), ...NAMES.map((view) => PARCEL_FRAME[preset].after[view].grassTriangles));
-      expect(GRASS_TRIANGLES[preset], preset).toBe(Math.ceil(worst / 10_000) * 10_000);
-      // At most GRASS_SLOTS_IN_VIEW slots of the cap's clumps.
+    }
+  });
+
+  it('are no higher than that frame needs: Medium’s, High’s and Ultra’s calls and programs to 0.01, their triangles to 0.1, and every preset’s grass and trees to 10 000', () => {
+    const base = PRE_EPIC_BASELINE.counts;
+    for (const preset of ['medium', 'high', 'ultra'] as const) {
+      const after = PLACE_FRAME[preset].after;
+      const measured = {
+        calls: (view: ReferenceViewName) => after[view].calls,
+        programs: (view: ReferenceViewName) => after[view].programs,
+        triangles: (view: ReferenceViewName) => restOf(after[view]),
+      };
+      for (const [key, step] of [['calls', 0.01], ['programs', 0.01], ['triangles', 0.1]] as const) {
+        const fits = (factor: number): boolean => NAMES.every((view) => measured[key](view) <= Math.floor(base[view][key] * factor));
+        expect(fits(BUDGET_FACTORS[preset][key]), `${preset} ${key}`).toBe(true);
+        expect(fits(BUDGET_FACTORS[preset][key] - step), `${preset} ${key}`).toBe(false);
+      }
+    }
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const worst = (key: 'grassTriangles' | 'treeTriangles'): number =>
+        Math.ceil(Math.max(...NAMES.map((view) => PLACE_FRAME[preset].after[view][key])) / 10_000) * 10_000;
+      expect(GRASS_TRIANGLES[preset], preset).toBe(worst('grassTriangles'));
+      expect(TREE_TRIANGLES[preset], preset).toBe(worst('treeTriangles'));
+    }
+    // PLAN §6's limits as they stand.
+    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].calls)).toEqual([1.15, 1.49, 1.94, 1.96]);
+    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].triangles)).toEqual([1.15, 1.9, 2.7, 2.7]);
+  });
+
+  it('hold the grass (#64) to its limits: High at the paddies within 1.5 M triangles with its frame and trees, at most three slots of the clump cap in view, none on Low', () => {
+    expect(RENDER_BUDGETS.high.paddies.triangles + GRASS_TRIANGLES.high + TREE_TRIANGLES.high).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    // Ultra's grass and its frame, too.
+    expect(RENDER_BUDGETS.ultra.paddies.triangles + GRASS_TRIANGLES.ultra).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    for (const preset of QUALITY_PRESET_NAMES) {
       expect(GRASS_TRIANGLES[preset], preset).toBeLessThanOrEqual(GRASS_SLOTS_IN_VIEW * GRASS.maxClumps * CLUMP_TRIANGLES);
     }
-    // The triangle factors are the look's, unraised by the grass.
-    expect([BUDGET_FACTORS.medium.triangles, BUDGET_FACTORS.high.triangles, BUDGET_FACTORS.ultra.triangles]).toEqual([2.3, 3.55, 4.05]);
-    // #64: High at the paddies within 1.5 M triangles, frame and grass together (measured, and its budget).
-    expect(GRASS_FRAME.high.after.paddies.triangles).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
-    expect(RENDER_BUDGETS.high.paddies.triangles + GRASS_TRIANGLES.high).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
-    // Ultra's grass within GRASS_SLOTS_IN_VIEW slots of GRASS.maxClumps (above), and within 1.5 M with its frame.
-    expect(RENDER_BUDGETS.ultra.paddies.triangles + GRASS_TRIANGLES.ultra).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
-    // Medium's and High's calls and programs, raised for the grass (and their calls for running
-    // towards frame left, #92: LEFTWARD_CALLS, for #97's parcels: PARCEL_FRAME, and for #99's walls and hedges: EDGES_FRAME): 0.01 less
-    // would not hold them.
-    const base = PRE_EPIC_BASELINE.counts;
-    for (const preset of ['medium', 'high'] as const) {
-      const measured = (key: 'calls' | 'programs', view: ReferenceViewName): number =>
-        Math.max(
-          GRASS_FRAME[preset].after[view][key],
-          key === 'calls' ? Math.max(LEFTWARD_CALLS[preset]?.[view] ?? 0, PARCEL_FRAME[preset].after[view].calls, view === 'village' || view === 'station' ? EDGES_FRAME[preset][view].calls : 0) : 0,
-        );
-      const fits = (key: 'calls' | 'programs', factor: number): boolean =>
-        NAMES.every((view) => measured(key, view) <= Math.floor(base[view][key] * factor));
-      for (const key of ['calls', 'programs'] as const) {
-        expect(fits(key, BUDGET_FACTORS[preset][key]), `${preset} ${key}`).toBe(true);
-        expect(fits(key, BUDGET_FACTORS[preset][key] - 0.01), `${preset} ${key}`).toBe(false);
-      }
-    }
-    // Low draws no grass (config.ts), so its counts and budget are unchanged.
     expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
-    expect(GRASS_TRIANGLES.low).toBe(0);
     expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 });
-  });
-
-  it('fit #97’s parcels on every preset: the frame within its factors, the grass and the trees within their own allowances, no higher than needed', () => {
-    for (const preset of QUALITY_PRESET_NAMES) {
-      const { before, after } = PARCEL_FRAME[preset];
-      for (const view of NAMES) {
-        const a = after[view];
-        const where = `${preset} ${view}`;
-        const budget = RENDER_BUDGETS[preset][view];
-        expect(a.calls, where).toBeLessThanOrEqual(budget.calls);
-        // The rest of the frame's triangles within the preset's factor, the grass's and the trees' within their allowances.
-        expect(a.triangles - a.grassTriangles - a.treeTriangles, where).toBeLessThanOrEqual(budget.triangles);
-        expect(a.grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
-        expect(a.treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
-        expect(a.grassTriangles + a.treeTriangles, where).toBeLessThanOrEqual(a.triangles);
-        // The calls move only by what the hamlets' lots and machines put in the slots in view.
-        expect(Math.abs(a.calls - before[view].calls), where).toBeLessThanOrEqual(14);
-      }
-      // The trees' allowance is their worst view rounded up to 10 000: no higher than needed.
-      const worst = Math.max(...NAMES.map((view) => after[view].treeTriangles));
-      expect(TREE_TRIANGLES[preset], preset).toBe(Math.ceil(worst / 10_000) * 10_000);
-    }
-    // Low's grass is none, and its trees are what took its portal over its 1.15×.
-    expect(PARCEL_FRAME.low.after.portal.triangles).toBeGreaterThan(RENDER_BUDGETS.low.portal.triangles);
-    // High at the paddies: frame, grass and trees within 1.5 M.
-    expect(RENDER_BUDGETS.high.paddies.triangles + GRASS_TRIANGLES.high + TREE_TRIANGLES.high).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
-    // The triangle factors are unraised by it.
-    expect([BUDGET_FACTORS.low.triangles, BUDGET_FACTORS.medium.triangles, BUDGET_FACTORS.high.triangles, BUDGET_FACTORS.ultra.triangles]).toEqual([
-      1.15, 2.3, 3.55, 4.05,
-    ]);
-  });
-
-  it('fit #98’s hamlet on every preset with no raise: fewer calls and less grass than #97’s at both views it changes', () => {
-    for (const preset of QUALITY_PRESET_NAMES) {
-      for (const view of ['village', 'station'] as const) {
-        const now = HAMLET_FRAME[preset][view];
-        const before = PARCEL_FRAME[preset].after[view];
-        const budget = RENDER_BUDGETS[preset][view];
-        const where = `${preset} ${view}`;
-        expect(now.calls, where).toBeLessThanOrEqual(budget.calls);
-        expect(now.calls, where).toBeLessThan(before.calls);
-        expect(now.triangles - now.grassTriangles - now.treeTriangles, where).toBeLessThanOrEqual(budget.triangles);
-        expect(now.grassTriangles, where).toBeLessThanOrEqual(before.grassTriangles / 3);
-        expect(now.treeTriangles, where).toBeLessThanOrEqual(before.treeTriangles);
-      }
-    }
-  });
-
-  it('fit #99’s walls, hedges and shrine on every preset: a draw per slot and cascade over #98’s frame, Medium’s calls raised to 1.5× and High’s to 1.94×', () => {
-    for (const preset of QUALITY_PRESET_NAMES) {
-      for (const view of ['village', 'station'] as const) {
-        const now = EDGES_FRAME[preset][view];
-        const before = HAMLET_FRAME[preset][view];
-        const budget = RENDER_BUDGETS[preset][view];
-        const where = `${preset} ${view}`;
-        expect(now.calls, where).toBeLessThanOrEqual(budget.calls);
-        expect(now.calls - before.calls, where).toBeLessThanOrEqual(8);
-        expect(now.triangles - now.grassTriangles - now.treeTriangles, where).toBeLessThanOrEqual(budget.triangles);
-        expect(now.grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
-        expect(now.treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
-      }
-    }
-    expect([BUDGET_FACTORS.low.calls, BUDGET_FACTORS.medium.calls, BUDGET_FACTORS.high.calls, BUDGET_FACTORS.ultra.calls]).toEqual([1.15, 1.5, 1.94, 2]);
-  });
-
-  it('fit #100’s placed trees, machines and props on every preset with no raise: no draw of their own, and only trees among the added triangles', () => {
-    for (const preset of QUALITY_PRESET_NAMES) {
-      for (const view of ['village', 'station'] as const) {
-        const now = PLACEMENT_FRAME[preset][view];
-        const before = EDGES_FRAME[preset][view];
-        const budget = RENDER_BUDGETS[preset][view];
-        const where = `${preset} ${view}`;
-        const rest = (f: typeof now): number => f.triangles - f.grassTriangles - f.treeTriangles;
-        expect(now.calls, where).toBeLessThanOrEqual(budget.calls);
-        expect(Math.abs(now.calls - before.calls), where).toBeLessThanOrEqual(2);
-        expect(rest(now), where).toBeLessThanOrEqual(budget.triangles);
-        expect(Math.abs(rest(now) - rest(before)), where).toBeLessThanOrEqual(300);
-        expect(now.grassTriangles, where).toBe(before.grassTriangles);
-        expect(now.treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
-      }
-    }
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
