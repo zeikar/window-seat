@@ -13,7 +13,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
@@ -43,9 +43,14 @@ async function ready(page: Page): Promise<void> {
 const screenPoints = (page: Page, points: readonly (readonly [number, number, number])[]): Promise<Point[]> =>
   page.evaluate((list) => list.map(([d, h, l]) => window.__windowSeat!.screenPoint(d, h, l)), points as [number, number, number][]);
 
-/** Pixels at fractions of the canvas from the top left, all from one drawn frame. */
-const pixels = (page: Page, points: readonly { x: number; y: number }[]): Promise<Pixel[]> =>
-  page.evaluate((list) => window.__windowSeat!.readPixels(list), points.map((p) => [p.x, p.y] as [number, number]));
+/**
+ * Pixels at fractions of the canvas from the top left, all from one drawn frame. As one JSON
+ * string each way: Playwright copies an array out of the page (and into it) element by element.
+ */
+const pixels = async (page: Page, points: readonly { x: number; y: number }[]): Promise<Pixel[]> =>
+  JSON.parse(
+    await page.evaluate((list) => JSON.stringify(window.__windowSeat!.readPixels(JSON.parse(list))), JSON.stringify(points.map((p) => [p.x, p.y]))),
+  ) as Pixel[];
 
 const brightness = (p: Pixel): number => p[0] + p[1] + p[2];
 
@@ -68,15 +73,15 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   const errors = collectErrors(page);
   const stop = nextStop(SEED, 0).stop;
   await page.goto(`./?seed=${SEED}&freeze=${stop}`);
-  await ready(page);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   // The boards are painted again once the station-name face has loaded: wait for it, then for
   // a few more frames (the repaint happens in the next update, the upload in the next draw).
-  await expect
-    .poll(() => page.evaluate(() => document.fonts.check('700 32px "Window Seat Station"', '駅')), RENDER_WAIT)
-    .toBe(true);
-  const frames = await page.evaluate(() => window.__windowSeat!.frames);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.frames), RENDER_WAIT).toBeGreaterThan(frames + 3);
-  const height = await page.evaluate(() => window.__windowSeat!.height);
+  await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
+  await waitFrames(page, 4);
+  // Nothing below needs the loop (each read of pixels draws its own frame), and every call would
+  // wait behind the frames it goes on drawing: a second or more each on CI.
+  await stopLoop(page);
+  const { width, height } = await page.evaluate(() => ({ width: window.__windowSeat!.width, height: window.__windowSeat!.height }));
 
   // The main board, in the middle of the window: its panel's corners on the canvas. The train
   // travels towards frame left, so the board's end further along the line is on the left.
@@ -109,8 +114,11 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   // The name's band: light panel round dark ink strokes (the kanji, about 40 px tall).
   const kanji: { x: number; y: number }[] = [];
   for (let i = 0; i < 40; i++) for (let j = 0; j < 12; j++) kanji.push(at(0.25 + (i / 39) * 0.5, 0.1 + (j / 11) * 0.34));
-  const kanjiPixels = await pixels(page, kanji);
-  const panel = await pixels(page, [at(0.08, 0.3), at(0.92, 0.3), at(0.08, 0.6), at(0.92, 0.6)]);
+  const panelPoints = [at(0.08, 0.3), at(0.92, 0.3), at(0.08, 0.6), at(0.92, 0.6)];
+  const boardPixels = await pixels(page, [...kanji, ...panelPoints, at(0.4, 0.86), at(0.6, 0.86)]);
+  const kanjiPixels = boardPixels.slice(0, kanji.length);
+  const panel = boardPixels.slice(kanji.length, kanji.length + panelPoints.length);
+  const stripe = boardPixels.slice(kanji.length + panelPoints.length);
   const panelBrightness = Math.min(...panel.map(brightness));
   expect(panelBrightness, `panel ${JSON.stringify(panel)}`).toBeGreaterThan(450);
   const ink = kanjiPixels.filter((p) => brightness(p) < panelBrightness * 0.5).length;
@@ -119,7 +127,8 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   expect(ink, `ink ${ink} of ${kanjiPixels.length}`).toBeGreaterThan(kanjiPixels.length * 0.08);
   expect(paper, `paper ${paper} of ${kanjiPixels.length}`).toBeGreaterThan(kanjiPixels.length * 0.4);
   // The stripe along the bottom: the line colour, green.
-  for (const p of await pixels(page, [at(0.4, 0.86), at(0.6, 0.86)])) expect(p[1], `stripe ${p}`).toBeGreaterThan(p[0]);
+  expect(stripe).toHaveLength(2);
+  for (const p of stripe) expect(p[1], `stripe ${p}`).toBeGreaterThan(p[0]);
 
   // The roof: its underside along the top of the window, between the rafters (seen at about
   // 7 m), in the shade: a dark, warm red-brown, far darker than the sky it hides.
@@ -140,20 +149,19 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   // outline between the two chunks' pieces: a seam darkens or lightens pixels by 15 or more.
   const edge = Math.ceil(stop / CHUNK_LENGTH) * CHUNK_LENGTH;
   expect(edge - stop).toBeLessThan(2);
-  const width = await page.evaluate(() => window.__windowSeat!.width);
   const across = await screenPoints(page, [
     ...SEAM_PLATFORM_LATERALS.map((l) => [edge, PLATFORM_HEIGHT_M, l] as const),
     ...SEAM_ROOF_LATERALS.map((l) => [edge, roofTopAt(l) - STATION_ROOF_THICKNESS_M - 0.03, l] as const),
   ]);
-  for (const seam of across) {
+  const length = 2 * SEAM_HALF_WIDTH_PX + 1;
+  const strips = await pixels(
+    page,
+    across.flatMap((seam) => Array.from({ length }, (_, i) => ({ x: seam.x + (i - SEAM_HALF_WIDTH_PX) / width, y: seam.y }))),
+  );
+  expect(strips).toHaveLength(across.length * length);
+  for (const [k, seam] of across.entries()) {
     expect(seam.hidden).toBe(false);
-    const strip = await pixels(
-      page,
-      Array.from({ length: 2 * SEAM_HALF_WIDTH_PX + 1 }, (_, i) => ({
-        x: seam.x + (i - SEAM_HALF_WIDTH_PX) / width,
-        y: seam.y,
-      })),
-    );
+    const strip = strips.slice(k * length, (k + 1) * length);
     const values = strip.map(brightness);
     expect(Math.max(...values) - Math.min(...values), `across the edge: ${JSON.stringify(strip)}`).toBeLessThan(6);
   }

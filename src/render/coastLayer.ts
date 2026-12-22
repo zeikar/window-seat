@@ -144,7 +144,7 @@ function wallIndex(): number[] {
   return index;
 }
 
-/** The sea wall behind the beach, where it lies within the middle band, with a gap at each crossing; outlined. */
+/** The sea wall behind the beach, where it lies within the middle band, with a gap at each crossing; outlined (from Medium up by the depth edges). */
 class SeaWallMesh {
   readonly mesh: Mesh;
   readonly outline: Mesh;
@@ -279,8 +279,8 @@ export const coastLayer: LayerKind<ChunkDescription> = {
   name: 'coast',
   setup(context): LayerFactory<ChunkDescription> {
     const water = seaMaterial(context);
-    const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2] });
-    const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2]);
+    const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2], ink: 'solid' });
+    const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2], { large: true });
     return {
       create: () => new CoastMiddleLayer(water, concrete, outline),
       update(frame) {

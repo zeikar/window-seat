@@ -200,6 +200,7 @@ export interface DebugHandle {
    * target (0 on `direct`), the tone-mapping operator and the exposure, and the post in force.
    * - `ao` (#57): null without it, else its resolution (fraction of the frame), three's
    *   samples, and its targets' size (px).
+   * - `edges` (#56): whether the final pass inks the depth edges.
    * - `bloom` (#58): null without it, else its levels and each level's size (px), largest first.
    * - `shafts` (#58): null without them, else their resolution, taps and targets' size (px), and
    *   as the last frame found the sun: its place in UV (off screen too), how far beyond the
@@ -213,6 +214,7 @@ export interface DebugHandle {
     toneMapping: number;
     exposure: number;
     ao: { resolution: number; directions: number; width: number; height: number } | null;
+    edges: boolean;
     bloom: { levels: number; sizes: [number, number][] } | null;
     shafts: {
       resolution: number;
@@ -250,6 +252,11 @@ export interface DebugHandle {
    * draws; the receivers read every point as lit), and redraw.
    */
   setSunShadows(visible: boolean): void;
+  /**
+   * Draw the depth edges' lines (#56) or leave them out, on a preset that has them, and redraw; the
+   * hulls they stand in for stay hidden either way, so the two frames differ by the lines alone.
+   */
+  setDepthEdges(visible: boolean): void;
   /**
    * Move the train `metres` further along the line in steps of `step` metres (> 0), swaying,
    * streaming, darkening in tunnels and drawing at each step, as a fast ride would. The feature layers' ride time
@@ -608,6 +615,7 @@ export function installDebugHandle(
         toneMapping: engine.renderer.toneMapping,
         exposure: engine.renderer.toneMappingExposure,
         ao: aoState(engine),
+        edges: engine.post?.finalPass.edgesOn ?? false,
         bloom: bloomState(engine),
         shafts: shaftsState(engine),
         lens: lensState(engine),
@@ -632,6 +640,10 @@ export function installDebugHandle(
     },
     setSunShadows(visible: boolean) {
       sun?.setShadowIntensity(visible ? 1 : 0);
+      engine.redraw();
+    },
+    setDepthEdges(visible: boolean) {
+      engine.post?.setEdges(visible && PRESETS[engine.quality].depthEdges);
       engine.redraw();
     },
     fastForward(metres: number, step = 50) {
