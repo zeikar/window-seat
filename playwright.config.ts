@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { RENDER_WAIT } from './e2e/timing';
 
 // Not 4173, the default `vite preview` port, so a running preview of the production
 // build is never mistaken for the e2e build.
@@ -35,6 +36,9 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}{ext}',
   updateSnapshots: process.env.CI ? 'none' : 'missing',
   expect: {
+    // A shared runner's SwiftShader can hold the page's main thread for seconds at a time, so
+    // even a wait for something quick (a resize, a key press) gets the renderer's wait on CI.
+    timeout: process.env.CI ? RENDER_WAIT.timeout : 5_000,
     // SwiftShader's output can differ a little between runner CPUs: tolerate a few pixels.
     toHaveScreenshot: { maxDiffPixelRatio: 0.01, threshold: 0.15 },
   },
