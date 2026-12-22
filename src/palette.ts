@@ -222,7 +222,7 @@ export const GOLDEN_HOUR: Palette = {
   bloomStrength: 0.25,
   shaftStrength: 0.6,
 
-  cabinSun: 0xffbe78,
+  cabinSun: 0xffba72,
   cabinSky: 0xffe2d2,
   cabinLand: 0xa39a9c,
   cabinCeiling: 0xf2f3f6,

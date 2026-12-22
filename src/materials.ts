@@ -488,10 +488,10 @@ export const PILE = {
   rollLit: 0.12,
   rollShade: 0.2,
   grooveM: 0.008,
-  groove: 0.6,
+  groove: 0.55,
   wear: 0.07,
   sheen: 0.35,
-  sunSheen: 0.3,
+  sunSheen: 0.4,
   glowOnBack: 0.2,
   glowHalfM: 0.08,
 } as const;

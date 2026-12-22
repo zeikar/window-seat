@@ -325,8 +325,6 @@ void main() {
     n = surfaceNormal(n);
     open *= surfaceOrm().r;
   #endif
-  vec3 v = normalize(cameraPosition - vWorld);
-  float ndv = clamp(dot(n, v), 0.0, 1.0);
 
   // Where the sun is asked for, and how much of it the surface takes there.
   vec3 at = vCabin;
@@ -339,16 +337,20 @@ void main() {
     // The pile rolls into the seam: lighter on the side that turns to the window's bright end.
     float roll = 1.0 - smoothstep(0.0, ${f(PILE.rollM)}, seam);
     open *= 1.0 + roll * (side > 0.0 ? ${f(PILE.rollLit)} : ${f(-PILE.rollShade)});
-    open *= 1.0 - ${f(PILE.groove)} * (1.0 - smoothstep(0.0, ${f(PILE.grooveM)}, seam));
+    // The seam itself takes less of every light, the sun's too.
+    float groove = 1.0 - ${f(PILE.groove)} * (1.0 - smoothstep(0.0, ${f(PILE.grooveM)}, seam));
+    open *= groove;
+    facing *= groove;
     base = mix(base, uPileSheen, ${f(PILE.wear)} * (1.0 - 4.0 * side * side));
-    sheen = (1.0 - ndv) * (1.0 - ndv);
+    sheen = 1.0 - clamp(dot(n, normalize(cameraPosition - vWorld)), 0.0, 1.0);
+    sheen *= sheen;
     // The back turns away from the sun, and takes the glow of the sunlit seat below it.
     if (n.z > 0.7 && vCabin.y > uCabinBack.z) {
       at = vec3(vCabin.x, uCabinBack.zw);
-      facing = ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
+      facing = groove * ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
     }
   }
-  vec3 sun = uCabinSunColor * (facing > 0.0 ? facing * cabinSunlight(at, uCabinSun) : 0.0);
+  vec3 sun = uCabinSunColor * (facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0);
 
   // The ceiling lights, through the ramp, and the sun.
   float level = surfaceRamp(clamp(dot(n, uSunDir), 0.0, 1.0), uRampSoftness);
@@ -358,6 +360,8 @@ void main() {
   color += sheen * (uPileSheen * light * ${f(PILE.sheen)} + sun * ${f(PILE.sunSheen)});
 
   if (uGloss > 0.5) {
+    vec3 v = normalize(cameraPosition - vWorld);
+    float ndv = clamp(dot(n, v), 0.0, 1.0);
     vec3 f0 = mix(vec3(uF0), base, uMetalness);
     color += schlickFresnel(f0, 1.0, ndv) * cabinRoom(vCabin, reflect(-v, n)) * open * ${f(1 / CABIN.lamp)};
     // The sun's glint: flat and hard-edged on a surface that steps its highlight.
