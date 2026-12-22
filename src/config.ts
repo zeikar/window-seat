@@ -1262,11 +1262,6 @@ export const POLE_DENSITY_MIN = 0.25;
 /** Segments per wire span: at 40 m the chords stay within 6 mm of the curve, under half a pixel. */
 export const WIRE_SEGMENTS = 12;
 /**
- * How far past its own edge a wire's ribbon is drawn (CSS px): room for its soft edge, and for a
- * wire thinner than a pixel to be drawn one wide, down to a render scale of a half.
- */
-export const WIRE_MARGIN_PX = 2;
-/**
  * The wires blend over the sky and the clouds (−1 and down: render/Sky.ts) and under the window's
  * glass (0) and its reflection (1).
  */

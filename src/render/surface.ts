@@ -6,7 +6,6 @@ import {
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
   OUTLINE_WIDTH_PX,
-  WIRE_MARGIN_PX,
 } from '../config';
 import {
   ATLAS_MAP_TILES,
@@ -111,6 +110,8 @@ interface SurfaceRegistry {
   readonly largeOutlines: Set<ShaderMaterial>;
   /** The viewport (CSS px) every outline's width is measured in ({@link setOutlineViewport}). */
   readonly viewport: IUniform<Vector2>;
+  /** One pixel of the target, in those CSS px: what a wire is never drawn thinner than. */
+  readonly targetPixel: IUniform<number>;
 }
 
 const registries = new WeakMap<Look, SurfaceRegistry>();
@@ -127,6 +128,7 @@ function registryOf(look: Look): SurfaceRegistry {
       depthEdges: false,
       largeOutlines: new Set(),
       viewport: { value: new Vector2(1280, 720) },
+      targetPixel: { value: 1 },
     };
     registries.set(look, registry);
   }
@@ -234,9 +236,11 @@ export function setDepthEdges(look: Look, on: boolean): void {
   for (const material of registry.largeOutlines) material.visible = !on;
 }
 
-/** Tell the look's outlines the viewport's size (CSS px), which their width is measured in. */
-export function setOutlineViewport(look: Look, width: number, height: number): void {
-  registryOf(look).viewport.value.set(width, height);
+/** Tell the look's outlines the viewport's size (CSS px), which their width is measured in, and its pixel ratio, which the wires' least width is. */
+export function setOutlineViewport(look: Look, width: number, height: number, pixelRatio = 1): void {
+  const { viewport, targetPixel } = registryOf(look);
+  viewport.value.set(width, height);
+  targetPixel.value = 1 / pixelRatio;
 }
 
 const SURFACE_VERTEX = /* glsl */ `
@@ -862,7 +866,7 @@ uniform float uOutlineWidth;
 uniform vec2 uOutlineViewport;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
-uniform float uWireMargin;
+uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
 ${NORMAL_GLSL}
@@ -880,11 +884,12 @@ void main() {
   // Thins with distance and is gone by the far fade distance.
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
   vec4 clip = projectionMatrix * viewMatrix * world;
-  // A wire (createWireMaterial): its true half-width on screen, and a margin for its soft edge.
+  // A wire (createWireMaterial): its true half-width on screen, drawn no less than half a pixel of
+  // the target, and half a pixel more for its soft edge. No wider: every pixel of it blends.
   vWire = vec2(0.0);
-  if (uWireMargin > 0.0) {
+  if (uWirePixel > 0.0) {
     vWire.y = length(normal) * projectionMatrix[1][1] * uOutlineViewport.y * 0.5 / clip.w;
-    width = vWire.y + uWireMargin;
+    width = max(vWire.y, 0.5 * uWirePixel) + 0.5 * uWirePixel;
     vWire.x = sign(normal.y) * width;
   }
   // How the normal's direction moves the vertex on screen (px): the derivative of its projection.
@@ -905,7 +910,7 @@ const OUTLINE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uOutlineBase;
 uniform float uOutlineDarken;
-uniform float uWireMargin;
+uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
 ${AERIAL_GLSL}
@@ -914,7 +919,7 @@ void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
   float alpha = 1.0;
-  if (uWireMargin > 0.0) {
+  if (uWirePixel > 0.0) {
     // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
     // over a pixel, and paler by as much as it is drawn wider than it is.
     vec2 wire = vWire / max(length(vec2(dFdx(vWire.x), dFdy(vWire.x))), 1e-6);
@@ -992,7 +997,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
       uOutlineViewport: registry.viewport,
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
-      uWireMargin: { value: 0 },
+      uWirePixel: { value: 0 },
     },
     vertexShader: OUTLINE_VERTEX,
     fragmentShader: OUTLINE_FRAGMENT,
@@ -1019,7 +1024,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
 export function createWireMaterial(look: Look, baseColor: number): ShaderMaterial {
   const material = createOutlineMaterial(look, baseColor);
   material.uniforms.uOutlineDarken!.value = 1;
-  material.uniforms.uWireMargin!.value = WIRE_MARGIN_PX;
+  material.uniforms.uWirePixel = registryOf(look).targetPixel;
   Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });
   return material;
 }

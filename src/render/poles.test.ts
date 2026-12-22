@@ -17,7 +17,6 @@ import {
   POLE_HEIGHT,
   POLE_INSULATOR_HEIGHT,
   WIRE_ATTACH_HEIGHTS,
-  WIRE_MARGIN_PX,
   WIRE_OFFSETS,
   WIRE_RADII,
   WIRE_SEGMENTS,
@@ -31,7 +30,7 @@ import { getBakedTextures } from './bake';
 import { Carriage } from './Carriage';
 import { createChunkKit, NearSlot } from './ChunkBuilder';
 import { Sky } from './Sky';
-import { wireCoverage } from './surface';
+import { setOutlineViewport, wireCoverage } from './surface';
 import { createLook } from './toon';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, type ReflectionRenderer } from './tunnelGlass';
 
@@ -145,7 +144,7 @@ describe('wires', () => {
     expect(key(kit.wireMaterial)).toEqual(key(kit.poleOutlineMaterial));
     // The hulls draw as solid as before: no blending at all.
     expect([kit.poleOutlineMaterial.blending, kit.poleOutlineMaterial.transparent, kit.poleOutlineMaterial.depthWrite]).toEqual([NoBlending, false, true]);
-    expect(kit.poleOutlineMaterial.uniforms.uWireMargin!.value).toBe(0);
+    expect(kit.poleOutlineMaterial.uniforms.uWirePixel!.value).toBe(0);
   });
 
   it('are at least a pixel wide, as pale as they are widened, and never lose their weight between two rows', () => {
@@ -165,15 +164,19 @@ describe('wires', () => {
     // The shader does the same.
     for (const line of [
       'vWire.y = length(normal) * projectionMatrix[1][1] * uOutlineViewport.y * 0.5 / clip.w;',
-      'width = vWire.y + uWireMargin;',
+      'width = max(vWire.y, 0.5 * uWirePixel) + 0.5 * uWirePixel;',
     ]) expect(kit.wireMaterial.vertexShader).toContain(line);
     for (const line of [
       'vec2 wire = vWire / max(length(vec2(dFdx(vWire.x), dFdy(vWire.x))), 1e-6);',
       'float drawn = max(wire.y, 0.5);',
       'alpha = clamp(drawn + 0.5 - abs(wire.x), 0.0, 1.0) * wire.y / drawn;',
     ]) expect(kit.wireMaterial.fragmentShader).toContain(line);
-    expect(kit.wireMaterial.uniforms.uWireMargin!.value).toBe(WIRE_MARGIN_PX);
-    // Room for the widened line and its soft edge at a render scale down to a half.
-    expect(WIRE_MARGIN_PX).toBeGreaterThanOrEqual((0.5 + 0.5) / 0.5);
+    // Its pixel is the target's, whatever the target's scale.
+    for (const ratio of [2, 0.5, 1]) {
+      setOutlineViewport(look, 1280, 720, ratio);
+      expect(kit.wireMaterial.uniforms.uWirePixel!.value).toBe(1 / ratio);
+    }
+    // Past the ribbon's edge the wire takes nothing, so it need be no wider.
+    for (const half of [0.02, 0.5, 3]) expect(wireCoverage(Math.max(half, 0.5) + 0.5, half)).toBe(0);
   });
 });
