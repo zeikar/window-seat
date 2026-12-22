@@ -38,33 +38,60 @@ interface Leaf {
 
 /** Paint a leaf over what is there; `x`, `y` from the tile's middle (y up). */
 function paintLeaf(r: Raster, ox: number, oy: number, size: number, leaf: Leaf): void {
-  const reach = leaf.long + 1;
+  const { long, wide } = leaf;
   const cos = Math.cos(leaf.angle);
   const sin = Math.sin(leaf.angle);
   const cx = ox + size / 2 + leaf.x;
   const cy = oy + size / 2 - leaf.y;
-  const x0 = Math.max(ox, Math.floor(cx - reach));
-  const x1 = Math.min(ox + size - 1, Math.ceil(cx + reach));
-  const y0 = Math.max(oy, Math.floor(cy - reach));
-  const y1 = Math.min(oy + size - 1, Math.ceil(cy + reach));
+  // How far from its midrib it covers anything, and so how far it reaches up and across.
+  const broad = wide + 0.4;
+  const reachX = Math.min(long * Math.abs(cos) + broad * Math.abs(sin), long + 1) + 1;
+  const reachY = Math.min(long * Math.abs(sin) + broad * Math.abs(cos), long + 1) + 1;
+  const x0 = Math.max(ox, Math.floor(cx - reachX));
+  const x1 = Math.min(ox + size - 1, Math.ceil(cx + reachX));
+  const y0 = Math.max(oy, Math.floor(cy - reachY));
+  const y1 = Math.min(oy + size - 1, Math.ceil(cy + reachY));
+  // Folded along its midrib, so its two halves take the light apart: each half's bytes.
+  const nx = (fold: number): number => (Math.min(Math.max(leaf.nx - sin * fold, -1), 1) * 0.5 + 0.5) * 255;
+  const ny = (fold: number): number => (Math.min(Math.max(leaf.ny + cos * fold, -1), 1) * 0.5 + 0.5) * 255;
+  const lit = (by: number): number => Math.min(Math.max(leaf.light + by, 0), 1) * 255;
+  const [nxUp, nyUp, litUp] = [nx(0.16), ny(0.16), lit(0.05)];
+  const [nxDown, nyDown, litDown] = [nx(-0.16), ny(-0.16), lit(-0.05)];
+  // The columns where a row crosses the leaf, a thin slanting strip of its box.
+  const slant = Math.abs(sin) > 0.05 ? 1 / sin : 0;
+  const half = Math.abs(broad * slant) + 1;
+  const lean = Math.abs(cos) > 0.05 ? 1 / cos : 0;
+  const reach = Math.abs(long * lean) + 1;
   const d = r.data;
   for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
+    const py = cy - (y + 0.5);
+    const along = py * cos;
+    const across = py * sin;
+    // Within its breadth of the midrib, and within its length along it.
+    const middle = cx + along * slant - 0.5;
+    const centre = cx - across * lean - 0.5;
+    const from = Math.max(x0, slant === 0 ? x0 : Math.floor(middle - half), lean === 0 ? x0 : Math.floor(centre - reach));
+    const to = Math.min(x1, slant === 0 ? x1 : Math.ceil(middle + half), lean === 0 ? x1 : Math.ceil(centre + reach));
+    for (let x = from; x <= to; x++) {
       const px = x + 0.5 - cx;
-      const py = cy - (y + 0.5);
-      const u = (px * cos + py * sin) / leaf.long;
+      const u = (px * cos + across) / long;
       if (u <= -1 || u >= 1) continue;
-      const v = (py * cos - px * sin) / leaf.wide;
-      const cover = Math.min(Math.max((1 - u * u - Math.abs(v)) * leaf.wide + 0.4, 0), 1);
+      const v = (along - px * sin) / wide;
+      const cover = Math.min((1 - u * u - Math.abs(v)) * wide + 0.4, 1);
       if (cover <= 0) continue;
       const i = (y * r.width + x) * 4;
-      // Folded along its midrib, so its two halves take the light apart.
-      const fold = v > 0 ? 0.16 : -0.16;
-      const nx = Math.min(Math.max(leaf.nx - sin * fold, -1), 1);
-      const ny = Math.min(Math.max(leaf.ny + cos * fold, -1), 1);
-      d[i] = mix(d[i]!, (nx * 0.5 + 0.5) * 255, cover) + 0.5;
-      d[i + 1] = mix(d[i + 1]!, (ny * 0.5 + 0.5) * 255, cover) + 0.5;
-      d[i + 2] = mix(d[i + 2]!, Math.min(Math.max(leaf.light + (v > 0 ? 0.05 : -0.05), 0), 1) * 255, cover) + 0.5;
+      const up = v > 0;
+      if (cover === 1) {
+        // Most of a leaf: what was under it is gone.
+        d[i] = (up ? nxUp : nxDown) + 0.5;
+        d[i + 1] = (up ? nyUp : nyDown) + 0.5;
+        d[i + 2] = (up ? litUp : litDown) + 0.5;
+        d[i + 3] = 255;
+        continue;
+      }
+      d[i] = mix(d[i]!, up ? nxUp : nxDown, cover) + 0.5;
+      d[i + 1] = mix(d[i + 1]!, up ? nyUp : nyDown, cover) + 0.5;
+      d[i + 2] = mix(d[i + 2]!, up ? litUp : litDown, cover) + 0.5;
       d[i + 3] = Math.max(d[i + 3]!, cover * 255);
     }
   }
@@ -203,11 +230,8 @@ export function bakeLeaves(layer: LeafLayer, size: number, seed: number): Raster
   const raster: Raster = { width: size, height: size, data: new Uint8Array(size * size * 4) };
   // Under and round the leaves: no coverage, but a flat normal and a middling light, so a leaf's
   // edge keeps its own colours as the levels blur.
-  for (let i = 0; i < raster.data.length; i += 4) {
-    raster.data[i] = 128;
-    raster.data[i + 1] = 128;
-    raster.data[i + 2] = 96;
-  }
+  raster.data.set([128, 128, 96, 0]);
+  for (let done = 4; done < raster.data.length; done *= 2) raster.data.copyWithin(done, 0, done);
   const rng = createRandom(seed);
   const tile = size / LEAF_TILES;
   for (let y = 0; y < LEAF_TILES; y++) for (let x = 0; x < LEAF_TILES; x++) PAINT[layer](raster, x * tile, y * tile, tile, rng);
