@@ -96,6 +96,9 @@ function stripe(i: number, firstYellow: boolean): number {
   return (i % 2 === 0) === firstYellow ? CROSSING.stripeYellow : CROSSING.stripeBlack;
 }
 
+/** A stroke of a painted character: its size, and its middle from the character's (m). */
+type Stroke = readonly [width: number, height: number, dx: number, dy: number];
+
 /**
  * The signal post: its black and yellow bands, the two horns on its top, the crossing sign,
  * the two lamps' round black housings with their hoods, the box with the arrows that say which way
@@ -183,12 +186,16 @@ function signalGeometry(): BufferGeometry {
   board(0.5, 0.36, CROSSING_BOARD_HEIGHT, front, black);
   mark(0.45, 0.31, 0, CROSSING_BOARD_HEIGHT, front + 0.022, CROSSING.stripeYellow);
   // Its four characters, two by two, as strokes: too small to read from the train, but writing.
-  for (const x of [-0.1, 0.1]) {
-    for (const y of [0.075, -0.075]) {
-      for (const [w, h, dy] of [[0.12, 0.022, 0.045], [0.09, 0.02, 0], [0.13, 0.022, -0.048], [0.024, 0.1, 0]] as const) {
-        mark(w, h, x, CROSSING_BOARD_HEIGHT + y + dy, front + 0.026, black);
-      }
-    }
+  const bar = (dy: number, width = 0.12): Stroke => [width, 0.022, 0, dy];
+  const upright = (dx: number): Stroke => [0.024, 0.11, dx, 0];
+  const characters: readonly (readonly [number, number, readonly Stroke[]])[] = [
+    [-0.1, 0.075, [bar(0.045), bar(0), bar(-0.045, 0.14), upright(-0.02)]],
+    [0.1, 0.075, [bar(0.045), bar(-0.045), upright(-0.05), upright(0.05)]],
+    [-0.1, -0.075, [bar(0.03, 0.14), bar(-0.02, 0.1), upright(0)]],
+    [0.1, -0.075, [bar(0.045, 0.1), bar(0.005), bar(-0.045), upright(0.045)]],
+  ];
+  for (const [x, y, strokes] of characters) {
+    for (const [w, h, dx, dy] of strokes) mark(w, h, x + dx, CROSSING_BOARD_HEIGHT + y + dy, front + 0.026, black);
   }
   board(0.26, 0.42, CROSSING_BOARD_HEIGHT - 0.02, 0, CROSSING.fitting, -0.4, 0.2);
   parts.push(paint(box([0.2, 0.06, 0.05], [-0.2, CROSSING_BOARD_HEIGHT, 0], ['+x', '-x']), CROSSING.fitting));
@@ -214,8 +221,8 @@ function arrowHead(x: number, y: number, z: number, length: number, half: number
 }
 
 /**
- * A lamp's hood on one face of its housing: the upper part of a tube round the lens, longer at the
- * top than at its sides, seen from without and within, its lip closed.
+ * A lamp's hood on one face of its housing: the upper part of a tube round the lens, long at the
+ * top and short at its sides (so the lens shows from up and down the line too), seen from without and within, its lip closed.
  */
 function hoodGeometry(side: 1 | -1): BufferGeometry {
   const [outer, inner] = [CROSSING_LAMP_RADIUS + 0.035, CROSSING_LAMP_RADIUS + 0.015];
@@ -224,11 +231,11 @@ function hoodGeometry(side: 1 | -1): BufferGeometry {
   const normal: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
-  const half = (110 * Math.PI) / 180;
+  const half = (100 * Math.PI) / 180;
   for (let s = 0; s <= steps; s++) {
     const a = (s / steps) * 2 * half - half;
     const [sin, cos] = [Math.sin(a), Math.cos(a)];
-    const front = side * (0.06 + CROSSING_HOOD_DEPTH_M * (0.55 + 0.45 * Math.max(cos, 0)));
+    const front = side * (0.06 + CROSSING_HOOD_DEPTH_M * (0.2 + 0.8 * Math.max(cos, 0) ** 2));
     // Outside, from the housing to the lip; the lip; inside, back to the housing.
     const ring: readonly [number, number, number, number][] = [
       [outer, side * 0.05, 1, 0], [outer, front, 1, 0],

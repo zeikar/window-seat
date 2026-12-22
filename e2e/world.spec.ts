@@ -310,7 +310,7 @@ function luminance(p: Pixel): number {
 /**
  * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
  * two columns: each point a few pixels inside its layer, below the crest's rim, nearest layer
- * first; and the sky just above the farthest crest, clear of the wires (with the clouds hidden).
+ * first; and the sky just above the farthest crest (with the clouds and the wires hidden).
  */
 const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
   {
@@ -342,8 +342,13 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   const problems = collectErrors(page);
   await page.goto('./?seed=7&freeze=500');
   await ready(page);
-  // The clear sky behind the farthest ridge, whatever cloud stands there.
-  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false));
+  // The clear sky behind the farthest ridge, whatever cloud stands or wire hangs there.
+  expect(
+    await page.evaluate(() => {
+      window.__windowSeat!.setCloudsVisible(false);
+      return window.__windowSeat!.setMeshesVisible('wires', false);
+    }),
+  ).toBeGreaterThan(0);
   for (const [c, column] of RIDGE_COLUMNS.entries()) {
     const [sky, ...layers] = await samples(page, [column.sky, ...column.layers]);
     const lum = layers.map((p) => luminance(p));
