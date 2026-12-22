@@ -290,7 +290,7 @@ export class HouseWriter {
       this.wall(SOLID, b, side, finish, y0, y1, y0 - over, tall + over);
       // Cladding lies over the wall, and stands off it as boards do.
       if (foot) this.wall(FACE, b, side, foot, y0, y0 + footTop, y0, tall, 0.04);
-      if (y0 === 0 && !this.far) {
+      if (y0 === 0 && this.near) {
         const half = sideLength(b, side) / 2;
         this.plain(FACE, [onSide(b, side, -half, 0, 0.06), onSide(b, side, half, 0, 0.06), onSide(b, side, half, 0.32, 0.06), onSide(b, side, -half, 0.32, 0.06)], 'footing', SIDE_NORMALS[side]!);
       }

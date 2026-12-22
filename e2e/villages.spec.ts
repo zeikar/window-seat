@@ -72,7 +72,8 @@ const ROOF_LIKE: Readonly<Record<RoofFinish, (p: Pixel) => boolean>> = {
   silver: (p) => luma(p) < 150 && p[2] - p[0] >= 10,
   brown: (p) => luma(p) < 105 && p[0] - p[1] >= 15,
   tinRed: (p) => luma(p) < 110 && p[0] - p[1] >= 20,
-  tinBlue: (p) => luma(p) < 140 && p[1] - p[0] >= 10,
+  // Never redder than it is green, as the land and the sky behind it are, and blue, as the grass isn't.
+  tinBlue: (p) => luma(p) < 140 && p[1] >= p[0] && p[2] - p[0] >= 15,
 };
 const roofLike = (p: Pixel, i: number, points: readonly { roof: RoofFinish }[]): boolean => ROOF_LIKE[points[i]!.roof](p);
 /**
