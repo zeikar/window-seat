@@ -9,9 +9,10 @@ import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../s
 import { RENDER_WAIT } from './timing';
 
 // A level crossing seen from the window, frozen for the test seed: the lamps alternate red,
-// half a blink period apart, and the barrier is down across the road. Where the lamps and the
-// arm fall on the canvas comes from the crossing's layout (world/crossings.ts) through the
-// debug handle, so nothing here hard-codes a distance or a pixel.
+// half a blink period apart, and the barrier is down across the road, its post on the road's
+// screen-right edge (the left of the traffic coming towards the track: #96). Where the post,
+// the lamps and the arm fall on the canvas comes from the crossing's layout (world/crossings.ts)
+// through the debug handle, so nothing here hard-codes a distance or a pixel.
 
 type Pixel = [number, number, number, number];
 
@@ -33,14 +34,14 @@ const isLit = ([r, g, b]: Pixel): boolean => r > 200 && g < 90 && b < 90;
 /** An unlit lamp: a dark red lens, far dimmer than a lit one. */
 const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
 /**
- * The barrier's stripes: yellow (in shade, a deep yellow, about (167, 138, 84)) or black (in
- * shade, a dark blue-black, about (61, 62, 91), the sky's reflection on its paint lifting its
- * blue; the asphalt behind is a lighter grey-violet, about (117–122, 103–107, 117–119)). The
- * black's blue sits only about 9 under its limit of 100: a brighter sky reflection (#54's
- * image-based light) may need the limit revisited, short of the asphalt's grey.
+ * The barrier's stripes: yellow (in shade, a deep yellow, about (165, 133, 94)) or black (in
+ * shade, a dark blue-black, about (60, 60, 102), the sky's reflection on its paint and the sky
+ * light in its shadow band (#54) lifting its blue; the lane behind, which the ground draws
+ * (#96), is a lighter grey, about (108–110, 95–98, 109–110)). The black's limit of 115 keeps
+ * out the brighter fields and sky, and its red under 90 keeps the lane's (108 and up) out.
  */
 const isStripe = ([r, g, b]: Pixel): boolean =>
-  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 100 && b >= r);
+  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 115 && b >= r && r < 90);
 
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
@@ -52,12 +53,13 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   if (crossing?.kind !== 'crossing') return;
   const signal = crossingSignal(crossing.roadStart, crossing.roadEnd);
 
-  // Freeze with the signal post a little right of the middle: half a period of riding on (at
-  // the ride's speed, which holds: no station is near) carries it a little left of the middle,
-  // still in the window, and the train is passing the crossing all the while.
+  // Freeze with the barrier (post to arm tip) a little left of the middle: half a period of
+  // riding on (at the ride's speed, which holds: no station is near) carries it as far right of
+  // the middle (the train travels towards frame left), still in the window, and the train is
+  // passing the crossing all the while.
   const speed = await page.evaluate(() => window.__windowSeat!.speed);
   const halfPeriod = CROSSING_BLINK_PERIOD_S / 2;
-  const at = signal.postX - halfPeriod * speed * 0.8;
+  const at = (signal.postX + signal.tipX) / 2 - (halfPeriod * speed) / 2;
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
 
@@ -73,7 +75,7 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
       ([points]) => points.map(([x, h, l]) => window.__windowSeat!.screenPoint(x, h, l)),
       [
         Array.from({ length: 9 }, (_, i) => [
-          signal.pivotX - CROSSING_ARM_LENGTH * (0.1 + 0.1 * i),
+          signal.pivotX + CROSSING_ARM_LENGTH * (0.1 + 0.1 * i),
           CROSSING_BARRIER_PIVOT_HEIGHT + above,
           signal.armLateral - CROSSING_ARM_RADIUS * 0.5,
         ] as const),
@@ -97,6 +99,15 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
     expect(background.filter(isStripe), JSON.stringify(background)).toEqual([]);
   };
 
+  // The post stands beyond the road's −x edge, which the mirrored world (the train runs towards
+  // frame left) shows as the road's screen-right edge: right of both edges, nearest the −x one.
+  const [post, edge0, edge1] = await page.evaluate(
+    ([points]) => points.map(([x, h, l]) => window.__windowSeat!.screenPoint(x, h, l)),
+    [[signal.postX, crossing.roadStart, crossing.roadEnd].map((x) => [x, CROSSING_LAMP_HEIGHT, signal.postLateral] as const)] as const,
+  );
+  expect(post!.x, JSON.stringify([post, edge0, edge1])).toBeGreaterThan(edge0!.x);
+  expect(edge0!.x, JSON.stringify([post, edge0, edge1])).toBeGreaterThan(edge1!.x);
+
   const before = await lamps();
   for (const p of before) expect(p.hidden, JSON.stringify(before)).toBe(false);
   const [lit0, unlit1] = await read(before);
@@ -113,7 +124,7 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + halfPeriod * speed, 3);
   const after = await lamps();
   for (const p of after) expect(p.hidden, JSON.stringify(after)).toBe(false);
-  expect(after[0]!.x).toBeLessThan(before[0]!.x);
+  expect(after[0]!.x).toBeGreaterThan(before[0]!.x);
   const [unlit0, lit1] = await read(after);
   expect(isUnlit(unlit0!), JSON.stringify(unlit0)).toBe(true);
   expect(isLit(lit1!), JSON.stringify(lit1)).toBe(true);

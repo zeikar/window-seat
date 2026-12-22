@@ -32,7 +32,7 @@ export interface Palette {
   // Sun.
   /** Sun direction: degrees above the horizon. */
   readonly sunElevationDeg: number;
-  /** Sun direction: degrees clockwise (towards +x) from the camera's starting view (-z). */
+  /** Sun direction: degrees clockwise (towards +x, frame right: the rear of travel) from the camera's starting view (-z). */
   readonly sunAzimuthDeg: number;
   /** Colour of direct sunlight on lit faces. */
   readonly sun: number;
@@ -42,10 +42,22 @@ export interface Palette {
   readonly sunGlow: number;
 
   // Toon light.
-  /** Light in the shadow band: a blue-violet tint, bright enough that shadows stay coloured. */
+  /**
+   * Light in the shadow band: a blue-violet tint, bright enough that shadows stay coloured. On
+   * sky-lit surfaces it is multiplied by the sky light (render/light/ibl.ts): the sky's SH
+   * irradiance in the surface's direction, over the whole sky's mean luminance, so a face's
+   * shadow is brighter and bluer where it looks at more sky and warmer where it looks to the
+   * sun. A face turned away from the sun keeps about this brightness.
+   */
   readonly shadowTint: number;
-  /** Fill light added to every band. */
+  /** Fill light added to every band: the sky light's art multiplier on sky-lit surfaces. */
   readonly ambient: number;
+  /**
+   * How much of the sky's own colour (0–1) the sky light lends the shadow band and the ambient:
+   * 0 takes only how its brightness varies with direction, 1 its full colour too. Under 1 because
+   * the shadow tint is already the sky's blue, and the two multiplied would oversaturate it.
+   */
+  readonly skyLightChroma: number;
   /** The three ramp bands, shadow → mid → lit, in increasing `from`. */
   readonly ramp: readonly [RampStop, RampStop, RampStop];
   /** The sun-side rim's strength (×sun colour) on silhouettes turned to the sun (render/surface.ts). */
@@ -127,6 +139,16 @@ export interface Palette {
   readonly aoTint: number;
   /** How far full occlusion goes towards {@link aoTint}: 0 leaves the image alone, 1 reaches it. */
   readonly aoStrength: number;
+
+  // Bloom and sun shafts (#58; render/post/bloom.ts, shafts.ts), on the presets that have them.
+  // Neither has a colour of its own: each spreads the light the scene already drew.
+  /**
+   * How much of what is brighter than the bloom threshold (config.ts, BLOOM) spreads round it,
+   * added to the linear image before exposure. Night emissives are Phase 3's tuning.
+   */
+  readonly bloomStrength: number;
+  /** How bright the sun shafts are: the radially blurred sky by the sun, added to the linear image. */
+  readonly shaftStrength: number;
 }
 
 /** Golden hour's shadow tint, which its AO tint shares. */
@@ -148,6 +170,7 @@ export const GOLDEN_HOUR: Palette = {
 
   shadowTint: GOLDEN_HOUR_SHADOW_TINT,
   ambient: 0x2b2640,
+  skyLightChroma: 0.3,
   ramp: [
     { from: 0, level: 0 },
     { from: 0.15, level: 0.55 },
@@ -182,6 +205,9 @@ export const GOLDEN_HOUR: Palette = {
 
   aoTint: GOLDEN_HOUR_SHADOW_TINT,
   aoStrength: 0.9,
+
+  bloomStrength: 0.25,
+  shaftStrength: 0.6,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
@@ -211,6 +237,10 @@ export const ALBEDO = {
   fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
   /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
   rice: [0x4c7f38, 0x6ea544, 0x93c255],
+  /** Grass blades (#64), root → tip: darker at the root, sunlit yellow-green at the tip. */
+  grassBlade: [0x3a6b2f, 0x6c9e3c, 0xa9c95a],
+  /** Young rice blades standing in the water, root → tip: a cooler, bluer green than the grass. */
+  riceBlade: [0x3f7438, 0x5f9c45, 0x8fc163],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.
@@ -462,6 +492,32 @@ export const CROSSING = {
   roadLine: 0xf1eee4,
 } as const satisfies Record<string, number>;
 
+/**
+ * The land use's roads, farm tracks and ditches (render/roads.ts, drawn by the middle band's
+ * ground material). A lane is the crossing road's asphalt (CROSSING.asphalt). Lists run dark →
+ * light.
+ */
+export const LAND = {
+  /**
+   * A farm track's packed earth and gravel: its worn wheel ruts, its dusty body, and the dust a
+   * shade lighter along its crown (#96's review: no paler, or it reads as planks).
+   */
+  track: [0x8f7c5e, 0xa59170, 0xad9978],
+  /**
+   * An irrigation ditch's weathered precast concrete: its walls, and its rims in the light (no
+   * paler, or the rims read as boards beside a track).
+   */
+  ditch: [0x6f6d68, 0x98938a],
+  /** The ditch's water under the sky it mirrors: a shallow green-grey. */
+  ditchWater: 0x6f8f84,
+  /** A house's yard: bare, swept earth, sandier and paler than a farm track, from lot to lot. */
+  yard: [0xb7a07a, 0xc9b48c],
+  /** A garden's dug soil. */
+  gardenSoil: 0x6a5138,
+  /** Its rows of vegetables, from lot to lot. */
+  gardenRow: [0x47702f, 0x86a544],
+} as const;
+
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
 
 /**
@@ -480,10 +536,10 @@ export const VILLAGE = {
   windowFrame: 0xd6d0c2,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
-  /** The gardens of a village field, over the grass texture. */
-  yard: 0xd9d2a6,
-  /** The gravel yard round each house. */
-  gravel: [0x9c9384, 0xc2b8a3, 0xdcd4c2],
+  /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */
+  blockWall: [0x6f6c69, 0x9f9b94, 0xb9b4a9],
+  /** The faded vermilion of a shrine's gate. */
+  vermilion: 0xb5452f,
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */
   vendingBody: [0x24428c, 0xf3f1ea],
   vendingTrim: [0x2f9a6e, 0xe0483c],

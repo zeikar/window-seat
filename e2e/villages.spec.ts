@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX, TRAVEL_SCREEN_X } from '../src/config';
 import { generateChunk, type ChunkDescription } from '../src/world/generate';
+import { landUseIn, parcelRow } from '../src/world/landuse';
 import { RENDER_WAIT } from './timing';
 
 // Villages and forests in the window, for the test seed, found through the debug handle (no
@@ -40,7 +41,8 @@ function project(distance: number, horizonY: number, aspect: number, x: number, 
   const t = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
   const depth = lateral + CAMERA_ACROSS_AISLE;
   return {
-    x: 0.5 + (x - distance) / depth / (2 * t * aspect),
+    // The line runs towards frame left (TRAVEL_SCREEN_X).
+    x: 0.5 + (TRAVEL_SCREEN_X * (x - distance)) / depth / (2 * t * aspect),
     y: horizonY - (height - CAMERA_HEIGHT) / depth / (2 * t),
     depth,
   };
@@ -54,13 +56,18 @@ function inOpenWindow(p: { x: number; y: number }): boolean {
 
 const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
 /**
- * Dark blue-grey kawara (in the light of golden hour): dark and clearly bluer than red, which
- * the purple far ridges, grass, foliage, plaster and sky are not (roofs read about [74,79,126]
- * lit and [56,62,83] in shade; a ridge behind them about [134,114,144]).
+ * Dark blue-grey kawara (in the light of golden hour): dark, clearly bluer than red and hardly
+ * greener, which the purple far ridges, grass, foliage, plaster and sky are not (roofs read about
+ * [74,79,126] lit and [56,62,83] in shade; a ridge behind them about [134,114,144]; a garden
+ * tree's crown in shade behind a roof about [64,85,98], bluer than red but green over it).
  */
-const roofLike = (p: Pixel): boolean => luma(p) < 105 && p[2] - p[0] >= 25;
-/** How many of `points` read as roof: most of them (a nearer house may hide part of one), and at least `least`. */
-const roofsNeeded = (points: readonly unknown[], least: number): number => Math.max(least, Math.ceil(points.length * 0.6));
+const roofLike = (p: Pixel): boolean => luma(p) < 105 && p[2] - p[0] >= 25 && p[1] - p[0] < 12;
+/**
+ * How many of `points` read as roof: half of them (a nearer house may hide one: in the line's
+ * mirror image, #92, two of seed 7's six village roofs in the open window stand behind nearer
+ * houses), and at least `least`.
+ */
+const roofsNeeded = (points: readonly unknown[], least: number): number => Math.max(least, Math.ceil(points.length * 0.5));
 
 /** The pixels at frame points, from a frame drawn now. */
 const pixelsAt = (page: Page, points: readonly { x: number; y: number }[]): Promise<Pixel[]> =>
@@ -178,37 +185,44 @@ test('where paddies turn into a village, fields and houses mix field by field, w
     }
     return out;
   }, Math.round(station!.end));
-  const distance = candidates.find((d) =>
-    chunksAround(seed, d).some((c) =>
+  // Two of its houses' roofs show there: they stand along the hamlets' lanes (#98), so at some
+  // such places the open window looks between them.
+  const rest = await page.evaluate(() => ({ aspect: window.__windowSeat!.cameraAspect, horizonY: window.__windowSeat!.horizonY }));
+  const distance = candidates.find((d) => {
+    const chunks = chunksAround(seed, d);
+    const overPaddy = chunks.some((c) =>
       c.middle.groundStrips.some((s) => s.row === 0 && s.cover === 'paddy' && c.start + s.x0 < d - 10 && c.start + s.x1 > d + 10),
-    ),
-  );
+    );
+    return overPaddy && roofPoints(chunks, d, rest, 140).length >= 2;
+  });
   expect(distance, `candidates ${candidates}`).toBeDefined();
 
   const frame = await look(page, distance!, seed);
   const chunks = chunksAround(seed, distance!);
-  // Along each ground row in view, village fields alternate with paddies and dry fields: the
-  // covers mix field by field rather than switching once at a seam.
+  // Along each row of blocks in view, the hamlets' parcels (its lots, and its land without any)
+  // alternate with paddies and dry fields: the land use mixes block by block rather than
+  // switching once at a seam.
   const t = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * frame.aspect;
   let switches = 0;
   let villageFields = 0;
   let farmFields = 0;
   for (let row = 0; row < 3; row++) {
-    const strips = chunks
-      .flatMap((c) => c.middle.groundStrips.filter((s) => s.row === row).map((s) => ({ ...s, x0: c.start + s.x0, x1: c.start + s.x1 })))
-      .filter((s) => {
-        const reach = (s.lateral1 + CAMERA_ACROSS_AISLE) * t;
-        return s.x1 > distance! - reach && s.x0 < distance! + reach;
-      });
-    const village = strips.map((s) => s.cover === 'village');
+    const parcels = landUseIn(seed, distance! - MIDDLE_BAND_MAX * 2, distance! + MIDDLE_BAND_MAX * 2)
+      .parcels.filter((p) => parcelRow(p) === row)
+      .filter((p) => {
+        const reach = (p.lateral1 + CAMERA_ACROSS_AISLE) * t;
+        return p.x1 > distance! - reach && p.x0 < distance! + reach;
+      })
+      .sort((a, b) => a.x0 - b.x0);
+    const village = parcels.map((p) => p.kind === 'hamlet');
     villageFields += village.filter(Boolean).length;
-    farmFields += strips.filter((s) => s.cover === 'paddy' || s.cover === 'field').length;
+    farmFields += parcels.filter((p) => p.kind === 'paddy' || p.kind === 'field').length;
     for (let i = 1; i < village.length; i++) if (village[i] !== village[i - 1]) switches++;
   }
   expect(villageFields).toBeGreaterThan(0);
   expect(farmFields).toBeGreaterThan(0);
   expect(switches).toBeGreaterThanOrEqual(3);
-  // And the houses on its village fields are drawn.
+  // And the houses on its hamlet parcels are drawn.
   const points = roofPoints(chunks, distance!, frame, 140);
   expect(points.length, 'houses in view').toBeGreaterThanOrEqual(2);
   const pixels = await pixelsAt(page, points);

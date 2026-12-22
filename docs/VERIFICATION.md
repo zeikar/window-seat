@@ -36,7 +36,7 @@ The guard reads the table below, so keep to this format:
 | Item | Status | Evidence |
 |---|---|---|
 | The ride starts on page load with no interaction. | covered | `test: e2e/carriage.spec.ts › the ride starts on load with no interaction, and distance increases`<br>`test: e2e/world.spec.ts › the ride moves the world on its own when not frozen` |
-| Near, middle and far layers move at different speeds, and nothing pops in or out at chunk edges. | covered | `test: src/render/World.test.ts › World › moves near > middle > far > clouds across the screen as the train runs`<br>`test: e2e/world.spec.ts › the scenery moves through the window while the interior holds still`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › joins ridge silhouettes exactly`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › tiles every ground row across chunks without gaps`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › joins the embankment profile and fence rails across boundaries`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › ends each chunk's last wire span at the next chunk's first pole`<br>`test: src/render/World.test.ts › World › builds far ridges straight from the chunk descriptions, joined across far chunks`<br>`test: src/render/World.test.ts › World › sits one eye height below the camera, the track across the aisle, and streams as wide as each band is deep`<br>`test: src/render/ChunkStreamer.test.ts › chunk streaming › builds the far band ahead over the whole far view, so ridges never pop in`<br>`manual: open https://zeikar.dev/window-seat/ and watch the window for a few minutes: the poles and fence pass fastest, the paddies slower, the ridges slowest, and nothing appears or vanishes inside the window` |
+| Near, middle and far layers move at different speeds, and nothing pops in or out at chunk edges. | covered | `test: src/render/World.test.ts › World › moves near > middle > far > clouds across the screen as the train runs`<br>`test: e2e/world.spec.ts › the scenery moves through the window while the interior holds still`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › joins ridge silhouettes exactly`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › tiles the middle band across chunks without gaps, round the lanes, farm tracks, ditches and river valleys`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › joins the embankment profile and fence rails across boundaries`<br>`test: src/world/generate.test.ts › continuity across chunk boundaries › ends each chunk's last wire span at the next chunk's first pole`<br>`test: src/render/World.test.ts › World › builds far ridges straight from the chunk descriptions, joined across far chunks`<br>`test: src/render/World.test.ts › World › sits one eye height below the camera, the track across the aisle, and streams as wide as each band is deep`<br>`test: src/render/ChunkStreamer.test.ts › chunk streaming › builds the far band ahead over the whole far view, so ridges never pop in`<br>`manual: open https://zeikar.dev/window-seat/ and watch the window for a few minutes: the poles and fence pass fastest, the paddies slower, the ridges slowest, and nothing appears or vanishes inside the window` |
 | The same seed in the URL produces the same line. | covered | `test: src/world/generate.test.ts › generateChunk › gives deep-equal descriptions for the same (seed, index) regardless of generation order`<br>`test: src/world/generate.test.ts › generateChunk › gives a different line for a different seed`<br>`test: src/render/World.test.ts › World › builds the same meshes for the same seed and distance, and different ones for another seed`<br>`test: src/seed.test.ts › seed in the URL › uses ?seed= when present, and leaves the URL alone`<br>`test: src/seed.test.ts › seed in the URL › picks a seed without one and writes it into the URL, keeping the other parameters`<br>`test: e2e/world.spec.ts › loading without a seed writes ?seed= into the URL, and reloading it renders the same line`<br>`test: e2e/world.spec.ts › the same seed and freeze distance render the same frame; another seed differs` |
 | Refresh-rate independence: feeding the ride update `dt = 1/60` 60 times and `dt = 1/120` 120 times gives the same distance within tolerance. | covered | `test: src/sim/Ride.test.ts › Ride › gives the same distance at 60 Hz and 120 Hz while cruising`<br>`test: src/sim/Ride.test.ts › Ride › gives the same distance and speed at 60 Hz and 120 Hz while easing` |
 | Coming back to a tab hidden for a long time doesn't jump the world. | covered | `test: e2e/engine.spec.ts › a tab hidden for a long time comes back without the world jumping`<br>`test: src/render/frameClock.test.ts › FrameClock › skips while stopped and resumes after a long hide without a jump`<br>`test: src/render/frameClock.test.ts › FrameClock › caps dt at 0.1 s`<br>`manual: open the site, switch to another tab for a few minutes, switch back, and check the view carries on from where it was without a jump` |
@@ -49,6 +49,7 @@ The guard reads the table below, so keep to this format:
 | The aspect ratio is correct after resizing. | covered | `test: e2e/engine.spec.ts › resizing keeps the canvas on the viewport and the camera aspect at width / height`<br>`test: e2e/engine.spec.ts › on a 3x display › the pixel ratio is capped at 2` |
 | After 30 minutes, heap, frame time and renderer resource counts have not drifted. | pending: Phase 3 | `test: e2e/world.spec.ts › fast-forwarding several kilometres past every kind of feature leaves renderer resources at a steady level`<br>`test: e2e/stations.spec.ts › riding past several stations leaves renderer resources at a steady level`<br>`test: e2e/tunnel.spec.ts › riding through tunnels leaves renderer resources steady`<br>`test: e2e/waterside.spec.ts › fast-forwarding past river valleys and the coast leaves renderer resources at a steady level`<br>`test: src/render/World.test.ts › World › recycles its slots: chunk churn over many kilometres adds no geometry, material or mesh`<br>`test: src/render/bake.test.ts › baked textures › are baked once at startup and reused by every material, never re-baked per frame` |
 | Asset paths, including the font subset, resolve at `https://zeikar.dev/window-seat/`. | covered | `test: scripts/check-base-paths.test.ts › the production build › passes the base-path check`<br>`test: scripts/check-base-paths.test.ts › checkBasePaths › fails on a URL under the base that points at a missing file`<br>`test: src/build.test.ts › build › references every asset in index.html under the /window-seat/ base`<br>`test: e2e/smoke.spec.ts › loads under /window-seat/ with a WebGL2 canvas`<br>`test: scripts/check-base-paths.test.ts › the production build › emits the station-name font subset and resolves its URL under /window-seat/`<br>`test: e2e/fonts.spec.ts › loads the station-name font subset under /window-seat/`<br>`manual: after a deploy, open https://zeikar.dev/window-seat/ with the browser's network panel open and check that every request succeeds` |
+| No house, tree or vending machine stands on open field cover, and every house fronts a lane or road. | covered | `test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 1 of 4)`<br>`test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 2 of 4)`<br>`test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 3 of 4)`<br>`test: src/world/props.test.ts › placement by rule › stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 4 of 4)`<br>`test: src/world/hamlets.test.ts › a hamlet's houses › each front a lane or a farm track within the setback, the front parallel to its edge and facing it, on the lot’s own road (200 seeds)`<br>`test: src/world/hamlets.test.ts › a hamlet's lots › each lie along the road they front, a lane or a farm track, for their whole front (200 seeds)` |
 | Each quality preset stays within its frame budget at the reference views. | pending: #44 | |
 | The quality preset is picked automatically and can be overridden. | pending: #44 | |
 
@@ -65,9 +66,9 @@ The guard reads the table below, so keep to this format:
     on the frame rate: one brakes into a station and departs again, and one rides the first five
     minutes from load, past a crossing, a tunnel and a village to the first stop.
   - **Nothing in the track's way.** Every object the generator makes (poles, wires, the fence,
-    ground strips, ridges, stations, crossings, houses, vending machines, trees, bridges and their
-    valleys, the beach, sea and sea wall, and tunnel linings, lamps, portals and hills) has a
-    footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
+    ground strips, ridges, stations, crossings, houses, vending machines, trees, block walls and
+    hedges, shrines, farm sheds and marker stones, bridges and their valleys, the beach,
+    sea and sea wall, and tunnel linings, lamps, portals and hills) has a footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
     gauge (the swept car body plus the track bed) over many seeds; a test fails if a description
     array has no footprint. The carriage itself stays inside the car body.
   - **The font subset.** The production build emits the station-name font subset, the
@@ -81,29 +82,34 @@ The guard reads the table below, so keep to this format:
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
     stop, coast, tunnel portal and the interior close-up) at Low, 640×360, with their baselines
     in `e2e/__screenshots__/`, within `maxDiffPixelRatio` 0.01 and `threshold` 0.15.
-  - **Presets.** [e2e/presets.spec.ts](../e2e/presets.spec.ts) loads every reference view at
-    `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the HDR path
-    with the preset's MSAA samples, and exactly the render targets the preset draws into now.
-    GTAO (#57) is compared at Medium against `?ao=0`: creases darken towards the AO tint, the
-    sky and far band keep their bytes, open ground is never lightened, the window frame's AO
-    does not spill onto the view 1–3 px beside it, and the frame adds only GTAO's own passes.
+  - **Presets.** [e2e/visualPresets.spec.ts](../e2e/visualPresets.spec.ts) loads every reference
+    view at `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the
+    HDR path with the preset's MSAA samples, and exactly the render targets the preset draws into
+    now.
+    In [e2e/withoutEffects.spec.ts](../e2e/withoutEffects.spec.ts), GTAO (#57) is compared at
+    Medium against `?ao=0`: creases darken towards the AO tint, the sky and far band keep their
+    bytes, open ground is never lightened, the window frame's AO does not spill onto the view 1–3
+    px beside it, and the frame adds only GTAO's own passes.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
-    within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline. A change
-    that needs more raises its preset's factor in its own pull request, with the measured counts
-    and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.85×), pinned by
+    within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
+    and the trees' triangles are held to allowances of their own. A change that needs more raises
+    its preset's factor in its own pull request, with the measured counts and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.94×), pinned by
     src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
     preset at every view. Raises foreseen now (the `BUDGET_FACTORS` comment has the numbers):
     - calls: the planar reflection (the water child) is a second scene render. GTAO (#57)
       redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
-      two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts);
-    - textures: Low's room (3 more at the paddies), which #51's normal and ORM maps leave alone:
-      Low draws none, and Medium and up hold every surface's pair in two array textures (+2);
-    - triangles: Medium's against grass out to 50 m;
-    - render targets: bloom usually takes more than one target (a mip chain); GTAO's two (the
-      AO and its denoise) are already counted.
+      two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts), and bloom and the sun shafts
+      (#58) only theirs (`bloomAdds`, `SHAFTS_ADDS`);
+    - textures: Low's room (2 more at the interior, 4 at the paddies), which #51's normal and ORM
+      maps leave alone: Low draws none, and Medium and up hold every surface's pair in two array
+      textures (+2);
+    - triangles: any detail at the station, where the factors have about 2% to spare at most;
+    - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
+      and the shafts' two (the mask and the blur) are already counted; the shafts draw into
+      theirs only where the sun is within their reach (not at the interior close-up).
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with
@@ -112,6 +118,13 @@ The guard reads the table below, so keep to this format:
     runner's reference (`CI_TREND_REFERENCE` in e2e/budgets.ts, which the within/over verdict
     holds to 125%) and to the pre-epic p90 (PLAN §6's Low budget, measured on another machine).
     It never gates: shared runners are too noisy.
+  - **Startup bake times.** The same `timing` job loads the page several times and writes the
+    median, fastest and slowest of Low's startup painting, of the normal and ORM maps baked at the
+    first switch to Medium, and of the two together to the job summary, each against its budget
+    (`STARTUP_BAKE_BUDGET_MS` and `MAP_BAKE_BUDGET_MS` in e2e/budgets.ts, PLAN §6's 500 ms
+    startup bake), with a within/over verdict on the median (e2e/bake-times.trend.ts). It never
+    gates either. In CI, e2e/look.spec.ts reports one load's times and holds the maps only to 3×
+    their budget (`BAKE_WALL_CLOCK_SLACK`): a loaded runner stretches that one sample to 2× (#89).
 - **Screenshot baselines.** SwiftShader's output can differ between CPUs, so the baselines are
   made on CI's runner image only, never on a workstation (a local run writes a missing baseline
   for itself; don't commit it). CI's e2e run never writes one: a missing or changed baseline
@@ -130,10 +143,13 @@ The guard reads the table below, so keep to this format:
   3. Download it (`gh run download <run id> -n screenshot-baselines -D e2e/__screenshots__`),
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
-- **CI.** The e2e tests run in four shards (`--shard=i/4`), each within 12 minutes, one test at
-  a time per shard, and no test takes over 60 s; the `report` job merges the shards' blob
-  reports into one HTML report (the `playwright-report` artifact). The required check is still
-  the `test` job, which passes only when the checks and every shard passed.
+- **CI.** The e2e tests run in four shards (`--shard=i/4`), one test at a time per shard, each in
+  about 11 minutes or less on a typical runner (its job may take 15). The shards split the tests in
+  file order, so a slow file's name places it (playwright.config.ts). A test should take under
+  60 s, its time limit; only Ultra's preset views and the 3× display's test may take 120 s. The
+  `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
+  artifact). The required check is still the `test` job, which passes only when the checks and
+  every shard passed.
 - **Phase 3.** The time setting (in the controls row) and the 30-minute soak remain. The tests
   cited on the soak row show part of it already: fast-forwarding many kilometres past every kind
   of feature (stations, crossings, tunnels, bridges, villages, forests, river valleys and the

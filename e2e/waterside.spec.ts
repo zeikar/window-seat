@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { LineFeature } from '../src/world/line';
+import { biomeWeights } from '../src/world/biomes';
+import { nextFeature } from '../src/world/line';
 import { riverValley } from '../src/world/river';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT } from './views';
 
-// River valleys with bridges, and the coast, seen from the seat: found through the debug
-// handle for the test seed (no hard-coded distances), frozen there, and ridden past.
+// River valleys with bridges, and the coast, seen from the seat: found from the line's own
+// functions for the test seed (no hard-coded distances; the page's debug handle answers with the
+// same ones), frozen there, and ridden past.
 
 type Pixel = [number, number, number, number];
 
@@ -26,34 +28,27 @@ const pixels = (page: Page, points: readonly (readonly [number, number])[]): Pro
   page.evaluate((p) => window.__windowSeat!.readPixels(p), points as [number, number][]);
 
 /** Where seed 7's first river passes under the line: the middle of its water. */
-async function riverCrossing(page: Page): Promise<number> {
-  await page.goto('./?seed=7&freeze=0');
-  await ready(page);
-  const bridge = (await page.evaluate(() => window.__windowSeat!.nextFeature('bridge', 0))) as LineFeature | null;
+function riverCrossing(): number {
+  const bridge = nextFeature(7, 'bridge', 0);
   expect(bridge?.kind).toBe('bridge');
   const valley = riverValley(7, bridge!);
   return (valley.channelX0 + valley.channelX1) / 2;
 }
 
 /** The middle of seed 7's first stretch where the coast alone is present (weight 1). */
-async function coastCore(page: Page): Promise<number> {
-  await page.goto('./?seed=7&freeze=0');
-  await ready(page);
-  return page.evaluate(() => {
-    const h = window.__windowSeat!;
-    let from = -1;
-    for (let d = 0; d < 100_000; d += 10) {
-      const full = h.biomeAt(d).coast === 1;
-      if (full && from < 0) from = d;
-      if (!full && from >= 0) return (from + d) / 2;
-    }
-    return Number.NaN;
-  });
+function coastCore(): number {
+  let from = -1;
+  for (let d = 0; d < 100_000; d += 10) {
+    const full = biomeWeights(7, d).coast === 1;
+    if (full && from < 0) from = d;
+    if (!full && from >= 0) return (from + d) / 2;
+  }
+  return Number.NaN;
 }
 
 test('frozen on a bridge, the lower part of the window shows the river below', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  const at = await riverCrossing(page);
+  const at = riverCrossing();
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(at);
@@ -81,7 +76,7 @@ test('frozen on a bridge, the lower part of the window shows the river below', a
 
 test('frozen on the coast, the sea meets the sky at the horizon', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  const at = await coastCore(page);
+  const at = coastCore();
   expect(at).toBeGreaterThan(0);
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
@@ -110,10 +105,10 @@ test('frozen on the coast, the sea meets the sky at the horizon', async ({ page 
 test('fast-forwarding past river valleys and the coast leaves renderer resources at a steady level', async ({ page }) => {
   const errors = collectErrors(page);
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
-  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.setViewportSize(COUNTS_VIEWPORT);
   // From just before seed 7's first river valley: on through it, a coast and two more rivers,
   // then another coast.
-  const at = (await riverCrossing(page)) - 2500;
+  const at = riverCrossing() - 2500;
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);

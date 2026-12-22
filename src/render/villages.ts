@@ -13,6 +13,7 @@ import {
   FIELD_TILE_M,
   HOUSE_OUTLINE_WIDTH_M,
   HOUSE_SHAPES,
+  TRAVEL_SCREEN_X,
   VILLAGE_VENDING_DEPTH_M,
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_VENDING_WIDTH_M,
@@ -50,10 +51,10 @@ import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './s
  * most a chunk can hold, and a ground mesh of fixed size, all refilled in place per chunk.
  */
 
-type V3 = readonly [number, number, number];
+export type V3 = readonly [number, number, number];
 
 /** Collects flat faces into one indexed geometry. */
-class ShapeBuilder {
+export class ShapeBuilder {
   private readonly positions: number[] = [];
   private readonly normals: number[] = [];
   private readonly uvs: number[] = [];
@@ -114,8 +115,6 @@ const unit = (a: V3): V3 => {
 };
 const lower = (p: V3, d: number): V3 => [p[0], p[1] - d, p[2]];
 
-/** Height of a house's gravel yard above the ground (m): enough to stay in front of it far away. */
-const YARD_HEIGHT = 0.06;
 /** Thickness of a roof slab at its edges (m). */
 const ROOF_THICKNESS = 0.14;
 
@@ -124,7 +123,7 @@ const ROOF_THICKNESS = 0.14;
  * the eaves' underside below it, and a fascia along each of its `outer` edges (by first corner).
  * Tile courses run parallel to the eave, counted up the slope from it.
  */
-function roofSlab(b: ShapeBuilder, points: readonly V3[], outer: readonly number[]): void {
+export function roofSlab(b: ShapeBuilder, points: readonly V3[], outer: readonly number[]): void {
   const o = points[0] as V3;
   const e = unit(sub(points[1] as V3, o));
   const centroid: V3 = [0, 1, 2].map((k) => points.reduce((s, p) => s + (p[k] ?? 0), 0) / points.length) as unknown as V3;
@@ -146,8 +145,8 @@ function roofSlab(b: ShapeBuilder, points: readonly V3[], outer: readonly number
   }
 }
 
-/** A beam of square-ish section from `a` to `b` (a ridge or hip cap), width `w` and height `h`. */
-function beam(builder: ShapeBuilder, a: V3, b: V3, w: number, h: number): void {
+/** A beam of square-ish section from `a` to `b` (a ridge or hip cap, by default), width `w` and height `h`, in a flat swatch. */
+export function beam(builder: ShapeBuilder, a: V3, b: V3, w: number, h: number, band: KawaraBand = 'ridge'): void {
   const d = unit(sub(b, a));
   // Across the beam, horizontal; and up, perpendicular to both.
   const side = unit([d[2], 0, -d[0]]);
@@ -160,19 +159,33 @@ function beam(builder: ShapeBuilder, a: V3, b: V3, w: number, h: number): void {
   ];
   const lo = -0.3;
   const hi = 0.7;
-  builder.swatch([at(a, -1, hi), at(b, -1, hi), at(b, 1, hi), at(a, 1, hi)], 'ridge', upward);
-  builder.swatch([at(a, 1, lo), at(b, 1, lo), at(b, 1, hi), at(a, 1, hi)], 'ridge', side);
-  builder.swatch([at(a, -1, lo), at(b, -1, lo), at(b, -1, hi), at(a, -1, hi)], 'ridge', [-side[0], -side[1], -side[2]]);
+  builder.swatch([at(a, -1, hi), at(b, -1, hi), at(b, 1, hi), at(a, 1, hi)], band, upward);
+  builder.swatch([at(a, 1, lo), at(b, 1, lo), at(b, 1, hi), at(a, 1, hi)], band, side);
+  builder.swatch([at(a, -1, lo), at(b, -1, lo), at(b, -1, hi), at(a, -1, hi)], band, [-side[0], -side[1], -side[2]]);
   // The end caps.
-  builder.swatch([at(a, -1, lo), at(a, 1, lo), at(a, 1, hi), at(a, -1, hi)], 'ridge', [-d[0], -d[1], -d[2]]);
-  builder.swatch([at(b, -1, lo), at(b, 1, lo), at(b, 1, hi), at(b, -1, hi)], 'ridge', d);
+  builder.swatch([at(a, -1, lo), at(a, 1, lo), at(a, 1, hi), at(a, -1, hi)], band, [-d[0], -d[1], -d[2]]);
+  builder.swatch([at(b, -1, lo), at(b, 1, lo), at(b, 1, hi), at(b, -1, hi)], band, d);
 }
+
+/** A bar along x from `x0` to `x1`, `depth` thick, its bottom and top at either end given: six faces of a flat swatch. */
+export function bar(b: ShapeBuilder, x0: number, x1: number, y0: readonly [number, number], y1: readonly [number, number], depth: number, band: KawaraBand, z = 0): void {
+  const c = (x: number, y: number, s: number): V3 => [x, y, z + (s * depth) / 2];
+  for (const s of [-1, 1]) b.swatch([c(x0, y0[0], s), c(x1, y1[0], s), c(x1, y1[1], s), c(x0, y0[1], s)], band, [0, 0, s]);
+  b.swatch([c(x0, y0[1], -1), c(x1, y1[1], -1), c(x1, y1[1], 1), c(x0, y0[1], 1)], band, [0, 1, 0]);
+  b.swatch([c(x0, y0[0], -1), c(x1, y1[0], -1), c(x1, y1[0], 1), c(x0, y0[0], 1)], band, [0, -1, 0]);
+  b.swatch([c(x0, y0[0], -1), c(x0, y0[1], -1), c(x0, y0[1], 1), c(x0, y0[0], 1)], band, [-1, 0, 0]);
+  b.swatch([c(x1, y1[0], -1), c(x1, y1[1], -1), c(x1, y1[1], 1), c(x1, y1[0], 1)], band, [1, 0, 0]);
+}
+
+/** A plain upright box: a bar with level edges. */
+export const block = (b: ShapeBuilder, x: number, z: number, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void =>
+  bar(b, x - width / 2, x + width / 2, [y0, y1], [y0, y1], depth, band, z);
 
 /**
  * The four walls of a box `width` × `depth` from height `y0` to `y1`, mapped onto a wall band
  * (a storey, windows centred on each face) or a swatch.
  */
-function walls(b: ShapeBuilder, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void {
+export function walls(b: ShapeBuilder, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void {
   const hx = width / 2;
   const hz = depth / 2;
   const [v0, v1] = kawaraBandV(band);
@@ -210,7 +223,7 @@ function walls(b: ShapeBuilder, width: number, depth: number, y0: number, y1: nu
 }
 
 /** The plastered gable triangles at both ends (±x) of a gabled roof. */
-function gables(b: ShapeBuilder, width: number, depth: number, wallHeight: number, ridge: number): void {
+export function gables(b: ShapeBuilder, width: number, depth: number, wallHeight: number, ridge: number, band: KawaraBand = 'plaster'): void {
   for (const sx of [-1, 1]) {
     const x = (sx * width) / 2;
     b.swatch(
@@ -219,7 +232,7 @@ function gables(b: ShapeBuilder, width: number, depth: number, wallHeight: numbe
         [x, wallHeight, -depth / 2],
         [x, ridge, 0],
       ],
-      'plaster',
+      band,
       [sx, 0, 0],
     );
   }
@@ -254,19 +267,6 @@ export function houseGeometry(type: HouseType): BufferGeometry {
   const hz = s.depth / 2 + s.overhang;
   const eave = s.wallHeight - s.overhang * s.pitch;
   const ridge = s.wallHeight + (s.depth / 2) * s.pitch;
-  // The gravel yard round the walls, just above the ground.
-  const yx = s.width / 2 + s.yard;
-  const yz = s.depth / 2 + s.yard;
-  b.swatch(
-    [
-      [-yx, YARD_HEIGHT, yz],
-      [yx, YARD_HEIGHT, yz],
-      [yx, YARD_HEIGHT, -yz],
-      [-yx, YARD_HEIGHT, -yz],
-    ],
-    'gravel',
-    [0, 1, 0],
-  );
   if (type === 'storehouse') {
     // A kura: a dark footing and lower wall, white plaster above.
     const skirt = 1.3;
@@ -339,7 +339,9 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
   const hx = VILLAGE_VENDING_WIDTH_M / 2;
   const hz = VILLAGE_VENDING_DEPTH_M / 2;
   const h = VILLAGE_VENDING_HEIGHT_M;
-  // The front, the whole painted band.
+  // The front, the whole painted band: `u` runs along −x when the world is a mirror image
+  // (TRAVEL_SCREEN_X), so the front reads the right way round.
+  const [u0, u1] = TRAVEL_SCREEN_X < 0 ? [1, 0] : [0, 1];
   b.face(
     [
       [-hx, 0, hz],
@@ -348,10 +350,10 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
       [-hx, h, hz],
     ],
     [
-      [0, v0],
-      [1, v0],
-      [1, v1],
-      [0, v1],
+      [u0, v0],
+      [u1, v0],
+      [u1, v1],
+      [u0, v1],
     ],
     [0, 0, 1],
   );
@@ -398,15 +400,14 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
 }
 
 /**
- * A ground mesh for the strips of one cover: a fixed-size pool of flat quads (normal up,
+ * A ground mesh for the strips of some covers: a fixed-size pool of flat quads (normal up,
  * uv in FIELD_TILE_M tiles), refilled per chunk. Shared by the village and forest layers.
  */
 export class CoverGround {
   readonly mesh: Mesh;
-  constructor(
-    material: ShaderMaterial,
-    private readonly cover: GroundCover,
-  ) {
+  private readonly covers: readonly GroundCover[];
+  constructor(material: ShaderMaterial, ...covers: GroundCover[]) {
+    this.covers = covers;
     const g = new BufferGeometry();
     for (const [name, size] of [
       ['position', 3],
@@ -421,7 +422,7 @@ export class CoverGround {
     for (let q = 0; q < MAX_GROUND_STRIPS; q++) index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3);
     g.setIndex(index);
     this.mesh = new Mesh(g, material);
-    this.mesh.name = `${cover}-ground`;
+    this.mesh.name = `${covers[0]}-ground`;
   }
 
   build(chunk: ChunkDescription): void {
@@ -433,7 +434,7 @@ export class CoverGround {
     let q = 0;
     for (let i = 0; i < strips.length && q < MAX_GROUND_STRIPS; i++) {
       const s = strips[i];
-      if (!s || s.cover !== this.cover) continue;
+      if (!s || !this.covers.includes(s.cover)) continue;
       for (let c = 0; c < 4; c++) {
         // Corners counter-clockwise seen from above, from (x0, lateral0).
         const x = c === 1 || c === 2 ? s.x1 : s.x0;
@@ -508,13 +509,10 @@ export const villageLayer: LayerKind<ChunkDescription> = {
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
     const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { width: HOUSE_OUTLINE_WIDTH_M });
-    const groundMaterial = createSurfaceMaterial(look, 'grass', { color: VILLAGE.yard, map: textures.grass });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();
         object.name = 'villages';
-        const ground = new CoverGround(groundMaterial, 'village');
-        object.add(ground.mesh);
         const houses = houseGeometries.map((g, t) => {
           const mesh = new InstancedMesh(g, material, MAX_HOUSES_PER_TYPE);
           mesh.name = `houses-${HOUSE_TYPES[t]}`;
@@ -537,7 +535,6 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         return {
           object,
           build(chunk) {
-            ground.build(chunk);
             counts.fill(0);
             for (const h of chunk.middle.houses) {
               const t = HOUSE_TYPES.indexOf(h.type);
@@ -560,7 +557,6 @@ export const villageLayer: LayerKind<ChunkDescription> = {
             vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0, vendingOutlines[k]));
           },
           dispose() {
-            ground.dispose();
             for (const mesh of [...houses, ...vending]) mesh.dispose();
           },
         };
@@ -569,7 +565,6 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         for (const g of [...houseGeometries, ...vendingGeometries]) g.dispose();
         material.dispose();
         outlineMaterial.dispose();
-        groundMaterial.dispose();
       },
     };
   },

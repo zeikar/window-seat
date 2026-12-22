@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TREE_KINDS } from '../src/world/forests';
+import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
 // the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
@@ -84,6 +86,8 @@ test('loading without a seed writes ?seed= into the URL, and reloading it render
 
 test('the same seed and freeze distance render the same frame; another seed differs', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
+  // Three loads, compared as block averages: draw small, so they stay cheap on SwiftShader (#78).
+  await page.setViewportSize(SMALL_VIEWPORT);
   const shoot = async (query: string, name: string): Promise<number[]> => {
     await page.goto(`./${query}`);
     await ready(page);
@@ -126,13 +130,13 @@ test('frozen, the ride, the carriage and the sky hold still and every frame is t
 
 test('the scenery moves through the window while the interior holds still', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  // Seed 7 has a pole standing in the right of the window here.
+  // Seed 7 has a pole standing in the left of the window here.
   await page.goto('./?seed=7&freeze=1000');
   await ready(page);
   // A pole's shaft 2 m up, seen against the fields; the nearest one inside the window.
   const pole = async () => {
     const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(2));
-    const inWindow = poles.find((p) => p.x > 0.45 && p.x < 0.85);
+    const inWindow = poles.find((p) => p.x > 0.15 && p.x < 0.55);
     expect(inWindow, JSON.stringify(poles.slice(0, 4))).toBeDefined();
     return inWindow!;
   };
@@ -146,9 +150,9 @@ test('the scenery moves through the window while the interior holds still', asyn
   await page.evaluate(() => window.__windowSeat!.fastForward(1, 0.5));
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(1001);
   const p1 = await pole();
-  // The world moves against the direction of travel: the pole, about 13 m from the eye, slides
-  // left across the window by about 58 px at 720p.
-  const moved = (p0.x - p1.x) * 1280;
+  // The world moves against the direction of travel (frame left): the pole, about 13 m from the
+  // eye, slides right across the window by about 58 px at 720p.
+  const moved = (p1.x - p0.x) * 1280;
   expect(moved, `pole moved ${moved} px`).toBeGreaterThan(30);
   expect(moved).toBeLessThan(120);
   const [at1, old1, ...interior1] = await samples(page, [[p1.x, p1.y], [p0.x, p0.y], ...INTERIOR]);
@@ -168,6 +172,8 @@ test('the scenery moves through the window while the interior holds still', asyn
 test('the ride moves the world on its own when not frozen', async ({ page }) => {
   await page.goto('./?seed=9');
   await ready(page);
+  // It starts standing at its first station: ride on through the stop first.
+  await departStation(page);
   const start = await page.evaluate(() => window.__windowSeat!.distance);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(start + 5);
 });
@@ -198,7 +204,7 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
 }) => {
   const errors = collectErrors(page);
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
-  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.setViewportSize(COUNTS_VIEWPORT);
   // Seed 4914 passes a station, a crossing, a tunnel and a bridge, and village, forest, river
   // and coast stretches, in each of the three 6 km legs below: while the pools warm, and twice
   // more once they are warm.
@@ -254,8 +260,10 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
   expect(latest).toEqual(warmed);
   expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
+  // Each slot's own geometries, and the shared ones a start may not have drawn yet: the tree
+  // kinds' four (#97), drawn once a wood, an orchard or a grove of each is in view.
   const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
-  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);
+  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots + TREE_KINDS.length);
   expect(errors).toEqual([]);
 });
 

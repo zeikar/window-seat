@@ -360,6 +360,63 @@ describe('station stops', () => {
     expect(Math.abs(ride.distance - nextStop(seed, ride.distance - 1).stop)).toBeLessThan(1e-6);
   });
 
+  it('starts standing at the first station: at its stop point, STOPPED for the whole dwell, then departs', () => {
+    for (const seed of [7, 9, 0x5eed]) {
+      const first = nextStop(seed, 0);
+      const ride = new Ride({ distance: 123, speed: 5, startAt: first, stops: line(seed) });
+      // At the stop point (the window's centre at the platform's middle, inside the platform), at rest.
+      expect(ride.distance).toBe(first.stop);
+      expect(windowInside(ride.distance, first)).toBe(true);
+      expect(ride.speed).toBe(0);
+      expect(ride.state).toBe('STOPPED');
+      expect(ride.dwellRemaining).toBe(STATION_DWELL_S);
+      expect(ride.plannedStop).toBe(first);
+      // It stands still for the dwell, a moment short of it, at any frame rate.
+      run(ride, Math.round((STATION_DWELL_S - 0.5) * 60), 1 / 60);
+      expect(ride.state).toBe('STOPPED');
+      expect(ride.distance).toBe(first.stop);
+      expect(ride.dwellRemaining).toBeCloseTo(0.5, 9);
+      // Then it departs, easing up at the departure's acceleration, and plans the next station.
+      const departed = runUntil(ride, 1 / 60, (r) => r.state === 'DEPARTING', 1);
+      expect(departed).toBeCloseTo(0.5, 9);
+      expect(ride.plannedStop).toBe(nextStop(seed, first.stop));
+      expect(ride.plannedStop!.stop).toBeGreaterThan(first.stop);
+      run(ride, 60, 1 / 60);
+      expect(ride.distance).toBeGreaterThan(first.stop);
+      expect(ride.speed).toBeGreaterThan(0);
+      expect(ride.speed).toBeLessThanOrEqual(STATION_DEPART_ACCEL * 1.6);
+      runUntil(ride, 1 / 60, (r) => r.state === 'RUNNING', 60);
+      expect(ride.state).toBe('RUNNING');
+      expect(ride.speed).toBe(CRUISE_SPEED);
+    }
+  });
+
+  it('starts at the first station the same way at 60 Hz and 120 Hz, and holds the dwell while paused', () => {
+    const seed = 7;
+    const first = nextStop(seed, 0);
+    const a = new Ride({ startAt: first, stops: line(seed) });
+    const b = new Ride({ startAt: first, stops: line(seed) });
+    run(a, 60 * 30, 1 / 60);
+    run(b, 120 * 30, 1 / 120);
+    expect(Math.abs(a.distance - b.distance)).toBeLessThan(1e-6);
+    expect(a.state).toBe(b.state);
+    const c = new Ride({ startAt: first, stops: line(seed) });
+    c.pause();
+    run(c, 60 * 60, 1 / 60);
+    expect(c.state).toBe('STOPPED');
+    expect(c.dwellRemaining).toBe(STATION_DWELL_S);
+    c.resume();
+    c.update(1 / 60);
+    expect(c.dwellRemaining).toBeCloseTo(STATION_DWELL_S - 1 / 60, 9);
+  });
+
+  it('departs a start at the first station towards the reduced-motion speed', () => {
+    const first = nextStop(7, 0);
+    const ride = new Ride({ startAt: first, targetSpeed: REDUCED_MOTION_SPEED, stops: line(7) });
+    runUntil(ride, 1 / 60, (r) => r.state === 'RUNNING', STATION_DWELL_S + 60);
+    expect(ride.speed).toBe(REDUCED_MOTION_SPEED);
+  });
+
   it('fits the braking loss and the dwell in the opening stop reserve', () => {
     // Braking from cruise at a takes v/a and covers v²/2a, which cruising covers in v/2a.
     const brakingLoss = CRUISE_SPEED / (2 * STATION_BRAKE_DECEL);

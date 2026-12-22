@@ -1,6 +1,9 @@
 import {
   BoxGeometry,
   Color,
+  DataTexture,
+  FloatType,
+  RGBAFormat,
   Frustum,
   Group,
   InstancedMesh,
@@ -38,6 +41,7 @@ import { PRESETS, type QualityChoice, type QualityPreset } from './render/qualit
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
 import type { CascadeState, Sun } from './render/light/Sun';
+import { flatSkyLightSh, SH_COEFFICIENTS, type SkyLight, type SkyLightStats } from './render/light/ibl';
 
 type Pixel = [number, number, number, number];
 
@@ -124,13 +128,14 @@ export interface DebugHandle {
    * preset's surface defines, and read back texels as linear bytes: `lit` on its sunlit side
    * and `shadow` on its shadow side (N·L about ±0.6), `specular` where the sun's mirror
    * highlight falls (the normal halfway between the sun and the eye), and a corner of the
-   * background. Then draw flat patches of carriage surfaces at known geometry, each beside what
+   * background; and `shadowFlatSky`, the shadow side again with the sky light flat (1 in every
+   * direction: the shadow tint and ambient alone, as before the sky lit surfaces, #54). Then draw flat patches of carriage surfaces at known geometry, each beside what
    * the CPU mirror (render/surface.ts, shadeSurface) shades there (`patches`).
    */
   probeSurface(): SurfaceProbe;
   /**
    * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
-   * `yawDeg` from straight out of the window (positive towards the direction of travel), and
+   * `yawDeg` from straight out of the window (positive towards frame right, +x: the rear of travel), and
    * read back a 4 × 4 grid of texels across that view as sRGB bytes: the upper sky, which
    * the carriage's ceiling hides from the real view.
    */
@@ -157,14 +162,21 @@ export interface DebugHandle {
    */
   setSunElevation(deg: number): void;
   /**
-   * Turn the sun to an azimuth (degrees clockwise from straight out of the window towards the
-   * direction of travel; the palette's convention), keeping its elevation: as {@link
+   * Turn the sun to an azimuth (degrees clockwise from straight out of the window towards frame
+   * right, +x, the rear of travel; the palette's convention), keeping its elevation: as {@link
    * setSunElevation}, with no pass at all (the sky view is relative to the sun's azimuth). Around
    * 20° puts the default sun's disc in frame.
    */
   setSunAzimuth(deg: number): void;
   /** Fill the sky view on the GPU or (the fallback) the CPU, from now on. */
   setAtmosphereBackend(backend: AtmosphereBackend): void;
+  /**
+   * The sky's image-based light (#54; render/light/ibl.ts): where its SH comes from (`gpu`, with
+   * a PMREM, or `cpu`), the capture cube's size, the cube faces captured, PMREMs filtered, SH
+   * passes drawn and CPU projections since startup, whether a refresh is under way, and the
+   * render targets it keeps. Null without one.
+   */
+  readonly skyLight: SkyLightStats | null;
   /** The line's seed. */
   readonly seed: number;
   /** Chunks built, built now and pooled, per band. */
@@ -179,9 +191,15 @@ export interface DebugHandle {
   readonly renderInfo: RenderInfo;
   /**
    * How frames reach the screen: the path (`hdr` or `direct`), the MSAA samples of the HDR
-   * target (0 on `direct`), the tone-mapping operator and the exposure, and the ambient
-   * occlusion (#57) in force: null without it, else its resolution (fraction of the frame),
-   * three's samples, and its targets' size (px).
+   * target (0 on `direct`), the tone-mapping operator and the exposure, and the post in force.
+   * - `ao` (#57): null without it, else its resolution (fraction of the frame), three's
+   *   samples, and its targets' size (px).
+   * - `bloom` (#58): null without it, else its levels and each level's size (px), largest first.
+   * - `shafts` (#58): null without them, else their resolution, taps and targets' size (px), and
+   *   as the last frame found the sun: its place in UV (off screen too), how far beyond the
+   *   frame's edge (degrees), the weight the final pass adds them at, and whether the pass drew.
+   * - `lens` (#58): the vignette, grain and chromatic aberration in force, and the grain's
+   *   frame number (it changes only with the engine's dt).
    */
   readonly pipeline: {
     path: 'hdr' | 'direct';
@@ -189,6 +207,18 @@ export interface DebugHandle {
     toneMapping: number;
     exposure: number;
     ao: { resolution: number; directions: number; width: number; height: number } | null;
+    bloom: { levels: number; sizes: [number, number][] } | null;
+    shafts: {
+      resolution: number;
+      taps: number;
+      width: number;
+      height: number;
+      sunUv: [number, number];
+      outsideDeg: number;
+      weight: number;
+      drawn: boolean;
+    } | null;
+    lens: { vignette: boolean; grain: boolean; chromaticAberration: boolean; grainFrame: number } | null;
   };
   /**
    * Quality: the rider's choice (a preset or `auto`), the preset in force, and its pixel ratio
@@ -238,6 +268,13 @@ export interface DebugHandle {
    * first (some may be off the canvas or behind the interior).
    */
   nearPoles(height: number): { x: number; y: number }[];
+  /**
+   * The station name board face nearest the middle of the canvas, as drawn: where its
+   * texture's left (u = 0) and right (u = 1) edges fall on its track-facing side (fractions of
+   * the canvas width, so `left < right` when it reads the right way round), and its mesh's
+   * world-matrix determinant (−1 in the world's mirror image). Null when none is built.
+   */
+  boardFace(): { left: number; right: number; determinant: number } | null;
   /**
    * Where a point of the world falls on the canvas now, as fractions from the top left, and
    * whether the carriage interior hides it: `distance` along the line (world m), `height` above
@@ -304,6 +341,17 @@ export interface RenderInfo {
   readonly renderTargets: number;
   /** The draw calls of the sun's shadow pass, among `calls` (every cascade's casters; 0 without shadows). */
   readonly shadowCalls: number;
+  /**
+   * The triangles of the grass and rice (#64; meshes named `grass`), among `triangles`: the
+   * budgets hold them to their own allowance, apart from the rest of the frame's.
+   */
+  readonly grassTriangles: number;
+  /**
+   * The triangles of the trees (#97; meshes named `trees-<kind>`), among `triangles`, every
+   * pass's (the sun's shadow pass redraws them): the budgets hold them to their own allowance,
+   * apart from the rest of the frame's, as the grass's.
+   */
+  readonly treeTriangles: number;
 }
 
 /** {@link DebugHandle.probeSurface}'s texels, as linear bytes. */
@@ -312,6 +360,7 @@ export interface SurfaceProbe {
   readonly shadow: Pixel;
   readonly specular: Pixel;
   readonly background: Pixel;
+  readonly shadowFlatSky: Pixel;
   readonly patches: readonly SurfacePatchProbe[];
 }
 
@@ -352,9 +401,12 @@ export function installDebugHandle(
   autoQuality?: () => AutoQualityStatus & { on: boolean },
   atmosphere?: Atmosphere,
   sun?: Sun,
+  skyLight?: SkyLight,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
+  const grassTriangles = trackTriangles(engine.renderer, (name) => name === 'grass');
+  const treeTriangles = trackTriangles(engine.renderer, (name) => name.startsWith('trees-'));
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -507,6 +559,9 @@ export function installDebugHandle(
       if (!atmosphere) throw new Error('no atmosphere');
       atmosphere.useBackend(backend);
     },
+    get skyLight() {
+      return skyLight?.stats ?? null;
+    },
     seed: world.seed,
     get world() {
       return world.stats;
@@ -527,6 +582,8 @@ export function installDebugHandle(
         programs: programs?.length ?? 0,
         renderTargets: frameTargets.size,
         shadowCalls: shadowCalls(),
+        grassTriangles: grassTriangles(),
+        treeTriangles: treeTriangles(),
       };
     },
     get pipeline() {
@@ -536,6 +593,9 @@ export function installDebugHandle(
         toneMapping: engine.renderer.toneMapping,
         exposure: engine.renderer.toneMappingExposure,
         ao: aoState(engine),
+        bloom: bloomState(engine),
+        shafts: shaftsState(engine),
+        lens: lensState(engine),
       };
     },
     get quality() {
@@ -617,6 +677,36 @@ export function installDebugHandle(
         }
       }
       return out.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5));
+    },
+    boardFace() {
+      const camera = engine.camera;
+      camera.updateMatrixWorld();
+      world.object.updateMatrixWorld(true);
+      const instance = new Matrix4();
+      const p = new Vector3();
+      let best: { left: number; right: number; determinant: number } | null = null;
+      world.object.traverse((o) => {
+        if (!(o instanceof InstancedMesh) || !/^name-boards-\d+$/.test(o.name) || o.count === 0 || !o.parent?.visible) return;
+        const position = o.geometry.getAttribute('position');
+        const normal = o.geometry.getAttribute('normal');
+        const uv = o.geometry.getAttribute('uv');
+        for (let k = 0; k < o.count; k++) {
+          o.getMatrixAt(k, instance);
+          const edge = [0, 0];
+          const n = [0, 0];
+          for (let i = 0; i < position.count; i++) {
+            if (normal.getZ(i) !== 1) continue;
+            p.fromBufferAttribute(position, i).applyMatrix4(instance).applyMatrix4(o.matrixWorld).project(camera);
+            const side = uv.getX(i) < 0.5 ? 0 : 1;
+            edge[side]! += (p.x + 1) / 2;
+            n[side]!++;
+          }
+          const face = { left: edge[0]! / n[0]!, right: edge[1]! / n[1]!, determinant: o.matrixWorld.determinant() };
+          const mid = (face.left + face.right) / 2;
+          if (!best || Math.abs(mid - 0.5) < Math.abs((best.left + best.right) / 2 - 0.5)) best = face;
+        }
+      });
+      return best;
     },
     screenPoint(distance: number, height: number, lateral: number) {
       const camera = engine.camera;
@@ -725,13 +815,27 @@ export function installDebugHandle(
 
 function readPixels(engine: Engine, points: readonly (readonly [number, number])[]): Pixel[] {
   engine.renderFrame();
+  if (points.length === 0) return [];
   const gl = engine.renderer.getContext();
-  const out = new Uint8Array(4);
-  return points.map(([x, y]) => {
-    const px = Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1);
-    const py = Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1);
-    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
+  const at = points.map(([x, y]) => [
+    Math.min(Math.floor(x * gl.drawingBufferWidth), gl.drawingBufferWidth - 1),
+    Math.min(Math.floor((1 - y) * gl.drawingBufferHeight), gl.drawingBufferHeight - 1),
+  ] as const);
+  // One read of the box round them all: a read each is a round trip to the GPU process, and the
+  // tests read thousands of points a frame.
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of at) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const width = x1 - x0 + 1;
+  const data = new Uint8Array(width * (y1 - y0 + 1) * 4);
+  gl.readPixels(x0, y0, width, y1 - y0 + 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  return at.map(([x, y]) => {
+    const i = ((y - y0) * width + x - x0) * 4;
+    return [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0, data[i + 3] ?? 0];
   });
 }
 
@@ -741,6 +845,39 @@ function aoState(engine: Engine): DebugHandle['pipeline']['ao'] {
   if (!pass) return null;
   const { resolution, directions } = pass.aoSettings;
   return { resolution, directions, width: pass.gtao.width, height: pass.gtao.height };
+}
+
+/** The bloom in force, for {@link DebugHandle.pipeline}. */
+function bloomState(engine: Engine): DebugHandle['pipeline']['bloom'] {
+  const pass = engine.post?.bloom;
+  if (!pass) return null;
+  return { levels: pass.bloomSettings.levels, sizes: pass.targets.map((t) => [t.width, t.height]) };
+}
+
+/** The sun shafts in force, for {@link DebugHandle.pipeline}. */
+function shaftsState(engine: Engine): DebugHandle['pipeline']['shafts'] {
+  const pass = engine.post?.shafts;
+  if (!pass) return null;
+  const { resolution, taps } = pass.shaftSettings;
+  const [mask] = pass.targets;
+  const sun = pass.sunState;
+  return {
+    resolution,
+    taps,
+    width: mask?.width ?? 0,
+    height: mask?.height ?? 0,
+    sunUv: [sun.uv.x, sun.uv.y],
+    outsideDeg: sun.outsideDeg,
+    weight: pass.weight,
+    drawn: pass.drawn,
+  };
+}
+
+/** The lens in force (null off the HDR path), for {@link DebugHandle.pipeline}. */
+function lensState(engine: Engine): DebugHandle['pipeline']['lens'] {
+  const final = engine.post?.finalPass;
+  if (!final) return null;
+  return { ...final.lens, grainFrame: final.grainFrame };
 }
 
 /**
@@ -785,6 +922,24 @@ function trackShadowCalls(renderer: WebGLRenderer): () => number {
     reset();
   };
   return () => calls;
+}
+
+/** The triangles drawn by meshes whose names `match` since renderer.info's last reset (each frame). */
+function trackTriangles(renderer: WebGLRenderer, match: (name: string) => boolean): () => number {
+  let triangles = 0;
+  const draw = renderer.renderBufferDirect.bind(renderer);
+  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+    const before = renderer.info.render.triangles;
+    draw(camera, scene, geometry, material, object, group);
+    if (match(object.name)) triangles += renderer.info.render.triangles - before;
+  };
+  const info = renderer.info;
+  const reset = info.reset.bind(info);
+  info.reset = () => {
+    triangles = 0;
+    reset();
+  };
+  return () => triangles;
 }
 
 function probeSurface(engine: Engine, look: Look, textures: BakedTextures): SurfaceProbe {
@@ -833,11 +988,26 @@ function probeSurface(engine: Engine, look: Look, textures: BakedTextures): Surf
     return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0, out[3] ?? 0];
   };
   const sphereTexels = { lit: read(at(1)), shadow: read(at(-1)), specular: read(highlight), background: read([0, 0]) };
+  // The same with the sky light flat: this material's own SH uniforms, 1 in every direction.
+  const flat = flatSkyLightSh();
+  const flatMap = new DataTexture(new Float32Array(SH_COEFFICIENTS * 4), SH_COEFFICIENTS, 1, RGBAFormat, FloatType);
+  for (let k = 0; k < SH_COEFFICIENTS; k++) flatMap.image.data!.set(flat.subarray(k * 3, k * 3 + 3), k * 4);
+  flatMap.needsUpdate = true;
+  const flatMaterial = createSurfaceMaterial(look, 'plastic');
+  flatMaterial.uniforms.uSkySh = { value: Array.from({ length: SH_COEFFICIENTS }, (_, k) => new Vector3().fromArray(flat, k * 3)) };
+  flatMaterial.uniforms.uSkyShMap = { value: flatMap };
+  const litMaterial = sphere.material;
+  sphere.material = flatMaterial;
+  renderer.render(scene, camera);
+  const shadowFlatSky = read(at(-1));
+  sphere.material = litMaterial;
+  flatMaterial.dispose();
+  flatMap.dispose();
   renderer.setRenderTarget(previous);
 
   target.dispose();
   disposeScene(scene);
-  return { ...sphereTexels, patches: probePatches(engine, look) };
+  return { ...sphereTexels, shadowFlatSky, patches: probePatches(engine, look) };
 }
 
 function disposeScene(scene: Scene): void {
@@ -935,7 +1105,7 @@ function probeSky(engine: Engine, sky: Sky, pitchDeg: number, yawDeg: number): P
   const camera = new PerspectiveCamera(30, 1, 0.1, CAMERA_FAR_M);
   engine.camera.getWorldPosition(camera.position);
   // Yaw about the vertical first, then pitch up; yaw 0 looks out of the window (-z), and a
-  // positive yaw turns towards +x, the direction of travel.
+  // positive yaw turns towards +x, frame right (the rear of travel: TRAVEL_SCREEN_X).
   camera.rotation.set((pitchDeg * Math.PI) / 180, (-yawDeg * Math.PI) / 180, 0, 'YXZ');
   camera.updateMatrixWorld();
 

@@ -9,13 +9,17 @@ import { Engine } from './render/Engine';
 import { loadStationFont } from './render/fonts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
+import { bloomParam } from './render/post/bloom';
 import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
+import { shaftsParam } from './render/post/shafts';
 import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, PRESETS, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
+import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
 import { createLook, setSurfaceQuality, surfaceMapTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
+import { setGrassQuality } from './render/vegetation/grass';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
@@ -59,22 +63,31 @@ let motion = motionPrefs(prefersReducedMotion(window));
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
-// The surface material's preset defines, before any surface material is made; and the sky with
-// the preset's cloud layers (Low draws the cumulus alone, and never paints the others).
+// The surface material's preset defines, before any surface material is made, and the grass's;
+// and the sky with the preset's cloud layers (Low draws the cumulus alone, and never paints the
+// others).
 setSurfaceQuality(look, initialPreset);
+setGrassQuality(look, initialPreset);
 const sky = new Sky(look, textures, { layers: PRESETS[initialPreset].clouds.layers });
+// The sky's image-based light (#54): its SH sky light and, on Medium and up, its PMREM of the
+// sky above, with the preset's cloud layers. Attached once the renderer exists (below), and
+// refreshed only when the sun or the palette moves.
+const skyLight = new SkyLight(look, sky, atmosphere);
 
 // The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
 const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
-// along it. The ride stops at the line's stations, found from the seed.
+// along it. The ride stops at the line's stations, found from the seed. It starts standing at
+// the line's first station (PLAN §4), its name board in view, and departs after the dwell; a
+// frozen view keeps its distance.
 const engine = new Engine({
   container,
   measure: gpuOverlay,
   ride: new Ride({
     distance: frozen ?? 0,
+    ...(frozen === null ? { startAt: nextStop(seed, 0) } : {}),
     targetSpeed: motion.initialSpeed,
     stops: (after) => nextStop(seed, after),
   }),
@@ -93,12 +106,19 @@ const engine = new Engine({
   // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
   // builds) turns it off, to compare and measure.
   ao: (testable ? aoParam(window.location.search) : null) ?? undefined,
+  // Bloom on Medium and up, sun shafts on High and up (#58), at the palette's strengths; the
+  // shafts march towards the sun the physical sky moves. `?bloom=0` and `?shafts=0` (e2e and dev
+  // builds) turn either off, to compare and measure.
+  bloom: (testable ? bloomParam(window.location.search) : null) ?? undefined,
+  sunDirection: testable && shaftsParam(window.location.search) === false ? undefined : look.uniforms.uSunDir.value,
   exposure: ACTIVE_PALETTE.exposure,
   dither: textures.dither,
   sun,
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera);
+    // A refresh of the sky light under way captures one face a frame, then filters.
+    skyLight.update();
     world.update(engine.ride.distance, dt);
     tunnels.update(engine.ride.distance);
   },
@@ -114,6 +134,10 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 sun.fit(engine.camera);
 sun.addTrainBody(createTrainShadowBody());
 sky.setOutputDither(engine.renderPath === 'direct');
+// The sky light, on the path in force (its capture draws the sky), and the surfaces' defines for
+// it: the PMREM where the preset has one and the GPU draws half-float targets.
+skyLight.attach(engine.renderer, initialPreset);
+setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
@@ -155,10 +179,15 @@ const quality = new Quality({
   storage,
   apply: (preset) => {
     // The surfaces' defines and the cloud layers first, so Engine.setQuality compiles their new
-    // programs (and a newly shown layer's textures are uploaded now, not at the next frame).
-    setSurfaceQuality(look, preset);
+    // programs (and a newly shown layer's textures are uploaded now, not at the next frame); the
+    // sky light after it, on the new path and with the preset's layers (its targets made or
+    // freed, and its capture started), then the frame again where the loop is stopped.
+    setSurfaceQuality(look, preset, skyLight.envMap(preset));
+    setGrassQuality(look, preset);
     sky.setLayers(PRESETS[preset].clouds.layers, engine.renderer);
     engine.setQuality(preset);
+    skyLight.setQuality(preset);
+    engine.redraw();
   },
   measure: (sink) => engine.measureFrames(sink),
 });
@@ -173,7 +202,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight);
 }
 
 function formatStats(stats: FrameTimeStats): string {

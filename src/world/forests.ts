@@ -1,44 +1,54 @@
 import {
   CEDAR_STAND_SHARE,
-  FIELD_JITTER,
-  FIELD_LENGTH,
   FOREST_BUSH_SHARE,
   FOREST_MIX,
   FOREST_TREE_PITCH_M,
   FOREST_TREE_SHARE_BY_ROW,
-  GROUND_ROW_EDGES,
+  GROVE_BAMBOO_SHARE,
+  GROVE_TREE_PITCH_M,
+  GROVE_TREE_SHARE,
+  MOUNTAIN_CEDAR_STAND_SHARE,
+  ORCHARD_TREE_PITCH_M,
+  ORCHARD_TREE_SHARE,
   TREE_JITTER,
   TREE_SHAPES,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { hash01 } from '../sim/random';
-import { landReachOver } from './coast';
+import { biomeWeights, emptyWeights } from './biomes';
 import type { FootprintSource } from './gauge';
-import { fieldBoundary, fieldCover } from './fields';
-import { featuresIn } from './line';
+import { landUseIn, parcelRow, type LandParcel } from './landuse';
+import { featuresIn, type LineFeature } from './line';
 import { TUNNEL_HILL_REACH } from './tunnel';
-import { biomePresent, clearOfFeatures, rowInner } from './villages';
+import { clearOfFeatures } from './villages';
 
 /*
- * Forests: trees on the middle band's forest fields. Pure functions of (seed, world position),
- * no Three.js.
+ * Forests, orchards and groves: the trees on the land use's forest, orchard and grove parcels
+ * (world/landuse.ts). Pure functions of (seed, world position), no Three.js.
  *
- * Every field whose cover is `forest` (world/generate.ts, fieldCover, from the biome weights)
- * is a jittered grid of cells about FOREST_TREE_PITCH_M a side, a margin in from the field's
- * edges; a cell holds a tree (FOREST_TREE_SHARE_BY_ROW) and maybe a low bush in the undergrowth
- * (FOREST_BUSH_SHARE). A field is a cedar plantation
- * (CEDAR_STAND_SHARE, mostly cedar) or a broadleaf wood (mostly broadleaf). A tree's crown
- * stays inside its field, so it never reaches over a neighbouring village lot, and every tree
- * keeps clear of the line's features as village content does (world/villages.ts,
- * clearOfFeatures: a crossing road through a forest runs through a clearing). So trees follow
- * the forest weight field by field, and stand only where it is above 0.
+ * Each such parcel is a grid of cells, a margin in from its edges, and a cell holds at most one
+ * tree, so a tree's crown stays inside its parcel: it never reaches over a neighbouring lot, a
+ * road, a farm track or a ditch, all of which lie between the parcels.
+ * - A forest parcel's cells are about FOREST_TREE_PITCH_M a side; a cell holds a tree (by the
+ *   parcel's row, FOREST_TREE_SHARE_BY_ROW), jittered in its cell, and maybe a low bush in the
+ *   undergrowth (FOREST_BUSH_SHARE). A parcel is a cedar plantation (CEDAR_STAND_SHARE, mostly
+ *   cedar; on the mountains MOUNTAIN_CEDAR_STAND_SHARE) or a broadleaf wood (mostly broadleaf).
+ * - An orchard's cells are ORCHARD_TREE_PITCH_M a side, each a small, round fruit tree (a
+ *   bush's shape) at its centre, so they stand in straight rows along and across the line.
+ * - A grove's cells are GROVE_TREE_PITCH_M a side, each a clump of bamboo, or in a broadleaf
+ *   grove a broadleaf tree over the undergrowth's bushes, jittered in its cell.
+ *
+ * Parcels are laid out clear of the line's features as village content is (world/villages.ts,
+ * clearOfFeatures: a crossing road through a forest runs through a clearing) and inland of the
+ * coast's sea wall; trees keep clear of the features too. Forest, orchard and grove parcels come
+ * from the forest and mountain biomes, and a tree stands only where one of them weighs above 0.
  * Villages add a few garden trees of their own (world/villages.ts); a chunk's `middle.trees`
  * holds both.
  *
  * Each tree belongs to the chunk holding its trunk (`x` in [0, length)).
  */
 
-export const TREE_KINDS = ['cedar', 'broadleaf', 'bush'] as const;
+export const TREE_KINDS = ['cedar', 'broadleaf', 'bush', 'bamboo'] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 
 export interface Tree {
@@ -54,109 +64,174 @@ export interface Tree {
   rotation: number;
 }
 
-const SALT_STAND = 0xb001;
-const SALT_TREE = 0xb101;
-const SALT_TREE_KIND = 0xb201;
-const SALT_TREE_HEIGHT = 0xb301;
-const SALT_TREE_X = 0xb401;
-const SALT_TREE_LATERAL = 0xb501;
-const SALT_TREE_TURN = 0xb601;
-const SALT_BUSH = 0xb701;
-const SALT_BUSH_HEIGHT = 0xb801;
-const SALT_BUSH_X = 0xb901;
-const SALT_BUSH_LATERAL = 0xba01;
-const SALT_BUSH_TURN = 0xbb01;
+/**
+ * Hash streams of a parcel's cells, keyed by the parcel's id: each stream's salt has room for a
+ * cell id (`along · CELL_STRIDE + across`) in its low 16 bits.
+ */
+const STREAM = (n: number): number => (0x7e00 + n) * 0x10000;
+const SALT_STAND = STREAM(0);
+const SALT_TREE = STREAM(1);
+const SALT_TREE_KIND = STREAM(2);
+const SALT_TREE_HEIGHT = STREAM(3);
+const SALT_TREE_X = STREAM(4);
+const SALT_TREE_LATERAL = STREAM(5);
+const SALT_TREE_TURN = STREAM(6);
+const SALT_BUSH = STREAM(7);
+const SALT_BUSH_HEIGHT = STREAM(8);
+const SALT_BUSH_X = STREAM(9);
+const SALT_BUSH_LATERAL = STREAM(10);
+const SALT_BUSH_TURN = STREAM(11);
+/** Cell ids per column of a parcel: more than any parcel has cells across (60 m at the least pitch). */
+const CELL_STRIDE = 32;
 /** A bush stands within this share of its cell's size of the cell's centre, either way. */
 const BUSH_JITTER = 0.45;
 
-/** Trees keep this far in from their field's edges, besides their crown (m). */
-const TREE_MARGIN_M = 0.5;
-/** Cell ids per column of a field: more than any row has cells across (and columns × stride < 0x100). */
-const COLUMN_STRIDE = 16;
-const ROWS = GROUND_ROW_EDGES.length - 1;
-
-/** How many cells of trees fit across ground row `row`. */
-export function treeCellsAcross(row: number): number {
-  const { lateral0, lateral1 } = rowInner(row);
-  return Math.max(0, Math.floor((lateral1 - lateral0 - 2 * TREE_MARGIN_M) / FOREST_TREE_PITCH_M));
-}
+/** Trees keep this far in from their parcel's edges, besides their crown (m). */
+export const TREE_MARGIN_M = 0.5;
 
 /**
  * Pool size: the most trees of one kind a slot draws per chunk. The hard bound (every cell of
- * every row a tree and a bush, plus every lot's garden trees: over 600 of a kind) is well above
- * what the shares produce (at most 360 of a kind, cedar, over 250 seeds × 600 chunks), so the
- * pool is sized from that with headroom; world/villages.test.ts checks a sample of chunks stays
- * within 80% of it. A chunk beyond it would drop its extra trees, not fail.
+ * every parcel a tree and a bush, plus every lot's garden trees: over 1 500 of a kind) is well
+ * above what the shares produce (at most 828 of a kind, the bush, an orchard's fruit trees, over
+ * 300 seeds × 300 chunks; cedar 379, broadleaf 426, bamboo 568), so the pool is sized from that
+ * with headroom; world/villages.test.ts checks a sample of chunks stays within 80% of it. A
+ * chunk beyond it would drop its extra trees, not fail.
  */
-export const MAX_TREES_PER_KIND = 480;
+export const MAX_TREES_PER_KIND = 1024;
 
-/** Furthest a field reaches along the line (m). */
-const FIELD_REACH = FIELD_LENGTH * (1 + 2 * FIELD_JITTER);
+const woods = emptyWeights();
 
-/** The forest trees whose trunks lie in [start, end) (world m), chunk-local to `start`. */
+/** Whether the forest or the mountain biome, whose parcels hold trees, weighs above 0 at world distance `x`. */
+function woodsPresent(seed: number, x: number): boolean {
+  const w = biomeWeights(seed, x, woods);
+  return w.forest + w.mountain > 0;
+}
+
+/** How a parcel's cells are planted. */
+interface Planting {
+  pitch: number;
+  /** A cell's tree: its kind and height (from the cell's hash), or null for none. */
+  tree(r: (salt: number) => number): { kind: TreeKind; height: number } | null;
+  /** How far a tree stands from its cell's centre, as a share of the cell, either way. */
+  jitter: number;
+  /** Share of cells with a bush in the undergrowth. */
+  bushes: number;
+}
+
+const height = (kind: TreeKind, r: number): number => {
+  const shape = TREE_SHAPES[kind];
+  return shape.minHeight + r * (shape.maxHeight - shape.minHeight);
+};
+
+/** How parcel `p` is planted, or null where it holds no trees. */
+function planting(seed: number, p: LandParcel): Planting | null {
+  const stand = hash01(seed, p.id, SALT_STAND);
+  switch (p.kind) {
+    case 'forest': {
+      const share = FOREST_TREE_SHARE_BY_ROW[parcelRow(p)] ?? 0;
+      const w = biomeWeights(seed, (p.x0 + p.x1) / 2, woods);
+      const cedarStand = stand < (w.mountain > w.forest ? MOUNTAIN_CEDAR_STAND_SHARE : CEDAR_STAND_SHARE);
+      return {
+        pitch: FOREST_TREE_PITCH_M,
+        jitter: TREE_JITTER,
+        bushes: FOREST_BUSH_SHARE,
+        tree(r) {
+          if (r(SALT_TREE) >= share) return null;
+          const other = r(SALT_TREE_KIND) < FOREST_MIX;
+          const kind: TreeKind = cedarStand !== other ? 'cedar' : 'broadleaf';
+          return { kind, height: height(kind, r(SALT_TREE_HEIGHT)) };
+        },
+      };
+    }
+    case 'orchard':
+      return {
+        pitch: ORCHARD_TREE_PITCH_M,
+        jitter: 0,
+        bushes: 0,
+        tree(r) {
+          if (r(SALT_TREE) >= ORCHARD_TREE_SHARE) return null;
+          // The upper half of a bush's heights: a row of round crowns.
+          return { kind: 'bush', height: height('bush', 0.5 + 0.5 * r(SALT_TREE_HEIGHT)) };
+        },
+      };
+    case 'grove': {
+      const kind: TreeKind = stand < GROVE_BAMBOO_SHARE ? 'bamboo' : 'broadleaf';
+      return {
+        pitch: GROVE_TREE_PITCH_M,
+        jitter: TREE_JITTER,
+        bushes: kind === 'bamboo' ? 0 : FOREST_BUSH_SHARE,
+        tree(r) {
+          if (r(SALT_TREE) >= GROVE_TREE_SHARE) return null;
+          return { kind, height: height(kind, r(SALT_TREE_HEIGHT)) };
+        },
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The trees of the forest, orchard and grove parcels whose trunks lie in [start, end) (world m), chunk-local to `start`. */
 export function generateForest(seed: number, start: number, end: number): Tree[] {
   const trees: Tree[] = [];
-  const margin = FIELD_REACH + VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
+  const margin = VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
   const features = featuresIn(seed, start - margin, end + margin);
-  for (let row = 0; row < ROWS; row++) {
-    const across = treeCellsAcross(row);
-    if (across === 0) continue;
-    const { lateral0, lateral1 } = rowInner(row);
-    const cellDepth = (lateral1 - lateral0 - 2 * TREE_MARGIN_M) / across;
-    const share = FOREST_TREE_SHARE_BY_ROW[row] ?? 0;
-    for (let j = Math.floor(start / FIELD_LENGTH) - 2; fieldBoundary(seed, row, j) < end; j++) {
-      const b0 = fieldBoundary(seed, row, j);
-      const b1 = fieldBoundary(seed, row, j + 1);
-      if (b1 <= start) continue;
-      if (fieldCover(seed, row, j) !== 'forest') continue;
-      const along = Math.floor((b1 - b0 - 2 * TREE_MARGIN_M) / FOREST_TREE_PITCH_M);
-      if (along < 1) continue;
-      const cellLength = (b1 - b0 - 2 * TREE_MARGIN_M) / along;
-      const cedarStand = hash01(seed, j, SALT_STAND + row) < CEDAR_STAND_SHARE;
-      for (let a = 0; a < along; a++) {
-        const cx0 = b0 + TREE_MARGIN_M + a * cellLength;
-        if (cx0 + cellLength <= start || cx0 >= end) continue;
-        for (let c = 0; c < across; c++) {
-          // One hash index per (field, row); a cell's id stays below each stream's 0x100.
-          const id = a * COLUMN_STRIDE + c;
-          const r = (salt: number): number => hash01(seed, j * ROWS + row, salt + id);
-          const cx = cx0 + cellLength / 2;
-          const cl = lateral0 + TREE_MARGIN_M + cellDepth * (c + 0.5);
-          // Plant a tree of `kind` and `height` at the cell's centre plus a jitter (shares of the
-          // cell), if its crown stays inside the field and clear of every feature.
-          const plant = (kind: TreeKind, height: number, jx: number, jl: number, turn: number): void => {
-            const crown = height * TREE_SHAPES[kind].crown;
-            const x = cx + cellLength * jx;
-            const lateral = cl + cellDepth * jl;
-            if (x < start || x >= end) return;
-            if (x - crown < b0 + TREE_MARGIN_M || x + crown > b1 - TREE_MARGIN_M) return;
-            if (lateral - crown < lateral0 || lateral + crown > lateral1) return;
-            if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
-            if (!biomePresent(seed, 'forest', x)) return;
-            // Never on the coast's beach or in its sea: inland of the sea wall.
-            if (lateral + crown > landReachOver(seed, x - crown, x + crown)) return;
-            trees.push({ kind, x: x - start, lateral, height, crown, rotation: turn * Math.PI * 2 });
-          };
-          if (r(SALT_TREE) < share) {
-            const other = r(SALT_TREE_KIND) < FOREST_MIX;
-            const kind: TreeKind = cedarStand !== other ? 'cedar' : 'broadleaf';
-            const shape = TREE_SHAPES[kind];
-            const height = shape.minHeight + r(SALT_TREE_HEIGHT) * (shape.maxHeight - shape.minHeight);
-            const jitter = (salt: number): number => (r(salt) * 2 - 1) * TREE_JITTER;
-            plant(kind, height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN));
-          }
-          // Undergrowth: a low bush, hiding the trunks' feet.
-          if (r(SALT_BUSH) < FOREST_BUSH_SHARE) {
-            const shape = TREE_SHAPES.bush;
-            const height = shape.minHeight + r(SALT_BUSH_HEIGHT) * (shape.maxHeight - shape.minHeight);
-            const jitter = (salt: number): number => (r(salt) * 2 - 1) * BUSH_JITTER;
-            plant('bush', height, jitter(SALT_BUSH_X), jitter(SALT_BUSH_LATERAL), r(SALT_BUSH_TURN));
-          }
-        }
+  for (const p of landUseIn(seed, start, end).parcels) {
+    const plan = planting(seed, p);
+    if (plan) plantParcel(seed, p, plan, features, start, end, trees);
+  }
+  return trees;
+}
+
+/** Plant parcel `p`'s cells whose trees' trunks lie in [start, end). */
+function plantParcel(
+  seed: number,
+  p: LandParcel,
+  plan: Planting,
+  features: readonly LineFeature[],
+  start: number,
+  end: number,
+  trees: Tree[],
+): void {
+  const across = Math.min(CELL_STRIDE, Math.floor((p.lateral1 - p.lateral0 - 2 * TREE_MARGIN_M) / plan.pitch));
+  const along = Math.floor((p.x1 - p.x0 - 2 * TREE_MARGIN_M) / plan.pitch);
+  if (across < 1 || along < 1) return;
+  const cellDepth = (p.lateral1 - p.lateral0 - 2 * TREE_MARGIN_M) / across;
+  const cellLength = (p.x1 - p.x0 - 2 * TREE_MARGIN_M) / along;
+  // Only the columns whose trunks can lie in [start, end).
+  const first = Math.max(0, Math.floor((start - p.x0 - TREE_MARGIN_M) / cellLength) - 1);
+  const last = Math.min(along - 1, Math.ceil((end - p.x0 - TREE_MARGIN_M) / cellLength));
+  for (let a = first; a <= last; a++) {
+    const cx = p.x0 + TREE_MARGIN_M + (a + 0.5) * cellLength;
+    for (let c = 0; c < across; c++) {
+      const id = a * CELL_STRIDE + c;
+      const r = (salt: number): number => hash01(seed, p.id, salt + id);
+      const cl = p.lateral0 + TREE_MARGIN_M + cellDepth * (c + 0.5);
+      // Plant a tree of `kind` and `height` at the cell's centre plus a jitter (shares of the
+      // cell), if its crown stays inside the parcel and clear of every feature.
+      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number): void => {
+        const crown = h * TREE_SHAPES[kind].crown;
+        const x = cx + cellLength * jx;
+        const lateral = cl + cellDepth * jl;
+        if (x < start || x >= end) return;
+        if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M) return;
+        if (lateral - crown < p.lateral0 + TREE_MARGIN_M || lateral + crown > p.lateral1 - TREE_MARGIN_M) return;
+        if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
+        if (!woodsPresent(seed, x)) return;
+        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2 });
+      };
+      const tree = plan.tree(r);
+      if (tree) {
+        const jitter = (salt: number): number => (r(salt) * 2 - 1) * plan.jitter;
+        plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN));
+      }
+      // Undergrowth: a low bush, hiding the trunks' feet.
+      if (r(SALT_BUSH) < plan.bushes) {
+        const jitter = (salt: number): number => (r(salt) * 2 - 1) * BUSH_JITTER;
+        plant('bush', height('bush', r(SALT_BUSH_HEIGHT)), jitter(SALT_BUSH_X), jitter(SALT_BUSH_LATERAL), r(SALT_BUSH_TURN));
       }
     }
   }
-  return trees;
 }
 
 /** The trees' footprints: the box round each crown, from the ground to the top. */

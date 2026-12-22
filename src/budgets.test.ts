@@ -5,24 +5,37 @@ import {
   CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  GRASS_CALLS_PER_SLOT,
+  GRASS_SLOTS_IN_VIEW,
+  GRASS_TRIANGLES,
+  GRASS_HIGH_PADDIES_TRIANGLES,
+  TREE_TRIANGLES,
   GTAO_ADDS,
+  bloomAdds,
+  SHAFTS_ADDS,
   MAPS_ADDS,
   MEDIUM_BEFORE_MAPS,
   frameTimes,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
   percentile,
+  PLACE_FRAME,
   PRE_EPIC_BASELINE,
   RENDER_BUDGETS,
   REFERENCE_SEED,
+  SKY_LIGHT_ADDS,
+  SKY_LIGHT_RENDER_TARGETS,
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
+  type PlaceCounts,
   type ReferenceViewName,
 } from '../e2e/budgets';
-import { QUALITY_PRESETS } from './config';
+import { GRASS, QUALITY_PRESETS } from './config';
 import { surfaceDefineCombinations } from './materials';
+import { SKY_LIGHT_GPU_TARGETS } from './render/light/ibl';
 import { QUALITY_PRESET_NAMES } from './render/quality';
+import { CLUMP_TRIANGLES } from './render/vegetation/grass';
 import { biomeWeights } from './world/biomes';
 import { nextFeature, nextStop } from './world/line';
 
@@ -104,14 +117,14 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) expect(Object.keys(RENDER_BUDGETS[preset]), preset).toEqual(NAMES);
   });
 
-  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.85×', () => {
+  it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, High 1.94×', () => {
     for (const name of NAMES) {
       const base = PRE_EPIC_BASELINE.counts[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
-      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.85);
+      expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 1.94);
     }
     expect(BUDGET_FACTORS.low.calls).toBe(1.15);
-    expect(BUDGET_FACTORS.high.calls).toBe(1.85);
+    expect(BUDGET_FACTORS.high.calls).toBe(1.94);
   });
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
@@ -130,43 +143,138 @@ describe('render budgets', () => {
     }
   });
 
-  it('give Low no render target (no shadows, no post), and every HDR preset its scene target, a shadow map per sun cascade and GTAO’s two', () => {
+  it('give Low no render target (no shadows, no post), and every HDR preset its scene target, a shadow map per sun cascade, GTAO’s two, bloom’s levels and the shafts’ two', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
-      const { renderPath, shadows, gtao } = QUALITY_PRESETS[preset];
-      const expected = renderPath === 'hdr' ? 1 + shadows.cascades + (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) : 0;
+      const { renderPath, shadows, gtao, bloom, shafts } = QUALITY_PRESETS[preset];
+      const post =
+        (gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) +
+        (bloom.levels > 0 ? bloomAdds(bloom.levels).renderTargets : 0) +
+        (shafts.resolution > 0 ? SHAFTS_ADDS.renderTargets : 0);
+      const expected = renderPath === 'hdr' ? 1 + shadows.cascades + post : 0;
       expect(EXPECTED_RENDER_TARGETS[preset], preset).toBe(expected);
     }
     expect(QUALITY_PRESETS.low.shadows.cascades).toBe(0);
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
-    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as two.
+    // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as
+    // two, bloom's levels as one each and the shafts' two as two.
     for (const preset of QUALITY_PRESET_NAMES) {
       const p = QUALITY_PRESETS[preset];
       if (p.renderPath !== 'hdr') continue;
       const passes =
-        1 + p.shadows.cascades + (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) + (p.bloom ? 1 : 0) + (p.shafts > 0 ? 1 : 0) + (p.water.reflection > 0 ? 1 : 0);
+        1 +
+        p.shadows.cascades +
+        (p.gtao.resolution > 0 ? GTAO_ADDS.renderTargets : 0) +
+        p.bloom.levels +
+        (p.shafts.resolution > 0 ? SHAFTS_ADDS.renderTargets : 0) +
+        (p.water.reflection > 0 ? 1 : 0);
       expect(BUDGET_FACTORS[preset].renderTargets, preset).toBe(passes);
     }
   });
 
-  it('fit #51’s baked maps and #60’s cloud layers on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
-    const textures = (view: ReferenceViewName): number => MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view];
+  it('count bloom’s draws, programs and targets by its levels, and the shafts’ as their two passes', () => {
+    expect(bloomAdds(5)).toEqual({ calls: 8, triangles: 8, programs: 2, textures: 5, renderTargets: 5 });
+    expect(SHAFTS_ADDS).toEqual({ calls: 2, triangles: 2, programs: 2, textures: 2, renderTargets: 2 });
+  });
+
+  it('hold programs and textures to PLAN §6’s limits', () => {
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2.08, 2.16, 2.16]);
+    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.84, 3.25, 3.34]);
+    // High and Ultra hold the maps, the cloud layers, the post (bloom and the shafts), the sky
+    // light and the grass (#64): 54 programs at every view; 39 textures at the interior on High, 40 on Ultra.
+    for (const view of NAMES) {
+      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(54);
+      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(54);
+    }
+    expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(39);
+    expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(40);
+  });
+
+  it('record the sky light’s targets: its GPU set on every preset with a PMREM, none on Low', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      expect(SKY_LIGHT_RENDER_TARGETS[preset], preset).toBe(QUALITY_PRESETS[preset].pmremSize > 0 ? SKY_LIGHT_GPU_TARGETS : 0);
+    }
+    expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
+  });
+
+  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom and the sky light (#54) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+    const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
+    const programs = (view: ReferenceViewName): number =>
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs;
+    const textures = (view: ReferenceViewName): number =>
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures;
     for (const view of NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
-      expect(MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs, view).toBeLessThanOrEqual(budget.programs);
+      expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
       expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
     }
     // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
-    const fits = (programs: number, textureFactor: number): boolean =>
+    const fits = (programFactor: number, textureFactor: number): boolean =>
       NAMES.every(
         (view) =>
-          MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs <= Math.floor(base[view].programs * programs) &&
+          programs(view) <= Math.floor(base[view].programs * programFactor) &&
           textures(view) <= Math.floor(base[view].textures * textureFactor),
       );
     expect(fits(BUDGET_FACTORS.medium.programs - 0.05, BUDGET_FACTORS.medium.textures)).toBe(false);
     expect(fits(BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.medium.textures - 0.05)).toBe(false);
     // The maps add no draw and no target.
     expect([MAPS_ADDS.calls, MAPS_ADDS.triangles, MAPS_ADDS.renderTargets]).toEqual([0, 0, 0]);
+  });
+
+  /** A frame's triangles without the grass's and the trees', which have their own allowances. */
+  const restOf = (c: PlaceCounts): number => c.triangles - c.grassTriangles - c.treeTriangles;
+
+  it('hold the place’s frame (#94) on every preset at every view: calls, programs, textures and the rest of the triangles within the factors, the grass and the trees within their own allowances', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const { after } = PLACE_FRAME[preset];
+      for (const view of NAMES) {
+        const c = after[view];
+        const where = `${preset} ${view}`;
+        const measured = { calls: c.calls, triangles: restOf(c), programs: c.programs, textures: c.textures, renderTargets: EXPECTED_RENDER_TARGETS[preset] };
+        expect(budgetOverruns(measured, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+        expect(restOf(c), where).toBeGreaterThan(0);
+        expect(c.grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
+        expect(c.treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
+      }
+    }
+  });
+
+  it('are no higher than that frame needs: Medium’s, High’s and Ultra’s calls and programs to 0.01, their triangles to 0.1, and every preset’s grass and trees to 10 000', () => {
+    const base = PRE_EPIC_BASELINE.counts;
+    for (const preset of ['medium', 'high', 'ultra'] as const) {
+      const after = PLACE_FRAME[preset].after;
+      const measured = {
+        calls: (view: ReferenceViewName) => after[view].calls,
+        programs: (view: ReferenceViewName) => after[view].programs,
+        triangles: (view: ReferenceViewName) => restOf(after[view]),
+      };
+      for (const [key, step] of [['calls', 0.01], ['programs', 0.01], ['triangles', 0.1]] as const) {
+        const fits = (factor: number): boolean => NAMES.every((view) => measured[key](view) <= Math.floor(base[view][key] * factor));
+        expect(fits(BUDGET_FACTORS[preset][key]), `${preset} ${key}`).toBe(true);
+        expect(fits(BUDGET_FACTORS[preset][key] - step), `${preset} ${key}`).toBe(false);
+      }
+    }
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const worst = (key: 'grassTriangles' | 'treeTriangles'): number =>
+        Math.ceil(Math.max(...NAMES.map((view) => PLACE_FRAME[preset].after[view][key])) / 10_000) * 10_000;
+      expect(GRASS_TRIANGLES[preset], preset).toBe(worst('grassTriangles'));
+      expect(TREE_TRIANGLES[preset], preset).toBe(worst('treeTriangles'));
+    }
+    // PLAN §6's limits as they stand.
+    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].calls)).toEqual([1.15, 1.49, 1.94, 1.96]);
+    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].triangles)).toEqual([1.15, 1.9, 2.7, 2.7]);
+  });
+
+  it('hold the grass (#64) to its limits: High at the paddies within 1.5 M triangles with its frame and trees, at most three slots of the clump cap in view, none on Low', () => {
+    expect(RENDER_BUDGETS.high.paddies.triangles + GRASS_TRIANGLES.high + TREE_TRIANGLES.high).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    // Ultra's grass and its frame, too.
+    expect(RENDER_BUDGETS.ultra.paddies.triangles + GRASS_TRIANGLES.ultra).toBeLessThanOrEqual(GRASS_HIGH_PADDIES_TRIANGLES);
+    for (const preset of QUALITY_PRESET_NAMES) {
+      expect(GRASS_TRIANGLES[preset], preset).toBeLessThanOrEqual(GRASS_SLOTS_IN_VIEW * GRASS.maxClumps * CLUMP_TRIANGLES);
+    }
+    expect(GRASS_CALLS_PER_SLOT).toBe(6);
+    expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
+    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 });
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

@@ -5,7 +5,7 @@ import { REFERENCE_VIEWS } from './budgets';
 // The sun's cast shadows (#55) on the surface material, pixel by pixel: frozen at the station
 // stop, the platform's concrete (a surface material, as are the furniture and fence that shade
 // it) read with the cast shadows on and off. e2e/shadows.spec.ts checks the ground material the
-// same way in the village; e2e/presets.spec.ts runs this in its Medium station page load.
+// same way in the village; e2e/visualPresets.spec.ts runs this in its Medium station page load.
 
 type Pixel = [number, number, number, number];
 type Point = { x: number; y: number };

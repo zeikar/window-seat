@@ -3,7 +3,7 @@
 // #46 records the pre-epic baseline here, before any rendering change of the look overhaul
 // (#44): main at 455947c, which renders exactly as the Phase 2 sign-off (8f513e6). #48 turns it
 // into the per-preset budget checks (RENDER_BUDGETS, checked by e2e/screens.spec.ts at Low and
-// e2e/presets.spec.ts at Medium, High and Ultra); #71 signs the presets off against it.
+// e2e/visualPresets.spec.ts at Medium, High and Ultra); #71 signs the presets off against it.
 //
 // How it was measured (to repeat it, measure the same way):
 // - The e2e build (`npm run build:e2e`), served by `vite preview`, in Playwright's Chromium
@@ -180,14 +180,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, High 1.85×, Medium 1.42× and Ultra
- * 2×, the last two until #71 measures them); the other factors are this plan's starting room
- * for the look: shadow passes redraw their casters, grass and denser foliage add triangles, and
- * the baked maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. Render
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, Medium 1.49×, High 1.94× and
+ * Ultra 1.96×). Shadow passes redraw their casters, which adds calls and triangles, and the baked
+ * maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. The grass's and the
+ * trees' triangles are apart: {@link GRASS_TRIANGLES} and {@link TREE_TRIANGLES}. Render
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
- * table, GTAO counted as its two (#57, the AO and its denoise): the HDR target, the shadow map
- * per cascade, GTAO's two, bloom, shafts and the planar reflection. Medium: 1 + 1 + 2 + 1 + 1
- * (no shafts) = 6; High and Ultra: 1 + 2 + 2 + 1 + 1 + 1 = 8.
+ * table, GTAO counted as its two (#57, the AO and its denoise), bloom as its levels and the
+ * shafts as their two (#58, the mask and the blur): the HDR target, the shadow map per cascade,
+ * GTAO's two, bloom's levels, the shafts' two and the planar reflection. Medium: 1 + 1 + 2 + 4
+ * + 1 (no shafts) = 9; High: 1 + 2 + 2 + 5 + 2 + 1 = 13; Ultra: 1 + 2 + 2 + 6 + 2 + 1 = 14.
  *
  * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
  * with the measured counts and why. Low's and High's draw calls are PLAN §6's limits, which
@@ -243,26 +244,99 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * interior: Medium 26, 28, 28, 26, 26 and 26; High and Ultra 28, 30, 30, 28, 28 and 28. So
  * Medium's interior goes 25 → 26, over 2.1× its 12 (25): its textures go 2.1× → 2.2× (26
  * there), still below High's 2.5×, which holds High's 28 (30).
+ * Bloom (#58, Medium and up) and the sun shafts (#58, High and up) draw no scene either: bloom
+ * adds {@link bloomAdds} (its levels' downsamples and upsamples, two programs, a target and
+ * texture per level) and the shafts {@link SHAFTS_ADDS} (their mask and blur), at every view the
+ * sun is within reach of (all but the interior close-up, which looks down, 44° from the sun:
+ * there the shafts draw nothing, though their two targets stay allocated and their programs
+ * compiled). Measured at 640×360 (main e70a17e, with #51's maps and #60's cloud layers, then
+ * this branch; paddies, village, station, coast, portal, interior):
+ * - Medium (4 levels: 6 calls, 2 programs, 4 textures, 4 targets): 82, 123, 189, 85, 92 and 78
+ *   calls; 45 programs; 30, 32, 32, 30, 30 and 30 textures; 8 targets;
+ * - High (5 levels and the shafts: 10 calls, 4 programs, 7 textures, 7 targets): 94, 153, 245,
+ *   96, 107 and 87 calls (the interior's without the shafts' 2); 47 programs; 35, 37, 37, 35, 35
+ *   and 35 textures; 12 targets (10 at the interior);
+ * - Ultra (6 levels and the shafts: 12 calls): 96, 155, 247, 98, 109 and 89 calls; 47
+ *   programs; 36, 38, 38, 36, 36 and 36 textures; 13 targets (11 at the interior).
+ * So calls: Medium 1.42× → 1.45× (the station's 189, at its floor exactly) and High 1.85× →
+ * 1.88× (the station's 245; 1.87× would allow 244; PLAN §6 changed with both); Ultra's 2×
+ * holds (262). Programs: Medium 1.75× → 1.8× (45) and High 1.8× → 1.88× (47), each at its
+ * floor; Ultra's 2× holds (50). Textures: the interior has the fewest of the baseline's (12),
+ * so it is the tightest: Medium 2.2× → 2.5× (30) and High 2.5× → 2.92× (35), each at its floor;
+ * Ultra's 3× holds (36, at its floor). Render targets: one per level and two for the shafts,
+ * as above.
+ *
+ * The sky's image-based light (#54; src/render/light/ibl.ts) adds {@link SKY_LIGHT_ADDS} on
+ * Medium, High and Ultra, over the maps, the cloud layers and the post, at every view: 6 programs
+ * (three's PMREMGenerator's three: the cube's copy, the GGX filter and the rough mips'
+ * integration; the SH pass; and a second variant of the sky dome and of the clouds, which it
+ * captures without the scene's lights, as three keys every program by the light count), kept
+ * compiled so a sun or palette change compiles nothing, and 4 textures (its capture cube, the
+ * PMREM, the generator's copy of the cube and the SH). Counted at 640×360 (b19ffe5 merged;
+ * paddies, village, station, coast, portal, interior): programs 51 on Medium (from 45) and 53 on
+ * High and Ultra (from 47); textures Medium 34, 36, 36, 34, 34 and 34, High 39, 41, 41, 39, 39
+ * and 39, Ultra 40, 42, 42, 40, 40 and 40; calls and the frame's targets unchanged. So programs:
+ * Medium 1.8× → 2.04× (51), High 1.88× → 2.12× and Ultra 2× → 2.12× (53), each at its floor.
+ * Textures, for the interior (the fewest baseline textures, 12): Medium 2.5× → 2.84× (34), High
+ * 2.92× → 3.25× (39) and Ultra 3× → 3.34× (40), each at its floor. Its own render targets are
+ * not a frame's (see SKY_LIGHT_RENDER_TARGETS). Low is unchanged: no cube, its SH projected on
+ * the CPU.
+ *
+ * #64's grass and rice (Medium to 50 m, High to 100 m, Ultra to 150 m and denser) draw one
+ * instanced call per middle slot whose bounds are in view, no shadow (they cast none), and one
+ * program more (the grass material, with the sun's shadows), at no texture (its gust noise is a
+ * layer of the maps' array texture) and no target. That takes:
+ * - calls at the station, two slots in view: Medium's 189 → 191, over its 1.45× (189), so its
+ *   calls go 1.45× → 1.46× (191 there), and High's 245 → 247, over its 1.88× (246), so its calls
+ *   go 1.88× → 1.89× (247 there; PLAN §6 changed with both); Ultra's 2× (262) holds its 249.
+ *   The line's mirror image (#92: the train runs towards frame left, the sun now at the rear of
+ *   travel) puts one more caster in High's cascades at the station (shadow draws 103 → 104,
+ *   248 calls), over its 1.89× (247), so High's calls go 1.89× → 1.9× (248 there);
+ * - programs, one more at every view (over #54's sky light): Medium's 51 → 52, over its 2.04×
+ *   (51), so they go 2.04× → 2.08× (52), and High's and Ultra's 53 → 54, over their 2.12× (53),
+ *   so they go 2.12× → 2.16× (54), each at its floor;
+ * - triangles by far the most, so they are budgeted apart: the clumps are 12 triangles each, up
+ *   to `GRASS.maxClumps` (39 445; 40 000 until #96) to a slot, and a slot's whole draw counts wherever any of it is in view (the
+ *   interior close-up counts the slot in the strip of window above the bench). The checks take
+ *   the grass's own triangles (the debug handle's `renderInfo.grassTriangles`) out of the
+ *   frame's before its factor applies, so the triangle factors stay the look's and catch any
+ *   other growth, and hold the grass to {@link GRASS_TRIANGLES}: each preset's worst view,
+ *   rounded up to 10 000. High's paddies stay within #64's 1.5 M, frame and grass together, and
+ *   Ultra's grass within three slots of `GRASS.maxClumps` (config.ts).
+ *
+ * The place (#96–#100: lanes, tracks and ditches, parcels, hamlets, walls and hedges, placed
+ * trees and props; {@link PLACE_FRAME}) adds draws and triangles, no program, texture or target.
+ * With it:
+ * - calls: from Medium up the station holds the most, 194 on Medium (its lots' houses, machines
+ *   and storehouse, and a mesh of walls and hedges per slot, in each cascade too), 254 on High
+ *   and 256 on Ultra. So Medium's go 1.46× → 1.49× (195) and High's 1.9× → 1.94× (254; PLAN §6
+ *   changed with both), and Ultra's 2× comes down to 1.96× (256), each its floor. Low's 1.15× is
+ *   PLAN §6's, above every view's (73 at the portal, its baseline's 73, is the nearest);
+ * - triangles: the trees fill the forests', orchards' and groves' parcels, the mountain's woods
+ *   round the tunnels among them, so they are budgeted apart as the grass is: the checks take
+ *   the debug handle's `renderInfo.treeTriangles` out of the frame's too. The room the triangle
+ *   factors held for grass and foliage is then not needed: the rest of the frame is at most
+ *   1.13× on Low (its 1.15× stays), 1.88× on Medium and 2.68× on High and Ultra, all at the
+ *   station, so Medium's factor comes down 2.3× → 1.9×, High's 3.55× → 2.7× and Ultra's 4.05× →
+ *   2.7×: rounded up to 0.1.
  *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
- * - textures: Low's 1.25× leaves 3 more at the paddies (14 → 17); the physical sky (#52) keeps
- *   its three tables live (transmittance, multiple scattering, sky view), so Low has 16 of its 17
- *   at the paddies. #51's normal and ORM maps take none of it: Low draws no maps (config.ts,
- *   `normalMaps`);
+ * - textures: Low has 13 of its 17 at the paddies and of its 15 at the interior, the physical
+ *   sky's three tables (#52: transmittance, multiple scattering, sky view) among them. #51's
+ *   normal and ORM maps take none of it: Low draws no maps (config.ts, `normalMaps`);
  * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
  *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is all of Low's 30
  *   (25 × 1.2), and the next program on Low raises its factor;
- * - triangles: Medium's against grass out to 50 m;
- * - render targets: bloom (a mip chain) usually takes more than one.
+ * - render targets: none; the planar reflection's (the water child) is already in the room.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.42, triangles: 2.3, programs: 1.75, textures: 2.2, renderTargets: 6 },
-  high: { calls: 1.85, triangles: 3.55, programs: 1.8, textures: 2.5, renderTargets: 8 },
-  ultra: { calls: 2, triangles: 4.05, programs: 2, textures: 3, renderTargets: 8 },
+  medium: { calls: 1.49, triangles: 1.9, programs: 2.08, textures: 2.84, renderTargets: 9 },
+  high: { calls: 1.94, triangles: 2.7, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  ultra: { calls: 1.96, triangles: 2.7, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -289,15 +363,17 @@ export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<Refe
 /**
  * How many render targets each preset's frame draws into now (the smoke tests expect exactly
  * this): none on Low's direct path; on the others the HDR scene target, a shadow map per sun
- * cascade (#55: one on Medium, two on High and Ultra) and GTAO's two (#57: the AO and its
- * denoise, at half resolution on Medium and High, full on Ultra). A pass that adds a target
+ * cascade (#55: one on Medium, two on High and Ultra), GTAO's two (#57: the AO and its
+ * denoise, at half resolution on Medium and High, full on Ultra), bloom's levels (#58: 4, 5 and
+ * 6) and the shafts' two (#58, High and Ultra; not drawn into where the sun is out of their
+ * reach, as at the interior close-up: e2e/views.ts allows for it). A pass that adds a target
  * updates it (and stays within {@link BUDGET_FACTORS}' render targets).
  */
 export const EXPECTED_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
   low: 0,
-  medium: 4,
-  high: 5,
-  ultra: 5,
+  medium: 8,
+  high: 12,
+  ultra: 13,
 };
 
 /**
@@ -315,6 +391,31 @@ export const GTAO_ADDS: Readonly<RenderMeasure> = {
 };
 
 /**
+ * What bloom (#58) adds to a frame of the presets that have it over the same frame with
+ * `?bloom=0`, at every view, for a chain of `levels`: its downsamples (the first thresholds the
+ * scene) and its upsamples back to level 1 (none into level 0), each one full-screen triangle
+ * into its own level (no scene re-render),
+ * its two programs (the downsample and the upsample), and a target and its texture per level.
+ */
+export function bloomAdds(levels: number): RenderMeasure {
+  return { calls: 2 * levels - 2, triangles: 2 * levels - 2, programs: 2, textures: levels, renderTargets: levels };
+}
+
+/**
+ * What the sun shafts (#58) add to a frame where they draw: the mask and the radial blur, each a
+ * full-screen triangle into its own target, with their two programs and the targets' textures.
+ * Where the sun is out of their reach they draw nothing: no call and no target drawn into, while
+ * the programs and textures stay (made at the preset switch, never at a sun move).
+ */
+export const SHAFTS_ADDS: Readonly<RenderMeasure> = {
+  calls: 2,
+  triangles: 2,
+  programs: 2,
+  textures: 2,
+  renderTargets: 2,
+};
+
+/**
  * What #51's baked normal and ORM maps add to a frame of Medium, High and Ultra, at every view:
  * 3 programs (the mapped sun-lit surfaces with and without a colour map, each with and without
  * the sun's shadows, and the carriage's moquette and wood, lit by its own light and in the glass
@@ -328,6 +429,139 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
   programs: 3,
   textures: 2,
   renderTargets: 0,
+};
+
+/** A frame's counts in {@link PLACE_FRAME}: `triangles` holds the grass's and the trees' too. */
+export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs' | 'textures'> & {
+  readonly grassTriangles: number;
+  readonly treeTriangles: number;
+};
+
+/**
+ * What the place (epic #94, PLAN §9) cost: a frame of each preset at every view, before it (main
+ * before #96, 2a4a898) and with it (b970c9c), at 640×360 as CI measures them (the debug handle's
+ * `renderInfo`). Render targets are unchanged ({@link EXPECTED_RENDER_TARGETS}). The older
+ * handle has no `treeTriangles`: `before`'s were read by building 2a4a898 with this handle's
+ * counter (the triangles drawn by meshes named `trees-<kind>`, as both name them), and its other
+ * counts are the same with and without it.
+ *
+ * `after` is what the budgets hold now: src/budgets.test.ts checks it against
+ * {@link BUDGET_FACTORS} and the grass's and the trees' allowances, and that none of
+ * those is higher than it needs (but Low's factors, PLAN §6's own). A later change that moves a
+ * count updates `after` and says so here, so the budgets are checked against one record.
+ */
+export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
+  low: {
+    before: {
+      paddies: { calls: 61, triangles: 18258, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+      village: { calls: 88, triangles: 42344, grassTriangles: 0, treeTriangles: 14508, programs: 30, textures: 15 },
+      station: { calls: 127, triangles: 37518, grassTriangles: 0, treeTriangles: 9516, programs: 30, textures: 15 },
+      coast: { calls: 64, triangles: 20710, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+      portal: { calls: 69, triangles: 23884, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+      interior: { calls: 57, triangles: 16622, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+    },
+    after: {
+      paddies: { calls: 60, triangles: 19286, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+      village: { calls: 88, triangles: 55570, grassTriangles: 0, treeTriangles: 11388, programs: 30, textures: 15 },
+      station: { calls: 127, triangles: 54904, grassTriangles: 0, treeTriangles: 12636, programs: 30, textures: 15 },
+      coast: { calls: 62, triangles: 20850, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+      portal: { calls: 73, triangles: 51320, grassTriangles: 0, treeTriangles: 27408, programs: 30, textures: 13 },
+      interior: { calls: 56, triangles: 17014, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
+    },
+  },
+  medium: {
+    before: {
+      paddies: { calls: 83, triangles: 283615, grassTriangles: 257256, treeTriangles: 0, programs: 52, textures: 34 },
+      village: { calls: 125, triangles: 204789, grassTriangles: 137808, treeTriangles: 29016, programs: 52, textures: 36 },
+      station: { calls: 191, triangles: 331263, grassTriangles: 267996, treeTriangles: 22464, programs: 52, textures: 36 },
+      coast: { calls: 84, triangles: 44855, grassTriangles: 18192, treeTriangles: 0, programs: 52, textures: 34 },
+      portal: { calls: 94, triangles: 37925, grassTriangles: 0, treeTriangles: 0, programs: 52, textures: 34 },
+      interior: { calls: 79, triangles: 281979, grassTriangles: 257256, treeTriangles: 0, programs: 52, textures: 34 },
+    },
+    after: {
+      paddies: { calls: 82, triangles: 299187, grassTriangles: 271800, treeTriangles: 0, programs: 52, textures: 34 },
+      village: { calls: 128, triangles: 127443, grassTriangles: 29004, treeTriangles: 28548, programs: 52, textures: 36 },
+      station: { calls: 194, triangles: 172345, grassTriangles: 58308, treeTriangles: 43680, programs: 52, textures: 36 },
+      coast: { calls: 82, triangles: 43243, grassTriangles: 16440, treeTriangles: 0, programs: 52, textures: 34 },
+      portal: { calls: 104, triangles: 93369, grassTriangles: 0, treeTriangles: 55416, programs: 52, textures: 34 },
+      interior: { calls: 78, triangles: 296915, grassTriangles: 271800, treeTriangles: 0, programs: 52, textures: 34 },
+    },
+  },
+  high: {
+    before: {
+      paddies: { calls: 95, triangles: 450795, grassTriangles: 420192, treeTriangles: 0, programs: 54, textures: 39 },
+      village: { calls: 153, triangles: 299377, grassTriangles: 213672, treeTriangles: 38532, programs: 54, textures: 41 },
+      station: { calls: 248, triangles: 507939, grassTriangles: 417480, treeTriangles: 35412, programs: 54, textures: 41 },
+      coast: { calls: 95, triangles: 50667, grassTriangles: 18192, treeTriangles: 0, programs: 54, textures: 39 },
+      portal: { calls: 113, triangles: 451813, grassTriangles: 399888, treeTriangles: 0, programs: 54, textures: 39 },
+      interior: { calls: 88, triangles: 448773, grassTriangles: 420192, treeTriangles: 0, programs: 54, textures: 39 },
+    },
+    after: {
+      paddies: { calls: 94, triangles: 410651, grassTriangles: 379020, treeTriangles: 0, programs: 54, textures: 39 },
+      village: { calls: 160, triangles: 165805, grassTriangles: 29004, treeTriangles: 45708, programs: 54, textures: 41 },
+      station: { calls: 254, triangles: 233211, grassTriangles: 58308, treeTriangles: 74724, programs: 54, textures: 41 },
+      coast: { calls: 93, triangles: 49055, grassTriangles: 16440, treeTriangles: 0, programs: 54, textures: 39 },
+      portal: { calls: 127, triangles: 174317, grassTriangles: 39396, treeTriangles: 82968, programs: 54, textures: 39 },
+      interior: { calls: 87, triangles: 407993, grassTriangles: 379020, treeTriangles: 0, programs: 54, textures: 39 },
+    },
+  },
+  ultra: {
+    before: {
+      paddies: { calls: 99, triangles: 1450073, grassTriangles: 1419468, treeTriangles: 0, programs: 54, textures: 40 },
+      village: { calls: 157, triangles: 1174179, grassTriangles: 1088472, treeTriangles: 38532, programs: 54, textures: 42 },
+      station: { calls: 250, triangles: 800849, grassTriangles: 710388, treeTriangles: 35412, programs: 54, textures: 42 },
+      coast: { calls: 99, triangles: 118457, grassTriangles: 85980, treeTriangles: 0, programs: 54, textures: 40 },
+      portal: { calls: 115, triangles: 515187, grassTriangles: 463260, treeTriangles: 0, programs: 54, textures: 40 },
+      interior: { calls: 90, triangles: 490151, grassTriangles: 461568, treeTriangles: 0, programs: 54, textures: 40 },
+    },
+    after: {
+      paddies: { calls: 98, triangles: 1445809, grassTriangles: 1414176, treeTriangles: 0, programs: 54, textures: 40 },
+      village: { calls: 164, triangles: 338187, grassTriangles: 201384, treeTriangles: 45708, programs: 54, textures: 42 },
+      station: { calls: 256, triangles: 262745, grassTriangles: 87840, treeTriangles: 74724, programs: 54, textures: 42 },
+      coast: { calls: 97, triangles: 654553, grassTriangles: 621936, treeTriangles: 0, programs: 54, textures: 40 },
+      portal: { calls: 129, triangles: 236995, grassTriangles: 102072, treeTriangles: 82968, programs: 54, textures: 40 },
+      interior: { calls: 89, triangles: 498247, grassTriangles: 469272, treeTriangles: 0, programs: 54, textures: 40 },
+    },
+  },
+};
+
+/**
+ * The grass's own triangles (#64) each preset may draw at any reference view, apart from its
+ * triangle factor: its worst view in {@link PLACE_FRAME}'s `after`, rounded up to 10 000 (the
+ * paddies' on every preset: Medium 271 800, High 379 020, Ultra 1 414 176). Low draws no grass.
+ * Before the place they were 270 000, 430 000 and 1 420 000.
+ */
+export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 280_000, high: 380_000, ultra: 1_420_000 };
+
+/**
+ * The trees' own triangles (#97: forests, orchards, groves, shrines, verges and the hamlets'
+ * garden trees, every pass's) each preset may draw at any reference view, apart from its triangle
+ * factor: its worst view in {@link PLACE_FRAME}'s `after`, rounded up to 10 000 (the portal's on
+ * every preset: Low 27 408, Medium 55 416, High and Ultra 82 968, the shadow cascades redrawing
+ * them).
+ */
+export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 30_000, medium: 60_000, high: 90_000, ultra: 90_000 };
+
+/** How many middle slots' grass a view can hold at most (Ultra's grass cap: that many slots of `maxClumps`). */
+export const GRASS_SLOTS_IN_VIEW = 3;
+
+/** #64's limits on High at the paddies: triangles, and grass's draw calls per middle slot. */
+export const GRASS_HIGH_PADDIES_TRIANGLES = 1_500_000;
+export const GRASS_CALLS_PER_SLOT = 6;
+
+/**
+ * What the sky's image-based light (#54) adds to a frame of Medium, High and Ultra over main
+ * with #51's maps, #60's cloud layers and #58's post (b19ffe5), at each view: 6 programs and 4
+ * textures (see BUDGET_FACTORS). No draw and no target of the frame's: it captures and filters only when the
+ * sun or the palette changes, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
+ */
+export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
+  paddies: { programs: 6, textures: 4 },
+  village: { programs: 6, textures: 4 },
+  station: { programs: 6, textures: 4 },
+  coast: { programs: 6, textures: 4 },
+  portal: { programs: 6, textures: 4 },
+  interior: { programs: 6, textures: 4 },
 };
 
 /**
@@ -393,12 +627,24 @@ export const SURFACE_PROGRAMS: {
 /**
  * The startup bake's budget (PLAN §6, "Baked once": 500 ms of CPU or less on the CI runner), and
  * the share of it #51's normal and ORM maps may add (200 ms), baked when a preset first draws
- * them (never on Low). e2e/look.spec.ts reads the bake's times from the page (the debug
- * handle's `bakeTimes`) and reports them; it holds the total to its budget, and the maps, wall
- * clock on a shared runner, to 1.5× theirs, annotating any time over it.
+ * them (never on Low). The times are wall clock, read from the page (the debug handle's
+ * `bakeTimes`). The timing job's bake trend (e2e/bake-times.trend.ts) measures the median of
+ * several loads against both budgets (the maps' own, and the painting and the maps together
+ * against the startup's) and gives a within/over verdict for each, never gating, as the
+ * frame-time trend. e2e/look.spec.ts reports one load's times, annotates the maps' over their
+ * budget, holds Low's painting to the startup's, and holds the maps only to
+ * {@link BAKE_WALL_CLOCK_SLACK} times theirs.
  */
 export const STARTUP_BAKE_BUDGET_MS = 500;
 export const MAP_BAKE_BUDGET_MS = 200;
+
+/**
+ * How far over its budget one load's map bake may run in the suite before it fails. One
+ * wall-clock sample on a shared runner is not a budget check: a loaded CI runner baked the maps
+ * in 300–415 ms (#89), up to about 2× MAP_BAKE_BUDGET_MS, where a typical CI run takes 215–240 ms.
+ * 3× still catches a bake gone badly wrong (several times the work it does now).
+ */
+export const BAKE_WALL_CLOCK_SLACK = 3;
 
 /** The counts over their budget, one line each (empty when every count is within it). */
 export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): string[] {
@@ -456,3 +702,19 @@ export function frameTimes(samples: readonly number[]): FrameTimes {
     samples: samples.length,
   };
 }
+
+/**
+ * The render targets the sky's image-based light (#54; src/render/light/ibl.ts) keeps on each
+ * preset, besides those a frame draws into ({@link EXPECTED_RENDER_TARGETS}): on Medium and up
+ * the capture cube (its face the preset's `pmremSize`), the PMREM, three's PMREMGenerator's copy
+ * of the cube it filters from, and the 9 × 1 SH target (SKY_LIGHT_GPU_TARGETS); none on Low,
+ * whose SH is projected on the CPU. They are drawn only at startup and when the sun or the
+ * palette moves, never in a steady frame, so no frame's count includes them. Their textures are
+ * among each preset's live textures.
+ */
+export const SKY_LIGHT_RENDER_TARGETS: Readonly<Record<QualityPreset, number>> = {
+  low: 0,
+  medium: 4,
+  high: 4,
+  ultra: 4,
+};

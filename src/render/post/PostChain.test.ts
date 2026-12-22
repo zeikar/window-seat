@@ -8,6 +8,7 @@ import {
   NearestFilter,
   PerspectiveCamera,
   RepeatWrapping,
+  Vector3,
   Scene,
   type ToneMapping,
   type WebGLRenderer,
@@ -16,6 +17,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { QUALITY_PRESETS } from '../../config';
 import type { AoSettings } from './gtao';
+import { NO_LENS } from './FinalPass';
 import { PostChain, RENDER_PATHS, renderPathParam } from './PostChain';
 
 /** A renderer stand-in that records what each draw renders into. */
@@ -278,6 +280,151 @@ describe('PostChain ambient occlusion (#57)', () => {
     chain.dispose();
     expect(freed).toEqual(['ao', 'ao']);
     expect(chain.ao).toBeNull();
+  });
+});
+
+/** A chain at a preset's post: AO, shafts (towards `sun`), bloom and lens, as Engine.applyQuality puts them. */
+function presetChain(preset: 'medium' | 'high' | 'ultra', sun = new Vector3(0.85, 0.2, -0.49).normalize()) {
+  const stub = stubRenderer();
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 8000);
+  const p = QUALITY_PRESETS[preset];
+  const chain = new PostChain(stub.asRenderer, scene, camera, 640, 360, 1, {
+    samples: p.msaaSamples,
+    dither: dither(),
+    ao: p.gtao,
+    aoLook: AO_LOOK,
+    bloom: p.bloom,
+    bloomStrength: 0.25,
+    shafts: p.shafts,
+    shaftLook: { strength: 0.8, sunDirection: sun },
+    lens: p.grade,
+  });
+  return { ...stub, scene, camera, chain, sun };
+}
+
+describe('PostChain bloom, sun shafts and lens (#58)', () => {
+  it('draws the scene, the AO, the shafts and the bloom, then the final pass, which adds them', () => {
+    const { chain, draws, scene } = presetChain('high');
+    const bloom = chain.bloom!;
+    const shafts = chain.shafts!;
+    const passes = chain.composer.passes;
+    expect(passes.map((pass) => passes.indexOf(pass))).toEqual([0, 1, 2, 3, 4]);
+    expect([passes[1], passes[2], passes[3], passes[4]]).toEqual([chain.ao, shafts, bloom, chain.finalPass]);
+    chain.render();
+    expect(draws.filter((d) => d.object === scene)).toHaveLength(1);
+    expect(draws.map((d) => d.target)).toEqual([
+      chain.sceneTarget,
+      ...chain.ao!.targets,
+      ...shafts.targets,
+      ...bloom.targets,
+      ...[...bloom.targets].reverse().slice(1, -1),
+      null,
+    ]);
+    const final = chain.finalPass.material;
+    expect(final.defines).toHaveProperty('USE_BLOOM');
+    expect(final.defines).toHaveProperty('USE_SHAFTS');
+    expect(final.uniforms.tBloom?.value).toBe(bloom.texture);
+    expect(final.uniforms.tShafts?.value).toBe(shafts.texture);
+    // The palette's strength over the levels level 1 sums (all but level 0); the shafts' at this frame's weight.
+    expect(final.uniforms.uBloomStrength?.value).toBeCloseTo(0.25 / 4);
+    expect(final.uniforms.uShaftStrength?.value).toBeCloseTo(0.8 * shafts.weight);
+    expect(shafts.weight).toBeGreaterThan(0);
+  });
+
+  it('skips the shafts’ passes with the sun below the horizon, adding nothing of them, with no shader rebuild', () => {
+    const { chain, draws, sun } = presetChain('high');
+    chain.render();
+    const final = chain.finalPass.material;
+    const version = final.version;
+    const all = draws.length;
+    sun.set(0.85, -0.09, -0.49).normalize();
+    draws.length = 0;
+    chain.render();
+    expect(draws).toHaveLength(all - 2);
+    expect(draws.map((d) => d.target)).not.toContain(chain.shafts!.targets[0]);
+    expect(final.uniforms.uShaftStrength?.value).toBe(0);
+    expect(final.version).toBe(version);
+  });
+
+  it('puts each preset’s lens and bloom levels in force, Medium without shafts, Ultra with chromatic aberration', () => {
+    const medium = presetChain('medium').chain;
+    expect(medium.shafts).toBeNull();
+    expect(medium.bloom?.targets).toHaveLength(4);
+    expect(medium.finalPass.lens).toEqual({ vignette: true, grain: false, chromaticAberration: false });
+    expect(medium.finalPass.material.defines).toHaveProperty('VIGNETTE');
+    expect(medium.finalPass.material.defines).not.toHaveProperty('GRAIN');
+    expect(medium.finalPass.material.defines).not.toHaveProperty('USE_SHAFTS');
+    const ultra = presetChain('ultra').chain;
+    expect(ultra.finalPass.material.defines).toHaveProperty('CHROMATIC_ABERRATION');
+    expect(ultra.finalPass.material.defines).toHaveProperty('GRAIN');
+    // None by default (a bare chain, as Low's forced `?pipeline=hdr`).
+    expect(setup().chain.finalPass.lens).toEqual(NO_LENS);
+  });
+
+  it('reconfigures in place from High to Ultra, and frees bloom and the shafts when a preset has none', () => {
+    const { chain } = presetChain('high');
+    const bloom = chain.bloom!;
+    const shafts = chain.shafts!;
+    const level0 = bloom.targets[0];
+    chain.setBloom(QUALITY_PRESETS.ultra.bloom);
+    chain.setShafts(QUALITY_PRESETS.ultra.shafts);
+    expect(chain.bloom).toBe(bloom);
+    expect(chain.shafts).toBe(shafts);
+    expect(bloom.targets).toHaveLength(6);
+    expect(bloom.targets[0]).toBe(level0);
+    expect(chain.finalPass.material.uniforms.tBloom?.value).toBe(bloom.targets[1]!.texture);
+    expect(chain.finalPass.material.uniforms.uBloomStrength?.value).toBeCloseTo(0.25 / 5);
+    const freed: string[] = [];
+    for (const target of [...bloom.targets, ...shafts.targets]) target.addEventListener('dispose', () => freed.push(target.texture.name));
+    chain.setShafts(QUALITY_PRESETS.medium.shafts);
+    chain.setBloom(null);
+    expect(chain.shafts).toBeNull();
+    expect(chain.bloom).toBeNull();
+    expect(chain.composer.passes).not.toContain(bloom);
+    expect(chain.composer.passes).not.toContain(shafts);
+    expect(freed.sort()).toEqual(['bloom-0', 'bloom-1', 'bloom-2', 'bloom-3', 'bloom-4', 'bloom-5', 'shafts', 'shafts-mask']);
+    expect(chain.finalPass.material.defines).not.toHaveProperty('USE_BLOOM');
+    expect(chain.finalPass.material.defines).not.toHaveProperty('USE_SHAFTS');
+  });
+
+  it('compiles the shafts’ and bloom’s programs for their targets with the AO’s, before the final pass', () => {
+    const { chain, renderer } = presetChain('high');
+    chain.compile();
+    expect(renderer.compiled.map(({ object }) => (object as { name?: string }).name ?? 'scene')).toEqual([
+      '',
+      'gtao',
+      'gtao-denoise',
+      'shafts-mask',
+      'shafts-blur',
+      'bloom-down',
+      'bloom-up',
+      '',
+    ]);
+  });
+
+  it('moves the grain on by dt only: frozen (dt 0) it holds, and every load starts from the same frame', () => {
+    const { chain } = presetChain('high');
+    const start = chain.finalPass.grainFrame;
+    expect(presetChain('high').chain.finalPass.grainFrame).toBe(start);
+    for (let i = 0; i < 10; i++) chain.advance(0);
+    expect(chain.finalPass.grainFrame).toBe(start);
+    chain.advance(1 / 60);
+    chain.advance(1 / 60);
+    chain.advance(1 / 60);
+    expect(chain.finalPass.grainFrame).not.toBe(start);
+    chain.render();
+    expect(chain.finalPass.material.uniforms.uGrainFrame?.value).toBe(chain.finalPass.grainFrame);
+  });
+
+  it('frees bloom and the shafts with the chain', () => {
+    const { chain } = presetChain('high');
+    const freed: string[] = [];
+    for (const target of [...chain.bloom!.targets, ...chain.shafts!.targets]) target.addEventListener('dispose', () => freed.push('target'));
+    chain.dispose();
+    expect(freed).toHaveLength(7);
+    expect(chain.bloom).toBeNull();
+    expect(chain.shafts).toBeNull();
   });
 });
 

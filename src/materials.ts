@@ -442,6 +442,25 @@ export const ORM_VARIATION = { roughness: 0.08, occlusion: 0.55, sun: 0.5 } as c
 export const ORM_OCCLUSION_SCALE = 2;
 
 /**
+ * Grass blades and rice tufts (#64; render/vegetation/grass.ts), which shade in the surface
+ * family's ramp but are drawn by their own instanced material:
+ * - `normalBlend`: how far a blade's normal leans to the ground's (up), 0–1. A blade's own
+ *   normal turns every which way, and through the ramp its faces would flicker between bands;
+ *   leaned to the ground's, the grass lights as the field under it does, with only a little
+ *   variation left, so the cel bands stay calm;
+ * - `rampSoftness`: the ramp's band-edge half-width, as a surface row's;
+ * - `rootOcclusion`: the light left at a blade's root (the sky's and the sun's), rising to 1
+ *   at its tip, as in a painted meadow, darker in the depths;
+ * - `translucency`: the sunlight passing through a blade seen against the sun (it is in front
+ *   of the camera at golden hour), times the blade's colour, rising to the tip;
+ *   `translucencyPower` sharpens it about the sun's direction.
+ */
+export const BLADES = {
+  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2 },
+  rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
+} as const;
+
+/**
  * How strongly a surface's material bends its baked normal map: its row's `normalStrength`, or
  * for an atlas (whose bands carry their own) all of it.
  */

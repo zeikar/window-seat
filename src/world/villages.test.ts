@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
-  GROUND_ROW_EDGES,
+  HOUSE_ROTATION_JITTER_DEG,
   HOUSE_SHAPES,
+  NEAR_GROUND_OUTER,
   STATION_YARD_LATERAL_M,
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_FEATURE_CLEARANCE_M,
@@ -10,7 +11,7 @@ import {
 import { biomeWeights, emptyWeights, segmentStretches, stretchCore, type Biome } from './biomes';
 import { MAX_TREES_PER_KIND, TREE_KINDS } from './forests';
 import { gaugeIntrusion, type Footprint } from './gauge';
-import { chunkStart, fieldBoundary, fieldCover, generateChunk, type ChunkDescription } from './generate';
+import { chunkStart, generateChunk, type ChunkDescription } from './generate';
 import { featuresIn, nextFeature, type LineFeature } from './line';
 import {
   generateVillage,
@@ -91,25 +92,32 @@ describe('villages', () => {
     }
   });
 
-  it('stand only where the village weight is above 0, on village fields', () => {
+  it('stand only where the village weight is above 0, inside the hamlet parcels', () => {
     let houses = 0;
+    let machines = 0;
     for (const seed of SEEDS) {
       for (let k = -5; k < 80; k++) {
         const chunk = generateChunk(seed, k);
+        const hamlets = chunk.middle.parcels.filter((p) => p.kind === 'hamlet');
+        const inHamlet = (x0: number, x1: number, lateral0: number, lateral1: number): boolean =>
+          hamlets.some((p) => x0 >= p.x0 - 1e-9 && x1 <= p.x1 + 1e-9 && lateral0 >= p.lateral0 - 1e-9 && lateral1 <= p.lateral1 + 1e-9);
         for (const h of chunk.middle.houses) {
           const x = chunk.start + h.x;
           expect(biomeWeights(seed, x).village, `house at ${x}, seed ${seed}`).toBeGreaterThan(0);
-          // On a village field of its row.
-          const row = GROUND_ROW_EDGES.findIndex((e, i) => h.lateral >= e && h.lateral < (GROUND_ROW_EDGES[i + 1] ?? 0));
-          let j = Math.floor(x / 60) - 2;
-          while (fieldBoundary(seed, row, j + 1) <= x) j++;
-          expect(fieldCover(seed, row, j)).toBe('village');
+          // Its whole box, eaves and all, on its lot.
+          expect(inHamlet(h.x - h.halfX, h.x + h.halfX, h.lateral - h.halfLateral, h.lateral + h.halfLateral), `house at ${x}, seed ${seed}`).toBe(true);
           houses++;
         }
-        for (const m of chunk.middle.vendingMachines) expect(biomeWeights(seed, chunk.start + m.x).village).toBeGreaterThan(0);
+        for (const m of chunk.middle.vendingMachines) {
+          expect(biomeWeights(seed, chunk.start + m.x).village).toBeGreaterThan(0);
+          const { halfX, halfLateral } = vendingExtent(m.rotation);
+          expect(inHamlet(m.x - halfX, m.x + halfX, m.lateral - halfLateral, m.lateral + halfLateral), `machine at ${chunk.start + m.x}, seed ${seed}`).toBe(true);
+          machines++;
+        }
       }
     }
     expect(houses).toBeGreaterThan(500);
+    expect(machines).toBeGreaterThan(50);
   });
 
   it('grow denser with the village weight: none at 0, the most in a village core, and no step at chunk edges', () => {
@@ -176,6 +184,7 @@ describe('villages', () => {
   it('keep off station platforms and forecourts, crossing roads, tunnels and bridges', () => {
     let checked = 0;
     let behindStations = 0;
+    let besideLanes = 0;
     for (const seed of SEEDS) {
       for (const kind of ['station', 'crossing', 'tunnel', 'bridge'] as const) {
         let feature: LineFeature | null = nextFeature(seed, kind, -2000);
@@ -183,9 +192,19 @@ describe('villages', () => {
           const f = feature;
           for (const k of chunksOver(f.start - 120, f.end + 120)) {
             for (const b of boxes(generateChunk(seed, k))) {
+              // A crossing's road runs on as a lane that a hamlet's houses line: nothing stands
+              // on the road, nor nearer the line than its machines beside the apron.
+              if (f.kind === 'crossing') {
+                if (b.x1 <= f.roadStart || b.x0 >= f.roadEnd) {
+                  if (b.x1 > f.start && b.x0 < f.end) {
+                    expect(b.lateral0, `${b.what} at ${b.x0} by the crossing at ${f.start}, seed ${seed}`).toBeGreaterThanOrEqual(NEAR_GROUND_OUTER);
+                    besideLanes++;
+                  }
+                  continue;
+                }
+              }
               const where = `${b.what} at ${b.x0} by the ${kind} at ${f.start}, seed ${seed}`;
-              // Houses and trees keep the clearance; machines by a crossing may stand just past its aprons.
-              const keep = b.what.startsWith('vending') ? 0 : VILLAGE_FEATURE_CLEARANCE_M;
+              const keep = f.kind === 'crossing' ? 0 : VILLAGE_FEATURE_CLEARANCE_M;
               if (b.x1 <= f.start - keep || b.x0 >= f.end + keep) continue;
               // Beside a station's extent, only behind its forecourt; nothing beside any other feature.
               expect(kind, where).toBe('station');
@@ -200,6 +219,8 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(100);
     // The village goes on behind its station.
     expect(behindStations).toBeGreaterThan(20);
+    // And beside the crossings' roads.
+    expect(besideLanes).toBeGreaterThan(20);
   });
 
   it('keeps every house, vending machine and tree out of the structure gauge, over many seeds', () => {
@@ -225,35 +246,39 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(20_000);
   });
 
-  it('stay well within the pools, per house type, vending scheme and tree kind', () => {
+  describe('stay well within the pools, per house type, vending scheme and tree kind', () => {
     // The pools are sized from measured maxima, not hard bounds (world/villages.ts,
     // world/forests.ts): a sample of chunks must stay within 80% of each, so a change to the
     // shares or the odds that would come near a pool fails here first.
-    const most: Record<string, number> = {};
-    const count = (prefix: string, kinds: readonly string[]): void => {
-      const here = new Map<string, number>();
-      for (const k of kinds) here.set(k, (here.get(k) ?? 0) + 1);
-      for (const [k, n] of here) most[prefix + k] = Math.max(most[prefix + k] ?? 0, n);
-    };
-    for (let seed = 0; seed < 40; seed++) {
-      for (let k = -20; k < 280; k++) {
-        const { houses, vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
-        count('house-', houses.map((h) => h.type));
-        count('vending-', vendingMachines.map((m) => m.kind));
-        count('tree-', trees.map((t) => t.kind));
-      }
-    }
     const pools: Record<string, number> = {};
     for (const t of HOUSE_TYPES) pools[`house-${t}`] = MAX_HOUSES_PER_TYPE;
     for (const v of VILLAGE_VENDING_KINDS) pools[`vending-${v}`] = MAX_VILLAGE_VENDING_PER_KIND;
     for (const t of TREE_KINDS) pools[`tree-${t}`] = MAX_TREES_PER_KIND;
-    // Every kind turns up, and no pool is more than about three times what its kind needs.
-    expect(Object.keys(most).sort()).toEqual(Object.keys(pools).sort());
-    for (const [kind, pool] of Object.entries(pools)) {
-      const needed = most[kind] ?? 0;
-      expect(needed, kind).toBeLessThanOrEqual(0.8 * pool);
-      expect(needed, kind).toBeGreaterThan(0.3 * pool);
-    }
+
+    // 40 seeds in two halves, each well inside CI's time for one test.
+    it.each([1, 2])('over 20 seeds × 300 chunks, half %i', (half) => {
+      const most: Record<string, number> = {};
+      const count = (prefix: string, kinds: readonly string[]): void => {
+        const here = new Map<string, number>();
+        for (const k of kinds) here.set(k, (here.get(k) ?? 0) + 1);
+        for (const [k, n] of here) most[prefix + k] = Math.max(most[prefix + k] ?? 0, n);
+      };
+      for (let seed = half - 1; seed < 40; seed += 2) {
+        for (let k = -20; k < 280; k++) {
+          const { houses, vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
+          count('house-', houses.map((h) => h.type));
+          count('vending-', vendingMachines.map((m) => m.kind));
+          count('tree-', trees.map((t) => t.kind));
+        }
+      }
+      // Every kind turns up, and no pool is more than about three times what its kind needs.
+      expect(Object.keys(most).sort()).toEqual(Object.keys(pools).sort());
+      for (const [kind, pool] of Object.entries(pools)) {
+        const needed = most[kind] ?? 0;
+        expect(needed, kind).toBeLessThanOrEqual(0.8 * pool);
+        expect(needed, kind).toBeGreaterThan(0.3 * pool);
+      }
+    });
   });
 
   it('give each house a seeded quarter-turn orientation, size and type, and its box from them', () => {
@@ -267,21 +292,23 @@ describe('villages', () => {
             types.add(h.type);
             const quarter = Math.round(h.rotation / (Math.PI / 2));
             turns.add(quarter);
-            expect(Math.abs(h.rotation - quarter * (Math.PI / 2))).toBeLessThanOrEqual((10 * Math.PI) / 180);
+            expect(Math.abs(h.rotation - quarter * (Math.PI / 2))).toBeLessThanOrEqual((HOUSE_ROTATION_JITTER_DEG * Math.PI) / 180 + 1e-12);
             const shape = HOUSE_SHAPES[h.type];
-            // The box holds the walls, eaves and yard, however it is turned.
-            const reach = Math.max(shape.overhang, shape.yard);
-            expect(h.halfX).toBeGreaterThanOrEqual((Math.min(shape.width, shape.depth) / 2 + reach) * h.scale - 1e-9);
+            // The box holds the walls and eaves, however it is turned.
+            const least = (Math.min(shape.width, shape.depth) / 2 + shape.overhang) * h.scale;
+            expect(h.halfX).toBeGreaterThanOrEqual(least - 1e-9);
+            expect(h.halfLateral).toBeGreaterThanOrEqual(least - 1e-9);
             expect(h.height).toBeGreaterThan(shape.wallHeight);
           }
         }
       }
     }
-    expect([...turns].sort()).toEqual([0, 1]);
+    // Turned to a lane on any side (world/hamlets.test.ts: each to its own).
+    expect([...turns].sort((a, b) => a - b)).toEqual([-1, 0, 1, 2]);
     expect([...types].sort()).toEqual([...HOUSE_TYPES].sort());
   });
 
-  it('put vending machines in front of houses and by crossing roads, facing the line, fictional and unlit data', () => {
+  it('put vending machines on the hamlets’ lots, by crossings among them, at right angles to the line or square to it; fictional and unlit data (which road each faces: world/props.test.ts)', () => {
     let byCrossings = 0;
     let total = 0;
     for (const seed of SEEDS) {
@@ -290,7 +317,7 @@ describe('villages', () => {
         const features = featuresIn(seed, chunk.start - 20, chunk.start + chunk.length + 20);
         for (const m of chunk.middle.vendingMachines) {
           total++;
-          expect(m.rotation).toBe(0);
+          expect([-Math.PI / 2, 0, Math.PI / 2, Math.PI]).toContain(m.rotation);
           expect(Object.keys(m).sort()).toEqual(['kind', 'lateral', 'rotation', 'x']);
           const { halfX } = vendingExtent(m.rotation);
           const x = chunk.start + m.x;

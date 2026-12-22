@@ -2,7 +2,7 @@
 
 > The next station is somewhere you've never been.
 
-**Document version:** v0.2 (the look overhaul, epic #44)
+**Document version:** v0.3 (the look overhaul, epic #44, re-ordered after the mid-epic review: section 6, "The mid-epic review")
 **Project:** A Japanese local train ride in the browser, drawn like a modern anime film background, in real-time 3D
 **Goal:** A small side project that stands on its own as something to watch, a ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere)
 
@@ -12,6 +12,8 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
 
 **Identity:** an ambient ride. Elsewhere is mostly empty space with an event every 40 seconds; Window Seat is the opposite, a view that is full every second. The interest is density and rhythm (poles ticking past, a crossing bell rising and falling, a station stop every few minutes), not encounters.
 
+**The bar:** a page someone opens and then sits with for half an hour, doing nothing. Less a game than the memory of a trip, rendered. The seated, sideways view helps: the camera never goes where the world is unfinished, so every effort goes into what the window shows.
+
 ## 2. Principles
 
 - **The train drives itself.** No steering, no game, no missions, no score.
@@ -20,10 +22,13 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - Shading, silhouettes and colour are stylised: a soft ramp diffuse, coloured shadows, clean outlines and a vibrant but natural palette.
   - Light transport is physically motivated: cast shadows, sky ambient, reflections, atmosphere.
   - Where they conflict, stylisation wins for shape and colour, and physics wins for where light and shadow fall. Mood still beats realism: a physically correct frame that loses the golden-hour colour is wrong.
+- **A place, not props.** The countryside is laid out the way land is used, before anything stands on it: roads and farm tracks, irrigation ditches, paddy blocks and their levees, then a hamlet's lanes, lots, gardens, walls and hedges, and only then houses, trees and props in the places that layout made. Nothing is scattered over an open field. A better house generator can't fix a house standing alone on grass; a village generator can.
+- **One hour, one town, done beautifully first.** Golden hour over paddies and a farming hamlet is taken to its art targets (section 6) before another time of day, season or weather is added.
 - **Japanese by detail.** Sagging power lines, crossing lights, vending machines, kanji station boards, flooded paddies reflecting the sky. The detail carries the setting, not a flag or a famous landmark.
 - **Original art only.** Everything is procedural or made for this repo, apart from open-licence fonts recorded in the README (the station-name font subset). Stations and towns are fictional.
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
   - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
+  - The one exception is the art targets (section 6): concept frames made for this repo from its own screenshots. They are references to compare against, never loaded or shipped by the app, and the prompts that make them describe qualities (light, colour, density, line), never a title, a studio or an artist.
   - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (Hillaire's atmosphere, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
   - Why: so the look stays our own and needs no licence bookkeeping. A downloaded image is also the wrong tool here: a captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
 - **The screen is the star.** UI and cursor stay hidden and appear only on input.
@@ -63,8 +68,8 @@ The lighting maths lives in shared GLSL chunks, so a later port is mechanical. R
 
 ## 4. Core experience
 
-1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the countryside already moving. No click needed.
-2. The camera looks out sideways through the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
+1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After the usual dwell it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
+2. The camera looks out sideways through the window, on the train's right-hand side: the train travels towards frame left, so the landscape slides past to the right, and on a left-hand double track the opposite track (and, later, trains passing on it) lies right in front of the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
 3. The carriage sways and bumps slightly with a rail-joint rhythm.
 4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stops for a few seconds, then pulls away.
 5. Now and then the line enters a tunnel. The window goes dark and the glass shows a faint reflection of the carriage interior until daylight floods back.
@@ -129,7 +134,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - A sun-side rim lights silhouettes turned towards the sun.
   - Normal mapping is tangent-free, from screen-space derivatives, so no geometry needs tangents.
   - Materials use the metalness and roughness workflow.
-- **Outlines.** Inverted hulls with a constant pixel width outline near silhouettes (poles, houses, stations, the carriage), plus a depth-edge pass on Medium and up. The outline colour is a darkened albedo, never black. Terrain and far layers have none. With real light and shadow, outlines carry less of the look than in Phase 1, so they stay thin.
+- **Outlines.** Inverted hulls with a constant pixel width outline near silhouettes (poles, houses, stations, the carriage), plus a depth-edge pass on Medium and up. The outline colour is a darkened albedo, never black. Terrain and far layers have none. Line work is one of the cheapest and strongest parts of the anime read (section 6, "The mid-epic review"), so the depth-edge pass is not optional on Medium and up: lines stay thin, are coloured from the scene, ink convex silhouettes and ridges strongly and inside corners faintly (a second difference of linear depth keeps oblique ground clean), and fade with distance so the far view stays quiet.
 - **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model. The far ridges keep their stepped, layered fade, now tinted by the sky in their direction.
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
 - **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
@@ -156,12 +161,38 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   The Phase 1 textures (128 px, posterised) pixelate next to physically lit surfaces, so the baked maps are higher resolution and less posterised. Nothing procedural is evaluated per pixel per frame that could be baked. Startup bake budget: 500 ms of CPU or less on the CI runner.
 - **Bloom** belongs to this look: threshold-gated, for the sun, the glints on water and the bright sky. Bloom tuning for night emissives (lit windows, crossing lights, vending machines) stays in Phase 3.
 
+#### The mid-epic review (v0.3)
+
+Halfway through #44 (17 of 27 children merged), the look was reviewed against three code-built anime cities on GitHub and against an outside critique of the screenshots. Its findings re-order the rest of the epic (section 9).
+
+**What works.** The carriage interior already reads as a Japanese commuter train (straps, blue long seats, ad frames, station board, vending machines) and is not rebuilt. The sky, the lit clouds, the shadowed sun and the sky light are in place.
+
+**What is weak, in order of cost to the frame:**
+
+1. **Layout** (addressed: section 9, "The place"). Houses and trees stood on a big grass plane: every middle-band field took its cover on its own, and village houses sat in lots cut from a field, facing the line. No lanes, farm tracks, ditches, walls or gardens related them, so the parts looked placed, not lived in. This was the largest gap, and no amount of detail on the objects would have fixed it. The land is now laid out first, and everything in the middle band stands in a place that layout made.
+2. **Light coherence.** The sky is a pink golden hour, but the ground, roofs and trees don't carry its warmth. The lit band of every outside surface should sit in the sun's colour family at that hour, and the shadows in the sky's.
+3. **Depth.** The far ridges step back, but the middle and near distance have little aerial perspective, so the scale of the land doesn't read.
+4. **Vegetation.** Tree crowns are uniform lumps. A crown needs several masses of different size, lean and colour, and trees need to differ from each other.
+5. **Life.** Stations and villages need the small things that say people use them: tactile paving, stained and patched concrete, roof structure, drainpipes, timetables, weeds in cracks.
+
+**What the comparable projects do.** Three walkable anime cities built purely in code with Three.js (a level-crossing suburb, a small street, and a reconstruction of a real district) all converge on the same recipe:
+
+- stepped light with the shadow bands shifted in hue towards a cool violet, not only darkened
+- screen-space ink lines from depth (and normals), fading with distance
+- a strong cool fill opposite the sun, so shadows are coloured, never dark
+- a split-tone grade (violet darks, warm paper-white lights, lifted blacks)
+- density: painted signs, props and clutter everywhere the camera looks
+
+None of them leans on bloom, reflections or volumetric clouds for the look. So for the rest of #44, line work, the grade, aerial perspective and density come before the expensive physical features, which move to the end or out (section 9).
+
+**Art targets.** Each outside reference view (paddies, village, station, coast) gets a concept frame at the window's default framing, made for this repo from its own screenshot with the carriage and window kept in place: the target quality for that view. They live in `docs/art/` and are never loaded by the app (section 2, "Original art only"). Each screen-changing PR from here on puts its screenshot beside the target for the view it changes, and #71 signs off against them as well as against the budgets.
+
 #### The sun: three-quarter backlight, just off frame
 
-The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° from the view axis towards the direction of travel (frame right), 12° above the horizon.
+The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° from the view axis towards frame right, 12° above the horizon. The train travels towards frame left, so the sun lies towards the rear of travel, behind the train's shoulder.
 
 - At the default 16:9 view (50° vertical, about 79° horizontal field of view) the disc is about 20° beyond the right edge of the frame, and its glow fills the right-hand sky. On the widest windows the streaming plans for (3.7:1) it reaches the edge.
-- Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards the direction of travel are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake back along the line towards the viewer (an 8 m pole casts about 38 m).
+- Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards frame right (the rear of travel) are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake along the line towards frame left and the viewer (an 8 m pole casts about 38 m).
 - The ground at `N·L` about 0.2 sits in the mid band, close to the shadow edge (about 0.05 above it), so a normal map can tip its pixels back and forth across the band edge. #50, #51 and #70 keep the ground's ramp softness and normal strength low enough that the paddies and fields don't break into band noise.
 - Why not full contre-jour: the Phase 1 palette's sun, about 22° off the view axis and 9° up with the disc in frame, washed the view out with glare in the reference spike, and more of the visible faces sat in the shadow band.
 - Why not front light: a sun behind the viewer flattened the world. Faces were lit head-on and the shadows hid behind their casters.
@@ -171,7 +202,7 @@ Consequences for the children of #44:
 
 - The palette's `sunAzimuthDeg` and `sunElevationDeg` move from 22° and 9° to 60° and 12° in #50, the first change that lights by the new model. They stay palette values, tuned in #71 if needed, and the debug sun-elevation hook moves the sun, shadows, sky, ambient and reflections together.
 - The sky's clouds already keep clear of the sun's azimuth from the palette, so they follow the move.
-- Sun shafts (#58) take the sun's screen position even when it is just off frame, so the shafts fall in from the right edge. They are skipped only beyond that margin or when the sun is behind the carriage wall.
+- Sun shafts (#58) take the sun's screen position even when it is just off frame, so the shafts fall in from the right edge. They are skipped only beyond that margin (they fade out from 10° to 30° beyond the frame, so the default sun draws them at about half strength), with the sun on or below the horizon, or when the sun is behind the camera on the carriage wall's side. With the sun in frame they draw at 0.4 of that strength, rising to full 10° beyond the edge: in frame, bloom spreads the sun's glow, and the shafts' blurred sky at full strength would wash over the view. The sun's disc counts for no more than the bright sky round it (the mask clamps it). The carriage itself (nearer than its window wall) neither occludes nor takes them: they are in the air beyond the glass.
 - Shadow cascades (#55) extend their fit towards the sun for casters outside the view.
 
 #### Quality presets and budgets
@@ -189,14 +220,14 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | Normal and ORM maps | off (flat rows) | on | same | same |
 | Outlines | hulls | hulls + depth edges | same | same |
 | GTAO | off | ½ res, 8 samples | ½ res, 12 | full res, 16 |
-| Bloom / shafts | off / off | on / off | on / ¼ res | on / ½ res |
+| Bloom / shafts | off / off | on (4 levels) / off | on (5 levels) / ¼ res, 32 taps | on (6 levels) / ½ res, 48 taps |
 | Grade LUT, lens | none (no post on the direct path) | LUT, vignette | + grain | + subtle CA |
 | Clouds | lit billboards | 3 lit layers | + raymarched layer | + higher res |
 | Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
 | Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
 | Trees | crown-normal lumps | alpha cards + wind | same | + denser foliage |
 
-"Same" and "+" read from the column to the left. CA is chromatic aberration. Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post. #46 measured (b) at about 24% (p50 and p90) over the baseline on SwiftShader, so Low draws direct (a): every material tone maps and encodes sRGB itself, and the sky dithers its own gradient. Medium and up draw through the HDR target. Both candidates' numbers are in `e2e/budgets.ts`.
+"Same" and "+" read from the column to the left. CA is chromatic aberration. Since v0.3 the raymarched cloud layer (#61) and planar water reflections (#63) are deferred until after #71's sign-off and may be dropped: until then High and Ultra draw the lit cloud layers and the environment reflection, and the table keeps their rows as the intended scaling. Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post. #46 measured (b) at about 24% (p50 and p90) over the baseline on SwiftShader, so Low draws direct (a): every material tone maps and encodes sRGB itself, and the sky dithers its own gradient. Medium and up draw through the HDR target. Both candidates' numbers are in `e2e/budgets.ts`.
 
 High's 10 ms, split by subsystem (p90, ms):
 
@@ -216,14 +247,17 @@ Definitions the budgets use:
 
 - **Reference views:** seed 7, frozen at the paddies, a village, a station stop, the coast, a tunnel portal and an interior close-up (the six screenshot views of #48).
 - **Pre-epic baseline:** main at the Phase 2 sign-off (8f513e6), measured as #46 records it in `e2e/budgets.ts` at all six reference views (`REFERENCE_VIEWS` there; the interior close-up is `?view=interior`): SwiftShader frame-time p10, p50 and p90 at 1280×720, and `renderer.info` counts. The CI Chromium's SwiftShader has no timer queries, so `?gpu` shows only a CPU estimate there: a frame's time is measured as the frame drawn and waited for with a 1-pixel readback (the method is in `e2e/budgets.ts`). Low's budget compares its p90 with the baseline's p90 at 1280×720.
-- **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, Medium 1.42× or less, High 1.85× or less, Ultra 2× or less. Medium's and Ultra's limits are #48's starting point; #71 measures and tunes them. High's was 1.6× until the sun's shadows (#55) measured it: the two cascades redraw every caster in their boxes, and at the station stop, whose platform furniture is many small meshes, that is 103 shadow draws over the frame's 132, 1.79× the baseline (the other views 1.25–1.55×). Merging the platform's meshes or dropping its small casters from the far cascade would save draws but not the shadow pass's fill, which the 1.2 ms shadow line above budgets; so High's limit rose to 1.85×, and Ultra's to 2× with it; Medium's 1.4× held the station's 183 calls exactly (its floor), and GTAO's two full-screen draws (#57) took it to 185, so Medium's limit is 1.42× (186 there). The measured counts are in `e2e/budgets.ts`.
-- **Programs and textures**, against the same baseline: Low 1.2× and 1.25×, Medium 1.75× and 2.2×, High 1.8× and 2.5×, Ultra 2× and 3×. Medium's were 1.6× and 2× until the baked normal and ORM maps (#51): after #57 Medium had 40 programs at every view, all of 1.6×, and the maps add 3 programs (their variants of the surface material) and 2 textures (two shared array textures) on Medium and up, which take it to 43 programs and to 25 textures at the interior, over 2× its 12. Low draws no maps and adds nothing. The lit cloud layers (#60) then keep all three layers' textures live at every view, one more at the interior (26), over 2.1×, so Medium's textures went 2.1× → 2.2×.
+- **Draw calls** (shadow passes included), against the pre-epic baseline at the reference views: Low 1.15× or less, Medium 1.49× or less, High 1.94× or less, Ultra 1.96× or less. Low draws no more than the baseline at any view. From Medium up the station stop is the worst: its platform furniture is many small meshes, each redrawn in every shadow cascade it falls in (54 of Medium's calls there, 110 of High's and Ultra's), and a hamlet stands behind it. It draws 194 calls on Medium, 254 on High and 256 on Ultra. Medium's, High's and Ultra's limits are each the least that holds their station, to 0.01, so the next pass that draws more there raises them. Merging the platform's meshes or dropping its small casters from the far cascade would save draws but not the shadow pass's fill, which the 1.2 ms shadow line above budgets. The post adds only full-screen triangles (GTAO 2, bloom 6 to 10 by its levels, the shafts 2), the grass and rice one instanced draw per middle slot in view, and a slot's block walls, hedges, shrine and props are one mesh. The lanes, tracks, ditches, levees, yards and gardens draw in the ground's own mesh.
+- **Programs and textures**, against the same baseline: Low 1.2× and 1.25×, Medium 2.08× and 2.84×, High 2.16× and 3.25×, Ultra 2.16× and 3.34×. Every view has the same programs: 30 on Low, 52 on Medium, 54 on High and Ultra, all of each limit. Textures are tightest at the interior close-up, whose baseline has the fewest: 34 on Medium, 39 on High and 40 on Ultra, all of each limit, and 13 of 15 on Low. Low draws no baked maps, no post and no grass, and projects its SH on the CPU, so none of them adds to it.
+- **Triangles** hold the look's factors (Low 1.15×, Medium 1.9×, High and Ultra 2.7×) without the grass and the trees, which have their own allowances per preset: a middle slot's whole instanced draw counts wherever any of it is in view, so the checks take the grass's and the trees' triangles out of the frame's and hold each to its worst reference view, rounded up to 10 000. The factors are tightest at the station (42 268 triangles on Low, 70 357 on Medium, 100 179 on High and 100 181 on Ultra, whose frame is High's but for the grass and its post), rounded up to 0.1 from Medium up. The grass (`GRASS_TRIANGLES` in `e2e/budgets.ts`), worst at the paddies: Medium 280 000, High 380 000, Ultra 1.42 M, at most three slots of its clump cap (39 445 clumps a slot). The trees (`TREE_TRIANGLES`), worst at the tunnel portal, where the mountain's woods stand and every shadow cascade redraws them: Low 30 000, Medium 60 000, High and Ultra 90 000. High draws at most 1.5 M at the paddies, frame, grass and trees together.
+- **What the place cost** (section 9): `PLACE_FRAME` in `e2e/budgets.ts` holds every preset's counts at every view before and after it. It adds no program, texture or render target. Its worst added draws are at the portal (4 calls on Low, 10 on Medium, 14 on High and Ultra), then the village and station (3 on Medium, 6 or 7 on High and Ultra). The hamlet's walls and hedges and the mountain's woods are the triangles it adds, and its yards and gardens grow no grass, so from Medium up the village and station draw fewer triangles in all.
 - **Counts gate, timing trends.** Draw calls, triangles, programs, textures and render targets per preset are deterministic, committed in `e2e/budgets.ts` and checked in CI. Timing on shared runners is noisy, so it is a non-gating trend job, and real-GPU budgets are measured by the maintainer (#71).
 - **No allocation per frame** on any preset. A preset switch reallocates targets and compiles programs outside the frame callback.
 
 ### Coordinates and the moving window
 
 - The camera sits at the origin inside the carriage and looks along the train's side. Only the world moves.
+- The train travels towards frame left (`TRAVEL_SCREEN_X` in config.ts). The streamed world is laid out with the line running towards +x, as the generator describes it, and drawn as its mirror image (the world group's `scale.x = -1`; three.js turns the faces' winding for a negative determinant). Text is counter-mirrored where it is painted: the boxes the name boards' and vending machines' faces sit on run their `u` along −x, and the name board puts the next station on its left, towards the direction of travel. Whatever moves with the direction of travel (the carriage's pitch, the straps' swing along the line, the clouds' sway) takes its sign from the same constant; the sun keeps its place on screen.
 - The train's distance along the line is a float64 `number` on the CPU. Chunk positions are computed on the CPU as `chunk start - train distance` before reaching the GPU, so float32 never sees large values.
 - The line's heading stays fixed in camera space: the carriage always points the same way and the world is laid out along a path whose curves show only as the near ground curving away. (Elsewhere's slow heading drift turned its "fixed" backdrop and was removed; don't repeat it.)
 
@@ -289,6 +323,12 @@ src/
 ├── world/
 │   ├── generate.ts      # Chunk descriptions from (seed, index), no Three.js
 │   ├── biomes.ts
+│   ├── landuse.ts       # Land use before objects: lanes, farm tracks, ditches, parcels (no Three.js)
+│   ├── hamlets.ts       # A hamlet's lanes and the lots fronting them, with their yards and gardens (no Three.js)
+│   ├── hamletEdges.ts   # The block walls and hedges along those lots (no Three.js; drawn by render/hamletEdges.ts)
+│   ├── shrine.ts        # A hamlet's shrine grove: its lot, gate, hall and trees (no Three.js)
+│   ├── villages.ts      # What stands on the lots by rule: houses, vending machines, garden trees (no Three.js)
+│   ├── props.ts         # What stands on the grassy plots by roads: farm sheds, marker stones, trees (no Three.js)
 │   └── stationNames.ts
 ├── render/
 │   ├── Engine.ts        # Renderer, resize, frame loop, dt, visibility, fps cap
@@ -298,6 +338,10 @@ src/
 │   ├── bake.ts          # Startup texture painting
 │   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
 │   ├── ChunkBuilder.ts  # Chunk description → meshes and instances
+│   ├── roads.ts         # Lanes, farm tracks and ditches, written into the middle band's ground mesh
+│   ├── parcels.ts       # Parcels' ground and the paddies' levees, in the same mesh
+│   ├── hamletEdges.ts   # A chunk's block walls, hedges, shrine and props as one mesh
+│   ├── props.ts         # The shapes of the farm sheds and marker stones in that mesh
 │   ├── Sky.ts           # The sky dome; atmosphere/ supplies its radiance
 │   ├── Carriage.ts      # Interior foreground, sway, glass reflection
 │   ├── gpuTimer.ts
@@ -364,6 +408,29 @@ src/
 - More detail on poles, wires and fences (#67), houses (#68), stations (#69), and terrain and ridges (#70)
 - A sign-off against the per-preset budgets on real hardware (#71)
 
+**Order of the remaining work (v0.3).** After the mid-epic review (section 6), the open children and the new work run in this order. Each step starts once the one before it is merged, unless it touches different files.
+
+1. **Art targets.** Concept frames for the paddies, village, station and coast views (section 6, "Art targets"). Made outside the code; the maintainer commits them to `docs/art/`.
+2. **The place** (done, #94). The land-use layout (below). It came before the detail children because detail on badly placed objects is wasted.
+3. **Light, line and depth.** Aerial perspective and height fog (#53, draft PR #87), the ink lines (#56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
+4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (#62), so flooded paddies reflect the sky.
+5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70), with a procedural wear layer baked into the maps (grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
+6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
+7. **Sign-off** (#71), against the budgets and the art targets.
+
+Deferred until after the sign-off, and dropped if they don't earn their cost: the raymarched cumulus layer (#61) and planar reflections (#63). Time of day, weather and seasons wait for Phase 3 (section 2, "One hour, one town").
+
+**The place** (done, #94). Generation lays out land use before objects, still as pure functions of seed and world position, in the same chunks:
+
+- the line and its track
+- roads: each crossing road goes on as a lane into the land, and farm tracks follow the edges of paddy blocks
+- water: irrigation ditches beside the farm tracks, feeding the paddies, and the rivers that exist today
+- parcels: paddy blocks with levees, dry fields, and orchards or groves at the edges of the hills
+- the hamlet: lanes, lots that front onto them, gardens, block walls and hedges, a shrine grove
+- houses facing their lane, not the track; then trees, vending machines and props in gardens, by roadsides and at corners
+
+The rules it keeps are in section 10.
+
 **Done when:**
 
 - Low, Medium, High and Ultra exist. `?quality=` and the UI control override the choice, and auto-selection picks a preset from measured frame time with hysteresis.
@@ -371,10 +438,12 @@ src/
 - The scene has a physical sky, aerial perspective and height fog, image-based lighting, sun shadows (Medium and up), GTAO, bloom and sun shafts (gated by preset), lit layered clouds, shaded and reflective water, grass, rice and card-foliage trees with wind, a PBR carriage interior, and detailed poles, wires, houses, stations and terrain.
 - Each preset is within its p90 GPU budget at the reference views (section 6), measured on real hardware by the procedure of GitHub issue #21, and the 60 fps cap still holds.
 - Draw calls, triangles, programs, textures and render targets stay within the committed per-preset budgets in the e2e budget check, and nothing new allocates per frame.
-- CI e2e runs at Low by default and is sharded, so every job finishes within its 20-minute limit and every test within 60 s. Screenshot baselines cover the fixed-seed reference views, and Medium, High and Ultra get compile-and-draw smoke tests.
+- CI e2e runs at Low by default and is sharded, so every job finishes within its 15-minute limit and every test within its 60 s (120 s for Ultra's views and the 3× display's test, as room for a slow runner). Screenshot baselines cover the fixed-seed reference views, and Medium, High and Ultra get compile-and-draw smoke tests.
 - A debug hook that changes the sun's elevation updates the sun, shadows, sky, ambient and reflections, with no allocation in the render loop.
 - Every asset is procedural or made for this repo, apart from open-licence fonts recorded in the README, and the README asset table is current.
 - Every PR of the epic that changed the screen included Low e2e screenshots, plus a High screenshot where the feature is Medium-and-up only.
+- Each outside reference view sits beside its art target in #71's sign-off, and the maintainer accepts the comparison.
+- [x] No house, tree or vending machine stands on open field cover: each is in a lot, a garden, a grove or by a road, and every house fronts a lane or road.
 
 ### Phase 3: Time and weather
 
@@ -385,11 +454,13 @@ src/
 - Rain on the glass, snow, overcast (optional list)
 - Seasons (optional list)
 
+It starts only after the look's sign-off against its art targets: one hour and one town made beautiful before more hours and weathers are added.
+
 **Done when:** a full day cycle runs without a visible cut, night is readable and lit, and a 30-minute soak stays flat.
 
 ### Phase 4: Polish
 
-- Soundscape (muted by default)
+- Soundscape (muted by default): the train's running sound, the rail joints, a crossing bell passing, rain on the glass when it rains
 - Performance pass driven by the GPU timer
 - More station, house and biome variety
 
@@ -409,6 +480,7 @@ src/
 - [ ] The aspect ratio is correct after resizing.
 - [ ] After 30 minutes, heap, frame time and renderer resource counts have not drifted.
 - [ ] Asset paths, including the font subset, resolve at `https://zeikar.dev/window-seat/`.
+- [ ] No house, tree or vending machine stands on open field cover, and every house fronts a lane or road.
 - [ ] Each quality preset stays within its frame budget at the reference views.
 - [ ] The quality preset is picked automatically and can be overridden.
 
@@ -422,7 +494,7 @@ You are a senior frontend and graphics engineer. Using this spec:
 2. Start with Vite + TypeScript + Three.js. Add no UI framework.
 3. Keep the world generator free of Three.js, and the engine free of the DOM UI.
 4. The floating train distance, seeded chunks, baked textures, fps cap and GPU timer in section 6 are required design, and so are the linear HDR pipeline, the quality presets and their budgets, `palette.ts` as the only source of colours and light inputs plus `materials.ts` as the only source of material parameters, and baking once at startup whatever can be baked. If you find a reason to do any of them differently, say so in the issue before implementing.
-5. The look matters as much as correctness. A PR that changes what is on screen includes screenshots from the Low e2e run, plus a High screenshot when the feature is on Medium and up only.
+5. The look matters as much as correctness. A PR that changes what is on screen includes screenshots from the Low e2e run, plus a High screenshot when the feature is on Medium and up only, and puts them beside the view's art target when one exists.
 6. Don't build ahead of the current phase. Record new ideas only in `IDEAS.md`.
 7. Every asset is procedural or made for this repo, apart from open-licence fonts recorded in the README. No third-party textures, models, HDRIs, LUTs, noise textures or game assets (section 2, "Original art only").
 

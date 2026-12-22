@@ -1,55 +1,24 @@
 import { expect, test, type Page } from '@playwright/test';
-import { PRESETS, type QualityPreset } from '../src/render/quality';
-import { GTAO_ADDS, referenceQuery, type ReferenceViewName, type RenderMeasure } from './budgets';
-import { expectPlatformShadows } from './shadowProbe';
-import { expectSurfaceProbe } from './surfaceProbe';
+import { CRUISE_SPEED, STATION_BRAKE_DECEL } from '../src/config';
+import { GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, referenceQuery, type ReferenceViewName, type RenderMeasure } from './budgets';
+import { grid, sum, type Pixel, type Point } from './points';
 import { RENDER_WAIT } from './timing';
-import { expectFrozenFramesIdentical, expectWithinBudget, frameCounts, openView, SMALL_VIEWPORT, VIEW_NAMES, waitFrames, watchProblems } from './views';
+import { frameCounts, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
 
-// Smoke tests of the presets above Low (#48), at every reference view of e2e/budgets.ts:
-// `?quality=medium|high|ultra` at 640×360, frozen, a few frames each. Each draws through its
-// HDR target with its MSAA samples and no WebGL, shader or page error, draws into exactly its
-// render targets, stays within its render budget (programs among the counts), and frozen frames
-// are pixel-identical. Low's views are checked with its screenshots (e2e/screens.spec.ts). At
-// High's first view, the surface material is also probed against its CPU mirror; at Medium's
-// station, the sun's cast shadows on it are read on and off.
+// Effects of the presets above Low, each at a reference view of e2e/budgets.ts at 640×360,
+// against the same frame without it (the views and their budgets: e2e/visualPresets.spec.ts; the
+// bloom and the sun shafts: e2e/bloom.spec.ts).
 //
-// Then GTAO (#57) at Medium, against the same view with `?ao=0`: creases darken towards the
+// GTAO (#57) at Medium, against the same view with `?ao=0`: creases darken towards the
 // palette's blue-violet AO tint, the sky and the far band keep their exact bytes, open ground is
 // never lightened nor greyed, the window frame's own AO does not spill onto the view beside it,
 // and the frame adds only GTAO's own passes (no scene re-render).
+//
+// Then the grass and rice (#64) at Medium and High, standing at the first station: they draw
+// there, hold still while frozen, and sway in the wind as the ride's time runs (and nothing else
+// on that ground moves with it).
 
 test.use({ viewport: SMALL_VIEWPORT });
-
-const PRESETS_ABOVE_LOW: readonly QualityPreset[] = ['medium', 'high', 'ultra'];
-
-for (const preset of PRESETS_ABOVE_LOW) {
-  test.describe(`?quality=${preset}`, () => {
-    for (const view of VIEW_NAMES) {
-      test(`at the ${view} view: draws without errors, within its render budget, frozen frames identical`, async ({ page }) => {
-        const problems = watchProblems(page);
-        await openView(page, view, preset);
-        expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({
-          path: PRESETS[preset].renderPath,
-          samples: PRESETS[preset].msaaSamples,
-          ao: { resolution: PRESETS[preset].gtao.resolution, directions: PRESETS[preset].gtao.directions },
-        });
-        await expectWithinBudget(page, preset, view);
-        await expectFrozenFramesIdentical(page, `${preset} at ${view}`);
-        // The surface material at High's defines (the sky's environment specular) against its
-        // CPU mirror, once (Low's: e2e/look.spec.ts).
-        if (preset === 'high' && view === VIEW_NAMES[0]) await expectSurfaceProbe(page, 'High');
-        // The sun's cast shadows on the surface material (the platform's concrete), on and off,
-        // in this page load (the ground's: e2e/shadows.spec.ts).
-        if (preset === 'medium' && view === 'station') await expectPlatformShadows(page);
-        expect(problems).toEqual([]);
-      });
-    }
-  });
-}
-
-type Pixel = [number, number, number, number];
-type Point = readonly [number, number];
 
 /** A frame of a reference view at Medium, with or without AO: pixels at `points`, and its counts. */
 async function mediumFrame(page: Page, view: ReferenceViewName, ao: boolean, points: readonly Point[]) {
@@ -62,14 +31,6 @@ async function mediumFrame(page: Page, view: ReferenceViewName, ao: boolean, poi
   return { pixels, counts };
 }
 
-/** A grid of `nx` × `ny` points over a box of the canvas (fractions from the top left). */
-function grid(x0: number, x1: number, y0: number, y1: number, nx: number, ny = nx): Point[] {
-  const points: Point[] = [];
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) points.push([x0 + ((x1 - x0) * i) / (nx - 1), y0 + ((y1 - y0) * j) / (ny - 1)]);
-  return points;
-}
-
-const sum = ([r, g, b]: Pixel): number => r + g + b;
 const blueOverRed = ([r, , b]: Pixel): number => b / Math.max(r, 1);
 
 /**
@@ -95,9 +56,12 @@ function expectGtaoAdds(on: RenderMeasure, off: RenderMeasure, where: string): v
 }
 
 test.describe('GTAO at Medium (#57), against ?ao=0', () => {
-  // The village: the underside of the near house's pent roof (pixel by pixel along the band of
-  // the frame it runs along), and points of sky, cloud and far ridges between the straps and wires.
-  const EAVES = grid(0.31, 0.47, 0.405, 0.42, 48, 4);
+  // The station: the underside of the platform roof's eave, where it meets the beam along it
+  // (pixel by pixel along the band of the frame it runs along, between the window's left edge and
+  // the first grab pole). The village view's houses stand back in their hamlet lots since #97
+  // (its nearest about 40 m out), too far for the AO to darken their eaves clearly.
+  const EAVES = grid(0.15, 0.33, 0.255, 0.267, 48, 4);
+  // The village: points of sky, cloud and far ridges between the straps and wires.
   const SKY = [
     [0.1, 0.2],
     [0.13, 0.24],
@@ -115,21 +79,27 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   ] as const satisfies readonly Point[];
   // Open ground, flat and in the open: AO never lightens it, and leaves it all but as it was
   // (on average: grass, where it draws, may darken a point or two of it).
-  const GROUND = grid(0.06, 0.3, 0.5, 0.58, 6);
+  const GROUND = grid(0.7, 0.94, 0.5, 0.58, 6);
   const GROUND_MEAN_DARKENING = 4;
 
-  test('at the village view: an eave underside darkens towards blue, the sky and far band keep their bytes, no scene re-render', async ({
-    page,
-  }) => {
+  test('at the station view: the platform roof’s eave underside darkens towards blue, no scene re-render', async ({ page }) => {
     const problems = watchProblems(page);
-    const points = [...EAVES, ...SKY, ...GROUND];
+    const on = await mediumFrame(page, 'station', true, EAVES);
+    const off = await mediumFrame(page, 'station', false, EAVES);
+    expectCreaseDarkens(on.pixels, off.pixels, 'station eave');
+    expectGtaoAdds(on.counts, off.counts, 'station');
+    expect(problems).toEqual([]);
+  });
+
+  test('at the village view: the sky and far band keep their bytes, open ground all but as it was, no scene re-render', async ({ page }) => {
+    const problems = watchProblems(page);
+    const points = [...SKY, ...GROUND];
     const on = await mediumFrame(page, 'village', true, points);
     const off = await mediumFrame(page, 'village', false, points);
     const part = (frame: { pixels: Pixel[] }, from: number, count: number) => frame.pixels.slice(from, from + count);
 
-    expectCreaseDarkens(part(on, 0, EAVES.length), part(off, 0, EAVES.length), 'village eave');
-    expect(part(on, EAVES.length, SKY.length), 'the sky and far band, bit for bit').toEqual(part(off, EAVES.length, SKY.length));
-    const ground = EAVES.length + SKY.length;
+    expect(part(on, 0, SKY.length), 'the sky and far band, bit for bit').toEqual(part(off, 0, SKY.length));
+    const ground = SKY.length;
     const groundOn = part(on, ground, GROUND.length);
     const groundOff = part(off, ground, GROUND.length);
     for (let k = 0; k < GROUND.length; k++) expect(sum(groundOn[k]!), `open ground, point ${k}`).toBeLessThanOrEqual(sum(groundOff[k]!));
@@ -173,4 +143,54 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
     expectGtaoAdds(on.counts, off.counts, 'interior');
     expect(problems).toEqual([]);
   });
+});
+
+test.describe('grass and rice (#64), on Medium and up', () => {
+  // Standing at the first station (the station view): the train is at rest, so in the wind only
+  // the grass behind the platform's railing moves. Points over that grass, clear of the posts (at
+  // the window's right, between the grab poles: the vending machine stands at its left), down to
+  // the station yard's verge just beyond the railing (#97: its grass is a yard's, sparser).
+  const GRASS = grid(0.665, 0.885, 0.49, 0.56, 12, 6);
+  const changed = (a: Pixel[], b: Pixel[]): number => a.filter((p, k) => p.some((v, c) => Math.abs(v - b[k]![c]!) > 2)).length;
+  // 100 m before the braking point at cruise; about 34 s later the train stands at the stop.
+  const stop = REFERENCE_VIEWS.station.freeze;
+  const before = stop - CRUISE_SPEED ** 2 / (2 * STATION_BRAKE_DECEL) - 100;
+
+  for (const preset of ['medium', 'high'] as const) {
+    test(`at ${preset}: draws at the station, holds still while frozen, and sways in the wind as the ride’s time runs`, async ({ page }) => {
+      const problems = watchProblems(page);
+      await page.goto(`./?seed=${REFERENCE_SEED}&freeze=${before}&quality=${preset}`);
+      await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+      const arrival = await page.evaluate(() => window.__windowSeat!.simulate(36, 1 / 30).map((s) => s.state));
+      expect(arrival).toEqual(['RUNNING', 'BRAKING', 'STOPPED']);
+      const where = () => page.evaluate(() => [window.__windowSeat!.rideState, window.__windowSeat!.distance] as const);
+      const at = await where();
+      expect(at[0]).toBe('STOPPED');
+      expect(Math.abs(at[1] - stop)).toBeLessThan(1e-6);
+      const read = () => page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], GRASS);
+      const show = (visible: boolean) => page.evaluate((v) => window.__windowSeat!.setMeshesVisible('grass', v), visible);
+      // A fifth of a second of the ride's time (the wind runs on its dt), standing at the stop.
+      const wait = () => page.evaluate(() => void window.__windowSeat!.simulate(0.2, 1 / 30));
+
+      // Frozen: the same pixels frame after frame.
+      const shown = await read();
+      await waitFrames(page, 2);
+      expect(await read()).toEqual(shown);
+      // The grass is what is drawn there: hidden, most of the points change.
+      expect(await show(false)).toBeGreaterThan(0);
+      const bare = await read();
+      expect(changed(shown, bare), 'points the grass covers').toBeGreaterThan(GRASS.length / 3);
+      // With the grass hidden, the ride's time leaves those points as they were (nothing else
+      // there moves while the train stands)...
+      await wait();
+      expect(changed(await read(), bare), 'points that move without the grass').toBe(0);
+      // ...and with it shown, the wind moves them.
+      await show(true);
+      const still = await read();
+      await wait();
+      expect(changed(still, await read()), 'points the wind moves').toBeGreaterThanOrEqual(3);
+      expect(await where()).toEqual(at);
+      expect(problems).toEqual([]);
+    });
+  }
 });

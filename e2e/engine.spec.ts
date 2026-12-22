@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
 
@@ -70,6 +71,8 @@ test('a tab hidden for a long time comes back without the world jumping', async 
   });
   await page.goto('./');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  // It starts standing at its first station: ride on through the stop first.
+  await departStation(page);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(1);
 
   const GRID: [number, number] = [32, 18];
@@ -120,14 +123,18 @@ test.describe('on a 3x display', () => {
   test('the pixel ratio is capped at 2', async ({ page }) => {
     const errors = collectErrors(page);
     // Ultra, the preset whose own cap is the global one (the e2e build starts on Low). Sizes
-    // only, so without its AO (#57): full-resolution GTAO at 2560×1440 takes seconds a frame on
-    // SwiftShader (its draws are tested by e2e/presets.spec.ts).
-    await page.goto('./?quality=ultra&ao=0');
+    // only, so without its AO (#57): full-resolution GTAO takes seconds a frame on
+    // SwiftShader (its draws are tested by e2e/visualPresets.spec.ts). Frozen at the start of the line,
+    // as a ride used to start: a fresh ride now starts at its first station (#92), whose frame at
+    // Ultra is the heaviest of all. At 640×360 CSS, a 1280×720 buffer: at 2560×1440 a screenshot
+    // alone took some 14 s, and on CI the next test's context then hung in its setup (#104).
+    await page.setViewportSize(SMALL_VIEWPORT);
+    await page.goto('./?seed=7&freeze=0&quality=ultra&ao=0');
     const canvas = page.locator('#app canvas');
     await expect(canvas).toBeVisible();
 
     expect(await page.evaluate(() => window.devicePixelRatio)).toBe(3);
-    await expect.poll(() => page.evaluate(() => window.__windowSeat?.pixelRatio)).toBe(2);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.pixelRatio), RENDER_WAIT).toBe(2);
 
     const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
@@ -136,7 +143,9 @@ test.describe('on a 3x display', () => {
   });
 
   test('each preset draws at its own render scale, and an unknown ?quality= is auto, acting as Medium', async ({ page }) => {
-    test.setTimeout(60_000);
+    // Ultra's frames here are 1280×720 at the paddies, with its grass (#64, 1.45 M triangles)
+    // vertex-shaded on the CPU by SwiftShader: 60 s was at the edge on CI.
+    test.setTimeout(120_000);
     const errors = collectErrors(page);
     // Sizes only: at 640×360 CSS, so Ultra's buffer at 3x is 1280×720 and the switches stay cheap.
     await page.setViewportSize(SMALL_VIEWPORT);

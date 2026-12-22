@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { RENDER_WAIT } from './e2e/timing';
 
 // Not 4173, the default `vite preview` port, so a running preview of the production
 // build is never mistaken for the e2e build.
@@ -14,14 +15,20 @@ const swiftshader = {
 
 export default defineConfig({
   testDir: 'e2e',
+  // CI's shards split the tests by count, in the order of the files' names (then of the tests in
+  // each). A slow file's name places it among quick ones, so the shards take about as long as
+  // each other: e2e/bloom.spec.ts shares the first with the controls' quick tests, and the last
+  // two share out e2e/visualPresets.spec.ts and e2e/withoutEffects.spec.ts.
   fullyParallel: true,
   // On CI, one test at a time: SwiftShader renders on the CPU and uses every core, so two
   // browsers drawing at once starve each other to a frame or two a second.
   workers: process.env.CI ? 1 : undefined,
   // Software rendering on a shared runner is slow; the waits for frames allow for it (see
-  // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails. No test may
-  // take longer than 60 s on CI (#48), so none sets a longer timeout: one that needs more draws
-  // at 640×360 (e2e/views.ts, SMALL_VIEWPORT) or is split.
+  // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails. A test
+  // should take well under 60 s on CI (#48): one that needs more draws at 640×360 (e2e/views.ts,
+  // SMALL_VIEWPORT; a long ride that only counts resources at 320×180, COUNTS_VIEWPORT) or is
+  // split. Only Ultra's views and the 3× display's test set a longer timeout (120 s), as room for
+  // a slow runner.
   timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: 0,
@@ -34,6 +41,9 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}{ext}',
   updateSnapshots: process.env.CI ? 'none' : 'missing',
   expect: {
+    // A shared runner's SwiftShader can hold the page's main thread for seconds at a time, so
+    // even a wait for something quick (a resize, a key press) gets the renderer's wait on CI.
+    timeout: process.env.CI ? RENDER_WAIT.timeout : 5_000,
     // SwiftShader's output can differ a little between runner CPUs: tolerate a few pixels.
     toHaveScreenshot: { maxDiffPixelRatio: 0.01, threshold: 0.15 },
   },

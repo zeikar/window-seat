@@ -13,9 +13,13 @@ import {
 } from '../config';
 import { shoreFootprints } from './coast';
 import { treeFootprints } from './forests';
+import { hamletEdgeFootprints } from './hamletEdges';
 import { crossingFootprints } from './crossings';
+import { landDitchFootprints, landParcelFootprints, landRoadFootprints } from './landuse';
 import type { ChunkDescription } from './generate';
+import { propFootprints } from './props';
 import { bridgeFootprints, riverFootprints } from './river';
+import { shrineFootprints } from './shrine';
 import { stationFootprints } from './stations';
 import { trackCentreline } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
@@ -159,6 +163,9 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   houseFootprints,
   vendingFootprints,
   treeFootprints,
+  propFootprints,
+  hamletEdgeFootprints,
+  shrineFootprints,
   crossingFootprints,
   bridgeFootprints,
   riverFootprints,
@@ -168,6 +175,9 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   tunnelLampFootprints,
   tunnelPortalFootprints,
   tunnelHillFootprints,
+  landRoadFootprints,
+  landDitchFootprints,
+  landParcelFootprints,
 ];
 
 /** A box round every object the chunk description makes (at full pole density). */

@@ -12,9 +12,8 @@ import {
   FENCE_POST_SPACING,
   FENCE_PRESENCE,
   FENCE_RUN_POSTS,
-  FIELD_INNER_JITTER,
-  FIELD_LENGTH,
-  GROUND_ROW_EDGES,
+  MIDDLE_BAND_MAX,
+  MIDDLE_BAND_MIN,
   POLE_HEIGHT,
   POLE_LATERAL,
   POLE_RADIUS,
@@ -26,12 +25,15 @@ import {
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
-import { generateShore, ridgeScale, type ShoreSample } from './coast';
+import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
-import { fieldBoundary, fieldCover, SALT_FIELD_KIND, type GroundCover } from './fields';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { generateHamletEdges, type HamletEdge } from './hamletEdges';
+import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
+import type { Prop } from './props';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
+import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
@@ -118,16 +120,37 @@ export interface EmbankmentSample {
   toeHalfWidth: number;
 }
 
-export { fieldBoundary, fieldCover, type GroundCover };
+/**
+ * What covers a ground strip: its parcel's kind (world/landuse.ts), but a hamlet's lot is its
+ * bare `yard` and its `garden` (world/hamlets.ts), one strip each, and its shrine grove (world/shrine.ts)
+ * `yard` where it is swept and `hamlet` grass round that; `verge` for a verge plot
+ * by a road (world/props.ts) and for open grass the land use leaves out beside a line feature (a
+ * station's yard, a crossing's, a bridge's or a tunnel's clearance), or `shore` for what it leaves out beyond the coast's land reach (the
+ * ground under the sea wall, the sand and the sea: world/coast.ts, landReach).
+ */
+export type GroundCover = ParcelKind | 'yard' | 'garden' | 'verge' | 'shore';
 
-/** A rectangle of one cover in one middle-band row, clipped to the chunk. */
+/**
+ * The middle band's ground in a chunk: one strip for each parcel of the land use
+ * (world/landuse.ts) that lies in the chunk (two for a lot: its yard and its garden), clipped
+ * to it, and `verge` and `shore` strips for the open ground the layout leaves out between them
+ * (none lies under a road, farm track, ditch, parcel or river valley). The parcels lie between the roads, tracks and ditches and keep clear of the
+ * river valleys, so nothing is cut out of them.
+ */
 export interface GroundStrip {
+  /** The parcel's id (world/landuse.ts), or null for a verge strip. */
+  parcel: number | null;
+  /** The row of its block the strip lies in, nearest first (world/landuse.ts, parcelRow). */
   row: number;
-  /** Global index of the field within its row; a field cut by a chunk edge keeps it. */
-  field: number;
-  /** Chosen from the biome weights at the field's middle, so the covers blend where biomes do. */
+  /**
+   * The parcel's whole extent along the line (chunk-local, unclipped): its levees run round the
+   * whole parcel, so a parcel cut by a chunk edge keeps them where it really ends. A yard's, a
+   * garden's and a verge strip's are their own. Across the line the parcel is the strip.
+   */
+  parcelX0: number;
+  parcelX1: number;
   cover: GroundCover;
-  /** Per-field variation in [0, 1) for colour and texture offsets. */
+  /** Per-parcel variation in [0, 1) for colour and texture offsets. */
   shade: number;
   x0: number;
   x1: number;
@@ -182,31 +205,51 @@ export interface ChunkDescription {
     tunnelPortals: TunnelPortal[];
   };
   middle: {
-    /** Fields and paddies, none inside a river valley (a bridge's extent). */
+    /** The parcels' strips and the open verge between them, none inside a river valley (a bridge's extent). */
     groundStrips: GroundStrip[];
     /** The river valley under every bridge overlapping the chunk, chunk-local (world/river.ts). */
     rivers: RiverValley[];
     /** The coast's shoreline along the chunk where it has sea, else empty (world/coast.ts). */
     shore: ShoreSample[];
-    /** Houses, vending machines and trees on the village and forest fields (world/villages.ts, world/forests.ts). */
+    /** Houses, vending machines and trees on the hamlet, forest, orchard, grove and verge parcels (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
     trees: Tree[];
+    /** The farm sheds and marker stones by the roads, on verge plots and at a hamlet's street corners (world/props.ts). */
+    props: Prop[];
+    /**
+     * The block walls and hedges along the hamlets' lots overlapping the chunk
+     * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
+     */
+    hamletEdges: HamletEdge[];
+    /** The gates and halls of the hamlets' shrine groves (world/shrine.ts). */
+    shrines: ShrinePart[];
     /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
     tunnelHills: TunnelHill[];
+    /**
+     * The land use (world/landuse.ts): every lane, farm track, irrigation ditch and parcel
+     * overlapping the chunk, each with its id and its whole extent along the line (chunk-local
+     * and unclipped: draw what lies in [0, length)). The middle band's ground draws the roads,
+     * tracks and ditches (render/roads.ts), and the parcels from `groundStrips`.
+     */
+    roads: LandRoad[];
+    ditches: LandDitch[];
+    parcels: LandParcel[];
   };
   far: {
     ridges: RidgeLayer[];
   };
 }
 
-// Independent hash streams sharing a seed (the fields' own, 0x4001, 0x4801 and 0x5801, are in
-// world/fields.ts).
+// Independent hash streams sharing a seed.
 const SALT_POLE = 0x1001;
 const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
-const SALT_FIELD_INNER = 0x4c01;
+/** A parcel's shade, by its id. */
+const SALT_PARCEL_SHADE = 0x4901;
 const SALT_RIDGE = 0x5001;
+/** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
+const VERGE_MIN_M = 0.01;
 
 /** Embankment slope noise wavelength (m). */
 const EMBANKMENT_WAVELENGTH = 150;
@@ -372,37 +415,50 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
   return samples;
 }
 
-function generateGround(
-  seed: number,
-  start: number,
-  end: number,
-  features: readonly LineFeature[] = featuresIn(seed, start, end),
-): GroundStrip[] {
+function generateGround(seed: number, start: number, end: number, land: LandUse, features: readonly LineFeature[]): GroundStrip[] {
+  const length = end - start;
   const strips: GroundStrip[] = [];
-  // River valleys drop below the fields: no strip runs into one (world/river.ts).
+  // One strip per parcel in the chunk: the parcels lie between the roads, tracks and ditches,
+  // and clear of the river valleys (world/landuse.ts).
+  const strip = (p: LandParcel, box: LandBox, cover: GroundCover): void => {
+    const x0 = Math.max(box.x0, 0);
+    const x1 = Math.min(box.x1, length);
+    if (x1 <= x0) return;
+    const { lateral0, lateral1 } = box;
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
+  };
+  for (const p of land.parcels) {
+    if (p.shrine) {
+      // A shrine grove: its swept path and forecourt, and the rough grass round them.
+      for (const box of p.shrine.swept) strip(p, box, 'yard');
+      for (const box of cutByLand(p.shrine.swept, p.x0, p.x1, p.lateral0, p.lateral1)) strip(p, box, p.kind);
+      continue;
+    }
+    if (!p.lot) {
+      strip(p, p, p.kind);
+      continue;
+    }
+    if (p.lot.yard) strip(p, p.lot.yard, 'yard');
+    strip(p, p.lot.garden, 'garden');
+  }
+  // The open ground the layout leaves out beside the line's features (world/landuse.ts,
+  // exclusions): everything of the band the parcels, roads, tracks and ditches leave, but the
+  // river valleys, which drop below the ground (world/river.ts). A piece is verge out to the
+  // coast's land reach along it, and shore beyond.
   const valleys = features.filter((f) => f.kind === 'bridge');
-  for (let row = 0; row + 1 < GROUND_ROW_EDGES.length; row++) {
-    const edge = GROUND_ROW_EDGES[row] ?? 0;
-    const lateral1 = GROUND_ROW_EDGES[row + 1] ?? edge;
-    const first = Math.floor(start / FIELD_LENGTH) - 1;
-    const last = Math.ceil(end / FIELD_LENGTH) + 1;
-    for (let j = first; j <= last; j++) {
-      const b0 = fieldBoundary(seed, row, j);
-      const b1 = fieldBoundary(seed, row, j + 1);
-      if (b1 <= start || b0 >= end) continue;
-      // The nearest row's fields start at staggered distances from the line, past the verge.
-      const lateral0 = row === 0 ? edge + hash01(seed, j, SALT_FIELD_INNER) * FIELD_INNER_JITTER : edge;
-      for (const [x0, x1] of landSpans(valleys, Math.max(b0, start), Math.min(b1, end))) {
-        strips.push({
-          row,
-          field: j,
-          cover: fieldCover(seed, row, j),
-          shade: hash01(seed, j, SALT_FIELD_KIND + 0x100 + row),
-          x0: x0 - start,
-          x1: x1 - start,
-          lateral0,
-          lateral1,
-        });
+  const cuts: LandBox[] = [...land.roads, ...land.ditches, ...land.parcels];
+  const open = (piece: LandBox, cover: 'verge' | 'shore'): void => {
+    strips.push({ parcel: null, row: parcelRow(piece), parcelX0: piece.x0, parcelX1: piece.x1, cover, shade: 0.5, ...piece });
+  };
+  for (const [a, b] of landSpans(valleys, start, end)) {
+    for (const piece of cutByLand(cuts, a - start, b - start, MIDDLE_BAND_MIN, MIDDLE_BAND_MAX)) {
+      if (piece.x1 - piece.x0 < VERGE_MIN_M || piece.lateral1 - piece.lateral0 < VERGE_MIN_M) continue;
+      const reach = landReachOver(seed, start + piece.x0, start + piece.x1);
+      if (reach - piece.lateral0 < VERGE_MIN_M) open(piece, 'shore');
+      else if (piece.lateral1 - reach < VERGE_MIN_M) open(piece, 'verge');
+      else {
+        open({ ...piece, lateral1: reach }, 'verge');
+        open({ ...piece, lateral0: reach }, 'shore');
       }
     }
   }
@@ -466,6 +522,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const end = chunkStart(index + 1);
   const length = end - start;
   const village = generateVillage(s, start, end);
+  const land = generateLandUse(s, start, end);
   const lineFeatures = featuresIn(s, start, end);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
@@ -485,13 +542,19 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       ...generateTunnelNear(s, start, length),
     },
     middle: {
-      groundStrips: generateGround(s, start, end, lineFeatures),
+      groundStrips: generateGround(s, start, end, land, lineFeatures),
       rivers: generateRivers(s, start, end, lineFeatures),
       shore: generateShore(s, start, length),
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
+      props: village.props,
+      hamletEdges: generateHamletEdges(s, start, end),
+      shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),
+      roads: land.roads,
+      ditches: land.ditches,
+      parcels: land.parcels,
     },
     far: { ridges: generateRidges(s, start, length) },
   };

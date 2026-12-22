@@ -41,6 +41,7 @@ import {
   STATION_RAFTER_DEPTH_M,
   STATION_RAFTER_WIDTH_M,
   STATION_SEAM_OVERLAP_M,
+  TRAVEL_SCREEN_X,
   VENDING_HEIGHT_M,
   VENDING_WIDTH_M,
 } from '../config';
@@ -134,8 +135,9 @@ const BOARD_LAYOUT = {
 /**
  * Paint a station's name board on a `width` × `height` canvas: the panel, its frame and the
  * line-colour stripe, then, when `withText`, the name in kanji (large, spaced out), its reading
- * and its romaji under it, and the neighbouring stations on the stripe with arrows (the
- * previous one to the left, back along the line; the next one to the right). Text is drawn only
+ * and its romaji under it, and the neighbouring stations on the stripe with arrows, each on the
+ * side of the board towards it as the train sees it: the next one towards the direction of
+ * travel (frame left, TRAVEL_SCREEN_X), the previous one back along the line. Text is drawn only
  * in the station-name face (`boardFont`).
  */
 export function paintStationBoard(
@@ -194,10 +196,11 @@ export function paintStationBoard(
   ctx.font = boardFont(height * L.neighbourSize);
   const beside = inset + arrow * 1.4 + height * 0.04;
   const room = width / 2 - beside - height * 0.1;
+  const [left, right] = TRAVEL_SCREEN_X < 0 ? [board.next, board.previous] : [board.previous, board.next];
   ctx.textAlign = 'left';
-  ctx.fillText(neighbourLabel(board.previous), beside, height * L.neighbourBaseline, room);
+  ctx.fillText(neighbourLabel(left), beside, height * L.neighbourBaseline, room);
   ctx.textAlign = 'right';
-  ctx.fillText(neighbourLabel(board.next), width - beside, height * L.neighbourBaseline, room);
+  ctx.fillText(neighbourLabel(right), width - beside, height * L.neighbourBaseline, room);
 }
 
 /** A neighbour's name on the stripe: kanji, then romaji. */
@@ -286,6 +289,22 @@ export const BENCH_PIECE_COUNT = BENCH_PIECES.length;
 const FACE_GAP_M = 0.004;
 const FACE_THICKNESS_M = 0.002;
 
+/**
+ * A unit box whose painted faces read the right way round in the world's mirror image (render/
+ * World.ts, TRAVEL_SCREEN_X): `u` runs along −x on the faces it runs along x on (±y and ±z), so
+ * a texture on them (a name board's, the vending machine's front) is counter-mirrored. The ±x
+ * faces, whose `u` runs across the line, keep theirs.
+ */
+export function readingBox(): BoxGeometry {
+  const box = new BoxGeometry(1, 1, 1);
+  if (TRAVEL_SCREEN_X > 0) return box;
+  const uv = box.getAttribute('uv');
+  const normal = box.getAttribute('normal');
+  for (let i = 0; i < uv.count; i++) if (normal.getX(i) === 0) uv.setX(i, 1 - uv.getX(i));
+  uv.needsUpdate = true;
+  return box;
+}
+
 /** A unit box without its ends: BoxGeometry's first two faces, six indices each, are +x and −x. */
 function openBox(): BufferGeometry {
   const box = new BoxGeometry(1, 1, 1);
@@ -299,7 +318,7 @@ export const END_CAP_M = 0.01;
 
 function createKit({ look, kit }: LayerContext): StationKit {
   return {
-    box: new BoxGeometry(1, 1, 1),
+    box: readingBox(),
     openBox: openBox(),
     platform: createSurfaceMaterial(look, 'concrete', { color: STATION.platform }),
     platformOutline: createOutlineMaterial(look, STATION.platform),

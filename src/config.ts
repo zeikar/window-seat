@@ -25,10 +25,14 @@ export const CAMERA_FAR_M = 8000;
  *   (the browser's default, 4 on SwiftShader) and its target's where `?pipeline=hdr` forces
  *   that path (#46's candidate).
  * - `shadows`: sun shadow cascades (0 for none), their map size (px) and reach (m), and soft PCF.
- * - `pmremSize`: the sky PMREM's face size (px); 0 for SH + the analytic sky specular only.
- * - `envSpecular`: surfaces reflect the analytic sky in their environment specular (#50).
- *   Off on Low, where SwiftShader's ALU is the frame's cost: the term reflects the palette's
- *   flat sky light instead (render/surface.ts).
+ * - `pmremSize`: the face size (px) of the cube the sky is captured into for its PMREM (the
+ *   surfaces' environment specular) and its SH (their sky light), refreshed only when the sun or
+ *   the palette changes (render/light/ibl.ts); 0 for none: the SH projected on the CPU, and the
+ *   environment specular as `envSpecular` says. The PMREM is filtered at the same size.
+ * - `envSpecular`: surfaces reflect the sky in their environment specular (#50): its PMREM
+ *   where the preset has one, else the analytic sky. Off on Low, where SwiftShader's ALU is the
+ *   frame's cost: the term reflects the sky light (the SH) at the normal instead
+ *   (render/surface.ts).
  * - `normalMaps`: surfaces bend their normals by their baked normal maps and take their
  *   occlusion and roughness from their baked ORM maps (#51). Off on Low: on SwiftShader the two
  *   extra filtered fetches and the derivative frame per fragment cost about 21% of the frame
@@ -38,7 +42,10 @@ export const CAMERA_FAR_M = 8000;
  * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions:
  *   three's GTAOPass `samples`, which its shader spreads over 3 slice directions, ceil(n / 3)
  *   steps each way along every one (render/post/gtao.ts).
- * - `bloom`; `shafts`: sun shafts' resolution (fraction of the frame; 0 for off).
+ * - `bloom`: the bloom chain's levels (0 for off), from half the frame's resolution down, each
+ *   half the one before (render/post/bloom.ts).
+ * - `shafts`: sun shafts' resolution (fraction of the frame; 0 for off) and the taps of their
+ *   radial blur (render/post/shafts.ts).
  * - `grade`: the grading LUT, vignette, grain and chromatic aberration in the final pass.
  * - `clouds`: layers of lit billboards, the raymarched layer, and its higher resolution.
  * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
@@ -57,8 +64,8 @@ export const QUALITY_PRESETS = {
     normalMaps: false,
     depthEdges: false,
     gtao: { resolution: 0, directions: 0 },
-    bloom: false,
-    shafts: 0,
+    bloom: { levels: 0 },
+    shafts: { resolution: 0, taps: 0 },
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     clouds: { layers: 1, raymarched: false, highRes: false },
     water: { reflection: 0, reflects: 'none' },
@@ -75,8 +82,8 @@ export const QUALITY_PRESETS = {
     normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 8 },
-    bloom: true,
-    shafts: 0,
+    bloom: { levels: 4 },
+    shafts: { resolution: 0, taps: 0 },
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
     clouds: { layers: 3, raymarched: false, highRes: false },
     water: { reflection: 0.25, reflects: 'far' },
@@ -93,8 +100,8 @@ export const QUALITY_PRESETS = {
     normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 0.5, directions: 12 },
-    bloom: true,
-    shafts: 0.25,
+    bloom: { levels: 5 },
+    shafts: { resolution: 0.25, taps: 32 },
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
     clouds: { layers: 3, raymarched: true, highRes: false },
     water: { reflection: 0.5, reflects: 'middle' },
@@ -111,8 +118,8 @@ export const QUALITY_PRESETS = {
     normalMaps: true,
     depthEdges: true,
     gtao: { resolution: 1, directions: 16 },
-    bloom: true,
-    shafts: 0.5,
+    bloom: { levels: 6 },
+    shafts: { resolution: 0.5, taps: 48 },
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
     clouds: { layers: 3, raymarched: true, highRes: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
@@ -148,6 +155,78 @@ export const AO_MAX_DISTANCE_M = 150;
 export const AO_FADE_M = 30;
 /** The dev and e2e URL parameter that turns ambient occlusion off on every preset (`?ao=0`), to compare and measure. */
 export const AO_PARAM = 'ao';
+/**
+ * Bloom (#58; render/post/bloom.ts), on the presets whose `bloom.levels` is above 0: what is
+ * brighter than the threshold, in the exposure-scaled HDR image, spread by a dual-filter chain.
+ * - `threshold`: the brightness (the brightest channel × exposure) where bloom is at full
+ *   strength's slope. It sits well above the brightest lit albedo (about 1.18 on the reference
+ *   views: the ad posters under the interior light; the sky by the window stays under 1), so
+ *   only the sun's disc, its glints and anything as bright bloom, and the image never floods.
+ * - `knee`: the soft knee's half-width either side of the threshold: from threshold − knee
+ *   (1.25, still above every lit surface) bloom fades in smoothly, never at a hard edge.
+ * - `clamp`: a tap brighter than this counts as this, so a sub-pixel glint cannot spread a
+ *   frame-wide flash (the sun's disc is up to about 120).
+ * Its strength is the palette's (`bloomStrength`).
+ */
+export const BLOOM = { threshold: 1.5, knee: 0.25, clamp: 64 } as const;
+/** The dev and e2e URL parameter that turns bloom off on every preset (`?bloom=0`), to compare and measure. */
+export const BLOOM_PARAM = 'bloom';
+/**
+ * Sun shafts (#58; render/post/shafts.ts), on the presets whose `shafts.resolution` is above 0:
+ * the sky by the sun, masked by depth (the sky is never written, so it sits at the far plane),
+ * blurred radially from the sun's place on screen, even off it.
+ * - `fadeStartDeg`, `marginDeg`: how far beyond the frame's edge (degrees) the sun can be. Up
+ *   to `fadeStartDeg` the shafts are at full strength; they fade out to none at `marginDeg`, and
+ *   beyond it (or with the sun behind the camera, the carriage wall's side) they are not drawn.
+ *   The default sun is about 20° beyond the right edge: half strength.
+ * - `inFrame`: their share of that strength with the sun in frame, where bloom spreads its
+ *   glow and the shafts' blurred sky would wash over the view; it rises to full over the first
+ *   `fadeStartDeg` beyond the edge.
+ * - `horizonFadeDeg`: they fade in over the sun's first degrees above the horizon, and are not
+ *   drawn with the sun on or below it.
+ * - `focus`: the mask keeps the sky by the sun, weighted by cos(angle to the sun) to this
+ *   power: the glow round the sun, not the whole sky.
+ * - `density`: the share of the way to the sun the blur marches from each pixel; `decay`: each
+ *   tap's weight over the one before. Each pixel takes the mean light along its march, over the
+ *   taps outside the carriage, fading out where fewer than `minTaps` (of weight) were.
+ * - `clamp`: the brightest a mask tap's channel counts for after exposure (as BLOOM's threshold
+ *   reads it), so the sun's disc (about 100) in frame lets through as much light as the bright
+ *   sky round it, not a hundred times more, which would flood the view.
+ * - `carriageDepthM`: view depth (m) nearer than which a pixel is the carriage (the window wall
+ *   is CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL = 2.6 m from the eye; outside, only a
+ *   platform's nearest metre is nearer than this): it neither occludes the shafts (it is in front
+ *   of the air they are in) nor takes them.
+ * Its strength is the palette's (`shaftStrength`).
+ */
+export const SHAFTS = {
+  fadeStartDeg: 10,
+  marginDeg: 30,
+  inFrame: 0.4,
+  horizonFadeDeg: 2,
+  focus: 8,
+  density: 0.9,
+  decay: 0.97,
+  minTaps: 4,
+  clamp: 1.5,
+  carriageDepthM: 3.5,
+} as const;
+/** The dev and e2e URL parameter that turns the sun shafts off on every preset (`?shafts=0`), to compare and measure. */
+export const SHAFTS_PARAM = 'shafts';
+/**
+ * The lens, in the final pass (#58; the preset's `grade`):
+ * - `vignette`: how far the corners darken (0–1) and where it starts (the distance from the
+ *   centre, as a share of the half-diagonal), on Medium and up;
+ * - `grain`: its amplitude (sRGB, ±, at mid-grey; less in the shadows and highlights), how
+ *   many times a second its pattern changes (by the engine's dt, so a frozen frame keeps it)
+ *   and the seed of its pattern, on High and up;
+ * - `aberration`: how far (px of the frame at its corners) red and blue part, outward and
+ *   inward, nothing at the centre, on Ultra.
+ */
+export const LENS = {
+  vignette: { strength: 0.22, start: 0.45 },
+  grain: { amount: 0.03, fps: 24, seed: 58 },
+  aberration: { px: 1.5 },
+} as const;
 /**
  * Sun shadows (#55; render/light/Sun.ts). A preset's `shadows` sets its cascades, their map size
  * and reach; with two (High, Ultra), the first covers the view out to this depth (m: the
@@ -520,6 +599,36 @@ export const SUN_DISC_RADIUS_DEG = 1.3;
 export const SUN_DISC_RADIANCE = 40;
 export const SUN_LIMB_DARKENING = [0.397, 0.503, 0.652] as const;
 
+// Image-based light from the sky (#54; render/light/ibl.ts). The cube's face size per preset is
+// QUALITY_PRESETS' `pmremSize`.
+/**
+ * The spherical-harmonic projection's samples: a grid of this many by this many texel centres
+ * on each of the cube's six faces, each weighted by its solid angle. On the GPU (Medium and up)
+ * it reads the captured cube at the mip level this grid matches, so every texel is averaged in.
+ */
+export const IBL_SH_GRID = 16;
+/**
+ * Low's (and any preset's without half-float targets) SH: projected on the CPU, once per sun or
+ * palette change, from the atmosphere's own CPU model (atmosphere/skyRadiance.ts) at small
+ * tables, as the SH keeps only the sky's lowest frequencies: transmittance and multiple
+ * scattering (per palette, about 20 ms), a sky view (per sun, about 4 ms) and a coarser grid.
+ * Against the full-size tables its coefficients differ by under 2% of the mean sky.
+ */
+export const IBL_CPU_TRANSMITTANCE_LUT = { width: 64, height: 16 } as const;
+export const IBL_CPU_MULTI_SCATTERING_LUT = { width: 8, height: 8 } as const;
+export const IBL_CPU_SKY_VIEW_LUT = { width: 24, height: 16 } as const;
+export const IBL_CPU_SH_GRID = 8;
+/**
+ * The sky light's refresh threshold (degrees): a sun move starts a new capture (or, on the CPU, a
+ * new SH) only once the sun is this far from where the light in force was made, or the palette
+ * changed. A day cycle may move the sun every frame (Atmosphere.setSun); this keeps the 6 faces
+ * and the filter (about 170 ms on Medium on SwiftShader, a few on a GPU) from running back to
+ * back, and bounds how far the light lags the sun: under the sun disc's own width (about 0.53°
+ * across). Angle rather than time, so the refresh follows the sky whatever the frame rate, and
+ * the same moves refresh alike when paused, frozen or simulated.
+ */
+export const IBL_REFRESH_MIN_DEG = 0.5;
+
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */
 export const MAX_DT_S = 0.1;
@@ -643,18 +752,18 @@ export const FENCE_LATERAL = 11;
 export const FENCE_POST_HEIGHT = 1.4;
 export const FENCE_POST_RADIUS = 0.07;
 
-/** Ground strips (paddies and fields) in the middle band: lateral row edges and field length (m). */
+/**
+ * The middle band's nominal rows across the line (m): a block of the land use (world/landuse.ts)
+ * has three rows, meeting near these edges (LANDUSE_ROW_EDGES), and a parcel's row is the one its
+ * near edge lies in (world/landuse.ts, parcelRow).
+ */
 export const GROUND_ROW_EDGES: readonly number[] = [MIDDLE_BAND_MIN, 48, 90, MIDDLE_BAND_MAX];
 /**
- * The nearest row's fields each start up to this much beyond MIDDLE_BAND_MIN (m), field by
- * field, so the grass verge along the line meets them in a staggered edge, not one straight
- * seam.
+ * How far the near band's grass runs on under the nearest row of parcels, beyond
+ * MIDDLE_BAND_MIN (m): NEAR_GROUND_OUTER.
  */
 export const FIELD_INNER_JITTER = 3.5;
-export const FIELD_LENGTH = 60;
-/** Field boundary jitter as a fraction of FIELD_LENGTH (< 0.5 keeps boundaries ordered). */
-export const FIELD_JITTER = 0.3;
-/** Share of fields that are rice paddies; the rest are dry fields. */
+/** Share of farmland parcels that are rice paddy blocks; the rest are dry fields. */
 export const PADDY_SHARE = 0.65;
 
 /**
@@ -905,8 +1014,9 @@ export interface GaugePart {
 //
 // The carriage stays put and the world moves past it. The camera's eye at rest is the origin
 // (PLAN §6), so everything the GPU draws near the view has small coordinates. Three.js world
-// space: `x` runs along the line (the train travels towards +x), `y` is up and `-z` is
-// `lateral`, so the camera looks towards -z, out of the window.
+// space: `x` runs along the line, `y` is up and `-z` is `lateral`, so the camera looks towards
+// -z, out of the window. The train travels towards frame left (-x, TRAVEL_SCREEN_X): the window
+// is on its right-hand side.
 //
 // - The carriage's rig (render/Carriage.ts) has its origin on the carriage floor, on the track
 //   centreline: at (0, -CAMERA_EYE_ABOVE_FLOOR + heave, -CAMERA_ACROSS_AISLE), so its camera,
@@ -915,12 +1025,22 @@ export interface GaugePart {
 // - The streamed world (render/World.ts) has its origin on the ground datum, on the track
 //   centreline at the train's distance: at (0, -CAMERA_HEIGHT, -CAMERA_ACROSS_AISLE). Its
 //   content sits at (x, height, -lateral) inside it, so a point `lateral` out from the track is
-//   `lateral + CAMERA_ACROSS_AISLE` in front of the eye.
+//   `lateral + CAMERA_ACROSS_AISLE` in front of the eye. Its `x` runs the way the train
+//   travels, so the group is mirrored to it (scale.x = TRAVEL_SCREEN_X).
 //
 // The interior is a commuter car with longitudinal benches, seen across the aisle: the camera
 // stands on the far side of the aisle and looks at the opposite wall, its bench, its window and
 // the ads above it.
 
+/**
+ * Which way the train travels across the frame: -1, towards frame left (-x), as if the window
+ * is on the train's right-hand side, so on a left-hand double track the opposite track lies
+ * in front of it. The streamed world's group is mirrored by it (render/World.ts), its text
+ * counter-mirrored; whatever moves with the direction of travel (the carriage's pitch and the
+ * straps' swing along the line, the clouds' sway) takes its sign from it. The sun keeps its
+ * place on screen, at frame right.
+ */
+export const TRAVEL_SCREEN_X = -1;
 /** Height of the carriage floor above the rails' running surface (m). */
 export const CARRIAGE_FLOOR_ABOVE_RAIL = 1.1;
 /** The camera's eye height above the carriage floor (m). */
@@ -1021,7 +1141,8 @@ export const STRAP_DECAY_S = 0.7;
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //
 // The builder lays a chunk out in the world group's frame (see "Carriage and camera"): `x`
-// along the line (the train runs towards +x), `y` the height above the ground datum and
+// along the line (the train runs towards +x in it; the group is mirrored on screen by
+// TRAVEL_SCREEN_X), `y` the height above the ground datum and
 // `z = -lateral`, so the view side is -z. Seen from the eye, a point is `lateral +
 // CAMERA_ACROSS_AISLE` deep.
 
@@ -1062,8 +1183,14 @@ export const GROUND_TILE_M = 4;
 export const FIELD_TILE_M = 10;
 /** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
 export const FAR_PLAIN_TILE_M = 40;
-/** Width of the grass levees round every paddy and field (m). */
+/** Width of the grass levees round every paddy and field (m): the painted band, and a paddy's raised levee on it. */
 export const LEVEE_WIDTH_M = 0.45;
+/**
+ * A paddy block's levees are low grassy ridges on all four sides of it (render/parcels.ts), each
+ * LEVEE_WIDTH_M wide and this high above the paddy's water (m), standing on its painted band. The
+ * grass on a levee grows from its top (render/vegetation/grass.ts).
+ */
+export const LEVEE_HEIGHT_M = 0.15;
 /**
  * Rows of young rice in a paddy: their spacing (m), running along the line so the train's
  * motion is parallel to them and they never strobe (across it, a 0.28 m frame step at cruise
@@ -1074,6 +1201,77 @@ export const LEVEE_WIDTH_M = 0.45;
 export const RICE_ROW_M = 0.6;
 export const RICE_ROW_COVER = 0.5;
 export const RICE_OPACITY = 0.6;
+/**
+ * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
+ * `grass.rangeM` is above 0, from MIDDLE_BAND_MIN out to that lateral distance (never the near
+ * band: the window hides the ground nearer than about 14 m, and blades passing at 60 km/h that
+ * close alias). Clumps stand on a jittered grid in each cover region of a middle slot and thin
+ * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
+ * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields, levees and the
+ *   embankment's verge; rice tufts (on the ground's own RICE_ROW_M rows); the village's yards;
+ * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
+ *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
+ * - `fade`: the last share of the range over which the clumps thin to none; `edgeM`: how far
+ *   (m) out from MIDDLE_BAND_MIN the clumps grow from `edgeSize` of their size to all of it, so
+ *   the grass rises out of the embankment's verge instead of starting on a line;
+ * - `dense`: the density factor of the presets with `grass.dense` (Ultra);
+ * - `blades`: blades per clump (each 2 segments, 3 triangles), and `jitter` the share of a
+ *   grid cell a clump may stray from its centre;
+ * - `maxEntries`, `maxExclusions`, `maxClumps`: the per-slot table's room (cover regions; the
+ *   village's house boxes, whose yards are gravel) and the most clumps one slot draws. The land
+ *   use's tracks and ditches cut the fields into pieces (#96), each its own regions: High's
+ *   chunks need up to about 80 (90% of them 58 or fewer, over 3 seeds × 60 chunks), and those
+ *   the table leaves out are its farthest, in the range's fade. 64 regions and the exclusions
+ *   stay within WebGL 2's least vertex uniforms (256 vectors) with the rest of the shader's.
+ *   Ultra fills `maxClumps` in most chunks (the table skips a region past the room and takes
+ *   the smaller ones after it), and the land use's smaller pieces pack it closer still, so
+ *   the cap is what holds Ultra's grass (#96; 40 000 before): 39 445 is the least whose three
+ *   slots (GRASS_SLOTS_IN_VIEW, 12 triangles a clump: 1 420 020) still reach its allowance
+ *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M), which src/budgets.test.ts asks of the cap.
+ * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
+ */
+export const GRASS = {
+  density: { grass: 4, rice: 5, village: 2 },
+  falloff: 1.2,
+  growth: 0.6,
+  fade: 0.25,
+  edgeM: 5,
+  edgeSize: 0.3,
+  dense: 1.5,
+  blades: 4,
+  jitter: 0.85,
+  maxEntries: 64,
+  maxExclusions: 32,
+  maxClumps: 39_445,
+  roadMarginM: 1,
+} as const;
+/**
+ * The blades' shape by kind (m): height range at MIDDLE_BAND_MIN (they grow with distance:
+ * GRASS.growth), base width, how far the blades stand round the clump's centre, and how far
+ * the tip leans out at full height (a share of the height). Rice stands taller, narrower and
+ * upright, in tight tufts.
+ */
+export const BLADE_SHAPES: Readonly<Record<'grass' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
+  grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
+  rice: { minHeight: 0.34, maxHeight: 0.52, width: 0.06, spread: 0.06, lean: 0.12 },
+};
+/**
+ * The wind over the grass (render/vegetation/wind.ts): one direction for the whole line
+ * (degrees from the direction of travel, towards the window side), a steady lean, the gusts' extra
+ * lean (a share of the blade's height at the tip), the baked gust noise's tile (m) and the
+ * speed its pattern drifts downwind (m/s), and a quick per-clump flutter (rad/s, its amplitude
+ * as a share of the height). Every phase is advanced by the engine's dt, so frozen frames hold
+ * still.
+ */
+export const WIND = {
+  directionDeg: 200,
+  lean: 0.08,
+  gust: 0.3,
+  gustTileM: 48,
+  gustSpeedMps: 5,
+  flutterRadPerS: 5.5,
+  flutter: 0.035,
+} as const;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
 /**
@@ -1283,9 +1481,10 @@ export const STATION_RAILING_SIZE_M = 0.06;
 // the fields. Its signal post (two red lamps under the black-and-yellow crossing sign) and its
 // barrier stand by the road where it leaves the railway's land at the fence line: the window
 // shows nothing of the ground nearer than about 14 m, and the barrier's arm, a metre up, only
-// clears the bench's backrest from about 11 m out. The post stands on the road's far side along
-// the line (+x, the left of road traffic coming towards the track), and the barrier's arm
-// reaches back across the road from beside it.
+// clears the bench's backrest from about 11 m out. The post stands beyond the road's −x edge
+// along the line: the world is drawn mirrored (TRAVEL_SCREEN_X), so that is the road's
+// screen-right edge, on the left of road traffic coming towards the track, as Japan drives. The
+// barrier's pivot stands beside the post, and its arm reaches across the road towards +x.
 //
 // The lights and the barrier are pure functions of the train's distance and the ride time
 // (crossingState). The seat may be anywhere in the two-car train, so the train is taken to
@@ -1306,7 +1505,7 @@ export const CROSSING_EDGE_LINE_INSET_M = 0.3;
  * out they would be under a pixel wide.
  */
 export const CROSSING_EDGE_LINE_OUTER_M = 50;
-/** The signal post: lateral, distance beyond the road's edge along the line, height and radius (m). */
+/** The signal post: lateral, distance beyond the road's −x edge along the line, height and radius (m). */
 export const CROSSING_POST_LATERAL = 12;
 export const CROSSING_POST_OFFSET_M = 0.8;
 export const CROSSING_POST_HEIGHT = 3.5;
@@ -1363,22 +1562,31 @@ export const CROSSING_BLINK_PERIOD_S = 1;
 
 // Villages and forests (world/villages.ts, world/forests.ts; render/villages.ts, render/forests.ts)
 //
-// Houses, vending machines and trees stand on the middle band's village and forest fields
-// (GroundStrip.cover), so they follow the biome weights field by field: none where the weight
-// is 0, more as it grows, and blended with paddies in the transitions. A village field is cut
-// into lots, each holding at most one house (with, now and then, vending machines in front)
-// or a few garden trees; a forest field is a jittered grid of trees. Everything keeps
-// VILLAGE_FEATURE_CLEARANCE_M clear of every line feature's extent (stations, crossing roads,
-// tunnels, bridges) and stays inside its own lot or grid cell, so nothing overlaps.
+// Houses, vending machines and trees stand on the land use's hamlet, forest, orchard and grove
+// parcels (world/landuse.ts), whose kinds follow the biome weights block row by block row. A
+// hamlet's lanes and lots come with the land use (world/hamlets.ts); each lot holds at most one
+// house (with, now and then, vending machines in front) or a few garden trees; a forest parcel
+// is a jittered grid of trees, an orchard a square grid of small fruit trees and a grove one of
+// bamboo or broadleaf clumps.
+// Everything keeps VILLAGE_FEATURE_CLEARANCE_M clear of every station's, tunnel's and bridge's
+// extent, and stays inside its own lot or grid cell, so nothing
+// overlaps.
 
-/** A lot's nominal side (m): fields are cut into lots at least this long and this deep. */
+/** A lot's least length along its road (m): a hamlet's land along a road is cut into lots at least this long. */
 export const HOUSE_LOT_M = 16;
-/** Lots keep this far in from their field's edges (m), so houses stand off the field borders. */
-export const LOT_MARGIN_M = 1.5;
-/** Share of lots holding a house, per middle-band ground row (nearest first). */
-export const HOUSE_SHARE_BY_ROW: readonly number[] = [0.45, 0.55, 0.6];
-/** A house's quarter-turn orientation is jittered by up to this much either way (degrees). */
-export const HOUSE_ROTATION_JITTER_DEG = 9;
+/** Houses keep this far in from their yard's sides (m), where the yard is wide enough. */
+export const LOT_MARGIN_M = 2;
+/** Share of lots holding a house, per row of the land use's blocks (world/landuse.ts, parcelRow; nearest first). */
+export const HOUSE_SHARE_BY_ROW: readonly number[] = [0.85, 0.8, 0.75];
+/**
+ * How far a house's front wall stands back from its lot's front edge (m), and at least how far
+ * with vending machines before it. The houses along a lane line up within that, and so stand
+ * within LANDUSE_FRONT_SETBACK_M of it however they are jittered.
+ */
+export const HOUSE_SETBACK_MIN_M = 3.2;
+export const HOUSE_SETBACK_MAX_M = 4.6;
+/** A house faces its lane, turned off it by up to this much either way (degrees). */
+export const HOUSE_ROTATION_JITTER_DEG = 5;
 /** A house's size is scaled by a factor in this range. */
 export const HOUSE_SCALE_MIN = 0.92;
 export const HOUSE_SCALE_MAX = 1.08;
@@ -1391,64 +1599,279 @@ export const HOUSE_TYPE_ODDS: Readonly<Record<'hipped' | 'gabled' | 'storehouse'
 /**
  * House shapes at scale 1 (m): walls `width` along the house's own x by `depth` along its z,
  * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run), its
- * `overhang` past the walls, and the gravel `yard` round the walls. `hipped` is a one-storey
- * farmhouse under a hipped kawara roof, `gabled` a two-storey house under a gabled roof with a
- * pent roof at the first floor, and `storehouse` a white plastered kura under a steep gabled
- * roof.
+ * `overhang` past the walls. `hipped` is a one-storey farmhouse under a hipped kawara roof,
+ * `gabled` a two-storey house under a gabled roof with a pent roof at the first floor, and
+ * `storehouse` a white plastered kura under a steep gabled roof.
  */
 export const HOUSE_SHAPES: Readonly<
   Record<
     'hipped' | 'gabled' | 'storehouse',
-    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number; yard: number }
+    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number }
   >
 > = {
-  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8, yard: 2 },
-  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6, yard: 2 },
-  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5, yard: 1.2 },
+  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8 },
+  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
+  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
 };
 /** Inverted-hull outline width on houses (m): wider than OUTLINE_WIDTH_M, as they stand further away. */
 export const HOUSE_OUTLINE_WIDTH_M = 0.1;
 
-/** Share of houses with vending machines out front, and the most in one row there. */
-export const VILLAGE_VENDING_SHARE = 0.14;
+/** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
+export const VILLAGE_VENDING_SHARE = 0.09;
 export const VILLAGE_VENDING_GROUP_MAX = 3;
-/** Most vending machines beside one crossing road (on a village field). */
-export const VILLAGE_VENDING_AT_CROSSING_MAX = 3;
 /** A vending machine (m): width along its front, depth, height; fictional and unlit. */
 export const VILLAGE_VENDING_WIDTH_M = 1;
 export const VILLAGE_VENDING_DEPTH_M = 0.8;
 export const VILLAGE_VENDING_HEIGHT_M = 1.83;
-/** Room kept in front of a house for its vending machines (m). */
+/** Room kept in front of a house for its vending machines, from its lot's front edge to its eaves (m). */
 export const VILLAGE_VENDING_FRONT_M = 2.4;
+/** How far a house's vending machines keep from its lot's front edge, and from the middle of its entrance (m). */
+export const VILLAGE_VENDING_EDGE_M = 0.3;
+export const VILLAGE_VENDING_ENTRANCE_M = 1.5;
 /** Village content keeps this far clear of every line feature's extent (m). */
 export const VILLAGE_FEATURE_CLEARANCE_M = 6;
 /**
  * A station keeps its extent (plus the clearance) free out to this lateral distance (m), for
  * its platform, building and forecourt; beyond it the village goes on behind the station.
- * Crossing roads, tunnels and bridges keep their extent free at every lateral distance.
+ * Tunnels and bridges keep their extent free at every lateral distance; a crossing's road runs
+ * on as a lane, which a hamlet's lots line (world/hamlets.ts).
  */
 export const STATION_YARD_LATERAL_M = 48;
 
-/** Share of empty village lots with garden trees, and the most trees in one lot. */
-export const GARDEN_TREE_SHARE = 0.6;
-export const GARDEN_TREES_MAX = 3;
-/** Forest trees: grid pitch (m), share of grid cells holding a tree per ground row (nearest first). */
+// A hamlet's lanes and lots (world/hamlets.ts)
+
+/** A hamlet's lane: narrow and paved (m). */
+export const HAMLET_LANE_WIDTH_M = 3.6;
+/** Share of a block's hamlets laid out with spines out from the line; the rest have a lane along each row. */
+export const HAMLET_ACROSS_SHARE = 0.6;
+/**
+ * A lot is at least this deep back from its lane (m): spines and lanes along a row are laid no
+ * closer than two such lots back to back. At a row's ends the lots facing the boundary roads
+ * are HAMLET_END_LOT_DEPTH_M deep.
+ */
+export const HAMLET_LOT_MIN_DEPTH_M = 18;
+export const HAMLET_END_LOT_DEPTH_M = 20;
+/**
+ * A lot's bare yard reaches this far back from its front edge (m), past its house, with the
+ * garden behind it; or, on a lot with room beside the house, it is this wide with the garden
+ * next to it. A garden is at least HAMLET_GARDEN_MIN_M wide or deep, unless the lot has room
+ * for neither: then it is the strip left behind the yard.
+ */
+export const HAMLET_YARD_DEPTH_M = 15.5;
+export const HAMLET_YARD_WIDTH_M = 16;
+export const HAMLET_GARDEN_MIN_M = 3.5;
+/** A garden's vegetable rows run along the line (as RICE_ROW_M's do), this far apart (m). */
+export const GARDEN_ROW_M = 1.1;
+
+// A hamlet's boundaries (world/hamletEdges.ts, render/hamletEdges.ts)
+
+/**
+ * A lot's block wall (m): the strip it takes inside its lot's edge (its gateposts' width, the
+ * body and coping narrower in the middle of it), the body's courses of blocks and a course's
+ * height, the coping's height over them, and how much higher than the coping a gatepost stands.
+ * About 1.2 m high, so it edges the lane without hiding the houses from the train.
+ */
+export const HAMLET_WALL = { stripM: 0.36, bodyM: 0.14, copingM: 0.24, courseM: 0.18, courses: [5, 6], copingHeightM: 0.1, postRiseM: 0.14 } as const;
+/** A lot's trimmed hedge (m): the strip it takes inside its lot's edge, and its height's range. */
+export const HAMLET_HEDGE = { stripM: 0.66, minHeightM: 1.05, maxHeightM: 1.35 } as const;
+/** The opening in a lot's front boundary before its entrance (m), and how far the boundary stands off a vending machine's sides. */
+export const HAMLET_OPENING_M = 3;
+export const HAMLET_EDGE_MACHINE_GAP_M = 0.25;
+/** A run of wall or hedge left shorter than this is not built (m). */
+export const HAMLET_EDGE_MIN_M = 0.8;
+/**
+ * Share of a road's lots with a block wall along it (the rest have a hedge): each road draws its
+ * own share in this range, so one lane is mostly walls and the next mostly hedges. A lot without
+ * a house, a garden, has a wall half as often.
+ */
+export const HAMLET_WALL_SHARE: readonly [number, number] = [0.25, 0.8];
+/** Share of the boundaries between lots left open, with neither wall nor hedge. */
+export const HAMLET_SIDE_OPEN_SHARE = 0.3;
+
+/**
+ * A hedge is drawn as clipped foliage in steps along it (render/hamletEdges.ts), as long as this
+ * share of its distance from the track and in this range (m): fine beside the lane the window
+ * looks onto, coarse far out, where a step is a few pixels. Past `plainFromM` from the track its
+ * section is plainer too.
+ */
+export const HAMLET_HEDGE_STEP = { perLateral: 1 / 16, minM: 1.4, maxM: 8, plainFromM: 42 } as const;
+
+// A hamlet's shrine grove (world/shrine.ts)
+
+/** The least lot a shrine grove takes, along its road and back from it (m). */
+export const SHRINE_LOT_MIN_M = 20;
+/**
+ * Share of hamlets whose shrine stands on the nearest row, by the window; the others' is further
+ * out, where its cedars rise over the roofs. And how likely a lot is taken there whose front does
+ * not face the line, against one whose gate and hall are turned to the window.
+ */
+export const SHRINE_NEAR_SHARE = 0.75;
+export const SHRINE_ASIDE_ODDS = 0.75;
+/** The hall (m): its body's width along its front, its depth, the eaves' reach past them, the ridge's height. */
+export const SHRINE_HALL = { width: 3.6, depth: 3, overhang: 0.75, height: 4.7 } as const;
+/** The gate (m): from pillar to pillar, its top beam's length, depth and height, and how far it stands back from the road. */
+export const SHRINE_GATE = { span: 2.7, width: 4.3, depth: 0.5, height: 3.5, setback: 1.2 } as const;
+/** The swept ground: the path from the gate, and the forecourt round the hall (m; its width, and how far it reaches before the hall). */
+export const SHRINE_PATH_M = 2.2;
+export const SHRINE_COURT = { width: 7, front: 3.2 } as const;
+/** The grove's trees: the cedars' heights, how far apart they stand and where they start, back from the road, leaving its front open; the broadleaf trees' heights at its front corners (m). */
+export const SHRINE_CEDAR = { minHeight: 13, maxHeight: 16.5, pitch: 4.6, start: 8 } as const;
+export const SHRINE_BROADLEAF = { minHeight: 6.5, maxHeight: 8 } as const;
+
+/**
+ * What stands at a hamlet's street corners (world/villages.ts): the share of corners with a row
+ * of vending machines, a marker stone or a tree; the rest are left bare. A corner of a crossing's
+ * road by the line has machines or nothing, with a share of its own. They stand this far from the
+ * corner along either road (m), and this far off anything else on the lot.
+ */
+export const HAMLET_CORNER = { crossingVending: 0.85, vending: 0.2, marker: 0.18, tree: 0.24, insetM: 1, gapM: 0.3 } as const;
+/**
+ * Garden trees: the share of gardens with any, per row of the land use's blocks (as
+ * HOUSE_SHARE_BY_ROW), the most in one, their heights (m), and the least worth planting where a
+ * garden is narrow. They stand in a strip this deep at most along the garden's back (m), `gapM` off its
+ * edges, so the rest of it stays open. A tree at a corner is one of `corner`'s heights.
+ */
+export const GARDEN_TREES = {
+  shareByRow: [0.85, 0.6, 0.45] as readonly number[],
+  max: 3,
+  minHeight: 4.6,
+  maxHeight: 7.8,
+  leastHeight: 3.2,
+  stripM: 7,
+  gapM: 0.3,
+  corner: [4.4, 6],
+} as const;
+/** Forest trees: grid pitch (m), share of grid cells holding a tree per row (world/landuse.ts, parcelRow; nearest first). */
 export const FOREST_TREE_PITCH_M = 6.5;
 export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
 /** Share of forest cells with a low bush in the undergrowth (its shape is TREE_SHAPES.bush). */
 export const FOREST_BUSH_SHARE = 0.55;
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
-/** Share of forest fields that are cedar plantations (mostly cedar); the rest are broadleaf woods. */
+/**
+ * Share of forest parcels that are cedar plantations (mostly cedar); the rest are broadleaf woods.
+ * On the mountains round the tunnels (where the mountain biome outweighs the forest at a parcel's
+ * centre) most are plantations: MOUNTAIN_CEDAR_STAND_SHARE.
+ */
 export const CEDAR_STAND_SHARE = 0.55;
+export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 /** Share of the other kind mixed into a plantation or a wood. */
 export const FOREST_MIX = 0.12;
 /**
  * Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. A
- * `bush` is the forest's undergrowth: one low broadleaf lump, hiding the trunks' feet.
+ * `bush` is the forest's undergrowth: one low broadleaf lump, hiding the trunks' feet. A
+ * `bamboo` is a clump of tall culms under drooping plumes of leaves, in a bamboo grove.
  */
-export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush', { minHeight: number; maxHeight: number; crown: number }>> = {
+export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamboo', { minHeight: number; maxHeight: number; crown: number }>> = {
   cedar: { minHeight: 11, maxHeight: 17, crown: 0.2 },
   broadleaf: { minHeight: 6.5, maxHeight: 10.5, crown: 0.42 },
   bush: { minHeight: 2.2, maxHeight: 3.8, crown: 0.42 },
+  bamboo: { minHeight: 8, maxHeight: 12, crown: 0.24 },
 };
+/**
+ * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
+ * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),
+ * in straight rows along and across the line; a cell holds one with this share, so a few gaps
+ * break the rows.
+ */
+export const ORCHARD_TREE_PITCH_M = 5;
+export const ORCHARD_TREE_SHARE = 0.93;
+/**
+ * A grove parcel is a bamboo grove (this share of them) or a broadleaf grove: clumps on a grid
+ * this far apart (m), jittered as forest trees are, a cell holding one with GROVE_TREE_SHARE. A
+ * broadleaf grove has the forest's undergrowth (FOREST_BUSH_SHARE); a bamboo grove has none.
+ */
+export const GROVE_BAMBOO_SHARE = 0.5;
+export const GROVE_TREE_PITCH_M = 5.2;
+export const GROVE_TREE_SHARE = 0.85;
+
+// Land use (world/landuse.ts)
+//
+// The middle band is laid out the way land is used before anything stands on it (PLAN §9, "The
+// place"). Along the line, cross tracks (farm tracks perpendicular to the line) cut the land
+// into blocks; a crossing's road, running on as a lane, is a block boundary too. Across the
+// line, each block is cut into three rows near the ground rows' edges, with a farm track
+// parallel to the line along a row edge where the block calls for one. An irrigation ditch runs
+// beside every farm track, on the side of the block or row it feeds, and parcels (paddy blocks,
+// dry fields, orchards, groves, hamlet land and forest) tile what is left. The middle band's
+// ground draws the lanes, tracks and ditches (render/roads.ts) and a strip per parcel
+// (world/generate.ts, render/ChunkBuilder.ts); trees fill the forest, orchard and grove parcels
+// (world/forests.ts) and the hamlet's lots its parcels (world/villages.ts).
+
+/** Nominal block length along the line, between cross tracks (m), and each inner boundary's jitter as a share of it. */
+export const LANDUSE_BLOCK_M = 110;
+export const LANDUSE_BLOCK_JITTER = 0.25;
+/**
+ * A line segment's first cross track moves to a crossing whose road centre lies within this of
+ * the segment's start (m), so no block between them is too short for a parcel.
+ */
+export const LANDUSE_SNAP_M = 40;
+/**
+ * A farm track: its width (m) and its surface's height above the ground (m): a low bed of packed
+ * earth, its sides little more than a step out of the grass.
+ */
+export const LANDUSE_TRACK_WIDTH_M = 3;
+export const LANDUSE_TRACK_TOP_M = 0.06;
+/**
+ * Where a cross track starts across the line (m): it runs in over the near band's grass to just
+ * beyond the line's poles (POLE_LATERAL), the foot of the railway's land, below the window's
+ * sill, so it never starts in a field. It passes a station's yard (STATION_YARD_LATERAL_M: open
+ * ground behind the platform), leading to the station.
+ */
+export const LANDUSE_TRACK_INNER_M = POLE_LATERAL + 1;
+/** An irrigation ditch (a concrete U-channel): its width, its depth below the ground and its rim's height above it (m). */
+export const LANDUSE_DITCH_WIDTH_M = 1.2;
+export const LANDUSE_DITCH_DEPTH_M = 0.6;
+export const LANDUSE_DITCH_RIM_M = 0.1;
+/**
+ * How a ditch is drawn (render/roads.ts): its concrete walls' thickness, and how far below the
+ * ground its water stands (m). A cross track's ditch starts where the near band's grass ends
+ * (NEAR_GROUND_OUTER): nearer, it runs on in a culvert under the grass.
+ */
+export const LANDUSE_DITCH_WALL_M = 0.12;
+export const LANDUSE_DITCH_WATER_M = 0.35;
+/**
+ * Where a block's rows meet across the line: each edge lies at the ground rows' edge
+ * (GROUND_ROW_EDGES[1] and [2]) plus up to LANDUSE_ROW_EDGE_JITTER_M, hashed per block. The
+ * first is never nearer than STATION_YARD_LATERAL_M, so a track there runs on behind a station.
+ */
+export const LANDUSE_ROW_EDGES: readonly number[] = [48, 90];
+export const LANDUSE_ROW_EDGE_JITTER_M = 6;
+/** Share of blocks with a farm track parallel to the line along each row edge (where a row beside it is farmland). */
+export const LANDUSE_PARALLEL_TRACK_SHARE = 0.55;
+/** A parcel is at least this long along the line and this deep across it (m). */
+export const LANDUSE_PARCEL_MIN_LENGTH_M = 20;
+export const LANDUSE_PARCEL_MIN_DEPTH_M = 12;
+/** A row of farmland is cut across the line into parcels about this deep (m). */
+export const LANDUSE_FARM_PARCEL_DEPTH_M = 25;
+/**
+ * A verge plot (world/landuse.ts, world/props.ts): the end of a paddy block or dry field at a
+ * block's corner, left in rough grass beside the road there, `widthM` along the line. The share of
+ * such corners with one, per row of the block (nearest first).
+ */
+export const LANDUSE_VERGE = { widthM: 6.4, shareByRow: [0.42, 0.2, 0.14] as readonly number[] } as const;
+/**
+ * What a verge plot is left for: a farm shed (this share of them), a marker stone where a farm
+ * track meets its road (this share of those left there), or else a tree; and the share of sheds
+ * with a tree at the plot's other end.
+ */
+export const VERGE_SHED_SHARE = 0.6;
+export const VERGE_MARKER_SHARE = 0.55;
+export const VERGE_SHED_TREE_SHARE = 0.4;
+/** How far a plot's things stand from its edges, and a shed from its near or far end (m); its tree's heights. */
+export const VERGE_INSET_M = 0.5;
+export const VERGE_SHED_END_M = 1;
+export const VERGE_TREE = { minHeight: 5.4, maxHeight: 7.2 } as const;
+/** Props (world/props.ts, render/props.ts; m): width along the front, depth, height, and the shed's eaves past its walls. */
+export const FARM_SHED = { width: 3.2, depth: 2.3, height: 2.75, overhang: 0.3 } as const;
+export const MARKER_STONE = { width: 0.62, depth: 0.62, height: 1.15 } as const;
+/** Share of the parcels at the woods' edge (forest or mountain meeting open land) that are orchards; the rest are groves. */
+export const LANDUSE_ORCHARD_SHARE = 0.5;
+/** A farm track and its ditch cut shorter than this by an exclusion are left out (m). */
+export const LANDUSE_CORRIDOR_MIN_M = 10;
+/**
+ * A house fronts a road (world/landuse.ts, frontsRoad) when its front edge stands at most this
+ * far back from the road's edge (m) and is turned at most this far from parallel to it (degrees).
+ */
+export const LANDUSE_FRONT_SETBACK_M = 6;
+export const LANDUSE_FRONT_TURN_DEG = 10;
