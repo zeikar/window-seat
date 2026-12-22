@@ -185,9 +185,13 @@ export function weather(r: Raster, region: WearRegion, amounts: WearAmounts, rng
   const reach = amounts.grimeReach ?? 0.3;
   for (let y = 0; y < h; y++) {
     const foot = (h - y - 0.5) / p.sy;
+    // The most the noise can raise the film: above that a row has only its mottle.
+    const clean = !amounts.grimeRound && foot >= 1.8 * reach;
+    if (clean && mottle <= 0) continue;
     for (let x = 0; x < w; x++) {
       const n = noise[y * w + x]!;
       if (mottle > 0) p.shade(x, y, 1 + mottle * 2.4 * (n - 0.5));
+      if (clean) continue;
       const edge = amounts.grimeRound ? Math.min(foot, (y + 0.5) / p.sy, (x + 0.5) / p.sx, (w - x - 0.5) / p.sx) : foot;
       // Ragged with the noise, so it never ends on a line.
       const near = 1 - (edge + (n - 0.5) * reach * 1.6) / reach;

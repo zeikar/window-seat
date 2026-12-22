@@ -2,10 +2,12 @@ import {
   GARDEN_TREES,
   HAMLET_CORNER,
   HAMLET_OPENING_M,
+  HOUSE_AERIAL_M,
   HOUSE_ROTATION_JITTER_DEG,
   HOUSE_SCALE_MAX,
   HOUSE_SCALE_MIN,
   HOUSE_SHAPES,
+  HOUSE_SPOT,
   HOUSE_SETBACK_MAX_M,
   HOUSE_SETBACK_MIN_M,
   HOUSE_TYPE_ODDS,
@@ -28,6 +30,7 @@ import { biomeWeights, emptyWeights, type Biome } from './biomes';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot, type LotCorner, type LotFront } from './hamlets';
+import { doorX, houseLook, houseRidge, laundrySpots, type HouseLook, type HouseSpot } from './houseLooks';
 import { landUseIn, overlapsAny, parcelRow, type LandBox, type LandParcel } from './landuse';
 import type { LineFeature } from './line';
 import { plotContent, propBox, type Prop } from './props';
@@ -92,6 +95,10 @@ export interface House {
   halfLateral: number;
   /** Height of its ridge above the ground (m). */
   height: number;
+  /** Its form, its finishes and its fittings (world/houseLooks.ts). */
+  look: HouseLook;
+  /** Where its washing hangs out to dry, in its own frame at scale 1; null for none. */
+  laundry: HouseSpot | null;
 }
 
 export interface VendingMachine {
@@ -126,14 +133,12 @@ const SALT_CORNER = 0xa501;
 const SALT_GARDEN_TREE = 0xc001;
 
 /**
- * Pool sizes: the most houses of one type, and vending machines of one scheme, a slot draws per
- * chunk. The hard bounds (a house of one type on every lot a chunk holds, about 75; three
- * machines before each) are far above what the shares and odds produce (at most 34 houses
- * of a type and 27 machines of a scheme over 300 seeds × 300 chunks), so the pools are
- * sized from those with headroom; world/villages.test.ts checks a sample of chunks stays within 80% of them. A chunk beyond a
- * pool would drop its extra instances, not fail.
+ * Pool size: the most vending machines of one scheme a slot draws per chunk. The hard bound (three
+ * machines before each house) is far above what the shares and odds produce (at most 27 of a scheme
+ * over 300 seeds × 300 chunks), so the pool is sized from that with headroom; world/villages.test.ts
+ * checks a sample of chunks stays within 80% of it. A chunk beyond it would drop its extra
+ * instances, not fail. (The houses' room is render/villages.ts's MAX_HOUSE_TRIANGLES.)
  */
-export const MAX_HOUSES_PER_TYPE = 48;
 export const MAX_VILLAGE_VENDING_PER_KIND = 36;
 
 function pickType(r: number): HouseType {
@@ -238,7 +243,36 @@ export function lotContent(seed: number, p: LandParcel, lot: HamletLot): Village
   // A lot has one row of machines at most, and nothing else beside it.
   if (lot.corner && out.vendingMachines.length === 0) furnishCorner(seed, p, lot.corner, taken, out);
   plantGarden(seed, p, lot, taken, out.trees);
+  for (const h of out.houses) fitHouse(seed, p, h, out);
   return out;
+}
+
+/** The box round a part of a house's own, a porch or its washing, as the house is turned. */
+export function spotBox(h: House, spot: HouseSpot): LandBox {
+  const cos = Math.cos(h.rotation);
+  const sin = Math.sin(h.rotation);
+  const x = h.x + h.scale * (spot.x * cos + spot.z * sin);
+  const lateral = h.lateral + h.scale * (spot.x * sin - spot.z * cos);
+  const halfX = h.scale * (Math.abs(cos) * spot.halfWidth + Math.abs(sin) * spot.halfDepth);
+  const halfLateral = h.scale * (Math.abs(sin) * spot.halfWidth + Math.abs(cos) * spot.halfDepth);
+  return { x0: x - halfX, x1: x + halfX, lateral0: lateral - halfLateral, lateral1: lateral + halfLateral };
+}
+
+/**
+ * Give a house its porch and its washing where the lot has room for them, once all else stands on
+ * it: they give way to what is there, so they move nothing.
+ */
+function fitHouse(seed: number, p: LandParcel, h: House, out: VillageContent): void {
+  const { gapM, edgeM } = HOUSE_SPOT;
+  const taken = [...out.vendingMachines.map(vendingBox), ...out.trees.map((t) => crownBox(t.x, t.lateral, t.crown)), ...out.props.map(propBox)];
+  const free = (b: LandBox): boolean => b.x0 >= p.x0 + edgeM && b.x1 <= p.x1 - edgeM && b.lateral0 >= p.lateral0 + edgeM && b.lateral1 <= p.lateral1 - edgeM && clearOf(taken, b, gapM);
+  const { porch } = h.look;
+  if (porch && !free(spotBox(h, porch))) h.look = { ...h.look, porch: null };
+  // Nothing hangs before the door, or into the eaves.
+  taken.push(houseBox(h));
+  const door = doorX(h.type, h.look.form, h.look.flip);
+  if (door !== null) taken.push(spotBox(h, { x: door, z: HOUSE_SHAPES[h.type].depth / 2 + 1, halfWidth: 1.3, halfDepth: 1 }));
+  h.laundry = laundrySpots(seed, p.id, h.type).find((spot) => free(spotBox(h, spot))) ?? null;
 }
 
 /** A lot's house in its yard, and the vending machines before it, maybe. */
@@ -267,8 +301,9 @@ function furnishYard(seed: number, p: LandParcel, lot: HamletLot, yard: LandBox,
   // The front wall's setback: with machines before it, their room and the eaves' reach at least.
   const least = vending ? VILLAGE_VENDING_FRONT_M + (across ? halfX : halfLateral) - (shape.depth / 2) * scale : HOUSE_SETBACK_MIN_M;
   const setback = Math.min(HOUSE_SETBACK_MAX_M, Math.max(least, HOUSE_SETBACK_MIN_M) + r(SALT_SETBACK) * (HOUSE_SETBACK_MAX_M - HOUSE_SETBACK_MIN_M));
-  const height = (shape.wallHeight + (shape.depth / 2 + shape.overhang) * shape.pitch) * scale;
-  out.houses.push({ type, ...lotPoint(yard, lot.front, u, setback + (shape.depth / 2) * scale), rotation, scale, halfX, halfLateral, height });
+  const look = houseLook(seed, p.id, type);
+  const height = houseRidge(look.form) * scale;
+  out.houses.push({ type, ...lotPoint(yard, lot.front, u, setback + (shape.depth / 2) * scale), rotation, scale, halfX, halfLateral, height, look, laundry: null });
   if (!vending) return;
   // A row of machines at the lot's edge in front of the house, facing its road, on the roomier
   // side of the entrance.
@@ -355,7 +390,11 @@ function plantGarden(seed: number, p: LandParcel, lot: HamletLot, taken: readonl
   }
 }
 
-/** The houses' footprints: the box round each, eaves included, from the ground to its ridge. */
+/** The height of a porch's roof and of a pole of washing, over the ground (m). */
+const PORCH_TOP_M = 3.4;
+const LAUNDRY_TOP_M = 2.2;
+
+/** The houses' footprints: the box round each, eaves included, from the ground to its ridge or aerial, and those of its porch and its washing. */
 export const houseFootprints: FootprintSource = (chunk, out) => {
   for (const h of chunk.middle.houses) {
     out.push({
@@ -363,8 +402,10 @@ export const houseFootprints: FootprintSource = (chunk, out) => {
       kind: `house-${h.type}`,
       ...houseBox(h),
       bottom: 0,
-      top: h.height,
+      top: h.height + (h.look.aerial ? HOUSE_AERIAL_M : 0),
     });
+    if (h.look.porch) out.push({ source: 'middle.houses', kind: 'porch', ...spotBox(h, h.look.porch), bottom: 0, top: PORCH_TOP_M });
+    if (h.laundry) out.push({ source: 'middle.houses', kind: 'washing', ...spotBox(h, h.laundry), bottom: 0, top: LAUNDRY_TOP_M });
   }
 };
 

@@ -12,7 +12,7 @@ import {
 import type { SurfaceKey } from '../materials';
 import { NOTICES, STATION, STATION_BOARD, VENDING } from '../palette';
 import { createRandom, type Random } from '../sim/random';
-import { bytesOf, CellPainter, createRaster, paintVendingFront, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH, type Raster } from './bake';
+import { bytesOf, CellPainter, createRaster, paintVendingFront, type Raster } from './bake';
 import { fbm } from './noise';
 import { RELIEF_FLAT, weather } from './wear';
 
@@ -100,6 +100,13 @@ const PAINT_CELL_PX = 26;
 /** The cells that rust at their foot. */
 const RUSTS: readonly PaintCell[] = ['railing', 'gutter', 'pillar', 'purlin', 'noticeFrame'];
 const PLANTS: readonly PaintCell[] = ['weed', 'leaf', 'leafDark', 'flowerPink', 'flowerWhite'];
+
+/**
+ * The vending machine face's size (texels), about the cabinet's 0.9 × 1.85 m front. Here and not
+ * with its painter: the two modules import each other, and this one needs it as it loads.
+ */
+export const VENDING_FRONT_WIDTH = 104;
+export const VENDING_FRONT_HEIGHT = 212;
 
 /** The glazed fronts' cells across the gloss band (first texel, width). The vending machine's lies on its side. */
 const GLOSS = {

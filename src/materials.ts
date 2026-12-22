@@ -338,6 +338,22 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: false,
   },
+  /**
+   * A house's windows and their frames (bands of the village atlas). Real glass seen head on
+   * mirrors a twentieth of what is before it; a painter's window holds the sky. So it is part
+   * mirror (its painted sky its reflectance), and old enough to bend what it holds a little.
+   */
+  windowPane: {
+    albedo: 'VILLAGE.glass.1',
+    roughness: 0.12,
+    metalness: 0.35,
+    f0: 0.04,
+    normalStrength: 0.08,
+    rim: 0.2,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: false,
+  },
   /** Window glass (render/Carriage.ts and the tunnel glass shade it themselves, for now). */
   glass: {
     albedo: 'CARRIAGE.glass',
@@ -442,6 +458,13 @@ export const WATER_GLINT = {
 } as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
+
+/**
+ * How strongly a lit window shines by day's end: its painted lamplight (the village atlas's alpha,
+ * render/houseAtlas.ts) times this is added to what lights it, so its lamp passes bloom's threshold
+ * (config.ts, BLOOM) and its edges stay under it.
+ */
+export const WINDOW_GLOW = 2.2;
 
 /** The surface keys, in table order. */
 export const SURFACE_KEYS = Object.keys(SURFACES) as SurfaceKey[];

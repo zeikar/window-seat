@@ -22,7 +22,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import { BLOOM, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import {
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
@@ -32,8 +32,9 @@ import {
   SURFACES,
   surfaceAlbedo,
   surfaceNormalStrength,
+  WINDOW_GLOW,
 } from '../materials';
-import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette } from '../palette';
+import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette, VILLAGE } from '../palette';
 import {
   applyPalette,
   createLightColors,
@@ -128,10 +129,11 @@ const EDGES = GOLDEN_HOUR.ramp.slice(1).map((stop) => stop.from);
 describe('surface shading (the CPU mirror)', () => {
   const look = createLook(GOLDEN_HOUR);
 
-  it('keeps the old toon diffuse within 2/255 away from soft band edges: a dielectric row on its base, stainless (the one metal) on its dielectric part', () => {
-    // The one exception: a metal's diffuse is its dielectric part's, the old diffuse of the base
+  it('keeps the old toon diffuse within 2/255 away from soft band edges: a dielectric row on its base, stainless and a house’s windows (the metals) on their dielectric part', () => {
+    // The exceptions: a metal's diffuse is its dielectric part's, the old diffuse of the base
     // × (1 − metalness), so stainless's diffuse is 45% under the old toon's.
-    expect(SURFACE_KEYS.filter((key) => SURFACES[key].metalness > 0)).toEqual(['stainless']);
+    // A house's window is part mirror (materials.ts, windowPane).
+    expect(SURFACE_KEYS.filter((key) => SURFACES[key].metalness > 0)).toEqual(['stainless', 'windowPane']);
     let compared = 0;
     for (const key of SURFACE_KEYS) {
       const row = SURFACES[key];
@@ -691,7 +693,8 @@ void main() {
     base *= vTint;
   #endif
   #ifdef USE_SURFACE_MAP
-    base *= texture2D(uMap, vUv).rgb;
+    vec4 texel = texture2D(uMap, vUv);
+    base *= texel.rgb;
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
@@ -742,6 +745,10 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  #ifdef USE_SURFACE_MAP
+    color += base * (uGlow * (1.0 - texel.a));
+  #endif
 
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
   #include <tonemapping_fragment>
@@ -864,6 +871,17 @@ describe('the shader, pinned to its CPU mirror', () => {
     expect(createSurfaceMaterial(look, 'concrete').uniforms.uInk!.value).toBe(0);
     expect(createSurfaceMaterial(look, 'concrete', { ink: 'solid' }).uniforms.uInk!.value).toBe(INK_LEVELS.solid);
     expect(createSurfaceMaterial(look, 'foliage', { ink: 'foliage' }).uniforms.uInk!.value).toBe(INK_LEVELS.foliage);
+  });
+
+  it('adds a map’s own light (its alpha, #68) only where a material asks for it: none by default', () => {
+    const main = fragment.slice(fragment.indexOf('void main(){'));
+    expect(main.split('uGlow')).toHaveLength(2);
+    const { kawara } = getBakedTextures();
+    expect(createSurfaceMaterial(look, 'kawara', { map: kawara }).uniforms.uGlow!.value).toBe(0);
+    expect(createSurfaceMaterial(look, 'kawara', { map: kawara, glow: WINDOW_GLOW }).uniforms.uGlow!.value).toBe(WINDOW_GLOW);
+    // A lamp passes bloom's threshold (config.ts, BLOOM), by the palette's own colour.
+    const lamp = linear(VILLAGE.windowLit[1]);
+    expect(luma(lamp) * WINDOW_GLOW).toBeGreaterThan(BLOOM.threshold - BLOOM.knee);
   });
 
   it('mirrors the pinned constants on the CPU', () => {

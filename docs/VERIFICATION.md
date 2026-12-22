@@ -70,7 +70,7 @@ The guard reads the table below, so keep to this format:
     on the frame rate: one brakes into a station and departs again, and one rides the first five
     minutes from load, past a crossing, a tunnel and a village to the first stop.
   - **Nothing in the track's way.** Every object the generator makes (poles and what hangs on them, wires, the fence,
-    ground strips, ridges, stations, crossings, houses, vending machines, trees, block walls and
+    ground strips, ridges, stations, crossings, houses with their porches and washing, vending machines, trees, block walls and
     hedges, shrines, farm sheds and marker stones, bridges and their valleys, the beach,
     sea and sea wall, and tunnel linings, lamps, portals and hills) has a footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
     gauge (the swept car body plus the track bed) over many seeds; a test fails if a description
