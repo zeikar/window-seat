@@ -1301,9 +1301,9 @@ export const GRASS = {
 /**
  * The blades' shape by kind (m): height range at MIDDLE_BAND_MIN (they grow with distance:
  * GRASS.growth), base width, how far the blades stand round the clump's centre, and how far
- * the tip leans out at full height (a share of the height). Rice is
- * newly planted: narrow, upright tufts, low enough to show the water between the rows from the
- * seat, which looks along it at under 10°.
+ * the tip leans out at full height (a share of the height). Rice is newly planted: narrow,
+ * upright tufts, low enough to show the water between the rows from the seat, which looks along
+ * it at under 10°.
  */
 export const BLADE_SHAPES: Readonly<Record<'grass' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
   grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
