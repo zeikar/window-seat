@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, Sphere, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3 } from 'three';
 import { HAMLET_HEDGE_STEP, HAMLET_WALL, SHRINE_GATE, SHRINE_HALL } from '../config';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
@@ -452,7 +452,8 @@ export const hamletEdgeLayer: LayerKind<ChunkDescription> = {
         const object = new Group();
         object.name = 'hamlet-edges';
         const { geometry, writer } = createEdgeGeometry();
-        const mesh = new Mesh(geometry, material);
+        // One instance, so it draws, and casts its shadow, with the houses' programs.
+        const mesh = new InstancedMesh(geometry, material, 1);
         mesh.name = 'hamlet-boundaries';
         mesh.visible = false;
         object.add(mesh);
@@ -475,9 +476,11 @@ export const hamletEdgeLayer: LayerKind<ChunkDescription> = {
               a.needsUpdate = true;
             }
             boundWritten(geometry, writer);
+            mesh.computeBoundingSphere();
           },
           dispose() {
             geometry.dispose();
+            mesh.dispose();
           },
         };
       },

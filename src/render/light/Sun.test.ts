@@ -5,7 +5,6 @@ import {
   CAMERA_FOV_DEG,
   CAMERA_HEIGHT,
   CAMERA_NEAR_M,
-  POLE_HEIGHT,
   QUALITY_PRESETS,
   SUN_SHADOW_CASTERS_ABOVE_M,
   SUN_SHADOW_NORMAL_BIAS_TEXELS,
@@ -167,14 +166,15 @@ describe('cascade fit', () => {
   });
 
   it('includes an 8 m pole outside the view whose 38 m shadow falls into it, and leaves out what lies beyond the reach', () => {
+    const POLE_M = 8;
     const { sun, camera } = setup('medium');
     const matrix = shadowMatrix(sun, 0);
     const s = sun.lights[0]!.position.clone().sub(sun.lights[0]!.target.position).normalize();
     // The ground at the right edge of the view, 10 m out: a pole stands up-sun of it, its top
-    // where the sun's ray from that ground point reaches POLE_HEIGHT.
+    // where the sun's ray from that ground point reaches the pole's height.
     const ground = viewPoint(camera, 0.98, 0.5, 10);
     ground.y = datum;
-    const top = ground.clone().addScaledVector(s, POLE_HEIGHT / s.y);
+    const top = ground.clone().addScaledVector(s, POLE_M / s.y);
     const horizontal = Math.hypot(top.x - ground.x, top.z - ground.z);
     expect(horizontal).toBeGreaterThan(36);
     expect(horizontal).toBeLessThan(40);

@@ -438,16 +438,16 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         const object = new Group();
         object.name = 'villages';
         const { geometry, writer } = createHouseGeometry();
-        const own = (name: string, of: ShaderMaterial): Mesh => {
-          const mesh = new Mesh(geometry, of);
+        const own = <M extends Mesh>(name: string, mesh: M): M => {
           mesh.name = name;
           mesh.visible = false;
           object.add(mesh);
           return mesh;
         };
-        const houses = own('houses-body', material);
-        const hull = own('houses-body-outline', outlineMaterial);
-        const fittings = own('houses-fittings', fittingMaterial);
+        // One instance each, so they draw, and cast their shadow, with the instanced layers' programs.
+        const houses = own('houses-body', new InstancedMesh(geometry, material, 1));
+        const hull = own('houses-body-outline', new Mesh(geometry, outlineMaterial));
+        const fittings = own('houses-fittings', new InstancedMesh(geometry, fittingMaterial, 1));
         // Each pass draws its own run of the one index, set as it comes to it.
         const [solid, face, relief, fitting] = [0, 1, 2, 3] as const;
         const upTo = (part: number): number => {
@@ -484,6 +484,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
             const triangles = fillHouses(geometry, writer, chunk.middle.houses);
             houses.visible = hull.visible = triangles > 0;
             fittings.visible = writer.triangles[fitting]! > 0;
+            if (triangles > 0) for (const mesh of [houses, fittings]) mesh.computeBoundingSphere();
             counts.fill(0);
             for (const m of chunk.middle.vendingMachines) {
               const k = VILLAGE_VENDING_KINDS.indexOf(m.kind);
@@ -497,7 +498,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
           },
           dispose() {
             geometry.dispose();
-            for (const mesh of vending) mesh.dispose();
+            for (const mesh of [houses, fittings, ...vending]) mesh.dispose();
           },
         };
       },
