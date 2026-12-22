@@ -190,7 +190,7 @@ describe('village and forest geometries', () => {
     }
     // Their colours are the palette's: two schemes, plain product colours, no brand.
     expect(VILLAGE.vendingBody).toHaveLength(2);
-    for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, FOREST.cedar, FOREST.broadleaf, FOREST.bark]) {
+    for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, VILLAGE.gravel, FOREST.cedar, FOREST.broadleaf, FOREST.bark]) {
       const l = list.map((c) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);
       expect([...l].sort((a, b) => a - b)).toEqual(l);
     }
