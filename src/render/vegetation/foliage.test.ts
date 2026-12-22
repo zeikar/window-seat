@@ -6,8 +6,8 @@ import { ACTIVE_PALETTE } from '../../palette';
 import type { Tree } from '../../world/forests';
 import { getBakedTextures } from '../bake';
 import { setTreeQuality, treeSettings } from '../forests';
-import { QUALITY_PRESET_NAMES } from '../quality';
-import { createLook, surfaceRampLevel } from '../surface';
+import { QUALITY_PRESET_NAMES, type QualityPreset } from '../quality';
+import { createLook, setSurfaceQuality, surfaceRampLevel } from '../surface';
 import { World } from '../World';
 import { cardGeometry, leafCard, leafNormal, packPart } from './foliage';
 import { PART_KIND, partNormal, type TreePart, treeParts } from './treeForms';
@@ -150,6 +150,28 @@ describe('the presets’ trees', () => {
     setTreeQuality(own, 'low');
     expect(names()).toEqual(['surface']);
     expect(counts()).toEqual(solid);
+    world.dispose();
+  });
+
+  it('come back to a preset with their defines in the order it first had: three keys a program by it, so another order would compile the same program again', () => {
+    const own = createLook(ACTIVE_PALETTE);
+    const world = new World(own, getBakedTextures(), { seed: 7 });
+    world.prime(7120);
+    // As main.ts switches presets, the shadows' define going in with the surfaces'.
+    const defines = (preset: QualityPreset): string => {
+      setSurfaceQuality(own, preset, true);
+      setTreeQuality(own, preset);
+      const found: string[] = [];
+      world.object.traverse((o) => {
+        const m = (o as InstancedMesh).material as ShaderMaterial | undefined;
+        if (o.name === 'trees-parts' && m?.name === 'leaves') found.push(Object.keys(m.defines).join());
+      });
+      return [...new Set(found)].join('|');
+    };
+    const trip = (): string[] => (['low', 'medium', 'high', 'ultra', 'medium', 'low'] as const).map(defines);
+    const first = trip();
+    expect(first[1]).toMatch(/SURFACE_SHADOWS.*LEAF_MSAA.*SKY_LIGHT_MAP/);
+    expect(trip()).toEqual(first);
     world.dispose();
   });
 });

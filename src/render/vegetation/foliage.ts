@@ -433,12 +433,16 @@ export function createLeafMaterials(look: Look, kit: FoliageKit, gustOrigin: IUn
   return { cards, depth };
 }
 
-/** Put a preset in force on a slot's cards: whether MSAA takes their coverage, and where the sky's light is read. */
+/**
+ * Put a preset in force on a slot's cards: whether MSAA takes their coverage, and where the sky's
+ * light is read. The defines are always added anew, after the shadows': three keys a program by
+ * their order too, so coming back to a preset must leave them in the order it first had.
+ */
 export function setLeafQuality(cards: ShaderMaterial, msaa: boolean, skyMap: boolean): void {
+  delete cards.defines.LEAF_MSAA;
+  delete cards.defines.SKY_LIGHT_MAP;
   if (msaa) cards.defines.LEAF_MSAA = '';
-  else delete cards.defines.LEAF_MSAA;
   if (skyMap) cards.defines.SKY_LIGHT_MAP = '';
-  else delete cards.defines.SKY_LIGHT_MAP;
   cards.alphaToCoverage = msaa;
   cards.blending = msaa ? CustomBlending : NormalBlending;
   cards.needsUpdate = true;
