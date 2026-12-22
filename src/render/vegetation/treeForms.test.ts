@@ -122,8 +122,9 @@ describe('a tree’s form', () => {
   it('fits every chunk’s trees in a slot’s pool, with room to spare', () => {
     let most = 0;
     let where = '';
-    for (const seed of [1, 2, 3, 7, 42, 99, 1234, 31337]) {
-      for (let i = 0; i < 110; i++) {
+    // The fullest chunk of a wider look (60 seeds × 300 chunks), and a sample round it.
+    for (const [seed, from, to] of [[182140, 160, 165], [7, 0, 100], [42, 0, 60]] as const) {
+      for (let i = from; i < to; i++) {
         const chunk = generateChunk(seed, i);
         let n = 0;
         for (const t of chunk.middle.trees) treeParts(t, seed, chunk.start, () => n++);

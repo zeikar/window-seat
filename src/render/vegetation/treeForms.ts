@@ -241,7 +241,7 @@ function crown(t: Tree, rng: Random, habit: 0 | 1 | 2, clear: number, emit: (p: 
     part.oy = (w * v) / r * 0.8 + 0.12;
     part.oz = FACING;
     part.tone = toneOf;
-    part.light = 0.5 + 0.42 * w + rng.range(-0.08, 0.08);
+    part.light = 0.5 + 0.38 * w + rng.range(-0.14, 0.14);
     part.seed = seedOf;
     putMass(t, emit);
     // A bough out to each of the great side masses, where the train passes close.

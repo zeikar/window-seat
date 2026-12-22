@@ -291,8 +291,9 @@ void main() {
     coverage = 1.0;
   #endif
 
-  // How light the leaves are painted: the cluster's own, over the mass's and the crown's.
-  float painted = vCard.z > 0.5 ? leaf.r * 0.7 : leaf.b * 0.62 + vMass.x * 0.42 + vMass.y * 0.16 - 0.06;
+  // How light the leaves are painted: the cluster's own, over the crown's, each mass from a dark
+  // foot to a light head, so one stands out from the next without a line.
+  float painted = vCard.z > 0.5 ? leaf.r * 0.7 : leaf.b * 0.6 + vMass.x * 0.4 + vMass.y * 0.3 - 0.05;
   float t = clamp(painted, 0.0, 1.0) * 3.0;
   vec3 base = t < 1.0 ? mix(vShade0, vShade1, t) : (t < 2.0 ? mix(vShade1, vShade2, t - 1.0) : mix(vShade2, vShade3, t - 2.0));
 
