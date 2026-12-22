@@ -84,7 +84,8 @@ The guard reads the table below, so keep to this format:
   - **Presets.** [e2e/presets.spec.ts](../e2e/presets.spec.ts) loads every reference view at
     `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the HDR path
     with the preset's MSAA samples, and exactly the render targets the preset draws into now.
-    GTAO (#57) is compared at Medium against `?ao=0`: creases darken towards the AO tint, the
+    In [e2e/effects.spec.ts](../e2e/effects.spec.ts), GTAO (#57) is compared at Medium against
+    `?ao=0`: creases darken towards the AO tint, the
     sky and far band keep their bytes, open ground is never lightened, the window frame's AO
     does not spill onto the view 1–3 px beside it, and the frame adds only GTAO's own passes.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
