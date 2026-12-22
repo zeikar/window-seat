@@ -82,19 +82,19 @@ The guard reads the table below, so keep to this format:
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
     stop, coast, tunnel portal and the interior close-up) at Low, 640×360, with their baselines
     in `e2e/__screenshots__/`, within `maxDiffPixelRatio` 0.01 and `threshold` 0.15.
-  - **Presets.** [e2e/viewPresets.spec.ts](../e2e/viewPresets.spec.ts) loads every reference view at
-    `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the HDR path
-    with the preset's MSAA samples, and exactly the render targets the preset draws into now.
-    In [e2e/addedEffects.spec.ts](../e2e/addedEffects.spec.ts), GTAO (#57) is compared at Medium against
-    `?ao=0`: creases darken towards the AO tint, the
-    sky and far band keep their bytes, open ground is never lightened, the window frame's AO
-    does not spill onto the view 1–3 px beside it, and the frame adds only GTAO's own passes.
+  - **Presets.** [e2e/visualPresets.spec.ts](../e2e/visualPresets.spec.ts) loads every reference
+    view at `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the
+    HDR path with the preset's MSAA samples, and exactly the render targets the preset draws into
+    now.
+    In [e2e/withoutEffects.spec.ts](../e2e/withoutEffects.spec.ts), GTAO (#57) is compared at
+    Medium against `?ao=0`: creases darken towards the AO tint, the sky and far band keep their
+    bytes, open ground is never lightened, the window frame's AO does not spill onto the view 1–3
+    px beside it, and the frame adds only GTAO's own passes.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
-    and the trees' triangles are held to allowances of their own. A change
-    that needs more raises its preset's factor in its own pull request, with the measured counts
-    and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.94×), pinned by
+    and the trees' triangles are held to allowances of their own. A change that needs more raises
+    its preset's factor in its own pull request, with the measured counts and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.94×), pinned by
     src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
@@ -143,10 +143,13 @@ The guard reads the table below, so keep to this format:
   3. Download it (`gh run download <run id> -n screenshot-baselines -D e2e/__screenshots__`),
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
-- **CI.** The e2e tests run in four shards (`--shard=i/4`), each within 12 minutes, one test at
-  a time per shard, and no test takes over 60 s; the `report` job merges the shards' blob
-  reports into one HTML report (the `playwright-report` artifact). The required check is still
-  the `test` job, which passes only when the checks and every shard passed.
+- **CI.** The e2e tests run in four shards (`--shard=i/4`), one test at a time per shard, each in
+  about 11 minutes or less on a typical runner (its job may take 15). The shards split the tests in
+  file order, so a slow file's name places it (playwright.config.ts). A test should take under
+  60 s, its time limit; only Ultra's preset views and the 3× display's test may take 120 s. The
+  `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
+  artifact). The required check is still the `test` job, which passes only when the checks and
+  every shard passed.
 - **Phase 3.** The time setting (in the controls row) and the 30-minute soak remain. The tests
   cited on the soak row show part of it already: fast-forwarding many kilometres past every kind
   of feature (stations, crossings, tunnels, bridges, villages, forests, river valleys and the

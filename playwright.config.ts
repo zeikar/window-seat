@@ -17,8 +17,8 @@ export default defineConfig({
   testDir: 'e2e',
   // CI's shards split the tests by count, in the order of the files' names (then of the tests in
   // each). A slow file's name places it among quick ones, so the shards take about as long as
-  // each other: e2e/addedEffects.spec.ts shares the first with the controls' quick tests, and
-  // e2e/viewPresets.spec.ts is split between the last two.
+  // each other: e2e/bloom.spec.ts shares the first with the controls' quick tests, and the last
+  // two share out e2e/visualPresets.spec.ts and e2e/withoutEffects.spec.ts.
   fullyParallel: true,
   // On CI, one test at a time: SwiftShader renders on the CPU and uses every core, so two
   // browsers drawing at once starve each other to a frame or two a second.

@@ -13,7 +13,8 @@ import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, 
 // screenshots (e2e/screens.spec.ts). At High's first view, the surface material is also probed
 // against its CPU mirror; at Medium's station, the sun's cast shadows on it are read on and off.
 // The file's name puts it late in the order CI's shards split (playwright.config.ts).
-// The passes' own effects (GTAO, bloom, shafts) and the grass are e2e/addedEffects.spec.ts's.
+// The effects are compared with the frame without them in e2e/bloom.spec.ts (bloom, shafts) and
+// e2e/withoutEffects.spec.ts (GTAO, the grass).
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -24,7 +25,7 @@ for (const preset of PRESETS_ABOVE_LOW) {
     for (const view of VIEW_NAMES) {
       test(`at the ${view} view: draws without errors, within its render budget, frozen frames identical`, async ({ page }) => {
         // Ultra's grass (#64, up to 1.45 M triangles) is vertex-shaded on the CPU by SwiftShader:
-        // its views take 35–60 s on CI, so they get twice the default 60 s.
+        // its views take 18–35 s on CI, so they get twice the default 60 s, as room for a slow runner.
         if (preset === 'ultra') test.setTimeout(120_000);
         const problems = watchProblems(page);
         await openView(page, view, preset);
