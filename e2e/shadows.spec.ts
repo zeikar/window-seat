@@ -176,12 +176,16 @@ async function litGround(page: Page, shaded: readonly Ground[]): Promise<(Lit | 
 }
 
 /**
- * Hide the trees (and their shadows): the hamlets' garden trees and the orchards and groves
- * among them (#97) shade most of the ground between the houses at golden hour, leaving no lit
- * ground beside a house's shadow. Only the houses cast then.
+ * Hide what else stands among the houses, and its shadows: the hamlets' garden trees and the
+ * orchards and groves among them (#97), which shade most of the ground between the houses at
+ * golden hour, leaving no lit ground beside a house's shadow, and the lots' block walls and hedges
+ * (#99), which stand in front of the yards a house's shadow falls on, so its pixels would read a
+ * wall's face. Only the houses cast then.
  */
-async function hideTrees(page: Page): Promise<void> {
-  expect(await page.evaluate(() => window.__windowSeat!.setMeshesVisible('trees-', false))).toBeGreaterThan(0);
+async function hideAllButHouses(page: Page): Promise<void> {
+  for (const name of ['trees-', 'hamlet-boundaries']) {
+    expect(await page.evaluate((prefix) => window.__windowSeat!.setMeshesVisible(prefix, false), name), name).toBeGreaterThan(0);
+  }
 }
 
 test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
@@ -189,7 +193,7 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
     expect(await page.evaluate(() => window.__windowSeat!.sun?.cascades.length)).toBe(1);
-    await hideTrees(page);
+    await hideAllButHouses(page);
 
     // Along each house's shadow, from its walls' to its ridge's: its far end is what reaches past
     // the yards that the houses beside it shade too.
@@ -226,7 +230,7 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
   test('setSunElevation moves the shadows: a higher sun lights the ground the low sun shaded, and shades the ground its own shadow falls on', async ({ page }) => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
-    await hideTrees(page);
+    await hideAllButHouses(page);
     const shadedBy = async (elevationDeg: number, up = 0.6) => {
       const candidates = await shadedGround(page, elevationDeg, up);
       const { on, off, unhoused } = await onOffUnhoused(page, candidates.map((s) => s.point));
