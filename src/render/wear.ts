@@ -93,12 +93,15 @@ class RegionPainter {
     d[i + 2] = d[i + 2]! + (color[2] - d[i + 2]!) * a;
     if (relief !== 0 && this.region.relief) d[i + 3] = Math.min(Math.max(d[i + 3]! + relief * a, 0), 255);
   }
+}
 
-  /** Scale a texel's colour. */
-  shade(x: number, y: number, k: number): void {
-    const i = ((this.region.y0 + y) * this.r.width + this.region.x0 + x) * 4;
-    const d = this.r.data;
-    for (let c = 0; c < 3; c++) d[i + c] = Math.min(d[i + c]! * k, 255);
+/** Lighten and darken a row of `w` texels, from byte `i`, by its row of noise: by `amount` at the noise's ends. */
+function mottleRow(d: Uint8Array, i: number, w: number, noise: Float32Array, o: number, amount: number): void {
+  for (let x = 0; x < w; x++, i += 4) {
+    const k = 1 + amount * (noise[o + x]! - 0.5);
+    d[i] = Math.min(d[i]! * k, 255);
+    d[i + 1] = Math.min(d[i + 1]! * k, 255);
+    d[i + 2] = Math.min(d[i + 2]! * k, 255);
   }
 }
 
@@ -109,7 +112,9 @@ function stain(p: RegionPainter, noise: Float32Array, cx: number, cy: number, ra
   for (let y = Math.floor(cy - ry * 1.4); y <= cy + ry * 1.4; y++) {
     for (let x = Math.floor(cx - rx * 1.4); x <= cx + rx * 1.4; x++) {
       if (x < 0 || y < 0 || x >= p.w || y >= p.h) continue;
-      const d = Math.hypot((x - cx) / rx, (y - cy) / ry) + (noise[y * p.w + x]! - 0.5) * 1.3;
+      const u = (x - cx) / rx;
+      const v = (y - cy) / ry;
+      const d = Math.sqrt(u * u + v * v) + (noise[y * p.w + x]! - 0.5) * 1.3;
       if (d >= 1) continue;
       const body = smooth((1 - d) * 5);
       const rim = Math.max(1 - Math.abs(d - 0.88) / 0.1, 0);
@@ -183,22 +188,31 @@ export function weather(r: Raster, region: WearRegion, amounts: WearAmounts, rng
   const { mottle = 0, moss = 0, rustFoot = 0 } = amounts;
   const film = amounts.grime ?? 0;
   const reach = amounts.grimeReach ?? 0.3;
-  for (let y = 0; y < h; y++) {
-    const foot = (h - y - 0.5) / p.sy;
-    // The most the noise can raise the film: above that a row has only its mottle.
-    const clean = !amounts.grimeRound && foot >= 1.8 * reach;
-    if (clean && mottle <= 0) continue;
-    for (let x = 0; x < w; x++) {
+  const round = amounts.grimeRound ?? false;
+  /** The grime, rust and moss on the texels `from` to `to` of a row, `foot` (m) from the nearest edge above or below it. */
+  const filmRow = (y: number, from: number, to: number, foot: number): void => {
+    for (let x = from; x < to; x++) {
       const n = noise[y * w + x]!;
-      if (mottle > 0) p.shade(x, y, 1 + mottle * 2.4 * (n - 0.5));
-      if (clean) continue;
-      const edge = amounts.grimeRound ? Math.min(foot, (y + 0.5) / p.sy, (x + 0.5) / p.sx, (w - x - 0.5) / p.sx) : foot;
+      const edge = round ? Math.min(foot, (x + 0.5) / p.sx, (w - x - 0.5) / p.sx) : foot;
       // Ragged with the noise, so it never ends on a line.
       const near = 1 - (edge + (n - 0.5) * reach * 1.6) / reach;
       if (near <= 0) continue;
       if (film > 0) p.blend(x, y, grime, film * smooth(near));
       if (rustFoot > 0) p.blend(x, y, rustColor, rustFoot * smooth(near * 1.4 - 0.4));
       if (moss > 0) p.blend(x, y, mossColor, 0.6 * smooth((near - 0.55) * 4) * smooth((n - (1 - moss) * 0.8) * 6 + 0.5), 25);
+    }
+  };
+  // The most the noise can raise the film: further from an edge a texel has only its mottle.
+  const most = 1.8 * reach;
+  const side = round ? Math.min(Math.ceil(most * p.sx + 0.5), w) : 0;
+  for (let y = 0; y < h; y++) {
+    if (mottle > 0) mottleRow(r.data, ((region.y0 + y) * r.width + region.x0) * 4, w, noise, y * w, mottle * 2.4);
+    const below = (h - y - 0.5) / p.sy;
+    const foot = round ? Math.min(below, (y + 0.5) / p.sy) : below;
+    if (foot < most) filmRow(y, 0, w, foot);
+    else if (round) {
+      filmRow(y, 0, side, foot);
+      filmRow(y, Math.max(w - side, side), w, foot);
     }
   }
 

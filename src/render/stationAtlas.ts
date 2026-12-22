@@ -160,18 +160,44 @@ type Rgb = readonly [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const clamp01 = (v: number): number => Math.min(Math.max(v, 0), 1);
 
-/** Fill a rectangle of the atlas from a function of its texel: a colour, and its relief about flat. */
-function fill(r: Raster, x0: number, y0: number, x1: number, y1: number, at: (x: number, y: number) => readonly [Rgb, number]): void {
+/** A texel being painted: its colour, and its relief about flat. One, reused, as an atlas has a quarter of a million. */
+const texel = new Float64Array(4);
+/** Mix two colours into the texel (`a` to `b` by `t`), and set its relief. */
+function mixTexel(a: Rgb, b: Rgb, t: number, relief: number): void {
+  texel[0] = a[0] + (b[0] - a[0]) * t;
+  texel[1] = a[1] + (b[1] - a[1]) * t;
+  texel[2] = a[2] + (b[2] - a[2]) * t;
+  texel[3] = relief;
+}
+
+/** Store the texel at byte `i`. */
+function storeTexel(d: Uint8Array, i: number): void {
+  d[i] = texel[0]!;
+  d[i + 1] = texel[1]!;
+  d[i + 2] = texel[2]!;
+  d[i + 3] = Math.min(Math.max(RELIEF_FLAT + texel[3]!, 0), 255);
+}
+
+/** Fill a rectangle of the atlas with a function that paints {@link texel} for its texel. */
+function fill(r: Raster, x0: number, y0: number, x1: number, y1: number, at: (x: number, y: number) => void): void {
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
-      const [c, relief] = at(x - x0, y - y0);
-      const i = (y * r.width + x) * 4;
-      r.data[i] = c[0];
-      r.data[i + 1] = c[1];
-      r.data[i + 2] = c[2];
-      r.data[i + 3] = Math.min(Math.max(RELIEF_FLAT + relief, 0), 255);
+      at(x - x0, y - y0);
+      storeTexel(r.data, (y * r.width + x) * 4);
     }
   }
+}
+
+/** {@link fill} where every row is the same. */
+function fillRows(r: Raster, x0: number, y0: number, x1: number, y1: number, at: (x: number) => void): void {
+  fill(r, x0, y0, x1, y0 + 1, at);
+  const row = r.width * 4;
+  for (let y = y0 + 1; y < y1; y++) r.data.copyWithin(y * row + x0 * 4, y0 * row + x0 * 4, y0 * row + x1 * 4);
+}
+
+/** {@link fill} with one colour and relief. */
+function fillFlat(r: Raster, x0: number, y0: number, x1: number, y1: number, color: Rgb, relief: number): void {
+  fillRows(r, x0, y0, x1, y1, () => mixTexel(color, color, 0, relief));
 }
 
 /** Texels a metre along the line, in the bands that run along it. */
@@ -186,7 +212,7 @@ function paintSlab(r: Raster, x0: number, [y0, y1]: readonly [number, number], d
   const grain = fbm(w, h, 64, 48, 2, rng);
   fill(r, x0, y0, x0 + w, y1, (x, y) => {
     const g = grain[y * w + x]! - 0.5;
-    return [mix(base, joint, clamp01(-g * 0.35)), g * 24];
+    mixTexel(base, joint, clamp01(-g * 0.35), g * 24);
   });
   weather(r, { x0, y0, x1: x0 + w, y1, width: PLATFORM_SLAB_M, height: depth, relief: true }, wear, rng);
   // The joint last: dirt fills it whatever lies on the slab.
@@ -217,13 +243,14 @@ function paintTactile(r: Raster, band: 'dots' | 'guide', rng: Random): void {
     const u = ((x + 0.5) % block) / block;
     const v = (y + 0.5) / h;
     const edge = Math.min(u, 1 - u, v, 1 - v);
-    if (edge < 0.025) return [low, -50];
+    if (edge < 0.025) return mixTexel(low, low, 0, -50);
     const cv = Math.abs(((v * n) % 1) - 0.5);
     const cu = band === 'dots' ? Math.abs(((u * n) % 1) - 0.5) : Math.max(Math.abs(u - 0.5) * 1 - 0.36, 0) * n;
-    const d = band === 'dots' ? Math.hypot(cu, cv) / 0.34 : Math.hypot(cu, cv) / 0.3;
-    const top = clamp01((1 - d) * 2.5);
-    const ring = d >= 1 && d < 1.3 ? 0.35 : 0;
-    return [mix(mix(base, high, top), low, ring), top * 80];
+    const d = Math.sqrt(cu * cu + cv * cv) / (band === 'dots' ? 0.34 : 0.3);
+    // No part of the ring round a dot or bar is raised.
+    if (d >= 1) return mixTexel(base, low, d < 1.3 ? 0.35 : 0, 0);
+    const top = Math.min((1 - d) * 2.5, 1);
+    mixTexel(base, high, top, top * 80);
   });
   weather(r, { x0: 0, y0, x1: size, y1, width: STATION_TILE_M, height: PLATFORM_TACTILE_M }, { mottle: 0.07, grime: 0.18, grimeReach: 0.05, stains: 3, stainOpacity: 0.12 }, rng);
 }
@@ -241,9 +268,9 @@ function paintCoping(r: Raster, rng: Random): void {
     // From the platform's edge (the band's foot), in metres.
     const m = ((h - y - 0.5) / h) * PLATFORM_COPING_M;
     const seam = Math.min(x % (PLATFORM_SLAB_M * PX), PLATFORM_SLAB_M * PX - 1 - (x % (PLATFORM_SLAB_M * PX))) < 1.5;
-    if (seam) return [joint, -60];
-    if (m > 0.12 && m < 0.27) return [mix(base, white, worn[y * size + x]! < 0.3 ? 0.55 : 0.96), 6];
-    return [mix(base, joint, m < 0.1 && y % 2 === 0 ? 0.25 : 0), 0];
+    if (seam) return mixTexel(joint, joint, 0, -60);
+    if (m > 0.12 && m < 0.27) return mixTexel(base, white, worn[y * size + x]! < 0.3 ? 0.55 : 0.96, 6);
+    mixTexel(base, joint, m < 0.1 && y % 2 === 0 ? 0.25 : 0, 0);
   });
   weather(r, { x0: 0, y0, x1: size, y1, width: STATION_TILE_M, height: PLATFORM_COPING_M, relief: true }, { mottle: 0.09, stains: 2.5, stainOpacity: 0.16, cracks: 1 }, rng);
 }
@@ -254,7 +281,7 @@ function paintFace(r: Raster, x0: number, rng: Random): void {
   const w = PLATFORM_SLAB_M * PX;
   const base = mix([0, 0, 0], bytesOf(STATION.platform), 0.94);
   const joint = bytesOf(STATION.joint);
-  fill(r, x0, y0, x0 + w, y1, (x) => (Math.min(x, w - 1 - x) < 2 ? [joint, -60] : [base, 0]));
+  fillRows(r, x0, y0, x0 + w, y1, (x) => (Math.min(x, w - 1 - x) < 2 ? mixTexel(joint, joint, 0, -60) : mixTexel(base, base, 0, 0)));
   weather(
     r,
     { x0, y0, x1: x0 + w, y1, width: PLATFORM_SLAB_M, height: PLATFORM_HEIGHT_M, relief: true },
@@ -263,7 +290,7 @@ function paintFace(r: Raster, x0: number, rng: Random): void {
   );
   const p = new CellPainter(r, x0, y0, w, y1 - y0);
   for (const u of [0.22, 0.78]) p.rect(w * u - 3, 7, 6, 3, joint, 1);
-  fill(r, x0, y0, x0 + w, y0 + 2, () => [mix(base, joint, 0.75), -40]);
+  fillFlat(r, x0, y0, x0 + w, y0 + 2, mix(base, joint, 0.75), -40);
 }
 
 /** One corrugated roof sheet: its waves running down the fall, a lap at its edges, rust and grime. */
@@ -274,10 +301,10 @@ function paintSheet(r: Raster, x0: number, rng: Random): void {
   const low = bytesOf(STATION.roofLow);
   // A whole number of waves a sheet, even about its middle, so a sheet turned round still meets the next.
   const waves = 20;
-  fill(r, x0, y0, x0 + w, y1, (x) => {
+  fillRows(r, x0, y0, x0 + w, y1, (x) => {
     const t = 0.5 - 0.5 * Math.cos((2 * Math.PI * waves * (x + 0.5)) / w);
     const lap = Math.min(x, w - 1 - x) < 3;
-    return [mix(low, high, lap ? 0.1 : 0.25 + 0.75 * t), (t - 0.5) * 90];
+    mixTexel(low, high, lap ? 0.1 : 0.25 + 0.75 * t, (t - 0.5) * 90);
   });
   weather(
     r,
@@ -296,7 +323,7 @@ function paintWood(r: Raster, rng: Random): void {
   const grain = fbm(size, y1 - y0, 10, 8, 2, rng);
   fill(r, 0, y0, size, y1, (x, y) => {
     const g = grain[y * size + x]!;
-    return [mix(dark, light, clamp01((g - 0.25) * 1.9)), (g - 0.5) * 60];
+    mixTexel(dark, light, clamp01((g - 0.25) * 1.9), (g - 0.5) * 60);
   });
 }
 
@@ -307,7 +334,7 @@ function paintPaint(r: Raster, rng: Random): void {
     const x0 = i * PAINT_CELL_PX;
     const x1 = i === Object.keys(PAINT).length - 1 ? STATION_ATLAS_SIZE : x0 + PAINT_CELL_PX;
     const base = bytesOf(PAINT[name]);
-    fill(r, x0, y0, x1, y1, () => [base, 0]);
+    fillFlat(r, x0, y0, x1, y1, base, 0);
     if (PLANTS.includes(name)) return;
     const clean = name === 'cabinet' || name === 'lampTube' || name === 'lampHousing';
     weather(
@@ -343,7 +370,7 @@ function glare(r: Raster, x0: number, y0: number, w: number, h: number, bands: r
 function paintGloss(r: Raster, vendingSeed: number, rng: Random): void {
   const [y0, y1] = STATION_BANDS.gloss;
   const h = y1 - y0;
-  fill(r, 0, y0, STATION_ATLAS_SIZE, y1, () => [bytesOf(STATION.noticeFrame), 0]);
+  fillFlat(r, 0, y0, STATION_ATLAS_SIZE, y1, bytesOf(STATION.noticeFrame), 0);
 
   // The vending machine's face, with its glare, laid on its side: its top at the cell's left.
   const front = paintVendingFront(vendingSeed);
