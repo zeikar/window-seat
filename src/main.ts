@@ -150,11 +150,12 @@ const world = createWorld(engine.scene, look, textures, seed, { poleDensity: mot
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
 // picks the reflection's candidate, to measure them.
 const reflection = testable ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
-const tunnels = new TunnelView(seed, new GlassReflection(engine.renderer, carriage, reflection), [
-  sky.object,
-  world.bands.middle,
-  world.bands.far,
-]);
+const tunnels = new TunnelView(
+  seed,
+  new GlassReflection(engine.renderer, carriage, reflection),
+  [sky.object, world.bands.middle, world.bands.far],
+  carriage.cabin,
+);
 world.prime(engine.ride.distance);
 // Compile every material now, the feature layers' not yet in view among them (and the final
 // pass), for the target they draw into, so the renderer's programs are steady from the first

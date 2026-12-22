@@ -151,6 +151,17 @@ export interface Palette {
   readonly bloomStrength: number;
   /** How bright the sun shafts are: the radially blurred sky by the sun, added to the linear image. */
   readonly shaftStrength: number;
+
+  // Inside the carriage (#66; render/light/cabin.ts), whose ceiling lights are INTERIOR_LIGHT.
+  /** The sunlight that falls through the window. */
+  readonly cabinSun: number;
+  /** What stainless mirrors in the windows: the sky, and the land under it. */
+  readonly cabinSky: number;
+  readonly cabinLand: number;
+  /** What it mirrors of the car: the ceiling and its lights, the walls, the floor. */
+  readonly cabinCeiling: number;
+  readonly cabinWall: number;
+  readonly cabinFloor: number;
 }
 
 /** Golden hour's shadow tint, which its AO tint shares. */
@@ -210,6 +221,13 @@ export const GOLDEN_HOUR: Palette = {
 
   bloomStrength: 0.25,
   shaftStrength: 0.6,
+
+  cabinSun: 0xffbe78,
+  cabinSky: 0xffe2d2,
+  cabinLand: 0xa39a9c,
+  cabinCeiling: 0xf2f3f6,
+  cabinWall: 0x8f909c,
+  cabinFloor: 0x7a7270,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
@@ -246,9 +264,10 @@ export const ALBEDO = {
   riceBlade: [0x3f7438, 0x5f9c45, 0x8fc163],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
-   * its lit band reads as clean blue and its shadow band clearly darker, not just bluer.
+   * its lit band reads as clean blue and its shadow band clearly darker, not just bluer. The figure
+   * is woven in the lightest; the sun and the pile's sheen (CARRIAGE.pileSheen) pale it further.
    */
-  moquette: [0x1c2a6b, 0x283c88, 0x2c4292, 0x4862b0],
+  moquette: [0x1a2350, 0x243475, 0x2e4087, 0x6479bc],
   /** Beach sand and river gravel (the baked sand texture paints with these). */
   sand: [0xb59a7a, 0xcdb48e, 0xe2cfa6, 0xf2e5c4],
 } as const satisfies Record<string, readonly number[]>;
@@ -284,13 +303,13 @@ export const WATERSIDE = {
  */
 export const CARRIAGE = {
   /** Off-white painted panels: the wall around the window. */
-  wall: 0xf1eee6,
+  wall: 0xedecee,
   /** Light grey metal: the window frame and mullion, panel seams and poster frames. */
   trim: 0xc3c9d1,
   /** Brushed stainless: grab poles, the luggage rack and the strap rail. */
   stainless: 0xdde2e8,
   /** The stainless kick plate, in the shade under the bench's cushion. */
-  kickPlate: 0x9fa6b8,
+  kickPlate: 0xd6dae2,
   /** Over the seat moquette: the cushion, catching the ceiling light. */
   seat: NEUTRAL_ALBEDO,
   /** Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion. */
@@ -299,6 +318,10 @@ export const CARRIAGE = {
   poster: NEUTRAL_ALBEDO,
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */
   strap: 0xf4f0e4,
+  /** Over the strap: its band, a greyer vinyl than the handle. */
+  strapBand: 0xd8d4cc,
+  /** The tips of the moquette's pile, seen along it, and where it is worn: a dusty blue. */
+  pileSheen: 0x8e9ed0,
   /** The faint tint of the window glass. */
   glass: 0xc4e4ec,
 } as const satisfies Record<string, number>;
@@ -344,7 +367,7 @@ export const INTERIOR_LIGHT = {
   /** Light on faces turned to the ceiling lights. */
   lit: 0xfffaf0,
   /** Light in the shadow band: cool, hue-shifted towards blue, and clearly darker. */
-  shadowTint: 0x7b87c4,
+  shadowTint: 0x8089bb,
   /** Fill light added to every band. */
   ambient: 0x15161f,
 } as const satisfies Record<string, number>;

@@ -1,5 +1,6 @@
 import {
   BufferAttribute,
+  BufferGeometry,
   BoxGeometry,
   CylinderGeometry,
   Euler,
@@ -18,11 +19,12 @@ import {
   TorusGeometry,
   Vector3,
   Color,
-  type BufferGeometry,
+  Float32BufferAttribute,
   type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  BENCH_SEAT_WIDTH_M,
   CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_VIEW_SHIFT,
@@ -32,13 +34,15 @@ import {
   INTERIOR_LIGHT_DIRECTION,
   GAUGE_BODY_TOP,
   INTERIOR_VIEW,
+  TRAIN_WINDOW_PITCH_M,
   TRAVEL_SCREEN_X,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
+import { CABIN_OPEN, CabinLight, shadeContacts, type CabinOpening, type CabinWall } from './light/cabin';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
-import { MOQUETTE_SEAM_U, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
+import { MOQUETTE_TILES_PER_SEAT, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
 import { GLASS_BLENDING } from './post/edges';
 import {
   createLightColors,
@@ -96,8 +100,8 @@ export const WINDOW = {
 /** The bench below the window, in rig-local metres (z measured out from the wall). */
 export const BENCH = {
   halfLength: 4.5,
-  /** One seat's width along the line: the moquette's seams fall every this many metres. */
-  seatWidth: 0.46,
+  /** One seat's width along the line: the seams fall every this many metres. */
+  seatWidth: BENCH_SEAT_WIDTH_M,
   cushionTop: 0.44,
   cushionThickness: 0.1,
   /** The cushion's back and front, out from the wall. */
@@ -111,7 +115,7 @@ export const BENCH = {
   backThickness: 0.07,
   backTopRadius: 0.035,
   /** The stainless kick plate under the cushion's front, set back this far from it. */
-  kickInset: 0.04,
+  kickInset: 0.14,
 } as const;
 
 /** The luggage rack above the window and the strap rail in front of it. */
@@ -182,11 +186,11 @@ const SEAM_Y = 2.08;
 const SEAM_WIDTH = 0.006;
 
 /** The attributes a merged part keeps. */
-const KEPT_ATTRIBUTES = ['position', 'normal', 'uv', 'color'];
+const KEPT_ATTRIBUTES = ['position', 'normal', 'uv', 'color', CABIN_OPEN];
 
 /**
- * Merge parts into one geometry (non-indexed: position, normal, uv, and color when every part
- * is tinted), disposing the parts.
+ * Merge parts into one geometry (non-indexed: position, normal, uv, and color and the contact
+ * shading where every part has them), disposing the parts.
  */
 function merged(parts: BufferGeometry[]): BufferGeometry {
   const flat = parts.map((part) => {
@@ -222,9 +226,9 @@ function box(x: readonly [number, number], y: readonly [number, number], z: read
   return geometry;
 }
 
-/** A round bar along the line (x), centred at (y, z). */
+/** A round bar along the line (x), centred at (y, z), its ends open (they lie beyond the view). */
 function rod(radius: number, halfLength: number, y: number, z: number, segments = 16): BufferGeometry {
-  const geometry = new CylinderGeometry(radius, radius, halfLength * 2, segments, 1);
+  const geometry = new CylinderGeometry(radius, radius, halfLength * 2, segments, 1, true);
   geometry.rotateZ(Math.PI / 2);
   geometry.translate(0, y, z);
   return geometry;
@@ -253,23 +257,61 @@ function windowOutline(path: Path, grow: number): Path {
 /** Corner segments of the rounded shapes. */
 const CURVE_SEGMENTS = 16;
 
-/** The wall: off-white panels around the window opening (and its frame). */
-function wallGeometry(): BufferGeometry {
-  const shape = new Shape();
-  shape.moveTo(-WALL_HALF_LENGTH, 0);
-  shape.lineTo(WALL_HALF_LENGTH, 0);
-  shape.lineTo(WALL_HALF_LENGTH, WALL_HEIGHT);
-  shape.lineTo(-WALL_HALF_LENGTH, WALL_HEIGHT);
-  shape.lineTo(-WALL_HALF_LENGTH, 0);
-  shape.holes.push(windowOutline(new Path(), WINDOW.frame));
-  const geometry = new ShapeGeometry(shape, CURVE_SEGMENTS);
-  geometry.translate(0, 0, WALL_Z);
+/** Quads between corners given counter-clockwise as seen from the aisle, facing it (+z). */
+function wallPanels(quads: readonly (readonly [number, number, number, number, number, number, number, number])[]): BufferGeometry {
+  const position: number[] = [];
+  for (const [ax, ay, bx, by, cx, cy, dx, dy] of quads) {
+    position.push(ax, ay, WALL_Z, bx, by, WALL_Z, cx, cy, WALL_Z, ax, ay, WALL_Z, cx, cy, WALL_Z, dx, dy, WALL_Z);
+  }
+  const count = position.length / 3;
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: count }, () => [0, 0, 1]).flat(), 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(new Float32Array(count * 2), 2));
   return geometry;
+}
+
+/** Heights at which the wall is cut into strips, so its contact shading has vertices to fade over. */
+const WALL_ROWS = [0.86, 1.05, 1.3, 1.55, 1.8, 1.95] as const;
+const WALL_ROWS_ABOVE = [2.12, 2.18, 2.3, 2.42] as const;
+
+/**
+ * The wall: off-white panels around the window opening (and its frame), in strips from the bottom
+ * up. A strip's ends lie on the opening's outline, and it shares every vertex with the next.
+ */
+function wallGeometry(): BufferGeometry {
+  const w = WINDOW;
+  const [y0, y1] = [w.bottom - w.frame, w.top + w.frame];
+  const radius = w.cornerRadius + w.frame;
+  const half = w.halfWidth + w.frame;
+  const end = WALL_HALF_LENGTH;
+  /** Half the opening's width at a height. */
+  const at = (y: number): number => {
+    const into = Math.max(y0 + radius - y, y - (y1 - radius), 0);
+    return half - radius + Math.sqrt(Math.max(radius * radius - into * into, 0));
+  };
+  const arc = Array.from({ length: CURVE_SEGMENTS + 1 }, (_, i) => radius * (1 - Math.cos((i / CURVE_SEGMENTS) * (Math.PI / 2))));
+  const heights = [...arc.map((h) => y0 + h), ...WALL_ROWS.filter((y) => y > y0 + radius && y < y1 - radius), ...arc.map((h) => y1 - h).reverse()];
+  const flat = half - radius;
+  const quads: [number, number, number, number, number, number, number, number][] = [];
+  const across = (y: number, top: number, cuts: readonly number[]): void => {
+    for (let i = 1; i < cuts.length; i++) quads.push([cuts[i - 1]!, y, cuts[i]!, y, cuts[i]!, top, cuts[i - 1]!, top]);
+  };
+  across(0, y0, [-end, -flat, flat, end]);
+  for (let i = 1; i < heights.length; i++) {
+    const [a, b] = [heights[i - 1]!, heights[i]!];
+    quads.push([-end, a, -at(a), a, -at(b), b, -end, b], [at(a), a, end, a, end, b, at(b), b]);
+  }
+  const above = [y1, ...WALL_ROWS_ABOVE, WALL_HEIGHT];
+  for (let i = 1; i < above.length; i++) across(above[i - 1]!, above[i]!, [-end, -flat, flat, end]);
+  return wallPanels(quads);
 }
 
 /** The painted panels: the off-white wall, and its light grey metal trim. One mesh. */
 function panelGeometry(): BufferGeometry {
-  return merged([tinted(wallGeometry(), CARRIAGE.wall), ...trimParts().map((part) => tinted(part, CARRIAGE.trim))]);
+  const parts = [tinted(wallGeometry(), CARRIAGE.wall), ...trimParts().map((part) => tinted(part, CARRIAGE.trim))];
+  // The window's frame and mullion have few vertices, over which a contact would smear.
+  return merged(parts.map((part, i) => shadeContacts(part, i === 1 || i === 2 ? [] : CONTACT_WALLS)));
 }
 
 /** Light grey metal: the window frame lining the opening, the mullion, seams, poster frames. */
@@ -334,47 +376,137 @@ function posterGeometry(): BufferGeometry {
       uv.setXY(k, uv.getX(k) > 0.5 ? u1 : u0, uv.getY(k) > 0.5 ? v1 : v0);
     }
     quad.translate(cx, bottom + p.height / 2, WALL_Z + 0.006);
-    return quad;
+    // Untinted, so that the posters draw with the seats' program on Low.
+    return shadeContacts(tinted(quad, NEUTRAL_ALBEDO), CONTACT_WALLS);
   });
   return merged(parts);
 }
 
-/** Moquette UVs: u along the line, one tile per seat with the seam on the seat boundaries. */
-function seatUvs(geometry: BufferGeometry): BufferGeometry {
-  const position = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
-  const s = BENCH.seatWidth;
-  for (let i = 0; i < position.count; i++) {
-    uv.setXY(i, position.getX(i) / s + MOQUETTE_SEAM_U, (position.getY(i) + position.getZ(i)) / s);
-  }
+/** A point of the bench's cross-section: height, z, and its normal's. */
+type ProfilePoint = readonly [y: number, z: number, ny: number, nz: number];
+
+/** Points on an arc of the cross-section about (y, z), its angles from the aisle (+z) up (+y), in degrees. */
+function arcPoints(y: number, z: number, radius: number, from: number, to: number, segments: number): ProfilePoint[] {
+  return Array.from({ length: segments + 1 }, (_, i) => {
+    const a = (from + ((to - from) * i) / segments) * DEG;
+    return [y + Math.sin(a) * radius, z + Math.cos(a) * radius, Math.sin(a), Math.cos(a)] as const;
+  });
+}
+
+/** Points on a line of the cross-section, all but its last, bowed out by `bow` metres at its middle. */
+function linePoints(from: readonly [number, number], to: readonly [number, number], segments: number, bow: number): ProfilePoint[] {
+  const [dy, dz] = [to[0] - from[0], to[1] - from[1]];
+  const length = Math.hypot(dy, dz);
+  // The aisle's side of the line, going up the back or down the seat to its front.
+  const [ny, nz] = from[0] < to[0] ? [-dz / length, dy / length] : [dz / length, -dy / length];
+  return Array.from({ length: segments }, (_, i) => {
+    const t = i / segments;
+    const out = 4 * bow * t * (1 - t);
+    const slope = (4 * bow * (1 - 2 * t)) / length;
+    const n = Math.hypot(1, slope);
+    return [from[0] + dy * t + ny * out, from[1] + dz * t + nz * out, (ny - (slope * dy) / length) / n, (nz - (slope * dz) / length) / n] as const;
+  });
+}
+
+/** The bench's back: from the crease up its leaning face and over its rolled top to the wall. */
+const BACK_PROFILE: readonly ProfilePoint[] = (() => {
+  const b = BENCH;
+  const tilt = b.backTiltDeg * DEG;
+  const r = b.backTopRadius;
+  const [y, z] = [b.backTop, WALL_Z + r * 0.9];
+  // Where the face meets the roll, and down it to the seat.
+  const [topY, topZ] = [y + Math.sin(tilt) * r, z + Math.cos(tilt) * r];
+  const foot = topZ + (topY - b.cushionTop) * Math.tan(tilt);
+  return [...linePoints([b.cushionTop, foot], [topY, topZ], 8, 0.012), ...arcPoints(y, z, r, b.backTiltDeg, 130, 8)];
+})();
+
+/** Its seat: from the crease forward, over the rolled front edge and under it to the kick plate. */
+const SEAT_PROFILE: readonly ProfilePoint[] = (() => {
+  const b = BENCH;
+  const r = b.frontRadius;
+  const front = WALL_Z + b.cushionFront - r;
+  const y = b.cushionTop - r;
+  return [
+    ...linePoints([b.cushionTop, BACK_PROFILE[0]![1] - 0.01], [b.cushionTop, front], 6, 0.006),
+    ...arcPoints(y, front, r, 90, -90, 12),
+    [y - r, WALL_Z + b.cushionFront - b.kickInset - 0.01, -1, 0],
+  ];
+})();
+
+/** A part of the bench: its cross-section swept along the line, the moquette's pattern square on it. */
+function sweptBench(profile: readonly ProfilePoint[]): BufferGeometry {
+  const half = BENCH.halfLength;
+  const tile = BENCH.seatWidth / MOQUETTE_TILES_PER_SEAT;
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  let along = 0;
+  profile.forEach(([y, z, ny, nz], i) => {
+    const before = profile[i - 1];
+    if (before) along += Math.hypot(y - before[0], z - before[1]);
+    for (const x of [-half, half]) {
+      position.push(x, y, z);
+      normal.push(0, ny, nz);
+      uv.push(x / tile, along / tile);
+    }
+    if (i > 0) index.push(2 * i - 2, 2 * i - 1, 2 * i + 1, 2 * i - 2, 2 * i + 1, 2 * i);
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  // The back runs up, its aisle side on the left of the way along x; the seat runs down.
+  geometry.setIndex(profile === BACK_PROFILE ? index : index.reverse());
   return geometry;
 }
 
-/** The bench: its cushion with a rolled front edge, and the leaning backrest with a rolled top. */
+/** The bench: its leaning back with a rolled top, and its seat with a rolled front edge. */
 function seatGeometry(): BufferGeometry {
-  const b = BENCH;
-  const back = WALL_Z + b.cushionBack;
-  const front = WALL_Z + b.cushionFront;
-  const cushion = box(
-    [-b.halfLength, b.halfLength],
-    [b.cushionTop - b.cushionThickness, b.cushionTop],
-    [back, front - b.frontRadius],
-  );
-  const roll = rod(b.frontRadius, b.halfLength, b.cushionTop - b.frontRadius, front - b.frontRadius, 24);
-  // The backrest leans back towards the wall, pivoting at its foot on the cushion.
-  const height = (b.backTop - b.cushionTop) / Math.cos(b.backTiltDeg * DEG);
-  const rest = new BoxGeometry(b.halfLength * 2, height, b.backThickness);
-  rest.translate(0, height / 2, b.backThickness / 2);
-  rest.rotateX(-b.backTiltDeg * DEG);
-  const foot = back + b.backThickness * 0.6;
-  rest.translate(0, b.cushionTop - 0.02, foot);
-  const topZ = foot + b.backThickness / 2 - Math.sin(b.backTiltDeg * DEG) * height;
-  const top = rod(b.backTopRadius, b.halfLength, b.backTop, topZ, 24);
-  return merged([
-    ...[cushion, roll].map((part) => tinted(seatUvs(part), CARRIAGE.seat)),
-    ...[rest, top].map((part) => tinted(seatUvs(part), CARRIAGE.seatBack)),
-  ]);
+  const parts = [tinted(sweptBench(SEAT_PROFILE), CARRIAGE.seat), tinted(sweptBench(BACK_PROFILE), CARRIAGE.seatBack)];
+  return merged(parts.map((part) => shadeContacts(part, CONTACT_WALLS)));
 }
+
+/** The window as the sun meets it, and the bench under it (render/light/cabin.ts). */
+export const CABIN_OPENING: CabinOpening = {
+  halfWidth: WINDOW.halfWidth,
+  bottom: WINDOW.bottom,
+  top: WINDOW.top,
+  cornerRadius: WINDOW.cornerRadius,
+  glassZ: WALL_Z - WINDOW.wallThickness,
+  mullionX: WINDOW.mullionX,
+  mullionHalfWidth: WINDOW.mullionHalfWidth,
+  backTop: BENCH.backTop + BENCH.backTopRadius * 0.6,
+  backZ: WALL_Z + BENCH.backTopRadius * 0.9,
+  seatTop: BENCH.cushionTop,
+  seatZ: WALL_Z + BENCH.cushionFront - 0.1,
+};
+
+/**
+ * What the contact shading sees of the car, end on: the wall below and above the window, the
+ * luggage rack, the bench and its kick plate.
+ */
+const CONTACT_WALLS: readonly CabinWall[] = (() => {
+  const w = WINDOW;
+  const b = BENCH;
+  const crease = BACK_PROFILE[0]!;
+  const top = BACK_PROFILE[8]!;
+  const front = WALL_Z + b.cushionFront;
+  const under = b.cushionTop - b.cushionThickness;
+  const kick = front - b.kickInset;
+  return [
+    [0, WALL_Z, w.bottom, WALL_Z],
+    [w.top, WALL_Z, WALL_HEIGHT, WALL_Z],
+    [RACK.height, WALL_Z, RACK.height, WALL_Z + RACK.front],
+    [crease[0], crease[1], top[0], top[1]],
+    [top[0], top[1], b.backTop + b.backTopRadius, WALL_Z],
+    [b.cushionTop, crease[1], b.cushionTop, front - b.frontRadius],
+    [b.cushionTop, front - b.frontRadius, under + b.frontRadius, front],
+    [under + b.frontRadius, front, under, front - b.frontRadius],
+    [under, front - b.frontRadius, under, kick],
+    [0, kick, under, kick],
+  ];
+})();
 
 /** Brushed stainless: grab poles, the luggage rack, the strap rail, the kick plate. Tinted. */
 function stainlessGeometry(): BufferGeometry {
@@ -382,7 +514,7 @@ function stainlessGeometry(): BufferGeometry {
   const r = RACK;
   const parts: BufferGeometry[] = [];
   for (const x of POLES.x) {
-    const pole = new CylinderGeometry(POLES.radius, POLES.radius, POLES.height, 20, 1);
+    const pole = new CylinderGeometry(POLES.radius, POLES.radius, POLES.height, 20, 1, true);
     pole.translate(x, POLES.height / 2, WALL_Z + POLES.out);
     parts.push(pole);
   }
@@ -390,13 +522,13 @@ function stainlessGeometry(): BufferGeometry {
   parts.push(rod(r.frontRadius, WALL_HALF_LENGTH, r.height + 0.005, WALL_Z + r.front));
   for (const x of r.brackets) parts.push(box([x - 0.006, x + 0.006], [r.height - 0.05, r.height + 0.01], [WALL_Z, WALL_Z + r.front]));
   parts.push(rod(STRAPS.railRadius, WALL_HALF_LENGTH, STRAPS.railHeight, WALL_Z + STRAPS.railOut));
-  // The kick plate: from the floor up under the cushion, a little behind its front.
-  const kick = box(
-    [-b.halfLength, b.halfLength],
-    [0.02, b.cushionTop - b.cushionThickness],
-    [WALL_Z + b.cushionBack, WALL_Z + b.cushionFront - b.kickInset],
-  );
-  return merged([...parts.map((part) => tinted(part, CARRIAGE.stainless)), tinted(kick, CARRIAGE.kickPlate)]);
+  // The kick plate: from the floor up under the seat, a little behind its front.
+  const kick = new PlaneGeometry(b.halfLength * 2, b.cushionTop - b.cushionThickness, 1, 8);
+  kick.translate(0, (b.cushionTop - b.cushionThickness) / 2, WALL_Z + b.cushionFront - b.kickInset);
+  return merged([
+    ...parts.map((part) => shadeContacts(tinted(part, CARRIAGE.stainless), [])),
+    shadeContacts(tinted(kick, CARRIAGE.kickPlate), CONTACT_WALLS),
+  ]);
 }
 
 /** One strap, hanging from its pivot at the origin: a band and a triangular handle, point up. */
@@ -407,7 +539,8 @@ function strapGeometry(): BufferGeometry {
   const handle = new TorusGeometry(s.handleRadius, s.handleTube, 8, 3);
   handle.rotateZ(Math.PI / 2);
   handle.translate(0, -s.length - s.handleRadius + s.handleTube, 0);
-  return merged([band, handle]);
+  const parts = [tinted(band, CARRIAGE.strapBand), tinted(handle, NEUTRAL_ALBEDO)];
+  return merged(parts.map((part) => shadeContacts(part, [], -s.railHeight)));
 }
 
 /** A turn about the lateral axis, signed towards the direction of travel (TRAVEL_SCREEN_X); at rest exactly 0, never −0. */
@@ -416,7 +549,7 @@ function alongTravel(angle: number): number {
 }
 
 /** The shadow-only train body (#55): its length (m), and its windows' spacing along the line. */
-const TRAIN_BODY = { length: 120, windowPitch: 5.2 } as const;
+const TRAIN_BODY = { length: 120, windowPitch: TRAIN_WINDOW_PITCH_M } as const;
 
 /**
  * The train as the sun's shadow maps see it (#55): both side walls with a row of window openings,
@@ -535,6 +668,9 @@ export class Carriage {
     INTERIOR_LIGHT.ambient,
   );
 
+  /** The room's light: the sun through the window and what stainless reflects (light/cabin.ts). */
+  readonly cabin: CabinLight;
+
   // Scratch objects for the strap matrices, so update allocates nothing.
   private readonly strapPivots: readonly Vector3[];
   private readonly euler = new Euler();
@@ -546,8 +682,11 @@ export class Carriage {
     this.object.name = 'carriage';
     this.interior.name = 'carriage-interior';
 
-    // Lit by the interior's own light, shaded through the shared ramp.
-    const lit = { light: this.light, lightColors: this.lightColors };
+    // Lit by the interior's own light, shaded through the shared ramp, and by the sun through the
+    // window: lifted for the bench, its own for all else.
+    this.cabin = new CabinLight(look, CABIN_OPENING);
+    const cabin = { uniforms: this.cabin.uniforms, sun: this.cabin.sun };
+    const lit = { light: this.light, lightColors: this.lightColors, cabin };
     const outline = createOutlineMaterial(look, CARRIAGE.stainless, {
       width: CARRIAGE_OUTLINE_WIDTH_PX,
       lightColors: this.lightColors,
@@ -560,18 +699,18 @@ export class Carriage {
     const tints = { color: NEUTRAL_ALBEDO, vertexColors: true, ...lit };
     this.panels = new Mesh(panelGeometry(), createSurfaceMaterial(look, 'carriagePanel', tints));
     this.panels.name = 'carriage-panels';
-    this.seat = new Mesh(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette }));
+    this.seat = new Mesh(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette, cabin: { ...cabin, sun: this.cabin.benchSun } }));
     this.seat.name = 'carriage-seat';
     this.stainless = new Mesh(stainlessGeometry(), createSurfaceMaterial(look, 'stainless', tints));
     this.stainless.name = 'carriage-stainless';
     this.posters = new Mesh(
       posterGeometry(),
-      createSurfaceMaterial(look, 'paper', { color: CARRIAGE.poster, map: textures.posters, ...lit }),
+      createSurfaceMaterial(look, 'paper', { color: CARRIAGE.poster, map: textures.posters, vertexColors: true, ...lit }),
     );
     this.posters.name = 'carriage-posters';
     this.straps = new InstancedMesh(
       strapGeometry(),
-      createSurfaceMaterial(look, 'plastic', { color: CARRIAGE.strap, ...lit }),
+      createSurfaceMaterial(look, 'plastic', { color: CARRIAGE.strap, vertexColors: true, ...lit }),
       STRAPS.count,
     );
     this.straps.name = 'carriage-straps';
