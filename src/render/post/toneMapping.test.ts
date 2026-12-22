@@ -54,9 +54,9 @@ describe('tone mapping', () => {
     expect(toneMappingParam('')).toBeNull();
   });
 
-  it('at exposure 1, the default (linear) leaves every palette colour exactly as painted', () => {
+  it('at exposure 1, linear leaves every palette colour exactly as painted; the default is Neutral (#59)', () => {
     expect(GOLDEN_HOUR.exposure).toBe(1);
-    expect(TONE_MAPPING).toBe('linear');
+    expect(TONE_MAPPING).toBe('neutral');
     const out: Rgb = { r: 0, g: 0, b: 0 };
     const colours = paletteColours();
     expect(colours.length).toBeGreaterThan(60);

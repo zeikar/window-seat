@@ -358,11 +358,13 @@ export const AUTO_QUALITY_HEADROOM = 0.6;
 /** The p90 auto reads: this quantile of the window. */
 export const AUTO_QUALITY_QUANTILE = 0.9;
 /**
- * The tone-mapping operator. `linear` (exposure, then a clamp) keeps the Phase 2 look
- * unchanged; Khronos PBR Neutral (`neutral`) and AgX (`agx`) are there behind `?tonemap=` in
- * dev and e2e builds, and #59 settles the operator with the grading LUT.
+ * The tone-mapping operator (#59, PLAN §6): Khronos PBR Neutral, which keeps the palette's hues and
+ * only compresses the highlights. `linear` (exposure, then a clamp) and AgX (`agx`) stay behind
+ * `?tonemap=` in dev and e2e builds, to compare.
  */
-export const TONE_MAPPING: 'linear' | 'neutral' | 'agx' = 'linear';
+export const TONE_MAPPING: 'linear' | 'neutral' | 'agx' = 'neutral';
+/** The grading LUT's size (texels along each axis; render/post/lut.ts). */
+export const GRADE_LUT_SIZE = 32;
 /**
  * The interior close-up reference view (`?view=interior`, dev and e2e builds): the camera
  * pitched down and zoomed onto the bench below the window, a grab pole and the kick plate,
@@ -551,7 +553,7 @@ export const CLOUD_SUN = 2.0;
  * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
  * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review).
  */
-export const CLOUD_SUN_HUE = 0.5;
+export const CLOUD_SUN_HUE = 0.3;
 export const CLOUD_SKY_AMBIENT = 1.2;
 export const CLOUD_GROUND_BOUNCE = 1.6;
 

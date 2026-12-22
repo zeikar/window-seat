@@ -22,7 +22,7 @@ import { hasShafts, type ShaftSettings, ShaftsPass } from './shafts';
 // GTAO (#57, post/gtao.ts) reads that depth into its own two targets, and the final pass
 // composites it. The sun shafts (#58, post/shafts.ts) read the depth and the scene into their
 // two, and bloom (#58, post/bloom.ts) the scene into its chain of levels; the final pass adds
-// both, and applies the lens (vignette, grain, chromatic aberration). Targets are made here (or
+// both, and applies the grade's LUT (#59, post/lut.ts) and the lens (vignette, grain, chromatic aberration). Targets are made here (or
 // at a preset change: setAo, setShafts, setBloom) and resized in place by setSize: never per
 // frame.
 
@@ -84,6 +84,8 @@ export interface PostChainOptions {
   readonly shaftLook?: ShaftLook;
   /** The lens effects in force; none by default. */
   readonly lens?: LensSettings;
+  /** The grade's LUT (post/lut.ts), which the engine bakes and keeps; none by default. */
+  readonly grade?: Texture | null;
 }
 
 /** The palette's shaft strength (palette.ts, `shaftStrength`) and the sun's direction (the look's `uSunDir`). */
@@ -151,6 +153,7 @@ export class PostChain {
     this.setShafts(options.shafts ?? null);
     this.setBloom(options.bloom ?? null);
     this.setLens(options.lens ?? NO_LENS);
+    this.setGrade(options.grade ?? null);
   }
 
   /** The AO pass, while the preset has AO; null otherwise. */
@@ -264,6 +267,11 @@ export class PostChain {
     this.finalPass.setLens(lens);
   }
 
+  /** Grade by a LUT, or not (the final pass's). Outside the frame: compile afterwards. */
+  setGrade(lut: Texture | null): void {
+    this.finalPass.setGrade(lut);
+  }
+
   /**
    * Move the time-driven parts of the post on by the engine's dt (s): the grain. A frozen
    * engine's dt is 0, so its frames stay identical. Allocates nothing.
@@ -287,8 +295,8 @@ export class PostChain {
 
   /**
    * Compile the scene's materials for the HDR target (linear output, no tone mapping) and the
-   * final pass for the screen, with the renderer's operator, so no program is made at the
-   * first frame.
+   * final pass for the screen, with the renderer's operator, and upload the grade's LUT, so
+   * nothing is made at the first frame.
    */
   compile(): void {
     const renderer = this.renderer;
@@ -301,6 +309,8 @@ export class PostChain {
     renderer.setRenderTarget(null);
     this.finalPass.sync(renderer);
     renderer.compile(this.finalPass.mesh, this.finalPass.camera);
+    const lut = this.finalPass.grade;
+    if (lut) renderer.initTexture(lut);
     renderer.setRenderTarget(previous);
   }
 
@@ -322,6 +332,8 @@ export class PostChain {
     this.setAo(null);
     this.setShafts(null);
     this.setBloom(null);
+    // The LUT is the engine's: only its GPU copy goes (uploaded again if a chain draws it again).
+    this.finalPass.grade?.dispose();
     this.composer.dispose();
     this.scenePass.dispose();
     this.finalPass.dispose();

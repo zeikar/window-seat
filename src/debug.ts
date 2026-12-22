@@ -37,6 +37,7 @@ import {
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 import type { TunnelView } from './render/tunnelGlass';
+import { IDENTITY_GRADE } from './render/post/grade';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
@@ -84,6 +85,16 @@ export interface DebugHandle {
    * lit, or to measure the haze itself.
    */
   setHazeVisible(visible: boolean): void;
+  /**
+   * Take the palette's colour grade away (#59, render/post/grade.ts), or put it back, and redraw:
+   * to read colours as the light and the tone mapping leave them. Each bakes the LUT again.
+   */
+  setGradeVisible(visible: boolean): void;
+  /**
+   * How many times the grade's LUT was baked (once, when a preset first drew through the final
+   * pass; 0 on Low), and how long the last took (ms).
+   */
+  readonly gradeLut: { readonly bakes: number; readonly bakeMs: number };
   /** How many times the startup textures were painted (once). */
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
@@ -491,6 +502,12 @@ export function installDebugHandle(
     setHazeVisible(visible: boolean) {
       look.uniforms.uFogMax.value = visible ? look.palette.fogMax : 0;
       engine.redraw();
+    },
+    setGradeVisible(visible: boolean) {
+      engine.setGrade(visible ? look.palette : IDENTITY_GRADE);
+    },
+    get gradeLut() {
+      return { bakes: engine.gradeLut?.bakes ?? 0, bakeMs: engine.gradeLut?.bakeMs ?? 0 };
     },
     get bakes() {
       return bakeCount();

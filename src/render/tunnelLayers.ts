@@ -248,6 +248,9 @@ function nearKit(context: LayerContext): NearKit {
       transparent: true,
       depthWrite: false,
       blending: AdditiveBlending,
+      // Light added to the canvas on Low: what it falls on is graded (post/grade.ts), and grading
+      // this too would add the grade's lift where there is no light.
+      toneMapped: false,
     }),
     portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal }),
     portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal),
