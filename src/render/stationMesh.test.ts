@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHUNK_LENGTH,
+  PLATFORM_COPING_M,
+  PLATFORM_EDGE_LATERAL_M,
+  PLATFORM_HEIGHT_M,
+  PLATFORM_SLAB_M,
+  PLATFORM_TACTILE_M,
+  STATION_RAFTER_WIDTH_M,
+  STATION_RAILING_SIZE_M,
+  STATION_SEAM_OVERLAP_M,
+} from '../config';
+import { gaugeIntrusion } from '../world/gauge';
+import { generateChunk, type ChunkDescription } from '../world/generate';
+import { nextStop, type StationFeature } from '../world/line';
+import { bandCell, paintCell, panelCell, DECK_PANELS, type AtlasCell } from './stationAtlas';
+import { MAX_RAFTERS, MAX_STATION_QUADS, TrimWriter, writeStation } from './stationMesh';
+
+// The station's one mesh: every quad faces where its normal says, stays with its props and out of
+// the gauge, lies in its atlas cell, and runs on across chunk edges with no gap and no end face.
+
+/** The first `count` stations of a seed's line. */
+function stations(seed: number, count: number): StationFeature[] {
+  const out: StationFeature[] = [];
+  let after = -1;
+  while (out.length < count) {
+    const f = nextStop(seed, after);
+    out.push(f);
+    after = f.stop;
+  }
+  return out;
+}
+
+interface Quad {
+  readonly corners: readonly (readonly [number, number, number])[];
+  readonly normal: readonly [number, number, number];
+  readonly uv: readonly (readonly [number, number])[];
+}
+interface Built {
+  readonly chunk: ChunkDescription;
+  readonly quads: Quad[];
+  readonly outlined: number;
+}
+
+const writer = new TrimWriter(MAX_STATION_QUADS);
+function build(chunk: ChunkDescription): Built {
+  const outlined = writeStation(writer, chunk);
+  expect(writer.dropped).toBe(0);
+  const at = (a: Float32Array, v: number, n: number): number[] => [...a.subarray(v * n, v * n + n)];
+  const quads = Array.from({ length: writer.count }, (_, q): Quad => ({
+    corners: [0, 1, 2, 3].map((i) => at(writer.position, q * 4 + i, 3) as [number, number, number]),
+    normal: at(writer.normal, q * 4, 3) as [number, number, number],
+    uv: [0, 1, 2, 3].map((i) => at(writer.uv, q * 4 + i, 2) as [number, number]),
+  }));
+  return { chunk, quads, outlined };
+}
+const chunksOf = (seed: number, f: StationFeature): ChunkDescription[] => {
+  const out: ChunkDescription[] = [];
+  for (let i = Math.floor(f.start / CHUNK_LENGTH); i * CHUNK_LENGTH < f.end; i++) out.push(generateChunk(seed, i));
+  return out;
+};
+const built = [7, 11, 12345].flatMap((seed) => stations(seed, 6).map((f) => chunksOf(seed, f).map(build)));
+
+const xs = (q: Quad): [number, number] => [Math.min(...q.corners.map((c) => c[0])), Math.max(...q.corners.map((c) => c[0]))];
+const laterals = (q: Quad): [number, number] => [Math.min(...q.corners.map((c) => -c[2])), Math.max(...q.corners.map((c) => -c[2]))];
+const inCell = (q: Quad, cell: AtlasCell): boolean =>
+  q.uv.every(([u, v]) => u >= cell.u0 - 1e-6 && u <= cell.u1 + 1e-6 && v >= cell.v0 - 1e-6 && v <= cell.v1 + 1e-6);
+
+describe('the station mesh', () => {
+  it('fits its fixed arrays with room to spare, and outlines part of it', () => {
+    for (const { quads, outlined } of built.flat()) {
+      expect(quads.length).toBeLessThan(MAX_STATION_QUADS);
+      expect(outlined).toBeGreaterThan(0);
+      expect(outlined).toBeLessThan(quads.length);
+    }
+  });
+
+  it('winds every quad to face along its normal, all of unit length', () => {
+    for (const { quads } of built.flat()) {
+      for (const { corners: [a, b, c, d], normal } of quads) {
+        const u = c!.map((v, i) => v - a![i]!) as [number, number, number];
+        const w = d!.map((v, i) => v - b![i]!) as [number, number, number];
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] as const;
+        expect(Math.hypot(...normal)).toBeCloseTo(1, 4);
+        expect(n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2]).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('keeps every vertex above the ground, by its platform and out of the structure gauge', () => {
+    for (const { chunk, quads } of built.flat()) {
+      const platform = chunk.near.stations.find((p) => p.kind === 'platform')!;
+      // A thing standing at a chunk's edge is whole in the chunk its middle is in.
+      const from = Math.min(...chunk.near.stations.map((p) => p.x0));
+      const to = Math.max(...chunk.near.stations.map((p) => p.x1));
+      for (const quad of quads) {
+        const [[x0, x1], [lateral0, lateral1]] = [xs(quad), laterals(quad)];
+        const heights = quad.corners.map((c) => c[1]);
+        const box = { source: 'near.stations', kind: 'quad', x0, x1, lateral0, lateral1, bottom: Math.min(...heights), top: Math.max(...heights) };
+        expect(gaugeIntrusion(box, chunk.start)?.name).toBeUndefined();
+        for (const [x, y, z] of quad.corners) {
+          expect(x).toBeGreaterThanOrEqual(from - STATION_SEAM_OVERLAP_M - 1e-3);
+          expect(x).toBeLessThanOrEqual(to + STATION_SEAM_OVERLAP_M + 1e-3);
+          expect(y).toBeGreaterThanOrEqual(-1e-3);
+          expect(-z).toBeLessThanOrEqual(platform.lateral1 + 0.02);
+        }
+      }
+    }
+  });
+
+  it('lays tactile paving the whole length of the platform, behind the white line, level with its top', () => {
+    const dots = bandCell('dots');
+    const l0 = PLATFORM_EDGE_LATERAL_M + PLATFORM_COPING_M;
+    for (const { chunk, quads } of built.flat()) {
+      const platform = chunk.near.stations.find((p) => p.kind === 'platform')!;
+      const paving = quads.filter((q) => q.normal[1] > 0.99 && Math.abs(laterals(q)[0] - l0) < 1e-3 && q.uv.every(([, v]) => v >= dots.v0 - 1e-6 && v <= dots.v1 + 1e-6));
+      const edge = paving.filter((q) => Math.abs(laterals(q)[1] - l0 - PLATFORM_TACTILE_M) < 1e-3);
+      expect(edge.length).toBe(1);
+      expect(xs(edge[0]!)[0]).toBeCloseTo(platform.x0, 3);
+      expect(xs(edge[0]!)[1]).toBeCloseTo(platform.x1, 3);
+      for (const [, y] of edge[0]!.corners) expect(y).toBeCloseTo(PLATFORM_HEIGHT_M, 4);
+    }
+  });
+
+  it('draws every rafter of a roof once, over all its chunks', () => {
+    const cell = paintCell('rafter');
+    for (const chunks of built) {
+      const undersides = chunks.flatMap(({ quads }) =>
+        quads.filter((q) => q.normal[1] < -0.9 && inCell(q, cell) && Math.abs(xs(q)[1] - xs(q)[0] - STATION_RAFTER_WIDTH_M) < 1e-3),
+      );
+      expect(undersides.length).toBe(MAX_RAFTERS);
+    }
+  });
+
+  it('meets the next chunk at a cut: slabs end on the edge at a joint, long pieces run past it, and neither has an end face', () => {
+    const deck = Array.from({ length: DECK_PANELS }, (_, i) => panelCell('deck', i));
+    let cuts = 0;
+    expect(CHUNK_LENGTH % PLATFORM_SLAB_M).toBe(0);
+    for (const chunks of built) {
+      for (let i = 0; i + 1 < chunks.length; i++) {
+        const [a, b] = [chunks[i]!, chunks[i + 1]!];
+        const length = a.chunk.length;
+        cuts++;
+        for (const [side, edge, out] of [[a, length, 1], [b, 0, -1]] as const) {
+          const slabs = side.quads.filter((q) => q.normal[1] > 0.99 && deck.some((c) => inCell(q, c)));
+          const reach = slabs.map((q) => xs(q)[out > 0 ? 1 : 0]);
+          expect(out > 0 ? Math.max(...reach) : Math.min(...reach)).toBeCloseTo(edge, 3);
+          // The strip of dirt under the joint, the rails and the beams: past the edge by the overlap, never more.
+          // (But for what stands over the edge, whole in the chunk its middle is in, as a railing post may.)
+          const standing = side.chunk.near.stations.filter((p) => !['platform', 'roof', 'railing'].includes(p.kind));
+          const inside = (q: Quad): boolean => standing.some((p) => xs(q)[0] >= p.x0 - 0.1 && xs(q)[1] <= p.x1 + 0.1) || xs(q).every((x) => Math.abs(Math.abs(x - edge) - STATION_RAILING_SIZE_M / 2) < 1e-3);
+          const past = side.quads.filter((q) => out * (xs(q)[out > 0 ? 1 : 0] - edge) > 1e-3 && !inside(q));
+          expect(past.length).toBeGreaterThan(5);
+          for (const q of past) {
+            expect(Math.abs(xs(q)[out > 0 ? 1 : 0] - edge)).toBeCloseTo(STATION_SEAM_OVERLAP_M, 3);
+            expect(Math.abs(q.normal[0]), 'an end face at a cut').toBeLessThan(0.5);
+          }
+          const dirt = side.quads.filter((q) => q.normal[1] > 0.99 && inCell(q, paintCell('joint')) && Math.abs(xs(q)[out > 0 ? 1 : 0] - edge - out * STATION_SEAM_OVERLAP_M) < 1e-3);
+          expect(dirt).toHaveLength(1);
+          expect(dirt[0]!.corners[0]![1]).toBeLessThan(PLATFORM_HEIGHT_M);
+          expect(dirt[0]!.corners[0]![1]).toBeGreaterThan(PLATFORM_HEIGHT_M - 0.01);
+        }
+      }
+    }
+    expect(cuts).toBeGreaterThan(3);
+  });
+});

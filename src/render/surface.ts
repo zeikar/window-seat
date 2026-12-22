@@ -528,7 +528,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
   // An atlas's follow its UVs, so they are drawn over the atlas's colours only.
   const tile = SURFACE_MAPS[surface];
   const baked = getBakedTextures();
-  const offAtlas = tile !== undefined && ATLAS_MAP_TILES.includes(tile) && options.map !== baked.kawara;
+  const offAtlas = tile !== undefined && ATLAS_MAP_TILES.includes(tile) && options.map !== baked[tile as 'kawara' | 'station'];
   const maps = options.flat || offAtlas ? null : surfaceMaps(baked.maps, surface);
   // The row's map defines go in force only where the preset draws normal maps.
   const rowDefines = surfaceDefines(surface);

@@ -537,7 +537,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length, lineFeatures),
       crossings: crossingLayouts(features, length),
-      stations: stationProps(s, features, length),
+      stations: stationProps(s, features, start, length),
       bridgeParts: generateBridgeParts(s, start, end, lineFeatures),
       ...generateTunnelNear(s, start, length),
     },

@@ -8,6 +8,9 @@ import {
   PLATFORM_HEIGHT_M,
   STATION_BOARD_OFFSET_M,
   STATION_BOARD_WIDTH_M,
+  STATION_EXIT_OFFSET_M,
+  STATION_EXIT_WIDTH_M,
+  STATION_LAMP_POST_OFFSET_M,
   STATION_PILLARS,
   STATION_PROP_MARGIN_M,
 } from '../config';
@@ -18,6 +21,7 @@ import { stationName } from './stationNames';
 import {
   boardOffsets,
   generateStations,
+  lampOffsets,
   MAX_STATION_PROPS,
   roofSpan,
   STATION_PROP_KINDS,
@@ -82,6 +86,7 @@ describe('station props', () => {
             expect(p.x0, where).toBeGreaterThanOrEqual(f.start - chunk.start - EPS);
             expect(p.x1, where).toBeLessThanOrEqual(f.end - chunk.start + EPS);
             expect(p.x1, where).toBeGreaterThan(p.x0);
+            expect(p.top, where).toBeGreaterThanOrEqual(p.bottom);
             // Across the line: between its edge and its back.
             expect(p.lateral0, where).toBeGreaterThanOrEqual(PLATFORM_EDGE_LATERAL_M - EPS);
             expect(p.lateral1, where).toBeLessThanOrEqual(PLATFORM_BACK_LATERAL_M + EPS);
@@ -114,12 +119,15 @@ describe('station props', () => {
         const length = (kind: StationPropKind) => all.filter((p) => p.kind === kind).reduce((sum, p) => sum + p.x1 - p.x0, 0);
         const count = (kind: StationPropKind) => all.filter((p) => p.kind === kind).length;
         expect(length('platform')).toBeCloseTo(f.end - f.start, 6);
-        expect(length('railing')).toBeCloseTo(f.end - f.start, 6);
+        // The railing is open at the exit.
+        expect(length('railing')).toBeCloseTo(f.end - f.start - STATION_EXIT_WIDTH_M, 6);
         const roof = roofSpan();
         expect(length('roof')).toBeCloseTo(roof.to - roof.from, 6);
         expect(count('pillar')).toBe(STATION_PILLARS);
-        expect(count('bench')).toBe(1);
-        expect(count('vending')).toBe(1);
+        for (const kind of ['bench', 'vending', 'bin', 'notice', 'planter', 'guide'] as const) expect(count(kind), kind).toBe(1);
+        expect(count('downpipe')).toBe(Math.ceil(STATION_PILLARS / 2));
+        expect(count('lamp')).toBe(lampOffsets().length);
+        expect(count('lamp-post')).toBe(STATION_LAMP_POST_OFFSET_M <= (f.end - f.start) / 2 - STATION_PROP_MARGIN_M ? 2 : 0);
         const offsets = boardOffsets((f.end - f.start) / 2);
         expect(count('board')).toBe(offsets.length);
         // The main board stands at the stop point, and more along the platform.
@@ -128,6 +136,33 @@ describe('station props', () => {
         for (const o of offsets) expect(Math.abs(o) + STATION_BOARD_WIDTH_M / 2).toBeLessThanOrEqual((f.end - f.start) / 2 - STATION_PROP_MARGIN_M);
       }
     }
+  });
+
+  it('stands nothing in anything else, nor in the way out: the guide path runs clear to the gap in the railing', () => {
+    // Laid on or over the platform, so meant to overlap; the furniture may not.
+    const over: readonly StationPropKind[] = ['platform', 'roof', 'lamp', 'lamp-post'];
+    let weeds = 0;
+    for (const seed of SEEDS.slice(0, 20)) {
+      for (const f of stations(seed, 3)) {
+        for (const { props } of propsOf(seed, f)) {
+          const standing = props.filter((p) => !over.includes(p.kind));
+          weeds += props.filter((p) => p.kind === 'weeds').length;
+          standing.forEach((a, i) => {
+            for (const b of standing.slice(i + 1)) {
+              const apart = a.x1 <= b.x0 + EPS || b.x1 <= a.x0 + EPS || a.lateral1 <= b.lateral0 + EPS || b.lateral1 <= a.lateral0 + EPS;
+              // A downpipe comes down over the railing from the gutter at the roof's back edge.
+              if (!apart) expect([a.kind, b.kind].sort(), `station ${f.id}, seed ${seed}`).toEqual(['downpipe', 'railing']);
+            }
+          });
+          const guide = props.find((p) => p.kind === 'guide');
+          if (guide) {
+            expect((guide.x0 + guide.x1) / 2 - guide.stopX).toBeCloseTo(STATION_EXIT_OFFSET_M, 9);
+            expect(guide.lateral1).toBe(PLATFORM_BACK_LATERAL_M);
+          }
+        }
+      }
+    }
+    expect(weeds).toBeGreaterThan(20);
   });
 
   it('writes each board with its station name, and its neighbours either side', () => {

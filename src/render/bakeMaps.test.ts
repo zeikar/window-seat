@@ -26,6 +26,7 @@ import {
   surfaceMaps,
   type TileMaps,
 } from './bakeMaps';
+import { STATION_BANDS, stationRowSurface } from './stationAtlas';
 import { createLook, createSurfaceMaterial, setSurfaceQuality } from './surface';
 
 // The baked normal and ORM maps (#51): deterministic, unit normals with slopes the table's
@@ -47,23 +48,31 @@ function normalAt(r: Raster, x: number, y: number): [number, number, number] {
   return [(r.data[i]! / 255) * 2 - 1, (r.data[i + 1]! / 255) * 2 - 1, (r.data[i + 2]! / 255) * 2 - 1];
 }
 
+/** Painted rows per map row of the station's trim atlas, which is painted finer than its maps. */
+const STATION_DOWNSCALE = images.station.height / MAP_TILE_SIZE;
+
+/** The bands of the station's trim atlas that repeat along the line: the rest are cells (paint, fronts). */
+const STATION_RUNNING_ROWS = STATION_BANDS.wood[1] / STATION_DOWNSCALE;
+
 /** The surface a texel's ORM is: a square tile's one surface, or the atlas band's. */
 function surfaceAt(name: string, y: number): SurfaceKey {
+  if (name === 'station') return stationRowSurface(y * STATION_DOWNSCALE);
   return name === 'kawara' ? kawaraRowSurface(Math.floor(y / ATLAS_UPSCALE)) : layerSurface(name as (typeof MAP_LAYERS)[number]);
 }
 
 /** The row ranges a map's occlusion is a mean of 1 over: the tile, or each atlas band. */
 function regionsOf(name: string, r: Raster): (readonly [number, number])[] {
+  if (name === 'station') return Object.values(STATION_BANDS).map(([r0, r1]) => [r0 / STATION_DOWNSCALE, r1 / STATION_DOWNSCALE] as const);
   return name === 'kawara' ? Object.values(KAWARA_BANDS).map(([r0, r1]) => [r0 * ATLAS_UPSCALE, r1 * ATLAS_UPSCALE] as const) : [[0, r.height]];
 }
 
 /** A texel's occlusion, decoded as the shader does. */
 const occlusionAt = (r: Raster, i: number): number => (r.data[i * 4]! / 255) * ORM_OCCLUSION_SCALE;
 
-/** Mean absolute difference (all four bytes) between two columns, or two rows with `rows`. */
-function lineDifference(r: Raster, a: number, b: number, rows = false): number {
+/** Mean absolute difference (all four bytes) between two columns (down to row `height`), or two rows with `rows`. */
+function lineDifference(r: Raster, a: number, b: number, rows = false, height = r.height): number {
   let sum = 0;
-  const n = rows ? r.width : r.height;
+  const n = rows ? r.width : height;
   for (let i = 0; i < n; i++) {
     const ia = rows ? (a * r.width + i) * 4 : (i * r.width + a) * 4;
     const ib = rows ? (b * r.width + i) * 4 : (i * r.width + b) * 4;
@@ -102,7 +111,7 @@ describe('baked maps', () => {
       const r = m.normal;
       let tilted = 0;
       for (let y = 0; y < r.height; y++) {
-        const limit = name === 'kawara' ? SURFACES[surfaceAt(name, y)].normalStrength : 1;
+        const limit = name === 'kawara' || name === 'station' ? SURFACES[surfaceAt(name, y)].normalStrength : 1;
         for (let x = 0; x < r.width; x++) {
           const [nx, ny, nz] = normalAt(r, x, y);
           const length = Math.hypot(nx, ny, nz);
@@ -122,17 +131,20 @@ describe('baked maps', () => {
   it('wrap seamlessly: across a tile’s edge both maps change as between neighbouring texels inside it', () => {
     for (const [name, m] of ALL) {
       for (const r of [m.normal, m.orm]) {
-        // The atlas repeats across only; its bands are clamped down.
-        const axes = name === 'kawara' ? [false] : [false, true];
+        // An atlas repeats across only; its bands are clamped down.
+        const axes = name === 'kawara' || name === 'station' ? [false] : [false, true];
+        const height = name === 'station' ? STATION_RUNNING_ROWS : r.height;
         for (const rows of axes) {
           const n = rows ? r.height : r.width;
           const inside: number[] = [];
-          for (let i = 0; i + 1 < n; i++) inside.push(lineDifference(r, i, i + 1, rows));
+          for (let i = 0; i + 1 < n; i++) inside.push(lineDifference(r, i, i + 1, rows, height));
           const mean = inside.reduce((a, b) => a + b, 0) / inside.length;
           const sd = Math.sqrt(inside.reduce((a, b) => a + (b - mean) ** 2, 0) / inside.length);
-          const edge = lineDifference(r, n - 1, 0, rows);
-          // A seam would stand out of the neighbours' spread; the edge is one of them.
-          expect(edge, `${name} ${rows ? 'top and bottom' : 'left and right'}`).toBeLessThanOrEqual(mean + 3 * sd);
+          const edge = lineDifference(r, n - 1, 0, rows, height);
+          // A seam would stand out of the neighbours' spread; the edge is one of them. The trim
+          // atlas's edge is a joint between two slabs, as its middle is.
+          const limit = name === 'station' ? 1.25 * inside[n / 2 - 1]! : mean + 3 * sd;
+          expect(edge, `${name} ${rows ? 'top and bottom' : 'left and right'}`).toBeLessThanOrEqual(limit);
           expect(edge, name).toBeGreaterThan(0);
         }
       }
@@ -266,6 +278,9 @@ describe('map textures', () => {
     expect(grass.uniforms.uSurfaceMaps!.value).toBe(textures.maps.layers);
     expect(roof.uniforms.uSurfaceMaps!.value).toBe(textures.maps.kawara);
     expect(wood.uniforms.uMapLayer!.value).not.toBe(grass.uniforms.uMapLayer!.value);
+    // The station's trim atlas is as strict about its own.
+    expect(createSurfaceMaterial(look, 'stationTrim', { map: textures.station }).uniforms.uSurfaceMaps!.value).toBe(textures.maps.layers);
+    expect(createSurfaceMaterial(look, 'stationTrim', { map: textures.kawara }).uniforms.uSurfaceMaps).toBeUndefined();
     // An atlas's maps follow its UVs: drawn over the atlas only, flat with another map or none.
     for (const surface of ['kawara', 'plaster', 'foliage'] as const) {
       expect(createSurfaceMaterial(look, surface, { map: textures.kawara }).uniforms.uSurfaceMaps, surface).toBeDefined();
