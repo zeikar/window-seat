@@ -236,6 +236,11 @@ export const ALBEDO = {
   wire: [0x2b2735, 0x3a3446, 0x4b4458],
   /** Far silhouettes, nearest layer (the tree line) first; aerial perspective pales them further. */
   ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
+  /**
+   * The same silhouettes' slopes turned to the sun: woods in the last light, warm and, further
+   * off, paler (the light multiplies them).
+   */
+  ridgeLit: [0x6b7a42, 0x7c8052, 0xa28e92, 0xb8a4c8],
   /** Tints over the grass texture: dry fields between the shades, levees the lightest. */
   fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
   /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
@@ -517,6 +522,9 @@ export const LAND = {
   ditchWater: 0x6f8f84,
   /** A house's yard: bare, swept earth, sandier and paler than a farm track, from lot to lot. */
   yard: [0xb7a07a, 0xc9b48c],
+  /** A dry field's furrows: its turned soil, and the straw left standing on the ridges between. */
+  fieldSoil: 0x8a7448,
+  stubble: 0xc9b06a,
   /** A garden's dug soil. */
   gardenSoil: 0x6a5138,
   /** Its rows of vegetables, from lot to lot. */

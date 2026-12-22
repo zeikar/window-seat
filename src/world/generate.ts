@@ -166,6 +166,11 @@ export interface RidgeLayer {
   depth: number;
   step: number;
   heights: number[];
+  /**
+   * The silhouette's slope (rise per metre along the line) at each height: its samples' central
+   * difference, across the chunk's ends as well as inside it, so neighbouring chunks agree.
+   */
+  slopes: number[];
 }
 
 /** The biome weights at chunk-local `x`. */
@@ -481,9 +486,11 @@ export function ridgeHeight(seed: number, layer: number, distance: number): numb
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {
   return RIDGE_LAYERS.map((spec, layer) => {
     const count = Math.round(length / spec.step);
+    const at = (i: number): number => ridgeHeight(seed, layer, start + i * spec.step);
     const heights: number[] = [];
-    for (let i = 0; i <= count; i++) heights.push(ridgeHeight(seed, layer, start + i * spec.step));
-    return { layer, depth: spec.depth, step: spec.step, heights };
+    for (let i = 0; i <= count; i++) heights.push(at(i));
+    const slopes = heights.map((_, i) => ((heights[i + 1] ?? at(count + 1)) - (heights[i - 1] ?? at(-1))) / (2 * spec.step));
+    return { layer, depth: spec.depth, step: spec.step, heights, slopes };
   });
 }
 

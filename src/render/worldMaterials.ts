@@ -1,30 +1,40 @@
-import { Color, ShaderMaterial, type Texture } from 'three';
+import { Color, ShaderMaterial, Vector4, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
   FIELD_TILE_M,
+  FURROW_M,
+  FURROW_WANDER,
   GARDEN_ROW_M,
   LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
   RICE_OPACITY,
   RICE_ROW_COVER,
   RICE_ROW_M,
+  RICE_UNDER_BLADES,
   RIDGE_FOOT_HAZE_M,
+  RIDGE_HILL_ASPECT,
   RIDGE_LAYERS,
+  RIDGE_RELIEF,
   RIDGE_SKY_LIFT,
+  RIDGE_SPUR_SPLAY,
+  TRAVEL_SCREEN_X,
 } from '../config';
+import { LAND_FORM, RIDGE_FORM } from '../materials';
 import { ALBEDO, CROSSING, LAND } from '../palette';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
+import { RELIEF_LAYER } from './bakeMaps';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
+import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies (with their
 // raised levees), fields and verge with the lanes, farm tracks and ditches between them (paddy and
-// ditch water mirror the sky: render/water/waterShading.ts; they receive the sun's cast shadows), and the far ridges' flat,
-// layered silhouettes. Both read the shared look uniforms, so a palette change reaches them, and
-// both are seen through the atmosphere (render/atmosphere/aerial.ts). No outlines: terrain and
-// far layers have none.
+// ditch water mirror the sky: render/water/waterShading.ts; they receive the sun's cast shadows),
+// and the far ridges' layered silhouettes. The low sun models both (render/relief.ts). Both read
+// the shared look uniforms, so a palette change reaches them, and both are seen through the
+// atmosphere (render/atmosphere/aerial.ts). No outlines: terrain and far layers have none.
 
 /**
  * The sky's colour in a world direction (unit): the physical sky's radiance, graded by the
@@ -84,7 +94,7 @@ const GROUND_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec4 uPaddyWave;
 uniform vec4 uPaddyFinish;
-uniform vec2 uPaddyMirror;
+uniform vec3 uPaddyMirror;
 uniform vec3 uMud[2];
 uniform sampler2D uGrass;
 uniform vec3 uFieldLow;
@@ -106,6 +116,8 @@ uniform vec3 uYard[2];
 uniform vec3 uGardenSoil;
 uniform vec3 uGardenRow[2];
 uniform float uGardenRowM;
+uniform vec3 uFieldSoil;
+uniform vec3 uStubble;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -117,6 +129,7 @@ ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
+${RELIEF_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
@@ -131,13 +144,62 @@ float band(float d, float w) {
   return 1.0 - smoothstep(w - aa, w + aa, abs(d));
 }
 
+// How well rows r (in rows) show: 1 close by, 0 where they are too narrow to draw.
+float rowsSeen(float r) {
+  return 1.0 - smoothstep(0.1, 0.4, fwidth(r));
+}
+
+// The slope (−1…1, rising out from the line) of ridges along the line, their crests at whole r.
+float rowSlope(float r) {
+  return -sin(6.2831853 * r);
+}
+
+// How far the surface leans to the sun here (render/relief.ts): its form, by what it is.
+// clumps is its tussocks' or clods' slope, rows its place among a field's or a garden's rows
+// (in rows) and seen how well they show.
+float groundForm(vec2 clumps, float rows, float seen) {
+  if (vKind < 1.5) {
+    // A dry field's furrows and clods, and the bank of the levee round it, highest at its edge.
+    vec2 toEdge = min(vLocal, vSize - vLocal);
+    float e = min(toEdge.x, toEdge.y);
+    vec2 bank = toEdge.x < toEdge.y ? vec2(vLocal.x < toEdge.x + 0.01 ? -1.0 : 1.0, 0.0) : vec2(0.0, vLocal.y < toEdge.y + 0.01 ? -1.0 : 1.0);
+    return e < uLeveeWidth
+      ? FORM_LEVEE * landForm(bank) * smoothstep(0.0, 0.5, e / uLeveeWidth) + 0.5 * FORM_GRASS * landForm(clumps)
+      : FORM_FURROW * seen * landForm(vec2(0.0, rowSlope(rows))) + FORM_SOIL * landForm(clumps);
+  }
+  if (vKind < 3.5) {
+    // A farm track: worn into two ruts either side of its crown. vShade says which way it runs.
+    float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
+    float rut = (abs(across) - 0.27) / 0.07;
+    float slope = sign(across) * (2.3 * rut * exp(-rut * rut) - 0.6 * smoothstep(0.0, 0.1, abs(across)) * (1.0 - smoothstep(0.1, 0.27, abs(across))));
+    return FORM_TRACK * landForm(vShade < 0.5 ? vec2(slope, 0.0) : vec2(0.0, slope)) + 0.5 * FORM_SOIL * landForm(clumps);
+  }
+  if (vKind < 6.5) return FORM_GRASS * landForm(clumps);
+  if (vKind < 7.5) {
+    // A paddy's levee: rounded over its width (parcels.ts: its place across, its other side 0).
+    vec2 bevel = vec2(vSize.x > 0.0 ? 1.0 - 2.0 * vLocal.x / vSize.x : 0.0, vSize.y > 0.0 ? 1.0 - 2.0 * vLocal.y / vSize.y : 0.0);
+    return FORM_LEVEE * landForm(bevel) + 0.5 * FORM_GRASS * landForm(clumps);
+  }
+  // A garden's rows are banked up; a yard is swept nearly level.
+  if (vKind > 8.5) return FORM_FURROW * seen * landForm(vec2(0.0, rowSlope(rows)));
+  return 0.35 * FORM_SOIL * landForm(clumps);
+}
+
 void main() {
   // N·L × the sun's cast shadow, which lands in the shadow band. The fields' normal is straight
-  // up, so there N·L is the sun's height.
+  // up, so there N·L is the sun's height. Their relief leans the light either side of that level,
+  // the sun's where it falls and the sky's everywhere.
   vec3 n = normalize(vNormalW);
   float sunLit = sunShadow();
-  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit);
-  vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
+  // Only land turned up has it: not water, a lane, concrete, or a side that stands upright.
+  bool land = n.y > 0.5 && ((vKind > 0.5 && vKind < 1.5) || (vKind > 2.5 && vKind < 3.5) || vKind > 5.5);
+  vec2 clumps = land ? landClumps(vec2(vUv.x * FIELD_TILE, -vWorld.z), 1.0) : vec2(0.0);
+  // A dry field's furrows wander with its clods; a garden's rows are banked under their plants.
+  float rows = vKind > 8.5 ? vLocal.y / uGardenRowM - 0.5 : vLocal.y / FURROW + FURROW_WANDER * clumps.y;
+  float seen = rowsSeen(vKind > 8.5 ? vLocal.y / uGardenRowM : vLocal.y / FURROW);
+  float form = land ? groundForm(clumps, rows, seen) : 0.0;
+  float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
+  vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
   vec3 grass = texture2D(uGrass, vUv).rgb;
 
@@ -162,10 +224,19 @@ void main() {
     plants = mix(plants, uRiceCover, smoothstep(0.25, 0.6, fw));
     // RICE_ROWS_END
     vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * light + lift;
+    #ifdef SURFACE_ENV_MAP
+      // Where the preset stands rice blades in the water (Medium and up), the rows under them are
+      // only their thin reflections, or the water would grey with green.
+      plants *= RICE_UNDER_BLADES;
+    #endif
     color = mix(color, rice, plants * uRiceOpacity);
   } else if (vKind < 1.5) {
-    // Dry fields: flat patches of colour with the grass strokes softened into them.
-    color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
+    // Dry fields: flat patches of colour with the grass strokes softened into them, and close by
+    // the furrows they were ploughed in: straw standing on the ridges, soil between them.
+    float ridge = smoothstep(-0.5, 0.7, cos(6.2831853 * rows) + 1.5 * (grass.g - uGrassMid.g));
+    vec3 field = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade);
+    field = mix(field, mix(uFieldSoil, uStubble, mix(0.6, ridge, seen)), 0.2 + 0.25 * vShade);
+    color = field * light + lift;
   } else if (vKind > 7.5) {
     // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
     // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
@@ -193,7 +264,8 @@ void main() {
     // verge a shade apart per parcel. A paddy's raised levee
     // (7): the painted levee's grass, lit by its own faces, so the face it turns to the line
     // falls in the shadow band and draws the ridge (render/parcels.ts).
-    vec3 tint = vKind < 6.5 ? mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.3 + 0.4 * vShade) : grass * uPaddyBank;
+    vec3 tint = vKind < 6.5 ? mix(uGrassMid, grass, 0.7) * mix(uFieldLow, uFieldHigh, 0.3 + 0.4 * vShade) : grass * uPaddyBank;
+    tint = mix(tint, uStubble, FORM_STRAW.x + FORM_STRAW.y * max(form, 0.0));
     color = tint * light + lift;
   } else {
     // The land use's lanes, farm tracks and ditches (render/roads.ts).
@@ -265,7 +337,20 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
   const { wave, finish, mirror } = waterParams('paddy');
   const material = new ShaderMaterial({
     name: 'ground',
-    defines: { FIELD_TILE: FIELD_TILE_M.toFixed(1), LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2) },
+    defines: {
+      FIELD_TILE: FIELD_TILE_M.toFixed(1),
+      LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),
+      RICE_UNDER_BLADES: RICE_UNDER_BLADES.toFixed(2),
+      FURROW: FURROW_M.toFixed(3),
+      FURROW_WANDER: FURROW_WANDER.toFixed(3),
+      FORM_GRASS: LAND_FORM.grass.toFixed(3),
+      FORM_SOIL: LAND_FORM.soil.toFixed(3),
+      FORM_FURROW: LAND_FORM.furrow.toFixed(3),
+      FORM_LEVEE: LAND_FORM.levee.toFixed(3),
+      FORM_TRACK: LAND_FORM.track.toFixed(3),
+      FORM_STRAW: `vec2(${LAND_FORM.straw.map((x) => x.toFixed(3)).join(', ')})`,
+      FORM_TONE: LAND_FORM.tone.toFixed(3),
+    },
     uniforms: {
       ...skyColorUniforms(look),
       ...waterUniforms(look, waves),
@@ -293,6 +378,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uGardenSoil: { value: new Color(LAND.gardenSoil) },
       uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
       uGardenRowM: { value: GARDEN_ROW_M },
+      uFieldSoil: { value: new Color(LAND.fieldSoil) },
+      uStubble: { value: new Color(LAND.stubble) },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,
@@ -304,17 +391,36 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
 const RIDGE_VERTEX = /* glsl */ `
 attribute float aLayer;
 attribute float aBelow;
-varying float vLayer;
-varying float vBelow;
+attribute float aSlope;
+uniform vec3 uRidge[RIDGE_LAYERS];
+uniform vec3 uRidgeLit[RIDGE_LAYERS];
+uniform vec4 uRidgeRelief[RIDGE_LAYERS];
+uniform float uFogDepth[RIDGE_LAYERS];
+uniform float uFootHeight[RIDGE_LAYERS];
+varying vec3 vBase;
+varying vec3 vLit;
+varying vec4 vRelief;
+varying float vAlong;
 varying float vHeight;
+varying vec2 vFog;
+varying float vBelow;
+varying float vSlope;
 varying vec3 vWorld;
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec4 mv = viewMatrix * world;
-  vLayer = aLayer;
-  vBelow = aBelow;
+  // A layer's own colours, relief and haze, the same over the whole of its strip.
+  int layer = int(aLayer + 0.5);
+  vBase = uRidge[layer];
+  vLit = uRidgeLit[layer];
+  vRelief = uRidgeRelief[layer];
+  vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
+  // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
+  vAlong = position.x + 137.0 * aLayer;
   vHeight = position.y;
+  vBelow = aBelow;
+  vSlope = aSlope;
   vWorld = world.xyz;
   gl_Position = projectionMatrix * mv;
 }
@@ -322,35 +428,37 @@ void main() {
 
 const RIDGE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform vec3 uRidge[RIDGE_LAYERS];
-uniform float uFogDepth[RIDGE_LAYERS];
-uniform float uFootHeight[RIDGE_LAYERS];
-varying float vLayer;
-varying float vBelow;
+varying vec3 vBase;
+varying vec3 vLit;
+varying vec4 vRelief;
+varying float vAlong;
 varying float vHeight;
+varying vec2 vFog;
+varying float vBelow;
+varying float vSlope;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
+${SLOPE_TILES_GLSL}
 
 void main() {
-  int layer = int(vLayer + 0.5);
-  vec3 base = uRidge[0];
-  float fogDepth = uFogDepth[0];
-  float footHeight = uFootHeight[0];
-  for (int i = 1; i < RIDGE_LAYERS; i++) {
-    if (i == layer) {
-      base = uRidge[i];
-      fogDepth = uFogDepth[i];
-      footHeight = uFootHeight[i];
-    }
-  }
+  // The hillside: its crest's own slope, falling away in spurs that splay down the way the crest
+  // does, and tree crowns on the nearer layers. All of it slopes of one hill, and how far they lean
+  // to the sun (as render/relief.ts's landForm) takes it from the shadow band to the light.
+  vec2 spur = vec2(vAlong + vSlope * vBelow * RIDGE_SPLAY, vHeight);
+  vec2 hill = texture(uWaves, vec3(spur * vec2(1.0, HILL_ASPECT) * vRelief.x, RELIEF_LAYER)).xy * 2.0 - 1.0;
+  vec2 crown = texture(uWaves, vec3(vec2(vAlong, vHeight) * vRelief.y, RELIEF_LAYER)).zw * 2.0 - 1.0;
+  vec2 slope = vec2(vSlope * FORM_CREST, 0.0) + hill * (vRelief.z * FORM_HILL) + crown * (vRelief.w * FORM_CROWN);
+  float level = smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
 
-  // A flat, backlit silhouette: a shadow-tinted body seen through the atmosphere at one optical
-  // depth per layer (RIDGE_FOG_STEPS), whatever its distance on screen, so the layers stay flat
-  // and stepped apart, with the ground haze gathering at its foot, thinning up its slopes. The
-  // light scattered in is the sky's in its azimuth, from the horizon's at its foot (as the
-  // plain's before it) to the sky's it stands against (RIDGE_SKY_LIFT).
-  vec3 color = base * (uShadowTint + uAmbient) * 1.3;
+  // Seen through the atmosphere at one optical depth per layer (RIDGE_FOG_STEPS), whatever its
+  // distance on screen, so the layers stay stepped apart, with the ground haze gathering at its
+  // foot, thinning up its slopes. The light scattered in is the sky's in its azimuth, from the
+  // horizon's at its foot (as the plain's before it) to the sky's it stands against
+  // (RIDGE_SKY_LIFT).
+  vec3 color = mix(vBase * (uShadowTint + uAmbient) * 1.3, vLit * (uSunColor + uAmbient), level);
   vec3 dir = normalize(vWorld - cameraPosition);
+  float fogDepth = vFog.x;
+  float footHeight = vFog.y;
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);
   float through = exp(-(fogDepth + foot));
   float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
@@ -371,20 +479,41 @@ void main() {
 `;
 
 /**
- * The far ridges: vertical silhouette strips with `aLayer` the ridge layer and `aBelow` the
- * depth below the crest (m), pale and flat, with no outline. Each layer is seen through its own
- * optical depth (render/atmosphere/aerial.ts, ridgeDepth).
+ * The far ridges: vertical silhouette strips with `aLayer` the ridge layer, `aBelow` the depth
+ * below the crest (m) and `aSlope` the crest's slope there (rise per metre along the line), with
+ * no outline. Each layer is seen through its own optical depth (render/atmosphere/aerial.ts,
+ * ridgeDepth) and modelled by the low sun: its crest's slope and the baked relief
+ * (`slopes`: render/bakeMaps.ts, slopeTexture) lean its hillsides to the light or into the shadow band.
  */
-export function createRidgeMaterial(look: Look): ShaderMaterial {
+export function createRidgeMaterial(look: Look, slopes: Texture): ShaderMaterial {
+  const layered = <T>(value: (layer: number) => T): { value: T[] } => ({ value: RIDGE_LAYERS.map((_, i) => value(i)) });
+  const relief = (layer: number): Vector4 => {
+    const { hillM, crownM, hill, crown } = RIDGE_RELIEF[layer]!;
+    return new Vector4(1 / hillM, 1 / crownM, hill, crown);
+  };
   return new ShaderMaterial({
     name: 'ridge',
     uniforms: {
       ...skyColorUniforms(look),
-      uRidge: { value: RIDGE_LAYERS.map((_, i) => new Color(ALBEDO.ridge[Math.min(i, ALBEDO.ridge.length - 1)])) },
-      uFogDepth: { value: RIDGE_LAYERS.map((_, i) => ridgeFogDepth(i)) },
-      uFootHeight: { value: RIDGE_LAYERS.map((_, i) => ridgeFootHeight(i)) },
+      uWaves: { value: slopes },
+      uRidge: layered((i) => new Color(ALBEDO.ridge[i])),
+      uRidgeLit: layered((i) => new Color(ALBEDO.ridgeLit[i])),
+      uRidgeRelief: layered(relief),
+      uFogDepth: layered(ridgeFogDepth),
+      uFootHeight: layered(ridgeFootHeight),
     },
-    defines: { RIDGE_LAYERS: RIDGE_LAYERS.length },
+    defines: {
+      RIDGE_LAYERS: RIDGE_LAYERS.length,
+      HILL_ASPECT: RIDGE_HILL_ASPECT.toFixed(3),
+      RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
+      RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
+      ALONG: (-TRAVEL_SCREEN_X).toFixed(1),
+      FORM_CREST: RIDGE_FORM.crest.toFixed(3),
+      FORM_HILL: RIDGE_FORM.hill.toFixed(3),
+      FORM_CROWN: RIDGE_FORM.crown.toFixed(3),
+      FORM_DARK: RIDGE_FORM.dark.toFixed(3),
+      FORM_LIT: RIDGE_FORM.lit.toFixed(3),
+    },
     vertexShader: RIDGE_VERTEX,
     fragmentShader: RIDGE_FRAGMENT,
   });

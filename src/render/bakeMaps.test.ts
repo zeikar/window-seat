@@ -16,7 +16,10 @@ import {
 } from './bake';
 import {
   bakeMaps,
+  bakeRelief,
   bakeWaves,
+  RELIEF_LAYER,
+  WAVE_LAYER,
   createMapTextures,
   GUST_LAYER,
   fillMapTextures,
@@ -323,6 +326,46 @@ describe('the wave tiles (#62)', () => {
       }
       expect(steepest, `tile ${tile}`).toBeGreaterThan(0.99);
       expect(curl / bend, `tile ${tile}`).toBeLessThan(0.1);
+    }
+  });
+});
+
+describe('the land’s relief (#70)', () => {
+  const relief = bakeRelief(BAKE_SEED);
+
+  it('is deterministic: the same seed bakes the same bytes, another seed others', () => {
+    expect([relief.width, relief.height]).toEqual([WAVE_TILE_SIZE, WAVE_TILE_SIZE]);
+    expect(bakeRelief(BAKE_SEED).data).toEqual(relief.data);
+    expect(bakeRelief(BAKE_SEED + 1).data).not.toEqual(relief.data);
+    expect(images.relief.data).toEqual(bakeRelief(BAKE_SEED + 7).data);
+  });
+
+  it('wraps seamlessly: across a tile’s edge the slopes change as between neighbouring texels inside it', () => {
+    for (const rows of [false, true]) {
+      const inside: number[] = [];
+      for (let i = 0; i + 1 < WAVE_TILE_SIZE; i++) inside.push(lineDifference(relief, i, i + 1, rows));
+      expect(lineDifference(relief, WAVE_TILE_SIZE - 1, 0, rows)).toBeLessThanOrEqual(Math.max(...inside));
+    }
+  });
+
+  it('is level on the whole, so a far hillside or field flattens to its own colour', () => {
+    for (const c of [0, 1, 2, 3]) {
+      let sum = 0;
+      for (let i = 0; i < WAVE_TILE_SIZE ** 2; i++) sum += (relief.data[i * 4 + c]! / 255) * 2 - 1;
+      expect(Math.abs(sum / WAVE_TILE_SIZE ** 2), `channel ${c}`).toBeLessThan(2 / 255);
+    }
+  });
+
+  it('shares one texture with the waves, each its own layer, its first row at v = 1', () => {
+    const { data, width, height, depth } = getBakedTextures().waves.image as { data: Uint8Array; width: number; height: number; depth: number };
+    expect([width, height, depth]).toEqual([WAVE_TILE_SIZE, WAVE_TILE_SIZE, 2]);
+    const row = width * 4;
+    for (const [layer, raster] of [
+      [WAVE_LAYER, images.waves],
+      [RELIEF_LAYER, images.relief],
+    ] as const) {
+      const top = layer * row * height + (height - 1) * row;
+      expect(data.subarray(top, top + row)).toEqual(raster.data.subarray(0, row));
     }
   });
 });

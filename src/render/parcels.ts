@@ -60,10 +60,14 @@ export function writeLevees(w: GroundWriter, s: GroundStrip, length: number): vo
   const a = Math.max(X0, 0);
   const b = Math.min(X1, length);
   if (b <= a) return;
-  const top = (x0: number, x1: number, l0: number, l1: number): void => {
+  // A levee's top, with its place across its own width in `local` and that width in `size`, for the
+  // shader to round it over; the side along it is 0, no slope that way.
+  const top = (x0: number, x1: number, l0: number, l1: number, axis: 'along' | 'across'): void => {
     const c0 = Math.max(x0, a);
     const c1 = Math.min(x1, b);
-    if (c1 > c0 && l1 > l0) w.quad('up', c0, c1, l0, l1, h, h, k, s.shade, 0, 0, 0, 0, 0, 0);
+    if (c1 <= c0 || l1 <= l0) return;
+    if (axis === 'along') w.quad('up', c0, c1, l0, l1, h, h, k, s.shade, 0, 0, 0, l1 - l0, 0, l1 - l0);
+    else w.quad('up', c0, c1, l0, l1, h, h, k, s.shade, c0 - x0, 0, c1 - c0, 0, x1 - x0, 0);
   };
   const front = (x0: number, x1: number, l: number): void => {
     const c0 = Math.max(x0, a);
@@ -75,14 +79,14 @@ export function writeLevees(w: GroundWriter, s: GroundStrip, length: number): vo
   };
   // The long levees along the line, at the parcel's near and far edges: their tops, and the
   // faces they turn to the line (the far one's between the levees across the line).
-  top(X0, X1, L0, L0 + wl);
-  top(X0, X1, L1 - wl, L1);
+  top(X0, X1, L0, L0 + wl, 'along');
+  top(X0, X1, L1 - wl, L1, 'along');
   front(X0, X1, L0);
   front(X0 + wx, X1 - wx, L1 - wl);
   // The levees across the line at its ends, between the long ones: their tops, the parcel's
   // end faces (covering the long levees' ends too) and their inner faces over the water.
-  top(X0, X0 + wx, L0 + wl, L1 - wl);
-  top(X1 - wx, X1, L0 + wl, L1 - wl);
+  top(X0, X0 + wx, L0 + wl, L1 - wl, 'across');
+  top(X1 - wx, X1, L0 + wl, L1 - wl, 'across');
   end(X0, '-x', L0, L1);
   end(X1, '+x', L0, L1);
   end(X0 + wx, '+x', L0 + wl, L1 - wl);

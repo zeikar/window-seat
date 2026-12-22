@@ -1,9 +1,11 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
 import { FIELD_TILE_M, SURF_WIDTH_M } from '../config';
+import { LAND_FORM } from '../materials';
 import { ALBEDO, WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
+import { RELIEF_GLSL } from './relief';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -57,7 +59,7 @@ uniform sampler2D uGrass;
 uniform float uTime;
 uniform vec4 uWave;
 uniform vec4 uFinish;
-uniform vec2 uMirror;
+uniform vec3 uMirror;
 uniform vec3 uDeep;
 uniform vec3 uShallow;
 uniform float uSurf;
@@ -79,6 +81,7 @@ ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
+${RELIEF_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 
 void main() {
@@ -90,8 +93,10 @@ void main() {
   // N·L × the sun's cast shadow, which lands in the shadow band.
   // The sun's cast shadow here: it darkens the diffuse into the shadow band, and hides the glint.
   float sunLit = sunShadow();
-  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit);
-  vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
+  // The land's hummocks lean the light either side of that (render/relief.ts); water is level.
+  float form = vKind < 0.5 ? 0.0 : (vKind < 1.5 ? FORM_SAND : FORM_GRASS) * landForm(landClumps(vLocal, 1.0));
+  float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
+  vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
 
   vec3 color;
@@ -166,6 +171,11 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uGrassTile: { value: FIELD_TILE_M },
       uSurfWavelength: { value: SURF_WAVELENGTH_M },
       uClip: { value: new Vector2(options.clip === undefined ? -NO_CLIP : 0, options.clip ?? NO_CLIP) },
+    },
+    defines: {
+      FORM_SAND: LAND_FORM.sand.toFixed(3),
+      FORM_GRASS: LAND_FORM.grass.toFixed(3),
+      FORM_TONE: LAND_FORM.tone.toFixed(3),
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,

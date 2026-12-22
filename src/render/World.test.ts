@@ -14,7 +14,10 @@ import {
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
   VIEW_HALF_WIDTH_TAN,
+  LAND_CLUMPS,
+  LAND_SWELL,
   RIDGE_LAYERS,
+  RIDGE_RELIEF,
   TRAVEL_SCREEN_X,
   WIRE_SEGMENTS,
 } from '../config';
@@ -236,6 +239,43 @@ describe('World', () => {
       // Both ends of every layer: far chunk f ends exactly where f + 1 starts.
       expect(checked).toBe(RIDGE_LAYERS.reduce((n, l) => n + FAR_CHUNK_LENGTH / l.step + 1, 0));
     }
+  });
+
+  it('joins the ridges’ relief across far chunks: one slope at every join, and tiles that divide a far chunk (#70)', () => {
+    const seed = 2024;
+    const world = makeWorld(seed);
+    world.prime(10_000);
+    const slopes = new Map<string, number>();
+    let joins = 0;
+    for (const [i, slot] of world.far.slots.entries()) {
+      const f = world.far.indexAt(i);
+      if (Number.isNaN(f)) continue;
+      const read = (name: string) => (slot.ridges.geometry.getAttribute(name) as BufferAttribute).array;
+      const [pos, layer, slope] = [read('position'), read('aLayer'), read('aSlope')];
+      for (let v = 0; v < layer.length; v += 2) {
+        const l = layer[v]!;
+        const x = f * FAR_CHUNK_LENGTH + pos[v * 3]!;
+        const step = RIDGE_LAYERS[l]!.step;
+        // The foot and the crest, and the far chunk either side of a join, have the crest's own slope.
+        expect(slope[v + 1]).toBe(slope[v]);
+        expect(slope[v]).toBeCloseTo((ridgeHeight(seed, l, x + step) - ridgeHeight(seed, l, x - step)) / (2 * step), 6);
+        const other = slopes.get(`${l}:${x}`);
+        if (other !== undefined) {
+          expect(slope[v]).toBe(other);
+          joins++;
+        }
+        slopes.set(`${l}:${x}`, slope[v]!);
+      }
+    }
+    expect(joins).toBeGreaterThanOrEqual(RIDGE_LAYERS.length);
+    const whole = (tiles: number): void => expect(Math.abs(tiles - Math.round(tiles))).toBeLessThan(1e-9);
+    for (const { hillM, crownM } of RIDGE_RELIEF) {
+      whole(FAR_CHUNK_LENGTH / hillM);
+      whole(FAR_CHUNK_LENGTH / crownM);
+    }
+    // The ground's clumps and the grass's swells, across the nearer bands' chunks.
+    whole(CHUNK_LENGTH / LAND_CLUMPS.tileM);
+    whole(CHUNK_LENGTH / (LAND_CLUMPS.tileM * LAND_SWELL));
   });
 
   it('hands the GPU only camera-relative positions, however far along the line', () => {

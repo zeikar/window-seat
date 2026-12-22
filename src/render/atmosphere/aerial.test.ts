@@ -375,7 +375,7 @@ describe('the shared chunk', () => {
         createWatersideMaterial(look, textures, { water: 'river', surf: false }),
         'applyAtmosphereAt(color, vWorld)',
       ],
-      ['ridge', createRidgeMaterial(look), 'atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through))'],
+      ['ridge', createRidgeMaterial(look, textures.waves), 'atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through))'],
     ];
     for (const [name, material, call] of materials) {
       const glsl = normaliseGlsl(material.fragmentShader);

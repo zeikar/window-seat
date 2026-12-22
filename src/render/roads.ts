@@ -189,6 +189,10 @@ export function roadTop(road: LandRoad): number {
 /** Whether a face across the line at chunk-local `x` is the chunk's to draw (world/line.ts, ownsPoint). */
 const owns = (length: number, x: number): boolean => x >= 0 && x < length;
 
+/** A road's `aShade`: which way it runs, so the shader knows which way its ruts' sides lean. */
+export const ROAD_ACROSS_SHADE = 0;
+export const ROAD_ALONG_SHADE = 1;
+
 /**
  * A road: its top (its width across `local.x`, so the shader finds its edges, ruts and crown),
  * its side turned towards the line and its ends. A crossing's lane's side at the ramp's foot is under the
@@ -202,7 +206,7 @@ function writeRoad(w: GroundWriter, r: LandRoad, length: number): void {
   const kind = r.kind === 'lane' ? GROUND_KIND.lane : GROUND_KIND.track;
   const dx = r.x1 - r.x0;
   const dl = r.lateral1 - r.lateral0;
-  const shade = 0.5;
+  const shade = r.axis === 'across' ? ROAD_ACROSS_SHADE : ROAD_ALONG_SHADE;
   if (r.axis === 'across') {
     // Across its width along the line, along it across the line.
     w.quad('up', x0, x1, r.lateral0, r.lateral1, top, top, kind, shade, x0 - r.x0, 0, x1 - x0, dl, dx, dl);

@@ -139,7 +139,8 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - *Depth edges* (Medium and up, `render/post/edges.ts`) ink houses, stations, portals, bridges, walls, hedges and trees, whose large objects drop their hulls there, so no line is drawn twice; the poles, posts, crossings and carriage keep theirs. They are a variant of the final pass, after the AO and under the shafts and the bloom. Each inked surface says so in the HDR target's alpha, which holds its coverage of the pixel after the MSAA resolve: that antialiases the silhouettes and keeps them still in motion. Creases are where two faces' planes meet, found in inverse depth (linear over a flat face at any slant), strong on outer corners and faint on inner ones; trees take silhouettes only.
 - **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model (`render/atmosphere/aerial.ts`), through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the sky's model, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
-- **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included, from Medium up; the sky-view table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. Planar reflections by preset are #63.
+- **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included, from Medium up; the sky-view table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. A paddy mirrors only a part of the clouds, so it keeps the painted sky's colour. Planar reflections by preset are #63.
+- **Terrain.** The land's relief is shaded, not modelled (#70, `render/relief.ts`), on every preset, with no draw call, program or texture of its own. One baked tile of slopes, a second layer of the wave texture, gives the verge, the levees and the sand their clumps, and the ridges their spurs and wooded crowns; furrows, wheel ruts and the levees' rounded tops are worked out in the ground's shader. A slope leans the light either side of flat ground's own level, rather than bending a normal through the ramp, so the ground stays clear of band noise. A ridge's sun side is warm and lit and its far side in the coloured shadow, big spurs first and texture second, both fading layer by layer until the farthest is a plain silhouette.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
 - **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
@@ -154,7 +155,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
 - **Baked once.** Grass, roof tiles, cloud shapes and wood grain are still drawn at startup, and so are:
   - normal and ORM (occlusion, roughness, metalness) maps, baked once when a preset that draws them first comes into force (Low never pays for them)
-  - wave normals (two tiles of slopes in one texture, on every preset)
+  - slopes of the waves and of the land's relief (two layers of one texture, on every preset)
   - leaf-cluster atlases
   - cloud normal and thickness maps, and cloud noise volumes
   - blue noise
@@ -195,7 +196,7 @@ The default golden-hour sun sits at **azimuth 60° and elevation 12°**: 60° fr
 
 - At the default 16:9 view (50° vertical, about 79° horizontal field of view) the disc is about 20° beyond the right edge of the frame, and its glow fills the right-hand sky. On the widest windows the streaming plans for (3.7:1) it reaches the edge.
 - Faces turned to the camera are on the shadow side (`N·L` about −0.5), faces towards frame right (the rear of travel) are lit (about 0.85), and the ground is lit at a grazing 0.2. So every frame shows both cel bands, sun-side rims on silhouettes, and long cast shadows that rake along the line towards frame left and the viewer (an 8 m pole casts about 38 m).
-- The ground at `N·L` about 0.2 sits in the mid band, close to the shadow edge (about 0.05 above it), so a normal map can tip its pixels back and forth across the band edge. #50, #51 and #70 keep the ground's ramp softness and normal strength low enough that the paddies and fields don't break into band noise.
+- The ground at `N·L` about 0.2 sits in the mid band, close to the shadow edge (about 0.05 above it), so a normal map can tip its pixels back and forth across the band edge. #50 and #51 keep the ground's ramp softness and normal strength low enough that the paddies and fields don't break into band noise, and #70's relief moves the light level itself instead of the normal.
 - Why not full contre-jour: the Phase 1 palette's sun, about 22° off the view axis and 9° up with the disc in frame, washed the view out with glare in the reference spike, and more of the visible faces sat in the shadow band.
 - Why not front light: a sun behind the viewer flattened the world. Faces were lit head-on and the shadows hid behind their casters.
 - The spike settled on 60° and 12°, and its shadowed-sun result there was the single biggest visual gain.
@@ -274,7 +275,7 @@ Definitions the budgets use:
 ### Depth bands and speed
 
 - Bands are placed at distances chosen so parallax reads clearly: near (5–15 m), middle (20–150 m), far (300 m–3 km), sky.
-- Far mountain ridges are a few layered silhouette strips generated from 1D noise, not terrain, at aerial-perspective steps.
+- Far mountain ridges are a few layered silhouette strips generated from 1D noise, not terrain, at aerial-perspective steps. Their slopes are only painted on, from the same noise.
 - Cruise speed is a setting (default around 60 km/h, the speed of a rural local), with exponential easing toward the target.
 
 ### Stations, crossings, tunnels
@@ -340,6 +341,7 @@ src/
 │   ├── bake.ts          # Startup texture painting
 │   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
 │   ├── ChunkBuilder.ts  # Chunk description → meshes and instances
+│   ├── relief.ts        # The land's relief: the slope tiles and how they lean to the sun
 │   ├── roads.ts         # Lanes, farm tracks and ditches, written into the middle band's ground mesh
 │   ├── parcels.ts       # Parcels' ground and the paddies' levees, in the same mesh
 │   ├── hamletEdges.ts   # A chunk's block walls, hedges, shrine and props as one mesh

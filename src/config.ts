@@ -755,6 +755,24 @@ export const MIDDLE_BAND_MAX = 150;
 export const FAR_BAND_MIN = 300;
 export const FAR_BAND_MAX = 3000;
 
+/**
+ * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on each ridge layer, nearest first
+ * (render/worldMaterials.ts): the hillside tile's length along the ridge (m; 5 spurs across it),
+ * and the clump tile's (12 tree crowns across it), both dividing a far chunk's length, so the
+ * hills run on across far chunks; and how strongly its spurs and its crowns shape it (0–1). The tree line is
+ * all crowns. Farther layers have broader hills and no crowns: big calm shapes, never noise.
+ */
+export const RIDGE_RELIEF: readonly { readonly hillM: number; readonly crownM: number; readonly hill: number; readonly crown: number }[] = [
+  { hillM: 400, crownM: 50, hill: 0.2, crown: 0.8 },
+  { hillM: 1600 / 3, crownM: 64, hill: 1, crown: 0.45 },
+  { hillM: 800, crownM: 160, hill: 1, crown: 0.2 },
+  { hillM: 1600, crownM: 400, hill: 1, crown: 0 },
+];
+/** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
+export const RIDGE_HILL_ASPECT = 1.7;
+/** How far (m per metre below the crest, per unit of its slope) a ridge's spurs run down the way its crest falls. */
+export const RIDGE_SPUR_SPLAY = 0.8;
+
 /** Height of the rails' running surface above the ground datum (m). */
 export const TRACK_BED_HEIGHT = 1.2;
 /** Half-width of the flat embankment top (m). */
@@ -1222,6 +1240,22 @@ export const FAR_BUILD_AHEAD_M = 1600;
 export const KEEP_BEHIND_M = 40;
 /** Chunk builds per band per frame beyond those the view needs at once. */
 export const CHUNK_BUILDS_PER_FRAME = 1;
+/**
+ * How the baked clumps (render/bakeMaps.ts, bakeRelief; 12 across the tile) lie on the land as
+ * tussocks and clods (render/relief.ts): a tile's length along the line (m; divides CHUNK_LENGTH)
+ * and its tiles for each doubling of the distance out from the line (past WATER_NEAR_M).
+ */
+export const LAND_CLUMPS = { tileM: 10, tilesPerDoubling: 1.8 } as const;
+/** How much broader the swells are that the grass blades (render/vegetation/grass.ts) lie in: the same clumps, 40 m to a tile. */
+export const LAND_SWELL = 4;
+/**
+ * A dry field's furrows: their spacing (m), along the line, as the rice rows and for the same
+ * reason (RICE_ROW_M); they fade out where they are too narrow to draw.
+ */
+export const FURROW_M = 2;
+/** How far (rows) the clods push a furrow's line about, so the rows look ploughed, not ruled. */
+export const FURROW_WANDER = 0.12;
+
 /** Least share of utility poles kept when thinned (reduced motion); 1 keeps every pole. */
 export const POLE_DENSITY_MIN = 0.25;
 /** Wire half-thickness (m) and segments per span. */
@@ -1230,8 +1264,7 @@ export const WIRE_SEGMENTS = 20;
 /** Fence rails: heights above the ground (m) and cross-section (m). */
 export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.25];
 export const FENCE_RAIL_SIZE = 0.07;
-/** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
-export const GROUND_TILE_M = 4;
+/** Ground texture tile (m), near and middle; divides CHUNK_LENGTH so textures run on across chunk edges. */
 export const FIELD_TILE_M = 10;
 /** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
 export const FAR_PLAIN_TILE_M = 40;
@@ -1253,6 +1286,8 @@ export const LEVEE_HEIGHT_M = 0.15;
 export const RICE_ROW_M = 0.6;
 export const RICE_ROW_COVER = 0.5;
 export const RICE_OPACITY = 0.6;
+/** The share of that left where the preset stands rice blades on the rows (GRASS below). */
+export const RICE_UNDER_BLADES = 0.35;
 /**
  * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
  * `grass.rangeM` is above 0, from MIDDLE_BAND_MIN out to that lateral distance (never the near
