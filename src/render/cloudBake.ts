@@ -33,18 +33,19 @@ export const CIRRUS_SHAPE_HEIGHT = 64;
 const FAR = 1e20;
 
 /**
- * The squared distance transform of one line (Felzenszwalb and Huttenlocher 2012): `f` holds 0
- * where the outside is and FAR elsewhere, read and written `stride` apart from `offset`.
+ * The squared distance transform (Felzenszwalb and Huttenlocher 2012) of a run of a line, the
+ * texels `from` to `to` from `offset`: `f` holds the squared distance across the lines, 0 where the
+ * outside is.
  */
-function distanceLine(f: Float32Array, offset: number, stride: number, n: number, scratch: DistanceScratch): void {
-  const { line, v, z, out } = scratch;
-  for (let q = 0; q < n; q++) line[q] = f[offset + q * stride]!;
+function distanceRun(f: Float32Array, offset: number, from: number, to: number, scratch: DistanceScratch): void {
+  const { line, v, z } = scratch;
+  for (let q = from; q <= to; q++) line[q] = f[offset + q]!;
   // The lower envelope of the parabolas rooted at each texel: v their roots, z their bounds.
   let k = 0;
-  v[0] = 0;
+  v[0] = from;
   z[0] = -Infinity;
   z[1] = Infinity;
-  for (let q = 1; q < n; q++) {
+  for (let q = from + 1; q <= to; q++) {
     const fq = line[q]! + q * q;
     let p = v[k]!;
     let s = (fq - (line[p]! + p * p)) / (2 * (q - p));
@@ -59,19 +60,37 @@ function distanceLine(f: Float32Array, offset: number, stride: number, n: number
     z[k + 1] = Infinity;
   }
   k = 0;
-  for (let q = 0; q < n; q++) {
+  for (let q = from; q <= to; q++) {
     while (z[k + 1]! < q) k++;
     const p = v[k]!;
-    out[q] = (q - p) * (q - p) + line[p]!;
+    f[offset + q] = (q - p) * (q - p) + line[p]!;
   }
-  for (let q = 0; q < n; q++) f[offset + q * stride] = out[q]!;
+}
+
+/** Each run inside the outline of a line of `n` texels from `offset`, with the outside texel at either end: nothing past those is nearer. */
+function distanceLine(f: Float32Array, offset: number, n: number, scratch: DistanceScratch): void {
+  for (let q = 0; q < n; q++) {
+    if (f[offset + q] === 0) continue;
+    const from = Math.max(q - 1, 0);
+    while (q < n && f[offset + q] !== 0) q++;
+    distanceRun(f, offset, from, Math.min(q, n - 1), scratch);
+  }
+}
+
+/** A row's distances to the outside along its columns, one on from the row's before it (`by` texels away), or nearer. */
+function distanceDown(f: Float32Array, o: number, w: number, by: number): void {
+  for (let i = o; i < o + w; i++) if (f[i]! > f[i + by]! + 1) f[i] = f[i + by]! + 1;
+}
+
+/** Square a row's distances, but for those that have none. */
+function squareRow(f: Float32Array, o: number, w: number): void {
+  for (let i = o; i < o + w; i++) if (f[i]! < FAR) f[i] = f[i]! * f[i]!;
 }
 
 interface DistanceScratch {
   readonly line: Float64Array;
   readonly v: Int32Array;
   readonly z: Float64Array;
-  readonly out: Float64Array;
 }
 
 /**
@@ -82,15 +101,11 @@ export function distanceInside(density: Float32Array, w: number, h: number): Flo
   // Squared distances are whole numbers far below 2^24, exact in single precision.
   const f = new Float32Array(w * h);
   for (let i = 0; i < f.length; i++) f[i] = density[i]! >= 0.5 ? FAR : 0;
-  const n = Math.max(w, h);
-  const scratch: DistanceScratch = {
-    line: new Float64Array(n),
-    v: new Int32Array(n),
-    z: new Float64Array(n + 1),
-    out: new Float64Array(n),
-  };
-  for (let x = 0; x < w; x++) distanceLine(f, x, w, h, scratch);
-  for (let y = 0; y < h; y++) distanceLine(f, y * w, 1, w, scratch);
+  for (let y = 1; y < h; y++) distanceDown(f, y * w, w, -w);
+  for (let y = h - 2; y >= 0; y--) distanceDown(f, y * w, w, w);
+  for (let y = 0; y < h; y++) squareRow(f, y * w, w);
+  const scratch: DistanceScratch = { line: new Float64Array(w), v: new Int32Array(w), z: new Float64Array(w + 1) };
+  for (let y = 0; y < h; y++) distanceLine(f, y * w, w, scratch);
   // The outline lies about half a texel outside the last texel in.
   for (let i = 0; i < f.length; i++) f[i] = f[i]! > 0 ? Math.sqrt(f[i]!) - 0.5 : 0;
   return f;

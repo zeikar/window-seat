@@ -506,11 +506,19 @@ const WAVE_FIELDS: readonly [WaveField, WaveField] = [
 ];
 
 /** Add one wave's slopes to a row of {@link WAVE_TILE_SIZE} texels, `step` phases apart from `phase` on. */
-function addWaveRow(sx: Float32Array, sy: Float32Array, slopeX: Float64Array, slopeY: Float64Array, o: number, phase: number, step: number): void {
+function addWaveRow(slopes: Float32Array, slopeX: Float64Array, slopeY: Float64Array, o: number, phase: number, step: number): void {
   const last = WAVE_TILE_SIZE - 1;
-  for (let i = o, at = phase & last; i <= o + last; i++, at = (at + step) & last) {
-    sx[i]! += slopeX[at]!;
-    sy[i]! += slopeY[at]!;
+  for (let i = o, at = phase & last; i < o + 2 * WAVE_TILE_SIZE; i += 2, at = (at + step) & last) {
+    slopes[i]! += slopeX[at]!;
+    slopes[i + 1]! += slopeY[at]!;
+  }
+}
+
+/** Store a row of slopes, over the steepest, as two bytes of each texel. */
+function storeSlopes(slopes: Float32Array, from: number, max: number, data: Uint8Array, to: number): void {
+  for (let x = 0; x < WAVE_TILE_SIZE; x++) {
+    data[to + x * 4] = toByte((slopes[from + x * 2]! / max) * 0.5 + 0.5);
+    data[to + x * 4 + 1] = toByte((slopes[from + x * 2 + 1]! / max) * 0.5 + 0.5);
   }
 }
 
@@ -528,8 +536,8 @@ export function bakeWaves(seed: number): Raster {
   const slopeX = new Float64Array(size);
   const slopeY = new Float64Array(size);
   WAVE_FIELDS.forEach((field, k) => {
-    const sx = new Float32Array(size * size);
-    const sy = new Float32Array(size * size);
+    // Both slopes of each texel, side by side.
+    const slopes = new Float32Array(2 * size * size);
     for (let c = 0; c < field.count; c++) {
       const kx = Math.floor(rng.range(-field.along, field.along + 1));
       const ky = Math.floor(rng.range(field.away[0], field.away[1] + 1));
@@ -543,14 +551,11 @@ export function bakeWaves(seed: number): Raster {
         slopeX[i] = slope * kx;
         slopeY[i] = slope * ky;
       }
-      for (let y = 0; y < size; y++) addWaveRow(sx, sy, slopeX, slopeY, y * size, ky * y, kx);
+      for (let y = 0; y < size; y++) addWaveRow(slopes, slopeX, slopeY, y * size * 2, ky * y, kx);
     }
     let max = 0;
-    for (let i = 0; i < sx.length; i++) max = Math.max(max, Math.abs(sx[i]!), Math.abs(sy[i]!));
-    for (let i = 0; i < sx.length; i++) {
-      raster.data[i * 4 + 2 * k] = toByte((sx[i]! / max) * 0.5 + 0.5);
-      raster.data[i * 4 + 2 * k + 1] = toByte((sy[i]! / max) * 0.5 + 0.5);
-    }
+    for (let i = 0; i < slopes.length; i++) max = Math.max(max, Math.abs(slopes[i]!));
+    for (let y = 0; y < size; y++) storeSlopes(slopes, y * size * 2, max, raster.data, y * size * 4 + 2 * k);
   });
   return raster;
 }

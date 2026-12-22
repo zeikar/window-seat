@@ -63,8 +63,26 @@ export function bytesOf(hex: number): Rgb {
 
 export function createRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
-  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  data[3] = 255;
+  const texels = texelsOf(data);
+  texels.fill(texels[0]!);
   return { width, height, data };
+}
+
+/** A raster's bytes as whole texels, for runs of one colour and for copies: whatever the machine's byte order, one texel's word stored to another is that texel. */
+export function texelsOf(data: Uint8Array): Uint32Array {
+  return new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4);
+}
+
+const word = new Uint8Array(4);
+const wordTexel = texelsOf(word);
+/** The whole texel of a colour's bytes. */
+export function texelOf(color: Rgb, alpha = 255): number {
+  word[0] = color[0];
+  word[1] = color[1];
+  word[2] = color[2];
+  word[3] = alpha;
+  return wordTexel[0]!;
 }
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
@@ -145,12 +163,10 @@ function posterisedNoise(
 
 /** Fill a raster with flat colours picked from `colors` by posterised noise steps. */
 function fillSteps(r: Raster, steps: Uint8Array, colors: readonly Rgb[]): void {
-  for (let i = 0; i < steps.length; i++) {
-    const c = colors[Math.min(steps[i]!, colors.length - 1)]!;
-    r.data[i * 4] = c[0];
-    r.data[i * 4 + 1] = c[1];
-    r.data[i * 4 + 2] = c[2];
-  }
+  const texels = texelsOf(r.data);
+  // Every step's colour, the last one's for any past it.
+  const palette = Uint32Array.from({ length: 256 }, (_, step) => texelOf(colors[Math.min(step, colors.length - 1)]!));
+  for (let i = 0; i < steps.length; i++) texels[i] = palette[steps[i]!]!;
 }
 
 export function paintGrass(seed: number): Raster {
@@ -328,11 +344,22 @@ export class CellPainter {
     }
   }
 
+  /** Set a row to the colour, where it covers whole texels. */
+  private solidRow(y: number, x0: number, x1: number, color: Rgb): void {
+    const d = this.r.data;
+    const [red, green, blue] = color;
+    for (let x = x0, i = ((this.oy + y) * this.r.width + this.ox + x0) * 4; x <= x1; x++, i += 4) {
+      d[i] = red;
+      d[i + 1] = green;
+      d[i + 2] = blue;
+    }
+  }
+
   rect(x: number, y: number, w: number, h: number, color: Rgb, radius = 0): void {
     const cx = x + w / 2;
     const cy = y + h / 2;
     const rad = Math.min(radius, w / 2, h / 2);
-    this.fill(x, y, x + w, y + h, (py, x0, x1, out) => {
+    const sdf: SdfRow = (py, x0, x1, out) => {
       const qy = Math.abs(py - cy) - h / 2 + rad;
       const y2 = Math.max(qy, 0) ** 2;
       for (let i = x0; i <= x1; i++) {
@@ -340,7 +367,19 @@ export class CellPainter {
         // Beyond a corner's middle, its circle; else the nearer side.
         out[i] = (qx > 0 && qy > 0 ? Math.sqrt(qx * qx + y2) : Math.max(qx, qy)) - rad;
       }
-    }, color);
+    };
+    // Its middle, clear of the corners and half a texel in from the sides, covers its texels whole.
+    const inset = Math.max(rad, 0.5) + 1e-9;
+    const x0 = Math.max(Math.ceil(x + inset - 0.5), 0);
+    const x1 = Math.min(Math.floor(x + w - inset - 0.5), this.w - 1);
+    const y0 = Math.max(Math.ceil(y + inset - 0.5), 0);
+    const y1 = Math.min(Math.floor(y + h - inset - 0.5), this.h - 1);
+    if (x0 > x1 || y0 > y1) return this.fill(x, y, x + w, y + h, sdf, color);
+    this.fill(x, y, x + w, y0 - 2, sdf, color);
+    this.fill(x, y0 + 1, x0 - 2, y1 - 1, sdf, color);
+    for (let row = y0; row <= y1; row++) this.solidRow(row, x0, x1, color);
+    this.fill(x1 + 2, y0 + 1, x + w, y1 - 1, sdf, color);
+    this.fill(x, y1 + 2, x + w, y + h, sdf, color);
   }
 
   /** A rounded bar standing in for a line of text. */
@@ -589,15 +628,27 @@ const CLOUD_SOLID = Math.exp(CLOUD_FULL / CLOUD_MERGE);
 /** Add one billow to a row of the cloud's union and of its front surface (see {@link paintCloud}). */
 function billowRow(union: Float64Array, front: Float64Array, w: number, y: number, p: Puff): void {
   const dy = (y + 0.5 - p.y) / p.r;
-  const x1 = Math.min(Math.ceil(p.x + 2 * p.r), w - 1);
-  for (let x = Math.max(Math.floor(p.x - 2 * p.r), 0); x <= x1; x++) {
+  // Beyond twice a billow's radius its share of the union is negligible (< e^-16).
+  const half = Math.sqrt(Math.max(4 - dy * dy, 0)) * p.r;
+  const x1 = Math.min(Math.ceil(p.x + half), w - 1);
+  for (let x = Math.max(Math.floor(p.x - half) - 1, 0); x <= x1; x++) {
     const dx = (x + 0.5 - p.x) / p.r;
     const d2 = dx * dx + dy * dy;
-    // Beyond twice a billow's radius its share of the union is negligible (< e^-16).
     if (d2 > 4) continue;
     const i = y * w + x;
-    if (union[i]! < CLOUD_SOLID) union[i] = union[i]! + Math.exp((1 - Math.sqrt(d2)) / CLOUD_MERGE);
+    if (union[i]! < CLOUD_SOLID) union[i] = d2 < (1 - CLOUD_FULL) ** 2 ? CLOUD_SOLID : union[i]! + Math.exp((1 - Math.sqrt(d2)) / CLOUD_MERGE);
     if (d2 < 1) front[i] = front[i]! + Math.exp((p.z + p.r * Math.sqrt(1 - d2)) / CLOUD_CREASE);
+  }
+}
+
+/** A row of the cloud's density and of its surface (texels towards the viewer), from the sums, over the flat base's own level there. */
+function cloudRow(union: Float64Array, front: Float64Array, o: number, w: number, base: number, density: Float32Array, surface: Float32Array): void {
+  for (let i = o; i < o + w; i++) {
+    const sum = union[i]!;
+    if (sum === 0) continue;
+    const field = Math.fround(Math.min(sum >= CLOUD_SOLID ? CLOUD_FULL : CLOUD_MERGE * Math.log(sum), base));
+    density[i] = Math.min(Math.max(0.5 + field * 2.5, 0), 1);
+    if (front[i]! > 0) surface[i] = CLOUD_CREASE * Math.log(front[i]!);
   }
 }
 
@@ -624,17 +675,7 @@ export function paintCloud(seed: number): Raster {
   }
   const density = new Float32Array(w * h);
   const surface = new Float32Array(w * h);
-  for (let y = 0; y < rows; y++) {
-    const base = (baseY - y - 0.5) / (h * 0.5);
-    for (let i = y * w; i < (y + 1) * w; i++) {
-      const sum = union[i]!;
-      if (sum === 0) continue;
-      const field = Math.fround(Math.min(sum >= CLOUD_SOLID ? CLOUD_FULL : CLOUD_MERGE * Math.log(sum), base));
-      density[i] = Math.min(Math.max(0.5 + field * 2.5, 0), 1);
-      // Texels towards the viewer.
-      if (front[i]! > 0) surface[i] = CLOUD_CREASE * Math.log(front[i]!);
-    }
-  }
+  for (let y = 0; y < rows; y++) cloudRow(union, front, y * w, w, (baseY - y - 0.5) / (h * 0.5), density, surface);
   return cloudRaster(density, w, h, { domeRadius: CUMULUS_DOME, relief: surface, reliefWeight: CUMULUS_RELIEF });
 }
 
@@ -969,18 +1010,21 @@ function put(r: Raster, x: number, y: number, color: Rgb): void {
   r.data[i + 2] = color[2];
 }
 
-/** Fill the rectangle [x0, x1) × [y0, y1) of a raster with a colour. */
+/** Fill the rectangle [x0, x1) × [y0, y1) of a raster, inside it across, with a colour. */
 function rect(r: Raster, x0: number, y0: number, x1: number, y1: number, color: Rgb): void {
-  for (let y = Math.max(0, y0); y < Math.min(r.height, y1); y++) for (let x = x0; x < x1; x++) put(r, x, y, color);
+  const texels = texelsOf(r.data);
+  const texel = texelOf(color);
+  for (let y = Math.max(0, y0); y < Math.min(r.height, y1); y++) texels.fill(texel, y * r.width + x0, y * r.width + x1);
 }
 
 /** Copy a band painted on its own (wrapping both ways while painted) into the atlas's rows, its texels doubled across where it is half as wide. */
 function copyBand(atlas: Raster, band: KawaraBand, painted: Raster): void {
   const [r0, r1] = KAWARA_BANDS[band];
-  const from = new Uint32Array(painted.data.buffer, painted.data.byteOffset, (r1 - r0) * painted.width);
-  const to = new Uint32Array(atlas.data.buffer, atlas.data.byteOffset, atlas.width * atlas.height);
-  const wide = atlas.width / painted.width;
-  for (let i = 0, o = r0 * atlas.width; i < from.length; i++) for (let k = 0; k < wide; k++) to[o++] = from[i]!;
+  const from = texelsOf(painted.data);
+  const to = texelsOf(atlas.data);
+  const start = r0 * atlas.width;
+  if (painted.width === atlas.width) return to.set(from, start);
+  for (let i = 0; i < (r1 - r0) * painted.width; i++) to[start + 2 * i] = to[start + 2 * i + 1] = from[i]!;
 }
 
 /**
@@ -995,28 +1039,34 @@ function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
   const cool = FOREST[band].map(bytesOf);
   const warm = FOREST[`${band}Warm`].map(bytesOf);
   const patches = posterisedNoise(r.width, r.height, 8, 3, 5, rng);
-  /** The green at `x`, `light` steps up from the darkest. */
-  const green = (x: number, light: number): Rgb => {
+  /** How warm the green is at `x`. */
+  const warmth = (x: number): number => 0.4 - 0.4 * Math.cos((x / r.width) * Math.PI * 2);
+  /** One channel of the green `light` steps up from the darkest, `w` of the way from the cool to the warm. */
+  const green = (c: number, w: number, light: number): number => {
     const s = Math.min(Math.max(light, 0), 2.999);
     const k = Math.floor(s);
-    const w = 0.4 - 0.4 * Math.cos((x / r.width) * Math.PI * 2);
-    const at = (i: number): number => {
-      const c0 = cool[k]![i]! + (warm[k]![i]! - cool[k]![i]!) * w;
-      const c1 = cool[k + 1]![i]! + (warm[k + 1]![i]! - cool[k + 1]![i]!) * w;
-      return Math.round(c0 + (c1 - c0) * (s - k));
-    };
-    return [at(0), at(1), at(2)];
+    const c0 = cool[k]![c]! + (warm[k]![c]! - cool[k]![c]!) * w;
+    const c1 = cool[k + 1]![c]! + (warm[k + 1]![c]! - cool[k + 1]![c]!) * w;
+    return Math.round(c0 + (c1 - c0) * (s - k));
   };
   const lightAt = (x: number, y: number): number => {
     const patch = patches[Math.min(Math.floor(y), r.height - 1) * r.width + Math.floor(mod(x, r.width))]!;
     return (1 - y / r.height) * 1.9 + (patch - 2) * 0.22;
   };
-  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) put(r, x, y, green(x, lightAt(x, y)));
+  for (let x = 0; x < r.width; x++) {
+    const w = warmth(x);
+    for (let y = 0; y < r.height; y++) {
+      const light = lightAt(x, y);
+      for (let c = 0; c < 3; c++) r.data[(y * r.width + x) * 4 + c] = green(c, w, light);
+    }
+  }
   const dabs = band === 'cedar' ? 300 : 260;
   for (let i = 0; i < dabs; i++) {
     const x = rng.next() * r.width;
     const y = rng.next() * r.height;
-    const color = green(x, lightAt(x, y) + (rng.next() < 0.5 ? 0.55 : -0.5));
+    const light = lightAt(x, y) + (rng.next() < 0.5 ? 0.55 : -0.5);
+    const w = warmth(x);
+    const color: Rgb = [green(0, w, light), green(1, w, light), green(2, w, light)];
     if (band === 'cedar') {
       // Needle sprays: short strokes drooping outwards.
       const lean = rng.range(-0.9, 0.9);
@@ -1062,8 +1112,8 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
   rect(r, col(14), row(0.83), col(80), row(0.92), panel);
   rect(r, 0, r.height - 8, r.width, r.height, panel);
   const side = createRaster(r.height, r.width);
-  const from = new Uint32Array(r.data.buffer, r.data.byteOffset, r.width * r.height);
-  const to = new Uint32Array(side.data.buffer, side.data.byteOffset, from.length);
+  const from = texelsOf(r.data);
+  const to = texelsOf(side.data);
   for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) to[x * side.width + y] = from[y * r.width + x]!;
   return side;
 }
