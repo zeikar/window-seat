@@ -225,7 +225,7 @@ void main() {
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
-    local = instanceMatrix * local;
+    local = vec4((instanceMatrix * local).xyz, 1.0);
     n = transformNormal(mat3(instanceMatrix), n);
   #endif
   vec4 world = modelMatrix * local;
@@ -238,6 +238,11 @@ void main() {
   vSkyEven = mix(vec3(1.0), skyEven, uEnvSky);
   vSkyOdd = skyOdd * uEnvSky;
   vUv = uv;
+  #ifdef USE_INSTANCING
+    // An instance's own place in the texture, in its matrix's unused bottom row (0 but where a
+    // layer writes it: render/forests.ts, whose trees share an atlas): a shift, and a scale of v.
+    vUv += vec2(instanceMatrix[0].w, instanceMatrix[1].w + instanceMatrix[2].w * uv.y);
+  #endif
   #ifdef SURFACE_NORMAL_MAP
     // The object's own position (a chunk's, which stays put as the world streams past), for a
     // projected tile.
@@ -826,7 +831,7 @@ void main() {
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
-    local = instanceMatrix * local;
+    local = vec4((instanceMatrix * local).xyz, 1.0);
     n = transformNormal(mat3(instanceMatrix), n);
   #endif
   vec4 world = modelMatrix * local;

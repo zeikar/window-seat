@@ -1,177 +1,345 @@
-import { BufferAttribute, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh, SphereGeometry } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { TREE_SHAPES } from '../config';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, ShapeUtils, Sphere, Vector2 } from 'three';
+import { LEAF_CARDS, MAX_TREE_PARTS, WIND } from '../config';
 import { FOREST } from '../palette';
-import { MAX_TREES_PER_KIND, TREE_KINDS, type TreeKind } from '../world/forests';
 import type { ChunkDescription } from '../world/generate';
-import { kawaraBandV, type KawaraBand } from './bake';
-import type { FeatureLayer, LayerKind } from './ChunkBuilder';
-import { createSurfaceMaterial } from './surface';
-import { CoverGround, placeInstance, refreshInstances } from './villages';
+import { bakeSurfaceMaps, kawaraBandV } from './bake';
+import type { FeatureLayer, LayerFrame, LayerKind } from './ChunkBuilder';
+import { PRESETS, type QualityPreset } from './quality';
+import { createSurfaceMaterial, surfaceEnv, type Look } from './surface';
+import { cardGeometry, createFoliageKit, createLeafMaterials, type FoliageKit, packPart, setLeafQuality } from './vegetation/foliage';
+import { MASS_CURVE, PART_KIND, type TreePart, treeParts } from './vegetation/treeForms';
+import { CoverGround } from './villages';
 
 /*
  * The forest layer (middle band): every tree of the chunk (the forest, orchard and grove
- * parcels' trees and village garden trees), and the forest floor under the forest and grove
+ * parcels' trees, the hamlets' and the verges'), and the forest floor under the forest and grove
  * parcels, which the band's own ground leaves to this layer.
  *
- * Each tree kind is one shared geometry made once per world at a reference height, its crown
- * and trunk mapped onto the foliage and bark bands of the kawara atlas (render/bake.ts), so the
- * trees share one toon material and one texture with the houses. Each slot holds one
- * InstancedMesh per tree kind, sized for the most a chunk can hold, refilled in place per
- * chunk; an instance is the reference tree turned and scaled to the tree's height. No
- * outlines: a forest's crowns are drawn as massed shapes, as in a painted background.
+ * A tree is a few flat masses of leaves and a trunk, all facing the line
+ * (render/vegetation/treeForms.ts). Each slot draws all of its trees' parts in one instanced
+ * draw, refilled in place per chunk:
+ *
+ * - from Medium up as cards of leaves that sway in the grass's wind
+ *   (render/vegetation/foliage.ts), with a depth variant for the sun's shadows;
+ * - on Low as solid leaf-edged shapes in the shared surface material and the kawara atlas's
+ *   foliage and bark bands (render/bake.ts), so they add no program: each part's own normal is
+ *   the third column of its matrix ({@link placeSolid}), so a crown shades round its centre as
+ *   the cards do.
+ *
+ * No outlines: a forest's crowns are drawn as massed shapes, as in a painted background.
  */
 
-/** The reference height each kind's geometry is built at (m); its crown is TREE_SHAPES' share of it. */
-export const TREE_REFERENCE_HEIGHT: Readonly<Record<TreeKind, number>> = { cedar: 14, broadleaf: 8, bush: 3, bamboo: 10 };
+/** Points round a solid mass's edge: every other one drawn in, for a leafy outline. */
+const SOLID_POINTS = 16;
+/** How deep its outline is cut. */
+const SOLID_CUT = 0.13;
+/** How much of the atlas's width a mass spans. */
+const SOLID_REPEAT = 0.3;
+
+/** The solid mass: a flat, leaf-edged disc of radius 1 facing +z, its normal running outwards across it. */
+export function solidGeometry(): BufferGeometry {
+  const [v0, v1] = kawaraBandV('broadleaf');
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < SOLID_POINTS; i++) {
+    const a = ((i + (i % 2 ? 0.16 : 0)) / SOLID_POINTS) * Math.PI * 2;
+    // Uneven, as leaves are, but the same on every mass: its roll and proportions vary it.
+    const r = i % 2 ? 1 - SOLID_CUT * (0.75 + 0.5 * ((i * 0.618) % 1)) : 1 - 0.05 * ((i * 0.382) % 1);
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    positions.push(x, y, 0);
+    normals.push(MASS_CURVE * x, MASS_CURVE * y, 1);
+    uvs.push(x * SOLID_REPEAT * 0.5, (v0 + v1) / 2 + (y * (v1 - v0)) / 2);
+    // Each tip over the two cuts beside it, and the cuts' own ring as a fan.
+    if (i % 2 === 0) index.push(i, i + 1, (i + SOLID_POINTS - 1) % SOLID_POINTS);
+    else if (i > 3) index.push(1, i - 2, i);
+  }
+  return solidShape(positions, normals, uvs, index);
+}
+
+/** A solid conifer's skirt of boughs, from its top round to a ragged foot, in the same frame as the disc (from the top: right side, foot, left side). */
+const SKIRT_OUTLINE: readonly (readonly [number, number])[] = [
+  [0.04, 1],
+  [0.36, 0.3],
+  [0.98, -0.52],
+  [0.66, -0.55],
+  [0.6, -0.9],
+  [0.3, -0.64],
+  [0.1, -1],
+  [-0.2, -0.66],
+  [-0.46, -0.94],
+  [-0.62, -0.52],
+  [-1, -0.62],
+  [-0.42, 0.2],
+];
+
+/** The solid skirt, facing +z. */
+export function skirtGeometry(): BufferGeometry {
+  const [v0, v1] = kawaraBandV('broadleaf');
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  SKIRT_OUTLINE.forEach(([x, y]) => {
+    positions.push(x, y, 0);
+    normals.push(MASS_CURVE * x, MASS_CURVE * y, 1);
+    uvs.push(x * SOLID_REPEAT * 0.5, (v0 + v1) / 2 + (y * (v1 - v0)) / 2);
+  });
+  const faces = ShapeUtils.triangulateShape(SKIRT_OUTLINE.map(([x, y]) => new Vector2(x, y)), []);
+  return solidShape(positions, normals, uvs, faces.flat());
+}
+
+function solidShape(positions: number[], normals: number[], uvs: number[], index: number[]): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  g.setIndex(index);
+  return g;
+}
+
+const BAND = { broadleaf: kawaraBandV('broadleaf'), cedar: kawaraBandV('cedar'), bark: kawaraBandV('bark') };
 
 /**
- * Segments round and up a crown lump: coarse, as a forest frame holds hundreds of lumps and
- * toon shading draws each as a few flat bands anyway (36 triangles a lump).
+ * Write a part as a solid mass's matrix. Its first two columns are the disc's axes and the fourth
+ * its middle; the third, which the flat disc has no use for, is the way the mass faces (the
+ * shader divides a normal's column by its square length); and the bottom row is its place in the
+ * atlas (render/surface.ts): its green's, and its kind's band.
  */
-const LUMP_SEGMENTS = 6;
-const LUMP_RINGS = 4;
-
-/** A crown lump of radius `r`, mapped onto the broadleaf band. */
-function lump(r: number): BufferGeometry {
-  return intoBand(new SphereGeometry(r, LUMP_SEGMENTS, LUMP_RINGS), 'broadleaf', 1);
+export function placeSolid(p: Readonly<TreePart>, out: { [i: number]: number }, at: number): void {
+  const c = Math.cos(p.roll);
+  const s = Math.sin(p.roll);
+  const r = Math.sqrt(p.rx * p.ry);
+  const facing = r / (p.ox * p.ox + p.oy * p.oy + p.oz * p.oz);
+  const band = p.kind === PART_KIND.bark ? BAND.bark : p.kind === PART_KIND.conifer ? BAND.cedar : BAND.broadleaf;
+  const [v0, v1] = BAND.broadleaf;
+  const scale = (band[1] - band[0]) / (v1 - v0);
+  out[at] = p.rx * c;
+  out[at + 1] = p.rx * s;
+  out[at + 2] = 0;
+  out[at + 3] = p.seed;
+  out[at + 4] = -p.ry * s;
+  out[at + 5] = p.ry * c;
+  out[at + 6] = 0;
+  out[at + 7] = band[0] - v0 * scale;
+  out[at + 8] = p.ox * facing;
+  out[at + 9] = p.oy * facing;
+  out[at + 10] = p.oz * facing;
+  out[at + 11] = scale - 1;
+  out[at + 12] = p.x;
+  out[at + 13] = p.y;
+  out[at + 14] = p.z;
+  out[at + 15] = 1;
 }
 
-/** Map a primitive's uvs into an atlas band (v across the band, u repeated `repeat` times). */
-function intoBand(g: BufferGeometry, band: KawaraBand, repeat: number): BufferGeometry {
-  const [v0, v1] = kawaraBandV(band);
-  const uv = g.getAttribute('uv') as BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * repeat, v0 + uv.getY(i) * (v1 - v0));
-  return g;
+/** Whether a solid tree draws this part: its boughs are hidden in its solid crown. */
+export function solidDraws(p: Readonly<TreePart>): boolean {
+  return p.kind !== PART_KIND.bark || p.y === 0;
 }
 
-function merged(parts: BufferGeometry[]): BufferGeometry {
-  const g = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  g.computeBoundingSphere();
-  return g;
+/** How a preset draws the trees: the quads a part has (0: solid), and whether MSAA takes their coverage. */
+export interface TreeSettings {
+  readonly quads: number;
+  readonly msaa: boolean;
 }
 
-/** A tree kind's geometry: base of the trunk at the origin, TREE_REFERENCE_HEIGHT tall. */
-export function treeGeometry(kind: TreeKind): BufferGeometry {
-  const h = TREE_REFERENCE_HEIGHT[kind];
-  const crown = h * TREE_SHAPES[kind].crown;
-  if (kind === 'cedar') {
-    // A cedar: a straight trunk and a tall, narrow crown of two stacked cones.
-    const trunk = intoBand(new CylinderGeometry(0.22, 0.32, h * 0.32, 6, 1, true), 'bark', 1);
-    trunk.translate(0, h * 0.16, 0);
-    const lowerHeight = h * 0.56;
-    const lower = intoBand(new ConeGeometry(crown, lowerHeight, 9, 1), 'cedar', 3);
-    lower.translate(0, h * 0.17 + lowerHeight / 2, 0);
-    const upperHeight = h * 0.55;
-    const upper = intoBand(new ConeGeometry(crown * 0.72, upperHeight, 9, 1), 'cedar', 2);
-    upper.translate(0, h - upperHeight / 2, 0);
-    return merged([trunk, lower, upper]);
+export function treeSettings(preset: QualityPreset): TreeSettings {
+  const { trees, msaaSamples } = PRESETS[preset];
+  return { quads: trees.cards ? (trees.denseFoliage ? LEAF_CARDS.dense : LEAF_CARDS.quads) : 0, msaa: msaaSamples > 1 };
+}
+
+// Each look's trees, and the worlds' forest kinds that follow it.
+interface TreeRegistry {
+  settings: TreeSettings;
+  readonly kinds: Set<{ apply(): void }>;
+}
+
+const registries = new WeakMap<object, TreeRegistry>();
+
+function registryOf(look: object): TreeRegistry {
+  let registry = registries.get(look);
+  if (!registry) {
+    registry = { settings: { quads: 0, msaa: false }, kinds: new Set() };
+    registries.set(look, registry);
   }
-  if (kind === 'bamboo') {
-    // A clump of bamboo: thin culms rising from one root, leaning a little outwards, under
-    // narrow plumes of leaves up the top half: tall and soft against the woods.
-    const culms: [number, number, number][] = [
-      // angle round the clump (turns), lean outwards (m at the top), share of the height
-      [0, 0.55, 1],
-      [0.36, 0.75, 0.92],
-      [0.7, 0.6, 0.96],
-    ];
-    const parts: BufferGeometry[] = [];
-    for (const [turn, lean, share] of culms) {
-      const a = turn * Math.PI * 2;
-      const top = h * share;
-      const culm = intoBand(new CylinderGeometry(0.035, 0.06, top * 0.8, 4, 1, true), 'cedar', 1);
-      culm.rotateZ(-Math.atan2(lean * 0.8, top * 0.8));
-      culm.rotateY(-a);
-      culm.translate(Math.cos(a) * lean * 0.4, top * 0.4, Math.sin(a) * lean * 0.4);
-      parts.push(culm);
+  return registry;
+}
+
+/**
+ * Put a preset's trees in force on the look's worlds (and those made from now on): solid crowns
+ * on Low, leaf cards from Medium up, more of them on Ultra. The first preset with cards bakes
+ * their leaves (with the surface maps). Call after setSurfaceQuality, whose sky light the cards
+ * read, and before the preset's programs compile; never from the frame callback.
+ */
+export function setTreeQuality(look: Look, preset: QualityPreset): void {
+  const registry = registryOf(look);
+  registry.settings = treeSettings(preset);
+  if (registry.settings.quads > 0) bakeSurfaceMaps();
+  for (const kind of registry.kinds) kind.apply();
+}
+
+/** World updates the first slot's trees are drawn whatever it holds, so the cards' two programs are made at the start (or at a switch), not when the first tree comes into view. */
+const PRIME_UPDATES = 3;
+
+/** A slot's instance pool, empty. */
+function pool(name: string, geometry: BufferGeometry, material: ShaderMaterial): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, MAX_TREE_PARTS);
+  mesh.name = name;
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  // Set by hand: the matrices are not all matrices.
+  mesh.boundingSphere = new Sphere();
+  mesh.count = 0;
+  mesh.visible = false;
+  return mesh;
+}
+
+/** Draw `count` of a pool's instances, whose trees reach `top` high and `far` from the line (m). */
+function show(mesh: InstancedMesh, count: number, length: number, top: number, far: number): void {
+  mesh.count = count;
+  mesh.visible = count > 0;
+  if (count === 0) return;
+  const sphere = mesh.boundingSphere as Sphere;
+  sphere.center.set(length / 2, top / 2, -far / 2);
+  sphere.radius = Math.hypot(length / 2 + 6, top / 2 + 1, far / 2 + 1);
+  mesh.instanceMatrix.clearUpdateRanges();
+  mesh.instanceMatrix.addUpdateRange(0, count * 16);
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+/** A slot's trees: one instanced draw of their parts. */
+class TreeSlot implements FeatureLayer<ChunkDescription> {
+  readonly object = new Group();
+  /** The trees' parts; on Low, all but the conifers' skirts, which are a shape of their own. */
+  readonly mesh: InstancedMesh;
+  readonly skirts: InstancedMesh;
+  private readonly floor: CoverGround;
+  private readonly gustOrigin: IUniform<number> = { value: 0 };
+  private readonly leaves: { cards: ShaderMaterial; depth: ShaderMaterial };
+  private chunk: ChunkDescription | null = null;
+
+  constructor(
+    look: Look,
+    kit: FoliageKit,
+    private readonly solid: { geometry: BufferGeometry; skirt: BufferGeometry; material: ShaderMaterial },
+    floorMaterial: ShaderMaterial,
+  ) {
+    this.object.name = 'forests';
+    this.floor = new CoverGround(floorMaterial, 'forest', 'grove');
+    this.leaves = createLeafMaterials(look, kit, this.gustOrigin);
+    this.mesh = pool('trees-parts', solid.geometry, solid.material);
+    this.skirts = pool('trees-skirts', solid.skirt, solid.material);
+    this.object.add(this.floor.mesh, this.mesh, this.skirts);
+  }
+
+  /** Draw the trees in a preset's way, and refill them for it. */
+  apply(settings: TreeSettings, cards: BufferGeometry | null, skyMap: boolean): void {
+    if (settings.quads > 0 && cards) {
+      setLeafQuality(this.leaves, settings.quads, settings.msaa, skyMap);
+      this.mesh.geometry = cards;
+      this.mesh.material = this.leaves.cards;
+      this.mesh.customDepthMaterial = this.leaves.depth;
+    } else {
+      this.mesh.geometry = this.solid.geometry;
+      this.mesh.material = this.solid.material;
+      delete this.mesh.customDepthMaterial;
     }
-    // The plumes: two tall lumps up the upper half, none reaching past the crown.
-    const plumes: [number, number, number, number, number][] = [
-      // x, z (shares of the crown), centre height and half-height (shares of h), radius (share of the crown)
-      [0.1, -0.05, 0.64, 0.22, 0.85],
-      [-0.12, 0.14, 0.82, 0.18, 0.7],
-    ];
-    for (const [x, z, y, half, r] of plumes) {
-      const g = lump(1);
-      g.scale(crown * r, h * half, crown * r);
-      g.translate(crown * x, h * y, crown * z);
-      parts.push(g);
+    if (this.chunk) this.fill(this.chunk);
+  }
+
+  build(chunk: ChunkDescription): void {
+    this.chunk = chunk;
+    this.floor.build(chunk);
+    const span = WIND.gustTileM;
+    this.gustOrigin.value = ((chunk.start % span) + span) % span;
+    this.fill(chunk);
+  }
+
+  private fill(chunk: ChunkDescription): void {
+    const cards = this.mesh.material !== this.solid.material;
+    let parts = 0;
+    let skirts = 0;
+    let far = 0;
+    let top = 0;
+    const put = (p: Readonly<TreePart>): void => {
+      if (cards) {
+        if (parts < MAX_TREE_PARTS) packPart(p, this.mesh.instanceMatrix.array, parts++ * 16);
+      } else if (p.kind === PART_KIND.conifer) {
+        if (skirts < MAX_TREE_PARTS) placeSolid(p, this.skirts.instanceMatrix.array, skirts++ * 16);
+      } else if (solidDraws(p) && parts < MAX_TREE_PARTS) placeSolid(p, this.mesh.instanceMatrix.array, parts++ * 16);
+    };
+    // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
+    // trees would be the ones missing.
+    for (const t of [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral)) {
+      treeParts(t, chunk.seed, chunk.start, put);
+      far = Math.max(far, t.lateral + t.crown);
+      top = Math.max(top, t.height);
     }
-    return merged(parts);
+    show(this.mesh, parts, chunk.length, top, far);
+    show(this.skirts, skirts, chunk.length, top, far);
   }
-  if (kind === 'bush') {
-    // A bush: one low lump, from just above the ground to the reference height.
-    const g = lump(1);
-    g.scale(crown, h * 0.47, crown);
-    g.translate(0, h * 0.53, 0);
-    return merged([g]);
+
+  /** Draw the mesh whatever it holds and wherever it is (`on`), or as it is. */
+  prime(on: boolean): void {
+    this.mesh.frustumCulled = !on;
+    this.mesh.visible = on || this.mesh.count > 0;
   }
-  // A broadleaf tree: a short trunk under a rounded crown of lumps, low enough to hide most of it.
-  const trunk = intoBand(new CylinderGeometry(0.16, 0.26, h * 0.4, 6, 1, true), 'bark', 1);
-  trunk.translate(0, h * 0.2, 0);
-  const lumps: [number, number, number, number][] = [
-    // x, y, z, radius as shares of the crown radius (y of the height); none reaches past the crown.
-    [0, 0.64, 0, 0.8],
-    [0.42, 0.44, 0.2, 0.53],
-    [-0.38, 0.47, -0.24, 0.53],
-    [-0.1, 0.42, 0.45, 0.5],
-  ];
-  const parts = lumps.map(([x, y, z, r]) => {
-    const g = lump(crown * r);
-    g.translate(crown * x, h * y, crown * z);
-    return g;
-  });
-  // Keep the top of the crown at the reference height.
-  const top = h * 0.64 + crown * 0.8;
-  for (const p of parts) p.translate(0, h - top, 0);
-  return merged([trunk, ...parts]);
+
+  dispose(): void {
+    this.floor.dispose();
+    this.mesh.dispose();
+    this.skirts.dispose();
+    this.leaves.cards.dispose();
+    this.leaves.depth.dispose();
+  }
 }
 
 /** The forest layer kind: trees and the forest floor, in the middle band. */
 export const forestLayer: LayerKind<ChunkDescription> = {
   name: 'forests',
   setup({ look, textures }) {
-    const geometries = TREE_KINDS.map(treeGeometry);
-    const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara });
+    const registry = registryOf(look);
+    const kit = createFoliageKit(look, textures.maps);
+    const solid = { geometry: solidGeometry(), skirt: skirtGeometry(), material: createSurfaceMaterial(look, 'foliage', { map: textures.kawara }) };
     const floorMaterial = createSurfaceMaterial(look, 'grass', { color: FOREST.floor, map: textures.grass });
+    const slots: TreeSlot[] = [];
+    let cards: BufferGeometry | null = null;
+    let quads = 0;
+    let priming = 0;
+    const applyTo = (slot: TreeSlot): void => slot.apply(registry.settings, cards, surfaceEnv(look) === 'map');
+    const kind = {
+      apply(): void {
+        const { settings } = registry;
+        const before = cards;
+        if (settings.quads !== quads) {
+          quads = settings.quads;
+          cards = quads > 0 ? cardGeometry(quads) : null;
+        }
+        for (const slot of slots) applyTo(slot);
+        if (before !== cards) before?.dispose();
+        priming = cards ? PRIME_UPDATES : 0;
+        slots[0]?.prime(priming > 0);
+      },
+    };
+    registry.kinds.add(kind);
+    kind.apply();
     return {
       create(): FeatureLayer<ChunkDescription> {
-        const object = new Group();
-        object.name = 'forests';
-        const floor = new CoverGround(floorMaterial, 'forest', 'grove');
-        const trees = geometries.map((g, k) => {
-          const mesh = new InstancedMesh(g, material, MAX_TREES_PER_KIND);
-          mesh.name = `trees-${TREE_KINDS[k]}`;
-          return mesh;
-        });
-        object.add(floor.mesh, ...trees);
-        const counts = new Array<number>(TREE_KINDS.length).fill(0);
-        return {
-          object,
-          build(chunk) {
-            floor.build(chunk);
-            counts.fill(0);
-            for (const t of chunk.middle.trees) {
-              const k = TREE_KINDS.indexOf(t.kind);
-              const mesh = trees[k];
-              const n = counts[k] ?? 0;
-              if (!mesh || n >= MAX_TREES_PER_KIND) continue;
-              placeInstance(mesh, n, t.x, t.lateral, t.rotation, t.height / TREE_REFERENCE_HEIGHT[t.kind]);
-              counts[k] = n + 1;
-            }
-            trees.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0));
-          },
-          dispose() {
-            floor.dispose();
-            for (const mesh of trees) mesh.dispose();
-          },
-        };
+        const slot = new TreeSlot(look, kit, solid, floorMaterial);
+        slots.push(slot);
+        applyTo(slot);
+        return slot;
+      },
+      update(frame: LayerFrame): void {
+        kit.wind.update(frame.time);
+        if (priming > 0) slots[0]?.prime(--priming > 0);
       },
       dispose() {
-        for (const g of geometries) g.dispose();
-        material.dispose();
+        registry.kinds.delete(kind);
+        solid.geometry.dispose();
+        solid.skirt.dispose();
+        cards?.dispose();
+        solid.material.dispose();
         floorMaterial.dispose();
       },
     };

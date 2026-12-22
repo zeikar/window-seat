@@ -20,6 +20,7 @@ import { Sky } from './render/Sky';
 import { createLook, setSurfaceQuality, surfaceMapTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
+import { setTreeQuality } from './render/forests';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
@@ -63,11 +64,12 @@ let motion = motionPrefs(prefersReducedMotion(window));
 const storage = pageStorage(window);
 const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
-// The surface material's preset defines, before any surface material is made, and the grass's;
+// The surface material's preset defines, before any surface material is made, and the grass's and the trees';
 // and the sky with the preset's cloud layers (Low draws the cumulus alone, and never paints the
 // others).
 setSurfaceQuality(look, initialPreset);
 setGrassQuality(look, initialPreset);
+setTreeQuality(look, initialPreset);
 const sky = new Sky(look, textures, { layers: PRESETS[initialPreset].clouds.layers });
 // The sky's image-based light (#54): its SH sky light and, on Medium and up, its PMREM of the
 // sky above, with the preset's cloud layers. Attached once the renderer exists (below), and
@@ -184,6 +186,7 @@ const quality = new Quality({
     // freed, and its capture started), then the frame again where the loop is stopped.
     setSurfaceQuality(look, preset, skyLight.envMap(preset));
     setGrassQuality(look, preset);
+    setTreeQuality(look, preset);
     sky.setLayers(PRESETS[preset].clouds.layers, engine.renderer);
     engine.setQuality(preset);
     skyLight.setQuality(preset);
