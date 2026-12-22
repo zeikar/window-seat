@@ -253,7 +253,8 @@ export const NEUTRAL_ALBEDO = 0xffffff;
  */
 export const ALBEDO = {
   grass: [0x3f7a3a, 0x5c9a3f, 0x86b84a, 0xb5d36a],
-  paddyWater: [0x5d7f8f, 0x7fa3ad, 0xa9c6c4, 0xd3e3d6],
+  /** A paddy seen through its shallow water: wet mud, silt, and the water where it is clear. */
+  paddyWater: [0x4a423c, 0x6f665a, 0x9fae9f],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
   /** Concrete utility poles. */
   concrete: [0x8f8a86, 0xaca59e, 0xcdc6bb],
@@ -284,10 +285,12 @@ export const ALBEDO = {
  * The piers, abutments and sea wall are concrete (ALBEDO.concrete).
  */
 export const WATERSIDE = {
-  /** A clear river over a stony bed: green-blue, multiplied into the baked water. */
-  riverWater: 0x86b8ae,
-  /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon. */
-  seaWater: 0x4a90e0,
+  /** A clear river: a deep green-blue, and over its stony bed close by. */
+  riverWater: 0x3f7f7c,
+  riverShallow: 0x7fa08a,
+  /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon, turquoise over the sand. */
+  seaWater: 0x2f6fb0,
+  seaShallow: 0x5fb0b0,
   /** The surf breaking along the waterline. */
   surf: 0xfdf8ec,
   /** Tint over the grass on the valley floor and sides: a lush meadow. */

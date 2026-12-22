@@ -17,7 +17,7 @@ import {
   RIDGE_LAYERS,
   RIDGE_SKY_LIFT,
 } from '../../config';
-import { ALBEDO, GOLDEN_HOUR, VILLAGE, WATERSIDE, type Palette } from '../../palette';
+import { ALBEDO, GOLDEN_HOUR, VILLAGE, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { createOutlineMaterial, createSurfaceMaterial, shadeSurface } from '../surface';
 import { applyPalette, createLook, sunDirection, type Look } from '../toon';
@@ -369,10 +369,10 @@ describe('the shared chunk', () => {
     const materials: [string, ShaderMaterial, string][] = [
       ['surface', createSurfaceMaterial(look, 'concrete'), 'surfaceAerial(color, vWorld)'],
       ['outline', createOutlineMaterial(look, ALBEDO.concrete[0]), 'applyAtmosphereAt(color, vWorld)'],
-      ['ground', createGroundMaterial(look, textures.paddyWater, textures.grass), 'applyAtmosphereAt(color, vWorld)'],
+      ['ground', createGroundMaterial(look, textures.waves, textures.grass), 'applyAtmosphereAt(color, vWorld)'],
       [
         'waterside',
-        createWatersideMaterial(look, textures, { water: WATERSIDE.riverWater, waterTile: 4, mirror: [0.2, 0.9], glint: 0, surf: false }),
+        createWatersideMaterial(look, textures, { water: 'river', surf: false }),
         'applyAtmosphereAt(color, vWorld)',
       ],
       ['ridge', createRidgeMaterial(look), 'atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through))'],

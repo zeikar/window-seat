@@ -957,9 +957,6 @@ export const RIVER_VALLEY_LEVEL_TO_M = 150;
 export const RIVER_REACH_M = 300;
 /** Where the valley has levelled out, the water lies this far above the far plain (m). */
 export const RIVER_WATER_LIFT_M = 0.08;
-/** The river's painted water drifts downstream at this speed (m/s), and tiles every this many metres. */
-export const RIVER_FLOW_SPEED = 0.35;
-export const RIVER_WATER_TILE_M = 8;
 /**
  * The bridge, a deck plate girder under the track, heights from the rail top (m). The girder
  * lies below the gauge's track bed, its top just under the bed's bottom; the walkway and its
@@ -1022,11 +1019,30 @@ export const COAST_LAND_STEP_M = 2;
 export const SEA_LIFT_M = 0.06;
 /** Distance between the coast's shoreline samples (m); divides CHUNK_LENGTH. */
 export const COAST_SAMPLE_STEP = 10;
-/** The sea's painted water tile (m; divides CHUNK_LENGTH, so the ripple joins across chunks), and its drift shoreward (m/s). */
-export const SEA_WATER_TILE_M = 20;
-export const SEA_DRIFT_SPEED = 0.25;
 /** Width of the surf along the waterline (m). */
 export const SURF_WIDTH_M = 1.6;
+
+// Water (render/water/waterShading.ts; its material numbers are materials.ts's WATERS)
+
+/**
+ * How the baked wave tiles lie on each water: `tileM`, a tile's length along the line (m;
+ * divides CHUNK_LENGTH, so the waves join across chunks); `tilesPerDoubling`, the tiles out from
+ * the line for each doubling of the distance (past WATER_NEAR_M), so farther waves are longer;
+ * and `drift`, how far the swell and the ripples move a second, in tiles along the line and out
+ * from it. A river runs out from under the line, the sea comes in to the shore, and a paddy's
+ * still water only stirs. The ditches take the paddies'.
+ */
+export const WAVES = {
+  paddy: { tileM: 20, tilesPerDoubling: 1, drift: { swell: [0.01, 0.01], ripple: [-0.013, 0.02] } },
+  river: { tileM: 25, tilesPerDoubling: 1, drift: { swell: [0, -0.02], ripple: [0.01, -0.04] } },
+  sea: { tileM: 40, tilesPerDoubling: 1, drift: { swell: [0, 0.035], ripple: [0.015, 0.06] } },
+} as const;
+/** The distance out from the line (m) over which the waves keep their size, before they grow with it. */
+export const WATER_NEAR_M = 15;
+/** The distance (m) at which a water's roughness and lean are half way to their far values. */
+export const WATER_FAR_M = 120;
+/** The ripples' tiles in one of the swell's, along the line (whole, so they too join across chunks) and out from it. */
+export const WAVE_FINE = { along: 3, away: 2.5 } as const;
 
 // Structure gauge
 //
@@ -1250,7 +1266,8 @@ export const RICE_OPACITY = 0.6;
  * close alias). Clumps stand on a jittered grid in each cover region of a middle slot and thin
  * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
  * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields, levees and the
- *   embankment's verge; rice tufts (on the ground's own RICE_ROW_M rows); the village's yards;
+ *   embankment's verge; rice tufts (on the ground's own RICE_ROW_M rows), thin enough that the
+ *   water mirrors the sky between them; the village's yards;
  * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
  *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
  * - `fade`: the last share of the range over which the clumps thin to none; `edgeM`: how far
@@ -1273,7 +1290,7 @@ export const RICE_OPACITY = 0.6;
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
-  density: { grass: 4, rice: 5, village: 2 },
+  density: { grass: 4, rice: 3, village: 2 },
   falloff: 1.2,
   growth: 0.6,
   fade: 0.25,
@@ -1290,12 +1307,13 @@ export const GRASS = {
 /**
  * The blades' shape by kind (m): height range at MIDDLE_BAND_MIN (they grow with distance:
  * GRASS.growth), base width, how far the blades stand round the clump's centre, and how far
- * the tip leans out at full height (a share of the height). Rice stands taller, narrower and
- * upright, in tight tufts.
+ * the tip leans out at full height (a share of the height). Rice is newly planted: narrow,
+ * upright tufts, low enough to show the water between the rows from the seat, which looks along
+ * it at under 10°.
  */
 export const BLADE_SHAPES: Readonly<Record<'grass' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
   grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
-  rice: { minHeight: 0.34, maxHeight: 0.52, width: 0.06, spread: 0.06, lean: 0.12 },
+  rice: { minHeight: 0.24, maxHeight: 0.36, width: 0.06, spread: 0.06, lean: 0.12 },
 };
 /**
  * The wind over the grass (render/vegetation/wind.ts): one direction for the whole line

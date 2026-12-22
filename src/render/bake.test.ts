@@ -19,7 +19,6 @@ import {
   paintGrass,
   paintImages,
   paintMoquette,
-  paintPaddyWater,
   paintPosters,
   paintSand,
   paintWoodGrain,
@@ -32,6 +31,7 @@ import {
   posterUv,
   type Raster,
 } from './bake';
+import { bakeWaves } from './bakeMaps';
 import { Sky } from './Sky';
 import { createLook, createSurfaceMaterial } from './surface';
 
@@ -68,7 +68,7 @@ describe('painting', () => {
 
   for (const [name, paint] of [
     ['grass', paintGrass],
-    ['paddy water', paintPaddyWater],
+    ['the waves', bakeWaves],
     ['wood grain', paintWoodGrain],
     ['moquette', paintMoquette],
     ['sand', paintSand],
@@ -293,11 +293,16 @@ describe('baked textures', () => {
 
   it('are colour textures for surfaces and data textures for clouds and dither', () => {
     const textures = getBakedTextures();
-    for (const t of [textures.grass, textures.paddyWater, textures.woodGrain, textures.moquette, textures.sand]) {
+    for (const t of [textures.grass, textures.woodGrain, textures.moquette, textures.sand]) {
       expect(t.colorSpace).toBe(SRGBColorSpace);
       expect(t.wrapS).toBe(RepeatWrapping);
       expect(t.wrapT).toBe(RepeatWrapping);
     }
+    // The wave tiles: slopes, not colours, tiling and mipmapped.
+    expect(textures.waves.colorSpace).toBe(NoColorSpace);
+    expect(textures.waves.wrapS).toBe(RepeatWrapping);
+    expect(textures.waves.wrapT).toBe(RepeatWrapping);
+    expect(textures.waves.minFilter).toBe(LinearMipmapLinearFilter);
     // One array texture per cloud layer, a layer of it per shape: data, mipmapped.
     expect(textures.clouds.cumulus.image.depth).toBe(BAKE_CLOUD_SHAPES);
     expect(textures.clouds.altocumulus.image.depth).toBe(BAKE_ALTOCUMULUS_SHAPES);

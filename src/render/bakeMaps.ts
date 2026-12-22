@@ -460,6 +460,75 @@ export function bakeGust(seed: number): Raster {
   return raster;
 }
 
+
+// The waves (#62; render/water/waterShading.ts).
+
+/** Side of the wave tiles (texels). */
+export const WAVE_TILE_SIZE = 256;
+
+/** A wave tile's sum: its number of waves, the most crests along the line, and the least and most out from it. */
+interface WaveField {
+  readonly count: number;
+  readonly along: number;
+  readonly away: Range;
+}
+
+/** The swell and the ripples: crests longer along the line than across it, as wind lays them. */
+const WAVE_FIELDS: readonly [WaveField, WaveField] = [
+  { count: 9, along: 4, away: [2, 7] },
+  { count: 12, along: 9, away: [4, 14] },
+];
+
+/**
+ * The wave normals, as slopes: two tiles in one texture, the swell's in R (along the line) and G
+ * (out from it), the ripples' in B and A, each −1…1 over the tile's steepest, as `s × 0.5 + 0.5`.
+ * Slopes rather than unit normals, so their mipmaps flatten to calm water and the two add up.
+ * Each tile is a sum of seeded sines with sharpened crests and whole numbers of waves across the
+ * tile, so it wraps without a seam. Painted at startup, as every preset draws water.
+ */
+export function bakeWaves(seed: number): Raster {
+  const size = WAVE_TILE_SIZE;
+  const rng = createRandom(seed);
+  const raster = createRasterOf(size, size);
+  const sinX = new Float64Array(size);
+  const cosX = new Float64Array(size);
+  WAVE_FIELDS.forEach((field, k) => {
+    const sx = new Float32Array(size * size);
+    const sy = new Float32Array(size * size);
+    for (let c = 0; c < field.count; c++) {
+      const kx = Math.floor(rng.range(-field.along, field.along + 1));
+      const ky = Math.floor(rng.range(field.away[0], field.away[1] + 1));
+      const phase = rng.next() * Math.PI * 2;
+      const amplitude = rng.range(0.6, 1) / Math.hypot(kx, ky);
+      for (let x = 0; x < size; x++) {
+        const a = (2 * Math.PI * kx * x) / size;
+        sinX[x] = Math.sin(a);
+        cosX[x] = Math.cos(a);
+      }
+      for (let y = 0; y < size; y++) {
+        const b = (2 * Math.PI * ky * y) / size + phase;
+        const sinY = Math.sin(b);
+        const cosY = Math.cos(b);
+        for (let x = 0; x < size; x++) {
+          // The height is ½ (1 + sin)², its crests narrower than its troughs.
+          const sin = sinX[x]! * cosY + cosX[x]! * sinY;
+          const cos = cosX[x]! * cosY - sinX[x]! * sinY;
+          const slope = amplitude * (1 + sin) * cos;
+          sx[y * size + x]! += slope * kx;
+          sy[y * size + x]! += slope * ky;
+        }
+      }
+    }
+    let max = 0;
+    for (let i = 0; i < sx.length; i++) max = Math.max(max, Math.abs(sx[i]!), Math.abs(sy[i]!));
+    for (let i = 0; i < sx.length; i++) {
+      raster.data[i * 4 + 2 * k] = toByte((sx[i]! / max) * 0.5 + 0.5);
+      raster.data[i * 4 + 2 * k + 1] = toByte((sy[i]! / max) * 0.5 + 0.5);
+    }
+  });
+  return raster;
+}
+
 /** Salts of each tile's seed, so the tiles' noise is independent. */
 const TILE_SALT: Readonly<Record<MapTile, number>> = {
   grass: 301,
