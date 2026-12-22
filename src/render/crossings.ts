@@ -435,8 +435,10 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
     return {
       create: () => new SignalLayer(kit),
       // Where the frame is HDR (Medium and up) a lit lamp is brighter than the screen can show, so
-      // the bloom puts a glow round it; straight to the canvas it would only clip to a paler red.
-      update: () => void lampLight.uSunColor.value.copy(plain).multiplyScalar(surfaceEnvSpecular(look) ? CROSSING_LAMP_LIT_INTENSITY : 1),
+      // the bloom puts a glow round it. Its red alone, or the lens would clip to a pale pink.
+      update() {
+        lampLight.uSunColor.value.copy(plain).r *= surfaceEnvSpecular(look) ? CROSSING_LAMP_LIT_INTENSITY : 1;
+      },
       dispose() {
         for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
       },

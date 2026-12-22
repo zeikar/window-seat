@@ -476,12 +476,12 @@ export function canvasColor(color: number): string {
  */
 export const POLE_FITTINGS = {
   /** Galvanised steel: braces, step bolts, brackets, the cable's pipe. */
-  steel: 0x8b8c93,
+  steel: 0x94908a,
   /** White-glazed porcelain insulators and bushings. */
-  porcelain: 0xf3f0e6,
+  porcelain: 0xf4ebd6,
   /** A transformer's drum, and its lid. */
-  drum: 0xa3a9ab,
-  lid: 0x7f868b,
+  drum: 0xaaa79d,
+  lid: 0x88857f,
   /** The telephone cable's black sheath: its joint box and coil, and a transformer's leads. */
   cable: 0x2b2a34,
   /** The plate round some poles: white enamel with a blue band. */

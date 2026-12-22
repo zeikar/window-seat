@@ -1616,7 +1616,7 @@ export const CROSSING_SIGN_WIDTH = 0.2;
 export const CROSSING_SIGN_ANGLE_DEG = 35;
 /** A lamp's hood stands out this far from its housing over the lens (m). */
 export const CROSSING_HOOD_DEPTH_M = 0.2;
-/** A lit lens's brightness from Medium up, where the frame is HDR, against its colour on Low: well past the bloom's threshold. */
+/** A lit lens's red from Medium up, where the frame is HDR, against its colour on Low: well past the bloom's threshold. */
 export const CROSSING_LAMP_LIT_INTENSITY = 5;
 /** The horns on the post's top, one each way along the line: their axis's height, mouth radius and length (m). */
 export const CROSSING_HORN_HEIGHT = CROSSING_POST_HEIGHT + 0.16;
