@@ -8,24 +8,28 @@ import {
   Mesh,
   NeutralToneMapping,
   OrthographicCamera,
+  type PerspectiveCamera,
   ShaderMaterial,
   type Texture,
   type ToneMapping,
+  Vector3,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { AO_FADE_M, AO_MAX_DISTANCE_M, LENS } from '../../config';
+import { AO_FADE_M, AO_MAX_DISTANCE_M, LENS, OUTLINE_DARKEN } from '../../config';
+import { EDGES_GLSL, inkLens } from './edges';
 
 // The one final pass: the linear HDR image to the screen. On Ultra the image is read with a very
 // small chromatic aberration towards the corners (#58). Ambient occlusion next, where the preset
 // has it (#57): the image multiplied towards the palette's AO tint by the occlusion, nearer than
-// AO_MAX_DISTANCE_M only, so the sky and the far band are drawn exactly as without it. Then the
-// sun shafts and the bloom are added (#58; post/shafts.ts, post/bloom.ts), each in the linear
-// image. Then exposure and tone mapping (the renderer's `toneMappingExposure` and `toneMapping`),
-// the vignette, sRGB output, the palette's grade from its LUT (#59: post/lut.ts), the film grain
-// (#58: seeded, and moved on only by the engine's dt, so a frozen frame keeps it), and the baked
-// dither in output space, last, so neither smooth gradients nor the LUT band in 8 bits.
+// AO_MAX_DISTANCE_M only, so the sky and the far band are drawn exactly as without it. The depth
+// edges' ink lines darken that (#56, Medium and up; post/edges.ts). Then the sun shafts and the
+// bloom are added (#58; post/shafts.ts, post/bloom.ts), each in the linear image, over the lines.
+// Then exposure and tone mapping (the renderer's `toneMappingExposure` and `toneMapping`), the
+// vignette, sRGB output, the palette's grade from its LUT (#59: post/lut.ts), the film grain (#58:
+// seeded, and moved on only by the engine's dt, so a frozen frame keeps it), and the baked dither
+// in output space, last, so neither smooth gradients nor the LUT band in 8 bits.
 
 /** The vertex shader of every full-screen pass: one triangle over the whole view, its UVs 0–1. */
 export const FULL_SCREEN_VERTEX = /* glsl */ `
@@ -70,14 +74,17 @@ varying vec2 vUv;
     return v;
   }
 #endif
+#if defined(USE_AO) || defined(USE_EDGES)
+  uniform highp sampler2D tDepth;
+  uniform float cameraNear;
+  uniform float cameraFar;
+#endif
+${EDGES_GLSL}
 #ifdef USE_AO
   #include <packing>
   uniform sampler2D tAo;
-  uniform highp sampler2D tDepth;
   uniform vec3 uAoTint;
   uniform float uAoStrength;
-  uniform float cameraNear;
-  uniform float cameraFar;
 
   float viewDistanceAt(const in ivec2 texel) {
     return -perspectiveDepthToViewZ(texelFetch(tDepth, texel, 0).r, cameraNear, cameraFar);
@@ -123,7 +130,8 @@ varying vec2 vUv;
 #endif
 
 void main() {
-  vec3 color = texture2D(tDiffuse, vUv).rgb;
+  vec4 scene = texture2D(tDiffuse, vUv);
+  vec3 color = scene.rgb;
   #ifdef CHROMATIC_ABERRATION
     // Red a little outward and blue a little inward, growing with the square of the distance from
     // the centre to ABERRATION_PX at the corners; nothing at the centre.
@@ -144,6 +152,11 @@ void main() {
       // Towards the tint, not black: corners and creases take the shadows' blue-violet.
       color *= mix(vec3(1.0), uAoTint, occlusion);
     }
+  #endif
+  #ifdef USE_EDGES
+    // Ink darkens the colour it lies on, as the hulls do (surface.ts): never black. Under the shafts and
+    // the bloom, whose light lies over the lines.
+    if (scene.a < 0.999) color *= mix(vec3(1.0), INK_DARKEN * (0.5 + 0.5 * uInkShadowTint), inkLine(1.0 - scene.a));
   #endif
   #ifdef USE_SHAFTS
     if (uShaftStrength > 0.0) color += texture2D(tShafts, vUv).rgb * uShaftStrength;
@@ -214,6 +227,16 @@ export interface AoComposite {
   readonly strength: number;
 }
 
+/** What the final pass inks the depth edges from (see {@link FinalPass.setEdges}). */
+export interface EdgeComposite {
+  /** The scene target's depth, resolved. */
+  readonly depth: DepthTexture;
+  /** The scene's camera: its near and far planes and its lens. */
+  readonly camera: PerspectiveCamera;
+  /** The shadow tint that colours the ink, by reference (the look's `uShadowTint`). */
+  readonly shadowTint: Color;
+}
+
 /** What the final pass adds the sun shafts from (see {@link FinalPass.setShafts}). */
 export interface ShaftComposite {
   /** The blurred shafts. */
@@ -247,6 +270,7 @@ export class FinalPass extends Pass {
   readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private toneMapping: ToneMapping | null = null;
   private ao: AoComposite | null = null;
+  private edges: EdgeComposite | null = null;
   private shafts: ShaftComposite | null = null;
   private lensSettings: LensSettings = NO_LENS;
   /** Time (s) the grain has run, by the engine's dt only (see {@link advance}). */
@@ -271,6 +295,8 @@ export class FinalPass extends Pass {
         tDepth: { value: null },
         uAoTint: { value: new Color() },
         uAoStrength: { value: 0 },
+        uInkShadowTint: { value: new Color() },
+        uInkLens: { value: new Vector3() },
         cameraNear: { value: 0.1 },
         cameraFar: { value: 1 },
         // Bloom, with USE_BLOOM (setBloom); the shafts, with USE_SHAFTS (setShafts).
@@ -287,6 +313,7 @@ export class FinalPass extends Pass {
         DITHER_SIZE: size.toFixed(1),
         AO_MAX_DISTANCE: AO_MAX_DISTANCE_M.toFixed(1),
         AO_FADE: AO_FADE_M.toFixed(1),
+        INK_DARKEN: OUTLINE_DARKEN.toFixed(4),
         VIGNETTE_STRENGTH: LENS.vignette.strength.toFixed(4),
         VIGNETTE_START: LENS.vignette.start.toFixed(4),
         GRAIN_AMOUNT: LENS.grain.amount.toFixed(4),
@@ -335,6 +362,24 @@ export class FinalPass extends Pass {
     if (ao) this.material.defines.USE_AO = '';
     else delete this.material.defines.USE_AO;
     this.material.needsUpdate = true;
+  }
+
+  /**
+   * Ink the depth edges found in `edges.depth` (render/post/edges.ts), or none with null (which
+   * compiles the edge code out). A no-op for the edges already set.
+   */
+  setEdges(edges: EdgeComposite | null): void {
+    if (edges === null && this.edges === null) return;
+    this.edges = edges;
+    this.material.uniforms.uInkShadowTint!.value = edges?.shadowTint ?? new Color();
+    // The depth is the chain's: let go of it, unless the AO reads it too.
+    if (!edges && !this.ao) this.material.uniforms.tDepth!.value = null;
+    this.toggle('USE_EDGES', edges !== null);
+  }
+
+  /** Whether the pass inks the depth edges. */
+  get edgesOn(): boolean {
+    return this.edges !== null;
   }
 
   /** Whether the pass composites AO. */
@@ -433,6 +478,12 @@ export class FinalPass extends Pass {
     if (this.ao) {
       if (uniforms.cameraNear) uniforms.cameraNear.value = this.ao.camera.near;
       if (uniforms.cameraFar) uniforms.cameraFar.value = this.ao.camera.far;
+    }
+    if (this.edges) {
+      uniforms.tDepth!.value = this.edges.depth;
+      uniforms.cameraNear!.value = this.edges.camera.near;
+      uniforms.cameraFar!.value = this.edges.camera.far;
+      (uniforms.uInkLens!.value as Vector3).set(...inkLens(this.edges.camera, readBuffer.width, readBuffer.height));
     }
     if (this.shafts) uniforms.uShaftStrength!.value = this.shafts.weight * this.shafts.strength;
     if (this.lensSettings.grain) uniforms.uGrainFrame!.value = this.grainFrame;

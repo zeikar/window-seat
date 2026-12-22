@@ -10,6 +10,7 @@ import { loadStationFont } from './render/fonts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
+import { edgesParam } from './render/post/edges';
 import { gradeParam } from './render/post/grade';
 import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
@@ -18,7 +19,7 @@ import { toneMappingParam } from './render/post/toneMapping';
 import { defaultQuality, pageStorage, PRESETS, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { createLook, setSurfaceQuality, surfaceMapTextures } from './render/surface';
+import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceMapTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { createWorld } from './render/World';
@@ -112,6 +113,12 @@ const engine = new Engine({
   // builds) turn either off, to compare and measure.
   bloom: (testable ? bloomParam(window.location.search) : null) ?? undefined,
   sunDirection: testable && shaftsParam(window.location.search) === false ? undefined : look.uniforms.uSunDir.value,
+  // The depth-edge lines on Medium and up (#56), inked in the look's shadow tint; `?edges=0` (e2e and
+  // dev builds) turns them off, to compare and measure. Where they draw, the large objects drop
+  // their hulls. The hulls' width is in the viewport's pixels.
+  edgeShadowTint: testable && edgesParam(window.location.search) === false ? undefined : look.uniforms.uShadowTint.value,
+  onDepthEdgesChange: (on) => setDepthEdges(look, on),
+  onResize: (width, height) => setOutlineViewport(look, width, height),
   exposure: ACTIVE_PALETTE.exposure,
   // The palette's grade (#59); `?grade=0` (e2e and dev builds) turns it off, to compare and measure.
   grade: (testable ? gradeParam(window.location.search) : null) ?? undefined,

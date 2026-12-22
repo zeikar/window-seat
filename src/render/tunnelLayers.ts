@@ -252,8 +252,8 @@ function nearKit(context: LayerContext): NearKit {
       // this too would add the grade's lift where there is no light.
       toneMapped: false,
     }),
-    portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal }),
-    portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal),
+    portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal, ink: 'solid' }),
+    portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal, { large: true }),
   };
 }
 

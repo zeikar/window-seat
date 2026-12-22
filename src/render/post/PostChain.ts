@@ -2,6 +2,7 @@ import {
   DepthTexture,
   HalfFloatType,
   type Camera,
+  type Color,
   type PerspectiveCamera,
   type Scene,
   type Texture,
@@ -22,7 +23,10 @@ import { hasShafts, type ShaftSettings, ShaftsPass } from './shafts';
 // GTAO (#57, post/gtao.ts) reads that depth into its own two targets, and the final pass
 // composites it. The sun shafts (#58, post/shafts.ts) read the depth and the scene into their
 // two, and bloom (#58, post/bloom.ts) the scene into its chain of levels; the final pass adds
-// both, and applies the grade's LUT (#59, post/lut.ts) and the lens (vignette, grain, chromatic aberration). Targets are made here (or
+// both, and applies the grade's LUT (#59, post/lut.ts) and the lens (vignette, grain, chromatic
+// aberration). The depth edges (#56,
+// post/edges.ts) are the final pass's too: they read the scene's depth, and what to ink from its
+// alpha. Targets are made here (or
 // at a preset change: setAo, setShafts, setBloom) and resized in place by setSize: never per
 // frame.
 
@@ -82,6 +86,10 @@ export interface PostChainOptions {
    * `uSunDir`, read every frame); both required for shafts to draw.
    */
   readonly shaftLook?: ShaftLook;
+  /** Whether the depth edges are inked (render/post/edges.ts), if a tint is given; default false. */
+  readonly edges?: boolean;
+  /** The shadow tint that colours their ink, by reference (the look's `uShadowTint`). */
+  readonly edgeShadowTint?: Color;
   /** The lens effects in force; none by default. */
   readonly lens?: LensSettings;
   /** The grade's LUT (post/lut.ts), which the engine bakes and keeps; none by default. */
@@ -116,6 +124,7 @@ export class PostChain {
   /** The shafts pass, while the preset has shafts; null otherwise. */
   private shaftsPass: ShaftsPass | null = null;
   private readonly shaftLook: ShaftLook | null;
+  private readonly edgeShadowTint: Color | null;
   /** The full-screen triangle the AO pass compiles its programs on (never drawn, never uploaded). */
   private readonly compileGeometry = fullScreenTriangle();
 
@@ -148,10 +157,12 @@ export class PostChain {
     this.aoLook = options.aoLook ?? null;
     this.bloomStrength = options.bloomStrength ?? null;
     this.shaftLook = options.shaftLook ?? null;
+    this.edgeShadowTint = options.edgeShadowTint ?? null;
     this.setSize(width, height, pixelRatio);
     this.setAo(options.ao ?? null);
     this.setShafts(options.shafts ?? null);
     this.setBloom(options.bloom ?? null);
+    this.setEdges(options.edges ?? false);
     this.setLens(options.lens ?? NO_LENS);
     this.setGrade(options.grade ?? null);
   }
@@ -192,6 +203,15 @@ export class PostChain {
       tint: this.aoLook.tint,
       strength: this.aoLook.strength,
     });
+  }
+
+  /**
+   * Ink the depth edges in the final pass, or not. They read the scene target's own depth, so
+   * nothing is made or freed; the variant compiles at the next frame.
+   */
+  setEdges(on: boolean): void {
+    const depth = this.sceneTarget.depthTexture;
+    this.finalPass.setEdges(on && this.edgeShadowTint && depth ? { depth, camera: this.camera, shadowTint: this.edgeShadowTint } : null);
   }
 
   /** The bloom pass, while the preset has bloom; null otherwise. */

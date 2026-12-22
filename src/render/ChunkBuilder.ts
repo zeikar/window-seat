@@ -361,6 +361,7 @@ export class NearSlot {
     this.poles = new InstancedMesh(kit.poleGeometry, kit.poleMaterial, MAX_POLES);
     this.poles.name = 'poles';
     this.poleOutlines = createOutline(this.poles, kit.poleOutlineMaterial) as InstancedMesh;
+    this.poleOutlines.name = 'pole-outlines';
     this.posts = new InstancedMesh(kit.postGeometry, kit.woodMaterial, MAX_FENCE_POSTS);
     this.posts.name = 'fence-posts';
     this.postOutlines = createOutline(this.posts, kit.woodOutlineMaterial) as InstancedMesh;

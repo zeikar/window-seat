@@ -1,5 +1,4 @@
 import {
-  AdditiveBlending,
   Color,
   LinearFilter,
   Mesh,
@@ -20,6 +19,7 @@ import {
 import { GLASS_REFLECTION_MAX_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
+import { REFLECTION_BLENDING } from './post/edges';
 
 /*
  * The carriage glass in a tunnel: as the view outside darkens (world/tunnel.ts,
@@ -178,7 +178,7 @@ export class GlassReflection {
       fragmentShader: FRAGMENT,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      ...REFLECTION_BLENDING,
       // Added light: graded, it would add the grade's lift too (post/grade.ts).
       toneMapped: false,
     });

@@ -11,7 +11,6 @@ import {
 } from 'three';
 import {
   FIELD_TILE_M,
-  HOUSE_OUTLINE_WIDTH_M,
   HOUSE_SHAPES,
   TRAVEL_SCREEN_X,
   VILLAGE_VENDING_DEPTH_M,
@@ -47,7 +46,8 @@ import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './s
  * the kawara atlas (render/bake.ts): roof slopes onto the tile courses, walls onto the plaster
  * storeys with their windows, ridges and eaves onto flat swatches. So every mesh of the layer
  * shares one toon material and one texture. Each slot holds one InstancedMesh per house type
- * (with an inverted-hull outline sharing its instances) and per vending scheme, sized for the
+ * (with an inverted-hull outline sharing its instances, drawn on Low: from Medium up the depth
+ * edges ink the houses, post/edges.ts) and per vending scheme, sized for the
  * most a chunk can hold, and a ground mesh of fixed size, all refilled in place per chunk.
  */
 
@@ -507,8 +507,8 @@ export const villageLayer: LayerKind<ChunkDescription> = {
   setup({ look, textures }) {
     const houseGeometries = HOUSE_TYPES.map(houseGeometry);
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
-    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
-    const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { width: HOUSE_OUTLINE_WIDTH_M });
+    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid' });
+    const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { large: true });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();

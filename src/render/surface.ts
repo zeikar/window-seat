@@ -1,11 +1,11 @@
-import { BackSide, Color, InstancedMesh, Mesh, ShaderMaterial, Vector3, type BufferGeometry, type Texture } from 'three';
+import { BackSide, Color, InstancedMesh, Mesh, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type PerspectiveCamera, type Texture } from 'three';
 import {
   NORMAL_MAP_FADE_FAR_M,
   NORMAL_MAP_FADE_NEAR_M,
   OUTLINE_DARKEN,
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
-  OUTLINE_WIDTH_M,
+  OUTLINE_WIDTH_PX,
 } from '../config';
 import {
   ATLAS_MAP_TILES,
@@ -24,6 +24,7 @@ import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
+import { INK_LEVELS, type Ink } from './post/edges';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
@@ -83,6 +84,11 @@ export interface SurfaceOptions {
    * metalness, as the CPU mirror shades a point (the probe's patches).
    */
   readonly flat?: boolean;
+  /**
+   * Drawn in ink by the depth edges, where the preset has them (render/post/edges.ts): written
+   * into the target's alpha. Only for a surface that carries no hull there; none by default.
+   */
+  readonly ink?: Ink;
 }
 
 /**
@@ -97,6 +103,12 @@ interface SurfaceRegistry {
   env: SurfaceEnv;
   normalMaps: boolean;
   readonly materials: Set<ShaderMaterial>;
+  /** Whether the depth edges ink the large objects, in place of their hulls ({@link setDepthEdges}). */
+  depthEdges: boolean;
+  /** The large objects' outline materials, drawn only without the depth edges. */
+  readonly largeOutlines: Set<ShaderMaterial>;
+  /** The viewport (CSS px) every outline's width is measured in ({@link setOutlineViewport}). */
+  readonly viewport: IUniform<Vector2>;
 }
 
 const registries = new WeakMap<Look, SurfaceRegistry>();
@@ -106,7 +118,14 @@ const mapDefines = new WeakMap<ShaderMaterial, Readonly<Record<string, string>>>
 function registryOf(look: Look): SurfaceRegistry {
   let registry = registries.get(look);
   if (!registry) {
-    registry = { env: 'flat', normalMaps: false, materials: new Set() };
+    registry = {
+      env: 'flat',
+      normalMaps: false,
+      materials: new Set(),
+      depthEdges: false,
+      largeOutlines: new Set(),
+      viewport: { value: new Vector2(1280, 720) },
+    };
     registries.set(look, registry);
   }
   return registry;
@@ -199,6 +218,22 @@ export function surfaceEnv(look: Look): SurfaceEnv {
 /** Whether the look's surfaces draw their baked normal and ORM maps (see {@link setSurfaceQuality}). */
 export function surfaceNormalMaps(look: Look): boolean {
   return registryOf(look).normalMaps;
+}
+
+/**
+ * Whether the depth edges draw (render/post/edges.ts): the large objects' hulls give way to them,
+ * so no line is drawn twice, and come back without them. Only a flag on their materials: three
+ * leaves an invisible material's meshes out of the frame, and nothing is built or freed.
+ */
+export function setDepthEdges(look: Look, on: boolean): void {
+  const registry = registryOf(look);
+  registry.depthEdges = on;
+  for (const material of registry.largeOutlines) material.visible = !on;
+}
+
+/** Tell the look's outlines the viewport's size (CSS px), which their width is measured in. */
+export function setOutlineViewport(look: Look, width: number, height: number): void {
+  registryOf(look).viewport.value.set(width, height);
 }
 
 const SURFACE_VERTEX = /* glsl */ `
@@ -424,6 +459,8 @@ uniform float uRim;
 uniform float uRampSoftness;
 uniform float uNormalStrength;
 uniform float uEnvSky;
+// Its ink level, 0 for none.
+uniform float uInk;
 #ifdef USE_SURFACE_MAP
   uniform sampler2D uMap;
 #endif
@@ -508,7 +545,8 @@ void main() {
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
-  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0);
+  // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -555,6 +593,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uRampSoftness: { value: row.rampSoftness },
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
+      uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
       ...(options.map ? { uMap: { value: options.map } } : {}),
       ...(maps
         ? {
@@ -817,6 +856,7 @@ export function outlineColor(look: Look, base: Color, target: Color): Color {
 
 const OUTLINE_VERTEX = /* glsl */ `
 uniform float uOutlineWidth;
+uniform vec2 uOutlineViewport;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
 varying vec3 vWorld;
@@ -834,10 +874,18 @@ void main() {
   float dist = length((viewMatrix * world).xyz);
   // Thins with distance and is gone by the far fade distance.
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
-  world.xyz += worldNormal * width;
-  vec4 mv = viewMatrix * world;
+  vec4 clip = projectionMatrix * viewMatrix * world;
+  // How the normal's direction moves the vertex on screen (px): the derivative of its projection.
+  vec4 along = projectionMatrix * viewMatrix * vec4(worldNormal, 0.0);
+  vec2 towards = (along.xy * clip.w - clip.xy * along.w) * uOutlineViewport;
+  float len = length(towards);
+  if (len > 0.0) clip.xy += towards / len * width * 2.0 / uOutlineViewport * clip.w;
+  // Its depth goes along the normal by the same width in the world, so a face at the back stays
+  // behind what it touches.
+  vec4 moved = clip + along * (width * 2.0 * clip.w / (uOutlineViewport.y * projectionMatrix[1][1]));
+  clip.z = moved.z / moved.w * clip.w;
   vWorld = world.xyz;
-  gl_Position = projectionMatrix * mv;
+  gl_Position = clip;
 }
 `;
 
@@ -857,9 +905,41 @@ void main() {
 }
 `;
 
+/** The outline's width on screen (CSS px) at `distance` m from the eye, as the hull's vertex shader fades it. */
+export function outlineWidthAt(distance: number, width = OUTLINE_WIDTH_PX): number {
+  const t = Math.min(Math.max((distance - OUTLINE_FADE_NEAR_M) / (OUTLINE_FADE_FAR_M - OUTLINE_FADE_NEAR_M), 0), 1);
+  return width * (1 - t * t * (3 - 2 * t));
+}
+
+/**
+ * CPU mirror of the hull's vertex shader ({@link OUTLINE_VERTEX}): the clip-space position of
+ * a hull vertex, for a world position and unit normal seen by `camera` (its matrices up to
+ * date) in a `viewport` in CSS px.
+ */
+export function outlineClip(position: Vector3, normal: Vector3, camera: PerspectiveCamera, viewport: Vector2, width = OUTLINE_WIDTH_PX): Vector4 {
+  const px = outlineWidthAt(position.distanceTo(new Vector3().setFromMatrixPosition(camera.matrixWorld)), width);
+  const project = (v: Vector4): Vector4 => v.applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+  const clip = project(new Vector4(position.x, position.y, position.z, 1));
+  const along = project(new Vector4(normal.x, normal.y, normal.z, 0));
+  const towards = new Vector2(along.x * clip.w - clip.x * along.w, along.y * clip.w - clip.y * along.w).multiply(viewport);
+  const len = towards.length();
+  if (len > 0) {
+    clip.x += (((towards.x / len) * px * 2) / viewport.x) * clip.w;
+    clip.y += (((towards.y / len) * px * 2) / viewport.y) * clip.w;
+  }
+  const step = (px * 2 * clip.w) / (viewport.y * camera.projectionMatrix.elements[5]!);
+  clip.z = ((clip.z + along.z * step) / (clip.w + along.w * step)) * clip.w;
+  return clip;
+}
+
 export interface OutlineOptions {
-  /** Width (m) up close; default OUTLINE_WIDTH_M. */
+  /** Width on screen (CSS px); default OUTLINE_WIDTH_PX. */
   readonly width?: number;
+  /**
+   * The outline of a large object (a house, a station, a portal, the sea wall), which the depth
+   * edges ink where they draw: not drawn there ({@link setDepthEdges}).
+   */
+  readonly large?: boolean;
   /** A light of its own whose shadow tint colours the outline, as in {@link SurfaceOptions}. */
   readonly lightColors?: LightColorUniforms;
 }
@@ -869,14 +949,16 @@ export interface OutlineOptions {
  * is sRGB `0xRRGGBB`; the shader darkens it (see {@link outlineColor}).
  */
 export function createOutlineMaterial(look: Look, baseColor: number, options: OutlineOptions = {}): ShaderMaterial {
-  return new ShaderMaterial({
+  const registry = registryOf(look);
+  const material = new ShaderMaterial({
     name: 'surface-outline',
     uniforms: {
       ...skyColorUniforms(look),
       ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },
-      uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_M },
+      uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_PX },
+      uOutlineViewport: registry.viewport,
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
     },
@@ -884,6 +966,12 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
     fragmentShader: OUTLINE_FRAGMENT,
     side: BackSide,
   });
+  if (options.large) {
+    registry.largeOutlines.add(material);
+    material.visible = !registry.depthEdges;
+    material.addEventListener('dispose', () => registry.largeOutlines.delete(material));
+  }
+  return material;
 }
 
 /**

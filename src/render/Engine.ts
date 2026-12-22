@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, WebGLRenderer, type Texture, type Vector3 } from 'three';
+import { PerspectiveCamera, Scene, WebGLRenderer, type Color, type Texture, type Vector3 } from 'three';
 import {
   AUTO_QUALITY_GPU_STARVED_FRAMES,
   CAMERA_FAR_M,
@@ -93,6 +93,20 @@ export interface EngineOptions {
    */
   readonly bloom?: { readonly strength: number } | false;
   /**
+   * The depth-edge lines on the presets that have them (#56): the shadow tint that colours the
+   * ink (the look's `uShadowTint` by reference, so a palette change reaches it). Without it,
+   * none (`?edges=0`, to compare and measure).
+   */
+  readonly edgeShadowTint?: Color;
+  /**
+   * Called when a preset change turns the depth-edge lines on or off (and at construction where
+   * the first preset has them), before anything is drawn: the large objects' hulls give way to
+   * them (render/surface.ts, setDepthEdges).
+   */
+  readonly onDepthEdgesChange?: (on: boolean) => void;
+  /** Called with the viewport's size (CSS px) at construction and at every resize. */
+  readonly onResize?: (width: number, height: number) => void;
+  /**
    * The direction towards the sun in the world (the look's `uSunDir`, which the physical sky owns
    * and moves; read every frame): the sun shafts (#58) march towards its place on screen, on the
    * presets that have them. Without it, no shafts.
@@ -160,6 +174,10 @@ export class Engine {
   /** The grade's LUT, baked when a preset first draws through the final pass (Low never does). */
   private lut: GradeLut | null = null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
+  private readonly edgeShadowTint: Color | undefined;
+  private readonly onDepthEdgesChange: ((on: boolean) => void) | undefined;
+  private readonly onViewport: ((width: number, height: number) => void) | undefined;
+  private depthEdgesOn = false;
   private readonly uploads: (() => readonly Texture[]) | undefined;
   /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
   private gpuTimer: GpuTimer | null = null;
@@ -193,6 +211,9 @@ export class Engine {
     installDirectGrade();
     this.gradeUniforms = createGradeUniforms(options.grade === false ? IDENTITY_GRADE : (options.grade ?? ACTIVE_PALETTE));
     this.onRenderPathChange = options.onRenderPathChange;
+    this.edgeShadowTint = options.edgeShadowTint;
+    this.onDepthEdgesChange = options.onDepthEdgesChange;
+    this.onViewport = options.onResize;
     this.uploads = options.uploads;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
@@ -468,6 +489,7 @@ export class Engine {
         aoLook: this.aoLook ?? undefined,
         bloomStrength: this.bloomStrength ?? undefined,
         shaftLook: this.shaftLook ?? undefined,
+        edgeShadowTint: this.edgeShadowTint,
       });
     }
     this.chain?.setAo(this.aoLook ? settings.gtao : null);
@@ -477,6 +499,12 @@ export class Engine {
     // Low's own path grades in its materials; forced onto this one (`?pipeline=hdr`), it is graded too.
     if (this.chain && (settings.grade.lut || settings.renderPath === 'direct')) this.lut ??= new GradeLut(this.gradeUniforms);
     this.chain?.setGrade(this.lut?.texture ?? null);
+    this.chain?.setEdges(settings.depthEdges);
+    const edges = this.chain?.finalPass.edgesOn ?? false;
+    if (edges !== this.depthEdgesOn) {
+      this.depthEdgesOn = edges;
+      this.onDepthEdgesChange?.(edges);
+    }
   }
 
   /**
@@ -491,6 +519,7 @@ export class Engine {
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
     this.chain?.setSize(width, height, pixelRatio);
+    this.onViewport?.(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.sun?.fit(this.camera);

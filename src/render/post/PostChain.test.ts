@@ -1,5 +1,6 @@
 import {
   AgXToneMapping,
+  Color,
   DataTexture,
   DepthTexture,
   HalfFloatType,
@@ -18,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { QUALITY_PRESETS } from '../../config';
 import type { AoSettings } from './gtao';
 import { NO_LENS } from './FinalPass';
+import { inkLens } from './edges';
 import { PostChain, RENDER_PATHS, renderPathParam } from './PostChain';
 
 /** A renderer stand-in that records what each draw renders into. */
@@ -302,6 +304,83 @@ function presetChain(preset: 'medium' | 'high' | 'ultra', sun = new Vector3(0.85
   });
   return { ...stub, scene, camera, chain, sun };
 }
+
+describe('PostChain depth edges (#56)', () => {
+  const tint = new Color(0x8080c0);
+  const edged = (options: { ao?: AoSettings | null; edgeShadowTint?: Color } = {}) => {
+    const stub = stubRenderer();
+    const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 8000);
+    const chain = new PostChain(stub.asRenderer, new Scene(), camera, 640, 360, 1.5, {
+      samples: 4,
+      dither: dither(),
+      ao: options.ao ?? null,
+      aoLook: AO_LOOK,
+      edges: true,
+      edgeShadowTint: 'edgeShadowTint' in options ? options.edgeShadowTint : tint,
+    });
+    return { ...stub, camera, chain };
+  };
+
+  it('inks them in the final pass, from the scene’s own depth and alpha: no pass, draw or target more', () => {
+    const { chain, draws, camera } = edged();
+    chain.render();
+    expect(draws.map((d) => d.target)).toEqual([chain.sceneTarget, null]);
+    expect(chain.composer.passes).toHaveLength(2);
+    const final = chain.finalPass.material;
+    expect(chain.finalPass.edgesOn).toBe(true);
+    expect(final.defines).toHaveProperty('USE_EDGES');
+    expect(final.uniforms.tDepth?.value).toBe(chain.sceneTarget.depthTexture);
+    expect([final.uniforms.cameraNear?.value, final.uniforms.cameraFar?.value]).toEqual([0.1, 8000]);
+    // By reference, so a palette change reaches the ink.
+    expect(final.uniforms.uInkShadowTint?.value).toBe(tint);
+    expect((final.uniforms.uInkLens?.value as Vector3).toArray()).toEqual(inkLens(camera, 960, 540));
+  });
+
+  it('goes under the shafts and the bloom, and over the AO', () => {
+    const { fragmentShader } = edged().chain.finalPass.material;
+    const main = fragmentShader.slice(fragmentShader.lastIndexOf('void main()'));
+    const order = ['#ifdef USE_AO', '#ifdef USE_EDGES', '#ifdef USE_SHAFTS', '#ifdef USE_BLOOM'].map((s) => main.indexOf(s));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('turns on and off and back outside the frame, rebuilding the shader only on a change, and nothing per frame', () => {
+    const { chain } = edged({ ao: QUALITY_PRESETS.medium.gtao });
+    const material = chain.finalPass.material;
+    chain.render();
+    const version = material.version;
+    const lens = material.uniforms.uInkLens?.value;
+    chain.setEdges(true);
+    for (let i = 0; i < 20; i++) chain.render();
+    expect(material.version).toBe(version);
+    expect(material.uniforms.uInkLens?.value).toBe(lens);
+
+    chain.setEdges(false);
+    expect(chain.finalPass.edgesOn).toBe(false);
+    expect(material.defines).not.toHaveProperty('USE_EDGES');
+    expect(material.version).toBe(version + 1);
+    chain.setEdges(false);
+    expect(material.version).toBe(version + 1);
+    // The AO still reads the depth; without either, the pass lets go of it.
+    chain.render();
+    expect(material.uniforms.tDepth?.value).toBe(chain.sceneTarget.depthTexture);
+    chain.setAo(null);
+    chain.render();
+    expect(material.uniforms.tDepth?.value).toBeNull();
+    // Edges without AO read it again.
+    chain.setEdges(true);
+    chain.render();
+    expect(material.uniforms.tDepth?.value).toBe(chain.sceneTarget.depthTexture);
+    chain.setEdges(false);
+    expect(material.uniforms.tDepth?.value).toBeNull();
+  });
+
+  it('has none without the look’s shadow tint (`?edges=0`)', () => {
+    const { chain } = edged({ edgeShadowTint: undefined });
+    expect(chain.finalPass.edgesOn).toBe(false);
+    expect(chain.finalPass.material.defines).not.toHaveProperty('USE_EDGES');
+  });
+});
 
 describe('PostChain bloom, sun shafts and lens (#58)', () => {
   it('draws the scene, the AO, the shafts and the bloom, then the final pass, which adds them', () => {
