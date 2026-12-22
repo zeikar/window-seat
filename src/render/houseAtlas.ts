@@ -2,6 +2,7 @@ import { VILLAGE } from '../palette';
 import { createRandom, hash, type Random } from '../sim/random';
 import { bytesOf, KAWARA_ATLAS_HEIGHT, KAWARA_ATLAS_WIDTH, KAWARA_BANDS, kawaraBandV, type KawaraBand, type Raster, type Rgb } from './bake';
 import { fbm } from './noise';
+import { texelOf, texelsOf } from './raster';
 import { weather, type WearAmounts } from './wear';
 
 /*
@@ -143,27 +144,33 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] 
 
 /** Paints into one rectangle of the atlas, clipped to it. */
 class CellRect {
+  private readonly texels: Uint32Array;
+
   constructor(
     private readonly r: Raster,
     private readonly x0: number,
     private readonly y0: number,
     readonly w: number,
     readonly h: number,
-  ) {}
+  ) {
+    this.texels = texelsOf(r.data);
+  }
 
   /** Fill (x, y, w, h) with a colour, giving off `glow` (0–1) of it as light. */
   rect(x: number, y: number, w: number, h: number, c: Rgb, glow = 0): void {
-    const d = this.r.data;
+    const texel = texelOf(c, 255 * (1 - glow));
     const xa = Math.max(Math.round(x), 0);
     const xb = Math.min(Math.round(x + w), this.w);
+    if (xa >= xb) return;
     for (let j = Math.max(Math.round(y), 0), end = Math.min(Math.round(y + h), this.h); j < end; j++) {
-      for (let i = ((this.y0 + j) * this.r.width + this.x0 + xa) * 4, k = xa; k < xb; k++, i += 4) {
-        d[i] = c[0];
-        d[i + 1] = c[1];
-        d[i + 2] = c[2];
-        d[i + 3] = 255 * (1 - glow);
-      }
+      const o = (this.y0 + j) * this.r.width + this.x0;
+      this.texels.fill(texel, o + xa, o + xb);
     }
+  }
+
+  /** Set one texel inside it to a colour, giving off `glow` of it. */
+  set(x: number, y: number, c: Rgb, glow = 0): void {
+    this.texels[(this.y0 + y) * this.r.width + this.x0 + x] = texelOf(c, 255 * (1 - glow));
   }
 
   /** Blend one texel towards a colour. */
@@ -209,7 +216,8 @@ function paintKawaraBand(atlas: Raster, band: KawaraBand, tones: readonly number
       tile[y * column + x] = level;
     }
   }
-  const d = atlas.data;
+  const texels = texelsOf(atlas.data);
+  const palette = Uint32Array.from(colors, (color) => texelOf(color));
   for (let c = 0; c < KAWARA_COURSES; c++) {
     for (let k = 0; k < KAWARA_COLUMNS; k++) {
       const p = rng.next();
@@ -218,11 +226,7 @@ function paintKawaraBand(atlas: Raster, band: KawaraBand, tones: readonly number
         for (let x = 0; x < column; x++) {
           let level = tile[y * column + x]!;
           if (level > 0 && level < 3) level += shift;
-          const color = colors[level]!;
-          const i = ((r0 + c * course + y) * width + k * column + x) * 4;
-          d[i] = color[0];
-          d[i + 1] = color[1];
-          d[i + 2] = color[2];
+          texels[(r0 + c * course + y) * width + k * column + x] = palette[level]!;
         }
       }
     }
@@ -234,20 +238,16 @@ function paintSheetBand(atlas: Raster, band: KawaraBand, tones: readonly number[
   const [r0, r1] = KAWARA_BANDS[band];
   const [low, high, pale] = tones.map(bytesOf) as [Rgb, Rgb, Rgb];
   const sheet = 32;
-  const d = atlas.data;
+  const { width } = atlas;
+  const texels = texelsOf(atlas.data);
   for (let s = 0; s < atlas.width / sheet; s++) {
     const tone = mix(high, pale, rng.next() < 0.3 ? rng.range(0.5, 1) : rng.range(0, 0.25));
     for (let x = 0; x < sheet; x++) {
       const wave = 0.5 - 0.5 * Math.cos((2 * Math.PI * (x + 0.5)) / 4);
-      const c = mix(low, tone, x === 0 ? 0.1 : 0.35 + 0.65 * wave);
-      for (let y = r0; y < r1; y++) {
-        const i = (y * atlas.width + s * sheet + x) * 4;
-        d[i] = c[0];
-        d[i + 1] = c[1];
-        d[i + 2] = c[2];
-      }
+      texels[r0 * width + s * sheet + x] = texelOf(mix(low, tone, x === 0 ? 0.1 : 0.35 + 0.65 * wave));
     }
   }
+  for (let y = r0 + 1; y < r1; y++) texels.copyWithin(y * width, r0 * width, (r0 + 1) * width);
 }
 
 /** Upright boards, each its own shade between `tones`, a gap between them; `battens` nailed over every fifth gap. */
@@ -303,7 +303,7 @@ function peel(atlas: Raster, band: KawaraBand, count: number, rng: Random): void
     for (let y = Math.floor(cy - ry * 1.4); y < cy + ry * 1.4; y++) {
       for (let x = Math.floor(cx - rx * 1.4); x < cx + rx * 1.4; x++) {
         const n = noise[(((y % 32) + 32) % 32) * 64 + (x & 63)]! - 0.5;
-        const t = Math.hypot((x - cx) / rx, (y - cy) / ry) + n * 1.6;
+        const t = Math.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2) + n * 1.6;
         if (t < 1) p.blend(x, y, t > 0.86 ? edge : clay, 0.75);
       }
     }
@@ -339,7 +339,7 @@ function paintPanes(p: CellRect, x: number, y: number, w: number, h: number, pan
       if (curtain && (across < 0.24 || across > 0.8) && f > 0.05) c = mix(c, curtain, i % 4 === 0 ? 0.4 : 0.62);
       const slant = across + f * 0.35;
       if ((slant > 0.42 && slant < 0.6) || (slant > 0.66 && slant < 0.71)) c = mix(c, bright, 0.45);
-      p.rect(i, j, 1, 1, c);
+      p.set(i, j, c);
     }
   }
   for (let k = 1; k < panes; k++) p.rect(x0 + ((x1 - x0) * k) / panes - 1, y0, 2, y1 - y0, frame);
@@ -360,10 +360,10 @@ function paintLit(p: CellRect, x: number, y: number, w: number, h: number, panes
     for (let i = x0; i < x1; i++) {
       const u = (i - x0) / (x1 - x0) - at;
       const v = (j - y0) / (y1 - y0) - 0.35;
-      const near = Math.max(1 - Math.hypot(u * 1.3, v * 1.1), 0);
+      const near = Math.max(1 - Math.sqrt(u * 1.3 * (u * 1.3) + v * 1.1 * (v * 1.1)), 0);
       const k = Math.floor(((i - x0) % pane) + 0.5);
       const lattice = screen && (k === Math.round(pane / 3) || k === Math.round((2 * pane) / 3) || (j - y0) % 9 === 8);
-      p.rect(i, j, 1, 1, lattice ? mix(bar, lamp, 0.25) : mix(edge, lamp, near), (lattice ? 0.35 : 0.55 + 0.45 * near));
+      p.set(i, j, lattice ? mix(bar, lamp, 0.25) : mix(edge, lamp, near), (lattice ? 0.35 : 0.55 + 0.45 * near));
     }
   }
   for (let k = 1; k < panes; k++) p.rect(x0 + pane * k - 1, y0, 2, y1 - y0, frame);

@@ -9,6 +9,7 @@ import {
 } from 'three';
 import { createRandom } from '../sim/random';
 import type { Raster } from './bake';
+import { texelOf, texelsOf } from './raster';
 
 // The clouds' lighting maps (#60), baked once at startup with the cloud shapes (bake.ts paints
 // the cumulus; the altocumulus and cirrus are painted here). From each shape's density (its 0.5
@@ -33,18 +34,19 @@ export const CIRRUS_SHAPE_HEIGHT = 64;
 const FAR = 1e20;
 
 /**
- * The squared distance transform of one line (Felzenszwalb and Huttenlocher 2012): `f` holds 0
- * where the outside is and FAR elsewhere, read and written `stride` apart from `offset`.
+ * The squared distance transform (Felzenszwalb and Huttenlocher 2012) of a run of a line, the
+ * texels `from` to `to` from `offset`: `f` holds the squared distance across the lines, 0 where the
+ * outside is.
  */
-function distanceLine(f: Float32Array, offset: number, stride: number, n: number, scratch: DistanceScratch): void {
-  const { line, v, z, out } = scratch;
-  for (let q = 0; q < n; q++) line[q] = f[offset + q * stride]!;
+function distanceRun(f: Float32Array, offset: number, from: number, to: number, scratch: DistanceScratch): void {
+  const { line, v, z } = scratch;
+  for (let q = from; q <= to; q++) line[q] = f[offset + q]!;
   // The lower envelope of the parabolas rooted at each texel: v their roots, z their bounds.
   let k = 0;
-  v[0] = 0;
+  v[0] = from;
   z[0] = -Infinity;
   z[1] = Infinity;
-  for (let q = 1; q < n; q++) {
+  for (let q = from + 1; q <= to; q++) {
     const fq = line[q]! + q * q;
     let p = v[k]!;
     let s = (fq - (line[p]! + p * p)) / (2 * (q - p));
@@ -59,19 +61,75 @@ function distanceLine(f: Float32Array, offset: number, stride: number, n: number
     z[k + 1] = Infinity;
   }
   k = 0;
-  for (let q = 0; q < n; q++) {
+  for (let q = from; q <= to; q++) {
     while (z[k + 1]! < q) k++;
     const p = v[k]!;
-    out[q] = (q - p) * (q - p) + line[p]!;
+    f[offset + q] = (q - p) * (q - p) + line[p]!;
   }
-  for (let q = 0; q < n; q++) f[offset + q * stride] = out[q]!;
+}
+
+/** Each run inside the outline of a line of `n` texels from `offset`, with the outside texel at either end: nothing past those is nearer. */
+function distanceLine(f: Float32Array, offset: number, n: number, scratch: DistanceScratch): void {
+  for (let q = 0; q < n; q++) {
+    if (f[offset + q] === 0) continue;
+    const from = Math.max(q - 1, 0);
+    while (q < n && f[offset + q] !== 0) q++;
+    distanceRun(f, offset, from, Math.min(q, n - 1), scratch);
+  }
+}
+
+/** A row's distances to the outside along its columns, one on from the row's before it (`by` texels away), or nearer. */
+function distanceDown(f: Float32Array, o: number, w: number, by: number): void {
+  for (let i = o; i < o + w; i++) if (f[i]! > f[i + by]! + 1) f[i] = f[i + by]! + 1;
+}
+
+/** Square a row's distances, but for those that have none. */
+function squareRow(f: Float32Array, o: number, w: number): void {
+  for (let i = o; i < o + w; i++) if (f[i]! < FAR) f[i] = f[i]! * f[i]!;
+}
+
+/** Mark a row inside the outline FAR, for the sweeps to bring near. Returns whether any of it is. */
+function insideRow(density: Float32Array, f: Float32Array, o: number, w: number): boolean {
+  let any = false;
+  for (let i = o; i < o + w; i++) {
+    if (density[i]! < 0.5) continue;
+    f[i] = FAR;
+    any = true;
+  }
+  return any;
+}
+
+/** A row's distances from their squares. The outline lies about half a texel outside the last texel in. */
+function rootRow(f: Float32Array, o: number, w: number): void {
+  for (let i = o; i < o + w; i++) if (f[i]! > 0) f[i] = Math.sqrt(f[i]!) - 0.5;
 }
 
 interface DistanceScratch {
   readonly line: Float64Array;
   readonly v: Int32Array;
   readonly z: Float64Array;
-  readonly out: Float64Array;
+}
+
+/** {@link distanceInside}, with the first and last rows that have a texel inside (the first past the last: none has). */
+function distances(density: Float32Array, w: number, h: number): { readonly distance: Float32Array; readonly first: number; readonly last: number } {
+  // Squared distances are whole numbers far below 2^24, exact in single precision.
+  const f = new Float32Array(w * h);
+  let first = h;
+  let last = -1;
+  for (let y = 0; y < h; y++) {
+    if (!insideRow(density, f, y * w, w)) continue;
+    first = Math.min(first, y);
+    last = y;
+  }
+  for (let y = Math.max(first, 1); y <= last; y++) distanceDown(f, y * w, w, -w);
+  for (let y = Math.min(last, h - 2); y >= first; y--) distanceDown(f, y * w, w, w);
+  const scratch: DistanceScratch = { line: new Float64Array(w), v: new Int32Array(w), z: new Float64Array(w + 1) };
+  for (let y = first; y <= last; y++) {
+    squareRow(f, y * w, w);
+    distanceLine(f, y * w, w, scratch);
+    rootRow(f, y * w, w);
+  }
+  return { distance: f, first, last };
 }
 
 /**
@@ -79,21 +137,7 @@ interface DistanceScratch {
  * texel outside it; 0 outside. Exact Euclidean, in two separable passes.
  */
 export function distanceInside(density: Float32Array, w: number, h: number): Float32Array {
-  // Squared distances are whole numbers far below 2^24, exact in single precision.
-  const f = new Float32Array(w * h);
-  for (let i = 0; i < f.length; i++) f[i] = density[i]! >= 0.5 ? FAR : 0;
-  const n = Math.max(w, h);
-  const scratch: DistanceScratch = {
-    line: new Float64Array(n),
-    v: new Int32Array(n),
-    z: new Float64Array(n + 1),
-    out: new Float64Array(n),
-  };
-  for (let x = 0; x < w; x++) distanceLine(f, x, w, h, scratch);
-  for (let y = 0; y < h; y++) distanceLine(f, y * w, 1, w, scratch);
-  // The outline lies about half a texel outside the last texel in.
-  for (let i = 0; i < f.length; i++) f[i] = f[i]! > 0 ? Math.sqrt(f[i]!) - 0.5 : 0;
-  return f;
+  return distances(density, w, h).distance;
 }
 
 /** How a shape's height is built from its density. */
@@ -106,52 +150,62 @@ export interface CloudMapOptions {
   readonly reliefWeight?: number;
 }
 
-/**
- * A cloud raster from a density (0–1, row-major, top row first; the outline at 0.5): R the
- * density, G and B the 2.5D normal, A the thickness (see the top of this file).
- */
-export function cloudRaster(density: Float32Array, w: number, h: number, options: CloudMapOptions): Raster {
-  const radius = options.domeRadius;
-  const relief = options.relief;
-  const reliefWeight = relief ? (options.reliefWeight ?? 0) : 0;
-  // The distance field becomes the dome's height in place.
-  const height = distanceInside(density, w, h);
-  const data = new Uint8Array(w * h * 4);
-  for (let i = 0; i < height.length; i++) {
+/** Turn a row of distances inside the outline into heights, and store their thickness (the dome's rise) in `data`'s A. */
+function domeRow(height: Float32Array, o: number, w: number, radius: number, relief: Float32Array | undefined, weight: number, data: Uint8Array): void {
+  for (let i = o; i < o + w; i++) {
     const d = height[i]!;
-    data[i * 4] = (Math.min(Math.max(density[i]!, 0), 1) * 255 + 0.5) | 0;
     if (d <= 0) continue;
     // A quarter circle: steep at the outline, flat a radius in.
     const t = 1 - Math.min(d / radius, 1);
     const dome = Math.sqrt(1 - t * t);
     data[i * 4 + 3] = (dome * 255 + 0.5) | 0;
-    height[i] = radius * dome + (relief ? relief[i]! * reliefWeight : 0);
+    height[i] = radius * dome + (relief ? relief[i]! * weight : 0);
   }
-  // Soften the distance field's texel steps, so the normals shade smoothly: a 3×3 box.
-  const tmp = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) tmp[row + x] = (height[row + (x > 0 ? x - 1 : 0)]! + height[row + x]! + height[row + (x < w - 1 ? x + 1 : x)]!) / 3;
+}
+
+/** A 3×3 box's two passes, a row each: the means of a row's neighbours along it, and of three rows. The first and last columns count twice. */
+function boxAcross(from: Float32Array, o: number, w: number, to: Float32Array): void {
+  for (let x = 0; x < w; x++) to[o + x] = (from[o + (x > 0 ? x - 1 : 0)]! + from[o + x]! + from[o + (x < w - 1 ? x + 1 : x)]!) / 3;
+}
+function boxDown(from: Float32Array, up: number, o: number, down: number, w: number, to: Float32Array): void {
+  for (let x = 0; x < w; x++) to[o + x] = (from[up + x]! + from[o + x]! + from[down + x]!) / 3;
+}
+
+/** Store a row's normals in `data`'s G and B: x right, y up (rows run down), z towards the viewer. */
+function normalRow(height: Float32Array, above: number, o: number, below: number, w: number, data: Uint8Array): void {
+  for (let x = 0; x < w; x++) {
+    const sx = (height[o + (x < w - 1 ? x + 1 : x)]! - height[o + (x > 0 ? x - 1 : 0)]!) * 0.5;
+    const sy = (height[above + x]! - height[below + x]!) * 0.5;
+    const k = 0.5 / Math.sqrt(sx * sx + sy * sy + 1);
+    const i = (o + x) * 4;
+    data[i + 1] = ((0.5 - sx * k) * 255 + 0.5) | 0;
+    data[i + 2] = ((0.5 - sy * k) * 255 + 0.5) | 0;
   }
-  for (let y = 0; y < h; y++) {
-    const up = (y > 0 ? y - 1 : 0) * w;
-    const down = (y < h - 1 ? y + 1 : y) * w;
-    for (let x = 0; x < w; x++) height[y * w + x] = (tmp[up + x]! + tmp[y * w + x]! + tmp[down + x]!) / 3;
-  }
-  for (let y = 0; y < h; y++) {
-    const above = (y > 0 ? y - 1 : 0) * w;
-    const below = (y < h - 1 ? y + 1 : y) * w;
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const i = row + x;
-      // Normal: x right, y up (rows run down), z towards the viewer.
-      const sx = (height[row + (x < w - 1 ? x + 1 : x)]! - height[row + (x > 0 ? x - 1 : 0)]!) * 0.5;
-      const sy = (height[above + x]! - height[below + x]!) * 0.5;
-      const k = 0.5 / Math.sqrt(sx * sx + sy * sy + 1);
-      data[i * 4 + 1] = ((0.5 - sx * k) * 255 + 0.5) | 0;
-      data[i * 4 + 2] = ((0.5 - sy * k) * 255 + 0.5) | 0;
-    }
-  }
+}
+
+/**
+ * A cloud raster from a density (0–1, row-major, top row first; the outline at 0.5): R the
+ * density, G and B the 2.5D normal, A the thickness (see the top of this file).
+ */
+export function cloudRaster(density: Float32Array, w: number, h: number, options: CloudMapOptions): Raster {
+  const { domeRadius, relief, reliefWeight = 0 } = options;
+  // The distance field becomes the dome's height in place.
+  const { distance: height, first, last } = distances(density, w, h);
+  // Clear of the shape its normal faces the viewer.
+  const data = new Uint8Array(w * h * 4);
+  texelsOf(data).fill(texelOf([0, 128, 128], 0));
+  for (let i = 0; i < density.length; i++) data[i * 4] = (Math.min(Math.max(density[i]!, 0), 1) * 255 + 0.5) | 0;
+  for (let y = first; y <= last; y++) domeRow(height, y * w, w, domeRadius, relief, reliefWeight, data);
+  // Soften the distance field's texel steps, so the normals shade smoothly: a 3×3 box. It
+  // reaches a row past the shape either way, and the normals' slopes a row past that.
+  const near = (rows: number): readonly [number, number] => [Math.max(first - rows, 0), Math.min(last + rows, h - 1)];
+  const row = (y: number): number => Math.min(Math.max(y, 0), h - 1) * w;
+  const across = new Float32Array(w * h);
+  for (let y = first; y <= last; y++) boxAcross(height, y * w, w, across);
+  const [b0, b1] = near(1);
+  for (let y = b0; y <= b1; y++) boxDown(across, row(y - 1), y * w, row(y + 1), w, height);
+  const [n0, n1] = near(2);
+  for (let y = n0; y <= n1; y++) normalRow(height, row(y - 1), y * w, row(y + 1), w, data);
   return { width: w, height: h, data };
 }
 
