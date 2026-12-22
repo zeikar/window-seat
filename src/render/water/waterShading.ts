@@ -29,7 +29,7 @@ import type { Look } from '../toon';
 export const WATER_ENV_DEFINE = 'SURFACE_ENV_MAP';
 
 const f = (x: number): string => x.toFixed(4);
-const { path, dash } = WATER_GLINT;
+const { calmM, path, dash } = WATER_GLINT;
 
 /**
  * The shared chunk. Needs the look's uniforms, `skyColor` (SKY_COLOR_GLSL) and
@@ -81,15 +81,18 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec2 mirror, float
 
   // Only towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
   // hard-edged path, its waves steeper than the reflection's, so it breaks into streaks, and
-  // dashes on the crests that lean to the sun, fading out away from it.
+  // dashes on the crests that lean to the sun, fading out away from it. Far off, where a wave
+  // is thinner than a pixel, the facets level out, or their glints would sparkle.
+  float far = dist * ${f(1 / calmM)};
+  vec2 glinting = slope / (1.0 + far * far);
   float sunward = dot(dir.xz, uSunFlat);
   if (sunward > 0.0) {
     vec3 h = uSunDir - dir;
-    vec3 m = vec3(slope.x * ${f(path.steepen)}, 1.0, slope.y * ${f(path.steepen)});
+    vec3 m = vec3(glinting.x * ${f(path.steepen)}, 1.0, glinting.y * ${f(path.steepen)});
     float mh = dot(m, h);
     float d = 1.0 - ${f(1 - path.roughness ** 4)} * mh * mh / (dot(m, m) * dot(h, h));
     float streak = 1.0 - smoothstep(${f(path.full)}, ${f(path.none)}, d);
-    float crest = smoothstep(${f(dash.none)}, ${f(dash.full)}, dot(slope, uSunFlat)) * sunward * sunward * sunward;
+    float crest = smoothstep(${f(dash.none)}, ${f(dash.full)}, dot(glinting, uSunFlat)) * sunward * sunward * sunward;
     color += uSunGlow * ((${f(path.level)} * streak + ${f(dash.level)} * crest) * lit);
   }
   return color;

@@ -382,14 +382,17 @@ export type WaterKey = keyof typeof WATERS;
 /**
  * The sun's glints on every water, as multiples of the palette's sun glow, so in HDR. Both are
  * flat shapes with a soft edge, like the stepped highlight:
+ * - `calmM`: the distance (m) by which the facets that glint are half as steep: farther off a wave
+ *   is thinner than a pixel, and would sparkle;
  * - `path`: where the facets, `steepen` times as steep as those that mirror the sky, turn the
  *   sun to the eye: GGX's denominator at `roughness`, full under `full` and none over `none`;
  * - `dash`: the crests whose slope towards the sun passes `none` to `full`, wherever one looks
  *   somewhat sunward, so there are a few with the sun outside the frame.
  */
 export const WATER_GLINT = {
+  calmM: 220,
   path: { roughness: 0.35, steepen: 3, full: 0.03, none: 0.1, level: 5 },
-  dash: { none: 0.08, full: 0.12, level: 1.5 },
+  dash: { none: 0.07, full: 0.12, level: 1.5 },
 } as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
