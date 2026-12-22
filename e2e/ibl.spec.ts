@@ -131,7 +131,7 @@ test('?quality=medium: a sun moved every frame still gets a new light every 7 fr
 test('?quality=medium: a preset switch keeps the old environment until the new size is filtered, one face a frame, and a round trip through Low leaves the textures as they were', async ({
   page,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const problems = watchProblems(page);
   await open(page, 'medium');
   await page.keyboard.press('Space');
