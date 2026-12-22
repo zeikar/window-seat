@@ -99,7 +99,7 @@ export const SOFT_COMPRESSION_START = 0.8;
  * where Neutral goes by the light itself. The sun's disc is white, and a lit red lamp a few times
  * over white is still red (Neutral shows it pink).
  */
-export const SOFT_DESATURATION = 0.005;
+export const SOFT_DESATURATION = 0.012;
 
 /**
  * `soft`: every colour whose largest channel is under {@link SOFT_COMPRESSION_START} as it is, and

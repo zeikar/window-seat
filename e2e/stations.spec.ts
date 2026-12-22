@@ -19,7 +19,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT, stopLoop, UNGRADED, waitFrames } from './views';
+import { SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
@@ -198,8 +198,7 @@ test('the tactile paving is yellow along the platform edge, and on the path to t
   const errors = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);
   const stop = nextStop(SEED, 0).stop;
-  // Ungraded: the paving's own yellow and white, not the evening's split tone over them.
-  await page.goto(`./?seed=${SEED}&freeze=${stop}&${UNGRADED}`);
+  await page.goto(`./?seed=${SEED}&freeze=${stop}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   await stopLoop(page);
   // From the seat the bench's back hides the platform's edge, at the stop and all the way in, but

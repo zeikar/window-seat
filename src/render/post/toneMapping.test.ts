@@ -127,7 +127,7 @@ describe('tone mapping', () => {
     const lamp = linear(CROSSING.lampLit);
     softToneMap({ r: lamp.r * 4, g: lamp.g * 4, b: lamp.b * 4 }, 1, out);
     expect(out.r).toBeGreaterThan(0.95);
-    expect(Math.max(out.g, out.b)).toBeLessThan(0.1);
+    expect(Math.max(out.g, out.b)).toBeLessThan(0.15);
   });
 
   it('mirrors three.js’s NeutralToneMapping chunk', () => {

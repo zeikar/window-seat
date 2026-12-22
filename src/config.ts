@@ -573,13 +573,13 @@ export const CLOUD_PHASE_G = 0.6;
  * The sunlight on the clouds, relative to the palette's sun (their albedo is high): set with the
  * sun's colour, so that their tops keep their brightness (e2e/look.spec.ts).
  */
-export const CLOUD_SUN = 3;
+export const CLOUD_SUN = 2.3;
 /**
  * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
  * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review),
  * under the grade's amber sun too (#59).
  */
-export const CLOUD_SUN_HUE = 0.2;
+export const CLOUD_SUN_HUE = 0.35;
 export const CLOUD_SKY_AMBIENT = 1.2;
 export const CLOUD_GROUND_BOUNCE = 1.6;
 
