@@ -21,7 +21,7 @@ import {
 } from '../config';
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { paintHouses } from './houseAtlas';
-import { paintStationAtlas } from './stationAtlas';
+import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeWaves, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
 import {
@@ -807,9 +807,6 @@ export function bakeTimes(): BakeTimes {
 // no brand and no writing, only colour blocks (palette.ts, VENDING), into the station's trim
 // atlas (stationAtlas.ts).
 
-/** The vending machine face's size (texels), about the cabinet's 0.9 × 1.85 m front. */
-export const VENDING_FRONT_WIDTH = 104;
-export const VENDING_FRONT_HEIGHT = 212;
 const VENDING_PAINT_SALT = 0x7e4d;
 
 /**
