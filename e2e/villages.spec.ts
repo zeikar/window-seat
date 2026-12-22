@@ -3,7 +3,7 @@ import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDL
 import { biomeWeights } from '../src/world/biomes';
 import { generateChunk, type ChunkDescription } from '../src/world/generate';
 import { landUseIn, parcelRow } from '../src/world/landuse';
-import { TREE_TRIANGLES } from './budgets';
+import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
 import { drawFrozen, expectFrozenFramesIdentical, SMALL_VIEWPORT, stopLoop } from './views';
 
@@ -199,7 +199,7 @@ for (const preset of ['low', 'high'] as const) {
     const { treeTriangles } = drawn.renderInfo;
     // The forest is there, drawn as the preset draws it: nothing else holds this many triangles.
     expect(treeTriangles).toBeGreaterThan(8_000);
-    expect(treeTriangles, JSON.stringify(drawn.renderInfo)).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
+    expect(treeTriangles, JSON.stringify(drawn.renderInfo)).toBeLessThanOrEqual(FOREST_TREE_TRIANGLES[preset]);
     await stopLoop(page);
     const shot = await page.screenshot({ path: testInfo.outputPath(`seed-7-forest-${preset}.png`) });
     await testInfo.attach(`seed-7-forest-${preset}`, { body: shot, contentType: 'image/png' });

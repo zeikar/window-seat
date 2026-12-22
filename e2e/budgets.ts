@@ -579,6 +579,14 @@ export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0
  */
 export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 30_000, medium: 50_000, high: 70_000, ultra: 90_000 };
 
+/**
+ * The trees' own triangles in the middle of a forest, where every slot in view is woods: more than
+ * at any reference view, so {@link TREE_TRIANGLES} doesn't speak for it. Seed 7 at 7050 m, rounded
+ * up to 10 000: Low 54 404 and High 134 940, where the lumps before the leaf cards (#65) drew
+ * 119 100 and 314 100. e2e/villages.spec.ts holds them.
+ */
+export const FOREST_TREE_TRIANGLES: Readonly<Record<'low' | 'high', number>> = { low: 60_000, high: 140_000 };
+
 /** How many middle slots' grass a view can hold at most (Ultra's grass cap: that many slots of `maxClumps`). */
 export const GRASS_SLOTS_IN_VIEW = 3;
 
