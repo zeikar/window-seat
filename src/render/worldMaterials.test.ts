@@ -9,7 +9,7 @@ const textures = getBakedTextures();
 
 describe('ground material', () => {
   it('runs the rice rows along the line, so the train moves parallel to them and they cannot strobe', () => {
-    const shader = createGroundMaterial(look, textures.paddyWater, textures.grass).fragmentShader;
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
     const begin = shader.indexOf('// RICE_ROWS_BEGIN');
     const end = shader.indexOf('// RICE_ROWS_END');
     expect(begin).toBeGreaterThan(0);

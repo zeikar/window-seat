@@ -140,7 +140,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 - **Wires** (#67). "Phone-wire" antialiasing on every preset: a wire is drawn at least one pixel of the target wide and paler by as much as it is widened, so a far wire fades and never breaks into dashes. It is a ribbon moved apart in the hulls' own shader, so it costs no program. The wires blend after the opaque scene and the clouds and under the window's glass (`WIRE_RENDER_ORDER`), test the depth without writing it, and leave the target's alpha, the ink's mask, alone.
 - **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model (`render/atmosphere/aerial.ts`), through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the sky's model, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
-- **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
+- **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included, from Medium up; the sky-view table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. Planar reflections by preset are #63.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Card-foliage trees whose crown normals point out from the crown centre, so a crown shades as one soft mass, with back-light translucency.
 - **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's shadow tint) → sun shafts → bloom → one final pass (exposure, tone mapping, the grading LUT, vignette, grain, sRGB output, dither). Each pass is gated by preset.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
@@ -153,9 +153,9 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   Changing the palette updates every derived input (the sky LUTs, the PMREM, the SH, the grading LUT) without allocating, which keeps it ready for Phase 3's day cycle. This phase builds no palette blending and no cycle.
 - **Colours live only in `palette.ts`** (guard-tested, unchanged).
 - **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
-- **Baked once.** Grass, paddy water, roof tiles, cloud shapes and wood grain are still drawn at startup, and so are:
+- **Baked once.** Grass, roof tiles, cloud shapes and wood grain are still drawn at startup, and so are:
   - normal and ORM (occlusion, roughness, metalness) maps, baked once when a preset that draws them first comes into force (Low never pays for them)
-  - wave normals
+  - wave normals (two tiles of slopes in one texture, on every preset)
   - leaf-cluster atlases
   - cloud normal and thickness maps, and cloud noise volumes
   - blue noise
@@ -419,7 +419,7 @@ src/
 1. **Art targets.** Concept frames for the paddies, village, station and coast views (section 6, "Art targets"). Made outside the code; the maintainer commits them to `docs/art/`.
 2. **The place** (done, #94). The land-use layout (below). It came before the detail children because detail on badly placed objects is wasted.
 3. **Light, line and depth.** Aerial perspective and height fog (done, #53), the ink lines (done, #56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
-4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (#62), so flooded paddies reflect the sky.
+4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (done, #62), so flooded paddies reflect the sky.
 5. **Variety and life.** Houses (#68), stations (#69), the near band (done, #67) and terrain (#70), with a procedural wear layer baked into the maps (grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
 7. **Sign-off** (#71), against the budgets and the art targets.

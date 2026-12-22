@@ -268,7 +268,7 @@ export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
     woodOutlineMaterial: createOutlineMaterial(look, ALBEDO.woodGrain[0]),
     wireMaterial: createWireMaterial(look, ALBEDO.wire[0]),
     embankmentMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[1], map: textures.grass }),
-    groundMaterial: createGroundMaterial(look, textures.paddyWater, textures.grass),
+    groundMaterial: createGroundMaterial(look, textures.waves, textures.grass),
     plainMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[0], map: textures.grass }),
     ridgeMaterial: createRidgeMaterial(look),
   };

@@ -1,6 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, type ShaderMaterial } from 'three';
-import { CHUNK_LENGTH, MIDDLE_BAND_MAX, RIVER_FLOW_SPEED, RIVER_WATER_TILE_M } from '../config';
-import { WATERSIDE } from '../palette';
+import { CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../config';
 import type { ChunkDescription } from '../world/generate';
 import {
   generateRivers,
@@ -37,9 +36,6 @@ export const MAX_FAR_VALLEYS = 2;
 const SPLIT_ROW = RIVER_ROWS.indexOf(MIDDLE_BAND_MAX);
 const MIDDLE_WATER_ROWS = SPLIT_ROW + 1;
 const FAR_WATER_ROWS = RIVER_ROWS.length - SPLIT_ROW;
-/** The water drifts away from the line, downstream. */
-const FLOW_X = 0;
-const FLOW_Y = RIVER_FLOW_SPEED;
 /** Finite-difference steps for the ground's normals (m). */
 const NORMAL_DX = 0.5;
 const NORMAL_DL = 2;
@@ -220,10 +216,7 @@ class RiverFarLayer implements FeatureLayer<FarChunk> {
 /** The river's water, its look and its flow, clipped to a band's chunks of `clip` metres. */
 function riverMaterial(context: Parameters<LayerKind<unknown>['setup']>[0], clip: number): ShaderMaterial {
   return createWatersideMaterial(context.look, context.textures, {
-    water: WATERSIDE.riverWater,
-    waterTile: RIVER_WATER_TILE_M,
-    mirror: [0.45, 0.9],
-    glint: 0.4,
+    water: 'river',
     surf: false,
     clip,
   });
@@ -237,7 +230,7 @@ export const riverLayer: LayerKind<ChunkDescription> = {
     return {
       create: () => new RiverLayer(material),
       update(frame) {
-        advanceWater(material, frame.time, FLOW_X, FLOW_Y);
+        advanceWater(material, 'river', frame.time);
       },
       dispose() {
         material.dispose();
@@ -254,7 +247,7 @@ export const riverFarLayer: LayerKind<FarChunk> = {
     return {
       create: () => new RiverFarLayer(material),
       update(frame) {
-        advanceWater(material, frame.time, FLOW_X, FLOW_Y);
+        advanceWater(material, 'river', frame.time);
       },
       dispose() {
         material.dispose();
