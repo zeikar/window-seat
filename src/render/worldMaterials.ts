@@ -100,7 +100,8 @@ void main() {
   vShade = aShade;
   // The embankment's grass (a shade past a parcel's) and a forest's floor lie in the sky's light
   // (light/ibl.ts), as the surfaces that stand on them do, so a shadow falls as deep on both.
-  vSky = aKind > 9.5 || aShade > 1.0 ? skyLight(vec3(0.0, 1.0, 0.0)) : vec3(1.0);
+  const vec3 up = vec3(0.0, 1.0, 0.0); // palette-guard: not a colour
+  vSky = aKind > 9.5 || aShade > 1.0 ? skyLight(up) : vec3(1.0);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -303,7 +304,6 @@ void main() {
     // (7): the painted levee's grass, lit by its own faces, so the face it turns to the line
     // falls in the shadow band and draws the ridge (render/parcels.ts).
     vec3 tint = vKind < 6.5 ? mix(uGrassMid, grass, 0.7) * mix(uFieldLow, uFieldHigh, 0.3 + 0.4 * vShade) : grass * uPaddyBank;
-    tint = mix(tint, uStubble, FORM_STRAW.x + FORM_STRAW.y * max(form, 0.0));
     color = tint * light + lift;
   } else {
     // The land use's lanes, farm tracks and ditches (render/roads.ts).
@@ -388,7 +388,6 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_FURROW: LAND_FORM.furrow.toFixed(3),
       FORM_LEVEE: LAND_FORM.levee.toFixed(3),
       FORM_TRACK: LAND_FORM.track.toFixed(3),
-      FORM_STRAW: `vec2(${LAND_FORM.straw.map((x) => x.toFixed(3)).join(', ')})`,
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
