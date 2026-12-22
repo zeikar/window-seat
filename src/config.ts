@@ -1600,11 +1600,9 @@ export const HOUSE_SHAPES: Readonly<
 /** Inverted-hull outline width on houses (m): wider than OUTLINE_WIDTH_M, as they stand further away. */
 export const HOUSE_OUTLINE_WIDTH_M = 0.1;
 
-/** Share of houses with vending machines out front, and the most in one row there. */
-export const VILLAGE_VENDING_SHARE = 0.14;
+/** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
+export const VILLAGE_VENDING_SHARE = 0.12;
 export const VILLAGE_VENDING_GROUP_MAX = 3;
-/** Most vending machines beside one crossing road (on a hamlet parcel). */
-export const VILLAGE_VENDING_AT_CROSSING_MAX = 3;
 /** A vending machine (m): width along its front, depth, height; fictional and unlit. */
 export const VILLAGE_VENDING_WIDTH_M = 1;
 export const VILLAGE_VENDING_DEPTH_M = 0.8;
@@ -1704,9 +1702,29 @@ export const SHRINE_COURT = { width: 7, front: 3.2 } as const;
 export const SHRINE_CEDAR = { minHeight: 13, maxHeight: 16.5, pitch: 4.6, start: 8 } as const;
 export const SHRINE_BROADLEAF = { minHeight: 6.5, maxHeight: 8 } as const;
 
-/** Share of empty village lots with garden trees, and the most trees in one lot. */
-export const GARDEN_TREE_SHARE = 0.6;
-export const GARDEN_TREES_MAX = 3;
+/**
+ * What stands at a hamlet's street corners (world/villages.ts): the share of corners with a row
+ * of vending machines, a marker stone or a tree; the rest are left bare. A corner of a crossing's
+ * road by the line has machines or nothing, with a share of its own. They stand this far from the
+ * corner along either road (m), and this far off anything else on the lot.
+ */
+export const HAMLET_CORNER = { crossingVending: 0.85, vending: 0.24, marker: 0.18, tree: 0.24, insetM: 1, gapM: 0.3 } as const;
+/**
+ * Garden trees: the share of gardens with any, per row of the land use's blocks (as
+ * HOUSE_SHARE_BY_ROW), the most in one, their heights (m), and the least worth planting where a
+ * garden is narrow. They stand in a strip this deep at most along the garden's back (m), `gapM` off its
+ * edges, so the rest of it stays open. A tree at a corner is one of `corner`'s heights.
+ */
+export const GARDEN_TREES = {
+  shareByRow: [0.85, 0.6, 0.45] as readonly number[],
+  max: 3,
+  minHeight: 4.6,
+  maxHeight: 7.8,
+  leastHeight: 3.2,
+  stripM: 7,
+  gapM: 0.3,
+  corner: [4.4, 6],
+} as const;
 /** Forest trees: grid pitch (m), share of grid cells holding a tree per row (world/landuse.ts, parcelRow; nearest first). */
 export const FOREST_TREE_PITCH_M = 6.5;
 export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
@@ -1810,6 +1828,27 @@ export const LANDUSE_PARCEL_MIN_LENGTH_M = 20;
 export const LANDUSE_PARCEL_MIN_DEPTH_M = 12;
 /** A row of farmland is cut across the line into parcels about this deep (m). */
 export const LANDUSE_FARM_PARCEL_DEPTH_M = 25;
+/**
+ * A verge plot (world/landuse.ts, world/props.ts): the end of a paddy block or dry field at a
+ * block's corner, left in rough grass beside the road there, `widthM` along the line. The share of
+ * such corners with one, per row of the block (nearest first).
+ */
+export const LANDUSE_VERGE = { widthM: 6.4, shareByRow: [0.42, 0.2, 0.14] as readonly number[] } as const;
+/**
+ * What a verge plot is left for: a farm shed (this share of them), a marker stone where a farm
+ * track meets its road (this share of those left there), or else a tree; and the share of sheds
+ * with a tree at the plot's other end.
+ */
+export const VERGE_SHED_SHARE = 0.6;
+export const VERGE_MARKER_SHARE = 0.55;
+export const VERGE_SHED_TREE_SHARE = 0.4;
+/** How far a plot's things stand from its edges, and a shed from its near or far end (m); its tree's heights. */
+export const VERGE_INSET_M = 0.5;
+export const VERGE_SHED_END_M = 1;
+export const VERGE_TREE = { minHeight: 5.4, maxHeight: 7.2 } as const;
+/** Props (world/props.ts, render/props.ts; m): width along the front, depth, height, and the shed's eaves past its walls. */
+export const FARM_SHED = { width: 3.2, depth: 2.3, height: 2.75, overhang: 0.3 } as const;
+export const MARKER_STONE = { width: 0.62, depth: 0.62, height: 1.15 } as const;
 /** Share of the parcels at the woods' edge (forest or mountain meeting open land) that are orchards; the rest are groves. */
 export const LANDUSE_ORCHARD_SHARE = 0.5;
 /** A farm track and its ditch cut shorter than this by an exclusion are left out (m). */

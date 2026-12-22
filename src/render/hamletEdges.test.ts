@@ -4,9 +4,9 @@ import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
 import { SHRINE_PART_KINDS } from '../world/shrine';
 import { kawaraBandV } from './bake';
-import { createEdgeGeometry, MAX_EDGE_TRIANGLES, MAX_EDGE_VERTICES, shrineGeometry, writeHamletEdges } from './hamletEdges';
+import { createEdgeGeometry, MAX_EDGE_TRIANGLES, MAX_EDGE_VERTICES, placedShapes, writeHamletEdges } from './hamletEdges';
 
-const shapes = { gate: shrineGeometry('gate'), hall: shrineGeometry('hall') };
+const shapes = placedShapes();
 
 /** The chunks of a village stretch. */
 function* hamletChunks(seed: number, k: number): Generator<ReturnType<typeof generateChunk>> {

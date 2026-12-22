@@ -10,7 +10,6 @@ import {
   HOUSE_SHAPES,
   LANDUSE_FRONT_SETBACK_M,
   LANDUSE_TRACK_WIDTH_M,
-  MIDDLE_BAND_MIN,
 } from '../config';
 import { segmentStretches } from './biomes';
 import { FRONT_ROTATION, LOT_FRONTS, lotBox, lotPoint, lotSize, type HamletLot, type LotFront } from './hamlets';
@@ -244,8 +243,10 @@ describe("a hamlet's houses", () => {
         machines++;
         turned.add(m.rotation);
         const lot = lots.find((p) => m.x > p.x0 && m.x < p.x1 && m.lateral > p.lateral0 && m.lateral < p.lateral1);
-        // By a crossing's corner they face the line (world/villages.ts, crossingVending).
-        if (lot && m.rotation !== FRONT_ROTATION[lot.lot.front] && !(m.rotation === 0 && m.lateral < MIDDLE_BAND_MIN + 6)) problems.push(`machine at ${m.x}, seed ${seed}: turned ${m.rotation} on a ${lot.lot.front} lot`);
+        // At a street corner they may face the other road there (world/villages.ts, furnishCorner).
+        const corner = lot?.lot.corner;
+        const roads = lot ? [FRONT_ROTATION[lot.lot.front], ...(corner ? [FRONT_ROTATION[corner.x], FRONT_ROTATION[corner.lateral]] : [])] : [];
+        if (!roads.includes(m.rotation)) problems.push(`machine at ${m.x}, seed ${seed}: turned ${m.rotation} on a ${lot?.lot.front} lot`);
       }
     }
     expect(problems).toEqual([]);

@@ -17,6 +17,7 @@ import { hamletEdgeFootprints } from './hamletEdges';
 import { crossingFootprints } from './crossings';
 import { landDitchFootprints, landParcelFootprints, landRoadFootprints } from './landuse';
 import type { ChunkDescription } from './generate';
+import { propFootprints } from './props';
 import { bridgeFootprints, riverFootprints } from './river';
 import { shrineFootprints } from './shrine';
 import { stationFootprints } from './stations';
@@ -162,6 +163,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   houseFootprints,
   vendingFootprints,
   treeFootprints,
+  propFootprints,
   hamletEdgeFootprints,
   shrineFootprints,
   crossingFootprints,

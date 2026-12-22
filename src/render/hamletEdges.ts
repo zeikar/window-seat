@@ -4,15 +4,18 @@ import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
 import type { HamletEdge } from '../world/hamletEdges';
 import { ownsPoint } from '../world/line';
-import { SHRINE_PART_KINDS, type ShrinePart, type ShrinePartKind } from '../world/shrine';
-import { BLOCK_COPING_U, BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV, type KawaraBand } from './bake';
+import { PROP_KINDS, type PropKind } from '../world/props';
+import { SHRINE_PART_KINDS, type ShrinePartKind } from '../world/shrine';
+import { BLOCK_COPING_U, BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV } from './bake';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { createSurfaceMaterial } from './surface';
-import { beam, gables, roofSlab, ShapeBuilder, walls, type V3 } from './villages';
+import { propGeometry } from './props';
+import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villages';
 
 /*
  * The hamlet's boundaries (middle band): the block walls and hedges along its lots
- * (world/hamletEdges.ts), and its shrine's gate and hall (world/shrine.ts).
+ * (world/hamletEdges.ts), its shrine's gate and hall (world/shrine.ts), and the props by its
+ * corners and the fields' roads: farm sheds and marker stones (world/props.ts, render/props.ts).
  *
  * All of a chunk's are one mesh, on the kawara atlas (render/bake.ts), in the foliage's surface:
  * a slot has one dynamic geometry of fixed size, refilled in place per chunk, so they cost one
@@ -26,10 +29,11 @@ import { beam, gables, roofSlab, ShapeBuilder, walls, type V3 } from './villages
  *   run in steps (HAMLET_HEDGE_STEP), each step's width, height and normals varied by the lot's
  *   hash, so its face breaks into leafy masses through the ramp and its top is not ruled. Its
  *   steps are counted from its run's own start, so the two chunks a run crosses agree.
- * - The shrine's gate and hall are shapes made once per world, copied in where they stand.
+ * - The shrine's gate and hall and the props are shapes made once per world, copied in where they
+ *   stand.
  *
  * A run along the line is drawn where it lies in [0, length); one across it by the chunk that
- * holds its middle, as are the shrine's parts (world/line.ts, ownsPoint).
+ * holds its middle, as are the shrine's parts and the props (world/line.ts, ownsPoint).
  */
 
 /**
@@ -296,20 +300,6 @@ function writeHedge(w: EdgeWriter, f: RunFrame, e: HamletEdge, seed: number): vo
   }
 }
 
-/** A bar along x from `x0` to `x1`, `depth` thick, its bottom and top at either end given: six faces of a flat swatch. */
-function bar(b: ShapeBuilder, x0: number, x1: number, y0: readonly [number, number], y1: readonly [number, number], depth: number, band: KawaraBand, z = 0): void {
-  const c = (x: number, y: number, s: number): V3 => [x, y, z + (s * depth) / 2];
-  for (const s of [-1, 1]) b.swatch([c(x0, y0[0], s), c(x1, y1[0], s), c(x1, y1[1], s), c(x0, y0[1], s)], band, [0, 0, s]);
-  b.swatch([c(x0, y0[1], -1), c(x1, y1[1], -1), c(x1, y1[1], 1), c(x0, y0[1], 1)], band, [0, 1, 0]);
-  b.swatch([c(x0, y0[0], -1), c(x1, y1[0], -1), c(x1, y1[0], 1), c(x0, y0[0], 1)], band, [0, -1, 0]);
-  b.swatch([c(x0, y0[0], -1), c(x0, y0[1], -1), c(x0, y0[1], 1), c(x0, y0[0], 1)], band, [-1, 0, 0]);
-  b.swatch([c(x1, y1[0], -1), c(x1, y1[1], -1), c(x1, y1[1], 1), c(x1, y1[0], 1)], band, [1, 0, 0]);
-}
-
-/** A plain upright box: a bar with level edges. */
-const block = (b: ShapeBuilder, x: number, z: number, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void =>
-  bar(b, x - width / 2, x + width / 2, [y0, y1], [y0, y1], depth, band, z);
-
 /** The gate: two vermilion pillars on dark feet, a tie beam, and a top beam under a dark cap rising to its ends. */
 function gateGeometry(): BufferGeometry {
   const { span, width, depth, height } = SHRINE_GATE;
@@ -378,13 +368,22 @@ function hallGeometry(): BufferGeometry {
   return b.geometry();
 }
 
-/** One of the shrine's shapes: its base's middle at the origin, its front along +z. */
+/** What is copied into a slot's mesh: the shrine's parts and the props. */
+export type PlacedKind = ShrinePartKind | PropKind;
+export type PlacedShapes = Readonly<Record<PlacedKind, BufferGeometry>>;
+
+/** Every shape copied into the slots' meshes, each with its base's middle at the origin and its front along +z. */
+export function placedShapes(): PlacedShapes {
+  return Object.fromEntries([...SHRINE_PART_KINDS.map((k) => [k, shrineGeometry(k)]), ...PROP_KINDS.map((k) => [k, propGeometry(k)])]) as Record<PlacedKind, BufferGeometry>;
+}
+
+/** One of the shrine's shapes. */
 export function shrineGeometry(kind: ShrinePartKind): BufferGeometry {
   return kind === 'gate' ? gateGeometry() : hallGeometry();
 }
 
 /** Copy a shape in, turned as the part is and stood where it stands. */
-function writePart(w: EdgeWriter, shape: BufferGeometry, part: ShrinePart): void {
+function writePart(w: EdgeWriter, shape: BufferGeometry, part: { readonly x: number; readonly lateral: number; readonly rotation: number }): void {
   const position = shape.getAttribute('position') as BufferAttribute;
   const normal = shape.getAttribute('normal') as BufferAttribute;
   const uv = shape.getAttribute('uv') as BufferAttribute;
@@ -403,11 +402,12 @@ function writePart(w: EdgeWriter, shape: BufferGeometry, part: ShrinePart): void
   for (let t = 0; t < index.count; t += 3) w.add(first + index.getX(t), first + index.getX(t + 1), first + index.getX(t + 2));
 }
 
-/** Write a chunk's shrine parts, walls and hedges, from the writer's start. */
-export function writeHamletEdges(w: EdgeWriter, chunk: ChunkDescription, shapes: Readonly<Record<ShrinePartKind, BufferGeometry>>): void {
+/** Write a chunk's shrine parts, props, walls and hedges, from the writer's start. */
+export function writeHamletEdges(w: EdgeWriter, chunk: ChunkDescription, shapes: PlacedShapes): void {
   w.vertices = 0;
   w.triangles = 0;
   for (const s of chunk.middle.shrines) writePart(w, shapes[s.kind], s);
+  for (const p of chunk.middle.props) writePart(w, shapes[p.kind], p);
   const frame = new RunFrame(w);
   for (const e of chunk.middle.hamletEdges) {
     if (!frame.set(e, chunk)) continue;
@@ -441,11 +441,11 @@ function boundWritten(geometry: BufferGeometry, w: EdgeWriter): void {
   box.getBoundingSphere((geometry.boundingSphere ??= new Sphere()));
 }
 
-/** The hamlet's boundaries' layer kind: walls, hedges and the shrine's gate and hall, one mesh a slot, in the middle band. */
+/** The hamlet's boundaries' layer kind: walls, hedges, the shrine's gate and hall, and the props, one mesh a slot, in the middle band. */
 export const hamletEdgeLayer: LayerKind<ChunkDescription> = {
   name: 'hamlet-edges',
   setup({ look, textures }) {
-    const shapes = Object.fromEntries(SHRINE_PART_KINDS.map((kind) => [kind, shrineGeometry(kind)])) as Record<ShrinePartKind, BufferGeometry>;
+    const shapes = placedShapes();
     const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara });
     return {
       create(): FeatureLayer<ChunkDescription> {

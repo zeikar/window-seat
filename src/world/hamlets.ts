@@ -57,6 +57,20 @@ export interface HamletLot {
   yard: LandBox | null;
   /** The garden: the rest of the lot, behind the yard or beside it. */
   garden: LandBox;
+  /** The street corner the lot has the say of, where two roads meet at one of its corners; else null. */
+  corner: LotCorner | null;
+}
+
+/**
+ * A lot's corner where a road out from the line and one along it meet: the lot's two sides there,
+ * each on one of them. Of the lots round such a junction one has it, by the junction's hash, so
+ * things stand at one of its corners at most.
+ */
+export interface LotCorner {
+  x: '-x' | '+x';
+  lateral: '-lateral' | '+lateral';
+  /** Whether it is where a crossing's road meets the front lane, by the line. */
+  crossing: boolean;
 }
 
 /** The turn of a house or a vending machine whose front is towards a side of its lot (world/villages.ts, House.rotation). */
@@ -91,6 +105,20 @@ export function lotBox(lot: LandBox, front: LotFront, u0: number, u1: number, v0
   }
 }
 
+/** A box of a lot in that frame: lotBox's inverse. */
+export function lotSpan(lot: LandBox, front: LotFront, box: LandBox): { u0: number; u1: number; v0: number; v1: number } {
+  switch (front) {
+    case '-x':
+      return { u0: box.lateral0 - lot.lateral0, u1: box.lateral1 - lot.lateral0, v0: box.x0 - lot.x0, v1: box.x1 - lot.x0 };
+    case '+x':
+      return { u0: box.lateral0 - lot.lateral0, u1: box.lateral1 - lot.lateral0, v0: lot.x1 - box.x1, v1: lot.x1 - box.x0 };
+    case '-lateral':
+      return { u0: box.x0 - lot.x0, u1: box.x1 - lot.x0, v0: box.lateral0 - lot.lateral0, v1: box.lateral1 - lot.lateral0 };
+    case '+lateral':
+      return { u0: box.x0 - lot.x0, u1: box.x1 - lot.x0, v0: lot.lateral1 - box.lateral1, v1: lot.lateral1 - box.lateral0 };
+  }
+}
+
 /** A point of a lot in the same frame: `u` along its front, `v` back from its road. */
 export function lotPoint(lot: LandBox, front: LotFront, u: number, v: number): { x: number; lateral: number } {
   const b = lotBox(lot, front, u, u, v, v);
@@ -102,6 +130,7 @@ const SALT_LANE_AT = 0xe101;
 const SALT_BUILT = 0xe201;
 const SALT_ENTRANCE = 0xe301;
 const SALT_GARDEN_SIDE = 0xe401;
+const SALT_CORNER = 0xe4a1;
 
 /** A lot's yard, garden and entrance, from hash(seed, its parcel's id). `row` is its block's row. */
 export function furnishLot(seed: number, id: number, box: LandBox, front: LotFront, road: number, row: number): HamletLot {
@@ -110,7 +139,7 @@ export function furnishLot(seed: number, id: number, box: LandBox, front: LotFro
   const built = r(SALT_BUILT) < (HOUSE_SHARE_BY_ROW[row] ?? 0);
   const entrance = (u0: number, u1: number): { x: number; lateral: number } => lotPoint(box, front, u0 + (u1 - u0) * (0.3 + 0.4 * r(SALT_ENTRANCE)), 0);
   const whole: LandBox = { x0: box.x0, x1: box.x1, lateral0: box.lateral0, lateral1: box.lateral1 };
-  if (!built) return { road, front, built, entrance: entrance(0, width), yard: null, garden: whole };
+  if (!built) return { road, front, built, entrance: entrance(0, width), yard: null, garden: whole, corner: null };
   // The garden behind the yard or beside it: by hash where the lot has room for either, and
   // where neither has much, the strip left behind.
   const behind = depth - HAMLET_YARD_DEPTH_M;
@@ -127,6 +156,7 @@ export function furnishLot(seed: number, id: number, box: LandBox, front: LotFro
       entrance: entrance(u0, u1),
       yard: lotBox(box, front, u0, u1, 0, depth),
       garden: lotBox(box, front, first ? 0 : HAMLET_YARD_WIDTH_M, first ? beside : width, 0, depth),
+      corner: null,
     };
   }
   return {
@@ -136,7 +166,51 @@ export function furnishLot(seed: number, id: number, box: LandBox, front: LotFro
     entrance: entrance(0, width),
     yard: lotBox(box, front, 0, width, 0, HAMLET_YARD_DEPTH_M),
     garden: lotBox(box, front, 0, width, HAMLET_YARD_DEPTH_M, depth),
+    corner: null,
   };
+}
+
+/** Two roads meet at a lot's corner where each runs on along its side at least this far (m). */
+const CORNER_RUN_M = 6;
+
+/**
+ * The street corner `lot` has the say of among `roads`, or null (LotCorner). A junction's hash
+ * picks the side of each road its things stand on, whichever block asks, so the lots round it
+ * agree; the front lane has lots beyond it only. Where none of `lots` (the segment's) is on the side
+ * of a road out from the line that the hash picks, the other side has it; by the segment's own
+ * boundary roads (`ends`), whose other side is another segment's, the corner is left to the hash.
+ */
+export function lotCorner(seed: number, lot: LandBox, roads: readonly LandRoad[], lots: readonly LandBox[], ends: readonly number[]): LotCorner | null {
+  let best: LotCorner | null = null;
+  for (const x of ['-x', '+x'] as const) {
+    const cx = x === '-x' ? lot.x0 : lot.x1;
+    for (const lateral of ['-lateral', '+lateral'] as const) {
+      const cl = lateral === '-lateral' ? lot.lateral0 : lot.lateral1;
+      // The road along each side, from the corner on.
+      const across = roads.find((r) => {
+        if (Math.abs((x === '-x' ? r.x1 : r.x0) - cx) > EPS || r.lateral0 > cl + EPS || r.lateral1 < cl - EPS) return false;
+        return (lateral === '-lateral' ? r.lateral1 - cl : cl - r.lateral0) >= CORNER_RUN_M;
+      });
+      const along = roads.find((r) => {
+        if (Math.abs((lateral === '-lateral' ? r.lateral1 : r.lateral0) - cl) > EPS || r.x0 > cx + EPS || r.x1 < cx - EPS) return false;
+        return (x === '-x' ? r.x1 - cx : cx - r.x0) >= CORNER_RUN_M;
+      });
+      if (!across || !along) continue;
+      // The front lane is a road of each block's own, one street all the same.
+      const frontLane = along.lateral0 <= MIDDLE_BAND_MIN + EPS;
+      const street = frontLane ? 0 : along.id & 0x7fff;
+      const pick = (salt: number): boolean => hash01(seed, across.id, SALT_CORNER + salt * 0x10000 + street) < 0.5;
+      // Lots lie on both sides of a road only where the other runs on past it.
+      const through = frontLane || (along.x0 < across.x0 - EPS && along.x1 > across.x1 + EPS);
+      const past = across.lateral0 < along.lateral0 - EPS && across.lateral1 > along.lateral1 + EPS;
+      const facing = (): boolean =>
+        ends.includes(across.id) || lots.some((o) => Math.abs((x === '-x' ? o.x1 - across.x0 : o.x0 - across.x1)) <= EPS && Math.abs((lateral === '-lateral' ? o.lateral0 : o.lateral1) - cl) <= EPS);
+      if ((through && (x === '-x') !== pick(0) && facing()) || (past && !frontLane && (lateral === '-lateral') !== pick(1))) continue;
+      const crossing = frontLane && across.crossing !== null;
+      if (!best || (crossing && !best.crossing)) best = { x, lateral, crossing };
+    }
+  }
+  return best;
 }
 
 /** What a zone's layout asks of the line's exclusions (world/landuse.ts, Exclusions). */
