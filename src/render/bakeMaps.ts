@@ -527,6 +527,13 @@ function addWaveRow(slopes: Float32Array, slopeX: Float64Array, slopeY: Float64A
   }
 }
 
+/** The steepest of a row of slopes. */
+function steepest(slopes: Float32Array, from: number): number {
+  let max = 0;
+  for (let i = from; i < from + 2 * WAVE_TILE_SIZE; i++) max = Math.max(max, Math.abs(slopes[i]!));
+  return max;
+}
+
 /** Store a row of slopes, over the steepest, as two bytes of each texel. */
 function storeSlopes(slopes: Float32Array, from: number, max: number, data: Uint8Array, to: number): void {
   for (let x = 0; x < WAVE_TILE_SIZE; x++) {
@@ -567,7 +574,7 @@ export function bakeWaves(seed: number): Raster {
       for (let y = 0; y < size; y++) addWaveRow(slopes, slopeX, slopeY, y * size * 2, ky * y, kx);
     }
     let max = 0;
-    for (let i = 0; i < slopes.length; i++) max = Math.max(max, Math.abs(slopes[i]!));
+    for (let y = 0; y < size; y++) max = Math.max(max, steepest(slopes, y * size * 2));
     for (let y = 0; y < size; y++) storeSlopes(slopes, y * size * 2, max, raster.data, y * size * 4 + 2 * k);
   });
   return raster;
