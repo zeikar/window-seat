@@ -616,6 +616,38 @@ export const PARCEL_FRAME: Readonly<
 };
 
 /**
+ * A frame of each preset at the two views #98's hamlet changes (lanes, lots, yards and gardens,
+ * houses facing their lane), at 640×360 as CI measures them; before it the frame was
+ * {@link PARCEL_FRAME}'s `after` (4351937), which every other view still is, and programs,
+ * textures and render targets are unchanged. Every count fits its budget as it was:
+ * - Calls: fewer at both views on every preset. The hamlet's ground (lanes, yards, gardens) draws
+ *   in the band's own ground mesh, where the village layer had a mesh of its own per slot.
+ * - Grass: yards and gardens grow none, so the hamlets' is a fraction of what it was.
+ * - Trees: fewer lots are without a house, so fewer hold garden trees.
+ * The factors stay as #97 left them; its station is still the frame that needs them.
+ */
+export const HAMLET_FRAME: Readonly<
+  Record<QualityPreset, Readonly<Record<'village' | 'station', ParcelFrameCounts & { readonly treeTriangles: number }>>>
+> = {
+  low: {
+    village: { calls: 85, triangles: 33406, grassTriangles: 0, treeTriangles: 2652 },
+    station: { calls: 127, triangles: 36630, grassTriangles: 0, treeTriangles: 2964 },
+  },
+  medium: {
+    village: { calls: 122, triangles: 77707, grassTriangles: 29004, treeTriangles: 5616 },
+    station: { calls: 191, triangles: 113801, grassTriangles: 58308, treeTriangles: 5928 },
+  },
+  high: {
+    village: { calls: 152, triangles: 94379, grassTriangles: 29004, treeTriangles: 9828 },
+    station: { calls: 245, triangles: 132923, grassTriangles: 58308, treeTriangles: 7488 },
+  },
+  ultra: {
+    village: { calls: 156, triangles: 251497, grassTriangles: 186120, treeTriangles: 9828 },
+    station: { calls: 247, triangles: 162457, grassTriangles: 87840, treeTriangles: 7488 },
+  },
+};
+
+/**
  * The trees' own triangles (#97: forests, orchards, groves and the hamlets' garden trees, every
  * pass's) each preset may draw at any reference view, apart from its triangle factor: its worst
  * view in {@link PARCEL_FRAME} (`treeTriangles`), rounded up to 10 000 (the portal's on every

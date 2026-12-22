@@ -454,7 +454,7 @@ describe('World', () => {
         'trees-cedar', 'trees-broadleaf', 'trees-bush', 'trees-bamboo', 'sea-wall', 'tunnel-hills',
       ].sort(),
     );
-    for (const ground of ['embankment', 'wires', 'paddies', 'crossing-road', 'hamlet-ground', 'forest-ground', 'river-valley', 'shore', 'tunnel-walls']) {
+    for (const ground of ['embankment', 'wires', 'paddies', 'crossing-road', 'forest-ground', 'river-valley', 'shore', 'tunnel-walls']) {
       expect(others.has(ground), ground).toBe(true);
     }
     world.bands.far.traverse((o) => {

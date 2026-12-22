@@ -118,18 +118,19 @@ export interface EmbankmentSample {
 }
 
 /**
- * What covers a ground strip: its parcel's kind (world/landuse.ts), `verge` for open grass the
+ * What covers a ground strip: its parcel's kind (world/landuse.ts), but a hamlet's lot is its
+ * bare `yard` and its `garden` (world/hamlets.ts), one strip each; `verge` for open grass the
  * land use leaves out beside a line feature (a station's yard, a crossing's, a bridge's or a
  * tunnel's clearance), or `shore` for what it leaves out beyond the coast's land reach (the
  * ground under the sea wall, the sand and the sea: world/coast.ts, landReach).
  */
-export type GroundCover = ParcelKind | 'verge' | 'shore';
+export type GroundCover = ParcelKind | 'yard' | 'garden' | 'verge' | 'shore';
 
 /**
  * The middle band's ground in a chunk: one strip for each parcel of the land use
- * (world/landuse.ts) that lies in the chunk, clipped to it, and `verge` and `shore` strips for
- * the open ground the layout leaves out between them (none lies under a road, farm track,
- * ditch, parcel or river valley). The parcels lie between the roads, tracks and ditches and keep clear of the
+ * (world/landuse.ts) that lies in the chunk (two for a lot: its yard and its garden), clipped
+ * to it, and `verge` and `shore` strips for the open ground the layout leaves out between them
+ * (none lies under a road, farm track, ditch, parcel or river valley). The parcels lie between the roads, tracks and ditches and keep clear of the
  * river valleys, so nothing is cut out of them.
  */
 export interface GroundStrip {
@@ -139,8 +140,8 @@ export interface GroundStrip {
   row: number;
   /**
    * The parcel's whole extent along the line (chunk-local, unclipped): its levees run round the
-   * whole parcel, so a parcel cut by a chunk edge keeps them where it really ends. A verge
-   * strip's is its own. Across the line the parcel is the strip.
+   * whole parcel, so a parcel cut by a chunk edge keeps them where it really ends. A yard's, a
+   * garden's and a verge strip's are their own. Across the line the parcel is the strip.
    */
   parcelX0: number;
   parcelX1: number;
@@ -406,22 +407,20 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
   const strips: GroundStrip[] = [];
   // One strip per parcel in the chunk: the parcels lie between the roads, tracks and ditches,
   // and clear of the river valleys (world/landuse.ts).
+  const strip = (p: LandParcel, box: LandBox, cover: GroundCover): void => {
+    const x0 = Math.max(box.x0, 0);
+    const x1 = Math.min(box.x1, length);
+    if (x1 <= x0) return;
+    const { lateral0, lateral1 } = box;
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
+  };
   for (const p of land.parcels) {
-    const x0 = Math.max(p.x0, 0);
-    const x1 = Math.min(p.x1, length);
-    if (x1 <= x0) continue;
-    strips.push({
-      parcel: p.id,
-      row: parcelRow(p),
-      parcelX0: p.x0,
-      parcelX1: p.x1,
-      cover: p.kind,
-      shade: hash01(seed, p.id, SALT_PARCEL_SHADE),
-      x0,
-      x1,
-      lateral0: p.lateral0,
-      lateral1: p.lateral1,
-    });
+    if (!p.lot) {
+      strip(p, p, p.kind);
+      continue;
+    }
+    if (p.lot.yard) strip(p, p.lot.yard, 'yard');
+    strip(p, p.lot.garden, 'garden');
   }
   // The open ground the layout leaves out beside the line's features (world/landuse.ts,
   // exclusions): everything of the band the parcels, roads, tracks and ditches leave, but the

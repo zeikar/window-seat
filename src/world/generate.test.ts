@@ -186,9 +186,10 @@ const overlap = (a: LandBox, b: LandBox): boolean =>
 const MANY_SEEDS = Array.from({ length: 200 }, (_, i) => (Math.imul(i + 1, 0x9e3779b1) >>> 0) % 0xffffffff);
 
 describe('ground strips', () => {
-  it('lay one strip per parcel, clipped to the chunk, of its kind, with its whole extent along the line (200 seeds)', () => {
+  it('lay one strip per parcel, clipped to the chunk, of its kind, with its whole extent along the line, or a lot\u2019s yard and garden (200 seeds)', () => {
     let parcels = 0;
     const kinds = new Set<string>();
+    const covers = new Set<string>();
     const open = new Set<string>();
     for (const seed of MANY_SEEDS) {
       for (const index of [-2, 3, 11, 24]) {
@@ -202,14 +203,21 @@ describe('ground strips', () => {
           }
           parcels++;
           kinds.add(p.kind);
-          expect(mine.length, `seed ${seed} chunk ${index} parcel ${p.id}`).toBe(1);
-          const s = mine[0] as GroundStrip;
-          expect(s.cover).toBe(p.kind);
-          expect(s.row).toBe(parcelRow(p));
-          expect([s.x0, s.x1, s.lateral0, s.lateral1]).toEqual([Math.max(p.x0, 0), Math.min(p.x1, chunk.length), p.lateral0, p.lateral1]);
-          expect([s.parcelX0, s.parcelX1]).toEqual([p.x0, p.x1]);
-          expect(s.shade).toBeGreaterThanOrEqual(0);
-          expect(s.shade).toBeLessThan(1);
+          // A hamlet's lot is its yard and its garden, each its own strip where it lies in the chunk.
+          const laid: { cover: string; box: LandBox }[] = p.lot
+            ? [...(p.lot.yard ? [{ cover: 'yard', box: p.lot.yard }] : []), { cover: 'garden', box: p.lot.garden }]
+            : [{ cover: p.kind, box: p }];
+          const here = laid.filter(({ box }) => box.x1 > 0 && box.x0 < chunk.length);
+          expect(mine.map((s) => s.cover), `seed ${seed} chunk ${index} parcel ${p.id}`).toEqual(here.map((l) => l.cover));
+          here.forEach(({ cover, box }, i) => {
+            const s = mine[i] as GroundStrip;
+            covers.add(cover);
+            expect(s.row).toBe(parcelRow(p));
+            expect([s.x0, s.x1, s.lateral0, s.lateral1]).toEqual([Math.max(box.x0, 0), Math.min(box.x1, chunk.length), box.lateral0, box.lateral1]);
+            expect([s.parcelX0, s.parcelX1]).toEqual([box.x0, box.x1]);
+            expect(s.shade).toBeGreaterThanOrEqual(0);
+            expect(s.shade).toBeLessThan(1);
+          });
         }
         // Every other strip is the open ground between them, within the band.
         for (const s of strips) {
@@ -234,6 +242,7 @@ describe('ground strips', () => {
     }
     expect(parcels).toBeGreaterThan(5000);
     expect([...kinds].sort()).toEqual([...PARCEL_KINDS].sort());
+    expect([...covers].sort()).toEqual([...PARCEL_KINDS, 'yard', 'garden'].sort());
     expect(open.has('verge') && open.has('shore')).toBe(true);
   });
 
@@ -418,12 +427,11 @@ describe('continuity across chunk boundaries', () => {
             expect(inStrips, `seed ${seed} chunk ${a.index} at ${x}, ${l}`).toBe(cut || valley ? 0 : 1);
           }
         }
-        // A parcel cut by the boundary continues as the same strip on the other side.
+        // A parcel (a lot's yard, its garden) cut by the boundary continues as the same strip on the other side.
         for (const last of strips.filter((s) => s.x1 === CHUNK_LENGTH && s.parcel !== null)) {
-          const first = b.middle.groundStrips.find((s) => s.parcel === last.parcel);
-          expect(first, `seed ${seed} chunk ${a.index} parcel ${last.parcel}`).toBeDefined();
+          const first = b.middle.groundStrips.find((s) => s.parcel === last.parcel && s.cover === last.cover);
+          expect(first, `seed ${seed} chunk ${a.index} ${last.cover} ${last.parcel}`).toBeDefined();
           expect(first?.x0).toBe(0);
-          expect(first?.cover).toBe(last.cover);
           expect(first?.shade).toBe(last.shade);
           expect([first?.lateral0, first?.lateral1]).toEqual([last.lateral0, last.lateral1]);
           expect(first?.parcelX0).toBeCloseTo(last.parcelX0 - CHUNK_LENGTH, 9);

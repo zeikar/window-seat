@@ -42,10 +42,11 @@ import { Wind } from './wind';
 // rice (tufts on the ground's own rows along the line, RICE_ROW_M apart, standing in a paddy
 // block's water: the train runs parallel to the rows, so they never strobe), a levee's grass
 // (a row along the top of each of the four levees round a paddy block, lifted onto it:
-// render/parcels.ts) or a yard's (grass, sparser: a hamlet's, clear of every house's box and its
-// gravel yard, and the verge the land use leaves beside the line's features). A paddy's water (the parcel within its levees, all four sides) holds only rice; a
-// crossing road, a bridge's river valley, a tunnel's hill, the forest, the groves and the shore
-// (the ground beyond the coast's land reach, under its sand) hold none, and no clump is nearer
+// render/parcels.ts) or rough, sparser grass (a hamlet's land without lots, clear of anything
+// standing on it, and the verge the land use leaves beside the line's features). A paddy's water
+// (the parcel within its levees, all four sides) holds only rice; a hamlet's yards (bare earth)
+// and gardens, a crossing road, a bridge's river valley, a tunnel's hill, the forest, the groves
+// and the shore (the ground beyond the coast's land reach, under its sand) hold none, and no clump is nearer
 // than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's lanes,
 // farm tracks and ditches hold none either: they lie between the parcels.
 //
@@ -88,7 +89,7 @@ export interface GrassRegion {
   readonly start: number;
 }
 
-/** A box no village grass stands in (a house with its yard, a vending machine): chunk-local `x`, lateral (m). */
+/** A box no village grass stands in (a house, a vending machine): chunk-local `x`, lateral (m). */
 export interface GrassBox {
   readonly x0: number;
   readonly x1: number;
@@ -148,15 +149,17 @@ function coverKind(cover: GroundCover): 'paddy' | KindCode | null {
     case 'orchard':
       return GRASS_KIND.grass;
     // The verge beside the line's features (a station's yard) is rough, sparse grass, as a
-    // hamlet's yard is.
+    // hamlet's land without lots is.
     case 'verge':
     case 'hamlet':
       return GRASS_KIND.village;
     // The forest's and the groves' floor is under their trees; the shore under the coast's
-    // sea wall, sand and sea.
+    // sea wall, sand and sea. A lot's yard is bare, swept earth, and its garden is dug.
     case 'forest':
     case 'grove':
     case 'shore':
+    case 'yard':
+    case 'garden':
       return null;
   }
 }
@@ -250,14 +253,17 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
     else if (f.kind === 'tunnel') blocked.push([f.x0 - TUNNEL_HILL_REACH, f.x1 + TUNNEL_HILL_REACH]);
   }
 
-  // The village's houses (their gravel yards) and vending machines, nearest first. Village
-  // grass stops short of the nearest box the table has no room for, so none grows in one.
+  // The houses and vending machines that stand on village grass, nearest first (a lot's yard is
+  // bare, so few do). That grass stops short of the nearest box the table has no room for, so
+  // none grows in one.
   const boxes: GrassBox[] = [];
   for (const h of chunk.middle.houses) {
     boxes.push({ x0: h.x - h.halfX, x1: h.x + h.halfX, l0: h.lateral - h.halfLateral, l1: h.lateral + h.halfLateral });
   }
   for (const v of chunk.middle.vendingMachines) boxes.push({ x0: v.x - 0.8, x1: v.x + 0.8, l0: v.lateral - 0.8, l1: v.lateral + 0.8 });
-  const inReach = boxes.filter((b) => b.l0 < range && b.x1 > 0 && b.x0 < chunk.length).sort((a, b) => a.l0 - b.l0);
+  const grown = chunk.middle.groundStrips.filter((s) => coverKind(s.cover) === GRASS_KIND.village);
+  const onGrass = (b: GrassBox): boolean => grown.some((s) => b.x1 > s.x0 && b.x0 < s.x1 && b.l1 > s.lateral0 && b.l0 < s.lateral1);
+  const inReach = boxes.filter((b) => b.l0 < range && onGrass(b)).sort((a, b) => a.l0 - b.l0);
   const exclusions = inReach.slice(0, GRASS.maxExclusions);
   const villageReach = inReach[GRASS.maxExclusions]?.l0 ?? range;
 

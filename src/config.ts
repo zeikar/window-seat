@@ -1548,21 +1548,29 @@ export const CROSSING_BLINK_PERIOD_S = 1;
 //
 // Houses, vending machines and trees stand on the land use's hamlet, forest, orchard and grove
 // parcels (world/landuse.ts), whose kinds follow the biome weights block row by block row. A
-// hamlet parcel is cut into lots, each holding at most one house (with, now and then, vending
-// machines in front) or a few garden trees; a forest parcel is a jittered grid of trees, an
-// orchard a square grid of small fruit trees and a grove one of bamboo or broadleaf clumps.
-// Everything keeps VILLAGE_FEATURE_CLEARANCE_M clear of every line feature's extent (stations,
-// crossing roads, tunnels, bridges) and stays inside its own lot or grid cell, so nothing
+// hamlet's lanes and lots come with the land use (world/hamlets.ts); each lot holds at most one
+// house (with, now and then, vending machines in front) or a few garden trees; a forest parcel
+// is a jittered grid of trees, an orchard a square grid of small fruit trees and a grove one of
+// bamboo or broadleaf clumps.
+// Everything keeps VILLAGE_FEATURE_CLEARANCE_M clear of every station's, tunnel's and bridge's
+// extent, and stays inside its own lot or grid cell, so nothing
 // overlaps.
 
-/** A lot's nominal side (m): hamlet parcels are cut into lots at least this long and this deep. */
+/** A lot's least length along its road (m): a hamlet's land along a road is cut into lots at least this long. */
 export const HOUSE_LOT_M = 16;
-/** Lots keep this far in from their parcel's edges (m), so houses stand off its borders. */
-export const LOT_MARGIN_M = 1.5;
+/** Houses keep this far in from their yard's sides (m), where the yard is wide enough. */
+export const LOT_MARGIN_M = 2;
 /** Share of lots holding a house, per row of the land use's blocks (world/landuse.ts, parcelRow; nearest first). */
-export const HOUSE_SHARE_BY_ROW: readonly number[] = [0.45, 0.55, 0.6];
-/** A house's quarter-turn orientation is jittered by up to this much either way (degrees). */
-export const HOUSE_ROTATION_JITTER_DEG = 9;
+export const HOUSE_SHARE_BY_ROW: readonly number[] = [0.85, 0.8, 0.75];
+/**
+ * How far a house's front wall stands back from its lot's front edge (m), and at least how far
+ * with vending machines before it. The houses along a lane line up within that, and so stand
+ * within LANDUSE_FRONT_SETBACK_M of it however they are jittered.
+ */
+export const HOUSE_SETBACK_MIN_M = 3.2;
+export const HOUSE_SETBACK_MAX_M = 4.6;
+/** A house faces its lane, turned off it by up to this much either way (degrees). */
+export const HOUSE_ROTATION_JITTER_DEG = 5;
 /** A house's size is scaled by a factor in this range. */
 export const HOUSE_SCALE_MIN = 0.92;
 export const HOUSE_SCALE_MAX = 1.08;
@@ -1575,20 +1583,19 @@ export const HOUSE_TYPE_ODDS: Readonly<Record<'hipped' | 'gabled' | 'storehouse'
 /**
  * House shapes at scale 1 (m): walls `width` along the house's own x by `depth` along its z,
  * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run), its
- * `overhang` past the walls, and the gravel `yard` round the walls. `hipped` is a one-storey
- * farmhouse under a hipped kawara roof, `gabled` a two-storey house under a gabled roof with a
- * pent roof at the first floor, and `storehouse` a white plastered kura under a steep gabled
- * roof.
+ * `overhang` past the walls. `hipped` is a one-storey farmhouse under a hipped kawara roof,
+ * `gabled` a two-storey house under a gabled roof with a pent roof at the first floor, and
+ * `storehouse` a white plastered kura under a steep gabled roof.
  */
 export const HOUSE_SHAPES: Readonly<
   Record<
     'hipped' | 'gabled' | 'storehouse',
-    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number; yard: number }
+    { width: number; depth: number; wallHeight: number; storeys: number; pitch: number; overhang: number }
   >
 > = {
-  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8, yard: 2 },
-  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6, yard: 2 },
-  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5, yard: 1.2 },
+  hipped: { width: 11, depth: 8, wallHeight: 3, storeys: 1, pitch: 0.5, overhang: 0.8 },
+  gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
+  storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
 };
 /** Inverted-hull outline width on houses (m): wider than OUTLINE_WIDTH_M, as they stand further away. */
 export const HOUSE_OUTLINE_WIDTH_M = 0.1;
@@ -1602,16 +1609,45 @@ export const VILLAGE_VENDING_AT_CROSSING_MAX = 3;
 export const VILLAGE_VENDING_WIDTH_M = 1;
 export const VILLAGE_VENDING_DEPTH_M = 0.8;
 export const VILLAGE_VENDING_HEIGHT_M = 1.83;
-/** Room kept in front of a house for its vending machines (m). */
+/** Room kept in front of a house for its vending machines, from its lot's front edge to its eaves (m). */
 export const VILLAGE_VENDING_FRONT_M = 2.4;
+/** How far a house's vending machines keep from its lot's front edge, and from the middle of its entrance (m). */
+export const VILLAGE_VENDING_EDGE_M = 0.3;
+export const VILLAGE_VENDING_ENTRANCE_M = 1.5;
 /** Village content keeps this far clear of every line feature's extent (m). */
 export const VILLAGE_FEATURE_CLEARANCE_M = 6;
 /**
  * A station keeps its extent (plus the clearance) free out to this lateral distance (m), for
  * its platform, building and forecourt; beyond it the village goes on behind the station.
- * Crossing roads, tunnels and bridges keep their extent free at every lateral distance.
+ * Tunnels and bridges keep their extent free at every lateral distance; a crossing's road runs
+ * on as a lane, which a hamlet's lots line (world/hamlets.ts).
  */
 export const STATION_YARD_LATERAL_M = 48;
+
+// A hamlet's lanes and lots (world/hamlets.ts)
+
+/** A hamlet's lane: narrow and paved (m). */
+export const HAMLET_LANE_WIDTH_M = 3.6;
+/** Share of a block's hamlets laid out with spines out from the line; the rest have a lane along each row. */
+export const HAMLET_ACROSS_SHARE = 0.6;
+/**
+ * A lot is at least this deep back from its lane (m): spines and lanes along a row are laid no
+ * closer than two such lots back to back. At a row's ends the lots facing the boundary roads
+ * are HAMLET_END_LOT_DEPTH_M deep.
+ */
+export const HAMLET_LOT_MIN_DEPTH_M = 18;
+export const HAMLET_END_LOT_DEPTH_M = 20;
+/**
+ * A lot's bare yard reaches this far back from its front edge (m), past its house, with the
+ * garden behind it; or, on a lot with room beside the house, it is this wide with the garden
+ * next to it. A garden is at least HAMLET_GARDEN_MIN_M wide or deep, unless the lot has room
+ * for neither: then it is the strip left behind the yard.
+ */
+export const HAMLET_YARD_DEPTH_M = 15.5;
+export const HAMLET_YARD_WIDTH_M = 16;
+export const HAMLET_GARDEN_MIN_M = 3.5;
+/** A garden's vegetable rows run along the line (as RICE_ROW_M's do), this far apart (m). */
+export const GARDEN_ROW_M = 1.1;
 
 /** Share of empty village lots with garden trees, and the most trees in one lot. */
 export const GARDEN_TREE_SHARE = 0.6;
