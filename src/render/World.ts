@@ -56,6 +56,8 @@ export function viewHalfWidth(lateral: number): number {
 export const SHADOW_NON_CASTERS: readonly RegExp[] = [
   /^embankment$/,
   /^wires$/,
+  // Bolts, insulators and a drum: slivers in the poles' own shadows, for a draw each per cascade.
+  /^pole-(hardware|transformer|cable-box)$/,
   /^paddies$/,
   /^crossing-road/,
   /-ground$/,

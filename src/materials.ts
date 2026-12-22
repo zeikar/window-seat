@@ -205,10 +205,25 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: true,
   },
-  /** A crossing's unlit signal lens: smooth glass. */
+  /**
+   * A crossing barrier's arm: a smooth tube under a coat of clear varnish, as `vertexPaintedMetal`
+   * else. The coat's gloss is its low roughness, with no layer (and no shader variant) of its own.
+   */
+  barrierPaint: {
+    albedo: 'NEUTRAL_ALBEDO',
+    roughness: 0.25,
+    metalness: 0,
+    f0: 0.05,
+    normalStrength: 0,
+    rim: 0.6,
+    rampSoftness: SOFT,
+    steppedHighlight: false,
+    outline: true,
+  },
+  /** A crossing's unlit signal lens: a polished glass dome. */
   signalLens: {
     albedo: 'CROSSING.lampUnlit',
-    roughness: 0.3,
+    roughness: 0.15,
     metalness: 0,
     f0: 0.04,
     normalStrength: 0,
@@ -340,18 +355,6 @@ export const SURFACES = {
     normalStrength: GROUND_NORMAL_STRENGTH,
     rim: 0,
     rampSoftness: GROUND_SOFTNESS,
-    steppedHighlight: false,
-    outline: false,
-  },
-  /** Overhead wires: thin dark cable that catches a glint of the sun. */
-  wire: {
-    albedo: 'ALBEDO.wire.0',
-    roughness: 0.45,
-    metalness: 0,
-    f0: 0.04,
-    normalStrength: 0,
-    rim: 0.3,
-    rampSoftness: SOFT,
     steppedHighlight: false,
     outline: false,
   },

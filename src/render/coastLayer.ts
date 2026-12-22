@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, type ShaderMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Mesh, type ShaderMaterial } from 'three';
 import {
   BEACH_WIDTH_M,
   CHUNK_LENGTH,
@@ -16,7 +16,7 @@ import { seaWallPieces, shoreLateral, type SeaWall, type ShoreSample } from '../
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { MAX_CROSSINGS } from './crossings';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
+import { createOutlineMaterial, createSurfaceMaterial } from './surface';
 import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_SAND, SURFACE_WATER } from './watersideMaterial';
 
 /*
@@ -151,14 +151,15 @@ function wallIndex(): number[] {
 
 /** The sea wall behind the beach, where it lies within the middle band, with a gap at each crossing; outlined (from Medium up by the depth edges). */
 class SeaWallMesh {
-  readonly mesh: Mesh;
+  /** One instance, so it draws with the poles' and platforms' concrete program and needs none of its own. */
+  readonly mesh: InstancedMesh;
   readonly outline: Mesh;
 
   constructor(material: ShaderMaterial, outline: ShaderMaterial) {
     const g = dynamicGeometry(MAX_WALL_PIECES * PIECE_VERTICES, { position: 3, normal: 3 }, wallIndex());
-    this.mesh = new Mesh(g, material);
+    this.mesh = new InstancedMesh(g, material, 1);
     this.mesh.name = 'sea-wall';
-    this.outline = createOutline(this.mesh, outline);
+    this.outline = new Mesh(g, outline);
     this.outline.name = 'sea-wall-outline';
   }
 
@@ -207,7 +208,10 @@ class SeaWallMesh {
     const g = this.mesh.geometry;
     for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
     g.setDrawRange(0, count * (3 + 2) * 6);
-    if (count > 0) g.computeBoundingSphere();
+    if (count > 0) {
+      g.computeBoundingSphere();
+      this.mesh.computeBoundingSphere();
+    }
     setDrawn(this.mesh, count > 0);
     setDrawn(this.outline, count > 0);
   }
@@ -240,6 +244,7 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
   dispose(): void {
     this.surface.mesh.geometry.dispose();
     this.wall.mesh.geometry.dispose();
+    this.wall.mesh.dispose();
   }
 }
 

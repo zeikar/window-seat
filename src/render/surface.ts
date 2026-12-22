@@ -1,4 +1,4 @@
-import { BackSide, Color, InstancedMesh, Mesh, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type PerspectiveCamera, type Texture } from 'three';
+import { BackSide, Color, InstancedMesh, Mesh, NoBlending, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type PerspectiveCamera, type Texture } from 'three';
 import {
   NORMAL_MAP_FADE_FAR_M,
   NORMAL_MAP_FADE_NEAR_M,
@@ -6,6 +6,7 @@ import {
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
   OUTLINE_WIDTH_PX,
+  WIRE_MARGIN_PX,
 } from '../config';
 import {
   ATLAS_MAP_TILES,
@@ -24,7 +25,7 @@ import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
-import { INK_LEVELS, type Ink } from './post/edges';
+import { GLASS_BLENDING, INK_LEVELS, type Ink } from './post/edges';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
@@ -859,7 +860,9 @@ uniform float uOutlineWidth;
 uniform vec2 uOutlineViewport;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
+uniform float uWireMargin;
 varying vec3 vWorld;
+varying vec2 vWire;
 ${NORMAL_GLSL}
 
 void main() {
@@ -875,6 +878,13 @@ void main() {
   // Thins with distance and is gone by the far fade distance.
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
   vec4 clip = projectionMatrix * viewMatrix * world;
+  // A wire (createWireMaterial): its true half-width on screen, and a margin for its soft edge.
+  vWire = vec2(0.0);
+  if (uWireMargin > 0.0) {
+    vWire.y = length(normal) * projectionMatrix[1][1] * uOutlineViewport.y * 0.5 / clip.w;
+    width = vWire.y + uWireMargin;
+    vWire.x = sign(normal.y) * width;
+  }
   // How the normal's direction moves the vertex on screen (px): the derivative of its projection.
   vec4 along = projectionMatrix * viewMatrix * vec4(worldNormal, 0.0);
   vec2 towards = (along.xy * clip.w - clip.xy * along.w) * uOutlineViewport;
@@ -893,17 +903,36 @@ const OUTLINE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uOutlineBase;
 uniform float uOutlineDarken;
+uniform float uWireMargin;
 varying vec3 vWorld;
+varying vec2 vWire;
 ${AERIAL_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
-  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
+  float alpha = 1.0;
+  if (uWireMargin > 0.0) {
+    // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
+    // over a pixel, and paler by as much as it is drawn wider than it is.
+    vec2 wire = vWire / max(length(vec2(dFdx(vWire.x), dFdy(vWire.x))), 1e-6);
+    float drawn = max(wire.y, 0.5);
+    alpha = clamp(drawn + 0.5 - abs(wire.x), 0.0, 1.0) * wire.y / drawn;
+  }
+  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
+
+/**
+ * CPU mirror of a wire's fragments ({@link createWireMaterial}): its opacity `offset` px of the
+ * target from its centreline, for its true half-width there in the same px.
+ */
+export function wireCoverage(offset: number, half: number): number {
+  const drawn = Math.max(half, 0.5);
+  return (Math.min(Math.max(drawn + 0.5 - Math.abs(offset), 0), 1) * half) / drawn;
+}
 
 /** The outline's width on screen (CSS px) at `distance` m from the eye, as the hull's vertex shader fades it. */
 export function outlineWidthAt(distance: number, width = OUTLINE_WIDTH_PX): number {
@@ -961,16 +990,35 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
       uOutlineViewport: registry.viewport,
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
+      uWireMargin: { value: 0 },
     },
     vertexShader: OUTLINE_VERTEX,
     fragmentShader: OUTLINE_FRAGMENT,
     side: BackSide,
+    // As opaque as the default, which three would compile apart from the wires' blending.
+    blending: NoBlending,
   });
   if (options.large) {
     registry.largeOutlines.add(material);
     material.visible = !registry.depthEdges;
     material.addEventListener('dispose', () => registry.largeOutlines.delete(material));
   }
+  return material;
+}
+
+/**
+ * Material of the overhead wires (#67): "phone-wire" antialiasing. A wire is a ribbon of vertex
+ * pairs on its centreline, whose normals point up and down, their length its radius (m); the
+ * outline shader pushes them apart to the wire's width on screen, at least a pixel of the target,
+ * and lowers its opacity by as much as it was widened, so a far wire pales and never breaks up.
+ * It is the hulls' program, so it costs none. Tested against the depth and never written to it;
+ * its blending keeps the target's alpha (the ink's mask: post/edges.ts). `baseColor` is sRGB.
+ */
+export function createWireMaterial(look: Look, baseColor: number): ShaderMaterial {
+  const material = createOutlineMaterial(look, baseColor);
+  material.uniforms.uOutlineDarken!.value = 1;
+  material.uniforms.uWireMargin!.value = WIRE_MARGIN_PX;
+  Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });
   return material;
 }
 

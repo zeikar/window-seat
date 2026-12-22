@@ -1,18 +1,13 @@
 import {
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  Color,
-  CylinderGeometry,
   Group,
   InstancedMesh,
   Matrix4,
-  Mesh,
   Vector3,
   type Material,
   type ShaderMaterial,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   CHUNK_LENGTH,
   CROSSING_ARM_RADIUS,
@@ -21,11 +16,18 @@ import {
   CROSSING_BARRIER_LATERAL,
   CROSSING_BARRIER_OFFSET_M,
   CROSSING_BARRIER_PIVOT_HEIGHT,
+  CROSSING_ARROWS_HEIGHT,
+  CROSSING_BOARD_HEIGHT,
   CROSSING_EDGE_LINE_INSET_M,
   CROSSING_EDGE_LINE_M,
   CROSSING_EDGE_LINE_OUTER_M,
+  CROSSING_HOOD_DEPTH_M,
+  CROSSING_HORN_HEIGHT,
+  CROSSING_HORN_LENGTH,
+  CROSSING_HORN_RADIUS,
   CROSSING_LAMP_HALF_SPACING,
   CROSSING_LAMP_HEIGHT,
+  CROSSING_LAMP_LIT_INTENSITY,
   CROSSING_LAMP_PLATE_RADIUS,
   CROSSING_LAMP_RADIUS,
   CROSSING_MACHINE_LATERAL,
@@ -59,18 +61,20 @@ import type { ChunkDescription } from '../world/generate';
 import { LANE_INNER } from '../world/landuse';
 import { CROSSING_HALF_EXTENT, ownsPoint } from '../world/line';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from './ChunkBuilder';
+import { box, merge, paint, solid, turned } from './parts';
 import { createLightColors, createOutline, createOutlineMaterial, createSurfaceMaterial } from './surface';
 
 /*
  * Level crossings (world/crossings.ts), as two feature layers:
  *
  * - `crossingSignals` (near band): each crossing's signal post, with its black-and-yellow
- *   bands, the striped crossing sign and the two lamps on their black backplates, and its
- *   barrier, a machine with a striped arm. Posts, sign and arm are outlined. Drawn by the chunk
+ *   bands, its horn, the striped crossing sign, the two lamps in their hooded black housings,
+ *   the arrow box, the warning board and the control box, and its barrier, a machine with a
+ *   striped arm. Posts, sign and arm are outlined. Drawn by the chunk
  *   that owns the road centre. Every frame each lamp shows the lit or the unlit red and the arm
  *   turns to the barrier's angle, from crossingState: pure in the train's distance and the ride
- *   time, so `?freeze` holds them still. A lit lamp shows its full red whatever the sun, with
- *   no glow.
+ *   time, so `?freeze` holds them still. A lit lamp shows its full red whatever the sun, and
+ *   from Medium up a glow (the bloom).
  * - `crossingRoads` (middle band, as the road runs out across the fields): each crossing's road
  *   from the track down its ramp to LANE_INNER, with white edge lines out to
  *   CROSSING_EDGE_LINE_OUTER_M; each chunk draws the part of the road inside it. From the ramp's
@@ -87,65 +91,60 @@ export const MAX_CROSSINGS = Math.ceil((CHUNK_LENGTH + CROSSING_ROAD_WIDTH_M) / 
 
 const UP_RAD = (CROSSING_ARM_UP_DEG * Math.PI) / 180;
 
-/** Fill a geometry's `color` attribute with one palette colour (linear), for a vertex-coloured merge. */
-function paint(g: BufferGeometry, hex: number): BufferGeometry {
-  const c = new Color(hex);
-  const n = g.getAttribute('position').count;
-  const data = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    data[i * 3] = c.r;
-    data[i * 3 + 1] = c.g;
-    data[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new BufferAttribute(data, 3));
-  return g;
-}
-
-function merge(parts: BufferGeometry[]): BufferGeometry {
-  const merged = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  return merged;
-}
-
 /** Alternating black and yellow, from the first stripe's colour. */
 function stripe(i: number, firstYellow: boolean): number {
   return (i % 2 === 0) === firstYellow ? CROSSING.stripeYellow : CROSSING.stripeBlack;
 }
 
 /**
- * The signal post with its lamps' backplates and bracket, the crossing sign, and the barrier's
- * machine: one vertex-coloured geometry, its origin at the post's foot, `z = −lateral` (the
- * train's side is +z).
+ * The signal post: its black and yellow bands, the horn loudspeaker on its top, the crossing sign,
+ * the two lamps' round black housings with their hoods, the box with the arrows that say which way
+ * a train comes, a warning board and a control box, and the barrier's machine beside it: one
+ * vertex-coloured geometry, its origin at the post's foot, `z = −lateral` (the train's side is +z).
  */
 function signalGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const black = CROSSING.stripeBlack;
+  const r = CROSSING_POST_RADIUS;
   const bands = Math.round(CROSSING_POST_HEIGHT / CROSSING_POST_BAND_M);
   const band = CROSSING_POST_HEIGHT / bands;
   for (let i = 0; i < bands; i++) {
-    const g = new CylinderGeometry(CROSSING_POST_RADIUS, CROSSING_POST_RADIUS, band, 12, 1);
-    g.translate(0, band * (i + 0.5), 0);
-    parts.push(paint(g, stripe(i, false)));
+    parts.push(paint(turned([[r, band * i], [r, band * (i + 1)]], 10), stripe(i, false)));
   }
-  const cap = new CylinderGeometry(CROSSING_POST_RADIUS * 1.25, CROSSING_POST_RADIUS * 1.25, 0.06, 12, 1);
-  cap.translate(0, CROSSING_POST_HEIGHT + 0.03, 0);
-  parts.push(paint(cap, black));
+  parts.push(paint(turned([[r * 1.25, CROSSING_POST_HEIGHT - 0.02], [r * 1.25, CROSSING_POST_HEIGHT + 0.04]], 10, true), black));
 
-  // The lamps' bracket across the post, their backplates (each lens shows through both faces)
-  // and a visor over each lens, front and back.
-  // The bracket ends under the backplates, short of the lenses, so its outline stays behind them.
-  const bracket = new BoxGeometry(2 * (CROSSING_LAMP_HALF_SPACING - CROSSING_LAMP_PLATE_RADIUS + 0.06), 0.07, 0.04);
-  bracket.translate(0, CROSSING_LAMP_HEIGHT, 0);
-  parts.push(paint(bracket, black));
+  // The horn, its mouth towards the road's traffic and a little down, on a stub over the cap.
+  const [mouth, throat, horn] = [CROSSING_HORN_RADIUS, 0.045, CROSSING_HORN_LENGTH];
+  for (const side of [1, -1]) {
+    const bell = turned([[throat, 0], [throat * 1.3, horn * 0.45], [mouth, horn]], 10);
+    // The mouth's inside: the same cone from within, dark.
+    const inside = turned([[mouth, horn], [throat * 1.3, horn * 0.45]], 10);
+    for (const [g, hex] of [[bell, CROSSING.fitting], [inside, black]] as const) {
+      g.rotateX(side * (Math.PI / 2 + 0.12));
+      g.translate(0, CROSSING_HORN_HEIGHT, 0);
+      parts.push(paint(g, hex));
+    }
+  }
+
+  // The lamps' bracket across the post, ending under the housings, short of the lenses, so its
+  // outline stays behind them.
+  const reach = 2 * (CROSSING_LAMP_HALF_SPACING - CROSSING_LAMP_PLATE_RADIUS + 0.06);
+  parts.push(paint(box([reach, 0.07, 0.05], [0, CROSSING_LAMP_HEIGHT, 0], ['+x', '-x']), black));
   for (const dx of CROSSING_LAMP_OFFSETS) {
-    const plate = new CylinderGeometry(CROSSING_LAMP_PLATE_RADIUS, CROSSING_LAMP_PLATE_RADIUS, 0.05, 24, 1);
-    plate.rotateX(Math.PI / 2);
-    plate.translate(dx, CROSSING_LAMP_HEIGHT, 0);
-    parts.push(paint(plate, black));
-    for (const side of [1, -1]) {
-      const visor = new BoxGeometry(CROSSING_LAMP_RADIUS * 2.1, 0.03, 0.13);
-      visor.translate(dx, CROSSING_LAMP_HEIGHT + CROSSING_LAMP_RADIUS + 0.03, side * 0.09);
-      parts.push(paint(visor, black));
+    // A housing: a thick round backplate, bevelled to its rim (each lens shows through both
+    // faces), and a deep hood over each lens.
+    const R = CROSSING_LAMP_PLATE_RADIUS;
+    const plate = turned([[R * 0.86, -0.06], [R, -0.03], [R, 0.03], [R * 0.86, 0.06]], 18, true);
+    const back = turned([[0, -0.06], [R * 0.86, -0.06]], 18);
+    for (const g of [plate, back]) {
+      g.rotateX(Math.PI / 2);
+      g.translate(dx, CROSSING_LAMP_HEIGHT, 0);
+      parts.push(paint(g, black));
+    }
+    for (const side of [1, -1] as const) {
+      const hood = hoodGeometry(side);
+      hood.translate(dx, CROSSING_LAMP_HEIGHT, 0);
+      parts.push(paint(hood, black));
     }
   }
 
@@ -155,25 +154,107 @@ function signalGeometry(): BufferGeometry {
   const piece = CROSSING_SIGN_LENGTH / stripes;
   [angle, -angle].forEach((a, board) => {
     for (let i = 0; i < stripes; i++) {
-      const g = new BoxGeometry(piece, CROSSING_SIGN_WIDTH, 0.03);
-      g.translate(-CROSSING_SIGN_LENGTH / 2 + piece * (i + 0.5), 0, 0);
+      const g = box([piece, CROSSING_SIGN_WIDTH, 0.03], [-CROSSING_SIGN_LENGTH / 2 + piece * (i + 0.5), 0, 0], [
+        ...(i > 0 ? (['-x'] as const) : []),
+        ...(i < stripes - 1 ? (['+x'] as const) : []),
+      ]);
       g.rotateZ(a);
-      g.translate(0, CROSSING_SIGN_HEIGHT, CROSSING_POST_RADIUS + 0.03 + board * 0.035);
+      g.translate(0, CROSSING_SIGN_HEIGHT, r + 0.03 + board * 0.035);
       parts.push(paint(g, stripe(i, true)));
     }
   });
 
-  // The barrier's machine, behind the arm's pivot (towards the road, +x), with a black band.
+  // Down the post, towards the train: the arrow box, a yellow warning board edged and lettered in
+  // black, and the control box on the side away from the road.
+  const front = r + 0.05;
+  const board = (width: number, height: number, y: number, z: number, hex: number, x = 0, depth = 0.04): void => {
+    parts.push(paint(box([width, height, depth], [x, y, z]), hex));
+  };
+  /** A flat mark on a board's face. */
+  const mark = (width: number, height: number, x: number, y: number, z: number, hex: number): void => {
+    parts.push(paint(box([width, height, 0.01], [x, y, z], ['+x', '-x', '+y', '-y', '-z']), hex));
+  };
+  board(0.66, 0.24, CROSSING_ARROWS_HEIGHT, front, black, 0, 0.1);
+  for (const side of [1, -1] as const) {
+    const [x, y, z] = [side * 0.17, CROSSING_ARROWS_HEIGHT, front + 0.055];
+    mark(0.13, 0.05, x - side * 0.03, y, z, CROSSING.arrow);
+    parts.push(paint(arrowHead(x + side * 0.03, y, z, side * 0.09, 0.075), CROSSING.arrow));
+  }
+  board(0.5, 0.36, CROSSING_BOARD_HEIGHT, front, black);
+  mark(0.45, 0.31, 0, CROSSING_BOARD_HEIGHT, front + 0.022, CROSSING.stripeYellow);
+  for (const [w, h, x, y] of [[0.3, 0.035, 0, 0.09], [0.035, 0.14, -0.1, 0.01], [0.035, 0.14, 0.1, 0.01], [0.3, 0.035, 0, -0.09]] as const) {
+    mark(w, h, x, CROSSING_BOARD_HEIGHT + y, front + 0.026, black);
+  }
+  board(0.26, 0.42, CROSSING_BOARD_HEIGHT - 0.02, 0, CROSSING.fitting, -0.4, 0.2);
+  parts.push(paint(box([0.2, 0.06, 0.05], [-0.2, CROSSING_BOARD_HEIGHT, 0], ['+x', '-x']), CROSSING.fitting));
+
+  // The barrier's machine, behind the arm's pivot (towards the road, +x), with a black band and a
+  // lid standing over its sides.
   const mx = CROSSING_BARRIER_OFFSET_M;
   const mz = -(CROSSING_MACHINE_LATERAL - CROSSING_POST_LATERAL);
   const size = 2 * CROSSING_MACHINE_HALF_SIZE;
-  const machine = new BoxGeometry(size, CROSSING_MACHINE_HEIGHT, size);
-  machine.translate(mx, CROSSING_MACHINE_HEIGHT / 2, mz);
-  parts.push(paint(machine, CROSSING.stripeYellow));
-  const belt = new BoxGeometry(size + 0.02, 0.14, size + 0.02);
-  belt.translate(mx, CROSSING_MACHINE_HEIGHT * 0.45, mz);
-  parts.push(paint(belt, black));
+  const machine = (width: number, from: number, to: number, hex: number): void => {
+    parts.push(paint(box([width, to - from, width], [mx, (from + to) / 2, mz], ['-y']), hex));
+  };
+  machine(size - 0.03, 0, CROSSING_MACHINE_HEIGHT - 0.1, CROSSING.stripeYellow);
+  machine(size, CROSSING_MACHINE_HEIGHT * 0.62, CROSSING_MACHINE_HEIGHT * 0.75, black);
+  machine(size, CROSSING_MACHINE_HEIGHT - 0.1, CROSSING_MACHINE_HEIGHT, CROSSING.fitting);
   return merge(parts);
+}
+
+/** A flat triangle in the plane `z` with its point `length` along x from (x, y), towards the train. */
+function arrowHead(x: number, y: number, z: number, length: number, half: number): BufferGeometry {
+  const flip = length > 0 ? 1 : -1;
+  return solid([x, y - half * flip, z, x + length, y, z, x, y + half * flip, z], [0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 0, 1, 0, 0, 1], [0, 1, 2]);
+}
+
+/**
+ * A lamp's hood on one face of its housing: the upper part of a tube round the lens, longer at the
+ * top than at its sides, seen from without and within, its lip closed.
+ */
+function hoodGeometry(side: 1 | -1): BufferGeometry {
+  const [outer, inner] = [CROSSING_LAMP_RADIUS + 0.035, CROSSING_LAMP_RADIUS + 0.015];
+  const steps = 8;
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const half = (110 * Math.PI) / 180;
+  for (let s = 0; s <= steps; s++) {
+    const a = (s / steps) * 2 * half - half;
+    const [sin, cos] = [Math.sin(a), Math.cos(a)];
+    const front = side * (0.06 + CROSSING_HOOD_DEPTH_M * (0.55 + 0.45 * Math.max(cos, 0)));
+    // Outside, from the housing to the lip; the lip; inside, back to the housing.
+    const ring: readonly [number, number, number, number][] = [
+      [outer, side * 0.05, 1, 0], [outer, front, 1, 0],
+      [outer, front, 0, side], [inner, front, 0, side],
+      [inner, front, -1, 0], [inner, side * 0.05, -1, 0],
+    ];
+    for (const [r, z, out, along] of ring) {
+      position.push(r * sin, r * cos, z);
+      normal.push(sin * out, cos * out, along);
+      uv.push(0, 0);
+    }
+    if (s === steps) continue;
+    for (const k of [0, 2, 4]) {
+      const [a0, a1, b0, b1] = [s * 6 + k, s * 6 + k + 1, s * 6 + k + 6, s * 6 + k + 7];
+      if (side > 0) index.push(a0, a1, b1, a0, b1, b0);
+      else index.push(a0, b1, a1, a0, b0, b1);
+    }
+  }
+  return solid(position, normal, uv, index);
+}
+
+/** A lamp's lens: a shallow glass dome on each face of its housing, about the origin. */
+function lensGeometry(): BufferGeometry {
+  const r = CROSSING_LAMP_RADIUS;
+  return merge(
+    [1, -1].map((side) => {
+      const dome = turned([[r, 0.055], [r * 0.7, 0.08], [r * 0.3, 0.092]], 14, true);
+      dome.rotateX((side * Math.PI) / 2);
+      return dome;
+    }),
+  );
 }
 
 /** The barrier's arm in black and yellow stripes, along +x from its pivot (across the road), with the counterweight behind it. */
@@ -182,17 +263,16 @@ function armGeometry(): BufferGeometry {
   const stripes = 2 * Math.round((CROSSING_ARM_LENGTH / CROSSING_ARM_STRIPE_M - 1) / 2) + 1;
   const piece = CROSSING_ARM_LENGTH / stripes;
   for (let i = 0; i < stripes; i++) {
-    const g = new CylinderGeometry(CROSSING_ARM_RADIUS, CROSSING_ARM_RADIUS, piece, 10, 1);
-    g.rotateZ(Math.PI / 2);
-    g.translate(piece * (i + 0.5), 0, 0);
+    const g = turned([[CROSSING_ARM_RADIUS, piece * i], [CROSSING_ARM_RADIUS, piece * (i + 1)]], 10, i === stripes - 1);
+    g.rotateZ(-Math.PI / 2);
     parts.push(paint(g, stripe(i, true)));
   }
-  const weight = new BoxGeometry(CROSSING_COUNTERWEIGHT_M, 0.2, 0.16);
-  weight.translate(-CROSSING_COUNTERWEIGHT_M / 2, 0, 0);
-  parts.push(paint(weight, CROSSING.stripeBlack));
-  const hub = new CylinderGeometry(0.1, 0.1, 0.2, 12, 1);
-  hub.rotateX(Math.PI / 2);
-  parts.push(paint(hub, CROSSING.stripeBlack));
+  parts.push(paint(box([CROSSING_COUNTERWEIGHT_M, 0.2, 0.16], [-CROSSING_COUNTERWEIGHT_M / 2, 0, 0]), CROSSING.stripeBlack));
+  for (const side of [1, -1]) {
+    const hub = turned([[0.1, 0], [0.1, 0.1]], 10, true);
+    hub.rotateX((side * Math.PI) / 2);
+    parts.push(paint(hub, CROSSING.stripeBlack));
+  }
   return merge(parts);
 }
 
@@ -201,6 +281,7 @@ interface SignalKit {
   readonly arm: BufferGeometry;
   readonly lens: BufferGeometry;
   readonly material: ShaderMaterial;
+  readonly armMaterial: ShaderMaterial;
   readonly outline: ShaderMaterial;
   readonly lampLit: Material;
   readonly lampUnlit: Material;
@@ -214,28 +295,31 @@ interface SignalKit {
 interface SignalAssembly {
   readonly group: Group;
   /** Per lamp (CROSSING_LAMP_OFFSETS): its lit and its unlit lens. */
-  readonly lit: readonly [Mesh, Mesh];
-  readonly unlit: readonly [Mesh, Mesh];
+  readonly lit: readonly [InstancedMesh, InstancedMesh];
+  readonly unlit: readonly [InstancedMesh, InstancedMesh];
   readonly pivot: Group;
 }
+
+/** A mesh of one instance where the mesh stands, so it draws with the instanced furniture's programs and needs none of its own. */
+const single = (geometry: BufferGeometry, material: Material): InstancedMesh => new InstancedMesh(geometry, material, 1);
 
 function signalAssembly(kit: SignalKit): SignalAssembly {
   const group = new Group();
   group.name = 'crossing-signal';
-  const post = new Mesh(kit.signal, kit.material);
+  const post = single(kit.signal, kit.material);
   post.name = 'crossing-post';
-  const lens = (lamp: 0 | 1, lit: boolean): Mesh => {
-    const m = new Mesh(kit.lens, lit ? kit.lampLit : kit.lampUnlit);
+  const lens = (lamp: 0 | 1, lit: boolean): InstancedMesh => {
+    const m = single(kit.lens, lit ? kit.lampLit : kit.lampUnlit);
     m.name = lit ? 'crossing-lamp-lit' : 'crossing-lamp';
     m.position.set(CROSSING_LAMP_OFFSETS[lamp], CROSSING_LAMP_HEIGHT, 0);
     return m;
   };
-  const lit: [Mesh, Mesh] = [lens(0, true), lens(1, true)];
-  const unlit: [Mesh, Mesh] = [lens(0, false), lens(1, false)];
+  const lit: [InstancedMesh, InstancedMesh] = [lens(0, true), lens(1, true)];
+  const unlit: [InstancedMesh, InstancedMesh] = [lens(0, false), lens(1, false)];
   const pivot = new Group();
   pivot.name = 'crossing-barrier';
   pivot.position.set(CROSSING_BARRIER_OFFSET_M, CROSSING_BARRIER_PIVOT_HEIGHT, -(CROSSING_BARRIER_LATERAL - CROSSING_POST_LATERAL));
-  const arm = new Mesh(kit.arm, kit.material);
+  const arm = single(kit.arm, kit.armMaterial);
   arm.name = 'crossing-arm';
   pivot.add(arm, createOutline(arm, kit.outline));
   group.add(post, createOutline(post, kit.outline), lit[0], lit[1], unlit[0], unlit[1], pivot);
@@ -304,7 +388,12 @@ class SignalLayer implements FeatureLayer<ChunkDescription> {
   }
 
   dispose(): void {
-    // Every geometry and material is the kind's.
+    // Every geometry and material is the kind's; the instances are the slot's own.
+    for (const { group } of this.assemblies) {
+      group.traverse((o) => {
+        if (o instanceof InstancedMesh) o.dispose();
+      });
+    }
   }
 }
 
@@ -312,21 +401,23 @@ class SignalLayer implements FeatureLayer<ChunkDescription> {
 export const crossingSignals: LayerKind<ChunkDescription> = {
   name: 'crossing-signals',
   setup({ look }): LayerFactory<ChunkDescription> {
-    const lens = new CylinderGeometry(CROSSING_LAMP_RADIUS, CROSSING_LAMP_RADIUS, 0.12, 24, 1);
-    lens.rotateX(Math.PI / 2);
+    const lampLight = createLightColors(CROSSING.lampLight, CROSSING.lampLight, CROSSING.lampShade);
+    lampLight.uSunColor.value.multiplyScalar(CROSSING_LAMP_LIT_INTENSITY);
     const kit: SignalKit = {
       signal: signalGeometry(),
       arm: armGeometry(),
-      lens,
+      lens: lensGeometry(),
       material: createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true }),
+      armMaterial: createSurfaceMaterial(look, 'barrierPaint', { vertexColors: true }),
       outline: createOutlineMaterial(look, CROSSING.stripeYellow),
       // A lit lamp shows its own red, whatever the sun: lit by a white light of its own from
-      // straight ahead of its lens, so its face shades to its colour. No glow. (The same
-      // shader as the unlit lamp, so lighting it compiles nothing new mid-ride.)
+      // straight ahead of its lens, so its face shades to its colour, brighter than white can be
+      // on screen, so the bloom (Medium and up) puts a glow round it. (The same shader as the
+      // unlit lamp, so lighting it compiles nothing new mid-ride.)
       lampLit: createSurfaceMaterial(look, 'litLens', {
         color: CROSSING.lampLit,
         light: new Vector3(0, 0, 1),
-        lightColors: createLightColors(CROSSING.lampLight, CROSSING.lampLight, CROSSING.lampShade),
+        lightColors: lampLight,
       }),
       lampUnlit: createSurfaceMaterial(look, 'signalLens', { color: CROSSING.lampUnlit }),
     };

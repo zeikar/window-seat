@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CAMERA_ACROSS_AISLE, WIRE_ATTACH_HEIGHTS } from '../src/config';
 import { TREE_KINDS } from '../src/world/forests';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
@@ -397,5 +398,54 @@ test('the haze steps the middle band back: none on the near ground, more on each
   expect(first, where).toBeLessThan(20);
   expect(middle, where).toBeGreaterThan(first + 8);
   expect(far, where).toBeGreaterThan(middle + 8);
+  expect(problems).toEqual([]);
+});
+
+test('at Low, the wires stay whole 100 m away: each unbroken across the view, over the clouds, though a fraction of a pixel wide', async ({ page }) => {
+  const problems = collectErrors(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('./?seed=7&freeze=500&quality=low');
+  await ready(page);
+  const seen = JSON.parse(
+    await page.evaluate(
+      ([lateral, metres]) => {
+        const h = window.__windowSeat!;
+        // The wires alone against the sky and its clouds, their poles' line moved out from the seat.
+        h.setCarriageVisible(false);
+        h.setMeshesVisible('', false);
+        h.setWorldBack(0);
+        const at = h.screenPoint(500, 0, lateral);
+        h.setWorldBack(metres);
+        const back = h.screenPoint(500, 0, lateral);
+        const [cols, rows] = [1280, 720];
+        const without = h.sampleGrid(cols, rows);
+        h.setMeshesVisible('wires', true);
+        const drawn = h.sampleGrid(cols, rows);
+        window.requestAnimationFrame = () => 0;
+        // Per column, the separate wires met going down (the crossarms' pairs draw as one): runs of rows they changed.
+        const wires: number[] = [];
+        for (let x = Math.ceil(0.27 * cols); x < 0.73 * cols; x++) {
+          let runs = 0;
+          let inside = false;
+          for (let y = 0; y < rows; y++) {
+            const i = (y * cols + x) * 3;
+            const step = [0, 1, 2].reduce((n, k) => n + Math.abs(without[i + k]! - drawn[i + k]!), 0);
+            if (step >= 3 && !inside) runs++;
+            inside = step >= 3;
+          }
+          wires.push(runs);
+        }
+        return JSON.stringify({ wires, at: at.y, back: back.y });
+      },
+      [12, 100 - (12 + CAMERA_ACROSS_AISLE)] as const,
+    ),
+  ) as { wires: number[]; at: number; back: number };
+  // The line did move out: the poles' feet stand higher, nearer the horizon.
+  expect(seen.back).toBeLessThan(seen.at - 0.1);
+  const heights = new Set(WIRE_ATTACH_HEIGHTS).size;
+  const whole = seen.wires.filter((n) => n === heights).length / seen.wires.length;
+  const tally = JSON.stringify(seen.wires.reduce<Record<number, number>>((t, n) => ({ ...t, [n]: (t[n] ?? 0) + 1 }), {}));
+  test.info().annotations.push({ type: 'wires met per column', description: tally });
+  expect(whole, `columns by the wires met: ${tally}`).toBeGreaterThanOrEqual(0.95);
   expect(problems).toEqual([]);
 });

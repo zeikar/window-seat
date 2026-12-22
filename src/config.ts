@@ -769,14 +769,46 @@ export const EMBANKMENT_SAMPLE_STEP = 10;
 export const POLE_SPACING = 40;
 export const POLE_SPACING_JITTER = 6;
 export const POLE_LATERAL = 12;
-export const POLE_HEIGHT = 8;
+/**
+ * Low, as line-side poles are, so that the pole's top, its crossarms and what hangs on it show
+ * under the window's top edge (about 7 m up at the poles' distance).
+ */
+export const POLE_HEIGHT = 6.7;
 export const POLE_RADIUS = 0.15;
-/** Length of the crossarms under the top wires, across the line (m). */
+/** Length of the upper crossarm, across the line (m). */
 export const POLE_CROSSARM_LENGTH = 1.5;
-/** Heights of the wire attachment points on every pole (m), top wire first. */
-export const WIRE_ATTACH_HEIGHTS: readonly number[] = [7.6, 7.0, 6.3];
+/**
+ * The wires on every pole, top first: three high-voltage wires on the upper crossarm's
+ * insulators, two low-voltage ones on the lower crossarm's, and a telephone cable clamped to the
+ * pole's train side. Each one's height (m), offset across the line from the pole's axis (m) and
+ * radius (m).
+ */
+export const WIRE_ATTACH_HEIGHTS: readonly number[] = [6.55, 6.55, 6.55, 5.95, 5.95, 5.15];
+export const WIRE_OFFSETS: readonly number[] = [-0.66, -0.26, 0.66, -0.36, 0.36, -0.2];
+export const WIRE_RADII: readonly number[] = [0.009, 0.009, 0.009, 0.011, 0.011, 0.018];
 /** Wire sag at mid-span as a fraction of the span length. */
-export const WIRE_SAG_RATIO = 0.025;
+export const WIRE_SAG_RATIO = 0.02;
+/** The crossarms' tops lie this far under their wires, on whose insulators they stand (m). */
+export const POLE_INSULATOR_HEIGHT = 0.16;
+
+/**
+ * What hangs on the poles (world/poles.ts): the share of poles with a transformer, and of those
+ * without one the share with a cable box (the telephone cable's joint box, with its pipe down
+ * the pole). Step bolts climb every pole.
+ */
+export const POLE_TRANSFORMER_SHARE = 0.3;
+export const POLE_CABLE_BOX_SHARE = 0.45;
+/** The transformer's drum, hung beside the pole along the line: its axis from the pole's, radius, and the heights it spans (m). */
+export const POLE_TRANSFORMER_OFFSET_M = 0.47;
+export const POLE_TRANSFORMER_RADIUS = 0.27;
+export const POLE_TRANSFORMER_HEIGHTS: readonly [number, number] = [4.75, 5.55];
+/** The cable box, hung on the telephone cable beside the pole: how far along the line it reaches from the pole's axis, its radius (m). */
+export const POLE_CABLE_BOX_REACH_M = 0.95;
+export const POLE_CABLE_BOX_RADIUS = 0.085;
+/** The step bolts: the first one's height, the rise from each to the next (on the other side) and how far they stand out of the pole (m). */
+export const POLE_BOLT_FROM_M = 1.8;
+export const POLE_BOLT_STEP_M = 0.45;
+export const POLE_BOLT_LENGTH_M = 0.16;
 
 /**
  * Fence along the line: post spacing, run length in posts, share of runs that are built (m).
@@ -790,6 +822,9 @@ export const FENCE_PRESENCE = 0.8;
 export const FENCE_LATERAL = 11;
 export const FENCE_POST_HEIGHT = 1.4;
 export const FENCE_POST_RADIUS = 0.07;
+/** A post is cut up to this share short of the full height, and its top leans up to this far along the line (m). */
+export const FENCE_POST_SHORTEN = 0.06;
+export const FENCE_POST_LEAN_M = 0.035;
 
 /**
  * The middle band's nominal rows across the line (m): a block of the land use (world/landuse.ts)
@@ -1208,12 +1243,23 @@ export const KEEP_BEHIND_M = 40;
 export const CHUNK_BUILDS_PER_FRAME = 1;
 /** Least share of utility poles kept when thinned (reduced motion); 1 keeps every pole. */
 export const POLE_DENSITY_MIN = 0.25;
-/** Wire half-thickness (m) and segments per span. */
-export const WIRE_RADIUS = 0.009;
+/** Segments per wire span. */
 export const WIRE_SEGMENTS = 20;
+/**
+ * How far past its own edge a wire's ribbon is drawn (CSS px): room for its soft edge, and for a
+ * wire thinner than a pixel to be drawn one wide, down to a render scale of a half.
+ */
+export const WIRE_MARGIN_PX = 2;
+/**
+ * The wires blend over the sky and the clouds (−1 and down: render/Sky.ts) and under the window's
+ * glass (0) and its reflection (1).
+ */
+export const WIRE_RENDER_ORDER = -0.5;
 /** Fence rails: heights above the ground (m) and cross-section (m). */
 export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.25];
-export const FENCE_RAIL_SIZE = 0.07;
+export const FENCE_RAIL_SIZE = 0.08;
+/** How far a rail sags at its middle (m). */
+export const FENCE_RAIL_SAG_M = 0.035;
 /** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
 export const GROUND_TILE_M = 4;
 export const FIELD_TILE_M = 10;
@@ -1568,6 +1614,17 @@ export const CROSSING_SIGN_HEIGHT = 3.1;
 export const CROSSING_SIGN_LENGTH = 1.3;
 export const CROSSING_SIGN_WIDTH = 0.2;
 export const CROSSING_SIGN_ANGLE_DEG = 35;
+/** A lamp's hood stands out this far from its housing over the lens (m). */
+export const CROSSING_HOOD_DEPTH_M = 0.2;
+/** A lit lens's light, against the sun's 1: past the bloom's threshold on Medium and up; its screen colour holds, clipped, on Low. */
+export const CROSSING_LAMP_LIT_INTENSITY = 3;
+/** The horn loudspeakers on the post's top, one towards each side of the line: their axis's height, mouth radius and length (m). */
+export const CROSSING_HORN_HEIGHT = CROSSING_POST_HEIGHT + 0.16;
+export const CROSSING_HORN_RADIUS = 0.13;
+export const CROSSING_HORN_LENGTH = 0.24;
+/** Heights of the middles of the arrow box (which way a train comes) and the warning board on the post (m). */
+export const CROSSING_ARROWS_HEIGHT = 2;
+export const CROSSING_BOARD_HEIGHT = 1.62;
 /** Black and yellow bands along the sign's boards and the barrier's arm (m). */
 export const CROSSING_STRIPE_M = 0.22;
 export const CROSSING_ARM_STRIPE_M = 0.45;
