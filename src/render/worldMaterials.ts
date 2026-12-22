@@ -411,6 +411,7 @@ attribute float aSlope;
 uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
+uniform float uRidgeSpurs[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
 uniform float uFogDepth[RIDGE_LAYERS];
 uniform float uFootHeight[RIDGE_LAYERS];
@@ -418,6 +419,7 @@ ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
+flat varying float vSpurs;
 flat varying vec2 vFog;
 varying float vAlong;
 varying float vHeight;
@@ -434,6 +436,7 @@ void main() {
   vShaded = uRidge[layer] * (uShadowTint + uAmbient) * 1.3;
   vLit = uRidgeLit[layer] * (uSunColor + uAmbient);
   vRelief = uRidgeRelief[layer];
+  vSpurs = uRidgeSpurs[layer];
   vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
   vAlong = position.x + uRidgePhase[layer];
@@ -450,6 +453,7 @@ ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
+flat varying float vSpurs;
 flat varying vec2 vFog;
 varying float vAlong;
 varying float vHeight;
@@ -461,16 +465,13 @@ ${SLOPE_TILES_GLSL}
 
 void main() {
   // The hillside: its crest's own slope, falling away in spurs that splay down the way the crest
-  // does, and tree crowns on the nearer layers. All of it slopes of one hill, and how far they lean
-  // to the sun (as render/relief.ts's landForm) takes it from the shadow band to the light. A
-  // layer reads only the tiles it shows.
+  // does, or the tree line's crowns. All of it slopes of one hill, and how far they lean to the
+  // sun (as render/relief.ts's landForm) takes it from the shadow band to the light.
   vec2 slope = vec2(vSlope * FORM_CREST, 0.0);
   if (vRelief.z > 0.0) {
-    vec2 spur = vec2(vAlong + vSlope * vBelow * RIDGE_SPLAY, vHeight * HILL_ASPECT) * vRelief.x;
-    slope += (texture(uWaves, vec3(spur, RELIEF_LAYER)).xy * 2.0 - 1.0) * (vRelief.z * FORM_HILL);
-  }
-  if (vRelief.w > 0.0) {
-    slope += (texture(uWaves, vec3(vec2(vAlong, vHeight) * vRelief.y, RELIEF_LAYER)).zw * 2.0 - 1.0) * (vRelief.w * FORM_CROWN);
+    vec2 at = vec2(vAlong + vSpurs * vSlope * vBelow * RIDGE_SPLAY, vHeight) * vRelief.xy;
+    vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER), vRelief.w) * 2.0 - 1.0;
+    slope += mix(tile.zw, tile.xy, vSpurs) * vRelief.z;
   }
   float level = smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
 
@@ -514,8 +515,8 @@ void main() {
 export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): ShaderMaterial {
   const layered = <T>(value: (layer: number) => T): { value: T[] } => ({ value: RIDGE_LAYERS.map((_, i) => value(i)) });
   const relief = (layer: number): Vector4 => {
-    const { hillM, crownM, hill, crown } = RIDGE_RELIEF[layer]!;
-    return new Vector4(1 / hillM, 1 / crownM, hill, crown);
+    const { tileM, spurs, soften } = RIDGE_RELIEF[layer]!;
+    return new Vector4(1 / tileM, (spurs ? RIDGE_HILL_ASPECT : 1) / tileM, RIDGE_FORM.relief[layer]!, soften);
   };
   return new ShaderMaterial({
     name: 'ridge',
@@ -525,19 +526,17 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uRidge: layered((i) => new Color(ALBEDO.ridge[i])),
       uRidgeLit: layered((i) => new Color(ALBEDO.ridgeLit[i])),
       uRidgeRelief: layered(relief),
+      uRidgeSpurs: layered((i) => (RIDGE_RELIEF[i]!.spurs ? 1 : 0)),
       uRidgePhase: layered((i) => hash01(seed, i, SALT_RIDGE_RELIEF) * CHUNK_LENGTH * FAR_CHUNK_SPAN),
       uFogDepth: layered(ridgeFogDepth),
       uFootHeight: layered(ridgeFootHeight),
     },
     defines: {
       RIDGE_LAYERS: RIDGE_LAYERS.length,
-      HILL_ASPECT: RIDGE_HILL_ASPECT.toFixed(3),
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),
       FORM_CREST: RIDGE_FORM.crest.toFixed(3),
-      FORM_HILL: RIDGE_FORM.hill.toFixed(3),
-      FORM_CROWN: RIDGE_FORM.crown.toFixed(3),
       FORM_DARK: RIDGE_FORM.dark.toFixed(3),
       FORM_LIT: RIDGE_FORM.lit.toFixed(3),
     },

@@ -757,16 +757,17 @@ export const FAR_BAND_MAX = 3000;
 
 /**
  * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on each ridge layer, nearest first
- * (render/worldMaterials.ts): the hillside tile's length along the ridge (m; 5 spurs across it),
- * and the clump tile's (12 tree crowns across it), both dividing a far chunk's length, so the
- * hills run on across far chunks; and how strongly its spurs and its crowns shape it (0–1). The tree line is
- * all crowns. Farther layers have broader hills and no crowns: big calm shapes, never noise.
+ * (render/worldMaterials.ts): the tile's length along the ridge (m), which divides a far chunk's,
+ * so the hills run on across far chunks; whether it is the hillsides' tile (`spurs`: 5 across it,
+ * wooded) or the clumps' (12 across it), which are the tree line's crowns; and how many mipmap
+ * levels it is softened by. Farther layers have broader, softer hills: big calm shapes, never
+ * noise. How strongly it shapes each is materials.ts's (RIDGE_FORM).
  */
-export const RIDGE_RELIEF: readonly { readonly hillM: number; readonly crownM: number; readonly hill: number; readonly crown: number }[] = [
-  { hillM: 400, crownM: 50, hill: 0, crown: 0.9 },
-  { hillM: 1600 / 3, crownM: 64, hill: 1, crown: 0.45 },
-  { hillM: 800, crownM: 160, hill: 0.5, crown: 0 },
-  { hillM: 1600, crownM: 400, hill: 0, crown: 0 },
+export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: boolean; readonly soften: number }[] = [
+  { tileM: 50, spurs: false, soften: 0 },
+  { tileM: 1600 / 3, spurs: true, soften: 0 },
+  { tileM: 800, spurs: true, soften: 2 },
+  { tileM: 1600, spurs: true, soften: 2 },
 ];
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;

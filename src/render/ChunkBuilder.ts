@@ -182,6 +182,15 @@ export const EMBANKMENT_SAMPLES = Math.round(CHUNK_LENGTH / EMBANKMENT_SAMPLE_ST
 /** A far chunk's length (m). */
 export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
 
+/**
+ * The land is drawn after everything that stands on it, the ground first and then the far band,
+ * and before the sky dome (render/Sky.ts, render order 1): the depth test then skips the ground
+ * under the houses and trees, and the plain and the ridges behind them and under the sea, so their
+ * relief is shaded only where it shows.
+ */
+const GROUND_RENDER_ORDER = 0.25;
+const FAR_RENDER_ORDER = 0.5;
+
 /** Ridge samples per layer in one far chunk, both ends included. */
 export function ridgeSamples(layer: number): number {
   const spec = RIDGE_LAYERS[layer];
@@ -394,6 +403,7 @@ export class NearSlot {
     float32(ground, 'aShade').fill(0.5);
     this.ground = new Mesh(ground, kit.groundMaterial);
     this.ground.name = 'embankment';
+    this.ground.renderOrder = GROUND_RENDER_ORDER;
     const index = ground.index as BufferAttribute;
     index.setUsage(DynamicDrawUsage);
     this.groundIndex = (index.array as Uint16Array | Uint32Array).slice();
@@ -578,6 +588,7 @@ export class MiddleSlot {
     this.writer = new GroundWriter(this.arrays, 0, quads);
     this.ground = new Mesh(g, kit.groundMaterial);
     this.ground.name = 'paddies';
+    this.ground.renderOrder = GROUND_RENDER_ORDER;
     this.group.add(this.ground);
     this.layers = addLayers(this.group, layers);
   }
@@ -640,6 +651,7 @@ export class FarSlot {
     this.ridges.name = 'ridges';
     this.plain = new Mesh(kit.plainGeometry, kit.plainMaterial);
     this.plain.name = 'far-plain';
+    this.plain.renderOrder = this.ridges.renderOrder = FAR_RENDER_ORDER;
     this.group.add(this.plain, this.ridges);
     this.layers = addLayers(this.group, layers);
   }

@@ -457,11 +457,11 @@ export const WATER_GLINT = {
 export const LAND_FORM = { grass: 0.35, blades: 0.3, meadow: 0.5, soil: 0.35, furrow: 0.25, levee: 0.45, track: 0.2, sand: 0.25, straw: [0.1, 0.9], tone: 0.3 } as const;
 
 /**
- * The far ridges' relief: how strongly the crest's own slope (rise per metre) and the baked spurs
- * and crowns (−1…1) lean the hillside to the sun, and between which leans (as render/relief.ts's
- * `form`) it passes from the shadow band to full light.
+ * The far ridges' relief: how strongly the crest's own slope (rise per metre) and each layer's
+ * baked spurs or crowns (−1…1; nearest layer first) lean the hillside to the sun, and between
+ * which leans (as render/relief.ts's `form`) it passes from the shadow band to full light.
  */
-export const RIDGE_FORM = { crest: 1.6, hill: 0.6, crown: 0.6, dark: -0.4, lit: 0.8 } as const;
+export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.65, 0.3, 0], dark: -0.4, lit: 0.8 } as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
 

@@ -269,10 +269,7 @@ describe('World', () => {
     }
     expect(joins).toBeGreaterThanOrEqual(RIDGE_LAYERS.length);
     const whole = (tiles: number): void => expect(Math.abs(tiles - Math.round(tiles))).toBeLessThan(1e-9);
-    for (const { hillM, crownM } of RIDGE_RELIEF) {
-      whole(FAR_CHUNK_LENGTH / hillM);
-      whole(FAR_CHUNK_LENGTH / crownM);
-    }
+    for (const { tileM } of RIDGE_RELIEF) whole(FAR_CHUNK_LENGTH / tileM);
     // The ground's clumps and the grass's swells, across the nearer bands' chunks.
     whole(CHUNK_LENGTH / LAND_CLUMPS.tileM);
     whole(CHUNK_LENGTH / (LAND_CLUMPS.tileM * LAND_SWELL));
