@@ -9,6 +9,7 @@ import {
   GRASS_SLOTS_IN_VIEW,
   GRASS_TRIANGLES,
   GRASS_HIGH_PADDIES_TRIANGLES,
+  GRASS_PROGRAMS,
   TREE_TRIANGLES,
   GTAO_ADDS,
   bloomAdds,
@@ -16,6 +17,7 @@ import {
   MAPS_ADDS,
   MEDIUM_BEFORE_MAPS,
   frameTimes,
+  LEAF_PROGRAMS,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
   percentile,
@@ -178,13 +180,13 @@ describe('render budgets', () => {
   });
 
   it('hold programs and textures to PLAN §6’s limits', () => {
-    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2.08, 2.16, 2.16]);
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2.16, 2.24, 2.24]);
     expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.84, 3.25, 3.34]);
     // High and Ultra hold the maps, the cloud layers, the post (bloom and the shafts), the sky
-    // light and the grass (#64): 54 programs at every view; 39 textures at the interior on High, 40 on Ultra.
+    // light, the grass (#64) and the leaf cards (#65): 56 programs at every view; 39 textures at the interior on High, 40 on Ultra.
     for (const view of NAMES) {
-      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(54);
-      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(54);
+      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(56);
+      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(56);
     }
     expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(39);
     expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(40);
@@ -197,10 +199,10 @@ describe('render budgets', () => {
     expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
-  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom and the sky light (#54) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64) and the leaf cards (#65) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
     const programs = (view: ReferenceViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs;
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + LEAF_PROGRAMS;
     const textures = (view: ReferenceViewName): number =>
       MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures;
     for (const view of NAMES) {

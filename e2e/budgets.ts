@@ -335,6 +335,15 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * a few draws. They are provisional: #71 sets them from real GPUs. Low's stays, and so do the other
  * counts' limits. A change that adds draws still says how many, here and in {@link PLACE_FRAME}.
  *
+ * The leaf cards (#65, Medium and up) draw a slot's trees, trunks and all, in one instanced draw
+ * where each kind of tree took one, in the scene and in each shadow cascade. They add
+ * {@link LEAF_PROGRAMS}: the cards', and the depth variant that cuts their shadows to the leaves.
+ * No texture (the leaf clusters are layers of the maps' array texture, as the gusts are) and no
+ * target. So programs at every view: Medium 52 → 54, over its 2.08× (52), so 2.08× → 2.16× (54),
+ * and High and Ultra 54 → 56, over their 2.16× (54), so 2.16× → 2.24× (56), each at its floor. Low
+ * draws its trees solid, in the surface material it has: its programs stay 30. The trees' own
+ * triangles are in {@link TREE_TRIANGLES}.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low has 13 of its 17 at the paddies and of its 15 at the interior, the physical
@@ -349,9 +358,9 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 2, triangles: 1.7, programs: 2.08, textures: 2.84, renderTargets: 9 },
-  high: { calls: 3, triangles: 2.5, programs: 2.16, textures: 3.25, renderTargets: 13 },
-  ultra: { calls: 3, triangles: 2.5, programs: 2.16, textures: 3.34, renderTargets: 14 },
+  medium: { calls: 2, triangles: 1.7, programs: 2.16, textures: 2.84, renderTargets: 9 },
+  high: { calls: 3, triangles: 2.5, programs: 2.24, textures: 3.25, renderTargets: 13 },
+  ultra: { calls: 3, triangles: 2.5, programs: 2.24, textures: 3.34, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -445,6 +454,11 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
   textures: 2,
   renderTargets: 0,
 };
+
+/** What the grass (#64) adds to a frame's programs on Medium and up: its one material. */
+export const GRASS_PROGRAMS = 1;
+/** What the leaf cards (#65) add to a frame's programs on Medium and up: the cards' and their shadow pass's. */
+export const LEAF_PROGRAMS = 2;
 
 /** A frame's counts in {@link PLACE_FRAME}: `triangles` holds the grass's and the trees' too. */
 export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs' | 'textures'> & {

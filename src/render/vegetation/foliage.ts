@@ -9,6 +9,7 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
+  Vector2,
   ZeroFactor,
   type IUniform,
 } from 'three';
@@ -133,6 +134,8 @@ export function cardGeometry(quads: number): BufferGeometry {
 const f = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 
 const LEAF_VERTEX = /* glsl */ `
+// How many cards a part has, and their size (cardSize).
+uniform vec2 uLeafCards;
 uniform vec2 uWindDir;
 uniform float uWindLean;
 uniform float uWindGust;
@@ -178,19 +181,19 @@ void main() {
   vec2 up = vec2(0.0, 1.0);
   if (bark) {
     // A length of trunk: the cards end to end, tapering, with a slight curve of its own.
-    float t = (card + position.y * 0.5 + 0.5) / LEAF_QUADS;
+    float t = (card + position.y * 0.5 + 0.5) / uLeafCards.x;
     float curve = sin(t * 3.0 + seed * 6.283185) * 0.35;
     at = vec2((position.x * (1.0 - 0.55 * t) * (1.0 + 0.5 * exp(-t * 18.0)) + curve * t) * size.x, t * size.y);
     vLeafUv = vec3(position.x * 0.18 + seed * 7.0, t * size.y * 0.35, LEAF_BARK_LAYER);
   } else {
     bool hangs = kind > 0.5 && kind < 1.5;
-    vec2 halfSize = min(vec2(LEAF_CARD_SIZE * max(size.x, size.y)), vec2(size.x, hangs ? size.y * LEAF_SKIRT : size.y));
+    vec2 halfSize = min(vec2(uLeafCards.y * max(size.x, size.y)), vec2(size.x, hangs ? size.y * LEAF_SKIRT : size.y));
     vec2 reach = size - LEAF_REACH * halfSize;
     float angle = card * ${GOLDEN_ANGLE} + seed * 6.283185307;
     float across = fract(card * ${GOLDEN_RATIO} + seed) * 2.0 - 1.0;
     vec2 off = hangs
       ? vec2(across, 0.8 - 1.6 * abs(across)) * reach
-      : vec2(cos(angle), sin(angle)) * sqrt((card + 0.35) / LEAF_QUADS) * reach;
+      : vec2(cos(angle), sin(angle)) * sqrt((card + 0.35) / uLeafCards.x) * reach;
     at = off + position.xy * halfSize;
     // Its cluster: one of the layer's, turned and mirrored (a conifer's sprays hang, so little).
     float turn = (own - 0.5) * (kind < 0.5 ? 2.2 : 0.24);
@@ -205,7 +208,7 @@ void main() {
   vCard.z = bark ? 1.0 : 0.0;
   float rc = cos(roll);
   float rs = sin(roll);
-  vec3 local = middle + vec3(rc * at.x - rs * at.y, rs * at.x + rc * at.y, bark ? 0.0 : (card - 0.5 * LEAF_QUADS) * LEAF_STEP);
+  vec3 local = middle + vec3(rc * at.x - rs * at.y, rs * at.x + rc * at.y, bark ? 0.0 : (card - 0.5 * uLeafCards.x) * LEAF_STEP);
 
   // The wind: the tree bends as the gusts pass over the ground it stands on, by its height; each
   // card shifts in its own time.
@@ -354,38 +357,46 @@ const KEEP_MASK = {
 /** Where the leaf's painted coverage is its edge. */
 const LEAF_CUT = 0.45;
 
-function leafDefines(quads: number): Record<string, string> {
-  return {
-    LEAF_QUADS: f(quads),
-    LEAF_CARD_SIZE: f(cardSize(quads)),
-    LEAF_REACH: f(LEAF_CLUSTER_REACH),
-    LEAF_SKIRT: f(SKIRT_HEIGHT),
-    LEAF_TILES: f(LEAF_TILES),
-    LEAF_FIRST_LAYER: f(LEAF_LAYER),
-    LEAF_BARK_LAYER: f(MAP_LAYERS.indexOf('woodGrain') * 2 + 1),
-    LEAF_STEP: f(CARD_STEP_M),
-    LEAF_CURVE: f(MASS_CURVE),
-    LEAF_CUT: f(LEAF_CUT),
-    LEAF_TEXELS: f(MAP_TILE_SIZE),
-    LEAF_COLORS: '32',
-    WIND_TILE: f(WIND.gustTileM),
-    TREE_BEND: f(TREE_WIND.bendM),
-    TREE_BEND_AT: f(TREE_WIND.atM),
-    TREE_BEND_POWER: f(TREE_WIND.power),
-    TREE_FLUTTER: f(TREE_WIND.flutterM),
-  };
-}
+const LEAF_DEFINES: Readonly<Record<string, string>> = {
+  LEAF_REACH: f(LEAF_CLUSTER_REACH),
+  LEAF_SKIRT: f(SKIRT_HEIGHT),
+  LEAF_TILES: f(LEAF_TILES),
+  LEAF_FIRST_LAYER: f(LEAF_LAYER),
+  LEAF_BARK_LAYER: f(MAP_LAYERS.indexOf('woodGrain') * 2 + 1),
+  LEAF_STEP: f(CARD_STEP_M),
+  LEAF_CURVE: f(MASS_CURVE),
+  LEAF_CUT: f(LEAF_CUT),
+  LEAF_TEXELS: f(MAP_TILE_SIZE),
+  LEAF_COLORS: '32',
+  WIND_TILE: f(WIND.gustTileM),
+  TREE_BEND: f(TREE_WIND.bendM),
+  TREE_BEND_AT: f(TREE_WIND.atM),
+  TREE_BEND_POWER: f(TREE_WIND.power),
+  TREE_FLUTTER: f(TREE_WIND.flutterM),
+};
 
 /** The foliage of a world: its wind and the uniforms every slot's materials share. */
 export interface FoliageKit {
   readonly wind: Wind;
   readonly shared: Record<string, IUniform>;
+  /** How many cards a part has and their size, for every slot at once ({@link setLeafCards}). */
+  readonly cards: IUniform<Vector2>;
 }
 
 export function createFoliageKit(look: Look, maps: MapTextures): FoliageKit {
   const wind = new Wind(maps.layers);
   skyLightUniforms(look);
-  return { wind, shared: { ...skyColorUniforms(look), ...wind.uniforms, uLeafColors: { value: leafColors() } } };
+  const cards: IUniform<Vector2> = { value: new Vector2(LEAF_CARDS.quads, cardSize(LEAF_CARDS.quads)) };
+  return { wind, cards, shared: { ...skyColorUniforms(look), ...wind.uniforms, uLeafCards: cards, uLeafColors: { value: leafColors() } } };
+}
+
+/**
+ * Put a preset's number of cards in force. A uniform, not a define: the shadow pass's programs are
+ * made by drawing it (Engine.setQuality, at the first switch to each number of cascades), so a
+ * preset must not need another.
+ */
+export function setLeafCards(kit: FoliageKit, quads: number): void {
+  kit.cards.value.set(quads, cardSize(quads));
 }
 
 /** A slot's leaf-card materials: its cards' and the shadow pass's, sharing the slot's place in the gusts (`gustOrigin`). */
@@ -396,6 +407,7 @@ export function createLeafMaterials(look: Look, kit: FoliageKit, gustOrigin: IUn
       name: 'leaves',
       uniforms: { ...kit.shared, uGustOrigin: gustOrigin },
       defines: {
+        ...LEAF_DEFINES,
         LEAF_SOFTNESS: f(LEAVES.rampSoftness),
         LEAF_WRAP: f(LEAVES.wrap),
         LEAF_NORMAL: f(LEAVES.leafNormal),
@@ -412,8 +424,8 @@ export function createLeafMaterials(look: Look, kit: FoliageKit, gustOrigin: IUn
   );
   const depth = new ShaderMaterial({
     name: 'leaves-depth',
-    uniforms: { ...kit.wind.uniforms, uGustOrigin: gustOrigin },
-    defines: { LEAF_DEPTH: '' },
+    uniforms: { ...kit.wind.uniforms, uLeafCards: kit.cards, uGustOrigin: gustOrigin },
+    defines: { ...LEAF_DEFINES, LEAF_DEPTH: '' },
     vertexShader: LEAF_VERTEX,
     fragmentShader: LEAF_DEPTH_FRAGMENT,
     side: DoubleSide,
@@ -421,11 +433,8 @@ export function createLeafMaterials(look: Look, kit: FoliageKit, gustOrigin: IUn
   return { cards, depth };
 }
 
-/** Put a preset's cards in force on a slot's materials: how many quads a part has, MSAA's coverage, and where the sky's light is read. */
-export function setLeafQuality(materials: { cards: ShaderMaterial; depth: ShaderMaterial }, quads: number, msaa: boolean, skyMap: boolean): void {
-  const { cards, depth } = materials;
-  Object.assign(cards.defines, leafDefines(quads));
-  Object.assign(depth.defines, leafDefines(quads));
+/** Put a preset in force on a slot's cards: whether MSAA takes their coverage, and where the sky's light is read. */
+export function setLeafQuality(cards: ShaderMaterial, msaa: boolean, skyMap: boolean): void {
   if (msaa) cards.defines.LEAF_MSAA = '';
   else delete cards.defines.LEAF_MSAA;
   if (skyMap) cards.defines.SKY_LIGHT_MAP = '';
@@ -433,5 +442,4 @@ export function setLeafQuality(materials: { cards: ShaderMaterial; depth: Shader
   cards.alphaToCoverage = msaa;
   cards.blending = msaa ? CustomBlending : NormalBlending;
   cards.needsUpdate = true;
-  depth.needsUpdate = true;
 }

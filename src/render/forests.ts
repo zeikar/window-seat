@@ -6,7 +6,7 @@ import { bakeSurfaceMaps, kawaraBandV } from './bake';
 import type { FeatureLayer, LayerFrame, LayerKind } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { createSurfaceMaterial, surfaceEnv, type Look } from './surface';
-import { cardGeometry, createFoliageKit, createLeafMaterials, type FoliageKit, packPart, setLeafQuality } from './vegetation/foliage';
+import { cardGeometry, createFoliageKit, createLeafMaterials, type FoliageKit, packPart, setLeafCards, setLeafQuality } from './vegetation/foliage';
 import { MASS_CURVE, PART_KIND, type TreePart, treeParts, treeSway } from './vegetation/treeForms';
 import { CoverGround } from './villages';
 
@@ -245,7 +245,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   /** Draw the trees in a preset's way, and refill them for it. */
   apply(settings: TreeSettings, cards: BufferGeometry | null, skyMap: boolean): void {
     if (settings.quads > 0 && cards) {
-      setLeafQuality(this.leaves, settings.quads, settings.msaa, skyMap);
+      setLeafQuality(this.leaves.cards, settings.msaa, skyMap);
       this.mesh.geometry = cards;
       this.mesh.material = this.leaves.cards;
       this.mesh.customDepthMaterial = this.leaves.depth;
@@ -327,6 +327,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
         if (settings.quads !== quads) {
           quads = settings.quads;
           cards = quads > 0 ? cardGeometry(quads) : null;
+          if (quads > 0) setLeafCards(kit, quads);
         }
         for (const slot of slots) applyTo(slot);
         if (before !== cards) before?.dispose();
