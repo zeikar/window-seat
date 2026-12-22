@@ -118,7 +118,7 @@ const engine = new Engine({
   // their hulls. The hulls' width is in the viewport's pixels.
   edgeShadowTint: testable && edgesParam(window.location.search) === false ? undefined : look.uniforms.uShadowTint.value,
   onDepthEdgesChange: (on) => setDepthEdges(look, on),
-  onResize: (width, height) => setOutlineViewport(look, width, height),
+  onResize: (width, height, pixelRatio) => setOutlineViewport(look, width, height, pixelRatio),
   exposure: ACTIVE_PALETTE.exposure,
   // The palette's grade (#59); `?grade=0` (e2e and dev builds) turns it off, to compare and measure.
   grade: (testable ? gradeParam(window.location.search) : null) ?? undefined,

@@ -104,8 +104,8 @@ export interface EngineOptions {
    * them (render/surface.ts, setDepthEdges).
    */
   readonly onDepthEdgesChange?: (on: boolean) => void;
-  /** Called with the viewport's size (CSS px) at construction and at every resize. */
-  readonly onResize?: (width: number, height: number) => void;
+  /** Called with the viewport's size (CSS px) and pixel ratio at construction and at every resize. */
+  readonly onResize?: (width: number, height: number, pixelRatio: number) => void;
   /**
    * The direction towards the sun in the world (the look's `uSunDir`, which the physical sky owns
    * and moves; read every frame): the sun shafts (#58) march towards its place on screen, on the
@@ -176,7 +176,7 @@ export class Engine {
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
   private readonly edgeShadowTint: Color | undefined;
   private readonly onDepthEdgesChange: ((on: boolean) => void) | undefined;
-  private readonly onViewport: ((width: number, height: number) => void) | undefined;
+  private readonly onViewport: ((width: number, height: number, pixelRatio: number) => void) | undefined;
   private depthEdgesOn = false;
   private readonly uploads: (() => readonly Texture[]) | undefined;
   /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
@@ -519,7 +519,7 @@ export class Engine {
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
     this.chain?.setSize(width, height, pixelRatio);
-    this.onViewport?.(width, height);
+    this.onViewport?.(width, height, pixelRatio);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.sun?.fit(this.camera);
