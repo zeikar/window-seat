@@ -95,11 +95,18 @@ The guard reads the table below, so keep to this format:
     Medium against `?ao=0`: creases darken towards the AO tint, the sky and far band keep their
     bytes, open ground is never lightened, the window frame's AO does not spill onto the view 1–3
     px beside it, and the frame adds only GTAO's own passes.
+  - **Ink lines (#56).** [e2e/edges.spec.ts](../e2e/edges.spec.ts) compares Medium with the
+    depth edges drawn and left out (the debug handle's `setDepthEdges`): the paddies and the
+    interior are the same byte for byte (no line on the sky, ridges, wires, rice, poles or the
+    carriage), the village's roofs are lined in 3 px or less, paler with distance, and the pole's
+    hull shows on both sides at Low and Medium. Unit tests hold the hull's width at 7 m and 40 m,
+    both fades, and the hulls' switch at a preset change. By eye, in motion: no line crawls or
+    flickers, and `?edges=0` (dev and e2e builds) shows the hulls everywhere instead.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
     and the trees' triangles are held to allowances of their own. A change that needs more raises
-    its preset's factor in its own pull request, with the measured counts and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.94×), pinned by
+    its preset's factor in its own pull request, with the measured counts and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.7×), pinned by
     src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other

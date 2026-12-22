@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  Color,
   DataTexture,
   LinearToneMapping,
   Mesh,
@@ -335,10 +336,12 @@ function ditherTexture(): DataTexture {
 /** The engine's quality handling on a mock renderer: an Engine without its constructor. */
 function qualityEngine(
   preset: QualityPreset,
-  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false; bloom?: false; shafts?: false; uploads?: () => readonly Texture[] } = {},
+  options: { hdrSupported?: boolean; forcedPath?: RenderPath | null; sun?: boolean; ao?: false; bloom?: false; shafts?: false; edges?: false; uploads?: () => readonly Texture[] } = {},
 ) {
   const mock = mockRenderer();
   const sun = options.sun ? new Sun(createLook(GOLDEN_HOUR)) : null;
+  const edgeChanges: boolean[] = [];
+  const viewports: [number, number][] = [];
   const engine = Object.create(Engine.prototype) as Engine;
   Object.assign(engine, {
     renderer: mock.renderer,
@@ -354,6 +357,10 @@ function qualityEngine(
     bloomStrength: options.bloom === false ? null : 0.25,
     shaftLook: options.shafts === false ? null : { strength: 0.8, sunDirection: new Vector3(0.85, 0.21, -0.49).normalize() },
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
+    edgeShadowTint: options.edges === false ? undefined : new Color(),
+    depthEdgesOn: false,
+    onDepthEdgesChange: (on: boolean) => edgeChanges.push(on),
+    onViewport: (width: number, height: number) => viewports.push([width, height]),
     uploads: options.uploads,
     started: false,
     rafId: 0,
@@ -364,7 +371,7 @@ function qualityEngine(
   engine.compile();
   engine.renderFrame();
   mock.log.length = 0;
-  return { engine, ...mock };
+  return { engine, edgeChanges, viewports, ...mock };
 }
 
 /** The render targets a preset's HDR chain holds: the scene's, GTAO's two, bloom's levels and the shafts' two. */
@@ -481,6 +488,27 @@ describe('Engine quality presets', () => {
     expect(off.post?.shafts).toBeNull();
     expect(off.post?.finalPass.bloomOn).toBe(false);
     expect(off.post?.finalPass.shaftsOn).toBe(false);
+  });
+
+  it('inks the depth edges on the presets that have them, telling the hulls only when that changes (#56)', () => {
+    viewport(2);
+    const { engine, edgeChanges, viewports } = qualityEngine('low');
+    expect(QUALITY_PRESET_NAMES.map((name) => PRESETS[name].depthEdges)).toEqual([false, true, true, true]);
+    expect(edgeChanges).toEqual([]);
+    // The hulls' width is in the viewport's CSS px, whatever the render scale.
+    expect(viewports.at(-1)).toEqual([1280, 720]);
+    for (const name of ['medium', 'high', 'ultra', 'low', 'high', 'low'] as const) {
+      engine.setQuality(name);
+      expect(engine.post?.finalPass.edgesOn ?? false, name).toBe(PRESETS[name].depthEdges);
+    }
+    expect(edgeChanges).toEqual([true, false, true, false]);
+
+    // `?edges=0`, or no HDR path to draw them on: the hulls stay on every preset.
+    for (const options of [{ edges: false }, { hdrSupported: false }] as const) {
+      const off = qualityEngine('high', options);
+      expect(off.engine.post?.finalPass.edgesOn ?? false).toBe(false);
+      expect(off.edgeChanges).toEqual([]);
+    }
   });
 
   it('moves the grain on by the frame’s dt, so a frozen engine’s frames keep it', () => {

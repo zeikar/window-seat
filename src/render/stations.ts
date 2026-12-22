@@ -38,7 +38,8 @@ import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surfa
  *   over the painted trim atlas (stationAtlas.ts, stationMesh.ts), so a new fitting costs
  *   triangles but no draw, here or in any shadow cascade;
  * - the trim's inverted-hull outline, over the same vertices, up to where the laid surfaces and
- *   the thin fittings begin;
+ *   the thin fittings begin; from Medium up the depth edges ink the station instead
+ *   (post/edges.ts);
  * - the name boards' faces, whose texture is their own.
  * Colours come from palette.ts (STATION, STATION_BOARD, VENDING, NOTICES).
  *
@@ -232,8 +233,8 @@ interface StationKit {
 function createKit({ look, textures }: LayerContext): StationKit {
   return {
     box: readingBox(),
-    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station }),
-    outline: createOutlineMaterial(look, STATION.ink),
+    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid' }),
+    outline: createOutlineMaterial(look, STATION.ink, { large: true }),
   };
 }
 
@@ -379,7 +380,7 @@ export class BoardTextures {
       const texture = new Texture(canvas?.image as never);
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = 4;
-      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture });
+      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid' });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });
   }

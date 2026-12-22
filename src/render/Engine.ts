@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, WebGLRenderer, type Texture, type Vector3 } from 'three';
+import { PerspectiveCamera, Scene, WebGLRenderer, type Color, type Texture, type Vector3 } from 'three';
 import {
   AUTO_QUALITY_GPU_STARVED_FRAMES,
   CAMERA_FAR_M,
@@ -86,6 +86,20 @@ export interface EngineOptions {
    */
   readonly bloom?: { readonly strength: number } | false;
   /**
+   * The depth-edge lines on the presets that have them (#56): the shadow tint that colours the
+   * ink (the look's `uShadowTint` by reference, so a palette change reaches it). Without it,
+   * none (`?edges=0`, to compare and measure).
+   */
+  readonly edgeShadowTint?: Color;
+  /**
+   * Called when a preset change turns the depth-edge lines on or off (and at construction where
+   * the first preset has them), before anything is drawn: the large objects' hulls give way to
+   * them (render/surface.ts, setDepthEdges).
+   */
+  readonly onDepthEdgesChange?: (on: boolean) => void;
+  /** Called with the viewport's size (CSS px) at construction and at every resize. */
+  readonly onResize?: (width: number, height: number) => void;
+  /**
    * The direction towards the sun in the world (the look's `uSunDir`, which the physical sky owns
    * and moves; read every frame): the sun shafts (#58) march towards its place on screen, on the
    * presets that have them. Without it, no shafts.
@@ -146,6 +160,10 @@ export class Engine {
   /** The shafts' strength and the sun's direction; null without the sun. */
   private readonly shaftLook: ShaftLook | null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
+  private readonly edgeShadowTint: Color | undefined;
+  private readonly onDepthEdgesChange: ((on: boolean) => void) | undefined;
+  private readonly onViewport: ((width: number, height: number) => void) | undefined;
+  private depthEdgesOn = false;
   private readonly uploads: (() => readonly Texture[]) | undefined;
   /** Frame-time measurement: made with `measure: true`, or when auto quality first asks for it. */
   private gpuTimer: GpuTimer | null = null;
@@ -177,6 +195,9 @@ export class Engine {
     this.bloomStrength = options.bloom === false ? null : (options.bloom?.strength ?? ACTIVE_PALETTE.bloomStrength);
     this.shaftLook = options.sunDirection ? { strength: ACTIVE_PALETTE.shaftStrength, sunDirection: options.sunDirection } : null;
     this.onRenderPathChange = options.onRenderPathChange;
+    this.edgeShadowTint = options.edgeShadowTint;
+    this.onDepthEdgesChange = options.onDepthEdgesChange;
+    this.onViewport = options.onResize;
     this.uploads = options.uploads;
     this.renderer.setClearColor(CLEAR_COLOR);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
@@ -431,12 +452,19 @@ export class Engine {
         aoLook: this.aoLook ?? undefined,
         bloomStrength: this.bloomStrength ?? undefined,
         shaftLook: this.shaftLook ?? undefined,
+        edgeShadowTint: this.edgeShadowTint,
       });
     }
     this.chain?.setAo(this.aoLook ? settings.gtao : null);
     this.chain?.setShafts(this.shaftLook ? settings.shafts : null);
     this.chain?.setBloom(this.bloomStrength !== null ? settings.bloom : null);
     this.chain?.setLens(settings.grade);
+    this.chain?.setEdges(settings.depthEdges);
+    const edges = this.chain?.finalPass.edgesOn ?? false;
+    if (edges !== this.depthEdgesOn) {
+      this.depthEdgesOn = edges;
+      this.onDepthEdgesChange?.(edges);
+    }
   }
 
   /**
@@ -451,6 +479,7 @@ export class Engine {
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
     this.chain?.setSize(width, height, pixelRatio);
+    this.onViewport?.(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.sun?.fit(this.camera);

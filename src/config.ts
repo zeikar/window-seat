@@ -38,7 +38,8 @@ export const CAMERA_FAR_M = 8000;
  *   extra filtered fetches and the derivative frame per fragment cost about 21% of the frame
  *   (geometric mean over the reference views; 50% at the interior close-up, where the seat
  *   fills the view), against the 4% #51 allows, so Low keeps the row's flat values.
- * - `depthEdges`: the depth-edge outline pass on top of the inverted hulls.
+ * - `depthEdges`: ink lines from the depth (render/post/edges.ts), in place of the large objects'
+ *   inverted hulls; poles, the carriage and other thin things keep theirs.
  * - `gtao`: ambient occlusion's resolution (fraction of the frame; 0 for off) and directions:
  *   three's GTAOPass `samples`, which its shader spreads over 3 slice directions, ceil(n / 3)
  *   steps each way along every one (render/post/gtao.ts).
@@ -401,12 +402,33 @@ export const SHADOW_LIFT = 0.05;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
 /**
- * Inverted-hull outlines: width (m) up close, fading to none between these view distances (m).
- * 0.018 m is about 2–3 CSS px on a pole 7 m away (50° FOV, 720–1080 px tall view).
+ * Inverted-hull outlines: their width on screen (CSS px, so × the render scale in the target's),
+ * the same whatever the distance, thinning to none between these view distances (m).
  */
-export const OUTLINE_WIDTH_M = 0.018;
-export const OUTLINE_FADE_NEAR_M = 10;
+export const OUTLINE_WIDTH_PX = 1.5;
+export const OUTLINE_FADE_NEAR_M = 30;
 export const OUTLINE_FADE_FAR_M = 150;
+/** The URL parameter that turns the depth edges off (`?edges=0`, dev and e2e builds). */
+export const EDGES_PARAM = 'edges';
+/**
+ * The depth edges' lines (#56, render/post/edges.ts) thin out between these view distances (m).
+ * From close by, so that a row of houses behind another reads as paler, as in the haze, and not
+ * as more lines.
+ */
+export const EDGE_FADE_NEAR_M = 15;
+export const EDGE_FADE_FAR_M = 140;
+/**
+ * How far the depth must drop from one pixel to the next for a silhouette, as the tangent of the
+ * slant it would take a face to drop so (5: 79° off facing the eye); a full line at twice that.
+ */
+export const EDGE_JUMP_TAN = 5;
+/** The angle between two faces (degrees) from which their crease is inked, and where it is in full. */
+export const EDGE_CREASE_FROM_DEG = 25;
+export const EDGE_CREASE_FULL_DEG = 45;
+/** An inner corner's line against an outer one's: contact shading (AO) draws it already. */
+export const EDGE_CONCAVE = 0.35;
+/** A tree's line against a building's. */
+export const EDGE_FOLIAGE = 0.7;
 /**
  * Baked normal maps (#51) fade out between these view distances (m): a normal mapped from
  * screen-space derivatives shimmers on distant, minified surfaces, and its relief is lost
@@ -1097,11 +1119,8 @@ export const CAMERA_VIEW_SHIFT = 0.09;
 export const INTERIOR_LIGHT_DIRECTION: readonly [number, number, number] = [0.2, 0.7, 0.68];
 /** Lateral distance from the track centreline to the inner face of the window-side wall (m). */
 export const CARRIAGE_WALL_LATERAL = 1.4;
-/**
- * Outline width (m) of the interior's poles, rails and straps: a metre or two from the eye, so
- * far thinner than outdoors (OUTLINE_WIDTH_M); about 1.5 px at 720p.
- */
-export const CARRIAGE_OUTLINE_WIDTH_M = 0.0035;
+/** Outline width (CSS px) of the interior's poles, rails and straps. */
+export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
 /** Seed of the interior's ad posters (abstract, fictional; baked once). */
 export const POSTER_SEED = 7310;
 
@@ -1709,8 +1728,6 @@ export const HOUSE_SHAPES: Readonly<
   gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
   storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
 };
-/** Inverted-hull outline width on houses (m): wider than OUTLINE_WIDTH_M, as they stand further away. */
-export const HOUSE_OUTLINE_WIDTH_M = 0.1;
 
 /** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
 export const VILLAGE_VENDING_SHARE = 0.09;
