@@ -22,7 +22,7 @@ import { WINDOW_GLOW } from '../materials';
 import { VILLAGE } from '../palette';
 import type { ChunkDescription, GroundCover } from '../world/generate';
 import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type VendingKind } from '../world/villages';
-import { kawaraBandV, type KawaraBand } from './bake';
+import { KAWARA_ATLAS_WIDTH, kawaraBandV, type KawaraBand } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
 import { KAWARA_EAVE_M, KAWARA_SLOPE_M } from './houseAtlas';
 import { HouseWriter } from './houseMesh';
@@ -210,9 +210,11 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
   const hx = VILLAGE_VENDING_WIDTH_M / 2;
   const hz = VILLAGE_VENDING_DEPTH_M / 2;
   const h = VILLAGE_VENDING_HEIGHT_M;
-  // The front, the whole painted band: `u` runs along −x when the world is a mirror image
+  // The front lies on its side in the band: `u` runs down the machine, and `v` across it, along −x when the world is a mirror image
   // (TRAVEL_SCREEN_X), so the front reads the right way round.
-  const [u0, u1] = TRAVEL_SCREEN_X < 0 ? [1, 0] : [0, 1];
+  const [a0, a1] = TRAVEL_SCREEN_X < 0 ? [v0, v1] : [v1, v0];
+  const half = 0.5 / KAWARA_ATLAS_WIDTH;
+  const [head, foot] = [half, 1 - half];
   b.face(
     [
       [-hx, 0, hz],
@@ -221,15 +223,15 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
       [-hx, h, hz],
     ],
     [
-      [u0, v0],
-      [u1, v0],
-      [u1, v1],
-      [u0, v1],
+      [foot, a0],
+      [foot, a1],
+      [head, a1],
+      [head, a0],
     ],
     [0, 0, 1],
   );
   // Sides and back: the body colour at the band's edge, with its trim stripe running round.
-  const edge = 0.03;
+  const edge = v1 - 0.03 * (v1 - v0);
   for (const [p, q, n] of [
     [[hx, 0, hz], [hx, 0, -hz], [1, 0, 0]],
     [[hx, 0, -hz], [-hx, 0, -hz], [0, 0, -1]],
@@ -243,15 +245,14 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
         [p[0], h, p[2]],
       ],
       [
-        [edge, v0],
-        [edge, v0],
-        [edge, v1],
-        [edge, v1],
+        [foot, edge],
+        [foot, edge],
+        [head, edge],
+        [head, edge],
       ],
       n,
     );
   }
-  const top = v1 - (v1 - v0) * 0.04;
   b.face(
     [
       [-hx, h, hz],
@@ -260,10 +261,10 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
       [-hx, h, -hz],
     ],
     [
-      [edge, top],
-      [edge, top],
-      [edge, top],
-      [edge, top],
+      [head, edge],
+      [head, edge],
+      [head, edge],
+      [head, edge],
     ],
     [0, 1, 0],
   );

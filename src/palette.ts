@@ -623,11 +623,11 @@ export const VILLAGE = {
   /** Charred cedar cladding (yakisugi): the gaps, the boards, the ones the rain has silvered. */
   yakisugi: [0x17130f, 0x2f2721, 0x4a4038],
   /** Bare cedar siding, weathered from brown to grey: the laps' shadow, the boards, the grey ones. */
-  boards: [0x3c2b20, 0x755640, 0x97826c],
+  boards: [0x46342a, 0x866650, 0xa89480],
   /** Dark wooden boards along the foot of the walls, and the eaves' undersides. */
   wood: [0x3e2c22, 0x553d2e, 0x6e523d],
   /** Window glass reflecting the sky: the dark room low in it, the sky, and the bright cloud high in it. */
-  glass: [0x42546a, 0x627a94, 0xa4b8c8],
+  glass: [0x3f5670, 0x5f8ab4, 0xb6d4e8],
   windowFrame: 0xd6d0c2,
   /** Window frames of dark bronze sash and of old wood; the curtain and paper screen behind a pane. */
   windowBronze: 0x4a4038,

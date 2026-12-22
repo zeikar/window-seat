@@ -920,7 +920,7 @@ export const KAWARA_BANDS = {
   vendingPale: [976, 1024],
 } as const satisfies Record<string, readonly [number, number]>;
 export type KawaraBand = keyof typeof KAWARA_BANDS;
-/** How wide the other bands (foliage, bark, blocks, vending fronts, swatches) are painted (texels), then doubled across. */
+/** How wide the other bands (foliage, bark, blocks, swatches) are painted (texels), then doubled across. */
 const PLAIN_BAND_WIDTH = 128;
 /** The block wall's band: its courses of blocks, and the wall length its width spans (m), a block to BLOCK_M. */
 export const BLOCK_COURSES = 3;
@@ -984,10 +984,14 @@ function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
   return r;
 }
 
-/** A vending machine's front, 1 m wide by its height: products behind a window, trim, slot and buttons. */
+/**
+ * A vending machine's front, 1 m wide by its height: products behind a window, trim, slot and buttons.
+ * It lies on its side in its band, its top at `u` = 0 and its left edge along the band's first row,
+ * so the atlas's whole width runs up the machine and its shelves stay sharp.
+ */
 function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
-  const r = createRaster(PLAIN_BAND_WIDTH, r1 - r0);
+  const r = createRaster(r1 - r0, KAWARA_ATLAS_WIDTH);
   const scheme = band === 'vendingDeep' ? 0 : 1;
   const body = bytesOf(VILLAGE.vendingBody[scheme]);
   const trim = bytesOf(VILLAGE.vendingTrim[scheme]);
@@ -996,21 +1000,27 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
   rect(r, 0, 0, r.width, r.height, body);
   // Rows by their share of the machine's height, from the top.
   const row = (f: number): number => Math.round(f * r.height);
+  // Columns by their share of its width, in 128ths.
+  const col = (x: number): number => Math.round((x / 128) * r.width);
   // The display window, three shelves of products (no brand: plain colours).
-  rect(r, 10, row(0.06), 118, row(0.49), bytesOf(VILLAGE.vendingWindow));
+  rect(r, col(10), row(0.06), col(118), row(0.49), bytesOf(VILLAGE.vendingWindow));
   for (const shelf of [0.09, 0.22, 0.35]) {
     for (let x = 12; x + 8 <= 116; x += 10) {
-      rect(r, x, row(shelf), x + 8, row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
+      rect(r, col(x), row(shelf), col(x + 8), row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
     }
-    rect(r, 12, row(shelf + 0.09), 116, row(shelf + 0.09) + 1, panel);
+    rect(r, col(12), row(shelf + 0.09), col(116), row(shelf + 0.09) + 3, panel);
   }
   // The trim stripe, the buttons and the dispensing slot.
   rect(r, 0, row(0.52), r.width, row(0.58), trim);
-  rect(r, 84, row(0.61), 118, row(0.8), panel);
-  for (let y = row(0.64); y < row(0.78); y += 3) for (let x = 87; x < 116; x += 6) rect(r, x, y, x + 3, y + 1, trim);
-  rect(r, 14, row(0.83), 80, row(0.92), panel);
-  rect(r, 0, r.height - 2, r.width, r.height, panel);
-  return r;
+  rect(r, col(84), row(0.61), col(118), row(0.8), panel);
+  for (let k = 0; k < 4; k++) for (let x = 88; x < 116; x += 8) rect(r, col(x), row(0.64 + k * 0.035), col(x + 4), row(0.655 + k * 0.035), trim);
+  rect(r, col(14), row(0.83), col(80), row(0.92), panel);
+  rect(r, 0, r.height - 8, r.width, r.height, panel);
+  const side = createRaster(r.height, r.width);
+  const from = new Uint32Array(r.data.buffer, r.data.byteOffset, r.width * r.height);
+  const to = new Uint32Array(side.data.buffer, side.data.byteOffset, from.length);
+  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) to[x * side.width + y] = from[y * r.width + x]!;
+  return side;
 }
 
 /**

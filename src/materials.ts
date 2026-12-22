@@ -346,7 +346,7 @@ export const SURFACES = {
   windowPane: {
     albedo: 'VILLAGE.glass.1',
     roughness: 0.12,
-    metalness: 0.6,
+    metalness: 0.35,
     f0: 0.04,
     normalStrength: 0.08,
     rim: 0.2,

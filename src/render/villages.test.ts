@@ -146,8 +146,10 @@ describe('village and forest geometries', () => {
       const g = vendingGeometry(kind);
       g.computeBoundingBox();
       expect(g.boundingBox!.max.y).toBeCloseTo(1.83, 5);
-      // The front's u runs along −x, so in the world's mirror image (TRAVEL_SCREEN_X) it reads
-      // the right way round: u grows towards frame right.
+      // The front lies on its side in its band: u runs down the machine, and v along x so that in
+      // the world's mirror image (TRAVEL_SCREEN_X) it reads the right way round, the band's last
+      // row (its lowest v) at frame right.
+      const [last, first] = kawaraBandV(kind === 'deep' ? 'vendingDeep' : 'vendingPale');
       const pos = g.getAttribute('position');
       const nor = g.getAttribute('normal');
       const uv = g.getAttribute('uv');
@@ -155,7 +157,8 @@ describe('village and forest geometries', () => {
       for (let i = 0; i < pos.count; i++) {
         if (nor.getZ(i) < 0.99) continue;
         const screenX = TRAVEL_SCREEN_X * pos.getX(i);
-        expect(uv.getX(i)).toBe(screenX > 0 ? 1 : 0);
+        expect(uv.getY(i)).toBeCloseTo(screenX > 0 ? last : first, 6);
+        expect(uv.getX(i)).toBeCloseTo(pos.getY(i) > 1 ? 0 : 1, 2);
         front++;
       }
       expect(front).toBeGreaterThanOrEqual(4);
@@ -207,6 +210,7 @@ describe('the village and forest layers', () => {
             const pos = mesh.geometry.getAttribute('position');
             const nor = mesh.geometry.getAttribute('normal');
             const uv = mesh.geometry.getAttribute('uv');
+            const [last, first] = kawaraBandV(kind === 'deep' ? 'vendingDeep' : 'vendingPale');
             list.forEach((v, i) => {
               turns.add(v.rotation);
               mesh.getMatrixAt(i, m);
@@ -220,7 +224,7 @@ describe('the village and forest layers', () => {
                 if (nor.getZ(c) < 0.99) continue;
                 const p = new Vector3().fromBufferAttribute(pos, c).applyMatrix4(m).sub(centre);
                 expect(p.dot(out)).toBeGreaterThan(0);
-                expect(uv.getX(c), `turned ${v.rotation}`).toBe(p.dot(right) > 0 ? 1 : 0);
+                expect(uv.getY(c), `turned ${v.rotation}`).toBeCloseTo(p.dot(right) > 0 ? last : first, 6);
               }
             });
           }
