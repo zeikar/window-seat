@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
+import { Group, InstancedMesh, Mesh, PerspectiveCamera, Points, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_ACROSS_AISLE,
@@ -17,7 +17,6 @@ import {
   STATION_BOARD_TEXTURES,
   STATION_BOARD_WIDTH_M,
   STATION_ROOF_THICKNESS_M,
-  STATION_SEAM_OVERLAP_M,
   STATION_SPACING_MIN_M,
   TRAVEL_SCREEN_X,
   VENDING_HEIGHT_M,
@@ -29,17 +28,15 @@ import { generateChunk, type ChunkDescription } from '../world/generate';
 import { nextStop, type StationFeature } from '../world/line';
 import { stationName } from '../world/stationNames';
 import { roofTopAt } from '../world/stations';
-import { getBakedTextures, getStationTextures, paintVendingFront, VENDING_FRONT_WIDTH } from './bake';
+import { getBakedTextures, paintVendingFront, VENDING_FRONT_WIDTH } from './bake';
 import { Carriage } from './Carriage';
 import { createChunkKit, type FeatureLayer } from './ChunkBuilder';
 import { poolSize } from './ChunkStreamer';
 import { STATION_FONT_FAMILY } from './fonts';
 import { NEAR_LAYERS } from './layers';
+import { MAX_STATION_QUADS, TrimWriter, writeStation } from './stationMesh';
 import {
-  BENCH_PIECE_COUNT,
-  END_CAP_M,
   boardFont,
-  MAX_RAFTERS,
   createStationLayerKind,
   paintStationBoard,
   readingBox,
@@ -231,108 +228,59 @@ describe('the stations layer', () => {
     expect(NEAR_LAYERS).toContain(STATIONS_LAYER);
   });
 
-  it('builds every prop of a station chunk into its pools, and shows nothing elsewhere', () => {
+  it('draws a station chunk as one trim mesh, its outline and its boards, and shows nothing elsewhere', () => {
     const { factory } = setupKind();
     const layer = factory.create();
     const [a] = stations(1) as [StationFeature];
     const chunk = chunkAt(a.stop);
     layer.build(chunk);
-    const count = (name: string): number => {
-      let n = 0;
-      layer.object.traverse((o) => {
-        const named = name.endsWith('-') ? o.name.startsWith(name) : o.name === name;
-        if (o instanceof InstancedMesh && named && o.visible) n += o.count;
-      });
-      return n;
+    const meshes = layer.object.children.filter((o): o is Mesh => o instanceof Mesh);
+    const named = (name: string) => meshes.find((o) => o.name === name) as Mesh;
+    const trim = named('station-trim');
+    const hull = named('');
+    const boards = meshes.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
+    expect(meshes).toHaveLength(2 + STATION_BOARD_TEXTURES);
+    // Every prop in the one mesh; the board faces, with their own texture, beside it.
+    const writer = new TrimWriter(MAX_STATION_QUADS);
+    const parts = writeStation(writer, chunk);
+    expect([trim.visible, hull.visible]).toEqual([true, true]);
+    expect(boards.reduce((n, o) => n + (o.visible ? o.count : 0), 0)).toBe(chunk.near.stations.filter((p) => p.kind === 'board').length);
+    // The outline and the shadow maps draw the first of the trim's own vertices, and the frame all of them, in any order.
+    expect(hull.geometry).toBe(trim.geometry);
+    expect(trim.frustumCulled).toBe(false);
+    const drawn = (o: Mesh, when: 'onBeforeRender' | 'onBeforeShadow'): number => {
+      (o[when] as () => void)();
+      return trim.geometry.drawRange.count / 6;
     };
-    const props = chunk.near.stations;
-    const of = (kind: string) => props.filter((p) => p.kind === kind).length;
-    expect(layer.object.visible).toBe(true);
-    expect(count('platform')).toBe(of('platform'));
-    expect(count('station-roof')).toBe(of('roof'));
-    expect(count('station-pillars')).toBe(of('pillar'));
-    expect(count('name-board-frames')).toBe(of('board'));
-    expect(count('name-boards-')).toBe(of('board'));
-    expect(count('name-board-posts')).toBe(2 * of('board'));
-    expect(count('station-bench')).toBe(BENCH_PIECE_COUNT * of('bench'));
-    expect(count('station-vending')).toBe(of('vending'));
-    expect(count('station-vending-front')).toBe(of('vending'));
-    expect(count('railing-rails')).toBe(2 * of('railing'));
-    expect(count('railing-posts')).toBeGreaterThan(10);
-    // A capped end for each end of a cut piece that is not at a chunk edge.
-    const ends = (kind: string) =>
-      props.filter((p) => p.kind === kind).reduce((e, p) => e + (p.x0 > 0 ? 1 : 0) + (p.x1 < chunk.length ? 1 : 0), 0);
-    expect(count('platform-ends')).toBe(ends('platform'));
-    expect(count('station-roof-ends')).toBe(ends('roof'));
-    expect(count('station-beam-ends')).toBe(ends('roof'));
-    expect(count('railing-rail-ends')).toBe(2 * ends('railing'));
+    expect(drawn(trim, 'onBeforeShadow')).toBe(parts.casting);
+    expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
+    expect(drawn(hull, 'onBeforeRender')).toBe(parts.outlined);
+    expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
 
-    // Only the textured faces are drawn out of view; every outline shows with its source.
-    layer.object.traverse((o) => {
-      if (!(o instanceof InstancedMesh)) return;
-      expect(o.frustumCulled, o.name).toBe(!/^(name-boards-|station-vending-front)/.test(o.name));
-    });
-    const meshes = layer.object.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
-    for (const hull of meshes.filter((o) => o.name === '')) {
-      const source = meshes.find((o) => o !== hull && o.instanceMatrix === hull.instanceMatrix) as InstancedMesh;
-      expect(hull.visible).toBe(source.visible);
-      expect(hull.count).toBe(source.count);
+    // The textured faces are drawn out of view, and the trim until it has been drawn once (above): then it is culled by its bounds.
+    for (const o of meshes) expect(o.frustumCulled, o.name).toBe(!o.name.startsWith('name-boards-'));
+    const position = trim.geometry.getAttribute('position');
+    const sphere = trim.geometry.boundingSphere!;
+    for (let i = 0; i < writer.count * 4; i++) {
+      expect(new Vector3().fromBufferAttribute(position, i).distanceTo(sphere.center)).toBeLessThanOrEqual(sphere.radius + 1e-3);
     }
 
     layer.build(chunkAt(a.start - 1000));
-    expect(layer.object.visible).toBe(false);
-    for (const o of meshes) expect(o.visible).toBe(false);
+    for (const o of meshes) expect(o.visible, o.name).toBe(false);
     layer.dispose();
     factory.dispose();
   });
 
-  it('draws every rafter of a roof once, runs pieces cut by a chunk edge on under the next, and caps real ends', () => {
+  it('keeps every slot’s buffers in the renderer from the first frame, station or none, and draws nothing for it', () => {
     const { factory } = setupKind();
     const layer = factory.create();
-    const pool = (name: string) => layer.object.children.find((o) => o.name === name) as InstancedMesh;
-    const m = new Matrix4();
-    const position = new Vector3();
-    const size = new Vector3();
-    let checked = 0;
-    // The cut pieces' bodies have no end faces (four sides of six faces, six indices each).
-    for (const name of ['platform', 'station-roof', 'station-beam', 'railing-rails']) {
-      expect(pool(name).geometry.getIndex()?.count, name).toBe(24);
-      expect(pool(`${name === 'railing-rails' ? 'railing-rail' : name}-ends`).geometry.getIndex()?.count, name).toBe(36);
-    }
-    const span = (mesh: InstancedMesh, i: number): [number, number] => {
-      mesh.getMatrixAt(i, m);
-      m.decompose(position, new Quaternion(), size);
-      return [position.x - size.x / 2, position.x + size.x / 2];
-    };
-    for (const f of stations(6)) {
-      let rafters = 0;
-      for (let i = Math.floor(f.start / CHUNK_LENGTH); i * CHUNK_LENGTH < f.end; i++) {
-        const chunk = generateChunk(SEED, i);
-        layer.build(chunk);
-        rafters += pool('station-rafters').count;
-        const platform = chunk.near.stations.find((p) => p.kind === 'platform');
-        if (!platform) continue;
-        const [x0, x1] = span(pool('platform'), 0);
-        // Cut by the chunk's start or end: past the edge by the overlap. A real end is capped:
-        // the body stops short by the cap, which closes the platform at its end.
-        const cut0 = platform.x0 <= 0;
-        const cut1 = platform.x1 >= chunk.length;
-        expect(x0).toBeCloseTo(cut0 ? -STATION_SEAM_OVERLAP_M : platform.x0 + END_CAP_M, 3);
-        expect(x1).toBeCloseTo(cut1 ? chunk.length + STATION_SEAM_OVERLAP_M : platform.x1 - END_CAP_M, 3);
-        const caps = Array.from({ length: pool('platform-ends').count }, (_, i) => span(pool('platform-ends'), i));
-        const expected: [number, number][] = [];
-        if (!cut0) expected.push([platform.x0, platform.x0 + END_CAP_M]);
-        if (!cut1) expected.push([platform.x1 - END_CAP_M, platform.x1]);
-        expect(caps).toHaveLength(expected.length);
-        caps.forEach(([c0, c1], i) => {
-          expect(c0).toBeCloseTo(expected[i]![0], 3);
-          expect(c1).toBeCloseTo(expected[i]![1], 3);
-        });
-        checked++;
-      }
-      expect(rafters, `station ${f.id}`).toBe(MAX_RAFTERS);
-    }
-    expect(checked).toBeGreaterThan(6);
+    const [a] = stations(1) as [StationFeature];
+    layer.build(chunkAt(a.start - 1000));
+    const keeper = layer.object.children.find((o): o is Points => o instanceof Points)!;
+    // In every frame's scene, so three.js uploads its geometry; with no material, it draws nothing and compiles no program.
+    expect([layer.object.visible, keeper.visible, keeper.frustumCulled]).toEqual([true, true, false]);
+    expect(keeper.geometry).toBe((layer.object.children.find((o) => o.name === 'station-trim') as Mesh).geometry);
+    expect(keeper.material).toEqual([]);
     layer.dispose();
     factory.dispose();
   });
@@ -439,6 +387,5 @@ describe('the vending machine face', () => {
     const band = [(VENDING.band >> 16) & 255, (VENDING.band >> 8) & 255, VENDING.band & 255];
     const i = (2 * VENDING_FRONT_WIDTH + VENDING_FRONT_WIDTH / 2) * 4;
     expect([...a.data.slice(i, i + 3)]).toEqual(band);
-    expect(getStationTextures()).toBe(getStationTextures());
   });
 });

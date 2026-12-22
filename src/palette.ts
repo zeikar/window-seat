@@ -444,14 +444,68 @@ export function uiCssVariables(): Record<string, string> {
 
 /** Station structures: flat base colours of the toon material. */
 export const STATION = {
-  /** The platform's concrete. */
+  /** The platform's precast concrete: its deck, its edge coping and its face, and the kerb at its back. */
   platform: 0xc9c1b2,
-  /** The roof: painted corrugated sheet, a faded rust red; its rafters and beam, and the pillars. */
+  coping: 0xb4ab9c,
+  /** The joints between the slabs, and the white line along the edge. */
+  joint: 0x7d7468,
+  whiteLine: 0xf6f2e8,
+  /** Tactile paving: a lemon yellow, which the golden light turns to the paving's own; the raised dots and bars catching the light, and the grooves round them. */
+  tactile: 0xf0e61e,
+  tactileHigh: 0xfff23e,
+  tactileLow: 0xbdb218,
+  /** The roof: painted corrugated sheet, a faded rust red; its troughs, and the purlins under it. */
   roof: 0xa65a46,
+  roofLow: 0x84442f,
+  purlin: 0x7a4a3c,
   rafter: 0xe6d8bc,
   pillar: 0x8d8478,
+  /** Its gutter and downpipes. */
+  gutter: 0xa9a294,
   /** The railing along the platform's back. */
   railing: 0xe8e2d0,
+  /** The light fittings, unlit: their housing and their tubes. */
+  lampHousing: 0xd8d4c8,
+  lampTube: 0xfbf8ee,
+  /** The bench's slats. */
+  wood: 0x9c6b45,
+  woodDark: 0x74492d,
+  /** The notice board: its frame and roof, and the backing behind its glass. */
+  noticeFrame: 0x5f7a6c,
+  noticeBack: 0xd9dccb,
+  /** The bottle bin beside the vending machine. */
+  bin: 0x5d86b5,
+  binHole: 0x2c3550,
+  /** The planter, its soil's plants and their flowers; the weeds by the kerb. */
+  planter: 0xa8694a,
+  leaf: 0x9cc83a,
+  leafDark: 0x6c9e34,
+  weed: 0xb6cf4c,
+  flowerPink: 0xef8fa8,
+  flowerWhite: 0xfaf4e4,
+  /** The hull outlines' colour, darkened by their shader. */
+  ink: 0x9a8a80,
+} as const satisfies Record<string, number>;
+
+/** The sheets on a station's notice board: papers, headings and blocks, with no writing. */
+export const NOTICES = {
+  papers: [0xfbf7ea, 0xf3ecd6, 0xe9f0ee, 0xf8e6d8],
+  blocks: [0xd9604f, 0x3f7fb8, 0x4f9d72, 0xf0b13f, 0x7d6bb5],
+  bar: 0x9a978f,
+  pin: 0xc94f43,
+} as const;
+
+/**
+ * What weathers a surface (render/wear.ts): the film of dust and soot, a stain, a crack, fresh
+ * cement over a repair, moss and rust.
+ */
+export const WEAR = {
+  grime: 0x6e6457,
+  stain: 0x8a7d6c,
+  crack: 0x574e47,
+  patch: 0xdbd4c7,
+  moss: 0x74834a,
+  rust: 0x9b5630,
 } as const satisfies Record<string, number>;
 
 /**
