@@ -110,6 +110,13 @@ The guard reads the table below, so keep to this format:
     - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
       and the shafts' two (the mask and the blur) are already counted; the shafts draw into
       theirs only where the sun is within their reach (not at the interior close-up).
+  - **Aerial perspective.** [src/render/atmosphere/aerial.test.ts](../src/render/atmosphere/aerial.test.ts)
+    holds the haze's shape on the CPU mirror of its shader: nothing within 15 m, a clear step of
+    depth between houses at 30, 70 and 120 m, within 10% of the horizon's sky at 3 km, less of it
+    with height, and its light warm towards the sun. It also checks that every material a world
+    draws outside the carriage goes through the shared chunk.
+    [e2e/world.spec.ts](../e2e/world.spec.ts) samples the four far ridges at fixed points: each
+    brighter than the one in front and darker than the sky, with the haze warmer on the sun's side.
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with
