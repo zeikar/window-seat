@@ -10,8 +10,10 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  PerspectiveCamera,
   Quaternion,
   ShaderMaterial,
+  Vector2,
   Vector3,
   type Camera,
   type Group,
@@ -20,7 +22,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_HEIGHT, OUTLINE_DARKEN, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import { CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import {
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
@@ -42,9 +44,13 @@ import {
   envBrdf,
   fresnel90,
   ggxD,
+  outlineClip,
   outlineColor,
+  outlineWidthAt,
   rampLevel,
   schlickFresnel,
+  setDepthEdges,
+  setOutlineViewport,
   setSurfaceQuality,
   shadeDiffuse,
   shadeSurface,
@@ -62,6 +68,7 @@ import {
   type Look,
 } from './surface';
 import { getBakedTextures } from './bake';
+import { INK_LEVELS } from './post/edges';
 import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
@@ -735,7 +742,7 @@ void main() {
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
-  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0);
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -845,6 +852,16 @@ describe('the shader, pinned to its CPU mirror', () => {
     expect(main).toBe(normaliseGlsl(PINNED_MAIN));
   });
 
+  it('uses the depth edges’ ink (#56) in the alpha only, never in the colour: 1 without ink', () => {
+    const main = fragment.slice(fragment.indexOf('void main(){'));
+    expect(main.split('uInk')).toHaveLength(2);
+    expect(main).toContain('gl_FragColor=vec4(surfaceAerial(color,vWorld),1.0-uInk*(1.0+gl_FragCoord.w));');
+    const look = createLook(GOLDEN_HOUR);
+    expect(createSurfaceMaterial(look, 'concrete').uniforms.uInk!.value).toBe(0);
+    expect(createSurfaceMaterial(look, 'concrete', { ink: 'solid' }).uniforms.uInk!.value).toBe(INK_LEVELS.solid);
+    expect(createSurfaceMaterial(look, 'foliage', { ink: 'foliage' }).uniforms.uInk!.value).toBe(INK_LEVELS.foliage);
+  });
+
   it('mirrors the pinned constants on the CPU', () => {
     // f90's weights sum as fresnel90's; the step's defines are STEPPED_HIGHLIGHT's.
     expect(fresnel90({ r: 0.01, g: 0.01, b: 0.01 })).toBeCloseTo(Math.min(50 * 0.33 * 0.03, 1), 12);
@@ -894,6 +911,79 @@ describe('outlines', () => {
     expect(material.side).toBe(BackSide);
     expect(material.vertexShader).toMatch(/smoothstep\(uOutlineFadeNear, uOutlineFadeFar/);
     expect(material.uniforms.uOutlineFadeNear!.value).toBeLessThan(material.uniforms.uOutlineFadeFar!.value);
+  });
+
+  it('are the same width on screen at 7 m and at 40 m, within 10%, whatever the size, shift and side of the view (#56)', () => {
+    const viewport = new Vector2(1280, 720);
+    const camera = new PerspectiveCamera(50, 1280 / 720, 0.1, 8000);
+    camera.position.set(0, CAMERA_HEIGHT, 0);
+    camera.setViewOffset(1280, 720, 40, 65, 1280, 720);
+    camera.updateMatrixWorld();
+    /** How far (CSS px) the hull stands out from a point, seen along the world's normal there. */
+    const px = (at: Vector3, normal: Vector3): number => {
+      const clip = new Vector3(at.x, at.y, at.z).project(camera);
+      const hull = outlineClip(at, normal, camera, viewport);
+      return Math.hypot(((hull.x / hull.w - clip.x) * viewport.x) / 2, ((hull.y / hull.w - clip.y) * viewport.y) / 2);
+    };
+    for (const [x, y] of [[0, 0], [0.4, 0.1], [-0.5, -0.2]] as const) {
+      for (const normal of [new Vector3(1, 0, 0), new Vector3(-1, 0, 0), new Vector3(0, 1, 0), new Vector3(0.6, 0, -0.8), new Vector3(-0.3, 0.5, 0.4).normalize()]) {
+        const near = px(new Vector3(x * 7, CAMERA_HEIGHT + y * 7, -7), normal);
+        const far = px(new Vector3(x * 40, CAMERA_HEIGHT + y * 40, -40), normal);
+        expect(near).toBeCloseTo(OUTLINE_WIDTH_PX, 6);
+        expect(Math.abs(far - near) / near).toBeLessThan(0.1);
+      }
+    }
+    // Drawn mirrored, the world's normals are mirrored with it: the hull still stands outward.
+    const out = outlineClip(new Vector3(2, CAMERA_HEIGHT, -20), new Vector3(1, 0, 0), camera, viewport);
+    const back = outlineClip(new Vector3(-2, CAMERA_HEIGHT, -20), new Vector3(-1, 0, 0), camera, viewport);
+    expect(out.x / out.w).toBeGreaterThan(new Vector3(2, CAMERA_HEIGHT, -20).project(camera).x);
+    expect(back.x / back.w).toBeLessThan(new Vector3(-2, CAMERA_HEIGHT, -20).project(camera).x);
+  });
+
+  it('thin out and are gone by 150 m', () => {
+    expect(OUTLINE_FADE_FAR_M).toBeLessThanOrEqual(150);
+    expect(outlineWidthAt(7)).toBe(OUTLINE_WIDTH_PX);
+    expect(outlineWidthAt(90)).toBeLessThan(outlineWidthAt(50));
+    expect(outlineWidthAt(150)).toBe(0);
+  });
+
+  it('compute that width in the vertex shader as the CPU mirror does, in the viewport the look shares', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const [a, b] = [createOutlineMaterial(own, ALBEDO.woodGrain[1]), createOutlineMaterial(own, ALBEDO.woodGrain[2], { width: 3 })];
+    expect(a.uniforms.uOutlineWidth!.value).toBe(OUTLINE_WIDTH_PX);
+    expect(b.uniforms.uOutlineWidth!.value).toBe(3);
+    setOutlineViewport(own, 800, 450);
+    for (const m of [a, b]) expect((m.uniforms.uOutlineViewport!.value as Vector2).toArray()).toEqual([800, 450]);
+    for (const line of [
+      'vec2 towards = (along.xy * clip.w - clip.xy * along.w) * uOutlineViewport;',
+      'clip.xy += towards / len * width * 2.0 / uOutlineViewport * clip.w;',
+      'vec4 moved = clip + along * (width * 2.0 * clip.w / (uOutlineViewport.y * projectionMatrix[1][1]));',
+      'clip.z = moved.z / moved.w * clip.w;',
+    ]) {
+      expect(a.vertexShader).toContain(line);
+    }
+  });
+
+  it('give way to the depth edges on the large objects only, and come back, with nothing rebuilt or kept (#56)', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const pole = createOutlineMaterial(own, ALBEDO.woodGrain[1]);
+    const house = createOutlineMaterial(own, ALBEDO.woodGrain[1], { large: true });
+    const versions = [pole.version, house.version];
+    const other = createOutlineMaterial(createLook(GOLDEN_HOUR), ALBEDO.woodGrain[1], { large: true });
+    expect([pole.visible, house.visible]).toEqual([true, true]);
+    for (let i = 0; i < 3; i++) {
+      setDepthEdges(own, true);
+      expect([pole.visible, house.visible, other.visible]).toEqual([true, false, true]);
+      setDepthEdges(own, false);
+      expect([pole.visible, house.visible, other.visible]).toEqual([true, true, true]);
+    }
+    expect([pole.version, house.version]).toEqual(versions);
+    setDepthEdges(own, true);
+    // One made while the edges draw starts hidden; one disposed is let go of.
+    expect(createOutlineMaterial(own, ALBEDO.woodGrain[1], { large: true }).visible).toBe(false);
+    house.dispose();
+    setDepthEdges(own, false);
+    expect(house.visible).toBe(false);
   });
 
   it('share the geometry of a mesh, and the instance matrices of an instanced mesh', () => {

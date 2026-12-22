@@ -446,7 +446,7 @@ export const hamletEdgeLayer: LayerKind<ChunkDescription> = {
   name: 'hamlet-edges',
   setup({ look, textures }) {
     const shapes = placedShapes();
-    const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara });
+    const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara, ink: 'solid' });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();

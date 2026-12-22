@@ -249,8 +249,8 @@ function nearKit(context: LayerContext): NearKit {
       depthWrite: false,
       blending: AdditiveBlending,
     }),
-    portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal }),
-    portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal),
+    portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal, ink: 'solid' }),
+    portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal, { large: true }),
   };
 }
 
