@@ -359,11 +359,11 @@ export const AUTO_QUALITY_HEADROOM = 0.6;
 /** The p90 auto reads: this quantile of the window. */
 export const AUTO_QUALITY_QUANTILE = 0.9;
 /**
- * The tone-mapping operator (#59, PLAN §6): Khronos PBR Neutral, which keeps the palette's hues and
- * only compresses the highlights. `linear` (exposure, then a clamp) and AgX (`agx`) stay behind
- * `?tonemap=` in dev and e2e builds, to compare.
+ * The tone-mapping operator (#59, PLAN §6): `soft`, Khronos PBR Neutral's highlight compression without
+ * its toe, so everything below the highlights shows as painted. `linear` (exposure, then a clamp),
+ * `neutral` (with the toe) and `agx` stay behind `?tonemap=` in dev and e2e builds, to compare.
  */
-export const TONE_MAPPING: 'linear' | 'neutral' | 'agx' = 'neutral';
+export const TONE_MAPPING: 'linear' | 'soft' | 'neutral' | 'agx' = 'soft';
 /** The grading LUT's size (texels along each axis; render/post/lut.ts). */
 export const GRADE_LUT_SIZE = 32;
 /**
@@ -573,13 +573,13 @@ export const CLOUD_PHASE_G = 0.6;
  * The sunlight on the clouds, relative to the palette's sun (their albedo is high): set with the
  * sun's colour, so that their tops keep their brightness (e2e/look.spec.ts).
  */
-export const CLOUD_SUN = 2.2;
+export const CLOUD_SUN = 3.6;
 /**
  * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
  * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review),
  * under the grade's amber sun too (#59).
  */
-export const CLOUD_SUN_HUE = 0.4;
+export const CLOUD_SUN_HUE = 0.2;
 export const CLOUD_SKY_AMBIENT = 1.2;
 export const CLOUD_GROUND_BOUNCE = 1.6;
 

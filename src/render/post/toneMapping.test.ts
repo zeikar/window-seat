@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AgXToneMapping, Color, LinearToneMapping, NeutralToneMapping, ShaderChunk } from 'three';
+import { AgXToneMapping, Color, CustomToneMapping, LinearToneMapping, NeutralToneMapping, ShaderChunk } from 'three';
 import { describe, expect, it } from 'vitest';
 import { TONE_MAPPING } from '../../config';
 import { ALBEDO, CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT, TUNNEL, WATERSIDE, type Palette } from '../../palette';
@@ -13,6 +13,9 @@ import {
   threeToneMapping,
   TONE_MAPPINGS,
   toneMappingParam,
+  SOFT_COMPRESSION_START,
+  SOFT_TONE_MAPPING_GLSL,
+  softToneMap,
   type Rgb,
 } from './toneMapping';
 
@@ -38,9 +41,10 @@ const linear = (hex: number): Rgb => {
 };
 
 describe('tone mapping', () => {
-  it('offers linear, Neutral and AgX, mapped to three.js operators', () => {
-    expect(TONE_MAPPINGS).toEqual(['linear', 'neutral', 'agx']);
+  it('offers linear, soft, Neutral and AgX, mapped to three.js operators', () => {
+    expect(TONE_MAPPINGS).toEqual(['linear', 'soft', 'neutral', 'agx']);
     expect(threeToneMapping('linear')).toBe(LinearToneMapping);
+    expect(threeToneMapping('soft')).toBe(CustomToneMapping);
     expect(threeToneMapping('neutral')).toBe(NeutralToneMapping);
     expect(threeToneMapping('agx')).toBe(AgXToneMapping);
     expect(TONE_MAPPINGS).toContain(TONE_MAPPING);
@@ -54,9 +58,9 @@ describe('tone mapping', () => {
     expect(toneMappingParam('')).toBeNull();
   });
 
-  it('at exposure 1, linear leaves every palette colour exactly as painted; the default is Neutral (#59)', () => {
+  it('at exposure 1, linear leaves every palette colour exactly as painted; the default is soft (#59)', () => {
     expect(GOLDEN_HOUR.exposure).toBe(1);
-    expect(TONE_MAPPING).toBe('neutral');
+    expect(TONE_MAPPING).toBe('soft');
     const out: Rgb = { r: 0, g: 0, b: 0 };
     const colours = paletteColours();
     expect(colours.length).toBeGreaterThan(60);
@@ -89,6 +93,30 @@ describe('tone mapping', () => {
     neutralToneMap({ r: 8, g: 4, b: 2 }, 1, out);
     expect(Math.max(out.r, out.g, out.b)).toBeLessThan(1);
     expect(out.r).toBeGreaterThan(out.b);
+  });
+
+  it('soft leaves every colour under its start exactly as painted, and compresses the rest as Neutral does', () => {
+    const out: Rgb = { r: 0, g: 0, b: 0 };
+    let below = 0;
+    for (const hex of paletteColours()) {
+      const c = linear(hex);
+      if (Math.max(c.r, c.g, c.b) >= SOFT_COMPRESSION_START) continue;
+      below++;
+      expect(softToneMap(c, 1, out), hex.toString(16)).toEqual(c);
+    }
+    expect(below).toBeGreaterThan(40);
+    // Brighter light is never shown darker, and never as more than white.
+    let last = 0;
+    for (let level = 0.5; level < 40; level *= 1.05) {
+      softToneMap({ r: level, g: level * 0.7, b: level * 0.5 }, 1, out);
+      expect(out.r).toBeGreaterThan(last);
+      expect(out.r).toBeLessThan(1);
+      // The hue stays: red over green over blue.
+      expect(out.r).toBeGreaterThan(out.g);
+      expect(out.g).toBeGreaterThan(out.b);
+      last = out.r;
+    }
+    expect(SOFT_TONE_MAPPING_GLSL).toContain('if (peak < 0.8000) return color;');
   });
 
   it('mirrors three.js’s NeutralToneMapping chunk', () => {

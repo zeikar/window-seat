@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { TONE_MAPPING } from '../../config';
 import { ALBEDO, GOLDEN_HOUR } from '../../palette';
 import { deltaE2000, hueOf, labDifference, labOf, linearToSrgb, mapRgb, rgbOf, srgbToLinear } from '../../testing/color';
-import { createGradeUniforms, gradeColor, gradeParam, GRADE_GLSL, IDENTITY_GRADE, installDirectGrade, lowEncode, shareGradeUniforms, writeGrade } from './grade';
-import { neutralToneMap, type Rgb } from './toneMapping';
+import { createGradeUniforms, gradeColor, gradeLow, gradeParam, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade } from './grade';
+import { softToneMap, type Rgb } from './toneMapping';
 
 const golden = createGradeUniforms(GOLDEN_HOUR);
 const linear = (hex: number): Rgb => mapRgb(rgbOf(hex), srgbToLinear);
@@ -12,7 +12,7 @@ const linear = (hex: number): Rgb => mapRgb(rgbOf(hex), srgbToLinear);
 /** What the screen shows of a linear colour: the operator, the encoding, then the palette's grade. */
 function shown(color: Readonly<Rgb>): Rgb {
   const out: Rgb = { r: 0, g: 0, b: 0 };
-  neutralToneMap({ ...color }, GOLDEN_HOUR.exposure, out);
+  softToneMap({ ...color }, GOLDEN_HOUR.exposure, out);
   return gradeColor(golden, mapRgb(out, linearToSrgb), out);
 }
 
@@ -73,12 +73,6 @@ describe('the colour grade', () => {
     }
   });
 
-  it('is the shader’s formula, term for term', () => {
-    const glsl = GRADE_GLSL.replace(/\s+/g, ' ');
-    expect(glsl).toContain('color = (uGradeCurve.z * color + uGradeCurve.y) * color + uGradeCurve.x;');
-    expect(glsl).toContain('color * uGradeCurve.w + ((uGradeTone2 * luma + uGradeTone1) * luma + uGradeTone0)');
-  });
-
   it('is written in place on a palette change', () => {
     const uniforms = createGradeUniforms(GOLDEN_HOUR);
     const { value } = uniforms.uGradeCurve;
@@ -92,7 +86,7 @@ describe('palette fidelity (PLAN §6: vibrant but natural)', () => {
   it('shows every albedo within ΔE2000 < 6 of its swatch, fully lit, once the light’s own colour is taken out', () => {
     // The operator and the grade alone may not repaint the palette. The light may tint it, and at
     // golden hour must: with the sun's colour left in, no warm sun passes this (PLAN §6).
-    expect(TONE_MAPPING).toBe('neutral');
+    expect(TONE_MAPPING).toBe('soft');
     expect(swatches.length).toBeGreaterThan(40);
     for (const { name, hex } of swatches) expect(deltaE2000(shown(linear(hex)), rgbOf(hex)), name).toBeLessThan(6);
   });
@@ -146,21 +140,35 @@ describe('the direct path’s grade (Low)', () => {
   it('extends the two chunks every canvas material includes, once, only where three.js tone maps', () => {
     installDirectGrade();
     installDirectGrade();
-    expect(ShaderChunk.tonemapping_pars_fragment.split('vec3 gradeOutput').length).toBe(2);
-    expect(ShaderChunk.colorspace_fragment.split('gradeOutput').length).toBe(2);
+    expect(ShaderChunk.tonemapping_pars_fragment.split('vec3 lowOutput').length).toBe(2);
+    expect(ShaderChunk.colorspace_fragment.split('lowOutput').length).toBe(2);
     // Three.js's own conversion stays for the rest.
-    expect(ShaderChunk.colorspace_fragment.replace(/\s+/g, ' ')).toMatch(/^#ifdef TONE_MAPPING vec3 lowRoot = sqrt\(gl_FragColor\.rgb\); gl_FragColor\.rgb = gradeOutput\(.*#else .*linearToOutputTexel.*#endif/);
+    expect(ShaderChunk.colorspace_fragment.replace(/\s+/g, ' ')).toMatch(/^#ifdef TONE_MAPPING gl_FragColor\.rgb = lowOutput\(gl_FragColor\.rgb\); #else .*linearToOutputTexel.*#endif/);
   });
 
-  it('encodes with square roots, within 2.5 levels of the sRGB curve and never falling', () => {
-    let last = -1;
-    for (let i = 0; i <= 2000; i++) {
-      const x = (i / 2000) ** 2;
-      const encoded = lowEncode(x);
-      expect(Math.abs(encoded - linearToSrgb(x)) * 255, `at ${x}`).toBeLessThan(2.5);
-      // Near black it dips under 0 by less than a level, which the canvas clamps.
-      expect(Math.max(encoded, 0), `at ${x}`).toBeGreaterThanOrEqual(last);
-      last = Math.max(encoded, 0);
+  it('is the CPU copy’s formula, term for term', () => {
+    const glsl = ShaderChunk.tonemapping_pars_fragment.replace(/\s+/g, ' ');
+    expect(glsl).toContain('color = uLowCurve.x * sqrt(color) + (uLowCurve.y * color + uLowCurve.z);');
+    expect(glsl).toContain('return color + ((uLowTone2 * luma + uLowTone1) * luma + uGradeTone0);');
+  });
+
+  it('is the LUT’s grade of the sRGB-encoded colour, its worst channel under 3 levels off on average and never 6', () => {
+    const at = { r: 0, g: 0, b: 0 };
+    for (const grade of [GOLDEN_HOUR, IDENTITY_GRADE]) {
+      const uniforms = createGradeUniforms(grade);
+      let sum = 0;
+      let count = 0;
+      for (let i = 0; i < 17 ** 3; i++) {
+        // Even steps to the eye, black and white among them.
+        const [r, g, b] = [i % 17, Math.floor(i / 17) % 17, Math.floor(i / 289)].map((x) => x! / 16) as [number, number, number];
+        const low = gradeLow(uniforms, { r: srgbToLinear(r), g: srgbToLinear(g), b: srgbToLinear(b) }, { r: 0, g: 0, b: 0 });
+        gradeColor(uniforms, { r, g, b }, at);
+        const off = Math.max(Math.abs(low.r - at.r), Math.abs(low.g - at.g), Math.abs(low.b - at.b)) * 255;
+        expect(off, `${r}, ${g}, ${b}`).toBeLessThan(6);
+        sum += off;
+        count++;
+      }
+      expect(sum / count).toBeLessThan(3);
     }
   });
 
@@ -173,8 +181,9 @@ describe('the direct path’s grade (Low)', () => {
     shareGradeUniforms(root, uniforms);
     expect(graded.uniforms.uGradeCurve).toBe(uniforms.uGradeCurve);
     expect(graded.uniforms.uGradeTone0).toBe(uniforms.uGradeTone0);
-    expect(graded.uniforms.uGradeTone1).toBe(uniforms.uGradeTone1);
-    expect(graded.uniforms.uGradeTone2).toBe(uniforms.uGradeTone2);
+    expect(graded.uniforms.uLowCurve).toBe(uniforms.uLowCurve);
+    expect(graded.uniforms.uLowTone1).toBe(uniforms.uLowTone1);
+    expect(graded.uniforms.uLowTone2).toBe(uniforms.uLowTone2);
     expect(added.uniforms.uGradeCurve).toBeUndefined();
   });
 });

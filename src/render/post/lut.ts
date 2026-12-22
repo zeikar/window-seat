@@ -1,6 +1,6 @@
 import { ClampToEdgeWrapping, Data3DTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat } from 'three';
 import { GRADE_LUT_SIZE } from '../../config';
-import { gradeColor, type GradeUniforms } from './grade';
+import { type GradeUniforms, gradeUnclamped } from './grade';
 import type { Rgb } from './toneMapping';
 
 // The grading LUT (#59; PLAN §6, "Post chain"): the grade's formula (post/grade.ts) baked into a
@@ -22,7 +22,7 @@ export function bakeGradeLut(grade: GradeUniforms, size: number, data: Uint16Arr
         scratch.r = r / last;
         scratch.g = g / last;
         scratch.b = b / last;
-        gradeColor(grade, scratch, scratch);
+        gradeUnclamped(grade, scratch, scratch);
         data[i++] = DataUtils.toHalfFloat(scratch.r);
         data[i++] = DataUtils.toHalfFloat(scratch.g);
         data[i++] = DataUtils.toHalfFloat(scratch.b);
@@ -32,7 +32,7 @@ export function bakeGradeLut(grade: GradeUniforms, size: number, data: Uint16Arr
   }
 }
 
-/** A baked LUT read as the GPU reads it (trilinear between its texels), for tests. Writes into and returns `out`. */
+/** A baked LUT read as the GPU reads it (trilinear between its texels) and the canvas shows it (clamped), for tests. Writes into and returns `out`. */
 export function sampleGradeLut(data: Uint16Array, size: number, color: Readonly<Rgb>, out: Rgb): Rgb {
   const last = size - 1;
   const at = [color.r, color.g, color.b].map((c) => Math.min(Math.max(c, 0), 1) * last);
@@ -49,7 +49,7 @@ export function sampleGradeLut(data: Uint16Array, size: number, color: Readonly<
     }
     for (let c = 0; c < 3; c++) sum[c]! += weight * DataUtils.fromHalfFloat(data[index * 4 + c]!);
   }
-  [out.r, out.g, out.b] = sum as [number, number, number];
+  [out.r, out.g, out.b] = sum.map((x) => Math.min(Math.max(x, 0), 1)) as [number, number, number];
   return out;
 }
 

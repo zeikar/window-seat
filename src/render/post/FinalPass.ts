@@ -2,6 +2,7 @@ import {
   AgXToneMapping,
   BufferGeometry,
   Color,
+  CustomToneMapping,
   type DepthTexture,
   Float32BufferAttribute,
   LinearToneMapping,
@@ -19,6 +20,7 @@ import {
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { AO_FADE_M, AO_MAX_DISTANCE_M, LENS, OUTLINE_DARKEN } from '../../config';
 import { EDGES_GLSL, inkLens } from './edges';
+import { SOFT_TONE_MAPPING_GLSL } from './toneMapping';
 
 // The one final pass: the linear HDR image to the screen. On Ultra the image is read with a very
 // small chromatic aberration towards the corners (#58). Ambient occlusion next, where the preset
@@ -44,6 +46,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 #include <tonemapping_pars_fragment>
+${SOFT_TONE_MAPPING_GLSL}
 uniform sampler2D tDiffuse;
 uniform sampler2D uDither;
 varying vec2 vUv;
@@ -166,6 +169,8 @@ void main() {
   #endif
   #if defined(LINEAR_TONE_MAPPING)
     color = LinearToneMapping(color);
+  #elif defined(SOFT_TONE_MAPPING)
+    color = softToneMapping(color);
   #elif defined(NEUTRAL_TONE_MAPPING)
     color = NeutralToneMapping(color);
   #elif defined(AGX_TONE_MAPPING)
@@ -201,6 +206,7 @@ void main() {
 /** The define that picks an operator in the shader (none for an unknown one). */
 function toneMappingDefine(toneMapping: ToneMapping): string | null {
   if (toneMapping === LinearToneMapping) return 'LINEAR_TONE_MAPPING';
+  if (toneMapping === CustomToneMapping) return 'SOFT_TONE_MAPPING';
   if (toneMapping === NeutralToneMapping) return 'NEUTRAL_TONE_MAPPING';
   if (toneMapping === AgXToneMapping) return 'AGX_TONE_MAPPING';
   return null;
@@ -337,7 +343,7 @@ export class FinalPass extends Pass {
   sync(renderer: WebGLRenderer): void {
     if (this.toneMapping === renderer.toneMapping) return;
     this.toneMapping = renderer.toneMapping;
-    for (const name of ['LINEAR_TONE_MAPPING', 'NEUTRAL_TONE_MAPPING', 'AGX_TONE_MAPPING']) delete this.material.defines[name];
+    for (const name of ['LINEAR_TONE_MAPPING', 'SOFT_TONE_MAPPING', 'NEUTRAL_TONE_MAPPING', 'AGX_TONE_MAPPING']) delete this.material.defines[name];
     const define = toneMappingDefine(renderer.toneMapping);
     if (define) this.material.defines[define] = '';
     this.material.needsUpdate = true;
