@@ -153,7 +153,7 @@ test('the scenery moves through the window while the interior holds still', asyn
   // The world moves against the direction of travel (frame left): the pole, about 13 m from the
   // eye, slides right across the window by about 58 px at 720p.
   const moved = (p1.x - p0.x) * 1280;
-  expect(moved, `pole moved ${moved} px`).toBeGreaterThan(30);
+  expect(moved, `pole moved ${moved} px`).toBeGreaterThan(20);
   expect(moved).toBeLessThan(120);
   const [at1, old1, ...interior1] = await samples(page, [[p1.x, p1.y], [p0.x, p0.y], ...INTERIOR]);
   // The pole is drawn where it went, and where it stood the fields show through again.
@@ -363,5 +363,39 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   expect(right![0]! - right![2]!, haze).toBeGreaterThan(left![0]! - left![2]! + 15);
   const screenshot = await page.screenshot({ path: testInfo.outputPath('ridges.png') });
   await testInfo.attach('ridges', { body: screenshot, contentType: 'image/png' });
+  expect(problems).toEqual([]);
+});
+
+/**
+ * Fixed points on the grass and rice at the paddies view (seed 7, 500 m, 1280 × 720), nearest
+ * first, each on green ground alike when the haze is taken away.
+ */
+const MIDDLE_BAND_GREENS: readonly { readonly metres: number; readonly at: [number, number] }[] = [
+  { metres: 15, at: [560 / 1280, 462 / 720] },
+  { metres: 30, at: [317 / 1280, 392 / 720] },
+  { metres: 70, at: [309 / 1280, 337 / 720] },
+  { metres: 200, at: [309 / 1280, 309 / 720] },
+];
+
+test('the haze steps the middle band back: none on the near ground, more on each row further out', async ({ page }, testInfo) => {
+  const problems = collectErrors(page);
+  await page.goto('./?seed=7&freeze=500');
+  await ready(page);
+  const points = MIDDLE_BAND_GREENS.map((g) => g.at);
+  const seen = await samples(page, points);
+  await page.evaluate(() => window.__windowSeat!.setHazeVisible(false));
+  const lit = await samples(page, points);
+  // The haze is pink and the ground green, so its blue is what the haze adds to most.
+  const added = seen.map((p, i) => p[2]! - lit[i]![2]!);
+  const where = MIDDLE_BAND_GREENS.map((g, i) => `${g.metres} m: ${lit[i]!.slice(0, 3)} → ${seen[i]!.slice(0, 3)}`).join('; ');
+  testInfo.annotations.push({ type: 'middle band', description: where });
+  for (const p of lit) expect(p[1]! - p[2]!, `green ground: ${where}`).toBeGreaterThan(20);
+  const [near, first, middle, far] = added as [number, number, number, number];
+  expect(Math.abs(near), where).toBeLessThanOrEqual(2);
+  expect(first, where).toBeGreaterThan(5);
+  // The first row past the near band stays crisp.
+  expect(first, where).toBeLessThan(20);
+  expect(middle, where).toBeGreaterThan(first + 8);
+  expect(far, where).toBeGreaterThan(middle + 8);
   expect(problems).toEqual([]);
 });

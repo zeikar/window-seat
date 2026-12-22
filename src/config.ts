@@ -1299,7 +1299,7 @@ export const RIDGE_FOOT_M = 5;
  * the plain before them lies in, so their crests stay the darkest things in the distance, and
  * the farthest is nearly the sky's own colour.
  */
-export const RIDGE_FOG_STEPS: readonly number[] = [0.12, 0.25, 0.52, 0.8];
+export const RIDGE_FOG_STEPS: readonly number[] = [0.12, 0.25, 0.52, 0.78];
 /**
  * A ridge's haze takes the sky's light at the ridge's own elevation, up to this share of
  * AERIAL_SKY_LIFT: at the horizon's, the far ridges would stand brown against a pink sky, and at
