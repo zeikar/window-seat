@@ -25,7 +25,7 @@ for (const preset of PRESETS_ABOVE_LOW) {
     for (const view of VIEW_NAMES) {
       test(`at the ${view} view: draws without errors, within its render budget, frozen frames identical`, async ({ page }) => {
         // Ultra's grass (#64, up to 1.45 M triangles) is vertex-shaded on the CPU by SwiftShader:
-        // its views take 18–35 s on CI, so they get twice the default 60 s, as room for a slow runner.
+        // its views take 18–35 s on CI, so they get CI's 120 s everywhere.
         if (preset === 'ultra') test.setTimeout(120_000);
         const problems = watchProblems(page);
         await openView(page, view, preset);

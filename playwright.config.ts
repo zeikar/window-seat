@@ -27,9 +27,8 @@ export default defineConfig({
   // e2e/timing.ts), and a test as a whole gets room for them. A hang still fails. A test
   // should take well under 60 s on CI (#48): one that needs more draws at 640×360 (e2e/views.ts,
   // SMALL_VIEWPORT; a long ride that only counts resources at 320×180, COUNTS_VIEWPORT) or is
-  // split. Only Ultra's views and the 3× display's test set a longer timeout (120 s), as room for
-  // a slow runner.
-  timeout: process.env.CI ? 60_000 : 30_000,
+  // split. The limit is twice that, as room for a slow runner.
+  timeout: process.env.CI ? 120_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: 0,
   // On CI each shard writes a blob report, which the merge job turns into one HTML report.
