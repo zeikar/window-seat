@@ -1,13 +1,13 @@
-import { BufferAttribute, Group, type Intersection, Mesh, type Object3D, PerspectiveCamera, Raycaster, type ShaderMaterial, Vector2, Vector3 } from 'three';
+import { BufferAttribute, Group, type Intersection, Mesh, type Object3D, PerspectiveCamera, Raycaster, type ShaderMaterial, Vector2, Vector3, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_FOV_DEG,
   CHUNK_LENGTH,
   COAST_SAMPLE_STEP,
   MIDDLE_BAND_MAX,
-  RIVER_WATER_TILE_M,
   SEA_LIFT_M,
   SEA_OUTER_M,
+  WAVES,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { segmentStretches, stretchCore, type BiomeStretch } from '../world/biomes';
@@ -262,12 +262,18 @@ describe('river valleys, bridges and the coast in the world', () => {
     world.prime(bridge.start);
     const slot = world.middle.slots.find((s) => ((s.group.getObjectByName('river-water') as Mesh | undefined)?.geometry.drawRange.count ?? 0) > 0);
     const material = (slot?.group.getObjectByName('river-water') as Mesh).material as ShaderMaterial;
-    const drift = material.uniforms.uDrift?.value as Vector2;
+    const drift = material.uniforms.uWaveDrift?.value as Vector4;
     for (let i = 0; i < 600; i++) world.update(bridge.start, 0.5);
-    // The same uniform objects, rewritten in place; the drift wrapped to the water's tile.
-    expect(material.uniforms.uDrift?.value).toBe(drift);
+    // The same uniform objects, rewritten in place; each tile's drift wrapped to the tile.
+    expect(material.uniforms.uWaveDrift?.value).toBe(drift);
     expect(material.uniforms.uTime?.value).toBeCloseTo(300, 9);
-    expect(Math.abs(drift.y)).toBeLessThan(RIVER_WATER_TILE_M);
+    const { swell, ripple } = WAVES.river.drift;
+    [...swell, ...ripple].forEach((speed, i) => {
+      const at = drift.getComponent(i);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(1);
+      expect(Math.abs(Math.sin(Math.PI * (at - speed * 300)))).toBeLessThan(1e-6);
+    });
     world.dispose();
   });
 });

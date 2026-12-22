@@ -36,6 +36,7 @@ import {
 import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import type { Look } from './toon';
+import { advanceWaves } from './water/waterShading';
 
 /**
  * Half-width (m) of the stretch of line in view at a lateral distance from the track: the eye
@@ -251,6 +252,7 @@ export class World {
       this.near.update(distance, budget) + this.middle.update(distance, budget) + this.far.update(distance, budget);
     this.frame.distance = distance;
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
+    advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);
     const factories = this.layerFactories;
     if (factories.length > 0) {
       for (let i = 0; i < factories.length; i++) factories[i]?.update?.(this.frame);

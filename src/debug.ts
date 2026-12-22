@@ -260,6 +260,11 @@ export interface DebugHandle {
    */
   fastForward(metres: number, step?: number): void;
   /**
+   * Let `seconds` of the feature layers' ride time pass with the train held where it is, and
+   * redraw: the water's waves and surf move, and nothing else out of the window does.
+   */
+  passTime(seconds: number): void;
+  /**
    * Run the real simulation for `seconds` in steps of `dt` (0 < dt ≤ MAX_DT_S, the last step
    * shortened to fit): each step advances the ride and then the carriage, sky and world exactly
    * as a frame does, without drawing, so a test sees what a ride of that length does whatever
@@ -651,6 +656,11 @@ export function installDebugHandle(
       }
       // The jump went round the ride's update: plan afresh from the new distance.
       if (metres > 0) ride.resetStops();
+    },
+    passTime(seconds: number) {
+      if (!(seconds >= 0) || !Number.isFinite(seconds)) throw new RangeError(`passTime must be finite and >= 0: ${seconds}`);
+      world.update(engine.ride.distance, seconds);
+      engine.renderFrame();
     },
     simulate(seconds: number, dt = 1 / 60) {
       if (!(dt > 0) || dt > MAX_DT_S) throw new RangeError(`simulate dt must be in (0, ${MAX_DT_S}]: ${dt}`);

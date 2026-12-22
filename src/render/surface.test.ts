@@ -63,6 +63,7 @@ import {
 } from './surface';
 import { getBakedTextures } from './bake';
 import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
+import { WATER_GLSL } from './water/waterShading';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
 
@@ -745,8 +746,8 @@ describe('sun shadows (#55)', () => {
   const textures = getBakedTextures();
   const receivers = (look: Look): ShaderMaterial[] => [
     createSurfaceMaterial(look, 'concrete'),
-    createGroundMaterial(look, textures.paddyWater, textures.grass),
-    createWatersideMaterial(look, textures, { water: ALBEDO.grass[0], waterTile: 4, mirror: [0.2, 0.9], glint: 0, surf: false }),
+    createGroundMaterial(look, textures.waves, textures.grass),
+    createWatersideMaterial(look, textures, { water: 'river', surf: false }),
   ];
 
   it('are drawn by the sun-lit surfaces, the ground and the waterside where the preset has cascades, and never by a surface with a light of its own', () => {
@@ -780,11 +781,14 @@ describe('sun shadows (#55)', () => {
     const look = createLook(GOLDEN_HOUR);
     const [surface, ground, waterside] = receivers(look).map((m) => normaliseGlsl(m.fragmentShader));
     expect(surface).toContain(normaliseGlsl('surfaceRamp(ndl * shadow, uRampSoftness)'));
-    expect(ground).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunShadow())'));
-    expect(waterside).toContain(normaliseGlsl('float sunLit = sunShadow();'));
-    expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
-    // A cast shadow on the water hides the sun's glint there too.
-    expect(waterside).toContain(normaliseGlsl('float glint = pow(max(dot(mirrored, uSunDir), 0.0), 40.0) * (0.2 + ripple) * sunLit;'));
+    for (const water of [ground, waterside]) {
+      expect(water).toContain(normaliseGlsl('float sunLit = sunShadow();'));
+      expect(water).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
+    }
+    // A cast shadow on the water hides the sun's glints there too, on the sea as on a paddy.
+    expect(normaliseGlsl(WATER_GLSL)).toContain(normaliseGlsl('* streak + 1.5000 * crest) * lit);'));
+    expect(waterside).toContain(normaliseGlsl('body, uFinish, uMirror, sunLit);'));
+    expect(ground).toContain(normaliseGlsl('uPaddyFinish, uPaddyMirror, sunLit);'));
     // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
     const n = new Vector3(0, 1, 0);
     const base = new Color(0.4, 0.5, 0.3);
