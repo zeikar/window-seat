@@ -21,6 +21,7 @@ import {
 import { createRandom, type Random } from '../sim/random';
 import { KAWARA_BANDS, type BakedImages, type KawaraBand, type Raster } from './bake';
 import { fbm } from './noise';
+import { texelOf, texelsOf } from './raster';
 import { STATION_BANDS, stationRowSurface, type StationBand } from './stationAtlas';
 import { bakeLeaves, LEAF_LAYERS } from './vegetation/leafBake';
 
@@ -234,21 +235,29 @@ function luminanceHeight(painted: Raster, scale: number, out: Float32Array): voi
   }
 }
 
-/** Small round dents, wrapping: concrete's pores and asphalt's chips. */
+/** A dent's row: `dy` off its middle, over the columns `reach` either side of `cx`. */
+function dentRow(height: Float32Array, o: number, last: number, cx: number, reach: number, dy2: number, r2: number, dent: number): void {
+  const middle = Math.floor(cx);
+  for (let x = middle - reach; x <= middle + reach; x++) {
+    const dx = x + 0.5 - cx;
+    const t = 1 - (dx * dx + dy2) / r2;
+    if (t > 0) height[o + (x & last)]! -= dent * t * t;
+  }
+}
+
+/** Small round dents, wrapping: concrete's pores and asphalt's chips. `size` is a power of two. */
 function addPits(height: Float32Array, size: number, count: number, depth: number, rng: Random): void {
+  const last = size - 1;
   for (let p = 0; p < count; p++) {
     const cx = rng.next() * size;
     const cy = rng.next() * size;
     const r = rng.range(0.8, 2.2);
     const dent = depth * rng.range(0.5, 1);
     const reach = Math.ceil(r);
-    for (let y = Math.floor(cy) - reach; y <= Math.floor(cy) + reach; y++) {
-      for (let x = Math.floor(cx) - reach; x <= Math.floor(cx) + reach; x++) {
-        const dx = x + 0.5 - cx;
-        const dy = y + 0.5 - cy;
-        const t = 1 - (dx * dx + dy * dy) / (r * r);
-        if (t > 0) height[mod(y, size) * size + mod(x, size)]! -= dent * t * t;
-      }
+    const middle = Math.floor(cy);
+    for (let y = middle - reach; y <= middle + reach; y++) {
+      const dy = y + 0.5 - cy;
+      dentRow(height, (y & last) * size, last, cx, reach, dy * dy, r * r, dent);
     }
   }
 }
@@ -434,6 +443,16 @@ function bakeKawara(painted: Raster, seed: number): TileMaps {
 /** The trim atlas's relief: the height (texels) its painted alpha spans, and how fast its hollows darken. */
 const STATION_RELIEF: Relief = { paint: 5, noise: 0.35, cells: 32, octaves: 1, pits: 0, pitDepth: 0, cavity: 3 };
 
+/** A row of the trim atlas's relief: the mean of the `step` × `step` alphas under each texel, and its noise. */
+function reliefRow(painted: Raster, step: number, y: number, noise: Float32Array, height: Float32Array, o: number): void {
+  const { data, width } = painted;
+  for (let x = 0; x < width / step; x++) {
+    let sum = 0;
+    for (let j = 0; j < step; j++) for (let i = 0; i < step; i++) sum += data[((y * step + j) * width + x * step + i) * 4 + 3]!;
+    height[o + x] = (sum / (step * step * 255)) * STATION_RELIEF.paint + noise[o + x]! * STATION_RELIEF.noise;
+  }
+}
+
 /**
  * The station's trim atlas's maps (#69; render/stationAtlas.ts), a layer of the square tiles'
  * texture: its relief is painted beside its colours, in its alpha, at twice the maps' resolution,
@@ -445,13 +464,7 @@ function bakeStation(painted: Raster, seed: number): TileMaps {
   const relief = STATION_RELIEF;
   const noise = fbm(size, size, relief.cells, relief.cells, relief.octaves, createRandom(seed));
   const height = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let sum = 0;
-      for (let j = 0; j < step; j++) for (let i = 0; i < step; i++) sum += painted.data[((y * step + j) * painted.width + x * step + i) * 4 + 3]!;
-      height[y * size + x] = (sum / (step * step * 255)) * relief.paint + noise[y * size + x]! * relief.noise;
-    }
-  }
+  for (let y = 0; y < size; y++) reliefRow(painted, step, y, noise, height, y * size);
   const bands = (Object.keys(STATION_BANDS) as StationBand[]).map((band): Range => [STATION_BANDS[band][0] / step, STATION_BANDS[band][1] / step]);
   return mapsFromHeight(height, size, bandRows(size, bands), bands, relief, (y) => stationRowSurface(y * step), true, noise);
 }
@@ -468,24 +481,24 @@ export function bakeGust(seed: number): Raster {
   const size = MAP_TILE_SIZE;
   const rng = createRandom(seed);
   const raster = createRasterOf(size, size);
-  const fields = [fbm(size, size, 4, 4, 3, rng), fbm(size, size, 3, 3, 2, rng)];
-  fields.forEach((field, channel) => {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const v of field) {
-      lo = Math.min(lo, v);
-      hi = Math.max(hi, v);
-    }
-    const k = hi > lo ? 1 / (hi - lo) : 0;
-    for (let i = 0; i < field.length; i++) raster.data[i * 4 + channel] = toByte((field[i]! - lo) * k);
-  });
-  for (let i = 0; i < size * size; i++) {
-    raster.data[i * 4 + 2] = 0;
-    raster.data[i * 4 + 3] = 255;
-  }
+  texelsOf(raster.data).fill(texelOf([0, 0, 0]));
+  storeStretched(fbm(size, size, 4, 4, 3, rng), raster.data, 0);
+  storeStretched(fbm(size, size, 3, 3, 2, rng), raster.data, 1);
   return raster;
 }
 
+/** Store a field in one channel, stretched to the full range of a byte. */
+function storeStretched(field: Float32Array, data: Uint8Array, channel: number): void {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < field.length; i++) {
+    const v = field[i]!;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const k = hi > lo ? 1 / (hi - lo) : 0;
+  for (let i = 0; i < field.length; i++) data[i * 4 + channel] = toByte((field[i]! - lo) * k);
+}
 
 // The waves (#62; render/water/waterShading.ts).
 

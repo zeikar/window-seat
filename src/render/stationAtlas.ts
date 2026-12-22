@@ -14,6 +14,7 @@ import { NOTICES, STATION, STATION_BOARD, VENDING } from '../palette';
 import { createRandom, type Random } from '../sim/random';
 import { bytesOf, CellPainter, createRaster, paintVendingFront, type Raster } from './bake';
 import { fbm } from './noise';
+import { texelOf, texelsOf } from './raster';
 import { RELIEF_FLAT, weather } from './wear';
 
 /*
@@ -197,7 +198,9 @@ function fillRows(r: Raster, x0: number, y0: number, x1: number, y1: number, at:
 
 /** {@link fill} with one colour and relief. */
 function fillFlat(r: Raster, x0: number, y0: number, x1: number, y1: number, color: Rgb, relief: number): void {
-  fillRows(r, x0, y0, x1, y1, () => mixTexel(color, color, 0, relief));
+  const texels = texelsOf(r.data);
+  const flat = texelOf(color, RELIEF_FLAT + relief);
+  for (let y = y0; y < y1; y++) texels.fill(flat, y * r.width + x0, y * r.width + x1);
 }
 
 /** Texels a metre along the line, in the bands that run along it. */
@@ -215,15 +218,20 @@ function paintSlab(r: Raster, x0: number, [y0, y1]: readonly [number, number], d
     mixTexel(base, joint, clamp01(-g * 0.35), g * 24);
   });
   weather(r, { x0, y0, x1: x0 + w, y1, width: PLATFORM_SLAB_M, height: depth, relief: true }, wear, rng);
-  // The joint last: dirt fills it whatever lies on the slab.
+  // The joint last: dirt fills it whatever lies on the slab. It is less than 3 texels wide.
+  const jointAt = (x: number, y: number): void => {
+    const e = Math.min(x, w - 1 - x, (y * PX * depth) / h, ((h - 1 - y) * PX * depth) / h);
+    if (e >= 3) return;
+    const a = e < 1.5 ? 0.75 : 0.25;
+    const i = ((y0 + y) * r.width + x0 + x) * 4;
+    for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (joint[c]! - r.data[i + c]!) * a;
+    r.data[i + 3] = Math.max(r.data[i + 3]! - a * 60, 0);
+  };
   for (let y = 0; y < h; y++) {
+    const across = (Math.min(y, h - 1 - y) * PX * depth) / h < 3;
     for (let x = 0; x < w; x++) {
-      const e = Math.min(x, w - 1 - x, (y * PX * depth) / h, ((h - 1 - y) * PX * depth) / h);
-      if (e >= 3) continue;
-      const a = e < 1.5 ? 0.75 : 0.25;
-      const i = ((y0 + y) * r.width + x0 + x) * 4;
-      for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (joint[c]! - r.data[i + c]!) * a;
-      r.data[i + 3] = Math.max(r.data[i + 3]! - a * 60, 0);
+      jointAt(x, y);
+      if (!across && x === 2) x = w - 4;
     }
   }
 }
@@ -354,15 +362,22 @@ function sink(r: Raster, x0: number, y0: number, x1: number, y1: number, depth: 
 /** A pane's glare: soft slanting bands of light across it, as a painter shows glass. */
 function glare(r: Raster, x0: number, y0: number, w: number, h: number, bands: readonly (readonly [at: number, width: number, opacity: number])[]): void {
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const t = x / w + (y / h) * (h / w) * 0.45;
-      for (const [at, width, opacity] of bands) {
-        const a = clamp01((width / 2 - Math.abs(t - at)) * 40) * opacity;
-        if (a <= 0) continue;
-        const i = ((y0 + y) * r.width + x0 + x) * 4;
-        for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (255 - r.data[i + c]!) * a;
-      }
+    const slant = (y / h) * (h / w) * 0.45;
+    for (const [at, width, opacity] of bands) {
+      // The columns the band crosses the row in.
+      const from = Math.max(Math.floor((at - width / 2 - slant) * w), 0);
+      const to = Math.min(Math.ceil((at + width / 2 - slant) * w), w - 1);
+      glareRow(r.data, ((y0 + y) * r.width + x0) * 4, from, to, w, slant, at, width, opacity);
     }
+  }
+}
+
+/** The columns `from` to `to` of a row of one band of {@link glare}, the row `i` bytes in. */
+function glareRow(d: Uint8Array, i: number, from: number, to: number, w: number, slant: number, at: number, width: number, opacity: number): void {
+  for (let x = from; x <= to; x++) {
+    const a = clamp01((width / 2 - Math.abs(x / w + slant - at)) * 40) * opacity;
+    if (a <= 0) continue;
+    for (let k = i + x * 4; k < i + x * 4 + 3; k++) d[k] = d[k]! + (255 - d[k]!) * a;
   }
 }
 

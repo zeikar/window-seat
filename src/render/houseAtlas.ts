@@ -1,7 +1,8 @@
 import { VILLAGE } from '../palette';
 import { createRandom, hash, type Random } from '../sim/random';
-import { bytesOf, texelOf, texelsOf, KAWARA_ATLAS_HEIGHT, KAWARA_ATLAS_WIDTH, KAWARA_BANDS, kawaraBandV, type KawaraBand, type Raster, type Rgb } from './bake';
+import { bytesOf, KAWARA_ATLAS_HEIGHT, KAWARA_ATLAS_WIDTH, KAWARA_BANDS, kawaraBandV, type KawaraBand, type Raster, type Rgb } from './bake';
 import { fbm } from './noise';
+import { texelOf, texelsOf } from './raster';
 import { weather, type WearAmounts } from './wear';
 
 /*

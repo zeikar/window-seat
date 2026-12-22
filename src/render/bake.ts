@@ -25,6 +25,7 @@ import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './
 import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeWaves, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
 import { addOctave } from './noise';
+import { texelOf, texelsOf } from './raster';
 import {
   ALTOCUMULUS_SIZE,
   CIRRUS_SIZE,
@@ -67,22 +68,6 @@ export function createRaster(width: number, height: number): Raster {
   const texels = texelsOf(data);
   texels.fill(texels[0]!);
   return { width, height, data };
-}
-
-/** A raster's bytes as whole texels, for runs of one colour and for copies: whatever the machine's byte order, one texel's word stored to another is that texel. */
-export function texelsOf(data: Uint8Array): Uint32Array {
-  return new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4);
-}
-
-const word = new Uint8Array(4);
-const wordTexel = texelsOf(word);
-/** The whole texel of a colour's bytes. */
-export function texelOf(color: Rgb, alpha = 255): number {
-  word[0] = color[0];
-  word[1] = color[1];
-  word[2] = color[2];
-  word[3] = alpha;
-  return wordTexel[0]!;
 }
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
