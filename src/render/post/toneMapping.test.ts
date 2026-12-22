@@ -3,8 +3,8 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgXToneMapping, Color, CustomToneMapping, LinearToneMapping, NeutralToneMapping, ShaderChunk } from 'three';
 import { describe, expect, it } from 'vitest';
-import { TONE_MAPPING } from '../../config';
-import { ALBEDO, CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT, TUNNEL, WATERSIDE, type Palette } from '../../palette';
+import { SUN_DISC_RADIANCE, TONE_MAPPING } from '../../config';
+import { ALBEDO, CARRIAGE, CROSSING, GOLDEN_HOUR, INTERIOR_LIGHT, TUNNEL, WATERSIDE, type Palette } from '../../palette';
 import {
   linearToneMap,
   NEUTRAL_COMPRESSION_START,
@@ -117,6 +117,17 @@ describe('tone mapping', () => {
       last = out.r;
     }
     expect(SOFT_TONE_MAPPING_GLSL).toContain('if (peak < 0.8000) return color;');
+  });
+
+  it('soft shows the sun’s disc white, and a lit lamp several times over white in its own red', () => {
+    const out: Rgb = { r: 0, g: 0, b: 0 };
+    const disc = linear(GOLDEN_HOUR.sunDisc);
+    softToneMap({ r: disc.r * SUN_DISC_RADIANCE, g: disc.g * SUN_DISC_RADIANCE, b: disc.b * SUN_DISC_RADIANCE }, 1, out);
+    expect(Math.min(out.r, out.g, out.b)).toBeGreaterThan(0.95);
+    const lamp = linear(CROSSING.lampLit);
+    softToneMap({ r: lamp.r * 4, g: lamp.g * 4, b: lamp.b * 4 }, 1, out);
+    expect(out.r).toBeGreaterThan(0.95);
+    expect(Math.max(out.g, out.b)).toBeLessThan(0.1);
   });
 
   it('mirrors three.js’s NeutralToneMapping chunk', () => {

@@ -229,7 +229,7 @@ export const GOLDEN_HOUR: Palette = {
   shaftStrength: 0.6,
 
   gradeLift: 0.03,
-  gradeGamma: 0.04,
+  gradeGamma: 0.02,
   gradeGain: 1,
   gradeSaturation: 1.02,
   gradeShadow: 0x5a4a9a,

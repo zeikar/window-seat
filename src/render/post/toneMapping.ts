@@ -95,13 +95,19 @@ export function neutralToneMap(color: Rgb, exposure: number, out: Rgb): Rgb {
 export const SOFT_COMPRESSION_START = 0.8;
 
 /**
+ * `soft`: how fast a compressed highlight goes to white: by the square of the light compressed away,
+ * where Neutral goes by the light itself. The sun's disc is white, and a lit red lamp a few times
+ * over white is still red (Neutral shows it pink).
+ */
+export const SOFT_DESATURATION = 0.005;
+
+/**
  * `soft`: every colour whose largest channel is under {@link SOFT_COMPRESSION_START} as it is, and
- * above that Neutral's compression, which holds the hue and goes slowly to white. Neutral's toe,
- * which it leaves out, takes 0.04 off every channel to cancel the 4% that a physically lit
- * dielectric reflects at any angle. This look's painted albedos have no such share, so the toe only
- * crushed them: a grey of 0.25 showed as 0.13. Low's
- * materials run it in every fragment, and pay only for the exposure, two maxima and a comparison
- * below the highlights. Mirrored by
+ * above that Neutral's compression, which holds the hue, whitening only what is far over white.
+ * Neutral's toe, which it leaves out, takes 0.04 off every channel to cancel the 4% that a physically
+ * lit dielectric reflects at any angle. This look's painted albedos have no such share, so the toe
+ * only crushed them: a grey of 0.25 showed as 0.13. Low's materials run it in every fragment, and pay
+ * only for the exposure, two maxima and a comparison below the highlights. Mirrored by
  * {@link softToneMap}. Needs `toneMappingExposure`.
  */
 export const SOFT_TONE_MAPPING_GLSL = /* glsl */ `
@@ -110,12 +116,13 @@ vec3 softToneMapping(vec3 color) {
   float peak = max(color.r, max(color.g, color.b));
   if (peak < SOFT_START) return color;
   float newPeak = 1.0 - (1.0 - SOFT_START) * (1.0 - SOFT_START) / (peak + 1.0 - 2.0 * SOFT_START);
-  float white = 1.0 - 1.0 / (SOFT_DESATURATION * (peak - newPeak) + 1.0);
+  float over = peak - newPeak;
+  float white = 1.0 - 1.0 / (SOFT_DESATURATION * over * over + 1.0);
   return color * (newPeak / peak * (1.0 - white)) + newPeak * white;
 }
 `
   .replaceAll('SOFT_START', SOFT_COMPRESSION_START.toFixed(4))
-  .replaceAll('SOFT_DESATURATION', NEUTRAL_DESATURATION.toFixed(4));
+  .replaceAll('SOFT_DESATURATION', SOFT_DESATURATION.toFixed(4));
 
 /** The CPU's copy of {@link SOFT_TONE_MAPPING_GLSL}. */
 export function softToneMap(color: Rgb, exposure: number, out: Rgb): Rgb {
@@ -130,7 +137,7 @@ export function softToneMap(color: Rgb, exposure: number, out: Rgb): Rgb {
     return out;
   }
   const newPeak = 1 - (1 - SOFT_COMPRESSION_START) ** 2 / (peak + 1 - 2 * SOFT_COMPRESSION_START);
-  const white = 1 - 1 / (NEUTRAL_DESATURATION * (peak - newPeak) + 1);
+  const white = 1 - 1 / (SOFT_DESATURATION * (peak - newPeak) ** 2 + 1);
   const scale = (newPeak / peak) * (1 - white);
   out.r = r * scale + newPeak * white;
   out.g = g * scale + newPeak * white;
