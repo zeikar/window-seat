@@ -632,7 +632,13 @@ export const VILLAGE = {
 /** Forest surfaces: cedar and broadleaf foliage, bark and the forest floor. Lists run dark → light. */
 export const FOREST = {
   cedar: [0x1b3529, 0x264a37, 0x356245, 0x4f7f56],
+  /** The warmer end of the conifers' greens (a hinoki, a sunnier sugi): each tree lies between the two. */
+  cedarWarm: [0x2a3f24, 0x3f5a30, 0x5b7a3f, 0x86a058],
   broadleaf: [0x2f5a2c, 0x467536, 0x629443, 0x8cb658],
+  /** The warmer end of the broadleaf greens, towards a young leaf's yellow. */
+  broadleafWarm: [0x4c6626, 0x6f8b30, 0x9cb344, 0xcdd46c],
+  /** Bamboo: its plumes, a pale yellow-green. */
+  bamboo: [0x446a30, 0x6c9340, 0x9dbb58, 0xcfdc85],
   bark: [0x35271f, 0x4d392b, 0x67503c],
   /** The forest floor, over the grass texture. */
   floor: 0x5f7a52,

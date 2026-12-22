@@ -547,6 +547,29 @@ export const BLADES = {
 } as const;
 
 /**
+ * The leaf cards (#65; render/vegetation/foliage.ts), which shade in the surface family's ramp
+ * with a crown's normals:
+ * - `rampSoftness`: the ramp's band-edge half-width, wide: a crown turns from light to shadow as
+ *   one soft mass; `wrap`: how far the light wraps round it (N·L is measured from −wrap);
+ * - `leafNormal`: how far a painted leaf tilts the crown's normal, which breaks that edge up into
+ *   leaves;
+ * - `occlusion`: the sky's light left deep between the leaves;
+ * - `translucency`, `translucencyPower`: the sunlight through leaves seen against the sun, as a
+ *   blade's (BLADES);
+ * - `selfShadowM`: how far towards the sun a leaf looks its cast shadow up (m), past the leaves of
+ *   its own mass, so a crown is not flecked by them.
+ */
+export const LEAVES = {
+  rampSoftness: 0.13,
+  wrap: 0.18,
+  leafNormal: 0.55,
+  occlusion: 0.55,
+  translucency: 0.5,
+  translucencyPower: 2,
+  selfShadowM: 1.2,
+} as const;
+
+/**
  * How strongly a surface's material bends its baked normal map: its row's `normalStrength`, or
  * for an atlas (whose bands carry their own) all of it.
  */

@@ -449,7 +449,7 @@ describe('World', () => {
         'station-trim', 'name-boards-0',
         'bridge-girders', 'bridge-railing', 'bridge-concrete', 'tunnel-portals-entrance', 'tunnel-portals-exit',
         'houses-hipped', 'houses-gabled', 'houses-storehouse', 'vending-pale', 'vending-deep',
-        'hamlet-boundaries', 'trees-cedar', 'trees-broadleaf', 'trees-bush', 'trees-bamboo', 'sea-wall', 'tunnel-hills',
+        'hamlet-boundaries', 'trees-parts', 'trees-skirts', 'sea-wall', 'tunnel-hills',
       ].sort(),
     );
     for (const ground of ['embankment', 'wires', 'paddies', 'crossing-road', 'forest-ground', 'river-valley', 'shore', 'tunnel-walls']) {
