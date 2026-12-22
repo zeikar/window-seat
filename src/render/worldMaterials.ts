@@ -1,7 +1,9 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
+  FIELD_TILE_M,
   GARDEN_ROW_M,
+  LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
   RICE_OPACITY,
   RICE_ROW_COVER,
@@ -14,11 +16,12 @@ import { ALBEDO, CROSSING, LAND } from '../palette';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
+import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies (with their
 // raised levees), fields and verge with the lanes, farm tracks and ditches between them (paddy and
-// ditch water mirror the sky; they receive the sun's cast shadows), and the far ridges' flat,
+// ditch water mirror the sky: render/water/waterShading.ts; they receive the sun's cast shadows), and the far ridges' flat,
 // layered silhouettes. Both read the shared look uniforms, so a palette change reaches them, and
 // both are seen through the atmosphere (render/atmosphere/aerial.ts). No outlines: terrain and
 // far layers have none.
@@ -26,7 +29,7 @@ import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 /**
  * The sky's colour in a world direction (unit): the physical sky's radiance, graded by the
  * palette's art direction, from the atmosphere's sky-view table (atmosphere/luts.ts), as the dome
- * draws it without its sun disc and dither. Paddy water, rivers and the sea reflect it.
+ * draws it without its sun disc and dither. Paddy water, rivers and the sea reflect it on Low.
  */
 /**
  * The look's shared uniforms with those {@link SKY_COLOR_GLSL} reads (the atmosphere's sky view and
@@ -79,7 +82,10 @@ void main() {
 
 const GROUND_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform sampler2D uWater;
+uniform vec4 uPaddyWave;
+uniform vec4 uPaddyFinish;
+uniform vec2 uPaddyMirror;
+uniform vec3 uMud[2];
 uniform sampler2D uGrass;
 uniform vec3 uFieldLow;
 uniform vec3 uFieldHigh;
@@ -110,17 +116,8 @@ varying vec3 vWorld;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
+${WATER_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
-
-// Water mirroring the sky (more as the view grazes it), over the painted water tinted by tint.
-vec3 waterColor(vec3 tint, vec3 light, vec3 lift) {
-  vec3 dir = normalize(vWorld - cameraPosition);
-  vec3 sky = skyColor(vec3(dir.x, -dir.y, dir.z));
-  vec3 water = texture2D(uWater, vUv).rgb * tint;
-  float ripple = (water.r + water.g + water.b) / 3.0;
-  float fresnel = 0.6 + 0.4 * pow(1.0 - max(-dir.y, 0.0), 5.0);
-  return mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
-}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
 float inkLine(float e) {
@@ -138,15 +135,22 @@ void main() {
   // N·L × the sun's cast shadow, which lands in the shadow band. The fields' normal is straight
   // up, so there N·L is the sun's height.
   vec3 n = normalize(vNormalW);
-  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunShadow());
+  float sunLit = sunShadow();
+  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit);
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
   vec3 grass = texture2D(uGrass, vUv).rgb;
 
   vec3 color;
   if (vKind < 0.5) {
-    // Paddy water: the painted water, mirroring the sky (more as the view grazes it).
-    color = waterColor(vec3(1.0), light, lift);
+    // Paddy water: mud close by, and more and more of the sky with distance.
+    vec3 ray = vWorld - cameraPosition;
+    vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
+    color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, uPaddyMirror, sunLit);
+    // The far levee and its grass, mirrored in the strip of water before them: where the
+    // mirrored ray meets the levee, how high up it.
+    float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
+    color = mix(grass * uPaddyBank * light * 0.55 + lift, color, smoothstep(LEVEE_HEIGHT, 3.0 * LEVEE_HEIGHT, climb));
     // RICE_ROWS_BEGIN
     // Young rice in rows ALONG the line (a function of the lateral position only), standing out
     // of the water. The train runs parallel to the rows, so they never strobe at any speed.
@@ -219,8 +223,13 @@ void main() {
     } else {
       base = vec3(0.0);
     }
-    // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
-    color = vKind > 4.5 ? waterColor(uDitchWater, light * 0.8, lift) * 0.7 : base * light + lift;
+    if (vKind > 4.5) {
+      // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
+      vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
+      color = 0.7 * waterShade(slope, vWorld - cameraPosition, uDitchWater * light * 0.8 + lift, uPaddyFinish, uPaddyMirror, 0.0);
+    } else {
+      color = base * light + lift;
+    }
     // An ink line along a road's edges, about a pixel wide whatever the distance, in its own
     // darkened colour, as the outlines of the things that stand beside it.
     if (vKind < 3.5 && top > 0.5) {
@@ -252,12 +261,18 @@ void main() {
  * (render/roads.ts, GROUND_KIND); plain grass (6), a paddy's raised levees (7)
  * (render/parcels.ts), and a hamlet lot's yard (8) and garden (9).
  */
-export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
+export function createGroundMaterial(look: Look, waves: Texture, grass: Texture): ShaderMaterial {
+  const { wave, finish, mirror } = waterParams('paddy');
   const material = new ShaderMaterial({
     name: 'ground',
+    defines: { FIELD_TILE: FIELD_TILE_M.toFixed(1), LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2) },
     uniforms: {
       ...skyColorUniforms(look),
-      uWater: { value: water },
+      ...waterUniforms(look, waves),
+      uPaddyWave: { value: wave },
+      uPaddyFinish: { value: finish },
+      uPaddyMirror: { value: mirror },
+      uMud: { value: [new Color(ALBEDO.paddyWater[0]), new Color(ALBEDO.paddyWater[1])] },
       uGrass: { value: grass },
       uFieldLow: { value: new Color(ALBEDO.fieldTint[0]) },
       uFieldHigh: { value: new Color(ALBEDO.fieldTint[1]) },
@@ -283,7 +298,7 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
     fragmentShader: GROUND_FRAGMENT,
   });
   // The paddies and fields receive the sun's cast shadows (render/light/shadows.ts).
-  return receiveShadows(look, material);
+  return reflectSky(look, receiveShadows(look, material));
 }
 
 const RIDGE_VERTEX = /* glsl */ `
