@@ -449,9 +449,9 @@ export const STATION = {
   binHole: 0x2c3550,
   /** The planter, its soil's plants and their flowers; the weeds by the kerb. */
   planter: 0xa8694a,
-  leaf: 0x86b04a,
-  leafDark: 0x5d8a3e,
-  weed: 0xa9bd58,
+  leaf: 0x9cc83a,
+  leafDark: 0x6c9e34,
+  weed: 0xb6cf4c,
   flowerPink: 0xef8fa8,
   flowerWhite: 0xfaf4e4,
   /** The hull outlines' colour, darkened by their shader. */

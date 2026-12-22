@@ -56,7 +56,7 @@ describe('weather', () => {
 
   it('cuts cracks into the relief only where the raster carries one', () => {
     const lowest = (r: Raster): number => r.data.reduce((low, v, i) => (i % 4 === 3 ? Math.min(low, v) : low), 255);
-    expect(lowest(worn({ cracks: 3 }))).toBeLessThan(RELIEF_FLAT - 15);
+    expect(lowest(worn({ cracks: 3 }))).toBeLessThan(RELIEF_FLAT - 10);
     expect(lowest(worn({ cracks: 3 }, 5, { ...REGION, relief: false }))).toBe(RELIEF_FLAT);
   });
 });

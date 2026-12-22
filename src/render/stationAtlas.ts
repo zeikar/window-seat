@@ -238,7 +238,7 @@ function paintCoping(r: Raster, rng: Random): void {
     if (m > 0.12 && m < 0.27) return [mix(base, white, worn[y * size + x]! < 0.3 ? 0.55 : 0.96), 6];
     return [mix(base, joint, m < 0.1 && y % 2 === 0 ? 0.25 : 0), 0];
   });
-  weather(r, { x0: 0, y0, x1: size, y1, width: STATION_TILE_M, height: PLATFORM_COPING_M, relief: true }, { mottle: 0.09, stains: 2.5, stainOpacity: 0.16, cracks: 2 }, rng);
+  weather(r, { x0: 0, y0, x1: size, y1, width: STATION_TILE_M, height: PLATFORM_COPING_M, relief: true }, { mottle: 0.09, stains: 2.5, stainOpacity: 0.16, cracks: 1 }, rng);
 }
 
 /** One precast panel of the platform's face: the coping's shadow, lifting sockets, water runs and moss. */
@@ -341,8 +341,8 @@ function paintGloss(r: Raster, vendingSeed: number, rng: Random): void {
   // The vending machine's face, with its glare, laid on its side: its top at the cell's left.
   const front = paintVendingFront(vendingSeed);
   glare(front, Math.round(front.width * 0.07), Math.round(front.height * 0.11), Math.round(front.width * 0.86), Math.round(front.height * 0.45), [
-    [0.42, 0.2, 0.34],
-    [0.66, 0.06, 0.28],
+    [0.42, 0.2, 0.44],
+    [0.66, 0.06, 0.36],
   ]);
   for (let y = 0; y < front.height; y++) {
     for (let x = 0; x < front.width; x++) {

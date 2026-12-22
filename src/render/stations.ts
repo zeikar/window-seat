@@ -43,12 +43,12 @@ import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surfa
  * Colours come from palette.ts (STATION, STATION_BOARD, VENDING, NOTICES).
  *
  * The vertex arrays are fixed (MAX_STATION_QUADS) and refilled in place for each chunk. The name
- * boards are painted with Canvas2D into a pool of textures the kind
- * shares (STATION_BOARD_TEXTURES of them, picked by station number): every board of a station
- * shows the same face, so all the chunks of one station share one texture, and stations using
- * the same texture are far further apart than the near band's slots reach (a unit test checks
- * it). A board is painted when a chunk with boards is built and its texture shows another
- * station, never per frame, with the station-name font subset alone (render/fonts.ts). Until
+ * boards are painted with Canvas2D into a pool of textures the kind shares
+ * (STATION_BOARD_TEXTURES of them, picked by station number): every board of a station shows the
+ * same face, so all the chunks of one station share one texture, and stations using the same
+ * texture are far further apart than the near band's slots reach (a unit test checks it). A board
+ * is painted when a chunk with boards is built and its texture shows another station, never per
+ * frame, with the station-name font subset alone (render/fonts.ts). Until
  * that face has loaded, boards are painted without their text; the kind paints them again,
  * once, when the face is ready. So the textures are made once, uploaded once each, and only
  * repainted in place.

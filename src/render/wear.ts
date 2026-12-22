@@ -135,13 +135,13 @@ function crack(p: RegionPainter, rng: Random, x: number, y: number, angle: numbe
   let a = angle;
   const step = 2;
   for (let s = 0; s < length; s += step) {
-    a += rng.range(-0.45, 0.45);
+    a += rng.range(-0.3, 0.3);
     const nx = x + Math.cos(a) * step;
     const ny = y + Math.sin(a) * step * (p.sy / p.sx);
     for (let k = 0; k < 4; k++) {
       const px = Math.floor(x + ((nx - x) * k) / 4);
       const py = Math.floor(y + ((ny - y) * k) / 4);
-      p.blend(px, py, color, 0.32 * (1 - (0.6 * s) / length), -90);
+      p.blend(px, py, color, 0.3 * (1 - (0.6 * s) / length), -45);
     }
     x = nx;
     y = ny;

@@ -78,7 +78,7 @@ export type V3 = readonly [number, number, number];
 type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
-export const MAX_STATION_QUADS = 1400;
+export const MAX_STATION_QUADS = 1000;
 
 /** The faces of a box: towards the track, away from it, back and on along the line, up and down. */
 type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -516,7 +516,7 @@ function weeds(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
     const drop = rng.range(0.7, 1);
     leaf(
       w,
-      [[x, p.bottom, z], [x + right, p.bottom + height * drop, z + 0.02], [x, p.bottom + height * 0.22, z], [x - left, p.bottom + height, z + 0.02]],
+      [[x, p.bottom, z], [x + right, p.bottom + height * drop, z + 0.02], [x, p.bottom + height * 0.4, z], [x - left, p.bottom + height, z + 0.02]],
       paintCell(rng.next() < 0.6 ? 'weed' : 'leaf'),
     );
   }
@@ -536,9 +536,9 @@ function plants(w: TrimWriter, p: StationProp): void {
       // A leaf: a kite, widest above its foot, its tip leaning a little either way.
       const x = mid(p) + t * width;
       const z = -(p.lateral0 + depth * row);
-      const h = room * tall * rng.range(0.62, 0.98);
-      const lean = rng.range(-0.07, 0.07);
-      leaf(w, [[x, y, z], [x + 0.06 + lean * 0.4, y + h * 0.5, z], [x + lean, y + h, z + 0.02], [x - 0.06 + lean * 0.4, y + h * 0.5, z]], paintCell(cell));
+      const h = room * tall * rng.range(0.55, 0.98);
+      const lean = rng.range(-0.08, 0.08);
+      leaf(w, [[x, y, z], [x + 0.05 + lean * 0.4, y + h * 0.5, z], [x + lean, y + h, z + 0.02], [x - 0.05 + lean * 0.4, y + h * 0.5, z]], paintCell(cell));
     }
   }
   for (let i = 0; i < 9; i++) {
