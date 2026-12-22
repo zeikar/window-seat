@@ -24,7 +24,7 @@ import { paintHouses } from './houseAtlas';
 import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeWaves, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
-import { addOctave } from './noise';
+import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
 import {
   ALTOCUMULUS_SIZE,
@@ -132,15 +132,12 @@ function posterisedNoise(
   levels: number,
   rng: Random,
 ): Uint8Array {
-  const coarse = new Float32Array(width * height);
-  const fine = new Float32Array(width * height);
-  addOctave(coarse, width, height, cellsX, cellsY, rng, 1, 1, false);
-  addOctave(fine, width, height, cellsX * 2, cellsY * 2, rng, 1, 1, false);
+  // The two octaves' sum, (coarse × 2 + fine) / 3.
+  const noise = fbm(width, height, cellsX, cellsY, 2, rng);
   const steps = new Uint8Array(width * height);
   for (let i = 0; i < steps.length; i++) {
     // The sum spans about 0.15–0.85 in practice; stretch it before cutting into steps.
-    const v = (coarse[i]! * 2 + fine[i]!) / 3;
-    const stretched = Math.min(Math.max((v - 0.2) / 0.6, 0), 0.999);
+    const stretched = Math.min(Math.max((noise[i]! - 0.2) / 0.6, 0), 0.999);
     steps[i] = Math.floor(stretched * levels);
   }
   return steps;

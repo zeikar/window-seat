@@ -6,59 +6,97 @@ const mod = (a: number, n: number): number => ((a % n) + n) % n;
 // times. So the painters' inner loops are functions of one row (here, wear.ts, bake.ts and
 // bakeMaps.ts), which allocate nothing.
 
-/** One lattice row, interpolated at every column. */
-function latticeRow(lattice: Float32Array, row: number, x0: Int32Array, x1: Int32Array, wx: Float64Array, into: Float64Array): void {
-  for (let x = 0; x < into.length; x++) {
-    const a = lattice[row + x0[x]!]!;
-    into[x] = a + (lattice[row + x1[x]!]! - a) * wx[x]!;
-  }
-}
+/** One octave of a noise over a grid, at one of its rows. */
+class Octave {
+  /** The lattice rows above and below the row, interpolated at every column, and how far between them it is. */
+  top: Float64Array;
+  bottom: Float64Array;
+  between = 0;
+  private readonly lattice: Float32Array;
+  // Per column: the lattice cells either side and the smoothed weight between.
+  private readonly x0: Int32Array;
+  private readonly x1: Int32Array;
+  private readonly weight: Float32Array;
+  /** The lattice row `top` holds. */
+  private above = NaN;
 
-/** Add a row between two interpolated lattice rows, `sy` of the way down, then scale the sum. */
-function addRow(out: Float32Array, o: number, top: Float64Array, bottom: Float64Array, sy: number, amplitude: number, scale: number): void {
-  for (let x = 0; x < top.length; x++) {
-    const a = top[x]!;
-    out[o + x] = Math.fround(out[o + x]! + (a + (bottom[x]! - a) * sy) * amplitude) * scale;
+  constructor(
+    width: number,
+    private readonly height: number,
+    private readonly cx: number,
+    private readonly cy: number,
+    rng: Random,
+  ) {
+    this.top = new Float64Array(width);
+    this.bottom = new Float64Array(width);
+    this.lattice = new Float32Array(cx * cy);
+    for (let i = 0; i < this.lattice.length; i++) this.lattice[i] = rng.next();
+    this.x0 = new Int32Array(width);
+    this.x1 = new Int32Array(width);
+    this.weight = new Float32Array(width);
+    for (let x = 0; x < width; x++) {
+      const fx = ((x + 0.5) / width) * cx;
+      const i = Math.floor(fx);
+      const t = fx - i;
+      this.x0[x] = mod(i, cx);
+      this.x1[x] = mod(i + 1, cx);
+      this.weight[x] = t * t * (3 - 2 * t);
+    }
+  }
+
+  /** Move to row `y`, from the one before it or none: the lattice rows are the same for every row between them, and the lower is the next's upper. */
+  to(y: number): void {
+    const fy = ((y + 0.5) / this.height) * this.cy;
+    const j = Math.floor(fy);
+    const t = fy - j;
+    this.between = t * t * (3 - 2 * t);
+    if (j === this.above) return;
+    const spare = this.top;
+    this.top = this.bottom;
+    this.bottom = spare;
+    if (j !== this.above + 1) this.interpolate(j, this.top);
+    this.interpolate(j + 1, this.bottom);
+    this.above = j;
+  }
+
+  private interpolate(j: number, into: Float64Array): void {
+    const { lattice, x0, x1, weight } = this;
+    const row = mod(j, this.cy) * this.cx;
+    for (let x = 0; x < into.length; x++) {
+      const a = lattice[row + x0[x]!]!;
+      into[x] = a + (lattice[row + x1[x]!]! - a) * weight[x]!;
+    }
   }
 }
 
 /**
- * Add one octave of tiling value noise, `cx` × `cy` lattice cells across the grid, to `out`, and
- * multiply the sum by `scale`. `single` rounds the columns' weights to single precision, as fbm's are.
+ * Add three octaves to a row, the first of `amplitude` and each half the last's, then scale the
+ * sum. Each is its lattice rows above and below, and how far between them the row is. Three at once, as a pass over the grid costs as much as the noise.
  */
-export function addOctave(out: Float32Array, width: number, height: number, cx: number, cy: number, rng: Random, amplitude: number, scale: number, single: boolean): void {
-  const lattice = new Float32Array(cx * cy);
-  for (let i = 0; i < lattice.length; i++) lattice[i] = rng.next();
-  // Per column: the lattice cells either side and the smoothed weight between.
-  const x0 = new Int32Array(width);
-  const x1 = new Int32Array(width);
-  const wx = new Float64Array(width);
-  for (let x = 0; x < width; x++) {
-    const fx = ((x + 0.5) / width) * cx;
-    const i = Math.floor(fx);
-    const t = fx - i;
-    x0[x] = mod(i, cx);
-    x1[x] = mod(i + 1, cx);
-    const w = t * t * (3 - 2 * t);
-    wx[x] = single ? Math.fround(w) : w;
-  }
-  let top = new Float64Array(width);
-  let bottom = new Float64Array(width);
-  let above = NaN;
-  for (let y = 0; y < height; y++) {
-    const fy = ((y + 0.5) / height) * cy;
-    const j = Math.floor(fy);
-    const ty = fy - j;
-    // The lattice rows either side are the same for every row between them, and the lower is the next's upper.
-    if (j !== above) {
-      const spare = top;
-      top = bottom;
-      bottom = spare;
-      if (j !== above + 1) latticeRow(lattice, mod(j, cy) * cx, x0, x1, wx, top);
-      latticeRow(lattice, mod(j + 1, cy) * cx, x0, x1, wx, bottom);
-      above = j;
-    }
-    addRow(out, y * width, top, bottom, ty * ty * (3 - 2 * ty), amplitude, scale);
+function addRow(
+  out: Float32Array,
+  o: number,
+  a0: Float64Array,
+  a1: Float64Array,
+  at: number,
+  b0: Float64Array,
+  b1: Float64Array,
+  bt: number,
+  c0: Float64Array,
+  c1: Float64Array,
+  ct: number,
+  amplitude: number,
+  scale: number,
+): void {
+  const half = amplitude / 2;
+  const quarter = amplitude / 4;
+  for (let x = 0; x < a0.length; x++) {
+    const a = a0[x]!;
+    const b = b0[x]!;
+    const c = c0[x]!;
+    const first = Math.fround(out[o + x]! + (a + (a1[x]! - a) * at) * amplitude);
+    const second = Math.fround(first + (b + (b1[x]! - b) * bt) * half);
+    out[o + x] = Math.fround(second + (c + (c1[x]! - c) * ct) * quarter) * scale;
   }
 }
 
@@ -69,12 +107,22 @@ export function addOctave(out: Float32Array, width: number, height: number, cx: 
  */
 export function fbm(width: number, height: number, cellsX: number, cellsY: number, octaves: number, rng: Random): Float32Array {
   const out = new Float32Array(width * height);
-  let amplitude = 1;
-  let total = 0;
-  for (let o = 0; o < octaves; o++) {
-    total += amplitude;
-    addOctave(out, width, height, cellsX << o, cellsY << o, rng, amplitude, o === octaves - 1 ? 1 / total : 1, true);
-    amplitude *= 0.5;
+  // For the octaves past the last.
+  const none = new Float64Array(width);
+  // The octaves' amplitudes: 1, ½, ¼ …
+  const scale = 1 / (2 - 2 ** (1 - octaves));
+  for (let k = 0; k < octaves; k += 3) {
+    const octave = (i: number): Octave | undefined => (k + i < octaves ? new Octave(width, height, cellsX << (k + i), cellsY << (k + i), rng) : undefined);
+    const a = octave(0)!;
+    const b = octave(1);
+    const c = octave(2);
+    const last = k + 3 >= octaves;
+    for (let y = 0; y < height; y++) {
+      a.to(y);
+      b?.to(y);
+      c?.to(y);
+      addRow(out, y * width, a.top, a.bottom, a.between, b?.top ?? none, b?.bottom ?? none, b?.between ?? 0, c?.top ?? none, c?.bottom ?? none, c?.between ?? 0, 0.5 ** k, last ? scale : 1);
+    }
   }
   return out;
 }
