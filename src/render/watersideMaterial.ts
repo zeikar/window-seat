@@ -4,14 +4,15 @@ import { ALBEDO, WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
+import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The ground by the water, and the water: one material for a river valley's meadow, its gravel
-// banks and its river, and for the coast's beach and sea. Water mirrors the painted sky as the
-// paddies do (more as the view grazes it), over a baked water texture drifting with the flow;
-// the sea breaks in a line of surf along the waterline. Terrain is flat-shaded through the
-// shared ramp. No outlines: terrain has none.
+// banks and its river, and for the coast's beach and sea. Water mirrors the sky as the paddies
+// do (render/water/waterShading.ts), its waves drifting with the flow; the sea breaks in a line
+// of surf along the waterline. Terrain is flat-shaded through the shared ramp. No outlines:
+// terrain has none.
 
 /** `aKind` of a vertex: what the surface is there. */
 export const SURFACE_WATER = 0;
@@ -51,15 +52,14 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
-uniform sampler2D uWater;
 uniform sampler2D uSand;
 uniform sampler2D uGrass;
 uniform float uTime;
-uniform vec2 uDrift;
-uniform float uWaterTile;
-uniform vec3 uWaterTint;
+uniform vec4 uWave;
+uniform vec4 uFinish;
 uniform vec2 uMirror;
-uniform float uGlint;
+uniform vec3 uDeep;
+uniform vec3 uShallow;
 uniform float uSurf;
 uniform float uSurfWidth;
 uniform vec3 uSurfColor;
@@ -78,6 +78,7 @@ varying vec3 vWorld;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
+${WATER_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 
 void main() {
@@ -95,19 +96,13 @@ void main() {
 
   vec3 color;
   if (vKind < 0.5) {
-    // Water: its painted colour drifting with the flow, mirroring the sky.
-    vec2 uv = (vLocal - uDrift) / uWaterTile;
-    vec3 painted = texture2D(uWater, uv).rgb;
-    float ripple = (painted.r + painted.g + painted.b) / 3.0;
-    vec3 water = uWaterTint * (0.6 + 0.8 * ripple);
-    vec3 dir = normalize(vWorld - cameraPosition);
-    vec3 mirrored = vec3(dir.x, -dir.y, dir.z);
-    vec3 sky = skyColor(mirrored);
-    float fresnel = mix(uMirror.x, uMirror.y, pow(1.0 - max(-dir.y, 0.0), 5.0));
-    color = mix(water * light + lift, sky * (0.82 + 0.4 * ripple), fresnel);
-    // The sun's path across the water, broken by the ripples.
-    float glint = pow(max(dot(mirrored, uSunDir), 0.0), 40.0) * (0.2 + ripple) * sunLit;
-    color = mix(color, uSunGlow, clamp(glint * uGlint, 0.0, 1.0));
+    // Water: its own colour, shallow over the sand and where one looks down at a river's bed,
+    // and the sky it mirrors.
+    vec3 ray = vWorld - cameraPosition;
+    float steep = -ray.y / length(ray);
+    float shallow = max(exp(-max(vEdge, 0.0) * 0.04), clamp(1.2 * steep - 0.08, 0.0, 0.8));
+    vec3 body = mix(uDeep, uShallow, shallow) * light + lift;
+    color = waterShade(waterSlope(vLocal, uWave), ray, body, uFinish, uMirror, sunLit);
     // Surf along the waterline, its edge rolling back and forth.
     float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
     float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - edgeWidth, uSurfWidth * (0.75 + wobble) + edgeWidth, vEdge);
@@ -129,14 +124,8 @@ void main() {
 `;
 
 export interface WatersideOptions {
-  /** The water's own colour under its reflection (palette.ts, WATERSIDE). */
-  readonly water: number;
-  /** The baked water texture's tile (m); divides CHUNK_LENGTH. */
-  readonly waterTile: number;
-  /** How much of the sky the water mirrors, looking straight down and at a grazing angle (0–1). */
-  readonly mirror: readonly [number, number];
-  /** How brightly the sun's path shows on the water (0 none). */
-  readonly glint: number;
+  /** Which water this is. */
+  readonly water: 'river' | 'sea';
   /** Whether surf breaks along the waterline, and the sand is wet beside it. */
   readonly surf: boolean;
   /**
@@ -153,19 +142,20 @@ export interface WatersideOptions {
  * Call `advanceWater` once a frame to move the water.
  */
 export function createWatersideMaterial(look: Look, textures: BakedTextures, options: WatersideOptions): ShaderMaterial {
+  const { wave, finish, mirror } = waterParams(options.water);
   const material = new ShaderMaterial({
     name: 'waterside',
     uniforms: {
       ...skyColorUniforms(look),
-      uWater: { value: textures.paddyWater },
+      ...waterUniforms(look, textures.waves),
+      uWave: { value: wave },
+      uFinish: { value: finish },
+      uMirror: { value: mirror },
+      uDeep: { value: new Color(options.water === 'sea' ? WATERSIDE.seaWater : WATERSIDE.riverWater) },
+      uShallow: { value: new Color(options.water === 'sea' ? WATERSIDE.seaShallow : WATERSIDE.riverShallow) },
       uSand: { value: textures.sand },
       uGrass: { value: textures.grass },
       uTime: { value: 0 },
-      uDrift: { value: new Vector2() },
-      uWaterTile: { value: options.waterTile },
-      uWaterTint: { value: new Color(options.water) },
-      uMirror: { value: new Vector2(options.mirror[0], options.mirror[1]) },
-      uGlint: { value: options.glint },
       uSurf: { value: options.surf ? 1 : 0 },
       uSurfWidth: { value: SURF_WIDTH_M },
       uSurfColor: { value: new Color(WATERSIDE.surf) },
@@ -181,21 +171,16 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
     fragmentShader: FRAGMENT,
   });
   // The meadow, the banks, the beach and the water receive the sun's cast shadows.
-  return receiveShadows(look, material);
+  return reflectSky(look, receiveShadows(look, material));
 }
 
 /**
- * Move a waterside material's water to ride time `time` (s): the painted water drifts at
- * `flow` (m/s, along the line and away from it), wrapped to the water's tile so it stays
- * precise however long the ride, and the surf rolls. Allocates nothing.
+ * Move a waterside material's water to ride time `time` (s): its waves drift (config.ts, WAVES)
+ * and the surf rolls. Allocates nothing.
  */
-export function advanceWater(material: ShaderMaterial, time: number, flowX: number, flowY: number): void {
-  const u = material.uniforms;
-  const tile = u.uWaterTile?.value as number;
-  const drift = u.uDrift?.value as Vector2;
-  drift.x = (flowX * time) % tile;
-  drift.y = (flowY * time) % tile;
-  (u.uTime as { value: number }).value = time;
+export function advanceWater(material: ShaderMaterial, water: 'river' | 'sea', time: number): void {
+  advanceWaves(material, water, time);
+  (material.uniforms.uTime as { value: number }).value = time;
 }
 
 /**

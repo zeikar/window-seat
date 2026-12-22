@@ -477,10 +477,13 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * `after` is what the budgets hold now: src/budgets.test.ts checks it against
  * {@link BUDGET_FACTORS} and the grass's and the trees' allowances, and that none of
  * those is higher than it needs (but Low's factors, PLAN §6's own, and the calls' from Medium up,
- * which have room on purpose). A later change that moves a count updates `after` and says so here, so the budgets are checked against one record: since
- * b970c9c, the depth edges (#56) took the large objects' hulls out of Medium's, High's and
- * Ultra's calls and triangles; and the masses and leaf cards (#65) changed the trees' triangles, took
- * draws from the portal, added one to the village on Low and Medium, and two programs from Medium up.
+ * which have room on purpose). A later change that moves a count updates `after` and says so
+ * here, so the budgets are checked against one record: since b970c9c, the depth edges (#56) took
+ * the large objects' hulls out of Medium's, High's and Ultra's calls and triangles, and the
+ * water's shading (#62) thinned the paddies' rice, so that the water shows between its rows (the
+ * grass's triangles at the paddies and the interior close-up, from Medium up). The masses and
+ * leaf cards (#65) changed the trees' triangles, took draws from the portal, added one to the
+ * village on Low and Medium, and two programs from Medium up.
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
   low: {
@@ -511,12 +514,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 79, triangles: 281979, grassTriangles: 257256, treeTriangles: 0, programs: 52, textures: 34 },
     },
     after: {
-      paddies: { calls: 78, triangles: 299187, grassTriangles: 271800, treeTriangles: 0, programs: 54, textures: 34 },
+      paddies: { calls: 78, triangles: 220803, grassTriangles: 193416, treeTriangles: 0, programs: 54, textures: 34 },
       village: { calls: 117, triangles: 124067, grassTriangles: 29004, treeTriangles: 30460, programs: 54, textures: 36 },
       station: { calls: 162, triangles: 146105, grassTriangles: 58308, treeTriangles: 24700, programs: 54, textures: 36 },
       coast: { calls: 78, triangles: 42823, grassTriangles: 16440, treeTriangles: 0, programs: 54, textures: 34 },
       portal: { calls: 93, triangles: 77977, grassTriangles: 0, treeTriangles: 40140, programs: 54, textures: 34 },
-      interior: { calls: 74, triangles: 296915, grassTriangles: 271800, treeTriangles: 0, programs: 54, textures: 34 },
+      interior: { calls: 74, triangles: 218531, grassTriangles: 193416, treeTriangles: 0, programs: 54, textures: 34 },
     },
   },
   high: {
@@ -529,12 +532,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 88, triangles: 448773, grassTriangles: 420192, treeTriangles: 0, programs: 54, textures: 39 },
     },
     after: {
-      paddies: { calls: 90, triangles: 410651, grassTriangles: 379020, treeTriangles: 0, programs: 56, textures: 39 },
+      paddies: { calls: 90, triangles: 318719, grassTriangles: 287088, treeTriangles: 0, programs: 56, textures: 39 },
       village: { calls: 148, triangles: 150049, grassTriangles: 29004, treeTriangles: 35240, programs: 56, textures: 41 },
       station: { calls: 222, triangles: 195847, grassTriangles: 58308, treeTriangles: 44620, programs: 56, textures: 41 },
       coast: { calls: 89, triangles: 48635, grassTriangles: 16440, treeTriangles: 0, programs: 56, textures: 39 },
       portal: { calls: 114, triangles: 151793, grassTriangles: 39396, treeTriangles: 60560, programs: 56, textures: 39 },
-      interior: { calls: 83, triangles: 407993, grassTriangles: 379020, treeTriangles: 0, programs: 56, textures: 39 },
+      interior: { calls: 83, triangles: 316061, grassTriangles: 287088, treeTriangles: 0, programs: 56, textures: 39 },
     },
   },
   ultra: {
@@ -547,12 +550,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 90, triangles: 490151, grassTriangles: 461568, treeTriangles: 0, programs: 54, textures: 40 },
     },
     after: {
-      paddies: { calls: 94, triangles: 1445809, grassTriangles: 1414176, treeTriangles: 0, programs: 56, textures: 40 },
+      paddies: { calls: 94, triangles: 1435573, grassTriangles: 1403940, treeTriangles: 0, programs: 56, textures: 40 },
       village: { calls: 152, triangles: 336527, grassTriangles: 201384, treeTriangles: 49336, programs: 56, textures: 42 },
       station: { calls: 224, triangles: 243229, grassTriangles: 87840, treeTriangles: 62468, programs: 56, textures: 42 },
       coast: { calls: 93, triangles: 654133, grassTriangles: 621936, treeTriangles: 0, programs: 56, textures: 40 },
       portal: { calls: 116, triangles: 238695, grassTriangles: 102072, treeTriangles: 84784, programs: 56, textures: 40 },
-      interior: { calls: 85, triangles: 498247, grassTriangles: 469272, treeTriangles: 0, programs: 56, textures: 40 },
+      interior: { calls: 85, triangles: 496435, grassTriangles: 467460, treeTriangles: 0, programs: 56, textures: 40 },
     },
   },
 };
@@ -560,10 +563,11 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
 /**
  * The grass's own triangles (#64) each preset may draw at any reference view, apart from its
  * triangle factor: its worst view in {@link PLACE_FRAME}'s `after`, rounded up to 10 000 (the
- * paddies' on every preset: Medium 271 800, High 379 020, Ultra 1 414 176). Low draws no grass.
- * Before the place they were 270 000, 430 000 and 1 420 000.
+ * paddies' on every preset: Medium 193 416, High 287 088, Ultra 1 403 940). Low draws no grass.
+ * Before the place they were 270 000, 430 000 and 1 420 000, and before the water's shading (#62)
+ * 280 000, 380 000 and 1 420 000.
  */
-export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 280_000, high: 380_000, ultra: 1_420_000 };
+export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 200_000, high: 290_000, ultra: 1_410_000 };
 
 /**
  * The trees' own triangles (#97: forests, orchards, groves, shrines, verges and the hamlets'
