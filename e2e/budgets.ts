@@ -180,8 +180,8 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
 
 /**
  * Each preset's budget, as factors of the pre-epic baseline's counts at the same view, and a
- * number of render targets. Calls follow PLAN §6 (Low 1.15×, Medium 1.36×, High 1.7× and
- * Ultra 1.71×). Shadow passes redraw their casters, which adds calls and triangles, and the baked
+ * number of render targets. Calls follow PLAN §6 (Low 1.15×, Medium 2×, High and Ultra
+ * 3×). Shadow passes redraw their casters, which adds calls and triangles, and the baked
  * maps (normals, ORM, the PMREM, the grading LUT, shadow maps) add textures. The grass's and the
  * trees' triangles are apart: {@link GRASS_TRIANGLES} and {@link TREE_TRIANGLES}. Render
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
@@ -329,6 +329,12 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * the triangles, at the station: Medium 1.9× → 1.7× and High and Ultra 2.7× → 2.5×. Low has no
  * post: it keeps every hull, and its counts.
  *
+ * Room for draw calls (the owner's decision, after #56): from Medium up the calls' limits are no
+ * longer the least that holds the frame, but 2× on Medium and 3× on High and Ultra (262 and 393 at
+ * the station, which draws 162, 222 and 224), so that the detail children needn't give up props for
+ * a few draws. They are provisional: #71 sets them from real GPUs. Low's stays, and so do the other
+ * counts' limits. A change that adds draws still says how many, here and in {@link PLACE_FRAME}.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low has 13 of its 17 at the paddies and of its 15 at the interior, the physical
@@ -343,9 +349,9 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 1.36, triangles: 1.7, programs: 2.08, textures: 2.84, renderTargets: 9 },
-  high: { calls: 1.7, triangles: 2.5, programs: 2.16, textures: 3.25, renderTargets: 13 },
-  ultra: { calls: 1.71, triangles: 2.5, programs: 2.16, textures: 3.34, renderTargets: 14 },
+  medium: { calls: 2, triangles: 1.7, programs: 2.08, textures: 2.84, renderTargets: 9 },
+  high: { calls: 3, triangles: 2.5, programs: 2.16, textures: 3.25, renderTargets: 13 },
+  ultra: { calls: 3, triangles: 2.5, programs: 2.16, textures: 3.34, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -456,8 +462,8 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  *
  * `after` is what the budgets hold now: src/budgets.test.ts checks it against
  * {@link BUDGET_FACTORS} and the grass's and the trees' allowances, and that none of
- * those is higher than it needs (but Low's factors, PLAN §6's own). A later change that moves a
- * count updates `after` and says so here, so the budgets are checked against one record: since
+ * those is higher than it needs (but Low's factors, PLAN §6's own, and the calls' from Medium up,
+ * which have room on purpose). A later change that moves a count updates `after` and says so here, so the budgets are checked against one record: since
  * b970c9c, the depth edges (#56) took the large objects' hulls out of Medium's, High's and
  * Ultra's calls and triangles.
  */

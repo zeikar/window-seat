@@ -106,8 +106,9 @@ The guard reads the table below, so keep to this format:
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
     and the trees' triangles are held to allowances of their own. A change that needs more raises
-    its preset's factor in its own pull request, with the measured counts and why. Low's and High's draw calls are PLAN §6's limits (1.15× and 1.7×), pinned by
-    src/budgets.test.ts, so raising either goes through PLAN §6 first. The sun's shadow cascades
+    its preset's factor in its own pull request, with the measured counts and why. The draw calls
+    are PLAN §6's limits (Low 1.15×, Medium 2×, High and Ultra 3×), pinned by
+    src/budgets.test.ts, so raising one goes through PLAN §6 first. The sun's shadow cascades
     (#55) raised High's and Ultra's calls, and Medium's, High's and Ultra's triangles; every preset's frame reports
     its shadow pass's draws (`renderInfo.shadowCalls`), none on Low and some on every other
     preset at every view. Raises foreseen now (the `BUDGET_FACTORS` comment has the numbers):
