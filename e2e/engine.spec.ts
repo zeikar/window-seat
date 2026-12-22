@@ -123,10 +123,12 @@ test.describe('on a 3x display', () => {
   test('the pixel ratio is capped at 2', async ({ page }) => {
     const errors = collectErrors(page);
     // Ultra, the preset whose own cap is the global one (the e2e build starts on Low). Sizes
-    // only, so without its AO (#57): full-resolution GTAO at 2560×1440 takes seconds a frame on
+    // only, so without its AO (#57): full-resolution GTAO takes seconds a frame on
     // SwiftShader (its draws are tested by e2e/presets.spec.ts). Frozen at the start of the line,
     // as a ride used to start: a fresh ride now starts at its first station (#92), whose frame at
-    // Ultra is the heaviest of all.
+    // Ultra is the heaviest of all. At 640×360 CSS, a 1280×720 buffer: at 2560×1440 a screenshot
+    // alone took some 14 s, and on CI the next test's context then hung in its setup (#104).
+    await page.setViewportSize(SMALL_VIEWPORT);
     await page.goto('./?seed=7&freeze=0&quality=ultra&ao=0');
     const canvas = page.locator('#app canvas');
     await expect(canvas).toBeVisible();
