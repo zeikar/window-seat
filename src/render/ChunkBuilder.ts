@@ -211,18 +211,16 @@ export interface ChunkKit {
 }
 
 /**
- * A fence rail one unit long from x = 0, sagging FENCE_RAIL_SAG_M at its middle: its front, its
- * top and a back slanting between them. The grain (up the baked tile) runs along it.
+ * A fence rail one unit long from x = 0, sagging FENCE_RAIL_SAG_M at its middle: its front and its
+ * top, all the train sees of it. The grain (up the baked tile) runs along it.
  */
 function railGeometry(): BufferGeometry {
   const h = FENCE_RAIL_SIZE / 2;
   const d = FENCE_RAIL_SIZE * 0.3;
-  const slant = Math.hypot(h, d);
   // Each face's two edges (height, z), and its normal (y, z).
   const faces: readonly [number, number, number, number, number, number][] = [
     [-h, d, h, d, 0, 1],
     [h, d, h, -d, 1, 0],
-    [h, -d, -h, d, -d / slant, -h / slant],
   ];
   const position: number[] = [];
   const normal: number[] = [];

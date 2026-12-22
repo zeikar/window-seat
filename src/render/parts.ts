@@ -13,8 +13,11 @@ export type ProfilePoint = readonly [radius: number, height: number];
  * A solid turned about the y axis: a profile from its foot up, round `sides` sides, each band
  * between two profile points with its own normals (so a bevel stays crisp). Its top is closed
  * with `cap`; its foot is always open. UVs: once round, and once up the profile.
+ *
+ * With an `arc` (degrees), only that much of the turn, centred on +z: what a part that shows no
+ * outline and casts no shadow needs, as the train only ever sees the near band from +z.
  */
-export function turned(profile: readonly ProfilePoint[], sides: number, cap = false): BufferGeometry {
+export function turned(profile: readonly ProfilePoint[], sides: number, cap = false, arc = 360): BufferGeometry {
   const position: number[] = [];
   const normal: number[] = [];
   const uv: number[] = [];
@@ -28,7 +31,7 @@ export function turned(profile: readonly ProfilePoint[], sides: number, cap = fa
     const len = Math.hypot(r0 - r1, y1 - y0) || 1;
     const v = position.length / 3;
     for (let s = 0; s <= sides; s++) {
-      const a = (s / sides) * Math.PI * 2;
+      const a = ((s / sides - 0.5) * arc * Math.PI) / 180;
       const [sin, cos] = [Math.sin(a), Math.cos(a)];
       for (const [r, y] of [[r0, y0], [r1, y1]] as const) {
         position.push(r * sin, y, r * cos);
@@ -41,7 +44,7 @@ export function turned(profile: readonly ProfilePoint[], sides: number, cap = fa
   if (cap) {
     const v = position.length / 3;
     for (let s = 0; s < sides; s++) {
-      const a = (s / sides) * Math.PI * 2;
+      const a = ((s / sides - 0.5) * arc * Math.PI) / 180;
       position.push(top[0] * Math.sin(a), top[1], top[0] * Math.cos(a));
       normal.push(0, 1, 0);
       uv.push(0.5 + 0.5 * Math.sin(a), 0.5 + 0.5 * Math.cos(a));

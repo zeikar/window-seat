@@ -1,4 +1,4 @@
-import { type BufferGeometry, Group, InstancedMesh, Matrix4, type ShaderMaterial, TorusGeometry } from 'three';
+import { type BufferGeometry, Group, InstancedMesh, Matrix4, RingGeometry, type ShaderMaterial } from 'three';
 import {
   POLE_BOLT_FROM_M,
   POLE_BOLT_LENGTH_M,
@@ -19,13 +19,14 @@ import { POLE_FITTINGS } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import { POLE_FITTING_KINDS, type PoleFittingKind } from '../world/poles';
 import { clampPoleDensity, poleKept } from '../world/wires';
-import { box, merge, paint, turned } from './parts';
+import { box, merge, paint, type ProfilePoint, turned } from './parts';
 
 /*
  * The utility poles' geometry: the concrete shaft with its two crossarms (drawn with an inverted
  * hull: ChunkBuilder's NearSlot), and what hangs on it (world/poles.ts), one vertex-coloured
  * geometry and one instanced mesh a kind. The fittings carry no hull: they are a few pixels
- * across at the poles' distance, where a line would swallow them.
+ * across at the poles' distance, where a line would swallow them. Nor do they cast shadows
+ * (World.ts, SHADOW_NON_CASTERS), so they have no backs.
  *
  * Origin at the pole's foot, x along the line, z = −lateral (the train is on +z).
  */
@@ -51,12 +52,17 @@ export function poleGeometry(): BufferGeometry {
   return merge(parts);
 }
 
+/** How much of the turn a fitting's round parts are drawn for: what the train sees of them (parts.ts, `turned`). */
+const SEEN_DEG = 230;
+/** A round fitting, or a bar where `sides` is 2: only the side the train sees. */
+const seen = (profile: readonly ProfilePoint[], sides: number): BufferGeometry => turned(profile, sides, false, SEEN_DEG);
+
 /** The insulators under the wires, white against the sky, the braces under the upper crossarm, and the step bolts up either side. */
 function hardwareGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   WIRE_ATTACH_HEIGHTS.slice(0, CABLE).forEach((height, w) => {
     const h = POLE_INSULATOR_HEIGHT;
-    const g = turned([[0.055, 0], [0.078, h * 0.4], [0.034, h]], 6);
+    const g = seen([[0.055, 0], [0.078, h * 0.4], [0.034, h]], 5);
     g.translate(0, height - h, -(WIRE_OFFSETS[w] ?? 0));
     parts.push(paint(g, POLE_FITTINGS.porcelain));
   });
@@ -70,7 +76,7 @@ function hardwareGeometry(): BufferGeometry {
   let i = 0;
   for (let h = POLE_BOLT_FROM_M; h < ARM_TOPS[1]! - 0.2; h += POLE_BOLT_STEP_M, i++) {
     const side = i % 2 === 0 ? 1 : -1;
-    const bolt = turned([[0.013, 0], [0.013, POLE_BOLT_LENGTH_M]], 3);
+    const bolt = seen([[0.013, 0], [0.013, POLE_BOLT_LENGTH_M]], 2);
     bolt.rotateZ((-side * Math.PI) / 2);
     bolt.translate(side * shaftRadius(h), h, 0);
     parts.push(paint(bolt, POLE_FITTINGS.steel));
@@ -78,30 +84,30 @@ function hardwareGeometry(): BufferGeometry {
   return merge(parts);
 }
 
-/** A pole-mounted transformer on +x: its drum with a flanged lid, the bushings on it, its bracket, and its leads up to the crossarm. */
+/** A pole-mounted transformer beside the shaft, on +x: its drum under a flanged lid, the bushings on it, its bracket, and its leads in to the crossarm. */
 function transformerGeometry(): BufferGeometry {
   const [bottom, top] = POLE_TRANSFORMER_HEIGHTS;
   const r = POLE_TRANSFORMER_RADIUS;
   const x = POLE_TRANSFORMER_OFFSET_M;
   const parts: BufferGeometry[] = [];
-  const drum = turned([[r * 0.82, bottom], [r * 0.94, bottom + 0.06], [r * 0.94, top - 0.12]], 10);
-  const lid = turned([[r * 0.94, top - 0.12], [r, top - 0.11], [r, top - 0.06], [r * 0.55, top]], 10, true);
+  const drum = seen([[r * 0.8, bottom], [r * 0.94, bottom + 0.07], [r * 0.94, top - 0.12]], 8);
+  const lid = seen([[r * 0.94, top - 0.12], [r, top - 0.11], [r, top - 0.06], [r * 0.5, top + 0.02]], 8);
   for (const [g, hex] of [[drum, POLE_FITTINGS.drum], [lid, POLE_FITTINGS.lid]] as const) {
     g.translate(x, 0, 0);
     parts.push(paint(g, hex));
   }
-  // Its rating plate, front and back, as it hangs either way round.
-  parts.push(paint(box([0.16, 0.11, r * 1.9], [x, bottom + 0.38, 0], ['+x', '-x', '+y', '-y']), POLE_FITTINGS.porcelain));
+  // Its rating plate, and the bracket's two arms from the shaft.
+  parts.push(paint(box([0.16, 0.11, 0.01], [x, bottom + 0.38, r * 0.95], ['+x', '-x', '+y', '-y', '-z']), POLE_FITTINGS.porcelain));
   for (const h of [bottom + 0.16, top - 0.2]) {
-    parts.push(paint(box([x, 0.07, 0.1], [x / 2, h, 0], ['+x', '-x']), POLE_FITTINGS.steel));
+    parts.push(paint(box([x, 0.07, 0.1], [x / 2, h, 0], ['+x', '-x', '+y', '-z']), POLE_FITTINGS.steel));
   }
   for (const side of [1, -1]) {
     const z = side * r * 0.5;
-    const bushing = turned([[0.05, top - 0.04], [0.03, top + 0.16]], 5, true);
+    const bushing = seen([[0.05, top - 0.04], [0.03, top + 0.16]], 4);
     bushing.translate(x, 0, z);
     parts.push(paint(bushing, POLE_FITTINGS.porcelain));
     // A lead from the bushing in to the lower crossarm.
-    const lead = turned([[0.013, 0], [0.013, Math.hypot(x, 0.2)]], 3);
+    const lead = seen([[0.013, 0], [0.013, Math.hypot(x, 0.2)]], 2);
     lead.rotateZ(Math.atan2(x, 0.2));
     lead.translate(x, top + 0.14, z);
     parts.push(paint(lead, POLE_FITTINGS.cable));
@@ -116,19 +122,19 @@ function cableBoxGeometry(): BufferGeometry {
   const r = POLE_CABLE_BOX_RADIUS;
   const length = POLE_CABLE_BOX_REACH_M - 0.3;
   const parts: BufferGeometry[] = [];
-  const joint = turned([[r * 0.35, 0], [r, 0.08], [r, length - 0.08], [r * 0.35, length]], 6);
+  const joint = seen([[r * 0.35, 0], [r, 0.08], [r, length - 0.08], [r * 0.35, length]], 5);
   joint.rotateZ(-Math.PI / 2);
   joint.translate(POLE_CABLE_BOX_REACH_M - length, height, z);
   parts.push(paint(joint, POLE_FITTINGS.cable));
-  const coil = new TorusGeometry(0.2, 0.028, 3, 12);
-  coil.translate(POLE_RADIUS + 0.2, height - 0.34, z);
+  const coil = new RingGeometry(0.16, 0.215, 12, 1);
+  coil.translate(POLE_RADIUS + 0.2, height - 0.32, z);
   parts.push(paint(coil, POLE_FITTINGS.cable));
-  const pipe = turned([[0.032, 0], [0.032, height]], 4);
+  const pipe = seen([[0.032, 0], [0.032, height]], 2);
   pipe.translate(POLE_RADIUS * 0.75, 0, POLE_RADIUS * 0.75);
   parts.push(paint(pipe, POLE_FITTINGS.steel));
   // The plate wrapped round the shaft: white, a coloured band across its foot.
   for (const [from, to, hex] of [[2.1, 2.35, POLE_FITTINGS.plateBand], [2.35, 3, POLE_FITTINGS.plate]] as const) {
-    parts.push(paint(turned([[POLE_RADIUS + 0.01, from], [POLE_RADIUS + 0.01, to]], 8), hex));
+    parts.push(paint(seen([[POLE_RADIUS + 0.01, from], [POLE_RADIUS + 0.01, to]], 6), hex));
   }
   return merge(parts);
 }
@@ -165,8 +171,7 @@ export class PoleFittings {
       let n = 0;
       for (const f of chunk.near.poleFittings) {
         if (f.kind !== kind || !poleKept(f.pole, density) || n >= mesh.instanceMatrix.count) continue;
-        // Made hanging on +x: half a turn about the pole hangs it on −x.
-        mesh.setMatrixAt(n++, scratch.makeScale(f.side, 1, f.side).setPosition(f.x, 0, -f.lateral));
+        mesh.setMatrixAt(n++, scratch.makeTranslation(f.x, 0, -f.lateral));
       }
       mesh.count = n;
       mesh.visible = n > 0;

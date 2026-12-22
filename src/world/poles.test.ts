@@ -27,9 +27,8 @@ describe('pole fittings', () => {
     }
   });
 
-  it('come in the shares asked for, transformers on either side', () => {
+  it('come in the shares asked for', () => {
     const count = { transformer: 0, 'cable-box': 0 };
-    const sides = { 1: 0, [-1]: 0 };
     const n = 20_000;
     for (let k = -n / 2; k < n / 2; k++) {
       const kind = poleCarries(7, k);
@@ -37,10 +36,6 @@ describe('pole fittings', () => {
     }
     expect(count.transformer / n).toBeCloseTo(POLE_TRANSFORMER_SHARE, 1);
     expect(count['cable-box'] / n).toBeCloseTo((1 - POLE_TRANSFORMER_SHARE) * POLE_CABLE_BOX_SHARE, 1);
-    for (let index = 0; index < 60; index++) {
-      for (const f of generateChunk(7, index).near.poleFittings) if (f.kind === 'transformer') sides[f.side]++;
-    }
-    expect(Math.min(sides[1], sides[-1])).toBeGreaterThan(10);
   });
 
   it('stand clear of the structure gauge and of every station, tunnel, bridge and crossing, over 24 seeds', () => {

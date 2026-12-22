@@ -61,7 +61,7 @@ describe('pole fittings', () => {
           expect(mesh.visible ? mesh.count : 0, `${kind} of chunk ${index} at ${density}`).toBe(wanted.length);
           wanted.forEach((f, i) => {
             const m = mesh.instanceMatrix.array;
-            expect([m[i * 16 + 12], m[i * 16 + 14], m[i * 16]]).toEqual([Math.fround(f.x), -f.lateral, f.side]);
+            expect([m[i * 16 + 12], m[i * 16 + 14], m[i * 16]]).toEqual([Math.fround(f.x), -f.lateral, 1]);
           });
         }
         expect(slot.fittings.meshes.hardware.count).toBe(slot.poles.count);

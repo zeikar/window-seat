@@ -136,7 +136,8 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - Materials use the metalness and roughness workflow.
 - **Outlines.** Ink lines of about a pixel, never black: a darkened version of the colour they lie on, thinning with distance and gone by 150 m, so they fade with the haze and the far view stays quiet. Line work is one of the cheapest and strongest parts of the anime read (section 6, "The mid-epic review"), so the depth edges are not optional on Medium and up. The sky, clouds, ridges, ground, water, wires, grass and rice have none.
   - *Inverted hulls* (`render/surface.ts`) are moved out in clip space by 1.5 CSS px, whatever the distance. On Low they are the only outlines: poles and fence posts, crossings, houses, stations, portals, the sea wall and the carriage's poles and straps.
-  - *Depth edges* (Medium and up, `render/post/edges.ts`) ink houses, stations, portals, bridges, walls, hedges and trees, whose large objects drop their hulls there, so no line is drawn twice; the poles, posts, crossings and carriage keep theirs. They are a variant of the final pass, after the AO and under the shafts and the bloom. Each inked surface says so in the HDR target's alpha, which holds its coverage of the pixel after the MSAA resolve: that antialiases the silhouettes and keeps them still in motion. Creases are where two faces' planes meet, found in inverse depth (linear over a flat face at any slant), strong on outer corners and faint on inner ones; trees take silhouettes only.
+  - *Depth edges* (Medium and up, `render/post/edges.ts`) ink houses, stations, portals, bridges, walls, hedges and trees, whose large objects drop their hulls there, so no line is drawn twice; the poles, posts, crossings and carriage keep theirs. What hangs on a pole has no line: at a few pixels across, a line would swallow it. They are a variant of the final pass, after the AO and under the shafts and the bloom. Each inked surface says so in the HDR target's alpha, which holds its coverage of the pixel after the MSAA resolve: that antialiases the silhouettes and keeps them still in motion. Creases are where two faces' planes meet, found in inverse depth (linear over a flat face at any slant), strong on outer corners and faint on inner ones; trees take silhouettes only.
+- **Wires** (#67). "Phone-wire" antialiasing on every preset: a wire is drawn at least one pixel of the target wide and paler by as much as it is widened, so a far wire fades and never breaks into dashes. It is a ribbon moved apart in the hulls' own shader, so it costs no program. The wires blend after the opaque scene and the clouds and under the window's glass (`WIRE_RENDER_ORDER`), test the depth without writing it, and leave the target's alpha, the ink's mask, alone.
 - **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model (`render/atmosphere/aerial.ts`), through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the sky's model, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
 - **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
 - **Water.** Baked wave normals, Fresnel, the sky PMREM reflection and sun glints, with planar reflections by preset.
@@ -161,7 +162,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - the grading LUT
 
   The Phase 1 textures (128 px, posterised) pixelate next to physically lit surfaces, so the baked maps are higher resolution and less posterised. Nothing procedural is evaluated per pixel per frame that could be baked. Startup bake budget: 500 ms of CPU or less on the CI runner.
-- **Bloom** belongs to this look: threshold-gated, for the sun, the glints on water and the bright sky. Bloom tuning for night emissives (lit windows, crossing lights, vending machines) stays in Phase 3.
+- **Bloom** belongs to this look: threshold-gated, for the sun, the glints on water, the bright sky and a crossing's lit lamp, whose red is past the threshold (#67). Bloom tuning for night emissives (lit windows, crossing lights at night, vending machines) stays in Phase 3.
 
 #### The mid-epic review (v0.3)
 
@@ -330,6 +331,7 @@ src/
 │   ├── hamletEdges.ts   # The block walls and hedges along those lots (no Three.js; drawn by render/hamletEdges.ts)
 │   ├── shrine.ts        # A hamlet's shrine grove: its lot, gate, hall and trees (no Three.js)
 │   ├── villages.ts      # What stands on the lots by rule: houses, vending machines, garden trees (no Three.js)
+│   ├── poles.ts         # What hangs on each utility pole: insulators and step bolts, transformers, cable boxes (no Three.js)
 │   ├── props.ts         # What stands on the grassy plots by roads: farm sheds, marker stones, trees (no Three.js)
 │   └── stationNames.ts
 ├── render/
@@ -340,6 +342,8 @@ src/
 │   ├── bake.ts          # Startup texture painting
 │   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
 │   ├── ChunkBuilder.ts  # Chunk description → meshes and instances
+│   ├── parts.ts         # Small solids with only the faces the window shows, for the near band's furniture
+│   ├── poles.ts         # The utility poles and their fittings, instanced by kind
 │   ├── roads.ts         # Lanes, farm tracks and ditches, written into the middle band's ground mesh
 │   ├── parcels.ts       # Parcels' ground and the paddies' levees, in the same mesh
 │   ├── hamletEdges.ts   # A chunk's block walls, hedges, shrine and props as one mesh
@@ -407,7 +411,7 @@ src/
 - Water shading (#62) and planar reflections (#63)
 - Instanced grass and rice (#64), and card-foliage trees (#65), with wind
 - A PBR carriage interior (#66)
-- More detail on poles, wires and fences (#67), houses (#68), stations (#69), and terrain and ridges (#70)
+- More detail on poles, wires and fences (#67, done), houses (#68), stations (#69), and terrain and ridges (#70)
 - A sign-off against the per-preset budgets on real hardware (#71)
 
 **Order of the remaining work (v0.3).** After the mid-epic review (section 6), the open children and the new work run in this order. Each step starts once the one before it is merged, unless it touches different files.
@@ -416,7 +420,7 @@ src/
 2. **The place** (done, #94). The land-use layout (below). It came before the detail children because detail on badly placed objects is wasted.
 3. **Light, line and depth.** Aerial perspective and height fog (done, #53), the ink lines (done, #56) and the grade (#59), with light coherence as the check: at golden hour the lit band of the ground, roofs and foliage sits in the sun's colour family, and the shadows in the sky's.
 4. **Vegetation and water.** Card-foliage trees with varied crowns (#65) and water shading (#62), so flooded paddies reflect the sky.
-5. **Variety and life.** Houses (#68), stations (#69), the near band (#67) and terrain (#70), with a procedural wear layer baked into the maps (grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
+5. **Variety and life.** Houses (#68), stations (#69), the near band (done, #67) and terrain (#70), with a procedural wear layer baked into the maps (grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage.** Window reflections and interior light (#66); the interior's modelling is kept.
 7. **Sign-off** (#71), against the budgets and the art targets.
 

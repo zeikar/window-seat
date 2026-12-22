@@ -1243,8 +1243,8 @@ export const KEEP_BEHIND_M = 40;
 export const CHUNK_BUILDS_PER_FRAME = 1;
 /** Least share of utility poles kept when thinned (reduced motion); 1 keeps every pole. */
 export const POLE_DENSITY_MIN = 0.25;
-/** Segments per wire span. */
-export const WIRE_SEGMENTS = 20;
+/** Segments per wire span: at 40 m the chords stay within 6 mm of the curve, under half a pixel. */
+export const WIRE_SEGMENTS = 12;
 /**
  * How far past its own edge a wire's ribbon is drawn (CSS px): room for its soft edge, and for a
  * wire thinner than a pixel to be drawn one wide, down to a render scale of a half.

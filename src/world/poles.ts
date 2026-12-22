@@ -21,10 +21,9 @@ import type { Pole } from './generate';
 /*
  * What hangs on the utility poles (config.ts, POLE_*). Pure; no Three.js. Every pole carries its
  * hardware (the insulators on its crossarms and the step bolts up its shaft); some carry a
- * transformer, and some of the others a cable box on the telephone cable. Which, and on which
- * side along the line, comes from the seed and the pole's global index alone, in a random stream
- * of its own, so a pole's fittings stay with it wherever the ride joins the line and however the
- * poles are thinned.
+ * transformer, and some of the others a cable box on the telephone cable. Which comes from the
+ * seed and the pole's global index alone, in a random stream of its own, so a pole's fittings stay
+ * with it wherever the ride joins the line and however the poles are thinned.
  */
 
 export const POLE_FITTING_KINDS = ['hardware', 'transformer', 'cable-box'] as const;
@@ -38,12 +37,9 @@ export interface PoleFitting {
   /** The pole's axis: chunk-local x and lateral (m). */
   x: number;
   lateral: number;
-  /** Which way along the line it hangs from the pole: either for a transformer, +x for the rest (the cable box is on the train's side). */
-  side: 1 | -1;
 }
 
 const SALT_FITTING = 0x1101;
-const SALT_FITTING_SIDE = 0x1201;
 
 /** What pole `k` carries besides its hardware, or null. */
 export function poleCarries(seed: number, k: number): Exclude<PoleFittingKind, 'hardware'> | null {
@@ -56,13 +52,7 @@ export function poleCarries(seed: number, k: number): Exclude<PoleFittingKind, '
 export function generatePoleFittings(seed: number, poles: readonly Pole[]): PoleFitting[] {
   return poles.flatMap(({ index, x, lateral }) => {
     const carries = poleCarries(seed, index);
-    const on = (kind: PoleFittingKind): PoleFitting => ({
-      kind,
-      pole: index,
-      x,
-      lateral,
-      side: kind === 'transformer' && hash01(seed, index, SALT_FITTING_SIDE) < 0.5 ? -1 : 1,
-    });
+    const on = (kind: PoleFittingKind): PoleFitting => ({ kind, pole: index, x, lateral });
     return carries ? [on('hardware'), on(carries)] : [on('hardware')];
   });
 }
@@ -73,8 +63,8 @@ export const poleFittingFootprints: FootprintSource = (chunk, out) => {
     const box = (x0: number, x1: number, across: number, bottom: number, top: number): Footprint => ({
       source: 'near.poleFittings',
       kind: `pole-${f.kind}`,
-      x0: f.x + (f.side > 0 ? x0 : -x1),
-      x1: f.x + (f.side > 0 ? x1 : -x0),
+      x0: f.x + x0,
+      x1: f.x + x1,
       lateral0: f.lateral - across,
       lateral1: f.lateral + across,
       bottom,
