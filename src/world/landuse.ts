@@ -39,6 +39,7 @@ import type { FootprintSource } from './gauge';
 import { furnishLot, layoutZone, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
 import { featuresIn, segmentFeatures, type CrossingFeature, type LineFeature } from './line';
 import { freezeAll, memoBySegment } from './memo';
+import { layoutShrine, shrineLot, type ShrinePrecinct } from './shrine';
 import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
 
 /*
@@ -82,7 +83,9 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  *   (world/hamlets.ts): each lot is a hamlet parcel with one side on a road, and records what
  *   later work needs (LandParcel.lot: the road and the side it fronts, its entrance, yard and
  *   garden). A lot is kept only whole, clear of the exclusions, and where the village weight is
- *   above 0; what is left of the hamlet's land is hamlet parcels without a lot.
+ *   above 0; what is left of the hamlet's land is hamlet parcels without a lot. One lot of each
+ *   village stretch, where one is big enough, is its shrine grove instead (world/shrine.ts,
+ *   LandParcel.shrine).
  *
  * Exclusions: nothing of the layout but the crossings' lanes lies where village content keeps out today
  * (world/villages.ts, clearOfFeatures, with VILLAGE_FEATURE_CLEARANCE_M): a bridge's river valley
@@ -137,6 +140,8 @@ export interface LandParcel extends LandRect {
   kind: ParcelKind;
   /** A hamlet's lot, which this parcel is the whole of: the road it fronts, its entrance, yard and garden (world/hamlets.ts). */
   lot?: HamletLot;
+  /** A hamlet's shrine grove, which this parcel is the whole of, in place of a lot (world/shrine.ts). */
+  shrine?: ShrinePrecinct;
 }
 
 export type LandItem = LandRoad | LandDitch | LandParcel;
@@ -729,6 +734,15 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     }
     parcels.push(...mine);
   }
+  // The shrine grove of the segment's village takes one of its lots (not one of the village before
+  // the segment, whose edge reaches a little into it).
+  const village = segmentStretches(seed, k).find((s) => s.biome === 'village');
+  const chosen = village ? shrineLot(seed, k, parcels, village.start - HALF_TRANSITION) : null;
+  if (chosen?.lot) {
+    chosen.shrine = layoutShrine(chosen, chosen.lot);
+    delete chosen.lot;
+  }
+  for (const { shrine } of parcels) if (shrine) for (const part of [shrine.gate, shrine.hall, ...shrine.swept, shrine.swept, shrine]) Object.freeze(part);
   for (const { lot } of parcels) if (lot) for (const part of [lot.entrance, lot.yard, lot.garden, lot]) Object.freeze(part);
   return Object.freeze({ roads: freezeAll(roads), ditches: freezeAll(ditches), parcels: freezeAll(parcels) });
 }
@@ -766,6 +780,10 @@ export function generateLandUse(seed: number, start: number, end: number): LandU
   const world = landUseIn(seed, start, end);
   const local = <T extends LandBox>(i: T): T => ({ ...i, x0: i.x0 - start, x1: i.x1 - start });
   const parcel = (p: LandParcel): LandParcel => {
+    if (p.shrine) {
+      const { gate, hall, swept } = p.shrine;
+      return { ...local(p), shrine: { ...p.shrine, gate: { ...gate, x: gate.x - start }, hall: { ...hall, x: hall.x - start }, swept: swept.map(local) } };
+    }
     if (!p.lot) return local(p);
     const { entrance, yard, garden } = p.lot;
     return { ...local(p), lot: { ...p.lot, entrance: { ...entrance, x: entrance.x - start }, yard: yard && local(yard), garden: local(garden) } };

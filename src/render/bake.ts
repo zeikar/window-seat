@@ -20,7 +20,7 @@ import {
   type CloudLayerKind,
 } from '../config';
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
-import { createRandom, hash, type Random } from '../sim/random';
+import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
 import {
   ALTOCUMULUS_SIZE,
@@ -905,11 +905,12 @@ export const KAWARA_BANDS = {
   wallLower: [160, 224],
   wallUpper: [224, 272],
   plaster: [272, 288],
-  footing: [288, 304],
+  footing: [288, 296],
+  vermilion: [296, 304],
   bark: [304, 320],
   cedar: [320, 360],
   broadleaf: [360, 400],
-  gravel: [400, 416],
+  blocks: [400, 416],
   vendingDeep: [416, 464],
   vendingPale: [464, 512],
 } as const satisfies Record<string, readonly [number, number]>;
@@ -920,6 +921,12 @@ export const KAWARA_SLOPE_M = 5.6;
 /** Tile columns across the atlas, and the eave length the atlas's width spans (m). */
 export const KAWARA_COLUMNS = 8;
 export const KAWARA_EAVE_M = 2.4;
+/** The block wall's band: its courses of blocks, and the wall length its width spans (m), a block to BLOCK_M. */
+export const BLOCK_COURSES = 3;
+export const BLOCK_M = 0.4;
+export const BLOCKS_REPEAT_M = 3.2;
+/** Where, across the band, the middle of a pale block of its middle course is: the coping's plain concrete. */
+export const BLOCK_COPING_U = 0.125;
 /** The wall bands: the wall length one window repeats over, and the storey height each spans (m). */
 export const WALL_REPEAT_M = 3.6;
 export const WALL_STOREY_M = 2.9;
@@ -1097,8 +1104,42 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
   return r;
 }
 
-/** A flat swatch band: one colour, or bark streaks, or gravel speckles. */
-function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'bark' | 'gravel', rng: Random): Raster {
+/**
+ * A wall of concrete blocks: BLOCK_COURSES courses in running bond between the mortar joints,
+ * the blocks in three tones with a few pits. The courses fill the rows the band is mapped from
+ * (kawaraBandV), with half a joint at either edge, so bands stacked up a wall run on.
+ */
+function paintBlocksBand(rng: Random): Raster {
+  const [r0, r1] = KAWARA_BANDS.blocks;
+  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const [joint, body, pale] = VILLAGE.blockWall.map(bytesOf) as [Rgb, Rgb, Rgb];
+  const inset = 1.5;
+  const course = (r.height - 2 * inset) / BLOCK_COURSES;
+  const block = Math.round((BLOCK_M / BLOCKS_REPEAT_M) * r.width);
+  const between = (a: Rgb, b: Rgb, t: number): Rgb => [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
+  for (let y = 0; y < r.height; y++) {
+    const t = (y + 0.5 - inset) / course;
+    const c = Math.min(Math.max(Math.floor(t), 0), BLOCK_COURSES - 1);
+    // How much of the row the joint above or below its course takes, a texel wide in all.
+    const lies = Math.min(Math.max(1 - Math.min(Math.abs(t - c), Math.abs(c + 1 - t)) * course, 0), 1);
+    const offset = c % 2 === 1 ? block / 2 : 0;
+    for (let x = 0; x < r.width; x++) {
+      const k = Math.floor(mod(x - offset, r.width) / block);
+      const tone = hash01(k, c, 0xb10c);
+      const own = c === 1 && k === 0 ? pale : tone > 0.8 ? between(body, pale, 0.7) : between(body, joint, tone < 0.3 ? 0.15 : 0);
+      put(r, x, y, mod(x - offset, block) === 0 ? between(own, joint, 0.8) : between(own, joint, lies));
+    }
+  }
+  for (let i = 0; i < 260; i++) {
+    const x = rng.next() * r.width;
+    const y = rng.next() * r.height;
+    stroke(r, x, y, x + 0.5, y, rng.range(0.3, 0.6), rng.next() < 0.5 ? joint : pale, 0.18);
+  }
+  return r;
+}
+
+/** A flat swatch band: one colour, or bark streaks. */
+function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'vermilion' | 'bark', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
   const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
   const color = {
@@ -1107,17 +1148,9 @@ function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'bark' |
     plaster: VILLAGE.plaster[2],
     footing: VILLAGE.footing[0],
     bark: FOREST.bark[1],
-    gravel: VILLAGE.gravel[1],
+    vermilion: VILLAGE.vermilion,
   }[band];
   rect(r, 0, 0, r.width, r.height, bytesOf(color));
-  if (band === 'gravel') {
-    const specks = VILLAGE.gravel.map(bytesOf);
-    for (let i = 0; i < 260; i++) {
-      const x = rng.next() * r.width;
-      const y = rng.next() * r.height;
-      stroke(r, x, y, x + 0.5, y, rng.range(0.4, 0.8), (rng.next() < 0.5 ? specks[0] : specks[2]) ?? [0, 0, 0], 0.7);
-    }
-  }
   if (band === 'bark') {
     const dark = bytesOf(FOREST.bark[0]);
     for (let i = 0; i < 40; i++) {
@@ -1136,7 +1169,8 @@ export function paintKawara(seed: number): Raster {
   const rng = createRandom(seed);
   const atlas = createRaster(KAWARA_ATLAS_WIDTH, KAWARA_ATLAS_HEIGHT);
   copyBand(atlas, 'roof', paintRoofBand(rng));
-  for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'bark', 'gravel'] as const) copyBand(atlas, band, paintSwatch(band, rng));
+  for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'vermilion', 'bark'] as const) copyBand(atlas, band, paintSwatch(band, rng));
+  copyBand(atlas, 'blocks', paintBlocksBand(rng));
   for (const band of ['wallLower', 'wallUpper'] as const) copyBand(atlas, band, paintWallBand(band, rng));
   for (const band of ['cedar', 'broadleaf'] as const) copyBand(atlas, band, paintFoliageBand(band, rng));
   for (const band of ['vendingDeep', 'vendingPale'] as const) copyBand(atlas, band, paintVendingBand(band, rng));

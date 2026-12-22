@@ -29,8 +29,10 @@ import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './co
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
+import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
@@ -119,7 +121,8 @@ export interface EmbankmentSample {
 
 /**
  * What covers a ground strip: its parcel's kind (world/landuse.ts), but a hamlet's lot is its
- * bare `yard` and its `garden` (world/hamlets.ts), one strip each; `verge` for open grass the
+ * bare `yard` and its `garden` (world/hamlets.ts), one strip each, and its shrine grove (world/shrine.ts)
+ * `yard` where it is swept and `hamlet` grass round that; `verge` for open grass the
  * land use leaves out beside a line feature (a station's yard, a crossing's, a bridge's or a
  * tunnel's clearance), or `shore` for what it leaves out beyond the coast's land reach (the
  * ground under the sea wall, the sand and the sea: world/coast.ts, landReach).
@@ -211,6 +214,13 @@ export interface ChunkDescription {
     houses: House[];
     vendingMachines: VendingMachine[];
     trees: Tree[];
+    /**
+     * The block walls and hedges along the hamlets' lots overlapping the chunk
+     * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
+     */
+    hamletEdges: HamletEdge[];
+    /** The gates and halls of the hamlets' shrine groves (world/shrine.ts). */
+    shrines: ShrinePart[];
     /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
     tunnelHills: TunnelHill[];
     /**
@@ -415,6 +425,12 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
     strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
+    if (p.shrine) {
+      // A shrine grove: its swept path and forecourt, and the rough grass round them.
+      for (const box of p.shrine.swept) strip(p, box, 'yard');
+      for (const box of cutByLand(p.shrine.swept, p.x0, p.x1, p.lateral0, p.lateral1)) strip(p, box, p.kind);
+      continue;
+    }
     if (!p.lot) {
       strip(p, p, p.kind);
       continue;
@@ -529,6 +545,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
+      hamletEdges: generateHamletEdges(s, start, end),
+      shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),
       roads: land.roads,
       ditches: land.ditches,

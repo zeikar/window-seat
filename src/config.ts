@@ -1649,6 +1649,61 @@ export const HAMLET_GARDEN_MIN_M = 3.5;
 /** A garden's vegetable rows run along the line (as RICE_ROW_M's do), this far apart (m). */
 export const GARDEN_ROW_M = 1.1;
 
+// A hamlet's boundaries (world/hamletEdges.ts, render/hamletEdges.ts)
+
+/**
+ * A lot's block wall (m): the strip it takes inside its lot's edge (its gateposts' width, the
+ * body and coping narrower in the middle of it), the body's courses of blocks and a course's
+ * height, the coping's height over them, and how much higher than the coping a gatepost stands.
+ * About 1.2 m high, so it edges the lane without hiding the houses from the train.
+ */
+export const HAMLET_WALL = { stripM: 0.36, bodyM: 0.14, copingM: 0.24, courseM: 0.18, courses: [5, 6], copingHeightM: 0.1, postRiseM: 0.14 } as const;
+/** A lot's trimmed hedge (m): the strip it takes inside its lot's edge, and its height's range. */
+export const HAMLET_HEDGE = { stripM: 0.66, minHeightM: 1.05, maxHeightM: 1.35 } as const;
+/** The opening in a lot's front boundary before its entrance (m), and how far the boundary stands off a vending machine's sides. */
+export const HAMLET_OPENING_M = 3;
+export const HAMLET_EDGE_MACHINE_GAP_M = 0.25;
+/** A run of wall or hedge left shorter than this is not built (m). */
+export const HAMLET_EDGE_MIN_M = 0.8;
+/**
+ * Share of a road's lots with a block wall along it (the rest have a hedge): each road draws its
+ * own share in this range, so one lane is mostly walls and the next mostly hedges. A lot without
+ * a house, a garden, has a wall half as often.
+ */
+export const HAMLET_WALL_SHARE: readonly [number, number] = [0.25, 0.8];
+/** Share of the boundaries between lots left open, with neither wall nor hedge. */
+export const HAMLET_SIDE_OPEN_SHARE = 0.3;
+
+/**
+ * A hedge is drawn as clipped foliage in steps along it (render/hamletEdges.ts), as long as this
+ * share of its distance from the track and in this range (m): fine beside the lane the window
+ * looks onto, coarse far out, where a step is a few pixels. Past `plainFromM` from the track its
+ * section is plainer too.
+ */
+export const HAMLET_HEDGE_STEP = { perLateral: 1 / 16, minM: 1.4, maxM: 8, plainFromM: 42 } as const;
+
+// A hamlet's shrine grove (world/shrine.ts)
+
+/** The least lot a shrine grove takes, along its road and back from it (m). */
+export const SHRINE_LOT_MIN_M = 20;
+/**
+ * Share of hamlets whose shrine stands on the nearest row, by the window; the others' is further
+ * out, where its cedars rise over the roofs. And how likely a lot is taken there whose front does
+ * not face the line, against one whose gate and hall are turned to the window.
+ */
+export const SHRINE_NEAR_SHARE = 0.75;
+export const SHRINE_ASIDE_ODDS = 0.75;
+/** The hall (m): its body's width along its front, its depth, the eaves' reach past them, the ridge's height. */
+export const SHRINE_HALL = { width: 3.6, depth: 3, overhang: 0.75, height: 4.7 } as const;
+/** The gate (m): from pillar to pillar, its top beam's length, depth and height, and how far it stands back from the road. */
+export const SHRINE_GATE = { span: 2.7, width: 4.3, depth: 0.5, height: 3.5, setback: 1.2 } as const;
+/** The swept ground: the path from the gate, and the forecourt round the hall (m; its width, and how far it reaches before the hall). */
+export const SHRINE_PATH_M = 2.2;
+export const SHRINE_COURT = { width: 7, front: 3.2 } as const;
+/** The grove's trees: the cedars' heights, how far apart they stand and where they start, back from the road, leaving its front open; the broadleaf trees' heights at its front corners (m). */
+export const SHRINE_CEDAR = { minHeight: 13, maxHeight: 16.5, pitch: 4.6, start: 8 } as const;
+export const SHRINE_BROADLEAF = { minHeight: 6.5, maxHeight: 8 } as const;
+
 /** Share of empty village lots with garden trees, and the most trees in one lot. */
 export const GARDEN_TREE_SHARE = 0.6;
 export const GARDEN_TREES_MAX = 3;

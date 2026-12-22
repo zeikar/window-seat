@@ -70,6 +70,10 @@ const adjoin = (a: LandBox, b: LandBox): boolean => {
 /** An item moved along the line by `by` (m), its lot with it. */
 function moved<T extends LandItem>(item: T, by: number): T {
   const box = <B extends LandBox>(b: B): B => ({ ...b, x0: b.x0 + by, x1: b.x1 + by });
+  if ('shrine' in item && item.shrine) {
+    const { gate, hall, swept } = item.shrine;
+    return { ...box(item), shrine: { ...item.shrine, gate: { ...gate, x: gate.x + by }, hall: { ...hall, x: hall.x + by }, swept: swept.map(box) } };
+  }
   if (!('lot' in item) || !item.lot) return box(item);
   const { entrance, yard, garden } = item.lot;
   return { ...box(item), lot: { ...item.lot, entrance: { ...entrance, x: entrance.x + by }, yard: yard && box(yard), garden: box(garden) } };
