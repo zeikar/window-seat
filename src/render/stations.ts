@@ -253,7 +253,8 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   private readonly writer = new TrimWriter(MAX_STATION_QUADS);
   /** The trim's and the outline's: each pass draws its own first part of it. */
   private readonly geometry = new BufferGeometry();
-  private readonly trim: Mesh;
+  /** One instance, so it draws, and casts its shadow, with the houses' and the furniture's programs. */
+  private readonly trim: InstancedMesh;
   private readonly hull: Mesh;
   private parts: StationParts = { outlined: 0, casting: 0 };
   /** The board faces, one pool per pooled board texture (so no slot ever swaps a material). */
@@ -271,15 +272,14 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     geometry.setIndex(quadIndex(MAX_STATION_QUADS));
     geometry.setDrawRange(0, 0);
     geometry.boundingSphere = new Sphere();
-    const mesh = (name: string, material: ShaderMaterial): Mesh => {
-      const m = new Mesh(geometry, material);
+    const add = <M extends Mesh>(name: string, m: M): M => {
       m.name = name;
       m.visible = false;
       this.object.add(m);
       return m;
     };
-    this.trim = mesh('station-trim', kit.trim);
-    this.hull = mesh('', kit.outline);
+    this.trim = add('station-trim', new InstancedMesh(geometry, kit.trim, 1));
+    this.hull = add('', new Mesh(geometry, kit.outline));
     // Drawn once wherever the first station stands, in view or not, as the board faces are, so the
     // atlas is uploaded with it, never later; from then on culled.
     this.trim.frustumCulled = false;
@@ -320,6 +320,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     this.hull.visible = this.parts.outlined > 0;
     if (count > 0) {
       this.bound(count);
+      this.trim.computeBoundingSphere();
       for (const name of ['position', 'normal', 'uv']) (this.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
     }
 
@@ -358,6 +359,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   dispose(): void {
     // Materials and the board textures belong to the kind; the geometry and the instances are the slot's.
     this.geometry.dispose();
+    this.trim.dispose();
     for (const faces of this.faces) faces.dispose();
   }
 }
