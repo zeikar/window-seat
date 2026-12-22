@@ -76,7 +76,7 @@ describe('the colour grade', () => {
   it('is the shader’s formula, term for term', () => {
     const glsl = GRADE_GLSL.replace(/\s+/g, ' ');
     expect(glsl).toContain('color = (uGradeCurve.z * color + uGradeCurve.y) * color + uGradeCurve.x;');
-    expect(glsl).toContain('luma + (color - luma) * uGradeCurve.w + uGradeShadow * (dark * dark) + uGradeHighlight * (luma * luma)');
+    expect(glsl).toContain('color * uGradeCurve.w + ((uGradeTone2 * luma + uGradeTone1) * luma + uGradeTone0)');
   });
 
   it('is written in place on a palette change', () => {
@@ -148,7 +148,7 @@ describe('the direct path’s grade (Low)', () => {
     installDirectGrade();
     expect(ShaderChunk.tonemapping_pars_fragment.split('vec3 gradeOutput').length).toBe(2);
     expect(ShaderChunk.colorspace_fragment.split('gradeOutput').length).toBe(2);
-    expect(ShaderChunk.colorspace_fragment.replace(/\s+/g, ' ')).toContain('#ifdef TONE_MAPPING gl_FragColor.rgb = gradeOutput(gl_FragColor.rgb); #endif');
+    expect(ShaderChunk.colorspace_fragment.replace(/\s+/g, ' ')).toContain('#ifdef TONE_MAPPING gl_FragColor.rgb = gradeOutput(max(1.055 * pow(gl_FragColor.rgb, vec3(0.41666)) - 0.055, 0.0));');
   });
 
   it('shares one set of uniforms with every tone-mapped material, and leaves the rest alone', () => {
@@ -159,8 +159,9 @@ describe('the direct path’s grade (Low)', () => {
     root.add(new Mesh(new BufferGeometry(), graded), new Mesh(new BufferGeometry(), [added, graded]));
     shareGradeUniforms(root, uniforms);
     expect(graded.uniforms.uGradeCurve).toBe(uniforms.uGradeCurve);
-    expect(graded.uniforms.uGradeShadow).toBe(uniforms.uGradeShadow);
-    expect(graded.uniforms.uGradeHighlight).toBe(uniforms.uGradeHighlight);
+    expect(graded.uniforms.uGradeTone0).toBe(uniforms.uGradeTone0);
+    expect(graded.uniforms.uGradeTone1).toBe(uniforms.uGradeTone1);
+    expect(graded.uniforms.uGradeTone2).toBe(uniforms.uGradeTone2);
     expect(added.uniforms.uGradeCurve).toBeUndefined();
   });
 });

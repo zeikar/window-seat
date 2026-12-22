@@ -171,7 +171,7 @@ export interface Palette {
 }
 
 /** Golden hour's shadow tint, which its AO tint shares. */
-const GOLDEN_HOUR_SHADOW_TINT = 0x9a8cbe;
+const GOLDEN_HOUR_SHADOW_TINT = 0x9a8ccc;
 
 export const GOLDEN_HOUR: Palette = {
   horizon: 0xffc98a,
@@ -183,7 +183,7 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffc488,
+  sun: 0xffcc90,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
@@ -192,7 +192,7 @@ export const GOLDEN_HOUR: Palette = {
   skyLightChroma: 0.35,
   ramp: [
     { from: 0, level: 0 },
-    { from: 0.15, level: 0.8 },
+    { from: 0.15, level: 0.75 },
     { from: 0.5, level: 1 },
   ],
   rimIntensity: 0.5,

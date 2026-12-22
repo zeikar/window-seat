@@ -52,16 +52,21 @@ export interface GradeUniforms {
   [name: string]: IUniform;
   /** The tone curve's constant, linear and square terms, and the saturation. */
   readonly uGradeCurve: IUniform<Vector4>;
-  /** The split tones' offsets: added in full at black, and in full at white. No luma of their own. */
-  readonly uGradeShadow: IUniform<Vector3>;
-  readonly uGradeHighlight: IUniform<Vector3>;
+  /**
+   * What is added by the luma: the split tones, and the luma that the saturation leaves out, as
+   * one curve's constant, linear and square terms, to cost each fragment on Low as little as can be.
+   */
+  readonly uGradeTone0: IUniform<Vector3>;
+  readonly uGradeTone1: IUniform<Vector3>;
+  readonly uGradeTone2: IUniform<Vector3>;
 }
 
 export function createGradeUniforms(grade: GradeParams = IDENTITY_GRADE): GradeUniforms {
   const uniforms: GradeUniforms = {
     uGradeCurve: { value: new Vector4() },
-    uGradeShadow: { value: new Vector3() },
-    uGradeHighlight: { value: new Vector3() },
+    uGradeTone0: { value: new Vector3() },
+    uGradeTone1: { value: new Vector3() },
+    uGradeTone2: { value: new Vector3() },
   };
   writeGrade(uniforms, grade);
   return uniforms;
@@ -83,24 +88,29 @@ export function writeGrade(uniforms: GradeUniforms, grade: GradeParams): void {
   const { gradeLift: lift, gradeGamma: gamma, gradeGain: gain } = grade;
   // lift + (gain − lift) x + gamma x (1 − x), by powers of x.
   uniforms.uGradeCurve.value.set(lift, gain - lift + gamma, -gamma, grade.gradeSaturation);
-  writeTone(uniforms.uGradeShadow.value, grade.gradeShadow, grade.gradeShadowStrength);
-  writeTone(uniforms.uGradeHighlight.value, grade.gradeHighlight, grade.gradeHighlightStrength);
+  // shadow (1 − l)² + highlight l² + (1 − saturation) l, by powers of the luma l: the shadows' tone
+  // is added in full at black, the highlights' in full at white.
+  const shadow = uniforms.uGradeTone0.value;
+  writeTone(shadow, grade.gradeShadow, grade.gradeShadowStrength);
+  const square = uniforms.uGradeTone2.value;
+  writeTone(square, grade.gradeHighlight, grade.gradeHighlightStrength);
+  square.add(shadow);
+  uniforms.uGradeTone1.value.copy(shadow).multiplyScalar(-2).addScalar(1 - grade.gradeSaturation);
 }
 
 /** Grade an sRGB-encoded colour (0–1), clamped to 0–1: the CPU's copy of {@link GRADE_GLSL}. Writes into and returns `out`. */
 export function gradeColor(uniforms: GradeUniforms, color: Readonly<Rgb>, out: Rgb): Rgb {
   const curve = uniforms.uGradeCurve.value;
-  const shadow = uniforms.uGradeShadow.value;
-  const highlight = uniforms.uGradeHighlight.value;
+  const tone0 = uniforms.uGradeTone0.value;
+  const tone1 = uniforms.uGradeTone1.value;
+  const tone2 = uniforms.uGradeTone2.value;
   const r = (curve.z * color.r + curve.y) * color.r + curve.x;
   const g = (curve.z * color.g + curve.y) * color.g + curve.x;
   const b = (curve.z * color.b + curve.y) * color.b + curve.x;
   const luma = r * LUMA[0] + g * LUMA[1] + b * LUMA[2];
-  const dark = (1 - luma) * (1 - luma);
-  const light = luma * luma;
-  out.r = clamp01(luma + (r - luma) * curve.w + shadow.x * dark + highlight.x * light);
-  out.g = clamp01(luma + (g - luma) * curve.w + shadow.y * dark + highlight.y * light);
-  out.b = clamp01(luma + (b - luma) * curve.w + shadow.z * dark + highlight.z * light);
+  out.r = clamp01(r * curve.w + (tone2.x * luma + tone1.x) * luma + tone0.x);
+  out.g = clamp01(g * curve.w + (tone2.y * luma + tone1.y) * luma + tone0.y);
+  out.b = clamp01(b * curve.w + (tone2.z * luma + tone1.z) * luma + tone0.z);
   return out;
 }
 
@@ -112,15 +122,15 @@ const clamp01 = (x: number): number => Math.min(Math.max(x, 0), 1);
  */
 export const GRADE_GLSL = /* glsl */ `
 uniform vec4 uGradeCurve;
-uniform vec3 uGradeShadow;
-uniform vec3 uGradeHighlight;
+uniform vec3 uGradeTone0;
+uniform vec3 uGradeTone1;
+uniform vec3 uGradeTone2;
 vec3 gradeOutput(vec3 color) {
   // Lift, gamma and gain; then the saturation about the luma, and the split tones, which weigh
   // most at black and at white.
   color = (uGradeCurve.z * color + uGradeCurve.y) * color + uGradeCurve.x;
   float luma = dot(color, vec3(${LUMA.join(', ')})); // palette-guard: not a colour
-  float dark = 1.0 - luma;
-  return luma + (color - luma) * uGradeCurve.w + uGradeShadow * (dark * dark) + uGradeHighlight * (luma * luma);
+  return color * uGradeCurve.w + ((uGradeTone2 * luma + uGradeTone1) * luma + uGradeTone0);
 }
 `;
 
@@ -136,7 +146,14 @@ export function installDirectGrade(): void {
   if (installed) return;
   installed = true;
   ShaderChunk.tonemapping_pars_fragment += `\n#ifdef TONE_MAPPING\n${GRADE_GLSL}\n#endif\n`;
-  ShaderChunk.colorspace_fragment += '\n#ifdef TONE_MAPPING\n  gl_FragColor.rgb = gradeOutput(gl_FragColor.rgb);\n#endif\n';
+  // The canvas is sRGB. Its curve without the straight toe below 0.0031: within 3/255 of it, in
+  // near-black alone, and it saves every fragment a comparison and a mix.
+  ShaderChunk.colorspace_fragment = `#ifdef TONE_MAPPING
+  gl_FragColor.rgb = gradeOutput(max(1.055 * pow(gl_FragColor.rgb, vec3(0.41666)) - 0.055, 0.0)); // palette-guard: not a colour
+#else
+${ShaderChunk.colorspace_fragment}
+#endif
+`;
 }
 
 /**
