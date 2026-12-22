@@ -134,7 +134,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
   name: 'forests',
   setup({ look, textures }) {
     const geometries = TREE_KINDS.map(treeGeometry);
-    const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara });
+    const material = createSurfaceMaterial(look, 'foliage', { map: textures.kawara, ink: 'foliage' });
     const floorMaterial = createSurfaceMaterial(look, 'grass', { color: FOREST.floor, map: textures.grass });
     return {
       create(): FeatureLayer<ChunkDescription> {

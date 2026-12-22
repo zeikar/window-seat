@@ -109,9 +109,9 @@ export const bridgeLayer: LayerKind<ChunkDescription> = {
   setup({ look }): LayerFactory<ChunkDescription> {
     const box = new BoxGeometry(1, 1, 1);
     box.translate(0.5, 0.5, 0.5);
-    const girder = createSurfaceMaterial(look, 'paintedMetal', { color: WATERSIDE.girder });
-    const railing = createSurfaceMaterial(look, 'paintedMetal', { color: WATERSIDE.railing });
-    const concrete = createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[1] });
+    const girder = createSurfaceMaterial(look, 'paintedMetal', { color: WATERSIDE.girder, ink: 'solid' });
+    const railing = createSurfaceMaterial(look, 'paintedMetal', { color: WATERSIDE.railing, ink: 'solid' });
+    const concrete = createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[1], ink: 'solid' });
     return {
       create: () => new BridgeLayer(box, girder, railing, concrete),
       dispose() {

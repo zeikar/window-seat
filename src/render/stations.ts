@@ -45,7 +45,7 @@ import {
   VENDING_HEIGHT_M,
   VENDING_WIDTH_M,
 } from '../config';
-import { canvasColor, NEUTRAL_ALBEDO, STATION, STATION_BOARD, VENDING } from '../palette';
+import { ALBEDO, canvasColor, NEUTRAL_ALBEDO, STATION, STATION_BOARD, VENDING } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import type { StationName } from '../world/stationNames';
 import { ownsPoint } from '../world/line';
@@ -316,28 +316,28 @@ function openBox(): BufferGeometry {
 /** How thick the closed cap on a cut piece's real end is (m). */
 export const END_CAP_M = 0.01;
 
-function createKit({ look, kit }: LayerContext): StationKit {
+function createKit({ look, textures }: LayerContext): StationKit {
   return {
     box: readingBox(),
     openBox: openBox(),
-    platform: createSurfaceMaterial(look, 'concrete', { color: STATION.platform }),
-    platformOutline: createOutlineMaterial(look, STATION.platform),
-    roof: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.roof }),
-    roofOutline: createOutlineMaterial(look, STATION.roof),
-    rafter: createSurfaceMaterial(look, 'paintedWood', { color: STATION.rafter }),
-    rafterOutline: createOutlineMaterial(look, STATION.rafter),
-    pillar: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.pillar }),
-    pillarOutline: createOutlineMaterial(look, STATION.pillar),
-    frame: createSurfaceMaterial(look, 'paintedMetal', { color: STATION_BOARD.frame }),
-    frameOutline: createOutlineMaterial(look, STATION_BOARD.frame),
-    railing: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.railing }),
-    railingOutline: createOutlineMaterial(look, STATION.railing),
-    vending: createSurfaceMaterial(look, 'paintedMetal', { color: VENDING.cabinet }),
-    vendingOutline: createOutlineMaterial(look, VENDING.band),
-    vendingFront: createSurfaceMaterial(look, 'plastic', { color: NEUTRAL_ALBEDO, map: getStationTextures().vendingFront }),
-    // The bench is wood, like the fence: the band's own wood material, shared.
-    wood: kit.woodMaterial,
-    woodOutline: kit.woodOutlineMaterial,
+    platform: createSurfaceMaterial(look, 'concrete', { color: STATION.platform, ink: 'solid' }),
+    platformOutline: createOutlineMaterial(look, STATION.platform, { large: true }),
+    roof: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.roof, ink: 'solid' }),
+    roofOutline: createOutlineMaterial(look, STATION.roof, { large: true }),
+    rafter: createSurfaceMaterial(look, 'paintedWood', { color: STATION.rafter, ink: 'solid' }),
+    rafterOutline: createOutlineMaterial(look, STATION.rafter, { large: true }),
+    pillar: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.pillar, ink: 'solid' }),
+    pillarOutline: createOutlineMaterial(look, STATION.pillar, { large: true }),
+    frame: createSurfaceMaterial(look, 'paintedMetal', { color: STATION_BOARD.frame, ink: 'solid' }),
+    frameOutline: createOutlineMaterial(look, STATION_BOARD.frame, { large: true }),
+    railing: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.railing, ink: 'solid' }),
+    railingOutline: createOutlineMaterial(look, STATION.railing, { large: true }),
+    vending: createSurfaceMaterial(look, 'paintedMetal', { color: VENDING.cabinet, ink: 'solid' }),
+    vendingOutline: createOutlineMaterial(look, VENDING.band, { large: true }),
+    vendingFront: createSurfaceMaterial(look, 'plastic', { color: NEUTRAL_ALBEDO, map: getStationTextures().vendingFront, ink: 'solid' }),
+    // The bench is the fence's wood, but inked by the depth edges, as the station's other pieces.
+    wood: createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain, ink: 'solid' }),
+    woodOutline: createOutlineMaterial(look, ALBEDO.woodGrain[0], { large: true }),
   };
 }
 
@@ -646,7 +646,7 @@ export class BoardTextures {
       const texture = new Texture(canvas?.image as never);
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = 4;
-      const material = createSurfaceMaterial(look, 'paper', { color: NEUTRAL_ALBEDO, map: texture });
+      const material = createSurfaceMaterial(look, 'paper', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid' });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });
   }
@@ -734,6 +734,8 @@ export function createStationLayerKind(options: StationLayerOptions = {}): Layer
             kit.vending,
             kit.vendingOutline,
             kit.vendingFront,
+            kit.wood,
+            kit.woodOutline,
           ]) {
             m.dispose();
           }

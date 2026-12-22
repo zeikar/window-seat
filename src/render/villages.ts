@@ -11,7 +11,6 @@ import {
 } from 'three';
 import {
   FIELD_TILE_M,
-  HOUSE_OUTLINE_WIDTH_M,
   HOUSE_SHAPES,
   TRAVEL_SCREEN_X,
   VILLAGE_VENDING_DEPTH_M,
@@ -507,8 +506,8 @@ export const villageLayer: LayerKind<ChunkDescription> = {
   setup({ look, textures }) {
     const houseGeometries = HOUSE_TYPES.map(houseGeometry);
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
-    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
-    const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { width: HOUSE_OUTLINE_WIDTH_M });
+    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid' });
+    const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { large: true });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();

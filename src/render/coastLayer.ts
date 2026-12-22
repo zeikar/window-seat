@@ -287,8 +287,8 @@ export const coastLayer: LayerKind<ChunkDescription> = {
   name: 'coast',
   setup(context): LayerFactory<ChunkDescription> {
     const water = seaMaterial(context);
-    const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2] });
-    const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2]);
+    const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2], ink: 'solid' });
+    const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2], { large: true });
     return {
       create: () => new CoastMiddleLayer(water, concrete, outline),
       update(frame) {
