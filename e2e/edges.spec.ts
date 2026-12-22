@@ -80,8 +80,8 @@ test('at Medium, the coast’s only lines are on its sea wall, and none lightens
   expect(ink.filter((v) => v < 0)).toEqual([]);
 });
 
-/** A frozen view of seed 7's first hamlet down its lanes: ridges stand clear from 32 m to 132 m out. */
-const HAMLET_VIEW = 2740;
+/** A frozen view of a hamlet of seed 7, where a house's ridge 32 m out and two about 130 m out stand clear of what is before them. */
+const HAMLET_VIEW = 56_832;
 
 /**
  * The houses' roof ridges in the open window that no nearer house or tree covers, as where the

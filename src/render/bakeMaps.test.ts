@@ -42,8 +42,8 @@ import { LEAF_LAYERS } from './vegetation/leafBake';
 const images = paintImages(BAKE_SEED);
 const maps = bakeMaps(images, BAKE_SEED);
 
-/** Map rows per painted atlas row. */
-const ATLAS_UPSCALE = 2;
+/** Map rows per painted atlas row: the kawara atlas is painted at its maps' size. */
+const ATLAS_UPSCALE = 1;
 
 /** Every tile's maps by name: the array's square layers and the kawara atlas. */
 const ALL: readonly (readonly [string, TileMaps])[] = [...MAP_LAYERS.map((tile) => [tile, maps.layers[tile]] as const), ['kawara', maps.kawara]];
@@ -88,7 +88,7 @@ function lineDifference(r: Raster, a: number, b: number, rows = false, height = 
 }
 
 describe('baked maps', () => {
-  it('bake every tile of the table, at twice the painted resolution', () => {
+  it('bake every tile of the table, at twice the painted resolution, and the kawara atlas at its own', () => {
     expect([...MAP_LAYERS, 'kawara'].sort()).toEqual([...MAP_TILES].sort());
     for (const tile of MAP_LAYERS) {
       for (const r of [maps.layers[tile].normal, maps.layers[tile].orm]) {
@@ -203,9 +203,11 @@ describe('baked maps', () => {
       return sum / ((y1 - y0) * ATLAS_UPSCALE * width * 255);
     };
     expect(kawaraRowSurface(0)).toBe('kawara');
-    expect(kawaraRowSurface(200)).toBe('plaster');
-    expect(mean(0, 128)).toBeCloseTo(SURFACES.kawara.roughness, 1);
-    expect(mean(160, 224)).toBeCloseTo(SURFACES.plaster.roughness, 1);
+    expect(kawaraRowSurface(440)).toBe('plaster');
+    expect(mean(...KAWARA_BANDS.roof)).toBeCloseTo(SURFACES.kawara.roughness, 1);
+    expect(mean(...KAWARA_BANDS.wallPlaster)).toBeCloseTo(SURFACES.plaster.roughness, 1);
+    // And the windows' panes the least rough of all.
+    expect(mean(...KAWARA_BANDS.glazing)).toBeCloseTo(SURFACES.windowPane.roughness, 1);
   });
 });
 
