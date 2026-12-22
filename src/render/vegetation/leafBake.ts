@@ -36,6 +36,56 @@ interface Leaf {
   light: number;
 }
 
+/** What a row of a leaf needs of it: its middle, its axis, its halves, and the bytes of the half above its midrib and the one below. */
+interface LeafPaint {
+  readonly cx: number;
+  readonly cos: number;
+  readonly sin: number;
+  readonly long: number;
+  readonly wide: number;
+  readonly nxUp: number;
+  readonly nyUp: number;
+  readonly litUp: number;
+  readonly nxDown: number;
+  readonly nyDown: number;
+  readonly litDown: number;
+}
+
+/** Paint the columns `from` to `to` of a row of a leaf, `py` above its middle; `o` is the row's first texel. */
+function leafRow(d: Uint8Array, o: number, from: number, to: number, py: number, leaf: LeafPaint): void {
+  const { cx, cos, sin, long, wide, nxUp, nyUp, litUp, nxDown, nyDown, litDown } = leaf;
+  const along = py * cos;
+  const across = py * sin;
+  for (let x = from; x <= to; x++) {
+    const px = x + 0.5 - cx;
+    const u = (px * cos + across) / long;
+    if (u <= -1 || u >= 1) continue;
+    const v = (along - px * sin) / wide;
+    const cover = Math.min((1 - u * u - Math.abs(v)) * wide + 0.4, 1);
+    if (cover <= 0) continue;
+    const i = (o + x) * 4;
+    const nx = v > 0 ? nxUp : nxDown;
+    const ny = v > 0 ? nyUp : nyDown;
+    const lit = v > 0 ? litUp : litDown;
+    if (cover === 1) {
+      // Most of a leaf: what was under it is gone.
+      d[i] = nx + 0.5;
+      d[i + 1] = ny + 0.5;
+      d[i + 2] = lit + 0.5;
+      d[i + 3] = 255;
+      continue;
+    }
+    d[i] = mix(d[i]!, nx, cover) + 0.5;
+    d[i + 1] = mix(d[i + 1]!, ny, cover) + 0.5;
+    d[i + 2] = mix(d[i + 2]!, lit, cover) + 0.5;
+    d[i + 3] = Math.max(d[i + 3]!, cover * 255);
+  }
+}
+
+/** A −1…1 normal's byte, before rounding, and a 0–1 light's. */
+const normalByte = (n: number): number => (Math.min(Math.max(n, -1), 1) * 0.5 + 0.5) * 255;
+const lightByte = (light: number): number => Math.min(Math.max(light, 0), 1) * 255;
+
 /** Paint a leaf over what is there; `x`, `y` from the tile's middle (y up). */
 function paintLeaf(r: Raster, ox: number, oy: number, size: number, leaf: Leaf): void {
   const { long, wide } = leaf;
@@ -51,49 +101,33 @@ function paintLeaf(r: Raster, ox: number, oy: number, size: number, leaf: Leaf):
   const x1 = Math.min(ox + size - 1, Math.ceil(cx + reachX));
   const y0 = Math.max(oy, Math.floor(cy - reachY));
   const y1 = Math.min(oy + size - 1, Math.ceil(cy + reachY));
-  // Folded along its midrib, so its two halves take the light apart: each half's bytes.
-  const nx = (fold: number): number => (Math.min(Math.max(leaf.nx - sin * fold, -1), 1) * 0.5 + 0.5) * 255;
-  const ny = (fold: number): number => (Math.min(Math.max(leaf.ny + cos * fold, -1), 1) * 0.5 + 0.5) * 255;
-  const lit = (by: number): number => Math.min(Math.max(leaf.light + by, 0), 1) * 255;
-  const [nxUp, nyUp, litUp] = [nx(0.16), ny(0.16), lit(0.05)];
-  const [nxDown, nyDown, litDown] = [nx(-0.16), ny(-0.16), lit(-0.05)];
+  const paint: LeafPaint = {
+    cx,
+    cos,
+    sin,
+    long,
+    wide,
+    // Folded along its midrib, so its two halves take the light apart.
+    nxUp: normalByte(leaf.nx - sin * 0.16),
+    nyUp: normalByte(leaf.ny + cos * 0.16),
+    litUp: lightByte(leaf.light + 0.05),
+    nxDown: normalByte(leaf.nx - sin * -0.16),
+    nyDown: normalByte(leaf.ny + cos * -0.16),
+    litDown: lightByte(leaf.light - 0.05),
+  };
   // The columns where a row crosses the leaf, a thin slanting strip of its box.
   const slant = Math.abs(sin) > 0.05 ? 1 / sin : 0;
   const half = Math.abs(broad * slant) + 1;
   const lean = Math.abs(cos) > 0.05 ? 1 / cos : 0;
   const reach = Math.abs(long * lean) + 1;
-  const d = r.data;
   for (let y = y0; y <= y1; y++) {
     const py = cy - (y + 0.5);
-    const along = py * cos;
-    const across = py * sin;
     // Within its breadth of the midrib, and within its length along it.
-    const middle = cx + along * slant - 0.5;
-    const centre = cx - across * lean - 0.5;
+    const middle = cx + py * cos * slant - 0.5;
+    const centre = cx - py * sin * lean - 0.5;
     const from = Math.max(x0, slant === 0 ? x0 : Math.floor(middle - half), lean === 0 ? x0 : Math.floor(centre - reach));
     const to = Math.min(x1, slant === 0 ? x1 : Math.ceil(middle + half), lean === 0 ? x1 : Math.ceil(centre + reach));
-    for (let x = from; x <= to; x++) {
-      const px = x + 0.5 - cx;
-      const u = (px * cos + across) / long;
-      if (u <= -1 || u >= 1) continue;
-      const v = (along - px * sin) / wide;
-      const cover = Math.min((1 - u * u - Math.abs(v)) * wide + 0.4, 1);
-      if (cover <= 0) continue;
-      const i = (y * r.width + x) * 4;
-      const up = v > 0;
-      if (cover === 1) {
-        // Most of a leaf: what was under it is gone.
-        d[i] = (up ? nxUp : nxDown) + 0.5;
-        d[i + 1] = (up ? nyUp : nyDown) + 0.5;
-        d[i + 2] = (up ? litUp : litDown) + 0.5;
-        d[i + 3] = 255;
-        continue;
-      }
-      d[i] = mix(d[i]!, up ? nxUp : nxDown, cover) + 0.5;
-      d[i + 1] = mix(d[i + 1]!, up ? nyUp : nyDown, cover) + 0.5;
-      d[i + 2] = mix(d[i + 2]!, up ? litUp : litDown, cover) + 0.5;
-      d[i + 3] = Math.max(d[i + 3]!, cover * 255);
-    }
+    leafRow(r.data, y * r.width, from, to, py, paint);
   }
 }
 
