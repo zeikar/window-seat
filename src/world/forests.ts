@@ -92,8 +92,8 @@ export const TREE_MARGIN_M = 0.5;
 /**
  * Pool size: the most trees of one kind a slot draws per chunk. The hard bound (every cell of
  * every parcel a tree and a bush, plus every lot's garden trees: over 1 500 of a kind) is well
- * above what the shares produce (at most 802 of a kind, the bush, an orchard's fruit trees, over
- * 300 seeds × 300 chunks; cedar 394, broadleaf 438, bamboo 475), so the pool is sized from that
+ * above what the shares produce (at most 828 of a kind, the bush, an orchard's fruit trees, over
+ * 300 seeds × 300 chunks; cedar 379, broadleaf 426, bamboo 568), so the pool is sized from that
  * with headroom; world/villages.test.ts checks a sample of chunks stays within 80% of it. A
  * chunk beyond it would drop its extra trees, not fail.
  */

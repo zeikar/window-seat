@@ -492,6 +492,12 @@ export const LAND = {
   ditch: [0x6f6d68, 0x98938a],
   /** The ditch's water under the sky it mirrors: a shallow green-grey. */
   ditchWater: 0x6f8f84,
+  /** A house's yard: bare, swept earth, sandier and paler than a farm track, from lot to lot. */
+  yard: [0xb7a07a, 0xc9b48c],
+  /** A garden's dug soil. */
+  gardenSoil: 0x6a5138,
+  /** Its rows of vegetables, from lot to lot. */
+  gardenRow: [0x47702f, 0x86a544],
 } as const;
 
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
@@ -512,10 +518,6 @@ export const VILLAGE = {
   windowFrame: 0xd6d0c2,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
-  /** The gardens of a village field, over the grass texture. */
-  yard: 0xd9d2a6,
-  /** The gravel yard round each house. */
-  gravel: [0x9c9384, 0xc2b8a3, 0xdcd4c2],
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */
   vendingBody: [0x24428c, 0xf3f1ea],
   vendingTrim: [0x2f9a6e, 0xe0483c],

@@ -1,18 +1,20 @@
 import {
   GARDEN_TREE_SHARE,
   GARDEN_TREES_MAX,
-  HOUSE_LOT_M,
   HOUSE_ROTATION_JITTER_DEG,
   HOUSE_SCALE_MAX,
   HOUSE_SCALE_MIN,
   HOUSE_SHAPES,
-  HOUSE_SHARE_BY_ROW,
+  HOUSE_SETBACK_MAX_M,
+  HOUSE_SETBACK_MIN_M,
   HOUSE_TYPE_ODDS,
   LOT_MARGIN_M,
   NEAR_GROUND_OUTER,
   TREE_SHAPES,
   VILLAGE_VENDING_AT_CROSSING_MAX,
   VILLAGE_VENDING_DEPTH_M,
+  VILLAGE_VENDING_EDGE_M,
+  VILLAGE_VENDING_ENTRANCE_M,
   VILLAGE_VENDING_FRONT_M,
   VILLAGE_VENDING_GROUP_MAX,
   VILLAGE_VENDING_HEIGHT_M,
@@ -27,34 +29,34 @@ import { biomeWeights, emptyWeights, type Biome } from './biomes';
 import { landReachOver } from './coast';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
-import { landUseIn, overlapsAny, parcelRow, type LandBox, type LandParcel } from './landuse';
+import { FRONT_ROTATION, lotPoint, lotSize, type HamletLot } from './hamlets';
+import { landUseIn, overlapsAny, type LandParcel, type LandUse } from './landuse';
 import { featuresIn, type LineFeature } from './line';
 import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
 
 /*
- * Villages: houses, vending machines and garden trees on the land use's hamlet parcels
- * (world/landuse.ts). Pure functions of (seed, world position), no Three.js, so a chunk holds
- * exactly what lies in it whatever else was generated, and neighbouring chunks agree at their
- * edge.
+ * Villages: houses, vending machines and garden trees on the lots of the land use's hamlets
+ * (world/hamlets.ts, world/landuse.ts). Pure functions of (seed, world position), no Three.js, so
+ * a chunk holds exactly what lies in it whatever else was generated, and neighbouring chunks
+ * agree at their edge.
  *
- * Every hamlet parcel is cut into lots of at least HOUSE_LOT_M a side, LOT_MARGIN_M in from the
- * parcel's edges (until the hamlet gets lanes and lots of its own). A lot holds one house
- * (HOUSE_SHARE_BY_ROW, by the parcel's row), sometimes with a few vending machines in front of it
- * facing the line, or else maybe a few garden trees. Each house's type, size, quarter-turn
- * orientation (jittered) and place in its lot come from hash(seed, parcel, lot). No lot reaches
- * past the coast's sea wall (world/coast.ts, landReach). Everything stays inside its own lot, so
- * nothing overlaps, and a lot within VILLAGE_FEATURE_CLEARANCE_M of a line feature's extent is
- * left empty: of a crossing's road and aprons, a tunnel or a bridge at any lateral distance, of a
- * station's platform out to STATION_YARD_LATERAL_M (its building and forecourt), beyond which the
- * village goes on behind the station. The parcels lie between the land use's roads, farm tracks
- * and ditches, so no lot reaches over one. Beside each crossing whose corner is on a hamlet
- * parcel, a few vending machines stand by the road, facing the line, where no farm track or
- * ditch runs.
+ * Every lot has one side on a lane or a farm track. On a lot with a house (`built`), the house
+ * stands in the lot's yard with its front, a long wall, towards that road: HOUSE_SETBACK_MIN_M to
+ * HOUSE_SETBACK_MAX_M back from the lot's edge, so the houses along a lane line up, turned off it
+ * by a jitter of a few degrees. Now and then a few vending machines stand at the lot's edge in
+ * front of the house, beside its entrance, facing the same road squarely. A lot without a house
+ * may hold a few garden trees. Each house's type, size, turn and place in its yard come from
+ * hash(seed, lot). Everything stays inside its own lot, and the lots lie between the roads, farm
+ * tracks and ditches and clear of the exclusions (world/landuse.ts), so nothing overlaps or
+ * reaches over one.
  *
- * A hamlet parcel's kind is drawn from the biome weights at its block (world/landuse.ts), so the
+ * Beside each crossing whose corner is on a lot, a few vending machines stand by the road, facing
+ * the line, where no road or ditch runs; a lot's own house stands further in.
+ *
+ * A hamlet's land is drawn from the biome weights at its block (world/landuse.ts), so the
  * village content follows them block row by block row: none where the village weight is 0 (a
- * parcel reaching past the weight's end leaves its lots there empty), as dense as the lots allow
- * in a village's core, and mixed with paddies and other covers through a transition.
+ * block reaching past the weight's end has no lots there), as dense as the lots allow in a
+ * village's core, and mixed with paddies and other covers through a transition.
  *
  * Each object belongs to the chunk holding its centre (`x` in [0, length)).
  */
@@ -73,12 +75,12 @@ export interface House {
   lateral: number;
   /**
    * Turn about the vertical (rad), as a builder's `rotation.y` (x along the line, z = −lateral):
-   * at 0 the house's front, a long wall (its own +z), faces the line.
+   * at 0 the house's front, a long wall (its own +z), faces the line, at π/2 towards +x.
    */
   rotation: number;
   /** Size relative to HOUSE_SHAPES[type]. */
   scale: number;
-  /** Half the extent of the box round it, eaves and yard included, along the line and across it (m). */
+  /** Half the extent of the box round it, eaves included, along the line and across it (m). */
   halfX: number;
   halfLateral: number;
   /** Height of its ridge above the ground (m). */
@@ -89,7 +91,7 @@ export interface VendingMachine {
   kind: VendingKind;
   x: number;
   lateral: number;
-  /** As House.rotation: at 0 its front faces the line. */
+  /** As House.rotation: at 0 its front faces the line. A quarter turn, with no jitter. */
   rotation: number;
 }
 
@@ -100,42 +102,31 @@ export interface VillageContent {
   trees: Tree[];
 }
 
-// Hash streams, each with room for a parcel's lots below it.
-const SALT_LOT = 0x9a01;
-const SALT_TYPE = 0x9b01;
-const SALT_TURN = 0x9c01;
+// Hash streams, keyed by a lot's parcel id (a crossing's feature id for its machines).
+const SALT_TYPE = 0x9b31;
 const SALT_JITTER = 0x9d01;
 const SALT_SCALE = 0x9e01;
-const SALT_AT_X = 0x9f01;
-const SALT_AT_LATERAL = 0xa001;
+const SALT_ALONG = 0x9f01;
+const SALT_SETBACK = 0xa001;
 const SALT_VENDING = 0xa101;
 const SALT_VENDING_COUNT = 0xa201;
 const SALT_VENDING_KIND = 0xa301;
 const SALT_GARDEN = 0xa401;
+const SALT_GARDEN_COUNT = 0xa441;
 const SALT_CROSSING_VENDING = 0xa501;
 /** Garden trees: four values per tree, GARDEN_TREES_MAX trees per lot. */
 const SALT_GARDEN_TREE = 0xc001;
 
 /**
- * Lot ids within a parcel: `along · LOT_STRIDE + across`. A hamlet parcel is a block's row, at
- * most 60 m deep (3 lots) and about 210 m long (13 lots), so its ids stay below 0x40, within
- * each stream's room (SALT_GARDEN's second stream starts 0x40 above it); a longer one's lots
- * past that are left empty.
- */
-const LOT_STRIDE = 4;
-const MAX_LOTS_ALONG = 0x40 / LOT_STRIDE;
-
-/**
  * Pool sizes: the most houses of one type, and vending machines of one scheme, a slot draws per
- * chunk. The hard bounds (every lot of every hamlet parcel a house of one type: about 75; three
- * machines in front of each) are far above what the shares and odds produce (at most 29 houses
- * of a type, gabled, and 21 machines of a scheme over 300 seeds × 300 chunks), so the pools are
- * sized from those with headroom;
- * world/villages.test.ts checks a sample of chunks stays within 80% of them. A chunk beyond a
+ * chunk. The hard bounds (a house of one type on every lot a chunk holds, about 75; three
+ * machines before each) are far above what the shares and odds produce (at most 35 houses
+ * of a type, gabled, and 26 machines of a scheme over 300 seeds × 300 chunks), so the pools are
+ * sized from those with headroom; world/villages.test.ts checks a sample of chunks stays within 80% of them. A chunk beyond a
  * pool would drop its extra instances, not fail.
  */
-export const MAX_HOUSES_PER_TYPE = 40;
-export const MAX_VILLAGE_VENDING_PER_KIND = 32;
+export const MAX_HOUSES_PER_TYPE = 48;
+export const MAX_VILLAGE_VENDING_PER_KIND = 36;
 
 function pickType(r: number): HouseType {
   let total = 0;
@@ -183,126 +174,106 @@ export function clearOfFeatures(
 }
 
 /**
- * What the hamlet parcels hold whose centres lie in [start, end) (world m), with positions
+ * What the hamlets' lots hold whose centres lie in [start, end) (world m), with positions
  * chunk-local to `start`.
  */
 export function generateVillage(seed: number, start: number, end: number): VillageContent {
   const out: VillageContent = { houses: [], vendingMachines: [], trees: [] };
-  const margin = VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
-  const features = featuresIn(seed, start - margin, end + margin);
-  // Every parcel overlapping the chunk: a lot's content stays inside its lot.
+  // Every lot overlapping the chunk: a lot's content stays inside it.
   const land = landUseIn(seed, start, end);
-  const roads: LandBox[] = [...land.roads, ...land.ditches];
-  for (const p of land.parcels) {
-    if (p.kind !== 'hamlet') continue;
-    const row = parcelRow(p);
-    const across = Math.min(LOT_STRIDE, Math.floor((p.lateral1 - p.lateral0 - 2 * LOT_MARGIN_M) / HOUSE_LOT_M));
-    const along = Math.floor((p.x1 - p.x0 - 2 * LOT_MARGIN_M) / HOUSE_LOT_M);
-    if (across < 1 || along < 1) continue;
-    const lotDepth = (p.lateral1 - p.lateral0 - 2 * LOT_MARGIN_M) / across;
-    const lotLength = (p.x1 - p.x0 - 2 * LOT_MARGIN_M) / along;
-    for (let a = 0; a < Math.min(along, MAX_LOTS_ALONG); a++) {
-      const x0 = p.x0 + LOT_MARGIN_M + a * lotLength;
-      const x1 = x0 + lotLength;
-      // A lot is wholly in or out of a chunk's reach; skip those that cannot hold its content.
-      if (x1 <= start || x0 >= end) continue;
-      // Where the parcel reaches past the village weight's end, its lots there stay empty.
-      if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
-      // Where the coast's beach and sea come into the band, lots stop inland of its sea wall.
-      const reach = landReachOver(seed, x0, x1);
-      for (let c = 0; c < across; c++) {
-        const l0 = p.lateral0 + LOT_MARGIN_M + c * lotDepth;
-        if (l0 + lotDepth > reach) continue;
-        if (!clearOfFeatures(features, x0, x1, l0, l0 + lotDepth)) continue;
-        if (overlapsAny(roads, x0, x1, l0, l0 + lotDepth)) continue;
-        fillLot(seed, p.id, a * LOT_STRIDE + c, row, x0, x1, l0, l0 + lotDepth, start, end, out);
-      }
-    }
-  }
-  crossingVending(seed, features, land.parcels, roads, start, end, out);
+  for (const p of land.parcels) if (p.lot) fillLot(seed, p, p.lot, start, end, out);
+  const margin = VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
+  crossingVending(seed, featuresIn(seed, start - margin, end + margin), land, start, end, out);
   return out;
 }
 
-/** One lot's content, kept if its centre is in [start, end). `id` is the lot within parcel `j`. */
-function fillLot(
-  seed: number,
-  j: number,
-  id: number,
-  row: number,
-  x0: number,
-  x1: number,
-  l0: number,
-  l1: number,
-  start: number,
-  end: number,
-  out: VillageContent,
-): void {
-  const r = (salt: number): number => hash01(seed, j, salt + id);
-  if (r(SALT_LOT) < (HOUSE_SHARE_BY_ROW[row] ?? 0)) {
-    const type = pickType(r(SALT_TYPE));
-    const shape = HOUSE_SHAPES[type];
-    const jitter = ((r(SALT_JITTER) * 2 - 1) * HOUSE_ROTATION_JITTER_DEG * Math.PI) / 180;
-    const rotation = (r(SALT_TURN) < 0.5 ? 0 : Math.PI / 2) + jitter;
-    const scale = HOUSE_SCALE_MIN + r(SALT_SCALE) * (HOUSE_SCALE_MAX - HOUSE_SCALE_MIN);
-    // The box round the house: its eaves or its yard, whichever reaches further.
-    const reach = Math.max(shape.overhang, shape.yard);
-    const hx = (shape.width / 2 + reach) * scale;
-    const hz = (shape.depth / 2 + reach) * scale;
-    const cos = Math.abs(Math.cos(rotation));
-    const sin = Math.abs(Math.sin(rotation));
-    const halfX = cos * hx + sin * hz;
-    const halfLateral = sin * hx + cos * hz;
-    const vending = r(SALT_VENDING) < VILLAGE_VENDING_SHARE;
-    const front = vending ? VILLAGE_VENDING_FRONT_M : 0;
-    const xLo = x0 + halfX;
-    const xHi = x1 - halfX;
-    const lLo = l0 + front + halfLateral;
-    const lHi = l1 - halfLateral;
-    if (xHi < xLo || lHi < lLo) return;
-    const x = xLo + r(SALT_AT_X) * (xHi - xLo);
-    const lateral = lLo + r(SALT_AT_LATERAL) * (lHi - lLo);
-    if (x >= start && x < end) {
-      const height = (shape.wallHeight + (shape.depth / 2 + shape.overhang) * shape.pitch) * scale;
-      out.houses.push({ type, x: x - start, lateral, rotation, scale, halfX, halfLateral, height });
-    }
-    if (!vending) return;
-    // A row of machines in front of the house, facing the line, inside the lot.
-    const count = 1 + Math.floor(r(SALT_VENDING_COUNT) * VILLAGE_VENDING_GROUP_MAX);
-    const kind = VILLAGE_VENDING_KINDS[r(SALT_VENDING_KIND) < 0.5 ? 0 : 1] as VendingKind;
-    const width = count * VILLAGE_VENDING_WIDTH_M;
-    const first = Math.min(Math.max(x - width / 2, x0 + 0.2), x1 - 0.2 - width) + VILLAGE_VENDING_WIDTH_M / 2;
-    const at = l0 + 0.3 + VILLAGE_VENDING_DEPTH_M / 2;
+/** One lot's content, kept where its centre is in [start, end). */
+function fillLot(seed: number, p: LandParcel, lot: HamletLot, start: number, end: number, out: VillageContent): void {
+  const r = (salt: number): number => hash01(seed, p.id, salt);
+  if (!lot.yard) {
+    // An empty lot: maybe a few garden trees, their crowns inside the lot.
+    if (r(SALT_GARDEN) >= GARDEN_TREE_SHARE) return;
+    const count = 1 + Math.floor(r(SALT_GARDEN_COUNT) * GARDEN_TREES_MAX);
+    const shape = TREE_SHAPES.broadleaf;
     for (let i = 0; i < count; i++) {
-      const mx = first + i * VILLAGE_VENDING_WIDTH_M;
-      if (mx >= start && mx < end) out.vendingMachines.push({ kind, x: mx - start, lateral: at, rotation: 0 });
+      const s = (k: number): number => r(SALT_GARDEN_TREE + i * 4 + k);
+      // Garden trees are the smaller half of the broadleaf range.
+      const height = shape.minHeight + s(0) * 0.5 * (shape.maxHeight - shape.minHeight);
+      const crown = height * shape.crown;
+      if (p.x1 - p.x0 < 2 * crown || p.lateral1 - p.lateral0 < 2 * crown) continue;
+      const x = p.x0 + crown + s(1) * (p.x1 - p.x0 - 2 * crown);
+      const lateral = p.lateral0 + crown + s(2) * (p.lateral1 - p.lateral0 - 2 * crown);
+      if (x >= start && x < end) out.trees.push({ kind: 'broadleaf', x: x - start, lateral, height, crown, rotation: s(3) * Math.PI * 2 });
     }
     return;
   }
-  // An empty lot: maybe a few garden trees, their crowns inside the lot.
-  if (r(SALT_GARDEN) >= GARDEN_TREE_SHARE) return;
-  const count = 1 + Math.floor(r(SALT_GARDEN + 0x40) * GARDEN_TREES_MAX);
-  const shape = TREE_SHAPES.broadleaf;
-  for (let i = 0; i < count; i++) {
-    const s = (k: number): number => hash01(seed, j, SALT_GARDEN_TREE + (id * GARDEN_TREES_MAX + i) * 4 + k);
-    // Garden trees are the smaller half of the broadleaf range.
-    const height = shape.minHeight + s(0) * 0.5 * (shape.maxHeight - shape.minHeight);
-    const crown = height * shape.crown;
-    if (x1 - x0 < 2 * crown || l1 - l0 < 2 * crown) continue;
-    const x = x0 + crown + s(1) * (x1 - x0 - 2 * crown);
-    const lateral = l0 + crown + s(2) * (l1 - l0 - 2 * crown);
-    if (x >= start && x < end) out.trees.push({ kind: 'broadleaf', x: x - start, lateral, height, crown, rotation: s(3) * Math.PI * 2 });
+
+  // The house in its yard, in the yard's own frame: `u` along the front, `v` back from the road.
+  const type = pickType(r(SALT_TYPE));
+  const shape = HOUSE_SHAPES[type];
+  const rotation = FRONT_ROTATION[lot.front] + ((r(SALT_JITTER) * 2 - 1) * HOUSE_ROTATION_JITTER_DEG * Math.PI) / 180;
+  const scale = HOUSE_SCALE_MIN + r(SALT_SCALE) * (HOUSE_SCALE_MAX - HOUSE_SCALE_MIN);
+  const vending = r(SALT_VENDING) < VILLAGE_VENDING_SHARE;
+  // The box round the house, eaves and all.
+  const hx = (shape.width / 2 + shape.overhang) * scale;
+  const hz = (shape.depth / 2 + shape.overhang) * scale;
+  const cos = Math.abs(Math.cos(rotation));
+  const sin = Math.abs(Math.sin(rotation));
+  const halfX = cos * hx + sin * hz;
+  const halfLateral = sin * hx + cos * hz;
+  const across = lot.front === '-x' || lot.front === '+x';
+  const halfFront = across ? halfLateral : halfX;
+  const yard = lot.yard;
+  const width = lotSize(yard, lot.front).width;
+  const free = width / 2 - halfFront;
+  if (free < 0) return;
+  const play = Math.max(0, free - LOT_MARGIN_M);
+  const u = width / 2 + (r(SALT_ALONG) * 2 - 1) * play;
+  // The front wall's setback: with machines before it, their room and the eaves' reach at least.
+  const least = vending ? VILLAGE_VENDING_FRONT_M + (across ? halfX : halfLateral) - (shape.depth / 2) * scale : HOUSE_SETBACK_MIN_M;
+  const setback = Math.min(HOUSE_SETBACK_MAX_M, Math.max(least, HOUSE_SETBACK_MIN_M) + r(SALT_SETBACK) * (HOUSE_SETBACK_MAX_M - HOUSE_SETBACK_MIN_M));
+  const at = lotPoint(yard, lot.front, u, setback + (shape.depth / 2) * scale);
+  if (at.x >= start && at.x < end) {
+    const height = (shape.wallHeight + (shape.depth / 2 + shape.overhang) * shape.pitch) * scale;
+    out.houses.push({ type, x: at.x - start, lateral: at.lateral, rotation, scale, halfX, halfLateral, height });
   }
+  if (!vending) return;
+  // A row of machines at the lot's edge in front of the house, facing its road, on the roomier
+  // side of the entrance.
+  const kind = VILLAGE_VENDING_KINDS[r(SALT_VENDING_KIND) < 0.5 ? 0 : 1] as VendingKind;
+  const count = 1 + Math.floor(r(SALT_VENDING_COUNT) * VILLAGE_VENDING_GROUP_MAX);
+  const door = across ? lot.entrance.lateral - yard.lateral0 : lot.entrance.x - yard.x0;
+  const beyond = door < width / 2;
+  for (let i = 0; i < count; i++) {
+    const off = VILLAGE_VENDING_ENTRANCE_M + (i + 0.5) * VILLAGE_VENDING_WIDTH_M;
+    const m = lotPoint(yard, lot.front, beyond ? door + off : door - off, VILLAGE_VENDING_EDGE_M + VILLAGE_VENDING_DEPTH_M / 2);
+    if (m.x >= start && m.x < end) out.vendingMachines.push({ kind, x: m.x - start, lateral: m.lateral, rotation: FRONT_ROTATION[lot.front] });
+  }
+}
+
+/** Whether a box of a lot (world m) keeps VILLAGE_VENDING_EDGE_M from the house, machines and trees on it. */
+function lotClear(seed: number, p: LandParcel, lot: HamletLot, x0: number, x1: number, lateral0: number, lateral1: number): boolean {
+  const own: VillageContent = { houses: [], vendingMachines: [], trees: [] };
+  fillLot(seed, p, lot, p.x0, p.x1, own);
+  const gap = VILLAGE_VENDING_EDGE_M;
+  const clear = (o: { x: number; lateral: number }, halfX: number, halfLateral: number): boolean =>
+    Math.abs(p.x0 + o.x - (x0 + x1) / 2) >= halfX + (x1 - x0) / 2 + gap ||
+    Math.abs(o.lateral - (lateral0 + lateral1) / 2) >= halfLateral + (lateral1 - lateral0) / 2 + gap;
+  return (
+    own.houses.every((h) => clear(h, h.halfX, h.halfLateral)) &&
+    own.vendingMachines.every((m) => clear(m, vendingExtent(m.rotation).halfX, vendingExtent(m.rotation).halfLateral)) &&
+    own.trees.every((t) => clear(t, t.crown, t.crown))
+  );
 }
 
 /** Where crossing-road vending machines stand across the line: just beyond the near band's grass (m). */
 const CROSSING_VENDING_LATERAL = NEAR_GROUND_OUTER + 1 + VILLAGE_VENDING_DEPTH_M / 2;
 
-/** Vending machines beside each crossing road whose corner lies on a hamlet parcel. */
+/** Vending machines beside each crossing road whose corner lies on a hamlet's lot. */
 function crossingVending(
   seed: number,
   features: readonly LineFeature[],
-  parcels: readonly LandParcel[],
-  roads: readonly LandBox[],
+  land: LandUse,
   start: number,
   end: number,
   out: VillageContent,
@@ -322,11 +293,12 @@ function crossingVending(
     const x0 = after ? f.end + gap : f.start - gap - count * VILLAGE_VENDING_WIDTH_M;
     const x1 = x0 + count * VILLAGE_VENDING_WIDTH_M;
     if (!clearOfFeatures(features, x0, x1, l0, l1, gap)) continue;
-    // The whole row of machines stands on one hamlet parcel.
-    if (!parcels.some((p) => p.kind === 'hamlet' && p.x0 <= x0 && p.x1 >= x1 && p.lateral0 <= l0 && p.lateral1 >= l1)) continue;
+    // The whole row of machines stands on one hamlet parcel, clear of what stands on its lot.
+    const corner = land.parcels.find((p) => p.kind === 'hamlet' && p.x0 <= x0 && p.x1 >= x1 && p.lateral0 <= l0 && p.lateral1 >= l1);
+    if (!corner || (corner.lot && !lotClear(seed, corner, corner.lot, x0, x1, l0, l1))) continue;
     if (!biomePresent(seed, 'village', x0) || !biomePresent(seed, 'village', x1)) continue;
     if (l1 > landReachOver(seed, x0, x1)) continue;
-    if (overlapsAny(roads, x0, x1, l0, l1)) continue;
+    if (overlapsAny([...land.roads, ...land.ditches], x0, x1, l0, l1)) continue;
     for (let i = 0; i < count; i++) {
       const x = x0 + (i + 0.5) * VILLAGE_VENDING_WIDTH_M;
       if (x >= start && x < end) out.vendingMachines.push({ kind, x: x - start, lateral, rotation: 0 });

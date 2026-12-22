@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
+  HOUSE_ROTATION_JITTER_DEG,
   HOUSE_SHAPES,
+  NEAR_GROUND_OUTER,
   STATION_YARD_LATERAL_M,
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_FEATURE_CLEARANCE_M,
@@ -102,7 +104,7 @@ describe('villages', () => {
         for (const h of chunk.middle.houses) {
           const x = chunk.start + h.x;
           expect(biomeWeights(seed, x).village, `house at ${x}, seed ${seed}`).toBeGreaterThan(0);
-          // Its whole box, yard and eaves, on its lot of a hamlet parcel.
+          // Its whole box, eaves and all, on its lot.
           expect(inHamlet(h.x - h.halfX, h.x + h.halfX, h.lateral - h.halfLateral, h.lateral + h.halfLateral), `house at ${x}, seed ${seed}`).toBe(true);
           houses++;
         }
@@ -182,6 +184,7 @@ describe('villages', () => {
   it('keep off station platforms and forecourts, crossing roads, tunnels and bridges', () => {
     let checked = 0;
     let behindStations = 0;
+    let besideLanes = 0;
     for (const seed of SEEDS) {
       for (const kind of ['station', 'crossing', 'tunnel', 'bridge'] as const) {
         let feature: LineFeature | null = nextFeature(seed, kind, -2000);
@@ -189,9 +192,19 @@ describe('villages', () => {
           const f = feature;
           for (const k of chunksOver(f.start - 120, f.end + 120)) {
             for (const b of boxes(generateChunk(seed, k))) {
+              // A crossing's road runs on as a lane that a hamlet's houses line: nothing stands
+              // on the road, nor nearer the line than its machines beside the apron.
+              if (f.kind === 'crossing') {
+                if (b.x1 <= f.roadStart || b.x0 >= f.roadEnd) {
+                  if (b.x1 > f.start && b.x0 < f.end) {
+                    expect(b.lateral0, `${b.what} at ${b.x0} by the crossing at ${f.start}, seed ${seed}`).toBeGreaterThanOrEqual(NEAR_GROUND_OUTER);
+                    besideLanes++;
+                  }
+                  continue;
+                }
+              }
               const where = `${b.what} at ${b.x0} by the ${kind} at ${f.start}, seed ${seed}`;
-              // Houses and trees keep the clearance; machines by a crossing may stand just past its aprons.
-              const keep = b.what.startsWith('vending') ? 0 : VILLAGE_FEATURE_CLEARANCE_M;
+              const keep = f.kind === 'crossing' ? 0 : VILLAGE_FEATURE_CLEARANCE_M;
               if (b.x1 <= f.start - keep || b.x0 >= f.end + keep) continue;
               // Beside a station's extent, only behind its forecourt; nothing beside any other feature.
               expect(kind, where).toBe('station');
@@ -206,6 +219,8 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(100);
     // The village goes on behind its station.
     expect(behindStations).toBeGreaterThan(20);
+    // And beside the crossings' roads.
+    expect(besideLanes).toBeGreaterThan(20);
   });
 
   it('keeps every house, vending machine and tree out of the structure gauge, over many seeds', () => {
@@ -273,21 +288,23 @@ describe('villages', () => {
             types.add(h.type);
             const quarter = Math.round(h.rotation / (Math.PI / 2));
             turns.add(quarter);
-            expect(Math.abs(h.rotation - quarter * (Math.PI / 2))).toBeLessThanOrEqual((10 * Math.PI) / 180);
+            expect(Math.abs(h.rotation - quarter * (Math.PI / 2))).toBeLessThanOrEqual((HOUSE_ROTATION_JITTER_DEG * Math.PI) / 180 + 1e-12);
             const shape = HOUSE_SHAPES[h.type];
-            // The box holds the walls, eaves and yard, however it is turned.
-            const reach = Math.max(shape.overhang, shape.yard);
-            expect(h.halfX).toBeGreaterThanOrEqual((Math.min(shape.width, shape.depth) / 2 + reach) * h.scale - 1e-9);
+            // The box holds the walls and eaves, however it is turned.
+            const least = (Math.min(shape.width, shape.depth) / 2 + shape.overhang) * h.scale;
+            expect(h.halfX).toBeGreaterThanOrEqual(least - 1e-9);
+            expect(h.halfLateral).toBeGreaterThanOrEqual(least - 1e-9);
             expect(h.height).toBeGreaterThan(shape.wallHeight);
           }
         }
       }
     }
-    expect([...turns].sort()).toEqual([0, 1]);
+    // Turned to a lane on any side (world/hamlets.test.ts: each to its own).
+    expect([...turns].sort((a, b) => a - b)).toEqual([-1, 0, 1, 2]);
     expect([...types].sort()).toEqual([...HOUSE_TYPES].sort());
   });
 
-  it('put vending machines in front of houses and by crossing roads, facing the line, fictional and unlit data', () => {
+  it('put vending machines in front of houses, turned squarely to their lane, and by crossing roads, facing the line; fictional and unlit data', () => {
     let byCrossings = 0;
     let total = 0;
     for (const seed of SEEDS) {
@@ -296,7 +313,7 @@ describe('villages', () => {
         const features = featuresIn(seed, chunk.start - 20, chunk.start + chunk.length + 20);
         for (const m of chunk.middle.vendingMachines) {
           total++;
-          expect(m.rotation).toBe(0);
+          expect([-Math.PI / 2, 0, Math.PI / 2, Math.PI]).toContain(m.rotation);
           expect(Object.keys(m).sort()).toEqual(['kind', 'lateral', 'rotation', 'x']);
           const { halfX } = vendingExtent(m.rotation);
           const x = chunk.start + m.x;

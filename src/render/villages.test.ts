@@ -190,7 +190,7 @@ describe('village and forest geometries', () => {
     }
     // Their colours are the palette's: two schemes, plain product colours, no brand.
     expect(VILLAGE.vendingBody).toHaveLength(2);
-    for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, VILLAGE.gravel, FOREST.cedar, FOREST.broadleaf, FOREST.bark]) {
+    for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, FOREST.cedar, FOREST.broadleaf, FOREST.bark]) {
       const l = list.map((c) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);
       expect([...l].sort((a, b) => a - b)).toEqual(l);
     }
@@ -201,12 +201,55 @@ describe('village and forest geometries', () => {
 });
 
 describe('the village and forest layers', () => {
-  it('are registered in the middle band, drawing the hamlet, forest and grove covers themselves', () => {
+  it('are registered in the middle band, the forest drawing its own and the groves\u2019 floor, the hamlet\u2019s on the band\u2019s ground', () => {
     expect(MIDDLE_LAYERS).toContain(villageLayer);
     expect(MIDDLE_LAYERS).toContain(forestLayer);
-    expect(GROUND_COVER_DRAW.hamlet).toBe('none');
+    expect(GROUND_COVER_DRAW.hamlet).toBe('grass');
+    expect(GROUND_COVER_DRAW.yard).toBe('yard');
+    expect(GROUND_COVER_DRAW.garden).toBe('garden');
     expect(GROUND_COVER_DRAW.forest).toBe('none');
     expect(GROUND_COVER_DRAW.grove).toBe('none');
+  });
+
+  it('turn each vending machine to its road with its front reading the right way round on screen, at every quarter turn', () => {
+    const turns = new Set<number>();
+    const m = new Matrix4();
+    for (const seed of [7, 2024, 31337]) {
+      const world = new World(look, textures, { seed });
+      for (let k = 1; k < 5; k++) {
+        const village = segmentStretches(seed, k).find((s) => s.biome === 'village');
+        if (!village) continue;
+        world.prime((village.start + village.end) / 2);
+        world.object.updateMatrixWorld(true);
+        for (const { index, object } of middleLayers(world, 'villages')) {
+          for (const kind of VILLAGE_VENDING_KINDS) {
+            const mesh = instanced(object, `vending-${kind}`);
+            const list = generateChunk(seed, index).middle.vendingMachines.filter((v) => v.kind === kind);
+            const pos = mesh.geometry.getAttribute('position');
+            const nor = mesh.geometry.getAttribute('normal');
+            const uv = mesh.geometry.getAttribute('uv');
+            list.forEach((v, i) => {
+              turns.add(v.rotation);
+              mesh.getMatrixAt(i, m);
+              m.premultiply(mesh.matrixWorld);
+              // Out of the front as the screen has it: x mirrored by World.object's scale.
+              const out = new Vector3(TRAVEL_SCREEN_X * Math.sin(v.rotation), 0, Math.cos(v.rotation));
+              // To someone standing before it, looking at it, right is up × out.
+              const right = new Vector3(0, 1, 0).cross(out);
+              const centre = new Vector3().setFromMatrixPosition(m);
+              for (let c = 0; c < pos.count; c++) {
+                if (nor.getZ(c) < 0.99) continue;
+                const p = new Vector3().fromBufferAttribute(pos, c).applyMatrix4(m).sub(centre);
+                expect(p.dot(out)).toBeGreaterThan(0);
+                expect(uv.getX(c), `turned ${v.rotation}`).toBe(p.dot(right) > 0 ? 1 : 0);
+              }
+            });
+          }
+        }
+      }
+      world.dispose();
+    }
+    expect([...turns].sort((a, b) => a - b)).toEqual([-Math.PI / 2, 0, Math.PI / 2, Math.PI]);
   });
 
   it('size each pool from the most a chunk holds, one instanced mesh per house type, vending scheme and tree kind', () => {
@@ -226,12 +269,11 @@ describe('the village and forest layers', () => {
     world.dispose();
   });
 
-  it('build every house, vending machine, tree and cover strip of a chunk where the description puts it', () => {
+  it('build every house, vending machine, tree and forest floor of a chunk where the description puts it, turned as it says', () => {
     for (const seed of [7, 2024]) {
       const world = new World(look, textures, { seed });
       world.prime(villageCore(seed));
       let houses = 0;
-      let strips = 0;
       const m = new Matrix4();
       const at = new Vector3();
       for (const { index, object } of middleLayers(world, 'villages')) {
@@ -245,16 +287,16 @@ describe('the village and forest layers', () => {
             at.setFromMatrixPosition(m);
             expect(at.x).toBeCloseTo(h.x, 3);
             expect(at.z).toBeCloseTo(-h.lateral, 3);
+            // Its front, the geometry's +z, towards the road it is turned to.
+            const f = new Vector3(0, 0, 1).transformDirection(m);
+            expect(f.x).toBeCloseTo(Math.sin(h.rotation), 5);
+            expect(f.z).toBeCloseTo(Math.cos(h.rotation), 5);
             houses++;
           });
         }
         for (const k of VILLAGE_VENDING_KINDS) {
           expect(instanced(object, `vending-${k}`).count).toBe(chunk.middle.vendingMachines.filter((v) => v.kind === k).length);
         }
-        const ground = object.getObjectByName('hamlet-ground') as Mesh;
-        const n = chunk.middle.groundStrips.filter((s) => s.cover === 'hamlet').length;
-        expect((ground.geometry as BufferGeometry).drawRange.count / 6).toBe(n);
-        strips += n;
       }
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
@@ -264,7 +306,6 @@ describe('the village and forest layers', () => {
         expect((floor.geometry as BufferGeometry).drawRange.count / 6).toBe(floors);
       }
       expect(houses).toBeGreaterThan(10);
-      expect(strips).toBeGreaterThan(3);
       world.dispose();
     }
   });

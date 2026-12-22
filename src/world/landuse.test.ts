@@ -3,6 +3,10 @@ import {
   CHUNK_LENGTH,
   COAST_LAND_STEP_M,
   GROUND_ROW_EDGES,
+  HAMLET_LOT_MIN_DEPTH_M,
+  HOUSE_LOT_M,
+  LANDUSE_BLOCK_JITTER,
+  LANDUSE_BLOCK_M,
   LANDUSE_DITCH_WIDTH_M,
   LANDUSE_PARCEL_MIN_DEPTH_M,
   LANDUSE_PARCEL_MIN_LENGTH_M,
@@ -62,6 +66,22 @@ const adjoin = (a: LandBox, b: LandBox): boolean => {
   const touchL = Math.abs(a.lateral1 - b.lateral0) <= EPS || Math.abs(b.lateral1 - a.lateral0) <= EPS;
   return (touchX && alongL > EPS) || (touchL && alongX > EPS);
 };
+
+/** An item moved along the line by `by` (m), its lot with it. */
+function moved<T extends LandItem>(item: T, by: number): T {
+  const box = <B extends LandBox>(b: B): B => ({ ...b, x0: b.x0 + by, x1: b.x1 + by });
+  if (!('lot' in item) || !item.lot) return box(item);
+  const { entrance, yard, garden } = item.lot;
+  return { ...box(item), lot: { ...item.lot, entrance: { ...entrance, x: entrance.x + by }, yard: yard && box(yard), garden: box(garden) } };
+}
+
+/** Whether two plain values are the same, their numbers within 1e-6. */
+function alike(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-6;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => alike((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 
 /** A small seeded PRNG for sample points (mulberry32). */
 function prng(seed: number): () => number {
@@ -178,24 +198,22 @@ describe('land use', () => {
       }
       // The span in one piece holds exactly the items of its chunks, each whole and with its id.
       const whole = landUseIn(seed, chunkStart(from), chunkStart(from + 50));
-      const same = (a: LandItem, b: LandItem): boolean =>
-        Math.abs(a.x0 - b.x0) < 1e-6 && Math.abs(a.x1 - b.x1) < 1e-6 && JSON.stringify({ ...a, x0: 0, x1: 0 }) === JSON.stringify({ ...b, x0: 0, x1: 0 });
       for (const kind of ['roads', 'ditches', 'parcels'] as const) {
         const joined = new Map<number, LandItem>();
         forward.forEach((chunk, i) => {
           const start = chunkStart(from + i);
           for (const item of chunk[kind]) {
-            const world = { ...item, x0: item.x0 + start, x1: item.x1 + start };
+            const world = moved(item, start);
             const seen = joined.get(item.id);
             // An item cut by a chunk edge is the same item in both chunks.
-            if (seen && !same(seen, world)) problems.push(`${kind} ${item.id}, seed ${seed}: differs between chunks`);
+            if (seen && !alike(seen, world)) problems.push(`${kind} ${item.id}, seed ${seed}: differs between chunks`);
             if (!seen) joined.set(item.id, world);
           }
         });
         if (joined.size !== whole[kind].length) problems.push(`${kind}, seed ${seed}: ${joined.size} joined, ${whole[kind].length} whole`);
         for (const item of whole[kind]) {
           const got = joined.get(item.id);
-          if (!got || !same(got, item)) problems.push(`${kind} ${item.id}, seed ${seed}: not as in the span`);
+          if (!got || !alike(got, item)) problems.push(`${kind} ${item.id}, seed ${seed}: not as in the span`);
         }
       }
     });
@@ -259,7 +277,7 @@ describe('land use', () => {
     expect(covered).toBeGreaterThanOrEqual(required);
   });
 
-  it('keeps everything but the lanes out of the exclusions village content keeps out of (the cross tracks and their ditches pass a station\u2019s yard)', () => {
+  it('keeps everything but the crossings\u2019 lanes out of the exclusions village content keeps out of (the cross tracks, their ditches and a hamlet\u2019s lanes pass a station\u2019s yard)', () => {
     let checked = 0;
     const problems: string[] = [];
     for (const seed of SWEEP_SEEDS) {
@@ -269,12 +287,13 @@ describe('land use', () => {
         for (const i of items(land)) {
           const where = `${i.kind} ${i.id} at ${i.x0}–${i.x1}, ${i.lateral0}–${i.lateral1}, seed ${seed}`;
           if (!(i.x1 > i.x0 && i.lateral1 > i.lateral0)) problems.push(`${where}: empty`);
-          if (i.kind === 'lane') continue;
-          // A cross track comes in from the railway's land, and with its ditches passes a station's yard.
+          if (i.kind === 'lane' && i.crossing !== null) continue;
+          // A cross track (paved, through a hamlet) comes in from the railway's land, and with its
+          // ditches passes a station's yard, as a hamlet's lanes do.
           const across = 'axis' in i && i.axis === 'across';
-          const inner = i.kind === 'track' && across ? LANDUSE_TRACK_INNER_M : MIDDLE_BAND_MIN;
+          const inner = (i.kind === 'track' || i.kind === 'lane') && across ? LANDUSE_TRACK_INNER_M : MIDDLE_BAND_MIN;
           if (i.lateral0 < inner - EPS || i.lateral1 > MIDDLE_BAND_MAX + EPS) problems.push(`${where}: outside the band`);
-          const keepOut = across ? features.filter((f) => f.kind !== 'station') : features;
+          const keepOut = across || i.kind === 'lane' ? features.filter((f) => f.kind !== 'station') : features;
           if (!clearOfFeatures(keepOut, i.x0, i.x1, i.lateral0, i.lateral1)) problems.push(`${where}: in a feature's exclusion`);
           if (i.lateral1 > landReachOver(seed, i.x0, i.x1)) problems.push(`${where}: beyond the coast's land reach`);
           checked++;
@@ -342,7 +361,7 @@ describe('land use', () => {
     expect(along).toBeGreaterThan(300);
   });
 
-  it('ends every farm track at another road, the railway\u2019s land, the band\u2019s outer edge or where the land ends: never in a field', () => {
+  it('ends every farm track and every lane of a hamlet at another road, the railway\u2019s land, the band\u2019s outer edge or where the land ends: never in a field', () => {
     const ends = { joined: 0, railway: 0, outer: 0, landEnds: 0 };
     const problems: string[] = [];
     for (const seed of SWEEP_SEEDS) {
@@ -356,15 +375,17 @@ describe('land use', () => {
           const here = at(x, lateral);
           if (here.some((i) => i.kind === 'lane' || i.kind === 'track')) ends.joined++;
           else if (here.length === 0 && !mustBeLand(features, reach, x, lateral)) ends.landEnds++;
-          else problems.push(`${t.axis} track ${t.id}'s ${end} end, seed ${seed}: ${here.map((i) => i.kind).join(', ') || 'a gap'} beyond it at ${x}, ${lateral}`);
+          else problems.push(`${t.axis} ${t.kind} ${t.id}'s ${end} end, seed ${seed}: ${here.map((i) => i.kind).join(', ') || 'a gap'} beyond it at ${x}, ${lateral}`);
         };
         for (const t of land.roads) {
-          if (t.kind !== 'track' || t.x0 < from || t.x1 > to) continue;
+          if (t.crossing !== null || t.x0 < from || t.x1 > to) continue;
           const midX = (t.x0 + t.x1) / 2;
           const midL = (t.lateral0 + t.lateral1) / 2;
           if (t.axis === 'across') {
             // Its near end comes in over the near band's grass from the railway's land, beyond the poles.
+            // A hamlet's lane out from another road starts there.
             if (Math.abs(t.lateral0 - LANDUSE_TRACK_INNER_M) < EPS) ends.railway++;
+            else if (t.kind === 'lane') beyond(t, 'near', midX, t.lateral0 - 0.5);
             else problems.push(`across track ${t.id}, seed ${seed}: starts at ${t.lateral0}`);
             if (t.lateral1 >= MIDDLE_BAND_MAX - EPS) ends.outer++;
             else beyond(t, 'far', midX, t.lateral1 + 0.5);
@@ -384,35 +405,43 @@ describe('land use', () => {
     expect(ends.landEnds).toBeLessThan(ends.joined / 4);
   });
 
-  it('puts a ditch beside every farm track, and borders every paddy block with a road or track and a ditch', () => {
+  it('puts a ditch beside every farm track, piped where a hamlet\u2019s lots line it, and borders every paddy block with a road or track and a ditch', () => {
     let tracks = 0;
     let paddies = 0;
+    let ditched = 0;
     const problems: string[] = [];
     for (const seed of SWEEP_SEEDS) {
       for (const [from, to] of spansOf(seed)) {
         // Wider than the span, so the items beside its edge items are there too.
         const land = landUseIn(seed, from - 300, to + 300);
         const { at } = indexed(items(land));
+        const features = featuresIn(seed, from - 700, to + 700);
+        const reach = reachBelow(seed);
         const inSpan = (i: LandBox): boolean => i.x0 >= from && i.x1 <= to;
         for (const t of land.roads) {
           if (t.kind !== 'track' || !inSpan(t)) continue;
           tracks++;
           const mine = land.ditches.filter((d) => d.track === t.id);
-          if (!mine.some((d) => adjoin(d, t))) problems.push(`track ${t.id}, seed ${seed}: no ditch beside it`);
           if (!mine.every((d) => adjoin(d, t))) problems.push(`track ${t.id}, seed ${seed}: a ditch of it away from it`);
           if (t.axis === 'along') {
+            if (mine.length === 0) problems.push(`track ${t.id}, seed ${seed}: no ditch beside it`);
             // A parallel track's ditch runs its whole length.
             const length = mine.reduce((s, d) => s + d.x1 - d.x0, 0);
             if (Math.abs(length - (t.x1 - t.x0)) > EPS) problems.push(`track ${t.id}, seed ${seed}: ditch ${length} of ${t.x1 - t.x0}`);
             continue;
           }
-          // A cross track's ditch runs its whole length but where a parallel track runs over it.
-          const sides = [...new Set(mine.map((d) => (d.x0 >= t.x1 - EPS ? 1 : -1)))];
+          // A cross track's ditch runs its whole length after it (+x), and before it where it has
+          // one there, but where a parallel track runs over it and along a hamlet's rows, whose
+          // lots (or lanes, or land an exclusion takes) come up to the track.
+          const sides = [...new Set([1, ...mine.map((d) => (d.x0 >= t.x1 - EPS ? 1 : -1))])];
           for (let l = Math.max(t.lateral0, MIDDLE_BAND_MIN) + 0.25; l < t.lateral1; l += 0.5) {
             for (const side of sides) {
               const x = side > 0 ? t.x1 + LANDUSE_DITCH_WIDTH_M / 2 : t.x0 - LANDUSE_DITCH_WIDTH_M / 2;
               const here = at(x, l)[0];
-              const ok = here && ((here.kind === 'ditch' && here.track === t.id) || ('axis' in here && here.axis === 'along'));
+              const ok = here
+                ? (here.kind === 'ditch' && here.track === t.id) || ('axis' in here && here.axis === 'along') || here.kind === 'hamlet' || here.kind === 'lane'
+                : !mustBeLand(features, reach, x, l);
+              if (here?.kind === 'ditch') ditched++;
               if (!ok) problems.push(`track ${t.id} at ${l}, seed ${seed}: ${here?.kind ?? 'nothing'} beside it`);
             }
           }
@@ -429,6 +458,7 @@ describe('land use', () => {
     expect(problems).toEqual([]);
     expect(tracks).toBeGreaterThan(1000);
     expect(paddies).toBeGreaterThan(1000);
+    expect(ditched).toBeGreaterThan(50_000);
   });
 
   it('makes every parcel at least the minimum size, of a kind drawn from the biomes at its centre', () => {
@@ -439,8 +469,10 @@ describe('land use', () => {
         for (const p of landUseIn(seed, from, to).parcels) {
           parcels++;
           kinds.add(p.kind);
-          expect(p.x1 - p.x0).toBeGreaterThanOrEqual(LANDUSE_PARCEL_MIN_LENGTH_M - EPS);
-          expect(p.lateral1 - p.lateral0).toBeGreaterThanOrEqual(LANDUSE_PARCEL_MIN_DEPTH_M - EPS);
+          // A hamlet's parcels are its lots (world/hamlets.test.ts), and its land without any.
+          const [length, depth] = p.kind === 'hamlet' ? [HOUSE_LOT_M, Math.min(HOUSE_LOT_M, HAMLET_LOT_MIN_DEPTH_M)] : [LANDUSE_PARCEL_MIN_LENGTH_M, LANDUSE_PARCEL_MIN_DEPTH_M];
+          expect(p.x1 - p.x0).toBeGreaterThanOrEqual(length - EPS);
+          expect(p.lateral1 - p.lateral0).toBeGreaterThanOrEqual(depth - EPS);
           const w = biomeWeights(seed, (p.x0 + p.x1) / 2);
           const where = `${p.kind} ${p.id}, seed ${seed}: ${JSON.stringify(w)}`;
           const woods = w.forest + w.mountain;
@@ -452,7 +484,15 @@ describe('land use', () => {
               expect(w.paddies + w.river + w.coast, where).toBeGreaterThan(0);
               break;
             case 'hamlet':
-              expect(w.village, where).toBeGreaterThan(0);
+              // Its biome is drawn at its block's middle: a lot lies whole where the village is, but
+              // the hamlet's land without one may reach past where the village ends.
+              if (p.lot) {
+                expect(Math.min(biomeWeights(seed, p.x0).village, biomeWeights(seed, p.x1).village), where).toBeGreaterThan(0);
+              } else {
+                const reach = LANDUSE_BLOCK_M * (1 + LANDUSE_BLOCK_JITTER);
+                const near = [-reach, -reach / 2, 0, reach / 2, reach].map((d) => biomeWeights(seed, (p.x0 + p.x1) / 2 + d).village);
+                expect(Math.max(...near), where).toBeGreaterThan(0);
+              }
               break;
             case 'forest':
               expect(woods, where).toBeGreaterThan(0);

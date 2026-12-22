@@ -4,6 +4,8 @@ import {
   CROSSING_RAMP_RUN_M,
   CROSSING_ROAD_LIFT_M,
   EMBANKMENT_CREST_HALF_WIDTH,
+  HAMLET_LOT_MIN_DEPTH_M,
+  HOUSE_LOT_M,
   LANDUSE_BLOCK_JITTER,
   LANDUSE_BLOCK_M,
   LANDUSE_CORRIDOR_MIN_M,
@@ -34,6 +36,7 @@ import { hash01 } from '../sim/random';
 import { BIOMES, biomeWeights, emptyWeights, segmentIndexAt, segmentStart, segmentStretches, type Biome, type BiomeWeights } from './biomes';
 import { landReach } from './coast';
 import type { FootprintSource } from './gauge';
+import { furnishLot, layoutZone, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
 import { featuresIn, segmentFeatures, type CrossingFeature, type LineFeature } from './line';
 import { freezeAll, memoBySegment } from './memo';
 import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
@@ -49,33 +52,42 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * segment's start, or a crossing's road when one has its centre within LANDUSE_SNAP_M of it.
  *
  * - Lanes. Every crossing's road runs on as a lane from the foot of its ramp off the embankment
- *   out to MIDDLE_BAND_MAX, and is a block boundary.
+ *   out to MIDDLE_BAND_MAX, and is a block boundary. A hamlet has lanes of its own (below).
  * - Cross tracks. Between the lanes and the segment's boundaries, farm tracks perpendicular to
  *   the line cut the land into blocks about LANDUSE_BLOCK_M long, their spacing hashed. Each
  *   comes in from the railway's land, LANDUSE_TRACK_INNER_M out (beyond the poles, over the near
  *   band's grass, and through a station's yard), and runs out to MIDDLE_BAND_MAX or to where the
  *   land ends (a tunnel's hill, the shore). A parallel track runs from cross track to cross track
- *   or to where the land ends. So no track ends in a field (world/landuse.test.ts).
+ *   or to where the land ends. So no track ends in a field (world/landuse.test.ts). A cross
+ *   track between two blocks that are a hamlet all the way out is paved as one of its lanes.
  * - Rows and parallel tracks. Across the line, each block has three rows, meeting near the
  *   ground rows' edges (LANDUSE_ROW_EDGES, hashed per block). Along a row edge, a farm track
  *   parallel to the line runs the block's length from cross track to cross track where the block
- *   calls for one (LANDUSE_PARALLEL_TRACK_SHARE, and a row beside it is farmland).
+ *   calls for one (LANDUSE_PARALLEL_TRACK_SHARE, and a row beside it is farmland), or where a
+ *   hamlet's lanes are to meet one there.
  * - Ditches. An irrigation ditch runs beside every farm track: a cross track feeds the block
  *   after it (+x), and the block before it too where that block's other boundary is a lane; a
  *   parallel track feeds the farmland row beside it. Where a parallel track meets a cross
- *   track, it runs over the cross track's ditch (a culvert), so tracks join.
+ *   track, it runs over the cross track's ditch (a culvert), so tracks join. Beside a hamlet's
+ *   rows a cross track's ditch is piped (absent), so its lots come up to the track.
  * - Parcels. Each row of a block is one parcel, or, for farmland, a few about
  *   LANDUSE_FARM_PARCEL_DEPTH_M deep. Its kind comes from a biome drawn by the weights at its
  *   centre. Paddies or a river valley give a paddy block (PADDY_SHARE) or a dry field, and the
- *   coast a dry field. A village gives a hamlet's land. Forest or mountain give forest, or an
+ *   coast a dry field. A village gives a hamlet's land, below. Forest or mountain give forest, or an
  *   orchard or a grove where open land's weight is above 0 there (the woods' edge). A paddy
  *   block must border a road or track and a ditch; one that doesn't (cut off by an exclusion,
  *   or between two lanes) is a dry field instead.
  *
- * Exclusions: nothing of the layout but the lanes lies where village content keeps out today
+ * - Hamlets. A block's neighbouring hamlet rows are laid out together with lanes and lots
+ *   (world/hamlets.ts): each lot is a hamlet parcel with one side on a road, and records what
+ *   later work needs (LandParcel.lot: the road and the side it fronts, its entrance, yard and
+ *   garden). A lot is kept only whole, clear of the exclusions, and where the village weight is
+ *   above 0; what is left of the hamlet's land is hamlet parcels without a lot.
+ *
+ * Exclusions: nothing of the layout but the crossings' lanes lies where village content keeps out today
  * (world/villages.ts, clearOfFeatures, with VILLAGE_FEATURE_CLEARANCE_M): a bridge's river valley
  * and a tunnel's hill (its flanks reaching further the further out an item reaches), a station's
- * yard within STATION_YARD_LATERAL_M, and beyond the coast's landReachOver. Each item is cut
+ * yard within STATION_YARD_LATERAL_M (roads pass it), and beyond the coast's landReachOver. Each item is cut
  * against them on its own box, and pieces left shorter than a parcel's or a track's minimum are
  * dropped, so the land an exclusion takes is rounded out by at most an item's size.
  *
@@ -89,7 +101,7 @@ export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'fo
 /** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land or forest. */
 export type ParcelKind = (typeof PARCEL_KINDS)[number];
 export const ROAD_KINDS = ['lane', 'track'] as const;
-/** A paved lane (a crossing's road running on; later the hamlet's lanes) or an earth farm track. */
+/** A paved lane (a crossing's road running on, or a hamlet's: world/hamlets.ts) or an earth farm track. */
 export type RoadKind = (typeof ROAD_KINDS)[number];
 /** Which way a road or ditch runs: across the line (out from it) or along it. */
 export type LandAxis = 'across' | 'along';
@@ -110,7 +122,7 @@ interface LandRect extends LandBox {
 export interface LandRoad extends LandRect {
   kind: RoadKind;
   axis: LandAxis;
-  /** The crossing's feature id (world/line.ts) for a crossing's lane, else null. */
+  /** The crossing's feature id (world/line.ts) for a crossing's lane, else null (a farm track, or a hamlet's lane). */
   crossing: number | null;
 }
 
@@ -123,6 +135,8 @@ export interface LandDitch extends LandRect {
 
 export interface LandParcel extends LandRect {
   kind: ParcelKind;
+  /** A hamlet's lot, which this parcel is the whole of: the road it fronts, its entrance, yard and garden (world/hamlets.ts). */
+  lot?: HamletLot;
 }
 
 export type LandItem = LandRoad | LandDitch | LandParcel;
@@ -139,13 +153,13 @@ export const LAND_ID_STRIDE = 8192;
 
 /**
  * Pool sizes: the most roads, ditches and parcels one chunk holds. The shares produce far fewer
- * (at most 11 roads, 18 ditches and 25 parcels over 300 seeds × 300 chunks), so the pools are
+ * (at most 17 roads, 18 ditches and 77 parcels over 300 seeds × 300 chunks, the most in a hamlet's core, whose every lot is a parcel), so the pools are
  * sized from those with headroom; world/landuse.test.ts checks a sample stays within 80% of
  * them. A chunk beyond a pool would drop its extra items when drawn, not fail.
  */
-export const MAX_LAND_ROADS_PER_CHUNK = 16;
+export const MAX_LAND_ROADS_PER_CHUNK = 24;
 export const MAX_LAND_DITCHES_PER_CHUNK = 28;
-export const MAX_LAND_PARCELS_PER_CHUNK = 40;
+export const MAX_LAND_PARCELS_PER_CHUNK = 112;
 
 /** Where a crossing's lane starts across the line: the foot of its ramp off the embankment (m). */
 export const LANE_INNER = EMBANKMENT_CREST_HALF_WIDTH + CROSSING_RAMP_RUN_M;
@@ -314,13 +328,13 @@ class Exclusions {
 
   /**
    * The pieces of [x0, x1] where a box across [lateral0, lateral1] is clear of every exclusion,
-   * the coast's included (landReachOver over the piece at least `lateral1`), each at least
-   * `minLength` long.
+   * the coast's included (landReachOver over the piece at least `lateral1`; a station's yard
+   * only where `yards` is set), each at least `minLength` long.
    */
-  pieces(x0: number, x1: number, lateral0: number, lateral1: number, minLength: number): [number, number][] {
+  pieces(x0: number, x1: number, lateral0: number, lateral1: number, minLength: number, yards = true): [number, number][] {
     const free: [number, number][] = [];
     let from = x0;
-    for (const [a, b] of this.blocked(lateral0, lateral1)) {
+    for (const [a, b] of this.blocked(lateral0, lateral1, yards)) {
       if (b <= from) continue;
       if (a >= x1) break;
       if (a > from) free.push([from, a]);
@@ -435,6 +449,11 @@ function drawBiome(w: BiomeWeights, r: number): Biome {
   return biome;
 }
 
+/** Whether the village biome weighs above 0 at world distance `x`: lots are laid only where it does. */
+function villagePresent(seed: number, x: number): boolean {
+  return biomeWeights(seed, x, weights).village > 0;
+}
+
 function rowUse(biome: Biome): RowUse {
   switch (biome) {
     case 'paddies':
@@ -473,6 +492,20 @@ function cutSpan(lo: number, hi: number, cuts: readonly [number, number][]): [nu
   return out;
 }
 
+/** Whether boundary i (a cross track) has a ditch on its −x side: the block before it has a lane on its other side. */
+function ditchBefore(bounds: readonly Boundary[], i: number): boolean {
+  return !bounds[i]?.crossing && i > 0 && !!bounds[i - 1]?.crossing;
+}
+
+/** Block i's land along the line, between its boundaries' roads (`xa`–`xb`) and between their ditches too (`pa`–`pb`). */
+function blockLand(bounds: readonly Boundary[], i: number): { xa: number; xb: number; pa: number; pb: number } {
+  const left = bounds[i] as Boundary;
+  const right = bounds[i + 1] as Boundary;
+  const xa = left.x1;
+  const xb = right.x0;
+  return { xa, xb, pa: left.crossing ? xa : xa + DITCH, pb: ditchBefore(bounds, i + 1) ? xb - DITCH : xb };
+}
+
 /** A segment's layout, world distances, frozen. */
 interface SegmentLayout {
   readonly roads: readonly LandRoad[];
@@ -498,6 +531,21 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     return next++;
   };
 
+  // The rows' uses, block by block, from a biome drawn per row by the weights at the block's middle.
+  const blockUses: RowUse[][] = [];
+  /** Open land's weight per block: where it meets forest or mountain, the woods' edge has orchards and groves. */
+  const openWeight: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const { pa, pb } = blockLand(bounds, i);
+    biomeWeights(seed, (pa + pb) / 2, weights);
+    const uses: RowUse[] = [];
+    for (let row = 0; row < ROWS; row++) uses.push(rowUse(drawBiome(weights, hash01(seed, k * LAND_ID_STRIDE + i, SALT_ROW_BIOME + row))));
+    blockUses.push(uses);
+    openWeight.push(weights.paddies + weights.village + weights.river + weights.coast);
+  }
+  /** Whether block i is a hamlet from its nearest row to its furthest. */
+  const allHamlet = (i: number): boolean => blockUses[i]?.every((u) => u === 'hamlet') ?? false;
+
   // Each boundary's road, and the lateral span its track and ditches keep (null for a lane).
   const spans: ([number, number] | null)[] = [];
   const crossRoads: (LandRoad | null)[] = [];
@@ -510,42 +558,52 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     // Clipped as one with room for a ditch either side, so the track and its ditches agree.
     const span = crossSpan(ex, b.x0 - DITCH, b.x1 + DITCH);
     spans.push(span);
-    crossRoads.push(span ? { id: boundaryId(i), kind: 'track', axis: 'across', crossing: null, x0: b.x0, x1: b.x1, lateral0: span[0], lateral1: span[1] } : null);
+    // Between two blocks that are hamlet all the way out, the cross track is one of its lanes.
+    const kind: RoadKind = i > 0 && i < n && allHamlet(i - 1) && allHamlet(i) ? 'lane' : 'track';
+    crossRoads.push(span ? { id: boundaryId(i), kind, axis: 'across', crossing: null, x0: b.x0, x1: b.x1, lateral0: span[0], lateral1: span[1] } : null);
   });
   for (let i = 0; i < n; i++) {
     const road = crossRoads[i];
     if (road) roads.push(road);
   }
-  /** Whether boundary i (a cross track) has a ditch on its −x side: the block before it has a lane on its other side. */
-  const ditchBefore = (i: number): boolean => !bounds[i]?.crossing && i > 0 && !!bounds[i - 1]?.crossing;
-
   for (let i = 0; i < n; i++) {
     const left = bounds[i] as Boundary;
-    const right = bounds[i + 1] as Boundary;
     const block = k * LAND_ID_STRIDE + i;
-    const xa = left.x1;
-    const xb = right.x0;
-    const pa = left.crossing ? xa : xa + DITCH;
-    const pb = ditchBefore(i + 1) ? xb - DITCH : xb;
+    const { xa, xb, pa, pb } = blockLand(bounds, i);
     const near: (LandRoad | LandDitch)[] = [];
     for (const r of [crossRoads[i], crossRoads[i + 1]]) if (r) near.push(r);
 
-    // The rows' uses, from a biome drawn per row by the weights at the block's middle.
-    biomeWeights(seed, (pa + pb) / 2, weights);
-    const uses: RowUse[] = [];
-    for (let row = 0; row < ROWS; row++) uses.push(rowUse(drawBiome(weights, hash01(seed, block, SALT_ROW_BIOME + row))));
-    // Open land's weight: where it meets forest or mountain, the woods' edge has orchards and groves.
-    const open = weights.paddies + weights.village + weights.river + weights.coast;
+    const uses = blockUses[i] as RowUse[];
+    const open = openWeight[i] as number;
     const farmland = (row: number): boolean => uses[row] === 'farm' || uses[row] === 'dry';
 
-    // Parallel tracks along the row edges, where the block calls for one.
+    // The hamlet's rows, in runs of neighbouring ones, and whether each run is laid out with
+    // spines: where its edges have a road for them to meet, or can have one.
+    const zones: { first: number; last: number; spines: boolean }[] = [];
+    for (let row = 0; row < ROWS; row++) {
+      if (uses[row] !== 'hamlet') continue;
+      const run = zones.at(-1);
+      if (run?.last === row - 1) run.last = row;
+      else zones.push({ first: row, last: row, spines: false });
+    }
+    for (const z of zones) {
+      z.spines =
+        xb - xa >= 2 * HAMLET_LOT_MIN_DEPTH_M &&
+        (z.first === 0 || farmland(z.first - 1)) &&
+        (z.last === ROWS - 1 || farmland(z.last + 1)) &&
+        wantsSpines(seed, block, z.first);
+    }
+
+    // Parallel tracks along the row edges, where the block calls for one or a hamlet's spines
+    // are to meet one.
     const rowEdges: number[] = [MIDDLE_BAND_MIN];
     const rowStarts: number[] = [MIDDLE_BAND_MIN];
-    const along: { lateral0: number; lateral1: number; pieces: [number, number][] }[] = [];
+    const along: { edge: number; lateral0: number; lateral1: number; pieces: [number, number][]; tracks: LandRoad[] }[] = [];
     LANDUSE_ROW_EDGES.forEach((nominal, e) => {
       const edge = nominal + hash01(seed, block, SALT_ROW_EDGE + e) * LANDUSE_ROW_EDGE_JITTER_M;
       rowEdges.push(edge);
-      const wanted = hash01(seed, block, SALT_PARALLEL + e) < LANDUSE_PARALLEL_TRACK_SHARE && (farmland(e) || farmland(e + 1));
+      const met = zones.some((z) => z.spines && (z.first === e + 1 || z.last === e));
+      const wanted = met || (hash01(seed, block, SALT_PARALLEL + e) < LANDUSE_PARALLEL_TRACK_SHARE && (farmland(e) || farmland(e + 1)));
       if (!wanted) {
         rowStarts.push(edge);
         return;
@@ -554,7 +612,8 @@ function computeSegment(seed: number, k: number): SegmentLayout {
       // The ditch on the farmland's side; by hash where both sides are.
       const inner = farmland(e) && (!farmland(e + 1) || hash01(seed, block, SALT_PARALLEL_SIDE + e) < 0.5);
       const pieces = ex.pieces(xa, xb, edge, edge + CORRIDOR, LANDUSE_CORRIDOR_MIN_M);
-      along.push({ lateral0: edge, lateral1: edge + CORRIDOR, pieces });
+      const tracks: LandRoad[] = [];
+      along.push({ edge: e, lateral0: edge, lateral1: edge + CORRIDOR, pieces, tracks });
       for (const [x0, x1] of pieces) {
         const track: LandRoad = {
           id: id(),
@@ -577,18 +636,21 @@ function computeSegment(seed: number, k: number): SegmentLayout {
           lateral1: inner ? edge + DITCH : edge + CORRIDOR,
         };
         roads.push(track);
+        tracks.push(track);
         ditches.push(ditch);
         near.push(track, ditch);
       }
     });
     rowEdges.push(MIDDLE_BAND_MAX);
 
-    // The cross tracks' ditches on this block's side, under the parallel tracks that run over them.
+    // The cross tracks' ditches on this block's side, under the parallel tracks that run over
+    // them, and piped under a hamlet's rows, whose lots come up to the track.
     const crossDitch = (b: number, x0: number, x1: number): void => {
       const span = spans[b];
       if (!span || x1 - x0 <= EPS) return;
       const over: [number, number][] = [];
       for (const a of along) if (a.pieces.some(([p0, p1]) => p0 < x1 && p1 > x0)) over.push([a.lateral0, a.lateral1]);
+      for (const z of zones) over.push([rowStarts[z.first] as number, rowEdges[z.last + 1] as number]);
       for (const [l0, l1] of cutSpan(Math.max(span[0], MIDDLE_BAND_MIN), span[1], over)) {
         const ditch: LandDitch = { id: id(), kind: 'ditch', axis: 'across', track: boundaryId(b), x0, x1, lateral0: l0, lateral1: l1 };
         ditches.push(ditch);
@@ -596,12 +658,45 @@ function computeSegment(seed: number, k: number): SegmentLayout {
       }
     };
     if (!left.crossing) crossDitch(i, xa, pa);
-    if (ditchBefore(i + 1)) crossDitch(i + 1, pb, xb);
+    if (ditchBefore(bounds, i + 1)) crossDitch(i + 1, pb, xb);
 
-    // The parcels: a row each, farmland cut across the line into a few.
+    // The hamlet's lanes and lots.
+    for (const z of zones) {
+      const tracksAt = (e: number): LandRoad[] => along.find((a) => a.edge === e)?.tracks ?? [];
+      const zone: HamletZone = {
+        block,
+        x0: xa,
+        x1: xb,
+        rows: Array.from({ length: z.last - z.first + 1 }, (_, r) => ({ row: z.first + r, lateral0: rowStarts[z.first + r] as number, lateral1: rowEdges[z.first + r + 1] as number })),
+        before: crossRoads[i] ?? null,
+        after: crossRoads[i + 1] ?? null,
+        near: tracksAt(z.first - 1),
+        far: tracksAt(z.last),
+      };
+      const { lanes, land } = layoutZone(seed, zone, z.spines, ex, (axis, box) => ({ id: id(), kind: 'lane', axis, crossing: null, ...box }));
+      roads.push(...lanes);
+      for (const { row, front, ...box } of land) {
+        const lot =
+          front !== null &&
+          ex.clear(box.x0, box.x1, box.lateral0, box.lateral1) &&
+          ex.reachOver(box.x0, box.x1) >= box.lateral1 &&
+          villagePresent(seed, box.x0) &&
+          villagePresent(seed, box.x1);
+        if (lot) {
+          const own = id();
+          parcels.push({ id: own, kind: 'hamlet', ...box, lot: furnishLot(seed, own, box, front.side, front.road.id, row) });
+          continue;
+        }
+        // Land an exclusion cuts, or no road runs along: the hamlet's, with no lot on it.
+        for (const [x0, x1] of ex.pieces(box.x0, box.x1, box.lateral0, box.lateral1, HOUSE_LOT_M)) parcels.push({ id: id(), kind: 'hamlet', ...box, x0, x1 });
+      }
+    }
+
+    // The other rows' parcels: a row each, farmland cut across the line into a few.
     const mine: LandParcel[] = [];
     for (let row = 0; row < ROWS; row++) {
       const use = uses[row] as RowUse;
+      if (use === 'hamlet') continue;
       const l0 = rowStarts[row] as number;
       const l1 = rowEdges[row + 1] as number;
       const depth = l1 - l0;
@@ -618,7 +713,6 @@ function computeSegment(seed: number, k: number): SegmentLayout {
         const r = hash01(seed, block, SALT_FARM + row * 8 + part);
         if (use === 'farm') kind = r < PADDY_SHARE ? 'paddy' : 'field';
         else if (use === 'dry') kind = 'field';
-        else if (use === 'hamlet') kind = 'hamlet';
         else if (open > 0) kind = hash01(seed, block, SALT_WOODS + row) < LANDUSE_ORCHARD_SHARE ? 'orchard' : 'grove';
         else kind = 'forest';
         for (const [x0, x1] of ex.pieces(pa, pb, lateral0, lateral1, LANDUSE_PARCEL_MIN_LENGTH_M)) {
@@ -635,6 +729,7 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     }
     parcels.push(...mine);
   }
+  for (const { lot } of parcels) if (lot) for (const part of [lot.entrance, lot.yard, lot.garden, lot]) Object.freeze(part);
   return Object.freeze({ roads: freezeAll(roads), ditches: freezeAll(ditches), parcels: freezeAll(parcels) });
 }
 
@@ -670,7 +765,12 @@ export function landUseIn(seed: number, from: number, to: number): LandUse {
 export function generateLandUse(seed: number, start: number, end: number): LandUse {
   const world = landUseIn(seed, start, end);
   const local = <T extends LandBox>(i: T): T => ({ ...i, x0: i.x0 - start, x1: i.x1 - start });
-  return { roads: world.roads.map(local), ditches: world.ditches.map(local), parcels: world.parcels.map(local) };
+  const parcel = (p: LandParcel): LandParcel => {
+    if (!p.lot) return local(p);
+    const { entrance, yard, garden } = p.lot;
+    return { ...local(p), lot: { ...p.lot, entrance: { ...entrance, x: entrance.x - start }, yard: yard && local(yard), garden: local(garden) } };
+  };
+  return { roads: world.roads.map(local), ditches: world.ditches.map(local), parcels: world.parcels.map(parcel) };
 }
 
 const contains = (i: LandBox, x: number, lateral: number): boolean => x >= i.x0 && x < i.x1 && lateral >= i.lateral0 && lateral < i.lateral1;

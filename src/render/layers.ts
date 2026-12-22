@@ -87,7 +87,10 @@ export const GROUND_COVER_DRAW: GroundCoverDraw = {
   // An orchard's trees stand in mown grass (render/forests.ts draws the trees).
   orchard: 'grass',
   grove: 'none',
-  hamlet: 'none',
+  // A hamlet's lots are their yards and gardens; what land it has beyond them is rough grass.
+  hamlet: 'grass',
+  yard: 'yard',
+  garden: 'garden',
   forest: 'none',
   verge: 'grass',
   // Under the coast's sea wall, sand and sea (render/coastLayer.ts), as the verge it meets.

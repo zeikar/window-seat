@@ -115,8 +115,6 @@ const unit = (a: V3): V3 => {
 };
 const lower = (p: V3, d: number): V3 => [p[0], p[1] - d, p[2]];
 
-/** Height of a house's gravel yard above the ground (m): enough to stay in front of it far away. */
-const YARD_HEIGHT = 0.06;
 /** Thickness of a roof slab at its edges (m). */
 const ROOF_THICKNESS = 0.14;
 
@@ -255,19 +253,6 @@ export function houseGeometry(type: HouseType): BufferGeometry {
   const hz = s.depth / 2 + s.overhang;
   const eave = s.wallHeight - s.overhang * s.pitch;
   const ridge = s.wallHeight + (s.depth / 2) * s.pitch;
-  // The gravel yard round the walls, just above the ground.
-  const yx = s.width / 2 + s.yard;
-  const yz = s.depth / 2 + s.yard;
-  b.swatch(
-    [
-      [-yx, YARD_HEIGHT, yz],
-      [yx, YARD_HEIGHT, yz],
-      [yx, YARD_HEIGHT, -yz],
-      [-yx, YARD_HEIGHT, -yz],
-    ],
-    'gravel',
-    [0, 1, 0],
-  );
   if (type === 'storehouse') {
     // A kura: a dark footing and lower wall, white plaster above.
     const skirt = 1.3;
@@ -510,13 +495,10 @@ export const villageLayer: LayerKind<ChunkDescription> = {
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
     const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { width: HOUSE_OUTLINE_WIDTH_M });
-    const groundMaterial = createSurfaceMaterial(look, 'grass', { color: VILLAGE.yard, map: textures.grass });
     return {
       create(): FeatureLayer<ChunkDescription> {
         const object = new Group();
         object.name = 'villages';
-        const ground = new CoverGround(groundMaterial, 'hamlet');
-        object.add(ground.mesh);
         const houses = houseGeometries.map((g, t) => {
           const mesh = new InstancedMesh(g, material, MAX_HOUSES_PER_TYPE);
           mesh.name = `houses-${HOUSE_TYPES[t]}`;
@@ -539,7 +521,6 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         return {
           object,
           build(chunk) {
-            ground.build(chunk);
             counts.fill(0);
             for (const h of chunk.middle.houses) {
               const t = HOUSE_TYPES.indexOf(h.type);
@@ -562,7 +543,6 @@ export const villageLayer: LayerKind<ChunkDescription> = {
             vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0, vendingOutlines[k]));
           },
           dispose() {
-            ground.dispose();
             for (const mesh of [...houses, ...vending]) mesh.dispose();
           },
         };
@@ -571,7 +551,6 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         for (const g of [...houseGeometries, ...vendingGeometries]) g.dispose();
         material.dispose();
         outlineMaterial.dispose();
-        groundMaterial.dispose();
       },
     };
   },

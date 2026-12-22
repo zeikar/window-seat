@@ -1,5 +1,5 @@
 import { Color, ShaderMaterial, type Texture } from 'three';
-import { LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
+import { GARDEN_ROW_M, LEVEE_WIDTH_M, RICE_OPACITY, RICE_ROW_COVER, RICE_ROW_M, RIDGE_FOG_STEPS, RIDGE_LAYERS } from '../config';
 import { ALBEDO, CROSSING, LAND } from '../palette';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
@@ -87,6 +87,10 @@ uniform vec3 uAsphalt;
 uniform vec3 uTrack[3];
 uniform vec3 uDitch[2];
 uniform vec3 uDitchWater;
+uniform vec3 uYard[2];
+uniform vec3 uGardenSoil;
+uniform vec3 uGardenRow[2];
+uniform float uGardenRowM;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -150,6 +154,27 @@ void main() {
   } else if (vKind < 1.5) {
     // Dry fields: flat patches of colour with the grass strokes softened into them.
     color = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade) * light + lift;
+  } else if (vKind > 7.5) {
+    // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
+    // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
+    // they never strobe, and fade to their average where they are too narrow to draw. Round the
+    // edge of either, the grass comes in, ragged with its grain.
+    float grain = (grass.r + grass.g + grass.b) / 3.0;
+    vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.5);
+    vec3 body;
+    if (vKind < 8.5) {
+      body = mix(uYard[0], uYard[1], vShade) * (0.92 + 0.16 * grain);
+    } else {
+      float rows = vLocal.y / uGardenRowM;
+      float fw = max(fwidth(rows), 1e-4);
+      float d = abs(fract(rows) - 0.5) * 2.0 + 0.5 * (grain - 0.5);
+      float plants = 1.0 - smoothstep(0.55 - fw, 0.55 + fw, d);
+      plants = mix(plants, 0.55, smoothstep(0.35, 0.8, fw));
+      body = mix(uGardenSoil * (0.85 + 0.3 * grain), mix(uGardenRow[0], uGardenRow[1], vShade) * (0.8 + 0.4 * grain), plants);
+    }
+    vec2 inside = min(vLocal, vSize - vLocal);
+    float worn = 1.0 - smoothstep(0.05, 0.35, min(inside.x, inside.y) + 0.5 * (grain - 0.5));
+    color = mix(body, verge, 0.85 * worn) * light + lift;
   } else if (vKind > 5.5) {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
@@ -216,8 +241,8 @@ void main() {
  * The middle band's ground: paddies (`aKind` 0) and dry fields (1) as flat strips, with
  * `aLocal` the position within the parcel and `aSize` its size (m), for the levees; the land
  * use's lanes (2), farm tracks (3), ditches' concrete (4) and water (5), upright where they stand
- * (render/roads.ts, GROUND_KIND); plain grass (6) and a paddy's raised levees (7)
- * (render/parcels.ts).
+ * (render/roads.ts, GROUND_KIND); plain grass (6), a paddy's raised levees (7)
+ * (render/parcels.ts), and a hamlet lot's yard (8) and garden (9).
  */
 export function createGroundMaterial(look: Look, water: Texture, grass: Texture): ShaderMaterial {
   const material = new ShaderMaterial({
@@ -241,6 +266,10 @@ export function createGroundMaterial(look: Look, water: Texture, grass: Texture)
       uTrack: { value: LAND.track.map((c) => new Color(c)) },
       uDitch: { value: LAND.ditch.map((c) => new Color(c)) },
       uDitchWater: { value: new Color(LAND.ditchWater) },
+      uYard: { value: LAND.yard.map((c) => new Color(c)) },
+      uGardenSoil: { value: new Color(LAND.gardenSoil) },
+      uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
+      uGardenRowM: { value: GARDEN_ROW_M },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,

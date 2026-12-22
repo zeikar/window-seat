@@ -151,11 +151,11 @@ export interface FarChunk {
 
 /**
  * How the middle band's own ground draws a strip of a cover: as a rice paddy (with its raised
- * levees: render/parcels.ts), as a dry field, as plain grass, or not at all (`none`), leaving the
- * strip to a feature layer that draws that cover itself. The table lives in render/layers.ts
- * (GROUND_COVER_DRAW).
+ * levees: render/parcels.ts), as a dry field, as plain grass, as a hamlet lot's bare yard or its garden, or
+ * not at all (`none`), leaving the strip to a feature layer that draws that cover itself. The
+ * table lives in render/layers.ts (GROUND_COVER_DRAW).
  */
-export type GroundDraw = 'paddy' | 'field' | 'grass' | 'none';
+export type GroundDraw = 'paddy' | 'field' | 'grass' | 'yard' | 'garden' | 'none';
 export type GroundCoverDraw = Readonly<Record<GroundCover, GroundDraw>>;
 
 /** The ground material's `aKind` for a drawn strip (render/roads.ts, GROUND_KIND). */
@@ -169,13 +169,13 @@ export const MAX_WIRE_SPANS = MAX_POLES * WIRE_ATTACH_HEIGHTS.length;
 export const MAX_FENCE_POSTS = Math.ceil(CHUNK_LENGTH / FENCE_POST_SPACING) + 1;
 export const MAX_FENCE_RAILS = MAX_FENCE_POSTS * FENCE_RAIL_HEIGHTS.length;
 /**
- * Most ground strips in one chunk: a strip per parcel (the land use's pool,
- * MAX_LAND_PARCELS_PER_CHUNK, holds them all) and the verge and shore pieces between them beside
- * the line's features. The most measured is 32 (19 of them verge and shore) over 300 seeds × 300
+ * Most ground strips in one chunk: a strip per parcel, two per hamlet lot with a house (its yard
+ * and its garden), and the verge and shore pieces between them beside the line's features. The
+ * most measured is 140 (in a hamlet's core; 19 verge and shore elsewhere) over 300 seeds × 300
  * chunks, so the pool is sized from that with headroom (render/World.test.ts checks a sample of
  * chunks stays within 80% of it). A chunk beyond it would drop its extra strips, not fail.
  */
-export const MAX_GROUND_STRIPS = 48;
+export const MAX_GROUND_STRIPS = 192;
 /** Embankment samples per chunk, both ends included. */
 export const EMBANKMENT_SAMPLES = Math.round(CHUNK_LENGTH / EMBANKMENT_SAMPLE_STEP) + 1;
 /** A far chunk's length (m). */

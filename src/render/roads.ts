@@ -5,6 +5,8 @@ import {
   LANDUSE_DITCH_WALL_M,
   LANDUSE_DITCH_WATER_M,
   LANDUSE_TRACK_TOP_M,
+  MIDDLE_BAND_MAX,
+  MIDDLE_BAND_MIN,
   NEAR_GROUND_OUTER,
 } from '../config';
 import type { ChunkDescription } from '../world/generate';
@@ -19,7 +21,8 @@ import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, t
  * them and nothing fights their depth.
  *
  * - A lane (a crossing's road running on from the foot of its ramp, where the crossing layer's
- *   road ends: render/crossings.ts) is the crossing road's asphalt, CROSSING_ROAD_LIFT_M up.
+ *   road ends: render/crossings.ts; and a hamlet's lanes: world/hamlets.ts) is the crossing
+ *   road's asphalt, CROSSING_ROAD_LIFT_M up.
  * - A farm track is packed earth and gravel, LANDUSE_TRACK_TOP_M up, with its sides down to the
  *   ground; the shader draws its wheel ruts, the grass along its crown and its edges worn into
  *   the verge. A cross track comes in over the near band's grass from beyond the line's poles.
@@ -39,16 +42,21 @@ import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, t
 /**
  * The ground material's `aKind` of each surface it draws (render/worldMaterials.ts): a paddy's
  * water, a dry field, a lane, a farm track, a ditch's concrete and its water, plain grass (the
- * verge, an orchard's floor) and a paddy's raised levee (render/parcels.ts).
+ * verge, an orchard's floor), a paddy's raised levee (render/parcels.ts), and a hamlet lot's bare
+ * yard and its garden (world/hamlets.ts).
  */
-export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7 } as const;
+export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7, yard: 8, garden: 9 } as const;
 export type GroundKind = (typeof GROUND_KIND)[keyof typeof GROUND_KIND];
 
 /** How far below the ground the sides of a road or ditch reach, under the strips round it (m). */
 export const LAND_SKIRT_M = 0.06;
 
+/** A lane's mouth reaches this far either side of the edge it opens (m), this far above the lane. */
+const MOUTH_REACH_M = 0.25;
+const MOUTH_LIFT_M = 0.012;
+
 /** The most quads one road, and one ditch, is drawn with. */
-export const QUADS_PER_ROAD = 4;
+export const QUADS_PER_ROAD = 6;
 export const QUADS_PER_DITCH = 10;
 /** The most quads a chunk's land use is drawn with. */
 export const MAX_LAND_QUADS = MAX_LAND_ROADS_PER_CHUNK * QUADS_PER_ROAD + MAX_LAND_DITCHES_PER_CHUNK * QUADS_PER_DITCH;
@@ -183,7 +191,7 @@ const owns = (length: number, x: number): boolean => x >= 0 && x < length;
 
 /**
  * A road: its top (its width across `local.x`, so the shader finds its edges, ruts and crown),
- * its side turned towards the line and its ends. A lane's side at the ramp's foot is under the
+ * its side turned towards the line and its ends. A crossing's lane's side at the ramp's foot is under the
  * crossing's ramp, and a road's far side faces away from the line: neither is drawn.
  */
 function writeRoad(w: GroundWriter, r: LandRoad, length: number): void {
@@ -198,11 +206,26 @@ function writeRoad(w: GroundWriter, r: LandRoad, length: number): void {
   if (r.axis === 'across') {
     // Across its width along the line, along it across the line.
     w.quad('up', x0, x1, r.lateral0, r.lateral1, top, top, kind, shade, x0 - r.x0, 0, x1 - x0, dl, dx, dl);
-    if (r.kind === 'track') w.quad('-lateral', x0, x1, r.lateral0, r.lateral0, -LAND_SKIRT_M, top, kind, shade, 0, 0, 0, 0, dx, dl);
+    if (r.crossing === null) w.quad('-lateral', x0, x1, r.lateral0, r.lateral0, -LAND_SKIRT_M, top, kind, shade, 0, 0, 0, 0, dx, dl);
   } else {
     // Along the line: `local.x` runs across its width (lateral), `local.y` along it.
     w.quad('up', x0, x1, r.lateral0, r.lateral1, top, top, kind, shade, 0, x0 - r.x0, dl, x1 - x0, dl, dx, true);
     w.quad('-lateral', x0, x1, r.lateral0, r.lateral0, -LAND_SKIRT_M, top, kind, shade, 0, 0, 0, 0, dl, dx);
+  }
+  // A hamlet's lane opens into the roads it meets: asphalt over their edge line at its mouths.
+  if (r.kind === 'lane' && r.crossing === null) {
+    const mouth = (a0: number, a1: number, l0: number, l1: number): void => {
+      const c0 = Math.max(a0, 0);
+      const c1 = Math.min(a1, length);
+      if (c1 > c0) w.quad('up', c0, c1, l0, l1, top + MOUTH_LIFT_M, top + MOUTH_LIFT_M, kind, shade, 1, 1, 0, 0, 100, 100);
+    };
+    if (r.axis === 'along') {
+      mouth(r.x0 - MOUTH_REACH_M, r.x0 + MOUTH_REACH_M, r.lateral0, r.lateral1);
+      mouth(r.x1 - MOUTH_REACH_M, r.x1 + MOUTH_REACH_M, r.lateral0, r.lateral1);
+    } else {
+      if (r.lateral0 >= MIDDLE_BAND_MIN) mouth(r.x0, r.x1, r.lateral0 - MOUTH_REACH_M, r.lateral0 + MOUTH_REACH_M);
+      if (r.lateral1 < MIDDLE_BAND_MAX) mouth(r.x0, r.x1, r.lateral1 - MOUTH_REACH_M, r.lateral1 + MOUTH_REACH_M);
+    }
   }
   if (owns(length, r.x0)) w.quad('-x', r.x0, r.x0, r.lateral0, r.lateral1, -LAND_SKIRT_M, top, kind, shade, 0, 0, 0, 0, 0, 0);
   if (owns(length, r.x1)) w.quad('+x', r.x1, r.x1, r.lateral0, r.lateral1, -LAND_SKIRT_M, top, kind, shade, 0, 0, 0, 0, 0, 0);
