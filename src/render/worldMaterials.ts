@@ -17,6 +17,7 @@ import {
   RIDGE_HILL_ASPECT,
   RIDGE_LAYERS,
   RIDGE_RELIEF,
+  RIDGE_RELIEF_LOW_LAYERS,
   RIDGE_SKY_LIFT,
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
@@ -437,6 +438,10 @@ void main() {
   vLit = uRidgeLit[layer] * (uSunColor + uAmbient);
   vRelief = uRidgeRelief[layer];
   vSpurs = uRidgeSpurs[layer];
+  #ifndef SURFACE_ENV_MAP
+    // Low reads the relief on the nearest layers only: the farther take their crests' slopes.
+    if (layer >= RIDGE_RELIEF_LOW) vRelief.z = 0.0;
+  #endif
   vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
   vAlong = position.x + uRidgePhase[layer];
@@ -518,7 +523,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     const { tileM, spurs, soften } = RIDGE_RELIEF[layer]!;
     return new Vector4(1 / tileM, (spurs ? RIDGE_HILL_ASPECT : 1) / tileM, RIDGE_FORM.relief[layer]!, soften);
   };
-  return new ShaderMaterial({
+  const material = new ShaderMaterial({
     name: 'ridge',
     uniforms: {
       ...skyColorUniforms(look),
@@ -533,6 +538,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     },
     defines: {
       RIDGE_LAYERS: RIDGE_LAYERS.length,
+      RIDGE_RELIEF_LOW: RIDGE_RELIEF_LOW_LAYERS,
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),
@@ -543,4 +549,6 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     vertexShader: RIDGE_VERTEX,
     fragmentShader: RIDGE_FRAGMENT,
   });
+  // It mirrors nothing, but Low's cheaper relief goes by the same define.
+  return reflectSky(look, material);
 }
