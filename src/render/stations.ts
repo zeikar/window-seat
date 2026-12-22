@@ -1,73 +1,57 @@
 import {
   BoxGeometry,
-  type BufferGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  DynamicDrawUsage,
   Group,
   InstancedMesh,
   Matrix4,
+  Mesh,
+  Points,
   Quaternion,
   type ShaderMaterial,
+  Sphere,
   SRGBColorSpace,
   Texture,
   Vector3,
 } from 'three';
 import {
-  CHUNK_LENGTH,
-  PLATFORM_BACK_LATERAL_M,
-  PLATFORM_HEIGHT_M,
-  STATION_BENCH_DEPTH_M,
-  STATION_BENCH_HEIGHT_M,
-  STATION_BENCH_LENGTH_M,
-  STATION_BENCH_SEAT_M,
   STATION_BOARD_BOTTOM_M,
   STATION_BOARD_HEIGHT_M,
-  STATION_BOARD_POST_INSET_M,
-  STATION_BOARD_POST_RADIUS_M,
   STATION_BOARD_TEXTURE_HEIGHT,
   STATION_BOARD_TEXTURE_WIDTH,
   STATION_BOARD_TEXTURES,
-  STATION_BOARD_THICKNESS_M,
   STATION_BOARD_WIDTH_M,
-  STATION_RAILING_HEIGHT_M,
-  STATION_RAILING_POST_SPACING_M,
-  STATION_RAILING_RAIL_HEIGHTS,
-  STATION_RAILING_SIZE_M,
-  STATION_ROOF_BACK_HEIGHT_M,
-  STATION_ROOF_FRONT_HEIGHT_M,
-  STATION_ROOF_FRONT_LATERAL_M,
-  STATION_ROOF_THICKNESS_M,
-  STATION_PILLAR_LATERAL_M,
-  STATION_PILLAR_SPACING_M,
-  STATION_PILLARS,
-  STATION_RAFTER_DEPTH_M,
-  STATION_RAFTER_WIDTH_M,
-  STATION_SEAM_OVERLAP_M,
   TRAVEL_SCREEN_X,
-  VENDING_HEIGHT_M,
-  VENDING_WIDTH_M,
 } from '../config';
-import { ALBEDO, canvasColor, NEUTRAL_ALBEDO, STATION, STATION_BOARD, VENDING } from '../palette';
+import { canvasColor, NEUTRAL_ALBEDO, STATION, STATION_BOARD } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import type { StationName } from '../world/stationNames';
-import { ownsPoint } from '../world/line';
-import { MAX_STATION_PROPS, pillarOffsets, roofTopAt, type StationBoardProp, type StationProp } from '../world/stations';
-import { getStationTextures } from './bake';
+import { MAX_STATION_PROPS, type StationBoardProp } from '../world/stations';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
 import { STATION_FONT_FAMILY, STATION_FONT_WEIGHT, stationFontLoaded } from './fonts';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
+import { FACE_GAP_M, MAX_STATION_QUADS, TrimWriter, writeStation, type StationParts } from './stationMesh';
+import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 
 /*
- * The stations (#27): a near-band feature layer drawing the props world/stations.ts places in
- * each chunk (`near.stations`): the platform, its roof and pillars, the name boards, the bench,
- * the vending machine and the railing along the platform's back. Every structure is toon-shaded
- * with an inverted-hull outline, or inked by the depth edges from Medium up (post/edges.ts); colours come from palette.ts (STATION, STATION_BOARD, VENDING).
+ * The stations (#27, #69): a near-band feature layer drawing the props world/stations.ts places
+ * in each chunk (`near.stations`). Each slot draws a station in at most three calls a pass:
+ * - its trim: the platform, the roof, the railing and all the furniture, one mesh of one material
+ *   over the painted trim atlas (stationAtlas.ts, stationMesh.ts), so a new fitting costs
+ *   triangles but no draw, here or in any shadow cascade;
+ * - the trim's inverted-hull outline, over the same vertices, up to where the laid surfaces and
+ *   the thin fittings begin; from Medium up the depth edges ink the station instead
+ *   (post/edges.ts);
+ * - the name boards' faces, whose texture is their own.
+ * Colours come from palette.ts (STATION, STATION_BOARD, VENDING, NOTICES).
  *
- * Each slot has fixed pools (InstancedMesh, MAX_STATION_PROPS of each kind) refilled in place
- * for each chunk. The name boards are painted with Canvas2D into a pool of textures the kind
- * shares (STATION_BOARD_TEXTURES of them, picked by station number): every board of a station
- * shows the same face, so all the chunks of one station share one texture, and stations using
- * the same texture are far further apart than the near band's slots reach (a unit test checks
- * it). A board is painted when a chunk with boards is built and its texture shows another
- * station, never per frame, with the station-name font subset alone (render/fonts.ts). Until
+ * The vertex arrays are fixed (MAX_STATION_QUADS) and refilled in place for each chunk. The name
+ * boards are painted with Canvas2D into a pool of textures the kind shares
+ * (STATION_BOARD_TEXTURES of them, picked by station number): every board of a station shows the
+ * same face, so all the chunks of one station share one texture, and stations using the same
+ * texture are far further apart than the near band's slots reach (a unit test checks it). A board
+ * is painted when a chunk with boards is built and its texture shows another station, never per
+ * frame, with the station-name font subset alone (render/fonts.ts). Until
  * that face has loaded, boards are painted without their text; the kind paints them again,
  * once, when the face is ready. So the textures are made once, uploaded once each, and only
  * repainted in place.
@@ -219,81 +203,16 @@ export interface StationLayerOptions {
 const scratch = new Matrix4();
 const position = new Vector3();
 const scale = new Vector3();
-const rotation = new Quaternion();
 const noRotation = new Quaternion();
-const xAxis = new Vector3(1, 0, 0);
 
-/** The roof's fall towards the back, as a rotation about the line (radians; the back is lower). */
-const ROOF_TILT = -Math.atan2(
-  STATION_ROOF_FRONT_HEIGHT_M - STATION_ROOF_BACK_HEIGHT_M,
-  PLATFORM_BACK_LATERAL_M - STATION_ROOF_FRONT_LATERAL_M,
-);
-
-/** Rafters under one roof: every half pillar spacing from the first pillar to the last. */
-export const MAX_RAFTERS = 2 * (STATION_PILLARS - 1) + 1;
-
-/** Most railing posts in one chunk: one every spacing along the whole chunk, plus one. */
-export const MAX_RAILING_POSTS = Math.floor(CHUNK_LENGTH / STATION_RAILING_POST_SPACING_M) + 1;
-
-/** Everything a stations layer kind shares across its slots, made once per world. */
-interface StationKit {
-  /** A unit box, centred: every station part is an instance of it or of its open-ended copy. */
-  readonly box: BufferGeometry;
-  /** The same box without its ends (the ±x faces): the bodies of pieces a chunk edge may cut. */
-  readonly openBox: BufferGeometry;
-  readonly platform: ShaderMaterial;
-  readonly platformOutline: ShaderMaterial;
-  readonly roof: ShaderMaterial;
-  readonly roofOutline: ShaderMaterial;
-  readonly rafter: ShaderMaterial;
-  readonly rafterOutline: ShaderMaterial;
-  readonly pillar: ShaderMaterial;
-  readonly pillarOutline: ShaderMaterial;
-  readonly frame: ShaderMaterial;
-  readonly frameOutline: ShaderMaterial;
-  readonly railing: ShaderMaterial;
-  readonly railingOutline: ShaderMaterial;
-  readonly vending: ShaderMaterial;
-  readonly vendingOutline: ShaderMaterial;
-  readonly vendingFront: ShaderMaterial;
-  readonly wood: ShaderMaterial;
-  readonly woodOutline: ShaderMaterial;
-}
-
-/** One box of the bench: size (w, h, d) and centre (x, y, z), from the middle of its front at its foot. */
-type BenchPiece = readonly [number, number, number, number, number, number];
-
-/** The bench: a slatted wooden seat and back on two side frames, its front at z = 0, x centred. */
-const BENCH_PIECES: readonly BenchPiece[] = (() => {
-  const L = STATION_BENCH_LENGTH_M;
-  const D = STATION_BENCH_DEPTH_M;
-  const pieces: BenchPiece[] = [];
-  // Seat slats, front to back.
-  for (let i = 0; i < 3; i++) pieces.push([L, 0.045, D * 0.27, 0, STATION_BENCH_SEAT_M, -D * (0.15 + i * 0.3)]);
-  // Back slats, at the back.
-  for (let i = 0; i < 2; i++) pieces.push([L, 0.11, 0.035, 0, STATION_BENCH_SEAT_M + 0.18 + i * 0.16, -D + 0.02]);
-  // Side frames: legs, the back's uprights, and the rail under the seat.
-  for (const side of [-1, 1]) {
-    const x = side * (L / 2 - 0.12);
-    pieces.push([0.06, STATION_BENCH_SEAT_M, 0.06, x, STATION_BENCH_SEAT_M / 2, -0.08]);
-    pieces.push([0.06, STATION_BENCH_HEIGHT_M, 0.06, x, STATION_BENCH_HEIGHT_M / 2, -D + 0.02]);
-    pieces.push([0.06, 0.05, D, x, STATION_BENCH_SEAT_M - 0.05, -D / 2]);
-  }
-  return pieces;
-})();
-
-/** Boxes in one bench. */
-export const BENCH_PIECE_COUNT = BENCH_PIECES.length;
-
-/** How far a textured face (a board's, the vending machine's) stands in front of its box, and its thickness (m). */
-const FACE_GAP_M = 0.004;
+/** A board face's thickness (m). */
 const FACE_THICKNESS_M = 0.002;
 
 /**
  * A unit box whose painted faces read the right way round in the world's mirror image (render/
  * World.ts, TRAVEL_SCREEN_X): `u` runs along −x on the faces it runs along x on (±y and ±z), so
- * a texture on them (a name board's, the vending machine's front) is counter-mirrored. The ±x
- * faces, whose `u` runs across the line, keep theirs.
+ * a name board's texture on them is counter-mirrored. The ±x faces, whose `u` runs across the
+ * line, keep theirs.
  */
 export function readingBox(): BoxGeometry {
   const box = new BoxGeometry(1, 1, 1);
@@ -305,314 +224,141 @@ export function readingBox(): BoxGeometry {
   return box;
 }
 
-/** A unit box without its ends: BoxGeometry's first two faces, six indices each, are +x and −x. */
-function openBox(): BufferGeometry {
-  const box = new BoxGeometry(1, 1, 1);
-  box.setIndex(Array.from(box.getIndex()!.array).slice(12));
-  box.clearGroups();
-  return box;
+/** Everything a stations layer kind shares across its slots, made once per world. */
+interface StationKit {
+  /** A unit box, centred: every board face is an instance of it. */
+  readonly box: BufferGeometry;
+  readonly trim: ShaderMaterial;
+  readonly outline: ShaderMaterial;
 }
-
-/** How thick the closed cap on a cut piece's real end is (m). */
-export const END_CAP_M = 0.01;
 
 function createKit({ look, textures }: LayerContext): StationKit {
   return {
     box: readingBox(),
-    openBox: openBox(),
-    platform: createSurfaceMaterial(look, 'concrete', { color: STATION.platform, ink: 'solid' }),
-    platformOutline: createOutlineMaterial(look, STATION.platform, { large: true }),
-    roof: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.roof, ink: 'solid' }),
-    roofOutline: createOutlineMaterial(look, STATION.roof, { large: true }),
-    rafter: createSurfaceMaterial(look, 'paintedWood', { color: STATION.rafter, ink: 'solid' }),
-    rafterOutline: createOutlineMaterial(look, STATION.rafter, { large: true }),
-    pillar: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.pillar, ink: 'solid' }),
-    pillarOutline: createOutlineMaterial(look, STATION.pillar, { large: true }),
-    frame: createSurfaceMaterial(look, 'paintedMetal', { color: STATION_BOARD.frame, ink: 'solid' }),
-    frameOutline: createOutlineMaterial(look, STATION_BOARD.frame, { large: true }),
-    railing: createSurfaceMaterial(look, 'paintedMetal', { color: STATION.railing, ink: 'solid' }),
-    railingOutline: createOutlineMaterial(look, STATION.railing, { large: true }),
-    vending: createSurfaceMaterial(look, 'paintedMetal', { color: VENDING.cabinet, ink: 'solid' }),
-    vendingOutline: createOutlineMaterial(look, VENDING.band, { large: true }),
-    vendingFront: createSurfaceMaterial(look, 'plastic', { color: NEUTRAL_ALBEDO, map: getStationTextures().vendingFront, ink: 'solid' }),
-    // The bench is the fence's wood, but inked by the depth edges, as the station's other pieces.
-    wood: createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain, ink: 'solid' }),
-    woodOutline: createOutlineMaterial(look, ALBEDO.woodGrain[0], { large: true }),
+    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid' }),
+    outline: createOutlineMaterial(look, STATION.ink, { large: true }),
   };
 }
 
-/** Outline hulls by their source pool. */
-const hulls = new WeakMap<InstancedMesh, InstancedMesh>();
-
-/**
- * An instanced pool of `count`, optionally outlined, named and added to `group`. `culled`
- * false draws it whenever its slot holds a station, in view or not: only the textured faces,
- * so their textures upload at the first station, never later.
- */
-function pool(
-  group: Group,
-  name: string,
-  geometry: BufferGeometry,
-  material: ShaderMaterial,
-  count: number,
-  outline?: ShaderMaterial,
-  culled = true,
-): InstancedMesh {
-  const mesh = new InstancedMesh(geometry, material, count);
-  mesh.name = name;
-  mesh.count = 0;
-  mesh.visible = false;
-  mesh.frustumCulled = culled;
-  group.add(mesh);
-  if (outline) {
-    const hull = createOutline(mesh, outline) as InstancedMesh;
-    hull.count = 0;
-    hull.visible = false;
-    hull.frustumCulled = culled;
-    hulls.set(mesh, hull);
-    group.add(hull);
-  }
-  return mesh;
+/** The index of `quads` quads of four vertices each. */
+function quadIndex(quads: number): BufferAttribute {
+  const index = new Uint16Array(quads * 6);
+  for (let q = 0; q < quads; q++) index.set([0, 1, 2, 0, 2, 3].map((i) => q * 4 + i), q * 6);
+  return new BufferAttribute(index, 1);
 }
 
-/** Refresh an instanced pool (and its outline) after `count` instances were written. */
-function finish(mesh: InstancedMesh, count: number): void {
-  mesh.count = count;
-  mesh.visible = count > 0;
-  mesh.instanceMatrix.needsUpdate = true;
-  // Bounds matter only to a pool that is culled.
-  if (count > 0 && mesh.frustumCulled) mesh.computeBoundingSphere();
-  const hull = hulls.get(mesh);
-  if (hull) {
-    hull.count = count;
-    hull.visible = count > 0;
-    if (count > 0 && hull.frustumCulled) hull.computeBoundingSphere();
-  }
-}
-
-/**
- * Lay a piece from x0 to x1 that a chunk edge may cut (the platform, the roof and its beam, the
- * railing's rails) with `place(body, a, b)`. Its body is open-ended (kit.openBox) and runs on a
- * little past a cut end, under the next chunk's piece: the two bodies' faces overlap flush in one
- * colour, with no end face or end-face outline between them, so no seam shows. Each real end is
- * closed by a thin capping box (outlined like the piece), inside the piece's extent.
- */
-function cutPiece(x0: number, x1: number, length: number, place: (body: boolean, a: number, b: number) => void): void {
-  const cut0 = x0 <= 0;
-  const cut1 = x1 >= length;
-  place(true, cut0 ? x0 - STATION_SEAM_OVERLAP_M : x0 + END_CAP_M, cut1 ? x1 + STATION_SEAM_OVERLAP_M : x1 - END_CAP_M);
-  if (!cut0) place(false, x0, x0 + END_CAP_M);
-  if (!cut1) place(false, x1 - END_CAP_M, x1);
-}
-
-/** Write a box instance: centre (x, height, −lateral), size, optional tilt about the line. */
-function setBox(mesh: InstancedMesh, i: number, x0: number, x1: number, l0: number, l1: number, b: number, t: number): void {
-  position.set((x0 + x1) / 2, (b + t) / 2, -(l0 + l1) / 2);
-  scale.set(x1 - x0, t - b, l1 - l0);
-  mesh.setMatrixAt(i, scratch.compose(position, noRotation, scale));
-}
-
-/** One slot's stations: fixed pools refilled per chunk; its boards show the kind's pooled textures. */
+/** One slot's stations: a trim mesh and its outline refilled per chunk; its boards show the kind's pooled textures. */
 class StationLayer implements FeatureLayer<ChunkDescription> {
   readonly object = new Group();
-  private readonly platforms: InstancedMesh;
-  private readonly platformEnds: InstancedMesh;
-  private readonly roofs: InstancedMesh;
-  private readonly roofEnds: InstancedMesh;
-  private readonly rafters: InstancedMesh;
-  private readonly beams: InstancedMesh;
-  private readonly beamEnds: InstancedMesh;
-  private readonly pillars: InstancedMesh;
-  private readonly frames: InstancedMesh;
+  private readonly writer = new TrimWriter(MAX_STATION_QUADS);
+  /** The trim's and the outline's: each pass draws its own first part of it. */
+  private readonly geometry = new BufferGeometry();
+  private readonly trim: Mesh;
+  private readonly hull: Mesh;
+  private parts: StationParts = { outlined: 0, casting: 0 };
   /** The board faces, one pool per pooled board texture (so no slot ever swaps a material). */
   private readonly faces: InstancedMesh[];
-  /** The face pool the current chunk's boards use. */
-  private face = 0;
-  private readonly posts: InstancedMesh;
-  private readonly benches: InstancedMesh;
-  private readonly cabinets: InstancedMesh;
-  private readonly fronts: InstancedMesh;
-  private readonly railPosts: InstancedMesh;
-  private readonly rails: InstancedMesh;
-  private readonly railEnds: InstancedMesh;
   private readonly boards: BoardTextures;
 
   constructor(kit: StationKit, boards: BoardTextures) {
     this.object.name = 'stations';
     this.boards = boards;
-    const M = MAX_STATION_PROPS;
-    const g = this.object;
-    this.platforms = pool(g, 'platform', kit.openBox, kit.platform, M.platform, kit.platformOutline);
-    this.platformEnds = pool(g, 'platform-ends', kit.box, kit.platform, 2 * M.platform, kit.platformOutline);
-    this.roofs = pool(g, 'station-roof', kit.openBox, kit.roof, M.roof, kit.roofOutline);
-    this.roofEnds = pool(g, 'station-roof-ends', kit.box, kit.roof, 2 * M.roof, kit.roofOutline);
-    this.rafters = pool(g, 'station-rafters', kit.box, kit.rafter, MAX_RAFTERS, kit.rafterOutline);
-    this.beams = pool(g, 'station-beam', kit.openBox, kit.rafter, M.roof, kit.rafterOutline);
-    this.beamEnds = pool(g, 'station-beam-ends', kit.box, kit.rafter, 2 * M.roof, kit.rafterOutline);
-    this.pillars = pool(g, 'station-pillars', kit.box, kit.pillar, M.pillar, kit.pillarOutline);
-    this.frames = pool(g, 'name-board-frames', kit.box, kit.frame, M.board, kit.frameOutline);
-    this.faces = boards.entries.map((_, i) => pool(g, `name-boards-${i}`, kit.box, boards.material(i), M.board, undefined, false));
-    this.posts = pool(g, 'name-board-posts', kit.box, kit.frame, M.board * 2, kit.frameOutline);
-    this.benches = pool(g, 'station-bench', kit.box, kit.wood, M.bench * BENCH_PIECES.length, kit.woodOutline);
-    this.cabinets = pool(g, 'station-vending', kit.box, kit.vending, M.vending, kit.vendingOutline);
-    this.fronts = pool(g, 'station-vending-front', kit.box, kit.vendingFront, M.vending, undefined, false);
-    this.railPosts = pool(g, 'railing-posts', kit.box, kit.railing, MAX_RAILING_POSTS, kit.railingOutline);
-    const rails = STATION_RAILING_RAIL_HEIGHTS.length;
-    this.rails = pool(g, 'railing-rails', kit.openBox, kit.railing, rails, kit.railingOutline);
-    this.railEnds = pool(g, 'railing-rail-ends', kit.box, kit.railing, 2 * rails, kit.railingOutline);
+    const { geometry, writer } = this;
+    const attribute = (array: Float32Array, size: number): BufferAttribute => new BufferAttribute(array, size).setUsage(DynamicDrawUsage);
+    geometry.setAttribute('position', attribute(writer.position, 3));
+    geometry.setAttribute('normal', attribute(writer.normal, 3));
+    geometry.setAttribute('uv', attribute(writer.uv, 2));
+    geometry.setIndex(quadIndex(MAX_STATION_QUADS));
+    geometry.setDrawRange(0, 0);
+    geometry.boundingSphere = new Sphere();
+    const mesh = (name: string, material: ShaderMaterial): Mesh => {
+      const m = new Mesh(geometry, material);
+      m.name = name;
+      m.visible = false;
+      this.object.add(m);
+      return m;
+    };
+    this.trim = mesh('station-trim', kit.trim);
+    this.hull = mesh('', kit.outline);
+    // Drawn once wherever the first station stands, in view or not, as the board faces are, so the
+    // atlas is uploaded with it, never later; from then on culled.
+    this.trim.frustumCulled = false;
+    this.trim.onBeforeRender = () => {
+      this.trim.frustumCulled = true;
+      this.drawFirst(writer.count);
+    };
+    this.hull.onBeforeRender = () => this.drawFirst(this.parts.outlined);
+    // The shadow maps leave out the laid surfaces and the thin fittings, whose shadows nobody sees.
+    this.trim.onBeforeShadow = () => this.drawFirst(this.parts.casting);
+    // Never drawn (it has no material, so no program either), but in every frame's scene: so the renderer has
+    // each slot's buffers from the first frame on, and none is made when a slot first holds a station.
+    const keeper = new Points(geometry, []);
+    keeper.frustumCulled = false;
+    this.object.add(keeper);
+    this.faces = boards.entries.map((_, i) => {
+      const faces = new InstancedMesh(kit.box, boards.material(i), MAX_STATION_PROPS.board);
+      faces.name = `name-boards-${i}`;
+      faces.count = 0;
+      faces.visible = false;
+      // Drawn whenever its slot holds a board, in view or not, so its texture uploads at the
+      // first station, never later.
+      faces.frustumCulled = false;
+      this.object.add(faces);
+      return faces;
+    });
+  }
+
+  private drawFirst(quads: number): void {
+    this.geometry.setDrawRange(0, quads * 6);
   }
 
   build(chunk: ChunkDescription): void {
     const props = chunk.near.stations;
+    this.parts = writeStation(this.writer, chunk);
+    const { count } = this.writer;
+    this.trim.visible = count > 0;
+    this.hull.visible = this.parts.outlined > 0;
+    if (count > 0) {
+      this.bound(count);
+      for (const name of ['position', 'normal', 'uv']) (this.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    }
+
     // The boards show their station's pooled texture, painted now if it shows another station.
-    let shown: StationBoardProp | null = null;
-    for (const p of props) if (p.kind === 'board') shown ??= p;
-    this.face = shown ? this.boards.show(chunk.seed, shown) : 0;
-    const n = { platform: 0, platformEnd: 0, roof: 0, roofEnd: 0, beamEnd: 0, rafter: 0, pillar: 0, board: 0, post: 0, bench: 0, benchPiece: 0, vending: 0, railPost: 0, rail: 0, railEnd: 0 };
+    let shown = -1;
+    let n = 0;
     for (const p of props) {
-      switch (p.kind) {
-        case 'platform':
-          if (n.platform < MAX_STATION_PROPS.platform) {
-            cutPiece(p.x0, p.x1, chunk.length, (body, a, b) =>
-              setBox(body ? this.platforms : this.platformEnds, body ? n.platform : n.platformEnd++, a, b, p.lateral0, p.lateral1, p.bottom, p.top),
-            );
-            n.platform++;
-          }
-          break;
-        case 'roof':
-          if (n.roof < MAX_STATION_PROPS.roof) this.setRoof(p, chunk.length, n);
-          break;
-        case 'pillar':
-          if (n.pillar < MAX_STATION_PROPS.pillar) setBox(this.pillars, n.pillar++, p.x0, p.x1, p.lateral0, p.lateral1, p.bottom, p.top);
-          break;
-        case 'board':
-          if (n.board >= MAX_STATION_PROPS.board) break;
-          this.setBoard(n.board++, n.post, p);
-          n.post += 2;
-          break;
-        case 'bench':
-          if (n.bench >= MAX_STATION_PROPS.bench) break;
-          n.bench++;
-          for (const [w, h, d, x, y, z] of BENCH_PIECES) {
-            position.set((p.x0 + p.x1) / 2 + x, p.bottom + y, -p.lateral0 + z);
-            scale.set(w, h, d);
-            this.benches.setMatrixAt(n.benchPiece++, scratch.compose(position, noRotation, scale));
-          }
-          break;
-        case 'vending':
-          if (n.vending >= MAX_STATION_PROPS.vending) break;
-          setBox(this.cabinets, n.vending, p.x0, p.x1, p.lateral0, p.lateral1, p.bottom, p.top);
-          // The face, a hair in front of the cabinet, inset from its edges.
-          position.set((p.x0 + p.x1) / 2, p.bottom + VENDING_HEIGHT_M * 0.5, -(p.lateral0 - FACE_GAP_M));
-          scale.set(VENDING_WIDTH_M * 0.94, VENDING_HEIGHT_M * 0.97, FACE_THICKNESS_M);
-          this.fronts.setMatrixAt(n.vending++, scratch.compose(position, noRotation, scale));
-          break;
-        case 'railing':
-          this.setRailing(chunk.start, chunk.length, p, n);
-          break;
-      }
+      if (p.kind !== 'board' || n >= MAX_STATION_PROPS.board) continue;
+      if (shown < 0) shown = this.boards.show(chunk.seed, p);
+      position.set((p.x0 + p.x1) / 2, p.bottom + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2, -(p.lateral0 - FACE_GAP_M));
+      scale.set(STATION_BOARD_WIDTH_M, STATION_BOARD_HEIGHT_M, FACE_THICKNESS_M);
+      this.faces[shown]!.setMatrixAt(n++, scratch.compose(position, noRotation, scale));
     }
-    finish(this.platforms, n.platform);
-    finish(this.platformEnds, n.platformEnd);
-    finish(this.roofs, n.roof);
-    finish(this.roofEnds, n.roofEnd);
-    finish(this.beams, n.roof);
-    finish(this.beamEnds, n.beamEnd);
-    finish(this.rafters, n.rafter);
-    finish(this.pillars, n.pillar);
-    finish(this.frames, n.board);
-    for (let i = 0; i < this.faces.length; i++) finish(this.faces[i] as InstancedMesh, i === this.face ? n.board : 0);
-    finish(this.posts, n.post);
-    finish(this.benches, n.benchPiece);
-    finish(this.cabinets, n.vending);
-    finish(this.fronts, n.vending);
-    finish(this.railPosts, n.railPost);
-    finish(this.rails, n.rail);
-    finish(this.railEnds, n.railEnd);
-    this.object.visible = props.length > 0;
-  }
-
-  /** The roof slab, falling towards the back; the rafters under it; the beam over the pillars. */
-  private setRoof(p: StationProp, length: number, n: { roof: number; roofEnd: number; beamEnd: number; rafter: number }): void {
-    const depth = Math.hypot(p.lateral1 - p.lateral0, STATION_ROOF_FRONT_HEIGHT_M - STATION_ROOF_BACK_HEIGHT_M);
-    const midLateral = (p.lateral0 + p.lateral1) / 2;
-    const midTop = roofTopAt(midLateral);
-    rotation.setFromAxisAngle(xAxis, ROOF_TILT);
-    cutPiece(p.x0, p.x1, length, (body, a, b) => {
-      position.set((a + b) / 2, midTop - STATION_ROOF_THICKNESS_M / 2, -midLateral);
-      scale.set(b - a, STATION_ROOF_THICKNESS_M, depth);
-      (body ? this.roofs : this.roofEnds).setMatrixAt(body ? n.roof : n.roofEnd++, scratch.compose(position, rotation, scale));
+    this.faces.forEach((faces, i) => {
+      faces.count = i === shown ? n : 0;
+      faces.visible = faces.count > 0;
+      faces.instanceMatrix.needsUpdate = true;
     });
-    // Rafters across, every half pillar spacing from the first pillar to the last, each drawn by
-    // the chunk that owns its middle (inside the roof, so that chunk has a piece of it).
-    const first = p.stopX + (pillarOffsets()[0] ?? 0);
-    const step = STATION_PILLAR_SPACING_M / 2;
-    for (let k = 0; k < MAX_RAFTERS; k++) {
-      const x = first + k * step;
-      if (!ownsPoint({ length }, x)) continue;
-      position.set(x, midTop - STATION_ROOF_THICKNESS_M - STATION_RAFTER_DEPTH_M / 2, -midLateral);
-      scale.set(STATION_RAFTER_WIDTH_M, STATION_RAFTER_DEPTH_M, depth);
-      this.rafters.setMatrixAt(n.rafter++, scratch.compose(position, rotation, scale));
-    }
-    // The beam along the line, on the pillars, under the rafters.
-    const beamTop = roofTopAt(STATION_PILLAR_LATERAL_M) - STATION_ROOF_THICKNESS_M;
-    const w = STATION_RAFTER_WIDTH_M * 1.4;
-    cutPiece(p.x0, p.x1, length, (body, a, b) =>
-      setBox(
-        body ? this.beams : this.beamEnds,
-        body ? n.roof : n.beamEnd++,
-        a,
-        b,
-        STATION_PILLAR_LATERAL_M - w / 2,
-        STATION_PILLAR_LATERAL_M + w / 2,
-        beamTop - STATION_RAFTER_DEPTH_M,
-        beamTop,
-      ),
-    );
-    n.roof++;
   }
 
-  private setBoard(i: number, post: number, p: StationBoardProp): void {
-    const x = (p.x0 + p.x1) / 2;
-    const bottom = PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M;
-    const top = bottom + STATION_BOARD_HEIGHT_M;
-    const face = p.lateral0;
-    setBox(this.frames, i, p.x0, p.x1, face, face + STATION_BOARD_THICKNESS_M, bottom, top);
-    position.set(x, (bottom + top) / 2, -(face - FACE_GAP_M));
-    scale.set(STATION_BOARD_WIDTH_M, STATION_BOARD_HEIGHT_M, FACE_THICKNESS_M);
-    (this.faces[this.face] as InstancedMesh).setMatrixAt(i, scratch.compose(position, noRotation, scale));
-    const postLateral = face + STATION_BOARD_THICKNESS_M + STATION_BOARD_POST_RADIUS_M;
-    const r = STATION_BOARD_POST_RADIUS_M;
-    for (const side of [-1, 1]) {
-      const px = x + side * (STATION_BOARD_WIDTH_M / 2 - STATION_BOARD_POST_INSET_M);
-      setBox(this.posts, post + (side < 0 ? 0 : 1), px - r, px + r, postLateral - r, postLateral + r, PLATFORM_HEIGHT_M, top + 0.05);
+  /** Set the geometry's bounds (culling) round its first `quads` quads. */
+  private bound(quads: number): void {
+    const { position: p } = this.writer;
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < quads * 12; i++) {
+      const k = i % 3;
+      if (p[i]! < lo[k]!) lo[k] = p[i]!;
+      if (p[i]! > hi[k]!) hi[k] = p[i]!;
     }
-  }
-
-  /** The railing's posts (at whole multiples of their spacing along the line, so they run on across chunk edges) and rails. */
-  private setRailing(chunkStart: number, length: number, p: StationProp, n: { railPost: number; rail: number; railEnd: number }): void {
-    const s = STATION_RAILING_POST_SPACING_M;
-    const half = STATION_RAILING_SIZE_M / 2;
-    const lateral = (p.lateral0 + p.lateral1) / 2;
-    for (let k = Math.ceil((chunkStart + p.x0) / s); k * s - chunkStart < p.x1 && n.railPost < MAX_RAILING_POSTS; k++) {
-      const x = k * s - chunkStart;
-      setBox(this.railPosts, n.railPost++, x - half, x + half, lateral - half, lateral + half, p.bottom, p.top);
-    }
-    for (const h of STATION_RAILING_RAIL_HEIGHTS) {
-      if (n.rail >= STATION_RAILING_RAIL_HEIGHTS.length) break;
-      const y = PLATFORM_HEIGHT_M + Math.min(h, STATION_RAILING_HEIGHT_M - half);
-      cutPiece(p.x0, p.x1, length, (body, a, b) =>
-        setBox(body ? this.rails : this.railEnds, body ? n.rail : n.railEnd++, a, b, lateral - half * 0.6, lateral + half * 0.6, y - half, y + half),
-      );
-      n.rail++;
-    }
+    const sphere = this.geometry.boundingSphere!;
+    sphere.center.set((lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2);
+    sphere.radius = Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2;
   }
 
   dispose(): void {
-    // Geometries, materials and the board textures belong to the kind; the instances are the slot's.
-    this.object.traverse((o) => {
-      if (o instanceof InstancedMesh) o.dispose();
-    });
+    // Materials and the board textures belong to the kind; the geometry and the instances are the slot's.
+    this.geometry.dispose();
+    for (const faces of this.faces) faces.dispose();
   }
 }
 
@@ -646,7 +392,7 @@ export class BoardTextures {
       const texture = new Texture(canvas?.image as never);
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = 4;
-      const material = createSurfaceMaterial(look, 'paper', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid' });
+      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid' });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });
   }
@@ -717,28 +463,8 @@ export function createStationLayerKind(options: StationLayerOptions = {}): Layer
         dispose() {
           boards.dispose();
           kit.box.dispose();
-          kit.openBox.dispose();
-          for (const m of [
-            kit.platform,
-            kit.platformOutline,
-            kit.roof,
-            kit.roofOutline,
-            kit.rafter,
-            kit.rafterOutline,
-            kit.pillar,
-            kit.pillarOutline,
-            kit.frame,
-            kit.frameOutline,
-            kit.railing,
-            kit.railingOutline,
-            kit.vending,
-            kit.vendingOutline,
-            kit.vendingFront,
-            kit.wood,
-            kit.woodOutline,
-          ]) {
-            m.dispose();
-          }
+          kit.trim.dispose();
+          kit.outline.dispose();
         },
       };
     },
