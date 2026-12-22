@@ -13,6 +13,7 @@ import {
   GRASS_HIGH_PADDIES_TRIANGLES,
   EDGES_FRAME,
   PARCEL_FRAME,
+  PLACEMENT_FRAME,
   TREE_TRIANGLES,
   GTAO_ADDS,
   HAMLET_FRAME,
@@ -340,6 +341,24 @@ describe('render budgets', () => {
       }
     }
     expect([BUDGET_FACTORS.low.calls, BUDGET_FACTORS.medium.calls, BUDGET_FACTORS.high.calls, BUDGET_FACTORS.ultra.calls]).toEqual([1.15, 1.5, 1.94, 2]);
+  });
+
+  it('fit #100’s placed trees, machines and props on every preset with no raise: no draw of their own, and only trees among the added triangles', () => {
+    for (const preset of QUALITY_PRESET_NAMES) {
+      for (const view of ['village', 'station'] as const) {
+        const now = PLACEMENT_FRAME[preset][view];
+        const before = EDGES_FRAME[preset][view];
+        const budget = RENDER_BUDGETS[preset][view];
+        const where = `${preset} ${view}`;
+        const rest = (f: typeof now): number => f.triangles - f.grassTriangles - f.treeTriangles;
+        expect(now.calls, where).toBeLessThanOrEqual(budget.calls);
+        expect(Math.abs(now.calls - before.calls), where).toBeLessThanOrEqual(2);
+        expect(rest(now), where).toBeLessThanOrEqual(budget.triangles);
+        expect(Math.abs(rest(now) - rest(before)), where).toBeLessThanOrEqual(300);
+        expect(now.grassTriangles, where).toBe(before.grassTriangles);
+        expect(now.treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
+      }
+    }
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

@@ -246,35 +246,39 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(20_000);
   });
 
-  it('stay well within the pools, per house type, vending scheme and tree kind', () => {
+  describe('stay well within the pools, per house type, vending scheme and tree kind', () => {
     // The pools are sized from measured maxima, not hard bounds (world/villages.ts,
     // world/forests.ts): a sample of chunks must stay within 80% of each, so a change to the
     // shares or the odds that would come near a pool fails here first.
-    const most: Record<string, number> = {};
-    const count = (prefix: string, kinds: readonly string[]): void => {
-      const here = new Map<string, number>();
-      for (const k of kinds) here.set(k, (here.get(k) ?? 0) + 1);
-      for (const [k, n] of here) most[prefix + k] = Math.max(most[prefix + k] ?? 0, n);
-    };
-    for (let seed = 0; seed < 40; seed++) {
-      for (let k = -20; k < 280; k++) {
-        const { houses, vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
-        count('house-', houses.map((h) => h.type));
-        count('vending-', vendingMachines.map((m) => m.kind));
-        count('tree-', trees.map((t) => t.kind));
-      }
-    }
     const pools: Record<string, number> = {};
     for (const t of HOUSE_TYPES) pools[`house-${t}`] = MAX_HOUSES_PER_TYPE;
     for (const v of VILLAGE_VENDING_KINDS) pools[`vending-${v}`] = MAX_VILLAGE_VENDING_PER_KIND;
     for (const t of TREE_KINDS) pools[`tree-${t}`] = MAX_TREES_PER_KIND;
-    // Every kind turns up, and no pool is more than about three times what its kind needs.
-    expect(Object.keys(most).sort()).toEqual(Object.keys(pools).sort());
-    for (const [kind, pool] of Object.entries(pools)) {
-      const needed = most[kind] ?? 0;
-      expect(needed, kind).toBeLessThanOrEqual(0.8 * pool);
-      expect(needed, kind).toBeGreaterThan(0.3 * pool);
-    }
+
+    // 40 seeds in two halves, each well inside CI's time for one test.
+    it.each([1, 2])('over 20 seeds × 300 chunks, half %i', (half) => {
+      const most: Record<string, number> = {};
+      const count = (prefix: string, kinds: readonly string[]): void => {
+        const here = new Map<string, number>();
+        for (const k of kinds) here.set(k, (here.get(k) ?? 0) + 1);
+        for (const [k, n] of here) most[prefix + k] = Math.max(most[prefix + k] ?? 0, n);
+      };
+      for (let seed = half - 1; seed < 40; seed += 2) {
+        for (let k = -20; k < 280; k++) {
+          const { houses, vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
+          count('house-', houses.map((h) => h.type));
+          count('vending-', vendingMachines.map((m) => m.kind));
+          count('tree-', trees.map((t) => t.kind));
+        }
+      }
+      // Every kind turns up, and no pool is more than about three times what its kind needs.
+      expect(Object.keys(most).sort()).toEqual(Object.keys(pools).sort());
+      for (const [kind, pool] of Object.entries(pools)) {
+        const needed = most[kind] ?? 0;
+        expect(needed, kind).toBeLessThanOrEqual(0.8 * pool);
+        expect(needed, kind).toBeGreaterThan(0.3 * pool);
+      }
+    });
   });
 
   it('give each house a seeded quarter-turn orientation, size and type, and its box from them', () => {
@@ -304,7 +308,7 @@ describe('villages', () => {
     expect([...types].sort()).toEqual([...HOUSE_TYPES].sort());
   });
 
-  it('put vending machines in front of houses, turned squarely to their lane, and by crossing roads, facing the line; fictional and unlit data', () => {
+  it('put vending machines on the hamlets’ lots, by crossings among them, at right angles to the line or square to it; fictional and unlit data (which road each faces: world/props.test.ts)', () => {
     let byCrossings = 0;
     let total = 0;
     for (const seed of SEEDS) {

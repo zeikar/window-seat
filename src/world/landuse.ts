@@ -25,6 +25,7 @@ import {
   LANDUSE_TRACK_INNER_M,
   LANDUSE_TRACK_TOP_M,
   LANDUSE_TRACK_WIDTH_M,
+  LANDUSE_VERGE,
   MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
   PADDY_SHARE,
@@ -36,7 +37,7 @@ import { hash01 } from '../sim/random';
 import { BIOMES, biomeWeights, emptyWeights, segmentIndexAt, segmentStart, segmentStretches, type Biome, type BiomeWeights } from './biomes';
 import { landReach } from './coast';
 import type { FootprintSource } from './gauge';
-import { furnishLot, layoutZone, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
+import { furnishLot, layoutZone, lotCorner, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
 import { featuresIn, segmentFeatures, type CrossingFeature, type LineFeature } from './line';
 import { freezeAll, memoBySegment } from './memo';
 import { layoutShrine, shrineLot, type ShrinePrecinct } from './shrine';
@@ -87,6 +88,11 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  *   village stretch, where one is big enough, is its shrine grove instead (world/shrine.ts,
  *   LandParcel.shrine).
  *
+ * - Verge plots. Now and then the end of a paddy block or dry field at its block's corner, where it
+ *   lies along the road after it (+x: no ditch between), is left in rough grass as a parcel of its
+ *   own (LANDUSE_VERGE): the place of a farm shed, a marker stone or a tree by the road
+ *   (world/props.ts), so none of them stands on a field.
+ *
  * Exclusions: nothing of the layout but the crossings' lanes lies where village content keeps out today
  * (world/villages.ts, clearOfFeatures, with VILLAGE_FEATURE_CLEARANCE_M): a bridge's river valley
  * and a tunnel's hill (its flanks reaching further the further out an item reaches), a station's
@@ -100,8 +106,8 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * agree at their edges.
  */
 
-export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'forest'] as const;
-/** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land or forest. */
+export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'forest', 'verge'] as const;
+/** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land, forest, or a grassy plot by a road. */
 export type ParcelKind = (typeof PARCEL_KINDS)[number];
 export const ROAD_KINDS = ['lane', 'track'] as const;
 /** A paved lane (a crossing's road running on, or a hamlet's: world/hamlets.ts) or an earth farm track. */
@@ -142,6 +148,14 @@ export interface LandParcel extends LandRect {
   lot?: HamletLot;
   /** A hamlet's shrine grove, which this parcel is the whole of, in place of a lot (world/shrine.ts). */
   shrine?: ShrinePrecinct;
+  /** What a verge plot lies by (every `verge` parcel has it). */
+  plot?: VergePlot;
+}
+
+/** The roads a verge plot lies by: the one along its +x side, and the farm track meeting that one at the plot's near or far end, if any does. */
+export interface VergePlot {
+  road: number;
+  junction: '-lateral' | '+lateral' | null;
 }
 
 export type LandItem = LandRoad | LandDitch | LandParcel;
@@ -177,6 +191,7 @@ const SALT_ROW_BIOME = 0xd401;
 const SALT_SPLIT = 0xd501;
 const SALT_FARM = 0xd601;
 const SALT_WOODS = 0xd701;
+const SALT_VERGE = 0xd801;
 
 const TRACK = LANDUSE_TRACK_WIDTH_M;
 const DITCH = LANDUSE_DITCH_WIDTH_M;
@@ -528,6 +543,7 @@ function computeSegment(seed: number, k: number): SegmentLayout {
   const roads: LandRoad[] = [];
   const ditches: LandDitch[] = [];
   const parcels: LandParcel[] = [];
+  const verges: Omit<LandParcel, 'id'>[] = [];
   // Boundary i's cross track or lane has id k · stride + i; the last is the next segment's first.
   const boundaryId = (i: number): number => (i === n ? (k + 1) * LAND_ID_STRIDE : k * LAND_ID_STRIDE + i);
   let next = k * LAND_ID_STRIDE + n;
@@ -732,6 +748,25 @@ function computeSegment(seed: number, k: number): SegmentLayout {
       const ditch = near.some((r) => r.kind === 'ditch' && borders(p, r));
       if (!road || !ditch) p.kind = 'field';
     }
+    // A verge plot at a corner of the block, off the end of a paddy block or field along the road
+    // after it: its nearest and its furthest in each row of farmland.
+    const after = crossRoads[i + 1];
+    for (const p of mine) {
+      if (!after || (p.kind !== 'paddy' && p.kind !== 'field')) continue;
+      if (Math.abs(p.x1 - after.x0) > EPS || after.lateral0 > p.lateral0 + EPS || after.lateral1 < p.lateral1 - EPS) continue;
+      const row = parcelRow(p);
+      const nearest = Math.abs(p.lateral0 - (rowStarts[row] as number)) <= EPS;
+      const furthest = Math.abs(p.lateral1 - (rowEdges[row + 1] as number)) <= EPS;
+      if (!nearest && !furthest) continue;
+      const { widthM, shareByRow } = LANDUSE_VERGE;
+      if (p.x1 - p.x0 < LANDUSE_PARCEL_MIN_LENGTH_M + widthM) continue;
+      if (hash01(seed, block, SALT_VERGE + row * 2 + (nearest ? 0 : 1)) >= (shareByRow[row] ?? 0)) continue;
+      const meets = (lateral: number, side: 'lateral0' | 'lateral1'): boolean =>
+        near.some((r) => r.kind === 'track' && r.axis === 'along' && Math.abs(r[side] - lateral) <= EPS && Math.abs(r.x1 - after.x0) <= EPS);
+      const junction = meets(p.lateral0, 'lateral1') ? '-lateral' : meets(p.lateral1, 'lateral0') ? '+lateral' : null;
+      verges.push({ kind: 'verge', x0: p.x1 - widthM, x1: p.x1, lateral0: p.lateral0, lateral1: p.lateral1, plot: { road: after.id, junction } });
+      p.x1 -= widthM;
+    }
     parcels.push(...mine);
   }
   // The shrine grove of the segment's village takes one of its lots (not one of the village before
@@ -742,8 +777,16 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     chosen.shrine = layoutShrine(chosen, chosen.lot);
     delete chosen.lot;
   }
+  // The verge plots' ids come after every other item's, which so stay as they were without them.
+  for (const v of verges) parcels.push({ id: id(), ...v });
+  // The street corners, once every road round the lots is laid.
+  const after = crossRoads[n];
+  const streets = after ? [...roads, after] : roads;
+  const lots = parcels.filter((p) => p.lot);
+  for (const p of lots) if (p.lot) p.lot.corner = lotCorner(seed, p, streets, lots, [boundaryId(0), boundaryId(n)]);
+  for (const { plot } of parcels) if (plot) Object.freeze(plot);
   for (const { shrine } of parcels) if (shrine) for (const part of [shrine.gate, shrine.hall, ...shrine.swept, shrine.swept, shrine]) Object.freeze(part);
-  for (const { lot } of parcels) if (lot) for (const part of [lot.entrance, lot.yard, lot.garden, lot]) Object.freeze(part);
+  for (const { lot } of parcels) if (lot) for (const part of [lot.entrance, lot.yard, lot.garden, lot.corner, lot]) Object.freeze(part);
   return Object.freeze({ roads: freezeAll(roads), ditches: freezeAll(ditches), parcels: freezeAll(parcels) });
 }
 

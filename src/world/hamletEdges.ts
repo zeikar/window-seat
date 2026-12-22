@@ -11,7 +11,8 @@ import { hash01 } from '../sim/random';
 import type { FootprintSource } from './gauge';
 import { lotBox, type HamletLot, type LotFront } from './hamlets';
 import { landUseIn, type LandAxis, type LandBox, type LandParcel, type LandUse } from './landuse';
-import { crossingMachines, lotContent, vendingExtent, type VendingMachine } from './villages';
+import { propBox } from './props';
+import { houseBox, lotContent, vendingBox } from './villages';
 
 /*
  * The boundaries of a hamlet's lots (PLAN §9, "The place"): block walls and trimmed hedges along
@@ -20,8 +21,8 @@ import { crossingMachines, lotContent, vendingExtent, type VendingMachine } from
  * - A lot's side along a road (its front, and a corner lot's other sides on one) has a wall or a
  *   hedge, one kind to a lot. Each road draws its own share of walls (HAMLET_WALL_SHARE), so the
  *   lots along a lane are varied but the lane has a character of its own.
- * - Its front is open before the entrance (HAMLET_OPENING_M), and before the vending machines
- *   beside it.
+ * - Its front is open before the entrance (HAMLET_OPENING_M), and any side on a road before the
+ *   vending machines and round the marker stone that stand there (world/villages.ts).
  * - A side between two lots, or towards the fields, has a wall, a hedge or nothing. Two lots'
  *   shared side is the lot's with the smaller id: it alone decides it and builds on it, so
  *   nothing stands there twice.
@@ -58,6 +59,8 @@ const EPS = 1e-6;
 const REACH = 64;
 /** How far before a vending machine's front a boundary would stand in its way (m). */
 const MACHINE_FRONT_M = 2;
+/** How far round a marker stone the boundary at its corner stands back (m). */
+const MARKER_CLEAR_M = 0.8;
 
 type Span = readonly [number, number];
 
@@ -108,30 +111,35 @@ const OPPOSITE: Readonly<Record<LotFront, LotFront>> = { '-x': '+x', '+x': '-x',
 const strip = (kind: HamletEdgeKind): number => (kind === 'wall' ? HAMLET_WALL.stripM : HAMLET_HEDGE.stripM);
 
 /**
- * The boxes (world m) a lot's boundaries keep out of: the houses, and each vending machine with
- * the ground before its front.
+ * The boxes (world m) a lot's boundaries keep out of: its house, each vending machine with the
+ * ground before its front, and its marker stone.
  */
-function standing(seed: number, p: LandParcel, lot: HamletLot, machines: readonly VendingMachine[]): LandBox[] {
+function standing(seed: number, p: LandParcel, lot: HamletLot): LandBox[] {
   const own = lotContent(seed, p, lot);
-  const out: LandBox[] = own.houses.map((h) => ({ x0: p.x0 + h.x - h.halfX, x1: p.x0 + h.x + h.halfX, lateral0: h.lateral - h.halfLateral, lateral1: h.lateral + h.halfLateral }));
-  for (const m of [...own.vendingMachines.map((v) => ({ ...v, x: v.x + p.x0 })), ...machines]) {
-    const { halfX, halfLateral } = vendingExtent(m.rotation);
+  const out: LandBox[] = own.houses.map(houseBox);
+  for (const m of own.vendingMachines) {
+    const box = vendingBox(m);
     const fx = Math.sin(m.rotation) * MACHINE_FRONT_M;
     const fl = -Math.cos(m.rotation) * MACHINE_FRONT_M;
     const gapX = Math.abs(fl) > Math.abs(fx) ? HAMLET_EDGE_MACHINE_GAP_M : 0;
     const gapL = HAMLET_EDGE_MACHINE_GAP_M - gapX;
     out.push({
-      x0: m.x - halfX - gapX + Math.min(0, fx),
-      x1: m.x + halfX + gapX + Math.max(0, fx),
-      lateral0: m.lateral - halfLateral - gapL + Math.min(0, fl),
-      lateral1: m.lateral + halfLateral + gapL + Math.max(0, fl),
+      x0: box.x0 - gapX + Math.min(0, fx),
+      x1: box.x1 + gapX + Math.max(0, fx),
+      lateral0: box.lateral0 - gapL + Math.min(0, fl),
+      lateral1: box.lateral1 + gapL + Math.max(0, fl),
     });
+  }
+  for (const o of own.props) {
+    // A marker stone has the lot's corner to itself, out to both roads.
+    const box = propBox(o);
+    out.push({ x0: box.x0 - MARKER_CLEAR_M, x1: box.x1 + MARKER_CLEAR_M, lateral0: box.lateral0 - MARKER_CLEAR_M, lateral1: box.lateral1 + MARKER_CLEAR_M });
   }
   return out;
 }
 
 /** The runs along one lot's sides, in world distances. `land` holds everything that touches the lot, `lots` its lots. */
-function lotEdges(seed: number, p: LandParcel, lot: HamletLot, land: LandUse, lots: readonly LandParcel[], machines: readonly VendingMachine[], out: HamletEdge[]): void {
+function lotEdges(seed: number, p: LandParcel, lot: HamletLot, land: LandUse, lots: readonly LandParcel[], out: HamletEdge[]): void {
   const r = (salt: number): number => hash01(seed, p.id, salt);
   const [least, most] = HAMLET_WALL_SHARE;
   const share = (least + hash01(seed, lot.road, SALT_ROAD) * (most - least)) * (lot.built ? 1 : 0.5);
@@ -141,7 +149,7 @@ function lotEdges(seed: number, p: LandParcel, lot: HamletLot, land: LandUse, lo
     const courses = HAMLET_WALL.courses[r(SALT_HEIGHT) < 0.25 ? 0 : 1];
     return courses * HAMLET_WALL.courseM + HAMLET_WALL.copingHeightM;
   };
-  const taken = standing(seed, p, lot, machines);
+  const taken = standing(seed, p, lot);
   let run = 0;
   // The lots that decide the sides they share with this one, and the roads along it.
   const elders = beside(p, lots).filter((o) => o.id < p.id);
@@ -211,9 +219,8 @@ export function generateHamletEdges(seed: number, start: number, end: number): H
   const land = landUseIn(seed, start - REACH, end + REACH);
   const lots = land.parcels.filter((p) => p.lot);
   if (lots.length === 0) return [];
-  const machines = crossingMachines(seed, land, start - REACH, end + REACH).map((m) => ({ ...m, x: m.x + start - REACH }));
   const all: HamletEdge[] = [];
-  for (const p of lots) if (p.lot && p.x1 > start && p.x0 < end) lotEdges(seed, p, p.lot, land, lots, machines, all);
+  for (const p of lots) if (p.lot && p.x1 > start && p.x0 < end) lotEdges(seed, p, p.lot, land, lots, all);
   const here = all.filter((e) => e.x1 > start && e.x0 < end);
   for (const e of here) {
     e.x0 -= start;

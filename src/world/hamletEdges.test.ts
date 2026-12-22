@@ -4,7 +4,8 @@ import { segmentStretches } from './biomes';
 import { generateChunk } from './generate';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import { landUseIn, type LandBox, type LandParcel } from './landuse';
-import { crossingMachines, lotContent, vendingExtent } from './villages';
+import { propBox } from './props';
+import { houseBox, lotContent, vendingBox } from './villages';
 
 const EPS = 1e-6;
 const overlap = (a: LandBox, b: LandBox): boolean => a.x0 < b.x1 - EPS && b.x0 < a.x1 - EPS && a.lateral0 < b.lateral1 - EPS && b.lateral0 < a.lateral1 - EPS;
@@ -81,26 +82,22 @@ describe('hamlet edges', () => {
     expect(bounded / built).toBeGreaterThan(0.99);
   });
 
-  it('keep clear of the houses, the vending machines and each other', () => {
+  it('keep clear of the houses, the vending machines, the marker stones and each other', () => {
+    let stones = 0;
     for (const { seed, land, start, end, edges } of samples) {
-      const boxes: LandBox[] = crossingMachines(seed, land, start, end).map((m) => {
-        const { halfX, halfLateral } = vendingExtent(m.rotation);
-        return { x0: start + m.x - halfX, x1: start + m.x + halfX, lateral0: m.lateral - halfLateral, lateral1: m.lateral + halfLateral };
-      });
+      const boxes: LandBox[] = [];
       for (const p of land.parcels) {
-        if (!p.lot) continue;
+        if (!p.lot || p.x1 <= start || p.x0 >= end) continue;
         const own = lotContent(seed, p, p.lot);
-        for (const h of own.houses) boxes.push({ x0: p.x0 + h.x - h.halfX, x1: p.x0 + h.x + h.halfX, lateral0: h.lateral - h.halfLateral, lateral1: h.lateral + h.halfLateral });
-        for (const m of own.vendingMachines) {
-          const { halfX, halfLateral } = vendingExtent(m.rotation);
-          boxes.push({ x0: p.x0 + m.x - halfX, x1: p.x0 + m.x + halfX, lateral0: m.lateral - halfLateral, lateral1: m.lateral + halfLateral });
-        }
+        boxes.push(...own.houses.map(houseBox), ...own.vendingMachines.map(vendingBox), ...own.props.map(propBox));
+        stones += own.props.length;
       }
       for (const [i, e] of edges.entries()) {
         for (const b of boxes) if (overlap(e, b)) expect.fail(`seed ${seed}: lot ${e.lot} run ${e.run} in ${JSON.stringify(b)}`);
         for (const o of edges.slice(i + 1)) if (overlap(e, o)) expect.fail(`seed ${seed}: lots ${e.lot} and ${o.lot} overlap (runs ${e.run}, ${o.run})`);
       }
     }
+    expect(stones).toBeGreaterThan(SEEDS / 2);
   });
 
   it('vary: walls and hedges, and boundaries left open', () => {

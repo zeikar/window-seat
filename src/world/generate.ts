@@ -31,6 +31,7 @@ import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, ty
 import { generateForest, type Tree } from './forests';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
+import type { Prop } from './props';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, type StationProp } from './stations';
@@ -122,9 +123,9 @@ export interface EmbankmentSample {
 /**
  * What covers a ground strip: its parcel's kind (world/landuse.ts), but a hamlet's lot is its
  * bare `yard` and its `garden` (world/hamlets.ts), one strip each, and its shrine grove (world/shrine.ts)
- * `yard` where it is swept and `hamlet` grass round that; `verge` for open grass the
- * land use leaves out beside a line feature (a station's yard, a crossing's, a bridge's or a
- * tunnel's clearance), or `shore` for what it leaves out beyond the coast's land reach (the
+ * `yard` where it is swept and `hamlet` grass round that; `verge` for a verge plot
+ * by a road (world/props.ts) and for open grass the land use leaves out beside a line feature (a
+ * station's yard, a crossing's, a bridge's or a tunnel's clearance), or `shore` for what it leaves out beyond the coast's land reach (the
  * ground under the sea wall, the sand and the sea: world/coast.ts, landReach).
  */
 export type GroundCover = ParcelKind | 'yard' | 'garden' | 'verge' | 'shore';
@@ -210,10 +211,12 @@ export interface ChunkDescription {
     rivers: RiverValley[];
     /** The coast's shoreline along the chunk where it has sea, else empty (world/coast.ts). */
     shore: ShoreSample[];
-    /** Houses, vending machines and trees on the hamlet, forest, orchard and grove parcels (world/villages.ts, world/forests.ts). */
+    /** Houses, vending machines and trees on the hamlet, forest, orchard, grove and verge parcels (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
     trees: Tree[];
+    /** The farm sheds and marker stones by the roads, on verge plots and at a hamlet's street corners (world/props.ts). */
+    props: Prop[];
     /**
      * The block walls and hedges along the hamlets' lots overlapping the chunk
      * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
@@ -545,6 +548,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
+      props: village.props,
       hamletEdges: generateHamletEdges(s, start, end),
       shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),

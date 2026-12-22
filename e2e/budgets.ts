@@ -686,6 +686,38 @@ export const EDGES_FRAME: typeof HAMLET_FRAME = {
 };
 
 /**
+ * A frame of each preset at the two views #100's placement by rule changes (garden trees behind
+ * the walls, machines and marker stones at corners), at 640×360 as CI measures them; before it
+ * the frame was {@link EDGES_FRAME}. No factor is raised:
+ * - Calls: the farm sheds and marker stones are copied into the mesh of a slot's walls and
+ *   hedges, and no slot in view gains a kind it had not. Which slots' machines and trees the
+ *   camera and the cascades reach moves them by 2 at most: 127, 194, 254 and 256 at the station.
+ * - Triangles, the trees' apart: within 200 either way at both views.
+ * - Trees: gardens hold more, which is nearly all of the added triangles, in the trees' own
+ *   allowance ({@link TREE_TRIANGLES}, still the portal's).
+ * Elsewhere only the paddies change: a marker stone or shed drawn far off (2 triangles more), and
+ * Ultra's grass there loses 540 triangles to the verge plots.
+ */
+export const PLACEMENT_FRAME: typeof HAMLET_FRAME = {
+  low: {
+    village: { calls: 88, triangles: 55570, grassTriangles: 0, treeTriangles: 11388 },
+    station: { calls: 127, triangles: 54904, grassTriangles: 0, treeTriangles: 12636 },
+  },
+  medium: {
+    village: { calls: 128, triangles: 127443, grassTriangles: 29004, treeTriangles: 28548 },
+    station: { calls: 194, triangles: 172345, grassTriangles: 58308, treeTriangles: 43680 },
+  },
+  high: {
+    village: { calls: 160, triangles: 165805, grassTriangles: 29004, treeTriangles: 45708 },
+    station: { calls: 254, triangles: 233211, grassTriangles: 58308, treeTriangles: 74724 },
+  },
+  ultra: {
+    village: { calls: 164, triangles: 338187, grassTriangles: 201384, treeTriangles: 45708 },
+    station: { calls: 256, triangles: 262745, grassTriangles: 87840, treeTriangles: 74724 },
+  },
+};
+
+/**
  * The trees' own triangles (#97: forests, orchards, groves and the hamlets' garden trees, every
  * pass's) each preset may draw at any reference view, apart from its triangle factor: its worst
  * view in {@link PARCEL_FRAME} (`treeTriangles`), rounded up to 10 000 (the portal's on every

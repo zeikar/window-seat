@@ -167,6 +167,20 @@ export function beam(builder: ShapeBuilder, a: V3, b: V3, w: number, h: number, 
   builder.swatch([at(b, -1, lo), at(b, 1, lo), at(b, 1, hi), at(b, -1, hi)], band, d);
 }
 
+/** A bar along x from `x0` to `x1`, `depth` thick, its bottom and top at either end given: six faces of a flat swatch. */
+export function bar(b: ShapeBuilder, x0: number, x1: number, y0: readonly [number, number], y1: readonly [number, number], depth: number, band: KawaraBand, z = 0): void {
+  const c = (x: number, y: number, s: number): V3 => [x, y, z + (s * depth) / 2];
+  for (const s of [-1, 1]) b.swatch([c(x0, y0[0], s), c(x1, y1[0], s), c(x1, y1[1], s), c(x0, y0[1], s)], band, [0, 0, s]);
+  b.swatch([c(x0, y0[1], -1), c(x1, y1[1], -1), c(x1, y1[1], 1), c(x0, y0[1], 1)], band, [0, 1, 0]);
+  b.swatch([c(x0, y0[0], -1), c(x1, y1[0], -1), c(x1, y1[0], 1), c(x0, y0[0], 1)], band, [0, -1, 0]);
+  b.swatch([c(x0, y0[0], -1), c(x0, y0[1], -1), c(x0, y0[1], 1), c(x0, y0[0], 1)], band, [-1, 0, 0]);
+  b.swatch([c(x1, y1[0], -1), c(x1, y1[1], -1), c(x1, y1[1], 1), c(x1, y1[0], 1)], band, [1, 0, 0]);
+}
+
+/** A plain upright box: a bar with level edges. */
+export const block = (b: ShapeBuilder, x: number, z: number, width: number, depth: number, y0: number, y1: number, band: KawaraBand): void =>
+  bar(b, x - width / 2, x + width / 2, [y0, y1], [y0, y1], depth, band, z);
+
 /**
  * The four walls of a box `width` × `depth` from height `y0` to `y1`, mapped onto a wall band
  * (a storey, windows centred on each face) or a swatch.

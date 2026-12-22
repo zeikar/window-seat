@@ -14,6 +14,7 @@ import {
   LANDUSE_ROW_EDGES,
   LANDUSE_TRACK_INNER_M,
   LANDUSE_TRACK_WIDTH_M,
+  LANDUSE_VERGE,
   MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
   STATION_YARD_LATERAL_M,
@@ -186,10 +187,12 @@ function reachBelow(seed: number): (x0: number, x1: number) => number {
 }
 
 describe('land use', () => {
-  it('is deterministic: the same chunks whatever came first, and a span is its chunks joined (200 seeds × 50 chunks)', () => {
+  // In two halves, each well inside CI's time for one test.
+  it.each([1, 2])('is deterministic: the same chunks whatever came first, and a span is its chunks joined (200 seeds × 50 chunks, half %i)', (half) => {
     let compared = 0;
     const problems: string[] = [];
     SEEDS.forEach((seed, n) => {
+      if (n % 2 !== half - 1) return;
       const from = RUN_STARTS[n % RUN_STARTS.length] as number;
       const forward: LandUse[] = [];
       for (let k = from; k < from + 50; k++) forward.push(generateLandUse(seed, chunkStart(k), chunkStart(k + 1)));
@@ -222,7 +225,7 @@ describe('land use', () => {
       }
     });
     expect(problems).toEqual([]);
-    expect(compared).toBe(SEEDS.length * 50);
+    expect(compared).toBe((SEEDS.length / 2) * 50);
   });
 
   it('is what a chunk description holds, as plain JSON-able data', () => {
@@ -453,7 +456,8 @@ describe('land use', () => {
         for (const p of land.parcels) {
           if (p.kind !== 'paddy' || !inSpan(p)) continue;
           paddies++;
-          const road = land.roads.some((r) => adjoin(p, r));
+          // By a road itself, or by the grassy plot at its end that lies along one (world/props.ts).
+          const road = land.roads.some((r) => adjoin(p, r)) || land.parcels.some((v) => v.plot && adjoin(p, v) && land.roads.some((r) => r.id === v.plot?.road && adjoin(v, r)));
           const ditch = land.ditches.some((d) => adjoin(p, d));
           if (!road || !ditch) problems.push(`paddy ${p.id}, seed ${seed}: road ${road}, ditch ${ditch}`);
         }
@@ -473,8 +477,9 @@ describe('land use', () => {
         for (const p of landUseIn(seed, from, to).parcels) {
           parcels++;
           kinds.add(p.kind);
-          // A hamlet's parcels are its lots (world/hamlets.test.ts), and its land without any.
-          const [length, depth] = p.kind === 'hamlet' ? [HOUSE_LOT_M, Math.min(HOUSE_LOT_M, HAMLET_LOT_MIN_DEPTH_M)] : [LANDUSE_PARCEL_MIN_LENGTH_M, LANDUSE_PARCEL_MIN_DEPTH_M];
+          // A hamlet's parcels are its lots (world/hamlets.test.ts), and its land without any; a
+          // verge plot is a field's end.
+          const [length, depth] = p.kind === 'hamlet' ? [HOUSE_LOT_M, Math.min(HOUSE_LOT_M, HAMLET_LOT_MIN_DEPTH_M)] : [p.kind === 'verge' ? LANDUSE_VERGE.widthM : LANDUSE_PARCEL_MIN_LENGTH_M, LANDUSE_PARCEL_MIN_DEPTH_M];
           expect(p.x1 - p.x0).toBeGreaterThanOrEqual(length - EPS);
           expect(p.lateral1 - p.lateral0).toBeGreaterThanOrEqual(depth - EPS);
           const w = biomeWeights(seed, (p.x0 + p.x1) / 2);
@@ -485,6 +490,7 @@ describe('land use', () => {
               expect(w.paddies + w.river, where).toBeGreaterThan(0);
               break;
             case 'field':
+            case 'verge':
               expect(w.paddies + w.river + w.coast, where).toBeGreaterThan(0);
               break;
             case 'hamlet':
