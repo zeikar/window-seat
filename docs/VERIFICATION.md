@@ -122,6 +122,13 @@ The guard reads the table below, so keep to this format:
     draws outside the carriage goes through the shared chunk.
     [e2e/world.spec.ts](../e2e/world.spec.ts) samples the four far ridges at fixed points: each
     brighter than the one in front and darker than the sky, with the haze warmer on the sun's side.
+  - **Water.** [src/render/water/waterShading.test.ts](../src/render/water/waterShading.test.ts)
+    and [src/render/bakeMaps.test.ts](../src/render/bakeMaps.test.ts) hold the wave tiles
+    deterministic, seamless and whole to a chunk, and the reflection's source by preset.
+    [e2e/waterside.spec.ts](../e2e/waterside.spec.ts) holds the look at Low: the sea still while
+    frozen and moving with the ride time (`passTime`), its glints at least 30% brighter than the
+    sea round them under a sun in frame, and a paddy's far water brighter with the sky than its
+    near water.
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with
