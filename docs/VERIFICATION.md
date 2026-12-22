@@ -127,7 +127,7 @@ The guard reads the table below, so keep to this format:
     It never gates: shared runners are too noisy.
   - **Startup bake times.** The same `timing` job loads the page several times and writes the
     median, fastest and slowest of Low's startup painting, of the normal and ORM maps baked at the
-    first switch to Medium, and of the two together to the job summary, each against its budget
+    first switch to Medium, and of both with the grading LUT to the job summary, each against its budget
     (`STARTUP_BAKE_BUDGET_MS` and `MAP_BAKE_BUDGET_MS` in e2e/budgets.ts, PLAN §6's 500 ms
     startup bake), with a within/over verdict on the median (e2e/bake-times.trend.ts). It never
     gates either. In CI, e2e/look.spec.ts reports one load's times and holds the maps only to 3×
