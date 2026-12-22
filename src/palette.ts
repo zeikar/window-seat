@@ -422,9 +422,9 @@ export const STATION = {
   joint: 0x7d7468,
   whiteLine: 0xf6f2e8,
   /** Tactile paving: its yellow, the raised dots and bars catching the light, and the grooves round them. */
-  tactile: 0xf0bd2c,
-  tactileHigh: 0xffd550,
-  tactileLow: 0xc08a1c,
+  tactile: 0xf4d626,
+  tactileHigh: 0xffe650,
+  tactileLow: 0xc6a01a,
   /** The roof: painted corrugated sheet, a faded rust red; its troughs, and the purlins under it. */
   roof: 0xa65a46,
   roofLow: 0x84442f,

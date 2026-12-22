@@ -171,7 +171,7 @@ export function weather(r: Raster, region: WearRegion, amounts: WearAmounts, rng
   const area = region.width * region.height;
   // Cells about 0.4 m across, in the region's own proportions.
   const cells = (m: number): number => Math.max(Math.round(m / 0.4), 1);
-  const noise = fbm(w, h, cells(region.width), cells(region.height), 4, rng);
+  const noise = fbm(w, h, cells(region.width), cells(region.height), 3, rng);
   const grime = rgb(WEAR.grime);
   const mossColor = rgb(WEAR.moss);
   const rustColor = rgb(WEAR.rust);

@@ -243,13 +243,20 @@ describe('the stations layer', () => {
     expect(layer.object.visible).toBe(true);
     // Every prop in the one mesh; the board faces, with their own texture, beside it.
     const writer = new TrimWriter(MAX_STATION_QUADS);
-    const outlined = writeStation(writer, chunk);
+    const parts = writeStation(writer, chunk);
     expect(trim.visible).toBe(true);
     expect(trim.geometry.drawRange.count).toBe(writer.count * 6);
-    expect(hull.geometry.drawRange.count).toBe(outlined * 6);
+    expect(hull.geometry.drawRange.count).toBe(parts.outlined * 6);
     expect(boards.reduce((n, o) => n + (o.visible ? o.count : 0), 0)).toBe(chunk.near.stations.filter((p) => p.kind === 'board').length);
     // The outline is drawn over the trim's own vertices.
     for (const name of ['position', 'normal', 'uv']) expect(hull.geometry.getAttribute(name)).toBe(trim.geometry.getAttribute(name));
+
+    // The shadow maps draw only what casts, and leave the mesh whole for the frame.
+    const shadow = (when: 'onBeforeShadow' | 'onAfterShadow') => (trim[when] as () => void)();
+    shadow('onBeforeShadow');
+    expect(trim.geometry.drawRange.count).toBe(parts.casting * 6);
+    shadow('onAfterShadow');
+    expect(trim.geometry.drawRange.count).toBe(writer.count * 6);
 
     // Only the textured faces are drawn out of view; the rest is culled by its bounds.
     for (const o of meshes) expect(o.frustumCulled, o.name).toBe(!o.name.startsWith('name-boards-'));

@@ -61,11 +61,13 @@ import {
 /*
  * A station chunk's props (world/stations.ts) as quads over the trim atlas (stationAtlas.ts), all
  * in one mesh: its positions, normals and UVs, in the chunk's frame (`x` along the line, `y` up,
- * `z` = −lateral, so +z faces the track). `writeStation` writes the outlined pieces first and
- * then the rest (laid surfaces, thin fittings and plants), so an outline hull can draw the same
- * vertices up to the count it returns. Faces nobody can see, turned to the ground or to what they
- * stand against, are left out; what faces the eye also closes the piece's shadow, whose map draws
- * the faces turned away from the sun.
+ * `z` = −lateral, so +z faces the track). `writeStation` writes the outlined pieces first, then
+ * the other surfaces whose shadow shows, then the rest (laid surfaces, thin fittings and plants),
+ * so the outline hull and the shadow maps draw the same vertices up to the counts it returns.
+ * The eye rides 1.5 m over the platform, so faces nobody can see are left out: turned to the
+ * ground or to what they stand against, and the tops of what is taller, the roof's among them.
+ * What does face the eye also closes the piece's shadow, whose map draws the faces turned away
+ * from the sun.
  *
  * Where a chunk edge cuts a station, long pieces (the rails, the beams) run on a little past it,
  * flush under the next chunk's, with no end face; and the surfaces laid in panels, whose
@@ -209,10 +211,9 @@ function strip(w: TrimWriter, x0: number, x1: number, l0: number, l1: number, y:
   w.quad([[x0, y, -l0], [x1, y, -l0], [x1, y, -l1], [x0, y, -l1]], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], UP);
 }
 
-/** The platform's laid surfaces: the coping, the tactile paving, the slabs, its face and its real ends. */
-function platformSurfaces(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
+/** The platform's deck: the coping, the tactile paving and the slabs. */
+function deck(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   const top = p.top;
-  const { cut0, cut1 } = ends(p, chunk.length);
   // Edge strips run along the line in one piece: they repeat every STATION_TILE_M of world distance.
   const u = (x: number): number => (((chunk.start % STATION_TILE_M) + STATION_TILE_M) % STATION_TILE_M) / STATION_TILE_M + x / STATION_TILE_M;
   const tactile = p.lateral0 + PLATFORM_COPING_M;
@@ -229,6 +230,14 @@ function platformSurfaces(w: TrimWriter, chunk: ChunkDescription, p: StationProp
       const l0 = slabs + row * DECK_SLAB_DEPTH_M;
       strip(w, x0, x1, l0, l0 + DECK_SLAB_DEPTH_M, top, panelU(cell, variant.flipU, t0), panelU(cell, variant.flipU, t1), v0, v1);
     }
+  });
+}
+
+/** The platform's sides, which bound its shadow: its face along the track and its real ends; and the dirt in the joint at a cut. */
+function platformSides(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
+  const top = p.top;
+  const { cut0, cut1 } = ends(p, chunk.length);
+  eachPanel(chunk.start, p, (x0, x1, k, t0, t1) => {
     const variant = panelVariant(chunk.seed, k, 2, STATION_PANELS);
     const cell = panelCell('face', variant.panel);
     const [a, b] = [panelU(cell, variant.flipU, t0), panelU(cell, variant.flipU, t1)];
@@ -253,8 +262,8 @@ function platformSurfaces(w: TrimWriter, chunk: ChunkDescription, p: StationProp
   }
 }
 
-/** The roof's corrugated sheets, both faces, and the purlins they lie on. */
-function roofSurfaces(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
+/** The roof's corrugated sheets, from below, with a strip of their laps' dirt over a cut. */
+function roofSheets(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   const y0 = roofTopAt(p.lateral0);
   const y1 = roofTopAt(p.lateral1);
   const t = STATION_SHEET_THICKNESS_M;
@@ -262,21 +271,26 @@ function roofSurfaces(w: TrimWriter, chunk: ChunkDescription, p: StationProp): v
     const variant = panelVariant(chunk.seed, k, 3, STATION_PANELS);
     const cell = panelCell('roof', variant.panel);
     const [a, b] = [panelU(cell, variant.flipU, t0), panelU(cell, variant.flipU, t1)];
-    const uvs = [[a, cell.v1], [b, cell.v1], [b, cell.v0], [a, cell.v0]] as const;
-    for (const [drop, facing] of [[0, UP], [t, DOWN]] as const) {
-      w.quad([[x0, y0 - drop, -p.lateral0], [x1, y0 - drop, -p.lateral0], [x1, y1 - drop, -p.lateral1], [x0, y1 - drop, -p.lateral1]], uvs, facing);
-    }
+    w.quad(
+      [[x0, y0 - t, -p.lateral0], [x1, y0 - t, -p.lateral0], [x1, y1 - t, -p.lateral1], [x0, y1 - t, -p.lateral1]],
+      [[a, cell.v1], [b, cell.v1], [b, cell.v0], [a, cell.v0]],
+      DOWN,
+    );
   });
-  const purlin = paintCell('purlin');
-  for (const l of STATION_PURLIN_LATERALS) {
-    long(w, p, chunk.length, roofTopAt(l) - STATION_ROOF_THICKNESS_M, roofTopAt(l) - t, l - STATION_PURLIN_WIDTH_M / 2, l + STATION_PURLIN_WIDTH_M / 2, purlin, ['front', 'bottom']);
-  }
   const { cut0, cut1 } = ends(p, chunk.length);
   for (const [cut, x, side] of [[cut0, p.x0, -1], [cut1, p.x1, 1]] as const) {
     if (!cut) continue;
     const half: V3 = [STATION_SEAM_OVERLAP_M / 2, 0, 0];
     const depth: V3 = [0, (y0 - y1) / 2, (p.lateral1 - p.lateral0) / 2];
-    w.beam([x + side * half[0], (y0 + y1 - t) / 2, -(p.lateral0 + p.lateral1) / 2], half, [0, t / 2 - 0.004, 0], depth, purlin, ['top', 'bottom']);
+    w.beam([x + side * half[0], (y0 + y1 - t) / 2, -(p.lateral0 + p.lateral1) / 2], half, [0, t / 2 - 0.004, 0], depth, paintCell('purlin'), ['bottom']);
+  }
+}
+
+/** The purlins the sheets lie on. */
+function purlins(w: TrimWriter, p: StationProp, length: number): void {
+  const half = STATION_PURLIN_WIDTH_M / 2;
+  for (const l of STATION_PURLIN_LATERALS) {
+    long(w, p, length, roofTopAt(l) - STATION_ROOF_THICKNESS_M, roofTopAt(l) - STATION_SHEET_THICKNESS_M, l - half, l + half, paintCell('purlin'), ['front', 'bottom']);
   }
 }
 
@@ -302,10 +316,10 @@ function roofFrame(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void
   const half = STATION_RAFTER_WIDTH_M * 0.7;
   long(w, p, length, beamTop - STATION_RAFTER_DEPTH_M, beamTop, STATION_PILLAR_LATERAL_M - half, STATION_PILLAR_LATERAL_M + half, rafter, ['front', 'back', 'bottom']);
   // Boards along the front edge and over the real ends.
-  long(w, p, length, roofTopAt(p.lateral0) - sheet, roofTopAt(p.lateral0) + 0.01, p.lateral0, p.lateral0 + 0.03, board, ['front', 'top', 'bottom']);
+  long(w, p, length, roofTopAt(p.lateral0) - sheet, roofTopAt(p.lateral0) + 0.01, p.lateral0, p.lateral0 + 0.03, board, ['front', 'bottom']);
   const { cut0, cut1 } = ends(p, length);
-  if (!cut0) across(p.x0 + 0.015, p.lateral0, p.lateral1, -0.01, sheet + 0.01, 0.03, board, ['left', 'right', 'top', 'bottom', 'back']);
-  if (!cut1) across(p.x1 - 0.015, p.lateral0, p.lateral1, -0.01, sheet + 0.01, 0.03, board, ['left', 'right', 'top', 'bottom', 'back']);
+  if (!cut0) across(p.x0 + 0.015, p.lateral0, p.lateral1, -0.01, sheet + 0.01, 0.03, board, ['left', 'right', 'bottom']);
+  if (!cut1) across(p.x1 - 0.015, p.lateral0, p.lateral1, -0.01, sheet + 0.01, 0.03, board, ['left', 'right', 'bottom']);
   const gutter = gutterTop();
   long(w, p, length, gutter - STATION_GUTTER_DEPTH_M, gutter, p.lateral1 - STATION_GUTTER_WIDTH_M, p.lateral1, paintCell('gutter'), ['front', 'back', 'bottom']);
 }
@@ -351,14 +365,13 @@ function boardFrame(w: TrimWriter, p: StationProp): void {
   const cell = paintCell('frame');
   const bottom = p.bottom + STATION_BOARD_BOTTOM_M;
   const top = bottom + STATION_BOARD_HEIGHT_M;
-  w.box(p.x0, p.x1, bottom, top, p.lateral0 - BOARD_RIM_M, p.lateral0 + STATION_BOARD_THICKNESS_M, cell, ['back', 'left', 'right', 'top', 'bottom']);
+  w.box(p.x0, p.x1, bottom, top, p.lateral0 - BOARD_RIM_M, p.lateral0 + STATION_BOARD_THICKNESS_M, cell, ['back', 'left', 'right', 'bottom']);
   const r = STATION_BOARD_POST_RADIUS_M;
   const l = p.lateral0 + STATION_BOARD_THICKNESS_M + r;
   for (const side of [-1, 1]) {
     const x = mid(p) + side * (STATION_BOARD_WIDTH_M / 2 - STATION_BOARD_POST_INSET_M);
     w.box(x - r, x + r, p.bottom, top + 0.05, l - r, l + r, cell, SIDES);
-    w.box(x - r * 1.35, x + r * 1.35, top + 0.05, top + 0.075, l - r * 1.35, l + r * 1.35, cell, ['front', 'left', 'right', 'top', 'bottom']);
-    w.box(x - r * 2, x + r * 2, p.bottom, p.bottom + 0.025, l - r * 2, l + r * 2, cell, STANDING);
+    w.box(x - r * 1.35, x + r * 1.35, top + 0.05, top + 0.075, l - r * 1.35, l + r * 1.35, cell, HUNG);
   }
 }
 
@@ -432,7 +445,7 @@ function bench(w: TrimWriter, p: StationProp): void {
     // Each board from its own stretch of the grain.
     const u0 = (i * 0.37) % 1;
     const cell = { ...wood, u0, u1: u0 + Math.max(width, 0.1) / STATION_TILE_M };
-    w.box(cx - width / 2, cx + width / 2, p.bottom + y - height / 2, p.bottom + y + height / 2, p.lateral0 - z - depth / 2, p.lateral0 - z + depth / 2, cell, STANDING);
+    w.box(cx - width / 2, cx + width / 2, p.bottom + y - height / 2, p.bottom + y + height / 2, p.lateral0 - z - depth / 2, p.lateral0 - z + depth / 2, cell, y < STATION_BENCH_SEAT_M ? SIDES : STANDING);
   });
 }
 
@@ -440,7 +453,7 @@ function bench(w: TrimWriter, p: StationProp): void {
 const PLINTH_M = 0.07;
 
 function vending(w: TrimWriter, p: StationProp): void {
-  w.box(p.x0, p.x1, p.bottom + PLINTH_M, p.top, p.lateral0, p.lateral1, paintCell('cabinet'), STANDING);
+  w.box(p.x0, p.x1, p.bottom + PLINTH_M, p.top, p.lateral0, p.lateral1, paintCell('cabinet'), SIDES);
   w.box(p.x0 + 0.04, p.x1 - 0.04, p.bottom, p.bottom + PLINTH_M, p.lateral0 + 0.05, p.lateral1, paintCell('frame'), SIDES);
 }
 
@@ -458,7 +471,7 @@ function notice(w: TrimWriter, p: StationProp): void {
   w.box(p.x0 + 0.03, p.x1 - 0.03, bottom, case1, p.lateral0 + 0.03, p.lateral1, cell, ['front', 'left', 'right', 'bottom']);
   // Its roof, falling towards the back, out over the glass.
   const l = (p.lateral0 + p.lateral1) / 2;
-  w.beam([mid(p), p.top - 0.03, -l], [(p.x1 - p.x0) / 2, 0, 0], [0, 0.018, 0], [0, 0.012, (p.lateral1 - p.lateral0) / 2], cell, ['front', 'left', 'right', 'top', 'bottom']);
+  w.beam([mid(p), p.top - 0.03, -l], [(p.x1 - p.x0) / 2, 0, 0], [0, 0.018, 0], [0, 0.012, (p.lateral1 - p.lateral0) / 2], cell, HUNG);
 }
 
 function lamp(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0: number, l1: number): void {
@@ -478,32 +491,34 @@ function lampPost(w: TrimWriter, p: StationProp): void {
   const r = STATION_LAMP_POST_RADIUS_M;
   const l = p.lateral1 - r;
   const x = mid(p);
-  w.box(x - r, x + r, p.bottom, p.top, l - r, l + r, cell, STANDING);
-  w.box(x - r * 1.8, x + r * 1.8, p.bottom, p.bottom + 0.04, l - r * 1.8, l + r, cell, STANDING);
-  w.box(x - 0.025, x + 0.025, p.top - 0.07, p.top - 0.02, p.lateral0, l - r, cell, ['front', 'left', 'right', 'top', 'bottom']);
+  w.box(x - r, x + r, p.bottom, p.top, l - r, l + r, cell, SIDES);
+  w.box(x - 0.025, x + 0.025, p.top - 0.07, p.top - 0.02, p.lateral0, l - r, cell, HUNG);
   lamp(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0, p.lateral0 + 0.45);
-}
-
-/** A leaf or a blade of grass: one triangle standing at (x, y, lateral l), leaning along the line, lit as the tuft it is part of. */
-function blade(w: TrimWriter, x: number, y: number, l: number, width: number, height: number, lean: number, cell: AtlasCell): void {
-  const tip: V3 = [x + lean, y + height, -l + 0.02];
-  const u = (cell.u0 + cell.u1) / 2;
-  const v = (cell.v0 + cell.v1) / 2;
-  const n = Math.hypot(lean * 2, 0.75, 0.6);
-  w.quad([[x - width / 2, y, -l], [x + width / 2, y, -l], tip, tip], [[u, v], [u, v], [u, v], [u, v]], FRONT, [(lean * 2) / n, 0.75 / n, 0.6 / n]);
 }
 
 const PLANT_SALT = 0x91a7;
 
-/** A tuft of weeds in a joint: blades fanning out of it. */
+/** A flat piece of a plant: one quad of one paint, facing the track, lit from above and before as the tuft it is part of. */
+function leaf(w: TrimWriter, corners: readonly [V3, V3, V3, V3], cell: AtlasCell): void {
+  const uv = [(cell.u0 + cell.u1) / 2, (cell.v0 + cell.v1) / 2] as const;
+  w.quad(corners, [uv, uv, uv, uv], FRONT, [0, 0.8, 0.6]);
+}
+
+/** A tuft of weeds in a joint: pairs of blades, each a narrow V out of one root. */
 function weeds(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   const rng = createRandom(hash(chunk.seed, Math.round((chunk.start + mid(p)) * 10), PLANT_SALT));
   const width = p.x1 - p.x0;
-  const blades = 7;
-  for (let i = 0; i < blades; i++) {
-    const t = (i + 0.5) / blades - 0.5;
-    const height = (p.top - p.bottom) * rng.range(0.55, 1) * (1 - 0.8 * Math.abs(t));
-    blade(w, mid(p) + t * width * 0.45, p.bottom, p.lateral0 + 0.03 + 0.07 * rng.next(), 0.035, height, t * width * 0.5, paintCell(rng.next() < 0.6 ? 'weed' : 'leaf'));
+  for (let i = 0; i < 4; i++) {
+    const height = (p.top - p.bottom) * rng.range(0.6, 1);
+    const x = mid(p) + (i / 3 - 0.5) * width * 0.4;
+    const z = -(p.lateral0 + 0.03 + 0.07 * rng.next());
+    const [left, right] = [rng.range(0.05, 0.28) * width, rng.range(0.05, 0.28) * width];
+    const drop = rng.range(0.7, 1);
+    leaf(
+      w,
+      [[x, p.bottom, z], [x + right, p.bottom + height * drop, z + 0.02], [x, p.bottom + height * 0.22, z], [x - left, p.bottom + height, z + 0.02]],
+      paintCell(rng.next() < 0.6 ? 'weed' : 'leaf'),
+    );
   }
 }
 
@@ -518,7 +533,12 @@ function plants(w: TrimWriter, p: StationProp): void {
     const n = 13;
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n - 0.5;
-      blade(w, mid(p) + t * width, y, p.lateral0 + depth * row, 0.17, room * tall * rng.range(0.62, 0.98), rng.range(-0.08, 0.08), paintCell(cell));
+      // A leaf: a kite, widest above its foot, its tip leaning a little either way.
+      const x = mid(p) + t * width;
+      const z = -(p.lateral0 + depth * row);
+      const h = room * tall * rng.range(0.62, 0.98);
+      const lean = rng.range(-0.07, 0.07);
+      leaf(w, [[x, y, z], [x + 0.06 + lean * 0.4, y + h * 0.5, z], [x + lean, y + h, z + 0.02], [x - 0.06 + lean * 0.4, y + h * 0.5, z]], paintCell(cell));
     }
   }
   for (let i = 0; i < 9; i++) {
@@ -527,9 +547,7 @@ function plants(w: TrimWriter, p: StationProp): void {
     const h = y + room * rng.range(0.4, 0.78);
     const z = -(p.lateral0 + depth * 0.35);
     const r = 0.034;
-    const u = (cell.u0 + cell.u1) / 2;
-    const v = (cell.v0 + cell.v1) / 2;
-    w.quad([[x, h - r, z], [x + r, h, z + 0.01], [x, h + r, z], [x - r, h, z + 0.01]], [[u, v], [u, v], [u, v], [u, v]], FRONT, [0, 0.6, 0.8]);
+    leaf(w, [[x, h - r, z], [x + r, h, z + 0.01], [x, h + r, z], [x - r, h, z + 0.01]], cell);
   }
 }
 
@@ -568,10 +586,16 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   'lamp-post': lampPost,
 };
 
+/** What casts a shadow without an outline. */
+const CASTING: typeof OUTLINED = {
+  platform: (w, p, chunk) => platformSides(w, chunk, p),
+  roof: (w, p, chunk) => roofSheets(w, chunk, p),
+};
+
 /** The rest: laid surfaces, panes and rims, thin fittings and plants. */
-const PLAIN: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, chunk: ChunkDescription) => void>> = {
-  platform: (w, p, chunk) => platformSurfaces(w, chunk, p),
-  roof: (w, p, chunk) => roofSurfaces(w, chunk, p),
+const PLAIN: typeof OUTLINED = {
+  platform: (w, p, chunk) => deck(w, chunk, p),
+  roof: (w, p, chunk) => purlins(w, p, chunk.length),
   guide: (w, p) => {
     const y = p.bottom + 0.006;
     const guide = bandCell('guide');
@@ -605,21 +629,29 @@ const PLAIN: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, chu
     // The rods it hangs on, up to the roof.
     const l = (p.lateral0 + p.lateral1) / 2;
     for (const x of [mid(p) - STATION_LAMP_LENGTH_M * 0.35, mid(p) + STATION_LAMP_LENGTH_M * 0.35]) {
-      w.box(x - 0.01, x + 0.01, p.top, roofTopAt(l) - STATION_SHEET_THICKNESS_M, l - 0.01, l + 0.01, paintCell('lampHousing'), SIDES);
+      w.box(x - 0.01, x + 0.01, p.top, roofTopAt(l) - STATION_SHEET_THICKNESS_M, l - 0.01, l + 0.01, paintCell('lampHousing'), ['front']);
     }
   },
   'lamp-post': (w, p) => lampTube(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0 + 0.02, p.lateral0 + 0.43),
   weeds: (w, p, chunk) => weeds(w, chunk, p),
 };
 
-/**
- * Write a chunk's station from the arrays' start. Returns how many of its quads, the first ones,
- * are the outlined pieces'.
- */
-export function writeStation(w: TrimWriter, chunk: ChunkDescription): number {
+/** How much of a station's mesh each pass draws: its first quads up to these counts. */
+export interface StationParts {
+  /** The outlined pieces'. */
+  readonly outlined: number;
+  /** Theirs and the other shadow casters'. */
+  readonly casting: number;
+}
+
+/** Write a chunk's station from the arrays' start. */
+export function writeStation(w: TrimWriter, chunk: ChunkDescription): StationParts {
   w.count = 0;
-  for (const p of chunk.near.stations) OUTLINED[p.kind]?.(w, p, chunk);
+  const props = chunk.near.stations;
+  for (const p of props) OUTLINED[p.kind]?.(w, p, chunk);
   const outlined = w.count;
-  for (const p of chunk.near.stations) PLAIN[p.kind]?.(w, p, chunk);
-  return outlined;
+  for (const p of props) CASTING[p.kind]?.(w, p, chunk);
+  const casting = w.count;
+  for (const p of props) PLAIN[p.kind]?.(w, p, chunk);
+  return { outlined, casting };
 }

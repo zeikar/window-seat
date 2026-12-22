@@ -40,11 +40,12 @@ interface Built {
   readonly chunk: ChunkDescription;
   readonly quads: Quad[];
   readonly outlined: number;
+  readonly casting: number;
 }
 
 const writer = new TrimWriter(MAX_STATION_QUADS);
 function build(chunk: ChunkDescription): Built {
-  const outlined = writeStation(writer, chunk);
+  const parts = writeStation(writer, chunk);
   expect(writer.dropped).toBe(0);
   const at = (a: Float32Array, v: number, n: number): number[] => [...a.subarray(v * n, v * n + n)];
   const quads = Array.from({ length: writer.count }, (_, q): Quad => ({
@@ -52,7 +53,7 @@ function build(chunk: ChunkDescription): Built {
     normal: at(writer.normal, q * 4, 3) as [number, number, number],
     uv: [0, 1, 2, 3].map((i) => at(writer.uv, q * 4 + i, 2) as [number, number]),
   }));
-  return { chunk, quads, outlined };
+  return { chunk, quads, ...parts };
 }
 const chunksOf = (seed: number, f: StationFeature): ChunkDescription[] => {
   const out: ChunkDescription[] = [];
@@ -67,11 +68,12 @@ const inCell = (q: Quad, cell: AtlasCell): boolean =>
   q.uv.every(([u, v]) => u >= cell.u0 - 1e-6 && u <= cell.u1 + 1e-6 && v >= cell.v0 - 1e-6 && v <= cell.v1 + 1e-6);
 
 describe('the station mesh', () => {
-  it('fits its fixed arrays with room to spare, and outlines part of it', () => {
-    for (const { quads, outlined } of built.flat()) {
+  it('fits its fixed arrays with room to spare, outlines part of it and casts shadows from a little more', () => {
+    for (const { quads, outlined, casting } of built.flat()) {
       expect(quads.length).toBeLessThan(MAX_STATION_QUADS);
       expect(outlined).toBeGreaterThan(0);
-      expect(outlined).toBeLessThan(quads.length);
+      expect(casting).toBeGreaterThan(outlined);
+      expect(casting).toBeLessThan(quads.length);
     }
   });
 

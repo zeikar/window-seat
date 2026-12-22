@@ -250,6 +250,8 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   private readonly writer = new TrimWriter(MAX_STATION_QUADS);
   private readonly trim: Mesh;
   private readonly hull: Mesh;
+  /** How many of the trim's quads cast a shadow: its first ones. */
+  private casting = 0;
   /** The board faces, one pool per pooled board texture (so no slot ever swaps a material). */
   private readonly faces: InstancedMesh[];
   private readonly boards: BoardTextures;
@@ -274,6 +276,9 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     };
     this.trim = mesh('station-trim', kit.trim);
     this.hull = mesh('', kit.outline);
+    // The shadow maps leave out the laid surfaces and the thin fittings, whose shadows nobody sees.
+    this.trim.onBeforeShadow = () => this.trim.geometry.setDrawRange(0, this.casting * 6);
+    this.trim.onAfterShadow = () => this.trim.geometry.setDrawRange(0, this.writer.count * 6);
     this.faces = boards.entries.map((_, i) => {
       const faces = new InstancedMesh(kit.box, boards.material(i), MAX_STATION_PROPS.board);
       faces.name = `name-boards-${i}`;
@@ -290,10 +295,11 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   build(chunk: ChunkDescription): void {
     const props = chunk.near.stations;
     this.object.visible = props.length > 0;
-    const outlined = props.length > 0 ? writeStation(this.writer, chunk) : 0;
-    const count = props.length > 0 ? this.writer.count : 0;
+    const parts = writeStation(this.writer, chunk);
+    const { count } = this.writer;
+    this.casting = parts.casting;
     this.show(this.trim, count);
-    this.show(this.hull, outlined);
+    this.show(this.hull, parts.outlined);
     if (count > 0) for (const name of ['position', 'normal', 'uv']) (this.trim.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
 
     // The boards show their station's pooled texture, painted now if it shows another station.

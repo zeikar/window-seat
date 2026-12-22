@@ -382,7 +382,7 @@ function bakeKawara(painted: Raster, seed: number): TileMaps {
 }
 
 /** The trim atlas's relief: the height (texels) its painted alpha spans, and how fast its hollows darken. */
-const STATION_RELIEF: Relief = { paint: 5, noise: 0.35, cells: 32, octaves: 2, pits: 0, pitDepth: 0, cavity: 3 };
+const STATION_RELIEF: Relief = { paint: 5, noise: 0.35, cells: 32, octaves: 1, pits: 0, pitDepth: 0, cavity: 3 };
 
 /**
  * The station's trim atlas's maps (#69; render/stationAtlas.ts), a layer of the square tiles'
