@@ -1,4 +1,17 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, ShaderMaterial, type IUniform } from 'three';
+import {
+  AddEquation,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  CustomBlending,
+  DoubleSide,
+  NormalBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  ShaderMaterial,
+  ZeroFactor,
+  type IUniform,
+} from 'three';
 import { LEAF_CARDS, TREE_WIND, WIND } from '../../config';
 import { LEAVES } from '../../materials';
 import { FOREST } from '../../palette';
@@ -323,6 +336,20 @@ function leafColors(): Color[] {
   return [FOREST.broadleaf, FOREST.broadleafWarm, FOREST.cedar, FOREST.cedarWarm, FOREST.bamboo, FOREST.broadleafWarm, bark, culm].flatMap((list) => list.map((c) => new Color(c)));
 }
 
+/**
+ * The target's alpha is the depth edges' mask (render/post/edges.ts), 1 where nothing is inked,
+ * while alpha-to-coverage needs the leaf's coverage there. So the colour is written as it is, and
+ * the alpha as `coverage + (1 − coverage) × what was there`: 1 over the sky, the ridges and the
+ * ground whatever the coverage, and 1 inside a leaf over an inked house.
+ */
+const KEEP_MASK = {
+  blendEquation: AddEquation,
+  blendSrc: OneFactor,
+  blendDst: ZeroFactor,
+  blendSrcAlpha: OneFactor,
+  blendDstAlpha: OneMinusSrcAlphaFactor,
+} as const;
+
 /** Where the leaf's painted coverage is its edge. */
 const LEAF_CUT = 0.45;
 
@@ -379,6 +406,7 @@ export function createLeafMaterials(look: Look, kit: FoliageKit, gustOrigin: IUn
       vertexShader: LEAF_VERTEX,
       fragmentShader: LEAF_FRAGMENT,
       side: DoubleSide,
+      ...KEEP_MASK,
     }),
   );
   const depth = new ShaderMaterial({
@@ -402,6 +430,7 @@ export function setLeafQuality(materials: { cards: ShaderMaterial; depth: Shader
   if (skyMap) cards.defines.SKY_LIGHT_MAP = '';
   else delete cards.defines.SKY_LIGHT_MAP;
   cards.alphaToCoverage = msaa;
+  cards.blending = msaa ? CustomBlending : NormalBlending;
   cards.needsUpdate = true;
   depth.needsUpdate = true;
 }

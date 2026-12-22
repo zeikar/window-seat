@@ -26,7 +26,8 @@ import { CoverGround } from './villages';
  *   the third column of its matrix ({@link placeSolid}), so a crown shades round its centre as
  *   the cards do.
  *
- * No outlines: a forest's crowns are drawn as massed shapes, as in a painted background.
+ * No outlines, neither hulls nor the depth edges' ink: a crown is painted, not drawn, and its
+ * ragged edge is its line.
  */
 
 /** Points round a solid mass's edge: every other one drawn in, for a leafy outline. */

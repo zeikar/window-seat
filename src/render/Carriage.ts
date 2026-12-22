@@ -27,7 +27,7 @@ import {
   CAMERA_EYE_ABOVE_FLOOR,
   CAMERA_VIEW_SHIFT,
   CARRIAGE_FLOOR_ABOVE_RAIL,
-  CARRIAGE_OUTLINE_WIDTH_M,
+  CARRIAGE_OUTLINE_WIDTH_PX,
   CARRIAGE_WALL_LATERAL,
   INTERIOR_LIGHT_DIRECTION,
   GAUGE_BODY_TOP,
@@ -39,6 +39,7 @@ import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '..
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { MOQUETTE_SEAM_U, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
+import { GLASS_BLENDING } from './post/edges';
 import {
   createLightColors,
   createOutline,
@@ -497,6 +498,7 @@ function glassMesh(): Mesh {
     vertexShader: GLASS_VERTEX,
     fragmentShader: GLASS_FRAGMENT,
     transparent: true,
+    ...GLASS_BLENDING,
     depthWrite: false,
   });
   const mesh = new Mesh(geometry, material);
@@ -547,11 +549,11 @@ export class Carriage {
     // Lit by the interior's own light, shaded through the shared ramp.
     const lit = { light: this.light, lightColors: this.lightColors };
     const outline = createOutlineMaterial(look, CARRIAGE.stainless, {
-      width: CARRIAGE_OUTLINE_WIDTH_M,
+      width: CARRIAGE_OUTLINE_WIDTH_PX,
       lightColors: this.lightColors,
     });
     const strapOutline = createOutlineMaterial(look, CARRIAGE.strap, {
-      width: CARRIAGE_OUTLINE_WIDTH_M,
+      width: CARRIAGE_OUTLINE_WIDTH_PX,
       lightColors: this.lightColors,
     });
 

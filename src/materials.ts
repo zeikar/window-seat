@@ -47,7 +47,7 @@ export interface SurfaceParams {
   readonly rampSoftness: number;
   /** A hard-edged anime highlight in place of the smooth GGX lobe (a shader variant). */
   readonly steppedHighlight: boolean;
-  /** Whether its objects carry inverted-hull outlines (PLAN §6: never terrain or foliage). */
+  /** Whether its objects carry inverted-hull outlines (PLAN §6: never terrain or foliage); from Medium up the large ones are inked by the depth edges instead. */
   readonly outline: boolean;
 }
 
