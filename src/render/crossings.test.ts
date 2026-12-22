@@ -1,6 +1,7 @@
-import { Group, type Mesh, type Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { Box3, type BufferAttribute, type Color, Group, Mesh, type Object3D, PerspectiveCamera, Raycaster, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  BLOOM,
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
   CHUNK_LENGTH,
@@ -11,17 +12,22 @@ import {
   CROSSING_BARRIER_PIVOT_HEIGHT,
   CROSSING_BLINK_PERIOD_S,
   CROSSING_LAMP_HEIGHT,
+  CROSSING_LAMP_LIT_INTENSITY,
   CROSSING_LAMP_RADIUS,
   CROSSING_SIGN_HEIGHT,
 } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../world/crossings';
+import { footprints } from '../world/gauge';
 import { generateChunk } from '../world/generate';
 import { CROSSING_HALF_EXTENT, featuresIn, nextFeature, type CrossingFeature } from '../world/line';
+import { inwardTriangles } from '../testing/winding';
 import { getBakedTextures } from './bake';
 import { Carriage } from './Carriage';
+import type { LayerContext } from './ChunkBuilder';
 import { crossingRoads, crossingSignals, MAX_CROSSINGS } from './crossings';
 import { MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
+import { setSurfaceQuality } from './surface';
 import { createLook } from './toon';
 import { World } from './World';
 
@@ -131,6 +137,49 @@ describe('crossing layers', () => {
       expect(shown).toBeGreaterThanOrEqual(Math.ceil(inView * 0.7));
       view.world.dispose();
     }
+  });
+
+  it('keeps every part inside its footprint, facing out, and nothing of the furniture over the lenses', () => {
+    const factory = crossingSignals.setup({ look, textures } as unknown as LayerContext);
+    const layer = factory.create();
+    const chunk = generateChunk(7, Math.floor((crossing.roadStart + crossing.roadEnd) / 2 / CHUNK_LENGTH));
+    layer.build(chunk);
+    layer.object.updateMatrixWorld(true);
+    const assembly = layer.object.children.find((o) => o.visible)!;
+    const own = footprints(chunk).filter((f) => f.kind === 'crossing-signal' || f.kind === 'crossing-barrier-machine');
+    const [x0, x1] = [Math.min(...own.map((f) => f.x0)), Math.max(...own.map((f) => f.x1))];
+    const [l0, l1] = [Math.min(...own.map((f) => f.lateral0)), Math.max(...own.map((f) => f.lateral1))];
+    const top = Math.max(...own.map((f) => f.top));
+    let parts = 0;
+    assembly.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      parts++;
+      expect(inwardTriangles(o.geometry), o.name).toBe(0);
+      if (o.name === 'crossing-arm' || o.name === '') return;
+      const bounds = new Box3().setFromBufferAttribute(o.geometry.getAttribute('position') as BufferAttribute).applyMatrix4(o.matrixWorld);
+      expect(bounds.min.x, o.name).toBeGreaterThanOrEqual(x0 - 1e-6);
+      expect(bounds.max.x, o.name).toBeLessThanOrEqual(x1 + 1e-6);
+      expect(-bounds.max.z, o.name).toBeGreaterThanOrEqual(l0 - 1e-6);
+      expect(-bounds.min.z, o.name).toBeLessThanOrEqual(l1 + 1e-6);
+      expect(bounds.max.y, o.name).toBeLessThanOrEqual(top + 1e-6);
+    });
+    expect(parts).toBeGreaterThanOrEqual(8);
+    layer.dispose();
+    factory.dispose();
+  });
+
+  it('lights a lamp past what the screen can show where the frame is HDR, for the bloom, and to its own red on Low', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const factory = crossingSignals.setup({ look: own, textures } as unknown as LayerContext);
+    const lit = factory.create().object.getObjectByName('crossing-lamp-lit') as Mesh;
+    const light = (): number => ((lit.material as ShaderMaterial).uniforms.uSunColor!.value as Color).r;
+    for (const [preset, level] of [['low', 1], ['medium', CROSSING_LAMP_LIT_INTENSITY], ['ultra', CROSSING_LAMP_LIT_INTENSITY], ['low', 1]] as const) {
+      setSurfaceQuality(own, preset);
+      factory.update?.({ distance: 0, time: 0 });
+      expect(light(), preset).toBe(level);
+    }
+    expect(CROSSING_LAMP_LIT_INTENSITY * own.palette.exposure).toBeGreaterThan(2 * BLOOM.threshold);
+    factory.dispose();
   });
 
   it('draws one signal for the crossing, its lamps alternating with ride time and still while it holds, the arm down', () => {

@@ -199,7 +199,7 @@ describe('World', () => {
       const chunk = generateChunk(77, index);
       expect(slot.poles.count).toBe(chunk.near.poles.length);
       expect(slot.posts.count).toBe(chunk.near.fencePosts.length);
-      expect(slot.wires.geometry.drawRange.count / 6 / 20).toBe(chunk.near.wireSpans.length);
+      expect(slot.wires.geometry.drawRange.count / 6 / WIRE_SEGMENTS).toBe(chunk.near.wireSpans.length);
       // Poles stand where the description puts them, chunk-local.
       const m = new Matrix4();
       chunk.near.poles.forEach((pole, p) => {

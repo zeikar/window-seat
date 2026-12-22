@@ -1,5 +1,5 @@
-import { POLE_DENSITY_MIN, POLE_HEIGHT, POLE_LATERAL, POLE_SPACING, POLE_SPACING_JITTER, WIRE_ATTACH_HEIGHTS, WIRE_SAG_RATIO } from '../config';
-import { POLE_NUDGE_MAX, wireRunEnd, type ChunkDescription, type Pole, type WireSpan } from './generate';
+import { POLE_DENSITY_MIN, POLE_SPACING, POLE_SPACING_JITTER, WIRE_ATTACH_HEIGHTS, WIRE_SAG_RATIO } from '../config';
+import { POLE_NUDGE_MAX, wirePoint, wireRunEnd, type ChunkDescription, type Pole, type WireSpan } from './generate';
 
 /*
  * Overhead wires: their catenary shape, and pole thinning (fewer poles under reduced motion)
@@ -65,11 +65,10 @@ export function keptWireSpans(chunk: ChunkDescription, density: number): WireSpa
     if (to === null) continue;
     const toX = to - chunk.start;
     for (let w = 0; w < WIRE_ATTACH_HEIGHTS.length; w++) {
-      const height = WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT;
       spans.push({
         wire: w,
-        from: { x: pole.x, lateral: POLE_LATERAL, height },
-        to: { x: toX, lateral: POLE_LATERAL, height },
+        from: wirePoint(pole.x, w),
+        to: wirePoint(toX, w),
         sag: (toX - pole.x) * WIRE_SAG_RATIO,
       });
     }

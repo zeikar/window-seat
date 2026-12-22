@@ -18,7 +18,7 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
-import { CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
 import { ALBEDO, CARRIAGE, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
@@ -303,6 +303,8 @@ export interface DebugHandle {
   setWorldVisible(visible: boolean): void;
   /** Show or hide the carriage (its interior and window frame), to look at the sky unobstructed. */
   setCarriageVisible(visible: boolean): void;
+  /** Move the streamed world this far out from the window (m; 0 puts it back), to see the near band as from afar. */
+  setWorldBack(metres: number): void;
   /**
    * Show or hide every mesh of the streamed world whose name starts with `prefix` (`houses-`
    * takes the houses and their outlines), until its slot is next built; returns how many. So a
@@ -758,6 +760,10 @@ export function installDebugHandle(
     },
     setCarriageVisible(visible: boolean) {
       carriage.object.visible = visible;
+    },
+    setWorldBack(metres: number) {
+      world.object.position.z = -CAMERA_ACROSS_AISLE - metres;
+      world.object.updateMatrixWorld(true);
     },
     setMeshesVisible(prefix: string, visible: boolean) {
       let n = 0;

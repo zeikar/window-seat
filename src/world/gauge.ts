@@ -1,14 +1,17 @@
 import {
+  FENCE_POST_LEAN_M,
   FENCE_POST_RADIUS,
+  FENCE_POST_SHORTEN,
   FENCE_POST_SPACING,
   FENCE_RAIL_HEIGHTS,
+  FENCE_RAIL_SAG_M,
   FENCE_RAIL_SIZE,
   FENCE_POST_HEIGHT,
   POLE_CROSSARM_LENGTH,
   POLE_RADIUS,
   RIDGE_FOOT_M,
   STRUCTURE_GAUGE,
-  WIRE_RADIUS,
+  WIRE_RADII,
   type GaugePart,
 } from '../config';
 import { shoreFootprints } from './coast';
@@ -17,6 +20,7 @@ import { hamletEdgeFootprints } from './hamletEdges';
 import { crossingFootprints } from './crossings';
 import { landDitchFootprints, landParcelFootprints, landRoadFootprints } from './landuse';
 import type { ChunkDescription } from './generate';
+import { poleFittingFootprints } from './poles';
 import { propFootprints } from './props';
 import { bridgeFootprints, riverFootprints } from './river';
 import { shrineFootprints } from './shrine';
@@ -81,15 +85,16 @@ const poles: FootprintSource = (chunk, out) => {
 
 const wires: FootprintSource = (chunk, out) => {
   for (const s of chunk.near.wireSpans) {
+    const radius = WIRE_RADII[s.wire] ?? 0;
     out.push({
       source: 'near.wireSpans',
       kind: 'wire',
       x0: Math.min(s.from.x, s.to.x),
       x1: Math.max(s.from.x, s.to.x),
-      lateral0: Math.min(s.from.lateral, s.to.lateral) - WIRE_RADIUS,
-      lateral1: Math.max(s.from.lateral, s.to.lateral) + WIRE_RADIUS,
-      bottom: Math.min(s.from.height, s.to.height) - s.sag - WIRE_RADIUS,
-      top: Math.max(s.from.height, s.to.height) + WIRE_RADIUS,
+      lateral0: Math.min(s.from.lateral, s.to.lateral) - radius,
+      lateral1: Math.max(s.from.lateral, s.to.lateral) + radius,
+      bottom: Math.min(s.from.height, s.to.height) - s.sag - radius,
+      top: Math.max(s.from.height, s.to.height) + radius,
     });
   }
 };
@@ -99,8 +104,8 @@ const fence: FootprintSource = (chunk, out) => {
     out.push({
       source: 'near.fencePosts',
       kind: 'fence-post',
-      x0: p.x - FENCE_POST_RADIUS,
-      x1: p.x + FENCE_POST_RADIUS,
+      x0: p.x - FENCE_POST_RADIUS - FENCE_POST_LEAN_M,
+      x1: p.x + FENCE_POST_RADIUS + FENCE_POST_LEAN_M,
       lateral0: p.lateral - FENCE_POST_RADIUS,
       lateral1: p.lateral + FENCE_POST_RADIUS,
       bottom: 0,
@@ -116,7 +121,7 @@ const fence: FootprintSource = (chunk, out) => {
         x1: p.x + FENCE_POST_SPACING,
         lateral0: p.lateral - FENCE_RAIL_SIZE / 2,
         lateral1: p.lateral + FENCE_RAIL_SIZE / 2,
-        bottom: h * scale - FENCE_RAIL_SIZE / 2,
+        bottom: h * scale * (1 - FENCE_POST_SHORTEN) - FENCE_RAIL_SIZE / 2 - FENCE_RAIL_SAG_M,
         top: h * scale + FENCE_RAIL_SIZE / 2,
       });
     }
@@ -156,6 +161,7 @@ const ridges: FootprintSource = (chunk, out) => {
 /** Every footprint source, one per kind of generated object. Append one line for yours. */
 export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   poles,
+  poleFittingFootprints,
   wires,
   fence,
   ground,

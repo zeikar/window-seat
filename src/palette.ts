@@ -536,6 +536,21 @@ export function canvasColor(color: number): string {
  * barrier's arm, the lamps (a lit lamp shows its colour whatever the sun; no glow), the lamps'
  * black backplates, and the road with its white edge lines.
  */
+export const POLE_FITTINGS = {
+  /** Galvanised steel: braces, step bolts, brackets, the cable's pipe. */
+  steel: 0x94908a,
+  /** White-glazed porcelain insulators and bushings. */
+  porcelain: 0xf4ebd6,
+  /** A transformer's drum, and its lid. */
+  drum: 0xaaa79d,
+  lid: 0x88857f,
+  /** The telephone cable's black sheath: its joint box and coil, and a transformer's leads. */
+  cable: 0x2b2a34,
+  /** The plate round some poles: white enamel with a blue band. */
+  plate: 0xf4f1e6,
+  plateBand: 0x2c62a8,
+} as const satisfies Record<string, number>;
+
 export const CROSSING = {
   /** The yellow of the stripes and the barrier's machine. */
   stripeYellow: 0xffcc12,
@@ -551,6 +566,12 @@ export const CROSSING = {
    */
   lampLight: 0xffffff,
   lampShade: 0x000000,
+  /** Grey steel: the horns, the control box, the barrier machine's lid. */
+  fitting: 0xa39f98,
+  /** What the furniture's outlines darken: between its yellow and its black, so the line sits on both. */
+  ink: 0x7a6236,
+  /** The arrows that say which way a train comes. */
+  arrow: 0xd8452c,
   /** The road's asphalt and its white edge lines. */
   asphalt: 0x77727a,
   roadLine: 0xf1eee4,

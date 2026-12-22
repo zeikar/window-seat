@@ -1,8 +1,6 @@
 import {
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  CylinderGeometry,
   DynamicDrawUsage,
   Group,
   InstancedMesh,
@@ -11,7 +9,6 @@ import {
   type Object3D,
   type ShaderMaterial,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   CHUNK_LENGTH,
   EMBANKMENT_SAMPLE_STEP,
@@ -19,32 +16,37 @@ import {
   FAR_PLAIN_OUTER,
   FAR_PLAIN_TILE_M,
   FENCE_POST_HEIGHT,
+  FENCE_POST_LEAN_M,
   FENCE_POST_RADIUS,
+  FENCE_POST_SHORTEN,
   FENCE_POST_SPACING,
   FENCE_RAIL_HEIGHTS,
+  FENCE_RAIL_SAG_M,
   FENCE_RAIL_SIZE,
   FIELD_TILE_M,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
   NEAR_GROUND_SINK_M,
-  POLE_CROSSARM_LENGTH,
   POLE_HEIGHT,
-  POLE_RADIUS,
   POLE_SPACING,
   POLE_SPACING_JITTER,
   RIDGE_FOOT_M,
   RIDGE_LAYERS,
   WIRE_ATTACH_HEIGHTS,
-  WIRE_RADIUS,
+  WIRE_RADII,
+  WIRE_RENDER_ORDER,
   WIRE_SEGMENTS,
 } from '../config';
 import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
+import { hash01 } from '../sim/random';
 import type { ChunkDescription, ChunkRidges, GroundCover } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
+import { solid, turned } from './parts';
+import { poleFittingGeometries, PoleFittings, poleGeometry, type PoleFittingGeometries } from './poles';
 import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
 import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays, type GroundKind } from './roads';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, createWireMaterial, type Look } from './surface';
 import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
 
 /*
@@ -56,9 +58,9 @@ import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
  * chunk-local inside a slot (the slot's group sits at `chunk start − train distance`); `y` the
  * height above the ground datum; `z = −lateral`.
  *
- * - near (5–15 m): concrete poles with inverted-hull outlines, catenary wires between them,
- *   the fence, and the embankment slope with the grass verge out under the nearest fields, on the
- *   ground's own material;
+ * - near (5–15 m): concrete poles with inverted-hull outlines and what hangs on them
+ *   (render/poles.ts), catenary wires between them, the fence, and the embankment slope with the
+ *   grass verge out under the nearest fields, on the ground's own material;
  * - middle (20–150 m): the land use's parcels, paddy blocks with their levees and dry fields
  *   (render/parcels.ts), from the baked textures, and its lanes, farm tracks and ditches between
  *   them (render/roads.ts);
@@ -201,11 +203,13 @@ export function ridgeSamples(layer: number): number {
 /** Shared geometries and materials of every slot: made once, disposed once. */
 export interface ChunkKit {
   readonly poleGeometry: BufferGeometry;
+  readonly fittingGeometries: PoleFittingGeometries;
   readonly postGeometry: BufferGeometry;
   readonly railGeometry: BufferGeometry;
   readonly plainGeometry: BufferGeometry;
   readonly poleMaterial: ShaderMaterial;
   readonly poleOutlineMaterial: ShaderMaterial;
+  readonly fittingMaterial: ShaderMaterial;
   readonly woodMaterial: ShaderMaterial;
   readonly woodOutlineMaterial: ShaderMaterial;
   readonly wireMaterial: ShaderMaterial;
@@ -215,19 +219,33 @@ export interface ChunkKit {
   dispose(): void;
 }
 
-/** A concrete pole, base at the origin: a tapered shaft and two crossarms under the top wires. */
-function poleGeometry(): BufferGeometry {
-  const shaft = new CylinderGeometry(POLE_RADIUS * 0.72, POLE_RADIUS, POLE_HEIGHT, 10, 1);
-  shaft.translate(0, POLE_HEIGHT / 2, 0);
-  const parts: BufferGeometry[] = [shaft];
-  for (const h of WIRE_ATTACH_HEIGHTS.slice(0, 2)) {
-    const arm = new BoxGeometry(0.1, 0.1, POLE_CROSSARM_LENGTH);
-    arm.translate(0, h - 0.07, 0);
-    parts.push(arm);
-  }
-  const merged = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  return merged;
+/**
+ * A fence rail one unit long from x = 0, sagging FENCE_RAIL_SAG_M at its middle: its front and its
+ * top, all the train sees of it. The grain (up the baked tile) runs along it.
+ */
+function railGeometry(): BufferGeometry {
+  const h = FENCE_RAIL_SIZE / 2;
+  const d = FENCE_RAIL_SIZE * 0.3;
+  // Each face's two edges (height, z), and its normal (y, z).
+  const faces: readonly [number, number, number, number, number, number][] = [
+    [-h, d, h, d, 0, 1],
+    [h, d, h, -d, 1, 0],
+  ];
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  faces.forEach(([y0, z0, y1, z1, ny, nz], face) => {
+    const v = position.length / 3;
+    for (const x of [0, 0.5, 1]) {
+      const sag = x === 0.5 ? FENCE_RAIL_SAG_M : 0;
+      position.push(x, y0 - sag, z0, x, y1 - sag, z1);
+      normal.push(0, ny, nz, 0, ny, nz);
+      uv.push(face * 0.17, x * 2, face * 0.17 + 0.16, x * 2);
+    }
+    for (const i of quadIndex(3, 2)) index.push(v + i);
+  });
+  return solid(position, normal, uv, index);
 }
 
 /** The far plain under the ridges, one far chunk long, from the middle band out (faces up). */
@@ -246,20 +264,19 @@ function plainGeometry(): BufferGeometry {
 
 /** The shared geometries and materials of a world (`seed`: where the ridges' hillsides lie). */
 export function createChunkKit(look: Look, textures: BakedTextures, seed = 0): ChunkKit {
-  const rail = new BoxGeometry(1, FENCE_RAIL_SIZE, FENCE_RAIL_SIZE * 0.6);
-  rail.translate(0.5, 0, 0);
-  const post = new CylinderGeometry(FENCE_POST_RADIUS, FENCE_POST_RADIUS, FENCE_POST_HEIGHT, 6, 1);
-  post.translate(0, FENCE_POST_HEIGHT / 2, 0);
+  const post = turned([[FENCE_POST_RADIUS, 0], [FENCE_POST_RADIUS, FENCE_POST_HEIGHT]], 6, true);
   const kit: Omit<ChunkKit, 'dispose'> = {
     poleGeometry: poleGeometry(),
+    fittingGeometries: poleFittingGeometries(),
     postGeometry: post,
-    railGeometry: rail,
+    railGeometry: railGeometry(),
     plainGeometry: plainGeometry(),
     poleMaterial: createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[0] }),
     poleOutlineMaterial: createOutlineMaterial(look, ALBEDO.concrete[0]),
+    fittingMaterial: createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true }),
     woodMaterial: createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
     woodOutlineMaterial: createOutlineMaterial(look, ALBEDO.woodGrain[0]),
-    wireMaterial: createSurfaceMaterial(look, 'wire', { color: ALBEDO.wire[0] }),
+    wireMaterial: createWireMaterial(look, ALBEDO.wire[0]),
     groundMaterial: createGroundMaterial(look, textures.waves, textures.grass),
     plainMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[0], map: textures.grass }),
     ridgeMaterial: createRidgeMaterial(look, textures.waves, seed),
@@ -267,7 +284,8 @@ export function createChunkKit(look: Look, textures: BakedTextures, seed = 0): C
   return {
     ...kit,
     dispose() {
-      for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
+      const { fittingGeometries, ...rest } = kit;
+      for (const value of [...Object.values(rest), ...Object.values(fittingGeometries)]) value.dispose();
     },
   };
 }
@@ -323,6 +341,12 @@ function refreshInstances(mesh: InstancedMesh, count: number, outline?: Instance
 
 const scratch = new Matrix4();
 
+const SALT_POST_CUT = 0x2101;
+const SALT_POST_LEAN = 0x2201;
+
+/** Fence post `k`'s height as a share of the full one: a look alone, so no part of the description. */
+const postCut = (seed: number, k: number): number => 1 - hash01(seed, k, SALT_POST_CUT) * FENCE_POST_SHORTEN;
+
 /**
  * Chunk-local `x` of embankment sample `i`: its own, except where it lies under a bridge next to
  * a sample that does not, where it moves to the bridge's abutment, so the embankment ends there.
@@ -355,6 +379,8 @@ export class NearSlot {
   readonly group = new Group();
   readonly poles: InstancedMesh;
   readonly poleOutlines: InstancedMesh;
+  /** What hangs on the poles: insulators and step bolts, transformers, cable boxes. */
+  readonly fittings: PoleFittings;
   readonly posts: InstancedMesh;
   readonly postOutlines: InstancedMesh;
   readonly rails: InstancedMesh;
@@ -371,21 +397,24 @@ export class NearSlot {
     this.poles.name = 'poles';
     this.poleOutlines = createOutline(this.poles, kit.poleOutlineMaterial) as InstancedMesh;
     this.poleOutlines.name = 'pole-outlines';
+    this.fittings = new PoleFittings(kit.fittingGeometries, kit.fittingMaterial, kit.poleOutlineMaterial, MAX_POLES);
     this.posts = new InstancedMesh(kit.postGeometry, kit.woodMaterial, MAX_FENCE_POSTS);
     this.posts.name = 'fence-posts';
     this.postOutlines = createOutline(this.posts, kit.woodOutlineMaterial) as InstancedMesh;
     this.rails = new InstancedMesh(kit.railGeometry, kit.woodMaterial, MAX_FENCE_RAILS);
     this.rails.name = 'fence-rails';
 
-    // Wires: a vertical ribbon per span, WIRE_SEGMENTS + 1 columns of two vertices.
+    // Wires: a ribbon per span, WIRE_SEGMENTS + 1 columns of two vertices on the wire, which its
+    // material pushes apart (surface.ts, createWireMaterial).
     const wireIndex: number[] = [];
     const columns = WIRE_SEGMENTS + 1;
     for (let s = 0; s < MAX_WIRE_SPANS; s++) {
       for (const i of quadIndex(columns, 2)) wireIndex.push(i + s * columns * 2);
     }
-    const wires = dynamicGeometry(MAX_WIRE_SPANS * columns * 2, { position: 3, normal: 3, uv: 2 }, wireIndex);
+    const wires = dynamicGeometry(MAX_WIRE_SPANS * columns * 2, { position: 3, normal: 3 }, wireIndex);
     this.wires = new Mesh(wires, kit.wireMaterial);
     this.wires.name = 'wires';
+    this.wires.renderOrder = WIRE_RENDER_ORDER;
 
     // Embankment and grass: per sample, the crest, the slope and the flat out to the middle band,
     // each its own pair of vertices so the normals stay sharp at the folds.
@@ -408,7 +437,7 @@ export class NearSlot {
     index.setUsage(DynamicDrawUsage);
     this.groundIndex = (index.array as Uint16Array | Uint32Array).slice();
 
-    this.group.add(this.ground, this.posts, this.postOutlines, this.rails, this.poles, this.poleOutlines, this.wires);
+    this.group.add(this.ground, this.posts, this.postOutlines, this.rails, this.poles, this.poleOutlines, this.fittings.object, this.wires);
     this.layers = addLayers(this.group, layers);
   }
 
@@ -422,18 +451,25 @@ export class NearSlot {
       this.poles.setMatrixAt(n++, scratch);
     }
     refreshInstances(this.poles, n, this.poleOutlines);
+    this.fittings.build(chunk, poleDensity);
 
     // Fence posts and the rails between them.
     let posts = 0;
     let rails = 0;
     for (const post of chunk.near.fencePosts) {
       if (posts >= MAX_FENCE_POSTS) break;
-      scratch.makeScale(1, post.height / FENCE_POST_HEIGHT, 1).setPosition(post.x, 0, -post.lateral);
+      // Cut and set by hand: each post its own height, and out of plumb along the line. The
+      // rails run from post to post at their heights.
+      const cut = postCut(chunk.seed, post.index);
+      const next = postCut(chunk.seed, post.index + 1);
+      const scale = post.height / FENCE_POST_HEIGHT;
+      const lean = (hash01(chunk.seed, post.index, SALT_POST_LEAN) * 2 - 1) * (FENCE_POST_LEAN_M / FENCE_POST_HEIGHT);
+      scratch.set(1, lean, 0, post.x, 0, scale * cut, 0, 0, 0, 0, 1, -post.lateral, 0, 0, 0, 1);
       this.posts.setMatrixAt(posts++, scratch);
       if (!post.railToNext) continue;
       for (const h of FENCE_RAIL_HEIGHTS) {
         if (rails >= MAX_FENCE_RAILS) break;
-        scratch.makeScale(FENCE_POST_SPACING, 1, 1).setPosition(post.x, h * (post.height / FENCE_POST_HEIGHT), -post.lateral);
+        scratch.set(FENCE_POST_SPACING, 0, 0, post.x, h * scale * (next - cut), 1, 0, h * scale * cut, 0, 0, 1, -post.lateral, 0, 0, 0, 1);
         this.rails.setMatrixAt(rails++, scratch);
       }
     }
@@ -461,18 +497,19 @@ export class NearSlot {
         const x = span.from.x + dx * t;
         const y = span.from.height + (span.to.height - span.from.height) * t - catenaryDrop(t, Math.abs(dx), span.sag, a);
         const z = -(span.from.lateral + (span.to.lateral - span.from.lateral) * t);
+        const radius = WIRE_RADII[span.wire] ?? 0;
         const p = (s * columns + c) * 6;
         pos[p] = x;
-        pos[p + 1] = y - WIRE_RADIUS;
+        pos[p + 1] = y;
         pos[p + 2] = z;
         pos[p + 3] = x;
-        pos[p + 4] = y + WIRE_RADIUS;
+        pos[p + 4] = y;
         pos[p + 5] = z;
         nor[p] = 0;
-        nor[p + 1] = 1;
+        nor[p + 1] = radius;
         nor[p + 2] = 0;
         nor[p + 3] = 0;
-        nor[p + 4] = 1;
+        nor[p + 4] = -radius;
         nor[p + 5] = 0;
       }
       s++;
@@ -535,6 +572,7 @@ export class NearSlot {
   dispose(): void {
     // Shared geometries and materials belong to the kit; outlines share the source's instances.
     this.poles.dispose();
+    this.fittings.dispose();
     this.posts.dispose();
     this.rails.dispose();
     this.wires.geometry.dispose();

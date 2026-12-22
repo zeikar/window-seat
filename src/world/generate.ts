@@ -21,6 +21,7 @@ import {
   POLE_SPACING_JITTER,
   RIDGE_LAYERS,
   WIRE_ATTACH_HEIGHTS,
+  WIRE_OFFSETS,
   WIRE_SAG_RATIO,
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
@@ -31,6 +32,7 @@ import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, ty
 import { generateForest, type Tree } from './forests';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
+import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { generateShrines, type ShrinePart } from './shrine';
@@ -73,7 +75,7 @@ export interface Pole {
   x: number;
   lateral: number;
   height: number;
-  /** One attachment per wire, top wire first. */
+  /** One attachment per wire, top wire first, on the crossarms' insulators or the shaft. */
   attachments: WirePoint[];
 }
 
@@ -195,6 +197,8 @@ export interface ChunkDescription {
   biomes: BiomeSample[];
   near: {
     poles: Pole[];
+    /** What hangs on the poles (world/poles.ts): insulators and step bolts, transformers, cable boxes. */
+    poleFittings: PoleFitting[];
     wireSpans: WireSpan[];
     fencePosts: FencePost[];
     embankment: EmbankmentSample[];
@@ -319,11 +323,12 @@ export function wireRunEnd(seed: number, fromPos: number, to: number, features?:
   return q;
 }
 
-function wirePoint(x: number, w: number): WirePoint {
-  return { x, lateral: POLE_LATERAL, height: WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT };
+/** Where wire `w` (config.ts, WIRE_ATTACH_HEIGHTS) is attached to a pole at `x`. */
+export function wirePoint(x: number, w: number): WirePoint {
+  return { x, lateral: POLE_LATERAL + (WIRE_OFFSETS[w] ?? 0), height: WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT };
 }
 
-function generatePoles(seed: number, start: number, end: number): Pick<ChunkDescription['near'], 'poles' | 'wireSpans'> {
+function generatePoles(seed: number, start: number, end: number): Pick<ChunkDescription['near'], 'poles' | 'poleFittings' | 'wireSpans'> {
   const poles: Pole[] = [];
   const wireSpans: WireSpan[] = [];
   const reach = POLE_SPACING_JITTER + POLE_NUDGE_MAX;
@@ -349,7 +354,7 @@ function generatePoles(seed: number, start: number, end: number): Pick<ChunkDesc
       });
     }
   }
-  return { poles, wireSpans };
+  return { poles, poleFittings: generatePoleFittings(seed, poles), wireSpans };
 }
 
 function fenceRunPresent(seed: number, post: number): boolean {
