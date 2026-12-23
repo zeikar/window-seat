@@ -1412,7 +1412,7 @@ export const RICE = {
  *   the smaller ones after it), and the land use's smaller pieces pack it closer still, so
  *   the cap is what holds Ultra's grass (#96; 40 000 before): 39 445 is the least whose three
  *   slots (GRASS_SLOTS_IN_VIEW, 12 triangles a clump: 1 420 020) still reach its allowance
- *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M), which src/budgets.test.ts asks of the cap.
+ *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M then, 1.37 M since #126), which src/budgets.test.ts asks of the cap.
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
