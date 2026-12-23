@@ -1,7 +1,7 @@
 import { DataUtils, HalfFloatType, LinearFilter } from 'three';
 import { describe, expect, it } from 'vitest';
-import { GRADE_LUT_SIZE } from '../../config';
-import { GOLDEN_HOUR } from '../../palette';
+import { GRADE_LUT_LAYERS_PER_FRAME, GRADE_LUT_SIZE } from '../../config';
+import { GOLDEN_HOUR, SUMMER_DAY } from '../../palette';
 import { createGradeUniforms, gradeColor, IDENTITY_GRADE, writeGrade } from './grade';
 import { bakeGradeLut, GradeLut, sampleGradeLut } from './lut';
 import type { Rgb } from './toneMapping';
@@ -67,6 +67,24 @@ describe('the grading LUT', () => {
     expect((lut.texture.image as { data: Uint16Array }).data).toBe(data);
     expect(data).toEqual(baked(IDENTITY_GRADE));
     expect(lut.texture.version).toBeGreaterThan(version);
+  });
+
+  it('is baked for another hour a few layers a frame, the texture left alone till the whole of it is done, and not at all for the same grade', () => {
+    const grade = createGradeUniforms(GOLDEN_HOUR);
+    const lut = new GradeLut(grade);
+    const { version } = lut.texture;
+    lut.renew(grade);
+    expect(lut.busy).toBe(false);
+    writeGrade(grade, SUMMER_DAY);
+    lut.renew(grade);
+    let frames = 0;
+    for (; lut.busy; frames++) {
+      expect([lut.texture.version, lut.bakes]).toEqual([version, 1]);
+      lut.step();
+    }
+    expect(frames).toBe(N / GRADE_LUT_LAYERS_PER_FRAME);
+    expect([lut.texture.version, lut.bakes]).toEqual([version + 1, 2]);
+    expect((lut.texture.image as { data: Uint16Array }).data).toEqual(baked(SUMMER_DAY));
   });
 
   it('is filtered half floats, so it adds no steps of its own to a smooth sky', () => {

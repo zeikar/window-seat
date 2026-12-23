@@ -305,9 +305,9 @@ export function skyViewRadiance(inputs: SkyViewInputs, dy: number, cosAz: number
 
 const texel: Rgb = [0, 0, 0];
 
-/** The sky-view table: one radiance per (azimuth from the sun, elevation). */
-export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut): Lut {
-  for (let j = 0; j < lut.height; j++) {
+/** The sky-view table: one radiance per (azimuth from the sun, elevation). All of it, or the rows from `first` to before `end`. */
+export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut, first = 0, end = lut.height): Lut {
+  for (let j = first; j < end; j++) {
     for (let i = 0; i < lut.width; i++) {
       skyViewDirection(i / (lut.width - 1), j / (lut.height - 1), pair);
       skyViewRadiance(inputs, pair[0], pair[1], texel);

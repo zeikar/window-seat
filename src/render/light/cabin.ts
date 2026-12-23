@@ -1,7 +1,6 @@
 import { Color, Float32BufferAttribute, Vector3, Vector4, type BufferGeometry, type IUniform } from 'three';
 import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
-import type { Palette } from '../../palette';
 import { createLightColors, type LightColorUniforms, type Look } from '../toon';
 
 // The light inside the carriage (#66): what the surface family (render/surface.ts) draws the
@@ -116,7 +115,9 @@ export class CabinLight {
   readonly benchSun = new Vector3();
   readonly sun = new Vector3();
   private readonly look: Look;
-  private palette: Palette | null = null;
+  /** The change of palette (Look.changes) its colours are of. */
+  private change = -1;
+  private daylightNow = 1;
   private readonly sunColor = new Color();
   private readonly sky = new Color();
   private readonly land = new Color();
@@ -140,12 +141,18 @@ export class CabinLight {
     this.update(1);
   }
 
+  /** The daylight last followed. */
+  get daylight(): number {
+    return this.daylightNow;
+  }
+
   /** Follow the sun, the palette and the `daylight` in the window (1 outside, 0 in a tunnel). */
   update(daylight: number): void {
     const { palette, uniforms: look } = this.look;
     const u = this.uniforms;
-    if (palette !== this.palette) {
-      this.palette = palette;
+    this.daylightNow = daylight;
+    if (this.look.changes !== this.change) {
+      this.change = this.look.changes;
       this.sunColor.set(palette.cabinSun).multiplyScalar(palette.cabinSunLevel);
       this.lamps.uSunColor.value.set(palette.cabinLit).multiplyScalar(palette.cabinLamp);
       this.lamps.uShadowTint.value.set(palette.cabinShade).multiplyScalar(palette.cabinLamp);

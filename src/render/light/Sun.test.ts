@@ -22,7 +22,7 @@ import { getBakedTextures } from '../bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from '../Carriage';
 import { QUALITY_PRESET_NAMES } from '../quality';
 import { createLook } from '../toon';
-import { fitCascade, lightBasis, receiverPoints, SHADOW_ONLY_LAYER, shadowTexel, Sun, type ShadowRenderer } from './Sun';
+import { createReceiverPoints, fitCascade, lightBasis, receiverPoints, SHADOW_ONLY_LAYER, shadowTexel, Sun, type ShadowRenderer } from './Sun';
 
 const textures = getBakedTextures();
 const DEG = Math.PI / 180;
@@ -189,7 +189,8 @@ describe('cascade fit', () => {
 
   it('builds the receivers’ slice from the frustum cut to the receivers’ heights', () => {
     const camera = viewCamera();
-    const points = receiverPoints(camera, 25, 150, yMin, yMax);
+    const receivers = receiverPoints(camera, 25, 150, yMin, yMax, createReceiverPoints());
+    const points = receivers.points.slice(0, receivers.count);
     expect(points.length).toBeGreaterThanOrEqual(8);
     for (const p of points) {
       expect(p.y).toBeGreaterThanOrEqual(yMin - 1e-9);
@@ -199,7 +200,7 @@ describe('cascade fit', () => {
       expect(depth).toBeLessThan(150 + 1e-6);
     }
     const basis = lightBasis(new Vector3(0, 1, 0), { u: new Vector3(), v: new Vector3(), s: new Vector3() });
-    const box = fitCascade([new Vector3(1, 0, 2)], basis, 10, 0.5);
+    const box = fitCascade({ points: [new Vector3(1, 0, 2)], count: 1 }, basis, 10, 0.5);
     expect(box.maxS - box.minS).toBeCloseTo(10 + 1, 12);
   });
 

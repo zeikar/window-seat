@@ -12,7 +12,7 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { HOUR_FIELDS, hourParam, mixColour, mixHours } from './hours';
+import { copyHour, createHour, HOUR_FIELDS, hourParam, MIX_CHROMA_KEPT, mixColour, mixHours, mixHoursInto, toOklab } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -22,15 +22,65 @@ describe('the hour between two', () => {
     expect(mixHours(GOLDEN_HOUR, SUMMER_DAY, 1)).toEqual(SUMMER_DAY);
   });
 
-  it('mixes a colour channel by channel, a number straight, a list one by one', () => {
+  it('mixes a colour by mixColour, a number straight, a list one by one', () => {
     const half = mixHours(GOLDEN_HOUR, SUMMER_DAY, 0.5);
     expect(half.cloudSun).toBe(0.5);
     expect(half.sunElevationDeg).toBe((GOLDEN_HOUR.sunElevationDeg + SUMMER_DAY.sunElevationDeg) / 2);
     expect(half.ridge).toEqual(GOLDEN_HOUR.ridge.map((c, i) => mixColour(c, SUMMER_DAY.ridge[i]!, 0.5)));
     expect(half.ramp[1].level).toBeCloseTo((GOLDEN_HOUR.ramp[1].level + SUMMER_DAY.ramp[1].level) / 2, 12);
-    const channel = (c: number, shift: number): number => (c >> shift) & 255;
-    for (const shift of [0, 8, 16]) {
-      expect(channel(half.cloudTop, shift)).toBe(Math.round((channel(GOLDEN_HOUR.cloudTop, shift) + channel(SUMMER_DAY.cloudTop, shift)) / 2));
+    expect(half.cloudTop).toBe(mixColour(GOLDEN_HOUR.cloudTop, SUMMER_DAY.cloudTop, 0.5));
+  });
+
+  it('is written over another entry as it would be made, sharing no list with its ends', () => {
+    const out = createHour(SUMMER_DAY);
+    for (const t of [0.3, 1, 0]) expect(mixHoursInto(GOLDEN_HOUR, SUMMER_DAY, t, out)).toEqual(mixHours(GOLDEN_HOUR, SUMMER_DAY, t));
+    expect(copyHour(SUMMER_DAY, out)).toEqual(SUMMER_DAY);
+    expect(out.skyAway).not.toBe(SUMMER_DAY.skyAway);
+    expect(out.ramp[1]).not.toBe(SUMMER_DAY.ramp[1]);
+  });
+
+  /** Chroma and hue (degrees) in Oklab. */
+  const polar = (c: number): { chroma: number; hue: number } => {
+    const [, a, b] = toOklab(c, new Float64Array(3)) as unknown as [number, number, number];
+    return { chroma: Math.hypot(a, b), hue: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 };
+  };
+  /** Every pair of colours the two hours mix, by name, and pairs from all over the wheel. */
+  const pairs = (): [name: string, a: number, b: number][] => {
+    const out: [string, number, number][] = [];
+    for (const [key, kind] of Object.entries(HOUR_FIELDS)) {
+      if (kind !== 'colour') continue;
+      const list = (hour: Palette): number[] => [hour[key as keyof Palette] as number | number[]].flat();
+      list(GOLDEN_HOUR).forEach((a, i) => out.push([`${key} ${i}`, a, list(SUMMER_DAY)[i]!]));
+    }
+    // palette-guard: not colours of the look
+    const wheel = Array.from({ length: 12 }, (_, i) => new Color().setHSL(i / 12, 0.6, 0.4 + 0.05 * (i % 5)).getHex());
+    for (const a of wheel) for (const b of wheel) if (a !== b) out.push([`wheel ${a.toString(16)} ${b.toString(16)}`, a, b]);
+    return out;
+  };
+
+  it('turns no colour greyer on the way than the greyer end by more than MIX_CHROMA_KEPT leaves, nor any of the two hours’ purple between two that are not', () => {
+    const purple = (hue: number): boolean => hue > 290 && hue < 355;
+    for (const [name, a, b] of pairs()) {
+      const [from, to] = [polar(a), polar(b)];
+      const least = MIX_CHROMA_KEPT * Math.min(from.chroma, to.chroma);
+      for (let t = 0; t <= 1; t += 1 / 64) {
+        const { chroma, hue } = polar(mixColour(a, b, t));
+        // 8 bits a channel round it off by a little.
+        expect(chroma, `${name} at ${t}`).toBeGreaterThan(least - 0.004);
+        if (!name.startsWith('wheel') && chroma > 0.02 && !purple(from.hue) && !purple(to.hue)) expect(purple(hue), `${name} at ${t}, hue ${hue}`).toBe(false);
+      }
+    }
+  });
+
+  it('goes from the one colour to the other in small steps: none jumps', () => {
+    for (const [name, a, b] of pairs()) {
+      let last = toOklab(a, new Float64Array(3));
+      for (let i = 1; i <= 256; i++) {
+        const next = toOklab(mixColour(a, b, i / 256), new Float64Array(3));
+        // A straight line over the whole wheel would step 0.002; a step of one in 8 bits is up to 0.006.
+        expect(Math.hypot(next[0]! - last[0]!, next[1]! - last[1]!, next[2]! - last[2]!), `${name} at ${i}`).toBeLessThan(0.016);
+        last = next;
+      }
     }
   });
 

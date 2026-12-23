@@ -387,7 +387,7 @@ function frameParts(): BufferGeometry[] {
 
 /** The sash bar's paint from its top to its underside: a share of its height, and its colour there. */
 const SASH_ROWS = [
-  [0, CARRIAGE.sashLit],
+  [0, CARRIAGE.sashTop],
   [0.3, CARRIAGE.sash],
   [0.62, CARRIAGE.sash],
   [1, CARRIAGE.sashUnder],
@@ -771,6 +771,9 @@ export class Carriage {
   /** The room's light: the sun through the window and what stainless reflects (light/cabin.ts). */
   readonly cabin: CabinLight;
 
+  /** The ride at the last update. */
+  private readonly ridden = { distance: 0, speed: 0, amount: 0 };
+
   // Scratch objects for the strap matrices, so update allocates nothing.
   private readonly strapPivots: readonly Vector3[];
   private readonly euler = new Euler();
@@ -851,8 +854,22 @@ export class Carriage {
    * motion and 0 for none (reduced motion). Allocates nothing.
    */
   update(distance: number, speed: number, amount: number): void {
+    this.ridden.distance = distance;
+    this.ridden.speed = speed;
+    this.ridden.amount = amount;
     swayPose(distance, speed, amount, this.pose);
     this.apply(distance, speed, amount);
+  }
+
+  /** Hold still as at the start, level, the straps hanging: until {@link resume}. Allocates nothing. */
+  rest(): void {
+    swayPose(0, 0, 0, this.pose);
+    this.apply(0, 0, 0);
+  }
+
+  /** Sway again as the last {@link update} left it. */
+  resume(): void {
+    this.update(this.ridden.distance, this.ridden.speed, this.ridden.amount);
   }
 
   private apply(distance: number, speed: number, amount: number): void {
