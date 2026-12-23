@@ -540,7 +540,9 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * three quarters of the trees' triangles where trees stand and gave the ridges their crowns, which are
  * counted with them, at every view; they added 2 textures, 2 programs on Low and 1 from Medium up, and up to 9 calls.
  * The carriage's sash bar, window reveal and strap handles (#131) took 140 triangles at every view,
- * and the tunnel lamps' round pools 110 more at the portal.
+ * and the tunnel lamps' round pools 110 more at the portal. The woods on the tunnel's hill (#149)
+ * changed the portal alone: a call more on Low and two from Medium up, and 1 064 of the trees'
+ * triangles more on Low, 3 412 on Medium and 5 058 on High and Ultra.
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
   low: {
@@ -557,7 +559,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       village: { calls: 89, triangles: 48880, grassTriangles: 0, treeTriangles: 964, programs: 28, textures: 15 },
       station: { calls: 89, triangles: 41456, grassTriangles: 0, treeTriangles: 626, programs: 28, textures: 15 },
       coast: { calls: 66, triangles: 20942, grassTriangles: 0, treeTriangles: 314, programs: 28, textures: 15 },
-      portal: { calls: 73, triangles: 25454, grassTriangles: 0, treeTriangles: 1882, programs: 28, textures: 15 },
+      portal: { calls: 74, triangles: 26518, grassTriangles: 0, treeTriangles: 2946, programs: 28, textures: 15 },
       interior: { calls: 57, triangles: 16084, grassTriangles: 0, treeTriangles: 464, programs: 28, textures: 15 },
     },
   },
@@ -575,7 +577,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       village: { calls: 120, triangles: 104967, grassTriangles: 29004, treeTriangles: 4734, programs: 48, textures: 35 },
       station: { calls: 121, triangles: 126994, grassTriangles: 58308, treeTriangles: 5000, programs: 48, textures: 35 },
       coast: { calls: 80, triangles: 42825, grassTriangles: 16440, treeTriangles: 1292, programs: 48, textures: 35 },
-      portal: { calls: 96, triangles: 44743, grassTriangles: 0, treeTriangles: 8990, programs: 48, textures: 35 },
+      portal: { calls: 98, triangles: 48155, grassTriangles: 0, treeTriangles: 12402, programs: 48, textures: 35 },
       interior: { calls: 73, triangles: 213625, grassTriangles: 189996, treeTriangles: 2436, programs: 48, textures: 35 },
     },
   },
@@ -593,7 +595,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       village: { calls: 147, triangles: 121644, grassTriangles: 29004, treeTriangles: 5184, programs: 50, textures: 40 },
       station: { calls: 158, triangles: 154000, grassTriangles: 58308, treeTriangles: 7076, programs: 50, textures: 40 },
       coast: { calls: 91, triangles: 47605, grassTriangles: 16440, treeTriangles: 1292, programs: 50, textures: 40 },
-      portal: { calls: 119, triangles: 98531, grassTriangles: 39396, treeTriangles: 11090, programs: 50, textures: 40 },
+      portal: { calls: 121, triangles: 103589, grassTriangles: 39396, treeTriangles: 16148, programs: 50, textures: 40 },
       interior: { calls: 82, triangles: 288491, grassTriangles: 262212, treeTriangles: 2436, programs: 50, textures: 40 },
     },
   },
@@ -611,7 +613,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       village: { calls: 151, triangles: 294026, grassTriangles: 201384, treeTriangles: 5184, programs: 50, textures: 41 },
       station: { calls: 160, triangles: 183534, grassTriangles: 87840, treeTriangles: 7076, programs: 50, textures: 41 },
       coast: { calls: 95, triangles: 650655, grassTriangles: 619488, treeTriangles: 1292, programs: 50, textures: 41 },
-      portal: { calls: 121, triangles: 161209, grassTriangles: 102072, treeTriangles: 11090, programs: 50, textures: 41 },
+      portal: { calls: 123, triangles: 166267, grassTriangles: 102072, treeTriangles: 16148, programs: 50, textures: 41 },
       interior: { calls: 84, triangles: 433849, grassTriangles: 407568, treeTriangles: 2436, programs: 50, textures: 41 },
     },
   },
@@ -630,11 +632,13 @@ export const GRASS_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0
 
 /**
  * The trees' own triangles (#97: forests, orchards, groves, shrines, verges, the hamlets' garden
- * trees and, since #136, the ridges' crowns; every pass's) each preset may draw at any reference
+ * trees and, since #136, the ridges' crowns and, since #149, the woods on the tunnels' hills; every pass's) each preset may draw at any reference
  * view, apart from its triangle factor: its worst view in {@link PLACE_FRAME}'s `after`, rounded
- * up to 10 000. The leaf cards (#65) had 30 000, 50 000, 70 000 and 90 000.
+ * up to 10 000. The woods on the tunnel's hill (#149) took Medium's worst, the portal, from 8 990 to
+ * 12 402, so its allowance from 10 000 to 20 000. The leaf cards (#65) had 30 000, 50 000, 70 000
+ * and 90 000.
  */
-export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 10_000, medium: 10_000, high: 20_000, ultra: 20_000 };
+export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 10_000, medium: 20_000, high: 20_000, ultra: 20_000 };
 
 /**
  * The trees' own triangles in the middle of a forest, where every slot in view is woods: more than
