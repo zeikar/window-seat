@@ -91,8 +91,10 @@ uniform float uWindLean;
 uniform float uWindGust;
 uniform vec2 uGustOffset;
 uniform float uFlutterPhase;
+#ifdef TREE_GUSTS
 uniform sampler2DArray uGustMaps;
 uniform float uGustLayer;
+#endif
 uniform float uGustOrigin;
 #ifndef TREE_DEPTH
 ${LOOK_UNIFORMS_GLSL}
@@ -122,8 +124,11 @@ void main() {
   float ridge = step(1.5, b.w);
   float round = b.w > 0.5 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * position.y) * smoothstep(-0.02, 0.15, position.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
   vec3 local = a.xyz + vec3(position.x * b.x, position.y * b.y, c.x * round);
+  vec2 gust = vec2(0.0);
+#ifdef TREE_GUSTS
   vec2 ground = vec2(uGustOrigin + a.x, -a.z);
-  vec2 gust = textureLod(uGustMaps, vec3(ground / ${f(WIND.gustTileM)} + uGustOffset, uGustLayer), 0.0).rg;
+  gust = textureLod(uGustMaps, vec3(ground / ${f(WIND.gustTileM)} + uGustOffset, uGustLayer), 0.0).rg;
+#endif
   vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
   local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(local.y, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
   local.x += (1.0 - ridge) * sin(uFlutterPhase + c.w + 9.0 * position.x + 7.0 * position.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, position.y);
@@ -222,17 +227,24 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));
   const depth = new ShaderMaterial({
-    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
+    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', TREE_GUSTS: '', LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
     fragmentShader: `uniform sampler2D uTrees; varying vec2 vUv; flat varying vec4 vWithin; ${PICTURE_GLSL} void main() { float lod; if (pictureTexel(uTrees, vUv, vWithin, lod).a < 0.5) discard; gl_FragColor = vec4(1.0); }`,
     side: DoubleSide,
   });
   return { card, depth };
 }
 
-/** Whether MSAA takes the leaves' coverage. The define is added anew, after the shadows': three keys a program by their order too. */
-export function setTreeCardMsaa(card: ShaderMaterial, msaa: boolean): void {
+/**
+ * Put a preset's way of drawing the cards in force: whether MSAA takes the leaves' coverage, and whether
+ * the wind has gusts, which are baked with the surface maps: Low draws none of those, and must not
+ * upload them either once another preset has baked them. The defines are added anew, after the
+ * shadows': three keys a program by their order too.
+ */
+export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { readonly msaa: boolean; readonly gusts: boolean }): void {
   delete card.defines.TREE_MSAA;
+  delete card.defines.TREE_GUSTS;
   if (msaa) card.defines.TREE_MSAA = '';
+  if (gusts) card.defines.TREE_GUSTS = '';
   card.alphaToCoverage = msaa;
   card.blending = msaa ? CustomBlending : NormalBlending;
   card.needsUpdate = true;

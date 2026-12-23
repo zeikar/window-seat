@@ -5,7 +5,7 @@ import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, typ
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
 import type { Look } from './surface';
-import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardMsaa, treeColors, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardQuality, treeColors, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
 import { canopyOf, TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
@@ -30,16 +30,17 @@ import { createGroundMaterial } from './worldMaterials';
  * ragged edge is its line.
  */
 
-/** How a preset draws the trees: its pictures' detail, and whether MSAA takes their coverage. */
+/** How a preset draws the trees: its pictures' detail, whether MSAA takes their coverage, and whether the wind has gusts (they are baked for the grass). */
 export interface TreeSettings extends TreeDetail {
   readonly msaa: boolean;
+  readonly gusts: boolean;
   /** Whether the trees cast the sun's shadows. */
   readonly shadows: boolean;
 }
 
 export function treeSettings(preset: QualityPreset): TreeSettings {
-  const { trees, msaaSamples, renderPath, shadows } = PRESETS[preset];
-  return { ...trees, msaa: renderPath === 'hdr' && msaaSamples > 1, shadows: shadows.cascades > 0 };
+  const { trees, grass, msaaSamples, renderPath, shadows } = PRESETS[preset];
+  return { ...trees, msaa: renderPath === 'hdr' && msaaSamples > 1, gusts: grass.rangeM > 0, shadows: shadows.cascades > 0 };
 }
 
 // Each look's trees: their painter, and the worlds' forest kinds that follow it.
@@ -142,7 +143,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
 
   /** Draw the trees in a preset's way, and refill them for its pictures. */
   apply(settings: TreeSettings): void {
-    setTreeCardMsaa(this.card, settings.msaa);
+    setTreeCardQuality(this.card, settings);
     if (this.chunk) this.fill(this.chunk);
   }
 
@@ -257,7 +258,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       apply(): void {
         const settings = registry.settings!;
         for (const slot of slots) slot.apply(settings);
-        setTreeCardMsaa(casterMaterials.card, settings.msaa);
+        setTreeCardQuality(casterMaterials.card, settings);
         // A material keeps the program of the cascade count it was first drawn with, but a slot
         // first drawn at the new preset's count needs that one: have the caster ask for it.
         casterMaterials.depth.needsUpdate = true;
@@ -305,7 +306,7 @@ export const ridgeCrownLayer: LayerKind<FarChunk> = {
     const slots: RidgeCrowns[] = [];
     const kind = {
       apply(): void {
-        setTreeCardMsaa(card, registry.settings!.msaa);
+        setTreeCardQuality(card, registry.settings!);
         for (const slot of slots) slot.apply(registry.settings!.ridgeRows);
       },
     };

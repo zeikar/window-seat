@@ -5,12 +5,12 @@ import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import type { FarChunk } from '../ChunkBuilder';
 import { GOLDEN_HOUR } from '../../palette';
-import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter } from '../forests';
+import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter, treeSettings } from '../forests';
 import { PRESETS } from '../quality';
 import { createLook } from '../surface';
 import { createRidgeMaterial } from '../worldMaterials';
 import { RidgeCrowns } from './ridgeCrowns';
-import { cardGrid, pickTree, putCard, setTreeCardMsaa, type TreePick, treePictures } from './treeCards';
+import { cardGrid, pickTree, putCard, setTreeCardQuality, type TreePick, treePictures } from './treeCards';
 import { TreePainter } from './treePainter';
 import { ATLAS_LEVELS, layOut } from './treePictures';
 
@@ -112,10 +112,12 @@ describe('the painted trees (#136)', () => {
 
   it('return to a preset with the same defines, in the same order', () => {
     const material = new ShaderMaterial({ defines: { RIDGES: 2, SHADOWS: '' } });
-    setTreeCardMsaa(material, true);
+    setTreeCardQuality(material, treeSettings('high'));
     const first = JSON.stringify(material.defines);
-    setTreeCardMsaa(material, false);
-    setTreeCardMsaa(material, true);
+    setTreeCardQuality(material, treeSettings('low'));
+    // Low must not read the gusts' maps: it bakes none, and would upload another preset's.
+    expect(material.defines).toEqual({ RIDGES: 2, SHADOWS: '' });
+    setTreeCardQuality(material, treeSettings('high'));
     expect(JSON.stringify(material.defines)).toBe(first);
   });
 });
