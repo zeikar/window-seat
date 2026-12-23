@@ -179,17 +179,19 @@ test('the surfaces draw as their CPU mirror, and their maps bake once, at the sw
 /**
  * The luma (sRGB bytes) of the top band of the widest cumulus at the paddies view with the
  * palette's flat cloud colours, before the clouds were lit (main at 04d0ff8, measured the same
- * way on the same pixels at Low and at High: 236.3 and 235.1). The lit clouds keep their
- * sunlit, cream tops at least this bright, within {@link TOP_LUMA_SLACK}.
+ * way on the same pixels at Low and at High: 236.3 and 235.1). The clouds keep their sunlit,
+ * cream tops at least this bright, within {@link TOP_LUMA_SLACK}. Since they are painted as masses
+ * of light and shade (#134), that is the lit quarter of the sunny half's tops, not the mean of all.
  */
 const UNLIT_TOP_LUMA = 235;
 const TOP_LUMA_SLACK = 4;
 
 /**
- * The lit clouds (#60) on a frozen view, the sky alone (no world, no carriage): a cumulus's
+ * The clouds (#60, #134) on a frozen view, the sky alone (no world, no carriage): a cumulus's
  * sun-facing rim (the sun is off frame right) is brighter than its centre, its underside is
- * bluer than its top (the sky's light below, the warm sun above), and its top is as bright as
- * the flat cream tops it had before it was lit (#60's review). The cumulus's pixels are told
+ * bluer than its top (the sky's light below, the warm sun above), its tops on the sun's side are
+ * brighter than on the other, and where they are lit as bright as the flat cream tops it had
+ * before it was lit (#60's review). The cumulus's pixels are told
  * from the sky's by drawing the frame with the cumulus layer and without it. Returns the numbers.
  */
 async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> {
@@ -273,7 +275,8 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const top = span(column.from + 1, column.from + fifth, (y) => at(column.at, y));
   const underside = span(column.to - fifth, column.to - 1, (y) => at(column.at, y));
   // Across the whole cloud: every column's top fifth, under its antialiased first pixel.
-  const band: Pixel[] = [];
+  const sunny: number[] = [];
+  const shady: number[] = [];
   for (let x = bx0; x <= bx1; x++) {
     let y = by0;
     while (y <= by1 && !cloud(x, y)) y++;
@@ -281,11 +284,15 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
     while (y <= by1 && cloud(x, y)) y++;
     const length = y - from;
     if (length < 5) continue;
-    for (let k = 1; k <= Math.max(2, Math.round(length / 5)); k++) band.push(at(x, from + k));
+    for (let k = 1; k <= Math.max(2, Math.round(length / 5)); k++) (x > (bx0 + bx1) / 2 ? sunny : shady).push(luma(at(x, from + k)));
   }
-  expect(band.length, `${where}: the cumulus's top band`).toBeGreaterThan(100);
+  for (const half of [sunny, shady]) expect(half.length, `${where}: the cumulus's top band`).toBeGreaterThan(100);
+  sunny.sort((a, b) => a - b);
+  const average = (vs: number[]): number => vs.reduce((s, v) => s + v, 0) / vs.length;
   const result: CloudLight = {
-    topLuma: mean(band, luma),
+    topLuma: sunny[Math.floor(sunny.length * 0.75)]!,
+    sunnyLuma: average(sunny),
+    shadyLuma: average(shady),
     rimLuma: mean(rim, luma),
     centreLuma: mean(centre, luma),
     topBlueness: mean(top, blueness),
@@ -294,6 +301,7 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const detail = `${where}: ${JSON.stringify({ ...result, box, row, column })}`;
   expect(result.rimLuma, detail).toBeGreaterThan(result.centreLuma + 4);
   expect(result.undersideBlueness, detail).toBeGreaterThan(result.topBlueness + 0.01);
+  expect(result.sunnyLuma, detail).toBeGreaterThan(result.shadyLuma + 15);
   expect(result.topLuma, detail).toBeGreaterThanOrEqual(UNLIT_TOP_LUMA - TOP_LUMA_SLACK);
 
   await page.evaluate(() => {
@@ -304,8 +312,11 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
 }
 
 interface CloudLight {
-  /** The mean luma of the top fifth of every column of the cloud. */
+  /** Of the top fifth of every column on the sun's side: the luma its brightest quarter is above, and the mean. */
   readonly topLuma: number;
+  readonly sunnyLuma: number;
+  /** The other side's mean. */
+  readonly shadyLuma: number;
   readonly rimLuma: number;
   readonly centreLuma: number;
   readonly topBlueness: number;
@@ -313,7 +324,7 @@ interface CloudLight {
 }
 
 for (const preset of ['low', 'high'] as const) {
-  test(`the clouds are lit at ${preset}: a cumulus's sun-facing rim is brighter than its centre, its underside bluer than its top, its top as bright as it was unlit`, async ({
+  test(`the clouds are lit at ${preset}: a cumulus's sun-facing rim is brighter than its centre, its underside bluer than its top, its lit tops as bright as they were unlit`, async ({
     page,
   }, testInfo) => {
     const problems = watchProblems(page);
