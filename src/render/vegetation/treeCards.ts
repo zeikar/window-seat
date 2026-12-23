@@ -32,7 +32,7 @@ export interface TreeDetail {
   readonly twoCards: boolean;
   readonly nearTexels: number;
   readonly farTexels: number;
-  /** Rows of crowns on the nearest ridge, at most. */
+  /** Rows of crowns on the nearest ridge, at most; half as many on the next. */
   readonly ridgeRows: number;
 }
 
@@ -95,11 +95,17 @@ uniform sampler2DArray uGustMaps;
 uniform float uGustLayer;
 uniform float uGustOrigin;
 #ifndef TREE_DEPTH
-varying vec3 vWorld;
-varying float vMirror;
-varying vec2 vTone;
+${LOOK_UNIFORMS_GLSL}
+uniform vec3 uGreens[15];
+uniform vec3 uRidges[RIDGES];
+uniform vec3 uTones[2];
+flat varying vec4 vGreens[4];
+flat varying vec4 vKey;
+varying vec3 vKeep;
+varying vec3 vAir;
 varying float vHeight;
-uniform vec3 uSunDir;
+${AERIAL_GLSL}
+${RIDGE_HAZE_GLSL}
 ${SHADOW_VERTEX_GLSL}
 #endif
 void main() {
@@ -125,30 +131,45 @@ void main() {
   vec4 mv = viewMatrix * world;
   gl_Position = projectionMatrix * mv;
   #ifndef TREE_DEPTH
-    vWorld = world.xyz;
-    vMirror = b.z * modelMatrix[0].x;
-    vTone = vec2(a.w, b.w);
+    // What is one for the whole card, or nearly: its five greens, the key from the sun's side (never
+    // quite behind the tree nor quite level) in the picture's own frame, and the air before it.
+    int k = ridge > 0.5 ? 10 : (b.w > 0.5 ? 5 : 0);
+    vec3 tone = mix(uTones[0], uTones[1], a.w);
+    vec3 g0 = uGreens[k] * tone;
+    vec3 g1 = uGreens[k + 1] * tone;
+    vec3 g2 = uGreens[k + 2] * tone;
+    vec3 g3 = uGreens[k + 3] * tone;
+    vec3 g4 = uGreens[k + 4] * tone;
+    vGreens[0] = vec4(g0, g4.r);
+    vGreens[1] = vec4(g1, g4.g);
+    vGreens[2] = vec4(g2, g4.b);
+    // The ridge's haze and how quiet its woods are.
+    vec3 of = uRidges[ridge > 0.5 ? int(b.w - 1.5) : 0];
+    vGreens[3] = vec4(g3, ridge * of.z);
+    vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
+    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (b.w > 0.5 ? 2.6 : 0.9));
+    // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
+    vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
+    vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
+    vKeep = white - black;
+    vAir = black;
     vHeight = local.y;
-    sunShadowVertex(vWorld + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
+    sunShadowVertex(world.xyz + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
 
 const FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform sampler2D uTrees;
-uniform vec3 uGreens[15];
-uniform vec3 uRidges[RIDGES];
 uniform vec3 uBark[2];
-uniform vec3 uTones[2];
 varying vec2 vUv;
 flat varying vec4 vWithin;
-varying vec3 vWorld;
-varying float vMirror;
-varying vec2 vTone;
+flat varying vec4 vGreens[4];
+flat varying vec4 vKey;
+varying vec3 vKeep;
+varying vec3 vAir;
 varying float vHeight;
 ${PICTURE_GLSL}
-${AERIAL_GLSL}
-${RIDGE_HAZE_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 void main() {
   float lod;
@@ -161,26 +182,18 @@ void main() {
     if (coverage < 0.5) discard;
     coverage = 1.0;
   #endif
-  vec2 xy = (t.rg * 2.0 - 1.0) * vec2(vMirror, 1.0);
-  vec3 n = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
-  // The key: from the sun's side, never quite behind the tree nor quite level.
-  vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
+  vec2 xy = t.rg * 2.0 - 1.0;
+  float turned = dot(vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0))), vKey.xyz);
   float sun = sunShadow();
-  float light = 0.8 * dot(n, key) + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun);
-  bool ridge = vTone.y > 1.5;
-  // The ridge's haze and how quiet its woods are.
-  vec3 of = uRidges[ridge ? int(vTone.y - 1.5) : 0];
-  if (ridge) light = mix(light, 0.4, of.z);
-  int k = ridge ? 10 : (vTone.y > 0.5 ? 5 : 0);
-  vec3 color = mix(uGreens[k], uGreens[k + 1], smoothstep(0.2, 0.6, t.b));
-  color = mix(color, uGreens[k + 2], smoothstep(0.18, 0.34, light));
-  color = mix(color, uGreens[k + 3], smoothstep(0.48, 0.62, light));
-  color = mix(color, uGreens[k + 4], smoothstep(0.78, 0.92, light));
-  color *= mix(uTones[0], uTones[1], vTone.x);
-  color = mix(color, mix(uBark[0], uBark[1], smoothstep(0.35, 0.8, dot(n, key)) * sun), 1.0 - smoothstep(${f(WOOD_TONE)}, ${f(WOOD_TONE + 0.05)}, t.b));
+  float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun), 0.4, vGreens[3].a);
+  vec3 color = mix(vGreens[0].rgb, vGreens[1].rgb, smoothstep(0.2, 0.6, t.b));
+  color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
+  color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
+  color = mix(color, vec3(vGreens[0].a, vGreens[1].a, vGreens[2].a), smoothstep(0.78, 0.92, light));
+  color = mix(color, mix(uBark[0], uBark[1], smoothstep(0.35, 0.8, turned) * sun), 1.0 - smoothstep(${f(WOOD_TONE)}, ${f(WOOD_TONE + 0.05)}, t.b));
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
-  color *= ridge ? 1.0 : mix(0.42, 1.0, smoothstep(0.0, vTone.y > 0.5 ? 2.6 : 0.9, vHeight));
-  color = ridge ? ridgeHaze(color, normalize(vWorld - cameraPosition), vHeight, of.xy) : applyAtmosphereAt(color, vWorld);
+  if (vKey.w > 0.0) color *= mix(0.42, 1.0, smoothstep(0.0, vKey.w, vHeight));
+  color = color * vKeep + vAir;
   gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

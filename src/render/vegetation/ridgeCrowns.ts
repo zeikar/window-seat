@@ -33,8 +33,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     this.object.boundingSphere = new Sphere();
     // Its matrices are not matrices: no ray can meet them.
     this.object.raycast = () => {};
-    // After all that stands before them, which hides much of them.
-    this.object.renderOrder = FAR_RENDER_ORDER;
+    // After all that stands before them, which hides much of them; before the hills, which they hide.
+    this.object.renderOrder = FAR_RENDER_ORDER - 0.05;
     this.object.visible = false;
   }
 
@@ -57,7 +57,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     // The nearest rows first: they hide the most.
     for (let layer = 0; layer < RIDGE_CROWNS.length; layer++) {
       const spec = RIDGE_CROWNS[layer]!;
-      for (let row = Math.min(spec.rows, this.rows, MOST_ROWS) - 1; row >= 0; row--) {
+      // Half a preset's rows on the farther ridge.
+      for (let row = Math.min(spec.rows, Math.ceil(this.rows / (layer + 1)), MOST_ROWS) - 1; row >= 0; row--) {
         for (const chunk of far.chunks) {
           const ridge = chunk.ridges[layer];
           if (!ridge) continue;

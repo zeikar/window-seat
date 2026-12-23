@@ -160,7 +160,8 @@ export class TreePainter {
   set(pictures: TreePicture[], width: number): void {
     this.target?.dispose();
     const height = Math.ceil(layOut(pictures, width) / 128) * 128;
-    const target = new WebGLRenderTarget(width, height, { magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, depthBuffer: false });
+    // A card keeps its distance from the line, and so its mip level: Low reads the nearest one alone.
+    const target = new WebGLRenderTarget(width, height, { magFilter: LinearFilter, minFilter: pictures.some((p) => p.h > 256) ? LinearMipmapLinearFilter : LinearMipmapNearestFilter, generateMipmaps: false, depthBuffer: false });
     target.texture.name = 'painted-trees';
     // Every level, so the texture is whole; those past ATLAS_LEVELS stay clear.
     target.texture.mipmaps = Array.from({ length: Math.floor(Math.log2(Math.max(width, height))) + 1 }, (_, i) => ({ width: Math.max(1, width >> i), height: Math.max(1, height >> i) })) as never;
