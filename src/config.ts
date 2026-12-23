@@ -445,6 +445,8 @@ export const CLOUD_DISTANCE_M = 5000;
  */
 export const CLOUD_SUN_CLEARANCE_DEG = 2.5;
 export const CLOUD_SUN_EASE_DEG = 24;
+/** As it sinks it pales into the bright air round the sun, up to this share, rather than stand out before it. */
+export const CLOUD_SUN_HAZE = 0.62;
 /** A wisp or a streak, thin and soft, fades instead: from this far off the sun to nothing (deg). */
 export const CLOUD_SUN_FADE_DEG = [9, 2.5] as const;
 
