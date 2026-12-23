@@ -3,7 +3,7 @@ import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, SUMMER_SKY } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
-import { Atmosphere, atmosphereParam } from './render/atmosphere/luts';
+import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
@@ -48,12 +48,11 @@ if (!container) throw new Error('#app container missing');
 const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 
 // The look and the baked textures are made once, here, and shared by every material. The
-// physical sky (#52) puts its uniforms into the look first, so the dome and every reflection of
-// the sky share them; its tables are drawn once the renderer exists. `?atmosphere=cpu` (e2e and
-// dev builds) forces the CPU fallback.
+// atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
+// the sky share them; its table is drawn once the renderer exists.
 // `?sky=<0–1>` (e2e and dev builds) turns the sky that far towards high summer's.
 const look = createLook(testable ? withSky(ACTIVE_PALETTE, SUMMER_SKY, skyHourParam(window.location.search)) : ACTIVE_PALETTE);
-const atmosphere = new Atmosphere(look, { backend: (testable ? atmosphereParam(window.location.search) : null) ?? undefined });
+const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
 // sun's one owner, the physical sky: whatever moves the sun moves them too.
@@ -151,7 +150,7 @@ const engine = new Engine({
     tunnels.update(engine.ride.distance);
   },
 });
-// The atmosphere's tables: drawn now, and again only when the palette or the sun changes.
+// The sky's table: drawn now, and again only when the palette or the sun changes.
 atmosphere.attach(engine.renderer);
 const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);

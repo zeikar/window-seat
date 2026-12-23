@@ -40,7 +40,7 @@ import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { AutoQualityStatus } from './render/autoQuality';
-import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
+import type { Atmosphere } from './render/atmosphere/luts';
 import type { CascadeState, Sun } from './render/light/Sun';
 import { flatSkyLightSh, SH_COEFFICIENTS, type SkyLight, type SkyLightStats } from './render/light/ibl';
 
@@ -155,23 +155,20 @@ export interface DebugHandle {
    */
   probeSky(pitchDeg: number, yawDeg: number): Pixel[];
   /**
-   * The physical sky (#52): where its sky-view table is filled (`gpu`, or `cpu` without
-   * half-float render targets), the full-screen passes its tables have taken on the GPU since
-   * startup (3 at startup; they are redrawn only on a palette or sun change), the CPU fills
-   * (the fallback), and the sun's azimuth and elevation in force (degrees).
+   * The sky (#52, #134): the full-screen passes its table has taken since startup (1 at startup; it
+   * is redrawn only on a palette change or a new sun elevation), and the sun's azimuth and
+   * elevation in force (degrees).
    */
   readonly atmosphere: {
-    backend: AtmosphereBackend | null;
     passes: number;
-    cpuFills: number;
     sunAzimuthDeg: number;
     sunElevationDeg: number;
   };
   /**
    * Move the sun to an elevation (degrees above the horizon), keeping its azimuth: the light on
    * every surface, the clouds, the sky and its reflections follow, and the sun's shadow cascades
-   * (#55: the Sun follows the Atmosphere, refitting them). Redraws the sky-view table in one pass
-   * (at most 3). For the day cycle's sun and the children that need it in frame (#58 bloom, #62
+   * (#55: the Sun follows the Atmosphere, refitting them). Redraws the sky-view table in one
+   * pass. For the day cycle's sun and the children that need it in frame (#58 bloom, #62
    * glints).
    */
   setSunElevation(deg: number): void;
@@ -182,8 +179,8 @@ export interface DebugHandle {
    * 20° puts the default sun's disc in frame.
    */
   setSunAzimuth(deg: number): void;
-  /** Fill the sky view on the GPU or (the fallback) the CPU, from now on. */
-  setAtmosphereBackend(backend: AtmosphereBackend): void;
+  /** A texel of the sky-view table as it is stored (bytes, square-root encoded): to hold the pass to its CPU mirror. */
+  readSkyView(x: number, y: number): Pixel;
   /**
    * The sky's image-based light (#54; render/light/ibl.ts): where its SH comes from (`gpu`, with
    * a PMREM, or `cpu`), the capture cube's size, the cube faces captured, PMREMs filtered, SH
@@ -573,9 +570,7 @@ export function installDebugHandle(
     },
     get atmosphere() {
       return {
-        backend: atmosphere?.backend ?? null,
         passes: atmosphere?.passes ?? 0,
-        cpuFills: atmosphere?.cpuFills ?? 0,
         sunAzimuthDeg: atmosphere?.sunAzimuthDeg ?? look.palette.sunAzimuthDeg,
         sunElevationDeg: atmosphere?.sunElevationDeg ?? look.palette.sunElevationDeg,
       };
@@ -588,9 +583,12 @@ export function installDebugHandle(
       if (!atmosphere) throw new Error('no atmosphere');
       atmosphere.setSun(deg, atmosphere.sunElevationDeg);
     },
-    setAtmosphereBackend(backend: AtmosphereBackend) {
-      if (!atmosphere) throw new Error('no atmosphere');
-      atmosphere.useBackend(backend);
+    readSkyView(x: number, y: number) {
+      const table = atmosphere?.skyView;
+      if (!table) throw new Error('no sky-view table');
+      const texel = new Uint8Array(4);
+      engine.renderer.readRenderTargetPixels(table, x, y, 1, 1, texel);
+      return [...texel] as Pixel;
     },
     get skyLight() {
       return skyLight?.stats ?? null;

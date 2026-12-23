@@ -12,7 +12,7 @@ import {
 } from 'three';
 import { ATMOSPHERE_VIEW_ALTITUDE_KM, CAMERA_HEIGHT, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
 import type { Palette, RampStop } from '../palette';
-import { airExtinction, atmosphereModel, type AtmosphereModel, type Rgb } from './atmosphere/skyRadiance';
+import { airExtinction, airOf, type Air, type Rgb } from './atmosphere/skyRadiance';
 
 // The shared look: the palette's light and colours as one set of uniforms every material reads
 // (the 3-band ramp, coloured shadows, aerial perspective's air and haze, the sky's colours), and
@@ -165,18 +165,18 @@ export function createLook(palette: Palette): Look {
   return look;
 }
 
-/** The palette's atmosphere, rewritten in place by every palette change (made by the first). */
-let aerialModel: AtmosphereModel | null = null;
+/** The palette's air, rewritten in place by every palette change (made by the first). */
+let air: Air | null = null;
 const aerialExtinction: Rgb = [0, 0, 0];
 
 /**
  * Aerial perspective's uniforms from a palette, in place: the air's extinction at the eye's
- * altitude (the palette's atmosphere: what the transmittance table integrates), and the haze's
+ * altitude, and the haze's
  * density, falloff and maximum, per metre as the world is measured.
  */
 function writeAerial(u: LookUniforms, palette: Palette): void {
-  aerialModel = atmosphereModel(palette, aerialModel ?? undefined);
-  airExtinction(aerialModel, ATMOSPHERE_VIEW_ALTITUDE_KM, aerialExtinction);
+  air = airOf(palette, air ?? undefined);
+  airExtinction(air, ATMOSPHERE_VIEW_ALTITUDE_KM, aerialExtinction);
   u.uAerialExtinction.value.set(aerialExtinction[0] / 1000, aerialExtinction[1] / 1000, aerialExtinction[2] / 1000);
   u.uFogDensity.value = (palette.fogDensity / 1000) * Math.exp(-palette.fogFalloff * CAMERA_HEIGHT);
   u.uFogFalloff.value = palette.fogFalloff;

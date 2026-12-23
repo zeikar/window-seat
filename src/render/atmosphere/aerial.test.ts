@@ -39,7 +39,7 @@ import {
 import { AERIAL_SKY_TERMS, AerialSkyFit, Atmosphere, atmosphereUniforms } from './luts';
 import {
   airExtinction,
-  atmosphereModel,
+  airOf,
   createLut,
   fillSkyViewLut,
   lookupSky,
@@ -76,7 +76,6 @@ function goldenHourFit(): Vector3[] {
   const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin((GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180));
   const fit = new AerialSkyFit();
   const out = Array.from({ length: AERIAL_SKY_TERMS }, () => new Vector3());
-  fit.setModel(inputs);
   fit.fit(inputs, out);
   return out;
 }
@@ -238,7 +237,7 @@ describe('aerial perspective and height fog', () => {
   it('takes the air from the palette’s atmosphere and the haze from the palette, in place', () => {
     const own = createLook(GOLDEN_HOUR);
     const extinction = own.uniforms.uAerialExtinction.value;
-    const physical = airExtinction(atmosphereModel(GOLDEN_HOUR), ATMOSPHERE_VIEW_ALTITUDE_KM, [0, 0, 0]);
+    const physical = airExtinction(airOf(GOLDEN_HOUR), ATMOSPHERE_VIEW_ALTITUDE_KM, [0, 0, 0]);
     expect(extinction.toArray()).toEqual(physical.map((e) => e / 1000));
     const hazier: Palette = { ...GOLDEN_HOUR, mieScale: 4, fogDensity: 1.5, fogFalloff: 0.02, fogMax: 0.8 };
     applyPalette(own, hazier);

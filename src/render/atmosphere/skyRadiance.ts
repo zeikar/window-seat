@@ -1,10 +1,7 @@
 import {
   ATMOSPHERE_BOTTOM_RADIUS_KM,
-  ATMOSPHERE_MIE_ABSORPTION,
+  ATMOSPHERE_MIE_EXTINCTION,
   ATMOSPHERE_MIE_SCALE_HEIGHT_KM,
-  ATMOSPHERE_MIE_SCATTERING,
-  ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS,
-  ATMOSPHERE_MULTI_SCATTERING_STEPS,
   ATMOSPHERE_OZONE_ABSORPTION,
   ATMOSPHERE_OZONE_CENTRE_KM,
   ATMOSPHERE_OZONE_HALF_WIDTH_KM,
@@ -17,213 +14,76 @@ import {
 } from '../../config';
 import type { Palette } from '../../palette';
 
-// The atmosphere on the CPU: a mirror of the LUT shaders (luts.ts), line for line, in the same
-// units (km, per km, radiance per unit of sun illuminance before the palette's sun intensity).
-// The unit tests check the physics against it, and where the GPU cannot draw into half-float
-// targets (no EXT_color_buffer_float) the atmosphere fills its sky-view table from it instead.
+// The sky on the CPU. Two things live here:
 //
-// The model is Hillaire's ("A Scalable and Production Ready Sky and Atmosphere Rendering
-// Technique", 2020): a transmittance table over altitude and view angle (Bruneton's mapping), a
-// multiple-scattering table over altitude and sun angle (his isotropic second-order
-// approximation), and a sky-view table over elevation and azimuth from the sun, ray-marched from
-// the eye with single scattering plus the multiple-scattering table. The palette's art direction
-// grades the sky-view table (gradeSky), so the dome and every reflection read the graded sky.
+// - The painted sky (#134): the palette's few colours by height, away from the sun and towards it,
+//   and the glow round it. It mirrors the sky-view pass (luts.ts) line for line: the haze's light
+//   (AerialSkyFit) and Low's sky light (light/ibl.ts, CpuSkySh) are worked out from it, so they
+//   follow the sky that is drawn.
+// - The air: how much light Earth's atmosphere, scaled by the palette, takes from what passes
+//   through it. Aerial perspective reddens far surfaces by it, and it dims the sun's disc as it sinks.
 
 /** A linear RGB triple. */
 export type Rgb = [number, number, number];
 
-/**
- * The atmosphere's physical parameters, in km and per km. Mutable, so a palette change rewrites
- * it in place ({@link atmosphereModel}'s `out`) rather than making a new one.
- */
-export interface AtmosphereModel {
-  bottomRadius: number;
-  topRadius: number;
-  readonly rayleighScattering: Rgb;
-  rayleighScaleHeight: number;
-  mieScattering: number;
-  mieExtinction: number;
-  mieScaleHeight: number;
-  mieG: number;
-  readonly ozoneAbsorption: Rgb;
-  ozoneCentre: number;
-  ozoneHalfWidth: number;
-  groundAlbedo: number;
-  /** The phase functions' backward lobe (art direction; see {@link phaseLobe}). */
-  backscatter: number;
-}
+// --- The air ------------------------------------------------------------------------------------
 
-/** The palette's fields the atmosphere reads. */
-export type AtmospherePalette = Pick<
-  Palette,
-  | 'rayleighScale'
-  | 'mieScale'
-  | 'mieG'
-  | 'ozoneScale'
-  | 'groundAlbedo'
-  | 'sunIntensity'
-  | 'skyBackscatter'
-  | 'skyAway'
-  | 'skySunward'
-  | 'skyGlow'
-  | 'sunGlow'
-  | 'groundHaze'
->;
-
-/**
- * Earth's atmosphere (config.ts) scaled by a palette: written into `out` when given (allocating
- * nothing), else into a new model. Returns it.
- */
-export function atmosphereModel(
-  palette: Pick<Palette, 'rayleighScale' | 'mieScale' | 'mieG' | 'ozoneScale' | 'groundAlbedo' | 'skyBackscatter'>,
-  out?: AtmosphereModel,
-): AtmosphereModel {
-  const m: AtmosphereModel = out ?? {
-    bottomRadius: 0,
-    topRadius: 0,
-    rayleighScattering: [0, 0, 0],
-    rayleighScaleHeight: 0,
-    mieScattering: 0,
-    mieExtinction: 0,
-    mieScaleHeight: 0,
-    mieG: 0,
-    ozoneAbsorption: [0, 0, 0],
-    ozoneCentre: 0,
-    ozoneHalfWidth: 0,
-    groundAlbedo: 0,
-    backscatter: 0,
-  };
-  m.bottomRadius = ATMOSPHERE_BOTTOM_RADIUS_KM;
-  m.topRadius = ATMOSPHERE_TOP_RADIUS_KM;
-  for (let c = 0; c < 3; c++) {
-    m.rayleighScattering[c] = ATMOSPHERE_RAYLEIGH_SCATTERING[c]! * palette.rayleighScale;
-    m.ozoneAbsorption[c] = ATMOSPHERE_OZONE_ABSORPTION[c]! * palette.ozoneScale;
-  }
-  m.rayleighScaleHeight = ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM;
-  m.mieScattering = ATMOSPHERE_MIE_SCATTERING * palette.mieScale;
-  m.mieExtinction = (ATMOSPHERE_MIE_SCATTERING + ATMOSPHERE_MIE_ABSORPTION) * palette.mieScale;
-  m.mieScaleHeight = ATMOSPHERE_MIE_SCALE_HEIGHT_KM;
-  m.mieG = palette.mieG;
-  m.ozoneCentre = ATMOSPHERE_OZONE_CENTRE_KM;
-  m.ozoneHalfWidth = ATMOSPHERE_OZONE_HALF_WIDTH_KM;
-  m.groundAlbedo = palette.groundAlbedo;
-  m.backscatter = palette.skyBackscatter;
-  return m;
-}
-
-// --- Geometry ---------------------------------------------------------------------------------
-
-/**
- * r²(mu² - 1) + radius², the discriminant of a ray from radius `r` with zenith cosine `mu`
- * meeting the sphere of `radius`, in a form that keeps its precision near the ground in 32-bit
- * floats (as the shaders compute it).
- */
-export function discriminant(r: number, mu: number, radius: number): number {
-  return (radius - r) * (radius + r) + r * r * mu * mu;
-}
-
-/** Distance from radius `r` along a ray with zenith cosine `mu` to the sphere of `radius`: the near hit ahead, else the far one, else -1. */
-export function raySphere(r: number, mu: number, radius: number): number {
-  const disc = discriminant(r, mu, radius);
-  if (disc < 0) return -1;
-  const s = Math.sqrt(disc);
-  const near = -r * mu - s;
-  const far = -r * mu + s;
-  if (near > 0) return near;
-  return far > 0 ? far : -1;
-}
-
-/** Distance to the atmosphere's top from inside it. */
-export function distanceToTop(m: AtmosphereModel, r: number, mu: number): number {
-  return Math.max(0, -r * mu + Math.sqrt(Math.max(discriminant(r, mu, m.topRadius), 0)));
-}
-
-/** Whether a ray from radius `r` with zenith cosine `mu` hits the ground. */
-export function hitsGround(m: AtmosphereModel, r: number, mu: number): boolean {
-  return mu < 0 && discriminant(r, mu, m.bottomRadius) >= 0;
-}
-
-/**
- * Distance to the ground along a ray that meets it, else -1: the near hit, and 0 from on the
- * ground (the multiple-scattering table's bottom row), never the far side of the planet, which
- * {@link raySphere} would give there (the near hit is not ahead).
- */
-export function groundDistance(m: AtmosphereModel, r: number, mu: number): number {
-  if (!hitsGround(m, r, mu)) return -1;
-  return Math.max(-r * mu - Math.sqrt(discriminant(r, mu, m.bottomRadius)), 0);
-}
-
-// --- The medium ---------------------------------------------------------------------------------
-
-/** The medium's coefficients at an altitude (km): written into `out`, which is returned. */
-export interface Medium {
-  rayleigh: Rgb;
+/** What the air takes at the ground, per km. Mutable, so a palette change rewrites it in place. */
+export interface Air {
+  readonly rayleigh: Rgb;
   mie: number;
-  extinction: Rgb;
+  readonly ozone: Rgb;
 }
 
-export function newMedium(): Medium {
-  return { rayleigh: [0, 0, 0], mie: 0, extinction: [0, 0, 0] };
-}
-
-export function sampleMedium(m: AtmosphereModel, altitude: number, out: Medium): Medium {
-  const h = Math.max(altitude, 0);
-  const dr = Math.exp(-h / m.rayleighScaleHeight);
-  const dm = Math.exp(-h / m.mieScaleHeight);
-  const dozone = Math.max(0, 1 - Math.abs(h - m.ozoneCentre) / m.ozoneHalfWidth);
-  out.mie = m.mieScattering * dm;
+/** Earth's air (config.ts) scaled by a palette: written into `out` when given (allocating nothing), else into a new one. */
+export function airOf(palette: Pick<Palette, 'rayleighScale' | 'mieScale' | 'ozoneScale'>, out?: Air): Air {
+  const air: Air = out ?? { rayleigh: [0, 0, 0], mie: 0, ozone: [0, 0, 0] };
   for (let c = 0; c < 3; c++) {
-    out.rayleigh[c] = m.rayleighScattering[c]! * dr;
-    out.extinction[c] = out.rayleigh[c]! + m.mieExtinction * dm + m.ozoneAbsorption[c]! * dozone;
+    air.rayleigh[c] = ATMOSPHERE_RAYLEIGH_SCATTERING[c]! * palette.rayleighScale;
+    air.ozone[c] = ATMOSPHERE_OZONE_ABSORPTION[c]! * palette.ozoneScale;
   }
-  return out;
-}
-
-const medium = newMedium();
-
-/**
- * The air's extinction (Rayleigh, Mie and ozone, per km) at an altitude (km): what the
- * transmittance table integrates, at one point. Aerial perspective (aerial.ts) attenuates a
- * surface by it over the few kilometres of nearly level air between the eye and the surface,
- * where it hardly changes. Writes into and returns `out`.
- */
-export function airExtinction(m: AtmosphereModel, altitude: number, out: Rgb): Rgb {
-  sampleMedium(m, altitude, medium);
-  out[0] = medium.extinction[0];
-  out[1] = medium.extinction[1];
-  out[2] = medium.extinction[2];
-  return out;
+  air.mie = ATMOSPHERE_MIE_EXTINCTION * palette.mieScale;
+  return air;
 }
 
 /**
- * Optical depth from radius `r` along zenith cosine `mu` to the atmosphere's top, by `steps`
- * midpoint samples spaced quadratically (t = length·x²), so they crowd where the air is
- * densest, at the start. The ray must not hit the ground.
+ * The air's extinction (Rayleigh, Mie and ozone, per km) at an altitude (km). Aerial perspective
+ * (aerial.ts) attenuates a surface by it over the few kilometres of nearly level air between the
+ * eye and the surface, where it hardly changes. Writes into and returns `out`.
  */
-export function opticalDepth(m: AtmosphereModel, r: number, mu: number, steps = ATMOSPHERE_TRANSMITTANCE_STEPS, out: Rgb = [0, 0, 0]): Rgb {
-  const length = distanceToTop(m, r, mu);
-  out[0] = 0;
-  out[1] = 0;
-  out[2] = 0;
-  for (let i = 0; i < steps; i++) {
-    const x = (i + 0.5) / steps;
+export function airExtinction(air: Air, altitude: number, out: Rgb): Rgb {
+  const h = Math.max(altitude, 0);
+  const rayleigh = Math.exp(-h / ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM);
+  const mie = air.mie * Math.exp(-h / ATMOSPHERE_MIE_SCALE_HEIGHT_KM);
+  const ozone = Math.max(0, 1 - Math.abs(h - ATMOSPHERE_OZONE_CENTRE_KM) / ATMOSPHERE_OZONE_HALF_WIDTH_KM);
+  for (let c = 0; c < 3; c++) out[c] = air.rayleigh[c]! * rayleigh + mie + air.ozone[c]! * ozone;
+  return out;
+}
+
+/** r²(mu² − 1) + radius²: the discriminant of a ray from radius `r` with zenith cosine `mu` meeting the sphere of `radius`. */
+const discriminant = (r: number, mu: number, radius: number): number => (radius - r) * (radius + r) + r * r * mu * mu;
+
+const extinction: Rgb = [0, 0, 0];
+
+/**
+ * The share of light that reaches the eye, `altitude` km up, through the air from space, along
+ * a ray whose zenith cosine is `mu` (the sine of its elevation): 0 where the ground is in its way.
+ * The optical depth is summed over samples spaced quadratically, so they crowd where the air is
+ * densest. Writes into and returns `out`.
+ */
+export function transmittance(air: Air, altitude: number, mu: number, out: Rgb): Rgb {
+  out[0] = out[1] = out[2] = 0;
+  const r = ATMOSPHERE_BOTTOM_RADIUS_KM + altitude;
+  if (mu < 0 && discriminant(r, mu, ATMOSPHERE_BOTTOM_RADIUS_KM) >= 0) return out;
+  const length = Math.max(0, -r * mu + Math.sqrt(Math.max(discriminant(r, mu, ATMOSPHERE_TOP_RADIUS_KM), 0)));
+  for (let i = 0; i < ATMOSPHERE_TRANSMITTANCE_STEPS; i++) {
+    const x = (i + 0.5) / ATMOSPHERE_TRANSMITTANCE_STEPS;
     const t = length * x * x;
-    const dt = (2 * length * x) / steps;
-    const ri = Math.sqrt(r * r + t * t + 2 * r * t * mu);
-    sampleMedium(m, ri - m.bottomRadius, medium);
-    out[0] += medium.extinction[0] * dt;
-    out[1] += medium.extinction[1] * dt;
-    out[2] += medium.extinction[2] * dt;
+    const dt = (2 * length * x) / ATMOSPHERE_TRANSMITTANCE_STEPS;
+    airExtinction(air, Math.sqrt(r * r + t * t + 2 * r * t * mu) - ATMOSPHERE_BOTTOM_RADIUS_KM, extinction);
+    for (let c = 0; c < 3; c++) out[c] = out[c]! + extinction[c]! * dt;
   }
-  return out;
-}
-
-/** Transmittance from radius `r` along zenith cosine `mu` to space (the integral, no table). */
-export function transmittance(m: AtmosphereModel, r: number, mu: number, steps = ATMOSPHERE_TRANSMITTANCE_STEPS, out: Rgb = [0, 0, 0]): Rgb {
-  opticalDepth(m, r, mu, steps, out);
-  out[0] = Math.exp(-out[0]);
-  out[1] = Math.exp(-out[1]);
-  out[2] = Math.exp(-out[2]);
+  for (let c = 0; c < 3; c++) out[c] = Math.exp(-out[c]!);
   return out;
 }
 
@@ -272,222 +132,7 @@ export function sampleLut(lut: Lut, u: number, v: number, out: Rgb): Rgb {
   return out;
 }
 
-/** Bruneton's transmittance mapping: (r, mu) as unit-range coordinates [x_mu, x_r]. */
-export function transmittanceUnitCoords(m: AtmosphereModel, r: number, mu: number, out: [number, number]): [number, number] {
-  const H = Math.sqrt((m.topRadius - m.bottomRadius) * (m.topRadius + m.bottomRadius));
-  const rho = Math.sqrt(Math.max((r - m.bottomRadius) * (r + m.bottomRadius), 0));
-  const d = distanceToTop(m, r, mu);
-  const dMin = m.topRadius - r;
-  const dMax = rho + H;
-  out[0] = dMax > dMin ? (d - dMin) / (dMax - dMin) : 0;
-  out[1] = rho / H;
-  return out;
-}
-
-/** The inverse of {@link transmittanceUnitCoords}: [r, mu]. */
-export function transmittanceRMu(m: AtmosphereModel, xMu: number, xR: number, out: [number, number]): [number, number] {
-  const H = Math.sqrt((m.topRadius - m.bottomRadius) * (m.topRadius + m.bottomRadius));
-  const rho = H * xR;
-  const r = Math.sqrt(rho * rho + m.bottomRadius * m.bottomRadius);
-  const dMin = m.topRadius - r;
-  const dMax = rho + H;
-  const d = dMin + xMu * (dMax - dMin);
-  const mu = d === 0 ? 1 : (H * H - rho * rho - d * d) / (2 * r * d);
-  out[0] = r;
-  out[1] = Math.min(Math.max(mu, -1), 1);
-  return out;
-}
-
 const pair: [number, number] = [0, 0];
-
-/** The transmittance table: one texel per (mu, r), the integral at each. */
-export function fillTransmittanceLut(m: AtmosphereModel, lut: Lut): Lut {
-  const T: Rgb = [0, 0, 0];
-  for (let j = 0; j < lut.height; j++) {
-    for (let i = 0; i < lut.width; i++) {
-      transmittanceRMu(m, i / (lut.width - 1), j / (lut.height - 1), pair);
-      transmittance(m, pair[0], pair[1], ATMOSPHERE_TRANSMITTANCE_STEPS, T);
-      const k = (j * lut.width + i) * 4;
-      lut.data[k] = T[0];
-      lut.data[k + 1] = T[1];
-      lut.data[k + 2] = T[2];
-      lut.data[k + 3] = 1;
-    }
-  }
-  return lut;
-}
-
-/** Transmittance to space from (r, mu), read from the table; 0 where the ray meets the ground. */
-export function lookupTransmittance(m: AtmosphereModel, lut: Lut, r: number, mu: number, out: Rgb): Rgb {
-  if (hitsGround(m, r, mu)) {
-    out[0] = 0;
-    out[1] = 0;
-    out[2] = 0;
-    return out;
-  }
-  transmittanceUnitCoords(m, r, mu, pair);
-  return sampleLut(lut, toTexCoord(pair[0], lut.width), toTexCoord(pair[1], lut.height), out);
-}
-
-/** Multiple scattering read from its table at (r, cosine of the sun's zenith angle). */
-export function lookupMultiScattering(m: AtmosphereModel, lut: Lut, r: number, muS: number, out: Rgb): Rgb {
-  const x = Math.min(Math.max(muS * 0.5 + 0.5, 0), 1);
-  const y = Math.min(Math.max((r - m.bottomRadius) / (m.topRadius - m.bottomRadius), 0), 1);
-  return sampleLut(lut, toTexCoord(x, lut.width), toTexCoord(y, lut.height), out);
-}
-
-// --- Phase functions ----------------------------------------------------------------------------
-
-/**
- * The (1 + cos²θ) lobe both phase functions share, with its backward half scaled by
- * `backscatter` (the palette's art direction): 1 is the physical lobe, 0 keeps light scattered
- * at most sideways, so the sky brightens steadily towards the sun.
- */
-export function phaseLobe(cosTheta: number, backscatter: number): number {
-  return 1 + cosTheta * cosTheta * (cosTheta < 0 ? backscatter : 1);
-}
-
-export function rayleighPhase(cosTheta: number, backscatter = 1): number {
-  return (3 / (16 * Math.PI)) * phaseLobe(cosTheta, backscatter);
-}
-
-/** Cornette-Shanks, Hillaire's Mie phase. */
-export function miePhase(cosTheta: number, g: number, backscatter = 1): number {
-  const g2 = g * g;
-  const k = (3 / (8 * Math.PI)) * ((1 - g2) / (2 + g2));
-  return (k * phaseLobe(cosTheta, backscatter)) / Math.pow(Math.max(1 + g2 - 2 * g * cosTheta, 1e-6), 1.5);
-}
-
-// --- Ray marching -------------------------------------------------------------------------------
-
-/** What one ray march returns: the in-scattered radiance and, for the multiple-scattering table, its transfer. */
-export interface MarchResult {
-  readonly radiance: Rgb;
-  readonly transfer: Rgb;
-}
-
-const marchT: Rgb = [0, 0, 0];
-const marchMs: Rgb = [0, 0, 0];
-const throughput: Rgb = [0, 0, 0];
-
-/**
- * In-scattered radiance (per unit sun illuminance) along a ray from radius `r` (on the y axis)
- * in direction (dx, dy, dz), the sun towards (sx, sy, sz), to the atmosphere's top or the ground
- * (whose lit albedo it adds). `ms` adds the multiple-scattering table's term (the sky view);
- * without it, the phase is isotropic and `out.transfer` collects the second-order transfer (the
- * multiple-scattering table's own march). Samples are spaced quadratically, as for
- * {@link opticalDepth}.
- */
-export function marchRay(
-  m: AtmosphereModel,
-  trans: Lut,
-  ms: Lut | null,
-  r: number,
-  dx: number,
-  dy: number,
-  dz: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  steps: number,
-  out: MarchResult,
-): MarchResult {
-  const L = out.radiance;
-  const F = out.transfer;
-  L[0] = L[1] = L[2] = 0;
-  F[0] = F[1] = F[2] = 0;
-  const ground = groundDistance(m, r, dy);
-  const length = ground >= 0 ? ground : Math.max(raySphere(r, dy, m.topRadius), 0);
-  if (ground < 0 && length <= 0) return out;
-  const cosTheta = dx * sx + dy * sy + dz * sz;
-  const phaseR = ms ? rayleighPhase(cosTheta, m.backscatter) : 1 / (4 * Math.PI);
-  const phaseM = ms ? miePhase(cosTheta, m.mieG, m.backscatter) : 1 / (4 * Math.PI);
-  throughput[0] = throughput[1] = throughput[2] = 1;
-  for (let i = 0; i < steps; i++) {
-    const x0 = i / steps;
-    const x1 = (i + 1) / steps;
-    const xm = (i + 0.5) / steps;
-    const t = length * xm * xm;
-    const dt = length * (x1 * x1 - x0 * x0);
-    // The sample at (0, r, 0) + t·d.
-    const px = t * dx;
-    const py = r + t * dy;
-    const pz = t * dz;
-    const ri = Math.sqrt(px * px + py * py + pz * pz);
-    const muS = (px * sx + py * sy + pz * sz) / ri;
-    sampleMedium(m, ri - m.bottomRadius, medium);
-    lookupTransmittance(m, trans, ri, muS, marchT);
-    if (ms) lookupMultiScattering(m, ms, ri, muS, marchMs);
-    for (let c = 0; c < 3; c++) {
-      const scatter = medium.rayleigh[c]! + medium.mie;
-      const ext = Math.max(medium.extinction[c]!, 1e-9);
-      const S = marchT[c]! * (medium.rayleigh[c]! * phaseR + medium.mie * phaseM) + (ms ? marchMs[c]! * scatter : 0);
-      const stepT = Math.exp(-ext * dt);
-      // Energy-conserving integration over the step (Hillaire 2015).
-      L[c] = L[c]! + (throughput[c]! * (S - S * stepT)) / ext;
-      F[c] = F[c]! + (throughput[c]! * (scatter - scatter * stepT)) / ext;
-      throughput[c] = throughput[c]! * stepT;
-    }
-  }
-  if (ground >= 0) {
-    // The ground, lit by the sun through the air and bounced back (Lambertian).
-    const px = ground * dx;
-    const py = r + ground * dy;
-    const pz = ground * dz;
-    const ri = Math.sqrt(px * px + py * py + pz * pz);
-    const muS = (px * sx + py * sy + pz * sz) / ri;
-    lookupTransmittance(m, trans, ri, muS, marchT);
-    const lit = (Math.max(muS, 0) * m.groundAlbedo) / Math.PI;
-    for (let c = 0; c < 3; c++) L[c] = L[c]! + throughput[c]! * marchT[c]! * lit;
-  }
-  return out;
-}
-
-const marchOut: MarchResult = { radiance: [0, 0, 0], transfer: [0, 0, 0] };
-
-/**
- * The multiple-scattering table (Hillaire's Ψ_ms): per (sun zenith cosine, altitude), the
- * second-order radiance averaged over the sphere, summed as a geometric series of its transfer.
- */
-export function fillMultiScatteringLut(m: AtmosphereModel, trans: Lut, lut: Lut): Lut {
-  const n = ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS;
-  for (let j = 0; j < lut.height; j++) {
-    for (let i = 0; i < lut.width; i++) {
-      const muS = (i / (lut.width - 1)) * 2 - 1;
-      const r = m.bottomRadius + (j / (lut.height - 1)) * (m.topRadius - m.bottomRadius);
-      const sy = muS;
-      const sx = Math.sqrt(Math.max(1 - muS * muS, 0));
-      let l0 = 0;
-      let l1 = 0;
-      let l2 = 0;
-      let f0 = 0;
-      let f1 = 0;
-      let f2 = 0;
-      for (let a = 0; a < n; a++) {
-        for (let b = 0; b < n; b++) {
-          // A stratified grid of directions, uniform over the sphere.
-          const phi = (2 * Math.PI * (a + 0.5)) / n;
-          const cosT = 1 - (2 * (b + 0.5)) / n;
-          const sinT = Math.sqrt(Math.max(1 - cosT * cosT, 0));
-          marchRay(m, trans, null, r, sinT * Math.cos(phi), cosT, sinT * Math.sin(phi), sx, sy, 0, ATMOSPHERE_MULTI_SCATTERING_STEPS, marchOut);
-          l0 += marchOut.radiance[0];
-          l1 += marchOut.radiance[1];
-          l2 += marchOut.radiance[2];
-          f0 += marchOut.transfer[0];
-          f1 += marchOut.transfer[1];
-          f2 += marchOut.transfer[2];
-        }
-      }
-      const count = n * n;
-      const k = (j * lut.width + i) * 4;
-      lut.data[k] = l0 / count / (1 - f0 / count);
-      lut.data[k + 1] = l1 / count / (1 - f1 / count);
-      lut.data[k + 2] = l2 / count / (1 - f2 / count);
-      lut.data[k + 3] = 1;
-    }
-  }
-  return lut;
-}
 
 // --- The sky view -------------------------------------------------------------------------------
 
@@ -520,6 +165,9 @@ export function linearRgb(color: number, out: Rgb = [0, 0, 0]): Rgb {
   return out;
 }
 
+/** The palette's fields the painted sky is drawn from. */
+export type SkyPalette = Pick<Palette, 'skyAway' | 'skySunward' | 'skyGlow' | 'sunGlow' | 'groundHaze'>;
+
 /** The painted sky's linear colours, by height (each written in place on a palette change). */
 export interface PaintedSky {
   readonly away: readonly Rgb[];
@@ -530,7 +178,7 @@ export interface PaintedSky {
 }
 
 /** The palette's painted sky in linear RGB: written into `out` when given (allocating nothing), else into a new one. */
-export function paintedSky(palette: AtmospherePalette, out?: PaintedSky): PaintedSky {
+export function paintedSky(palette: SkyPalette, out?: PaintedSky): PaintedSky {
   const p: PaintedSky = out ?? {
     away: SKY_STOPS_DEG.map((): Rgb => [0, 0, 0]),
     sunward: SKY_STOPS_DEG.map((): Rgb => [0, 0, 0]),
@@ -607,32 +255,23 @@ export function skyShoulder(x: number): number {
 }
 
 /**
- * Everything the sky view is drawn from: the model, the art direction and the sun's elevation.
- * Its parts are rewritten in place on a palette change ({@link skyViewInputs}' `out`) and its
- * `sunY` when the sun moves.
+ * Everything the sky view is drawn from: the painted sky and the sun's elevation. Its parts are
+ * rewritten in place on a palette change ({@link skyViewInputs}' `out`) and its `sunY` when the
+ * sun moves.
  */
 export interface SkyViewInputs {
-  readonly model: AtmosphereModel;
   readonly painted: PaintedSky;
-  /** The palette's sun intensity. */
-  sunIntensity: number;
   /** Sine of the sun's elevation. */
   sunY: number;
 }
 
 /** The sky view's inputs from a palette: written into `out` when given (allocating nothing), else into new ones. */
-export function skyViewInputs(palette: AtmospherePalette, sunY: number, out?: SkyViewInputs): SkyViewInputs {
+export function skyViewInputs(palette: SkyPalette, sunY: number, out?: SkyViewInputs): SkyViewInputs {
   const inputs: SkyViewInputs = out ?? {
-    model: atmosphereModel(palette),
     painted: paintedSky(palette),
-    sunIntensity: 0,
     sunY: 0,
   };
-  if (out) {
-    atmosphereModel(palette, out.model);
-    paintedSky(palette, out.painted);
-  }
-  inputs.sunIntensity = palette.sunIntensity;
+  if (out) paintedSky(palette, out.painted);
   inputs.sunY = sunY;
   return inputs;
 }
@@ -659,7 +298,7 @@ export function skyViewRadiance(inputs: SkyViewInputs, dy: number, cosAz: number
 
 const texel: Rgb = [0, 0, 0];
 
-/** The sky-view table: one graded radiance per (azimuth from the sun, elevation). */
+/** The sky-view table: one radiance per (azimuth from the sun, elevation). */
 export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut): Lut {
   for (let j = 0; j < lut.height; j++) {
     for (let i = 0; i < lut.width; i++) {

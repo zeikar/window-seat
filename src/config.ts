@@ -388,13 +388,6 @@ export const AERIAL_SKY_LIFT = 0.085;
 /** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
 export const AERIAL_SKY_SAMPLES = 13;
 /**
- * The CPU tables that fit is drawn from, filled once per palette (about 5 ms); a sun move only
- * samples the sky again (about 0.3 ms). Multiple scattering keeps its sun angles, which a low sun
- * needs, and only the ends of its altitudes. Within 2% of the full tables' sky at the golden hour.
- */
-export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
-export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
-/**
  * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
  * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
  */
@@ -491,18 +484,17 @@ export const CLOUD_LIGHT_TOP = [0.72, 1.06] as const;
 /** The air low over the horizon: how much of a cloud it washes out at the horizon, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
 export const CLOUD_HAZE = { most: 0.72, topDeg: 8.5, tint: 0.4 } as const;
 
-// Atmosphere (#52; render/atmosphere/): Hillaire's 2020 model of Earth's, in km and per km. The
-// palette scales the Rayleigh, Mie and ozone terms and sets the ground albedo, the phase's g and
-// the sun's strength (palette.ts); these are the physical constants it scales.
+// The air (#52; render/atmosphere/skyRadiance.ts): Earth's, in km and per km. The palette scales
+// the Rayleigh, Mie and ozone terms (palette.ts); these are the physical constants it scales. They
+// redden far surfaces and dim the sun's disc; the sky itself is painted (#134).
 /** Radius of the ground and of the atmosphere's top (km). */
 export const ATMOSPHERE_BOTTOM_RADIUS_KM = 6360;
 export const ATMOSPHERE_TOP_RADIUS_KM = 6460;
 /** Rayleigh scattering at the ground (per km, for red, green and blue) and its scale height (km). */
 export const ATMOSPHERE_RAYLEIGH_SCATTERING = [5.802e-3, 13.558e-3, 33.1e-3] as const;
 export const ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM = 8;
-/** Mie (aerosol) scattering and absorption at the ground (per km, grey) and their scale height (km). */
-export const ATMOSPHERE_MIE_SCATTERING = 3.996e-3;
-export const ATMOSPHERE_MIE_ABSORPTION = 0.444e-3;
+/** Mie (aerosol) scattering and absorption at the ground together (per km, grey) and their scale height (km). */
+export const ATMOSPHERE_MIE_EXTINCTION = 4.44e-3;
 export const ATMOSPHERE_MIE_SCALE_HEIGHT_KM = 1.2;
 /** Ozone absorption at its peak (per km, for red, green and blue), in a tent-shaped layer: its peak's altitude and half-width (km). */
 export const ATMOSPHERE_OZONE_ABSORPTION = [0.65e-3, 1.881e-3, 0.085e-3] as const;
@@ -511,23 +503,12 @@ export const ATMOSPHERE_OZONE_HALF_WIDTH_KM = 15;
 /** The eye's altitude in the atmosphere (km): the sky is seen from the ground, as from the carriage. */
 export const ATMOSPHERE_VIEW_ALTITUDE_KM = 0.005;
 /**
- * The precomputed tables (texels; half-float, linearly filtered): transmittance over altitude and
- * view angle, multiple scattering over altitude and sun angle, and the sky seen from the eye over
- * elevation and azimuth from the sun. Each is drawn once per palette in one full-screen pass; a
- * sun move redraws the sky-view table only.
+ * The sky's table (texels; 8-bit, square-root encoded, linearly filtered): the sky seen from the
+ * eye over elevation and azimuth from the sun, drawn in one pass per palette or sun elevation.
  */
-export const ATMOSPHERE_TRANSMITTANCE_LUT = { width: 256, height: 64 } as const;
-export const ATMOSPHERE_MULTI_SCATTERING_LUT = { width: 32, height: 32 } as const;
 export const ATMOSPHERE_SKY_VIEW_LUT = { width: 192, height: 108 } as const;
-/**
- * Ray-march samples per texel: along a transmittance ray, along each of the multiple-scattering
- * table's directions (a grid of `MULTI_SCATTERING_DIRECTIONS`² over the sphere), and along a
- * sky-view ray.
- */
+/** Samples of the air along the sun's ray to the eye. */
 export const ATMOSPHERE_TRANSMITTANCE_STEPS = 40;
-export const ATMOSPHERE_MULTI_SCATTERING_STEPS = 20;
-export const ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS = 8;
-export const ATMOSPHERE_SKY_VIEW_STEPS = 32;
 /** The elevations (deg) of the painted sky's colours (palette.ts, skyAway and skySunward): the view out of the window ends at about the fifth. */
 export const SKY_STOPS_DEG = [0, 3.5, 7, 10.5, 15, 40] as const;
 /**
@@ -559,13 +540,9 @@ export const SUN_LIMB_DARKENING = [0.397, 0.503, 0.652] as const;
 export const IBL_SH_GRID = 16;
 /**
  * Low's (and any preset's without half-float targets) SH: projected on the CPU, once per sun or
- * palette change, from the atmosphere's own CPU model (atmosphere/skyRadiance.ts) at small
- * tables, as the SH keeps only the sky's lowest frequencies: transmittance and multiple
- * scattering (per palette, about 20 ms), a sky view (per sun, about 4 ms) and a coarser grid.
- * Against the full-size tables its coefficients differ by under 2% of the mean sky.
+ * palette change, from the painted sky's mirror (atmosphere/skyRadiance.ts) at a small table and a
+ * coarser grid, as the SH keeps only the sky's lowest frequencies.
  */
-export const IBL_CPU_TRANSMITTANCE_LUT = { width: 64, height: 16 } as const;
-export const IBL_CPU_MULTI_SCATTERING_LUT = { width: 8, height: 8 } as const;
 export const IBL_CPU_SKY_VIEW_LUT = { width: 24, height: 16 } as const;
 export const IBL_CPU_SH_GRID = 8;
 /**

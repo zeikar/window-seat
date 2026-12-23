@@ -1,9 +1,7 @@
-import { DataTexture, HalfFloatType, LinearFilter, UnsignedByteType, Mesh, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget } from 'three';
+import { LinearFilter, UnsignedByteType, Mesh, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_SKY_VIEW_LUT,
-  ATMOSPHERE_TRANSMITTANCE_LUT,
   SUN_DISC_RADIUS_DEG,
 } from '../../config';
 import { GOLDEN_HOUR, SUMMER_SKY, type Palette } from '../../palette';
@@ -13,19 +11,14 @@ import { createSurfaceMaterial } from '../surface';
 import { createLook, sunDirection } from '../toon';
 import { createGroundMaterial } from '../worldMaterials';
 import { createWatersideMaterial } from '../watersideMaterial';
-import { Atmosphere, atmosphereParam, atmosphereUniforms, type SunState } from './luts';
-import { atmosphereModel, createLut, fillSkyViewLut, skyViewInputs } from './skyRadiance';
+import { Atmosphere, atmosphereUniforms, drawsHalfFloat, type SunState } from './luts';
+import { airOf, skyViewInputs } from './skyRadiance';
 
-/**
- * A stand-in renderer: records each draw's target and material. `halfFloatTargets`: whether it can
- * draw into half-float targets, or the one extension it has for it.
- */
-function fakeRenderer(halfFloatTargets: boolean | 'EXT_color_buffer_float' | 'EXT_color_buffer_half_float' = true) {
+/** A stand-in renderer: records each draw's target and material. */
+function fakeRenderer() {
   const draws: { target: WebGLRenderTarget | null; material: ShaderMaterial }[] = [];
   let target: WebGLRenderTarget | null = null;
-  const extension = halfFloatTargets === true ? 'EXT_color_buffer_float' : halfFloatTargets;
   const renderer = {
-    extensions: { has: (name: string) => name === extension },
     getRenderTarget: () => target,
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
@@ -58,32 +51,26 @@ describe('Atmosphere', () => {
     expect(atmosphere.uniforms.uSunDiscCos.value).toBeCloseTo(Math.cos((SUN_DISC_RADIUS_DEG * Math.PI) / 180), 12);
   });
 
-  it('draws its three tables once at attach (half-float, the sky view 8-bit), and samples none it draws into', () => {
+  it('draws the sky view once at attach, in 8 bits, and samples nothing for it', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     const { renderer, draws, target } = fakeRenderer();
-    expect(atmosphere.backend).toBeNull();
+    expect(atmosphere.skyView).toBeNull();
     atmosphere.attach(renderer);
-    expect(atmosphere.backend).toBe('gpu');
-    expect(atmosphere.passes).toBe(3);
-    expect(atmosphere.cpuFills).toBe(0);
-    expect(draws.map((d) => d.material.name)).toEqual(['atmosphere-transmittance', 'atmosphere-multi-scattering', 'atmosphere-sky-view']);
-    const sizes = [ATMOSPHERE_TRANSMITTANCE_LUT, ATMOSPHERE_MULTI_SCATTERING_LUT, ATMOSPHERE_SKY_VIEW_LUT];
-    draws.forEach((d, i) => {
-      expect(d.target?.width).toBe(sizes[i]!.width);
-      expect(d.target?.height).toBe(sizes[i]!.height);
-      expect(d.target?.texture.type).toBe(i < 2 ? HalfFloatType : UnsignedByteType);
-      expect(d.target?.texture.magFilter).toBe(LinearFilter);
-      // No pass reads the table it draws (a feedback loop): each declares only the tables before it.
-      const declared = [...d.material.fragmentShader.matchAll(/uniform sampler2D (\w+Lut);/g)].map((m) => m[1]);
-      expect(declared, d.material.name).toEqual([[], ['uTransmittanceLut'], []][i]);
-    });
+    expect(atmosphere.passes).toBe(1);
+    expect(draws.map((d) => d.material.name)).toEqual(['atmosphere-sky-view']);
+    const table = draws[0]!.target!;
+    expect([table.width, table.height]).toEqual([ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height]);
+    expect(table.texture.type).toBe(UnsignedByteType);
+    expect(table.texture.magFilter).toBe(LinearFilter);
+    expect(draws[0]!.material.fragmentShader).not.toMatch(/uniform sampler2D \w+Lut;/);
     // The previous target is put back; the dome reads the sky view.
     expect(target()).toBeNull();
-    expect(atmosphere.uniforms.uSkyViewLut.value).toBe(draws[2]!.target!.texture);
+    expect(atmosphere.skyView).toBe(table);
+    expect(atmosphere.uniforms.uSkyViewLut.value).toBe(table.texture);
   });
 
-  it('redraws only on a change: the sky view alone for a new sun elevation, nothing for a turn, all three for a palette', () => {
+  it('redraws only on a change: one pass for a new sun elevation or a palette, nothing for a turn', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     const { renderer } = fakeRenderer();
@@ -96,14 +83,14 @@ describe('Atmosphere', () => {
     const sky = new Sky(look, getBakedTextures());
     const camera = { getWorldPosition: (v: Vector3) => v.set(0, 2, 0) } as never;
     for (let i = 0; i < 300; i++) sky.update(1 / 60, camera, i);
-    expect(atmosphere.passes).toBe(3);
+    expect(atmosphere.passes).toBe(1);
 
     atmosphere.setSun(GOLDEN_HOUR.sunAzimuthDeg, 30);
-    expect(atmosphere.passes).toBe(4);
+    expect(atmosphere.passes).toBe(2);
     atmosphere.setSun(120, 30);
-    expect(atmosphere.passes).toBe(4);
+    expect(atmosphere.passes).toBe(2);
     atmosphere.setSun(120, 30);
-    expect(atmosphere.passes).toBe(4);
+    expect(atmosphere.passes).toBe(2);
     // In place: the same vector, texture and disc, now the moved sun's.
     expect(look.uniforms.uSunDir.value).toBe(sunDir);
     expect(atmosphere.uniforms.uSkyViewLut.value).toBe(texture);
@@ -114,21 +101,16 @@ describe('Atmosphere', () => {
 
     const hazy: Palette = { ...GOLDEN_HOUR, mieScale: 4 };
     atmosphere.setPalette(hazy);
-    expect(atmosphere.passes).toBe(7);
+    expect(atmosphere.passes).toBe(3);
     expect([atmosphere.sunAzimuthDeg, atmosphere.sunElevationDeg]).toEqual([GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg]);
   });
 
-  it('passes the palette’s atmosphere and sky to the passes', () => {
+  it('passes the palette’s sky to the pass', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     const { renderer, draws } = fakeRenderer();
     atmosphere.attach(renderer);
-    const u = draws[2]!.material.uniforms;
-    const model = atmosphereModel(GOLDEN_HOUR);
-    expect(u.uMieScattering!.value).toBeCloseTo(model.mieScattering, 12);
-    expect((u.uRayleighScattering!.value as Vector3).toArray()).toEqual(model.rayleighScattering);
-    expect(u.uMieG!.value).toBe(GOLDEN_HOUR.mieG);
-    expect(u.uBackscatter!.value).toBe(GOLDEN_HOUR.skyBackscatter);
+    const u = draws[0]!.material.uniforms;
     // The painted sky's colours and the sun come from the look's shared uniforms.
     expect(u.uSkyAway).toBe(look.uniforms.uSkyAway);
     expect(u.uSkySunward).toBe(look.uniforms.uSkySunward);
@@ -148,57 +130,6 @@ describe('Atmosphere', () => {
     expect(disc.x).toBeGreaterThan(low);
     atmosphere.setSun(0, -5);
     expect(disc.toArray()).toEqual([0, 0, 0]);
-  });
-
-  it('fills the sky view on the CPU where the GPU cannot draw half floats, the same table the CPU mirror computes', () => {
-    const look = createLook(GOLDEN_HOUR);
-    const atmosphere = new Atmosphere(look);
-    const { renderer, draws } = fakeRenderer(false);
-    atmosphere.attach(renderer);
-    expect(atmosphere.backend).toBe('cpu');
-    expect(draws).toHaveLength(0);
-    expect(atmosphere.passes).toBe(0);
-    expect(atmosphere.cpuFills).toBe(1);
-    const texture = atmosphere.uniforms.uSkyViewLut.value as DataTexture;
-    expect(texture).toBeInstanceOf(DataTexture);
-    expect(texture.type).toBe(UnsignedByteType);
-    expect(texture.magFilter).toBe(LinearFilter);
-    expect([texture.image.width, texture.image.height]).toEqual([ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height]);
-
-    const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin((GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180));
-    const sv = fillSkyViewLut(inputs, createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height));
-    // Stored square-root encoded, as the sky-view pass writes it: within half a step of 8 bits.
-    const bytes = texture.image.data as Uint8Array;
-    for (let i = 0; i < sv.data.length; i += 97) {
-      if (i % 4 === 3) continue;
-      expect(Math.abs(bytes[i]! / 255 - Math.sqrt(sv.data[i]!)), `texel ${i}`).toBeLessThanOrEqual(0.5 / 255 + 1e-6);
-    }
-
-    // A sun move refills it in place: the same texture, uploaded again.
-    const version = texture.version;
-    atmosphere.setSun(GOLDEN_HOUR.sunAzimuthDeg, 20);
-    expect(atmosphere.cpuFills).toBe(2);
-    expect(atmosphere.uniforms.uSkyViewLut.value).toBe(texture);
-    expect(texture.version).toBeGreaterThan(version);
-    atmosphere.setSun(80, 20);
-    expect(atmosphere.cpuFills).toBe(2);
-  });
-
-  it('can be forced onto the CPU (?atmosphere=cpu), and switched between backends', () => {
-    expect(atmosphereParam('?atmosphere=cpu')).toBe('cpu');
-    expect(atmosphereParam('?atmosphere=gpu')).toBe('gpu');
-    expect(atmosphereParam('?atmosphere=fast')).toBeNull();
-    expect(atmosphereParam('')).toBeNull();
-
-    const look = createLook(GOLDEN_HOUR);
-    const atmosphere = new Atmosphere(look, { backend: 'cpu' });
-    const { renderer } = fakeRenderer();
-    atmosphere.attach(renderer);
-    expect(atmosphere.backend).toBe('cpu');
-    atmosphere.useBackend('gpu');
-    expect(atmosphere.backend).toBe('gpu');
-    expect(atmosphere.passes).toBe(3);
-    expect(atmosphere.uniforms.uSkyViewLut.value).not.toBeInstanceOf(DataTexture);
   });
 
   it('reaches the river and sea’s reflection too', () => {
@@ -226,23 +157,23 @@ describe('Atmosphere', () => {
     expect(ground.uniforms.uSkyViewLut!.value).not.toBeNull();
   });
 
-  it('puts a palette in force without allocating: its model and painted sky are rewritten in place', () => {
+  it('puts a palette in force without allocating: its air and painted sky are rewritten in place', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     atmosphere.attach(fakeRenderer().renderer);
-    const inner = atmosphere as unknown as { inputs: ReturnType<typeof skyViewInputs> };
-    const inputs = inner.inputs;
-    const parts = [inputs.model, inputs.model.rayleighScattering, inputs.model.ozoneAbsorption, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
+    const inner = atmosphere as unknown as { inputs: ReturnType<typeof skyViewInputs>; air: ReturnType<typeof airOf> };
+    const { inputs, air } = inner;
+    const parts = [air, air.rayleigh, air.ozone, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
     const other: Palette = { ...GOLDEN_HOUR, rayleighScale: 1.5, ozoneScale: 0.5, skyAway: SUMMER_SKY.skyAway, skyGlow: 0.1, sunIntensity: 9 };
     for (const palette of [other, GOLDEN_HOUR, other]) {
       atmosphere.setPalette(palette);
-      expect(inner.inputs).toBe(inputs);
-      const now = [inputs.model, inputs.model.rayleighScattering, inputs.model.ozoneAbsorption, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
+      expect([inner.inputs, inner.air]).toEqual([inputs, air]);
+      const now = [inner.air, air.rayleigh, air.ozone, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
       now.forEach((part, i) => expect(part, `part ${i}`).toBe(parts[i]));
       // The values are the palette's, as a fresh set would have them.
       expect(inputs.sunY).toBeCloseTo(Math.sin((palette.sunElevationDeg * Math.PI) / 180), 12);
       expect(inputs).toEqual(skyViewInputs(palette, inputs.sunY));
-      expect(inputs.model).toEqual(atmosphereModel(palette));
+      expect(air).toEqual(airOf(palette));
     }
   });
 
@@ -276,57 +207,27 @@ describe('Atmosphere', () => {
     expect(look.uniforms.uSunDir.value.y).toBeCloseTo(0.5, 12);
   });
 
-  it('draws on the GPU with either half-float colour extension, three enabling both', () => {
-    for (const extension of ['EXT_color_buffer_float', 'EXT_color_buffer_half_float'] as const) {
-      const atmosphere = new Atmosphere(createLook(GOLDEN_HOUR));
-      atmosphere.attach(fakeRenderer(extension).renderer);
-      expect(atmosphere.backend, extension).toBe('gpu');
-    }
+  it('counts either half-float colour extension as half-float targets, three enabling both', () => {
+    const has = (extension: string | null): boolean => drawsHalfFloat({ extensions: { has: (name: string) => name === extension } } as never);
+    expect(has('EXT_color_buffer_float')).toBe(true);
+    expect(has('EXT_color_buffer_half_float')).toBe(true);
+    expect(has(null)).toBe(false);
   });
 
-  it('frees its tables on dispose, and a backend’s when it switches away from it', () => {
+  it('frees its table on dispose, and stops telling the sun’s listeners', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
-    atmosphere.attach(fakeRenderer().renderer);
-    const freed = new Set<object>();
-    const watch = (resource: { addEventListener(type: 'dispose', listener: () => void): void }) => resource.addEventListener('dispose', () => freed.add(resource));
-    const inner = atmosphere as unknown as {
-      gpu: { transmittance: WebGLRenderTarget; multiScattering: WebGLRenderTarget; skyView: WebGLRenderTarget; quad: Mesh } | null;
-      cpu: { texture: DataTexture } | null;
-    };
-    const gpu = inner.gpu!;
-    const gpuParts = [gpu.transmittance, gpu.multiScattering, gpu.skyView, gpu.quad.geometry];
-    gpuParts.forEach(watch);
-    // The passes' materials: every one the GPU drew with.
-    const materials = new Set<ShaderMaterial>();
     const { renderer, draws } = fakeRenderer();
     atmosphere.attach(renderer);
-    draws.forEach((d) => materials.add(d.material));
-    expect(materials.size).toBe(3);
-    materials.forEach(watch);
-
-    // To the CPU: the GPU's targets, materials and triangle are freed; back: the CPU's texture.
-    atmosphere.useBackend('cpu');
-    expect(inner.gpu).toBeNull();
-    for (const part of [...gpuParts, ...materials]) expect(freed.has(part), (part as { name?: string }).name).toBe(true);
-    const cpuTexture = inner.cpu!.texture;
-    watch(cpuTexture);
-    expect(atmosphere.uniforms.uSkyViewLut.value).toBe(cpuTexture);
-    atmosphere.useBackend('gpu');
-    expect(inner.cpu).toBeNull();
-    expect(freed.has(cpuTexture)).toBe(true);
-
-    // Dispose: the tables in use, and nothing left to sample or to tell.
-    const live = inner.gpu!;
-    const liveParts = [live.transmittance, live.multiScattering, live.skyView, live.quad.geometry];
-    liveParts.forEach(watch);
+    const freed = new Set<object>();
+    const quad = (atmosphere as unknown as { table: { quad: Mesh } }).table.quad;
+    const parts = [draws[0]!.target!, draws[0]!.material, quad.geometry];
+    for (const part of parts) (part as { addEventListener(type: 'dispose', listener: () => void): void }).addEventListener('dispose', () => freed.add(part));
     let told = 0;
     atmosphere.onSunChange(() => told++);
     atmosphere.dispose();
-    for (const part of liveParts) expect(freed.has(part)).toBe(true);
-    expect(inner.gpu).toBeNull();
-    expect(inner.cpu).toBeNull();
-    expect(atmosphere.backend).toBeNull();
+    for (const part of parts) expect(freed.has(part)).toBe(true);
+    expect(atmosphere.skyView).toBeNull();
     expect(atmosphere.uniforms.uSkyViewLut.value).toBeNull();
     atmosphere.setSun(10, 20);
     expect(told).toBe(1);

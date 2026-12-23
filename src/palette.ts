@@ -85,19 +85,15 @@ export interface Palette {
   /** Exposure: 1 leaves the image as lit. */
   readonly exposure: number;
 
-  // Atmosphere (#52): the physical sky (render/atmosphere/). Scales of Earth's atmosphere
-  // (config.ts, ATMOSPHERE_*), so 1 is Earth's clear air.
-  /** Rayleigh (air) scattering: more is a deeper blue overhead and a redder sun low down. */
+  // The air (#52; render/atmosphere/): scales of Earth's (config.ts, ATMOSPHERE_*), so 1 is Earth's
+  // clear air. It reddens far surfaces and dims the sun's disc; the sky itself is painted, above.
+  /** Rayleigh (air) scattering: more takes more blue out of what is far, and out of a low sun. */
   readonly rayleighScale: number;
-  /** Mie (aerosol) scattering and absorption: more is a hazier, whiter horizon and a wider glow round the sun. */
+  /** Mie (aerosol) scattering and absorption: more takes all colours alike. */
   readonly mieScale: number;
-  /** Mie phase asymmetry (0–1): higher keeps the haze's glow tighter round the sun. */
-  readonly mieG: number;
-  /** Ozone absorption: more takes orange out of the low sun's light, deepening the blue of the upper sky. */
+  /** Ozone absorption: more takes orange out of the low sun's disc. */
   readonly ozoneScale: number;
-  /** Ground albedo (0–1): light the ground bounces back into the air. */
-  readonly groundAlbedo: number;
-  /** The sun's illuminance in the sky's units: scales the whole sky's radiance (linear, before exposure). */
+  /** How strong the sun's disc is before the air dims it (linear, before exposure): what bloom and the shafts spread. */
   readonly sunIntensity: number;
 
   // Aerial perspective and height fog (#53; render/atmosphere/aerial.ts): between the eye and a
@@ -118,12 +114,6 @@ export interface Palette {
    * silhouette never melts into the sky behind it.
    */
   readonly fogMax: number;
-
-  /**
-   * How much light the air scatters back away from the sun (0–1; 1 is physical). Below 1 the
-   * sky brightens steadily towards the sun, as painted, instead of also brightening opposite it.
-   */
-  readonly skyBackscatter: number;
 
   // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
   /**
@@ -208,16 +198,12 @@ export const GOLDEN_HOUR: Palette = {
 
   rayleighScale: 1,
   mieScale: 2,
-  mieG: 0.8,
   ozoneScale: 1,
-  groundAlbedo: 0.3,
   sunIntensity: 7,
 
   fogDensity: 2.6,
   fogFalloff: 0.06,
   fogMax: 0.92,
-
-  skyBackscatter: 0,
 
   // Lighter than the shadow tint: a darker one draws a smudge inside the poles' outlines.
   aoTint: 0x9094ac,

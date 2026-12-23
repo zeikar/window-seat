@@ -12,7 +12,7 @@ import type { Rgb } from './skyRadiance';
 //
 // - τ, the optical depth along the view ray past AERIAL_START_M, is the air's (the palette's
 //   atmosphere: its extinction at the eye, which over a few kilometres of nearly level air hardly
-//   changes; the same model the transmittance table integrates to the top), plus an analytic
+//   changes; the same air that dims the sun's disc), plus an analytic
 //   exponential height fog: a haze of the palette's density at the ground, thinning by its
 //   falloff with height, averaged over the ray's climb. It is what steps the middle band back:
 //   a house at 120 m stands visibly behind one at 70 m, and that behind one at 30 m.

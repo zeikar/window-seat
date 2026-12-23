@@ -21,10 +21,8 @@ import {
 } from 'three';
 import {
   CAMERA_FAR_M,
-  IBL_CPU_MULTI_SCATTERING_LUT,
   IBL_CPU_SH_GRID,
   IBL_CPU_SKY_VIEW_LUT,
-  IBL_CPU_TRANSMITTANCE_LUT,
   IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
@@ -32,9 +30,7 @@ import type { Palette } from '../../palette';
 import { drawsHalfFloat, type Atmosphere } from '../atmosphere/luts';
 import {
   createLut,
-  fillMultiScatteringLut,
   fillSkyViewLut,
-  fillTransmittanceLut,
   lookupSky,
   skyViewInputs,
   type Lut,
@@ -69,7 +65,7 @@ import type { Look } from '../toon';
 // across frames (a PMREM mip a frame, double-buffered) is left to the GPU budgets' tuning (#71).
 //
 // On Low (and where the GPU cannot draw half-float targets) there is no cube: the SH is projected
-// on the CPU from the atmosphere's own CPU model (atmosphere/skyRadiance.ts) at small tables, into
+// on the CPU from the painted sky's mirror (atmosphere/skyRadiance.ts) at a small table, into
 // a uniform array, once at startup and again only on a sun or palette change; the environment
 // specular stays the preset's own (surface.ts).
 
@@ -233,17 +229,14 @@ export function flatSkyLightSh(out: Sh = createSh()): Sh {
 }
 
 /**
- * The sky's irradiance SH over π on the CPU, from the atmosphere's model (skyRadiance.ts) at
- * small tables (config.ts, IBL_CPU_*): the transmittance and multiple-scattering tables filled
- * once per palette, a small sky view once per sun. Its tables are made once, at construction;
- * a fill allocates nothing.
+ * The sky's irradiance SH over π on the CPU, from the painted sky (skyRadiance.ts) in a small
+ * table (config.ts, IBL_CPU_SKY_VIEW_LUT), filled once per sun or palette. The table is made once,
+ * at construction; a fill allocates nothing.
  */
 export class CpuSkySh {
-  private readonly transmittance: Lut = createLut(IBL_CPU_TRANSMITTANCE_LUT.width, IBL_CPU_TRANSMITTANCE_LUT.height);
-  private readonly multiScattering: Lut = createLut(IBL_CPU_MULTI_SCATTERING_LUT.width, IBL_CPU_MULTI_SCATTERING_LUT.height);
   private readonly skyView: Lut = createLut(IBL_CPU_SKY_VIEW_LUT.width, IBL_CPU_SKY_VIEW_LUT.height);
   private inputs: SkyViewInputs | null = null;
-  /** The palette the transmittance and multiple scattering were filled for. */
+  /** The palette the inputs were made for. */
   private palette: Palette | null = null;
   private readonly sun: [number, number, number] = [0, 0, 0];
   /** The direction a sample looks up, rewritten per sample (no allocation). */
@@ -258,7 +251,7 @@ export class CpuSkySh {
 
   /**
    * The irradiance SH over π of the palette's sky with the sun at an azimuth and elevation
-   * (degrees; see Palette), into `out`. Refills the per-palette tables only for a new palette.
+   * (degrees; see Palette), into `out`. 
    */
   fill(palette: Palette, azimuthDeg: number, elevationDeg: number, out: Sh): Sh {
     const el = (elevationDeg * Math.PI) / 180;
@@ -266,8 +259,6 @@ export class CpuSkySh {
     const sunY = Math.sin(el);
     if (palette !== this.palette || !this.inputs) {
       this.inputs = skyViewInputs(palette, sunY, this.inputs ?? undefined);
-      fillTransmittanceLut(this.inputs.model, this.transmittance);
-      fillMultiScatteringLut(this.inputs.model, this.transmittance, this.multiScattering);
       this.palette = palette;
     }
     this.inputs.sunY = sunY;
