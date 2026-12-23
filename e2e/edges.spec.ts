@@ -157,11 +157,11 @@ test.describe('at 720p', () => {
   for (const preset of ['low', 'medium'] as const) {
     test(`at ${preset}, a pole’s outline shows on both sides, 3 px or less each`, async ({ page }) => {
       const problems = watchProblems(page);
-      // A pole in the open pane left of the first grab pole, against the sky. Without bloom: a line
-      // drawn or not changes how far the bright sky (#134) glows over the pole beside it.
+      // A pole in the open pane left of the first grab pole, against the sky. Without the ambient
+      // occlusion, which takes 2% off the pole beside its hull, about what counts as a line here.
       const across = 12 + CAMERA_ACROSS_AISLE;
       const pole = polePosition(SEED, 11);
-      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, '&bloom=0');
+      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, '&ao=0');
       const { width, height, ink } = await inkOf(page, 'pole outlines');
       const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(5));
       const at = poles.find((p) => Math.abs(p.x - 0.25) < 0.05);
