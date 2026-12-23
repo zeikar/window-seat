@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
+import { Color, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
   CHUNK_LENGTH,
@@ -14,10 +14,7 @@ import {
   LAND_SWELL,
   LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
-  RICE_OPACITY,
-  RICE_ROW_COVER,
-  RICE_ROW_M,
-  RICE_UNDER_BLADES,
+  RICE,
   RIDGE_FOOT_HAZE_M,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
@@ -27,7 +24,7 @@ import {
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
 } from '../config';
-import { LAND_FORM, RIDGE_FORM } from '../materials';
+import { LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM } from '../materials';
 import { ALBEDO, FOREST, CROSSING, GOLDEN_TREES, LAND } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -36,6 +33,7 @@ import { RELIEF_LAYER } from './bakeMaps';
 import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
+import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
@@ -114,7 +112,13 @@ const GROUND_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec4 uPaddyWave;
 uniform vec4 uPaddyFinish;
-uniform vec3 uPaddyMirror;
+// Low's own mirror, and the one with the clouds in it (materials.ts, PADDY_MIRROR).
+uniform vec3 uPaddyMirrors[2];
+#ifdef SURFACE_ENV_MAP
+#define uPaddyMirror uPaddyMirrors[1]
+#else
+#define uPaddyMirror uPaddyMirrors[0]
+#endif
 uniform vec3 uMud[2];
 uniform sampler2D uGrass;
 uniform vec3 uFieldLow;
@@ -125,9 +129,7 @@ uniform float uLeveeWidth;
 uniform vec3 uRiceLow;
 uniform vec3 uRiceHigh;
 uniform vec3 uPaddyBank;
-uniform float uRiceRow;
-uniform float uRiceCover;
-uniform float uRiceOpacity;
+uniform float uRiceRange;
 uniform vec3 uAsphalt;
 uniform vec3 uTrack[3];
 uniform vec3 uDitch[2];
@@ -152,6 +154,7 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
 ${RELIEF_GLSL}
+${RICE_ROWS_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
@@ -169,6 +172,20 @@ float band(float d, float w) {
 // How well rows r (in rows) show: 1 close by, 0 where they are too narrow to draw.
 float rowsSeen(float r) {
   return 1.0 - smoothstep(0.1, 0.4, fwidth(r));
+}
+
+// The rice's lines on a paddy's water, 0–1: \`row\` its place among them (in rows, a line at each half),
+// \`wide\` a line's width (in rows). Soft, and broken into tufts, each a little stronger or weaker
+// than the next, so that no line is a stripe; its average where they are too narrow to draw.
+float riceLines(float row, float out0, float wide) {
+  float aa = fwidth(row);
+  float k = floor(row);
+  float tuft = out0 * 1.6 + fract(k * 0.618) * 7.0;
+  float strength = 0.35 + 0.65 * fract(sin(k * 12.9898 + floor(tuft) * 78.233) * 43758.5453);
+  float body = 1.0 - smoothstep(0.15, 0.5, abs(fract(tuft) - 0.5));
+  float along = mix(strength * body, 0.4, smoothstep(0.3, 0.8, 1.6 * fwidth(out0)));
+  float line = 1.0 - smoothstep(0.2 * wide, 0.8 * wide + aa, abs(fract(row) - 0.5));
+  return mix(line * along, 0.4 * wide, smoothstep(0.12, 0.45, aa));
 }
 
 // The slope (−1…1, rising out from the line) of ridges along the line, their crests at whole r.
@@ -199,9 +216,10 @@ float groundForm(vec2 clumps, float rows, float seen) {
   if (vKind < 6.5) return FORM_GRASS * landForm(clumps);
   if (vKind < 7.5) {
     // A paddy's levee: rounded over its width (parcels.ts: its place across, its other side 0).
-    // Held to its sides: far off a pixel's centre may lie well outside so thin a strip.
-    vec2 bevel = vec2(vSize.x > 0.0 ? 1.0 - 2.0 * vLocal.x / vSize.x : 0.0, vSize.y > 0.0 ? 1.0 - 2.0 * vLocal.y / vSize.y : 0.0);
-    return FORM_LEVEE * landForm(clamp(bevel, -1.0, 1.0)) + 0.5 * FORM_GRASS * landForm(clumps);
+    // Level at its feet, so it rises out of the grass before it without an edge. Held to
+    // its sides: far off a pixel's centre may lie well outside so thin a strip.
+    vec2 over = clamp(vec2(vSize.x > 0.0 ? vLocal.x / vSize.x : 0.0, vSize.y > 0.0 ? vLocal.y / vSize.y : 0.0), 0.0, 1.0);
+    return FORM_LEVEE * landForm(sin(6.2831853 * over)) + 0.5 * FORM_GRASS * landForm(clumps);
   }
   // A forest's floor.
   return FORM_GRASS * landForm(clumps);
@@ -259,27 +277,34 @@ void main() {
     vec3 ray = vWorld - cameraPosition;
     vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
     color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, uPaddyMirror, sunLit);
+    #ifdef SURFACE_ENV_MAP
+      // Its sky has no sun in it: towards the low sun it glows as the sky round it does.
+      float sunward = max(dot(ray.xz, uSunFlat) / length(ray), 0.0);
+      color = mix(color, uSunGlow * PADDY_GLOW_LEVEL, PADDY_GLOW * sunward * sunward * sunward);
+    #endif
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
     color = mix(grass * uPaddyBank * light * 0.55 + lift, color, smoothstep(LEVEE_HEIGHT, 3.0 * LEVEE_HEIGHT, climb));
     // RICE_ROWS_BEGIN
-    // Young rice in rows ALONG the line (a function of the lateral position only), standing out
-    // of the water. The train runs parallel to the rows, so they never strobe at any speed.
-    // Crisp where a row spans a few pixels, fading to its average cover where it is narrower.
-    float rows = vLocal.y / uRiceRow;
-    float fw = max(fwidth(rows), 1e-4);
-    float d = abs(fract(rows) - 0.5) * 2.0;
-    float plants = 1.0 - smoothstep(uRiceCover - fw, uRiceCover + fw, d);
-    plants = mix(plants, uRiceCover, smoothstep(0.25, 0.6, fw));
-    // RICE_ROWS_END
-    vec3 rice = mix(uRiceLow, uRiceHigh, vShade) * light + lift;
+    // The rice in the field's rows (render/vegetation/riceRows.ts), where it is planted yet.
+    float growth = riceGrowth(vShade);
+    float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
+    float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
+    float planted = step(1e-3, growth);
+    vec3 rice = mix(uRiceLow, uRiceHigh, 0.3 + 0.4 * vShade) * light + lift;
     #ifdef SURFACE_ENV_MAP
-      // Where the preset stands rice blades in the water (Medium and up), the rows under them are
-      // only their thin reflections, or the water would grey with green.
-      plants *= RICE_UNDER_BLADES;
+      // Blades stand here as far out as the preset grows them, and in a full one little water
+      // shows between their feet; past them the field is painted, a full one all but closed.
+      float past = smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z);
+      color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
+      color = mix(color, rice, planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth));
+    #else
+      // Low has no blades: thin, faint lines close by, and then only a breath of green.
+      float near = 1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z);
+      color = mix(color, rice, planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines * near));
     #endif
-    color = mix(color, rice, plants * uRiceOpacity);
+    // RICE_ROWS_END
   } else if (vKind < 1.5) {
     // Dry fields: flat colours with the grass strokes softened into them, in broad patches of
     // stubble and bare earth, and in some, close by, the furrows they were ploughed in: a little
@@ -318,9 +343,11 @@ void main() {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
     // verge a shade apart per parcel. A paddy's raised levee
-    // (7): the painted levee's grass, lit by its own faces, so the face it turns to the line
-    // falls in the shadow band and draws the ridge (render/parcels.ts).
-    vec3 tint = vKind < 6.5 ? mix(uGrassMid, grass, 0.7) * mix(uFieldLow, uFieldHigh, 0.3 + 0.4 * vShade) : grass * uPaddyBank;
+    // (7): the same grass, shaded as it rounds over (groundForm).
+    // Its foot is still the verge before it, worn in raggedly with the grain.
+    vec3 bank = mix(uFieldLow, uFieldHigh, vKind < 6.5 ? 0.3 + 0.4 * vShade : 0.8);
+    if (vKind > 6.5) bank = mix(bank, uPaddyBank, vSize.y > 0.0 ? smoothstep(0.05, 0.4, vLocal.y + 1.2 * (grass.g - uGrassMid.g)) : 1.0);
+    vec3 tint = mix(uGrassMid, grass, 0.7) * bank;
     color = tint * light + lift;
   } else {
     // The land use's lanes, farm tracks and ditches (render/roads.ts).
@@ -370,7 +397,13 @@ void main() {
     vec2 edges = min(vLocal, vSize - vLocal);
     float e = min(edges.x, edges.y);
     float aa = max(fwidth(e), 1e-4);
-    float levee = 1.0 - smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e);
+    float width = uLeveeWidth;
+    if (vKind < 0.5) {
+      // Its grass hangs over the water, more here and less there.
+      float along = vLocal.x + vLocal.y + 40.0 * vShade;
+      width *= 1.12 + 0.16 * sin(along * 1.3) + 0.14 * sin(along * 3.1 + 1.7) + 0.6 * (grass.g - uGrassMid.g);
+    }
+    float levee = 1.0 - smoothstep(width - aa, width + aa, e);
     vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
     color = mix(color, grass * bank * light + lift, levee);
   }
@@ -380,6 +413,9 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+const vec4 = (v: { readonly wide: number; readonly far: number; readonly tint: number; readonly line: number }): string =>
+  `vec4(${[v.wide, v.far, v.tint, v.line].map((x) => x.toFixed(3)).join(', ')})`;
 
 /**
  * The middle band's ground: paddies (`aKind` 0) and dry fields (1) as flat strips, with
@@ -397,7 +433,13 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FIELD_TILE: FIELD_TILE_M.toFixed(1),
       GROUND_TILE: GROUND_TILE_M.toFixed(1),
       LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),
-      RICE_UNDER_BLADES: RICE_UNDER_BLADES.toFixed(2),
+      RICE_ROW: RICE.rowM.toFixed(3),
+      ROWS_YOUNG: vec4(PADDY_ROWS.young),
+      ROWS_FULL: vec4(PADDY_ROWS.full),
+      ROWS_SHADE: PADDY_ROWS.shade.toFixed(3),
+      ROWS_FADE: `vec2(${PADDY_ROWS.fadeM.map((m) => m.toFixed(1)).join(', ')})`,
+      PADDY_GLOW: PADDY_MIRROR.glow.toFixed(3),
+      PADDY_GLOW_LEVEL: PADDY_MIRROR.level.toFixed(3),
       FURROW: FURROW_M.toFixed(3),
       FURROW_WANDER: `vec2(${FURROW_WANDER.map((w) => w.toFixed(3)).join(', ')})`,
       FURROW_SHARE: FURROW_SHARE.toFixed(3),
@@ -418,7 +460,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       ...skyLightUniforms(look),
       uPaddyWave: { value: wave },
       uPaddyFinish: { value: finish },
-      uPaddyMirror: { value: mirror },
+      uPaddyMirrors: { value: [mirror, new Vector3(PADDY_MIRROR.rise, PADDY_MIRROR.graze, PADDY_MIRROR.clouds)] },
       uMud: { value: [new Color(ALBEDO.paddyWater[0]), new Color(ALBEDO.paddyWater[1])] },
       uGrass: { value: grass },
       uFieldLow: { value: new Color(ALBEDO.fieldTint[0]) },
@@ -429,9 +471,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uRiceLow: { value: new Color(ALBEDO.rice[0]) },
       uRiceHigh: { value: new Color(ALBEDO.rice[2]) },
       uPaddyBank: { value: new Color(ALBEDO.fieldTint[0]) },
-      uRiceRow: { value: RICE_ROW_M },
-      uRiceCover: { value: RICE_ROW_COVER },
-      uRiceOpacity: { value: RICE_OPACITY },
+      uRiceRange: riceRange(look),
       uAsphalt: { value: new Color(CROSSING.asphalt) },
       uTrack: { value: LAND.track.map((c) => new Color(c)) },
       uDitch: { value: LAND.ditch.map((c) => new Color(c)) },

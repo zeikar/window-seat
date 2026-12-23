@@ -172,8 +172,8 @@ test('a flooded paddy mirrors more of the sky far off than close by (#62)', asyn
   await ready(page);
   await stopLoop(page);
   // One paddy at two heights on the canvas, 2 m inside its near edge and 6 m inside its far one
-  // (the far levee's reflection past), each averaged over 10 rice rows and 5 m along, without the
-  // haze, which brightens the far one too.
+  // (the far levee's reflection past), each averaged over 3 m out and 6 m along (over four rows of
+  // rice), without the haze, which brightens the far one too.
   const paddy = paddyInView();
   const seen = JSON.parse(
     await page.evaluate(({ distance, near, far }) => {

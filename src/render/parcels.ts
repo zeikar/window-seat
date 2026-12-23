@@ -1,4 +1,4 @@
-import { LEVEE_HEIGHT_M, LEVEE_WIDTH_M } from '../config';
+import { CHUNK_LENGTH, LEVEE_HEIGHT_M, LEVEE_LUMPS, LEVEE_WIDTH_M } from '../config';
 import type { GroundStrip } from '../world/generate';
 import { GROUND_KIND, type GroundKind, type GroundWriter } from './roads';
 
@@ -11,14 +11,13 @@ import { GROUND_KIND, type GroundKind, type GroundWriter } from './roads';
  * - A strip is one flat quad, with `local` its place within the whole parcel (from the parcel's
  *   real start along the line, even where a chunk edge cuts it) and `size` the parcel's, so the
  *   ground shader paints the levee band round the parcel where it really ends.
- * - A paddy block has levees on all four sides: low grassy ridges LEVEE_WIDTH_M wide and
- *   LEVEE_HEIGHT_M high on its painted band, each a box: its top, the face it turns to the line
- *   (along the line) and its faces across the line (round the parcel's ends, the outer end
- *   faces covering the long levees' ends). Faces turned away from the line (+lateral) are left
- *   out: the camera is always nearer the line than any of them. Like the strip, a levee follows
- *   the parcel's whole extent: its tops and the faces along the line are clipped to the chunk,
- *   and a face across the line at `x` is drawn by the chunk that holds `x`, so neighbouring
- *   chunks meet with no gap and no face twice.
+ * - A paddy block has levees on all four sides: low grassy banks LEVEE_WIDTH_M wide on its painted
+ *   band, each two slopes that meet LEVEE_HEIGHT_M up along its middle. The two along the line run
+ *   between the middles of the two across it, which run between theirs, and a hip closes each of the
+ *   near corners. Those nearest the line are uneven along the top (LEVEE_LUMPS). Their
+ *   normals point up, so the ground shader rounds a levee over its whole width, and no slope of
+ *   it falls in the shadow band as an upright face would. Like the strip, a levee follows the
+ *   parcel's whole extent and is clipped to the chunk, so neighbouring chunks meet with no gap.
  */
 
 /** The most quads one paddy's levees are drawn with. */
@@ -31,17 +30,22 @@ export const QUADS_PER_PADDY = 10;
  * would drop the extra levees, not fail.
  */
 export const MAX_LEVEED_PADDIES = 32;
+/** The most quads more that a chunk's nearest levees take for their uneven tops: the row nearest the line, however it is cut. */
+export const MAX_LUMP_QUADS = 2 * (Math.ceil(CHUNK_LENGTH / LEVEE_LUMPS.stepM) + 6);
 /** The most quads a chunk's levees are drawn with. */
-export const MAX_LEVEE_QUADS = MAX_LEVEED_PADDIES * QUADS_PER_PADDY;
-
-/** Whether a face across the line at chunk-local `x` is the chunk's to draw (world/line.ts, ownsPoint). */
-const owns = (length: number, x: number): boolean => x >= 0 && x < length;
+export const MAX_LEVEE_QUADS = MAX_LEVEED_PADDIES * QUADS_PER_PADDY + MAX_LUMP_QUADS;
 
 /** A strip: one flat quad of `kind`, its levee frame the whole parcel's. */
 export function writeStrip(w: GroundWriter, s: GroundStrip, kind: GroundKind): void {
   const dx = s.parcelX1 - s.parcelX0;
   const dl = s.lateral1 - s.lateral0;
   w.quad('up', s.x0, s.x1, s.lateral0, s.lateral1, 0, 0, kind, s.shade, s.x0 - s.parcelX0, 0, s.x1 - s.x0, dl, dx, dl);
+}
+
+/** How much higher (m) than the rest a levee along the line stands at its step `k`; whole steps are fixed to the parcel. */
+function lump(s: GroundStrip, k: number): number {
+  const h = Math.sin(k * 12.9898 + s.shade * 78.233) * 43758.5453;
+  return LEVEE_LUMPS.riseM * (h - Math.floor(h));
 }
 
 /**
@@ -57,38 +61,49 @@ export function writeLevees(w: GroundWriter, s: GroundStrip, length: number): vo
   const L1 = s.lateral1;
   const wx = Math.min(LEVEE_WIDTH_M, (X1 - X0) / 2);
   const wl = Math.min(LEVEE_WIDTH_M, (L1 - L0) / 2);
-  const a = Math.max(X0, 0);
-  const b = Math.min(X1, length);
-  if (b <= a) return;
-  // A levee's top, with its place across its own width in `local` and that width in `size`, for the
-  // shader to round it over; the side along it is 0, no slope that way.
-  const top = (x0: number, x1: number, l0: number, l1: number, axis: 'along' | 'across'): void => {
-    const c0 = Math.max(x0, a);
-    const c1 = Math.min(x1, b);
-    if (c1 <= c0 || l1 <= l0) return;
-    if (axis === 'along') w.quad('up', c0, c1, l0, l1, h, h, k, s.shade, 0, 0, 0, l1 - l0, 0, l1 - l0);
-    else w.quad('up', c0, c1, l0, l1, h, h, k, s.shade, c0 - x0, 0, c1 - c0, 0, x1 - x0, 0);
+  // A slope of a levee from x0 to x1 and l0 to l1, its heights at its corners (at x0: h00 at l0,
+  // h01 at l1; at x1: h10, h11), clipped to the chunk. The shader rounds the levee over its width:
+  // `local` is the place across it, `size` that width; the side along it is 0.
+  const slope = (x0: number, x1: number, l0: number, l1: number, h00: number, h01: number, h10: number, h11: number, axis: 'along' | 'across', from: number): void => {
+    const a = Math.max(x0, 0);
+    const b = Math.min(x1, length);
+    if (b <= a || l1 <= l0) return;
+    const p = (a - x0) / (x1 - x0);
+    const q = (b - x0) / (x1 - x0);
+    const near = h00 + (h10 - h00) * p;
+    const far = h01 + (h11 - h01) * p;
+    const rise0 = (h10 - h00) * (q - p);
+    const rise1 = (h11 - h01) * (q - p);
+    if (axis === 'along') w.quad('up', a, b, l0, l1, near, far, k, s.shade, 0, from, 0, l1 - l0, 0, wl, false, rise0, rise1);
+    else w.quad('up', a, b, l0, l1, near, far, k, s.shade, from + (a - x0), 0, b - a, 0, wx, 0, false, rise0, rise1);
   };
-  const front = (x0: number, x1: number, l: number): void => {
-    const c0 = Math.max(x0, a);
-    const c1 = Math.min(x1, b);
-    if (c1 > c0) w.quad('-lateral', c0, c1, l, l, 0, h, k, s.shade, 0, 0, 0, 0, 0, 0);
+  const mx = wx / 2;
+  const ml = wl / 2;
+  // The long levees along the line, at the parcel's near and far edges.
+  const along = (l0: number, uneven: boolean): void => {
+    const x0 = X0 + mx;
+    const x1 = X1 - mx;
+    let k0 = 0;
+    for (let a = x0; a < x1; ) {
+      const b = uneven && x0 + (k0 + 1.5) * LEVEE_LUMPS.stepM < x1 ? x0 + (k0 + 1) * LEVEE_LUMPS.stepM : x1;
+      // Its ends meet the levees across the line at their height.
+      const ha = h + (uneven && a > x0 ? lump(s, k0) : 0);
+      const hb = h + (uneven && b < x1 ? lump(s, k0 + 1) : 0);
+      slope(a, b, l0, l0 + ml, 0, ha, 0, hb, 'along', 0);
+      slope(a, b, l0 + ml, l0 + wl, ha, 0, hb, 0, 'along', ml);
+      a = b;
+      k0++;
+    }
   };
-  const end = (x: number, facing: '+x' | '-x', l0: number, l1: number): void => {
-    if (owns(length, x) && l1 > l0) w.quad(facing, x, x, l0, l1, 0, h, k, s.shade, 0, 0, 0, 0, 0, 0);
-  };
-  // The long levees along the line, at the parcel's near and far edges: their tops, and the
-  // faces they turn to the line (the far one's between the levees across the line).
-  top(X0, X1, L0, L0 + wl, 'along');
-  top(X0, X1, L1 - wl, L1, 'along');
-  front(X0, X1, L0);
-  front(X0 + wx, X1 - wx, L1 - wl);
-  // The levees across the line at its ends, between the long ones: their tops, the parcel's
-  // end faces (covering the long levees' ends too) and their inner faces over the water.
-  top(X0, X0 + wx, L0 + wl, L1 - wl, 'across');
-  top(X1 - wx, X1, L0 + wl, L1 - wl, 'across');
-  end(X0, '-x', L0, L1);
-  end(X1, '+x', L0, L1);
-  end(X0 + wx, '+x', L0 + wl, L1 - wl);
-  end(X1 - wx, '-x', L0 + wl, L1 - wl);
+  along(L0, L0 < LEVEE_LUMPS.toM);
+  along(L1 - wl, false);
+  // The levees across the line at its ends, and the hips at the near corners.
+  const l0 = L0 + ml;
+  const l1 = L1 - ml;
+  slope(X0, X0 + mx, l0, l1, 0, 0, h, h, 'across', 0);
+  slope(X0 + mx, X0 + wx, l0, l1, h, h, 0, 0, 'across', mx);
+  slope(X1 - wx, X1 - mx, l0, l1, 0, 0, h, h, 'across', 0);
+  slope(X1 - mx, X1, l0, l1, h, h, 0, 0, 'across', mx);
+  slope(X0, X0 + mx, L0, l0, 0, 0, 0, h, 'along', 0);
+  slope(X1 - mx, X1, L0, l0, 0, h, 0, 0, 'along', 0);
 }
