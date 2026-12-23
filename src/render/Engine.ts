@@ -107,7 +107,7 @@ export interface EngineOptions {
   /** Called with the viewport's size (CSS px) and pixel ratio at construction and at every resize. */
   readonly onResize?: (width: number, height: number, pixelRatio: number) => void;
   /**
-   * The direction towards the sun in the world (the look's `uSunDir`, which the physical sky owns
+   * The direction towards the sun in the world (the look's `uSunDir`, which the atmosphere owns
    * and moves; read every frame): the sun shafts (#58) march towards its place on screen, on the
    * presets that have them. Without it, no shafts.
    */

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, stopLoop, VIEW_NAMES, watchProblems } from './views';
 
 // Screenshot baselines (#48): the six reference views of e2e/budgets.ts (seed 7, frozen) at Low,
@@ -11,6 +11,19 @@ test.use({ viewport: SMALL_VIEWPORT });
 
 /** The canvas alone: the controls and any other overlay are hidden for the screenshot. */
 const CANVAS_ONLY = 'body > :not(#app), #app > :not(canvas) { visibility: hidden !important; }';
+
+/** How many of the canvas's pixels are not opaque, in a frame drawn for it. */
+const seeThroughPixels = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    window.__windowSeat!.frameDigest();
+    const canvas = document.querySelector<HTMLCanvasElement>('#app canvas')!;
+    const gl = canvas.getContext('webgl2')!;
+    const data = new Uint8Array(canvas.width * canvas.height * 4);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    let count = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) count++;
+    return count;
+  });
 
 for (const view of VIEW_NAMES) {
   test(`Low at the ${view} view matches its baseline screenshot, within its render budget, frozen frames identical`, async ({
@@ -26,6 +39,8 @@ for (const view of VIEW_NAMES) {
     const drawn = await drawFrozen(page);
     expectWithinBudget(drawn, 'low', view);
     expectFrozenFramesIdentical(drawn, `low at ${view}`);
+    // Nothing of the page shows through the canvas (#143).
+    expect(await seeThroughPixels(page), `see-through pixels, low at ${view}`).toBe(0);
     expect(problems).toEqual([]);
     await stopLoop(page);
   });

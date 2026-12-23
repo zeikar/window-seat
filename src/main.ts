@@ -1,9 +1,9 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE } from './palette';
+import { ACTIVE_PALETTE, SUMMER_SKY } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
-import { Atmosphere, atmosphereParam } from './render/atmosphere/luts';
+import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
@@ -20,7 +20,6 @@ import { toneMappingParam } from './render/post/toneMapping';
 import {
   defaultQuality,
   pageStorage,
-  PRESETS,
   Quality,
   readStoredQuality,
   resolveQuality,
@@ -29,6 +28,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
+import { skyHourParam, withSky } from './render/skyHour';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
@@ -48,14 +48,14 @@ if (!container) throw new Error('#app container missing');
 const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 
 // The look and the baked textures are made once, here, and shared by every material. The
-// physical sky (#52) puts its uniforms into the look first, so the dome and every reflection of
-// the sky share them; its tables are drawn once the renderer exists. `?atmosphere=cpu` (e2e and
-// dev builds) forces the CPU fallback.
-const look = createLook(ACTIVE_PALETTE);
-const atmosphere = new Atmosphere(look, { backend: (testable ? atmosphereParam(window.location.search) : null) ?? undefined });
+// atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
+// the sky share them; its table is drawn once the renderer exists.
+// `?sky=<0–1>` (e2e and dev builds) turns the sky that far towards high summer's.
+const look = createLook(testable ? withSky(ACTIVE_PALETTE, SUMMER_SKY, skyHourParam(window.location.search)) : ACTIVE_PALETTE);
+const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
-// sun's one owner, the physical sky: whatever moves the sun moves them too.
+// sun's one owner, the atmosphere: whatever moves the sun moves them too.
 const sun = new Sun(look);
 sun.follow(atmosphere);
 
@@ -82,15 +82,14 @@ const storage = pageStorage(window);
 const qualityChoice = measuring ? 'low' : resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
 // The surface material's preset defines, before any surface material is made, and the grass's and the trees';
-// and the sky with the preset's cloud layers (Low draws the cumulus alone, and never paints the
-// others).
+// and the sky, its clouds standing where the line's seed puts them.
 setSurfaceQuality(look, initialPreset);
 setGrassQuality(look, initialPreset);
 setTreeQuality(look, initialPreset);
-const sky = new Sky(look, textures, { layers: PRESETS[initialPreset].clouds.layers });
+const sky = new Sky(look, textures, { seed });
 // The sky's image-based light (#54): its SH sky light and, on Medium and up, its PMREM of the
-// sky above, with the preset's cloud layers. Attached once the renderer exists (below), and
-// refreshed only when the sun or the palette moves.
+// sky above, clouds and all. Attached once the renderer exists (below), and refreshed when the
+// sun or the palette moves, or the clouds have slid on.
 const skyLight = new SkyLight(look, sky, atmosphere);
 
 // The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
@@ -127,7 +126,7 @@ const engine = new Engine({
   // builds) turns it off, to compare and measure.
   ao: (testable ? aoParam(window.location.search) : null) ?? undefined,
   // Bloom on Medium and up, sun shafts on High and up (#58), at the palette's strengths; the
-  // shafts march towards the sun the physical sky moves. `?bloom=0` and `?shafts=0` (e2e and dev
+  // shafts march towards the sun the atmosphere moves. `?bloom=0` and `?shafts=0` (e2e and dev
   // builds) turn either off, to compare and measure.
   bloom: (testable ? bloomParam(window.location.search) : null) ?? undefined,
   sunDirection: testable && shaftsParam(window.location.search) === false ? undefined : look.uniforms.uSunDir.value,
@@ -144,14 +143,14 @@ const engine = new Engine({
   sun,
   update: (dt) => {
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
-    sky.update(dt, engine.camera);
+    sky.update(dt, engine.camera, engine.ride.distance);
     // A refresh of the sky light under way captures one face a frame, then filters.
     skyLight.update();
     world.update(engine.ride.distance, dt);
     tunnels.update(engine.ride.distance);
   },
 });
-// The atmosphere's tables: drawn now, and again only when the palette or the sun changes.
+// The sky's table: drawn now, and again only when the palette or the sun changes.
 atmosphere.attach(engine.renderer);
 const carriage = new Carriage(look, textures, engine.camera);
 engine.scene.add(sky.object, carriage.object);
@@ -162,8 +161,10 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 sun.fit(engine.camera);
 sun.addTrainBody(createTrainShadowBody());
 sky.setOutputDither(engine.renderPath === 'direct');
-// The sky light, on the path in force (its capture draws the sky), and the surfaces' defines for
+// The sky light, on the path in force (its capture draws the sky, its clouds put where this ride
+// starts), and the surfaces' defines for
 // it: the PMREM where the preset has one and the GPU draws half-float targets.
+sky.update(0, engine.camera, engine.ride.distance);
 skyLight.attach(engine.renderer, initialPreset);
 setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
@@ -201,14 +202,12 @@ const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
 // Puts a preset in force everywhere, storing nothing.
 const applyPreset = (preset: QualityPreset): void => {
-  // The surfaces' defines and the cloud layers first, so Engine.setQuality compiles their new
-  // programs (and a newly shown layer's textures are uploaded now, not at the next frame); the
-  // sky light after it, on the new path and with the preset's layers (its targets made or
+  // The surfaces' defines first, so Engine.setQuality compiles their new programs; the sky light
+  // after it, on the new path (its targets made or
   // freed, and its capture started), then the frame again where the loop is stopped.
   setSurfaceQuality(look, preset, skyLight.envMap(preset));
   setGrassQuality(look, preset);
   setTreeQuality(look, preset);
-  sky.setLayers(PRESETS[preset].clouds.layers, engine.renderer);
   engine.setQuality(preset);
   skyLight.setQuality(preset);
   engine.redraw();

@@ -413,24 +413,28 @@ describe('World', () => {
 
     const d0 = 2500;
     world.prime(d0);
-    sky.update(0, camera);
+    sky.update(0, camera, d0);
     root.updateMatrixWorld(true);
     const near0 = pole();
     const tracked = { middle: middleSlot(), far: farSlot() };
     const middle0 = vertex(tracked.middle?.ground as Mesh, 0);
     const ridges0 = RIDGE_LAYERS.map((_, l) => ridgeTop(l));
-    const cloud0 = sky.billboards()[0]?.centre as Vector3;
+    // The cloud straightest out of the window.
+    const inView = (c: { centre: Vector3 }): number => c.centre.z;
+    const nearest = sky.billboards().map(inView);
+    const cloudAt = nearest.indexOf(Math.min(...nearest));
+    const cloud0 = sky.billboards()[cloudAt]!.centre;
 
     // One frame at cruise speed.
     const dt = 1 / 60;
     const step = CRUISE_SPEED * dt;
     world.update(d0 + step);
-    sky.update(dt, camera);
+    sky.update(dt, camera, d0 + step);
     root.updateMatrixWorld(true);
     const near1 = pole();
     const middle1 = vertex(tracked.middle?.ground as Mesh, 0);
     const ridges1 = RIDGE_LAYERS.map((_, l) => ridgeTop(l));
-    const cloud1 = sky.billboards()[0]?.centre as Vector3;
+    const cloud1 = sky.billboards()[cloudAt]!.centre;
 
     // Apparent speed: how far a point moves across the screen (NDC x) in that frame.
     const speed = (a: Vector3, b: Vector3): number => Math.abs(b.clone().project(camera).x - a.clone().project(camera).x);
@@ -446,8 +450,7 @@ describe('World', () => {
     expect(Math.min(...far)).toBeGreaterThan(clouds);
     // Parallax: each moves as the inverse of its lateral distance.
     expect(near / (far[0] as number)).toBeGreaterThan(10);
-    // The train travels towards frame left, so the landscape slides towards frame right, and the
-    // clouds' sway sets off the same way.
+    // The train travels towards frame left, so the landscape and the clouds slide towards frame right.
     expect(TRAVEL_SCREEN_X).toBe(-1);
     const dx = (a: Vector3, b: Vector3): number => b.clone().project(camera).x - a.clone().project(camera).x;
     expect(dx(near0, near1)).toBeGreaterThan(0);

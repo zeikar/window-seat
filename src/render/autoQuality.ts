@@ -6,6 +6,7 @@ import {
   AUTO_QUALITY_QUANTILE,
   AUTO_QUALITY_RAF_CLIP_SLOTS,
   AUTO_QUALITY_RAF_SLOW,
+  AUTO_QUALITY_RAF_WINDOW_MS,
   AUTO_QUALITY_REFRESH_FLOOR_MS,
   AUTO_QUALITY_REFRESH_MIN_VALUES,
   AUTO_QUALITY_REFRESH_QUANTILE,
@@ -29,7 +30,7 @@ import type { QualityPreset } from './quality';
 //   Each source is measured its own way, so a change of source starts the window afresh:
 //   - GPU: the p90 of the window against the preset's budget (AUTO_QUALITY_GPU_BUDGET_MS).
 //   - Intervals: the rate achieved, i.e. the window's mean interval (each clipped at a few
-//     slots) against the slot the display allows, max(1000 / FPS_CAP, its refresh period),
+//     slots, over its last AUTO_QUALITY_RAF_WINDOW_MS) against the slot the display allows, max(1000 / FPS_CAP, its refresh period),
 //     times AUTO_QUALITY_RAF_SLOW. Not the p90: the fps cap draws unevenly where the refresh
 //     is not a multiple of 60 Hz, but averages its slot. Under a fixed cadence of
 //     AUTO_QUALITY_THROTTLE_MS or more, or with the refresh unknown (the feed hands out NaN
@@ -70,6 +71,8 @@ export interface AutoQualityTuning {
   readonly rafSlow: number;
   /** The most slots one interval counts for in the mean. */
   readonly rafClipSlots: number;
+  /** How far back (ms) the mean interval reaches, within the window and never under `minSamples` frames. */
+  readonly rafWindowMs: number;
   /** A refresh period (ms) at or above this is ambiguous (a throttle, or a steady overload): no step down on intervals. */
   readonly throttleMs: number;
   /** Frames in the window. */
@@ -90,6 +93,7 @@ export const AUTO_QUALITY_TUNING: AutoQualityTuning = {
   capSlotMs: 1000 / FPS_CAP,
   rafSlow: AUTO_QUALITY_RAF_SLOW,
   rafClipSlots: AUTO_QUALITY_RAF_CLIP_SLOTS,
+  rafWindowMs: AUTO_QUALITY_RAF_WINDOW_MS,
   throttleMs: AUTO_QUALITY_THROTTLE_MS,
   window: AUTO_QUALITY_WINDOW,
   minSamples: AUTO_QUALITY_MIN_SAMPLES,
@@ -456,19 +460,25 @@ export class AutoQualityPolicy {
     this.lastMeasured = 0;
   }
 
-  /** The window's measure: the p90 GPU time, or the mean interval with each clipped. */
+  /** The window's measure: the p90 GPU time, or the mean of the latest intervals with each clipped. */
   private measure(source: FrameSampleSource, refreshMs: number): number {
     if (source === 'gpu') {
       this.scratch.set(this.ring);
       return selectQuantile(this.scratch, this.count, this.tuning.quantile);
     }
     const clip = this.tuning.rafClipSlots * this.slot(refreshMs);
+    const size = this.ring.length;
     let sum = 0;
-    for (let i = 0; i < this.count; i++) {
-      const v = this.ring[i] as number;
+    let spanMs = 0;
+    let n = 0;
+    // From the newest back.
+    while (n < this.count && (n < this.tuning.minSamples || spanMs < this.tuning.rafWindowMs)) {
+      n++;
+      const v = this.ring[(this.index - n + size) % size] as number;
+      spanMs += v;
       sum += v < clip ? v : clip;
     }
-    return sum / this.count;
+    return sum / n;
   }
 
   /** The mean interval the display allows: the cap's slot, or the refresh period where longer. */

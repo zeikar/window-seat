@@ -48,7 +48,6 @@ export const CAMERA_FAR_M = 8000;
  * - `shafts`: sun shafts' resolution (fraction of the frame; 0 for off) and the taps of their
  *   radial blur (render/post/shafts.ts).
  * - `grade`: the grading LUT, vignette, grain and chromatic aberration in the final pass.
- * - `clouds`: layers of lit billboards, the raymarched layer, and its higher resolution.
  * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
  *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
@@ -68,7 +67,6 @@ export const QUALITY_PRESETS = {
     bloom: { levels: 0 },
     shafts: { resolution: 0, taps: 0 },
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
-    clouds: { layers: 1, raymarched: false, highRes: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
     trees: { cards: false, denseFoliage: false },
@@ -86,7 +84,6 @@ export const QUALITY_PRESETS = {
     bloom: { levels: 4 },
     shafts: { resolution: 0, taps: 0 },
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
-    clouds: { layers: 3, raymarched: false, highRes: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
     trees: { cards: true, denseFoliage: false },
@@ -104,7 +101,6 @@ export const QUALITY_PRESETS = {
     bloom: { levels: 5 },
     shafts: { resolution: 0.25, taps: 32 },
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
-    clouds: { layers: 3, raymarched: true, highRes: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
     trees: { cards: true, denseFoliage: false },
@@ -122,7 +118,6 @@ export const QUALITY_PRESETS = {
     bloom: { levels: 6 },
     shafts: { resolution: 0.5, taps: 48 },
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
-    clouds: { layers: 3, raymarched: true, highRes: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
     trees: { cards: true, denseFoliage: true },
@@ -298,6 +293,13 @@ export const AUTO_QUALITY_RAF_SLOW = 1.25;
 /** The most slots one frame interval counts for in auto's mean (a 2 s stall counts as 4). */
 export const AUTO_QUALITY_RAF_CLIP_SLOTS = 4;
 /**
+ * How far back (ms) auto's mean interval reaches, within AUTO_QUALITY_WINDOW frames and never
+ * under AUTO_QUALITY_MIN_SAMPLES: the whole window at 60 fps. Counted in frames alone, a burst
+ * of quick frames (those queued behind a shader compile) outweighs the slow ones after it for
+ * as many seconds as the device is slow.
+ */
+export const AUTO_QUALITY_RAF_WINDOW_MS = 2000;
+/**
  * A refresh period (ms) at or above this is ambiguous: a fixed-cadence throttle (Safari's Low
  * Power Mode draws at 30 fps) or a steady overload (frames of 20 to 30 ms land every other
  * refresh of a 60 Hz panel). The fallback never steps down on it; it probes the display
@@ -385,20 +387,13 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
 export const AERIAL_START_M = 15;
 /**
  * A thin haze scatters the light of the sky this far above the horizon (the sine of the
- * elevation, about 7°), which is pink-violet away from the sun and peach towards it; as it
+ * elevation, about 5°), which is rose away from the sun and peach towards it; as it
  * thickens its light becomes the horizon's own. The horizon's alone, a dusty orange all round,
  * browned the middle band's greens.
  */
-export const AERIAL_SKY_LIFT = 0.13;
+export const AERIAL_SKY_LIFT = 0.085;
 /** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
 export const AERIAL_SKY_SAMPLES = 13;
-/**
- * The CPU tables that fit is drawn from, filled once per palette (about 5 ms); a sun move only
- * samples the sky again (about 0.3 ms). Multiple scattering keeps its sun angles, which a low sun
- * needs, and only the ends of its altitudes. Within 2% of the full tables' sky at the golden hour.
- */
-export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
-export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
 /**
  * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
  * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
@@ -445,159 +440,82 @@ export const NORMAL_MAP_FADE_FAR_M = 160;
 export const OUTLINE_DARKEN = 0.45;
 /** Seed of the startup texture painting, so the baked textures are the same on every load. */
 export const BAKE_SEED = 20260;
-/** Number of baked cumulus shapes. */
-export const BAKE_CLOUD_SHAPES = 4;
-/** Number of baked altocumulus and cirrus shapes (#60; render/cloudBake.ts). */
-export const BAKE_ALTOCUMULUS_SHAPES = 2;
-export const BAKE_CIRRUS_SHAPES = 2;
 /** Sky dome radius (m): inside the camera's far plane, beyond everything else. */
 export const SKY_RADIUS_M = 6000;
+/** The clouds' distance (m), beyond the farthest ridge (RIDGE_LAYERS) and inside the dome. */
+export const CLOUD_DISTANCE_M = 5000;
 /**
- * Cumulus billboards around the camera: count and distance (m). The nearest is beyond the
- * farthest ridge layer (RIDGE_LAYERS, 2400 m), so no cloud stands in front of a ridge.
+ * The clouds never hide the sun, or the light on the land would belie the sky. A tower or a bank
+ * that drifts near it sinks, whole, until it passes this far under it: slowly, over
+ * CLOUD_SUN_EASE_DEG of azimuth to either side, several minutes' ride. (Cut away round the sun it
+ * would show a hole.)
  */
-export const SKY_CLOUD_COUNT = 16;
-export const SKY_CLOUD_DISTANCE_MIN_M = 3000;
-export const SKY_CLOUD_DISTANCE_MAX_M = 4200;
-/** A cloud's width as an angle seen from the camera (degrees). */
-export const SKY_CLOUD_SPAN_MIN_DEG = 24;
-export const SKY_CLOUD_SPAN_MAX_DEG = 40;
-/** Elevation of a cloud's flat base above the horizon (degrees). */
-export const SKY_CLOUD_BASE_MIN_DEG = 2;
-export const SKY_CLOUD_BASE_MAX_DEG = 11;
-/** Clouds near the sun's azimuth keep their base this far above it, so the sun stays in view. */
-export const SKY_CLOUD_SUN_CLEARANCE_DEG = 4;
-/**
- * The clouds sway slowly back and forth about the camera, never drifting further than this
- * (degrees of azimuth), so they never reach the sun; one full sway takes the period (s).
- * Peak speed is about 0.03 degrees a second.
- */
-export const SKY_CLOUD_DRIFT_AMPLITUDE_DEG = 3;
-export const SKY_CLOUD_DRIFT_PERIOD_S = 600;
+export const CLOUD_SUN_CLEARANCE_DEG = 2.5;
+export const CLOUD_SUN_EASE_DEG = 24;
+/** As it sinks it pales into the bright air round the sun, up to this share, rather than stand out before it. */
+export const CLOUD_SUN_HAZE = 0.62;
+/** A wisp or a streak, thin and soft, fades instead: from this far off the sun to nothing (deg). */
+export const CLOUD_SUN_FADE_DEG = [9, 2.5] as const;
 
 /**
- * The sky's cloud layers (#60; render/Sky.ts), lowest first: the cumulus, a mid altocumulus band
- * and high cirrus streaks. A preset draws the first `clouds.layers` of them (QUALITY_PRESETS):
- * Low the cumulus alone, Medium and up all three. Each layer is one draw.
+ * One lane of the sky's clouds (#134; render/cloudField.ts): an endless line of places a pitch
+ * apart, that slides past as the train rides and, slowly, with the wind.
  */
-export const CLOUD_LAYER_KINDS = ['cumulus', 'altocumulus', 'cirrus'] as const;
-export type CloudLayerKind = (typeof CLOUD_LAYER_KINDS)[number];
-
-/** One cloud layer's billboards and how they are lit (see {@link SKY_CLOUD_LAYERS}). */
-export interface CloudLayerSpec {
-  /** Billboards around the camera, spread evenly with jitter. */
-  readonly count: number;
-  /** Horizontal distance from the camera (m), alternating nearer and farther. */
-  readonly distanceM: readonly [number, number];
-  /** Width as an angle seen from the camera (degrees). */
-  readonly spanDeg: readonly [number, number];
-  /** Elevation of the shape's lowest point above the horizon (degrees). */
-  readonly baseDeg: readonly [number, number];
-  /** A billboard's height over its width (its shapes are 2:1, so below 0.5 squashes them). */
-  readonly aspect: number;
-  /** How far below the billboard's centre the shape's lowest point is, as a fraction of its height. */
-  readonly baseBelow: number;
-  /** The flat base's height in the shape (v, 0 at the bottom), feathered; 0 for none. */
-  readonly flatBase: number;
-  /** Width of the outline's soft edge in density (0 for a crisp, pixel-wide edge). */
-  readonly softness: number;
-  /** How far the sky in front veils the layer: its aerial perspective (0–1). */
+export interface CloudLane {
+  readonly kind: 'tower' | 'bank' | 'wisp' | 'streak';
+  /** Degrees of azimuth between places: a whole number of them goes round the sky. */
+  readonly pitchDeg: number;
+  /** How far a cloud may stand off its place (deg). */
+  readonly jitterDeg: number;
+  /** The share of the places that have a cloud. */
+  readonly share: number;
+  /** Size over the painted one. */
+  readonly scale: readonly [number, number];
+  /** The share of its clouds that are huge, and their size. */
+  readonly huge?: { readonly share: number; readonly scale: readonly [number, number] };
+  /** Elevation of its foot (deg; a wisp's or a streak's middle). */
+  readonly footDeg: readonly [number, number];
+  /** How far it slides a kilometre ridden and a minute passed (deg). */
+  readonly driftDegPerKm: number;
+  readonly windDegPerMin: number;
+  /** How far the air in front washes it out, over what it does low down. */
   readonly haze: number;
-  /** Scales the baked thickness: thinner layers let more light through (the silver lining). */
-  readonly thickness: number;
-  /** The layer's opacity at its densest. */
   readonly opacity: number;
-  /** How strongly the baked normals shade it (1 full; small cloudlets and streaks read flatter). */
-  readonly normalStrength: number;
-  /** Offset of the layout's seed from the sky's. */
-  readonly seedOffset: number;
 }
 
 /**
- * The cloud layers. The cumulus keeps the SKY_CLOUD_* values above; the altocumulus is a band of
- * cloudlets just above it, and the cirrus thin streaks higher still, both farther and hazier,
- * peeking out between and above the cumulus (they are drawn behind it). All follow the cumulus's
- * rules: inside the sky dome, beyond the far ridges, clear of the sun and swaying with it.
+ * The lanes, farthest first, as they are drawn. At cruising speed a tower crosses the window in
+ * about half an hour; what is nearer passes it a little sooner.
  */
-export const SKY_CLOUD_LAYERS: Readonly<Record<CloudLayerKind, CloudLayerSpec>> = {
-  cumulus: {
-    count: SKY_CLOUD_COUNT,
-    distanceM: [SKY_CLOUD_DISTANCE_MIN_M, SKY_CLOUD_DISTANCE_MAX_M],
-    spanDeg: [SKY_CLOUD_SPAN_MIN_DEG, SKY_CLOUD_SPAN_MAX_DEG],
-    baseDeg: [SKY_CLOUD_BASE_MIN_DEG, SKY_CLOUD_BASE_MAX_DEG],
-    aspect: 0.5,
-    baseBelow: 0.3,
-    flatBase: 0.2,
-    softness: 0,
-    haze: 0.08,
-    thickness: 1,
-    opacity: 1,
-    normalStrength: 1,
-    seedOffset: 500,
-  },
-  altocumulus: {
-    count: 9,
-    distanceM: [4250, 4650],
-    spanDeg: [26, 40],
-    baseDeg: [3, 9],
-    aspect: 0.3,
-    baseBelow: 0.5,
-    flatBase: 0,
-    softness: 0.18,
-    haze: 0.22,
-    thickness: 0.6,
-    opacity: 0.85,
-    normalStrength: 0.3,
-    seedOffset: 600,
-  },
-  cirrus: {
-    count: 9,
-    distanceM: [4700, 5000],
-    spanDeg: [30, 48],
-    baseDeg: [3, 7],
-    aspect: 0.16,
-    baseBelow: 0.5,
-    flatBase: 0,
-    softness: 0.32,
-    haze: 0.12,
-    thickness: 0.25,
-    opacity: 0.9,
-    normalStrength: 0.25,
-    seedOffset: 700,
-  },
-};
-/**
- * The clouds' light (#60): the Henyey–Greenstein asymmetry of their forward scattering (the
- * silver lining of clouds near the sun), the sun's strength on them, and how strongly the sky's light (from above) and the
- * ground's bounce (from below) fill their shadow side.
- */
-export const CLOUD_PHASE_G = 0.6;
-/**
- * The sunlight on the clouds, relative to the palette's sun (their albedo is high): set with the
- * sun's colour, so that their tops keep their brightness (e2e/look.spec.ts).
- */
-export const CLOUD_SUN = 2.3;
-/**
- * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
- * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review),
- * under the grade's amber sun too (#59).
- */
-export const CLOUD_SUN_HUE = 0.35;
-export const CLOUD_SKY_AMBIENT = 1.2;
-export const CLOUD_GROUND_BOUNCE = 1.6;
+export const CLOUD_LANES: readonly CloudLane[] = [
+  { kind: 'streak', pitchDeg: 30, jitterDeg: 9, share: 0.85, scale: [0.9, 1.5], footDeg: [9, 22], driftDegPerKm: 1.6, windDegPerMin: 0.5, haze: 0, opacity: 0.8 },
+  { kind: 'bank', pitchDeg: 40, jitterDeg: 9, share: 0.75, scale: [0.6, 1], footDeg: [0, 0.6], driftDegPerKm: 2.1, windDegPerMin: 0.2, haze: 0.3, opacity: 1 },
+  { kind: 'tower', pitchDeg: 60, jitterDeg: 10, share: 0.85, scale: [0.5, 0.95], huge: { share: 0.2, scale: [1.2, 1.45] }, footDeg: [0.6, 1.4], driftDegPerKm: 2.5, windDegPerMin: 0.25, haze: 0, opacity: 1 },
+  { kind: 'bank', pitchDeg: 72, jitterDeg: 16, share: 0.6, scale: [0.7, 1.15], footDeg: [0, 0.8], driftDegPerKm: 2.9, windDegPerMin: 0.3, haze: 0.05, opacity: 1 },
+  { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.7, scale: [0.7, 1.3], footDeg: [6.5, 13], driftDegPerKm: 3.4, windDegPerMin: 0.9, haze: 0, opacity: 0.95 },
+];
+/** Where a ride's first tower stands as it sets off (deg from straight out): a ride always begins with one in view. */
+export const CLOUD_FIRST_TOWER_DEG = -14;
+/** How high its top is (deg): just inside the window's upper edge, so it is as large as the window shows whole. */
+export const CLOUD_FIRST_TOWER_TOP_DEG = 13.6;
+/** The mixed light (render/cloudPaint.ts) at which the clouds' light sets in, is full, and is at its brightest: from, to. */
+export const CLOUD_LIGHT_EDGE = [0.2, 0.3] as const;
+export const CLOUD_LIGHT_BODY = [0.42, 0.62] as const;
+export const CLOUD_LIGHT_TOP = [0.72, 1.06] as const;
+/** The air low over the horizon: how much of a cloud it washes out at the horizon, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
+export const CLOUD_HAZE = { most: 0.72, topDeg: 8.5, tint: 0.4 } as const;
 
-// Atmosphere (#52; render/atmosphere/): Hillaire's 2020 model of Earth's, in km and per km. The
-// palette scales the Rayleigh, Mie and ozone terms and sets the ground albedo, the phase's g and
-// the sun's strength (palette.ts); these are the physical constants it scales.
+// The air (#52; render/atmosphere/skyRadiance.ts): Earth's, in km and per km. The palette scales
+// the Rayleigh, Mie and ozone terms (palette.ts); these are the physical constants it scales. They
+// redden far surfaces and dim the sun's disc; the sky itself is painted (#134).
 /** Radius of the ground and of the atmosphere's top (km). */
 export const ATMOSPHERE_BOTTOM_RADIUS_KM = 6360;
 export const ATMOSPHERE_TOP_RADIUS_KM = 6460;
 /** Rayleigh scattering at the ground (per km, for red, green and blue) and its scale height (km). */
 export const ATMOSPHERE_RAYLEIGH_SCATTERING = [5.802e-3, 13.558e-3, 33.1e-3] as const;
 export const ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM = 8;
-/** Mie (aerosol) scattering and absorption at the ground (per km, grey) and their scale height (km). */
-export const ATMOSPHERE_MIE_SCATTERING = 3.996e-3;
-export const ATMOSPHERE_MIE_ABSORPTION = 0.444e-3;
+/** Mie (aerosol) scattering and absorption at the ground together (per km, grey) and their scale height (km). */
+export const ATMOSPHERE_MIE_EXTINCTION = 4.44e-3;
 export const ATMOSPHERE_MIE_SCALE_HEIGHT_KM = 1.2;
 /** Ozone absorption at its peak (per km, for red, green and blue), in a tent-shaped layer: its peak's altitude and half-width (km). */
 export const ATMOSPHERE_OZONE_ABSORPTION = [0.65e-3, 1.881e-3, 0.085e-3] as const;
@@ -606,30 +524,16 @@ export const ATMOSPHERE_OZONE_HALF_WIDTH_KM = 15;
 /** The eye's altitude in the atmosphere (km): the sky is seen from the ground, as from the carriage. */
 export const ATMOSPHERE_VIEW_ALTITUDE_KM = 0.005;
 /**
- * The precomputed tables (texels; half-float, linearly filtered): transmittance over altitude and
- * view angle, multiple scattering over altitude and sun angle, and the sky seen from the eye over
- * elevation and azimuth from the sun. Each is drawn once per palette in one full-screen pass; a
- * sun move redraws the sky-view table only.
+ * The sky's table (texels; 8-bit, square-root encoded, linearly filtered): the sky seen from the
+ * eye over elevation and azimuth from the sun, drawn in one pass per palette or sun elevation.
  */
-export const ATMOSPHERE_TRANSMITTANCE_LUT = { width: 256, height: 64 } as const;
-export const ATMOSPHERE_MULTI_SCATTERING_LUT = { width: 32, height: 32 } as const;
 export const ATMOSPHERE_SKY_VIEW_LUT = { width: 192, height: 108 } as const;
-/**
- * Ray-march samples per texel: along a transmittance ray, along each of the multiple-scattering
- * table's directions (a grid of `MULTI_SCATTERING_DIRECTIONS`² over the sphere), and along a
- * sky-view ray.
- */
+/** Samples of the air along the sun's ray to the eye. */
 export const ATMOSPHERE_TRANSMITTANCE_STEPS = 40;
-export const ATMOSPHERE_MULTI_SCATTERING_STEPS = 20;
-export const ATMOSPHERE_MULTI_SCATTERING_DIRECTIONS = 8;
-export const ATMOSPHERE_SKY_VIEW_STEPS = 32;
+/** The elevations (deg) of the painted sky's colours (palette.ts, skyAway and skySunward): the view out of the window ends at about the fifth. */
+export const SKY_STOPS_DEG = [0, 3.5, 7, 10.5, 15, 40] as const;
 /**
- * The art-direction grade's pull runs from the palette's horizon pull at the horizon to its top
- * pull at this elevation (sine of the angle above the horizon) and above.
- */
-export const SKY_GRADE_TOP_ELEVATION = 0.6;
-/**
- * The grade keeps the sky within the display's range without bleaching its hue: above this
+ * The sky stays within the display's range without bleaching its hue: above this
  * level its brightest channel rolls off smoothly towards 1, and the other channels with it, so
  * the glow round the sun stays golden instead of clipping to white. Only the sun's disc is HDR.
  */
@@ -657,13 +561,9 @@ export const SUN_LIMB_DARKENING = [0.397, 0.503, 0.652] as const;
 export const IBL_SH_GRID = 16;
 /**
  * Low's (and any preset's without half-float targets) SH: projected on the CPU, once per sun or
- * palette change, from the atmosphere's own CPU model (atmosphere/skyRadiance.ts) at small
- * tables, as the SH keeps only the sky's lowest frequencies: transmittance and multiple
- * scattering (per palette, about 20 ms), a sky view (per sun, about 4 ms) and a coarser grid.
- * Against the full-size tables its coefficients differ by under 2% of the mean sky.
+ * palette change, from the painted sky's mirror (atmosphere/skyRadiance.ts) at a small table and a
+ * coarser grid, as the SH keeps only the sky's lowest frequencies.
  */
-export const IBL_CPU_TRANSMITTANCE_LUT = { width: 64, height: 16 } as const;
-export const IBL_CPU_MULTI_SCATTERING_LUT = { width: 8, height: 8 } as const;
 export const IBL_CPU_SKY_VIEW_LUT = { width: 24, height: 16 } as const;
 export const IBL_CPU_SH_GRID = 8;
 /**
@@ -676,6 +576,12 @@ export const IBL_CPU_SH_GRID = 8;
  * the same moves refresh alike when paused, frozen or simulated.
  */
 export const IBL_REFRESH_MIN_DEG = 0.5;
+/**
+ * From Medium up the same capture shows the clouds, which slide a few degrees a minute: another is
+ * made once they have slid this far (deg), about every ten seconds of a ride, one face a frame: so
+ * little that the water shows no step.
+ */
+export const IBL_REFRESH_DRIFT_DEG = 0.5;
 
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */

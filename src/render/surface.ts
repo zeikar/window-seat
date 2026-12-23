@@ -592,6 +592,10 @@ void main() {
 
   // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));
+  #ifdef TONE_MAPPING
+    // Drawn straight to the canvas (Low), which no final pass reads: the page would show through (#143).
+    gl_FragColor.a = 1.0;
+  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
