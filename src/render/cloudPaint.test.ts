@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BAKE_SEED } from '../config';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_LIGHT_RANGE, CLOUD_TILES, paintCloudAtlas, type CloudTile } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TILES, FIRST_SHRED, paintCloudAtlas, trimClouds, type CloudTile } from './cloudPaint';
 
 const atlas = paintCloudAtlas(BAKE_SEED);
 const at = (t: CloudTile, x: number, y: number, c: number): number => atlas.data[((t.y + y) * CLOUD_ATLAS_WIDTH + t.x + x) * 4 + c]!;
@@ -92,6 +92,31 @@ describe('the clouds’ atlas', () => {
       expect([...half].every((k) => low.has(k) || high.has(k)), `heap ${i}`).toBe(true);
       // The two are the same cloud's: most of what the low sun lights, the high one does.
       expect(shared.length / low.size, `heap ${i}`).toBeGreaterThan(0.7);
+    }
+  });
+
+  it('are drawn as strips trimmed to them: nothing of a cloud cut off, and a third of a heap’s clear sky or more left out', () => {
+    const trims = trimClouds(atlas);
+    const edges = CLOUD_COLUMNS + 1;
+    for (const [i, t] of CLOUD_TILES.entries()) {
+      let clear = 0;
+      let drawn = 0;
+      let cut = 0;
+      for (let x = 0; x < t.width; x++) {
+        // Between two edges a strip's rim runs straight.
+        const u = ((x + 0.5) / t.width) * CLOUD_COLUMNS;
+        const e = Math.floor(u);
+        const at = (side: number): number => trims[(i * edges + e) * 2 + side]! * (1 - (u - e)) + trims[(i * edges + e + 1) * 2 + side]! * (u - e);
+        for (let y = 0; y < t.height; y++) {
+          const covered = atlas.data[((t.y + y) * atlas.width + t.x + x) * 4 + 3]! >= 2;
+          const inside = (y + 0.5) / t.height > at(0) && (y + 0.5) / t.height < at(1);
+          if (covered && !inside) cut++;
+          if (!covered) clear++;
+          if (!covered && inside) drawn++;
+        }
+      }
+      expect(cut, `tile ${i}`).toBe(0);
+      if (i < FIRST_SHRED) expect(drawn / clear, `tile ${i}`).toBeLessThan(0.67);
     }
   });
 });

@@ -33,7 +33,7 @@ import {
 import { atmosphereUniforms, SKY_VIEW_GLSL } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
 import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField } from './cloudField';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, trimClouds, type CloudAtlas } from './cloudPaint';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
@@ -99,97 +99,121 @@ void main() {
 `;
 
 const LANES = CLOUD_LANES.length;
-const range = ([from, to]: readonly [number, number]): string => `${from.toFixed(3)}, ${to.toFixed(3)}`;
+
+/** GLSL's smoothstep between two constants, without its division. */
+const eased = (from: number, to: number, x: string): string => `eased((${x} - ${glsl(from)}) * ${glsl(1 / (to - from))})`;
+const glsl = (x: number): string => {
+  const y = Number(x.toPrecision(9));
+  return Number.isInteger(y) ? y.toFixed(1) : String(y);
+};
+const EASED_GLSL = 'float eased(float t) { t = clamp(t, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }';
 
 const CLOUD_VERTEX = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 ${SKY_VIEW_GLSL}
+${EASED_GLSL}
 // Per cloud (render/cloudField.ts): its place along its lane, its foot (deg), its size over the
-// painted one (0 for none) and its lane; its tile's rectangle; its haze, opacity, softness and foot in the tile.
+// painted one (0 for none) and its lane; its tile's rectangle; its haze, opacity, tile and foot in the tile.
 attribute vec4 aPlace;
 attribute vec4 aTile;
 attribute vec4 aLook;
 uniform float uSlid[${LANES}];
+// How low and how high each tile's cloud reaches at each edge of the strip (trimClouds).
+uniform vec2 uTrim[${CLOUD_TILES.length * (CLOUD_COLUMNS + 1)}];
 varying vec2 vUv;
 // Degrees above the horizon, and above its own foot.
 varying vec2 vUp;
-varying vec3 vSkyBehind;
-varying vec3 vDir;
+// Haze at least, opacity, and 1 for what is thin and soft.
 varying vec3 vLook;
+varying vec3 vAir;
+varying vec3 vBurn;
+varying vec3 vThin;
 
 void main() {
+  int tile = int(aLook.z);
+  float soft = tile >= ${FIRST_SHRED} ? 1.0 : 0.0;
+  vec2 trim = uTrim[tile * ${CLOUD_COLUMNS + 1} + int(uv.x * ${CLOUD_COLUMNS}.0 + 0.5)];
+  vec2 at = vec2(uv.x, mix(trim.x, trim.y, uv.y));
   // A piece of the sky's sphere, as many degrees wide and high as the cloud was painted.
-  vec2 size = aTile.zw * vec2(${CLOUD_ATLAS_WIDTH.toFixed(1)}, ${CLOUD_ATLAS_HEIGHT.toFixed(1)}) * (aPlace.z / ${CLOUD_TEXELS_PER_DEG.toFixed(1)});
+  vec2 size = aTile.zw * vec2(${glsl(CLOUD_ATLAS_WIDTH / CLOUD_TEXELS_PER_DEG)}, ${glsl(CLOUD_ATLAS_HEIGHT / CLOUD_TEXELS_PER_DEG)}) * aPlace.z;
   float bottom = aPlace.y - aLook.w * aPlace.z;
   float middle = radians(aPlace.x + uSlid[int(aPlace.w)]);
   // A tower or a bank sinks clear of the sun (render/cloudField.ts, sunkFor).
-  if (aLook.z < 0.5) {
+  if (soft < 0.5) {
     float sun = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
     float away = degrees(acos(clamp(dot(vec2(sin(middle), -cos(middle)), uSunFlat), -1.0, 1.0)));
-    float beside = 0.5 * size.x + ${CLOUD_SUN_CLEARANCE_DEG.toFixed(3)};
-    bottom -= max(bottom + size.y + ${CLOUD_SUN_CLEARANCE_DEG.toFixed(3)} - sun, 0.0)
-      * (1.0 - smoothstep(beside, beside + ${CLOUD_SUN_EASE_DEG.toFixed(3)}, away)) * smoothstep(${range(CLOUD_SUN_UP_DEG)}, sun);
+    float beside = 0.5 * size.x + ${glsl(CLOUD_SUN_CLEARANCE_DEG)};
+    bottom -= max(bottom + size.y + ${glsl(CLOUD_SUN_CLEARANCE_DEG)} - sun, 0.0)
+      * (1.0 - smoothstep(beside, beside + ${glsl(CLOUD_SUN_EASE_DEG)}, away)) * ${eased(CLOUD_SUN_UP_DEG[0], CLOUD_SUN_UP_DEG[1], 'sun')};
   }
-  float up = bottom + uv.y * size.y;
-  float azimuth = middle + radians((uv.x - 0.5) * size.x);
+  float up = bottom + at.y * size.y;
+  float azimuth = middle + radians((at.x - 0.5) * size.x);
   float elevation = radians(up);
   vec3 d = vec3(sin(azimuth) * cos(elevation), sin(elevation), -cos(azimuth) * cos(elevation));
   gl_Position = projectionMatrix * modelViewMatrix * vec4(d * ${CLOUD_DISTANCE_M.toFixed(1)}, 1.0);
   // Depth pinned just short of the far plane: the clouds are part of the sky, behind every
   // ridge at any heading, however far along the line it is.
   gl_Position.z = gl_Position.w * 0.999999;
-  vUv = aTile.xy + uv * aTile.zw;
+  vUv = aTile.xy + at * aTile.zw;
   vUp = vec2(up, up - bottom - aLook.w * aPlace.z);
-  vSkyBehind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
-  vDir = d;
-  vLook = aLook.xyz;
+  // What changes little across a cloud is worked out here, and what is thin fades clear of the sun.
+  float toSun = dot(d, uSunDir);
+  vLook = vec3(aLook.x, aLook.y * (1.0 - soft * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun)), soft);
+  vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
+  vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
+  float sunward = max(toSun, 0.0);
+  sunward *= sunward;
+  vBurn = uSunGlow * (uSkyGlow * sunward * sunward);
+  // The hue of the sky behind, for what is thin: over a deep blue, white alone would turn violet.
+  vThin = 0.8 * soft * (1.0 - sqrt(behind / max(max(behind.r, behind.g), behind.b)));
 }
 `;
 
 const CLOUD_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
+${EASED_GLSL}
 uniform sampler2D uClouds;
 varying vec2 vUv;
 varying vec2 vUp;
-varying vec3 vSkyBehind;
-varying vec3 vDir;
 varying vec3 vLook;
+varying vec3 vAir;
+varying vec3 vBurn;
+varying vec3 vThin;
 
 void main() {
   // The masses (render/cloudPaint.ts): the light under a high sun and a low one, the shade's
   // depth, and how far inside the outline.
   vec4 t = texture2D(uClouds, vUv);
-  // Cut crisply, a pixel wide, at the outline; a wisp keeps its soft edge.
-  float aa = max(fwidth(t.a), 0.004);
-  float cover = mix(clamp((t.a - 0.5) / aa + 0.5, 0.0, 1.0), t.a, vLook.z) * vLook.y;
-  // A heap's foot sinks into the air over the horizon, more here and less there.
-  cover *= mix(smoothstep(-0.3, 1.9, vUp.y + 1.6 * (t.b - 0.4)) * smoothstep(-0.65, -0.1, vUp.y), 1.0, vLook.z);
-  // None below the horizon, where the haze ends; and what is thin fades clear of the sun.
-  cover *= smoothstep(-0.6, 0.4, vUp.x);
-  cover *= 1.0 - vLook.z * smoothstep(${CLOUD_SUN_FADE_DEG.map((d) => Math.cos(d * DEG).toFixed(8)).join(', ')}, dot(normalize(vDir), uSunDir));
-  if (cover <= 0.002) discard;
+  float cover = t.a;
+  if (vLook.z < 0.5) {
+    // Cut crisply, a pixel wide, at the outline; a wisp keeps its soft edge.
+    cover = clamp((t.a - 0.5) / max(fwidth(t.a), 0.004) + 0.5, 0.0, 1.0);
+    // A heap's foot sinks into the air over the horizon, more here and less there.
+    cover *= ${eased(-0.3, 1.9, 'vUp.y + 1.6 * t.b - 0.64')} * ${eased(-0.65, -0.1, 'vUp.y')};
+  }
+  // None below the horizon, where the haze ends.
+  cover *= vLook.y * ${eased(-0.6, 0.4, 'vUp.x')};
+  if (cover > 0.002) {
+    // One light, between the two the masses were painted under, and only then cut into shade, its
+    // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
+    float light = mix(t.g, t.r, uCloudSun) * ${glsl(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${glsl(CLOUD_LIGHT_RANGE.from)};
+    vec3 color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.42, 't.b')});
+    color = mix(color, uCloudEdge, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
+    color = mix(color, uCloudLit, ${eased(CLOUD_LIGHT_BODY[0], CLOUD_LIGHT_BODY[1], 'light')});
+    color = mix(color, uCloudTop, ${eased(CLOUD_LIGHT_TOP[0], CLOUD_LIGHT_TOP[1], 'light')});
+    // Towards the sun it shines through what is thin: the outline burns.
+    color += vBurn * (1.0 - t.a);
+    // The air low over the horizon, and in front of what is farther.
+    color = mix(color, vAir, max(${glsl(CLOUD_HAZE.most)} * (1.0 - ${eased(0, CLOUD_HAZE.topDeg, 'vUp.x')}), vLook.x));
+    // What is thin takes the hue of the sky behind it.
+    color *= 1.0 - vThin * (1.0 - cover);
 
-  // One light, between the two the masses were painted under, and only then cut into shade, its
-  // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
-  float light = mix(t.g, t.r, uCloudSun) * ${(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from).toFixed(3)} + ${CLOUD_LIGHT_RANGE.from.toFixed(3)};
-  vec3 color = mix(uCloudDeep, uCloudShade, smoothstep(0.0, 0.42, t.b));
-  color = mix(color, uCloudEdge, smoothstep(${range(CLOUD_LIGHT_EDGE)}, light));
-  color = mix(color, uCloudLit, smoothstep(${range(CLOUD_LIGHT_BODY)}, light));
-  color = mix(color, uCloudTop, smoothstep(${range(CLOUD_LIGHT_TOP)}, light));
-  // Towards the sun it shines through what is thin: the outline burns.
-  float sunward = max(dot(vDir, uSunDir), 0.0);
-  sunward *= sunward;
-  color += uSunGlow * (uSkyGlow * sunward * sunward * (1.0 - t.a));
-  // The air low over the horizon, and in front of what is farther.
-  float haze = max(${CLOUD_HAZE.most.toFixed(3)} * (1.0 - smoothstep(0.0, ${CLOUD_HAZE.topDeg.toFixed(2)}, vUp.x)), vLook.x);
-  color = mix(color, mix(vSkyBehind, uCloudHaze, ${CLOUD_HAZE.tint.toFixed(3)}), haze);
-
-  // What is thin takes the hue of the sky behind it: over a deep blue, white alone would turn violet.
-  color *= mix(vec3(1.0), sqrt(vSkyBehind / max(max(vSkyBehind.r, vSkyBehind.g), vSkyBehind.b)), 0.8 * vLook.z * (1.0 - cover));
-
-  gl_FragColor = vec4(color, cover);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+    gl_FragColor = vec4(color, cover);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  } else {
+    discard;
+  }
 }
 `;
 
@@ -262,7 +286,7 @@ export class Sky {
     this.instancesRound = attributes(this.field);
     const material = new ShaderMaterial({
       name: 'sky-cloud',
-      uniforms: { ...skyColorUniforms(look), uClouds: { value: textures.clouds }, uSlid: { value: this.field.slid } },
+      uniforms: { ...skyColorUniforms(look), uClouds: { value: textures.clouds }, uSlid: { value: this.field.slid }, uTrim: { value: trimClouds(textures.clouds.image as CloudAtlas) } },
       vertexShader: CLOUD_VERTEX,
       fragmentShader: CLOUD_FRAGMENT,
       transparent: true,
@@ -391,7 +415,7 @@ const TOWER_LANE = CLOUD_LANES.findIndex((lane) => lane.kind === 'tower');
 
 /** A piece of the sky for each cloud: bent round it, so of a few quads (its uv alone is read). */
 function cloudGeometry(instances: readonly InstancedBufferAttribute[], count: number): InstancedBufferGeometry {
-  const quad = new PlaneGeometry(1, 1, 6, 3);
+  const quad = new PlaneGeometry(1, 1, CLOUD_COLUMNS, 3);
   const geometry = new InstancedBufferGeometry();
   geometry.setIndex(quad.index);
   geometry.setAttribute('position', quad.getAttribute('position'));

@@ -197,7 +197,7 @@ export class CloudField {
     tiles[o + 3] = tile.height / CLOUD_ATLAS_HEIGHT;
     looks[o] = spec.haze;
     looks[o + 1] = spec.opacity;
-    looks[o + 2] = isSoft(spec.kind) ? 1 : 0;
+    looks[o + 2] = CLOUD_TILES.indexOf(tile);
     looks[o + 3] = tile.foot;
   }
 

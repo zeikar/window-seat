@@ -30,7 +30,7 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
   - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
   - The one exception is the art targets (section 6): concept frames made for this repo from its own screenshots. They are references to compare against, never loaded or shipped by the app, and the prompts that make them describe qualities (light, colour, density, line), never a title, a studio or an artist.
-  - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (Hillaire's atmosphere, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
+  - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (split-sum image-based light, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
   - Why: so the look stays our own and needs no licence bookkeeping. A downloaded image is also the wrong tool here: a captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
 - **The screen is the star.** UI and cursor stay hidden and appear only on input.
 - **Measure the GPU from day one, per preset.** Elsewhere's fan spun up because a per-pixel procedural surface ran every frame; here the per-frame shaders stay cheap and anything expensive is baked once. The look scales through four quality presets (Low, Medium, High, Ultra), and each has a committed budget: a p90 GPU frame time on its reference hardware, and draw call, triangle, program, texture and render-target counts checked in CI (section 6, "Quality presets and budgets"). A feature that doesn't fit a preset's budget is off on that preset, not made cheaper by looking worse everywhere.
@@ -59,7 +59,7 @@ The renderer stays three's `WebGLRenderer` on WebGL2. The look overhaul (#44) do
 
 The design works within these WebGL2 limits:
 
-- **Texture units.** The guaranteed minimum is 16 per fragment shader. A surface can sample base, normal, ORM, ramp, two shadow maps, the environment, the transmittance and the sky-view LUTs, so every child that adds a sampler counts them.
+- **Texture units.** The guaranteed minimum is 16 per fragment shader. A surface can sample base, normal, ORM, ramp, two shadow maps, the environment and the sky's table, so every child that adds a sampler counts them.
 - **Float render targets.** Half-float colour needs `EXT_color_buffer_float`. Without it, the renderer falls back to the Low path.
 - **Timer queries.** Safari and Firefox lack them, so frame-time measurement falls back to `requestAnimationFrame` timing.
 - **No compute shaders.** Placement happens in vertex shaders, and raymarching is amortised in fragment shaders.
@@ -88,7 +88,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Infinite track along a gently curving path, generated in seeded chunks
 - [ ] Three depth bands per chunk: near (poles and wires, fences, embankment), middle (paddies, fields, houses, trees), far (layered mountain ridges, sea)
 - [ ] Hybrid surface shading: a soft ramp diffuse with coloured shadows and clean outlines, over physically based specular, normal and roughness maps, a shadowed sun and image-based light from the sky
-- [ ] A physical sky with a palette art-direction layer, aerial perspective and height fog from the same atmosphere, and large lit cumulus clouds
+- [ ] A painted sky from the palette's few colours, aerial perspective and height fog that take their light from it, and towering cumulus painted as masses of light
 - [ ] Quality presets picked from measured frame time, with an override
 - [ ] Utility poles with sagging catenary wires
 - [ ] Level crossings with alternating red lights
@@ -139,9 +139,9 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - *Inverted hulls* (`render/surface.ts`) are moved out in clip space by 1.5 CSS px, whatever the distance. On Low they are the only outlines: poles and fence posts, crossings, houses, stations, portals, the sea wall and the carriage's poles and straps.
   - *Depth edges* (Medium and up, `render/post/edges.ts`) ink houses, stations, portals, bridges, walls and hedges, whose large objects drop their hulls there, so no line is drawn twice; the poles, posts, crossings and carriage keep theirs. What hangs on a pole has no line but its transformer: at a few pixels across, a line would swallow the rest. They are a variant of the final pass, after the AO and under the shafts and the bloom. Each inked surface says so in the HDR target's alpha, which holds its coverage of the pixel after the MSAA resolve: that antialiases the silhouettes and keeps them still in motion. Creases are where two faces' planes meet, found in inverse depth (linear over a flat face at any slant), strong on outer corners and faint on inner ones. Trees take no line: it would ring every mass of a crown and cost its leaves their soft edge, and a painted background leaves foliage unlined. (The mask still tells foliage, for silhouettes only, from solid shapes.)
 - **Wires** (#67). "Phone-wire" antialiasing on every preset: a wire is drawn at least one pixel of the target wide and paler by as much as it is widened, so a far wire fades and never breaks into dashes. It is a ribbon moved apart in the hulls' own shader, so it costs no program. The wires blend after the opaque scene and the clouds and under the window's glass (`WIRE_RENDER_ORDER`), test the depth without writing it, and leave the target's alpha, the ink's mask, alone.
-- **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model (`render/atmosphere/aerial.ts`), through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 3% into the sky's light, at 70 m 11% and at 120 m 21%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the sky's model, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
-- **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. The painted sky of the look test replaces them on every preset (#134).
-- **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included, from Medium up; the sky-view table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. A paddy mirrors only a part of the clouds, so it keeps the painted sky's colour. Planar reflections by preset are #63.
+- **Sky and atmosphere** (#134). The sky is painted: six colours of the palette from the horizon up, mixed round towards the sun's side, in one small table (`render/atmosphere/luts.ts`) that is drawn again only when the palette or the sun changes. No scattering is simulated. What is physical is the air in front of things: the palette scales Earth's Rayleigh, Mie and ozone terms, and they dim the sun's disc and set how fast distance fades. Aerial perspective and exponential height fog (`render/atmosphere/aerial.ts`) come from that air and that sky, through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 3% into the sky's light, at 70 m 11% and at 120 m 21%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the painted sky, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
+- **Clouds** (#134). Painted, on every preset alike, with one draw and one texture. `render/cloudPaint.ts` paints towers, banks, wisps and streaks once at startup, as masses of light with no colour in them: the light under a high sun and under a low one, the depth of the shade, and the outline. The shader (`render/Sky.ts`) mixes the two lights by the palette's sun, and only then cuts the mix into shade, a crisp edge, body and highlight in the palette's colours. So one cloud serves every hour, and between two hours the light's edge travels over it. `render/cloudField.ts` places them from the line's seed on lanes that slide past at their own speeds with the ride and the wind. A ride opens with a tower as tall as the window shows whole; the later ones differ in size, now and then one is huge, and now and then there is none. They never hide the sun, or the light on the land would belie the sky: a tower that drifts near it sinks, whole and slowly, until it passes under it, and a wisp fades. Only the clouds in view are drawn, as strips trimmed to their shapes, since clear sky costs as much to shade as cloud.
+- **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included and captured again as they drift, from Medium up; the sky's table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. A paddy mirrors only a part of the clouds, so it keeps the painted sky's colour. Planar reflections by preset are #63.
 - **Terrain.** The land's relief is shaded, not modelled (#70, `render/relief.ts`), on every preset, with no draw call, program or texture of its own. One baked tile of slopes, a second layer of the wave texture, gives the verge, the levees and the sand their clumps, and the ridges their spurs and wooded crowns; furrows, wheel ruts and the levees' rounded tops are worked out in the ground's shader. A forest's floor is the same shader's: moss and drifts of leaf litter, with the low sun lying in pools between the trunks. A slope leans the light either side of flat ground's own level, rather than bending a normal through the ramp, so the ground stays clear of band noise. A dry field lies in broad patches of stubble and bare earth; about half have furrows as well, faint and uneven, which run out before the field's middle. From Medium up a tall hill of the second ridge has a warm lit side and one in the coloured shadow, big spurs first and texture second, and the nearest slope before it its crowns; low hills, whose lit parts would be smudges in the haze, and the two farther layers stay plain silhouettes. Low keeps every ridge plain. The nearest ridge swells over long stretches from a tree line into a wooded slope of 20 m and sinks back (#128), so in places it closes the fields with a dark hill and in others lets the far layers stand over them. Of the clumps, Low keeps only the forest floor's. The ground and then the far band are drawn after all that stands on them, so their relief is shaded only where it shows, which also saves Low the ground under a village.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Trees are composed as a painter would (`render/vegetation/treeForms.ts`): the window never turns, so a tree is a handful of flat leafy masses facing the line, each at its own depth, with a trunk and, up close, boughs. As the train passes they slide over one another, and nothing turns or swaps places. A hash of its place gives each tree its habit (round, upright or spreading; a slim sugi or a fuller hinoki), its lean, its masses and its green, and its distance from the line, which never changes, how many masses it has, so none pops. The normals run out from the crown's centre across every mass, so a crown shades as one soft whole, light on the sun's side and cool on the other. From Medium up a mass is a few cards of leaf clusters baked at startup, whose painted leaves break that edge up, with back light through the leaves, coverage taken by the MSAA samples, and the grass's wind bending the tree. On Low it is one solid leaf-edged shape in the shared surface material.
 - **Post chain.** Everything renders linear HDR, in this order: scene (HDR, MSAA) → GTAO (tinted towards the palette's own AO tint) → sun shafts → bloom → one final pass (exposure, tone mapping, vignette, sRGB output, the grading LUT, grain, dither). Each pass is gated by preset. The LUT comes after the sRGB encoding, as its even steps are even to the eye there, and the dither last, so neither the LUT nor 8 bits band the sky.
@@ -155,17 +155,16 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - colours (sky targets, sun, shadow tint, ambient, ramp, albedos; distance fades into the sky itself, so there is no fog colour)
   - the sun's direction and intensity
   - exposure
-  - atmosphere parameters (Rayleigh and Mie scale, ozone, fog density, falloff and maximum)
+  - the air (Rayleigh and Mie scale, ozone, fog density, falloff and maximum)
   - grade parameters
 
-  Changing the palette updates every derived input (the sky LUTs, the PMREM, the SH, the grading LUT) without allocating, which keeps it ready for Phase 3's day cycle. This phase builds no palette blending and no cycle.
+  Changing the palette updates every derived input (the sky's table, the PMREM, the SH, the grading LUT) without allocating, which keeps it ready for Phase 3's day cycle. This phase builds no palette blending and no cycle.
 - **Colours live only in `palette.ts`** (guard-tested, unchanged).
 - **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
-- **Baked once.** Grass, roof tiles, cloud shapes and wood grain are still drawn at startup, and so are:
+- **Baked once.** Grass, roof tiles, clouds and wood grain are still drawn at startup, and so are:
   - normal and ORM (occlusion, roughness, metalness) maps, baked once when a preset that draws them first comes into force (Low never pays for them)
   - slopes of the waves and of the land's relief (two layers of one texture, on every preset)
   - leaf-cluster atlases
-  - cloud normal and thickness maps, and cloud noise volumes
   - blue noise
   - the grading LUT
 
@@ -265,7 +264,7 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | GTAO | off | ½ res, 8 samples | ½ res, 12 | full res, 16 |
 | Bloom / shafts | off / off | on (4 levels) / off | on (5 levels) / ¼ res, 32 taps | on (6 levels) / ½ res, 48 taps |
 | Grade LUT, lens | the grade in the materials, no lens (no post on the direct path) | LUT, vignette | + grain | + subtle CA |
-| Clouds | lit billboards | 3 lit layers | same | same |
+| Clouds | painted, one draw | same | same | same |
 | Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
 | Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
 | Trees | solid crown masses | alpha cards + wind | same | + denser foliage |
@@ -404,12 +403,14 @@ src/
 │   ├── stationMesh.ts   # Every part of a platform as quads over the trim atlas
 │   ├── stationAtlas.ts  # The station's painted trim atlas, with its relief
 │   ├── wear.ts          # The wear layer: grime, stains, cracks, repairs, moss and rust, painted into an atlas
-│   ├── Sky.ts           # The sky dome; atmosphere/ supplies its radiance
+│   ├── Sky.ts           # The sky dome and the clouds' draw; atmosphere/ supplies its colours
+│   ├── cloudPaint.ts    # The clouds' pictures, painted once as masses of light
+│   ├── cloudField.ts    # Where the clouds stand, from the seed, and their drift
 │   ├── Carriage.ts      # Interior foreground, sway, glass reflection
 │   ├── gpuTimer.ts
 │   ├── post/            # PostChain, FinalPass, edges, gtao, bloom, shafts, lut
 │   ├── light/           # Sun, shadows, ibl (PMREM and SH), cabin (the carriage's own light)
-│   ├── atmosphere/      # luts, sky, aerial (aerial perspective and height fog), clouds
+│   ├── atmosphere/      # luts and skyRadiance (the painted sky, the air), aerial (aerial perspective and height fog)
 │   ├── water/           # waterShading, planarReflection
 │   └── vegetation/      # grass, foliage, wind
 └── ui/
@@ -461,9 +462,9 @@ src/
 - Quality presets with an override (#47) and auto-selection (#49)
 - The e2e overhaul: Low by default, sharded CI, screenshot baselines, preset smoke tests and render-budget checks (#48)
 - The hybrid surface material and the material table (#50), with baked normal and roughness maps (#51)
-- A physical sky (#52), aerial perspective and height fog (#53), image-based light from the sky (#54), and a shadowed sun (#55)
+- A physical sky (#52, since replaced by the painted one, #134), aerial perspective and height fog (#53), image-based light from the sky (#54), and a shadowed sun (#55)
 - Refined outlines (#56, done), GTAO (#57), bloom, sun shafts and lens effects (#58), and the grading LUT and tone mapping (#59)
-- Lit clouds (#60)
+- Lit clouds (#60, since replaced by the painted ones, #134)
 - Water shading (#62)
 - Instanced grass and rice (#64), and card-foliage trees (#65), with wind
 - A PBR carriage interior (#66, done)
@@ -479,7 +480,7 @@ src/
 5. **Variety and life.** Houses (done, #68), stations (#69), the near band (done, #67) and terrain (done, #70), with a procedural wear layer baked into the maps (`render/wear.ts`, on the stations since #69 and the houses since #68: grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage** (done, #66). Its interior light and what its metal reflects; the interior's modelling is kept, but for the bench, now one swept cross-section.
 7. **Shade, rice and farmland** (#128, #126, #127): deeper shade with white that stays white, rice in rows over water that mirrors the sky, and farmsteads, greenhouses and a power line in the fields.
-8. **The anime look at golden hour** (epic #133): the painted sky (#134), the golden hour's palette (#135), and painted trees and wooded ridges (#136).
+8. **The anime look at golden hour** (epic #133): the painted sky (done, #134), the golden hour's palette (#135), and painted trees and wooded ridges (#136).
 9. **Sign-off** (#71), by eye on the live page and against the budgets.
 
 Deferred until after the sign-off, and dropped if they don't earn their cost: planar reflections (#63).
@@ -499,7 +500,7 @@ The rules it keeps are in section 10.
 
 - Low, Medium, High and Ultra exist. `?quality=` and the UI control override the choice, and auto-selection picks a preset from measured frame time with hysteresis.
 - Every lit surface (world, carriage, ground, water) uses the hybrid surface lighting, and no 3-band-only material remains.
-- The scene has a physical sky, aerial perspective and height fog, image-based lighting, sun shadows (Medium and up), GTAO, bloom and sun shafts (gated by preset), lit layered clouds, shaded and reflective water, grass, rice and card-foliage trees with wind, a PBR carriage interior, and detailed poles, wires, houses, stations and terrain.
+- The scene has a painted sky, aerial perspective and height fog, image-based lighting, sun shadows (Medium and up), GTAO, bloom and sun shafts (gated by preset), painted clouds, shaded and reflective water, grass, rice and card-foliage trees with wind, a PBR carriage interior, and detailed poles, wires, houses, stations and terrain.
 - High is within its p90 GPU budget at the reference views (section 6) on the maintainer's Mac, by the procedure of GitHub issue #71, with the other presets' readings recorded, and the 60 fps cap still holds.
 - Draw calls, triangles, programs, textures and render targets stay within the committed per-preset budgets in the e2e budget check, and nothing new allocates per frame.
 - CI e2e runs at Low by default and is sharded, so every job finishes within its 25-minute limit and every test within its 120 s: both leave room for a slow runner, where a shard typically takes 7 to 13 minutes and a test should take well under 60 s. Screenshot baselines cover the fixed-seed reference views, and Medium, High and Ultra get compile-and-draw smoke tests.

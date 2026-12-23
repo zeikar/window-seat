@@ -132,8 +132,43 @@ function layOut(): readonly CloudTile[] {
   return tiles;
 }
 
-/** Every cloud in the atlas: the towers, the banks, the wisps, the streaks. */
+/** Every cloud in the atlas: the towers, the banks, and from {@link FIRST_SHRED} on the wisps and the streaks. */
 export const CLOUD_TILES: readonly CloudTile[] = layOut();
+export const FIRST_SHRED = HEAPS.length;
+
+/** A cloud is drawn as a strip this many quads wide, trimmed to its shape ({@link trimClouds}). */
+export const CLOUD_COLUMNS = 8;
+
+/**
+ * How little of each tile holds its cloud: at each edge between its {@link CLOUD_COLUMNS}, the
+ * lowest and the highest of its height (0…1) a strip must reach so that none is cut off. Clear
+ * sky costs as much to shade as cloud, and a heap's tile has much of it over its shoulders.
+ */
+export function trimClouds({ width, data }: CloudAtlas): Float32Array<ArrayBuffer> {
+  const edges = CLOUD_COLUMNS + 1;
+  const trims = new Float32Array(CLOUD_TILES.length * edges * 2);
+  for (const [i, t] of CLOUD_TILES.entries()) {
+    for (let e = 0; e < edges; e++) {
+      // What the quads on both sides of the edge hold, and a texel more for the filtering.
+      const from = Math.max(Math.floor(((e - 1) / CLOUD_COLUMNS) * t.width) - 1, 0);
+      const to = Math.min(Math.ceil(((e + 1) / CLOUD_COLUMNS) * t.width) + 1, t.width);
+      let low = t.height;
+      let high = 0;
+      for (let y = 0; y < t.height; y++) {
+        for (let x = from; x < to; x++) {
+          if (data[((t.y + y) * width + t.x + x) * 4 + 3]! < 2) continue;
+          if (y < low) low = y;
+          high = y + 1;
+          break;
+        }
+      }
+      if (high === 0) low = 0;
+      trims[(i * edges + e) * 2] = Math.max(low - 1, 0) / t.height;
+      trims[(i * edges + e) * 2 + 1] = Math.min(high + 1, t.height) / t.height;
+    }
+  }
+  return trims;
+}
 
 export interface CloudAtlas {
   readonly width: number;

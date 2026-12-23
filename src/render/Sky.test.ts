@@ -78,7 +78,7 @@ describe('Sky', () => {
     const shader = new Sky(look, textures).clouds.material.fragmentShader;
     const mixed = shader.indexOf('mix(t.g, t.r, uCloudSun)');
     expect(mixed).toBeGreaterThan(0);
-    expect(shader.indexOf('uCloudEdge, smoothstep(', mixed)).toBeGreaterThan(mixed);
+    expect(shader.indexOf('uCloudEdge, eased(', mixed)).toBeGreaterThan(mixed);
     // The lights are read nowhere else.
     expect(shader.match(/\bt\.[rg]\b/g)).toHaveLength(2);
   });
@@ -97,10 +97,10 @@ describe('Sky', () => {
   });
 
   it('sinks towers and banks clear of the sun, as the field reckons it, and cuts no hole: only what is thin fades', () => {
-    const { vertexShader, fragmentShader } = new Sky(look, textures).clouds.material;
-    expect(vertexShader).toMatch(/if \(aLook\.z < 0\.5\)/);
-    expect(vertexShader).toContain(`bottom + size.y + ${CLOUD_SUN_CLEARANCE_DEG.toFixed(3)} - sun`);
-    const fade = fragmentShader.match(/cover \*= 1\.0 - vLook\.z \* smoothstep\(([\d.]+), ([\d.]+), dot\(normalize\(vDir\), uSunDir\)\)/);
+    const { vertexShader } = new Sky(look, textures).clouds.material;
+    expect(vertexShader).toMatch(/if \(soft < 0\.5\) \{/);
+    expect(vertexShader).toContain(`bottom + size.y + ${CLOUD_SUN_CLEARANCE_DEG} - sun`);
+    const fade = vertexShader.match(/1\.0 - soft \* smoothstep\(([\d.]+), ([\d.]+), toSun\)/);
     expect(fade, 'the fade of what is thin').toBeTruthy();
     // Gone before the disc, and over a wide ring.
     expect(Math.acos(Number(fade![2])) / DEG).toBeGreaterThan(SUN_DISC_RADIUS_DEG);
