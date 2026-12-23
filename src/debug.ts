@@ -40,7 +40,7 @@ import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { AutoQualityStatus } from './render/autoQuality';
-import type { Atmosphere, AtmosphereBackend } from './render/atmosphere/luts';
+import type { Atmosphere } from './render/atmosphere/luts';
 import type { CascadeState, Sun } from './render/light/Sun';
 import { flatSkyLightSh, SH_COEFFICIENTS, type SkyLight, type SkyLightStats } from './render/light/ibl';
 
@@ -62,23 +62,20 @@ export interface DebugHandle {
   /** Frames drawn so far. */
   readonly frames: number;
   /**
-   * Cloud billboards drawn in the sky (every shown layer's), how many of them are inside the
-   * camera's view, and how many layers the preset draws (#60: Low the cumulus alone).
+   * Clouds round the sky (#134), and how many of them are inside the camera's view.
    */
   readonly clouds: number;
   readonly cloudsInView: number;
-  readonly cloudLayers: number;
   /**
-   * The cloud billboards inside the camera's view, as rectangles on the canvas (fractions from
-   * the top left; they may reach past its edges), with their layer, and where the shape's lowest
-   * point falls (`baseY`), nearest the middle of the canvas first.
+   * The clouds inside the camera's view, as rectangles on the canvas (fractions from the top
+   * left; they may reach past its edges), with their kind, and where their foot falls (`baseY`),
+   * nearest the middle of the canvas first.
    */
   cloudBoxes(): CloudBox[];
   /**
-   * Show or hide the preset's cloud layers, or one of them (`cumulus`, `altocumulus`, `cirrus`), to
-   * tell the clouds' pixels from the sky's, and redraw.
+   * Show or hide the clouds, to tell their pixels from the sky's, and redraw.
    */
-  setCloudsVisible(visible: boolean, layer?: string): void;
+  setCloudsVisible(visible: boolean): void;
   /**
    * Take the haze between the eye and the world away (aerial perspective and height fog,
    * render/atmosphere/aerial.ts), or put it back, and redraw: to compare near and far colours as
@@ -151,30 +148,27 @@ export interface DebugHandle {
    */
   probeSurface(): SurfaceProbe;
   /**
-   * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
+   * Render the sky alone off screen, without the sun's disc, from the eye, looking `pitchDeg` up and turned
    * `yawDeg` from straight out of the window (positive towards frame right, +x: the rear of travel), and
    * read back a 4 × 4 grid of texels across that view as sRGB bytes: the upper sky, which
    * the carriage's ceiling hides from the real view.
    */
   probeSky(pitchDeg: number, yawDeg: number): Pixel[];
   /**
-   * The physical sky (#52): where its sky-view table is filled (`gpu`, or `cpu` without
-   * half-float render targets), the full-screen passes its tables have taken on the GPU since
-   * startup (3 at startup; they are redrawn only on a palette or sun change), the CPU fills
-   * (the fallback), and the sun's azimuth and elevation in force (degrees).
+   * The sky (#52, #134): the full-screen passes its table has taken since startup (1 at startup; it
+   * is redrawn only on a palette change or a new sun elevation), and the sun's azimuth and
+   * elevation in force (degrees).
    */
   readonly atmosphere: {
-    backend: AtmosphereBackend | null;
     passes: number;
-    cpuFills: number;
     sunAzimuthDeg: number;
     sunElevationDeg: number;
   };
   /**
    * Move the sun to an elevation (degrees above the horizon), keeping its azimuth: the light on
    * every surface, the clouds, the sky and its reflections follow, and the sun's shadow cascades
-   * (#55: the Sun follows the Atmosphere, refitting them). Redraws the sky-view table in one pass
-   * (at most 3). For the day cycle's sun and the children that need it in frame (#58 bloom, #62
+   * (#55: the Sun follows the Atmosphere, refitting them). Redraws the sky-view table in one
+   * pass. For the day cycle's sun and the children that need it in frame (#58 bloom, #62
    * glints).
    */
   setSunElevation(deg: number): void;
@@ -185,8 +179,8 @@ export interface DebugHandle {
    * 20° puts the default sun's disc in frame.
    */
   setSunAzimuth(deg: number): void;
-  /** Fill the sky view on the GPU or (the fallback) the CPU, from now on. */
-  setAtmosphereBackend(backend: AtmosphereBackend): void;
+  /** A texel of the sky-view table as it is stored (bytes, square-root encoded): to hold the pass to its CPU mirror. */
+  readSkyView(x: number, y: number): Pixel;
   /**
    * The sky's image-based light (#54; render/light/ibl.ts): where its SH comes from (`gpu`, with
    * a PMREM, or `cpu`), the capture cube's size, the cube faces captured, PMREMs filtered, SH
@@ -347,7 +341,7 @@ export interface DebugHandle {
 
 /** A cloud billboard on the canvas (see {@link DebugHandle.cloudBoxes}). */
 export interface CloudBox {
-  readonly layer: string;
+  readonly kind: string;
   readonly x0: number;
   readonly x1: number;
   readonly y0: number;
@@ -467,9 +461,6 @@ export function installDebugHandle(
       );
       return sky.billboards().filter((cloud) => frustum.intersectsSphere(cloud.bounds)).length;
     },
-    get cloudLayers() {
-      return sky.cloudLayers;
-    },
     cloudBoxes() {
       const camera = engine.camera;
       camera.updateMatrixWorld();
@@ -497,7 +488,7 @@ export function installDebugHandle(
           ];
           const base = toCanvas(new Vector3(cloud.centre.x, cloud.baseY, cloud.centre.z));
           return {
-            layer: cloud.layer,
+            kind: cloud.kind,
             x0: Math.min(...corners.map((c) => c.x)),
             x1: Math.max(...corners.map((c) => c.x)),
             y0: Math.min(...corners.map((c) => c.y)),
@@ -507,10 +498,8 @@ export function installDebugHandle(
         })
         .sort((a, b) => Math.hypot((a.x0 + a.x1) / 2 - 0.5, (a.y0 + a.y1) / 2 - 0.5) - Math.hypot((b.x0 + b.x1) / 2 - 0.5, (b.y0 + b.y1) / 2 - 0.5));
     },
-    setCloudsVisible(visible: boolean, kind?: string) {
-      sky.layers.forEach((layer, i) => {
-        if (i < sky.cloudLayers && (kind === undefined || kind === layer.kind)) layer.mesh.visible = visible;
-      });
+    setCloudsVisible(visible: boolean) {
+      sky.clouds.visible = visible;
       engine.redraw();
     },
     setHazeVisible(visible: boolean) {
@@ -581,9 +570,7 @@ export function installDebugHandle(
     },
     get atmosphere() {
       return {
-        backend: atmosphere?.backend ?? null,
         passes: atmosphere?.passes ?? 0,
-        cpuFills: atmosphere?.cpuFills ?? 0,
         sunAzimuthDeg: atmosphere?.sunAzimuthDeg ?? look.palette.sunAzimuthDeg,
         sunElevationDeg: atmosphere?.sunElevationDeg ?? look.palette.sunElevationDeg,
       };
@@ -596,9 +583,12 @@ export function installDebugHandle(
       if (!atmosphere) throw new Error('no atmosphere');
       atmosphere.setSun(deg, atmosphere.sunElevationDeg);
     },
-    setAtmosphereBackend(backend: AtmosphereBackend) {
-      if (!atmosphere) throw new Error('no atmosphere');
-      atmosphere.useBackend(backend);
+    readSkyView(x: number, y: number) {
+      const table = atmosphere?.skyView;
+      if (!table) throw new Error('no sky-view table');
+      const texel = new Uint8Array(4);
+      engine.renderer.readRenderTargetPixels(table, x, y, 1, 1, texel);
+      return [...texel] as Pixel;
     },
     get skyLight() {
       return skyLight?.stats ?? null;
@@ -1170,7 +1160,7 @@ function probeSky(engine: Engine, sky: Sky, pitchDeg: number, yawDeg: number): P
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(target);
   renderer.clear();
-  renderer.render(sky.object, camera);
+  sky.capture(renderer, camera);
   const out: Pixel[] = [];
   const texel = new Uint8Array(4);
   for (let j = 0; j < 4; j++) {

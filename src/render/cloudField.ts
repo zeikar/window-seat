@@ -1,0 +1,262 @@
+import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, TRAVEL_SCREEN_X, type CloudLane } from '../config';
+import { hash01 } from '../sim/random';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, type CloudTile } from './cloudPaint';
+
+// Where the clouds stand (#134). Each lane of the sky (config.ts, CLOUD_LANES) is an endless line
+// of places in degrees of azimuth; what stands at a place is a function of the line's seed and the
+// place's number, so a long ride never sees the same sky twice and the same ride always sees the
+// same one. The lanes slide past with the distance ridden, as far things do, and with a little
+// wind. Of each lane only the places round the sky are kept, in a fixed pool: a place that slides
+// round behind the train is written over with the next, which allocates nothing.
+
+/** Numbers an instance has: its place (deg), foot (deg), scale and lane; its tile's rectangle (texels); its haze, opacity, softness and foot in the tile (deg). */
+export const CLOUD_PLACE_SIZE = 4;
+
+/** The atlas's tiles of a kind. */
+const tilesOf = (kind: CloudLane['kind']): readonly CloudTile[] => CLOUD_TILES.filter((t) => t.kind === kind);
+
+const modulo = (a: number, n: number): number => ((a % n) + n) % n;
+
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** An angle (deg) within −180…180. */
+const turned = (deg: number): number => modulo(deg + 180, 360) - 180;
+
+/** The sun's elevations (deg) between which it takes its hold on the clouds, as it rises. */
+export const CLOUD_SUN_UP_DEG = [-4, -1] as const;
+
+/**
+ * How far (deg) a tower or a bank sinks for the sun's sake: its top at elevation `top`, its middle
+ * `away` from the sun's azimuth, `half` its width to either side, the sun at elevation `sun`.
+ * Whole wherever it would come over or under the sun, eased off to its sides, and none for a sun
+ * that has set. The clouds' vertex shader does the same (render/Sky.ts).
+ */
+export function sunkFor(sun: number, away: number, half: number, top: number): number {
+  const over = Math.max(top + CLOUD_SUN_CLEARANCE_DEG - sun, 0);
+  const near = 1 - smoothstep(half + CLOUD_SUN_CLEARANCE_DEG, half + CLOUD_SUN_CLEARANCE_DEG + CLOUD_SUN_EASE_DEG, away);
+  return over * near * smoothstep(CLOUD_SUN_UP_DEG[0], CLOUD_SUN_UP_DEG[1], sun);
+}
+
+/** Whether a kind is thin and soft: it fades near the sun, and has no foot. */
+export const isSoft = (kind: CloudLane['kind']): boolean => kind === 'wisp' || kind === 'streak';
+
+const SALT = 0x5c10;
+/** Salts of one place's draws. */
+const DRAW = { there: 0, jitter: 1, tile: 2, scale: 3, foot: 4, huge: 5 } as const;
+
+/** What stands at place `k` of a lane. */
+export interface CloudPlace {
+  /** Along the lane (deg), before it slides. */
+  readonly at: number;
+  readonly tile: CloudTile;
+  readonly foot: number;
+  /** Size over the painted one; 0 where the place is empty. */
+  readonly scale: number;
+}
+
+/** One lane's places in the pool, and how far it has slid. */
+class Lane {
+  readonly count: number;
+  readonly tiles: readonly CloudTile[];
+  /** The first place held. */
+  first = NaN;
+  /** Degrees slid so far. */
+  slid = 0;
+
+  constructor(
+    readonly spec: CloudLane,
+    readonly index: number,
+    readonly from: number,
+    private readonly seed: number,
+  ) {
+    this.count = Math.round(360 / spec.pitchDeg);
+    this.tiles = tilesOf(spec.kind);
+  }
+
+  private draw(k: number, what: number): number {
+    return hash01(this.seed, k, SALT + this.index * 16 + what);
+  }
+
+  private between(range: readonly [number, number], k: number, what: number): number {
+    return range[0] + (range[1] - range[0]) * this.draw(k, what);
+  }
+
+  /**
+   * The tile at a place: never the one next to it on either side. Every other place draws freely,
+   * and those between them draw from what their two neighbours left; with two tiles they alternate.
+   */
+  tileAt(k: number): CloudTile {
+    const n = this.tiles.length;
+    if (n < 3) return this.tiles[modulo(k, n)]!;
+    const free = (j: number): number => Math.floor(this.draw(j, DRAW.tile) * n);
+    if (modulo(k, 2) === 0) return this.tiles[free(k)]!;
+    const before = free(k - 1);
+    const after = free(k + 1);
+    let left = Math.floor(this.draw(k, DRAW.tile) * (before === after ? n - 1 : n - 2));
+    for (let i = 0; ; i++) if (i !== before && i !== after && left-- === 0) return this.tiles[i]!;
+  }
+
+  /** A ride's first tower always stands in the window, as large as it shows whole. */
+  private opens(k: number): boolean {
+    return this.spec.kind === 'tower' && k === 0;
+  }
+
+  at(k: number): number {
+    if (this.opens(k)) return CLOUD_FIRST_TOWER_DEG;
+    return k * this.spec.pitchDeg + (this.draw(k, DRAW.jitter) * 2 - 1) * this.spec.jitterDeg;
+  }
+
+  scaleAt(k: number): number {
+    if (this.opens(k)) return (CLOUD_FIRST_TOWER_TOP_DEG - this.footAt(k)) / this.tileAt(k).rise;
+    const { share, huge, scale } = this.spec;
+    if (this.draw(k, DRAW.there) >= share) return 0;
+    return this.between(huge && this.draw(k, DRAW.huge) < huge.share ? huge.scale : scale, k, DRAW.scale);
+  }
+
+  footAt(k: number): number {
+    return this.between(this.spec.footDeg, k, DRAW.foot);
+  }
+}
+
+export class CloudField {
+  /** Instances in the pool, in the order they are drawn: the farthest lane first. */
+  readonly count: number;
+  /** Per instance: its place along the lane (deg), its foot (deg), its scale (0 for none), its lane. */
+  readonly places: Float32Array;
+  /** Per instance: its tile's left, bottom, width and height (fractions of the atlas). */
+  readonly tiles: Float32Array;
+  /** Per instance: haze, opacity, whether it is a soft one, its foot in the tile (deg). */
+  readonly looks: Float32Array;
+  /** Degrees each lane has slid, towards frame right; an array the shader reads. */
+  readonly slid: Float32Array;
+  /** The clouds in the view alone, in the same order: the first {@link inView} of each array (see {@link look}). */
+  readonly view: { readonly places: Float32Array; readonly tiles: Float32Array; readonly looks: Float32Array };
+  inView = 0;
+  /** Which instances the view's arrays hold. */
+  private readonly shown: Uint8Array;
+  private readonly lanes: readonly Lane[];
+
+  constructor(seed: number, lanes: readonly CloudLane[] = CLOUD_LANES) {
+    let from = 0;
+    this.lanes = lanes.map((spec, i) => {
+      const lane = new Lane(spec, i, from, seed);
+      from += lane.count;
+      return lane;
+    });
+    this.count = from;
+    this.places = new Float32Array(from * CLOUD_PLACE_SIZE);
+    this.tiles = new Float32Array(from * CLOUD_PLACE_SIZE);
+    this.looks = new Float32Array(from * CLOUD_PLACE_SIZE);
+    this.slid = new Float32Array(lanes.length);
+    this.view = { places: this.places.slice(), tiles: this.tiles.slice(), looks: this.looks.slice() };
+    this.shown = new Uint8Array(from);
+    this.move(0, 0);
+  }
+
+  /**
+   * Slide the lanes to where `distance` (m) ridden and `time` (s) passed put them. Returns whether
+   * any place was written over. Allocates nothing.
+   */
+  move(distance: number, time: number): boolean {
+    let changed = false;
+    for (let l = 0; l < this.lanes.length; l++) {
+      const lane = this.lanes[l]!;
+      const { spec, count } = lane;
+      // The way the landscape slides past, against the travel (TRAVEL_SCREEN_X).
+      const slid = -TRAVEL_SCREEN_X * ((distance / 1000) * spec.driftDegPerKm + (time / 60) * spec.windDegPerMin);
+      lane.slid = slid;
+      this.slid[l] = slid;
+      const first = Math.ceil((-180 - slid) / spec.pitchDeg);
+      if (first === lane.first) continue;
+      const kept = Number.isNaN(lane.first) ? NaN : lane.first;
+      for (let k = first; k < first + count; k++) {
+        if (k >= kept && k < kept + count) continue;
+        this.write(lane, k);
+        changed = true;
+      }
+      lane.first = first;
+    }
+    return changed;
+  }
+
+  private write(lane: Lane, k: number): void {
+    const o = (lane.from + modulo(k, lane.count)) * CLOUD_PLACE_SIZE;
+    const { spec } = lane;
+    const tile = lane.tileAt(k);
+    const { places, tiles, looks } = this;
+    places[o] = lane.at(k);
+    places[o + 1] = lane.footAt(k);
+    places[o + 2] = lane.scaleAt(k);
+    places[o + 3] = lane.index;
+    tiles[o] = tile.x / CLOUD_ATLAS_WIDTH;
+    tiles[o + 1] = tile.y / CLOUD_ATLAS_HEIGHT;
+    tiles[o + 2] = tile.width / CLOUD_ATLAS_WIDTH;
+    tiles[o + 3] = tile.height / CLOUD_ATLAS_HEIGHT;
+    looks[o] = spec.haze;
+    looks[o + 1] = spec.opacity;
+    looks[o + 2] = CLOUD_TILES.indexOf(tile);
+    looks[o + 3] = tile.foot;
+  }
+
+  /**
+   * Gather the clouds a camera sees into {@link view}: those any part of which may stand within
+   * `half` degrees of the azimuth `heading` and between the elevations `low` and `high`. `rewritten` says the
+   * last {@link move} wrote places over. Returns whether the view's arrays changed, which is
+   * seldom. Allocates nothing.
+   */
+  look(heading: number, half: number, low: number, high: number, rewritten: boolean): boolean {
+    const { places, tiles, looks, slid, view, shown } = this;
+    let changed = rewritten;
+    for (let i = 0; i < this.count; i++) {
+      const o = i * CLOUD_PLACE_SIZE;
+      const scale = places[o + 2]!;
+      const wide = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale) / CLOUD_TEXELS_PER_DEG;
+      const tall = (tiles[o + 3]! * CLOUD_ATLAS_HEIGHT * scale) / CLOUD_TEXELS_PER_DEG;
+      const bottom = places[o + 1]! - looks[o + 3]! * scale;
+      const seen = scale > 0 && bottom < high && bottom + tall > low && Math.abs(turned(places[o]! + slid[places[o + 3]!]! - heading)) < half + wide / 2 ? 1 : 0;
+      if (seen !== shown[i]) changed = true;
+      shown[i] = seen;
+    }
+    if (!changed) return false;
+    let n = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (!shown[i]) continue;
+      const o = i * CLOUD_PLACE_SIZE;
+      const to = n++ * CLOUD_PLACE_SIZE;
+      for (let c = 0; c < CLOUD_PLACE_SIZE; c++) {
+        view.places[to + c] = places[o + c]!;
+        view.tiles[to + c] = tiles[o + c]!;
+        view.looks[to + c] = looks[o + c]!;
+      }
+    }
+    this.inView = n;
+    return true;
+  }
+
+  /**
+   * Every cloud there is now: its lane's kind, its middle (deg of azimuth, −180…180), its span, and
+   * its foot, bottom and top (deg), with the sun at an azimuth and elevation (deg). Allocates: for
+   * tests and the debug handle.
+   */
+  clouds(sun?: { readonly azimuth: number; readonly elevation: number }): { kind: CloudLane['kind']; azimuth: number; span: number; foot: number; bottom: number; top: number }[] {
+    const out = [];
+    for (const lane of this.lanes) {
+      for (let k = lane.first; k < lane.first + lane.count; k++) {
+        const scale = lane.scaleAt(k);
+        if (scale === 0) continue;
+        const tile = lane.tileAt(k);
+        const azimuth = turned(lane.at(k) + lane.slid);
+        const span = (tile.width / CLOUD_TEXELS_PER_DEG) * scale;
+        const standing = lane.footAt(k);
+        const height = (tile.height / CLOUD_TEXELS_PER_DEG) * scale;
+        const top = standing - tile.foot * scale + height;
+        const sunk = sun && !isSoft(lane.spec.kind) ? sunkFor(sun.elevation, Math.abs(turned(azimuth - sun.azimuth)), span / 2, top) : 0;
+        out.push({ kind: lane.spec.kind, azimuth, span, foot: standing - sunk, bottom: top - height - sunk, top: top - sunk });
+      }
+    }
+    return out;
+  }
+}

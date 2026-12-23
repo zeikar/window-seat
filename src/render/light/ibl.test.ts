@@ -1,11 +1,9 @@
 import { Color, PMREMGenerator, Vector3, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_SKY_VIEW_LUT,
-  ATMOSPHERE_TRANSMITTANCE_LUT,
   IBL_CPU_SH_GRID,
-  IBL_REFRESH_MIN_DEG,
+  IBL_REFRESH_DRIFT_DEG, IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
 import { GOLDEN_HOUR, NEUTRAL_ALBEDO } from '../../palette';
@@ -13,9 +11,7 @@ import { labOf, linearToSrgb, mapRgb } from '../../testing/color';
 import { Atmosphere } from '../atmosphere/luts';
 import {
   createLut,
-  fillMultiScatteringLut,
   fillSkyViewLut,
-  fillTransmittanceLut,
   lookupSky,
   luminance,
   skyViewInputs,
@@ -180,12 +176,8 @@ describe('the golden-hour sky’s SH, on the CPU', () => {
 
   it('is within 2% of the mean sky, per channel, of the SH from the full-size tables', () => {
     const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin(GOLDEN_HOUR.sunElevationDeg * DEG));
-    const trans = createLut(ATMOSPHERE_TRANSMITTANCE_LUT.width, ATMOSPHERE_TRANSMITTANCE_LUT.height);
-    const ms = createLut(ATMOSPHERE_MULTI_SCATTERING_LUT.width, ATMOSPHERE_MULTI_SCATTERING_LUT.height);
     const view = createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height);
-    fillTransmittanceLut(inputs.model, trans);
-    fillMultiScatteringLut(inputs.model, trans, ms);
-    fillSkyViewLut(inputs, trans, ms, view);
+    fillSkyViewLut(inputs, view);
     const el = GOLDEN_HOUR.sunElevationDeg * DEG;
     const sun = flat(GOLDEN_HOUR.sunAzimuthDeg).map((v) => v * Math.cos(el)) as [number, number, number];
     sun[1] = Math.sin(el);
@@ -283,6 +275,39 @@ describe('SkyLight on the CPU (Low)', () => {
     light.dispose();
     const ownBefore = shadeSurface(createLook(GOLDEN_HOUR), 'plastic', base, geometry, { lightColors: own }).color;
     expect(shadeSurface(look, 'plastic', base, geometry, { lightColors: own }).color.equals(ownBefore)).toBe(true);
+  });
+});
+
+describe('SkyLight on the GPU, as the clouds drift', () => {
+  it('captures them again once they have slid IBL_REFRESH_DRIFT_DEG on, one face a frame, and not before', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const sky = { drift: 0 };
+    const light = new SkyLight(look, sky as Sky, new Atmosphere(look));
+    // A GPU that only counts, with a light made at a drift of 0.
+    const faces: number[] = [];
+    let filtered = 0;
+    const gpu = { captureFace: (_: unknown, __: unknown, face: number) => faces.push(face), filter: () => filtered++, pmrem: null };
+    Object.assign(light, { renderer: {}, gpu, onGpu: true, madeDrift: 0 });
+    const frames = (n: number): void => {
+      for (let i = 0; i < n; i++) light.update();
+    };
+    sky.drift = IBL_REFRESH_DRIFT_DEG * 0.99;
+    frames(100);
+    expect(faces).toEqual([]);
+    sky.drift = IBL_REFRESH_DRIFT_DEG * 1.01;
+    frames(1);
+    expect(faces).toEqual([0]);
+    frames(5);
+    expect([faces, filtered]).toEqual([[0, 1, 2, 3, 4, 5], 0]);
+    frames(1);
+    expect(filtered).toBe(1);
+    // Measured from the new light: nothing until as far again.
+    sky.drift = IBL_REFRESH_DRIFT_DEG * 1.9;
+    frames(100);
+    expect([faces.length, filtered]).toEqual([6, 1]);
+    sky.drift = IBL_REFRESH_DRIFT_DEG * 2.1;
+    frames(100);
+    expect([faces.length, filtered]).toEqual([12, 2]);
   });
 });
 

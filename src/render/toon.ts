@@ -12,7 +12,7 @@ import {
 } from 'three';
 import { ATMOSPHERE_VIEW_ALTITUDE_KM, CAMERA_HEIGHT, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
 import type { Palette, RampStop } from '../palette';
-import { airExtinction, atmosphereModel, type AtmosphereModel, type Rgb } from './atmosphere/skyRadiance';
+import { airExtinction, airOf, type Air, type Rgb } from './atmosphere/skyRadiance';
 
 // The shared look: the palette's light and colours as one set of uniforms every material reads
 // (the 3-band ramp, coloured shadows, aerial perspective's air and haze, the sky's colours), and
@@ -42,16 +42,17 @@ export interface LookUniforms {
   uFogFalloff: IUniform<number>;
   uFogMax: IUniform<number>;
   uRamp: IUniform<Texture>;
-  uHorizon: IUniform<Color>;
-  uHorizonAway: IUniform<Color>;
-  uSkyLow: IUniform<Color>;
-  uSkyUpper: IUniform<Color>;
-  uSkyTop: IUniform<Color>;
   uGroundHaze: IUniform<Color>;
+  uSkyAway: IUniform<Color[]>;
+  uSkySunward: IUniform<Color[]>;
+  uSkyGlow: IUniform<number>;
+  uCloudSun: IUniform<number>;
+  uCloudShade: IUniform<Color>;
+  uCloudDeep: IUniform<Color>;
+  uCloudEdge: IUniform<Color>;
   uCloudLit: IUniform<Color>;
-  uCloudMid: IUniform<Color>;
-  uCloudShadow: IUniform<Color>;
-  uCloudRim: IUniform<Color>;
+  uCloudTop: IUniform<Color>;
+  uCloudHaze: IUniform<Color>;
   /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
   uRampEdges: IUniform<Vector2>;
   /** The ramp's three levels (shadow, mid, lit). */
@@ -141,16 +142,17 @@ export function createLook(palette: Palette): Look {
     uFogFalloff: { value: 0 },
     uFogMax: { value: 0 },
     uRamp: { value: ramp },
-    uHorizon: color(),
-    uHorizonAway: color(),
-    uSkyLow: color(),
-    uSkyUpper: color(),
-    uSkyTop: color(),
     uGroundHaze: color(),
+    uSkyAway: { value: palette.skyAway.map(() => new Color()) },
+    uSkySunward: { value: palette.skySunward.map(() => new Color()) },
+    uSkyGlow: { value: 0 },
+    uCloudSun: { value: 0 },
+    uCloudShade: color(),
+    uCloudDeep: color(),
+    uCloudEdge: color(),
     uCloudLit: color(),
-    uCloudMid: color(),
-    uCloudShadow: color(),
-    uCloudRim: color(),
+    uCloudTop: color(),
+    uCloudHaze: color(),
     uRampEdges: { value: new Vector2() },
     uRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
@@ -163,18 +165,18 @@ export function createLook(palette: Palette): Look {
   return look;
 }
 
-/** The palette's atmosphere, rewritten in place by every palette change (made by the first). */
-let aerialModel: AtmosphereModel | null = null;
+/** The palette's air, rewritten in place by every palette change (made by the first). */
+let air: Air | null = null;
 const aerialExtinction: Rgb = [0, 0, 0];
 
 /**
  * Aerial perspective's uniforms from a palette, in place: the air's extinction at the eye's
- * altitude (the palette's atmosphere: what the transmittance table integrates), and the haze's
+ * altitude, and the haze's
  * density, falloff and maximum, per metre as the world is measured.
  */
 function writeAerial(u: LookUniforms, palette: Palette): void {
-  aerialModel = atmosphereModel(palette, aerialModel ?? undefined);
-  airExtinction(aerialModel, ATMOSPHERE_VIEW_ALTITUDE_KM, aerialExtinction);
+  air = airOf(palette, air ?? undefined);
+  airExtinction(air, ATMOSPHERE_VIEW_ALTITUDE_KM, aerialExtinction);
   u.uAerialExtinction.value.set(aerialExtinction[0] / 1000, aerialExtinction[1] / 1000, aerialExtinction[2] / 1000);
   u.uFogDensity.value = (palette.fogDensity / 1000) * Math.exp(-palette.fogFalloff * CAMERA_HEIGHT);
   u.uFogFalloff.value = palette.fogFalloff;
@@ -191,16 +193,19 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uShadowTint.value.set(palette.shadowTint);
   u.uAmbient.value.set(palette.ambient);
   writeAerial(u, palette);
-  u.uHorizon.value.set(palette.horizon);
-  u.uHorizonAway.value.set(palette.horizonAway);
-  u.uSkyLow.value.set(palette.skyLow);
-  u.uSkyUpper.value.set(palette.skyUpper);
-  u.uSkyTop.value.set(palette.skyTop);
   u.uGroundHaze.value.set(palette.groundHaze);
+  for (let i = 0; i < palette.skyAway.length; i++) {
+    u.uSkyAway.value[i]!.set(palette.skyAway[i]!);
+    u.uSkySunward.value[i]!.set(palette.skySunward[i]!);
+  }
+  u.uSkyGlow.value = palette.skyGlow;
+  u.uCloudSun.value = palette.cloudSun;
+  u.uCloudShade.value.set(palette.cloudShade);
+  u.uCloudDeep.value.set(palette.cloudDeep);
+  u.uCloudEdge.value.set(palette.cloudEdge);
   u.uCloudLit.value.set(palette.cloudLit);
-  u.uCloudMid.value.set(palette.cloudMid);
-  u.uCloudShadow.value.set(palette.cloudShadow);
-  u.uCloudRim.value.set(palette.cloudRim);
+  u.uCloudTop.value.set(palette.cloudTop);
+  u.uCloudHaze.value.set(palette.cloudHaze);
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
@@ -228,16 +233,15 @@ uniform float uFogDensity;
 uniform float uFogFalloff;
 uniform float uFogMax;
 uniform sampler2D uRamp;
-uniform vec3 uHorizon;
-uniform vec3 uHorizonAway;
-uniform vec3 uSkyLow;
-uniform vec3 uSkyUpper;
-uniform vec3 uSkyTop;
 uniform vec3 uGroundHaze;
+uniform float uSkyGlow;
+uniform float uCloudSun;
+uniform vec3 uCloudShade;
+uniform vec3 uCloudDeep;
+uniform vec3 uCloudEdge;
 uniform vec3 uCloudLit;
-uniform vec3 uCloudMid;
-uniform vec3 uCloudShadow;
-uniform vec3 uCloudRim;
+uniform vec3 uCloudTop;
+uniform vec3 uCloudHaze;
 uniform vec2 uRampEdges;
 uniform vec3 uRampLevels;
 uniform float uRimIntensity;

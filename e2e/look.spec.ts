@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { GOLDEN_HOUR } from '../src/palette';
 import { createGradeUniforms, gradeColor } from '../src/render/post/grade';
-import { PRESETS } from '../src/render/quality';
 import { BAKE_WALL_CLOCK_SLACK, MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
@@ -64,7 +63,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
 
   // Just above the horizon (below every cloud's base): warm, saturated amber / peach / rose,
-  // frame right (towards the sun) included. The physical sky (#52) keeps it: its art direction
+  // frame right (towards the sun) included. The painted sky (#134) keeps it: its art direction
   // pulls the hue to the palette's horizon colours.
   const expectWarmHorizon = async (where: string): Promise<void> => {
     const across = [0.2, 0.5, 0.8];
@@ -90,7 +89,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // is the palette's clear blue-violet everywhere (its skyUpper and skyTop, hue about 227–236),
   // not the warm low sky and not grey. Turned 60° along the line it faces the sun's azimuth
   // (PLAN §6, "The sun"), 38° below it: the painted dome's glow pulled it towards violet and
-  // paler there (#50 relaxed the bounds for it), but the physical sky's grade (#52) keeps its hue
+  // paler there (#50 relaxed the bounds for it), but the painted sky (#134) keeps its hue
   // pulled to the palette's upper sky, so every yaw holds the original bounds again.
   const expectBlueVioletUpperSky = async (where: string): Promise<void> => {
     for (const yaw of [0, -60, 60]) {
@@ -180,17 +179,19 @@ test('the surfaces draw as their CPU mirror, and their maps bake once, at the sw
 /**
  * The luma (sRGB bytes) of the top band of the widest cumulus at the paddies view with the
  * palette's flat cloud colours, before the clouds were lit (main at 04d0ff8, measured the same
- * way on the same pixels at Low and at High: 236.3 and 235.1). The lit clouds keep their
- * sunlit, cream tops at least this bright, within {@link TOP_LUMA_SLACK}.
+ * way on the same pixels at Low and at High: 236.3 and 235.1). The clouds keep their sunlit,
+ * cream tops at least this bright, within {@link TOP_LUMA_SLACK}. Since they are painted as masses
+ * of light and shade (#134), that is the lit quarter of the sunny half's tops, not the mean of all.
  */
 const UNLIT_TOP_LUMA = 235;
 const TOP_LUMA_SLACK = 4;
 
 /**
- * The lit clouds (#60) on a frozen view, the sky alone (no world, no carriage): a cumulus's
+ * The clouds (#60, #134) on a frozen view, the sky alone (no world, no carriage): a cumulus's
  * sun-facing rim (the sun is off frame right) is brighter than its centre, its underside is
- * bluer than its top (the sky's light below, the warm sun above), and its top is as bright as
- * the flat cream tops it had before it was lit (#60's review). The cumulus's pixels are told
+ * bluer than its top (the sky's light below, the warm sun above), its tops on the sun's side are
+ * brighter than on the other, and where they are lit as bright as the flat cream tops it had
+ * before it was lit (#60's review). The cumulus's pixels are told
  * from the sky's by drawing the frame with the cumulus layer and without it. Returns the numbers.
  */
 async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> {
@@ -202,9 +203,9 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const rows = 180;
   const grid = () => page.evaluate(([c, r]) => window.__windowSeat!.sampleGrid(c, r), [cols, rows] as const);
   const lit = await grid();
-  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false, 'cumulus'));
+  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false));
   const sky = await grid();
-  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(true, 'cumulus'));
+  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(true));
   const boxes = await page.evaluate(() => window.__windowSeat!.cloudBoxes());
 
   const at = (x: number, y: number): Pixel => {
@@ -219,9 +220,9 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const blueness = ([r, g, b]: Pixel): number => b / (r + g + b);
   const mean = (ps: Pixel[], f: (p: Pixel) => number): number => ps.reduce((s, p) => s + f(p), 0) / ps.length;
 
-  // The widest cumulus wholly on the canvas.
+  // The widest tower wholly on the canvas.
   const box = boxes
-    .filter((b) => b.layer === 'cumulus' && b.x0 > 0.01 && b.x1 < 0.99 && b.y0 > 0.01 && b.y1 < 0.99)
+    .filter((b) => b.kind === 'tower' && b.x0 > 0.01 && b.x1 < 0.99 && b.y0 > 0.01 && b.y1 < 0.99)
     .sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0))[0];
   expect(box, `${where}: a cumulus wholly in view: ${JSON.stringify(boxes)}`).toBeTruthy();
   const bx0 = Math.ceil(box!.x0 * cols);
@@ -274,7 +275,8 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const top = span(column.from + 1, column.from + fifth, (y) => at(column.at, y));
   const underside = span(column.to - fifth, column.to - 1, (y) => at(column.at, y));
   // Across the whole cloud: every column's top fifth, under its antialiased first pixel.
-  const band: Pixel[] = [];
+  const sunny: number[] = [];
+  const shady: number[] = [];
   for (let x = bx0; x <= bx1; x++) {
     let y = by0;
     while (y <= by1 && !cloud(x, y)) y++;
@@ -282,11 +284,15 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
     while (y <= by1 && cloud(x, y)) y++;
     const length = y - from;
     if (length < 5) continue;
-    for (let k = 1; k <= Math.max(2, Math.round(length / 5)); k++) band.push(at(x, from + k));
+    for (let k = 1; k <= Math.max(2, Math.round(length / 5)); k++) (x > (bx0 + bx1) / 2 ? sunny : shady).push(luma(at(x, from + k)));
   }
-  expect(band.length, `${where}: the cumulus's top band`).toBeGreaterThan(100);
+  for (const half of [sunny, shady]) expect(half.length, `${where}: the cumulus's top band`).toBeGreaterThan(100);
+  sunny.sort((a, b) => a - b);
+  const average = (vs: number[]): number => vs.reduce((s, v) => s + v, 0) / vs.length;
   const result: CloudLight = {
-    topLuma: mean(band, luma),
+    topLuma: sunny[Math.floor(sunny.length * 0.75)]!,
+    sunnyLuma: average(sunny),
+    shadyLuma: average(shady),
     rimLuma: mean(rim, luma),
     centreLuma: mean(centre, luma),
     topBlueness: mean(top, blueness),
@@ -295,6 +301,7 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const detail = `${where}: ${JSON.stringify({ ...result, box, row, column })}`;
   expect(result.rimLuma, detail).toBeGreaterThan(result.centreLuma + 4);
   expect(result.undersideBlueness, detail).toBeGreaterThan(result.topBlueness + 0.01);
+  expect(result.sunnyLuma, detail).toBeGreaterThan(result.shadyLuma + 15);
   expect(result.topLuma, detail).toBeGreaterThanOrEqual(UNLIT_TOP_LUMA - TOP_LUMA_SLACK);
 
   await page.evaluate(() => {
@@ -305,8 +312,11 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
 }
 
 interface CloudLight {
-  /** The mean luma of the top fifth of every column of the cloud. */
+  /** Of the top fifth of every column on the sun's side: the luma its brightest quarter is above, and the mean. */
   readonly topLuma: number;
+  readonly sunnyLuma: number;
+  /** The other side's mean. */
+  readonly shadyLuma: number;
   readonly rimLuma: number;
   readonly centreLuma: number;
   readonly topBlueness: number;
@@ -314,14 +324,13 @@ interface CloudLight {
 }
 
 for (const preset of ['low', 'high'] as const) {
-  test(`the clouds are lit at ${preset}: a cumulus's sun-facing rim is brighter than its centre, its underside bluer than its top, its top as bright as it was unlit`, async ({
+  test(`the clouds are lit at ${preset}: a cumulus's sun-facing rim is brighter than its centre, its underside bluer than its top, its lit tops as bright as they were unlit`, async ({
     page,
   }, testInfo) => {
     const problems = watchProblems(page);
     await page.setViewportSize(SMALL_VIEWPORT);
     // Ungraded: the light on the clouds, which the grade then softens on every surface alike.
     await openView(page, 'paddies', preset === 'low' ? undefined : preset, UNGRADED);
-    expect(await page.evaluate(() => window.__windowSeat!.cloudLayers)).toBe(PRESETS[preset].clouds.layers);
     const light = await expectLitCumulus(page, preset);
     await testInfo.attach(`cloud-light-${preset}`, { body: JSON.stringify(light), contentType: 'application/json' });
     console.log(`cloud light at ${preset}: ${JSON.stringify(light)}`);

@@ -200,7 +200,7 @@ describe('palette', () => {
   it('holds only numbers, so two entries can be blended field by field', () => {
     for (const [key, value] of Object.entries(GOLDEN_HOUR)) {
       if (key === 'ramp') continue;
-      expect(typeof value, key).toBe('number');
+      for (const v of Array.isArray(value) ? value : [value]) expect(typeof v, key).toBe('number');
     }
     for (const stop of GOLDEN_HOUR.ramp) {
       expect(typeof stop.from).toBe('number');
