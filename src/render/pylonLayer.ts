@@ -1,5 +1,5 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, Points } from 'three';
-import { PYLON, WIRE_RENDER_ORDER } from '../config';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, Points, type Vector2 } from 'three';
+import { CAMERA_FOV_DEG, PYLON, WIRE_RENDER_ORDER } from '../config';
 import { ALBEDO } from '../palette';
 import { pylonsIn, type Pylon } from '../world/pylons';
 import { catenaryDrop, catenaryParameter } from '../world/wires';
@@ -130,11 +130,25 @@ function writeWires(w: RibbonWriter, p: Pylon, q: Pylon, start: number): void {
   wire(onTower(p, start, 0, 0, p.height), onTower(q, start, 0, 0, q.height), sag * 0.7);
 }
 
+/** How far beyond the view's edge a tower still counts as in it (m): its arms, and the camera's sway. */
+const VIEW_MARGIN_M = 20;
+
+/**
+ * Whether a tower at (`x`, `lateral`), or the wires from it to one at (`nextX`, `nextLateral`), can be in the
+ * view of a train at x = 0 that sees `slope` metres to either side per metre out. The view is a wedge, so a
+ * straight span misses it only where both its ends lie past the same side.
+ */
+export function inView(x: number, lateral: number, nextX: number, nextLateral: number, slope: number): boolean {
+  const [a, b] = [slope * lateral + VIEW_MARGIN_M, slope * nextLateral + VIEW_MARGIN_M];
+  return !((x > a && nextX > b) || (x < -a && nextX < -b));
+}
+
 /** The far band's power lines: register in FAR_LAYERS (render/layers.ts). */
 export const pylonLayer: LayerKind<FarChunk> = {
   name: 'pylons',
   setup({ look }): LayerFactory<FarChunk> {
     const material = createWireMaterial(look, ALBEDO.pylon[0]);
+    const viewport = material.uniforms.uOutlineViewport!.value as Vector2;
     return {
       create(): FeatureLayer<FarChunk> {
         const object = new Group();
@@ -156,13 +170,26 @@ export const pylonLayer: LayerKind<FarChunk> = {
         const keeper = new Points(g, []);
         keeper.frustumCulled = false;
         object.add(mesh, keeper);
+        // Each tower, and the one its wires run to (x, lateral, x, lateral), on the line.
+        const spans = new Float64Array(MAX_PYLONS * 4);
+        let count = 0;
         return {
           object,
+          // A chunk's towers are spread over a kilometre and more, so their bounding sphere is in sight long before they are.
+          update({ distance }) {
+            const slope = (Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * viewport.x) / viewport.y;
+            let seen = false;
+            for (let i = 0; i < count && !seen; i++) seen = inView(spans[i * 4]! - distance, spans[i * 4 + 1]!, spans[i * 4 + 2]! - distance, spans[i * 4 + 3]!, slope);
+            mesh.visible = seen;
+          },
           build(far) {
             const w = new RibbonWriter(position.array as Float32Array, normal.array as Float32Array, index.array as Uint16Array);
+            count = 0;
             for (const { tower, next } of pylonsIn(far.seed, far.start, far.start + far.length).slice(0, MAX_PYLONS)) {
               writeTower(w, tower, far.start);
               if (next) writeWires(w, tower, next, far.start);
+              const end = next ?? tower;
+              spans.set([tower.x, tower.lateral, end.x, end.lateral], count++ * 4);
             }
             mesh.visible = w.indices > 0;
             g.setDrawRange(0, w.indices);
