@@ -314,9 +314,9 @@ export const WATERSIDE = {
   /** A clear river: a deep green-blue, and over its stony bed close by. */
   riverWater: 0x3f7f7c,
   riverShallow: 0x7fa08a,
-  /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon, turquoise over the sand. */
-  seaWater: 0x2f6fb0,
-  seaShallow: 0x5fb0b0,
+  /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon, turquoise over the sand, and dark enough that its waves show under a pale sky. */
+  seaWater: 0x1a4a86,
+  seaShallow: 0x4a9aa0,
   /** The surf breaking along the waterline. */
   surf: 0xfdf8ec,
   /** Tint over the grass on the valley floor and sides: a lush meadow. */

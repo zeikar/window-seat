@@ -268,8 +268,8 @@ test.describe('the render paths (#46)', () => {
       await page.goto(`./?seed=7&freeze=500&${query}`);
       await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
       expect(await page.evaluate(() => window.__windowSeat!.pipeline.path), query).toBe(path);
-      // The sky through the window is drawn: bright and warm, not the clear colour's black.
-      const pixel = await page.evaluate(() => window.__windowSeat!.readPixel(0.25, 0.2));
+      // The sky through the window is drawn: bright and warm on the sun's side, not the clear colour's black.
+      const pixel = await page.evaluate(() => window.__windowSeat!.readPixel(0.8, 0.2));
       expect(pixel[0], `${query}: ${pixel}`).toBeGreaterThan(150);
     }
     expect(errors).toEqual([]);
