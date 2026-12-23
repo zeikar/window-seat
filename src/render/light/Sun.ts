@@ -30,7 +30,7 @@ import { sunDirection, type Look } from '../toon';
 
 // The sun's cast shadows (#55; PLAN §6, "The sun" and "Quality presets and budgets"), as
 // cascades of three.js DirectionalLights with `castShadow`, following the sun's direction (the
-// look's `uSunDir`, which the physical sky owns and moves: Atmosphere.setSun, #52). Cascade 0 covers the carriage and the near band (view
+// look's `uSunDir`, which the atmosphere owns and moves: Atmosphere.setSun, #52). Cascade 0 covers the carriage and the near band (view
 // depth up to SUN_SHADOW_SPLIT_M), cascade 1 the middle band out to the preset's reach; Medium
 // has one map to its reach, Low none.
 //
@@ -178,7 +178,7 @@ export interface CascadeState {
 export type ShadowRenderer = Pick<WebGLRenderer, 'shadowMap' | 'initRenderTarget'>;
 
 /**
- * Where the sun comes from: the physical sky (render/atmosphere/luts.ts, Atmosphere), the sun's
+ * Where the sun comes from: the atmosphere (render/atmosphere/luts.ts, Atmosphere), the sun's
  * one owner, which writes the look's `uSunDir` and tells its listeners of every move.
  */
 export interface SunSource {

@@ -7,7 +7,7 @@ import { waitFrames, watchProblems } from './views';
 // The sky's image-based light (#54; src/render/light/ibl.ts): on Medium and up, the sky captured
 // into a cube one face a frame, then filtered into its PMREM and projected into its SH on the GPU;
 // on Low, the SH projected on the CPU. Either way it works only at startup and when the sun or
-// the palette moves: none over 300 frames of a fixed palette, and one whole refresh (6 faces,
+// the palette moves, or the clouds have slid on (src/render/light/ibl.test.ts): none over 300 frames of a fixed palette, and one whole refresh (6 faces,
 // then the PMREM and the SH) within 8 frames of a sun move, making no texture, program or
 // geometry. Drawn tiny, so the frames stay quick on SwiftShader.
 

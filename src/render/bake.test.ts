@@ -6,16 +6,14 @@ import {
   PerspectiveCamera,
   RepeatWrapping,
   SRGBColorSpace,
-  type ShaderMaterial,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BAKE_ALTOCUMULUS_SHAPES, BAKE_CIRRUS_SHAPES, BAKE_CLOUD_SHAPES, BAKE_SEED, POSTER_SEED } from '../config';
+import { BAKE_SEED, POSTER_SEED } from '../config';
 import { ALBEDO, GOLDEN_HOUR, POSTER } from '../palette';
 import {
   bakeCount,
   getBakedTextures,
   MOQUETTE_TILES_PER_SEAT,
-  paintCloud,
   paintGrass,
   paintImages,
   paintMoquette,
@@ -55,15 +53,9 @@ describe('painting', () => {
     const b = paintImages(7);
     const c = paintImages(8);
     expect(b.grass.data).toEqual(a.grass.data);
-    expect(b.clouds[0]?.data).toEqual(a.clouds[0]?.data);
+    expect(b.clouds.data).toEqual(a.clouds.data);
     expect(c.grass.data).not.toEqual(a.grass.data);
-    expect(c.clouds[0]?.data).not.toEqual(a.clouds[0]?.data);
-  });
-
-  it('paints the configured number of cloud shapes, each different', () => {
-    const { clouds } = paintImages(BAKE_SEED);
-    expect(clouds).toHaveLength(BAKE_CLOUD_SHAPES);
-    expect(clouds[1]?.data).not.toEqual(clouds[0]?.data);
+    expect(c.clouds.data).not.toEqual(a.clouds.data);
   });
 
   for (const [name, paint] of [
@@ -113,60 +105,6 @@ describe('painting', () => {
     expect(colours.size).toBeGreaterThan(8);
     // Warm, as the sand colours are.
     expect(red).toBeGreaterThan(blue);
-  });
-
-  it('paints a cumulus: clear edges, a flat base, lit above and shaded below', () => {
-    const r = paintCloud(BAKE_SEED);
-    // Transparent along the border, so the clamped edge never shows.
-    for (let x = 0; x < r.width; x++) {
-      expect(texel(r, x, 0)).toBeLessThan(128);
-      expect(texel(r, x, r.height - 1)).toBeLessThan(128);
-    }
-    for (let y = 0; y < r.height; y++) {
-      expect(texel(r, 0, y)).toBeLessThan(128);
-      expect(texel(r, r.width - 1, y)).toBeLessThan(128);
-    }
-    // Nothing below the flat base.
-    const base = Math.ceil(r.height * 0.8);
-    for (let y = base; y < r.height; y++) for (let x = 0; x < r.width; x++) expect(texel(r, x, y)).toBeLessThan(128);
-    // A substantial body.
-    let inside = 0;
-    for (let i = 0; i < r.width * r.height; i++) if ((r.data[i * 4] ?? 0) >= 128) inside++;
-    expect(inside).toBeGreaterThan(r.width * r.height * 0.15);
-    // Its lighting maps (#60; cloudBake.ts): the 2.5D normal (G: x, B: y) faces up over the upper
-    // half and down at the flat base, out to the left and right along each row's ends; the
-    // thickness (A) is 0 at the outline and grows inwards.
-    const normals = { upper: 0, upperN: 0, base: 0, baseN: 0, left: 0, right: 0, rows: 0 };
-    for (let y = 0; y < r.height; y++) {
-      let first = -1;
-      let last = -1;
-      for (let x = 0; x < r.width; x++) {
-        if (texel(r, x, y) < 128) continue;
-        if (first < 0) first = x;
-        last = x;
-        if (y < base / 2) {
-          normals.upper += texel(r, x, y, 2);
-          normals.upperN++;
-        } else if (y >= base - 4) {
-          normals.base += texel(r, x, y, 2);
-          normals.baseN++;
-        }
-      }
-      if (first < 0 || last - first < 20 || y >= base - 6) continue;
-      normals.left += texel(r, first, y, 1);
-      normals.right += texel(r, last, y, 1);
-      normals.rows++;
-    }
-    expect(normals.upper / normals.upperN).toBeGreaterThan(140);
-    expect(normals.base / normals.baseN).toBeLessThan(100);
-    expect(normals.left / normals.rows).toBeLessThan(90);
-    expect(normals.right / normals.rows).toBeGreaterThan(166);
-    const middle = Math.round(base * 0.6);
-    const row = Array.from({ length: r.width }, (_, x) => x).filter((x) => texel(r, x, middle) >= 128);
-    const edge = texel(r, row[0] ?? 0, middle, 3);
-    const deep = texel(r, Math.round(((row[0] ?? 0) + (row.at(-1) ?? 0)) / 2), middle, 3);
-    expect(edge).toBeLessThan(90);
-    expect(deep).toBeGreaterThan(200);
   });
 });
 
@@ -284,16 +222,14 @@ describe('baked textures', () => {
     expect(field.uniforms.uMap!.value).toBe(textures.grass);
     expect(bank.uniforms.uMap!.value).toBe(textures.grass);
 
-    // Two skies use the same cloud textures, one per layer.
+    // Two skies use the one atlas of clouds.
     const skyA = new Sky(look, getBakedTextures());
     const skyB = new Sky(look, getBakedTextures());
-    const maps = (sky: Sky): unknown[] => sky.layers.map((layer) => (layer.mesh.material as ShaderMaterial).uniforms.uMaps!.value);
-    expect(maps(skyA)).toEqual([textures.clouds.cumulus, textures.clouds.altocumulus, textures.clouds.cirrus]);
-    expect(maps(skyB).every((map, i) => map === maps(skyA)[i])).toBe(true);
+    for (const sky of [skyA, skyB]) expect(sky.clouds.material.uniforms.uClouds!.value).toBe(textures.clouds);
 
     // Running frames paints nothing more.
     const camera = new PerspectiveCamera();
-    for (let i = 0; i < 600; i++) skyA.update(1 / 60, camera);
+    for (let i = 0; i < 600; i++) skyA.update(1 / 60, camera, i);
     expect(bakeCount()).toBe(1);
   });
 
@@ -309,15 +245,9 @@ describe('baked textures', () => {
     expect(textures.waves.wrapS).toBe(RepeatWrapping);
     expect(textures.waves.wrapT).toBe(RepeatWrapping);
     expect(textures.waves.minFilter).toBe(LinearMipmapLinearFilter);
-    // One array texture per cloud layer, a layer of it per shape: data, mipmapped.
-    expect(textures.clouds.cumulus.image.depth).toBe(BAKE_CLOUD_SHAPES);
-    expect(textures.clouds.altocumulus.image.depth).toBe(BAKE_ALTOCUMULUS_SHAPES);
-    expect(textures.clouds.cirrus.image.depth).toBe(BAKE_CIRRUS_SHAPES);
-    for (const t of Object.values(textures.clouds)) {
-      expect(t.colorSpace).toBe(NoColorSpace);
-      expect(t.minFilter).toBe(LinearMipmapLinearFilter);
-      expect(t.wrapS).toBe(ClampToEdgeWrapping);
-    }
+    // The clouds' atlas: light, not colours.
+    expect(textures.clouds.colorSpace).toBe(NoColorSpace);
+    expect(textures.clouds.wrapS).toBe(ClampToEdgeWrapping);
     expect(textures.dither.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.wrapS).toBe(RepeatWrapping);
     // The poster atlas: colours, clamped (it does not tile), with no mipmaps, whose smaller

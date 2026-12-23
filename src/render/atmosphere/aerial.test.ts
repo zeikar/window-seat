@@ -6,9 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AERIAL_SKY_LIFT,
   AERIAL_START_M,
-  ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_SKY_VIEW_LUT,
-  ATMOSPHERE_TRANSMITTANCE_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   CAMERA_HEIGHT,
   RIDGE_FOG_STEPS,
@@ -17,7 +15,7 @@ import {
   RIDGE_LAYERS,
   RIDGE_SKY_LIFT,
 } from '../../config';
-import { ALBEDO, GOLDEN_HOUR, VILLAGE, type Palette } from '../../palette';
+import { ALBEDO, GOLDEN_HOUR, SUMMER_SKY, VILLAGE, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { createOutlineMaterial, createSurfaceMaterial, shadeSurface } from '../surface';
 import { applyPalette, createLook, sunDirection, type Look } from '../toon';
@@ -41,11 +39,9 @@ import {
 import { AERIAL_SKY_TERMS, AerialSkyFit, Atmosphere, atmosphereUniforms } from './luts';
 import {
   airExtinction,
-  atmosphereModel,
+  airOf,
   createLut,
-  fillMultiScatteringLut,
   fillSkyViewLut,
-  fillTransmittanceLut,
   lookupSky,
   luminance,
   skyViewInputs,
@@ -60,12 +56,8 @@ import {
 /** The golden-hour sky view, filled on the CPU as the fallback fills it. */
 function goldenHourSky(): Lut {
   const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin((GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180));
-  const trans = createLut(ATMOSPHERE_TRANSMITTANCE_LUT.width, ATMOSPHERE_TRANSMITTANCE_LUT.height);
-  const ms = createLut(ATMOSPHERE_MULTI_SCATTERING_LUT.width, ATMOSPHERE_MULTI_SCATTERING_LUT.height);
   const lut = createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height);
-  fillTransmittanceLut(inputs.model, trans);
-  fillMultiScatteringLut(inputs.model, trans, ms);
-  return fillSkyViewLut(inputs, trans, ms, lut);
+  return fillSkyViewLut(inputs, lut);
 }
 
 /** The sky at the horizon (or a sine `up` above it), `azimuthDeg` from the camera's starting view (-z), towards +x. */
@@ -84,7 +76,6 @@ function goldenHourFit(): Vector3[] {
   const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin((GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180));
   const fit = new AerialSkyFit();
   const out = Array.from({ length: AERIAL_SKY_TERMS }, () => new Vector3());
-  fit.setModel(inputs);
   fit.fit(inputs, out);
   return out;
 }
@@ -246,7 +237,7 @@ describe('aerial perspective and height fog', () => {
   it('takes the air from the palette’s atmosphere and the haze from the palette, in place', () => {
     const own = createLook(GOLDEN_HOUR);
     const extinction = own.uniforms.uAerialExtinction.value;
-    const physical = airExtinction(atmosphereModel(GOLDEN_HOUR), ATMOSPHERE_VIEW_ALTITUDE_KM, [0, 0, 0]);
+    const physical = airExtinction(airOf(GOLDEN_HOUR), ATMOSPHERE_VIEW_ALTITUDE_KM, [0, 0, 0]);
     expect(extinction.toArray()).toEqual(physical.map((e) => e / 1000));
     const hazier: Palette = { ...GOLDEN_HOUR, mieScale: 4, fogDensity: 1.5, fogFalloff: 0.02, fogMax: 0.8 };
     applyPalette(own, hazier);
@@ -315,7 +306,7 @@ describe('aerial perspective and height fog', () => {
     expect(at()).toEqual(golden);
     atmosphere.setSun(-30, 40);
     expect(at()).not.toEqual(golden);
-    atmosphere.setPalette({ ...GOLDEN_HOUR, sunIntensity: GOLDEN_HOUR.sunIntensity / 2 });
+    atmosphere.setPalette({ ...GOLDEN_HOUR, ...SUMMER_SKY });
     expect(light[0]!.x).toBeLessThan(golden[0]!);
     atmosphere.setPalette(GOLDEN_HOUR);
     expect(at()).toEqual(golden);
