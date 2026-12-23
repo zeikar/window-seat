@@ -1,4 +1,4 @@
-import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, Sphere, Vector3 } from 'three';
+import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
 import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
@@ -133,7 +133,11 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, treeColors(), wind, this.gustOrigin));
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
-    this.object.add(this.floor.mesh, this.flat, this.crowns);
+    // Never drawn, but in every frame's scene, so the near crowns' grid is there from the first
+    // (render/villages.ts): the first near tree may come long after the ride began.
+    const keeper = new Points(grids.crown, []);
+    keeper.frustumCulled = false;
+    this.object.add(this.floor.mesh, this.flat, this.crowns, keeper);
   }
 
   /** Draw the trees in a preset's way, and refill them for its pictures. */
