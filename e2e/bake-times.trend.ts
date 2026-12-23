@@ -6,8 +6,8 @@ import { RENDER_WAIT } from './timing';
 // The startup bake's times against their budgets (#89): not part of the suite. e2e-tools' dispatched
 // timing job runs it with the frame-time trend (`WS_TIMING=1 npx playwright test --project=timing`)
 // and writes the median, fastest and slowest of several fresh loads to the job summary: Low's
-// startup painting, the normal and ORM maps baked when Q first switches to Medium, and the two
-// together, each against its budget (e2e/budgets.ts), with a within/over verdict on the median.
+// startup painting, the normal and ORM maps baked when Q first switches to Medium, and both with
+// the grading LUT baked at the same switch, each against its budget (e2e/budgets.ts), with a within/over verdict on the median.
 // Wall clock on a shared runner, so it never gates; e2e/look.spec.ts holds one load's maps only
 // to BAKE_WALL_CLOCK_SLACK times their budget.
 
@@ -17,6 +17,7 @@ const LOADS = Number(process.env.WS_BAKE_LOADS ?? 7);
 interface BakeSample {
   readonly paintMs: number;
   readonly mapsMs: number;
+  readonly lutMs: number;
 }
 
 const median = (values: readonly number[]): number => {
@@ -36,13 +37,13 @@ test('startup bake times against their budgets', async ({ page }, testInfo) => {
       const low = { ...h.bakeTimes };
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' }));
       h.readPixel(0.5, 0.5);
-      return { preset: h.quality.preset, bakes: h.bakes, low, paintMs: h.bakeTimes.paintMs, mapsMs: h.bakeTimes.mapsMs };
+      return { preset: h.quality.preset, bakes: h.bakes, low, paintMs: h.bakeTimes.paintMs, mapsMs: h.bakeTimes.mapsMs, lutMs: h.gradeLut.bakeMs };
     });
     expect(sample.preset).toBe('medium');
     expect(sample.bakes).toBe(1);
     expect(sample.low.mapsMs).toBe(0);
     expect(sample.mapsMs).toBeGreaterThan(0);
-    samples.push({ paintMs: sample.paintMs, mapsMs: sample.mapsMs });
+    samples.push({ paintMs: sample.paintMs, mapsMs: sample.mapsMs, lutMs: sample.lutMs });
   }
 
   const row = (what: string, values: number[], budget: number): string => {
@@ -61,7 +62,7 @@ test('startup bake times against their budgets', async ({ page }, testInfo) => {
     '|---|---|---|---|---|---|---|',
     row('painting (Low, at startup)', samples.map((s) => s.paintMs), STARTUP_BAKE_BUDGET_MS),
     row('normal and ORM maps (at the switch)', samples.map((s) => s.mapsMs), MAP_BAKE_BUDGET_MS),
-    row('painting and maps together', samples.map((s) => s.paintMs + s.mapsMs), STARTUP_BAKE_BUDGET_MS),
+    row('all together, with the grading LUT', samples.map((s) => s.paintMs + s.mapsMs + s.lutMs), STARTUP_BAKE_BUDGET_MS),
     '',
   ].join('\n');
   console.log(summary);

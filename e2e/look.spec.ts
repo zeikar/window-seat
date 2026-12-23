@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { GOLDEN_HOUR } from '../src/palette';
+import { createGradeUniforms, gradeColor } from '../src/render/post/grade';
 import { PRESETS } from '../src/render/quality';
 import { BAKE_WALL_CLOCK_SLACK, MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
-import { openView, SMALL_VIEWPORT, watchProblems } from './views';
+import { openView, SMALL_VIEWPORT, UNGRADED, watchProblems } from './views';
 
 type Pixel = [number, number, number, number];
 
@@ -35,7 +37,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
 
   const state = await page.evaluate(() => {
     const h = window.__windowSeat;
-    return h && { clouds: h.clouds, cloudsInView: h.cloudsInView, bakes: h.bakes };
+    return h && { clouds: h.clouds, cloudsInView: h.cloudsInView, bakes: h.bakes, lutBakes: h.gradeLut.bakes };
   });
   expect(state?.clouds).toBeGreaterThan(0);
   expect(state?.cloudsInView).toBeGreaterThan(0);
@@ -46,6 +48,8 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   const lowBake = await page.evaluate(() => window.__windowSeat!.bakeTimes);
   expect(lowBake.mapsMs).toBe(0);
   expect(lowBake.paintMs).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
+  // Nor does Low bake the grade's LUT (#59): it has no final pass to read it.
+  expect(state?.lutBakes).toBe(0);
 
   // The sky is seen through the carriage window: the camera looks level, so the horizon is
   // straight out, a little above the canvas's middle. The streamed world's ridges stand there,
@@ -135,11 +139,13 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     const h = window.__windowSeat!;
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' }));
     h.readPixel(0.5, 0.5);
-    return { preset: h.quality.preset, bakes: h.bakes, ...h.bakeTimes };
+    return { preset: h.quality.preset, bakes: h.bakes, lutBakes: h.gradeLut.bakes, lutMs: h.gradeLut.bakeMs, ...h.bakeTimes };
   });
   expect(bake.preset).toBe('medium');
   expect(bake.bakes).toBe(1);
-  const report = `painting ${bake.paintMs.toFixed(1)} ms, normal and ORM maps ${bake.mapsMs.toFixed(1)} ms`;
+  // The grade's LUT (#59) too: baked at the switch, once.
+  expect(bake.lutBakes).toBe(1);
+  const report = `painting ${bake.paintMs.toFixed(1)} ms, normal and ORM maps ${bake.mapsMs.toFixed(1)} ms, grading LUT ${bake.lutMs.toFixed(1)} ms`;
   console.log(`startup bake: ${report}`);
   testInfo.annotations.push({ type: 'startup bake', description: report });
   if (bake.mapsMs > MAP_BAKE_BUDGET_MS) {
@@ -293,7 +299,8 @@ for (const preset of ['low', 'high'] as const) {
   }, testInfo) => {
     const problems = watchProblems(page);
     await page.setViewportSize(SMALL_VIEWPORT);
-    await openView(page, 'paddies', preset === 'low' ? undefined : preset);
+    // Ungraded: the light on the clouds, which the grade then softens on every surface alike.
+    await openView(page, 'paddies', preset === 'low' ? undefined : preset, UNGRADED);
     expect(await page.evaluate(() => window.__windowSeat!.cloudLayers)).toBe(PRESETS[preset].clouds.layers);
     const light = await expectLitCumulus(page, preset);
     await testInfo.attach(`cloud-light-${preset}`, { body: JSON.stringify(light), contentType: 'application/json' });
@@ -301,3 +308,51 @@ for (const preset of ['low', 'high'] as const) {
     expect(problems).toEqual([]);
   });
 }
+
+test("the palette's grade shows the same on both paths: in Low's materials, and on Medium from a LUT baked once", async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  await openView(page, 'paddies', 'low');
+  const read = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      const graded = h.sampleGrid(64, 36);
+      const bakes = h.gradeLut.bakes;
+      h.setGradeVisible(false);
+      const plain = h.sampleGrid(64, 36);
+      h.setGradeVisible(true);
+      return JSON.stringify({ preset: h.quality.preset, bakes, ms: h.gradeLut.bakeMs, bakesAfter: h.gradeLut.bakes, graded: [...graded], plain: [...plain] });
+    });
+  // Every pixel graded is the pixel ungraded put through the formula (render/post/grade.ts): but
+  // for the byte each is rounded to and dithered by, and, on Low, what is blended over the graded
+  // canvas (the glass, a cloud's edge), a few in a hundred.
+  const expectGraded = (json: string, where: string) => {
+    const { graded, plain, ...state } = JSON.parse(json) as { preset: string; bakes: number; ms: number; bakesAfter: number; graded: number[]; plain: number[] };
+    const grade = createGradeUniforms(GOLDEN_HOUR);
+    const off: number[] = [];
+    let moved = 0;
+    for (let i = 0; i < plain.length; i += 3) {
+      const from = plain.slice(i, i + 3) as [number, number, number];
+      const to = gradeColor(grade, { r: from[0] / 255, g: from[1] / 255, b: from[2] / 255 }, { r: 0, g: 0, b: 0 });
+      const seen = graded.slice(i, i + 3) as [number, number, number];
+      off.push(Math.max(Math.abs(seen[0] - to.r * 255), Math.abs(seen[1] - to.g * 255), Math.abs(seen[2] - to.b * 255)));
+      moved += Math.max(...from.map((x, c) => Math.abs(x - seen[c]!)));
+    }
+    off.sort((a, b) => a - b);
+    const detail = `${where}: ${JSON.stringify({ ...state, median: off[off.length >> 1], p90: off[Math.floor(off.length * 0.9)], moved: moved / off.length })}`;
+    console.log(`grade at ${detail}`);
+    expect(off[off.length >> 1], detail).toBeLessThan(2);
+    expect(off[Math.floor(off.length * 0.9)], detail).toBeLessThan(4);
+    expect(moved / off.length, detail).toBeGreaterThan(3);
+    return state;
+  };
+  // Low has no final pass, so it never bakes the LUT.
+  expect(expectGraded(await read(), 'Low')).toMatchObject({ preset: 'low', bakes: 0, bakesAfter: 0 });
+
+  // Q to Medium: baked at the switch, once; then once for each other grade asked for.
+  await page.evaluate(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' })));
+  const medium = expectGraded(await read(), 'Medium');
+  expect(medium).toMatchObject({ preset: 'medium', bakes: 1, bakesAfter: 3 });
+  expect(medium.ms).toBeLessThan(STARTUP_BAKE_BUDGET_MS);
+  expect(problems).toEqual([]);
+});
