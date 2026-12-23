@@ -59,7 +59,7 @@ uniform sampler2D uGrass;
 uniform float uTime;
 uniform vec4 uWave;
 uniform vec4 uFinish;
-uniform vec3 uMirror;
+uniform vec4 uMirror;
 uniform vec3 uDeep;
 uniform vec3 uShallow;
 uniform float uSurf;

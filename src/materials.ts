@@ -435,13 +435,22 @@ export const SURFACES = {
  *   seen more along it: still paddies at 5 to 10° should read as sky, not mud;
  * - `clouds`: how much of the mirrored sky has the clouds in it, where the preset's reflection
  *   does (the PMREM): the pale undersides over a shallow paddy, low contrast between its rows,
- *   greyed the pink and violet it mirrors on Low.
+ *   greyed the pink and violet it mirrors on Low;
+ * - `towers`: how much of the clouds' own painting, laid in where the hour has it there
+ *   (render/water/cloudMirror.ts), it holds together: all in a paddy, none in the sea's waves.
  */
 export const WATERS = {
-  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85, clouds: 0.35 },
-  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1 },
-  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1 },
+  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85, clouds: 0.35, towers: 1 },
+  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1, towers: 0.35 },
+  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1, towers: 0 },
 } as const;
+/**
+ * The clouds' painting laid in the water (render/water/cloudMirror.ts): `aside`: how far (rad) a wave's
+ * slope moves it, which breaks its outline; `strokes`, `breaks`: where it holds together less than the
+ * one it breaks up, under the first there is none, and how far a wave's slope counts in that; `bankM`:
+ * over how many metres along and across a paddy it thins out before the bank.
+ */
+export const CLOUD_IN_WATER = { aside: 0.9, strokes: [0.25, 0.85], breaks: 6, bankM: [9, 5] } as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
  * in place of its `rise`, `graze` and `clouds` above, which are Low's. A low sun's paddy is the brightest
@@ -498,12 +507,13 @@ export const WATER_PAINT = {
  * - `path`: where the facets, `steepen` times as steep as those that mirror the sky, turn the
  *   sun to the eye: GGX's denominator at `roughness`, full under `full` and none over `none`;
  * - `dash`: the crests whose slope towards the sun passes `none` to `full`, wherever one looks
- *   somewhat sunward, so there are a few with the sun outside the frame.
+ *   somewhat sunward, so there are a few with the sun outside the frame; and all round, `allRound` of
+ *   them, once the sun stands `high` (the sine of its height, from and to).
  */
 export const WATER_GLINT = {
   calmM: 220,
   path: { roughness: 0.35, steepen: 3, full: 0.03, none: 0.1, level: 5 },
-  dash: { none: 0.07, full: 0.12, level: 1.5 },
+  dash: { none: 0.07, full: 0.12, level: 1.5, allRound: 0.6, high: [0.35, 0.6] },
 } as const;
 
 /**

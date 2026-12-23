@@ -825,7 +825,7 @@ describe('sun shadows (#55)', () => {
     // A cast shadow on the water hides the sun's glints there too, on the sea as on a paddy.
     expect(normaliseGlsl(WATER_GLSL)).toContain(normaliseGlsl('* streak + 1.5000 * crest) * lit);'));
     expect(waterside).toContain(normaliseGlsl('body, uFinish, uMirror, sunLit);'));
-    expect(ground).toContain(normaliseGlsl('uPaddyFinish, uPaddyMirror, sunLit);'));
+    expect(ground).toContain(normaliseGlsl('uPaddyFinish, mirror, sunLit);'));
     // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
     const n = new Vector3(0, 1, 0);
     const base = new Color(0.4, 0.5, 0.3);

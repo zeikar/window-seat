@@ -202,6 +202,8 @@ export interface Palette {
   /** How much of the mirrored sky is that paint (0–1; the rest, on the presets that have it, the true reflection), and the least share of the water that mirrors at all. */
   readonly waterPaint: number;
   readonly waterMirror: number;
+  /** How much of the towers' own painting lies in it, over all that (0–1; render/water/cloudMirror.ts). */
+  readonly waterCloud: number;
 
   // Inside the carriage (#66; render/light/cabin.ts).
   /** The ceiling lights: on what is turned to them, in the shadow band, and in every band; and how strong they are beside the window. */
@@ -321,6 +323,7 @@ export const GOLDEN_HOUR: Palette = {
   waterDeep: 0x3270ba,
   waterPaint: 0.75,
   waterMirror: 0.82,
+  waterCloud: 0,
 
   cabinLit: 0xfff4e0,
   cabinShade: 0x7488c0,
@@ -358,14 +361,14 @@ export const SUMMER_DAY: Palette = {
   skySunward: [0xd2f0f8, 0xa0daf4, 0x5bb1ec, 0x2c88df, 0x1766ca, 0x0d46a6],
   groundHaze: 0x8fb4cc,
 
-  sunElevationDeg: 47,
-  sunAzimuthDeg: 112,
-  sun: 0xfff6e2,
+  sunElevationDeg: 37,
+  sunAzimuthDeg: 152,
+  sun: 0xfffaf0,
   sunGlow: 0xffffff,
   skyGlow: 0,
 
-  shadowTint: 0xa2b4c8,
-  shadeColour: 0x4a64b0,
+  shadowTint: 0x7484a0,
+  shadeColour: 0x32467e,
   skyLightChroma: 0.08,
   ambient: 0x201f1c,
   ramp: [
@@ -382,42 +385,43 @@ export const SUMMER_DAY: Palette = {
   cloudTop: 0xffffff,
   cloudHaze: 0xb4e2f4,
 
-  fogDensity: 0.9,
-  hazeAway: 0xa9d6ee,
-  hazeSunward: 0xbfe2f2,
+  fogDensity: 0.45,
+  hazeAway: 0x8cc6ec,
+  hazeSunward: 0xa4d4f0,
   bloomStrength: 0.2,
   shaftStrength: 0,
 
-  fieldTint: [0xb8e890, 0xdcf4a0, 0xf2fcc0],
-  grassTint: 0xa8e0ff,
-  grassBlade: [0x26704a, 0x55a648, 0xb4dc68],
-  rice: [0x3f9a34, 0x62bc3c, 0x96dc4c],
+  fieldTint: [0xb4f08c, 0xdcfc9c, 0xf4ffc0],
+  grassTint: 0xc4f4ff,
+  grassBlade: [0x2a7c46, 0x5cb440, 0xc0ea62],
+  rice: [0x3fa232, 0x66c83a, 0xa0ea4c],
   riceBlade: [0x1f8040, 0x4fbe3c, 0xb6ee58],
   fieldSoil: 0x6f8a3c,
   stubble: 0x9ed04c,
   track: [0xb09a78, 0xcbb692, 0xdccaa8],
   treeBroad: [0x145252, 0x1f7352, 0x4fa336, 0x93d044, 0xdaf27c],
   treeConifer: [0x114650, 0x1a6250, 0x37893e, 0x74b844, 0xb9df6c],
-  treeWood: [0x175c58, 0x23785a, 0x3f9648, 0x74bb4c, 0xb0d968],
+  treeWood: [0x08404e, 0x125a44, 0x1e7e2e, 0x4ea22c, 0x9cd24e],
   treeBark: [0x4a3f4c, 0xc09470],
-  ridge: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
-  ridgeSunward: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
-  ridgeLit: [0x4f9a5c, 0x5a96a4, 0x70aad2, 0x98cdea],
+  ridge: [0x246858, 0x276c90, 0x3a80c0, 0x66aae0],
+  ridgeSunward: [0x246858, 0x276c90, 0x3a80c0, 0x66aae0],
+  ridgeLit: [0x408c48, 0x407e98, 0x4c90c8, 0x74b4e4],
 
   bounce: 0x26301a,
-  waterAway: 0x3c9ae6,
-  waterAcross: 0x4aa4ea,
-  waterSunward: 0x66b4ee,
-  waterDeep: 0x1f6cc4,
-  waterPaint: 0.45,
-  waterMirror: 0.45,
+  waterAway: 0x348cea,
+  waterAcross: 0x409cee,
+  waterSunward: 0x68b8f4,
+  waterDeep: 0x1f74d4,
+  waterPaint: 0.85,
+  waterMirror: 0.8,
+  waterCloud: 0.6,
 
   cabinLit: 0xffffff,
   cabinShade: 0x86a4d0,
   cabinLamp: 1.5,
-  cabinSun: 0xfff2d8,
-  cabinSunLevel: 2,
-  cabinPile: 0x6fa4ff,
+  cabinSun: 0xfffcf2,
+  cabinSunLevel: 1.6,
+  cabinPile: 0xb6cae0,
   cabinSky: 0xcfe8ff,
   cabinLand: 0x9ec08a,
 
@@ -470,8 +474,8 @@ export const WATERSIDE = {
   riverWater: 0x3f7f7c,
   riverShallow: 0x7fa08a,
   /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon, turquoise over the sand, and dark enough that its waves show under a pale sky. */
-  seaWater: 0x1a4a86,
-  seaShallow: 0x4a9aa0,
+  seaWater: 0x0f62b4,
+  seaShallow: 0x34bcbc,
   /** The surf breaking along the waterline. */
   surf: 0xfdf8ec,
   /** Tint over the grass on the valley floor and sides: a lush meadow. */
