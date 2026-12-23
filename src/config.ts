@@ -684,12 +684,13 @@ export const DAY_STATIONS = [
 export const DAY_START_REST_S = 120;
 /**
  * The sun's own way through an open passage: near one end (up to the share `from`), then across to
- * near the other (`to`), then on. The shares are those between which no sun falls on the seats or
- * the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out at `earliest` of the
+ * near the other (`to`), then on. Between them hardly any sun falls on
+ * the seats, and none on the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out at `earliest` of the
  * passage, or in a tunnel that comes before `latest`, or once the next stop is `clearOfStopM` beyond the
- * crossing's end, braking and all.
+ * crossing's end, braking and all. At a stop all of the passage stands still: it slows with the train below
+ * `fullAtMps` (m/s).
  */
-export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 250, earliest: 0.3, latest: 0.7 } as const;
+export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 250, earliest: 0.3, latest: 0.7, fullAtMps: 3 } as const;
 /**
  * In a tunnel a change takes at least `leastS` of hidden view, is done `marginS` before the light
  * (the renderer follows some frames behind), and the sun crosses in `crossingS`, or less.
@@ -698,7 +699,7 @@ export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
 /**
  * How often each thing moves as the day passes (render/LiveHour.ts), by how far it has to go: the colours by
  * this share of the passage, some ten times a second in its middle, and the sun by this angle (degrees), so
- * every frame of its crossing. No step moves a colour by a level.
+ * every frame of its crossing. A step moves a colour by a level at most.
  */
 export const DAY_STEP = { share: 0.0005, sunDeg: 0.02 } as const;
 /**

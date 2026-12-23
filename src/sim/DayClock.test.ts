@@ -101,14 +101,30 @@ describe('DayClock', () => {
       expect(between).toBeLessThan(DAY_CROSSING.lengthM / 20 + 0.1);
     });
 
-    it('crosses by the distance ridden, so it stands with the train', () => {
+    it('crosses by the distance ridden', () => {
+      const out = [10, 20].map((speed) => {
+        const clock = new DayClock(OPEN, lineWith());
+        let [from, to] = [0, 0];
+        run(clock, 209, {
+          speed,
+          each: (_, x) => {
+            from ||= clock.crossing ? x : 0;
+            to ||= clock.sun >= DAY_CROSSING.to ? x : 0;
+          },
+        });
+        return to - from;
+      });
+      for (const length of out) expect(Math.abs(length - DAY_CROSSING.lengthM)).toBeLessThan(5);
+    });
+
+    it('stands with the train, and the colours with it: at a stop no shadow creeps', () => {
       const clock = new DayClock(OPEN, lineWith());
       run(clock, 90);
       expect(clock.crossing).toBe(true);
       const { sun, share } = clock;
       for (let i = 0; i < 100; i++) clock.update(0.05, 1800, 0);
       expect(clock.sun).toBe(sun);
-      expect(clock.share).toBeGreaterThan(share);
+      expect(clock.share).toBe(share);
     });
 
     it('waits for a stop to be behind, and does not cross into one', () => {
@@ -187,12 +203,11 @@ describe('DayClock', () => {
       let day = 0;
       let last = 0;
       for (let t = 0; t < 2 * 3600; t += 0.1) {
-        const { from, resting } = clock;
-        const sun = clock.sun;
+        const { from, resting, share, sun } = clock;
         ride.update(0.1);
         clock.update(0.1, ride.distance, ride.speed);
         if (from === 1 && !resting) expect(tunnelHidesView(seed, ride.distance)).toBe(true);
-        if (ride.state === 'STOPPED' && sun >= DAY_CROSSING.from && sun < DAY_CROSSING.to) expect(clock.sun).toBe(sun);
+        if (ride.state === 'STOPPED' && !resting && clock.from === 0) expect([clock.share, clock.sun]).toEqual([share, sun]);
         if (clock.from === from) continue;
         if (clock.from === 1 && last === 0 && golden.length < seed) golden.push(t);
         if (clock.from === 0) {

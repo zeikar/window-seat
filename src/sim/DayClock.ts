@@ -41,12 +41,13 @@ type SunPhase = 'near' | 'crossing' | 'far';
  * The day is a round of hours it rests in, any number of them: the summer afternoon and the golden
  * hour now, the night to come (#139). It rests in each, then goes on to the next:
  *
- * - In the open, over the passage: {@link share}, by which everything mixes but the sun's bearing,
+ * - In the open, over the passage, while the train rides: at a stop the light stands with it, for there
+ *   the eye would find a shadow that creeps. {@link share}, by which everything mixes but the sun's bearing,
  *   goes evenly with soft ends. The sun's bearing, {@link sun}, keeps its own time. Between the two
  *   hours the sun passes along the train, lighting neither the seats nor the platform's side, so it
  *   stays near one end, then crosses to near the other as if the line took a bend: over
- *   DAY_CROSSING.lengthM of line, by distance, so it stands still with the train. It crosses in a tunnel if one
- *   comes in time, unseen; else where no stop is near.
+ *   DAY_CROSSING.lengthM of line, by distance. It crosses in a tunnel if one comes in time, unseen; else
+ *   where no stop is near.
  * - In a tunnel, all of it at once while the window shows only the wall: whole before the light
  *   comes back, however short the tunnel. The way for two hours which nothing beautiful lies between.
  */
@@ -128,8 +129,9 @@ export class DayClock {
     const { exit, passage } = this.station;
     if (exit === 'tunnel') this.way = this.hurry(this.way, dt, passage, this.timeHidden(distance, speed));
     else {
-      this.way = Math.min(this.way + dt / passage, 1);
-      this.moveSun(dt, distance, speed);
+      const step = dt * Math.min(speed / DAY_CROSSING.fullAtMps, 1);
+      this.way = Math.min(this.way + step / passage, 1);
+      this.moveSun(step, distance, speed);
     }
     if (this.way === 1 && (exit === 'tunnel' || this.tail === 1)) this.restIn(this.to);
   }
@@ -138,6 +140,7 @@ export class DayClock {
     return this.stations[this.at]!;
   }
 
+  /** `dt`: the passage's time (s), which the crossing goes without, but for a tunnel's. */
   private moveSun(dt: number, distance: number, speed: number): void {
     if (this.phase === 'near') {
       if (!this.mayCross(distance, speed)) return;
