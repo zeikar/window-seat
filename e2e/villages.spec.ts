@@ -72,7 +72,7 @@ const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
 /**
  * Dark blue-grey kawara (in the light of golden hour): dark, clearly bluer than red and hardly
  * greener, which the purple far ridges, grass, foliage, plaster and sky are not (roofs in shade read
- * about [42,45,68], down to [39,42,61]; a ridge behind them about [134,114,144]; a garden tree's crown
+ * about [42,45,68], down to [39,42,61]; a ridge behind them, before #128, about [134,114,144]; a garden tree's crown
  * in shade behind a roof was [64,85,98], bluer than red but green over it). Bluer by a ratio, not by a
  * number of bytes, which shrinks with the shade's own brightness (#128).
  */

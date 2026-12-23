@@ -35,7 +35,8 @@ export async function expectSurfaceProbe(page: Page, where: string): Promise<voi
   expect(hr, detail).toBeGreaterThanOrEqual(lr);
   expect(hr, detail).toBeGreaterThan(hb);
   const [fr, , fb] = probe.shadowFlatSky;
-  expect(sb / Math.max(sr, 1), detail).toBeGreaterThan((fb / Math.max(fr, 1)) * 1.1);
+  // By a little: the sky lends a tenth of its colour (palette.ts, skyLightChroma).
+  expect(sb / Math.max(sr, 1), detail).toBeGreaterThan((fb / Math.max(fr, 1)) * 1.03);
   expect(sb / Math.max(sr, 1), detail).toBeGreaterThan(1.25);
   expect(sr - sg, detail).toBeLessThan(8);
 
