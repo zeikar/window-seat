@@ -437,4 +437,16 @@ describe('the village and forest layers', () => {
     }
     world.dispose();
   });
+
+  it('keep every slot’s walls and hedges in the scene from the first frame, though none is drawn there, so none is uploaded mid-ride (#127)', () => {
+    const world = new World(look, textures, { seed: 7 });
+    world.prime(500);
+    const groups = middleLayers(world, 'hamlet-edges').map((layer) => layer.object);
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) {
+      const edges = instanced(group, 'hamlet-boundaries');
+      expect(group.children.some((o) => o instanceof Points && o.geometry === edges.geometry && o.visible && !o.frustumCulled)).toBe(true);
+    }
+    world.dispose();
+  });
 });

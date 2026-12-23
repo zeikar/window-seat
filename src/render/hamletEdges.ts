@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Points, Sphere, Vector3 } from 'three';
 import { HAMLET_HEDGE_STEP, HAMLET_WALL, SHRINE_GATE, SHRINE_HALL } from '../config';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
@@ -456,7 +456,11 @@ export const hamletEdgeLayer: LayerKind<ChunkDescription> = {
         const mesh = new InstancedMesh(geometry, material, 1);
         mesh.name = 'hamlet-boundaries';
         mesh.visible = false;
-        object.add(mesh);
+        // Never drawn, but in every frame's scene, so its buffers are there from the first (render/villages.ts):
+        // a farmstead's hedge may stand out in the fields, first drawn long after the ride began.
+        const keeper = new Points(geometry, []);
+        keeper.frustumCulled = false;
+        object.add(mesh, keeper);
         /** How many vertices the last chunk wrote. */
         let filled = 0;
         return {
