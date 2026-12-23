@@ -455,7 +455,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
     },
     uniforms: {
       ...skyColorUniforms(look),
-      ...waterUniforms(look, waves),
+      ...waterUniforms(look, waves, 'paddy'),
       ...skyLightUniforms(look),
       uPaddyWave: { value: wave },
       uPaddyFinish: { value: finish },

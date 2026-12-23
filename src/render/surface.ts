@@ -305,7 +305,9 @@ uniform vec3 uBounce;
   uniform float uLampsOn;
   uniform vec4 uLamps[${LAMP_KINDS}];
   uniform float uLampWash;
+  uniform vec3 uPaneSky;
   flat varying vec2 vGlow;
+  flat varying vec3 vPane;
 #endif
 ${CABIN_VERTEX_GLSL}
 ${NORMAL_GLSL}
@@ -345,6 +347,7 @@ void main() {
   #endif
   #ifdef USE_SURFACE_MAP
     vGlow = vec2(uGlow, 0.0);
+    vPane = vec3(1.0);
     // Lamps close over it light the whole of it, their light laid on by the way it faces.
     if (uLampWash > 0.0) vGlow = vec2(uLampWash * smoothstep(0.06, 0.2, uLampsOn) * (0.6 + 0.4 * vNormalW.y), 1.0);
     if (vUv.x < -${LAMP_U - 1}.0) {
@@ -360,6 +363,8 @@ void main() {
       float on = step(0.02 + 0.95 * moment, uLampsOn);
       vUv += on * kind.xy;
       vGlow = vec2(on * kind.w, kind.z);
+      // A pane not lit has the hour's sky lying in it.
+      if (lamp >= ${LAMP_MOMENTS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
   #endif
   #ifdef SURFACE_NORMAL_MAP
@@ -554,6 +559,8 @@ uniform float uInk;
   uniform sampler2D uMap;
   // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and how much of the whole does.
   flat varying vec2 vGlow;
+  // The hour's sky in a pane, white for all else.
+  flat varying vec3 vPane;
 #endif
 varying vec3 vNormalW;
 varying vec3 vWorld;
@@ -579,7 +586,7 @@ void main() {
   #endif
   #ifdef USE_SURFACE_MAP
     vec4 texel = texture2D(uMap, vUv);
-    base *= texel.rgb;
+    base *= texel.rgb * vPane;
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;

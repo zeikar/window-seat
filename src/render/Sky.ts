@@ -24,6 +24,7 @@ import {
   CLOUD_LIGHT_EDGE,
   CLOUD_LIGHT_TOP,
   CLOUD_SUN_CLEARANCE_DEG,
+  SUN_DISC_RADIUS_DEG,
   CLOUD_SUN_EASE_DEG,
   CLOUD_SUN_FADE_DEG,
   CLOUD_SUN_HAZE,
@@ -63,6 +64,10 @@ void main() {
 }
 `;
 
+/** How far out from the disc the moon's glow lies: as a difference of cosines, and in the disc's radii. */
+const MOON_GLOW_COS = 0.01;
+const MOON_GLOW_REACH = Math.sqrt(1 + MOON_GLOW_COS / (1 - Math.cos(SUN_DISC_RADIUS_DEG * DEG)));
+
 const DOME_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 ${SKY_COLOR_GLSL}
@@ -86,6 +91,17 @@ vec3 stars(vec3 dir) {
     * ((0.1 + 1.4 * bright) * (1.0 - smoothstep(0.35 * size, size, r)) * step(0.72, h.z) * smoothstep(0.015, 0.16, dir.y));
 }
 
+// How deep in one of the moon's seas a place on its disc lies (0–1): a few round ones run together.
+float moonSeas(vec2 p) {
+  float s = 0.0;
+  s += 1.0 - smoothstep(0.1, 0.42, length((p - vec2(-0.3, 0.32)) * vec2(1.0, 1.15)));
+  s += 1.0 - smoothstep(0.08, 0.34, length(p - vec2(0.24, 0.36)));
+  s += 1.0 - smoothstep(0.06, 0.32, length((p - vec2(0.44, 0.02)) * vec2(1.0, 0.85)));
+  s += 1.0 - smoothstep(0.1, 0.46, length((p - vec2(-0.52, -0.1)) * vec2(1.3, 0.8)));
+  s += 0.7 * (1.0 - smoothstep(0.05, 0.26, length(p - vec2(-0.16, -0.36))));
+  return min(s, 1.0);
+}
+
 void main() {
   // The painted sky (below the horizon, the painted ground haze), read from the sky-view table.
   vec3 color = skyColor(vDir);
@@ -95,11 +111,21 @@ void main() {
   // Found from the interpolated direction with a margin, then measured on the unit one. Its
   // radiance clips every channel until #58's bloom spreads it (config.ts, SUN_DISC_RADIANCE), so
   // the limb darkening shows only then.
-  if (dot(vDir, uSunDir) > uSunDiscCos - 0.01) {
+  if (dot(vDir, uSunDir) > uSunDiscCos - ${MOON_GLOW_COS.toFixed(3)}) {
     float cosSun = dot(normalize(vDir), uSunDir);
     float x = sqrt(max(1.0 - cosSun, 0.0) / (1.0 - uSunDiscCos));
     vec3 limb = pow(vec3(sqrt(max(1.0 - x * x, 0.0))), vec3(${SUN_LIMB_DARKENING.join(', ')}));
-    color = mix(color, uSunDiscRadiance * limb, 1.0 - smoothstep(0.85, 1.0, x));
+    vec3 disc = uSunDiscRadiance * limb;
+    if (uStars > 0.0) {
+      // Among the stars it is the moon's (#139): its seas a shade darker, and a soft light about it.
+      vec3 aside = normalize(vec3(-uSunDir.z, 0.0, uSunDir.x));
+      vec3 off = normalize(vDir) - uSunDir;
+      vec2 p = vec2(dot(off, aside), dot(off, cross(aside, uSunDir))) / sqrt(2.0 * (1.0 - uSunDiscCos));
+      disc = mix(disc, uSunDiscRadiance * mix(vec3(1.0), vec3(0.5, 0.54, 0.6), moonSeas(p)), uStars); // palette-guard: not a colour
+      float halo = max(1.0 - x / ${MOON_GLOW_REACH.toFixed(2)}, 0.0);
+      color += uSunDiscRadiance * uStars * (0.02 * halo * halo + 0.09 * halo * halo * halo * halo * halo * halo);
+    }
+    color = mix(color, disc, 1.0 - smoothstep(0.85, 1.0, x));
   }
 
   gl_FragColor = vec4(color, 1.0);

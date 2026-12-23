@@ -3,7 +3,7 @@ import { CAMERA_HEIGHT, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VEND
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
-import { STREET_LAMP, streetLamps, type LampMount } from '../world/lamps';
+import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
 import { capGlow, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
@@ -21,20 +21,25 @@ import { vendingMoment } from './villages';
 const MAX_POOLS = 128;
 const MAX_HALOS = 160;
 const MAX_STREET = 32;
+/** Farther out than this (m) a street lamp is drawn by its light alone: its post is under a pixel wide. */
+const LAMP_SEEN_M = 90;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
 /** Over the ground, clear of it in the depth buffer (m). */
 const OVER_M = 0.04;
 
-/** A street lamp: its arm, its shade and its bulb, and its post where it has one. Origin at the foot, its arm along +z. */
-function streetLampGeometry(mount: LampMount): BufferGeometry {
-  const { height, reach } = STREET_LAMP[mount];
+/**
+ * A street lamp: its arm, its shade, its bulb and its post, which on a pole of the line's stands inside
+ * that, so that every lamp is one mesh. Origin under the lamp's height, its arm along +z.
+ */
+function streetLampGeometry(): BufferGeometry {
+  const { height, reach } = STREET_LAMP.post;
   const parts: BufferGeometry[] = [];
-  if (mount === 'post') parts.push(paint(turned([[0.06, 0], [0.045, height + 0.12]], 6, true), POLE_FITTINGS.steel));
+  parts.push(paint(turned([[0.06, 0], [0.045, height + 0.12]], 4, true), POLE_FITTINGS.steel));
   parts.push(paint(box([0.04, 0.04, reach], [0, height + 0.14, reach / 2]), POLE_FITTINGS.steel));
-  const shade = turned([[0.21, 0], [0.17, 0.06], [0.05, 0.13], [0.04, 0.2]], 8, true);
-  const bulb = turned([[0.02, -0.07], [0.1, -0.05], [0.13, 0.01]], 8);
+  const shade = turned([[0.21, 0], [0.16, 0.07], [0.04, 0.18]], 6, true);
+  const bulb = turned([[0.02, -0.07], [0.13, 0.01]], 6);
   for (const [g, hex] of [[shade, POLE_FITTINGS.drum], [bulb, STATION.lampTube]] as const) {
     g.translate(0, height, reach);
     parts.push(paint(g, hex));
@@ -134,7 +139,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   const shut = chunk.features.filter((f) => f.kind === 'bridge' || f.kind === 'tunnel' || f.kind === 'station').sort((a, b) => a.x0 - b.x0);
   let from = 0;
   const lay = (x0: number, x1: number): void => {
-    if (x1 > x0) pools.add(GLOW.train, 'train', 0.12, 0, OVER_M + 0.02, -12, 15, 7, 0.8, [x0, x1, -1e6, 1e6]);
+    if (x1 > x0) pools.add(GLOW.train, 'train', 0.12, 0, OVER_M + 0.02, -12, 20, 7, 0.95, [x0, x1, -1e6, 1e6]);
   };
   for (const f of shut) {
     lay(from, Math.min(f.x0, chunk.length));
@@ -153,7 +158,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
     pool.polygonOffset = true;
     pool.polygonOffsetFactor = -1;
     pool.polygonOffsetUnits = -4;
-    const street = { pole: streetLampGeometry('pole'), post: streetLampGeometry('post') };
+    const street = streetLampGeometry();
     const follow = (): void => {
       for (const material of [pool, halo]) {
         material.visible = lampsLit(look);
@@ -177,12 +182,9 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         };
         const pools = glows('lamp-pools', pool, MAX_POOLS, -0.6);
         const halos = glows('lamp-halos', halo, MAX_HALOS, -0.5);
-        const lamps = (['pole', 'post'] as const).map((mount) => {
-          const mesh = new InstancedMesh(street[mount], kit.fittingMaterial, MAX_STREET);
-          mesh.name = `street-lamp-${mount}`;
-          object.add(mesh);
-          return mesh;
-        });
+        const lamps = new InstancedMesh(street, kit.fittingMaterial, MAX_STREET);
+        lamps.name = 'street-lamps';
+        object.add(lamps);
         return {
           object,
           build(chunk) {
@@ -190,30 +192,26 @@ export const lampLayer: LayerKind<ChunkDescription> = {
             writeLights(chunk, pools, halos);
             pools.close();
             halos.close();
-            const all = streetLamps(chunk);
-            (['pole', 'post'] as const).forEach((mount, k) => {
-              const mesh = lamps[k]!;
-              let n = 0;
-              for (const l of all) {
-                if (l.mount !== mount || n >= MAX_STREET) continue;
-                mesh.matrix.makeRotationY(l.rotation).setPosition(l.x, 0, -l.lateral);
-                mesh.setMatrixAt(n++, mesh.matrix);
-              }
-              mesh.matrix.identity();
-              mesh.count = n;
-              mesh.visible = n > 0;
-              mesh.instanceMatrix.needsUpdate = true;
-              if (n > 0) mesh.computeBoundingSphere();
-            });
+            let n = 0;
+            for (const l of streetLamps(chunk)) {
+              if (l.lateral > LAMP_SEEN_M || n >= MAX_STREET) continue;
+              lamps.matrix.makeRotationY(l.rotation).setPosition(l.x, STREET_LAMP[l.mount].height - STREET_LAMP.post.height, -l.lateral);
+              lamps.setMatrixAt(n++, lamps.matrix);
+            }
+            lamps.matrix.identity();
+            lamps.count = n;
+            lamps.visible = n > 0;
+            lamps.instanceMatrix.needsUpdate = true;
+            if (n > 0) lamps.computeBoundingSphere();
           },
           dispose() {
-            for (const mesh of [pools.mesh, halos.mesh, ...lamps]) mesh.dispose();
+            for (const mesh of [pools.mesh, halos.mesh, lamps]) mesh.dispose();
           },
         };
       },
       update: follow,
       dispose() {
-        for (const g of [disc, street.pole, street.post]) g.dispose();
+        for (const g of [disc, street]) g.dispose();
         pool.dispose();
         halo.dispose();
       },

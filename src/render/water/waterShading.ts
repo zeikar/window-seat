@@ -1,4 +1,4 @@
-import { type IUniform, type ShaderMaterial, type Texture, Vector4 } from 'three';
+import { type IUniform, type ShaderMaterial, type Texture, Vector2, Vector4 } from 'three';
 import { WATER_FAR_M, WATER_NEAR_M, WAVE_FINE, WAVES } from '../../config';
 import { CLOUD_IN_WATER, SURFACES, WATER_GLINT, WATER_PAINT, WATERS, type WaterKey } from '../../materials';
 import { WAVE_LAYER } from '../bakeMaps';
@@ -50,6 +50,8 @@ ${SLOPE_TILES_GLSL}
 uniform vec4 uWaveDrift;
 uniform vec3 uWaterPaint[4];
 uniform vec3 uWaterMirror;
+// The sun's path on this water: how steep its waves are, and how many strokes it breaks into.
+uniform vec2 uGlintPath;
 ${ENV_MAP_GLSL}
 ${CLOUD_MIRROR_GLSL}
 
@@ -133,10 +135,16 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   float allRound = ${f(dash.allRound)} * smoothstep(${f(dash.high[0])}, ${f(dash.high[1])}, uSunDir.y);
   if (sunward > 0.0 || allRound > 0.0) {
     vec3 h = uSunDir - dir;
-    vec3 m = vec3(glinting.x * ${f(path.steepen)}, 1.0, glinting.y * ${f(path.steepen)});
+    vec3 m = vec3(glinting.x * uGlintPath.x, 1.0, glinting.y * uGlintPath.x);
     float mh = dot(m, h);
     float d = 1.0 - ${f(1 - path.roughness ** 4)} * mh * mh / (dot(m, m) * dot(h, h));
     float streak = 1.0 - smoothstep(${f(path.full)}, ${f(path.none)}, d);
+    if (uGlintPath.y > 0.0) {
+      // On water as still as this it lies in level strokes, wavering with the waves, that thin out towards the eye.
+      float stroke = 0.5 + 0.5 * sin(uGlintPath.y * log2(max(-ray.z, 1.0)) + ${f(path.waver)} * (slope.x - slope.y));
+      float thin = mix(${f(path.thin[0])}, ${f(path.thin[1])}, smoothstep(${f(path.thinM[0])}, ${f(path.thinM[1])}, -ray.z));
+      streak *= smoothstep(thin, thin + 0.25, stroke);
+    }
     float crest = smoothstep(${f(dash.none)}, ${f(dash.full)}, dot(glinting, uSunFlat)) * max(sunward * sunward * sunward, allRound);
     color += uSunGlow * ((${f(path.level)} * streak + ${f(dash.level)} * crest) * lit);
   }
@@ -165,9 +173,9 @@ export function waterParams(key: WaterKey): WaterParams {
 }
 
 /** The chunk's uniforms: the look's shared PMREM, the wave tiles, and the material's own drift. */
-export function waterUniforms(look: Look, waves: Texture): Record<string, IUniform> {
+export function waterUniforms(look: Look, waves: Texture, key: WaterKey): Record<string, IUniform> {
   const { uEnvMap, uEnvMaxLod } = skyLightUniforms(look);
-  return { ...cloudMirrorUniforms(look), uEnvMap, uEnvMaxLod, uWaves: { value: waves }, uWaveDrift: { value: new Vector4() } };
+  return { ...cloudMirrorUniforms(look), uEnvMap, uEnvMaxLod, uWaves: { value: waves }, uGlintPath: { value: new Vector2(...WATERS[key].glint) }, uWaveDrift: { value: new Vector4() } };
 }
 
 const wrap = (x: number): number => x - Math.floor(x);

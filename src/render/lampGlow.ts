@@ -166,10 +166,10 @@ void main() {
       level = across * across * e * smoothstep(0.75 * abs(q.y), 0.75 * abs(q.y) + 0.35, ripple + 0.1);
     } else {
       // The train's windows, one after another along it, thrown out on the ground: blurred the more the farther out.
-      float out01 = clamp(0.5 - 0.5 * q.y, 0.0, 1.0);
-      float blur = mix(0.1, 0.3, 1.0 - out01);
-      float along = abs(fract(vWall.x / 5.2 + 0.5) - 0.5) * 2.0;
-      level = (0.25 + 0.75 * (1.0 - smoothstep(0.72 - blur, 0.72 + blur, along))) * smoothstep(0.0, 0.3, e) * smoothstep(-1.0, 0.6, -q.y);
+      float far = 0.5 + 0.5 * q.y;
+      float blur = mix(0.05, 0.16, far);
+      float along = abs(fract(vWall.x / 4.6 + 0.5) - 0.5) * 2.0;
+      level = (1.0 - smoothstep(0.56 - blur, 0.56 + blur, along)) * smoothstep(0.0, 0.16, far) * (1.0 - smoothstep(0.45, 1.0, far)) * smoothstep(0.0, 0.3, 1.0 - q.x * q.x);
     }
     vec4 inside = vec4(vWall.x - vClip.x, vClip.y - vWall.x, vWall.y - vClip.z, vClip.w - vWall.y);
     level *= vShape > 3.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;

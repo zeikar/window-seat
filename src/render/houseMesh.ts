@@ -99,8 +99,12 @@ const WINDOW_LAMPS = [['sash4', 'sash4Lit'], ['sash2', 'sash2Lit'], ['sash2Curta
 export const HOUSE_LAMPS: readonly Vector4[] = [
   new Vector4(0, 0, 0, VENDING_GLOW),
   ...WINDOW_LAMPS.map(([dark, lit]) => new Vector4(CELL_UV[lit].u0 - CELL_UV[dark].u0, CELL_UV[lit].v0 - CELL_UV[dark].v0, 0, WINDOW_GLOW)),
+  // Glass that never lights.
   new Vector4(),
 ];
+const DARK_PANE = WINDOW_LAMPS.length + 1;
+/** The cells with a daylight sky painted in them. */
+const PANES: ReadonlySet<HouseCell> = new Set(['sash4', 'sash2', 'sash2Curtain', 'small', 'door']);
 
 /** The share of a house's windows that are lit by night: most have a few, some are dark. */
 function litShare(seed: number): number {
@@ -324,10 +328,10 @@ export class HouseWriter {
   cell(part: Part, b: Body, side: Side, cell: HouseCell, a: number, y: number, out = PANE_OUT_M, size: P2 = CELL_M[cell], lamp: number | null = null): void {
     const { v0, v1 } = CELL_UV[cell];
     let { u0, u1 } = CELL_UV[cell];
-    if (lamp !== null) {
-      const kind = WINDOW_LAMPS.findIndex(([dark]) => dark === cell) + 1;
-      u0 = lampU(u0, kind, lamp);
-      u1 = lampU(u1, kind, lamp);
+    if (PANES.has(cell)) {
+      const kind = lamp === null ? DARK_PANE : WINDOW_LAMPS.findIndex(([dark]) => dark === cell) + 1;
+      u0 = lampU(u0, kind, lamp ?? 0);
+      u1 = lampU(u1, kind, lamp ?? 0);
     }
     const half = size[0] / 2;
     const top = y + size[1];

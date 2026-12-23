@@ -96,6 +96,7 @@ export const HOUR_FIELDS = {
   lampPool: 'number',
   stars: 'number',
   glassDark: 'number',
+  paneSky: 'colour',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 
 /**

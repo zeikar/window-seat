@@ -22,8 +22,8 @@ export interface StreetLamp {
 
 /** How high the lamp hangs, and how far out from its post (m). */
 export const STREET_LAMP = {
-  pole: { height: 4.75, reach: 0.75 },
-  post: { height: 4.1, reach: 0.6 },
+  pole: { height: 4.75, reach: 0.7 },
+  post: { height: 4.1, reach: 0.7 },
 } as const;
 /** Share of the lots with a lamp at their road. */
 const LOT_SHARE = 0.4;

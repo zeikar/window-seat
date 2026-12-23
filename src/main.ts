@@ -1,7 +1,7 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, DUSK, NIGHT, SUMMER_DAY, type Palette } from './palette';
+import { ACTIVE_PALETTE, DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -56,7 +56,11 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
 // The dark hours (#139), by name, in the test builds alone until a passing day has them.
 const DARK_HOURS: Readonly<Record<string, Palette>> = { dusk: DUSK, night: NIGHT };
-const darkHour = testable ? DARK_HOURS[new URLSearchParams(window.location.search).get('time') ?? ''] : undefined;
+// `?evening=` goes through them: 0 golden, 1 dusk, 2 night.
+const eveningAt = (e: number): Palette => (e < 1 ? mixHours(GOLDEN_HOUR, DUSK, Math.max(e, 0)) : mixHours(DUSK, NIGHT, Math.min(e - 1, 1)));
+const asked = new URLSearchParams(window.location.search);
+const evening = asked.get('evening');
+const darkHour = !testable ? undefined : evening !== null ? eveningAt(Number(evening)) : DARK_HOURS[asked.get('time') ?? ''];
 const look = createLook(darkHour ?? hourAt(hourParam(window.location.search, testable)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();

@@ -96,6 +96,8 @@ export interface LookUniforms {
   uLampPool: IUniform<number>;
   /** How bright the stars are (0–1; render/Sky.ts). */
   uStars: IUniform<number>;
+  /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
+  uPaneSky: IUniform<Color>;
   /**
    * The view depth (m) where the sun's cast shadows have faded out: the preset's shadow reach
    * (render/light/Sun.ts sets it per preset; 0 without shadows).
@@ -221,6 +223,7 @@ export function createLook(palette: Palette): Look {
     uLampsOn: { value: 0 },
     uLampPool: { value: 0 },
     uStars: { value: 0 },
+    uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette, changes: 0 };
@@ -317,6 +320,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uLampsOn.value = palette.lampsOn;
   u.uLampPool.value = palette.lampPool;
   u.uStars.value = palette.stars;
+  u.uPaneSky.value.set(palette.paneSky);
   const image = look.ramp.image as { data: Uint8Array; width: number };
   writeRampData(palette.ramp, image.data, image.width);
   look.ramp.needsUpdate = true;

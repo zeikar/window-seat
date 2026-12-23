@@ -16,7 +16,7 @@ import {
   REFLECTION_TARGET_HEIGHT,
   REFLECTION_TARGET_WIDTH,
 } from '../config';
-import { GLASS_REFLECTION_MAX_OPACITY } from '../palette';
+import { GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
@@ -218,8 +218,8 @@ export class GlassReflection implements DrawnOnce {
    * the baked image is not of.
    * Allocates nothing.
    */
-  update(darkness: number): void {
-    const opacity = this.target ? reflectionOpacity(darkness) : 0;
+  update(darkness: number, hour = 0): void {
+    const opacity = this.target ? Math.max(reflectionOpacity(darkness), hour * hour * GLASS_REFLECTION_NIGHT_OPACITY) : 0;
     (this.material.uniforms.uOpacity as { value: number }).value = opacity;
     this.mesh.visible = opacity > 0;
     if (opacity === 0) return;
@@ -302,7 +302,7 @@ export class TunnelView {
     this.darkness = tunnelDarkness(this.seed, distance);
     this.cabin?.update(1 - this.darkness);
     // By night it is dark behind the glass wherever the train is.
-    this.reflection.update(Math.max(this.darkness, this.look?.palette.glassDark ?? 0));
+    this.reflection.update(this.darkness, this.look?.palette.glassDark ?? 0);
     this.hidden = tunnelHidesView(this.seed, distance);
     for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
   }

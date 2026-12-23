@@ -254,6 +254,8 @@ export interface Palette {
   readonly stars: number;
   /** How dark it is behind the window's glass (0–1), as in a tunnel: how plain the carriage shows in it (render/tunnelGlass.ts). */
   readonly glassDark: number;
+  /** What the hour makes of the daylight sky painted in the houses' dark panes (render/houseAtlas.ts): the paint times this, white for as painted. */
+  readonly paneSky: number;
 }
 
 export const GOLDEN_HOUR: Palette = {
@@ -366,6 +368,7 @@ export const GOLDEN_HOUR: Palette = {
   lampPool: 0,
   stars: 0,
   glassDark: 0,
+  paneSky: 0xffffff,
 };
 
 /**
@@ -472,11 +475,13 @@ export const DUSK: Palette = {
   skyLightChroma: 0.25,
   rimIntensity: 0.6,
 
-  cloudShade: 0x484c90,
-  cloudDeep: 0x343a7a,
-  cloudEdge: 0x64508e,
-  cloudLit: 0x885c8c,
-  cloudTop: 0xd0827e,
+  // Under the light of a sun gone down: what looks down and towards it is lit, never the tops.
+  cloudSun: -0.8,
+  cloudShade: 0x3a4288,
+  cloudDeep: 0x2c3474,
+  cloudEdge: 0x40468c,
+  cloudLit: 0x4e4c8e,
+  cloudTop: 0x945f82,
   cloudHaze: 0x946a90,
 
   fogDensity: 2.2,
@@ -523,6 +528,7 @@ export const DUSK: Palette = {
   lampPool: 0.6,
   stars: 0.12,
   glassDark: 0.45,
+  paneSky: 0x8a84c4,
 };
 
 /**
@@ -553,12 +559,12 @@ export const NIGHT: Palette = {
   rimIntensity: 0.35,
 
   cloudSun: 0,
-  cloudShade: 0x223c78,
-  cloudDeep: 0x182e64,
-  cloudEdge: 0x345490,
-  cloudLit: 0x486aa4,
-  cloudTop: 0x7090c0,
-  cloudHaze: 0x365690,
+  cloudShade: 0x1e3670,
+  cloudDeep: 0x182c60,
+  cloudEdge: 0x26437e,
+  cloudLit: 0x2e4e8a,
+  cloudTop: 0x41649c,
+  cloudHaze: 0x2e4c86,
 
   fogDensity: 1.8,
   hazeAway: 0x26417c,
@@ -594,6 +600,7 @@ export const NIGHT: Palette = {
   lampPool: 1,
   stars: 1,
   glassDark: 0.85,
+  paneSky: 0x5c70a8,
 };
 
 /** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */
@@ -751,6 +758,8 @@ export type LampLight = keyof typeof LAMP_LIGHTS;
  * so it stays a faint ghost over the wall and lamps.
  */
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
+/** The same by night, over an open view, where the outside is not black and the ghost has to stand on it. */
+export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
 
 /**
  * The ad posters' small palette: fictional, abstract advertising (colour blocks, simple
