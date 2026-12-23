@@ -13,17 +13,19 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, GRASS, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
-import { BLADES } from '../../materials';
-import { ALBEDO } from '../../palette';
+import { BLADE_SHAPES, GRASS, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
+import { BLADES, LAND_FORM } from '../../materials';
+import { ALBEDO, LAND } from '../../palette';
 import { hash } from '../../sim/random';
 import type { ChunkDescription, GroundCover } from '../../world/generate';
 import { TUNNEL_HILL_REACH } from '../../world/tunnel';
 import { AERIAL_GLSL } from '../atmosphere/aerial';
+import { SUN_FLAT_GLSL } from '../atmosphere/luts';
 import { bakeSurfaceMaps } from '../bake';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from '../ChunkBuilder';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { PRESETS, type QualityPreset } from '../quality';
+import { RELIEF_GLSL } from '../relief';
 import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
 import { Wind } from './wind';
@@ -409,9 +411,13 @@ uniform float uGustLayer;
 varying float vT;
 varying float vKind;
 varying float vShade;
+varying float vForm;
+varying float vStraw;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 ${SHADOW_VERTEX_GLSL}
+${SUN_FLAT_GLSL}
+${RELIEF_GLSL}
 
 uint grassPcg(uint v) {
   uint s = v * 747796405u + 2891336453u;
@@ -470,6 +476,11 @@ void main() {
   float edge = mix(GRASS_EDGE_SIZE, 1.0, smoothstep(GRASS_MIN, GRASS_MIN + GRASS_EDGE, lateral));
   float size = smoothstep(0.0, GRASS_THIN_SOFT, keep) * edge * pow(lateral / GRASS_MIN, GRASS_GROWTH);
   float shade = grassHash(key, 4u);
+  // The land under it (render/relief.ts): broad swells that lean a whole patch to the sun or away.
+  vec2 swell = landClumps(vec2(x, lateral), GRASS_SWELL);
+  vForm = GRASS_FORM * landForm(swell);
+  // A dry field's grass is straw where the ground's stubble stands; short and greener between.
+  vStraw = kind < 0.5 ? 0.25 + stubbleCover(swell) : 0.0;
 
   // The blade: \`position\` is (side −1…1, height 0…1, blade index).
   float side = position.x;
@@ -482,7 +493,7 @@ void main() {
   float b2 = grassHash(bkey, 2u);
   float b3 = grassHash(bkey, 3u);
   float b4 = grassHash(bkey, 4u);
-  float h = mix(shape.x, shape.y, b1) * size;
+  float h = mix(shape.x, shape.y, b1) * size * (kind < 0.5 ? 0.5 + 0.6 * vStraw : 1.0);
   float angle = (blade + b2) * (6.283185307 / GRASS_BLADES);
   vec2 outward = vec2(cos(angle), sin(angle));
   float twist = angle + 1.5707963 + (b3 - 0.5) * 1.2;
@@ -522,12 +533,15 @@ const GRASS_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uGrassColors[3];
 uniform vec3 uRiceColors[3];
+uniform vec3 uStraw;
 uniform vec4 uGrassShade;
 uniform vec4 uRiceShade;
 uniform vec2 uTranslucencyPower;
 varying float vT;
 varying float vKind;
 varying float vShade;
+varying float vForm;
+varying float vStraw;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
@@ -541,6 +555,7 @@ void main() {
   vec3 c1 = rice ? uRiceColors[1] : uGrassColors[1];
   vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
+  base = mix(base, uStraw * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
   base *= 0.86 + 0.28 * vShade;
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;
@@ -556,7 +571,8 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, look.y));
   #endif
-  float occlusion = mix(look.z, 1.0, t);
+  level = clamp(level + vForm * shadow, 0.0, 1.0);
+  float occlusion = mix(look.z, 1.0, t) * (1.0 + GRASS_TONE * vForm);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * occlusion;
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
 
@@ -786,6 +802,10 @@ const GRASS_DEFINES: Record<string, string> = {
   GRASS_EDGE: glslFloat(GRASS.edgeM),
   GRASS_EDGE_SIZE: glslFloat(GRASS.edgeSize),
   GRASS_LEVEE_LIFT: glslFloat(LEVEE_HEIGHT_M),
+  GRASS_SWELL: glslFloat(LAND_SWELL),
+  GRASS_FORM: glslFloat(LAND_FORM.blades),
+  GRASS_TONE: glslFloat(LAND_FORM.tone),
+  GRASS_STRAW: glslFloat(BLADES.grass.straw),
   WIND_TILE: glslFloat(WIND.gustTileM),
   WIND_FLUTTER: glslFloat(WIND.flutter),
 };
@@ -812,6 +832,8 @@ export const grassLayer: LayerKind<ChunkDescription> = {
       uGrassRange: registry.range,
       uBladeShape: { value: [shapeOf(BLADE_SHAPES.grass), shapeOf(BLADE_SHAPES.rice)] },
       uBladeLean: { value: new Vector2(BLADE_SHAPES.grass.lean, BLADE_SHAPES.rice.lean) },
+      uWaves: { value: textures.waves },
+      uStraw: { value: new Color(LAND.stubble) },
       uGrassColors: { value: colors(ALBEDO.grassBlade) },
       uRiceColors: { value: colors(ALBEDO.riceBlade) },
       uGrassShade: { value: shade(BLADES.grass) },

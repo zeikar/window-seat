@@ -149,15 +149,16 @@ test.describe('grass and rice (#64), on Medium and up', () => {
   // Standing at the first station (the station view): the train is at rest, so in the wind only
   // the grass behind the platform's railing moves. Points over that grass, clear of the posts (at
   // the window's right, between the grab poles: the vending machine stands at its left), down to
-  // the station yard's verge just beyond the railing (#97: its grass is a yard's, sparser).
-  const GRASS = grid(0.665, 0.885, 0.49, 0.56, 12, 6);
+  // the station yard's verge just beyond the railing (#97: its grass is a yard's, sparser). Close
+  // together, so that no few of them decide the shares below.
+  const GRASS = grid(0.665, 0.885, 0.49, 0.56, 36, 18);
   const changed = (a: Pixel[], b: Pixel[]): number => a.filter((p, k) => p.some((v, c) => Math.abs(v - b[k]![c]!) > 2)).length;
   // 100 m before the braking point at cruise; about 34 s later the train stands at the stop.
   const stop = REFERENCE_VIEWS.station.freeze;
   const before = stop - CRUISE_SPEED ** 2 / (2 * STATION_BRAKE_DECEL) - 100;
 
   for (const preset of ['medium', 'high'] as const) {
-    test(`at ${preset}: draws at the station, holds still while frozen, and sways in the wind as the ride’s time runs`, async ({ page }) => {
+    test(`at ${preset}: draws at the station, holds still while frozen, and sways in the wind as the ride’s time runs`, async ({ page }, testInfo) => {
       const problems = watchProblems(page);
       await page.goto(`./?seed=${REFERENCE_SEED}&freeze=${before}&quality=${preset}`);
       await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
@@ -179,7 +180,9 @@ test.describe('grass and rice (#64), on Medium and up', () => {
       // The grass is what is drawn there: hidden, most of the points change.
       expect(await show(false)).toBeGreaterThan(0);
       const bare = await read();
-      expect(changed(shown, bare), 'points the grass covers').toBeGreaterThan(GRASS.length / 3);
+      const covered = changed(shown, bare);
+      testInfo.annotations.push({ type: 'grass cover', description: `${covered} of ${GRASS.length} points` });
+      expect(covered, 'points the grass covers').toBeGreaterThan(GRASS.length / 3);
       // With the grass hidden, the ride's time leaves those points as they were (nothing else
       // there moves while the train stands)...
       await wait();
@@ -188,7 +191,7 @@ test.describe('grass and rice (#64), on Medium and up', () => {
       await show(true);
       const still = await read();
       await wait();
-      expect(changed(still, await read()), 'points the wind moves').toBeGreaterThanOrEqual(3);
+      expect(changed(still, await read()), 'points the wind moves').toBeGreaterThanOrEqual(GRASS.length / 24);
       expect(await where()).toEqual(at);
       expect(problems).toEqual([]);
     });

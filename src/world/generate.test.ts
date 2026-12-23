@@ -292,6 +292,22 @@ describe('continuity across chunk boundaries', () => {
     }
   });
 
+  it('joins ridge slopes exactly too, each the central difference of its neighbours’ heights (#70)', () => {
+    for (const seed of SEEDS) {
+      for (const [a, b] of chunkPairs(seed)) {
+        for (const [layer, ridge] of a.far.ridges.entries()) {
+          expect(ridge.slopes.length).toBe(ridge.heights.length);
+          expect(ridge.slopes.at(-1)).toBe(b.far.ridges[layer]?.slopes[0]);
+          for (const [i, slope] of ridge.slopes.entries()) {
+            const x = a.start + i * ridge.step;
+            const rise = ridgeHeight(seed, layer, x + ridge.step) - ridgeHeight(seed, layer, x - ridge.step);
+            expect(slope).toBe(rise / (2 * ridge.step));
+          }
+        }
+      }
+    }
+  });
+
   it('keeps ridge heights continuous between samples, within their range (lowered by the coast, raised round tunnels)', () => {
     // Seed 7's first tunnel, with its mountain stretch, lies within the first 2 km.
     for (const seed of [5, 7]) {

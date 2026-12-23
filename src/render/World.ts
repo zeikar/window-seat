@@ -184,7 +184,7 @@ export class World {
     // mirror image (three.js turns the faces' winding for it). Its text is counter-mirrored where
     // it is painted (render/stations.ts, render/villages.ts).
     this.object.scale.x = TRAVEL_SCREEN_X;
-    this.kit = createChunkKit(look, textures);
+    this.kit = createChunkKit(look, textures, this.seed);
 
     const seed = this.seed;
     const context = { look, textures, kit: this.kit };

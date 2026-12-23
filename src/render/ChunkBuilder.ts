@@ -60,7 +60,8 @@ import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
  * height above the ground datum; `z = −lateral`.
  *
  * - near (5–15 m): concrete poles with inverted-hull outlines and what hangs on them
- *   (render/poles.ts), catenary wires between them, the fence, and the embankment slope with the grass verge out under the nearest fields;
+ *   (render/poles.ts), catenary wires between them, the fence, and the embankment slope with the
+ *   grass verge out under the nearest fields, on the ground's own material;
  * - middle (20–150 m): the land use's parcels, paddy blocks with their levees and dry fields
  *   (render/parcels.ts), from the baked textures, and its lanes, farm tracks and ditches between
  *   them (render/roads.ts);
@@ -204,6 +205,22 @@ export const EMBANKMENT_SAMPLES = Math.round(CHUNK_LENGTH / EMBANKMENT_SAMPLE_ST
 /** A far chunk's length (m). */
 export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
 
+/**
+ * The land is drawn after everything that stands on it, the ground first and then the far band,
+ * and before the sky dome (render/Sky.ts, render order 1): the depth test then skips the ground
+ * under the houses and trees, and the plain and the ridges behind them and under the sea, so their
+ * relief is shaded only where it shows.
+ */
+export const GROUND_RENDER_ORDER = 0.25;
+const FAR_RENDER_ORDER = 0.5;
+
+/**
+ * The embankment's shade in the ground's material (render/worldMaterials.ts, plain grass): past a
+ * parcel's 0–1, to the light field tint itself (palette.ts, fieldTint), as the grass nearest the
+ * line is the brightest.
+ */
+const EMBANKMENT_SHADE = 1.75;
+
 /** Ridge samples per layer in one far chunk, both ends included. */
 export function ridgeSamples(layer: number): number {
   const spec = RIDGE_LAYERS[layer];
@@ -224,7 +241,6 @@ export interface ChunkKit {
   readonly woodMaterial: ShaderMaterial;
   readonly woodOutlineMaterial: ShaderMaterial;
   readonly wireMaterial: ShaderMaterial;
-  readonly embankmentMaterial: ShaderMaterial;
   readonly groundMaterial: ShaderMaterial;
   readonly plainMaterial: ShaderMaterial;
   readonly ridgeMaterial: ShaderMaterial;
@@ -274,7 +290,8 @@ function plainGeometry(): BufferGeometry {
   return g;
 }
 
-export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
+/** The shared geometries and materials of a world (`seed`: where the ridges' hillsides lie). */
+export function createChunkKit(look: Look, textures: BakedTextures, seed = 0): ChunkKit {
   const post = turned([[FENCE_POST_RADIUS, 0], [FENCE_POST_RADIUS, FENCE_POST_HEIGHT]], 6, true);
   const kit: Omit<ChunkKit, 'dispose'> = {
     poleGeometry: poleGeometry(),
@@ -288,10 +305,9 @@ export function createChunkKit(look: Look, textures: BakedTextures): ChunkKit {
     woodMaterial: createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
     woodOutlineMaterial: createOutlineMaterial(look, ALBEDO.woodGrain[0]),
     wireMaterial: createWireMaterial(look, ALBEDO.wire[0]),
-    embankmentMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[1], map: textures.grass }),
     groundMaterial: createGroundMaterial(look, textures.waves, textures.grass),
     plainMaterial: createSurfaceMaterial(look, 'grass', { color: ALBEDO.fieldTint[0], map: textures.grass }),
-    ridgeMaterial: createRidgeMaterial(look),
+    ridgeMaterial: createRidgeMaterial(look, textures.waves, seed),
   };
   return {
     ...kit,
@@ -437,9 +453,14 @@ export class NearSlot {
         groundIndex.push(column * 6 + part * 2 + (i % 2));
       }
     }
-    const ground = dynamicGeometry(EMBANKMENT_SAMPLES * 6, { position: 3, normal: 3, uv: 2 }, groundIndex);
-    this.ground = new Mesh(ground, kit.embankmentMaterial);
+    // In the middle band's ground material, as its plain grass, so the verge runs on into the
+    // fields' in one light and one relief.
+    const ground = dynamicGeometry(EMBANKMENT_SAMPLES * 6, { position: 3, normal: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 }, groundIndex);
+    float32(ground, 'aKind').fill(GROUND_KIND.grass);
+    float32(ground, 'aShade').fill(EMBANKMENT_SHADE);
+    this.ground = new Mesh(ground, kit.groundMaterial);
     this.ground.name = 'embankment';
+    this.ground.renderOrder = GROUND_RENDER_ORDER;
     const index = ground.index as BufferAttribute;
     index.setUsage(DynamicDrawUsage);
     this.groundIndex = (index.array as Uint16Array | Uint32Array).slice();
@@ -633,6 +654,7 @@ export class MiddleSlot {
     this.writer = new GroundWriter(this.arrays, 0, quads);
     this.ground = new Mesh(g, kit.groundMaterial);
     this.ground.name = 'paddies';
+    this.ground.renderOrder = GROUND_RENDER_ORDER;
     this.group.add(this.ground);
     this.layers = addLayers(this.group, layers);
   }
@@ -690,19 +712,20 @@ export class FarSlot {
       for (const i of quadIndex(n, 2)) index.push(i + vertices);
       vertices += n * 2;
     });
-    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1 }, index);
+    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1, aSlope: 1 }, index);
     this.ridges = new Mesh(g, kit.ridgeMaterial);
     this.ridges.name = 'ridges';
     this.plain = new Mesh(kit.plainGeometry, kit.plainMaterial);
     this.plain.name = 'far-plain';
+    this.plain.renderOrder = this.ridges.renderOrder = FAR_RENDER_ORDER;
     this.group.add(this.plain, this.ridges);
     this.layers = addLayers(this.group, layers);
   }
 
   /**
    * Fill with a far chunk: the ridges of its FAR_CHUNK_SPAN consecutive chunks
-   * (generateChunkRidges), the first at the far chunk's start. Ridge heights come straight
-   * from the descriptions.
+   * (generateChunkRidges), the first at the far chunk's start. Ridge heights and slopes come
+   * straight from the descriptions.
    */
   build(far: FarChunk): void {
     const chunks = far.chunks;
@@ -710,6 +733,7 @@ export class FarSlot {
     const pos = float32(g, 'position');
     const layerAttr = float32(g, 'aLayer');
     const below = float32(g, 'aBelow');
+    const slope = float32(g, 'aSlope');
     const origin = chunks[0]?.start ?? 0;
     RIDGE_LAYERS.forEach((spec, layer) => {
       let v = this.layerStart[layer] ?? 0;
@@ -733,6 +757,8 @@ export class FarSlot {
           layerAttr[v + 1] = layer;
           below[v] = h + RIDGE_FOOT_M;
           below[v + 1] = 0;
+          slope[v] = ridge.slopes[i] ?? 0;
+          slope[v + 1] = slope[v]!;
           v += 2;
           written++;
         }
