@@ -536,8 +536,8 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * Medium and 4 on High and Ultra, 668 to 1 208 triangles besides the grass's, and the field it
  * shortened has 4 to 7% less grass on High and Ultra. The coast has 12 triangles more, the
  * interior close-up at most a call and 276. The painted sky (#134) took 2 programs, 2 to 4 textures
- * and up to 3 calls, and added up to 640 triangles. The painted trees (#136) took five to nine
- * tenths of the trees' triangles where trees stand and gave the ridges their crowns, which are
+ * and up to 3 calls, and added up to 640 triangles. The painted trees (#136) took at least
+ * three quarters of the trees' triangles where trees stand and gave the ridges their crowns, which are
  * counted with them, at every view; they added 2 textures, 2 programs on Low and 1 from Medium up, and up to 9 calls.
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
@@ -551,12 +551,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 57, triangles: 16622, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
     },
     after: {
-      paddies: { calls: 64, triangles: 21080, grassTriangles: 0, treeTriangles: 2320, programs: 28, textures: 15 },
-      village: { calls: 89, triangles: 49428, grassTriangles: 0, treeTriangles: 1652, programs: 28, textures: 15 },
-      station: { calls: 89, triangles: 42004, grassTriangles: 0, treeTriangles: 1314, programs: 28, textures: 15 },
-      coast: { calls: 66, triangles: 21256, grassTriangles: 0, treeTriangles: 768, programs: 28, textures: 15 },
-      portal: { calls: 73, triangles: 26580, grassTriangles: 0, treeTriangles: 3258, programs: 28, textures: 15 },
-      interior: { calls: 57, triangles: 16632, grassTriangles: 0, treeTriangles: 1152, programs: 28, textures: 15 },
+      paddies: { calls: 64, triangles: 19704, grassTriangles: 0, treeTriangles: 944, programs: 28, textures: 15 },
+      village: { calls: 89, triangles: 48740, grassTriangles: 0, treeTriangles: 964, programs: 28, textures: 15 },
+      station: { calls: 89, triangles: 41316, grassTriangles: 0, treeTriangles: 626, programs: 28, textures: 15 },
+      coast: { calls: 66, triangles: 20802, grassTriangles: 0, treeTriangles: 314, programs: 28, textures: 15 },
+      portal: { calls: 73, triangles: 25204, grassTriangles: 0, treeTriangles: 1882, programs: 28, textures: 15 },
+      interior: { calls: 57, triangles: 15944, grassTriangles: 0, treeTriangles: 464, programs: 28, textures: 15 },
     },
   },
   medium: {
@@ -637,7 +637,7 @@ export const TREE_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 10
 /**
  * The trees' own triangles in the middle of a forest, where every slot in view is woods: more than
  * at any reference view, so {@link TREE_TRIANGLES} doesn't speak for it. Seed 7 at 7050 m, rounded
- * up to 10 000: Low 3 346 and High 16 976, where the leaf cards (#65) drew 59 586 and 134 940.
+ * up to 10 000: Low 2 740 and High 17 226, where the leaf cards (#65) drew 59 586 and 134 940.
  * e2e/villages.spec.ts holds them.
  */
 export const FOREST_TREE_TRIANGLES: Readonly<Record<'low' | 'high', number>> = { low: 10_000, high: 20_000 };
