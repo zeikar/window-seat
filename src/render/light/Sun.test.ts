@@ -1,4 +1,4 @@
-import { Matrix4, Mesh, PerspectiveCamera, Vector3, type WebGLRenderTarget } from 'three';
+import { Matrix4, Mesh, PerspectiveCamera, Points, Vector3, type WebGLRenderTarget } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CAMERA_FAR_M,
@@ -163,6 +163,19 @@ describe('cascade fit', () => {
         expect(tested, `${preset} cascade ${i}`).toBeGreaterThan(500);
       });
     }
+  });
+
+  it('keeps to the view it was fitted to as the sun moves on: a swaying carriage doesn’t shift the texels', () => {
+    const { sun, camera } = setup('high');
+    const fitted = sun.cascades;
+    camera.parent!.rotation.x = 0.02;
+    camera.parent!.updateMatrixWorld(true);
+    sun.setDirection(GOLDEN_HOUR.sunAzimuthDeg + 40, 30);
+    expect(sun.cascades).not.toEqual(fitted);
+    sun.setDirection(GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg);
+    expect(sun.cascades).toEqual(fitted);
+    sun.fit(camera);
+    expect(sun.cascades).not.toEqual(fitted);
   });
 
   it('includes an 8 m pole outside the view whose 38 m shadow falls into it, and leaves out what lies beyond the reach', () => {
@@ -363,11 +376,15 @@ describe('the sun', () => {
     // The golden-hour sun stands on the window's side: the train's shadow falls behind the eye,
     // so the body is out of the scene graph (WebGLRenderer.compile compiles hidden meshes too).
     expect(body.parent).toBeNull();
+    // Its buffers are kept on the GPU all the same, so that it can come in while riding.
+    const keeper = sun.object.children.find((o): o is Points => o instanceof Points)!;
+    expect(keeper.geometry).toBe(body.geometry);
+    expect([keeper.material, keeper.frustumCulled]).toEqual([[], false]);
     sun.setDirection(150, 20);
     expect(body.parent).toBe(sun.object);
     // Low: no cascades, so no body, wherever the sun stands.
     sun.setQuality(QUALITY_PRESETS.low.shadows, mockRenderer().renderer);
-    expect(body.parent).toBeNull();
+    expect([body.parent, keeper.parent]).toEqual([null, null]);
     sun.setQuality(QUALITY_PRESETS.medium.shadows, mockRenderer().renderer);
     expect(body.parent).toBe(sun.object);
     sun.setDirection(60, 12);

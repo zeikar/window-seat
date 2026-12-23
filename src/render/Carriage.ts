@@ -682,7 +682,10 @@ export function createTrainShadowBody(): Mesh {
   }
   const material = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   material.name = 'train-shadow-body';
-  const mesh = new Mesh(merged(parts), material);
+  // One instance, as the world's casters are instanced: it is drawn with their depth program, so a sun that
+  // crosses to its side while riding compiles nothing.
+  const mesh = new InstancedMesh(merged(parts), material, 1);
+  mesh.setMatrixAt(0, new Matrix4());
   mesh.name = 'train-shadow-body';
   mesh.layers.set(SHADOW_ONLY_LAYER);
   mesh.castShadow = true;

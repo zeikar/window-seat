@@ -1,4 +1,5 @@
 import {
+  Camera,
   DepthFormat,
   DepthTexture,
   DirectionalLight,
@@ -6,11 +7,12 @@ import {
   LessEqualCompare,
   LinearFilter,
   PCFShadowMap,
+  Points,
   RedFormat,
   UnsignedIntType,
   Vector3,
   WebGLRenderTarget,
-  type Camera,
+  type Mesh,
   type Object3D,
   type WebGLRenderer,
 } from 'three';
@@ -115,10 +117,10 @@ export function createReceiverPoints(): ReceiverPoints {
 /**
  * The points spanning what a cascade's receivers can be (world space): the view frustum's slice
  * between view depths `near` and `far`, cut to the heights `yMin`–`yMax`. Its corners within
- * those heights, and where its edges cross them. Written into `out`; allocates nothing.
+ * those heights, and where its edges cross them. The camera's world matrix must be up to date. Written
+ * into `out`; allocates nothing.
  */
 export function receiverPoints(camera: Camera, near: number, far: number, yMin: number, yMax: number, out: ReceiverPoints): ReceiverPoints {
-  camera.updateWorldMatrix(true, false);
   const { corners, points } = out;
   out.count = 0;
   for (let i = 0; i < 8; i++) {
@@ -212,7 +214,9 @@ export class Sun {
   private azimuth: number;
   private elevation: number;
   private settings: ShadowSettings = { cascades: 0, mapSize: 0, distanceM: 0, softPcf: false };
-  private camera: Camera | null = null;
+  /** The view the cascades are fitted to, as it was at {@link fit}: the carriage sways on, and a refit must not follow it, or the texels would swim. */
+  private readonly view = new Camera();
+  private viewed = false;
   private readonly basis: LightBasis = { u: new Vector3(), v: new Vector3(), s: new Vector3() };
   /** Each cascade's light and target position at distance 0 (mod its period). */
   private readonly bases = Array.from({ length: MAX_CASCADES }, () => ({ light: new Vector3(), target: new Vector3() }));
@@ -221,7 +225,7 @@ export class Sun {
   private fitted = 0;
   private readonly receivers = createReceiverPoints();
   private readonly rough = emptyBox();
-  private readonly trainBodies: Object3D[] = [];
+  private readonly trainBodies: { readonly body: Mesh; readonly keeper: Object3D }[] = [];
   private distance = 0;
   /** The direction towards the sun the cascades are fitted for (a copy: `uSunDir` is not ours). */
   private readonly direction = new Vector3();
@@ -299,8 +303,12 @@ export class Sun {
    * draw per cascade for nothing on screen. Out of the scene graph rather than hidden, because
    * WebGLRenderer.compile compiles hidden meshes too: Low compiles no program for it.
    */
-  addTrainBody(body: Object3D): void {
-    this.trainBodies.push(body);
+  addTrainBody(body: Mesh): void {
+    // Holds the body's buffers on the GPU while it is out of the scene, so that no geometry is made mid-ride.
+    const keeper = new Points(body.geometry, []);
+    keeper.name = 'train-shadow-body-keeper';
+    keeper.frustumCulled = false;
+    this.trainBodies.push({ body, keeper });
     this.updateTrainBodies();
   }
 
@@ -345,7 +353,10 @@ export class Sun {
    * carriage): call after a resize or a change of view.
    */
   fit(camera: Camera): void {
-    this.camera = camera;
+    camera.updateWorldMatrix(true, false);
+    this.view.matrixWorld.copy(camera.matrixWorld);
+    this.view.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    this.viewed = true;
     this.refit();
   }
 
@@ -384,16 +395,18 @@ export class Sun {
 
   private updateTrainBodies(): void {
     const cast = this.settings.cascades > 0 && this.basis.s.z > 0;
-    for (const body of this.trainBodies) {
+    for (const { body, keeper } of this.trainBodies) {
+      if (this.settings.cascades === 0) keeper.removeFromParent();
+      else if (keeper.parent !== this.object) this.object.add(keeper);
       if (!cast) body.removeFromParent();
       else if (body.parent !== this.object) this.object.add(body);
     }
   }
 
   private refit(): void {
-    const camera = this.camera;
+    const camera = this.view;
     const n = this.settings.cascades;
-    if (!camera || n === 0) return;
+    if (!this.viewed || n === 0) return;
     const datum = -CAMERA_HEIGHT;
     const yMin = datum - SUN_SHADOW_RECEIVERS_BELOW_M;
     const yMax = datum + SUN_SHADOW_RECEIVERS_ABOVE_M;
