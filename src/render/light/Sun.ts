@@ -48,9 +48,9 @@ import { sunDirection, type Look } from '../toon';
 //   place in the texel grid and shadow edges never crawl, and the jump back every P is exactly
 //   one texel.
 // - The passing day (#138). The sun's every small step turns the boxes, so the grid is laid again: with
-//   the one before it as its guide, the place within a texel of a point some way out before the
-//   window, and the texel's size, stay as they were. So a shadow's edge moves by what the sun
-//   moved, not by a part of a texel at random. A larger move is a fit of its own, as at the start.
+//   the one before it as its guide, a point some way out before the window keeps its place within a
+//   texel. So a shadow's edge moves by what the sun moved, not by a part of a texel at random. A
+//   larger move is a fit of its own, as at the start.
 // - Normal-offset bias, per cascade: receivers look up their shadow from a point pushed out
 //   along their normal by SUN_SHADOW_NORMAL_BIAS_TEXELS of that cascade's texels, plus a depth
 //   bias of SUN_SHADOW_DEPTH_BIAS_TEXELS: enough for the ground at the low sun's grazing light
@@ -148,9 +148,6 @@ export function receiverPoints(camera: Camera, near: number, far: number, yMin: 
 }
 
 const SMALL_STEP_COS = Math.cos((SUN_SHADOW_TURN.stepDeg * Math.PI) / 180);
-
-/** A box's width for one that needs `need` (m): as it `was` while that holds it with little room to spare. */
-const steady = (was: number, need: number): number => (was >= need && was <= need * (1 + SUN_SHADOW_TURN.room) ? was : need * (1 + SUN_SHADOW_TURN.room / 2));
 
 const emptyBox = (): CascadeBox => ({ minU: 0, maxU: 0, minV: 0, maxV: 0, minS: 0, maxS: 0 });
 
@@ -425,7 +422,7 @@ export class Sun {
 
   /** The view's point cascade `i`'s grid turns about. */
   private pivotOf(i: number): Vector3 {
-    return this.pivot.set(0, -CAMERA_HEIGHT, -SUN_SHADOW_TURN.aboutM[i === this.settings.cascades - 1 ? 1 : 0]);
+    return this.pivot.set(0, -CAMERA_HEIGHT, -SUN_SHADOW_TURN.aboutM[this.settings.cascades === 1 ? 1 : i * 2]!);
   }
 
   /** Note where in its texel each grid has the pivot now. */
@@ -464,17 +461,7 @@ export class Sun {
       const rough = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M, this.rough);
       const pad = Math.max(rough.maxU - rough.minU, rough.maxV - rough.minV) / size;
       const { texel } = state;
-      const wasU = texel.u * size;
-      const wasV = texel.v * size;
       const box = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M + pad, state.box);
-      if (turned) {
-        const u2 = (steady(wasU, box.maxU - box.minU) - (box.maxU - box.minU)) / 2;
-        const v2 = (steady(wasV, box.maxV - box.minV) - (box.maxV - box.minV)) / 2;
-        box.minU -= u2;
-        box.maxU += u2;
-        box.minV -= v2;
-        box.maxV += v2;
-      }
       texel.u = (box.maxU - box.minU) / size;
       texel.v = (box.maxV - box.minV) / size;
       // One texel along u is this much of the line (x), whose share along u is u.x.

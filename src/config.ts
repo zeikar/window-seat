@@ -245,11 +245,10 @@ export const SUN_SHADOW_CASTERS_ABOVE_M = 60;
 export const SUN_SHADOW_FIT_MARGIN_M = 1;
 /**
  * As the sun moves in steps below `stepDeg` (the passing day), the texel grid turns about a point of the
- * ground this far out from the eye (m), in cascade 0 and in the last: there it stays still, or every
- * edge would jump by part of a texel in every step. A box keeps its size for as long as it is no
- * more than `room` too large.
+ * ground this far out from the eye (m), in cascade 0, in a single one and in cascade 1: there it stays
+ * still, or every edge would jump by part of a texel in every step.
  */
-export const SUN_SHADOW_TURN = { stepDeg: 0.5, aboutM: [10, 35], room: 0.04 } as const;
+export const SUN_SHADOW_TURN = { stepDeg: 0.5, aboutM: [6, 12, 30] } as const;
 /**
  * Normal-offset bias: a receiver looks up its shadow this many of its cascade's texels out
  * along its normal. At the 12° sun the ground's depth changes by about 4.7 texels across one
@@ -675,7 +674,7 @@ export const WINDOW_HALF_WIDTH_M = 2.05;
  * The hours of the day in their order, how long it rests in each (s), and the way on to the next. The
  * afternoon turns to the golden hour in the open. Nothing lies between the evening and the next
  * afternoon until there is a night, so the day turns back in a tunnel, unseen, and the evening lasts
- * until one comes: DAY_TUNNEL_WAIT below is how long that usually is.
+ * until one comes: at 60 km/h some minutes, a quarter of an hour at most nine times in ten.
  */
 export const DAY_STATIONS = [
   { hour: 'day', rest: 300, exit: 'open', passage: 270 },
@@ -686,9 +685,9 @@ export const DAY_START_REST_S = 120;
 /**
  * The sun's own way through an open passage: near one end (up to the share `from`), then across to
  * near the other (`to`), then on. The shares are those between which no sun falls on the seats or
- * the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out
- * between `earliest` and `latest` of the passage if a tunnel hides it then, else as soon as none will and the next stop is
- * `clearOfStopM` beyond the crossing's end, braking and all.
+ * the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out at `earliest` of the
+ * passage, or in a tunnel that comes before `latest`, or once the next stop is `clearOfStopM` beyond the
+ * crossing's end, braking and all.
  */
 export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 250, earliest: 0.3, latest: 0.7 } as const;
 /**
@@ -696,6 +695,18 @@ export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 25
  * (the renderer follows some frames behind), and the sun crosses in `crossingS`, or less.
  */
 export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
+/**
+ * How often each thing moves as the day passes (render/LiveHour.ts), by how far it has to go: the colours by
+ * this share of the passage, some ten times a second in its middle, and the sun by this angle (degrees), so
+ * every frame of its crossing. No step moves a colour by a level.
+ */
+export const DAY_STEP = { share: 0.0005, sunDeg: 0.02 } as const;
+/**
+ * The sky's captured light and the grade's table follow by this much, on the presets where they are dear: about
+ * every ten seconds, which the clouds' drift asks for anyway (IBL_REFRESH_DRIFT_DEG). Renewed, they move the picture by
+ * a level at most.
+ */
+export const DAY_LIGHT_STEP = { share: 0.06, sunDeg: 8 } as const;
 
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;

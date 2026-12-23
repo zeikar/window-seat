@@ -35,6 +35,7 @@ import {
   shadeSurface,
   type Look,
 } from './render/surface';
+import type { DayClock } from './sim/DayClock';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
 import type { TunnelView } from './render/tunnelGlass';
@@ -175,6 +176,10 @@ export interface DebugHandle {
   setSunElevation(deg: number): void;
   /** Put the hour `t` (0–1) of the way to high summer's in force while riding, as `?sky=` starts at it (render/LiveHour.ts). */
   setHour(t: number): void;
+  /** Be on the day's way from its first hour to its second, the sun's bearing on its own (LiveHour.pass), as if it passed. */
+  passHour(share: number, sun: number): void;
+  /** The passing day's clock (sim/DayClock.ts), null where the hour is held. */
+  readonly day: Pick<DayClock, 'from' | 'to' | 'share' | 'sun' | 'resting' | 'crossing' | 'restIn'> | null;
   /** The hours put in force since the start, and whether one is still under way. */
   readonly hour: { readonly changes: number; readonly busy: boolean };
   /**
@@ -434,6 +439,8 @@ export function installDebugHandle(
   skyLight?: SkyLight,
   hour?: LiveHour,
   hourAt?: (t: number) => Palette,
+  day: DayClock | null = null,
+  dayHours: readonly Palette[] = [],
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
@@ -590,6 +597,10 @@ export function installDebugHandle(
       if (!hour || !hourAt) throw new Error('no hour');
       hour.put(hourAt(t));
     },
+    passHour(share: number, sun: number) {
+      hour?.pass(dayHours[0]!, dayHours[1]!, share, sun);
+    },
+    day,
     get hour() {
       return { changes: hour?.changes ?? 0, busy: hour?.busy ?? false };
     },

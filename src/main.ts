@@ -1,4 +1,4 @@
-import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
+import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, SUMMER_DAY, type Palette } from './palette';
@@ -30,15 +30,18 @@ import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
 import { hourParam, mixHours } from './render/hours';
 import { LiveHour } from './render/LiveHour';
+import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
+import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
+import { dayLine } from './world/dayLine';
 import { nextStop } from './world/line';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
@@ -48,13 +51,25 @@ if (!container) throw new Error('#app container missing');
 
 const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 
+// `?measure` (#123): the page times every preset by itself (src/measure/, loaded below) in place
+// of a ride with controls.
+const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
+// `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
+// engine frozen (dt = 0 for everything), so every frame is the same.
+const frozen = testable ? freezeDistance(window.location.search) : null;
+
+// `?time=auto` lets the day pass (#138), from the hour it starts at; never in a frozen view or a measuring run.
+const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE };
+const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
+const dayPasses = !measuring && frozen === null && new URLSearchParams(window.location.search).get('time') === 'auto';
+
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
 // `?time=golden|day` chooses the hour and holds it; e2e and dev builds take what lies between too
 // (`?time=` or `?sky=`, 0–1).
 const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
-const look = createLook(hourAt(hourParam(window.location.search, testable)));
+const look = createLook(dayPasses ? dayHours[0]! : hourAt(hourParam(window.location.search, testable)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -62,15 +77,9 @@ const textures = getBakedTextures();
 const sun = new Sun(look);
 sun.follow(atmosphere);
 
-// `?measure` (#123): the page times every preset by itself (src/measure/, loaded below) in place
-// of a ride with controls.
-const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
-// `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
-// engine frozen (dt = 0 for everything), so every frame is the same.
-const frozen = testable ? freezeDistance(window.location.search) : null;
 
 // Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
 // follow the preference live; the start speed applies only at the start, as the speed is the
@@ -146,6 +155,7 @@ const engine = new Engine({
   sun,
   update: (dt) => {
     // First, so that everything below follows the hour this frame puts in force.
+    day?.update(dt, engine.ride.distance, engine.ride.speed);
     hour.update();
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera, engine.ride.distance);
@@ -193,6 +203,8 @@ const tunnels = new TunnelView(
 engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, glassReflection]);
 // The one way to another hour while riding (#152).
 const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection });
+const clock = dayPasses ? new DayClock(DAY_STATIONS, dayLine(seed), { restLeft: DAY_START_REST_S }) : null;
+const day = clock && new PassingDay(clock, dayHours, hour);
 world.prime(engine.ride.distance);
 // Compile every material now, the feature layers' not yet in view among them (and the final
 // pass), for the target they draw into, so the renderer's programs are steady from the first
@@ -257,7 +269,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, dayHours);
 }
 
 function formatStats(stats: FrameTimeStats): string {

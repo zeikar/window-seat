@@ -762,6 +762,11 @@ export class SkyLight implements DrawnOnce {
   private madePalette = -1;
   /** How far the clouds had slid then ({@link Sky.drift}). */
   private madeDrift = Number.NaN;
+  /**
+   * Whether it follows the sun and the palette by itself. Off while the day passes (LiveHour.pass), when they
+   * move in steps too small to be worth a light each: {@link renew} asks for one. The clouds' drift still does.
+   */
+  following = true;
   private faceCount = 0;
   private pmremCount = 0;
   private cpuFillCount = 0;
@@ -888,6 +893,18 @@ export class SkyLight implements DrawnOnce {
     return this.step >= 0 || this.filling;
   }
 
+  /** Whether a refresh is dear: a capture and its filter on the GPU, not the CPU's few sums. */
+  get dear(): boolean {
+    return this.onGpu;
+  }
+
+  /** Start a refresh for the sun and the palette in force, if none is under way: {@link update} goes on with it. */
+  renew(): void {
+    if (this.busy) return;
+    if (this.onGpu) this.start();
+    else this.beginCpu();
+  }
+
   /** Finish the refresh under way, and any it was followed by, now. Never from the frame callback. */
   finish(): void {
     while (this.busy) this.update();
@@ -937,7 +954,7 @@ export class SkyLight implements DrawnOnce {
    * light every 7 frames at most, never none).
    */
   private sunMoved(): void {
-    if (!this.movedSinceMade()) return;
+    if (!this.following || !this.movedSinceMade()) return;
     if (!this.onGpu) {
       if (this.filling || this.atmosphere.paletteChanges !== this.madePalette) this.beginCpu();
       else this.fillCpu();
