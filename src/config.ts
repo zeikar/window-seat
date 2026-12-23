@@ -386,10 +386,10 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
  */
 export const AERIAL_START_M = 15;
 /**
- * How high a far ridge climbs (the sine of its elevation, about 5°) before its haze is all the
+ * How high a far ridge climbs (the sine of its elevation, about 2°; their crests stand at about 3) before its haze is all the
  * hour's own (palette.ts, hazeAway and hazeSunward); lower, it is partly the horizon's light.
  */
-export const AERIAL_SKY_LIFT = 0.085;
+export const AERIAL_SKY_LIFT = 0.04;
 /** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
 export const AERIAL_SKY_SAMPLES = 13;
 /** Width (texels) of the shared toon ramp texture. */
