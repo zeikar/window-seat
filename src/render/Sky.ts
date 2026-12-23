@@ -11,8 +11,6 @@ import {
   Vector3,
   Vector4,
   type Camera,
-  DataTexture,
-  LinearFilter,
   type DataArrayTexture,
   type IUniform,
   type WebGLRenderer,
@@ -37,8 +35,8 @@ import {
   type CloudLayerSpec,
 } from '../config';
 import type { Palette } from '../palette';
-import { ANIME, glsl } from './anime/look';
-import { paintSky, SKY_SPAN } from './anime/skyPaint';
+import { ANIME } from './anime/look';
+import { paintedCloudsGlsl, panoramaUniforms } from './anime/panorama';
 import { createRandom } from '../sim/random';
 import { atmosphereUniforms } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
@@ -81,29 +79,7 @@ ${SKY_COLOR_GLSL}
 uniform vec3 uSunDiscRadiance;
 uniform float uSunDiscCos;
 varying vec3 vDir;
-${ANIME ? `
-uniform sampler2D uPanorama;
-uniform float uPanoramaTurn;
-vec3 paintedClouds(vec3 sky, vec3 d) {
-  vec2 at = vec2(degrees(atan(d.x, -d.z)) + uPanoramaTurn, degrees(atan(d.y, length(d.xz))));
-  vec2 uv = vec2(at.x / ${(2 * SKY_SPAN.azimuth).toFixed(1)} + 0.5, (at.y - ${SKY_SPAN.bottom.toFixed(1)}) / ${(SKY_SPAN.top - SKY_SPAN.bottom).toFixed(1)});
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return sky;
-  vec4 t = textureLod(uPanorama, uv, 0.0);
-  float sunward = max(dot(normalize(d.xz), uSunFlat), 0.0);
-  vec3 shade = mix(${glsl(ANIME.cloud.shadeHigh)}, ${glsl(ANIME.cloud.shadeLow)}, smoothstep(0.15, 0.95, t.g));
-  // Towards the sun its light soaks further in and its edges burn.
-  vec3 edge = ${glsl(ANIME.cloud.edge)};
-  vec3 lit = mix(${glsl(ANIME.cloud.lit)}, ${glsl(ANIME.cloud.top)}, smoothstep(0.62, 1.0, t.r));
-  vec3 light = mix(edge, lit, smoothstep(0.3, 0.72, t.r));
-  vec3 c = mix(shade, light, smoothstep(0.05, 0.42, t.r));
-  c += uSunGlow * ${ANIME.glow[1].toFixed(3)} * 0.5 * sunward * sunward * sunward * sunward * t.b;
-  float haze = 0.75 * (1.0 - smoothstep(1.0, 8.5, at.y));
-  c = mix(c, mix(sky, ${glsl(ANIME.cloud.haze)}, 0.4), haze);
-  // Blended as paint is, and what is thin takes the sky's own hue, never a violet.
-  c = mix(c, c * mix(vec3(1.0), sqrt(sky / max(max(sky.r, sky.g), sky.b)), 0.8), (1.0 - t.a) * smoothstep(4.0, 9.0, at.y));
-  vec3 p = mix(sqrt(sky), sqrt(c), t.a);
-  return p * p;
-}` : ''}
+${paintedCloudsGlsl()}
 
 void main() {
   // The graded sky (below the horizon, the painted ground haze), read from the sky-view table.
@@ -378,7 +354,7 @@ export class Sky {
   private readonly discCos: IUniform<number>;
   private layerCount: number;
   /** SPIKE: the painted panorama's sway (deg). */
-  private readonly turn: IUniform<number> = { value: 0 };
+  private readonly turn: IUniform<number> = panoramaUniforms().uPanoramaTurn ?? { value: 0 };
   /**
    * Which layers are shown, so their textures and buffers are on the GPU: kept apart from their
    * meshes' visibility, which a test may turn off for a frame (the debug handle).
@@ -391,7 +367,7 @@ export class Sky {
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
-      uniforms: { ...skyColorUniforms(look), ...(ANIME ? { uPanorama: { value: panorama() }, uPanoramaTurn: this.turn } : {}) },
+      uniforms: { ...skyColorUniforms(look), ...panoramaUniforms() },
       vertexShader: DOME_VERTEX,
       fragmentShader: DOME_FRAGMENT,
       side: BackSide,
@@ -553,15 +529,6 @@ export class Sky {
   }
 }
 
-/** SPIKE: the painted cloud panorama of the look in force. */
-function panorama(): DataTexture {
-  const width = 4096;
-  const { height, data } = paintSky(ANIME!.scene, width, width / 4);
-  const t = new DataTexture(data, width, height);
-  t.magFilter = t.minFilter = LinearFilter;
-  t.needsUpdate = true;
-  return t;
-}
 
 /** A layer's billboards as instances of the shared quad: centre and width, shape and mirroring. */
 function cloudGeometry(quad: PlaneGeometry, placements: readonly CloudPlacement[]): InstancedBufferGeometry {

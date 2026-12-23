@@ -5,6 +5,7 @@ import { WAVE_LAYER } from '../bakeMaps';
 import { ENV_MAP_GLSL, skyLightUniforms } from '../light/ibl';
 import { SLOPE_TILES_GLSL } from '../relief';
 import { ANIME, glsl } from '../anime/look';
+import { paintedCloudsGlsl, panoramaUniforms } from '../anime/panorama';
 import type { Look } from '../toon';
 
 // Water (#62; PLAN §6, "Water"): the flooded paddies and ditches (render/worldMaterials.ts), the
@@ -68,6 +69,7 @@ vec3 waterSky(vec3 r, float roughness, float clouds) {
   #endif
 }
 
+${paintedCloudsGlsl()}
 vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float lit) {
   float dist = length(ray);
   vec3 dir = ray / dist;
@@ -81,7 +83,9 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float
   // Mirrored in the facet, and never from below the horizon.
   vec3 r = dir + (2.0 * ndv / dot(n, n)) * n;
   r.y = sqrt(r.y * r.y + mirror.x * mirror.x) + 2.0 * grown.y;
-  vec3 color = mix(body, waterSky(r, grown.x, mirror.z), fresnel);
+  ${ANIME ? `// The picture's own sky, read higher than it stands: its blue close by, its clouds beyond.
+  vec3 up = normalize(vec3(r.x, r.y * ${ANIME.mirror.toFixed(2)}, r.z));
+  vec3 color = mix(body, paintedClouds(skyColor(up), up), fresnel);` : 'vec3 color = mix(body, waterSky(r, grown.x, mirror.z), fresnel);'}
 
   // Only towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
   // hard-edged path, its waves steeper than the reflection's, so it breaks into streaks, and
@@ -130,7 +134,7 @@ export function waterParams(key: WaterKey): WaterParams {
 /** The chunk's uniforms: the look's shared PMREM, the wave tiles, and the material's own drift. */
 export function waterUniforms(look: Look, waves: Texture): Record<string, IUniform> {
   const { uEnvMap, uEnvMaxLod } = skyLightUniforms(look);
-  return { uEnvMap, uEnvMaxLod, uWaves: { value: waves }, uWaveDrift: { value: new Vector4() } };
+  return { ...panoramaUniforms(), uEnvMap, uEnvMaxLod, uWaves: { value: waves }, uWaveDrift: { value: new Vector4() } };
 }
 
 const wrap = (x: number): number => x - Math.floor(x);

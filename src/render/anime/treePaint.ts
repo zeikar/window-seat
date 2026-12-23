@@ -284,7 +284,7 @@ export function paintHill(): { width: number; height: number; data: Uint8Array }
   const rows = 9;
   for (let k = 0; k < rows; k++) {
     const y = mix(H - 34, -4, k / (rows - 1));
-    const n = Math.round(mix(40, 26, k / (rows - 1)));
+    const n = k === 0 ? 74 : Math.round(mix(40, 26, k / (rows - 1)));
     for (let i = 0; i < n; i++) crowns.push({ x: ((i + rng() * 0.8) / n) * W, y: y + (rng() - 0.5) * 20, r: mix(13, 23, k / (rows - 1)) * mix(0.7, 1.25, rng()), tall: rng() < 0.22 });
   }
   crowns.sort((p, q) => q.y - p.y);
