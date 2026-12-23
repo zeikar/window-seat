@@ -234,7 +234,7 @@ test('riding past several stations leaves renderer resources at a steady level',
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
   await page.setViewportSize(COUNTS_VIEWPORT);
   const stops: number[] = [];
-  for (let after = 0; stops.length < 7; ) {
+  for (let after = 0; stops.length < 8; ) {
     after = nextStop(SEED, after).stop;
     stops.push(after);
   }
@@ -253,7 +253,7 @@ test('riding past several stations leaves renderer resources at a steady level',
   const warmed = await memory();
   await forwardTo(stops[4]! + 300);
   const later = await memory();
-  await forwardTo(stops[6]! + 300);
+  await forwardTo(stops[7]! + 300);
   const latest = await memory();
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   expect(stats.builds.near).toBeGreaterThan(stops[6]! / 200);
