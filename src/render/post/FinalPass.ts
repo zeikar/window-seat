@@ -228,9 +228,8 @@ export interface AoComposite {
   readonly depth: DepthTexture;
   /** The camera the depth was drawn with (its near and far planes). */
   readonly camera: { readonly near: number; readonly far: number };
-  /** The palette's AO tint (sRGB hex) and strength. */
-  readonly tint: number;
-  readonly strength: number;
+  /** The palette's AO tint (sRGB hex) and strength, read every frame. */
+  readonly look: { readonly tint: number; readonly strength: number };
 }
 
 /** What the final pass inks the depth edges from (see {@link FinalPass.setEdges}). */
@@ -249,7 +248,7 @@ export interface ShaftComposite {
   readonly texture: Texture;
   /** This frame's weight (0–1; 0 when the shafts drew nothing), read every frame. */
   readonly weight: number;
-  /** The palette's shaft strength. */
+  /** The palette's shaft strength, read every frame. */
   readonly strength: number;
 }
 
@@ -360,10 +359,7 @@ export class FinalPass extends Pass {
     const uniforms = this.material.uniforms;
     if (uniforms.tAo) uniforms.tAo.value = ao?.ao ?? null;
     if (uniforms.tDepth) uniforms.tDepth.value = ao?.depth ?? null;
-    if (ao) {
-      (uniforms.uAoTint?.value as Color).set(ao.tint);
-      if (uniforms.uAoStrength) uniforms.uAoStrength.value = ao.strength;
-    }
+    if (ao) this.followAo(ao);
     if (was === (ao !== null)) return;
     if (ao) this.material.defines.USE_AO = '';
     else delete this.material.defines.USE_AO;
@@ -403,6 +399,11 @@ export class FinalPass extends Pass {
     uniforms.tBloom!.value = bloom?.texture ?? null;
     uniforms.uBloomStrength!.value = bloom?.strength ?? 0;
     this.toggle('USE_BLOOM', bloom !== null);
+  }
+
+  /** Another strength for the bloom it adds. */
+  setBloomStrength(strength: number): void {
+    this.material.uniforms.uBloomStrength!.value = strength;
   }
 
   /** Whether the pass adds bloom. */
@@ -468,6 +469,11 @@ export class FinalPass extends Pass {
     return (LENS.grain.seed * 7919 + Math.floor(this.grainTime * LENS.grain.fps)) % GRAIN_FRAMES;
   }
 
+  private followAo({ look }: AoComposite): void {
+    (this.material.uniforms.uAoTint!.value as Color).set(look.tint);
+    this.material.uniforms.uAoStrength!.value = look.strength;
+  }
+
   /** Set or remove a define; a change rebuilds the shader. */
   private toggle(define: string, on: boolean): void {
     if (on === (define in this.material.defines)) return;
@@ -482,6 +488,7 @@ export class FinalPass extends Pass {
     if (uniforms.tDiffuse) uniforms.tDiffuse.value = readBuffer.texture;
     if (uniforms.toneMappingExposure) uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
     if (this.ao) {
+      this.followAo(this.ao);
       if (uniforms.cameraNear) uniforms.cameraNear.value = this.ao.camera.near;
       if (uniforms.cameraFar) uniforms.cameraFar.value = this.ao.camera.far;
     }

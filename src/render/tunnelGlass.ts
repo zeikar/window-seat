@@ -38,7 +38,8 @@ import { REFLECTION_BLENDING } from './post/edges';
  * own coordinates (the glass's UVs are its rig-local x and y), so the image holds at any aspect.
  *
  * Two candidates (PLAN §6), the same render either way:
- * - `baked`: rendered once at startup (straps at rest), then only sampled;
+ * - `baked`: rendered once at startup (straps at rest) and once for each new hour, when it is next to be
+ *   seen ({@link GlassReflection.renew}), then only sampled;
  * - `live`: rendered every frame while the view is dark at all (darkness > 0), never in
  *   daylight, so the straps' swing shows in it too.
  * Both render at startup (the baked image, or a warm-up), so the target and the programs exist
@@ -130,13 +131,17 @@ export class GlassReflection {
   private readonly material: ShaderMaterial;
   private readonly savedClear = new Color();
   private readonly clear = new Color();
+  private readonly carriage: Pick<Carriage, 'cabin' | 'rest' | 'resume'>;
   private draws = 0;
+  /** Whether the baked image is of an hour gone by. */
+  private stale = false;
 
-  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass' | 'cabin'>, mode: ReflectionMode) {
+  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass' | 'cabin' | 'rest' | 'resume'>, mode: ReflectionMode) {
     this.renderer = renderer;
     this.mode = mode;
     this.interior = carriage.interior;
     this.rig = carriage.object;
+    this.carriage = carriage;
     this.clear.setScalar(0);
     this.target =
       mode === 'off'
@@ -192,11 +197,7 @@ export class GlassReflection {
 
     // The baked image, or the live candidate's warm-up: the target and the interior's programs
     // for it are made now, not in the first tunnel; in a tunnel's dark, without the sun.
-    if (this.target) {
-      carriage.cabin.update(0);
-      this.draw();
-      carriage.cabin.update(1);
-    }
+    if (this.target) this.bake();
   }
 
   /** The reflection's current opacity (0 while hidden). */
@@ -211,14 +212,34 @@ export class GlassReflection {
 
   /**
    * Follow the darkness outside (0 daylight … 1 inside a tunnel): set the opacity, show the
-   * mesh only while it is above 0, and for `live` render the interior again, only then.
+   * mesh only while it is above 0, and only then render the interior again: for `live`, or for an hour
+   * the baked image is not of.
    * Allocates nothing.
    */
   update(darkness: number): void {
     const opacity = this.target ? reflectionOpacity(darkness) : 0;
     (this.material.uniforms.uOpacity as { value: number }).value = opacity;
     this.mesh.visible = opacity > 0;
-    if (opacity > 0 && this.mode === 'live') this.draw();
+    if (opacity === 0) return;
+    if (this.mode === 'live') this.draw();
+    else if (this.stale) this.bake();
+  }
+
+  /** The hour has changed: bake the interior again when the reflection is next seen (now, in a tunnel). */
+  renew(): void {
+    this.stale = this.target !== null;
+  }
+
+  /** Draw the image the baked candidate keeps: in a tunnel's dark, without the sun, everything at rest. */
+  private bake(): void {
+    const { cabin } = this.carriage;
+    const daylight = cabin.daylight;
+    this.carriage.rest();
+    cabin.update(0);
+    this.draw();
+    cabin.update(daylight);
+    this.carriage.resume();
+    this.stale = false;
   }
 
   /** Render the interior from the reflection camera into the target. */

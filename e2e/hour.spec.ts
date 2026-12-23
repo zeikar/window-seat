@@ -1,0 +1,54 @@
+import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT, watchProblems } from './views';
+
+// The hour changed while riding (#152; src/render/LiveHour.ts): the frozen frame it leaves is the
+// one a page loaded at that hour draws, pixel for pixel, and nothing is made for it on the GPU.
+// The numbers behind it are held field by field in src/render/LiveHour.test.ts; this holds what
+// only a browser draws: the sky's table, the captured sky, the shadow maps, the glass's image.
+
+test.use({ viewport: SMALL_VIEWPORT });
+
+/** Medium has every pass whose input an hour changes; Low has the CPU's light and no chain. */
+const QUALITIES = ['low', 'medium'] as const;
+
+async function open(page: Page, quality: string, hour: number): Promise<void> {
+  await page.goto(`./?seed=7&freeze=500&quality=${quality}&sky=${hour}`);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+}
+
+/** The frame's digest once it has held still for a few frames (the far scenery is painted over the first ones). */
+const still = (page: Page): Promise<string> =>
+  page.evaluate(async () => {
+    const h = window.__windowSeat!;
+    let last = '';
+    for (let same = 0; same < 10; ) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const { digest } = h.frameDigest();
+      same = digest === last ? same + 1 : 0;
+      last = digest;
+    }
+    return last;
+  });
+
+for (const quality of QUALITIES) {
+  test(`?quality=${quality}: an hour put in force while riding draws as one the page was loaded at, and makes nothing`, async ({ page }) => {
+    const problems = watchProblems(page);
+    await open(page, quality, 1);
+    const summer = await still(page);
+    await open(page, quality, 0);
+    const golden = await still(page);
+    expect(golden).not.toBe(summer);
+    const memory = await page.evaluate(() => window.__windowSeat!.memory);
+    for (const [hour, loaded] of [
+      [1, summer],
+      [0, golden],
+    ] as const) {
+      await page.evaluate((t) => window.__windowSeat!.setHour(t), hour);
+      await page.waitForFunction(() => !window.__windowSeat!.hour.busy, null, RENDER_WAIT);
+      expect(await still(page), `the hour ${hour}`).toBe(loaded);
+      expect(await page.evaluate(() => window.__windowSeat!.memory)).toEqual(memory);
+    }
+    expect(problems).toEqual([]);
+  });
+}

@@ -1,7 +1,7 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -29,6 +29,7 @@ import {
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
 import { hourParam, mixHours } from './render/hours';
+import { LiveHour } from './render/LiveHour';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
@@ -50,8 +51,10 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-// `?time=golden|day` chooses the hour and holds it; e2e and dev builds take what lies between too.
-const look = createLook(mixHours(ACTIVE_PALETTE, SUMMER_DAY, hourParam(window.location.search, testable)));
+// `?time=golden|day` chooses the hour and holds it; e2e and dev builds take what lies between too
+// (`?time=` or `?sky=`, 0–1).
+const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
+const look = createLook(hourAt(hourParam(window.location.search, testable)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -142,6 +145,8 @@ const engine = new Engine({
   dither: textures.dither,
   sun,
   update: (dt) => {
+    // First, so that everything below follows the hour this frame puts in force.
+    hour.update();
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera, engine.ride.distance);
     // A refresh of the sky light under way captures one face a frame, then filters.
@@ -163,7 +168,7 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
-sun.addTrainBody(createTrainShadowBody());
+sun.addTrainBody(createTrainShadowBody(carriage.straps.material));
 sky.setOutputDither(engine.renderPath === 'direct');
 // The sky light, on the path in force (its capture draws the sky, its clouds put where this ride
 // starts), and the surfaces' defines for
@@ -176,12 +181,15 @@ const world = createWorld(engine.scene, look, textures, seed, { poleDensity: mot
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
 // picks the reflection's candidate, to measure them.
 const reflection = testable ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
+const glassReflection = new GlassReflection(engine.renderer, carriage, reflection);
 const tunnels = new TunnelView(
   seed,
-  new GlassReflection(engine.renderer, carriage, reflection),
+  glassReflection,
   [sky.object, world.bands.middle, world.bands.far],
   carriage.cabin,
 );
+// The one way to another hour while riding (#152).
+const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection });
 world.prime(engine.ride.distance);
 // Compile every material now, the feature layers' not yet in view among them (and the final
 // pass), for the target they draw into, so the renderer's programs are steady from the first
@@ -232,7 +240,11 @@ if (measuring) {
   installControls({
     ride: engine,
     quality,
-    onPausedChange: (paused) => wakeLock.setRiding(!paused),
+    onPausedChange: (paused) => {
+      wakeLock.setRiding(!paused);
+      // The frame that stays on screen is a whole hour's.
+      if (paused) hour.settle();
+    },
   });
 }
 
@@ -242,7 +254,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt);
 }
 
 function formatStats(stats: FrameTimeStats): string {

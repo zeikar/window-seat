@@ -1,4 +1,4 @@
-import { Matrix4, Mesh, PerspectiveCamera, Vector3, type WebGLRenderTarget } from 'three';
+import { Matrix4, Mesh, PerspectiveCamera, Points, Vector3, type WebGLRenderTarget } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CAMERA_FAR_M,
@@ -22,7 +22,7 @@ import { getBakedTextures } from '../bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from '../Carriage';
 import { QUALITY_PRESET_NAMES } from '../quality';
 import { createLook } from '../toon';
-import { fitCascade, lightBasis, receiverPoints, SHADOW_ONLY_LAYER, shadowTexel, Sun, type ShadowRenderer } from './Sun';
+import { createReceiverPoints, fitCascade, lightBasis, receiverPoints, SHADOW_ONLY_LAYER, shadowTexel, Sun, type ShadowRenderer } from './Sun';
 
 const textures = getBakedTextures();
 const DEG = Math.PI / 180;
@@ -165,6 +165,19 @@ describe('cascade fit', () => {
     }
   });
 
+  it('keeps to the view it was fitted to as the sun moves on: a swaying carriage doesn’t shift the texels', () => {
+    const { sun, camera } = setup('high');
+    const fitted = sun.cascades;
+    camera.parent!.rotation.x = 0.02;
+    camera.parent!.updateMatrixWorld(true);
+    sun.setDirection(GOLDEN_HOUR.sunAzimuthDeg + 40, 30);
+    expect(sun.cascades).not.toEqual(fitted);
+    sun.setDirection(GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg);
+    expect(sun.cascades).toEqual(fitted);
+    sun.fit(camera);
+    expect(sun.cascades).not.toEqual(fitted);
+  });
+
   it('includes an 8 m pole outside the view whose 38 m shadow falls into it, and leaves out what lies beyond the reach', () => {
     const POLE_M = 8;
     const { sun, camera } = setup('medium');
@@ -189,7 +202,8 @@ describe('cascade fit', () => {
 
   it('builds the receivers’ slice from the frustum cut to the receivers’ heights', () => {
     const camera = viewCamera();
-    const points = receiverPoints(camera, 25, 150, yMin, yMax);
+    const receivers = receiverPoints(camera, 25, 150, yMin, yMax, createReceiverPoints());
+    const points = receivers.points.slice(0, receivers.count);
     expect(points.length).toBeGreaterThanOrEqual(8);
     for (const p of points) {
       expect(p.y).toBeGreaterThanOrEqual(yMin - 1e-9);
@@ -199,7 +213,7 @@ describe('cascade fit', () => {
       expect(depth).toBeLessThan(150 + 1e-6);
     }
     const basis = lightBasis(new Vector3(0, 1, 0), { u: new Vector3(), v: new Vector3(), s: new Vector3() });
-    const box = fitCascade([new Vector3(1, 0, 2)], basis, 10, 0.5);
+    const box = fitCascade({ points: [new Vector3(1, 0, 2)], count: 1 }, basis, 10, 0.5);
     expect(box.maxS - box.minS).toBeCloseTo(10 + 1, 12);
   });
 
@@ -362,11 +376,17 @@ describe('the sun', () => {
     // The golden-hour sun stands on the window's side: the train's shadow falls behind the eye,
     // so the body is out of the scene graph (WebGLRenderer.compile compiles hidden meshes too).
     expect(body.parent).toBeNull();
+    // Its buffers are kept on the GPU all the same, so that it can come in while riding.
+    const keeper = sun.object.children.find((o): o is Points => o instanceof Points)!;
+    expect(keeper.geometry).toBe(body.geometry);
+    expect([keeper.material, keeper.frustumCulled]).toEqual([[], false]);
     sun.setDirection(150, 20);
     expect(body.parent).toBe(sun.object);
     // Low: no cascades, so no body, wherever the sun stands.
+    let freed = 0;
+    body.geometry.addEventListener('dispose', () => freed++);
     sun.setQuality(QUALITY_PRESETS.low.shadows, mockRenderer().renderer);
-    expect(body.parent).toBeNull();
+    expect([body.parent, keeper.parent, freed]).toEqual([null, null, 1]);
     sun.setQuality(QUALITY_PRESETS.medium.shadows, mockRenderer().renderer);
     expect(body.parent).toBe(sun.object);
     sun.setDirection(60, 12);

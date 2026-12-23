@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Object3D, type WebGLRenderTarget } from 'three';
+import { Color, Group, Mesh, PerspectiveCamera, Vector3, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
 import { GLASS_REFLECTION_MAX_OPACITY, GOLDEN_HOUR } from '../palette';
@@ -23,14 +23,19 @@ const textures = getBakedTextures();
 /** A renderer stand-in that records what the reflection asks of it. */
 function fakeRenderer() {
   const log = {
-    renders: [] as { scene: Object3D; camera: unknown; target: WebGLRenderTarget | null }[],
+    renders: [] as { scene: Object3D; camera: unknown; target: WebGLRenderTarget | null; straps: number[]; outside: number }[],
     targets: new Set<WebGLRenderTarget | null>(),
   };
   let target: WebGLRenderTarget | null = null;
   const clear = new Color(0.25, 0.5, 0.75); // palette-guard: not a colour
   let alpha = 1;
   const renderer = {
-    render: (scene: Object3D, camera: unknown) => log.renders.push({ scene, camera, target }),
+    render: (scene: Object3D, camera: unknown) => {
+      const straps = scene.getObjectByName('carriage-straps') as InstancedMesh;
+      const stainless = scene.getObjectByName('carriage-stainless') as Mesh;
+      const sky = (stainless.material as ShaderMaterial).uniforms.uCabinSky!.value as Color;
+      log.renders.push({ scene, camera, target, straps: [...straps.instanceMatrix.array], outside: Math.max(...sky.toArray()) });
+    },
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
       log.targets.add(t);
@@ -116,6 +121,29 @@ describe('GlassReflection', () => {
     for (let i = 0; i < 100; i++) reflection.update(i % 3 === 0 ? 0 : 1);
     expect(reflection.renders).toBe(1);
     expect(log.renders).toHaveLength(1);
+  });
+
+  it('bakes it once more for a new hour, when it is next seen, at rest and in the dark, and leaves the ride as it was', () => {
+    const { reflection, log, carriage, state, before } = setup('baked');
+    carriage.update(1234.5, 16, 1);
+    carriage.cabin.update(0.25);
+    const swayed = [...carriage.straps.instanceMatrix.array];
+    const light = carriage.cabin.uniforms.uCabinSky.value.toArray();
+    reflection.renew();
+    for (let i = 0; i < 10; i++) reflection.update(0);
+    expect(log.renders).toHaveLength(1);
+    reflection.update(0.75);
+    expect(log.renders).toHaveLength(2);
+    // As at the start: level, the straps hanging, no light from outside.
+    expect(log.renders[1]!.straps).toEqual(log.renders[0]!.straps);
+    expect(log.renders[1]!.straps).not.toEqual(swayed);
+    expect(log.renders[1]!.outside).toBe(0);
+    expect([...carriage.straps.instanceMatrix.array]).toEqual(swayed);
+    expect(carriage.pose.roll).not.toBe(0);
+    expect(carriage.cabin.uniforms.uCabinSky.value.toArray()).toEqual(light);
+    expect(state()).toEqual(before);
+    for (let i = 0; i < 10; i++) reflection.update(1);
+    expect(log.renders).toHaveLength(2);
   });
 
   it('as the live candidate, renders only while the darkness is above 0', () => {

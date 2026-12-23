@@ -1,4 +1,5 @@
 import {
+  Camera,
   DepthFormat,
   DepthTexture,
   DirectionalLight,
@@ -6,11 +7,12 @@ import {
   LessEqualCompare,
   LinearFilter,
   PCFShadowMap,
+  Points,
   RedFormat,
   UnsignedIntType,
   Vector3,
   WebGLRenderTarget,
-  type Camera,
+  type Mesh,
   type Object3D,
   type WebGLRenderer,
 } from 'three';
@@ -95,63 +97,76 @@ export interface CascadeBox {
   maxS: number;
 }
 
-/**
- * The points spanning what a cascade's receivers can be (world space): the view frustum's slice
- * between view depths `near` and `far`, cut to the heights `yMin`–`yMax`. Its corners within
- * those heights, and where its edges cross them. Fit-time only: it allocates.
- */
-export function receiverPoints(camera: Camera, near: number, far: number, yMin: number, yMax: number): Vector3[] {
-  camera.updateWorldMatrix(true, false);
-  const corners: Vector3[] = [];
-  for (const depth of [near, far]) {
-    for (const [x, y] of [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ] as const) {
-      // A ray through the near plane's corner, out to the view depth.
-      const p = new Vector3(x, y, -1).applyMatrix4(camera.projectionMatrixInverse);
-      p.multiplyScalar(depth / -p.z).applyMatrix4(camera.matrixWorld);
-      corners.push(p);
-    }
-  }
-  const edges: [number, number][] = [
-    [0, 1], [1, 2], [2, 3], [3, 0],
-    [4, 5], [5, 6], [6, 7], [7, 4],
-    [0, 4], [1, 5], [2, 6], [3, 7],
-  ];
-  const points = corners.filter((p) => p.y >= yMin && p.y <= yMax);
-  for (const [i, j] of edges) {
-    const a = corners[i]!;
-    const b = corners[j]!;
-    for (const y of [yMin, yMax]) {
-      if ((a.y - y) * (b.y - y) >= 0 || a.y === b.y) continue;
-      points.push(a.clone().lerp(b, (y - a.y) / (b.y - a.y)));
-    }
-  }
-  return points.length > 0 ? points : corners;
+/** The corners of a view's slice (x and y, −1 or 1, round the near end and then the far one), and the edges between them. */
+const CORNERS = [-1, -1, 1, -1, 1, 1, -1, 1] as const;
+const EDGES = [0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7] as const;
+
+/** Room for a slice's corners and for its points: at most the corners, and two crossings an edge. */
+export interface ReceiverPoints {
+  readonly corners: readonly Vector3[];
+  readonly points: readonly Vector3[];
+  /** How many of the points are in use. */
+  count: number;
+}
+
+export function createReceiverPoints(): ReceiverPoints {
+  const vectors = (length: number): Vector3[] => Array.from({ length }, () => new Vector3());
+  return { corners: vectors(8), points: vectors(8 + EDGES.length), count: 0 };
 }
 
 /**
- * The light-space box holding `points` and, extruded from each towards the sun up to the height
- * `casterTop`, every caster that can shadow it, padded by `margin` (m) on every side.
+ * The points spanning what a cascade's receivers can be (world space): the view frustum's slice
+ * between view depths `near` and `far`, cut to the heights `yMin`–`yMax`. Its corners within
+ * those heights, and where its edges cross them. The camera's world matrix must be up to date. Written
+ * into `out`; allocates nothing.
  */
-export function fitCascade(points: readonly Vector3[], basis: LightBasis, casterTop: number, margin: number): CascadeBox {
-  const box: CascadeBox = { minU: Infinity, maxU: -Infinity, minV: Infinity, maxV: -Infinity, minS: Infinity, maxS: -Infinity };
+export function receiverPoints(camera: Camera, near: number, far: number, yMin: number, yMax: number, out: ReceiverPoints): ReceiverPoints {
+  const { corners, points } = out;
+  out.count = 0;
+  for (let i = 0; i < 8; i++) {
+    // A ray through the near plane's corner, out to the view depth.
+    const p = corners[i]!.set(CORNERS[(i % 4) * 2]!, CORNERS[(i % 4) * 2 + 1]!, -1).applyMatrix4(camera.projectionMatrixInverse);
+    p.multiplyScalar((i < 4 ? near : far) / -p.z).applyMatrix4(camera.matrixWorld);
+    if (p.y >= yMin && p.y <= yMax) points[out.count++]!.copy(p);
+  }
+  for (let e = 0; e < EDGES.length; e += 2) {
+    const a = corners[EDGES[e]!]!;
+    const b = corners[EDGES[e + 1]!]!;
+    for (let k = 0; k < 2; k++) {
+      const y = k === 0 ? yMin : yMax;
+      if ((a.y - y) * (b.y - y) >= 0 || a.y === b.y) continue;
+      points[out.count++]!.copy(a).lerp(b, (y - a.y) / (b.y - a.y));
+    }
+  }
+  if (out.count === 0) for (const corner of corners) points[out.count++]!.copy(corner);
+  return out;
+}
+
+const emptyBox = (): CascadeBox => ({ minU: 0, maxU: 0, minV: 0, maxV: 0, minS: 0, maxS: 0 });
+
+/**
+ * The light-space box holding `points` and, extruded from each towards the sun up to the height
+ * `casterTop`, every caster that can shadow it, padded by `margin` (m) on every side. Written into
+ * `out`; allocates nothing with one given.
+ */
+export function fitCascade({ points, count }: Pick<ReceiverPoints, 'points' | 'count'>, basis: LightBasis, casterTop: number, margin: number, out = emptyBox()): CascadeBox {
+  const box = out;
+  box.minU = box.minV = box.minS = Infinity;
+  box.maxU = box.maxV = box.maxS = -Infinity;
   const { u, v, s } = basis;
-  // How far along the sun's ray a point rises to the tallest caster (a sun at the horizon: far).
-  const rise = (y: number): number => (s.y > 1e-3 ? Math.max(casterTop - y, 0) / s.y : 2000);
-  for (const p of points) {
+  for (let i = 0; i < count; i++) {
+    const p = points[i]!;
     const pu = p.dot(u);
     const pv = p.dot(v);
     const ps = p.dot(s);
+    // How far along the sun's ray it rises to the tallest caster (a sun at the horizon: far).
+    const rise = s.y > 1e-3 ? Math.max(casterTop - p.y, 0) / s.y : 2000;
     box.minU = Math.min(box.minU, pu);
     box.maxU = Math.max(box.maxU, pu);
     box.minV = Math.min(box.minV, pv);
     box.maxV = Math.max(box.maxV, pv);
     box.minS = Math.min(box.minS, ps);
-    box.maxS = Math.max(box.maxS, ps + rise(p.y));
+    box.maxS = Math.max(box.maxS, ps + rise);
   }
   box.minU -= margin;
   box.maxU += margin;
@@ -165,13 +180,13 @@ export function fitCascade(points: readonly Vector3[], basis: LightBasis, caster
 /** One cascade as fitted (for tests and the debug handle). */
 export interface CascadeState {
   /** View depths it covers (m). */
-  readonly near: number;
-  readonly far: number;
+  near: number;
+  far: number;
   readonly box: CascadeBox;
   /** Texel size across the map, along `u` and `v` (m). */
-  readonly texel: { readonly u: number; readonly v: number };
+  readonly texel: { u: number; v: number };
   /** The line's length (m) that moves a world point one texel along `u`: the texel-locking period. */
-  readonly period: number;
+  period: number;
 }
 
 /** The renderer calls the sun makes: shadow-map settings and allocating a target. */
@@ -199,12 +214,18 @@ export class Sun {
   private azimuth: number;
   private elevation: number;
   private settings: ShadowSettings = { cascades: 0, mapSize: 0, distanceM: 0, softPcf: false };
-  private camera: Camera | null = null;
+  /** The view the cascades are fitted to, as it was at {@link fit}: the carriage sways on, and a refit must not follow it, or the texels would swim. */
+  private readonly view = new Camera();
+  private viewed = false;
   private readonly basis: LightBasis = { u: new Vector3(), v: new Vector3(), s: new Vector3() };
   /** Each cascade's light and target position at distance 0 (mod its period). */
   private readonly bases = Array.from({ length: MAX_CASCADES }, () => ({ light: new Vector3(), target: new Vector3() }));
-  private readonly states: (CascadeState | null)[] = Array.from({ length: MAX_CASCADES }, () => null);
-  private readonly trainBodies: Object3D[] = [];
+  private readonly states: readonly CascadeState[] = Array.from({ length: MAX_CASCADES }, () => ({ near: 0, far: 0, box: emptyBox(), texel: { u: 0, v: 0 }, period: 1 }));
+  /** How many of them have been fitted, and what a fit writes on. */
+  private fitted = 0;
+  private readonly receivers = createReceiverPoints();
+  private readonly rough = emptyBox();
+  private readonly trainBodies: { readonly body: Mesh; readonly keeper: Object3D }[] = [];
   private distance = 0;
   /** The direction towards the sun the cascades are fitted for (a copy: `uSunDir` is not ours). */
   private readonly direction = new Vector3();
@@ -238,9 +259,9 @@ export class Sun {
     return this.elevation;
   }
 
-  /** The cascades in force, as fitted (empty with none, or before the first fit). */
+  /** The cascades in force, as fitted (empty with none, or before the first fit): copies, for a refit writes over its own. */
   get cascades(): CascadeState[] {
-    return this.states.slice(0, this.settings.cascades).filter((c): c is CascadeState => c !== null);
+    return this.states.slice(0, Math.min(this.settings.cascades, this.fitted)).map((c) => ({ ...c, box: { ...c.box }, texel: { ...c.texel } }));
   }
 
   /** The shadow settings in force. */
@@ -262,7 +283,7 @@ export class Sun {
    * `sunAzimuthDeg` and `sunElevationDeg`): the shadow cameras turn to it, the cascades are
    * refitted, and the train body casts only where its shadow can be seen (below). It only
    * follows the sun, the look's `uSunDir` is left alone: the Atmosphere moves the sun and calls
-   * this ({@link follow}). Refitting allocates, so a move costs a little garbage, never a frame.
+   * this ({@link follow}). Allocates nothing, so a passing day can move it every frame.
    */
   setDirection(azimuthDeg: number, elevationDeg: number): void {
     this.azimuth = azimuthDeg;
@@ -282,8 +303,12 @@ export class Sun {
    * draw per cascade for nothing on screen. Out of the scene graph rather than hidden, because
    * WebGLRenderer.compile compiles hidden meshes too: Low compiles no program for it.
    */
-  addTrainBody(body: Object3D): void {
-    this.trainBodies.push(body);
+  addTrainBody(body: Mesh): void {
+    // Holds the body's buffers on the GPU while it is out of the scene, so that no geometry is made mid-ride.
+    const keeper = new Points(body.geometry, []);
+    keeper.name = 'train-shadow-body-keeper';
+    keeper.frustumCulled = false;
+    this.trainBodies.push({ body, keeper });
     this.updateTrainBodies();
   }
 
@@ -325,10 +350,13 @@ export class Sun {
 
   /**
    * Fit the cascades to the camera's view as it is now (its projection and its place in the
-   * carriage): call after a resize or a change of view. Allocates; never per frame.
+   * carriage): call after a resize or a change of view.
    */
   fit(camera: Camera): void {
-    this.camera = camera;
+    camera.updateWorldMatrix(true, false);
+    this.view.matrixWorld.copy(camera.matrixWorld);
+    this.view.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    this.viewed = true;
     this.refit();
   }
 
@@ -343,7 +371,7 @@ export class Sun {
       const state = this.states[i];
       const light = this.lights[i];
       const base = this.bases[i];
-      if (!state || !light || !base) continue;
+      if (i >= this.fitted || !state || !light || !base) continue;
       const offset = -(((distance % state.period) + state.period) % state.period);
       light.position.set(base.light.x + offset, base.light.y, base.light.z);
       light.target.position.set(base.target.x + offset, base.target.y, base.target.z);
@@ -367,16 +395,21 @@ export class Sun {
 
   private updateTrainBodies(): void {
     const cast = this.settings.cascades > 0 && this.basis.s.z > 0;
-    for (const body of this.trainBodies) {
-      if (cast) this.object.add(body);
-      else body.removeFromParent();
+    for (const { body, keeper } of this.trainBodies) {
+      if (this.settings.cascades === 0 && keeper.parent) {
+        // Low draws no shadow: the switch to it frees the buffers.
+        keeper.removeFromParent();
+        body.geometry.dispose();
+      } else if (this.settings.cascades > 0 && keeper.parent !== this.object) this.object.add(keeper);
+      if (!cast) body.removeFromParent();
+      else if (body.parent !== this.object) this.object.add(body);
     }
   }
 
   private refit(): void {
-    const camera = this.camera;
+    const camera = this.view;
     const n = this.settings.cascades;
-    if (!camera || n === 0) return;
+    if (!this.viewed || n === 0) return;
     const datum = -CAMERA_HEIGHT;
     const yMin = datum - SUN_SHADOW_RECEIVERS_BELOW_M;
     const yMax = datum + SUN_SHADOW_RECEIVERS_ABOVE_M;
@@ -386,20 +419,24 @@ export class Sun {
     for (let i = 0; i < n; i++) {
       const light = this.lights[i];
       const base = this.bases[i];
-      if (!light || !base) continue;
+      const state = this.states[i];
+      if (!light || !base || !state) continue;
       // Depths overlap by the margin, so sway never leaves a gap at the split.
       const near = i === 0 ? CAMERA_NEAR_M : SUN_SHADOW_SPLIT_M - SUN_SHADOW_FIT_MARGIN_M;
       const far = n > 1 && i === 0 ? SUN_SHADOW_SPLIT_M + SUN_SHADOW_FIT_MARGIN_M : reach + SUN_SHADOW_FIT_MARGIN_M;
-      const points = receiverPoints(camera, near, far, yMin, yMax);
+      const points = receiverPoints(camera, near, far, yMin, yMax, this.receivers);
       const size = this.settings.mapSize;
       // The margin, plus a texel for the texel lock's offset (up to one period).
-      const rough = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M);
+      const rough = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M, this.rough);
       const pad = Math.max(rough.maxU - rough.minU, rough.maxV - rough.minV) / size;
-      const box = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M + pad);
-      const texel = { u: (box.maxU - box.minU) / size, v: (box.maxV - box.minV) / size };
+      const box = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M + pad, state.box);
+      const { texel } = state;
+      texel.u = (box.maxU - box.minU) / size;
+      texel.v = (box.maxV - box.minV) / size;
       // One texel along u is this much of the line (x), whose share along u is u.x.
-      const period = texel.u / Math.max(u.x, 1e-6);
-      this.states[i] = { near, far, box, texel, period };
+      state.period = texel.u / Math.max(u.x, 1e-6);
+      state.near = near;
+      state.far = far;
 
       const cu = (box.minU + box.maxU) / 2;
       const cv = (box.minV + box.maxV) / 2;
@@ -419,6 +456,7 @@ export class Sun {
       light.shadow.bias = -(SUN_SHADOW_DEPTH_BIAS_TEXELS * world) / camera3.far;
       light.shadow.radius = this.settings.softPcf ? SUN_SHADOW_SOFT_RADIUS_TEXELS : 0;
     }
+    this.fitted = n;
     this.update(this.distance);
   }
 }
