@@ -3,7 +3,7 @@ import { CAMERA_ACROSS_AISLE, WIRE_ATTACH_HEIGHTS } from '../src/config';
 import { TREE_KINDS } from '../src/world/forests';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT } from './views';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
 // the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
@@ -210,6 +210,7 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
   // Seed 4914 passes a station, a crossing, a tunnel and a bridge, and village, forest, river
   // and coast stretches, in each of the three 6 km legs below: while the pools warm, and twice
   // more once they are warm.
+  await keepFirstFrameResources(page);
   await page.goto('./?seed=4914&freeze=0');
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
@@ -237,7 +238,7 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
     );
   const every = { features: [...FEATURE_KINDS], biomes: [...STRETCHES] };
 
-  const start = await memory();
+  const start = await firstFrameResources(page);
   // Long enough to cycle every slot of every band through several chunks.
   await forward(6000);
   const warmed = await memory();

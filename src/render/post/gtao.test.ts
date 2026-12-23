@@ -17,6 +17,7 @@ function stubRenderer() {
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
     },
+    initTexture: () => undefined,
     getClearColor: (color: unknown) => color,
     setClearColor: () => undefined,
     getClearAlpha: () => 1,

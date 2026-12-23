@@ -42,6 +42,7 @@ import { hash01 } from '../sim/random';
 import type { ChunkDescription, ChunkRidges, GroundCover } from '../world/generate';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
+import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { solid, turned } from './parts';
 import { poleFittingGeometries, PoleFittings, poleGeometry, type PoleFittingGeometries } from './poles';
 import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
@@ -126,8 +127,28 @@ export interface LayerFactory<C> {
    * and its reflection are wired from main.ts (render/tunnelGlass.ts).
    */
   update?(frame: LayerFrame): void;
+  /**
+   * An empty caster ({@link emptyCaster}) for each depth material of the kind's own, in the world
+   * beside the bands. Without one, its program is made when a caster of the kind first comes into
+   * a cascade: long after the first frame, or after the preset switch that needs it.
+   */
+  readonly casters?: readonly InstancedMesh[];
   /** Free what the kind shares across slots (after every slot's layer is disposed). */
   dispose(): void;
+}
+
+/**
+ * Make `mesh` an empty caster: no instance, on the layer only the shadow cameras see, never
+ * culled. Every shadow pass binds its depth material's program, so the first pass at each number
+ * of cascades makes it, and nothing is drawn or counted.
+ */
+export function emptyCaster(mesh: InstancedMesh): InstancedMesh {
+  mesh.name = 'empty-caster';
+  mesh.count = 0;
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  mesh.layers.set(SHADOW_ONLY_LAYER);
+  return mesh;
 }
 
 /**

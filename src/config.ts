@@ -704,6 +704,8 @@ export const GPU_TIMER_WINDOW = 120;
 export const GPU_TIMER_QUERY_POOL = 4;
 /** How often (ms) the overlay text is refreshed. */
 export const GPU_OVERLAY_REFRESH_MS = 250;
+/** The URL flag of the measuring run (#123); its own tunables are in src/measure/plan.ts, out of the page's bundle. */
+export const MEASURE_FLAG = 'measure';
 
 // Ride and world
 //
@@ -1593,7 +1595,7 @@ export const STATION_BOARD_TEXTURE_HEIGHT = 320;
  * Name board textures the stations layer keeps (render/stations.ts): station `n` shows texture
  * `n mod STATION_BOARD_TEXTURES`. Stations sharing one are at least that many station spacings
  * apart (STATION_SPACING_MIN_M), and the near band's slots hold far less of the line, so one is
- * enough: it is uploaded at the first station and only repainted in place after that.
+ * enough: it is uploaded with the first frame and only repainted in place after that.
  */
 export const STATION_BOARD_TEXTURES = 1;
 /**

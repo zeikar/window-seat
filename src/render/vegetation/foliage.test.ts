@@ -143,9 +143,7 @@ describe('the presets’ trees', () => {
     expect(meshes('trees-skirts').every((m) => m.count === 0 && !m.visible)).toBe(true);
     const drawn = parts.reduce((n, m) => n + m.count, 0);
     expect(drawn).toBeGreaterThanOrEqual(solid.reduce((a, b) => a + b, 0));
-    // The cards keep the first slot's mesh drawn for a few frames, so their programs are made then.
-    expect(parts[0]!.frustumCulled).toBe(false);
-    for (let i = 0; i < 4; i++) world.update(7120);
+    // Every slot's mesh is culled: the kind's empty caster (World.test.ts) makes the cards' depth program.
     expect(parts.every((m) => m.frustumCulled)).toBe(true);
     setTreeQuality(own, 'low');
     expect(names()).toEqual(['surface']);

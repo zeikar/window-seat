@@ -1,0 +1,119 @@
+import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
+import { isQualityPreset, QUALITY_PRESET_NAMES, type QualityPreset } from '../render/quality';
+import type { SampleSpec } from './sampling';
+
+// What a measuring run (`?measure`, #123) does and for how long. Its tunables are here and not in
+// config.ts, so that the ordinary page doesn't download them.
+
+/** The passes of High that can be left out, in the table's order. */
+export const PASSES = ['gtao', 'bloom', 'shafts', 'shadows'] as const;
+export type PassName = (typeof PASSES)[number];
+
+/** Where the ride of every preset starts (m): past the first station, through its village at cruise speed. */
+export const RIDE_FROM_M = 2440;
+
+export interface MeasurePlan {
+  /** Too few frames to judge by: only for trying the run out (e2e and dev builds). */
+  readonly short: boolean;
+  readonly presets: readonly QualityPreset[];
+  readonly views: readonly ReferenceViewName[];
+  /** Frames timed at each view. */
+  readonly view: SampleSpec;
+  /** High's passes are timed at these views: open paddies, and the station, which draws the most. */
+  readonly passViews: readonly ReferenceViewName[];
+  /** The frames of one block, with or without a pass. */
+  readonly block: SampleSpec;
+  /** Pairs of blocks (one with the pass, one without) per pass and view. */
+  readonly rounds: number;
+  readonly ride: { readonly warmMs: number; readonly ms: number };
+  /** Auto's ride: at least `settleMs`, at most `ms` without a switch, and `afterMs` past its last one; null for none. */
+  readonly auto: { readonly settleMs: number; readonly ms: number; readonly afterMs: number } | null;
+}
+
+export const FULL_PLAN: MeasurePlan = {
+  short: false,
+  presets: QUALITY_PRESET_NAMES,
+  views: Object.keys(REFERENCE_VIEWS) as ReferenceViewName[],
+  view: { warmFrames: 12, warmMs: 500, frames: 60, ms: 1500, maxMs: 4000 },
+  passViews: ['paddies', 'station'],
+  // Long enough for the clock to come back up after a pass's programs are made again, which happens on one side only.
+  block: { warmFrames: 4, warmMs: 120, frames: 12, ms: 0, maxMs: 1500 },
+  rounds: 6,
+  ride: { warmMs: 1500, ms: 7000 },
+  // Auto (config.ts, AUTO_QUALITY_*) steps down after 4 s over budget and up after 12 s with room.
+  auto: { settleMs: 8000, ms: 15_000, afterMs: 5000 },
+};
+
+/** `?measure=short`: the same steps with a handful of frames, by default at Low alone. */
+export const SHORT_PLAN: MeasurePlan = {
+  short: true,
+  presets: ['low'],
+  views: ['paddies', 'interior'],
+  view: { warmFrames: 1, warmMs: 0, frames: 3, ms: 0, maxMs: 5000 },
+  passViews: ['paddies'],
+  block: { warmFrames: 1, warmMs: 0, frames: 1, ms: 0, maxMs: 5000 },
+  rounds: 2,
+  ride: { warmMs: 300, ms: 1000 },
+  auto: null,
+};
+
+/**
+ * The run the URL asks for: the full one, or, where `testable` (e2e and dev builds),
+ * `?measure=short`, at the presets `&presets=low,high` names.
+ */
+export function measurePlan(search: string, testable: boolean): MeasurePlan {
+  const params = new URLSearchParams(search);
+  if (!testable || params.get('measure') !== 'short') return FULL_PLAN;
+  const presets = (params.get('presets') ?? '').split(',').filter(isQualityPreset);
+  return presets.length > 0 ? { ...SHORT_PLAN, presets } : SHORT_PLAN;
+}
+
+/** One step of the run: the least that is measured again when it is interrupted. */
+export type Step = { readonly ms: number } & (
+  | { readonly kind: 'auto' }
+  | { readonly kind: 'view'; readonly preset: QualityPreset; readonly view: ReferenceViewName }
+  | { readonly kind: 'pass'; readonly preset: 'high'; readonly pass: PassName; readonly view: ReferenceViewName }
+  | { readonly kind: 'ride'; readonly preset: QualityPreset }
+);
+
+/** What putting another preset in force takes (ms): its programs and targets. */
+const SWITCH_MS = 2000;
+/** A frame's length (ms) the estimates assume, the time between two included. */
+const FRAME_MS = 9;
+
+/** The run's steps, each with an estimate of its length (ms). Auto first, on a GPU as cool as a visit's. */
+export function planSteps(plan: MeasurePlan): Step[] {
+  const steps: Step[] = [];
+  if (plan.auto) steps.push({ kind: 'auto', ms: SWITCH_MS + plan.auto.ms });
+  for (const preset of plan.presets) {
+    plan.views.forEach((view, i) => {
+      steps.push({ kind: 'view', preset, view, ms: plan.view.warmMs + plan.view.ms + (i === 0 ? SWITCH_MS : 0) });
+    });
+    if (preset === 'high') {
+      const block = Math.max(plan.block.warmMs, plan.block.warmFrames * FRAME_MS) + plan.block.frames * FRAME_MS;
+      for (const view of plan.passViews) {
+        for (const pass of PASSES) steps.push({ kind: 'pass', preset, pass, view, ms: 2 * plan.rounds * block });
+      }
+    }
+    steps.push({ kind: 'ride', preset, ms: plan.ride.warmMs + plan.ride.ms });
+  }
+  return steps;
+}
+
+/**
+ * The time left (ms) with the first `done` steps behind after `elapsedMs`: the estimates of the
+ * rest, scaled by how this machine has kept to them so far.
+ */
+export function remainingMs(steps: readonly Step[], done: number, elapsedMs: number): number {
+  const sum = (part: readonly Step[]): number => part.reduce((total, step) => total + step.ms, 0);
+  const behind = sum(steps.slice(0, done));
+  const pace = behind > 0 ? Math.max(elapsedMs / behind, 0.5) : 1;
+  return sum(steps.slice(done)) * pace;
+}
+
+/** A length of time in words, to 10 s (never "0 s"): "about 2 min 20 s". */
+export function aboutTime(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 10_000)) * 10;
+  if (s < 60) return `about ${s} s`;
+  return s % 60 === 0 ? `about ${s / 60} min` : `about ${Math.floor(s / 60)} min ${s % 60} s`;
+}

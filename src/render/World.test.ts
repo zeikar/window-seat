@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Material, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Material, Matrix4, Mesh, PerspectiveCamera, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   BRIDGE_RAILING_POST_SPACING,
@@ -42,6 +42,8 @@ import {
   type FarSlot,
   type NearSlot,
 } from './ChunkBuilder';
+import { setTreeQuality } from './forests';
+import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { Sky } from './Sky';
 import { createLook } from './toon';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
@@ -648,6 +650,37 @@ describe('World', () => {
   it('builds no feature layers when no kind is registered', () => {
     const world = new World(look, textures, { seed: 3, layers: { near: [], middle: [], far: [] } });
     for (const slot of [...world.near.slots, ...world.middle.slots, ...world.far.slots]) expect(slot.layers).toEqual([]);
+  });
+
+  it('has an empty caster beside the bands for every depth material of a layer’s own, so no shadow program waits for its caster to come into view (#42)', () => {
+    const own = createLook(ACTIVE_PALETTE);
+    setTreeQuality(own, 'high');
+    const world = new World(own, textures, { seed: 7 });
+    world.prime(0);
+    const depths = (meshes: InstancedMesh[]): Set<string> => new Set(meshes.map((m) => (m.customDepthMaterial as ShaderMaterial | undefined)?.name ?? 'none'));
+    const casters = world.object.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
+    const inBands: InstancedMesh[] = [];
+    for (const band of Object.values(world.bands)) band.traverse((o) => o instanceof InstancedMesh && o.customDepthMaterial && inBands.push(o));
+    expect(depths(inBands)).toEqual(new Set(['tunnel-hill-depth', 'leaves-depth']));
+    expect(depths(casters)).toEqual(depths(inBands));
+    for (const c of casters) {
+      // Nothing to draw, in every shadow pass and in no other.
+      expect([c.count, c.visible, c.castShadow, c.frustumCulled]).toEqual([0, true, true, false]);
+      expect(c.layers.mask).toBe(1 << SHADOW_ONLY_LAYER);
+      // The program is keyed by what the pass takes from the mesh and its material, too.
+      const like = inBands.find((m) => (m.customDepthMaterial as ShaderMaterial).name === (c.customDepthMaterial as ShaderMaterial).name)!;
+      expect([c.geometry, (c.material as Material).side, c.instanceColor !== null]).toEqual([like.geometry, (like.material as Material).side, like.instanceColor !== null]);
+    }
+    // Each slot has a leaf depth material of its own, and three keys its program by the cascades when
+    // it is first drawn: at a switch the caster asks again, for the slots yet to be drawn.
+    const leaves = casters.map((c) => c.customDepthMaterial as ShaderMaterial).find((m) => m.name === 'leaves-depth')!;
+    const asked = leaves.version;
+    setTreeQuality(own, 'medium');
+    expect(leaves.version).toBeGreaterThan(asked);
+    // Low has no shadow pass and draws its trees solid: no leaf material is left in its scene to compile.
+    setTreeQuality(own, 'low');
+    expect(depths(casters)).toEqual(new Set(['tunnel-hill-depth', 'none']));
+    world.dispose();
   });
 
   it('rejects an invalid seed', () => {

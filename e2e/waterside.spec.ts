@@ -6,7 +6,7 @@ import { nextFeature } from '../src/world/line';
 import { riverValley } from '../src/world/river';
 import { REFERENCE_VIEWS, referenceQuery } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, SMALL_VIEWPORT, stopLoop, UNGRADED } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT, stopLoop, UNGRADED } from './views';
 
 // River valleys with bridges, and the coast, seen from the seat: found from the line's own
 // functions for the test seed (no hard-coded distances; the page's debug handle answers with the
@@ -200,6 +200,7 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
   // From just before seed 7's first river valley: on through it, a coast and two more rivers,
   // then another coast.
   const at = riverCrossing() - 2500;
+  await keepFirstFrameResources(page);
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
@@ -226,14 +227,10 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
       [from, to] as const,
     );
 
-  // A kilometre on, through the village before the river: its own content makes the last of
-  // its shader and texture as it first comes into view (render/villages.ts), so count from
-  // here, still well before the first river valley comes into the bands.
-  await forward(1000);
-  const start = await memory();
+  const start = await firstFrameResources(page);
   // Long enough for every slot of every band to have shown its content once: on this seed
   // the pools are still warming their last slots many kilometres in.
-  await forward(18_000);
+  await forward(19_000);
   const warmed = await memory();
   await forward(6000);
   const later = await memory();
@@ -246,12 +243,13 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
   // Steady once the pools are warm: nothing grows as more rivers and coast pass.
   expect(later).toEqual(warmed);
   expect(latest).toEqual(warmed);
-  // Every texture and shader exists from the first frame: none is made when the first river or
-  // coast comes into view.
+  // Every texture and shader exists from the first frame (#42): none is made when the first
+  // station, river or coast comes into view.
   expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
+  // The pools' own buffers are made as each is first drawn: a few a slot, and no more.
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
-  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);
+  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 3 * slots);
   expect(errors).toEqual([]);
 });
