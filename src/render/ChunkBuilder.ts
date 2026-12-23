@@ -213,7 +213,7 @@ export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
  * relief is shaded only where it shows.
  */
 export const GROUND_RENDER_ORDER = 0.25;
-const FAR_RENDER_ORDER = 0.5;
+export const FAR_RENDER_ORDER = 0.5;
 
 /**
  * The embankment's shade in the ground's material (render/worldMaterials.ts, plain grass): past a

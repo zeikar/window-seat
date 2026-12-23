@@ -230,6 +230,28 @@ export const GOLDEN_HOUR: Palette = {
 };
 
 /**
+ * What of an hour belongs to its trees (#136; render/vegetation/treeCards.ts), painted from one set
+ * of pictures at every hour: five greens each for the broadleaved, the conifers and the woods on
+ * the ridges, from the deepest shade to the brightest light; bark in the shade and in the sun; and
+ * what a tree's greens are multiplied by, from the coolest tree to the warmest.
+ */
+export interface TreeHour {
+  readonly broad: readonly number[];
+  readonly conifer: readonly number[];
+  readonly ridge: readonly number[];
+  readonly bark: readonly [number, number];
+  readonly tones: readonly (readonly [number, number, number])[];
+}
+
+export const GOLDEN_TREES: TreeHour = {
+  broad: [0x23454f, 0x35615a, 0x86953a, 0xe2ae44, 0xffe394],
+  conifer: [0x1e3f4c, 0x2c5555, 0x6f8238, 0xcf9a40, 0xffd985],
+  ridge: [0x2c4f58, 0x3c6660, 0x7d8a44, 0xcf9d4c, 0xf6cf82],
+  bark: [0x4a3b48, 0xd08a5a],
+  tones: [[0.86, 0.95, 1.06], [1.12, 1.03, 0.86]],
+};
+
+/**
  * What of an hour belongs to the sky: the sun's place, the sky's colours and the clouds' light.
  */
 export type SkyHour = Pick<

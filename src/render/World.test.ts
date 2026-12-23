@@ -503,7 +503,7 @@ describe('World', () => {
         'station-trim', 'name-boards-0',
         'bridge-girders', 'bridge-railing', 'bridge-concrete', 'tunnel-portals-entrance', 'tunnel-portals-exit',
         'houses-body', 'vending-pale', 'vending-deep',
-        'hamlet-boundaries', 'trees-parts', 'trees-skirts', 'sea-wall', 'tunnel-hills',
+        'hamlet-boundaries', 'trees-flat', 'trees-crowns', 'sea-wall', 'tunnel-hills',
       ].sort(),
     );
     for (const ground of ['embankment', 'wires', 'houses-fittings', 'paddies', 'crossing-road', 'forest-ground', 'river-valley', 'shore', 'tunnel-walls']) {
@@ -676,7 +676,7 @@ describe('World', () => {
     const casters = world.object.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
     const inBands: InstancedMesh[] = [];
     for (const band of Object.values(world.bands)) band.traverse((o) => o instanceof InstancedMesh && o.customDepthMaterial && inBands.push(o));
-    expect(depths(inBands)).toEqual(new Set(['tunnel-hill-depth', 'leaves-depth']));
+    expect(depths(inBands)).toEqual(new Set(['tunnel-hill-depth', 'painted-trees-depth']));
     expect(depths(casters)).toEqual(depths(inBands));
     for (const c of casters) {
       // Nothing to draw, in every shadow pass and in no other.
@@ -686,15 +686,12 @@ describe('World', () => {
       const like = inBands.find((m) => (m.customDepthMaterial as ShaderMaterial).name === (c.customDepthMaterial as ShaderMaterial).name)!;
       expect([c.geometry, (c.material as Material).side, c.instanceColor !== null]).toEqual([like.geometry, (like.material as Material).side, like.instanceColor !== null]);
     }
-    // Each slot has a leaf depth material of its own, and three keys its program by the cascades when
+    // Each slot has a trees' depth material of its own, and three keys its program by the cascades when
     // it is first drawn: at a switch the caster asks again, for the slots yet to be drawn.
-    const leaves = casters.map((c) => c.customDepthMaterial as ShaderMaterial).find((m) => m.name === 'leaves-depth')!;
+    const leaves = casters.map((c) => c.customDepthMaterial as ShaderMaterial).find((m) => m.name === 'painted-trees-depth')!;
     const asked = leaves.version;
     setTreeQuality(own, 'medium');
     expect(leaves.version).toBeGreaterThan(asked);
-    // Low has no shadow pass and draws its trees solid: no leaf material is left in its scene to compile.
-    setTreeQuality(own, 'low');
-    expect(depths(casters)).toEqual(new Set(['tunnel-hill-depth', 'none']));
     world.dispose();
   });
 

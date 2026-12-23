@@ -204,13 +204,18 @@ test('frozen in a forest, foliage stands where the trees are', async ({ page }, 
   );
   expect(crowns.length, 'trees in view').toBeGreaterThanOrEqual(20);
   const pixels = await pixelsAt(page, crowns);
-  const leaves = pixels.filter(foliageLike).length;
-  expect(leaves, JSON.stringify(pixels.slice(0, 20))).toBeGreaterThanOrEqual(Math.ceil(crowns.length * 0.8));
   await shoot(page, testInfo, 'seed-7-forest');
+  // Painted leaves run from cool shade to gold in the sun, so what tells them is that the point is
+  // another colour without the trees; those in shade are still leaf-coloured.
+  expect(await page.evaluate(() => window.__windowSeat!.setMeshesVisible('trees-', false))).toBeGreaterThan(0);
+  const bare = await pixelsAt(page, crowns);
+  const drawn = pixels.filter((p, i) => Math.abs(p[0] - bare[i]![0]) + Math.abs(p[1] - bare[i]![1]) + Math.abs(p[2] - bare[i]![2]) > 12);
+  expect(drawn.length, JSON.stringify(pixels.slice(0, 20))).toBeGreaterThanOrEqual(Math.ceil(crowns.length * 0.8));
+  expect(drawn.filter(foliageLike).length, JSON.stringify(drawn.slice(0, 20))).toBeGreaterThanOrEqual(Math.ceil(crowns.length * 0.4));
   expect(errors).toEqual([]);
 });
 
-// #65: solid crowns on Low, cards of leaves in the wind from Medium up.
+// #136: one painted card a tree on Low, two near by from Medium up.
 for (const preset of ['low', 'high'] as const) {
   test(`frozen in a forest on ${preset}, its trees hold still, within their allowance`, async ({ page }, testInfo) => {
     const errors = collectErrors(page);
@@ -221,8 +226,8 @@ for (const preset of ['low', 'high'] as const) {
     expect(drawn.quality.preset).toBe(preset);
     expectFrozenFramesIdentical(drawn, `the forest on ${preset}`);
     const { treeTriangles } = drawn.renderInfo;
-    // The forest is there, drawn as the preset draws it: nothing else holds this many triangles.
-    expect(treeTriangles).toBeGreaterThan(8_000);
+    // The forest is there: a card a tree on Low, and from Medium up the near crowns and the shadows too.
+    expect(treeTriangles).toBeGreaterThan({ low: 2_500, high: 8_000 }[preset]);
     expect(treeTriangles, JSON.stringify(drawn.renderInfo)).toBeLessThanOrEqual(FOREST_TREE_TRIANGLES[preset]);
     await stopLoop(page);
     const shot = await page.screenshot({ path: testInfo.outputPath(`seed-7-forest-${preset}.png`) });

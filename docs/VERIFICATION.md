@@ -107,13 +107,15 @@ The guard reads the table below, so keep to this format:
     clouds. [src/render/poles.test.ts](../src/render/poles.test.ts) holds their coverage (as much
     paler as they are widened), their place in the draw order between the clouds and the glass, and
     that they share the hulls' program. By eye, in motion: no wire crawls or breaks up.
-  - **Trees (#65).** Unit tests hold each tree inside the description's crown radius and height in
-    the strongest gust, the same tree to the same parts, neighbours apart, and the leaf cards'
-    normals to one continuous ramp across a mass, with no step at a card's edge
-    (src/render/vegetation/treeForms.test.ts and foliage.test.ts).
+  - **Trees (#136).** Unit tests hold each card to its tree's height and crown, the same tree to
+    the same pictures, near trees to two cards and far ones to one, the pictures apart in their
+    atlas, a stretch's trees and a ridge's crowns within their pools, and the pictures of the trees
+    in view (and of those whose shadows are) to be painted before the first frame
+    (src/render/vegetation/treeCards.test.ts).
     [e2e/villages.spec.ts](../e2e/villages.spec.ts) freezes a forest at Low and High: two frames
-    are the same byte for byte, within the trees' allowance. By eye, in motion, from Medium up:
-    crowns sway with the grass, no edge sparkles, and no mass pops or swaps places.
+    are the same byte for byte, within the trees' allowance. By eye, in motion: a near crown turns
+    and stays one crown, crowns sway with the grass, no edge sparkles, no tree comes in unpainted,
+    and the ridges read as wooded hillsides, not hedges.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
@@ -207,6 +209,12 @@ The guard reads the table below, so keep to this format:
     startup bake), with a within/over verdict on the median (e2e/bake-times.trend.ts). It never
     gates either. In CI, e2e/look.spec.ts reports one load's times and holds the maps only to 3×
     their budget (`BAKE_WALL_CLOCK_SLACK`): a loaded runner stretches that one sample to 2× (#89).
+  - **Painting the trees at the start.** The same job loads the page afresh several times and writes
+    what the GPU takes to paint the trees' pictures, before the first frame and in the longest step
+    after it, against `TREE_PAINT_BUDGET_MS` (e2e/tree-paint.trend.ts), at the suite's seed and at
+    the one of 400 seeds whose first view needs the most painted. It never gates. CI's GPU is
+    SwiftShader, a software one: a real GPU's times are not measured. The 500 ms above are the CPU's
+    work alone.
 - **Screenshot baselines.** SwiftShader's output can differ between CPUs, so the baselines are
   made on CI's runner image only, never on a workstation (a local run writes a missing baseline
   for itself; don't commit it). CI's e2e run never writes one: a missing or changed baseline

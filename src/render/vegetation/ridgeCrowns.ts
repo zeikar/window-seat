@@ -1,0 +1,124 @@
+import { Box3, type BufferGeometry, DynamicDrawUsage, InstancedMesh, type ShaderMaterial, Sphere, Vector3 } from 'three';
+import { MAX_RIDGE_CARDS, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS } from '../../config';
+import { hash01, valueNoise1D } from '../../sim/random';
+import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
+import type { TreePainter } from './treePainter';
+
+/*
+ * The wooded ridges' crowns (#136): cards of a few treetops each, from the trees' own atlas and in
+ * their own material. Rows of them run from the crest of each of the two nearer ridges down towards
+ * the plain, each row before the last; on Low a single one breaks the crest. The slope between and
+ * below them shows the same treetops, laid over it by the ridges' own material
+ * (render/worldMaterials.ts), so a ridge is one belt of trees. Each card is placed, sized and chosen by its own place on the line, so no stretch
+ * repeats and every far chunk meets its neighbours. The hills themselves are the ridges'
+ * (ridgeHeight, world/generate.ts).
+ */
+
+const SALT_CARD = 0x9e00;
+const SALT_STAND = 0x9f00;
+/** The most rows a ridge has, and how wide a card is over its height (treePictures.ts, ASPECT). */
+const MOST_ROWS = 16;
+const WIDE = 2;
+
+/** One far slot's crowns. */
+export class RidgeCrowns implements FeatureLayer<FarChunk> {
+  readonly object: InstancedMesh;
+  private far: FarChunk | null = null;
+  private readonly bounds = new Box3();
+  private readonly corner = new Vector3();
+
+  constructor(quad: BufferGeometry, material: ShaderMaterial, private readonly painter: TreePainter, private rows: number) {
+    this.object = new InstancedMesh(quad, material, MAX_RIDGE_CARDS);
+    this.object.name = 'trees-ridge';
+    this.object.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.object.boundingSphere = new Sphere();
+    // Its matrices are not matrices: no ray can meet them.
+    this.object.raycast = () => {};
+    // After all that stands before them, which hides much of them; before the hills, which they hide.
+    this.object.renderOrder = FAR_RENDER_ORDER - 0.05;
+    this.object.visible = false;
+  }
+
+  /** Put a preset's rows in force, and its pictures. */
+  apply(rows: number): void {
+    this.rows = rows;
+    if (this.far) this.build(this.far);
+  }
+
+  build(far: FarChunk): void {
+    this.far = far;
+    const { pictures, size } = this.painter;
+    const first = pictures.findIndex((p) => p.style === 'canopy');
+    const kinds = pictures.length - first;
+    const out = this.object.instanceMatrix.array;
+    const { bounds, corner } = this;
+    const origin = far.chunks[0]?.start ?? 0;
+    const { apart, cut } = this.rows > 1 ? { apart: 1, cut: 0 } : RIDGE_CREST;
+    bounds.makeEmpty();
+    let n = 0;
+    // The nearest rows first: they hide the most.
+    for (let layer = 0; layer < RIDGE_CROWNS.length; layer++) {
+      const spec = RIDGE_CROWNS[layer]!;
+      // Half a preset's rows on the farther ridge.
+      for (let row = Math.min(spec.rows, Math.ceil(this.rows / (layer + 1)), MOST_ROWS) - 1; row >= 0; row--) {
+        for (const chunk of far.chunks) {
+          const ridge = chunk.ridges[layer];
+          if (!ridge) continue;
+          const length = (ridge.heights.length - 1) * ridge.step;
+          const count = Math.round(length / (spec.alongM * apart));
+          for (let i = 0; i < count && n < MAX_RIDGE_CARDS; i++) {
+            const key = Math.round((chunk.start / length) * count + i) * MOST_ROWS + row;
+            const h = (k: number): number => hash01(far.seed, key, SALT_CARD + layer * 0x20 + k);
+            const x = ((i + (row % 2) * 0.5 + h(0) * 0.7) / count) * length;
+            const at = Math.min(x / ridge.step, ridge.heights.length - 1.001);
+            const j = Math.floor(at);
+            const crest = ridge.heights[j]! + (ridge.heights[j + 1]! - ridge.heights[j]!) * (at - j);
+            // Where the ridges sink away towards the sea, its woods sink with it.
+            const share = Math.min(crest / RIDGE_LAYERS[layer]!.minHeight, 1);
+            if (share < 0.3) continue;
+            // Scrub here, a stand of old trees there: the belt swells and sinks.
+            const stand = Math.min(Math.max((valueNoise1D(far.seed, SALT_STAND + layer, (chunk.start + x) / spec.standM) - 0.2) * 1.7, 0), 1);
+            const usual = share * (spec.heightM[0] + (spec.heightM[1] - spec.heightM[0]) * stand);
+            const height = usual * (0.85 + 0.55 * h(1) ** 2);
+            // Its crowns' heads stand clear of the hill at the crest; each row down, most of a crown lower.
+            const foot = crest - height * 0.62 - row * usual * 0.42 + (h(2) - 0.5) * usual * 0.2;
+            // The hill is less tall than so many rows: the one that reaches its foot is the last.
+            if (foot + usual * 0.42 < -height * 0.3) continue;
+            const y = Math.max(foot, -height * 0.3);
+            const z = -ridge.depth + 1 + row * spec.rowM;
+            const p = pictures[first + Math.floor(h(3) * kinds)]!;
+            const o = n++ * 16;
+            out[o] = chunk.start - origin + x;
+            out[o + 1] = y + cut * height;
+            out[o + 2] = z;
+            out[o + 3] = h(4);
+            out[o + 4] = height * WIDE;
+            out[o + 5] = height * (1 - cut);
+            out[o + 6] = h(5) < 0.5 ? -1 : 1;
+            out[o + 7] = 2 + layer;
+            out[o + 8] = 0;
+            out[o + 9] = 0.5;
+            out[o + 10] = 0.5;
+            out[o + 11] = 0;
+            out[o + 12] = p.x / size.width;
+            out[o + 13] = (p.y + cut * p.h) / size.height;
+            out[o + 14] = p.w / size.width;
+            out[o + 15] = ((1 - cut) * p.h) / size.height;
+            bounds.expandByPoint(corner.set(out[o]! - height, y, z)).expandByPoint(corner.set(out[o]! + height, y + height, z));
+          }
+        }
+      }
+    }
+    this.object.count = n;
+    this.object.visible = n > 0;
+    if (n === 0) return;
+    bounds.getBoundingSphere(this.object.boundingSphere!);
+    this.object.instanceMatrix.clearUpdateRanges();
+    this.object.instanceMatrix.addUpdateRange(0, n * 16);
+    this.object.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.object.dispose();
+  }
+}
