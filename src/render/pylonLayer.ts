@@ -172,15 +172,23 @@ export const pylonLayer: LayerKind<FarChunk> = {
         object.add(mesh, keeper);
         // Each tower, and the one its wires run to (x, lateral, x, lateral), on the line.
         const spans = new Float64Array(MAX_PYLONS * 4);
+        // Where each one's triangles start in the index, and where the last one's end.
+        const starts = new Uint32Array(MAX_PYLONS + 1);
         let count = 0;
         return {
           object,
-          // A chunk's towers are spread over a kilometre and more, so their bounding sphere is in sight long before they are.
+          // A chunk's towers are spread over a kilometre and more, so only the stretch of them that can be seen is drawn, if any.
           update({ distance }) {
             const slope = (Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * viewport.x) / viewport.y;
-            let seen = false;
-            for (let i = 0; i < count && !seen; i++) seen = inView(spans[i * 4]! - distance, spans[i * 4 + 1]!, spans[i * 4 + 2]! - distance, spans[i * 4 + 3]!, slope);
-            mesh.visible = seen;
+            let first = count;
+            let last = -1;
+            for (let i = 0; i < count; i++) {
+              if (!inView(spans[i * 4]! - distance, spans[i * 4 + 1]!, spans[i * 4 + 2]! - distance, spans[i * 4 + 3]!, slope)) continue;
+              first = Math.min(first, i);
+              last = i;
+            }
+            mesh.visible = last >= 0;
+            if (last >= 0) g.setDrawRange(starts[first]!, starts[last + 1]! - starts[first]!);
           },
           build(far) {
             const w = new RibbonWriter(position.array as Float32Array, normal.array as Float32Array, index.array as Uint16Array);
@@ -190,6 +198,7 @@ export const pylonLayer: LayerKind<FarChunk> = {
               if (next) writeWires(w, tower, next, far.start);
               const end = next ?? tower;
               spans.set([tower.x, tower.lateral, end.x, end.lateral], count++ * 4);
+              starts[count] = w.indices;
             }
             mesh.visible = w.indices > 0;
             g.setDrawRange(0, w.indices);
