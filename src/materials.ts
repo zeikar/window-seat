@@ -472,7 +472,10 @@ export const PADDY_ROWS = {
  *   from the sun to the one across, and on to the sunward one;
  * - `down`, `deep`: between which slopes of the view it deepens, close by, and how far;
  * - `strokes`, `breaks`: how far a wave's slope moves those two passages, which breaks them up;
- * - `shade`, `dark`, `light`: how much its slope darkens or lightens the paint, and the most.
+ * - `shade`, `dark`, `light`: how much its slope darkens or lightens the paint, and the most;
+ * - `round`: close round the sun's own direction, from the cosine `none` to `full`, it is `deeper`
+ *   by that share, so that the sun's path shows on a sea as bright as gold. It begins 19° from the
+ *   sun: the golden hour's stands farther than that outside the frame.
  */
 export const WATER_PAINT = {
   across: [0.18, 0.6],
@@ -484,6 +487,7 @@ export const WATER_PAINT = {
   shade: 3.5,
   dark: 0.22,
   light: 0.3,
+  round: { none: 0.945, full: 0.98, deeper: 0.7 },
 } as const;
 
 /**
