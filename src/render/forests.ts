@@ -1,11 +1,11 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
-import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
+import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind, TREE_RENDER_ORDER } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
 import type { Look } from './surface';
-import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { cardGrid, createTreeCardMaterials, outlineCard, pickTree, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
 import { canopyOf, TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
@@ -127,15 +127,16 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly bounds = new Box3();
 
-  constructor(look: Look, private readonly painter: TreePainter, wind: Wind, grids: { quad: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
+  constructor(look: Look, private readonly painter: TreePainter, wind: Wind, private readonly grids: { quad: BufferGeometry; outline: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
     this.object.name = 'forests';
     this.floor = new CoverGround(floorMaterial, GROUND_KIND.forest, 'forest', 'grove');
     this.floor.mesh.renderOrder = GROUND_RENDER_ORDER;
     ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, wind, this.gustOrigin));
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
-    // Before the wood and the cards behind them, which they hide.
-    this.crowns.renderOrder = -0.1;
+    // After all that is solid, which hides many of them, the near crowns before the cards behind them.
+    this.crowns.renderOrder = TREE_RENDER_ORDER - 0.01;
+    this.flat.renderOrder = TREE_RENDER_ORDER;
     // Never drawn, but in every frame's scene, so the near crowns' grid is there from the first
     // (render/villages.ts): the first near tree may come long after the ride began.
     const keeper = new Points(grids.crown, []);
@@ -146,6 +147,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   /** Draw the trees in a preset's way, and refill them for its pictures. */
   apply(settings: TreeSettings): void {
     setTreeCardQuality(this.card, settings);
+    // Low's cards are cut to the trees' outlines, to draw less of nothing.
+    this.flat.geometry = settings.twoCards ? this.grids.quad : this.grids.outline;
     if (this.chunk) this.fill(this.chunk);
   }
 
@@ -238,7 +241,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     if (!registry.settings) setTreeQuality(look, 'low');
     const { painter } = registry;
     const wind = new Wind(textures.maps.layers);
-    const grids = { quad: cardGrid(1), crown: cardGrid(TREE_CARDS.cells) };
+    const grids = { quad: cardGrid(1), outline: outlineCard(), crown: cardGrid(TREE_CARDS.cells) };
     const floorMaterial = createGroundMaterial(look, textures.waves, textures.grass);
     const slots: TreeSlot[] = [];
     let distance: number | null = null;
@@ -286,6 +289,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       dispose() {
         registry.kinds.delete(kind);
         grids.quad.dispose();
+        grids.outline.dispose();
         grids.crown.dispose();
         casterMaterials.card.dispose();
         casterMaterials.depth.dispose();
