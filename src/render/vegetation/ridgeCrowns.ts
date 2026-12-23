@@ -6,9 +6,10 @@ import type { TreePainter } from './treePainter';
 
 /*
  * The wooded ridges' crowns (#136): cards of a few treetops each, from the trees' own atlas and in
- * their own material. On the nearest ridge rows of them run from the crest down towards the plain,
- * each row before the last, so the ridge is a belt of trees; on the next one a single row breaks
- * the crest. Each card is placed, sized and chosen by its own place on the line, so no stretch
+ * their own material. Rows of them run from the crest of each of the two nearer ridges down towards
+ * the plain, each row before the last; on Low a single one breaks the crest. The slope between and
+ * below them shows the same treetops, laid over it by the ridges' own material
+ * (render/worldMaterials.ts), so a ridge is one belt of trees. Each card is placed, sized and chosen by its own place on the line, so no stretch
  * repeats and every far chunk meets its neighbours. The hills themselves are the ridges'
  * (ridgeHeight, world/generate.ts).
  */
