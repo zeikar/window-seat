@@ -197,6 +197,7 @@ watchReducedMotion(window, (reduced) => {
 // Riding means not paused: a station stop is still riding, so the lock stays held while stopped.
 const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
+// Puts a preset in force everywhere, storing nothing.
 const applyPreset = (preset: QualityPreset): void => {
   // The surfaces' defines and the cloud layers first, so Engine.setQuality compiles their new
   // programs (and a newly shown layer's textures are uploaded now, not at the next frame); the

@@ -37,11 +37,11 @@ export const FULL_PLAN: MeasurePlan = {
   view: { warmFrames: 12, warmMs: 500, frames: 60, ms: 1500, maxMs: 4000 },
   passViews: ['paddies', 'station'],
   // Long enough for the clock to come back up after a pass's programs are made again, which happens on one side only.
-  block: { warmFrames: 4, warmMs: 150, frames: 12, ms: 0, maxMs: 1500 },
+  block: { warmFrames: 4, warmMs: 120, frames: 12, ms: 0, maxMs: 1500 },
   rounds: 6,
-  ride: { warmMs: 1500, ms: 8000 },
+  ride: { warmMs: 1500, ms: 7000 },
   // Auto (config.ts, AUTO_QUALITY_*) steps down after 4 s over budget and up after 12 s with room.
-  auto: { settleMs: 8000, ms: 15_000, afterMs: 6000 },
+  auto: { settleMs: 8000, ms: 15_000, afterMs: 5000 },
 };
 
 /** `?measure=short`: the same steps with a handful of frames, by default at Low alone. */
