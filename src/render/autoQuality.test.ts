@@ -262,6 +262,29 @@ describe('the auto-quality policy', () => {
     expect(run(fastGpu, () => 3, { to: 120_000 }).map((s) => s.to)).toEqual(['medium']);
   });
 
+  it('steps down promptly after a burst of quick frames, however slow the ones that follow', () => {
+    // SwiftShader on a slow machine: frames queued behind the shader compile flush one a refresh.
+    for (const slowMs of [150, 400, 900]) {
+      const policy = new AutoQualityPolicy('medium');
+      const burstEnd = AUTO_QUALITY_WARMUP_MS + 100 * FRAME_MS;
+      expect(run(policy, () => FRAME_MS, { source: 'raf', to: burstEnd })).toEqual([]);
+      const switches = run(policy, () => slowMs, { source: 'raf', from: burstEnd + slowMs, to: burstEnd + 12_000, interval: slowMs });
+      expect(switches[0], `${slowMs} ms`).toMatchObject({ from: 'medium', to: 'low' });
+      expect(switches[0]!.at - burstEnd, `${slowMs} ms`).toBeLessThanOrEqual(AUTO_QUALITY_OVERLOAD_MS + 2000 + slowMs);
+    }
+  });
+
+  it('does not step down on intervals for one long stall in a steady 60 fps', () => {
+    for (const stallMs of [500, 2000, 5000]) {
+      const policy = new AutoQualityPolicy('medium');
+      const stallAt = AUTO_QUALITY_WARMUP_MS + 60 * FRAME_MS;
+      expect(run(policy, () => FRAME_MS, { source: 'raf', to: stallAt })).toEqual([]);
+      const back = stallAt + stallMs;
+      expect(policy.sample(stallMs, 'raf', back, FRAME_MS)).toBeNull();
+      expect(run(policy, () => FRAME_MS, { source: 'raf', from: back + FRAME_MS, to: back + 10_000 }), `${stallMs} ms`).toEqual([]);
+    }
+  });
+
   it('keeps the step-down timer running while the refresh is only momentarily ambiguous', () => {
     /** 30 fps intervals on a 60 Hz display, the refresh unknown from 3 s to `clearAt`. */
     const ride = (clearAt: number) => {
