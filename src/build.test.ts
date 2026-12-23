@@ -46,4 +46,14 @@ describe('build', () => {
     const e2e = allText(await bundle('e2e'));
     expect(e2e).toContain('__windowSeat');
   }, 60_000);
+
+  it('keeps the measuring run (?measure) in a chunk of its own, which index.html does not name', async () => {
+    const files = await bundle('production');
+    const html = files.find((f) => f.fileName === 'index.html')?.text ?? '';
+    const chunks = files.filter((f) => f.text.includes('Window Seat: measured frame times'));
+    expect(chunks).toHaveLength(1);
+    expect(html).not.toContain(chunks[0]?.fileName);
+    // It carries the commit it was built from.
+    expect(chunks[0]?.text).toMatch(/commit:[`'"](?:[0-9a-f]{7,40}(?:-dirty)?|unknown)[`'"]/);
+  }, 60_000);
 });
