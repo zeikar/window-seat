@@ -315,8 +315,8 @@ export class PostChain {
 
   /**
    * Compile the scene's materials for the HDR target (linear output, no tone mapping) and the
-   * final pass for the screen, with the renderer's operator, and upload the grade's LUT, so
-   * nothing is made at the first frame.
+   * final pass for the screen, with the renderer's operator, and upload the passes' own textures
+   * and the grade's LUT, so nothing is made at the first frame.
    */
   compile(): void {
     const renderer = this.renderer;
@@ -329,6 +329,7 @@ export class PostChain {
     renderer.setRenderTarget(null);
     this.finalPass.sync(renderer);
     renderer.compile(this.finalPass.mesh, this.finalPass.camera);
+    renderer.initTexture(this.finalPass.material.uniforms.uDither!.value as Texture);
     const lut = this.finalPass.grade;
     if (lut) renderer.initTexture(lut);
     renderer.setRenderTarget(previous);

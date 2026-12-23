@@ -1569,7 +1569,7 @@ export const STATION_BOARD_TEXTURE_HEIGHT = 320;
  * Name board textures the stations layer keeps (render/stations.ts): station `n` shows texture
  * `n mod STATION_BOARD_TEXTURES`. Stations sharing one are at least that many station spacings
  * apart (STATION_SPACING_MIN_M), and the near band's slots hold far less of the line, so one is
- * enough: it is uploaded at the first station and only repainted in place after that.
+ * enough: it is uploaded with the first frame and only repainted in place after that.
  */
 export const STATION_BOARD_TEXTURES = 1;
 /**

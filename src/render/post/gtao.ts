@@ -178,6 +178,7 @@ export class GtaoPass extends Pass {
     this.gtao.output = GTAOPass.OUTPUT.Off;
     this.gtao.gtaoRenderTarget.texture.name = 'gtao';
     this.gtao.pdRenderTarget.texture.name = 'gtao-denoised';
+    this.gtao.gtaoNoiseTexture.name = 'gtao-noise';
     // A deterministic noise for the denoise (three's own is from Math.random).
     this.gtao.pdNoiseTexture.dispose();
     this.gtao.pdNoiseTexture = denoiseNoise();
@@ -248,13 +249,16 @@ export class GtaoPass extends Pass {
 
   /**
    * Compile the GTAO and denoise programs for the AO targets, so no program is made at the
-   * first frame, and allocate both targets (three allocates a target when it is first bound).
+   * first frame, allocate both targets (three allocates a target when it is first bound) and upload
+   * their noises.
    */
   compile(renderer: WebGLRenderer, camera: Camera): void {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.gtao.pdRenderTarget);
     renderer.setRenderTarget(this.gtao.gtaoRenderTarget);
     for (const mesh of this.compileMeshes) renderer.compile(mesh, camera);
+    renderer.initTexture(this.gtao.gtaoNoiseTexture);
+    renderer.initTexture(this.gtao.pdNoiseTexture);
     renderer.setRenderTarget(previous);
   }
 

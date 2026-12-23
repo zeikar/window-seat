@@ -128,9 +128,9 @@ The guard reads the table below, so keep to this format:
       redraws no scene: it reconstructs normals from the HDR target's depth and adds only its
       two full-screen triangles (`GTAO_ADDS` in e2e/budgets.ts), and bloom and the sun shafts
       (#58) only theirs (`bloomAdds`, `SHAFTS_ADDS`);
-    - textures: Low's room (2 more at the interior, 4 at the paddies), which #51's normal and ORM
-      maps leave alone: Low draws none, and Medium and up hold every surface's pair in two array
-      textures (+2);
+    - textures: Low has room for 2 more at the paddies and none at the interior, as every view
+      holds every texture of the ride (#42). #51's normal and ORM maps take none of it: Low draws
+      none, and Medium and up hold every surface's pair in two array textures (+2);
     - triangles: any detail at the station, where the factors have next to nothing to spare
       (34 triangles on Medium, 0.6% on Low), though a fitting in its one mesh costs no draw;
     - render targets: GTAO's two (the AO and its denoise), bloom's levels (one target each)
@@ -207,4 +207,6 @@ The guard reads the table below, so keep to this format:
 - **Phase 3.** The time setting (in the controls row) and the 30-minute soak remain. The tests
   cited on the soak row show part of it already: fast-forwarding many kilometres past every kind
   of feature (stations, crossings, tunnels, bridges, villages, forests, river valleys and the
-  coast) adds no renderer resources once the pools are warm, and textures are baked once.
+  coast) adds no renderer resources once the pools are warm, and textures are baked once. Every
+  program and texture is made by the first frame (those rides count from it), and a preset
+  switch makes its own at the switch, checked in a tunnel, where half the world is hidden.

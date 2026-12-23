@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { nextFeature } from '../src/world/line';
 import { tunnelDarkness, tunnelLampPositions } from '../src/world/tunnel';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT } from './views';
 
 // Tunnels seen from the carriage: frozen deep in the test seed's first tunnel the window is dark,
 // with a lamp in view and the interior's faint reflection on the glass; at the portal the view is
@@ -198,7 +198,8 @@ test('the low sun rims a grab pole’s edge at Medium, and in a tunnel the rim i
 test('riding through tunnels leaves renderer resources steady', async ({ page }) => {
   const errors = collectErrors(page);
   // Counts only: draw small, so the many frames below stay cheap on SwiftShader.
-  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.setViewportSize(COUNTS_VIEWPORT);
+  await keepFirstFrameResources(page);
   await open(page, 'freeze=0');
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
   const forward = async (to: number): Promise<void> => {
@@ -207,7 +208,7 @@ test('riding through tunnels leaves renderer resources steady', async ({ page })
     // them, so they cannot outlive this test and starve the next one.
     await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
   };
-  const start = await memory();
+  const start = await firstFrameResources(page);
 
   // Stop at the first tunnel's portals, then through it: its shared parts were uploaded at the
   // start (render/tunnelLayers.ts, Primer), and the reflection's target and every program exist
@@ -228,6 +229,28 @@ test('riding through tunnels leaves renderer resources steady', async ({ page })
   await forward(next!.end + 400);
   const later = await memory();
   expect(later).toEqual(warmed);
+  // And past the first station: every program and texture was made by the first frame (#42).
   expect(warmed.programs).toBe(start.programs);
+  expect(warmed.textures).toBe(start.textures);
+
+  // Switched to Medium inside the next tunnel, whose wall hides the middle band, every program and
+  // texture is made at the switch, the hill's and the leaves' shadow programs too: neither the next
+  // frame nor the first one out of the tunnel, with both in view, makes any.
+  const third = nextFeature(SEED, 'tunnel', next!.end + 400)!;
+  const seen = await page.evaluate(({ inside, outside }) => {
+    const h = window.__windowSeat!;
+    const jump = (to: number) => h.fastForward(to - h.distance, to - h.distance);
+    const made = () => ({ programs: h.memory.programs, textures: h.memory.textures });
+    jump(inside);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' }));
+    const atSwitch = made();
+    h.readPixel(0.5, 0.5);
+    const next = made();
+    jump(outside);
+    return { preset: h.quality.preset, atSwitch, next, out: made() };
+  }, { inside: (third.start + third.end) / 2, outside: third.end + 40 });
+  expect(seen.preset).toBe('medium');
+  expect(seen.next).toEqual(seen.atSwitch);
+  expect(seen.out).toEqual(seen.atSwitch);
   expect(errors).toEqual([]);
 });

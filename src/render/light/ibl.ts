@@ -602,6 +602,11 @@ class GpuSkyLight {
     return true;
   }
 
+  /** Make the capture cube on the GPU now, not when its first face is drawn. */
+  allocateCapture(renderer: WebGLRenderer): void {
+    if (this.capture) renderer.initRenderTarget(this.capture);
+  }
+
   /** Free every target and buffer (Low), keeping the passes' materials. */
   freeTargets(): void {
     this.capture?.dispose();
@@ -781,8 +786,12 @@ export class SkyLight {
       const fresh = gpu ? gpu.allocate(size) : true;
       this.uniforms.uSkyShMap.value = this.gpu!.sh!.texture;
       if (keep) {
-        // A new size: capture anew, one face a frame (one under way restarts on the new cube).
-        if (fresh) this.start();
+        // A new size: capture anew, one face a frame (one under way restarts on the new cube), the
+        // cube itself made here.
+        if (fresh) {
+          gpu.allocateCapture(renderer);
+          this.start();
+        }
         return;
       }
       // Nothing to keep: draw the sky's programs as a capture would, then the whole light now.

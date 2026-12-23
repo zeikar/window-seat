@@ -202,7 +202,7 @@ export function setSurfaceQuality(look: Look, preset: QualityPreset, envMap = fa
   if (normalMaps && maps.length > 0) bakeSurfaceMaps();
   // A preset that draws the rows flat frees the shared map textures' GPU copies, as switching
   // back must leave no more than the switch made; they keep their data, and a preset that
-  // draws them again uploads them again (Engine.compile, through surfaceMapTextures).
+  // draws them again uploads them again (Engine.compile, through surfaceTextures).
   if (freeMaps) for (const map of maps) map.dispose();
 }
 
@@ -216,13 +216,19 @@ function mapTexturesOf(registry: SurfaceRegistry): Texture[] {
 }
 
 /**
- * The shared map textures the look's surfaces draw on the preset in force (none where it draws
- * them flat), for the engine to upload as it compiles a preset's programs, so nothing is made
- * at the next frame.
+ * The textures the look's surfaces draw on the preset in force, in view or not: every surface's
+ * own (its `map`) and the shared normal and ORM maps (none where it draws them flat), for the engine
+ * to upload as it compiles a preset's programs, so nothing is made at the next frame, nor when a
+ * surface first comes into view (a station's, when the ride first reaches one).
  */
-export function surfaceMapTextures(look: Look): Texture[] {
+export function surfaceTextures(look: Look): Texture[] {
   const registry = registryOf(look);
-  return registry.normalMaps ? mapTexturesOf(registry) : [];
+  const textures = new Set<Texture>(registry.normalMaps ? mapTexturesOf(registry) : []);
+  for (const material of registry.materials) {
+    const map = material.uniforms.uMap?.value as Texture | undefined;
+    if (map) textures.add(map);
+  }
+  return [...textures];
 }
 
 /** Whether the look's surfaces reflect the sky, from its PMREM or analytically (see {@link setSurfaceQuality}). */

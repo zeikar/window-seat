@@ -3,7 +3,7 @@ import { LEAF_CARDS, MAX_TREE_PARTS, WIND } from '../config';
 import { FOREST } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import { bakeSurfaceMaps, kawaraBandV } from './bake';
-import type { FeatureLayer, LayerFrame, LayerKind } from './ChunkBuilder';
+import { emptyCaster, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { createSurfaceMaterial, surfaceEnv, type Look } from './surface';
 import { cardGeometry, createFoliageKit, createLeafMaterials, type FoliageKit, packPart, setLeafCards, setLeafQuality } from './vegetation/foliage';
@@ -175,8 +175,26 @@ export function setTreeQuality(look: Look, preset: QualityPreset): void {
   for (const kind of registry.kinds) kind.apply();
 }
 
-/** World updates the first slot's trees are drawn whatever it holds, so the cards' two programs are made at the start (or at a switch), not when the first tree comes into view. */
-const PRIME_UPDATES = 3;
+/** Set a mesh of tree parts to draw in a preset's way: as leaf cards, or (none) solid. */
+function dress(
+  mesh: InstancedMesh,
+  leaves: { cards: ShaderMaterial; depth: ShaderMaterial },
+  solid: { geometry: BufferGeometry; material: ShaderMaterial },
+  cards: BufferGeometry | null,
+  msaa: boolean,
+  skyMap: boolean,
+): void {
+  if (cards) {
+    setLeafQuality(leaves.cards, msaa, skyMap);
+    mesh.geometry = cards;
+    mesh.material = leaves.cards;
+    mesh.customDepthMaterial = leaves.depth;
+  } else {
+    mesh.geometry = solid.geometry;
+    mesh.material = solid.material;
+    delete mesh.customDepthMaterial;
+  }
+}
 
 /** A slot's instance pool, empty. */
 function pool(name: string, geometry: BufferGeometry, material: ShaderMaterial): InstancedMesh {
@@ -238,16 +256,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
 
   /** Draw the trees in a preset's way, and refill them for it. */
   apply(settings: TreeSettings, cards: BufferGeometry | null, skyMap: boolean): void {
-    if (settings.quads > 0 && cards) {
-      setLeafQuality(this.leaves.cards, settings.msaa, skyMap);
-      this.mesh.geometry = cards;
-      this.mesh.material = this.leaves.cards;
-      this.mesh.customDepthMaterial = this.leaves.depth;
-    } else {
-      this.mesh.geometry = this.solid.geometry;
-      this.mesh.material = this.solid.material;
-      delete this.mesh.customDepthMaterial;
-    }
+    dress(this.mesh, this.leaves, this.solid, cards, settings.msaa, skyMap);
     if (this.chunk) this.fill(this.chunk);
   }
 
@@ -286,12 +295,6 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     show(this.skirts, skirts, this.skirtBounds);
   }
 
-  /** Draw the mesh whatever it holds and wherever it is (`on`), or as it is. */
-  prime(on: boolean): void {
-    this.mesh.frustumCulled = !on;
-    this.mesh.visible = on || this.mesh.count > 0;
-  }
-
   dispose(): void {
     this.floor.dispose();
     this.mesh.dispose();
@@ -312,7 +315,9 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const slots: TreeSlot[] = [];
     let cards: BufferGeometry | null = null;
     let quads = 0;
-    let priming = 0;
+    // The cards' depth program and geometry, made with the first shadow pass and not with the first tree in it.
+    const casterLeaves = createLeafMaterials(look, kit, { value: 0 });
+    const caster = emptyCaster(new InstancedMesh(solid.geometry, solid.material, 1));
     const applyTo = (slot: TreeSlot): void => slot.apply(registry.settings, cards, surfaceEnv(look) === 'map');
     const kind = {
       apply(): void {
@@ -324,9 +329,11 @@ export const forestLayer: LayerKind<ChunkDescription> = {
           if (quads > 0) setLeafCards(kit, quads);
         }
         for (const slot of slots) applyTo(slot);
+        dress(caster, casterLeaves, solid, cards, settings.msaa, surfaceEnv(look) === 'map');
+        // A material keeps the program of the cascade count it was first drawn with, but a slot
+        // first drawn at the new preset's count needs that one: have the caster ask for it.
+        casterLeaves.depth.needsUpdate = true;
         if (before !== cards) before?.dispose();
-        priming = cards ? PRIME_UPDATES : 0;
-        slots[0]?.prime(priming > 0);
       },
     };
     registry.kinds.add(kind);
@@ -340,14 +347,16 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       },
       update(frame: LayerFrame): void {
         kit.wind.update(frame.time);
-        if (priming > 0) slots[0]?.prime(--priming > 0);
       },
+      casters: [caster],
       dispose() {
         registry.kinds.delete(kind);
         solid.geometry.dispose();
         solid.skirt.dispose();
         cards?.dispose();
         solid.material.dispose();
+        casterLeaves.cards.dispose();
+        casterLeaves.depth.dispose();
         floorMaterial.dispose();
       },
     };

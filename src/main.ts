@@ -29,7 +29,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceMapTextures } from './render/surface';
+import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality } from './render/forests';
@@ -119,8 +119,9 @@ const engine = new Engine({
   // On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
   // sky's gradient dithers itself.
   onRenderPathChange: (path) => sky.setOutputDither(path === 'direct'),
-  // The surfaces' baked maps, baked when a preset first draws them: uploaded as it compiles.
-  uploads: () => surfaceMapTextures(look),
+  // The surfaces' textures, in view or not, and their baked maps, baked when a preset first draws
+  // them: uploaded as it compiles.
+  uploads: () => surfaceTextures(look),
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
   // builds) turns it off, to compare and measure.
