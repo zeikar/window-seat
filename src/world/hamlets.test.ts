@@ -195,6 +195,8 @@ describe("a hamlet's houses", () => {
     for (const { seed, land, lots, content } of VILLAGES) {
       const all = items(land);
       for (const h of content.houses) {
+        // A farmstead's stand out in the fields (world/farmland.test.ts).
+        if (land.parcels.some((p) => p.farm && inside(houseBox(h), p))) continue;
         houses++;
         const where = `${h.type} at ${h.x}, ${h.lateral}, seed ${seed}`;
         const lot = lots.find((p) => inside(houseBox(h), p));

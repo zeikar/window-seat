@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
   COAST_LAND_STEP_M,
+  FARMLAND,
+  FIELD_BANK,
   GROUND_ROW_EDGES,
   HAMLET_LOT_MIN_DEPTH_M,
   HOUSE_LOT_M,
@@ -75,6 +77,7 @@ function moved<T extends LandItem>(item: T, by: number): T {
     const { gate, hall, swept } = item.shrine;
     return { ...box(item), shrine: { ...item.shrine, gate: { ...gate, x: gate.x + by }, hall: { ...hall, x: hall.x + by }, swept: swept.map(box) } };
   }
+  if ('farm' in item && item.farm) return { ...box(item), farm: { ...item.farm, yard: box(item.farm.yard) } };
   if (!('lot' in item) || !item.lot) return box(item);
   const { entrance, yard, garden } = item.lot;
   return { ...box(item), lot: { ...item.lot, entrance: { ...entrance, x: entrance.x + by }, yard: yard && box(yard), garden: box(garden) } };
@@ -456,8 +459,13 @@ describe('land use', () => {
         for (const p of land.parcels) {
           if (p.kind !== 'paddy' || !inSpan(p)) continue;
           paddies++;
-          // By a road itself, or by the grassy plot at its end that lies along one (world/props.ts).
-          const road = land.roads.some((r) => adjoin(p, r)) || land.parcels.some((v) => v.plot && adjoin(p, v) && land.roads.some((r) => r.id === v.plot?.road && adjoin(v, r)));
+          // By a road itself, or by the grassy plot (world/props.ts) or the farm's land (world/farmland.ts) at its end that lies along one.
+          const road =
+            land.roads.some((r) => adjoin(p, r)) ||
+            land.parcels.some((v) => {
+              const by = v.plot?.road ?? v.farm?.road;
+              return by !== undefined && adjoin(p, v) && land.roads.some((r) => r.id === by && adjoin(v, r));
+            });
           const ditch = land.ditches.some((d) => adjoin(p, d));
           if (!road || !ditch) problems.push(`paddy ${p.id}, seed ${seed}: road ${road}, ditch ${ditch}`);
         }
@@ -478,8 +486,8 @@ describe('land use', () => {
           parcels++;
           kinds.add(p.kind);
           // A hamlet's parcels are its lots (world/hamlets.test.ts), and its land without any; a
-          // verge plot is a field's end.
-          const [length, depth] = p.kind === 'hamlet' ? [HOUSE_LOT_M, Math.min(HOUSE_LOT_M, HAMLET_LOT_MIN_DEPTH_M)] : [p.kind === 'verge' ? LANDUSE_VERGE.widthM : LANDUSE_PARCEL_MIN_LENGTH_M, LANDUSE_PARCEL_MIN_DEPTH_M];
+          // verge plot and a farm's land are a field's end, and a bank is the strip along a field's near edge.
+          const [length, depth] = p.kind === 'hamlet' ? [HOUSE_LOT_M, Math.min(HOUSE_LOT_M, HAMLET_LOT_MIN_DEPTH_M)] : [p.kind === 'verge' ? LANDUSE_VERGE.widthM : p.kind === 'farm' ? FARMLAND.glassM[0] : LANDUSE_PARCEL_MIN_LENGTH_M, p.kind === 'bank' ? FIELD_BANK.widthM : LANDUSE_PARCEL_MIN_DEPTH_M];
           expect(p.x1 - p.x0).toBeGreaterThanOrEqual(length - EPS);
           expect(p.lateral1 - p.lateral0).toBeGreaterThanOrEqual(depth - EPS);
           const w = biomeWeights(seed, (p.x0 + p.x1) / 2);
@@ -491,6 +499,8 @@ describe('land use', () => {
               break;
             case 'field':
             case 'verge':
+            case 'farm':
+            case 'bank':
               expect(w.paddies + w.river + w.coast, where).toBeGreaterThan(0);
               break;
             case 'hamlet':
