@@ -3,6 +3,7 @@ import {
   LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, onGrid, type TreePicture } from './treePictures';
+import type { DrawnOnce } from '../drawnOnce';
 
 /*
  * The trees' pictures (treePictures.ts) painted by the GPU as instanced quads: the library of
@@ -92,7 +93,7 @@ export function canopyOf(look: object): Canopy {
   return canopy;
 }
 
-export class TreePainter {
+export class TreePainter implements DrawnOnce {
   /** The atlas the cards draw from, one for each set of pictures. */
   readonly texture: { value: WebGLRenderTarget['texture'] | null };
   private target: WebGLRenderTarget | null = null;
@@ -150,8 +151,6 @@ export class TreePainter {
   /** Start compiling the brush, beside the page's other programs; nothing is painted yet. */
   attach(renderer: WebGLRenderer): void {
     this.renderer = renderer;
-    // A context the browser took and gave back has lost the pictures: paint them again.
-    renderer.domElement.addEventListener('webglcontextrestored', this.restart);
     const [w, h] = this.librarySize();
     this.library = new WebGLRenderTarget(w, h, { minFilter: LinearMipmapNearestFilter, generateMipmaps: true, depthBuffer: false });
     this.library.texture.name = 'tree-clumps';
@@ -167,11 +166,14 @@ export class TreePainter {
     return [LIBRARY.columns * LIBRARY.w * k, LIBRARY.rows * LIBRARY.h * k];
   }
 
-  private readonly restart = (): void => {
+  /** On a new graphics context: all to paint again, those in view as the world is next updated, before the frame. */
+  restore(): void {
+    // The brush's buffers went with the old one: nothing to free.
+    this.mesh.geometry = dabGeometry([]);
     this.painted = this.pictures.map(() => false);
     this.left = this.pictures.length;
     this.cleared = this.stamped = false;
-  };
+  }
 
   /** Take a set of pictures: their places in a new atlas `width` texels wide, all still to paint. */
   set(pictures: TreePicture[], width: number): void {
@@ -254,7 +256,6 @@ export class TreePainter {
   }
 
   dispose(): void {
-    this.renderer?.domElement.removeEventListener('webglcontextrestored', this.restart);
     this.target?.dispose();
     this.library?.dispose();
     this.mesh.geometry.dispose();

@@ -187,6 +187,9 @@ const tunnels = new TunnelView(
   [sky.object, world.bands.middle, world.bands.far],
   carriage.cabin,
 );
+// Drawn on the GPU once: drawn again if the browser takes the graphics context away and gives it back,
+// the sky's table first, which the sky light captures.
+engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, glassReflection]);
 // The one way to another hour while riding (#152).
 const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection });
 world.prime(engine.ride.distance);

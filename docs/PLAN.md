@@ -331,6 +331,7 @@ Definitions the budgets use:
 ### Time and frames
 
 - All motion is driven by delta time with a 0.1 s cap. The clock stops when the tab is hidden and resumes without a jump.
+- **A lost graphics context comes back whole** (#153). When the browser takes the context away and gives it back, `Engine.restoreContext` puts the page as it was at its start before the next frame, riding, paused or hidden. three.js sends its textures and buffers again; what is drawn on the GPU once (the sky's table, the trees' pictures, the captured sky with its ambient light, the interior in the glass) implements `DrawnOnce` (`render/drawnOnce.ts`) and is handed to the engine in `main.ts`. `drawnOnce.test.ts` fails for a new render target that does neither this nor is drawn every frame, and `e2e/restore.spec.ts` holds the picture, pixel for pixel.
 - The renderer is capped at 60 fps; a 120 Hz display draws every other refresh.
 - The ride simulation (speed, distance, state transitions, time of day) is a pure update separate from rendering, so it is testable by feeding dt values.
 

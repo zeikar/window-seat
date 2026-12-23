@@ -557,6 +557,22 @@ describe('Engine quality presets', () => {
     expect([engine.gradeBusy, lut.bakes]).toEqual([false, 3]);
   });
 
+  it('puts a new graphics context as the page set the old one up: its clear colour, a whole grade, what is drawn once, then the programs (#153)', () => {
+    viewport(1);
+    const { engine, log } = qualityEngine('high', { uploads: () => [Object.assign(ditherTexture(), { name: 'surface' })] });
+    engine.renderer.setClearColor = (color) => log.push(`clear ${String(color)}`);
+    engine.redraw = () => log.push('redraw');
+    Object.assign(engine, { gpuTimer: { restore: () => log.push('timer') }, feed: { restart: () => log.push('feed') } });
+    engine.setHour(SUMMER_DAY);
+    engine.renewGrade();
+    expect(engine.gradeBusy).toBe(true);
+    engine.redrawsWhenRestored([{ restore: () => log.push('sky') }, { restore: () => log.push(`light, grade ${engine.gradeBusy ? 'half' : 'whole'}`) }]);
+    log.length = 0;
+    engine.restoreContext();
+    expect(log.slice(0, 4)).toEqual([`clear ${SUMMER_DAY.skySunward[0]}`, 'sky', 'light, grade whole', 'compile scene for target']);
+    expect(log.slice(-4)).toEqual(['upload surface', 'timer', 'feed', 'redraw']);
+  });
+
   it('moves the grain on by the frame’s dt, so a frozen engine’s frames keep it', () => {
     viewport(1);
     const { engine } = qualityEngine('high');
