@@ -473,8 +473,8 @@ export const WATER_GLINT = {
  * - `cap`: the brightest any of it gets, under where bloom starts.
  */
 export const CABIN = {
-  lamp: 0.67,
-  lampAtFloor: 0.52,
+  lamp: 0.42,
+  lampAtFloor: 0.33,
   lampHeightM: 2,
   contact: 1.3,
   contactFloor: 0.22,

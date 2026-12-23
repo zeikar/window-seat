@@ -195,9 +195,9 @@ export const GOLDEN_HOUR: Palette = {
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
-  shadowTint: 0x968fbe,
-  ambient: 0x2b2640,
-  skyLightChroma: 0.35,
+  shadowTint: 0x7b8098,
+  ambient: 0x1c1e28,
+  skyLightChroma: 0.1,
   ramp: [
     { from: 0, level: 0 },
     { from: 0.15, level: 0.75 },
@@ -231,8 +231,8 @@ export const GOLDEN_HOUR: Palette = {
   skyBackscatter: 0,
 
   // Lighter and bluer than the shadow tint: a darker one draws a smudge inside the poles' outlines.
-  aoTint: 0x9a98e0,
-  aoStrength: 0.9,
+  aoTint: 0x757a90,
+  aoStrength: 1,
 
   bloomStrength: 0.25,
   shaftStrength: 0.6,
@@ -354,11 +354,11 @@ export const CARRIAGE = {
   /** What the light yarn of its figure glints with: greener than gold, for the low sun is redder. */
   pileGilt: 0xd8f0a4,
   /** The faint tint of the window glass. */
-  glass: 0xc4e4ec,
+  glass: 0x24343a,
 } as const satisfies Record<string, number>;
 
 /** Opacity of the window glass's tint (0–1): faint, so the view stays clear. */
-export const GLASS_TINT_OPACITY = 0.07;
+export const GLASS_TINT_OPACITY = 0.03;
 
 /**
  * Tunnels: the concrete lining seen from the window in the dark, its lamps and the pools of

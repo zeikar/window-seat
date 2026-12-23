@@ -400,7 +400,7 @@ export const AERIAL_SKY_SAMPLES = 13;
 export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
 export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
 /** Extra shadow-tint colour added in the shadow band, so dark surfaces still shade to a hue. */
-export const SHADOW_LIFT = 0.05;
+export const SHADOW_LIFT = 0.015;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
 /**
@@ -1413,7 +1413,7 @@ export const RIDGE_SKY_LIFT = 0.8;
  * hills of its own size, its foot in the haze of its own valley, so the haze parts each layer
  * from the one in front of it.
  */
-export const RIDGE_FOOT_HAZE_M = 330;
+export const RIDGE_FOOT_HAZE_M = 130;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
