@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { GOLDEN_HOUR } from '../src/palette';
 import { createGradeUniforms, gradeColor } from '../src/render/post/grade';
-import { PRESETS } from '../src/render/quality';
 import { BAKE_WALL_CLOCK_SLACK, MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
@@ -202,9 +201,9 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const rows = 180;
   const grid = () => page.evaluate(([c, r]) => window.__windowSeat!.sampleGrid(c, r), [cols, rows] as const);
   const lit = await grid();
-  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false, 'cumulus'));
+  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(false));
   const sky = await grid();
-  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(true, 'cumulus'));
+  await page.evaluate(() => window.__windowSeat!.setCloudsVisible(true));
   const boxes = await page.evaluate(() => window.__windowSeat!.cloudBoxes());
 
   const at = (x: number, y: number): Pixel => {
@@ -219,9 +218,9 @@ async function expectLitCumulus(page: Page, where: string): Promise<CloudLight> 
   const blueness = ([r, g, b]: Pixel): number => b / (r + g + b);
   const mean = (ps: Pixel[], f: (p: Pixel) => number): number => ps.reduce((s, p) => s + f(p), 0) / ps.length;
 
-  // The widest cumulus wholly on the canvas.
+  // The widest tower wholly on the canvas.
   const box = boxes
-    .filter((b) => b.layer === 'cumulus' && b.x0 > 0.01 && b.x1 < 0.99 && b.y0 > 0.01 && b.y1 < 0.99)
+    .filter((b) => b.kind === 'tower' && b.x0 > 0.01 && b.x1 < 0.99 && b.y0 > 0.01 && b.y1 < 0.99)
     .sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0))[0];
   expect(box, `${where}: a cumulus wholly in view: ${JSON.stringify(boxes)}`).toBeTruthy();
   const bx0 = Math.ceil(box!.x0 * cols);
@@ -321,7 +320,6 @@ for (const preset of ['low', 'high'] as const) {
     await page.setViewportSize(SMALL_VIEWPORT);
     // Ungraded: the light on the clouds, which the grade then softens on every surface alike.
     await openView(page, 'paddies', preset === 'low' ? undefined : preset, UNGRADED);
-    expect(await page.evaluate(() => window.__windowSeat!.cloudLayers)).toBe(PRESETS[preset].clouds.layers);
     const light = await expectLitCumulus(page, preset);
     await testInfo.attach(`cloud-light-${preset}`, { body: JSON.stringify(light), contentType: 'application/json' });
     console.log(`cloud light at ${preset}: ${JSON.stringify(light)}`);

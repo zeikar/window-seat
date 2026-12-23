@@ -121,12 +121,12 @@ describe('wires', () => {
     expect([wires.blendSrc, wires.blendDst]).toEqual([SrcAlphaFactor, OneMinusSrcAlphaFactor]);
     expect([wires.blendSrcAlpha, wires.blendDstAlpha]).toEqual([ZeroFactor, OneFactor]);
     // Three draws the transparent list in renderOrder: each of the others stands clear of the wires'.
-    const clouds = new Sky(look, getBakedTextures()).layers.map((l) => l.mesh);
+    const { clouds } = new Sky(look, getBakedTextures());
     const carriage = new Carriage(look, getBakedTextures(), new PerspectiveCamera(CAMERA_FOV_DEG, 16 / 9, CAMERA_NEAR_M, 8000));
     const glass = carriage.object.getObjectByName('carriage-glass') as Mesh;
     const reflection = new GlassReflection(idle, carriage, DEFAULT_REFLECTION_MODE).mesh;
-    for (const mesh of [...clouds, glass, reflection]) expect((mesh.material as ShaderMaterial).transparent, mesh.name).toBe(true);
-    for (const cloud of clouds) expect(cloud.renderOrder, cloud.name).toBeLessThan(slot.wires.renderOrder);
+    for (const mesh of [clouds, glass, reflection]) expect((mesh.material as ShaderMaterial).transparent, mesh.name).toBe(true);
+    expect(clouds.renderOrder).toBeLessThan(slot.wires.renderOrder);
     for (const pane of [glass, reflection]) expect(pane.renderOrder, pane.name).toBeGreaterThan(slot.wires.renderOrder);
     slot.dispose();
   });

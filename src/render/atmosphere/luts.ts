@@ -27,12 +27,11 @@ import {
   ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_MULTI_SCATTERING_STEPS,
   ATMOSPHERE_SKY_VIEW_LUT,
-  ATMOSPHERE_SKY_VIEW_STEPS,
   ATMOSPHERE_TRANSMITTANCE_LUT,
   ATMOSPHERE_TRANSMITTANCE_STEPS,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   SKY_GRADE_SHOULDER,
-  SKY_GRADE_TOP_ELEVATION,
+  SKY_STOPS_DEG,
   SUN_DISC_RADIANCE,
   SUN_DISC_RADIUS_DEG,
 } from '../../config';
@@ -274,17 +273,6 @@ vec3 lookupTransmittance(float r, float mu) {
 `;
 
 /** The multiple-scattering table's lookup (the sky view's pass). */
-const MULTI_SCATTERING_LOOKUP_GLSL = /* glsl */ `
-uniform sampler2D uMultiScatteringLut;
-
-vec3 lookupMultiScattering(float r, float muS) {
-  vec2 x = clamp(vec2(muS * 0.5 + 0.5, (r - uBottomRadius) / (uTopRadius - uBottomRadius)), 0.0, 1.0);
-  vec2 size = ${vec2Literal(ATMOSPHERE_MULTI_SCATTERING_LUT)};
-  return texture2D(uMultiScatteringLut, 0.5 / size + x * (1.0 - 1.0 / size)).rgb;
-}
-`;
-
-/** The ray march of the multiple-scattering and sky-view passes. */
 const MARCH_GLSL = /* glsl */ `
 // In-scattered radiance per unit sun illuminance along a ray from radius r (on the y axis) in
 // direction d, the sun towards s, to the top or the ground (whose lit albedo it adds). With
@@ -405,46 +393,27 @@ void main() {
 const SKY_VIEW_FRAGMENT = /* glsl */ `
 #define SKY_VIEW
 ${LOOK_UNIFORMS_GLSL}
-${ATMOSPHERE_GLSL}
-${TRANSMITTANCE_LOOKUP_GLSL}
-${MULTI_SCATTERING_LOOKUP_GLSL}
-${MARCH_GLSL}
-uniform float uSunIntensity;
-uniform float uHorizonPull;
-uniform float uTopPull;
-uniform float uSaturation;
-uniform float uContrast;
+uniform vec3 uSkyAway[${SKY_STOPS_DEG.length}];
+uniform vec3 uSkySunward[${SKY_STOPS_DEG.length}];
 
-float luma(vec3 c) {
-  return dot(c, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
-}
-
-// The painted gradient (the Phase 1 dome's), the art direction's target.
+// The painted sky (skyRadiance.ts, paintedTarget).
 vec3 paintedTarget(float dy, float cosAz, float cosSun) {
+  const float at[${SKY_STOPS_DEG.length}] = float[${SKY_STOPS_DEG.length}](${SKY_STOPS_DEG.map((d) => d.toFixed(2)).join(', ')});
+  float e = degrees(asin(clamp(dy, 0.0, 1.0)));
+  vec3 away = sqrt(uSkyAway[0]);
+  vec3 near = sqrt(uSkySunward[0]);
+  for (int i = 1; i < ${SKY_STOPS_DEG.length}; i++) {
+    float t = clamp((e - at[i - 1]) / (at[i] - at[i - 1]), 0.0, 1.0);
+    away = mix(away, sqrt(uSkyAway[i]), t);
+    near = mix(near, sqrt(uSkySunward[i]), t);
+  }
   float sunward = cosAz * 0.5 + 0.5;
-  sunward *= sunward;
-  float e = max(dy, 0.0);
-  float low = mix(0.07, 0.12, sunward);
-  vec3 c = sqrt(mix(uHorizonAway, uHorizon, sunward));
-  c = mix(c, sqrt(uSkyLow), smoothstep(0.0, low, e));
-  c = mix(c, sqrt(uSkyUpper), smoothstep(low * 0.8, 0.26, e));
-  c = mix(c, sqrt(uSkyTop), smoothstep(0.18, 0.6, e));
+  vec3 c = mix(away, near, sunward * sunward * sunward);
   float s = max(cosSun, 0.0);
-  float glow = clamp(0.45 * pow(s, 6.0) + 0.55 * pow(s, 80.0), 0.0, 1.0);
-  return mix(c * c, uSunGlow, glow);
+  return c * c + uSunGlow * (uSkyGlow * (0.55 * pow(s, 14.0) + 0.6 * pow(s, 90.0)));
 }
 
-// The art-direction grade: hue pulled to the target's with the luminance kept, saturation,
-// the luminance range compressed about 1; then the display's shoulder, rolling the brightest
-// channel off towards 1.
-vec3 gradeSky(vec3 L, vec3 target, float dy) {
-  float lum = luma(L);
-  vec3 pulled = target * (lum / max(luma(target), 1e-6));
-  L = mix(L, pulled, mix(uHorizonPull, uTopPull, smoothstep(0.0, ${SKY_GRADE_TOP_ELEVATION.toFixed(4)}, max(dy, 0.0))));
-  L = max(vec3(lum) + (L - vec3(lum)) * uSaturation, 0.0) * pow(max(lum, 1e-6), uContrast - 1.0);
-  return L;
-}
-
+// The display's shoulder, rolling the brightest channel off towards 1.
 vec3 shoulderSky(vec3 L) {
   float peak = max(max(L.r, L.g), max(L.b, 1e-6));
   const float knee = ${SKY_GRADE_SHOULDER.toFixed(4)};
@@ -462,18 +431,11 @@ void main() {
   float y = max(dy, 0.0);
   float horizontal = sqrt(max(1.0 - y * y, 0.0));
   vec3 d = vec3(horizontal * cosAz, y, horizontal * sqrt(max(1.0 - cosAz * cosAz, 0.0)));
-  vec3 L;
-  vec3 F;
-  marchRay(uBottomRadius + ${ATMOSPHERE_VIEW_ALTITUDE_KM.toFixed(6)}, d, s, ${ATMOSPHERE_SKY_VIEW_STEPS}, L, F);
-  vec3 target = paintedTarget(y, cosAz, dot(d, s));
-  vec3 color = shoulderSky(gradeSky(L * uSunIntensity, target, y));
+  vec3 color = shoulderSky(paintedTarget(y, cosAz, dot(d, s)));
   if (dy < 0.0) {
-    // Below the horizon: the painted ground haze at the horizon's luminance.
-    float below = -dy;
-    float scale = luma(color) / max(luma(target), 1e-6);
-    vec3 haze = mix(sqrt(uHorizonAway), sqrt(uGroundHaze), 0.35);
-    vec3 g = mix(haze, sqrt(uGroundHaze), smoothstep(0.0, 0.25, below));
-    color = mix(color, g * g * scale, smoothstep(0.0, 0.004, below));
+    // Below the horizon it fades into the painted ground haze.
+    vec3 g = mix(sqrt(color), sqrt(uGroundHaze), smoothstep(0.0, 0.25, -dy));
+    color = g * g;
   }
   // Square-root encoded into the 8-bit table (the grade's shoulder keeps the sky within 1).
   gl_FragColor = vec4(sqrt(color), 1.0);
@@ -498,11 +460,6 @@ interface ParamUniforms {
   uBackscatter: IUniform<number>;
   uTransmittanceLut: IUniform<Texture | null>;
   uMultiScatteringLut: IUniform<Texture | null>;
-  uSunIntensity: IUniform<number>;
-  uHorizonPull: IUniform<number>;
-  uTopPull: IUniform<number>;
-  uSaturation: IUniform<number>;
-  uContrast: IUniform<number>;
 }
 
 function lutTarget(
@@ -621,7 +578,7 @@ class CpuLuts {
       fillTransmittanceLut(model, this.transmittance);
       fillMultiScatteringLut(model, this.transmittance, this.multiScattering);
     }
-    fillSkyViewLut(inputs, this.transmittance, this.multiScattering, this.skyView);
+    fillSkyViewLut(inputs, this.skyView);
     encodeSkyView(this.skyView.data, this.bytes);
     this.texture.needsUpdate = true;
   }
@@ -711,7 +668,7 @@ export class AerialSkyFit {
     b.setScalar(0);
     for (const cos of AERIAL_FIT_COS) {
       const s = Math.max(cos, 0) ** 2;
-      const [x, y, z] = skyViewRadiance(inputs, this.transmittance, this.multiScattering, dy, cos, this.sample);
+      const [x, y, z] = skyViewRadiance(inputs, dy, cos, this.sample);
       ss += s;
       s2 += s * s;
       a.set(a.x + x, a.y + y, a.z + z);
@@ -787,11 +744,6 @@ export class Atmosphere {
       uBackscatter: n(),
       uTransmittanceLut: { value: null },
       uMultiScatteringLut: { value: null },
-      uSunIntensity: n(),
-      uHorizonPull: n(),
-      uTopPull: n(),
-      uSaturation: n(),
-      uContrast: n(),
     };
     this.writeParams();
   }
@@ -921,7 +873,6 @@ export class Atmosphere {
   private writeParams(): void {
     const m = this.inputs.model;
     const p = this.params;
-    const palette = this.palette;
     p.uBottomRadius.value = m.bottomRadius;
     p.uTopRadius.value = m.topRadius;
     p.uRayleighScattering.value.fromArray(m.rayleighScattering);
@@ -935,11 +886,6 @@ export class Atmosphere {
     p.uOzoneHalfWidth.value = m.ozoneHalfWidth;
     p.uGroundAlbedo.value = m.groundAlbedo;
     p.uBackscatter.value = m.backscatter;
-    p.uSunIntensity.value = palette.sunIntensity;
-    p.uHorizonPull.value = palette.skyHorizonPull;
-    p.uTopPull.value = palette.skyTopPull;
-    p.uSaturation.value = palette.skySaturation;
-    p.uContrast.value = palette.skyContrast;
     this.aerial.setModel(this.inputs);
     this.writeSun();
   }

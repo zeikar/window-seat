@@ -7,6 +7,7 @@ import {
   ATMOSPHERE_TRANSMITTANCE_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   SKY_GRADE_SHOULDER,
+  SKY_STOPS_DEG,
 } from '../../config';
 import { GOLDEN_HOUR, type Palette } from '../../palette';
 import {
@@ -15,9 +16,9 @@ import {
   fillMultiScatteringLut,
   fillSkyViewLut,
   fillTransmittanceLut,
-  gradeSky,
   groundDistance,
   hitsGround,
+  linearRgb,
   lookupSky,
   lookupTransmittance,
   luminance,
@@ -219,13 +220,13 @@ describe('transmittance', () => {
 describe('sky radiance', () => {
   /**
    * Luminance along a fixed elevation from opposite the sun (180°) to the sun's azimuth (0°):
-   * the graded sky's before the display's shoulder, or (`shown`) after it.
+   * the painted sky's before the display's shoulder, or (`shown`) after it.
    */
-  function sweep(palette: Palette, t: ReturnType<typeof tables>, sunElDeg: number, elDeg: number, shown = false): number[] {
+  function sweep(palette: Palette, sunElDeg: number, elDeg: number, shown = false): number[] {
     const inputs = skyViewInputs(palette, Math.sin(sunElDeg * DEG));
     const out: Rgb = [0, 0, 0];
     const ls: number[] = [];
-    for (let az = 180; az >= 0; az -= 5) ls.push(luminance(skyViewRadiance(inputs, t.trans, t.ms, Math.sin(elDeg * DEG), Math.cos(az * DEG), out, shown)));
+    for (let az = 180; az >= 0; az -= 5) ls.push(luminance(skyViewRadiance(inputs, Math.sin(elDeg * DEG), Math.cos(az * DEG), out, shown)));
     return ls;
   }
 
@@ -233,32 +234,35 @@ describe('sky radiance', () => {
     for (const sunEl of [9, 12]) {
       for (const el of [0.5, 2, 10, 30, 60]) {
         const where = (i: number): string => `sun ${sunEl}° up, ${el}° up, ${180 - 5 * i}° from the sun`;
-        // The sky's luminance, physical and graded (the grade keeps the order of luminances).
-        const ls = sweep(GOLDEN_HOUR, golden, sunEl, el);
+        const ls = sweep(GOLDEN_HOUR, sunEl, el);
         for (let i = 1; i < ls.length; i++) expect(ls[i], where(i)).toBeGreaterThan(ls[i - 1]!);
         expect(ls[ls.length - 1]!).toBeGreaterThan(ls[0]! * 1.1);
         // As displayed, through the shoulder that keeps the glow golden (it caps the brightest
         // channel, so a more golden texel can show a little less luminance than a paler one):
         // still brighter towards the sun.
-        const shown = sweep(GOLDEN_HOUR, golden, sunEl, el, true);
+        const shown = sweep(GOLDEN_HOUR, sunEl, el, true);
         expect(shown[shown.length - 1]!, where(shown.length - 1)).toBeGreaterThan(shown[0]! * 1.1);
       }
     }
   });
 
-  it('would brighten opposite the sun too with the physical back lobe, which golden hour leaves out (skyBackscatter)', () => {
-    expect(GOLDEN_HOUR.skyBackscatter).toBe(0);
-    const physical = { ...GOLDEN_HOUR, skyBackscatter: 1 };
-    const ls = sweep(physical, tables(physical), 12, 10);
-    // Darkest partway round, about 90° from the sun, as Rayleigh scattering is.
-    const darkest = ls.indexOf(Math.min(...ls));
-    expect(darkest).toBeGreaterThan(5);
-    expect(darkest).toBeLessThan(ls.length - 5);
-    // Both phase functions are monotonic in the scattering angle without it.
+  it('has phase functions that rise steadily towards the sun without their back lobe', () => {
     for (let c = -1; c < 1; c += 0.05) {
       expect(rayleighPhase(c + 0.05, 0)).toBeGreaterThanOrEqual(rayleighPhase(c, 0));
       expect(miePhase(c + 0.05, 0.8, 0)).toBeGreaterThan(miePhase(c, 0.8, 0));
     }
+  });
+
+  it('is the palette’s own colours at their heights, away from the sun and towards it, with no glow', () => {
+    const inputs = skyViewInputs({ ...GOLDEN_HOUR, skyGlow: 0 }, Math.sin(12 * DEG));
+    const out: Rgb = [0, 0, 0];
+    SKY_STOPS_DEG.forEach((deg, i) => {
+      for (const [cos, colours] of [[-1, GOLDEN_HOUR.skyAway], [1, GOLDEN_HOUR.skySunward]] as const) {
+        skyViewRadiance(inputs, Math.sin(deg * DEG), cos, out, false);
+        const wanted = linearRgb(colours[i]!);
+        for (let c = 0; c < 3; c++) expect(out[c], `${deg}° up, cos ${cos}, channel ${c}`).toBeCloseTo(wanted[c]!, 5);
+      }
+    });
   });
 
   it('keeps golden hour’s warm horizon and blue-violet upper sky, with the sun at 22°/9° and at 60°/12°', () => {
@@ -270,7 +274,7 @@ describe('sky radiance', () => {
       [60, 12],
     ] as const) {
       const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin(el * DEG));
-      const sv = fillSkyViewLut(inputs, golden.trans, golden.ms, createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height));
+      const sv = fillSkyViewLut(inputs, createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height));
       const sun = sunAt(az, el);
       for (const yaw of [-26.4, 0, 26.4]) {
         const p = srgb(lookupSky(sv, viewAt(yaw, 0.5), sun, [0, 0, 0]));
@@ -294,18 +298,18 @@ describe('sky radiance', () => {
     const out: Rgb = [0, 0, 0];
     for (let az = 0; az <= 180; az += 15) {
       for (let el = -20; el <= 90; el += 5) {
-        skyViewRadiance(inputs, golden.trans, golden.ms, Math.sin(el * DEG), Math.cos(az * DEG), out);
+        skyViewRadiance(inputs, Math.sin(el * DEG), Math.cos(az * DEG), out);
         expect(Math.max(...out)).toBeLessThanOrEqual(1);
         expect(Math.min(...out)).toBeGreaterThanOrEqual(0);
       }
     }
     // Just beside the sun: orange, not bleached to white.
-    const glow = srgb(skyViewRadiance(inputs, golden.trans, golden.ms, Math.sin(9 * DEG), Math.cos(4 * DEG), out));
+    const glow = srgb(skyViewRadiance(inputs, Math.sin(9 * DEG), Math.cos(4 * DEG), out));
     expect(glow[0]).toBeGreaterThan(245);
     expect(chroma(glow), `${glow}`).toBeGreaterThan(80);
     expect(hue(glow), `${glow}`).toBeLessThan(45);
     // Well below the horizon: the painted ground haze's hue.
-    const below = srgb(skyViewRadiance(inputs, golden.trans, golden.ms, Math.sin(-15 * DEG), Math.cos(90 * DEG), out));
+    const below = srgb(skyViewRadiance(inputs, Math.sin(-15 * DEG), Math.cos(90 * DEG), out));
     const haze = [16, 8, 0].map((shift) => (GOLDEN_HOUR.groundHaze >> shift) & 255);
     expect(Math.abs(hue(below) - hue(haze)), `${below} against ${haze}`).toBeLessThan(10);
   });
@@ -365,30 +369,10 @@ describe('sky radiance', () => {
   });
 });
 
-describe('the art-direction grade', () => {
-  const grade = { horizonPull: 0.9, topPull: 0.8, saturation: 1, contrast: 1 };
-
-  it('pulls the hue to the painted target and keeps the physical luminance', () => {
-    const L: Rgb = [0.2, 0.25, 0.3];
-    const lum = luminance(L);
-    const target: Rgb = [1, 0.5, 0.2];
-    gradeSky(L, target, 0, grade);
-    expect(luminance(L)).toBeCloseTo(lum, 10);
-    // 90% of the way to the target's chromaticity at the horizon.
-    const scale = lum / luminance(target);
-    expect(L[0]).toBeCloseTo(0.1 * 0.2 + 0.9 * target[0] * scale, 10);
-    // Less high up.
-    const high: Rgb = [0.2, 0.25, 0.3];
-    gradeSky(high, target, 1, grade);
-    expect(high[0]).toBeCloseTo(0.2 * 0.2 + 0.8 * target[0] * scale, 10);
-  });
-
-  it('compresses the luminance range about 1 and rolls the brightest channel off towards 1, keeping its hue', () => {
-    const dark: Rgb = [0.05, 0.05, 0.05];
-    gradeSky(dark, [1, 1, 1], 0.5, { ...grade, contrast: 0.7 });
-    expect(dark[0]).toBeCloseTo(0.05 ** 0.7, 10);
+describe('the sky’s shoulder', () => {
+  it('rolls the brightest channel off towards 1, keeping the hue', () => {
     const bright: Rgb = [3, 1.5, 0.6];
-    shoulderSky(gradeSky(bright, [2, 1, 0.4], 0, { ...grade, horizonPull: 0 }));
+    shoulderSky(bright);
     expect(Math.max(...bright)).toBeLessThan(1);
     expect(bright[1] / bright[0]).toBeCloseTo(0.5, 10);
     expect(skyShoulder(SKY_GRADE_SHOULDER * 0.9)).toBe(SKY_GRADE_SHOULDER * 0.9);

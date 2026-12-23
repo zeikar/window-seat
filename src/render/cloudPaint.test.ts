@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { BAKE_SEED } from '../config';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_LIGHT_RANGE, CLOUD_TILES, paintCloudAtlas, type CloudTile } from './cloudPaint';
+
+const atlas = paintCloudAtlas(BAKE_SEED);
+const at = (t: CloudTile, x: number, y: number, c: number): number => atlas.data[((t.y + y) * CLOUD_ATLAS_WIDTH + t.x + x) * 4 + c]!;
+/** A light ramp's byte as the light it stands for. */
+const light = (byte: number): number => CLOUD_LIGHT_RANGE.from + (byte / 255) * (CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from);
+const heaps = CLOUD_TILES.filter((t) => t.kind === 'tower' || t.kind === 'bank');
+
+describe('the clouds’ atlas', () => {
+  it('is the same bytes for a seed', () => {
+    expect(paintCloudAtlas(BAKE_SEED).data).toEqual(atlas.data);
+    expect(paintCloudAtlas(BAKE_SEED + 1).data).not.toEqual(atlas.data);
+  });
+
+  it('holds its tiles without overlap', () => {
+    for (const [i, a] of CLOUD_TILES.entries()) {
+      expect(a.x + a.width).toBeLessThanOrEqual(CLOUD_ATLAS_WIDTH);
+      expect(a.y + a.height).toBeLessThanOrEqual(CLOUD_ATLAS_HEIGHT);
+      for (const b of CLOUD_TILES.slice(i + 1)) {
+        expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${a.kind} and ${b.kind}`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps every cloud clear of its tile’s sides and top, so none is cut off', () => {
+    for (const [i, t] of CLOUD_TILES.entries()) {
+      for (let y = 0; y < t.height; y++) for (const x of [0, t.width - 1]) expect(at(t, x, y, 3), `tile ${i}, ${x},${y}`).toBeLessThan(128);
+      for (let x = 0; x < t.width; x++) expect(at(t, x, t.height - 1, 3), `tile ${i}, top at ${x}`).toBeLessThan(128);
+    }
+  });
+
+  it('leaves no hole in a heap: no sky shows below its top but at its outline', () => {
+    for (const [i, t] of heaps.entries()) {
+      const foot = Math.round(t.height * 0.25);
+      for (let x = 0; x < t.width; x++) {
+        let top = t.height - 1;
+        while (top > foot && at(t, x, top, 3) < 128) top--;
+        // Overhanging billows may leave a little sky under them near the outline.
+        let open = 0;
+        for (let y = foot; y < top; y++) if (at(t, x, y, 3) < 128) open++;
+        expect(open, `heap ${i}, column ${x}`).toBeLessThan(0.25 * t.height);
+      }
+    }
+  });
+
+  it('paints one shape under two lights: both from the right, the low one leaving more of it in the shade', () => {
+    for (const [i, t] of heaps.entries()) {
+      const sums = [0, 1].map((c) => {
+        let left = 0;
+        let right = 0;
+        let lit = 0;
+        let n = 0;
+        for (let y = 0; y < t.height; y++) {
+          for (let x = 0; x < t.width; x++) {
+            if (at(t, x, y, 3) < 200) continue;
+            const l = light(at(t, x, y, c));
+            if (x < t.width / 2) left += l;
+            else right += l;
+            if (l > 0.25) lit++;
+            n++;
+          }
+        }
+        return { left, right, lit: lit / n };
+      });
+      for (const s of sums) expect(s.right, `heap ${i}`).toBeGreaterThan(s.left);
+      // Neither all light nor all shade.
+      for (const s of sums) expect(s.lit, `heap ${i}`).toBeGreaterThan(0.25);
+      for (const s of sums) expect(s.lit, `heap ${i}`).toBeLessThan(0.95);
+    }
+  });
+
+  it('is as one cloud half way between the lights: the lit part grows from the one’s to the other’s', () => {
+    // Every point's light half way lies between its two; so what both light is lit, and what
+    // neither lights is not, and the edge between runs between theirs.
+    for (const [i, t] of heaps.entries()) {
+      const lit = (mix: number): Set<number> => {
+        const out = new Set<number>();
+        for (let y = 0; y < t.height; y++) {
+          for (let x = 0; x < t.width; x++) {
+            if (at(t, x, y, 3) >= 200 && light(at(t, x, y, 1) + (at(t, x, y, 0) - at(t, x, y, 1)) * mix) > 0.25) out.add(y * t.width + x);
+          }
+        }
+        return out;
+      };
+      const low = lit(0);
+      const half = lit(0.5);
+      const high = lit(1);
+      const shared = [...low].filter((k) => high.has(k));
+      expect(shared.every((k) => half.has(k)), `heap ${i}`).toBe(true);
+      expect([...half].every((k) => low.has(k) || high.has(k)), `heap ${i}`).toBe(true);
+      // The two are the same cloud's: most of what the low sun lights, the high one does.
+      expect(shared.length / low.size, `heap ${i}`).toBeGreaterThan(0.7);
+    }
+  });
+});

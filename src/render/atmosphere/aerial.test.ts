@@ -6,9 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AERIAL_SKY_LIFT,
   AERIAL_START_M,
-  ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_SKY_VIEW_LUT,
-  ATMOSPHERE_TRANSMITTANCE_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   CAMERA_HEIGHT,
   RIDGE_FOG_STEPS,
@@ -17,7 +15,7 @@ import {
   RIDGE_LAYERS,
   RIDGE_SKY_LIFT,
 } from '../../config';
-import { ALBEDO, GOLDEN_HOUR, VILLAGE, type Palette } from '../../palette';
+import { ALBEDO, GOLDEN_HOUR, SUMMER_SKY, VILLAGE, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { createOutlineMaterial, createSurfaceMaterial, shadeSurface } from '../surface';
 import { applyPalette, createLook, sunDirection, type Look } from '../toon';
@@ -43,9 +41,7 @@ import {
   airExtinction,
   atmosphereModel,
   createLut,
-  fillMultiScatteringLut,
   fillSkyViewLut,
-  fillTransmittanceLut,
   lookupSky,
   luminance,
   skyViewInputs,
@@ -60,12 +56,8 @@ import {
 /** The golden-hour sky view, filled on the CPU as the fallback fills it. */
 function goldenHourSky(): Lut {
   const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin((GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180));
-  const trans = createLut(ATMOSPHERE_TRANSMITTANCE_LUT.width, ATMOSPHERE_TRANSMITTANCE_LUT.height);
-  const ms = createLut(ATMOSPHERE_MULTI_SCATTERING_LUT.width, ATMOSPHERE_MULTI_SCATTERING_LUT.height);
   const lut = createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height);
-  fillTransmittanceLut(inputs.model, trans);
-  fillMultiScatteringLut(inputs.model, trans, ms);
-  return fillSkyViewLut(inputs, trans, ms, lut);
+  return fillSkyViewLut(inputs, lut);
 }
 
 /** The sky at the horizon (or a sine `up` above it), `azimuthDeg` from the camera's starting view (-z), towards +x. */
@@ -315,7 +307,7 @@ describe('aerial perspective and height fog', () => {
     expect(at()).toEqual(golden);
     atmosphere.setSun(-30, 40);
     expect(at()).not.toEqual(golden);
-    atmosphere.setPalette({ ...GOLDEN_HOUR, sunIntensity: GOLDEN_HOUR.sunIntensity / 2 });
+    atmosphere.setPalette({ ...GOLDEN_HOUR, ...SUMMER_SKY });
     expect(light[0]!.x).toBeLessThan(golden[0]!);
     atmosphere.setPalette(GOLDEN_HOUR);
     expect(at()).toEqual(golden);

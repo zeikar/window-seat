@@ -15,18 +15,15 @@ export interface RampStop {
   readonly level: number;
 }
 
+/** The painted sky's colours from the horizon up, one at each of SKY_STOPS_DEG (config.ts). */
+export type SkyColours = readonly [number, number, number, number, number, number];
+
 export interface Palette {
-  // Sky gradient, from the horizon up.
-  /** Horizon on the sun's side: the brightest, warmest part of the sky. */
-  readonly horizon: number;
-  /** Horizon away from the sun. */
-  readonly horizonAway: number;
-  /** A low band just above the horizon. */
-  readonly skyLow: number;
-  /** Partway up. */
-  readonly skyUpper: number;
-  /** Straight up. */
-  readonly skyTop: number;
+  // The painted sky (#134): a few colours by height, away from the sun and towards it.
+  /** Opposite the sun. */
+  readonly skyAway: SkyColours;
+  /** On the sun's side, where the warm band reaches higher. */
+  readonly skySunward: SkyColours;
   /** Below the horizon: distant land under haze, until terrain covers it. */
   readonly groundHaze: number;
 
@@ -41,6 +38,8 @@ export interface Palette {
   readonly sunDisc: number;
   /** The glow around the sun. */
   readonly sunGlow: number;
+  /** How strong that glow is in the sky, added to its colours. */
+  readonly skyGlow: number;
 
   // Toon light.
   /**
@@ -66,15 +65,21 @@ export interface Palette {
   /** Scales the sun's specular highlight (GGX) on every surface: 1 is physical. */
   readonly specularIntensity: number;
 
-  // Clouds (#60): art tints over their light, which the atmosphere sets (render/Sky.ts).
-  /** Tints the sunlight on faces turned to the sun. */
+  // Clouds (#134): one set of painted masses (render/cloudPaint.ts), lit and coloured here.
+  /**
+   * Where their light stands (0–1): 0 low at the side, 1 high. Between the two, the light's edge
+   * lies between theirs, so a cloud keeps its shape while the hours pass over it.
+   */
+  readonly cloudSun: number;
+  /** Their shade: at its palest, turned to the sky, and at its deepest, in the creases. Clean colour, never grey. */
+  readonly cloudShade: number;
+  readonly cloudDeep: number;
+  /** Their light: its edge along the shade, its body, and its brightest. */
+  readonly cloudEdge: number;
   readonly cloudLit: number;
-  /** Tints the sunlight in the terminator, and the light scattered through to the shadow side. */
-  readonly cloudMid: number;
-  /** The hue of the sky's light and the ground's bounce on the shadow side and underside (their brightness is the atmosphere's). */
-  readonly cloudShadow: number;
-  /** Tints the silver lining: sunlight scattered forwards through thin edges near the sun. */
-  readonly cloudRim: number;
+  readonly cloudTop: number;
+  /** What the air low over the horizon washes them with, together with the sky behind. */
+  readonly cloudHaze: number;
 
   // Light (#46): scales the linear image before tone mapping.
   /** Exposure: 1 leaves the image as lit. */
@@ -114,20 +119,6 @@ export interface Palette {
    */
   readonly fogMax: number;
 
-  // Art direction (#52): the physical sky's hue is pulled towards the painted gradient above
-  // (horizon, horizonAway, skyLow, skyUpper, skyTop, sunGlow, groundHaze) while its luminance
-  // stays physical, so golden hour keeps its warm horizon and blue-violet top.
-  /** How far (0–1) the hue is pulled to the painted one at the horizon. */
-  readonly skyHorizonPull: number;
-  /** How far (0–1) the hue is pulled to the painted one high up (config.ts, SKY_GRADE_TOP_ELEVATION). */
-  readonly skyTopPull: number;
-  /** Saturation after the pull: 1 leaves it, more is more vivid. */
-  readonly skySaturation: number;
-  /**
-   * The sky's luminance range: its luminance is raised to this power about 1 (1 is physical;
-   * lower lifts the deep blue overhead and keeps the glow round the sun from burning out).
-   */
-  readonly skyContrast: number;
   /**
    * How much light the air scatters back away from the sun (0–1; 1 is physical). Below 1 the
    * sky brightens steadily towards the sun, as painted, instead of also brightening opposite it.
@@ -183,11 +174,8 @@ export interface Palette {
 }
 
 export const GOLDEN_HOUR: Palette = {
-  horizon: 0xffc98a,
-  horizonAway: 0xf7b1a0,
-  skyLow: 0xf2a8b4,
-  skyUpper: 0x8d93df,
-  skyTop: 0x3d5bc4,
+  skyAway: [0xfabc98, 0xe8b2ae, 0xa4b4dc, 0x5f93d8, 0x2f6cc6, 0x4a84e4],
+  skySunward: [0xffd778, 0xffc67a, 0xf6bd88, 0xa8b2cc, 0x4f8fd4, 0x6499ec],
   groundHaze: 0x7b72a8,
 
   sunElevationDeg: 12,
@@ -195,6 +183,7 @@ export const GOLDEN_HOUR: Palette = {
   sun: 0xffd690,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
+  skyGlow: 0.8,
 
   shadowTint: 0x7c8095,
   ambient: 0x1c1e28,
@@ -207,10 +196,13 @@ export const GOLDEN_HOUR: Palette = {
   rimIntensity: 0.5,
   specularIntensity: 1,
 
-  cloudLit: 0xfff4dc,
-  cloudMid: 0xf7d2be,
-  cloudShadow: 0x9c98d6,
-  cloudRim: 0xffd98c,
+  cloudSun: 0,
+  cloudShade: 0xb498b4,
+  cloudDeep: 0x8c8cc2,
+  cloudEdge: 0xffa46c,
+  cloudLit: 0xffc98a,
+  cloudTop: 0xfff0c8,
+  cloudHaze: 0xffc08a,
 
   exposure: 1,
 
@@ -225,10 +217,6 @@ export const GOLDEN_HOUR: Palette = {
   fogFalloff: 0.06,
   fogMax: 0.92,
 
-  skyHorizonPull: 0.9,
-  skyTopPull: 0.8,
-  skySaturation: 1.25,
-  skyContrast: 0.7,
   skyBackscatter: 0,
 
   // Lighter than the shadow tint: a darker one draws a smudge inside the poles' outlines.
@@ -255,11 +243,40 @@ export const GOLDEN_HOUR: Palette = {
   gradeHighlightStrength: 0.06,
 };
 
+/**
+ * What of an hour belongs to the sky: the sun's place, the sky's colours and the clouds' light.
+ */
+export type SkyHour = Pick<
+  Palette,
+  | 'skyAway' | 'skySunward' | 'groundHaze' | 'sunElevationDeg' | 'sunAzimuthDeg' | 'skyGlow'
+  | 'cloudSun' | 'cloudShade' | 'cloudDeep' | 'cloudEdge' | 'cloudLit' | 'cloudTop' | 'cloudHaze'
+>;
+
+/**
+ * High summer's sky, early in the afternoon: the clouds under the high sun, white on a deep, clear
+ * blue. Its land is #137's; until then only the tests and comparisons show it (render/skyHour.ts).
+ */
+export const SUMMER_SKY: SkyHour = {
+  skyAway: [0xbfe9f6, 0x8fd2f2, 0x4fa9ea, 0x2380dc, 0x125fc6, 0x0a3f9e],
+  skySunward: [0xd2f0f8, 0xa0daf4, 0x5bb1ec, 0x2c88df, 0x1766ca, 0x0d46a6],
+  groundHaze: 0x8fb4cc,
+  sunElevationDeg: 47,
+  sunAzimuthDeg: 112,
+  skyGlow: 0,
+  cloudSun: 1,
+  cloudShade: 0xa6d3ee,
+  cloudDeep: 0x80b4e2,
+  cloudEdge: 0xc3e2f6,
+  cloudLit: 0xe0effa,
+  cloudTop: 0xffffff,
+  cloudHaze: 0xb4e2f4,
+};
+
 /** The palette in use. Phase 1 has only golden hour. */
 export const ACTIVE_PALETTE: Palette = GOLDEN_HOUR;
 
 /** Cleared behind the sky dome: matches the horizon, so a first frame never flashes. */
-export const CLEAR_COLOR = GOLDEN_HOUR.horizon;
+export const CLEAR_COLOR = GOLDEN_HOUR.skySunward[0];
 
 /** The neutral base colour: multiplying by it leaves a baked texture's colours as painted. */
 export const NEUTRAL_ALBEDO = 0xffffff;

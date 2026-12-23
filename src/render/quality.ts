@@ -46,7 +46,6 @@ export interface QualitySettings {
     readonly grain: boolean;
     readonly chromaticAberration: boolean;
   };
-  readonly clouds: { readonly layers: number; readonly raymarched: boolean; readonly highRes: boolean };
   readonly water: { readonly reflection: number; readonly reflects: 'none' | 'far' | 'middle' | 'vegetation' };
   readonly grass: { readonly rangeM: number; readonly dense: boolean };
   readonly trees: { readonly cards: boolean; readonly denseFoliage: boolean };

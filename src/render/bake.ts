@@ -4,6 +4,7 @@ import {
   type DataArrayTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
+  LinearMipmapNearestFilter,
   NearestFilter,
   NoColorSpace,
   RepeatWrapping,
@@ -12,12 +13,8 @@ import {
   UnsignedByteType,
 } from 'three';
 import {
-  BAKE_ALTOCUMULUS_SHAPES,
-  BAKE_CIRRUS_SHAPES,
-  BAKE_CLOUD_SHAPES,
   BAKE_SEED,
   POSTER_SEED,
-  type CloudLayerKind,
 } from '../config';
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { paintHouses } from './houseAtlas';
@@ -26,14 +23,7 @@ import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeRelief, bakeWaves, createMapTextures, fillMapTextures, slopeTexture, type MapTextures } from './bakeMaps';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
-import {
-  ALTOCUMULUS_SIZE,
-  CIRRUS_SIZE,
-  cloudLayerTexture,
-  cloudRaster,
-  paintAltocumulus,
-  paintCirrus,
-} from './cloudBake';
+import { paintCloudAtlas, type CloudAtlas } from './cloudPaint';
 
 // Startup texture painting. Everything here runs once, on the CPU, into small RGBA rasters
 // (brush-like strokes over posterised noise); the GPU only samples the results. Painting
@@ -42,9 +32,6 @@ import {
 
 /** Side of the tiling surface textures (texels). */
 const TILE_SIZE = 128;
-/** Cloud shapes: 2:1, wide cumulus. */
-const CLOUD_WIDTH = 256;
-const CLOUD_HEIGHT = 128;
 /** Side of the tiling dither pattern that keeps the sky gradient from banding. */
 const DITHER_SIZE = 64;
 
@@ -562,123 +549,6 @@ export function posterUv(index: number): readonly [number, number, number, numbe
   ];
 }
 
-interface Puff {
-  readonly x: number;
-  readonly y: number;
-  readonly r: number;
-  /** Depth offset towards the viewer (texels), so puffs overlap in a set order. */
-  readonly z: number;
-}
-
-/** The cloud's flat base, as a fraction of the shape's height from the top. */
-const CLOUD_BASE = 0.8;
-/** Softness (texels) of the smooth union of billows, which rounds the creases between them. */
-const CLOUD_CREASE = 2.5;
-/** Softness of the smooth union of the billows' outlines (fraction of a billow's radius). */
-const CLOUD_MERGE = 0.06;
-/** The cumulus's dome radius (texels) and its billows' weight in its height (cloudBake.ts). */
-const CUMULUS_DOME = 22;
-const CUMULUS_RELIEF = 0.7;
-
-function cloudPuffs(rng: Random): Puff[] {
-  const w = CLOUD_WIDTH;
-  const h = CLOUD_HEIGHT;
-  const baseY = h * CLOUD_BASE;
-  const margin = 3;
-  const puffs: Puff[] = [];
-  const add = (x: number, y: number, r: number): void => {
-    const fit = Math.min(r, y - margin, x - margin, w - margin - x);
-    if (fit > 2.5) puffs.push({ x, y, r: fit, z: rng.next() * fit * 0.4 });
-  };
-  // A mound peaking off-centre: 0 at the ends, 1 at the peak.
-  const peak = rng.range(0.38, 0.62);
-  const profile = (t: number): number =>
-    Math.pow(Math.max(t < peak ? (t - 0.06) / (peak - 0.06) : (0.94 - t) / (0.94 - peak), 0), 0.7);
-  // The body: overlapping billows sitting on the flat base.
-  const body = 9 + Math.floor(rng.next() * 3);
-  for (let i = 0; i < body; i++) {
-    const t = 0.1 + (0.8 * (i + rng.range(0.3, 0.7))) / body;
-    const p = profile(t);
-    const r = h * (0.1 + 0.12 * p) * rng.range(0.85, 1.15);
-    add(w * t, baseY - r * 0.5 - p * h * 0.06, r);
-  }
-  // Towers heaped on the mound, highest at its peak.
-  const towers = 12 + Math.floor(rng.next() * 5);
-  for (let i = 0; i < towers; i++) {
-    const t = rng.range(peak - 0.26, peak + 0.26);
-    const p = profile(t);
-    const r = h * rng.range(0.06, 0.12) * (0.7 + 0.5 * p);
-    add(w * t, baseY - h * (0.14 + 0.4 * p * rng.range(0.5, 1)), r);
-  }
-  // Small billows on the upper outline of the big ones: the cauliflower edge.
-  const big = puffs.slice();
-  for (let i = 0; i < 22; i++) {
-    const p = big[Math.floor(rng.next() * big.length)];
-    if (!p) break;
-    const a = rng.range(-Math.PI * 0.92, -Math.PI * 0.08);
-    add(p.x + Math.cos(a) * p.r * 0.85, p.y + Math.sin(a) * p.r * 0.85, p.r * rng.range(0.22, 0.42));
-  }
-  return puffs;
-}
-
-/** Well inside the outline, where the density is 1 however many billows add to it: its level, and the union's sum there. */
-const CLOUD_FULL = 0.25;
-const CLOUD_SOLID = Math.exp(CLOUD_FULL / CLOUD_MERGE);
-
-/** Add one billow to a row of the cloud's union and of its front surface (see {@link paintCloud}). */
-function billowRow(union: Float64Array, front: Float64Array, w: number, y: number, p: Puff): void {
-  const dy = (y + 0.5 - p.y) / p.r;
-  // Beyond twice a billow's radius its share of the union is negligible (< e^-16).
-  const half = Math.sqrt(Math.max(4 - dy * dy, 0)) * p.r;
-  const x1 = Math.min(Math.ceil(p.x + half), w - 1);
-  for (let x = Math.max(Math.floor(p.x - half) - 1, 0); x <= x1; x++) {
-    const dx = (x + 0.5 - p.x) / p.r;
-    const d2 = dx * dx + dy * dy;
-    if (d2 > 4) continue;
-    const i = y * w + x;
-    if (union[i]! < CLOUD_SOLID) union[i] = d2 < (1 - CLOUD_FULL) ** 2 ? CLOUD_SOLID : union[i]! + Math.exp((1 - Math.sqrt(d2)) / CLOUD_MERGE);
-    if (d2 < 1) front[i] = front[i]! + Math.exp((p.z + p.r * Math.sqrt(1 - d2)) / CLOUD_CREASE);
-  }
-}
-
-/** A row of the cloud's density and of its surface (texels towards the viewer), from the sums, over the flat base's own level there. */
-function cloudRow(union: Float64Array, front: Float64Array, o: number, w: number, base: number, density: Float32Array, surface: Float32Array): void {
-  for (let i = o; i < o + w; i++) {
-    const sum = union[i]!;
-    if (sum === 0) continue;
-    const field = Math.fround(Math.min(sum >= CLOUD_SOLID ? CLOUD_FULL : CLOUD_MERGE * Math.log(sum), base));
-    density[i] = Math.min(Math.max(0.5 + field * 2.5, 0), 1);
-    if (front[i]! > 0) surface[i] = CLOUD_CREASE * Math.log(front[i]!);
-  }
-}
-
-/**
- * A soft-edged cumulus: R holds a density whose 0.5 level is the outline (so it can be cut
- * crisply at any scale); G, B and A its lighting maps (cloudBake.ts): a 2.5D normal and a
- * thickness, from a dome over its distance field and the relief of its billows.
- */
-export function paintCloud(seed: number): Raster {
-  const rng = createRandom(seed);
-  const w = CLOUD_WIDTH;
-  const h = CLOUD_HEIGHT;
-  const puffs = cloudPuffs(rng);
-  const baseY = h * CLOUD_BASE;
-  // The smooth union of the billows, as a sum of exponentials (so close ones merge without gaps),
-  // and the smooth maximum of their front surfaces.
-  const union = new Float64Array(w * h);
-  const front = new Float64Array(w * h);
-  // Past the rows the flat base leaves anything in.
-  const rows = Math.min(Math.ceil(baseY + h * 0.1), h);
-  for (const p of puffs) {
-    const y1 = Math.min(Math.ceil(p.y + 2 * p.r), rows - 1);
-    for (let y = Math.max(Math.floor(p.y - 2 * p.r), 0); y <= y1; y++) billowRow(union, front, w, y, p);
-  }
-  const density = new Float32Array(w * h);
-  const surface = new Float32Array(w * h);
-  for (let y = 0; y < rows; y++) cloudRow(union, front, y * w, w, (baseY - y - 0.5) / (h * 0.5), density, surface);
-  return cloudRaster(density, w, h, { domeRadius: CUMULUS_DOME, relief: surface, reliefWeight: CUMULUS_RELIEF });
-}
-
 /** Uniform random bytes in R: an ordered-free dither pattern sampled by screen position. */
 export function paintDither(seed: number): Raster {
   const rng = createRandom(seed);
@@ -697,8 +567,8 @@ export interface BakedImages {
   readonly woodGrain: Raster;
   readonly moquette: Raster;
   readonly posters: Raster;
-  /** The cumulus shapes (the altocumulus and cirrus are painted on first use: cloudBake.ts). */
-  readonly clouds: readonly Raster[];
+  /** Every cloud, bottom row first (cloudPaint.ts). */
+  readonly clouds: CloudAtlas;
   readonly dither: Raster;
   readonly kawara: Raster;
   readonly sand: Raster;
@@ -707,7 +577,7 @@ export interface BakedImages {
 }
 
 /** Paint every image for a seed. Pure: the same seed paints the same bytes. */
-export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): BakedImages {
+export function paintImages(seed: number): BakedImages {
   return {
     seed,
     grass: paintGrass(seed + 1),
@@ -716,7 +586,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     woodGrain: paintWoodGrain(seed + 3),
     moquette: paintMoquette(seed + 5),
     posters: paintPosters(POSTER_SEED),
-    clouds: Array.from({ length: cloudShapes }, (_, i) => paintCloud(seed + 100 + i)),
+    clouds: paintCloudAtlas(seed + 100),
     dither: paintDither(seed + 4),
     kawara: paintKawara(seed + 29),
     sand: paintSand(seed + 6),
@@ -733,14 +603,8 @@ export interface BakedTextures {
   readonly moquette: DataTexture;
   /** The interior's ad posters, one per cell (see {@link posterUv}). */
   readonly posters: DataTexture;
-  /**
-   * Each cloud layer's shapes, one array texture per layer (a layer of it per shape): R density
-   * (outline at 0.5), G and B the 2.5D normal's x and y, A the thickness (cloudBake.ts). Rows
-   * are stored top first (an array texture cannot be flipped on upload). The cumulus is painted
-   * with the rest; the altocumulus and cirrus, which only Medium and up draw, when first shown
-   * (paintCloudLayer), so Low never pays for them.
-   */
-  readonly clouds: Readonly<Record<CloudLayerKind, DataArrayTexture>>;
+  /** The clouds' atlas: masses of light, no colour, one set for every hour (cloudPaint.ts). */
+  readonly clouds: DataTexture;
   /** Screen-space dither, sampled per pixel by gradients that would otherwise band. */
   readonly dither: DataTexture;
   /** Kawara roof tiles and the village's and forest's other surfaces, in bands (KAWARA_BANDS). */
@@ -783,23 +647,27 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
   return texture;
 }
 
-/**
- * Turn painted images into GPU textures (uploaded on first use). The altocumulus and cirrus
- * layers are painted on first use, from the images' seed.
- */
+/** The clouds' atlas: magnified in the view, and small only in the sky light's capture, so the nearest smaller level does. */
+function cloudTexture(atlas: CloudAtlas): DataTexture {
+  const texture = new DataTexture(atlas.data, atlas.width, atlas.height, RGBAFormat, UnsignedByteType);
+  texture.name = 'clouds';
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapNearestFilter;
+  texture.generateMipmaps = true;
+  texture.colorSpace = NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Turn painted images into GPU textures (uploaded on first use). */
 export function createTextures(images: BakedImages): Omit<BakedTextures, 'maps'> {
-  const { seed } = images;
   return {
     grass: toTexture(images.grass, 'tile'),
     waves: slopeTexture(images.waves, images.relief),
     woodGrain: toTexture(images.woodGrain, 'tile'),
     moquette: toTexture(images.moquette, 'tile'),
     posters: toTexture(images.posters, 'atlas'),
-    clouds: {
-      cumulus: cloudLayerTexture(images.clouds),
-      altocumulus: cloudLayerTexture({ ...ALTOCUMULUS_SIZE, shapes: BAKE_ALTOCUMULUS_SHAPES }, (i) => paintAltocumulus(seed + 200 + i)),
-      cirrus: cloudLayerTexture({ ...CIRRUS_SIZE, shapes: BAKE_CIRRUS_SHAPES }, (i) => paintCirrus(seed + 300 + i)),
-    },
+    clouds: cloudTexture(images.clouds),
     dither: toTexture(images.dither, 'dither'),
     kawara: kawaraTexture(images.kawara),
     sand: toTexture(images.sand, 'tile'),

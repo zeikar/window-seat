@@ -271,7 +271,7 @@ export class CpuSkySh {
       this.palette = palette;
     }
     this.inputs.sunY = sunY;
-    fillSkyViewLut(this.inputs, this.transmittance, this.multiScattering, this.skyView);
+    fillSkyViewLut(this.inputs, this.skyView);
     this.sun[0] = Math.sin(az) * Math.cos(el);
     this.sun[1] = sunY;
     this.sun[2] = -Math.cos(az) * Math.cos(el);

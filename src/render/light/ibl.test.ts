@@ -1,9 +1,7 @@
 import { Color, PMREMGenerator, Vector3, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  ATMOSPHERE_MULTI_SCATTERING_LUT,
   ATMOSPHERE_SKY_VIEW_LUT,
-  ATMOSPHERE_TRANSMITTANCE_LUT,
   IBL_CPU_SH_GRID,
   IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
@@ -13,9 +11,7 @@ import { labOf, linearToSrgb, mapRgb } from '../../testing/color';
 import { Atmosphere } from '../atmosphere/luts';
 import {
   createLut,
-  fillMultiScatteringLut,
   fillSkyViewLut,
-  fillTransmittanceLut,
   lookupSky,
   luminance,
   skyViewInputs,
@@ -180,12 +176,8 @@ describe('the golden-hour sky’s SH, on the CPU', () => {
 
   it('is within 2% of the mean sky, per channel, of the SH from the full-size tables', () => {
     const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin(GOLDEN_HOUR.sunElevationDeg * DEG));
-    const trans = createLut(ATMOSPHERE_TRANSMITTANCE_LUT.width, ATMOSPHERE_TRANSMITTANCE_LUT.height);
-    const ms = createLut(ATMOSPHERE_MULTI_SCATTERING_LUT.width, ATMOSPHERE_MULTI_SCATTERING_LUT.height);
     const view = createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height);
-    fillTransmittanceLut(inputs.model, trans);
-    fillMultiScatteringLut(inputs.model, trans, ms);
-    fillSkyViewLut(inputs, trans, ms, view);
+    fillSkyViewLut(inputs, view);
     const el = GOLDEN_HOUR.sunElevationDeg * DEG;
     const sun = flat(GOLDEN_HOUR.sunAzimuthDeg).map((v) => v * Math.cos(el)) as [number, number, number];
     sun[1] = Math.sin(el);

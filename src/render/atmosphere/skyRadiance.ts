@@ -10,12 +10,10 @@ import {
   ATMOSPHERE_OZONE_HALF_WIDTH_KM,
   ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT_KM,
   ATMOSPHERE_RAYLEIGH_SCATTERING,
-  ATMOSPHERE_SKY_VIEW_STEPS,
   ATMOSPHERE_TOP_RADIUS_KM,
   ATMOSPHERE_TRANSMITTANCE_STEPS,
-  ATMOSPHERE_VIEW_ALTITUDE_KM,
   SKY_GRADE_SHOULDER,
-  SKY_GRADE_TOP_ELEVATION,
+  SKY_STOPS_DEG,
 } from '../../config';
 import type { Palette } from '../../palette';
 
@@ -64,16 +62,10 @@ export type AtmospherePalette = Pick<
   | 'ozoneScale'
   | 'groundAlbedo'
   | 'sunIntensity'
-  | 'skyHorizonPull'
-  | 'skyTopPull'
-  | 'skySaturation'
   | 'skyBackscatter'
-  | 'skyContrast'
-  | 'horizon'
-  | 'horizonAway'
-  | 'skyLow'
-  | 'skyUpper'
-  | 'skyTop'
+  | 'skyAway'
+  | 'skySunward'
+  | 'skyGlow'
   | 'sunGlow'
   | 'groundHaze'
 >;
@@ -528,35 +520,31 @@ export function linearRgb(color: number, out: Rgb = [0, 0, 0]): Rgb {
   return out;
 }
 
-/** The painted sky's linear colours: the art direction's targets (each written in place on a palette change). */
+/** The painted sky's linear colours, by height (each written in place on a palette change). */
 export interface PaintedSky {
-  readonly horizon: Rgb;
-  readonly horizonAway: Rgb;
-  readonly skyLow: Rgb;
-  readonly skyUpper: Rgb;
-  readonly skyTop: Rgb;
+  readonly away: readonly Rgb[];
+  readonly sunward: readonly Rgb[];
   readonly sunGlow: Rgb;
   readonly groundHaze: Rgb;
+  glow: number;
 }
 
 /** The palette's painted sky in linear RGB: written into `out` when given (allocating nothing), else into a new one. */
 export function paintedSky(palette: AtmospherePalette, out?: PaintedSky): PaintedSky {
   const p: PaintedSky = out ?? {
-    horizon: [0, 0, 0],
-    horizonAway: [0, 0, 0],
-    skyLow: [0, 0, 0],
-    skyUpper: [0, 0, 0],
-    skyTop: [0, 0, 0],
+    away: SKY_STOPS_DEG.map((): Rgb => [0, 0, 0]),
+    sunward: SKY_STOPS_DEG.map((): Rgb => [0, 0, 0]),
     sunGlow: [0, 0, 0],
     groundHaze: [0, 0, 0],
+    glow: 0,
   };
-  linearRgb(palette.horizon, p.horizon);
-  linearRgb(palette.horizonAway, p.horizonAway);
-  linearRgb(palette.skyLow, p.skyLow);
-  linearRgb(palette.skyUpper, p.skyUpper);
-  linearRgb(palette.skyTop, p.skyTop);
+  for (let i = 0; i < SKY_STOPS_DEG.length; i++) {
+    linearRgb(palette.skyAway[i]!, p.away[i]!);
+    linearRgb(palette.skySunward[i]!, p.sunward[i]!);
+  }
   linearRgb(palette.sunGlow, p.sunGlow);
   linearRgb(palette.groundHaze, p.groundHaze);
+  p.glow = palette.skyGlow;
   return p;
 }
 
@@ -571,59 +559,36 @@ export function luminance(c: Readonly<Rgb>): number {
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 }
 
+/** The share of the sky's sunward colours at a cosine of the azimuth from the sun: all towards it, an eighth to its side. */
+export function sunwardShare(cosAz: number): number {
+  const s = cosAz * 0.5 + 0.5;
+  return s * s * s;
+}
+
 /**
- * The painted gradient (the Phase 1 dome's) in a direction of height `dy`, azimuth cosine
- * `cosAz` from the sun and cosine `cosSun` to the sun: mixed in gamma space, as a painter
- * blends, the warm band reaching higher on the sun's side, with the sun's glow. Above the
- * horizon only.
+ * The painted sky (#134) in a direction of height `dy`, azimuth cosine `cosAz` from the sun and
+ * cosine `cosSun` to it: the palette's few colours by height, away from the sun and towards it,
+ * mixed in gamma space, as a painter blends, and the glow round the sun. Above the horizon only.
  */
 export function paintedTarget(p: PaintedSky, dy: number, cosAz: number, cosSun: number, out: Rgb): Rgb {
-  let sunward = cosAz * 0.5 + 0.5;
-  sunward *= sunward;
-  const e = Math.max(dy, 0);
-  const low = mix(0.07, 0.12, sunward);
-  const a = smoothstep(0, low, e);
-  const b = smoothstep(low * 0.8, 0.26, e);
-  const t = smoothstep(0.18, 0.6, e);
+  const e = Math.asin(Math.min(Math.max(dy, 0), 1)) * (180 / Math.PI);
+  let i = 0;
+  while (i < SKY_STOPS_DEG.length - 2 && e > SKY_STOPS_DEG[i + 1]!) i++;
+  const t = Math.min((e - SKY_STOPS_DEG[i]!) / (SKY_STOPS_DEG[i + 1]! - SKY_STOPS_DEG[i]!), 1);
+  const sunward = sunwardShare(cosAz);
   const s = Math.max(cosSun, 0);
-  const glow = Math.min(Math.max(0.45 * Math.pow(s, 6) + 0.55 * Math.pow(s, 80), 0), 1);
+  const glow = p.glow * (0.55 * Math.pow(s, 14) + 0.6 * Math.pow(s, 90));
   for (let c = 0; c < 3; c++) {
-    let v = Math.sqrt(mix(p.horizonAway[c]!, p.horizon[c]!, sunward));
-    v = mix(v, Math.sqrt(p.skyLow[c]!), a);
-    v = mix(v, Math.sqrt(p.skyUpper[c]!), b);
-    v = mix(v, Math.sqrt(p.skyTop[c]!), t);
-    out[c] = mix(v * v, p.sunGlow[c]!, glow);
+    const away = mix(Math.sqrt(p.away[i]![c]!), Math.sqrt(p.away[i + 1]![c]!), t);
+    const near = mix(Math.sqrt(p.sunward[i]![c]!), Math.sqrt(p.sunward[i + 1]![c]!), t);
+    const v = mix(away, near, sunward);
+    out[c] = v * v + p.sunGlow[c]! * glow;
   }
   return out;
 }
 
-/** The art-direction grade's settings (the palette's; rewritten in place on a palette change). */
-export interface SkyGrade {
-  horizonPull: number;
-  topPull: number;
-  saturation: number;
-  contrast: number;
-}
-
 /**
- * The art-direction grade, written into `L`: the physical radiance with its hue pulled towards
- * the painted `target`'s by the palette's pull (horizon to top over SKY_GRADE_TOP_ELEVATION)
- * and its luminance kept; its saturation scaled (the luminance kept); and its luminance range
- * compressed about 1 by the palette's contrast (L^contrast: the darks lift as painted). Every
- * step keeps the order of luminances. The display's shoulder ({@link shoulderSky}) follows.
- */
-export function gradeSky(L: Rgb, target: Readonly<Rgb>, dy: number, grade: SkyGrade): Rgb {
-  const lum = luminance(L);
-  const scale = lum / Math.max(luminance(target), 1e-6);
-  const pull = mix(grade.horizonPull, grade.topPull, smoothstep(0, SKY_GRADE_TOP_ELEVATION, Math.max(dy, 0)));
-  for (let c = 0; c < 3; c++) L[c] = mix(L[c]!, target[c]! * scale, pull);
-  const range = Math.pow(Math.max(lum, 1e-6), grade.contrast - 1);
-  for (let c = 0; c < 3; c++) L[c] = Math.max(lum + (L[c]! - lum) * grade.saturation, 0) * range;
-  return L;
-}
-
-/**
- * The grade's last step, keeping the sky in the display's range without bleaching its hue: the
+ * The sky kept in the display's range without bleaching its hue: the
  * brightest channel rolls off above SKY_GRADE_SHOULDER towards 1 ({@link skyShoulder}), the
  * others scaled with it, so the glow round the sun stays golden instead of clipping to white.
  * It keeps the order of the brightest channels. Written into `L`.
@@ -635,7 +600,7 @@ export function shoulderSky(L: Rgb): Rgb {
   return L;
 }
 
-/** The grade's shoulder: the identity up to SKY_GRADE_SHOULDER, then an exponential roll-off towards 1. */
+/** The sky's shoulder: the identity up to SKY_GRADE_SHOULDER, then an exponential roll-off towards 1. */
 export function skyShoulder(x: number): number {
   const k = SKY_GRADE_SHOULDER;
   return x <= k ? x : k + (1 - k) * (1 - Math.exp(-(x - k) / (1 - k)));
@@ -649,7 +614,6 @@ export function skyShoulder(x: number): number {
 export interface SkyViewInputs {
   readonly model: AtmosphereModel;
   readonly painted: PaintedSky;
-  readonly grade: SkyGrade;
   /** The palette's sun intensity. */
   sunIntensity: number;
   /** Sine of the sun's elevation. */
@@ -661,7 +625,6 @@ export function skyViewInputs(palette: AtmospherePalette, sunY: number, out?: Sk
   const inputs: SkyViewInputs = out ?? {
     model: atmosphereModel(palette),
     painted: paintedSky(palette),
-    grade: { horizonPull: 0, topPull: 0, saturation: 0, contrast: 0 },
     sunIntensity: 0,
     sunY: 0,
   };
@@ -669,54 +632,27 @@ export function skyViewInputs(palette: AtmospherePalette, sunY: number, out?: Sk
     atmosphereModel(palette, out.model);
     paintedSky(palette, out.painted);
   }
-  inputs.grade.horizonPull = palette.skyHorizonPull;
-  inputs.grade.topPull = palette.skyTopPull;
-  inputs.grade.saturation = palette.skySaturation;
-  inputs.grade.contrast = palette.skyContrast;
   inputs.sunIntensity = palette.sunIntensity;
   inputs.sunY = sunY;
   return inputs;
 }
 
-const target: Rgb = [0, 0, 0];
-const horizonL: Rgb = [0, 0, 0];
-
 /**
- * The graded sky's radiance (linear, before exposure) in a direction of height `dy` and azimuth
- * cosine `cosAz` from the sun: what one sky-view texel holds (without the display's shoulder
- * when `shoulder` is false). Below the horizon the physical sky
- * is not drawn: the horizon's haze fades into the painted ground haze, at the horizon's
- * brightness, so it follows the sun.
+ * The sky's radiance (linear, before exposure) in a direction of height `dy` and azimuth cosine
+ * `cosAz` from the sun: what one sky-view texel holds (without the display's shoulder when
+ * `shoulder` is false). Below the horizon its haze fades into the painted ground haze.
  */
-export function skyViewRadiance(inputs: SkyViewInputs, trans: Lut, ms: Lut, dy: number, cosAz: number, out: Rgb, shoulder = true): Rgb {
-  const { model: m, painted: p, sunIntensity, sunY } = inputs;
-  const sx = Math.sqrt(Math.max(1 - sunY * sunY, 0));
-  const r = m.bottomRadius + ATMOSPHERE_VIEW_ALTITUDE_KM;
+export function skyViewRadiance(inputs: SkyViewInputs, dy: number, cosAz: number, out: Rgb, shoulder = true): Rgb {
+  const { painted: p, sunY } = inputs;
   const y = Math.max(dy, 0);
-  const horizontal = Math.sqrt(Math.max(1 - y * y, 0));
-  const sinAz = Math.sqrt(Math.max(1 - cosAz * cosAz, 0));
-  const dx = horizontal * cosAz;
-  const dz = horizontal * sinAz;
-  marchRay(m, trans, ms, r, dx, y, dz, sx, sunY, 0, ATMOSPHERE_SKY_VIEW_STEPS, marchOut);
-  for (let c = 0; c < 3; c++) out[c] = marchOut.radiance[c]! * sunIntensity;
-  const cosSun = dx * sx + y * sunY;
-  paintedTarget(p, y, cosAz, cosSun, target);
-  gradeSky(out, target, y, inputs.grade);
+  const cosSun = Math.sqrt(Math.max((1 - y * y) * (1 - sunY * sunY), 0)) * cosAz + y * sunY;
+  paintedTarget(p, y, cosAz, cosSun, out);
   if (shoulder) shoulderSky(out);
   if (dy >= 0) return out;
-  // Below the horizon: the painted ground haze at the horizon's luminance (Phase 1's dome).
-  horizonL[0] = out[0];
-  horizonL[1] = out[1];
-  horizonL[2] = out[2];
-  const below = -dy;
-  const scale = luminance(horizonL) / Math.max(luminance(target), 1e-6);
-  const fade = smoothstep(0, 0.004, below);
-  const deep = smoothstep(0, 0.25, below);
+  const fade = smoothstep(0, 0.25, -dy);
   for (let c = 0; c < 3; c++) {
-    const haze = mix(Math.sqrt(p.horizonAway[c]!), Math.sqrt(p.groundHaze[c]!), 0.35);
-    let g = mix(haze, Math.sqrt(p.groundHaze[c]!), deep);
-    g = g * g * scale;
-    out[c] = mix(horizonL[c]!, g, fade);
+    const v = mix(Math.sqrt(out[c]!), Math.sqrt(p.groundHaze[c]!), fade);
+    out[c] = v * v;
   }
   return out;
 }
@@ -724,11 +660,11 @@ export function skyViewRadiance(inputs: SkyViewInputs, trans: Lut, ms: Lut, dy: 
 const texel: Rgb = [0, 0, 0];
 
 /** The sky-view table: one graded radiance per (azimuth from the sun, elevation). */
-export function fillSkyViewLut(inputs: SkyViewInputs, trans: Lut, ms: Lut, lut: Lut): Lut {
+export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut): Lut {
   for (let j = 0; j < lut.height; j++) {
     for (let i = 0; i < lut.width; i++) {
       skyViewDirection(i / (lut.width - 1), j / (lut.height - 1), pair);
-      skyViewRadiance(inputs, trans, ms, pair[0], pair[1], texel);
+      skyViewRadiance(inputs, pair[0], pair[1], texel);
       const k = (j * lut.width + i) * 4;
       lut.data[k] = texel[0];
       lut.data[k + 1] = texel[1];

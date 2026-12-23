@@ -6,7 +6,7 @@ import {
   ATMOSPHERE_TRANSMITTANCE_LUT,
   SUN_DISC_RADIUS_DEG,
 } from '../../config';
-import { GOLDEN_HOUR, type Palette } from '../../palette';
+import { GOLDEN_HOUR, SUMMER_SKY, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { Sky } from '../Sky';
 import { createSurfaceMaterial } from '../surface';
@@ -14,7 +14,7 @@ import { createLook, sunDirection } from '../toon';
 import { createGroundMaterial } from '../worldMaterials';
 import { createWatersideMaterial } from '../watersideMaterial';
 import { Atmosphere, atmosphereParam, atmosphereUniforms, type SunState } from './luts';
-import { atmosphereModel, createLut, fillMultiScatteringLut, fillSkyViewLut, fillTransmittanceLut, skyViewInputs } from './skyRadiance';
+import { atmosphereModel, createLut, fillSkyViewLut, skyViewInputs } from './skyRadiance';
 
 /**
  * A stand-in renderer: records each draw's target and material. `halfFloatTargets`: whether it can
@@ -76,7 +76,7 @@ describe('Atmosphere', () => {
       expect(d.target?.texture.magFilter).toBe(LinearFilter);
       // No pass reads the table it draws (a feedback loop): each declares only the tables before it.
       const declared = [...d.material.fragmentShader.matchAll(/uniform sampler2D (\w+Lut);/g)].map((m) => m[1]);
-      expect(declared, d.material.name).toEqual([[], ['uTransmittanceLut'], ['uTransmittanceLut', 'uMultiScatteringLut']][i]);
+      expect(declared, d.material.name).toEqual([[], ['uTransmittanceLut'], []][i]);
     });
     // The previous target is put back; the dome reads the sky view.
     expect(target()).toBeNull();
@@ -95,7 +95,7 @@ describe('Atmosphere', () => {
     // The frame loop never touches it: 300 frames of the sky's update draw nothing.
     const sky = new Sky(look, getBakedTextures());
     const camera = { getWorldPosition: (v: Vector3) => v.set(0, 2, 0) } as never;
-    for (let i = 0; i < 300; i++) sky.update(1 / 60, camera);
+    for (let i = 0; i < 300; i++) sky.update(1 / 60, camera, i);
     expect(atmosphere.passes).toBe(3);
 
     atmosphere.setSun(GOLDEN_HOUR.sunAzimuthDeg, 30);
@@ -118,7 +118,7 @@ describe('Atmosphere', () => {
     expect([atmosphere.sunAzimuthDeg, atmosphere.sunElevationDeg]).toEqual([GOLDEN_HOUR.sunAzimuthDeg, GOLDEN_HOUR.sunElevationDeg]);
   });
 
-  it('passes the palette’s atmosphere and grade to the passes', () => {
+  it('passes the palette’s atmosphere and sky to the passes', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     const { renderer, draws } = fakeRenderer();
@@ -129,13 +129,10 @@ describe('Atmosphere', () => {
     expect((u.uRayleighScattering!.value as Vector3).toArray()).toEqual(model.rayleighScattering);
     expect(u.uMieG!.value).toBe(GOLDEN_HOUR.mieG);
     expect(u.uBackscatter!.value).toBe(GOLDEN_HOUR.skyBackscatter);
-    expect(u.uSunIntensity!.value).toBe(GOLDEN_HOUR.sunIntensity);
-    expect(u.uHorizonPull!.value).toBe(GOLDEN_HOUR.skyHorizonPull);
-    expect(u.uTopPull!.value).toBe(GOLDEN_HOUR.skyTopPull);
-    expect(u.uSaturation!.value).toBe(GOLDEN_HOUR.skySaturation);
-    expect(u.uContrast!.value).toBe(GOLDEN_HOUR.skyContrast);
-    // The painted targets and the sun come from the look's shared uniforms.
-    expect(u.uHorizon).toBe(look.uniforms.uHorizon);
+    // The painted sky's colours and the sun come from the look's shared uniforms.
+    expect(u.uSkyAway).toBe(look.uniforms.uSkyAway);
+    expect(u.uSkySunward).toBe(look.uniforms.uSkySunward);
+    expect(u.uSkyGlow).toBe(look.uniforms.uSkyGlow);
     expect(u.uSunDir).toBe(look.uniforms.uSunDir);
   });
 
@@ -168,11 +165,8 @@ describe('Atmosphere', () => {
     expect(texture.magFilter).toBe(LinearFilter);
     expect([texture.image.width, texture.image.height]).toEqual([ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height]);
 
-    const model = atmosphereModel(GOLDEN_HOUR);
-    const trans = fillTransmittanceLut(model, createLut(ATMOSPHERE_TRANSMITTANCE_LUT.width, ATMOSPHERE_TRANSMITTANCE_LUT.height));
-    const ms = fillMultiScatteringLut(model, trans, createLut(ATMOSPHERE_MULTI_SCATTERING_LUT.width, ATMOSPHERE_MULTI_SCATTERING_LUT.height));
     const inputs = skyViewInputs(GOLDEN_HOUR, Math.sin((GOLDEN_HOUR.sunElevationDeg * Math.PI) / 180));
-    const sv = fillSkyViewLut(inputs, trans, ms, createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height));
+    const sv = fillSkyViewLut(inputs, createLut(ATMOSPHERE_SKY_VIEW_LUT.width, ATMOSPHERE_SKY_VIEW_LUT.height));
     // Stored square-root encoded, as the sky-view pass writes it: within half a step of 8 bits.
     const bytes = texture.image.data as Uint8Array;
     for (let i = 0; i < sv.data.length; i += 97) {
@@ -232,18 +226,18 @@ describe('Atmosphere', () => {
     expect(ground.uniforms.uSkyViewLut!.value).not.toBeNull();
   });
 
-  it('puts a palette in force without allocating: its model, grade and painted targets are rewritten in place', () => {
+  it('puts a palette in force without allocating: its model and painted sky are rewritten in place', () => {
     const look = createLook(GOLDEN_HOUR);
     const atmosphere = new Atmosphere(look);
     atmosphere.attach(fakeRenderer().renderer);
     const inner = atmosphere as unknown as { inputs: ReturnType<typeof skyViewInputs> };
     const inputs = inner.inputs;
-    const parts = [inputs.model, inputs.model.rayleighScattering, inputs.model.ozoneAbsorption, inputs.grade, inputs.painted, inputs.painted.horizon, inputs.painted.skyTop];
-    const other: Palette = { ...GOLDEN_HOUR, rayleighScale: 1.5, ozoneScale: 0.5, skyHorizonPull: 0.5, skyTop: 0x203080, sunIntensity: 9 };
+    const parts = [inputs.model, inputs.model.rayleighScattering, inputs.model.ozoneAbsorption, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
+    const other: Palette = { ...GOLDEN_HOUR, rayleighScale: 1.5, ozoneScale: 0.5, skyAway: SUMMER_SKY.skyAway, skyGlow: 0.1, sunIntensity: 9 };
     for (const palette of [other, GOLDEN_HOUR, other]) {
       atmosphere.setPalette(palette);
       expect(inner.inputs).toBe(inputs);
-      const now = [inputs.model, inputs.model.rayleighScattering, inputs.model.ozoneAbsorption, inputs.grade, inputs.painted, inputs.painted.horizon, inputs.painted.skyTop];
+      const now = [inputs.model, inputs.model.rayleighScattering, inputs.model.ozoneAbsorption, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
       now.forEach((part, i) => expect(part, `part ${i}`).toBe(parts[i]));
       // The values are the palette's, as a fresh set would have them.
       expect(inputs.sunY).toBeCloseTo(Math.sin((palette.sunElevationDeg * Math.PI) / 180), 12);

@@ -62,23 +62,20 @@ export interface DebugHandle {
   /** Frames drawn so far. */
   readonly frames: number;
   /**
-   * Cloud billboards drawn in the sky (every shown layer's), how many of them are inside the
-   * camera's view, and how many layers the preset draws (#60: Low the cumulus alone).
+   * Clouds round the sky (#134), and how many of them are inside the camera's view.
    */
   readonly clouds: number;
   readonly cloudsInView: number;
-  readonly cloudLayers: number;
   /**
-   * The cloud billboards inside the camera's view, as rectangles on the canvas (fractions from
-   * the top left; they may reach past its edges), with their layer, and where the shape's lowest
-   * point falls (`baseY`), nearest the middle of the canvas first.
+   * The clouds inside the camera's view, as rectangles on the canvas (fractions from the top
+   * left; they may reach past its edges), with their kind, and where their foot falls (`baseY`),
+   * nearest the middle of the canvas first.
    */
   cloudBoxes(): CloudBox[];
   /**
-   * Show or hide the preset's cloud layers, or one of them (`cumulus`, `altocumulus`, `cirrus`), to
-   * tell the clouds' pixels from the sky's, and redraw.
+   * Show or hide the clouds, to tell their pixels from the sky's, and redraw.
    */
-  setCloudsVisible(visible: boolean, layer?: string): void;
+  setCloudsVisible(visible: boolean): void;
   /**
    * Take the haze between the eye and the world away (aerial perspective and height fog,
    * render/atmosphere/aerial.ts), or put it back, and redraw: to compare near and far colours as
@@ -347,7 +344,7 @@ export interface DebugHandle {
 
 /** A cloud billboard on the canvas (see {@link DebugHandle.cloudBoxes}). */
 export interface CloudBox {
-  readonly layer: string;
+  readonly kind: string;
   readonly x0: number;
   readonly x1: number;
   readonly y0: number;
@@ -467,9 +464,6 @@ export function installDebugHandle(
       );
       return sky.billboards().filter((cloud) => frustum.intersectsSphere(cloud.bounds)).length;
     },
-    get cloudLayers() {
-      return sky.cloudLayers;
-    },
     cloudBoxes() {
       const camera = engine.camera;
       camera.updateMatrixWorld();
@@ -497,7 +491,7 @@ export function installDebugHandle(
           ];
           const base = toCanvas(new Vector3(cloud.centre.x, cloud.baseY, cloud.centre.z));
           return {
-            layer: cloud.layer,
+            kind: cloud.kind,
             x0: Math.min(...corners.map((c) => c.x)),
             x1: Math.max(...corners.map((c) => c.x)),
             y0: Math.min(...corners.map((c) => c.y)),
@@ -507,10 +501,8 @@ export function installDebugHandle(
         })
         .sort((a, b) => Math.hypot((a.x0 + a.x1) / 2 - 0.5, (a.y0 + a.y1) / 2 - 0.5) - Math.hypot((b.x0 + b.x1) / 2 - 0.5, (b.y0 + b.y1) / 2 - 0.5));
     },
-    setCloudsVisible(visible: boolean, kind?: string) {
-      sky.layers.forEach((layer, i) => {
-        if (i < sky.cloudLayers && (kind === undefined || kind === layer.kind)) layer.mesh.visible = visible;
-      });
+    setCloudsVisible(visible: boolean) {
+      sky.clouds.visible = visible;
       engine.redraw();
     },
     setHazeVisible(visible: boolean) {
