@@ -393,7 +393,7 @@ describe('the shared chunk', () => {
     expect(ridge.uniforms.uFogDepth!.value).toEqual(RIDGE_LAYERS.map((_, i) => ridgeFogDepth(i)));
     expect(ridge.uniforms.uFootHeight!.value).toEqual(RIDGE_LAYERS.map((_, i) => ridgeFootHeight(i)));
     expect(normaliseGlsl(ridge.fragmentShader)).toContain(
-      normaliseGlsl(`float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);`),
+      normaliseGlsl(`float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);`),
     );
   });
 

@@ -34,9 +34,9 @@ export interface TreePicture {
   readonly h: number;
 }
 
-export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.75, bush: 1.7, canopy: 2 };
+export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, canopy: 2 };
 
-interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** The crown it turns the light with, if not the whole picture's. */ of?: Crown }
+interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
 interface Crown { x: number; y: number; rx: number; ry: number }
 interface Limb { x0: number; y0: number; w0: number; x1: number; y1: number; w1: number; bow: number; z: number }
 /** A tree in tree heights: x across from the trunk, y up from the foot, z towards the eye in crown radii. */
@@ -99,27 +99,32 @@ function broadleaf(style: TreeStyle, rng: Random): TreePlan {
   return { clumps, limbs, crown };
 }
 
-/** A sugi or a hinoki: drooping boughs in tiers that overlap, close to the ground, drawing in evenly to a slim tip (a sugi) or a rounder one. */
+/** A sugi or a hinoki: drooping boughs in tiers that overlap, close to the ground, each tier turning the light round the trunk as one, drawing in evenly to a slim tip (a sugi) or a rounder one. */
 function conifer(full: boolean, rng: Random): TreePlan {
   const half = ASPECT[full ? 'hinoki' : 'sugi'] / 2;
   const tiers = full ? 13 : 16;
   const clumps: Clump[] = [];
   let sway = rng.next() < 0.5 ? 1 : -1;
-  const widthAt = (f: number): number => half * 0.86 * (full ? (1 - f ** 1.9) ** 0.8 : (1 - f) ** 0.72) * mix(0.72, 1, Math.min(f * 6, 1));
+  const widthAt = (f: number): number => half * 0.86 * (full ? (1 - f ** 1.9) ** 0.8 : (1 - f) ** 0.72) * mix(0.52, 1, Math.min(f * 5, 1));
   for (let i = 0; i < tiers; i++) {
     const f = i / (tiers - 1);
-    const y = mix(0.07, 0.945, f ** 0.94);
+    const y = mix(0.1, 0.945, f ** 0.94);
     const wide = Math.max(widthAt(f) * rng.range(0.82, 1.1), 0.02);
     sway = -sway;
     const put = (x: number, rx: number, z: number, deep: number): void => {
       const r = Math.max(rx, 0.02);
-      clumps.push({ x: clamp(x, -half + r * 1.3, half - r * 1.3), y: y - Math.abs(x) * 0.22 + rng.range(-0.008, 0.008), z, rx: r, ry: mix(0.062, 0.05, f), deep, leaf: 0.0085, hang: 0.9, tone: rng.range(-0.05, 0.05) + (sway > 0 ? 0.03 : -0.03) });
+      clumps.push({ x: clamp(x, -half + r * 1.3, half - r * 1.3), y: y - Math.abs(x) * 0.22 + rng.range(-0.008, 0.008), z, rx: r, ry: mix(0.062, 0.05, f), deep, leaf: 0.0085, hang: 0.9, tone: rng.range(-0.05, 0.05) + (sway > 0 ? 0.03 : -0.03), of: { x: 0, y: 0.5, rx: wide * 1.1, ry: 0.6 }, turn: [0.34, 0.74] });
     };
-    const lean = sway * 0.13 * wide;
+    const lean = sway * rng.range(0.1, 0.3) * wide;
     if (f < 0.85) for (const u of [-0.5, 0.5]) put(u * wide * 1.15 + lean, wide * 0.5, -0.6, 0.95);
     const z = 0.5 * (1 - f);
     if (wide > 0.09) for (const u of [-0.58, 0.58]) put(u * wide + lean, wide * rng.range(0.4, 0.52), z, 0.42);
     put(lean * 0.6, wide > 0.09 ? wide * rng.range(0.5, 0.62) : wide * 0.95, z + 0.35 * (1 - f), wide > 0.09 ? 0.12 : 0.25);
+  }
+  // Its foot is uneven: single boughs hang lower than the last tier.
+  for (const u of [-0.75, -0.3, 0.2, 0.62]) {
+    const r = half * rng.range(0.2, 0.3);
+    clumps.push({ x: clamp(u * half * 0.75, -half + r * 1.3, half - r * 1.3), y: rng.range(0.045, 0.085), z: 0.3, rx: r, ry: rng.range(0.03, 0.045), deep: 0.5, leaf: 0.0085, hang: 0.9, tone: 0, of: { x: 0, y: 0.5, rx: half, ry: 0.6 }, turn: [0.34, 0.74] });
   }
   // The leader at the very tip.
   clumps.push({ x: 0, y: 0.957, z: 0, rx: 0.02, ry: 0.032, deep: 0.1, leaf: 0.0075, hang: 0.9, tone: 0 });
@@ -149,12 +154,13 @@ function bamboo(rng: Random): TreePlan {
   return { clumps, limbs, crown: { x: 0, y: 0.6, rx: half * 0.9, ry: 0.42 } };
 }
 
+/** Undergrowth: a low mound of a few rounded masses, broadest near the ground. */
 function bush(rng: Random): TreePlan {
   const half = ASPECT.bush / 2;
   const clumps: Clump[] = [];
-  for (const [u, v, k, deep, z] of [[-0.45, 0.34, 1, 1, -0.4], [0.4, 0.4, 1, 1, -0.4], [0, 0.56, 1.1, 0.8, -0.3], [-0.66, 0.24, 0.8, 0.4, 0.1], [0.68, 0.26, 0.8, 0.4, 0.1], [-0.2, 0.3, 1, 0.2, 0.4], [0.24, 0.26, 1, 0, 0.5], [0.5, 0.16, 0.7, 0, 0.6], [-0.5, 0.15, 0.7, 0, 0.6]] as const) {
-    const rx = 0.32 * k;
-    clumps.push({ x: clamp((u + rng.range(-0.06, 0.06)) * half, -half + rx * 1.2, half - rx * 1.2), y: v, z, rx, ry: 0.27 * k, deep, leaf: 0.036, hang: 0, tone: 0 });
+  for (const [u, v, k, deep, z] of [[-0.4, 0.42, 1, 0.95, -0.4], [0.42, 0.46, 1, 0.95, -0.4], [0.05, 0.66, 1, 0.6, -0.3], [-0.52, 0.28, 0.85, 0.4, 0.1], [0.55, 0.3, 0.85, 0.4, 0.1], [-0.16, 0.5, 1, 0.15, 0.4], [0.24, 0.36, 1.05, 0.05, 0.5], [-0.28, 0.2, 0.8, 0.2, 0.6], [0.5, 0.17, 0.62, 0.1, 0.65], [-0.66, 0.15, 0.55, 0.2, 0.6]] as const) {
+    const rx = half * 0.46 * k * rng.range(0.92, 1.08);
+    clumps.push({ x: clamp((u + rng.range(-0.05, 0.05)) * half, -half + rx * 1.2, half - rx * 1.2), y: v + rng.range(-0.02, 0.02), z, rx, ry: rx * 0.74, deep, leaf: 0.034, hang: 0, tone: rng.range(-0.03, 0.03) });
   }
   return { clumps, limbs: [], crown: { x: 0, y: 0.35, rx: half * 0.95, ry: 0.62 } };
 }
@@ -179,7 +185,7 @@ function canopy(rng: Random): TreePlan {
     const z = i * 0.05;
     const put = (u: number, v: number, k: number, deep: number): void => {
       const rx = c.r * k;
-      clumps.push({ x: clamp(c.x + u * c.r, -half + rx * 1.2, half - rx * 1.2), y: mid + v * c.r * high, z: z + clumps.length * 0.0001, rx, ry: rx * (c.pointed ? high : 0.86), deep, leaf: 0.03, hang: 0, tone: own, of });
+      clumps.push({ x: clamp(c.x + u * c.r, -half + rx * 1.2, half - rx * 1.2), y: mid + v * c.r * high, z: z + clumps.length * 0.0001, rx, ry: rx * (c.pointed ? high : 0.86), deep, leaf: 0.03, hang: 0, tone: own, of, turn: [0.4, 0.12] });
     };
     put(0, 0, 1, 0);
     if (!c.pointed) for (const [u, v, k] of [[-0.55, 0.12, 0.5], [0.52, -0.05, 0.52], [0.05, 0.5, 0.45]] as const) put(u + rng.range(-0.1, 0.1), v, k * rng.range(0.8, 1.15), 0);
@@ -269,7 +275,7 @@ export function dabPicture(p: TreePicture, out: number[]): void {
     const cell = family + rng.int(0, 4);
     const hw = (c.rx / STAMP_REACH) * (rng.next() < 0.5 ? -1 : 1);
     const hh = (c.ry / STAMPS[cell]!.aspect / STAMP_REACH) * (LIBRARY.h / LIBRARY.w);
-    const [own, all] = c.of ? [0.4, 0.12] : [0.65, 0.42];
+    const [own, all] = c.turn ?? [0.65, 0.42];
     // Inside its picture, loose leaves and all: nothing spills over into the next.
     const x = clamp(c.x, Math.abs(hw) - p.w / s / 2, p.w / s / 2 - Math.abs(hw));
     const y = clamp(c.y, hh * 0.9, 1 - hh * 0.86);

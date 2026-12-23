@@ -20,6 +20,7 @@ import {
   RICE_UNDER_BLADES,
   RIDGE_FOOT_HAZE_M,
   RIDGE_HILL_ASPECT,
+  RIDGE_CROWNS,
   RIDGE_LAYERS,
   RIDGE_RELIEF,
   RIDGE_SKY_LIFT,
@@ -27,7 +28,7 @@ import {
   TRAVEL_SCREEN_X,
 } from '../config';
 import { LAND_FORM, RIDGE_FORM } from '../materials';
-import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
+import { ALBEDO, FOREST, CROSSING, GOLDEN_TREES, LAND } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
@@ -459,6 +460,7 @@ attribute float aBelow;
 attribute float aSlope;
 uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
+uniform vec3 uWoods[2];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
 uniform vec2 uRidgeCrest[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
@@ -484,6 +486,11 @@ void main() {
   int layer = int(aLayer + 0.5);
   vShaded = uRidge[layer] * (uShadowTint + uAmbient) * 1.3;
   vLit = uRidgeLit[layer] * (uSunColor + uAmbient);
+  // A wooded one is seen between its crowns (render/vegetation/ridgeCrowns.ts), in their own greens.
+  if (layer < WOODED) {
+    vShaded = uWoods[0];
+    vLit = uWoods[1];
+  }
   vRelief = uRidgeRelief[layer];
   vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
@@ -495,6 +502,22 @@ void main() {
   vTall = smoothstep(uRidgeCrest[layer].x, uRidgeCrest[layer].y, position.y + aBelow);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * mv;
+}
+`;
+
+/**
+ * A ridge's colour seen through the atmosphere (after AERIAL_GLSL), at one optical depth per layer (RIDGE_FOG_STEPS), whatever its
+ * distance on screen, so the layers stay stepped apart, with the ground haze gathering at its
+ * foot, thinning up its slopes. The light scattered in is the sky's in its azimuth, from the
+ * horizon's at its foot (as the plain's before it) to the sky's it stands against
+ * (RIDGE_SKY_LIFT). `fog` is the layer's depth and its haze's height; `dir` runs from the eye.
+ */
+export const RIDGE_HAZE_GLSL = /* glsl */ `
+vec3 ridgeHaze(vec3 color, vec3 dir, float height, vec2 fog) {
+  float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);
+  float through = exp(-(fog.x + foot));
+  float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
+  return atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through));
 }
 `;
 
@@ -511,6 +534,7 @@ varying float vSlope;
 varying float vTall;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
+${RIDGE_HAZE_GLSL}
 ${SLOPE_TILES_GLSL}
 
 void main() {
@@ -529,18 +553,8 @@ void main() {
     }
   #endif
 
-  // Seen through the atmosphere at one optical depth per layer (RIDGE_FOG_STEPS), whatever its
-  // distance on screen, so the layers stay stepped apart, with the ground haze gathering at its
-  // foot, thinning up its slopes. The light scattered in is the sky's in its azimuth, from the
-  // horizon's at its foot (as the plain's before it) to the sky's it stands against
-  // (RIDGE_SKY_LIFT).
   vec3 dir = normalize(vWorld - cameraPosition);
-  float fogDepth = vFog.x;
-  float footHeight = vFog.y;
-  float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);
-  float through = exp(-(fogDepth + foot));
-  float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
-  color = atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through));
+  color = ridgeHaze(color, dir, vHeight, vFog);
 
   // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels.
   float w = max(fwidth(vBelow), 1e-4);
@@ -580,6 +594,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uWaves: { value: slopes },
       uRidge: layered((i) => new Color(ALBEDO.ridge[i])),
       uRidgeLit: layered((i) => new Color(ALBEDO.ridgeLit[i])),
+      uWoods: { value: [new Color(GOLDEN_TREES.ridge[0]).lerp(new Color(GOLDEN_TREES.ridge[1]), 0.6), new Color(GOLDEN_TREES.ridge[1]).lerp(new Color(GOLDEN_TREES.ridge[2]), 0.5)] },
       uRidgeRelief: layered(relief),
       uRidgeCrest: layered((i) => new Vector2(...(RIDGE_RELIEF[i]?.crest ?? [0, 1]))),
       uRidgePhase: layered((i) => hash01(seed, i, SALT_RIDGE_RELIEF) * CHUNK_LENGTH * FAR_CHUNK_SPAN),
@@ -588,6 +603,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     },
     defines: {
       RIDGE_LAYERS: RIDGE_LAYERS.length,
+      WOODED: RIDGE_CROWNS.length,
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),

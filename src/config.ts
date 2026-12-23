@@ -71,7 +71,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 1, raymarched: false, highRes: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { twoCards: false, nearTexels: 0, farTexels: 256 },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 2 },
   },
   medium: {
     renderPath: 'hdr',
@@ -89,7 +89,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 3, raymarched: false, highRes: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
   },
   high: {
     renderPath: 'hdr',
@@ -107,7 +107,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 3, raymarched: true, highRes: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { twoCards: true, nearTexels: 512, farTexels: 256 },
+    trees: { twoCards: true, nearTexels: 512, farTexels: 256, ridgeRows: 8 },
   },
   ultra: {
     renderPath: 'hdr',
@@ -125,7 +125,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 3, raymarched: true, highRes: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { twoCards: true, nearTexels: 512, farTexels: 256 },
+    trees: { twoCards: true, nearTexels: 512, farTexels: 256, ridgeRows: 8 },
   },
 } as const;
 /**
@@ -2076,7 +2076,18 @@ export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } 
  * seeds × 300 chunks is 923 trees, 138 of them near ones; treeCards.test.ts keeps a sample within
  * 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
-export const MAX_TREE_CARDS = { flat: 1200, crowns: 192 } as const;
+export const MAX_TREE_CARDS = { flat: 1200, crowns: 240 } as const;
+/**
+ * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
+ * the nearest first: the metres along the line a card, and between two rows towards the line; the
+ * most rows; a card's height from the scrub to the old stands (m), and how long a stand is (m).
+ */
+export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: number; readonly rows: number; readonly heightM: readonly [number, number]; readonly standM: number }[] = [
+  { alongM: 12.5, rowM: 5, rows: 8, heightM: [6, 14], standM: 46 },
+  { alongM: 20, rowM: 8, rows: 3, heightM: [9, 26], standM: 85 },
+];
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length. */
+export const MAX_RIDGE_CARDS = 1264;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
  * ride starts, and how far beyond the window's edge a tree has its own already (m: its shadow

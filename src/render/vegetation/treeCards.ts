@@ -1,14 +1,14 @@
 import {
-  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, ZeroFactor, type IUniform,
+  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector2, ZeroFactor, type IUniform,
 } from 'three';
-import { TREE_CARDS, TREE_WIND, WIND } from '../../config';
+import { RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
 import { GOLDEN_TREES, type TreeHour } from '../../palette';
 import { hash01 } from '../../sim/random';
 import type { Tree } from '../../world/forests';
-import { AERIAL_GLSL } from '../atmosphere/aerial';
+import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
-import { skyColorUniforms } from '../worldMaterials';
+import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
 import { picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
 import type { Wind } from './wind';
 
@@ -32,6 +32,8 @@ export interface TreeDetail {
   readonly twoCards: boolean;
   readonly nearTexels: number;
   readonly farTexels: number;
+  /** Rows of crowns on the nearest ridge, at most. */
+  readonly ridgeRows: number;
 }
 
 /** A preset's pictures: every tree whole, for the far ones and the woods' crowns, and in two parts for the near ones. */
@@ -80,6 +82,7 @@ uniform float uGustOrigin;
 varying vec3 vWorld;
 varying float vMirror;
 varying vec2 vTone;
+varying float vHeight;
 uniform vec3 uSunDir;
 ${SHADOW_VERTEX_GLSL}
 #endif
@@ -93,13 +96,14 @@ void main() {
   // How far this part of the crown stands out: round, or for a conifer round its trunk, less towards its tip.
   float u = position.x * 2.0;
   float v = (position.y - c.y) / c.z;
-  float round = b.w > 0.5 ? (1.0 - u * u) * (1.0 - 0.8 * position.y) * smoothstep(-0.02, 0.15, position.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
+  float ridge = step(1.5, b.w);
+  float round = b.w > 0.5 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * position.y) * smoothstep(-0.02, 0.15, position.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
   vec3 local = a.xyz + vec3(position.x * b.x, position.y * b.y, c.x * round);
   vec2 ground = vec2(uGustOrigin + a.x, -a.z);
   vec2 gust = textureLod(uGustMaps, vec3(ground / ${f(WIND.gustTileM)} + uGustOffset, uGustLayer), 0.0).rg;
   vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
-  local.x += dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(local.y, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
-  local.x += sin(uFlutterPhase + c.w + 9.0 * position.x + 7.0 * position.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, position.y);
+  local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(local.y, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
+  local.x += (1.0 - ridge) * sin(uFlutterPhase + c.w + 9.0 * position.x + 7.0 * position.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, position.y);
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
   gl_Position = projectionMatrix * mv;
@@ -107,6 +111,7 @@ void main() {
     vWorld = world.xyz;
     vMirror = b.z * modelMatrix[0].x;
     vTone = vec2(a.w, b.w);
+    vHeight = local.y;
     sunShadowVertex(vWorld + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
@@ -114,14 +119,17 @@ void main() {
 const FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform sampler2D uTrees;
-uniform vec3 uGreens[10];
+uniform vec3 uGreens[15];
+uniform vec2 uRidgeHaze[RIDGES];
 uniform vec3 uBark[2];
 uniform vec3 uTones[2];
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vMirror;
 varying vec2 vTone;
+varying float vHeight;
 ${AERIAL_GLSL}
+${RIDGE_HAZE_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 void main() {
   vec4 t = texture2D(uTrees, vUv);
@@ -143,19 +151,21 @@ void main() {
   vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
   float sun = sunShadow();
   float light = 0.8 * dot(n, key) + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun);
-  int k = vTone.y > 0.5 ? 5 : 0;
+  bool ridge = vTone.y > 1.5;
+  int k = ridge ? 10 : (vTone.y > 0.5 ? 5 : 0);
   vec3 color = mix(uGreens[k], uGreens[k + 1], smoothstep(0.2, 0.6, t.b));
   color = mix(color, uGreens[k + 2], smoothstep(0.18, 0.34, light));
   color = mix(color, uGreens[k + 3], smoothstep(0.48, 0.62, light));
   color = mix(color, uGreens[k + 4], smoothstep(0.78, 0.92, light));
   color *= mix(uTones[0], uTones[1], vTone.x);
   color = mix(color, mix(uBark[0], uBark[1], smoothstep(0.35, 0.8, dot(n, key)) * sun), 1.0 - smoothstep(${f(WOOD_TONE)}, ${f(WOOD_TONE + 0.05)}, t.b));
-  gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), coverage);
+  color = ridge ? ridgeHaze(color, normalize(vWorld - cameraPosition), vHeight, uRidgeHaze[int(vTone.y - 1.5)]) : applyAtmosphereAt(color, vWorld);
+  gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-/** An hour's trees: five greens each for the broadleaved and the conifers, from the deepest shade to the brightest light, and bark in shade and sun. */
+/** An hour's trees: five greens each for the broadleaved, the conifers and the ridges' woods, from the deepest shade to the brightest light, and bark in shade and sun. */
 export interface TreeColors {
   readonly greens: readonly Color[];
   readonly bark: readonly Color[];
@@ -165,14 +175,15 @@ export interface TreeColors {
 
 export function treeColors(hour: TreeHour = GOLDEN_TREES): TreeColors {
   const hex = (list: readonly number[]): Color[] => list.map((c) => new Color(c));
-  return { greens: hex([...hour.broad, ...hour.conifer]), bark: hex(hour.bark), tones: hour.tones.map((t) => new Color().fromArray(t)) };
+  return { greens: hex([...hour.broad, ...hour.conifer, ...hour.ridge]), bark: hex(hour.bark), tones: hour.tones.map((t) => new Color().fromArray(t)) };
 }
 
 export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | null>, colors: TreeColors, wind: Wind, gustOrigin: IUniform<number>): { card: ShaderMaterial; depth: ShaderMaterial } {
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones } },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones }, uRidgeHaze: { value: RIDGE_CROWNS.map((_, i) => new Vector2(ridgeFogDepth(i), ridgeFootHeight(i))) } },
+    defines: { RIDGES: RIDGE_CROWNS.length },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));

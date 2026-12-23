@@ -1,0 +1,147 @@
+import { ShaderMaterial } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS } from '../../config';
+import type { Tree } from '../../world/forests';
+import { generateChunk, generateChunkRidges } from '../../world/generate';
+import type { FarChunk } from '../ChunkBuilder';
+import { pictureNeeds } from '../forests';
+import { PRESETS } from '../quality';
+import { RidgeCrowns } from './ridgeCrowns';
+import { cardGrid, pickTree, putCard, setTreeCardMsaa, type TreePick, treePictures } from './treeCards';
+import { TreePainter } from './treePainter';
+import { layOut } from './treePictures';
+
+const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false });
+const SAMPLE = [1, 7, 42, 99].flatMap((seed) => Array.from({ length: 120 }, (_, i) => generateChunk(seed, i - 20)));
+
+describe('the painted trees (#136)', () => {
+  const pictures = treePictures(PRESETS.high.trees);
+  const atlas = { width: 2048, height: layOut(pictures, 2048) };
+
+  it('keep a sample of the line within 80% of the pools', () => {
+    let flat = 0;
+    let crowns = 0;
+    for (const chunk of SAMPLE) {
+      const { trees } = chunk.middle;
+      flat = Math.max(flat, trees.length);
+      crowns = Math.max(crowns, trees.filter((t) => pickTree(t, chunk.seed, chunk.start, pictures, newPick()).stem >= 0).length);
+    }
+    expect(flat).toBeGreaterThan(0);
+    expect(crowns).toBeGreaterThan(0);
+    expect(flat).toBeLessThanOrEqual(MAX_TREE_CARDS.flat * 0.8);
+    expect(crowns).toBeLessThanOrEqual(MAX_TREE_CARDS.crowns * 0.8);
+  });
+
+  it('show the same tree the same way in every world, and near trees in two cards', () => {
+    for (const chunk of SAMPLE.slice(0, 40)) {
+      for (const t of chunk.middle.trees) {
+        const a = pickTree(t, chunk.seed, chunk.start, pictures, newPick());
+        expect(pickTree({ ...t }, chunk.seed, chunk.start, pictures, newPick())).toEqual(a);
+        const { style, variant } = pictures[a.leaves]!;
+        if (a.stem >= 0) {
+          expect(t.lateral).toBeLessThan(TREE_CARDS.twoWithinM);
+          expect(pictures[a.leaves]!.part).toBe('fore');
+          expect(pictures[a.stem]).toMatchObject({ part: 'stem', style, variant });
+        } else {
+          expect(pictures[a.leaves]!.part).toBe('all');
+          expect(t.lateral >= TREE_CARDS.twoWithinM || style === 'bush').toBe(true);
+        }
+      }
+    }
+  });
+
+  it('stand on the tree, as tall and as wide as its description', () => {
+    const tree: Tree = { kind: 'broadleaf', x: 12, lateral: 30, height: 9, crown: 3.5, rotation: 0 };
+    const pick = pickTree(tree, 7, 400, pictures, newPick());
+    const out = new Float32Array(32);
+    putCard(tree, pick, pictures[pick.leaves]!, atlas, TREE_CARDS.bulge, 0, out, 0);
+    putCard(tree, pick, pictures[pick.stem]!, atlas, 0, TREE_CARDS.back, out, 1);
+    for (const o of [0, 16]) {
+      expect(out[o]).toBe(12);
+      expect(out[o + 1]).toBeLessThanOrEqual(0);
+      expect(out[o + 1]).toBeGreaterThan(-0.2);
+      expect(out[o + 4]! / 2).toBeLessThanOrEqual(tree.crown * 1.1);
+      expect(out[o + 5]).toBe(9);
+    }
+    // The leaves before the wood.
+    expect(out[2]).toBeGreaterThan(out[18]!);
+  });
+
+  it('come from pictures that lie in the atlas without overlapping', () => {
+    for (const preset of ['low', 'medium', 'high'] as const) {
+      const list = treePictures(PRESETS[preset].trees);
+      const width = PRESETS[preset].trees.twoCards ? PRESETS[preset].trees.nearTexels * 4 : PRESETS[preset].trees.farTexels * 4;
+      const height = layOut(list, width);
+      list.forEach((a, i) => {
+        expect(a.x >= 0 && a.y >= 0 && a.x + a.w <= width && a.y + a.h <= height, `${preset} ${a.style} ${a.part}`).toBe(true);
+        for (const b of list.slice(i + 1)) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+      });
+    }
+  });
+
+  it('need the pictures in view now, and the rest by how far off their trees are', () => {
+    const chunk = SAMPLE.find((c) => c.middle.trees.length > 100)!;
+    const needs = pictureNeeds([chunk], chunk.start, { pictures }, new Float64Array(pictures.length));
+    const after = pictureNeeds([chunk], chunk.start + 2400, { pictures }, new Float64Array(pictures.length));
+    const before = pictureNeeds([chunk], chunk.start - 2000, { pictures }, new Float64Array(pictures.length));
+    expect(needs.some((n) => n === 0)).toBe(true);
+    // A canopy is no tree's; a chunk gone by needs nothing, one to come needs it later.
+    pictures.forEach((p, i) => p.style === 'canopy' && expect(needs[i]).toBe(Infinity));
+    expect(after.every((n) => n === Infinity)).toBe(true);
+    before.forEach((n, i) => expect(n === Infinity).toBe(needs[i] === Infinity));
+    expect(Math.min(...before)).toBeGreaterThan(1000);
+  });
+
+  it('return to a preset with the same defines, in the same order', () => {
+    const material = new ShaderMaterial({ defines: { RIDGES: 2, SHADOWS: '' } });
+    setTreeCardMsaa(material, true);
+    const first = JSON.stringify(material.defines);
+    setTreeCardMsaa(material, false);
+    setTreeCardMsaa(material, true);
+    expect(JSON.stringify(material.defines)).toBe(first);
+  });
+});
+
+describe('the ridges\' crowns (#136)', () => {
+  const painter = new TreePainter();
+  painter.set(treePictures(PRESETS.high.trees), 2048);
+  const crowns = new RidgeCrowns(cardGrid(1), new ShaderMaterial(), painter, PRESETS.high.trees.ridgeRows);
+  const far = (seed: number, first: number): FarChunk => {
+    const chunks = Array.from({ length: FAR_CHUNK_SPAN }, (_, i) => generateChunkRidges(seed, first + i));
+    return { seed, index: first / FAR_CHUNK_SPAN, start: chunks[0]!.start, length: FAR_CHUNK_SPAN * CHUNK_LENGTH, chunks };
+  };
+
+  it('stay within the pool, on every stretch', () => {
+    let most = 0;
+    for (const seed of [1, 7, 42]) for (let i = 0; i < 20; i++) {
+      crowns.build(far(seed, i * FAR_CHUNK_SPAN));
+      most = Math.max(most, crowns.object.count);
+    }
+    expect(most).toBeGreaterThan(200);
+    expect(most).toBeLessThan(MAX_RIDGE_CARDS);
+  });
+
+  it('stand on their hill and draw nothing below its foot', () => {
+    crowns.build(far(7, 0));
+    const a = crowns.object.instanceMatrix.array;
+    for (let i = 0; i < crowns.object.count; i++) {
+      expect(a[i * 16 + 1]! + a[i * 16 + 5]!).toBeGreaterThan(0);
+      expect(a[i * 16 + 2]).toBeLessThan(-200);
+    }
+  });
+
+  it('sink away with their hill towards the sea', () => {
+    const inland = far(7, 0);
+    crowns.build({ ...inland, chunks: inland.chunks.map((c) => ({ ...c, ridges: c.ridges.map((r) => ({ ...r, heights: r.heights.map(() => 0) })) })) });
+    expect(crowns.object.count).toBe(0);
+    expect(crowns.object.visible).toBe(false);
+  });
+
+  it('are fewer on Low', () => {
+    crowns.apply(PRESETS.high.trees.ridgeRows);
+    crowns.build(far(7, 0));
+    const all = crowns.object.count;
+    crowns.apply(PRESETS.low.trees.ridgeRows);
+    expect(crowns.object.count).toBeLessThan(all);
+  });
+});

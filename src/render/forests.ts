@@ -1,11 +1,12 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
-import { emptyCaster, GROUND_RENDER_ORDER, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
+import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
 import type { Look } from './surface';
 import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardMsaa, treeColors, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { RidgeCrowns } from './vegetation/ridgeCrowns';
 import { TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
 import { CoverGround } from './villages';
@@ -84,7 +85,8 @@ function pool(name: string, geometry: BufferGeometry, material: ShaderMaterial, 
   mesh.name = name;
   mesh.customDepthMaterial = depth;
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  // Set by hand: the matrices are not all matrices.
+  // Set by hand, and met by no ray: the matrices are not matrices.
+  mesh.raycast = () => {};
   mesh.boundingSphere = new Sphere();
   mesh.count = 0;
   mesh.visible = false;
@@ -215,6 +217,8 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const paint = (at: number, more: number): void => {
       if (painter.unpainted === 0) return;
       const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, new Float64Array(painter.pictures.length));
+      // The ridges stand in view everywhere.
+      painter.pictures.forEach((p, i) => p.style === 'canopy' && (needs[i] = 0));
       const waiting = [...needs.keys()].filter((i) => !painter.isPainted(i)).sort((a, b) => needs[a]! - needs[b]!);
       const now = waiting.filter((i) => needs[i] === 0);
       painter.paint([...now, ...waiting.slice(now.length, now.length + more)]);
@@ -253,6 +257,40 @@ export const forestLayer: LayerKind<ChunkDescription> = {
         casterMaterials.card.dispose();
         casterMaterials.depth.dispose();
         floorMaterial.dispose();
+      },
+    };
+  },
+};
+
+/** The wooded ridges' crowns, in the far band: the trees' own pictures and material. */
+export const ridgeCrownLayer: LayerKind<FarChunk> = {
+  name: 'ridge-crowns',
+  setup({ look, textures }) {
+    const registry = registryOf(look);
+    if (!registry.settings) setTreeQuality(look, 'low');
+    const quad = cardGrid(1);
+    const { card, depth } = createTreeCardMaterials(look, registry.painter.texture, treeColors(), new Wind(textures.maps.layers), { value: 0 });
+    // The far band casts no shadow.
+    depth.dispose();
+    const slots: RidgeCrowns[] = [];
+    const kind = {
+      apply(): void {
+        setTreeCardMsaa(card, registry.settings!.msaa);
+        for (const slot of slots) slot.apply(registry.settings!.ridgeRows);
+      },
+    };
+    registry.kinds.add(kind);
+    kind.apply();
+    return {
+      create(): FeatureLayer<FarChunk> {
+        const slot = new RidgeCrowns(quad, card, registry.painter, registry.settings!.ridgeRows);
+        slots.push(slot);
+        return slot;
+      },
+      dispose() {
+        registry.kinds.delete(kind);
+        quad.dispose();
+        card.dispose();
       },
     };
   },

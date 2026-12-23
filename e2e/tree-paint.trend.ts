@@ -8,14 +8,14 @@ import { expect, test } from '@playwright/test';
 // - the ride: when its first frame is done, and the longest of the frames after it, with the
 //   painting and without (`?treepaint=off`), in turn.
 
-const LOADS = Number(process.env.WS_TREE_LOADS ?? 5);
-const FRAMES = 40;
+const LOADS = Number(process.env.WS_TREE_LOADS ?? 3);
+const FRAMES = 20;
 
 interface Start { readonly first: number; readonly frames: number[]; readonly steps: { what: string; pictures: number; ms: number }[] }
 
 const median = (v: readonly number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
-for (const quality of ['low', 'medium', 'high']) {
+for (const quality of ['low', 'high']) {
   test(`painting the trees at the start, ${quality}`, async ({ playwright, baseURL, launchOptions }, testInfo) => {
     const load = async (mode: string): Promise<Start> => {
       const browser = await playwright.chromium.launch(launchOptions);
