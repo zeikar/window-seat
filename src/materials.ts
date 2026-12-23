@@ -445,6 +445,13 @@ export const WATERS = {
   sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1, towers: 0 },
 } as const;
 /**
+ * The clouds' painting laid in the water (render/water/cloudMirror.ts): `aside`: how far (rad) a wave's
+ * slope moves it, which breaks its outline; `strokes`, `breaks`: where it holds together less than the
+ * one it breaks up, under the first there is none, and how far a wave's slope counts in that; `bankM`:
+ * over how many metres along and across a paddy it thins out before the bank.
+ */
+export const CLOUD_IN_WATER = { aside: 0.9, strokes: [0.25, 0.85], breaks: 6, bankM: [9, 5] } as const;
+/**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
  * in place of its `rise`, `graze` and `clouds` above, which are Low's. A low sun's paddy is the brightest
  * thing on the ground: it takes all of the clouds' light, nearly as much of it close by as far off,

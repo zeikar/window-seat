@@ -367,8 +367,8 @@ export const SUMMER_DAY: Palette = {
   sunGlow: 0xffffff,
   skyGlow: 0,
 
-  shadowTint: 0xa2b4c8,
-  shadeColour: 0x3c54a8,
+  shadowTint: 0x7484a0,
+  shadeColour: 0x32467e,
   skyLightChroma: 0.08,
   ambient: 0x201f1c,
   ramp: [
@@ -414,14 +414,14 @@ export const SUMMER_DAY: Palette = {
   waterDeep: 0x1f74d4,
   waterPaint: 0.85,
   waterMirror: 0.8,
-  waterCloud: 0.85,
+  waterCloud: 0.6,
 
   cabinLit: 0xffffff,
   cabinShade: 0x86a4d0,
   cabinLamp: 1.5,
-  cabinSun: 0xffffff,
-  cabinSunLevel: 2.3,
-  cabinPile: 0xd0e0ff,
+  cabinSun: 0xfffcf2,
+  cabinSunLevel: 1.6,
+  cabinPile: 0xb6cae0,
   cabinSky: 0xcfe8ff,
   cabinLand: 0x9ec08a,
 

@@ -1,5 +1,6 @@
 import { Vector4, type IUniform, type Texture } from 'three';
 import { CLOUD_LIGHT_BODY, CLOUD_LIGHT_TOP } from '../../config';
+import { CLOUD_IN_WATER } from '../../materials';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_LIGHT_RANGE } from '../cloudPaint';
 import { CLOUD_PLACE_SIZE, sunkFor, turned, type CloudField } from '../cloudField';
 
@@ -78,13 +79,16 @@ export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, l
 
 const f = (x: number): string => x.toFixed(5);
 
-/** `vec4 mirroredCloud(vec3 r)`: the tower in the direction `r` (above the horizon), and how much of it covers the sky there. */
+/**
+ * `vec4 mirroredCloud(vec3 r, float wave)`: the tower in the direction `r` (above the horizon), and how much
+ * of it covers the sky there. A `wave` (its slope) moves it aside, which breaks its outline into strokes.
+ */
 export const CLOUD_MIRROR_GLSL = /* glsl */ `
 uniform sampler2D uClouds;
 uniform vec4 uMirroredCloud[${MIRRORED_CLOUDS}];
 uniform vec4 uMirroredTile[${MIRRORED_CLOUDS}];
 
-vec4 mirroredCloud(vec3 r) {
+vec4 mirroredCloud(vec3 r, float wave) {
   float level = inversesqrt(max(dot(r.xz, r.xz), 1e-6));
   vec2 way = r.xz * level;
   // Whichever tower stands nearest that way: between two there is none.
@@ -95,7 +99,7 @@ vec4 mirroredCloud(vec3 r) {
     cloud = mix(cloud, uMirroredCloud[i], nearer);
     tile = mix(tile, uMirroredTile[i], nearer);
   }
-  float side = cloud.x * way.y - cloud.y * way.x;
+  float side = cloud.x * way.y - cloud.y * way.x + ${f(CLOUD_IN_WATER.aside)} * wave;
   vec2 at = vec2(side, r.y * level - cloud.w) * cloud.z;
   // Its painting's own degrees are square: a width of the tile measures both ways.
   vec2 uv = vec2(0.5 + at.x, at.y * ${f(TEXEL)} * tile.z / max(tile.w, 1e-4));
