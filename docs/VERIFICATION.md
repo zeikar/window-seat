@@ -169,6 +169,12 @@ The guard reads the table below, so keep to this format:
     frozen and moving with the ride time (`passTime`), its glints at least 30% brighter than the
     sea round them under a sun in frame, and a paddy's far water brighter with the sky than its
     near water.
+  - **Rice (#126).** [src/render/vegetation/riceRows.test.ts](../src/render/vegetation/riceRows.test.ts)
+    holds the rows far enough apart that a frame at 60 km/h moves them less than half way to the
+    next, at 30 frames a second and even at 25, straight but for a few centimetres, and open, just
+    planted and full paddies all within a minute's ride. By eye, in motion, at 60 km/h: the rows
+    sweep past the one way and never seem to stand or run back (at 100 km/h and 30 frames a
+    second a just planted field's may: a known limit).
   - **The carriage's light.** [src/render/light/cabin.test.ts](../src/render/light/cabin.test.ts)
     holds the contact shading (the same at every build, darker at the bench and under the rack than
     in the middle of the wall) and the sun through the window on the CPU mirror of its shader: the

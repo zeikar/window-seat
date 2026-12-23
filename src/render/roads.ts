@@ -95,12 +95,14 @@ export class GroundWriter {
   }
 
   /**
-   * One quad. A top (`up`) spans x0–x1 along the line and l0–l1 across it at height `y0`; a face
+   * One quad. A top (`up`) spans x0–x1 along the line and l0–l1 across it at height `y0` (= `y1`); a face
    * across the line (`±x`) stands at `x0`, from l0 to l1, from `y0` up to `y1`; a face along
    * the line (`-lateral`, turned towards it) stands at lateral `l0`, from x0 to x1, `y0` to `y1`.
    * `local` and `size` are the surface's own frame (see GroundArrays): its corners take `localU
    * + du · s` and `localV + dv · t`, where s and t run 0 → 1 along the quad's first and second
    * axes (along the line, then across it or up), or the other way round where `swap` is set.
+   * A top may slope (render/parcels.ts): out from the line, `y0` at l0 to `y1` at l1, and along it,
+   * where it rises by `rise0` at l0 and `rise1` at l1 from x0 to x1. Its normal stays up.
    */
   quad(
     facing: Facing,
@@ -119,6 +121,8 @@ export class GroundWriter {
     sizeU: number,
     sizeV: number,
     swap = false,
+    rise0 = 0,
+    rise1 = 0,
   ): void {
     if (this.count >= this.capacity) return;
     const { position, normal, uv, local, size, kind: kinds, shade: shades } = this.a;
@@ -143,7 +147,7 @@ export class GroundWriter {
       if (facing === 'up') {
         x = x0 + (x1 - x0) * ss;
         l = l0 + (l1 - l0) * tt;
-        y = y0;
+        y = y0 + (y1 - y0) * tt + (rise0 + (rise1 - rise0) * tt) * ss;
         u = x / FIELD_TILE_M;
         w = l / FIELD_TILE_M;
         ny = 1;
