@@ -80,8 +80,8 @@ The guard reads the table below, so keep to this format:
     base-path check resolves its URL under `/window-seat/`, and the e2e test loads it there; the
     manual step checks the live site's requests after a deploy.
 - **The look (#44).** The two quality-preset rows are pending until the overhaul's sign-off
-  (#71), which measures the presets on the maintainer's Mac and flips them to cite the preset and
-  render-budget e2e tests and the manual measurements.
+  (#71), which measures the presets on the maintainer's Mac with the measuring run ("Real GPUs"
+  below) and flips them to cite the preset and render-budget e2e tests and the manual measurements.
   The guard rails for the look's changes (#48) run in CI already:
   - **Screenshots.** [e2e/screens.spec.ts](../e2e/screens.spec.ts) compares the six reference
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
@@ -158,6 +158,13 @@ The guard reads the table below, so keep to this format:
     runner's reference (`CI_TREND_REFERENCE` in e2e/budgets.ts, which the within/over verdict
     holds to 125%) and to the pre-epic p90 (PLAN §6's Low budget, measured on another machine).
     It never gates: shared runners are too noisy.
+  - **Real GPUs.** Open https://zeikar.dev/window-seat/?measure in Chrome, on power, and keep the
+    tab in front for about two and a half minutes; then press Copy and paste the table into the
+    issue. Its header names the GPU, the browser, the drawn size, the commit and whether the times
+    are the GPU's (PLAN §6, "Performance", says how they are taken). Unit tests in src/measure/ hold
+    the statistics, what is discarded and the table's text, and
+    [e2e/measure.spec.ts](../e2e/measure.spec.ts) runs it shortened (`?measure=short`, e2e and dev
+    builds only; `&presets=low,high` picks the presets).
   - **Startup bake times.** The same `timing` job loads the page several times and writes the
     median, fastest and slowest of Low's startup painting, of the normal and ORM maps baked at the
     first switch to Medium, and of both with the grading LUT to the job summary, each against its budget

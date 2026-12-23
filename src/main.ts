@@ -1,7 +1,8 @@
-import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG } from './config';
+import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE } from './palette';
+import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere, atmosphereParam } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
@@ -16,7 +17,16 @@ import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
 import { shaftsParam } from './render/post/shafts';
 import { toneMappingParam } from './render/post/toneMapping';
-import { defaultQuality, pageStorage, PRESETS, Quality, readStoredQuality, resolveQuality, startPreset } from './render/quality';
+import {
+  defaultQuality,
+  pageStorage,
+  PRESETS,
+  Quality,
+  readStoredQuality,
+  resolveQuality,
+  startPreset,
+  type QualityPreset,
+} from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceMapTextures } from './render/surface';
@@ -49,8 +59,12 @@ const textures = getBakedTextures();
 const sun = new Sun(look);
 sun.follow(atmosphere);
 
+// `?measure` (#123): the page times every preset by itself (src/measure/, loaded below) in place
+// of a ride with controls.
+const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
+
 // The line: the seed from `?seed=`, or a new one written into the URL.
-const seed = resolveSeed(window.location, window.history);
+const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
 // `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
 // engine frozen (dt = 0 for everything), so every frame is the same.
 const frozen = testable ? freezeDistance(window.location.search) : null;
@@ -62,9 +76,10 @@ let motion = motionPrefs(prefersReducedMotion(window));
 
 // The quality preset (PLAN §6): `?quality=`, else the rider's stored choice, else `auto` (`low`
 // in the e2e build, so CI draws the same frames on any machine). `auto` starts on the preset it
-// settled on last visit, else Medium.
+// settled on last visit, else Medium. A measuring run sets every preset itself, from Low up, and
+// leaves the rider's choice and auto's record alone.
 const storage = pageStorage(window);
-const qualityChoice = resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
+const qualityChoice = measuring ? 'low' : resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
 // The surface material's preset defines, before any surface material is made, and the grass's and the trees';
 // and the sky with the preset's cloud layers (Low draws the cumulus alone, and never paints the
@@ -182,6 +197,20 @@ watchReducedMotion(window, (reduced) => {
 // Riding means not paused: a station stop is still riding, so the lock stays held while stopped.
 const wakeLock = installWakeLock(document, navigator);
 wakeLock.setRiding(!engine.paused);
+// Puts a preset in force everywhere, storing nothing.
+const applyPreset = (preset: QualityPreset): void => {
+  // The surfaces' defines and the cloud layers first, so Engine.setQuality compiles their new
+  // programs (and a newly shown layer's textures are uploaded now, not at the next frame); the
+  // sky light after it, on the new path and with the preset's layers (its targets made or
+  // freed, and its capture started), then the frame again where the loop is stopped.
+  setSurfaceQuality(look, preset, skyLight.envMap(preset));
+  setGrassQuality(look, preset);
+  setTreeQuality(look, preset);
+  sky.setLayers(PRESETS[preset].clouds.layers, engine.renderer);
+  engine.setQuality(preset);
+  skyLight.setQuality(preset);
+  engine.redraw();
+};
 // The settings menu and the Q key set the choice; a change is put in force from that input
 // (Engine.setQuality), never from the frame callback, and kept for the next visit. On `auto`
 // the engine feeds it frame times (timing frames even without `?gpu`), and a switch auto
@@ -189,26 +218,18 @@ wakeLock.setRiding(!engine.paused);
 const quality = new Quality({
   choice: qualityChoice,
   storage,
-  apply: (preset) => {
-    // The surfaces' defines and the cloud layers first, so Engine.setQuality compiles their new
-    // programs (and a newly shown layer's textures are uploaded now, not at the next frame); the
-    // sky light after it, on the new path and with the preset's layers (its targets made or
-    // freed, and its capture started), then the frame again where the loop is stopped.
-    setSurfaceQuality(look, preset, skyLight.envMap(preset));
-    setGrassQuality(look, preset);
-    setTreeQuality(look, preset);
-    sky.setLayers(PRESETS[preset].clouds.layers, engine.renderer);
-    engine.setQuality(preset);
-    skyLight.setQuality(preset);
-    engine.redraw();
-  },
+  apply: applyPreset,
   measure: (sink) => engine.measureFrames(sink),
 });
-installControls({
-  ride: engine,
-  quality,
-  onPausedChange: (paused) => wakeLock.setRiding(!paused),
-});
+if (measuring) {
+  void import('./measure/run').then(({ startMeasuring }) => startMeasuring({ engine, world, sun, skyLight, setPreset: applyPreset }));
+} else {
+  installControls({
+    ride: engine,
+    quality,
+    onPausedChange: (paused) => wakeLock.setRiding(!paused),
+  });
+}
 
 if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 
