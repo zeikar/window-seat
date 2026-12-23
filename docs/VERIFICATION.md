@@ -245,8 +245,9 @@ The guard reads the table below, so keep to this format:
   `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
   artifact). The required check is still the `test` job, which passes only when the checks and
   every shard passed.
-- **Phase 3.** The time setting (in the controls row) and the 30-minute soak remain. The tests
-  cited on the soak row show part of it already: fast-forwarding many kilometres past every kind
+- **Phase 3.** The time setting is in (#138): the clock, the hours' way into the picture and the
+  menu have unit tests, and one e2e test chooses an hour by T and in the menu. The 30-minute soak
+  remains. The tests cited on its row show part of it already: fast-forwarding many kilometres past every kind
   of feature (stations, crossings, tunnels, bridges, villages, forests, river valleys and the
   coast) adds no renderer resources once the pools are warm, and textures are baked once. Every
   program and texture is made by the first frame (those rides count from it), and a preset
