@@ -211,6 +211,13 @@ export function tunnelHidesView(seed: number, distance: number): boolean {
   return isTunnel(f) && f.start <= distance - TUNNEL_HIDDEN_VIEW_HALF_M && distance + TUNNEL_HIDDEN_VIEW_HALF_M <= f.end;
 }
 
+/** How much further the window shows only a tunnel's wall (m); 0 where it does not. Pure and allocation-free. */
+export function tunnelHiddenAhead(seed: number, distance: number): number {
+  const f = featureAt(seed, distance);
+  if (!isTunnel(f) || f.start > distance - TUNNEL_HIDDEN_VIEW_HALF_M) return 0;
+  return Math.max(f.end - TUNNEL_HIDDEN_VIEW_HALF_M - distance, 0);
+}
+
 const ridgeWeights = emptyWeights();
 
 /**

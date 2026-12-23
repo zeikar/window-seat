@@ -659,6 +659,37 @@ export const STATION_DEPART_ACCEL = 0.6;
  */
 export const WINDOW_HALF_WIDTH_M = 2.05;
 
+// The passing day (sim/DayClock.ts)
+//
+// A whole day takes about 20 minutes, most of them in the two hours it rests in. It is a round, so
+// another hour (the night, #139) is another station in the list.
+
+/**
+ * The hours of the day in their order, how long it rests in each (s), and the way on to the next. The
+ * afternoon turns to the golden hour in the open. Nothing lies between the evening and the next
+ * afternoon until there is a night, so the day turns back in a tunnel, unseen, and the evening lasts
+ * until one comes: DAY_TUNNEL_WAIT below is how long that usually is.
+ */
+export const DAY_STATIONS = [
+  { hour: 'day', rest: 300, exit: 'open', passage: 270 },
+  { hour: 'golden', rest: 300, exit: 'tunnel', passage: 8 },
+] as const;
+/** What is left of the first hour's rest as a ride begins (s): the first turn is seen within one sitting. */
+export const DAY_START_REST_S = 120;
+/**
+ * The sun's own way through an open passage: near one end (up to the share `from`), then across to
+ * near the other (`to`), then on. The shares are those between which no sun falls on the seats or
+ * the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out
+ * between `earliest` and `latest` of the passage if a tunnel hides it then, else as soon as none will and the next stop is
+ * `clearOfStopM` beyond the crossing's end, braking and all.
+ */
+export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 250, earliest: 0.3, latest: 0.7 } as const;
+/**
+ * In a tunnel a change takes at least `leastS` of hidden view, is done `marginS` before the light
+ * (the renderer follows some frames behind), and the sun crosses in `crossingS`, or less.
+ */
+export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
+
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;
 export const NEAR_BAND_MAX = 15;
