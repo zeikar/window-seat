@@ -210,7 +210,7 @@ test('frozen in a forest, foliage stands where the trees are', async ({ page }, 
   expect(errors).toEqual([]);
 });
 
-// #65: solid crowns on Low, cards of leaves in the wind from Medium up.
+// #136: one painted card a tree on Low, two near by from Medium up.
 for (const preset of ['low', 'high'] as const) {
   test(`frozen in a forest on ${preset}, its trees hold still, within their allowance`, async ({ page }, testInfo) => {
     const errors = collectErrors(page);
@@ -221,8 +221,8 @@ for (const preset of ['low', 'high'] as const) {
     expect(drawn.quality.preset).toBe(preset);
     expectFrozenFramesIdentical(drawn, `the forest on ${preset}`);
     const { treeTriangles } = drawn.renderInfo;
-    // The forest is there, drawn as the preset draws it: nothing else holds this many triangles.
-    expect(treeTriangles).toBeGreaterThan(8_000);
+    // The forest is there: a card a tree on Low, and from Medium up the near crowns and the shadows too.
+    expect(treeTriangles).toBeGreaterThan({ low: 2_500, high: 8_000 }[preset]);
     expect(treeTriangles, JSON.stringify(drawn.renderInfo)).toBeLessThanOrEqual(FOREST_TREE_TRIANGLES[preset]);
     await stopLoop(page);
     const shot = await page.screenshot({ path: testInfo.outputPath(`seed-7-forest-${preset}.png`) });

@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { TREE_PAINT_BUDGET_MS } from './budgets';
 
 // What painting the trees' pictures (#136) costs the start of the ride: not part of the suite. The
 // timing job runs it (`WS_TIMING=1 npx playwright test --project=timing e2e/tree-paint.trend.ts`).
@@ -62,6 +63,9 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
     };
     const longest = (s: Start, what: string): number => Math.max(0, ...s.steps.filter((step) => step.what === what).slice(1).map((step) => step.ms));
     const { steps } = samples.steps![0]!;
+    const before = median(samples.steps!.map((s) => ['brush', 'clumps', 'clear', 'pictures'].reduce((t, what) => t + sum(s, what, true), 0)));
+    const later = median(samples.steps!.map((s) => longest(s, 'pictures')));
+    const within = (v: number, budget: number): string => `${v.toFixed(1)} of ${budget} (${v <= budget ? 'within' : '**over**'})`;
     const drawn = steps.filter((s) => s.what === 'pictures').map((s) => s.pictures);
     const lines = [
       `## Painting the trees at the start (${quality}, seed ${seed}, SwiftShader runner)`, '',
@@ -73,6 +77,8 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
       `| the first pictures: lists (CPU) | ${of((s) => sum(s, 'lists', true), 'steps')} |`,
       `| the first pictures: painting | ${of((s) => sum(s, 'pictures', true), 'steps')} |`,
       `| all the others: lists and painting | ${of((s) => sum(s, 'lists', false) + sum(s, 'pictures', false), 'steps')} |`,
+      `| **before the first frame, on the GPU** | ${within(before, TREE_PAINT_BUDGET_MS.beforeFirstFrame[quality])} |`,
+      `| **the longest step after it** | ${within(later, TREE_PAINT_BUDGET_MS.laterStep)} |`,
       `| the longest later step | ${of((s) => longest(s, 'pictures'), 'steps')} |`, '',
       '| The ride | painting | `treepaint=off` |', '|---|---|---|',
       `| first frame done, from the page's start | ${of((s) => s.first, '')} | ${of((s) => s.first, 'off')} |`,
