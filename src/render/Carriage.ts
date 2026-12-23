@@ -99,7 +99,7 @@ export const WINDOW = {
    * glass, with two catches of `size` (along, up, out) `inset` from its ends. The wide pane is one sheet, so
    * nothing crosses the view's middle: the clouds' tower and the station's name board stand there.
    */
-  sash: { y: 1.81, height: 0.029, proud: 0.03, catchSize: [0.056, 0.042, 0.014], catchInset: 0.38 },
+  sash: { y: 1.822, height: 0.029, proud: 0.03, catchSize: [0.056, 0.042, 0.014], catchInset: 0.38 },
 } as const;
 
 /** The bench below the window, in rig-local metres (z measured out from the wall). */
