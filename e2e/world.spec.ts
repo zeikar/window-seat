@@ -300,12 +300,14 @@ test('golden hour through the carriage window: fence, poles with wires, paddies 
   expect(problems).toEqual([]);
 });
 
+/** A channel's sRGB byte as linear light (0–1). */
+const linear = (c: number): number => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+
 /** Relative luminance of an sRGB pixel (linear, 0–1). */
 function luminance(p: Pixel): number {
-  const linear = (c: number): number => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
   return 0.2126 * linear(p[0]) + 0.7152 * linear(p[1]) + 0.0722 * linear(p[2]);
 }
 
@@ -422,8 +424,10 @@ test('the haze steps the middle band back: none on the near ground, more on each
   const where = MIDDLE_BAND_GREENS.map((g, i) => `${g.metres} m: ${lit[i]!.slice(0, 3)} → ${seen[i]!.slice(0, 3)}`).join('; ');
   testInfo.annotations.push({ type: 'middle band', description: where });
   for (const p of lit) expect(p[1]! - p[2]!, `green ground: ${where}`).toBeGreaterThan(20);
-  const [near, first, middle, far] = added as [number, number, number, number];
-  expect(Math.abs(near), where).toBeLessThanOrEqual(2);
+  const [, first, middle, far] = added as [number, number, number, number];
+  const near = linear(seen[0]![2]!) - linear(lit[0]![2]!);
+  // In light, not bytes: the same haze is more bytes on darker ground (two at a blue of 58 are 0.003).
+  expect(Math.abs(near), where).toBeLessThanOrEqual(0.003);
   expect(first, where).toBeGreaterThan(5);
   // The first row past the near band stays crisp.
   expect(first, where).toBeLessThan(20);

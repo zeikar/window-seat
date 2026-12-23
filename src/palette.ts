@@ -342,8 +342,11 @@ export const CARRIAGE = {
   kickPlate: 0xd6dae2,
   /** Over the seat moquette: the cushion, catching the ceiling light. */
   seat: NEUTRAL_ALBEDO,
-  /** Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion. */
-  seatBack: 0xc4c9dc,
+  /**
+   * Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion, and
+   * bluer, so it stays blue cloth in the interior's near-neutral shade.
+   */
+  seatBack: 0xb8c4f6,
   /** Over the baked ad posters. */
   poster: NEUTRAL_ALBEDO,
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */

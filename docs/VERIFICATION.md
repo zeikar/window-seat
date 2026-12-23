@@ -143,6 +143,12 @@ The guard reads the table below, so keep to this format:
     draws outside the carriage goes through the shared chunk.
     [e2e/world.spec.ts](../e2e/world.spec.ts) samples the four far ridges at fixed points: each
     brighter than the one in front and darker than the sky, with the haze warmer on the sun's side.
+  - **The shade.** [src/render/surface.test.ts](../src/render/surface.test.ts) and
+    [src/render/light/ibl.test.ts](../src/render/light/ibl.test.ts) hold a surface cooler in the
+    shade than in the sun, and the chroma of white in the shade under half of what it was when
+    white read as violet (#128), with the shadow tint alone and with the sky's light on it.
+    [src/world/generate.test.ts](../src/world/generate.test.ts) holds the nearest ridge tall in
+    places and low in others along the line.
   - **Relief.** [src/world/generate.test.ts](../src/world/generate.test.ts) and
     [src/render/World.test.ts](../src/render/World.test.ts) hold the ridges' slopes equal at every
     chunk and far-chunk join, and every relief tile whole to a chunk.
