@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { RAMP_TEXTURE_WIDTH } from '../config';
-import { GOLDEN_HOUR, type Palette } from '../palette';
+import { DAY_RAMP_SOFT, RAMP_TEXTURE_WIDTH } from '../config';
+import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { applyPalette, buildRampData, createLook, rampLevel, sunDirection } from './toon';
 
 // The shared look: the ramp texture (the ground, the sky and the water read it), the sun's
@@ -27,6 +27,24 @@ describe('toon ramp', () => {
     expect(runs[2]).toBe(255);
     expect(runs[0]!).toBeLessThan(runs[1]!);
     expect(runs[1]!).toBeLessThan(runs[2]!);
+  });
+
+  it('blends its bands between two hours, without moving their middles or lifting the shade', () => {
+    const { ramp } = GOLDEN_HOUR;
+    let last = 0;
+    for (let i = 0; i <= 1000; i++) {
+      const level = rampLevel(ramp, i / 1000, DAY_RAMP_SOFT.width);
+      expect(level - last).toBeGreaterThanOrEqual(0);
+      expect(level - last).toBeLessThan(0.011);
+      last = level;
+    }
+    expect(last).toBe(1);
+    for (const hour of [GOLDEN_HOUR, SUMMER_DAY]) {
+      expect(rampLevel(hour.ramp, 0, DAY_RAMP_SOFT.width)).toBe(0);
+      expect(rampLevel(hour.ramp, hour.ramp[2].from, DAY_RAMP_SOFT.width)).toBeCloseTo((hour.ramp[1].level + 1) / 2, 9);
+      // An hour one stays in keeps its crisp bands.
+      expect(hour.rampSoft).toBe(0);
+    }
   });
 
   it('is the texture every material samples, built at the configured width', () => {

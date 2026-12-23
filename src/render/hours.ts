@@ -20,6 +20,7 @@ export const HOUR_FIELDS = {
   ambient: 'colour',
   skyLightChroma: 'number',
   ramp: 'ramp',
+  rampSoft: 'number',
   rimIntensity: 'number',
   specularIntensity: 'number',
   cloudSun: 'number',

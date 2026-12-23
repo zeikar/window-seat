@@ -710,6 +710,13 @@ export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
  */
 export const DAY_STEP = { share: 0.0005, sunDeg: 0.02 } as const;
 /**
+ * How far the ramp's bands blend into one another midway between two hours (`N·L` to either side of an edge;
+ * Palette.rampSoft), and the share of the passage over which that comes and goes. All flat ground lies
+ * at one `N·L`, as do all the walls that face one way: with a crisp edge they would change band
+ * together, the whole land a tenth darker within a second.
+ */
+export const DAY_RAMP_SOFT = { width: 0.08, over: 0.2 } as const;
+/**
  * The sky's captured light and the grade's table follow by this much, on the presets where they are dear: about
  * every ten seconds, which the clouds' drift asks for anyway (IBL_REFRESH_DRIFT_DEG). Renewed, they move the picture by
  * a level at most.

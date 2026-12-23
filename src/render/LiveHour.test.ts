@@ -3,7 +3,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Color, Vector2, Vector3, Vector4, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DAY_LIGHT_STEP, DAY_STEP } from '../config';
+import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
@@ -339,6 +339,18 @@ describe('the live hour', () => {
       const loaded = ride(GOLDEN_HOUR);
       loaded.frame();
       expect(one.drawn()).toBe(loaded.drawn());
+    });
+
+    it('blends the ramp’s bands between the hours alone', () => {
+      const one = ride(SUMMER_DAY);
+      const soft: number[] = [];
+      for (const share of [0, 0.1, 0.5, 0.9, 1]) {
+        one.live.pass(SUMMER_DAY, GOLDEN_HOUR, share, share);
+        one.settle();
+        soft.push(one.look.palette.rampSoft);
+        expect(one.look.uniforms.uRampSoft.value).toBe(soft.at(-1));
+      }
+      expect(soft).toEqual([0, DAY_RAMP_SOFT.width / 2, DAY_RAMP_SOFT.width, DAY_RAMP_SOFT.width / 2, 0].map((v) => expect.closeTo(v, 9)));
     });
 
     it('copies out the hour in force, or the one that waits to be', () => {

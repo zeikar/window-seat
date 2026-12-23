@@ -1,4 +1,4 @@
-import { DAY_LIGHT_STEP, DAY_STEP } from '../config';
+import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
 import type { Palette } from '../palette';
 import type { Atmosphere } from './atmosphere/luts';
 import type { Engine } from './Engine';
@@ -183,6 +183,9 @@ export class LiveHour {
     const { inForce, share } = this;
     mixHoursInto(this.from, this.to, share, inForce);
     inForce.sunAzimuthDeg = sunDeg;
+    // Between two hours, and only there, the ramp's bands blend.
+    const t = Math.min(Math.min(share, 1 - share) / DAY_RAMP_SOFT.over, 1);
+    inForce.rampSoft = Math.max(inForce.rampSoft, DAY_RAMP_SOFT.width * t * t * (3 - 2 * t));
     this.shareInForce = share;
     applyPalette(look, inForce);
     atmosphere.setPalette(inForce);
