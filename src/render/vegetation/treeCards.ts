@@ -102,7 +102,7 @@ void main() {
     vWorld = world.xyz;
     vMirror = b.z * modelMatrix[0].x;
     vTone = vec2(a.w, b.w);
-    sunShadowVertex(vWorld + uSunDir * (1.2 + 0.55 * b.x), vec3(0, 1, 0), -mv.z);
+    sunShadowVertex(vWorld + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
 
