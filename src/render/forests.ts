@@ -134,6 +134,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, treeColors(), wind, this.gustOrigin));
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
+    // Before the wood and the cards behind them, which they hide.
+    this.crowns.renderOrder = -0.1;
     // Never drawn, but in every frame's scene, so the near crowns' grid is there from the first
     // (render/villages.ts): the first near tree may come long after the ride began.
     const keeper = new Points(grids.crown, []);

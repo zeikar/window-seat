@@ -544,15 +544,19 @@ ${AERIAL_GLSL}
 ${TREETOPS_GLSL}
 
 void main() {
-  vec3 base = uBaseColor * texture2D(uMap, vUv).rgb;
   vec3 n = normalize(vNormalW);
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
-  vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
-  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
   // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
   // In the shade of the trees before them; they thin to grass at the field and over the cutting.
   float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
   float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL + 2)}, ${f(PORTAL_FACE_LATERAL + 13)}, vOnHill.z + 1.5 * wander);
+  vec3 color = vec3(0.0);
+  vec2 dx = dFdx(vUv);
+  vec2 dy = dFdy(vUv);
+  if (wood < 1.0) {
+    vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
+    color = uBaseColor * textureGrad(uMap, vUv, dx, dy).rgb * light + (1.0 - level) * uShadowLift * uShadowTint;
+  }
   if (wood > 0.0) {
     vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
     float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
@@ -643,6 +647,9 @@ function hillGeometry(): BufferGeometry {
   return g;
 }
 
+/** After what stands on the land, before the land (GROUND_RENDER_ORDER). */
+const HILL_RENDER_ORDER = 0.2;
+
 /** Room for `count` hills. */
 function hillMesh(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, count: number): InstancedMesh {
   const mesh = new InstancedMesh(geometry, material, count);
@@ -660,6 +667,8 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   constructor(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, primer: Primer) {
     this.object = hillMesh(geometry, material, depthMaterial, MAX_TUNNEL_HILLS);
     this.object.name = 'tunnel-hills';
+    // After its woods, which hide most of it, as the land is.
+    this.object.renderOrder = HILL_RENDER_ORDER;
     // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
     this.object.frustumCulled = false;
     showInstances(this.object, 0, false);
