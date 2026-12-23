@@ -96,7 +96,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
     },
     rice: { open: 0.22, young: 0.36 },
     mirror: 1.5,
-    water: [0x3f86c4, 0xbfd6c0, 0xffc266, 0.72],
+    water: [0x4590cc, 0xb4dcea, 0xffd27a, 0.7],
     cabin: { lamp: 0.95, sun: 1.5 },
     colors: {
       ALBEDO: {
@@ -138,7 +138,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
       gradeShadowStrength: 0.02,
       gradeHighlight: 0xfff8e8,
       gradeHighlightStrength: 0.02,
-      gradeSaturation: 1.08,
+      gradeSaturation: 1.02,
     },
     sky: [
       [0, 0xbfe9f6, 0xd2f0f8],
@@ -151,7 +151,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
     haze: [0xa9d6ee, 0xbfe2f2],
     cloud: { shadeLow: 0xa6d3ee, shadeHigh: 0x5c97d6, edge: 0xc3e2f6, lit: 0xe0effa, top: 0xffffff, haze: 0xb4e2f4 },
     glow: [0xffffff, 0],
-    shadows: { depth: 0.62, cover: 0.0, at: [381, -325] },
+    shadows: { depth: 0.8, cover: 0.0, at: [381, -325] },
     bounce: 0x26301a,
     ridge: [1, 0.8, 0.6, 0.5],
     ridges: [
@@ -164,9 +164,9 @@ const LOOKS: Record<LookName, AnimeLook> = {
     trees: {
       broad: [0x145252, 0x1f7352, 0x4fa336, 0x93d044, 0xdaf27c],
       conifer: [0x114650, 0x1a6250, 0x37893e, 0x74b844, 0xb9df6c],
-      grass: [0x1f6e4c, 0x358c48, 0x5aac48, 0x86c84e, 0xc4e676],
+      grass: [0x1f6e4c, 0x368648, 0x56a044, 0x7cba48, 0xb8dc6a],
       hill: [0x175c58, 0x23785a, 0x3f9648, 0x74bb4c, 0xb0d968],
-      turf: 0x4a9a3c,
+      turf: 0x4c9444,
       bark: [0x4a3f4c, 0xc09470],
     },
     rice: { open: 0, young: 0.12 },
@@ -176,7 +176,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
     sparkle: 0.7,
     colors: {
       ALBEDO: {
-        grass: [0x2c7a46, 0x3f9648, 0x68b450, 0xa8d870],
+        grass: [0x3c7f58, 0x5c9c5c, 0x8cbc68, 0xc0dc88],
         grassBlade: [0x26704a, 0x55a648, 0xb4dc68],
         riceBlade: [0x1f8040, 0x4fbe3c, 0xb6ee58],
         rice: [0x3f9a34, 0x62bc3c, 0x96dc4c],
@@ -185,6 +185,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
       },
       LAND: { stubble: 0x9ed04c, fieldSoil: 0x6f8a3c, track: [0xb09a78, 0xcbb692, 0xdccaa8] },
       INTERIOR_LIGHT: { lit: 0xffffff, shadowTint: 0x86a4d0 },
+      CARRIAGE: { pileSunlit: 0x6fa4ff },
       WATERSIDE: { seaWater: 0x0a6cc0, seaShallow: 0x2ec8c4, surf: 0xffffff },
     },
   },
@@ -238,6 +239,8 @@ export function cloudShadeGlsl(look: AnimeLook): string {
   const { depth, cover, at } = look.shadows;
   return /* glsl */ `
 float cloudShade(vec3 w) {
+  // Laid where the eye wants them in a still: they ride with the view (a ride needs the line's own metres).
+  w -= cameraPosition;
   vec2 p = vec2(w.x + ${at[0].toFixed(1)}, w.z + ${at[1].toFixed(1)});
   float n = sin(p.x * 0.031 + 1.7 * sin(p.y * 0.043)) + 0.8 * sin(p.y * 0.061 + 1.3 * sin(p.x * 0.047)) + 0.35 * sin(p.x * 0.13 + p.y * 0.17) + 0.2 * sin(p.x * 0.29 - p.y * 0.41);
   return 1.0 - ${depth.toFixed(3)} * smoothstep(${(0.55 - cover * 2).toFixed(3)}, ${(0.95 - cover * 2).toFixed(3)}, n);

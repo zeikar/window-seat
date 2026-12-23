@@ -84,12 +84,12 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float
   vec3 r = dir + (2.0 * ndv / dot(n, n)) * n;
   r.y = sqrt(r.y * r.y + mirror.x * mirror.x) + 2.0 * grown.y;
   ${ANIME ? `// The picture's own sky, read higher than it stands: its blue close by, its clouds beyond.
-  vec3 up = normalize(vec3(r.x, r.y * ${ANIME.mirror.toFixed(2)}, r.z));
+  vec3 up = normalize(vec3(r.x + 0.8 * slope.x, r.y * ${ANIME.mirror.toFixed(2)}, r.z));
   float toSun = smoothstep(-0.1, 0.96, dot(normalize(dir.xz), uSunFlat));
-  vec3 paint = mix(mix(${glsl(ANIME.water[0])}, ${glsl(ANIME.water[1])}, smoothstep(0.3, 0.72, toSun)), ${glsl(ANIME.water[2])}, smoothstep(0.66, 0.98, toSun));
+  vec3 paint = mix(mix(${glsl(ANIME.water[0])}, ${glsl(ANIME.water[1])}, smoothstep(0.25, 0.7, toSun)), ${glsl(ANIME.water[2])}, smoothstep(0.74, 1.0, toSun));
   // Lighter and darker with the waves, as strokes.
-  paint *= 0.92 + 1.1 * (slope.x + slope.y);
-  vec3 color = mix(body, mix(paintedClouds(skyColor(up), up), paint, ${ANIME.water[3].toFixed(2)}), max(fresnel, 0.45));` : 'vec3 color = mix(body, waterSky(r, grown.x, mirror.z), fresnel);'}
+  paint *= 1.0 + clamp(3.5 * (slope.x + slope.y), -0.22, 0.3) + 0.35 * smoothstep(0.7, 1.0, toSun) * ${ANIME.water[2] === ANIME.water[0] ? '0.0' : '1.0'};
+  vec3 color = mix(body, mix(paintedClouds(skyColor(up), up), paint, ${ANIME.water[3].toFixed(2)}), max(fresnel, ${ANIME.water[2] === ANIME.water[0] ? '0.45' : '0.78'}));` : 'vec3 color = mix(body, waterSky(r, grown.x, mirror.z), fresnel);'}
 
   // Only towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
   // hard-edged path, its waves steeper than the reflection's, so it breaks into streaks, and
