@@ -1,8 +1,10 @@
-import { HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES } from '../config';
+import { GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES } from '../config';
 import { hash01 } from '../sim/random';
+import type { Greenhouse } from '../world/farmland';
 import { doorX, type RoofFinish, type WallFinish } from '../world/houseLooks';
 import type { House } from '../world/villages';
 import {
+  FILM_M,
   houseBand,
   houseCell,
   housePaint,
@@ -79,7 +81,7 @@ const EAVE_M = 0.2;
 /** The cells' sizes on a wall (m): width, height. */
 const CELL_M: Readonly<Record<HouseCell, P2>> = {
   sash4: [2.5, 2.02], sash4Lit: [2.5, 2.02], door: [1.8, 2.04], fan: [0.86, 0.64], meter: [0.34, 0.5],
-  sash2: [1.7, 1.2], sash2Curtain: [1.7, 1.2], sash2Lit: [1.7, 1.2], small: [1, 0.72], smallLit: [1, 0.72], amado: [2.5, 2.02], vent: [1.2, 0.6],
+  sash2: [1.7, 1.2], sash2Curtain: [1.7, 1.2], sash2Lit: [1.7, 1.2], small: [1, 0.72], smallLit: [1, 0.72], amado: [2.5, 2.02], vent: [1.2, 0.6], film: [FILM_M, 4], filmWorn: [FILM_M, 4],
 };
 const CELL_UV = Object.fromEntries(Object.keys(CELL_M).map((k) => [k, houseCell(k as HouseCell)])) as Record<HouseCell, UvRect>;
 const RAFTERS = houseBand('rafters');
@@ -147,6 +149,19 @@ export class HouseWriter {
     this.at(0, 0);
     if (h.look.porch && this.level < FAR) porch(this, h);
     if (h.laundry && this.level < FAR) washing(this, h);
+  }
+
+  /** Write one greenhouse (world/farmland.ts): film over its hoops, along the line. */
+  greenhouse(g: Greenhouse): void {
+    this.x = g.x;
+    this.z = -g.lateral;
+    this.cos = 1;
+    this.sin = 0;
+    this.scale = 1;
+    this.mirror = 1;
+    this.level = g.lateral < HOUSE_DETAIL.midM ? MID : FAR;
+    this.at(0, 0);
+    tunnel(this, g);
   }
 
   /** The house's own draw number `k`, 0–1. */
@@ -350,6 +365,43 @@ export class HouseWriter {
     const d: P3 = [(b[0] - a[0]) / run, 0, (b[2] - a[2]) / run];
     this.plain(FACE, [c(a, -1, low), c(a, 1, low), c(a, 0.45, height), c(a, -0.45, height)], paint, [-d[0], 0, -d[2]]);
     this.plain(FACE, [c(b, -1, low), c(b, 1, low), c(b, 0.45, height), c(b, -0.45, height)], paint, d);
+  }
+}
+
+/** A tunnel's section over half its width, foot to crown: out from its middle and up, as shares of GREENHOUSE. */
+const SECTION: readonly P2[] = [[1, 0], [1, GREENHOUSE.sideM / GREENHOUSE.height], [0.74, 0.78], [0.36, 0.955], [0, 1]];
+
+function tunnel(w: HouseWriter, g: Greenhouse): void {
+  const { u0, u1, v0, v1 } = CELL_UV[g.worn ? 'filmWorn' : 'film'];
+  const hw = GREENHOUSE.width / 2;
+  const count = Math.max(1, Math.round(g.length / FILM_M));
+  const long = g.length / count;
+  const section = SECTION.map(([z, y]) => [z * hw, y * GREENHOUSE.height] as const);
+  const v = (y: number): number => v0 + ((v1 - v0) * y) / GREENHOUSE.height;
+  for (let i = 0; i < count; i++) {
+    const a = -g.length / 2 + long * i;
+    const b = a + long;
+    for (const s of [1, -1]) {
+      for (let k = 0; k + 1 < section.length; k++) {
+        const [z0, y0] = section[k]!;
+        const [z1, y1] = section[k + 1]!;
+        const points: P3[] = [[a, y0, s * z0], [b, y0, s * z0], [b, y1, s * z1], [a, y1, s * z1]];
+        const facing: P3 = [0, z0 - z1 + 0.01, s * (y1 - y0)];
+        // The film rolled up off its side: the dark within, under a roll of it.
+        if (k === 0 && g.open && s > 0) {
+          w.plain(SOLID, points, 'leafDark', facing);
+          w.plain(FACE, [[a, y1 - 0.24, s * z0 + 0.09], [b, y1 - 0.24, s * z0 + 0.09], [b, y1, s * z0 + 0.09], [a, y1, s * z0 + 0.09]], 'washWhite', facing);
+        } else w.face(SOLID, points, [[u0, v(y0)], [u1, v(y0)], [u1, v(y1)], [u0, v(y1)]], facing);
+      }
+    }
+  }
+  // Its ends: a flat of film with a door in it.
+  const rim = [...section, ...section.slice(0, -1).reverse().map(([z, y]) => [-z, y] as const)];
+  const u = (u0 + u1) / 2 + (u1 - u0) * 0.055;
+  for (const s of [1, -1]) {
+    w.face(SOLID, rim.map(([z, y]) => [(s * g.length) / 2, y, z] as const), rim.map(([, y]) => [u, v(y)] as const), [s, 0, 0]);
+    const x = (s * g.length) / 2 + s * 0.05;
+    w.plain(FACE, [[x, 0, -0.75], [x, 0, 0.75], [x, 2, 0.75], [x, 2, -0.75]], 'frameAlu', [s, 0, 0]);
   }
 }
 

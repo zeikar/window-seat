@@ -153,6 +153,7 @@ function coverKind(cover: GroundCover): 'paddy' | KindCode | null {
     // The verge beside the line's features (a station's yard) is rough, sparse grass, as a
     // hamlet's land without lots is.
     case 'verge':
+    case 'farm':
     case 'hamlet':
       return GRASS_KIND.village;
     // The forest's and the groves' floor is under their trees; the shore under the coast's

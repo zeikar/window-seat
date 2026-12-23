@@ -105,6 +105,9 @@ const CELLS = {
   amado: ['windows', 0, 40, 84, 20],
   /** The lattice vent high in a gable. */
   vent: ['windows', 84, 40, 40, 20],
+  /** A greenhouse's film over its hoops, from its foot to its crown, FILM_M along it: sound, and old. */
+  film: ['windows', 124, 40, 64, 20],
+  filmWorn: ['windows', 190, 40, 64, 20],
 } as const satisfies Record<string, readonly [KawaraBand, number, number, number, number]>;
 export type HouseCell = keyof typeof CELLS;
 
@@ -464,6 +467,33 @@ function paintEaves(atlas: Raster): void {
   }
 }
 
+/** The length of tunnel a film cell spans (m), a hoop every eighth of it. */
+export const FILM_M = 16;
+
+/** Film over hoops: what grows behind it dark low down, the sky's light through it higher, paler where the crown takes the light. */
+function paintFilm(p: CellRect, worn: boolean, rng: Random): void {
+  const [low, body, crown] = VILLAGE.film.map(bytesOf) as [Rgb, Rgb, Rgb];
+  const dull = bytesOf(VILLAGE.filmWorn);
+  const hoop = bytesOf(VILLAGE.filmHoop);
+  for (let y = 0; y < p.h; y++) {
+    const up = 1 - (y + 0.5) / p.h;
+    for (let x = 0; x < p.w; x++) {
+      let c = up < 0.5 ? mix(low, body, up / 0.5) : mix(body, crown, (up - 0.5) / 0.5);
+      if (worn) c = mix(c, dull, 0.55);
+      // Slack between the hoops: a fold's shade either side of each.
+      const d = Math.min(x % 8, 8 - (x % 8));
+      if (d === 0) c = mix(c, hoop, 0.75);
+      else if (d === 1) c = mix(c, hoop, 0.2);
+      p.set(x, y, c, (worn ? 0.05 : 0.08) + (worn ? 0.05 : 0.14) * up);
+    }
+  }
+  // Grime run down it from the crown, more of it on the old.
+  for (let k = 0; k < (worn ? 14 : 4); k++) {
+    const x = rng.int(0, p.w);
+    for (let y = rng.int(1, 8); y < p.h; y++) p.blend(x, y, low, worn ? 0.3 : 0.12);
+  }
+}
+
 const SALT = 0x68a1;
 
 /**
@@ -505,6 +535,8 @@ export function paintHouses(atlas: Raster, seed: number): void {
   paintRafters(atlas);
   paintEaves(atlas);
   paintCells(atlas);
+  paintFilm(cellRect(atlas, 'film'), false, own());
+  paintFilm(cellRect(atlas, 'filmWorn'), true, own());
   const paint = bandRect(atlas, 'paint');
   PAINT_NAMES.forEach((name, i) => paint.rect(i * PAINT_PX, 0, PAINT_PX, paint.h, bytesOf(PAINT[name])));
 }

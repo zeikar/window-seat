@@ -15,6 +15,7 @@ import {
   type GaugePart,
 } from '../config';
 import { shoreFootprints } from './coast';
+import { greenhouseFootprints } from './farmland';
 import { treeFootprints } from './forests';
 import { hamletEdgeFootprints } from './hamletEdges';
 import { crossingFootprints } from './crossings';
@@ -167,6 +168,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   ground,
   ridges,
   houseFootprints,
+  greenhouseFootprints,
   vendingFootprints,
   treeFootprints,
   propFootprints,
