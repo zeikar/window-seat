@@ -152,7 +152,7 @@ void main() {
     if (viewDistance < AO_MAX_DISTANCE) {
       float occlusion = (1.0 - upsampledAo(viewDistance)) * uAoStrength;
       occlusion *= 1.0 - smoothstep(AO_MAX_DISTANCE - AO_FADE, AO_MAX_DISTANCE, viewDistance);
-      // Towards the tint, not black: corners and creases take the shadows' blue-violet.
+      // Towards the tint, not black: corners and creases take the shadows’ cool blue.
       color *= mix(vec3(1.0), uAoTint, occlusion);
     }
   #endif

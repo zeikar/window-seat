@@ -4,7 +4,8 @@
 // entries can be blended field by field when the day cycle arrives; Phase 1 ships only golden
 // hour. The look is a slice-of-life anime background at golden hour: a warm, saturated horizon
 // rising into a clear blue-violet top, cumulus with warm lit tops and lavender undersides, and
-// shadows hue-shifted towards blue-violet, never grey or black.
+// shadows a cool, nearly neutral blue: white in the shade is a cool white, never violet, grey or
+// black.
 
 /** One band of the shared toon ramp: it starts at an `N·L` of `from` and lights to `level`. */
 export interface RampStop {
@@ -43,8 +44,8 @@ export interface Palette {
 
   // Toon light.
   /**
-   * Light in the shadow band: a blue-violet tint, bright enough that shadows stay coloured. On
-   * sky-lit surfaces it is multiplied by the sky light (render/light/ibl.ts): the sky's SH
+   * Light in the shadow band: a cool tint, nearly neutral, so that each thing keeps its own colour
+   * in the shade and white stays white, and dark enough to set the land against the sky. On sky-lit surfaces it is multiplied by the sky light (render/light/ibl.ts): the sky's SH
    * irradiance in the surface's direction, over the whole sky's mean luminance, so a face's
    * shadow is brighter and bluer where it looks at more sky and warmer where it looks to the
    * sun. A face turned away from the sun keeps about this brightness.
@@ -54,8 +55,8 @@ export interface Palette {
   readonly ambient: number;
   /**
    * How much of the sky's own colour (0–1) the sky light lends the shadow band and the ambient:
-   * 0 takes only how its brightness varies with direction, 1 its full colour too. Under 1 because
-   * the shadow tint is already the sky's blue, and the two multiplied would oversaturate it.
+   * 0 takes only how its brightness varies with direction, 1 its full colour too. Low, because the
+   * shadow tint is already cool, and the two multiply: at 0.35 white in the shade came out violet.
    */
   readonly skyLightChroma: number;
   /** The three ramp bands, shadow → mid → lit, in increasing `from`. */
@@ -135,7 +136,7 @@ export interface Palette {
 
   // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
   /**
-   * What full occlusion multiplies the image by: a blue-violet like the shadow tint, so creases
+   * What full occlusion multiplies the image by: a cool blue like the shadow tint, so creases
    * and corners darken towards the colour shadows already are, never towards black.
    */
   readonly aoTint: number;
@@ -195,9 +196,9 @@ export const GOLDEN_HOUR: Palette = {
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
-  shadowTint: 0x968fbe,
-  ambient: 0x2b2640,
-  skyLightChroma: 0.35,
+  shadowTint: 0x7c8095,
+  ambient: 0x1c1e28,
+  skyLightChroma: 0.1,
   ramp: [
     { from: 0, level: 0 },
     { from: 0.15, level: 0.75 },
@@ -230,8 +231,8 @@ export const GOLDEN_HOUR: Palette = {
   skyContrast: 0.7,
   skyBackscatter: 0,
 
-  // Lighter and bluer than the shadow tint: a darker one draws a smudge inside the poles' outlines.
-  aoTint: 0x9a98e0,
+  // Lighter than the shadow tint: a darker one draws a smudge inside the poles' outlines.
+  aoTint: 0x9094ac,
   aoStrength: 0.9,
 
   bloomStrength: 0.25,
@@ -328,7 +329,7 @@ export const WATERSIDE = {
 } as const satisfies Record<string, number>;
 
 /**
- * The carriage interior, a bright daytime commuter car: flat colours for its surfaces (the
+ * The carriage interior, a clean commuter car, dimmer than the evening outside: flat colours for its surfaces (the
  * seat fabric and the ad posters multiply these into their baked textures). The interior's
  * own light (INTERIOR_LIGHT) shades them, from its own direction (config.ts).
  */
@@ -343,8 +344,11 @@ export const CARRIAGE = {
   kickPlate: 0xd6dae2,
   /** Over the seat moquette: the cushion, catching the ceiling light. */
   seat: NEUTRAL_ALBEDO,
-  /** Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion. */
-  seatBack: 0xc4c9dc,
+  /**
+   * Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion, and
+   * bluer, so it stays blue cloth in the interior's near-neutral shade.
+   */
+  seatBack: 0xb8c4f6,
   /** Over the baked ad posters. */
   poster: NEUTRAL_ALBEDO,
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */
@@ -360,12 +364,15 @@ export const CARRIAGE = {
   pileSunlit: 0x6683cc,
   /** What the light yarn of its figure glints with: greener than gold, for the low sun is redder. */
   pileGilt: 0xd8f0a4,
-  /** The faint tint of the window glass. */
-  glass: 0xc4e4ec,
+  /**
+   * The faint tint of the window glass: dark, as clean glass only takes a little light away. It
+   * lies unlit over the whole view, so a pale one veils every dark in it (#128).
+   */
+  glass: 0x24343a,
 } as const satisfies Record<string, number>;
 
-/** Opacity of the window glass's tint (0–1): faint, so the view stays clear. */
-export const GLASS_TINT_OPACITY = 0.07;
+/** Opacity of the window glass's tint (0–1): faint, so the view stays clear and its darks dark. */
+export const GLASS_TINT_OPACITY = 0.01;
 
 /**
  * Tunnels: the concrete lining seen from the window in the dark, its lamps and the pools of
@@ -399,13 +406,13 @@ export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
 
 /**
  * The interior's light: the car's ceiling lights, a clean daylight white, constant whatever
- * the time outside. Its shadow band is a cool blue, darker than the lit band, never grey.
+ * the time outside. Its shadow band is a cool blue-grey, darker than the lit band.
  */
 export const INTERIOR_LIGHT = {
   /** Light on faces turned to the ceiling lights. */
   lit: 0xfffaf0,
   /** Light in the shadow band: cool, hue-shifted towards blue, and clearly darker. */
-  shadowTint: 0x8089bb,
+  shadowTint: 0x7c86a6,
   /** Fill light added to every band. */
   ambient: 0x15161f,
 } as const satisfies Record<string, number>;
