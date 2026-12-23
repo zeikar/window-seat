@@ -11,6 +11,8 @@ import {
   Vector3,
   Vector4,
   type Camera,
+  DataTexture,
+  LinearFilter,
   type DataArrayTexture,
   type IUniform,
   type WebGLRenderer,
@@ -35,6 +37,8 @@ import {
   type CloudLayerSpec,
 } from '../config';
 import type { Palette } from '../palette';
+import { ANIME, glsl } from './anime/look';
+import { paintSky, SKY_SPAN } from './anime/skyPaint';
 import { createRandom } from '../sim/random';
 import { atmosphereUniforms } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
@@ -77,10 +81,31 @@ ${SKY_COLOR_GLSL}
 uniform vec3 uSunDiscRadiance;
 uniform float uSunDiscCos;
 varying vec3 vDir;
+${ANIME ? `
+uniform sampler2D uPanorama;
+uniform float uPanoramaTurn;
+vec3 paintedClouds(vec3 sky, vec3 d) {
+  vec2 at = vec2(degrees(atan(d.x, -d.z)) + uPanoramaTurn, degrees(atan(d.y, length(d.xz))));
+  vec2 uv = vec2(at.x / ${(2 * SKY_SPAN.azimuth).toFixed(1)} + 0.5, (at.y - ${SKY_SPAN.bottom.toFixed(1)}) / ${(SKY_SPAN.top - SKY_SPAN.bottom).toFixed(1)});
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return sky;
+  vec4 t = textureLod(uPanorama, uv, 0.0);
+  float sunward = max(dot(normalize(d.xz), uSunFlat), 0.0);
+  vec3 shade = mix(${glsl(ANIME.cloud.shadeHigh)}, ${glsl(ANIME.cloud.shadeLow)}, smoothstep(0.15, 0.95, t.g));
+  // Towards the sun its light soaks further in and its edges burn.
+  vec3 edge = ${glsl(ANIME.cloud.edge)};
+  vec3 lit = mix(${glsl(ANIME.cloud.lit)}, ${glsl(ANIME.cloud.top)}, smoothstep(0.62, 1.0, t.r));
+  vec3 light = mix(edge, lit, smoothstep(0.3, 0.72, t.r));
+  vec3 c = mix(shade, light, smoothstep(0.05, 0.42, t.r));
+  c += uSunGlow * ${ANIME.glow[1].toFixed(3)} * 0.5 * sunward * sunward * sunward * sunward * t.b;
+  float haze = 0.75 * (1.0 - smoothstep(1.0, 8.5, at.y));
+  c = mix(c, mix(sky, ${glsl(ANIME.cloud.haze)}, 0.4), haze);
+  return mix(sky, c, t.a);
+}` : ''}
 
 void main() {
   // The graded sky (below the horizon, the painted ground haze), read from the sky-view table.
   vec3 color = skyColor(vDir);
+  ${ANIME ? 'color = paintedClouds(color, vDir);' : ''}
 
   // The sun's disc in HDR, limb-darkened (cooler and dimmer towards its edge), with a soft rim.
   // Found from the interpolated direction with a margin, then measured on the unit one. Its
@@ -349,6 +374,8 @@ export class Sky {
   /** Cosine of the sun disc's radius (the look's, shared): above 1 while capturing, so no disc is drawn. */
   private readonly discCos: IUniform<number>;
   private layerCount: number;
+  /** SPIKE: the painted panorama's sway (deg). */
+  private readonly turn: IUniform<number> = { value: 0 };
   /**
    * Which layers are shown, so their textures and buffers are on the GPU: kept apart from their
    * meshes' visibility, which a test may turn off for a frame (the debug handle).
@@ -361,7 +388,7 @@ export class Sky {
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
-      uniforms: { ...skyColorUniforms(look) },
+      uniforms: { ...skyColorUniforms(look), ...(ANIME ? { uPanorama: { value: panorama() }, uPanoramaTurn: this.turn } : {}) },
       vertexShader: DOME_VERTEX,
       fragmentShader: DOME_FRAGMENT,
       side: BackSide,
@@ -397,6 +424,7 @@ export class Sky {
     this.layerCount = 0;
     this.shown = this.layers.map(() => false);
     this.setLayers(options.layers ?? this.layers.length);
+    if (ANIME) this.ring.visible = false;
     this.object.add(this.ring);
   }
 
@@ -517,8 +545,19 @@ export class Sky {
     this.swayTime = (this.swayTime + dt) % SKY_CLOUD_DRIFT_PERIOD_S;
     // The sway sets off the way the landscape slides past, against the direction of travel
     // (TRAVEL_SCREEN_X): a positive turn about y moves the clouds towards -x.
+    this.turn.value = TRAVEL_SCREEN_X * SKY_CLOUD_DRIFT_AMPLITUDE_DEG * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
     this.ring.rotation.y = TRAVEL_SCREEN_X * SWAY_AMPLITUDE_RAD * Math.sin((this.swayTime / SKY_CLOUD_DRIFT_PERIOD_S) * Math.PI * 2);
   }
+}
+
+/** SPIKE: the painted cloud panorama of the look in force. */
+function panorama(): DataTexture {
+  const width = 4096;
+  const { height, data } = paintSky(ANIME!.scene, width, width / 4);
+  const t = new DataTexture(data, width, height);
+  t.magFilter = t.minFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** A layer's billboards as instances of the shared quad: centre and width, shape and mirroring. */

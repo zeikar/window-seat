@@ -1,3 +1,4 @@
+import { ANIME, paintedSkyGlsl } from '../anime/look';
 import {
   BufferGeometry,
   Camera,
@@ -162,7 +163,9 @@ export const SKY_VIEW_GLSL = /* glsl */ `
 ${SUN_FLAT_GLSL}
 uniform sampler2D uSkyViewLut;
 
+${ANIME ? paintedSkyGlsl(ANIME) : ''}
 vec3 skyView(vec3 d) {
+  ${ANIME ? 'if (true) return paintedSky(d);' : ''}
   float cosAz = dot(d.xz, uSunFlat) * inversesqrt(max(dot(d.xz, d.xz), 1e-8));
   vec2 x = vec2(sqrt(max(0.5 - 0.5 * cosAz, 0.0)), 0.5 + 0.5 * sign(d.y) * sqrt(abs(d.y)));
   vec2 size = ${vec2Literal(ATMOSPHERE_SKY_VIEW_LUT)};

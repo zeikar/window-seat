@@ -1,3 +1,4 @@
+import { ANIME, cloudShadeGlsl } from '../anime/look';
 import { UniformsLib, UniformsUtils, type IUniform, type ShaderMaterial } from 'three';
 import { SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../../config';
 
@@ -61,6 +62,7 @@ export const SHADOW_VERTEX_GLSL = /* glsl */ `
  * A mesh with `receiveShadow` off (the far band) is lit.
  */
 export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
+${ANIME ? cloudShadeGlsl(ANIME) : ''}
 #if defined(SURFACE_SHADOWS) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
   struct DirectionalLightShadow {
     float shadowIntensity;
@@ -96,7 +98,7 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
     }
     return mix(1.0, lit, cascade.shadowIntensity);
   }
-  float sunShadow() {
+  float castShadow() {
     if (!receiveShadow) return 1.0;
     float fade = smoothstep(uSunShadowFar * ${(1 - SUN_SHADOW_FADE_FRACTION).toFixed(4)}, uSunShadowFar, vSunViewDepth);
     if (fade >= 1.0) return 1.0;
@@ -115,8 +117,9 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
     return mix(shadow, 1.0, fade);
   }
 #else
-  float sunShadow() { return 1.0; }
+  float castShadow() { return 1.0; }
 #endif
+float sunShadow() { return castShadow()${ANIME ? ' * cloudShade(vWorld)' : ''}; }
 `;
 
 /** The lights uniforms three.js wires a `lights: true` material to: one set per material. */

@@ -7,6 +7,8 @@
 // shadows a cool, nearly neutral blue: white in the shade is a cool white, never violet, grey or
 // black.
 
+import { ANIME } from './render/anime/look';
+
 /** One band of the shared toon ramp: it starts at an `N·L` of `from` and lights to `level`. */
 export interface RampStop {
   /** `N·L` (0–1) at which this band begins. */
@@ -256,10 +258,10 @@ export const GOLDEN_HOUR: Palette = {
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
-export const ACTIVE_PALETTE: Palette = GOLDEN_HOUR;
+export const ACTIVE_PALETTE: Palette = { ...GOLDEN_HOUR, ...ANIME?.palette };
 
 /** Cleared behind the sky dome: matches the horizon, so a first frame never flashes. */
-export const CLEAR_COLOR = GOLDEN_HOUR.horizon;
+export const CLEAR_COLOR = ANIME?.sky[0]?.[1] ?? GOLDEN_HOUR.horizon;
 
 /** The neutral base colour: multiplying by it leaves a baked texture's colours as painted. */
 export const NEUTRAL_ALBEDO = 0xffffff;

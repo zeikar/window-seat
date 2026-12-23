@@ -1,3 +1,4 @@
+import { ANIME, glsl } from '../anime/look';
 import type { Vector3 } from 'three';
 import { AERIAL_START_M, CAMERA_HEIGHT, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
 import type { Look } from '../toon';
@@ -66,6 +67,7 @@ vec3 atmosphereThrough(float rise, float dist) {
 vec3 aerialSky(float sunward, float lift) {
   float s = max(sunward, 0.0);
   s *= s;
+  ${ANIME ? `if (true) return mix(${glsl(ANIME.haze[0])}, ${glsl(ANIME.haze[1])}, s);` : ''}
   return uAerialSky[0] + uAerialSky[1] * s + (uAerialSky[2] + uAerialSky[3] * s) * lift;
 }
 vec3 atmosphereBlend(vec3 color, vec3 sky, vec3 through) {

@@ -1,3 +1,4 @@
+import { ANIME } from './render/anime/look';
 // Tunable values, one flat list of exported constants. Units are in the names or comments.
 
 // Renderer
@@ -887,10 +888,10 @@ export const RIDGE_LAYERS: readonly {
 }[] = [
   // The nearest slope: bumpy and dark, hiding the far plain. In places a wooded hill over the
   // fields, in others only the tree line at its foot, so it never reads as one long wall.
-  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 30, swell: { wavelength: 380, low: 0.1 } },
-  { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
-  { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
-  { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4 * (ANIME?.ridge[0] ?? 1), maxHeight: 30 * (ANIME?.ridge[0] ?? 1), swell: { wavelength: 380, low: 0.1 } },
+  { depth: 450, step: 20, wavelength: 320, minHeight: 15 * (ANIME?.ridge[1] ?? 1), maxHeight: 70 * (ANIME?.ridge[1] ?? 1) },
+  { depth: 1100, step: 40, wavelength: 700, minHeight: 50 * (ANIME?.ridge[2] ?? 1), maxHeight: 170 * (ANIME?.ridge[2] ?? 1) },
+  { depth: 2400, step: 50, wavelength: 1500, minHeight: 120 * (ANIME?.ridge[3] ?? 1), maxHeight: 380 * (ANIME?.ridge[3] ?? 1) },
 ];
 
 // Line layout (world/biomes.ts, world/line.ts)
