@@ -315,9 +315,12 @@ float cabinSunlight(vec3 p, vec3 l) {
   vec2 at = vec2(uGloss > 0.5 ? 0.0 : p.x + l.x * t, p.y + l.y * t);
   // Across the aisle there is a row of windows, each this one the other way round.
   if (behind) at.x = floor(at.x * ${f(1 / TRAIN_WINDOW_PITCH_M)} + 0.5) * ${f(TRAIN_WINDOW_PITCH_M)} - at.x;
-  float lit = cabinOpening(at, w) * smoothstep(-w, w, abs(at.x - uCabinGlass.y) - uCabinGlass.z);
-  float over = p.y + l.y * (uCabinBack.y - p.z) / l.z - uCabinBack.x;
-  return lit * (!behind && p.z > uCabinBack.y ? smoothstep(-w, w, over) : 1.0);
+  float lit = cabinOpening(at, w);
+  if (lit <= 0.0) return 0.0;
+  lit *= smoothstep(-w, w, abs(at.x - uCabinGlass.y) - uCabinGlass.z);
+  // The bench's back stands in the way of a sun ahead alone.
+  if (behind || p.z <= uCabinBack.y) return lit;
+  return lit * smoothstep(-w, w, p.y + l.y * (uCabinBack.y - p.z) / l.z - uCabinBack.x);
 }
 
 // The room, as brushed metal at p mirrors it along r.
