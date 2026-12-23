@@ -101,8 +101,7 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   float fresnel = ${f(SURFACES.water.f0)} + ${f(1 - SURFACES.water.f0)} * c2 * c2 * c;
   // Mirrored in the facet, and never from below the horizon.
   vec3 r = dir + (2.0 * ndv / dot(n, n)) * n;
-  float wave = slope.x + slope.y;
-  vec4 cloud = mirroredCloud(r, wave);
+  vec3 up = r;
   r.y = sqrt(r.y * r.y + mirror.x * mirror.x) + 2.0 * grown.y;
   vec3 mirrored = waterPaint(dir, slope);
   #ifdef SURFACE_ENV_MAP
@@ -112,9 +111,15 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
     // as a wave mirrors the sky some way up.
     mirrored = mix(aerialSky(0.6 * dot(dir.xz, uSunFlat), 0.8), mirrored, uWaterMirror.x);
   #endif
-  // The tower above it, laid in the water as the hour has it, whole or in strokes by how far it holds together.
-  float held = mirror.w * smoothstep(${f(CLOUD_IN_WATER.strokes[0])}, ${f(CLOUD_IN_WATER.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.breaks)} * wave);
-  mirrored = mix(mirrored, cloud.rgb, cloud.a * uWaterMirror.z * held);
+  // The tower above it, laid in the water as the hour has it, whole or in strokes by how far it holds
+  // together; not looked for where the hour or the water has none.
+  float towers = uWaterMirror.z * mirror.w;
+  if (towers > 0.0) {
+    float wave = slope.x + slope.y;
+    vec4 cloud = mirroredCloud(up, wave);
+    float whole = smoothstep(${f(CLOUD_IN_WATER.strokes[0])}, ${f(CLOUD_IN_WATER.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.breaks)} * wave);
+    mirrored = mix(mirrored, cloud.rgb, cloud.a * towers * whole);
+  }
   vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
 
   // Towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
