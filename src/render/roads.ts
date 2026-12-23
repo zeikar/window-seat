@@ -42,10 +42,10 @@ import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, t
 /**
  * The ground material's `aKind` of each surface it draws (render/worldMaterials.ts): a paddy's
  * water, a dry field, a lane, a farm track, a ditch's concrete and its water, plain grass (the
- * verge, an orchard's floor), a paddy's raised levee (render/parcels.ts), and a hamlet lot's bare
- * yard and its garden (world/hamlets.ts).
+ * verge, an orchard's floor), a paddy's raised levee (render/parcels.ts), a hamlet lot's bare
+ * yard and its garden (world/hamlets.ts), and a forest's or a grove's floor (render/forests.ts).
  */
-export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7, yard: 8, garden: 9 } as const;
+export const GROUND_KIND = { paddy: 0, field: 1, lane: 2, track: 3, concrete: 4, water: 5, grass: 6, levee: 7, yard: 8, garden: 9, forest: 10 } as const;
 export type GroundKind = (typeof GROUND_KIND)[keyof typeof GROUND_KIND];
 
 /** How far below the ground the sides of a road or ditch reach, under the strips round it (m). */
@@ -189,6 +189,10 @@ export function roadTop(road: LandRoad): number {
 /** Whether a face across the line at chunk-local `x` is the chunk's to draw (world/line.ts, ownsPoint). */
 const owns = (length: number, x: number): boolean => x >= 0 && x < length;
 
+/** A road's `aShade`: which way it runs, so the shader knows which way its ruts' sides lean. */
+export const ROAD_ACROSS_SHADE = 0;
+export const ROAD_ALONG_SHADE = 1;
+
 /**
  * A road: its top (its width across `local.x`, so the shader finds its edges, ruts and crown),
  * its side turned towards the line and its ends. A crossing's lane's side at the ramp's foot is under the
@@ -202,7 +206,7 @@ function writeRoad(w: GroundWriter, r: LandRoad, length: number): void {
   const kind = r.kind === 'lane' ? GROUND_KIND.lane : GROUND_KIND.track;
   const dx = r.x1 - r.x0;
   const dl = r.lateral1 - r.lateral0;
-  const shade = 0.5;
+  const shade = r.axis === 'across' ? ROAD_ACROSS_SHADE : ROAD_ALONG_SHADE;
   if (r.axis === 'across') {
     // Across its width along the line, along it across the line.
     w.quad('up', x0, x1, r.lateral0, r.lateral1, top, top, kind, shade, x0 - r.x0, 0, x1 - x0, dl, dx, dl);

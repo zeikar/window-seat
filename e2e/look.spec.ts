@@ -5,7 +5,7 @@ import { PRESETS } from '../src/render/quality';
 import { BAKE_WALL_CLOCK_SLACK, MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
-import { openView, SMALL_VIEWPORT, UNGRADED, watchProblems } from './views';
+import { openView, SMALL_VIEWPORT, stopLoop, UNGRADED, watchProblems } from './views';
 
 type Pixel = [number, number, number, number];
 
@@ -19,7 +19,13 @@ const hue = ([r, g, b]: Pixel): number => {
 };
 const chroma = ([r, g, b]: Pixel): number => Math.max(r, g, b) - Math.min(r, g, b);
 
-test('the golden-hour sky renders with clouds and no WebGL errors', async ({ page }, testInfo) => {
+/**
+ * Load the app and let it run: the page's errors and its WebGL and shader messages, collected
+ * from the start, and the loop stopped after its first frames. Every read below draws its own
+ * frame, and would otherwise wait behind those the loop goes on drawing (a second each on a slow
+ * CI runner).
+ */
+async function loadAndHold(page: Page): Promise<string[]> {
   const problems: string[] = [];
   page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
   page.on('console', (msg) => {
@@ -34,7 +40,12 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
 
   await page.goto('./');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
+  await stopLoop(page);
+  return problems;
+}
 
+test('the golden-hour sky renders with clouds and no WebGL errors', async ({ page }, testInfo) => {
+  const problems = await loadAndHold(page);
   const state = await page.evaluate(() => {
     const h = window.__windowSeat;
     return h && { clouds: h.clouds, cloudsInView: h.cloudsInView, bakes: h.bakes, lutBakes: h.gradeLut.bakes };
@@ -43,11 +54,6 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   expect(state?.cloudsInView).toBeGreaterThan(0);
   // The textures were painted exactly once, at startup, however many frames have run.
   expect(state?.bakes).toBe(1);
-  // Low draws every surface flat, so its startup paints and bakes no normal and ORM maps (#51):
-  // they are baked when a preset first draws them (at the end of this test).
-  const lowBake = await page.evaluate(() => window.__windowSeat!.bakeTimes);
-  expect(lowBake.mapsMs).toBe(0);
-  expect(lowBake.paintMs).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
   // Nor does Low bake the grade's LUT (#59): it has no final pass to read it.
   expect(state?.lutBakes).toBe(0);
 
@@ -55,16 +61,16 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // straight out, a little above the canvas's middle. The streamed world's ridges stand there,
   // so look at the sky alone.
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(false));
-  const sample = (x: number, y: number): Promise<Pixel> =>
-    page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
 
   // Just above the horizon (below every cloud's base): warm, saturated amber / peach / rose,
   // frame right (towards the sun) included. The physical sky (#52) keeps it: its art direction
   // pulls the hue to the palette's horizon colours.
   const expectWarmHorizon = async (where: string): Promise<void> => {
-    for (const x of [0.2, 0.5, 0.8]) {
-      const pixel = await sample(x, horizonY - 0.01);
+    const across = [0.2, 0.5, 0.8];
+    const pixels = await page.evaluate((points) => window.__windowSeat!.readPixels(points), across.map((x): [number, number] => [x, horizonY - 0.01]));
+    for (const [i, x] of across.entries()) {
+      const pixel = pixels[i]!;
       expect(pixel[0], `${where}, horizon at ${x}: ${pixel}`).toBeGreaterThan(pixel[2]);
       expect(chroma(pixel), `${where}, horizon at ${x}: ${pixel}`).toBeGreaterThan(40);
     }
@@ -117,16 +123,30 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
     window.__windowSeat!.setSunElevation(el);
   }, [palette.sunAzimuthDeg, palette.sunElevationDeg] as const);
 
-  // The surface material on the GPU, against its CPU mirror (e2e/surfaceProbe.ts). High's
-  // variants are probed by e2e/visualPresets.spec.ts.
-  await expectSurfaceProbe(page, 'Low');
-
-  await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
+  await page.evaluate(() => {
+    window.__windowSeat!.setWorldVisible(true);
+    window.__windowSeat!.readPixel(0.5, 0.5);
+  });
   const screenshot = await page.screenshot({
     fullPage: true,
     path: testInfo.outputPath('golden-hour-sky.png'),
   });
   await testInfo.attach('golden-hour-sky', { body: screenshot, contentType: 'image/png' });
+
+  expect(problems).toEqual([]);
+});
+
+test('the surfaces draw as their CPU mirror, and their maps bake once, at the switch to Medium', async ({ page }, testInfo) => {
+  const problems = await loadAndHold(page);
+  // Low draws every surface flat, so its startup paints and bakes no normal and ORM maps (#51):
+  // they are baked when a preset first draws them (below).
+  const lowBake = await page.evaluate(() => window.__windowSeat!.bakeTimes);
+  expect(lowBake.mapsMs).toBe(0);
+  expect(lowBake.paintMs).toBeLessThanOrEqual(STARTUP_BAKE_BUDGET_MS);
+
+  // The surface material on the GPU, against its CPU mirror (e2e/surfaceProbe.ts). High's
+  // variants are probed by e2e/visualPresets.spec.ts.
+  await expectSurfaceProbe(page, 'Low');
 
   // Q to Medium, the first preset that draws the maps: they are baked at the switch, once.
   // Reported (the CI log and the test's annotations), and annotated over their budget. Their

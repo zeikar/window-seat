@@ -580,6 +580,151 @@ export function bakeWaves(seed: number): Raster {
   return raster;
 }
 
+// The land's relief (#70; render/relief.ts).
+
+/**
+ * The hillside tile: lattice cells across and up it (few and tall, so its spurs run down the
+ * slope), its octaves, each `fall` of the last's height, and how far (texels) the spurs wander.
+ */
+const HILL_RELIEF = { along: 5, up: 3, octaves: 3, fall: 0.42, wander: 44 } as const;
+
+/** The clump tile: a dome in each of `cells` × `cells` jittered cells, of a radius (texels) that covers them. */
+const CLUMP_RELIEF = { cells: 12, radius: [15, 23] as Range } as const;
+/**
+ * The woods over the hillside tile: the clump tile again, `along` and `up` times over it (whole
+ * numbers, so it still wraps; crowns as wide as high under config.ts's RIDGE_HILL_ASPECT), and
+ * their `share` of its slopes.
+ */
+const WOODS_RELIEF = { along: 5, up: 3, share: 0.6 } as const;
+/** A slope this many times the tile's RMS slope is the steepest kept. */
+const RELIEF_CLIP = 2.2;
+
+/** A row of a height field's slopes (rise per texel along the line and up) from the rows above and below it, and the sum of their squares. */
+function slopeRow(height: Float32Array, size: number, o: number, up: number, down: number, slopes: Float32Array): number {
+  const last = size - 1;
+  let sum = 0;
+  for (let x = 0; x < size; x++) {
+    const sx = height[o + ((x + 1) & last)]! - height[o + ((x + last) & last)]!;
+    const sy = height[up + x]! - height[down + x]!;
+    slopes[(o + x) * 2] = sx;
+    slopes[(o + x) * 2 + 1] = sy;
+    sum += sx * sx + sy * sy;
+  }
+  return sum;
+}
+
+/** Scale a row of `count` slopes, held to ±1. */
+function scaleRow(slopes: Float32Array, o: number, count: number, k: number): void {
+  for (let i = o; i < o + count; i++) slopes[i] = Math.min(Math.max(slopes[i]! * k, -1), 1);
+}
+
+/** A height field's slopes over RELIEF_CLIP times their RMS, held to ±1. */
+function unitSlopes(height: Float32Array, size: number): Float32Array {
+  const slopes = new Float32Array(size * size * 2);
+  let sum = 0;
+  // The first row is the tile's top.
+  for (let y = 0; y < size; y++) sum += slopeRow(height, size, y * size, mod(y - 1, size) * size, mod(y + 1, size) * size, slopes);
+  const k = 1 / (RELIEF_CLIP * Math.sqrt(sum / slopes.length));
+  for (let y = 0; y < size; y++) scaleRow(slopes, y * size * 2, size * 2, k);
+  return slopes;
+}
+
+/** Raise a row to a dome of radius `r` round `cx`, `dy` rows away, that stands on `base`. */
+function domeRow(height: Float32Array, o: number, last: number, cx: number, dy: number, r: number, base: number): void {
+  for (let x = Math.ceil(cx - r); x < cx + r; x++) {
+    const dx = x - cx;
+    const t = 1 - (dx * dx + dy * dy) / (r * r);
+    if (t <= 0) continue;
+    const i = o + (x & last);
+    height[i] = Math.max(height[i]!, base + r * t);
+  }
+}
+
+/** The heights of a tile crowded with rounded domes. */
+function clumpHeights(size: number, rng: Random): Float32Array {
+  const height = new Float32Array(size * size);
+  const { cells, radius } = CLUMP_RELIEF;
+  const cell = size / cells;
+  const last = size - 1;
+  for (let c = 0; c < cells ** 2; c++) {
+    const cx = ((c % cells) + rng.range(0.1, 0.9)) * cell;
+    const cy = (Math.floor(c / cells) + rng.range(0.1, 0.9)) * cell;
+    const r = rng.range(...radius);
+    const base = rng.range(1, 1.5) * r;
+    for (let y = Math.ceil(cy - r); y < cy + r; y++) domeRow(height, (y & last) * size, last, cx, y - cy, r, base);
+  }
+  return height;
+}
+
+/** Add a row of noise to a row of heights, folded into ridges of `height` with sharp crests. */
+function ridgeRow(heights: Float32Array, noise: Float32Array, o: number, size: number, height: number): void {
+  for (let i = o; i < o + size; i++) heights[i]! += height * (1 - Math.abs(2 * noise[i]! - 1));
+}
+
+/** A row of heights shifted along by its noise, up to half of `wander` texels either way. */
+function wanderRow(straight: Float32Array, shift: Float32Array, o: number, size: number, wander: number, out: Float32Array): void {
+  const last = size - 1;
+  for (let x = 0; x < size; x++) {
+    const at = x + size + (shift[o + x]! - 0.5) * wander;
+    const i = Math.floor(at);
+    const a = straight[o + (i & last)]!;
+    out[o + x] = a + (straight[o + ((i + 1) & last)]! - a) * (at - i);
+  }
+}
+
+/** Encode a row of the relief: the hillside under its woods (the clumps' row at `wooded`, `along` times over), and the clumps. */
+function storeRelief(hills: Float32Array, clumps: Float32Array, o: number, wooded: number, size: number, along: number, share: number, data: Uint8Array | Uint8ClampedArray): void {
+  const last = size - 1;
+  for (let x = 0; x < size; x++) {
+    const i = (o + x) * 2;
+    const w = (wooded + ((x * along) & last)) * 2;
+    data[i * 2] = toByte(Math.min(Math.max(hills[i]! + share * clumps[w]!, -1), 1) * 0.5 + 0.5);
+    data[i * 2 + 1] = toByte(Math.min(Math.max(hills[i + 1]! + share * clumps[w + 1]!, -1), 1) * 0.5 + 0.5);
+    data[i * 2 + 2] = toByte(clumps[i]! * 0.5 + 0.5);
+    data[i * 2 + 3] = toByte(clumps[i + 1]! * 0.5 + 0.5);
+  }
+}
+
+/**
+ * The land's relief as slopes, encoded as the waves' are: a wooded hillside in R (along the line)
+ * and G (up the slope), spurs of ridged noise with sharp crests under a cover of tree crowns; and
+ * rounded domes in B and A, crowded so that only the creases between them are sharp (tree crowns,
+ * tussocks or clods, by the scale they are read at). Each is −1…1 over RELIEF_CLIP times its RMS,
+ * so one sharp crease doesn't flatten the rest. Both wrap and are level on the whole, so their
+ * mipmaps flatten to a plain surface. Painted at startup, as every preset draws it.
+ */
+export function bakeRelief(seed: number): Raster {
+  const size = WAVE_TILE_SIZE;
+  const rng = createRandom(seed);
+  const { along, up, octaves, fall, wander } = HILL_RELIEF;
+  const straight = new Float32Array(size * size);
+  for (let k = 0; k < octaves; k++) {
+    const noise = fbm(size, size, along << k, up << k, 1, rng);
+    for (let y = 0; y < size; y++) ridgeRow(straight, noise, y * size, size, fall ** k);
+  }
+  const shift = fbm(size, size, 3, 4, 2, rng);
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) wanderRow(straight, shift, y * size, size, wander, heights);
+  const hills = unitSlopes(heights, size);
+  const clumps = unitSlopes(clumpHeights(size, rng), size);
+
+  const raster = createRasterOf(size, size);
+  const woods = WOODS_RELIEF;
+  for (let y = 0; y < size; y++) storeRelief(hills, clumps, y * size, ((y * woods.up) % size) * size, size, woods.along, woods.share, raster.data);
+  return raster;
+}
+
+/** The slope tiles' layers in their one array texture ({@link slopeTexture}). */
+export const WAVE_LAYER = 0;
+export const RELIEF_LAYER = 1;
+
+/** The waves' and the land's relief's slopes, one layer each of one texture, for every preset. */
+export function slopeTexture(waves: Raster, relief: Raster): DataArrayTexture {
+  const texture = arrayTexture(waves.width, waves.height, 2, true);
+  fillLayers(texture, [waves, relief]);
+  return texture;
+}
+
 /** Salts of each tile's seed, so the tiles' noise is independent. */
 const TILE_SALT: Readonly<Record<MapTile, number>> = {
   grass: 301,

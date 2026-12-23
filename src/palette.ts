@@ -280,6 +280,11 @@ export const ALBEDO = {
   pylon: [0x4b4d5c, 0x7d8088, 0x9a9ca2],
   /** Far silhouettes, nearest layer (the tree line) first; aerial perspective pales them further. */
   ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
+  /**
+   * The same silhouettes' slopes turned to the sun: woods in the last light, a warm rose brown, and
+   * ever nearer the silhouette's own colour further off (the light multiplies them).
+   */
+  ridgeLit: [0x566440, 0x82767a, 0x988a9c, 0x968cb0],
   /** Tints over the grass texture: dry fields between the shades, levees the lightest. */
   fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
   /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
@@ -648,6 +653,9 @@ export const LAND = {
   ditchWater: 0x6f8f84,
   /** A house's yard: bare, swept earth, sandier and paler than a farm track, from lot to lot. */
   yard: [0xb7a07a, 0xc9b48c],
+  /** A dry field's furrows: its turned soil, and the straw left standing on the ridges between. */
+  fieldSoil: 0x6b5530,
+  stubble: 0xcfae5c,
   /** A garden's dug soil. */
   gardenSoil: 0x6a5138,
   /** Its rows of vegetables, from lot to lot. */
@@ -735,6 +743,6 @@ export const FOREST = {
   /** Bamboo: its plumes, a pale yellow-green. */
   bamboo: [0x446a30, 0x6c9340, 0x9dbb58, 0xcfdc85],
   bark: [0x35271f, 0x4d392b, 0x67503c],
-  /** The forest floor, over the grass texture. */
-  floor: 0x5f7a52,
+  /** The forest floor: moss and fern, and the leaf litter between them. */
+  floor: [0x55703a, 0x8f6f42],
 } as const;
