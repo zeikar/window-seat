@@ -1,8 +1,8 @@
 import {
-  AddEquation, BufferAttribute, Color, CustomBlending, DoubleSide, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, LinearFilter,
+  AddEquation, BufferAttribute, Color, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, LinearFilter,
   LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
-import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, type TreePicture } from './treePictures';
+import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, onGrid, type TreePicture } from './treePictures';
 
 /*
  * The trees' pictures (treePictures.ts) painted by the GPU as instanced quads: the library of
@@ -11,21 +11,23 @@ import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, type
  * coverage.
  *
  * The atlas is painted a few pictures at a time, so that the ride starts at once: a picture is
- * painted into each of its mip levels by itself, scissored to its place, so none of the others is
- * touched or read. What is
- * not yet painted is clear, and draws nothing.
+ * painted into each of its mip levels by itself, every dab cut off at its picture's edge, so none of
+ * the others is touched or read. What is not yet painted is clear, and draws nothing.
  */
 const VERTEX = /* glsl */ `
 attribute vec4 aAt;
 attribute vec4 aLeaf;
 attribute vec4 aStamp;
+attribute vec4 aBox;
 uniform vec2 uSize;
 uniform float uTexel;
 varying vec4 vStamp;
 varying vec3 vLib;
 varying vec2 vOn;
 varying vec4 vPaint;
+flat varying vec4 vBox;
 void main() {
+  vBox = aBox;
   float c = cos(aLeaf.x);
   float s = sin(aLeaf.x);
   vec2 hs = aAt.zw;
@@ -54,7 +56,11 @@ varying vec4 vPaint;
 varying vec4 vStamp;
 varying vec3 vLib;
 uniform sampler2D uLibrary;
+uniform float uTexel;
+flat varying vec4 vBox;
 void main() {
+  vec2 here = gl_FragCoord.xy * uTexel;
+  if (any(lessThan(here, vBox.xy)) || any(greaterThan(here, vBox.zw))) discard;
   if (vStamp.x >= 0.0) {
     vec4 t = texture2D(uLibrary, vLib.xy);
     if (t.a < 0.02) discard;
@@ -126,12 +132,19 @@ export class TreePainter {
     this.renderer = renderer;
     // A context the browser took and gave back has lost the pictures: paint them again.
     renderer.domElement.addEventListener('webglcontextrestored', this.restart);
-    this.library = new WebGLRenderTarget(LIBRARY.columns * LIBRARY.w, LIBRARY.rows * LIBRARY.h, { minFilter: LinearMipmapNearestFilter, generateMipmaps: true, depthBuffer: false });
+    const [w, h] = this.librarySize();
+    this.library = new WebGLRenderTarget(w, h, { minFilter: LinearMipmapNearestFilter, generateMipmaps: true, depthBuffer: false });
     this.library.texture.name = 'tree-clumps';
     this.within(() => {
       renderer.setRenderTarget(this.library);
       renderer.compile(this.scene, this.camera);
     });
+  }
+
+  /** The library's texels: half its dabs' own where no picture is high enough to show them (Low). */
+  private librarySize(): [number, number] {
+    const k = this.pictures.some((p) => p.h > 256) ? 1 : 0.5;
+    return [LIBRARY.columns * LIBRARY.w * k, LIBRARY.rows * LIBRARY.h * k];
   }
 
   private readonly restart = (): void => {
@@ -151,6 +164,11 @@ export class TreePainter {
     this.target = target;
     this.texture.value = target.texture;
     this.pictures = pictures;
+    const [w, h] = this.librarySize();
+    if (this.library && this.library.width !== w) {
+      this.library.setSize(w, h);
+      this.stamped = false;
+    }
     this.painted = pictures.map(() => false);
     this.left = pictures.length;
     this.cleared = false;
@@ -169,25 +187,28 @@ export class TreePainter {
     const { renderer, target, library } = this;
     if (!renderer || !target || !library || this.measure === 'off') return;
     const from = performance.now();
-    const lists: { readonly picture: TreePicture; readonly dabs: number[] }[] = [];
+    const list: number[] = [];
+    const boxes: number[] = [];
+    let count = 0;
     for (const i of which) {
       if (this.painted[i] !== false) continue;
-      const list = { picture: this.pictures[i]!, dabs: [] };
-      dabPicture(list.picture, list.dabs);
-      lists.push(list);
+      const p = this.pictures[i]!;
+      dabPicture(p, list);
+      while (boxes.length * DAB_FLOATS < list.length * 4) boxes.push(p.x, p.y, p.x + onGrid(p.w), p.y + onGrid(p.h));
+      count++;
       this.painted[i] = true;
       this.left--;
     }
-    if (lists.length === 0) return;
-    if (this.measure) this.steps.push({ what: 'lists', pictures: lists.length, ms: performance.now() - from });
+    if (count === 0) return;
+    if (this.measure) this.steps.push({ what: 'lists', pictures: count, ms: performance.now() - from });
     this.within(() => {
       if (!this.stamped) {
         const own: number[] = [];
         dabLibrary(own);
         this.mesh.material.uniforms.uLibrary!.value = null;
         // The first draw waits for the program.
-        this.step('brush', 0, () => this.draw([0, 0, 1, 1, 0, 0, 0, 0, -1, 0, 0, 0], library, 0, true));
-        this.step('clumps', 0, () => this.draw(own, library, 0, true));
+        this.step('brush', 0, () => this.draw([0, 0, 1, 1, 0, 0, 0, 0, -1, 0, 0, 0], library));
+        this.step('clumps', 0, () => this.draw(own, library));
         this.stamped = true;
       }
       if (!this.cleared) {
@@ -200,13 +221,11 @@ export class TreePainter {
         this.cleared = true;
       }
       this.mesh.material.uniforms.uLibrary!.value = library.texture;
-      this.step('pictures', lists.length, () => {
-        for (const { picture, dabs } of lists) {
-          this.load(dabs);
-          for (let level = 0; level < ATLAS_LEVELS; level++) {
-            this.aim(target, level, picture);
-            renderer.render(this.scene, this.camera);
-          }
+      this.step('pictures', count, () => {
+        this.load(list, boxes);
+        for (let level = 0; level < ATLAS_LEVELS; level++) {
+          this.aim(target, level);
+          renderer.render(this.scene, this.camera);
         }
       });
     });
@@ -220,27 +239,26 @@ export class TreePainter {
     this.mesh.material.dispose();
   }
 
-  private load(dabs: number[]): void {
+  private load(dabs: number[], boxes?: number[]): void {
     this.mesh.geometry.dispose();
-    this.mesh.geometry = dabGeometry(dabs);
+    this.mesh.geometry = dabGeometry(dabs, boxes);
   }
 
-  private draw(dabs: number[], into: WebGLRenderTarget, level: number, clear: boolean): void {
+  /** Paint the library afresh with these. */
+  private draw(dabs: number[], library: WebGLRenderTarget): void {
     this.load(dabs);
-    this.aim(into, level);
-    if (clear) this.renderer!.clear(true, false, false);
+    this.aim(library, 0, (LIBRARY.columns * LIBRARY.w) / library.width);
+    this.renderer!.clear(true, false, false);
     this.renderer!.render(this.scene, this.camera);
   }
 
-  /** Draw into one level of a target, or into one picture's place there. */
-  private aim(target: WebGLRenderTarget, level: number, within?: TreePicture): void {
+  /** Draw into one level of a target, whose texels are this many of the dabs' own. */
+  private aim(target: WebGLRenderTarget, level: number, scale = 1): void {
     const { uSize, uTexel } = this.mesh.material.uniforms;
-    uSize!.value = [target.width, target.height];
-    uTexel!.value = 2 ** level;
+    uSize!.value = [target.width * scale, target.height * scale];
+    uTexel!.value = scale * 2 ** level;
     target.viewport.set(0, 0, Math.max(1, target.width >> level), Math.max(1, target.height >> level));
-    target.scissorTest = within !== undefined;
-    if (within) target.scissor.set(within.x >> level, within.y >> level, Math.ceil(within.w / 2 ** level), Math.ceil(within.h / 2 ** level));
-    else target.scissor.copy(target.viewport);
+    target.scissor.copy(target.viewport);
     this.renderer!.setRenderTarget(target, 0, level);
   }
 
@@ -263,7 +281,8 @@ export class TreePainter {
   }
 }
 
-function dabGeometry(dabs: readonly number[]): InstancedBufferGeometry {
+/** The quads of these dabs, each cut off at its box (min x, y, max x, y; none: at nothing). */
+function dabGeometry(dabs: readonly number[], boxes: readonly number[] = []): InstancedBufferGeometry {
   const buffer = new InstancedInterleavedBuffer(new Float32Array(Math.max(dabs.length, DAB_FLOATS)), DAB_FLOATS, 1);
   buffer.array.set(dabs);
   const g = new InstancedBufferGeometry();
@@ -271,6 +290,9 @@ function dabGeometry(dabs: readonly number[]): InstancedBufferGeometry {
   g.setAttribute('aAt', new InterleavedBufferAttribute(buffer, 4, 0));
   g.setAttribute('aLeaf', new InterleavedBufferAttribute(buffer, 4, 4));
   g.setAttribute('aStamp', new InterleavedBufferAttribute(buffer, 4, 8));
+  const box = new Float32Array((buffer.array.length / DAB_FLOATS) * 4);
+  for (let i = 0; i < box.length; i++) box[i] = boxes[i] ?? (i % 4 < 2 ? -1e6 : 1e6);
+  g.setAttribute('aBox', new InstancedBufferAttribute(box, 4));
   g.setIndex([0, 1, 2, 0, 2, 3]);
   g.instanceCount = dabs.length / DAB_FLOATS;
   return g;

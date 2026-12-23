@@ -1955,11 +1955,11 @@ export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
 /**
  * The undergrowth of a forest and a broadleaf grove (world/forests.ts): mounds, lower than they are
  * wide, at the feet of the trees. The share of trees with one, near the line (within `nearM` of it)
- * and farther off, and of the cells without a tree; near the line, the shares of those joined by a second and a third,
- * into one drift; their height, most near the lowest, and their crown's radius over their height. A
- * grove, tended, has this share of a forest's (`grove`).
+ * and farther off, and of the cells without a tree; near the line, the shares of those joined by a
+ * second and a third, into one drift; their height, most near the lowest, and their crown's radius
+ * over their height. A grove, tended, has this share of a forest's (`grove`).
  */
-export const UNDERGROWTH = { atTree: [0.95, 0.4], open: 0.08, nearM: 48, second: 0.6, third: 0.45, grove: 0.4, heightM: [0.7, 2.5], crown: [0.6, 1] } as const;
+export const UNDERGROWTH = { atTree: [1, 0.4], open: 0.08, nearM: 48, second: 0.6, third: 0.45, grove: 0.4, heightM: [0.7, 2.5], crown: [0.6, 1] } as const;
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
 /**

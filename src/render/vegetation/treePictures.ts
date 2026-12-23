@@ -330,11 +330,11 @@ export function dabPicture(p: TreePicture, out: number[]): void {
   for (const it of items) if (holds(it.z, it.wood)) it.draw();
 }
 
+/** A size in whole cells of the coarsest level's grid, so that no two pictures share a texel at any level. */
+export const onGrid = (size: number): number => Math.ceil(size / 2 ** (ATLAS_LEVELS - 1)) * 2 ** (ATLAS_LEVELS - 1);
+
 /** Lay pictures out on shelves in an atlas `width` texels wide; returns the height it takes. */
 export function layOut(pictures: readonly TreePicture[], width: number): number {
-  // On the coarsest level's grid, so that no two share a texel at any level.
-  const grid = 2 ** (ATLAS_LEVELS - 1);
-  const whole = (size: number): number => Math.ceil(size / grid) * grid;
   let x = 0;
   let y = 0;
   let shelf = 0;
@@ -346,8 +346,8 @@ export function layOut(pictures: readonly TreePicture[], width: number): number 
     }
     p.x = x;
     p.y = y;
-    x += whole(p.w);
-    shelf = Math.max(shelf, whole(p.h));
+    x += onGrid(p.w);
+    shelf = Math.max(shelf, onGrid(p.h));
   }
   return y + shelf;
 }

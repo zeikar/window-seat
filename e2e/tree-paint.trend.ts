@@ -79,6 +79,7 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
       `| all the others: lists and painting | ${of((s) => sum(s, 'lists', false) + sum(s, 'pictures', false), 'steps')} |`,
       `| **before the first frame, on the GPU** | ${within(before, TREE_PAINT_BUDGET_MS.beforeFirstFrame[quality])} |`,
       `| **the longest step after it** | ${within(later, TREE_PAINT_BUDGET_MS.laterStep)} |`,
+      `| the later steps, in order (medians) | ${steps.filter((s) => s.what === 'pictures').slice(1).map((_, i) => ms(median(samples.steps!.map((s) => s.steps.filter((step) => step.what === 'pictures')[i + 1]!.ms)))).join(', ')} |`,
       `| the longest later step | ${of((s) => longest(s, 'pictures'), 'steps')} |`, '',
       '| The ride | painting | `treepaint=off` |', '|---|---|---|',
       `| first frame done, from the page's start | ${of((s) => s.first, '')} | ${of((s) => s.first, 'off')} |`,

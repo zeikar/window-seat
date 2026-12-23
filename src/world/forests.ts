@@ -221,7 +221,8 @@ function plantParcel(
       // cell), if its crown stays inside the parcel and clear of every feature.
       const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number, as: Pick<Tree, 'fruit' | 'under'> = {}, crown = h * TREE_SHAPES[kind].crown): void => {
         const x = cx + cellLength * jx;
-        const lateral = cl + cellDepth * jl;
+        // A mound at a front tree's foot moves back inside the parcel's margin, against the trunk.
+        const lateral = as.under ? Math.max(cl + cellDepth * jl, p.lateral0 + TREE_MARGIN_M + crown) : cl + cellDepth * jl;
         if (x < start || x >= end) return;
         if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M) return;
         if (lateral - crown < p.lateral0 + TREE_MARGIN_M || lateral + crown > p.lateral1 - TREE_MARGIN_M) return;
@@ -235,8 +236,8 @@ function plantParcel(
         plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN), tree.fruit ? { fruit: true } : {});
       }
       // Undergrowth: mounds at a tree's foot, a little nearer than its trunk (a cedar's before its
-      // lowest boughs, which hang to the ground), near the line two or
-      // three joined; a few in the open.
+      // lowest boughs, which hang to the ground), near the line two or three joined; a few in the
+      // open.
       const near = cl < UNDERGROWTH.nearM;
       if (r(SALT_BUSH) < plan.undergrowth * (tree ? UNDERGROWTH.atTree[near ? 0 : 1] : UNDERGROWTH.open)) {
         const at = (salt: number, jitter: number): number => (r(salt) * 2 - 1) * jitter;
