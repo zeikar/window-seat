@@ -28,9 +28,18 @@ test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu f
     .toBe(true);
   expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({ on: true, steppedUp: false });
 
-  await expect
-    .poll(() => page.evaluate(() => window.__windowSeat!.quality), { timeout: SETTLE_MS })
-    .toEqual({ choice: 'auto', preset: 'low', dprCap: 1 });
+  // What auto was reading goes to the log, so a run that comes late shows why: the refresh period
+  // unknown or a throttle's, the interval within budget, or too few frames.
+  const reading = () => page.evaluate(() => JSON.stringify({ frames: window.__windowSeat!.frames, ...window.__windowSeat!.autoQuality }));
+  console.log(`auto quality, frames flowing: ${await reading()}`);
+  const from = Date.now();
+  try {
+    await expect
+      .poll(() => page.evaluate(() => window.__windowSeat!.quality), { timeout: SETTLE_MS })
+      .toEqual({ choice: 'auto', preset: 'low', dprCap: 1 });
+  } finally {
+    console.log(`auto quality, ${Date.now() - from} ms later: ${await reading()}`);
+  }
   expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({
     on: true,
     preset: 'low',
