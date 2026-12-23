@@ -218,8 +218,8 @@ export class Sun {
   readonly object = new Group();
   readonly lights: readonly DirectionalLight[];
   private readonly look: Look;
-  private azimuth: number;
-  private elevation: number;
+  /** Where the sun stands (degrees, as in the palette). */
+  private readonly at: { sunAzimuthDeg: number; sunElevationDeg: number };
   private settings: ShadowSettings = { cascades: 0, mapSize: 0, distanceM: 0, softPcf: false };
   /** The view the cascades are fitted to, as it was at {@link fit}: the carriage sways on, and a refit must not follow it, or the texels would swim. */
   private readonly view = new Camera();
@@ -257,18 +257,17 @@ export class Sun {
       this.object.add(light, light.target);
       return light;
     });
-    this.azimuth = look.palette.sunAzimuthDeg;
-    this.elevation = look.palette.sunElevationDeg;
-    this.setDirection(this.azimuth, this.elevation);
+    this.at = { sunAzimuthDeg: look.palette.sunAzimuthDeg, sunElevationDeg: look.palette.sunElevationDeg };
+    this.setDirection(this.at.sunAzimuthDeg, this.at.sunElevationDeg);
   }
 
   /** The sun's azimuth (degrees from the view axis towards frame right, +x: the rear of travel) and elevation (degrees). */
   get azimuthDeg(): number {
-    return this.azimuth;
+    return this.at.sunAzimuthDeg;
   }
 
   get elevationDeg(): number {
-    return this.elevation;
+    return this.at.sunElevationDeg;
   }
 
   /** The cascades in force, as fitted (empty with none, or before the first fit): copies, for a refit writes over its own. */
@@ -298,9 +297,9 @@ export class Sun {
    * this ({@link follow}). Allocates nothing, so a passing day can move it every frame.
    */
   setDirection(azimuthDeg: number, elevationDeg: number): void {
-    this.azimuth = azimuthDeg;
-    this.elevation = elevationDeg;
-    const sun = sunDirection({ sunAzimuthDeg: azimuthDeg, sunElevationDeg: elevationDeg }, this.direction);
+    this.at.sunAzimuthDeg = azimuthDeg;
+    this.at.sunElevationDeg = elevationDeg;
+    const sun = sunDirection(this.at, this.direction);
     const turned = this.fitted >= this.settings.cascades && sun.dot(this.basis.s) > SMALL_STEP_COS;
     if (turned) this.markPlaces();
     lightBasis(sun, this.basis);
