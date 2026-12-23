@@ -44,8 +44,8 @@ async function inkOf(page: Page, what: 'depth edges' | 'pole outlines'): Promise
 }
 
 /** Open the ride frozen at a distance, settled, with the loop stopped: the reads below draw their own frames. */
-async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium'): Promise<void> {
-  await page.goto(`./?seed=${SEED}&freeze=${distance}&quality=${preset}`);
+async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium', extra = ''): Promise<void> {
+  await page.goto(`./?seed=${SEED}&freeze=${distance}&quality=${preset}${extra}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   await waitFrames(page, 2);
   await stopLoop(page);
@@ -157,10 +157,11 @@ test.describe('at 720p', () => {
   for (const preset of ['low', 'medium'] as const) {
     test(`at ${preset}, a pole’s outline shows on both sides, 3 px or less each`, async ({ page }) => {
       const problems = watchProblems(page);
-      // A pole in the open pane left of the first grab pole, against the sky.
+      // A pole in the open pane left of the first grab pole, against the sky. Without bloom: a line
+      // drawn or not changes how far the bright sky (#134) glows over the pole beside it.
       const across = 12 + CAMERA_ACROSS_AISLE;
       const pole = polePosition(SEED, 11);
-      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset);
+      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, '&bloom=0');
       const { width, height, ink } = await inkOf(page, 'pole outlines');
       const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(5));
       const at = poles.find((p) => Math.abs(p.x - 0.25) < 0.05);
