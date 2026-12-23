@@ -28,6 +28,8 @@ export interface DayStart {
   /** The hour it starts resting in (an index of the stations), and how much of the rest is left (s). */
   readonly at?: number;
   readonly restLeft?: number;
+  /** The line the sun crosses over (m). Defaults to DAY_CROSSING.lengthM. */
+  readonly crossingM?: number;
 }
 
 /** Where the sun is on its way: near the hour it leaves, crossing, near the one it goes to. */
@@ -46,12 +48,14 @@ type SunPhase = 'near' | 'crossing' | 'far';
  *   goes evenly with soft ends. The sun's bearing, {@link sun}, keeps its own time. Between the two
  *   hours the sun passes along the train, lighting neither the seats nor the platform's side, so it
  *   stays near one end, then crosses to near the other as if the line took a bend: over
- *   DAY_CROSSING.lengthM of line, by distance. It crosses in a tunnel if one comes in time, unseen; else
+ *   {@link crossingM} of line, by distance. It crosses in a tunnel if one comes in time, unseen; else
  *   where no stop is near.
  * - In a tunnel, all of it at once while the window shows only the wall: whole before the light
  *   comes back, however short the tunnel. The way for two hours which nothing beautiful lies between.
  */
 export class DayClock {
+  /** The line the sun crosses over (m): longer under reduced motion. */
+  crossingM: number;
   private readonly stations: readonly DayStation[];
   private readonly line: DayLine;
   private at: number;
@@ -69,6 +73,7 @@ export class DayClock {
     this.stations = stations;
     this.line = line;
     this.at = start.at ?? 0;
+    this.crossingM = start.crossingM ?? DAY_CROSSING.lengthM;
     this.restLeft = start.restLeft ?? this.station.rest;
   }
 
@@ -148,7 +153,7 @@ export class DayClock {
     }
     if (this.phase === 'crossing') {
       const hidden = this.timeHidden(distance, speed);
-      this.crossed = Math.min(this.crossed + (speed * dt) / DAY_CROSSING.lengthM, 1);
+      this.crossed = Math.min(this.crossed + (speed * dt) / this.crossingM, 1);
       if (hidden > 0) this.crossed = this.hurry(this.crossed, dt, DAY_TUNNEL.crossingS, hidden);
       if (this.crossed === 1) this.phase = 'far';
       return;
@@ -158,11 +163,11 @@ export class DayClock {
 
   /** Whether the sun sets out across now: in a tunnel, or waiting for none, with room before the stop. */
   private mayCross(distance: number, speed: number): boolean {
-    const { earliest, latest, lengthM, clearOfStopM } = DAY_CROSSING;
+    const { earliest, latest, clearOfStopM } = DAY_CROSSING;
     if (this.way < earliest || speed <= 0) return false;
     if (this.timeHidden(distance, speed) >= DAY_TUNNEL.leastS) return true;
     if (this.line.tunnelAhead(distance) < speed * (latest - this.way) * this.station.passage) return false;
-    return this.line.stopAhead(distance) > lengthM + clearOfStopM;
+    return this.line.stopAhead(distance) > this.crossingM + clearOfStopM;
   }
 
   /** How long the view stays hidden at this speed (s), less what the renderer needs to be whole. */

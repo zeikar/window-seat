@@ -325,6 +325,36 @@ describe('the live hour', () => {
       expect(told.suns - before.suns).toBeLessThanOrEqual(1);
     });
 
+    it('is quick for a chosen hour: the colours move in every frame, the grade’s table is of one hour, and it ends whole', () => {
+      const one = ride(SUMMER_DAY);
+      for (let i = 1; i < 120; i++) {
+        const { changes } = one.look;
+        one.live.pass(SUMMER_DAY, GOLDEN_HOUR, i / 120, i / 120, true);
+        one.frame();
+        expect(one.look.changes).toBe(changes + 1);
+      }
+      expect(one.lut.bakes).toBeGreaterThan(8);
+      one.live.put(GOLDEN_HOUR);
+      one.settle();
+      const loaded = ride(GOLDEN_HOUR);
+      loaded.frame();
+      expect(one.drawn()).toBe(loaded.drawn());
+    });
+
+    it('copies out the hour in force, or the one that waits to be', () => {
+      const one = ride(SUMMER_DAY);
+      const out = createHour(SUMMER_DAY);
+      one.live.put(GOLDEN_HOUR);
+      one.live.copyTo(out);
+      expect(out).toEqual(GOLDEN_HOUR);
+      one.settle();
+      one.live.pass(GOLDEN_HOUR, SUMMER_DAY, 0.5, 0.2);
+      one.frame();
+      one.live.copyTo(out);
+      expect(out).toEqual(one.look.palette);
+      expect(out.sunAzimuthDeg).not.toBe(GOLDEN_HOUR.sunAzimuthDeg);
+    });
+
     it('lets the light follow by itself again once an hour is put', () => {
       const { live, light } = pass(true, (t) => t * 0.1, () => 0);
       expect(light.following).toBe(false);

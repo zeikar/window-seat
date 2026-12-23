@@ -1,40 +1,119 @@
 import { describe, expect, it } from 'vitest';
+import { DAY_START_REST_S, HOUR_SWITCH_S } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { DayClock, type DayLine } from '../sim/DayClock';
+import { copyHour, mixHours } from './hours';
 import { PassingDay } from './PassingDay';
 
 const LINE: DayLine = { hiddenAhead: () => 0, tunnelAhead: () => Infinity, stopAhead: () => Infinity };
+const HOURS = [SUMMER_DAY, GOLDEN_HOUR];
+
+/** A day of short rests over a live hour that only tells what it was asked. */
+function setup({ auto = true, atOnce = false, at = 0 } = {}) {
+  const clock = new DayClock(
+    [
+      { hour: 'day', rest: 10, exit: 'open', passage: 60 },
+      { hour: 'golden', rest: 10, exit: 'open', passage: 60 },
+    ],
+    LINE,
+    { at },
+  );
+  const name = (hour: Palette): string => (hour === SUMMER_DAY ? 'day' : hour === GOLDEN_HOUR ? 'golden' : 'between');
+  const told: string[] = [];
+  const passes: { from: Palette; share: number; sun: number; quick: boolean }[] = [];
+  const mode = { atOnce };
+  const inForce = mixHours(SUMMER_DAY, GOLDEN_HOUR, 0.3);
+  const day = new PassingDay({
+    clock,
+    hours: HOURS,
+    auto,
+    atOnce: () => mode.atOnce,
+    live: {
+      put: (hour) => void told.push(name(hour)),
+      pass: (from, to, share, sun, quick = false) => {
+        const way = `${name(from)}>${name(to)}`;
+        if (told.at(-1) !== way) told.push(way);
+        passes.push({ from, share, sun, quick });
+      },
+      copyTo: (out) => void copyHour(inForce, out),
+    },
+  });
+  const run = (seconds: number): void => {
+    for (let i = 0; i < Math.round(seconds * 20); i++) day.update(0.05, i, 25);
+  };
+  return { clock, day, told, passes, mode, inForce, run };
+}
 
 describe('the passing day', () => {
   it('asks for nothing at rest, for the way between two hours as it passes, and for the hour itself as it arrives', () => {
-    const clock = new DayClock(
-      [
-        { hour: 'day', rest: 10, exit: 'open', passage: 60 },
-        { hour: 'golden', rest: 10, exit: 'open', passage: 60 },
-      ],
-      LINE,
-    );
-    const told: string[] = [];
-    const name = (hour: Palette): string => (hour === SUMMER_DAY ? 'day' : hour === GOLDEN_HOUR ? 'golden' : '?');
-    const live = {
-      put: (hour: Palette) => void told.push(name(hour)),
-      pass: (from: Palette, to: Palette, share: number, sun: number) => {
-        expect([share, sun]).toEqual([clock.share, clock.sun]);
-        const way = `${name(from)}>${name(to)}`;
-        if (told.at(-1) !== way) told.push(way);
-      },
-    };
-    const day = new PassingDay(clock, [SUMMER_DAY, GOLDEN_HOUR], live);
-    const run = (seconds: number): void => {
-      for (let i = 0; i < seconds * 20; i++) day.update(0.05, i, 25);
-    };
+    const { clock, day, told, passes, run } = setup();
     run(9.9);
     expect(told).toEqual([]);
-    run(180);
+    run(20);
+    expect(passes.at(-1)).toMatchObject({ share: clock.share, sun: clock.sun, quick: false });
+    run(160);
     expect(told).toEqual(['day>golden', 'golden', 'golden>day', 'day', 'day>golden']);
     // Paused, the day stands.
     const { share } = clock;
     for (let i = 0; i < 100; i++) day.update(0, 0, 0);
     expect(clock.share).toBe(share);
+  });
+
+  it('comes to a chosen hour evenly from whatever is in force, then holds it', () => {
+    const { clock, day, told, passes, inForce, run } = setup();
+    run(30);
+    const { share } = clock;
+    told.length = passes.length = 0;
+    day.hold(1);
+    expect([day.auto, day.switching]).toEqual([false, true]);
+    run(HOUR_SWITCH_S - 0.1);
+    expect(told).toEqual(['between>golden']);
+    expect(passes[0]!.from).toEqual(inForce);
+    let last = 0;
+    for (const { share: at, sun, quick } of passes) {
+      expect([sun, quick]).toEqual([at, true]);
+      expect(at - last).toBeGreaterThan(0);
+      expect(at - last).toBeLessThan((1.51 * 0.05) / HOUR_SWITCH_S);
+      last = at;
+    }
+    run(200);
+    expect(told).toEqual(['between>golden', 'golden']);
+    expect(clock.share).toBe(share);
+  });
+
+  it('changes nothing for an hour it is at already', () => {
+    const { day, told, run } = setup();
+    day.hold(0);
+    run(100);
+    expect(told).toEqual([]);
+    expect(day.auto).toBe(false);
+  });
+
+  it('goes on from the hour in force, resting there first as a ride begins', () => {
+    const { clock, day, told, run } = setup({ auto: false });
+    day.hold(1);
+    // Chosen while the evening is still on its way: it comes first.
+    run(1);
+    day.goOn();
+    run(HOUR_SWITCH_S);
+    expect(told).toEqual(['between>golden', 'golden']);
+    expect([day.auto, clock.from, clock.resting]).toEqual([true, 1, true]);
+    run(DAY_START_REST_S - 3);
+    expect(told).toHaveLength(2);
+    run(10);
+    expect(told.at(-1)).toBe('golden>day');
+  });
+
+  it('comes all at once where no time passes, and is whole as the ride pauses midway', () => {
+    const frozen = setup({ auto: false, atOnce: true });
+    frozen.day.hold(1);
+    expect([frozen.told, frozen.day.switching]).toEqual([['golden'], false]);
+    const paused = setup({ auto: false });
+    paused.day.hold(1);
+    paused.run(1);
+    paused.day.settle();
+    expect(paused.told).toEqual(['between>golden', 'golden']);
+    paused.day.settle();
+    expect(paused.told).toHaveLength(2);
   });
 });

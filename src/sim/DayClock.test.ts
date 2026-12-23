@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CRUISE_SPEED, DAY_CROSSING, DAY_START_REST_S, DAY_STATIONS, DAY_TUNNEL, SPEED_MAX, SPEED_MIN } from '../config';
+import { CRUISE_SPEED, DAY_CROSSING, DAY_START_REST_S, DAY_STATIONS, DAY_TUNNEL, REDUCED_MOTION_SPEED, REDUCED_MOTION_SUN_CROSSING_M, SPEED_MAX, SPEED_MIN, STATION_SPACING_MIN_M } from '../config';
 import { dayLine } from '../world/dayLine';
 import { nextStop } from '../world/line';
 import { tunnelHidesView } from '../world/tunnel';
@@ -115,6 +115,25 @@ describe('DayClock', () => {
         return to - from;
       });
       for (const length of out) expect(Math.abs(length - DAY_CROSSING.lengthM)).toBeLessThan(5);
+    });
+
+    it('takes a longer line under reduced motion, no faster there than outside its crossing, and still finds room between stops', () => {
+      expect(REDUCED_MOTION_SUN_CROSSING_M + DAY_CROSSING.clearOfStopM).toBeLessThan(STATION_SPACING_MIN_M);
+      const clock = new DayClock(DAY_STATIONS, lineWith(), { restLeft: 1, crossingM: REDUCED_MOTION_SUN_CROSSING_M });
+      const fastest = { crossing: 0, near: 0 };
+      let last = 0;
+      run(clock, 400, {
+        speed: REDUCED_MOTION_SPEED,
+        each: () => {
+          if (clock.from === 0) {
+            const kind = clock.crossing ? 'crossing' : 'near';
+            fastest[kind] = Math.max(fastest[kind], clock.sun - last);
+          }
+          last = clock.sun;
+        },
+      });
+      expect(fastest.crossing).toBeGreaterThan(0);
+      expect(fastest.crossing).toBeLessThan(1.5 * fastest.near);
     });
 
     it('stands with the train, and the colours with it: at a stop no shadow creeps', () => {

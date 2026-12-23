@@ -103,7 +103,7 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     if (msg.type() === 'error' || /webgl|shader|three\./i.test(text)) problems.push(`${msg.type()}: ${text}`);
   });
 
-  await page.goto('./');
+  await page.goto('./?time=golden');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
   expect(await page.evaluate(() => [window.__windowSeat!.width, window.__windowSeat!.height])).toEqual([1280, 720]);
 

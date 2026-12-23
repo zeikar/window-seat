@@ -637,6 +637,11 @@ export const SPEED_STEP = 10 / 3.6;
 
 /** Under `prefers-reduced-motion: reduce`: starting target speed (m/s), below CRUISE_SPEED. */
 export const REDUCED_MOTION_SPEED = 30 / 3.6;
+/**
+ * Under reduced motion: the line the passing day's sun crosses over (m), twice DAY_CROSSING.lengthM, so that at
+ * REDUCED_MOTION_SPEED the light goes round as slowly as it does outside the crossing. Stops are far enough apart to hold it.
+ */
+export const REDUCED_MOTION_SUN_CROSSING_M = 1600;
 /** Under reduced motion: share (0–1) of near poles that are built; the rest are thinned out. */
 export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 
@@ -682,6 +687,8 @@ export const DAY_STATIONS = [
 ] as const;
 /** What is left of the first hour's rest as a ride begins (s): the first turn is seen within one sitting. */
 export const DAY_START_REST_S = 120;
+/** How long an hour the rider chooses takes to come (s), whatever is in force. */
+export const HOUR_SWITCH_S = 2;
 /**
  * The sun's own way through an open passage: near one end (up to the share `from`), then across to
  * near the other (`to`), then on. Between them hardly any sun falls on

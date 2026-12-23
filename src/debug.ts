@@ -35,6 +35,7 @@ import {
   shadeSurface,
   type Look,
 } from './render/surface';
+import type { PassingDay } from './render/PassingDay';
 import type { DayClock } from './sim/DayClock';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
@@ -178,8 +179,9 @@ export interface DebugHandle {
   setHour(t: number): void;
   /** Be on the day's way from its first hour to its second, the sun's bearing on its own (LiveHour.pass), as if it passed. */
   passHour(share: number, sun: number): void;
-  /** The passing day's clock (sim/DayClock.ts), null where the hour is held. */
-  readonly day: Pick<DayClock, 'from' | 'to' | 'share' | 'sun' | 'resting' | 'crossing' | 'restIn'> | null;
+  /** The passing day's clock (sim/DayClock.ts), and whether the day passes or a chosen hour is on its way (render/PassingDay.ts). */
+  readonly day: Pick<DayClock, 'from' | 'to' | 'share' | 'sun' | 'resting' | 'crossing' | 'restIn'>;
+  readonly time: { readonly auto: boolean; readonly switching: boolean };
   /** The hours put in force since the start, and whether one is still under way. */
   readonly hour: { readonly changes: number; readonly busy: boolean };
   /**
@@ -439,7 +441,8 @@ export function installDebugHandle(
   skyLight?: SkyLight,
   hour?: LiveHour,
   hourAt?: (t: number) => Palette,
-  day: DayClock | null = null,
+  clock?: DayClock,
+  day?: PassingDay,
   dayHours: readonly Palette[] = [],
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
@@ -600,7 +603,13 @@ export function installDebugHandle(
     passHour(share: number, sun: number) {
       hour?.pass(dayHours[0]!, dayHours[1]!, share, sun);
     },
-    day,
+    get day() {
+      if (!clock) throw new Error('no clock');
+      return clock;
+    },
+    get time() {
+      return { auto: day?.auto ?? false, switching: day?.switching ?? false };
+    },
     get hour() {
       return { changes: hour?.changes ?? 0, busy: hour?.busy ?? false };
     },

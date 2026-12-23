@@ -45,6 +45,7 @@ export class LiveHour {
   private asked = false;
   /** The day passing: the hours it is between, and how far the colours and the sun's bearing are from the one to the other. */
   private passing = false;
+  private quick = false;
   private from: Palette;
   private to: Palette;
   private share = 0;
@@ -89,8 +90,12 @@ export class LiveHour {
    * The day passes: be at the hour `share` (0–1) of the way between two hours, the sun's bearing at the share
    * `sun` of its own. Asked every frame, by steps too small to see; it ends with a {@link put} of the
    * hour it comes to. The hours are kept, not copied. Allocates nothing.
+   *
+   * `quick` is for a rider's choice, a whole passage in a second or two: the colours move in every frame then, and
+   * the light is made again as soon as it is made, the faces of one capture some frames of the way apart. The put at the end
+   * makes all of it for its hour.
    */
-  pass(from: Palette, to: Palette, share: number, sun: number): void {
+  pass(from: Palette, to: Palette, share: number, sun: number, quick = false): void {
     if (!this.passing || from !== this.from || to !== this.to) {
       this.passing = true;
       this.shareInForce = this.lightShare = this.lightSunDeg = Number.NaN;
@@ -99,6 +104,12 @@ export class LiveHour {
     }
     this.share = share;
     this.sun = sun;
+    this.quick = quick;
+  }
+
+  /** Write the hour in force, or the one waiting to be, over `out`. */
+  copyTo(out: HourBuffer): void {
+    copyHour(this.asked ? this.wanted : this.inForce, out);
   }
 
   /** The frame's part of a change: call once a frame, before the sky's light and the carriage follow. Allocates nothing. */
@@ -140,21 +151,23 @@ export class LiveHour {
 
   /** The day's next step, if it has gone far enough for one. */
   private step(): void {
-    const { look, atmosphere, skyLight, engine } = this.parts;
+    const { atmosphere, skyLight, engine } = this.parts;
     const { inForce, share } = this;
     skyLight.following = false;
     const sunDeg = this.from.sunAzimuthDeg + (this.to.sunAzimuthDeg - this.from.sunAzimuthDeg) * this.sun;
     const moved = !(Math.abs(sunDeg - inForce.sunAzimuthDeg) < DAY_STEP.sunDeg);
+    if (this.quick) {
+      // The table reads the grade as it bakes: whole before that moves on.
+      while (engine.gradeBusy) engine.renewGrade();
+      this.colour(sunDeg);
+      if (!this.renewing) this.renewLight(sunDeg);
+      return;
+    }
     // The clouds' drift may have set the light out by itself: the table goes with it.
     if (skyLight.busy) {
       if (!this.renewing) this.renewLight(inForce.sunAzimuthDeg);
     } else if (!this.renewing && !(Math.abs(share - this.shareInForce) < DAY_STEP.share)) {
-      mixHoursInto(this.from, this.to, share, inForce);
-      inForce.sunAzimuthDeg = sunDeg;
-      this.shareInForce = share;
-      applyPalette(look, inForce);
-      atmosphere.setPalette(inForce);
-      engine.setHour(inForce, false);
+      this.colour(sunDeg);
       if (!skyLight.dear || this.lightBehind(sunDeg)) this.renewLight(sunDeg);
       return;
     }
@@ -162,6 +175,18 @@ export class LiveHour {
     inForce.sunAzimuthDeg = sunDeg;
     atmosphere.setSun(sunDeg, inForce.sunElevationDeg);
     if (!this.renewing && this.lightBehind(sunDeg)) this.renewLight(sunDeg);
+  }
+
+  /** The colours and the sun of the share now, in force at the next draw. */
+  private colour(sunDeg: number): void {
+    const { look, atmosphere, engine } = this.parts;
+    const { inForce, share } = this;
+    mixHoursInto(this.from, this.to, share, inForce);
+    inForce.sunAzimuthDeg = sunDeg;
+    this.shareInForce = share;
+    applyPalette(look, inForce);
+    atmosphere.setPalette(inForce);
+    engine.setHour(inForce, false);
   }
 
   private lightBehind(sunDeg: number): boolean {
