@@ -344,23 +344,32 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * 1 program fewer from Medium up ({@link CARRIAGE_PROGRAMS}) and 2 on Low (28 of its 30). So
  * programs: Medium 2× → 1.96× (49) and High and Ultra 2.08× → 2.04× (51), each at its floor.
  *
+ * The painted sky (#134; {@link PAINTED_SKY_ADDS}) draws every cloud in view at once, from one
+ * texture, where Medium and up had three layers of them, and paints its table without the physical
+ * sky's transmittance and multiple scattering. So it takes 2 programs and 2 textures off Low, 2 and
+ * 4 off the others, and 2 calls (3 at the interior; on Low 1 there). A cloud is a strip bent round
+ * the sky and trimmed to its shape, 48 triangles where a card had 2: 508 to 640 more at every
+ * view but the interior, which has fewer. So the limits come down: programs Medium 1.96× → 1.88× (47),
+ * High and Ultra 2.04× → 1.96× (49), and Low 1.2× → 1.08× (27, which the surface material's record
+ * holds, {@link SURFACE_PROGRAMS}; it has 26); textures, for the interior's 12, Medium 3.09× → 2.75×
+ * (33), High 3.5× → 3.17× (38), Ultra 3.59× → 3.25× (39) and Low 1.25× → 1.09× (13), each but Low's
+ * programs at its floor.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
- * - textures: Low has 15 of its 17 at the paddies and all of its 15 at the interior, the physical
- *   sky's three tables (#52: transmittance, multiple scattering, sky view) among them. #51's
- *   normal and ORM maps take none of it: Low draws no maps (config.ts, `normalMaps`);
- * - programs: the sky's three table passes stay compiled, so a sun or palette change redraws
- *   without a compile: with the surface material's (SURFACE_PROGRAMS) that is 28 of Low's 30
- *   (25 × 1.2);
+ * - textures: a new one has no room on any preset at the interior. #51's normal and ORM maps take
+ *   none on Low, which draws no maps (config.ts, `normalMaps`);
+ * - programs: Low has one to spare, the others none. The sky's one table pass stays compiled, so a
+ *   sun or palette change redraws without a compile;
  * - render targets: none; the planar reflection's (the water child) is already in the room.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
-  low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 2, triangles: 1.7, programs: 1.96, textures: 3.09, renderTargets: 9 },
-  high: { calls: 3, triangles: 2.4, programs: 2.04, textures: 3.5, renderTargets: 13 },
-  ultra: { calls: 3, triangles: 2.4, programs: 2.04, textures: 3.59, renderTargets: 14 },
+  low: { calls: 1.15, triangles: 1.15, programs: 1.08, textures: 1.09, renderTargets: 0 },
+  medium: { calls: 2, triangles: 1.7, programs: 1.88, textures: 2.75, renderTargets: 9 },
+  high: { calls: 3, triangles: 2.4, programs: 1.96, textures: 3.17, renderTargets: 13 },
+  ultra: { calls: 3, triangles: 2.4, programs: 1.96, textures: 3.25, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -505,7 +514,8 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * triangles more (Medium's village). And the grade's LUT added a texture to each preset from Medium
  * up (#59, {@link GRADE_LUT_ADDS}). And since #42 every view holds every texture of the ride
  * ({@link FIRST_FRAME_TEXTURES}). The carriage's own light (#66) took 542 triangles and a
- * program off every view (two programs on Low), and no draw or texture more.
+ * program off every view (two programs on Low), and no draw or texture more. The painted sky
+ * (#134) took 2 programs, 2 to 4 textures and up to 3 calls, and added up to 640 triangles.
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
   low: {
@@ -518,12 +528,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 57, triangles: 16622, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
     },
     after: {
-      paddies: { calls: 61, triangles: 17648, grassTriangles: 0, treeTriangles: 0, programs: 28, textures: 15 },
-      village: { calls: 88, triangles: 68976, grassTriangles: 0, treeTriangles: 21792, programs: 28, textures: 15 },
-      station: { calls: 88, triangles: 47234, grassTriangles: 0, treeTriangles: 7136, programs: 28, textures: 15 },
-      coast: { calls: 65, triangles: 19932, grassTriangles: 0, treeTriangles: 0, programs: 28, textures: 15 },
-      portal: { calls: 72, triangles: 49040, grassTriangles: 0, treeTriangles: 26310, programs: 28, textures: 15 },
-      interior: { calls: 57, triangles: 15376, grassTriangles: 0, treeTriangles: 0, programs: 28, textures: 15 },
+      paddies: { calls: 61, triangles: 18288, grassTriangles: 0, treeTriangles: 0, programs: 26, textures: 13 },
+      village: { calls: 88, triangles: 69568, grassTriangles: 0, treeTriangles: 21792, programs: 26, textures: 13 },
+      station: { calls: 88, triangles: 47826, grassTriangles: 0, treeTriangles: 7136, programs: 26, textures: 13 },
+      coast: { calls: 65, triangles: 20476, grassTriangles: 0, treeTriangles: 0, programs: 26, textures: 13 },
+      portal: { calls: 72, triangles: 49632, grassTriangles: 0, treeTriangles: 26310, programs: 26, textures: 13 },
+      interior: { calls: 56, triangles: 15344, grassTriangles: 0, treeTriangles: 0, programs: 26, textures: 13 },
     },
   },
   medium: {
@@ -536,12 +546,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 79, triangles: 281979, grassTriangles: 257256, treeTriangles: 0, programs: 52, textures: 34 },
     },
     after: {
-      paddies: { calls: 79, triangles: 216673, grassTriangles: 193416, treeTriangles: 0, programs: 49, textures: 37 },
-      village: { calls: 115, triangles: 129997, grassTriangles: 29004, treeTriangles: 30460, programs: 49, textures: 37 },
-      station: { calls: 117, triangles: 145998, grassTriangles: 58308, treeTriangles: 24700, programs: 49, textures: 37 },
-      coast: { calls: 81, triangles: 40873, grassTriangles: 16440, treeTriangles: 0, programs: 49, textures: 37 },
-      portal: { calls: 93, triangles: 75087, grassTriangles: 0, treeTriangles: 40140, programs: 49, textures: 37 },
-      interior: { calls: 75, triangles: 214401, grassTriangles: 193416, treeTriangles: 0, programs: 49, textures: 37 },
+      paddies: { calls: 77, triangles: 217277, grassTriangles: 193416, treeTriangles: 0, programs: 47, textures: 33 },
+      village: { calls: 113, triangles: 130553, grassTriangles: 29004, treeTriangles: 30460, programs: 47, textures: 33 },
+      station: { calls: 115, triangles: 146554, grassTriangles: 58308, treeTriangles: 24700, programs: 47, textures: 33 },
+      coast: { calls: 79, triangles: 41381, grassTriangles: 16440, treeTriangles: 0, programs: 47, textures: 33 },
+      portal: { calls: 91, triangles: 75643, grassTriangles: 0, treeTriangles: 40140, programs: 47, textures: 33 },
+      interior: { calls: 72, triangles: 214333, grassTriangles: 193416, treeTriangles: 0, programs: 47, textures: 33 },
     },
   },
   high: {
@@ -554,12 +564,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 88, triangles: 448773, grassTriangles: 420192, treeTriangles: 0, programs: 54, textures: 39 },
     },
     after: {
-      paddies: { calls: 91, triangles: 313369, grassTriangles: 287088, treeTriangles: 0, programs: 51, textures: 42 },
-      village: { calls: 140, triangles: 151004, grassTriangles: 29004, treeTriangles: 35240, programs: 51, textures: 42 },
-      station: { calls: 151, triangles: 190848, grassTriangles: 58308, treeTriangles: 44620, programs: 51, textures: 42 },
-      coast: { calls: 92, triangles: 45653, grassTriangles: 16440, treeTriangles: 0, programs: 51, textures: 42 },
-      portal: { calls: 114, triangles: 147195, grassTriangles: 39396, treeTriangles: 60560, programs: 51, textures: 42 },
-      interior: { calls: 84, triangles: 310723, grassTriangles: 287088, treeTriangles: 0, programs: 51, textures: 42 },
+      paddies: { calls: 89, triangles: 313973, grassTriangles: 287088, treeTriangles: 0, programs: 49, textures: 38 },
+      village: { calls: 138, triangles: 151560, grassTriangles: 29004, treeTriangles: 35240, programs: 49, textures: 38 },
+      station: { calls: 149, triangles: 191404, grassTriangles: 58308, treeTriangles: 44620, programs: 49, textures: 38 },
+      coast: { calls: 90, triangles: 46161, grassTriangles: 16440, treeTriangles: 0, programs: 49, textures: 38 },
+      portal: { calls: 112, triangles: 147751, grassTriangles: 39396, treeTriangles: 60560, programs: 49, textures: 38 },
+      interior: { calls: 81, triangles: 310655, grassTriangles: 287088, treeTriangles: 0, programs: 49, textures: 38 },
     },
   },
   ultra: {
@@ -572,12 +582,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 90, triangles: 490151, grassTriangles: 461568, treeTriangles: 0, programs: 54, textures: 40 },
     },
     after: {
-      paddies: { calls: 95, triangles: 1430223, grassTriangles: 1403940, treeTriangles: 0, programs: 51, textures: 43 },
-      village: { calls: 144, triangles: 337482, grassTriangles: 201384, treeTriangles: 49336, programs: 51, textures: 43 },
-      station: { calls: 153, triangles: 238230, grassTriangles: 87840, treeTriangles: 62468, programs: 51, textures: 43 },
-      coast: { calls: 96, triangles: 651151, grassTriangles: 621936, treeTriangles: 0, programs: 51, textures: 43 },
-      portal: { calls: 116, triangles: 234097, grassTriangles: 102072, treeTriangles: 84784, programs: 51, textures: 43 },
-      interior: { calls: 86, triangles: 491097, grassTriangles: 467460, treeTriangles: 0, programs: 51, textures: 43 },
+      paddies: { calls: 93, triangles: 1430827, grassTriangles: 1403940, treeTriangles: 0, programs: 49, textures: 39 },
+      village: { calls: 142, triangles: 338038, grassTriangles: 201384, treeTriangles: 49336, programs: 49, textures: 39 },
+      station: { calls: 151, triangles: 238786, grassTriangles: 87840, treeTriangles: 62468, programs: 49, textures: 39 },
+      coast: { calls: 94, triangles: 651659, grassTriangles: 621936, treeTriangles: 0, programs: 49, textures: 39 },
+      portal: { calls: 114, triangles: 234653, grassTriangles: 102072, treeTriangles: 84784, programs: 49, textures: 39 },
+      interior: { calls: 83, triangles: 491029, grassTriangles: 467460, treeTriangles: 0, programs: 49, textures: 39 },
     },
   },
 };
@@ -620,7 +630,7 @@ export const GRASS_CALLS_PER_SLOT = 6;
  * What the sky's image-based light (#54) adds to a frame of Medium, High and Ultra over main
  * with #51's maps, #60's cloud layers and #58's post (b19ffe5), at each view: 6 programs and 4
  * textures (see BUDGET_FACTORS). No draw and no target of the frame's: it captures and filters only when the
- * sun or the palette changes, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
+ * sun or the palette changes or the clouds have drifted on, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
  */
 export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
   paddies: { programs: 6, textures: 4 },
@@ -663,6 +673,13 @@ export const CLOUD_LAYERS_TEXTURES: Readonly<Record<ReferenceViewName, number>> 
   portal: -1,
   interior: 1,
 };
+
+/**
+ * What the painted sky (#134) changes on Medium and up, at every view: the physical sky's
+ * transmittance and multiple scattering tables are gone, a pass and a texture each, and so are two
+ * of the three cloud layers' textures (see BUDGET_FACTORS).
+ */
+export const PAINTED_SKY_ADDS: Readonly<Pick<RenderMeasure, 'programs' | 'textures'>> = { programs: -2, textures: -4 };
 
 /**
  * The textures the first frame's upload of every surface's texture (#42) adds to a view on every
