@@ -143,6 +143,12 @@ The guard reads the table below, so keep to this format:
     draws outside the carriage goes through the shared chunk.
     [e2e/world.spec.ts](../e2e/world.spec.ts) samples the four far ridges at fixed points: each
     brighter than the one in front and darker than the sky, with the haze warmer on the sun's side.
+  - **The clouds.** [src/render/cloudPaint.test.ts](../src/render/cloudPaint.test.ts) holds their
+    pictures: between two hours the light on them is made only of what the two hours light, and
+    trimming cuts nothing off. [src/render/cloudField.test.ts](../src/render/cloudField.test.ts)
+    follows three hours' ride: a tower as high as the window shows whole at the start, and none
+    that ever reaches the sun, wherever that stands. [e2e/look.spec.ts](../e2e/look.spec.ts)
+    reads a tower off the screen: brighter towards the sun, bluer below.
   - **The shade.** [src/render/surface.test.ts](../src/render/surface.test.ts) and
     [src/render/light/ibl.test.ts](../src/render/light/ibl.test.ts) hold a surface cooler in the
     shade than in the sun, and the chroma of white in the shade under half of what it was when
