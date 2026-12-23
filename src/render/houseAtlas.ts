@@ -482,14 +482,14 @@ function paintFilm(p: CellRect, worn: boolean, rng: Random): void {
   for (let y = 0; y < p.h; y++) {
     const up = 1 - (y + 0.5) / p.h;
     let c0 = mix(low, cool, ease(up / 0.3));
-    c0 = mix(c0, warm, ease((up - 0.36) / 0.36));
+    c0 = mix(c0, warm, ease((up - 0.28) / 0.36));
     c0 = mix(c0, shoulder, Math.max(0, 1 - Math.abs(up - 0.8) / 0.16));
     if (worn) c0 = mix(c0, dull, 0.45);
     for (let x = 0; x < p.w; x++) {
       // A hoop every eighth of it, only just seen through the film.
       const d = Math.min(x % 8, 8 - (x % 8));
       const c = d === 0 ? mix(c0, hoop, 0.4) : d === 1 ? mix(c0, hoop, 0.1) : c0;
-      p.set(x, y, c, (worn ? 0.03 : 0.05) + (worn ? 0.05 : 0.1) * ease((up - 0.3) / 0.5));
+      p.set(x, y, c, (worn ? 0.03 : 0.05) + (worn ? 0.13 : 0.26) * ease((up - 0.25) / 0.55));
     }
   }
   // Grime run down it from the crown, more of it on the old.

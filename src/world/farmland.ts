@@ -265,11 +265,11 @@ function layoutStead(seed: number, land: LandParcel, farm: FarmLot, out: FarmCon
   for (let i = 0; i < count; i++) {
     const s = (k: number): number => hash01(seed, p.id, SALT_CEDAR + i * 4 + k);
     const height = STEAD_CEDAR.minHeight + (i === 1 ? 0.7 + 0.3 * s(0) : 0.75 * s(0)) * (STEAD_CEDAR.maxHeight - STEAD_CEDAR.minHeight);
-    const crown = height * TREE_SHAPES.cedar.crown;
+    const crown = height * TREE_SHAPES.cedar.crown * STEAD_CEDAR.spread;
     if (x - crown < p.x0 + 0.3 || x + crown > p.x1 - 0.3) break;
     out.trees.push({ kind: 'cedar', x, lateral: p.lateral1 - crown - 0.3 - s(1) * Math.max(0, BREAK_M - 2 * crown - 0.4), height, crown, rotation: s(2) * Math.PI * 2, low: true });
     // Two stand close, their boughs into each other's; the rest apart.
-    x += side * (i === (count > 2 ? 1 : 0) ? 1.7 + s(3) * 0.8 : 2.8 + s(3) * 3);
+    x += side * (i === (count > 2 ? 1 : 0) ? 1.9 + s(3) * 0.8 : 3.2 + s(3) * 3);
   }
   // The broadleaves: a clump at the other end of the windbreak, over the roofs' shoulders.
   const clump = 3 + Math.floor(r(9) * 2);

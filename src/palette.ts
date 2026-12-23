@@ -714,7 +714,7 @@ export const VILLAGE = {
   /** The dark water in a solar heater's panel. */
   solar: 0x2a3547,
   /** A greenhouse's film: what grows behind it, its cool side, its side to the sun, and the light along its shoulder; its hoops; and old film gone dull. */
-  film: [0x7f9280, 0xb4c1c4, 0xe6d9c0, 0xf6e9d0],
+  film: [0x7f9280, 0xbcc4bf, 0xf0dcb4, 0xfff0cc],
   filmHoop: 0xa9aca4,
   filmWorn: 0xa9a28c,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */

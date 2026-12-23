@@ -384,6 +384,13 @@ export class HouseWriter {
 /** A tunnel's section over half its width, foot to crown: out from its middle and up, as shares of GREENHOUSE. */
 const SECTION: readonly P2[] = [[1, 0], [1, GREENHOUSE.sideM / GREENHOUSE.height], [0.74, 0.78], [0.36, 0.955], [0, 1]];
 
+/** The dark inside a tunnel, just within its film: its half section, as {@link SECTION}. */
+const INSIDE: readonly P2[] = [[0.86, 0], [0.86, 0.36], [0.45, 0.82], [0, 0.88]];
+
+/**
+ * A greenhouse. Its film is faces, so Low draws it no hull (a black line round pale film reads as a pipe); the
+ * dark inside, which shows where the film is rolled up, casts its shadow.
+ */
 function tunnel(w: HouseWriter, g: Greenhouse): void {
   const { u0, u1, v0, v1 } = CELL_UV[g.worn ? 'filmWorn' : 'film'];
   const hw = GREENHOUSE.width / 2;
@@ -391,6 +398,15 @@ function tunnel(w: HouseWriter, g: Greenhouse): void {
   const long = g.length / count;
   const section = SECTION.map(([z, y]) => [z * hw, y * GREENHOUSE.height] as const);
   const v = (y: number): number => v0 + ((v1 - v0) * y) / GREENHOUSE.height;
+  const half = g.length / 2 - 0.3;
+  const inside = INSIDE.map(([z, y]) => [z * hw, y * GREENHOUSE.height] as const);
+  for (const s of [1, -1]) {
+    for (let k = 0; k + 1 < inside.length; k++) {
+      const [z0, y0] = inside[k]!;
+      const [z1, y1] = inside[k + 1]!;
+      w.plain(SOLID, [[-half, y0, s * z0], [half, y0, s * z0], [half, y1, s * z1], [-half, y1, s * z1]], 'leafDark', [0, z0 - z1 + 0.01, s * (y1 - y0)]);
+    }
+  }
   for (let i = 0; i < count; i++) {
     const a = -g.length / 2 + long * i;
     const b = a + long;
@@ -400,11 +416,10 @@ function tunnel(w: HouseWriter, g: Greenhouse): void {
         const [z1, y1] = section[k + 1]!;
         const points: P3[] = [[a, y0, s * z0], [b, y0, s * z0], [b, y1, s * z1], [a, y1, s * z1]];
         const facing: P3 = [0, z0 - z1 + 0.01, s * (y1 - y0)];
-        // The film rolled up off its side: the dark within, under a roll of it.
+        // The film rolled up off its side: a roll of it over the dark within.
         if (k === 0 && g.open && s > 0) {
-          w.plain(SOLID, points, 'leafDark', facing);
           w.plain(FACE, [[a, y1 - 0.24, s * z0 + 0.09], [b, y1 - 0.24, s * z0 + 0.09], [b, y1, s * z0 + 0.09], [a, y1, s * z0 + 0.09]], 'washWhite', facing);
-        } else w.face(SOLID, points, [[u0, v(y0)], [u1, v(y0)], [u1, v(y1)], [u0, v(y1)]], facing);
+        } else w.face(FACE, points, [[u0, v(y0)], [u1, v(y0)], [u1, v(y1)], [u0, v(y1)]], facing);
       }
     }
   }
@@ -412,7 +427,7 @@ function tunnel(w: HouseWriter, g: Greenhouse): void {
   const rim = [...section, ...section.slice(0, -1).reverse().map(([z, y]) => [-z, y] as const)];
   const u = (u0 + u1) / 2 + (u1 - u0) * 0.055;
   for (const s of [1, -1]) {
-    w.face(SOLID, rim.map(([z, y]) => [(s * g.length) / 2, y, z] as const), rim.map(([, y]) => [u, v(y)] as const), [s, 0, 0]);
+    w.face(FACE, rim.map(([z, y]) => [(s * g.length) / 2, y, z] as const), rim.map(([, y]) => [u, v(y)] as const), [s, 0, 0]);
     const x = (s * g.length) / 2 + s * 0.05;
     w.plain(FACE, [[x, 0, -0.85], [x, 0, 0.85], [x, 2.1, 0.85], [x, 2.1, -0.85]], 'frameAlu', [s, 0, 0]);
     // The door's own film, in its frame.

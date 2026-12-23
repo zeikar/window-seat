@@ -2212,8 +2212,8 @@ export const FIELD_BANK = { widthM: 1.5, heightM: 0.5, share: 0.4, nearM: 30 } a
 /** A farmstead's main house, larger than a hamlet's (scale of HOUSE_SHAPES.hipped), and its barn. */
 export const STEAD_HOUSE_SCALE = [1.14, 1.26] as const;
 export const STEAD_BARN_SCALE = 1.22;
-/** The windbreak behind it (m): its few tall cedars and the clump of broadleaves at one end. */
-export const STEAD_CEDAR = { minHeight: 13, maxHeight: 17 } as const;
+/** The windbreak behind it (m): its few tall cedars, their crowns `spread` times a forest's as they grow in the open, and the clump of broadleaves at one end. */
+export const STEAD_CEDAR = { minHeight: 13, maxHeight: 17, spread: 1.4 } as const;
 export const STEAD_BROADLEAF = { minHeight: 7, maxHeight: 9.6 } as const;
 /** In its yard (m): a persimmon, shrubs by the walls, and how much of its front a wall or a hedge closes. */
 export const STEAD_PERSIMMON = { minHeight: 3.6, maxHeight: 4.8, share: 0.75 } as const;
