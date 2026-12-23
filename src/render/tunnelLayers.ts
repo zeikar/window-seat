@@ -36,7 +36,7 @@ import {
   TUNNEL_PORTAL_DEPTH_M,
   TUNNEL_WALL_LATERAL,
 } from '../config';
-import { GOLDEN_TREES, TUNNEL } from '../palette';
+import { TUNNEL } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import {
   portalFaceTop,
@@ -47,7 +47,7 @@ import {
 } from '../world/tunnel';
 import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { AERIAL_GLSL } from './atmosphere/aerial';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './surface';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
 /*
@@ -532,6 +532,7 @@ void main() {
 const HILL_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uBaseColor;
+uniform vec3 uGrassTint;
 uniform sampler2D uMap;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
@@ -555,7 +556,7 @@ void main() {
   vec2 dy = dFdy(vUv);
   if (wood < 1.0) {
     vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
-    color = uBaseColor * textureGrad(uMap, vUv, dx, dy).rgb * light + (1.0 - level) * uShadowLift * uShadowTint;
+    color = uBaseColor * uGrassTint * textureGrad(uMap, vUv, dx, dy).rgb * light + (1.0 - level) * uShadowLift * uShadowTint;
   }
   if (wood > 0.0) {
     vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
@@ -704,7 +705,8 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
         ...skyColorUniforms(context.look),
         uBaseColor: { value: new Color(TUNNEL.hill) },
         uMap: { value: context.textures.grass },
-        ...treetopUniforms(context.look, GOLDEN_TREES.broad),
+        // The broadleaved trees' greens of the hour, the same colours as the cards'.
+        ...treetopUniforms(context.look, { value: context.look.uniforms.uTreeGreens.value.slice(0, TREE_GREENS) }),
       },
       defines: { ...TREETOPS_DEFINES, WOODED_HILL: '' },
       vertexShader: HILL_VERTEX,

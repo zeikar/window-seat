@@ -13,7 +13,7 @@ import {
   MAX_DT_S,
   TONE_MAPPING,
 } from '../config';
-import { ACTIVE_PALETTE, CLEAR_COLOR } from '../palette';
+import type { Palette } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import type { Sun } from './light/Sun';
@@ -71,8 +71,8 @@ export interface EngineOptions {
    * next frame.
    */
   readonly uploads?: () => readonly Texture[];
-  /** Exposure before tone mapping (the palette's); default 1. */
-  readonly exposure?: number;
+  /** The hour: its exposure before tone mapping, and the post chain's strengths and tints. */
+  readonly palette: Palette;
   /** The tone-mapping operator; default TONE_MAPPING. */
   readonly toneMapping?: ToneMappingName;
   /**
@@ -205,19 +205,20 @@ export class Engine {
     this.hdrSupported = options.dither !== undefined && this.renderer.extensions.has('EXT_color_buffer_float');
     this.dither = options.dither ?? null;
     this.forcedPath = options.renderPath ?? null;
-    this.aoLook = options.ao === false ? null : (options.ao ?? { tint: ACTIVE_PALETTE.aoTint, strength: ACTIVE_PALETTE.aoStrength });
-    this.bloomStrength = options.bloom === false ? null : (options.bloom?.strength ?? ACTIVE_PALETTE.bloomStrength);
-    this.shaftLook = options.sunDirection ? { strength: ACTIVE_PALETTE.shaftStrength, sunDirection: options.sunDirection } : null;
+    this.aoLook = options.ao === false ? null : (options.ao ?? { tint: options.palette.aoTint, strength: options.palette.aoStrength });
+    this.bloomStrength = options.bloom === false ? null : (options.bloom?.strength ?? options.palette.bloomStrength);
+    this.shaftLook = options.sunDirection ? { strength: options.palette.shaftStrength, sunDirection: options.sunDirection } : null;
     installDirectGrade();
-    this.gradeUniforms = createGradeUniforms(options.grade === false ? IDENTITY_GRADE : (options.grade ?? ACTIVE_PALETTE));
+    this.gradeUniforms = createGradeUniforms(options.grade === false ? IDENTITY_GRADE : (options.grade ?? options.palette));
     this.onRenderPathChange = options.onRenderPathChange;
     this.edgeShadowTint = options.edgeShadowTint;
     this.onDepthEdgesChange = options.onDepthEdgesChange;
     this.onViewport = options.onResize;
     this.uploads = options.uploads;
-    this.renderer.setClearColor(CLEAR_COLOR);
+    // Behind the sky dome: the horizon's colour, so a first frame never flashes.
+    this.renderer.setClearColor(options.palette.skySunward[0]);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
-    this.renderer.toneMappingExposure = options.exposure ?? 1;
+    this.renderer.toneMappingExposure = options.palette.exposure;
     // renderer.info counts a whole frame (the scene and every pass): reset by renderFrame.
     this.renderer.info.autoReset = false;
     options.container.appendChild(this.renderer.domElement);

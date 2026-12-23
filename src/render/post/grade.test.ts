@@ -16,7 +16,12 @@ function shown(color: Readonly<Rgb>): Rgb {
   return gradeColor(golden, mapRgb(out, linearToSrgb), out);
 }
 
-const swatches = Object.entries(ALBEDO).flatMap(([name, row]) => (row as readonly number[]).map((hex) => ({ name: `${name} ${hex.toString(16)}`, hex })));
+const { fieldTint, grassBlade, rice, riceBlade, track, ridge, ridgeLit } = GOLDEN_HOUR;
+const swatchesOf = (rows: object) => Object.entries(rows).flatMap(([name, row]) => (row as readonly number[]).map((hex) => ({ name: `${name} ${hex.toString(16)}`, hex })));
+/** What the sun lights. */
+const litSwatches = swatchesOf({ ...ALBEDO, fieldTint, grassBlade, rice, riceBlade, track });
+/** With the far ridges, which are painted as they look at the hour (#135): no light falls on them, only the operator and the grade. */
+const swatches = [...litSwatches, ...swatchesOf({ ridge, ridgeLit })];
 const times = (a: Readonly<Rgb>, b: Readonly<Rgb>): Rgb => ({ r: a.r * b.r, g: a.g * b.g, b: a.b * b.b });
 const plus = (a: Readonly<Rgb>, b: Readonly<Rgb>, k = 1): Rgb => ({ r: a.r + b.r * k, g: a.g + b.g * k, b: a.b + b.b * k });
 
@@ -96,7 +101,8 @@ describe('palette fidelity (PLAN §6: vibrant but natural)', () => {
     // adaptation, in Bradford's cone space, from the lit white on screen to white). An amber sun
     // leaves the blues little to give back, so the bound is on the mean, and the worst is looser.
     const white = mapRgb(shown(lightAt(1)), srgbToLinear);
-    const differences = swatches.map(({ hex }) => {
+    // Not the ridges: the sun no longer lights them.
+    const differences = litSwatches.map(({ hex }) => {
       const seen = adapt(mapRgb(shown(times(linear(hex), lightAt(1))), srgbToLinear), white);
       return deltaE2000(mapRgb(seen, (x) => linearToSrgb(Math.min(Math.max(x, 0), 1))), rgbOf(hex));
     });

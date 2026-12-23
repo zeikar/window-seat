@@ -1,7 +1,7 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
 import { FIELD_TILE_M, LAND_SWELL, SURF_WIDTH_M } from '../config';
 import { LAND_FORM } from '../materials';
-import { ALBEDO, WATERSIDE } from '../palette';
+import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
@@ -67,6 +67,8 @@ uniform float uSurfWidth;
 uniform vec3 uSurfColor;
 uniform vec3 uMeadow;
 uniform vec3 uGrassMid;
+uniform vec3 uGrassTint;
+uniform vec3 uSandTint;
 uniform vec3 uWetSand;
 uniform float uSandTile;
 uniform float uGrassTile;
@@ -121,12 +123,12 @@ void main() {
     color = mix(color, uSurfColor * light + lift, surf * uSurf);
   } else if (vKind < 1.5) {
     // Sand and gravel, darker where the waves wet it.
-    vec3 sand = texture2D(uSand, vLocal / uSandTile).rgb;
+    vec3 sand = texture2D(uSand, vLocal / uSandTile).rgb * uSandTint;
     float wet = (1.0 - smoothstep(0.0, uSurfWidth * 2.5, -vEdge)) * uSurf;
     color = mix(sand, sand * uWetSand, wet) * light + lift;
   } else {
     // Meadow: grass strokes softened into a flat, lush green.
-    vec3 grass = texture2D(uGrass, vLocal / uGrassTile).rgb;
+    vec3 grass = texture2D(uGrass, vLocal / uGrassTile).rgb * uGrassTint;
     color = mix(uGrassMid, grass, 0.45) * uMeadow * light + lift;
   }
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
@@ -172,7 +174,6 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uSurfWidth: { value: SURF_WIDTH_M },
       uSurfColor: { value: new Color(WATERSIDE.surf) },
       uMeadow: { value: new Color(WATERSIDE.meadow) },
-      uGrassMid: { value: new Color(ALBEDO.grass[1]) },
       uWetSand: { value: new Color(WATERSIDE.wetSand) },
       uSandTile: { value: SAND_TILE_M },
       uGrassTile: { value: FIELD_TILE_M },

@@ -5,7 +5,7 @@ import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, typ
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
 import type { Look } from './surface';
-import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardQuality, treeColors, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
 import { canopyOf, TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
@@ -131,7 +131,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.object.name = 'forests';
     this.floor = new CoverGround(floorMaterial, GROUND_KIND.forest, 'forest', 'grove');
     this.floor.mesh.renderOrder = GROUND_RENDER_ORDER;
-    ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, treeColors(), wind, this.gustOrigin));
+    ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, wind, this.gustOrigin));
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
     // Before the wood and the cards behind them, which they hide.
@@ -243,7 +243,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const slots: TreeSlot[] = [];
     let distance: number | null = null;
     // The shadow pass's program, made with the first shadow pass and not with the first tree in it.
-    const casterMaterials = createTreeCardMaterials(look, painter.texture, treeColors(), wind, { value: 0 });
+    const casterMaterials = createTreeCardMaterials(look, painter.texture, wind, { value: 0 });
     const shape = new InstancedMesh(grids.quad, casterMaterials.card, 1);
     shape.customDepthMaterial = casterMaterials.depth;
     const caster = emptyCaster(shape);
@@ -302,7 +302,7 @@ export const ridgeCrownLayer: LayerKind<FarChunk> = {
     const registry = registryOf(look);
     if (!registry.settings) setTreeQuality(look, 'low');
     const quad = cardGrid(1);
-    const { card, depth } = createTreeCardMaterials(look, registry.painter.texture, treeColors(), new Wind(textures.maps.layers), { value: 0 });
+    const { card, depth } = createTreeCardMaterials(look, registry.painter.texture, new Wind(textures.maps.layers), { value: 0 });
     // The far band casts no shadow.
     depth.dispose();
     const slots: RidgeCrowns[] = [];

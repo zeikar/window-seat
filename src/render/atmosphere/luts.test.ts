@@ -4,7 +4,7 @@ import {
   ATMOSPHERE_SKY_VIEW_LUT,
   SUN_DISC_RADIUS_DEG,
 } from '../../config';
-import { GOLDEN_HOUR, SUMMER_SKY, type Palette } from '../../palette';
+import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { Sky } from '../Sky';
 import { createSurfaceMaterial } from '../surface';
@@ -164,7 +164,7 @@ describe('Atmosphere', () => {
     const inner = atmosphere as unknown as { inputs: ReturnType<typeof skyViewInputs>; air: ReturnType<typeof airOf> };
     const { inputs, air } = inner;
     const parts = [air, air.rayleigh, air.ozone, inputs.painted, inputs.painted.away[0], inputs.painted.sunward[5]];
-    const other: Palette = { ...GOLDEN_HOUR, rayleighScale: 1.5, ozoneScale: 0.5, skyAway: SUMMER_SKY.skyAway, skyGlow: 0.1, sunIntensity: 9 };
+    const other: Palette = { ...GOLDEN_HOUR, rayleighScale: 1.5, ozoneScale: 0.5, skyAway: SUMMER_DAY.skyAway, skyGlow: 0.1, sunIntensity: 9 };
     for (const palette of [other, GOLDEN_HOUR, other]) {
       atmosphere.setPalette(palette);
       expect([inner.inputs, inner.air]).toEqual([inputs, air]);

@@ -1,6 +1,6 @@
 import { type IUniform, type ShaderMaterial, type Texture, Vector3, Vector4 } from 'three';
 import { WATER_FAR_M, WATER_NEAR_M, WAVE_FINE, WAVES } from '../../config';
-import { SURFACES, WATER_GLINT, WATERS, type WaterKey } from '../../materials';
+import { SURFACES, WATER_GLINT, WATER_PAINT, WATERS, type WaterKey } from '../../materials';
 import { WAVE_LAYER } from '../bakeMaps';
 import { ENV_MAP_GLSL, skyLightUniforms } from '../light/ibl';
 import { SLOPE_TILES_GLSL } from '../relief';
@@ -32,6 +32,7 @@ export const WATER_ENV_DEFINE = 'SURFACE_ENV_MAP';
 
 const f = (x: number): string => x.toFixed(4);
 const { calmM, path, dash } = WATER_GLINT;
+const PAINT = WATER_PAINT;
 
 /**
  * The shared chunk. Needs the look's uniforms, `skyColor` (SKY_COLOR_GLSL) and
@@ -46,6 +47,8 @@ const { calmM, path, dash } = WATER_GLINT;
 export const WATER_GLSL = /* glsl */ `
 ${SLOPE_TILES_GLSL}
 uniform vec4 uWaveDrift;
+uniform vec3 uWaterPaint[4];
+uniform vec2 uWaterMirror;
 ${ENV_MAP_GLSL}
 
 vec2 waterSlope(vec2 p, vec4 wave) {
@@ -67,6 +70,23 @@ vec3 waterSky(vec3 r, float roughness, float clouds) {
   #endif
 }
 
+// What the water mirrors as the hour paints it: by the direction looked in, along the water and down
+// at it. Where one colour passes into the next the waves break them up into strokes of either, so
+// that blue and gold never mix to a grey; and a wave's slope lightens or darkens it.
+vec3 waterPaint(vec3 dir, vec2 slope) {
+  float wave = slope.x + slope.y;
+  float toSun = dot(dir.xz, uSunFlat) + ${f(PAINT.strokes)} * wave;
+  float across = smoothstep(${f(PAINT.across[0])}, ${f(PAINT.across[1])}, toSun);
+  float sunward = smoothstep(${f(PAINT.sunward[0])}, ${f(PAINT.sunward[1])}, toSun);
+  float down = ${f(PAINT.deep)} * smoothstep(${f(PAINT.down[0])}, ${f(PAINT.down[1])}, -dir.y + ${f(PAINT.breaks)} * wave);
+  vec3 low = mix(mix(uWaterPaint[0], uWaterPaint[1], across), uWaterPaint[2], sunward);
+  // Towards the sun one looks down into a paler gold, not the deep blue: half blue and half gold would be grey.
+  vec3 deep = mix(uWaterPaint[3], mix(uWaterPaint[1], uWaterPaint[2], 0.5), sunward);
+  // Close round the sun's own direction the sea is deeper, or its path wouldn't show on the gold.
+  float round = 1.0 - ${f(PAINT.round.deeper)} * smoothstep(${f(PAINT.round.none)}, ${f(PAINT.round.full)}, dot(dir.xz, uSunFlat));
+  return mix(low, deep, down) * round * (1.0 + clamp(${f(PAINT.shade)} * wave, ${f(-PAINT.dark)}, ${f(PAINT.light)}));
+}
+
 vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float lit) {
   float dist = length(ray);
   vec3 dir = ray / dist;
@@ -80,7 +100,15 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float
   // Mirrored in the facet, and never from below the horizon.
   vec3 r = dir + (2.0 * ndv / dot(n, n)) * n;
   r.y = sqrt(r.y * r.y + mirror.x * mirror.x) + 2.0 * grown.y;
-  vec3 color = mix(body, waterSky(r, grown.x, mirror.z), fresnel);
+  vec3 mirrored = waterPaint(dir, slope);
+  #ifdef SURFACE_ENV_MAP
+    mirrored = mix(waterSky(r, grown.x, mirror.z), mirrored, uWaterMirror.x);
+  #else
+    // Low has no reflection to read: the haze's light stands in for it, with less of the sun's side,
+    // as a wave mirrors the sky some way up.
+    mirrored = mix(aerialSky(0.6 * dot(dir.xz, uSunFlat), 0.8), mirrored, uWaterMirror.x);
+  #endif
+  vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
 
   // Only towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
   // hard-edged path, its waves steeper than the reflection's, so it breaks into streaks, and
