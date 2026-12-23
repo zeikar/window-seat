@@ -370,7 +370,7 @@ describe('Carriage', () => {
       if (Math.abs(position.getY(i) - (WINDOW.bottom + WINDOW.cornerRadius)) < 1e-4) at.set((position.getZ(i) + CARRIAGE_WALL_LATERAL + WINDOW.wallThickness).toFixed(4), c.g);
     }
     const byDepth = [...at].sort(([a], [b]) => Number(a) - Number(b)).map(([, g]) => g);
-    expect(byDepth.length).toBeGreaterThanOrEqual(4);
+    expect(byDepth.length).toBeGreaterThanOrEqual(3);
     const deepest = Math.min(...byDepth);
     expect(deepest / byDepth[0]!).toBeLessThan(0.85);
     // The worn lip catches a little light again.

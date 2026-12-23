@@ -4,7 +4,6 @@ import {
   BoxGeometry,
   CylinderGeometry,
   Euler,
-  ExtrudeGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -100,7 +99,7 @@ export const WINDOW = {
    * glass, with two catches of `size` (along, up, out) `inset` from its ends. The wide pane is one sheet, so
    * nothing crosses the view's middle: the clouds' tower and the station's name board stand there.
    */
-  sash: { y: 1.81, height: 0.018, proud: 0.03, catchSize: [0.056, 0.03, 0.014], catchInset: 0.3 },
+  sash: { y: 1.81, height: 0.018, proud: 0.03, catchSize: [0.056, 0.03, 0.014], catchInset: 0.38 },
 } as const;
 
 /** The bench below the window, in rig-local metres (z measured out from the wall). */
@@ -319,43 +318,72 @@ function wallGeometry(): BufferGeometry {
 /** The painted panels: the off-white wall, and its light grey metal trim. One mesh. */
 function panelGeometry(): BufferGeometry {
   // The window's parts have few vertices, over which a contact would smear.
-  const bare = [frameGeometry(), ...sashParts()].map((part) => shadeContacts(part, []));
+  const bare = [...frameParts(), ...sashParts()].map((part) => shadeContacts(part, []));
   const parts = [tinted(wallGeometry(), CARRIAGE.wall), ...trimParts().map((part) => tinted(part, CARRIAGE.trim))];
   return merged([...bare, ...parts.map((part) => shadeContacts(part, CONTACT_WALLS))]);
 }
 
-/** Rows of vertices over the reveal's depth, from the glass to the room: how it is painted at each. */
-const REVEAL_ROWS = [CARRIAGE.reveal, CARRIAGE.reveal, CARRIAGE.revealDeep, CARRIAGE.revealDeep, CARRIAGE.revealLip] as const;
+/** The reveal's paint by its depth: a share of the way from the glass to the room, and its colour there. */
+const REVEAL_ROWS = [
+  [0, CARRIAGE.reveal],
+  [0.68, CARRIAGE.revealDeep],
+  [1, CARRIAGE.revealLip],
+] as const;
 /** How much of its paint's lightness the reveal keeps at the window's foot. */
 const REVEAL_FOOT = 0.84;
+/** Segments of the frame's rounded corners, half as many as `Path.getPoints` gives an arc. */
+const FRAME_SEGMENTS = CURVE_SEGMENTS / 2;
+
+/** A strip round the window's outline grown by `grow`, from one z to another, facing the opening's middle or away from it. */
+function outlineStrip(grow: number, z0: number, z1: number, inwards: boolean): BufferGeometry {
+  const points = windowOutline(new Path(), grow).getPoints(FRAME_SEGMENTS);
+  const position: number[] = [];
+  const normal: number[] = [];
+  const turn = inwards ? 1 : -1;
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length]!;
+    const length = a.distanceTo(b);
+    if (length < 1e-6) return;
+    const [p, q] = inwards ? [a, b] : [b, a];
+    position.push(p.x, p.y, z0, p.x, p.y, z1, q.x, q.y, z1, p.x, p.y, z0, q.x, q.y, z1, q.x, q.y, z0);
+    // The outline runs counter-clockwise, so the opening is to its left.
+    for (let k = 0; k < 6; k++) normal.push((turn * (a.y - b.y)) / length, (turn * (b.x - a.x)) / length, 0);
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+  return geometry;
+}
 
 /**
- * The window's frame: a rounded ring, its face proud of the wall and its inner side lining the reveal
- * back to the glass. The reveal is a plane the sun lights evenly, so its falling off is painted.
+ * The window's frame: a rounded ring standing proud of the wall, its outer edge, and the reveal lining
+ * the opening back to the glass. The sun lights the reveal's planes evenly, so its falling off is painted.
  */
-function frameGeometry(): BufferGeometry {
+function frameParts(): BufferGeometry[] {
   const w = WINDOW;
-  const depth = w.wallThickness + w.frameProud;
+  const glass = WALL_Z - w.wallThickness;
+  const room = WALL_Z + w.frameProud;
   const ring = new Shape();
   windowOutline(ring, w.frame);
   ring.holes.push(windowOutline(new Path(), 0));
-  const steps = REVEAL_ROWS.length - 1;
-  const frame = tinted(new ExtrudeGeometry(ring, { depth, steps, bevelEnabled: false, curveSegments: CURVE_SEGMENTS }), CARRIAGE.trim);
-  const position = frame.getAttribute('position');
-  const normal = frame.getAttribute('normal');
-  const color = frame.getAttribute('color');
-  const rows = REVEAL_ROWS.map((hex) => new Color(hex));
-  const middle = (w.top + w.bottom) / 2;
-  for (let i = 0; i < position.count; i++) {
-    // Its inner side alone: what faces the opening's middle.
-    const inwards = -normal.getX(i) * position.getX(i) - normal.getY(i) * (position.getY(i) - middle);
-    if (Math.abs(normal.getZ(i)) > 0.5 || inwards <= 0) continue;
-    const c = rows[Math.round((position.getZ(i) / depth) * steps)]!;
-    const k = REVEAL_FOOT + ((1 - REVEAL_FOOT) * (position.getY(i) - w.bottom)) / (w.top - w.bottom);
-    color.setXYZ(i, c.r * k, c.g * k, c.b * k);
+  const face = new ShapeGeometry(ring, FRAME_SEGMENTS);
+  face.translate(0, 0, room);
+  const parts = [tinted(face, CARRIAGE.trim), tinted(outlineStrip(w.frame, WALL_Z, room, false), CARRIAGE.trim)];
+  for (let i = 1; i < REVEAL_ROWS.length; i++) {
+    const [[from, near], [to, far]] = [REVEAL_ROWS[i - 1]!, REVEAL_ROWS[i]!];
+    const z = glass + (room - glass) * from;
+    const strip = tinted(outlineStrip(0, z, glass + (room - glass) * to, true), near);
+    const [position, color] = [strip.getAttribute('position'), strip.getAttribute('color')];
+    const [a, b] = [new Color(near), new Color(far)];
+    for (let k = 0; k < position.count; k++) {
+      const c = Math.abs(position.getZ(k) - z) < 1e-6 ? a : b;
+      const lit = REVEAL_FOOT + ((1 - REVEAL_FOOT) * (position.getY(k) - w.bottom)) / (w.top - w.bottom);
+      color.setXYZ(k, c.r * lit, c.g * lit, c.b * lit);
+    }
+    parts.push(strip);
   }
-  frame.translate(0, 0, WALL_Z - w.wallThickness);
-  return frame;
+  return parts;
 }
 
 /** The mullion, and the narrow pane's sash bar with its catches. */
@@ -593,7 +621,7 @@ function strapGeometry(): BufferGeometry {
     color.setXYZ(i, c.r, c.g, c.b);
   }
   const [along, wall] = s.sleeve;
-  const sleeve = rod(s.railRadius + wall, along / 2, s.railRadius, 0, 10);
+  const sleeve = rod(s.railRadius + wall, along / 2, s.railRadius, 0, 8);
   const [w, h, d] = s.socket;
   const socket = box([-w / 2, w / 2], [-s.length - h * 0.3, -s.length + h * 0.7], [-d / 2, d / 2]);
   const parts = [tinted(band, CARRIAGE.strapBand), handle, tinted(sleeve, CARRIAGE.strapSleeve), tinted(socket, CARRIAGE.strapSleeve)];
