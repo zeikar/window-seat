@@ -70,7 +70,7 @@ The guard reads the table below, so keep to this format:
     on the frame rate: one brakes into a station and departs again, and one rides the first five
     minutes from load, past a crossing, a tunnel and a village to the first stop.
   - **Nothing in the track's way.** Every object the generator makes (poles and what hangs on them, wires, the fence,
-    ground strips, ridges, stations, crossings, houses, vending machines, trees, block walls and
+    ground strips, ridges, stations, crossings, houses with their porches and washing, vending machines, trees, block walls and
     hedges, shrines, farm sheds and marker stones, bridges and their valleys, the beach,
     sea and sea wall, and tunnel linings, lamps, portals and hills) has a footprint in src/world/gauge.ts, and the structure-gauge tests keep each of them out of the
     gauge (the swept car body plus the track bed) over many seeds; a test fails if a description
@@ -80,8 +80,8 @@ The guard reads the table below, so keep to this format:
     base-path check resolves its URL under `/window-seat/`, and the e2e test loads it there; the
     manual step checks the live site's requests after a deploy.
 - **The look (#44).** The two quality-preset rows are pending until the overhaul's sign-off
-  (#71), which measures every preset on its reference hardware by the procedure of GitHub issue
-  #21 and flips them to cite the preset and render-budget e2e tests and the manual measurements.
+  (#71), which measures the presets on the maintainer's Mac and flips them to cite the preset and
+  render-budget e2e tests and the manual measurements.
   The guard rails for the look's changes (#48) run in CI already:
   - **Screenshots.** [e2e/screens.spec.ts](../e2e/screens.spec.ts) compares the six reference
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
@@ -167,7 +167,7 @@ The guard reads the table below, so keep to this format:
     It never gates: shared runners are too noisy.
   - **Startup bake times.** The same `timing` job loads the page several times and writes the
     median, fastest and slowest of Low's startup painting, of the normal and ORM maps baked at the
-    first switch to Medium, and of the two together to the job summary, each against its budget
+    first switch to Medium, and of both with the grading LUT to the job summary, each against its budget
     (`STARTUP_BAKE_BUDGET_MS` and `MAP_BAKE_BUDGET_MS` in e2e/budgets.ts, PLAN §6's 500 ms
     startup bake), with a within/over verdict on the median (e2e/bake-times.trend.ts). It never
     gates either. In CI, e2e/look.spec.ts reports one load's times and holds the maps only to 3×
@@ -191,9 +191,9 @@ The guard reads the table below, so keep to this format:
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
 - **CI.** The e2e tests run in four shards (`--shard=i/4`), one test at a time per shard, each in
-  about 11 minutes or less on a typical runner (its job may take 15). The shards split the tests in
-  file order, so a slow file's name places it (playwright.config.ts). A test should take under
-  60 s, its time limit; only Ultra's preset views and the 3× display's test may take 120 s. The
+  7 to 13 minutes on a typical runner (its job may take 25). The shards split the tests in
+  file order, so a slow file's name places it (playwright.config.ts). A test should take well
+  under 60 s; its time limit is 120 s, as room for a slow runner. The
   `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
   artifact). The required check is still the `test` job, which passes only when the checks and
   every shard passed.

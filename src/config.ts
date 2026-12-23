@@ -359,11 +359,13 @@ export const AUTO_QUALITY_HEADROOM = 0.6;
 /** The p90 auto reads: this quantile of the window. */
 export const AUTO_QUALITY_QUANTILE = 0.9;
 /**
- * The tone-mapping operator. `linear` (exposure, then a clamp) keeps the Phase 2 look
- * unchanged; Khronos PBR Neutral (`neutral`) and AgX (`agx`) are there behind `?tonemap=` in
- * dev and e2e builds, and #59 settles the operator with the grading LUT.
+ * The tone-mapping operator (#59, PLAN §6): `soft`, Khronos PBR Neutral's highlight compression without
+ * its toe, so everything below the highlights shows as painted. `linear` (exposure, then a clamp),
+ * `neutral` (with the toe) and `agx` stay behind `?tonemap=` in dev and e2e builds, to compare.
  */
-export const TONE_MAPPING: 'linear' | 'neutral' | 'agx' = 'linear';
+export const TONE_MAPPING: 'linear' | 'soft' | 'neutral' | 'agx' = 'soft';
+/** The grading LUT's size (texels along each axis; render/post/lut.ts). */
+export const GRADE_LUT_SIZE = 32;
 /**
  * The interior close-up reference view (`?view=interior`, dev and e2e builds): the camera
  * pitched down and zoomed onto the bench below the window, a grab pole and the kick plate,
@@ -377,7 +379,7 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
  * eye (m). Within it nothing is touched: the carriage, the fence and the poles stay crisp, and
  * their fragments skip the haze. From here on it builds up gently through the middle band, so its
  * rows of houses and paddies step back: with the golden hour's haze (palette.ts, fogDensity) a
- * house at 30 m fades about 4% into the sky's light, at 70 m 13% and at 120 m 23%. At 150 m
+ * house at 30 m fades about 3% into the sky's light, at 70 m 11% and at 120 m 21%. At 150 m
  * (where it began at first) the whole middle band was clear and its scale didn't read.
  */
 export const AERIAL_START_M = 15;
@@ -567,13 +569,17 @@ export const SKY_CLOUD_LAYERS: Readonly<Record<CloudLayerKind, CloudLayerSpec>> 
  * ground's bounce (from below) fill their shadow side.
  */
 export const CLOUD_PHASE_G = 0.6;
-/** The sunlight on the clouds, relative to the palette's sun (their albedo is high). */
-export const CLOUD_SUN = 2.0;
+/**
+ * The sunlight on the clouds, relative to the palette's sun (their albedo is high): set with the
+ * sun's colour, so that their tops keep their brightness (e2e/look.spec.ts).
+ */
+export const CLOUD_SUN = 2.3;
 /**
  * How much of the sun's own hue their sunlit side keeps: the rest is its brightness alone, which
- * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review).
+ * the palette's lit tint colours, so the tops read white-gold rather than orange (#60's review),
+ * under the grade's amber sun too (#59).
  */
-export const CLOUD_SUN_HUE = 0.5;
+export const CLOUD_SUN_HUE = 0.35;
 export const CLOUD_SKY_AMBIENT = 1.2;
 export const CLOUD_GROUND_BOUNCE = 1.6;
 
@@ -1797,9 +1803,9 @@ export const HOUSE_TYPE_ODDS: Readonly<Record<'hipped' | 'gabled' | 'storehouse'
 /**
  * House shapes at scale 1 (m): walls `width` along the house's own x by `depth` along its z,
  * `wallHeight` to the eaves, `storeys` of wall, the roof's `pitch` (rise per run), its
- * `overhang` past the walls. `hipped` is a one-storey farmhouse under a hipped kawara roof,
- * `gabled` a two-storey house under a gabled roof with a pent roof at the first floor, and
- * `storehouse` a white plastered kura under a steep gabled roof.
+ * `overhang` past the walls. `hipped` is a one-storey farmhouse, `gabled` a house of two storeys
+ * and `storehouse` a storehouse or a farm shed: the box each keeps to, in which its forms
+ * (HOUSE_RIDGE_M, world/houseLooks.ts) differ.
  */
 export const HOUSE_SHAPES: Readonly<
   Record<
@@ -1811,6 +1817,43 @@ export const HOUSE_SHAPES: Readonly<
   gabled: { width: 9, depth: 7, wallHeight: 5.8, storeys: 2, pitch: 0.45, overhang: 0.6 },
   storehouse: { width: 5.5, depth: 4.2, wallHeight: 4.6, storeys: 1, pitch: 0.6, overhang: 0.5 },
 };
+
+/**
+ * The top of each form's ridge at scale 1 (m; world/houseLooks.ts, HOUSE_FORMS): the forms of one
+ * type fill the same plot of ground and differ in what stands on it (render/houseMesh.ts).
+ */
+export const HOUSE_RIDGE_M = {
+  yosemune: 5.3,
+  irimoya: 5.55,
+  minka: 7.1,
+  wing: 4.75,
+  full: 7.7,
+  stepped: 7.1,
+  modern: 7.4,
+  front: 7.95,
+  kura: 6.35,
+  board: 6.35,
+  shed: 5.05,
+} as const;
+/** The television aerial on a ridge (m above it). */
+export const HOUSE_AERIAL_M = 1.5;
+/** An entrance's small roof (m), out in front of the house's front wall past its eaves: the share of houses with one, its width and its reach. */
+export const HOUSE_PORCH = { share: 0.6, widthM: 2.5, reachM: 1.45 } as const;
+/**
+ * Washing out to dry on poles in the yard: the share of houses with any, how far off the eaves it
+ * hangs, its poles' length and the room it takes across them (m). It and a porch keep this far off
+ * everything else on the lot, and `edgeM` inside the lot's edge, where its wall or hedge is.
+ */
+export const LAUNDRY = { share: 0.6, gapM: 0.75, widthM: 3, depthM: 0.8 } as const;
+export const HOUSE_SPOT = { gapM: 0.25, edgeM: 0.75 } as const;
+/** Houses with a light on indoors at the golden hour: their share, and the most windows lit in one. */
+export const HOUSE_LIT = { share: 0.3, most: 2 } as const;
+/**
+ * How much of a house is built (render/houseMesh.ts), by its distance from the track (m): with all
+ * its fittings before `nearM`, the ones that show before `midM`, and beyond that only its roof, walls
+ * and windows.
+ */
+export const HOUSE_DETAIL = { nearM: 46, midM: 82 } as const;
 
 /** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
 export const VILLAGE_VENDING_SHARE = 0.09;

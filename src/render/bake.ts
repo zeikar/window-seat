@@ -20,9 +20,12 @@ import {
   type CloudLayerKind,
 } from '../config';
 import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
-import { paintStationAtlas } from './stationAtlas';
+import { paintHouses } from './houseAtlas';
+import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeWaves, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
+import { fbm } from './noise';
+import { texelOf, texelsOf } from './raster';
 import {
   ALTOCUMULUS_SIZE,
   CIRRUS_SIZE,
@@ -61,7 +64,9 @@ export function bytesOf(hex: number): Rgb {
 
 export function createRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
-  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  data[3] = 255;
+  const texels = texelsOf(data);
+  texels.fill(texels[0]!);
   return { width, height, data };
 }
 
@@ -97,15 +102,19 @@ function stroke(
   const maxX = Math.ceil(Math.max(x0, x1) + radius + 1);
   const minY = Math.floor(Math.min(y0, y1) - radius - 1);
   const maxY = Math.ceil(Math.max(y0, y1) + radius + 1);
+  // No part of it is wider than its middle.
+  const reach2 = (radius + 0.5) ** 2 + 1e-9;
   for (let y = minY; y <= maxY; y++) {
+    const py = y + 0.5 - y0;
     for (let x = minX; x <= maxX; x++) {
       const px = x + 0.5 - x0;
-      const py = y + 0.5 - y0;
       const t = Math.min(Math.max((px * dx + py * dy) / len2, 0), 1);
       const ex = px - t * dx;
       const ey = py - t * dy;
+      const e2 = ex * ex + ey * ey;
+      if (e2 > reach2) continue;
       const taper = radius * (0.45 + 0.55 * Math.sin(Math.PI * t));
-      const coverage = Math.min(Math.max(taper + 0.5 - Math.sqrt(ex * ex + ey * ey), 0), 1);
+      const coverage = Math.min(Math.max(taper + 0.5 - Math.sqrt(e2), 0), 1);
       if (coverage > 0) blend(r, x, y, color, coverage * opacity);
     }
   }
@@ -123,32 +132,12 @@ function posterisedNoise(
   levels: number,
   rng: Random,
 ): Uint8Array {
-  const octave = (cx: number, cy: number): Float32Array => {
-    const lattice = Float32Array.from({ length: cx * cy }, () => rng.next());
-    const at = (i: number, j: number): number => lattice[mod(j, cy) * cx + mod(i, cx)] ?? 0;
-    const out = new Float32Array(width * height);
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const fx = ((x + 0.5) / width) * cx;
-        const fy = ((y + 0.5) / height) * cy;
-        const i = Math.floor(fx);
-        const j = Math.floor(fy);
-        const sx = (fx - i) * (fx - i) * (3 - 2 * (fx - i));
-        const sy = (fy - j) * (fy - j) * (3 - 2 * (fy - j));
-        const top = at(i, j) + (at(i + 1, j) - at(i, j)) * sx;
-        const bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * sx;
-        out[y * width + x] = top + (bottom - top) * sy;
-      }
-    }
-    return out;
-  };
-  const coarse = octave(cellsX, cellsY);
-  const fine = octave(cellsX * 2, cellsY * 2);
+  // The two octaves' sum, (coarse × 2 + fine) / 3.
+  const noise = fbm(width, height, cellsX, cellsY, 2, rng);
   const steps = new Uint8Array(width * height);
   for (let i = 0; i < steps.length; i++) {
     // The sum spans about 0.15–0.85 in practice; stretch it before cutting into steps.
-    const v = ((coarse[i] ?? 0) * 2 + (fine[i] ?? 0)) / 3;
-    const stretched = Math.min(Math.max((v - 0.2) / 0.6, 0), 0.999);
+    const stretched = Math.min(Math.max((noise[i]! - 0.2) / 0.6, 0), 0.999);
     steps[i] = Math.floor(stretched * levels);
   }
   return steps;
@@ -156,12 +145,10 @@ function posterisedNoise(
 
 /** Fill a raster with flat colours picked from `colors` by posterised noise steps. */
 function fillSteps(r: Raster, steps: Uint8Array, colors: readonly Rgb[]): void {
-  for (let i = 0; i < steps.length; i++) {
-    const c = colors[Math.min(steps[i] ?? 0, colors.length - 1)] ?? [0, 0, 0];
-    r.data[i * 4] = c[0];
-    r.data[i * 4 + 1] = c[1];
-    r.data[i * 4 + 2] = c[2];
-  }
+  const texels = texelsOf(r.data);
+  // Every step's colour, the last one's for any past it.
+  const palette = Uint32Array.from({ length: 256 }, (_, step) => texelOf(colors[Math.min(step, colors.length - 1)]!));
+  for (let i = 0; i < steps.length; i++) texels[i] = palette[steps[i]!]!;
 }
 
 export function paintGrass(seed: number): Raster {
@@ -310,46 +297,61 @@ export function posterTemplate(seed: number, index: number): PosterTemplate {
 const POSTER_TEMPLATE_SALT = 0x51a7;
 const POSTER_PAINT_SALT = 0x5a1d;
 
-/** A signed distance (texels, negative inside) at a cell-local point. */
-type Sdf = (x: number, y: number) => number;
-
 /**
- * `Math.hypot(x, y)`, exactly, without its cost when either is 0: most texels of a box, so the
- * poster atlas paints in about half the time at startup.
+ * The signed distances (texels, negative inside) of a row of a cell's texels, `x0` to `x1`, their
+ * middles at height `py`, into `out` by column. A row at a time, as a call a texel costs more than
+ * the distance.
  */
-function hypot2(x: number, y: number): number {
-  return x === 0 ? Math.abs(y) : y === 0 ? Math.abs(x) : Math.hypot(x, y);
-}
+type SdfRow = (py: number, x0: number, x1: number, out: Float64Array) => void;
 
 /** Paints shapes into one cell of an atlas, clipped to the cell, antialiased by distance. */
 export class CellPainter {
+  private readonly distance: Float64Array;
+
   constructor(
     private readonly r: Raster,
     private readonly ox: number,
     private readonly oy: number,
     readonly w: number,
     readonly h: number,
-  ) {}
+  ) {
+    this.distance = new Float64Array(w);
+  }
 
   /** Fill where `sdf` < 0 inside the box (x0, y0)–(x1, y1), with a one-texel soft edge. */
-  fill(x0: number, y0: number, x1: number, y1: number, sdf: Sdf, color: Rgb, opacity = 1): void {
+  private fill(x0: number, y0: number, x1: number, y1: number, sdf: SdfRow, color: Rgb): void {
     const minX = Math.max(Math.floor(x0) - 1, 0);
     const maxX = Math.min(Math.ceil(x1) + 1, this.w - 1);
     const minY = Math.max(Math.floor(y0) - 1, 0);
     const maxY = Math.min(Math.ceil(y1) + 1, this.h - 1);
     for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        const coverage = Math.min(Math.max(0.5 - sdf(x + 0.5, y + 0.5), 0), 1);
-        // The blend of `blend`, inlined: the cell lies inside the atlas, so nothing wraps.
-        if (coverage > 0) {
-          const alpha = coverage * opacity;
-          const i = ((this.oy + y) * this.r.width + this.ox + x) * 4;
-          const d = this.r.data;
-          d[i] = (d[i] as number) + (color[0] - (d[i] as number)) * alpha;
-          d[i + 1] = (d[i + 1] as number) + (color[1] - (d[i + 1] as number)) * alpha;
-          d[i + 2] = (d[i + 2] as number) + (color[2] - (d[i + 2] as number)) * alpha;
-        }
-      }
+      sdf(y + 0.5, minX, maxX, this.distance);
+      this.coverRow(y, minX, maxX, color);
+    }
+  }
+
+  /** Blend the colour over a row by the distances of its texels. The cell lies inside the atlas, so nothing wraps. */
+  private coverRow(y: number, x0: number, x1: number, color: Rgb): void {
+    const d = this.r.data;
+    const { distance } = this;
+    const [red, green, blue] = color;
+    for (let x = x0, i = ((this.oy + y) * this.r.width + this.ox + x0) * 4; x <= x1; x++, i += 4) {
+      const alpha = Math.min(0.5 - distance[x]!, 1);
+      if (alpha <= 0) continue;
+      d[i] = d[i]! + (red - d[i]!) * alpha;
+      d[i + 1] = d[i + 1]! + (green - d[i + 1]!) * alpha;
+      d[i + 2] = d[i + 2]! + (blue - d[i + 2]!) * alpha;
+    }
+  }
+
+  /** Set a row to the colour, where it covers whole texels. */
+  private solidRow(y: number, x0: number, x1: number, color: Rgb): void {
+    const d = this.r.data;
+    const [red, green, blue] = color;
+    for (let x = x0, i = ((this.oy + y) * this.r.width + this.ox + x0) * 4; x <= x1; x++, i += 4) {
+      d[i] = red;
+      d[i + 1] = green;
+      d[i + 2] = blue;
     }
   }
 
@@ -357,11 +359,27 @@ export class CellPainter {
     const cx = x + w / 2;
     const cy = y + h / 2;
     const rad = Math.min(radius, w / 2, h / 2);
-    this.fill(x, y, x + w, y + h, (px, py) => {
-      const qx = Math.abs(px - cx) - w / 2 + rad;
+    const sdf: SdfRow = (py, x0, x1, out) => {
       const qy = Math.abs(py - cy) - h / 2 + rad;
-      return hypot2(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
-    }, color);
+      const y2 = Math.max(qy, 0) ** 2;
+      for (let i = x0; i <= x1; i++) {
+        const qx = Math.abs(i + 0.5 - cx) - w / 2 + rad;
+        // Beyond a corner's middle, its circle; else the nearer side.
+        out[i] = (qx > 0 && qy > 0 ? Math.sqrt(qx * qx + y2) : Math.max(qx, qy)) - rad;
+      }
+    };
+    // Its middle, clear of the corners and half a texel in from the sides, covers its texels whole.
+    const inset = Math.max(rad, 0.5) + 1e-9;
+    const x0 = Math.max(Math.ceil(x + inset - 0.5), 0);
+    const x1 = Math.min(Math.floor(x + w - inset - 0.5), this.w - 1);
+    const y0 = Math.max(Math.ceil(y + inset - 0.5), 0);
+    const y1 = Math.min(Math.floor(y + h - inset - 0.5), this.h - 1);
+    if (x0 > x1 || y0 > y1) return this.fill(x, y, x + w, y + h, sdf, color);
+    this.fill(x, y, x + w, y0 - 2, sdf, color);
+    this.fill(x, y0 + 1, x0 - 2, y1 - 1, sdf, color);
+    for (let row = y0; row <= y1; row++) this.solidRow(row, x0, x1, color);
+    this.fill(x1 + 2, y0 + 1, x + w, y1 - 1, sdf, color);
+    this.fill(x, y1 + 2, x + w, y + h, sdf, color);
   }
 
   /** A rounded bar standing in for a line of text. */
@@ -370,39 +388,48 @@ export class CellPainter {
   }
 
   circle(cx: number, cy: number, radius: number, color: Rgb): void {
-    this.fill(cx - radius, cy - radius, cx + radius, cy + radius, (px, py) => Math.hypot(px - cx, py - cy) - radius, color);
+    this.fill(cx - radius, cy - radius, cx + radius, cy + radius, (py, x0, x1, out) => {
+      const y2 = (py - cy) * (py - cy);
+      for (let i = x0; i <= x1; i++) out[i] = Math.sqrt((i + 0.5 - cx) * (i + 0.5 - cx) + y2) - radius;
+    }, color);
   }
 
   ring(cx: number, cy: number, radius: number, width: number, color: Rgb): void {
     const outer = radius + width / 2;
-    this.fill(cx - outer, cy - outer, cx + outer, cy + outer, (px, py) => Math.abs(Math.hypot(px - cx, py - cy) - radius) - width / 2, color);
+    this.fill(cx - outer, cy - outer, cx + outer, cy + outer, (py, x0, x1, out) => {
+      const y2 = (py - cy) * (py - cy);
+      for (let i = x0; i <= x1; i++) out[i] = Math.abs(Math.sqrt((i + 0.5 - cx) * (i + 0.5 - cx) + y2) - radius) - width / 2;
+    }, color);
   }
 
   /** A triangle (a hill, a sail), points in any order. */
   triangle(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, color: Rgb): void {
     const sign = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0 ? 1 : -1;
-    const edge = (x0: number, y0: number, x1: number, y1: number): ((px: number, py: number) => number) => {
-      const ex = x1 - x0;
-      const ey = y1 - y0;
-      const length = Math.hypot(ex, ey) || 1;
-      return (px, py) => (sign * (ex * (py - y0) - ey * (px - x0))) / length;
-    };
-    const ab = edge(ax, ay, bx, by);
-    const bc = edge(bx, by, cx, cy);
-    const ca = edge(cx, cy, ax, ay);
+    /** One side's direction and length: how far a point is inside it is the cross product of the two over its length. */
+    const side = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, ex: x1 - x0, ey: y1 - y0, length: Math.hypot(x1 - x0, y1 - y0) || 1 });
+    const sides = [side(ax, ay, bx, by), side(bx, by, cx, cy), side(cx, cy, ax, ay)];
     this.fill(
       Math.min(ax, bx, cx),
       Math.min(ay, by, cy),
       Math.max(ax, bx, cx),
       Math.max(ay, by, cy),
-      (px, py) => -Math.min(ab(px, py), bc(px, py), ca(px, py)),
+      (py, x0, x1, out) => {
+        out.fill(-Infinity, x0, x1 + 1);
+        for (const s of sides) {
+          const across = s.ex * (py - s.y0);
+          for (let i = x0; i <= x1; i++) out[i] = Math.max(out[i]!, -(sign * (across - s.ey * (i + 0.5 - s.x0))) / s.length);
+        }
+      },
       color,
     );
   }
 
   /** Everything below a wave line across the cell, from row `y` with an amplitude and wavelength. */
   wave(y: number, amplitude: number, wavelength: number, phase: number, color: Rgb): void {
-    this.fill(0, y - amplitude, this.w, this.h, (px, py) => y + amplitude * Math.sin((px / wavelength) * Math.PI * 2 + phase) - py, color);
+    const crest = Float64Array.from({ length: this.w }, (_, x) => y + amplitude * Math.sin(((x + 0.5) / wavelength) * Math.PI * 2 + phase));
+    this.fill(0, y - amplitude, this.w, this.h, (py, x0, x1, out) => {
+      for (let i = x0; i <= x1; i++) out[i] = crest[i]! - py;
+    }, color);
   }
 }
 
@@ -594,6 +621,37 @@ function cloudPuffs(rng: Random): Puff[] {
   return puffs;
 }
 
+/** Well inside the outline, where the density is 1 however many billows add to it: its level, and the union's sum there. */
+const CLOUD_FULL = 0.25;
+const CLOUD_SOLID = Math.exp(CLOUD_FULL / CLOUD_MERGE);
+
+/** Add one billow to a row of the cloud's union and of its front surface (see {@link paintCloud}). */
+function billowRow(union: Float64Array, front: Float64Array, w: number, y: number, p: Puff): void {
+  const dy = (y + 0.5 - p.y) / p.r;
+  // Beyond twice a billow's radius its share of the union is negligible (< e^-16).
+  const half = Math.sqrt(Math.max(4 - dy * dy, 0)) * p.r;
+  const x1 = Math.min(Math.ceil(p.x + half), w - 1);
+  for (let x = Math.max(Math.floor(p.x - half) - 1, 0); x <= x1; x++) {
+    const dx = (x + 0.5 - p.x) / p.r;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > 4) continue;
+    const i = y * w + x;
+    if (union[i]! < CLOUD_SOLID) union[i] = d2 < (1 - CLOUD_FULL) ** 2 ? CLOUD_SOLID : union[i]! + Math.exp((1 - Math.sqrt(d2)) / CLOUD_MERGE);
+    if (d2 < 1) front[i] = front[i]! + Math.exp((p.z + p.r * Math.sqrt(1 - d2)) / CLOUD_CREASE);
+  }
+}
+
+/** A row of the cloud's density and of its surface (texels towards the viewer), from the sums, over the flat base's own level there. */
+function cloudRow(union: Float64Array, front: Float64Array, o: number, w: number, base: number, density: Float32Array, surface: Float32Array): void {
+  for (let i = o; i < o + w; i++) {
+    const sum = union[i]!;
+    if (sum === 0) continue;
+    const field = Math.fround(Math.min(sum >= CLOUD_SOLID ? CLOUD_FULL : CLOUD_MERGE * Math.log(sum), base));
+    density[i] = Math.min(Math.max(0.5 + field * 2.5, 0), 1);
+    if (front[i]! > 0) surface[i] = CLOUD_CREASE * Math.log(front[i]!);
+  }
+}
+
 /**
  * A soft-edged cumulus: R holds a density whose 0.5 level is the outline (so it can be cut
  * crisply at any scale); G, B and A its lighting maps (cloudBake.ts): a 2.5D normal and a
@@ -605,30 +663,19 @@ export function paintCloud(seed: number): Raster {
   const h = CLOUD_HEIGHT;
   const puffs = cloudPuffs(rng);
   const baseY = h * CLOUD_BASE;
-  const field = new Float32Array(w * h);
-  const surface = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let fieldSum = 0;
-      let sum = 0;
-      for (const p of puffs) {
-        const dx = (x + 0.5 - p.x) / p.r;
-        const dy = (y + 0.5 - p.y) / p.r;
-        const d2 = dx * dx + dy * dy;
-        // Beyond twice a billow's radius its share of the union is negligible (< e^-16).
-        if (d2 > 4) continue;
-        fieldSum += Math.exp((1 - Math.sqrt(d2)) / CLOUD_MERGE);
-        if (d2 < 1) sum += Math.exp((p.z + p.r * Math.sqrt(1 - d2)) / CLOUD_CREASE);
-      }
-      // A smooth union of the billows, so close ones merge without gaps; the flat base cuts it.
-      const f = fieldSum > 0 ? CLOUD_MERGE * Math.log(fieldSum) : -1;
-      field[y * w + x] = Math.min(f, (baseY - y - 0.5) / (h * 0.5));
-      // Smooth maximum of the billows' front surfaces (texels towards the viewer).
-      surface[y * w + x] = sum > 0 ? CLOUD_CREASE * Math.log(sum) : 0;
-    }
+  // The smooth union of the billows, as a sum of exponentials (so close ones merge without gaps),
+  // and the smooth maximum of their front surfaces.
+  const union = new Float64Array(w * h);
+  const front = new Float64Array(w * h);
+  // Past the rows the flat base leaves anything in.
+  const rows = Math.min(Math.ceil(baseY + h * 0.1), h);
+  for (const p of puffs) {
+    const y1 = Math.min(Math.ceil(p.y + 2 * p.r), rows - 1);
+    for (let y = Math.max(Math.floor(p.y - 2 * p.r), 0); y <= y1; y++) billowRow(union, front, w, y, p);
   }
   const density = new Float32Array(w * h);
-  for (let i = 0; i < density.length; i++) density[i] = Math.min(Math.max(0.5 + (field[i] ?? 0) * 2.5, 0), 1);
+  const surface = new Float32Array(w * h);
+  for (let y = 0; y < rows; y++) cloudRow(union, front, y * w, w, (baseY - y - 0.5) / (h * 0.5), density, surface);
   return cloudRaster(density, w, h, { domeRadius: CUMULUS_DOME, relief: surface, reliefWeight: CUMULUS_RELIEF });
 }
 
@@ -824,9 +871,6 @@ export function bakeTimes(): BakeTimes {
 // no brand and no writing, only colour blocks (palette.ts, VENDING), into the station's trim
 // atlas (stationAtlas.ts).
 
-/** The vending machine face's size (texels), about the cabinet's 0.9 × 1.85 m front. */
-export const VENDING_FRONT_WIDTH = 104;
-export const VENDING_FRONT_HEIGHT = 212;
 const VENDING_PAINT_SALT = 0x7e4d;
 
 /**
@@ -898,48 +942,56 @@ function stationTexture(raster: Raster): DataTexture {
 // Villages and forests: the kawara atlas (render/villages.ts, render/forests.ts)
 //
 // One atlas holds every painted surface of the village and forest layers, so all their
-// instanced meshes share one material: the kawara roof tiles, the walls under them, the
+// meshes share one texture: the houses' roofs, walls and windows (render/houseAtlas.ts), the
 // vending machines' fronts (fictional, no brand) and the foliage, in horizontal bands, plus flat
 // swatches. It repeats across (u), so a roof or a wall tiles along its length, and each band is
 // mapped from its own rows in v. Bands of similar colour sit next to each other, so the mip
 // levels that blend neighbouring bands far away change little.
 
 /** Size of the kawara atlas (texels). */
-export const KAWARA_ATLAS_WIDTH = 128;
-export const KAWARA_ATLAS_HEIGHT = 512;
-/** The atlas's bands: first and past-the-last raster row (top row first). */
+export const KAWARA_ATLAS_WIDTH = 256;
+export const KAWARA_ATLAS_HEIGHT = 1024;
+/**
+ * The atlas's bands: first and past-the-last raster row (top row first). The houses' (the roofs, the
+ * walls, the glazed cells, the eaves and the flat paint) are painted by render/houseAtlas.ts.
+ */
 export const KAWARA_BANDS = {
-  roof: [0, 128],
-  ridge: [128, 144],
-  soffit: [144, 160],
-  wallLower: [160, 224],
-  wallUpper: [224, 272],
-  plaster: [272, 288],
-  footing: [288, 296],
-  vermilion: [296, 304],
-  bark: [304, 320],
-  cedar: [320, 360],
-  broadleaf: [360, 400],
-  blocks: [400, 416],
-  vendingDeep: [416, 464],
-  vendingPale: [464, 512],
+  roof: [0, 96],
+  roofSilver: [96, 192],
+  roofBrown: [192, 288],
+  roofTin: [288, 336],
+  wallTin: [336, 384],
+  wallMortar: [384, 432],
+  wallPlaster: [432, 480],
+  wallOchre: [480, 528],
+  wallBoards: [528, 576],
+  wallYakisugi: [576, 624],
+  glazing: [624, 692],
+  windows: [692, 752],
+  rafters: [752, 760],
+  eaves: [760, 768],
+  ridge: [768, 776],
+  soffit: [776, 784],
+  plaster: [784, 792],
+  footing: [792, 800],
+  vermilion: [800, 808],
+  paint: [808, 816],
+  bark: [816, 832],
+  cedar: [832, 872],
+  broadleaf: [872, 912],
+  blocks: [912, 928],
+  vendingDeep: [928, 976],
+  vendingPale: [976, 1024],
 } as const satisfies Record<string, readonly [number, number]>;
 export type KawaraBand = keyof typeof KAWARA_BANDS;
-/** Tile courses down the roof band, and the slope it spans (m): about 0.35 m a course. */
-export const KAWARA_COURSES = 16;
-export const KAWARA_SLOPE_M = 5.6;
-/** Tile columns across the atlas, and the eave length the atlas's width spans (m). */
-export const KAWARA_COLUMNS = 8;
-export const KAWARA_EAVE_M = 2.4;
+/** How wide the foliage, the bark and the blocks are painted (texels), then doubled across. */
+const PLAIN_BAND_WIDTH = 128;
 /** The block wall's band: its courses of blocks, and the wall length its width spans (m), a block to BLOCK_M. */
 export const BLOCK_COURSES = 3;
 export const BLOCK_M = 0.4;
 export const BLOCKS_REPEAT_M = 3.2;
 /** Where, across the band, the middle of a pale block of its middle course is: the coping's plain concrete. */
 export const BLOCK_COPING_U = 0.125;
-/** The wall bands: the wall length one window repeats over, and the storey height each spans (m). */
-export const WALL_REPEAT_M = 3.6;
-export const WALL_STOREY_M = 2.9;
 
 /**
  * The v range of an atlas band (v = 1 at the top row), inset a texel and a half from its edges
@@ -958,107 +1010,21 @@ function put(r: Raster, x: number, y: number, color: Rgb): void {
   r.data[i + 2] = color[2];
 }
 
-/** Fill the rectangle [x0, x1) × [y0, y1) of a raster with a colour. */
+/** Fill the rectangle [x0, x1) × [y0, y1) of a raster, inside it across, with a colour. */
 function rect(r: Raster, x0: number, y0: number, x1: number, y1: number, color: Rgb): void {
-  for (let y = Math.max(0, y0); y < Math.min(r.height, y1); y++) for (let x = x0; x < x1; x++) put(r, x, y, color);
+  const texels = texelsOf(r.data);
+  const texel = texelOf(color);
+  for (let y = Math.max(0, y0); y < Math.min(r.height, y1); y++) texels.fill(texel, y * r.width + x0, y * r.width + x1);
 }
 
-/** Copy a band painted on its own (wrapping both ways while painted) into the atlas's rows. */
+/** Copy a band painted on its own (wrapping both ways while painted) into the atlas's rows, its texels doubled across where it is half as wide. */
 function copyBand(atlas: Raster, band: KawaraBand, painted: Raster): void {
   const [r0, r1] = KAWARA_BANDS[band];
-  atlas.data.set(painted.data.subarray(0, (r1 - r0) * atlas.width * 4), r0 * atlas.width * 4);
-}
-
-/** The kawara roof: courses of S-shaped tiles, a shadow under each course's lip, a crest highlight. */
-function paintRoofBand(rng: Random): Raster {
-  const [r0, r1] = KAWARA_BANDS.roof;
-  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
-  const colors = VILLAGE.kawara.map(bytesOf);
-  const course = r.height / KAWARA_COURSES;
-  const column = r.width / KAWARA_COLUMNS;
-  // A little patina: some tiles a shade lighter or darker than their neighbours.
-  const patina: number[] = [];
-  for (let i = 0; i < KAWARA_COURSES * KAWARA_COLUMNS; i++) {
-    const p = rng.next();
-    patina.push(p < 0.12 ? -1 : p > 0.9 ? 1 : 0);
-  }
-  for (let y = 0; y < r.height; y++) {
-    const c = Math.floor(y / course);
-    const yi = y - c * course;
-    for (let x = 0; x < r.width; x++) {
-      const k = Math.floor(x / column);
-      const t = (x - k * column + 0.5) / column;
-      // The S-tile's profile across its width: a rounded crest, then a trough.
-      const b = 0.5 + 0.5 * Math.cos(2 * Math.PI * (t - 0.3));
-      let level = b > 0.9 ? 3 : b > 0.4 ? 2 : b > 0.12 ? 1 : 0;
-      if (level > 0 && level < 3) level += patina[c * KAWARA_COLUMNS + k] ?? 0;
-      // Under the lip of the course above: shadow; the lip itself catches the light.
-      if (yi < 1) level = 0;
-      else if (yi < 2) level = Math.min(level, 1);
-      else if (yi >= course - 1) level = Math.max(level, 2);
-      put(r, x, y, colors[Math.min(Math.max(level, 0), 3)] ?? [0, 0, 0]);
-    }
-  }
-  return r;
-}
-
-/** A window: a light frame, sky-reflecting glass, sliding panes and a glint. */
-function paintWindow(r: Raster, x0: number, y0: number, x1: number, y1: number, panes: number): void {
-  const frame = bytesOf(VILLAGE.windowFrame);
-  const glass = VILLAGE.glass.map(bytesOf);
-  rect(r, x0, y0, x1, y1, frame);
-  const gx0 = x0 + 2;
-  const gx1 = x1 - 2;
-  const gy0 = y0 + 2;
-  const gy1 = y1 - 2;
-  for (let y = gy0; y < gy1; y++) {
-    // The sky's reflection, light above and darker below, in flat steps.
-    const f = (y - gy0) / Math.max(gy1 - gy0, 1);
-    rect(r, gx0, y, gx1, y + 1, (f < 0.3 ? glass[2] : f < 0.65 ? glass[1] : glass[0]) ?? frame);
-  }
-  for (let p = 1; p < panes; p++) {
-    const x = Math.round(gx0 + ((gx1 - gx0) * p) / panes);
-    rect(r, x, gy0, x + 1, gy1, frame);
-  }
-  // A diagonal glint across the glass.
-  stroke(r, gx0 + (gx1 - gx0) * 0.55, gy0 + 1, gx0 + (gx1 - gx0) * 0.4, gy1 - 1, 1, glass[2] ?? frame, 0.6);
-}
-
-/** Plaster: flat, with a few faint smears. */
-function paintPlaster(r: Raster, rng: Random): void {
-  const plaster = VILLAGE.plaster.map(bytesOf);
-  rect(r, 0, 0, r.width, r.height, plaster[1] ?? [0, 0, 0]);
-  for (let i = 0; i < 30; i++) {
-    const x = rng.next() * r.width;
-    const y = rng.next() * r.height;
-    stroke(r, x, y, x + rng.range(4, 12), y + rng.range(-1, 1), rng.range(1, 2.5), plaster[2] ?? [0, 0, 0], 0.35);
-  }
-}
-
-/** A storey of wall: plaster under the eaves' shadow, a window, and (`lower`) boards and footing. */
-function paintWallBand(band: 'wallLower' | 'wallUpper', rng: Random): Raster {
-  const [r0, r1] = KAWARA_BANDS[band];
-  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
-  paintPlaster(r, rng);
-  const wood = VILLAGE.wood.map(bytesOf);
-  const perM = r.height / WALL_STOREY_M;
-  const row = (heightM: number): number => Math.round(r.height - heightM * perM);
-  const col = (m: number): number => Math.round((m / WALL_REPEAT_M) * r.width);
-  // The shadow of the eaves (or the floor above) along the top.
-  rect(r, 0, 0, r.width, 3, wood[0] ?? [0, 0, 0]);
-  if (band === 'wallLower') {
-    // Dark boards along the foot of the wall, on a concrete footing; a wide sliding window.
-    rect(r, 0, row(0.95), r.width, row(0.3), wood[1] ?? [0, 0, 0]);
-    for (let x = 0; x < r.width; x += 4) rect(r, x, row(0.95), x + 1, row(0.3), wood[0] ?? [0, 0, 0]);
-    rect(r, 0, row(0.95), r.width, row(0.95) + 1, wood[2] ?? [0, 0, 0]);
-    rect(r, 0, row(0.3), r.width, r.height, bytesOf(VILLAGE.footing[1]));
-    paintWindow(r, col(0.62), row(2.25), col(2.98), row(1.05), 4);
-  } else {
-    // A smaller window under the eaves; the pent roof's shadow along the foot.
-    paintWindow(r, col(1.0), row(2.3), col(2.6), row(1.15), 2);
-    rect(r, 0, r.height - 2, r.width, r.height, wood[0] ?? [0, 0, 0]);
-  }
-  return r;
+  const from = texelsOf(painted.data);
+  const to = texelsOf(atlas.data);
+  const start = r0 * atlas.width;
+  if (painted.width === atlas.width) return to.set(from, start);
+  for (let i = 0; i < (r1 - r0) * painted.width; i++) to[start + 2 * i] = to[start + 2 * i + 1] = from[i]!;
 }
 
 /**
@@ -1069,32 +1035,38 @@ function paintWallBand(band: 'wallLower' | 'wallUpper', rng: Random): Raster {
  */
 function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
-  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const r = createRaster(PLAIN_BAND_WIDTH, r1 - r0);
   const cool = FOREST[band].map(bytesOf);
   const warm = FOREST[`${band}Warm`].map(bytesOf);
   const patches = posterisedNoise(r.width, r.height, 8, 3, 5, rng);
-  /** The green at `x`, `light` steps up from the darkest. */
-  const green = (x: number, light: number): Rgb => {
+  /** How warm the green is at `x`. */
+  const warmth = (x: number): number => 0.4 - 0.4 * Math.cos((x / r.width) * Math.PI * 2);
+  /** One channel of the green `light` steps up from the darkest, `w` of the way from the cool to the warm. */
+  const green = (c: number, w: number, light: number): number => {
     const s = Math.min(Math.max(light, 0), 2.999);
     const k = Math.floor(s);
-    const w = 0.4 - 0.4 * Math.cos((x / r.width) * Math.PI * 2);
-    const at = (i: number): number => {
-      const c0 = cool[k]![i]! + (warm[k]![i]! - cool[k]![i]!) * w;
-      const c1 = cool[k + 1]![i]! + (warm[k + 1]![i]! - cool[k + 1]![i]!) * w;
-      return Math.round(c0 + (c1 - c0) * (s - k));
-    };
-    return [at(0), at(1), at(2)];
+    const c0 = cool[k]![c]! + (warm[k]![c]! - cool[k]![c]!) * w;
+    const c1 = cool[k + 1]![c]! + (warm[k + 1]![c]! - cool[k + 1]![c]!) * w;
+    return Math.round(c0 + (c1 - c0) * (s - k));
   };
   const lightAt = (x: number, y: number): number => {
     const patch = patches[Math.min(Math.floor(y), r.height - 1) * r.width + Math.floor(mod(x, r.width))]!;
     return (1 - y / r.height) * 1.9 + (patch - 2) * 0.22;
   };
-  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) put(r, x, y, green(x, lightAt(x, y)));
+  for (let x = 0; x < r.width; x++) {
+    const w = warmth(x);
+    for (let y = 0; y < r.height; y++) {
+      const light = lightAt(x, y);
+      for (let c = 0; c < 3; c++) r.data[(y * r.width + x) * 4 + c] = green(c, w, light);
+    }
+  }
   const dabs = band === 'cedar' ? 300 : 260;
   for (let i = 0; i < dabs; i++) {
     const x = rng.next() * r.width;
     const y = rng.next() * r.height;
-    const color = green(x, lightAt(x, y) + (rng.next() < 0.5 ? 0.55 : -0.5));
+    const light = lightAt(x, y) + (rng.next() < 0.5 ? 0.55 : -0.5);
+    const w = warmth(x);
+    const color: Rgb = [green(0, w, light), green(1, w, light), green(2, w, light)];
     if (band === 'cedar') {
       // Needle sprays: short strokes drooping outwards.
       const lean = rng.range(-0.9, 0.9);
@@ -1107,10 +1079,14 @@ function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
   return r;
 }
 
-/** A vending machine's front, 1 m wide by its height: products behind a window, trim, slot and buttons. */
+/**
+ * A vending machine's front, 1 m wide by its height: products behind a window, trim, slot and buttons.
+ * It lies on its side in its band, its top at `u` = 0 and its left edge along the band's first row,
+ * so the atlas's whole width runs up the machine and its shelves stay sharp.
+ */
 function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
-  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const r = createRaster(r1 - r0, KAWARA_ATLAS_WIDTH);
   const scheme = band === 'vendingDeep' ? 0 : 1;
   const body = bytesOf(VILLAGE.vendingBody[scheme]);
   const trim = bytesOf(VILLAGE.vendingTrim[scheme]);
@@ -1119,21 +1095,27 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
   rect(r, 0, 0, r.width, r.height, body);
   // Rows by their share of the machine's height, from the top.
   const row = (f: number): number => Math.round(f * r.height);
+  // Columns by their share of its width, in 128ths.
+  const col = (x: number): number => Math.round((x / 128) * r.width);
   // The display window, three shelves of products (no brand: plain colours).
-  rect(r, 10, row(0.06), 118, row(0.49), bytesOf(VILLAGE.vendingWindow));
+  rect(r, col(10), row(0.06), col(118), row(0.49), bytesOf(VILLAGE.vendingWindow));
   for (const shelf of [0.09, 0.22, 0.35]) {
     for (let x = 12; x + 8 <= 116; x += 10) {
-      rect(r, x, row(shelf), x + 8, row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
+      rect(r, col(x), row(shelf), col(x + 8), row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
     }
-    rect(r, 12, row(shelf + 0.09), 116, row(shelf + 0.09) + 1, panel);
+    rect(r, col(12), row(shelf + 0.09), col(116), row(shelf + 0.09) + 3, panel);
   }
   // The trim stripe, the buttons and the dispensing slot.
   rect(r, 0, row(0.52), r.width, row(0.58), trim);
-  rect(r, 84, row(0.61), 118, row(0.8), panel);
-  for (let y = row(0.64); y < row(0.78); y += 3) for (let x = 87; x < 116; x += 6) rect(r, x, y, x + 3, y + 1, trim);
-  rect(r, 14, row(0.83), 80, row(0.92), panel);
-  rect(r, 0, r.height - 2, r.width, r.height, panel);
-  return r;
+  rect(r, col(84), row(0.61), col(118), row(0.8), panel);
+  for (let k = 0; k < 4; k++) for (let x = 88; x < 116; x += 8) rect(r, col(x), row(0.64 + k * 0.035), col(x + 4), row(0.655 + k * 0.035), trim);
+  rect(r, col(14), row(0.83), col(80), row(0.92), panel);
+  rect(r, 0, r.height - 8, r.width, r.height, panel);
+  const side = createRaster(r.height, r.width);
+  const from = texelsOf(r.data);
+  const to = texelsOf(side.data);
+  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) to[x * side.width + y] = from[y * r.width + x]!;
+  return side;
 }
 
 /**
@@ -1143,7 +1125,7 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
  */
 function paintBlocksBand(rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS.blocks;
-  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const r = createRaster(PLAIN_BAND_WIDTH, r1 - r0);
   const [joint, body, pale] = VILLAGE.blockWall.map(bytesOf) as [Rgb, Rgb, Rgb];
   const inset = 1.5;
   const course = (r.height - 2 * inset) / BLOCK_COURSES;
@@ -1173,7 +1155,7 @@ function paintBlocksBand(rng: Random): Raster {
 /** A flat swatch band: one colour, or bark streaks. */
 function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'vermilion' | 'bark', rng: Random): Raster {
   const [r0, r1] = KAWARA_BANDS[band];
-  const r = createRaster(KAWARA_ATLAS_WIDTH, r1 - r0);
+  const r = createRaster(PLAIN_BAND_WIDTH, r1 - r0);
   const color = {
     ridge: VILLAGE.kawara[0],
     soffit: VILLAGE.wood[0],
@@ -1194,16 +1176,15 @@ function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'vermili
 }
 
 /**
- * The kawara atlas (KAWARA_BANDS): roof tiles, walls, swatches, foliage and vending fronts,
+ * The kawara atlas (KAWARA_BANDS): roofs, walls and windows, swatches, foliage and vending fronts,
  * KAWARA_ATLAS_WIDTH × KAWARA_ATLAS_HEIGHT. Pure: the same seed paints the same bytes.
  */
 export function paintKawara(seed: number): Raster {
   const rng = createRandom(seed);
   const atlas = createRaster(KAWARA_ATLAS_WIDTH, KAWARA_ATLAS_HEIGHT);
-  copyBand(atlas, 'roof', paintRoofBand(rng));
+  paintHouses(atlas, seed);
   for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'vermilion', 'bark'] as const) copyBand(atlas, band, paintSwatch(band, rng));
   copyBand(atlas, 'blocks', paintBlocksBand(rng));
-  for (const band of ['wallLower', 'wallUpper'] as const) copyBand(atlas, band, paintWallBand(band, rng));
   for (const band of ['cedar', 'broadleaf'] as const) copyBand(atlas, band, paintFoliageBand(band, rng));
   for (const band of ['vendingDeep', 'vendingPale'] as const) copyBand(atlas, band, paintVendingBand(band, rng));
   return atlas;

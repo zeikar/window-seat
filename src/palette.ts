@@ -162,10 +162,24 @@ export interface Palette {
   readonly cabinCeiling: number;
   readonly cabinWall: number;
   readonly cabinFloor: number;
-}
 
-/** Golden hour's shadow tint, which its AO tint shares. */
-const GOLDEN_HOUR_SHADOW_TINT = 0x9a98e0;
+  // Colour grade (#59; render/post/grade.ts), on every preset, after tone mapping and in sRGB, on
+  // channels of 0–1. A split tone is a hue and a saturation: its colour's brightness is not used.
+  /** Lift: what black becomes. */
+  readonly gradeLift: number;
+  /** Gamma: how far the mid-tones are raised (or, below 0, lowered), black and white held. */
+  readonly gradeGamma: number;
+  /** Gain: what white becomes. */
+  readonly gradeGain: number;
+  /** Saturation about each colour's own luma: 1 leaves it. */
+  readonly gradeSaturation: number;
+  /** The dark tones' split tone, and its strength: added in full at black, fading towards white. */
+  readonly gradeShadow: number;
+  readonly gradeShadowStrength: number;
+  /** The light tones' split tone, and its strength: added in full at white, fading towards black. */
+  readonly gradeHighlight: number;
+  readonly gradeHighlightStrength: number;
+}
 
 export const GOLDEN_HOUR: Palette = {
   horizon: 0xffc98a,
@@ -177,23 +191,23 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffd9a6,
+  sun: 0xffd690,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
-  shadowTint: GOLDEN_HOUR_SHADOW_TINT,
+  shadowTint: 0x968fbe,
   ambient: 0x2b2640,
-  skyLightChroma: 0.3,
+  skyLightChroma: 0.35,
   ramp: [
     { from: 0, level: 0 },
-    { from: 0.15, level: 0.55 },
+    { from: 0.15, level: 0.75 },
     { from: 0.5, level: 1 },
   ],
   rimIntensity: 0.5,
   specularIntensity: 1,
 
-  cloudLit: 0xfff2e0,
-  cloudMid: 0xf6bdb0,
+  cloudLit: 0xfff4dc,
+  cloudMid: 0xf7d2be,
   cloudShadow: 0x9c98d6,
   cloudRim: 0xffd98c,
 
@@ -206,17 +220,18 @@ export const GOLDEN_HOUR: Palette = {
   groundAlbedo: 0.3,
   sunIntensity: 7,
 
-  fogDensity: 3.0,
+  fogDensity: 2.6,
   fogFalloff: 0.06,
   fogMax: 0.92,
 
   skyHorizonPull: 0.9,
   skyTopPull: 0.8,
-  skySaturation: 1.15,
+  skySaturation: 1.25,
   skyContrast: 0.7,
   skyBackscatter: 0,
 
-  aoTint: GOLDEN_HOUR_SHADOW_TINT,
+  // Lighter and bluer than the shadow tint: a darker one draws a smudge inside the poles' outlines.
+  aoTint: 0x9a98e0,
   aoStrength: 0.9,
 
   bloomStrength: 0.25,
@@ -228,6 +243,15 @@ export const GOLDEN_HOUR: Palette = {
   cabinCeiling: 0xf2f3f6,
   cabinWall: 0x8f909c,
   cabinFloor: 0x7a7270,
+
+  gradeLift: 0.03,
+  gradeGamma: 0.02,
+  gradeGain: 1,
+  gradeSaturation: 1.02,
+  gradeShadow: 0x5a4a9a,
+  gradeShadowStrength: 0.03,
+  gradeHighlight: 0xffe0b0,
+  gradeHighlightStrength: 0.06,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */
@@ -637,13 +661,48 @@ export const LAND = {
 export const VILLAGE = {
   /** Kawara roof tiles: the shadow between courses, the tile body, its sheen, the crest highlight. */
   kawara: [0x262b36, 0x3b4252, 0x535c70, 0x7a8499],
+  /** The same on an old roof, its smoked skin weathered to a pale grey, and glazed brown tiles. */
+  kawaraSilver: [0x55565a, 0x75757a, 0x88888a, 0xa3a29e],
+  kawaraBrown: [0x2f1d18, 0x573329, 0x744637, 0x9c6650],
+  /** Painted roofing sheet, over an old thatch or a shed: faded red oxide, and the blue-green of sheet walls (the furrow, the rib, a bleached sheet). */
+  tinRed: [0x5a2c26, 0x8a4438, 0xa56a56],
+  tinBlue: [0x42605f, 0x5f8683, 0x91aaa2],
   /** Plastered walls, and the white plaster of a storehouse. */
   plaster: [0xcfc6b2, 0xe6dfcd, 0xf5f1e6],
+  /** Ochre clay plaster (its shade, its body), and the clay under a coat that has come off. */
+  ochre: [0xaa8d62, 0xc6aa7c],
+  clay: 0x9a7650,
+  /** Sprayed mortar, the grey-beige of the houses of the 1970s. */
+  mortar: [0x958d84, 0xb3aaa0],
+  /** Charred cedar cladding (yakisugi): the gaps, the boards, the ones the rain has silvered. */
+  yakisugi: [0x17130f, 0x2f2721, 0x4a4038],
+  /** Bare cedar siding, weathered from brown to grey: the laps' shadow, the boards, the grey ones. */
+  boards: [0x46342a, 0x866650, 0xa89480],
   /** Dark wooden boards along the foot of the walls, and the eaves' undersides. */
   wood: [0x3e2c22, 0x553d2e, 0x6e523d],
-  /** Window glass reflecting the sky, and its light frame. */
-  glass: [0x42546a, 0x627a94, 0xa4b8c8],
+  /** Window glass reflecting the sky: the dark room low in it, the sky, and the bright cloud high in it. */
+  glass: [0x3f5670, 0x5f8ab4, 0xb6d4e8],
   windowFrame: 0xd6d0c2,
+  /** Window frames of dark bronze sash and of old wood; the curtain and paper screen behind a pane. */
+  windowBronze: 0x4a4038,
+  windowWood: 0x5d4433,
+  curtain: [0x8f8f98, 0xc6bfb4],
+  /** A window lit from inside: lamplight on a paper screen, dimmer at its edges, and the screen's lattice. */
+  windowLit: [0xe39a4a, 0xffd08a],
+  windowLitBar: 0xa8652c,
+  /** Gutters and downpipes: brown, and bleached grey. */
+  gutter: [0x5a4a42, 0x9a9790],
+  /** What stands about a house: an air conditioner and its grille, gas cylinders, pots, washing and its poles, stepping stones. */
+  aircon: [0x5f6266, 0xd9d5ca],
+  gas: 0xb9bdbf,
+  pot: 0x9a5a3e,
+  leaves: [0x3f6a35, 0x6f9444],
+  flowers: [0xcf8296, 0xdcb765],
+  washing: [0xf0ece2, 0x86a2c4, 0xd6a0a4, 0xe0d2a4],
+  steel: 0xaeb4b8,
+  stone: 0x8a8781,
+  /** The dark water in a solar heater's panel. */
+  solar: 0x2a3547,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
   /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */
