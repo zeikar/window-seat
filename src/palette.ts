@@ -231,9 +231,9 @@ export const GOLDEN_HOUR: Palette = {
   skyContrast: 0.7,
   skyBackscatter: 0,
 
-  // About the shadow tint: a much darker one draws a smudge inside the poles' outlines.
-  aoTint: 0x757a90,
-  aoStrength: 1,
+  // Lighter than the shadow tint: a darker one draws a smudge inside the poles' outlines.
+  aoTint: 0x9094ac,
+  aoStrength: 0.9,
 
   bloomStrength: 0.25,
   shaftStrength: 0.6,
@@ -370,7 +370,7 @@ export const CARRIAGE = {
 } as const satisfies Record<string, number>;
 
 /** Opacity of the window glass's tint (0–1): faint, so the view stays clear and its darks dark. */
-export const GLASS_TINT_OPACITY = 0.03;
+export const GLASS_TINT_OPACITY = 0.01;
 
 /**
  * Tunnels: the concrete lining seen from the window in the dark, its lamps and the pools of
