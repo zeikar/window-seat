@@ -244,6 +244,13 @@ export const SUN_SHADOW_CASTERS_ABOVE_M = 60;
 /** Room (m) round a cascade's box for the carriage's sway (0.3° of roll is 0.8 m at 150 m). */
 export const SUN_SHADOW_FIT_MARGIN_M = 1;
 /**
+ * As the sun moves in steps below `stepDeg` (the passing day), the texel grid turns about a point of the
+ * ground this far out from the eye (m), in cascade 0 and in the last: there it stays still, or every
+ * edge would jump by part of a texel in every step. A box keeps its size for as long as it is no
+ * more than `room` too large.
+ */
+export const SUN_SHADOW_TURN = { stepDeg: 0.5, aboutM: [10, 35], room: 0.04 } as const;
+/**
  * Normal-offset bias: a receiver looks up its shadow this many of its cascade's texels out
  * along its normal. At the 12° sun the ground's depth changes by about 4.7 texels across one
  * texel of the map; raised by 1.5 texels, a ground point sits 1.5 / sin 12° ≈ 7 texels nearer

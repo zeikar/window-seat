@@ -27,6 +27,7 @@ import {
   SUN_SHADOW_RECEIVERS_BELOW_M,
   SUN_SHADOW_SOFT_RADIUS_TEXELS,
   SUN_SHADOW_SPLIT_M,
+  SUN_SHADOW_TURN,
 } from '../../config';
 import { sunDirection, type Look } from '../toon';
 
@@ -46,6 +47,10 @@ import { sunDirection, type Look } from '../toon';
 //   −(distance mod P), P the line's length that spans one texel: so a world point keeps its
 //   place in the texel grid and shadow edges never crawl, and the jump back every P is exactly
 //   one texel.
+// - The passing day (#138). The sun's every small step turns the boxes, so the grid is laid again: with
+//   the one before it as its guide, the place within a texel of a point some way out before the
+//   window, and the texel's size, stay as they were. So a shadow's edge moves by what the sun
+//   moved, not by a part of a texel at random. A larger move is a fit of its own, as at the start.
 // - Normal-offset bias, per cascade: receivers look up their shadow from a point pushed out
 //   along their normal by SUN_SHADOW_NORMAL_BIAS_TEXELS of that cascade's texels, plus a depth
 //   bias of SUN_SHADOW_DEPTH_BIAS_TEXELS: enough for the ground at the low sun's grazing light
@@ -142,6 +147,11 @@ export function receiverPoints(camera: Camera, near: number, far: number, yMin: 
   return out;
 }
 
+const SMALL_STEP_COS = Math.cos((SUN_SHADOW_TURN.stepDeg * Math.PI) / 180);
+
+/** A box's width for one that needs `need` (m): as it `was` while that holds it with little room to spare. */
+const steady = (was: number, need: number): number => (was >= need && was <= need * (1 + SUN_SHADOW_TURN.room) ? was : need * (1 + SUN_SHADOW_TURN.room / 2));
+
 const emptyBox = (): CascadeBox => ({ minU: 0, maxU: 0, minV: 0, maxV: 0, minS: 0, maxS: 0 });
 
 /**
@@ -218,8 +228,10 @@ export class Sun {
   private readonly view = new Camera();
   private viewed = false;
   private readonly basis: LightBasis = { u: new Vector3(), v: new Vector3(), s: new Vector3() };
-  /** Each cascade's light and target position at distance 0 (mod its period). */
+  /** Each cascade's light and target position at the distance {@link origin} (mod its period). */
   private readonly bases = Array.from({ length: MAX_CASCADES }, () => ({ light: new Vector3(), target: new Vector3() }));
+  /** The distance the bases are for (m): 0, or where the sun last took a small step. */
+  private origin = 0;
   private readonly states: readonly CascadeState[] = Array.from({ length: MAX_CASCADES }, () => ({ near: 0, far: 0, box: emptyBox(), texel: { u: 0, v: 0 }, period: 1 }));
   /** How many of them have been fitted, and what a fit writes on. */
   private fitted = 0;
@@ -229,6 +241,9 @@ export class Sun {
   private distance = 0;
   /** The direction towards the sun the cascades are fitted for (a copy: `uSunDir` is not ours). */
   private readonly direction = new Vector3();
+  /** Where the grids turn about, and each cascade's place in its texel there (0–1 along `u` and `v`). */
+  private readonly pivot = new Vector3();
+  private readonly places = Array.from({ length: MAX_CASCADES }, () => ({ u: 0, v: 0 }));
   private unfollow: (() => void) | null = null;
 
   constructor(look: Look) {
@@ -289,10 +304,12 @@ export class Sun {
     this.azimuth = azimuthDeg;
     this.elevation = elevationDeg;
     const sun = sunDirection({ sunAzimuthDeg: azimuthDeg, sunElevationDeg: elevationDeg }, this.direction);
+    const turned = this.fitted >= this.settings.cascades && sun.dot(this.basis.s) > SMALL_STEP_COS;
+    if (turned) this.markPlaces();
     lightBasis(sun, this.basis);
     for (const light of this.lights) light.shadow.camera.up.copy(this.basis.v);
     this.updateTrainBodies();
-    this.refit();
+    this.refit(turned);
   }
 
   /**
@@ -372,7 +389,7 @@ export class Sun {
       const light = this.lights[i];
       const base = this.bases[i];
       if (i >= this.fitted || !state || !light || !base) continue;
-      const offset = -(((distance % state.period) + state.period) % state.period);
+      const offset = -((((distance - this.origin) % state.period) + state.period) % state.period);
       light.position.set(base.light.x + offset, base.light.y, base.light.z);
       light.target.position.set(base.target.x + offset, base.target.y, base.target.z);
     }
@@ -406,7 +423,24 @@ export class Sun {
     }
   }
 
-  private refit(): void {
+  /** The view's point cascade `i`'s grid turns about. */
+  private pivotOf(i: number): Vector3 {
+    return this.pivot.set(0, -CAMERA_HEIGHT, -SUN_SHADOW_TURN.aboutM[i === this.settings.cascades - 1 ? 1 : 0]);
+  }
+
+  /** Note where in its texel each grid has the pivot now. */
+  private markPlaces(): void {
+    for (let i = 0; i < this.settings.cascades; i++) {
+      const at = this.pivotOf(i).sub(this.lights[i]!.position);
+      const { texel } = this.states[i]!;
+      const place = this.places[i]!;
+      place.u = at.dot(this.basis.u) / texel.u;
+      place.v = at.dot(this.basis.v) / texel.v;
+    }
+  }
+
+  /** Fit the cascades: afresh, or `turned` by a small step of the sun, the grids laid by those before them. */
+  private refit(turned = false): void {
     const camera = this.view;
     const n = this.settings.cascades;
     if (!this.viewed || n === 0) return;
@@ -429,8 +463,18 @@ export class Sun {
       // The margin, plus a texel for the texel lock's offset (up to one period).
       const rough = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M, this.rough);
       const pad = Math.max(rough.maxU - rough.minU, rough.maxV - rough.minV) / size;
-      const box = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M + pad, state.box);
       const { texel } = state;
+      const wasU = texel.u * size;
+      const wasV = texel.v * size;
+      const box = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M + pad, state.box);
+      if (turned) {
+        const u2 = (steady(wasU, box.maxU - box.minU) - (box.maxU - box.minU)) / 2;
+        const v2 = (steady(wasV, box.maxV - box.minV) - (box.maxV - box.minV)) / 2;
+        box.minU -= u2;
+        box.maxU += u2;
+        box.minV -= v2;
+        box.maxV += v2;
+      }
       texel.u = (box.maxU - box.minU) / size;
       texel.v = (box.maxV - box.minV) / size;
       // One texel along u is this much of the line (x), whose share along u is u.x.
@@ -441,6 +485,14 @@ export class Sun {
       const cu = (box.minU + box.maxU) / 2;
       const cv = (box.minV + box.maxV) / 2;
       base.light.set(0, 0, 0).addScaledVector(u, cu).addScaledVector(v, cv).addScaledVector(s, box.maxS);
+      if (turned) {
+        // By less than a texel, which the padding holds: the pivot back to its place in one.
+        const at = this.pivotOf(i).sub(base.light);
+        const { u: placeU, v: placeV } = this.places[i]!;
+        const offU = at.dot(u) / texel.u - placeU;
+        const offV = at.dot(v) / texel.v - placeV;
+        base.light.addScaledVector(u, (offU - Math.round(offU)) * texel.u).addScaledVector(v, (offV - Math.round(offV)) * texel.v);
+      }
       base.target.copy(base.light).sub(s);
       const camera3 = light.shadow.camera;
       camera3.left = -(box.maxU - box.minU) / 2;
@@ -457,6 +509,7 @@ export class Sun {
       light.shadow.radius = this.settings.softPcf ? SUN_SHADOW_SOFT_RADIUS_TEXELS : 0;
     }
     this.fitted = n;
+    this.origin = turned ? this.distance : 0;
     this.update(this.distance);
   }
 }
