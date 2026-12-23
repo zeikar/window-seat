@@ -330,6 +330,9 @@ export const forestLayer: LayerKind<ChunkDescription> = {
         }
         for (const slot of slots) applyTo(slot);
         dress(caster, casterLeaves, solid, cards, settings.msaa, surfaceEnv(look) === 'map');
+        // A material keeps the program of the cascade count it was first drawn with, but a slot
+        // first drawn at the new preset's count needs that one: have the caster ask for it.
+        casterLeaves.depth.needsUpdate = true;
         if (before !== cards) before?.dispose();
       },
     };

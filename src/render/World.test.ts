@@ -634,6 +634,12 @@ describe('World', () => {
       const like = inBands.find((m) => (m.customDepthMaterial as ShaderMaterial).name === (c.customDepthMaterial as ShaderMaterial).name)!;
       expect([c.geometry, (c.material as Material).side, c.instanceColor !== null]).toEqual([like.geometry, (like.material as Material).side, like.instanceColor !== null]);
     }
+    // Each slot has a leaf depth material of its own, and three keys its program by the cascades when
+    // it is first drawn: at a switch the caster asks again, for the slots yet to be drawn.
+    const leaves = casters.map((c) => c.customDepthMaterial as ShaderMaterial).find((m) => m.name === 'leaves-depth')!;
+    const asked = leaves.version;
+    setTreeQuality(own, 'medium');
+    expect(leaves.version).toBeGreaterThan(asked);
     // Low has no shadow pass and draws its trees solid: no leaf material is left in its scene to compile.
     setTreeQuality(own, 'low');
     expect(depths(casters)).toEqual(new Set(['tunnel-hill-depth', 'none']));

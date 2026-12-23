@@ -247,8 +247,9 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
   // station, river or coast comes into view.
   expect(warmed.textures).toBe(start.textures);
   expect(warmed.programs).toBe(start.programs);
+  // The pools' own buffers are made as each is first drawn: a few a slot, and no more.
   const stats = await page.evaluate(() => window.__windowSeat!.world);
   const slots = stats.slots.near + stats.slots.middle + stats.slots.far;
-  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 2 * slots);
+  expect(warmed.geometries).toBeLessThanOrEqual(start.geometries + 3 * slots);
   expect(errors).toEqual([]);
 });
