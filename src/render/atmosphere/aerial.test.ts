@@ -384,14 +384,14 @@ describe('the shared chunk', () => {
     expect(ridge.uniforms.uFogDepth!.value).toEqual(RIDGE_LAYERS.map((_, i) => ridgeFogDepth(i)));
     expect(ridge.uniforms.uFootHeight!.value).toEqual(RIDGE_LAYERS.map((_, i) => ridgeFootHeight(i)));
     expect(normaliseGlsl(ridge.fragmentShader)).toContain(
-      normaliseGlsl(`float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);`),
+      normaliseGlsl(`float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);`),
     );
   });
 
   it('reaches everything a world draws outside the carriage, new kinds of layer too', () => {
     const look = createLook(GOLDEN_HOUR);
     const world = new World(look, getBakedTextures(), { seed: 7 });
-    // Medium and up draw the grass, and the trees as cards of leaves, as well.
+    // Medium and up draw the grass as well.
     setGrassQuality(look, 'high');
     setTreeQuality(look, 'high');
     // Lit by lamps inside the tunnel, a few metres from the eye.
@@ -402,11 +402,17 @@ describe('the shared chunk', () => {
       for (const material of [object.material].flat() as ShaderMaterial[]) {
         seen.add(material.name);
         if (inside.has(material.name)) continue;
-        expect(material.fragmentShader ?? '', `${object.name}: ${material.name}`).toMatch(/gl_FragColor = vec4\((applyAtmosphere\w*|surfaceAerial)\(color, |atmosphereBlend\(color, aerialSky\(/);
+        if (material.name === 'painted-trees') {
+          // A card's haze is one for nearly all of it: the shared chunk's, worked out at its corners
+          // as what it keeps of a colour and what it adds, and the last thing done to the leaves.
+          for (const [name, of] of [['black', '0.0'], ['white', '1.0']]) expect(material.vertexShader, object.name).toMatch(new RegExp(`vec3 ${name} = .*ridgeHaze\\(vec3\\(${of}\\), .* : applyAtmosphereAt\\(vec3\\(${of}\\), world\\.xyz\\);`));
+          expect(material.vertexShader, object.name).toMatch(/vKeep = white - black;\s+vAir = black;/);
+          expect(material.fragmentShader, object.name).toMatch(/color = color \* vKeep \+ vAir;\s+gl_FragColor = vec4\(color, coverage\);/);
+        } else expect(material.fragmentShader ?? '', `${object.name}: ${material.name}`).toMatch(/gl_FragColor = vec4\((applyAtmosphere\w*|surfaceAerial)\(color, |atmosphereBlend\(color, aerialSky\(/);
         expect(material.uniforms.uAerialSky, `${object.name}: ${material.name}`).toBe(look.uniforms.uAerialSky);
       }
     });
-    expect([...seen]).toEqual(expect.arrayContaining(['surface', 'surface-outline', 'ground', 'waterside', 'ridge', 'tunnel-hill', 'grass', 'leaves']));
+    expect([...seen]).toEqual(expect.arrayContaining(['surface', 'surface-outline', 'ground', 'waterside', 'ridge', 'tunnel-hill', 'grass', 'painted-trees']));
     world.dispose();
   });
 

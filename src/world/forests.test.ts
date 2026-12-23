@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, ORCHARD_TREE_PITCH_M, TREE_SHAPES } from '../config';
+import { CHUNK_LENGTH, ORCHARD_TREE_PITCH_M, TREE_SHAPES, UNDERGROWTH } from '../config';
 import { biomeWeights, emptyWeights } from './biomes';
 import { generateForest, TREE_KINDS, TREE_MARGIN_M as TREE_MARGIN, type TreeKind } from './forests';
 import { chunkStart } from './generate';
@@ -81,7 +81,11 @@ describe('forests', () => {
           kinds.add(t.kind);
           const x = start + t.x;
           const where = `${t.kind} at ${x}, ${t.lateral}, seed ${seed}`;
-          expect(t.crown).toBeCloseTo(t.height * TREE_SHAPES[t.kind].crown, 9);
+          if (t.under) {
+            expect(t.kind).toBe('bush');
+            expect(t.crown / t.height).toBeGreaterThanOrEqual(UNDERGROWTH.crown[0]);
+            expect(t.crown / t.height).toBeLessThanOrEqual(UNDERGROWTH.crown[1]);
+          } else expect(t.crown).toBeCloseTo(t.height * TREE_SHAPES[t.kind].crown, 9);
           const holder = parcels.find(
             (p) => x - t.crown >= p.x0 && x + t.crown <= p.x1 && t.lateral - t.crown >= p.lateral0 && t.lateral + t.crown <= p.lateral1,
           );

@@ -313,29 +313,41 @@ function luminance(p: Pixel): number {
 
 /**
  * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
- * two columns: each point a few pixels inside its layer, below the crest's rim, nearest layer
- * first; and the sky just above the farthest crest (with the clouds and the wires hidden).
+ * two columns: each point the middle of a small box ({@link boxLuminance}) inside its layer, below
+ * the crest's rim, nearest layer first; and the sky just above the farthest crest (with the clouds and the wires hidden, and the
+ * crowns on the nearer two, which hide each ridge's slope and share its haze).
  */
 const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
   {
-    sky: [200 / 1280, 187 / 720],
+    sky: [180 / 1280, 224 / 720],
     layers: [
-      [200 / 1280, 283 / 720],
-      [200 / 1280, 260 / 720],
-      [200 / 1280, 218 / 720],
-      [200 / 1280, 202 / 720],
+      [180 / 1280, 284 / 720],
+      [180 / 1280, 274 / 720],
+      [180 / 1280, 256 / 720],
+      [180 / 1280, 240 / 720],
     ],
   },
   {
-    sky: [390 / 1280, 190 / 720],
+    sky: [250 / 1280, 224 / 720],
     layers: [
-      [390 / 1280, 283 / 720],
-      [390 / 1280, 264 / 720],
-      [390 / 1280, 220 / 720],
-      [390 / 1280, 204 / 720],
+      [250 / 1280, 285 / 720],
+      [250 / 1280, 276 / 720],
+      [250 / 1280, 257 / 720],
+      [250 / 1280, 239 / 720],
     ],
   },
 ];
+
+/**
+ * The mean luminance of a box 41 × 5 px (every fourth column) round each of these points, from one
+ * drawn frame: the nearer ridges are laid with treetops (#136), so one pixel of them is one tree's
+ * light or shade, not its layer's.
+ */
+async function boxLuminance(page: Page, points: readonly (readonly [number, number])[]): Promise<number[]> {
+  const box = Array.from({ length: 55 }, (_, i) => [((i % 11) * 4 - 20) / 1280, (Math.floor(i / 11) - 2) / 720] as const);
+  const pixels = await samples(page, points.flatMap(([x, y]) => box.map(([dx, dy]) => [x + dx, y + dy] as const)));
+  return points.map((_, i) => pixels.slice(i * box.length, (i + 1) * box.length).reduce((sum, p) => sum + luminance(p), 0) / box.length);
+}
 
 /** The least luminance step between two ridge layers: they stay apart, never one flat haze. */
 const RIDGE_STEP_MIN = 0.02;
@@ -350,17 +362,16 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   expect(
     await page.evaluate(() => {
       window.__windowSeat!.setCloudsVisible(false);
-      return window.__windowSeat!.setMeshesVisible('wires', false);
+      return Math.min(window.__windowSeat!.setMeshesVisible('wires', false), window.__windowSeat!.setMeshesVisible('trees-ridge', false));
     }),
   ).toBeGreaterThan(0);
   for (const [c, column] of RIDGE_COLUMNS.entries()) {
-    const [sky, ...layers] = await samples(page, [column.sky, ...column.layers]);
-    const lum = layers.map((p) => luminance(p));
-    const where = `column ${c}: layers near → far ${layers.map((p, i) => `${p.slice(0, 3)} (${lum[i]!.toFixed(4)})`).join(', ')}; sky ${sky!.slice(0, 3)} (${luminance(sky!).toFixed(4)})`;
+    const [sky, ...lum] = await boxLuminance(page, [column.sky, ...column.layers]);
+    const where = `column ${c}: layers near → far ${lum.map((l) => l.toFixed(4)).join(', ')}; sky ${sky!.toFixed(4)}`;
     testInfo.annotations.push({ type: 'ridge luminance', description: where });
     for (let i = 1; i < lum.length; i++) expect(lum[i]! - lum[i - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
     // The farthest layer still stands out against the sky behind it (the palette's fogMax).
-    expect(luminance(sky!) - lum[lum.length - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
+    expect(sky! - lum[lum.length - 1]!, where).toBeGreaterThan(RIDGE_STEP_MIN);
   }
   // The haze at the tree line's foot is the sky's light in its direction: warmer (red over blue)
   // on the sun's side of the frame, its right, than on the other.

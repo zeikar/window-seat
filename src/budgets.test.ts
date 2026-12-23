@@ -21,7 +21,8 @@ import {
   CARRIAGE_PROGRAMS,
   NEAR_BAND_PROGRAMS,
   frameTimes,
-  LEAF_PROGRAMS,
+  TREE_PROGRAMS,
+  TREE_TEXTURES,
   LOW_PATH_CANDIDATES,
   LOW_P90_BUDGET_FACTOR,
   percentile,
@@ -185,8 +186,8 @@ describe('render budgets', () => {
   });
 
   it('hold programs and textures to PLAN §6’s limits', () => {
-    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.08, 1.88, 1.96, 1.96]);
-    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.09, 2.75, 3.17, 3.25]);
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.12, 1.92, 2, 2]);
+    expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.92, 3.34, 3.42]);
     // High and Ultra hold the maps, the clouds, the post (bloom and the shafts), the sky light, the
     // grass (#64) and the leaf cards (#65), less the near band's (#67), the carriage's (#66) and the
     // painted sky's (#134): 49 programs at every view; and the grade's LUT (#59) and every texture
@@ -206,12 +207,12 @@ describe('render budgets', () => {
     expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
-  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the leaf cards (#65) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the painted trees (#136) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
     const programs = (view: ReferenceViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + LEAF_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs;
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + TREE_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs;
     const textures = (view: ReferenceViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + GRADE_LUT_ADDS.textures + FIRST_FRAME_TEXTURES[view] + PAINTED_SKY_ADDS.textures;
+      MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + GRADE_LUT_ADDS.textures + FIRST_FRAME_TEXTURES[view] + PAINTED_SKY_ADDS.textures + TREE_TEXTURES;
     for (const view of NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
       expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
@@ -283,7 +284,7 @@ describe('render budgets', () => {
     }
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
     expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
-    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.08, textures: 1.09, renderTargets: 0 });
+    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.12, textures: 1.25, renderTargets: 0 });
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
