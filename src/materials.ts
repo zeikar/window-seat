@@ -473,7 +473,7 @@ export const WATER_GLINT = {
  *   where it falls (0–1 of the full sun);
  * - `tone`: how much brighter (or darker) the same slope is in the sky's light, in sun or shade.
  */
-export const LAND_FORM = { grass: 0.3, blades: 0.08, meadow: 0.5, soil: 0.35, furrow: 0.25, levee: 0.45, track: 0.2, sand: 0.25, pools: 0.5, tone: 0.3 } as const;
+export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, furrow: 0.25, levee: 0.45, track: 0.2, sand: 0.25, pools: 0.5, tone: 0.3 } as const;
 
 /**
  * The far ridges' relief: how strongly the crest's own slope (rise per metre) and each layer's
@@ -482,7 +482,7 @@ export const LAND_FORM = { grass: 0.3, blades: 0.08, meadow: 0.5, soil: 0.35, fu
  * the relief is read at the ridge's vertices: `lowSharpen` mipmap levels sharper than they are
  * apart, and `lowGain` times as strong, for what that softens.
  */
-export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.65, 0.3, 0], dark: -0.4, lit: 0.8, lowSharpen: 0.8, lowGain: 1.3 } as const;
+export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.3, 0], dark: -0.5, lit: 0.9, lowSharpen: 0.8, lowGain: 1.3 } as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
 
