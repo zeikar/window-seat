@@ -49,6 +49,7 @@ const PANEL_CSS = `
 }
 #measure button {
   appearance: none;
+  flex: none;
   align-self: flex-start;
   height: 40px;
   padding: 0 20px;
@@ -98,7 +99,7 @@ export class MeasurePanel {
     this.bar.max = steps;
     this.bar.value = done;
     this.now.textContent = `Step ${done + 1} of ${steps}: ${what}`;
-    this.left.textContent = `${left} left`;
+    this.left.textContent = `Time left: ${left}`;
   }
 
   /** The run is over: its text, and the button that copies it. */

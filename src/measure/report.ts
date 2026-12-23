@@ -158,7 +158,7 @@ function highVerdict(r: MeasureReport): string | null {
 }
 
 function autoText({ from, to, moves, seconds }: AutoResult): string {
-  const start = `on a first visit it starts at ${PRESET_LABELS[from]}`;
+  const start = `as on a first visit, it started at ${PRESET_LABELS[from]}`;
   const path = moves.map((m) => `went to ${PRESET_LABELS[m.to]} after ${Math.round(m.atS)} s`);
   return `${PRESET_LABELS[to]} (${start} and ${path.length > 0 ? path.join(', ') : 'stayed there'}; watched for ${Math.round(seconds)} s)`;
 }

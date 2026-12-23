@@ -43,7 +43,7 @@ describe('formatReport', () => {
       '- Build: 0123456789ab',
       '- Run: 2026-12-23 10:20 UTC, 141 s',
       '- Tab hidden: never',
-      '- Auto picks: High (on a first visit it starts at Medium and went to High after 12 s; watched for 18 s)',
+      '- Auto picks: High (as on a first visit, it started at Medium and went to High after 12 s; watched for 18 s)',
       "- High's budget of 10 ms: within it at every view (worst p90 9.90 ms, station)",
     ]) {
       expect(head.split('\n')).toContain(line);
