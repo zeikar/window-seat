@@ -23,7 +23,7 @@ import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
 import { paintHouses } from './houseAtlas';
 import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
-import { bakeMaps, bakeWaves, createMapTextures, fillMapTextures, type MapTextures } from './bakeMaps';
+import { bakeMaps, bakeRelief, bakeWaves, createMapTextures, fillMapTextures, slopeTexture, type MapTextures } from './bakeMaps';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
 import {
@@ -692,6 +692,8 @@ export interface BakedImages {
   readonly seed: number;
   readonly grass: Raster;
   readonly waves: Raster;
+  /** The land's relief: hillsides and clumps (bakeMaps.ts, bakeRelief). */
+  readonly relief: Raster;
   readonly woodGrain: Raster;
   readonly moquette: Raster;
   readonly posters: Raster;
@@ -710,6 +712,7 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
     seed,
     grass: paintGrass(seed + 1),
     waves: bakeWaves(seed + 2),
+    relief: bakeRelief(seed + 7),
     woodGrain: paintWoodGrain(seed + 3),
     moquette: paintMoquette(seed + 5),
     posters: paintPosters(POSTER_SEED),
@@ -723,7 +726,8 @@ export function paintImages(seed: number, cloudShapes = BAKE_CLOUD_SHAPES): Bake
 
 export interface BakedTextures {
   readonly grass: DataTexture;
-  readonly waves: DataTexture;
+  /** The slopes of the waves and of the land's relief, a layer each (bakeMaps.ts, slopeTexture). */
+  readonly waves: DataArrayTexture;
   readonly woodGrain: DataTexture;
   /** Seat fabric: one seat per tile, the seam between seats down its middle. */
   readonly moquette: DataTexture;
@@ -752,7 +756,7 @@ export interface BakedTextures {
   readonly maps: MapTextures;
 }
 
-type TextureKind = 'tile' | 'atlas' | 'dither' | 'waves';
+type TextureKind = 'tile' | 'atlas' | 'dither';
 
 function toTexture(raster: Raster, kind: TextureKind): DataTexture {
   const texture = new DataTexture(raster.data, raster.width, raster.height, RGBAFormat, UnsignedByteType);
@@ -764,7 +768,7 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     texture.colorSpace = NoColorSpace;
     texture.generateMipmaps = false;
   } else {
-    const tiles = kind === 'tile' || kind === 'waves';
+    const tiles = kind === 'tile';
     texture.wrapS = texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
     texture.magFilter = LinearFilter;
     // The poster atlas is seen at a fixed distance, near its own size, so it needs no mipmaps:
@@ -773,7 +777,7 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     texture.minFilter = atlas ? LinearFilter : LinearMipmapLinearFilter;
     texture.generateMipmaps = !atlas;
     // Surface textures and posters are colours.
-    texture.colorSpace = kind === 'waves' ? NoColorSpace : SRGBColorSpace;
+    texture.colorSpace = SRGBColorSpace;
   }
   texture.needsUpdate = true;
   return texture;
@@ -787,7 +791,7 @@ export function createTextures(images: BakedImages): Omit<BakedTextures, 'maps'>
   const { seed } = images;
   return {
     grass: toTexture(images.grass, 'tile'),
-    waves: toTexture(images.waves, 'waves'),
+    waves: slopeTexture(images.waves, images.relief),
     woodGrain: toTexture(images.woodGrain, 'tile'),
     moquette: toTexture(images.moquette, 'tile'),
     posters: toTexture(images.posters, 'atlas'),

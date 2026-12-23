@@ -1,7 +1,9 @@
-import { type IUniform, type ShaderMaterial, type Texture, Vector2, Vector4 } from 'three';
+import { type IUniform, type ShaderMaterial, type Texture, Vector3, Vector4 } from 'three';
 import { WATER_FAR_M, WATER_NEAR_M, WAVE_FINE, WAVES } from '../../config';
 import { SURFACES, WATER_GLINT, WATERS, type WaterKey } from '../../materials';
+import { WAVE_LAYER } from '../bakeMaps';
 import { ENV_MAP_GLSL, skyLightUniforms } from '../light/ibl';
+import { SLOPE_TILES_GLSL } from '../relief';
 import type { Look } from '../toon';
 
 // Water (#62; PLAN §6, "Water"): the flooded paddies and ditches (render/worldMaterials.ts), the
@@ -42,29 +44,30 @@ const { calmM, path, dash } = WATER_GLINT;
  *   which hides the glints.
  */
 export const WATER_GLSL = /* glsl */ `
-uniform sampler2D uWaves;
+${SLOPE_TILES_GLSL}
 uniform vec4 uWaveDrift;
 ${ENV_MAP_GLSL}
 
 vec2 waterSlope(vec2 p, vec4 wave) {
   vec2 uv = vec2(p.x * wave.x, wave.y * log2(1.0 + max(p.y, 0.0) * ${f(1 / WATER_NEAR_M)})) + uWaveDrift.xy;
-  vec4 w = texture2D(uWaves, uv);
+  vec4 w = texture(uWaves, vec3(uv, ${f(WAVE_LAYER)}));
   #ifdef SURFACE_ENV_MAP
-    w.zw = texture2D(uWaves, uv * vec2(${f(WAVE_FINE.along)}, ${f(WAVE_FINE.away)}) + uWaveDrift.zw).zw;
+    w.zw = texture(uWaves, vec3(uv * vec2(${f(WAVE_FINE.along)}, ${f(WAVE_FINE.away)}) + uWaveDrift.zw, ${f(WAVE_LAYER)})).zw;
   #endif
   w = w * 2.0 - 1.0;
   return w.xy * wave.z + w.zw * wave.w;
 }
 
-vec3 waterSky(vec3 r, float roughness) {
+vec3 waterSky(vec3 r, float roughness, float clouds) {
   #ifdef SURFACE_ENV_MAP
-    return envMapRadiance(r, roughness);
+    vec3 clouded = envMapRadiance(r, roughness);
+    return clouds < 1.0 ? mix(skyColor(normalize(r)), clouded, clouds) : clouded;
   #else
     return skyColor(r);
   #endif
 }
 
-vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec2 mirror, float lit) {
+vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float lit) {
   float dist = length(ray);
   vec3 dir = ray / dist;
   // The roughness and the facets' lean to the eye, from near to far.
@@ -77,7 +80,7 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec2 mirror, float
   // Mirrored in the facet, and never from below the horizon.
   vec3 r = dir + (2.0 * ndv / dot(n, n)) * n;
   r.y = sqrt(r.y * r.y + mirror.x * mirror.x) + 2.0 * grown.y;
-  vec3 color = mix(body, waterSky(r, grown.x), fresnel);
+  vec3 color = mix(body, waterSky(r, grown.x, mirror.z), fresnel);
 
   // Only towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
   // hard-edged path, its waves steeper than the reflection's, so it breaks into streaks, and
@@ -105,17 +108,17 @@ export interface WaterParams {
   readonly wave: Vector4;
   /** Roughness near and far, the facets' lean to the eye near and far. */
   readonly finish: Vector4;
-  /** The least rise of the mirrored ray, and how grazing the view counts. */
-  readonly mirror: Vector2;
+  /** The least rise of the mirrored ray, how grazing the view counts, and the share of the clouds mirrored. */
+  readonly mirror: Vector3;
 }
 
 export function waterParams(key: WaterKey): WaterParams {
   const { tileM, tilesPerDoubling } = WAVES[key];
-  const { slope, roughness, lean, rise, graze } = WATERS[key];
+  const { slope, roughness, lean, rise, graze, clouds } = WATERS[key];
   return {
     wave: new Vector4(1 / tileM, tilesPerDoubling, slope[0], slope[1]),
     finish: new Vector4(roughness[0], roughness[1], lean[0], lean[1]),
-    mirror: new Vector2(rise, graze),
+    mirror: new Vector3(rise, graze, clouds),
   };
 }
 

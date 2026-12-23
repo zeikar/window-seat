@@ -375,6 +375,30 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
 });
 
 /**
+ * Pairs of points at one height on the second ridge layer over a river (seed 7, 19,812 m, 1280 ×
+ * 720), where it stands tall: a hillside facing the sun, and one facing away further to the right.
+ * The haze brightens to the right, so only the relief can make the first the brighter.
+ */
+const RIDGE_SLOPES: readonly { readonly sunward: [number, number]; readonly away: [number, number] }[] = [
+  { sunward: [260 / 1280, 255 / 720], away: [320 / 1280, 255 / 720] },
+  { sunward: [560 / 1280, 255 / 720], away: [620 / 1280, 255 / 720] },
+];
+
+test('the low sun models a tall ridge from Medium up: its slopes facing the sun are brighter than those facing away (#70)', async ({ page }, testInfo) => {
+  const problems = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.goto('./?seed=7&freeze=19812.37&quality=medium');
+  await ready(page);
+  for (const { sunward, away } of RIDGE_SLOPES) {
+    const [lit, shaded] = await samples(page, [sunward, away]);
+    const where = `sunward ${lit!.slice(0, 3)} (${luminance(lit!).toFixed(4)}), away ${shaded!.slice(0, 3)} (${luminance(shaded!).toFixed(4)})`;
+    testInfo.annotations.push({ type: 'ridge relief', description: where });
+    expect(luminance(lit!), where).toBeGreaterThan(luminance(shaded!));
+  }
+  expect(problems).toEqual([]);
+});
+
+/**
  * Fixed points on the grass and rice at the paddies view (seed 7, 500 m, 1280 × 720), nearest
  * first, each on green ground alike when the haze is taken away.
  */

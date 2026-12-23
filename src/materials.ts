@@ -432,12 +432,15 @@ export const SURFACES = {
  * - `rise`: the least the mirrored ray rises: keeps the mirror off the horizon's orange band
  *   (hidden by hills over the paddies) and on the pink above it;
  * - `graze`: scales the angle to the surface in the Fresnel term. Below 1 the water mirrors as if
- *   seen more along it: still paddies at 5 to 10° should read as sky, not mud.
+ *   seen more along it: still paddies at 5 to 10° should read as sky, not mud;
+ * - `clouds`: how much of the mirrored sky has the clouds in it, where the preset's reflection
+ *   does (the PMREM): the pale undersides over a shallow paddy, low contrast between its rows,
+ *   greyed the pink and violet it mirrors on Low.
  */
 export const WATERS = {
-  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85 },
-  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1 },
-  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1 },
+  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85, clouds: 0.35 },
+  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1 },
+  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1 },
 } as const;
 export type WaterKey = keyof typeof WATERS;
 
@@ -456,6 +459,29 @@ export const WATER_GLINT = {
   path: { roughness: 0.35, steepen: 3, full: 0.03, none: 0.1, level: 5 },
   dash: { none: 0.07, full: 0.12, level: 1.5 },
 } as const;
+
+/**
+ * The land's relief (#70; render/relief.ts): how far a slope that leans straight to the sun (or
+ * away from it) moves the light up (or down) from the flat ground's own level, 0–1 of the way from
+ * the shadow tint to the full sun. The flat ground sits just above the shadow band's edge, so
+ * these are kept low: a slope shades, it never flips a band.
+ * - `grass`, `soil`: the clumps of a verge, a bank or a dry field; `blades`: the broad swells the
+ *   grass blades lie in, over the whole field; `meadow`: the same swells down a river valley;
+ * - `furrow`: a dry field's furrows; `levee`: the round of a levee's bank; `track`: a farm track's
+ *   ruts and crown; `sand`: a beach's hummocks;
+ * - `pools`: how far the low sun, coming in between the trunks, lights the forest floor's shade
+ *   where it falls (0–1 of the full sun);
+ * - `tone`: how much brighter (or darker) the same slope is in the sky's light, in sun or shade.
+ */
+export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, furrow: 0.12, levee: 0.45, track: 0.2, sand: 0.25, pools: 0.5, tone: 0.3 } as const;
+
+/**
+ * The far ridges' relief, on the layers that have it (config.ts, RIDGE_RELIEF; nearest first): how
+ * strongly the crest's own slope (rise per metre) and the baked crowns or spurs (−1…1) lean the
+ * hillside to the sun, and between which leans (as render/relief.ts's `form`) it passes from the
+ * shadow band to full light.
+ */
+export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0.9 } as const;
 
 /**
  * The light inside the carriage (#66; render/light/cabin.ts), which its surfaces shade in:
@@ -629,10 +655,11 @@ export const ORM_OCCLUSION_SCALE = 2;
  *   at its tip, as in a painted meadow, darker in the depths;
  * - `translucency`: the sunlight passing through a blade seen against the sun (it is in front
  *   of the camera at golden hour), times the blade's colour, rising to the tip;
- *   `translucencyPower` sharpens it about the sun's direction.
+ *   `translucencyPower` sharpens it about the sun's direction;
+ * - `straw`: how far a dry field's grass turns to the straw of its stubble, where that stands.
  */
 export const BLADES = {
-  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2 },
+  grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2, straw: 0.7 },
   rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
 } as const;
 

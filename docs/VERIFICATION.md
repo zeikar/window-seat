@@ -143,6 +143,13 @@ The guard reads the table below, so keep to this format:
     draws outside the carriage goes through the shared chunk.
     [e2e/world.spec.ts](../e2e/world.spec.ts) samples the four far ridges at fixed points: each
     brighter than the one in front and darker than the sky, with the haze warmer on the sun's side.
+  - **Relief.** [src/world/generate.test.ts](../src/world/generate.test.ts) and
+    [src/render/World.test.ts](../src/render/World.test.ts) hold the ridges' slopes equal at every
+    chunk and far-chunk join, and every relief tile whole to a chunk.
+    [src/render/bakeMaps.test.ts](../src/render/bakeMaps.test.ts) holds the baked tile
+    deterministic, seamless and level. [e2e/world.spec.ts](../e2e/world.spec.ts) checks that the
+    second ridge's sunward slopes, where it stands tall, are brighter than those facing away on
+    Medium.
   - **Water.** [src/render/water/waterShading.test.ts](../src/render/water/waterShading.test.ts)
     and [src/render/bakeMaps.test.ts](../src/render/bakeMaps.test.ts) hold the wave tiles
     deterministic, seamless and whole to a chunk, and the reflection's source by preset.
