@@ -357,6 +357,8 @@ src/
 │   ├── houseLooks.ts    # Each house's form, finishes and fittings, by seed and lot (no Three.js)
 │   ├── poles.ts         # What hangs on each utility pole: insulators and step bolts, transformers, cable boxes (no Three.js)
 │   ├── props.ts         # What stands on the grassy plots by roads: farm sheds, marker stones, trees (no Three.js)
+│   ├── farmland.ts      # What stands out in the fields: farmsteads with their windbreaks, greenhouses, grassy banks (no Three.js)
+│   ├── pylons.ts        # Where a power line on lattice towers crosses the fields (no Three.js)
 │   ├── stations.ts      # What stands on a platform: roof, boards, furniture, fittings, paving (no Three.js)
 │   ├── panels.ts        # Which worn panel lies where along a surface (no Three.js)
 │   └── stationNames.ts
@@ -373,6 +375,8 @@ src/
 │   ├── relief.ts        # The land's relief: the slope tiles and how they lean to the sun
 │   ├── roads.ts         # Lanes, farm tracks and ditches, written into the middle band's ground mesh
 │   ├── parcels.ts       # Parcels' ground and the paddies' levees, in the same mesh
+│   ├── banks.ts         # The grassy banks along the fields' edges, in the same mesh
+│   ├── pylonLayer.ts    # The power lines' towers and wires in the far band, as ribbons
 │   ├── hamletEdges.ts   # A chunk's block walls, hedges, shrine and props as one mesh
 │   ├── props.ts         # The shapes of the farm sheds and marker stones in that mesh
 │   ├── villages.ts      # A chunk's houses as one mesh, vending machines, and the shapes others build with
