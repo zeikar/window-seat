@@ -531,7 +531,11 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * ({@link FIRST_FRAME_TEXTURES}). The carriage's own light (#66) took 542 triangles and a
  * program off every view (two programs on Low), and no draw or texture more. The rice in rows and
  * the levees' slopes (#126) changed the paddies and the interior close-up alone: the grass's
- * triangles there are 2 to 7% fewer from Medium up, and the ground's at most 324 more. The painted sky
+ * triangles there are 2 to 7% fewer from Medium up, and the ground's at most 324 more. The farmland
+ * between the hamlets (#127) put a farmstead's trees at the paddies' edge: 2 calls more on Low and
+ * Medium and 4 on High and Ultra, 668 to 1 208 triangles besides the grass's, and the field it
+ * shortened has 4 to 7% less grass on High and Ultra. The coast has 12 triangles more, the
+ * interior close-up at most a call and 276. The painted sky
  * (#134) took 2 programs, 2 to 4 textures and up to 3 calls, and added up to 640 triangles. The painted
  * trees (#136) took five to nine tenths of the trees' triangles where trees stand and gave the ridges their crowns, which are
  * counted with them, at every view; they added 2 textures, 2 programs on Low and 1 from Medium up, and up to 9 calls.
