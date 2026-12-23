@@ -1,7 +1,6 @@
 import {
   BufferAttribute,
   BufferGeometry,
-  Color,
   DoubleSide,
   Group,
   InstancedBufferGeometry,
@@ -15,7 +14,6 @@ import {
 } from 'three';
 import { BLADE_SHAPES, GRASS, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE, WIND } from '../../config';
 import { BLADES, LAND_FORM } from '../../materials';
-import { ALBEDO, LAND } from '../../palette';
 import { hash } from '../../sim/random';
 import type { ChunkDescription, GroundCover, GroundStrip } from '../../world/generate';
 import { TUNNEL_HILL_REACH } from '../../world/tunnel';
@@ -590,7 +588,7 @@ const GRASS_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uGrassColors[3];
 uniform vec3 uRiceColors[3];
-uniform vec3 uStraw;
+uniform vec3 uStubble;
 uniform vec4 uGrassShade;
 uniform vec4 uRiceShade;
 uniform vec2 uTranslucencyPower;
@@ -612,7 +610,7 @@ void main() {
   vec3 c1 = rice ? uRiceColors[1] : uGrassColors[1];
   vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
-  base = mix(base, uStraw * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
+  base = mix(base, uStubble * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
   base *= 0.86 + 0.28 * vShade;
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;
@@ -889,7 +887,6 @@ export const grassLayer: LayerKind<ChunkDescription> = {
     writeShared(registry);
     const wind = new Wind(textures.maps.layers);
     const clump = clumpGeometry();
-    const colors = (list: readonly number[]): Color[] => list.map((c) => new Color(c));
     const shade = (b: { readonly normalBlend: number; readonly rampSoftness: number; readonly rootOcclusion: number; readonly translucency: number }): Vector4 => new Vector4(b.normalBlend, b.rampSoftness, b.rootOcclusion, b.translucency);
     const shared: Record<string, IUniform> = {
       ...skyColorUniforms(look),
@@ -899,9 +896,6 @@ export const grassLayer: LayerKind<ChunkDescription> = {
       uBladeShape: { value: [BLADE_SHAPES.grass, BLADE_SHAPES.youngRice, BLADE_SHAPES.rice].map(shapeOf) },
       uBladeLean: { value: new Vector3(BLADE_SHAPES.grass.lean, BLADE_SHAPES.youngRice.lean, BLADE_SHAPES.rice.lean) },
       uWaves: { value: textures.waves },
-      uStraw: { value: new Color(LAND.stubble) },
-      uGrassColors: { value: colors(ALBEDO.grassBlade) },
-      uRiceColors: { value: colors(ALBEDO.riceBlade) },
       uGrassShade: { value: shade(BLADES.grass) },
       uRiceShade: { value: shade(BLADES.rice) },
       uTranslucencyPower: { value: new Vector2(BLADES.grass.translucencyPower, BLADES.rice.translucencyPower) },

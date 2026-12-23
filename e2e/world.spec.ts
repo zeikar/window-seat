@@ -437,12 +437,13 @@ test('the haze steps the middle band back: none on the near ground, more on each
   for (const p of lit) expect(p[1]! - p[2]!, `green ground: ${where}`).toBeGreaterThan(20);
   const [, first, middle, far] = added as [number, number, number, number];
   const near = linear(seen[0]![2]!) - linear(lit[0]![2]!);
-  // In light, not bytes: the same haze is more bytes on darker ground (two at a blue of 58 are 0.003).
-  expect(Math.abs(near), where).toBeLessThanOrEqual(0.003);
+  // In light, not bytes: the same haze is more bytes on darker ground. (0.003 until #135: the hour's
+  // chosen haze is a clear blue, half as much again of it for the same share of haze.)
+  expect(Math.abs(near), where).toBeLessThanOrEqual(0.005);
   expect(first, where).toBeGreaterThan(5);
   // The first row past the near band stays crisp. (Under 20 until #134: the same share of haze, which
-  // src/render/atmosphere/aerial.test.ts holds under 6%, is the painted sky's paler light.)
-  expect(first, where).toBeLessThan(23);
+  // src/render/atmosphere/aerial.test.ts holds under 6%, is the painted sky's paler light; under 23 until #135, whose haze is a clear blue.)
+  expect(first, where).toBeLessThan(31);
   expect(middle, where).toBeGreaterThan(first + 8);
   expect(far, where).toBeGreaterThan(middle + 8);
   expect(problems).toEqual([]);

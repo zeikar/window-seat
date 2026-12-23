@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { AgXToneMapping, Color, CustomToneMapping, LinearToneMapping, NeutralToneMapping, ShaderChunk } from 'three';
 import { describe, expect, it } from 'vitest';
 import { SUN_DISC_RADIANCE, TONE_MAPPING } from '../../config';
-import { ALBEDO, CARRIAGE, CROSSING, GOLDEN_HOUR, INTERIOR_LIGHT, TUNNEL, WATERSIDE, type Palette } from '../../palette';
+import { HOUR_FIELDS } from '../hours';
+import { ALBEDO, CARRIAGE, CROSSING, GOLDEN_HOUR, TUNNEL, WATERSIDE, type Palette } from '../../palette';
 import {
   linearToneMap,
   NEUTRAL_COMPRESSION_START,
@@ -22,15 +23,12 @@ import {
 /** Every sRGB colour the palette paints with: the palette entry's and the surface tables'. */
 function paletteColours(): number[] {
   const palette = GOLDEN_HOUR as unknown as Record<keyof Palette, unknown>;
-  const fromPalette = Object.entries(palette)
-    .filter(([key, value]) => typeof value === 'number' && !/Deg$|exposure/.test(key))
-    .map(([, value]) => value as number);
+  const fromPalette = (Object.keys(HOUR_FIELDS) as (keyof Palette)[]).filter((key) => HOUR_FIELDS[key] === 'colour').flatMap((key) => palette[key] as number | readonly number[]);
   return [
     ...fromPalette,
     ...Object.values(ALBEDO).flat(),
     ...Object.values(WATERSIDE),
     ...Object.values(CARRIAGE),
-    ...Object.values(INTERIOR_LIGHT),
     ...Object.values(TUNNEL),
   ];
 }

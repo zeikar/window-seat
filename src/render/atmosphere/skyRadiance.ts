@@ -166,7 +166,7 @@ export function linearRgb(color: number, out: Rgb = [0, 0, 0]): Rgb {
 }
 
 /** The palette's fields the painted sky is drawn from. */
-export type SkyPalette = Pick<Palette, 'skyAway' | 'skySunward' | 'skyGlow' | 'sunGlow' | 'groundHaze'>;
+export type SkyPalette = Pick<Palette, 'skyAway' | 'skySunward' | 'skyGlow' | 'sunGlow' | 'groundHaze' | 'hazeAway' | 'hazeSunward'>;
 
 /** The painted sky's linear colours, by height (each written in place on a palette change). */
 export interface PaintedSky {
@@ -174,6 +174,9 @@ export interface PaintedSky {
   readonly sunward: readonly Rgb[];
   readonly sunGlow: Rgb;
   readonly groundHaze: Rgb;
+  /** The light the haze over the land scatters in, away from the sun and towards it. */
+  readonly hazeAway: Rgb;
+  readonly hazeSunward: Rgb;
   glow: number;
 }
 
@@ -184,6 +187,8 @@ export function paintedSky(palette: SkyPalette, out?: PaintedSky): PaintedSky {
     sunward: SKY_STOPS_DEG.map((): Rgb => [0, 0, 0]),
     sunGlow: [0, 0, 0],
     groundHaze: [0, 0, 0],
+    hazeAway: [0, 0, 0],
+    hazeSunward: [0, 0, 0],
     glow: 0,
   };
   for (let i = 0; i < SKY_STOPS_DEG.length; i++) {
@@ -192,6 +197,8 @@ export function paintedSky(palette: SkyPalette, out?: PaintedSky): PaintedSky {
   }
   linearRgb(palette.sunGlow, p.sunGlow);
   linearRgb(palette.groundHaze, p.groundHaze);
+  linearRgb(palette.hazeAway, p.hazeAway);
+  linearRgb(palette.hazeSunward, p.hazeSunward);
   p.glow = palette.skyGlow;
   return p;
 }

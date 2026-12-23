@@ -1,8 +1,7 @@
 // Time-of-day palettes: the one place colours live (a unit test guards this).
 //
-// Colours are sRGB `0xRRGGBB` numbers. Every field of a palette entry is a plain number so two
-// entries can be blended field by field when the day cycle arrives; Phase 1 ships only golden
-// hour. The look is a slice-of-life anime background at golden hour: a warm, saturated horizon
+// Colours are sRGB `0xRRGGBB` numbers. Every field of a palette entry is a plain number, or a list
+// of them, so two entries mix field by field (render/hours.ts); only golden hour ships yet. The look is a slice-of-life anime background at golden hour: a warm, saturated horizon
 // rising into a clear blue-violet top, cumulus with warm lit tops and lavender undersides, and
 // shadows a cool, nearly neutral blue: white in the shade is a cool white, never violet, grey or
 // black.
@@ -18,6 +17,13 @@ export interface RampStop {
 /** The painted sky's colours from the horizon up, one at each of SKY_STOPS_DEG (config.ts). */
 export type SkyColours = readonly [number, number, number, number, number, number];
 
+/** One colour for each of the far ridges, nearest first (config.ts, RIDGE_LAYERS). */
+export type RidgeColours = readonly [number, number, number, number];
+
+/**
+ * An hour of the day: one whole entry. Nothing else in the code knows the time, so a second hour
+ * needs nothing but a second entry (palette.test.ts holds it to that).
+ */
 export interface Palette {
   // The painted sky (#134): a few colours by height, away from the sun and towards it.
   /** Opposite the sun. */
@@ -106,6 +112,9 @@ export interface Palette {
    * much denser and a hillside 60 m off turns brown.
    */
   readonly fogDensity: number;
+  /** The light it scatters in, away from the sun and towards it; the thickest of it, at the plain's end, takes the horizon's own colours. */
+  readonly hazeAway: number;
+  readonly hazeSunward: number;
   /** How fast the haze thins with height (per m): its density falls by e every 1/falloff metres up. */
   readonly fogFalloff: number;
   /**
@@ -134,9 +143,78 @@ export interface Palette {
   /** How bright the sun shafts are: the radially blurred sky by the sun, added to the linear image. */
   readonly shaftStrength: number;
 
-  // Inside the carriage (#66; render/light/cabin.ts), whose ceiling lights are INTERIOR_LIGHT.
-  /** The sunlight that falls through the window. */
+  // The land (#135). A thing's own colours are the tables below this entry, the same at every hour;
+  // what a painter chooses anew for the hour is here: what is sown and grows, bare earth, the
+  // ridges, and a tint over the baked textures, whose masses serve every hour.
+  /**
+   * What the shade adds to a surface whatever its own colour, and how much of it: next to nothing
+   * on white, which stays white, and most of what one sees on a dark road or a grey wall, which so
+   * shade to a clean colour and never to grey. More of it veils the darks.
+   */
+  readonly shadeColour: number;
+  /** The sunlit ground's light on what is turned down to it, in the shade band: none on a wall. It is what keeps an eave or a platform's roof from going grey. */
+  readonly bounce: number;
+  readonly shadowLift: number;
+  /** Over the baked grass, and over the baked sand. */
+  readonly grassTint: number;
+  readonly sandTint: number;
+  /** Over the grass too: dry fields between the first two, levees the last. */
+  readonly fieldTint: readonly [number, number, number];
+  /** Grass blades (#64), root → tip. */
+  readonly grassBlade: readonly [number, number, number];
+  /** Young rice standing in the paddy water as the ground paints it, dark → light, and its blades, root → tip. */
+  readonly rice: readonly [number, number, number];
+  readonly riceBlade: readonly [number, number, number];
+  /**
+   * The trees (#136; render/vegetation/treeCards.ts), painted from one set of pictures at every hour:
+   * five greens each for the broadleaved, the conifers and the woods on the ridges, from the deepest
+   * shade to the brightest light; bark in the shade and in the sun; and what a tree's greens are
+   * multiplied by (linear), from the coolest tree to the warmest.
+   */
+  readonly treeBroad: readonly number[];
+  readonly treeConifer: readonly number[];
+  readonly treeWood: readonly number[];
+  readonly treeBark: readonly [shade: number, sun: number];
+  readonly treeCool: readonly [number, number, number];
+  readonly treeWarm: readonly [number, number, number];
+  /** A dry field's turned soil, and the straw left standing on its ridges. */
+  readonly fieldSoil: number;
+  readonly stubble: number;
+  /** A farm track's packed earth: its wheel ruts, its dusty body, and the dust a shade lighter along its crown (#96's review: no paler, or it reads as planks). */
+  readonly track: readonly [number, number, number];
+  /**
+   * The far ridges as painted, nearest (the tree line) first, before the haze pales them: away
+   * from the sun and towards it; and their slopes turned to the sun, ever nearer the silhouette's
+   * own colour further off.
+   */
+  readonly ridge: RidgeColours;
+  readonly ridgeSunward: RidgeColours;
+  readonly ridgeLit: RidgeColours;
+
+  // Water (#135). What it mirrors is painted too: the true reflection of a sky blue on one side and
+  // gold on the other is a lavender on most of the water between.
+  /** Its colour where one looks along it: away from the sun, across, and towards it. */
+  readonly waterAway: number;
+  readonly waterAcross: number;
+  readonly waterSunward: number;
+  /** What each of them deepens to where one looks down at it, close by. */
+  readonly waterDeep: number;
+  /** How much of the mirrored sky is that paint (0–1; the rest, on the presets that have it, the true reflection), and the least share of the water that mirrors at all. */
+  readonly waterPaint: number;
+  readonly waterMirror: number;
+
+  // Inside the carriage (#66; render/light/cabin.ts).
+  /** The ceiling lights: on what is turned to them, in the shadow band, and in every band; and how strong they are beside the window. */
+  readonly cabinLit: number;
+  readonly cabinShade: number;
+  readonly cabinAmbient: number;
+  readonly cabinLamp: number;
+  /** The sunlight that falls through the window, and how strong it is. */
   readonly cabinSun: number;
+  readonly cabinSunLevel: number;
+  /** What the seat's pile scatters of that sun, and what the light yarn of its figure glints with. */
+  readonly cabinPile: number;
+  readonly cabinGilt: number;
   /** What stainless mirrors in the windows: the sky, and the land under it. */
   readonly cabinSky: number;
   readonly cabinLand: number;
@@ -170,20 +248,20 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffd690,
+  sun: 0xffd48e,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
   skyGlow: 0.8,
 
-  shadowTint: 0x7c8095,
+  shadowTint: 0x7d8498,
   ambient: 0x1c1e28,
-  skyLightChroma: 0.1,
+  skyLightChroma: 0.17,
   ramp: [
     { from: 0, level: 0 },
     { from: 0.15, level: 0.75 },
     { from: 0.5, level: 1 },
   ],
-  rimIntensity: 0.5,
+  rimIntensity: 1,
   specularIntensity: 1,
 
   cloudSun: 0,
@@ -202,6 +280,8 @@ export const GOLDEN_HOUR: Palette = {
   sunIntensity: 7,
 
   fogDensity: 2.6,
+  hazeAway: 0x72a0f0,
+  hazeSunward: 0xffc868,
   fogFalloff: 0.06,
   fogMax: 0.92,
 
@@ -212,7 +292,45 @@ export const GOLDEN_HOUR: Palette = {
   bloomStrength: 0.25,
   shaftStrength: 0.6,
 
-  cabinSun: 0xffba72,
+  shadeColour: 0x3e58c8,
+  bounce: 0x908c38,
+  shadowLift: 0.025,
+  grassTint: 0xffffff,
+  sandTint: 0xffffff,
+  fieldTint: [0xd6e088, 0xf8e494, 0xfff0b8],
+  // Darker at the root, sunlit yellow-green at the tip; the rice a cooler, bluer green.
+  grassBlade: [0x447a38, 0x9cb640, 0xf2dc64],
+  rice: [0x4c7f38, 0x6ea544, 0x93c255],
+  riceBlade: [0x34804a, 0x7ab844, 0xe4e464],
+  fieldSoil: 0x6b5530,
+  stubble: 0xd2be5a,
+  track: [0x8f7c5e, 0xa59170, 0xad9978],
+  treeBroad: [0x27494f, 0x396a5c, 0x94a43c, 0xecb648, 0xffe698],
+  treeConifer: [0x20424d, 0x2f5a57, 0x788a3a, 0xd8a044, 0xffdc88],
+  treeWood: [0x2e5963, 0x3f7268, 0x949a3a, 0xeaba44, 0xffe488],
+  treeBark: [0x4a3b48, 0xd08a5a],
+  treeCool: [0.86, 0.95, 1.06],
+  treeWarm: [1.12, 1.03, 0.86],
+  ridge: [0x3f6266, 0x587a9a, 0x6894ac, 0x8cb2bc],
+  ridgeSunward: [0xc08a4c, 0xd89a60, 0xf0ac70, 0xffc880],
+  ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
+
+  waterAway: 0x4590cc,
+  waterAcross: 0x86c4e8,
+  waterSunward: 0xffdc96,
+  waterDeep: 0x3270ba,
+  waterPaint: 0.75,
+  waterMirror: 0.82,
+
+  cabinLit: 0xfff4e0,
+  cabinShade: 0x7488c0,
+  cabinAmbient: 0x15161f,
+  cabinLamp: 1,
+  cabinSun: 0xffb45c,
+  cabinSunLevel: 1.75,
+  // An amber: the cloth's own blue would turn the sun's gold a grey near neutral. The yarn greener than gold, for the low sun is redder.
+  cabinPile: 0xc0986c,
+  cabinGilt: 0xd8f0a4,
   cabinSky: 0xffe2d2,
   cabinLand: 0xa39a9c,
   cabinCeiling: 0xf2f3f6,
@@ -230,47 +348,32 @@ export const GOLDEN_HOUR: Palette = {
 };
 
 /**
- * What of an hour belongs to its trees (#136; render/vegetation/treeCards.ts), painted from one set
- * of pictures at every hour: five greens each for the broadleaved, the conifers and the woods on
- * the ridges, from the deepest shade to the brightest light; bark in the shade and in the sun; and
- * what a tree's greens are multiplied by, from the coolest tree to the warmest.
+ * High summer, early in the afternoon: the sun high behind the train, white clouds on a deep, clear
+ * blue, clean greens and blue haze. Rough until #137 finishes it: only comparisons in dev and e2e
+ * builds show it (render/hours.ts).
  */
-export interface TreeHour {
-  readonly broad: readonly number[];
-  readonly conifer: readonly number[];
-  readonly ridge: readonly number[];
-  readonly bark: readonly [number, number];
-  readonly tones: readonly (readonly [number, number, number])[];
-}
-
-export const GOLDEN_TREES: TreeHour = {
-  broad: [0x23454f, 0x35615a, 0x86953a, 0xe2ae44, 0xffe394],
-  conifer: [0x1e3f4c, 0x2c5555, 0x6f8238, 0xcf9a40, 0xffd985],
-  ridge: [0x2c4f58, 0x3c6660, 0x7d8a44, 0xcf9d4c, 0xf6cf82],
-  bark: [0x4a3b48, 0xd08a5a],
-  tones: [[0.86, 0.95, 1.06], [1.12, 1.03, 0.86]],
-};
-
-/**
- * What of an hour belongs to the sky: the sun's place, the sky's colours and the clouds' light.
- */
-export type SkyHour = Pick<
-  Palette,
-  | 'skyAway' | 'skySunward' | 'groundHaze' | 'sunElevationDeg' | 'sunAzimuthDeg' | 'skyGlow'
-  | 'cloudSun' | 'cloudShade' | 'cloudDeep' | 'cloudEdge' | 'cloudLit' | 'cloudTop' | 'cloudHaze'
->;
-
-/**
- * High summer's sky, early in the afternoon: the clouds under the high sun, white on a deep, clear
- * blue. Its land is #137's; until then only the tests and comparisons show it (render/skyHour.ts).
- */
-export const SUMMER_SKY: SkyHour = {
+export const SUMMER_DAY: Palette = {
+  ...GOLDEN_HOUR,
   skyAway: [0xbfe9f6, 0x8fd2f2, 0x4fa9ea, 0x2380dc, 0x125fc6, 0x0a3f9e],
   skySunward: [0xd2f0f8, 0xa0daf4, 0x5bb1ec, 0x2c88df, 0x1766ca, 0x0d46a6],
   groundHaze: 0x8fb4cc,
+
   sunElevationDeg: 47,
   sunAzimuthDeg: 112,
+  sun: 0xfff6e2,
+  sunGlow: 0xffffff,
   skyGlow: 0,
+
+  shadowTint: 0xa2b4c8,
+  shadeColour: 0x4a64b0,
+  skyLightChroma: 0.08,
+  ambient: 0x201f1c,
+  ramp: [
+    { from: 0, level: 0 },
+    { from: 0.1, level: 0.8 },
+    { from: 0.4, level: 1 },
+  ],
+
   cloudSun: 1,
   cloudShade: 0xa6d3ee,
   cloudDeep: 0x80b4e2,
@@ -278,13 +381,55 @@ export const SUMMER_SKY: SkyHour = {
   cloudLit: 0xe0effa,
   cloudTop: 0xffffff,
   cloudHaze: 0xb4e2f4,
+
+  fogDensity: 0.9,
+  hazeAway: 0xa9d6ee,
+  hazeSunward: 0xbfe2f2,
+  bloomStrength: 0.2,
+  shaftStrength: 0,
+
+  fieldTint: [0xb8e890, 0xdcf4a0, 0xf2fcc0],
+  grassTint: 0xa8e0ff,
+  grassBlade: [0x26704a, 0x55a648, 0xb4dc68],
+  rice: [0x3f9a34, 0x62bc3c, 0x96dc4c],
+  riceBlade: [0x1f8040, 0x4fbe3c, 0xb6ee58],
+  fieldSoil: 0x6f8a3c,
+  stubble: 0x9ed04c,
+  track: [0xb09a78, 0xcbb692, 0xdccaa8],
+  treeBroad: [0x145252, 0x1f7352, 0x4fa336, 0x93d044, 0xdaf27c],
+  treeConifer: [0x114650, 0x1a6250, 0x37893e, 0x74b844, 0xb9df6c],
+  treeWood: [0x175c58, 0x23785a, 0x3f9648, 0x74bb4c, 0xb0d968],
+  treeBark: [0x4a3f4c, 0xc09470],
+  ridge: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
+  ridgeSunward: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
+  ridgeLit: [0x4f9a5c, 0x5a96a4, 0x70aad2, 0x98cdea],
+
+  bounce: 0x26301a,
+  waterAway: 0x3c9ae6,
+  waterAcross: 0x4aa4ea,
+  waterSunward: 0x66b4ee,
+  waterDeep: 0x1f6cc4,
+  waterPaint: 0.45,
+  waterMirror: 0.45,
+
+  cabinLit: 0xffffff,
+  cabinShade: 0x86a4d0,
+  cabinLamp: 1.5,
+  cabinSun: 0xfff2d8,
+  cabinSunLevel: 2,
+  cabinPile: 0x6fa4ff,
+  cabinSky: 0xcfe8ff,
+  cabinLand: 0x9ec08a,
+
+  gradeLift: 0.01,
+  gradeShadow: 0x1f5fae,
+  gradeShadowStrength: 0.02,
+  gradeHighlight: 0xfff8e8,
+  gradeHighlightStrength: 0.02,
 };
 
-/** The palette in use. Phase 1 has only golden hour. */
+/** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */
 export const ACTIVE_PALETTE: Palette = GOLDEN_HOUR;
-
-/** Cleared behind the sky dome: matches the horizon, so a first frame never flashes. */
-export const CLEAR_COLOR = GOLDEN_HOUR.skySunward[0];
 
 /** The neutral base colour: multiplying by it leaves a baked texture's colours as painted. */
 export const NEUTRAL_ALBEDO = 0xffffff;
@@ -294,31 +439,17 @@ export const NEUTRAL_ALBEDO = 0xffffff;
  * list runs dark → light; the baked textures paint with them.
  */
 export const ALBEDO = {
-  grass: [0x3f7a3a, 0x5c9a3f, 0x86b84a, 0xb5d36a],
+  /** As light and warm as any hour has it: an hour tints it down (`grassTint`). */
+  grass: [0x44863c, 0x72aa40, 0xacc84a, 0xe2da68],
   /** A paddy seen through its shallow water: wet mud, silt, and the water where it is clear. */
   paddyWater: [0x4a423c, 0x6f665a, 0x9fae9f],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
   /** Concrete utility poles. */
-  concrete: [0x8f8a86, 0xaca59e, 0xcdc6bb],
+  concrete: [0x8a8c85, 0xa7a89d, 0xc9c9ba],
   /** Overhead wires: crisp dark lines against the sky. */
   wire: [0x2b2735, 0x3a3446, 0x4b4458],
   /** A power line's galvanised towers and its wires, far off. */
   pylon: [0x2c2e3a, 0x7d8088, 0x9a9ca2],
-  /** Far silhouettes, nearest layer (the tree line) first; aerial perspective pales them further. */
-  ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
-  /**
-   * The same silhouettes' slopes turned to the sun: woods in the last light, a warm rose brown, and
-   * ever nearer the silhouette's own colour further off (the light multiplies them).
-   */
-  ridgeLit: [0x566440, 0x82767a, 0x988a9c, 0x968cb0],
-  /** Tints over the grass texture: dry fields between the shades, levees the lightest. */
-  fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
-  /** Young rice standing in the paddy water, and the grassy banks round a paddy. */
-  rice: [0x4c7f38, 0x6ea544, 0x93c255],
-  /** Grass blades (#64), root → tip: darker at the root, sunlit yellow-green at the tip. */
-  grassBlade: [0x3a6b2f, 0x6c9e3c, 0xa9c95a],
-  /** Young rice blades standing in the water, root → tip: a cooler, bluer green than the grass. */
-  riceBlade: [0x3f7438, 0x5f9c45, 0x8fc163],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer. The figure
@@ -356,7 +487,7 @@ export const WATERSIDE = {
 /**
  * The carriage interior, a clean commuter car, dimmer than the evening outside: flat colours for its surfaces (the
  * seat fabric and the ad posters multiply these into their baked textures). The interior's
- * own light (INTERIOR_LIGHT) shades them, from its own direction (config.ts).
+ * own light (the hour's `cabin` colours) shades them, from its own direction (config.ts).
  */
 export const CARRIAGE = {
   /** Off-white painted panels: the wall around the window. */
@@ -385,7 +516,7 @@ export const CARRIAGE = {
    * Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion, and
    * bluer, so it stays blue cloth in the interior's near-neutral shade.
    */
-  seatBack: 0xb8c4f6,
+  seatBack: 0xb0c4ff,
   /** Over the baked ad posters. */
   poster: NEUTRAL_ALBEDO,
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */
@@ -397,14 +528,7 @@ export const CARRIAGE = {
   /** Where hands have worn the handle: a deeper ivory. */
   strapWorn: 0xe2d2b0,
   /** The tips of the moquette's pile, seen along it, and where it is worn: a dusty blue. */
-  pileSheen: 0x8e9ed0,
-  /**
-   * What the pile scatters of the low sun: a clear blue, for the sun's gold turns it a grey near
-   * neutral. A paler one would go pink.
-   */
-  pileSunlit: 0x6683cc,
-  /** What the light yarn of its figure glints with: greener than gold, for the low sun is redder. */
-  pileGilt: 0xd8f0a4,
+  pileSheen: 0x7a96da,
   /**
    * The faint tint of the window glass: dark, as clean glass only takes a little light away. It
    * lies unlit over the whole view, so a pale one veils every dark in it (#128).
@@ -444,19 +568,6 @@ export const TUNNEL = {
  * so it stays a faint ghost over the wall and lamps.
  */
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
-
-/**
- * The interior's light: the car's ceiling lights, a clean daylight white, constant whatever
- * the time outside. Its shadow band is a cool blue-grey, darker than the lit band.
- */
-export const INTERIOR_LIGHT = {
-  /** Light on faces turned to the ceiling lights. */
-  lit: 0xfffaf0,
-  /** Light in the shadow band: cool, hue-shifted towards blue, and clearly darker. */
-  shadowTint: 0x7c86a6,
-  /** Fill light added to every band. */
-  ambient: 0x15161f,
-} as const satisfies Record<string, number>;
 
 /**
  * The ad posters' small palette: fictional, abstract advertising (colour blocks, simple
@@ -537,9 +648,9 @@ export const STATION = {
   tactile: 0xf0e61e,
   tactileHigh: 0xfff23e,
   tactileLow: 0xbdb218,
-  /** The roof: painted corrugated sheet, a faded rust red; its troughs, and the purlins under it. */
-  roof: 0xa65a46,
-  roofLow: 0x84442f,
+  /** The roof: painted corrugated sheet, a faded rust brown; its troughs, and the purlins under it. */
+  roof: 0xa2684a,
+  roofLow: 0x7e5034,
   purlin: 0x7a4a3c,
   rafter: 0xe6d8bc,
   pillar: 0x8d8478,
@@ -677,7 +788,7 @@ export const CROSSING = {
   /** The arrows that say which way a train comes. */
   arrow: 0xd8452c,
   /** The road's asphalt and its white edge lines. */
-  asphalt: 0x77727a,
+  asphalt: 0x6e7288,
   roadLine: 0xf1eee4,
 } as const satisfies Record<string, number>;
 
@@ -688,11 +799,6 @@ export const CROSSING = {
  */
 export const LAND = {
   /**
-   * A farm track's packed earth and gravel: its worn wheel ruts, its dusty body, and the dust a
-   * shade lighter along its crown (#96's review: no paler, or it reads as planks).
-   */
-  track: [0x8f7c5e, 0xa59170, 0xad9978],
-  /**
    * An irrigation ditch's weathered precast concrete: its walls, and its rims in the light (no
    * paler, or the rims read as boards beside a track).
    */
@@ -701,9 +807,6 @@ export const LAND = {
   ditchWater: 0x6f8f84,
   /** A house's yard: bare, swept earth, sandier and paler than a farm track, from lot to lot. */
   yard: [0xb7a07a, 0xc9b48c],
-  /** A dry field's furrows: its turned soil, and the straw left standing on the ridges between. */
-  fieldSoil: 0x6b5530,
-  stubble: 0xcfae5c,
   /** A garden's dug soil. */
   gardenSoil: 0x6a5138,
   /** Its rows of vegetables, from lot to lot. */
@@ -768,7 +871,7 @@ export const VILLAGE = {
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
   /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */
-  blockWall: [0x6f6c69, 0x9f9b94, 0xb9b4a9],
+  blockWall: [0x676b6e, 0x969d9c, 0xb4b8b2],
   /** The faded vermilion of a shrine's gate. */
   vermilion: 0xb5452f,
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */

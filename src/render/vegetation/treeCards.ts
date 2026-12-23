@@ -1,8 +1,7 @@
 import {
-  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
+  AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
 import { RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
-import { GOLDEN_TREES, type TreeHour } from '../../palette';
 import { hash01 } from '../../sim/random';
 import type { Tree } from '../../world/forests';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
@@ -204,24 +203,11 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-/** An hour's trees: five greens each for the broadleaved, the conifers and the ridges' woods, from the deepest shade to the brightest light, and bark in shade and sun. */
-export interface TreeColors {
-  readonly greens: readonly Color[];
-  readonly bark: readonly Color[];
-  /** What a tree's greens are multiplied by, from the coolest tree to the warmest. */
-  readonly tones: readonly Color[];
-}
-
-export function treeColors(hour: TreeHour = GOLDEN_TREES): TreeColors {
-  const hex = (list: readonly number[]): Color[] => list.map((c) => new Color(c));
-  return { greens: hex([...hour.broad, ...hour.conifer, ...hour.ridge]), bark: hex(hour.bark), tones: hour.tones.map((t) => new Color().fromArray(t)) };
-}
-
-export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | null>, colors: TreeColors, wind: Wind, gustOrigin: IUniform<number>): { card: ShaderMaterial; depth: ShaderMaterial } {
+export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | null>, wind: Wind, gustOrigin: IUniform<number>): { card: ShaderMaterial; depth: ShaderMaterial } {
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uTones: look.uniforms.uTreeTones, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
     defines: { RIDGES: RIDGE_CROWNS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,

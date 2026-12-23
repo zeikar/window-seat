@@ -386,19 +386,12 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
  */
 export const AERIAL_START_M = 15;
 /**
- * A thin haze scatters the light of the sky this far above the horizon (the sine of the
- * elevation, about 5°), which is rose away from the sun and peach towards it; as it
- * thickens its light becomes the horizon's own. The horizon's alone, a dusty orange all round,
- * browned the middle band's greens.
+ * How high a far ridge climbs (the sine of its elevation, about 2°; their crests stand at about 3) before its haze is all the
+ * hour's own (palette.ts, hazeAway and hazeSunward); lower, it is partly the horizon's light.
  */
-export const AERIAL_SKY_LIFT = 0.085;
+export const AERIAL_SKY_LIFT = 0.04;
 /** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
 export const AERIAL_SKY_SAMPLES = 13;
-/**
- * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
- * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
- */
-export const SHADOW_LIFT = 0.015;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
 /**
@@ -1376,11 +1369,10 @@ export const RIDGE_FOOT_M = 5;
  */
 export const RIDGE_FOG_STEPS: readonly number[] = [0.12, 0.25, 0.52, 0.78];
 /**
- * A ridge's haze takes the sky's light at the ridge's own elevation, up to this share of
- * AERIAL_SKY_LIFT: at the horizon's, the far ridges would stand brown against a pink sky, and at
- * all of it they would lose their pink.
+ * How far (0–1) a ridge's haze passes from the horizon's light at its foot to the hour's own haze
+ * (palette.ts, hazeAway and hazeSunward) as it climbs to AERIAL_SKY_LIFT.
  */
-export const RIDGE_SKY_LIFT = 0.8;
+export const RIDGE_SKY_LIFT = 1;
 /**
  * The haze gathering at a ridge's foot: the ground haze (the palette's density, at the eye's
  * height) over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³

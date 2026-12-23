@@ -518,6 +518,7 @@ void main() {
 const HILL_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uBaseColor;
+uniform vec3 uGrassTint;
 uniform sampler2D uMap;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
@@ -526,7 +527,7 @@ ${RAMP_GLSL}
 ${AERIAL_GLSL}
 
 void main() {
-  vec3 base = uBaseColor * texture2D(uMap, vUv).rgb;
+  vec3 base = uBaseColor * uGrassTint * texture2D(uMap, vUv).rgb;
   vec3 n = normalize(vNormalW);
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;

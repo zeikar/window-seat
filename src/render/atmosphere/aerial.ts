@@ -16,11 +16,10 @@ import type { Rgb } from './skyRadiance';
 //   exponential height fog: a haze of the palette's density at the ground, thinning by its
 //   falloff with height, averaged over the ray's climb. It is what steps the middle band back:
 //   a house at 120 m stands visibly behind one at 70 m, and that behind one at 30 m.
-// - sky, the light scattered in, is the painted sky's in the ray's azimuth, warm towards the sun
-//   and pink-violet away from it. A thin haze scatters the sky some way above the horizon
-//   (AERIAL_SKY_LIFT); as it thickens its light becomes the horizon's own, so the far land ends
-//   in the horizon it meets. Low over the land that sky is a smooth function of the azimuth, so
-//   it is a fit of four colours (luts.ts, AerialSkyFit), not a read of the sky-view table on
+// - sky, the light scattered in: thin, the hour's chosen haze in the ray's azimuth (palette.ts,
+//   hazeAway and hazeSunward), warm towards the sun and blue away from it; as it thickens it
+//   becomes the painted sky's at the horizon, so the far land ends in the horizon it meets. Both
+//   are smooth functions of the azimuth, so it is four colours (luts.ts, AerialSkyFit), not a read of the sky-view table on
 //   every fragment, which would cost Low 3 to 5% of its frame.
 // - The in-scattering is that of the whole path to the sky, too bright for a shorter one: the
 //   palette's fogMax caps 1 − T, so no surface ever reaches the sky's own brightness.
@@ -43,7 +42,7 @@ const CLIMB_K2 = '0.0833';
  * - `atmosphereThrough(rise, dist)`: the share of its light that gets through from a point `dist`
  *   metres off and `rise` metres above the eye (mirror {@link atmosphereThrough}).
  * - `aerialSky(sunward, lift)`: the light scattered in, for the cosine `sunward` between the ray's
- *   azimuth and the sun's: the horizon's sky at `lift` 0, the sky AERIAL_SKY_LIFT above it at 1
+ *   azimuth and the sun's: the horizon's sky at `lift` 0, the hour's haze at 1
  *   (mirror {@link aerialSky}).
  * - `atmosphereBlend(color, sky, through)`: the two together (mirror {@link atmosphereBlend}).
  * - `applyAtmosphere(color, ray)`: all of it, for the world-space ray from the eye to the surface
@@ -116,7 +115,7 @@ export function atmosphereThrough(look: Look, rise: number, dist: number, out: R
 
 /**
  * The light scattered in along a ray (linear), for the cosine `sunward` between its azimuth and
- * the sun's: the horizon's sky at `lift` 0, the sky AERIAL_SKY_LIFT above it at 1. Mirrors the shader's. Writes into and returns `out`.
+ * the sun's: the horizon's sky at `lift` 0, the hour's haze at 1. Mirrors the shader's. Writes into and returns `out`.
  */
 export function aerialSky(fit: readonly Vector3[], sunward: number, lift: number, out: Rgb): Rgb {
   const s = Math.max(sunward, 0) ** 2;
