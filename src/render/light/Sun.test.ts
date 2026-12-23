@@ -383,8 +383,10 @@ describe('the sun', () => {
     sun.setDirection(150, 20);
     expect(body.parent).toBe(sun.object);
     // Low: no cascades, so no body, wherever the sun stands.
+    let freed = 0;
+    body.geometry.addEventListener('dispose', () => freed++);
     sun.setQuality(QUALITY_PRESETS.low.shadows, mockRenderer().renderer);
-    expect([body.parent, keeper.parent]).toEqual([null, null]);
+    expect([body.parent, keeper.parent, freed]).toEqual([null, null, 1]);
     sun.setQuality(QUALITY_PRESETS.medium.shadows, mockRenderer().renderer);
     expect(body.parent).toBe(sun.object);
     sun.setDirection(60, 12);

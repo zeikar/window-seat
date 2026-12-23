@@ -396,8 +396,11 @@ export class Sun {
   private updateTrainBodies(): void {
     const cast = this.settings.cascades > 0 && this.basis.s.z > 0;
     for (const { body, keeper } of this.trainBodies) {
-      if (this.settings.cascades === 0) keeper.removeFromParent();
-      else if (keeper.parent !== this.object) this.object.add(keeper);
+      if (this.settings.cascades === 0 && keeper.parent) {
+        // Low draws no shadow: the switch to it frees the buffers.
+        keeper.removeFromParent();
+        body.geometry.dispose();
+      } else if (this.settings.cascades > 0 && keeper.parent !== this.object) this.object.add(keeper);
       if (!cast) body.removeFromParent();
       else if (body.parent !== this.object) this.object.add(body);
     }
