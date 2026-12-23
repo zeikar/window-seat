@@ -191,19 +191,10 @@ void main() {
     vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
     vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (b.w > 0.5 ? 2.6 : 0.9));
     // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
-    if (ridge > 0.5) {
-      vec3 dir = normalize(world.xyz - cameraPosition);
-      vAir = ridgeHaze(vec3(0.0), dir, local.y, of.xy);
-      vKeep = ridgeHaze(vec3(1.0), dir, local.y, of.xy) - vAir;
-    } else {
-      // applyAtmosphereAt, for black and white at once.
-      vec3 ray = world.xyz - cameraPosition;
-      float dist = length(ray);
-      vec3 through = atmosphereThrough(ray.y, dist);
-      vec3 share = min(1.0 - through, vec3(uFogMax));
-      vAir = aerialSky(dot(ray.xz, uSunFlat) / dist, through.g) * share;
-      vKeep = 1.0 - share;
-    }
+    vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
+    vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
+    vKeep = white - black;
+    vAir = black;
     vHeight = up;
     sunShadowVertex(world.xyz + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif

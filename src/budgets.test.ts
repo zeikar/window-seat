@@ -272,7 +272,7 @@ describe('render budgets', () => {
       expect(TREE_TRIANGLES[preset], preset).toBe(worst('treeTriangles'));
     }
     // PLAN §6's limits as they stand.
-    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].triangles)).toEqual([1.15, 1.7, 2.4, 2.4]);
+    expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].triangles)).toEqual([1.15, 1.6, 2.1, 2.1]);
   });
 
   it('hold the grass (#64) to its limits: High at the paddies within 1.5 M triangles with its frame and trees, at most three slots of the clump cap in view, none on Low', () => {
