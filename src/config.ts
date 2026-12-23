@@ -399,7 +399,10 @@ export const AERIAL_SKY_SAMPLES = 13;
  */
 export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
 export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
-/** Extra shadow-tint colour added in the shadow band, so dark surfaces still shade to a hue. */
+/**
+ * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
+ * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
+ */
 export const SHADOW_LIFT = 0.015;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
@@ -1454,12 +1457,12 @@ export const RIDGE_SKY_LIFT = 0.8;
 /**
  * The haze gathering at a ridge's foot: the ground haze (the palette's density, at the eye's
  * height) over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³
- * at RIDGE_FOOT_HEIGHT of its height range. About what lies between the eye and the tree line
- * (300 m), so the plain runs into the tree line's foot without an edge. Each layer stands for
+ * at RIDGE_FOOT_HEIGHT of its height range. Less than what lies between the eye and the nearest ridge
+ * (300 m), so its slope stays dark above, and enough that the plain runs into its foot without an edge. Each layer stands for
  * hills of its own size, its foot in the haze of its own valley, so the haze parts each layer
  * from the one in front of it.
  */
-export const RIDGE_FOOT_HAZE_M = 130;
+export const RIDGE_FOOT_HAZE_M = 200;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)

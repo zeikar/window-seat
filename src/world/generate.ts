@@ -478,8 +478,9 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
 
 /**
  * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
- * heights, its rise swelling and sinking over long stretches where it has a `swell`, scaled by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and
- * raised in the mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
+ * heights, its rise swelling and sinking over long stretches where it has a `swell`, scaled
+ * by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and raised in the
+ * mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
  * minHeight · ridgeScale and maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
