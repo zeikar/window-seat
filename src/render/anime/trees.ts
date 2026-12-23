@@ -114,7 +114,7 @@ void main() {
   color = mix(color, c4, smoothstep(0.78, 0.92, v));
   color *= mix(vec3(0.86, 0.95, 1.06), vec3(1.12, 1.03, 0.86), vTone);
   if (vStyle > 1.5) color = mix(${glsl(ANIME!.trees.turf)} * mix(0.6, 1.0, sun), color, smoothstep(0.08, 0.62, vFoot + 0.25 * (t.b - 0.5)));
-  if (t.b < 0.17) color = mix(${glsl(ANIME!.trees.bark[0])}, ${glsl(ANIME!.trees.bark[1])}, step(0.115, t.b) * sun);
+  if (t.b < 0.17) color = mix(${glsl(ANIME!.trees.bark[0])}, ${glsl(ANIME!.trees.bark[1])}, smoothstep(0.35, 0.8, dot(n, key)) * sun);
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), coverage);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -190,7 +190,7 @@ export function fillTrees(chunk: ChunkDescription, out: { [i: number]: number },
       // They stand in drifts: tall in some places, a low nap in others.
       const drift = 0.5 + 0.5 * Math.sin((chunk.start + x) * 0.21 + lateral * 0.5) * Math.sin((chunk.start + x) * 0.083 + lateral * 0.3);
       const at = x + (s - 0.5) * step;
-      if (!free(at, lateral)) continue;
+      if (drift < 0.42 + 0.3 * (s2 - 0.5) || !free(at, lateral)) continue;
       const tall = h * (0.4 + 0.75 * drift) * (0.7 + 0.6 * s);
       const reeds = s2 > 0.93 && drift > 0.5;
       put(at, lateral + (s2 - 0.5) * 0.7, Math.max(tall * 2.5, 0.8), reeds ? tall * 1.5 : tall, TILES.tuft[reeds ? 3 : Math.floor(s2 * 3)]!, s < 0.5 ? -1 : 1, s, 2);

@@ -29,7 +29,7 @@ vec3 paintedClouds(vec3 sky, vec3 d) {
   vec3 shade = mix(${glsl(ANIME.cloud.shadeHigh)}, ${glsl(ANIME.cloud.shadeLow)}, smoothstep(0.15, 0.95, t.g));
   // Towards the sun its light soaks further in and its edges burn.
   vec3 edge = ${glsl(ANIME.cloud.edge)};
-  vec3 lit = mix(${glsl(ANIME.cloud.lit)}, ${glsl(ANIME.cloud.top)}, smoothstep(0.62, 1.0, t.r));
+  vec3 lit = mix(${glsl(ANIME.cloud.lit)}, ${glsl(ANIME.cloud.top)}, smoothstep(0.66, 1.0, t.r) * smoothstep(0.2, 0.7, t.g));
   vec3 light = mix(edge, lit, smoothstep(0.3, 0.72, t.r));
   vec3 c = mix(shade, light, smoothstep(0.05, 0.42, t.r));
   c += uSunGlow * ${ANIME.glow[1].toFixed(3)} * 0.5 * sunward * sunward * sunward * sunward * t.b;
