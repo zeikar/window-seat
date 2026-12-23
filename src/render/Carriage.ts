@@ -99,7 +99,7 @@ export const WINDOW = {
    * glass, with two catches of `size` (along, up, out) `inset` from its ends. The wide pane is one sheet, so
    * nothing crosses the view's middle: the clouds' tower and the station's name board stand there.
    */
-  sash: { y: 1.81, height: 0.018, proud: 0.03, catchSize: [0.056, 0.03, 0.014], catchInset: 0.38 },
+  sash: { y: 1.81, height: 0.029, proud: 0.03, catchSize: [0.056, 0.042, 0.014], catchInset: 0.38 },
 } as const;
 
 /** The bench below the window, in rig-local metres (z measured out from the wall). */
@@ -386,6 +386,14 @@ function frameParts(): BufferGeometry[] {
   return parts;
 }
 
+/** The sash bar's paint from its top to its underside: a share of its height, and its colour there. */
+const SASH_ROWS = [
+  [0, CARRIAGE.sashLit],
+  [0.3, CARRIAGE.sash],
+  [0.62, CARRIAGE.sash],
+  [1, CARRIAGE.sashUnder],
+] as const;
+
 /** The mullion, and the narrow pane's sash bar with its catches. */
 function sashParts(): BufferGeometry[] {
   const w = WINDOW;
@@ -402,8 +410,17 @@ function sashParts(): BufferGeometry[] {
   const catches = [x0 + s.catchInset, w.halfWidth - s.catchInset].map((x) =>
     tinted(box([x - along / 2, x + along / 2], [s.y - up / 2, s.y + up / 2], [front, front + out]), CARRIAGE.sashCatch),
   );
-  const bar = box([x0, w.halfWidth], [s.y - s.height / 2, s.y + s.height / 2], [glass, front]);
-  return [tinted(mullion, CARRIAGE.trim), tinted(bar, CARRIAGE.sash), ...catches];
+  // The bar's rounded edges are painted, from the lit one on top to the shaded underside, for its face is flat.
+  const bar = tinted(new BoxGeometry(w.halfWidth - x0, s.height, s.proud, 1, SASH_ROWS.length - 1, 1), CARRIAGE.sash);
+  const [position, color] = [bar.getAttribute('position'), bar.getAttribute('color')];
+  for (let i = 0; i < position.count; i++) {
+    const row = SASH_ROWS[Math.round((0.5 - position.getY(i) / s.height) * (SASH_ROWS.length - 1))]!;
+    const c = new Color(row[1]);
+    position.setY(i, (0.5 - row[0]) * s.height);
+    color.setXYZ(i, c.r, c.g, c.b);
+  }
+  bar.translate((x0 + w.halfWidth) / 2, s.y, (glass + front) / 2);
+  return [tinted(mullion, CARRIAGE.trim), bar, ...catches];
 }
 
 /** Light grey metal: the wall's seams and the poster frames. */

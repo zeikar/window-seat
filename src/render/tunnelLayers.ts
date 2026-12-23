@@ -118,22 +118,30 @@ void main() {
 }
 `;
 
-// A lamp's fitting: flat, unlit, bright.
+// A lamp's fitting: unlit, a bright core that dims a little towards the edge of its cover, in a dim housing.
 
-const FLAT_VERTEX = /* glsl */ `
+const LAMP_VERTEX = /* glsl */ `
 varying vec2 vUv;
+varying float vFront;
 
 void main() {
   vUv = uv;
+  vFront = normal.z;
   gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
 }
 `;
 
 const LAMP_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
+varying vec2 vUv;
+varying float vFront;
 
 void main() {
-  gl_FragColor = vec4(uColor, 1.0);
+  // How far in from the edge of the cover, its front, which alone glows (m).
+  vec2 d = (0.5 - abs(vUv - 0.5)) * vec2(${f(TUNNEL_LAMP_SIZE[0])}, ${f(TUNNEL_LAMP_SIZE[1])});
+  float inset = vFront > 0.5 ? min(d.x, d.y) : 0.0;
+  float level = mix(0.3, 0.8, smoothstep(0.004, 0.018, inset)) + 0.2 * smoothstep(0.018, 0.07, inset);
+  gl_FragColor = vec4(uColor * level, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -268,7 +276,7 @@ function nearKit(context: LayerContext): NearKit {
     lampMaterial: new ShaderMaterial({
       name: 'tunnel-lamp',
       uniforms: { uColor: { value: new Color(TUNNEL.lamp) } },
-      vertexShader: FLAT_VERTEX,
+      vertexShader: LAMP_VERTEX,
       fragmentShader: LAMP_FRAGMENT,
     }),
     glowMaterial: new ShaderMaterial({

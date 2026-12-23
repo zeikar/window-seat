@@ -179,6 +179,9 @@ The guard reads the table below, so keep to this format:
     holds the contact shading (the same at every build, darker at the bench and under the rack than
     in the middle of the wall) and the sun through the window on the CPU mirror of its shader: the
     mullion's shadow on the seats, both grab poles lit, nothing in a tunnel or with the sun down.
+    [src/render/Carriage.test.ts](../src/render/Carriage.test.ts) holds the reveal's painted
+    falling off and the sash bar clear of the wide pane, the horizon and the straps' handles. By
+    eye, in a tunnel, standing and passing: no ring or band round a lamp on High or Low.
     [e2e/tunnel.spec.ts](../e2e/tunnel.spec.ts) finds the sun's rim on a grab pole's edge at Medium
     and none of it in a tunnel, and [e2e/carriage.spec.ts](../e2e/carriage.spec.ts) samples the
     wall, the bench in the shade and in the sun, and the metal.

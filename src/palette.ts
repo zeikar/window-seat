@@ -348,8 +348,10 @@ export const CARRIAGE = {
   reveal: 0xdcd9d0,
   revealDeep: 0xaca79c,
   revealLip: 0xcfcbc2,
-  /** The narrow pane's sash bar, bare aluminium, and its two catches. */
-  sash: 0xb4bac2,
+  /** The narrow pane's sash bar, bare aluminium, its edge to the ceiling lights and its underside, and its two catches. */
+  sash: 0xa6acb4,
+  sashLit: 0xd3d8de,
+  sashUnder: 0x666c75,
   sashCatch: 0x8b9097,
   /** Brushed stainless: grab poles, the luggage rack and the strap rail. */
   stainless: 0xdde2e8,

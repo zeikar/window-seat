@@ -326,7 +326,7 @@ describe('Carriage', () => {
       return out;
     };
     const hex = (c: number) => new Color(c).getHex();
-    expect(tints(carriage.panels)).toEqual(new Set([CARRIAGE.wall, CARRIAGE.trim, CARRIAGE.sash, CARRIAGE.sashCatch].map(hex)));
+    expect(tints(carriage.panels)).toEqual(new Set([CARRIAGE.wall, CARRIAGE.trim, CARRIAGE.sash, CARRIAGE.sashLit, CARRIAGE.sashUnder, CARRIAGE.sashCatch].map(hex)));
     expect(tints(carriage.seat)).toEqual(new Set([hex(CARRIAGE.seat), hex(CARRIAGE.seatBack)]));
     expect(tints(carriage.stainless)).toEqual(new Set([hex(CARRIAGE.stainless), hex(CARRIAGE.kickPlate)]));
     // The glass is a faint transparent tint over the view.
@@ -342,8 +342,8 @@ describe('Carriage', () => {
     const at = (x: number, y: number) => hitAt(carriage, camera, x, y, true)?.name ?? 'outside';
     const bar = screenOf(carriage, camera, new Vector3((w.mullionX + w.halfWidth) / 2, w.sash.y, front));
     expect(at(bar.x, bar.y)).toBe('carriage-panels');
-    // Slim: glass again a hundredth of the view above and below it.
-    expect([at(bar.x, bar.y - 0.01), at(bar.x, bar.y + 0.01)]).toEqual(['outside', 'outside']);
+    // Slim: glass again little more than a hundredth of the view above and below its middle.
+    expect([at(bar.x, bar.y - 0.012), at(bar.x, bar.y + 0.012)]).toEqual(['outside', 'outside']);
     // Well over the horizon, and under the handles at rest.
     expect(horizonY(camera) - bar.y).toBeGreaterThan(0.1);
     const foot = screenOf(carriage, camera, new Vector3(strapX(8), STRAPS.railHeight - STRAPS.length - 1.6 * STRAPS.handleRadius, STRAPS.railOut - CARRIAGE_WALL_LATERAL));
