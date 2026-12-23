@@ -2,7 +2,7 @@ import type { ChunkDescription } from '../world/generate';
 import { bridgeLayer } from './bridgeLayer';
 import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 import { coastLayer, seaLayer } from './coastLayer';
-import { forestLayer } from './forests';
+import { forestLayer, ridgeCrownLayer } from './forests';
 import { hamletEdgeLayer } from './hamletEdges';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
@@ -78,6 +78,7 @@ export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
   riverFarLayer,
   seaLayer,
   pylonLayer,
+  ridgeCrownLayer,
 ];
 
 /**

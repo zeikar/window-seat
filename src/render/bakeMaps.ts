@@ -23,7 +23,6 @@ import { KAWARA_BANDS, type BakedImages, type KawaraBand, type Raster } from './
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
 import { STATION_BANDS, stationRowSurface, type StationBand } from './stationAtlas';
-import { bakeLeaves, LEAF_LAYERS } from './vegetation/leafBake';
 
 // Startup map baking (#51): a tangent-space normal map and an ORM map (R ambient occlusion,
 // G roughness, B metalness) for each tile of materials.ts's MAP_TILES, baked once on the CPU as
@@ -127,8 +126,6 @@ export interface BakedMaps {
   readonly kawara: TileMaps;
   /** The wind's gust noise (#64; {@link bakeGust}), the square tiles' texture's last layer. */
   readonly gust: Raster;
-  /** The leaf cards' clusters (#65; render/vegetation/leafBake.ts), in LEAF_LAYERS' order: the layers after it. */
-  readonly leaves: readonly Raster[];
 }
 
 /** The surface a square tile's maps are (materials.ts, SURFACE_MAPS: the one row naming it). */
@@ -736,9 +733,8 @@ const TILE_SALT: Readonly<Record<MapTile, number>> = {
   kawara: 307,
   station: 309,
 };
-/** The gust noise's salt, and the first of the leaf clusters'. */
+/** The gust noise's salt. */
 const GUST_SALT = 308;
-const LEAF_SALT = 310;
 
 /** Bake every tile's maps from the painted images. Pure: the same images and seed bake the same bytes. */
 export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
@@ -763,7 +759,6 @@ export function bakeMaps(images: BakedImages, seed: number): BakedMaps {
     layers,
     kawara: bakeKawara(images.kawara, seed + TILE_SALT.kawara),
     gust: bakeGust(seed + GUST_SALT),
-    leaves: LEAF_LAYERS.map((layer, i) => bakeLeaves(layer, MAP_TILE_SIZE, seed + LEAF_SALT + i)),
   };
 }
 
@@ -782,11 +777,9 @@ export interface SurfaceMaps {
 
 /** The square tiles' texture's layer holding the wind's gust noise (after every tile's two). */
 export const GUST_LAYER = 2 * MAP_LAYERS.length;
-/** Its first layer of leaf clusters (LEAF_LAYERS, in order): the last ones. */
-export const LEAF_LAYER = GUST_LAYER + 1;
 
 export interface MapTextures {
-  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer, the gust noise ({@link GUST_LAYER}) and the leaf clusters ({@link LEAF_LAYER}). */
+  /** The square tiles (MAP_LAYERS), each its normal then its ORM layer, and the gust noise ({@link GUST_LAYER}). */
   readonly layers: DataArrayTexture;
   /** The kawara atlas: its normal, then its ORM layer. */
   readonly kawara: DataArrayTexture;
@@ -816,7 +809,7 @@ function arrayTexture(width: number, height: number, depth: number, wrapV: boole
  */
 export function createMapTextures(images: BakedImages): MapTextures {
   return {
-    layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, LEAF_LAYER + LEAF_LAYERS.length, true),
+    layers: arrayTexture(MAP_TILE_SIZE, MAP_TILE_SIZE, GUST_LAYER + 1, true),
     // The atlas repeats across, and is clamped down so no band wraps into another.
     kawara: arrayTexture(images.kawara.width, images.kawara.height, 2, false),
   };
@@ -846,7 +839,7 @@ function fillLayers(texture: DataArrayTexture, rasters: readonly Raster[]): void
 export function fillMapTextures(textures: MapTextures, maps: BakedMaps): void {
   fillLayers(
     textures.layers,
-    [...MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]), maps.gust, ...maps.leaves],
+    [...MAP_LAYERS.flatMap((tile) => [maps.layers[tile].normal, maps.layers[tile].orm]), maps.gust],
   );
   fillLayers(textures.kawara, [maps.kawara.normal, maps.kawara.orm]);
 }

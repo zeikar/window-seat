@@ -165,6 +165,18 @@ export interface Palette {
   /** Young rice standing in the paddy water as the ground paints it, dark → light, and its blades, root → tip. */
   readonly rice: readonly [number, number, number];
   readonly riceBlade: readonly [number, number, number];
+  /**
+   * The trees (#136; render/vegetation/treeCards.ts), painted from one set of pictures at every hour:
+   * five greens each for the broadleaved, the conifers and the woods on the ridges, from the deepest
+   * shade to the brightest light; bark in the shade and in the sun; and what a tree's greens are
+   * multiplied by (linear), from the coolest tree to the warmest.
+   */
+  readonly treeBroad: readonly number[];
+  readonly treeConifer: readonly number[];
+  readonly treeWood: readonly number[];
+  readonly treeBark: readonly [shade: number, sun: number];
+  readonly treeCool: readonly [number, number, number];
+  readonly treeWarm: readonly [number, number, number];
   /** A dry field's turned soil, and the straw left standing on its ridges. */
   readonly fieldSoil: number;
   readonly stubble: number;
@@ -293,6 +305,12 @@ export const GOLDEN_HOUR: Palette = {
   fieldSoil: 0x6b5530,
   stubble: 0xd2be5a,
   track: [0x8f7c5e, 0xa59170, 0xad9978],
+  treeBroad: [0x23454f, 0x35615a, 0x86953a, 0xe2ae44, 0xffe394],
+  treeConifer: [0x1e3f4c, 0x2c5555, 0x6f8238, 0xcf9a40, 0xffd985],
+  treeWood: [0x2c4f58, 0x3c6660, 0x7d8a44, 0xcf9d4c, 0xf6cf82],
+  treeBark: [0x4a3b48, 0xd08a5a],
+  treeCool: [0.86, 0.95, 1.06],
+  treeWarm: [1.12, 1.03, 0.86],
   ridge: [0x3f6266, 0x587a9a, 0x6f98c4, 0x86a8d2],
   ridgeSunward: [0xc08a4c, 0xd89a60, 0xf0ac70, 0xffc880],
   ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
@@ -378,6 +396,10 @@ export const SUMMER_DAY: Palette = {
   fieldSoil: 0x6f8a3c,
   stubble: 0x9ed04c,
   track: [0xb09a78, 0xcbb692, 0xdccaa8],
+  treeBroad: [0x145252, 0x1f7352, 0x4fa336, 0x93d044, 0xdaf27c],
+  treeConifer: [0x114650, 0x1a6250, 0x37893e, 0x74b844, 0xb9df6c],
+  treeWood: [0x175c58, 0x23785a, 0x3f9648, 0x74bb4c, 0xb0d968],
+  treeBark: [0x4a3f4c, 0xc09470],
   ridge: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
   ridgeSunward: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
   ridgeLit: [0x4f9a5c, 0x5a96a4, 0x70aad2, 0x98cdea],
