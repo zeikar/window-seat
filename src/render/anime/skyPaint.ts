@@ -308,6 +308,9 @@ export function paintSky(scene: SkyScene, width: number, height: number): SkyPic
     };
     const s1 = Math.max(1, Math.round(0.04 * px));
     const foot = (heap.foot ?? 1.2) * px;
+    const g = heap.gather ?? 0;
+    const suns = new Float32Array(w * h).fill(0.3);
+    const creases = new Float32Array(w * h);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
@@ -321,10 +324,22 @@ export function paintSky(scene: SkyScene, width: number, height: number): SkyPic
         // The masses lead; the billows break their border; the small ones only nick it.
         // The creases between them: under the surface round about.
         const crease = clamp01((mid[i]! - z[i]!) / (0.1 * px) * 0.35 + (broad[i]! - mid[i]!) / (0.035 * size) * 0.5);
-        const g = heap.gather ?? 0;
         const lead = (0.34 + 0.3 * g) * na + (0.4 + 0.16 * g) * nb + (0.5 - 0.1 * g) * nm + g * 0.32 * ((x / w) * 2 - 1) * Math.sign(lx) + 0.12 * nf + (rag[k]! - 0.5) * 0.14 - 0.34 * crease;
         const fall = (heap.shade ?? 0.45) * (1 - high) ** 1.5;
-        const sun = lead - (0.6 - 0.36 * g) * Math.min(shadeSoft[i]!, 1) - fall;
+        suns[i] = lead - (0.6 - 0.36 * g) * Math.min(shadeSoft[i]!, 1) - fall;
+        creases[i] = crease;
+      }
+    }
+    // Small islands of light and shade melt into their mass; the outlines stay crisp.
+    const broadSun = g > 0 ? blur(suns, w, h, 0.2 * px, 2) : suns;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (cover[i]! <= 0) continue;
+        const k = (y + y0) * W + x + x0;
+        const high = clamp01((y + y0 - footY) / size);
+        const crease = creases[i]!;
+        const sun = mix(suns[i]!, broadSun[i]!, 1.2 * g);
         const L1 = smooth(0.2, 0.3, sun);
         const L2 = smooth(0.42, 0.62, sun);
         const L3 = smooth(0.7 + 0.1 * g, 1.0 + 0.3 * g, sun);

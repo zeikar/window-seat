@@ -582,10 +582,13 @@ void paintedRidge() {
   vec3 color = mix(flatColor[layer], sunny[layer], sunward);
   if (layer < 2) {
     // Rows of crowns that follow the crest: the near slope in full, the next only faintly.
+    // Stands of different heights, so the crest is no hedge.
+    float below = vBelow - (layer == 0 ? 5.5 : 8.0) * smoothstep(0.35, 0.75, 0.5 + 0.3 * sin(vAlong * 0.043 + 1.9 * sin(vAlong * 0.017)) + 0.2 * sin(vAlong * 0.11 + float(layer)));
+    if (below < 0.0) discard;
     float across = layer == 0 ? 150.0 : 330.0;
     float up = across * 0.25;
-    vec4 t = texture2D(uHill, vec2(vAlong / across, 1.0 - (vBelow + (layer == 0 ? 1.0 : 0.0)) / up));
-    if (vBelow < up * 0.35 && t.a < 0.5) discard;
+    vec4 t = texture2D(uHill, vec2(vAlong / across, 1.0 - (below + (layer == 0 ? 1.0 : 0.0)) / up));
+    if (below < up * 0.35 && t.a < 0.5) discard;
     vec2 xy = t.rg * 2.0 - 1.0;
     vec3 n = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
     n.x -= vSlope * 1.2;

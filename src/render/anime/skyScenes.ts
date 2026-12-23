@@ -22,10 +22,10 @@ export const SUMMER_SKY: SkyScene = {
   streaks: { from: 9, to: 27, strength: 0.4, seed: 19, slant: 0.12 },
 };
 export const GOLDEN_SKY: SkyScene = {
-  light: [0.8, 0.5, 0.3],
+  light: [0.62, 0.6, 0.5],
   heaps: [
-    { az: 8, base: 1, w: 34, h: 3.2, seed: 141, lump: 0.36, levels: 2, shade: 0.15, gather: 0.7, foot: 1.2, towers: [[-0.6, 0.6, 0.4], [0, 0.95, 0.35], [0.55, 0.7, 0.45]] },
-    { az: -14, base: 0.4, w: 44, h: 12.8, seed: 17, lump: 0.2, levels: 3, shade: 0.22, gather: 1, foot: 2.4, towers: [[0.08, 1, 0.24], [0.32, 0.72, 0.18], [-0.2, 0.84, 0.22], [0.54, 0.42, 0.22], [-0.5, 0.62, 0.24], [-0.8, 0.36, 0.2], [0.8, 0.2, 0.18]] },
+    { az: 8, base: 1, w: 34, h: 3.2, seed: 141, lump: 0.36, levels: 2, shade: 0.3, gather: 0.2, foot: 1.2, towers: [[-0.6, 0.6, 0.4], [0, 0.95, 0.35], [0.55, 0.7, 0.45]] },
+    { az: -14, base: 0.4, w: 44, h: 12.8, seed: 17, lump: 0.2, levels: 3, shade: 0.42, gather: 0.35, foot: 2.4, towers: [[0.08, 1, 0.24], [0.32, 0.72, 0.18], [-0.2, 0.84, 0.22], [0.54, 0.42, 0.22], [-0.5, 0.62, 0.24], [-0.8, 0.36, 0.2], [0.8, 0.2, 0.18]] },
   ],
   wisps: [
     { az: 14, el: 8.6, w: 15, h: 2.4, seed: 3, slant: 0.06 },

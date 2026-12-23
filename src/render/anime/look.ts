@@ -97,7 +97,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
     rice: { open: 0.22, young: 0.36 },
     mirror: 1.5,
     water: [0x4590cc, 0xb4dcea, 0xffd27a, 0.7],
-    cabin: { lamp: 0.95, sun: 1.5 },
+    cabin: { lamp: 0.95, sun: 1.3 },
     colors: {
       ALBEDO: {
         grass: [0x4a8a40, 0x7cac40, 0xb2c84a, 0xe8dc68],
@@ -107,7 +107,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
         ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
       },
       INTERIOR_LIGHT: { lit: 0xffecd0, shadowTint: 0x7488c0 },
-      CARRIAGE: { pileSunlit: 0xe2ae50, wall: 0xf6ecdc },
+      CARRIAGE: { pileSunlit: 0xc4a670, wall: 0xf6ecdc },
       WATERSIDE: { seaWater: 0x1f78b4, seaShallow: 0x4fc4b4 },
     },
   },
@@ -169,7 +169,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
       turf: 0x4c9444,
       bark: [0x4a3f4c, 0xc09470],
     },
-    rice: { open: 0, young: 0.12 },
+    rice: { open: 0.05, young: 0.5 },
     cabin: { lamp: 1.65, sun: 1.7, behind: [0.36, 0.4, 0.84] },
     mirror: 1.35,
     water: [0x3c9ae6, 0x3c9ae6, 0x3c9ae6, 0.45],
