@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
+import { Color, ShaderMaterial, Vector2, Vector4, type IUniform, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
   CHUNK_LENGTH,
@@ -567,6 +567,65 @@ vec3 ridgeHaze(vec3 color, vec3 dir, float height, vec2 fog) {
 }
 `;
 
+/**
+ * A slope laid with treetops from the cards' own pictures (render/vegetation/treePictures.ts), rows of
+ * them down it, in the cards' greens and light (render/vegetation/treeCards.ts): the wooded ridges'
+ * and the tunnel hills'. Its uniforms: {@link treetopUniforms}.
+ */
+export const TREETOPS_GLSL = /* glsl */ `
+uniform sampler2D uTrees;
+uniform vec4 uCanopy[3];
+uniform vec3 uGreens[5];
+uniform vec3 uTones[2];
+
+// How many texels high a picture is.
+float treetopTexels() {
+  return float(textureSize(uTrees, 0).y) * uCanopy[0].w;
+}
+
+// The treetops of a row at a height in it (0 its foot, 1 its head): which picture stands there, which
+// way round and in what tone, by its number along the strip, of round, and the row's.
+vec4 treetops(float along, float round, float row, float up, float lod, out vec2 which) {
+  float u = along + 0.5 * mod(row, 2.0) + 0.37 * mod(row, 3.0);
+  float cell = floor(u);
+  vec2 h = fract(vec2(mod(cell, round), row) * vec2(0.1031, 0.1037));
+  h += dot(h, h.yx + 33.33);
+  h = fract((h.x + h.y) * h.yx);
+  which = vec2(h.x < 0.5 ? -1.0 : 1.0, h.y);
+  vec4 place = uCanopy[int(fract(h.x * 2.0) * 2.999)];
+  vec2 at = vec2(0.5 + which.x * (u - cell - 0.5) * 0.96, clamp(up, 0.03, 0.97));
+  return textureLod(uTrees, place.xy + place.zw * at, lod);
+}
+
+// The slope's colour at a place in treetops along and rows down: a row's heads over the row behind it.
+vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm) {
+  float row = floor(rows.y);
+  float up = 1.0 - ROW_DOWN * (rows.y - row);
+  vec2 which;
+  vec2 other;
+  vec4 t = treetops(rows.x, round, row + 1.0, up, lod, which);
+  float before = smoothstep(0.3, 0.7, t.a);
+  vec4 behind = t;
+  other = which;
+  if (before < 1.0) behind = treetops(rows.x, round, row, up - ROW_DOWN, lod, other);
+  vec2 n = mix((behind.rg * 2.0 - 1.0) * vec2(other.x, 1.0), (t.rg * 2.0 - 1.0) * vec2(which.x, 1.0), before);
+  float tone = mix(mix(0.22, behind.b, behind.a), t.b, before);
+  float light = 0.8 * dot(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))), key) + 0.75 * (tone - 0.5) + lean;
+  light = mix(light, 0.4, calm);
+  vec3 color = mix(uGreens[0], uGreens[1], smoothstep(0.2, 0.6, tone));
+  color = mix(color, uGreens[2], smoothstep(0.18, 0.34, light));
+  color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
+  color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
+  return color * mix(uTones[0], uTones[1], mix(other.y, which.y, before));
+}
+`;
+
+/** What {@link TREETOPS_GLSL} reads: the trees' pictures, and five greens and the trees' tones of the hour in force. */
+export function treetopUniforms(look: Look, greens: IUniform<Color[]>): Record<'uTrees' | 'uCanopy' | 'uGreens' | 'uTones', IUniform> {
+  return { ...canopyOf(look), uGreens: greens, uTones: look.uniforms.uTreeTones };
+}
+export const TREETOPS_DEFINES = { ROW_DOWN: RIDGE_WOODS.down.toFixed(2) } as const;
+
 const RIDGE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
@@ -577,10 +636,6 @@ flat varying vec2 vFog;
 flat varying vec4 vWoods;
 flat varying vec3 vKey;
 varying vec2 vRows;
-uniform sampler2D uTrees;
-uniform vec4 uCanopy[3];
-uniform vec3 uGreens[5];
-uniform vec3 uTones[2];
 varying float vAlong;
 varying float vHeight;
 varying float vBelow;
@@ -591,21 +646,7 @@ ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SLOPE_TILES_GLSL}
 
-// The treetops of a row at a height in it (0 its foot, 1 its head), laid from the cards' pictures
-// (render/vegetation/treePictures.ts): which one stands there, which way round and in what tone, by
-// its number along the strip and the row's.
-vec4 treetops(float row, float up, float lod, out vec2 which) {
-  float u = vRows.x + 0.5 * mod(row, 2.0) + 0.37 * mod(row, 3.0);
-  float cell = floor(u);
-  vec2 h = fract(vec2(mod(cell, vWoods.x), row) * vec2(0.1031, 0.1037));
-  h += dot(h, h.yx + 33.33);
-  h = fract((h.x + h.y) * h.yx);
-  which = vec2(h.x < 0.5 ? -1.0 : 1.0, h.y);
-  vec4 place = uCanopy[int(fract(h.x * 2.0) * 2.999)];
-  vec2 at = vec2(0.5 + which.x * (u - cell - 0.5) * 0.96, clamp(up, 0.03, 0.97));
-  return textureLod(uTrees, place.xy + place.zw * at, lod);
-}
-
+${TREETOPS_GLSL}
 void main() {
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
   // Medium up; config.ts, RIDGE_RELIEF): the crest's own slope, falling away in spurs that splay
@@ -628,26 +669,8 @@ void main() {
     }
   #endif
   if (vWoods.x > 0.0) {
-    // A row's heads over the row behind it, in the cards' greens and light (render/vegetation/treeCards.ts).
-    float row = floor(vRows.y);
-    float up = 1.0 - ROW_DOWN * (vRows.y - row);
-    float lod = max(log2(fwidth(vBelow) * vWoods.z * float(textureSize(uTrees, 0).y) * uCanopy[0].w), 0.0);
-    vec2 which;
-    vec2 other;
-    vec4 t = treetops(row + 1.0, up, lod, which);
-    float before = smoothstep(0.3, 0.7, t.a);
-    vec4 behind = t;
-    other = which;
-    if (before < 1.0) behind = treetops(row, up - ROW_DOWN, lod, other);
-    vec2 n = mix((behind.rg * 2.0 - 1.0) * vec2(other.x, 1.0), (t.rg * 2.0 - 1.0) * vec2(which.x, 1.0), before);
-    float tone = mix(mix(0.22, behind.b, behind.a), t.b, before);
-    float light = 0.8 * dot(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))), vKey) + 0.75 * (tone - 0.5) + lean;
-    light = mix(light, 0.4, vWoods.w);
-    color = mix(uGreens[0], uGreens[1], smoothstep(0.2, 0.6, tone));
-    color = mix(color, uGreens[2], smoothstep(0.18, 0.34, light));
-    color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
-    color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
-    color *= mix(uTones[0], uTones[1], mix(other.y, which.y, before));
+    float lod = max(log2(fwidth(vBelow) * vWoods.z * treetopTexels()), 0.0);
+    color = treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w);
   }
 
   color = ridgeHaze(color, dir, vHeight, vFog);
@@ -686,10 +709,8 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     uniforms: {
       ...skyColorUniforms(look),
       uWaves: { value: slopes },
-      ...canopyOf(look),
       // The woods' greens of the hour, as the cards on their crests have them.
-      uGreens: look.uniforms.uWoodGreens,
-      uTones: look.uniforms.uTreeTones,
+      ...treetopUniforms(look, look.uniforms.uWoodGreens),
       uWoods: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector4(Math.round(RIDGE_STRIP_M / (RIDGE_WOODS.heightM[i]! * 2)), 1 / (RIDGE_WOODS.heightM[i]! * RIDGE_WOODS.down), 1 / RIDGE_WOODS.heightM[i]!, calm)) },
       uRidgeRelief: layered(relief),
       uRidgeCrest: layered((i) => new Vector2(...(RIDGE_RELIEF[i]?.crest ?? [0, 1]))),
@@ -701,7 +722,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       RIDGE_LAYERS: RIDGE_LAYERS.length,
       WOODED: RIDGE_CROWNS.length,
       STRIP_M: RIDGE_STRIP_M.toFixed(1),
-      ROW_DOWN: RIDGE_WOODS.down.toFixed(2),
+      ...TREETOPS_DEFINES,
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),

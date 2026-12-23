@@ -1,11 +1,11 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
-import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
+import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind, TREE_RENDER_ORDER } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
 import type { Look } from './surface';
-import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { cardGrid, createTreeCardMaterials, outlineCard, pickTree, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
 import { canopyOf, TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
@@ -126,14 +126,18 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly floor: CoverGround;
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly bounds = new Box3();
+  private hill: TreeSettings['hill'] = [1, 1];
 
-  constructor(look: Look, private readonly painter: TreePainter, wind: Wind, grids: { quad: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
+  constructor(look: Look, private readonly painter: TreePainter, wind: Wind, private readonly grids: { quad: BufferGeometry; outline: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
     this.object.name = 'forests';
     this.floor = new CoverGround(floorMaterial, GROUND_KIND.forest, 'forest', 'grove');
     this.floor.mesh.renderOrder = GROUND_RENDER_ORDER;
     ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, wind, this.gustOrigin));
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
+    // After all that is solid, which hides many of them, the near crowns before the cards behind them.
+    this.crowns.renderOrder = TREE_RENDER_ORDER - 0.01;
+    this.flat.renderOrder = TREE_RENDER_ORDER;
     // Never drawn, but in every frame's scene, so the near crowns' grid is there from the first
     // (render/villages.ts): the first near tree may come long after the ride began.
     const keeper = new Points(grids.crown, []);
@@ -144,7 +148,10 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   /** Draw the trees in a preset's way, and refill them for its pictures. */
   apply(settings: TreeSettings): void {
     setTreeCardQuality(this.card, settings);
-    if (this.chunk) this.fill(this.chunk);
+    // Low's cards are cut to the trees' outlines, to draw less of nothing.
+    this.flat.geometry = settings.twoCards ? this.grids.quad : this.grids.outline;
+    this.hill = settings.hill;
+    if (this.chunk) this.fill(this.chunk, settings.hill);
   }
 
   build(chunk: ChunkDescription): void {
@@ -152,24 +159,25 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.floor.build(chunk);
     const span = WIND.gustTileM;
     this.gustOrigin.value = ((chunk.start % span) + span) % span;
-    this.fill(chunk);
+    this.fill(chunk, this.hill);
   }
 
-  private fill(chunk: ChunkDescription): void {
+  private fill(chunk: ChunkDescription, hill: TreeSettings['hill']): void {
     const { pictures, size } = this.painter;
     let flat = 0;
     let crowns = 0;
     this.bounds.makeEmpty();
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
-    for (const t of [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral)) {
+    const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
+    for (const t of [...chunk.middle.trees, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;
       if (two) putCard(t, pick, pictures[pick.leaves]!, size, TREE_CARDS.bulge, 0, this.crowns.instanceMatrix.array, crowns++);
       putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, two ? TREE_CARDS.back : 0, this.flat.instanceMatrix.array, flat++);
       const r = t.crown * 1.06 + treeSway(t.height);
-      this.bounds.expandByPoint(corner.set(t.x - r, -0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, t.height, -t.lateral + t.crown));
+      this.bounds.expandByPoint(corner.set(t.x - r, (t.ground ?? 0) - 0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, (t.ground ?? 0) + t.height, -t.lateral + t.crown));
     }
     show(this.flat, flat, this.bounds);
     show(this.crowns, crowns, this.bounds);
@@ -205,7 +213,7 @@ function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
 export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
-    for (const t of chunk.middle.trees) {
+    for (const t of [...chunk.middle.trees, ...chunk.middle.hillTrees]) {
       const ahead = chunk.start + t.x - distance;
       const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
       let from = ahead - half;
@@ -236,7 +244,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     if (!registry.settings) setTreeQuality(look, 'low');
     const { painter } = registry;
     const wind = new Wind(textures.maps.layers);
-    const grids = { quad: cardGrid(1), crown: cardGrid(TREE_CARDS.cells) };
+    const grids = { quad: cardGrid(1), outline: outlineCard(), crown: cardGrid(TREE_CARDS.cells) };
     const floorMaterial = createGroundMaterial(look, textures.waves, textures.grass);
     const slots: TreeSlot[] = [];
     let distance: number | null = null;
@@ -258,6 +266,8 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       apply(): void {
         const settings = registry.settings!;
         for (const slot of slots) slot.apply(settings);
+        // The other way's card leaves the GPU; three uploads it again when it is next drawn.
+        (settings.twoCards ? grids.outline : grids.quad).dispose();
         setTreeCardQuality(casterMaterials.card, settings);
         // A material keeps the program of the cascade count it was first drawn with, but a slot
         // first drawn at the new preset's count needs that one: have the caster ask for it.
@@ -284,6 +294,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       dispose() {
         registry.kinds.delete(kind);
         grids.quad.dispose();
+        grids.outline.dispose();
         grids.crown.dispose();
         casterMaterials.card.dispose();
         casterMaterials.depth.dispose();

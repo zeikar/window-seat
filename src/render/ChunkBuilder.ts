@@ -212,6 +212,8 @@ export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
  * under the houses and trees, and the plain and the ridges behind them and under the sea, so their
  * relief is shaded only where it shows.
  */
+/** The trees' cards: after what is solid, before the slopes and the land they stand on. */
+export const TREE_RENDER_ORDER = 0.1;
 export const GROUND_RENDER_ORDER = 0.25;
 export const FAR_RENDER_ORDER = 0.5;
 
