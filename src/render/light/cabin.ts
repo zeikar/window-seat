@@ -12,7 +12,8 @@ import { createLightColors, type LightColorUniforms, type Look } from '../toon';
 //   palette's ramp, as everywhere, times the contact shading below.
 // - Contact shading: how open the room is round each vertex, worked out once as the carriage is
 //   built ({@link shadeContacts}), on every preset.
-// - The sun through the window: a point is lit where the way to the sun leaves by the glass
+// - The sun through the window, or from behind through those across the aisle: a point is lit where
+//   the way to the sun leaves by the glass
 //   ({@link cabinSunlight}), so the frame, the mullion and the bench's back cast their soft
 //   shadows with no shadow map, on every preset. Gone in tunnels and with the sun down.
 // - What stainless reflects: the room itself ({@link cabinRoom} in the GLSL), the window ahead the
@@ -49,15 +50,17 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
 
 /**
  * How much of the sun (0–1) reaches a point of the interior through the window, `sun` being the
- * unit direction towards it: the CPU mirror of the shader's `cabinSunlight`, for tests. `upright` is
+ * unit direction towards it: the CPU mirror of the shader's `cabinSunlight`, for tests. A sun behind
+ * comes in by the row of windows across the aisle, this one's like the other way round. `upright` is
  * a pole's or a strap's (`uGloss`), which the mullion and the window's ends never shade.
  */
 export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector3, upright = false): number {
-  if (sun.z >= 0) return 0;
   const o = opening;
-  const t = Math.max((o.glassZ - point.z) / sun.z, 0);
+  const behind = sun.z > 0;
+  const t = Math.max(((behind ? -o.glassZ : o.glassZ) - point.z) / sun.z, 0);
   const soft = CABIN.edge + CABIN.edgeSpread * t;
-  const x = upright ? 0 : point.x + sun.x * t;
+  let x = upright ? 0 : point.x + sun.x * t;
+  if (behind) x = TRAIN_WINDOW_PITCH_M * Math.floor(x / TRAIN_WINDOW_PITCH_M + 0.5) - x;
   const y = point.y + sun.y * t;
   const r = o.cornerRadius;
   const dx = Math.abs(x) - o.halfWidth + r;
@@ -66,7 +69,7 @@ export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector
   let lit = 1 - smoothstep(-soft, soft, edge);
   lit *= smoothstep(-soft, soft, Math.abs(x - o.mullionX) - o.mullionHalfWidth);
   const over = point.y + (sun.y * (o.backZ - point.z)) / sun.z - o.backTop;
-  if (point.z > o.backZ) lit *= smoothstep(-soft, soft, over);
+  if (!behind && point.z > o.backZ) lit *= smoothstep(-soft, soft, over);
   return lit;
 }
 
@@ -74,13 +77,17 @@ export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector
  * The direction towards the sun as the bench sees it, into `target`: the sun's own bearing, but
  * never lower than CABIN_SUN.benchElevationDeg. The golden hour's 12° sun clears the bench: its light
  * passes over the seats and lands on the floor, below the frame. A painter lifts it, so that the
- * light falls across the seats; the true sun lights everything else.
+ * light falls across the seats; the true sun lights everything else. A high sun behind, through the
+ * windows across the aisle, would land on the floor before them, and is lowered likewise
+ * (CABIN_SUN.benchAcrossDeg).
  */
 export function benchSun(sun: Vector3, target: Vector3): Vector3 {
-  const least = (CABIN_SUN.benchElevationDeg * Math.PI) / 180;
+  const behind = sun.z > 0;
+  const bent = ((behind ? CABIN_SUN.benchAcrossDeg : CABIN_SUN.benchElevationDeg) * Math.PI) / 180;
   const level = Math.hypot(sun.x, sun.z);
-  if (level < 1e-6 || Math.atan2(sun.y, level) >= least) return target.copy(sun);
-  return target.set((sun.x / level) * Math.cos(least), Math.sin(least), (sun.z / level) * Math.cos(least));
+  const height = Math.atan2(sun.y, level);
+  if (level < 1e-6 || (behind ? height <= bent : height >= bent)) return target.copy(sun);
+  return target.set((sun.x / level) * Math.cos(bent), Math.sin(bent), (sun.z / level) * Math.cos(bent));
 }
 
 /** The interior's light as uniforms, shared by all its materials. */
@@ -112,7 +119,7 @@ export class CabinLight {
   readonly uniforms: CabinUniforms;
   /** The ceiling lights' colours, as strong as the hour has them, shared by the interior's materials. */
   readonly lamps: LightColorUniforms = createLightColors(0, 0, 0);
-  /** The sun as the bench sees it ({@link benchSun}), and as all else does. */
+  /** The sun as the bench sees it ({@link benchSun}), and as all else in the car does. */
   readonly benchSun = new Vector3();
   readonly sun = new Vector3();
   private readonly look: Look;
@@ -159,11 +166,12 @@ export class CabinLight {
       u.uCabinFloor.value.set(palette.cabinFloor);
     }
     const sun = look.uSunDir.value;
-    this.sun.copy(sun);
     benchSun(sun, this.benchSun);
-    // Only through this side's window, and up: a sun behind the car lights the other side's seats.
+    // From across the aisle one light falls in over all of it; from ahead the bench alone has it lifted.
+    this.sun.copy(sun.z > 0 ? this.benchSun : sun);
+    // Through this side's window or, from behind, through those across the aisle; none along the train.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
-    const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], -sun.z);
+    const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], Math.abs(sun.z));
     u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(daylight * up * facing);
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
@@ -299,14 +307,17 @@ float cabinOpening(vec2 at, float w) {
 
 // How much of the sun reaches a point through the window: cabinSunlight (light/cabin.ts).
 float cabinSunlight(vec3 p, vec3 l) {
-  float t = max((uCabinGlass.x - p.z) / l.z, 0.0);
+  bool behind = l.z > 0.0;
+  float t = max(((behind ? -uCabinGlass.x : uCabinGlass.x) - p.z) / l.z, 0.0);
   float w = ${f(CABIN.edge)} + ${f(CABIN.edgeSpread)} * t;
   // A pole or a strap takes it at the window's height, whatever upright stands in the way: the
   // mullion and the window's end would put out both poles that frame the view.
   vec2 at = vec2(uGloss > 0.5 ? 0.0 : p.x + l.x * t, p.y + l.y * t);
+  // Across the aisle there is a row of windows, each this one the other way round.
+  if (behind) at.x = floor(at.x * ${f(1 / TRAIN_WINDOW_PITCH_M)} + 0.5) * ${f(TRAIN_WINDOW_PITCH_M)} - at.x;
   float lit = cabinOpening(at, w) * smoothstep(-w, w, abs(at.x - uCabinGlass.y) - uCabinGlass.z);
   float over = p.y + l.y * (uCabinBack.y - p.z) / l.z - uCabinBack.x;
-  return lit * (p.z > uCabinBack.y ? smoothstep(-w, w, over) : 1.0);
+  return lit * (!behind && p.z > uCabinBack.y ? smoothstep(-w, w, over) : 1.0);
 }
 
 // The room, as brushed metal at p mirrors it along r.
@@ -366,8 +377,8 @@ void main() {
     base = mix(base, uPileSheen, ${f(PILE.wear)} * (1.0 - 4.0 * side * side));
     sheen = 1.0 - clamp(dot(n, normalize(cameraPosition - vWorld)), 0.0, 1.0);
     sheen *= sheen;
-    // The back turns away from the sun, and takes the glow of the sunlit seat below it.
-    if (n.z > 0.7 && vCabin.y > uCabinBack.z) {
+    // With the sun ahead the back turns away from it, and takes the glow of the sunlit seat below it.
+    if (uCabinSun.z < 0.0 && n.z > 0.7 && vCabin.y > uCabinBack.z) {
       at = vec3(vCabin.x, uCabinBack.zw);
       facing = groove * ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
     }

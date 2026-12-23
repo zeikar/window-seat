@@ -50,8 +50,8 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-// `?sky=<0–1>` (e2e and dev builds) turns the hour that far towards high summer's.
-const look = createLook(testable ? mixHours(ACTIVE_PALETTE, SUMMER_DAY, hourParam(window.location.search)) : ACTIVE_PALETTE);
+// `?time=golden|day` chooses the hour and holds it; e2e and dev builds take what lies between too.
+const look = createLook(mixHours(ACTIVE_PALETTE, SUMMER_DAY, hourParam(window.location.search, testable)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the

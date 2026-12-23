@@ -1,6 +1,6 @@
 import { PerspectiveCamera, PlaneGeometry, Vector3, type Mesh, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BLOOM, CABIN_SUN, CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL } from '../../config';
+import { BLOOM, CABIN_SUN, CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN } from '../../materials';
 import { GOLDEN_HOUR } from '../../palette';
 import { getBakedTextures } from '../bake';
@@ -93,8 +93,30 @@ describe('the sun through the window', () => {
     // Its corners are round.
     const corner = 0.05;
     expect(lit(WINDOW.halfWidth - corner, WINDOW.top - corner, WALL_Z + 0.1, square)).toBeLessThan(0.05);
-    // A sun behind the car.
-    expect(lit(0, middle, 0, new Vector3(0, 0.2, 0.98))).toBe(0);
+  });
+
+  it('comes from behind through the row of windows across the aisle, with nothing but their piers in the way', () => {
+    const middle = (WINDOW.bottom + WINDOW.top) / 2;
+    const behind = new Vector3(0, 0, 1);
+    for (const x of [0, TRAIN_WINDOW_PITCH_M, -TRAIN_WINDOW_PITCH_M]) expect(lit(x, middle, 0, behind), `${x}`).toBe(1);
+    expect(lit(TRAIN_WINDOW_PITCH_M / 2, middle, 0, behind)).toBe(0);
+    // Each the other way round, its mullion too; and this side's bench has no back before it.
+    expect(lit(-WINDOW.mullionX, middle, -WALL_Z - 0.1, behind)).toBeLessThan(0.2);
+    expect(lit(-WINDOW.mullionX - 0.3, middle, -WALL_Z - 0.1, behind)).toBeGreaterThan(0.95);
+    expect(lit(0, 0.4, 0, new Vector3(0, 0.3, 0.95).normalize())).toBeGreaterThan(0.95);
+  });
+
+  it('lands on the seats from behind only as low as the bench is given it', () => {
+    const day = new Vector3(0.5, 0.62, 0.6).normalize();
+    const lowered = benchSun(day, new Vector3());
+    expect(Math.asin(lowered.y) / DEG).toBeCloseTo(CABIN_SUN.benchAcrossDeg, 6);
+    expect(Math.atan2(lowered.x, lowered.z)).toBeCloseTo(Math.atan2(day.x, day.z), 6);
+    const seats = (sun: Vector3): number => Math.max(...Array.from({ length: 50 }, (_, i) => lit(-2.5 + i * 0.1, BENCH.cushionTop, WALL_Z + 0.4, sun)));
+    expect(seats(lowered)).toBeGreaterThan(0.95);
+    expect(seats(day)).toBe(0);
+    // One low enough is left as it stands.
+    const low = new Vector3(0.5, 0.2, 0.8).normalize();
+    expect(benchSun(low, new Vector3()).distanceTo(low)).toBe(0);
   });
 
   it('is softer the farther its shadow falls', () => {
@@ -161,15 +183,19 @@ describe('CabinLight', () => {
     expect(cabin.uniforms.uCabinSky.value.getHex()).toBe(sky);
   });
 
-  it('follows the sun: none with it down, or on the other side of the car', () => {
+  it('follows the sun: none with it down or along the train, all of it on either side of the car', () => {
+    const golden = strength(new CabinLight(createLook(GOLDEN_HOUR), CABIN_OPENING));
     const own = createLook(GOLDEN_HOUR);
     const cabin = new CabinLight(own, CABIN_OPENING);
     own.uniforms.uSunDir.value.set(0.5, -0.05, -0.8).normalize();
     cabin.update(1);
     expect(strength(cabin)).toBe(0);
-    own.uniforms.uSunDir.value.set(0.5, 0.3, 0.8).normalize();
+    own.uniforms.uSunDir.value.set(0.95, 0.3, 0.02).normalize();
     cabin.update(1);
     expect(strength(cabin)).toBe(0);
+    own.uniforms.uSunDir.value.set(0.5, 0.3, 0.8).normalize();
+    cabin.update(1);
+    expect(strength(cabin)).toBeCloseTo(golden, 6);
   });
 
   it('is shared by every surface of the interior, which never gets bright enough to bloom', () => {

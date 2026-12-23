@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
+import { Color, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
   CHUNK_LENGTH,
@@ -23,7 +23,7 @@ import {
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
 } from '../config';
-import { LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM } from '../materials';
+import { LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM, WATERS } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -112,7 +112,7 @@ ${LOOK_UNIFORMS_GLSL}
 uniform vec4 uPaddyWave;
 uniform vec4 uPaddyFinish;
 // Low's own mirror, and the one with the clouds in it (materials.ts, PADDY_MIRROR).
-uniform vec3 uPaddyMirrors[2];
+uniform vec4 uPaddyMirrors[2];
 #ifdef SURFACE_ENV_MAP
 #define uPaddyMirror uPaddyMirrors[1]
 #else
@@ -451,7 +451,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       ...skyLightUniforms(look),
       uPaddyWave: { value: wave },
       uPaddyFinish: { value: finish },
-      uPaddyMirrors: { value: [mirror, new Vector3(PADDY_MIRROR.rise, PADDY_MIRROR.graze, PADDY_MIRROR.clouds)] },
+      uPaddyMirrors: { value: [mirror, new Vector4(PADDY_MIRROR.rise, PADDY_MIRROR.graze, PADDY_MIRROR.clouds, WATERS.paddy.towers)] },
       uMud: { value: [new Color(ALBEDO.paddyWater[0]), new Color(ALBEDO.paddyWater[1])] },
       uGrass: { value: grass },
       uLeveeWidth: { value: LEVEE_WIDTH_M },

@@ -74,7 +74,7 @@ export interface LookUniforms {
   uRidgeLit: IUniform<Color[]>;
   /** The water's paint (render/water/waterShading.ts): away from the sun, across, towards it, and what it deepens to; its share of what is mirrored, and the least that mirrors. */
   uWaterPaint: IUniform<Color[]>;
-  uWaterMirror: IUniform<Vector2>;
+  uWaterMirror: IUniform<Vector3>;
   /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
   uRampEdges: IUniform<Vector2>;
   /** The ramp's three levels (shadow, mid, lit). */
@@ -192,7 +192,7 @@ export function createLook(palette: Palette): Look {
     uRidgeSunward: colors(palette.ridgeSunward),
     uRidgeLit: colors(palette.ridgeLit),
     uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
-    uWaterMirror: { value: new Vector2() },
+    uWaterMirror: { value: new Vector3() },
     uRampEdges: { value: new Vector2() },
     uRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
@@ -276,7 +276,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   water[1]!.set(palette.waterAcross);
   water[2]!.set(palette.waterSunward);
   water[3]!.set(palette.waterDeep);
-  u.uWaterMirror.value.set(palette.waterPaint, palette.waterMirror);
+  u.uWaterMirror.value.set(palette.waterPaint, palette.waterMirror, palette.waterCloud);
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);

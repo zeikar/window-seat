@@ -36,6 +36,7 @@ import type { BakedTextures } from './bake';
 import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField } from './cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, trimClouds, type CloudAtlas } from './cloudPaint';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
+import { cloudMirrorUniforms, mirrorClouds, type CloudMirrorUniforms } from './water/cloudMirror';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The sky (#134): a dome showing the painted gradient (atmosphere/: the palette's few colours, in
@@ -254,6 +255,7 @@ export class Sky {
   private readonly instances: readonly InstancedBufferAttribute[];
   private readonly instancesRound: readonly InstancedBufferAttribute[];
   private readonly sunDir: Vector3;
+  private readonly mirror: CloudMirrorUniforms;
   private readonly forward = new Vector3();
   /** Time (s) since the ride set off, for the wind. */
   private time = 0;
@@ -284,6 +286,8 @@ export class Sky {
 
     this.field = new CloudField(options.seed ?? BAKE_SEED);
     this.sunDir = look.uniforms.uSunDir.value;
+    this.mirror = cloudMirrorUniforms(look);
+    this.mirror.uClouds.value = textures.clouds;
     const attributes = ({ places, tiles, looks }: Pick<CloudField, 'places' | 'tiles' | 'looks'>): InstancedBufferAttribute[] =>
       [places, tiles, looks].map((data) => new InstancedBufferAttribute(data, CLOUD_PLACE_SIZE).setUsage(DynamicDrawUsage));
     this.instances = attributes(this.field.view);
@@ -412,7 +416,10 @@ export class Sky {
     const pitch = Math.asin(Math.min(Math.max(y, -1), 1)) / DEG;
     const reach = Math.abs(pitch) + up;
     const half = reach > 80 ? 180 : Math.atan(across / Math.cos(reach * DEG)) / DEG + VIEW_MARGIN_DEG;
-    if (!this.field.look(Math.atan2(x, -z) / DEG, half, pitch - up - VIEW_MARGIN_DEG, pitch + up + VIEW_MARGIN_DEG, rewritten)) return;
+    const heading = Math.atan2(x, -z) / DEG;
+    const sun = this.sunDir;
+    mirrorClouds(this.mirror, this.field, TOWER_LANE, CLOUD_TEXELS_PER_DEG, heading, Math.atan2(sun.x, -sun.z) / DEG, Math.asin(Math.min(Math.max(sun.y, -1), 1)) / DEG);
+    if (!this.field.look(heading, half, pitch - up - VIEW_MARGIN_DEG, pitch + up + VIEW_MARGIN_DEG, rewritten)) return;
     this.clouds.geometry.instanceCount = this.field.inView;
     for (let i = 0; i < this.instances.length; i++) this.instances[i]!.needsUpdate = true;
   }
