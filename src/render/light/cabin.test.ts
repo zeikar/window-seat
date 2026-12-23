@@ -1,0 +1,185 @@
+import { PerspectiveCamera, PlaneGeometry, Vector3, type Mesh, type ShaderMaterial } from 'three';
+import { describe, expect, it } from 'vitest';
+import { BLOOM, CABIN_SUN, CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL } from '../../config';
+import { CABIN } from '../../materials';
+import { GOLDEN_HOUR } from '../../palette';
+import { getBakedTextures } from '../bake';
+import { BENCH, CABIN_OPENING, Carriage, POLES, WINDOW } from '../Carriage';
+import { createLook } from '../surface';
+import { benchSun, CABIN_OPEN, CabinLight, cabinOpenness, cabinSunlight, shadeContacts, type CabinWall } from './cabin';
+
+const DEG = Math.PI / 180;
+const WALL_Z = -CARRIAGE_WALL_LATERAL;
+
+const look = createLook(GOLDEN_HOUR);
+const textures = getBakedTextures();
+const newCarriage = () => new Carriage(look, textures, new PerspectiveCamera(CAMERA_FOV_DEG, 16 / 9, CAMERA_NEAR_M, 8000));
+
+/** A mesh's contact shading at its vertices near a height and z, facing as given. */
+function openAt(mesh: Mesh, keep: (p: Vector3, n: Vector3) => boolean): number[] {
+  const g = mesh.geometry;
+  const [position, normal, open] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute(CABIN_OPEN)];
+  const found: number[] = [];
+  for (let i = 0; i < position.count; i++) {
+    if (keep(new Vector3().fromBufferAttribute(position, i), new Vector3().fromBufferAttribute(normal, i))) found.push(open.getX(i));
+  }
+  return found;
+}
+const mean = (values: number[]): number => values.reduce((sum, v) => sum + v, 0) / values.length;
+
+describe('contact shading', () => {
+  it('is the same every time the carriage is built', () => {
+    const [a, b] = [newCarriage(), newCarriage()];
+    for (const part of ['panels', 'seat', 'stainless', 'posters'] as const) {
+      const [x, y] = [a[part], b[part]].map((mesh) => Array.from(mesh.geometry.getAttribute(CABIN_OPEN).array));
+      expect(x, part).toEqual(y);
+      expect(Math.min(...x!), part).toBeGreaterThan(0);
+      expect(Math.max(...x!), part).toBeLessThanOrEqual(CABIN.lamp + 1e-6);
+    }
+  });
+
+  it('darkens the wall down to the bench, under the rack, and leaves its middle alone', () => {
+    const { panels } = newCarriage();
+    // Out by the wall's end, clear of the window and its frame.
+    const wall = (y0: number, y1: number): number =>
+      mean(openAt(panels, (p, n) => n.z > 0.9 && Math.abs(p.z - WALL_Z) < 1e-6 && Math.abs(p.x) > 4 && p.y >= y0 && p.y <= y1));
+    const middle = wall(1.2, 1.6);
+    expect(wall(BENCH.backTop - 0.1, BENCH.backTop)).toBeLessThan(middle * 0.6);
+    expect(wall(2.05, 2.09)).toBeLessThan(middle * 0.85);
+  });
+
+  it('darkens the kick plate under the cushion, and the crease between the seat and its back', () => {
+    const { stainless, seat } = newCarriage();
+    const kick = (y0: number, y1: number): number =>
+      mean(openAt(stainless, (p, n) => n.z > 0.99 && Math.abs(p.z - (WALL_Z + BENCH.cushionFront - BENCH.kickInset)) < 1e-6 && p.y >= y0 && p.y <= y1));
+    expect(kick(0.3, 0.35)).toBeLessThan(kick(0, 0.05) * 0.7);
+    const back = (y0: number, y1: number): number => mean(openAt(seat, (p, n) => n.z > 0.7 && p.z < WALL_Z + 0.2 && p.y >= y0 && p.y <= y1));
+    expect(back(BENCH.cushionTop - 0.01, BENCH.cushionTop + 0.01)).toBeLessThan(back(0.6, 0.7) * 0.9);
+  });
+
+  it('finds an open wall open and a corner half closed, the nearer the darker', () => {
+    const floor: CabinWall = [0, -1, 0, 1];
+    expect(cabinOpenness([], 1, 0, 0, 1)).toBe(1);
+    expect(cabinOpenness([floor], CABIN.contactM + 0.01, 0, 1, 0)).toBe(1);
+    const near = cabinOpenness([floor], 0.02, -0.5, 0, 1);
+    const far = cabinOpenness([floor], 0.3, -0.5, 0, 1);
+    expect(near).toBeLessThan(far);
+    expect(far).toBeLessThan(1);
+    expect(near).toBeGreaterThanOrEqual(CABIN.contactFloor);
+  });
+
+  it('gives a surface that touches nothing the ceiling light alone, falling towards the floor', () => {
+    const plane = shadeContacts(new PlaneGeometry(1, 2, 1, 1).translate(0, 1, 0), []);
+    const open = plane.getAttribute(CABIN_OPEN);
+    expect(open.getX(0)).toBeCloseTo(CABIN.lamp, 6);
+    expect(open.getX(2)).toBeCloseTo(CABIN.lampAtFloor, 6);
+  });
+});
+
+describe('the sun through the window', () => {
+  // The golden hour's sun, and a straight one to reckon with: level, square to the window.
+  const golden = look.uniforms.uSunDir.value.clone();
+  const square = new Vector3(0, 0, -1);
+  const lit = (x: number, y: number, z: number, sun: Vector3): number => cabinSunlight(CABIN_OPENING, new Vector3(x, y, z), sun);
+
+  it('lights what faces the opening, and nothing behind the wall, the mullion or the bench back', () => {
+    const middle = (WINDOW.bottom + WINDOW.top) / 2;
+    expect(lit(0, middle, 0, square)).toBe(1);
+    expect(lit(WINDOW.halfWidth + 0.2, middle, 0, square)).toBe(0);
+    expect(lit(0, WINDOW.top + 0.2, 0, square)).toBe(0);
+    expect(lit(0, 0.4, 0, square)).toBe(0);
+    // The mullion is thinner than its shadow is soft across the aisle: dimmed, not black.
+    expect(lit(WINDOW.mullionX, middle, WALL_Z + 0.1, square)).toBeLessThan(0.2);
+    // Its corners are round.
+    const corner = 0.05;
+    expect(lit(WINDOW.halfWidth - corner, WINDOW.top - corner, WALL_Z + 0.1, square)).toBeLessThan(0.05);
+    // A sun behind the car.
+    expect(lit(0, middle, 0, new Vector3(0, 0.2, 0.98))).toBe(0);
+  });
+
+  it('is softer the farther its shadow falls', () => {
+    const width = (z: number): number => {
+      let soft = 0;
+      for (let y = 1.8; y < 2.3; y += 0.002) if (lit(0, y, z, square) > 0.02 && lit(0, y, z, square) < 0.98) soft += 0.002;
+      return soft;
+    };
+    expect(width(0.5)).toBeGreaterThan(width(WALL_Z + 0.1) * 1.8);
+  });
+
+  it('is lifted for the bench alone, on the same bearing, and never lowered', () => {
+    const lifted = benchSun(golden, new Vector3());
+    expect(lifted.length()).toBeCloseTo(1, 6);
+    expect(Math.asin(lifted.y) / DEG).toBeCloseTo(CABIN_SUN.benchElevationDeg, 6);
+    expect(Math.atan2(lifted.x, lifted.z)).toBeCloseTo(Math.atan2(golden.x, golden.z), 6);
+    const high = new Vector3(0.3, 0.9, -0.3).normalize();
+    expect(benchSun(high, new Vector3()).distanceTo(high)).toBe(0);
+  });
+
+  it('falls across the seats, with the mullion’s shadow in it, and leaves the crease in the shade', () => {
+    const sun = benchSun(golden, new Vector3());
+    const seat = (x: number, out: number): number => lit(x, BENCH.cushionTop, WALL_Z + out, sun);
+    const across = Array.from({ length: 60 }, (_, i) => seat(-2 + i * 0.05, 0.4));
+    expect(Math.max(...across)).toBeGreaterThan(0.95);
+    // The mullion's shadow: a dip with light either side.
+    const dip = across.indexOf(Math.min(...across.slice(5, 50)));
+    expect(across[dip]!).toBeLessThan(0.6);
+    expect(across[dip - 5]!).toBeGreaterThan(0.9);
+    expect(across[dip + 5]!).toBeGreaterThan(0.9);
+    expect(seat(-1, 0.15)).toBe(0);
+    // The true sun clears the bench: what it is lifted for.
+    expect(lit(-1, BENCH.cushionTop, WALL_Z + 0.4, golden)).toBeLessThan(0.05);
+  });
+
+  it('reaches both grab poles at the height of the window, not at the floor', () => {
+    for (const x of POLES.x) {
+      const at = (y: number): number => cabinSunlight(CABIN_OPENING, new Vector3(x, y, WALL_Z + POLES.out), golden, true);
+      expect(at(1.3), `pole ${x}`).toBeGreaterThan(0.95);
+      expect(at(0.3), `pole ${x}`).toBe(0);
+      expect(at(2.4), `pole ${x}`).toBe(0);
+    }
+  });
+});
+
+describe('CabinLight', () => {
+  const strength = (cabin: CabinLight): number => Math.max(...cabin.uniforms.uCabinSunColor.value.toArray());
+
+  it('follows the daylight: no sun and black windows in a tunnel, and back out of it as before', () => {
+    const cabin = new CabinLight(createLook(GOLDEN_HOUR), CABIN_OPENING);
+    const day = strength(cabin);
+    const sky = cabin.uniforms.uCabinSky.value.getHex();
+    expect(day).toBeGreaterThan(0.5);
+    cabin.update(0.5);
+    expect(strength(cabin)).toBeCloseTo(day / 2, 6);
+    cabin.update(0);
+    expect(strength(cabin)).toBe(0);
+    expect(cabin.uniforms.uCabinSky.value.getHex()).toBe(0);
+    expect(cabin.uniforms.uCabinLand.value.getHex()).toBe(0);
+    // The room and its ceiling lights stay.
+    expect(cabin.uniforms.uCabinCeiling.value.getHex()).not.toBe(0);
+    cabin.update(1);
+    expect(strength(cabin)).toBe(day);
+    expect(cabin.uniforms.uCabinSky.value.getHex()).toBe(sky);
+  });
+
+  it('follows the sun: none with it down, or on the other side of the car', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const cabin = new CabinLight(own, CABIN_OPENING);
+    own.uniforms.uSunDir.value.set(0.5, -0.05, -0.8).normalize();
+    cabin.update(1);
+    expect(strength(cabin)).toBe(0);
+    own.uniforms.uSunDir.value.set(0.5, 0.3, 0.8).normalize();
+    cabin.update(1);
+    expect(strength(cabin)).toBe(0);
+  });
+
+  it('is shared by every surface of the interior, which never gets bright enough to bloom', () => {
+    const { cabin, panels, seat, stainless, posters, straps } = newCarriage();
+    for (const mesh of [panels, seat, stainless, posters, straps]) {
+      const { uniforms, defines } = mesh.material as ShaderMaterial;
+      expect(uniforms.uCabinSunColor, mesh.name).toBe(cabin.uniforms.uCabinSunColor);
+      expect(uniforms.uCabinSun!.value, mesh.name).toBe(mesh === seat ? cabin.benchSun : cabin.sun);
+      expect(defines, mesh.name).toHaveProperty('SURFACE_CABIN');
+    }
+    expect(CABIN.cap).toBeLessThan(BLOOM.threshold - BLOOM.knee);
+  });
+});

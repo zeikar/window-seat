@@ -150,6 +150,13 @@ The guard reads the table below, so keep to this format:
     frozen and moving with the ride time (`passTime`), its glints at least 30% brighter than the
     sea round them under a sun in frame, and a paddy's far water brighter with the sky than its
     near water.
+  - **The carriage's light.** [src/render/light/cabin.test.ts](../src/render/light/cabin.test.ts)
+    holds the contact shading (the same at every build, darker at the bench and under the rack than
+    in the middle of the wall) and the sun through the window on the CPU mirror of its shader: the
+    mullion's shadow on the seats, both grab poles lit, nothing in a tunnel or with the sun down.
+    [e2e/tunnel.spec.ts](../e2e/tunnel.spec.ts) finds the sun's rim on a grab pole's edge at Medium
+    and none of it in a tunnel, and [e2e/carriage.spec.ts](../e2e/carriage.spec.ts) samples the
+    wall, the bench in the shade and in the sun, and the metal.
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with

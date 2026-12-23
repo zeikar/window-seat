@@ -14,7 +14,7 @@ import { ALBEDO, GOLDEN_HOUR, POSTER } from '../palette';
 import {
   bakeCount,
   getBakedTextures,
-  MOQUETTE_SEAM_U,
+  MOQUETTE_TILES_PER_SEAT,
   paintCloud,
   paintGrass,
   paintImages,
@@ -171,18 +171,24 @@ describe('painting', () => {
 });
 
 describe('seat moquette', () => {
-  it('stitches the seam between two seats down the middle of each tile', () => {
+  it('weaves one small figure over and over, so that no tile or seam shows in it', () => {
     const r = paintMoquette(BAKE_SEED);
-    const luma = (x: number) => {
-      let sum = 0;
-      for (let y = 0; y < r.height; y++) sum += texel(r, x, y, 0) * 0.3 + texel(r, x, y, 1) * 0.59 + texel(r, x, y, 2) * 0.11;
-      return sum / r.height;
-    };
-    const seam = Math.round(r.width * MOQUETTE_SEAM_U);
-    let pile = 0;
-    for (let x = 0; x < r.width / 4; x++) pile += luma(x) / (r.width / 4);
-    expect(luma(seam)).toBeLessThan(pile * 0.85);
-    expect(luma(seam - 1)).toBeLessThan(pile * 0.85);
+    const figure = 32;
+    const luma = (x: number, y: number) => texel(r, x, y, 0) * 0.3 + texel(r, x, y, 1) * 0.59 + texel(r, x, y, 2) * 0.11;
+    // Averaged over its repeats, the figure stands out; one repeat differs from the next by its tufts alone.
+    const mean = new Float64Array(figure * figure);
+    const repeats = (r.width / figure) * (r.height / figure);
+    for (let y = 0; y < r.height; y++) {
+      for (let x = 0; x < r.width; x++) mean[(y % figure) * figure + (x % figure)]! += luma(x, y) / repeats;
+    }
+    expect(Math.max(...mean)).toBeGreaterThan(Math.min(...mean) * 1.4);
+    let off = 0;
+    for (let y = 0; y < r.height; y++) {
+      for (let x = 0; x < r.width; x++) off = Math.max(off, Math.abs(luma(x, y) / mean[(y % figure) * figure + (x % figure)]! - 1));
+    }
+    expect(off).toBeLessThan(0.15);
+    // Whole tiles to a seat: every seat is cut from the cloth alike.
+    expect(Number.isInteger(MOQUETTE_TILES_PER_SEAT)).toBe(true);
   });
 
   it('is a blue pile', () => {

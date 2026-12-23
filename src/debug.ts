@@ -1075,8 +1075,9 @@ function disposeScene(scene: Scene): void {
 }
 
 /**
- * Flat patches of the carriage's stainless and moquette, lit as the carriage lights them (its
- * light's direction and colours, so their environment term is the room that light fills on
+ * Flat patches of the carriage's stainless and moquette, drawn by the family's own shader (the
+ * carriage adds its room's light: render/light/cabin.ts) in the ceiling lights (their
+ * direction and colours, so their environment term is the room that light fills on
  * every preset, which the CPU mirror has), each drawn alone and read at the middle texel of an
  * odd-sized target: there the eye's ray meets the patch at the origin, so N·L, N·V and V·L are
  * known exactly and the CPU mirror can shade the same point.

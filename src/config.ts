@@ -1178,6 +1178,19 @@ export const CAMERA_VIEW_SHIFT = 0.09;
 export const INTERIOR_LIGHT_DIRECTION: readonly [number, number, number] = [0.2, 0.7, 0.68];
 /** Lateral distance from the track centreline to the inner face of the window-side wall (m). */
 export const CARRIAGE_WALL_LATERAL = 1.4;
+/** One seat's width along the bench (m): its seams fall every this many metres. */
+export const BENCH_SEAT_WIDTH_M = 0.46;
+/** The spacing of a car's windows along the line (m). */
+export const TRAIN_WINDOW_PITCH_M = 5.2;
+/**
+ * The sun in the carriage (#66; render/light/cabin.ts):
+ * - `benchElevationDeg`: the least height the bench sees the sun at. The true 12° sun passes over the
+ *   seats and lands on the floor, below the frame; lifted, its light falls across the seats, as a
+ *   painter would have it. Only the bench's: the window frame, the poles and the straps take the sun's own;
+ * - `fadeBelowDeg`: under this height of the sun its light in the car fades, to none at the horizon;
+ * - `facing`: how squarely the sun faces the window (the cosine) for none of its light and for all.
+ */
+export const CABIN_SUN = { benchElevationDeg: 34, fadeBelowDeg: 5, facing: [0.05, 0.3] } as const;
 /** Outline width (CSS px) of the interior's poles, rails and straps. */
 export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
 /** Seed of the interior's ad posters (abstract, fictional; baked once). */

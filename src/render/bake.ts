@@ -219,40 +219,58 @@ export function paintWoodGrain(seed: number): Raster {
   return r;
 }
 
+/** Moquette tiles across one seat: the pattern is fine, and the seats' own shape is the shader's. */
+export const MOQUETTE_TILES_PER_SEAT = 4;
+/** Texels across one repeat of the moquette's woven figure. */
+const MOQUETTE_FIGURE = 32;
+
+/**
+ * Seat moquette: a cut pile woven in a small regular figure, as on a commuter bench: a lattice of
+ * dashes with a dot in each lozenge, over a twill just lighter and darker than the ground.
+ * Regular, so that repeating it across the bench shows no tile; the seats, their seams and
+ * their wear are drawn over it (render/light/cabin.ts).
+ */
 export function paintMoquette(seed: number): Raster {
   const rng = createRandom(seed);
   const colors = ALBEDO.moquette.map(bytesOf);
   const r = createRaster(TILE_SIZE, TILE_SIZE);
-  // A finely mottled pile in two close flat steps.
-  fillSteps(r, posterisedNoise(TILE_SIZE, TILE_SIZE, 32, 32, 2, rng).map((s) => s + 1), colors);
-  // Fine ribs of the weave across the tile (every fourth row, so they tile).
-  const dark = colors[0] ?? [0, 0, 0];
-  for (let y = 0; y < TILE_SIZE; y += 4) {
-    for (let x = 0; x < TILE_SIZE; x++) blend(r, x, y, dark, 0.3);
-  }
-  // Flecks of the pile catching the light, and dark tufts.
-  for (let i = 0; i < 700; i++) {
-    const x = rng.next() * TILE_SIZE;
-    const y = rng.next() * TILE_SIZE;
-    const light = rng.next() < 0.55;
-    const color = (light ? colors[3] : colors[0]) ?? [0, 0, 0];
-    stroke(r, x, y, x + rng.range(0.5, 1.5), y + rng.range(-0.5, 0.5), rng.range(0.4, 0.7), color, light ? 0.35 : 0.4);
-  }
-  // One seat per tile: the stitched seam between two seats down the middle (MOQUETTE_SEAM_U),
-  // a dark groove with the pile raised a little either side, so the bench reads as seats.
-  const seam = TILE_SIZE * MOQUETTE_SEAM_U;
-  const lightest = colors[3] ?? [0, 0, 0];
-  for (let y = 0; y < TILE_SIZE; y++) {
-    blend(r, seam - 1, y, dark, 0.75);
-    blend(r, seam, y, dark, 0.75);
-    blend(r, seam - 3, y, lightest, 0.3);
-    blend(r, seam + 2, y, lightest, 0.3);
-  }
+  for (let y = 0; y < TILE_SIZE; y++) moquetteRow(r, y, rng, colors as [Rgb, Rgb, Rgb, Rgb]);
   return r;
 }
 
-/** Where across the moquette tile (0–1) the seam between two seats runs. */
-export const MOQUETTE_SEAM_U = 0.5;
+/** One row of {@link paintMoquette}, of its yarns: dark, ground, raised and light. */
+function moquetteRow(r: Raster, y: number, rng: Random, yarns: readonly [Rgb, Rgb, Rgb, Rgb]): void {
+  const [dark, ground, raised, light] = yarns;
+  const n = MOQUETTE_FIGURE;
+  for (let x = 0, i = y * TILE_SIZE * 4; x < TILE_SIZE; x++, i += 4) {
+    // Across the lozenge's two diagonals, from the nearest lattice line.
+    const u = (x + y) % n;
+    const v = (x - y + TILE_SIZE) % n;
+    const toU = Math.min(u, n - u);
+    const toV = Math.min(v, n - v);
+    const near = Math.min(toU, toV);
+    const along = toU < toV ? v : u;
+    // Over a twill, the lattice's dashes, the dot in the lozenge, and a darker line beside the dashes.
+    let toward = raised;
+    let k = (x + 2 * y) % 4 < 2 ? 0.35 : 0;
+    if (near < 2 && along % 8 < 5) {
+      toward = light;
+      k = 0.5 - 0.15 * near;
+    } else if (Math.abs(u - n / 2) + Math.abs(v - n / 2) < 5) {
+      toward = light;
+      k = 0.6;
+    } else if (near < 4) {
+      toward = dark;
+      k = 0.3;
+    }
+    // Every tuft of the pile stands a little differently.
+    const tuft = 0.9 + 0.2 * rng.next();
+    r.data[i] = Math.min(255, (ground[0] + (toward[0] - ground[0]) * k) * tuft);
+    r.data[i + 1] = Math.min(255, (ground[1] + (toward[1] - ground[1]) * k) * tuft);
+    r.data[i + 2] = Math.min(255, (ground[2] + (toward[2] - ground[2]) * k) * tuft);
+    r.data[i + 3] = 255;
+  }
+}
 
 // Ad posters: fictional, abstract adverts in the interior. Each is built from a layout
 // template (chosen by a hash of the seed and the poster's index) out of colour blocks, simple
