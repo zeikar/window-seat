@@ -18,7 +18,7 @@ import type { Wind } from './wind';
  * that bulges towards the line. The bulge is what a crown is: as the train passes, its middle runs
  * ahead of its rim, evenly, so it turns and never comes apart; the wood behind it stays upright.
  *
- * - The pictures (treePictures.ts, treeBake.ts) hold masses, not colours: five greens of the hour
+ * - The pictures (treePictures.ts, treePainter.ts) hold masses, not colours: five greens of the hour
  *   run from the deepest shade to the brightest light by the leaf's turn to the sun, how light it
  *   is painted and the sun's shadow.
  * - A tree's own two cards never shade each other: the shadow is read past the whole crown.

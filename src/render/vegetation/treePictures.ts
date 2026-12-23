@@ -64,7 +64,7 @@ function broadleaf(style: TreeStyle, rng: Random): TreePlan {
     const ry = r * flat * rng.range(0.92, 1.1);
     clumps.push({ x: clamp(x, -half + r * 1.2, half - r * 1.2), y: Math.min(y, 0.985 - ry * 1.2), z, rx: r, ry, deep, leaf: 0.0135, hang: 0, tone: rng.range(-0.03, 0.03), fine });
   };
-  for (const [x, y, r] of BROAD[style]!) {
+  BROAD[style]!.forEach(([x, y, r], i) => {
     const px = flip * x + rng.range(-0.025, 0.025);
     const py = y + rng.range(-0.025, 0.025);
     const u = px / crown.rx;
@@ -77,8 +77,8 @@ function broadleaf(style: TreeStyle, rng: Random): TreePlan {
       put(px + Math.cos(a) * r * 0.8, py + Math.sin(a) * r * 0.5, r * rng.range(0.34, 0.55), z + rng.range(0.02, 0.24), clamp(0.4 - 0.5 * z), k === 2);
     }
     // Behind: a dark mass in the gap between this one and the crown's middle, its edge past the outline here and there.
-    put(px * 0.86 + rng.range(-0.05, 0.05), mix(py, crown.y, 0.18) + rng.range(-0.03, 0.05), r * rng.range(0.7, 0.92), -0.55 + rng.range(-0.15, 0.1), 0.95);
-  }
+    put(px * 0.86 + rng.range(-0.05, 0.05), mix(py, crown.y, 0.18) + rng.range(-0.03, 0.05), r * rng.range(0.7, 0.92), -0.55 + rng.range(-0.15, 0.1), 0.95, i % 2 === 1);
+  });
   // Its skirts: low clumps before and behind the fork, so the boughs show only here and there.
   for (const [u, dy, z] of [[-0.42, 0.03, 0.75], [0.12, 0, 0.9], [0.5, 0.04, 0.6], [-0.1, 0.05, -0.5], [0.34, 0.06, -0.5], [-0.62, 0.08, -0.45]] as const) {
     put(flip * u * half * 0.8 + rng.range(-0.03, 0.03), crown.y - 0.27 + dy + rng.range(-0.015, 0.015), rng.range(0.09, 0.125), z, z < 0 ? 0.95 : 0.35);

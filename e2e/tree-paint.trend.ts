@@ -13,7 +13,7 @@ const LOADS = Number(process.env.WS_TREE_LOADS ?? 3);
 const FRAMES = 20;
 const WORST = { low: 85, high: 280 };
 
-interface Start { readonly first: number; readonly frames: number[]; readonly steps: { what: string; pictures: number; ms: number }[] }
+interface Start { readonly first: number; readonly frames: number[]; readonly steps: { what: string; pictures: number; ms: number; script?: number; at?: number; idle?: number }[]; readonly font: number }
 
 const median = (v: readonly number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
@@ -24,6 +24,7 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
       const browser = await playwright.chromium.launch(launchOptions);
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       await page.addInitScript((count) => {
+        document.fonts.addEventListener('loadingdone', () => ((window as { __font?: number }).__font ??= performance.now()));
         const request = window.requestAnimationFrame.bind(window);
         const ends: number[] = [];
         window.requestAnimationFrame = (callback) =>
@@ -43,11 +44,11 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
       await page.goto(`${baseURL}?seed=${seed}&quality=${quality}${mode && `&treepaint=${mode}`}`);
       await page.waitForFunction((n) => ((window as { __ends?: number[] }).__ends?.length ?? 0) > n, FRAMES, { timeout: 120_000 });
       const start = await page.evaluate(() => {
-        const w = window as { __ends?: number[]; __treeSteps?: Start['steps'] };
-        return { ends: w.__ends!, steps: w.__treeSteps! };
+        const w = window as { __ends?: number[]; __treeSteps?: Start['steps']; __font?: number };
+        return { ends: w.__ends!, steps: w.__treeSteps!, font: w.__font ?? 0 };
       });
       await browser.close();
-      return { first: start.ends[0]!, frames: start.ends.slice(1), steps: start.steps };
+      return { first: start.ends[0]!, frames: start.ends.slice(1), steps: start.steps, font: start.font };
     };
     const samples: Record<string, Start[]> = { '': [], off: [], steps: [] };
     for (let i = 0; i < LOADS; i++) for (const mode of Object.keys(samples)) samples[mode]!.push(await load(mode));
@@ -80,6 +81,7 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
       `| **before the first frame, on the GPU** | ${within(before, TREE_PAINT_BUDGET_MS.beforeFirstFrame[quality])} |`,
       `| **the longest step after it** | ${within(later, TREE_PAINT_BUDGET_MS.laterStep)} |`,
       `| the later steps, in order (medians) | ${steps.filter((s) => s.what === 'pictures').slice(1).map((_, i) => ms(median(samples.steps!.map((s) => s.steps.filter((step) => step.what === 'pictures')[i + 1]!.ms)))).join(', ')} |`,
+      `| where the longest later step stood, load by load | ${samples.steps!.map((s) => { const all = s.steps.filter((step) => step.what === 'pictures'); const worst = all.slice(1).reduce((a, b) => (b.ms > a.ms ? b : a)); return `no. ${all.indexOf(worst)}: ${ms(worst.ms)}, of it script ${ms(worst.script!)}, at ${worst.at!.toFixed(0)} (first frame ${s.first.toFixed(0)}, fonts ${s.font.toFixed(0)}), an empty step before it ${ms(worst.idle!)}`; }).join('; ')} |`,
       `| the longest later step | ${of((s) => longest(s, 'pictures'), 'steps')} |`, '',
       '| The ride | painting | `treepaint=off` |', '|---|---|---|',
       `| first frame done, from the page's start | ${of((s) => s.first, '')} | ${of((s) => s.first, 'off')} |`,

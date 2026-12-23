@@ -103,7 +103,7 @@ export class TreePainter {
 
   /** For the startup's measurement (e2e/tree-paint.trend.ts): 'off' paints nothing; 'steps' waits for the GPU round every step and keeps its time. */
   measure: 'off' | 'steps' | null = null;
-  readonly steps: { what: string; pictures: number; ms: number }[] = [];
+  readonly steps: { what: string; pictures: number; ms: number; /** Of `ms`, the script's. */ script?: number; /** When it began (performance.now()). */ at?: number; /** What an empty step took just before it: the page's other work on the GPU. */ idle?: number }[] = [];
 
   private step(what: string, pictures: number, work: () => void): void {
     if (this.measure !== 'steps') return work();
@@ -112,10 +112,13 @@ export class TreePainter {
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     };
     wait();
+    const at = performance.now();
+    wait();
     const from = performance.now();
     work();
+    const script = performance.now() - from;
     wait();
-    this.steps.push({ what, pictures, ms: performance.now() - from });
+    this.steps.push({ what, pictures, ms: performance.now() - from, script, at, idle: from - at });
   }
 
   /** The pictures still to paint. */
