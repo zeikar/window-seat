@@ -68,8 +68,8 @@ class RibbonWriter {
     for (const p of points) this.pair(p, b[0] - a[0], b[1] - a[1], radius);
     for (let i = 0; i + 1 < points.length; i++) {
       const v = first + i * 2;
-      for (const k of up ? [v, v + 1, v + 2, v + 1, v + 3, v + 2] : [v, v + 2, v + 1, v + 1, v + 2, v + 3]) this.index[this.indices++] = k;
-      if (both) for (const k of up ? [v, v + 2, v + 1, v + 1, v + 2, v + 3] : [v, v + 1, v + 2, v + 1, v + 3, v + 2]) this.index[this.indices++] = k;
+      for (const k of up ? [v, v + 2, v + 1, v + 1, v + 2, v + 3] : [v, v + 1, v + 2, v + 1, v + 3, v + 2]) this.index[this.indices++] = k;
+      if (both) for (const k of up ? [v, v + 1, v + 2, v + 1, v + 3, v + 2] : [v, v + 2, v + 1, v + 1, v + 2, v + 3]) this.index[this.indices++] = k;
     }
   }
 }
