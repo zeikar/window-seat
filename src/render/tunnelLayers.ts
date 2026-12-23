@@ -6,6 +6,7 @@ import {
   CircleGeometry,
   Color,
   ExtrudeGeometry,
+  FrontSide,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -517,9 +518,8 @@ void main() {
   float px = cut ? clamp(start + aAlong.x * len, 0.0, ${f(CHUNK_LENGTH)}) : x;
   vec4 mv = modelViewMatrix * vec4(px, h, -aLateral, 1.0);
   vViewPos = mv.xyz;
-  vUv = vec2(x, l) / ${f(FIELD_TILE_M)};
-  // Along the hill's contours: a flank's run outwards as they leave the portal.
-  vOnHill = vec3(u < 0.5 * len ? u - l : u + l - len, h, l);
+  vUv = vec2(px, l + 0.7 * h) / ${f(FIELD_TILE_M)};
+  vOnHill = vec3(px - start, h, l);
   #ifdef WOODED_HILL
     // The sun's side as the trees' cards take it (render/vegetation/treeCards.ts).
     vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
@@ -536,7 +536,7 @@ uniform sampler2D uMap;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying vec2 vUv;
-// Its place on the hill: along its contours, up from the field, out from the track (m).
+// Its place on the hill: along it from the entrance, up from the field, out from the track (m).
 varying vec3 vOnHill;
 flat varying vec3 vKey;
 ${RAMP_GLSL}
@@ -549,13 +549,13 @@ void main() {
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
-  // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, along the contours.
+  // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
   // In the shade of the trees before them; they thin to grass at the field and over the cutting.
   float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
   float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL + 2)}, ${f(PORTAL_FACE_LATERAL + 13)}, vOnHill.z + 1.5 * wander);
   if (wood > 0.0) {
-    vec2 rows = vec2(vOnHill.x * ${f(Math.SQRT1_2 / (2 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
-    float lod = max(log2(max(0.35 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
+    vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
+    float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
     color = mix(color, treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)}, wood);
   }
   gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0);
@@ -630,7 +630,8 @@ function hillGeometry(): BufferGeometry {
     for (let r = 0; r + 1 < rows; r++) {
       const p = c * rows + r;
       const q = (c + 1) * rows + r;
-      index.push(p, p + 1, q + 1, p, q + 1, q);
+      // Facing up and towards the track: `q` is on along the line, `r + 1` farther out.
+      index.push(p, q + 1, p + 1, p, q, q + 1);
     }
   }
   const g = new BufferGeometry();
@@ -699,6 +700,8 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
       defines: { ...TREETOPS_DEFINES, WOODED_HILL: '' },
       vertexShader: HILL_VERTEX,
       fragmentShader: HILL_FRAGMENT,
+      // An open shell, with no far side under it: the slopes the sun lights cast its shadow.
+      shadowSide: FrontSide,
     });
     // The hill in the sun's shadow maps (#55): its own vertex shader, depth only.
     const depthMaterial = new ShaderMaterial({

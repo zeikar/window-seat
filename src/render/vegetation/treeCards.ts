@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
-import { RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
+import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
 import { GOLDEN_TREES, type TreeHour } from '../../palette';
 import { hash01 } from '../../sim/random';
 import type { Tree } from '../../world/forests';
@@ -140,6 +140,14 @@ void main() {
   vec4 mv = viewMatrix * world;
   gl_Position = projectionMatrix * mv;
   #ifndef TREE_DEPTH
+    // On a tunnel's hill (its foot off the plain) a crown stands clear of the slope beside it, which
+    // would cut the flat card along a line: it is drawn as deep as if nearer the eye (HILL_WOODS.clearOfSlope),
+    // though never before the portal's face, nor before one that stood nearer it.
+    if (ridge < 0.5 && abs(a.y + ${f(FOOT_M)}) > 0.01) {
+      float nearer = min(${(HILL_WOODS.clearOfSlope / 2.12).toFixed(4)} * b.x / length(mv.xyz), 0.8 * (-${f(PORTAL_FACE_LATERAL + 0.2)} - world.z) / (cameraPosition.z - world.z));
+      vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - clamp(nearer, 0.0, 0.7)), 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }
     // What is one for the whole card, or nearly: its five greens, the key from the sun's side (never
     // quite behind the tree nor quite level) in the picture's own frame, and the air before it.
     int k = ridge > 0.5 ? 10 : (b.w > 0.5 ? 5 : 0);
