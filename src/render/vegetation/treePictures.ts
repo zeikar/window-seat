@@ -185,7 +185,7 @@ function canopy(rng: Random): TreePlan {
     const z = i * 0.05;
     const put = (u: number, v: number, k: number, deep: number): void => {
       const rx = c.r * k;
-      clumps.push({ x: clamp(c.x + u * c.r, -half + rx * 1.2, half - rx * 1.2), y: mid + v * c.r * high, z: z + clumps.length * 0.0001, rx, ry: rx * (c.pointed ? high : 0.86), deep, leaf: 0.03, hang: 0, tone: own, of, turn: [0.4, 0.12] });
+      clumps.push({ x: clamp(c.x + u * c.r, -half + rx * 1.2, half - rx * 1.2), y: mid + v * c.r * high, z: z + clumps.length * 0.0001, rx, ry: rx * (c.pointed ? high : 0.86), deep, leaf: 0.03, hang: 0, tone: own, of, turn: [0.26, 0.6] });
     };
     put(0, 0, 1, 0);
     if (!c.pointed) for (const [u, v, k] of [[-0.55, 0.12, 0.5], [0.52, -0.05, 0.52], [0.05, 0.5, 0.45]] as const) put(u + rng.range(-0.1, 0.1), v, k * rng.range(0.8, 1.15), 0);

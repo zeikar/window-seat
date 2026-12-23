@@ -1,6 +1,6 @@
 import {
   AddEquation, BufferAttribute, Color, CustomBlending, DoubleSide, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, WebGLRenderTarget, type WebGLRenderer,
+  LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, type TreePicture } from './treePictures';
 
@@ -126,7 +126,7 @@ export class TreePainter {
   /** Start compiling the brush, beside the page's other programs; nothing is painted yet. */
   attach(renderer: WebGLRenderer): void {
     this.renderer = renderer;
-    this.library = new WebGLRenderTarget(LIBRARY.columns * LIBRARY.w, LIBRARY.rows * LIBRARY.h, { minFilter: LinearMipmapLinearFilter, generateMipmaps: true, depthBuffer: false });
+    this.library = new WebGLRenderTarget(LIBRARY.columns * LIBRARY.w, LIBRARY.rows * LIBRARY.h, { minFilter: LinearMipmapNearestFilter, generateMipmaps: true, depthBuffer: false });
     this.library.texture.name = 'tree-clumps';
     this.within(() => {
       renderer.setRenderTarget(this.library);
