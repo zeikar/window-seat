@@ -4,7 +4,7 @@ import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CAR
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import type { FarChunk } from '../ChunkBuilder';
-import { pictureNeeds } from '../forests';
+import { pictureNeeds, type ShadowReach } from '../forests';
 import { PRESETS } from '../quality';
 import { RidgeCrowns } from './ridgeCrowns';
 import { cardGrid, pickTree, putCard, setTreeCardMsaa, type TreePick, treePictures } from './treeCards';
@@ -44,7 +44,7 @@ describe('the painted trees (#136)', () => {
           expect(pictures[a.stem]).toMatchObject({ part: 'stem', style, variant });
         } else {
           expect(pictures[a.leaves]!.part).toBe('all');
-          expect(t.lateral >= TREE_CARDS.twoWithinM || style === 'bush').toBe(true);
+          expect(t.lateral >= TREE_CARDS.twoWithinM || style === 'bush' || style === 'under').toBe(true);
         }
       }
     }
@@ -81,15 +81,29 @@ describe('the painted trees (#136)', () => {
 
   it('need the pictures in view now, and the rest by how far off their trees are', () => {
     const chunk = SAMPLE.find((c) => c.middle.trees.length > 100)!;
-    const needs = pictureNeeds([chunk], chunk.start, { pictures }, new Float64Array(pictures.length));
-    const after = pictureNeeds([chunk], chunk.start + 2400, { pictures }, new Float64Array(pictures.length));
-    const before = pictureNeeds([chunk], chunk.start - 2000, { pictures }, new Float64Array(pictures.length));
+    const needs = pictureNeeds([chunk], chunk.start, { pictures }, null, new Float64Array(pictures.length));
+    const after = pictureNeeds([chunk], chunk.start + 2400, { pictures }, null, new Float64Array(pictures.length));
+    const before = pictureNeeds([chunk], chunk.start - 2000, { pictures }, null, new Float64Array(pictures.length));
     expect(needs.some((n) => n === 0)).toBe(true);
     // A canopy is no tree's; a chunk gone by needs nothing, one to come needs it later.
     pictures.forEach((p, i) => p.style === 'canopy' && expect(needs[i]).toBe(Infinity));
     expect(after.every((n) => n === Infinity)).toBe(true);
     before.forEach((n, i) => expect(n === Infinity).toBe(needs[i] === Infinity));
     expect(Math.min(...before)).toBeGreaterThan(1000);
+  });
+
+  it('need the picture of a tree out of view whose shadow falls in it', () => {
+    const base = SAMPLE[0]!;
+    const tree: Tree = { kind: 'cedar', x: 0, lateral: 30, height: 16, crown: 3, rotation: 0 };
+    const chunk = { ...base, start: 200, middle: { ...base.middle, trees: [tree] } };
+    const need = (at: number, shadow: ShadowReach | null): number => Math.min(...pictureNeeds([chunk], at, { pictures }, shadow, new Float64Array(pictures.length)));
+    const late = 200 - 95;
+    expect(need(late, null)).toBeGreaterThan(20);
+    // Back along the line and towards it.
+    expect(need(late, { along: -4, out: -1 })).toBe(0);
+    // Behind the train, its shadow running on ahead.
+    expect(need(200 + 95, null)).toBe(Infinity);
+    expect(need(200 + 95, { along: 4, out: -1 })).toBe(0);
   });
 
   it('return to a preset with the same defines, in the same order', () => {

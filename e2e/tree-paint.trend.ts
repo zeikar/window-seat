@@ -10,13 +10,15 @@ import { expect, test } from '@playwright/test';
 
 const LOADS = Number(process.env.WS_TREE_LOADS ?? 3);
 const FRAMES = 20;
+const WORST = { low: 116, high: 42 };
 
 interface Start { readonly first: number; readonly frames: number[]; readonly steps: { what: string; pictures: number; ms: number }[] }
 
 const median = (v: readonly number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
-for (const quality of ['low', 'high']) {
-  test(`painting the trees at the start, ${quality}`, async ({ playwright, baseURL, launchOptions }, testInfo) => {
+// Seed 7, the suite's, and of 200 seeds the one whose first pictures are the most to paint.
+for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['high', WORST.high]] as const) {
+  test(`painting the trees at the start, ${quality}, seed ${seed}`, async ({ playwright, baseURL, launchOptions }, testInfo) => {
     const load = async (mode: string): Promise<Start> => {
       const browser = await playwright.chromium.launch(launchOptions);
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
@@ -37,7 +39,7 @@ for (const quality of ['low', 'high']) {
             (window as { __ends?: number[] }).__ends = ends;
           });
       }, FRAMES);
-      await page.goto(`${baseURL}?seed=7&quality=${quality}${mode && `&treepaint=${mode}`}`);
+      await page.goto(`${baseURL}?seed=${seed}&quality=${quality}${mode && `&treepaint=${mode}`}`);
       await page.waitForFunction((n) => ((window as { __ends?: number[] }).__ends?.length ?? 0) > n, FRAMES, { timeout: 120_000 });
       const start = await page.evaluate(() => {
         const w = window as { __ends?: number[]; __treeSteps?: Start['steps'] };
@@ -62,7 +64,7 @@ for (const quality of ['low', 'high']) {
     const { steps } = samples.steps![0]!;
     const drawn = steps.filter((s) => s.what === 'pictures').map((s) => s.pictures);
     const lines = [
-      `## Painting the trees at the start (${quality}, SwiftShader runner)`, '',
+      `## Painting the trees at the start (${quality}, seed ${seed}, SwiftShader runner)`, '',
       `Median (fastest–slowest) of ${LOADS} loads, ms. Pictures before the first frame ${drawn[0]}, then ${drawn.slice(1).join(' + ')}.`, '',
       '| Step | ms |', '|---|---|',
       `| the brush's program | ${of((s) => sum(s, 'brush', true), 'steps')} |`,

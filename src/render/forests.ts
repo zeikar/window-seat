@@ -1,5 +1,5 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, type ShaderMaterial, Sphere, Vector3 } from 'three';
-import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
+import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
 import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
@@ -33,11 +33,13 @@ import { createGroundMaterial } from './worldMaterials';
 /** How a preset draws the trees: its pictures' detail, and whether MSAA takes their coverage. */
 export interface TreeSettings extends TreeDetail {
   readonly msaa: boolean;
+  /** Whether the trees cast the sun's shadows. */
+  readonly shadows: boolean;
 }
 
 export function treeSettings(preset: QualityPreset): TreeSettings {
-  const { trees, msaaSamples, renderPath } = PRESETS[preset];
-  return { ...trees, msaa: renderPath === 'hdr' && msaaSamples > 1 };
+  const { trees, msaaSamples, renderPath, shadows } = PRESETS[preset];
+  return { ...trees, msaa: renderPath === 'hdr' && msaaSamples > 1, shadows: shadows.cascades > 0 };
 }
 
 // Each look's trees: their painter, and the worlds' forest kinds that follow it.
@@ -177,19 +179,43 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   }
 }
 
+/** Where the shadow of a thing 1 m high falls (m): along the line, and out from it. */
+export interface ShadowReach {
+  readonly along: number;
+  readonly out: number;
+}
+
+/** The sun's, in a preset that draws the trees' shadows; null in one that doesn't. */
+function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
+  const sun = look.uniforms.uSunDir.value;
+  if (!shadows || sun.y <= 0.02) return null;
+  // The world is mirrored along the line, and runs out from it towards −z.
+  return { along: (-sun.x / sun.y) * TRAVEL_SCREEN_X, out: sun.z / sun.y };
+}
+
 /**
  * How far the train has yet to go before each picture is needed (m; 0: a tree it shows, or that
  * tree's shadow, is in view now; Infinity: no tree built has it), into `out`.
  */
-export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, out: Float64Array): Float64Array {
+export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
     for (const t of chunk.middle.trees) {
-      const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + TREE_PAINT.aheadM;
       const ahead = chunk.start + t.x - distance;
-      if (ahead < -half) continue;
+      const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
+      let from = ahead - half;
+      let to = ahead + half;
+      if (shadow) {
+        // Its shadow's far end, or where the shadow comes to the line.
+        const reach = shadow.out < 0 ? Math.min(t.height, t.lateral / -shadow.out) : t.height;
+        const end = ahead + shadow.along * reach;
+        const wide = (t.lateral + shadow.out * reach + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
+        from = Math.min(from, end - wide);
+        to = Math.max(to, end + wide);
+      }
+      if (to < 0) continue;
       pickTree(t, chunk.seed, chunk.start, painter.pictures, pick);
-      const need = Math.max(ahead - half, 0);
+      const need = Math.max(from, 0);
       if (need < out[pick.leaves]!) out[pick.leaves] = need;
       if (pick.stem >= 0 && need < out[pick.stem]!) out[pick.stem] = need;
     }
@@ -216,7 +242,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const caster = emptyCaster(shape);
     const paint = (at: number, more: number): void => {
       if (painter.unpainted === 0) return;
-      const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, new Float64Array(painter.pictures.length));
+      const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, shadowReach(look, registry.settings!.shadows), new Float64Array(painter.pictures.length));
       // The ridges stand in view everywhere.
       painter.pictures.forEach((p, i) => p.style === 'canopy' && (needs[i] = 0));
       const waiting = [...needs.keys()].filter((i) => !painter.isPainted(i)).sort((a, b) => needs[a]! - needs[b]!);

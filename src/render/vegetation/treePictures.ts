@@ -16,7 +16,7 @@ import { createRandom, type Random } from '../../sim/random';
 export const DAB_FLOATS = 12;
 export const WOOD_TONE = 0.13;
 
-export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'bush' | 'canopy';
+export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'bush' | 'under' | 'canopy';
 /** Which of a tree's masses a picture holds: all of them, those behind and the wood, or the leaves before them. */
 export type TreePart = 'all' | 'stem' | 'fore';
 
@@ -34,9 +34,9 @@ export interface TreePicture {
   readonly h: number;
 }
 
-export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, canopy: 2 };
+export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, under: 1.65, canopy: 2 };
 
-interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
+interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** Left out of the whole tree's picture, which is seen from afar. */ fine?: boolean; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
 interface Crown { x: number; y: number; rx: number; ry: number }
 interface Limb { x0: number; y0: number; w0: number; x1: number; y1: number; w1: number; bow: number; z: number }
 /** A tree in tree heights: x across from the trunk, y up from the foot, z towards the eye in crown radii. */
@@ -58,9 +58,9 @@ function broadleaf(style: TreeStyle, rng: Random): TreePlan {
   const crown = { x: 0, y: 0.6, rx: half * 0.95, ry: 0.4 };
   const clumps: Clump[] = [];
   const flat = style === 'wide' ? 0.62 : style === 'tall' ? 0.74 : 0.7;
-  const put = (x: number, y: number, r: number, z: number, deep: number): void => {
+  const put = (x: number, y: number, r: number, z: number, deep: number, fine = false): void => {
     const ry = r * flat * rng.range(0.92, 1.1);
-    clumps.push({ x: clamp(x, -half + r * 1.2, half - r * 1.2), y: Math.min(y, 0.985 - ry * 1.2), z, rx: r, ry, deep, leaf: 0.0135, hang: 0, tone: rng.range(-0.03, 0.03) });
+    clumps.push({ x: clamp(x, -half + r * 1.2, half - r * 1.2), y: Math.min(y, 0.985 - ry * 1.2), z, rx: r, ry, deep, leaf: 0.0135, hang: 0, tone: rng.range(-0.03, 0.03), fine });
   };
   for (const [x, y, r] of BROAD[style]!) {
     const px = flip * x + rng.range(-0.025, 0.025);
@@ -72,7 +72,7 @@ function broadleaf(style: TreeStyle, rng: Random): TreePlan {
     put(px, py, r * rng.range(0.9, 1.06), z, clamp(0.45 - 0.5 * z));
     for (let k = 0; k < 3; k++) {
       const a = rng.next() * Math.PI * 2;
-      put(px + Math.cos(a) * r * 0.8, py + Math.sin(a) * r * 0.5, r * rng.range(0.34, 0.55), z + rng.range(0.02, 0.24), clamp(0.4 - 0.5 * z));
+      put(px + Math.cos(a) * r * 0.8, py + Math.sin(a) * r * 0.5, r * rng.range(0.34, 0.55), z + rng.range(0.02, 0.24), clamp(0.4 - 0.5 * z), k === 2);
     }
     // Behind: a dark mass in the gap between this one and the crown's middle, its edge past the outline here and there.
     put(px * 0.86 + rng.range(-0.05, 0.05), mix(py, crown.y, 0.18) + rng.range(-0.03, 0.05), r * rng.range(0.7, 0.92), -0.55 + rng.range(-0.15, 0.1), 0.95);
@@ -110,10 +110,12 @@ function conifer(full: boolean, rng: Random): TreePlan {
     const f = i / (tiers - 1);
     const y = mix(0.1, 0.945, f ** 0.94);
     const wide = Math.max(widthAt(f) * rng.range(0.82, 1.1), 0.02);
+    // Its lowest boughs hang in the shade of all those above.
+    const shade = 0.75 * clamp(1 - f / 0.26);
     sway = -sway;
     const put = (x: number, rx: number, z: number, deep: number): void => {
       const r = Math.max(rx, 0.02);
-      clumps.push({ x: clamp(x, -half + r * 1.3, half - r * 1.3), y: y - Math.abs(x) * 0.22 + rng.range(-0.008, 0.008), z, rx: r, ry: mix(0.062, 0.05, f), deep, leaf: 0.0085, hang: 0.9, tone: rng.range(-0.05, 0.05) + (sway > 0 ? 0.03 : -0.03), of: { x: 0, y: 0.5, rx: wide * 1.1, ry: 0.6 }, turn: [0.34, 0.74] });
+      clumps.push({ x: clamp(x, -half + r * 1.3, half - r * 1.3), y: y - Math.abs(x) * 0.22 + rng.range(-0.008, 0.008), z, rx: r, ry: mix(0.062, 0.05, f), deep: Math.min(deep + shade, 1.1), leaf: 0.0085, hang: 0.9, tone: rng.range(-0.05, 0.05) + (sway > 0 ? 0.03 : -0.03), of: { x: 0, y: 0.5, rx: wide * 1.1, ry: 0.6 }, turn: [0.34, 0.74] });
     };
     const lean = sway * rng.range(0.1, 0.3) * wide;
     if (f < 0.85) for (const u of [-0.5, 0.5]) put(u * wide * 1.15 + lean, wide * 0.5, -0.6, 0.95);
@@ -121,10 +123,10 @@ function conifer(full: boolean, rng: Random): TreePlan {
     if (wide > 0.09) for (const u of [-0.58, 0.58]) put(u * wide + lean, wide * rng.range(0.4, 0.52), z, 0.42);
     put(lean * 0.6, wide > 0.09 ? wide * rng.range(0.5, 0.62) : wide * 0.95, z + 0.35 * (1 - f), wide > 0.09 ? 0.12 : 0.25);
   }
-  // Its foot is uneven: single boughs hang lower than the last tier.
-  for (const u of [-0.75, -0.3, 0.2, 0.62]) {
-    const r = half * rng.range(0.2, 0.3);
-    clumps.push({ x: clamp(u * half * 0.75, -half + r * 1.3, half - r * 1.3), y: rng.range(0.045, 0.085), z: 0.3, rx: r, ry: rng.range(0.03, 0.045), deep: 0.5, leaf: 0.0085, hang: 0.9, tone: 0, of: { x: 0, y: 0.5, rx: half, ry: 0.6 }, turn: [0.34, 0.74] });
+  // Its foot is uneven: single boughs hang lower than the last tier, some almost to the ground, dark.
+  for (const u of [-0.8, -0.42, -0.12, 0.2, 0.5, 0.78]) {
+    const r = half * rng.range(0.13, 0.27);
+    clumps.push({ x: clamp(u * half * 0.75, -half + r * 1.3, half - r * 1.3), y: rng.range(0.035, 0.105), z: rng.range(-0.2, 0.3), rx: r, ry: rng.range(0.024, 0.05), deep: 1.05, leaf: 0.0085, hang: 0.9, tone: 0, of: { x: 0, y: 0.5, rx: half, ry: 0.6 }, turn: [0.34, 0.74] });
   }
   // The leader at the very tip.
   clumps.push({ x: 0, y: 0.957, z: 0, rx: 0.02, ry: 0.032, deep: 0.1, leaf: 0.0075, hang: 0.9, tone: 0 });
@@ -165,6 +167,26 @@ function bush(rng: Random): TreePlan {
   return { clumps, limbs: [], crown: { x: 0, y: 0.35, rx: half * 0.95, ry: 0.62 } };
 }
 
+/** The woods' undergrowth: a few low masses of different sizes run together, highest off its middle, thin at its ends, dark where it meets the ground. */
+function undergrowth(variant: number, rng: Random): TreePlan {
+  const half = ASPECT.under / 2;
+  const peak = [-0.34, 0.22, 0.46][variant % 3]!;
+  const clumps: Clump[] = [];
+  const put = (u: number, v: number, r: number, deep: number, z: number): void => {
+    clumps.push({ x: clamp(u * half, -half + r * 1.25, half - r * 1.25), y: v, z, rx: r, ry: r * rng.range(0.62, 0.8), deep, leaf: 0.038, hang: 0, tone: rng.range(-0.05, 0.04) });
+  };
+  for (let i = 0; i < 9; i++) {
+    const u = -0.86 + (i / 8) * 1.72 + rng.range(-0.06, 0.06);
+    const tall = Math.max(1 - Math.abs(u - peak) * (0.75 + 0.2 * (variant % 2)), 0.16) * rng.range(0.8, 1.05);
+    const r = 0.13 + 0.15 * tall;
+    put(u, tall * 0.7, r, 0.55, -0.4 + 0.01 * i);
+    if (tall > 0.45) put(u + rng.range(-0.1, 0.1), tall * rng.range(0.36, 0.5), r * 0.9, 0.12, 0.2 + 0.01 * i);
+    // Its foot, in its own shade.
+    put(u + rng.range(-0.05, 0.05), 0.11, 0.12, 0.95, 0.4 + 0.01 * i);
+  }
+  return { clumps, limbs: [], crown: { x: peak * half * 0.4, y: 0.3, rx: half, ry: 0.62 } };
+}
+
 /** A stretch of a wood's crowns seen from afar, for the ridges: a few crowns shoulder to shoulder, their feet hidden by the next row's. */
 function canopy(rng: Random): TreePlan {
   const half = ASPECT.canopy / 2;
@@ -188,7 +210,8 @@ function canopy(rng: Random): TreePlan {
       clumps.push({ x: clamp(c.x + u * c.r, -half + rx * 1.2, half - rx * 1.2), y: mid + v * c.r * high, z: z + clumps.length * 0.0001, rx, ry: rx * (c.pointed ? high : 0.86), deep, leaf: 0.03, hang: 0, tone: own, of, turn: [0.26, 0.6] });
     };
     put(0, 0, 1, 0);
-    if (!c.pointed) for (const [u, v, k] of [[-0.55, 0.12, 0.5], [0.52, -0.05, 0.52], [0.05, 0.5, 0.45]] as const) put(u + rng.range(-0.1, 0.1), v, k * rng.range(0.8, 1.15), 0);
+    // The lowest crowns are hidden by the next row's: no more than their mass.
+    if (!c.pointed && i < 6) for (const [u, v, k] of [[-0.55, 0.12, 0.5], [0.52, -0.05, 0.52], [0.05, 0.5, 0.45]] as const) put(u + rng.range(-0.1, 0.1), v, k * rng.range(0.8, 1.15), 0);
   });
   return { clumps, limbs: [], crown: { x: 0, y: 0.45, rx: half * 0.95, ry: 0.6 } };
 }
@@ -260,7 +283,7 @@ const BEHIND = -0.3;
 export function dabPicture(p: TreePicture, out: number[]): void {
   const rng = createRandom(9000 + p.variant * 131 + p.style.length * 17 + p.style.charCodeAt(0));
   const { style } = p;
-  const plan = style === 'sugi' || style === 'hinoki' ? conifer(style === 'hinoki', rng) : style === 'bamboo' ? bamboo(rng) : style === 'bush' ? bush(rng) : style === 'canopy' ? canopy(rng) : broadleaf(style, rng);
+  const plan = style === 'sugi' || style === 'hinoki' ? conifer(style === 'hinoki', rng) : style === 'bamboo' ? bamboo(rng) : style === 'bush' ? bush(rng) : style === 'under' ? undergrowth(p.variant, rng) : style === 'canopy' ? canopy(rng) : broadleaf(style, rng);
   const cx = p.x + p.w / 2;
   const s = p.h;
   const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number): void => {
@@ -299,9 +322,9 @@ export function dabPicture(p: TreePicture, out: number[]): void {
   };
   // The clumps behind, the wood, the rest: each clump from its own stream, so a tree's parts are the same tree's.
   const items = [
-    ...plan.clumps.map((c, i) => ({ z: c.z, wood: false, draw: () => stamp(c, createRandom(p.variant * 7919 + i * 31 + 5)) })),
+    ...plan.clumps.map((c, i) => ({ z: c.fine && p.part === 'all' ? NaN : c.z, wood: false, draw: () => stamp(c, createRandom(p.variant * 7919 + i * 31 + 5)) })),
     ...plan.limbs.map((l) => ({ z: l.z, wood: true, draw: () => limb(l) })),
-  ].sort((a, b) => a.z - b.z);
+  ].filter((it) => !Number.isNaN(it.z)).sort((a, b) => a.z - b.z);
   for (const it of items) if (holds(it.z, it.wood)) it.draw();
 }
 

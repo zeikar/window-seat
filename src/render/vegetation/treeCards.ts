@@ -1,5 +1,5 @@
 import {
-  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector2, ZeroFactor, type IUniform,
+  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
 import { RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
 import { GOLDEN_TREES, type TreeHour } from '../../palette';
@@ -25,7 +25,7 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, bush: 2, canopy: 4 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, bush: 1, under: 3, canopy: 3 };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -40,7 +40,7 @@ export interface TreeDetail {
 export function treePictures(detail: TreeDetail): TreePicture[] {
   const pictures: TreePicture[] = [];
   for (const style of Object.keys(VARIANTS) as TreeStyle[]) {
-    const low = style === 'canopy' || style === 'bush';
+    const low = style === 'canopy' || style === 'bush' || style === 'under';
     for (let v = 0; v < VARIANTS[style]; v++) {
       pictures.push(picture(style, 'all', v, low ? detail.farTexels / 2 : detail.farTexels));
       if (detail.twoCards && !low) for (const part of ['fore', 'stem'] as const) pictures.push(picture(style, part, v, detail.nearTexels));
@@ -120,7 +120,7 @@ const FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform sampler2D uTrees;
 uniform vec3 uGreens[15];
-uniform vec2 uRidgeHaze[RIDGES];
+uniform vec3 uRidges[RIDGES];
 uniform vec3 uBark[2];
 uniform vec3 uTones[2];
 varying vec2 vUv;
@@ -152,6 +152,9 @@ void main() {
   float sun = sunShadow();
   float light = 0.8 * dot(n, key) + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun);
   bool ridge = vTone.y > 1.5;
+  // The ridge's haze and how quiet its woods are.
+  vec3 of = uRidges[ridge ? int(vTone.y - 1.5) : 0];
+  if (ridge) light = mix(light, 0.4, of.z);
   int k = ridge ? 10 : (vTone.y > 0.5 ? 5 : 0);
   vec3 color = mix(uGreens[k], uGreens[k + 1], smoothstep(0.2, 0.6, t.b));
   color = mix(color, uGreens[k + 2], smoothstep(0.18, 0.34, light));
@@ -159,7 +162,9 @@ void main() {
   color = mix(color, uGreens[k + 4], smoothstep(0.78, 0.92, light));
   color *= mix(uTones[0], uTones[1], vTone.x);
   color = mix(color, mix(uBark[0], uBark[1], smoothstep(0.35, 0.8, dot(n, key)) * sun), 1.0 - smoothstep(${f(WOOD_TONE)}, ${f(WOOD_TONE + 0.05)}, t.b));
-  color = ridge ? ridgeHaze(color, normalize(vWorld - cameraPosition), vHeight, uRidgeHaze[int(vTone.y - 1.5)]) : applyAtmosphereAt(color, vWorld);
+  // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
+  color *= ridge ? 1.0 : mix(0.42, 1.0, smoothstep(0.0, vTone.y > 0.5 ? 2.6 : 0.9, vHeight));
+  color = ridge ? ridgeHaze(color, normalize(vWorld - cameraPosition), vHeight, of.xy) : applyAtmosphereAt(color, vWorld);
   gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -182,7 +187,7 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones }, uRidgeHaze: { value: RIDGE_CROWNS.map((_, i) => new Vector2(ridgeFogDepth(i), ridgeFootHeight(i))) } },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
     defines: { RIDGES: RIDGE_CROWNS.length },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
@@ -204,7 +209,7 @@ export function setTreeCardMsaa(card: ShaderMaterial, msaa: boolean): void {
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'] };
 const SALT_TREE_CARD = 0x9d00;
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
@@ -220,7 +225,7 @@ export interface TreePick {
 /** Choose tree `t`'s pictures from its place on the line, into `out`. */
 export function pickTree(t: Readonly<Tree>, seed: number, start: number, pictures: readonly TreePicture[], out: TreePick): TreePick {
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
-  const styles = STYLES[t.fruit ? 'fruit' : t.kind];
+  const styles = STYLES[t.under ? 'under' : t.fruit ? 'fruit' : t.kind];
   const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
   const variant = Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
   let at = 0;
@@ -235,7 +240,7 @@ export function pickTree(t: Readonly<Tree>, seed: number, start: number, picture
 
 /** Write one of a tree's cards as instance `n`, sixteen numbers: `bulge` the leaves' (0: flat), `back` how far it stands behind the tree's place (both crown radii). */
 export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePicture, atlas: { readonly width: number; readonly height: number }, bulge: number, back: number, out: { [i: number]: number }, n: number): void {
-  const bush = p.style === 'bush';
+  const bush = p.style === 'bush' || p.style === 'under';
   const o = n * 16;
   out[o] = t.x;
   out[o + 1] = -FOOT_M;

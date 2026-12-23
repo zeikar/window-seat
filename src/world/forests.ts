@@ -1,6 +1,5 @@
 import {
   CEDAR_STAND_SHARE,
-  FOREST_BUSH_SHARE,
   FOREST_MIX,
   FOREST_TREE_PITCH_M,
   FOREST_TREE_SHARE_BY_ROW,
@@ -12,6 +11,7 @@ import {
   ORCHARD_TREE_SHARE,
   TREE_JITTER,
   TREE_SHAPES,
+  UNDERGROWTH,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { hash01 } from '../sim/random';
@@ -31,7 +31,7 @@ import { clearOfFeatures } from './villages';
  * road, a farm track or a ditch, all of which lie between the parcels.
  * - A forest parcel's cells are about FOREST_TREE_PITCH_M a side; a cell holds a tree (by the
  *   parcel's row, FOREST_TREE_SHARE_BY_ROW), jittered in its cell, and maybe a low bush in the
- *   undergrowth (FOREST_BUSH_SHARE). A parcel is a cedar plantation (CEDAR_STAND_SHARE, mostly
+ *   undergrowth (UNDERGROWTH). A parcel is a cedar plantation (CEDAR_STAND_SHARE, mostly
  *   cedar; on the mountains MOUNTAIN_CEDAR_STAND_SHARE) or a broadleaf wood (mostly broadleaf).
  * - An orchard's cells are ORCHARD_TREE_PITCH_M a side, each a small, round fruit tree (a
  *   bush's shape) at its centre, so they stand in straight rows along and across the line.
@@ -66,6 +66,8 @@ export interface Tree {
   fruit?: true;
   /** A windbreak's cedar (world/farmland.ts): in the open, its boughs reach down to the ground. */
   low?: true;
+  /** The woods' undergrowth: a `bush` lower than it is wide. */
+  under?: true;
 }
 
 /**
@@ -85,9 +87,13 @@ const SALT_BUSH_HEIGHT = STREAM(8);
 const SALT_BUSH_X = STREAM(9);
 const SALT_BUSH_LATERAL = STREAM(10);
 const SALT_BUSH_TURN = STREAM(11);
+const SALT_BUSH_CROWN = STREAM(12);
+const SALT_BUSH_MORE = STREAM(13);
+/** The second and the third of a drift draw from the same streams, this far on in the ids. */
+const DRIFT_IDS = 0x4000;
 /** Cell ids per column of a parcel: more than any parcel has cells across (60 m at the least pitch). */
 const CELL_STRIDE = 32;
-/** A bush stands within this share of its cell's size of the cell's centre, either way. */
+/** A bush in the open stands within this share of its cell's size of the cell's centre, either way. */
 const BUSH_JITTER = 0.45;
 
 /** Trees keep this far in from their parcel's edges, besides their crown (m). */
@@ -118,8 +124,8 @@ interface Planting {
   tree(r: (salt: number) => number): { kind: TreeKind; height: number; fruit?: true } | null;
   /** How far a tree stands from its cell's centre, as a share of the cell, either way. */
   jitter: number;
-  /** Share of cells with a bush in the undergrowth. */
-  bushes: number;
+  /** How much undergrowth stands at its trees' feet, as a share of a forest's (UNDERGROWTH). */
+  undergrowth: number;
 }
 
 const height = (kind: TreeKind, r: number): number => {
@@ -138,7 +144,7 @@ function planting(seed: number, p: LandParcel): Planting | null {
       return {
         pitch: FOREST_TREE_PITCH_M,
         jitter: TREE_JITTER,
-        bushes: FOREST_BUSH_SHARE,
+        undergrowth: 1,
         tree(r) {
           if (r(SALT_TREE) >= share) return null;
           const other = r(SALT_TREE_KIND) < FOREST_MIX;
@@ -151,7 +157,7 @@ function planting(seed: number, p: LandParcel): Planting | null {
       return {
         pitch: ORCHARD_TREE_PITCH_M,
         jitter: 0,
-        bushes: 0,
+        undergrowth: 0,
         tree(r) {
           if (r(SALT_TREE) >= ORCHARD_TREE_SHARE) return null;
           // The upper half of a bush's heights: a row of round crowns.
@@ -163,7 +169,7 @@ function planting(seed: number, p: LandParcel): Planting | null {
       return {
         pitch: GROVE_TREE_PITCH_M,
         jitter: TREE_JITTER,
-        bushes: kind === 'bamboo' ? 0 : FOREST_BUSH_SHARE,
+        undergrowth: kind === 'bamboo' ? 0 : UNDERGROWTH.grove,
         tree(r) {
           if (r(SALT_TREE) >= GROVE_TREE_SHARE) return null;
           return { kind, height: height(kind, r(SALT_TREE_HEIGHT)) };
@@ -213,8 +219,7 @@ function plantParcel(
       const cl = p.lateral0 + TREE_MARGIN_M + cellDepth * (c + 0.5);
       // Plant a tree of `kind` and `height` at the cell's centre plus a jitter (shares of the
       // cell), if its crown stays inside the parcel and clear of every feature.
-      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number, fruit?: true): void => {
-        const crown = h * TREE_SHAPES[kind].crown;
+      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number, as: Pick<Tree, 'fruit' | 'under'> = {}, crown = h * TREE_SHAPES[kind].crown): void => {
         const x = cx + cellLength * jx;
         const lateral = cl + cellDepth * jl;
         if (x < start || x >= end) return;
@@ -222,17 +227,35 @@ function plantParcel(
         if (lateral - crown < p.lateral0 + TREE_MARGIN_M || lateral + crown > p.lateral1 - TREE_MARGIN_M) return;
         if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
         if (!woodsPresent(seed, x)) return;
-        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2, ...(fruit ? { fruit } : {}) });
+        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2, ...as });
       };
       const tree = plan.tree(r);
       if (tree) {
         const jitter = (salt: number): number => (r(salt) * 2 - 1) * plan.jitter;
-        plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN), tree.fruit);
+        plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN), tree.fruit ? { fruit: true } : {});
       }
-      // Undergrowth: a low bush, hiding the trunks' feet.
-      if (r(SALT_BUSH) < plan.bushes) {
-        const jitter = (salt: number): number => (r(salt) * 2 - 1) * BUSH_JITTER;
-        plant('bush', height('bush', r(SALT_BUSH_HEIGHT)), jitter(SALT_BUSH_X), jitter(SALT_BUSH_LATERAL), r(SALT_BUSH_TURN));
+      // Undergrowth: mounds at a tree's foot, a little nearer than its trunk (a cedar's before its
+      // lowest boughs, which hang to the ground), near the line two or
+      // three joined; a few in the open.
+      const near = cl < UNDERGROWTH.nearM;
+      if (r(SALT_BUSH) < plan.undergrowth * (tree ? UNDERGROWTH.atTree[near ? 0 : 1] : UNDERGROWTH.open)) {
+        const at = (salt: number, jitter: number): number => (r(salt) * 2 - 1) * jitter;
+        const boughs = tree?.kind === 'cedar' ? tree.height * TREE_SHAPES.cedar.crown * 0.6 : 0;
+        let jx = tree ? at(SALT_TREE_X, plan.jitter) + ((r(SALT_BUSH_X) * 2 - 1) * (0.9 + boughs * 0.5)) / cellLength : at(SALT_BUSH_X, BUSH_JITTER);
+        const jl = tree ? at(SALT_TREE_LATERAL, plan.jitter) - (0.3 + boughs + 0.8 * r(SALT_BUSH_LATERAL)) / cellDepth : at(SALT_BUSH_LATERAL, BUSH_JITTER);
+        const more = near && r(SALT_BUSH_MORE) < plan.undergrowth * UNDERGROWTH.second ? (r(SALT_BUSH_MORE + DRIFT_IDS) < UNDERGROWTH.third ? 2 : 1) : 0;
+        const side = r(SALT_BUSH_TURN) < 0.5 ? -1 : 1;
+        let reach = 0;
+        for (let k = 0; k <= more; k++) {
+          const on = (salt: number): number => r(salt + k * DRIFT_IDS);
+          const [low, high] = UNDERGROWTH.heightM;
+          const h = (low + (high - low) * on(SALT_BUSH_HEIGHT) ** 1.6) * (k > 0 ? 0.8 : 1);
+          const crown = h * (UNDERGROWTH.crown[0] + (UNDERGROWTH.crown[1] - UNDERGROWTH.crown[0]) * on(SALT_BUSH_CROWN));
+          // Each overlaps the last, by about a third.
+          if (k > 0) jx += (side * (reach + crown) * 0.68) / cellLength;
+          reach = crown;
+          plant('bush', h, jx, jl + (k * 0.35) / cellDepth, on(SALT_BUSH_TURN), { under: true }, crown);
+        }
       }
     }
   }
