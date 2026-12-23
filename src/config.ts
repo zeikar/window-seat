@@ -69,7 +69,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { cards: false, denseFoliage: false },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1 },
   },
   medium: {
     renderPath: 'hdr',
@@ -86,7 +86,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { cards: true, denseFoliage: false },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
   },
   high: {
     renderPath: 'hdr',
@@ -103,7 +103,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { cards: true, denseFoliage: false },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
   },
   ultra: {
     renderPath: 'hdr',
@@ -120,7 +120,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { cards: true, denseFoliage: true },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
   },
 } as const;
 /**
@@ -386,10 +386,10 @@ export const INTERIOR_VIEW = { pitchDeg: -18, yawDeg: 0, fovDeg: 24 } as const;
  */
 export const AERIAL_START_M = 15;
 /**
- * How high a far ridge climbs (the sine of its elevation, about 5°) before its haze is all the
+ * How high a far ridge climbs (the sine of its elevation, about 2°; their crests stand at about 3) before its haze is all the
  * hour's own (palette.ts, hazeAway and hazeSunward); lower, it is partly the horizon's light.
  */
-export const AERIAL_SKY_LIFT = 0.085;
+export const AERIAL_SKY_LIFT = 0.04;
 /** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
 export const AERIAL_SKY_SAMPLES = 13;
 /** Width (texels) of the shared toon ramp texture. */
@@ -677,7 +677,7 @@ export const FAR_BAND_MAX = 3000;
  */
 export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: boolean; readonly crest: readonly [number, number] }[] = [
   { tileM: 50, spurs: false, crest: [0, 1] },
-  { tileM: 1600 / 3, spurs: true, crest: [44, 52] },
+  { tileM: 1600 / 3, spurs: true, crest: [30, 36] },
 ];
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;
@@ -786,10 +786,10 @@ export const RIDGE_LAYERS: readonly {
 }[] = [
   // The nearest slope: bumpy and dark, hiding the far plain. In places a wooded hill over the
   // fields, in others only the tree line at its foot, so it never reads as one long wall.
-  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 30, swell: { wavelength: 380, low: 0.1 } },
-  { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
-  { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
-  { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 26, swell: { wavelength: 380, low: 0.1 } },
+  { depth: 450, step: 20, wavelength: 320, minHeight: 10, maxHeight: 48 },
+  { depth: 1100, step: 40, wavelength: 700, minHeight: 31, maxHeight: 105 },
+  { depth: 2400, step: 50, wavelength: 1500, minHeight: 74, maxHeight: 230 },
 ];
 
 // Line layout (world/biomes.ts, world/line.ts)
@@ -1418,8 +1418,11 @@ export const TUNNEL_LAMP_END_MARGIN_M = 6;
 export const TUNNEL_LAMP_HEIGHT = 2.2;
 /** A lamp fitting's size: along the line, up, and out from the wall (m). */
 export const TUNNEL_LAMP_SIZE: readonly [number, number, number] = [0.42, 0.16, 0.12];
-/** Half-size of the pool of light a lamp casts on the wall: along the line and up (m). */
-export const TUNNEL_LAMP_GLOW_M: readonly [number, number] = [1.2, 0.75];
+/**
+ * Half-size of the pool of light a lamp casts on the wall: along the line and up (m), where it has faded
+ * to nothing. Its plane stays on the wall: no higher than a little past the springline.
+ */
+export const TUNNEL_LAMP_GLOW_M: readonly [number, number] = [1.5, 0.77];
 /**
  * Darkness (world/tunnel.ts, tunnelDarkness) ramps from 0 to 1 over this length centred on each
  * portal (m): about the stretch of wall the window shows, so it is full once only the wall is in
@@ -1956,8 +1959,14 @@ export const GARDEN_TREES = {
 /** Forest trees: grid pitch (m), share of grid cells holding a tree per row (world/landuse.ts, parcelRow; nearest first). */
 export const FOREST_TREE_PITCH_M = 6.5;
 export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
-/** Share of forest cells with a low bush in the undergrowth (its shape is TREE_SHAPES.bush). */
-export const FOREST_BUSH_SHARE = 0.55;
+/**
+ * The undergrowth of a forest and a broadleaf grove (world/forests.ts): mounds, lower than they are
+ * wide, at the feet of the trees. The share of trees with one, near the line (within `nearM` of it)
+ * and farther off, and of the cells without a tree; near the line, the shares of those joined by a
+ * second and a third, into one drift; their height, most near the lowest, and their crown's radius
+ * over their height. A grove, tended, has this share of a forest's (`grove`).
+ */
+export const UNDERGROWTH = { atTree: [1, 0.4], open: 0.08, nearM: 48, second: 0.6, third: 0.45, grove: 0.4, heightM: [0.7, 2.5], crown: [0.6, 1] } as const;
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
 /**
@@ -1971,7 +1980,7 @@ export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 export const FOREST_MIX = 0.12;
 /**
  * Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. A
- * `bush` is the forest's undergrowth: one low broadleaf lump, hiding the trunks' feet. A
+ * `bush` is a garden's or an orchard's (the woods' undergrowth has its own: UNDERGROWTH). A
  * `bamboo` is a clump of tall culms under drooping plumes of leaves, in a bamboo grove.
  */
 export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamboo', { minHeight: number; maxHeight: number; crown: number }>> = {
@@ -1981,27 +1990,52 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamb
   bamboo: { minHeight: 8, maxHeight: 12, crown: 0.24 },
 };
 /**
- * How a tree is drawn (render/vegetation/treeForms.ts): a handful of flat leafy masses at their
- * own depths, all facing the line (the camera never turns), and a trunk. The rows of the land use
- * (LANDUSE_ROW_EDGES) set how many: a tree's distance from the line never changes, so a cheaper
- * form further out never pops. `rowsM` are where the second and third forms start (m from the
- * line).
- */
-export const TREE_FORMS = { rowsM: [48, 90] } as const;
-/**
- * The trees' share of the wind (WIND, render/vegetation/foliage.ts): how far a tree's top bends at
+ * The trees' share of the wind (WIND, render/vegetation/treeCards.ts): how far a tree's top bends at
  * `atM` high under a full lean of 1 (m; the bend grows as the height to `power`), and how far a
  * mass of leaves shifts in its own time (m). A crown is drawn that much inside the description's.
  */
 export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
-/** Quads of leaves a mass is made of, on the presets with cards, and with the denser foliage (Ultra). */
-export const LEAF_CARDS = { quads: 5, dense: 7 } as const;
 /**
- * The most parts (masses and trunks) one chunk’s trees draw: a slot’s instance pool. The most over
- * 60 seeds × 300 chunks is 4 295 (an orchard behind a grove); treeForms.test.ts keeps a sample
- * within 80% of it. A chunk beyond it would drop its farthest trees, not fail.
+ * A tree is painted cards facing the line (#136; render/vegetation/treeCards.ts): within
+ * `twoWithinM` of the line, from Medium up, its leaves on a card bulging `bulge` crown radii
+ * towards it (`cells` a side) and its wood on a flat one `back` radii behind; else one flat card. A
+ * tree's distance from the line never changes, so none changes form.
  */
-export const MAX_TREE_PARTS = 5376;
+export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
+/**
+ * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
+ * seeds × 300 chunks is 923 trees, 138 of them near ones; treeCards.test.ts keeps a sample within
+ * 80% of both. A chunk beyond them would drop its farthest trees, not fail.
+ */
+export const MAX_TREE_CARDS = { flat: 1280, crowns: 240 } as const;
+/**
+ * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
+ * the nearest first: the metres along the line a card, and between two rows towards the line; the
+ * most rows; a card's height from the scrub to the old stands (m), how long a stand is (m), and how far its
+ * light and shade draw together (0–1), so a wood quietens with distance.
+ */
+export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: number; readonly rows: number; readonly heightM: readonly [number, number]; readonly standM: number; readonly calm: number }[] = [
+  { alongM: 10, rowM: 5, rows: 8, heightM: [5, 11], standM: 46, calm: 0.15 },
+  { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.45 },
+];
+/**
+ * The rows of treetops laid over the wooded ridges' slopes between and below their cards
+ * (render/worldMaterials.ts), from the cards' own pictures: a picture's height (m), and how far down
+ * the slope the next row stands, in picture heights.
+ */
+export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
+/**
+ * A preset with one row of ridge cards (Low) has them for the skyline alone: farther apart (times
+ * `alongM`), and without this much of their foot, where the slope shows the same woods.
+ */
+export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length. */
+export const MAX_RIDGE_CARDS = 1792;
+/**
+ * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
+ * ride starts, and how far beyond the window's edge a tree, or its shadow, has its own already (m).
+ */
+export const TREE_PAINT = { perFrame: 1, aheadM: 10 } as const;
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
  * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),
@@ -2013,7 +2047,7 @@ export const ORCHARD_TREE_SHARE = 0.93;
 /**
  * A grove parcel is a bamboo grove (this share of them) or a broadleaf grove: clumps on a grid
  * this far apart (m), jittered as forest trees are, a cell holding one with GROVE_TREE_SHARE. A
- * broadleaf grove has the forest's undergrowth (FOREST_BUSH_SHARE); a bamboo grove has none.
+ * broadleaf grove has the forest's undergrowth (UNDERGROWTH); a bamboo grove has none.
  */
 export const GROVE_BAMBOO_SHARE = 0.5;
 export const GROVE_TREE_PITCH_M = 5.2;

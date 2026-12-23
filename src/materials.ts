@@ -474,7 +474,10 @@ export const PADDY_ROWS = {
  *   from the sun to the one across, and on to the sunward one;
  * - `down`, `deep`: between which slopes of the view it deepens, close by, and how far;
  * - `strokes`, `breaks`: how far a wave's slope moves those two passages, which breaks them up;
- * - `shade`, `dark`, `light`: how much its slope darkens or lightens the paint, and the most.
+ * - `shade`, `dark`, `light`: how much its slope darkens or lightens the paint, and the most;
+ * - `round`: close round the sun's own direction, from the cosine `none` to `full`, it is `deeper`
+ *   by that share, so that the sun's path shows on a sea as bright as gold. It begins 19° from the
+ *   sun: the golden hour's stands farther than that outside the frame.
  */
 export const WATER_PAINT = {
   across: [0.18, 0.6],
@@ -486,6 +489,7 @@ export const WATER_PAINT = {
   shade: 3.5,
   dark: 0.22,
   light: 0.3,
+  round: { none: 0.945, full: 0.98, deeper: 0.7 },
 } as const;
 
 /**
@@ -705,29 +709,6 @@ export const ORM_OCCLUSION_SCALE = 2;
 export const BLADES = {
   grass: { normalBlend: 0.8, rampSoftness: 0.03, rootOcclusion: 0.55, translucency: 0.55, translucencyPower: 2, straw: 0.7 },
   rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
-} as const;
-
-/**
- * The leaf cards (#65; render/vegetation/foliage.ts), which shade in the surface family's ramp
- * with a crown's normals:
- * - `rampSoftness`: the ramp's band-edge half-width, wide: a crown turns from light to shadow as
- *   one soft mass; `wrap`: how far the light wraps round it (N·L is measured from −wrap);
- * - `leafNormal`: how far a painted leaf tilts the crown's normal, which breaks that edge up into
- *   leaves;
- * - `occlusion`: the sky's light left deep between the leaves;
- * - `translucency`, `translucencyPower`: the sunlight through leaves seen against the sun, as a
- *   blade's (BLADES);
- * - `selfShadowM`: how far towards the sun a leaf looks its cast shadow up (m), past the leaves of
- *   its own mass, so a crown is not flecked by them.
- */
-export const LEAVES = {
-  rampSoftness: 0.13,
-  wrap: 0.18,
-  leafNormal: 0.55,
-  occlusion: 0.55,
-  translucency: 0.5,
-  translucencyPower: 2,
-  selfShadowM: 1.2,
 } as const;
 
 /**

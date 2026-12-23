@@ -208,8 +208,9 @@ const HOURS = { GOLDEN_HOUR, SUMMER_DAY, ACTIVE_PALETTE };
 
 /** Words of a light, or of what it does. */
 const LIGHT_WORDS = /sun|sky|haze|shad(?:e|ow)|light|lit(?![a-z])|glow|ambient|mirror|reflect|fog|gilt|lamp|bright|cloud|dusk|noon|evening/i;
-/** Those in the tables that are no light of the hour: lamps, what they light, and a button's highlight. */
+/** Those in the tables that are no light of the hour: lamps, what they light (the sash bar's edge to the ceiling's), and a button's highlight. */
 const LAMPS = [
+  'CARRIAGE.sashLit',
   'TUNNEL.lamp', 'TUNNEL.lampGlow', 'POSTER.light', 'UI_COLORS.highlightOpacity', 'STATION.lampHousing', 'STATION.lampTube',
   'CROSSING.lampLit', 'CROSSING.lampUnlit', 'CROSSING.lampLight', 'CROSSING.lampShade', 'VILLAGE.windowLit',
 ];

@@ -165,6 +165,18 @@ export interface Palette {
   /** Young rice standing in the paddy water as the ground paints it, dark → light, and its blades, root → tip. */
   readonly rice: readonly [number, number, number];
   readonly riceBlade: readonly [number, number, number];
+  /**
+   * The trees (#136; render/vegetation/treeCards.ts), painted from one set of pictures at every hour:
+   * five greens each for the broadleaved, the conifers and the woods on the ridges, from the deepest
+   * shade to the brightest light; bark in the shade and in the sun; and what a tree's greens are
+   * multiplied by (linear), from the coolest tree to the warmest.
+   */
+  readonly treeBroad: readonly number[];
+  readonly treeConifer: readonly number[];
+  readonly treeWood: readonly number[];
+  readonly treeBark: readonly [shade: number, sun: number];
+  readonly treeCool: readonly [number, number, number];
+  readonly treeWarm: readonly [number, number, number];
   /** A dry field's turned soil, and the straw left standing on its ridges. */
   readonly fieldSoil: number;
   readonly stubble: number;
@@ -295,7 +307,13 @@ export const GOLDEN_HOUR: Palette = {
   fieldSoil: 0x6b5530,
   stubble: 0xd2be5a,
   track: [0x8f7c5e, 0xa59170, 0xad9978],
-  ridge: [0x3f6266, 0x587a9a, 0x6f98c4, 0x86a8d2],
+  treeBroad: [0x27494f, 0x396a5c, 0x94a43c, 0xecb648, 0xffe698],
+  treeConifer: [0x20424d, 0x2f5a57, 0x788a3a, 0xd8a044, 0xffdc88],
+  treeWood: [0x2e5963, 0x3f7268, 0x949a3a, 0xeaba44, 0xffe488],
+  treeBark: [0x4a3b48, 0xd08a5a],
+  treeCool: [0.86, 0.95, 1.06],
+  treeWarm: [1.12, 1.03, 0.86],
+  ridge: [0x3f6266, 0x587a9a, 0x6894ac, 0x8cb2bc],
   ridgeSunward: [0xc08a4c, 0xd89a60, 0xf0ac70, 0xffc880],
   ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
 
@@ -381,6 +399,10 @@ export const SUMMER_DAY: Palette = {
   fieldSoil: 0x6f8a3c,
   stubble: 0x9ed04c,
   track: [0xb09a78, 0xcbb692, 0xdccaa8],
+  treeBroad: [0x145252, 0x1f7352, 0x4fa336, 0x93d044, 0xdaf27c],
+  treeConifer: [0x114650, 0x1a6250, 0x37893e, 0x74b844, 0xb9df6c],
+  treeWood: [0x175c58, 0x23785a, 0x3f9648, 0x74bb4c, 0xb0d968],
+  treeBark: [0x4a3f4c, 0xc09470],
   ridge: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
   ridgeSunward: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
   ridgeLit: [0x4f9a5c, 0x5a96a4, 0x70aad2, 0x98cdea],
@@ -476,6 +498,18 @@ export const CARRIAGE = {
   wall: 0xedecee,
   /** Light grey metal: the window frame and mullion, panel seams and poster frames. */
   trim: 0xc3c9d1,
+  /**
+   * The same paint in the window's reveal, by its depth: at the glass, where the light comes in, deep
+   * in towards the room, and on the worn lip at the room's edge.
+   */
+  reveal: 0xdcd9d0,
+  revealDeep: 0xaca79c,
+  revealLip: 0xcfcbc2,
+  /** The narrow pane's sash bar, bare aluminium, its edge to the ceiling lights and its underside, and its two catches. */
+  sash: 0xa6acb4,
+  sashLit: 0xd3d8de,
+  sashUnder: 0x666c75,
+  sashCatch: 0x8b9097,
   /** Brushed stainless: grab poles, the luggage rack and the strap rail. */
   stainless: 0xdde2e8,
   /** The stainless kick plate, in the shade under the bench's cushion. */
@@ -486,15 +520,19 @@ export const CARRIAGE = {
    * Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion, and
    * bluer, so it stays blue cloth in the interior's near-neutral shade.
    */
-  seatBack: 0xb8c4f6,
+  seatBack: 0xb0c4ff,
   /** Over the baked ad posters. */
   poster: NEUTRAL_ALBEDO,
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */
   strap: 0xf4f0e4,
   /** Over the strap: its band, a greyer vinyl than the handle. */
-  strapBand: 0xd8d4cc,
+  strapBand: 0xb9b2a4,
+  /** Its sleeve on the rail and the socket the handle hangs in: a dark grey plastic. */
+  strapSleeve: 0x747880,
+  /** Where hands have worn the handle: a deeper ivory. */
+  strapWorn: 0xe2d2b0,
   /** The tips of the moquette's pile, seen along it, and where it is worn: a dusty blue. */
-  pileSheen: 0x8e9ed0,
+  pileSheen: 0x7a96da,
   /**
    * The faint tint of the window glass: dark, as clean glass only takes a little light away. It
    * lies unlit over the whole view, so a pale one veils every dark in it (#128).
@@ -521,7 +559,7 @@ export const TUNNEL = {
   joint: 0x15151f,
   /** A lamp's fitting: a warm white. */
   lamp: 0xfff1cc,
-  /** The pool of light a lamp casts on the wall, added in bands over the wall. */
+  /** The pool of light a lamp casts on the wall, added over it at its brightest. */
   lampGlow: 0x8a6a3c,
   /** The portal faces: weathered concrete. */
   portal: 0xa9a297,

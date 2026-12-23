@@ -72,6 +72,11 @@ export interface LookUniforms {
   uRidge: IUniform<Color[]>;
   uRidgeSunward: IUniform<Color[]>;
   uRidgeLit: IUniform<Color[]>;
+  /** The trees' (render/vegetation/treeCards.ts): five greens each for the broadleaved, the conifers and the ridges' woods, these last by themselves too, the same colours; the bark; and what the coolest and the warmest tree's greens are multiplied by. */
+  uTreeGreens: IUniform<Color[]>;
+  uWoodGreens: IUniform<Color[]>;
+  uTreeBark: IUniform<Color[]>;
+  uTreeTones: IUniform<Color[]>;
   /** The water's paint (render/water/waterShading.ts): away from the sun, across, towards it, and what it deepens to; its share of what is mirrored, and the least that mirrors. */
   uWaterPaint: IUniform<Color[]>;
   uWaterMirror: IUniform<Vector3>;
@@ -135,6 +140,9 @@ export function sunDirection(palette: Pick<Palette, 'sunAzimuthDeg' | 'sunElevat
   return target.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 }
 
+/** How many greens a kind of tree has. */
+const TREE_GREENS = 5;
+
 export function createLook(palette: Palette): Look {
   const ramp = new DataTexture(
     buildRampData(palette.ramp, RAMP_TEXTURE_WIDTH),
@@ -152,6 +160,7 @@ export function createLook(palette: Palette): Look {
 
   const color = (): IUniform<Color> => ({ value: new Color() });
   const colors = (list: readonly number[]): IUniform<Color[]> => ({ value: list.map(() => new Color()) });
+  const treeGreens = Array.from({ length: 3 * TREE_GREENS }, () => new Color());
   const uniforms: LookUniforms = {
     uSunDir: { value: new Vector3() },
     uSunColor: color(),
@@ -191,6 +200,10 @@ export function createLook(palette: Palette): Look {
     uRidge: colors(palette.ridge),
     uRidgeSunward: colors(palette.ridgeSunward),
     uRidgeLit: colors(palette.ridgeLit),
+    uTreeGreens: { value: treeGreens },
+    uWoodGreens: { value: treeGreens.slice(2 * TREE_GREENS) },
+    uTreeBark: colors(palette.treeBark),
+    uTreeTones: { value: [new Color(), new Color()] },
     uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
     uWaterMirror: { value: new Vector3() },
     uRampEdges: { value: new Vector2() },
@@ -271,6 +284,15 @@ export function applyPalette(look: Look, palette: Palette): void {
   setColors(u.uRidge, palette.ridge);
   setColors(u.uRidgeLit, palette.ridgeLit);
   setColors(u.uRidgeSunward, palette.ridgeSunward);
+  const greens = u.uTreeGreens.value;
+  for (let i = 0; i < TREE_GREENS; i++) {
+    greens[i]!.set(palette.treeBroad[i]!);
+    greens[TREE_GREENS + i]!.set(palette.treeConifer[i]!);
+    greens[2 * TREE_GREENS + i]!.set(palette.treeWood[i]!);
+  }
+  setColors(u.uTreeBark, palette.treeBark);
+  u.uTreeTones.value[0]!.fromArray(palette.treeCool);
+  u.uTreeTones.value[1]!.fromArray(palette.treeWarm);
   const water = u.uWaterPaint.value;
   water[0]!.set(palette.waterAway);
   water[1]!.set(palette.waterAcross);

@@ -83,8 +83,10 @@ vec3 waterPaint(vec3 dir, vec2 slope) {
   float down = ${f(PAINT.deep)} * smoothstep(${f(PAINT.down[0])}, ${f(PAINT.down[1])}, -dir.y + ${f(PAINT.breaks)} * wave);
   vec3 low = mix(mix(uWaterPaint[0], uWaterPaint[1], across), uWaterPaint[2], sunward);
   // Towards the sun one looks down into a paler gold, not the deep blue: half blue and half gold would be grey.
-  vec3 deep = mix(uWaterPaint[3], mix(uWaterPaint[1], uWaterPaint[2], 0.75), sunward);
-  return mix(low, deep, down) * (1.0 + clamp(${f(PAINT.shade)} * wave, ${f(-PAINT.dark)}, ${f(PAINT.light)}));
+  vec3 deep = mix(uWaterPaint[3], mix(uWaterPaint[1], uWaterPaint[2], 0.5), sunward);
+  // Close round the sun's own direction the sea is deeper, or its path wouldn't show on the gold.
+  float round = 1.0 - ${f(PAINT.round.deeper)} * smoothstep(${f(PAINT.round.none)}, ${f(PAINT.round.full)}, dot(dir.xz, uSunFlat));
+  return mix(low, deep, down) * round * (1.0 + clamp(${f(PAINT.shade)} * wave, ${f(-PAINT.dark)}, ${f(PAINT.light)}));
 }
 
 vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float lit) {
