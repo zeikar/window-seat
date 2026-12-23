@@ -52,16 +52,20 @@ const smooth = (a: number, b: number, v: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** How far along the line to each side the train can be and still see `out` m from the eye (m). */
+const viewHalf = (out: number): number => Math.min(VIEW_HALF_WIDTH_TAN, HILL_WOODS.viewTan) * out;
+/** Within the tunnel the window shows its wall. */
+const walled = (eye: number, length: number): boolean => eye > 6 && eye < length - 6;
+
 /** Whether a tree at `u` m from the entrance is ever in view from the train: not behind the hill, nor above the window. */
 function seen(hill: TunnelHill, u: number, lateral: number, ground: number, top: number): boolean {
   const length = hill.x1 - hill.x0;
   const out = lateral + EYE_OUT;
   if (ground - CAMERA_HEIGHT > out * VIEW_UP_TAN) return false;
-  const half = Math.min(VIEW_HALF_WIDTH_TAN, HILL_WOODS.viewTan) * out;
+  const half = viewHalf(out);
   for (let k = -2; k <= 2; k++) {
     const eye = u + (k / 2) * half;
-    // Within the tunnel the window shows its wall.
-    if (eye > 6 && eye < length - 6) continue;
+    if (walled(eye, length)) continue;
     let clear = true;
     for (let i = 1; i <= 7 && clear; i++) {
       const t = 1 - (1 - (PORTAL_FACE_LATERAL + EYE_OUT) / out) * (i / 8);
@@ -102,10 +106,9 @@ export function generateHillWoods(seed: number, start: number, length: number): 
       }
     }
     // Plant one with its trunk at `u`, `lateral`, if it stands on the hill and the train can see it.
-    const plant = (tree: Pick<Tree, 'kind' | 'under'>, height: number, crown: number, u: number, lateral: number, turn: number, rank: number): boolean => {
+    const plant = (tree: Pick<Tree, 'kind' | 'under'>, height: number, crown: number, u: number, lateral: number, turn: number, rank: number, ground = at(u, lateral)): boolean => {
       const x = hill.x0 + u;
       if (x < 0 || x >= length || (tree.under ? lateral - 0.3 : lateral - crown - HILL_WOODS.clearM) < PORTAL_FACE_LATERAL) return false;
-      const ground = at(u, lateral);
       // On the hill, its crown within the hill's own land; over the cutting, back from the face's edge.
       const over = Math.max(-u, u - long, 0) + crown;
       if (ground <= -TUNNEL_HILL_SINK_M * 0.5 || over > tunnelHillReach(lateral)) return false;
@@ -129,10 +132,14 @@ export function generateHillWoods(seed: number, start: number, length: number): 
         const r = (k: number): number => hash01(own, (a + 512) * STRIDE + row, SALT + k);
         const u = (a + 0.5 + (r(0) * 2 - 1) * TREE_JITTER) * pitch;
         const lateral = PORTAL_FACE_LATERAL + (row + 0.5 + (r(1) * 2 - 1) * TREE_JITTER) * pitch;
+        // Over the tunnel's middle, out of sight from either end: nothing to work out.
+        const half = viewHalf(lateral + EYE_OUT);
+        if (walled(u - half, long) && walled(u + half, long)) continue;
         // Evenly over the hill: those left out leave no bare stretch.
         const rank = ((((a * 2 + row) % 5) + 5) % 5) / 5;
         // The wood is full where the hill stands clear of the field and the cutting.
-        const full = smooth(HILL_WOODS.edgeM[0], HILL_WOODS.edgeM[1], at(u, lateral)) * smooth(-4, 7, lateral - PORTAL_FACE_LATERAL);
+        const ground = at(u, lateral);
+        const full = smooth(HILL_WOODS.edgeM[0], HILL_WOODS.edgeM[1], ground) * smooth(-4, 7, lateral - PORTAL_FACE_LATERAL);
         const far = smooth(TREE_CARDS.twoWithinM - 14, TREE_CARDS.twoWithinM + 10, lateral);
         if (r(2) < full * (HILL_WOODS.share[0] + (HILL_WOODS.share[1] - HILL_WOODS.share[0]) * far)) {
           const patch = valueNoise1D(seed, SALT_STAND, (start + hill.x0 + u) / HILL_WOODS.standM + lateral / HILL_WOODS.standM);
@@ -141,7 +148,7 @@ export function generateHillWoods(seed: number, start: number, length: number): 
           const height = (shape.minHeight + (shape.maxHeight - shape.minHeight) * r(4)) * (0.6 + 0.4 * smooth(0, 24, lateral - PORTAL_FACE_LATERAL));
           const crown = height * shape.crown;
           // Undergrowth at its foot, so that no trunk ends in the open.
-          if (plant({ kind }, height, crown, u, lateral, r(5), rank)) {
+          if (plant({ kind }, height, crown, u, lateral, r(5), rank, ground)) {
             for (let k = 0; k < (kind === 'broadleaf' || far < 0.5 ? 2 : 1); k++) {
               const [h, c] = mound(UNDERGROWTH.heightM[0] + 0.5, r(24 + k), r(32 + k));
               plant({ kind: 'bush', under: true }, h, c, u + (k === 0 ? r(40) - 0.5 : r(41) < 0.5 ? -c : c), lateral - 0.4 - 0.8 * r(48 + k), r(56 + k), rank);
@@ -149,7 +156,7 @@ export function generateHillWoods(seed: number, start: number, length: number): 
           }
         } else if (full > 0.5 && r(16) < HILL_WOODS.scrub) {
           const [h, c] = mound(UNDERGROWTH.heightM[0] + 0.3, r(24), r(32));
-          plant({ kind: 'bush', under: true }, h, c, u, lateral, r(56), rank);
+          plant({ kind: 'bush', under: true }, h, c, u, lateral, r(56), rank, ground);
         }
       }
     }
@@ -162,7 +169,9 @@ export function generateHillWoods(seed: number, start: number, length: number): 
         // How far along the hill reaches here: where it is still `footM` high.
         let on = 0;
         let off = tunnelHillReach(l);
-        for (let i = 0; i < 9; i++) {
+        // Only where that lies in this stretch of the line.
+        const here = hill.x0 + Math.max(u(0), u(off)) >= 0 && hill.x0 + Math.min(u(0), u(off)) < length;
+        for (let i = 0; here && i < 9; i++) {
           const mid = (on + off) / 2;
           if (at(u(mid), l) > HILL_WOODS.footM) on = mid;
           else off = mid;
