@@ -27,7 +27,7 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights, type Biome } from './biomes';
-import { farmContent, type Greenhouse } from './farmland';
+import { farmContent, type FarmThing, type Greenhouse } from './farmland';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot, type LotCorner, type LotFront } from './hamlets';
@@ -117,6 +117,7 @@ export interface VillageContent {
   trees: Tree[];
   props: Prop[];
   greenhouses: Greenhouse[];
+  farmThings: FarmThing[];
 }
 
 // Hash streams, keyed by a lot's parcel id (world/landuse.ts).
@@ -193,7 +194,7 @@ export function clearOfFeatures(
  * with positions chunk-local to `start`.
  */
 export function generateVillage(seed: number, start: number, end: number): VillageContent {
-  const out: VillageContent = { houses: [], vendingMachines: [], trees: [], props: [], greenhouses: [] };
+  const out: VillageContent = { houses: [], vendingMachines: [], trees: [], props: [], greenhouses: [], farmThings: [] };
   const keep = <T extends { x: number }>(from: readonly T[], to: T[]): void => {
     for (const o of from) if (o.x >= start && o.x < end) to.push({ ...o, x: o.x - start });
   };
@@ -209,11 +210,12 @@ export function generateVillage(seed: number, start: number, end: number): Villa
     if (p.farm) {
       const own = farmContent(seed, p, p.farm);
       // Each house by its own number, as if it stood on a lot of its own.
-      const all: VillageContent = { ...own, houses: own.houses.map((h) => h.house), vendingMachines: [] };
+      const all: VillageContent = { ...own, houses: own.houses.map((h) => h.house), vendingMachines: [], props: [], farmThings: own.things };
       own.houses.forEach(({ house, id }) => fitHouse(seed, { ...p, id }, house, all));
       keep(all.houses, out.houses);
       keep(all.trees, out.trees);
       keep(all.greenhouses, out.greenhouses);
+      keep(all.farmThings, out.farmThings);
     }
     if (p.shrine) keep(shrineTrees(seed, p, p.shrine), out.trees);
     if (p.plot) {
@@ -245,7 +247,7 @@ const clearOf = (taken: readonly LandBox[], b: LandBox, gap: number): boolean =>
 
 /** Everything standing on one lot, in its parcel's frame. */
 export function lotContent(seed: number, p: LandParcel, lot: HamletLot): VillageContent {
-  const out: VillageContent = { houses: [], vendingMachines: [], trees: [], props: [], greenhouses: [] };
+  const out: VillageContent = { houses: [], vendingMachines: [], trees: [], props: [], greenhouses: [], farmThings: [] };
   if (lot.yard) furnishYard(seed, p, lot, lot.yard, out);
   // Its entrance is kept clear, as wide as its walls open and as deep as a gate's swing.
   const across = lot.front === '-x' || lot.front === '+x';

@@ -36,7 +36,7 @@ import {
 import { hash01 } from '../sim/random';
 import { BIOMES, biomeWeights, emptyWeights, segmentIndexAt, segmentStart, segmentStretches, type Biome, type BiomeWeights } from './biomes';
 import { landReach } from './coast';
-import { FARM_LOT_IDS, farmLots, type FarmLot } from './farmland';
+import { FARM_LOT_IDS, farmLots, fieldBanks, type FarmLot } from './farmland';
 import type { FootprintSource } from './gauge';
 import { furnishLot, layoutZone, lotCorner, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
 import { featuresIn, segmentFeatures, type CrossingFeature, type LineFeature } from './line';
@@ -107,8 +107,8 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * agree at their edges.
  */
 
-export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'forest', 'verge', 'farm'] as const;
-/** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land, forest, a grassy plot by a road, or a farmstead's or its greenhouses' land out in the fields. */
+export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'forest', 'verge', 'farm', 'bank'] as const;
+/** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land, forest, a grassy plot by a road, a farmstead's or greenhouses' land out in the fields, or a grassy bank along a field's edge. */
 export type ParcelKind = (typeof PARCEL_KINDS)[number];
 export const ROAD_KINDS = ['lane', 'track'] as const;
 /** A paved lane (a crossing's road running on, or a hamlet's: world/hamlets.ts) or an earth farm track. */
@@ -548,6 +548,7 @@ function computeSegment(seed: number, k: number): SegmentLayout {
   const parcels: LandParcel[] = [];
   const verges: Omit<LandParcel, 'id'>[] = [];
   const farms: Omit<LandParcel, 'id'>[] = [];
+  const banks: Omit<LandParcel, 'id'>[] = [];
   // Boundary i's cross track or lane has id k · stride + i; the last is the next segment's first.
   const boundaryId = (i: number): number => (i === n ? (k + 1) * LAND_ID_STRIDE : k * LAND_ID_STRIDE + i);
   let next = k * LAND_ID_STRIDE + n;
@@ -772,7 +773,11 @@ function computeSegment(seed: number, k: number): SegmentLayout {
       p.x1 -= widthM;
     }
     // A farmstead or greenhouses out in the fields (world/farmland.ts), off what is left.
-    if (after && uses.every((u) => u === 'farm' || u === 'dry')) farms.push(...farmLots(seed, block, mine, after));
+    if (after && uses.every((u) => u === 'farm' || u === 'dry')) {
+      const own = farmLots(seed, block, i, mine, after);
+      farms.push(...own);
+      banks.push(...fieldBanks(seed, block, mine, own));
+    }
     parcels.push(...mine);
   }
   // The shrine grove of the segment's village takes one of its lots (not one of the village before
@@ -790,6 +795,7 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     parcels.push({ id: id(), ...f });
     for (let i = 1; i < FARM_LOT_IDS; i++) id();
   }
+  for (const b of banks) parcels.push({ id: id(), ...b });
   // The street corners, once every road round the lots is laid.
   const after = crossRoads[n];
   const streets = after ? [...roads, after] : roads;

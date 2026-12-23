@@ -31,7 +31,7 @@ import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
-import type { Greenhouse } from './farmland';
+import type { FarmThing, Greenhouse } from './farmland';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
@@ -229,6 +229,8 @@ export interface ChunkDescription {
     props: Prop[];
     /** The greenhouses on the farms' land out in the fields (world/farmland.ts). */
     greenhouses: Greenhouse[];
+    /** The trucks and crates standing there. */
+    farmThings: FarmThing[];
     /**
      * The block walls and hedges along the hamlets' lots overlapping the chunk
      * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
@@ -571,6 +573,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       trees: [...generateForest(s, start, end), ...village.trees],
       props: village.props,
       greenhouses: village.greenhouses,
+      farmThings: village.farmThings,
       hamletEdges: generateHamletEdges(s, start, end),
       shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),

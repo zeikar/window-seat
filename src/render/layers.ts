@@ -99,6 +99,8 @@ export const GROUND_COVER_DRAW: GroundCoverDraw = {
   verge: 'grass',
   // A farm's land round its swept yard.
   farm: 'grass',
+  // A field's grassy bank (render/banks.ts).
+  bank: 'bank',
   // Under the coast's sea wall, sand and sea (render/coastLayer.ts), as the verge it meets.
   shore: 'grass',
 };

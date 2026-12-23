@@ -470,21 +470,26 @@ function paintEaves(atlas: Raster): void {
 /** The length of tunnel a film cell spans (m), a hoop every eighth of it. */
 export const FILM_M = 16;
 
-/** Film over hoops: what grows behind it dark low down, the sky's light through it higher, paler where the crown takes the light. */
+/**
+ * Film over hoops, from its foot to its crown: what grows behind it low down, the open sky's cool light on its side, the
+ * sun's coming through from beyond it higher up, and a soft light along its shoulder where it bends over.
+ */
 function paintFilm(p: CellRect, worn: boolean, rng: Random): void {
-  const [low, body, crown] = VILLAGE.film.map(bytesOf) as [Rgb, Rgb, Rgb];
+  const [low, cool, warm, shoulder] = VILLAGE.film.map(bytesOf) as [Rgb, Rgb, Rgb, Rgb];
   const dull = bytesOf(VILLAGE.filmWorn);
   const hoop = bytesOf(VILLAGE.filmHoop);
+  const ease = (t: number): number => { const c = Math.min(Math.max(t, 0), 1); return c * c * (3 - 2 * c); };
   for (let y = 0; y < p.h; y++) {
     const up = 1 - (y + 0.5) / p.h;
+    let c0 = mix(low, cool, ease(up / 0.3));
+    c0 = mix(c0, warm, ease((up - 0.36) / 0.36));
+    c0 = mix(c0, shoulder, Math.max(0, 1 - Math.abs(up - 0.8) / 0.16));
+    if (worn) c0 = mix(c0, dull, 0.45);
     for (let x = 0; x < p.w; x++) {
-      let c = up < 0.5 ? mix(low, body, up / 0.5) : mix(body, crown, (up - 0.5) / 0.5);
-      if (worn) c = mix(c, dull, 0.55);
-      // Slack between the hoops: a fold's shade either side of each.
+      // A hoop every eighth of it, only just seen through the film.
       const d = Math.min(x % 8, 8 - (x % 8));
-      if (d === 0) c = mix(c, hoop, 0.75);
-      else if (d === 1) c = mix(c, hoop, 0.2);
-      p.set(x, y, c, (worn ? 0.05 : 0.08) + (worn ? 0.05 : 0.14) * up);
+      const c = d === 0 ? mix(c0, hoop, 0.4) : d === 1 ? mix(c0, hoop, 0.1) : c0;
+      p.set(x, y, c, (worn ? 0.03 : 0.05) + (worn ? 0.05 : 0.1) * ease((up - 0.3) / 0.5));
     }
   }
   // Grime run down it from the crown, more of it on the old.

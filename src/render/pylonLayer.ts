@@ -55,9 +55,9 @@ class RibbonWriter {
   /**
    * A ribbon through `points`. The material draws one face of the two, and which one the line sees of a
    * ribbon running away from it changes as the train goes by, so such a one (`both`) has a triangle each way;
-   * an upright one is always seen from the same.
+   * an upright one is always seen from the same. `r0` thick at its start, `r1` at its end.
    */
-  line(points: readonly P3[], radius: number, both = false): void {
+  line(points: readonly P3[], r0: number, r1 = r0, both = false): void {
     const least = both ? 12 : 6;
     if ((this.vertices + points.length * 2) * 3 > this.position.length || this.indices + (points.length - 1) * least > this.index.length) return;
     const a = points[0]!;
@@ -65,7 +65,7 @@ class RibbonWriter {
     const first = this.vertices;
     // Its first vertex of each pair is on the upper side: on its left, or its right where it runs back along the line.
     const up = b[0] - a[0] >= 0;
-    for (const p of points) this.pair(p, b[0] - a[0], b[1] - a[1], radius);
+    points.forEach((p, i) => this.pair(p, b[0] - a[0], b[1] - a[1], r0 + ((r1 - r0) * i) / (points.length - 1)));
     for (let i = 0; i + 1 < points.length; i++) {
       const v = first + i * 2;
       for (const k of up ? [v, v + 2, v + 1, v + 1, v + 2, v + 3] : [v, v + 1, v + 2, v + 1, v + 3, v + 2]) this.index[this.indices++] = k;
@@ -81,14 +81,14 @@ function onTower(p: Pylon, start: number, arm: number, along: number, y: number)
 
 function writeTower(w: RibbonWriter, p: Pylon, start: number): void {
   const h = p.height;
-  const { footM, waistM, waistAt, legRadius, braceRadius, arms } = PYLON;
+  const { footM, waistM, waistAt, legRadius, braceRadius, armRadius, arms } = PYLON;
   const at = (arm: number, along: number, y: number): P3 => onTower(p, start, arm, along, y);
   const half = (y: number): number => (y < waistAt * h ? footM + ((waistM - footM) * y) / (waistAt * h) : waistM * (1 - (0.6 * (y - waistAt * h)) / ((1 - waistAt) * h)));
   const waist = waistAt * h;
   for (const a of [-1, 1]) {
     for (const b of [-1, 1]) {
-      w.line([at(a * footM, b * footM, -1), at(a * waistM, b * waistM, waist)], legRadius);
-      w.line([at(a * waistM, b * waistM, waist), at(a * half(h), b * half(h), h)], legRadius * 0.8);
+      w.line([at(a * footM, b * footM, -1), at(a * waistM, b * waistM, waist)], legRadius[0], legRadius[1]);
+      w.line([at(a * waistM, b * waistM, waist), at(a * half(h), b * half(h), h)], legRadius[1], legRadius[2]);
     }
   }
   // The braces: one zigzag up the middle of the tower, lost far out.
@@ -98,12 +98,13 @@ function writeTower(w: RibbonWriter, p: Pylon, start: number): void {
   for (let i = 0; !far && i + 1 < levels.length; i++, side = -side) {
     const y0 = levels[i]! * h;
     const y1 = levels[i + 1]! * h;
-    w.line([at(side * half(y0), 0, y0), at(-side * half(y1), 0, y1)], braceRadius);
+    const thick = (y: number): number => braceRadius[0] + ((braceRadius[1] - braceRadius[0]) * y) / h;
+    w.line([at(side * half(y0), 0, y0), at(-side * half(y1), 0, y1)], thick(y0), thick(y1));
   }
   for (const [share, reach] of arms) {
     const y = share * h;
-    w.line([at(-reach, 0, y), at(reach, 0, y)], braceRadius * 1.4, true);
-    if (!far) for (const s of [-1, 1]) w.line([at(s * reach, 0, y), at(s * half(y), 0, y + h * 0.05)], braceRadius, true);
+    w.line([at(-reach, 0, y), at(reach, 0, y)], armRadius, armRadius, true);
+    if (!far) for (const s of [-1, 1]) w.line([at(s * reach, 0, y), at(s * half(y), 0, y + h * 0.05)], armRadius * 0.7, armRadius * 0.7, true);
   }
 }
 
@@ -121,7 +122,7 @@ function writeWires(w: RibbonWriter, p: Pylon, q: Pylon, start: number): void {
       const t = i / n;
       points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - catenaryDrop(t, span, drop, c), a[2] + (b[2] - a[2]) * t]);
     }
-    w.line(points, wireRadius, true);
+    w.line(points, wireRadius, wireRadius, true);
   };
   for (const [share, reach] of arms) {
     for (const s of far ? [1] : [-1, 1]) wire(onTower(p, start, s * reach, 0, share * p.height - 1.4), onTower(q, start, s * reach, 0, share * q.height - 1.4), sag);

@@ -277,7 +277,7 @@ export const ALBEDO = {
   /** Overhead wires: crisp dark lines against the sky. */
   wire: [0x2b2735, 0x3a3446, 0x4b4458],
   /** A power line's galvanised towers and its wires, far off. */
-  pylon: [0x4b4d5c, 0x7d8088, 0x9a9ca2],
+  pylon: [0x2c2e3a, 0x7d8088, 0x9a9ca2],
   /** Far silhouettes, nearest layer (the tree line) first; aerial perspective pales them further. */
   ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
   /**
@@ -713,10 +713,10 @@ export const VILLAGE = {
   stone: 0x8a8781,
   /** The dark water in a solar heater's panel. */
   solar: 0x2a3547,
-  /** A greenhouse's film: what grows behind it, the film, its lit crown; its hoops; and old film gone dull. */
-  film: [0x6f8a63, 0xd6dccf, 0xfbf6e6],
-  filmHoop: 0x9aa39e,
-  filmWorn: 0xb7b19c,
+  /** A greenhouse's film: what grows behind it, its cool side, its side to the sun, and the light along its shoulder; its hoops; and old film gone dull. */
+  film: [0x7f9280, 0xb4c1c4, 0xe6d9c0, 0xf6e9d0],
+  filmHoop: 0xa9aca4,
+  filmWorn: 0xa9a28c,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
   /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */

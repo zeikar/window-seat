@@ -2184,32 +2184,46 @@ export const LANDUSE_FRONT_TURN_DEG = 10;
 // Between the hamlets (#127; world/farmland.ts, world/pylons.ts)
 
 /**
- * What stands out in the fields, block by block of the land use: a farmstead (this share of the
- * blocks, but not two running), with greenhouses beside it (that share of farmsteads, where the block is long
- * enough), or greenhouses alone (that share of the rest). The rest are left to the fields.
- * They take the end of a paddy block or dry field along the cross track after it, `widthM` long (and `besideM`
- * more for a farmstead's greenhouses), from `nearM` to `farM` out, a farmstead no nearer than `steadNearM`,
- * on land at least `steadDepthM` deep.
+ * What stands out in the fields, block by block of the land use: a farmstead (called for in this share
+ * of the blocks, but not two running), with greenhouses beside it (that share of farmsteads, where the
+ * block is long enough), or greenhouses alone (that share of the rest); never in more than `most` blocks
+ * running. The others are left to the fields. They take the end of a paddy block or dry field along the
+ * cross track after it, `steadM` or `glassM` long (and `besideM` more for a farmstead's greenhouses), from
+ * `nearM` to `farM` out, a farmstead no nearer than `steadNearM`, on land at least `steadDepthM` deep.
  */
 export const FARMLAND = {
-  steadShare: 0.55,
+  steadShare: 0.5,
   steadGlassShare: 0.6,
+  glassShare: 0.34,
+  most: 3,
+  steadM: [38, 44],
+  glassM: [26, 42],
   besideM: 27,
-  glassShare: 0.38,
-  widthM: [37, 44],
   nearM: 46,
   farM: 110,
   steadNearM: 56,
   steadDepthM: 20,
 } as const;
+/**
+ * Grassy banks: a low ridge of rough grass (m) along the near edge of a farm's land, and of this share
+ * of the dry fields from `nearM` out.
+ */
+export const FIELD_BANK = { widthM: 1.5, heightM: 0.5, share: 0.4, nearM: 30 } as const;
 /** A farmstead's main house, larger than a hamlet's (scale of HOUSE_SHAPES.hipped), and its barn. */
 export const STEAD_HOUSE_SCALE = [1.14, 1.26] as const;
 export const STEAD_BARN_SCALE = 1.22;
 /** The windbreak behind it (m): its few tall cedars and the clump of broadleaves at one end. */
 export const STEAD_CEDAR = { minHeight: 13, maxHeight: 17 } as const;
 export const STEAD_BROADLEAF = { minHeight: 7, maxHeight: 9.6 } as const;
-/** A greenhouse (m): its width, its height, how high its sides stand before they bend over, and the gap to the next. */
-export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, most: 3 } as const;
+/** In its yard (m): a persimmon, shrubs by the walls, and how much of its front a wall or a hedge closes. */
+export const STEAD_PERSIMMON = { minHeight: 3.6, maxHeight: 4.8, share: 0.75 } as const;
+export const STEAD_SHRUB = { minHeight: 1.7, maxHeight: 2.5 } as const;
+export const STEAD_FRONT_SHARE = [0.4, 0.68] as const;
+/** A white kei truck and a stack of crates (m), and the share of farmsteads with a truck in the yard. */
+export const KEI_TRUCK = { length: 3.4, width: 1.48, height: 1.8, share: 0.5 } as const;
+export const CRATES = { length: 1.9, width: 1.2, height: 1.35 } as const;
+/** A greenhouse (m): its width, its height, how high its sides stand before they bend over, the gap to the next, and the odds of one, two or three side by side. */
+export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, odds: [0.15, 0.45, 0.4] } as const;
 
 /**
  * Power lines on lattice towers (world/pylons.ts): now and then one comes over the hills, passes the
@@ -2232,10 +2246,16 @@ export const PYLON = {
   waistAt: 0.6,
   /** The cross arms: heights as shares of its own, and half lengths (m). */
   arms: [[0.66, 6.2], [0.78, 5.2], [0.9, 4.4]],
-  /** Radii of its legs, its braces and arms, and its wires (m), the wires' sag as a share of their span, and the pieces each hangs in. */
-  legRadius: 0.3,
-  braceRadius: 0.17,
-  wireRadius: 0.11,
+  /**
+   * Radii (m): its legs' at the foot, the waist and the top, its braces' at the foot and the top, its
+   * arms' and its wires'. The haze lies thickest at the ground and the sky stands behind the top, so
+   * thinner members up there, paler by it (render/surface.ts, createWireMaterial), keep it one tone.
+   */
+  legRadius: [0.36, 0.2, 0.1],
+  braceRadius: [0.2, 0.08],
+  armRadius: 0.1,
+  wireRadius: 0.07,
+  /** The wires' sag as a share of their span, and the pieces each hangs in. */
   sag: 0.035,
   wireSegments: 6,
   /** Past this far out (m) its towers and wires are drawn plainer. */

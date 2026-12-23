@@ -165,6 +165,7 @@ function coverKind(cover: GroundCover): 'paddy' | KindCode | null {
     case 'shore':
     case 'yard':
     case 'garden':
+    case 'bank':
       return null;
   }
 }

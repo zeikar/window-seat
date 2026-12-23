@@ -1,6 +1,6 @@
-import { GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES } from '../config';
+import { CRATES, GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES, KEI_TRUCK } from '../config';
 import { hash01 } from '../sim/random';
-import type { Greenhouse } from '../world/farmland';
+import type { FarmThing, Greenhouse } from '../world/farmland';
 import { doorX, type RoofFinish, type WallFinish } from '../world/houseLooks';
 import type { House } from '../world/villages';
 import {
@@ -162,6 +162,19 @@ export class HouseWriter {
     this.level = g.lateral < HOUSE_DETAIL.midM ? MID : FAR;
     this.at(0, 0);
     tunnel(this, g);
+  }
+
+  /** Write what stands about on a farm's land. */
+  thing(t: FarmThing): void {
+    this.x = t.x;
+    this.z = -t.lateral;
+    this.cos = 1;
+    this.sin = 0;
+    this.scale = 1;
+    this.mirror = t.flip ? -1 : 1;
+    this.level = FAR;
+    this.at(0, 0);
+    (t.kind === 'truck' ? truck : crates)(this);
   }
 
   /** The house's own draw number `k`, 0–1. */
@@ -401,8 +414,36 @@ function tunnel(w: HouseWriter, g: Greenhouse): void {
   for (const s of [1, -1]) {
     w.face(SOLID, rim.map(([z, y]) => [(s * g.length) / 2, y, z] as const), rim.map(([, y]) => [u, v(y)] as const), [s, 0, 0]);
     const x = (s * g.length) / 2 + s * 0.05;
-    w.plain(FACE, [[x, 0, -0.75], [x, 0, 0.75], [x, 2, 0.75], [x, 2, -0.75]], 'frameAlu', [s, 0, 0]);
+    w.plain(FACE, [[x, 0, -0.85], [x, 0, 0.85], [x, 2.1, 0.85], [x, 2.1, -0.85]], 'frameAlu', [s, 0, 0]);
+    // The door's own film, in its frame.
+    const y = [0.14, 1.96] as const;
+    const q = x + s * 0.04;
+    w.face(FACE, [[q, y[0], -0.7], [q, y[0], 0.7], [q, y[1], 0.7], [q, y[1], -0.7]], [[u, v(y[0])], [u, v(y[0])], [u, v(y[1])], [u, v(y[1])]], [s, 0, 0]);
   }
+}
+
+/** A white kei truck: its cab, its windows and its low-sided bed, on dark wheels. Its front is towards +x. */
+function truck(w: HouseWriter): void {
+  const { length, width, height } = KEI_TRUCK;
+  const [a, b, z] = [-length / 2, length / 2, width / 2];
+  const cab = b - 1.15;
+  w.box(SOLID, a, b, 0.3, 0.58, -z + 0.08, z - 0.08, 'steel');
+  w.box(SOLID, cab, b, 0.42, height, -z, z, 'washWhite');
+  w.box(SOLID, a, cab - 0.05, 0.58, 0.94, -z, z, 'washWhite');
+  const [g0, g1] = [1.05, height - 0.16];
+  w.plain(FACE, [[cab + 0.2, g0, z + 0.02], [b - 0.12, g0, z + 0.02], [b - 0.2, g1, z + 0.02], [cab + 0.2, g1, z + 0.02]], 'solar', [0, 0, 1]);
+  w.plain(FACE, [[b + 0.02, g0, -z + 0.1], [b + 0.02, g0, z - 0.1], [b + 0.02, g1, z - 0.1], [b + 0.02, g1, -z + 0.1]], 'solar', [1, 0, 0]);
+  for (const x of [a + 0.65, b - 0.55]) w.plain(FACE, [[x - 0.27, 0, z + 0.02], [x + 0.27, 0, z + 0.02], [x + 0.27, 0.52, z + 0.02], [x - 0.27, 0.52, z + 0.02]], 'solar', [0, 0, 1]);
+}
+
+/** Harvest crates in two stacks, one shorter. */
+function crates(w: HouseWriter): void {
+  const { length, width, height } = CRATES;
+  const [x, z] = [length / 2, width / 2];
+  w.box(SOLID, -x, -0.05, 0, height, -z, z, 'washYellow');
+  w.box(SOLID, 0.05, x, 0, height * 0.6, -z, z, 'washBlue');
+  // The gaps between those stacked.
+  for (const y of [height / 3, (height * 2) / 3]) w.plain(FACE, [[-x, y - 0.04, z + 0.02], [-0.05, y - 0.04, z + 0.02], [-0.05, y + 0.04, z + 0.02], [-x, y + 0.04, z + 0.02]], 'woodDark', [0, 0, 1]);
 }
 
 /** How high the boards along a wall's foot reach (m). */
