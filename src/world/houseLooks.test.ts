@@ -60,7 +60,7 @@ describe('the looks of the houses', () => {
     expect(washing / houses).toBeGreaterThan(0.15);
   });
 
-  it('change nothing else: porches and washing stand on their own lots, off everything there, over many seeds', () => {
+  it('change nothing else: porches and washing stand on their own lots, or their farm’s land, off everything there, over many seeds', () => {
     const problems: string[] = [];
     let spots = 0;
     for (let s = 0; s < 30; s++) {
@@ -80,7 +80,7 @@ describe('the looks of the houses', () => {
             spots++;
             const b = spotBox(h, spot);
             const at = `${what} at ${chunk.start + h.x}, ${h.lateral}, seed ${seed}`;
-            const lot = parcels.find((p) => p.lot && h.x >= p.x0 && h.x <= p.x1 && h.lateral >= p.lateral0 && h.lateral <= p.lateral1);
+            const lot = parcels.find((p) => (p.lot || p.farm) && h.x >= p.x0 && h.x <= p.x1 && h.lateral >= p.lateral0 && h.lateral <= p.lateral1);
             if (!lot || b.x0 < lot.x0 + HOUSE_SPOT.edgeM - 1e-9 || b.x1 > lot.x1 - HOUSE_SPOT.edgeM + 1e-9 || b.lateral0 < lot.lateral0 + HOUSE_SPOT.edgeM - 1e-9 || b.lateral1 > lot.lateral1 - HOUSE_SPOT.edgeM + 1e-9) problems.push(`${at}: off its lot`);
             const hit = others.find((o) => o.x0 < b.x1 && b.x0 < o.x1 && o.lateral0 < b.lateral1 && b.lateral0 < o.lateral1);
             if (hit) problems.push(`${at}: in a ${hit.what}`);

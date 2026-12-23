@@ -36,6 +36,7 @@ import {
 import { hash01 } from '../sim/random';
 import { BIOMES, biomeWeights, emptyWeights, segmentIndexAt, segmentStart, segmentStretches, type Biome, type BiomeWeights } from './biomes';
 import { landReach } from './coast';
+import { FARM_LOT_IDS, farmLots, fieldBanks, type FarmLot } from './farmland';
 import type { FootprintSource } from './gauge';
 import { furnishLot, layoutZone, lotCorner, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
 import { featuresIn, segmentFeatures, type CrossingFeature, type LineFeature } from './line';
@@ -106,8 +107,8 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  * agree at their edges.
  */
 
-export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'forest', 'verge'] as const;
-/** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land, forest, or a grassy plot by a road. */
+export const PARCEL_KINDS = ['paddy', 'field', 'orchard', 'grove', 'hamlet', 'forest', 'verge', 'farm', 'bank'] as const;
+/** What covers a parcel: a paddy block, a dry field, an orchard, a grove, a hamlet's land, forest, a grassy plot by a road, a farmstead's or greenhouses' land out in the fields, or a grassy bank along a field's edge. */
 export type ParcelKind = (typeof PARCEL_KINDS)[number];
 export const ROAD_KINDS = ['lane', 'track'] as const;
 /** A paved lane (a crossing's road running on, or a hamlet's: world/hamlets.ts) or an earth farm track. */
@@ -150,6 +151,8 @@ export interface LandParcel extends LandRect {
   shrine?: ShrinePrecinct;
   /** What a verge plot lies by (every `verge` parcel has it). */
   plot?: VergePlot;
+  /** What a farm's land holds (every `farm` parcel has it: world/farmland.ts). */
+  farm?: FarmLot;
 }
 
 /** The roads a verge plot lies by: the one along its +x side, and the farm track meeting that one at the plot's near or far end, if any does. */
@@ -544,6 +547,8 @@ function computeSegment(seed: number, k: number): SegmentLayout {
   const ditches: LandDitch[] = [];
   const parcels: LandParcel[] = [];
   const verges: Omit<LandParcel, 'id'>[] = [];
+  const farms: Omit<LandParcel, 'id'>[] = [];
+  const banks: Omit<LandParcel, 'id'>[] = [];
   // Boundary i's cross track or lane has id k · stride + i; the last is the next segment's first.
   const boundaryId = (i: number): number => (i === n ? (k + 1) * LAND_ID_STRIDE : k * LAND_ID_STRIDE + i);
   let next = k * LAND_ID_STRIDE + n;
@@ -767,6 +772,12 @@ function computeSegment(seed: number, k: number): SegmentLayout {
       verges.push({ kind: 'verge', x0: p.x1 - widthM, x1: p.x1, lateral0: p.lateral0, lateral1: p.lateral1, plot: { road: after.id, junction } });
       p.x1 -= widthM;
     }
+    // A farmstead or greenhouses out in the fields (world/farmland.ts), off what is left.
+    if (after && uses.every((u) => u === 'farm' || u === 'dry')) {
+      const own = farmLots(seed, block, i, mine, after);
+      farms.push(...own);
+      banks.push(...fieldBanks(seed, block, mine, own));
+    }
     parcels.push(...mine);
   }
   // The shrine grove of the segment's village takes one of its lots (not one of the village before
@@ -779,12 +790,19 @@ function computeSegment(seed: number, k: number): SegmentLayout {
   }
   // The verge plots' ids come after every other item's, which so stay as they were without them.
   for (const v of verges) parcels.push({ id: id(), ...v });
+  // Then the farms', each with one for every house on it.
+  for (const f of farms) {
+    parcels.push({ id: id(), ...f });
+    for (let i = 1; i < FARM_LOT_IDS; i++) id();
+  }
+  for (const b of banks) parcels.push({ id: id(), ...b });
   // The street corners, once every road round the lots is laid.
   const after = crossRoads[n];
   const streets = after ? [...roads, after] : roads;
   const lots = parcels.filter((p) => p.lot);
   for (const p of lots) if (p.lot) p.lot.corner = lotCorner(seed, p, streets, lots, [boundaryId(0), boundaryId(n)]);
   for (const { plot } of parcels) if (plot) Object.freeze(plot);
+  for (const { farm } of parcels) if (farm) for (const part of [farm.yard, farm]) Object.freeze(part);
   for (const { shrine } of parcels) if (shrine) for (const part of [shrine.gate, shrine.hall, ...shrine.swept, shrine.swept, shrine]) Object.freeze(part);
   for (const { lot } of parcels) if (lot) for (const part of [lot.entrance, lot.yard, lot.garden, lot.corner, lot]) Object.freeze(part);
   return Object.freeze({ roads: freezeAll(roads), ditches: freezeAll(ditches), parcels: freezeAll(parcels) });
@@ -827,6 +845,7 @@ export function generateLandUse(seed: number, start: number, end: number): LandU
       const { gate, hall, swept } = p.shrine;
       return { ...local(p), shrine: { ...p.shrine, gate: { ...gate, x: gate.x - start }, hall: { ...hall, x: hall.x - start }, swept: swept.map(local) } };
     }
+    if (p.farm) return { ...local(p), farm: { ...p.farm, yard: local(p.farm.yard) } };
     if (!p.lot) return local(p);
     const { entrance, yard, garden } = p.lot;
     return { ...local(p), lot: { ...p.lot, entrance: { ...entrance, x: entrance.x - start }, yard: yard && local(yard), garden: local(garden) } };

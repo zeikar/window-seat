@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LANDUSE_VERGE, MIDDLE_BAND_MIN, VERGE_INSET_M, VILLAGE_VENDING_EDGE_M } from '../config';
+import { greenhouseBox, thingBox } from './farmland';
 import type { Tree } from './forests';
 import { gaugeIntrusion, type Footprint } from './gauge';
 import { generateChunk, type ChunkDescription } from './generate';
@@ -35,7 +36,7 @@ const inside = (a: LandBox, b: LandBox): boolean => a.x0 >= b.x0 - EPS && a.x1 <
 const overlap = (a: LandBox, b: LandBox): boolean => overlapsAny([a], b.x0, b.x1, b.lateral0, b.lateral1);
 
 interface Standing {
-  what: 'house' | 'machine' | 'tree' | 'prop';
+  what: 'house' | 'machine' | 'tree' | 'prop' | 'farm';
   box: LandBox;
 }
 
@@ -46,6 +47,8 @@ function standing({ middle }: ChunkDescription): Standing[] {
     ...middle.vendingMachines.map((m) => ({ what: 'machine' as const, box: vendingBox(m) })),
     ...middle.trees.map((t) => ({ what: 'tree' as const, box: crown(t) })),
     ...middle.props.map((p) => ({ what: 'prop' as const, box: propBox(p) })),
+    ...middle.greenhouses.map((g) => ({ what: 'farm' as const, box: greenhouseBox(g) })),
+    ...middle.farmThings.map((t) => ({ what: 'farm' as const, box: thingBox(t) })),
   ];
 }
 
@@ -58,6 +61,10 @@ function misplaced({ what, box }: Standing, p: LandParcel): string | null {
       return what === 'tree' ? null : `on a ${p.kind}`;
     case 'verge':
       return what === 'tree' || what === 'prop' ? null : 'on a verge plot';
+    case 'farm':
+      // A farm's trees stand anywhere on its land, all else in its yard.
+      if (!p.farm || what === 'machine' || what === 'prop') return 'on a farm';
+      return what === 'tree' || inside(box, p.farm.yard) ? null : 'out of the farm’s yard';
     case 'hamlet': {
       if (p.shrine) return what === 'tree' ? null : 'in the shrine grove';
       if (!p.lot) return 'on hamlet land without a lot';
@@ -78,7 +85,7 @@ function misplaced({ what, box }: Standing, p: LandParcel): string | null {
 /** A part's houses, trees, machines and props all stand where a rule may put them, on nothing else. */
 function expectPlaced(part: (typeof PARTS)[number]): void {
   const problems: string[] = [];
-  const seen = { house: 0, machine: 0, tree: 0, prop: 0 };
+  const seen = { house: 0, machine: 0, tree: 0, prop: 0, farm: 0 };
   for (const chunk of chunksOf(part)) {
     const { roads, ditches, parcels } = chunk.middle;
     const items: LandItem[] = [...roads, ...ditches, ...parcels];
@@ -101,21 +108,22 @@ function expectPlaced(part: (typeof PARTS)[number]): void {
   expect(seen.machine).toBeGreaterThan(100);
   expect(seen.tree).toBeGreaterThan(20_000);
   expect(seen.prop).toBeGreaterThan(100);
+  expect(seen.farm).toBeGreaterThan(100);
 }
 
 describe('placement by rule', () => {
   // Literal titles, one a part: docs/VERIFICATION.md cites them, and it can't cite a computed one.
-  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 1 of 4)', () => expectPlaced(0));
-  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 2 of 4)', () => expectPlaced(1));
-  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 3 of 4)', () => expectPlaced(2));
-  it('stands no house, tree, vending machine or prop on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove or a verge plot (60 seeds × 32 chunks, part 4 of 4)', () => expectPlaced(3));
+  it('stands no house, tree, vending machine, prop or greenhouse on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove, a verge plot or a farm (60 seeds × 32 chunks, part 1 of 4)', () => expectPlaced(0));
+  it('stands no house, tree, vending machine, prop or greenhouse on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove, a verge plot or a farm (60 seeds × 32 chunks, part 2 of 4)', () => expectPlaced(1));
+  it('stands no house, tree, vending machine, prop or greenhouse on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove, a verge plot or a farm (60 seeds × 32 chunks, part 3 of 4)', () => expectPlaced(2));
+  it('stands no house, tree, vending machine, prop or greenhouse on open field cover, a road, a track or a ditch: each lies whole in a lot, a garden, a wood, the shrine grove, a verge plot or a farm (60 seeds × 32 chunks, part 4 of 4)', () => expectPlaced(3));
 
   for (const part of PARTS) {
-    it(`keeps machines, props, houses, shrines, walls and hedges off each other, no tree in a house, a machine or a prop, and every prop out of the gauge (60 seeds × 32 chunks, part ${part + 1} of 4)`, () => {
+    it(`keeps machines, props, houses, shrines, greenhouses, walls and hedges off each other, no tree in a house, a machine, a greenhouse or a prop, and every prop out of the gauge (60 seeds × 32 chunks, part ${part + 1} of 4)`, () => {
       const problems: string[] = [];
       for (const chunk of chunksOf(part)) {
-        const { houses, vendingMachines, props } = chunk.middle;
-        if (houses.length + props.length === 0) continue;
+        const { houses, vendingMachines, props, greenhouses, farmThings } = chunk.middle;
+        if (houses.length + props.length + greenhouses.length === 0) continue;
         const boxes = (list: Footprint[]): { what: string; box: LandBox }[] => list.map((f) => ({ what: f.kind, box: f }));
         const edges: Footprint[] = [];
         hamletEdgeFootprints(chunk, edges);
@@ -124,7 +132,7 @@ describe('placement by rule', () => {
         const stones: Footprint[] = [];
         propFootprints(chunk, stones);
         for (const f of stones) if (gaugeIntrusion(f, chunk.start) || f.lateral0 < MIDDLE_BAND_MIN) problems.push(`${f.kind} at ${chunk.start + f.x0}, seed ${chunk.seed}: by the track`);
-        const placed = [...houses.map((h) => ({ what: 'house', box: houseBox(h) })), ...vendingMachines.map((m) => ({ what: 'machine', box: vendingBox(m) })), ...boxes(stones), ...boxes(shrines)];
+        const placed = [...houses.map((h) => ({ what: 'house', box: houseBox(h) })), ...vendingMachines.map((m) => ({ what: 'machine', box: vendingBox(m) })), ...boxes(stones), ...boxes(shrines), ...greenhouses.map((g) => ({ what: 'greenhouse', box: greenhouseBox(g) })), ...farmThings.map((t) => ({ what: t.kind, box: thingBox(t) }))];
         const trees = chunk.middle.trees.map((t) => ({ what: 'tree', box: crown(t) }));
         placed.forEach((a, i) => {
           for (const b of [...placed.slice(i + 1), ...boxes(edges), ...trees]) {
