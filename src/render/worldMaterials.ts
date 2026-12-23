@@ -103,9 +103,13 @@ void main() {
   vKind = aKind;
   vShade = aShade;
   // The embankment's grass (a shade past a parcel's) and a forest's floor lie in the sky's light
-  // (light/ibl.ts), as the surfaces that stand on them do, so a shadow falls as deep on both.
+  // (light/ibl.ts), as the surfaces that stand on them do, so a shadow falls as deep on both. But
+  // never in less of it than the fields beside them: a deep blue zenith (the summer day's) is so dark
+  // against its horizon that shadows there would be all but black (#159).
   const vec3 up = vec3(0.0, 1.0, 0.0); // palette-guard: not a colour
-  vSky = aKind > 9.5 || aShade > 1.0 ? skyLight(up) : vec3(1.0);
+  const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+  vec3 sky = skyLight(up);
+  vSky = aKind > 9.5 || aShade > 1.0 ? sky / clamp(dot(sky, luma), 0.01, 1.0) : vec3(1.0);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -227,7 +231,7 @@ float groundForm(vec2 clumps, float rows, float seen) {
 }
 
 void main() {
-  // N·L × the sun's cast shadow, which lands in the shadow band. The fields' normal is straight
+  // The ramp of N·L, down to the shadow band in the sun's cast shadow. The fields' normal is straight
   // up, so there N·L is the sun's height. Their relief leans the light either side of that level,
   // the sun's where it falls and the sky's everywhere.
   vec3 n = normalize(vNormalW);
@@ -265,7 +269,7 @@ void main() {
     float rows = vLocal.y / uGardenRowM - 0.5;
     form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
   }
-  float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
+  float level = clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + form) * sunLit, 0.0, 1.0);
   // Under the trees the sun comes in low between the trunks and lies in pools on the drifts.
   if (vKind > 9.5) level = mix(level, 1.0, FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
   vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
@@ -430,6 +434,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
   const material = new ShaderMaterial({
     name: 'ground',
     defines: {
+      SHADOW_CLEAN_EDGE: '',
       FIELD_TILE: FIELD_TILE_M.toFixed(1),
       GROUND_TILE: GROUND_TILE_M.toFixed(1),
       LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),

@@ -59,6 +59,10 @@ export const SHADOW_VERTEX_GLSL = /* glsl */ `
  * straight edge. Medium and High take one hardware-filtered tap (bilinear PCF); a cascade with
  * a radius (Ultra, `softPcf`) takes five on a Vogel disk of that many texels, turned per pixel.
  * A mesh with `receiveShadow` off (the far band) is lit.
+ *
+ * A material that defines SHADOW_CLEAN_EDGE (the ground, #159) gets one clean contour instead: the
+ * far cascade's texels are several pixels wide where its shadows lie flat before the eye, and the
+ * ramp's hard cut drew their corners as steps.
  */
 export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
 #if defined(SURFACE_SHADOWS) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
@@ -76,11 +80,27 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
   uniform bool receiveShadow;
   varying vec4 vSunShadowCoord[NUM_DIR_LIGHT_SHADOWS];
   varying float vSunViewDepth;
+  #ifdef SHADOW_CLEAN_EDGE
+    // Nine texels' tent in four bilinear taps (Castano, "Shadow Mapping Summary", 2013): round where one tap shows the texels' corners.
+    float sunShadowTent(sampler2DShadow map, vec2 size, vec3 c) {
+      vec2 at = c.xy * size + 0.5;
+      vec2 f = fract(at);
+      vec2 w0 = 3.0 - 2.0 * f;
+      vec2 w1 = 1.0 + 2.0 * f;
+      vec2 p0 = (floor(at) - 1.5 + (2.0 - f) / w0) / size;
+      vec2 p1 = (floor(at) + 0.5 + f / w1) / size;
+      return (w0.y * (w0.x * texture(map, vec3(p0, c.z)) + w1.x * texture(map, vec3(p1.x, p0.y, c.z)))
+        + w1.y * (w0.x * texture(map, vec3(p0.x, p1.y, c.z)) + w1.x * texture(map, vec3(p1, c.z)))) / 16.0;
+    }
+  #endif
   float sunShadowTap(sampler2DShadow map, DirectionalLightShadow cascade, vec4 coord) {
     vec3 c = coord.xyz / coord.w;
     c.z += cascade.shadowBias;
     if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
     float lit;
+    #ifdef SHADOW_CLEAN_EDGE
+    lit = sunShadowTent(map, cascade.shadowMapSize, c);
+    #else
     if (cascade.shadowRadius > 0.0) {
       vec2 radius = cascade.shadowRadius / cascade.shadowMapSize;
       float phi = 6.283185307179586 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -94,23 +114,29 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
     } else {
       lit = texture(map, c);
     }
+    #endif
     return mix(1.0, lit, cascade.shadowIntensity);
   }
   float sunShadow() {
-    if (!receiveShadow) return 1.0;
     float fade = smoothstep(uSunShadowFar * ${(1 - SUN_SHADOW_FADE_FRACTION).toFixed(4)}, uSunShadowFar, vSunViewDepth);
-    if (fade >= 1.0) return 1.0;
-    float shadow;
-    #if NUM_DIR_LIGHT_SHADOWS > 1
-      float blend = smoothstep(uSunCascadeSplit - ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, uSunCascadeSplit + ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, vSunViewDepth);
-      if (blend >= 1.0) {
-        shadow = sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]);
-      } else {
+    float shadow = 1.0;
+    if (receiveShadow && fade < 1.0) {
+      #if NUM_DIR_LIGHT_SHADOWS > 1
+        float blend = smoothstep(uSunCascadeSplit - ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, uSunCascadeSplit + ${SUN_SHADOW_FIT_MARGIN_M.toFixed(4)}, vSunViewDepth);
+        if (blend >= 1.0) {
+          shadow = sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]);
+        } else {
+          shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
+          if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);
+        }
+      #else
         shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
-        if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);
-      }
-    #else
-      shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
+      #endif
+    }
+    #ifdef SHADOW_CLEAN_EDGE
+      // One edge, about a pixel wide, where half the sun is gone. Before the fade, which stays soft.
+      float edge = clamp(fwidth(shadow), 0.02, 0.5);
+      shadow = smoothstep(0.5 - edge, 0.5 + edge, shadow);
     #endif
     return mix(shadow, 1.0, fade);
   }
