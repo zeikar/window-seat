@@ -6,7 +6,7 @@ import { nextFeature } from '../src/world/line';
 import { riverValley } from '../src/world/river';
 import { REFERENCE_VIEWS, referenceQuery } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT, stopLoop } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT, stopLoop, UNGRADED } from './views';
 
 // River valleys with bridges, and the coast, seen from the seat: found from the line's own
 // functions for the test seed (no hard-coded distances; the page's debug handle answers with the
@@ -92,7 +92,8 @@ test('frozen on the coast, the sea meets the sky at the horizon', async ({ page 
   const errors = collectErrors(page);
   const at = coastCore();
   expect(at).toBeGreaterThan(0);
-  await page.goto(`./?seed=7&freeze=${at}`);
+  // Ungraded: the sky's and the sea's own colours, one against the other.
+  await page.goto(`./?seed=7&freeze=${at}&${UNGRADED}`);
   await ready(page);
   expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).coast, at)).toBe(1);
 

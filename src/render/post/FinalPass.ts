@@ -2,6 +2,7 @@ import {
   AgXToneMapping,
   BufferGeometry,
   Color,
+  CustomToneMapping,
   type DepthTexture,
   Float32BufferAttribute,
   LinearToneMapping,
@@ -19,6 +20,7 @@ import {
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { AO_FADE_M, AO_MAX_DISTANCE_M, LENS, OUTLINE_DARKEN } from '../../config';
 import { EDGES_GLSL, inkLens } from './edges';
+import { SOFT_TONE_MAPPING_GLSL } from './toneMapping';
 
 // The one final pass: the linear HDR image to the screen. On Ultra the image is read with a very
 // small chromatic aberration towards the corners (#58). Ambient occlusion next, where the preset
@@ -27,9 +29,9 @@ import { EDGES_GLSL, inkLens } from './edges';
 // edges' ink lines darken that (#56, Medium and up; post/edges.ts). Then the sun shafts and the
 // bloom are added (#58; post/shafts.ts, post/bloom.ts), each in the linear image, over the lines.
 // Then exposure and tone mapping (the renderer's `toneMappingExposure` and `toneMapping`), the
-// vignette, sRGB output, the film grain (#58: seeded, and moved on only by the engine's dt, so a
-// frozen frame keeps it), and the baked dither in output space, so smooth gradients do not
-// band in 8 bits. The grading LUT (#59) comes here too (PLAN §6, "Post chain").
+// vignette, sRGB output, the palette's grade from its LUT (#59: post/lut.ts), the film grain (#58:
+// seeded, and moved on only by the engine's dt, so a frozen frame keeps it), and the baked dither
+// in output space, last, so neither smooth gradients nor the LUT band in 8 bits.
 
 /** The vertex shader of every full-screen pass: one triangle over the whole view, its UVs 0–1. */
 export const FULL_SCREEN_VERTEX = /* glsl */ `
@@ -44,6 +46,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 #include <tonemapping_pars_fragment>
+${SOFT_TONE_MAPPING_GLSL}
 uniform sampler2D tDiffuse;
 uniform sampler2D uDither;
 varying vec2 vUv;
@@ -54,6 +57,9 @@ varying vec2 vUv;
 #ifdef USE_SHAFTS
   uniform sampler2D tShafts;
   uniform float uShaftStrength;
+#endif
+#ifdef GRADE_LUT
+  uniform sampler3D tGrade;
 #endif
 #ifdef GRAIN
   uniform float uGrainFrame;
@@ -163,6 +169,8 @@ void main() {
   #endif
   #if defined(LINEAR_TONE_MAPPING)
     color = LinearToneMapping(color);
+  #elif defined(SOFT_TONE_MAPPING)
+    color = softToneMapping(color);
   #elif defined(NEUTRAL_TONE_MAPPING)
     color = NeutralToneMapping(color);
   #elif defined(AGX_TONE_MAPPING)
@@ -177,6 +185,11 @@ void main() {
   #endif
   gl_FragColor = vec4(color, 1.0);
   #include <colorspace_fragment>
+  #ifdef GRADE_LUT
+    // From the first texel's centre to the last's.
+    vec3 lutSize = vec3(textureSize(tGrade, 0));
+    gl_FragColor.rgb = texture(tGrade, (clamp(gl_FragColor.rgb, 0.0, 1.0) * (lutSize - 1.0) + 0.5) / lutSize).rgb;
+  #endif
   #ifdef GRAIN
     // Film grain in output space, one value for all three channels, strongest at mid-grey; its
     // pattern is the pixel's and the frame number's (FinalPass.advance).
@@ -193,6 +206,7 @@ void main() {
 /** The define that picks an operator in the shader (none for an unknown one). */
 function toneMappingDefine(toneMapping: ToneMapping): string | null {
   if (toneMapping === LinearToneMapping) return 'LINEAR_TONE_MAPPING';
+  if (toneMapping === CustomToneMapping) return 'SOFT_TONE_MAPPING';
   if (toneMapping === NeutralToneMapping) return 'NEUTRAL_TONE_MAPPING';
   if (toneMapping === AgXToneMapping) return 'AGX_TONE_MAPPING';
   return null;
@@ -239,7 +253,7 @@ export interface ShaftComposite {
   readonly strength: number;
 }
 
-/** The lens effects in force (a preset's `grade`, config.ts: the LUT is #59's). */
+/** The lens effects in force (a preset's `grade`, config.ts, but its LUT: see {@link FinalPass.setGrade}). */
 export interface LensSettings {
   readonly vignette: boolean;
   readonly grain: boolean;
@@ -296,6 +310,8 @@ export class FinalPass extends Pass {
         uBloomStrength: { value: 0 },
         tShafts: { value: null },
         uShaftStrength: { value: 0 },
+        // The grade's LUT, with GRADE_LUT (setGrade).
+        tGrade: { value: null },
         // The grain's frame, with GRAIN (advance).
         uGrainFrame: { value: 0 },
       },
@@ -327,7 +343,7 @@ export class FinalPass extends Pass {
   sync(renderer: WebGLRenderer): void {
     if (this.toneMapping === renderer.toneMapping) return;
     this.toneMapping = renderer.toneMapping;
-    for (const name of ['LINEAR_TONE_MAPPING', 'NEUTRAL_TONE_MAPPING', 'AGX_TONE_MAPPING']) delete this.material.defines[name];
+    for (const name of ['LINEAR_TONE_MAPPING', 'SOFT_TONE_MAPPING', 'NEUTRAL_TONE_MAPPING', 'AGX_TONE_MAPPING']) delete this.material.defines[name];
     const define = toneMappingDefine(renderer.toneMapping);
     if (define) this.material.defines[define] = '';
     this.material.needsUpdate = true;
@@ -410,6 +426,20 @@ export class FinalPass extends Pass {
   /** Whether the pass adds the sun shafts. */
   get shaftsOn(): boolean {
     return this.shafts !== null;
+  }
+
+  /**
+   * Grade the tone-mapped image by a LUT (the GRADE_LUT variant; post/lut.ts), or stop (null).
+   * Only turning it on or off rebuilds the shader, outside the frame (a preset change).
+   */
+  setGrade(lut: Texture | null): void {
+    this.material.uniforms.tGrade!.value = lut;
+    this.toggle('GRADE_LUT', lut !== null);
+  }
+
+  /** The LUT the pass grades by, or null. */
+  get grade(): Texture | null {
+    return this.material.uniforms.tGrade!.value as Texture | null;
   }
 
   /** Put a preset's lens effects in force. Each one turned on or off rebuilds the shader, outside the frame. */

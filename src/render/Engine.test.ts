@@ -21,6 +21,7 @@ import { GOLDEN_HOUR } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
 import { Sun } from './light/Sun';
+import { createGradeUniforms } from './post/grade';
 import { createLook } from './toon';
 import type { FrameTimeFeed, FrameTimeSink, GpuTimer } from './gpuTimer';
 import type { RenderPath } from './post/PostChain';
@@ -217,14 +218,15 @@ describe('Engine', () => {
 
   it('compiles through the post chain on the HDR path, or the scene for the canvas', () => {
     const calls: string[] = [];
-    const scene = {};
+    const scene = new Scene();
     const camera = {};
+    const gradeUniforms = createGradeUniforms();
     const renderer = { compile: (s: unknown, c: unknown) => calls.push(s === scene && c === camera ? 'canvas' : 'other') };
     const compile = Engine.prototype.compile;
-    compile.call({ renderer, scene, camera, post: { compile: () => calls.push('post') } });
+    compile.call({ renderer, scene, camera, gradeUniforms, post: { compile: () => calls.push('post') } });
     expect(calls).toEqual(['post']);
     calls.length = 0;
-    compile.call({ renderer, scene, camera, post: null });
+    compile.call({ renderer, scene, camera, gradeUniforms, post: null });
     expect(calls).toEqual(['canvas']);
   });
 
@@ -356,6 +358,8 @@ function qualityEngine(
     dither: ditherTexture(),
     aoLook: options.ao === false ? null : { tint: 0x8080c0, strength: 0.9 },
     bloomStrength: options.bloom === false ? null : 0.25,
+    gradeUniforms: createGradeUniforms(GOLDEN_HOUR),
+    lut: null,
     shaftLook: options.shafts === false ? null : { strength: 0.8, sunDirection: new Vector3(0.85, 0.21, -0.49).normalize() },
     onRenderPathChange: (path: RenderPath) => mock.log.push(`path ${path}`),
     edgeShadowTint: options.edges === false ? undefined : new Color(),
@@ -578,7 +582,7 @@ describe('Engine quality presets', () => {
     // targets, the final pass (and its dither) for the canvas.
     const ao = ['compile scene for target', 'compile gtao for target', 'compile gtao-denoise for target', 'upload gtao-noise', 'upload gtao-denoise-noise'];
     const bloom = ['compile bloom-down for target', 'compile bloom-up for target'];
-    const final = ['compile final for canvas', 'upload dither'];
+    const final = ['compile final for canvas', 'upload dither', 'upload grade-lut'];
     expect(log).toEqual(['path hdr', ...ao, ...bloom, ...final]);
     log.length = 0;
     // Medium to High: the same path, so no announcement; a new target for the new samples, and
@@ -621,6 +625,7 @@ describe('Engine quality presets', () => {
       'compile bloom-up for target',
       'compile final for canvas',
       'upload dither',
+      'upload grade-lut',
       'upload maps',
     ]);
     log.length = 0;
