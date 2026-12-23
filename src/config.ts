@@ -69,7 +69,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 2 },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1 },
   },
   medium: {
     renderPath: 'hdr',
@@ -2020,6 +2020,17 @@ export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: nu
   { alongM: 10, rowM: 5, rows: 8, heightM: [5, 11], standM: 46, calm: 0.15 },
   { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.45 },
 ];
+/**
+ * The rows of treetops laid over the wooded ridges' slopes between and below their cards
+ * (render/worldMaterials.ts), from the cards' own pictures: a picture's height (m), and how far down
+ * the slope the next row stands, in picture heights.
+ */
+export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
+/**
+ * A preset with one row of ridge cards (Low) has them for the skyline alone: farther apart (times
+ * `alongM`), and without this much of their foot, where the slope shows the same woods.
+ */
+export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
 /** The most ridge cards a far slot draws: every row of both ridges over its whole length. */
 export const MAX_RIDGE_CARDS = 1792;
 /**

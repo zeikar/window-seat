@@ -6,8 +6,9 @@ import { TREE_PAINT_BUDGET_MS } from './budgets';
 // timing job runs it (`WS_TIMING=1 npx playwright test --project=timing e2e/tree-paint.trend.ts`).
 // Every sample is a page in a browser of its own, so no program is in a cache, at the first station.
 // - `steps`: each step of the painting, the GPU waited for before and after.
-//   Other work of the page's can land on the GPU meanwhile (the station signs' font arrives then), so
-//   the longest later step is shown beside an empty one timed just before it.
+//   Other work of the page's can land on the GPU meanwhile (the station signs' font arrives then): a
+//   single load's step may stand over its 50 ms for that, so the median of the loads is what the
+//   budget judges, and each load's is shown beside an empty step timed just before it.
 // - the ride: when its first frame is done, and the longest of the frames after it, with the
 //   painting and without (`?treepaint=off`), in turn.
 

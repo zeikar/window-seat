@@ -18,6 +18,7 @@ import {
   RIDGE_FOOT_HAZE_M,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
+  RIDGE_WOODS,
   RIDGE_LAYERS,
   RIDGE_RELIEF,
   RIDGE_SKY_LIFT,
@@ -34,6 +35,7 @@ import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
+import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
@@ -494,13 +496,16 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
 /** Sets the ridges' hillsides apart from the seed's other streams. */
 const SALT_RIDGE_RELIEF = 0x70e1;
 
+/** The length of a far chunk's ridges (m). */
+const RIDGE_STRIP_M = CHUNK_LENGTH * FAR_CHUNK_SPAN;
+
 const RIDGE_VERTEX = /* glsl */ `
 attribute float aLayer;
 attribute float aBelow;
 attribute float aSlope;
 uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
-uniform vec3 uWoods[2];
+uniform vec4 uWoods[WOODED];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
 uniform vec2 uRidgeCrest[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
@@ -511,6 +516,9 @@ flat varying vec3 vShaded;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
 flat varying vec2 vFog;
+flat varying vec4 vWoods;
+flat varying vec3 vKey;
+varying vec2 vRows;
 varying float vAlong;
 varying float vHeight;
 varying float vBelow;
@@ -526,11 +534,14 @@ void main() {
   int layer = int(aLayer + 0.5);
   vShaded = uRidge[layer] * (uShadowTint + uAmbient) * 1.3;
   vLit = uRidgeLit[layer] * (uSunColor + uAmbient);
-  // A wooded one is seen between its crowns (render/vegetation/ridgeCrowns.ts), in their own greens.
-  if (layer < WOODED) {
-    vShaded = uWoods[0];
-    vLit = uWoods[1];
-  }
+  // A wooded one is laid with treetops between its cards' (render/vegetation/ridgeCrowns.ts): how many
+  // stand along the strip, the texels a metre, and how far their light and shade draw together
+  // (below 0: no woods); the place on it in treetops along and rows down, which wander; the cards' key.
+  vWoods = layer < WOODED ? uWoods[layer] : vec4(-1.0);
+  float round = 6.28319 * position.x / STRIP_M;
+  vRows = vec2(position.x / STRIP_M * vWoods.x, (aBelow + 1.6 * sin(23.0 * round + uRidgePhase[layer]) + 0.5 * sin(61.0 * round)) * vWoods.y);
+  vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
+  vKey.x *= modelMatrix[0].x;
   vRelief = uRidgeRelief[layer];
   vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
@@ -567,6 +578,13 @@ flat varying vec3 vShaded;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
 flat varying vec2 vFog;
+flat varying vec4 vWoods;
+flat varying vec3 vKey;
+varying vec2 vRows;
+uniform sampler2D uTrees;
+uniform vec4 uCanopy[3];
+uniform vec3 uGreens[5];
+uniform vec3 uTones[2];
 varying float vAlong;
 varying float vHeight;
 varying float vBelow;
@@ -577,21 +595,61 @@ ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SLOPE_TILES_GLSL}
 
+// The treetops of a row at a height in it (0 its foot, 1 its head), laid from the cards' pictures
+// (render/vegetation/treePictures.ts): which one stands there, which way round and in what tone, by
+// its number along the strip and the row's.
+vec4 treetops(float row, float up, float lod, out vec2 which) {
+  float u = vRows.x + 0.5 * mod(row, 2.0) + 0.37 * mod(row, 3.0);
+  float cell = floor(u);
+  vec2 h = fract(vec2(mod(cell, vWoods.x), row) * vec2(0.1031, 0.1037));
+  h += dot(h, h.yx + 33.33);
+  h = fract((h.x + h.y) * h.yx);
+  which = vec2(h.x < 0.5 ? -1.0 : 1.0, h.y);
+  vec4 place = uCanopy[int(fract(h.x * 2.0) * 2.999)];
+  vec2 at = vec2(0.5 + which.x * (u - cell - 0.5) * 0.96, clamp(up, 0.03, 0.97));
+  return textureLod(uTrees, place.xy + place.zw * at, lod);
+}
+
 void main() {
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
   // Medium up; config.ts, RIDGE_RELIEF): the crest's own slope, falling away in spurs that splay
   // down the way the crest does, or the tree line's crowns. All of it slopes of one hill, and how
   // far they lean to the sun (as render/relief.ts's landForm) takes it from the shadow to the light.
   vec3 color = vShaded;
+  float lean = 0.0;
   #ifdef SURFACE_ENV_MAP
     float tall = vRelief.z * vTall;
     if (tall > 0.0) {
       vec2 at = vec2(vAlong + vRelief.w * vSlope * vBelow * RIDGE_SPLAY, vHeight) * vRelief.xy;
       vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER)) * 2.0 - 1.0;
       vec2 slope = vec2(vSlope * FORM_CREST, 0.0) + mix(tile.zw, tile.xy, vRelief.w) * vRelief.z;
-      color = mix(vShaded, vLit, vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat)));
+      float lit = vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
+      color = mix(vShaded, vLit, lit);
+      lean = 0.3 * lit - 0.15 * vTall;
     }
   #endif
+  if (vWoods.x > 0.0) {
+    // A row's heads over the row behind it, in the cards' greens and light (render/vegetation/treeCards.ts).
+    float row = floor(vRows.y);
+    float up = 1.0 - ROW_DOWN * (vRows.y - row);
+    float lod = max(log2(fwidth(vBelow) * vWoods.z * float(textureSize(uTrees, 0).y) * uCanopy[0].w), 0.0);
+    vec2 which;
+    vec2 other;
+    vec4 t = treetops(row + 1.0, up, lod, which);
+    float before = smoothstep(0.3, 0.7, t.a);
+    vec4 behind = t;
+    other = which;
+    if (before < 1.0) behind = treetops(row, up - ROW_DOWN, lod, other);
+    vec2 n = mix((behind.rg * 2.0 - 1.0) * vec2(other.x, 1.0), (t.rg * 2.0 - 1.0) * vec2(which.x, 1.0), before);
+    float tone = mix(mix(0.22, behind.b, behind.a), t.b, before);
+    float light = 0.8 * dot(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))), vKey) + 0.75 * (tone - 0.5) + lean;
+    light = mix(light, 0.4, vWoods.w);
+    color = mix(uGreens[0], uGreens[1], smoothstep(0.2, 0.6, tone));
+    color = mix(color, uGreens[2], smoothstep(0.18, 0.34, light));
+    color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
+    color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
+    color *= mix(uTones[0], uTones[1], mix(other.y, which.y, before));
+  }
 
   vec3 dir = normalize(vWorld - cameraPosition);
   color = ridgeHaze(color, dir, vHeight, vFog);
@@ -634,7 +692,10 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uWaves: { value: slopes },
       uRidge: layered((i) => new Color(ALBEDO.ridge[i])),
       uRidgeLit: layered((i) => new Color(ALBEDO.ridgeLit[i])),
-      uWoods: { value: [new Color(GOLDEN_TREES.ridge[0]).lerp(new Color(GOLDEN_TREES.ridge[1]), 0.6), new Color(GOLDEN_TREES.ridge[1]).lerp(new Color(GOLDEN_TREES.ridge[2]), 0.5)] },
+      ...canopyOf(look),
+      uGreens: { value: GOLDEN_TREES.ridge.map((c) => new Color(c)) },
+      uTones: { value: GOLDEN_TREES.tones.map((c) => new Color().fromArray(c)) },
+      uWoods: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector4(Math.round(RIDGE_STRIP_M / (RIDGE_WOODS.heightM[i]! * 2)), 1 / (RIDGE_WOODS.heightM[i]! * RIDGE_WOODS.down), 1 / RIDGE_WOODS.heightM[i]!, calm)) },
       uRidgeRelief: layered(relief),
       uRidgeCrest: layered((i) => new Vector2(...(RIDGE_RELIEF[i]?.crest ?? [0, 1]))),
       uRidgePhase: layered((i) => hash01(seed, i, SALT_RIDGE_RELIEF) * CHUNK_LENGTH * FAR_CHUNK_SPAN),
@@ -644,6 +705,8 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     defines: {
       RIDGE_LAYERS: RIDGE_LAYERS.length,
       WOODED: RIDGE_CROWNS.length,
+      STRIP_M: RIDGE_STRIP_M.toFixed(1),
+      ROW_DOWN: RIDGE_WOODS.down.toFixed(2),
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),

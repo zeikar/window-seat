@@ -7,7 +7,7 @@ import { GROUND_KIND } from './roads';
 import type { Look } from './surface';
 import { cardGrid, createTreeCardMaterials, pickTree, putCard, setTreeCardMsaa, treeColors, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
-import { TreePainter } from './vegetation/treePainter';
+import { canopyOf, TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
 import { CoverGround } from './villages';
 import { createGroundMaterial } from './worldMaterials';
@@ -54,7 +54,7 @@ const registries = new WeakMap<object, TreeRegistry>();
 function registryOf(look: object): TreeRegistry {
   let registry = registries.get(look);
   if (!registry) {
-    registry = { settings: null, painter: new TreePainter(), kinds: new Set() };
+    registry = { settings: null, painter: new TreePainter(canopyOf(look)), kinds: new Set() };
     registries.set(look, registry);
   }
   return registry;

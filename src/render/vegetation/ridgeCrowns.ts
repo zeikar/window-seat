@@ -1,5 +1,5 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, InstancedMesh, type ShaderMaterial, Sphere, Vector3 } from 'three';
-import { MAX_RIDGE_CARDS, RIDGE_CROWNS, RIDGE_LAYERS } from '../../config';
+import { MAX_RIDGE_CARDS, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS } from '../../config';
 import { hash01, valueNoise1D } from '../../sim/random';
 import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
 import type { TreePainter } from './treePainter';
@@ -52,6 +52,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     const out = this.object.instanceMatrix.array;
     const { bounds, corner } = this;
     const origin = far.chunks[0]?.start ?? 0;
+    const { apart, cut } = this.rows > 1 ? { apart: 1, cut: 0 } : RIDGE_CREST;
     bounds.makeEmpty();
     let n = 0;
     // The nearest rows first: they hide the most.
@@ -63,7 +64,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
           const ridge = chunk.ridges[layer];
           if (!ridge) continue;
           const length = (ridge.heights.length - 1) * ridge.step;
-          const count = Math.round(length / spec.alongM);
+          const count = Math.round(length / (spec.alongM * apart));
           for (let i = 0; i < count && n < MAX_RIDGE_CARDS; i++) {
             const key = Math.round((chunk.start / length) * count + i) * MOST_ROWS + row;
             const h = (k: number): number => hash01(far.seed, key, SALT_CARD + layer * 0x20 + k);
@@ -87,11 +88,11 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             const p = pictures[first + Math.floor(h(3) * kinds)]!;
             const o = n++ * 16;
             out[o] = chunk.start - origin + x;
-            out[o + 1] = y;
+            out[o + 1] = y + cut * height;
             out[o + 2] = z;
             out[o + 3] = h(4);
             out[o + 4] = height * WIDE;
-            out[o + 5] = height;
+            out[o + 5] = height * (1 - cut);
             out[o + 6] = h(5) < 0.5 ? -1 : 1;
             out[o + 7] = 2 + layer;
             out[o + 8] = 0;
@@ -99,9 +100,9 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             out[o + 10] = 0.5;
             out[o + 11] = 0;
             out[o + 12] = p.x / size.width;
-            out[o + 13] = p.y / size.height;
+            out[o + 13] = (p.y + cut * p.h) / size.height;
             out[o + 14] = p.w / size.width;
-            out[o + 15] = p.h / size.height;
+            out[o + 15] = ((1 - cut) * p.h) / size.height;
             bounds.expandByPoint(corner.set(out[o]! - height, y, z)).expandByPoint(corner.set(out[o]! + height, y + height, z));
           }
         }

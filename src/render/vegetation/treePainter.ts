@@ -1,6 +1,6 @@
 import {
   AddEquation, BufferAttribute, Color, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, LinearFilter,
-  LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, WebGLRenderTarget, type WebGLRenderer,
+  LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, onGrid, type TreePicture } from './treePictures';
 
@@ -77,9 +77,24 @@ void main() {
 /** What lies beside the leaves, in the picture's channels: a leaf of middling tone, so filtering pulls in no dark. */
 const BESIDE = [0.5, 0.55, 0.42];
 
+/** The atlas and the places in it of the stretches of treetops seen from afar, as uniforms. */
+export interface Canopy {
+  readonly uTrees: { value: WebGLRenderTarget['texture'] | null };
+  readonly uCanopy: { value: Vector4[] };
+}
+
+const canopies = new WeakMap<object, Canopy>();
+
+/** A look's treetops: its painter's, and its ridges' to lay over their slopes. */
+export function canopyOf(look: object): Canopy {
+  let canopy = canopies.get(look);
+  if (!canopy) canopies.set(look, (canopy = { uTrees: { value: null }, uCanopy: { value: [new Vector4(), new Vector4(), new Vector4()] } }));
+  return canopy;
+}
+
 export class TreePainter {
   /** The atlas the cards draw from, one for each set of pictures. */
-  readonly texture: { value: WebGLRenderTarget['texture'] | null } = { value: null };
+  readonly texture: { value: WebGLRenderTarget['texture'] | null };
   private target: WebGLRenderTarget | null = null;
   private library: WebGLRenderTarget | null = null;
   private renderer: WebGLRenderer | null = null;
@@ -89,7 +104,9 @@ export class TreePainter {
   private readonly camera = new OrthographicCamera();
   private readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
 
-  constructor() {
+  /** `canopy`: what the ridges' own material reads, kept up to date here. */
+  constructor(private readonly canopy: Canopy = { uTrees: { value: null }, uCanopy: { value: [] } }) {
+    this.texture = canopy.uTrees;
     const material = new ShaderMaterial({
       name: 'tree-dabs', uniforms: { uSize: { value: [1, 1] }, uTexel: { value: 1 }, uLibrary: { value: null } }, vertexShader: VERTEX, fragmentShader: FRAGMENT,
       defines: { LIB: `vec2(${LIBRARY.columns}.0, ${LIBRARY.rows}.0)` },
@@ -168,6 +185,7 @@ export class TreePainter {
     this.target = target;
     this.texture.value = target.texture;
     this.pictures = pictures;
+    this.canopy.uCanopy.value = pictures.filter((p) => p.style === 'canopy').map((p) => new Vector4(p.x / width, p.y / height, p.w / width, p.h / height));
     const [w, h] = this.librarySize();
     if (this.library && this.library.width !== w) {
       this.library.setSize(w, h);

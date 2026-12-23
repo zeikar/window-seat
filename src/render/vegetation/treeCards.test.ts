@@ -1,11 +1,14 @@
-import { ShaderMaterial } from 'three';
+import { ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS } from '../../config';
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import type { FarChunk } from '../ChunkBuilder';
-import { pictureNeeds, type ShadowReach } from '../forests';
+import { GOLDEN_HOUR } from '../../palette';
+import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter } from '../forests';
 import { PRESETS } from '../quality';
+import { createLook } from '../surface';
+import { createRidgeMaterial } from '../worldMaterials';
 import { RidgeCrowns } from './ridgeCrowns';
 import { cardGrid, pickTree, putCard, setTreeCardMsaa, type TreePick, treePictures } from './treeCards';
 import { TreePainter } from './treePainter';
@@ -134,6 +137,20 @@ describe('the ridges\' crowns (#136)', () => {
     }
     expect(most).toBeGreaterThan(200);
     expect(most).toBeLessThan(MAX_RIDGE_CARDS);
+  });
+
+  it('share their treetops with the slope they stand on, at every preset, laid whole round a far chunk', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const ridge = createRidgeMaterial(look, new Texture());
+    for (const preset of ['low', 'high'] as const) {
+      setTreeQuality(look, preset);
+      const { pictures, size, texture } = treePainter(look);
+      expect(ridge.uniforms.uTrees!.value).toBe(texture.value);
+      expect(ridge.uniforms.uTrees!.value).not.toBeNull();
+      const tops = pictures.filter((p) => p.style === 'canopy');
+      expect((ridge.uniforms.uCanopy!.value as Vector4[]).map((v) => [v.x * size.width, v.y * size.height, v.z * size.width, v.w * size.height].map(Math.round))).toEqual(tops.map((p) => [p.x, p.y, p.w, p.h]));
+    }
+    for (const woods of ridge.uniforms.uWoods!.value as Vector4[]) expect(Number.isInteger(woods.x)).toBe(true);
   });
 
   it('stand on their hill and draw nothing below its foot', () => {
