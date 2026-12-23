@@ -23,6 +23,7 @@ import { GradeLut } from './post/lut';
 import { type AoLook, PostChain, type RenderPath, type ShaftLook } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
+import type { DrawnOnce } from './drawnOnce';
 
 /**
  * Called once per drawn frame, before the draw, with the capped dt in seconds (0 while the
@@ -195,6 +196,10 @@ export class Engine {
    * count already drawn needs no extra frame.
    */
   private shadowPassesDrawn = 0;
+  /** The hour's clear colour, which three.js forgets with the graphics context. */
+  private clearColour = 0;
+  /** What a new graphics context wants drawn again, in order ({@link redrawsWhenRestored}). */
+  private drawnOnce: readonly DrawnOnce[] = [];
 
   constructor(options: EngineOptions) {
     this.update = options.update;
@@ -282,7 +287,8 @@ export class Engine {
    */
   setHour(palette: Palette): void {
     // Behind the sky dome: the horizon's colour, so a first frame never flashes.
-    this.renderer.setClearColor(palette.skySunward[0]);
+    this.clearColour = palette.skySunward[0];
+    this.renderer.setClearColor(this.clearColour);
     this.renderer.toneMappingExposure = palette.exposure;
     if (this.aoLook) {
       this.aoLook.tint = palette.aoTint;
@@ -353,6 +359,32 @@ export class Engine {
     return cascades > 0 && (this.shadowPassesDrawn & (1 << cascades)) === 0;
   }
 
+  /**
+   * What is drawn on the GPU once, to be drawn again when the browser gives a lost graphics context
+   * back (see drawnOnce.ts), each after all it draws from.
+   */
+  redrawsWhenRestored(drawn: readonly DrawnOnce[]): void {
+    this.drawnOnce = drawn;
+  }
+
+  /**
+   * The browser has given a lost graphics context back, empty. The page is put as it was at its start:
+   * the renderer's own state, what is drawn once, the programs and the textures, all before the next
+   * frame, which a stopped loop (paused, hidden) draws here.
+   */
+  restoreContext(): void {
+    this.renderer.setClearColor(this.clearColour);
+    this.shadowPassesDrawn = 0;
+    // A table caught half baked would be sent as it is.
+    this.lut?.finish();
+    for (const drawn of this.drawnOnce) drawn.restore();
+    this.compile();
+    this.gpuTimer?.restore();
+    // These frames are slow for once: a new run for auto quality.
+    this.feed?.restart();
+    this.redraw();
+  }
+
   /** Start the frame loop. The clock runs only while visible and not paused. */
   start(): void {
     if (this.started) return;
@@ -360,6 +392,8 @@ export class Engine {
     window.addEventListener('resize', this.onResize);
     this.watchPixelRatio();
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    // After the renderer's own listener, which makes its state for the new context.
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     this.sync();
   }
 
@@ -488,6 +522,7 @@ export class Engine {
     window.removeEventListener('resize', this.onResize);
     this.unwatchPixelRatio();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.started = false;
     this.feed?.connect(null);
     this.gpuTimer?.dispose();
@@ -590,6 +625,8 @@ export class Engine {
     this.dprQuery?.removeEventListener('change', this.onPixelRatioChange);
     this.dprQuery = null;
   }
+
+  private readonly onContextRestored = (): void => this.restoreContext();
 
   /** Run the loop exactly when started, visible and not paused. */
   private sync(): void {

@@ -28,6 +28,7 @@ import {
 import type { Palette } from '../../palette';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../toon';
 import { airOf, linearRgb, luminance, skyViewInputs, skyViewRadiance, transmittance, type Air, type Rgb, type SkyViewInputs } from './skyRadiance';
+import type { DrawnOnce } from '../drawnOnce';
 
 // The sky's table (PLAN §6, "Sky and atmosphere"; #52, #134): the painted sky over elevation and
 // azimuth from the sun, drawn by one full-screen pass. It is drawn when the renderer is attached
@@ -322,7 +323,7 @@ export class AerialSkyFit {
  * subscribes with {@link onSunChange} instead of writing `uSunDir` itself, so that one move
  * updates the light, the sky and the shadows alike.
  */
-export class Atmosphere {
+export class Atmosphere implements DrawnOnce {
   readonly uniforms: AtmosphereUniforms;
   private readonly look: Look;
   private renderer: WebGLRenderer | null = null;
@@ -457,6 +458,11 @@ export class Atmosphere {
     const k = this.palette.sunIntensity * SUN_DISC_RADIANCE * luminance(T);
     linearRgb(this.palette.sunDisc, this.discColour);
     this.uniforms.uSunDiscRadiance.value.set(this.discColour[0] * k, this.discColour[1] * k, this.discColour[2] * k);
+  }
+
+  /** The table again, on a new graphics context. */
+  restore(): void {
+    this.redraw();
   }
 
   private redraw(): void {
