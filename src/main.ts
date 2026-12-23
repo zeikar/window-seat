@@ -167,7 +167,7 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
-sun.addTrainBody(createTrainShadowBody());
+sun.addTrainBody(createTrainShadowBody(carriage.straps.material));
 sky.setOutputDither(engine.renderPath === 'direct');
 // The sky light, on the path in force (its capture draws the sky, its clouds put where this ride
 // starts), and the surfaces' defines for

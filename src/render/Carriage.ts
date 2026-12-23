@@ -19,6 +19,7 @@ import {
   Vector3,
   Color,
   Float32BufferAttribute,
+  type Material,
   type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -661,9 +662,10 @@ const TRAIN_BODY = { length: 120, windowPitch: TRAIN_WINDOW_PITCH_M } as const;
  * draws it (the camera sees layer 0 only), and nothing but the shadow cameras sees that layer, so
  * no later pass (GTAO, normals) does either. Placed in the scene at the carriage rig's rest pose
  * (rig-local metres from the floor on the track centreline): give it to the Sun, which puts it in
- * the scene only when its shadow can fall in view (Sun.addTrainBody).
+ * the scene only when its shadow can fall in view (Sun.addTrainBody). Nothing draws its `material`,
+ * but the renderer compiles it with the scene: lend it one that an instanced mesh there has already.
  */
-export function createTrainShadowBody(): Mesh {
+export function createTrainShadowBody(material: Material = new MeshBasicMaterial()): Mesh {
   const half = TRAIN_BODY.length / 2;
   const wall = CARRIAGE_WALL_LATERAL + 0.1;
   const roof = GAUGE_BODY_TOP - CARRIAGE_FLOOR_ABOVE_RAIL;
@@ -680,8 +682,6 @@ export function createTrainShadowBody(): Mesh {
       parts.push(box([x, x + pier], [WINDOW.bottom, WINDOW.top], side));
     }
   }
-  const material = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  material.name = 'train-shadow-body';
   // One instance, as the world's casters are instanced: it is drawn with their depth program, so a sun that
   // crosses to its side while riding compiles nothing.
   const mesh = new InstancedMesh(merged(parts), material, 1);
@@ -760,7 +760,7 @@ export class Carriage {
   readonly seat: Mesh;
   readonly stainless: Mesh;
   readonly posters: Mesh;
-  readonly straps: InstancedMesh;
+  readonly straps: InstancedMesh<BufferGeometry, ShaderMaterial>;
   readonly glass: Mesh;
   /** The current sway pose (read-only outside). */
   readonly pose: SwayPose = createSwayPose();
