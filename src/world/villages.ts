@@ -27,7 +27,7 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights, type Biome } from './biomes';
-import { farmContent, type FarmThing, type Greenhouse } from './farmland';
+import { farmContent, farmEdges, greenhouseBox, thingBox, type FarmThing, type Greenhouse } from './farmland';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot, type LotCorner, type LotFront } from './hamlets';
@@ -211,7 +211,8 @@ export function generateVillage(seed: number, start: number, end: number): Villa
       const own = farmContent(seed, p, p.farm);
       // Each house by its own number, as if it stood on a lot of its own.
       const all: VillageContent = { ...own, houses: own.houses.map((h) => h.house), vendingMachines: [], props: [], farmThings: own.things };
-      own.houses.forEach(({ house, id }) => fitHouse(seed, { ...p, id }, house, all));
+      const boxes = [...own.greenhouses.map(greenhouseBox), ...own.things.map(thingBox), ...farmEdges(seed, p, p.farm)];
+      own.houses.forEach(({ house, id }) => fitHouse(seed, { ...p, id }, house, all, [...boxes, ...all.houses.filter((h) => h !== house).map(houseBox)]));
       keep(all.houses, out.houses);
       keep(all.trees, out.trees);
       keep(all.greenhouses, out.greenhouses);
@@ -273,11 +274,11 @@ export function spotBox(h: House, spot: HouseSpot): LandBox {
 
 /**
  * Give a house its porch and its washing where the lot has room for them, once all else stands on
- * it: they give way to what is there, so they move nothing.
+ * it: they give way to what is there (`others` too), so they move nothing.
  */
-function fitHouse(seed: number, p: LandParcel, h: House, out: VillageContent): void {
+function fitHouse(seed: number, p: LandParcel, h: House, out: VillageContent, others: readonly LandBox[] = []): void {
   const { gapM, edgeM } = HOUSE_SPOT;
-  const taken = [...out.vendingMachines.map(vendingBox), ...out.trees.map((t) => crownBox(t.x, t.lateral, t.crown)), ...out.props.map(propBox)];
+  const taken = [...out.vendingMachines.map(vendingBox), ...out.trees.map((t) => crownBox(t.x, t.lateral, t.crown)), ...out.props.map(propBox), ...others];
   const free = (b: LandBox): boolean => b.x0 >= p.x0 + edgeM && b.x1 <= p.x1 - edgeM && b.lateral0 >= p.lateral0 + edgeM && b.lateral1 <= p.lateral1 - edgeM && clearOf(taken, b, gapM);
   const { porch } = h.look;
   if (porch && !free(spotBox(h, porch))) h.look = { ...h.look, porch: null };

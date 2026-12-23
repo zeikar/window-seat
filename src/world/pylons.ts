@@ -49,9 +49,11 @@ const run = memoBySegment(6, (seed, m): readonly Pylon[] => {
     const x1 = centre + reach[1];
     if (landReachOver(seed, x0, x1) < Infinity) continue;
     const lateral = (x: number): number => near - PYLON.bendM + Math.hypot(PYLON.bendM, (x - centre) * slopes[x < centre ? 0 : 1]);
+    // How near it comes over a stretch: nearest of all where that holds its middle.
+    const nearest = (a: number, b: number): number => (a <= centre && b >= centre ? near : Math.min(lateral(a), lateral(b)));
     // Clear of a tunnel's hill, and of the river, which runs out across the far plain.
-    if (featuresIn(seed, x0, x1).some((f) => f.kind === 'bridge' && lateral((f.start + f.end) / 2) < 700)) continue;
-    if (featuresIn(seed, x0, x1).some((f) => f.kind === 'tunnel' && Math.min(lateral(f.start), lateral(f.end)) < TUNNEL_HILL_OUTER + 160)) continue;
+    if (featuresIn(seed, x0, x1).some((f) => f.kind === 'bridge' && nearest(f.start, f.end) < 700)) continue;
+    if (featuresIn(seed, x0, x1).some((f) => f.kind === 'tunnel' && nearest(f.start, f.end) < TUNNEL_HILL_OUTER + 160)) continue;
     // Towers evenly along the curve.
     const points: [number, number][] = [];
     const step = 10;

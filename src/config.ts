@@ -2202,7 +2202,7 @@ export const FARMLAND = {
   nearM: 46,
   farM: 110,
   steadNearM: 56,
-  steadDepthM: 21,
+  steadDepthM: 22.6,
 } as const;
 /**
  * Grassy banks: a low ridge of rough grass (m) along the near edge of a farm's land, and of this share

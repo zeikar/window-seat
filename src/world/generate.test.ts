@@ -186,7 +186,7 @@ const overlap = (a: LandBox, b: LandBox): boolean =>
 const MANY_SEEDS = Array.from({ length: 200 }, (_, i) => (Math.imul(i + 1, 0x9e3779b1) >>> 0) % 0xffffffff);
 
 describe('ground strips', () => {
-  it('lay one strip per parcel, clipped to the chunk, of its kind, with its whole extent along the line, or a lot\u2019s yard and garden (200 seeds)', () => {
+  it('lay one strip per parcel, clipped to the chunk, of its kind, with its whole extent along the line, or a lot\u2019s yard and garden or a farm\u2019s yard (200 seeds)', () => {
     let parcels = 0;
     const kinds = new Set<string>();
     const covers = new Set<string>();
@@ -204,7 +204,7 @@ describe('ground strips', () => {
           parcels++;
           kinds.add(p.kind);
           // A hamlet's lot is its yard and its garden, each its own strip where it lies in the chunk.
-          // Its shrine grove is swept along its path and round its hall, and grass everywhere else.
+          // A farm's land is its yard, and rough grass round it. Its shrine grove is swept along its path and round its hall, and grass everywhere else.
           const laid: { cover: string; box: LandBox }[] = p.shrine
             ? [
                 ...p.shrine.swept.map((box) => ({ cover: 'yard', box })),
@@ -212,6 +212,8 @@ describe('ground strips', () => {
               ]
             : p.lot
               ? [...(p.lot.yard ? [{ cover: 'yard', box: p.lot.yard }] : []), { cover: 'garden', box: p.lot.garden }]
+              : p.farm
+                ? [{ cover: 'yard', box: p.farm.yard }, ...cutByLand([p.farm.yard], p.x0, p.x1, p.lateral0, p.lateral1).map((box) => ({ cover: p.kind, box }))]
               : [{ cover: p.kind, box: p }];
           const here = laid.filter(({ box }) => box.x1 > 0 && box.x0 < chunk.length);
           expect(mine.map((s) => s.cover), `seed ${seed} chunk ${index} parcel ${p.id}`).toEqual(here.map((l) => l.cover));
@@ -449,9 +451,9 @@ describe('continuity across chunk boundaries', () => {
             expect(inStrips, `seed ${seed} chunk ${a.index} at ${x}, ${l}`).toBe(cut || valley ? 0 : 1);
           }
         }
-        // A parcel (a lot's yard, its garden) cut by the boundary continues as the same strip on the other side.
+        // A parcel (a lot's yard, its garden, each piece of a farm's land round its yard) cut by the boundary continues as the same strip on the other side.
         for (const last of strips.filter((s) => s.x1 === CHUNK_LENGTH && s.parcel !== null)) {
-          const first = b.middle.groundStrips.find((s) => s.parcel === last.parcel && s.cover === last.cover);
+          const first = b.middle.groundStrips.find((s) => s.parcel === last.parcel && s.cover === last.cover && s.x0 === 0 && s.lateral0 === last.lateral0);
           expect(first, `seed ${seed} chunk ${a.index} ${last.cover} ${last.parcel}`).toBeDefined();
           expect(first?.x0).toBe(0);
           expect(first?.shade).toBe(last.shade);

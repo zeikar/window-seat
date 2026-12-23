@@ -93,7 +93,7 @@ const SALT_BANK = 0x12981;
 
 const EPS = 1e-6;
 /** Bare ground reaches this far round what stands on it (m), and all stands this far in from the land's edges. */
-const YARD_M = 1.2;
+const YARD_M = 1;
 const INSET_M = 1.6;
 
 const between = ([a, b]: readonly [number, number], r: number): number => a + (b - a) * r;
@@ -316,12 +316,18 @@ const inHouse = (t: Tree, h: House): boolean => Math.abs(t.x - h.x) < t.crown + 
 function layBeside(seed: number, p: LandParcel, { yard, glassM }: FarmLot, out: Greenhouse[]): void {
   const r = (k: number): number => hash01(seed, p.id, SALT_GLASS + 1 + k);
   const { width, gapM } = GREENHOUSE;
-  const n = r(0) < 0.6 ? 2 : 1;
+  const n = r(0) < 0.75 && yard.lateral1 - yard.lateral0 >= 1.5 + 2 * width + gapM ? 2 : 1;
   const x0 = p.x0 + INSET_M;
   for (let i = 0; i < n; i++) {
     const length = (glassM - INSET_M - 1) * (i === 0 ? 1 : 0.85);
     out.push({ x: x0 + length / 2, lateral: yard.lateral0 + 1.2 + width / 2 + i * (width + gapM), length, worn: r(1) < 0.3, open: r(2 + i) < 0.35 });
   }
+}
+
+/** The box round a greenhouse. */
+export function greenhouseBox(g: Greenhouse): LandBox {
+  const half = GREENHOUSE.width / 2;
+  return { x0: g.x - g.length / 2, x1: g.x + g.length / 2, lateral0: g.lateral - half, lateral1: g.lateral + half };
 }
 
 /** The box round a thing on the farm's land. */
@@ -360,16 +366,5 @@ export const farmThingFootprints: FootprintSource = (chunk, out) => {
 
 /** The greenhouses' footprints: the box round each. */
 export const greenhouseFootprints: FootprintSource = (chunk, out) => {
-  for (const g of chunk.middle.greenhouses) {
-    out.push({
-      source: 'middle.greenhouses',
-      kind: 'greenhouse',
-      x0: g.x - g.length / 2,
-      x1: g.x + g.length / 2,
-      lateral0: g.lateral - GREENHOUSE.width / 2,
-      lateral1: g.lateral + GREENHOUSE.width / 2,
-      bottom: 0,
-      top: GREENHOUSE.height,
-    });
-  }
+  for (const g of chunk.middle.greenhouses) out.push({ source: 'middle.greenhouses', kind: 'greenhouse', ...greenhouseBox(g), bottom: 0, top: GREENHOUSE.height });
 };

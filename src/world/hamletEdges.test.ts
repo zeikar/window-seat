@@ -19,11 +19,11 @@ const samples = Array.from({ length: SEEDS }, (_, i) => {
   return { seed, start, end, land: landUseIn(seed, start - 64, end + 64), edges: generateHamletEdges(seed, start, end).map((e) => shifted(e, start)) };
 });
 
-/** Every (edge, its lot) of the samples. */
+/** Every (edge, its lot) of the samples; a farmstead's are its own (world/farmland.test.ts). */
 function* edgesWithLots(): Generator<{ seed: number; e: HamletEdge; p: LandParcel; s: (typeof samples)[number] }> {
   for (const s of samples) {
     const lots = new Map(s.land.parcels.map((p) => [p.id, p]));
-    for (const e of s.edges) yield { seed: s.seed, e, p: lots.get(e.lot) as LandParcel, s };
+    for (const e of s.edges) if (!lots.get(e.lot)?.farm) yield { seed: s.seed, e, p: lots.get(e.lot) as LandParcel, s };
   }
 }
 

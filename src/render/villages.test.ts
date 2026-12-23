@@ -423,13 +423,15 @@ describe('the village and forest layers', () => {
     // so the atlas and its shader are ready before the first village.
     const layers = middleLayers(world, 'villages');
     expect(layers.length).toBeGreaterThan(0);
-    for (const { object } of layers) {
+    for (const { object, index } of layers) {
+      const { houses, greenhouses, farmThings } = generateChunk(7, index).middle;
       const primer = instanced(object, `vending-${VILLAGE_VENDING_KINDS[0]}`);
       expect(primer.count).toBe(0);
       expect(primer.visible).toBe(true);
       expect(primer.frustumCulled).toBe(false);
       expect(instanced(object, `vending-${VILLAGE_VENDING_KINDS[1]}`).visible).toBe(false);
-      expect(housesOf(object).visible).toBe(false);
+      // Drawn exactly where a farm in the fields has something of its own to draw.
+      expect(housesOf(object).visible).toBe(houses.length + greenhouses.length + farmThings.length > 0);
       // And the houses' buffers are in every frame's scene, so none is made mid-ride.
       expect(object.children.some((o) => o instanceof Points && o.geometry === housesOf(object).geometry && o.visible && !o.frustumCulled)).toBe(true);
     }
