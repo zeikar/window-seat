@@ -23,7 +23,7 @@ const smoothstep = (a: number, b: number, x: number): number => {
 };
 
 /** An angle (deg) within −180…180. */
-const turned = (deg: number): number => modulo(deg + 180, 360) - 180;
+export const turned = (deg: number): number => modulo(deg + 180, 360) - 180;
 
 /** The sun's elevations (deg) between which it takes its hold on the clouds, as it rises. */
 export const CLOUD_SUN_UP_DEG = [-4, -1] as const;

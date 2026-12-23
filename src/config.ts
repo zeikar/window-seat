@@ -1114,10 +1114,12 @@ export const TRAIN_WINDOW_PITCH_M = 5.2;
  * - `benchElevationDeg`: the least height the bench sees the sun at. The true 12° sun passes over the
  *   seats and lands on the floor, below the frame; lifted, its light falls across the seats, as a
  *   painter would have it. Only the bench's: the window frame, the poles and the straps take the sun's own;
+ * - `benchAcrossDeg`: the most height it sees it at with the sun behind, whose light comes in by the
+ *   windows across the aisle: higher, it would fall on the floor, short of the seats. All of the car has it so;
  * - `fadeBelowDeg`: under this height of the sun its light in the car fades, to none at the horizon;
  * - `facing`: how squarely the sun faces the window (the cosine) for none of its light and for all.
  */
-export const CABIN_SUN = { benchElevationDeg: 34, fadeBelowDeg: 5, facing: [0.05, 0.3] } as const;
+export const CABIN_SUN = { benchElevationDeg: 34, benchAcrossDeg: 24, fadeBelowDeg: 5, facing: [0.05, 0.3] } as const;
 /** Outline width (CSS px) of the interior's poles, rails and straps. */
 export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
 /** Seed of the interior's ad posters (abstract, fictional; baked once). */
@@ -1503,14 +1505,15 @@ export const STATION_PILLAR_OFFSET_M = -2.2;
 export const STATION_PILLAR_LATERAL_M = 6.2;
 export const STATION_PILLAR_RADIUS_M = 0.1;
 /**
- * The roof: a single-pitch slab from just outside the car's body to the platform's back, falling
- * towards the back. It runs this far past the end pillars (m). Heights of its top at the front
- * and the back, and its thickness (m). Its underside reads along the top of the window at the
- * stop.
+ * The roof: a single-pitch slab over the platform's back, falling towards the back. It runs this far
+ * past the end pillars (m). Heights of its top at the front and the back, and its thickness (m). Its
+ * underside reads along the top of the window at the stop. Its front edge lies just nearer than the
+ * seat sees of it and its rafters through the window (3.5 m), and the platform's edge is open to the sky: a high sun
+ * behind the train comes in between the car's roof and this one, onto the boards and the bench (#137).
  */
 export const STATION_ROOF_OVERHANG_M = 1.4;
-export const STATION_ROOF_FRONT_LATERAL_M = GAUGE_BODY_HALF_WIDTH + 0.4;
-export const STATION_ROOF_FRONT_HEIGHT_M = PLATFORM_HEIGHT_M + 2.95;
+export const STATION_ROOF_FRONT_LATERAL_M = 3.25;
+export const STATION_ROOF_FRONT_HEIGHT_M = PLATFORM_HEIGHT_M + 2.873;
 export const STATION_ROOF_BACK_HEIGHT_M = PLATFORM_HEIGHT_M + 2.65;
 export const STATION_ROOF_THICKNESS_M = 0.14;
 /**
@@ -1595,7 +1598,7 @@ export const STATION_EXIT_WIDTH_M = 1.3;
  * the rafters (the last closes the gap over the beam): their laterals and width (m; their depth is the rest of STATION_ROOF_THICKNESS_M).
  */
 export const STATION_SHEET_THICKNESS_M = 0.04;
-export const STATION_PURLIN_LATERALS: readonly number[] = [2.2, 3.2, 4.2, 5.2, 6.15];
+export const STATION_PURLIN_LATERALS: readonly number[] = [3.35, 4.2, 5.2, 6.15];
 export const STATION_PURLIN_WIDTH_M = 0.07;
 /** The gutter along the roof's back edge: its width, its depth and how far under the roof's top it hangs; and the pipe down every other pillar: its radius (m). */
 export const STATION_GUTTER_WIDTH_M = 0.13;

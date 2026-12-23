@@ -70,6 +70,7 @@ export const HOUR_FIELDS = {
   waterDeep: 'colour',
   waterPaint: 'number',
   waterMirror: 'number',
+  waterCloud: 'number',
   cabinLit: 'colour',
   cabinShade: 'colour',
   cabinAmbient: 'colour',
@@ -154,10 +155,18 @@ export function mixHours(a: Palette, b: Palette, t: number): Palette {
   return mixHoursInto(a, b, t, createHour(a));
 }
 
-/** `?sky=<0–1>` (e2e and dev builds): how far the hour is on the way to high summer's, to compare the two and what lies between. */
-export const HOUR_PARAM = 'sky';
+/** The hours a ride can be asked for (`?time=`), as how far each is on the way from the golden hour to the summer afternoon. */
+export const HOUR_NAMES: Readonly<Record<string, number>> = { golden: 0, day: 1 };
 
-export function hourParam(search: string): number {
-  const value = Number(new URLSearchParams(search).get(HOUR_PARAM) ?? 0);
-  return value >= 0 && value <= 1 ? value : 0;
+/**
+ * `?time=golden|day`: the hour the ride is at, as a share of the way to the summer afternoon.
+ * With `between` (e2e and dev builds) any share from 0 to 1 is one too, as `?time=` or, without it, as `?sky=`.
+ * Anything else is the default, golden.
+ */
+export function hourParam(search: string, between = false): number {
+  const query = new URLSearchParams(search);
+  const asked = query.get('time') ?? (between ? query.get('sky') : null) ?? '';
+  if (Object.hasOwn(HOUR_NAMES, asked)) return HOUR_NAMES[asked]!;
+  const share = between && asked !== '' ? Number(asked) : 0;
+  return share >= 0 && share <= 1 ? share : 0;
 }
