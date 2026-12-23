@@ -83,7 +83,7 @@ varying vec3 vDir;
 vec3 stars(vec3 dir) {
   vec3 p = dir * 90.0;
   vec3 cell = floor(p);
-  vec3 h = fract(sin(vec3(dot(cell, vec3(12.99, 78.23, 37.72)), dot(cell, vec3(39.35, 11.14, 83.16)), dot(cell, vec3(73.16, 52.24, 9.15)))) * 43758.55);
+  vec3 h = fract(sin(vec3(dot(cell, vec3(12.99, 78.23, 37.72)), dot(cell, vec3(39.35, 11.14, 83.16)), dot(cell, vec3(73.16, 52.24, 9.15)))) * 43758.55); // palette-guard: not a colour
   vec3 off = p - cell - 0.25 - 0.5 * h;
   // Measured across the line of sight, in pixels.
   float r = length(off - dir * dot(off, dir)) / max(length(fwidth(p)), 1e-4);
@@ -209,7 +209,7 @@ void main() {
   vUp = vec2(up, up - bottom - aLook.w * aPlace.z);
   // What changes little across a cloud is worked out here, and what is thin fades clear of the sun.
   float toSun = dot(d, uSunDir);
-  vLook = vec3(haze, aLook.y * (1.0 - soft * uDiscOut * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun)), soft);
+  vLook = vec3(haze, aLook.y * (1.0 - soft * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun) * uDiscOut), soft);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
   float sunward = max(toSun, 0.0);

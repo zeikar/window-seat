@@ -1,7 +1,7 @@
 import { Color, Group, Mesh, PerspectiveCamera, Vector3, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
-import { GLASS_REFLECTION_MAX_OPACITY, GOLDEN_HOUR } from '../palette';
+import { GLASS_REFLECTION_MAX_OPACITY, GOLDEN_HOUR, NIGHT } from '../palette';
 import { nextFeature } from '../world/line';
 import { tunnelDarkness } from '../world/tunnel';
 import { getBakedTextures } from './bake';
@@ -108,6 +108,15 @@ describe('GlassReflection', () => {
     reflection.update(1);
     expect(reflection.opacity).toBe(GLASS_REFLECTION_MAX_OPACITY);
     reflection.update(0);
+    expect(reflection.mesh.visible).toBe(false);
+    // By night it shows in the open too (#139), and in a tunnel as much as ever.
+    reflection.update(0, NIGHT.glassDark);
+    const night = reflection.opacity;
+    expect(night).toBeGreaterThan(0);
+    expect(night).toBeLessThanOrEqual(1.1 * GLASS_REFLECTION_MAX_OPACITY);
+    reflection.update(1, NIGHT.glassDark);
+    expect(reflection.opacity).toBe(Math.max(night, GLASS_REFLECTION_MAX_OPACITY));
+    reflection.update(0, GOLDEN_HOUR.glassDark);
     expect(reflection.mesh.visible).toBe(false);
   });
 

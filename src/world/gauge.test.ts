@@ -72,7 +72,9 @@ describe('structure gauge', () => {
     }
     for (const t of TRACK_STRUCTURE) arrays.delete(t);
     expect([...covered].sort()).toEqual([...arrays].sort());
-    expect(FOOTPRINT_SOURCES.length).toBe(arrays.size);
+    // One a source, and the street lamps' (#139), which stand on the poles and in the parcels.
+    expect(FOOTPRINT_SOURCES.length).toBe(arrays.size + 1);
+    expect(footprints(generateChunk(7, 12)).some((f) => f.kind === 'street-lamp')).toBe(true);
   });
 
   it('is the car body above the floor, the narrower underframe below it and the track bed', () => {

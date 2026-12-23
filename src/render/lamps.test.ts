@@ -1,0 +1,83 @@
+import { type InstancedMesh, Raycaster, Vector3, type ShaderMaterial } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CHUNK_LENGTH } from '../config';
+import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
+import { getBakedTextures } from './bake';
+import { createGlowDisc, GLOW } from './lampGlow';
+import { lampLayer } from './lamps';
+import { applyPalette, createLook } from './toon';
+import { World } from './World';
+
+/** The village at seed 7, a hamlet with houses, vending machines and lamps. */
+const VILLAGE_M = 2505;
+
+function lamps(hour: Palette, distance = VILLAGE_M) {
+  const look = createLook(hour);
+  const world = new World(look, getBakedTextures(), { seed: 7, layers: { middle: [lampLayer], far: [] } });
+  world.prime(distance);
+  const meshes = (name: string): InstancedMesh[] => {
+    const out: InstancedMesh[] = [];
+    world.object.traverse((o) => void (o.name === name && out.push(o as InstancedMesh)));
+    return out;
+  };
+  return { look, world, meshes };
+}
+/** The numbers of every light a set of meshes holds (lampGlow.ts, writeGlow). */
+const lights = (meshes: readonly InstancedMesh[]): number[][] =>
+  meshes.flatMap((m) => Array.from({ length: m.count }, (_, i) => [...(m.instanceMatrix.array as Float32Array).subarray(i * 16, i * 16 + 16)]));
+
+describe('the lamps’ light (#139)', () => {
+  it('draws nothing at an hour without lamps, and two draws a slot at one with them', () => {
+    const { look, world, meshes } = lamps(GOLDEN_HOUR);
+    const materials = (): boolean[] => [...new Set([...meshes('lamp-pools'), ...meshes('lamp-halos')].map((m) => m.material as ShaderMaterial))].map((m) => m.visible);
+    expect(materials()).toEqual([false, false]);
+    for (const [hour, lit] of [[DUSK, true], [SUMMER_DAY, false], [NIGHT, true]] as const) {
+      applyPalette(look, hour);
+      world.update(VILLAGE_M, 0, 0);
+      expect(materials()).toEqual([lit, lit]);
+    }
+    world.dispose();
+  });
+
+  it('comes on lamp by lamp as the evening goes on, more at every step, and all of it by night', () => {
+    const { world, meshes } = lamps(NIGHT);
+    const all = lights([...meshes('lamp-pools'), ...meshes('lamp-halos')]);
+    expect(all.length).toBeGreaterThan(60);
+    let before = 0;
+    for (const lampsOn of [0.2, 0.4, 0.6, 0.8, 1]) {
+      const on = all.filter((l) => l[2]! + 0.02 <= lampsOn).length;
+      expect(on, `at ${lampsOn}`).toBeGreaterThan(before);
+      before = on;
+    }
+    expect(before).toBe(all.length);
+    // Each a shape and a colour there is, of some size.
+    for (const l of all) {
+      expect(Object.values(GLOW)).toContain(Math.floor(l[3]! / 16));
+      expect(l[3]! % 16).toBeLessThan(Object.keys(LAMP_LIGHTS).length);
+      expect(l[0]! > 0 && l[1]! > 0).toBe(true);
+    }
+    world.dispose();
+  });
+
+  it('has room for every chunk’s, and leaves none out', () => {
+    for (let at = 0; at < 150 * CHUNK_LENGTH; at += 5 * CHUNK_LENGTH) {
+      const { world, meshes } = lamps(NIGHT, at);
+      for (const m of [...meshes('lamp-pools'), ...meshes('lamp-halos'), ...meshes('street-lamps')]) expect(m.count, `${m.name} near ${at}`).toBeLessThan(m.instanceMatrix.count);
+      world.dispose();
+    }
+  });
+
+  it('is no body: no ray meets it, and no box round it grows', () => {
+    const disc = createGlowDisc();
+    disc.computeBoundingBox();
+    expect(disc.boundingBox!.getSize(new Vector3()).length()).toBe(0);
+    const { world, meshes } = lamps(NIGHT);
+    world.object.updateMatrixWorld(true);
+    const found = [...meshes('lamp-pools'), ...meshes('lamp-halos')];
+    for (let k = 0; k < 40; k++) {
+      const ray = new Raycaster(new Vector3(0, 3.7, 0), new Vector3((k - 20) / 40, -0.15, -1).normalize());
+      expect(ray.intersectObjects(found, false)).toEqual([]);
+    }
+    world.dispose();
+  });
+});

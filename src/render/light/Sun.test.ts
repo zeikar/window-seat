@@ -15,6 +15,7 @@ import {
   TREE_SHAPES,
   TUNNEL_HILL_PEAK_MAX,
   TUNNEL_HILL_VARIATION,
+  SUN_SHADOW_LEAST_ELEVATION_DEG,
 } from '../../config';
 import { GOLDEN_HOUR } from '../../palette';
 import { Atmosphere } from '../atmosphere/luts';
@@ -327,6 +328,10 @@ describe('the sun', () => {
     expect(dir().distanceTo(look.uniforms.uSunDir.value)).toBeLessThan(1e-12);
     // A higher sun's casters reach less far towards it: a shallower box.
     expect(sun.cascades[1]!.box.maxS - sun.cascades[1]!.box.minS).toBeLessThan(before.maxS - before.minS);
+    // Under the horizon it still casts from over it, or it would light the feet of things from below.
+    atmosphere.setSun(42, -2);
+    expect([sun.azimuthDeg, sun.elevationDeg]).toEqual([42, SUN_SHADOW_LEAST_ELEVATION_DEG]);
+    expect(look.uniforms.uSunDir.value.y).toBeLessThan(0);
     // The Sun fits its cascades to a direction; it never moves the look's.
     const owned = look.uniforms.uSunDir.value.clone();
     sun.setDirection(100, 20);

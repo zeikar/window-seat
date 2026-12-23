@@ -173,6 +173,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         const glows = (name: string, material: ShaderMaterial, room: number, order: number): GlowWriter => {
           const mesh = new InstancedMesh(disc, material, room);
           mesh.name = name;
+          mesh.count = 0;
           mesh.instanceMatrix.setUsage(DynamicDrawUsage);
           mesh.renderOrder = order;
           // Its instances hold no placement (lampGlow.ts): the slot's own bounds.
@@ -184,6 +185,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         const halos = glows('lamp-halos', halo, MAX_HALOS, -0.5);
         const lamps = new InstancedMesh(street, kit.fittingMaterial, MAX_STREET);
         lamps.name = 'street-lamps';
+        lamps.count = 0;
         object.add(lamps);
         return {
           object,

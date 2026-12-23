@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Color, Mesh, Object3D, PerspectiveCamera, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
+import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
 import { getBakedTextures } from './bake';
@@ -51,6 +51,31 @@ describe('the hour between two', () => {
     expect(out.ramp[1]).not.toBe(SUMMER_DAY.ramp[1]);
   });
 
+  it('puts the sun out before the moon comes, and the other way round: while the light changes its place it lights nothing', () => {
+    const shade = (hour: Palette): boolean =>
+      hour.sun === hour.shadowTint && hour.sunGlow === 0 && hour.skyGlow === 0 && hour.discOut === 0 && hour.rimIntensity === 0 && hour.specularIntensity === 0 &&
+      hour.skyAway.every((c, i) => c === hour.skySunward[i]) && hour.hazeAway === hour.hazeSunward && hour.waterAway === hour.waterSunward;
+    let before = mixHours(DUSK, NIGHT, 0);
+    let moved = 0;
+    for (let i = 1; i <= 200; i++) {
+      const hour = mixHours(DUSK, NIGHT, i / 200);
+      if (hour.sunAzimuthDeg !== before.sunAzimuthDeg || hour.sunElevationDeg !== before.sunElevationDeg) {
+        expect(shade(hour) && shade(before), `at ${i / 200}`).toBe(true);
+        moved++;
+      }
+      // Backwards, at dawn, it is the same way.
+      const back = mixHours(NIGHT, DUSK, 1 - i / 200);
+      for (const key of ['sunAzimuthDeg', 'sunElevationDeg', 'discOut', 'moon'] as const) expect(back[key], key).toBeCloseTo(hour[key], 9);
+      expect(back.skySunward).toEqual(hour.skySunward);
+      before = hour;
+    }
+    expect(moved).toBeGreaterThan(5);
+    expect(mixHours(DUSK, NIGHT, 0)).toEqual(DUSK);
+    expect(mixHours(DUSK, NIGHT, 1)).toEqual(NIGHT);
+    // The sun of one hour goes to its place in another in the open, as ever.
+    expect(mixHours(GOLDEN_HOUR, DUSK, 0.5).discOut).toBe(1);
+  });
+
   /** The colours of the air, and what mirrors it: gold in the one hour and blue in the other, they pass through a pale haze. */
   const AIR = /^(?:sky|haze|water|ridge)Sunward|^skyAway|^cloud|^cabin(?:Sky|Pile)$/;
 
@@ -79,7 +104,7 @@ describe('the hour between two', () => {
   });
 
   it('knows each field for what it is: a colour is a whole number of 24 bits, and what is mixed as a number is none', () => {
-    for (const hour of [GOLDEN_HOUR, SUMMER_DAY]) {
+    for (const hour of [GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT]) {
       expect(Object.keys(hour).sort()).toEqual(Object.keys(HOUR_FIELDS).sort());
       for (const [key, kind] of Object.entries(HOUR_FIELDS)) {
         if (kind === 'ramp') continue;
