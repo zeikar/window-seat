@@ -613,6 +613,8 @@ export type SurfaceKey = keyof typeof SURFACES;
  * (config.ts, BLOOM) and its edges stay under it.
  */
 export const WINDOW_GLOW = 2.2;
+/** A vending machine's front once it is lit (#139), over its panel's alpha. */
+export const VENDING_GLOW = 1.7;
 
 /** The surface keys, in table order. */
 export const SURFACE_KEYS = Object.keys(SURFACES) as SurfaceKey[];

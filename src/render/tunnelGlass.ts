@@ -22,6 +22,7 @@ import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
 import { REFLECTION_BLENDING } from './post/edges';
 import type { DrawnOnce } from './drawnOnce';
+import type { Look } from './toon';
 
 /*
  * The carriage glass in a tunnel: as the view outside darkens (world/tunnel.ts,
@@ -287,8 +288,10 @@ export class TunnelView {
   private readonly reflection: GlassReflection;
   private readonly hide: readonly Object3D[];
   private readonly cabin: Pick<CabinLight, 'update'> | undefined;
+  private readonly look: Pick<Look, 'palette'> | undefined;
 
-  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[], cabin?: Pick<CabinLight, 'update'>) {
+  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[], cabin?: Pick<CabinLight, 'update'>, look?: Pick<Look, 'palette'>) {
+    this.look = look;
     this.seed = seed;
     this.reflection = reflection;
     this.hide = hide;
@@ -298,7 +301,8 @@ export class TunnelView {
   update(distance: number): void {
     this.darkness = tunnelDarkness(this.seed, distance);
     this.cabin?.update(1 - this.darkness);
-    this.reflection.update(this.darkness);
+    // By night it is dark behind the glass wherever the train is.
+    this.reflection.update(Math.max(this.darkness, this.look?.palette.glassDark ?? 0));
     this.hidden = tunnelHidesView(this.seed, distance);
     for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
   }

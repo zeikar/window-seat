@@ -1,7 +1,7 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, SUMMER_DAY, type Palette } from './palette';
+import { ACTIVE_PALETTE, DUSK, NIGHT, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -54,7 +54,10 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 // `?time=golden|day` chooses the hour and holds it; e2e and dev builds take what lies between too
 // (`?time=` or `?sky=`, 0–1).
 const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
-const look = createLook(hourAt(hourParam(window.location.search, testable)));
+// The dark hours (#139), by name, in the test builds alone until a passing day has them.
+const DARK_HOURS: Readonly<Record<string, Palette>> = { dusk: DUSK, night: NIGHT };
+const darkHour = testable ? DARK_HOURS[new URLSearchParams(window.location.search).get('time') ?? ''] : undefined;
+const look = createLook(darkHour ?? hourAt(hourParam(window.location.search, testable)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -187,6 +190,7 @@ const tunnels = new TunnelView(
   glassReflection,
   [sky.object, world.bands.middle, world.bands.far],
   carriage.cabin,
+  look,
 );
 // Drawn on the GPU once: drawn again if the browser takes the graphics context away and gives it back,
 // the sky's table first, which the sky light captures.

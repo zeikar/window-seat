@@ -92,6 +92,10 @@ export const HOUR_FIELDS = {
   gradeShadowStrength: 'number',
   gradeHighlight: 'colour',
   gradeHighlightStrength: 'number',
+  lampsOn: 'number',
+  lampPool: 'number',
+  stars: 'number',
+  glassDark: 'number',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 
 /**

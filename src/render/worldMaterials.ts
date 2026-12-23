@@ -674,7 +674,7 @@ void main() {
   float w = max(fwidth(vBelow), 1e-4);
   if (vBelow < w * 2.5) {
     float rim = 1.0 - smoothstep(w * 0.5, w * 2.5, vBelow);
-    color = mix(color, uSunGlow, rim * (0.15 + 0.6 * sunward * sunward));
+    color = mix(color, uSunGlow, rim * uRimIntensity * (0.15 + 0.6 * sunward * sunward));
   }
 
   gl_FragColor = vec4(color, 1.0);

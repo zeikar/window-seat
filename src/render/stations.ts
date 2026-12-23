@@ -30,7 +30,7 @@ import type { StationName } from '../world/stationNames';
 import { MAX_STATION_PROPS, type StationBoardProp } from '../world/stations';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
 import { STATION_FONT_FAMILY, STATION_FONT_WEIGHT, stationFontLoaded } from './fonts';
-import { FACE_GAP_M, MAX_STATION_QUADS, TrimWriter, writeStation, type StationParts } from './stationMesh';
+import { FACE_GAP_M, MAX_STATION_QUADS, STATION_LAMPS, TrimWriter, writeStation, type StationParts } from './stationMesh';
 import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 
 /*
@@ -235,7 +235,7 @@ interface StationKit {
 function createKit({ look, textures }: LayerContext): StationKit {
   return {
     box: readingBox(),
-    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid' }),
+    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid', lamps: { kinds: STATION_LAMPS } }),
     outline: createOutlineMaterial(look, STATION.ink, { large: true }),
   };
 }

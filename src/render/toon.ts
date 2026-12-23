@@ -91,6 +91,11 @@ export interface LookUniforms {
    * (render/light/Sun.ts sets it per preset).
    */
   uSunCascadeSplit: IUniform<number>;
+  /** How far the lamps have come on (0–1), and how strong the light is that they cast (render/lampGlow.ts, render/surface.ts). */
+  uLampsOn: IUniform<number>;
+  uLampPool: IUniform<number>;
+  /** How bright the stars are (0–1; render/Sky.ts). */
+  uStars: IUniform<number>;
   /**
    * The view depth (m) where the sun's cast shadows have faded out: the preset's shadow reach
    * (render/light/Sun.ts sets it per preset; 0 without shadows).
@@ -213,6 +218,9 @@ export function createLook(palette: Palette): Look {
     uRimIntensity: { value: 0 },
     uSpecularIntensity: { value: 0 },
     uSunCascadeSplit: { value: 1e30 },
+    uLampsOn: { value: 0 },
+    uLampPool: { value: 0 },
+    uStars: { value: 0 },
     uSunShadowFar: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette, changes: 0 };
@@ -306,6 +314,9 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
   u.uRimIntensity.value = palette.rimIntensity;
   u.uSpecularIntensity.value = palette.specularIntensity;
+  u.uLampsOn.value = palette.lampsOn;
+  u.uLampPool.value = palette.lampPool;
+  u.uStars.value = palette.stars;
   const image = look.ramp.image as { data: Uint8Array; width: number };
   writeRampData(palette.ramp, image.data, image.width);
   look.ramp.needsUpdate = true;

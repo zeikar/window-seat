@@ -1,0 +1,214 @@
+import { AddEquation, CustomBlending, DstColorFactor, OneFactor, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
+import { LAMP_LIGHTS, type LampLight } from '../palette';
+import { Color } from 'three';
+import { surfaceEnvSpecular, type Look } from './surface';
+
+/*
+ * The light a lamp casts, painted (#139): one program for every pool, halo and streak, the tunnel
+ * lamps' among them. No surface is told of a lamp; its light is laid over what is already drawn, a
+ * disc an instance.
+ *
+ * - A tunnel's pool (render/tunnelLayers.ts): a plain instance, added over the lining.
+ * - A lamp's (render/lamps.ts), whose instance matrix holds no placement but its numbers
+ *   ({@link writeGlow}): what shape its light has, its colour, the moment it comes on as the hour's
+ *   `lampsOn` rises, its size and place, and the box outside which it does not fall.
+ *
+ * A pool multiplies what it lies on (its blending: the canvas's colour times the light, added to
+ * it), so the road, the grass and a platform's tiles come up in their own colours; a halo and a
+ * streak are light itself, and are added.
+ */
+
+/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, and the train's own through its windows. */
+export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5 } as const;
+export type GlowShape = (typeof GLOW)[keyof typeof GLOW];
+const COLOURS = Object.keys(LAMP_LIGHTS) as LampLight[];
+const TAG = 16;
+
+export interface Glow {
+  shape: GlowShape;
+  light: LampLight;
+  /** When it comes on (0–1, as the hour's lampsOn passes it); below 0 always. */
+  moment: number;
+  /** Its middle (chunk-local; z = −lateral), and for a streak the lamp's own place. */
+  x: number;
+  y: number;
+  z: number;
+  /** Its half width and half length or height (m). */
+  w: number;
+  h: number;
+  strength: number;
+  /** Where it may fall: x0, x1, z0, z1 (chunk-local); null for anywhere. */
+  clip: readonly [number, number, number, number] | null;
+}
+
+/** Write a light as instance `i`'s sixteen numbers. */
+export function writeGlow(out: Float32Array, i: number, g: Glow): void {
+  const o = i * 16;
+  out[o] = g.w;
+  out[o + 1] = g.h;
+  out[o + 2] = g.moment;
+  out[o + 3] = g.shape * TAG + COLOURS.indexOf(g.light);
+  const c = g.clip;
+  out[o + 4] = c ? c[0] : -1e6;
+  out[o + 5] = c ? c[1] : 1e6;
+  out[o + 6] = c ? c[2] : -1e6;
+  out[o + 7] = c ? c[3] : 1e6;
+  out[o + 8] = g.strength;
+  out[o + 9] = out[o + 10] = out[o + 11] = 0;
+  out[o + 12] = g.x;
+  out[o + 13] = g.y;
+  out[o + 14] = g.z;
+  out[o + 15] = 1;
+}
+
+const GLOW_VERTEX = /* glsl */ `
+uniform vec3 uColor;
+uniform vec3 uLampLights[${COLOURS.length}];
+uniform float uLampsOn;
+uniform float uLampPool;
+// For light that brings up what it falls on (1): over the light that lies there already.
+uniform float uLampOver;
+uniform vec3 uShadowTint;
+uniform vec3 uAmbient;
+varying vec2 vUv;
+varying vec2 vWall;
+flat varying vec3 vLight;
+flat varying float vShape;
+flat varying vec4 vClip;
+
+void main() {
+  vUv = uv;
+  float tag = instanceMatrix[0].w;
+  if (tag < 0.5) {
+    vec4 local = instanceMatrix * vec4(position, 1.0);
+    vWall = local.xy;
+    vLight = uColor;
+    vShape = 0.0;
+    vClip = vec4(0.0);
+    gl_Position = projectionMatrix * modelViewMatrix * local;
+    return;
+  }
+  float shape = floor(tag / ${TAG}.0);
+  vec2 q = uv * 2.0 - 1.0;
+  vec2 size = instanceMatrix[0].xy;
+  float moment = instanceMatrix[0].z;
+  // A lamp not lit is no size at all: nothing of it is drawn.
+  float on = moment < 0.0 ? 1.0 : smoothstep(moment, moment + 0.02, uLampsOn);
+  float power = on * uLampPool * instanceMatrix[2].x;
+  vec3 at = instanceMatrix[3].xyz;
+  // The eye, in the slot's frame (which mirrors the line: World.ts).
+  vec3 eye = (cameraPosition - modelMatrix[3].xyz) / vec3(modelMatrix[0].x, modelMatrix[1].y, modelMatrix[2].z);
+  vec3 local;
+  if (shape < 1.5) local = at + vec3(q.x * size.x, 0.0, -q.y * size.y);
+  else if (shape < 3.5) local = at + vec3(q * size, 0.0);
+  else if (shape < 4.5) {
+    // Mirrored in the water at the foot of the slot (y = 0): the point where the eye sees the lamp, drawn out towards the eye.
+    vec2 to = eye.xz - at.xz;
+    vec2 mid = at.xz + to * (at.y / (at.y + eye.y));
+    vec2 d = normalize(to);
+    vec2 p = mid + d * (-q.y * size.y) + vec2(d.y, -d.x) * (q.x * size.x);
+    local = vec3(p.x, 0.03, p.y);
+  } else local = vec3(eye.x + q.x * size.x, at.y, at.z - q.y * size.y);
+  if (power <= 0.0) local = at;
+  vWall = shape > 4.5 ? vec2(local.x - eye.x, local.z) : local.xz;
+  vLight = uLampLights[int(mod(tag, ${TAG}.0) + 0.5)] * power;
+  // What is drawn is the surface's own colour in the shade's light: by the lamp's, over that.
+  vLight /= mix(vec3(1.0), uShadowTint + uAmbient, uLampOver);
+  vShape = shape;
+  vClip = shape > 4.5 ? instanceMatrix[1] - vec4(eye.x, eye.x, 0.0, 0.0) : instanceMatrix[1];
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
+}
+`;
+
+const GLOW_FRAGMENT = /* glsl */ `
+uniform float uLampCap;
+varying vec2 vUv;
+varying vec2 vWall;
+flat varying vec3 vLight;
+flat varying float vShape;
+flat varying vec4 vClip;
+
+// Folded waves, 0 to 1, rounded at their turns: uneven enough for concrete, and far cheaper than noise.
+vec2 folds(vec2 p) {
+  vec2 w = abs(fract(p) - 0.5) * 2.0;
+  return w * w * (3.0 - 2.0 * w);
+}
+
+void main() {
+  vec2 q = vUv * 2.0 - 1.0;
+  float rr = dot(q, q);
+  float level;
+  if (vShape < 0.5) {
+    // A tunnel's lining. The concrete: broad stains, longer down the wall than along it, and its coarse grain.
+    vec2 broad = folds(vWall * vec2(1.13, 0.61) + vWall.yx * vec2(0.37, 0.29));
+    vec2 fine = abs(fract(mat2(5.3, 3.1, -3.7, 6.1) * vWall + 0.8 * broad.yx) - 0.5);
+    float stain = 0.6 * broad.x + 0.4 * broad.y;
+    // The stains bend the pool's edge a little, so no ellipse shows. Falling off by powers, it meets the
+    // disc's edge at nothing.
+    float e = max(1.0 - rr * (0.9 + 0.2 * stain), 0.0);
+    float e3 = e * e * e;
+    level = e3 * (0.48 + 0.72 * e3 * e3) * (0.78 + 0.3 * stain + 0.4 * fine.x * fine.y);
+  } else {
+    // The disc is a polygon: its light ends inside it.
+    float e = max(1.0 - rr * 1.08, 0.0);
+    if (vShape < 2.5) {
+      // A pool: a bright middle in a wide, soft fall.
+      level = e * e * (0.35 + 0.65 * e * e);
+    } else if (vShape < 3.5) {
+      // A halo: the lamp itself, and a glow that lies close about it.
+      float e4 = e * e * e * e;
+      level = 0.16 * e * e + 0.5 * e4 * e4 + 4.0 * smoothstep(0.94, 0.985, e);
+    } else if (vShape < 4.5) {
+      // A streak: broken across by the ripples, more so towards its ends.
+      float across = max(1.0 - q.x * q.x * 1.3, 0.0);
+      float ripple = abs(fract(vWall.y * 1.7 + 0.35 * sin(vWall.x * 2.3 + vWall.y)) - 0.5) * 2.0;
+      level = across * across * e * smoothstep(0.75 * abs(q.y), 0.75 * abs(q.y) + 0.35, ripple + 0.1);
+    } else {
+      // The train's windows, one after another along it, thrown out on the ground: blurred the more the farther out.
+      float out01 = clamp(0.5 - 0.5 * q.y, 0.0, 1.0);
+      float blur = mix(0.1, 0.3, 1.0 - out01);
+      float along = abs(fract(vWall.x / 5.2 + 0.5) - 0.5) * 2.0;
+      level = (0.25 + 0.75 * (1.0 - smoothstep(0.72 - blur, 0.72 + blur, along))) * smoothstep(0.0, 0.3, e) * smoothstep(-1.0, 0.6, -q.y);
+    }
+    vec4 inside = vec4(vWall.x - vClip.x, vClip.y - vWall.x, vWall.y - vClip.z, vClip.w - vWall.y);
+    level *= vShape > 3.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
+  }
+  vec3 light = vLight * level;
+  // On a canvas that holds no more than white, a light past it keeps its hue.
+  if (vShape > 0.5) light /= max(1.0, max(light.r, max(light.g, light.b)) * uLampCap);
+  gl_FragColor = vec4(light, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+const lights = COLOURS.map((name) => new Color(LAMP_LIGHTS[name]));
+
+/** A material of the glow's one program: `over` multiplies what it falls on, else the light is added. */
+export function createGlowMaterial(look: Look, color: number, blending: Partial<ShaderMaterial>, over = false): ShaderMaterial {
+  const { uLampsOn, uLampPool, uShadowTint, uAmbient } = look.uniforms;
+  return new ShaderMaterial({
+    name: 'tunnel-lamp-glow',
+    uniforms: { uColor: { value: new Color(color) }, uLampLights: { value: lights }, uLampsOn, uLampPool, uShadowTint, uAmbient, uLampOver: { value: over ? 1 : 0 }, uLampCap: { value: 0 } } as Record<string, IUniform>,
+    vertexShader: GLOW_VERTEX,
+    fragmentShader: GLOW_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    // Light added to the canvas on Low: what it falls on is graded (post/grade.ts), and grading
+    // this too would add the grade's lift where there is no light.
+    toneMapped: false,
+    ...blending,
+  });
+}
+
+/** The ink in the target's alpha (render/post/edges.ts) stays as it is under a lamp's light. */
+const LIGHT = { blending: CustomBlending, blendEquation: AddEquation, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor } as const;
+/** Light that brings up what it falls on in its own colours. */
+export const POOL_BLENDING = { ...LIGHT, blendSrc: DstColorFactor } as const;
+/** Light seen itself. */
+export const HALO_BLENDING = { ...LIGHT, blendSrc: OneFactor } as const;
+
+/** Follow the preset: on Low's canvas a light may not pass white (each frame, cheaply). */
+export function capGlow(look: Look, material: ShaderMaterial): void {
+  material.uniforms.uLampCap!.value = surfaceEnvSpecular(look) ? 0 : 1;
+}
