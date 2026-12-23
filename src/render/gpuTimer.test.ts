@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GpuTimer, RollingWindow, isGpuTimerEnabled } from './gpuTimer';
 
 describe('isGpuTimerEnabled', () => {
@@ -54,5 +54,41 @@ describe('GpuTimer', () => {
       t += 10; // time between frames is not counted
     }
     expect(timer.stats()).toEqual({ source: 'cpu', current: 2, average: 2, worst: 3, samples: 3 });
+  });
+
+  it('times on with new queries on a new graphics context: the old one’s would never answer (#153)', () => {
+    class Context {
+      made = 0;
+      /** The context's life: a query answers only in its own. */
+      life = 0;
+      readonly QUERY_RESULT_AVAILABLE = 1;
+      readonly QUERY_RESULT = 2;
+      getExtension = () => ({ TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 });
+      createQuery = () => ({ life: this.life, id: this.made++ });
+      beginQuery = (_: number, query: { life: number }) => expect(query.life).toBe(this.life);
+      endQuery = () => undefined;
+      getParameter = () => false;
+      getQueryParameter = (query: { life: number }, what: number) => (query.life !== this.life ? null : what === 1 ? true : 5e6);
+    }
+    vi.stubGlobal('WebGL2RenderingContext', Context);
+    try {
+      const gl = new Context();
+      const timer = new GpuTimer(gl as unknown as WebGL2RenderingContext, { windowSize: 8, queryPool: 3 });
+      const frame = () => {
+        timer.begin();
+        timer.end();
+      };
+      frame();
+      timer.begin();
+      gl.life++;
+      timer.end();
+      expect(timer.stats()).toMatchObject({ source: 'gpu', samples: 1, current: 5 });
+      timer.restore();
+      for (let i = 0; i < 4; i++) frame();
+      expect(timer.stats()).toMatchObject({ source: 'gpu', samples: 5 });
+      expect(gl.made).toBe(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

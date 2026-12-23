@@ -41,6 +41,7 @@ import {
 import { PRESETS, type QualityPreset } from '../quality';
 import type { Sky } from '../Sky';
 import type { Look } from '../toon';
+import type { DrawnOnce } from '../drawnOnce';
 
 // Image-based light from the sky (PLAN §6, "Shading model"; #54). Two things light a surface
 // from the sky besides the sun:
@@ -737,7 +738,7 @@ const REFRESH_COS = Math.cos((IBL_REFRESH_MIN_DEG * Math.PI) / 180);
  * frame; call {@link update} once per frame (it does nothing unless a refresh is under way); call
  * {@link setQuality} on a preset change, outside the frame callback.
  */
-export class SkyLight {
+export class SkyLight implements DrawnOnce {
   readonly uniforms: SkyLightUniforms;
   private readonly look: Look;
   private readonly sky: Sky;
@@ -871,6 +872,15 @@ export class SkyLight {
     this.step = -1;
     // The sun moved on during the capture: catch up with it now.
     if (this.dirty) this.start();
+  }
+
+  /**
+   * On a new graphics context: the whole light again, for the sky as it is now (the old one, which a
+   * refresh under way would keep until it is done, is gone). The CPU's is in the uniforms still. The
+   * sky's table must be drawn.
+   */
+  restore(): void {
+    if (this.onGpu) this.refreshNow();
   }
 
   /** Whether a refresh is under way: the light in force is still the one before it. */

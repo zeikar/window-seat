@@ -21,6 +21,7 @@ import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
 import { REFLECTION_BLENDING } from './post/edges';
+import type { DrawnOnce } from './drawnOnce';
 
 /*
  * The carriage glass in a tunnel: as the view outside darkens (world/tunnel.ts,
@@ -117,7 +118,7 @@ void main() {
  * The interior's reflection on the carriage glass. Add nothing: it adds its mesh and camera to
  * the carriage's rig, and {@link GlassReflection.update} sets it from the darkness every frame.
  */
-export class GlassReflection {
+export class GlassReflection implements DrawnOnce {
   readonly mode: ReflectionMode;
   /** Over the glass, sharing its geometry; shown only while the opacity is above 0. */
   readonly mesh: Mesh;
@@ -228,6 +229,11 @@ export class GlassReflection {
   /** The hour has changed: bake the interior again when the reflection is next seen (now, in a tunnel). */
   renew(): void {
     this.stale = this.target !== null;
+  }
+
+  /** On a new graphics context: the image again, and the interior's programs for it, as at the start. */
+  restore(): void {
+    if (this.target) this.bake();
   }
 
   /** Draw the image the baked candidate keeps: in a tunnel's dark, without the sun, everything at rest. */

@@ -115,8 +115,9 @@ export class GpuTimer {
 
   // GPU path
   private readonly gl: WebGL2RenderingContext | null;
-  private readonly ext: TimerQueryExt | null;
+  private ext: TimerQueryExt | null;
   private readonly queries: WebGLQuery[] = [];
+  private queryPool = 0;
   /** Ring index of the next query to begin. */
   private writeIndex = 0;
   /** Ring index of the oldest query still waiting for its result. */
@@ -141,10 +142,8 @@ export class GpuTimer {
         ? (gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerQueryExt | null)
         : null;
     if (ext && gl instanceof WebGL2RenderingContext) {
-      for (let i = 0; i < options.queryPool; i++) {
-        const query = gl.createQuery();
-        if (query) this.queries.push(query);
-      }
+      this.queryPool = options.queryPool;
+      this.makeQueries(gl);
     }
     if (ext && this.queries.length > 0) {
       this.gl = gl as WebGL2RenderingContext;
@@ -197,6 +196,23 @@ export class GpuTimer {
       worst: this.samples.worst,
       samples: this.samples.size,
     };
+  }
+
+  /** On a new graphics context: the old one's queries went with it, so new ones. The samples taken stay. */
+  restore(): void {
+    if (!this.gl) return;
+    this.ext = this.gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerQueryExt | null;
+    this.queries.length = 0;
+    this.writeIndex = this.readIndex = this.inFlight = this.discard = 0;
+    this.active = false;
+    this.makeQueries(this.gl);
+  }
+
+  private makeQueries(gl: WebGL2RenderingContext): void {
+    for (let i = 0; i < this.queryPool; i++) {
+      const query = gl.createQuery();
+      if (query) this.queries.push(query);
+    }
   }
 
   /** Drop the results of the queries still in flight: they timed frames before a new run. */
