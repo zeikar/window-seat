@@ -6,19 +6,24 @@ import {
   CircleGeometry,
   Color,
   ExtrudeGeometry,
+  FrontSide,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   ShaderMaterial,
   Shape,
+  Sphere,
+  Vector3,
 } from 'three';
 import {
   CHUNK_LENGTH,
   FIELD_TILE_M,
+  HILL_WOODS,
   PORTAL_FACE_LATERAL,
   PORTAL_FACE_RISE,
   PORTAL_FACE_TOP,
+  RIDGE_WOODS,
   TRACK_BED_HEIGHT,
   TUNNEL_HILL_CREST,
   TUNNEL_HILL_FLANK_RUN,
@@ -39,13 +44,14 @@ import {
   portalFaceTop,
   TUNNEL_ARCH_CENTRE,
   TUNNEL_HILL_INNER,
+  TUNNEL_HILL_REACH,
   tunnelSection,
   type TunnelPortal,
 } from '../world/tunnel';
 import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { AERIAL_GLSL } from './atmosphere/aerial';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL } from './surface';
-import { skyColorUniforms } from './worldMaterials';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
+import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
 /*
  * Tunnels in the near and middle bands (world/tunnel.ts has the data):
@@ -482,6 +488,11 @@ attribute float aLateral;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying vec2 vUv;
+varying vec3 vOnHill;
+#ifdef WOODED_HILL
+uniform vec3 uSunDir;
+flat varying vec3 vKey;
+#endif
 ${HILL_GLSL}
 
 void main() {
@@ -510,7 +521,13 @@ void main() {
   float px = cut ? clamp(start + aAlong.x * len, 0.0, ${f(CHUNK_LENGTH)}) : x;
   vec4 mv = modelViewMatrix * vec4(px, h, -aLateral, 1.0);
   vViewPos = mv.xyz;
-  vUv = vec2(x, l) / ${f(FIELD_TILE_M)};
+  vUv = vec2(px, l + 0.7 * h) / ${f(FIELD_TILE_M)};
+  vOnHill = vec3(px - start, h, l);
+  #ifdef WOODED_HILL
+    // The sun's side as the trees' cards take it (render/vegetation/treeCards.ts).
+    vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
+    vKey.x *= modelMatrix[0].x;
+  #endif
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -523,15 +540,27 @@ uniform sampler2D uMap;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying vec2 vUv;
+// Its place on the hill: along it from the entrance, up from the field, out from the track (m).
+varying vec3 vOnHill;
+flat varying vec3 vKey;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
+${TREETOPS_GLSL}
 
 void main() {
-  vec3 base = uBaseColor * uGrassTint * texture2D(uMap, vUv).rgb;
   vec3 n = normalize(vNormalW);
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
+  // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
+  // In the shade of the trees before them; they thin to grass at the field and over the cutting.
+  float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
+  float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL + 2)}, ${f(PORTAL_FACE_LATERAL + 13)}, vOnHill.z + 1.5 * wander);
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
-  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 color = uBaseColor * uGrassTint * texture2D(uMap, vUv).rgb * light + (1.0 - level) * uShadowLift * uShadowTint;
+  if (wood > 0.0) {
+    vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
+    float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
+    color = mix(color, treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)}, wood);
+  }
   gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -604,7 +633,8 @@ function hillGeometry(): BufferGeometry {
     for (let r = 0; r + 1 < rows; r++) {
       const p = c * rows + r;
       const q = (c + 1) * rows + r;
-      index.push(p, p + 1, q + 1, p, q + 1, q);
+      // Facing up and towards the track: `q` is on along the line, `r + 1` farther out.
+      index.push(p, q + 1, p + 1, p, q, q + 1);
     }
   }
   const g = new BufferGeometry();
@@ -615,6 +645,9 @@ function hillGeometry(): BufferGeometry {
   g.setIndex(index);
   return g;
 }
+
+/** After what stands on the land, before the land (GROUND_RENDER_ORDER). */
+const HILL_RENDER_ORDER = 0.2;
 
 /** Room for `count` hills. */
 function hillMesh(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, count: number): InstancedMesh {
@@ -633,8 +666,10 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   constructor(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, primer: Primer) {
     this.object = hillMesh(geometry, material, depthMaterial, MAX_TUNNEL_HILLS);
     this.object.name = 'tunnel-hills';
-    // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
-    this.object.frustumCulled = false;
+    // After its woods, which hide most of it, as the land is.
+    this.object.renderOrder = HILL_RENDER_ORDER;
+    // Shaped in the shader, so the geometry's bounds say nothing: build gives it its own.
+    this.object.boundingSphere = new Sphere();
     showInstances(this.object, 0, false);
     this.primer = primer.claim([this.object]) ? primer : null;
   }
@@ -642,12 +677,17 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   build(chunk: ChunkDescription): void {
     const colors = this.object.instanceColor as InstancedBufferAttribute;
     let n = 0;
+    let from = Infinity;
+    let to = -Infinity;
     for (const hill of chunk.middle.tunnelHills) {
       if (n >= MAX_TUNNEL_HILLS) break;
       scratch.makeTranslation(hill.x0, 0, 0);
       this.object.setMatrixAt(n, scratch);
       colors.setXYZ(n++, hill.x1 - hill.x0, hill.peak, hill.phase);
+      from = Math.min(from, Math.max(hill.x0 - TUNNEL_HILL_REACH, 0));
+      to = Math.max(to, Math.min(hill.x1 + TUNNEL_HILL_REACH, chunk.length));
     }
+    if (n > 0) this.object.boundingSphere!.set(new Vector3((from + to) / 2, 0, -TUNNEL_HILL_OUTER / 2), Math.hypot((to - from) / 2, TUNNEL_HILL_OUTER / 2, 60));
     showInstances(this.object, n, false);
     this.primer?.hold();
   }
@@ -668,9 +708,14 @@ export const tunnelHillLayer: LayerKind<ChunkDescription> = {
         ...skyColorUniforms(context.look),
         uBaseColor: { value: new Color(TUNNEL.hill) },
         uMap: { value: context.textures.grass },
+        // The broadleaved trees' greens of the hour, the same colours as the cards'.
+        ...treetopUniforms(context.look, { value: context.look.uniforms.uTreeGreens.value.slice(0, TREE_GREENS) }),
       },
+      defines: { ...TREETOPS_DEFINES, WOODED_HILL: '' },
       vertexShader: HILL_VERTEX,
       fragmentShader: HILL_FRAGMENT,
+      // An open shell, with no far side under it: the slopes the sun lights cast its shadow.
+      shadowSide: FrontSide,
     });
     // The hill in the sun's shadow maps (#55): its own vertex shader, depth only.
     const depthMaterial = new ShaderMaterial({

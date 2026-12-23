@@ -111,6 +111,9 @@ export function portalFaceTop(lateral: number): number {
   return PORTAL_FACE_TOP + Math.max(0, Math.min(lateral, PORTAL_FACE_LATERAL) - TUNNEL_HILL_INNER) * PORTAL_FACE_RISE;
 }
 
+/** The same at the face's outer edge, where the hill's near slope begins (m). */
+const PORTAL_FACE_EDGE = portalFaceTop(PORTAL_FACE_LATERAL);
+
 /** Where a tunnel's lamps are: the first one's distance from the entrance, and how many (spaced TUNNEL_LAMP_SPACING_M). */
 export function tunnelLampOffsets(length: number): { first: number; count: number } {
   const usable = length - 2 * TUNNEL_LAMP_END_MARGIN_M;
@@ -152,15 +155,14 @@ function smoothstep01(t: number): number {
 export function tunnelHillHeight(length: number, peak: number, phase: number, u: number, lateral: number): number {
   if (lateral < TUNNEL_HILL_INNER + 0.005) return -TUNNEL_HILL_SINK_M;
   const over = Math.max(-u, u - length, 0);
-  const reach = tunnelHillReach(lateral);
-  const e = over <= 0 ? 1 : reach <= 0 ? 0 : 1 - over / reach;
-  const envelope = smoothstep01(e);
+  const reach = over <= 0 ? 0 : tunnelHillReach(lateral);
+  if (over > 0 && over >= reach) return -TUNNEL_HILL_SINK_M;
+  const envelope = over <= 0 ? 1 : smoothstep01(1 - over / reach);
   const crest = peak * (1 + TUNNEL_HILL_VARIATION * Math.sin(u * 0.013 + phase) * Math.cos(u * 0.031 + 1.7 * phase));
-  const edge = portalFaceTop(PORTAL_FACE_LATERAL);
   let profile: number;
   if (lateral <= PORTAL_FACE_LATERAL) profile = portalFaceTop(lateral);
   else if (lateral <= TUNNEL_HILL_CREST) {
-    profile = edge + (crest - edge) * smoothstep01((lateral - PORTAL_FACE_LATERAL) / (TUNNEL_HILL_CREST - PORTAL_FACE_LATERAL));
+    profile = PORTAL_FACE_EDGE + (crest - PORTAL_FACE_EDGE) * smoothstep01((lateral - PORTAL_FACE_LATERAL) / (TUNNEL_HILL_CREST - PORTAL_FACE_LATERAL));
   } else {
     const fall = smoothstep01((lateral - TUNNEL_HILL_CREST) / (TUNNEL_HILL_OUTER - TUNNEL_HILL_CREST));
     profile = (crest + TUNNEL_HILL_SINK_M) * (1 - fall) - TUNNEL_HILL_SINK_M;

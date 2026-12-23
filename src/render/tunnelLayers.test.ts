@@ -1,4 +1,4 @@
-import { BufferGeometry, InstancedMesh, Material, Matrix4, Mesh, Vector3 } from 'three';
+import { BufferGeometry, FrontSide, InstancedMesh, Material, Matrix4, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
@@ -105,6 +105,26 @@ describe('tunnel layers', () => {
       hills += hill.count;
     });
     expect(hills).toBeGreaterThan(0);
+    world.dispose();
+  });
+
+  it('wind the hill to face the sky and the track: its near side is the one drawn, and the one that casts', () => {
+    const world = new World(look, textures, { seed: 7 });
+    const hill = world.middle.slots[0]!.layers.find((l) => l.object.name === 'tunnel-hills')!.object as InstancedMesh;
+    const { index, attributes } = hill.geometry;
+    // Laid flat: along the line for a tunnel 400 m long, each flank 60 m, and out from the track.
+    const at = (i: number): Vector3 => new Vector3(attributes.aAlong!.getX(i) * 400 + attributes.aAlong!.getY(i) * 60, 0, -attributes.aLateral!.getX(i));
+    let up = 0;
+    for (let i = 0; i < index!.count; i += 3) {
+      const [a, b, c] = [at(index!.getX(i)), at(index!.getX(i + 1)), at(index!.getX(i + 2))];
+      const facing = b.sub(a).cross(c.sub(a)).y;
+      expect(facing).toBeGreaterThanOrEqual(0);
+      if (facing > 0) up++;
+    }
+    expect(up).toBeGreaterThan(100);
+    const material = hill.material as ShaderMaterial;
+    expect(material.side).toBe(FrontSide);
+    expect(material.shadowSide).toBe(FrontSide);
     world.dispose();
   });
 

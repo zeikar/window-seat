@@ -31,6 +31,7 @@ import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './co
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { generateHillWoods, type HillTree } from './hillWoods';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import type { FarmThing, Greenhouse } from './farmland';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
@@ -241,6 +242,8 @@ export interface ChunkDescription {
     shrines: ShrinePart[];
     /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
     tunnelHills: TunnelHill[];
+    /** The trees on it that the train can see (world/hillWoods.ts). */
+    hillTrees: HillTree[];
     /**
      * The land use (world/landuse.ts): every lane, farm track, irrigation ditch and parcel
      * overlapping the chunk, each with its id and its whole extent along the line (chunk-local
@@ -594,6 +597,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       hamletEdges: generateHamletEdges(s, start, end),
       shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),
+      hillTrees: generateHillWoods(s, start, length),
       roads: land.roads,
       ditches: land.ditches,
       parcels: land.parcels,

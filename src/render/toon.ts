@@ -143,7 +143,7 @@ export function sunDirection(palette: Pick<Palette, 'sunAzimuthDeg' | 'sunElevat
 }
 
 /** How many greens a kind of tree has. */
-const TREE_GREENS = 5;
+export const TREE_GREENS = 5;
 
 export function createLook(palette: Palette): Look {
   const ramp = new DataTexture(

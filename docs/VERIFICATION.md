@@ -116,6 +116,11 @@ The guard reads the table below, so keep to this format:
     are the same byte for byte, within the trees' allowance. By eye, in motion: a near crown turns
     and stays one crown, crowns sway with the grass, no edge sparkles, no tree comes in unpainted,
     and the ridges read as wooded hillsides, not hedges.
+  - **The woods on a tunnel's hill (#149).** Unit tests hold every tree on its hill's slope, clear of
+    the portal's face, the fence and the track, the scrub at the foot in one band, and the woods the
+    same however the line is cut into chunks (src/world/hillWoods.test.ts), and the hill's near side
+    drawn (src/render/tunnelLayers.test.ts). By eye, in motion, on High and Low: no tree comes or
+    goes as the train nears a portal or leaves it, and none floats off the slope.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
