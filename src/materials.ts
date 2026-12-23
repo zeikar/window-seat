@@ -499,14 +499,14 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0
  * - `cap`: the brightest any of it gets, under where bloom starts.
  */
 export const CABIN = {
-  lamp: 0.67,
-  lampAtFloor: 0.52,
+  lamp: 0.42,
+  lampAtFloor: 0.33,
   lampHeightM: 2,
   contact: 1.3,
   contactFloor: 0.22,
   contactM: 0.6,
   contactRays: 24,
-  sun: 1.4,
+  sun: 1.25,
   sunWrap: 0.45,
   edge: 0.012,
   edgeSpread: 0.07,

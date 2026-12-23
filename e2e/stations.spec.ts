@@ -131,7 +131,10 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   const panel = boardPixels.slice(kanji.length, kanji.length + panelPoints.length);
   const stripe = boardPixels.slice(kanji.length + panelPoints.length);
   const panelBrightness = Math.min(...panel.map(brightness));
-  expect(panelBrightness, `panel ${JSON.stringify(panel)}`).toBeGreaterThan(450);
+  // It hangs in the roof's shade: white there is a cool white, light but well under the sky, and
+  // never violet (#128: its chroma was about twice this). Its name stands out against it, below.
+  expect(panelBrightness, `panel ${JSON.stringify(panel)}`).toBeGreaterThan(380);
+  for (const p of panel) expect(chroma(p), `panel ${p}`).toBeLessThan(45);
   const ink = kanjiPixels.filter((p) => brightness(p) < panelBrightness * 0.5).length;
   const paper = kanjiPixels.filter((p) => brightness(p) > panelBrightness * 0.85).length;
   // Strokes cover a good share of the name's band, and most of it is still the panel.
@@ -150,7 +153,7 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
   );
   for (const p of roofPoints) expect(p.hidden).toBe(false);
   for (const p of await pixels(page, roofPoints)) {
-    expect(brightness(p), `roof ${p}`).toBeLessThan(450);
+    expect(brightness(p), `roof ${p}`).toBeLessThan(panelBrightness * 0.6);
     expect(p[0], `roof ${p}`).toBeGreaterThan(p[1]);
   }
 

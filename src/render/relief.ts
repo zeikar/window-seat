@@ -9,7 +9,7 @@ import { RELIEF_LAYER } from './bakeMaps';
 // normal map read through the ramp would throw its texels from one band to the other: noise.
 // Relief is painted instead: a slope's lean to the sun, its `form`, moves the light smoothly up or
 // down from the flat ground's own level, by no more than the strengths in materials.ts
-// (LAND_FORM), so a bank has a warm side and a violet one and a field stays one calm shape.
+// (LAND_FORM), so a bank has a warm side and a cool one and a field stays one calm shape.
 //
 // - Slopes come from what the ground is (a levee's bank, a furrow, a rut: functions of the place
 //   in the parcel or the road) and from the clumps of the baked relief tile
