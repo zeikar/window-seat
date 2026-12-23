@@ -195,7 +195,7 @@ export const GOLDEN_HOUR: Palette = {
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
-  shadowTint: 0x7b8098,
+  shadowTint: 0x7c8095,
   ambient: 0x1c1e28,
   skyLightChroma: 0.1,
   ramp: [
@@ -403,7 +403,7 @@ export const INTERIOR_LIGHT = {
   /** Light on faces turned to the ceiling lights. */
   lit: 0xfffaf0,
   /** Light in the shadow band: cool, hue-shifted towards blue, and clearly darker. */
-  shadowTint: 0x8089bb,
+  shadowTint: 0x7c86a6,
   /** Fill light added to every band. */
   ambient: 0x15161f,
 } as const satisfies Record<string, number>;

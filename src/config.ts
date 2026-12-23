@@ -871,6 +871,8 @@ export const PADDY_SHARE = 0.65;
  * Far ridge layers, nearest first: lateral depth, sample step, noise wavelength, height range (m).
  * In the mountain biome, round tunnels, a layer rises above its range: its heights lie between
  * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight).
+ * A layer's `swell` varies its rise above minHeight over long stretches: between `low` of it and
+ * all of it, over noise of its own wavelength.
  */
 export const RIDGE_LAYERS: readonly {
   readonly depth: number;
@@ -878,9 +880,11 @@ export const RIDGE_LAYERS: readonly {
   readonly wavelength: number;
   readonly minHeight: number;
   readonly maxHeight: number;
+  readonly swell?: { readonly wavelength: number; readonly low: number };
 }[] = [
-  // A tree line at the foot of the hills: low, bumpy and dark, hiding the far plain.
-  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 13 },
+  // The nearest slope: bumpy and dark, hiding the far plain. In places a wooded hill over the
+  // fields, in others only the tree line at its foot, so it never reads as one long wall.
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 30, swell: { wavelength: 380, low: 0.1 } },
   { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
