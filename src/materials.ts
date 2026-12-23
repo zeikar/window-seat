@@ -165,8 +165,8 @@ export const SURFACES = {
    */
   stainless: {
     albedo: 'CARRIAGE.stainless',
-    roughness: 0.35,
-    metalness: 0.45,
+    roughness: 0.3,
+    metalness: 0.75,
     f0: 0.04,
     normalStrength: 0.3,
     rim: 0.3,
@@ -482,6 +482,73 @@ export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, fu
  * shadow band to full light.
  */
 export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0.9 } as const;
+
+/**
+ * The light inside the carriage (#66; render/light/cabin.ts), which its surfaces shade in:
+ * - `lamp`, `lampAtFloor`: the ceiling lights' share of the palette's interior light at `lampHeightM`
+ *   and up, and at the floor: under 1, so that the interior stays calmer than the window;
+ * - `contact`, `contactFloor`, `contactM`, `contactRays`: the contact shading: how much of the light a
+ *   wholly closed corner loses, the least it keeps, how near a thing must be to count, and how many
+ *   directions are tried at each vertex;
+ * - `sun`: the sun's light in the car, as a multiple of its palette colour; `sunWrap`: the `N·L` by
+ *   which it is full, its terminator soft below that; `edge`, `edgeSpread`: the half-width (m) of its
+ *   shadows' soft edges at the glass, and what each metre from it adds;
+ * - `glossBelow`: surfaces smoother than this reflect the room; `blur`: how far their brushing
+ *   blurs the windows in it; `across`: how bright the windows across the aisle are to the one ahead;
+ *   `along`: how much dimmer the room is along the car;
+ * - `cap`: the brightest any of it gets, under where bloom starts.
+ */
+export const CABIN = {
+  lamp: 0.67,
+  lampAtFloor: 0.52,
+  lampHeightM: 2,
+  contact: 1.3,
+  contactFloor: 0.22,
+  contactM: 0.6,
+  contactRays: 24,
+  sun: 1.4,
+  sunWrap: 0.45,
+  edge: 0.012,
+  edgeSpread: 0.07,
+  glossBelow: 0.5,
+  blur: 0.14,
+  across: 0.85,
+  along: 0.55,
+  cap: 1.1,
+} as const;
+
+/**
+ * The seat's moquette in that light: its seats' shape and its pile (m, and shares of the light):
+ * - `rollM`, `rollLit`, `rollShade`: how far from a seam a seat's pile rolls down into it, and how much
+ *   lighter and darker its two sides are; `grooveM`, `groove`: the seam's own dark line;
+ * - `wear`: how far the middle of a seat is worn towards the sheen's paler colour;
+ * - `sheen`, `sunSheen`: how much of the room's light and of the sun the pile's tips scatter seen along
+ *   them, in the cloth's own blues (CARRIAGE.pileSheen, pileSunlit); `gilt`: how much of the sun
+ *   the figure's light yarn glints with there (pileGilt), `giltAt` being how light it is woven;
+ * - `sunWrap`: the `N·L` by which the cloth has all the sun, high, so that its shape shows; `crown`: how
+ *   far a seat's sides turn away from its middle, which the light takes; `own`: how much each seat
+ *   differs from the next; `fade`, `fadeM`: how much of the sun is lost over that depth of the seat;
+ * - `glowOnBack`, `glowHalfM`: the sunlit seat's glow on the back above it, and the height that halves it.
+ */
+export const PILE = {
+  rollM: 0.07,
+  rollLit: 0.12,
+  rollShade: 0.2,
+  grooveM: 0.008,
+  groove: 0.55,
+  wear: 0.07,
+  sheen: 0.35,
+  sunSheen: 1.8,
+  gilt: 1.3,
+  giltAt: 0.06,
+  sunWrap: 0.95,
+  crown: 0.3,
+  own: 0.12,
+  fade: 0.4,
+  fadeM: 0.55,
+  glowOnBack: 0.2,
+  glowHalfM: 0.08,
+} as const;
 
 export type SurfaceKey = keyof typeof SURFACES;
 

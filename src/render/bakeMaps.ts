@@ -78,7 +78,7 @@ interface Relief {
 const TILE_RELIEF: Readonly<Record<Exclude<LayerTile, 'station'>, Relief>> = {
   grass: { paint: 4, noise: 3, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 3 },
   woodGrain: { paint: 6, noise: 3, cells: 8, octaves: 3, pits: 0, pitDepth: 0, cavity: 5 },
-  moquette: { paint: 6, noise: 3, cells: 32, octaves: 2, pits: 0, pitDepth: 0, cavity: 6 },
+  moquette: { paint: 1.5, noise: 3, cells: 32, octaves: 2, pits: 0, pitDepth: 0, cavity: 3 },
   sand: { paint: 4, noise: 4, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 3 },
   concrete: { paint: 0, noise: 14, cells: 8, octaves: 4, pits: 700, pitDepth: 1.5, cavity: 4 },
   asphalt: { paint: 0, noise: 8, cells: 32, octaves: 3, pits: 1600, pitDepth: 1, cavity: 3 },

@@ -18,6 +18,7 @@ import {
   SHAFTS_ADDS,
   MAPS_ADDS,
   MEDIUM_BEFORE_MAPS,
+  CARRIAGE_PROGRAMS,
   NEAR_BAND_PROGRAMS,
   frameTimes,
   LEAF_PROGRAMS,
@@ -183,15 +184,15 @@ describe('render budgets', () => {
   });
 
   it('hold programs and textures to PLAN §6’s limits', () => {
-    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2, 2.08, 2.08]);
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 1.96, 2.04, 2.04]);
     expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 3.09, 3.5, 3.59]);
     // High and Ultra hold the maps, the cloud layers, the post (bloom and the shafts), the sky
-    // light, the grass (#64) and the leaf cards (#65), less the near band's (#67): 52 programs
-    // at every view; and the grade's LUT (#59) and every texture from the first frame (#42):
+    // light, the grass (#64) and the leaf cards (#65), less the near band's (#67) and the carriage's (#66):
+    // 51 programs at every view; and the grade's LUT (#59) and every texture from the first frame (#42):
     // 42 textures at the interior on High, 43 on Ultra.
     for (const view of NAMES) {
-      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(52);
-      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(52);
+      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(51);
+      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(51);
     }
     expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(42);
     expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(43);
@@ -207,7 +208,7 @@ describe('render budgets', () => {
   it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the leaf cards (#65) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
     const programs = (view: ReferenceViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + LEAF_PROGRAMS + NEAR_BAND_PROGRAMS;
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + LEAF_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS;
     const textures = (view: ReferenceViewName): number =>
       MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + GRADE_LUT_ADDS.textures + FIRST_FRAME_TEXTURES[view];
     for (const view of NAMES) {

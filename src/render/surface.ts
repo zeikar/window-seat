@@ -9,6 +9,7 @@ import {
 } from '../config';
 import {
   ATLAS_MAP_TILES,
+  CABIN,
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
   SURFACE_MAPS,
@@ -20,8 +21,10 @@ import {
   type SurfaceKey,
   type SurfaceParams,
 } from '../materials';
+import { CARRIAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
+import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { GLASS_BLENDING, INK_LEVELS, type Ink } from './post/edges';
@@ -90,6 +93,12 @@ export interface SurfaceOptions {
    * into the target's alpha. Only for a surface that carries no hull there; none by default.
    */
   readonly ink?: Ink;
+  /**
+   * Drawn in the carriage's light (render/light/cabin.ts), with the sun through its window from the
+   * direction `sun` (shared by reference). Give it a light of its own too, and geometry with the
+   * contact shading (`shadeContacts`).
+   */
+  readonly cabin?: { readonly uniforms: CabinUniforms; readonly sun: Vector3 };
   /**
    * How strongly the map's own light shines: its alpha is the share of a texel's colour that is
    * lit from elsewhere, 1 for all of it, and the rest shines this many times itself (a lit window,
@@ -184,7 +193,7 @@ export function setSurfaceQuality(look: Look, preset: QualityPreset, envMap = fa
   registry.env = env;
   registry.normalMaps = normalMaps;
   for (const material of registry.materials) {
-    setEnvDefines(material, env);
+    if (!('SURFACE_CABIN' in material.defines)) setEnvDefines(material, env);
     setMapDefines(material, normalMaps);
     material.needsUpdate = true;
   }
@@ -268,6 +277,7 @@ varying vec2 vUv;
 uniform float uEnvSky;
 varying vec3 vSkyEven;
 varying vec3 vSkyOdd;
+${CABIN_VERTEX_GLSL}
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
 ${SKY_LIGHT_GLSL}
@@ -285,6 +295,10 @@ void main() {
   vec4 world = modelMatrix * local;
   vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
   vWorld = world.xyz;
+  #ifdef SURFACE_CABIN
+    vCabinOpen = cabinOpen;
+    vCabin = local.xyz;
+  #endif
   // The sky light at the vertex's normal (light/ibl.ts), for both faces: its even and odd bands,
   // the back's light being even − odd. A light of its own (uEnvSky 0) takes 1, no sky.
   vec3 skyEven, skyOdd;
@@ -583,6 +597,35 @@ void main() {
 }
 `;
 
+/** The interior's fragment shader (render/light/cabin.ts), over the family's ramp, BRDF and baked maps. */
+const CABIN_FRAGMENT = /* glsl */ `
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uShadowTint;
+uniform vec3 uAmbient;
+uniform vec2 uRampEdges;
+uniform vec3 uRampLevels;
+uniform vec3 uBaseColor;
+uniform float uRoughness;
+uniform float uMetalness;
+uniform float uF0;
+uniform float uRampSoftness;
+uniform float uNormalStrength;
+#ifdef USE_SURFACE_MAP
+  uniform sampler2D uMap;
+#endif
+varying vec3 vNormalW;
+varying vec3 vWorld;
+varying vec2 vUv;
+#ifdef USE_COLOR
+  varying vec3 vTint;
+#endif
+${SURFACE_RAMP_GLSL}
+${SURFACE_BRDF_GLSL}
+${SURFACE_MAPS_GLSL}
+${CABIN_FRAGMENT_GLSL}
+`;
+
 /**
  * A surface material: the row `surface` of src/materials.ts, in the palette's light. Its look
  * uniforms are the shared objects, so a palette change reaches it; its quality defines follow
@@ -601,6 +644,8 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
   const maps = options.flat || offAtlas ? null : surfaceMaps(baked.maps, surface);
   // The row's map defines go in force only where the preset draws normal maps.
   const rowDefines = surfaceDefines(surface);
+  // The carriage's light steps its highlight by a uniform, so its metal and its paint share a program.
+  if (options.cabin) delete rowDefines.SURFACE_STEPPED_HIGHLIGHT;
   const ownMapDefines: Record<string, string> = {};
   if (maps && 'SURFACE_NORMAL_MAP' in rowDefines) ownMapDefines.SURFACE_NORMAL_MAP = rowDefines.SURFACE_NORMAL_MAP!;
   delete rowDefines.SURFACE_NORMAL_MAP;
@@ -626,6 +671,18 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
       ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 } } : {}),
+      ...(options.cabin
+        ? {
+            ...options.cabin.uniforms,
+            uCabinSun: { value: options.cabin.sun },
+            uPile: { value: surface === 'moquette' ? 1 : 0 },
+            uPileSheen: { value: new Color(CARRIAGE.pileSheen) },
+            uPileSunlit: { value: new Color(CARRIAGE.pileSunlit) },
+            uPileGilt: { value: new Color(CARRIAGE.pileGilt) },
+            uGloss: { value: row.roughness < CABIN.glossBelow ? 1 : 0 },
+            uStepped: { value: row.steppedHighlight ? 1 : 0 },
+          }
+        : {}),
       ...(maps
         ? {
             uSurfaceMaps: { value: maps.texture },
@@ -637,8 +694,8 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
     },
     defines: {
       ...rowDefines,
-      SURFACE_SUN_OCCLUSION: glslFloat(ORM_VARIATION.sun),
-      ...(SURFACES[surface].steppedHighlight
+      ...(options.cabin ? { SURFACE_CABIN: '' } : { SURFACE_SUN_OCCLUSION: glslFloat(ORM_VARIATION.sun) }),
+      ...('SURFACE_STEPPED_HIGHLIGHT' in rowDefines
         ? {
             SURFACE_STEP_AT: glslFloat(STEPPED_HIGHLIGHT.at),
             SURFACE_STEP_EDGE: glslFloat(STEPPED_HIGHLIGHT.edge),
@@ -648,9 +705,10 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       ...(options.map ? { USE_SURFACE_MAP: '' } : {}),
     },
     vertexShader: SURFACE_VERTEX,
-    fragmentShader: SURFACE_FRAGMENT,
+    fragmentShader: options.cabin ? CABIN_FRAGMENT : SURFACE_FRAGMENT,
   });
-  setEnvDefines(material, registry.env);
+  // The carriage reflects its room, whatever the sky's reflection is.
+  if (!options.cabin) setEnvDefines(material, registry.env);
   if (maps) {
     mapDefines.set(material, ownMapDefines);
     setMapDefines(material, registry.normalMaps);

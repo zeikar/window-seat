@@ -19,6 +19,7 @@ import {
 import { GLASS_REFLECTION_MAX_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
+import type { CabinLight } from './light/cabin';
 import { REFLECTION_BLENDING } from './post/edges';
 
 /*
@@ -131,7 +132,7 @@ export class GlassReflection {
   private readonly clear = new Color();
   private draws = 0;
 
-  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass'>, mode: ReflectionMode) {
+  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass' | 'cabin'>, mode: ReflectionMode) {
     this.renderer = renderer;
     this.mode = mode;
     this.interior = carriage.interior;
@@ -190,8 +191,12 @@ export class GlassReflection {
     this.rig.add(this.mesh);
 
     // The baked image, or the live candidate's warm-up: the target and the interior's programs
-    // for it are made now, not in the first tunnel.
-    if (this.target) this.draw();
+    // for it are made now, not in the first tunnel; in a tunnel's dark, without the sun.
+    if (this.target) {
+      carriage.cabin.update(0);
+      this.draw();
+      carriage.cabin.update(1);
+    }
   }
 
   /** The reflection's current opacity (0 while hidden). */
@@ -242,8 +247,9 @@ export class GlassReflection {
 
 /**
  * The view in tunnels, every frame: the glass's reflection follows the darkness at the train's
- * distance, and the objects in `hidden` (the bands beyond the wall and the sky) are not drawn
- * while the wall fills the window (tunnelHidesView). Allocates nothing.
+ * distance, the daylight in the carriage (`cabin`) goes with it, and the objects in `hidden` (the
+ * bands beyond the wall and the sky) are not drawn while the wall fills the window
+ * (tunnelHidesView). Allocates nothing.
  */
 export class TunnelView {
   /** The darkness at the last update (0–1). */
@@ -253,15 +259,18 @@ export class TunnelView {
   private readonly seed: number;
   private readonly reflection: GlassReflection;
   private readonly hide: readonly Object3D[];
+  private readonly cabin: Pick<CabinLight, 'update'> | undefined;
 
-  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[]) {
+  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[], cabin?: Pick<CabinLight, 'update'>) {
     this.seed = seed;
     this.reflection = reflection;
     this.hide = hide;
+    this.cabin = cabin;
   }
 
   update(distance: number): void {
     this.darkness = tunnelDarkness(this.seed, distance);
+    this.cabin?.update(1 - this.darkness);
     this.reflection.update(this.darkness);
     this.hidden = tunnelHidesView(this.seed, distance);
     for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
