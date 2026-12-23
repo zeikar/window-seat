@@ -96,13 +96,13 @@ export interface PostChainOptions {
   readonly grade?: Texture | null;
 }
 
-/** The palette's shaft strength (palette.ts, `shaftStrength`) and the sun's direction (the look's `uSunDir`). */
+/** The palette's shaft strength (palette.ts, `shaftStrength`) and the sun's direction (the look's `uSunDir`), read every frame. */
 export interface ShaftLook {
   readonly strength: number;
   readonly sunDirection: Readonly<Vector3>;
 }
 
-/** The palette's AO tint (sRGB hex) and strength (palette.ts, `aoTint` and `aoStrength`). */
+/** The palette's AO tint (sRGB hex) and strength (palette.ts, `aoTint` and `aoStrength`), read every frame. */
 export interface AoLook {
   readonly tint: number;
   readonly strength: number;
@@ -120,7 +120,7 @@ export class PostChain {
   private readonly aoLook: AoLook | null;
   /** The bloom pass, while the preset has bloom; null otherwise. */
   private bloomPass: BloomPass | null = null;
-  private readonly bloomStrength: number | null;
+  private bloomStrength: number | null;
   /** The shafts pass, while the preset has shafts; null otherwise. */
   private shaftsPass: ShaftsPass | null = null;
   private readonly shaftLook: ShaftLook | null;
@@ -200,8 +200,7 @@ export class PostChain {
       ao: this.aoPass.texture,
       depth,
       camera: this.camera,
-      tint: this.aoLook.tint,
-      strength: this.aoLook.strength,
+      look: this.aoLook,
     });
   }
 
@@ -244,6 +243,13 @@ export class PostChain {
     this.finalPass.setBloom({ texture: this.bloomPass.texture, strength: strength / this.bloomPass.blurLevels });
   }
 
+  /** Another strength for the bloom (another hour), on a chain made with one. Allocates nothing. */
+  setBloomStrength(strength: number): void {
+    if (this.bloomStrength === null) return;
+    this.bloomStrength = strength;
+    if (this.bloomPass) this.finalPass.setBloomStrength(strength / this.bloomPass.blurLevels);
+  }
+
   /** The shafts pass, while the preset has shafts; null otherwise. */
   get shafts(): ShaftsPass | null {
     return this.shaftsPass;
@@ -278,7 +284,9 @@ export class PostChain {
       get weight() {
         return pass.weight;
       },
-      strength: look.strength,
+      get strength() {
+        return look.strength;
+      },
     });
   }
 

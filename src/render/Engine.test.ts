@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CRUISE_SPEED, DPR_CAP } from '../config';
-import { GOLDEN_HOUR } from '../palette';
+import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
 import { Sun } from './light/Sun';
@@ -358,6 +358,7 @@ function qualityEngine(
     dither: ditherTexture(),
     aoLook: options.ao === false ? null : { tint: 0x8080c0, strength: 0.9 },
     bloomStrength: options.bloom === false ? null : 0.25,
+    graded: true,
     gradeUniforms: createGradeUniforms(GOLDEN_HOUR),
     lut: null,
     shaftLook: options.shafts === false ? null : { strength: 0.8, sunDirection: new Vector3(0.85, 0.21, -0.49).normalize() },
@@ -514,6 +515,46 @@ describe('Engine quality presets', () => {
       expect(off.engine.post?.finalPass.edgesOn ?? false).toBe(false);
       expect(off.edgeChanges).toEqual([]);
     }
+  });
+
+  it('draws with another hour’s exposure, occlusion, bloom, shafts and grade, on the chain it has and on the next (#152)', () => {
+    viewport(1);
+    const hour: Palette = { ...SUMMER_DAY, exposure: 1.25, aoTint: 0x406080, aoStrength: 0.5, bloomStrength: 0.4, shaftStrength: 0.3 }; // palette-guard: not a colour of the look
+    const { engine } = qualityEngine('high');
+    const lut = engine.gradeLut!;
+    const drawn = () => {
+      const u = engine.post!.finalPass.material.uniforms;
+      return {
+        exposure: u.toneMappingExposure!.value as number,
+        tint: (u.uAoTint!.value as Color).getHex(),
+        ao: u.uAoStrength!.value as number,
+        bloom: (u.uBloomStrength!.value as number) * engine.post!.bloom!.blurLevels,
+        shafts: (u.uShaftStrength!.value as number) / engine.post!.shafts!.weight,
+        lut: u.tGrade!.value as Texture,
+      };
+    };
+    const programs = engine.post!.finalPass.material.version;
+    engine.setHour(hour);
+    engine.renderFrame();
+    const expected = { exposure: 1.25, tint: 0x406080, ao: 0.5, bloom: expect.closeTo(0.4, 12), shafts: expect.closeTo(0.3, 12), lut: lut.texture };
+    expect(drawn()).toEqual(expected);
+    // In place: nothing of the pass compiles again, and the old grade holds till the new one is whole.
+    expect(engine.post!.finalPass.material.version).toBe(programs);
+    expect(engine.gradeBusy).toBe(true);
+    expect(lut.bakes).toBe(1);
+    while (engine.gradeBusy) engine.renewGrade();
+    expect(lut.bakes).toBe(2);
+    // A chain made anew (Medium's samples) takes the hour in force, not the first.
+    engine.setQuality('medium');
+    engine.setQuality('ultra');
+    engine.renderFrame();
+    expect(drawn()).toEqual(expected);
+    // On Low nothing reads the LUT, so it waits for a preset that does.
+    engine.setQuality('low');
+    engine.setHour(GOLDEN_HOUR);
+    expect([engine.gradeBusy, lut.bakes]).toEqual([false, 2]);
+    engine.setQuality('high');
+    expect([engine.gradeBusy, lut.bakes]).toEqual([false, 3]);
   });
 
   it('moves the grain on by the frame’s dt, so a frozen engine’s frames keep it', () => {

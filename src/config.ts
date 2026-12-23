@@ -368,6 +368,8 @@ export const AUTO_QUALITY_QUANTILE = 0.9;
 export const TONE_MAPPING: 'linear' | 'soft' | 'neutral' | 'agx' = 'soft';
 /** The grading LUT's size (texels along each axis; render/post/lut.ts). */
 export const GRADE_LUT_SIZE = 32;
+/** How many of its layers one frame bakes when the hour changes: the whole of it over as many frames as the sky's reflection takes. */
+export const GRADE_LUT_LAYERS_PER_FRAME = 4;
 /**
  * The interior close-up reference view (`?view=interior`, dev and e2e builds): the camera
  * pitched down and zoomed onto the bench below the window, a grab pole and the kick plate,

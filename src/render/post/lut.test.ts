@@ -1,9 +1,9 @@
 import { DataUtils, HalfFloatType, LinearFilter } from 'three';
 import { describe, expect, it } from 'vitest';
-import { GRADE_LUT_SIZE } from '../../config';
-import { GOLDEN_HOUR } from '../../palette';
+import { GRADE_LUT_LAYERS_PER_FRAME, GRADE_LUT_SIZE } from '../../config';
+import { GOLDEN_HOUR, SUMMER_DAY } from '../../palette';
 import { createGradeUniforms, gradeColor, IDENTITY_GRADE, writeGrade } from './grade';
-import { bakeGradeLut, GradeLut, sampleGradeLut } from './lut';
+import { bakeGradeLut, GradeLut, halfFloat, sampleGradeLut } from './lut';
 import type { Rgb } from './toneMapping';
 
 const N = GRADE_LUT_SIZE;
@@ -21,6 +21,21 @@ function forColours(visit: (c: Rgb) => void): void {
 }
 
 describe('the grading LUT', () => {
+  it('writes half floats as three does', () => {
+    const float = new Float32Array(1);
+    const bits = new Int32Array(float.buffer);
+    for (const sign of [1, -1]) {
+      for (let v = 1e-9; v < 65504; v *= 1.0137) {
+        float[0] = sign * v;
+        expect(halfFloat(bits[0]!), String(float[0])).toBe(DataUtils.toHalfFloat(float[0]!));
+      }
+    }
+    for (const v of [0, -0, 1, 0.5, 65504, 1e9]) {
+      float[0] = v;
+      expect(halfFloat(bits[0]!), String(v)).toBe(v > 65504 ? DataUtils.toHalfFloat(65504) : DataUtils.toHalfFloat(v));
+    }
+  });
+
   it('is an identity, within 1/255, for a grade that changes nothing', () => {
     const data = baked(IDENTITY_GRADE);
     let worst = 0;
@@ -67,6 +82,24 @@ describe('the grading LUT', () => {
     expect((lut.texture.image as { data: Uint16Array }).data).toBe(data);
     expect(data).toEqual(baked(IDENTITY_GRADE));
     expect(lut.texture.version).toBeGreaterThan(version);
+  });
+
+  it('is baked for another hour a few layers a frame, the texture left alone till the whole of it is done, and not at all for the same grade', () => {
+    const grade = createGradeUniforms(GOLDEN_HOUR);
+    const lut = new GradeLut(grade);
+    const { version } = lut.texture;
+    lut.renew(grade);
+    expect(lut.busy).toBe(false);
+    writeGrade(grade, SUMMER_DAY);
+    lut.renew(grade);
+    let frames = 0;
+    for (; lut.busy; frames++) {
+      expect([lut.texture.version, lut.bakes]).toEqual([version, 1]);
+      lut.step();
+    }
+    expect(frames).toBe(N / GRADE_LUT_LAYERS_PER_FRAME);
+    expect([lut.texture.version, lut.bakes]).toEqual([version + 1, 2]);
+    expect((lut.texture.image as { data: Uint16Array }).data).toEqual(baked(SUMMER_DAY));
   });
 
   it('is filtered half floats, so it adds no steps of its own to a smooth sky', () => {

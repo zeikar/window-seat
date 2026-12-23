@@ -6,7 +6,7 @@ import {
   IBL_REFRESH_DRIFT_DEG, IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
-import { GOLDEN_HOUR, NEUTRAL_ALBEDO } from '../../palette';
+import { GOLDEN_HOUR, NEUTRAL_ALBEDO, SUMMER_DAY } from '../../palette';
 import { labOf, linearToSrgb, mapRgb } from '../../testing/color';
 import { Atmosphere } from '../atmosphere/luts';
 import {
@@ -18,7 +18,7 @@ import {
   type Rgb,
 } from '../atmosphere/skyRadiance';
 import type { Sky } from '../Sky';
-import { createLook, createSurfaceMaterial, setSurfaceQuality, shadeSurface, surfaceEnv } from '../surface';
+import { applyPalette, createLook, createSurfaceMaterial, setSurfaceQuality, shadeSurface, surfaceEnv } from '../surface';
 import {
   CpuSkySh,
   createSh,
@@ -237,11 +237,28 @@ describe('SkyLight on the CPU (Low)', () => {
     expect(light.stats.cpuFills).toBe(2);
     atmosphere.setSun(az + 1, el + 10.5 * step);
     expect(light.stats.cpuFills).toBe(3);
-    // A palette put in force refills whatever its sun.
-    atmosphere.setPalette(look.palette);
-    expect(light.stats.cpuFills).toBe(4);
-    // Low never has a refresh pending.
+    // Low never has a refresh pending for a move of the sun.
     expect(light.stats.pending).toBe(false);
+    // A palette put in force refills whatever its sun, a part of it a frame: the light in force holds till
+    // the new one is whole.
+    const sh = (): number[] => light.uniforms.uSkySh.value.flatMap((v) => v.toArray());
+    const before = sh();
+    applyPalette(look, SUMMER_DAY);
+    atmosphere.setPalette(SUMMER_DAY);
+    let frames = 0;
+    for (; light.busy; frames++) {
+      expect(light.stats).toMatchObject({ cpuFills: 3, pending: true });
+      expect(sh()).toEqual(before);
+      light.update();
+    }
+    expect(frames).toBe(8);
+    expect(light.stats).toMatchObject({ cpuFills: 4, pending: false });
+    // The same light as one made at that hour, to the last digit.
+    const own = createLook(SUMMER_DAY);
+    const fresh = new SkyLight(own, sky, new Atmosphere(own));
+    fresh.attach(renderer, 'low');
+    expect(sh()).toEqual(fresh.uniforms.uSkySh.value.flatMap((v) => v.toArray()));
+    fresh.dispose();
     light.dispose();
   });
 

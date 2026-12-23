@@ -305,9 +305,9 @@ export function skyViewRadiance(inputs: SkyViewInputs, dy: number, cosAz: number
 
 const texel: Rgb = [0, 0, 0];
 
-/** The sky-view table: one radiance per (azimuth from the sun, elevation). */
-export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut): Lut {
-  for (let j = 0; j < lut.height; j++) {
+/** The sky-view table: one radiance per (azimuth from the sun, elevation). All of it, or the rows from `first` to before `end`. */
+export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut, first = 0, end = lut.height): Lut {
+  for (let j = first; j < end; j++) {
     for (let i = 0; i < lut.width; i++) {
       skyViewDirection(i / (lut.width - 1), j / (lut.height - 1), pair);
       skyViewRadiance(inputs, pair[0], pair[1], texel);
@@ -327,8 +327,8 @@ export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut): Lut {
  * root encoded: this reads the float table, which that storage rounds).
  */
 export function lookupSky(lut: Lut, d: Readonly<[number, number, number]>, sun: Readonly<[number, number, number]>, out: Rgb): Rgb {
-  const flat = Math.max(Math.hypot(d[0], d[2]), 1e-4);
-  const flatSun = Math.max(Math.hypot(sun[0], sun[2]), 1e-4);
+  const flat = Math.max(Math.sqrt(d[0] * d[0] + d[2] * d[2]), 1e-4);
+  const flatSun = Math.max(Math.sqrt(sun[0] * sun[0] + sun[2] * sun[2]), 1e-4);
   const cosAz = (d[0] * sun[0] + d[2] * sun[2]) / (flat * flatSun);
   skyViewUnitCoords(d[1], cosAz, pair);
   return sampleLut(lut, toTexCoord(pair[0], lut.width), toTexCoord(pair[1], lut.height), out);

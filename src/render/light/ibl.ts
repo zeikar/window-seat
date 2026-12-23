@@ -143,7 +143,15 @@ export type Radiance = (x: number, y: number, z: number, out: Rgb) => Rgb;
 
 const sample: Rgb = [0, 0, 0];
 const direction: [number, number, number] = [0, 0, 0];
-const sums = new Float64Array(SH_COEFFICIENTS * 3);
+
+/** A projection under way ({@link addFaceSh}): the coefficients' sums, and the solid angle summed. */
+interface ShSums {
+  readonly sums: Float64Array;
+  total: number;
+}
+
+const createShSums = (): ShSums => ({ sums: new Float64Array(SH_COEFFICIENTS * 3), total: 0 });
+const whole = createShSums();
 
 /**
  * Project radiance into the irradiance SH over π (see BAND_OVER_PI): a sky of one colour
@@ -152,34 +160,47 @@ const sums = new Float64Array(SH_COEFFICIENTS * 3);
  * sphere's 4π. SKY_LIGHT_SH_PASS_GLSL runs the same sum on the GPU. Writes into and returns `out`.
  */
 export function projectIrradianceSh(radiance: Radiance, grid: number, out: Sh): Sh {
-  sums.fill(0);
-  let total = 0;
+  clearSh(whole);
+  for (let face = 0; face < 6; face++) addFaceSh(radiance, grid, face, whole);
+  return writeSh(whole, out);
+}
+
+function clearSh(into: ShSums): void {
+  into.sums.fill(0);
+  into.total = 0;
+}
+
+/** One face of the cube added to a projection. */
+function addFaceSh(radiance: Radiance, grid: number, face: number, into: ShSums): void {
+  const { sums } = into;
   const texel = 2 / grid;
-  for (let face = 0; face < 6; face++) {
-    for (let j = 0; j < grid; j++) {
-      for (let i = 0; i < grid; i++) {
-        const u = (i + 0.5) * texel - 1;
-        const v = (j + 0.5) * texel - 1;
-        const r2 = 1 + u * u + v * v;
-        const inv = 1 / Math.sqrt(r2);
-        // A texel's solid angle: its area over the cube's distance cubed (the projected area).
-        const w = (texel * texel * inv) / r2;
-        faceDirection(face, u, v, direction);
-        const x = direction[0] * inv;
-        const y = direction[1] * inv;
-        const z = direction[2] * inv;
-        radiance(x, y, z, sample);
-        shBasis(x, y, z);
-        for (let k = 0; k < SH_COEFFICIENTS; k++) {
-          const b = basis[k]! * w;
-          sums[k * 3] = sums[k * 3]! + sample[0] * b;
-          sums[k * 3 + 1] = sums[k * 3 + 1]! + sample[1] * b;
-          sums[k * 3 + 2] = sums[k * 3 + 2]! + sample[2] * b;
-        }
-        total += w;
+  for (let j = 0; j < grid; j++) {
+    for (let i = 0; i < grid; i++) {
+      const u = (i + 0.5) * texel - 1;
+      const v = (j + 0.5) * texel - 1;
+      const r2 = 1 + u * u + v * v;
+      const inv = 1 / Math.sqrt(r2);
+      // A texel's solid angle: its area over the cube's distance cubed (the projected area).
+      const w = (texel * texel * inv) / r2;
+      faceDirection(face, u, v, direction);
+      const x = direction[0] * inv;
+      const y = direction[1] * inv;
+      const z = direction[2] * inv;
+      radiance(x, y, z, sample);
+      shBasis(x, y, z);
+      for (let k = 0; k < SH_COEFFICIENTS; k++) {
+        const b = basis[k]! * w;
+        sums[k * 3] = sums[k * 3]! + sample[0] * b;
+        sums[k * 3 + 1] = sums[k * 3 + 1]! + sample[1] * b;
+        sums[k * 3 + 2] = sums[k * 3 + 2]! + sample[2] * b;
       }
+      into.total += w;
     }
   }
+}
+
+/** The projection once every face is in: the irradiance SH over π, into `out`. */
+function writeSh({ sums, total }: ShSums, out: Sh): Sh {
   const scale = (4 * Math.PI) / total;
   for (let k = 0; k < SH_COEFFICIENTS; k++) {
     const f = scale * BAND_OVER_PI[k]!;
@@ -231,14 +252,16 @@ export function flatSkyLightSh(out: Sh = createSh()): Sh {
 
 /**
  * The sky's irradiance SH over π on the CPU, from the painted sky (skyRadiance.ts) in a small
- * table (config.ts, IBL_CPU_SKY_VIEW_LUT), filled once per sun or palette. The table is made once,
- * at construction; a fill allocates nothing.
+ * table (config.ts, IBL_CPU_SKY_VIEW_LUT), filled once per sun or palette: at once ({@link fill}),
+ * or a step a frame ({@link begin}, {@link step}). The table is made once, at construction; a fill
+ * allocates nothing.
  */
 export class CpuSkySh {
   private readonly skyView: Lut = createLut(IBL_CPU_SKY_VIEW_LUT.width, IBL_CPU_SKY_VIEW_LUT.height);
   private inputs: SkyViewInputs | null = null;
-  /** The palette the inputs were made for. */
-  private palette: Palette | null = null;
+  private readonly projection = createShSums();
+  /** The next step of a fill under way: the table's two halves, then the cube's faces. */
+  private at = 0;
   private readonly sun: [number, number, number] = [0, 0, 0];
   /** The direction a sample looks up, rewritten per sample (no allocation). */
   private readonly direction: [number, number, number] = [0, 0, 0];
@@ -252,22 +275,35 @@ export class CpuSkySh {
 
   /**
    * The irradiance SH over π of the palette's sky with the sun at an azimuth and elevation
-   * (degrees; see Palette), into `out`. 
+   * (degrees; see Palette), into `out`.
    */
   fill(palette: Palette, azimuthDeg: number, elevationDeg: number, out: Sh): Sh {
+    this.begin(palette, azimuthDeg, elevationDeg);
+    while (!this.step(out));
+    return out;
+  }
+
+  /** Start a fill for a palette and a sun, dropping one under way. The palette is read here and not again. */
+  begin(palette: Palette, azimuthDeg: number, elevationDeg: number): void {
     const el = (elevationDeg * Math.PI) / 180;
     const az = (azimuthDeg * Math.PI) / 180;
     const sunY = Math.sin(el);
-    if (palette !== this.palette || !this.inputs) {
-      this.inputs = skyViewInputs(palette, sunY, this.inputs ?? undefined);
-      this.palette = palette;
-    }
-    this.inputs.sunY = sunY;
-    fillSkyViewLut(this.inputs, this.skyView);
+    this.inputs = skyViewInputs(palette, sunY, this.inputs ?? undefined);
+    clearSh(this.projection);
+    this.at = 0;
     this.sun[0] = Math.sin(az) * Math.cos(el);
     this.sun[1] = sunY;
     this.sun[2] = -Math.cos(az) * Math.cos(el);
-    return projectIrradianceSh(this.radiance, IBL_CPU_SH_GRID, out);
+  }
+
+  /** The next step of the fill begun, of about an eighth of the work; true once `out` holds the whole of it, untouched till then. */
+  step(out: Sh): boolean {
+    const half = this.skyView.height / 2;
+    if (this.at < 2) fillSkyViewLut(this.inputs!, this.skyView, this.at * half, (this.at + 1) * half);
+    else addFaceSh(this.radiance, IBL_CPU_SH_GRID, this.at - 2, this.projection);
+    if (++this.at < 2 + FACES) return false;
+    writeSh(this.projection, out);
+    return true;
   }
 }
 
@@ -715,6 +751,8 @@ export class SkyLight {
   private readonly sh = createSh();
   /** The next face to capture (0–5), 6 for the filter, -1 when idle. */
   private step = -1;
+  /** Whether the CPU is at a new palette's light, a step a frame. */
+  private filling = false;
   /** The sun or the palette moved on while a capture was under way: start another once it is filtered. */
   private dirty = false;
   /** The sun and the palette (Atmosphere.paletteChanges) the light in force, or under way, was made for. */
@@ -777,6 +815,7 @@ export class SkyLight {
         this.gpu = new GpuSkyLight(renderer, size);
         this.gpuSetupCount++;
       }
+      this.filling = false;
       const fresh = gpu ? gpu.allocate(size) : true;
       this.uniforms.uSkyShMap.value = this.gpu!.sh!.texture;
       if (keep) {
@@ -805,10 +844,15 @@ export class SkyLight {
   }
 
   /**
-   * Run the next step of a refresh under way, if any: one face, or the filter. One starts here when
+   * Run the next step of a refresh under way, if any: one face, or the filter; on the CPU, an eighth of a
+   * new palette's light. One starts here when
    * the clouds have slid on by IBL_REFRESH_DRIFT_DEG. Allocates nothing.
    */
   update(): void {
+    if (this.filling) {
+      if (this.cpu!.step(this.sh)) this.writeCpu();
+      return;
+    }
     const gpu = this.gpu;
     const renderer = this.renderer;
     if (!gpu || !renderer || !this.onGpu) return;
@@ -829,6 +873,16 @@ export class SkyLight {
     if (this.dirty) this.start();
   }
 
+  /** Whether a refresh is under way: the light in force is still the one before it. */
+  get busy(): boolean {
+    return this.step >= 0 || this.filling;
+  }
+
+  /** Finish the refresh under way, and any it was followed by, now. Never from the frame callback. */
+  finish(): void {
+    while (this.busy) this.update();
+  }
+
   /** The sky light's work since startup, and the targets it keeps. */
   get stats(): SkyLightStats {
     const gpu = this.onGpu ? this.gpu : null;
@@ -840,7 +894,7 @@ export class SkyLight {
       pmrems: this.pmremCount,
       cpuFills: this.cpuFillCount,
       gpuSetups: this.gpuSetupCount,
-      pending: this.step >= 0,
+      pending: this.busy,
       renderTargets: this.renderTargets,
     };
   }
@@ -857,6 +911,7 @@ export class SkyLight {
     this.gpu?.dispose();
     this.gpu = null;
     this.onGpu = false;
+    this.filling = false;
     this.cpu = null;
     this.step = -1;
     this.uniforms.uSkyShMap.value = null;
@@ -865,15 +920,18 @@ export class SkyLight {
 
   /**
    * The sun or the palette moved. Only a move of IBL_REFRESH_MIN_DEG or more from the light in
-   * force (or under way), or a new palette, counts. On the CPU, the new SH now; on the GPU, a new
+   * force (or under way), or a new palette, counts. On the CPU, the new SH now for a move, and over
+   * the next frames for a palette; on the GPU, a new
    * capture from its first face, the old environment kept until it is done; one under way is
    * finished first, and another started after it (so a sun moved every frame still gets a new
    * light every 7 frames at most, never none).
    */
   private sunMoved(): void {
     if (!this.movedSinceMade()) return;
-    if (!this.onGpu) this.fillCpu();
-    else if (this.step >= 0) this.dirty = true;
+    if (!this.onGpu) {
+      if (this.filling || this.atmosphere.paletteChanges !== this.madePalette) this.beginCpu();
+      else this.fillCpu();
+    } else if (this.step >= 0) this.dirty = true;
     else this.start();
   }
 
@@ -925,11 +983,24 @@ export class SkyLight {
     this.uniforms.uEnvMaxLod.value = pmrem ? pmrem.texture.mipmaps.length - 1 : 0;
   }
 
-  private fillCpu(): void {
-    const cpu = (this.cpu ??= new CpuSkySh());
-    const atmosphere = this.atmosphere;
+  /** Start the CPU's light for the sun and the palette in force: {@link update} goes on with it. */
+  private beginCpu(): void {
+    this.cpu ??= new CpuSkySh();
     this.madeNow();
-    cpu.fill(this.look.palette, atmosphere.sunAzimuthDeg, atmosphere.sunElevationDeg, this.sh);
+    this.cpu.begin(this.look.palette, this.atmosphere.sunAzimuthDeg, this.atmosphere.sunElevationDeg);
+    this.filling = true;
+  }
+
+  /** The CPU's light for the sun and the palette in force, now. */
+  private fillCpu(): void {
+    this.beginCpu();
+    while (!this.cpu!.step(this.sh));
+    this.writeCpu();
+  }
+
+  /** Put the CPU's light in force, whole. */
+  private writeCpu(): void {
+    this.filling = false;
     skyLightSh(this.sh, this.look.palette.skyLightChroma, this.sh);
     const vectors = this.uniforms.uSkySh.value;
     for (let k = 0; k < SH_COEFFICIENTS; k++) vectors[k]!.fromArray(this.sh, k * 3);
