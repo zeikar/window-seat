@@ -22,7 +22,7 @@ export const MAX_PYLONS = 16;
 const TOWER_RIBBONS = 32;
 const WIRES = PYLON.arms.length * 2 + 1;
 const VERTICES = MAX_PYLONS * (TOWER_RIBBONS * 4 + WIRES * (PYLON.wireSegments + 1) * 2);
-const INDICES = MAX_PYLONS * (TOWER_RIBBONS + WIRES * PYLON.wireSegments) * 6;
+const INDICES = MAX_PYLONS * (TOWER_RIBBONS + WIRES * PYLON.wireSegments) * 12;
 
 type P3 = readonly [number, number, number];
 
@@ -52,16 +52,24 @@ class RibbonWriter {
     }
   }
 
-  line(points: readonly P3[], radius: number): void {
-    if ((this.vertices + points.length * 2) * 3 > this.position.length || this.indices + (points.length - 1) * 6 > this.index.length) return;
+  /**
+   * A ribbon through `points`. The material draws one face of the two, and which one the line sees of a
+   * ribbon running away from it changes as the train goes by, so such a one (`both`) has a triangle each way;
+   * an upright one is always seen from the same.
+   */
+  line(points: readonly P3[], radius: number, both = false): void {
+    const least = both ? 12 : 6;
+    if ((this.vertices + points.length * 2) * 3 > this.position.length || this.indices + (points.length - 1) * least > this.index.length) return;
     const a = points[0]!;
     const b = points[points.length - 1]!;
     const first = this.vertices;
+    // Its first vertex of each pair is on the upper side: on its left, or its right where it runs back along the line.
+    const up = b[0] - a[0] >= 0;
     for (const p of points) this.pair(p, b[0] - a[0], b[1] - a[1], radius);
     for (let i = 0; i + 1 < points.length; i++) {
       const v = first + i * 2;
-      // Both ways round: the material draws one face of the two.
-      for (const k of [v, v + 1, v + 2, v + 1, v + 3, v + 2]) this.index[this.indices++] = k;
+      for (const k of up ? [v, v + 1, v + 2, v + 1, v + 3, v + 2] : [v, v + 2, v + 1, v + 1, v + 2, v + 3]) this.index[this.indices++] = k;
+      if (both) for (const k of up ? [v, v + 2, v + 1, v + 1, v + 2, v + 3] : [v, v + 1, v + 2, v + 1, v + 3, v + 2]) this.index[this.indices++] = k;
     }
   }
 }
@@ -83,23 +91,27 @@ function writeTower(w: RibbonWriter, p: Pylon, start: number): void {
       w.line([at(a * waistM, b * waistM, waist), at(a * half(h), b * half(h), h)], legRadius * 0.8);
     }
   }
-  // The braces: one zigzag up the middle of the tower.
+  // The braces: one zigzag up the middle of the tower, lost far out.
+  const far = p.lateral > PYLON.plainM;
   let side = 1;
   const levels = [0, 0.22, 0.4, 0.52, 0.6, 0.72, 0.84, 0.95];
-  for (let i = 0; i + 1 < levels.length; i++, side = -side) {
+  for (let i = 0; !far && i + 1 < levels.length; i++, side = -side) {
     const y0 = levels[i]! * h;
     const y1 = levels[i + 1]! * h;
     w.line([at(side * half(y0), 0, y0), at(-side * half(y1), 0, y1)], braceRadius);
   }
   for (const [share, reach] of arms) {
     const y = share * h;
-    w.line([at(-reach, 0, y), at(reach, 0, y)], braceRadius * 1.4);
-    for (const s of [-1, 1]) w.line([at(s * reach, 0, y), at(s * half(y), 0, y + h * 0.05)], braceRadius);
+    w.line([at(-reach, 0, y), at(reach, 0, y)], braceRadius * 1.4, true);
+    if (!far) for (const s of [-1, 1]) w.line([at(s * reach, 0, y), at(s * half(y), 0, y + h * 0.05)], braceRadius, true);
   }
 }
 
 function writeWires(w: RibbonWriter, p: Pylon, q: Pylon, start: number): void {
-  const { arms, sag, wireRadius, wireSegments: n } = PYLON;
+  const { arms, sag, wireRadius, wireSegments, plainM } = PYLON;
+  // Far out the two circuits lie on each other: one of them, in fewer pieces.
+  const far = Math.min(p.lateral, q.lateral) > plainM;
+  const n = far ? wireSegments / 2 : wireSegments;
   const wire = (a: P3, b: P3, share: number): void => {
     const span = Math.hypot(b[0] - a[0], b[2] - a[2]);
     const drop = span * share;
@@ -109,10 +121,10 @@ function writeWires(w: RibbonWriter, p: Pylon, q: Pylon, start: number): void {
       const t = i / n;
       points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - catenaryDrop(t, span, drop, c), a[2] + (b[2] - a[2]) * t]);
     }
-    w.line(points, wireRadius);
+    w.line(points, wireRadius, true);
   };
   for (const [share, reach] of arms) {
-    for (const s of [-1, 1]) wire(onTower(p, start, s * reach, 0, share * p.height - 1.4), onTower(q, start, s * reach, 0, share * q.height - 1.4), sag);
+    for (const s of far ? [1] : [-1, 1]) wire(onTower(p, start, s * reach, 0, share * p.height - 1.4), onTower(q, start, s * reach, 0, share * q.height - 1.4), sag);
   }
   wire(onTower(p, start, 0, 0, p.height), onTower(q, start, 0, 0, q.height), sag * 0.7);
 }

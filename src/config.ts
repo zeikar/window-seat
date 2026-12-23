@@ -2195,5 +2195,7 @@ export const PYLON = {
   braceRadius: 0.17,
   wireRadius: 0.11,
   sag: 0.035,
-  wireSegments: 8,
+  wireSegments: 6,
+  /** Past this far out (m) its towers and wires are drawn plainer. */
+  plainM: 420,
 } as const;

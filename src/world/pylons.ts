@@ -3,6 +3,7 @@ import { hash01 } from '../sim/random';
 import { landReachOver } from './coast';
 import { featuresIn } from './line';
 import { memoBySegment } from './memo';
+import { biomePresent } from './villages';
 
 /*
  * Power lines on lattice towers, far out (#127). Pure functions of (seed, world position).
@@ -42,6 +43,8 @@ const run = memoBySegment(6, (seed, m): readonly Pylon[] => {
   if (room <= 0) return NONE;
   for (let t = 0; t < TRIES; t++) {
     const centre = m * PYLON.periodM + reach[0] + room * r(8 + t);
+    // Where it comes nearest is between the hamlets, not behind one.
+    if ([-350, 0, 350].some((d) => biomePresent(seed, 'village', centre + d))) continue;
     const x0 = centre - reach[0];
     const x1 = centre + reach[1];
     if (landReachOver(seed, x0, x1) < Infinity) continue;
