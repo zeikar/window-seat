@@ -11,6 +11,7 @@ import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
 import { edgesParam } from './render/post/edges';
+import { gradeParam } from './render/post/grade';
 import { aoParam } from './render/post/gtao';
 import { renderPathParam } from './render/post/PostChain';
 import { shaftsParam } from './render/post/shafts';
@@ -121,6 +122,8 @@ const engine = new Engine({
   onDepthEdgesChange: (on) => setDepthEdges(look, on),
   onResize: (width, height, pixelRatio) => setOutlineViewport(look, width, height, pixelRatio),
   exposure: ACTIVE_PALETTE.exposure,
+  // The palette's grade (#59); `?grade=0` (e2e and dev builds) turns it off, to compare and measure.
+  grade: (testable ? gradeParam(window.location.search) : null) ?? undefined,
   dither: textures.dither,
   sun,
   update: (dt) => {

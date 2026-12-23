@@ -28,6 +28,14 @@ export const SMALL_VIEWPORT = { width: 640, height: 360 } as const;
  */
 export const COUNTS_VIEWPORT = { width: 320, height: 180 } as const;
 
+/**
+ * Query that draws without the tone mapping's curve and the palette's grade (#59): colours as the
+ * light leaves them, clamped. For tests that tell surfaces apart by colour, or hold the light
+ * itself, whose bounds were read before either (the picture as shown is held by the baselines,
+ * e2e/look.spec.ts's grade test and render/post/grade.test.ts).
+ */
+export const UNGRADED = 'tonemap=linear&grade=0';
+
 /** The six reference views, in REFERENCE_VIEWS' order. */
 export const VIEW_NAMES = Object.keys(REFERENCE_VIEWS) as ReferenceViewName[];
 
@@ -61,9 +69,10 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
  * Open a reference view, frozen, at a preset (`?quality=`; without one, the e2e build's default,
  * Low), and wait until it has settled: a few frames drawn, and the station-name face loaded and
  * painted onto the boards (the repaint happens in the next update, the upload in the next draw).
+ * `query` adds to the URL ({@link UNGRADED}).
  */
-export async function openView(page: Page, view: ReferenceViewName, preset?: QualityPreset): Promise<void> {
-  await page.goto(`./?${referenceQuery(view)}${preset ? `&quality=${preset}` : ''}`);
+export async function openView(page: Page, view: ReferenceViewName, preset?: QualityPreset, query = ''): Promise<void> {
+  await page.goto(`./?${referenceQuery(view)}${preset ? `&quality=${preset}` : ''}${query && `&${query}`}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
   await waitFrames(page, 3);
