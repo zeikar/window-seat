@@ -7,6 +7,7 @@ import {
 } from '../src/config';
 import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../src/world/crossings';
 import { RENDER_WAIT } from './timing';
+import { UNGRADED } from './views';
 
 // A level crossing seen from the window, frozen for the test seed: the lamps alternate red,
 // half a blink period apart, and the barrier is down across the road, its post on the road's
@@ -39,9 +40,11 @@ const isUnlit = ([r, g, b]: Pixel): boolean => r < 140 && r >= g && r >= b - 20;
  * light in its shadow band (#54) lifting its blue; the lane behind, which the ground draws
  * (#96), is a lighter grey, about (108–110, 95–98, 109–110)). The black's limit of 115 keeps
  * out the brighter fields and sky, and its red under 90 keeps the lane's (108 and up) out.
+ * The paint is redder than it is green, which keeps out grass in the low sun (#59), about
+ * (115, 116, 55).
  */
 const isStripe = ([r, g, b]: Pixel): boolean =>
-  (r > 110 && r > b + 60 && g > b + 30 && r - g < 90) || (Math.max(r, g, b) < 115 && b >= r && r < 90);
+  (r > 110 && r > b + 60 && g > b + 30 && r - g > 10 && r - g < 90) || (Math.max(r, g, b) < 115 && b >= r && r < 90);
 
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
@@ -60,7 +63,8 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   const speed = await page.evaluate(() => window.__windowSeat!.speed);
   const halfPeriod = CROSSING_BLINK_PERIOD_S / 2;
   const at = (signal.postX + signal.tipX) / 2 - (halfPeriod * speed) / 2;
-  await page.goto(`./?seed=7&freeze=${at}`);
+  // Ungraded: the arm's stripes, the lamps and the fields are told apart by their colours.
+  await page.goto(`./?seed=7&freeze=${at}&${UNGRADED}`);
   await ready(page);
 
   // The lamps' lenses, facing the train, and points along the lowered arm.

@@ -179,6 +179,8 @@ export class GlassReflection {
       transparent: true,
       depthWrite: false,
       ...REFLECTION_BLENDING,
+      // Added light: graded, it would add the grade's lift too (post/grade.ts).
+      toneMapped: false,
     });
     this.mesh = new Mesh(carriage.glass.geometry, this.material);
     this.mesh.name = 'glass-reflection';

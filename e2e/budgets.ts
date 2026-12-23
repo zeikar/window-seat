@@ -357,6 +357,11 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * draws its trees solid, in the surface material it has: its programs stay 30. The trees' own
  * triangles are in {@link TREE_TRIANGLES}.
  *
+ * The grade (#59; {@link GRADE_LUT_ADDS}) adds its LUT, one texture, to every preset with a final
+ * pass, at every view. The interior has the fewest baseline textures (12), so it is the tightest:
+ * Medium 2.84× → 2.92× (35), High 3.25× → 3.34× (40) and Ultra 3.34× → 3.42× (41), each at its
+ * floor. Low grades in its materials, and adds nothing.
+ *
  * Raises foreseen now:
  * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: Low has 13 of its 17 at the paddies and of its 15 at the interior, the physical
@@ -371,9 +376,9 @@ export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>
 > = {
   low: { calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 },
-  medium: { calls: 2, triangles: 1.7, programs: 2, textures: 2.84, renderTargets: 9 },
-  high: { calls: 3, triangles: 2.4, programs: 2.08, textures: 3.25, renderTargets: 13 },
-  ultra: { calls: 3, triangles: 2.4, programs: 2.08, textures: 3.34, renderTargets: 14 },
+  medium: { calls: 2, triangles: 1.7, programs: 2, textures: 2.92, renderTargets: 9 },
+  high: { calls: 3, triangles: 2.4, programs: 2.08, textures: 3.34, renderTargets: 13 },
+  ultra: { calls: 3, triangles: 2.4, programs: 2.08, textures: 3.42, renderTargets: 14 },
 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
@@ -468,6 +473,19 @@ export const MAPS_ADDS: Readonly<RenderMeasure> = {
   renderTargets: 0,
 };
 
+/**
+ * What #59's colour grade adds to a frame of Medium, High and Ultra, at every view: its LUT, the 3D
+ * texture the final pass reads. No program (the final pass's own variant), draw or target. Low
+ * grades in its materials' own programs, and adds nothing.
+ */
+export const GRADE_LUT_ADDS: Readonly<RenderMeasure> = {
+  calls: 0,
+  triangles: 0,
+  programs: 0,
+  textures: 1,
+  renderTargets: 0,
+};
+
 /** What the grass (#64) adds to a frame's programs on Medium and up: its one material. */
 export const GRASS_PROGRAMS = 1;
 /** What the leaf cards (#65) add to a frame's programs on Medium and up: the cards' and their shadow pass's. */
@@ -492,7 +510,7 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * those is higher than it needs (but Low's factors, PLAN §6's own, and the calls' from Medium up,
  * which have room on purpose). A later change that moves a count updates `after` and says so
  * here, so the budgets are checked against one record: since b970c9c, the depth edges (#56) took
- * the large objects' hulls out of Medium's, High's and Ultra's calls and triangles, and the
+ * the large objects' hulls out of Medium's, High's and Ultra's calls and triangles, the
  * water's shading (#62) thinned the paddies' rice, so that the water shows between its rows (the
  * grass's triangles at the paddies and the interior close-up, from Medium up). The station's
  * one mesh (#69) took 33 calls off Low at the station, 39 off Medium and 60 off High and Ultra,
@@ -502,7 +520,8 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * leaf cards (#65) changed the trees' triangles, took draws from the portal, added one to the
  * village on Low and Medium, and two programs from Medium up. The
  * houses (#68) changed the village and the station alone: 2 to 11 calls fewer, and at most 6 940
- * triangles more (Medium's village).
+ * triangles more (Medium's village). And the grade's LUT added a texture to each preset from Medium
+ * up (#59, {@link GRADE_LUT_ADDS}).
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
   low: {
@@ -533,12 +552,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 79, triangles: 281979, grassTriangles: 257256, treeTriangles: 0, programs: 52, textures: 34 },
     },
     after: {
-      paddies: { calls: 79, triangles: 217215, grassTriangles: 193416, treeTriangles: 0, programs: 50, textures: 34 },
-      village: { calls: 115, triangles: 130539, grassTriangles: 29004, treeTriangles: 30460, programs: 50, textures: 36 },
-      station: { calls: 117, triangles: 146540, grassTriangles: 58308, treeTriangles: 24700, programs: 50, textures: 35 },
-      coast: { calls: 81, triangles: 41415, grassTriangles: 16440, treeTriangles: 0, programs: 50, textures: 34 },
-      portal: { calls: 93, triangles: 75629, grassTriangles: 0, treeTriangles: 40140, programs: 50, textures: 34 },
-      interior: { calls: 75, triangles: 214943, grassTriangles: 193416, treeTriangles: 0, programs: 50, textures: 34 },
+      paddies: { calls: 79, triangles: 217215, grassTriangles: 193416, treeTriangles: 0, programs: 50, textures: 35 },
+      village: { calls: 115, triangles: 130539, grassTriangles: 29004, treeTriangles: 30460, programs: 50, textures: 37 },
+      station: { calls: 117, triangles: 146540, grassTriangles: 58308, treeTriangles: 24700, programs: 50, textures: 36 },
+      coast: { calls: 81, triangles: 41415, grassTriangles: 16440, treeTriangles: 0, programs: 50, textures: 35 },
+      portal: { calls: 93, triangles: 75629, grassTriangles: 0, treeTriangles: 40140, programs: 50, textures: 35 },
+      interior: { calls: 75, triangles: 214943, grassTriangles: 193416, treeTriangles: 0, programs: 50, textures: 35 },
     },
   },
   high: {
@@ -551,12 +570,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 88, triangles: 448773, grassTriangles: 420192, treeTriangles: 0, programs: 54, textures: 39 },
     },
     after: {
-      paddies: { calls: 91, triangles: 313911, grassTriangles: 287088, treeTriangles: 0, programs: 52, textures: 39 },
-      village: { calls: 140, triangles: 151546, grassTriangles: 29004, treeTriangles: 35240, programs: 52, textures: 41 },
-      station: { calls: 151, triangles: 191390, grassTriangles: 58308, treeTriangles: 44620, programs: 52, textures: 40 },
-      coast: { calls: 92, triangles: 46195, grassTriangles: 16440, treeTriangles: 0, programs: 52, textures: 39 },
-      portal: { calls: 114, triangles: 147737, grassTriangles: 39396, treeTriangles: 60560, programs: 52, textures: 39 },
-      interior: { calls: 84, triangles: 311265, grassTriangles: 287088, treeTriangles: 0, programs: 52, textures: 39 },
+      paddies: { calls: 91, triangles: 313911, grassTriangles: 287088, treeTriangles: 0, programs: 52, textures: 40 },
+      village: { calls: 140, triangles: 151546, grassTriangles: 29004, treeTriangles: 35240, programs: 52, textures: 42 },
+      station: { calls: 151, triangles: 191390, grassTriangles: 58308, treeTriangles: 44620, programs: 52, textures: 41 },
+      coast: { calls: 92, triangles: 46195, grassTriangles: 16440, treeTriangles: 0, programs: 52, textures: 40 },
+      portal: { calls: 114, triangles: 147737, grassTriangles: 39396, treeTriangles: 60560, programs: 52, textures: 40 },
+      interior: { calls: 84, triangles: 311265, grassTriangles: 287088, treeTriangles: 0, programs: 52, textures: 40 },
     },
   },
   ultra: {
@@ -569,12 +588,12 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       interior: { calls: 90, triangles: 490151, grassTriangles: 461568, treeTriangles: 0, programs: 54, textures: 40 },
     },
     after: {
-      paddies: { calls: 95, triangles: 1430765, grassTriangles: 1403940, treeTriangles: 0, programs: 52, textures: 40 },
-      village: { calls: 144, triangles: 338024, grassTriangles: 201384, treeTriangles: 49336, programs: 52, textures: 42 },
-      station: { calls: 153, triangles: 238772, grassTriangles: 87840, treeTriangles: 62468, programs: 52, textures: 41 },
-      coast: { calls: 96, triangles: 651693, grassTriangles: 621936, treeTriangles: 0, programs: 52, textures: 40 },
-      portal: { calls: 116, triangles: 234639, grassTriangles: 102072, treeTriangles: 84784, programs: 52, textures: 40 },
-      interior: { calls: 86, triangles: 491639, grassTriangles: 467460, treeTriangles: 0, programs: 52, textures: 40 },
+      paddies: { calls: 95, triangles: 1430765, grassTriangles: 1403940, treeTriangles: 0, programs: 52, textures: 41 },
+      village: { calls: 144, triangles: 338024, grassTriangles: 201384, treeTriangles: 49336, programs: 52, textures: 43 },
+      station: { calls: 153, triangles: 238772, grassTriangles: 87840, treeTriangles: 62468, programs: 52, textures: 42 },
+      coast: { calls: 96, triangles: 651693, grassTriangles: 621936, treeTriangles: 0, programs: 52, textures: 41 },
+      portal: { calls: 116, triangles: 234639, grassTriangles: 102072, treeTriangles: 84784, programs: 52, textures: 41 },
+      interior: { calls: 86, triangles: 491639, grassTriangles: 467460, treeTriangles: 0, programs: 52, textures: 41 },
     },
   },
 };

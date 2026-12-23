@@ -151,10 +151,24 @@ export interface Palette {
   readonly bloomStrength: number;
   /** How bright the sun shafts are: the radially blurred sky by the sun, added to the linear image. */
   readonly shaftStrength: number;
-}
 
-/** Golden hour's shadow tint, which its AO tint shares. */
-const GOLDEN_HOUR_SHADOW_TINT = 0x9a98e0;
+  // Colour grade (#59; render/post/grade.ts), on every preset, after tone mapping and in sRGB, on
+  // channels of 0–1. A split tone is a hue and a saturation: its colour's brightness is not used.
+  /** Lift: what black becomes. */
+  readonly gradeLift: number;
+  /** Gamma: how far the mid-tones are raised (or, below 0, lowered), black and white held. */
+  readonly gradeGamma: number;
+  /** Gain: what white becomes. */
+  readonly gradeGain: number;
+  /** Saturation about each colour's own luma: 1 leaves it. */
+  readonly gradeSaturation: number;
+  /** The dark tones' split tone, and its strength: added in full at black, fading towards white. */
+  readonly gradeShadow: number;
+  readonly gradeShadowStrength: number;
+  /** The light tones' split tone, and its strength: added in full at white, fading towards black. */
+  readonly gradeHighlight: number;
+  readonly gradeHighlightStrength: number;
+}
 
 export const GOLDEN_HOUR: Palette = {
   horizon: 0xffc98a,
@@ -166,23 +180,23 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffd9a6,
+  sun: 0xffd690,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
 
-  shadowTint: GOLDEN_HOUR_SHADOW_TINT,
+  shadowTint: 0x968fbe,
   ambient: 0x2b2640,
-  skyLightChroma: 0.3,
+  skyLightChroma: 0.35,
   ramp: [
     { from: 0, level: 0 },
-    { from: 0.15, level: 0.55 },
+    { from: 0.15, level: 0.75 },
     { from: 0.5, level: 1 },
   ],
   rimIntensity: 0.5,
   specularIntensity: 1,
 
-  cloudLit: 0xfff2e0,
-  cloudMid: 0xf6bdb0,
+  cloudLit: 0xfff4dc,
+  cloudMid: 0xf7d2be,
   cloudShadow: 0x9c98d6,
   cloudRim: 0xffd98c,
 
@@ -195,21 +209,31 @@ export const GOLDEN_HOUR: Palette = {
   groundAlbedo: 0.3,
   sunIntensity: 7,
 
-  fogDensity: 3.0,
+  fogDensity: 2.6,
   fogFalloff: 0.06,
   fogMax: 0.92,
 
   skyHorizonPull: 0.9,
   skyTopPull: 0.8,
-  skySaturation: 1.15,
+  skySaturation: 1.25,
   skyContrast: 0.7,
   skyBackscatter: 0,
 
-  aoTint: GOLDEN_HOUR_SHADOW_TINT,
+  // Lighter and bluer than the shadow tint: a darker one draws a smudge inside the poles' outlines.
+  aoTint: 0x9a98e0,
   aoStrength: 0.9,
 
   bloomStrength: 0.25,
   shaftStrength: 0.6,
+
+  gradeLift: 0.03,
+  gradeGamma: 0.02,
+  gradeGain: 1,
+  gradeSaturation: 1.02,
+  gradeShadow: 0x5a4a9a,
+  gradeShadowStrength: 0.03,
+  gradeHighlight: 0xffe0b0,
+  gradeHighlightStrength: 0.06,
 };
 
 /** The palette in use. Phase 1 has only golden hour. */

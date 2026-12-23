@@ -18,6 +18,8 @@ import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import type { Sun } from './light/Sun';
 import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
+import { createGradeUniforms, type GradeParams, type GradeUniforms, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade } from './post/grade';
+import { GradeLut } from './post/lut';
 import { type AoLook, PostChain, type RenderPath, type ShaftLook } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
@@ -73,6 +75,11 @@ export interface EngineOptions {
   readonly exposure?: number;
   /** The tone-mapping operator; default TONE_MAPPING. */
   readonly toneMapping?: ToneMappingName;
+  /**
+   * The colour grade (#59): the palette's by default; `false` leaves the tone-mapped image as it
+   * is (`?grade=0`, to compare and measure).
+   */
+  readonly grade?: GradeParams | false;
   /** The baked screen-space dither the final pass adds; required by the `hdr` path. */
   readonly dither?: Texture;
   /**
@@ -159,6 +166,13 @@ export class Engine {
   private readonly bloomStrength: number | null;
   /** The shafts' strength and the sun's direction; null without the sun. */
   private readonly shaftLook: ShaftLook | null;
+  /**
+   * The grade in force: what the LUT is baked from, and what every material reads on the `direct`
+   * path.
+   */
+  private readonly gradeUniforms: GradeUniforms;
+  /** The grade's LUT, baked when a preset first draws through the final pass (Low never does). */
+  private lut: GradeLut | null = null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
   private readonly edgeShadowTint: Color | undefined;
   private readonly onDepthEdgesChange: ((on: boolean) => void) | undefined;
@@ -194,6 +208,8 @@ export class Engine {
     this.aoLook = options.ao === false ? null : (options.ao ?? { tint: ACTIVE_PALETTE.aoTint, strength: ACTIVE_PALETTE.aoStrength });
     this.bloomStrength = options.bloom === false ? null : (options.bloom?.strength ?? ACTIVE_PALETTE.bloomStrength);
     this.shaftLook = options.sunDirection ? { strength: ACTIVE_PALETTE.shaftStrength, sunDirection: options.sunDirection } : null;
+    installDirectGrade();
+    this.gradeUniforms = createGradeUniforms(options.grade === false ? IDENTITY_GRADE : (options.grade ?? ACTIVE_PALETTE));
     this.onRenderPathChange = options.onRenderPathChange;
     this.edgeShadowTint = options.edgeShadowTint;
     this.onDepthEdgesChange = options.onDepthEdgesChange;
@@ -247,6 +263,21 @@ export class Engine {
   /** The HDR target and the final pass, on the `hdr` path; null on `direct`. */
   get post(): PostChain | null {
     return this.chain;
+  }
+
+  /** The grade's LUT, once a preset has drawn through the final pass; null before. */
+  get gradeLut(): GradeLut | null {
+    return this.lut;
+  }
+
+  /**
+   * Change the grade (a palette change): every material reads the new one at its next draw, and the
+   * LUT, if there is one, is baked again in place. Allocates nothing; never from the frame callback.
+   */
+  setGrade(grade: GradeParams): void {
+    writeGrade(this.gradeUniforms, grade);
+    this.lut?.bake(this.gradeUniforms);
+    this.redraw();
   }
 
   /**
@@ -391,11 +422,15 @@ export class Engine {
   /**
    * Compile every material in the scene for the path's target (on `hdr`, the HDR target:
    * linear output, no tone mapping), and the final pass, and upload the preset's textures
-   * (`uploads`), so programs and textures are steady from the first frame on.
+   * (`uploads`), so programs and textures are steady from the first frame on. On `direct` every
+   * material grades its own output, so each is given the grade first.
    */
   compile(): void {
     if (this.post) this.post.compile();
-    else this.renderer.compile(this.scene, this.camera);
+    else {
+      shareGradeUniforms(this.scene, this.gradeUniforms);
+      this.renderer.compile(this.scene, this.camera);
+    }
     for (const texture of this.uploads?.() ?? []) this.renderer.initTexture(texture);
   }
 
@@ -415,6 +450,7 @@ export class Engine {
     this.gpuTimer?.dispose();
     this.chain?.dispose();
     this.chain = null;
+    this.lut?.texture.dispose();
     this.sun?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -433,7 +469,8 @@ export class Engine {
    * Set up the preset's path, render scale, samples and post: the HDR chain is kept while its
    * samples hold (and resized in place), else disposed, and made anew where the path needs it;
    * its AO, shafts and bloom passes are made, reconfigured or disposed for the preset
-   * (PostChain.setAo, setShafts, setBloom), and its lens put in force (setLens).
+   * (PostChain.setAo, setShafts, setBloom), and its lens and the grade's LUT put in force
+   * (setLens, setGrade).
    */
   private applyQuality(): void {
     const settings = PRESETS[this.preset];
@@ -459,6 +496,9 @@ export class Engine {
     this.chain?.setShafts(this.shaftLook ? settings.shafts : null);
     this.chain?.setBloom(this.bloomStrength !== null ? settings.bloom : null);
     this.chain?.setLens(settings.grade);
+    // Low's own path grades in its materials; forced onto this one (`?pipeline=hdr`), it is graded too.
+    if (this.chain && (settings.grade.lut || settings.renderPath === 'direct')) this.lut ??= new GradeLut(this.gradeUniforms);
+    this.chain?.setGrade(this.lut?.texture ?? null);
     this.chain?.setEdges(settings.depthEdges);
     const edges = this.chain?.finalPass.edgesOn ?? false;
     if (edges !== this.depthEdgesOn) {
