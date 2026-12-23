@@ -120,14 +120,14 @@ uniform vec3 uPaddyMirrors[2];
 #endif
 uniform vec3 uMud[2];
 uniform sampler2D uGrass;
-uniform vec3 uFieldLow;
-uniform vec3 uFieldHigh;
-uniform vec3 uLevee;
+// The hour's land (render/toon.ts): the grass's tint and middle tone, the dry fields' two tints and
+// the levees', the rice's three greens.
+uniform vec3 uGrassTint;
 uniform vec3 uGrassMid;
+uniform vec3 uFieldTint[3];
+uniform vec3 uRice[3];
+uniform vec2 uPaddyGlow;
 uniform float uLeveeWidth;
-uniform vec3 uRiceLow;
-uniform vec3 uRiceHigh;
-uniform vec3 uPaddyBank;
 uniform float uRiceRange;
 uniform vec3 uAsphalt;
 uniform vec3 uTrack[3];
@@ -268,7 +268,7 @@ void main() {
   if (vKind > 9.5) level = mix(level, 1.0, FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
   vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint * vSky;
-  vec3 grass = texture2D(uGrass, vUv).rgb;
+  vec3 grass = texture2D(uGrass, vUv).rgb * uGrassTint;
 
   vec3 color;
   if (vKind < 0.5) {
@@ -279,19 +279,19 @@ void main() {
     #ifdef SURFACE_ENV_MAP
       // Its sky has no sun in it: towards the low sun it glows as the sky round it does.
       float sunward = max(dot(ray.xz, uSunFlat) / length(ray), 0.0);
-      color = mix(color, uSunGlow * PADDY_GLOW_LEVEL, PADDY_GLOW * sunward * sunward * sunward);
+      color = mix(color, uSunGlow * uPaddyGlow.y, uPaddyGlow.x * sunward * sunward * sunward);
     #endif
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
-    color = mix(grass * uPaddyBank * light * 0.55 + lift, color, smoothstep(LEVEE_HEIGHT, 3.0 * LEVEE_HEIGHT, climb));
+    color = mix(grass * uFieldTint[0] * light * 0.55 + lift, color, smoothstep(LEVEE_HEIGHT, 3.0 * LEVEE_HEIGHT, climb));
     // RICE_ROWS_BEGIN
     // The rice in the field's rows (render/vegetation/riceRows.ts), where it is planted yet.
     float growth = riceGrowth(vShade);
     float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
     float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
     float planted = step(1e-3, growth);
-    vec3 rice = mix(uRiceLow, uRiceHigh, 0.3 + 0.4 * vShade) * light + lift;
+    vec3 rice = mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * light + lift;
     #ifdef SURFACE_ENV_MAP
       // Blades stand here as far out as the preset grows them, and in a full one little water
       // shows between their feet; past them the field is painted, a full one all but closed.
@@ -309,7 +309,7 @@ void main() {
     // stubble and bare earth, and in some, close by, the furrows they were ploughed in: a little
     // more straw on the ridges, more soil between them.
     float ridge = 0.35 * seen * cos(6.2831853 * furrow) + 0.5 * (grass.g - uGrassMid.g);
-    vec3 field = mix(uGrassMid, grass, 0.45) * mix(uFieldLow, uFieldHigh, vShade);
+    vec3 field = mix(uGrassMid, grass, 0.45) * mix(uFieldTint[0], uFieldTint[1], vShade);
     field = mix(field, mix(uFieldSoil, uStubble, clamp(stubble + ridge, 0.0, 1.0)), 0.2 + 0.25 * vShade);
     color = field * light + lift;
   } else if (vKind > 9.5) {
@@ -323,7 +323,7 @@ void main() {
     // they never strobe, and fade to their average where they are too narrow to draw. Round the
     // edge of either, the grass comes in, ragged with its grain.
     float grain = (grass.r + grass.g + grass.b) / 3.0;
-    vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.5);
+    vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldTint[0], uFieldTint[1], 0.5);
     vec3 body;
     if (vKind < 8.5) {
       body = mix(uYard[0], uYard[1], vShade) * (0.92 + 0.16 * grain);
@@ -344,8 +344,8 @@ void main() {
     // verge a shade apart per parcel. A paddy's raised levee
     // (7): the same grass, shaded as it rounds over (groundForm).
     // Its foot is still the verge before it, worn in raggedly with the grain.
-    vec3 bank = mix(uFieldLow, uFieldHigh, vKind < 6.5 ? 0.3 + 0.4 * vShade : 0.8);
-    if (vKind > 6.5) bank = mix(bank, uPaddyBank, vSize.y > 0.0 ? smoothstep(0.05, 0.4, vLocal.y + 1.2 * (grass.g - uGrassMid.g)) : 1.0);
+    vec3 bank = mix(uFieldTint[0], uFieldTint[1], vKind < 6.5 ? 0.3 + 0.4 * vShade : 0.8);
+    if (vKind > 6.5) bank = mix(bank, uFieldTint[0], vSize.y > 0.0 ? smoothstep(0.05, 0.4, vLocal.y + 1.2 * (grass.g - uGrassMid.g)) : 1.0);
     vec3 tint = mix(uGrassMid, grass, 0.7) * bank;
     color = tint * light + lift;
   } else {
@@ -362,7 +362,7 @@ void main() {
       // the grass's grain), so it lies in the field rather than on it. Its low sides are that
       // grass too: no light rim.
       float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-      vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldLow, uFieldHigh, 0.5);
+      vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldTint[0], uFieldTint[1], 0.5);
       vec3 body = uTrack[1] * (0.94 + 0.12 * grain);
       body = mix(body, uTrack[2], 0.4 * band(across, 0.16));
       body = mix(body, uTrack[0], 0.45 * band(abs(across) - 0.27, 0.05));
@@ -403,7 +403,7 @@ void main() {
       width *= 1.12 + 0.16 * sin(along * 1.3) + 0.14 * sin(along * 3.1 + 1.7) + 0.6 * (grass.g - uGrassMid.g);
     }
     float levee = 1.0 - smoothstep(width - aa, width + aa, e);
-    vec3 bank = vKind < 0.5 ? uPaddyBank : uLevee;
+    vec3 bank = vKind < 0.5 ? uFieldTint[0] : uFieldTint[2];
     color = mix(color, grass * bank * light + lift, levee);
   }
 
@@ -437,8 +437,6 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       ROWS_FULL: vec4(PADDY_ROWS.full),
       ROWS_SHADE: PADDY_ROWS.shade.toFixed(3),
       ROWS_FADE: `vec2(${PADDY_ROWS.fadeM.map((m) => m.toFixed(1)).join(', ')})`,
-      PADDY_GLOW: PADDY_MIRROR.glow.toFixed(3),
-      PADDY_GLOW_LEVEL: PADDY_MIRROR.level.toFixed(3),
       FURROW: FURROW_M.toFixed(3),
       FURROW_WANDER: `vec2(${FURROW_WANDER.map((w) => w.toFixed(3)).join(', ')})`,
       FURROW_SHARE: FURROW_SHARE.toFixed(3),
@@ -462,25 +460,15 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uPaddyMirrors: { value: [mirror, new Vector3(PADDY_MIRROR.rise, PADDY_MIRROR.graze, PADDY_MIRROR.clouds)] },
       uMud: { value: [new Color(ALBEDO.paddyWater[0]), new Color(ALBEDO.paddyWater[1])] },
       uGrass: { value: grass },
-      uFieldLow: { value: new Color(ALBEDO.fieldTint[0]) },
-      uFieldHigh: { value: new Color(ALBEDO.fieldTint[1]) },
-      uLevee: { value: new Color(ALBEDO.fieldTint[2]) },
-      uGrassMid: { value: new Color(ALBEDO.grass[1]) },
       uLeveeWidth: { value: LEVEE_WIDTH_M },
-      uRiceLow: { value: new Color(ALBEDO.rice[0]) },
-      uRiceHigh: { value: new Color(ALBEDO.rice[2]) },
-      uPaddyBank: { value: new Color(ALBEDO.fieldTint[0]) },
       uRiceRange: riceRange(look),
       uAsphalt: { value: new Color(CROSSING.asphalt) },
-      uTrack: { value: LAND.track.map((c) => new Color(c)) },
       uDitch: { value: LAND.ditch.map((c) => new Color(c)) },
       uDitchWater: { value: new Color(LAND.ditchWater) },
       uYard: { value: LAND.yard.map((c) => new Color(c)) },
       uGardenSoil: { value: new Color(LAND.gardenSoil) },
       uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
       uGardenRowM: { value: GARDEN_ROW_M },
-      uFieldSoil: { value: new Color(LAND.fieldSoil) },
-      uStubble: { value: new Color(LAND.stubble) },
       uForest: { value: FOREST.floor.map((c) => new Color(c)) },
     },
     vertexShader: GROUND_VERTEX,
@@ -618,8 +606,6 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     uniforms: {
       ...skyColorUniforms(look),
       uWaves: { value: slopes },
-      uRidge: layered((i) => new Color(ALBEDO.ridge[i])),
-      uRidgeLit: layered((i) => new Color(ALBEDO.ridgeLit[i])),
       uRidgeRelief: layered(relief),
       uRidgeCrest: layered((i) => new Vector2(...(RIDGE_RELIEF[i]?.crest ?? [0, 1]))),
       uRidgePhase: layered((i) => hash01(seed, i, SALT_RIDGE_RELIEF) * CHUNK_LENGTH * FAR_CHUNK_SPAN),

@@ -26,7 +26,7 @@ import {
   TRAVEL_SCREEN_X,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
-import { CARRIAGE, GOLDEN_HOUR, INTERIOR_LIGHT } from '../palette';
+import { CARRIAGE, GOLDEN_HOUR } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
 import { getBakedTextures, POSTER_COUNT } from './bake';
 import { BENCH, Carriage, lookAtInterior, POLES, STRAPS, strapX, WINDOW } from './Carriage';
@@ -290,8 +290,8 @@ describe('Carriage', () => {
       expect(material(mesh).uniforms.uShadowTint).toBe(carriage.lightColors.uShadowTint);
       expect(material(mesh).uniforms.uSunColor).toBe(carriage.lightColors.uSunColor);
     }
-    expect(carriage.lightColors.uSunColor.value.getHex()).toBe(new Color(INTERIOR_LIGHT.lit).getHex());
-    expect(carriage.lightColors.uShadowTint.value.getHex()).toBe(new Color(INTERIOR_LIGHT.shadowTint).getHex());
+    expect(carriage.lightColors.uSunColor.value.getHex()).toBe(new Color(GOLDEN_HOUR.cabinLit).getHex());
+    expect(carriage.lightColors.uShadowTint.value.getHex()).toBe(new Color(GOLDEN_HOUR.cabinShade).getHex());
     expect(material(carriage.seat).uniforms.uMap!.value).toBe(textures.moquette);
     expect(material(carriage.posters).uniforms.uMap!.value).toBe(textures.posters);
     expect(material(carriage.straps).uniforms.uBaseColor!.value.getHex()).toBe(new Color(CARRIAGE.strap).getHex());

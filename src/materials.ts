@@ -368,7 +368,7 @@ export const SURFACES = {
   },
   /** Grass over the baked texture: the embankment, the plain, the yards and the forest floor. */
   grass: {
-    albedo: 'ALBEDO.fieldTint.1',
+    albedo: 'ALBEDO.grass.2',
     roughness: 1,
     metalness: 0,
     f0: 0.008,
@@ -447,9 +447,8 @@ export const WATERS = {
  * in place of its `rise`, `graze` and `clouds` above, which are Low's. A low sun's paddy is the brightest
  * thing on the ground: it takes all of the clouds' light, nearly as much of it close by as far off,
  * from a little higher in the sky than the hills behind it stand.
- * `glow`: how far the water turns to the sun's own glow (times `level`) where one looks towards it.
  */
-export const PADDY_MIRROR = { rise: 0.16, graze: 0.35, clouds: 1, glow: 0.55, level: 0.85 } as const;
+export const PADDY_MIRROR = { rise: 0.16, graze: 0.35, clouds: 1 } as const;
 export type WaterKey = keyof typeof WATERS;
 
 /**
@@ -513,7 +512,7 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0
  * - `contact`, `contactFloor`, `contactM`, `contactRays`: the contact shading: how much of the light a
  *   wholly closed corner loses, the least it keeps, how near a thing must be to count, and how many
  *   directions are tried at each vertex;
- * - `sun`: the sun's light in the car, as a multiple of its palette colour; `sunWrap`: the `N·L` by
+ * - `sunWrap`: the `N·L` by
  *   which it is full, its terminator soft below that; `edge`, `edgeSpread`: the half-width (m) of its
  *   shadows' soft edges at the glass, and what each metre from it adds;
  * - `glossBelow`: surfaces smoother than this reflect the room; `blur`: how far their brushing
@@ -529,7 +528,6 @@ export const CABIN = {
   contactFloor: 0.22,
   contactM: 0.6,
   contactRays: 24,
-  sun: 1.25,
   sunWrap: 0.45,
   edge: 0.012,
   edgeSpread: 0.07,
@@ -546,8 +544,8 @@ export const CABIN = {
  *   lighter and darker its two sides are; `grooveM`, `groove`: the seam's own dark line;
  * - `wear`: how far the middle of a seat is worn towards the sheen's paler colour;
  * - `sheen`, `sunSheen`: how much of the room's light and of the sun the pile's tips scatter seen along
- *   them, in the cloth's own blues (CARRIAGE.pileSheen, pileSunlit); `gilt`: how much of the sun
- *   the figure's light yarn glints with there (pileGilt), `giltAt` being how light it is woven;
+ *   them, in the cloth's own blues (CARRIAGE.pileSheen, the palette's cabinPile); `gilt`: how much of the sun
+ *   the figure's light yarn glints with there (its cabinGilt), `giltAt` being how light it is woven;
  * - `sunWrap`: the `N·L` by which the cloth has all the sun, high, so that its shape shows; `crown`: how
  *   far a seat's sides turn away from its middle, which the light takes; `own`: how much each seat
  *   differs from the next; `fade`, `fadeM`: how much of the sun is lost over that depth of the seat;

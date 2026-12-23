@@ -38,14 +38,13 @@ import {
   TRAVEL_SCREEN_X,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
-import { CARRIAGE, GLASS_TINT_OPACITY, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from '../palette';
+import { CARRIAGE, GLASS_TINT_OPACITY, NEUTRAL_ALBEDO } from '../palette';
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
 import { CABIN_OPEN, CabinLight, shadeContacts, type CabinOpening, type CabinWall } from './light/cabin';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { MOQUETTE_TILES_PER_SEAT, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
 import { GLASS_BLENDING } from './post/edges';
 import {
-  createLightColors,
   createOutline,
   createOutlineMaterial,
   createSurfaceMaterial,
@@ -662,11 +661,7 @@ export class Carriage {
   /** World-space direction towards the interior's light, shared by its materials. */
   readonly light = new Vector3(...INTERIOR_LIGHT_DIRECTION).normalize();
   /** The interior light's colours, shared by its materials. */
-  readonly lightColors: LightColorUniforms = createLightColors(
-    INTERIOR_LIGHT.lit,
-    INTERIOR_LIGHT.shadowTint,
-    INTERIOR_LIGHT.ambient,
-  );
+  readonly lightColors: LightColorUniforms;
 
   /** The room's light: the sun through the window and what stainless reflects (light/cabin.ts). */
   readonly cabin: CabinLight;
@@ -685,6 +680,7 @@ export class Carriage {
     // Lit by the interior's own light, shaded through the shared ramp, and by the sun through the
     // window: lifted for the bench, its own for all else.
     this.cabin = new CabinLight(look, CABIN_OPENING);
+    this.lightColors = this.cabin.lamps;
     const cabin = { uniforms: this.cabin.uniforms, sun: this.cabin.sun };
     const lit = { light: this.light, lightColors: this.lightColors, cabin };
     const outline = createOutlineMaterial(look, CARRIAGE.stainless, {

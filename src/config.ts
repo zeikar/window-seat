@@ -387,11 +387,6 @@ export const AERIAL_START_M = 15;
 export const AERIAL_SKY_LIFT = 0.085;
 /** Azimuths (0–180° from the sun) the haze's light is fitted over (render/atmosphere/luts.ts, AerialSkyFit). */
 export const AERIAL_SKY_SAMPLES = 13;
-/**
- * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
- * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
- */
-export const SHADOW_LIFT = 0.015;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
 /**

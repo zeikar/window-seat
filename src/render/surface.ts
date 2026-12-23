@@ -62,9 +62,10 @@ export * from './toon';
 export interface SurfaceOptions {
   /**
    * Base (albedo) colour, sRGB `0xRRGGBB` from the palette, in place of the surface row's own
-   * albedo (a station's roof and its pillars are both painted metal, in their own colours).
+   * albedo (a station's roof and its pillars are both painted metal, in their own colours); or a
+   * colour of the hour, as one of the look's uniforms, shared by reference.
    */
-  readonly color?: number;
+  readonly color?: number | IUniform<Color>;
   /** A baked texture multiplied into the base colour. */
   readonly map?: Texture;
   /**
@@ -661,7 +662,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       ...skyColorUniforms(look),
       ...(options.light ? { uSunDir: { value: options.light } } : {}),
       ...options.lightColors,
-      uBaseColor: { value: new Color(options.color ?? surfaceAlbedo(surface)) },
+      uBaseColor: typeof options.color === 'object' ? options.color : { value: new Color(options.color ?? surfaceAlbedo(surface)) },
       uRoughness: { value: row.roughness },
       uMetalness: { value: row.metalness },
       uF0: { value: row.f0 },
@@ -677,8 +678,6 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
             uCabinSun: { value: options.cabin.sun },
             uPile: { value: surface === 'moquette' ? 1 : 0 },
             uPileSheen: { value: new Color(CARRIAGE.pileSheen) },
-            uPileSunlit: { value: new Color(CARRIAGE.pileSunlit) },
-            uPileGilt: { value: new Color(CARRIAGE.pileGilt) },
             uGloss: { value: row.roughness < CABIN.glossBelow ? 1 : 0 },
             uStepped: { value: row.steppedHighlight ? 1 : 0 },
           }

@@ -19,7 +19,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
-import { ALBEDO, CARRIAGE, INTERIOR_LIGHT, NEUTRAL_ALBEDO } from './palette';
+import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
@@ -1074,7 +1074,7 @@ function disposeScene(scene: Scene): void {
  */
 function probePatches(engine: Engine, look: Look): SurfacePatchProbe[] {
   const light = new Vector3(...INTERIOR_LIGHT_DIRECTION).normalize();
-  const lit = { light, lightColors: createLightColors(INTERIOR_LIGHT.lit, INTERIOR_LIGHT.shadowTint, INTERIOR_LIGHT.ambient) };
+  const lit = { light, lightColors: createLightColors(look.palette.cabinLit, look.palette.cabinShade, look.palette.cabinAmbient) };
   const up = new Vector3(0, 1, 0);
   // Stainless faces halfway between the light and up. Its eye is off the mirror direction by
   // 24°, where the GGX lobe is about 1.6, so the stepped highlight is on (and would be off at

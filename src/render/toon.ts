@@ -10,8 +10,8 @@ import {
   type IUniform,
   type Texture,
 } from 'three';
-import { ATMOSPHERE_VIEW_ALTITUDE_KM, CAMERA_HEIGHT, RAMP_TEXTURE_WIDTH, SHADOW_LIFT } from '../config';
-import type { Palette, RampStop } from '../palette';
+import { ATMOSPHERE_VIEW_ALTITUDE_KM, CAMERA_HEIGHT, RAMP_TEXTURE_WIDTH } from '../config';
+import { ALBEDO, type Palette, type RampStop } from '../palette';
 import { airExtinction, airOf, type Air, type Rgb } from './atmosphere/skyRadiance';
 
 // The shared look: the palette's light and colours as one set of uniforms every material reads
@@ -53,6 +53,23 @@ export interface LookUniforms {
   uCloudLit: IUniform<Color>;
   uCloudTop: IUniform<Color>;
   uCloudHaze: IUniform<Color>;
+  /** The land in the hour's colours (palette.ts), for the materials that name them: the tints over the baked grass and sand, and the grass's middle tone so tinted. */
+  uGrassTint: IUniform<Color>;
+  uGrassMid: IUniform<Color>;
+  uSandTint: IUniform<Color>;
+  /** The tint over the baked grass where it grows long: the verges'. */
+  uVerge: IUniform<Color>;
+  uFieldTint: IUniform<Color[]>;
+  uGrassColors: IUniform<Color[]>;
+  uRice: IUniform<Color[]>;
+  uRiceColors: IUniform<Color[]>;
+  uFieldSoil: IUniform<Color>;
+  uStubble: IUniform<Color>;
+  uTrack: IUniform<Color[]>;
+  uRidge: IUniform<Color[]>;
+  uRidgeLit: IUniform<Color[]>;
+  /** How far a paddy turns to the sun's glow towards it, and how strong the glow is. */
+  uPaddyGlow: IUniform<Vector2>;
   /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
   uRampEdges: IUniform<Vector2>;
   /** The ramp's three levels (shadow, mid, lit). */
@@ -129,13 +146,14 @@ export function createLook(palette: Palette): Look {
   ramp.needsUpdate = true;
 
   const color = (): IUniform<Color> => ({ value: new Color() });
+  const colors = (list: readonly number[]): IUniform<Color[]> => ({ value: list.map(() => new Color()) });
   const uniforms: LookUniforms = {
     uSunDir: { value: new Vector3() },
     uSunColor: color(),
     uSunDisc: color(),
     uSunGlow: color(),
     uShadowTint: color(),
-    uShadowLift: { value: SHADOW_LIFT },
+    uShadowLift: { value: 0 },
     uAmbient: color(),
     uAerialExtinction: { value: new Vector3() },
     uFogDensity: { value: 0 },
@@ -143,8 +161,8 @@ export function createLook(palette: Palette): Look {
     uFogMax: { value: 0 },
     uRamp: { value: ramp },
     uGroundHaze: color(),
-    uSkyAway: { value: palette.skyAway.map(() => new Color()) },
-    uSkySunward: { value: palette.skySunward.map(() => new Color()) },
+    uSkyAway: colors(palette.skyAway),
+    uSkySunward: colors(palette.skySunward),
     uSkyGlow: { value: 0 },
     uCloudSun: { value: 0 },
     uCloudShade: color(),
@@ -153,6 +171,20 @@ export function createLook(palette: Palette): Look {
     uCloudLit: color(),
     uCloudTop: color(),
     uCloudHaze: color(),
+    uGrassTint: color(),
+    uGrassMid: color(),
+    uSandTint: color(),
+    uVerge: color(),
+    uFieldTint: colors(palette.fieldTint),
+    uGrassColors: colors(palette.grassBlade),
+    uRice: colors(palette.rice),
+    uRiceColors: colors(palette.riceBlade),
+    uFieldSoil: color(),
+    uStubble: color(),
+    uTrack: colors(palette.track),
+    uRidge: colors(palette.ridge),
+    uRidgeLit: colors(palette.ridgeLit),
+    uPaddyGlow: { value: new Vector2() },
     uRampEdges: { value: new Vector2() },
     uRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
@@ -183,6 +215,10 @@ function writeAerial(u: LookUniforms, palette: Palette): void {
   u.uFogMax.value = palette.fogMax;
 }
 
+const setColors = (target: IUniform<Color[]>, list: readonly number[]): void => {
+  for (let i = 0; i < list.length; i++) target.value[i]!.set(list[i]!);
+};
+
 /** Write a palette into the shared uniforms and ramp, in place (no allocation). */
 export function applyPalette(look: Look, palette: Palette): void {
   const u = look.uniforms;
@@ -194,10 +230,8 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uAmbient.value.set(palette.ambient);
   writeAerial(u, palette);
   u.uGroundHaze.value.set(palette.groundHaze);
-  for (let i = 0; i < palette.skyAway.length; i++) {
-    u.uSkyAway.value[i]!.set(palette.skyAway[i]!);
-    u.uSkySunward.value[i]!.set(palette.skySunward[i]!);
-  }
+  setColors(u.uSkyAway, palette.skyAway);
+  setColors(u.uSkySunward, palette.skySunward);
   u.uSkyGlow.value = palette.skyGlow;
   u.uCloudSun.value = palette.cloudSun;
   u.uCloudShade.value.set(palette.cloudShade);
@@ -206,6 +240,21 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uCloudLit.value.set(palette.cloudLit);
   u.uCloudTop.value.set(palette.cloudTop);
   u.uCloudHaze.value.set(palette.cloudHaze);
+  u.uShadowLift.value = palette.shadowLift;
+  u.uGrassTint.value.set(palette.grassTint);
+  u.uGrassMid.value.set(ALBEDO.grass[1]).multiply(u.uGrassTint.value);
+  u.uSandTint.value.set(palette.sandTint);
+  setColors(u.uFieldTint, palette.fieldTint);
+  u.uVerge.value.copy(u.uFieldTint.value[0]!).multiply(u.uGrassTint.value);
+  setColors(u.uGrassColors, palette.grassBlade);
+  setColors(u.uRice, palette.rice);
+  setColors(u.uRiceColors, palette.riceBlade);
+  u.uFieldSoil.value.set(palette.fieldSoil);
+  u.uStubble.value.set(palette.stubble);
+  setColors(u.uTrack, palette.track);
+  setColors(u.uRidge, palette.ridge);
+  setColors(u.uRidgeLit, palette.ridgeLit);
+  u.uPaddyGlow.value.set(palette.paddyGlow, palette.paddyGlowLevel);
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);

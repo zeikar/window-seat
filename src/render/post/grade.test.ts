@@ -16,7 +16,8 @@ function shown(color: Readonly<Rgb>): Rgb {
   return gradeColor(golden, mapRgb(out, linearToSrgb), out);
 }
 
-const swatches = Object.entries(ALBEDO).flatMap(([name, row]) => (row as readonly number[]).map((hex) => ({ name: `${name} ${hex.toString(16)}`, hex })));
+const { fieldTint, grassBlade, rice, riceBlade, track, ridge, ridgeLit } = GOLDEN_HOUR;
+const swatches = Object.entries({ ...ALBEDO, fieldTint, grassBlade, rice, riceBlade, track, ridge, ridgeLit }).flatMap(([name, row]) => (row as readonly number[]).map((hex) => ({ name: `${name} ${hex.toString(16)}`, hex })));
 const times = (a: Readonly<Rgb>, b: Readonly<Rgb>): Rgb => ({ r: a.r * b.r, g: a.g * b.g, b: a.b * b.b });
 const plus = (a: Readonly<Rgb>, b: Readonly<Rgb>, k = 1): Rgb => ({ r: a.r + b.r * k, g: a.g + b.g * k, b: a.b + b.b * k });
 

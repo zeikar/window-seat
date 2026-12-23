@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, GLASS_TINT_OPACITY, GOLDEN_HOUR, INTERIOR_LIGHT, POSTER } from './palette';
+import * as config from './config';
+import * as materials from './materials';
+import * as palette from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, GLASS_TINT_OPACITY, GOLDEN_HOUR, POSTER, SUMMER_DAY } from './palette';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -190,6 +193,62 @@ describe('palette guard', () => {
   });
 });
 
+// The hour guard (#135): an hour of the day is one entry of the palette, and nothing else knows the
+// time, so that a second hour needs nothing but a second entry. What is not in an entry is a
+// thing's own: the colour of its paint, whatever light falls on it, or a lamp of its own.
+// (render/hours.test.ts holds the materials to it: an hour put in force on a ride under way draws as one it
+// set out with.)
+
+/** The palette's tables of things' own colours. A new one belongs here only if no hour would paint it otherwise. */
+const OWN_COLOURS = [
+  'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'POSTER', 'UI_COLORS', 'STATION', 'NOTICES',
+  'WEAR', 'STATION_BOARD', 'VENDING', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST',
+];
+const HOURS = { GOLDEN_HOUR, SUMMER_DAY, ACTIVE_PALETTE };
+
+/** Words of a light, or of what it does. */
+const LIGHT_WORDS = /sun|sky|haze|shad(?:e|ow)|light|lit(?![a-z])|glow|ambient|mirror|reflect|fog|gilt|lamp|bright|cloud|dusk|noon|evening/i;
+/** Those in the tables that are no light of the hour: lamps, what they light, and a button's highlight. */
+const LAMPS = [
+  'TUNNEL.lamp', 'TUNNEL.lampGlow', 'POSTER.light', 'UI_COLORS.highlightOpacity', 'STATION.lampHousing', 'STATION.lampTube',
+  'CROSSING.lampLit', 'CROSSING.lampUnlit', 'CROSSING.lampLight', 'CROSSING.lampShade', 'VILLAGE.windowLit',
+];
+
+describe('the hour guard', () => {
+  it('has every colour in an hour’s entry or in a table of things’ own colours', () => {
+    const colours = Object.entries(palette).filter(([, value]) => typeof value !== 'function').map(([name]) => name);
+    expect(colours.sort()).toEqual([...OWN_COLOURS, ...Object.keys(HOURS)].sort());
+  });
+
+  it('has no light among those tables but the lamps’ own', () => {
+    const tables = palette as unknown as Record<string, unknown>;
+    const lights = OWN_COLOURS.flatMap((table) => {
+      const value = tables[table];
+      return typeof value === 'object' && value ? Object.keys(value).filter((key) => LIGHT_WORDS.test(key)).map((key) => `${table}.${key}`) : [];
+    });
+    expect(lights.sort()).toEqual([...LAMPS].sort());
+  });
+
+  it('has no strength, tint or depth of a light among the tunables and the materials’ numbers', () => {
+    const light = /SUN|SKY|SHADOW|LIGHT|GLOW|HAZE|FOG|AMBIENT|LAMP/;
+    const amount = /COLOU?R|TINT|LIFT|STRENGTH|LEVEL|DENSITY|INTENSITY|GLOW$/;
+    const found = [...Object.keys(config), ...Object.keys(materials)].filter((name) => light.test(name) && amount.test(name));
+    // Two heights in the sky, and two lamps' strengths: a signal's and those behind a window.
+    expect(found.sort()).toEqual(['AERIAL_SKY_LIFT', 'CROSSING_LAMP_LIT_INTENSITY', 'RIDGE_SKY_LIFT', 'WINDOW_GLOW']);
+    const inside = Object.entries(materials).flatMap(([table, value]) =>
+      typeof value === 'object' && value ? Object.keys(value).filter((key) => /^(?:sun|sky|glow|haze|shadow|ambient)$/i.test(key)).map((key) => `${table}.${key}`) : [],
+    );
+    // How far a surface's own occlusion takes from the sun.
+    expect(inside).toEqual(['ORM_VARIATION.sun']);
+  });
+
+  it('is told the hour in one place: only the page’s start names an entry', () => {
+    const names = new RegExp(`\\b(?:${Object.keys(HOURS).join('|')})\\b`);
+    const knowing = guardedFiles(SRC).filter((file) => names.test(stripComments(readFileSync(file, 'utf8')))).map((file) => relative(SRC, file));
+    expect(knowing).toEqual(['main.ts']);
+  });
+});
+
 describe('palette', () => {
   const isRgb = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffff;
 
@@ -232,6 +291,7 @@ describe('palette', () => {
   });
 
   it('lights the interior with a bright light and a darker, blue-shifted shadow', () => {
+    const INTERIOR_LIGHT = { lit: GOLDEN_HOUR.cabinLit, shadowTint: GOLDEN_HOUR.cabinShade, ambient: GOLDEN_HOUR.cabinAmbient };
     for (const [name, c] of Object.entries(INTERIOR_LIGHT)) expect(isRgb(c), name).toBe(true);
     const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255] as const;
     const luma = (c: number) => rgb(c)[0] * 0.3 + rgb(c)[1] * 0.59 + rgb(c)[2] * 0.11;
@@ -250,7 +310,8 @@ describe('palette', () => {
   });
 
   it('gives every albedo list valid colours, dark to light', () => {
-    for (const [name, colours] of Object.entries(ALBEDO)) {
+    const { fieldTint, grassBlade, rice, riceBlade, track } = GOLDEN_HOUR;
+    for (const [name, colours] of Object.entries({ ...ALBEDO, fieldTint, grassBlade, rice, riceBlade, track })) {
       expect(colours.length, name).toBeGreaterThanOrEqual(3);
       for (const c of colours) expect(isRgb(c), `${name} ${c}`).toBe(true);
       const luma = colours.map((c) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);

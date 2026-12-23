@@ -1,7 +1,7 @@
 import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, SUMMER_SKY } from './palette';
+import { ACTIVE_PALETTE, SUMMER_DAY } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -28,7 +28,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { skyHourParam, withSky } from './render/skyHour';
+import { hourParam, mixHours } from './render/hours';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
@@ -50,8 +50,8 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-// `?sky=<0–1>` (e2e and dev builds) turns the sky that far towards high summer's.
-const look = createLook(testable ? withSky(ACTIVE_PALETTE, SUMMER_SKY, skyHourParam(window.location.search)) : ACTIVE_PALETTE);
+// `?sky=<0–1>` (e2e and dev builds) turns the hour that far towards high summer's.
+const look = createLook(testable ? mixHours(ACTIVE_PALETTE, SUMMER_DAY, hourParam(window.location.search)) : ACTIVE_PALETTE);
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -136,7 +136,7 @@ const engine = new Engine({
   edgeShadowTint: testable && edgesParam(window.location.search) === false ? undefined : look.uniforms.uShadowTint.value,
   onDepthEdgesChange: (on) => setDepthEdges(look, on),
   onResize: (width, height, pixelRatio) => setOutlineViewport(look, width, height, pixelRatio),
-  exposure: ACTIVE_PALETTE.exposure,
+  palette: look.palette,
   // The palette's grade (#59); `?grade=0` (e2e and dev builds) turns it off, to compare and measure.
   grade: (testable ? gradeParam(window.location.search) : null) ?? undefined,
   dither: textures.dither,

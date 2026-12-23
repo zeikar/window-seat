@@ -2,7 +2,7 @@ import { Color, Float32BufferAttribute, Vector3, Vector4, type BufferGeometry, t
 import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
 import type { Palette } from '../../palette';
-import type { Look } from '../toon';
+import { createLightColors, type LightColorUniforms, type Look } from '../toon';
 
 // The light inside the carriage (#66): what the surface family (render/surface.ts) draws the
 // interior with, in place of the sun-lit world's terms (SURFACE_CABIN). Nothing is captured or
@@ -88,6 +88,9 @@ export interface CabinUniforms {
   [name: string]: IUniform;
   /** The sun's light in the car, by the daylight outside and the sun's height: 0 for none. */
   uCabinSunColor: IUniform<Color>;
+  /** What the seat's pile scatters of the sun, and what its figure's light yarn glints with. */
+  uPileSunlit: IUniform<Color>;
+  uPileGilt: IUniform<Color>;
   /** The sky and the land in the windows, as stainless reflects them, by the daylight. */
   uCabinSky: IUniform<Color>;
   uCabinLand: IUniform<Color>;
@@ -107,6 +110,8 @@ export interface CabinUniforms {
  */
 export class CabinLight {
   readonly uniforms: CabinUniforms;
+  /** The ceiling lights' colours, as strong as the hour has them, shared by the interior's materials. */
+  readonly lamps: LightColorUniforms = createLightColors(0, 0, 0);
   /** The sun as the bench sees it ({@link benchSun}), and as all else does. */
   readonly benchSun = new Vector3();
   readonly sun = new Vector3();
@@ -121,6 +126,8 @@ export class CabinLight {
     const o = opening;
     this.uniforms = {
       uCabinSunColor: { value: new Color() },
+      uPileSunlit: { value: new Color() },
+      uPileGilt: { value: new Color() },
       uCabinSky: { value: new Color() },
       uCabinLand: { value: new Color() },
       uCabinCeiling: { value: new Color() },
@@ -139,7 +146,12 @@ export class CabinLight {
     const u = this.uniforms;
     if (palette !== this.palette) {
       this.palette = palette;
-      this.sunColor.set(palette.cabinSun);
+      this.sunColor.set(palette.cabinSun).multiplyScalar(palette.cabinSunLevel);
+      this.lamps.uSunColor.value.set(palette.cabinLit).multiplyScalar(palette.cabinLamp);
+      this.lamps.uShadowTint.value.set(palette.cabinShade).multiplyScalar(palette.cabinLamp);
+      this.lamps.uAmbient.value.set(palette.cabinAmbient).multiplyScalar(palette.cabinLamp);
+      u.uPileSunlit.value.set(palette.cabinPile);
+      u.uPileGilt.value.set(palette.cabinGilt);
       this.sky.set(palette.cabinSky);
       this.land.set(palette.cabinLand);
       u.uCabinCeiling.value.set(palette.cabinCeiling);
@@ -152,7 +164,7 @@ export class CabinLight {
     // Only through this side's window, and up: a sun behind the car lights the other side's seats.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
     const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], -sun.z);
-    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(CABIN.sun * daylight * up * facing);
+    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(daylight * up * facing);
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
   }

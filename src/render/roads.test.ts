@@ -287,7 +287,7 @@ describe('lanes, farm tracks and ditches', () => {
   });
 
   it('takes its colours from the palette', () => {
-    for (const c of [...LAND.track, ...LAND.ditch, LAND.ditchWater]) expect(Number.isInteger(c) && c >= 0 && c <= 0xffffff).toBe(true);
+    for (const c of [...GOLDEN_HOUR.track, ...LAND.ditch, LAND.ditchWater]) expect(Number.isInteger(c) && c >= 0 && c <= 0xffffff).toBe(true);
   });
 });
 

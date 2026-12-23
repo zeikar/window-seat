@@ -15,7 +15,7 @@ import {
   RIDGE_LAYERS,
   RIDGE_SKY_LIFT,
 } from '../../config';
-import { ALBEDO, GOLDEN_HOUR, SUMMER_SKY, VILLAGE, type Palette } from '../../palette';
+import { ALBEDO, GOLDEN_HOUR, SUMMER_DAY, VILLAGE, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { createOutlineMaterial, createSurfaceMaterial, shadeSurface } from '../surface';
 import { applyPalette, createLook, sunDirection, type Look } from '../toon';
@@ -269,7 +269,7 @@ describe('aerial perspective and height fog', () => {
     // near to far at a crest against the same sky, never past fogMax of the way to it.
     const s = aerialSky(fit, sunwardAt(0), RIDGE_SKY_LIFT, [0, 0, 0]);
     const body = (layer: number): Rgb => {
-      const c = new Color(ALBEDO.ridge[layer]);
+      const c = new Color(GOLDEN_HOUR.ridge[layer]);
       const u = look.uniforms;
       return [0, 1, 2].map((k) => {
         const ch = (['r', 'g', 'b'] as const)[k]!;
@@ -306,7 +306,7 @@ describe('aerial perspective and height fog', () => {
     expect(at()).toEqual(golden);
     atmosphere.setSun(-30, 40);
     expect(at()).not.toEqual(golden);
-    atmosphere.setPalette({ ...GOLDEN_HOUR, ...SUMMER_SKY });
+    atmosphere.setPalette(SUMMER_DAY);
     expect(light[0]!.x).toBeLessThan(golden[0]!);
     atmosphere.setPalette(GOLDEN_HOUR);
     expect(at()).toEqual(golden);
