@@ -112,7 +112,7 @@ export interface SurfaceOptions {
    * the unlit one (u, v), and how much the whole of it shines whatever the map's alpha says; and how
    * strongly, once lit. None by default.
    */
-  readonly lamps?: { readonly kinds: readonly Vector4[] };
+  readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
 }
 
 /** How many kinds of lamp a map may hold, and how many moments a lamp may come on at. */
@@ -304,6 +304,7 @@ uniform vec3 uBounce;
   uniform float uGlow;
   uniform float uLampsOn;
   uniform vec4 uLamps[${LAMP_KINDS}];
+  uniform float uLampWash;
   flat varying vec2 vGlow;
 #endif
 ${CABIN_VERTEX_GLSL}
@@ -344,6 +345,8 @@ void main() {
   #endif
   #ifdef USE_SURFACE_MAP
     vGlow = vec2(uGlow, 0.0);
+    // Lamps close over it light the whole of it, their light laid on by the way it faces.
+    if (uLampWash > 0.0) vGlow = vec2(uLampWash * smoothstep(0.06, 0.2, uLampsOn) * (0.6 + 0.4 * vNormalW.y), 1.0);
     if (vUv.x < -${LAMP_U - 1}.0) {
       float lamp = -floor(vUv.x) - ${LAMP_U}.0;
       vUv.x = fract(vUv.x);
@@ -722,7 +725,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
-      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS } } : {}),
+      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 } } : {}),
       ...(options.cabin
         ? {
             ...options.cabin.uniforms,

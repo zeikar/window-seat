@@ -1,5 +1,5 @@
 import { BufferGeometry, CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { CAMERA_HEIGHT, PLATFORM_HEIGHT_M, STATION_BOARD_BOTTOM_M, STATION_BOARD_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { CAMERA_HEIGHT, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
@@ -21,6 +21,9 @@ import { vendingMoment } from './villages';
 const MAX_POOLS = 128;
 const MAX_HALOS = 160;
 const MAX_STREET = 32;
+/** How far out the farmhouses' lights lie (m), before the first tree line. */
+const FAR_LIGHTS_M = [190, 270] as const;
+const SALT_FAR = 0xd401;
 /** Over the ground, clear of it in the depth buffer (m). */
 const OVER_M = 0.04;
 
@@ -105,12 +108,25 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     if (p.kind === 'lamp' || p.kind === 'lamp-post') {
       const on = stationLampMoment(chunk, x);
       halos.add(GLOW.wall, 'tube', on, x, p.kind === 'lamp' ? p.bottom : p.top - 0.15, -p.lateral0 + 0.05, 1.9, 0.75, 0.2);
-      pools.add(GLOW.pool, 'tube', on, x, floor, z, 4.6, 3, 0.42);
-    } else if (p.kind === 'board') {
-      const y = p.bottom + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2;
-      pools.add(GLOW.wall, 'tube', 0.1, x, y + 0.25, -p.lateral0 + 0.06, 2.4, 1.5, 0.55);
+      pools.add(GLOW.pool, 'tube', on, x, floor, z, 4.2, 2.6, 0.14);
     } else if (p.kind === 'vending') {
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
+    }
+  }
+
+  // Farmhouses out where the plain ends, no more of them than their lights.
+  if (chunk.middle.shore.length === 0 && chunk.middle.tunnelHills.length === 0) {
+    const roll = (k: number): number => hash01(chunk.seed, chunk.index * 64 + k, SALT_FAR);
+    const middle = roll(0) * chunk.length;
+    for (let k = 0; k < 2 + Math.floor(6 * roll(1)); k++) {
+      const near = k % 3 === 0;
+      const x = middle + (roll(k + 8) - 0.5) * 70;
+      const light = near ? 'street' : 'window';
+      const on = 0.1 + 0.8 * roll(k + 16);
+      const y = 1.2 + 2.5 * roll(k + 24);
+      const z = -FAR_LIGHTS_M[0] - roll(k + 32) * (FAR_LIGHTS_M[1] - FAR_LIGHTS_M[0]);
+      halos.add(GLOW.halo, light, on, x, y, z, 2.6, 2.6, near ? 0.7 : 0.45);
+      streak(light, on, x, y, z, 0.5, 0.6);
     }
   }
 
@@ -118,7 +134,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   const shut = chunk.features.filter((f) => f.kind === 'bridge' || f.kind === 'tunnel' || f.kind === 'station').sort((a, b) => a.x0 - b.x0);
   let from = 0;
   const lay = (x0: number, x1: number): void => {
-    if (x1 > x0) pools.add(GLOW.train, 'train', 0.12, 0, OVER_M + 0.02, -12, 15, 7, 0.3, [x0, x1, -1e6, 1e6]);
+    if (x1 > x0) pools.add(GLOW.train, 'train', 0.12, 0, OVER_M + 0.02, -12, 15, 7, 0.8, [x0, x1, -1e6, 1e6]);
   };
   for (const f of shut) {
     lay(from, Math.min(f.x0, chunk.length));
@@ -126,9 +142,6 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   }
   lay(from, chunk.length);
 }
-
-/** Whether a chunk's own hash picks among its lamps: a light's flicker of difference, for tests and tuning. */
-export const lampShade = (seed: number, id: number): number => hash01(seed, id, 0xd301);
 
 export const lampLayer: LayerKind<ChunkDescription> = {
   name: 'lamps',

@@ -122,6 +122,7 @@ void main() {
 
 const GLOW_FRAGMENT = /* glsl */ `
 uniform float uLampCap;
+uniform float uLampOver;
 varying vec2 vUv;
 varying vec2 vWall;
 flat varying vec3 vLight;
@@ -157,7 +158,7 @@ void main() {
     } else if (vShape < 3.5) {
       // A halo: the lamp itself, and a glow that lies close about it.
       float e4 = e * e * e * e;
-      level = 0.16 * e * e + 0.5 * e4 * e4 + 4.0 * smoothstep(0.94, 0.985, e);
+      level = 0.14 * e * e + 0.55 * e4 * e4 + 5.0 * smoothstep(0.972, 0.994, e);
     } else if (vShape < 4.5) {
       // A streak: broken across by the ripples, more so towards its ends.
       float across = max(1.0 - q.x * q.x * 1.3, 0.0);
@@ -174,8 +175,14 @@ void main() {
     level *= vShape > 3.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
   }
   vec3 light = vLight * level;
-  // On a canvas that holds no more than white, a light past it keeps its hue.
-  if (vShape > 0.5) light /= max(1.0, max(light.r, max(light.g, light.b)) * uLampCap);
+  if (vShape > 0.5 && uLampCap > 0.0) {
+    // Low's canvas adds and multiplies colours as they are shown, not as light: a pool brings the
+    // ground up by as much as the light would look, and a halo falls off as fast as it does in light.
+    // It holds no more than white, so a light past it keeps its hue.
+    if (uLampOver > 0.0) light = pow(1.0 + light, vec3(1.0 / 2.2)) - 1.0;
+    light /= max(1.0, max(light.r, max(light.g, light.b)));
+    light = pow(light, vec3(2.2));
+  }
   gl_FragColor = vec4(light, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

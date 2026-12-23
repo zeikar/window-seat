@@ -67,6 +67,10 @@ export const SHADOW_NON_CASTERS: readonly RegExp[] = [
   /^tunnel-(walls|lamps|lamp-glows)$/,
   /^grass$/,
   /^houses-fittings$/,
+  // Light casts none, and a street lamp's post is as thin as a bolt.
+  /^lamp-(pools|halos)$/,
+  /^crossing-lamp-halo$/,
+  /^street-lamp-(pole|post)$/,
 ];
 
 /** Whether a near- or middle-band mesh casts the sun's shadow (see {@link SHADOW_NON_CASTERS}). */

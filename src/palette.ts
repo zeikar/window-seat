@@ -456,32 +456,32 @@ export const SUMMER_DAY: Palette = {
  */
 export const DUSK: Palette = {
   ...GOLDEN_HOUR,
-  skyAway: [0xa8809e, 0x7c70a8, 0x50589e, 0x34468e, 0x26377c, 0x1c2c68],
-  skySunward: [0xffa04a, 0xf0845c, 0xa86e92, 0x5e5ca2, 0x38488e, 0x243574],
+  skyAway: [0x84688e, 0x585a98, 0x38478c, 0x26387c, 0x1c2c6a, 0x152456],
+  skySunward: [0xff9238, 0xcc6c5c, 0x6a508e, 0x3a448e, 0x283a7c, 0x1a2a62],
   groundHaze: 0x4a4a7a,
 
   sunElevationDeg: -2,
   sunAzimuthDeg: 42,
-  sun: 0xb0684e,
+  sun: 0x945448,
   sunDisc: 0xffb070,
   sunGlow: 0xff8246,
-  skyGlow: 0.35,
+  skyGlow: 0.25,
 
-  shadowTint: 0x5c6690,
+  shadowTint: 0x525c88,
   ambient: 0x10121e,
   skyLightChroma: 0.25,
   rimIntensity: 0.6,
 
-  cloudShade: 0x54569a,
-  cloudDeep: 0x3c4284,
-  cloudEdge: 0x9a6296,
-  cloudLit: 0xc87a86,
-  cloudTop: 0xf09a7c,
-  cloudHaze: 0xb87c92,
+  cloudShade: 0x484c90,
+  cloudDeep: 0x343a7a,
+  cloudEdge: 0x64508e,
+  cloudLit: 0x885c8c,
+  cloudTop: 0xd0827e,
+  cloudHaze: 0x946a90,
 
   fogDensity: 2.2,
-  hazeAway: 0x5c6aac,
-  hazeSunward: 0xd88a74,
+  hazeAway: 0x4a5898,
+  hazeSunward: 0xb8746e,
   shaftStrength: 0,
 
   shadeColour: 0x2c3c90,
@@ -503,10 +503,10 @@ export const DUSK: Palette = {
   ridgeSunward: [0x4c4060, 0x6a5078, 0x90688a, 0xb8808e],
   ridgeLit: [0x3a4660, 0x4a5078, 0x5a6090, 0x6e74a6],
 
-  waterAway: 0x4a5c9e,
-  waterAcross: 0x7a78b0,
-  waterSunward: 0xf09a70,
-  waterDeep: 0x2c3c80,
+  waterAway: 0x3c4e92,
+  waterAcross: 0x5e62a2,
+  waterSunward: 0xdc8468,
+  waterDeep: 0x26367a,
 
   cabinLit: 0xffecd0,
   cabinShade: 0x6a74a8,
@@ -531,7 +531,7 @@ export const DUSK: Palette = {
 export const NIGHT: Palette = {
   ...DUSK,
   skyAway: [0x35568e, 0x2a4884, 0x1f3a78, 0x162e6a, 0x10245a, 0x0c1c4c],
-  skySunward: [0x54769e, 0x42669a, 0x2f528e, 0x20407c, 0x163068, 0x102656],
+  skySunward: [0x4c6e98, 0x3a5e94, 0x294c88, 0x1c3b78, 0x142d64, 0x0f2452],
   groundHaze: 0x1e2e58,
 
   sunElevationDeg: 6.2,
@@ -593,7 +593,7 @@ export const NIGHT: Palette = {
   lampsOn: 1,
   lampPool: 1,
   stars: 1,
-  glassDark: 0.7,
+  glassDark: 0.85,
 };
 
 /** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */

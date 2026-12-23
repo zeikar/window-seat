@@ -614,7 +614,7 @@ export type SurfaceKey = keyof typeof SURFACES;
  */
 export const WINDOW_GLOW = 2.2;
 /** A vending machine's front once it is lit (#139), over its panel's alpha. */
-export const VENDING_GLOW = 1.7;
+export const VENDING_GLOW = 1.25;
 
 /** The surface keys, in table order. */
 export const SURFACE_KEYS = Object.keys(SURFACES) as SurfaceKey[];

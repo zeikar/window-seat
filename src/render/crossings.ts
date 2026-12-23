@@ -333,7 +333,7 @@ function signalAssembly(kit: SignalKit): SignalAssembly {
     if (lit) {
       const halo = new InstancedMesh(kit.disc, kit.halo, 1);
       halo.name = 'crossing-lamp-halo';
-      writeGlow(halo.instanceMatrix.array as Float32Array, 0, { shape: GLOW.wall, light: 'signal', moment: 0.02, x: 0, y: 0, z: 0.22, w: 1.15, h: 1.15, strength: 0.55, clip: null });
+      writeGlow(halo.instanceMatrix.array as Float32Array, 0, { shape: GLOW.halo, light: 'signal', moment: 0.02, x: 0, y: 0, z: 0.22, w: 1.7, h: 1.7, strength: 0.9, clip: null });
       halo.boundingSphere = new Sphere(new Vector3(), 1.5);
       halo.renderOrder = -0.5;
       m.add(halo);

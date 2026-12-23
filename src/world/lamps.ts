@@ -44,7 +44,7 @@ export function streetLamps(chunk: ChunkDescription): StreetLamp[] {
     const lit =
       middle.houses.some((h) => Math.abs(h.x - pole.x) < HOUSE_NEAR_M && h.lateral < HOUSE_LATERAL_M) ||
       near.crossings.some((c) => pole.x > c.roadX0 - CROSSING_NEAR_M && pole.x < c.roadX1 + CROSSING_NEAR_M);
-    if (lit) out.push({ mount: 'pole', x: pole.x, lateral: pole.lateral, rotation: Math.PI, moment: moment(pole.index) });
+    if (lit) out.push({ mount: 'pole', x: pole.x, lateral: pole.lateral, rotation: -Math.PI / 2, moment: moment(pole.index) });
   }
   for (const p of middle.parcels) {
     if (!p.lot?.built || hash01(seed, p.id, SALT_LOT) >= LOT_SHARE) continue;

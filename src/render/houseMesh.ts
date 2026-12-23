@@ -105,7 +105,7 @@ export const HOUSE_LAMPS: readonly Vector4[] = [
 /** The share of a house's windows that are lit by night: most have a few, some are dark. */
 function litShare(seed: number): number {
   const r = hash01(seed, 600, SALT);
-  return r < 0.18 ? 0 : 0.2 + 0.5 * r;
+  return r < 0.1 ? 0 : 0.35 + 0.4 * r;
 }
 /** When window `k` of a house lights up as the evening goes on (0–1), or null if it never does. */
 function windowMoment(seed: number, k: number): number | null {
