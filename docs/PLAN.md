@@ -2,7 +2,7 @@
 
 > The next station is somewhere you've never been.
 
-**Document version:** v0.3 (the look overhaul, epic #44, re-ordered after the mid-epic review: section 6, "The mid-epic review")
+**Document version:** v0.4 (an idealised anime background and a passing day, epic #133: section 6, "The look test")
 **Project:** A Japanese local train ride in the browser, drawn like a modern anime film background, in real-time 3D
 **Goal:** A small side project that stands on its own as something to watch, a ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere)
 
@@ -22,8 +22,9 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - Shading, silhouettes and colour are stylised: a soft ramp diffuse, coloured shadows, clean outlines and a vibrant but natural palette.
   - Light transport is physically motivated: cast shadows, sky ambient, reflections, atmosphere.
   - Where they conflict, stylisation wins for shape and colour, and physics wins for where light and shadow fall. Mood still beats realism: a physically correct frame that loses the golden-hour colour is wrong.
+- **Photographs say what, the picture says how.** Photographs of the real thing tell what stands where: how rice is planted, how a farmstead lies in its fields, how a carriage is fitted out. How it is drawn (the sky, the colours, what is left out) comes from the picture we want, an idealised anime background, not from measuring a photograph.
 - **A place, not props.** The countryside is laid out the way land is used, before anything stands on it: roads and farm tracks, irrigation ditches, paddy blocks and their levees, then a hamlet's lanes, lots, gardens, walls and hedges, and only then houses, trees and props in the places that layout made. Nothing is scattered over an open field. A better house generator can't fix a house standing alone on grass; a village generator can.
-- **One hour, one town, done beautifully first.** Golden hour over paddies and a farming hamlet is taken to its sign-off (#71) before another time of day, season or weather is added.
+- **One hour at a time, each done beautifully.** Golden hour over paddies and a farming hamlet is drawn first, then a high summer afternoon, and only then does the day pass between them. An hour is accepted by eye while it is held still, before anything moves into or out of it.
 - **Japanese by detail.** Sagging power lines, crossing lights, vending machines, kanji station boards, flooded paddies reflecting the sky. The detail carries the setting, not a flag or a famous landmark.
 - **Original art only.** Everything is procedural or made for this repo, apart from open-licence fonts recorded in the README (the station-name font subset). Stations and towns are fictional.
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
@@ -139,7 +140,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - *Depth edges* (Medium and up, `render/post/edges.ts`) ink houses, stations, portals, bridges, walls and hedges, whose large objects drop their hulls there, so no line is drawn twice; the poles, posts, crossings and carriage keep theirs. What hangs on a pole has no line but its transformer: at a few pixels across, a line would swallow the rest. They are a variant of the final pass, after the AO and under the shafts and the bloom. Each inked surface says so in the HDR target's alpha, which holds its coverage of the pixel after the MSAA resolve: that antialiases the silhouettes and keeps them still in motion. Creases are where two faces' planes meet, found in inverse depth (linear over a flat face at any slant), strong on outer corners and faint on inner ones. Trees take no line: it would ring every mass of a crown and cost its leaves their soft edge, and a painted background leaves foliage unlined. (The mask still tells foliage, for silhouettes only, from solid shapes.)
 - **Wires** (#67). "Phone-wire" antialiasing on every preset: a wire is drawn at least one pixel of the target wide and paler by as much as it is widened, so a far wire fades and never breaks into dashes. It is a ribbon moved apart in the hulls' own shader, so it costs no program. The wires blend after the opaque scene and the clouds and under the window's glass (`WIRE_RENDER_ORDER`), test the depth without writing it, and leave the target's alpha, the ink's mask, alone.
 - **Sky and atmosphere.** Precomputed atmosphere LUTs (transmittance, multiple scattering, sky-view) give a physical sky. A palette art-direction layer pulls its hues towards the palette's painted targets while keeping its luminance, so the golden-hour mood survives. Aerial perspective and exponential height fog come from the same model (`render/atmosphere/aerial.ts`), through one GLSL chunk that every material outside the carriage includes. An evening's ground haze starts 15 m out and builds up through the middle band, so its rows step back: a house at 30 m fades about 3% into the sky's light, at 70 m 11% and at 120 m 21%, while the fence and the poles stay crisp. The light it scatters in is the sky's own near the horizon in that direction, warm towards the sun and pink-violet away from it. That light is a fit of four colours to the sky's model, made on the CPU for each palette and sun, so no surface reads a texture for it. The far ridges keep their stepped, layered fade, tinted the same way, and the plain runs into the tree line's foot without an edge.
-- **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. An amortised raymarched cumulus layer on High and Ultra.
+- **Clouds.** Lit layered billboards on every preset, with baked normals and thickness, lit by the atmosphere with a silver lining near the sun. The painted sky of the look test replaces them on every preset (#134).
 - **Water.** One shared chunk (`render/water/waterShading.ts`) shades the flooded paddies, the ditches, the rivers and the sea (#62), inside the ground's and the waterside's own programs: baked wave normals, Schlick's Fresnel, the sky's reflection (its PMREM, clouds included, from Medium up; the sky-view table on Low) and HDR sun glints for bloom. Close by one looks down into the mud, the river's bed or the sea's own blue; with distance the sky takes over. The waves keep their apparent size with distance, as a painter draws them, so they stay broad bands and never strobe. A paddy mirrors only a part of the clouds, so it keeps the painted sky's colour. Planar reflections by preset are #63.
 - **Terrain.** The land's relief is shaded, not modelled (#70, `render/relief.ts`), on every preset, with no draw call, program or texture of its own. One baked tile of slopes, a second layer of the wave texture, gives the verge, the levees and the sand their clumps, and the ridges their spurs and wooded crowns; furrows, wheel ruts and the levees' rounded tops are worked out in the ground's shader. A forest's floor is the same shader's: moss and drifts of leaf litter, with the low sun lying in pools between the trunks. A slope leans the light either side of flat ground's own level, rather than bending a normal through the ramp, so the ground stays clear of band noise. A dry field lies in broad patches of stubble and bare earth; about half have furrows as well, faint and uneven, which run out before the field's middle. From Medium up a tall hill of the second ridge has a warm lit side and one in the coloured shadow, big spurs first and texture second, and the tree line before it its crowns; low hills, whose lit parts would be smudges in the haze, and the two farther layers stay plain silhouettes. Low keeps every ridge plain, and of the clumps only the forest floor's. The ground and then the far band are drawn after all that stands on them, so their relief is shaded only where it shows, which also saves Low the ground under a village.
 - **Vegetation.** Instanced grass and rice, the rows kept along the line so they never strobe as they pass. Trees are composed as a painter would (`render/vegetation/treeForms.ts`): the window never turns, so a tree is a handful of flat leafy masses facing the line, each at its own depth, with a trunk and, up close, boughs. As the train passes they slide over one another, and nothing turns or swaps places. A hash of its place gives each tree its habit (round, upright or spreading; a slim sugi or a fuller hinoki), its lean, its masses and its green, and its distance from the line, which never changes, how many masses it has, so none pops. The normals run out from the crown's centre across every mass, so a crown shades as one soft whole, light on the sun's side and cool on the other. From Medium up a mass is a few cards of leaf clusters baked at startup, whose painted leaves break that edge up, with back light through the leaves, coverage taken by the MSAA samples, and the grass's wind bending the tree. On Low it is one solid leaf-edged shape in the shared surface material.
@@ -170,6 +171,22 @@ The target is a modern anime film background, in real-time 3D: readable stylised
 
   The Phase 1 textures (128 px, posterised) pixelate next to physically lit surfaces, so the baked maps are higher resolution and less posterised. Nothing procedural is evaluated per pixel per frame that could be baked. Startup bake budget: 500 ms of CPU or less on the CI runner.
 - **Bloom** belongs to this look: threshold-gated, for the sun, the glints on water, the bright sky and a crossing's lit lamp, whose red is past the threshold (#67). Bloom tuning for night emissives (lit windows, crossing lights at night, vending machines) stays in Phase 3.
+
+#### The look test (v0.4)
+
+A throwaway branch (`spike/anime-look`, `?look=golden` and `?look=summer`) drew the four outside views as an idealised anime background, twice: at golden hour, and on a high summer afternoon. The maintainer chose that look, with both hours joined by a passing day (epic #133). Its frames are the target for the work that follows.
+
+**What made the difference, in order:** the painted sky, the chosen colours (shade, haze, ridges, grass), the painted trees and wooded ridges, the water in chosen colours, the light in the carriage. The houses, stations and fields already held up.
+
+**What it settled:**
+
+- **The sky is the lead.** One towering cloud with clear masses of light and shade and crisp lit edges, over a gradient of a few chosen colours. A cloud lit by the sun's true place fell to patches; a painted light, higher and more in front, held it together.
+- **Baked pictures hold masses of light, not colours.** The palette colours and mixes them, so one cloud and one tree serve every hour and can pass from one into the next.
+- **An hour is one palette entry,** and nothing else knows what time it is.
+- **Shade carries a clean colour,** never grey, and white still reads as white in it.
+- **Water mirrors chosen colours.** The true reflection of an evening sky mixes blue with peach to lavender.
+
+**What it left open:** painting the pictures took 4 to 5 s at startup against a budget of 0.5 s, Low was 3 to 20% slower, and only stills were judged, so whether painted trees hold up as they slide past is for #136 to find out.
 
 #### The mid-epic review (v0.3)
 
@@ -243,12 +260,12 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | GTAO | off | ½ res, 8 samples | ½ res, 12 | full res, 16 |
 | Bloom / shafts | off / off | on (4 levels) / off | on (5 levels) / ¼ res, 32 taps | on (6 levels) / ½ res, 48 taps |
 | Grade LUT, lens | the grade in the materials, no lens (no post on the direct path) | LUT, vignette | + grain | + subtle CA |
-| Clouds | lit billboards | 3 lit layers | + raymarched layer | + higher res |
+| Clouds | lit billboards | 3 lit layers | same | same |
 | Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
 | Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
 | Trees | solid crown masses | alpha cards + wind | same | + denser foliage |
 
-"Same" and "+" read from the column to the left. CA is chromatic aberration. Since v0.3 the raymarched cloud layer (#61) and planar water reflections (#63) are deferred until after #71's sign-off and may be dropped: until then High and Ultra draw the lit cloud layers and the environment reflection, and the table keeps their rows as the intended scaling. Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post. #46 measured (b) at about 24% (p50 and p90) over the baseline on SwiftShader, so Low draws direct (a): every material tone maps and encodes sRGB itself, and the sky dithers its own gradient. Medium and up draw through the HDR target. Both candidates' numbers are in `e2e/budgets.ts`.
+"Same" and "+" read from the column to the left. CA is chromatic aberration. Planar water reflections (#63) are deferred until after #71's sign-off and may be dropped: until then High and Ultra draw the environment reflection, and the table keeps their row as the intended scaling. A raymarched cloud layer (#61) was planned for High and Ultra and is dropped: every preset draws the painted sky (#134). Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post. #46 measured (b) at about 24% (p50 and p90) over the baseline on SwiftShader, so Low draws direct (a): every material tone maps and encodes sRGB itself, and the sky dithers its own gradient. Medium and up draw through the HDR target. Both candidates' numbers are in `e2e/budgets.ts`.
 
 High's 10 ms, split by subsystem (p90, ms):
 
@@ -456,9 +473,11 @@ src/
 4. **Vegetation and water.** Card-foliage trees with varied crowns (done, #65) and water shading (done, #62), so flooded paddies reflect the sky.
 5. **Variety and life.** Houses (done, #68), stations (#69), the near band (done, #67) and terrain (done, #70), with a procedural wear layer baked into the maps (`render/wear.ts`, on the stations since #69 and the houses since #68: grime, stains, cracks, moss and rust streaks, varied by world position), so concrete, walls and roofs look used.
 6. **The carriage** (done, #66). Its interior light and what its metal reflects; the interior's modelling is kept, but for the bench, now one swept cross-section.
-7. **Sign-off** (#71), by eye on the live page and against the budgets.
+7. **Shade, rice and farmland** (#128, #126, #127): deeper shade with white that stays white, rice in rows over water that mirrors the sky, and farmsteads, greenhouses and a power line in the fields.
+8. **The anime look at golden hour** (epic #133): the painted sky (#134), the golden hour's palette (#135), and painted trees and wooded ridges (#136).
+9. **Sign-off** (#71), by eye on the live page and against the budgets.
 
-Deferred until after the sign-off, and dropped if they don't earn their cost: the raymarched cumulus layer (#61) and planar reflections (#63). Time of day, weather and seasons wait for Phase 3 (section 2, "One hour, one town").
+Deferred until after the sign-off, and dropped if they don't earn their cost: planar reflections (#63).
 
 **The place** (done, #94). Generation lays out land use before objects, still as pure functions of seed and world position, in the same chunks:
 
@@ -489,12 +508,12 @@ The rules it keeps are in section 10.
 
 **Goal:** A view worth leaving on for an evening.
 
-It starts after the look's sign-off (#71): one hour and one town made beautiful before more hours and weathers are added. It comes in this order, each step a picture worth keeping by itself:
+Its first part belongs to epic #133 and follows the golden hour's new look; it does not wait for the sign-off (#71). It comes in this order, each step a picture worth keeping by itself:
 
-1. **More hours, held still.** A palette each for dawn, day, dusk and night beside golden hour, chosen by `?time=` and frozen there. Each hour is composed as golden hour was (where the sun or the moon stands, what is lit, what is dark) and accepted by eye before anything moves between them.
-2. **Night as its own picture.** The moon or the sky's last light as the key light, and the lamps as the subject: windows, vending machines, station tubes, crossing lamps, the train's own light on the embankment, stars. The dark window reflects the carriage, as it already does in tunnels, and only as far as the view outside survives it.
-3. **The cycle.** The hours blend over minutes, never cutting. The palette already drives every light, but what is derived from it (the sky tables, the reflections, the ambient light, the grade) is computed at once on a change: a cycle has to spread that over frames, with no allocation and no visible step. Shadows turn with the sun without crawling.
-4. **The time setting** in the controls and on T: auto, or locked to one hour.
+1. **The summer afternoon, held still** (#137). A second palette beside golden hour, chosen by `?time=day` and frozen there: a deep blue sky, a towering cumulonimbus in white light, vivid green rice, a bright sea. It is composed as golden hour was (where the sun stands, what is lit, what is dark) and accepted by eye before anything moves between them.
+2. **The day passes** (#138). The hours blend over minutes, never cutting: the same cloud turns from white to gold, and the shadows grow. A whole day takes about 20 minutes to begin with, most of it spent in the beautiful hours. The palette already drives every light, but what is derived from it (the sky tables, the reflections, the ambient light, the grade) is computed at once on a change: a passing day has to spread that over frames, with no allocation and no visible step. Shadows turn with the sun without crawling.
+3. **The time setting** (#138) in the controls and on T: auto, or held at one hour.
+4. **Dusk and night** (#139). The moon or the sky's last light as the key light, and the lamps as the subject: windows, vending machines, station tubes, crossing lamps, the train's own light on the embankment, stars. The dark window reflects the carriage, as it already does in tunnels, and only as far as the view outside survives it. A dawn of its own only if the way back to the day needs one.
 5. **Rain** (optional): drops that run backwards across the glass, wet ground that mirrors the lamps, a low grey sky. Best at dusk and night, so it follows them.
 6. **Seasons, snow and overcast** (optional). They change the fields, trees and generator data as well as the light, so they cost the most and come last.
 
