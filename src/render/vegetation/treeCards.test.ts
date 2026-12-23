@@ -16,6 +16,8 @@ import { ATLAS_LEVELS, layOut } from './treePictures';
 
 const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false });
 const SAMPLE = [1, 7, 42, 99].flatMap((seed) => Array.from({ length: 120 }, (_, i) => generateChunk(seed, i - 20)));
+/** Every tree a slot draws: the land's and a tunnel hill's (#149). */
+const treesOf = ({ middle }: (typeof SAMPLE)[number]): readonly Tree[] => [...middle.trees, ...middle.hillTrees];
 
 describe('the painted trees (#136)', () => {
   const pictures = treePictures(PRESETS.high.trees);
@@ -25,10 +27,11 @@ describe('the painted trees (#136)', () => {
     let flat = 0;
     let crowns = 0;
     for (const chunk of SAMPLE) {
-      const { trees } = chunk.middle;
+      const trees = treesOf(chunk);
       flat = Math.max(flat, trees.length);
       crowns = Math.max(crowns, trees.filter((t) => pickTree(t, chunk.seed, chunk.start, pictures, newPick()).stem >= 0).length);
     }
+    expect(SAMPLE.some((chunk) => chunk.middle.hillTrees.length > 0)).toBe(true);
     expect(flat).toBeGreaterThan(0);
     expect(crowns).toBeGreaterThan(0);
     expect(flat).toBeLessThanOrEqual(MAX_TREE_CARDS.flat * 0.8);
@@ -37,7 +40,7 @@ describe('the painted trees (#136)', () => {
 
   it('show the same tree the same way in every world, and near trees in two cards', () => {
     for (const chunk of SAMPLE.slice(0, 40)) {
-      for (const t of chunk.middle.trees) {
+      for (const t of treesOf(chunk)) {
         const a = pickTree(t, chunk.seed, chunk.start, pictures, newPick());
         expect(pickTree({ ...t }, chunk.seed, chunk.start, pictures, newPick())).toEqual(a);
         const { style, variant } = pictures[a.leaves]!;
@@ -66,6 +69,9 @@ describe('the painted trees (#136)', () => {
       expect(out[o + 4]! / 2).toBeLessThanOrEqual(tree.crown * 1.1);
       expect(out[o + 5]).toBe(9);
     }
+    // On a hill its foot is at the hill's ground.
+    putCard({ ...tree, ground: 11 }, pick, pictures[pick.leaves]!, atlas, TREE_CARDS.bulge, 0, out, 0);
+    expect(out[1]).toBeCloseTo(11, 0);
     // The leaves before the wood.
     expect(out[2]).toBeGreaterThan(out[18]!);
   });

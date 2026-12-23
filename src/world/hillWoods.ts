@@ -108,9 +108,11 @@ export function generateHillWoods(seed: number, start: number, length: number): 
       const over = Math.max(-u, u - long, 0) + crown;
       if (ground <= -TUNNEL_HILL_SINK_M * 0.5 || over > tunnelHillReach(lateral)) return false;
       if (over > 0 && over < 2 * crown && lateral < PORTAL_FACE_LATERAL + 6 && !tree.under) return false;
-      // A card is flat and the slope is not: it is let in as far as the ground falls away under its foot, a mound's its whole width.
+      // A card is flat and the slope is not: it is let in as far as the ground falls away under its foot, a mound's its whole width,
+      // but never past half its height.
       const half = crown * (tree.under ? 0.85 : HILL_WOODS.seat);
-      const foot = Math.min(ground, Math.max(at(u - half, lateral), -0.3), Math.max(at(u + half, lateral), -0.3)) - 0.04 * height;
+      const fall = ground - Math.min(ground, Math.max(at(u - half, lateral), -0.3), Math.max(at(u + half, lateral), -0.3));
+      const foot = ground - Math.min(fall, 0.5 * height) - 0.04 * height;
       if (!seen(hill, u, lateral, foot, foot + height)) return false;
       trees.push({ ...tree, x, lateral, height, crown, rotation: turn * Math.PI * 2, ground: foot });
       return true;
