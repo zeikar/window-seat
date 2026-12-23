@@ -11,10 +11,27 @@ import type { Rgb } from './toneMapping';
 
 const scratch: Rgb = { r: 0, g: 0, b: 0 };
 
+const floats = new Float32Array(4);
+const bits = new Int32Array(floats.buffer);
+/** The leading one that a 32-bit float leaves out, over its 23 bits of mantissa. */
+const HIDDEN_BIT = 1 << 23;
+
+/**
+ * The half float of a 32-bit float's bits, as three's DataUtils.toHalfFloat has it. That one is given
+ * its number, which allocates one each time: a megabyte a bake, and a passing day bakes many.
+ */
+export function halfFloat(f: number): number {
+  const sign = (f >> 16) & 0x8000;
+  const exponent = ((f >> 23) & 0xff) - 127;
+  const mantissa = f & (HIDDEN_BIT - 1);
+  if (exponent < -24) return sign;
+  if (exponent < -14) return sign | ((mantissa | HIDDEN_BIT) >> (-1 - exponent));
+  return exponent > 15 ? sign | 0x7bff : sign | ((exponent + 15) << 10) | (mantissa >> 13);
+}
+
 /** Bake the grade into `data`: RGBA half floats, red fastest, then green, then blue; all of it, or the layers of blue from `first` to before `end`. In place, no allocation. */
 export function bakeGradeLut(grade: GradeUniforms, size: number, data: Uint16Array, first = 0, end = size): void {
   const last = size - 1;
-  const one = DataUtils.toHalfFloat(1);
   let i = first * size * size * 4;
   for (let b = first; b < end; b++) {
     for (let g = 0; g < size; g++) {
@@ -23,10 +40,11 @@ export function bakeGradeLut(grade: GradeUniforms, size: number, data: Uint16Arr
         scratch.g = g / last;
         scratch.b = b / last;
         gradeUnclamped(grade, scratch, scratch);
-        data[i++] = DataUtils.toHalfFloat(scratch.r);
-        data[i++] = DataUtils.toHalfFloat(scratch.g);
-        data[i++] = DataUtils.toHalfFloat(scratch.b);
-        data[i++] = one;
+        floats[0] = scratch.r;
+        floats[1] = scratch.g;
+        floats[2] = scratch.b;
+        floats[3] = 1;
+        for (let c = 0; c < 4; c++) data[i++] = halfFloat(bits[c]!);
       }
     }
   }

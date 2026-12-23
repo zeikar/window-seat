@@ -327,8 +327,8 @@ export function fillSkyViewLut(inputs: SkyViewInputs, lut: Lut, first = 0, end =
  * root encoded: this reads the float table, which that storage rounds).
  */
 export function lookupSky(lut: Lut, d: Readonly<[number, number, number]>, sun: Readonly<[number, number, number]>, out: Rgb): Rgb {
-  const flat = Math.max(Math.hypot(d[0], d[2]), 1e-4);
-  const flatSun = Math.max(Math.hypot(sun[0], sun[2]), 1e-4);
+  const flat = Math.max(Math.sqrt(d[0] * d[0] + d[2] * d[2]), 1e-4);
+  const flatSun = Math.max(Math.sqrt(sun[0] * sun[0] + sun[2] * sun[2]), 1e-4);
   const cosAz = (d[0] * sun[0] + d[2] * sun[2]) / (flat * flatSun);
   skyViewUnitCoords(d[1], cosAz, pair);
   return sampleLut(lut, toTexCoord(pair[0], lut.width), toTexCoord(pair[1], lut.height), out);

@@ -140,6 +140,15 @@ describe('the live hour', () => {
     expect(reading.length).toBeGreaterThan(5);
   });
 
+  it('is whole before the first frame of a page: nothing of the start is spread', () => {
+    const one = ride(SUMMER_DAY);
+    expect([one.live.busy, one.skyLight.busy, one.engine.gradeBusy, one.lut.bakes]).toEqual([false, false, false, 1]);
+    one.frame();
+    const first = one.drawn();
+    for (let i = 0; i < 20; i++) one.frame();
+    expect(one.drawn()).toBe(first);
+  });
+
   it('changes what is cheap in one frame and renews the rest over the next few, the old in force till the new is whole', () => {
     const { live, look, skyLight, engine, lut, counts, frame } = ride(GOLDEN_HOUR);
     const sh = (): number[] => skyLight.uniforms.uSkySh.value.flatMap((v) => v.toArray());
