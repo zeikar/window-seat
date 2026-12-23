@@ -266,6 +266,8 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       apply(): void {
         const settings = registry.settings!;
         for (const slot of slots) slot.apply(settings);
+        // The other way's card leaves the GPU; three uploads it again when it is next drawn.
+        (settings.twoCards ? grids.outline : grids.quad).dispose();
         setTreeCardQuality(casterMaterials.card, settings);
         // A material keeps the program of the cascade count it was first drawn with, but a slot
         // first drawn at the new preset's count needs that one: have the caster ask for it.
