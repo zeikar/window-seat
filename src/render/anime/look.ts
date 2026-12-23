@@ -70,7 +70,7 @@ const LOOKS: Record<LookName, AnimeLook> = {
       [40, 0x1d4696, 0x2a5cae],
     ],
     haze: [0xb9b6cc, 0xffcf8c],
-    cloud: { shadeLow: 0xc99aa6, shadeHigh: 0x5f7fc0, edge: 0xff9c62, lit: 0xffc98a, top: 0xfff0c8, haze: 0xffc08a },
+    cloud: { shadeLow: 0xb498b4, shadeHigh: 0x5f7fc0, edge: 0xff9c62, lit: 0xffc98a, top: 0xfff0c8, haze: 0xffc08a },
     glow: [0xffd88a, 0.5],
     shadows: { depth: 0.75, cover: 0.05, at: [0, 0] },
     bounce: 0x3a2a1c,

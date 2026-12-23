@@ -117,6 +117,8 @@ export interface Heap {
   readonly levels?: number;
   /** How far down the shade creeps (0…1). */
   readonly shade?: number;
+  /** Gathers its light into one mass on the sun's side (0…1). */
+  readonly gather?: number;
   /** Softness of its foot (deg). */
   readonly foot?: number;
   readonly opacity?: number;
@@ -319,12 +321,13 @@ export function paintSky(scene: SkyScene, width: number, height: number): SkyPic
         // The masses lead; the billows break their border; the small ones only nick it.
         // The creases between them: under the surface round about.
         const crease = clamp01((mid[i]! - z[i]!) / (0.1 * px) * 0.35 + (broad[i]! - mid[i]!) / (0.035 * size) * 0.5);
-        const lead = 0.34 * na + 0.4 * nb + 0.5 * nm + 0.12 * nf + (rag[k]! - 0.5) * 0.14 - 0.34 * crease;
+        const g = heap.gather ?? 0;
+        const lead = (0.34 + 0.3 * g) * na + (0.4 + 0.16 * g) * nb + (0.5 - 0.1 * g) * nm + g * 0.32 * ((x / w) * 2 - 1) * Math.sign(lx) + 0.12 * nf + (rag[k]! - 0.5) * 0.14 - 0.34 * crease;
         const fall = (heap.shade ?? 0.45) * (1 - high) ** 1.5;
-        const sun = lead - 0.6 * Math.min(shadeSoft[i]!, 1) - fall;
+        const sun = lead - (0.6 - 0.36 * g) * Math.min(shadeSoft[i]!, 1) - fall;
         const L1 = smooth(0.2, 0.3, sun);
         const L2 = smooth(0.42, 0.62, sun);
-        const L3 = smooth(0.7, 1.0, sun);
+        const L3 = smooth(0.7 + 0.1 * g, 1.0 + 0.3 * g, sun);
         const lightOf = 0.42 * L1 + 0.33 * L2 + 0.25 * L3;
         const up = 0.5 * upOf(mid, i, y, s1 * 2, 0.9) + 0.35 * upOf(broad, i, y, s1 * 3, 1.1) + 0.15 * upOf(fine, i, y, s1, 0.8);
         const toneOf = clamp01(0.42 + 0.42 * up + 0.3 * (high - 0.4) + (rag[k]! - 0.5) * 0.2 - 0.3 * crease);
@@ -368,8 +371,12 @@ export function paintSky(scene: SkyScene, width: number, height: number): SkyPic
           const q = y * W + ((x + shift) % W);
           const u = (x - cx) / hw;
           const v = (y - cy - (s.slant ?? 0) * (x - cx) - (warp[q]! - 0.5) * hh * 2.2) / hh;
-          const body = 1 - Math.sqrt(u * u + v * v);
-          const a = smooth(0.46, 0.7, shred[q]! * 1.9 + 0.42 * body + 0.5 * (rag[q]! - 0.5) - 0.62) * smooth(0, 0.45, body);
+          // Flat below, heaped a little above; torn into tufts, trailing off downwind.
+          const vv = v > 0 ? v : v * 2.2;
+          const trail = u < 0 ? u * u * 0.75 : u * u;
+          const body = 1 - Math.sqrt(trail + vv * vv);
+          const torn = 0.62 * shred[q]! + 0.38 * rag[q]!;
+          const a = smooth(0, 0.16, torn - 0.62 + 0.3 * body) * smooth(0, 0.35, body) * mix(1, 0.35, smooth(0.1, -0.8, u));
           over(k, a * (s.strength ?? 0.9), 0.55 + 0.45 * smooth(-0.5, 0.5, v + (shred[q]! - 0.5) * 2));
         }
       }
