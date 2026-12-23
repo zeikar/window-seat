@@ -342,12 +342,12 @@ export const CARRIAGE = {
    * The same paint in the window's reveal, by its depth: at the glass, where the light comes in, deep
    * in towards the room, and on the worn lip at the room's edge.
    */
-  reveal: 0xd8d3c6,
-  revealDeep: 0xa59e90,
-  revealLip: 0xc9c4b8,
+  reveal: 0xdcd9d0,
+  revealDeep: 0xaca79c,
+  revealLip: 0xcfcbc2,
   /** The narrow pane's sash bar, bare aluminium, and its two catches. */
   sash: 0xb4bac2,
-  sashCatch: 0x6c7178,
+  sashCatch: 0x8b9097,
   /** Brushed stainless: grab poles, the luggage rack and the strap rail. */
   stainless: 0xdde2e8,
   /** The stainless kick plate, in the shade under the bench's cushion. */
