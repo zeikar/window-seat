@@ -326,7 +326,7 @@ describe('Carriage', () => {
       return out;
     };
     const hex = (c: number) => new Color(c).getHex();
-    expect(tints(carriage.panels)).toEqual(new Set([CARRIAGE.wall, CARRIAGE.trim, CARRIAGE.sash, CARRIAGE.sashTop, CARRIAGE.sashUnder, CARRIAGE.sashCatch].map(hex)));
+    expect(tints(carriage.panels)).toEqual(new Set([CARRIAGE.wall, CARRIAGE.trim, CARRIAGE.sash, CARRIAGE.sashLit, CARRIAGE.sashUnder, CARRIAGE.sashCatch].map(hex)));
     expect(tints(carriage.seat)).toEqual(new Set([hex(CARRIAGE.seat), hex(CARRIAGE.seatBack)]));
     expect(tints(carriage.stainless)).toEqual(new Set([hex(CARRIAGE.stainless), hex(CARRIAGE.kickPlate)]));
     // The glass is a faint transparent tint over the view.

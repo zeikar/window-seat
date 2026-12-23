@@ -388,7 +388,7 @@ function frameParts(): BufferGeometry[] {
 
 /** The sash bar's paint from its top to its underside: a share of its height, and its colour there. */
 const SASH_ROWS = [
-  [0, CARRIAGE.sashTop],
+  [0, CARRIAGE.sashLit],
   [0.3, CARRIAGE.sash],
   [0.62, CARRIAGE.sash],
   [1, CARRIAGE.sashUnder],
