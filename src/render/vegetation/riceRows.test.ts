@@ -8,9 +8,11 @@ describe('the rice rows', () => {
   it('stand far enough apart that a frame moves a row clearly less than half way to the next', () => {
     // The rows sweep past the window, so a frame's step is what decides how the eye pairs them up:
     // past half a row they seem to run backwards. The default speed at 30 frames a second, as
-    // a weak device draws it, with a tenth of a row to spare on that half.
+    // a weak device draws it, with room to spare on that half.
     const step = 60 / 3.6 / 30;
     expect(step / RICE.rowM).toBeLessThan(0.42);
+    // Nor does a frame that comes late, at 25 a second, reach the half.
+    expect(60 / 3.6 / 25 / RICE.rowM).toBeLessThan(0.5);
     // At the top speed at 60 frames a second too (at 30 they pass the half: PLAN §6).
     expect(100 / 3.6 / 60 / RICE.rowM).toBeLessThan(0.42);
   });

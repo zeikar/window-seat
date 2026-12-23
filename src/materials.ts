@@ -464,7 +464,7 @@ export const PADDY_ROWS = {
   young: { wide: 0.16, far: 0.22, tint: 0.05, line: 0.6 },
   full: { wide: 0.34, far: 0.8, tint: 0.34, line: 0.55 },
   fadeM: [24, 44],
-  shade: 0.6,
+  shade: 0.8,
 } as const;
 
 /**
