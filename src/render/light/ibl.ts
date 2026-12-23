@@ -794,6 +794,7 @@ export class SkyLight {
     } else {
       this.onGpu = false;
       this.gpu?.freeTargets();
+      if (this.gpu) this.sky.freeCapture();
       this.uniforms.uSkyShMap.value = null;
       this.uniforms.uEnvMap.value = null;
       this.uniforms.uEnvMaxLod.value = 0;
