@@ -787,7 +787,7 @@ export const RIDGE_LAYERS: readonly {
   { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 26, swell: { wavelength: 380, low: 0.1 } },
   { depth: 450, step: 20, wavelength: 320, minHeight: 10, maxHeight: 48 },
   { depth: 1100, step: 40, wavelength: 700, minHeight: 31, maxHeight: 105 },
-  { depth: 2400, step: 50, wavelength: 1500, minHeight: 62, maxHeight: 198 },
+  { depth: 2400, step: 50, wavelength: 1500, minHeight: 74, maxHeight: 230 },
 ];
 
 // Line layout (world/biomes.ts, world/line.ts)
@@ -2017,7 +2017,7 @@ export const MAX_RIDGE_CARDS = 1792;
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
  * ride starts, and how far beyond the window's edge a tree, or its shadow, has its own already (m).
  */
-export const TREE_PAINT = { perFrame: 2, aheadM: 10 } as const;
+export const TREE_PAINT = { perFrame: 1, aheadM: 10 } as const;
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
  * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),

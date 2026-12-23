@@ -14,6 +14,8 @@ import { createRandom, type Random } from '../../sim/random';
 
 /** Numbers a dab: x, y (up), half length, half width (all texels), turn (rad), nx, ny (−1…1), tone (0…1; wood under WOOD_TONE); and for a stamped clump its cell in the library (else −1), the share of its own turn, and how its crown turns across it and up it. */
 export const DAB_FLOATS = 12;
+/** The atlas's mip levels that are painted and read: past the last a picture is a few texels high, and no tree stands that far. */
+export const ATLAS_LEVELS = 6;
 export const WOOD_TONE = 0.13;
 
 export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'bush' | 'under' | 'canopy';
@@ -330,6 +332,9 @@ export function dabPicture(p: TreePicture, out: number[]): void {
 
 /** Lay pictures out on shelves in an atlas `width` texels wide; returns the height it takes. */
 export function layOut(pictures: readonly TreePicture[], width: number): number {
+  // On the coarsest level's grid, so that no two share a texel at any level.
+  const grid = 2 ** (ATLAS_LEVELS - 1);
+  const whole = (size: number): number => Math.ceil(size / grid) * grid;
   let x = 0;
   let y = 0;
   let shelf = 0;
@@ -341,8 +346,8 @@ export function layOut(pictures: readonly TreePicture[], width: number): number 
     }
     p.x = x;
     p.y = y;
-    x += p.w;
-    shelf = Math.max(shelf, p.h);
+    x += whole(p.w);
+    shelf = Math.max(shelf, whole(p.h));
   }
   return y + shelf;
 }

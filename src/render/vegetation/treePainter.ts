@@ -2,7 +2,7 @@ import {
   AddEquation, BufferAttribute, Color, CustomBlending, DoubleSide, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, LinearFilter,
   LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
-import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, type TreePicture } from './treePictures';
+import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, type TreePicture } from './treePictures';
 
 /*
  * The trees' pictures (treePictures.ts) painted by the GPU as instanced quads: the library of
@@ -11,7 +11,8 @@ import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, type TreePicture }
  * coverage.
  *
  * The atlas is painted a few pictures at a time, so that the ride starts at once: a picture is
- * painted into each of its mip levels by itself, so none of the others is touched or read. What is
+ * painted into each of its mip levels by itself, scissored to its place, so none of the others is
+ * touched or read. What is
  * not yet painted is clear, and draws nothing.
  */
 const VERTEX = /* glsl */ `
@@ -69,9 +70,6 @@ void main() {
 
 /** What lies beside the leaves, in the picture's channels: a leaf of middling tone, so filtering pulls in no dark. */
 const BESIDE = [0.5, 0.55, 0.42];
-
-/** The mip levels painted: past the last a picture is a few texels high, and no tree stands that far. */
-export const ATLAS_LEVELS = 6;
 
 export class TreePainter {
   /** The atlas the cards draw from, one for each set of pictures. */
@@ -138,7 +136,7 @@ export class TreePainter {
   set(pictures: TreePicture[], width: number): void {
     this.target?.dispose();
     const height = Math.ceil(layOut(pictures, width) / 128) * 128;
-    const target = new WebGLRenderTarget(width, height, { magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, depthBuffer: false, anisotropy: 4 });
+    const target = new WebGLRenderTarget(width, height, { magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, depthBuffer: false });
     target.texture.name = 'painted-trees';
     // Every level, so the texture is whole; those past ATLAS_LEVELS stay clear.
     target.texture.mipmaps = Array.from({ length: Math.floor(Math.log2(Math.max(width, height))) + 1 }, (_, i) => ({ width: Math.max(1, width >> i), height: Math.max(1, height >> i) })) as never;
@@ -163,15 +161,17 @@ export class TreePainter {
     const { renderer, target, library } = this;
     if (!renderer || !target || !library || this.measure === 'off') return;
     const from = performance.now();
-    const list: number[] = [];
+    const lists: { readonly picture: TreePicture; readonly dabs: number[] }[] = [];
     for (const i of which) {
       if (this.painted[i] !== false) continue;
-      dabPicture(this.pictures[i]!, list);
+      const list = { picture: this.pictures[i]!, dabs: [] };
+      dabPicture(list.picture, list.dabs);
+      lists.push(list);
       this.painted[i] = true;
       this.left--;
     }
-    if (list.length === 0) return;
-    if (this.measure) this.steps.push({ what: 'lists', pictures: which.length, ms: performance.now() - from });
+    if (lists.length === 0) return;
+    if (this.measure) this.steps.push({ what: 'lists', pictures: lists.length, ms: performance.now() - from });
     this.within(() => {
       if (!this.stamped) {
         const own: number[] = [];
@@ -192,11 +192,13 @@ export class TreePainter {
         this.cleared = true;
       }
       this.mesh.material.uniforms.uLibrary!.value = library.texture;
-      this.step('pictures', which.length, () => {
-        this.load(list);
-        for (let level = 0; level < ATLAS_LEVELS; level++) {
-          this.aim(target, level);
-          renderer.render(this.scene, this.camera);
+      this.step('pictures', lists.length, () => {
+        for (const { picture, dabs } of lists) {
+          this.load(dabs);
+          for (let level = 0; level < ATLAS_LEVELS; level++) {
+            this.aim(target, level, picture);
+            renderer.render(this.scene, this.camera);
+          }
         }
       });
     });
@@ -221,13 +223,15 @@ export class TreePainter {
     this.renderer!.render(this.scene, this.camera);
   }
 
-  /** Draw into one level of a target. */
-  private aim(target: WebGLRenderTarget, level: number): void {
+  /** Draw into one level of a target, or into one picture's place there. */
+  private aim(target: WebGLRenderTarget, level: number, within?: TreePicture): void {
     const { uSize, uTexel } = this.mesh.material.uniforms;
     uSize!.value = [target.width, target.height];
     uTexel!.value = 2 ** level;
     target.viewport.set(0, 0, Math.max(1, target.width >> level), Math.max(1, target.height >> level));
-    target.scissor.copy(target.viewport);
+    target.scissorTest = within !== undefined;
+    if (within) target.scissor.set(within.x >> level, within.y >> level, Math.ceil(within.w / 2 ** level), Math.ceil(within.h / 2 ** level));
+    else target.scissor.copy(target.viewport);
     this.renderer!.setRenderTarget(target, 0, level);
   }
 

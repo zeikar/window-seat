@@ -9,7 +9,7 @@ import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aeria
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
-import { picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
+import { ATLAS_LEVELS, picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
 import type { Wind } from './wind';
 
 /*
@@ -68,8 +68,24 @@ export function cardGrid(n: number): BufferGeometry {
 
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
+/**
+ * A picture read by itself: never closer to its edge than half a texel of the coarser level read, so
+ * nothing of its neighbour's shows, painted or not (`within`: its least and greatest corners).
+ */
+const PICTURE_GLSL = /* glsl */ `
+vec4 pictureTexel(sampler2D pictures, vec2 uv, vec4 within, out float lod) {
+  vec2 size = vec2(textureSize(pictures, 0));
+  vec2 dx = dFdx(uv * size);
+  vec2 dy = dFdy(uv * size);
+  lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, LEVELS);
+  vec2 inset = 0.5 * exp2(ceil(lod)) / size;
+  return textureLod(pictures, clamp(uv, within.xy + inset, within.zw - inset), lod);
+}
+`;
+
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
+flat varying vec4 vWithin;
 uniform vec2 uWindDir;
 uniform float uWindLean;
 uniform float uWindGust;
@@ -93,6 +109,7 @@ void main() {
   vec4 c = instanceMatrix[2];
   vec4 r = instanceMatrix[3];
   vUv = r.xy + r.zw * vec2(position.x * b.z + 0.5, position.y);
+  vWithin = vec4(r.xy, r.xy + r.zw);
   // How far this part of the crown stands out: round, or for a conifer round its trunk, less towards its tip.
   float u = position.x * 2.0;
   float v = (position.y - c.y) / c.z;
@@ -124,19 +141,18 @@ uniform vec3 uRidges[RIDGES];
 uniform vec3 uBark[2];
 uniform vec3 uTones[2];
 varying vec2 vUv;
+flat varying vec4 vWithin;
 varying vec3 vWorld;
 varying float vMirror;
 varying vec2 vTone;
 varying float vHeight;
+${PICTURE_GLSL}
 ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 void main() {
-  vec4 t = texture2D(uTrees, vUv);
-  vec2 tex = vUv * vec2(textureSize(uTrees, 0));
-  vec2 dx = dFdx(tex);
-  vec2 dy = dFdy(tex);
-  float lod = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0);
+  float lod;
+  vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
   float a = t.a * (1.0 + 0.25 * lod);
   float coverage = clamp((a - 0.45) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0);
   #ifdef TREE_MSAA
@@ -188,13 +204,13 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
     uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
-    defines: { RIDGES: RIDGE_CROWNS.length },
+    defines: { RIDGES: RIDGE_CROWNS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));
   const depth = new ShaderMaterial({
-    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '' }, vertexShader: VERTEX,
-    fragmentShader: 'uniform sampler2D uTrees; varying vec2 vUv; void main() { if (texture2D(uTrees, vUv).a < 0.5) discard; gl_FragColor = vec4(1.0); }',
+    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
+    fragmentShader: `uniform sampler2D uTrees; varying vec2 vUv; flat varying vec4 vWithin; ${PICTURE_GLSL} void main() { float lod; if (pictureTexel(uTrees, vUv, vWithin, lod).a < 0.5) discard; gl_FragColor = vec4(1.0); }`,
     side: DoubleSide,
   });
   return { card, depth };

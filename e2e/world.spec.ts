@@ -314,25 +314,26 @@ function luminance(p: Pixel): number {
 /**
  * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
  * two columns: each point a few pixels inside its layer, below the crest's rim, nearest layer
- * first; and the sky just above the farthest crest (with the clouds and the wires hidden).
+ * first; and the sky just above the farthest crest (with the clouds and the wires hidden, and the
+ * crowns on the nearer two, which hide each ridge's slope and share its haze).
  */
 const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
   {
-    sky: [200 / 1280, 187 / 720],
+    sky: [180 / 1280, 224 / 720],
     layers: [
-      [200 / 1280, 283 / 720],
-      [200 / 1280, 260 / 720],
-      [200 / 1280, 218 / 720],
-      [200 / 1280, 202 / 720],
+      [180 / 1280, 284 / 720],
+      [180 / 1280, 274 / 720],
+      [180 / 1280, 256 / 720],
+      [180 / 1280, 240 / 720],
     ],
   },
   {
-    sky: [390 / 1280, 190 / 720],
+    sky: [250 / 1280, 224 / 720],
     layers: [
-      [390 / 1280, 283 / 720],
-      [390 / 1280, 264 / 720],
-      [390 / 1280, 220 / 720],
-      [390 / 1280, 204 / 720],
+      [250 / 1280, 285 / 720],
+      [250 / 1280, 276 / 720],
+      [250 / 1280, 257 / 720],
+      [250 / 1280, 239 / 720],
     ],
   },
 ];
@@ -350,7 +351,7 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   expect(
     await page.evaluate(() => {
       window.__windowSeat!.setCloudsVisible(false);
-      return window.__windowSeat!.setMeshesVisible('wires', false);
+      return Math.min(window.__windowSeat!.setMeshesVisible('wires', false), window.__windowSeat!.setMeshesVisible('trees-ridge', false));
     }),
   ).toBeGreaterThan(0);
   for (const [c, column] of RIDGE_COLUMNS.entries()) {

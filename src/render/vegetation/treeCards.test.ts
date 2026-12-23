@@ -9,7 +9,7 @@ import { PRESETS } from '../quality';
 import { RidgeCrowns } from './ridgeCrowns';
 import { cardGrid, pickTree, putCard, setTreeCardMsaa, type TreePick, treePictures } from './treeCards';
 import { TreePainter } from './treePainter';
-import { layOut } from './treePictures';
+import { ATLAS_LEVELS, layOut } from './treePictures';
 
 const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false });
 const SAMPLE = [1, 7, 42, 99].flatMap((seed) => Array.from({ length: 120 }, (_, i) => generateChunk(seed, i - 20)));
@@ -67,13 +67,14 @@ describe('the painted trees (#136)', () => {
     expect(out[2]).toBeGreaterThan(out[18]!);
   });
 
-  it('come from pictures that lie in the atlas without overlapping', () => {
+  it('come from pictures that lie in the atlas without overlapping, nor sharing a texel at any level', () => {
     for (const preset of ['low', 'medium', 'high'] as const) {
       const list = treePictures(PRESETS[preset].trees);
       const width = PRESETS[preset].trees.twoCards ? PRESETS[preset].trees.nearTexels * 4 : PRESETS[preset].trees.farTexels * 4;
       const height = layOut(list, width);
       list.forEach((a, i) => {
         expect(a.x >= 0 && a.y >= 0 && a.x + a.w <= width && a.y + a.h <= height, `${preset} ${a.style} ${a.part}`).toBe(true);
+        expect([a.x % 2 ** (ATLAS_LEVELS - 1), a.y % 2 ** (ATLAS_LEVELS - 1)]).toEqual([0, 0]);
         for (const b of list.slice(i + 1)) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
       });
     }

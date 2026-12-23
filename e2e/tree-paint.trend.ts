@@ -11,13 +11,13 @@ import { TREE_PAINT_BUDGET_MS } from './budgets';
 
 const LOADS = Number(process.env.WS_TREE_LOADS ?? 3);
 const FRAMES = 20;
-const WORST = { low: 116, high: 42 };
+const WORST = { low: 85, high: 280 };
 
 interface Start { readonly first: number; readonly frames: number[]; readonly steps: { what: string; pictures: number; ms: number }[] }
 
 const median = (v: readonly number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
-// Seed 7, the suite's, and of 200 seeds the one whose first pictures are the most to paint.
+// Seed 7, the suite's, and of 400 seeds the one whose first pictures are the most to paint.
 for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['high', WORST.high]] as const) {
   test(`painting the trees at the start, ${quality}, seed ${seed}`, async ({ playwright, baseURL, launchOptions }, testInfo) => {
     const load = async (mode: string): Promise<Start> => {

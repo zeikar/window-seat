@@ -209,7 +209,7 @@ The guard reads the table below, so keep to this format:
   - **Painting the trees at the start.** The same job loads the page afresh several times and writes
     what the GPU takes to paint the trees' pictures, before the first frame and in the longest step
     after it, against `TREE_PAINT_BUDGET_MS` (e2e/tree-paint.trend.ts), at the suite's seed and at
-    the one of 200 seeds whose first view needs the most painted. It never gates. CI's GPU is
+    the one of 400 seeds whose first view needs the most painted. It never gates. CI's GPU is
     SwiftShader, a software one: a real GPU's times are not measured. The 500 ms above are the CPU's
     work alone.
 - **Screenshot baselines.** SwiftShader's output can differ between CPUs, so the baselines are
