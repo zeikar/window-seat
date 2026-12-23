@@ -567,6 +567,11 @@ export const IBL_CPU_SH_GRID = 8;
  * the same moves refresh alike when paused, frozen or simulated.
  */
 export const IBL_REFRESH_MIN_DEG = 0.5;
+/**
+ * From Medium up the same capture shows the clouds, which slide a few degrees a minute: another is
+ * made once they have slid this far (deg), about every twenty seconds of a ride, one face a frame.
+ */
+export const IBL_REFRESH_DRIFT_DEG = 1;
 
 // Frame clock
 /** Largest dt (seconds) any update ever sees, so a stall never jumps the world. */

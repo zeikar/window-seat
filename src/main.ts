@@ -55,7 +55,7 @@ const look = createLook(testable ? withSky(ACTIVE_PALETTE, SUMMER_SKY, skyHourPa
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
-// sun's one owner, the physical sky: whatever moves the sun moves them too.
+// sun's one owner, the atmosphere: whatever moves the sun moves them too.
 const sun = new Sun(look);
 sun.follow(atmosphere);
 
@@ -88,8 +88,8 @@ setGrassQuality(look, initialPreset);
 setTreeQuality(look, initialPreset);
 const sky = new Sky(look, textures, { seed });
 // The sky's image-based light (#54): its SH sky light and, on Medium and up, its PMREM of the
-// sky above, with the preset's cloud layers. Attached once the renderer exists (below), and
-// refreshed only when the sun or the palette moves.
+// sky above, clouds and all. Attached once the renderer exists (below), and refreshed when the
+// sun or the palette moves, or the clouds have slid on.
 const skyLight = new SkyLight(look, sky, atmosphere);
 
 // The frame-time overlay stays behind `?gpu`, though auto quality times frames without it.
@@ -126,7 +126,7 @@ const engine = new Engine({
   // builds) turns it off, to compare and measure.
   ao: (testable ? aoParam(window.location.search) : null) ?? undefined,
   // Bloom on Medium and up, sun shafts on High and up (#58), at the palette's strengths; the
-  // shafts march towards the sun the physical sky moves. `?bloom=0` and `?shafts=0` (e2e and dev
+  // shafts march towards the sun the atmosphere moves. `?bloom=0` and `?shafts=0` (e2e and dev
   // builds) turn either off, to compare and measure.
   bloom: (testable ? bloomParam(window.location.search) : null) ?? undefined,
   sunDirection: testable && shaftsParam(window.location.search) === false ? undefined : look.uniforms.uSunDir.value,
@@ -161,8 +161,10 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 sun.fit(engine.camera);
 sun.addTrainBody(createTrainShadowBody());
 sky.setOutputDither(engine.renderPath === 'direct');
-// The sky light, on the path in force (its capture draws the sky), and the surfaces' defines for
+// The sky light, on the path in force (its capture draws the sky, its clouds put where this ride
+// starts), and the surfaces' defines for
 // it: the PMREM where the preset has one and the GPU draws half-float targets.
+sky.update(0, engine.camera, engine.ride.distance);
 skyLight.attach(engine.renderer, initialPreset);
 setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });

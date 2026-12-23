@@ -558,7 +558,7 @@ export function paintDither(seed: number): Raster {
 }
 
 export interface BakedImages {
-  /** The seed the images were painted from (the lazily painted cloud layers use it too). */
+  /** The seed the images were painted from. */
   readonly seed: number;
   readonly grass: Raster;
   readonly waves: Raster;

@@ -69,7 +69,7 @@ uniform float uSunDiscCos;
 varying vec3 vDir;
 
 void main() {
-  // The graded sky (below the horizon, the painted ground haze), read from the sky-view table.
+  // The painted sky (below the horizon, the painted ground haze), read from the sky-view table.
   vec3 color = skyColor(vDir);
 
   // The sun's disc in HDR, limb-darkened (cooler and dimmer towards its edge), with a soft rim.

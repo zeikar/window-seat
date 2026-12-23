@@ -23,6 +23,7 @@ import {
   CAMERA_FAR_M,
   IBL_CPU_SH_GRID,
   IBL_CPU_SKY_VIEW_LUT,
+  IBL_REFRESH_DRIFT_DEG,
   IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
@@ -57,8 +58,8 @@ import type { Look } from '../toon';
 // to the CPU, so a day cycle never stalls the pipeline. Until the new environment is ready the
 // surfaces keep the previous one: the faces are captured into a cube no surface reads, and the
 // PMREM and the SH are both rewritten in the frame after the last face. The capture runs only
-// when the sun moves IBL_REFRESH_MIN_DEG or the palette changes (Atmosphere.onSunChange), never
-// otherwise; a move during a capture starts another once it is filtered. A preset of another size
+// when the sun moves IBL_REFRESH_MIN_DEG or the palette changes (Atmosphere.onSunChange), or the
+// clouds have slid IBL_REFRESH_DRIFT_DEG on (update), never otherwise; a move during a capture starts another once it is filtered. A preset of another size
 // captures the same way, the surfaces keeping the old size's PMREM until the new one is filtered;
 // at startup and on a return from Low (no environment to keep) it runs whole, outside the frame
 // callback. The filter (the PMREM's mips, then the SH) is one synchronous step: splitting it
@@ -720,6 +721,8 @@ export class SkyLight {
   private madeAzimuthDeg = Number.NaN;
   private madeElevationDeg = Number.NaN;
   private madePalette = -1;
+  /** How far the clouds had slid then ({@link Sky.drift}). */
+  private madeDrift = Number.NaN;
   private faceCount = 0;
   private pmremCount = 0;
   private cpuFillCount = 0;
@@ -800,11 +803,19 @@ export class SkyLight {
     }
   }
 
-  /** Run the next step of a refresh under way, if any: one face, or the filter. Allocates nothing. */
+  /**
+   * Run the next step of a refresh under way, if any: one face, or the filter. One starts here when
+   * the clouds have slid on by IBL_REFRESH_DRIFT_DEG. Allocates nothing.
+   */
   update(): void {
     const gpu = this.gpu;
     const renderer = this.renderer;
-    if (this.step < 0 || !gpu || !renderer || !this.onGpu) return;
+    if (!gpu || !renderer || !this.onGpu) return;
+    if (this.step < 0) {
+      // Idle, until the clouds have slid on. A ride started afresh slides them back.
+      if (Math.abs(this.sky.drift - this.madeDrift) < IBL_REFRESH_DRIFT_DEG) return;
+      this.start();
+    }
     if (this.step < FACES) {
       gpu.captureFace(renderer, this.sky, this.step);
       this.faceCount++;
@@ -882,6 +893,7 @@ export class SkyLight {
     this.madeAzimuthDeg = this.atmosphere.sunAzimuthDeg;
     this.madeElevationDeg = this.atmosphere.sunElevationDeg;
     this.madePalette = this.atmosphere.paletteChanges;
+    if (this.onGpu) this.madeDrift = this.sky.drift;
   }
 
   /** Start a capture from its first face, one face a frame (see {@link update}). */

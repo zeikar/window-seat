@@ -63,7 +63,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
 
   // Just above the horizon (below every cloud's base): warm, saturated amber / peach / rose,
-  // frame right (towards the sun) included. The physical sky (#52) keeps it: its art direction
+  // frame right (towards the sun) included. The painted sky (#134) keeps it: its art direction
   // pulls the hue to the palette's horizon colours.
   const expectWarmHorizon = async (where: string): Promise<void> => {
     const across = [0.2, 0.5, 0.8];
@@ -89,7 +89,7 @@ test('the golden-hour sky renders with clouds and no WebGL errors', async ({ pag
   // is the palette's clear blue-violet everywhere (its skyUpper and skyTop, hue about 227–236),
   // not the warm low sky and not grey. Turned 60° along the line it faces the sun's azimuth
   // (PLAN §6, "The sun"), 38° below it: the painted dome's glow pulled it towards violet and
-  // paler there (#50 relaxed the bounds for it), but the physical sky's grade (#52) keeps its hue
+  // paler there (#50 relaxed the bounds for it), but the painted sky (#134) keeps its hue
   // pulled to the palette's upper sky, so every yaw holds the original bounds again.
   const expectBlueVioletUpperSky = async (where: string): Promise<void> => {
     for (const yaw of [0, -60, 60]) {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CLOUD_LANES, IBL_REFRESH_DRIFT_DEG } from '../src/config';
 import { SKY_LIGHT_GPU_TARGETS } from '../src/render/light/ibl';
 import { SKY_LIGHT_RENDER_TARGETS } from './budgets';
 import { RENDER_WAIT } from './timing';
@@ -7,7 +8,7 @@ import { waitFrames, watchProblems } from './views';
 // The sky's image-based light (#54; src/render/light/ibl.ts): on Medium and up, the sky captured
 // into a cube one face a frame, then filtered into its PMREM and projected into its SH on the GPU;
 // on Low, the SH projected on the CPU. Either way it works only at startup and when the sun or
-// the palette moves: none over 300 frames of a fixed palette, and one whole refresh (6 faces,
+// the palette moves, or the clouds have slid on: none over 300 frames of a fixed palette, and one whole refresh (6 faces,
 // then the PMREM and the SH) within 8 frames of a sun move, making no texture, program or
 // geometry. Drawn tiny, so the frames stay quick on SwiftShader.
 
@@ -102,7 +103,7 @@ for (const [quality, size] of [
   });
 }
 
-test('?quality=medium: a sun moved every frame still gets a new light every 7 frames, the move during a capture caught up after it', async ({
+test('?quality=medium: a sun moved every frame still gets a new light every 7 frames, the move during a capture caught up after it, and the clouds one when they have slid on', async ({
   page,
 }) => {
   const problems = watchProblems(page);
@@ -132,6 +133,14 @@ test('?quality=medium: a sun moved every frame still gets a new light every 7 fr
   // A move under IBL_REFRESH_MIN_DEG is no move: the light keeps up within a sun's width.
   await page.evaluate((deg) => window.__windowSeat!.setSunElevation(deg), elevation + 20.3);
   expect(await stats(page)).toMatchObject({ pending: false });
+  // The clouds slide on, here with the wind alone (the towers' lane, by the clock): nothing until
+  // they are IBL_REFRESH_DRIFT_DEG from where they were captured, then one new light.
+  const wind = CLOUD_LANES.find((lane) => lane.kind === 'tower')!.windDegPerMin / 60;
+  const drift = (deg: number) => page.evaluate((s) => window.__windowSeat!.simulate(s, 0.1), deg / wind);
+  await drift(IBL_REFRESH_DRIFT_DEG * 0.7);
+  expect(await stats(page)).toMatchObject({ pmrems: settled.pmrems, pending: false });
+  await drift(IBL_REFRESH_DRIFT_DEG * 0.5);
+  expect(await stats(page)).toMatchObject({ pmrems: settled.pmrems + 1, faces: settled.faces + 6, pending: false });
   expect(problems).toEqual([]);
 });
 

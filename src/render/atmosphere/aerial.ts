@@ -16,7 +16,7 @@ import type { Rgb } from './skyRadiance';
 //   exponential height fog: a haze of the palette's density at the ground, thinning by its
 //   falloff with height, averaged over the ray's climb. It is what steps the middle band back:
 //   a house at 120 m stands visibly behind one at 70 m, and that behind one at 30 m.
-// - sky, the light scattered in, is the graded sky's in the ray's azimuth, warm towards the sun
+// - sky, the light scattered in, is the painted sky's in the ray's azimuth, warm towards the sun
 //   and pink-violet away from it. A thin haze scatters the sky some way above the horizon
 //   (AERIAL_SKY_LIFT); as it thickens its light becomes the horizon's own, so the far land ends
 //   in the horizon it meets. Low over the land that sky is a smooth function of the azimuth, so

@@ -1,4 +1,4 @@
-import { LinearFilter, UnsignedByteType, Mesh, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget } from 'three';
+import { LinearFilter, Mesh, PerspectiveCamera, UnsignedByteType, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERE_SKY_VIEW_LUT,
@@ -81,7 +81,7 @@ describe('Atmosphere', () => {
 
     // The frame loop never touches it: 300 frames of the sky's update draw nothing.
     const sky = new Sky(look, getBakedTextures());
-    const camera = { getWorldPosition: (v: Vector3) => v.set(0, 2, 0) } as never;
+    const camera = new PerspectiveCamera();
     for (let i = 0; i < 300; i++) sky.update(1 / 60, camera, i);
     expect(atmosphere.passes).toBe(1);
 

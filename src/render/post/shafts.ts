@@ -244,7 +244,7 @@ export class ShaftsPass extends Pass {
    * `camera` is the one the scene is drawn with (its view and projection are read every frame,
    * so the carriage's sway moves the sun's place), `depth` the HDR target's depth texture,
    * `sunDirection` the direction towards the sun in the world (the look's `uSunDir`, which the
-   * physical sky owns and moves), `geometry` the full-screen triangle (owned by the caller).
+   * atmosphere owns and moves), `geometry` the full-screen triangle (owned by the caller).
    */
   constructor(camera: PerspectiveCamera, depth: DepthTexture, sunDirection: Readonly<Vector3>, settings: ShaftSettings, geometry: BufferGeometry) {
     super();

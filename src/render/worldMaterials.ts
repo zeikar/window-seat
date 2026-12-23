@@ -46,8 +46,8 @@ import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 // atmosphere (render/atmosphere/aerial.ts). No outlines: terrain and far layers have none.
 
 /**
- * The sky's colour in a world direction (unit): the physical sky's radiance, graded by the
- * palette's art direction, from the atmosphere's sky-view table (atmosphere/luts.ts), as the dome
+ * The sky's colour in a world direction (unit): the painted sky's radiance, from the
+ * palette's few colours, in the atmosphere's sky-view table (atmosphere/luts.ts), as the dome
  * draws it without its sun disc and dither. Paddy water, rivers and the sea reflect it on Low.
  */
 /**
