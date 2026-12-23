@@ -12,9 +12,18 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { HOUR_FIELDS, hourParam, mixColour, mixHours } from './hours';
+import { copyHour, createHour, HOUR_FIELDS, hourParam, mixColour, mixHours, mixHoursInto } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
+
+/** An sRGB colour in Oklab (Ottosson 2020), which is even to the eye: its lightness and its two colour axes. */
+function oklab(color: number): [lightness: number, a: number, b: number] {
+  const { r, g, b } = new Color(color);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
 
 describe('the hour between two', () => {
   it('is the one at 0 and the other at 1, the whole entry', () => {
@@ -31,6 +40,41 @@ describe('the hour between two', () => {
     const channel = (c: number, shift: number): number => (c >> shift) & 255;
     for (const shift of [0, 8, 16]) {
       expect(channel(half.cloudTop, shift)).toBe(Math.round((channel(GOLDEN_HOUR.cloudTop, shift) + channel(SUMMER_DAY.cloudTop, shift)) / 2));
+    }
+  });
+
+  it('is written over another entry as it would be made, sharing no list with its ends', () => {
+    const out = createHour(SUMMER_DAY);
+    for (const t of [0.3, 1, 0]) expect(mixHoursInto(GOLDEN_HOUR, SUMMER_DAY, t, out)).toEqual(mixHours(GOLDEN_HOUR, SUMMER_DAY, t));
+    expect(copyHour(SUMMER_DAY, out)).toEqual(SUMMER_DAY);
+    expect(out.skyAway).not.toBe(SUMMER_DAY.skyAway);
+    expect(out.ramp[1]).not.toBe(SUMMER_DAY.ramp[1]);
+  });
+
+  /** The colours of the air, and what mirrors it: gold in the one hour and blue in the other, they pass through a pale haze. */
+  const AIR = /^(?:sky|haze|water|ridge)Sunward|^skyAway|^cloud|^cabin(?:Sky|Pile)$/;
+
+  it('fades no colour on the way but the air’s, and tints none: a thing keeps its chroma, and nothing turns green or purple', () => {
+    for (const [key, kind] of Object.entries(HOUR_FIELDS)) {
+      if (kind !== 'colour') continue;
+      const list = (hour: Palette): number[] => [hour[key as keyof Palette] as number | number[]].flat();
+      list(GOLDEN_HOUR).forEach((from, i) => {
+        const to = list(SUMMER_DAY)[i]!;
+        const [l0, a0, b0] = oklab(from);
+        const [l1, a1, b1] = oklab(to);
+        const greyer = Math.min(Math.hypot(a0, b0), Math.hypot(a1, b1));
+        const long = Math.hypot(a1 - a0, b1 - b0);
+        for (let t = 0; t <= 1; t += 1 / 64) {
+          const [l, a, b] = oklab(mixColour(from, to, t));
+          const name = `${key} ${i} at ${t}`;
+          // An eye tells two colours side by side apart at about 0.02.
+          if (!AIR.test(key)) expect(Math.hypot(a, b), name).toBeGreaterThan(greyer - 0.01);
+          // Off the straight line between the ends lies a hue of neither.
+          if (long > 0) expect(Math.abs((a - a0) * (b1 - b0) - (b - b0) * (a1 - a0)) / long, name).toBeLessThan(0.03);
+          // And none turns dirty: it is as light as its ends.
+          expect(l, name).toBeGreaterThan(Math.min(l0, l1) - 0.01);
+        }
+      });
     }
   });
 

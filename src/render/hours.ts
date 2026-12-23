@@ -1,4 +1,4 @@
-import type { Palette, RampStop } from '../palette';
+import type { Palette } from '../palette';
 
 // An hour part of the way to another: two whole entries of the palette mixed field by field, a
 // colour channel by channel, a number straight. The clouds' shapes stay (render/cloudPaint.ts), so
@@ -93,7 +93,11 @@ export const HOUR_FIELDS = {
   gradeHighlightStrength: 'number',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 
-/** Two sRGB colours mixed, `t` of the way from the first. */
+/**
+ * Two sRGB colours mixed channel by channel, `t` of the way from the first. An evening's gold so
+ * reaches an afternoon's blue through a pale haze, as the sky does: the way round grey, more even in
+ * its colour, turns it green or purple, which neither hour is (hours.test.ts holds how far each fades).
+ */
 export function mixColour(a: number, b: number, t: number): number {
   let out = 0;
   for (let shift = 16; shift >= 0; shift -= 8) {
@@ -105,19 +109,49 @@ export function mixColour(a: number, b: number, t: number): number {
 
 const mixNumber = (a: number, b: number, t: number): number => a * (1 - t) + b * t;
 
-/** The hour `t` (0–1) of the way from `a` to `b`, the whole of it. Allocates. */
-export function mixHours(a: Palette, b: Palette, t: number): Palette {
-  const field = (key: keyof Palette): unknown => {
+/** An hour that can be written over ({@link mixHoursInto}, {@link copyHour}): a palette whose numbers may change. */
+export type HourBuffer = { -readonly [K in keyof Palette]: Palette[K] };
+
+const KEYS = Object.keys(HOUR_FIELDS) as (keyof Palette)[];
+
+/** An hour to write over, starting as `hour`: its own lists, shared with nobody. */
+export function createHour(hour: Palette): HourBuffer {
+  return structuredClone(hour);
+}
+
+/** Write the hour `t` (0–1) of the way from `a` to `b` into `out`, every field of it. Allocates nothing. */
+export function mixHoursInto(a: Palette, b: Palette, t: number, out: HourBuffer): HourBuffer {
+  for (let k = 0; k < KEYS.length; k++) {
+    const key = KEYS[k]!;
     const kind = HOUR_FIELDS[key];
     if (kind === 'ramp') {
-      const to = b.ramp;
-      return a.ramp.map((stop, i): RampStop => ({ from: mixNumber(stop.from, to[i]!.from, t), level: mixNumber(stop.level, to[i]!.level, t) }));
+      for (let i = 0; i < out.ramp.length; i++) {
+        const stop = out.ramp[i] as { from: number; level: number };
+        stop.from = mixNumber(a.ramp[i]!.from, b.ramp[i]!.from, t);
+        stop.level = mixNumber(a.ramp[i]!.level, b.ramp[i]!.level, t);
+      }
+      continue;
     }
     const mix = kind === 'colour' ? mixColour : mixNumber;
-    const [from, to] = [a[key], b[key]] as readonly (number | readonly number[])[];
-    return typeof from === 'number' ? mix(from, to as number, t) : from!.map((c, i) => mix(c, (to as readonly number[])[i]!, t));
-  };
-  return Object.fromEntries((Object.keys(HOUR_FIELDS) as (keyof Palette)[]).map((key) => [key, field(key)])) as unknown as Palette;
+    const first = a[key];
+    const second = b[key];
+    if (typeof first === 'number') (out as Record<string, unknown>)[key] = mix(first, second as number, t);
+    else {
+      const list = out[key] as number[];
+      for (let i = 0; i < list.length; i++) list[i] = mix((first as readonly number[])[i]!, (second as readonly number[])[i]!, t);
+    }
+  }
+  return out;
+}
+
+/** Write `hour` over `out`. Allocates nothing. */
+export function copyHour(hour: Palette, out: HourBuffer): HourBuffer {
+  return mixHoursInto(hour, hour, 0, out);
+}
+
+/** The hour `t` (0–1) of the way from `a` to `b`, the whole of it, in a new entry. */
+export function mixHours(a: Palette, b: Palette, t: number): Palette {
+  return mixHoursInto(a, b, t, createHour(a));
 }
 
 /** `?sky=<0–1>` (e2e and dev builds): how far the hour is on the way to high summer's, to compare the two and what lies between. */

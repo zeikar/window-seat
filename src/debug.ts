@@ -19,10 +19,11 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
-import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
+import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO, type Palette } from './palette';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
+import type { LiveHour } from './render/LiveHour';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import type { RideState, StopTarget } from './sim/Ride';
@@ -172,6 +173,10 @@ export interface DebugHandle {
    * glints).
    */
   setSunElevation(deg: number): void;
+  /** Put the hour `t` (0–1) of the way to high summer's in force while riding, as `?sky=` starts at it (render/LiveHour.ts). */
+  setHour(t: number): void;
+  /** The hours put in force since the start, and whether one is still under way. */
+  readonly hour: { readonly changes: number; readonly busy: boolean };
   /**
    * Turn the sun to an azimuth (degrees clockwise from straight out of the window towards frame
    * right, +x, the rear of travel; the palette's convention), keeping its elevation: as {@link
@@ -427,6 +432,8 @@ export function installDebugHandle(
   atmosphere?: Atmosphere,
   sun?: Sun,
   skyLight?: SkyLight,
+  hour?: LiveHour,
+  hourAt?: (t: number) => Palette,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
@@ -578,6 +585,13 @@ export function installDebugHandle(
     setSunElevation(deg: number) {
       if (!atmosphere) throw new Error('no atmosphere');
       atmosphere.setSun(atmosphere.sunAzimuthDeg, deg);
+    },
+    setHour(t: number) {
+      if (!hour || !hourAt) throw new Error('no hour');
+      hour.put(hourAt(t));
+    },
+    get hour() {
+      return { changes: hour?.changes ?? 0, busy: hour?.busy ?? false };
     },
     setSunAzimuth(deg: number) {
       if (!atmosphere) throw new Error('no atmosphere');

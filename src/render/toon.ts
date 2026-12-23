@@ -102,8 +102,10 @@ export interface LookUniforms {
 export interface Look {
   readonly uniforms: LookUniforms;
   readonly ramp: DataTexture;
-  /** The palette last applied. */
+  /** The palette last applied. It may be written over in place: compare {@link changes}, never the object. */
   palette: Palette;
+  /** How many times a palette has been applied. */
+  changes: number;
 }
 
 /** Light level (0 shadow … 1 lit) of the ramp band an `N·L` falls in; mirrors the shader. */
@@ -213,7 +215,7 @@ export function createLook(palette: Palette): Look {
     uSunCascadeSplit: { value: 1e30 },
     uSunShadowFar: { value: 0 },
   };
-  const look: Look = { uniforms, ramp, palette };
+  const look: Look = { uniforms, ramp, palette, changes: 0 };
   applyPalette(look, palette);
   return look;
 }
@@ -308,6 +310,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   writeRampData(palette.ramp, image.data, image.width);
   look.ramp.needsUpdate = true;
   look.palette = palette;
+  look.changes++;
 }
 
 // GLSL shared by the look's materials. Colours are linear; `colorspace_fragment` converts.

@@ -71,7 +71,7 @@ export interface EngineOptions {
    * next frame.
    */
   readonly uploads?: () => readonly Texture[];
-  /** The hour: its exposure before tone mapping, and the post chain's strengths and tints. */
+  /** The hour it starts at: its exposure before tone mapping, its grade, and the post chain's strengths and tints ({@link Engine.setHour}). */
   readonly palette: Palette;
   /** The tone-mapping operator; default TONE_MAPPING. */
   readonly toneMapping?: ToneMappingName;
@@ -79,19 +79,19 @@ export interface EngineOptions {
    * The colour grade (#59): the palette's by default; `false` leaves the tone-mapped image as it
    * is (`?grade=0`, to compare and measure).
    */
-  readonly grade?: GradeParams | false;
+  readonly grade?: false;
   /** The baked screen-space dither the final pass adds; required by the `hdr` path. */
   readonly dither?: Texture;
   /**
-   * Ambient occlusion on the presets that have it (#57): its tint and strength, by default the
-   * palette's; `false` turns it off on every preset (`?ao=0`, to compare and measure).
+   * Ambient occlusion on the presets that have it (#57), in the palette's tint and strength; `false`
+   * turns it off on every preset (`?ao=0`, to compare and measure).
    */
-  readonly ao?: AoLook | false;
+  readonly ao?: false;
   /**
    * Bloom on the presets that have it (#58), at the palette's strength by default; `false` turns
    * it off on every preset (`?bloom=0`, to compare and measure).
    */
-  readonly bloom?: { readonly strength: number } | false;
+  readonly bloom?: false;
   /**
    * The depth-edge lines on the presets that have them (#56): the shadow tint that colours the
    * ink (the look's `uShadowTint` by reference, so a palette change reaches it). Without it,
@@ -161,11 +161,13 @@ export class Engine {
   private readonly forcedPath: RenderPath | null;
   private readonly dither: Texture | null;
   /** AO's tint and strength on the `hdr` path; null with AO off. */
-  private readonly aoLook: AoLook | null;
+  private readonly aoLook: Writable<AoLook> | null;
   /** Bloom's strength on the `hdr` path; null with bloom off. */
-  private readonly bloomStrength: number | null;
+  private bloomStrength: number | null;
   /** The shafts' strength and the sun's direction; null without the sun. */
-  private readonly shaftLook: ShaftLook | null;
+  private readonly shaftLook: Writable<ShaftLook> | null;
+  /** Whether the hour's grade is drawn (not `?grade=0`). */
+  private readonly graded: boolean;
   /**
    * The grade in force: what the LUT is baked from, and what every material reads on the `direct`
    * path.
@@ -205,20 +207,20 @@ export class Engine {
     this.hdrSupported = options.dither !== undefined && this.renderer.extensions.has('EXT_color_buffer_float');
     this.dither = options.dither ?? null;
     this.forcedPath = options.renderPath ?? null;
-    this.aoLook = options.ao === false ? null : (options.ao ?? { tint: options.palette.aoTint, strength: options.palette.aoStrength });
-    this.bloomStrength = options.bloom === false ? null : (options.bloom?.strength ?? options.palette.bloomStrength);
-    this.shaftLook = options.sunDirection ? { strength: options.palette.shaftStrength, sunDirection: options.sunDirection } : null;
+    // What the hour sets here: all of it is written by setHour, below.
+    this.aoLook = options.ao === false ? null : { tint: 0, strength: 0 };
+    this.bloomStrength = options.bloom === false ? null : 0;
+    this.shaftLook = options.sunDirection ? { strength: 0, sunDirection: options.sunDirection } : null;
+    this.graded = options.grade !== false;
     installDirectGrade();
-    this.gradeUniforms = createGradeUniforms(options.grade === false ? IDENTITY_GRADE : (options.grade ?? options.palette));
+    this.gradeUniforms = createGradeUniforms();
+    this.setHour(options.palette);
     this.onRenderPathChange = options.onRenderPathChange;
     this.edgeShadowTint = options.edgeShadowTint;
     this.onDepthEdgesChange = options.onDepthEdgesChange;
     this.onViewport = options.onResize;
     this.uploads = options.uploads;
-    // Behind the sky dome: the horizon's colour, so a first frame never flashes.
-    this.renderer.setClearColor(options.palette.skySunward[0]);
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
-    this.renderer.toneMappingExposure = options.palette.exposure;
     // renderer.info counts a whole frame (the scene and every pass): reset by renderFrame.
     this.renderer.info.autoReset = false;
     options.container.appendChild(this.renderer.domElement);
@@ -272,7 +274,47 @@ export class Engine {
   }
 
   /**
-   * Change the grade (a palette change): every material reads the new one at its next draw, and the
+   * Put an hour in force here: the exposure, the clear colour, the occlusion's, the bloom's and the
+   * shafts' looks, all at the next draw, and the grade. Low's materials read that at their next draw
+   * too; the LUT is baked again some layers a frame ({@link renewGrade}), and until it is whole the old
+   * one grades. Allocates nothing. Everything the engine takes from the palette is written here, at the
+   * start too, so nothing can be read there and forgotten here.
+   */
+  setHour(palette: Palette): void {
+    // Behind the sky dome: the horizon's colour, so a first frame never flashes.
+    this.renderer.setClearColor(palette.skySunward[0]);
+    this.renderer.toneMappingExposure = palette.exposure;
+    if (this.aoLook) {
+      this.aoLook.tint = palette.aoTint;
+      this.aoLook.strength = palette.aoStrength;
+    }
+    if (this.bloomStrength !== null) {
+      this.bloomStrength = palette.bloomStrength;
+      this.chain?.setBloomStrength(palette.bloomStrength);
+    }
+    if (this.shaftLook) this.shaftLook.strength = palette.shaftStrength;
+    writeGrade(this.gradeUniforms, this.graded ? palette : IDENTITY_GRADE);
+    // Without a chain nothing reads the LUT: applyQuality brings it up to the hour when one does.
+    if (this.chain) this.lut?.renew(this.gradeUniforms);
+  }
+
+  /** Whether the grade's LUT is still being baked for the hour in force. */
+  get gradeBusy(): boolean {
+    return this.lut?.busy ?? false;
+  }
+
+  /** The next layers of the LUT for the hour in force, if it wants any: once a frame. Allocates nothing. */
+  renewGrade(): void {
+    this.lut?.step();
+  }
+
+  /** Whether the frame loop runs (started, visible and not paused). */
+  get looping(): boolean {
+    return this.rafId !== 0;
+  }
+
+  /**
+   * Change the grade alone (the debug hooks): every material reads the new one at its next draw, and the
    * LUT, if there is one, is baked again in place. Allocates nothing; never from the frame callback.
    */
   setGrade(grade: GradeParams): void {
@@ -498,7 +540,14 @@ export class Engine {
     this.chain?.setBloom(this.bloomStrength !== null ? settings.bloom : null);
     this.chain?.setLens(settings.grade);
     // Low's own path grades in its materials; forced onto this one (`?pipeline=hdr`), it is graded too.
-    if (this.chain && (settings.grade.lut || settings.renderPath === 'direct')) this.lut ??= new GradeLut(this.gradeUniforms);
+    if (this.chain && (settings.grade.lut || settings.renderPath === 'direct')) {
+      if (!this.lut) this.lut = new GradeLut(this.gradeUniforms);
+      else {
+        // The hour may have moved on while nothing read it.
+        this.lut.renew(this.gradeUniforms);
+        this.lut.finish();
+      }
+    }
     this.chain?.setGrade(this.lut?.texture ?? null);
     this.chain?.setEdges(settings.depthEdges);
     const edges = this.chain?.finalPass.edgesOn ?? false;
@@ -624,6 +673,9 @@ export class Engine {
 function createRenderer(): WebGLRenderer {
   return new WebGLRenderer({ antialias: true, depth: true });
 }
+
+/** A look the engine writes over and the post chain reads. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
 function clampSway(amount: number): number {
   return Number.isFinite(amount) ? Math.min(Math.max(amount, 0), 1) : 0;
