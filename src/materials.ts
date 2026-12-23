@@ -442,7 +442,30 @@ export const WATERS = {
   river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1 },
   sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1 },
 } as const;
+/**
+ * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
+ * in place of its `rise`, `graze` and `clouds` above, which are Low's. A low sun's paddy is the brightest
+ * thing on the ground: it takes all of the clouds' light, nearly as much of it close by as far off,
+ * from a little higher in the sky than the hills behind it stand.
+ * `glow`: how far the water turns to the sun's own glow (times `level`) where one looks towards it.
+ */
+export const PADDY_MIRROR = { rise: 0.16, graze: 0.35, clouds: 1, glow: 0.55, level: 0.85 } as const;
 export type WaterKey = keyof typeof WATERS;
+
+/**
+ * A paddy's rice as the ground paints it (render/worldMaterials.ts), in a just planted field and
+ * a full one: `wide`, a row's width in rows; `far`, how far the plants hide the water past where the
+ * preset's blades stand; and on Low, which has none, `tint`, the green over the whole water, and
+ * `line`, how strong the rows are on it, faint enough to read as rice and not as stripes, gone
+ * between `fadeM` out (m, lateral). `shade`: how much of the water their shade
+ * and stems hide in a full field.
+ */
+export const PADDY_ROWS = {
+  young: { wide: 0.16, far: 0.22, tint: 0.05, line: 0.6 },
+  full: { wide: 0.34, far: 0.8, tint: 0.34, line: 0.55 },
+  fadeM: [24, 44],
+  shade: 0.6,
+} as const;
 
 /**
  * The sun's glints on every water, as multiples of the palette's sun glow, so in HDR. Both are

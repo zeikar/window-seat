@@ -52,7 +52,7 @@ import { MAX_CONCRETE, MAX_GIRDERS, MAX_RAILING } from './bridgeLayer';
 import { MAX_WALL_PIECES } from './coastLayer';
 import { MAX_FAR_VALLEYS, MAX_VALLEYS } from './riverLayer';
 import { GroundWriter, MAX_LAND_QUADS, writeLandUse } from './roads';
-import { MAX_LEVEE_QUADS, MAX_LEVEED_PADDIES, QUADS_PER_PADDY, writeLevees } from './parcels';
+import { MAX_LEVEE_QUADS, MAX_LEVEED_PADDIES, MAX_LUMP_QUADS, QUADS_PER_PADDY, writeLevees } from './parcels';
 
 /** How many quads a chunk's lanes, farm tracks and ditches are drawn with (render/roads.ts). */
 function landQuads(chunk: ChunkDescription): number {
@@ -186,7 +186,7 @@ describe('World', () => {
     expect(walls).toBeGreaterThan(0);
     expect(strips).toBeLessThanOrEqual(0.8 * MAX_GROUND_STRIPS);
     expect(paddies).toBeLessThanOrEqual(0.8 * MAX_LEVEED_PADDIES);
-    expect(levees).toBeLessThanOrEqual(paddies * QUADS_PER_PADDY);
+    expect(levees).toBeLessThanOrEqual(paddies * QUADS_PER_PADDY + MAX_LUMP_QUADS);
     expect(levees).toBeGreaterThan(0);
     expect(quads).toBeLessThanOrEqual(0.8 * MAX_LAND_QUADS);
     expect(quads).toBeGreaterThan(0);
