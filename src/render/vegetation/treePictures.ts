@@ -38,6 +38,23 @@ export interface TreePicture {
 
 export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, under: 1.65, canopy: 2 };
 
+/**
+ * The outline a style's trees are painted within, whichever of them and whichever part: three rows
+ * up the picture, as heights and half-widths (shares of the picture's). A card cut to it has the
+ * same picture and a sixth to a third less empty area. treePictures.test.ts holds the dabs inside.
+ */
+export const OUTLINES: Readonly<Record<Exclude<TreeStyle, 'canopy'>, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
+  round: { up: [0, 0.32, 0.98], half: [0.03, 1.03, 1] },
+  tall: { up: [0, 0.38, 1], half: [0.06, 1.05, 0.86] },
+  wide: { up: [0, 0.5, 1], half: [0.04, 1.05, 0.9] },
+  fruit: { up: [0, 0.36, 0.98], half: [0.03, 1.03, 1] },
+  sugi: { up: [0, 0.32, 1], half: [0.77, 1, 0.23] },
+  hinoki: { up: [0, 0.48, 1], half: [0.87, 1.05, 0.35] },
+  bamboo: { up: [0, 0.28, 1], half: [0.25, 1, 1.01] },
+  bush: { up: [0, 0.54, 0.88], half: [1.02, 0.98, 0.35] },
+  under: { up: [0, 0.68, 0.86], half: [0.98, 0.98, 0.81] },
+};
+
 interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** Left out of the whole tree's picture, which is seen from afar. */ fine?: boolean; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
 interface Crown { x: number; y: number; rx: number; ry: number }
 interface Limb { x0: number; y0: number; w0: number; x1: number; y1: number; w1: number; bow: number; z: number }

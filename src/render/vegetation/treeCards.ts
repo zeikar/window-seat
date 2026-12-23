@@ -1,14 +1,14 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
-import { RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
+import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
 import { hash01 } from '../../sim/random';
 import type { Tree } from '../../world/forests';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
-import { ATLAS_LEVELS, picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
+import { ATLAS_LEVELS, OUTLINES, picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
 import type { Wind } from './wind';
 
 /*
@@ -33,6 +33,8 @@ export interface TreeDetail {
   readonly farTexels: number;
   /** Rows of crowns on the nearest ridge, at most; half as many on the next. */
   readonly ridgeRows: number;
+  /** The share of a tunnel hill's trees that is drawn (world/hillWoods.ts), of the near ones and those farther up. */
+  readonly hill: readonly [near: number, far: number];
 }
 
 /** A preset's pictures: every tree whole, for the far ones and the woods' crowns, and in two parts for the near ones. */
@@ -65,6 +67,19 @@ export function cardGrid(n: number): BufferGeometry {
   return g;
 }
 
+/** Low's card: cut to its tree's outline (OUTLINES), so that it draws less of nothing. `position.z` is the row's number, from 1. */
+export function outlineCard(): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array([0, 1, 2].flatMap((row) => [-0.5, row / 2, row + 1, 0.5, row / 2, row + 1])), 3));
+  g.setIndex([0, 2].flatMap((o) => [o, o + 1, o + 3, o, o + 3, o + 2]));
+  return g;
+}
+
+/** The styles by the number an instance gives. */
+const OUTLINE_STYLES = Object.keys(OUTLINES) as (keyof typeof OUTLINES)[];
+
+/** How deep a tree's foot stands in the ground (m). */
+const FOOT_M = 0.05;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 /**
@@ -78,7 +93,11 @@ vec4 pictureTexel(sampler2D pictures, vec2 uv, vec4 within, out float lod) {
   vec2 dy = dFdy(uv * size);
   lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, LEVELS);
   vec2 inset = 0.5 * exp2(ceil(lod)) / size;
-  return textureLod(pictures, clamp(uv, within.xy + inset, within.zw - inset), lod);
+  // Read plainly, at that same level: one asked for by number costs a software renderer much more.
+  vec2 at = clamp(uv, within.xy + inset, within.zw - inset);
+  vec4 t = texture(pictures, at);
+  // Past the last level that is painted there is nothing to read.
+  return lod > LEVELS - 0.6 ? textureLod(pictures, at, LEVELS) : t;
 }
 `;
 
@@ -109,32 +128,51 @@ ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SHADOW_VERTEX_GLSL}
 #endif
+// Each style's outline: its rows' heights, and their half-widths.
+const vec3 OUTLINE_UP[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map((s) => `vec3(${OUTLINES[s].up.map(f).join(', ')})`).join(', ')});
+const vec3 OUTLINE_HALF[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map((s) => `vec3(${OUTLINES[s].half.map(f).join(', ')})`).join(', ')});
 void main() {
-  // Foot, tone; width, height, mirror, kind; bulge, its middle's height and half-height, phase; the picture's place.
+  // Foot, tone; width, height, mirror, kind; bulge, its middle's height and half-height, style; the picture's place.
   vec4 a = instanceMatrix[0];
   vec4 b = instanceMatrix[1];
   vec4 c = instanceMatrix[2];
   vec4 r = instanceMatrix[3];
-  vUv = r.xy + r.zw * vec2(position.x * b.z + 0.5, position.y);
+  // Its place on the card: a card cut to its tree's outline numbers its rows from 1.
+  vec2 at = position.xy;
+  if (position.z > 0.5) {
+    int row = int(position.z - 0.5);
+    at = vec2(position.x * OUTLINE_HALF[int(c.w)][row], OUTLINE_UP[int(c.w)][row]);
+  }
+  vUv = r.xy + r.zw * vec2(at.x * b.z + 0.5, at.y);
   vWithin = vec4(r.xy, r.xy + r.zw);
   // How far this part of the crown stands out: round, or for a conifer round its trunk, less towards its tip.
-  float u = position.x * 2.0;
-  float v = (position.y - c.y) / c.z;
+  float u = at.x * 2.0;
+  float v = (at.y - c.y) / c.z;
   float ridge = step(1.5, b.w);
-  float round = b.w > 0.5 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * position.y) * smoothstep(-0.02, 0.15, position.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
-  vec3 local = a.xyz + vec3(position.x * b.x, position.y * b.y, c.x * round);
+  float round = b.w > 0.5 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * at.y) * smoothstep(-0.02, 0.15, at.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
+  vec3 local = a.xyz + vec3(at * b.xy, c.x * round);
+  // How high up the tree, wherever it stands; a ridge's card, how high above the plain.
+  float up = ridge > 0.5 ? local.y : at.y * b.y - ${f(FOOT_M)};
   vec2 gust = vec2(0.0);
 #ifdef TREE_GUSTS
   vec2 ground = vec2(uGustOrigin + a.x, -a.z);
   gust = textureLod(uGustMaps, vec3(ground / ${f(WIND.gustTileM)} + uGustOffset, uGustLayer), 0.0).rg;
 #endif
   vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
-  local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(local.y, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
-  local.x += (1.0 - ridge) * sin(uFlutterPhase + c.w + 9.0 * position.x + 7.0 * position.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, position.y);
+  local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(up, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
+  local.x += (1.0 - ridge) * sin(uFlutterPhase + 40.0 * a.w + 9.0 * at.x + 7.0 * at.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, at.y);
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
   gl_Position = projectionMatrix * mv;
   #ifndef TREE_DEPTH
+    // On a tunnel's hill (its foot off the plain) a crown stands clear of the slope beside it, which
+    // would cut the flat card along a line: it is drawn as deep as if nearer the eye (HILL_WOODS.clearOfSlope),
+    // though never before the portal's face, nor before one that stood nearer it.
+    if (ridge < 0.5 && abs(a.y + ${f(FOOT_M)}) > 0.01) {
+      float nearer = min(${(HILL_WOODS.clearOfSlope / 2.12).toFixed(4)} * b.x / length(mv.xyz), 0.8 * (-${f(PORTAL_FACE_LATERAL + 0.2)} - world.z) / (cameraPosition.z - world.z));
+      vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - clamp(nearer, 0.0, 0.7)), 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }
     // What is one for the whole card, or nearly: its five greens, the key from the sun's side (never
     // quite behind the tree nor quite level) in the picture's own frame, and the air before it.
     int k = ridge > 0.5 ? 10 : (b.w > 0.5 ? 5 : 0);
@@ -157,7 +195,7 @@ void main() {
     vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
     vKeep = white - black;
     vAir = black;
-    vHeight = local.y;
+    vHeight = up;
     sunShadowVertex(world.xyz + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
@@ -238,8 +276,6 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
 
 const STYLES: Record<Tree['kind'] | 'fruit' | 'under', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'] };
 const SALT_TREE_CARD = 0x9d00;
-/** How deep a tree's foot stands in the ground (m). */
-const FOOT_M = 0.05;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
 export interface TreePick {
@@ -270,7 +306,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   const bush = p.style === 'bush' || p.style === 'under';
   const o = n * 16;
   out[o] = t.x;
-  out[o + 1] = -FOOT_M;
+  out[o + 1] = (t.ground ?? 0) - FOOT_M;
   out[o + 2] = -t.lateral - back * t.crown;
   out[o + 3] = pick.tone;
   out[o + 4] = t.crown * 2.12;
@@ -280,7 +316,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 8] = bulge * t.crown;
   out[o + 9] = bush ? 0.35 : 0.62;
   out[o + 10] = bush ? 0.6 : 0.42;
-  out[o + 11] = pick.tone * 40;
+  out[o + 11] = OUTLINE_STYLES.indexOf(p.style as keyof typeof OUTLINES);
   out[o + 12] = p.x / atlas.width;
   out[o + 13] = p.y / atlas.height;
   out[o + 14] = p.w / atlas.width;

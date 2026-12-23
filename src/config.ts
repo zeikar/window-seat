@@ -69,7 +69,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1 },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2] },
   },
   medium: {
     renderPath: 'hdr',
@@ -86,7 +86,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
   },
   high: {
     renderPath: 'hdr',
@@ -103,7 +103,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
   },
   ultra: {
     renderPath: 'hdr',
@@ -120,7 +120,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
   },
 } as const;
 /**
@@ -1523,6 +1523,23 @@ export const TUNNEL_HILL_FLANK_START_M = 5;
 export const TUNNEL_HILL_FLANK_RUN = 1.2;
 /** Where the hill meets the ground, it sinks this far below the datum (m), so it never flickers against the fields. */
 export const TUNNEL_HILL_SINK_M = 1;
+/**
+ * The woods on a tunnel's hill (world/hillWoods.ts): its cells' size (m) and the shares of them with
+ * a tree where the wood is full, near the line and farther up; the hill's height above the field at
+ * which the wood begins and is full (`edgeM`); how high the treetops laid over the ground between
+ * are (`topsM`) and how much light they have (`shade`); how near the portal face's edge a crown may
+ * come (`clearM`); how much of the stands are sugi, and how long a stand is (m); the share of the
+ * cells without a tree that hold a mound of undergrowth (`scrub`); the hill's height along which the
+ * band of scrub at its foot runs (`footM`); the bushes and young trees on the bank beside a portal's
+ * face (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
+ * a tree is let into the slope for (`seat`), and how many of them nearer the eye its card is drawn, clear
+ * of the slope (`clearOfSlope`); and how far to the side the train can see (a tangent, to a
+ * 21:9 window's edge).
+ */
+export const HILL_WOODS = {
+  pitchM: 4.4, share: [0.95, 0.55], edgeM: [0.2, 2.2], topsM: 7.5, shade: 0.6, clearM: 0.6, cedar: 0.6, standM: 26,
+  scrub: 0.5, footM: 0.35, bank: 14, bankFootM: 1, seat: 0.2, clearOfSlope: 1.8, viewTan: 1.15,
+} as const;
 /**
  * Far ridges in the mountain biome, round every tunnel: each layer, nearest first, rises by this
  * share of its height where the mountain weight is 1 (and in proportion to the weight elsewhere).
