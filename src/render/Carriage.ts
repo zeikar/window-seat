@@ -624,6 +624,9 @@ function stainlessGeometry(): BufferGeometry {
 function strapGeometry(): BufferGeometry {
   const s = STRAPS;
   const band = box([-s.width / 2, s.width / 2], [-s.length, 0], [-s.thickness / 2, s.thickness / 2]);
+  // Its two ends, hidden in the sleeve and the socket, are left out: every strap is drawn twice.
+  const faces = Array.from(band.getIndex()!.array);
+  band.setIndex([...faces.slice(0, 12), ...faces.slice(24)]);
   // Three tubular segments make the ring a triangle; turned so a corner points up to the band.
   const handle = new TorusGeometry(s.handleRadius, s.handleTube, 8, 3);
   handle.rotateZ(Math.PI / 2);
@@ -638,7 +641,7 @@ function strapGeometry(): BufferGeometry {
     color.setXYZ(i, c.r, c.g, c.b);
   }
   const [along, wall] = s.sleeve;
-  const sleeve = rod(s.railRadius + wall, along / 2, s.railRadius, 0, 8);
+  const sleeve = rod(s.railRadius + wall, along / 2, s.railRadius, 0, 6);
   const [w, h, d] = s.socket;
   const socket = box([-w / 2, w / 2], [-s.length - h * 0.3, -s.length + h * 0.7], [-d / 2, d / 2]);
   const parts = [tinted(band, CARRIAGE.strapBand), handle, tinted(sleeve, CARRIAGE.strapSleeve), tinted(socket, CARRIAGE.strapSleeve)];

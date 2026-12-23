@@ -3,13 +3,13 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  CircleGeometry,
   Color,
   ExtrudeGeometry,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
-  PlaneGeometry,
   ShaderMaterial,
   Shape,
 } from 'three';
@@ -106,7 +106,9 @@ void main() {
   vec3 c = mix(uWallLow, uWall, smoothstep(${f(TRACK_BED_HEIGHT + 0.5)}, ${f(TRACK_BED_HEIGHT + 0.9)}, vY));
   c = mix(c, uArch, smoothstep(${f(TUNNEL_ARCH_CENTRE - 0.2)}, ${f(TUNNEL_ARCH_CENTRE + 0.8)}, vY));
   // Faint streaks down the concrete, a few per metre, so the wall's movement reads between lamps.
-  float streak = fract(sin(floor(vX * 1.7) * 12.9898) * 43758.5453);
+  // (The lining fills the window, so their lightness is a square's fraction and not a sine's.)
+  float cell = floor(vX * 1.7);
+  float streak = fract(cell * (cell * 0.1373 + 0.7549));
   c *= 0.92 + 0.12 * streak;
   // The joints between the lining's rings (chunk-local x: they run on across chunk edges).
   float d = abs(fract(vX / ${f(TUNNEL_JOINT_M)} + 0.5) - 0.5) * ${f(TUNNEL_JOINT_M)};
@@ -147,7 +149,7 @@ void main() {
 }
 `;
 
-// A lamp's pool of light: brightest at the lamp and fading evenly to nothing at the quad's edge, on rough
+// A lamp's pool of light: brightest at the lamp and fading evenly to nothing at the disc's edge, on rough
 // concrete, whose grain also keeps so soft a slope from showing the display's steps as rings.
 
 const GLOW_VERTEX = /* glsl */ `
@@ -167,31 +169,24 @@ uniform vec3 uColor;
 varying vec2 vUv;
 varying vec2 vWall;
 
-float hash(vec2 p) {
-  p = fract(p * vec2(0.1031, 0.1130));
-  p += dot(p, p.yx + 33.33);
-  return fract((p.x + p.y) * p.x);
-}
-
-// Smooth noise, 0 to 1, one lump a unit.
-float lumps(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = p - i;
-  f *= f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+// Folded waves, 0 to 1, rounded at their turns: uneven enough for concrete, and far cheaper than noise.
+vec2 folds(vec2 p) {
+  vec2 w = abs(fract(p) - 0.5) * 2.0;
+  return w * w * (3.0 - 2.0 * w);
 }
 
 void main() {
-  vec2 q = (vUv - 0.5) * 2.0;
+  vec2 q = vUv * 2.0 - 1.0;
+  float rr = dot(q, q);
   // The concrete: broad stains, longer down the wall than along it, and its coarse grain.
-  float stain = lumps(vWall * vec2(3.1, 1.3));
-  float grain = lumps(mat2(15.0, 11.0, -13.0, 17.0) * vWall);
-  // The stains bend the pool's edge a little, so no ellipse shows.
-  float rr = dot(q, q) * (0.88 + 0.24 * stain);
-  float edge = max(1.0 - rr, 0.0);
-  edge *= edge;
-  float level = (0.72 * exp(-14.0 * rr) + 0.5 * exp(-3.2 * rr)) * edge * edge;
-  level *= 0.74 + 0.32 * stain + 0.2 * grain;
+  vec2 broad = folds(vWall * vec2(1.13, 0.61) + vWall.yx * vec2(0.37, 0.29));
+  vec2 fine = abs(fract(mat2(5.3, 3.1, -3.7, 6.1) * vWall + 0.8 * broad.yx) - 0.5);
+  float stain = 0.6 * broad.x + 0.4 * broad.y;
+  // The stains bend the pool's edge a little, so no ellipse shows. Falling off by powers, it meets the
+  // disc's edge at nothing.
+  float e = max(1.0 - rr * (0.9 + 0.2 * stain), 0.0);
+  float e3 = e * e * e;
+  float level = e3 * (0.48 + 0.72 * e3 * e3) * (0.78 + 0.3 * stain + 0.4 * fine.x * fine.y);
   gl_FragColor = vec4(uColor * level, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -259,7 +254,8 @@ function nearKit(context: LayerContext): NearKit {
   return {
     wallGeometry: wallGeometry(),
     lampGeometry: new BoxGeometry(along, up, out),
-    glowGeometry: new PlaneGeometry(glowAlong * 2, glowUp * 2),
+    // A disc and not a quad, whose corners would be shaded for nothing.
+    glowGeometry: new CircleGeometry(1, 12).scale(glowAlong, glowUp, 1),
     entranceGeometry: portalGeometry('entrance'),
     exitGeometry: portalGeometry('exit'),
     wallMaterial: new ShaderMaterial({
