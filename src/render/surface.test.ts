@@ -859,13 +859,14 @@ describe('sun shadows (#55)', () => {
     expect(SUN_SHADOW_FIT_MARGIN_M).toBe(1);
     // Lit from the reach on (Medium 51–60 m, High and Ultra 127.5–150 m), never cut by the box's edge.
     expect(glsl).toContain(normaliseGlsl('float fade = smoothstep(uSunShadowFar * 0.8500, uSunShadowFar, vSunViewDepth);'));
-    // Past it no map is read.
-    expect(glsl).toContain(normaliseGlsl('float shadow = 1.0; if (receiveShadow && fade < 1.0) {'));
-    // The fade is mixed in last, after the ground's one edge (#159), or that would cut it to a line.
-    const edge = glsl.indexOf(normaliseGlsl('shadow = smoothstep(0.5 - edge, 0.5 + edge, shadow);'));
-    const fade = glsl.indexOf(normaliseGlsl('return mix(shadow, 1.0, fade);'));
-    expect(edge).toBeGreaterThan(glsl.indexOf(normaliseGlsl('if (receiveShadow && fade < 1.0) {')));
-    expect(fade).toBeGreaterThan(edge);
+    expect(glsl).toContain(normaliseGlsl('if (fade >= 1.0) return 1.0;'));
+    expect(glsl).toContain(normaliseGlsl('return mix(shadow, 1.0, fade);'));
+    // The fade is mixed in last: the ground's one edge (#159) is cut within a tap, or it would cut the fade to a line.
+    const edge = glsl.indexOf(normaliseGlsl('return smoothstep(0.5 - edge, 0.5 + edge, lit);'));
+    expect(edge).toBeGreaterThan(-1);
+    expect(edge).toBeLessThan(glsl.indexOf(normaliseGlsl('float sunShadow() {')));
+    const whole = glsl.slice(glsl.indexOf(normaliseGlsl('float sunShadow() {')));
+    expect(whole.split(normaliseGlsl('#else float sunShadow()'))[0]).not.toContain(normaliseGlsl('shadow = smoothstep('));
     // The second cascade takes over across the split ± the margin, where both boxes hold the view.
     expect(glsl).toContain(
       normaliseGlsl('float blend = smoothstep(uSunCascadeSplit - 1.0000, uSunCascadeSplit + 1.0000, vSunViewDepth);'),
@@ -875,6 +876,23 @@ describe('sun shadows (#55)', () => {
         'if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);',
       ),
     );
+  });
+});
+
+describe('the ground’s shadow edge (#159)', () => {
+  it('lies only where the first tap’s four texels differ, so taking the other taps there alone loses none', () => {
+    // The tent's weights a texel along one axis, as its two bilinear taps spread them: the middle two are the first tap's.
+    for (let f = 0; f <= 1; f += 0.05) {
+      const w0 = 3 - 2 * f;
+      const w1 = 1 + 2 * f;
+      const taps = [(2 - f) / w0, f / w1];
+      const weights = [w0 * (1 - taps[0]!), w0 * taps[0]!, w1 * (1 - taps[1]!), w1 * taps[1]!].map((w) => w / 4);
+      expect(weights.reduce((a, b) => a + b)).toBeCloseTo(1, 12);
+      expect(Math.min(...weights)).toBeGreaterThan(-1e-12);
+      // Squared over both axes: with all four lit at least 9/16 is lit, with none at most 7/16; the edge is at a half.
+      expect((weights[1]! + weights[2]!) ** 2).toBeCloseTo(9 / 16, 12);
+    }
+    expect(normaliseGlsl(SHADOW_FRAGMENT_GLSL)).toContain(normaliseGlsl('if (lit > 0.0 && lit < 1.0) lit = sunShadowEdge(map, cascade.shadowMapSize, c);'));
   });
 });
 
