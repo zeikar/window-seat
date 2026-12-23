@@ -314,7 +314,7 @@ Definitions the budgets use:
 ### Depth bands and speed
 
 - Bands are placed at distances chosen so parallax reads clearly: near (5–15 m), middle (20–150 m), far (300 m–3 km), sky.
-- Far mountain ridges are a few layered silhouette strips generated from 1D noise, not terrain, at aerial-perspective steps. Their slopes are only painted on, from the same noise and a baked tile, and the two nearer ones' woods are rows of cards.
+- Far mountain ridges are a few layered silhouette strips generated from 1D noise, not terrain, at aerial-perspective steps. Their slopes are only painted on, from the same noise and a baked tile, and the two nearer ones' woods are rows of cards over a slope laid with the same painted treetops (on Low one row, at the crest).
 - Cruise speed is a setting (default around 60 km/h, the speed of a rural local), with exponential easing toward the target.
 
 ### Stations, crossings, tunnels
