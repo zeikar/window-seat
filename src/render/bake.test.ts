@@ -106,7 +106,9 @@ describe('painting', () => {
     // Warm, as the sand colours are.
     expect(red).toBeGreaterThan(blue);
   });
+});
 
+describe('seat moquette', () => {
   it('weaves one small figure over and over, so that no tile or seam shows in it', () => {
     const r = paintMoquette(BAKE_SEED);
     const figure = 32;
