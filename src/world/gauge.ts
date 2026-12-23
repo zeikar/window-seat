@@ -17,6 +17,7 @@ import {
 import { shoreFootprints } from './coast';
 import { farmThingFootprints, greenhouseFootprints } from './farmland';
 import { treeFootprints } from './forests';
+import { hillWoodFootprints } from './hillWoods';
 import { hamletEdgeFootprints } from './hamletEdges';
 import { crossingFootprints } from './crossings';
 import { landDitchFootprints, landParcelFootprints, landRoadFootprints } from './landuse';
@@ -184,6 +185,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   tunnelLampFootprints,
   tunnelPortalFootprints,
   tunnelHillFootprints,
+  hillWoodFootprints,
   landRoadFootprints,
   landDitchFootprints,
   landParcelFootprints,

@@ -162,14 +162,14 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.bounds.makeEmpty();
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
-    for (const t of [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral)) {
+    for (const t of [...chunk.middle.trees, ...chunk.middle.hillTrees].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;
       if (two) putCard(t, pick, pictures[pick.leaves]!, size, TREE_CARDS.bulge, 0, this.crowns.instanceMatrix.array, crowns++);
       putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, two ? TREE_CARDS.back : 0, this.flat.instanceMatrix.array, flat++);
       const r = t.crown * 1.06 + treeSway(t.height);
-      this.bounds.expandByPoint(corner.set(t.x - r, -0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, t.height, -t.lateral + t.crown));
+      this.bounds.expandByPoint(corner.set(t.x - r, (t.ground ?? 0) - 0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, (t.ground ?? 0) + t.height, -t.lateral + t.crown));
     }
     show(this.flat, flat, this.bounds);
     show(this.crowns, crowns, this.bounds);
@@ -205,7 +205,7 @@ function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
 export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
-    for (const t of chunk.middle.trees) {
+    for (const t of [...chunk.middle.trees, ...chunk.middle.hillTrees]) {
       const ahead = chunk.start + t.x - distance;
       const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
       let from = ahead - half;

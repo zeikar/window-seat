@@ -66,6 +66,8 @@ export function cardGrid(n: number): BufferGeometry {
   return g;
 }
 
+/** How deep a tree's foot stands in the ground (m). */
+const FOOT_M = 0.05;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 /**
@@ -124,13 +126,15 @@ void main() {
   float ridge = step(1.5, b.w);
   float round = b.w > 0.5 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * position.y) * smoothstep(-0.02, 0.15, position.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
   vec3 local = a.xyz + vec3(position.x * b.x, position.y * b.y, c.x * round);
+  // How high up the tree, wherever it stands; a ridge's card, how high above the plain.
+  float up = ridge > 0.5 ? local.y : position.y * b.y - ${f(FOOT_M)};
   vec2 gust = vec2(0.0);
 #ifdef TREE_GUSTS
   vec2 ground = vec2(uGustOrigin + a.x, -a.z);
   gust = textureLod(uGustMaps, vec3(ground / ${f(WIND.gustTileM)} + uGustOffset, uGustLayer), 0.0).rg;
 #endif
   vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
-  local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(local.y, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
+  local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(up, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
   local.x += (1.0 - ridge) * sin(uFlutterPhase + c.w + 9.0 * position.x + 7.0 * position.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, position.y);
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
@@ -158,7 +162,7 @@ void main() {
     vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
     vKeep = white - black;
     vAir = black;
-    vHeight = local.y;
+    vHeight = up;
     sunShadowVertex(world.xyz + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
@@ -252,8 +256,6 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
 
 const STYLES: Record<Tree['kind'] | 'fruit' | 'under', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'] };
 const SALT_TREE_CARD = 0x9d00;
-/** How deep a tree's foot stands in the ground (m). */
-const FOOT_M = 0.05;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
 export interface TreePick {
@@ -284,7 +286,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   const bush = p.style === 'bush' || p.style === 'under';
   const o = n * 16;
   out[o] = t.x;
-  out[o + 1] = -FOOT_M;
+  out[o + 1] = (t.ground ?? 0) - FOOT_M;
   out[o + 2] = -t.lateral - back * t.crown;
   out[o + 3] = pick.tone;
   out[o + 4] = t.crown * 2.12;

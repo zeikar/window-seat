@@ -66,6 +66,8 @@ export interface Tree {
   fruit?: true;
   /** A windbreak's cedar (world/farmland.ts): in the open, its boughs reach down to the ground. */
   low?: true;
+  /** Its foot above the ground datum (m), where it stands on a hill (world/hillWoods.ts). */
+  ground?: number;
   /** The woods' undergrowth: a `bush` lower than it is wide. */
   under?: true;
 }
