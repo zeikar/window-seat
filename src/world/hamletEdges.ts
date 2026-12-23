@@ -8,6 +8,7 @@ import {
   HAMLET_WALL_SHARE,
 } from '../config';
 import { hash01 } from '../sim/random';
+import { farmEdges } from './farmland';
 import type { FootprintSource } from './gauge';
 import { lotBox, type HamletLot, type LotFront } from './hamlets';
 import { landUseIn, type LandAxis, type LandBox, type LandParcel, type LandUse } from './landuse';
@@ -218,8 +219,8 @@ function lotEdges(seed: number, p: LandParcel, lot: HamletLot, land: LandUse, lo
 export function generateHamletEdges(seed: number, start: number, end: number): HamletEdge[] {
   const land = landUseIn(seed, start - REACH, end + REACH);
   const lots = land.parcels.filter((p) => p.lot);
-  if (lots.length === 0) return [];
   const all: HamletEdge[] = [];
+  for (const p of land.parcels) if (p.farm) all.push(...farmEdges(seed, p, p.farm));
   for (const p of lots) if (p.lot && p.x1 > start && p.x0 < end) lotEdges(seed, p, p.lot, land, lots, all);
   const here = all.filter((e) => e.x1 > start && e.x0 < end);
   for (const e of here) {

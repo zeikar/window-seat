@@ -45,6 +45,7 @@ import type { BakedTextures } from './bake';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { solid, turned } from './parts';
 import { poleFittingGeometries, PoleFittings, poleGeometry, type PoleFittingGeometries } from './poles';
+import { MAX_BANK_QUADS, writeBank } from './banks';
 import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
 import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays, type GroundKind } from './roads';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial, createWireMaterial, type Look } from './surface';
@@ -179,11 +180,11 @@ export interface FarChunk {
  * not at all (`none`), leaving the strip to a feature layer that draws that cover itself. The
  * table lives in render/layers.ts (GROUND_COVER_DRAW).
  */
-export type GroundDraw = 'paddy' | 'field' | 'grass' | 'yard' | 'garden' | 'none';
+export type GroundDraw = 'paddy' | 'field' | 'grass' | 'yard' | 'garden' | 'bank' | 'none';
 export type GroundCoverDraw = Readonly<Record<GroundCover, GroundDraw>>;
 
 /** The ground material's `aKind` for a drawn strip (render/roads.ts, GROUND_KIND). */
-export function groundKind(draw: Exclude<GroundDraw, 'none'>): GroundKind {
+export function groundKind(draw: Exclude<GroundDraw, 'none' | 'bank'>): GroundKind {
   return GROUND_KIND[draw];
 }
 
@@ -631,7 +632,7 @@ export class MiddleSlot {
   constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.coverDraw = coverDraw;
     this.group.name = 'middle-chunk';
-    const quads = MAX_GROUND_STRIPS + MAX_LEVEE_QUADS + MAX_LAND_QUADS;
+    const quads = MAX_GROUND_STRIPS + MAX_LEVEE_QUADS + MAX_BANK_QUADS + MAX_LAND_QUADS;
     const index: number[] = [];
     for (let q = 0; q < quads; q++) {
       const v = q * 4;
@@ -668,11 +669,13 @@ export class MiddleSlot {
     w.capacity = MAX_GROUND_STRIPS;
     for (const strip of chunk.middle.groundStrips) {
       const draw = this.coverDraw[strip.cover];
-      // A cover drawn by its own layer leaves no strip here.
-      if (draw !== 'none') writeStrip(w, strip, groundKind(draw));
+      // A cover drawn by its own layer leaves no strip here, and a bank is raised, below.
+      if (draw !== 'none' && draw !== 'bank') writeStrip(w, strip, groundKind(draw));
     }
     w.capacity = w.count + MAX_LEVEE_QUADS;
     for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'paddy') writeLevees(w, strip, chunk.length);
+    w.capacity = w.count + MAX_BANK_QUADS;
+    for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'bank') writeBank(w, strip, chunk.length);
     w.capacity = w.count + MAX_LAND_QUADS;
     writeLandUse(w, chunk);
     const q = w.count;
