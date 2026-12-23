@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { InstancedBufferGeometry, Matrix4, Mesh, type ShaderMaterial, Vector2, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE_ROW_M, WIND } from '../../config';
+import { GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE, WIND } from '../../config';
 import { ACTIVE_PALETTE } from '../../palette';
 import { generateChunk, type ChunkDescription } from '../../world/generate';
 import { footprints } from '../../world/gauge';
@@ -11,6 +11,7 @@ import { getBakedTextures, mapBakeCount } from '../bake';
 import { MIDDLE_LAYERS } from '../layers';
 import { QUALITY_PRESET_NAMES } from '../quality';
 import { createLook } from '../surface';
+import { riceGrowth, riceOffset } from './riceRows';
 import { castsSunShadow, World } from '../World';
 import {
   clumpAt,
@@ -90,10 +91,15 @@ describe('the grass table and placement', () => {
           expect(r.start).toBe(start);
           expect(r.cols).toBeGreaterThanOrEqual(1);
           expect(r.rows).toBeGreaterThanOrEqual(1);
-          // Every grid holds at least the density at its nearest row, so the shader only thins.
+          start += r.cols * r.rows;
+          // The rice's columns are the field's rows, over all of the paddy.
+          if (r.kind === GRASS_KIND.rice) {
+            expect(r.cols * RICE.rowM).toBeGreaterThanOrEqual(r.x1 - r.x0);
+            continue;
+          }
+          // Every other grid holds at least the density at its nearest row, so the shader only thins.
           const dl = (r.l1 - r.l0) / r.rows;
           expect(grassDensity(r.kind, r.l0 + dl / 2, settings) * ((r.x1 - r.x0) / r.cols) * dl).toBeLessThanOrEqual(1.0001);
-          start += r.cols * r.rows;
         }
         expect(t.clumps).toBe(start);
       }
@@ -149,8 +155,11 @@ describe('the grass table and placement', () => {
             c.lateral < strip.lateral1 - wl;
           if (c.kind === GRASS_KIND.rice) {
             if (!inWater) fail(c, 'rice out of the water');
-            const row = (c.lateral - strip.lateral0) / RICE_ROW_M - 0.5;
-            if (Math.abs(row - Math.round(row)) > 1e-6) fail(c, 'rice off its row');
+            const growth = riceGrowth(strip.shade);
+            if (!(growth > 0)) fail(c, 'rice in open water');
+            // Within a few centimetres of a row where it is just planted (grass.ts, RICE_JITTER).
+            const row = (c.x - strip.parcelX0 - riceOffset(c.lateral - strip.lateral0, strip.shade)) / RICE.rowM - 0.5;
+            if (growth < 0.5 && c.lateral > MIDDLE_BAND_MIN + 1 && strip.lateral0 > MIDDLE_BAND_MIN && Math.abs(row - Math.round(row)) * RICE.rowM > 0.08) fail(c, 'rice off its row');
           } else if (strip.cover === 'paddy') {
             if (inWater) fail(c, 'grass in paddy water');
             if (c.kind !== GRASS_KIND.levee) fail(c, 'not levee grass on a levee');
@@ -175,6 +184,7 @@ describe('the grass table and placement', () => {
   it('takes its regions from the parcels: a paddy’s rice inside its levees, a row of levee grass along each levee in reach', () => {
     let paddies = 0;
     let planted = 0;
+    let open = 0;
     // Medium's table has room for all its regions (High's and Ultra's leave the farthest out).
     const range = MEDIUM.rangeM;
     for (let k = 0; k < 120; k++) {
@@ -206,6 +216,10 @@ describe('the grass table and placement', () => {
         // Its rice within them.
         const rice = table.regions.filter((r) => r.kind === GRASS_KIND.rice && r.x0 >= s.x0 && r.x1 <= s.x1 && r.l0 >= s.lateral0 && r.l1 <= s.lateral1);
         if (rice.length > 0) planted++;
+        if (riceGrowth(s.shade) === 0) {
+          open++;
+          expect(rice, where).toEqual([]);
+        }
         for (const r of rice) {
           expect(r.x0, where).toBeGreaterThanOrEqual(s.parcelX0 + wx);
           expect(r.x1, where).toBeLessThanOrEqual(s.parcelX1 - wx);
@@ -213,7 +227,9 @@ describe('the grass table and placement', () => {
       }
     }
     expect(paddies).toBeGreaterThan(20);
-    expect(planted).toBeGreaterThan(paddies / 2);
+    // All but the slivers of those that are not still open water.
+    expect(open).toBeLessThan(paddies / 2);
+    expect(planted).toBeGreaterThan(0.8 * (paddies - open));
   });
 
 
@@ -277,6 +293,8 @@ describe('the grass table and placement', () => {
   it('places each clump on its own grid cell, jittered inside it', () => {
     const table = grassTable(generateChunk(7, 5), HIGH);
     for (const r of table.regions) {
+      // The rice stands on its rows (above).
+      if (r.kind === GRASS_KIND.rice) continue;
       const dx = (r.x1 - r.x0) / r.cols;
       for (let i = r.start; i < r.start + r.cols * r.rows; i += 7) {
         const c = clumpAt(table, i, { ...HIGH, rangeM: 1e9 });

@@ -19,6 +19,7 @@ import {
   POLE_RADIUS,
   POLE_SPACING,
   POLE_SPACING_JITTER,
+  RICE,
   RIDGE_LAYERS,
   WIRE_ATTACH_HEIGHTS,
   WIRE_OFFSETS,
@@ -256,6 +257,8 @@ const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
 /** A parcel's shade, by its id. */
 const SALT_PARCEL_SHADE = 0x4901;
+/** Where a paddy strays in the turn of the rice's stages. */
+const SALT_PADDY_STAGE = 0x4902;
 const SALT_RIDGE = 0x5001;
 const SALT_RIDGE_SWELL = 0x5801;
 /** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
@@ -426,6 +429,16 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
   return samples;
 }
 
+/**
+ * A paddy's shade: its hash like any parcel's, but for how far its rice has come (riceRows.ts reads it
+ * from the shade's RICE.stages-fold fraction). Those stages take turns along the line, each row
+ * of parcels a third of the way on from the one before it, strayed by the hash, so they never bunch up.
+ */
+function paddyShade(seed: number, p: LandParcel, start: number): number {
+  const turn = (start + (p.x0 + p.x1) / 2) / RICE.stageM + parcelRow(p) / 3 + 0.25 * hash01(seed, p.id, SALT_PADDY_STAGE);
+  return (Math.floor(hash01(seed, p.id, SALT_PARCEL_SHADE) * RICE.stages) + (turn - Math.floor(turn))) / RICE.stages;
+}
+
 function generateGround(seed: number, start: number, end: number, land: LandUse, features: readonly LineFeature[]): GroundStrip[] {
   const length = end - start;
   const strips: GroundStrip[] = [];
@@ -436,7 +449,7 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
     const x1 = Math.min(box.x1, length);
     if (x1 <= x0) return;
     const { lateral0, lateral1 } = box;
-    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
     if (p.shrine) {
