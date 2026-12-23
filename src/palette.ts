@@ -474,6 +474,8 @@ export const DUSK: Palette = {
   ambient: 0x10121e,
   skyLightChroma: 0.25,
   rimIntensity: 0.6,
+  // The sun is down: its last light lies on the walls, and flashes in none of them.
+  specularIntensity: 0.12,
 
   // Under the light of a sun gone down: what looks down and towards it is lit, never the tops.
   cloudSun: -0.8,
@@ -557,6 +559,7 @@ export const NIGHT: Palette = {
     { from: 0.4, level: 1 },
   ],
   rimIntensity: 0.35,
+  specularIntensity: 1,
 
   cloudSun: 0,
   cloudShade: 0x1e3670,
