@@ -152,7 +152,7 @@ void main() {
   float aa = max(fwidth(t.a), 0.004);
   float cover = mix(clamp((t.a - 0.5) / aa + 0.5, 0.0, 1.0), t.a, vLook.z) * vLook.y;
   // A heap's foot sinks into the air over the horizon, more here and less there.
-  cover *= mix(smoothstep(-0.3, 1.9, vUp.y + 1.6 * (t.b - 0.4)), 1.0, vLook.z);
+  cover *= mix(smoothstep(-0.3, 1.9, vUp.y + 1.6 * (t.b - 0.4)) * smoothstep(-0.65, -0.1, vUp.y), 1.0, vLook.z);
   // Clear of the sun, wherever it stands.
   float cosSun = dot(normalize(vDir), uSunDir);
   cover *= 1.0 - smoothstep(${Math.cos(CLOUD_SUN_CLEARANCE_DEG * DEG).toFixed(8)}, ${Math.cos((SUN_DISC_RADIUS_DEG + 0.5) * DEG).toFixed(8)}, cosSun);

@@ -58,12 +58,19 @@ class Lane {
     return range[0] + (range[1] - range[0]) * this.draw(k, what);
   }
 
-  /** The tile at a place: never the one its neighbour drew. */
+  /**
+   * The tile at a place: never the one next to it on either side. Every other place draws freely,
+   * and those between them draw from what their two neighbours left; with two tiles they alternate.
+   */
   tileAt(k: number): CloudTile {
     const n = this.tiles.length;
-    const drawn = Math.floor(this.draw(k, DRAW.tile) * n);
-    const before = Math.floor(this.draw(k - 1, DRAW.tile) * n);
-    return this.tiles[drawn === before ? (drawn + 1) % n : drawn]!;
+    if (n < 3) return this.tiles[modulo(k, n)]!;
+    const free = (j: number): number => Math.floor(this.draw(j, DRAW.tile) * n);
+    if (modulo(k, 2) === 0) return this.tiles[free(k)]!;
+    const before = free(k - 1);
+    const after = free(k + 1);
+    let left = Math.floor(this.draw(k, DRAW.tile) * (before === after ? n - 1 : n - 2));
+    for (let i = 0; ; i++) if (i !== before && i !== after && left-- === 0) return this.tiles[i]!;
   }
 
   /** A ride's first tower always stands in the window, at its full size. */

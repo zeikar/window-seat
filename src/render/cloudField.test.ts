@@ -51,6 +51,21 @@ describe('the clouds’ places', () => {
     expect((HOUR_M / 1000) * first.driftDegPerKm).toBeGreaterThan(2 * 37);
   });
 
+  it('never stand two alike side by side', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const field = new CloudField(seed);
+      field.move(seed * 31_000, 0);
+      const { places, tiles } = field;
+      const lanes = CLOUD_LANES.map((_, l) => [...Array(field.count).keys()].filter((i) => places[4 * i + 3] === l).sort((a, b) => places[4 * a]! - places[4 * b]!));
+      lanes.forEach((of, l) => {
+        for (let i = 1; i < of.length; i++) {
+          const [a, b] = [of[i - 1]!, of[i]!].map((o) => `${tiles[4 * o]},${tiles[4 * o + 1]}`);
+          expect(a, `seed ${seed}, lane ${l}, place ${i}`).not.toBe(b);
+        }
+      });
+    }
+  });
+
   it('are written over in place: a move makes no new arrays, and says when a place changed', () => {
     const field = new CloudField(1);
     const { places, tiles, looks, slid } = field;

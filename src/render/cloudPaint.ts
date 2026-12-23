@@ -66,7 +66,7 @@ export type CloudKind = Heap['kind'] | Shred['kind'];
 
 const HEAPS: readonly Heap[] = [
   { kind: 'tower', width: 43, height: 12.8, lump: 0.2, levels: 3, towers: [[0.1, 1, 0.26], [0.36, 0.8, 0.2], [-0.2, 0.9, 0.24], [0.58, 0.54, 0.22], [-0.5, 0.74, 0.22], [-0.78, 0.44, 0.2], [0.82, 0.28, 0.16]] },
-  { kind: 'tower', width: 36, height: 12.4, lump: 0.2, levels: 3, towers: [[-0.04, 1, 0.28], [-0.34, 0.82, 0.2], [0.27, 0.86, 0.22], [0.54, 0.6, 0.22], [-0.6, 0.56, 0.22], [-0.82, 0.34, 0.17], [0.8, 0.34, 0.19]] },
+  { kind: 'tower', width: 36, height: 12.4, lump: 0.2, levels: 3, towers: [[-0.04, 1, 0.28], [-0.34, 0.82, 0.2], [0.27, 0.86, 0.22], [0.5, 0.64, 0.22], [-0.6, 0.56, 0.22], [-0.82, 0.34, 0.17], [0.7, 0.46, 0.2], [0.84, 0.28, 0.15]] },
   { kind: 'tower', width: 40, height: 11.4, lump: 0.22, levels: 3, towers: [[-0.3, 1, 0.26], [-0.02, 0.84, 0.22], [-0.6, 0.74, 0.22], [0.26, 0.6, 0.24], [0.52, 0.76, 0.2], [0.78, 0.44, 0.2], [-0.86, 0.36, 0.13]] },
   { kind: 'bank', width: 36, height: 4.6, lump: 0.34, levels: 2, towers: [[-0.6, 0.7, 0.4], [-0.1, 1, 0.36], [0.34, 0.74, 0.3], [0.7, 0.5, 0.3]] },
   { kind: 'bank', width: 30, height: 5, lump: 0.32, levels: 2, towers: [[-0.5, 0.6, 0.45], [0.2, 1, 0.4], [0.66, 0.66, 0.32]] },
@@ -84,6 +84,9 @@ const SHREDS: readonly Shred[] = [
 
 /** Clear sky round a heap within its tile (deg), below its foot and above its top. */
 const MARGIN = { side: 2, below: 0.9, above: 1.1 } as const;
+
+/** Rows cleared at every tile's bottom: below where a heap's foot has faded out. */
+const CLEAR_ROWS = 3;
 
 /** One cloud in the atlas. */
 export interface CloudTile {
@@ -538,5 +541,13 @@ export function paintCloudAtlas(seed: number): CloudAtlas {
       else streakRow(data, d0, y, tile.width, tile.height, fibres, tear, sx);
     }
   });
+  // A heap is solid to its tile's bottom, where the sky's shader has long faded it out: clear the
+  // last rows, or they would bleed as a hairline into the tile below.
+  for (const tile of CLOUD_TILES) {
+    for (let y = 0; y < CLEAR_ROWS; y++) {
+      const d0 = ((tile.y + y) * CLOUD_ATLAS_WIDTH + tile.x) * 4;
+      for (let x = 0; x < tile.width; x++) data[d0 + 4 * x + 3] = 0;
+    }
+  }
   return { width: CLOUD_ATLAS_WIDTH, height: CLOUD_ATLAS_HEIGHT, data };
 }
