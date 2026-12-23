@@ -278,6 +278,7 @@ varying vec2 vUv;
 uniform float uEnvSky;
 varying vec3 vSkyEven;
 varying vec3 vSkyOdd;
+uniform vec3 uBounce;
 ${CABIN_VERTEX_GLSL}
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
@@ -304,8 +305,9 @@ void main() {
   // the back's light being even − odd. A light of its own (uEnvSky 0) takes 1, no sky.
   vec3 skyEven, skyOdd;
   skyLightParts(vNormalW, skyEven, skyOdd);
+  // With it the sunlit ground's on what is turned down to it, and its lack on what is turned up.
   vSkyEven = mix(vec3(1.0), skyEven, uEnvSky);
-  vSkyOdd = skyOdd * uEnvSky;
+  vSkyOdd = (skyOdd - (0.5 * vNormalW.y) * uBounce) * uEnvSky;
   vUv = uv;
   #ifdef USE_INSTANCING
     // An instance's own place in the texture, in its matrix's unused bottom row (0 but where a
@@ -823,7 +825,9 @@ export function surfaceSkyLight(look: Look, normal: Vector3, target: Color, ligh
   const sh = installedSkySh(look);
   if (lightColors || !sh) return target.setScalar(1);
   evalSkyLight(sh, normal.x, normal.y, normal.z, skyRgb);
-  return target.setRGB(skyRgb[0], skyRgb[1], skyRgb[2]);
+  const down = -0.5 * normal.y;
+  const bounce = look.uniforms.uBounce.value;
+  return target.setRGB(Math.max(skyRgb[0] + bounce.x * down, 0), Math.max(skyRgb[1] + bounce.y * down, 0), Math.max(skyRgb[2] + bounce.z * down, 0));
 }
 
 const skyRgb: [number, number, number] = [0, 0, 0];
@@ -908,7 +912,8 @@ export function shadeDiffuse(
   const row: SurfaceParams = SURFACES[surface];
   const u = lightColors ?? look.uniforms;
   const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness);
-  const lift = (1 - level) * look.uniforms.uShadowLift.value;
+  const lift = look.uniforms.uShadowLift.value;
+  const shaded = 1 - level;
   const tint = u.uShadowTint.value;
   const occlusion = maps.occlusion ?? 1;
   const sun = 1 - ORM_VARIATION.sun * (1 - occlusion);
@@ -919,9 +924,9 @@ export function shadeDiffuse(
   };
   const dielectric = 1 - (maps.metalness ?? row.metalness);
   return target.setRGB(
-    base.r * dielectric * light('r') + lift * tint.r * sky.r,
-    base.g * dielectric * light('g') + lift * tint.g * sky.g,
-    base.b * dielectric * light('b') + lift * tint.b * sky.b,
+    base.r * dielectric * light('r') + shaded * lift.x * tint.r * sky.r,
+    base.g * dielectric * light('g') + shaded * lift.y * tint.g * sky.g,
+    base.b * dielectric * light('b') + shaded * lift.z * tint.b * sky.b,
   );
 }
 

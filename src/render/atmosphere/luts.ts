@@ -17,7 +17,6 @@ import {
   type WebGLRenderer,
 } from 'three';
 import {
-  AERIAL_SKY_LIFT,
   AERIAL_SKY_SAMPLES,
   ATMOSPHERE_SKY_VIEW_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
@@ -271,9 +270,10 @@ export type SunListener = (sun: SunState) => void;
 const AERIAL_FIT_COS: readonly number[] = Array.from({ length: AERIAL_SKY_SAMPLES }, (_, i) => Math.cos((i / (AERIAL_SKY_SAMPLES - 1)) * Math.PI));
 
 /**
- * The light aerial perspective scatters in, fitted from the CPU's mirror of the sky the
- * sky view holds (skyRadiance.ts, skyViewRadiance): at the horizon and AERIAL_SKY_LIFT above it,
- * `a + b · max(cos, 0)²` of the azimuth from the sun, by least squares over AERIAL_SKY_SAMPLES
+ * The light aerial perspective scatters in, as `a + b · max(cos, 0)²` of the azimuth from the sun:
+ * thin, the hour's own haze (palette.ts, hazeAway and hazeSunward), chosen like every colour of
+ * the land; thick, the sky's at the horizon, which the plain runs out into, fitted from the CPU's
+ * mirror of the sky view (skyRadiance.ts, skyViewRadiance) by least squares over AERIAL_SKY_SAMPLES
  * azimuths. Low over the land the sky is that smooth, and a surface so needs no texture read (on
  * Low, the read alone cost more than the whole budget). Made once; a fit allocates nothing.
  */
@@ -282,20 +282,21 @@ export class AerialSkyFit {
 
   /** Fit the inputs' sky into `out` (AERIAL_SKY_TERMS vectors), in place. */
   fit(inputs: SkyViewInputs, out: readonly Vector3[]): void {
-    this.fitAt(inputs, 0, out[0]!, out[1]!);
-    this.fitAt(inputs, AERIAL_SKY_LIFT, out[2]!, out[3]!);
+    this.fitHorizon(inputs, out[0]!, out[1]!);
+    const { hazeAway, hazeSunward } = inputs.painted;
+    out[2]!.set(...hazeAway);
+    out[3]!.set(...hazeSunward).sub(out[2]!).sub(out[1]!);
     out[2]!.sub(out[0]!);
-    out[3]!.sub(out[1]!);
   }
 
-  private fitAt(inputs: SkyViewInputs, dy: number, a: Vector3, b: Vector3): void {
+  private fitHorizon(inputs: SkyViewInputs, a: Vector3, b: Vector3): void {
     let ss = 0;
     let s2 = 0;
     a.setScalar(0);
     b.setScalar(0);
     for (const cos of AERIAL_FIT_COS) {
       const s = Math.max(cos, 0) ** 2;
-      const [x, y, z] = skyViewRadiance(inputs, dy, cos, this.sample);
+      const [x, y, z] = skyViewRadiance(inputs, 0, cos, this.sample);
       ss += s;
       s2 += s * s;
       a.set(a.x + x, a.y + y, a.z + z);

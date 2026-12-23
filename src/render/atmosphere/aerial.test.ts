@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { Color, Mesh, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  AERIAL_SKY_LIFT,
   AERIAL_START_M,
   ATMOSPHERE_SKY_VIEW_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
@@ -166,14 +165,18 @@ describe('aerial perspective and height fog', () => {
     expect(contrast[3]! / contrast[0]!, contrast.join(', ')).toBeLessThan(0.9);
   });
 
-  it('scatters in the sky’s own light: warm towards the sun, pink-violet away from it, near the sky view’s, never grey', () => {
+  it('scatters in the horizon’s own light where it is thick, and in the hour’s chosen haze where thin: warm towards the sun, blue away from it, never grey', () => {
     for (const azimuth of [-40, -20, 0, 20, 40, 60, 120, 180]) {
-      for (const [lift, up] of [[0, 0], [1, AERIAL_SKY_LIFT]] as const) {
-        const s = horizonSky(sky, azimuth, up);
-        const fitted = aerialSky(fit, sunwardAt(azimuth), lift, [0, 0, 0]);
-        const where = `azimuth ${azimuth}, lift ${lift}: ${fitted.map((c) => c.toFixed(3))}, sky ${s.map((c) => c.toFixed(3))}`;
-        expect(distance(fitted, s) / Math.hypot(...s), where).toBeLessThan(0.14);
-      }
+      const s = horizonSky(sky, azimuth, 0);
+      const fitted = aerialSky(fit, sunwardAt(azimuth), 0, [0, 0, 0]);
+      const where = `azimuth ${azimuth}: ${fitted.map((c) => c.toFixed(3))}, sky ${s.map((c) => c.toFixed(3))}`;
+      expect(distance(fitted, s) / Math.hypot(...s), where).toBeLessThan(0.14);
+      // The palette's two hazes, by the squared cosine from the sun, exactly.
+      const toSun = Math.max(sunwardAt(azimuth), 0) ** 2;
+      const away = new Color(GOLDEN_HOUR.hazeAway).toArray();
+      const near = new Color(GOLDEN_HOUR.hazeSunward).toArray();
+      const thin = aerialSky(fit, sunwardAt(azimuth), 1, [0, 0, 0]);
+      for (let c = 0; c < 3; c++) expect(thin[c], `azimuth ${azimuth}, channel ${c}`).toBeCloseTo(away[c]! + (near[c]! - away[c]!) * toSun, 9);
       // What a middle-band surface takes in (lift 0.8) has a hue: its channels are far apart.
       const haze = aerialSky(fit, sunwardAt(azimuth), 0.8, [0, 0, 0]);
       expect(Math.max(...haze) / Math.min(...haze), `azimuth ${azimuth}`).toBeGreaterThan(1.4);
@@ -183,7 +186,7 @@ describe('aerial perspective and height fog', () => {
     const left = aerialSky(fit, sunwardAt(-40), 0.8, [0, 0, 0]);
     expect(right[0]).toBeGreaterThan(right[2] * 1.5);
     expect(right[0] / right[2]).toBeGreaterThan((left[0] / left[2]) * 1.2);
-    // Away from the sun the blue is over the green: pink-violet.
+    // Away from the sun the blue is over the green.
     expect(left[2]).toBeGreaterThan(left[1]);
   });
 
@@ -265,17 +268,10 @@ describe('aerial perspective and height fog', () => {
       expect(ridgeDepth(look, i, foot) - ridgeFogDepth(i)).toBeCloseTo(heightFogDensity(look, CAMERA_HEIGHT) * RIDGE_FOOT_HAZE_M * Math.exp(-3), 12);
       if (i > 0) expect(ridgeDepth(look, i, minHeight)).toBeGreaterThan(ridgeDepth(look, i - 1, minHeight));
     }
-    // Through the atmosphere, each layer's body (the shadow-tinted ridge colour) brightens from
+    // Through the atmosphere, each layer's body (the ridge as painted, away from the sun) brightens from
     // near to far at a crest against the same sky, never past fogMax of the way to it.
     const s = aerialSky(fit, sunwardAt(0), RIDGE_SKY_LIFT, [0, 0, 0]);
-    const body = (layer: number): Rgb => {
-      const c = new Color(GOLDEN_HOUR.ridge[layer]);
-      const u = look.uniforms;
-      return [0, 1, 2].map((k) => {
-        const ch = (['r', 'g', 'b'] as const)[k]!;
-        return c[ch] * (u.uShadowTint.value[ch] + u.uAmbient.value[ch]) * 1.3;
-      }) as Rgb;
-    };
+    const body = (layer: number): Rgb => new Color(GOLDEN_HOUR.ridge[layer]).toArray() as Rgb;
     let last = -1;
     for (let i = 0; i < RIDGE_LAYERS.length; i++) {
       const tau = ridgeDepth(look, i, RIDGE_LAYERS[i]!.maxHeight);

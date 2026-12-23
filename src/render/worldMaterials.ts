@@ -126,7 +126,6 @@ uniform vec3 uGrassTint;
 uniform vec3 uGrassMid;
 uniform vec3 uFieldTint[3];
 uniform vec3 uRice[3];
-uniform vec2 uPaddyGlow;
 uniform float uLeveeWidth;
 uniform float uRiceRange;
 uniform vec3 uAsphalt;
@@ -276,11 +275,6 @@ void main() {
     vec3 ray = vWorld - cameraPosition;
     vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
     color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, uPaddyMirror, sunLit);
-    #ifdef SURFACE_ENV_MAP
-      // Its sky has no sun in it: towards the low sun it glows as the sky round it does.
-      float sunward = max(dot(ray.xz, uSunFlat) / length(ray), 0.0);
-      color = mix(color, uSunGlow * uPaddyGlow.y, uPaddyGlow.x * sunward * sunward * sunward);
-    #endif
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
@@ -486,6 +480,7 @@ attribute float aLayer;
 attribute float aBelow;
 attribute float aSlope;
 uniform vec3 uRidge[RIDGE_LAYERS];
+uniform vec3 uRidgeSunward[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
 uniform vec2 uRidgeCrest[RIDGE_LAYERS];
@@ -494,6 +489,7 @@ uniform float uFogDepth[RIDGE_LAYERS];
 uniform float uFootHeight[RIDGE_LAYERS];
 ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
+flat varying vec3 vSunward;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
 flat varying vec2 vFog;
@@ -507,11 +503,12 @@ varying vec3 vWorld;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec4 mv = viewMatrix * world;
-  // A layer's own colours in the shadow band and in the sun, its relief and its haze, the same
-  // over the whole of its strip.
+  // A layer's colours, as the hour paints them (palette.ts): away from the sun, towards it and in its
+  // light; its relief and its haze: the same over the whole of its strip.
   int layer = int(aLayer + 0.5);
-  vShaded = uRidge[layer] * (uShadowTint + uAmbient) * 1.3;
-  vLit = uRidgeLit[layer] * (uSunColor + uAmbient);
+  vShaded = uRidge[layer];
+  vSunward = uRidgeSunward[layer];
+  vLit = uRidgeLit[layer];
   vRelief = uRidgeRelief[layer];
   vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
@@ -529,6 +526,7 @@ void main() {
 const RIDGE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
+flat varying vec3 vSunward;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
 flat varying vec2 vFog;
@@ -546,14 +544,17 @@ void main() {
   // Medium up; config.ts, RIDGE_RELIEF): the crest's own slope, falling away in spurs that splay
   // down the way the crest does, or the tree line's crowns. All of it slopes of one hill, and how
   // far they lean to the sun (as render/relief.ts's landForm) takes it from the shadow to the light.
-  vec3 color = vShaded;
+  vec3 dir = normalize(vWorld - cameraPosition);
+  float sunward = max(dot(dir.xz, uSunFlat), 0.0);
+  sunward *= sunward * sunward;
+  vec3 color = mix(vShaded, vSunward, sunward);
   #ifdef SURFACE_ENV_MAP
     float tall = vRelief.z * vTall;
     if (tall > 0.0) {
       vec2 at = vec2(vAlong + vRelief.w * vSlope * vBelow * RIDGE_SPLAY, vHeight) * vRelief.xy;
       vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER)) * 2.0 - 1.0;
       vec2 slope = vec2(vSlope * FORM_CREST, 0.0) + mix(tile.zw, tile.xy, vRelief.w) * vRelief.z;
-      color = mix(vShaded, vLit, vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat)));
+      color = mix(color, vLit, vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat)));
     }
   #endif
 
@@ -562,7 +563,6 @@ void main() {
   // foot, thinning up its slopes. The light scattered in is the sky's in its azimuth, from the
   // horizon's at its foot (as the plain's before it) to the sky's it stands against
   // (RIDGE_SKY_LIFT).
-  vec3 dir = normalize(vWorld - cameraPosition);
   float fogDepth = vFog.x;
   float footHeight = vFog.y;
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(vHeight, 0.0) / footHeight);
@@ -573,10 +573,8 @@ void main() {
   // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels.
   float w = max(fwidth(vBelow), 1e-4);
   if (vBelow < w * 2.5) {
-    vec2 flatDir = dir.xz / max(length(dir.xz), 1e-4);
-    float sunward = pow(max(dot(flatDir, uSunFlat), 0.0), 6.0);
     float rim = 1.0 - smoothstep(w * 0.5, w * 2.5, vBelow);
-    color = mix(color, uSunGlow, rim * (0.15 + 0.6 * sunward));
+    color = mix(color, uSunGlow, rim * (0.15 + 0.6 * sunward * sunward));
   }
 
   gl_FragColor = vec4(color, 1.0);

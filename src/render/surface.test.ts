@@ -99,13 +99,13 @@ const bytes = (c: Color): number[] => {
 function oldShadeToon(look: Look, base: Color, nDotL: number, lightColors?: LightColorUniforms): Color {
   const u = lightColors ?? look.uniforms;
   const level = rampLevel(look.palette.ramp, Math.min(Math.max(nDotL, 0), 1));
-  const lift = (1 - level) * look.uniforms.uShadowLift.value;
+  const lift = look.uniforms.uShadowLift.value.clone().multiplyScalar(1 - level);
   const light = (c: 'r' | 'g' | 'b'): number =>
     u.uShadowTint.value[c] + (u.uSunColor.value[c] - u.uShadowTint.value[c]) * level + u.uAmbient.value[c];
   return new Color(
-    base.r * light('r') + lift * u.uShadowTint.value.r,
-    base.g * light('g') + lift * u.uShadowTint.value.g,
-    base.b * light('b') + lift * u.uShadowTint.value.b,
+    base.r * light('r') + lift.x * u.uShadowTint.value.r,
+    base.g * light('g') + lift.y * u.uShadowTint.value.g,
+    base.b * light('b') + lift.z * u.uShadowTint.value.b,
   );
 }
 
@@ -247,9 +247,9 @@ describe('a baked ORM map in the CPU mirror', () => {
       const sun = 1 - ORM_VARIATION.sun * 0.4;
       const light = (c: 'r' | 'g' | 'b'): number =>
         u.uShadowTint.value[c] * 0.6 + (u.uSunColor.value[c] * sun - u.uShadowTint.value[c] * 0.6) * level + u.uAmbient.value[c] * 0.6;
-      const lift = (1 - level) * u.uShadowLift.value;
-      expect(occluded.diffuse.r).toBeCloseTo(0.5 * light('r') + lift * u.uShadowTint.value.r, 10);
-      expect(occluded.diffuse.b).toBeCloseTo(0.5 * light('b') + lift * u.uShadowTint.value.b, 10);
+      const lift = u.uShadowLift.value.clone().multiplyScalar(1 - level);
+      expect(occluded.diffuse.r).toBeCloseTo(0.5 * light('r') + lift.x * u.uShadowTint.value.r, 10);
+      expect(occluded.diffuse.b).toBeCloseTo(0.5 * light('b') + lift.z * u.uShadowTint.value.b, 10);
     }
   });
 

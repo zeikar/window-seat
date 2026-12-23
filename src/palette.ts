@@ -112,6 +112,9 @@ export interface Palette {
    * much denser and a hillside 60 m off turns brown.
    */
   readonly fogDensity: number;
+  /** The light it scatters in, away from the sun and towards it; the thickest of it, at the plain's end, takes the horizon's own colours. */
+  readonly hazeAway: number;
+  readonly hazeSunward: number;
   /** How fast the haze thins with height (per m): its density falls by e every 1/falloff metres up. */
   readonly fogFalloff: number;
   /**
@@ -143,7 +146,14 @@ export interface Palette {
   // The land (#135). A thing's own colours are the tables below this entry, the same at every hour;
   // what a painter chooses anew for the hour is here: what is sown and grows, bare earth, the
   // ridges, and a tint over the baked textures, whose masses serve every hour.
-  /** Extra shadow tint in the shadow band (0–1), so the darkest surfaces still shade to a hue: the same whatever the surface, so more of it veils the darks. */
+  /**
+   * What the shade adds to a surface whatever its own colour, and how much of it: next to nothing
+   * on white, which stays white, and most of what one sees on a dark road or a grey wall, which so
+   * shade to a clean colour and never to grey. More of it veils the darks.
+   */
+  readonly shadeColour: number;
+  /** The sunlit ground's light on what is turned down to it, in the shade band; what is turned up lacks as much, and a wall takes none. It is what keeps an eave or a platform's roof from going grey, and a shaded floor cool. */
+  readonly bounce: number;
   readonly shadowLift: number;
   /** Over the baked grass, and over the baked sand. */
   readonly grassTint: number;
@@ -160,12 +170,26 @@ export interface Palette {
   readonly stubble: number;
   /** A farm track's packed earth: its wheel ruts, its dusty body, and the dust a shade lighter along its crown (#96's review: no paler, or it reads as planks). */
   readonly track: readonly [number, number, number];
-  /** The far ridges, nearest (the tree line) first, before the haze pales them; and their slopes turned to the sun, ever nearer the silhouette's own colour further off. */
+  /**
+   * The far ridges as painted, nearest (the tree line) first, before the haze pales them: away
+   * from the sun and towards it; and their slopes turned to the sun, ever nearer the silhouette's
+   * own colour further off.
+   */
   readonly ridge: RidgeColours;
+  readonly ridgeSunward: RidgeColours;
   readonly ridgeLit: RidgeColours;
-  /** How far (0–1) a flooded paddy turns to the sun's glow where one looks towards it, and how strong that glow is there. */
-  readonly paddyGlow: number;
-  readonly paddyGlowLevel: number;
+
+  // Water (#135). What it mirrors is painted too: the true reflection of a sky blue on one side and
+  // gold on the other is a lavender on most of the water between.
+  /** Its colour where one looks along it: away from the sun, across, and towards it. */
+  readonly waterAway: number;
+  readonly waterAcross: number;
+  readonly waterSunward: number;
+  /** What each of them deepens to where one looks down at it, close by. */
+  readonly waterDeep: number;
+  /** How much of the mirrored sky is that paint (0–1; the rest, on the presets that have it, the true reflection), and the least share of the water that mirrors at all. */
+  readonly waterPaint: number;
+  readonly waterMirror: number;
 
   // Inside the carriage (#66; render/light/cabin.ts).
   /** The ceiling lights: on what is turned to them, in the shadow band, and in every band; and how strong they are beside the window. */
@@ -212,20 +236,20 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffd690,
+  sun: 0xffd48c,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
   skyGlow: 0.8,
 
-  shadowTint: 0x7c8095,
+  shadowTint: 0x7d8498,
   ambient: 0x1c1e28,
-  skyLightChroma: 0.1,
+  skyLightChroma: 0.17,
   ramp: [
     { from: 0, level: 0 },
     { from: 0.15, level: 0.75 },
     { from: 0.5, level: 1 },
   ],
-  rimIntensity: 0.5,
+  rimIntensity: 1,
   specularIntensity: 1,
 
   cloudSun: 0,
@@ -244,6 +268,8 @@ export const GOLDEN_HOUR: Palette = {
   sunIntensity: 7,
 
   fogDensity: 2.6,
+  hazeAway: 0x72a0f0,
+  hazeSunward: 0xffc070,
   fogFalloff: 0.06,
   fogMax: 0.92,
 
@@ -254,31 +280,38 @@ export const GOLDEN_HOUR: Palette = {
   bloomStrength: 0.25,
   shaftStrength: 0.6,
 
-  shadowLift: 0.015,
+  shadeColour: 0x3e58c8,
+  bounce: 0x7a5024,
+  shadowLift: 0.025,
   grassTint: 0xffffff,
   sandTint: 0xffffff,
-  fieldTint: [0xa8d08a, 0xf4e6a0, 0xfff4c8],
+  fieldTint: [0xd6e088, 0xf8e494, 0xfff0b8],
   // Darker at the root, sunlit yellow-green at the tip; the rice a cooler, bluer green.
-  grassBlade: [0x3a6b2f, 0x6c9e3c, 0xa9c95a],
+  grassBlade: [0x447a38, 0x9cb640, 0xf2dc64],
   rice: [0x4c7f38, 0x6ea544, 0x93c255],
-  riceBlade: [0x3f7438, 0x5f9c45, 0x8fc163],
+  riceBlade: [0x34804a, 0x7ab844, 0xe4e464],
   fieldSoil: 0x6b5530,
-  stubble: 0xcfae5c,
+  stubble: 0xd2be5a,
   track: [0x8f7c5e, 0xa59170, 0xad9978],
-  ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
-  ridgeLit: [0x566440, 0x82767a, 0x988a9c, 0x968cb0],
-  paddyGlow: 0.55,
-  paddyGlowLevel: 0.85,
+  ridge: [0x3f6266, 0x587a9a, 0x6f98c4, 0x86a8d2],
+  ridgeSunward: [0xc08a4c, 0xd89a60, 0xf0ac70, 0xffc880],
+  ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
 
-  cabinLit: 0xfffaf0,
-  cabinShade: 0x7c86a6,
+  waterAway: 0x4590cc,
+  waterAcross: 0x86c4e8,
+  waterSunward: 0xffcf7c,
+  waterDeep: 0x3270ba,
+  waterPaint: 0.75,
+  waterMirror: 0.82,
+
+  cabinLit: 0xfff4e0,
+  cabinShade: 0x7488c0,
   cabinAmbient: 0x15161f,
   cabinLamp: 1,
-  cabinSun: 0xffba72,
-  cabinSunLevel: 1.25,
-  // A clear blue, for the sun's gold turns it a grey near neutral; a paler one would go pink. The
-  // yarn greener than gold, for the low sun is redder.
-  cabinPile: 0x6683cc,
+  cabinSun: 0xffb45c,
+  cabinSunLevel: 1.75,
+  // An amber: the cloth's own blue would turn the sun's gold a grey near neutral. The yarn greener than gold, for the low sun is redder.
+  cabinPile: 0xc0986c,
   cabinGilt: 0xd8f0a4,
   cabinSky: 0xffe2d2,
   cabinLand: 0xa39a9c,
@@ -330,10 +363,13 @@ export const SUMMER_DAY: Palette = {
   cloudHaze: 0xb4e2f4,
 
   fogDensity: 0.9,
+  hazeAway: 0xa9d6ee,
+  hazeSunward: 0xbfe2f2,
   bloomStrength: 0.2,
   shaftStrength: 0,
 
   fieldTint: [0xb8e890, 0xdcf4a0, 0xf2fcc0],
+  grassTint: 0xa8e0ff,
   grassBlade: [0x26704a, 0x55a648, 0xb4dc68],
   rice: [0x3f9a34, 0x62bc3c, 0x96dc4c],
   riceBlade: [0x1f8040, 0x4fbe3c, 0xb6ee58],
@@ -341,8 +377,16 @@ export const SUMMER_DAY: Palette = {
   stubble: 0x9ed04c,
   track: [0xb09a78, 0xcbb692, 0xdccaa8],
   ridge: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
+  ridgeSunward: [0x2f7a62, 0x3f86a0, 0x62a4d2, 0x93cbea],
   ridgeLit: [0x4f9a5c, 0x5a96a4, 0x70aad2, 0x98cdea],
-  paddyGlow: 0,
+
+  bounce: 0x26301a,
+  waterAway: 0x3c9ae6,
+  waterAcross: 0x4aa4ea,
+  waterSunward: 0x66b4ee,
+  waterDeep: 0x1f6cc4,
+  waterPaint: 0.45,
+  waterMirror: 0.45,
 
   cabinLit: 0xffffff,
   cabinShade: 0x86a4d0,
@@ -371,7 +415,8 @@ export const NEUTRAL_ALBEDO = 0xffffff;
  * list runs dark → light; the baked textures paint with them.
  */
 export const ALBEDO = {
-  grass: [0x3f7a3a, 0x5c9a3f, 0x86b84a, 0xb5d36a],
+  /** As light and warm as any hour has it: an hour tints it down (`grassTint`). */
+  grass: [0x44863c, 0x72aa40, 0xacc84a, 0xe2da68],
   /** A paddy seen through its shallow water: wet mud, silt, and the water where it is clear. */
   paddyWater: [0x4a423c, 0x6f665a, 0x9fae9f],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
@@ -701,7 +746,7 @@ export const CROSSING = {
   /** The arrows that say which way a train comes. */
   arrow: 0xd8452c,
   /** The road's asphalt and its white edge lines. */
-  asphalt: 0x77727a,
+  asphalt: 0x6e7288,
   roadLine: 0xf1eee4,
 } as const satisfies Record<string, number>;
 
@@ -780,7 +825,7 @@ export const VILLAGE = {
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
   /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */
-  blockWall: [0x6f6c69, 0x9f9b94, 0xb9b4a9],
+  blockWall: [0x686b7a, 0x9698a8, 0xb4b4ba],
   /** The faded vermilion of a shrine's gate. */
   vermilion: 0xb5452f,
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */

@@ -30,7 +30,10 @@ export interface LookUniforms {
   uSunDisc: IUniform<Color>;
   uSunGlow: IUniform<Color>;
   uShadowTint: IUniform<Color>;
-  uShadowLift: IUniform<number>;
+  /** The shade's own colour added in the shadow band, over the shadow tint (the shaders multiply it by the tint and the sky's light). */
+  uShadowLift: IUniform<Vector3>;
+  /** The sunlit ground's light on a face turned down to it, over the shadow tint too: part of the sky light (render/surface.ts). */
+  uBounce: IUniform<Vector3>;
   uAmbient: IUniform<Color>;
   /**
    * Aerial perspective (render/atmosphere/aerial.ts): the air's extinction at the eye (per m,
@@ -67,9 +70,11 @@ export interface LookUniforms {
   uStubble: IUniform<Color>;
   uTrack: IUniform<Color[]>;
   uRidge: IUniform<Color[]>;
+  uRidgeSunward: IUniform<Color[]>;
   uRidgeLit: IUniform<Color[]>;
-  /** How far a paddy turns to the sun's glow towards it, and how strong the glow is. */
-  uPaddyGlow: IUniform<Vector2>;
+  /** The water's paint (render/water/waterShading.ts): away from the sun, across, towards it, and what it deepens to; its share of what is mirrored, and the least that mirrors. */
+  uWaterPaint: IUniform<Color[]>;
+  uWaterMirror: IUniform<Vector2>;
   /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
   uRampEdges: IUniform<Vector2>;
   /** The ramp's three levels (shadow, mid, lit). */
@@ -153,7 +158,8 @@ export function createLook(palette: Palette): Look {
     uSunDisc: color(),
     uSunGlow: color(),
     uShadowTint: color(),
-    uShadowLift: { value: 0 },
+    uShadowLift: { value: new Vector3() },
+    uBounce: { value: new Vector3() },
     uAmbient: color(),
     uAerialExtinction: { value: new Vector3() },
     uFogDensity: { value: 0 },
@@ -183,8 +189,10 @@ export function createLook(palette: Palette): Look {
     uStubble: color(),
     uTrack: colors(palette.track),
     uRidge: colors(palette.ridge),
+    uRidgeSunward: colors(palette.ridgeSunward),
     uRidgeLit: colors(palette.ridgeLit),
-    uPaddyGlow: { value: new Vector2() },
+    uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
+    uWaterMirror: { value: new Vector2() },
     uRampEdges: { value: new Vector2() },
     uRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
@@ -219,6 +227,13 @@ const setColors = (target: IUniform<Color[]>, list: readonly number[]): void => 
   for (let i = 0; i < list.length; i++) target.value[i]!.set(list[i]!);
 };
 
+const scratch = new Color();
+/** A colour as a multiple of the shadow tint, which the shaders multiply it by. */
+function overTint(color: number, tint: Color, target: Vector3): Vector3 {
+  scratch.set(color);
+  return target.set(scratch.r / Math.max(tint.r, 1e-3), scratch.g / Math.max(tint.g, 1e-3), scratch.b / Math.max(tint.b, 1e-3));
+}
+
 /** Write a palette into the shared uniforms and ramp, in place (no allocation). */
 export function applyPalette(look: Look, palette: Palette): void {
   const u = look.uniforms;
@@ -240,7 +255,8 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uCloudLit.value.set(palette.cloudLit);
   u.uCloudTop.value.set(palette.cloudTop);
   u.uCloudHaze.value.set(palette.cloudHaze);
-  u.uShadowLift.value = palette.shadowLift;
+  overTint(palette.shadeColour, u.uShadowTint.value, u.uShadowLift.value).multiplyScalar(palette.shadowLift);
+  overTint(palette.bounce, u.uShadowTint.value, u.uBounce.value);
   u.uGrassTint.value.set(palette.grassTint);
   u.uGrassMid.value.set(ALBEDO.grass[1]).multiply(u.uGrassTint.value);
   u.uSandTint.value.set(palette.sandTint);
@@ -254,7 +270,13 @@ export function applyPalette(look: Look, palette: Palette): void {
   setColors(u.uTrack, palette.track);
   setColors(u.uRidge, palette.ridge);
   setColors(u.uRidgeLit, palette.ridgeLit);
-  u.uPaddyGlow.value.set(palette.paddyGlow, palette.paddyGlowLevel);
+  setColors(u.uRidgeSunward, palette.ridgeSunward);
+  const water = u.uWaterPaint.value;
+  water[0]!.set(palette.waterAway);
+  water[1]!.set(palette.waterAcross);
+  water[2]!.set(palette.waterSunward);
+  water[3]!.set(palette.waterDeep);
+  u.uWaterMirror.value.set(palette.waterPaint, palette.waterMirror);
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
@@ -275,7 +297,7 @@ uniform vec3 uSunColor;
 uniform vec3 uSunDisc;
 uniform vec3 uSunGlow;
 uniform vec3 uShadowTint;
-uniform float uShadowLift;
+uniform vec3 uShadowLift;
 uniform vec3 uAmbient;
 uniform vec3 uAerialExtinction;
 uniform float uFogDensity;

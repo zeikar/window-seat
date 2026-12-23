@@ -467,6 +467,26 @@ export const PADDY_ROWS = {
 } as const;
 
 /**
+ * How the hour's paint lies on every water (palette.ts, waterAway and its fellows):
+ * - `across`, `sunward`: between which cosines from the sun's azimuth it passes from the colour away
+ *   from the sun to the one across, and on to the sunward one;
+ * - `down`, `deep`: between which slopes of the view it deepens, close by, and how far;
+ * - `strokes`, `breaks`: how far a wave's slope moves those two passages, which breaks them up;
+ * - `shade`, `dark`, `light`: how much its slope darkens or lightens the paint, and the most.
+ */
+export const WATER_PAINT = {
+  across: [0.18, 0.6],
+  sunward: [0.72, 0.96],
+  down: [0.05, 0.15],
+  deep: 0.75,
+  strokes: 0.6,
+  breaks: 0.25,
+  shade: 3.5,
+  dark: 0.22,
+  light: 0.3,
+} as const;
+
+/**
  * The sun's glints on every water, as multiples of the palette's sun glow, so in HDR. Both are
  * flat shapes with a soft edge, like the stepped highlight:
  * - `calmM`: the distance (m) by which the facets that glint are half as steep: farther off a wave
