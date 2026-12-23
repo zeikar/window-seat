@@ -94,6 +94,13 @@ describe('Sky', () => {
     sky.capture(renderer, new PerspectiveCamera());
     expect(drawn).toEqual([[false, true]]);
     expect([sky.clouds.visible, round.visible]).toEqual([true, false]);
+    // Its buffers are its own, so they can go without those of the clouds in view.
+    const freed: unknown[] = [];
+    for (const { geometry } of [sky.clouds, round]) geometry.addEventListener('dispose', () => freed.push(geometry));
+    sky.freeCapture();
+    expect(freed).toEqual([round.geometry]);
+    for (const name of Object.keys(round.geometry.attributes)) expect(round.geometry.getAttribute(name), name).not.toBe(sky.clouds.geometry.getAttribute(name));
+    expect(round.geometry.index === null || round.geometry.index !== sky.clouds.geometry.index).toBe(true);
   });
 
   it('sinks towers and banks clear of the sun, as the field reckons it, and cuts no hole: only what is thin fades', () => {

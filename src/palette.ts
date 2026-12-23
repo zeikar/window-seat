@@ -424,6 +424,8 @@ export const ALBEDO = {
   concrete: [0x8f8a86, 0xaca59e, 0xcdc6bb],
   /** Overhead wires: crisp dark lines against the sky. */
   wire: [0x2b2735, 0x3a3446, 0x4b4458],
+  /** A power line's galvanised towers and its wires, far off. */
+  pylon: [0x2c2e3a, 0x7d8088, 0x9a9ca2],
   /**
    * Seat moquette: a commuter bench's deep blue pile, dark → light. Saturated and mid-dark, so
    * its lit band reads as clean blue and its shadow band clearly darker, not just bluer. The figure
@@ -822,6 +824,10 @@ export const VILLAGE = {
   stone: 0x8a8781,
   /** The dark water in a solar heater's panel. */
   solar: 0x2a3547,
+  /** A greenhouse's film: what grows behind it, its cool side, its side to the sun, and the light along its shoulder; its hoops; and old film gone dull. */
+  film: [0x7f9280, 0xbcc4bf, 0xf0dcb4, 0xfff0cc],
+  filmHoop: 0xa9aca4,
+  filmWorn: 0xa9a28c,
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
   /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */

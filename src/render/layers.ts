@@ -6,6 +6,7 @@ import { forestLayer } from './forests';
 import { hamletEdgeLayer } from './hamletEdges';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
+import { pylonLayer } from './pylonLayer';
 import { riverFarLayer, riverLayer } from './riverLayer';
 import { STATIONS_LAYER } from './stations';
 import { tunnelHillLayer, tunnelNearLayer } from './tunnelLayers';
@@ -76,6 +77,7 @@ export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
   // yourLayerKind,
   riverFarLayer,
   seaLayer,
+  pylonLayer,
 ];
 
 /**
@@ -95,6 +97,10 @@ export const GROUND_COVER_DRAW: GroundCoverDraw = {
   garden: 'garden',
   forest: 'none',
   verge: 'grass',
+  // A farm's land round its swept yard.
+  farm: 'grass',
+  // A field's grassy bank (render/banks.ts).
+  bank: 'bank',
   // Under the coast's sea wall, sand and sea (render/coastLayer.ts), as the verge it meets.
   shore: 'grass',
 };

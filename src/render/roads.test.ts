@@ -18,6 +18,7 @@ import { featuresIn, type CrossingFeature } from '../world/line';
 import { getBakedTextures } from './bake';
 import { createChunkKit, MiddleSlot } from './ChunkBuilder';
 import { GROUND_COVER_DRAW } from './layers';
+import { writeBank } from './banks';
 import { writeLevees } from './parcels';
 import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, roadTop, writeLandUse, type GroundArrays } from './roads';
 import { createLook } from './toon';
@@ -249,7 +250,7 @@ describe('lanes, farm tracks and ditches', () => {
     expect(LANDUSE_TRACK_TOP_M).toBeGreaterThan(CROSSING_ROAD_LIFT_M);
   });
 
-  it('draws them in the middle slot’s own ground mesh, after its strips and the paddies’ levees, in its one material', () => {
+  it('draws them in the middle slot’s own ground mesh, after its strips, the paddies’ levees and the grassy banks, in its one material', () => {
     const look = createLook(GOLDEN_HOUR);
     const kit = createChunkKit(look, getBakedTextures());
     const slot = new MiddleSlot(kit, GROUND_COVER_DRAW);
@@ -257,13 +258,14 @@ describe('lanes, farm tracks and ditches', () => {
     for (let k = 3; chunk.middle.ditches.length === 0; k++) chunk = generateChunk(7, k);
     slot.build(chunk);
     const g = slot.ground.geometry;
-    const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none').length;
+    const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank').length;
     const quads = landQuads(chunk);
-    // The paddies' levees, between the strips and the land use (render/parcels.ts).
+    // The paddies' levees and the banks, between the strips and the land use (render/parcels.ts, render/banks.ts).
     const counter = { count: 0, quad: () => counter.count++ };
     for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'paddy') writeLevees(counter as unknown as GroundWriter, s, chunk.length);
+    expect(counter.count).toBeGreaterThan(0);
+    for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'bank') writeBank(counter as unknown as GroundWriter, s, chunk.length);
     const levees = counter.count;
-    expect(levees).toBeGreaterThan(0);
     expect(g.drawRange.count / 6).toBe(strips + levees + quads.length);
     expect(slot.ground.material).toBe(kit.groundMaterial);
     // The same quads, after the strips.

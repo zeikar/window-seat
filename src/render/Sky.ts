@@ -384,6 +384,11 @@ export class Sky {
     this.object.visible = visible;
   }
 
+  /** Free the buffers only a capture draws from, once a preset has none; the next one makes them again. */
+  freeCapture(): void {
+    this.cloudsRound.geometry.dispose();
+  }
+
   /** How far the towers have slid since the ride's start (deg): what the sky light refreshes by. */
   get drift(): number {
     return this.field.slid[TOWER_LANE]!;

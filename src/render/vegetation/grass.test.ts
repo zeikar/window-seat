@@ -106,7 +106,7 @@ describe('the grass table and placement', () => {
     }
   });
 
-  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, a lot’s yard or garden, a forest, a grove or the shore, and rice only inside a paddy’s levees', () => {
+  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, a lot’s yard or garden, a farm’s yard, a grassy bank, a greenhouse, a forest, a grove or the shore, and rice only inside a paddy’s levees', () => {
     const problems: string[] = [];
     let checked = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
@@ -114,7 +114,7 @@ describe('the grass table and placement', () => {
         const table = grassTable(chunk, settings);
         const boxes = footprints(chunk);
         const platforms = boxes.filter((b) => b.kind.startsWith('station-'));
-        const houses = boxes.filter((b) => b.kind.startsWith('house-') || b.kind === 'vending-machine');
+        const houses = boxes.filter((b) => b.kind.startsWith('house-') || b.kind === 'vending-machine' || b.kind === 'greenhouse' || b.kind.startsWith('farm-'));
         const roads = chunk.features.flatMap((f) => (f.kind === 'crossing' ? [[f.roadX0, f.roadX1] as const] : []));
         const valleys = chunk.features.flatMap((f) => (f.kind === 'bridge' ? [[f.x0, f.x1] as const] : []));
         const land = [...chunk.middle.roads, ...chunk.middle.ditches];
@@ -135,7 +135,7 @@ describe('the grass table and placement', () => {
             fail(c, 'in a house’s box');
           }
           // The parcel under it: grass on a field or an orchard, the sparser, rough grass on a
-          // hamlet's land without lots or the verge, a paddy's rice on one of its rows inside its levees, and grass on its levees;
+          // hamlet's land without lots, the verge or a farm's land round its yard, a paddy's rice on one of its rows inside its levees, and grass on its levees;
           // never on a lot's bare yard or its garden, a forest or a grove (their floor is under
           // the trees) or the shore.
           const strip = strips.find((s) => c.x >= s.x0 && c.x <= s.x1 && c.lateral >= s.lateral0 && c.lateral <= s.lateral1);
@@ -143,7 +143,7 @@ describe('the grass table and placement', () => {
             fail(c, 'off the parcels');
             continue;
           }
-          if (strip.cover === 'shore' || strip.cover === 'forest' || strip.cover === 'grove' || strip.cover === 'yard' || strip.cover === 'garden') fail(c, `on ${strip.cover}`);
+          if (strip.cover === 'shore' || strip.cover === 'bank' || strip.cover === 'forest' || strip.cover === 'grove' || strip.cover === 'yard' || strip.cover === 'garden') fail(c, `on ${strip.cover}`);
           // Inside the paddy's levees on all four sides, at the parcel's own ends.
           const wx = Math.min(LEVEE_WIDTH_M, (strip.parcelX1 - strip.parcelX0) / 2);
           const wl = Math.min(LEVEE_WIDTH_M, (strip.lateral1 - strip.lateral0) / 2);
@@ -163,7 +163,7 @@ describe('the grass table and placement', () => {
           } else if (strip.cover === 'paddy') {
             if (inWater) fail(c, 'grass in paddy water');
             if (c.kind !== GRASS_KIND.levee) fail(c, 'not levee grass on a levee');
-          } else if (c.kind !== (strip.cover === 'hamlet' || strip.cover === 'verge' ? GRASS_KIND.village : GRASS_KIND.grass)) {
+          } else if (c.kind !== (strip.cover === 'hamlet' || strip.cover === 'verge' || strip.cover === 'farm' ? GRASS_KIND.village : GRASS_KIND.grass)) {
             fail(c, `the wrong kind on ${strip.cover}`);
           }
         }

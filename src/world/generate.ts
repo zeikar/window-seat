@@ -32,6 +32,7 @@ import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
+import type { FarmThing, Greenhouse } from './farmland';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
@@ -227,6 +228,10 @@ export interface ChunkDescription {
     trees: Tree[];
     /** The farm sheds and marker stones by the roads, on verge plots and at a hamlet's street corners (world/props.ts). */
     props: Prop[];
+    /** The greenhouses on the farms' land out in the fields (world/farmland.ts). */
+    greenhouses: Greenhouse[];
+    /** The trucks and crates standing there. */
+    farmThings: FarmThing[];
     /**
      * The block walls and hedges along the hamlets' lots overlapping the chunk
      * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
@@ -458,6 +463,12 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
       for (const box of cutByLand(p.shrine.swept, p.x0, p.x1, p.lateral0, p.lateral1)) strip(p, box, p.kind);
       continue;
     }
+    if (p.farm) {
+      // A farm's land: its swept yard, and rough grass round it.
+      strip(p, p.farm.yard, 'yard');
+      for (const box of cutByLand([p.farm.yard], p.x0, p.x1, p.lateral0, p.lateral1)) strip(p, box, p.kind);
+      continue;
+    }
     if (!p.lot) {
       strip(p, p, p.kind);
       continue;
@@ -578,6 +589,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
       props: village.props,
+      greenhouses: village.greenhouses,
+      farmThings: village.farmThings,
       hamletEdges: generateHamletEdges(s, start, end),
       shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),

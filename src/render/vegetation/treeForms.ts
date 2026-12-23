@@ -264,7 +264,8 @@ function conifer(t: Tree, rng: Random, stand: number, emit: (p: Readonly<TreePar
   const full = clamp(stand * 0.8 + rng.next() * 0.35, 0, 1);
   const wide = room * (0.7 + 0.28 * full) * rng.range(0.9, 1.02);
   const shape = 0.9 + 0.5 * full;
-  const base = H * rng.range(0.1, 0.24);
+  const clear = H * rng.range(0.1, 0.24);
+  const base = t.low ? clear * 0.15 : clear;
   const lean = (room - wide) * rng.range(-0.8, 0.8);
   const tone = clamp(0.12 + 0.6 * full + rng.range(-0.16, 0.2), 0, 1);
   const tiers = TIERS_BY_ROW[row] as number;
@@ -311,7 +312,7 @@ function conifer(t: Tree, rng: Random, stand: number, emit: (p: Readonly<TreePar
     }
   }
   const trunk = 0.1 + H * 0.011;
-  if (row < 2) putWood(t.x, 0, t.x + lean * 0.5, H * 0.55, -t.lateral - 0.2 * room, trunk, 0, emit, rng);
+  if (row < 2 || t.low) putWood(t.x, 0, t.x + lean * 0.5, H * 0.55, -t.lateral - 0.2 * room, trunk, 0, emit, rng);
 }
 
 /** A clump of bamboo: slim culms from one root, each arching over under its own plumes. */
