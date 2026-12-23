@@ -17,10 +17,10 @@ import {
   CROSSING_SIGN_HEIGHT,
 } from '../config';
 import { GOLDEN_HOUR } from '../palette';
-import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../world/crossings';
+import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingLayouts, crossingSignal } from '../world/crossings';
 import { footprints } from '../world/gauge';
-import { generateChunk } from '../world/generate';
-import { CROSSING_HALF_EXTENT, featuresIn, nextFeature, type CrossingFeature } from '../world/line';
+import { chunkStart, generateChunk } from '../world/generate';
+import { CROSSING_HALF_EXTENT, featuresIn, nextFeature, toChunkFeature, type CrossingFeature } from '../world/line';
 import { inwardTriangles } from '../testing/winding';
 import { getBakedTextures } from './bake';
 import { Carriage } from './Carriage';
@@ -101,7 +101,13 @@ describe('crossing layers', () => {
       for (let j = 1; j < roads.length; j++) {
         expect(roads[j]!.roadStart - roads[j - 1]!.roadStart).toBeGreaterThanOrEqual(spacing - 1e-9);
       }
-      for (let index = -5; index < 300; index++) most = Math.max(most, generateChunk(seed, index).near.crossings.length);
+      // As generateChunk makes them, without the rest of the chunk (12 000 whole chunks took 10 s).
+      for (let index = -5; index < 300; index++) {
+        const start = chunkStart(index);
+        const end = chunkStart(index + 1);
+        const features = featuresIn(seed, start, end).map((f) => toChunkFeature(f, start));
+        most = Math.max(most, crossingLayouts(features, end - start).length);
+      }
     }
     expect(most).toBeGreaterThanOrEqual(2);
     expect(most).toBeLessThanOrEqual(MAX_CROSSINGS);

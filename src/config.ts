@@ -293,6 +293,13 @@ export const AUTO_QUALITY_RAF_SLOW = 1.25;
 /** The most slots one frame interval counts for in auto's mean (a 2 s stall counts as 4). */
 export const AUTO_QUALITY_RAF_CLIP_SLOTS = 4;
 /**
+ * How far back (ms) auto's mean interval reaches, within AUTO_QUALITY_WINDOW frames and never
+ * under AUTO_QUALITY_MIN_SAMPLES: the whole window at 60 fps. Counted in frames alone, a burst
+ * of quick frames (those queued behind a shader compile) outweighs the slow ones after it for
+ * as many seconds as the device is slow.
+ */
+export const AUTO_QUALITY_RAF_WINDOW_MS = 2000;
+/**
  * A refresh period (ms) at or above this is ambiguous: a fixed-cadence throttle (Safari's Low
  * Power Mode draws at 30 fps) or a steady overload (frames of 20 to 30 ms land every other
  * refresh of a 60 Hz panel). The fallback never steps down on it; it probes the display

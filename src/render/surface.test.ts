@@ -771,6 +771,9 @@ void main() {
   #endif
 
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
+  #ifdef TONE_MAPPING
+    gl_FragColor.a = 1.0;
+  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
