@@ -437,8 +437,16 @@ export const BAKE_SEED = 20260;
 export const SKY_RADIUS_M = 6000;
 /** The clouds' distance (m), beyond the farthest ridge (RIDGE_LAYERS) and inside the dome. */
 export const CLOUD_DISTANCE_M = 5000;
-/** Clouds fade out within this of the sun (deg), so the sun stays in view. */
-export const CLOUD_SUN_CLEARANCE_DEG = 4;
+/**
+ * The clouds never hide the sun, or the light on the land would belie the sky. A tower or a bank
+ * that drifts near it sinks, whole, until it passes this far under it: slowly, over
+ * CLOUD_SUN_EASE_DEG of azimuth to either side, several minutes' ride. (Cut away round the sun it
+ * would show a hole.)
+ */
+export const CLOUD_SUN_CLEARANCE_DEG = 2.5;
+export const CLOUD_SUN_EASE_DEG = 24;
+/** A wisp or a streak, thin and soft, fades instead: from this far off the sun to nothing (deg). */
+export const CLOUD_SUN_FADE_DEG = [9, 2.5] as const;
 
 /**
  * One lane of the sky's clouds (#134; render/cloudField.ts): an endless line of places a pitch
@@ -454,6 +462,8 @@ export interface CloudLane {
   readonly share: number;
   /** Size over the painted one. */
   readonly scale: readonly [number, number];
+  /** The share of its clouds that are huge, and their size. */
+  readonly huge?: { readonly share: number; readonly scale: readonly [number, number] };
   /** Elevation of its foot (deg; a wisp's or a streak's middle). */
   readonly footDeg: readonly [number, number];
   /** How far it slides a kilometre ridden and a minute passed (deg). */
@@ -471,12 +481,14 @@ export interface CloudLane {
 export const CLOUD_LANES: readonly CloudLane[] = [
   { kind: 'streak', pitchDeg: 30, jitterDeg: 9, share: 0.85, scale: [0.9, 1.5], footDeg: [9, 22], driftDegPerKm: 1.6, windDegPerMin: 0.5, haze: 0, opacity: 0.8 },
   { kind: 'bank', pitchDeg: 40, jitterDeg: 9, share: 0.75, scale: [0.6, 1], footDeg: [0, 0.6], driftDegPerKm: 2.1, windDegPerMin: 0.2, haze: 0.3, opacity: 1 },
-  { kind: 'tower', pitchDeg: 60, jitterDeg: 10, share: 0.85, scale: [0.75, 1.06], footDeg: [0.6, 1.4], driftDegPerKm: 2.5, windDegPerMin: 0.25, haze: 0, opacity: 1 },
+  { kind: 'tower', pitchDeg: 60, jitterDeg: 10, share: 0.85, scale: [0.5, 0.95], huge: { share: 0.2, scale: [1.2, 1.45] }, footDeg: [0.6, 1.4], driftDegPerKm: 2.5, windDegPerMin: 0.25, haze: 0, opacity: 1 },
   { kind: 'bank', pitchDeg: 72, jitterDeg: 16, share: 0.6, scale: [0.7, 1.15], footDeg: [0, 0.8], driftDegPerKm: 2.9, windDegPerMin: 0.3, haze: 0.05, opacity: 1 },
   { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.7, scale: [0.7, 1.3], footDeg: [6.5, 13], driftDegPerKm: 3.4, windDegPerMin: 0.9, haze: 0, opacity: 0.95 },
 ];
 /** Where a ride's first tower stands as it sets off (deg from straight out): a ride always begins with one in view. */
 export const CLOUD_FIRST_TOWER_DEG = -14;
+/** How high its top is (deg): just inside the window's upper edge, so it is as large as the window shows whole. */
+export const CLOUD_FIRST_TOWER_TOP_DEG = 13.6;
 /** The mixed light (render/cloudPaint.ts) at which the clouds' light sets in, is full, and is at its brightest: from, to. */
 export const CLOUD_LIGHT_EDGE = [0.2, 0.3] as const;
 export const CLOUD_LIGHT_BODY = [0.42, 0.62] as const;

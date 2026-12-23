@@ -65,9 +65,9 @@ interface Shred {
 export type CloudKind = Heap['kind'] | Shred['kind'];
 
 const HEAPS: readonly Heap[] = [
-  { kind: 'tower', width: 43, height: 12.8, lump: 0.2, levels: 3, towers: [[0.1, 1, 0.26], [0.36, 0.8, 0.2], [-0.2, 0.9, 0.24], [0.58, 0.54, 0.22], [-0.5, 0.74, 0.22], [-0.78, 0.44, 0.2], [0.82, 0.28, 0.16]] },
-  { kind: 'tower', width: 36, height: 12.4, lump: 0.2, levels: 3, towers: [[-0.04, 1, 0.28], [-0.34, 0.82, 0.2], [0.27, 0.86, 0.22], [0.5, 0.64, 0.22], [-0.6, 0.56, 0.22], [-0.82, 0.34, 0.17], [0.7, 0.46, 0.2], [0.84, 0.28, 0.15]] },
-  { kind: 'tower', width: 40, height: 11.4, lump: 0.22, levels: 3, towers: [[-0.3, 1, 0.26], [-0.02, 0.84, 0.22], [-0.6, 0.74, 0.22], [0.26, 0.6, 0.24], [0.52, 0.76, 0.2], [0.78, 0.44, 0.2], [-0.86, 0.36, 0.13]] },
+  { kind: 'tower', width: 43, height: 12.8, lump: 0.2, levels: 3, towers: [[0.1, 1, 0.28], [0.38, 0.86, 0.22], [-0.2, 0.93, 0.26], [0.6, 0.64, 0.21], [-0.52, 0.82, 0.24], [-0.79, 0.52, 0.19], [0.82, 0.34, 0.16]] },
+  { kind: 'tower', width: 36, height: 12.4, lump: 0.2, levels: 3, towers: [[-0.04, 1, 0.3], [-0.36, 0.88, 0.22], [0.28, 0.9, 0.24], [0.52, 0.72, 0.22], [-0.62, 0.64, 0.22], [-0.83, 0.38, 0.16], [0.72, 0.5, 0.2], [0.85, 0.3, 0.14]] },
+  { kind: 'tower', width: 40, height: 11.4, lump: 0.22, levels: 3, towers: [[-0.28, 1, 0.28], [0.02, 0.88, 0.24], [-0.6, 0.8, 0.24], [0.3, 0.68, 0.24], [0.54, 0.82, 0.21], [0.78, 0.5, 0.2], [-0.86, 0.4, 0.13]] },
   { kind: 'bank', width: 36, height: 4.6, lump: 0.34, levels: 2, towers: [[-0.6, 0.7, 0.4], [-0.1, 1, 0.36], [0.34, 0.74, 0.3], [0.7, 0.5, 0.3]] },
   { kind: 'bank', width: 30, height: 5, lump: 0.32, levels: 2, towers: [[-0.5, 0.6, 0.45], [0.2, 1, 0.4], [0.66, 0.66, 0.32]] },
   { kind: 'bank', width: 38, height: 3.6, lump: 0.36, levels: 2, towers: [[-0.7, 0.9, 0.3], [-0.25, 0.6, 0.35], [0.2, 1, 0.3], [0.66, 0.76, 0.34]] },
@@ -98,6 +98,8 @@ export interface CloudTile {
   readonly height: number;
   /** How far its foot is above the tile's bottom (deg; a shred's middle). */
   readonly foot: number;
+  /** How far its top is above its foot (deg). */
+  readonly rise: number;
 }
 
 /** The atlas's size. */
@@ -109,8 +111,8 @@ function layOut(): readonly CloudTile[] {
   const px = CLOUD_TEXELS_PER_DEG;
   const texels = (deg: number): number => Math.ceil((deg * px) / 4) * 4;
   const wanted = [
-    ...HEAPS.map((h) => ({ kind: h.kind, width: texels(h.width + 2 * MARGIN.side), height: texels(h.height + MARGIN.below + MARGIN.above), foot: MARGIN.below })),
-    ...SHREDS.map((s) => ({ kind: s.kind, width: texels(s.width), height: texels(s.height), foot: s.height / 2 })),
+    ...HEAPS.map((h) => ({ kind: h.kind, width: texels(h.width + 2 * MARGIN.side), height: texels(h.height + MARGIN.below + MARGIN.above), foot: MARGIN.below, rise: h.height })),
+    ...SHREDS.map((s) => ({ kind: s.kind, width: texels(s.width), height: texels(s.height), foot: s.height / 2, rise: s.height / 2 })),
   ];
   // The tallest first, each in the first row with room.
   const rows: { y: number; height: number; used: number }[] = [];

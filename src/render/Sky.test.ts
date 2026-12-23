@@ -1,4 +1,4 @@
-import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type ShaderMaterial } from 'three';
+import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type Mesh, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, RIDGE_LAYERS, SKY_RADIUS_M, SUN_DISC_RADIUS_DEG } from '../config';
 import { GOLDEN_HOUR } from '../palette';
@@ -47,11 +47,21 @@ describe('Sky', () => {
     expect(sky.outputDither).toBe(true);
   });
 
-  it('draws every cloud at once, from one atlas, behind all else that is transparent', () => {
-    const { clouds } = new Sky(look, textures);
+  it('draws the clouds in view at once, from one atlas, behind all else that is transparent', () => {
+    const sky = new Sky(look, textures);
+    const { clouds } = sky;
     const m = clouds.material;
     expect(clouds.geometry).toBeInstanceOf(InstancedBufferGeometry);
-    expect(clouds.geometry.instanceCount).toBe(new CloudField(1).count);
+    const camera = new PerspectiveCamera(50, 16 / 9);
+    sky.update(0, camera, 0);
+    const all = new CloudField(1).count;
+    expect(clouds.geometry.instanceCount).toBeGreaterThan(0);
+    expect(clouds.geometry.instanceCount).toBeLessThan(all / 2);
+    // Looking at the floor, none.
+    camera.rotation.x = -Math.PI / 3;
+    camera.updateMatrixWorld();
+    sky.update(0, camera, 0);
+    expect(clouds.geometry.instanceCount).toBe(0);
     expect(clouds.frustumCulled).toBe(false);
     expect(clouds.renderOrder).toBeLessThan(0);
     expect(m.transparent).toBe(true);
@@ -73,12 +83,28 @@ describe('Sky', () => {
     expect(shader.match(/\bt\.[rg]\b/g)).toHaveLength(2);
   });
 
-  it('fades the clouds round the sun, from the clearance in to just beyond its disc', () => {
-    const fade = new Sky(look, textures).clouds.material.fragmentShader.match(/cover \*= 1\.0 - smoothstep\(([\d.]+), ([\d.]+), cosSun\)/);
-    expect(fade, 'the sun fade').toBeTruthy();
-    expect(Math.acos(Number(fade![1])) / DEG).toBeCloseTo(CLOUD_SUN_CLEARANCE_DEG, 4);
+  it('captures the clouds all round, and puts those in view back', () => {
+    const sky = new Sky(look, textures);
+    sky.update(0, new PerspectiveCamera(), 0);
+    const round = sky.object.children.find((o) => o.name === 'clouds-round') as Mesh<InstancedBufferGeometry>;
+    expect(round.geometry.instanceCount).toBe(new CloudField(1).count);
+    expect(round.material).toBe(sky.clouds.material);
+    const drawn: boolean[][] = [];
+    const renderer = { render: () => drawn.push([sky.clouds.visible, round.visible]) } as unknown as WebGLRenderer;
+    sky.capture(renderer, new PerspectiveCamera());
+    expect(drawn).toEqual([[false, true]]);
+    expect([sky.clouds.visible, round.visible]).toEqual([true, false]);
+  });
+
+  it('sinks towers and banks clear of the sun, as the field reckons it, and cuts no hole: only what is thin fades', () => {
+    const { vertexShader, fragmentShader } = new Sky(look, textures).clouds.material;
+    expect(vertexShader).toMatch(/if \(aLook\.z < 0\.5\)/);
+    expect(vertexShader).toContain(`bottom + size.y + ${CLOUD_SUN_CLEARANCE_DEG.toFixed(3)} - sun`);
+    const fade = fragmentShader.match(/cover \*= 1\.0 - vLook\.z \* smoothstep\(([\d.]+), ([\d.]+), dot\(normalize\(vDir\), uSunDir\)\)/);
+    expect(fade, 'the fade of what is thin').toBeTruthy();
+    // Gone before the disc, and over a wide ring.
     expect(Math.acos(Number(fade![2])) / DEG).toBeGreaterThan(SUN_DISC_RADIUS_DEG);
-    expect(Math.acos(Number(fade![2])) / DEG).toBeLessThan(CLOUD_SUN_CLEARANCE_DEG);
+    expect(Math.acos(Number(fade![1])) / DEG).toBeGreaterThan(3 * SUN_DISC_RADIUS_DEG);
   });
 
   it('stands its clouds beyond the farthest ridge and inside the dome', () => {

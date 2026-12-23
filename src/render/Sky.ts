@@ -12,6 +12,7 @@ import {
   Vector3,
   type Camera,
   type IUniform,
+  type PerspectiveCamera,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -23,14 +24,15 @@ import {
   CLOUD_LIGHT_EDGE,
   CLOUD_LIGHT_TOP,
   CLOUD_SUN_CLEARANCE_DEG,
+  CLOUD_SUN_EASE_DEG,
+  CLOUD_SUN_FADE_DEG,
   SKY_RADIUS_M,
-  SUN_DISC_RADIUS_DEG,
   SUN_LIMB_DARKENING,
   type CloudLane,
 } from '../config';
 import { atmosphereUniforms, SKY_VIEW_GLSL } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
-import { CLOUD_PLACE_SIZE, CloudField } from './cloudField';
+import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField } from './cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG } from './cloudPaint';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -119,8 +121,17 @@ void main() {
   // A piece of the sky's sphere, as many degrees wide and high as the cloud was painted.
   vec2 size = aTile.zw * vec2(${CLOUD_ATLAS_WIDTH.toFixed(1)}, ${CLOUD_ATLAS_HEIGHT.toFixed(1)}) * (aPlace.z / ${CLOUD_TEXELS_PER_DEG.toFixed(1)});
   float bottom = aPlace.y - aLook.w * aPlace.z;
+  float middle = radians(aPlace.x + uSlid[int(aPlace.w)]);
+  // A tower or a bank sinks clear of the sun (render/cloudField.ts, sunkFor).
+  if (aLook.z < 0.5) {
+    float sun = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
+    float away = degrees(acos(clamp(dot(vec2(sin(middle), -cos(middle)), uSunFlat), -1.0, 1.0)));
+    float beside = 0.5 * size.x + ${CLOUD_SUN_CLEARANCE_DEG.toFixed(3)};
+    bottom -= max(bottom + size.y + ${CLOUD_SUN_CLEARANCE_DEG.toFixed(3)} - sun, 0.0)
+      * (1.0 - smoothstep(beside, beside + ${CLOUD_SUN_EASE_DEG.toFixed(3)}, away)) * smoothstep(${range(CLOUD_SUN_UP_DEG)}, sun);
+  }
   float up = bottom + uv.y * size.y;
-  float azimuth = radians(aPlace.x + uSlid[int(aPlace.w)] + (uv.x - 0.5) * size.x);
+  float azimuth = middle + radians((uv.x - 0.5) * size.x);
   float elevation = radians(up);
   vec3 d = vec3(sin(azimuth) * cos(elevation), sin(elevation), -cos(azimuth) * cos(elevation));
   gl_Position = projectionMatrix * modelViewMatrix * vec4(d * ${CLOUD_DISTANCE_M.toFixed(1)}, 1.0);
@@ -128,7 +139,7 @@ void main() {
   // ridge at any heading, however far along the line it is.
   gl_Position.z = gl_Position.w * 0.999999;
   vUv = aTile.xy + uv * aTile.zw;
-  vUp = vec2(up, up - aPlace.y);
+  vUp = vec2(up, up - bottom - aLook.w * aPlace.z);
   vSkyBehind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vDir = d;
   vLook = aLook.xyz;
@@ -153,9 +164,9 @@ void main() {
   float cover = mix(clamp((t.a - 0.5) / aa + 0.5, 0.0, 1.0), t.a, vLook.z) * vLook.y;
   // A heap's foot sinks into the air over the horizon, more here and less there.
   cover *= mix(smoothstep(-0.3, 1.9, vUp.y + 1.6 * (t.b - 0.4)) * smoothstep(-0.65, -0.1, vUp.y), 1.0, vLook.z);
-  // Clear of the sun, wherever it stands.
-  float cosSun = dot(normalize(vDir), uSunDir);
-  cover *= 1.0 - smoothstep(${Math.cos(CLOUD_SUN_CLEARANCE_DEG * DEG).toFixed(8)}, ${Math.cos((SUN_DISC_RADIUS_DEG + 0.5) * DEG).toFixed(8)}, cosSun);
+  // None below the horizon, where the haze ends; and what is thin fades clear of the sun.
+  cover *= smoothstep(-0.6, 0.4, vUp.x);
+  cover *= 1.0 - vLook.z * smoothstep(${CLOUD_SUN_FADE_DEG.map((d) => Math.cos(d * DEG).toFixed(8)).join(', ')}, dot(normalize(vDir), uSunDir));
   if (cover <= 0.002) discard;
 
   // One light, between the two the masses were painted under, and only then cut into shade, its
@@ -207,10 +218,15 @@ export interface SkyOptions {
 export class Sky {
   readonly object = new Group();
   readonly dome: Mesh;
-  /** Every cloud, in one draw. */
+  /** The clouds in view, in one draw. */
   readonly clouds: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  /** The clouds all round, drawn only into a capture. */
+  private readonly cloudsRound: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   private readonly field: CloudField;
   private readonly instances: readonly InstancedBufferAttribute[];
+  private readonly instancesRound: readonly InstancedBufferAttribute[];
+  private readonly sunDir: Vector3;
+  private readonly forward = new Vector3();
   /** Time (s) since the ride set off, for the wind. */
   private time = 0;
   /** Cosine of the sun disc's radius (the look's, shared): above 1 while capturing, so no disc is drawn. */
@@ -239,26 +255,31 @@ export class Sky {
     this.object.add(this.dome);
 
     this.field = new CloudField(options.seed ?? BAKE_SEED);
-    const { places, tiles, looks, count } = this.field;
-    const attribute = (data: Float32Array): InstancedBufferAttribute => new InstancedBufferAttribute(data, CLOUD_PLACE_SIZE).setUsage(DynamicDrawUsage);
-    this.instances = [attribute(places), attribute(tiles), attribute(looks)];
-    this.clouds = new Mesh(
-      cloudGeometry(this.instances, count),
-      new ShaderMaterial({
-        name: 'sky-cloud',
-        uniforms: { ...skyColorUniforms(look), uClouds: { value: textures.clouds }, uSlid: { value: this.field.slid } },
-        vertexShader: CLOUD_VERTEX,
-        fragmentShader: CLOUD_FRAGMENT,
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
+    this.sunDir = look.uniforms.uSunDir.value;
+    const attributes = ({ places, tiles, looks }: Pick<CloudField, 'places' | 'tiles' | 'looks'>): InstancedBufferAttribute[] =>
+      [places, tiles, looks].map((data) => new InstancedBufferAttribute(data, CLOUD_PLACE_SIZE).setUsage(DynamicDrawUsage));
+    this.instances = attributes(this.field.view);
+    this.instancesRound = attributes(this.field);
+    const material = new ShaderMaterial({
+      name: 'sky-cloud',
+      uniforms: { ...skyColorUniforms(look), uClouds: { value: textures.clouds }, uSlid: { value: this.field.slid } },
+      vertexShader: CLOUD_VERTEX,
+      fragmentShader: CLOUD_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.clouds = new Mesh(cloudGeometry(this.instances, 0), material);
     this.clouds.name = 'clouds';
+    this.cloudsRound = new Mesh(cloudGeometry(this.instancesRound, this.field.count), material);
+    this.cloudsRound.name = 'clouds-round';
+    this.cloudsRound.visible = false;
     // Placed in the shader: no bounds to cull by, so they are one draw.
-    this.clouds.frustumCulled = false;
-    // Before the scene's other transparent surfaces (the carriage's glass): behind them all.
-    this.clouds.renderOrder = -1;
-    this.object.add(this.clouds);
+    for (const mesh of [this.clouds, this.cloudsRound]) {
+      mesh.frustumCulled = false;
+      // Before the scene's other transparent surfaces (the carriage's glass): behind them all.
+      mesh.renderOrder = -1;
+      this.object.add(mesh);
+    }
   }
 
   /**
@@ -270,7 +291,8 @@ export class Sky {
     this.object.updateMatrixWorld(true);
     const eye = this.object.position;
     const metres = (deg: number): number => CLOUD_DISTANCE_M * Math.sin(deg * DEG);
-    return this.field.clouds().map((c) => {
+    const sun = { azimuth: Math.atan2(this.sunDir.x, -this.sunDir.z) / DEG, elevation: Math.asin(this.sunDir.y) / DEG };
+    return this.field.clouds(sun).map((c) => {
       const el = ((c.bottom + c.top) / 2) * DEG;
       const az = c.azimuth * DEG;
       const centre = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(CLOUD_DISTANCE_M).add(eye);
@@ -320,30 +342,56 @@ export class Sky {
    */
   capture(renderer: WebGLRenderer, camera: Camera): void {
     const visible = this.object.visible;
+    const clouds = this.clouds.visible;
     const discCos = this.discCos.value;
     this.object.visible = true;
+    // Those in the window's view are among those all round.
+    this.clouds.visible = false;
+    this.cloudsRound.visible = clouds;
     this.discCos.value = 2;
     renderer.render(this.object, camera);
+    this.clouds.visible = clouds;
+    this.cloudsRound.visible = false;
     this.discCos.value = discCos;
     this.object.visible = visible;
   }
 
+  /** How far the towers have slid since the ride's start (deg): what the sky light refreshes by. */
+  get drift(): number {
+    return this.field.slid[TOWER_LANE]!;
+  }
+
   /**
-   * Follow the camera (its world position) and slide the clouds to where the `distance` (m) ridden
-   * has put them, with the wind of the time passed. Allocates nothing.
+   * Follow the camera (its world position), slide the clouds to where the `distance` (m) ridden
+   * has put them, with the wind of the time passed, and draw those in its view. Allocates nothing.
    */
-  update(dt: number, camera: Camera, distance: number): void {
+  update(dt: number, camera: PerspectiveCamera, distance: number): void {
     // The camera may ride inside the carriage's rig: follow where it is in the world.
     camera.getWorldPosition(this.object.position);
     this.time += dt;
-    if (!this.field.move(distance, this.time)) return;
+    const rewritten = this.field.move(distance, this.time);
+    if (rewritten) for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;
+    // The view's angles, from the projection: a corner of it reaches farther round than its side.
+    const { elements } = camera.projectionMatrix;
+    const across = 1 / elements[0]!;
+    const up = Math.atan(1 / elements[5]!) / DEG;
+    const { x, y, z } = camera.getWorldDirection(this.forward);
+    const pitch = Math.asin(Math.min(Math.max(y, -1), 1)) / DEG;
+    const reach = Math.abs(pitch) + up;
+    const half = reach > 80 ? 180 : Math.atan(across / Math.cos(reach * DEG)) / DEG + VIEW_MARGIN_DEG;
+    if (!this.field.look(Math.atan2(x, -z) / DEG, half, pitch - up - VIEW_MARGIN_DEG, pitch + up + VIEW_MARGIN_DEG, rewritten)) return;
+    this.clouds.geometry.instanceCount = this.field.inView;
     for (let i = 0; i < this.instances.length; i++) this.instances[i]!.needsUpdate = true;
   }
 }
 
+/** How much wider than the view clouds are drawn (deg): the carriage's sway turns it a little. */
+const VIEW_MARGIN_DEG = 2;
+const TOWER_LANE = CLOUD_LANES.findIndex((lane) => lane.kind === 'tower');
+
 /** A piece of the sky for each cloud: bent round it, so of a few quads (its uv alone is read). */
 function cloudGeometry(instances: readonly InstancedBufferAttribute[], count: number): InstancedBufferGeometry {
-  const quad = new PlaneGeometry(1, 1, 8, 4);
+  const quad = new PlaneGeometry(1, 1, 6, 3);
   const geometry = new InstancedBufferGeometry();
   geometry.setIndex(quad.index);
   geometry.setAttribute('position', quad.getAttribute('position'));

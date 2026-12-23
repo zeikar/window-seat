@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_FIRST_TOWER_DEG, CLOUD_LANES, CRUISE_SPEED } from '../config';
-import { CloudField } from './cloudField';
+import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, SUN_DISC_RADIUS_DEG } from '../config';
+import { CLOUD_PLACE_SIZE, CloudField, isSoft } from './cloudField';
 
 type Cloud = ReturnType<CloudField['clouds']>[number];
 /** What the window shows: about 37° either way. */
@@ -33,6 +33,9 @@ describe('the clouds’ places', () => {
     for (let seed = 0; seed < 50; seed++) {
       const towers = new CloudField(seed).clouds().filter((c) => c.kind === 'tower' && c.azimuth === CLOUD_FIRST_TOWER_DEG);
       expect(towers, `seed ${seed}`).toHaveLength(1);
+      // Its painted top is a little under its tile's: as high as the window shows whole.
+      expect(towers[0]!.top, `seed ${seed}`).toBeGreaterThan(CLOUD_FIRST_TOWER_TOP_DEG);
+      expect(towers[0]!.top, `seed ${seed}`).toBeLessThan(CLOUD_FIRST_TOWER_TOP_DEG + 1.7);
     }
   });
 
@@ -64,6 +67,60 @@ describe('the clouds’ places', () => {
         }
       });
     }
+  });
+
+  it('never hide the sun, wherever it stands, on a three-hour ride: every tower and bank passes clear under it, sinking no faster than it drifts', () => {
+    for (const [azimuth, elevation] of [[60, 12], [20, 9], [-10, 5], [30, 55]] as const) {
+      const sun = { azimuth, elevation };
+      for (const seed of [7, 4914]) {
+        const field = new CloudField(seed);
+        const step = 5;
+        let nearest = Infinity;
+        let fastest = 0;
+        let before = new Map<string, number>();
+        for (let t = 0; t <= 3 * 3600; t += step) {
+          field.move(t * CRUISE_SPEED, t);
+          const now = new Map<string, number>();
+          const seen = new Map<string, number>();
+          for (const c of field.clouds(sun)) {
+            if (isSoft(c.kind)) continue;
+            // The same cloud from step to step: by its size, which is its own.
+            const id = `${c.kind} ${c.span.toFixed(6)} ${(c.top - c.bottom).toFixed(6)}`;
+            seen.set(id, (seen.get(id) ?? 0) + 1);
+            now.set(id, c.foot);
+            const away = Math.abs(((c.azimuth - azimuth + 540) % 360) - 180);
+            if (away < c.span / 2 + SUN_DISC_RADIUS_DEG) nearest = Math.min(nearest, elevation - c.top);
+            const last = before.get(id);
+            if (last !== undefined && seen.get(id) === 1) fastest = Math.max(fastest, Math.abs(c.foot - last) / step);
+          }
+          before = now;
+        }
+        expect(nearest, `sun at ${azimuth}°, ${elevation}°, seed ${seed}`).toBeGreaterThanOrEqual(CLOUD_SUN_CLEARANCE_DEG - 1e-6);
+        // Never faster than the clouds slide by.
+        const slides = Math.max(...CLOUD_LANES.filter((l) => !isSoft(l.kind)).map((l) => (l.driftDegPerKm * CRUISE_SPEED) / 1000 + l.windDegPerMin / 60));
+        expect(fastest, `sun at ${azimuth}°, ${elevation}°, seed ${seed}`).toBeLessThan(slides);
+      }
+    }
+  });
+
+  it('are gathered for a view: all that show in it, few that do not, in their order, and written only when one comes or goes', () => {
+    const field = new CloudField(7);
+    let writes = 0;
+    const steps = 2000;
+    for (let i = 0; i <= steps; i++) {
+      const rewritten = field.move(i * 10, i / 2);
+      if (field.look(0, 40, -16, 16, rewritten)) writes++;
+      if (i % 100 !== 0) continue;
+      const seen = field.clouds().filter((c) => Math.abs(c.azimuth) < 40 + c.span / 2 && c.bottom < 16);
+      expect(field.inView).toBe(seen.length);
+      const lanes = [...Array(field.inView).keys()].map((n) => field.view.places[n * CLOUD_PLACE_SIZE + 3]!);
+      expect(lanes).toEqual([...lanes].sort((a, b) => a - b));
+    }
+    expect(field.inView).toBeLessThan(field.count / 2);
+    expect(writes).toBeLessThan(steps / 20);
+    // Looking down at the seats, none.
+    field.look(0, 30, -40, -4, false);
+    expect(field.inView).toBe(0);
   });
 
   it('are written over in place: a move makes no new arrays, and says when a place changed', () => {

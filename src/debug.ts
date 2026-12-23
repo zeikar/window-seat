@@ -148,7 +148,7 @@ export interface DebugHandle {
    */
   probeSurface(): SurfaceProbe;
   /**
-   * Render the sky dome alone off screen, from the eye, looking `pitchDeg` up and turned
+   * Render the sky alone off screen, without the sun's disc, from the eye, looking `pitchDeg` up and turned
    * `yawDeg` from straight out of the window (positive towards frame right, +x: the rear of travel), and
    * read back a 4 × 4 grid of texels across that view as sRGB bytes: the upper sky, which
    * the carriage's ceiling hides from the real view.
@@ -1160,7 +1160,7 @@ function probeSky(engine: Engine, sky: Sky, pitchDeg: number, yawDeg: number): P
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(target);
   renderer.clear();
-  renderer.render(sky.object, camera);
+  sky.capture(renderer, camera);
   const out: Pixel[] = [];
   const texel = new Uint8Array(4);
   for (let j = 0; j < 4; j++) {
