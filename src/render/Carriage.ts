@@ -4,7 +4,6 @@ import {
   BoxGeometry,
   CylinderGeometry,
   Euler,
-  ExtrudeGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -95,6 +94,12 @@ export const WINDOW = {
   /** The mullion splitting a wide pane (towards -x) from a narrow one: centre and half-width. */
   mullionX: 0.62,
   mullionHalfWidth: 0.022,
+  /**
+   * The narrow pane opens: the bar where its upper sash ends, at `y`, `height` thick and `proud` of the
+   * glass, with two catches of `size` (along, up, out) `inset` from its ends. The wide pane is one sheet, so
+   * nothing crosses the view's middle: the clouds' tower and the station's name board stand there.
+   */
+  sash: { y: 1.822, height: 0.029, proud: 0.03, catchSize: [0.056, 0.042, 0.014], catchInset: 0.38 },
 } as const;
 
 /** The bench below the window, in rig-local metres (z measured out from the wall). */
@@ -150,6 +155,9 @@ export const STRAPS = {
   /** The triangular handle: circumradius and tube radius. */
   handleRadius: 0.075,
   handleTube: 0.011,
+  /** The sleeve it hangs from on the rail (length along it, wall), and the handle's socket (width, height, depth). */
+  sleeve: [0.036, 0.005],
+  socket: [0.03, 0.026, 0.014],
 } as const;
 
 /** The stainless grab poles in front of the bench, floor to ceiling. */
@@ -309,34 +317,115 @@ function wallGeometry(): BufferGeometry {
 
 /** The painted panels: the off-white wall, and its light grey metal trim. One mesh. */
 function panelGeometry(): BufferGeometry {
+  // The window's parts have few vertices, over which a contact would smear.
+  const bare = [...frameParts(), ...sashParts()].map((part) => shadeContacts(part, []));
   const parts = [tinted(wallGeometry(), CARRIAGE.wall), ...trimParts().map((part) => tinted(part, CARRIAGE.trim))];
-  // The window's frame and mullion have few vertices, over which a contact would smear.
-  return merged(parts.map((part, i) => shadeContacts(part, i === 1 || i === 2 ? [] : CONTACT_WALLS)));
+  return merged([...bare, ...parts.map((part) => shadeContacts(part, CONTACT_WALLS))]);
 }
 
-/** Light grey metal: the window frame lining the opening, the mullion, seams, poster frames. */
-function trimParts(): BufferGeometry[] {
+/** The reveal's paint by its depth: a share of the way from the glass to the room, and its colour there. */
+const REVEAL_ROWS = [
+  [0, CARRIAGE.reveal],
+  [0.68, CARRIAGE.revealDeep],
+  [1, CARRIAGE.revealLip],
+] as const;
+/** How much of its paint's lightness the reveal keeps at the window's foot. */
+const REVEAL_FOOT = 0.84;
+/** Segments of the frame's rounded corners, half as many as `Path.getPoints` gives an arc. */
+const FRAME_SEGMENTS = CURVE_SEGMENTS / 2;
+
+/** A strip round the window's outline grown by `grow`, from one z to another, facing the opening's middle or away from it. */
+function outlineStrip(grow: number, z0: number, z1: number, inwards: boolean): BufferGeometry {
+  const points = windowOutline(new Path(), grow).getPoints(FRAME_SEGMENTS);
+  const position: number[] = [];
+  const normal: number[] = [];
+  const turn = inwards ? 1 : -1;
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length]!;
+    const length = a.distanceTo(b);
+    if (length < 1e-6) return;
+    const [p, q] = inwards ? [a, b] : [b, a];
+    position.push(p.x, p.y, z0, p.x, p.y, z1, q.x, q.y, z1, p.x, p.y, z0, q.x, q.y, z1, q.x, q.y, z0);
+    // The outline runs counter-clockwise, so the opening is to its left.
+    for (let k = 0; k < 6; k++) normal.push((turn * (a.y - b.y)) / length, (turn * (b.x - a.x)) / length, 0);
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+  return geometry;
+}
+
+/**
+ * The window's frame: a rounded ring standing proud of the wall, its outer edge, and the reveal lining
+ * the opening back to the glass. The sun lights the reveal's planes evenly, so its falling off is painted.
+ */
+function frameParts(): BufferGeometry[] {
   const w = WINDOW;
   const glass = WALL_Z - w.wallThickness;
-  // The frame: a rounded ring, its face proud of the wall and its inner side lining the reveal
-  // back to the glass.
+  const room = WALL_Z + w.frameProud;
   const ring = new Shape();
   windowOutline(ring, w.frame);
   ring.holes.push(windowOutline(new Path(), 0));
-  const frame = new ExtrudeGeometry(ring, {
-    depth: w.wallThickness + w.frameProud,
-    bevelEnabled: false,
-    curveSegments: CURVE_SEGMENTS,
-  });
-  frame.translate(0, 0, glass);
-  const parts: BufferGeometry[] = [
-    frame,
-    box(
-      [w.mullionX - w.mullionHalfWidth, w.mullionX + w.mullionHalfWidth],
-      [w.bottom - 0.01, w.top + 0.01],
-      [glass, WALL_Z + w.frameProud * 0.5],
-    ),
-  ];
+  const face = new ShapeGeometry(ring, FRAME_SEGMENTS);
+  face.translate(0, 0, room);
+  const parts = [tinted(face, CARRIAGE.trim), tinted(outlineStrip(w.frame, WALL_Z, room, false), CARRIAGE.trim)];
+  for (let i = 1; i < REVEAL_ROWS.length; i++) {
+    const [[from, near], [to, far]] = [REVEAL_ROWS[i - 1]!, REVEAL_ROWS[i]!];
+    const z = glass + (room - glass) * from;
+    const strip = tinted(outlineStrip(0, z, glass + (room - glass) * to, true), near);
+    const [position, color] = [strip.getAttribute('position'), strip.getAttribute('color')];
+    const [a, b] = [new Color(near), new Color(far)];
+    for (let k = 0; k < position.count; k++) {
+      const c = Math.abs(position.getZ(k) - z) < 1e-6 ? a : b;
+      const lit = REVEAL_FOOT + ((1 - REVEAL_FOOT) * (position.getY(k) - w.bottom)) / (w.top - w.bottom);
+      color.setXYZ(k, c.r * lit, c.g * lit, c.b * lit);
+    }
+    parts.push(strip);
+  }
+  return parts;
+}
+
+/** The sash bar's paint from its top to its underside: a share of its height, and its colour there. */
+const SASH_ROWS = [
+  [0, CARRIAGE.sashLit],
+  [0.3, CARRIAGE.sash],
+  [0.62, CARRIAGE.sash],
+  [1, CARRIAGE.sashUnder],
+] as const;
+
+/** The mullion, and the narrow pane's sash bar with its catches. */
+function sashParts(): BufferGeometry[] {
+  const w = WINDOW;
+  const s = w.sash;
+  const glass = WALL_Z - w.wallThickness;
+  const x0 = w.mullionX + w.mullionHalfWidth;
+  const front = glass + s.proud;
+  const [along, up, out] = s.catchSize;
+  const mullion = box(
+    [w.mullionX - w.mullionHalfWidth, w.mullionX + w.mullionHalfWidth],
+    [w.bottom - 0.01, w.top + 0.01],
+    [glass, WALL_Z + w.frameProud * 0.5],
+  );
+  const catches = [x0 + s.catchInset, w.halfWidth - s.catchInset].map((x) =>
+    tinted(box([x - along / 2, x + along / 2], [s.y - up / 2, s.y + up / 2], [front, front + out]), CARRIAGE.sashCatch),
+  );
+  // The bar's rounded edges are painted, from the lit one on top to the shaded underside, for its face is flat.
+  const bar = tinted(new BoxGeometry(w.halfWidth - x0, s.height, s.proud, 1, SASH_ROWS.length - 1, 1), CARRIAGE.sash);
+  const [position, color] = [bar.getAttribute('position'), bar.getAttribute('color')];
+  for (let i = 0; i < position.count; i++) {
+    const row = SASH_ROWS[Math.round((0.5 - position.getY(i) / s.height) * (SASH_ROWS.length - 1))]!;
+    const c = new Color(row[1]);
+    position.setY(i, (0.5 - row[0]) * s.height);
+    color.setXYZ(i, c.r, c.g, c.b);
+  }
+  bar.translate((x0 + w.halfWidth) / 2, s.y, (glass + front) / 2);
+  return [tinted(mullion, CARRIAGE.trim), bar, ...catches];
+}
+
+/** Light grey metal: the wall's seams and the poster frames. */
+function trimParts(): BufferGeometry[] {
+  const parts: BufferGeometry[] = [];
   // Panel seams: thin strips just proud of the wall.
   const seam = [WALL_Z, WALL_Z + 0.002] as const;
   for (const x of SEAMS_X) parts.push(box([x - SEAM_WIDTH / 2, x + SEAM_WIDTH / 2], [0, WALL_HEIGHT], seam));
@@ -531,15 +620,31 @@ function stainlessGeometry(): BufferGeometry {
   ]);
 }
 
-/** One strap, hanging from its pivot at the origin: a band and a triangular handle, point up. */
+/** One strap, hanging from its pivot at the origin: a sleeve on the rail, a band and a worn triangular handle, point up. */
 function strapGeometry(): BufferGeometry {
   const s = STRAPS;
   const band = box([-s.width / 2, s.width / 2], [-s.length, 0], [-s.thickness / 2, s.thickness / 2]);
+  // Its two ends, hidden in the sleeve and the socket, are left out: every strap is drawn twice.
+  const faces = Array.from(band.getIndex()!.array);
+  band.setIndex([...faces.slice(0, 12), ...faces.slice(24)]);
   // Three tubular segments make the ring a triangle; turned so a corner points up to the band.
   const handle = new TorusGeometry(s.handleRadius, s.handleTube, 8, 3);
   handle.rotateZ(Math.PI / 2);
   handle.translate(0, -s.length - s.handleRadius + s.handleTube, 0);
-  const parts = [tinted(band, CARRIAGE.strapBand), tinted(handle, NEUTRAL_ALBEDO)];
+  tinted(handle, NEUTRAL_ALBEDO);
+  // Hands hold the bar along its foot: worn there, and new at the point.
+  const [fresh, worn] = [new Color(NEUTRAL_ALBEDO), new Color(CARRIAGE.strapWorn)];
+  const [position, color] = [handle.getAttribute('position'), handle.getAttribute('color')];
+  const point = -s.length + s.handleTube;
+  for (let i = 0; i < position.count; i++) {
+    const c = fresh.clone().lerp(worn, Math.min(Math.max((point - position.getY(i)) / (s.handleRadius * 1.5), 0), 1));
+    color.setXYZ(i, c.r, c.g, c.b);
+  }
+  const [along, wall] = s.sleeve;
+  const sleeve = rod(s.railRadius + wall, along / 2, s.railRadius, 0, 6);
+  const [w, h, d] = s.socket;
+  const socket = box([-w / 2, w / 2], [-s.length - h * 0.3, -s.length + h * 0.7], [-d / 2, d / 2]);
+  const parts = [tinted(band, CARRIAGE.strapBand), handle, tinted(sleeve, CARRIAGE.strapSleeve), tinted(socket, CARRIAGE.strapSleeve)];
   return merged(parts.map((part) => shadeContacts(part, [], -s.railHeight)));
 }
 
