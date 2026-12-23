@@ -160,10 +160,11 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     expect(luma(p!), `${name} ${p} vs sky ${sky}`).toBeLessThan(luma(sky!) * 0.6);
   }
   expect(luma(cushion!)).toBeGreaterThan(luma(backrest!));
-  // The low sun falls across the seats: warmer and lighter there, blue cloth all the same, and still
-  // well under the sky.
+  // The low sun falls across the seats: warmer and lighter there, and still well under the sky. Gold
+  // light on blue cloth (#135; until then the cloth stayed blue in it, over its red by 10): a dusky
+  // rose, not orange.
   expect(sunlit![0] - sunlit![2], `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(cushion![0] - cushion![2] + 10);
-  expect(sunlit![2], `sunlit ${sunlit}`).toBeGreaterThan(sunlit![0] + 10);
+  expect(sunlit![0] - sunlit![2], `sunlit ${sunlit}`).toBeLessThan(75);
   expect(luma(sunlit!), `sunlit ${sunlit} shade ${cushion}`).toBeGreaterThan(luma(cushion!) + 15);
   expect(luma(sunlit!), `sunlit ${sunlit} sky ${sky}`).toBeLessThan(luma(sky!) * 0.8);
 

@@ -482,7 +482,7 @@ export const CARRIAGE = {
    * Over the seat moquette: the backrest, a shade deeper, so it stands apart from the cushion, and
    * bluer, so it stays blue cloth in the interior's near-neutral shade.
    */
-  seatBack: 0xb8c4f6,
+  seatBack: 0xb0c4ff,
   /** Over the baked ad posters. */
   poster: NEUTRAL_ALBEDO,
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */
@@ -490,7 +490,7 @@ export const CARRIAGE = {
   /** Over the strap: its band, a greyer vinyl than the handle. */
   strapBand: 0xd8d4cc,
   /** The tips of the moquette's pile, seen along it, and where it is worn: a dusty blue. */
-  pileSheen: 0x8e9ed0,
+  pileSheen: 0x7a96da,
   /**
    * The faint tint of the window glass: dark, as clean glass only takes a little light away. It
    * lies unlit over the whole view, so a pale one veils every dark in it (#128).
