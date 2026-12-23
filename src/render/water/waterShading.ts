@@ -80,8 +80,8 @@ vec3 waterPaint(vec3 dir, vec2 slope) {
   float sunward = smoothstep(${f(PAINT.sunward[0])}, ${f(PAINT.sunward[1])}, toSun);
   float down = ${f(PAINT.deep)} * smoothstep(${f(PAINT.down[0])}, ${f(PAINT.down[1])}, -dir.y + ${f(PAINT.breaks)} * wave);
   vec3 low = mix(mix(uWaterPaint[0], uWaterPaint[1], across), uWaterPaint[2], sunward);
-  // Towards the sun one looks down into the pale blue and gold, not the deep blue.
-  vec3 deep = mix(uWaterPaint[3], 0.5 * (uWaterPaint[1] + uWaterPaint[2]), sunward);
+  // Towards the sun one looks down into a paler gold, not the deep blue: half blue and half gold would be grey.
+  vec3 deep = mix(uWaterPaint[3], mix(uWaterPaint[1], uWaterPaint[2], 0.75), sunward);
   return mix(low, deep, down) * (1.0 + clamp(${f(PAINT.shade)} * wave, ${f(-PAINT.dark)}, ${f(PAINT.light)}));
 }
 
@@ -102,8 +102,9 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float
   #ifdef SURFACE_ENV_MAP
     mirrored = mix(waterSky(r, grown.x, mirror.z), mirrored, uWaterMirror.x);
   #else
-    // Low has no reflection to read: the light the haze takes from the sky stands in for it.
-    mirrored = mix(aerialSky(dot(dir.xz, uSunFlat), 0.5), mirrored, uWaterMirror.x);
+    // Low has no reflection to read: the haze's light stands in for it, with less of the sun's side,
+    // as a wave mirrors the sky some way up.
+    mirrored = mix(aerialSky(0.6 * dot(dir.xz, uSunFlat), 0.8), mirrored, uWaterMirror.x);
   #endif
   vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
 

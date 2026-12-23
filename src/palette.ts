@@ -268,8 +268,8 @@ export const GOLDEN_HOUR: Palette = {
   sunIntensity: 7,
 
   fogDensity: 2.6,
-  hazeAway: 0x6c9cf4,
-  hazeSunward: 0xffcc54,
+  hazeAway: 0x72a0f0,
+  hazeSunward: 0xffc868,
   fogFalloff: 0.06,
   fogMax: 0.92,
 
@@ -346,7 +346,9 @@ export const SUMMER_DAY: Palette = {
   sunGlow: 0xffffff,
   skyGlow: 0,
 
-  shadowTint: 0x9ab2cc,
+  shadowTint: 0xa2b4c8,
+  shadeColour: 0x4a64b0,
+  skyLightChroma: 0.08,
   ambient: 0x201f1c,
   ramp: [
     { from: 0, level: 0 },
@@ -421,7 +423,7 @@ export const ALBEDO = {
   paddyWater: [0x4a423c, 0x6f665a, 0x9fae9f],
   woodGrain: [0x6b4128, 0x8a5734, 0xa8703f, 0xc38d55],
   /** Concrete utility poles. */
-  concrete: [0x8f8a86, 0xaca59e, 0xcdc6bb],
+  concrete: [0x8a8c85, 0xa7a89d, 0xc9c9ba],
   /** Overhead wires: crisp dark lines against the sky. */
   wire: [0x2b2735, 0x3a3446, 0x4b4458],
   /** A power line's galvanised towers and its wires, far off. */
@@ -608,9 +610,9 @@ export const STATION = {
   tactile: 0xf0e61e,
   tactileHigh: 0xfff23e,
   tactileLow: 0xbdb218,
-  /** The roof: painted corrugated sheet, a faded rust red; its troughs, and the purlins under it. */
-  roof: 0xa65a46,
-  roofLow: 0x84442f,
+  /** The roof: painted corrugated sheet, a faded rust brown; its troughs, and the purlins under it. */
+  roof: 0xa2684a,
+  roofLow: 0x7e5034,
   purlin: 0x7a4a3c,
   rafter: 0xe6d8bc,
   pillar: 0x8d8478,
