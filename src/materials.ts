@@ -476,7 +476,7 @@ export const PADDY_ROWS = {
  */
 export const WATER_PAINT = {
   across: [0.18, 0.6],
-  sunward: [0.72, 0.96],
+  sunward: [0.6, 0.9],
   down: [0.05, 0.15],
   deep: 0.75,
   strokes: 0.6,

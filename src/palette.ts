@@ -152,7 +152,7 @@ export interface Palette {
    * shade to a clean colour and never to grey. More of it veils the darks.
    */
   readonly shadeColour: number;
-  /** The sunlit ground's light on what is turned down to it, in the shade band; what is turned up lacks as much, and a wall takes none. It is what keeps an eave or a platform's roof from going grey, and a shaded floor cool. */
+  /** The sunlit ground's light on what is turned down to it, in the shade band: none on a wall. It is what keeps an eave or a platform's roof from going grey. */
   readonly bounce: number;
   readonly shadowLift: number;
   /** Over the baked grass, and over the baked sand. */
@@ -236,7 +236,7 @@ export const GOLDEN_HOUR: Palette = {
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffd48c,
+  sun: 0xffd48e,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
   skyGlow: 0.8,
@@ -268,8 +268,8 @@ export const GOLDEN_HOUR: Palette = {
   sunIntensity: 7,
 
   fogDensity: 2.6,
-  hazeAway: 0x72a0f0,
-  hazeSunward: 0xffc070,
+  hazeAway: 0x6c9cf4,
+  hazeSunward: 0xffcc54,
   fogFalloff: 0.06,
   fogMax: 0.92,
 
@@ -281,7 +281,7 @@ export const GOLDEN_HOUR: Palette = {
   shaftStrength: 0.6,
 
   shadeColour: 0x3e58c8,
-  bounce: 0x7a5024,
+  bounce: 0x908c38,
   shadowLift: 0.025,
   grassTint: 0xffffff,
   sandTint: 0xffffff,
@@ -299,7 +299,7 @@ export const GOLDEN_HOUR: Palette = {
 
   waterAway: 0x4590cc,
   waterAcross: 0x86c4e8,
-  waterSunward: 0xffcf7c,
+  waterSunward: 0xffdc96,
   waterDeep: 0x3270ba,
   waterPaint: 0.75,
   waterMirror: 0.82,
@@ -825,7 +825,7 @@ export const VILLAGE = {
   /** The concrete footing under the walls, and a storehouse's dark lower walls. */
   footing: [0x3d424c, 0x7c7a78, 0x99958f],
   /** A lot's wall of concrete blocks: the mortar joints, the blocks, and the paler ones and the coping. */
-  blockWall: [0x686b7a, 0x9698a8, 0xb4b4ba],
+  blockWall: [0x676b6e, 0x969d9c, 0xb4b8b2],
   /** The faded vermilion of a shrine's gate. */
   vermilion: 0xb5452f,
   /** Vending machine bodies (two schemes), their trim, display window and the products in it. */

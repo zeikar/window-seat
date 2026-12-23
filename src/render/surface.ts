@@ -305,9 +305,10 @@ void main() {
   // the back's light being even − odd. A light of its own (uEnvSky 0) takes 1, no sky.
   vec3 skyEven, skyOdd;
   skyLightParts(vNormalW, skyEven, skyOdd);
-  // With it the sunlit ground's on what is turned down to it, and its lack on what is turned up.
-  vSkyEven = mix(vec3(1.0), skyEven, uEnvSky);
-  vSkyOdd = (skyOdd - (0.5 * vNormalW.y) * uBounce) * uEnvSky;
+  // With it the sunlit ground's, on the face turned down to it: max(-n.y, 0)² in the same two parts.
+  vec3 below = (0.5 * vNormalW.y * abs(vNormalW.y)) * uBounce;
+  vSkyEven = mix(vec3(1.0), skyEven + abs(below), uEnvSky);
+  vSkyOdd = (skyOdd - below) * uEnvSky;
   vUv = uv;
   #ifdef USE_INSTANCING
     // An instance's own place in the texture, in its matrix's unused bottom row (0 but where a
@@ -825,9 +826,9 @@ export function surfaceSkyLight(look: Look, normal: Vector3, target: Color, ligh
   const sh = installedSkySh(look);
   if (lightColors || !sh) return target.setScalar(1);
   evalSkyLight(sh, normal.x, normal.y, normal.z, skyRgb);
-  const down = -0.5 * normal.y;
+  const down = Math.max(-normal.y, 0) ** 2;
   const bounce = look.uniforms.uBounce.value;
-  return target.setRGB(Math.max(skyRgb[0] + bounce.x * down, 0), Math.max(skyRgb[1] + bounce.y * down, 0), Math.max(skyRgb[2] + bounce.z * down, 0));
+  return target.setRGB(skyRgb[0] + bounce.x * down, skyRgb[1] + bounce.y * down, skyRgb[2] + bounce.z * down);
 }
 
 const skyRgb: [number, number, number] = [0, 0, 0];
