@@ -74,6 +74,8 @@ ${SKY_COLOR_GLSL}
 uniform vec3 uSunDiscRadiance;
 uniform float uSunDiscCos;
 uniform float uStars;
+uniform float uMoon;
+uniform float uDiscOut;
 varying vec3 vDir;
 
 // The stars (#139): one at most in each cell of a lattice round the eye, few of them bright, a point
@@ -116,16 +118,16 @@ void main() {
     float x = sqrt(max(1.0 - cosSun, 0.0) / (1.0 - uSunDiscCos));
     vec3 limb = pow(vec3(sqrt(max(1.0 - x * x, 0.0))), vec3(${SUN_LIMB_DARKENING.join(', ')}));
     vec3 disc = uSunDiscRadiance * limb;
-    if (uStars > 0.0) {
-      // Among the stars it is the moon's (#139): its seas a shade darker, and a soft light about it.
+    if (uMoon > 0.0) {
+      // The moon's (#139): its seas a shade darker, and a soft light about it.
       vec3 aside = normalize(vec3(-uSunDir.z, 0.0, uSunDir.x));
       vec3 off = normalize(vDir) - uSunDir;
       vec2 p = vec2(dot(off, aside), dot(off, cross(aside, uSunDir))) / sqrt(2.0 * (1.0 - uSunDiscCos));
-      disc = mix(disc, uSunDiscRadiance * mix(vec3(1.0), vec3(0.5, 0.54, 0.6), moonSeas(p)), uStars); // palette-guard: not a colour
+      disc = mix(disc, uSunDiscRadiance * mix(vec3(1.0), vec3(0.5, 0.54, 0.6), moonSeas(p)), uMoon); // palette-guard: not a colour
       float halo = max(1.0 - x / ${MOON_GLOW_REACH.toFixed(2)}, 0.0);
-      color += uSunDiscRadiance * uStars * (0.02 * halo * halo + 0.09 * halo * halo * halo * halo * halo * halo);
+      color += uSunDiscRadiance * (uMoon * uDiscOut) * (0.02 * halo * halo + 0.09 * halo * halo * halo * halo * halo * halo);
     }
-    color = mix(color, disc, 1.0 - smoothstep(0.85, 1.0, x));
+    color = mix(color, disc, uDiscOut * (1.0 - smoothstep(0.85, 1.0, x)));
   }
 
   gl_FragColor = vec4(color, 1.0);
@@ -163,6 +165,7 @@ attribute vec4 aPlace;
 attribute vec4 aTile;
 attribute vec4 aLook;
 uniform float uSlid[${LANES}];
+uniform float uDiscOut;
 // How low and how high each tile's cloud reaches at each edge of the strip (trimClouds).
 uniform vec2 uTrim[${CLOUD_TILES.length * (CLOUD_COLUMNS + 1)}];
 varying vec2 vUv;
@@ -189,7 +192,7 @@ void main() {
     float sun = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
     float away = degrees(acos(clamp(dot(vec2(sin(middle), -cos(middle)), uSunFlat), -1.0, 1.0)));
     float beside = 0.5 * size.x + ${glsl(CLOUD_SUN_CLEARANCE_DEG)};
-    float near = (1.0 - smoothstep(beside, beside + ${glsl(CLOUD_SUN_EASE_DEG)}, away)) * ${eased(CLOUD_SUN_UP_DEG[0], CLOUD_SUN_UP_DEG[1], 'sun')};
+    float near = (1.0 - smoothstep(beside, beside + ${glsl(CLOUD_SUN_EASE_DEG)}, away)) * ${eased(CLOUD_SUN_UP_DEG[0], CLOUD_SUN_UP_DEG[1], 'sun')} * uDiscOut;
     bottom -= max(bottom + size.y + ${glsl(CLOUD_SUN_CLEARANCE_DEG)} - sun, 0.0) * near;
     // The air there is full of light, and lies over it.
     haze = max(haze, ${glsl(CLOUD_SUN_HAZE)} * near);
@@ -206,7 +209,7 @@ void main() {
   vUp = vec2(up, up - bottom - aLook.w * aPlace.z);
   // What changes little across a cloud is worked out here, and what is thin fades clear of the sun.
   float toSun = dot(d, uSunDir);
-  vLook = vec3(haze, aLook.y * (1.0 - soft * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun)), soft);
+  vLook = vec3(haze, aLook.y * (1.0 - soft * uDiscOut * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun)), soft);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
   float sunward = max(toSun, 0.0);
@@ -304,10 +307,13 @@ export class Sky {
   private time = 0;
   /** Cosine of the sun disc's radius (the look's, shared): above 1 while capturing, so no disc is drawn. */
   private readonly discCos: IUniform<number>;
+  /** How far that disc is out (the look's, shared). */
+  private readonly discOut: IUniform<number>;
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
     this.discCos = atmosphereUniforms(look).uSunDiscCos;
+    this.discOut = look.uniforms.uDiscOut;
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
@@ -461,7 +467,7 @@ export class Sky {
     const half = reach > 80 ? 180 : Math.atan(across / Math.cos(reach * DEG)) / DEG + VIEW_MARGIN_DEG;
     const heading = Math.atan2(x, -z) / DEG;
     const sun = this.sunDir;
-    mirrorClouds(this.mirror, this.field, TOWER_LANE, CLOUD_TEXELS_PER_DEG, heading, Math.atan2(sun.x, -sun.z) / DEG, Math.asin(Math.min(Math.max(sun.y, -1), 1)) / DEG);
+    mirrorClouds(this.mirror, this.field, TOWER_LANE, CLOUD_TEXELS_PER_DEG, heading, Math.atan2(sun.x, -sun.z) / DEG, Math.asin(Math.min(Math.max(sun.y, -1), 1)) / DEG, this.discOut.value);
     if (!this.field.look(heading, half, pitch - up - VIEW_MARGIN_DEG, pitch + up + VIEW_MARGIN_DEG, rewritten)) return;
     this.clouds.geometry.instanceCount = this.field.inView;
     for (let i = 0; i < this.instances.length; i++) this.instances[i]!.needsUpdate = true;

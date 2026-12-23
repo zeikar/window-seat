@@ -241,6 +241,11 @@ export const SUN_SHADOW_RECEIVERS_ABOVE_M = 20;
  * shadows what is in it (at 12° a 55 m hill's shadow runs about 260 m).
  */
 export const SUN_SHADOW_CASTERS_ABOVE_M = 60;
+/**
+ * The least elevation (deg) the shadows are cast from. A sun at or under the horizon would light the feet
+ * of hedges and walls from below, under all that stands before them.
+ */
+export const SUN_SHADOW_LEAST_ELEVATION_DEG = 3;
 /** Room (m) round a cascade's box for the carriage's sway (0.3° of roll is 0.8 m at 150 m). */
 export const SUN_SHADOW_FIT_MARGIN_M = 1;
 /**
@@ -1007,6 +1012,11 @@ export const WATER_NEAR_M = 15;
 export const WATER_FAR_M = 120;
 /** The ripples' tiles in one of the swell's, along the line (whole, so they too join across chunks) and out from it. */
 export const WAVE_FINE = { along: 3, away: 2.5 } as const;
+
+// The sun and the moon (render/hours.ts)
+//
+/** When, on the way from a sunlit hour to a moonlit one (0–1), the sun's last light is gone, and when the moon's first comes: between them the light changes its place, unseen. */
+export const HANDOVER = { sunGone: 0.42, moonComes: 0.5 } as const;
 
 // Structure gauge
 //

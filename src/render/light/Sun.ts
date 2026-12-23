@@ -22,6 +22,7 @@ import {
   SUN_SHADOW_CASTERS_ABOVE_M,
   SUN_SHADOW_DEPTH_BIAS_TEXELS,
   SUN_SHADOW_FIT_MARGIN_M,
+  SUN_SHADOW_LEAST_ELEVATION_DEG,
   SUN_SHADOW_NORMAL_BIAS_TEXELS,
   SUN_SHADOW_RECEIVERS_ABOVE_M,
   SUN_SHADOW_RECEIVERS_BELOW_M,
@@ -271,11 +272,11 @@ export class Sun {
 
   /**
    * Follow the sun's owner: the cascades take its direction now and at every move after (until
-   * {@link dispose}). The one way the sun moves the shadows in the app.
+   * {@link dispose}), from no lower than SUN_SHADOW_LEAST_ELEVATION_DEG. The one way the sun moves the shadows in the app.
    */
   follow(source: SunSource): void {
     this.unfollow?.();
-    this.unfollow = source.onSunChange((sun) => this.setDirection(sun.azimuthDeg, sun.elevationDeg));
+    this.unfollow = source.onSunChange((sun) => this.setDirection(sun.azimuthDeg, Math.max(sun.elevationDeg, SUN_SHADOW_LEAST_ELEVATION_DEG)));
   }
 
   /**

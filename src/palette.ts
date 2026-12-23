@@ -250,6 +250,10 @@ export interface Palette {
   readonly lampsOn: number;
   /** How strong the light is that a lamp casts about it: its pool on the ground, its halo, its streak in the water. */
   readonly lampPool: number;
+  /** Whose light it is: the sun's (0) or the moon's (1). Between the two the one goes out before the other comes (render/hours.ts). */
+  readonly moon: number;
+  /** How far the sun or the moon is out (0–1): its disc, and the room the clouds make for it. */
+  readonly discOut: number;
   /** How bright the stars are (0–1). */
   readonly stars: number;
   /** How dark it is behind the window's glass (0–1), as in a tunnel: how plain the carriage shows in it (render/tunnelGlass.ts). */
@@ -366,6 +370,8 @@ export const GOLDEN_HOUR: Palette = {
 
   lampsOn: 0,
   lampPool: 0,
+  moon: 0,
+  discOut: 1,
   stars: 0,
   glassDark: 0,
   paneSky: 0xffffff,
@@ -601,6 +607,7 @@ export const NIGHT: Palette = {
 
   lampsOn: 1,
   lampPool: 1,
+  moon: 1,
   stars: 1,
   glassDark: 0.85,
   paneSky: 0x5c70a8,

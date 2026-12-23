@@ -56,8 +56,8 @@ const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
 // The dark hours (#139), by name, in the test builds alone until a passing day has them.
 const DARK_HOURS: Readonly<Record<string, Palette>> = { dusk: DUSK, night: NIGHT };
-// `?evening=` goes through them: 0 golden, 1 dusk, 2 night.
-const eveningAt = (e: number): Palette => (e < 1 ? mixHours(GOLDEN_HOUR, DUSK, Math.max(e, 0)) : mixHours(DUSK, NIGHT, Math.min(e - 1, 1)));
+// `?evening=` goes through them: -1 day, 0 golden, 1 dusk, 2 night.
+const eveningAt = (e: number): Palette => (e < 0 ? mixHours(GOLDEN_HOUR, SUMMER_DAY, Math.min(-e, 1)) : e < 1 ? mixHours(GOLDEN_HOUR, DUSK, e) : mixHours(DUSK, NIGHT, Math.min(e - 1, 1)));
 const asked = new URLSearchParams(window.location.search);
 const evening = asked.get('evening');
 const darkHour = !testable ? undefined : evening !== null ? eveningAt(Number(evening)) : DARK_HOURS[asked.get('time') ?? ''];

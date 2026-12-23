@@ -50,6 +50,7 @@ ${SLOPE_TILES_GLSL}
 uniform vec4 uWaveDrift;
 uniform vec3 uWaterPaint[4];
 uniform vec3 uWaterMirror;
+uniform float uDiscOut;
 // The sun's path on this water: how steep its waves are, and how many strokes it breaks into.
 uniform vec2 uGlintPath;
 ${ENV_MAP_GLSL}
@@ -87,7 +88,7 @@ vec3 waterPaint(vec3 dir, vec2 slope) {
   // Towards the sun one looks down into a paler gold, not the deep blue: half blue and half gold would be grey.
   vec3 deep = mix(uWaterPaint[3], mix(uWaterPaint[1], uWaterPaint[2], 0.5), sunward);
   // Close round the sun's own direction the sea is deeper, or its path wouldn't show on the gold.
-  float round = 1.0 - ${f(PAINT.round.deeper)} * smoothstep(${f(PAINT.round.none)}, ${f(PAINT.round.full)}, dot(dir.xz, uSunFlat));
+  float round = 1.0 - ${f(PAINT.round.deeper)} * uDiscOut * smoothstep(${f(PAINT.round.none)}, ${f(PAINT.round.full)}, dot(dir.xz, uSunFlat));
   return mix(low, deep, down) * round * (1.0 + clamp(${f(PAINT.shade)} * wave, ${f(-PAINT.dark)}, ${f(PAINT.light)}));
 }
 
