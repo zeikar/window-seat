@@ -13,7 +13,7 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, FURROW_M, GRASS, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
+import { BLADE_SHAPES, GRASS, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE_ROW_M, WIND } from '../../config';
 import { BLADES, LAND_FORM } from '../../materials';
 import { ALBEDO, LAND } from '../../palette';
 import { hash } from '../../sim/random';
@@ -479,10 +479,8 @@ void main() {
   // The land under it (render/relief.ts): broad swells that lean a whole patch to the sun or away.
   vec2 swell = landClumps(vec2(x, lateral), GRASS_SWELL);
   vForm = GRASS_FORM * landForm(swell);
-  // A dry field's grass is the straw left on its ridges, over the ground's furrows (their crests
-  // at whole rows from the field's near edge); short and green between them.
-  float ridge = kind < 0.5 ? 0.5 + 0.5 * cos(6.283185307 * (lateral - region.z) / GRASS_FURROW) : 0.0;
-  vStraw = kind < 0.5 ? 0.25 + 0.75 * ridge : 0.0;
+  // A dry field's grass is straw where the ground's stubble stands; short and greener between.
+  vStraw = kind < 0.5 ? 0.25 + stubbleCover(swell) : 0.0;
 
   // The blade: \`position\` is (side −1…1, height 0…1, blade index).
   float side = position.x;
@@ -495,7 +493,7 @@ void main() {
   float b2 = grassHash(bkey, 2u);
   float b3 = grassHash(bkey, 3u);
   float b4 = grassHash(bkey, 4u);
-  float h = mix(shape.x, shape.y, b1) * size * (kind < 0.5 ? mix(0.45, 1.0, ridge) : 1.0);
+  float h = mix(shape.x, shape.y, b1) * size * (kind < 0.5 ? 0.5 + 0.6 * vStraw : 1.0);
   float angle = (blade + b2) * (6.283185307 / GRASS_BLADES);
   vec2 outward = vec2(cos(angle), sin(angle));
   float twist = angle + 1.5707963 + (b3 - 0.5) * 1.2;
@@ -807,7 +805,6 @@ const GRASS_DEFINES: Record<string, string> = {
   GRASS_SWELL: glslFloat(LAND_SWELL),
   GRASS_FORM: glslFloat(LAND_FORM.blades),
   GRASS_TONE: glslFloat(LAND_FORM.tone),
-  GRASS_FURROW: glslFloat(FURROW_M),
   GRASS_STRAW: glslFloat(BLADES.grass.straw),
   WIND_TILE: glslFloat(WIND.gustTileM),
   WIND_FLUTTER: glslFloat(WIND.flutter),

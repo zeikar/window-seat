@@ -764,18 +764,18 @@ export const FAR_BAND_MIN = 300;
 export const FAR_BAND_MAX = 3000;
 
 /**
- * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on each ridge layer, nearest first
- * (render/worldMaterials.ts): the tile's length along the ridge (m), which divides a far chunk's,
- * so the hills run on across far chunks; whether it is the hillsides' tile (`spurs`: 5 across it,
- * wooded) or the clumps' (12 across it), which are the tree line's crowns; and how many mipmap
- * levels it is softened by. Farther layers have broader, softer hills: big calm shapes, never
- * noise. How strongly it shapes each is materials.ts's (RIDGE_FORM).
+ * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on the two nearest ridge layers
+ * (render/worldMaterials.ts), from Medium up; the farther ones are calm silhouettes, and so is
+ * every layer on Low. For each: the tile's length along the ridge (m), which divides a far
+ * chunk's, so the hills run on across far chunks; whether it is the hillsides' tile (`spurs`: 5
+ * across it, wooded) or the clumps' (12 across it), which are the tree line's crowns; and the
+ * crest heights (m) between which it comes in. Only a tall hill has flanks to light: on a low one,
+ * its foot in the haze, their upper ends would be smudges. How strongly it shapes each is
+ * materials.ts's (RIDGE_FORM).
  */
-export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: boolean; readonly soften: number }[] = [
-  { tileM: 50, spurs: false, soften: 0 },
-  { tileM: 1600 / 3, spurs: true, soften: 0 },
-  { tileM: 800, spurs: true, soften: 2 },
-  { tileM: 1600, spurs: true, soften: 2 },
+export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: boolean; readonly crest: readonly [number, number] }[] = [
+  { tileM: 50, spurs: false, crest: [0, 1] },
+  { tileM: 1600 / 3, spurs: true, crest: [44, 52] },
 ];
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;
@@ -1299,8 +1299,11 @@ export const FOREST_SWELL = 2;
  * reason (RICE_ROW_M); they fade out where they are too narrow to draw.
  */
 export const FURROW_M = 2;
-/** How far (rows) the clods push a furrow's line about, so the rows look ploughed, not ruled. */
-export const FURROW_WANDER = 0.12;
+/** How far (rows) the clods, and the field's broad patches, push a furrow's line about, so the rows look ploughed, not ruled. */
+export const FURROW_WANDER = [0.12, 0.45] as const;
+/** The share of dry fields with furrows at all, the rest being stubble and bare earth in patches; and how far across a field (0–1) its furrows have run out. */
+export const FURROW_SHARE = 0.55;
+export const FURROW_REACH = 0.5;
 
 /** Least share of utility poles kept when thinned (reduced motion); 1 keeps every pole. */
 export const POLE_DENSITY_MIN = 0.25;

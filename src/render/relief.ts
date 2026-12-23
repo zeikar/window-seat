@@ -48,4 +48,8 @@ vec2 landClumps(vec2 p, float broad) {
 float landForm(vec2 slope) {
   return dot(slope, vec2(${f(-TRAVEL_SCREEN_X)}, 1.0) * uSunFlat);
 }
+// How much of a dry field's ground its stubble covers, by the broad clumps (LAND_SWELL) there: patches of straw and of bare earth.
+float stubbleCover(vec2 swell) {
+  return 0.1 + 0.6 * smoothstep(-0.8, 0.8, swell.x);
+}
 `;
