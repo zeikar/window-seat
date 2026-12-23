@@ -280,13 +280,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     };
     this.trim = add('station-trim', new InstancedMesh(geometry, kit.trim, 1));
     this.hull = add('', new Mesh(geometry, kit.outline));
-    // Drawn once wherever the first station stands, in view or not, as the board faces are, so the
-    // atlas is uploaded with it, never later; from then on culled.
-    this.trim.frustumCulled = false;
-    this.trim.onBeforeRender = () => {
-      this.trim.frustumCulled = true;
-      this.drawFirst(writer.count);
-    };
+    this.trim.onBeforeRender = () => this.drawFirst(writer.count);
     this.hull.onBeforeRender = () => this.drawFirst(this.parts.outlined);
     // The shadow maps leave out the laid surfaces and the thin fittings, whose shadows nobody sees.
     this.trim.onBeforeShadow = () => this.drawFirst(this.parts.casting);
@@ -300,8 +294,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
       faces.name = `name-boards-${i}`;
       faces.count = 0;
       faces.visible = false;
-      // Drawn whenever its slot holds a board, in view or not, so its texture uploads at the
-      // first station, never later.
+      // Drawn whenever its slot holds a board: no bounds are kept for its instances.
       faces.frustumCulled = false;
       this.object.add(faces);
       return faces;
@@ -394,6 +387,8 @@ export class BoardTextures {
       const texture = new Texture(canvas?.image as never);
       texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = 4;
+      // Uploaded at the start (surface.ts, surfaceTextures), blank until the first station paints it in place.
+      if (canvas) texture.needsUpdate = true;
       const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid' });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });

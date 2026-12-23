@@ -237,6 +237,8 @@ export class World {
       release: hide,
       place,
     });
+    // Beside the bands, as a tunnel leaves the middle and far ones undrawn.
+    this.object.add(...this.layerFactories.flatMap((factory) => factory.casters ?? []));
     // The near and middle bands cast and receive the sun's shadows; the far band, beyond every
     // cascade, does neither.
     setShadowFlags(this.bands.near);
@@ -293,7 +295,10 @@ export class World {
 
   dispose(): void {
     for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) slot.dispose();
-    for (const factory of this.layerFactories) factory.dispose();
+    for (const factory of this.layerFactories) {
+      for (const caster of factory.casters ?? []) caster.dispose();
+      factory.dispose();
+    }
     this.kit.dispose();
     this.object.removeFromParent();
   }

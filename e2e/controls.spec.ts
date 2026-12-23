@@ -200,15 +200,16 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
       return h.renderInfo;
     });
   // Press Q and draw a frame inside one task, so no frame of the loop comes between: the
-  // switch has compiled every program the new preset draws with (none is made at its first
-  // frame), and the HDR targets are sized.
+  // switch has compiled every program the new preset draws with and uploaded every texture (none
+  // is made at its first frame), and the HDR targets are sized.
   const pressQ = () =>
     page.evaluate(() => {
       const h = window.__windowSeat!;
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', code: 'KeyQ' }));
-      const compiled = h.memory.programs;
+      const made = { programs: h.memory.programs, textures: h.memory.textures };
       h.readPixel(0.5, 0.5);
-      return { quality: h.quality, pipeline: h.pipeline, compiled, programs: h.renderInfo.programs };
+      const { programs, textures } = h.renderInfo;
+      return { quality: h.quality, pipeline: h.pipeline, made, drawn: { programs, textures } };
     });
   const start = await counts();
   expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'direct', samples: 0 });
@@ -218,7 +219,7 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
   for (let i = 0; i < 5; i++) {
     const step = await pressQ();
     seen.push([step.quality.choice, step.quality.preset, step.pipeline.path, step.pipeline.samples]);
-    expect(step.programs, step.quality.choice).toBe(step.compiled);
+    expect(step.drawn, step.quality.choice).toEqual(step.made);
   }
   expect(seen).toEqual([
     ['medium', 'medium', 'hdr', 2],

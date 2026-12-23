@@ -13,12 +13,12 @@ import {
   PerspectiveCamera,
   Quaternion,
   ShaderMaterial,
+  Texture,
   Vector2,
   Vector3,
   type Camera,
   type Group,
   type Scene,
-  type Texture,
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -53,6 +53,7 @@ import {
   setDepthEdges,
   setOutlineViewport,
   setSurfaceQuality,
+  surfaceTextures,
   shadeDiffuse,
   shadeSurface,
   smithV,
@@ -534,6 +535,20 @@ describe('the surface material', () => {
     const textured = createSurfaceMaterial(look, 'wood', { map });
     expect(textured.defines).toHaveProperty('USE_SURFACE_MAP');
     expect(textured.uniforms.uMap!.value).toBe(map);
+  });
+
+  it('gives the engine every surface’s own texture to upload, drawn yet or not, once each, and the shared maps on the presets that draw them (#42)', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const [a, b] = [new Texture(), new Texture()];
+    createSurfaceMaterial(look, 'wood', { map: a });
+    createSurfaceMaterial(look, 'grass', { map: a });
+    createSurfaceMaterial(look, 'stationTrim', { map: b });
+    const maps = createSurfaceMaterial(look, 'concrete').uniforms.uSurfaceMaps!.value;
+    expect(surfaceTextures(look)).toEqual([a, b]);
+    setSurfaceQuality(look, 'medium');
+    expect(new Set(surfaceTextures(look))).toEqual(new Set([maps, a, b]));
+    setSurfaceQuality(look, 'low');
+    expect(surfaceTextures(look)).toEqual([a, b]);
   });
 
   it('draws its row’s baked normal and ORM maps on presets that have them, flat on Low and when asked', () => {
