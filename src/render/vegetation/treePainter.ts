@@ -124,6 +124,8 @@ export class TreePainter {
   /** Start compiling the brush, beside the page's other programs; nothing is painted yet. */
   attach(renderer: WebGLRenderer): void {
     this.renderer = renderer;
+    // A context the browser took and gave back has lost the pictures: paint them again.
+    renderer.domElement.addEventListener('webglcontextrestored', this.restart);
     this.library = new WebGLRenderTarget(LIBRARY.columns * LIBRARY.w, LIBRARY.rows * LIBRARY.h, { minFilter: LinearMipmapNearestFilter, generateMipmaps: true, depthBuffer: false });
     this.library.texture.name = 'tree-clumps';
     this.within(() => {
@@ -131,6 +133,12 @@ export class TreePainter {
       renderer.compile(this.scene, this.camera);
     });
   }
+
+  private readonly restart = (): void => {
+    this.painted = this.pictures.map(() => false);
+    this.left = this.pictures.length;
+    this.cleared = this.stamped = false;
+  };
 
   /** Take a set of pictures: their places in a new atlas `width` texels wide, all still to paint. */
   set(pictures: TreePicture[], width: number): void {
@@ -205,6 +213,7 @@ export class TreePainter {
   }
 
   dispose(): void {
+    this.renderer?.domElement.removeEventListener('webglcontextrestored', this.restart);
     this.target?.dispose();
     this.library?.dispose();
     this.mesh.geometry.dispose();
