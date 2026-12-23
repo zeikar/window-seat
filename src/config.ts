@@ -399,8 +399,11 @@ export const AERIAL_SKY_SAMPLES = 13;
  */
 export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
 export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
-/** Extra shadow-tint colour added in the shadow band, so dark surfaces still shade to a hue. */
-export const SHADOW_LIFT = 0.05;
+/**
+ * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
+ * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
+ */
+export const SHADOW_LIFT = 0.015;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
 /**
@@ -871,6 +874,8 @@ export const PADDY_SHARE = 0.65;
  * Far ridge layers, nearest first: lateral depth, sample step, noise wavelength, height range (m).
  * In the mountain biome, round tunnels, a layer rises above its range: its heights lie between
  * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight).
+ * A layer's `swell` varies its rise above minHeight over long stretches: between `low` of it and
+ * all of it, over noise of its own wavelength.
  */
 export const RIDGE_LAYERS: readonly {
   readonly depth: number;
@@ -878,9 +883,11 @@ export const RIDGE_LAYERS: readonly {
   readonly wavelength: number;
   readonly minHeight: number;
   readonly maxHeight: number;
+  readonly swell?: { readonly wavelength: number; readonly low: number };
 }[] = [
-  // A tree line at the foot of the hills: low, bumpy and dark, hiding the far plain.
-  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 13 },
+  // The nearest slope: bumpy and dark, hiding the far plain. In places a wooded hill over the
+  // fields, in others only the tree line at its foot, so it never reads as one long wall.
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 30, swell: { wavelength: 380, low: 0.1 } },
   { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
@@ -1308,8 +1315,8 @@ export const LAND_SWELL = 4;
 /** How much broader the forest floor's drifts of moss and litter are than those clumps. */
 export const FOREST_SWELL = 2;
 /**
- * A dry field's furrows: their spacing (m), along the line, as the rice rows and for the same
- * reason (RICE_ROW_M); they fade out where they are too narrow to draw.
+ * A dry field's furrows: their spacing (m), along the line, so that they never strobe as the train
+ * passes; they fade out where they are too narrow to draw.
  */
 export const FURROW_M = 2;
 /** How far (rows) the clods, and the field's broad patches, push a furrow's line about, so the rows look ploughed, not ruled. */
@@ -1338,34 +1345,55 @@ export const FIELD_TILE_M = 10;
 /** Far plain texture tile (m); divides CHUNK_LENGTH * FAR_CHUNK_SPAN. */
 export const FAR_PLAIN_TILE_M = 40;
 /** Width of the grass levees round every paddy and field (m): the painted band, and a paddy's raised levee on it. */
-export const LEVEE_WIDTH_M = 0.45;
+export const LEVEE_WIDTH_M = 0.7;
 /**
- * A paddy block's levees are low grassy ridges on all four sides of it (render/parcels.ts), each
- * LEVEE_WIDTH_M wide and this high above the paddy's water (m), standing on its painted band. The
- * grass on a levee grows from its top (render/vegetation/grass.ts).
+ * A paddy block's levees are low grassy banks on all four sides of it (render/parcels.ts), each
+ * LEVEE_WIDTH_M wide and rising to this height above the paddy's water along its middle (m). The
+ * grass on a levee grows from its two slopes (render/vegetation/grass.ts).
  */
-export const LEVEE_HEIGHT_M = 0.15;
+export const LEVEE_HEIGHT_M = 0.22;
 /**
- * Rows of young rice in a paddy: their spacing (m), running along the line so the train's
- * motion is parallel to them and they never strobe (across it, a 0.28 m frame step at cruise
- * would alias against them); the share of a row's width the plants cover; and how strongly
- * they hide the water mirroring the sky between them (0–1). The spacing is about twice a real
- * paddy's, so the nearest rows resolve from the seat 20 m away instead of fading to a tint.
+ * The levees along the line nearer than `toM` (lateral) are uneven along the top: every `stepM` or
+ * so they rise by up to `riseM` more. Farther ones are one straight piece: it would be under a pixel.
  */
-export const RICE_ROW_M = 0.6;
-export const RICE_ROW_COVER = 0.5;
-export const RICE_OPACITY = 0.6;
-/** The share of that left where the preset stands rice blades on the rows (GRASS below). */
-export const RICE_UNDER_BLADES = 0.35;
+export const LEVEE_LUMPS = { toM: 26, stepM: 4.5, riseM: 0.24 } as const;
+/**
+ * A paddy's rice (render/vegetation/riceRows.ts), planted by machine in straight rows that run
+ * away from the line:
+ * - `rowM`: how far apart the rows are, along the line (m). A real paddy's 0.3 m would strobe: a
+ *   row must not move half way to the next in a frame. At 60 km/h and 30 frames a second a frame
+ *   moves it 0.556 m (riceRows.test.ts holds the rule);
+ * - `lean`: the most a field's rows lean from straight away (m along the line per m out), and
+ *   `swayM`, `swayLengthM`: how far they are off straight (m), over what length;
+ * - `openShare`, `youngShare`: the shares of the paddies still open water and just planted; the
+ *   rest are full;
+ * - `falloff`: the tufts along a row stand further apart as (lateral)^falloff: seen along itself a
+ *   row shortens as the square of the distance, so they stay about as close on the screen;
+ * - `gaps`: the share of a row's tufts that failed, a few together;
+ * - `stageM`: how far along the line (m) the paddies go once through those stages, more or less, so
+ *   that a ride passes open, young and full ones within a minute (world/generate.ts); `stages`: that
+ *   place in the turn is the fraction of `stages` times a parcel's shade.
+ */
+export const RICE = {
+  rowM: 1.35,
+  lean: 0.25,
+  swayM: 0.04,
+  swayLengthM: 17,
+  openShare: 0.22,
+  youngShare: 0.36,
+  falloff: 2,
+  gaps: 0.05,
+  stageM: 330,
+  stages: 7,
+} as const;
 /**
  * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
  * `grass.rangeM` is above 0, from MIDDLE_BAND_MIN out to that lateral distance (never the near
  * band: the window hides the ground nearer than about 14 m, and blades passing at 60 km/h that
  * close alias). Clumps stand on a jittered grid in each cover region of a middle slot and thin
  * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
- * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields, levees and the
- *   embankment's verge; rice tufts (on the ground's own RICE_ROW_M rows), thin enough that the
- *   water mirrors the sky between them; the village's yards;
+ * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields and the
+ *   embankment's verge; rice tufts, in a full field's rows (RICE); the village's yards; the levees;
  * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
  *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
  * - `fade`: the last share of the range over which the clumps thin to none; `edgeM`: how far
@@ -1384,11 +1412,11 @@ export const RICE_UNDER_BLADES = 0.35;
  *   the smaller ones after it), and the land use's smaller pieces pack it closer still, so
  *   the cap is what holds Ultra's grass (#96; 40 000 before): 39 445 is the least whose three
  *   slots (GRASS_SLOTS_IN_VIEW, 12 triangles a clump: 1 420 020) still reach its allowance
- *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M), which src/budgets.test.ts asks of the cap.
+ *   (e2e/budgets.ts, GRASS_TRIANGLES: 1.42 M then, 1.37 M since #126), which src/budgets.test.ts asks of the cap.
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
-  density: { grass: 4, rice: 3, village: 2 },
+  density: { grass: 4, rice: 7, village: 2, levee: 9 },
   falloff: 1.2,
   growth: 0.6,
   fade: 0.25,
@@ -1404,14 +1432,14 @@ export const GRASS = {
 } as const;
 /**
  * The blades' shape by kind (m): height range at MIDDLE_BAND_MIN (they grow with distance:
- * GRASS.growth), base width, how far the blades stand round the clump's centre, and how far
- * the tip leans out at full height (a share of the height). Rice is newly planted: narrow,
- * upright tufts, low enough to show the water between the rows from the seat, which looks along
- * it at under 10°.
+ * GRASS.growth, but the rice only wider), base width, how far the blades stand round the clump's
+ * centre, and how far the tip leans out at full height (a share of the height). Just planted,
+ * a rice tuft is a few thin leaves with water round it; full, it closes up with the next.
  */
-export const BLADE_SHAPES: Readonly<Record<'grass' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
+export const BLADE_SHAPES: Readonly<Record<'grass' | 'youngRice' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
   grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
-  rice: { minHeight: 0.24, maxHeight: 0.36, width: 0.06, spread: 0.06, lean: 0.12 },
+  youngRice: { minHeight: 0.13, maxHeight: 0.24, width: 0.03, spread: 0.03, lean: 0.3 },
+  rice: { minHeight: 0.36, maxHeight: 0.6, width: 0.065, spread: 0.34, lean: 0.5 },
 };
 /**
  * The wind over the grass (render/vegetation/wind.ts): one direction for the whole line
@@ -1450,12 +1478,12 @@ export const RIDGE_SKY_LIFT = 0.8;
 /**
  * The haze gathering at a ridge's foot: the ground haze (the palette's density, at the eye's
  * height) over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³
- * at RIDGE_FOOT_HEIGHT of its height range. About what lies between the eye and the tree line
- * (300 m), so the plain runs into the tree line's foot without an edge. Each layer stands for
+ * at RIDGE_FOOT_HEIGHT of its height range. Less than what lies between the eye and the nearest ridge
+ * (300 m), so its slope stays dark above, and enough that the plain runs into its foot without an edge. Each layer stands for
  * hills of its own size, its foot in the haze of its own valley, so the haze parts each layer
  * from the one in front of it.
  */
-export const RIDGE_FOOT_HAZE_M = 330;
+export const RIDGE_FOOT_HAZE_M = 200;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
@@ -1943,7 +1971,7 @@ export const HAMLET_END_LOT_DEPTH_M = 20;
 export const HAMLET_YARD_DEPTH_M = 15.5;
 export const HAMLET_YARD_WIDTH_M = 16;
 export const HAMLET_GARDEN_MIN_M = 3.5;
-/** A garden's vegetable rows run along the line (as RICE_ROW_M's do), this far apart (m). */
+/** A garden's vegetable rows run along the line, so that they never strobe, this far apart (m). */
 export const GARDEN_ROW_M = 1.1;
 
 // A hamlet's boundaries (world/hamletEdges.ts, render/hamletEdges.ts)

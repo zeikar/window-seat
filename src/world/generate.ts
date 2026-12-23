@@ -19,6 +19,7 @@ import {
   POLE_RADIUS,
   POLE_SPACING,
   POLE_SPACING_JITTER,
+  RICE,
   RIDGE_LAYERS,
   WIRE_ATTACH_HEIGHTS,
   WIRE_OFFSETS,
@@ -261,7 +262,10 @@ const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
 /** A parcel's shade, by its id. */
 const SALT_PARCEL_SHADE = 0x4901;
+/** Where a paddy strays in the turn of the rice's stages. */
+const SALT_PADDY_STAGE = 0x4902;
 const SALT_RIDGE = 0x5001;
+const SALT_RIDGE_SWELL = 0x5801;
 /** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
 const VERGE_MIN_M = 0.01;
 
@@ -430,6 +434,16 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
   return samples;
 }
 
+/**
+ * A paddy's shade: its hash like any parcel's, but for how far its rice has come (riceRows.ts reads it
+ * from the shade's RICE.stages-fold fraction). Those stages take turns along the line, each row
+ * of parcels a third of the way on from the one before it, strayed by the hash, so they never bunch up.
+ */
+function paddyShade(seed: number, p: LandParcel, start: number): number {
+  const turn = (start + (p.x0 + p.x1) / 2) / RICE.stageM + parcelRow(p) / 3 + 0.25 * hash01(seed, p.id, SALT_PADDY_STAGE);
+  return (Math.floor(hash01(seed, p.id, SALT_PARCEL_SHADE) * RICE.stages) + (turn - Math.floor(turn))) / RICE.stages;
+}
+
 function generateGround(seed: number, start: number, end: number, land: LandUse, features: readonly LineFeature[]): GroundStrip[] {
   const length = end - start;
   const strips: GroundStrip[] = [];
@@ -440,7 +454,7 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
     const x1 = Math.min(box.x1, length);
     if (x1 <= x0) return;
     const { lateral0, lateral1 } = box;
-    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
     if (p.shrine) {
@@ -488,15 +502,18 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
 
 /**
  * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
- * heights, scaled by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and
- * raised in the mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
+ * heights, its rise swelling and sinking over long stretches where it has a `swell`, scaled
+ * by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and raised in the
+ * mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
  * minHeight · ridgeScale and maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const spec = RIDGE_LAYERS[layer];
   if (!spec) throw new RangeError(`no ridge layer ${layer}`);
   const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
-  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n) * ridgeScale(seed, distance) * mountainRidgeScale(seed, layer, distance);
+  const { swell } = spec;
+  const rise = swell ? swell.low + (1 - swell.low) * valueNoise1D(seed, SALT_RIDGE_SWELL + layer * 0x100, distance / swell.wavelength) : 1;
+  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n * rise) * ridgeScale(seed, distance) * mountainRidgeScale(seed, layer, distance);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {

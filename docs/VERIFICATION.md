@@ -143,6 +143,12 @@ The guard reads the table below, so keep to this format:
     draws outside the carriage goes through the shared chunk.
     [e2e/world.spec.ts](../e2e/world.spec.ts) samples the four far ridges at fixed points: each
     brighter than the one in front and darker than the sky, with the haze warmer on the sun's side.
+  - **The shade.** [src/render/surface.test.ts](../src/render/surface.test.ts) and
+    [src/render/light/ibl.test.ts](../src/render/light/ibl.test.ts) hold a surface cooler in the
+    shade than in the sun, and the chroma of white in the shade under half of what it was when
+    white read as violet (#128), with the shadow tint alone and with the sky's light on it.
+    [src/world/generate.test.ts](../src/world/generate.test.ts) holds the nearest ridge tall in
+    places and low in others along the line.
   - **Relief.** [src/world/generate.test.ts](../src/world/generate.test.ts) and
     [src/render/World.test.ts](../src/render/World.test.ts) hold the ridges' slopes equal at every
     chunk and far-chunk join, and every relief tile whole to a chunk.
@@ -157,6 +163,12 @@ The guard reads the table below, so keep to this format:
     frozen and moving with the ride time (`passTime`), its glints at least 30% brighter than the
     sea round them under a sun in frame, and a paddy's far water brighter with the sky than its
     near water.
+  - **Rice (#126).** [src/render/vegetation/riceRows.test.ts](../src/render/vegetation/riceRows.test.ts)
+    holds the rows far enough apart that a frame at 60 km/h moves them less than half way to the
+    next, at 30 frames a second and even at 25, straight but for a few centimetres, and open, just
+    planted and full paddies all within a minute's ride. By eye, in motion, at 60 km/h: the rows
+    sweep past the one way and never seem to stand or run back (at 100 km/h and 30 frames a
+    second a just planted field's may: a known limit).
   - **The carriage's light.** [src/render/light/cabin.test.ts](../src/render/light/cabin.test.ts)
     holds the contact shading (the same at every build, darker at the bench and under the rack than
     in the middle of the wall) and the sun through the window on the CPU mirror of its shader: the

@@ -49,11 +49,18 @@ for (const [quality, size] of [
       renderTargets: SKY_LIGHT_RENDER_TARGETS[quality],
     });
 
-    // The startup light reaches the shadow side: lit by the sky, never black (an SH projected from
-    // no capture would be).
-    const [r, g, b] = await page.evaluate(() => window.__windowSeat!.probeSurface().shadow);
-    expect(Math.max(r!, g!, b!), `shadow ${[r, g, b]}`).toBeGreaterThan(100);
-    expect(b! / r!, `shadow ${[r, g, b]}`).toBeGreaterThan(1.5);
+    // The startup light reaches the shadow side: about as bright as the palette's flat tint would
+    // light it, never black (an SH projected from no capture would be), and bluer than it by the sky.
+    const probe = await page.evaluate(() => {
+      const { shadow, shadowFlatSky } = window.__windowSeat!.probeSurface();
+      return { shadow, flat: shadowFlatSky };
+    });
+    const [r, , b] = probe.shadow;
+    const [fr, , fb] = probe.flat;
+    const where = JSON.stringify(probe);
+    expect(Math.max(...probe.shadow.slice(0, 3)), where).toBeGreaterThan(Math.max(...probe.flat.slice(0, 3)) * 0.8);
+    expect(b! / r!, where).toBeGreaterThan((fb! / fr!) * 1.03);
+    expect(b! / r!, where).toBeGreaterThan(1.25);
 
     // Frames of the loop (frozen: each runs the update), then 300 frames' updates: no work.
     await waitFrames(page, 10);

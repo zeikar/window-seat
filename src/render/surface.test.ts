@@ -75,6 +75,7 @@ import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/
 import { WATER_GLSL } from './water/waterShading';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
+import { labOf, linearToSrgb, mapRgb } from '../testing/color';
 
 const hueDeg = (c: Color): number => c.getHSL({ h: 0, s: 0, l: 0 }).h * 360;
 const hueDistance = (a: number, b: number): number => {
@@ -173,12 +174,7 @@ describe('surface shading (the CPU mirror)', () => {
     });
   }
 
-  it('shifts a shadow in hue, not only darker, and shades a neutral surface warm in the light and blue-violet in shadow', () => {
-    for (const base of Object.values(SAMPLE_BASES)) {
-      const lit = shadeSurface(look, 'concrete', base, { normal: UP, view: HEAD_ON, light: lightAt(0.8) }).color.clone();
-      const shadow = shadeSurface(look, 'concrete', base, { normal: UP, view: HEAD_ON, light: lightAt(-0.3) }).color.clone();
-      expect(hueDistance(hueDeg(lit), hueDeg(shadow))).toBeGreaterThan(10);
-    }
+  it('shades a neutral surface warm in the light and cool in shadow, and keeps white in shadow near white', () => {
     const grey = SAMPLE_BASES.grey!;
     const lit = hueDeg(shadeSurface(look, 'concrete', grey, { normal: UP, view: HEAD_ON, light: lightAt(1) }).color);
     const shadow = hueDeg(shadeSurface(look, 'concrete', grey, { normal: UP, view: HEAD_ON, light: lightAt(0) }).color);
@@ -186,6 +182,15 @@ describe('surface shading (the CPU mirror)', () => {
     expect(lit).toBeLessThan(60);
     expect(shadow).toBeGreaterThan(220);
     expect(shadow).toBeLessThan(280);
+    // The two differ in temperature, not only in brightness: b* is yellow over blue.
+    const lab = (base: Color, nDotL: number): [number, number, number] =>
+      labOf(mapRgb(shadeSurface(look, 'concrete', base, { normal: UP, view: HEAD_ON, light: lightAt(nDotL) }).color, linearToSrgb));
+    expect(lab(grey, 1)[2]).toBeGreaterThan(15);
+    expect(lab(grey, 0)[2]).toBeLessThan(-5);
+    // The tint cools a white in shade and no more (#128): at most half the chroma (29) it had when
+    // white read as violet. The sky's own colour is held to the same in light/ibl.test.ts.
+    const [, a, b] = lab(linear(NEUTRAL_ALBEDO), 0);
+    expect(Math.hypot(a, b)).toBeLessThan(14.5);
   });
 
   it('keeps three flat bands, with soft edges that rise steadily across the row softness', () => {
