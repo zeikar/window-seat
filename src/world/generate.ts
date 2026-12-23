@@ -260,6 +260,7 @@ const SALT_PARCEL_SHADE = 0x4901;
 /** Where a paddy strays in the turn of the rice's stages. */
 const SALT_PADDY_STAGE = 0x4902;
 const SALT_RIDGE = 0x5001;
+const SALT_RIDGE_SWELL = 0x5801;
 /** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
 const VERGE_MIN_M = 0.01;
 
@@ -490,15 +491,18 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
 
 /**
  * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
- * heights, scaled by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and
- * raised in the mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
+ * heights, its rise swelling and sinking over long stretches where it has a `swell`, scaled
+ * by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and raised in the
+ * mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
  * minHeight · ridgeScale and maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const spec = RIDGE_LAYERS[layer];
   if (!spec) throw new RangeError(`no ridge layer ${layer}`);
   const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
-  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n) * ridgeScale(seed, distance) * mountainRidgeScale(seed, layer, distance);
+  const { swell } = spec;
+  const rise = swell ? swell.low + (1 - swell.low) * valueNoise1D(seed, SALT_RIDGE_SWELL + layer * 0x100, distance / swell.wavelength) : 1;
+  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n * rise) * ridgeScale(seed, distance) * mountainRidgeScale(seed, layer, distance);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {

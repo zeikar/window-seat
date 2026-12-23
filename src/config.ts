@@ -399,8 +399,11 @@ export const AERIAL_SKY_SAMPLES = 13;
  */
 export const AERIAL_CPU_TRANSMITTANCE_LUT = { width: 32, height: 8 } as const;
 export const AERIAL_CPU_MULTI_SCATTERING_LUT = { width: 16, height: 2 } as const;
-/** Extra shadow-tint colour added in the shadow band, so dark surfaces still shade to a hue. */
-export const SHADOW_LIFT = 0.05;
+/**
+ * Extra shadow-tint colour added in the shadow band, so the darkest surfaces still shade to a hue.
+ * It is the same whatever the surface's colour, so more of it veils the darks and greys the greens.
+ */
+export const SHADOW_LIFT = 0.015;
 /** Width (texels) of the shared toon ramp texture. */
 export const RAMP_TEXTURE_WIDTH = 256;
 /**
@@ -871,6 +874,8 @@ export const PADDY_SHARE = 0.65;
  * Far ridge layers, nearest first: lateral depth, sample step, noise wavelength, height range (m).
  * In the mountain biome, round tunnels, a layer rises above its range: its heights lie between
  * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight).
+ * A layer's `swell` varies its rise above minHeight over long stretches: between `low` of it and
+ * all of it, over noise of its own wavelength.
  */
 export const RIDGE_LAYERS: readonly {
   readonly depth: number;
@@ -878,9 +883,11 @@ export const RIDGE_LAYERS: readonly {
   readonly wavelength: number;
   readonly minHeight: number;
   readonly maxHeight: number;
+  readonly swell?: { readonly wavelength: number; readonly low: number };
 }[] = [
-  // A tree line at the foot of the hills: low, bumpy and dark, hiding the far plain.
-  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 13 },
+  // The nearest slope: bumpy and dark, hiding the far plain. In places a wooded hill over the
+  // fields, in others only the tree line at its foot, so it never reads as one long wall.
+  { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 30, swell: { wavelength: 380, low: 0.1 } },
   { depth: 450, step: 20, wavelength: 320, minHeight: 15, maxHeight: 70 },
   { depth: 1100, step: 40, wavelength: 700, minHeight: 50, maxHeight: 170 },
   { depth: 2400, step: 50, wavelength: 1500, minHeight: 120, maxHeight: 380 },
@@ -1471,12 +1478,12 @@ export const RIDGE_SKY_LIFT = 0.8;
 /**
  * The haze gathering at a ridge's foot: the ground haze (the palette's density, at the eye's
  * height) over this much ground (m) before the ridge, thinning up the layer's lower slopes by e³
- * at RIDGE_FOOT_HEIGHT of its height range. About what lies between the eye and the tree line
- * (300 m), so the plain runs into the tree line's foot without an edge. Each layer stands for
+ * at RIDGE_FOOT_HEIGHT of its height range. Less than what lies between the eye and the nearest ridge
+ * (300 m), so its slope stays dark above, and enough that the plain runs into its foot without an edge. Each layer stands for
  * hills of its own size, its foot in the haze of its own valley, so the haze parts each layer
  * from the one in front of it.
  */
-export const RIDGE_FOOT_HAZE_M = 330;
+export const RIDGE_FOOT_HAZE_M = 200;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)

@@ -8,7 +8,8 @@ import {
   IBL_REFRESH_MIN_DEG,
   IBL_SH_GRID,
 } from '../../config';
-import { GOLDEN_HOUR } from '../../palette';
+import { GOLDEN_HOUR, NEUTRAL_ALBEDO } from '../../palette';
+import { labOf, linearToSrgb, mapRgb } from '../../testing/color';
 import { Atmosphere } from '../atmosphere/luts';
 import {
   createLut,
@@ -252,7 +253,7 @@ describe('SkyLight on the CPU (Low)', () => {
     light.dispose();
   });
 
-  it('lights a shadow side with the sky: bluer than the flat tint, never grey or black; the interior keeps its own', () => {
+  it('lights a shadow side with the sky: bluer than the flat tint, cooler than the sunlight, white still white; the interior keeps its own', () => {
     const look = createLook(GOLDEN_HOUR);
     const base = new Color(0.8, 0.6, 0.4); // palette-guard: not a colour
     const sun = look.uniforms.uSunDir.value;
@@ -266,7 +267,17 @@ describe('SkyLight on the CPU (Low)', () => {
     const skyShadow = shadeSurface(look, 'plastic', base, geometry).color.clone();
     expect(skyShadow.b / skyShadow.r).toBeGreaterThan((flatShadow.b / flatShadow.r) * 1.1);
     expect(Math.max(skyShadow.r, skyShadow.g, skyShadow.b)).toBeGreaterThan(0.1);
-    expect(skyShadow.b - skyShadow.r).toBeGreaterThan(0.05);
+    // Cooler than the same surface in the sun, by much, though a warm surface stays warm.
+    const sunny = { normal: sun.clone(), view: side };
+    const sunlit = shadeSurface(look, 'plastic', base, sunny).color.clone();
+    expect(skyShadow.b / skyShadow.r).toBeGreaterThan((sunlit.b / sunlit.r) * 2);
+    // White in the shade is a cool white, not a violet thing (#128): the tint and the sky's own
+    // colour are both blue, and what counts is their product. It was 49 when white read as violet;
+    // half of that is the most it may be.
+    const white = shadeSurface(look, 'plastic', new Color(NEUTRAL_ALBEDO), geometry).color;
+    const [, a, b] = labOf(mapRgb(white, linearToSrgb));
+    expect(Math.hypot(a, b)).toBeLessThan(24);
+    expect(b).toBeLessThan(-5);
     // A light of its own ignores the sky.
     const own = { uSunColor: look.uniforms.uSunColor, uShadowTint: look.uniforms.uShadowTint, uAmbient: look.uniforms.uAmbient };
     light.dispose();

@@ -325,6 +325,24 @@ describe('continuity across chunk boundaries', () => {
     }
   });
 
+  it('swells the nearest ridge from a tree line to a wooded slope and back along the line, never one long wall (#128)', () => {
+    const { step } = RIDGE_LAYERS[0]!;
+    for (const seed of SEEDS) {
+      // Its mean height over each 200 m, about what the window shows of it, off the coasts.
+      const means: number[] = [];
+      for (let from = 0; from < 20_000; from += 200) {
+        if (ridgeScale(seed, from) < 1 || ridgeScale(seed, from + 200) < 1) continue;
+        let sum = 0;
+        for (let d = 0; d < 200; d += step) sum += ridgeHeight(seed, 0, from + d);
+        means.push(sum / (200 / step));
+      }
+      const low = means.filter((m) => m < 9).length / means.length;
+      const tall = means.filter((m) => m > 13).length / means.length;
+      expect(low, `seed ${seed}`).toBeGreaterThan(0.1);
+      expect(tall, `seed ${seed}`).toBeGreaterThan(0.1);
+    }
+  });
+
   it('sinks the ridges continuously towards the coast, by ridgeScale, joined across every chunk edge', () => {
     for (const seed of SEEDS) {
       const coast = firstCoast(seed);

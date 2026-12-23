@@ -7,7 +7,7 @@ import { frameCounts, SMALL_VIEWPORT, waitFrames, watchProblems } from './views'
 
 // Bloom, the sun shafts and the lens at High (#58), at the paddies view of e2e/budgets.ts at
 // 640×360, against the same frame without them: with the sun moved into frame, bloom
-// brightens the sky within 3° of the sun against `?bloom=0` and leaves it 30° away; the default
+// brightens the sky within 3° of the sun against `?bloom=0` and leaves it 33° away; the default
 // sun, about 20° beyond the right edge, still draws shafts into the sky at the window's right,
 // against `?shafts=0`, and none onto the carriage; and with the sun moved below the horizon the
 // shafts' two passes are not drawn at all.
@@ -52,7 +52,7 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
   // The sun turned to 20° (elevation 12°, the palette's): its disc in clear sky, upper right.
   const SUN_IN_FRAME = [20, 12] as const;
 
-  test('bloom brightens the sky within 3° of a sun in frame, leaves it 30° away, and adds only its own passes', async ({ page }) => {
+  test('bloom brightens the sky within 3° of a sun in frame, leaves it 33° away, and adds only its own passes', async ({ page }) => {
     const problems = watchProblems(page);
     // Where the sun falls: the shafts pass projects it (bottom-up UV), in the frame with bloom.
     let near: Point[] = [];
@@ -65,8 +65,8 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
         expect(u, 'the sun in frame').toBeGreaterThan(0.1);
         expect(u).toBeLessThan(0.9);
         near = [...ring(sun, 1.5), ...ring(sun, 2), ...ring(sun, 3)];
-        // 30° away: left of and below the sun, all on screen.
-        far = ring(sun, 30).filter(([x, y]) => x > 0.01 && x < 0.99 && y > 0.01 && y < 0.99);
+        // 33° away: left of and below the sun, all on screen (at 30° the left one falls on a strap).
+        far = ring(sun, 33).filter(([x, y]) => x > 0.01 && x < 0.99 && y > 0.01 && y < 0.99);
         expect(far.length).toBeGreaterThanOrEqual(3);
         return [...near, ...far];
       },
@@ -83,7 +83,7 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
     }
     expect(gain / near.length, 'the mean gain within 3° of the sun').toBeGreaterThan(4);
     for (let k = near.length; k < on.pixels.length; k++) {
-      for (let c = 0; c < 3; c++) expect(Math.abs(on.pixels[k]![c]! - off.pixels[k]![c]!), `30° away, ${detail(k)}`).toBeLessThanOrEqual(2);
+      for (let c = 0; c < 3; c++) expect(Math.abs(on.pixels[k]![c]! - off.pixels[k]![c]!), `33° away, ${detail(k)}`).toBeLessThanOrEqual(2);
     }
     // Bloom draws no scene: exactly its own chain's passes, programs, textures and targets.
     const added = Object.fromEntries((Object.keys(on.counts) as (keyof RenderMeasure)[]).map((key) => [key, on.counts[key] - off.counts[key]]));

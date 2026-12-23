@@ -135,8 +135,10 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     ['left wall', wallL],
     ['right wall', wallR],
   ] as const) {
-    expect(luma(p!), `${name} ${p}`).toBeGreaterThan(165);
-    expect(luma(p!), `${name} ${p}`).toBeLessThan(200);
+    expect(luma(p!), `${name} ${p}`).toBeGreaterThan(145);
+    expect(luma(p!), `${name} ${p}`).toBeLessThan(180);
+    // The car is darker than the evening outside (#128).
+    expect(luma(p!), `${name} ${p} vs sky ${sky}`).toBeLessThan(luma(sky!) - 10);
     expect(p![0] - p![2], `${name} ${p}`).toBeGreaterThanOrEqual(0);
     expect(p![0] - p![2], `${name} ${p}`).toBeLessThan(40);
     expect(Math.abs(p![0] - p![1]), `${name} ${p}`).toBeLessThan(15);

@@ -71,11 +71,12 @@ function inOpenWindow(p: { x: number; y: number }): boolean {
 const luma = (p: Pixel): number => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
 /**
  * Dark blue-grey kawara (in the light of golden hour): dark, clearly bluer than red and hardly
- * greener, which the purple far ridges, grass, foliage, plaster and sky are not (roofs read about
- * [74,79,126] lit and [56,62,83] in shade; a ridge behind them about [134,114,144]; a garden
- * tree's crown in shade behind a roof about [64,85,98], bluer than red but green over it).
+ * greener, which the purple far ridges, grass, foliage, plaster and sky are not (roofs in shade read
+ * about [42,45,68], down to [39,42,61]; a ridge behind them, before #128, about [134,114,144]; a garden tree's crown
+ * in shade behind a roof was [64,85,98], bluer than red but green over it). Bluer by a ratio, not by a
+ * number of bytes, which shrinks with the shade's own brightness (#128).
  */
-const kawaraLike = (p: Pixel): boolean => luma(p) < 105 && p[2] - p[0] >= 25 && p[1] - p[0] < 12;
+const kawaraLike = (p: Pixel): boolean => luma(p) < 105 && p[2] >= p[0] * 1.45 && p[1] - p[0] < 12;
 /** Whether a pixel reads as a roof of its house's finish (#68): each kawara and sheet its own hue. */
 const ROOF_LIKE: Readonly<Record<RoofFinish, (p: Pixel) => boolean>> = {
   ibushi: kawaraLike,
