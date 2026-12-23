@@ -18,6 +18,7 @@ import {
   houseFootprints,
   HOUSE_TYPES,
   MAX_VILLAGE_VENDING_PER_KIND,
+  type House,
   vendingExtent,
   vendingFootprints,
   VILLAGE_VENDING_KINDS,
@@ -65,6 +66,10 @@ function stretchesOf(seed: number, biome: Biome, segments = 6): { start: number;
 
 const overlaps = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.lateral0 < b.lateral1 && b.lateral0 < a.lateral1;
 
+/** Whether a house is a farmstead's, whole on its land out in the fields (world/farmland.test.ts). */
+const onFarm = ({ middle }: ChunkDescription, h: House): boolean =>
+  middle.parcels.some((p) => p.farm && h.x - h.halfX >= p.x0 && h.x + h.halfX <= p.x1 && h.lateral - h.halfLateral >= p.lateral0 && h.lateral + h.halfLateral <= p.lateral1);
+
 describe('villages', () => {
   it('are deterministic: the same chunk whatever was generated before, and the same objects in any window', () => {
     for (const seed of SEEDS) {
@@ -96,7 +101,7 @@ describe('villages', () => {
     }
   });
 
-  it('stand only where the village weight is above 0, inside the hamlet parcels', () => {
+  it('stand only where the village weight is above 0, inside the hamlet parcels, but for the farmsteads in the fields', () => {
     let houses = 0;
     let machines = 0;
     for (const seed of SEEDS) {
@@ -107,6 +112,7 @@ describe('villages', () => {
           hamlets.some((p) => x0 >= p.x0 - 1e-9 && x1 <= p.x1 + 1e-9 && lateral0 >= p.lateral0 - 1e-9 && lateral1 <= p.lateral1 + 1e-9);
         for (const h of chunk.middle.houses) {
           const x = chunk.start + h.x;
+          if (onFarm(chunk, h)) continue;
           expect(biomeWeights(seed, x).village, `house at ${x}, seed ${seed}`).toBeGreaterThan(0);
           // Its whole box, eaves and all, on its lot.
           expect(inHamlet(h.x - h.halfX, h.x + h.halfX, h.lateral - h.halfLateral, h.lateral + h.halfLateral), `house at ${x}, seed ${seed}`).toBe(true);
@@ -143,12 +149,14 @@ describe('villages', () => {
           metres[b] = (metres[b] ?? 0) + 5;
         }
         for (const h of chunk.middle.houses) {
+          if (onFarm(chunk, h)) continue;
           const b = bin(biomeWeights(seed, chunk.start + h.x, weights).village);
           count[b] = (count[b] ?? 0) + 1;
         }
         if (biomeWeights(seed, chunk.start).village === 1 && biomeWeights(seed, chunk.start - 50).village === 1) {
-          edge.after += chunk.middle.houses.filter((h) => h.x < 25).length;
-          edge.before += generateChunk(seed, k - 1).middle.houses.filter((h) => h.x >= CHUNK_LENGTH - 25).length;
+          edge.after += chunk.middle.houses.filter((h) => h.x < 25 && !onFarm(chunk, h)).length;
+          const last = generateChunk(seed, k - 1);
+          edge.before += last.middle.houses.filter((h) => h.x >= CHUNK_LENGTH - 25 && !onFarm(last, h)).length;
         }
       }
     }

@@ -106,14 +106,14 @@ describe('the houses’ mesh', () => {
     expect(far / count).toBeLessThan(100);
   });
 
-  it('fits a chunk’s houses in 80% of its room, over many seeds, dropping no face', () => {
+  it('fits a chunk’s houses in 80% of its room, over many seeds, dropping no face, its greenhouses and what stands about the farms with them', () => {
     let vertices = 0;
     let triangles = 0;
     for (let seed = 0; seed < 12; seed++) {
       for (let k = -10; k < 140; k++) {
-        const { houses } = generateChunk(seed * 7919 + 3, k).middle;
-        if (houses.length === 0) continue;
-        triangles = Math.max(triangles, write(houses));
+        const { houses, greenhouses, farmThings } = generateChunk(seed * 7919 + 3, k).middle;
+        if (houses.length + greenhouses.length + farmThings.length === 0) continue;
+        triangles = Math.max(triangles, fillHouses(geometry, writer, houses, greenhouses, farmThings));
         vertices = Math.max(vertices, writer.vertices);
       }
     }
@@ -149,7 +149,7 @@ describe('the houses’ atlas', () => {
     }
   });
 
-  it('gives off light from the lit windows alone (its alpha), warm and brightest at the lamp', () => {
+  it('gives off light from the lit windows (its alpha), warm and brightest at the lamp, and faintly from a greenhouse’s film, alone', () => {
     const glow = (x: number, y: number): number => 255 - atlas.data[(y * atlas.width + x) * 4 + 3]!;
     const lit = ['sash4Lit', 'sash2Lit', 'smallLit'] as const;
     const inside = new Uint8Array(atlas.width * atlas.height);
@@ -165,6 +165,18 @@ describe('the houses’ atlas', () => {
         }
       }
       expect(most, name).toBeGreaterThan(230);
+    }
+    // The sun coming through a greenhouse's film: well under half a lamp's, and more of it high up than at its foot.
+    for (const name of ['film', 'filmWorn'] as const) {
+      const { u0, u1, v0, v1 } = houseCell(name);
+      const [x0, x1, y0, y1] = [Math.floor(u0 * atlas.width), Math.floor(u1 * atlas.width), Math.floor((1 - v1) * atlas.height), Math.floor((1 - v0) * atlas.height)];
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          inside[y * atlas.width + x] = 1;
+          expect(glow(x, y)).toBeLessThan(90);
+        }
+      }
+      expect(glow(x0 + 4, y0 + 2), name).toBeGreaterThan(glow(x0 + 4, y1) + 20);
     }
     for (let i = 0; i < inside.length; i++) if (!inside[i]) expect(atlas.data[i * 4 + 3]).toBe(255);
     // Its colours are the palette's, dark to light.

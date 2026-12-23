@@ -64,6 +64,8 @@ export interface Tree {
   rotation: number;
   /** An orchard's fruit tree: a `bush` on a short trunk, its crown pruned round. */
   fruit?: true;
+  /** A windbreak's cedar (world/farmland.ts): in the open, its boughs reach down to the ground. */
+  low?: true;
 }
 
 /**
