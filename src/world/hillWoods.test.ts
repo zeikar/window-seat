@@ -78,6 +78,24 @@ describe('the woods on a tunnel’s hill (#149)', () => {
     }
   });
 
+  it('are left out evenly by a preset that draws a share of them, a tree with the undergrowth at its foot', () => {
+    for (const h of HILLS) {
+      const woods = h.trees.filter((t) => !onBank(t));
+      for (const share of [0.2, 0.4, 0.6]) {
+        const trees = woods.filter((t) => !t.under);
+        const kept = trees.filter((t) => t.rank < share);
+        expect(kept.length / trees.length).toBeGreaterThan(share - 0.1);
+        expect(kept.length / trees.length).toBeLessThan(share + 0.1);
+      }
+      // A preset with a share of 1 draws them all.
+      for (const t of h.trees) expect(t.rank >= 0 && t.rank < 1).toBe(true);
+      // The undergrowth by a near tree's foot goes with it (all but where it would stand off the hill, or out of view).
+      const near = woods.filter((t) => !t.under && t.lateral < 40);
+      const footed = near.filter((t) => woods.some((m) => m.under && m.rank === t.rank && m.lateral < t.lateral && t.lateral - m.lateral < 1.3 && Math.abs(m.u - t.u) < 3));
+      expect(footed.length).toBeGreaterThan(near.length * 0.6);
+    }
+  });
+
   it('meet the field in scrub, each mound into the next', () => {
     for (const h of HILLS) {
       for (const flank of [-1, 1]) {

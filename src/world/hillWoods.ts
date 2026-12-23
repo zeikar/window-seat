@@ -27,7 +27,7 @@ import { generateTunnelHills, tunnelHillHeight, tunnelHillReach, type TunnelHill
  * - No crown reaches before the portal's face, or past the hill's own foot. Only the scrub on the
  *   sheer bank beside a face leans out from it, over the verge, far short of the poles.
  * - Only what the train can see is there: a tree behind the crest, or above the window's top
- *   wherever it could be seen from, is left out.
+ *   wherever it could be seen from, is left out. A preset may draw a share of them (`rank`): Low does.
  */
 
 /** A tree on a hill: its foot at `ground` above the ground datum (m). */
@@ -98,7 +98,7 @@ export function generateHillWoods(seed: number, start: number, length: number): 
         const bank = at(u, Math.max(lateral, PORTAL_FACE_LATERAL + 0.02));
         const ground = young ? bank - 0.1 * height : HILL_WOODS.bankFootM + (bank - HILL_WOODS.bankFootM) * (0.75 * at64(k >> 2, 9) ** 0.7 + 0.25 * r(4));
         if (x < 0 || x >= length || ground < HILL_WOODS.bankFootM * (young ? 0.6 : 1) || ground - CAMERA_HEIGHT > (lateral + EYE_OUT) * VIEW_UP_TAN) continue;
-        trees.push({ kind: young ? 'broadleaf' : 'bush', x, lateral, height, crown, rotation: r(5) * Math.PI * 2, ground, rank: young ? (k >> 1) / 5 : (k % 4) * 0.4 });
+        trees.push({ kind: young ? 'broadleaf' : 'bush', x, lateral, height, crown, rotation: r(5) * Math.PI * 2, ground, rank: young ? Math.min((k >> 1) / 5, 0.9) : (k >> 2) / 4 });
       }
     }
     // Plant one with its trunk at `u`, `lateral`, if it stands on the hill and the train can see it.
