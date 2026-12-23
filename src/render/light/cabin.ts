@@ -2,6 +2,7 @@ import { Color, Float32BufferAttribute, Vector3, Vector4, type BufferGeometry, t
 import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
 import type { Palette } from '../../palette';
+import { ANIME } from '../anime/look';
 import type { Look } from '../toon';
 
 // The light inside the carriage (#66): what the surface family (render/surface.ts) draws the
@@ -149,10 +150,14 @@ export class CabinLight {
     const sun = look.uSunDir.value;
     this.sun.copy(sun);
     benchSun(sun, this.benchSun);
+    if (ANIME?.cabin.behind) {
+      this.sun.set(...ANIME.cabin.behind).normalize();
+      this.benchSun.copy(this.sun);
+    }
     // Only through this side's window, and up: a sun behind the car lights the other side's seats.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
-    const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], -sun.z);
-    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(CABIN.sun * daylight * up * facing);
+    const facing = ANIME?.cabin.behind ? 1 : smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], -sun.z);
+    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(CABIN.sun * (ANIME?.cabin.sun ?? 1) * daylight * up * facing);
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
   }
@@ -287,6 +292,14 @@ float cabinOpening(vec2 at, float w) {
 
 // How much of the sun reaches a point through the window: cabinSunlight (light/cabin.ts).
 float cabinSunlight(vec3 p, vec3 l) {
+  ${ANIME?.cabin.behind ? `{
+    // The high sun behind the train comes in by the windows across the aisle.
+    float t = (${f(CARRIAGE_WALL_LATERAL)} - p.z) / max(l.z, 0.05);
+    vec2 at = p.xy + l.xy * t;
+    at.x = mod(at.x + ${f(TRAIN_WINDOW_PITCH_M / 2 + 0.55)}, ${f(TRAIN_WINDOW_PITCH_M)}) - ${f(TRAIN_WINDOW_PITCH_M / 2)};
+    float w = 0.02 + 0.012 * t;
+    return cabinOpening(at, w) * smoothstep(-w, w, abs(at.x - uCabinGlass.y) - uCabinGlass.z);
+  }` : ''}
   float t = max((uCabinGlass.x - p.z) / l.z, 0.0);
   float w = ${f(CABIN.edge)} + ${f(CABIN.edgeSpread)} * t;
   // A pole or a strap takes it at the window's height, whatever upright stands in the way: the
@@ -355,7 +368,7 @@ void main() {
     sheen = 1.0 - clamp(dot(n, normalize(cameraPosition - vWorld)), 0.0, 1.0);
     sheen *= sheen;
     // The back turns away from the sun, and takes the glow of the sunlit seat below it.
-    if (n.z > 0.7 && vCabin.y > uCabinBack.z) {
+    if (${ANIME?.cabin.behind ? 'false && ' : ''}n.z > 0.7 && vCabin.y > uCabinBack.z) {
       at = vec3(vCabin.x, uCabinBack.zw);
       facing = groove * ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
     }

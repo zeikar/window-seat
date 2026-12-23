@@ -10,6 +10,8 @@ import { MASS_CURVE, PART_KIND, type TreePart, treeParts, treeSway } from './veg
 import { GROUND_KIND } from './roads';
 import { CoverGround } from './villages';
 import { createGroundMaterial } from './worldMaterials';
+import { ANIME } from './anime/look';
+import { fillTrees, setTreeMsaa, treeCard, treeMaterials } from './anime/trees';
 
 /*
  * The forest layer (middle band): every tree of the chunk (the forest, orchard and grove
@@ -240,6 +242,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly bounds = new Box3();
   private readonly skirtBounds = new Box3();
   private chunk: ChunkDescription | null = null;
+  private readonly painted: { card: ShaderMaterial; depth: ShaderMaterial; quad: BufferGeometry } | null;
 
   constructor(
     look: Look,
@@ -253,12 +256,19 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.leaves = createLeafMaterials(look, kit, this.gustOrigin);
     this.mesh = pool('trees-parts', solid.geometry, solid.material);
     this.skirts = pool('trees-skirts', solid.skirt, solid.material);
+    this.painted = ANIME ? { ...treeMaterials(look, false), quad: treeCard() } : null;
     this.object.add(this.floor.mesh, this.mesh, this.skirts);
   }
 
   /** Draw the trees in a preset's way, and refill them for it. */
   apply(settings: TreeSettings, cards: BufferGeometry | null, skyMap: boolean): void {
     dress(this.mesh, this.leaves, this.solid, cards, settings.msaa, skyMap);
+    if (this.painted) {
+      setTreeMsaa(this.painted.card, settings.msaa);
+      this.mesh.geometry = this.painted.quad;
+      this.mesh.material = this.painted.card;
+      this.mesh.customDepthMaterial = this.painted.depth;
+    }
     if (this.chunk) this.fill(this.chunk);
   }
 
@@ -271,6 +281,15 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   }
 
   private fill(chunk: ChunkDescription): void {
+    if (this.painted) {
+      this.bounds.makeEmpty();
+      const n = fillTrees(chunk, this.mesh.instanceMatrix.array, MAX_TREE_PARTS, (x, y, z, r) => {
+        this.bounds.expandByPoint(corner.set(x - r, y - r, z - 0.5)).expandByPoint(corner.set(x + r, y + r, z + 0.5));
+      });
+      show(this.mesh, n, this.bounds);
+      show(this.skirts, 0, this.skirtBounds);
+      return;
+    }
     const cards = this.mesh.material !== this.solid.material;
     let parts = 0;
     let skirts = 0;

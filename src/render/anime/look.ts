@@ -25,6 +25,18 @@ export interface AnimeLook {
   readonly bounce: number;
   /** The ridges' height, over what it is. */
   readonly ridge: readonly [number, number, number, number];
+  /** Each ridge's colour away from the sun, and towards it. */
+  readonly ridges: readonly { readonly flat: number; readonly sunny: number }[];
+  /** The mist at their feet (0–1). */
+  readonly mist: number;
+  /** Foliage, from deep shade to the brightest light. */
+  readonly trees: { readonly broad: readonly number[]; readonly conifer: readonly number[]; readonly grass: readonly number[]; readonly hill: readonly number[]; readonly bark: readonly [number, number] };
+  /** The shares of paddies still open and just planted. */
+  readonly rice: { readonly open: number; readonly young: number };
+  /** The car: its lamps' share, the sun's, and where a sun behind the train comes from. */
+  readonly cabin: { readonly lamp: number; readonly sun: number; readonly behind?: readonly [number, number, number] };
+  readonly sparkle?: number;
+  readonly colors: Readonly<Record<string, Readonly<Record<string, number | readonly number[]>>>>;
 }
 
 const LOOKS: Record<LookName, AnimeLook> = {
@@ -63,6 +75,33 @@ const LOOKS: Record<LookName, AnimeLook> = {
     shadows: { depth: 0.75, cover: 0.05, at: [0, 0] },
     bounce: 0x3a2a1c,
     ridge: [1, 0.8, 0.62, 0.52],
+    ridges: [
+      { flat: 0x3f6266, sunny: 0xb98a55 },
+      { flat: 0x587a9a, sunny: 0xc79a78 },
+      { flat: 0x7c96bd, sunny: 0xe0ac84 },
+      { flat: 0xa4aecb, sunny: 0xf2c08e },
+    ],
+    mist: 0.5,
+    trees: {
+      broad: [0x23454f, 0x35615a, 0x86953a, 0xe2ae44, 0xffe394],
+      conifer: [0x1e3f4c, 0x2c5555, 0x6f8238, 0xcf9a40, 0xffd985],
+      grass: [0x27503f, 0x4a7a3c, 0x97a53a, 0xe6bb4a, 0xffeaa0],
+      hill: [0x2c4f58, 0x3c6660, 0x7d8a44, 0xcf9d4c, 0xf6cf82],
+      bark: [0x4a3b48, 0xd08a5a],
+    },
+    rice: { open: 0.22, young: 0.36 },
+    cabin: { lamp: 0.9, sun: 1.5 },
+    colors: {
+      ALBEDO: {
+        grass: [0x3d7a3c, 0x66983a, 0x9ab43f, 0xd2ce5e],
+        grassBlade: [0x3a6b34, 0x85a03a, 0xe4cd5a],
+        riceBlade: [0x2f7040, 0x6aa43e, 0xd4d65a],
+        fieldTint: [0xb4d080, 0xf8e494, 0xfff0b8],
+        ridge: [0x2c4a48, 0x3f5a7c, 0x6a76a8, 0x9a98c8],
+      },
+      INTERIOR_LIGHT: { shadowTint: 0x6f84b4 },
+      WATERSIDE: { seaWater: 0x2a78b8, seaShallow: 0x5fc0b8 },
+    },
   },
   summer: {
     scene: SUMMER_SKY,
@@ -107,6 +146,36 @@ const LOOKS: Record<LookName, AnimeLook> = {
     shadows: { depth: 0.8, cover: 0.0, at: [0, 0] },
     bounce: 0x26301a,
     ridge: [1, 0.8, 0.6, 0.5],
+    ridges: [
+      { flat: 0x2f7a62, sunny: 0x2f7a62 },
+      { flat: 0x3f86a0, sunny: 0x3f86a0 },
+      { flat: 0x62a4d2, sunny: 0x62a4d2 },
+      { flat: 0x93cbea, sunny: 0x93cbea },
+    ],
+    mist: 0.35,
+    trees: {
+      broad: [0x145252, 0x1f7352, 0x4fa336, 0x93d044, 0xdaf27c],
+      conifer: [0x114650, 0x1a6250, 0x37893e, 0x74b844, 0xb9df6c],
+      grass: [0x1a6a45, 0x359340, 0x6fbe3a, 0xaae04c, 0xe6f88e],
+      hill: [0x175c58, 0x23785a, 0x3f9648, 0x74bb4c, 0xb0d968],
+      bark: [0x4a3f4c, 0xc09470],
+    },
+    rice: { open: 0, young: 0.12 },
+    cabin: { lamp: 1.45, sun: 1.5, behind: [0.42, 0.74, 0.62] },
+    sparkle: 0.7,
+    colors: {
+      ALBEDO: {
+        grass: [0x2f8a34, 0x4fae34, 0x7fce3c, 0xb8e858],
+        grassBlade: [0x2a7a34, 0x62b83a, 0xc2ea5c],
+        riceBlade: [0x1f8040, 0x4fbe3c, 0xb6ee58],
+        rice: [0x3f9a34, 0x62bc3c, 0x96dc4c],
+        fieldTint: [0xb8e890, 0xdcf4a0, 0xf2fcc0],
+        sand: [0xd2ba90, 0xe6d2a8, 0xf4e6c4, 0xfff6de],
+      },
+      LAND: { stubble: 0x9ed04c, fieldSoil: 0x6f8a3c, track: [0xb09a78, 0xcbb692, 0xdccaa8] },
+      INTERIOR_LIGHT: { lit: 0xffffff, shadowTint: 0x86a4d0 },
+      WATERSIDE: { seaWater: 0x0f62c4, seaShallow: 0x2ec8c4, surf: 0xffffff },
+    },
   },
 };
 

@@ -755,3 +755,9 @@ export const FOREST = {
   /** The forest floor: moss and fern, and the leaf litter between them. */
   floor: [0x55703a, 0x8f6f42],
 } as const;
+
+// SPIKE: the look's own colours, over the tables above.
+if (ANIME) {
+  const tables: Record<string, object> = { ALBEDO, WATERSIDE, LAND, CARRIAGE, INTERIOR_LIGHT, FOREST, STATION, VILLAGE };
+  for (const [name, over] of Object.entries(ANIME.colors)) Object.assign(tables[name]!, over);
+}

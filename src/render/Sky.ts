@@ -99,7 +99,10 @@ vec3 paintedClouds(vec3 sky, vec3 d) {
   c += uSunGlow * ${ANIME.glow[1].toFixed(3)} * 0.5 * sunward * sunward * sunward * sunward * t.b;
   float haze = 0.75 * (1.0 - smoothstep(1.0, 8.5, at.y));
   c = mix(c, mix(sky, ${glsl(ANIME.cloud.haze)}, 0.4), haze);
-  return mix(sky, c, t.a);
+  // Blended as paint is, and what is thin takes the sky's own hue, never a violet.
+  c = mix(c, c * mix(vec3(1.0), sqrt(sky / max(max(sky.r, sky.g), sky.b)), 0.8), (1.0 - t.a) * smoothstep(4.0, 9.0, at.y));
+  vec3 p = mix(sqrt(sky), sqrt(c), t.a);
+  return p * p;
 }` : ''}
 
 void main() {

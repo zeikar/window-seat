@@ -1,3 +1,4 @@
+import { ANIME } from './render/anime/look';
 // Physical parameters per surface (PLAN §6, "Material parameters live only in src/materials.ts").
 //
 // One row per surface: how rough and how metallic it is, its reflectance, how strongly a normal
@@ -522,8 +523,8 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0
  * - `cap`: the brightest any of it gets, under where bloom starts.
  */
 export const CABIN = {
-  lamp: 0.42,
-  lampAtFloor: 0.33,
+  lamp: 0.42 * (ANIME?.cabin.lamp ?? 1),
+  lampAtFloor: 0.33 * (ANIME?.cabin.lamp ?? 1),
   lampHeightM: 2,
   contact: 1.3,
   contactFloor: 0.22,

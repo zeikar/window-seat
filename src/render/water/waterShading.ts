@@ -4,6 +4,7 @@ import { SURFACES, WATER_GLINT, WATERS, type WaterKey } from '../../materials';
 import { WAVE_LAYER } from '../bakeMaps';
 import { ENV_MAP_GLSL, skyLightUniforms } from '../light/ibl';
 import { SLOPE_TILES_GLSL } from '../relief';
+import { ANIME, glsl } from '../anime/look';
 import type { Look } from '../toon';
 
 // Water (#62; PLAN §6, "Water"): the flooded paddies and ditches (render/worldMaterials.ts), the
@@ -98,6 +99,10 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec3 mirror, float
     float crest = smoothstep(${f(dash.none)}, ${f(dash.full)}, dot(glinting, uSunFlat)) * sunward * sunward * sunward;
     color += uSunGlow * ((${f(path.level)} * streak + ${f(dash.level)} * crest) * lit);
   }
+  ${ANIME?.sparkle ? `{
+    float crest = smoothstep(0.55, 0.8, dot(glinting, vec2(0.7, 0.7)) * 9.0);
+    color += ${glsl(0xffffff)} * ${ANIME.sparkle.toFixed(2)} * crest * lit;
+  }` : ''}
   return color;
 }
 `;

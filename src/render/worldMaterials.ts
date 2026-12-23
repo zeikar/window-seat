@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
+import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
   CHUNK_LENGTH,
@@ -25,6 +25,8 @@ import {
 } from '../config';
 import { LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
+import { ANIME, cloudShadeGlsl, glsl } from './anime/look';
+import { paintHill } from './anime/treePaint';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
@@ -509,6 +511,7 @@ flat varying vec3 vShaded;
 flat varying vec3 vLit;
 flat varying vec4 vRelief;
 flat varying vec2 vFog;
+${ANIME ? 'flat varying float vLayerOf;' : ''}
 varying float vAlong;
 varying float vHeight;
 varying float vBelow;
@@ -517,6 +520,7 @@ varying float vTall;
 varying vec3 vWorld;
 
 void main() {
+  ${ANIME ? 'vLayerOf = aLayer;' : ''}
   vec4 world = modelMatrix * vec4(position, 1.0);
   vec4 mv = viewMatrix * world;
   // A layer's own colours in the shadow band and in the sun, its relief and its haze, the same
@@ -538,6 +542,19 @@ void main() {
 }
 `;
 
+const greensOf = (list: readonly number[]): string => list.map((c, i) => `vec3 h${i} = ${glsl(c)};`).join(' ');
+
+function hillTexture(): Texture {
+  const { width, height, data } = paintHill();
+  const t = new DataTexture(data, width, height);
+  t.wrapS = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
 const RIDGE_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
@@ -550,10 +567,48 @@ varying float vBelow;
 varying float vSlope;
 varying float vTall;
 varying vec3 vWorld;
+${ANIME ? cloudShadeGlsl(ANIME) : ''}
 ${AERIAL_GLSL}
 ${SLOPE_TILES_GLSL}
+${ANIME ? `uniform sampler2D uHill;
+flat varying float vLayerOf;
+void paintedRidge() {
+  int layer = int(vLayerOf + 0.5);
+  vec3 dir = normalize(vWorld - cameraPosition);
+  float sunward = max(dot(normalize(dir.xz), uSunFlat), 0.0);
+  sunward *= sunward * sunward;
+  vec3 flatColor[4] = vec3[4](${ANIME.ridges.map((c) => glsl(c.flat)).join(', ')});
+  vec3 sunny[4] = vec3[4](${ANIME.ridges.map((c) => glsl(c.sunny)).join(', ')});
+  vec3 color = mix(flatColor[layer], sunny[layer], sunward);
+  if (layer < 2) {
+    // Rows of crowns that follow the crest: the near slope in full, the next only faintly.
+    float across = layer == 0 ? 150.0 : 330.0;
+    float up = across * 0.25;
+    vec4 t = texture2D(uHill, vec2(vAlong / across, 1.0 - (vBelow + (layer == 0 ? 1.0 : 0.0)) / up));
+    if (vBelow < up * 0.35 && t.a < 0.5) discard;
+    vec2 xy = t.rg * 2.0 - 1.0;
+    vec3 n = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+    n.x -= vSlope * 1.2;
+    vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
+    float light = 0.75 * dot(normalize(n), key) + 0.8 * (t.b - 0.5);
+    light -= 0.4 * (1.0 - cloudShade(vWorld * vec3(0.35, 1.0, 1.0)));
+    ${greensOf(ANIME.trees.hill)}
+    vec3 slope = mix(h0, h1, smoothstep(0.2, 0.55, t.b));
+    slope = mix(slope, h2, smoothstep(0.2, 0.36, light));
+    slope = mix(slope, h3, smoothstep(0.5, 0.66, light));
+    slope = mix(slope, h4, smoothstep(0.82, 0.96, light));
+    color = mix(slope, color, layer == 0 ? 0.12 + 0.25 * sunward : 0.72);
+  } else {
+    // Far hills: a flat shape, a breath lighter to its foot.
+    color = mix(color, color * 1.06, smoothstep(0.0, 60.0, vBelow));
+  }
+  vec3 mist = mix(${glsl(ANIME.haze[0])}, ${glsl(ANIME.haze[1])}, sunward);
+  color = mix(color, mist, ${ANIME.mist.toFixed(2)} * exp(-3.0 * max(vHeight, 0.0) / vFog.y));
+  gl_FragColor = vec4(color, 1.0);
+}` : ''}
 
 void main() {
+  ${ANIME ? 'paintedRidge();\n  if (true) {\n    #include <tonemapping_fragment>\n    #include <colorspace_fragment>\n    return;\n  }' : ''}
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
   // Medium up; config.ts, RIDGE_RELIEF): the crest's own slope, falling away in spurs that splay
   // down the way the crest does, or the tree line's crowns. All of it slopes of one hill, and how
@@ -618,6 +673,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
     uniforms: {
       ...skyColorUniforms(look),
       uWaves: { value: slopes },
+      ...(ANIME ? { uHill: { value: hillTexture() } } : {}),
       uRidge: layered((i) => new Color(ALBEDO.ridge[i])),
       uRidgeLit: layered((i) => new Color(ALBEDO.ridgeLit[i])),
       uRidgeRelief: layered(relief),

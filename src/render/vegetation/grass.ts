@@ -29,6 +29,7 @@ import { RELIEF_GLSL } from '../relief';
 import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
 import { RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange } from './riceRows';
+import { ANIME } from '../anime/look';
 import { Wind } from './wind';
 
 // Dense instanced grass and rice with wind (#64; PLAN §6, "Vegetation"), in the middle band, on
@@ -579,7 +580,7 @@ void main() {
   vWorld = world.xyz;
   vT = t;
   vKind = kind;
-  vShade = shade;
+  vShade = ${ANIME ? '0.35 * shade + 0.95 * smoothstep(0.38, 0.72, textureLod(uGustMaps, vec3((vec2(uGustOrigin + x, lateral) + vec2(11.0, 7.0)) / 48.0, uGustLayer), 0.0).r)' : 'shade'};
   // The receiver's offset along the ground's normal: the blade leans its own to it.
   sunShadowVertex(vWorld, vec3(0.0, 1.0, 0.0), -mv.z); // palette-guard: not a colour
   gl_Position = projectionMatrix * mv;
@@ -613,7 +614,7 @@ void main() {
   vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
   base = mix(base, uStraw * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
-  base *= 0.86 + 0.28 * vShade;
+  base *= ${ANIME ? '0.72 + 0.5 * vShade' : '0.86 + 0.28 * vShade'};
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;
 

@@ -369,7 +369,7 @@ export function paintSky(scene: SkyScene, width: number, height: number): SkyPic
           const u = (x - cx) / hw;
           const v = (y - cy - (s.slant ?? 0) * (x - cx) - (warp[q]! - 0.5) * hh * 2.2) / hh;
           const body = 1 - Math.sqrt(u * u + v * v);
-          const a = smooth(0.5, 0.74, shred[q]! * 1.5 + 0.5 * body - 0.42) * smooth(0, 0.5, body);
+          const a = smooth(0.46, 0.7, shred[q]! * 1.9 + 0.42 * body + 0.5 * (rag[q]! - 0.5) - 0.62) * smooth(0, 0.45, body);
           over(k, a * (s.strength ?? 0.9), 0.55 + 0.45 * smooth(-0.5, 0.5, v + (shred[q]! - 0.5) * 2));
         }
       }
