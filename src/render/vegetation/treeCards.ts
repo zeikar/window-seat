@@ -33,6 +33,8 @@ export interface TreeDetail {
   readonly farTexels: number;
   /** Rows of crowns on the nearest ridge, at most; half as many on the next. */
   readonly ridgeRows: number;
+  /** The share of a tunnel hill's trees that is drawn (world/hillWoods.ts), of the near ones and those farther up. */
+  readonly hill: readonly [near: number, far: number];
 }
 
 /** A preset's pictures: every tree whole, for the far ones and the woods' crowns, and in two parts for the near ones. */
@@ -68,8 +70,8 @@ export function cardGrid(n: number): BufferGeometry {
 /** Low's card: cut to its tree's outline (OUTLINES), so that it draws less of nothing. `position.z` is the row's number, from 1. */
 export function outlineCard(): BufferGeometry {
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array([0, 1, 2, 3].flatMap((row) => [-0.5, row / 3, row + 1, 0.5, row / 3, row + 1])), 3));
-  g.setIndex([0, 2, 4].flatMap((o) => [o, o + 1, o + 3, o, o + 3, o + 2]));
+  g.setAttribute('position', new BufferAttribute(new Float32Array([0, 1, 2].flatMap((row) => [-0.5, row / 2, row + 1, 0.5, row / 2, row + 1])), 3));
+  g.setIndex([0, 2].flatMap((o) => [o, o + 1, o + 3, o, o + 3, o + 2]));
   return g;
 }
 
@@ -127,8 +129,8 @@ ${RIDGE_HAZE_GLSL}
 ${SHADOW_VERTEX_GLSL}
 #endif
 // Each style's outline: its rows' heights, and their half-widths.
-const vec4 OUTLINE_UP[${OUTLINE_STYLES.length}] = vec4[](${OUTLINE_STYLES.map((s) => `vec4(${OUTLINES[s].up.map(f).join(', ')})`).join(', ')});
-const vec4 OUTLINE_HALF[${OUTLINE_STYLES.length}] = vec4[](${OUTLINE_STYLES.map((s) => `vec4(${OUTLINES[s].half.map(f).join(', ')})`).join(', ')});
+const vec3 OUTLINE_UP[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map((s) => `vec3(${OUTLINES[s].up.map(f).join(', ')})`).join(', ')});
+const vec3 OUTLINE_HALF[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map((s) => `vec3(${OUTLINES[s].half.map(f).join(', ')})`).join(', ')});
 void main() {
   // Foot, tone; width, height, mirror, kind; bulge, its middle's height and half-height, style; the picture's place.
   vec4 a = instanceMatrix[0];

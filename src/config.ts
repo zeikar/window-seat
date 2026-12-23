@@ -69,7 +69,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1 },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2] },
   },
   medium: {
     renderPath: 'hdr',
@@ -86,7 +86,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
   },
   high: {
     renderPath: 'hdr',
@@ -103,7 +103,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
   },
   ultra: {
     renderPath: 'hdr',
@@ -120,7 +120,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
   },
 } as const;
 /**

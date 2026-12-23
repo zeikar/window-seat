@@ -48,7 +48,7 @@ export interface QualitySettings {
   };
   readonly water: { readonly reflection: number; readonly reflects: 'none' | 'far' | 'middle' | 'vegetation' };
   readonly grass: { readonly rangeM: number; readonly dense: boolean };
-  readonly trees: { readonly twoCards: boolean; readonly nearTexels: number; readonly farTexels: number; readonly ridgeRows: number };
+  readonly trees: { readonly twoCards: boolean; readonly nearTexels: number; readonly farTexels: number; readonly ridgeRows: number; readonly hill: readonly [near: number, far: number] };
 }
 
 /** The preset table, typed: config.ts's QUALITY_PRESETS must fit {@link QualitySettings}. */

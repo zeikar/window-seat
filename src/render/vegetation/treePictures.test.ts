@@ -48,14 +48,14 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
       if (p.style === 'canopy') continue;
       const { up, half } = OUTLINES[p.style];
       let area = 0;
-      for (let r = 0; r < 3; r++) area += ((half[r]! + half[r + 1]!) / 2) * (up[r + 1]! - up[r]!);
-      expect(area, p.style).toBeLessThan(0.88);
+      for (let r = 0; r < 2; r++) area += ((half[r]! + half[r + 1]!) / 2) * (up[r + 1]! - up[r]!);
+      expect(area, p.style).toBeLessThan(0.91);
       let above = -1;
       let beside = -1;
       for (const [x, y] of painted(p)) {
-        const r = y < up[1] ? 0 : y < up[2] ? 1 : 2;
+        const r = y < up[1] ? 0 : 1;
         const t = (y - up[r]!) / (up[r + 1]! - up[r]!);
-        above = Math.max(above, y - up[3]);
+        above = Math.max(above, y - up[2]);
         beside = Math.max(beside, Math.abs(x) - half[r]! - (half[r + 1]! - half[r]!) * Math.max(t, 0));
       }
       // To a texel or so.

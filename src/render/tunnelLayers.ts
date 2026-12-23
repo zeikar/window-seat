@@ -13,6 +13,8 @@ import {
   Matrix4,
   ShaderMaterial,
   Shape,
+  Sphere,
+  Vector3,
 } from 'three';
 import {
   CHUNK_LENGTH,
@@ -42,6 +44,7 @@ import {
   portalFaceTop,
   TUNNEL_ARCH_CENTRE,
   TUNNEL_HILL_INNER,
+  TUNNEL_HILL_REACH,
   tunnelSection,
   type TunnelPortal,
 } from '../world/tunnel';
@@ -665,8 +668,8 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
     this.object.name = 'tunnel-hills';
     // After its woods, which hide most of it, as the land is.
     this.object.renderOrder = HILL_RENDER_ORDER;
-    // Shaped in the shader, so the geometry's bounds say nothing: never culled (hidden when empty).
-    this.object.frustumCulled = false;
+    // Shaped in the shader, so the geometry's bounds say nothing: build gives it its own.
+    this.object.boundingSphere = new Sphere();
     showInstances(this.object, 0, false);
     this.primer = primer.claim([this.object]) ? primer : null;
   }
@@ -674,12 +677,17 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   build(chunk: ChunkDescription): void {
     const colors = this.object.instanceColor as InstancedBufferAttribute;
     let n = 0;
+    let from = Infinity;
+    let to = -Infinity;
     for (const hill of chunk.middle.tunnelHills) {
       if (n >= MAX_TUNNEL_HILLS) break;
       scratch.makeTranslation(hill.x0, 0, 0);
       this.object.setMatrixAt(n, scratch);
       colors.setXYZ(n++, hill.x1 - hill.x0, hill.peak, hill.phase);
+      from = Math.min(from, Math.max(hill.x0 - TUNNEL_HILL_REACH, 0));
+      to = Math.max(to, Math.min(hill.x1 + TUNNEL_HILL_REACH, chunk.length));
     }
+    if (n > 0) this.object.boundingSphere!.set(new Vector3((from + to) / 2, 0, -TUNNEL_HILL_OUTER / 2), Math.hypot((to - from) / 2, TUNNEL_HILL_OUTER / 2, 60));
     showInstances(this.object, n, false);
     this.primer?.hold();
   }

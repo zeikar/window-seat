@@ -126,6 +126,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly floor: CoverGround;
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly bounds = new Box3();
+  private hill: TreeSettings['hill'] = [1, 1];
 
   constructor(look: Look, private readonly painter: TreePainter, wind: Wind, private readonly grids: { quad: BufferGeometry; outline: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
     this.object.name = 'forests';
@@ -149,7 +150,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     setTreeCardQuality(this.card, settings);
     // Low's cards are cut to the trees' outlines, to draw less of nothing.
     this.flat.geometry = settings.twoCards ? this.grids.quad : this.grids.outline;
-    if (this.chunk) this.fill(this.chunk);
+    this.hill = settings.hill;
+    if (this.chunk) this.fill(this.chunk, settings.hill);
   }
 
   build(chunk: ChunkDescription): void {
@@ -157,17 +159,18 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.floor.build(chunk);
     const span = WIND.gustTileM;
     this.gustOrigin.value = ((chunk.start % span) + span) % span;
-    this.fill(chunk);
+    this.fill(chunk, this.hill);
   }
 
-  private fill(chunk: ChunkDescription): void {
+  private fill(chunk: ChunkDescription, hill: TreeSettings['hill']): void {
     const { pictures, size } = this.painter;
     let flat = 0;
     let crowns = 0;
     this.bounds.makeEmpty();
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
-    for (const t of [...chunk.middle.trees, ...chunk.middle.hillTrees].sort((a, b) => a.lateral - b.lateral)) {
+    const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
+    for (const t of [...chunk.middle.trees, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;
