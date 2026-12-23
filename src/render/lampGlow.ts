@@ -1,4 +1,4 @@
-import { AddEquation, CustomBlending, DstColorFactor, OneFactor, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
+import { AddEquation, CircleGeometry, CustomBlending, DstColorFactor, OneFactor, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
 import { LAMP_LIGHTS, type LampLight } from '../palette';
 import { Color } from 'three';
 import { surfaceEnvSpecular, type Look } from './surface';
@@ -39,6 +39,16 @@ export interface Glow {
   strength: number;
   /** Where it may fall: x0, x1, z0, z1 (chunk-local); null for anywhere. */
   clip: readonly [number, number, number, number] | null;
+}
+
+/**
+ * The disc a lamp's light is drawn on: the shader lays it out by its `uv` and the light's numbers, so its
+ * points all stand at the lamp itself. A light has no body: a ray meets none, and no box round it grows.
+ */
+export function createGlowDisc(): CircleGeometry {
+  const disc = new CircleGeometry(1, 12);
+  disc.getAttribute('position').array.fill(0);
+  return disc;
 }
 
 /** Write a light as instance `i`'s sixteen numbers. */
@@ -158,7 +168,7 @@ void main() {
     } else if (vShape < 3.5) {
       // A halo: the lamp itself, and a glow that lies close about it.
       float e4 = e * e * e * e;
-      level = 0.14 * e * e + 0.55 * e4 * e4 + 5.0 * smoothstep(0.972, 0.994, e);
+      level = 0.14 * e * e + 0.55 * e4 * e4 + 5.0 * smoothstep(0.984, 0.996, e);
     } else if (vShape < 4.5) {
       // A streak: broken across by the ripples, more so towards its ends.
       float across = max(1.0 - q.x * q.x * 1.3, 0.0);

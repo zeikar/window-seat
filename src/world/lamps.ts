@@ -1,4 +1,5 @@
 import { hash01 } from '../sim/random';
+import type { FootprintSource } from './gauge';
 import type { ChunkDescription } from './generate';
 import { FRONT_ROTATION, lotPoint, lotSize } from './hamlets';
 
@@ -55,3 +56,25 @@ export function streetLamps(chunk: ChunkDescription): StreetLamp[] {
   }
   return out;
 }
+
+/** Half the lamp's shade across (m). */
+const SHADE_M = 0.21;
+
+/** A lamp's post, arm and shade: on a pole, from the lamp's own height up. */
+export const streetLampFootprints: FootprintSource = (chunk, out) => {
+  for (const l of streetLamps(chunk)) {
+    const { height, reach } = STREET_LAMP[l.mount];
+    const x = l.x + Math.sin(l.rotation) * reach;
+    const lateral = l.lateral - Math.cos(l.rotation) * reach;
+    out.push({
+      source: l.mount === 'pole' ? 'near.poles' : 'middle.parcels',
+      kind: 'street-lamp',
+      x0: Math.min(l.x, x) - SHADE_M,
+      x1: Math.max(l.x, x) + SHADE_M,
+      lateral0: Math.min(l.lateral, lateral) - SHADE_M,
+      lateral1: Math.max(l.lateral, lateral) + SHADE_M,
+      bottom: l.mount === 'pole' ? height - 0.1 : 0,
+      top: height + 0.2,
+    });
+  }
+};

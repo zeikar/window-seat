@@ -1,7 +1,6 @@
 import {
   BufferAttribute,
   BufferGeometry,
-  CircleGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -48,7 +47,7 @@ import {
   FEATURE_SPACING_M,
 } from '../config';
 import { CROSSING } from '../palette';
-import { capGlow, createGlowMaterial, GLOW, HALO_BLENDING, writeGlow } from './lampGlow';
+import { capGlow, createGlowDisc, createGlowMaterial, GLOW, HALO_BLENDING, writeGlow } from './lampGlow';
 import {
   CROSSING_ARM_LENGTH,
   CROSSING_COUNTERWEIGHT_M,
@@ -444,7 +443,7 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
         lightColors: lampLight,
       }),
       lampUnlit: createSurfaceMaterial(look, 'signalLens', { color: CROSSING.lampUnlit }),
-      disc: new CircleGeometry(1, 12),
+      disc: createGlowDisc(),
       halo: createGlowMaterial(look, 0, HALO_BLENDING),
     };
     const plain = lampLight.uSunColor.value.clone();

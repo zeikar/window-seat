@@ -1,4 +1,4 @@
-import { BufferGeometry, CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
+import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
 import { CAMERA_HEIGHT, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
@@ -6,7 +6,7 @@ import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
-import { capGlow, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
+import { capGlow, createGlowDisc, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
 import { box, merge, paint, turned } from './parts';
 import type { Look } from './surface';
 import { stationLampMoment, stationVendingMoment } from './stationMesh';
@@ -151,7 +151,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
 export const lampLayer: LayerKind<ChunkDescription> = {
   name: 'lamps',
   setup({ look, kit }) {
-    const disc = new CircleGeometry(1, 12);
+    const disc = createGlowDisc();
     const pool = createGlowMaterial(look, 0, POOL_BLENDING, true);
     const halo = createGlowMaterial(look, 0, HALO_BLENDING);
     // A pool lies on the ground it lights.
