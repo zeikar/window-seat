@@ -6,6 +6,7 @@ import {
   Raycaster,
   Vector2,
   Vector3,
+  type BufferGeometry,
   type InstancedMesh,
   type Mesh,
   type ShaderMaterial,
@@ -34,6 +35,26 @@ import { createLook, rampLevel, shadeDiffuse } from './surface';
 
 const look = createLook(GOLDEN_HOUR);
 const textures = getBakedTextures();
+
+/** The vertices of the window's reveal: the frame's inner side, on the opening's outline and facing its middle. */
+function revealVertices(geometry: BufferGeometry): number[] {
+  const w = WINDOW;
+  const middle = (w.top + w.bottom) / 2;
+  const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
+  const out: number[] = [];
+  for (let i = 0; i < position.count; i++) {
+    const [x, y] = [position.getX(i), position.getY(i)];
+    const dx = Math.abs(x) - w.halfWidth + w.cornerRadius;
+    const dy = Math.abs(y - middle) - (w.top - w.bottom) / 2 + w.cornerRadius;
+    const edge = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - w.cornerRadius;
+    if (Math.abs(edge) > 1e-3) continue;
+    // Which way the outline faces there: across a straight side, or out from a corner's centre.
+    const [ox, oy] = dx > 0 && dy > 0 ? [dx, dy] : dx > dy ? [1, 0] : [0, 1];
+    const inwards = -(normal.getX(i) * Math.sign(x) * ox + normal.getY(i) * Math.sign(y - middle) * oy) / Math.hypot(ox, oy);
+    if (inwards > 0.7) out.push(i);
+  }
+  return out;
+}
 
 function setup(aspect = 16 / 9): { carriage: Carriage; camera: PerspectiveCamera } {
   const camera = new PerspectiveCamera(CAMERA_FOV_DEG, aspect, CAMERA_NEAR_M, 8000);
@@ -296,20 +317,64 @@ describe('Carriage', () => {
     expect(material(carriage.posters).uniforms.uMap!.value).toBe(textures.posters);
     expect(material(carriage.straps).uniforms.uBaseColor!.value.getHex()).toBe(new Color(CARRIAGE.strap).getHex());
     // Vertex tints are palette colours: the wall and the trim, the cushion and the backrest.
+    // (The window's reveal is painted by its depth: the test after next.)
     const tints = (mesh: Mesh): Set<number> => {
       const color = mesh.geometry.getAttribute('color');
+      const reveal = mesh === carriage.panels ? new Set(revealVertices(mesh.geometry)) : new Set<number>();
       const out = new Set<number>();
-      for (let i = 0; i < color.count; i++) out.add(new Color(color.getX(i), color.getY(i), color.getZ(i)).getHex());
+      for (let i = 0; i < color.count; i++) if (!reveal.has(i)) out.add(new Color(color.getX(i), color.getY(i), color.getZ(i)).getHex());
       return out;
     };
     const hex = (c: number) => new Color(c).getHex();
-    expect(tints(carriage.panels)).toEqual(new Set([hex(CARRIAGE.wall), hex(CARRIAGE.trim)]));
+    expect(tints(carriage.panels)).toEqual(new Set([CARRIAGE.wall, CARRIAGE.trim, CARRIAGE.sash, CARRIAGE.sashCatch].map(hex)));
     expect(tints(carriage.seat)).toEqual(new Set([hex(CARRIAGE.seat), hex(CARRIAGE.seatBack)]));
     expect(tints(carriage.stainless)).toEqual(new Set([hex(CARRIAGE.stainless), hex(CARRIAGE.kickPlate)]));
     // The glass is a faint transparent tint over the view.
     expect(material(carriage.glass).transparent).toBe(true);
     expect(material(carriage.glass).uniforms.uOpacity!.value).toBeLessThan(0.15);
     expect(carriage.light.length()).toBeCloseTo(1, 9);
+  });
+
+  it('opens the narrow pane alone: its slim sash bar crosses neither the horizon, the wide pane nor the straps’ handles', () => {
+    const { carriage, camera } = setup();
+    const w = WINDOW;
+    const front = -CARRIAGE_WALL_LATERAL - w.wallThickness + w.sash.proud;
+    const at = (x: number, y: number) => hitAt(carriage, camera, x, y, true)?.name ?? 'outside';
+    const bar = screenOf(carriage, camera, new Vector3((w.mullionX + w.halfWidth) / 2, w.sash.y, front));
+    expect(at(bar.x, bar.y)).toBe('carriage-panels');
+    // Slim: glass again a hundredth of the view above and below it.
+    expect([at(bar.x, bar.y - 0.01), at(bar.x, bar.y + 0.01)]).toEqual(['outside', 'outside']);
+    // Well over the horizon, and under the handles at rest.
+    expect(horizonY(camera) - bar.y).toBeGreaterThan(0.1);
+    const foot = screenOf(carriage, camera, new Vector3(strapX(8), STRAPS.railHeight - STRAPS.length - 1.6 * STRAPS.handleRadius, STRAPS.railOut - CARRIAGE_WALL_LATERAL));
+    expect(bar.y).toBeGreaterThan(foot.y);
+    // Nothing of it in the wide pane, all along (but for the poles in front).
+    for (let x = -w.halfWidth + 0.05; x < w.mullionX - 0.05; x += 0.05) {
+      const p = screenOf(carriage, camera, new Vector3(x, w.sash.y, front));
+      expect(['outside', 'carriage-stainless'], `at ${x}`).toContain(at(p.x, p.y));
+    }
+  });
+
+  it('paints the window’s reveal to fall off from the glass into the room, in a warm grey that is never pink', () => {
+    const { geometry } = setup().carriage.panels;
+    const [position, color] = [geometry.getAttribute('position'), geometry.getAttribute('color')];
+    const at = new Map<string, number>();
+    const vertices = revealVertices(geometry);
+    expect(vertices.length).toBeGreaterThan(0);
+    for (const i of vertices) {
+      const c = new Color(color.getX(i), color.getY(i), color.getZ(i)).convertLinearToSRGB();
+      expect(c.r).toBeGreaterThanOrEqual(c.g);
+      expect(c.g).toBeGreaterThan(c.b);
+      expect(c.r - c.g, 'more yellow than red').toBeLessThan(c.g - c.b);
+      // By depth, at the window's foot, where the straight sides begin.
+      if (Math.abs(position.getY(i) - (WINDOW.bottom + WINDOW.cornerRadius)) < 1e-4) at.set((position.getZ(i) + CARRIAGE_WALL_LATERAL + WINDOW.wallThickness).toFixed(4), c.g);
+    }
+    const byDepth = [...at].sort(([a], [b]) => Number(a) - Number(b)).map(([, g]) => g);
+    expect(byDepth.length).toBeGreaterThanOrEqual(4);
+    const deepest = Math.min(...byDepth);
+    expect(deepest / byDepth[0]!).toBeLessThan(0.85);
+    // The worn lip catches a little light again.
+    expect(byDepth.at(-1)! / deepest).toBeGreaterThan(1.1);
   });
 
   it('puts the wall and backrest clearly inside the lit band, with an off-white wall and a darker shadow', () => {

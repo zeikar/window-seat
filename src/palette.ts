@@ -338,6 +338,16 @@ export const CARRIAGE = {
   wall: 0xedecee,
   /** Light grey metal: the window frame and mullion, panel seams and poster frames. */
   trim: 0xc3c9d1,
+  /**
+   * The same paint in the window's reveal, by its depth: at the glass, where the light comes in, deep
+   * in towards the room, and on the worn lip at the room's edge.
+   */
+  reveal: 0xd8d3c6,
+  revealDeep: 0xa59e90,
+  revealLip: 0xc9c4b8,
+  /** The narrow pane's sash bar, bare aluminium, and its two catches. */
+  sash: 0xb4bac2,
+  sashCatch: 0x6c7178,
   /** Brushed stainless: grab poles, the luggage rack and the strap rail. */
   stainless: 0xdde2e8,
   /** The stainless kick plate, in the shade under the bench's cushion. */
@@ -354,7 +364,11 @@ export const CARRIAGE = {
   /** The hanging grab straps and their triangular handles: pale ivory plastic. */
   strap: 0xf4f0e4,
   /** Over the strap: its band, a greyer vinyl than the handle. */
-  strapBand: 0xd8d4cc,
+  strapBand: 0xb9b2a4,
+  /** Its sleeve on the rail and the socket the handle hangs in: a dark grey plastic. */
+  strapSleeve: 0x747880,
+  /** Where hands have worn the handle: a deeper ivory. */
+  strapWorn: 0xe2d2b0,
   /** The tips of the moquette's pile, seen along it, and where it is worn: a dusty blue. */
   pileSheen: 0x8e9ed0,
   /**
@@ -390,7 +404,7 @@ export const TUNNEL = {
   joint: 0x15151f,
   /** A lamp's fitting: a warm white. */
   lamp: 0xfff1cc,
-  /** The pool of light a lamp casts on the wall, added in bands over the wall. */
+  /** The pool of light a lamp casts on the wall, added over it at its brightest. */
   lampGlow: 0x8a6a3c,
   /** The portal faces: weathered concrete. */
   portal: 0xa9a297,

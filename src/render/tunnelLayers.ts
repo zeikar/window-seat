@@ -139,20 +139,51 @@ void main() {
 }
 `;
 
-// A lamp's pool of light: three flat bands, brightest at the lamp, added over the wall.
+// A lamp's pool of light: brightest at the lamp and fading evenly to nothing at the quad's edge, on rough
+// concrete, whose grain also keeps so soft a slope from showing the display's steps as rings.
+
+const GLOW_VERTEX = /* glsl */ `
+varying vec2 vUv;
+varying vec2 vWall;
+
+void main() {
+  vUv = uv;
+  vec4 local = instanceMatrix * vec4(position, 1.0);
+  vWall = local.xy;
+  gl_Position = projectionMatrix * modelViewMatrix * local;
+}
+`;
 
 const GLOW_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
 varying vec2 vUv;
+varying vec2 vWall;
 
-float band(float r, float edge, float w) {
-  return 1.0 - smoothstep(edge - w, edge + w, r);
+float hash(vec2 p) {
+  p = fract(p * vec2(0.1031, 0.1130));
+  p += dot(p, p.yx + 33.33);
+  return fract((p.x + p.y) * p.x);
+}
+
+// Smooth noise, 0 to 1, one lump a unit.
+float lumps(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  f *= f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
 }
 
 void main() {
-  float r = length((vUv - 0.5) * 2.0);
-  float w = max(fwidth(r), 1e-3);
-  float level = 0.28 * band(r, 0.95, w) + 0.32 * band(r, 0.62, w) + 0.4 * band(r, 0.3, w);
+  vec2 q = (vUv - 0.5) * 2.0;
+  // The concrete: broad stains, longer down the wall than along it, and its coarse grain.
+  float stain = lumps(vWall * vec2(3.1, 1.3));
+  float grain = lumps(mat2(15.0, 11.0, -13.0, 17.0) * vWall);
+  // The stains bend the pool's edge a little, so no ellipse shows.
+  float rr = dot(q, q) * (0.88 + 0.24 * stain);
+  float edge = max(1.0 - rr, 0.0);
+  edge *= edge;
+  float level = (0.72 * exp(-14.0 * rr) + 0.5 * exp(-3.2 * rr)) * edge * edge;
+  level *= 0.74 + 0.32 * stain + 0.2 * grain;
   gl_FragColor = vec4(uColor * level, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -243,7 +274,7 @@ function nearKit(context: LayerContext): NearKit {
     glowMaterial: new ShaderMaterial({
       name: 'tunnel-lamp-glow',
       uniforms: { uColor: { value: new Color(TUNNEL.lampGlow) } },
-      vertexShader: FLAT_VERTEX,
+      vertexShader: GLOW_VERTEX,
       fragmentShader: GLOW_FRAGMENT,
       transparent: true,
       depthWrite: false,

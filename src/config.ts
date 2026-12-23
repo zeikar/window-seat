@@ -1518,8 +1518,11 @@ export const TUNNEL_LAMP_END_MARGIN_M = 6;
 export const TUNNEL_LAMP_HEIGHT = 2.2;
 /** A lamp fitting's size: along the line, up, and out from the wall (m). */
 export const TUNNEL_LAMP_SIZE: readonly [number, number, number] = [0.42, 0.16, 0.12];
-/** Half-size of the pool of light a lamp casts on the wall: along the line and up (m). */
-export const TUNNEL_LAMP_GLOW_M: readonly [number, number] = [1.2, 0.75];
+/**
+ * Half-size of the pool of light a lamp casts on the wall: along the line and up (m), where it has faded
+ * to nothing. Its plane stays on the wall: no higher than a little past the springline.
+ */
+export const TUNNEL_LAMP_GLOW_M: readonly [number, number] = [2.5, 1.1];
 /**
  * Darkness (world/tunnel.ts, tunnelDarkness) ramps from 0 to 1 over this length centred on each
  * portal (m): about the stretch of wall the window shows, so it is full once only the wall is in
