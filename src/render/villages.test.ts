@@ -13,7 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_TREE_PARTS, TRAVEL_SCREEN_X } from '../config';
+import { MAX_TREE_CARDS, TRAVEL_SCREEN_X } from '../config';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
@@ -30,11 +30,10 @@ import {
   type Raster,
 } from './bake';
 import type { MiddleSlot } from './ChunkBuilder';
-import { forestLayer, skirtGeometry, solidDraws, solidGeometry } from './forests';
+import { forestLayer, treePainter } from './forests';
 import { KAWARA_COLUMNS } from './houseAtlas';
 import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
 import { createLook } from './toon';
-import { PART_KIND, treeParts } from './vegetation/treeForms';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES, vendingGeometry, villageLayer } from './villages';
 import { World } from './World';
 
@@ -72,7 +71,7 @@ function middleLayers(world: World, name: string): { slot: MiddleSlot; index: nu
 }
 
 /** A slot's instanced draws of trees: their masses and trunks, and Low's conifers' skirts. */
-const TREE_POOLS = ['parts', 'skirts'] as const;
+const TREE_POOLS = ['flat', 'crowns'] as const;
 
 const instanced = (object: Object3D, name: string): InstancedMesh =>
   object.getObjectByName(name) as InstancedMesh;
@@ -87,12 +86,15 @@ describe('the kawara atlas', () => {
     expect(bakeCount()).toBe(before);
     expect(bakeCount()).toBeLessThanOrEqual(1);
     expect(getBakedTextures().kawara).toBe(textures.kawara);
-    // Every village and forest mesh samples the one baked atlas.
+    // Every village mesh samples the one baked atlas, and every tree the one the GPU paints.
     const maps = new Set<unknown>();
+    const trees = new Set<unknown>();
     world.object.traverse((o) => {
-      if (o instanceof Mesh && /^(houses|vending|trees)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
+      if (o instanceof Mesh && /^(houses|vending)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
+      if (o instanceof Mesh && /^trees-[a-z]+$/.test(o.name)) trees.add((o.material as ShaderMaterial).uniforms.uTrees?.value);
     });
     expect([...maps]).toEqual([textures.kawara]);
+    expect([...trees]).toEqual([treePainter(look).texture.value]);
     world.dispose();
     // The bands cover the atlas exactly, in order.
     const bands = Object.values(KAWARA_BANDS).sort((a, b) => a[0] - b[0]);
@@ -165,19 +167,6 @@ describe('village and forest geometries', () => {
         front++;
       }
       expect(front).toBeGreaterThanOrEqual(4);
-      g.dispose();
-    }
-    // A solid tree's two shapes: flat, facing the line, no larger than the part they stand for.
-    for (const g of [solidGeometry(), skirtGeometry()]) {
-      g.computeBoundingBox();
-      const { min, max } = g.boundingBox!;
-      expect([min.z, max.z]).toEqual([0, 0]);
-      expect(Math.max(-min.x, -min.y, max.x, max.y)).toBeLessThanOrEqual(1);
-      const p = g.getAttribute('position');
-      for (let i = 0; i < g.index!.count; i += 3) {
-        const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(p, g.index!.getX(i + k)));
-        expect(b!.sub(a!).cross(c!.sub(a!)).z).toBeGreaterThan(0);
-      }
       g.dispose();
     }
     // Their colours are the palette's: two schemes, plain product colours, no brand.
@@ -259,7 +248,7 @@ describe('the village and forest layers', () => {
       expect(object.children.filter((o) => o instanceof Mesh && /^houses-[a-z]+$/.test(o.name)).map((o) => (o as Mesh).geometry)).toEqual([geometry, geometry]);
     }
     for (const { object } of forests) {
-      for (const k of TREE_POOLS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREE_PARTS);
+      for (const k of TREE_POOLS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREE_CARDS[k]);
       expect(object.children.filter((o) => o instanceof InstancedMesh)).toHaveLength(TREE_POOLS.length);
     }
     world.dispose();
@@ -271,8 +260,6 @@ describe('the village and forest layers', () => {
       world.prime(villageCore(seed));
       let houses = 0;
       let trees = 0;
-      const m = new Matrix4();
-      const at = new Vector3();
       for (const { index, object } of middleLayers(world, 'villages')) {
         const chunk = generateChunk(seed, index);
         // The slot's mesh is what its houses write (render/houseMesh.test.ts: each where it stands).
@@ -292,23 +279,17 @@ describe('the village and forest layers', () => {
       }
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
-        // Low's solid trees: every part a solid tree draws, where its form puts it.
-        const places: Record<(typeof TREE_POOLS)[number], number[][]> = { parts: [], skirts: [] };
-        for (const t of [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral)) {
-          treeParts(t, chunk.seed, chunk.start, (p) => {
-            if (solidDraws(p)) places[p.kind === PART_KIND.conifer ? 'skirts' : 'parts'].push([p.x, p.y, p.z]);
-          });
-        }
-        for (const k of TREE_POOLS) {
-          const mesh = instanced(object, `trees-${k}`);
-          expect(mesh.count, k).toBe(places[k].length);
-          const off = places[k].map((p, i) => {
-            mesh.getMatrixAt(i, m);
-            return at.setFromMatrixPosition(m).distanceTo(new Vector3().fromArray(p));
-          });
-          expect(Math.max(0, ...off), k).toBeLessThan(1e-3);
-          trees += mesh.count;
-        }
+        // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts).
+        const wanted = [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral);
+        const mesh = instanced(object, 'trees-flat');
+        expect(mesh.count).toBe(wanted.length);
+        expect(instanced(object, 'trees-crowns').count).toBe(0);
+        wanted.forEach((t, i) => {
+          const at = mesh.instanceMatrix.array.slice(i * 16, i * 16 + 3);
+          expect(Math.hypot(at[0]! - t.x, at[2]! + t.lateral)).toBeLessThan(1e-3);
+          expect(at[1]).toBeLessThanOrEqual(0);
+        });
+        trees += mesh.count;
         const floor = object.getObjectByName('forest-ground') as Mesh;
         const floors = chunk.middle.groundStrips.filter((s) => s.cover === 'forest' || s.cover === 'grove').length;
         expect((floor.geometry as BufferGeometry).drawRange.count / 6).toBe(floors);

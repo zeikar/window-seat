@@ -32,7 +32,7 @@ import { Sky } from './render/Sky';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
-import { setTreeQuality } from './render/forests';
+import { setTreeQuality, treePainter } from './render/forests';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { Ride } from './sim/Ride';
@@ -151,6 +151,10 @@ const engine = new Engine({
     tunnels.update(engine.ride.distance);
   },
 });
+// The trees' pictures (#136): the brush starts to compile now, beside the page's other programs, and
+// the world paints those in view as it is primed, the others in the ride's first frames.
+if (testable) treePainter(look).measure = new URLSearchParams(window.location.search).get('treepaint') as 'off' | 'steps' | null;
+treePainter(look).attach(engine.renderer);
 // The atmosphere's tables: drawn now, and again only when the palette or the sun changes.
 atmosphere.attach(engine.renderer);
 const carriage = new Carriage(look, textures, engine.camera);
@@ -238,6 +242,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // `import.meta.env.MODE` is replaced at build time, so this whole branch (and the
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
+  Object.assign(window, { __treeSteps: treePainter(look).steps });
   installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight);
 }
 

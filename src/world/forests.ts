@@ -99,7 +99,7 @@ export const TREE_MARGIN_M = 0.5;
  * lot's garden trees: over 1 500 of a kind) is well above what the shares produce (at most 828 of
  * a kind, the bush, an orchard's fruit trees, over 300 seeds × 300 chunks; cedar 379, broadleaf
  * 426, bamboo 568). The renderer's pool, of the parts they are drawn in, is config.ts's
- * MAX_TREE_PARTS.
+ * MAX_TREE_CARDS.
  */
 export const MAX_TREES_PER_KIND = 1024;
 

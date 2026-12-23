@@ -1,14 +1,14 @@
 import {
-  AddEquation, BufferAttribute, BufferGeometry, type Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, ZeroFactor, type IUniform,
+  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, ZeroFactor, type IUniform,
 } from 'three';
-import { TREE_WIND, WIND } from '../../config';
+import { TREE_CARDS, TREE_WIND, WIND } from '../../config';
+import { GOLDEN_TREES, type TreeHour } from '../../palette';
 import { hash01 } from '../../sim/random';
 import type { Tree } from '../../world/forests';
 import { AERIAL_GLSL } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
-import { type TreeAtlas, treeAtlas } from './treeBake';
 import { picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
 import type { Wind } from './wind';
 
@@ -26,20 +26,25 @@ import type { Wind } from './wind';
 
 /** How many trees of each style there are. */
 const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, bush: 2, canopy: 4 };
-/** Two cards' depths, in crown radii: the leaves' bulge, and how far the wood stands back. */
-const BULGE = 0.42;
-const BACK = -0.18;
-/** The bulging card's cells a side. */
-export const CARD_CELLS = 6;
 
-/** The atlas's pictures at `texels` a tree's height: each tree's `stem` and `fore`, and the woods' crowns afar. */
-export function paintedTrees(texels: number): TreeAtlas {
+/** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
+export interface TreeDetail {
+  readonly twoCards: boolean;
+  readonly nearTexels: number;
+  readonly farTexels: number;
+}
+
+/** A preset's pictures: every tree whole, for the far ones and the woods' crowns, and in two parts for the near ones. */
+export function treePictures(detail: TreeDetail): TreePicture[] {
   const pictures: TreePicture[] = [];
   for (const style of Object.keys(VARIANTS) as TreeStyle[]) {
-    const h = style === 'canopy' || style === 'bush' ? texels / 2 : texels;
-    for (let v = 0; v < VARIANTS[style]; v++) for (const part of style === 'canopy' ? (['all'] as const) : (['fore', 'stem'] as const)) pictures.push(picture(style, part, v, h));
+    const low = style === 'canopy' || style === 'bush';
+    for (let v = 0; v < VARIANTS[style]; v++) {
+      pictures.push(picture(style, 'all', v, low ? detail.farTexels / 2 : detail.farTexels));
+      if (detail.twoCards && !low) for (const part of ['fore', 'stem'] as const) pictures.push(picture(style, part, v, detail.nearTexels));
+    }
   }
-  return treeAtlas(pictures, texels * 4);
+  return pictures;
 }
 
 /** A card standing on its foot, `n` cells a side. */
@@ -158,8 +163,13 @@ export interface TreeColors {
   readonly tones: readonly Color[];
 }
 
-export function createTreeCardMaterials(look: Look, atlas: TreeAtlas, colors: TreeColors, wind: Wind, gustOrigin: IUniform<number>): { card: ShaderMaterial; depth: ShaderMaterial } {
-  const uTrees = { value: atlas.target.texture };
+export function treeColors(hour: TreeHour = GOLDEN_TREES): TreeColors {
+  const hex = (list: readonly number[]): Color[] => list.map((c) => new Color(c));
+  return { greens: hex([...hour.broad, ...hour.conifer]), bark: hex(hour.bark), tones: hour.tones.map((t) => new Color().fromArray(t)) };
+}
+
+export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | null>, colors: TreeColors, wind: Wind, gustOrigin: IUniform<number>): { card: ShaderMaterial; depth: ShaderMaterial } {
+  const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
     uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: { value: colors.greens }, uBark: { value: colors.bark }, uTones: { value: colors.tones } },
@@ -174,10 +184,10 @@ export function createTreeCardMaterials(look: Look, atlas: TreeAtlas, colors: Tr
   return { card, depth };
 }
 
-/** Whether MSAA takes the leaves' coverage. */
+/** Whether MSAA takes the leaves' coverage. The define is added anew, after the shadows': three keys a program by their order too. */
 export function setTreeCardMsaa(card: ShaderMaterial, msaa: boolean): void {
+  delete card.defines.TREE_MSAA;
   if (msaa) card.defines.TREE_MSAA = '';
-  else delete card.defines.TREE_MSAA;
   card.alphaToCoverage = msaa;
   card.blending = msaa ? CustomBlending : NormalBlending;
   card.needsUpdate = true;
@@ -188,38 +198,48 @@ const SALT_TREE_CARD = 0x9d00;
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
 
-/** The most cards a tree takes. */
-export const TREE_CARDS = 2;
+/** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
+export interface TreePick {
+  leaves: number;
+  stem: number;
+  tone: number;
+  mirrored: boolean;
+}
 
-/** Write tree `t`'s cards into the instances from the `n`th on, sixteen numbers each. */
-export function putTreeCards(t: Readonly<Tree>, seed: number, start: number, atlas: TreeAtlas, out: { [i: number]: number }, n: number): void {
+/** Choose tree `t`'s pictures from its place on the line, into `out`. */
+export function pickTree(t: Readonly<Tree>, seed: number, start: number, pictures: readonly TreePicture[], out: TreePick): TreePick {
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
-  const h = (i: number): number => hash01(seed, key, SALT_TREE_CARD + i);
   const styles = STYLES[t.fruit ? 'fruit' : t.kind];
-  const style = styles[Math.floor(h(0) * styles.length)]!;
-  const variant = Math.floor(h(1) * VARIANTS[style]);
-  const first = atlas.pictures.findIndex((p) => p.style === style && p.variant === variant);
-  const low = style === 'bush';
-  const tone = h(3);
-  const { width: W, height: H } = atlas.target;
-  for (let c = 0; c < TREE_CARDS; c++) {
-    const p = atlas.pictures[first + c]!;
-    const o = (n + c) * 16;
-    out[o] = t.x;
-    out[o + 1] = -FOOT_M;
-    out[o + 2] = -t.lateral + (c === 0 ? 0 : BACK) * t.crown;
-    out[o + 3] = tone;
-    out[o + 4] = t.crown * 2.12;
-    out[o + 5] = t.height;
-    out[o + 6] = h(2) < 0.5 ? -1 : 1;
-    out[o + 7] = t.kind === 'cedar' ? 1 : 0;
-    out[o + 8] = c === 0 ? BULGE * t.crown : 0;
-    out[o + 9] = low ? 0.35 : 0.62;
-    out[o + 10] = low ? 0.6 : 0.42;
-    out[o + 11] = tone * 40;
-    out[o + 12] = p.x / W;
-    out[o + 13] = p.y / H;
-    out[o + 14] = p.w / W;
-    out[o + 15] = p.h / H;
-  }
+  const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
+  const variant = Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
+  let at = 0;
+  while (pictures[at]!.style !== style || pictures[at]!.variant !== variant) at++;
+  const two = t.lateral < TREE_CARDS.twoWithinM && pictures[at + 1]?.part === 'fore';
+  out.leaves = two ? at + 1 : at;
+  out.stem = two ? at + 2 : -1;
+  out.tone = hash01(seed, key, SALT_TREE_CARD + 3);
+  out.mirrored = hash01(seed, key, SALT_TREE_CARD + 2) < 0.5;
+  return out;
+}
+
+/** Write one of a tree's cards as instance `n`, sixteen numbers: `bulge` the leaves' (0: flat), `back` how far it stands behind the tree's place (both crown radii). */
+export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePicture, atlas: { readonly width: number; readonly height: number }, bulge: number, back: number, out: { [i: number]: number }, n: number): void {
+  const bush = p.style === 'bush';
+  const o = n * 16;
+  out[o] = t.x;
+  out[o + 1] = -FOOT_M;
+  out[o + 2] = -t.lateral - back * t.crown;
+  out[o + 3] = pick.tone;
+  out[o + 4] = t.crown * 2.12;
+  out[o + 5] = t.height;
+  out[o + 6] = pick.mirrored ? -1 : 1;
+  out[o + 7] = t.kind === 'cedar' ? 1 : 0;
+  out[o + 8] = bulge * t.crown;
+  out[o + 9] = bush ? 0.35 : 0.62;
+  out[o + 10] = bush ? 0.6 : 0.42;
+  out[o + 11] = pick.tone * 40;
+  out[o + 12] = p.x / atlas.width;
+  out[o + 13] = p.y / atlas.height;
+  out[o + 14] = p.w / atlas.width;
+  out[o + 15] = p.h / atlas.height;
 }

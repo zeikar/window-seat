@@ -49,7 +49,7 @@ export interface QualitySettings {
   readonly clouds: { readonly layers: number; readonly raymarched: boolean; readonly highRes: boolean };
   readonly water: { readonly reflection: number; readonly reflects: 'none' | 'far' | 'middle' | 'vegetation' };
   readonly grass: { readonly rangeM: number; readonly dense: boolean };
-  readonly trees: { readonly cards: boolean; readonly denseFoliage: boolean };
+  readonly trees: { readonly twoCards: boolean; readonly nearTexels: number; readonly farTexels: number };
 }
 
 /** The preset table, typed: config.ts's QUALITY_PRESETS must fit {@link QualitySettings}. */

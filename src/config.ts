@@ -71,7 +71,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 1, raymarched: false, highRes: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { cards: false, denseFoliage: false },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256 },
   },
   medium: {
     renderPath: 'hdr',
@@ -89,7 +89,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 3, raymarched: false, highRes: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { cards: true, denseFoliage: false },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256 },
   },
   high: {
     renderPath: 'hdr',
@@ -107,7 +107,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 3, raymarched: true, highRes: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { cards: true, denseFoliage: false },
+    trees: { twoCards: true, nearTexels: 512, farTexels: 256 },
   },
   ultra: {
     renderPath: 'hdr',
@@ -125,7 +125,7 @@ export const QUALITY_PRESETS = {
     clouds: { layers: 3, raymarched: true, highRes: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { cards: true, denseFoliage: true },
+    trees: { twoCards: true, nearTexels: 512, farTexels: 256 },
   },
 } as const;
 /**
@@ -2059,27 +2059,30 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamb
   bamboo: { minHeight: 8, maxHeight: 12, crown: 0.24 },
 };
 /**
- * How a tree is drawn (render/vegetation/treeForms.ts): a handful of flat leafy masses at their
- * own depths, all facing the line (the camera never turns), and a trunk. The rows of the land use
- * (LANDUSE_ROW_EDGES) set how many: a tree's distance from the line never changes, so a cheaper
- * form further out never pops. `rowsM` are where the second and third forms start (m from the
- * line).
- */
-export const TREE_FORMS = { rowsM: [48, 90] } as const;
-/**
- * The trees' share of the wind (WIND, render/vegetation/foliage.ts): how far a tree's top bends at
+ * The trees' share of the wind (WIND, render/vegetation/treeCards.ts): how far a tree's top bends at
  * `atM` high under a full lean of 1 (m; the bend grows as the height to `power`), and how far a
  * mass of leaves shifts in its own time (m). A crown is drawn that much inside the description's.
  */
 export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
-/** Quads of leaves a mass is made of, on the presets with cards, and with the denser foliage (Ultra). */
-export const LEAF_CARDS = { quads: 5, dense: 7 } as const;
 /**
- * The most parts (masses and trunks) one chunk’s trees draw: a slot’s instance pool. The most over
- * 60 seeds × 300 chunks is 4 295 (an orchard behind a grove); treeForms.test.ts keeps a sample
- * within 80% of it. A chunk beyond it would drop its farthest trees, not fail.
+ * A tree is painted cards facing the line (#136; render/vegetation/treeCards.ts): within
+ * `twoWithinM` of the line, from Medium up, its leaves on a card bulging `bulge` crown radii
+ * towards it (`cells` a side) and its wood on a flat one `back` radii behind; else one flat card. A
+ * tree's distance from the line never changes, so none changes form.
  */
-export const MAX_TREE_PARTS = 5376;
+export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
+/**
+ * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
+ * seeds × 300 chunks is 923 trees, 138 of them near ones; treeCards.test.ts keeps a sample within
+ * 80% of both. A chunk beyond them would drop its farthest trees, not fail.
+ */
+export const MAX_TREE_CARDS = { flat: 1200, crowns: 192 } as const;
+/**
+ * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
+ * ride starts, and how far beyond the window's edge a tree has its own already (m: its shadow
+ * reaches in first).
+ */
+export const TREE_PAINT = { perFrame: 2, aheadM: 60 } as const;
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
  * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),
