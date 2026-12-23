@@ -493,9 +493,9 @@ function paintFilm(p: CellRect, worn: boolean, rng: Random): void {
     }
   }
   // Grime run down it from the crown, more of it on the old.
-  for (let k = 0; k < (worn ? 14 : 4); k++) {
+  for (let k = 0; k < (worn ? 10 : 4); k++) {
     const x = rng.int(0, p.w);
-    for (let y = rng.int(1, 8); y < p.h; y++) p.blend(x, y, low, worn ? 0.3 : 0.12);
+    for (let y = rng.int(1, 8); y < p.h; y++) p.blend(x, y, low, worn ? 0.2 : 0.1);
   }
 }
 
