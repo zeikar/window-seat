@@ -506,7 +506,7 @@ export const CABIN = {
   contactFloor: 0.22,
   contactM: 0.6,
   contactRays: 24,
-  sun: 1.4,
+  sun: 1.25,
   sunWrap: 0.45,
   edge: 0.012,
   edgeSpread: 0.07,
