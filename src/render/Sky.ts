@@ -26,6 +26,7 @@ import {
   CLOUD_SUN_CLEARANCE_DEG,
   CLOUD_SUN_EASE_DEG,
   CLOUD_SUN_FADE_DEG,
+  CLOUD_SUN_HAZE,
   SKY_RADIUS_M,
   SUN_LIMB_DARKENING,
   type CloudLane,
@@ -139,12 +140,15 @@ void main() {
   float bottom = aPlace.y - aLook.w * aPlace.z;
   float middle = radians(aPlace.x + uSlid[int(aPlace.w)]);
   // A tower or a bank sinks clear of the sun (render/cloudField.ts, sunkFor).
+  float haze = aLook.x;
   if (soft < 0.5) {
     float sun = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
     float away = degrees(acos(clamp(dot(vec2(sin(middle), -cos(middle)), uSunFlat), -1.0, 1.0)));
     float beside = 0.5 * size.x + ${glsl(CLOUD_SUN_CLEARANCE_DEG)};
-    bottom -= max(bottom + size.y + ${glsl(CLOUD_SUN_CLEARANCE_DEG)} - sun, 0.0)
-      * (1.0 - smoothstep(beside, beside + ${glsl(CLOUD_SUN_EASE_DEG)}, away)) * ${eased(CLOUD_SUN_UP_DEG[0], CLOUD_SUN_UP_DEG[1], 'sun')};
+    float near = (1.0 - smoothstep(beside, beside + ${glsl(CLOUD_SUN_EASE_DEG)}, away)) * ${eased(CLOUD_SUN_UP_DEG[0], CLOUD_SUN_UP_DEG[1], 'sun')};
+    bottom -= max(bottom + size.y + ${glsl(CLOUD_SUN_CLEARANCE_DEG)} - sun, 0.0) * near;
+    // The air there is full of light, and lies over it.
+    haze = max(haze, ${glsl(CLOUD_SUN_HAZE)} * near);
   }
   float up = bottom + at.y * size.y;
   float azimuth = middle + radians((at.x - 0.5) * size.x);
@@ -158,7 +162,7 @@ void main() {
   vUp = vec2(up, up - bottom - aLook.w * aPlace.z);
   // What changes little across a cloud is worked out here, and what is thin fades clear of the sun.
   float toSun = dot(d, uSunDir);
-  vLook = vec3(aLook.x, aLook.y * (1.0 - soft * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun)), soft);
+  vLook = vec3(haze, aLook.y * (1.0 - soft * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun)), soft);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
   float sunward = max(toSun, 0.0);
