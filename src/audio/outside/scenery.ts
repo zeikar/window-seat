@@ -1,3 +1,4 @@
+import type { Strike } from '../../world/loop';
 import { smoothstep } from '../dsp';
 
 // What stands round the train that can be heard, as the audio thread is told of it (survey.ts finds it out). Pure.
@@ -35,13 +36,15 @@ export interface Scenery {
   /** The platforms under the window, and those it looks at across a passing loop, our own being behind the rider. */
   readonly platforms: readonly Span[];
   readonly facing: readonly Span[];
+  /** What our own wheels strike in the turnouts of a passing loop: the train's own sound (../joints.ts), found where the rest is. */
+  readonly strikes: readonly Strike[];
   /** How far out the sea breaks (m), each SHORE_EVERY_M from `shoreFrom` on; NaN where there is none. */
   readonly shoreFrom: number;
   readonly shore: Float32Array;
 }
 
 const NOBODY: Perches = { first: 0, along: new Float64Array(0), out: new Float32Array(0) };
-export const NOWHERE: Scenery = { frogs: NOBODY, trees: NOBODY, crickets: NOBODY, crossings: [], tunnels: [], bridges: [], platforms: [], facing: [], shoreFrom: 0, shore: new Float32Array(0) };
+export const NOWHERE: Scenery = { frogs: NOBODY, trees: NOBODY, crickets: NOBODY, crossings: [], tunnels: [], bridges: [], platforms: [], facing: [], strikes: [], shoreFrom: 0, shore: new Float32Array(0) };
 
 /** How far out the sea breaks beside a place on the line (m), or NaN. */
 export function shoreAt({ shoreFrom, shore }: Scenery, distance: number): number {
