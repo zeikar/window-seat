@@ -37,6 +37,7 @@ import { readStoredTime, resolveTime, TimeOfDay, type TimeChoice } from './rende
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
+import { Rain } from './render/rain/Rain';
 import { weatherParam } from './render/weatherSetting';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
@@ -187,6 +188,7 @@ const engine = new Engine({
     skyLight.update();
     world.update(engine.ride.distance, dt);
     tunnels.update(engine.ride.distance);
+    rain.update(dt, engine.ride, motion.reduced, engine.renderer);
     sound.frame(dt);
   },
 });
@@ -259,6 +261,10 @@ const time = new TimeOfDay({
   storage,
   apply: (choice) => (choice === 'auto' ? day.goOn() : day.hold(stationOf(choice))),
 });
+// The rain (#190): the drops on the window, inside the carriage's rig, and what falls outside.
+const rain = new Rain({ look, seed, weather, preset: initialPreset });
+carriage.object.add(rain.drops.mesh);
+engine.scene.add(rain.outside);
 world.prime(engine.ride.distance);
 // Compile every material now, the feature layers' not yet in view among them (and the final
 // pass), for the target they draw into, so the renderer's programs are steady from the first
@@ -290,6 +296,7 @@ const applyPreset = (preset: QualityPreset): void => {
   setSurfaceQuality(look, preset, skyLight.envMap(preset));
   setGrassQuality(look, preset);
   setTreeQuality(look, preset);
+  rain.setQuality(preset);
   engine.setQuality(preset);
   skyLight.setQuality(preset);
   engine.redraw();

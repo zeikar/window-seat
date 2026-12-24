@@ -34,6 +34,7 @@ import { RELIEF_LAYER } from './bakeMaps';
 import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
+import { WET_GLSL } from './rain/wet';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -161,6 +162,7 @@ ${WATER_GLSL}
 ${RELIEF_GLSL}
 ${RICE_ROWS_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
+${WET_GLSL}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
 float inkLine(float e) {
@@ -286,6 +288,7 @@ void main() {
     vec2 toBank = min(vLocal, vSize - vLocal) - uLeveeWidth;
     mirror.w *= smoothstep(0.0, 1.0, min(toBank.x * CLOUD_BANK.x, toBank.y * CLOUD_BANK.y));
     color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, mirror, sunLit);
+    if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
@@ -385,6 +388,7 @@ void main() {
       // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
       vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
       color = 0.7 * waterShade(slope, vWorld - cameraPosition, uDitchWater * light * 0.8 + lift, uPaddyFinish, uPaddyMirror, 0.0);
+      if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     } else {
       color = base * light + lift;
     }
@@ -410,6 +414,18 @@ void main() {
     float levee = 1.0 - smoothstep(width - aa, width + aa, e);
     vec3 bank = vKind < 0.5 ? uFieldTint[0] : uFieldTint[2];
     color = mix(color, grass * bank * light + lift, levee);
+  }
+
+  // Wet by the rain (render/rain/wet.ts): roads and bare earth shine, grass and soil only darken.
+  if (uWet > 0.0 && vKind > 0.5 && (vKind < 4.5 || vKind > 5.5)) {
+    float wet = uWet * rainOn(vWorld);
+    bool bare = vKind > 1.5 && vKind < 4.5;
+    color = soaked(color, wet * (bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : 0.6));
+    if ((bare || (vKind > 7.5 && vKind < 8.5)) && n.y > 0.5) {
+      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : 0.6;
+      color = wetGround(color, vWorld, max(normalize(cameraPosition - vWorld).y, 0.0), gloss, wet);
+      if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * gloss * wet * rainRings(linePlace(vWorld));
+    }
   }
 
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);

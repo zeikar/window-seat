@@ -2469,3 +2469,47 @@ export const RAIN_SPELL = { cellM: 16_000, share: 0.65, lengthM: [4000, 7000], c
 export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
 /** How long the weather a rider chooses takes to come (s): the sky, and the rain, which waits until the sky is half closed. */
 export const WEATHER_SWITCH = { skyS: 6, rainS: 8 } as const;
+
+/**
+ * The rain on the window (#190, sim/GlassRain.ts), in metres of glass; it steps `stepS` at a time, whatever the frame rate.
+ * - `perS`: drops that land in a second of the heaviest rain; `radius`: from the smallest to the largest, most of them small;
+ * - `dryMS`: how fast one dries (m of its radius a second), so many times as fast by `dryWind` m/s of ride, and `dryAfter` times once
+ *   no rain falls;
+ * - `lean`: the speed (m/s) at which the wind along the glass pulls as hard as the drop's own weight: standing they run down, at a
+ *   line's speed back, nearly level; `turnS`: how soon they follow it;
+ * - `start`: how many begin to run in a second of the heaviest rain, standing and at `atSpeed`, and from what radius up;
+ * - `run`: how fast a runner goes (m/s) standing, and more for every m/s of the ride; `loss`: the radius it leaves behind on each metre;
+ * - `wander`: how far it strays from its way (rad), standing and at speed, over how many metres of it;
+ * - `trail`: how long its wake shows (s); `leaves`: the drops it leaves in it, a metre or so apart by `everyM`.
+ */
+export const GLASS_RAIN = {
+  stepS: 1 / 60,
+  perS: 7,
+  radius: [0.0058, 0.0185],
+  dryMS: 0.0002,
+  dryWind: 24,
+  dryAfter: 5,
+  lean: 9,
+  turnS: 0.6,
+  start: { standing: 1.1, moving: 3.2, atSpeed: 14, radius: 0.0105 },
+  run: { standing: 0.13, perSpeed: 0.021, loss: 0.0024, least: 0.0085, most: 0.0215 },
+  wander: { standing: 0.75, moving: 0.24, standingM: 0.07, movingM: 0.14 },
+  trail: { s: 2.8, everyM: [0.05, 0.2], radius: [0.0042, 0.0072] },
+  /** A runner's jolt at a rail joint: how much faster for a moment, and how far it dips (rad). */
+  jolt: { faster: 0.7, dip: 0.6 },
+  /** With less motion (`prefers-reduced-motion`): the share of runners that start, and of their speed. */
+  calm: { runners: 0.3, speed: 0.4 },
+} as const;
+
+/**
+ * The rain outside (#190, render/rain/): how many drops the window has room for, sitting and running; how many streaks fall at
+ * once in the heaviest rain, by preset; `calm`: with less motion, the share of them that falls, and how fast; `rings`: on the water and
+ * wet ground, the time (s) and the way along the line (m, a power of two) after which their pattern begins again.
+ */
+export const RAIN = {
+  beads: 300,
+  runners: 18,
+  streaks: { low: 420, medium: 900, high: 1100, ultra: 1300 },
+  calm: 0.45,
+  rings: { wrapS: 600, wrapM: 1024 },
+} as const;

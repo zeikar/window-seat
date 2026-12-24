@@ -779,3 +779,67 @@ export function surfaceDefines(surface: SurfaceKey, maps = true): Record<string,
 export function surfaceDefineCombinations(maps = true): number {
   return new Set(SURFACE_KEYS.map((key) => JSON.stringify(Object.keys(surfaceDefines(key, maps)).sort()))).size;
 }
+
+/**
+ * A drop on the window as it is painted (#190, render/rain/glassDrops.ts), in shares of its radius and opacities:
+ * - `horizon`, `bow`, `soft`: where the land above meets the sky below in it, how it bows and how softly;
+ * - `dark`, `bright`: how much each covers at the drop's edge, `clear` of that at its middle;
+ * - `rim`, `rimDark`, `rimAlpha`: the line of shade round it: how wide, how much of the dark it is, how plain;
+ * - `speck`, `speckAlpha`: its speck of light; `hang`: how far the biggest hang down from their place;
+ * - `wake`: a runner's: how wide against the drop, how plain its two sides are, and how long it shows (s);
+ * - `lamp`: how brightly a lamp outside shows in one, and how near it on the glass (m²) half as brightly.
+ */
+export const GLASS_DROP = {
+  horizon: 0,
+  bow: 0.35,
+  soft: 0.12,
+  dark: 0.6,
+  bright: 0.95,
+  clear: 0.7,
+  rim: 0.16,
+  rimDark: 0.55,
+  rimAlpha: 0.72,
+  speck: 0.2,
+  speckAlpha: 0.9,
+  hang: 0.35,
+  wake: { wide: 0.58, dark: 0.45, bright: 0.8, s: 2.8 },
+  lamp: { bright: 2.2, near: 0.06 },
+} as const;
+
+/**
+ * The falling rain (#190, render/rain/streaks.ts), by layers from the window outwards: how far beyond the glass each falls (m), and
+ * how plain it is there. `wide`: half a streak's width (m), `shutter`: how long an eye blurs a drop over (s), `fall`: how fast it falls (m/s);
+ * `skyward`: how much of that shows against the sky.
+ */
+export const RAIN_STREAK = {
+  depths: [3.4, 4.6, 6.4, 9, 13, 19, 28, 42],
+  shares: [0.03, 0.05, 0.08, 0.12, 0.16, 0.18, 0.19, 0.19],
+  alpha: [0.3, 0.38, 0.46, 0.52, 0.56, 0.58, 0.58, 0.56],
+  wide: 0.0045,
+  shutter: 1 / 28,
+  fall: 8.5,
+  skyward: 0.5,
+} as const;
+
+/**
+ * Wet things (#190, render/rain/wet.ts), by how wet they are (0–1), each its share at the wettest:
+ * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps; `upright`: how wet what stands upright is
+ *   against what lies open to the sky;
+ * - `sheen`, `puddle`: how much of the sky wet ground mirrors, and standing water on it; `patchM`: how broad the puddles lie (m);
+ * - `ring`: how plainly the drops' rings show on water, and `splash` on wet ground, out to `splashM`;
+ *   `ringM`: a ring's cell at `ringAt` metres out, twice as wide twice as far; `rate`: how many fall in each a second.
+ */
+export const WET = {
+  dark: 0.36,
+  rich: 0.3,
+  upright: 0.45,
+  sheen: 0.45,
+  puddle: 0.85,
+  patchM: 2.6,
+  ring: 0.5,
+  splash: 0.55,
+  splashM: 30,
+  ringM: 0.5,
+  ringAt: 8,
+  rate: 1.1,
+} as const;
