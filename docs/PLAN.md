@@ -47,7 +47,7 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
 | Hosting | GitHub Pages (`zeikar/window-seat` → `https://zeikar.dev/window-seat/`) |
 
 - The UI is a handful of buttons and auto-hide, so no React, no state library and no Tailwind.
-- No backend, accounts, database or network calls after load, but for Google Analytics page views on the published site (section 7).
+- No backend, accounts, database or network calls after load, but for Google Analytics on the published site (section 7).
 - Vite's `base` is `/window-seat/`. Deploy with GitHub Actions; a check after `build` confirms every asset path resolves under that base.
 
 ### Renderer: WebGL2, not WebGPU
@@ -410,7 +410,7 @@ Definitions the budgets use:
 - **Without a picture** the same sky says so in a few plain words, with a button to try again: where the browser has no WebGL2, where the start fails (the code not fetched, or an error before the first picture), and where the graphics context is lost and not given back within 4 s. A context that comes back later takes the words away again.
 - **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the same line. Nothing is fetched ahead for it.
 - **Credit:** a quiet line in the corner across from the controls, or under them on a narrow screen, links to the hub, zeikar.dev. It stands in `index.html`, so a crawler finds it without the ride's code, and shows and hides with the controls.
-- **Analytics:** on the hostname zeikar.dev alone, `index.html` loads Google Analytics for page views, but not under `?measure`. The ride sends no events of its own, and goes on the same where a blocker stops it.
+- **Analytics:** on the hostname zeikar.dev alone, `index.html` loads Google Analytics, to count visits, but not under `?measure`. The ride sends no events of its own, and goes on the same where a blocker stops it.
 - **Cursor:** hidden whenever the UI is.
 - **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting, W the weather.
 - **Touch:** a tap on hidden controls shows them and does nothing else; on shown ones it works at once. Buttons are 44 px (the speed buttons narrower under 360 px of width). The page fills the screen to its edges, round a notch, and the controls keep clear of it. The settings menu is as high as what is seen of the page (`dvh`) and scrolls. Mobile works correctly; optimisation targets desktop.

@@ -457,7 +457,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   margin: 0;
   font: 400 12px/16px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", Roboto, sans-serif;
   color: var(--ws-ui-ink);
-  text-shadow: 0 0 3px var(--ws-ui-shade), 0 0 8px var(--ws-ui-shade);
+  text-shadow: 0 0 2px var(--ws-ui-shade), 0 0 4px var(--ws-ui-shade), 0 0 10px var(--ws-ui-shade);
   pointer-events: none;
   transition: opacity 300ms ease, visibility 0s linear 0s;
 }

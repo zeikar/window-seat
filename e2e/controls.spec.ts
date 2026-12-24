@@ -999,8 +999,10 @@ test('the credit links to the hub, shows and hides with the controls, and stands
   await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
 
   // So does a keyboard user on it.
+  await wakeControls(page);
+  await page.locator('#fullscreen-button').focus();
   await page.keyboard.press('Tab');
-  await credit.getByRole('link').focus();
+  await expect(credit.getByRole('link')).toBeFocused();
   await page.waitForTimeout(3000);
   await expect(page.locator('html')).not.toHaveClass(/ws-idle/);
   await expect(credit).toBeVisible();
