@@ -30,13 +30,15 @@ export interface CrewedStation {
 /** The arrival starts this long before the brakes do (s), and is over at least so long before the train stands. */
 export const ARRIVAL_LEAD_S = 9;
 const ARRIVAL_SPARE_S = 1;
-/** The doors begin to shut this long before the train starts (s): the guard has finished by then. */
-export const DOORS_SHUT_LEAD_S = 2;
+/** The guard has finished this long before the train starts (s), and sooner where the ride opens: then his whistle and the doors have their time. */
+export const GUARD_LEAD_S = 4.65;
+export const OPENING_GUARD_LEAD_S = 3.5;
 /** Before one station in so many there is something on the radio, this long before the arrival (s): between these. */
 const RADIO_SHARE = 1 / 3;
 const RADIO_LEAD_S = [14, 34] as const;
-/** A ride that moves this much further in a frame than its speed takes it (m) has been put elsewhere. */
+/** A ride that moves this much further in a frame than its speed takes it (m), or stands this much longer (s), was not listened to meanwhile, or was put elsewhere. */
 const JUMP_M = 6;
+const JUMP_S = 0.5;
 
 /** Whether the crew's radio is heard on the way to a station. */
 export function hasRadio(seed: number, station: number): boolean {
@@ -46,22 +48,24 @@ export function hasRadio(seed: number, station: number): boolean {
 export class Timetable {
   /** The station the next lines are about: the one the train stands at, or the one ahead. Null until the first frame. */
   station: CrewedStation | null = null;
-  /** The ride has not left the station it opened at, or was put down at. */
+  /** The ride stands at the station it opened at. */
   opening = false;
-  /** The last frame found the ride put elsewhere. */
+  /** The last frame did not follow on the one before. */
   jumped = false;
   private at = NaN;
   private speed = 0;
   private stood = false;
+  private dwell = 0;
   /** What was left until each cue in the last frame (s); NaN when that is not known. */
   private readonly left: Record<Cue, number> = { arrival: NaN, doors: NaN, opening: NaN, radio: NaN };
   /** What is left of the cue last given (s). */
   private speaking = 0;
 
-  /** `stationAfter` is the first station whose stop lies strictly beyond a distance (m). */
+  /** `stationAfter` is the first station whose stop lies strictly beyond a distance (m), `opensAt` the one the ride opens at, if it does at any. */
   constructor(
     private readonly seed: number,
     private readonly stationAfter: (distance: number) => CrewedStation,
+    private readonly opensAt: number | null,
   ) {}
 
   /**
@@ -70,19 +74,21 @@ export class Timetable {
    */
   frame(ride: CrewedRide, dt: number, lengths: Readonly<Record<Cue, number>>): Cue | null {
     const moved = ride.distance - this.at;
-    this.jumped = moved < 0 || moved > Math.max(this.speed, ride.speed) * dt + JUMP_M;
-    if (this.jumped) this.reset();
     const stands = ride.state === 'STOPPED';
+    this.jumped =
+      moved < 0 || moved > Math.max(this.speed, ride.speed) * dt + JUMP_M || (stands && this.stood && this.dwell - ride.dwellRemaining > dt + JUMP_S);
+    if (this.jumped) this.reset();
     this.find(ride, stands);
     this.at = ride.distance;
     this.speed = ride.speed;
     this.stood = stands;
+    this.dwell = ride.dwellRemaining;
     this.speaking = Math.max(0, this.speaking - dt);
 
     if (stands) {
       const cue = this.opening ? 'opening' : 'doors';
       const length = lengths[cue];
-      return this.pass(cue, length > 0 ? ride.dwellRemaining - DOORS_SHUT_LEAD_S - length : NaN, length);
+      return this.pass(cue, length > 0 ? ride.dwellRemaining - (this.opening ? OPENING_GUARD_LEAD_S : GUARD_LEAD_S) - length : NaN, length);
     }
     const { id, stop } = this.station!;
     const toBrakes = (stop - ride.distance - ride.speed ** 2 / (2 * STATION_BRAKE_DECEL)) / Math.max(ride.speed, 0.1);
@@ -113,9 +119,9 @@ export class Timetable {
   private find(ride: CrewedRide, stands: boolean): void {
     const { station } = this;
     if (station === null) {
-      this.opening = stands;
       // A train may stand a little past the middle of the platform.
       this.station = this.stationAfter(stands ? ride.distance - PLATFORM_LENGTH_MAX_M : ride.distance);
+      this.opening = stands && this.station.id === this.opensAt;
       return;
     }
     // Left, or run through.

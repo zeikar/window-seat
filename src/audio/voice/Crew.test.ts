@@ -35,8 +35,8 @@ function onBoard({ prompt = true } = {}) {
   });
   const speakers = { play: vi.fn(), hush: vi.fn(), close: vi.fn() };
   const doors = 'left' as const;
-  const crew = new Crew({ seed: SEED, stationAfter: (d) => stations(d, doors), booth, speakers });
-  const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: nextStop(SEED, 0), dwell: 18 });
+  const crew = new Crew({ seed: SEED, stationAfter: (d) => stations(d, doors), opensAt: nextStop(SEED, 0).id, booth, speakers });
+  const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: nextStop(SEED, 0) });
   let made = 0;
   const run = (until: () => boolean, most = 60 * 900): void => {
     for (let i = 0; !until(); i++) {

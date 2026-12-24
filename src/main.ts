@@ -193,14 +193,16 @@ sky.setOutputDither(engine.renderPath === 'direct');
 sky.update(0, engine.camera, engine.ride.distance);
 skyLight.attach(engine.renderer, initialPreset);
 setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
-// The ride's sound (#161), off until the rider turns it on: only then is its code fetched. The ride never
+// The ride's sound (#161) and the guard's voice in it (#163), off until the rider turns it on: only then is its code fetched. The ride never
 // waits for it. A frozen view is a paused one.
 const sound = new SoundSetting({
   storage,
   open: () => new AudioContext(),
   load: async (lost) => {
-    const { RideSound } = await import('./audio/RideSound');
-    return new RideSound({ ride: engine.ride, seed, page: document, onLost: lost });
+    const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/voice/aboard')]);
+    const { ride } = engine;
+    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: frozen === null ? nextStop(seed, 0).id : null };
+    return new RideSound({ ride, seed, page: document, crew: (graph) => aboard(graph, { ride, seed, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;

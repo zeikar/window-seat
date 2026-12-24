@@ -63,8 +63,8 @@ export class CarriageSpeakers {
     this.ride.setTargetAtTime(1, now, DUCK.up);
   }
 
+  /** Falls silent for good; its nodes go with the context. */
   close(): void {
     this.hush();
-    this.volume.disconnect();
   }
 }

@@ -6,11 +6,14 @@ export interface CrewOptions {
   readonly seed: number;
   /** The first station whose stop lies strictly beyond a distance (m). */
   readonly stationAfter: (distance: number) => CrewedStation;
+  /** The station the ride opens at, if it does at any. */
+  readonly opensAt: number | null;
   readonly booth: Pick<Booth, 'lengths' | 'order' | 'sound' | 'clear' | 'close'>;
   readonly speakers: Pick<CarriageSpeakers, 'play' | 'hush' | 'close'>;
 }
 
 const AT_THE_OPENING: readonly Cue[] = ['opening'];
+const AT_A_STATION: readonly Cue[] = ['doors'];
 /** The arrival first: it is wanted first, and takes longest. */
 const ON_THE_WAY: readonly Cue[] = ['arrival', 'doors'];
 const WITH_RADIO: readonly Cue[] = ['radio', ...ON_THE_WAY];
@@ -26,7 +29,7 @@ export class Crew {
   private isOn = true;
 
   constructor(private readonly options: CrewOptions) {
-    this.timetable = new Timetable(options.seed, options.stationAfter);
+    this.timetable = new Timetable(options.seed, options.stationAfter, options.opensAt);
   }
 
   /** Whether the rider wants to hear them, apart from the train's own sound. */
@@ -49,7 +52,9 @@ export class Crew {
     if (timetable.jumped) this.stop();
     if (station !== this.ordered) {
       this.ordered = station;
-      booth.order(station, timetable.opening ? AT_THE_OPENING : hasRadio(seed, station.id) ? WITH_RADIO : ON_THE_WAY);
+      const stands = ride.state === 'STOPPED';
+      const onTheWay = hasRadio(seed, station.id) ? WITH_RADIO : ON_THE_WAY;
+      booth.order(station, timetable.opening ? AT_THE_OPENING : stands ? AT_A_STATION : onTheWay);
       return;
     }
     const sound = cue && booth.sound(cue);

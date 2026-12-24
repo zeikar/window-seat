@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SPEED_MAX, SPEED_MIN, STATION_BRAKE_DECEL } from '../../config';
+import { OPENING_DWELL_S, SPEED_MAX, SPEED_MIN, STATION_BRAKE_DECEL, STATION_DWELL_S } from '../../config';
 import { Ride } from '../../sim/Ride';
 import { nextStop } from '../../world/line';
-import { ARRIVAL_LEAD_S, DOORS_SHUT_LEAD_S, hasRadio, Timetable, type Cue } from './timetable';
+import { ARRIVAL_LEAD_S, GUARD_LEAD_S, hasRadio, OPENING_GUARD_LEAD_S, Timetable, type Cue } from './timetable';
 
 const DT = 1 / 60;
 const SEED = 7;
@@ -18,14 +18,14 @@ interface Given {
 /** A ride from the line's first station, the times the train changed its state, and the cues given on the way. */
 class Watched {
   readonly ride: Ride;
-  readonly timetable = new Timetable(SEED, stationAfter);
+  readonly timetable = new Timetable(SEED, stationAfter, nextStop(SEED, 0).id);
   readonly given: Given[] = [];
   readonly changes: { readonly state: string; readonly at: number }[] = [];
   lengths = { ...LENGTHS };
   time = 0;
 
   constructor(targetSpeed = 60 / 3.6) {
-    this.ride = new Ride({ targetSpeed, stops: stationAfter, startAt: nextStop(SEED, 0), dwell: 18 });
+    this.ride = new Ride({ targetSpeed, stops: stationAfter, startAt: nextStop(SEED, 0) });
     this.look(0);
   }
 
@@ -78,15 +78,17 @@ describe('the timetable', () => {
     }
   });
 
-  it('ends the doors line as the doors begin to shut, and has a short one at the opening station', () => {
+  it('ends the doors line well before the train starts, and has a short one in the six seconds of the opening station', () => {
     const seen = new Watched().run(600);
     const starts = seen.changes.filter((c) => c.state === 'DEPARTING');
     const doors = seen.cues('doors', 'opening');
+    expect(starts[0]!.at).toBeCloseTo(OPENING_DWELL_S, 1);
+    expect(doors[0]!.at).toBeCloseTo(OPENING_DWELL_S - OPENING_GUARD_LEAD_S - LENGTHS.opening, 1);
     expect(doors.map((d) => d.cue)).toEqual(['opening', ...Array<string>(doors.length - 1).fill('doors')]);
     expect(starts.length).toBeGreaterThan(2);
     starts.forEach(({ at }, i) => {
       const { cue, at: said } = doors[i]!;
-      expect(Math.abs(at - DOORS_SHUT_LEAD_S - said - LENGTHS[cue])).toBeLessThan(0.05);
+      expect(Math.abs(at - (i === 0 ? OPENING_GUARD_LEAD_S : GUARD_LEAD_S) - said - LENGTHS[cue])).toBeLessThan(0.05);
     });
     expect(doors[1]!.station).toBe(seen.cues('arrival')[0]!.station);
   });
@@ -164,6 +166,24 @@ describe('the timetable', () => {
     expect(seen.timetable.jumped).toBe(true);
     seen.run(DT);
     expect(seen.timetable.jumped).toBe(false);
+  });
+
+  it('says the station\'s own line, not the opening one, after a pause at any later stop', () => {
+    const seen = new Watched().until('DEPARTING').until('STOPPED').run(3);
+    seen.timetable.reset();
+    seen.given.length = 0;
+    seen.until('DEPARTING');
+    expect(seen.given.map(({ cue }) => cue)).toEqual(['doors']);
+  });
+
+  it('keeps silent at a stop whose moment passed while it heard no frames', () => {
+    const seen = new Watched().until('DEPARTING').until('STOPPED').run(5);
+    // Six seconds of the stop go by unheard; the line would have begun in them.
+    for (let i = 0; i < 6 / DT; i++) seen.ride.update(DT);
+    expect(seen.ride.dwellRemaining).toBeLessThan(STATION_DWELL_S - 10.5);
+    seen.given.length = 0;
+    seen.until('DEPARTING');
+    expect(seen.given).toEqual([]);
   });
 
   it('is told nothing of what passed while nobody listened', () => {
