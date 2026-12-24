@@ -2,6 +2,7 @@
 // for the train's own. Frequencies in Hz, times in s, distances in m, levels as amplitudes at the
 // listener. The numbers are ours, chosen after measuring recordings, of which nothing is kept.
 
+import { LOOP_TRACK_SPACING_M } from '../../config';
 import type { Hour } from '../stop/insects';
 
 /** Sound goes this far in a second (m). */
@@ -101,19 +102,32 @@ export const BRIDGE = {
   abutment: { hz: 105, q: 0.9, swells: 0.007, dies: 0.05, level: 4.4, uneven: 0.6 },
 } as const;
 
+/** How one platform's face is heard: how loud, softened above what (Hz), how much later its echo comes (s), and TUNNEL's `reach`. */
+export interface PlatformFace {
+  readonly level: number;
+  readonly soft: number;
+  readonly late: number;
+  readonly reach: number;
+}
+
 /**
- * A platform along the window: its face gives back the wheels' rush, a hand's breadth away. Kept after
- * TUNNEL's way of closing over, only nearer.
+ * A platform along the line: its face gives back the wheels' rush. Kept after TUNNEL's way of closing
+ * over, only nearer.
+ * - `near`: under the window, a hand's breadth away;
+ * - `across`: where the doors open on the other side, the one beyond the passing loop: farther by the
+ *   loop's track (LOOP_TRACK_SPACING_M), which its echo goes twice, and with the loop's ballast between;
+ * - `behind`: our own there, as near as `near`, but heard through the car from behind the rider.
  */
 export const PLATFORM = {
   ahead: 4,
-  reach: 4.5,
+  near: { level: 1, soft: 1500, late: 0, reach: 4.5 },
+  across: { level: 0.32, soft: 1200, late: (2 * LOOP_TRACK_SPACING_M) / SOUND_MPS, reach: 8.5 },
+  behind: { level: 0.28, soft: 800, late: 0, reach: 4.5 },
   rush: [
     { hz: 420, q: 0.8, level: 0.07 },
     { hz: 1150, q: 0.7, level: 0.0126 },
     { hz: 2500, q: 0.7, level: 0.0025 },
   ],
-  soft: 1500,
   growth: 1.1,
   echo: 0.063,
 } as const;

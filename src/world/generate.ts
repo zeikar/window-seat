@@ -31,6 +31,7 @@ import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './co
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
 import { generateForest, type Tree } from './forests';
+import { loopLateralAt } from './loop';
 import { generateHillWoods, type HillTree } from './hillWoods';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import type { FarmThing, Greenhouse } from './farmland';
@@ -119,9 +120,9 @@ export interface EmbankmentSample {
   centre: number;
   /** Height of the flat top above the ground datum. */
   height: number;
-  /** Half-width of the flat top. */
+  /** Half-width of the flat top, on the window side: wider where a passing loop lies on it (world/loop.ts). */
   crestHalfWidth: number;
-  /** Half-width where the side slope meets the ground. */
+  /** Half-width where that side's slope meets the ground. */
   toeHalfWidth: number;
 }
 
@@ -415,13 +416,15 @@ function generateEmbankment(
     const track = trackCentreline(world);
     const n = valueNoise1D(seed, SALT_EMBANKMENT, world / EMBANKMENT_WAVELENGTH);
     const slope = EMBANKMENT_SLOPE_MIN + (EMBANKMENT_SLOPE_MAX - EMBANKMENT_SLOPE_MIN) * n;
+    // A passing loop's track lies on the same bank, which widens under it.
+    const crest = EMBANKMENT_CREST_HALF_WIDTH + (loopLateralAt(seed, world) ?? 0);
     samples.push({
       x,
       structure,
       centre: track.lateral,
       height: track.height,
-      crestHalfWidth: EMBANKMENT_CREST_HALF_WIDTH,
-      toeHalfWidth: EMBANKMENT_CREST_HALF_WIDTH + slope * track.height,
+      crestHalfWidth: crest,
+      toeHalfWidth: crest + slope * track.height,
     });
   }
   return samples;

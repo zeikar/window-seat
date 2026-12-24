@@ -1,4 +1,4 @@
-import { featuresIn } from '../../world/line';
+import { featuresIn, type StationFeature } from '../../world/line';
 import { crossingSignal } from '../../world/crossings';
 import { shoreLateral } from '../../world/coast';
 import { landUseAt, type ParcelKind } from '../../world/landuse';
@@ -16,7 +16,7 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
     frogs: perches(seed, FROGS, WET, [], YARD_GRASS_M, from, to),
     trees: perches(seed, CICADAS, TREES, stations, YARD_TREES_M, from, to),
     crickets: perches(seed, CRICKETS, GRASS, stations, YARD_GRASS_M, from, to),
-    crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as Span[],
+    crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as Span[], facing: [] as Span[],
     shoreFrom: from,
     shore: Float32Array.from({ length: Math.ceil((to - from) / SHORE_EVERY_M) + 1 }, (_, i) => shoreLateral(seed, Math.max(0, from + i * SHORE_EVERY_M)) ?? NaN),
   };
@@ -24,7 +24,8 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
     if (f.kind === 'crossing') {
       const { centreX, postX } = crossingSignal(f.roadStart, f.roadEnd);
       scenery.crossings.push({ centre: centreX, post: postX });
-    } else scenery[SPANS[f.kind]].push({ start: f.start, end: f.end });
+    } else if (f.kind === 'station' && f.doors === 'left') scenery.facing.push({ start: f.start, end: f.end });
+    else scenery[SPANS[f.kind]].push({ start: f.start, end: f.end });
   }
   return scenery;
 }
@@ -40,11 +41,11 @@ const GRASS: readonly ParcelKind[] = ['verge', 'field', 'grove', 'orchard', 'ham
 /** Singers are heard no farther along the line than this (m). */
 const SUNG_M = 60;
 const TRIES = 3;
-/** How far out from the window a station's own insects sit (m): in its grass, and in the trees behind it. */
+/** How far out from the car a station's own insects sit (m): in its grass, and in the trees behind it. */
 const YARD_GRASS_M = [8, 17] as const;
 const YARD_TREES_M = [15, 30] as const;
 
-function perches(seed: number, { every, share, out }: ChorusTone, kinds: readonly ParcelKind[], stations: readonly Span[], yard: readonly [number, number], from: number, to: number): Perches {
+function perches(seed: number, { every, share, out }: ChorusTone, kinds: readonly ParcelKind[], stations: readonly StationFeature[], yard: readonly [number, number], from: number, to: number): Perches {
   const first = Math.floor((from - SUNG_M) / every);
   const count = Math.ceil((to + SUNG_M) / every) - first;
   const spots = { first, along: new Float64Array(count).fill(NaN), out: new Float32Array(count) };
@@ -54,9 +55,12 @@ function perches(seed: number, { every, share, out }: ChorusTone, kinds: readonl
     if (along < 0) continue;
     // The insects by a station are its own (../stop/insects.ts), in the yard behind its platform, whatever land that is: heard as
     // the train comes in, they are the same that are there when it stands.
-    if (stations.some(({ start, end }) => along > start && along < end)) {
+    const station = stations.find(({ start, end }) => along > start && along < end);
+    if (station) {
+      const away = yard[0] + (yard[1] - yard[0]) * hash01(seed, cell, SALT_OUT + every);
       spots.along[i] = along;
-      spots.out[i] = yard[0] + (yard[1] - yard[0]) * hash01(seed, cell, SALT_OUT + every);
+      // Beyond the doors, where they are heard from at the stand.
+      spots.out[i] = station.doors === 'left' ? -away : away;
       continue;
     }
     if (hash01(seed, cell, SALT_SHARE + every) >= share) continue;

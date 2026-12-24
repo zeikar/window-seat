@@ -1,6 +1,7 @@
 import { hash01 } from '../../sim/random';
 import { approach, smoothstep, Softener } from '../dsp';
 import { createPlace, Moving, placeAt } from '../place';
+import { BEHIND } from '../stop/scene';
 import type { Moment } from './moment';
 import type { Perches } from './scenery';
 import { CHORUS_COMES_S, GLASS_HZ, SOUND_MPS, type ChorusTone } from './tone';
@@ -24,6 +25,7 @@ const HEARD = 6;
 const JUMP_S = 0.05;
 /** Under this nobody hears it. */
 const SILENT = 1e-5;
+const FROM_BEHIND = 10 ** (BEHIND.db / 20);
 
 class Singer {
   readonly placed: Moving;
@@ -98,7 +100,7 @@ export class Chorus {
       const { sound, level: voice } = loops[singer.loop]!;
       const place = placeAt(along, away, singer.place);
       const seen = 1 - smoothstep(edge * 0.55, edge * 0.92, Math.abs(along));
-      singer.placed.to(place, level * voice * (0.7 + 0.6 * hash01(seed, cell, 6)) * place.level ** tone.falls * seen);
+      singer.placed.to(place, level * voice * (0.7 + 0.6 * hash01(seed, cell, 6)) * place.level ** tone.falls * (away < 0 ? FROM_BEHIND : 1) * seen);
       const way = Math.hypot(along, away) / SOUND_MPS;
       const nearer = singer.way - way;
       singer.way = way;

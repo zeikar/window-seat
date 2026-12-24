@@ -1,19 +1,17 @@
 import { hash, hash01 } from '../../sim/random';
+import type { DoorSide } from '../../world/line';
 import { distantFrogs } from '../outside/distant';
 import { openDoor, shutDoor } from './doors';
 import { insects, SONG_S, type Hour } from './insects';
 import { decibels, Filter, samples, through, type Samples } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf, play } from './melody';
 import { doorChime, openAir, platformSpeaker, whistle } from './platform';
-import type { Part } from './scene';
+import { BEHIND, type Part } from './scene';
 
 /*
  * A stop's sounds put in their places round the seat: all that is played of them, in two channels,
  * made once for each station.
  */
-
-/** The side the doors open on, seen the way the train goes: the right is the window's. */
-export type Side = 'left' | 'right';
 
 /** Puts one channel at a place for two ears, sample by sample (../place.ts). */
 export interface Placing {
@@ -30,7 +28,8 @@ export interface StopRequest {
   readonly station: number;
   /** Where the train stands (m along the line): the frogs of the paddies round it are the land's (../outside/distant.ts). */
   readonly stop: number;
-  readonly doors: Side;
+  /** The side the doors open on: the right is the window's. */
+  readonly doors: DoorSide;
   readonly hour: Hour;
   /** The ride opens here: only what is heard there is made. */
   readonly opening: boolean;
@@ -55,9 +54,6 @@ const DOORWAYS = [
 
 /** From the window to the doors: just past it where they are on its side, and across the aisle where not (m). */
 const DOORS_OUT = { right: 0.8, left: -2.6 } as const;
-
-/** What comes from behind is a little duller, and softer. */
-const BEHIND = { above: 4500, db: -2.5 } as const;
 
 /** The platform's nearest loudspeaker, and the guard at the train's tail: along, and out from the doors' side of the car (m). */
 const SPEAKER = [5.5, 4] as const;

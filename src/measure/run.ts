@@ -325,6 +325,7 @@ const VIEW_LABELS: Readonly<Record<ReferenceViewName, string>> = {
   coast: 'at the coast',
   portal: 'at the tunnel',
   interior: 'inside the carriage',
+  facing: 'before the platform across the loop',
 };
 
 const now = (): number => performance.now();

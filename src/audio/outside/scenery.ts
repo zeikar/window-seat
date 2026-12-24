@@ -15,7 +15,7 @@ export interface Crossing {
 
 /**
  * Where a kind of singer sits: one place at most in each stretch of `every` metres (ChorusTone), from the
- * stretch numbered `first` on: its distance along the line, and out from the window (m). NaN where nobody is.
+ * stretch numbered `first` on: its distance along the line, and out from the window (m), behind the rider where negative. NaN where nobody is.
  */
 export interface Perches {
   readonly first: number;
@@ -32,14 +32,16 @@ export interface Scenery {
   readonly crossings: readonly Crossing[];
   readonly tunnels: readonly Span[];
   readonly bridges: readonly Span[];
+  /** The platforms under the window, and those it looks at across a passing loop, our own being behind the rider. */
   readonly platforms: readonly Span[];
+  readonly facing: readonly Span[];
   /** How far out the sea breaks (m), each SHORE_EVERY_M from `shoreFrom` on; NaN where there is none. */
   readonly shoreFrom: number;
   readonly shore: Float32Array;
 }
 
 const NOBODY: Perches = { first: 0, along: new Float64Array(0), out: new Float32Array(0) };
-export const NOWHERE: Scenery = { frogs: NOBODY, trees: NOBODY, crickets: NOBODY, crossings: [], tunnels: [], bridges: [], platforms: [], shoreFrom: 0, shore: new Float32Array(0) };
+export const NOWHERE: Scenery = { frogs: NOBODY, trees: NOBODY, crickets: NOBODY, crossings: [], tunnels: [], bridges: [], platforms: [], facing: [], shoreFrom: 0, shore: new Float32Array(0) };
 
 /** How far out the sea breaks beside a place on the line (m), or NaN. */
 export function shoreAt({ shoreFrom, shore }: Scenery, distance: number): number {

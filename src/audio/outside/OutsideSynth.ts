@@ -103,7 +103,7 @@ export class OutsideSynth {
     const open = 1 - coverAll(scenery.tunnels, distance, SHUT_IN_M);
     for (let b = 0; b < BELLS; b++) this.bells[b]!.add(left, right, ringing[b]!, open, moment);
     this.bridge.add(left, right, trainLeft, trainRight, scenery.bridges, moment);
-    this.platform.add(left, right, trainLeft, trainRight, scenery.platforms, moment);
+    this.platform.add(left, right, trainLeft, trainRight, scenery.platforms, scenery.facing, moment);
     this.tunnel.add(left, right, trainLeft, trainRight, scenery.tunnels, moment);
     const singing = open * this.besideStation();
     choruses.frogs.add(left, right, hour.frogs, singing, scenery.frogs, moment);

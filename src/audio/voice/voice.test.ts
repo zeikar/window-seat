@@ -9,7 +9,7 @@ import { GUARD, inMood } from './speakers';
 import { drawTracks, FRAME_S } from './tracks';
 import { VOICE_RATE } from './voice';
 
-const ARRIVAL = wording({ seed: 7, station: 0, line: 'arrival' });
+const ARRIVAL = wording({ seed: 7, station: 0, line: 'arrival', doors: 'right' });
 
 /** The power of `sound` around `at` seconds at `hz`. */
 function power(sound: Float32Array, at: number, hz: number, seconds = 0.06): number {
@@ -155,7 +155,7 @@ describe('the voice', () => {
 });
 
 describe('the guard at one station and another', () => {
-  const moods = Array.from({ length: 60 }, (_, i) => inMood(GUARD, wording({ seed: 7, station: i, line: 'doors' }).mood));
+  const moods = Array.from({ length: 60 }, (_, i) => inMood(GUARD, wording({ seed: 7, station: i, line: 'doors', doors: 'right' }).mood));
 
   it('is the same man, a little higher or slower or more drawn out', () => {
     for (const what of [(s: typeof GUARD) => s.pitch, (s: typeof GUARD) => s.delivery.pace, (s: typeof GUARD) => s.delivery.drawl]) {

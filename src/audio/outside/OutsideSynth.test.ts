@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CROSSING_BLINK_PERIOD_S, CRUISE_SPEED, TRAVEL_SCREEN_X } from '../../config';
+import { CROSSING_BLINK_PERIOD_S, CRUISE_SPEED, LOOP_TRACK_SPACING_M, TRAVEL_SCREEN_X } from '../../config';
 import { beat, pitch } from '../../testing/notes';
 import { createCrossingState, crossingState } from '../../world/crossings';
 import { nextFeature } from '../../world/line';
@@ -12,7 +12,7 @@ import { OUTSIDE } from '../stop/scene';
 import { OutsideSynth } from './OutsideSynth';
 import { NOWHERE, type Scenery } from './scenery';
 import { HEARD_M, sceneryBetween } from './survey';
-import { BELL, SOUND_MPS, type HourSongs } from './tone';
+import { BELL, PLATFORM, SOUND_MPS, type HourSongs } from './tone';
 
 const RATE = 48_000;
 const SILENCE: HourSongs = { frogs: 0, cicadas: 0, higurashi: 0, crickets: 0 };
@@ -208,7 +208,7 @@ describe('what the line does to the train', () => {
     return [by.findIndex((v) => v > share * most) / 10, (by.length - 1 - by.slice().reverse().findIndex((v) => v > share * most)) / 10];
   };
 
-  for (const kind of ['tunnels', 'bridges', 'platforms'] as const) {
+  for (const kind of ['tunnels', 'bridges', 'platforms', 'facing'] as const) {
     it(`${kind}: begin and end on the side the train goes to, and nothing is left of them`, () => {
       const heard = ride({ ...NOWHERE, [kind]: [span] }, 1000, 24, { train });
       const { ahead, behind } = ears(heard);
@@ -225,7 +225,7 @@ describe('what the line does to the train', () => {
   }
 
   it('has neither beat nor pitch under an even noise', () => {
-    for (const kind of ['tunnels', 'bridges', 'platforms'] as const) {
+    for (const kind of ['tunnels', 'bridges', 'platforms', 'facing'] as const) {
       const { left } = ride({ ...NOWHERE, [kind]: [{ start: 0, end: 2000 }] }, 1000, 3, { train });
       for (let n = 0; n < 5; n++) {
         const part = left.slice(RATE * (0.5 + n * 0.4), RATE * (0.9 + n * 0.4));
@@ -235,8 +235,24 @@ describe('what the line does to the train', () => {
     }
   });
 
+  it('a platform across the loop is softer than one under the window, and its echo comes later', () => {
+    const along = [{ start: 0, end: 2000 }];
+    const [near, across] = [ride({ ...NOWHERE, platforms: along }, 1000, 3, { train }), ride({ ...NOWHERE, facing: along }, 1000, 3, { train })];
+    const softer = 20 * Math.log10(loudness(across.left, 0.5, 3) / loudness(near.left, 0.5, 3));
+    expect(softer).toBeLessThan(-5);
+    expect(softer).toBeGreaterThan(-12);
+    // One knock in a standing train leaves only the echoes: our own platform's behind us at once, the far one's by its way later.
+    const [once, twice] = [{ platforms: along }, { facing: along }].map((there) => {
+      let n = 0;
+      return ride({ ...NOWHERE, ...there }, 1000, 0.5, { speed: 0, train: () => (n++ === 3000 ? 0.5 : 0) }).left;
+    });
+    const late = Math.round(((2 * LOOP_TRACK_SPACING_M) / SOUND_MPS) * RATE);
+    expect(loudness(once!, 0, 0.5)).toBeGreaterThan(1e-5);
+    twice!.forEach((x, i) => expect(Math.abs(x - PLATFORM.behind.level * once![i]! - PLATFORM.across.level * (once![i - late] ?? 0))).toBeLessThan(1e-6));
+  });
+
   it('says little when the train stands', () => {
-    for (const kind of ['tunnels', 'bridges', 'platforms'] as const) {
+    for (const kind of ['tunnels', 'bridges', 'platforms', 'facing'] as const) {
       const { left } = ride({ ...NOWHERE, [kind]: [{ start: 0, end: 2000 }] }, 1000, 1, { speed: 0 });
       expect(loudness(left, 0, 1), kind).toBeLessThan(1e-4);
     }
