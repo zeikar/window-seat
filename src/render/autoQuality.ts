@@ -1,4 +1,5 @@
 import {
+  AUTO_QUALITY_CRAWL_MS,
   AUTO_QUALITY_GPU_BUDGET_MS,
   AUTO_QUALITY_HEADROOM,
   AUTO_QUALITY_MIN_SAMPLES,
@@ -75,6 +76,8 @@ export interface AutoQualityTuning {
   readonly rafWindowMs: number;
   /** A refresh period (ms) at or above this is ambiguous (a throttle, or a steady overload): no step down on intervals. */
   readonly throttleMs: number;
+  /** Where every recent interval (ms) is this long, it is an overload, whatever the refresh. */
+  readonly crawlMs: number;
   /** Frames in the window. */
   readonly window: number;
   /** The fewest frames a decision is read from. */
@@ -95,6 +98,7 @@ export const AUTO_QUALITY_TUNING: AutoQualityTuning = {
   rafClipSlots: AUTO_QUALITY_RAF_CLIP_SLOTS,
   rafWindowMs: AUTO_QUALITY_RAF_WINDOW_MS,
   throttleMs: AUTO_QUALITY_THROTTLE_MS,
+  crawlMs: AUTO_QUALITY_CRAWL_MS,
   window: AUTO_QUALITY_WINDOW,
   minSamples: AUTO_QUALITY_MIN_SAMPLES,
   quantile: AUTO_QUALITY_QUANTILE,
@@ -283,6 +287,8 @@ export class AutoQualityPolicy {
   private up = false;
   private lastSource: FrameSampleSource | null = null;
   private lastMeasured = 0;
+  /** The shortest of the intervals last measured (ms). */
+  private shortest = 0;
   private lastBudget = Number.POSITIVE_INFINITY;
   private lastRefresh = Number.NaN;
   private state: AutoQualityPhase = 'warmup';
@@ -470,12 +476,14 @@ export class AutoQualityPolicy {
     const size = this.ring.length;
     let sum = 0;
     let spanMs = 0;
+    this.shortest = Number.POSITIVE_INFINITY;
     let n = 0;
     // From the newest back.
     while (n < this.count && (n < this.tuning.minSamples || spanMs < this.tuning.rafWindowMs)) {
       n++;
       const v = this.ring[(this.index - n + size) % size] as number;
       spanMs += v;
+      if (v < this.shortest) this.shortest = v;
       sum += v < clip ? v : clip;
     }
     return sum / n;
@@ -493,9 +501,9 @@ export class AutoQualityPolicy {
     return this.tuning.rafSlow * this.slot(refreshMs);
   }
 
-  /** Whether intervals come without a refresh period to judge them by: unknown, or a cadence of throttleMs or more. */
+  /** Whether intervals come without a refresh period to judge them by: unknown, or a cadence of throttleMs or more. Such as no throttle gives need none. */
   private ambiguous(source: FrameSampleSource, refreshMs: number): boolean {
-    return source === 'raf' && !(refreshMs < this.tuning.throttleMs);
+    return source === 'raf' && !(refreshMs < this.tuning.throttleMs) && this.shortest < this.tuning.crawlMs;
   }
 
   private decide(preset: QualityPreset, source: FrameSampleSource): QualityPreset {
