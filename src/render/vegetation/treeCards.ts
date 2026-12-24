@@ -198,7 +198,8 @@ void main() {
     if (plant >= 0) {
       // In the wood's place its flowers, in the hour's own light and shade.
       // Near and low, they stand on the ground they grow from, and go as dark as it does with the hour's light.
-      tone *= uPlantLeaves[plant] * mix(0.42, 1.0, min(2.2 * dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)), 1.0));
+      float day = dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
+      tone *= uPlantLeaves[plant] * mix(0.42, 1.0, min(2.2 * day, 1.0));
       vec3 bloom = mix(uPlantBlooms[2 * plant], uPlantBlooms[2 * plant + 1], a.w);
       vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
       vWood[1] = bloom * (uSunColor + uAmbient);
