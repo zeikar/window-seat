@@ -40,6 +40,7 @@ import {
 } from '../config';
 import { CARRIAGE, GLASS_TINT_OPACITY, NEUTRAL_ALBEDO } from '../palette';
 import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing, type SwayPose } from '../sim/sway';
+import type { Strike } from '../world/loop';
 import { CABIN_OPEN, CabinLight, shadeContacts, type CabinOpening, type CabinWall } from './light/cabin';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { MOQUETTE_TILES_PER_SEAT, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
@@ -788,7 +789,8 @@ export class Carriage {
   private readonly unit = new Vector3(1, 1, 1);
   private readonly matrix = new Matrix4();
 
-  constructor(look: Look, textures: BakedTextures, camera: PerspectiveCamera) {
+  /** `strikes`: what the wheels strike in the turnouts about a distance along the line (world/loop.ts); nothing unless given. */
+  constructor(look: Look, textures: BakedTextures, camera: PerspectiveCamera, private readonly strikes: (distance: number) => readonly Strike[] | undefined = () => undefined) {
     this.object.name = 'carriage';
     this.interior.name = 'carriage-interior';
 
@@ -864,7 +866,7 @@ export class Carriage {
     this.ridden.distance = distance;
     this.ridden.speed = speed;
     this.ridden.amount = amount;
-    swayPose(distance, speed, amount, this.pose);
+    swayPose(distance, speed, amount, this.pose, this.strikes(distance));
     this.apply(distance, speed, amount);
   }
 
@@ -884,11 +886,12 @@ export class Carriage {
     // pivot is the floor on the track centreline. At rest the camera is at the origin. The pitch
     // (nose up positive) and the straps' swing along the line follow the direction of travel,
     // which runs towards frame left (TRAVEL_SCREEN_X).
-    this.object.position.set(0, -CAMERA_EYE_ABOVE_FLOOR + this.pose.heave, -CAMERA_ACROSS_AISLE);
+    this.object.position.set(0, -CAMERA_EYE_ABOVE_FLOOR + this.pose.heave, -CAMERA_ACROSS_AISLE - this.pose.side);
     this.object.rotation.set(this.pose.roll + this.pose.nod, 0, alongTravel(this.pose.pitch));
+    const strikes = this.strikes(distance);
     for (let i = 0; i < STRAPS.count; i++) {
       const swing = this.swings[i] as StrapSwing;
-      strapSwing(distance, speed, amount, i, swing);
+      strapSwing(distance, speed, amount, i, swing, strikes);
       this.euler.set(swing.across, 0, alongTravel(swing.along));
       this.quaternion.setFromEuler(this.euler);
       this.matrix.compose(this.strapPivots[i] as Vector3, this.quaternion, this.unit);

@@ -3,10 +3,14 @@ import { createRandom } from '../../sim/random';
 import { stationName } from '../../world/stationNames';
 import { arrivalLine, doorsLine, guardAnnouncement, OPENING_LINE, spokenName, wording, type Announcement } from './announcements';
 import { chime } from './chime';
+import { deliver } from './delivery';
 import { parseKana } from './kana';
-import { LEVEL } from './loudspeaker';
+import { LEVEL, loudspeaker, MUMBLE } from './loudspeaker';
 import { gibberish, radioBurst } from './radio';
+import { say } from './say';
 import { Filter, loudness, samples, through, type Samples } from './sound';
+import { GUARD } from './speakers';
+import { VOICE_RATE } from './voice';
 
 const DOORS: Announcement = { seed: 7, station: 0, line: 'doors', doors: 'right' };
 
@@ -52,7 +56,7 @@ describe('an announcement', () => {
       expect(guardAnnouncement({ seed: 7, station, line: 'doors', doors: 'right' }, 0.6).length).toBeLessThan(samples(4));
       expect(guardAnnouncement({ seed: 7, station, line: 'opening', doors: 'right' }, 0.6).length).toBeLessThan(samples(2.5));
     }
-    expect(OPENING_LINE).toBe("ど'あ/しまりま'す。");
+    expect(OPENING_LINE).toBe("ど'あ/しまりま'す・。");
   });
 
   it('replays the same for a station and differs at the next', () => {
@@ -69,6 +73,32 @@ describe('an announcement', () => {
       expect(Math.abs(sound[0]!)).toBeLessThan(0.001);
       expect(Math.abs(sound.at(-1)!)).toBeLessThan(0.002);
     }
+  });
+
+  it('lets no word fall far behind the others, not even the swallowed one', () => {
+    const muffle = 0.6;
+    for (let station = 0; station < 12; station++) {
+      const { text, variation } = wording({ seed: 7, station, line: 'arrival', doors: 'right' });
+      const breaths = parseKana(text);
+      const { beats } = deliver(breaths, GUARD.delivery, variation);
+      const voice = say(text, GUARD, { variation, mumble: MUMBLE * muffle });
+      const heard = through(loudspeaker(voice, { muffle, variation, rolling: true }), [new Filter('high', 700)]);
+      // The microphone opens a little before he speaks: as long as the click and the line take.
+      const before = createRandom(variation).range(0.2, 0.5);
+      let k = 0;
+      const words = breaths.flatMap((b) => b.phrases).map(({ morae }) => {
+        const [from, to] = [beats[k]!.start, beats[(k += morae.length) - 1]!.end].map((t) => Math.round((before + t) * VOICE_RATE));
+        const word = heard.subarray(from!, to!);
+        return decibels(Math.sqrt(word.reduce((sum, x) => sum + x * x, 0) / word.length));
+      });
+      expect(Math.max(...words) - Math.min(...words), text).toBeLessThan(5);
+    }
+  });
+
+  it('starts with a chime as loud as he is', () => {
+    const { length } = chime();
+    const before = guardAnnouncement({ seed: 7, station: 0, line: 'arrival', doors: 'right' }, 0.6).slice(0, length - samples(0.5));
+    expect(Math.abs(decibels(loudness(before) / LEVEL))).toBeLessThan(3);
   });
 
   it('loses its highs as it is muffled', () => {

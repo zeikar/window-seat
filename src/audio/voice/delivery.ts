@@ -19,6 +19,8 @@ export interface Delivery {
   readonly rest: number;
   /** How far the voice has sunk by the end of a phrase and of a sentence (dB). */
   readonly sag: readonly [number, number];
+  /** What a sentence cut short keeps of {@link close} and of its sag. */
+  readonly short: readonly [close: number, sag: number];
   readonly tune: Tune;
 }
 
@@ -29,10 +31,10 @@ export interface Beat {
   readonly release: number;
   readonly vowel: number;
   readonly end: number;
-  /** The first of a breath, and the last; and whether that breath ends its sentence. */
+  /** The first of a breath, and the last; and how far the voice has sunk by the end of that breath (dB). */
   readonly first: boolean;
   readonly last: boolean;
-  readonly closes: boolean;
+  readonly sag: number;
   /** How far it is swallowed, 0 to 1. */
   readonly swallowed: number;
 }
@@ -66,7 +68,9 @@ export function deliver(breaths: readonly Breath[], delivery: Delivery, variatio
     const morae = breath.phrases.flatMap((p) => p.morae);
     const swallowed = breath.phrases.flatMap(swallow);
     const own = scale * (0.96 + 0.08 * hash01(variation, b, 1));
-    const held = (breath.end === 'phrase' ? delivery.drawl : delivery.close) * (0.93 + 0.14 * hash01(variation, b, 2));
+    const [keeps, sinks] = breath.short ? delivery.short : [1, 1];
+    const sag = delivery.sag[breath.end === 'phrase' ? 0 : 1] * sinks;
+    const held = (breath.end === 'phrase' ? delivery.drawl : delivery.close) * keeps * (0.93 + 0.14 * hash01(variation, b, 2));
     const first = beats.length;
     morae.forEach((mora, i) => {
       const next = morae[i + 1] ?? null;
@@ -74,14 +78,14 @@ export function deliver(breaths: readonly Breath[], delivery: Delivery, variatio
       const drawn = next === null ? !mora.devoiced : i === morae.length - 2 && next.devoiced;
       const unsteady = 0.96 + 0.08 * hash01(variation, i, 40 + b);
       const timed = time(mora, morae[i - 1] ?? null, next, at, own * unsteady * (1 - HURRY * swallowed[i]!), drawn ? held : 1);
-      beats.push({ ...timed, first: i === 0, last: next === null, closes: breath.end === 'sentence', swallowed: swallowed[i]! });
+      beats.push({ ...timed, first: i === 0, last: next === null, sag, swallowed: swallowed[i]! });
       at = timed.end;
     });
     tuned.push(tuneBreath(breath, beats.slice(first), delivery.tune, nth));
-    nth = breath.end === 'phrase' ? nth + 1 : 0;
-    if (b < breaths.length - 1) {
-      at += (breath.end === 'phrase' ? delivery.breath : delivery.rest) * (0.9 + 0.2 * hash01(variation, b, 3));
-    }
+    // A sentence that starts low goes on where the last one left off, with hardly a pause.
+    const goesOn = breath.end === 'phrase' || breaths[b + 1]?.phrases[0]!.low === true;
+    nth = goesOn ? nth + 1 : 0;
+    if (b < breaths.length - 1) at += (goesOn ? delivery.breath : delivery.rest) * (0.9 + 0.2 * hash01(variation, b, 3));
   });
   return { beats, breaths: tuned, duration: at + LEAD * 2 };
 }

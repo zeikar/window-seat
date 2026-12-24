@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { allStationNames, type StationName } from '../../world/stationNames';
-import { arrivalLine, spokenName } from './announcements';
+import { arrivalLine, doorsLine, spokenName } from './announcements';
 import { deliver } from './delivery';
 import { parseKana } from './kana';
 import { nameAccent } from './nameAccent';
@@ -50,6 +50,17 @@ describe('the melody', () => {
     expect(Math.abs(no! - shi!)).toBeLessThan(1.5);
     expect(Math.abs(da! - no!)).toBeLessThan(2);
     expect(da! - i!).toBeGreaterThan(1);
+  });
+
+  it('sinks through the doors line without climbing anew on ください', () => {
+    const pitch = heights(doorsLine());
+    const [doors, shut, mind, please] = [pitch.slice(0, 2), pitch.slice(2, 6), pitch.slice(7, 11), pitch.slice(11)].map((p) => Math.max(...p));
+    expect(doors! - shut!).toBeGreaterThan(0.5);
+    expect(shut! - mind!).toBeGreaterThan(0.5);
+    expect(mind! - please!).toBeGreaterThan(0.5);
+    const [ku, , sa, i] = pitch.slice(11);
+    expect(sa! - ku!).toBeLessThan(0.5);
+    expect(ku! - i!).toBeGreaterThan(1);
   });
 
   it('starts the second name lower than the first, and the next sentence high again', () => {

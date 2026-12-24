@@ -1,5 +1,5 @@
 import { createRandom } from '../../sim/random';
-import { decibels, drift, Filter, inCarriage, levelled, samples, smoothstep, soften, through, type Samples } from './sound';
+import { decibels, drift, Filter, inCarriage, levelled, loudness, samples, smoothstep, soften, through, type Samples } from './sound';
 import { VOICE_RATE } from './voice';
 
 /** How loud every announcement comes out (root mean square, full scale 1). */
@@ -51,6 +51,7 @@ export function loudspeaker(voice: Samples, { muffle, variation, rolling = false
     new Filter('peak', 2350, 2, 10 - 7 * muffle),
     new Filter('low', top),
   ]);
+  even(sound);
   levelled(sound, LEVEL);
 
   addLine(sound, LEVEL * decibels(-34 + 8 * muffle), top, random.next);
@@ -63,6 +64,31 @@ export function loudspeaker(voice: Samples, { muffle, variation, rolling = false
   const heard = inCarriage(sound, 0.55 + 0.45 * muffle);
   for (let n = 0; n < heard.length; n++) heard[n] = soften(heard[n]!);
   return heard;
+}
+
+/** The amplifier's own hand on the volume: what of a difference in loudness it takes away (share), and the most it adds (dB). */
+const EVENED = 0.75;
+const ADDS_DB = 10;
+
+/**
+ * Turns soft words up and loud ones down, in place, as a carriage's amplifier does. It goes by what carries over
+ * the train, not by the boom under it, and lets the open microphone alone between the words.
+ */
+function even(sound: Samples): void {
+  const carries = through(sound.slice(), [new Filter('high', 700), new Filter('high', 700)]);
+  const usual = loudness(carries);
+  if (usual === 0) return;
+  const soft = usual * decibels(-ADDS_DB / EVENED);
+  // The power of the 0.24 s around each sample.
+  const half = samples(0.12);
+  let sum = 0;
+  for (let n = -half; n < sound.length; n++) {
+    if (n + half < sound.length) sum += carries[n + half]! ** 2;
+    if (n - half > 0) sum -= carries[n - half - 1]! ** 2;
+    if (n < 0) continue;
+    const level = Math.sqrt(Math.max(0, sum) / (2 * half + 1));
+    sound[n]! *= (usual / Math.max(level, soft)) ** EVENED * Math.min(1, level / soft);
+  }
 }
 
 /** Below this the cone hardly moves the air, and a little above it it rings (Hz). */

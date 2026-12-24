@@ -941,6 +941,8 @@ export const LOOP_TRACK_SPACING_M = 4;
  * on the line moves for it.
  */
 export const LOOP_LEAD_M = FEATURE_SPACING_M;
+/** Between the rails (m): where the loop's track is this far off, its rail crosses the main line's, at the turnout's frog. */
+export const TRACK_GAUGE_M = 1.067;
 /**
  * The other train (#177; world/meetings.ts, render/otherTrain.ts): two cars and the coupling between them, and its
  * body's half-width (m). It keeps the loop's gauge (GAUGE_BODY_HALF_WIDTH) with room to spare.
@@ -1286,6 +1288,25 @@ export const BUMP_PITCH_RAD = 0.08 * (Math.PI / 180);
  * 720p.
  */
 export const BUMP_NOD_RAD = 0.18 * (Math.PI / 180);
+
+/**
+ * A turnout's jolts (world/loop.ts), against a rail joint's: smaller, for the straight way through is nearly
+ * plain track.
+ * - `knock`: the vertical knock at the blades and at the frog, as shares of a joint's;
+ * - `lean`: how far each nudges the body sideways, as shares of the whole: towards the window at the
+ *   blades, where the loop leaves on that side, and back again at the frog;
+ * - `riseM`: a nudge peaks this far on (m), slower than a knock;
+ * - `sideM`, `rollRad`: the whole nudge of the nearest axle at the reference speed: sideways, and leaning;
+ * - `strapRad`: how far it swings the straps across.
+ */
+export const TURNOUT_JOLT = {
+  knock: { blades: 0.2, frog: 0.5 },
+  lean: { blades: 0.45, frog: -0.7 },
+  riseM: 1.1,
+  sideM: 0.003,
+  rollRad: 0.05 * (Math.PI / 180),
+  strapRad: 1.2 * (Math.PI / 180),
+} as const;
 
 // Hanging grab straps: pendulums that lag the body's sway and ring after each rail-joint knock.
 //

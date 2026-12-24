@@ -31,6 +31,13 @@ describe('kana', () => {
     expect(parseKana('つぎ、')[0]).toMatchObject({ end: 'phrase', phrases: [{ accent: 0 }] });
   });
 
+  it('carry a word that stays low, a swallowed one too, and an end cut short', () => {
+    const [breath, next] = parseKana("~_ど'あ/しまりま'す・。つぎ。");
+    expect(breath!.phrases.map((p) => [p.low, p.swallowed, p.accent])).toEqual([[true, true, 1], [false, false, 4]]);
+    expect([breath!.short, next!.short]).toEqual([true, false]);
+    expect(breath!.phrases[1]!.morae).toEqual(parseKana("しまりま'す。")[0]!.phrases[0]!.morae);
+  });
+
   it('refuse anything else', () => {
     expect(() => parseKana('西の台')).toThrow(RangeError);
     expect(() => parseKana('ドア')).toThrow(RangeError);

@@ -24,6 +24,11 @@ export interface Tune {
   readonly settle: number;
   readonly close: number;
   readonly settleFrom: number;
+  /** The same for an end cut short, and when that starts, against the vowel (s). */
+  readonly short: number;
+  readonly shortFrom: number;
+  /** What a word that stays low keeps of its rise, and a breath that starts with one of its swell. */
+  readonly low: number;
   /** Each breath of a sentence starts this much lower than the one before (semitones). */
   readonly step: number;
 }
@@ -57,7 +62,7 @@ export function tuneBreath(breath: Breath, beats: readonly Beat[], tune: Tune, n
   const pushes: Push[] = [];
   let by = tune.accent;
   let i = 0;
-  for (const { morae, accent } of breath.phrases) {
+  for (const { morae, accent, low } of breath.phrases) {
     const own = beats.slice(i, i + morae.length);
     i += morae.length;
     // The first mora is low, unless the accent is on it or it is a long syllable's.
@@ -65,14 +70,15 @@ export function tuneBreath(breath: Breath, beats: readonly Beat[], tune: Tune, n
     const heavy = second !== undefined && (second.long || second.kind === 'nasal');
     const high = accent === 1 || heavy ? own[0]! : (own[1] ?? own[0]!);
     const last = accent > 0 ? own[accent - 1]! : null;
-    pushes.push({ from: high.start + tune.rise, to: last ? last.end + tune.fall : end + 1, by, quick: tune.quick });
+    pushes.push({ from: high.start + tune.rise, to: last ? last.end + tune.fall : end + 1, by: low ? by * tune.low : by, quick: tune.quick });
     if (accent > 0) by *= tune.after;
   }
-  // The end: the last syllable that is voiced is let down.
+  // The end: the last syllable that is voiced is let down; cut short, from a mora or so before it.
   const final = beats.at(-1)!.mora.devoiced ? (beats.at(-2) ?? beats.at(-1)!) : beats.at(-1)!;
-  const drop = breath.end === 'phrase' ? tune.settle : tune.close;
-  pushes.push({ from: final.vowel + (final.end - final.vowel) * tune.settleFrom, to: end + 1, by: -drop, quick: tune.quick * 0.8 });
-  return { began: start - BREATH_LEAD, swell: tune.swell, level: -tune.step * nth, pushes, from: start };
+  const drop = breath.short ? tune.short : breath.end === 'phrase' ? tune.settle : tune.close;
+  const lets = breath.short ? tune.shortFrom : (final.end - final.vowel) * tune.settleFrom;
+  pushes.push({ from: final.vowel + lets, to: end + 1, by: -drop, quick: tune.quick * 0.8 });
+  return { began: start - BREATH_LEAD, swell: tune.swell * (breath.phrases[0]!.low ? tune.low : 1), level: -tune.step * nth, pushes, from: start };
 }
 
 /** The pitch at `time` (semitones over the speaker's ground). */
