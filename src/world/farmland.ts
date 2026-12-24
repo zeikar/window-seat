@@ -258,7 +258,7 @@ function layoutStead(seed: number, land: LandParcel, farm: FarmLot, out: FarmCon
   const barn = place(1, 'storehouse', STEAD_BARN_SCALE, barnX, Math.max(line - 2.5 - r(4) * 2.5, p.lateral0 + 5.5), -Math.PI / 2);
   if (newer) {
     const half = (HOUSE_SHAPES.gabled.width / 2 + HOUSE_SHAPES.gabled.overhang) * 1.0;
-    place(2, 'gabled', 0.96, Math.min(p.x0 + 1.4 + half, main.x - main.halfX - half - 0.6), line + 0.6, (r(5) - 0.5) * 0.06);
+    place(2, 'gabled', 0.96, Math.max(Math.min(p.x0 + 1.4 + half, main.x - main.halfX - half - 0.6), p.x0 + YARD_M + half), line + 0.6, (r(5) - 0.5) * 0.06);
   }
   // The cedars: two to four behind the main house's one half, unevenly apart, the tallest not at the end.
   const count = 2 + Math.floor(r(6) * 3);

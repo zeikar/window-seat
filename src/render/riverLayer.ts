@@ -4,6 +4,7 @@ import type { ChunkDescription } from '../world/generate';
 import {
   channelEdges,
   generateRivers,
+  KNOT_GAP_M,
   KNOT_FLOOR,
   RIVER_ROWS,
   riverRow,
@@ -183,8 +184,11 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
       for (let r = 0; r < VALLEY_ROWS; r++) {
         const lateral = riverRow(valley, r);
         valleyKnots(valley, lateral, row);
+        let x = row.x[0]!;
         for (let k = 0; k < VALLEY_KNOTS; k++) {
-          const x = row.x[k]!;
+          // Two knots that differ only in what they are lie in one place: a strip a millimetre wide between them
+          // shades to nonsense where a pixel falls on it, and glows red.
+          if (k > 0 && row.x[k]! - row.x[k - 1]! > 1.5 * KNOT_GAP_M) x = row.x[k]!;
           const v = (count * VALLEY_ROWS + r) * VALLEY_KNOTS + k;
           // At its edge it lies as the land does, so that its side sets off without a crease, and a little
           // under it, so that no sky shows between their unlike corners.

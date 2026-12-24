@@ -39,7 +39,8 @@ describe('the farms in the fields', () => {
         expect(inside(p.farm.yard, p), where).toBe(true);
         expect(p.lateral0, where).toBeGreaterThanOrEqual(FARMLAND.nearM);
         const w = biomeWeights(seed, (p.x0 + p.x1) / 2);
-        expect(w.paddies + w.river + w.coast, where).toBeGreaterThan(0);
+        // Or in a clearing in the woods (config.ts, CLEARING).
+        expect(w.paddies + w.river + w.coast + w.forest + w.mountain, where).toBeGreaterThan(0);
         expect(featuresIn(seed, p.x0, p.x1).filter((f) => f.kind === 'tunnel' || f.kind === 'bridge'), where).toEqual([]);
         expect(land.roads.some((r) => hits(r, p)) || land.ditches.some((d) => hits(d, p)), where).toBe(false);
       }

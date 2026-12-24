@@ -105,7 +105,7 @@ const SIDE_KNOTS = 6 + (SIDE_STEPS + 1) + 4;
 /** Knots of the valley's polyline along the line at one lateral distance (see `valleyKnots`). */
 export const VALLEY_KNOTS = 2 * SIDE_KNOTS;
 /** Two knots at one place, where the surface changes its kind, stand this far apart (m). */
-const KNOT_GAP_M = 1e-3;
+export const KNOT_GAP_M = 1e-3;
 /** The bed lies this far below the water at its edge and once it is under it (m), so the water covers it cleanly. */
 const RIVER_BED_BELOW_WATER_M = [0.03, 0.4] as const;
 /** How far into the water the bed falls away (m), and how far the water's sheet runs on under the gravel, so their line is the ground's. */
@@ -133,7 +133,7 @@ const WEIR_ROW = RIVER_ROWS.indexOf(50);
 export function riverRow(valley: RiverValley, r: number): number {
   const { weir } = valley;
   if (weir) {
-    if (r === WEIR_ROW - 2) return weir.lateral - RIVER_LOOK.weir.foamM;
+    if (r === WEIR_ROW - 2) return Math.max(weir.lateral - RIVER_LOOK.weir.foamM, RIVER_ROWS[WEIR_ROW - 3]! + 1);
     if (r === WEIR_ROW - 1) return weir.lateral - RIVER_LOOK.weir.runM;
     if (r === WEIR_ROW) return weir.lateral;
     if (r === WEIR_ROW + 1) return weir.lateral + 3;

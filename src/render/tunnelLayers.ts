@@ -53,6 +53,7 @@ import { AERIAL_GLSL } from './atmosphere/aerial';
 import { CuttingBanks } from './cuttingMesh';
 import { createGlowMaterial } from './lampGlow';
 import { INK_LEVELS } from './post/edges';
+import { WET_GLSL } from './rain/wet';
 import { createOutline, createOutlineMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
@@ -489,9 +490,7 @@ void main() {
       vStone = aLateral < -9.0 ? 2.0 : 0.0;
       // Low enough down that no treetops are drawn on it (fragment shader).
       vOnHill = vec3(position.x, position.y - 40.0, -position.z);
-      // Its courses are counted from three below its foot, so that the moss that comes up a face's foot is off its bottom.
-      // Older stone than a portal's, smaller and darker.
-      vFace = vec3(1.5 * position.x, 1.5 * position.y + ${f(3 * STONE.courseM)}, vStone > 0.5 ? -10.0 - aLateral : aLateral + 2.0);
+      vFace = vec3(position.xy, vStone > 0.5 ? -10.0 - aLateral : aLateral + 2.0);
       return;
     }
   #endif
@@ -564,6 +563,7 @@ varying vec3 vOnHill;
 flat varying vec3 vKey;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
+${WET_GLSL}
 ${TREETOPS_GLSL}
 
 // The facing (#194): courses of dressed stone, each block a tone of its own, under a coping, streaked by
@@ -584,6 +584,42 @@ vec3 stoneFace(vec3 at, out float moss) {
   stone *= 1.0 - 0.45 * smoothstep(0.35, 0.75, runs) * smoothstep(0.1, 1.4, at.z);
   stone = mix(stone, stone * 0.45, joint * (1.0 - smoothstep(0.12, 0.4, px)));
   moss = smoothstep(0.5, 0.72, 0.75 * broad + 0.35 * rough + 0.32 * exp(-1.3 * at.z) + 0.42 * exp(-1.6 * max(at.y, 0.0)) + 0.12 * joint);
+  return stone;
+}
+
+// A cutting's old wall (render/cuttingMesh.ts): field stones of all sizes laid as they came, each its own tone and lit
+// along its top, dark between, wet in runs from above, and grown over from its top, its foot and its joints.
+// at: along the line, up from the ground, and below its top (m). All of it comes round in a chunk's length.
+vec3 rubbleFace(vec3 at, out float moss) {
+  float grain = texture2D(uMap, at.xy * vec2(0.46, 0.37)).g;
+  float broad = texture2D(uMap, at.xy * vec2(0.08, 0.11) + 0.37).g;
+  vec2 p = at.xy * vec2(0.92, 1.36) + 0.55 * vec2(broad, grain);
+  vec2 cell = floor(p);
+  float first = 9.0;
+  float next = 9.0;
+  float own = 0.5;
+  float up = 0.0;
+  for (int k = 0; k < 9; k++) {
+    vec2 c = cell + vec2(float(k % 3), float(k / 3)) - 1.0;
+    vec2 at0 = vec2(mod(c.x, ${f(0.92 * CHUNK_LENGTH)}), c.y);
+    vec2 h = fract(sin(vec2(dot(at0, vec2(127.1, 311.7)), dot(at0, vec2(269.5, 183.3)))) * 43758.5453);
+    vec2 to = p - c - 0.5 - 0.72 * (h - 0.5);
+    float d = length(to) - 0.2 * h.x;
+    if (d < first) {
+      next = first;
+      first = d;
+      own = fract(h.x * 7.0 + h.y * 3.0);
+      up = to.y;
+    } else next = min(next, d);
+  }
+  float px = max(fwidth(at.x), fwidth(at.y));
+  float joint = 1.0 - smoothstep(0.05, 0.13 + 1.5 * px, next - first);
+  vec3 stone = uStone * (0.4 + 0.24 * own + 0.34 * (grain - 0.4) + 0.2 * smoothstep(0.0, 0.42, up) - 0.13 * smoothstep(0.0, 0.42, -up));
+  stone *= mix(vec3(0.86, 0.96, 1.0), vec3(1.08, 1.0, 0.88), fract(own * 5.3)); // palette-guard: not a colour
+  float runs = texture2D(uMap, vec2(at.x * 0.37, at.y * 0.03)).g;
+  stone *= 1.0 - 0.5 * smoothstep(0.35, 0.7, runs) * smoothstep(0.0, 0.8, at.z);
+  stone *= 1.0 - 0.62 * joint;
+  moss = smoothstep(0.42, 0.62, 0.62 * broad + 0.3 * grain + 0.62 * exp(-1.7 * at.z) + 0.4 * exp(-1.9 * max(at.y, 0.0)) + 0.16 * joint + 0.16 * smoothstep(0.1, 0.45, up));
   return stone;
 }
 
@@ -608,7 +644,7 @@ void main() {
   float ink = 0.0;
   if (vStone > 0.5) {
     float moss;
-    vec3 base = stoneFace(vFace, moss) * (vStone > 1.5 ? vec3(0.62, 0.68, 0.66) : vec3(1.0)); // palette-guard: not a colour
+    vec3 base = vStone > 1.5 ? rubbleFace(vFace, moss) : stoneFace(vFace, moss);
     if (moss > 0.0) base = mix(base, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
     color = base * light + lift;
     ink = uStoneInk;
@@ -622,6 +658,9 @@ void main() {
       // A cutting's bank: bare wet earth shows where it is steep, between the moss and the grass.
       float bare = smoothstep(0.42, 0.62, texture2D(uMap, vOnHill.xy * vec2(0.13, 0.05)).g + 0.35 * texture2D(uMap, vOnHill.xy * 0.41).g) * (1.0 - smoothstep(0.35, 0.8, n.y));
       color = mix(color, uStone * vec3(0.4, 0.31, 0.22) * (0.7 + 0.6 * texture2D(uMap, vOnHill.xy * 0.23).g) * light + lift, bare); // palette-guard: not a colour
+      // Between its ferns moss in cushions, and hollows gone dark.
+      float tuft = texture2D(uMap, vOnHill.xz * 0.09).g + 0.5 * texture2D(uMap, vOnHill.zx * 0.23).g - 0.75;
+      color *= mix(vec3(0.5, 0.62, 0.72), vec3(1.25, 1.12, 0.8), smoothstep(-0.14, 0.14, tuft)); // palette-guard: not a colour
     }
     if (wood > 0.0) {
       vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
@@ -629,6 +668,11 @@ void main() {
       vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)};
       color = wood < 1.0 ? mix(color, tops, wood) : tops;
     }
+  }
+  // A cutting's stones and moss are wet by the rain (render/rain/wet.ts).
+  if (uWet > 0.0) {
+    float stony = step(1.5, vStone);
+    color = soaked(color, uWet * step(0.5, stony + step(vFace.z, -0.001)), mix(WET_GRASS, 1.0, stony));
   }
   // The depth edges' mask, as a surface's (render/surface.ts).
   gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0 - ink * (1.0 + gl_FragCoord.w));

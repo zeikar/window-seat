@@ -344,8 +344,8 @@ void main() {
     float grain = (grass.r + grass.g + grass.b) / 3.0;
     float litter = smoothstep(-0.35, 0.45, clumps.y + 1.6 * (grain - 0.4));
     color = mix(mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain), mix(uGrassMid, turf, 0.7) * uFieldTint[1], grown) * light + lift;
-    // In under the trees it goes dark, before the wall of them.
-    color *= mix(1.0, WOOD_FLOOR_LEFT, smoothstep(WOOD_FLOOR_FROM, WOOD_FLOOR_TO, -vWorld.z));
+    // In under the trees of a wood that closes (world/woods.ts) it goes dark, before the wall of them.
+    color *= mix(1.0, WOOD_FLOOR_LEFT, step(0.75, vShade) * smoothstep(WOOD_FLOOR_FROM, WOOD_FLOOR_TO, -vWorld.z));
   } else if (vKind > 7.5) {
     // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
     // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so

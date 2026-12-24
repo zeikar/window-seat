@@ -18,14 +18,15 @@ import { clearOfFeatures } from './villages';
  * before it show.
  *
  * Which wood it is goes by the place on the line, in stretches of a few hundred metres, so a plantation
- * runs on across the farm tracks, and one goes from sugi into bamboo or broadleaves, not from tree to
- * tree.
+ * runs on across the farm tracks. Every other stretch at least is the bright mixed wood, which doesn't close:
+ * here it gets only the ferns and the bushes of its edge, and its trees from world/forests.ts.
  */
 
 export type WoodKind = keyof typeof WOOD_RANKS;
 
 const SALT_CELL = 0x8701;
 const SALT_KIND = 0x8702;
+const SALT_DARK = 0x8703;
 /** The ranks' streams, by the parcel's id: SALT_RANK + 8 · rank + n, each with room for a place's number in its low 16 bits. */
 const SALT_RANK = (n: number): number => (0x7a00 + n) * 0x10000;
 const WALL = 16;
@@ -33,20 +34,25 @@ const ENDS = 17;
 
 const cellStart = (seed: number, k: number): number => k * WOODS.cellM + (hash01(seed, k, SALT_CELL) * 2 - 1) * WOODS.strayM;
 
+/** Whether a wood is one that closes like a wall, and lets no light in. */
+export const isDark = (kind: WoodKind | null): boolean => kind === 'sugi' || kind === 'bamboo';
+
 /** Which wood grows at a world distance, where there is one. */
 export function woodAt(seed: number, x: number): WoodKind {
   let k = Math.floor(x / WOODS.cellM);
   if (cellStart(seed, k) > x) k--;
   else if (cellStart(seed, k + 1) <= x) k++;
-  const w = biomeWeights(seed, x);
+  if (k % 2 === 0 || hash01(seed, k, SALT_DARK) >= WOODS.dark) return 'mixed';
+  // By the land at its middle, so that it is one wood from end to end.
+  const w = biomeWeights(seed, (k + 0.5) * WOODS.cellM);
   const odds = WOOD_ODDS[w.mountain > w.forest ? 'mountain' : 'forest'];
-  const kinds = Object.keys(odds) as WoodKind[];
+  const kinds = Object.keys(odds) as (keyof typeof odds)[];
   let r = hash01(seed, k, SALT_KIND) * kinds.reduce((sum, kind) => sum + odds[kind], 0);
   for (const kind of kinds) if ((r -= odds[kind]) < 0) return kind;
   return kinds[0]!;
 }
 
-const cardKind = { stand: 'cedar', cane: 'bamboo', sugiWall: 'cedar', caneWall: 'bamboo', leafWall: 'broadleaf', ferns: 'cedar', willow: 'broadleaf' } as const satisfies Record<WoodCard, Tree['kind']>;
+const cardKind = { stand: 'cedar', cane: 'bamboo', sugiWall: 'cedar', caneWall: 'bamboo', ferns: 'cedar', willow: 'broadleaf' } as const satisfies Record<WoodCard, Tree['kind']>;
 /** A card's half-width over its height: a tree's card is 2.12 crown radii wide (render/vegetation/treeCards.ts). */
 const crownOf = (card: WoodCard): number => WOOD_CARDS[card].wide / 2.12;
 const between = ([low, high]: readonly [number, number], r: number): number => low + (high - low) * r;
@@ -91,6 +97,9 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
     }
   });
 
+  // A mixed wood has no wall: its trees stand all through it (world/forests.ts).
+  if (kind === 'mixed') return;
+
   // The wall, its cards overlapping.
   const wall = WOOD_WALLS[kind];
   const at = Math.min(p.lateral0 + wall.at[near ? 0 : 1], p.lateral1 - TREE_MARGIN_M - wall.strayM - CARD_HALF_M);
@@ -107,13 +116,13 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   }
 
   // Beyond it, its ends.
-  const tree = { sugi: 'stand', bamboo: 'cane', leaf: 'broadleaf' } as const;
+  const tree = { sugi: 'stand', bamboo: 'cane' } as const;
   const pitch = WOOD_ENDS.pitchM[Math.min(row, WOOD_ENDS.pitchM.length - 1)]!;
   for (let k = 0; at + (k + 1) * pitch < p.lateral1; k++) {
     for (const side of [0, 1]) {
       WOOD_ENDS.inM.forEach((inM, file) => {
         const r = stream(ENDS, k * 8 + side * 4 + file);
-        const x = inM + (r(1) - 0.3) * 1.5 + (kind === 'leaf' ? 2.4 : 0);
+        const x = inM + (r(1) - 0.3) * 1.5;
         put(tree[kind], side === 0 ? p.x0 + x : p.x1 - x, at + (k + 0.6 + r(2) * 0.7) * pitch, r);
       });
     }

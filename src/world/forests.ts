@@ -1,7 +1,12 @@
 import {
+  CEDAR_STAND_SHARE,
+  FOREST_MIX,
+  FOREST_TREE_PITCH_M,
+  FOREST_TREE_SHARE_BY_ROW,
   GROVE_BAMBOO_SHARE,
   GROVE_TREE_PITCH_M,
   GROVE_TREE_SHARE,
+  MOUNTAIN_CEDAR_STAND_SHARE,
   ORCHARD_TREE_PITCH_M,
   ORCHARD_TREE_SHARE,
   TREE_JITTER,
@@ -13,13 +18,14 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights } from './biomes';
+import { cuttingsIn, groundAt } from './cutting';
 import type { VergePlant } from './verge';
 import type { FootprintSource } from './gauge';
-import { landUseIn, type LandParcel } from './landuse';
+import { landUseIn, parcelRow, type LandParcel } from './landuse';
 import { featuresIn, type LineFeature } from './line';
 import { TUNNEL_HILL_REACH } from './tunnel';
 import { clearOfFeatures } from './villages';
-import { plantWood, woodAt, type WoodKind } from './woods';
+import { isDark, plantWood, woodAt, type WoodKind } from './woods';
 
 /*
  * Forests, orchards and groves: the trees on the land use's forest, orchard and grove parcels
@@ -57,7 +63,7 @@ export type TreeKind = (typeof TREE_KINDS)[number];
  */
 export type WoodCard = keyof typeof WOOD_CARDS;
 /** Whether a card is a wall: wide along the line, and no deeper than its stray across it. */
-export const isWall = (card: WoodCard | undefined): boolean => card === 'sugiWall' || card === 'caneWall' || card === 'leafWall';
+export const isWall = (card: WoodCard | undefined): boolean => card === 'sugiWall' || card === 'caneWall';
 
 export interface Tree {
   kind: TreeKind;
@@ -95,6 +101,7 @@ export interface Tree {
 const STREAM = (n: number): number => (0x7e00 + n) * 0x10000;
 const SALT_STAND = STREAM(0);
 const SALT_TREE = STREAM(1);
+const SALT_TREE_KIND = STREAM(2);
 const SALT_TREE_HEIGHT = STREAM(3);
 const SALT_TREE_X = STREAM(4);
 const SALT_TREE_LATERAL = STREAM(5);
@@ -150,9 +157,9 @@ const height = (kind: TreeKind, r: number): number => {
   return shape.minHeight + r * (shape.maxHeight - shape.minHeight);
 };
 
-/** What wood stands on parcel `p` (world/woods.ts), or null where none does: a forest's, or a grove of bamboo. */
-export function woodOf(seed: number, p: LandParcel): WoodKind | null {
-  if (p.kind === 'forest') return woodAt(seed, (p.x0 + p.x1) / 2);
+/** What wood stands on parcel `p` (world/woods.ts), whose places along the line are from `start` on, or null where none does: a forest's, or a grove of bamboo. */
+export function woodOf(seed: number, p: LandParcel, start = 0): WoodKind | null {
+  if (p.kind === 'forest') return woodAt(seed, start + (p.x0 + p.x1) / 2);
   return p.kind === 'grove' && hash01(seed, p.id, SALT_STAND) < GROVE_BAMBOO_SHARE ? 'bamboo' : null;
 }
 
@@ -160,6 +167,22 @@ export function woodOf(seed: number, p: LandParcel): WoodKind | null {
 function planting(seed: number, p: LandParcel): Planting | null {
   const stand = hash01(seed, p.id, SALT_STAND);
   switch (p.kind) {
+    case 'forest': {
+      const share = FOREST_TREE_SHARE_BY_ROW[parcelRow(p)] ?? 0;
+      const w = biomeWeights(seed, (p.x0 + p.x1) / 2, woods);
+      const cedarStand = stand < (w.mountain > w.forest ? MOUNTAIN_CEDAR_STAND_SHARE : CEDAR_STAND_SHARE);
+      return {
+        pitch: FOREST_TREE_PITCH_M,
+        jitter: TREE_JITTER,
+        undergrowth: 1,
+        tree(r) {
+          if (r(SALT_TREE) >= share) return null;
+          const other = r(SALT_TREE_KIND) < FOREST_MIX;
+          const kind: TreeKind = cedarStand !== other ? 'cedar' : 'broadleaf';
+          return { kind, height: height(kind, r(SALT_TREE_HEIGHT)) };
+        },
+      };
+    }
     case 'orchard':
       return {
         pitch: ORCHARD_TREE_PITCH_M,
@@ -201,7 +224,8 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
     const wood = woodOf(seed, p);
     if (wood) {
       plantWood(seed, p, wood, parcels, features, start, end, trees);
-      continue;
+      // A mixed wood's trees stand all through it, and are planted as a grove's are.
+      if (isDark(wood)) continue;
     }
     const plan = planting(seed, p);
     if (plan) plantParcel(seed, p, plan, features, start, end, trees);
@@ -219,6 +243,7 @@ function plantParcel(
   end: number,
   trees: Tree[],
 ): void {
+  const cuttings = p.kind === 'forest' && parcelRow(p) === 0 ? cuttingsIn(seed, Math.max(p.x0, start), Math.min(p.x1, end)) : [];
   const across = Math.min(CELL_STRIDE, Math.floor((p.lateral1 - p.lateral0 - 2 * TREE_MARGIN_M) / plan.pitch));
   const along = Math.floor((p.x1 - p.x0 - 2 * TREE_MARGIN_M) / plan.pitch);
   if (across < 1 || along < 1) return;
@@ -244,7 +269,8 @@ function plantParcel(
         if (lateral - crown < p.lateral0 + TREE_MARGIN_M || lateral + crown > p.lateral1 - TREE_MARGIN_M) return;
         if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
         if (!woodsPresent(seed, x)) return;
-        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2, ...as });
+        const ground = groundAt(cuttings, x, lateral);
+        trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2, ...(ground > 0 ? { ground: ground - 0.2 } : {}), ...as });
       };
       const tree = plan.tree(r);
       if (tree) {
@@ -280,6 +306,8 @@ function plantParcel(
 
 /** How far a wood's card is held to reach across the line, either way: it is flat (m). */
 export const CARD_HALF_M = 0.3;
+/** How far a tree reaches across the line, either way (m). */
+export const treeDepth = (t: Pick<Tree, 'card' | 'crown'>): number => (t.card ? CARD_HALF_M : t.crown);
 
 /** The trees' footprints: the box round each crown, from the ground to the top. */
 export const treeFootprints: FootprintSource = (chunk, out) => {
@@ -289,8 +317,8 @@ export const treeFootprints: FootprintSource = (chunk, out) => {
       kind: `tree-${t.kind}`,
       x0: t.x - t.crown,
       x1: t.x + t.crown,
-      lateral0: t.lateral - (t.card ? CARD_HALF_M : t.crown),
-      lateral1: t.lateral + (t.card ? CARD_HALF_M : t.crown),
+      lateral0: t.lateral - treeDepth(t),
+      lateral1: t.lateral + treeDepth(t),
       bottom: t.ground ?? 0,
       top: (t.ground ?? 0) + t.height,
     });

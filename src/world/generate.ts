@@ -25,7 +25,8 @@ import { generateCoastFeatures, type CoastPart } from './coastFeatures';
 import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
-import { generateForest, type Tree } from './forests';
+import { generateForest, type Tree, woodOf } from './forests';
+import { isDark } from './woods';
 import { loopLateralAt } from './loop';
 import { generateHillWoods, type HillTree } from './hillWoods';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
@@ -149,6 +150,8 @@ export interface GroundStrip {
   cover: GroundCover;
   /** Per-parcel variation in [0, 1) for colour and texture offsets. */
   shade: number;
+  /** The floor of a wood that closes like a wall (world/woods.ts): no sun comes in to it. */
+  dark?: true;
   x0: number;
   x1: number;
   lateral0: number;
@@ -433,7 +436,7 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
     const x1 = Math.min(box.x1, length);
     if (x1 <= x0) return;
     const { lateral0, lateral1 } = box;
-    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), ...(isDark(woodOf(seed, p, start)) ? { dark: true } : {}), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
     if (p.shrine) {

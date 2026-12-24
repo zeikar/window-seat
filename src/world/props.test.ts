@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LANDUSE_VERGE, MIDDLE_BAND_MIN, VERGE_INSET_M, VILLAGE_VENDING_EDGE_M } from '../config';
 import { greenhouseBox, thingBox } from './farmland';
-import type { Tree } from './forests';
+import { type Tree, treeDepth } from './forests';
 import { gaugeIntrusion, type Footprint } from './gauge';
 import { generateChunk, type ChunkDescription } from './generate';
 import { hamletEdgeFootprints } from './hamletEdges';
@@ -31,7 +31,7 @@ function* chunksOf(part: number): Generator<ChunkDescription> {
   }
 }
 
-const crown = (t: Tree): LandBox => ({ x0: t.x - t.crown, x1: t.x + t.crown, lateral0: t.lateral - t.crown, lateral1: t.lateral + t.crown });
+const crown = (t: Tree): LandBox => ({ x0: t.x - t.crown, x1: t.x + t.crown, lateral0: t.lateral - treeDepth(t), lateral1: t.lateral + treeDepth(t) });
 const inside = (a: LandBox, b: LandBox): boolean => a.x0 >= b.x0 - EPS && a.x1 <= b.x1 + EPS && a.lateral0 >= b.lateral0 - EPS && a.lateral1 <= b.lateral1 + EPS;
 const overlap = (a: LandBox, b: LandBox): boolean => overlapsAny([a], b.x0, b.x1, b.lateral0, b.lateral1);
 

@@ -21,7 +21,7 @@ import { Carriage } from './Carriage';
 import { FAR_CHUNK_LENGTH, type FarSlot, type MiddleSlot, type NearSlot } from './ChunkBuilder';
 import { coastLayer, seaLayer } from './coastLayer';
 import { FAR_LAYERS, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
-import { riverFarLayer, riverLayer } from './riverLayer';
+import { riverFarLayer, riverLayer, WATER_COLUMNS } from './riverLayer';
 import { createLook } from './toon';
 import { World } from './World';
 
@@ -136,7 +136,7 @@ describe('river valleys, bridges and the coast in the world', () => {
         };
         written.push({
           ground: toWorld(positions(ground), VALLEY_ROWS * VALLEY_KNOTS),
-          water: toWorld(positions(water), MIDDLE_ROWS * 2),
+          water: toWorld(positions(water), MIDDLE_ROWS * WATER_COLUMNS),
         });
         // The water lies below the datum near the line.
         expect(positions(water)[1]).toBeLessThan(-3);
@@ -170,8 +170,8 @@ describe('river valleys, bridges and the coast in the world', () => {
         const index = world.middle.indexAt(i);
         if (Number.isNaN(index) || generateChunk(seed, index).middle.rivers.length === 0) continue;
         const w = positions(layerMesh((slot as MiddleSlot).group, 'river-water'));
-        const v = (MIDDLE_ROWS - 1) * 2;
-        middleEdge = [index * CHUNK_LENGTH + (w[v * 3] ?? NaN), w[v * 3 + 1] ?? NaN, index * CHUNK_LENGTH + (w[(v + 1) * 3] ?? NaN)];
+        const v = (MIDDLE_ROWS - 1) * WATER_COLUMNS;
+        middleEdge = [index * CHUNK_LENGTH + (w[v * 3] ?? NaN), w[v * 3 + 1] ?? NaN, index * CHUNK_LENGTH + (w[(v + WATER_COLUMNS - 1) * 3] ?? NaN)];
         expect(-(w[v * 3 + 2] ?? NaN)).toBe(MIDDLE_BAND_MAX);
         break;
       }
@@ -189,15 +189,15 @@ describe('river valleys, bridges and the coast in the world', () => {
         const copy = valleys.findIndex((v) => v.id === valley.id);
         if (copy < 0) continue;
         far++;
-        const w = positions(water).subarray(copy * (RIVER_ROWS.length - MIDDLE_ROWS + 1) * 2 * 3);
+        const w = positions(water).subarray(copy * (RIVER_ROWS.length - MIDDLE_ROWS + 1) * WATER_COLUMNS * 3);
         // Its first row is the middle band's last, at MIDDLE_BAND_MAX; its last at RIVER_REACH_M.
-        expect([start + (w[0] ?? NaN), w[1] ?? NaN, start + (w[3] ?? NaN)].map((n, k) => n - (middleEdge?.[k] ?? NaN))).toEqual([
+        expect([start + (w[0] ?? NaN), w[1] ?? NaN, start + (w[(WATER_COLUMNS - 1) * 3] ?? NaN)].map((n, k) => n - (middleEdge?.[k] ?? NaN))).toEqual([
           expect.closeTo(0, 3),
           expect.closeTo(0, 3),
           expect.closeTo(0, 3),
         ]);
         expect(-(w[2] ?? NaN)).toBe(MIDDLE_BAND_MAX);
-        const last = (RIVER_ROWS.length - MIDDLE_ROWS) * 2;
+        const last = (RIVER_ROWS.length - MIDDLE_ROWS) * WATER_COLUMNS;
         expect(-(w[last * 3 + 2] ?? NaN)).toBe(RIVER_ROWS[RIVER_ROWS.length - 1]);
       }
       expect(far).toBeGreaterThan(0);
@@ -342,5 +342,29 @@ describe('the view from the seat', () => {
       expect(firstHit(v, sx, hy + 0.04), `column ${sx}`).toBe('shore');
     }
     v.world.dispose();
+  });
+});
+
+describe('a valley’s ground (#197)', () => {
+  it('has no strip thinner than a hand along the line between its knots: they lie apart, or in one place', () => {
+    const world = new World(look, textures, { seed: 7 });
+    const bridge = firstBridge(7);
+    world.prime((bridge.start + bridge.end) / 2);
+    let rows = 0;
+    for (const slot of world.middle.slots) {
+      const ground = layerMesh((slot as MiddleSlot).group, 'river-valley');
+      if (ground.geometry.drawRange.count === 0) continue;
+      const p = positions(ground);
+      for (let v = 0; v + 1 < VALLEY_ROWS * VALLEY_KNOTS; v++) {
+        if ((v + 1) % VALLEY_KNOTS === 0) {
+          rows++;
+          continue;
+        }
+        const wide = p[(v + 1) * 3]! - p[v * 3]!;
+        if (wide !== 0) expect(wide).toBeGreaterThan(0.05);
+      }
+    }
+    expect(rows).toBeGreaterThan(20);
+    world.dispose();
   });
 });

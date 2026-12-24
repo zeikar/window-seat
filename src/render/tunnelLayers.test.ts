@@ -96,7 +96,7 @@ describe('tunnel layers', () => {
       const index = world.middle.indexAt(i);
       if (Number.isNaN(index)) return;
       const chunk = generateChunk(7, index);
-      const hill = slot.layers.find((l) => l.object.name === 'tunnel-hills')!.object as InstancedMesh;
+      const hill = layerMesh(slot.layers.find((l) => l.object.name === 'hills')!.object, 'tunnel-hills');
       expect(hill.count).toBe(chunk.middle.tunnelHills.length);
       chunk.middle.tunnelHills.forEach((h, j) => {
         expect(hill.instanceColor!.getX(j)).toBeCloseTo(h.x1 - h.x0, 3);
@@ -110,7 +110,7 @@ describe('tunnel layers', () => {
 
   it('wind the hill to face the sky and the track: its near side is the one drawn, and the one that casts', () => {
     const world = new World(look, textures, { seed: 7 });
-    const hill = world.middle.slots[0]!.layers.find((l) => l.object.name === 'tunnel-hills')!.object as InstancedMesh;
+    const hill = layerMesh(world.middle.slots[0]!.layers.find((l) => l.object.name === 'hills')!.object, 'tunnel-hills');
     const { index, attributes } = hill.geometry;
     // Laid flat: along the line for a tunnel 400 m long, each flank 60 m, and out from the track.
     const at = (i: number): Vector3 => new Vector3(attributes.aAlong!.getX(i) * 400 + attributes.aAlong!.getY(i) * 60, 0, -attributes.aLateral!.getX(i));
@@ -130,7 +130,7 @@ describe('tunnel layers', () => {
 
   it('draw the portals and the wing walls beside them in one stone, by the hill’s own program (#194)', () => {
     const world = new World(look, textures, { seed: 7 });
-    const hill = world.middle.slots[0]!.layers.find((l) => l.object.name === 'tunnel-hills')!.object as InstancedMesh;
+    const hill = layerMesh(world.middle.slots[0]!.layers.find((l) => l.object.name === 'hills')!.object, 'tunnel-hills');
     const near = world.near.slots[0]!.layers.find((l) => l.object.name === 'tunnel-near')!.object;
     const material = hill.material as ShaderMaterial;
     for (const side of ['entrance', 'exit']) {

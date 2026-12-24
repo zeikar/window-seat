@@ -15,13 +15,12 @@ import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePl
 export const STAND_ASPECT = Object.fromEntries(Object.entries(WOOD_CARDS).map(([card, { wide }]) => [card, wide])) as Record<WoodCard, number>;
 
 export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
-  stand: { up: [0, 0.5, 1], half: [0.3, 1, 0.3] },
-  cane: { up: [0, 0.6, 1], half: [0.62, 1, 0.8] },
-  sugiWall: { up: [0, 0.66, 1], half: [1, 1, 0.45] },
-  caneWall: { up: [0, 0.66, 1], half: [1, 1, 0.45] },
-  leafWall: { up: [0, 0.66, 1], half: [1, 1, 0.45] },
-  ferns: { up: [0, 0.45, 1], half: [0.95, 1, 0.7] },
-  willow: { up: [0, 0.42, 1], half: [0.75, 1, 0.62] },
+  stand: { up: [0, 0.55, 1], half: [0.13, 0.97, 0.74] },
+  cane: { up: [0, 0.5, 0.96], half: [0.52, 0.97, 0.93] },
+  sugiWall: { up: [0, 0.65, 1], half: [1, 1, 0.38] },
+  caneWall: { up: [0, 0.72, 1], half: [1, 1, 0.33] },
+  ferns: { up: [0, 0.2, 0.91], half: [0.82, 0.97, 0.48] },
+  willow: { up: [0, 0.62, 1], half: [0.93, 0.97, 0.28] },
 };
 
 /** Bark's long fibres along an upright trunk: darker and lighter runs, by how the light takes them. */
@@ -37,7 +36,7 @@ function fibres(out: Stroke[], x: number, w: number, y0: number, y1: number, n: 
 function stand(rng: Random): TreePlan {
   const half = STAND_ASPECT.stand / 2;
   const w = rng.range(0.0105, 0.0125);
-  const base = rng.range(0.42, 0.5);
+  const base = rng.range(0.57, 0.68);
   const limbs: Limb[] = [
     { x0: 0, y0: 0.004, w0: w * 1.5, x1: 0, y1: 0.07, w1: w, bow: 0, z: 0 },
     { x0: 0, y0: 0.05, w0: w, x1: 0, y1: 0.88, w1: w * 0.35, bow: 0, z: 0 },
@@ -56,7 +55,7 @@ function stand(rng: Random): TreePlan {
   for (let i = 0; i < tiers; i++) {
     const f = i / (tiers - 1);
     const y = mix(base, 0.945, f);
-    const wide = half * 0.86 * (1 - f) ** 0.62 * mix(0.62, 1, Math.min(f * 4, 1)) * rng.range(0.85, 1.08) + 0.012;
+    const wide = half * 0.84 * (1 - f) ** 0.62 * mix(0.62, 1, Math.min(f * 4, 1)) * rng.range(0.85, 1.08) + 0.012;
     sway = -sway;
     const of: Crown = { x: 0, y: 0.72, rx: wide * 1.1, ry: 0.4 };
     const put = (x: number, rx: number, z: number, deep: number): void => {
@@ -65,7 +64,7 @@ function stand(rng: Random): TreePlan {
     };
     const lean = sway * rng.range(0.1, 0.35) * wide;
     // Its lowest boughs are dark: they hang under all the rest.
-    const shade = 0.8 * clamp(1 - f / 0.3);
+    const shade = 0.6 * clamp(1 - f / 0.2);
     if (f < 0.9) for (const u of [-0.55, 0.55]) put(u * wide + lean, wide * 0.5, -0.6, 0.95 + 0.2 * shade);
     // Gaps in the first tiers show the trunk going on up.
     if (f > 0.16 || rng.next() < 0.5) put(lean * 1.6, wide * rng.range(0.45, 0.62), 0.2, 0.25 + shade);
@@ -94,13 +93,13 @@ function sugiWall(rng: Random): TreePlan {
   const clumps: Clump[] = [];
   const limbs: Limb[] = [];
   const strokes: Stroke[] = [];
-  gloom(clumps, half, 0.74, 5, 8, 0.9, rng);
-  const ranks = [{ n: 7, w: 0.0055, dim: 0.95, z: -0.5 }, { n: 5, w: 0.0085, dim: 0.85, z: -0.4 }] as const;
+  gloom(clumps, half, 0.6, 5, 7, 0.9, rng);
+  const ranks = [{ n: 7, w: 0.0085, dim: 0.95, z: -0.5 }, { n: 5, w: 0.013, dim: 0.85, z: -0.4 }] as const;
   for (const { n, w, dim, z } of ranks) {
     for (let i = 0; i < n; i++) {
       const x = (((i + 0.5 + rng.range(-0.34, 0.34)) / n) * 2 - 1) * half * 0.95;
       const thick = w * rng.range(0.85, 1.15);
-      limbs.push({ x0: x, y0: 0.03, w0: thick * 1.15, x1: x + rng.range(-0.006, 0.006), y1: rng.range(0.62, 0.76), w1: thick * 0.7, bow: 0, z, dim });
+      limbs.push({ x0: x, y0: 0.03, w0: thick * 1.15, x1: x + rng.range(-0.006, 0.006), y1: rng.range(0.56, 0.66), w1: thick * 0.7, bow: 0, z, dim });
       fibres(strokes, x, thick, 0.05, 0.5, 6, dim, z + 0.001, rng);
     }
   }
@@ -114,7 +113,7 @@ function sugiWall(rng: Random): TreePlan {
   const tops = [-0.82, -0.47, -0.14, 0.22, 0.52, 0.84];
   tops.forEach((u, i) => {
     const x = (u + rng.range(-0.06, 0.06)) * half;
-    const top = mix(0.965, 0.72, Math.max(Math.abs(u) - 0.35, 0) / 0.5) - rng.range(0, 0.07);
+    const top = mix(0.965, 0.62, Math.max(Math.abs(u) - 0.35, 0) / 0.5) - rng.range(0, 0.07);
     const wide = half * rng.range(0.24, 0.32);
     const tiers = 9;
     for (let j = 0; j < tiers; j++) {
@@ -122,7 +121,7 @@ function sugiWall(rng: Random): TreePlan {
       const y = mix(0.5 + rng.range(-0.03, 0.03), top - 0.02, f);
       const r = Math.max(wide * (1 - f) ** 0.75, 0.016);
       const px = x + (j % 2 ? 1 : -1) * r * 0.25;
-      clumps.push({ x: clamp(px, -half + r * 1.25, half - r * 1.25), y, z: 0.05 * i + 0.004 * j, rx: r, ry: mix(0.05, 0.034, f), deep: 1.15 * clamp(1 - f / 0.62), leaf: 0.0075, hang: 0.9, tone: rng.range(-0.05, 0.04), of: { x, y: 0.74, rx: wide * 1.2, ry: 0.24 }, turn: [0.34, 0.74] });
+      clumps.push({ x: clamp(px, -half + r * 1.25, half - r * 1.25), y, z: 0.05 * i + 0.004 * j, rx: r, ry: mix(0.05, 0.034, f), deep: 1.1 * clamp(1 - f / 0.42), leaf: 0.0075, hang: 0.9, tone: rng.range(-0.05, 0.04), of: { x, y: 0.74, rx: wide * 1.2, ry: 0.24 }, turn: [0.34, 0.74] });
     }
   });
   return { clumps, limbs, strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
@@ -181,8 +180,8 @@ function caneWall(rng: Random): TreePlan {
   const half = STAND_ASPECT.caneWall / 2;
   const clumps: Clump[] = [];
   const strokes: Stroke[] = [];
-  gloom(clumps, half, 0.72, 5, 8, 0.8, rng);
-  for (const { n, w, tone, dim, z } of [{ n: 19, w: 0.0026, tone: 0.32, dim: 0.75, z: -0.5 }, { n: 12, w: 0.0034, tone: 0.42, dim: 0.5, z: -0.4 }]) {
+  gloom(clumps, half, 0.58, 5, 7, 0.8, rng);
+  for (const { n, w, tone, dim, z } of [{ n: 17, w: 0.0036, tone: 0.32, dim: 0.75, z: -0.5 }, { n: 10, w: 0.0048, tone: 0.42, dim: 0.5, z: -0.4 }]) {
     for (let i = 0; i < n; i++) {
       const x = (((i + 0.5 + rng.range(-0.4, 0.4)) / n) * 2 - 1) * half * 0.93;
       culm(strokes, x, rng.range(-0.02, 0.02), rng.range(0.66, 0.78), w * rng.range(0.85, 1.15), tone, dim, z, rng);
@@ -190,47 +189,10 @@ function caneWall(rng: Random): TreePlan {
   }
   for (let i = 0; i < 11; i++) {
     const u = -0.86 + (i / 10) * 1.72 + rng.range(-0.05, 0.05);
-    const top = mix(0.92, 0.7, Math.max(Math.abs(u) - 0.35, 0) / 0.55) - rng.range(0, 0.08);
-    plumes(clumps, u * half, 0.5 + rng.range(-0.04, 0.04), top, 6, half * rng.range(0.17, 0.24), half, 0.35, 0.02 * ((i * 4) % 11), rng);
+    const top = mix(0.92, 0.6, Math.max(Math.abs(u) - 0.35, 0) / 0.55) - rng.range(0, 0.08);
+    plumes(clumps, u * half, 0.5 + rng.range(-0.04, 0.04), top, 6, half * rng.range(0.15, 0.21), half, 0.12, 0.02 * ((i * 4) % 11), rng);
   }
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
-}
-
-/** Evergreen broadleaves shoulder to shoulder, crown over crown down to the ground, with dark holes between where one would go in. */
-function leafWall(rng: Random): TreePlan {
-  const half = STAND_ASPECT.leafWall / 2;
-  const clumps: Clump[] = [];
-  const limbs: Limb[] = [];
-  gloom(clumps, half, 0.7, 4, 6, 0, rng);
-  for (let i = 0; i < 5; i++) {
-    const x = (((i + 0.5 + rng.range(-0.3, 0.3)) / 5) * 2 - 1) * half * 0.9;
-    limbs.push({ x0: x, y0: 0.02, w0: 0.011, x1: x + rng.range(-0.07, 0.07), y1: 0.5, w1: 0.005, bow: rng.range(-0.02, 0.02), z: -0.5, dim: 0.7 });
-  }
-  const crowns: { x: number; y: number; r: number; low: boolean }[] = [];
-  for (const [n, y, r, off] of [[4, 0.76, 0.2, 0], [3, 0.52, 0.19, 0.4], [4, 0.27, 0.13, 0.1], [6, 0.09, 0.075, 0]] as const) {
-    for (let i = 0; i < n; i++) {
-      const u = ((i + 0.5 + off * 0.5 + rng.range(-0.24, 0.24)) / n) * 2 - 1;
-      crowns.push({ x: u * half * 0.86, y: y - (y > 0.6 ? 0.24 * Math.max(Math.abs(u) - 0.3, 0) : 0) + rng.range(-0.05, 0.05), r: r * rng.range(0.82, 1.1), low: y < 0.2 });
-    }
-  }
-  crowns.forEach((c, i) => {
-    const z = i * 0.03;
-    const own = rng.range(-0.08, 0.06);
-    const deep = 0.75 * clamp(1 - c.y / 0.62);
-    const of: Crown = { x: c.x, y: c.y - 0.02, rx: c.r * 1.15, ry: c.r * 0.95 };
-    const put = (u: number, v: number, k: number, dark: number, dz: number): void => {
-      const rx = c.r * k;
-      const ry = rx * 0.76;
-      clumps.push({ x: clamp(c.x + u * c.r, -half + rx * 1.2, half - rx * 1.2), y: Math.min(c.y + v * c.r, 0.985 - ry * 1.3), z: z + dz, rx, ry, deep: deep + dark, leaf: 0.014, hang: 0, tone: own, of, turn: [0.45, 0.62] });
-    };
-    put(0.1, -0.35, 0.95, 0.6, 0);
-    put(0, 0.05, 0.86, 0.15, 0.004);
-    for (let k = 0; k < 4; k++) {
-      const a = rng.range(-0.35, Math.PI + 0.35);
-      put(Math.cos(a) * 0.66, Math.sin(a) * 0.5 + 0.05, rng.range(0.34, 0.54), 0.1, 0.006 + 0.001 * k);
-    }
-  });
-  return { clumps, limbs, crown: { x: 0, y: 0.55, rx: half, ry: 0.5 } };
 }
 
 /** Ferns: a rosette or two of long arching fronds with their own dark between them, each a lance of leaflets drawing in to its tip, light along the top of it and dark under. */
@@ -312,5 +274,5 @@ function willow(rng: Random): TreePlan {
 }
 
 export const STAND_PLANS: Record<WoodCard, (rng: Random, variant: number) => TreePlan> = {
-  stand, cane: (rng, v) => cane(v, rng), sugiWall, caneWall, leafWall, ferns: (rng, v) => ferns(v, rng), willow,
+  stand, cane: (rng, v) => cane(v, rng), sugiWall, caneWall, ferns: (rng, v) => ferns(v, rng), willow,
 };

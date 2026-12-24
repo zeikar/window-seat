@@ -122,9 +122,10 @@ export function layRiverside(seed: number, v: RiverValley): Riverside {
   const patches = Math.round(between(RIVER_WEEDS.patches, own(SALT_WEED, 255)(0)));
   for (let k = 0; k < patches; k++) {
     const q = own(SALT_WEED, k);
-    const middle = between(RIVER_WEEDS.lateral, q(1) ** 1.2);
+    // Most of them near the line, where they are seen one by one.
+    const middle = between(RIVER_WEEDS.lateral, q(1) ** 1.5);
     const side = q(2) < 0.5 ? 0 : 1;
-    const kind = q(4) < 0.45 ? 'weeds' : q(4) < 0.72 ? 'susuki' : 'kudzu';
+    const kind = q(4) < 0.42 ? 'weeds' : q(4) < 0.68 ? 'reeds' : q(4) < 0.82 ? 'susuki' : 'kudzu';
     const across = between(RIVER_WEEDS.acrossM, q(5));
     const out = q(3);
     for (let i = 0; i < RIVER_WEEDS.each; i++) {
@@ -132,13 +133,13 @@ export function layRiverside(seed: number, v: RiverValley): Riverside {
       // Lower towards its edge.
       const [dx, dl] = [2 * r(1) - 1, 2 * r(2) - 1];
       const far = Math.min(Math.hypot(dx, dl), 1);
-      const lateral = middle + dl * across * 0.6;
+      const lateral = middle + dl * across * RIVER_WEEDS.deep;
       const [e0, e1] = channelEdges(v, lateral);
       const bar = barWidth(v, side, lateral);
       const room = (side === 0 ? e0 - v.x0 : v.x1 - e1) - bar;
       const into = bar + 1 + (room - 2) * out + dx * across;
       if (into < bar + 0.4 || into > bar + room || lateral < 14) continue;
-      const height = between(RIVER_WEEDS.heightM[kind], r(3)) * (1 - 0.45 * far);
+      const height = between(RIVER_WEEDS.heightM[kind], r(3)) * (1 - 0.4 * far * far);
       plant({ kind: 'bush', verge: kind }, from(side, lateral, into), lateral, height, (height * VERGE_PLANT_WIDE[kind]) / 2.12, r(4));
     }
   }

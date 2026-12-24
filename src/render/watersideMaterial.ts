@@ -176,8 +176,8 @@ void main() {
       // pools a green, until one looks across it too flatly to see anything but the sky.
       float into = smoothstep(0.03, 0.2, steep);
       float shoal = max(1.0 - smoothstep(0.0, 8.5, vEdge + 9.0 * slope.x), 0.75 * vDry);
-      vec3 bed = mix(uPool, stones * uWetSand, shoal) * light + lift;
-      color = mix(color, bed, into * mix(0.45, 0.8, shoal));
+      vec3 bed = mix(uPool, stones * mix(uWetSand, vec3(1.0), 0.45), shoal) * light + lift; // palette-guard: not a colour
+      color = mix(color, bed, into * mix(0.5, 0.88, shoal));
       // Farther off it mirrors no sky but the woods beyond it, broken along the ripples.
       float woods = 1.0 - smoothstep(0.075, 0.145, steep + 0.55 * slope.y + 0.25 * slope.x);
       color = mix(color, uWoods * light + lift, 0.62 * woods);
@@ -212,6 +212,9 @@ void main() {
     // Along a river it is let grow: rough and pale in places, rank and deep in others.
     float rank = landClumps(vLocal, 2.2).x;
     meadow *= mix(vec3(1.0), rank > 0.0 ? vec3(1.3, 1.06, 0.66) : vec3(0.62, 0.78, 0.74), smoothstep(0.05, 0.5, abs(rank))); // palette-guard: not a colour
+    // In tussocks, each light on its crown and dark at its foot, till they are too far off to tell apart.
+    float tussock = texture2D(uGrass, vLocal * vec2(0.17, 0.12)).g - texture2D(uGrass, vLocal * vec2(0.17, 0.12) + vec2(0.0, 0.035)).g;
+    meadow *= 1.0 + clamp(9.0 * tussock, -0.45, 0.35) * (1.0 - land);
     color = mix(meadow, verge, land) * light + lift;
     // Along the stones it stands thin, in its own shade.
     if (floored) color *= 1.0 - 0.3 * bar;

@@ -1,9 +1,10 @@
-import { CUTTING, WOOD_CARDS } from '../config';
+import { CUTTING, VERGE_PLANT_WIDE, WOOD_CARDS } from '../config';
 import { hash01 } from '../sim/random';
 import type { Tree } from './forests';
 import { landUseIn } from './landuse';
 import { featuresIn } from './line';
 import { memoBySegment } from './memo';
+import { isDark, woodAt } from './woods';
 
 /*
  * Cuttings (#197): here and there in the woods the line runs along the foot of a hillside, a mossy bank
@@ -41,6 +42,8 @@ function fits(seed: number, x0: number, x1: number): boolean {
     const { start, end } = f.kind === 'station' && f.loop ? f.loop : f;
     if (start < x1 + clearM && end > x0 - clearM) return false;
   }
+  // One belongs to the dark woods.
+  if (!isDark(woodAt(seed, x0)) || !isDark(woodAt(seed, x1)) || !isDark(woodAt(seed, (x0 + x1) / 2))) return false;
   const { parcels, roads } = landUseIn(seed, x0 - 4, x1 + 4);
   if (roads.some((o) => o.lateral0 < outerM && o.x1 > x0 - 4 && o.x0 < x1 + 4)) return false;
   let to = x0;
@@ -86,7 +89,7 @@ const risen = (c: Cutting, x: number): number => smooth(Math.min(x - c.x0, c.x1 
 /** How high its foot stands sheer at `x` (m). */
 export function cuttingWall(c: Cutting, x: number): number {
   const up = Math.min(risen(c, x) * 1.35, 1);
-  return c.wall * up * (1 + (c.stone ? 0.05 : 0.16) * Math.sin((x - c.x0) / 9 + c.phase) + (c.stone ? 0 : 0.1) * Math.sin((x - c.x0) / 2.7 + 3 * c.phase));
+  return c.wall * up * (1 + (c.stone ? 0.09 : 0.16) * Math.sin((x - c.x0) / 9 + c.phase) + (c.stone ? 0.05 : 0.1) * Math.sin((x - c.x0) / 2.7 + 3 * c.phase));
 }
 
 /** How high the ground stands in a cutting (m) at `x`, `lateral` m out: 0 before its foot and past its outer one. */
@@ -108,24 +111,69 @@ export function groundAt(cuttings: readonly Cutting[], x: number, lateral: numbe
   return 0;
 }
 
-/** The ferns and low bushes on the slopes of the cuttings in the chunk [start, end), chunk-local. */
+/** What grows on a cutting's bank: a card of the woods', the verge's or the undergrowth's. */
+const PLANT = {
+  ferns: { is: { kind: 'cedar', card: 'ferns' }, wide: WOOD_CARDS.ferns.wide },
+  under: { is: { kind: 'bush', under: true }, wide: 1.65 },
+  weeds: { is: { kind: 'bush', verge: 'weeds' }, wide: VERGE_PLANT_WIDE.weeds },
+  susuki: { is: { kind: 'bush', verge: 'susuki' }, wide: VERGE_PLANT_WIDE.susuki },
+  kudzu: { is: { kind: 'bush', verge: 'kudzu' }, wide: VERGE_PLANT_WIDE.kudzu },
+} as const satisfies Record<string, { is: Pick<Tree, 'kind' | 'card' | 'verge' | 'under'>; wide: number }>;
+
+/**
+ * What grows on the cuttings in the chunk [start, end), chunk-local: over the slope, clumps of one plant each, a big
+ * one among smaller, with bare moss between them; along the top of the wall, tufts that hang over it; and
+ * a few ferns out of its joints and along its foot.
+ */
 export function generateCuttingPlants(seed: number, start: number, end: number): Tree[] {
   const out: Tree[] = [];
+  const { clumps, crest, face, footM, batterM } = CUTTING;
   for (const c of cuttingsIn(seed, start, end)) {
-    CUTTING.plants.forEach((row, n) => {
-      for (let k = Math.floor((Math.max(c.x0, start) - c.x0) / row.pitchM) - 1; c.x0 + k * row.pitchM < Math.min(c.x1, end); k++) {
-        const r = (i: number): number => hash01(seed, c.id * 4096 + n * 512 + k, SALT + 0x40 + i);
-        const x = c.x0 + (k + r(0)) * row.pitchM;
-        if (x < start || x >= end || r(1) >= row.share) continue;
-        const lateral = row.from + (row.to - row.from) * r(2);
-        const ground = cuttingHeight(c, x, lateral);
-        // None where the bank has hardly begun: the wood's own come up to there.
-        if (ground < 0.35) continue;
-        const height = row.heightM[0] + (row.heightM[1] - row.heightM[0]) * r(3);
-        const ferns = row.plant === 'ferns';
-        out.push({ kind: ferns ? 'cedar' : 'bush', ...(ferns ? { card: 'ferns' } : { under: true }), x: x - start, lateral, height, crown: (height * (ferns ? WOOD_CARDS.ferns.wide : 1.65)) / 2.12, rotation: 0, ground: ground - 0.12 });
+    const put = (plant: keyof typeof PLANT, x: number, lateral: number, height: number, ground: number, turn: number): void => {
+      if (x < start || x >= end || x < c.x0 || x > c.x1) return;
+      const { is, wide } = PLANT[plant];
+      out.push({ ...is, x: x - start, lateral, height, crown: (height * wide) / 2.12, rotation: turn * Math.PI * 2, ground });
+    };
+    const from = Math.max(c.x0, start) - c.x0 - clumps.pitchM;
+    const to = Math.min(c.x1, end) - c.x0 + clumps.pitchM;
+    clumps.rows.forEach(([near, far, share], n) => {
+      for (let k = Math.floor(from / clumps.pitchM); k * clumps.pitchM < to; k++) {
+        const own = (i: number): number => hash01(seed, c.id * 4096 + n * 512 + k, SALT + 0x40 + i);
+        if (own(0) >= share) continue;
+        const middle = c.x0 + (k + own(1)) * clumps.pitchM;
+        const lateral = near + (far - near) * own(2);
+        const look = own(3);
+        const plant = look < 0.62 ? 'ferns' : look < 0.78 ? 'weeds' : look < 0.92 ? 'under' : 'kudzu';
+        const big = clumps.heightM[plant];
+        const count = 1 + Math.floor(own(4) * clumps.each[plant]);
+        for (let i = 0; i < count; i++) {
+          const r = (m: number): number => hash01(seed, c.id * 65536 + n * 8192 + k * 16 + i, SALT + 0x50 + m);
+          const height = (big[0] + (big[1] - big[0]) * own(5)) * (i === 0 ? 1 : 0.42 + 0.4 * r(0));
+          const x = middle + (i === 0 ? 0 : (r(1) * 2 - 1) * clumps.reachM);
+          const at = Math.max(lateral + (i === 0 ? 0 : (r(2) * 2 - 1) * clumps.reachM * 0.7), footM + batterM + 0.1);
+          const ground = cuttingHeight(c, x, at);
+          // None where the bank has hardly begun: the wood's own come up to there.
+          if (ground > 0.35) put(plant, x, at, height, ground - 0.12, r(3));
+        }
       }
     });
+    for (let k = Math.floor((from) / crest.pitchM); k * crest.pitchM < to; k++) {
+      const r = (i: number): number => hash01(seed, c.id * 4096 + k, SALT + 0x60 + i);
+      const x = c.x0 + (k + r(0)) * crest.pitchM;
+      const wall = cuttingWall(c, x);
+      if (wall < 0.6) continue;
+      // Over the wall's top, some rooted in its face below it: they stand before the slope and break its line.
+      if (r(1) < crest.share) {
+        const plant = r(2) < 0.36 ? 'weeds' : r(2) < 0.66 ? 'ferns' : r(2) < 0.84 ? 'kudzu' : 'susuki';
+        const height = crest.heightM[0] + (crest.heightM[1] - crest.heightM[0]) * r(3) ** 1.5;
+        put(plant, x, footM + batterM - 0.12, height, wall - height * (plant === 'susuki' ? 0.1 : 0.25 + 0.35 * r(4)), r(5));
+      }
+      if (r(6) < face.share) {
+        const up = r(7) ** 2 * 0.75;
+        const height = face.heightM[0] + (face.heightM[1] - face.heightM[0]) * r(8);
+        put(r(9) < 0.7 ? 'ferns' : 'weeds', x + 0.6, footM + batterM * up - 0.12, height, wall * up - 0.1, r(10));
+      }
+    }
   }
   return out;
 }

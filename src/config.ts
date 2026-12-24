@@ -1207,7 +1207,7 @@ export const RIVER_LOOK = {
  */
 export const RIVER_STONES = { count: [26, 54], lateral: [19, 105], scale: [0.3, 1.7] } as const;
 export const RIVER_REEDS = { pitchM: 1.25, lateral: [18, 112], heightM: [1.5, 2.5], run: { everyM: 13, from: 0.62, lush: 0.3 } } as const;
-export const RIVER_WEEDS = { patches: [30, 44], each: 17, acrossM: [3, 10], lateral: [17, 110], heightM: { weeds: [0.7, 1.5], susuki: [1.3, 2.1], kudzu: [0.9, 2] } } as const;
+export const RIVER_WEEDS = { patches: [38, 50], each: 18, acrossM: [5, 15], deep: 0.16, lateral: [17, 110], heightM: { weeds: [1, 1.9], reeds: [1.5, 2.4], susuki: [1.5, 2.3], kudzu: [0.9, 2] } } as const;
 export const RIVER_TREES = { willow: 0.5, bamboo: 0.3, lateral: [38, 100] } as const;
 /** Where the valley has levelled out, the water lies this far above the far plain (m). */
 export const RIVER_WATER_LIFT_M = 0.08;
@@ -2436,24 +2436,35 @@ export const UNDERGROWTH = { atTree: [1, 0.4], open: 0.08, nearM: 48, second: 0.
 export const TREE_JITTER = 0.3;
 /**
  * The woods (#197; world/woods.ts). A forest goes by in stretches about `cellM` long, their ends
- * straying by `strayM`: a plantation of tall sugi, a bamboo grove, or evergreen broadleaves
- * (WOOD_ODDS: shares of their sum, on the plain and on the mountains round the tunnels).
+ * straying by `strayM`. Every other one is the bright mixed wood; of those between, this share (`dark`) is a
+ * plantation of tall sugi or a bamboo grove (WOOD_ODDS: shares of their sum, on the plain and on the mountains
+ * round the tunnels), so no two dark ones meet.
  */
-export const WOODS = { cellM: 330, strayM: 90 } as const;
+export const WOODS = { cellM: 300, strayM: 80, dark: 0.9 } as const;
 export const WOOD_ODDS = {
-  forest: { sugi: 4.5, bamboo: 2.2, leaf: 3.3 },
-  mountain: { sugi: 6.5, bamboo: 0.7, leaf: 2.8 },
+  forest: { sugi: 6, bamboo: 4 },
+  mountain: { sugi: 9, bamboo: 1 },
 } as const;
+/** A mixed wood's trees (world/forests.ts): grid pitch (m), share of grid cells holding a tree per row (world/landuse.ts, parcelRow; nearest first). */
+export const FOREST_TREE_PITCH_M = 6.5;
+export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
+/**
+ * Share of a mixed wood's parcels that are mostly cedar; the rest are mostly broadleaf. On the mountains round
+ * the tunnels (where the mountain biome outweighs the forest at a parcel's centre): MOUNTAIN_CEDAR_STAND_SHARE.
+ */
+export const CEDAR_STAND_SHARE = 0.55;
+export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
+/** Share of the other kind mixed into either. */
+export const FOREST_MIX = 0.12;
 /**
  * The cards a wood is closed with (render/vegetation/standPictures.ts): a card's width over its height, its
  * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps.
  */
 export const WOOD_CARDS = {
-  stand: { wide: 0.3, heightM: [17, 22], dark: [4, 0.5] },
-  cane: { wide: 0.42, heightM: [12, 15.5], dark: [4, 0.55] },
-  sugiWall: { wide: 0.8, heightM: [20, 23.5], dark: [15, 0.2] },
-  caneWall: { wide: 0.8, heightM: [14.5, 17], dark: [10, 0.3] },
-  leafWall: { wide: 1, heightM: [13, 17], dark: [6, 0.3] },
+  stand: { wide: 0.26, heightM: [17, 22], dark: [4, 0.55] },
+  cane: { wide: 0.46, heightM: [9.5, 13], dark: [3.5, 0.6] },
+  sugiWall: { wide: 1.25, heightM: [11, 14], dark: [7.5, 0.24] },
+  caneWall: { wide: 1.15, heightM: [9.5, 12], dark: [6, 0.32] },
   willow: { wide: 1.1, heightM: [6.5, 9.5], dark: [3.5, 0.4] },
   ferns: { wide: 2.1, heightM: [0.6, 1.15], dark: [1, 0.55] },
 } as const;
@@ -2468,26 +2479,24 @@ export const WOOD_RANKS = {
   sugi: [
     { plant: 'ferns', pitchM: 2.1, stray: 0.45, share: 0.85, from: 0.4, to: 2.8, far: false },
     { plant: 'under', pitchM: 7, stray: 0.4, share: 0.55, from: 1.5, to: 3.5, far: true },
-    { plant: 'stand', pitchM: 4.4, stray: 0.3, share: 0.92, from: 3, to: 5.5, far: true },
+    { plant: 'stand', pitchM: 6.4, stray: 0.34, share: 0.92, from: 3, to: 5.5, far: true },
     { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.7, from: 5.5, to: 8, far: false },
-    { plant: 'stand', pitchM: 4, stray: 0.3, share: 0.9, from: 8.5, to: 12, far: false },
+    { plant: 'stand', pitchM: 6, stray: 0.34, share: 0.85, from: 8.5, to: 12, far: false },
   ],
   bamboo: [
     { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.6, from: 0.6, to: 1.8, far: false },
     { plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4, far: true },
     { plant: 'cane', pitchM: 3.4, stray: 0.3, share: 0.92, from: 5.5, to: 8.5, far: false },
   ],
-  leaf: [
-    { plant: 'under', pitchM: 3, stray: 0.4, share: 0.8, from: 1.2, to: 2.6, far: true },
-    { plant: 'ferns', pitchM: 3.6, stray: 0.4, share: 0.5, from: 0.6, to: 1.6, far: false },
-    { plant: 'broadleaf', pitchM: 7, stray: 0.25, share: 0.85, from: 5, to: 6.5, far: true },
+  mixed: [
+    { plant: 'ferns', pitchM: 2.6, stray: 0.45, share: 0.7, from: 0.5, to: 2.6, far: false },
+    { plant: 'under', pitchM: 6.5, stray: 0.4, share: 0.6, from: 1.2, to: 3, far: false },
   ],
 } as const;
 /** A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third. */
 export const WOOD_WALLS = {
   sugi: { card: 'sugiWall', at: [16, 8.5], strayM: 0.9 },
   bamboo: { card: 'caneWall', at: [12, 7], strayM: 0.7 },
-  leaf: { card: 'leafWall', at: [11, 9.5], strayM: 0.9 },
 } as const;
 /** A wood's ends beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
@@ -2499,20 +2508,21 @@ export const WOOD_FLOOR = { darkM: [23, 35], left: 0.42 } as const;
  * The cuttings in the woods (world/cutting.ts): one for each `cellM` of the line at most, in `share` of them, where
  * the land lets it, `longM` long. Across it: its sheer foot `footM` out and `batterM` deep, its crest, how far
  * it stays level behind that under the trees, and where it is down again. It comes up out of the ground over `rampM`
- * at its ends, and keeps `clearM` from the line's features. On its slope stand rows of ferns and low bushes.
+ * at its ends, and keeps `clearM` from the line's features. What grows on it: clumps in rows over its slope (m out from
+ * and to, and the share of places with one), tufts over the top of its wall (`crest`) and in its face (`face`).
  */
 export const CUTTING = {
   cellM: 260, share: 0.85, tries: 8, longM: [64, 170], stone: 0.6, wallM: [1.7, 3], topM: [5.5, 8.5], rampM: 24, clearM: 40,
   footM: 13.2, batterM: 0.55, crestM: 26, levelM: 34, outerM: 44,
-  plants: [
-    { plant: 'ferns', pitchM: 1.05, share: 0.85, from: 13.9, to: 14.8, heightM: [0.5, 1.05] },
-    { plant: 'ferns', pitchM: 1, share: 0.85, from: 15, to: 18, heightM: [0.65, 1.3] },
-    { plant: 'under', pitchM: 3.4, share: 0.7, from: 16.5, to: 21, heightM: [0.7, 1.5] },
-    { plant: 'ferns', pitchM: 1.1, share: 0.85, from: 18.2, to: 23.5, heightM: [0.7, 1.4] },
-  ],
+  clumps: {
+    pitchM: 2.6, reachM: 1.5, rows: [[14.2, 15.4, 0.62], [15.6, 17.6, 0.7], [17.8, 20.2, 0.68], [20.6, 24, 0.75]],
+    each: { ferns: 5, weeds: 4, under: 2, kudzu: 3 }, heightM: { ferns: [0.7, 1.7], weeds: [0.5, 1.1], under: [0.8, 1.9], kudzu: [0.7, 1.2] },
+  },
+  crest: { pitchM: 0.95, share: 0.72, heightM: [0.35, 1.25] },
+  face: { share: 0.3, heightM: [0.3, 0.7] },
 } as const;
 /** The share of a forest's odd blocks that are cleared: paddies among the woods, the farthest row more often than not still wooded. */
-export const CLEARING = { share: 0.42, wooded: 0.6 } as const;
+export const CLEARING = { share: 0.24, wooded: 0.6 } as const;
 /**
  * Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. A
  * `bush` is a garden's or an orchard's (the woods' undergrowth has its own: UNDERGROWTH). A

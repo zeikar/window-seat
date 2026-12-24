@@ -70,7 +70,7 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   kudzu: { up: [0, 0.5, 0.9], half: [0.97, 0.96, 0.5] },
   hydrangea: { up: [0, 0.5, 0.9], half: [0.86, 0.87, 0.45] },
   daylilies: { up: [0, 0.28, 0.98], half: [0.68, 0.98, 0.82] },
-  reeds: { up: [0, 0.4, 1], half: [0.86, 1, 0.95] },
+  reeds: { up: [0, 0.6, 0.96], half: [0.9, 0.97, 0.78] },
   ...STAND_OUTLINES,
 };
 
@@ -466,19 +466,19 @@ function reeds(rng: Random): TreePlan {
   for (let k = 0; k < n; k++) {
     const u = (k / (n - 1)) * 2 - 1 + rng.range(-0.05, 0.05);
     const front = k % 3 === 0;
-    const x0 = u * half * 0.8;
+    const x0 = u * half * 0.74;
     const lean = 0.05 + 0.1 * u + rng.range(-0.05, 0.05);
-    const tall = rng.range(0.62, 0.9) * (1 - 0.32 * u * u) * (front ? 0.86 : 1);
+    const tall = rng.range(0.62, 0.9) * (1 - 0.46 * u * u) * (front ? 0.86 : 1);
     const tone = clamp((front ? 0.6 : 0.44) + rng.range(-0.08, 0.08), 0.24, 0.8);
     const z = (front ? 0.3 : -0.3) + 0.001 * k;
     strokes.push({ x: x0 + (lean * tall) / 2, y: tall / 2, hl: tall * 0.52, hw: 0.007, turn: Math.PI / 2 - lean, nx: 0.2 * u, ny: 0.1, tone, z });
-    for (let j = 0; j < 6; j++) {
-      const t = 0.24 + 0.14 * j + rng.range(-0.04, 0.04);
-      const side = (j + k) % 3 === 0 ? -1 : 1;
+    for (let j = 0; j < 5; j++) {
+      const t = 0.26 + 0.17 * j + rng.range(-0.04, 0.04);
+      const side = (j + k) % 4 === 0 ? -1 : 1;
       const long = rng.range(0.13, 0.22) * (1.1 - 0.45 * t);
       const at = side > 0 ? 0.98 : Math.PI - 1.1;
       const x = x0 + lean * tall * t;
-      strokes.push({ x: clamp(x + Math.cos(at) * long * 0.8, -half + 0.03, half - 0.03), y: Math.min(tall * t + Math.sin(at) * long * 0.7, 0.94), hl: long, hw: 0.0095, turn: at - side * 0.18, nx: 0.3 * side, ny: 0.4, tone: clamp(tone + rng.range(-0.05, 0.08), 0.24, 0.85), z: z + 0.0002 * j });
+      strokes.push({ x: clamp(x + Math.cos(at) * long * 0.8, -half + 0.06, half - 0.08), y: Math.min(tall * t + Math.sin(at) * long * 0.7, 0.94), hl: long, hw: 0.0125, turn: at - side * 0.18, nx: 0.3 * side, ny: 0.4, tone: clamp(tone + rng.range(-0.05, 0.08), 0.24, 0.85), z: z + 0.0002 * j });
     }
     // Its plume, brown and close, bowed over with the wind.
     if (k % 4 === 1) {
