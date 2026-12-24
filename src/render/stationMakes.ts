@@ -189,6 +189,8 @@ export function houseWalls(w: TrimWriter, p: StationProp): void {
   for (const [s, e, sill, head] of windows) {
     const [x0, x1] = span(p, s, e);
     if (sill > 0.5) boarding(w, x0, x1, floor, floor + sill, frontM, 4);
+    // A door's stone sill, down to the platform.
+    else front(w, x0, x1, floor, floor + sill, frontM, swatch('stone'));
     front(w, x0, x1, floor + head, under, frontM, plaster);
   }
   // Its ends, and the walls of the passage, which face into it; daylight at its far end.
