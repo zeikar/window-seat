@@ -122,7 +122,7 @@ export class Rain {
     const away = u.uSkyAway.value;
     const sunward = u.uSkySunward.value;
     uBright.value.copy(away[0]!).lerp(sunward[1]!, 0.4).lerp(away[1]!, 0.3);
-    uDark.value.copy(u.uGrassMid.value).multiply(u.uShadowTint.value).lerp(u.uShadowTint.value, 0.12);
+    uDark.value.copy(u.uGrassMid.value).multiply(u.uShadowTint.value).lerp(u.uShadowTint.value, 0.22);
     uGleam.value.copy(uBright.value).multiplyScalar(1.35);
     // By night the carriage's own light catches in them.
     const lit = u.uLampsOn.value;

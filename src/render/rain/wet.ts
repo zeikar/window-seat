@@ -17,7 +17,7 @@ const f = (x: number): string => x.toFixed(4);
  * - `rainOn(world)`: 1 in the open, 0 under a roof or in a tunnel.
  * - `linePlace(world)`: metres along the line and out from it.
  * - `rainRings(p)`: the rings' light (0–1) and dark (−1–0) at a place;
- * - `soaked(color, wet)`: a surface's colour, wet through;
+ * - `soaked(color, wet, rich)`: a surface's colour, wet through; `rich` how much of its own colour that brings out;
  * - `puddles(p, wet)`: how much standing water lies at a place (0–1);
  * - `wetGround(color, world, ndv, gloss, wet)`: what the ground mirrors, over its colour: `gloss` how smooth it is, `ndv` how steeply seen.
  */
@@ -45,9 +45,10 @@ vec2 linePlace(vec3 world) {
   return vec2(uRainAt - world.x, -world.z);
 }
 
-vec3 soaked(vec3 color, float wet) {
+// rich 1 for what soaks up the colour of the wet, 0 for the grass, which is as green as it was.
+vec3 soaked(vec3 color, float wet, float rich) {
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
-  return max(mix(vec3(grey), color, 1.0 + ${f(WET.rich)} * wet), 0.0) * (1.0 - ${f(WET.dark)} * wet);
+  return max(mix(vec3(grey), color, 1.0 + ${f(WET.rich)} * wet * rich), 0.0) * (1.0 - ${f(WET.dark)} * wet);
 }
 
 float puddles(vec2 p, float wet) {

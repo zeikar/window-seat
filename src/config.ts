@@ -2504,15 +2504,15 @@ export const WEATHER_STEP = 0.001;
  */
 export const GLASS_RAIN = {
   stepS: 1 / 60,
-  perS: 7,
+  perS: 8,
   radius: [0.0058, 0.0185],
   dryMS: 0.0002,
   dryWind: 24,
   dryAfter: 5,
   lean: 9,
   turnS: 0.6,
-  start: { standing: 1.1, moving: 3.2, atSpeed: 14, radius: 0.0105 },
-  run: { standing: 0.13, perSpeed: 0.021, loss: 0.0024, least: 0.0085, most: 0.0215 },
+  start: { standing: 1.3, moving: 3.6, atSpeed: 14, radius: 0.0105 },
+  run: { standing: 0.13, perSpeed: 0.021, loss: 0.002, least: 0.008, most: 0.0215 },
   wander: { standing: 0.75, moving: 0.24, standingM: 0.07, movingM: 0.14 },
   trail: { s: 2.8, everyM: [0.05, 0.2], radius: [0.0042, 0.0072] },
   /** A runner's jolt at a rail joint: how much faster for a moment, and how far it dips (rad). */
@@ -2528,7 +2528,7 @@ export const GLASS_RAIN = {
  */
 export const RAIN = {
   beads: 300,
-  runners: 18,
+  runners: 20,
   streaks: { low: 420, medium: 900, high: 1100, ultra: 1300 },
   calm: 0.45,
   rings: { wrapS: 600, wrapM: 1024 },
