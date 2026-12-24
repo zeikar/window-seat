@@ -1,16 +1,16 @@
 import { PLATFORM_LENGTH_MAX_M } from '../../config';
+import type { DoorSide } from '../../world/line';
 import type { Hour } from './insects';
 import { hasMelody } from './melody';
 import type { Stop } from './scene';
-import type { Side, StopRequest, StopSounds } from './stage';
+import type { StopRequest, StopSounds } from './stage';
 import type { StoppingRide, StopSound } from './StopSound';
 
 /** The parts of a station (world/line.ts) its sounds go by. */
 export interface HeardStation {
   readonly id: number;
   readonly stop: number;
-  /** The side its doors open on; the window's where it does not say. */
-  readonly doors?: Side;
+  readonly doors: DoorSide;
 }
 
 export interface HeardRide extends StoppingRide {
@@ -90,7 +90,7 @@ export class Stops {
     this.hour = this.options.hour();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
-    maker.make({ seed, station: station.id, doors: station.doors ?? 'right', hour: this.hour, opening }, (sounds) => {
+    maker.make({ seed, station: station.id, doors: station.doors, hour: this.hour, opening }, (sounds) => {
       if (nth === this.nth) sound.station(stop, sounds);
     });
   }
