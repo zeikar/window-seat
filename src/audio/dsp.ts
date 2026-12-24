@@ -69,11 +69,12 @@ export interface Resonance {
 }
 
 /**
- * How strongly a tone at `hz` made in the motor reaches the seat: its case sings at its
- * resonances, radiates little below `low`, and the floor lets little above `high` through.
+ * How strongly a tone at `hz` made in the motor reaches the seat: case and floor sing at their
+ * resonances, and `between` them less; the case radiates little below `low`, and the floor lets little
+ * above `high` through.
  */
-export function throughFloor(hz: number, resonances: readonly Resonance[], low: number, high: number): number {
-  let sing = 0.3;
+export function throughFloor(hz: number, resonances: readonly Resonance[], between: number, low: number, high: number): number {
+  let sing = between;
   for (const r of resonances) {
     const x = (hz - r.hz) / r.width;
     sing += r.gain / (1 + x * x);

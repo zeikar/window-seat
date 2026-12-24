@@ -1,4 +1,6 @@
-import { RAIL_JOINT_SPACING, SOUND_SYNC } from '../config';
+import { RAIL_JOINT_SPACING, SOUND_SYNC, STATION_DEPART_ACCEL } from '../config';
+import { smoothstep } from './dsp';
+import { DRIVE } from './tone';
 
 // Where the train is on the audio clock (pure). The picture moves by frames, the sound by its own
 // clock, on its own thread. Each frame says where the train will be a short moment ahead and how
@@ -11,6 +13,7 @@ export interface SoundingRide {
   readonly distance: number;
   readonly speed: number;
   readonly acceleration: number;
+  readonly targetSpeed: number;
 }
 
 /**
@@ -26,12 +29,27 @@ export interface Motion {
   speed: number;
   /** m/s². */
   accel: number;
+  /** How hard the motors work: 1 the ride's own departure, −1 as hard a braking, 0 coasting. */
+  effort: number;
   /** 1 while time passes; 0 holds the train where it is (paused). */
   run: number;
 }
 
 export function createMotion(): Motion {
-  return { joint: 0, past: 0, speed: 0, accel: 0, run: 0 };
+  return { joint: 0, past: 0, speed: 0, accel: 0, effort: 0, run: 0 };
+}
+
+/**
+ * How hard the motors work at this moment. The ride's acceleration has corners: it is whole until the
+ * very moment the speed is reached. A driver eases off before that, and so does the sound; it needs the
+ * time left for it, which only the ride knows. The current's own slowness is the drive's (inverter.ts).
+ */
+export function effortOf(ride: SoundingRide): number {
+  const { acceleration } = ride;
+  const effort = Math.min(Math.max(acceleration / STATION_DEPART_ACCEL, -1.5), 1.5);
+  if (acceleration <= 0) return effort;
+  const left = Math.max(0, ride.targetSpeed - ride.speed) / acceleration;
+  return effort * smoothstep(DRIVE.easesOff[1], DRIVE.easesOff[0], left);
 }
 
 /** Where the ride will be `ahead` seconds on, at the acceleration it has now, into `target`. */
@@ -42,6 +60,7 @@ export function predictMotion(ride: SoundingRide, ahead: number, target: Motion)
   setDistance(target, ride.distance + speed * t + 0.5 * acceleration * t * t);
   target.speed = Math.max(0, speed + acceleration * t);
   target.accel = acceleration;
+  target.effort = effortOf(ride);
   target.run = 1;
   return target;
 }
@@ -51,6 +70,7 @@ export function holdMotion(ride: SoundingRide, target: Motion): Motion {
   setDistance(target, ride.distance);
   target.speed = ride.speed;
   target.accel = ride.acceleration;
+  target.effort = effortOf(ride);
   target.run = 0;
   return target;
 }

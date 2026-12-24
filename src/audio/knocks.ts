@@ -1,19 +1,21 @@
-import { AXLE_OFFSETS, AXLE_WEIGHTS } from '../sim/sway';
 import { hash01 } from '../sim/random';
 import { BandPass, runningGain, TAU, type Noise } from './dsp';
-import { KNOCK } from './tone';
+import { createPlace, Placed, placeAt } from './place';
+import { EARS, KNOCK } from './tone';
+import { AXLES } from './train';
 
 const MODES = KNOCK.modes.length;
-/** Knocks that may ring at once: a carriage's four axles and the four before them. */
-const VOICES = 8;
-/** A knock is over after this many times its longest decay. */
-const RINGS_FOR = 7;
+/** A knock is over after this many times its longest decay, the later ear's share with it. */
+const RINGS_FOR = 9;
 
-/** One knock ringing: its modes as decaying turning phasors, and its scuff of noise. */
-class Voice {
+/**
+ * One axle's knocks, at its place under the train: modes as decaying turning phasors, and a scuff of
+ * noise. The next knock takes over from the last, which has long died away: joints are 25 m apart.
+ */
+class AxleVoice {
   /** Samples left to ring, and to wait before it begins. */
-  left = 0;
-  wait = 0;
+  private left = 0;
+  private wait = 0;
   private readonly re = new Float64Array(MODES);
   private readonly im = new Float64Array(MODES);
   private readonly turnRe = new Float64Array(MODES);
@@ -22,47 +24,51 @@ class Voice {
   private strike = 0;
   private scuff = 0;
   private scuffDecay = 0;
-  private leftEar = 0;
-  private rightEar = 0;
-  private readonly rub: BandPass;
+  private readonly bite: BandPass;
+  private readonly placed: Placed;
 
-  constructor(private readonly rate: number) {
-    this.rub = new BandPass(KNOCK.scuff.hz, KNOCK.scuff.q, rate);
+  constructor(
+    private readonly rate: number,
+    private readonly seed: number,
+    private readonly noise: Noise,
+    private readonly index: number,
+  ) {
+    this.bite = new BandPass(KNOCK.scuff.hz, KNOCK.scuff.q, rate);
+    this.placed = new Placed(placeAt(AXLES[index]!.offset, EARS.floorM, createPlace()), rate);
   }
 
-  begin(seed: number, axle: number, joint: number, speed: number, wait: number): void {
-    const { spread } = KNOCK;
-    const vary = (salt: number, share: number): number => 1 + share * (hash01(seed, joint, 0x6a00 + axle * 32 + salt) - 0.5);
+  begin(joint: number, speed: number, wait: number): void {
+    const { spread, second } = KNOCK;
+    const axle = AXLES[this.index]!;
+    const vary = (salt: number, share: number): number => 1 + share * (hash01(this.seed, joint, 0x6a00 + this.index * 32 + salt) - 0.5);
     const gain = runningGain(speed);
-    const rear = AXLE_OFFSETS[axle]! < 0 ? 1 : 0;
-    const level = KNOCK.level * AXLE_WEIGHTS[axle]! * gain * vary(0, spread.level);
-    const pitch = KNOCK.pitch[axle]! * vary(1, spread.pitch);
+    const level = KNOCK.level * 10 ** (-axle.loss / 20) * gain * vary(0, spread.level) * (axle.second ? second.louder : 1);
+    const pitch = vary(1, spread.pitch);
+    // How bright the brightest mode is left: struck harder, or lost on the way.
+    const top = gain ** KNOCK.harden * 10 ** ((-axle.loss * KNOCK.dulls) / 20) * (axle.second ? second.brighter : 1);
     let longest = 0;
     for (let m = 0; m < MODES; m++) {
       const mode = KNOCK.modes[m]!;
-      const bright = gain ** ((KNOCK.harden * 2 * m) / (MODES - 1));
       const turn = (TAU * mode.hz * pitch) / this.rate;
       const shrink = Math.exp(-1 / (mode.decay * this.rate));
-      this.re[m] = level * mode.level * bright * vary(4 + m, spread.mode);
+      this.re[m] = level * mode.level * top ** (m / (MODES - 1)) * vary(4 + m, spread.mode);
       this.im[m] = 0;
       this.turnRe[m] = Math.cos(turn) * shrink;
       this.turnIm[m] = Math.sin(turn) * shrink;
       longest = Math.max(longest, mode.decay);
     }
     this.struck = 0;
-    this.strike = 1 - Math.exp(-1 / (KNOCK.attack[rear]! * vary(2, spread.attack) * this.rate));
-    this.scuff = level * KNOCK.scuff.level * gain * vary(3, spread.mode);
+    // What comes from further off comes in softer.
+    this.strike = 1 - Math.exp(-1 / (KNOCK.attack * (1 + axle.loss / 4) * vary(2, spread.attack) * this.rate));
+    this.scuff = level * KNOCK.scuff.level * top * vary(3, spread.mode);
     this.scuffDecay = Math.exp(-1 / (KNOCK.scuff.decay * this.rate));
-    // The front bogie is to the left, where the train is bound; the ears are not far apart.
-    const side = Math.max(-1, Math.min(1, AXLE_OFFSETS[axle]! / 14)) * 0.35;
-    this.leftEar = 1 + side;
-    this.rightEar = 1 - side;
     this.wait = wait;
-    this.left = Math.ceil(longest * RINGS_FOR * this.rate);
+    this.left = Math.ceil((longest * RINGS_FOR + EARS.apart) * this.rate);
   }
 
-  /** Adds the knock to both ears. */
-  add(left: Float32Array, right: Float32Array, noise: Noise): void {
+  /** Adds the knock, if one rings, to both ears. */
+  add(left: Float32Array, right: Float32Array): void {
+    if (this.left <= 0) return;
     const { re, im, turnRe, turnIm } = this;
     const from = Math.min(this.wait, left.length);
     this.wait -= from;
@@ -75,36 +81,28 @@ class Voice {
         im[m] = a * turnIm[m]! + b * turnRe[m]!;
         sum += b;
       }
-      sum += this.rub.process(noise.next()) * this.scuff;
+      sum += this.bite.process(this.noise.next()) * this.scuff;
       this.scuff *= this.scuffDecay;
       this.struck += (1 - this.struck) * this.strike;
-      sum *= this.struck;
-      left[i]! += sum * this.leftEar;
-      right[i]! += sum * this.rightEar;
+      this.placed.add(sum * this.struck, left, right, i);
     }
   }
 }
 
-/** The rail joints' knocks: each rings by itself, a little unlike the others. */
+/** The rail joints' knocks, axle by axle: each a little unlike the others. */
 export class Knocks {
-  private readonly voices: readonly Voice[];
-  private next = 0;
+  private readonly voices: readonly AxleVoice[];
 
-  constructor(
-    rate: number,
-    private readonly seed: number,
-    private readonly noise: Noise,
-  ) {
-    this.voices = Array.from({ length: VOICES }, () => new Voice(rate));
+  constructor(rate: number, seed: number, noise: Noise) {
+    this.voices = AXLES.map((_, index) => new AxleVoice(rate, seed, noise, index));
   }
 
-  /** An axle knocks at a joint, `wait` samples from now. */
+  /** An axle (of AXLES) knocks at a joint, `wait` samples from now. */
   strike(axle: number, joint: number, speed: number, wait: number): void {
-    this.voices[this.next]!.begin(this.seed, axle, joint, speed, wait);
-    this.next = (this.next + 1) % VOICES;
+    if (AXLES[axle]!.loss <= KNOCK.faintest) this.voices[axle]!.begin(joint, speed, wait);
   }
 
   add(left: Float32Array, right: Float32Array): void {
-    for (const voice of this.voices) if (voice.left > 0) voice.add(left, right, this.noise);
+    for (const voice of this.voices) voice.add(left, right);
   }
 }

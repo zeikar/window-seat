@@ -2,9 +2,6 @@
 // surfaces. Frequencies in Hz, times in s, levels as amplitudes at the listener (1 is full scale)
 // unless said otherwise. Heard from a seat, windows shut: everything comes up through the floor.
 
-/** The trains to choose between: an inverter's song, or an older train's resistors and growl. */
-export type DriveKind = 'inverter' | 'resistor';
-
 /**
  * How the knocks and the rolling grow with speed: the bump's own gain (sim/sway.ts, 1 at a cruise)
  * to this power. Under 1, so that the ear is spared what the eye sees grow: a ride at full speed is
@@ -12,7 +9,28 @@ export type DriveKind = 'inverter' | 'resistor';
  */
 export const GROWTH = 0.55;
 
-/** One way a knock's floor and wheel ring: pitch, level, and how fast it dies away (to 1/e). */
+/**
+ * The two ears (place.ts):
+ * - `apart`: the longest one ear waits for what the other has heard (s), for notes up to `waitsBelow`
+ *   (Hz): above it an ear goes by loudness, and a wait would only comb the two when summed. Less than a
+ *   head's 0.6 ms, for the same reason;
+ * - `lean`: how far a sound from square on one side leans to that ear, 1 being that ear alone;
+ * - `clear`, `shaded`: what an ear hears up to (Hz), and what the ear behind the head does;
+ * - `middleBelow`: notes under this (Hz) come from no side;
+ * - `nearM`: a sound in the open is at its full level this near (m);
+ * - `floorM`: a bogie under the floor is heard as if this far in front (m): the floor carries it to
+ *   both ears, the nearer the bogie the more.
+ */
+export const EARS = { apart: 0.0003, waitsBelow: 700, lean: 0.72, clear: 16000, shaded: 1700, middleBelow: 170, nearM: 4, floorM: 8 } as const;
+
+/**
+ * What a wheel's sound loses on its way to the seat (train.ts), in dB a metre: through floors and
+ * frames, `near` for the first `nearM` metres and `far` beyond; and along the open `gangway` between the
+ * cars, by which the other car's near wheels come in almost as loud as our own.
+ */
+export const PATH = { near: 2, nearM: 10, far: 0.8, gangway: 0.3 } as const;
+
+/** One way a knock rings: pitch, level, and how fast it dies away (to 1/e). */
 export interface Mode {
   readonly hz: number;
   readonly level: number;
@@ -20,32 +38,36 @@ export interface Mode {
 }
 
 /**
- * The knock of an axle on a rail joint, as a handful of ringing modes, each entered softly: the
- * floor's thump, the body panels' wood, and a little of the wheel's steel.
- * - `attack`: how softly it is struck (s), at the near bogie and at the far one;
- * - `pitch`: the axles' pitches, front bogie first: "ga-tan", then "go-ton" lower and rounder;
+ * The knock of an axle on a rail joint: "ttadak". A tight body, the floor's; and over it the hard,
+ * short part, steel on steel, gone in some 30 ms.
+ * - `attack`: how it is struck (s): soft enough not to click in the ear;
+ * - `second`: a bogie's second axle, against its first: a touch louder and brighter;
+ * - `dulls`: what the way to the seat takes of the brightest mode, for each dB it takes of all;
  * - `spread`: how much each knock differs from the next, as shares, from a hash of its joint;
- * - `harden`: how much brighter it is struck at speed (the high modes' exponent on the speed gain);
- * - `scuff`: the rub of tread on rail in the first moments, as noise.
+ * - `harden`: how much brighter it is struck at speed (the high modes' exponent on the speed's gain);
+ * - `scuff`: the tread's bite on the rail's end, as noise;
+ * - `faintest`: axles that lose more than this (dB) are not heard.
  */
 export const KNOCK = {
-  level: 0.155,
+  level: 0.175,
   modes: [
-    { hz: 58, level: 0.9, decay: 0.075 },
-    { hz: 93, level: 1, decay: 0.07 },
-    { hz: 147, level: 0.85, decay: 0.055 },
-    { hz: 226, level: 0.62, decay: 0.042 },
-    { hz: 341, level: 0.58, decay: 0.034 },
-    { hz: 497, level: 0.44, decay: 0.026 },
-    { hz: 742, level: 0.23, decay: 0.019 },
-    { hz: 1130, level: 0.075, decay: 0.013 },
-    { hz: 1710, level: 0.018, decay: 0.016 },
+    { hz: 104, level: 0.75, decay: 0.026 },
+    { hz: 163, level: 1, decay: 0.025 },
+    { hz: 248, level: 0.9, decay: 0.021 },
+    { hz: 392, level: 0.55, decay: 0.015 },
+    { hz: 655, level: 0.42, decay: 0.011 },
+    { hz: 1080, level: 0.36, decay: 0.008 },
+    { hz: 1690, level: 0.36, decay: 0.0075 },
+    { hz: 2310, level: 0.3, decay: 0.0065 },
+    { hz: 3140, level: 0.2, decay: 0.005 },
   ] satisfies readonly Mode[],
-  attack: [0.0035, 0.006],
-  pitch: [1.06, 0.97, 0.88, 0.81],
-  spread: { level: 0.3, mode: 0.55, pitch: 0.05, attack: 0.5 },
-  harden: 0.7,
-  scuff: { hz: 620, q: 0.8, level: 0.5, decay: 0.02 },
+  attack: 0.0007,
+  second: { louder: 1.16, brighter: 1.3 },
+  dulls: 0.9,
+  spread: { level: 0.25, mode: 0.5, pitch: 0.04, attack: 0.5 },
+  harden: 0.9,
+  scuff: { hz: 2300, q: 0.7, level: 0.55, decay: 0.005 },
+  faintest: 60,
 } as const;
 
 /**
@@ -62,34 +84,47 @@ export const ROLLING = {
   ],
   /** Softened above this (Hz), so that an hour of it never hisses. */
   soft: 520,
-  /** The two ears' share of noise of their own, against what both hear. */
-  width: 0.45,
+  /**
+   * The ears' share of noise of their own, against what both hear: none for the bands under `from`
+   * (Hz). No wider, or a phone's one speaker would lose it.
+   */
+  width: { share: 0.48, from: 150 },
   /** The standing train's own breath: the fans, far off. */
   still: { hz: 150, q: 0.5, level: 0.014 },
 } as const;
 
 /**
- * The inverter train (our own, no real type's). Its motors are fed a sine cut into pulses. The
- * pulses' pitch is a carrier: free and fixed at first, then locked at `pulses` a turn of the
- * motor's field, so that it climbs with the speed and falls back at each change to fewer.
+ * The motors, fed by an inverter (our own, no real type's): a sine cut into pulses. The pulses'
+ * pitch is a carrier: free and fixed at first, then locked at `pulses` a turn of the motor's field,
+ * so that it climbs with the speed and falls back at each change to fewer.
  */
-export const INVERTER = {
-  level: 0.22,
+export const DRIVE = {
+  level: 0.23,
   /** The rolling takes over: from the first speed to the second (m/s) the song falls to `far` of itself. */
-  fades: { from: 4, to: 15, far: 0.2 },
+  fades: { from: 4, to: 15, far: 0.17 },
   /**
-   * The cars whose inverters are heard: this one's, and the next one's, further off. No two run in
-   * step: `tune` shifts a car's frequencies and changes of mode by a share, so that together they shimmer.
+   * The motors heard, by bogie (of BOGIES in train.ts): our car's two and the leading car's near one,
+   * each on an inverter of its own. No two wheels are worn alike: `tune` shifts a unit's frequencies,
+   * `late` where its modes change, both as shares. So together they beat, and pass a change one after another.
    */
-  cars: [
-    { level: 1, tune: 1 },
-    { level: 0.4, tune: 1.007 },
+  units: [
+    { bogie: 2, level: 1, tune: 1, late: 0 },
+    { bogie: 3, level: 0.75, tune: 1.0043, late: 0.02 },
+    { bogie: 1, level: 0.45, tune: 0.9964, late: -0.025 },
   ],
-  /** Slow swells in what comes through the floor (dB), over about `wanderS` seconds. */
-  wander: 2.5,
-  wanderS: 0.7,
+  /** The current's two stages of growing and falling (s each): about a second in all. */
+  current: 0.3,
+  /** The driver eases off before the speed is reached: from the first time left (s) to the second. */
+  easesOff: [2.6, 0.7],
+  /**
+   * What keeps the tones from standing still: the pull's ripple as the rotor and the wheel turn (shares
+   * of the level), its grain (noise up to `grainHz`), and the play in the gears (a share of the pitch).
+   */
+  rough: { rotor: 0.22, wheel: 0.12, grain: 0.34, grainHz: 26, play: 0.0024 },
   /** The field's frequency for a speed: the motor's pole pairs × gear ratio over the wheel (Hz per m/s). */
   fieldPerSpeed: 4.45,
+  /** The wheel's turns a metre. */
+  wheelPerMetre: 0.37,
   /** What the field runs ahead of the rotor by when pulling (Hz). */
   slip: 0.9,
   /** The free carrier (Hz). */
@@ -105,56 +140,30 @@ export const INVERTER = {
   ],
   /** Braking, each change comes this much lower (a share). */
   hysteresis: 0.05,
-  /** How long one mode takes to give way to the next (s). */
-  change: 0.018,
+  /** A change of mode: a slur of the pitch over this long (s), the sound dipping by this share. */
+  change: { seconds: 0.09, dip: 0.5 },
   /** Full voltage is reached at this field frequency (Hz); at rest it is `boost` of it. */
   base: 69,
   boost: 0.16,
   /** Braking by the motors ends between these speeds (m/s); the shoes take the train the rest. */
-  regenEnds: [1.3, 2.2],
-  /** The motor case's resonances: they sing where the pulses pass them. */
-  case: [
-    { hz: 410, width: 90, gain: 1.1 },
-    { hz: 655, width: 130, gain: 1.4 },
-    { hz: 1010, width: 220, gain: 0.8 },
+  regenEnds: [1.3, 2.6],
+  /** What the motors' cases and the floor sing at: a tone swells and fades as it climbs through them. */
+  sings: [
+    { hz: 232, width: 24, gain: 1 },
+    { hz: 338, width: 30, gain: 1.5 },
+    { hz: 462, width: 36, gain: 1.2 },
+    { hz: 640, width: 48, gain: 1.7 },
+    { hz: 868, width: 62, gain: 1.1 },
+    { hz: 1190, width: 90, gain: 0.8 },
   ],
-  /** Below the first a case hardly sounds; above the second the floor lets little through. */
-  passes: [260, 760],
+  /** Between them, this share. */
+  between: 0.3,
+  /** Below the first (Hz) a case hardly sounds; above the second the floor lets little through. */
+  passes: [240, 720],
   /** The field's own hum, at twice its frequency. */
   hum: 0.16,
-  /** The gears: teeth meeting a metre, their level, the share left when the motors rest,
-   *  and how far the pitch wavers (a share), so that a steady cruise holds no steady tone. */
-  gear: { perMetre: 37, level: 0.014, idle: 0.1, waver: 0.012 },
-} as const;
-
-/**
- * The older train: the motor hangs on the axle, its coarse gears growl through the floor, and
- * resistors are cut out one after another as it gathers speed, each a small surge.
- */
-export const RESISTOR = {
-  level: 0.058,
-  /** As the inverter's: the rolling takes over with speed. */
-  fades: { from: 5, to: 16, far: 0.4 },
-  /** Teeth meeting a metre: the growl's pitch, and how many meet in a turn of the motor. */
-  meshPerMetre: 22.6,
-  teeth: 15,
-  harmonics: 10,
-  /** The surges: speeds (m/s) at which a resistor goes, and how far the pull sags before the next. */
-  steps: [0, 0.8, 1.6, 2.4, 3.2, 4, 4.8, 6, 7, 8, 9, 10.2, 12.4],
-  sag: 0.5,
-  /** Swing of the growl with each turn of the motor: of its loudness, and of its phase (rad). */
-  growl: 0.42,
-  wobble: 0.5,
-  /** The gears are always in mesh: the share left with the motors at rest. */
-  idle: 0.1,
-  /** How far the pitch wavers (a share), so that a steady cruise holds no steady tone. */
-  waver: 0.01,
-  case: [
-    { hz: 165, width: 60, gain: 1 },
-    { hz: 295, width: 90, gain: 1.2 },
-    { hz: 520, width: 160, gain: 0.7 },
-  ],
-  passes: [80, 620],
+  /** The gears: teeth meeting a metre, and their level against the song's. */
+  gear: { perMetre: 37, level: 0.07 },
 } as const;
 
 /**
@@ -162,7 +171,7 @@ export const RESISTOR = {
  * air let go once it stands.
  */
 export const BRAKE = {
-  rub: { hz: [290, 640], q: 1.1, level: 0.02, below: { inverter: 2.6, resistor: 9 } },
+  rub: { hz: [290, 640], q: 1.1, level: 0.02, below: 2.8 },
   sigh: { after: 0.7, hz: 1050, q: 0.55, level: 0.085, attack: 0.09, decay: 0.42 },
 } as const;
 
@@ -170,11 +179,11 @@ export const BRAKE = {
  * The whole mix: `level` brings it to about −20 LUFS on a ride; `knee` is how high (of full scale)
  * the limiter lets it through untouched, and `ceiling` what no sample passes (about −1 dB).
  */
-export const MIX = { level: 1.85, knee: 0.65, ceiling: 0.88 } as const;
+export const MIX = { level: 2.05, knee: 0.65, ceiling: 0.88 } as const;
 
 /** The carriage around the listener: a short, soft echo, and shut windows. */
 export const CABIN = {
   /** Above this (Hz) the windows and the seats take the sound away. */
-  closed: 2400,
-  echo: { seconds: 0.32, decay: 0.075, level: 0.32, darkest: 1500 },
+  closed: 5200,
+  echo: { seconds: 0.32, decay: 0.06, level: 0.32, darkest: 1500 },
 } as const;

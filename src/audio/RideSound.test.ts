@@ -34,7 +34,7 @@ class FakeNode extends EventTarget {
 }
 
 class FakeTrain extends FakeNode {
-  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'run'].map((name) => [name, new FakeParam()]));
+  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run'].map((name) => [name, new FakeParam()]));
   constructor(context: FakeContext) {
     super();
     context.train = this;
@@ -117,7 +117,7 @@ afterEach(() => {
 });
 
 const make = (volume?: number): RideSound =>
-  new RideSound({ ride, seed: 7, drive: 'inverter', page, onLost: () => lost++, ...(volume === undefined ? {} : { volume }) });
+  new RideSound({ ride, seed: 7, page, onLost: () => lost++, ...(volume === undefined ? {} : { volume }) });
 
 /** The level faded to, as RideSound's own last node was told. */
 const level = (sound: RideSound): number | undefined => (sound as unknown as { graph: { level: FakeNode } }).graph.level.gain.last;

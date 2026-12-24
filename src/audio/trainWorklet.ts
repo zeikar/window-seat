@@ -1,5 +1,4 @@
 import { createMotion, type Motion } from './motion';
-import type { DriveKind } from './tone';
 import { TrainSynth } from './TrainSynth';
 
 // The audio thread's side of the train: hands TrainSynth the motion the page last told, as
@@ -22,7 +21,7 @@ class TrainProcessor extends AudioWorkletProcessor {
   private readonly motion = createMotion();
   private readonly synth: TrainSynth;
 
-  constructor(options: { processorOptions: { seed: number; drive: DriveKind } }) {
+  constructor(options: { processorOptions: { seed: number } }) {
     super();
     this.synth = new TrainSynth({ sampleRate, ...options.processorOptions });
   }
@@ -35,6 +34,7 @@ class TrainProcessor extends AudioWorkletProcessor {
     motion.past = params.past[0]!;
     motion.speed = params.speed[0]!;
     motion.accel = params.accel[0]!;
+    motion.effort = params.effort[0]!;
     motion.run = params.run[0]!;
     this.synth.render(motion, left, right);
     return true;

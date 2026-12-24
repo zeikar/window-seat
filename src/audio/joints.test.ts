@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { MAX_DT_S, RAIL_JOINT_SPACING, SOUND_SYNC } from '../config';
 import { createRandom } from '../sim/random';
 import { Ride } from '../sim/Ride';
-import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
+import { railJointBump } from '../sim/sway';
 import { JointFollower } from './joints';
 import { createMotion, holdMotion, predictMotion, RideClock } from './motion';
+import { AXLES } from './train';
 
 const RATE = 48_000;
 const BLOCK_S = 128 / RATE;
@@ -70,9 +71,9 @@ function drive({ ride, seconds, frame = () => 1 / 60, before, waking = 0, stray 
     const dt = Math.min(wall, MAX_DT_S);
     const from = ride.distance;
     ride.update(dt);
-    for (let axle = 0; axle < AXLE_OFFSETS.length; axle++) {
-      const a = (from + AXLE_OFFSETS[axle]!) / RAIL_JOINT_SPACING;
-      const b = (ride.distance + AXLE_OFFSETS[axle]!) / RAIL_JOINT_SPACING;
+    for (let axle = 0; axle < AXLES.length; axle++) {
+      const a = (from + AXLES[axle]!.offset) / RAIL_JOINT_SPACING;
+      const b = (ride.distance + AXLES[axle]!.offset) / RAIL_JOINT_SPACING;
       if (Math.floor(b) > Math.floor(a)) bumps.push({ t: now - dt + (dt * (Math.floor(b) - a)) / (b - a), axle, joint: Math.floor(b) });
     }
     if (now < wakes) continue;
@@ -107,7 +108,8 @@ describe('the knocks and the bump', () => {
   it('come from the same crossings: the bump rises where a knock falls', () => {
     const { knocks } = drive({ ride: new Ride({ targetSpeed: 15 }), seconds: 10 });
     for (const { axle, joint } of knocks) {
-      const distance = joint * RAIL_JOINT_SPACING - AXLE_OFFSETS[axle]!;
+      if (!AXLES[axle]!.own) continue;
+      const distance = joint * RAIL_JOINT_SPACING - AXLES[axle]!.offset;
       expect(railJointBump(distance + 0.3) - railJointBump(distance - 0.01)).toBeGreaterThan(0.4);
     }
   });
@@ -188,7 +190,7 @@ describe('the knocks and the bump', () => {
   it('drops what a jump along the line passes over', () => {
     const follower = new JointFollower();
     const heard: number[] = [];
-    const tell = (distance: number): void => follower.tell({ joint: Math.floor(distance / 25), past: distance % 25, speed: 16, accel: 0, run: 1 });
+    const tell = (distance: number): void => follower.tell({ joint: Math.floor(distance / 25), past: distance % 25, speed: 16, accel: 0, effort: 0, run: 1 });
     tell(10);
     follower.advance(0.05, () => heard.push(1));
     tell(5010);

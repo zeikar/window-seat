@@ -1,11 +1,10 @@
 import { Noise } from './dsp';
-import { effortAt, InverterDrive } from './inverter';
+import { InverterDrive } from './inverter';
 import { JointFollower } from './joints';
 import { Knocks } from './knocks';
 import type { Motion } from './motion';
-import { ResistorDrive } from './resistor';
 import { Rolling } from './rolling';
-import { INVERTER, type DriveKind } from './tone';
+import { DRIVE } from './tone';
 
 /** Samples made at a time: a block of the audio thread's. */
 export const BLOCK = 128;
@@ -14,7 +13,6 @@ export interface TrainSynthOptions {
   readonly sampleRate: number;
   /** A valid seed (sim/random.ts): the knocks' and the track's small differences come from it. */
   readonly seed: number;
-  readonly drive: DriveKind;
 }
 
 /**
@@ -27,30 +25,26 @@ export class TrainSynth {
   private readonly rate: number;
   private readonly rolling: Rolling;
   private readonly knocks: Knocks;
-  private readonly motors: readonly (InverterDrive | ResistorDrive)[];
-  private readonly floor = new Float32Array(BLOCK);
+  private readonly motors: readonly InverterDrive[];
 
   constructor(options: TrainSynthOptions) {
-    const { sampleRate, seed, drive } = options;
+    const { sampleRate, seed } = options;
     this.rate = sampleRate;
-    this.rolling = new Rolling(sampleRate, seed, drive, new Noise(seed ^ 0x1f123bb5));
+    this.rolling = new Rolling(sampleRate, seed, new Noise(seed ^ 0x1f123bb5));
     this.knocks = new Knocks(sampleRate, seed, new Noise(seed ^ 0x5a17c9e3));
-    this.motors =
-      drive === 'inverter' ? INVERTER.cars.map((_, car) => new InverterDrive(sampleRate, seed, car)) : [new ResistorDrive(sampleRate, seed)];
+    this.motors = DRIVE.units.map((_, unit) => new InverterDrive(sampleRate, seed, unit));
   }
 
   /** The next BLOCK samples for both ears, `motion` being the ride's as last told. */
   render(motion: Motion, left: Float32Array, right: Float32Array): void {
-    const { follower, floor } = this;
+    const { follower } = this;
     follower.tell(motion);
     follower.advance(BLOCK / this.rate, this.onJoint);
     const { speed } = follower;
-    const effort = effortAt(motion.accel);
+    const { effort } = motion;
     left.fill(0);
-    floor.fill(0);
-    for (const motor of this.motors) motor.add(floor, speed, effort);
-    right.set(floor);
-    left.set(floor);
+    right.fill(0);
+    for (const motor of this.motors) motor.add(left, right, speed, effort);
     this.rolling.add(left, right, follower.position, speed, Math.max(0, -effort));
     this.knocks.add(left, right);
   }

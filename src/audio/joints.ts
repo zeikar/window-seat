@@ -1,14 +1,14 @@
 import { RAIL_JOINT_SPACING, SOUND_SYNC } from '../config';
-import { AXLE_OFFSETS } from '../sim/sway';
-import type { Motion } from './motion';
+import { createMotion, type Motion } from './motion';
+import { AXLES } from './train';
 
-/** Told of an axle crossing a rail joint, at a share (0–1) of the time being stepped over. */
+/** Told of an axle (of AXLES) crossing a rail joint, at a share (0–1) of the time being stepped over. */
 export type OnJoint = (axle: number, joint: number, at: number) => void;
 
 /**
  * Follows the train along the line between the moments the picture tells (motion.ts), and finds
- * every crossing of an axle over a joint, once: the same crossings the carriage bumps to
- * (sim/sway.ts). Pure, and it allocates nothing.
+ * every crossing of the train's axles (train.ts) over a joint, once: for the carriage's own, the same
+ * crossings it bumps to (sim/sway.ts). Pure, and it allocates nothing.
  *
  * Each axle remembers the last joint it knocked at. So a correction that takes the train back a
  * little knocks nothing twice, and one that takes it past a joint knocks at once, a hair late; a
@@ -20,8 +20,8 @@ export class JointFollower {
   speed = 0;
   accel = 0;
 
-  private readonly passed = new Float64Array(AXLE_OFFSETS.length);
-  private readonly told: Motion = { joint: NaN, past: 0, speed: 0, accel: 0, run: 0 };
+  private readonly passed = new Float64Array(AXLES.length);
+  private readonly told: Motion = { ...createMotion(), joint: NaN };
   /** Time rolled on since the motion was last told (s). */
   private alone = 0;
   private primed = false;
@@ -34,6 +34,7 @@ export class JointFollower {
       motion.past === told.past &&
       motion.speed === told.speed &&
       motion.accel === told.accel &&
+      motion.effort === told.effort &&
       motion.run === told.run
     ) {
       return;
@@ -42,6 +43,7 @@ export class JointFollower {
     told.past = motion.past;
     told.speed = motion.speed;
     told.accel = motion.accel;
+    told.effort = motion.effort;
     told.run = motion.run;
     const position = motion.joint * RAIL_JOINT_SPACING + motion.past;
     // A pause may take back a moment that already sounded: the bump is still to come, and so is
@@ -75,12 +77,12 @@ export class JointFollower {
       const last = this.passed[i]!;
       if (joint <= last) continue;
       this.passed[i] = joint;
-      const left = joint * RAIL_JOINT_SPACING - (from + AXLE_OFFSETS[i]!);
+      const left = joint * RAIL_JOINT_SPACING - (from + AXLES[i]!.offset);
       onJoint(i, joint, step > 0 ? Math.min(Math.max(left / step, 0), 1) : 0);
     }
   }
 
   private jointBehind(axle: number): number {
-    return Math.floor((this.position + AXLE_OFFSETS[axle]!) / RAIL_JOINT_SPACING);
+    return Math.floor((this.position + AXLES[axle]!.offset) / RAIL_JOINT_SPACING);
   }
 }

@@ -1,8 +1,9 @@
 import { SOUND_SYNC } from '../config';
 import { createRandom } from '../sim/random';
+import { TAU } from './dsp';
 import { limit } from './limit';
 import { createMotion, holdMotion, predictMotion, RideClock, type Motion, type SoundingRide } from './motion';
-import { CABIN, MIX, type DriveKind } from './tone';
+import { CABIN, EARS, MIX, ROLLING } from './tone';
 import { BLOCK } from './TrainSynth';
 import workletUrl from './trainWorklet?worker&url';
 
@@ -17,7 +18,6 @@ import workletUrl from './trainWorklet?worker&url';
 
 export interface SoundGraphOptions {
   readonly seed: number;
-  readonly drive: DriveKind;
 }
 
 /** Inputs this far over full scale are still bent, not cut. */
@@ -119,21 +119,27 @@ function limiterCurve(): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-/** The carriage's own short echo: noise dying away, its high end first, a little unlike in each ear. */
+/**
+ * The carriage's own short echo: noise dying away, its high end first. The ears share most of it, and
+ * all of its low end, so that one speaker keeps it whole.
+ */
 function cabinEcho(context: BaseAudioContext, seed: number): AudioBuffer {
   const { seconds, decay, darkest } = CABIN.echo;
   const rate = context.sampleRate;
   const buffer = new AudioBuffer({ length: Math.round(seconds * rate), numberOfChannels: 2, sampleRate: rate });
   const random = createRandom((seed ^ 0x3c6ef372) >>> 0);
-  for (let channel = 0; channel < 2; channel++) {
-    const data = buffer.getChannelData(channel);
-    let smooth = 0;
-    for (let i = 0; i < data.length; i++) {
-      const t = i / rate;
-      const open = darkest * (0.4 + 0.6 * Math.exp(-t / decay));
-      smooth += (random.range(-1, 1) - smooth) * Math.min(1, (Math.PI * 2 * open) / rate);
-      data[i] = smooth * Math.exp(-t / decay) * Math.min(1, t / 0.004);
-    }
+  const [left, right] = [buffer.getChannelData(0), buffer.getChannelData(1)];
+  let [shared, own, ownLow] = [0, 0, 0];
+  for (let i = 0; i < left.length; i++) {
+    const t = i / rate;
+    const share = Math.min(1, (TAU * darkest * (0.4 + 0.6 * Math.exp(-t / decay))) / rate);
+    shared += (random.range(-1, 1) - shared) * share;
+    own += (random.range(-1, 1) - own) * share;
+    ownLow += (own - ownLow) * Math.min(1, (TAU * 2 * EARS.middleBelow) / rate);
+    const fall = Math.exp(-t / decay) * Math.min(1, t / 0.004);
+    const side = (own - ownLow) * ROLLING.width.share;
+    left[i] = (shared + side) * fall;
+    right[i] = (shared - side) * fall;
   }
   return buffer;
 }

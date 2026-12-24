@@ -1,7 +1,6 @@
 import { SOUND_FADE } from '../config';
 import { SoundGraph } from './graph';
 import type { SoundingRide } from './motion';
-import type { DriveKind } from './tone';
 
 /** The parts of the document the sound heeds. */
 export type SoundPage = Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
@@ -9,7 +8,6 @@ export type SoundPage = Pick<Document, 'visibilityState' | 'addEventListener' | 
 export interface RideSoundOptions {
   readonly ride: SoundingRide;
   readonly seed: number;
-  readonly drive: DriveKind;
   readonly page: SoundPage;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
@@ -102,8 +100,8 @@ export class RideSound {
     try {
       context = new AudioContext();
       this.context = context;
-      const { seed, drive, page } = this.options;
-      const graph = await SoundGraph.build(context, { seed, drive });
+      const { seed, page } = this.options;
+      const graph = await SoundGraph.build(context, { seed });
       // Turned off meanwhile.
       if (this.context !== context) return;
       graph.level.gain.value = 0;

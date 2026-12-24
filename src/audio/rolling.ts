@@ -1,6 +1,5 @@
 import { valueNoise1D } from '../sim/random';
 import { approach, BandPass, runningGain, smoothstep, TAU, type Noise } from './dsp';
-import type { DriveKind } from './tone';
 import { BRAKE, ROLLING } from './tone';
 
 /** Filtered noise with a level that glides over each block. */
@@ -45,7 +44,6 @@ export class Rolling {
   constructor(
     private readonly rate: number,
     private readonly seed: number,
-    private readonly drive: DriveKind,
     private readonly noise: Noise,
   ) {
     this.soften = approach(1 / rate, 1 / (TAU * ROLLING.soft));
@@ -72,7 +70,7 @@ export class Rolling {
       const drift = band.drift * (2 * valueNoise1D(this.seed, 0x7011 + i, distance / band.wave) - 1);
       const level = moving * band.level * pace ** band.power * 10 ** (drift / 20);
       this.bands[i]!.middle.add(middle, noise, level);
-      this.bands[i]!.side.add(side, noise, level * ROLLING.width);
+      if (band.hz >= ROLLING.width.from) this.bands[i]!.side.add(side, noise, level * ROLLING.width.share);
     }
     this.still.add(middle, noise, ROLLING.still.level);
     for (let i = 0; i < left.length; i++) {
@@ -82,7 +80,7 @@ export class Rolling {
 
     this.braking += (braking - this.braking) * approach(dt, 0.3);
     const { rub, sigh } = BRAKE;
-    const below = rub.below[this.drive];
+    const { below } = rub;
     // Pressed by the last few km/h, and gone as the wheels come to rest.
     const pressed = this.braking * (1 - smoothstep(below * 0.55, below * 1.3, speed)) * Math.sqrt(smoothstep(0, 1.1, speed));
     for (const hiss of this.rub) hiss.add(middle, noise, rub.level * pressed);

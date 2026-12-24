@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { CRUISE_SPEED, RAIL_JOINT_SPACING, SPEED_MAX } from '../config';
+import { CRUISE_SPEED, SPEED_MAX } from '../config';
+import { Noise } from './dsp';
+import { Knocks } from './knocks';
 import { limit } from './limit';
 import { createMotion, predictMotion } from './motion';
-import { MIX, type DriveKind } from './tone';
+import { MIX } from './tone';
+import { OWN_FROM } from './train';
 import { BLOCK, TrainSynth } from './TrainSynth';
 
 const RATE = 48_000;
 
 /** Seconds of the train from a distance, at an acceleration (m/s²), told of its motion 60 times a second. */
-function hear(seconds: number, speed: number, { accel = 0, drive = 'inverter' as DriveKind, distance = 1200, seed = 7 } = {}): Float32Array {
-  const synth = new TrainSynth({ sampleRate: RATE, seed, drive });
+function hear(seconds: number, speed: number, { accel = 0, distance = 1200, seed = 7 } = {}): Float32Array {
+  const synth = new TrainSynth({ sampleRate: RATE, seed });
   const motion = createMotion();
   const out = new Float32Array(Math.floor((seconds * RATE) / BLOCK) * BLOCK);
   const right = new Float32Array(BLOCK);
-  const ride = { distance, speed, acceleration: accel };
+  const ride = { distance, speed, acceleration: accel, targetSpeed: SPEED_MAX };
   for (let at = 0; at < out.length; at += BLOCK) {
     const t = at / RATE;
     if (at % (BLOCK * 6) === 0) predictMotion(ride, t, motion);
@@ -44,20 +47,28 @@ describe('TrainSynth', () => {
   });
 
   it('makes no two knocks alike', () => {
-    // Knock and all: the same axle at joints one after another.
-    const x = hear(12, CRUISE_SPEED);
-    const every = Math.round((RAIL_JOINT_SPACING / CRUISE_SPEED) * RATE);
-    const first = Math.round(((RAIL_JOINT_SPACING - 2.85) / CRUISE_SPEED) * RATE);
-    const knocks = Array.from({ length: 7 }, (_, i) => loudness(x, first + i * every, first + i * every + 0.06 * RATE));
-    for (let i = 1; i < knocks.length; i++) expect(Math.abs(knocks[i]! / knocks[i - 1]! - 1)).toBeGreaterThan(0.001);
+    // The same axle at joints one after another, the noise in them being the same each time.
+    const knock = (joint: number): Float32Array => {
+      const [left, right] = [new Float32Array(RATE / 10), new Float32Array(RATE / 10)];
+      const knocks = new Knocks(RATE, 7, new Noise(1));
+      knocks.strike(OWN_FROM, joint, CRUISE_SPEED, 0);
+      knocks.add(left, right);
+      return left;
+    };
+    for (let joint = 50; joint < 60; joint++) {
+      const [a, b] = [knock(joint), knock(joint + 1)];
+      expect(loudness(a.map((x, i) => x - b[i]!))).toBeGreaterThan(loudness(a) * 0.05);
+      expect(Math.abs(20 * Math.log10(loudness(a) / loudness(b)))).toBeLessThan(4);
+      expect(knock(joint)).toEqual(a);
+    }
   });
 
   it('sighs once after it stops, and not when the ride begins standing', () => {
-    const synth = new TrainSynth({ sampleRate: RATE, seed: 7, drive: 'inverter' });
+    const synth = new TrainSynth({ sampleRate: RATE, seed: 7 });
     const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
     const play = (seconds: number, speed: number): number[] =>
       Array.from({ length: Math.round((seconds * RATE) / BLOCK) }, () => {
-        synth.render({ joint: 10, past: 3, speed, accel: 0, run: 1 }, left, right);
+        synth.render({ joint: 10, past: 3, speed, accel: 0, effort: 0, run: 1 }, left, right);
         return loudness(left);
       });
     const peak = (x: number[]): number => Math.max(...x);
@@ -67,13 +78,28 @@ describe('TrainSynth', () => {
     expect(peak(play(6, 0).slice(-1000))).toBeLessThan(breath * 1.5);
   });
 
-  for (const drive of ['inverter', 'resistor'] as const) {
-    it(`never clips: ${drive}`, () => {
-      for (const speed of [4, CRUISE_SPEED, 120 / 3.6]) {
-        for (const x of hear(2, speed, { accel: 0.6, drive })) expect(Math.abs(limit(x * MIX.level * 2))).toBeLessThanOrEqual(MIX.ceiling);
+  it('never clips', () => {
+    for (const speed of [4, CRUISE_SPEED, 120 / 3.6]) {
+      for (const x of hear(2, speed, { accel: 0.6 })) expect(Math.abs(limit(x * MIX.level * 2))).toBeLessThanOrEqual(MIX.ceiling);
+    }
+  });
+
+  it('keeps its sound when both ears are summed for one speaker', () => {
+    const synth = new TrainSynth({ sampleRate: RATE, seed: 7 });
+    const motion = createMotion();
+    const ride = { distance: 1200, speed: 8, acceleration: 0.6, targetSpeed: SPEED_MAX };
+    const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    let [both, mono] = [0, 0];
+    for (let at = 0; at < 6 * RATE; at += BLOCK) {
+      predictMotion(ride, at / RATE, motion);
+      synth.render(motion, left, right);
+      for (let i = 0; i < BLOCK; i++) {
+        both += (left[i]! ** 2 + right[i]! ** 2) / 2;
+        mono += ((left[i]! + right[i]!) / 2) ** 2;
       }
-    });
-  }
+    }
+    expect(10 * Math.log10(mono / both)).toBeGreaterThan(-1.5);
+  });
 });
 
 describe('the limiter', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SPEED_MAX } from '../config';
 import { carrierAt, depthAt, InverterDrive, pulsesAt, pulseVoltage } from './inverter';
-import { INVERTER } from './tone';
+import { DRIVE } from './tone';
 
 const TAU = Math.PI * 2;
 
@@ -56,11 +56,11 @@ describe('the modes', () => {
       last = now;
     }
     // The first lock takes over from the free carrier at its own pitch; the later ones fall.
-    expect(falls).toHaveLength(INVERTER.modes.length - 2);
+    expect(falls).toHaveLength(DRIVE.modes.length - 2);
   });
 
   it('change a little later on the way down, so that no speed flutters between two', () => {
-    for (const { from, pulses } of INVERTER.modes) {
+    for (const { from, pulses } of DRIVE.modes) {
       expect(pulsesAt(from, false)).toBe(pulses);
       expect(pulsesAt(from * 0.97, true)).toBe(pulses);
       expect(pulsesAt(from * 0.97, false)).not.toBe(pulses);
@@ -68,7 +68,7 @@ describe('the modes', () => {
   });
 
   it('reach the full voltage and no more', () => {
-    expect(depthAt(0)).toBe(INVERTER.boost);
+    expect(depthAt(0)).toBe(DRIVE.boost);
     expect(depthAt(200)).toBe(1);
   });
 });
@@ -78,8 +78,9 @@ describe('InverterDrive', () => {
   /** Half a second at a steady speed and effort, once it has settled. */
   const steady = (speed: number, effort: number): Float32Array => {
     const drive = new InverterDrive(rate, 7, 0);
-    const out = new Float32Array(rate / 2 + 128 * 200);
-    for (let at = 0; at + 128 <= out.length; at += 128) drive.add(out.subarray(at, at + 128), speed, effort);
+    const out = new Float32Array(rate / 2 + 128 * 800);
+    const right = new Float32Array(128);
+    for (let at = 0; at + 128 <= out.length; at += 128) drive.add(out.subarray(at, at + 128), right, speed, effort);
     return out.subarray(out.length - rate / 2);
   };
   const loudness = (x: Float32Array): number => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length);
@@ -99,5 +100,22 @@ describe('InverterDrive', () => {
       const all = loudness(x);
       for (let hz = 4000; hz < 24_000; hz += 502) expect(strengthAt(x, hz, rate), `${hz} Hz at ${speed} m/s`).toBeLessThan(all * 0.01);
     }
+  });
+
+  it('takes about a second to come in and to go, without a step', () => {
+    const drive = new InverterDrive(rate, 7, 0);
+    const window = 128 * 38;
+    const levels: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const out = new Float32Array(window);
+      const right = new Float32Array(128);
+      for (let at = 0; at < window; at += 128) drive.add(out.subarray(at, at + 128), right, 2, i < 30 ? 1 : 0);
+      levels.push(loudness(out));
+    }
+    const full = loudness(steady(2, 1));
+    expect(levels[1]!).toBeLessThan(full * 0.4);
+    expect(levels[14]!).toBeGreaterThan(full * 0.6);
+    expect(levels[31]!).toBeGreaterThan(full * 0.5);
+    expect(levels[55]!).toBeLessThan(full * 0.05);
   });
 });
