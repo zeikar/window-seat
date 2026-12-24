@@ -126,7 +126,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, PLATFORM_HEIGHT_M + 1.5, -(p.lateral0 - BLOCK.frontM + BLOCK.backM) + 0.2, BLOCK.widthM / 2 - 0.35, 1.5, 0.34);
     } else if (p.kind === 'wagon') {
       // Its own lamp, on the wall behind its open door.
-      pools.add(GLOW.wall, 'window', stationLampMoment(chunk, x), x, p.bottom + 1.5, -p.lateral0 - 0.45, 0.62, 1.1, 0.5);
+      pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, p.bottom + 1.5, -p.lateral0 - 0.45, 0.62, 1.1, 0.36);
     } else if (p.kind === 'vending') {
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
     }
