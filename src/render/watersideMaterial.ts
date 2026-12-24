@@ -1,5 +1,5 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { FIELD_TILE_M, GRASS_CREEP_M, LAND_SWELL, MIDDLE_BAND_MIN, SURF_WIDTH_M } from '../config';
+import { FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SURF_WIDTH_M } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
@@ -138,8 +138,10 @@ void main() {
     // Meadow: grass strokes softened into a flat, lush green.
     vec3 grass = texture2D(uGrass, vLocal / uGrassTile).rgb * uGrassTint;
     vec3 meadow = mix(uGrassMid, grass, 0.45) * uMeadow;
-    // The land's, as render/worldMaterials.ts has it: the verge's, or by the line the embankment's.
-    vec3 verge = mix(uGrassMid, grass, 0.7) * mix(uFieldTint[0], uFieldTint[1], mix(1.0, 0.5, smoothstep(MIDDLE_FROM - 1.0, MIDDLE_FROM + 1.0, vLocal.y)));
+    // The land's, as render/worldMaterials.ts has it: the verge's, or by the line the embankment's, in its smaller tiles.
+    float far = smoothstep(MIDDLE_FROM - 1.0, MIDDLE_FROM + 1.0, vLocal.y);
+    if (land > 0.0 && far < 1.0) grass = mix(texture2D(uGrass, vLocal / GROUND_TILE).rgb * uGrassTint, grass, far);
+    vec3 verge = mix(uGrassMid, grass, 0.7) * mix(uFieldTint[0], uFieldTint[1], mix(1.0, 0.5, far));
     color = mix(meadow, verge, land) * light + lift;
   }
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
@@ -198,6 +200,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       FORM_GRASS: LAND_FORM.grass.toFixed(3),
       CREEP_M: GRASS_CREEP_M.valley.toFixed(1),
       MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
+      GROUND_TILE: GROUND_TILE_M.toFixed(1),
       MEADOW_SWELL: LAND_SWELL.toFixed(1),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
     },
