@@ -116,7 +116,7 @@ function riding({ station, reduced = false }: { station?: StationFeature; reduce
       crew.frame(DT);
     }
   };
-  return { ride, crew, run, words, motion };
+  return { ride, crew, run, words, motion, graph };
 }
 
 describe('the guard and the station together', () => {
@@ -173,6 +173,18 @@ describe('the guard and the station together', () => {
       expect(words.filter((word) => word.meeting).at(0)!.meeting).toEqual({ ...meetingAt(SEED, station, reduced), stop: station.stop });
     }
   }, 30_000);
+
+  it("tell the audio thread how far the station's doors stand open, for the rain beyond them (#191)", () => {
+    const { ride, run, graph } = riding();
+    run(() => ride.state === 'STOPPED' && ride.dwellRemaining < 4);
+    expect(graph.doors).toBe(1);
+    run(() => ride.state === 'RUNNING');
+    expect(graph.doors).toBe(0);
+    run(() => ride.state === 'STOPPED');
+    expect(graph.doors).toBe(0);
+    run(() => ride.dwellRemaining < STATION_DWELL_S / 2);
+    expect(graph.doors).toBe(1);
+  });
 
   it('are both gone when the sound is, and so is who looks out for what passes', () => {
     const { crew, ride, run, words } = riding();

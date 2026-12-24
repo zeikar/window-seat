@@ -1,4 +1,5 @@
 import { SOUND_FADE } from '../config';
+import type { Weather } from '../sim/Weather';
 import { SoundGraph } from './graph';
 import type { SoundingRide } from './motion';
 
@@ -21,6 +22,8 @@ export interface RideSoundOptions {
   readonly time?: () => number;
   /** How long it has stood, which the train met at a station goes by. */
   readonly stood?: () => number;
+  /** The weather outside, which the rain is heard by; clear unless given. */
+  readonly weather?: Weather;
   readonly page: SoundPage;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
@@ -120,8 +123,8 @@ export class RideSound {
     try {
       context ??= new AudioContext();
       this.context = context;
-      const { seed, page, time, stood } = this.options;
-      const graph = await SoundGraph.build(context, { seed, ...(time ? { time } : {}), ...(stood ? { stood } : {}) });
+      const { seed, page, time, stood, weather } = this.options;
+      const graph = await SoundGraph.build(context, { seed, ...(time ? { time } : {}), ...(stood ? { stood } : {}), ...(weather ? { weather } : {}) });
       // Turned off meanwhile.
       if (this.context !== context) return;
       graph.level.gain.value = 0;
