@@ -244,8 +244,8 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
 // The settings menu in two tests (#78): picking and keeping a preset, which switches the
 // renderer to Medium and draws its frames from then on, and closing the menu, which switches
 // nothing, so its many waits for the bar run on Low's cheap frames. Every preset's switch is
-// covered by the Q cycle above. Both draw at 640×360, where the menu (about 240 px tall) still
-// fits above the bar, so the frames each action waits for stay cheap on SwiftShader.
+// covered by the Q cycle above. Both draw at 640×360, where the menu
+// scrolls above the bar, so the frames each action waits for stay cheap on SwiftShader.
 test('the settings menu picks the quality, moves by the arrows and persists the choice', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
@@ -289,7 +289,7 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
   // its heading keeps focus on the option, and with focus off the options (as where a browser
   // does not focus a clicked button) Space is swallowed and the arrows move into the list.
   // Neither pauses the ride nor changes its speed.
-  await page.locator('.ws-menu-heading').click();
+  await page.locator('#settings-quality-heading').click();
   await expect(menu).toBeVisible();
   await expect(item('medium')).toBeFocused();
   await page.keyboard.press('ArrowUp');
@@ -312,6 +312,46 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
   await page.goto('./?seed=7&freeze=500');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__windowSeat!.quality)).toEqual({ choice: 'auto', preset: 'medium', dprCap: 1.25 });
+  expect(errors).toEqual([]);
+});
+
+test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins over it', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  // Frozen: no time passes, so auto holds the golden hour and a choice comes all at once. How the day
+  // passes, and how a choice comes while riding, are held in src/sim/DayClock.test.ts and src/render/PassingDay.test.ts.
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  const now = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      return { auto: h.time.auto, azimuth: h.sun!.azimuthDeg, stored: localStorage.getItem('window-seat.time') };
+    });
+  const [golden, day] = [60, 152];
+  expect(await now()).toEqual({ auto: true, azimuth: golden, stored: null });
+  await page.keyboard.press('t');
+  await expect(page.locator('#settings-status')).toHaveText('Time: Day');
+  await expect.poll(now, RENDER_WAIT).toEqual({ auto: false, azimuth: day, stored: 'day' });
+  await expect(page.locator('#settings-button')).toHaveAttribute('title', 'Settings · Quality: Low (Q) · Time: Day (T)');
+
+  await wakeControls(page);
+  await page.locator('#settings-button').click();
+  const item = (choice: string) => page.locator(`#settings-time-${choice}`);
+  await expect(item('day')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#settings-quality-low')).toHaveAttribute('aria-checked', 'true');
+  await item('golden').click();
+  await expect(item('golden')).toHaveAttribute('aria-checked', 'true');
+  await expect(item('day')).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(now, RENDER_WAIT).toEqual({ auto: false, azimuth: golden, stored: 'golden' });
+
+  // The choice is kept; one in the URL wins over it, for that visit.
+  await item('day').click();
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  expect(await now()).toEqual({ auto: false, azimuth: day, stored: 'day' });
+  await page.goto('./?seed=7&freeze=500&time=golden');
+  await started(page);
+  expect(await now()).toEqual({ auto: false, azimuth: golden, stored: 'day' });
   expect(errors).toEqual([]);
 });
 

@@ -1,10 +1,11 @@
 import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_HIDE_DELAY_MS } from '../config';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
+import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
 
 // The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Settings and
-// Fullscreen buttons plus the keyboard (Space, Up / Down, Q, F). Settings opens a menu above
-// the bar, in sections (Quality first; later settings add theirs). The controls and the cursor
+// Fullscreen buttons plus the keyboard (Space, Up / Down, Q, T, F). Settings opens a menu above
+// the bar, in sections (Quality, Time of day). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
 // never while the menu is open. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
@@ -35,10 +36,20 @@ export interface QualityControl {
   subscribe?(listener: () => void): () => void;
 }
 
+/** The time of day the settings menu sets and T cycles (render/timeOfDay.ts, TimeOfDay). */
+export interface TimeControl {
+  /** The rider's choice: an hour held, or `auto`, the passing day. */
+  readonly choice: TimeChoice;
+  /** Choose, putting it in force and keeping it for the next visit. */
+  set(choice: TimeChoice): void;
+  /** Move to the next choice, the same way. */
+  cycle(): void;
+}
+
 // ---------------------------------------------------------------------------------------
 // Pure logic
 
-export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality';
+export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality' | 'time';
 
 /** The parts of a `KeyboardEvent` the key map reads. */
 export interface KeyLike {
@@ -55,12 +66,13 @@ export interface KeyLike {
 const LETTER_ACTIONS: readonly (readonly [letter: string, code: string, action: KeyAction])[] = [
   ['f', 'KeyF', 'fullscreen'],
   ['q', 'KeyQ', 'quality'],
+  ['t', 'KeyT', 'time'],
 ];
 
 /**
  * The control a key press triggers, or null. Shortcuts with Ctrl, Cmd or Alt are left to the
- * browser (Cmd+F is find), and a held Space, F or Q does not repeat; Up / Down do. On
- * non-Latin layouts F and Q are matched by the physical key, except while an IME is composing.
+ * browser (Cmd+F is find), and a held Space, F, Q or T does not repeat; Up / Down do. On
+ * non-Latin layouts F, Q and T are matched by the physical key, except while an IME is composing.
  */
 export function keyAction(event: KeyLike): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -242,6 +254,13 @@ export function qualityStatus(choice: QualityChoice, preset: QualityPreset): str
   return `Quality: ${qualityOptionText(choice, choice, preset)}`;
 }
 
+const TIME_NAMES: Readonly<Record<TimeChoice, string>> = { auto: 'Auto', day: 'Day', golden: 'Evening' };
+
+/** What the time of day reads as, for the settings button's tooltip and screen readers. */
+export function timeStatus(choice: TimeChoice): string {
+  return `Time: ${TIME_NAMES[choice]}`;
+}
+
 /**
  * Where focus moves among a menu's `count` items from item `index` (-1 for none) on a key:
  * Down / Up to the next / previous (wrapping), Home / End to the first / last. Null for any
@@ -265,7 +284,7 @@ export function menuFocusTarget(key: string, index: number, count: number): numb
 
 /**
  * One section of the settings menu: a heading over a list of radio options, one of them the
- * current. Quality is the first; later settings (the time of day) add their own.
+ * current.
  */
 export interface SettingsSection<T extends string = string> {
   /** Unique within the menu; ids are derived from it. */
@@ -289,6 +308,18 @@ export function qualitySection(quality: QualityControl): SettingsSection<Quality
     current: () => quality.choice,
     text: (option) => qualityOptionText(option, quality.choice, quality.preset),
     select: (option) => quality.set(option),
+  };
+}
+
+/** The settings menu's time section, over a time control. */
+export function timeSection(time: TimeControl): SettingsSection<TimeChoice> {
+  return {
+    id: 'time',
+    heading: 'Time of day',
+    options: TIME_CHOICES,
+    current: () => time.choice,
+    text: (option) => TIME_NAMES[option],
+    select: (option) => time.set(option),
   };
 }
 
@@ -497,6 +528,8 @@ export interface ControlsOptions {
    * (and the settings button with them, while the menu has no other section).
    */
   readonly quality?: QualityControl | null;
+  /** The time of day the menu sets and T cycles; null or omitted leaves both out. */
+  readonly time?: TimeControl | null;
   readonly hideDelayMs?: number;
 }
 
@@ -509,6 +542,8 @@ export interface Controls {
   changeSpeed(direction: 1 | -1): void;
   /** Move to the next quality choice (a no-op without a quality control). */
   cycleQuality(): void;
+  /** Move to the next time of day (a no-op without a time control). */
+  cycleTime(): void;
   /** The settings menu is open. */
   readonly settingsOpen: boolean;
   /** Open the settings menu, focusing its current option; or close it (focus back on the button). */
@@ -567,7 +602,10 @@ export function installControls(options: ControlsOptions): Controls {
   speed.append(slower, speedValue, faster);
 
   const quality = options.quality ?? null;
-  const sections: SettingsSection[] = quality ? [qualitySection(quality) as SettingsSection] : [];
+  const time = options.time ?? null;
+  const sections: SettingsSection[] = [];
+  if (quality) sections.push(qualitySection(quality) as SettingsSection);
+  if (time) sections.push(timeSection(time) as SettingsSection);
   const settingsButton = button(doc, 'ws-button', 'settings-button');
   settingsButton.innerHTML = ICONS.settings;
   settingsButton.hidden = sections.length === 0;
@@ -606,7 +644,7 @@ export function installControls(options: ControlsOptions): Controls {
     menu.append(group);
   }
 
-  // Q changes the quality without the menu: say so to screen readers.
+  // Q and T change a setting without the menu: say so to screen readers.
   const status = doc.createElement('span');
   status.className = 'ws-visually-hidden';
   status.id = 'settings-status';
@@ -626,7 +664,11 @@ export function installControls(options: ControlsOptions): Controls {
     fullscreenButton.innerHTML = active ? ICONS.exitFullscreen : ICONS.enterFullscreen;
     setLabel(fullscreenButton, active ? 'Exit fullscreen' : 'Fullscreen', 'F');
     settingsButton.setAttribute('aria-label', 'Settings');
-    settingsButton.title = quality ? `Settings · ${qualityStatus(quality.choice, quality.preset)} (Q)` : 'Settings';
+    settingsButton.title = [
+      'Settings',
+      ...(quality ? [`${qualityStatus(quality.choice, quality.preset)} (Q)`] : []),
+      ...(time ? [`${timeStatus(time.choice)} (T)`] : []),
+    ].join(' · ');
     for (const { section, option, el } of items) {
       el.textContent = section.text(option);
       el.setAttribute('aria-checked', String(section.current() === option));
@@ -739,6 +781,12 @@ export function installControls(options: ControlsOptions): Controls {
       render();
       status.textContent = qualityStatus(quality.choice, quality.preset);
     },
+    cycleTime() {
+      if (!time) return;
+      time.cycle();
+      render();
+      status.textContent = timeStatus(time.choice);
+    },
     get settingsOpen() {
       return menuOpen;
     },
@@ -798,6 +846,7 @@ export function installControls(options: ControlsOptions): Controls {
     if (action === 'pause') controls.togglePause();
     else if (action === 'fullscreen') controls.toggleFullscreen();
     else if (action === 'quality') controls.cycleQuality();
+    else if (action === 'time') controls.cycleTime();
     else controls.changeSpeed(action === 'faster' ? 1 : -1);
   };
 

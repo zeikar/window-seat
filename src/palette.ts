@@ -66,6 +66,11 @@ export interface Palette {
   readonly skyLightChroma: number;
   /** The three ramp bands, shadow → mid → lit, in increasing `from`. */
   readonly ramp: readonly [RampStop, RampStop, RampStop];
+  /**
+   * How far (`N·L`) a band blends into the next to either side of its edge: 0, crisp, at an hour one stays
+   * in. Between two hours the day softens it (config.ts, DAY_RAMP_SOFT).
+   */
+  readonly rampSoft: number;
   /** The sun-side rim's strength (×sun colour) on silhouettes turned to the sun (render/surface.ts). */
   readonly rimIntensity: number;
   /** Scales the sun's specular highlight (GGX) on every surface: 1 is physical. */
@@ -263,6 +268,7 @@ export const GOLDEN_HOUR: Palette = {
     { from: 0.15, level: 0.75 },
     { from: 0.5, level: 1 },
   ],
+  rampSoft: 0,
   rimIntensity: 1,
   specularIntensity: 1,
 
@@ -376,6 +382,7 @@ export const SUMMER_DAY: Palette = {
     { from: 0.1, level: 0.8 },
     { from: 0.4, level: 1 },
   ],
+  rampSoft: 0,
 
   cloudSun: 1,
   cloudShade: 0xa6d3ee,
