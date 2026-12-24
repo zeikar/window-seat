@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StopRequest, StopSounds } from './stage';
 import { Workshop, type Job, type StopWorker } from './Workshop';
 
-const request = (station: number): StopRequest => ({ seed: 7, station, doors: 'right', hour: 'day', opening: false });
+const request = (station: number): StopRequest => ({ seed: 7, station, stop: 9000, doors: 'right', hour: 'day', opening: false });
 const sounds = {} as StopSounds;
 
 function shop() {

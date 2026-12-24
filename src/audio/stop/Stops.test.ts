@@ -300,7 +300,7 @@ describe('the sounds of a stop, against the ride', () => {
   it('stop with the first frame in motion, whoever drives them', () => {
     started.length = 0;
     const sound = new StopSound(clock as unknown as BaseAudioContext, new FakeNode() as unknown as AudioNode);
-    const request: StopRequest = { seed: SEED, station: 3, doors: 'left', hour: 'dusk', opening: false };
+    const request: StopRequest = { seed: SEED, station: 3, stop: 9000, doors: 'left', hour: 'dusk', opening: false };
     sound.station({ dwell: STATION_DWELL_S, opening: false, melody: true }, sounds(request));
     sound.frame({ state: 'STOPPED', dwellRemaining: 2, paused: false });
     expect(started.some((s) => s.name === 'shut' && s.at(clock.currentTime))).toBe(true);

@@ -277,6 +277,11 @@ export class World {
     return this.update(distance, 0, Number.POSITIVE_INFINITY);
   }
 
+  /** Seconds of ride time since the world was made, as the layers see them (LayerFrame.time). */
+  get time(): number {
+    return this.frame.time;
+  }
+
   get poleDensity(): number {
     return this.density;
   }

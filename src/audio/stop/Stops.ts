@@ -90,7 +90,7 @@ export class Stops {
     this.hour = this.options.hour();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
-    maker.make({ seed, station: station.id, doors: station.doors, hour: this.hour, opening }, (sounds) => {
+    maker.make({ seed, station: station.id, stop: station.stop, doors: station.doors, hour: this.hour, opening }, (sounds) => {
       if (nth === this.nth) sound.station(stop, sounds);
     });
   }

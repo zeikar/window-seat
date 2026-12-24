@@ -108,7 +108,7 @@ describe('TrainSynth', () => {
     const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
     const play = (seconds: number, speed: number): number[] =>
       Array.from({ length: Math.round((seconds * RATE) / BLOCK) }, () => {
-        synth.render({ joint: 10, past: 3, speed, accel: 0, effort: 0, run: 1 }, left, right);
+        synth.render({ joint: 10, past: 3, speed, accel: 0, effort: 0, run: 1, lamps: 0 }, left, right);
         return loudness(left);
       });
     const peak = (x: number[]): number => Math.max(...x);
