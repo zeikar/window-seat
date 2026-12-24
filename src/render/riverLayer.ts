@@ -19,7 +19,7 @@ import {
   whiteWater,
   type RiverValley,
 } from '../world/river';
-import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
+import { FAR_CHUNK_LENGTH, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_FLOOR, SURFACE_MEADOW, SURFACE_WATER } from './watersideMaterial';
 
 /*
@@ -173,6 +173,9 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
     this.ground.name = 'river-valley';
     this.water = new Mesh(gridGeometry(WATER_COLUMNS, MIDDLE_WATER_ROWS, MAX_VALLEYS), material);
     this.water.name = 'river-water';
+    // The water hides the bed under it, and what stands on the land the land.
+    this.water.renderOrder = GROUND_RENDER_ORDER - 0.01;
+    this.ground.renderOrder = GROUND_RENDER_ORDER;
     this.object.add(this.ground, this.water);
   }
 
@@ -221,6 +224,7 @@ class RiverFarLayer implements FeatureLayer<FarChunk> {
     this.object.name = 'far-river';
     this.water = new Mesh(gridGeometry(WATER_COLUMNS, FAR_WATER_ROWS, MAX_FAR_VALLEYS), material);
     this.water.name = 'far-river-water';
+    this.water.renderOrder = GROUND_RENDER_ORDER;
     this.object.add(this.water);
   }
 

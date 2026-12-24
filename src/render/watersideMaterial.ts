@@ -1,12 +1,12 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SURF_WIDTH_M } from '../config';
+import { CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SURF_WIDTH_M } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { WET_GLSL } from './rain/wet';
-import { CREEP_GLSL, RELIEF_GLSL } from './relief';
+import { CELL_HASH_GLSL, CREEP_GLSL, RELIEF_GLSL } from './relief';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -96,6 +96,7 @@ ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
 ${RELIEF_GLSL}
 ${CREEP_GLSL}
+${CELL_HASH_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
 
@@ -114,7 +115,7 @@ vec3 gravel(vec2 at, float drift, vec2 px) {
     float up = 0.0;
     for (int k = 0; k < 4; k++) {
       vec2 c = cell + vec2(float(k & 1), float(k >> 1));
-      vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
+      vec2 h = cellHash(vec2(mod(c.x, STONES_ROUND), c.y));
       vec2 to = p - c - 0.5 - 0.62 * (h - 0.5);
       float d = length(to) / (0.34 + 0.32 * h.y);
       if (d < near) {
@@ -184,7 +185,14 @@ void main() {
       float into = smoothstep(0.03, 0.2, steep);
       float shoal = max(1.0 - smoothstep(0.0, 8.5, vEdge + 9.0 * slope.x), 0.75 * vDry);
       vec3 bed = uPool;
-      if (into * shoal > 0.01) bed = mix(bed, gravel(vLocal, 1.6 * landClumps(vLocal, 1.0).x, px) * mix(uWetSand, vec3(1.0), 0.45), shoal); // palette-guard: not a colour
+      if (into * shoal > 0.01) {
+        // On Low the bed is of one tone, for its cost.
+        vec3 under = uGravel * 0.95;
+        #ifdef SURFACE_ENV_MAP
+          under = gravel(vLocal, 1.6 * landClumps(vLocal, 1.0).x, px);
+        #endif
+        bed = mix(bed, under * mix(uWetSand, vec3(1.0), 0.45), shoal); // palette-guard: not a colour
+      }
       bed = bed * light + lift;
       color = mix(color, bed, into * mix(0.5, 0.88, shoal));
       // Farther off it mirrors no sky but the woods beyond it, broken along the ripples.
@@ -227,10 +235,15 @@ void main() {
     float rank = landClumps(vLocal, 2.2).x;
     meadow *= mix(vec3(1.0), rank > 0.0 ? vec3(1.3, 1.06, 0.66) : vec3(0.62, 0.78, 0.74), smoothstep(0.05, 0.5, abs(rank))); // palette-guard: not a colour
     // In tussocks, each light on its crown and dark at its foot, till they are too far off to tell apart.
+    // On Low the grass's own strokes stand for them.
     float close = (1.0 - land) * (1.0 - smoothstep(0.08, 0.15, wide));
     if (close > 0.0) {
-      float tussock = texture2D(uGrass, vLocal * vec2(0.17, 0.12)).g - texture2D(uGrass, vLocal * vec2(0.17, 0.12) + vec2(0.0, 0.035)).g;
-      meadow *= 1.0 + clamp(9.0 * tussock, -0.45, 0.35) * close;
+      #ifdef SURFACE_ENV_MAP
+        float tussock = 9.0 * (texture2D(uGrass, vLocal * vec2(0.17, 0.12)).g - texture2D(uGrass, vLocal * vec2(0.17, 0.12) + vec2(0.0, 0.035)).g);
+      #else
+        float tussock = 5.0 * (grass.g - uGrassMid.g) / uGrassMid.g;
+      #endif
+      meadow *= 1.0 + clamp(tussock, -0.45, 0.35) * close;
     }
     color = mix(meadow, verge, land) * light + lift;
     // Along the stones it stands thin, in its own shade.
@@ -300,6 +313,8 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       CREEP_M: GRASS_CREEP_M.valley.toFixed(1),
       MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
       GROUND_TILE: GROUND_TILE_M.toFixed(1),
+      // A river's stones along a chunk, so that they join across its edge (gravel).
+      STONES_ROUND: (2 * CHUNK_LENGTH).toFixed(1),
       MEADOW_SWELL: LAND_SWELL.toFixed(1),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
     },

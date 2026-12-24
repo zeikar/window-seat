@@ -54,6 +54,7 @@ import { CuttingBanks } from './cuttingMesh';
 import { createGlowMaterial } from './lampGlow';
 import { INK_LEVELS } from './post/edges';
 import { WET_GLSL } from './rain/wet';
+import { CELL_HASH_GLSL } from './relief';
 import { createOutline, createOutlineMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
@@ -489,8 +490,7 @@ void main() {
       gl_Position = projectionMatrix * seen;
       vNormalW = mat3(modelMatrix) * vec3(aAlong, sqrt(max(1.0 - dot(aAlong, aAlong), 0.0)));
       vStone = aLateral < -9.0 ? 2.0 : 0.0;
-      // Low enough down that no treetops are drawn on it (fragment shader).
-      vOnHill = vec3(position.x, position.y - 40.0, -position.z);
+      vOnHill = vec3(position.xy, -position.z);
       vFace = vec3(position.xy, vStone > 0.5 ? -10.0 - aLateral : aLateral + 2.0);
       return;
     }
@@ -565,6 +565,7 @@ flat varying vec3 vKey;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${WET_GLSL}
+${CELL_HASH_GLSL}
 ${TREETOPS_GLSL}
 
 // The facing (#194): courses of dressed stone, each block a tone of its own, under a coping, streaked by
@@ -595,17 +596,18 @@ vec3 rubbleFace(vec3 at, out float moss) {
   float grain = texture2D(uMap, at.xy * vec2(0.46, 0.37)).g;
   float broad = texture2D(uMap, at.xy * vec2(0.08, 0.11) + 0.37).g;
   vec2 p = at.xy * vec2(0.92, 1.36) + 0.55 * vec2(broad, grain);
-  vec2 cell = floor(p);
+  // The four cells about it: a stone strays from its cell's middle by little enough that no other comes near.
+  vec2 cell = floor(p - 0.5);
   float first = 9.0;
   float next = 9.0;
   float own = 0.5;
   float up = 0.0;
-  for (int k = 0; k < 9; k++) {
-    vec2 c = cell + vec2(float(k % 3), float(k / 3)) - 1.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 c = cell + vec2(float(k & 1), float(k >> 1));
     vec2 at0 = vec2(mod(c.x, ${f(0.92 * CHUNK_LENGTH)}), c.y);
-    vec2 h = fract(sin(vec2(dot(at0, vec2(127.1, 311.7)), dot(at0, vec2(269.5, 183.3)))) * 43758.5453);
-    vec2 to = p - c - 0.5 - 0.72 * (h - 0.5);
-    float d = length(to) - 0.2 * h.x;
+    vec2 h = cellHash(at0);
+    vec2 to = p - c - 0.5 - 0.54 * (h - 0.5);
+    float d = length(to) - 0.16 * h.x;
     if (d < first) {
       next = first;
       first = d;
@@ -643,7 +645,7 @@ void main() {
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
-  vec3 color;
+  vec3 color = vec3(0.0); // palette-guard: not a colour
   float ink = 0.0;
   if (vStone > 0.5) {
     float moss;
@@ -651,22 +653,25 @@ void main() {
     if (moss > 0.0) base = mix(base, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
     color = base * light + lift;
     ink = uStoneInk;
+  } else if (vFace.z < 0.0) {
+    // A cutting's bank: bare wet earth where it is steep, between the moss and the grass.
+    float bare = 0.0;
+    if (n.y < 0.8) {
+      float grain = texture2D(uMap, vOnHill.xy * 0.41).g;
+      bare = smoothstep(0.42, 0.62, texture2D(uMap, vOnHill.xy * vec2(0.13, 0.05)).g + 0.35 * grain) * (1.0 - smoothstep(0.35, 0.8, n.y));
+      color = uStone * vec3(0.4, 0.31, 0.22) * (0.7 + 0.6 * grain) * light + lift; // palette-guard: not a colour
+    }
+    // Its grass is laid along the slope, which only ever rises away from the line: one look at it does for every side.
+    if (bare < 1.0) color = mix(uBaseColor * uGrassTint * texture2D(uMap, vec2(vOnHill.x, vOnHill.y + vOnHill.z) * ${f(1 / FIELD_TILE_M)}).rgb * (1.0 + vFace.z) * light + lift, color, bare);
+    // Between its ferns moss in cushions, and hollows gone dark.
+    float tuft = 1.5 * texture2D(uMap, vOnHill.xz * 0.11).g - 0.75;
+    color *= mix(vec3(0.5, 0.62, 0.72), vec3(1.25, 1.12, 0.8), smoothstep(-0.14, 0.14, tuft)); // palette-guard: not a colour
   } else {
     // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
     // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
     float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
     float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL)}, ${f(PORTAL_FACE_LATERAL + 5)}, vOnHill.z + wander);
-    if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * (1.0 + min(vFace.z, 0.0)) * light + lift;
-    if (vFace.z < 0.0) {
-      // A cutting's bank: bare wet earth shows where it is steep, between the moss and the grass.
-      if (n.y < 0.8) {
-        float bare = smoothstep(0.42, 0.62, texture2D(uMap, vOnHill.xy * vec2(0.13, 0.05)).g + 0.35 * texture2D(uMap, vOnHill.xy * 0.41).g) * (1.0 - smoothstep(0.35, 0.8, n.y));
-        color = mix(color, uStone * vec3(0.4, 0.31, 0.22) * (0.7 + 0.6 * texture2D(uMap, vOnHill.xy * 0.23).g) * light + lift, bare); // palette-guard: not a colour
-      }
-      // Between its ferns moss in cushions, and hollows gone dark.
-      float tuft = texture2D(uMap, vOnHill.xz * 0.09).g + 0.5 * texture2D(uMap, vOnHill.zx * 0.23).g - 0.75;
-      color *= mix(vec3(0.5, 0.62, 0.72), vec3(1.25, 1.12, 0.8), smoothstep(-0.14, 0.14, tuft)); // palette-guard: not a colour
-    }
+    if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * light + lift;
     if (wood > 0.0) {
       vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
       float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);

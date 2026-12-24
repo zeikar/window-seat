@@ -30,6 +30,15 @@ const CREEP_WAVES = [
   [97, 0.13, 4.1],
 ] as const;
 
+/** `cellHash(c)`: two numbers from 0 to 1 of a cell's own; no sine, which costs more than the rest of a stone (#197). */
+export const CELL_HASH_GLSL = /* glsl */ `
+vec2 cellHash(vec2 c) {
+  vec3 q = fract(c.xyx * vec3(0.1031, 0.103, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+`;
+
 /**
  * How far in (0–1) grass has grown over the ground beside it, `along` metres down the edge between
  * them: in tongues, the same on either side of a chunk's edge. Mirrored by {@link CREEP_GLSL}.
