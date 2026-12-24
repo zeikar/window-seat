@@ -3,10 +3,12 @@
  *
  * The site is served from https://zeikar.dev/window-seat/, so every asset URL in the
  * build must live under `/window-seat/` and point at a file that exists in `dist/`.
- * This scans every HTML, CSS and JS file in the build for asset URLs:
+ * This scans every HTML, CSS, JS and XML file in the build for asset URLs:
  *
  * - HTML: `src`, `href`, `poster` and `srcset` attributes, plus inline CSS `url()`.
  * - CSS: `url()` and `@import` (so self-hosted fonts are covered automatically).
+ * - HTML and XML: whole URLs of our own site, wherever they stand (the share card's tags, the canonical
+ *   link, JSON-LD, the sitemap), which must resolve under the base as well.
  * - JS: quoted root-absolute paths that end in a file extension, e.g. `"/window-seat/assets/a.png"`.
  *
  * External URLs (`https:`, `data:`, `//host`, `#fragment`, ...) are skipped. Relative URLs in
@@ -21,10 +23,13 @@ import { pathToFileURL } from 'node:url';
 /** Must match `BASE` in vite.config.ts (a unit test keeps them in sync). */
 export const BASE = '/window-seat/';
 
+/** Where the site is served from. */
+export const SITE = 'https://zeikar.dev';
+
 /** A file in the build output. `path` is relative to the output dir, with `/` separators. */
 export interface BuiltFile {
   readonly path: string;
-  /** Contents, for the files that are scanned (HTML, CSS, JS). Other files only need to exist. */
+  /** Contents, for the files that are scanned (HTML, CSS, JS, XML). Other files only need to exist. */
   readonly text?: string;
 }
 
@@ -35,7 +40,7 @@ export interface CheckResult {
   readonly problems: string[];
 }
 
-type Kind = 'html' | 'css' | 'js';
+type Kind = 'html' | 'css' | 'js' | 'xml';
 
 const KIND_BY_EXTENSION: Readonly<Record<string, Kind>> = {
   '.html': 'html',
@@ -43,9 +48,11 @@ const KIND_BY_EXTENSION: Readonly<Record<string, Kind>> = {
   '.css': 'css',
   '.js': 'js',
   '.mjs': 'js',
+  '.xml': 'xml',
 };
 
 const HTML_ATTRIBUTE = /\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+const SITE_URL = new RegExp(`(${SITE.replaceAll('.', '\\.')}/[^\\s"'<>]*)`, 'g');
 const HTML_SRCSET = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 const CSS_URL = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/gi;
 const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;
@@ -74,10 +81,12 @@ export function extractUrls(kind: Kind, text: string): string[] {
           .map((candidate) => candidate.trim().split(/\s+/)[0] ?? '')
           .filter((url) => url !== ''),
       );
-      return [...collect(text, HTML_ATTRIBUTE), ...srcsets, ...extractUrls('css', text)];
+      return [...collect(text, HTML_ATTRIBUTE).filter((url) => !url.startsWith(SITE)), ...srcsets, ...extractUrls('css', text), ...collect(text, SITE_URL)];
     }
     case 'css':
       return [...collect(text, CSS_URL), ...collect(text, CSS_IMPORT)];
+    case 'xml':
+      return collect(text, SITE_URL);
     case 'js':
       return [...text.matchAll(JS_ABSOLUTE_PATH)].map((match) => match[2] ?? '');
   }
@@ -104,7 +113,7 @@ export function checkBasePaths(files: readonly BuiltFile[], base: string = BASE)
     const kind = kindOf(file.path);
     if (kind === undefined || file.text === undefined) continue;
     for (const raw of extractUrls(kind, file.text)) {
-      const url = raw.trim();
+      const url = raw.trim().replace(new RegExp(`^${SITE}(?=/)`), '');
       if (isExternal(url)) continue;
       checked += 1;
       // Resolve the way the browser does: relative URLs against the referencing file.

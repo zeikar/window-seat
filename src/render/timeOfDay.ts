@@ -7,7 +7,7 @@ import type { QualityStorage } from './quality';
 export const TIME_CHOICES = ['auto', 'day', 'golden', 'dusk', 'night'] as const;
 export type TimeChoice = (typeof TIME_CHOICES)[number];
 
-const TIME_PARAM = 'time';
+export const TIME_PARAM = 'time';
 export const TIME_STORAGE_KEY = 'window-seat.time';
 
 export function isTimeChoice(value: unknown): value is TimeChoice {
