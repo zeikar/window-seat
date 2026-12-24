@@ -112,17 +112,17 @@ const side = ({ left, right }: Ears, from: number, to: number): number => {
 afterEach(() => void vi.restoreAllMocks());
 
 describe('where the other train is heard', () => {
-  for (const kind of KINDS) {
-    it(`is where it is seen: ${kind}`, () => {
-      const random = createRandom(5);
+  it('is where it is seen, whatever it does and however long a frame takes', () => {
+    const random = createRandom(5);
+    for (const kind of KINDS) {
       for (const frame of [() => 1 / 60, () => 1 / 24, () => random.range(0.008, 0.05)]) {
         const steps = sit(kind, { frame });
         expect(steps.length).toBeGreaterThan(400);
-        for (const { t, off } of steps) expect(Math.abs(off), `at ${t}`).toBeLessThan(1);
+        for (const { t, off } of steps) expect(Math.abs(off), `${kind} at ${t}`).toBeLessThan(1);
         expect(steps.reduce((sum, { off }) => sum + Math.abs(off), 0) / steps.length).toBeLessThan(0.4);
       }
-    });
-  }
+    }
+  });
 
   it('waits while the ride is paused, and goes on from there', () => {
     const { at } = met.through.meeting;
