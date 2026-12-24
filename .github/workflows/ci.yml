@@ -48,7 +48,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
+      # What the browser needs of Ubuntu: a few seconds as a rule. At times the runner's nearest mirror (Azure's)
+      # is so slow that this alone took 19 of the job's 25 minutes: then it is cut off, and Ubuntu's own mirror asked.
+      # If that fails as well the job fails; no test runs without its fonts.
+      - name: Install what the browser needs, from another mirror if the first is slow
+        run: |
+          install() { sudo timeout --kill-after=10s "$1" "$(command -v node)" node_modules/.bin/playwright install-deps chromium; }
+          install 2m && exit 0
+          echo "::warning::The nearest Ubuntu mirror was too slow or failed; asking Ubuntu's own"
+          sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/' /etc/apt/apt-mirrors.txt
+          sudo dpkg --configure -a
+          install 4m
       - run: npx playwright test --shard=${{ matrix.shard }}/4
       - name: Upload the blob report
         if: ${{ !cancelled() }}
