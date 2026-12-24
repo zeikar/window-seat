@@ -9,6 +9,8 @@ describe('a cutting’s banks (#197)', () => {
   it('are drawn from end to end in each chunk they lie in, facing the train, and nowhere else', () => {
     const banks = new CuttingBanks(new ShaderMaterial(), new ShaderMaterial());
     const g = banks.mesh.geometry;
+    // As a hill's: one program draws both.
+    expect(g.hasAttribute('normal')).toBe(true);
     let seen = 0;
     for (const seed of [1, 3, 6, 7]) {
       for (const c of cuttingsIn(seed, 0, 40_000)) {

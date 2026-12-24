@@ -37,6 +37,8 @@ export class CuttingBanks {
       a.setUsage(DynamicDrawUsage);
       g.setAttribute(name, a);
     }
+    // Read by nothing, but the hill's box has one: without it these banks would compile a program of their own.
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(MAX_COLUMNS * ROWS * 3), 3));
     g.setIndex(new BufferAttribute(new Uint16Array(MAX_CUTTING_TRIANGLES * 3), 1));
     g.index!.setUsage(DynamicDrawUsage);
     g.setDrawRange(0, 0);
@@ -77,7 +79,7 @@ export class CuttingBanks {
     }
     g.setDrawRange(0, n);
     g.index!.needsUpdate = true;
-    for (const a of Object.values(g.attributes)) a.needsUpdate = true;
+    for (const name of ['position', 'aAlong', 'aLateral']) g.getAttribute(name).needsUpdate = true;
     this.mesh.visible = n > 0;
     if (n > 0) this.mesh.boundingSphere!.set(new Vector3((from + to) / 2, 4, -(CUTTING.footM + CUTTING.outerM) / 2), Math.hypot((to - from) / 2, (CUTTING.outerM - CUTTING.footM) / 2, 8));
   }

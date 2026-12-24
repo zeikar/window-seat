@@ -483,7 +483,7 @@ void main() {
   #endif
   #ifdef WOODED_HILL
     if (aLateral < -1.5) {
-      // A cutting's bank (cuttingGeometry), written out: its normal, how far under its coping where it is stone, else its shade.
+      // A cutting's bank (render/cuttingMesh.ts), written out: its normal, how far under its coping where it is stone, else its shade.
       vec4 seen = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
       vViewPos = seen.xyz;
       gl_Position = projectionMatrix * seen;
