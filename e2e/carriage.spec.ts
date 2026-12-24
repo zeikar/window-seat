@@ -97,9 +97,17 @@ test('the ride starts on load with no interaction, and distance increases', asyn
     if (h.dwellRemaining > 1) h.simulate(h.dwellRemaining - 1, 0.1);
   });
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('DEPARTING');
+  // It pulls away so gently that its first metre takes some twenty frames, which can be too many for a
+  // slow runner: two seconds of that are stepped too, and then the page's own frames carry it on by a metre.
+  const underWay = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    h.simulate(2, 0.1);
+    return h.distance;
+  });
+  expect(underWay).toBeGreaterThan(first.distance);
   await expect
     .poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT)
-    .toBeGreaterThan(first.distance + 1);
+    .toBeGreaterThan(underWay + 1);
   // ... and the carriage sways with it, and the straps swing.
   await expect
     .poll(
