@@ -35,7 +35,7 @@ import {
   surfaceNormalStrength,
   WINDOW_GLOW,
 } from '../materials';
-import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, NIGHT, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
+import { ALBEDO, DUSK, GOLDEN_HOUR, NEUTRAL_ALBEDO, NIGHT, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
 import {
   applyPalette,
   createLightColors,
@@ -77,6 +77,7 @@ import {
   type LightColorUniforms,
   type Look,
 } from './surface';
+import { HOUSE_LAMPS } from './houseMesh';
 import { getBakedTextures } from './bake';
 import { INK_LEVELS } from './post/edges';
 import { CpuSkySh, createSh, evalSh, skyLightSh } from './light/ibl';
@@ -1015,6 +1016,19 @@ describe('the shader, pinned to its CPU mirror', () => {
     }
     // A thing with no lamps takes no notice of them: no u of a texture comes near.
     expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));
+  });
+
+  it('lets the day through a greenhouse’s film, and shines no light of its own but a faint lamp’s (#194)', () => {
+    const vertex = normaliseGlsl(createSurfaceMaterial(look, 'stainless').vertexShader);
+    expect(vertex).toContain('float day=dot(uPaneSky,luma);vGlow=vec2(on*kind.z-kind.w*day*day,0.0);');
+    const film = HOUSE_LAMPS.filter((k) => k.w < 0);
+    // By day and in the golden hour all of it; at dusk and by night no more than a breath of the sky.
+    const day = (p: Palette): number => luma(linear(p.paneSky)) ** 2;
+    for (const p of [SUMMER_DAY, GOLDEN_HOUR]) expect(day(p)).toBeCloseTo(1, 12);
+    for (const p of [DUSK, NIGHT]) expect(-film[0]!.w * day(p)).toBeLessThan(0.2);
+    // Its lamp stays under what blooms, and under a house's window.
+    expect(film.map((k) => k.z)).toEqual([0, WINDOW_GLOW / 6]);
+    expect(luma(linear(VILLAGE.film[3])) * (WINDOW_GLOW / 6 + 0.2)).toBeLessThan(BLOOM.threshold);
   });
 
   it('mirrors the pinned constants on the CPU', () => {

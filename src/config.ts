@@ -2418,8 +2418,8 @@ export const STEAD_FRONT_SHARE = [0.4, 0.68] as const;
 /** A white kei truck and a stack of crates (m), and the share of farmsteads with a truck in the yard. */
 export const KEI_TRUCK = { length: 3.4, width: 1.48, height: 1.8, share: 0.5 } as const;
 export const CRATES = { length: 1.9, width: 1.2, height: 1.35 } as const;
-/** A greenhouse (m): its width, its height, how high its sides stand before they bend over, the gap to the next, and the odds of one, two or three side by side. */
-export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, odds: [0.15, 0.45, 0.4] } as const;
+/** A greenhouse (m): its width, its height, how high its sides stand before they bend over, the gap to the next, the odds of one, two or three side by side, and the share with a lamp left on in the evening. */
+export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, odds: [0.15, 0.45, 0.4], lampShare: 0.16 } as const;
 
 /**
  * Power lines on lattice towers (world/pylons.ts): now and then one comes over the hills, passes the

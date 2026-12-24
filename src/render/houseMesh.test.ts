@@ -10,8 +10,8 @@ import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
 import { lampOnAt } from './surface';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES } from './villages';
 
-/** The kind of the panes that never light (houseMesh.ts, HOUSE_LAMPS), the last. */
-const DARK = HOUSE_LAMPS.length - 1;
+/** The kind of the panes that never light (houseMesh.ts, HOUSE_LAMPS). */
+const DARK = HOUSE_LAMPS.findIndex((k) => k.w === 0);
 const { geometry, writer } = createHouseGeometry();
 const write = (houses: readonly House[]): number => fillHouses(geometry, writer, houses);
 

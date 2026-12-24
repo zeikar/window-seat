@@ -101,8 +101,12 @@ export const HOUSE_LAMPS: readonly Vector4[] = [
   ...WINDOW_LAMPS.map(([dark, lit]) => new Vector4(CELL_UV[lit].u0 - CELL_UV[dark].u0, CELL_UV[lit].v0 - CELL_UV[dark].v0, 0, WINDOW_GLOW)),
   // Glass that never lights: no light at all, so that it always has the hour's sky in it.
   new Vector4(0, 0, 0, 0),
+  // Greenhouse film, the day coming through it: without a lamp behind it, and with one, faint.
+  new Vector4(0, 0, 0, -WINDOW_GLOW),
+  new Vector4(0, 0, WINDOW_GLOW / 6, -WINDOW_GLOW),
 ];
 const DARK_PANE = WINDOW_LAMPS.length + 1;
+const FILM = DARK_PANE + 1;
 /** The cells with a daylight sky painted in them. */
 const PANES: ReadonlySet<HouseCell> = new Set(['sash4', 'sash2', 'sash2Curtain', 'small', 'door']);
 
@@ -433,7 +437,10 @@ const INSIDE: readonly P2[] = [[0.86, 0], [0.86, 0.36], [0.45, 0.82], [0, 0.88]]
  * dark inside, which shows where the film is rolled up, casts its shadow.
  */
 function tunnel(w: HouseWriter, g: Greenhouse): void {
-  const { u0, u1, v0, v1 } = CELL_UV[g.worn ? 'filmWorn' : 'film'];
+  const { v0, v1, ...cell } = CELL_UV[g.worn ? 'filmWorn' : 'film'];
+  // The day's light in it, which goes as the day does, and the lamp some have (surface.ts, lampU).
+  const film = (at: number): number => lampU(at, g.lamp ? FILM + 1 : FILM, 0.3);
+  const [u0, u1] = [film(cell.u0), film(cell.u1)];
   const hw = GREENHOUSE.width / 2;
   const count = Math.max(1, Math.round(g.length / FILM_M));
   const long = g.length / count;
@@ -466,7 +473,7 @@ function tunnel(w: HouseWriter, g: Greenhouse): void {
   }
   // Its ends: a flat of film with a door in it.
   const rim = [...section, ...section.slice(0, -1).reverse().map(([z, y]) => [-z, y] as const)];
-  const u = (u0 + u1) / 2 + (u1 - u0) * 0.055;
+  const u = film((cell.u0 + cell.u1) / 2 + (cell.u1 - cell.u0) * 0.055);
   for (const s of [1, -1]) {
     w.face(FACE, rim.map(([z, y]) => [(s * g.length) / 2, y, z] as const), rim.map(([, y]) => [u, v(y)] as const), [s, 0, 0]);
     const x = (s * g.length) / 2 + s * 0.05;

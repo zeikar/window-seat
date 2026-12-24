@@ -21,7 +21,7 @@ import {
   type SurfaceKey,
   type SurfaceParams,
 } from '../materials';
-import { CARRIAGE } from '../palette';
+import { CARRIAGE, VILLAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
@@ -110,7 +110,9 @@ export interface SurfaceOptions {
    * What of the map is a lamp (#139), which comes on as the hour's `lampsOn` passes its moment
    * ({@link lampU} writes both into a texture coordinate): per kind, where the lit picture lies from
    * the unlit one (u, v), and how much the whole of it shines whatever the map's alpha says; and how
-   * strongly, once lit. None by default.
+   * strongly, once lit. Below 0, it is no lamp but film the day shines through, that strongly by daylight
+   * and less as the sky darkens (the hour's `paneSky`), with a lamp behind it as strong as the third number.
+   * None by default.
    */
   readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
 }
@@ -119,7 +121,7 @@ export interface SurfaceOptions {
  * How many kinds of lamp a map may hold, and how many moments a lamp may come on at: as the evening goes
  * on, and before it the few with which the day ends, at the golden hour ({@link EARLY}).
  */
-export const LAMP_KINDS = 6;
+export const LAMP_KINDS = 8;
 export const LAMP_MOMENTS = 32;
 export const LAMP_EARLY = 4;
 const LAMP_STEPS = LAMP_MOMENTS + LAMP_EARLY;
@@ -324,6 +326,7 @@ uniform vec3 uBounce;
   uniform vec4 uLamps[${LAMP_KINDS}];
   uniform float uLampWash;
   uniform vec3 uPaneSky;
+  uniform vec3 uFilmLamp;
   flat varying vec2 vGlow;
   flat varying vec3 vPane;
 #endif
@@ -382,6 +385,12 @@ void main() {
       float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;
       vGlow = vec2(on * kind.w, kind.z);
+      if (kind.w < 0.0) {
+        const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+        float day = dot(uPaneSky, luma);
+        vGlow = vec2(on * kind.z - kind.w * day * day, 0.0);
+        vPane = mix(vPane, uFilmLamp, on * step(1e-3, kind.z));
+      }
       // A pane not lit has the hour's sky lying in it.
       if (lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
@@ -752,7 +761,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
-      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 } } : {}),
+      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 }, uFilmLamp: { value: new Color(VILLAGE.windowLit[1]) } } : {}),
       ...(options.cabin
         ? {
             ...options.cabin.uniforms,
