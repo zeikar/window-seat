@@ -5,12 +5,23 @@ import type { SoundingRide } from './motion';
 /** The parts of the document the sound heeds. */
 export type SoundPage = Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
 
+/** The guard over the loudspeakers, and what is heard of the stations (aboard.ts). */
+export interface SoundingCrew {
+  /** A frame that moved the ride on by `dt` (s), with the sound awake. */
+  frame(dt: number): void;
+  /** Nobody hears it now: what is being said is cut off. */
+  hush(): void;
+  close(): void;
+}
+
 export interface RideSoundOptions {
   readonly ride: SoundingRide;
   readonly seed: number;
   readonly page: SoundPage;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
+  /** Brings the crew aboard, into the graph of a sound just made; without it there is only the train. */
+  readonly crew?: (graph: SoundGraph) => SoundingCrew;
   /** Called when the sound goes off by itself: the audio thread's side broke. */
   readonly onLost?: () => void;
 }
@@ -30,6 +41,7 @@ const GESTURES = ['pointerdown', 'pointerup', 'keydown'] as const;
 export class RideSound {
   private context: AudioContext | null = null;
   private graph: SoundGraph | null = null;
+  private crew: SoundingCrew | null = null;
   private starting: Promise<void> | null = null;
   private isPaused = false;
   private loudness: number;
@@ -92,6 +104,7 @@ export class RideSound {
     const { context, graph } = this;
     if (!graph || !context || this.quiet || context.state !== 'running') return;
     graph.frame(this.options.ride, dt, context.currentTime, context.outputLatency || context.baseLatency);
+    this.crew?.frame(dt);
   }
 
   private get quiet(): boolean {
@@ -114,6 +127,7 @@ export class RideSound {
         this.options.onLost?.();
       });
       this.graph = graph;
+      this.crew = this.options.crew?.(graph) ?? null;
       page.addEventListener('visibilitychange', this.apply);
       for (const gesture of GESTURES) page.addEventListener(gesture, this.nudge);
       this.apply();
@@ -130,6 +144,8 @@ export class RideSound {
     clearTimeout(this.sleep);
     this.context = null;
     this.graph = null;
+    this.crew?.close();
+    this.crew = null;
     this.starting = null;
     const { page } = this.options;
     page.removeEventListener('visibilitychange', this.apply);
@@ -143,6 +159,7 @@ export class RideSound {
     clearTimeout(this.sleep);
     if (this.quiet) {
       graph.hold(this.options.ride);
+      this.crew?.hush();
       this.fade(0, SOUND_FADE.outS);
       this.sleep = setTimeout(() => void context.suspend().catch(ignore), FADED * SOUND_FADE.outS * 1000);
     } else {

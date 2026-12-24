@@ -169,6 +169,28 @@ describe('RideSound', () => {
     expect(opened.state).toBe('closed');
   });
 
+  it('has the crew aboard: heard with the ride, hushed with it, and gone with the sound', async () => {
+    const crew = { frame: vi.fn(), hush: vi.fn(), close: vi.fn() };
+    const sound = new RideSound({ ride, seed: 7, page, crew: () => crew });
+    frame(sound);
+    expect(crew.frame).not.toHaveBeenCalled();
+    await sound.start();
+    frame(sound);
+    expect(crew.frame).toHaveBeenCalledExactlyOnceWith(1 / 60);
+    expect(crew.hush).not.toHaveBeenCalled();
+    page.show('hidden');
+    expect(crew.hush).toHaveBeenCalledTimes(1);
+    frame(sound);
+    page.show('visible');
+    expect(crew.frame).toHaveBeenCalledTimes(1);
+    sound.paused = true;
+    expect(crew.hush).toHaveBeenCalledTimes(2);
+    sound.stop();
+    expect(crew.close).toHaveBeenCalledTimes(1);
+    frame(sound);
+    expect(crew.frame).toHaveBeenCalledTimes(1);
+  });
+
   it('is one sound however often it is started', async () => {
     const sound = make();
     await Promise.all([sound.start(), sound.start()]);

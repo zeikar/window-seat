@@ -116,4 +116,19 @@ describe('the passing day', () => {
     paused.day.settle();
     expect(paused.told).toHaveLength(2);
   });
+
+  it('tells the hour it is now: the nearer of two as it passes, and one the rider chose from that moment', () => {
+    const { clock, day, run } = setup();
+    expect(day.hour).toBe(0);
+    while (clock.share < 0.49) run(0.05);
+    expect(day.hour).toBe(0);
+    while (clock.share < 0.51) run(0.05);
+    expect(day.hour).toBe(1);
+    day.hold(0);
+    expect(day.hour).toBe(0);
+    run(HOUR_SWITCH_S + 1);
+    expect(day.hour).toBe(0);
+    day.goOn();
+    expect(day.hour).toBe(0);
+  });
 });

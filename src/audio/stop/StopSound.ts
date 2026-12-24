@@ -1,0 +1,168 @@
+import type { RideState } from '../../sim/Ride';
+import { STOP_RATE } from './kit';
+import { doorsAt, sceneOf, type Part, type Scene, type Stop } from './scene';
+import type { StopSounds } from './stage';
+
+/** The parts of the ride (sim/Ride.ts) a stop is heard by. */
+export interface StoppingRide {
+  readonly state: RideState;
+  readonly dwellRemaining: number;
+  readonly paused: boolean;
+}
+
+/** What shut doors leave of the outside: its level, and little above (Hz). Not silence: the car's walls are thin. */
+const SHUT_OUT = { level: 0.4, hz: 3000 } as const;
+const OPEN_HZ = 14000;
+/** The outside comes up as the train comes to stand, and is left behind (time constants, s). */
+const OUTSIDE = { up: 0.4, away: 0.35 } as const;
+/** A sound joined in the middle, or cut off, is faded over this long (s, a time constant). */
+const CUT = 0.012;
+/** The sound may be this far from the ride (s) before it is put right. */
+const APART = 0.15;
+
+/**
+ * A stop's sounds in a Web Audio graph, kept to the ride. What is played depends only on how long the
+ * train has stood and will still stand, so a sound that comes on in the middle, or a ride that goes on after a pause,
+ * joins the stop where it is. Once the train moves, or is put elsewhere, every door is silent.
+ */
+export class StopSound {
+  private readonly out: GainNode;
+  private readonly outside: GainNode;
+  private readonly doorway: BiquadFilterNode;
+  private playing: { readonly source: AudioBufferSourceNode; readonly fade: GainNode }[] = [];
+  private readonly buffers = new Map<Part | 'outside', AudioBuffer>();
+  private scene: Scene | null = null;
+  private dwell = 0;
+  /** The moment on the audio clock the train came to stand; NaN while nothing is laid out. */
+  private stood = NaN;
+
+  constructor(
+    private readonly context: BaseAudioContext,
+    into: AudioNode,
+  ) {
+    this.out = new GainNode(context);
+    this.outside = new GainNode(context, { gain: 0 });
+    this.doorway = new BiquadFilterNode(context, { type: 'lowpass', frequency: SHUT_OUT.hz, Q: 0.5 });
+    this.doorway.connect(this.outside).connect(this.out).connect(into);
+  }
+
+  /** What the station the train comes to, or stands at, sounds like; null while it is not made yet. */
+  station(stop: Stop | null, sounds: StopSounds | null): void {
+    this.leave();
+    this.buffers.clear();
+    this.scene = null;
+    if (stop === null || sounds === null) return;
+    this.scene = sceneOf(stop);
+    this.dwell = stop.dwell;
+    for (const [part, [left, right]] of Object.entries(sounds) as [Part | 'outside', StopSounds['outside']][]) {
+      const buffer = new AudioBuffer({ length: left.length, numberOfChannels: 2, sampleRate: STOP_RATE });
+      buffer.copyToChannel(left, 0);
+      buffer.copyToChannel(right, 1);
+      this.buffers.set(part, buffer);
+    }
+  }
+
+  /** A frame of the ride. Allocates nothing but as the train comes to stand. */
+  frame(ride: StoppingRide): void {
+    if (ride.state !== 'STOPPED') {
+      if (!Number.isNaN(this.stood)) this.leave();
+      return;
+    }
+    if (this.scene === null) return;
+    if (ride.paused) {
+      if (!Number.isNaN(this.stood)) this.hold();
+      return;
+    }
+    const gone = this.dwell - ride.dwellRemaining;
+    const now = this.context.currentTime;
+    if (Math.abs(now - this.stood - gone) <= APART) return;
+    this.cut();
+    this.lay(this.scene, now, gone);
+  }
+
+  /** The ride is paused, or nobody hears it: a later frame takes the stop up again where it is then. */
+  hold(): void {
+    this.cut();
+    this.stood = NaN;
+  }
+
+  /** Falls silent for good; its nodes go with the context. */
+  close(): void {
+    this.leave();
+  }
+
+  /** Lays out what is left of a stop, `gone` seconds of which have passed. */
+  private lay(scene: Scene, now: number, gone: number): void {
+    this.stood = now - gone;
+    const { doorway, outside, buffers } = this;
+    for (const { part, at } of scene.entries) {
+      const sound = buffers.get(part);
+      // The melody and the whistle are out there; the doors and their chime are in here.
+      if (sound) this.play(sound, at - gone, part === 'melody' || part === 'whistle' ? doorway : this.out);
+    }
+    const beyond = buffers.get('outside');
+    if (beyond) this.play(beyond, -(gone % beyond.duration), doorway, true);
+
+    const level = (doors: number): number => SHUT_OUT.level * (1 / SHUT_OUT.level) ** doors;
+    const hz = (doors: number): number => SHUT_OUT.hz * (OPEN_HZ / SHUT_OUT.hz) ** doors;
+    const doors = doorsAt(scene, gone);
+    doorway.frequency.cancelScheduledValues(now);
+    doorway.frequency.setValueAtTime(hz(doors), now);
+    outside.gain.cancelScheduledValues(now);
+    // It comes up from nothing, then follows the doors.
+    outside.gain.setTargetAtTime(level(doors), now, gone > 0.1 ? CUT : OUTSIDE.up);
+    for (const span of [scene.opens, scene.shuts]) {
+      if (span === null || span[1] <= gone) continue;
+      const from = Math.max(span[0], gone);
+      const [a, b] = [doorsAt(scene, from), doorsAt(scene, span[1])];
+      const [start, end] = [now + from - gone + 4 * CUT, now + span[1] - gone + 4 * CUT];
+      for (const [param, of] of [[doorway.frequency, hz], [outside.gain, level]] as const) {
+        param.setValueAtTime(of(a), start);
+        param.exponentialRampToValueAtTime(of(b), end);
+      }
+    }
+  }
+
+  /** Plays a sound `ahead` seconds from now, or from the middle where that is past. */
+  private play(buffer: AudioBuffer, ahead: number, into: AudioNode, loop = false): void {
+    const { context } = this;
+    if (!loop && ahead + buffer.duration <= 0) return;
+    const source = new AudioBufferSourceNode(context, { buffer, loop });
+    const now = context.currentTime;
+    const fade = new GainNode(context, { gain: ahead < 0 && !loop ? 0 : 1 });
+    if (ahead < 0) fade.gain.setTargetAtTime(1, now, CUT);
+    source.connect(fade).connect(into);
+    const playing = { source, fade };
+    this.playing.push(playing);
+    source.onended = () => {
+      source.disconnect();
+      fade.disconnect();
+      this.playing = this.playing.filter((p) => p !== playing);
+    };
+    source.start(now + Math.max(0, ahead), Math.max(0, -ahead));
+  }
+
+  /** The train is away: its doors are heard no more, and the station falls behind. */
+  private leave(): void {
+    this.stood = NaN;
+    const now = this.context.currentTime;
+    this.outside.gain.cancelScheduledValues(now);
+    this.outside.gain.setTargetAtTime(0, now, OUTSIDE.away);
+    for (const { source, fade } of this.playing) {
+      const { loop } = source;
+      if (!loop) fade.gain.setTargetAtTime(0, now, CUT);
+      source.stop(now + (loop ? OUTSIDE.away : CUT) * 8);
+    }
+    this.playing = [];
+  }
+
+  private cut(): void {
+    const now = this.context.currentTime;
+    for (const { source, fade } of this.playing) {
+      fade.gain.cancelScheduledValues(now);
+      fade.gain.setTargetAtTime(0, now, CUT);
+      source.stop(now + CUT * 8);
+    }
+    this.playing = [];
+  }
+}
