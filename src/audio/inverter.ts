@@ -60,19 +60,10 @@ export function depthAt(field: number): number {
   return Math.min(1, boost + ((1 - boost) * field) / base);
 }
 
-/**
- * Pulses a turn of the field at its frequency, 0 for the free carrier. Braking, each change waits
- * a little lower.
- */
-export function pulsesAt(field: number, braking: boolean): number {
-  let pulses = 0;
-  for (const mode of DRIVE.modes) if (field >= mode.from * (braking ? 1 - DRIVE.hysteresis : 1)) pulses = mode.pulses;
-  return pulses;
-}
-
-/** The carrier's frequency (Hz): the pitch the ear follows. */
-export function carrierAt(field: number, pulses: number): number {
-  return pulses === 0 ? DRIVE.carrier : pulses * field;
+/** Whether the field, at its frequency, is made with one pulse a turn. Braking, it stays so a little lower. */
+export function onePulseAt(field: number, braking: boolean): boolean {
+  const { from, hysteresis } = DRIVE.onePulse;
+  return field >= from * (braking ? 1 - hysteresis : 1);
 }
 
 /** The tones of one inverter, sounding: their strengths, gliding over each block. */
@@ -81,7 +72,7 @@ class Song {
   private readonly step = new Float64Array(LINES.length + SINGLE.length);
 
   /** Sets where the strengths glide to in the next `samples`: `share` of the way to what the pulses give. */
-  aim(field: number, pulses: number, carrier: number, samples: number, share: number): void {
+  aim(field: number, onePulse: boolean, carrier: number, samples: number, share: number): void {
     const { now, step } = this;
     const depth = depthAt(field);
     const f = Math.max(field, 0.5);
@@ -89,10 +80,10 @@ class Song {
     const main = Math.min(1, DRIVE.base / f);
     for (let i = 0; i < LINES.length; i++) {
       let to = 0;
-      if (pulses !== 1) {
+      if (!onePulse) {
         const { n, p } = LINES[i]!;
         const weight = i < BREATHING ? 1 : TRAVELLING;
-        to = weight * main * (this.pull(n, p - 1, depth, carrier, f) + this.pull(n, p + 1, depth, carrier, f)) * heard(n * carrier + p * f);
+        to = DRIVE.carried * weight * main * (this.pull(n, p - 1, depth, carrier, f) + this.pull(n, p + 1, depth, carrier, f)) * heard(n * carrier + p * f);
       }
       step[i] = ((to - now[i]!) * share) / samples;
     }
@@ -100,7 +91,7 @@ class Song {
       // The harmonics order ∓ 1 of a square wave, each as strong as one over its number, and a
       // coil passes them by one over it again.
       const order = SINGLE[i]!;
-      const to = pulses !== 1 ? 0 : main * (1 / (order - 1) ** 2 + 1 / (order + 1) ** 2) * (REFERENCE / f) * heard(order * f);
+      const to = !onePulse ? 0 : DRIVE.onePulse.level * main * (1 / (order - 1) ** 2 + 1 / (order + 1) ** 2) * (REFERENCE / f) * heard(order * f);
       step[LINES.length + i] = ((to - now[LINES.length + i]!) * share) / samples;
     }
   }
@@ -165,24 +156,22 @@ export class InverterDrive {
   private readonly fieldIm = new Float64Array(ORDERS + 1);
   private fieldPhase = 0;
   private carrierPhase = 0;
-  private gearPhase = 0;
-  private otherGearPhase = 0;
   private rotorPhase = 0;
   private wheelPhase = 0;
   /** Frequencies at the last block's end (Hz): each glides from there. */
   private field = 0;
   private carrier: number = DRIVE.carrier;
-  private mesh = 0;
+  private rotor = 0;
   /** The current's two stages, signed as the effort is. */
   private first = 0;
   private current = 0;
-  private pulses = 0;
-  /** Since the last change of mode (s), and the carrier it slurs from. */
+  private onePulse = false;
+  /** Since the pulses last changed (s). */
   private changed = Infinity;
-  private slursFrom = 0;
   private level = 0;
   private hum = 0;
-  private gear = 0;
+  private readonly tones = new Float64Array(DRIVE.tones.length);
+  private readonly toneSteps = new Float64Array(DRIVE.tones.length);
   private grain = 0;
   private time = 0;
 
@@ -202,7 +191,7 @@ export class InverterDrive {
     const dt = samples / rate;
     this.time += dt;
     const { level: share, tune, late } = DRIVE.units[unit]!;
-    const { rough, fades, gear, change } = DRIVE;
+    const { rough, fades, onePulse: change } = DRIVE;
     this.first += (effort - this.first) * approach(dt, DRIVE.current);
     this.current += (this.first - this.current) * approach(dt, DRIVE.current);
     const { current } = this;
@@ -211,47 +200,45 @@ export class InverterDrive {
 
     // A little play between the gears: the pitch is never quite still.
     const play = 1 + rough.play * (2 * valueNoise1D(seed, 0x1c00 + unit, this.time * 8) - 1);
-    const field = Math.max(0, tune * play * speed * DRIVE.fieldPerSpeed + (braking ? -1 : 1) * DRIVE.slip * strength);
+    // The rotor of a four-pole motor turns once for two of its field's, less the slip.
+    const rotor = (tune * play * speed * DRIVE.fieldPerSpeed) / 2;
+    const field = Math.max(0, 2 * rotor + (braking ? -1 : 1) * DRIVE.slip * strength);
 
-    const pulses = pulsesAt(field * (1 + late), braking);
-    if (pulses !== this.pulses) {
-      this.pulses = pulses;
-      this.slursFrom = this.carrier;
+    const onePulse = onePulseAt(field * (1 + late), braking);
+    if (onePulse !== this.onePulse) {
+      this.onePulse = onePulse;
       this.changed = 0;
     }
-    // One pulse a turn has no carrier; it leaves the last one's fading tones where they were.
-    const goal = pulses === 0 ? carrierAt(field, 0) * tune * play : carrierAt(field, Math.max(pulses, 3));
-    const slur = smoothstep(0, change.seconds, this.changed);
-    const carrier = slur < 1 ? this.slursFrom + (goal - this.slursFrom) * slur : goal;
-    const dips = 1.6 * change.seconds;
-    const dip = this.changed < dips ? 1 - change.dip * Math.sin((Math.PI * this.changed) / dips) : 1;
+    const carrier = DRIVE.carrier * tune * play;
+    const dip = this.changed < change.seconds ? 1 - change.dip * Math.sin((Math.PI * this.changed) / change.seconds) : 1;
     this.changed += dt;
-    this.song.aim(field, pulses, carrier, samples, approach(dt, FOLLOWS));
+    this.song.aim(field, onePulse, carrier, samples, approach(dt, FOLLOWS));
 
     const regen = braking ? smoothstep(DRIVE.regenEnds[0], DRIVE.regenEnds[1], speed) : 1;
     const level = DRIVE.level * share * strength ** 0.8 * regen * dip * (1 - (1 - fades.far) * smoothstep(fades.from, fades.to, speed));
-    const mesh = tune * play * speed * gear.perMetre;
     if (level < 1e-6 && this.level < 1e-6) {
       // Coasting or standing: nothing is made, and the phases keep where they are.
       this.level = 0;
       this.field = field;
       this.carrier = carrier;
-      this.mesh = mesh;
+      this.rotor = rotor;
       return;
     }
     const hum = DRIVE.hum * Math.min(1, DRIVE.base / Math.max(field, 1)) * smoothstep(20, 110, 2 * field);
-    const teeth = gear.level * smoothstep(0, 6, speed) * heard(mesh) * (0.5 + valueNoise1D(seed, 0x1c40 + unit, this.time * 3));
 
     const per = 1 / samples;
     const fieldStep = (field - this.field) * per;
     const carrierStep = (carrier - this.carrier) * per;
-    const meshStep = (mesh - this.mesh) * per;
+    const rotorStep = (rotor - this.rotor) * per;
     const levelStep = (level - this.level) * per;
     const humStep = (hum - this.hum) * per;
-    const gearStep = (teeth - this.gear) * per;
+    const { tones, toneSteps } = this;
+    for (let i = 0; i < tones.length; i++) {
+      const { of, level: loud } = DRIVE.tones[i]!;
+      const to = loud * heard(of * rotor) * (0.2 + 1.4 * valueNoise1D(seed, 0x1c40 + 8 * unit + i, this.time * 0.8));
+      toneSteps[i] = (to - tones[i]!) * per;
+    }
     const turn = TAU / rate;
-    // The rotor of a four-pole motor turns once for two of its field's.
-    const rotorTurn = (field / 2) * turn;
     const wheelTurn = tune * speed * DRIVE.wheelPerMetre * turn;
     const grainShare = approach(1 / rate, 1 / (TAU * rough.grainHz));
     // White noise through one pole keeps this much of itself: set it back to about ±1.
@@ -261,15 +248,12 @@ export class InverterDrive {
     for (let i = 0; i < samples; i++) {
       this.field += fieldStep;
       this.carrier += carrierStep;
-      this.mesh += meshStep;
+      this.rotor += rotorStep;
       this.level += levelStep;
       this.hum += humStep;
-      this.gear += gearStep;
       this.fieldPhase += this.field * turn;
       this.carrierPhase += this.carrier * turn;
-      this.gearPhase += this.mesh * turn;
-      this.otherGearPhase += this.mesh * 1.0037 * turn;
-      this.rotorPhase += rotorTurn;
+      this.rotorPhase += this.rotor * turn;
       this.wheelPhase += wheelTurn;
       const c = Math.cos(this.fieldPhase);
       const s = Math.sin(this.fieldPhase);
@@ -282,8 +266,10 @@ export class InverterDrive {
         fieldIm[p] = fieldRe[p - 6]! * fieldIm[6]! + fieldIm[p - 6]! * fieldRe[6]!;
       }
       let sum = song.sample(fieldRe, fieldIm, this.carrierPhase) + this.hum * fieldIm[2]!;
-      // Two motors' gears, not quite alike.
-      sum += this.gear * (Math.sin(this.gearPhase) + 0.7 * Math.sin(this.otherGearPhase));
+      for (let k = 0; k < tones.length; k++) {
+        sum += tones[k]! * Math.sin(DRIVE.tones[k]!.of * this.rotorPhase);
+        tones[k]! += toneSteps[k]!;
+      }
       this.grain += (noise.next() - this.grain) * grainShare;
       const pull = 1 + rough.rotor * Math.sin(this.rotorPhase) + rough.wheel * Math.sin(this.wheelPhase) + grainLevel * this.grain;
       placed.add(sum * this.level * pull, left, right, i);
@@ -291,8 +277,6 @@ export class InverterDrive {
     // Whole turns taken off, so that the phases stay exact over hours.
     this.fieldPhase %= TAU;
     this.carrierPhase %= TAU;
-    this.gearPhase %= TAU;
-    this.otherGearPhase %= TAU;
     this.rotorPhase %= TAU;
     this.wheelPhase %= TAU;
   }
