@@ -21,7 +21,7 @@ import {
   type HousePaint,
   type UvRect,
 } from './houseAtlas';
-import { lampU } from './surface';
+import { EARLY, lampU } from './surface';
 
 /*
  * A house's mesh (#68), written from its description (world/villages.ts, world/houseLooks.ts) into
@@ -99,10 +99,14 @@ const WINDOW_LAMPS = [['sash4', 'sash4Lit'], ['sash2', 'sash2Lit'], ['sash2Curta
 export const HOUSE_LAMPS: readonly Vector4[] = [
   new Vector4(0, 0, 0, VENDING_GLOW),
   ...WINDOW_LAMPS.map(([dark, lit]) => new Vector4(CELL_UV[lit].u0 - CELL_UV[dark].u0, CELL_UV[lit].v0 - CELL_UV[dark].v0, 0, WINDOW_GLOW)),
-  // Glass that never lights.
-  new Vector4(),
+  // Glass that never lights: no light at all, so that it always has the hour's sky in it.
+  new Vector4(0, 0, 0, 0),
+  // Greenhouse film, the day coming through it: without a lamp behind it, and with one, faint.
+  new Vector4(0, 0, 0, -WINDOW_GLOW),
+  new Vector4(0, 0, WINDOW_GLOW / 6, -WINDOW_GLOW),
 ];
 const DARK_PANE = WINDOW_LAMPS.length + 1;
+const FILM = DARK_PANE + 1;
 /** The cells with a daylight sky painted in them. */
 const PANES: ReadonlySet<HouseCell> = new Set(['sash4', 'sash2', 'sash2Curtain', 'small', 'door']);
 
@@ -117,6 +121,8 @@ function windowMoment(seed: number, k: number): number | null {
   // Each house in its own time, and its rooms about then.
   return Math.min(0.12 + 0.62 * hash01(seed, 601, SALT) + 0.25 * hash01(seed, 700 + k, SALT), 0.99);
 }
+/** When a window lit by the golden hour comes on (HOUSE_LIT): before the evening's first. */
+const earlyMoment = (seed: number, k: number): number => EARLY * (1 - hash01(seed, 720 + k, SALT));
 /** When the first light falls out of a house's front, or null for a dark one. */
 export function frontMoment(look: House['look']): number | null {
   const first = [0, 1].map((k) => windowMoment(look.detail, k)).filter((m) => m !== null);
@@ -431,7 +437,10 @@ const INSIDE: readonly P2[] = [[0.86, 0], [0.86, 0.36], [0.45, 0.82], [0, 0.88]]
  * dark inside, which shows where the film is rolled up, casts its shadow.
  */
 function tunnel(w: HouseWriter, g: Greenhouse): void {
-  const { u0, u1, v0, v1 } = CELL_UV[g.worn ? 'filmWorn' : 'film'];
+  const { v0, v1, ...cell } = CELL_UV[g.worn ? 'filmWorn' : 'film'];
+  // The day's light in it, which goes as the day does, and the lamp some have (surface.ts, lampU).
+  const film = (at: number): number => lampU(at, g.lamp ? FILM + 1 : FILM, 0.3);
+  const [u0, u1] = [film(cell.u0), film(cell.u1)];
   const hw = GREENHOUSE.width / 2;
   const count = Math.max(1, Math.round(g.length / FILM_M));
   const long = g.length / count;
@@ -464,7 +473,7 @@ function tunnel(w: HouseWriter, g: Greenhouse): void {
   }
   // Its ends: a flat of film with a door in it.
   const rim = [...section, ...section.slice(0, -1).reverse().map(([z, y]) => [-z, y] as const)];
-  const u = (u0 + u1) / 2 + (u1 - u0) * 0.055;
+  const u = film((cell.u0 + cell.u1) / 2 + (cell.u1 - cell.u0) * 0.055);
   for (const s of [1, -1]) {
     w.face(FACE, rim.map(([z, y]) => [(s * g.length) / 2, y, z] as const), rim.map(([, y]) => [u, v(y)] as const), [s, 0, 0]);
     const x = (s * g.length) / 2 + s * 0.05;
@@ -629,9 +638,9 @@ function pane(w: HouseWriter, o: Openings, side: Side, kind: 'wide' | 'sash' | '
   const lit = w.roll(200 + k) < h.look.lit * 0.13;
   const y = floor + (kind === 'wide' ? 0.42 : kind === 'sash' ? 0.95 : 1.35);
   const shut = !lit && w.roll(240 + k) < 0.12 && kind === 'wide';
-  const cell: HouseCell = kind === 'wide' ? (lit ? 'sash4Lit' : shut ? 'amado' : 'sash4') : kind === 'sash' ? (lit ? 'sash2Lit' : w.roll(280 + k) < 0.5 ? 'sash2' : 'sash2Curtain') : lit ? 'smallLit' : 'small';
+  const cell: HouseCell = kind === 'wide' ? (shut ? 'amado' : 'sash4') : kind === 'sash' ? (w.roll(280 + k) < 0.5 ? 'sash2' : 'sash2Curtain') : 'small';
   const [width, height] = CELL_M[cell];
-  w.cell(FACE, b, side, cell, a, y, PANE_OUT_M, CELL_M[cell], lit || shut ? null : windowMoment(h.look.detail, k));
+  w.cell(FACE, b, side, cell, a, y, PANE_OUT_M, CELL_M[cell], shut ? null : lit ? earlyMoment(h.look.detail, k) : windowMoment(h.look.detail, k));
   if (!w.near || !w.seen(SIDE_NORMALS[side]!)) return;
   // Its frame stands proud of the wall below it, and a strip of a hood above.
   const n = SIDE_NORMALS[side]!;

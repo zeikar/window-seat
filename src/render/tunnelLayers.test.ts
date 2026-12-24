@@ -1,6 +1,6 @@
 import { BufferGeometry, FrontSide, InstancedMesh, Material, Matrix4, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH } from '../config';
+import { CHUNK_LENGTH, PORTAL_FACE_LATERAL } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { generateChunk } from '../world/generate';
 import { nextFeature } from '../world/line';
@@ -125,6 +125,41 @@ describe('tunnel layers', () => {
     const material = hill.material as ShaderMaterial;
     expect(material.side).toBe(FrontSide);
     expect(material.shadowSide).toBe(FrontSide);
+    world.dispose();
+  });
+
+  it('draw the portals and the wing walls beside them in one stone, by the hill’s own program (#194)', () => {
+    const world = new World(look, textures, { seed: 7 });
+    const hill = world.middle.slots[0]!.layers.find((l) => l.object.name === 'tunnel-hills')!.object as InstancedMesh;
+    const near = world.near.slots[0]!.layers.find((l) => l.object.name === 'tunnel-near')!.object;
+    const material = hill.material as ShaderMaterial;
+    for (const side of ['entrance', 'exit']) {
+      const portal = layerMesh(near, `tunnel-portals-${side}`);
+      const own = portal.material as ShaderMaterial;
+      expect(own.customProgramCacheKey()).toBe(material.customProgramCacheKey());
+      expect([own.vertexShader, own.fragmentShader, own.defines]).toEqual([material.vertexShader, material.fragmentShader, material.defines]);
+      const [depth, hillDepth] = [portal, hill].map((m) => m.customDepthMaterial as ShaderMaterial) as [ShaderMaterial, ShaderMaterial];
+      expect([depth.vertexShader, depth.fragmentShader, depth.defines, own.shadowSide]).toEqual([hillDepth.vertexShader, hillDepth.fragmentShader, hillDepth.defines, material.shadowSide]);
+      // What three makes a program by of a mesh: both are instanced, with a colour an instance, and have normals.
+      expect(Object.keys(hill.geometry.attributes)).toContain('normal');
+      expect(portal.instanceColor).not.toBeNull();
+      // Its normals, as the shader reads them back.
+      const { normal, aAlong, aLateral } = portal.geometry.attributes;
+      for (let v = 0; v < normal!.count; v++) {
+        expect(aLateral!.getX(v)).toBe(-1);
+        const back = aAlong!.getX(v) > 2;
+        const nx = aAlong!.getX(v) - (back ? 4 : 0);
+        const ny = aAlong!.getY(v);
+        expect(nx).toBeCloseTo(normal!.getX(v), 5);
+        expect(ny).toBeCloseTo(normal!.getY(v), 5);
+        expect(Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0)) * (back ? -1 : 1)).toBeCloseTo(normal!.getZ(v), 3);
+      }
+    }
+    // The stone ends on the row behind the wall's: the slope there has a row of its own.
+    const rows = [...new Set(Array.from(hill.geometry.attributes.aLateral!.array, (l) => Math.round(l * 1000) / 1000))];
+    expect(rows.filter((l) => Math.abs(l - PORTAL_FACE_LATERAL) < 0.05)).toEqual([PORTAL_FACE_LATERAL, PORTAL_FACE_LATERAL + 0.01, PORTAL_FACE_LATERAL + 0.02]);
+    // The ground's grass lies by the ground's own turn, in metres: nothing is drawn out down a slope.
+    for (const plane of ['at.xz).rgb * turned.y', 'at.zy).rgb * turned.x', 'at.xy).rgb * turned.z']) expect(material.fragmentShader).toContain(plane);
     world.dispose();
   });
 

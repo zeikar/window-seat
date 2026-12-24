@@ -4,6 +4,9 @@ import {
   COAST_LAND_STEP_M,
   COAST_SAMPLE_STEP,
   COAST_SEA_THRESHOLD,
+  HEADLANDS,
+  HEADLAND_MOST,
+  HEADLAND_SPREAD,
   SEA_LIFT_M,
   SEA_OUTER_M,
   SEA_WALL_FADE_FROM_M,
@@ -14,17 +17,18 @@ import {
   SEA_WALL_TOP_M,
   SHORE_NEAR_M,
 } from '../config';
-import { biomeWeights, emptyWeights } from './biomes';
+import { hash01, valueNoise1D } from '../sim/random';
+import { biomeWeights, emptyWeights, segmentIndexAt, segmentStretches } from './biomes';
 import type { FootprintSource } from './gauge';
 import type { ChunkDescription } from './generate';
 
 /*
  * The coast: pure functions of (seed, world distance), no Three.js.
  *
- * The coast weight (world/biomes.ts) sets everything, so the coast blends in and out with
- * the biomes, never at a chunk edge:
- * - the far ridges scale with (1 − coast weight) (`ridgeScale`), so they sink away as the
- *   coast comes in and are gone in its core;
+ * The coast weight (world/biomes.ts) sets everything but the ridges, which go by the coast's edges,
+ * so the coast blends in and out with the biomes, never at a chunk edge:
+ * - the far ridges come down to it in headlands (`ridgeScale`), each layer over its own length,
+ *   and are gone in its core;
  * - above COAST_SEA_THRESHOLD there is sea, its waterline (`shoreLateral`) closing in
  *   continuously from SEA_OUTER_M at the threshold to SHORE_NEAR_M at weight 1;
  * - a beach BEACH_WIDTH_M wide runs along the landward side of the waterline, and a low sea
@@ -56,12 +60,48 @@ export function coastWeight(seed: number, distance: number): number {
   return biomeWeights(seed, distance, scratch).coast;
 }
 
+const SALT_HEADLAND = 0xf401;
+const SALT_KNOLL = 0xf501;
+/** The farthest off a coast's edge can be and still lower a ridge (m). */
+const HEADLAND_REACH_M = Math.max(...HEADLANDS.map((h) => h.inlandM)) * (1 + HEADLAND_SPREAD);
+
 /**
- * How tall the far ridges stand at a world distance, as a share of their height inland:
- * 1 − the coast weight. Continuous in distance, so ridges join wherever chunks are cut.
+ * How tall far ridge layer `layer` stands at a world distance, as a share of its height inland: 1
+ * away from the coasts, and at each end of one a headland (HEADLANDS), falling to its point over
+ * knolls and saddles. 0 in the coast's core. Continuous in distance, so ridges join wherever chunks are cut.
  */
-export function ridgeScale(seed: number, distance: number): number {
-  return 1 - coastWeight(seed, distance);
+export function ridgeScale(seed: number, distance: number, layer: number): number {
+  const spec = HEADLANDS[layer];
+  if (!spec) throw new RangeError(`no headland for ridge layer ${layer}`);
+  let share = 1;
+  for (let k = segmentIndexAt(seed, distance - HEADLAND_REACH_M); k <= segmentIndexAt(seed, distance + HEADLAND_REACH_M); k++) {
+    const stretches = segmentStretches(seed, k);
+    for (let i = 0; i < stretches.length; i++) {
+      const { biome, start, end } = stretches[i]!;
+      if (biome !== 'coast') continue;
+      for (let side = 0; side < 2; side++) {
+        // How far inland of this end of the coast (m), past its middle it is the other's.
+        const inland = side === 0 ? start - distance : distance - end;
+        if (inland > HEADLAND_REACH_M || inland < (start - end) / 2) continue;
+        const own = 1 + HEADLAND_SPREAD * (2 * hash01(seed, Math.round(side === 0 ? start : end), SALT_HEADLAND + layer) - 1);
+        const out = Math.min(spec.outM * own, HEADLAND_MOST * (end - start));
+        share *= headland(seed, distance, layer, (inland + out) / (spec.inlandM * own + out));
+      }
+    }
+  }
+  return share;
+}
+
+/** A headland's height `t` of the way (0–1) from its point to the whole ridge, as a share of the ridge's. */
+function headland(seed: number, distance: number, layer: number, t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const { knollM, bite } = HEADLANDS[layer]!;
+  // Up from a low point, steeper into the hills behind it, and level again among them.
+  const rise = 0.45 * t + 0.55 * t * t * (3 - 2 * t);
+  const at = distance / knollM;
+  const knolls = 0.65 * valueNoise1D(seed, SALT_KNOLL + layer, at) + 0.35 * valueNoise1D(seed, SALT_KNOLL + layer + 0x40, at * 2.3);
+  return rise * (1 - bite * knolls * Math.min(8 * t, 1) * Math.min(3 * (1 - t), 1));
 }
 
 /**

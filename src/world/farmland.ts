@@ -79,6 +79,8 @@ export interface Greenhouse {
   worn: boolean;
   /** The film rolled up off its side. */
   open: boolean;
+  /** A lamp or two over what grows in it, left on in the evening. */
+  lamp: boolean;
 }
 
 const SALT_BLOCK = 0x12701;
@@ -223,7 +225,7 @@ function layTunnels(seed: number, p: LandParcel, yard: LandBox, out: FarmContent
   for (let i = 0; i < n; i++) {
     // Each built when it was needed: no two quite of a length.
     const length = (end - x0) * (0.72 + 0.28 * r(10 + i));
-    out.greenhouses.push({ x: end - length / 2, lateral: yard.lateral0 + 0.8 + width / 2 + i * (width + gapM), length, worn: worn !== r(2 + i) < 0.25, open: r(6 + i) < 0.35 });
+    out.greenhouses.push({ x: end - length / 2, lateral: yard.lateral0 + 0.8 + width / 2 + i * (width + gapM), length, worn: worn !== r(2 + i) < 0.25, open: r(6 + i) < 0.35, lamp: r(18 + i) < GREENHOUSE.lampShare });
   }
   // Crates by the track, before the doors.
   if (r(1) < 0.6) out.things.push({ kind: 'crates', x: p.x1 - 2.1, lateral: yard.lateral0 + 1.4 + r(14) * (yard.lateral1 - yard.lateral0 - 2.8), flip: false });
@@ -320,7 +322,7 @@ function layBeside(seed: number, p: LandParcel, { yard, glassM }: FarmLot, out: 
   const x0 = p.x0 + INSET_M;
   for (let i = 0; i < n; i++) {
     const length = (glassM - INSET_M - 1) * (i === 0 ? 1 : 0.85);
-    out.push({ x: x0 + length / 2, lateral: yard.lateral0 + 1.2 + width / 2 + i * (width + gapM), length, worn: r(1) < 0.3, open: r(2 + i) < 0.35 });
+    out.push({ x: x0 + length / 2, lateral: yard.lateral0 + 1.2 + width / 2 + i * (width + gapM), length, worn: r(1) < 0.3, open: r(2 + i) < 0.35, lamp: r(18 + i) < GREENHOUSE.lampShare });
   }
 }
 

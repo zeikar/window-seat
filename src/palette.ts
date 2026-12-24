@@ -378,7 +378,8 @@ export const GOLDEN_HOUR: Palette = {
   gradeHighlight: 0xffe0b0,
   gradeHighlightStrength: 0.06,
 
-  lampsOn: 0,
+  // The first few windows, and no lamp that casts light (render/surface.ts, LAMPS_CAST_FROM).
+  lampsOn: 0.015,
   lampPool: 0,
   moon: 0,
   discOut: 1,
@@ -469,6 +470,8 @@ export const SUMMER_DAY: Palette = {
   gradeShadowStrength: 0.02,
   gradeHighlight: 0xfff8e8,
   gradeHighlightStrength: 0.02,
+
+  lampsOn: 0,
 };
 
 /**
@@ -524,9 +527,10 @@ export const DUSK: Palette = {
   treeConifer: [0x182a48, 0x223852, 0x304a54, 0x4c5a58, 0x86705e],
   treeWood: [0x232f5a, 0x2c3f60, 0x3c5262, 0x5a625e, 0x907460],
   treeBark: [0x2c2a44, 0x5a4a5a],
-  ridge: [0x2c3a5e, 0x3a4878, 0x4a5a90, 0x6470a4],
-  ridgeSunward: [0x4c4060, 0x6a5078, 0x90688a, 0xb8808e],
-  ridgeLit: [0x3a4660, 0x4a5078, 0x5a6090, 0x6e74a6],
+  // The far ones near the middle ones' own dark: through all their haze they still stand darker than the afterglow behind them.
+  ridge: [0x2c3a5e, 0x3a4878, 0x3e4c7c, 0x424c80],
+  ridgeSunward: [0x4c4060, 0x6a5078, 0x6a4c6a, 0x744e62],
+  ridgeLit: [0x3a4660, 0x4a5078, 0x4c5482, 0x4e568a],
 
   waterAway: 0x3c4e92,
   waterAcross: 0x5e62a2,

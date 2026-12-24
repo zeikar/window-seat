@@ -1,4 +1,4 @@
-import { LAND_CLUMPS, TRAVEL_SCREEN_X, WATER_NEAR_M } from '../config';
+import { CHUNK_LENGTH, LAND_CLUMPS, TRAVEL_SCREEN_X, WATER_NEAR_M } from '../config';
 import { RELIEF_LAYER } from './bakeMaps';
 
 // The land's relief (#70; PLAN §6, "Terrain"): what the low sun makes of the ground's and the far
@@ -22,6 +22,27 @@ import { RELIEF_LAYER } from './bakeMaps';
 //   from positions both sides of a chunk's edge share.
 
 const f = (x: number): string => x.toFixed(4);
+
+/** The waves of the edge where one ground's grass grows over another: turns in a chunk's length, how far each swings it, and its phase. */
+const CREEP_WAVES = [
+  [17, 0.2, 0],
+  [41, 0.17, 1.3],
+  [97, 0.13, 4.1],
+] as const;
+
+/**
+ * How far in (0–1) grass has grown over the ground beside it, `along` metres down the edge between
+ * them: in tongues, the same on either side of a chunk's edge. Mirrored by {@link CREEP_GLSL}.
+ */
+export function creep(along: number): number {
+  return CREEP_WAVES.reduce((at, [turns, share, phase]) => at + share * Math.sin((2 * Math.PI * turns * along) / CHUNK_LENGTH + phase), 0.5);
+}
+
+export const CREEP_GLSL = /* glsl */ `
+float creep(float along) {
+  return 0.5 + ${CREEP_WAVES.map(([turns, share, phase]) => `${f(share)} * sin(${((2 * Math.PI * turns) / CHUNK_LENGTH).toFixed(6)} * along + ${f(phase)})`).join(' + ')};
+}
+`;
 
 /** The slope tiles' sampler, declared once wherever the water and the land are both shaded. */
 export const SLOPE_TILES_GLSL = /* glsl */ `
