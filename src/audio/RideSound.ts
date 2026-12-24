@@ -25,6 +25,8 @@ export interface RideSoundOptions {
   /** The weather outside, which the rain is heard by; clear unless given. */
   readonly weather?: Weather;
   readonly page: SoundPage;
+  /** The page is out of sight and the ride is heard: it goes on by `dt` (s), undrawn, and calls {@link RideSound.frame} as ever. */
+  readonly onUnseen: (dt: number) => void;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
   /** Brings the crew aboard, into the graph of a sound just made; without it there is only the train. */
@@ -40,8 +42,11 @@ const GESTURES = ['pointerdown', 'pointerup', 'keydown'] as const;
 
 /**
  * The ride's sound in the page: a live AudioContext from {@link start} (which a browser lets sound
- * only from a gesture) to {@link stop}, and none otherwise. While the ride is paused or the tab hidden it
+ * only from a gesture) to {@link stop}, and none otherwise. While the ride is paused it
  * fades out and the context sleeps, the train held where it is; then it fades in again from there.
+ *
+ * It is a sound to have on while doing something else (#207). On a Mac a page is out of sight behind another
+ * window, too, or on another space. No frame is drawn then, so the audio's own clock takes the ride on.
  *
  * The ride never waits for it: whatever fails here leaves the ride silent, and {@link on} false.
  */
@@ -75,6 +80,7 @@ export class RideSound {
   /** Fades out, then frees everything. */
   stop(): void {
     const { context, graph } = this;
+    graph?.count(null);
     this.forget();
     if (!context) return;
     if (!graph || context.state !== 'running') {
@@ -115,7 +121,7 @@ export class RideSound {
   }
 
   private get quiet(): boolean {
-    return this.isPaused || this.options.page.visibilityState === 'hidden';
+    return this.isPaused;
   }
 
   private async build(opened?: AudioContext): Promise<void> {
@@ -159,11 +165,13 @@ export class RideSound {
     for (const gesture of GESTURES) page.removeEventListener(gesture, this.nudge);
   }
 
-  /** Sounds or sleeps, as the ride and the page say. */
+  /** Sounds or sleeps, as the ride says, and takes the ride on where the page is not seen. */
   private readonly apply = (): void => {
     const { context, graph } = this;
     if (!context || !graph) return;
     clearTimeout(this.sleep);
+    const { onUnseen, page } = this.options;
+    graph.count(!this.quiet && page.visibilityState === 'hidden' ? onUnseen : null);
     if (this.quiet) {
       graph.hold(this.options.ride);
       this.crew?.hush();

@@ -7,7 +7,7 @@ import { WEATHER_CHOICES, type WeatherChoice } from '../sim/Weather';
 
 // The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Sound, Settings and
 // Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, W, F). Settings opens a menu above
-// the bar, in sections (Quality, Time of day, Weather, Volume). The controls and the cursor
+// the bar, in sections (Quality, Time of day, Weather, Sound). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
 // never while the menu is open; the first showing lasts UI_FIRST_SHOWING_MS from the first picture. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
@@ -321,7 +321,10 @@ export function soundStatus(on: boolean): string {
 /** The words above the sound button: at the first showing, and where a reload may bring the sound. */
 export const SOUND_NOTES = { first: 'Ride with sound', missing: 'Reload for sound' } as const;
 
-const VOLUME_NAMES: Readonly<Record<Volume, string>> = { quiet: 'Quiet', medium: 'Medium', full: 'Full' };
+/** The menu's choices of sound: none, or how loud. */
+export type SoundChoice = 'off' | Volume;
+const SOUND_CHOICES: readonly SoundChoice[] = ['off', ...VOLUMES];
+const SOUND_NAMES: Readonly<Record<SoundChoice, string>> = { off: 'Off', quiet: 'Quiet', medium: 'Medium', full: 'Full' };
 
 /**
  * Where focus moves among a menu's `count` items from item `index` (-1 for none) on a key:
@@ -400,15 +403,18 @@ export function weatherSection(weather: WeatherControl): SettingsSection<Weather
   };
 }
 
-/** The settings menu's volume section, over a sound control: one row, as the menu is tall already. */
-export function volumeSection(sound: SoundControl): SettingsSection<Volume> {
+/** The settings menu's sound section, over a sound control: off, or on and how loud. One row, as the menu is tall already. */
+export function soundSection(sound: SoundControl): SettingsSection<SoundChoice> {
   return {
-    id: 'volume',
-    heading: 'Volume',
-    options: VOLUMES,
-    current: () => sound.volume,
-    text: (option) => VOLUME_NAMES[option],
-    select: (option) => sound.setVolume(option),
+    id: 'sound',
+    heading: 'Sound',
+    options: SOUND_CHOICES,
+    current: () => (sound.on ? sound.volume : 'off'),
+    text: (option) => SOUND_NAMES[option],
+    select: (option) => {
+      if (option !== 'off') sound.setVolume(option);
+      if (sound.on !== (option !== 'off')) sound.toggle();
+    },
     row: true,
   };
 }
@@ -715,7 +721,7 @@ export interface ControlsOptions {
   readonly time?: TimeControl | null;
   /** The weather the menu sets and W cycles; null or omitted leaves both out. */
   readonly weather?: WeatherControl | null;
-  /** The sound the sound button and M turn on and off; null or omitted leaves them and its volume out. */
+  /** The sound the sound button and M turn on and off, and the menu with its volume; null or omitted leaves them out. */
   readonly sound?: SoundControl | null;
   /** The first picture of the ride: the controls stay until it is drawn, and for a while from then on. Omitted, it is there. */
   readonly firstPicture?: Promise<void>;
@@ -802,7 +808,7 @@ export function installControls(options: ControlsOptions): Controls {
   if (quality) sections.push(qualitySection(quality) as SettingsSection);
   if (time) sections.push(timeSection(time) as SettingsSection);
   if (weather) sections.push(weatherSection(weather) as SettingsSection);
-  if (sound) sections.push(volumeSection(sound) as SettingsSection);
+  if (sound) sections.push(soundSection(sound) as SettingsSection);
   const soundButton = button(doc, 'ws-button', 'sound-button');
   setLabel(soundButton, 'Sound', 'M');
   // Above it, a word that there is sound, for a rider who has never chosen, while the controls show for the

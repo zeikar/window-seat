@@ -28,6 +28,8 @@ export interface Word {
   readonly hour?: HourSongs;
   /** The train met at the station ahead or at hand (otherTrain.ts); null for none. */
   readonly meeting?: MetTrain | null;
+  /** Whether the audio thread is to count the time for the page (SoundGraph.count). */
+  readonly count?: boolean;
 }
 
 export interface OutsideOptions {
