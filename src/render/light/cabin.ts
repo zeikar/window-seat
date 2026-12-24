@@ -1,6 +1,7 @@
-import { Color, Float32BufferAttribute, Vector3, Vector4, type BufferGeometry, type IUniform } from 'three';
+import { Color, Float32BufferAttribute, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform } from 'three';
 import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
+import { LAMP_LIGHTS } from '../../palette';
 import { createLightColors, type LightColorUniforms, type Look } from '../toon';
 
 // The light inside the carriage (#66): what the surface family (render/surface.ts) draws the
@@ -42,6 +43,20 @@ export interface CabinOpening {
   readonly seatZ: number;
 }
 
+/**
+ * Another train before the window (#177): where its side stands, and how much of the light asked for comes by past
+ * its ends (`out`) and from where it stands (`along`). It keeps the sun out, and by night its own lamps light the
+ * seats; either way its ends sweep over them as it runs.
+ */
+export interface CabinPassing {
+  /** Its ends (the rig's x), and its side's z. */
+  from: number;
+  to: number;
+  z: number;
+  out: number;
+  along: number;
+}
+
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
   return t * t * (3 - 2 * t);
@@ -53,7 +68,7 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
  * comes in by the row of windows across the aisle, this one's like the other way round. `upright` is
  * a pole's or a strap's (`uGloss`), which the mullion and the window's ends never shade.
  */
-export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector3, upright = false): number {
+export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector3, upright = false, passing: CabinPassing | null = null): number {
   const o = opening;
   const behind = sun.z > 0;
   const t = Math.max(((behind ? -o.glassZ : o.glassZ) - point.z) / sun.z, 0);
@@ -69,6 +84,11 @@ export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector
   lit *= smoothstep(-soft, soft, Math.abs(x - o.mullionX) - o.mullionHalfWidth);
   const over = point.y + (sun.y * (o.backZ - point.z)) / sun.z - o.backTop;
   if (!behind && point.z > o.backZ) lit *= smoothstep(-soft, soft, over);
+  if (!behind && passing) {
+    const at = point.x + (sun.x * (passing.z - point.z)) / sun.z;
+    const e = CABIN.passingEdge;
+    lit *= passing.out + (passing.along - passing.out) * smoothstep(passing.from - e, passing.from + e, at) * (1 - smoothstep(passing.to - e, passing.to + e, at));
+  }
   return lit;
 }
 
@@ -89,6 +109,10 @@ export function benchSun(sun: Vector3, target: Vector3): Vector3 {
   return target.set((sun.x / level) * Math.cos(bent), Math.sin(bent), (sun.z / level) * Math.cos(bent));
 }
 
+/** Where the other train's light falls in from: its ceiling, across the gap, down through both windows; and as the bench is given it, so steep that it falls across the seats as a low sun does ({@link benchSun}). */
+const TRAIN_LAMPS_FROM = new Vector3(0, 0.36, -1).normalize();
+const TRAIN_LAMPS_ON_BENCH = new Vector3(0, 1.3, -1).normalize();
+
 /** The interior's light as uniforms, shared by all its materials. */
 export interface CabinUniforms {
   [name: string]: IUniform;
@@ -108,6 +132,9 @@ export interface CabinUniforms {
   uCabinOpening: IUniform<Vector4>;
   uCabinGlass: IUniform<Vector3>;
   uCabinBack: IUniform<Vector4>;
+  /** Another train before the window: its ends, its side's z, and how much of the light comes past it, and from it. */
+  uCabinPassing: IUniform<Vector3>;
+  uCabinPassed: IUniform<Vector2>;
 }
 
 /**
@@ -128,6 +155,7 @@ export class CabinLight {
   private readonly sunColor = new Color();
   private readonly sky = new Color();
   private readonly land = new Color();
+  private readonly trainLight = new Color(LAMP_LIGHTS.train);
 
   constructor(look: Look, opening: CabinOpening) {
     this.look = look;
@@ -144,6 +172,8 @@ export class CabinLight {
       uCabinOpening: { value: new Vector4(o.halfWidth, (o.top - o.bottom) / 2, (o.top + o.bottom) / 2, o.cornerRadius) },
       uCabinGlass: { value: new Vector3(o.glassZ, o.mullionX, o.mullionHalfWidth) },
       uCabinBack: { value: new Vector4(o.backTop, o.backZ, o.seatTop, o.seatZ) },
+      uCabinPassing: { value: new Vector3(0, 0, -1) },
+      uCabinPassed: { value: new Vector2(1, 1) },
     };
     this.update(1);
   }
@@ -153,8 +183,11 @@ export class CabinLight {
     return this.daylightNow;
   }
 
-  /** How much of a sun ahead reaches the window (0–1): less behind another train (#177). In force at the next update. */
-  sunThrough = 1;
+  /**
+   * The other train at a passing loop (#177), as it stands before the window: its ends and its side (the rig's x and
+   * z), how much of the sun it keeps out (0–1), and how much its own lamps are lit. In force at the next update.
+   */
+  readonly passing = { from: 0, to: 0, z: -1, keeps: 0, lamps: 0 };
 
   /** Follow the sun, the palette and the `daylight` in the window (1 outside, 0 in a tunnel). */
   update(daylight: number): void {
@@ -182,9 +215,30 @@ export class CabinLight {
     // Through this side's window or, from behind, through those across the aisle; none along the train.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
     const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], Math.abs(sun.z));
-    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(daylight * up * facing * (sun.z < 0 ? this.sunThrough : 1));
+    const level = daylight * up * facing;
+    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(level);
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
+    this.pass(level * palette.cabinSunLevel, daylight);
+  }
+
+  /** The other train's part: what it keeps of a sun ahead at `level`, and its lamps' light, from the way both come. */
+  private pass(level: number, daylight: number): void {
+    const { passing, uniforms: u } = this;
+    u.uCabinPassing.value.set(passing.from, passing.to, passing.z);
+    const lamps = passing.lamps * daylight;
+    const kept = this.sun.z < 0 ? passing.keeps : 0;
+    if (lamps <= 0) {
+      u.uCabinPassed.value.set(1, 1 - kept);
+      return;
+    }
+    const all = level + lamps;
+    u.uCabinSunColor.value.r += this.trainLight.r * lamps;
+    u.uCabinSunColor.value.g += this.trainLight.g * lamps;
+    u.uCabinSunColor.value.b += this.trainLight.b * lamps;
+    this.sun.lerp(TRAIN_LAMPS_FROM, lamps / all).normalize();
+    this.benchSun.lerp(TRAIN_LAMPS_ON_BENCH, lamps / all).normalize();
+    u.uCabinPassed.value.set(level / all, (level * (1 - kept) + lamps) / all);
   }
 }
 
@@ -307,6 +361,8 @@ uniform vec3 uCabinFloor;
 uniform vec4 uCabinOpening;
 uniform vec3 uCabinGlass;
 uniform vec4 uCabinBack;
+uniform vec3 uCabinPassing;
+uniform vec2 uCabinPassed;
 
 // The window's opening at a point of its plane, its edge soft by w: 1 inside.
 float cabinOpening(vec2 at, float w) {
@@ -328,6 +384,12 @@ float cabinSunlight(vec3 p, vec3 l) {
   if (abs(at.y - uCabinOpening.z) >= uCabinOpening.y + w || abs(at.x) >= uCabinOpening.x + w) return 0.0;
   float lit = cabinOpening(at, w);
   lit *= smoothstep(-w, w, abs(at.x - uCabinGlass.y) - uCabinGlass.z);
+  if (!behind) {
+    // Another train before the window: its ends sweep over the seats.
+    float past = p.x + l.x * (uCabinPassing.z - p.z) / l.z;
+    vec2 ends = smoothstep(uCabinPassing.xy - ${f(CABIN.passingEdge)}, uCabinPassing.xy + ${f(CABIN.passingEdge)}, vec2(past));
+    lit *= mix(uCabinPassed.x, uCabinPassed.y, ends.x * (1.0 - ends.y));
+  }
   // The bench's back stands in the way of a sun ahead alone.
   if (behind || p.z <= uCabinBack.y) return lit;
   return lit * smoothstep(-w, w, p.y + l.y * (uCabinBack.y - p.z) / l.z - uCabinBack.x);

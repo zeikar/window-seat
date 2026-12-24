@@ -904,18 +904,16 @@ export const OTHER_TRAIN = {
   frame: 0xb9bdc0,
   roof: 0x8f959b,
   rail: 0xf3ead6,
-  /** The saloon: its wall, seats and their top edge, straps, rack, and tubes. */
+  /** The saloon: its wall, seats and their top edge, straps and rack. */
   wall: 0xa89f8d,
   seat: 0x8d4a46,
   seatEdge: 0xa9635c,
   strap: 0xd8cfbc,
   rack: 0x98a0a6,
-  tube: 0xfff6e0,
-  /** The deep of the cab, the glass before it, the bellows between the cars, a poster, and the lamps at the ends. */
+  /** The deep of the cab, the glass before it, the bellows between the cars, and the lamps and the sign at the ends. */
   cab: 0x4a4c58,
   glass: 0x46637a,
   bellows: 0x6d7078,
-  poster: 0x6f93a8,
   headlamp: 0xfff2d0,
   tailLamp: 0xc8402f,
   sign: 0xf2e6c4,

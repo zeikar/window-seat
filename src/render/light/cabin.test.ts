@@ -160,6 +160,27 @@ describe('the sun through the window', () => {
       expect(at(2.4), `pole ${x}`).toBe(0);
     }
   });
+
+  it('is swept over the seats by another train before the window: its shade by day, its light by night', () => {
+    const sun = benchSun(golden, new Vector3());
+    const seat = new Vector3(-1, BENCH.cushionTop, WALL_Z + 0.4);
+    const at = (front: number, out: number, along: number): number => cabinSunlight(CABIN_OPENING, seat, sun, false, { from: front, to: front + 40, z: -2.6, out, along });
+    const free = cabinSunlight(CABIN_OPENING, seat, sun);
+    expect(free).toBeGreaterThan(0.9);
+    const runs = Array.from({ length: 200 }, (_, i) => 12 - i * 0.1);
+    for (const [out, along] of [[1, 0.2], [0, 1]] as const) {
+      const lit = runs.map((front) => at(front, out, along));
+      expect(lit[0]).toBeCloseTo(free * out, 6);
+      expect(lit.at(-1)).toBeCloseTo(free * along, 6);
+      // Its front comes over in under a metre and a half, and by no leap.
+      const steps = lit.slice(1).map((v, i) => Math.abs(v - lit[i]!));
+      expect(Math.max(...steps)).toBeLessThan(0.25);
+      expect(steps.filter((v) => v > 1e-6).length).toBeLessThan(15);
+    }
+    // One end of the bench before the other.
+    const [left, right] = [-1.4, -0.4].map((x) => cabinSunlight(CABIN_OPENING, new Vector3(x, BENCH.cushionTop, WALL_Z + 0.4), sun, false, { from: sun.x * 3, to: 40, z: -2.6, out: 1, along: 0.2 }));
+    expect(Math.abs(left! - right!)).toBeGreaterThan(0.3);
+  });
 });
 
 describe('CabinLight', () => {
@@ -196,6 +217,31 @@ describe('CabinLight', () => {
     own.uniforms.uSunDir.value.set(0.5, 0.3, 0.8).normalize();
     cabin.update(1);
     expect(strength(cabin)).toBeCloseTo(golden, 6);
+  });
+
+  it('has another train’s share: most of a sun ahead kept out, its lamps lit by night, nothing of a sun behind', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const cabin = new CabinLight(own, CABIN_OPENING);
+    const passed = cabin.uniforms.uCabinPassed.value;
+    expect(passed.toArray()).toEqual([1, 1]);
+    Object.assign(cabin.passing, { from: -30, to: 8, z: -2.6, keeps: 0.8, lamps: 0 });
+    cabin.update(1);
+    expect(passed.x).toBe(1);
+    expect(passed.y).toBeCloseTo(0.2, 9);
+    expect(cabin.uniforms.uCabinPassing.value.toArray()).toEqual([-30, 8, -2.6]);
+    // With the sun down only what faces the train is lit, by the train.
+    own.uniforms.uSunDir.value.set(0.5, -0.05, -0.8).normalize();
+    cabin.passing.lamps = 0.4;
+    cabin.update(1);
+    expect(strength(cabin)).toBeCloseTo(0.4, 1);
+    expect(passed.toArray()).toEqual([0, 1]);
+    expect(cabin.benchSun.z).toBeLessThan(0);
+    cabin.update(0);
+    expect(strength(cabin)).toBe(0);
+    own.uniforms.uSunDir.value.set(0.5, 0.3, 0.8).normalize();
+    cabin.passing.lamps = 0;
+    cabin.update(1);
+    expect(passed.toArray()).toEqual([1, 1]);
   });
 
   it('is shared by every surface of the interior, which never gets bright enough to bloom', () => {
