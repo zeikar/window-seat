@@ -33,7 +33,7 @@ const CREEP_WAVES = [
 /** `cellHash(c)`: two numbers from 0 to 1 of a cell's own; no sine, which costs more than the rest of a stone (#197). */
 export const CELL_HASH_GLSL = /* glsl */ `
 vec2 cellHash(vec2 c) {
-  vec3 q = fract(c.xyx * vec3(0.1031, 0.103, 0.0973));
+  vec3 q = fract(c.xyx * vec3(0.1031, 0.103, 0.0973)); // palette-guard: not a colour
   q += dot(q, q.yzx + 33.33);
   return fract((q.xx + q.yz) * q.zy);
 }
