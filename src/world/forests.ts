@@ -16,6 +16,7 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights } from './biomes';
+import type { VergePlant } from './verge';
 import type { FootprintSource } from './gauge';
 import { landUseIn, parcelRow, type LandParcel } from './landuse';
 import { featuresIn, type LineFeature } from './line';
@@ -70,6 +71,8 @@ export interface Tree {
   ground?: number;
   /** The woods' undergrowth: a `bush` lower than it is wide. */
   under?: true;
+  /** No tree but a plant of the railway's verge (world/verge.ts), drawn on a card of its own among them. */
+  verge?: VergePlant;
 }
 
 /**

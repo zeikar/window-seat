@@ -6,12 +6,6 @@ import {
   EMBANKMENT_SLOPE_MAX,
   EMBANKMENT_SLOPE_MIN,
   FEATURE_CLEARANCE_M,
-  FENCE_LATERAL,
-  FENCE_POST_HEIGHT,
-  FENCE_POST_RADIUS,
-  FENCE_POST_SPACING,
-  FENCE_PRESENCE,
-  FENCE_RUN_POSTS,
   MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
   POLE_HEIGHT,
@@ -42,6 +36,7 @@ import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type R
 import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, type StationProp } from './stations';
 import { trackCentreline } from './track';
+import { generateFence, generateLinePosts, generateTroughs, generateVergePlants, vergeGround, type FencePost, type LinePost, type Trough } from './verge';
 import { generateVillage, type House, type VendingMachine } from './villages';
 import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
 
@@ -96,16 +91,6 @@ export interface WireSpan {
   sag: number;
 }
 
-export interface FencePost {
-  /** Global fence post index along the line. */
-  index: number;
-  x: number;
-  lateral: number;
-  height: number;
-  /** Whether rails run from this post to the next one, at `x + FENCE_POST_SPACING`. */
-  railToNext: boolean;
-}
-
 /** A cross-section of the embankment the track runs on, sampled along the line. */
 export interface EmbankmentSample {
   x: number;
@@ -124,6 +109,9 @@ export interface EmbankmentSample {
   crestHalfWidth: number;
   /** Half-width where that side's slope meets the ground. */
   toeHalfWidth: number;
+  /** How much ballast lies on the verge beyond it, and how dry its grass is (0–1; world/verge.ts). */
+  ballast: number;
+  dry: number;
 }
 
 /**
@@ -204,7 +192,11 @@ export interface ChunkDescription {
     /** What hangs on the poles (world/poles.ts): insulators and step bolts, transformers, cable boxes. */
     poleFittings: PoleFitting[];
     wireSpans: WireSpan[];
+    /** The verge's fence, posts, cable trough and plants (world/verge.ts). */
     fencePosts: FencePost[];
+    linePosts: LinePost[];
+    troughs: Trough[];
+    vergePlants: Tree[];
     embankment: EmbankmentSample[];
     /** Level crossings whose road overlaps the chunk (world/crossings.ts). */
     crossings: CrossingLayout[];
@@ -262,7 +254,6 @@ export interface ChunkDescription {
 
 // Independent hash streams sharing a seed.
 const SALT_POLE = 0x1001;
-const SALT_FENCE = 0x2001;
 const SALT_EMBANKMENT = 0x3001;
 /** A parcel's shade, by its id. */
 const SALT_PARCEL_SHADE = 0x4901;
@@ -299,8 +290,6 @@ export function polePosition(seed: number, k: number): number {
 
 /** How far a pole's centre keeps from a feature's extent: the clearance plus its radius (m). */
 const POLE_KEEP = FEATURE_CLEARANCE_M + POLE_RADIUS;
-/** How far a fence post's centre keeps from a feature's extent (m). */
-const FENCE_KEEP = FEATURE_CLEARANCE_M + FENCE_POST_RADIUS;
 /** Furthest a pole moves to stand clear of a crossing (m): half the crossing plus its keep. */
 export const POLE_NUDGE_MAX = CROSSING_HALF_EXTENT + POLE_KEEP;
 
@@ -370,34 +359,6 @@ function generatePoles(seed: number, start: number, end: number): Pick<ChunkDesc
   return { poles, poleFittings: generatePoleFittings(seed, poles), wireSpans };
 }
 
-function fenceRunPresent(seed: number, post: number): boolean {
-  return hash01(seed, Math.floor(post / FENCE_RUN_POSTS), SALT_FENCE) < FENCE_PRESENCE;
-}
-
-/** Whether fence post `k` is built: its run is present and it stands clear of every feature. */
-function fencePostStands(seed: number, k: number, features: readonly LineFeature[]): boolean {
-  if (!fenceRunPresent(seed, k)) return false;
-  const p = k * FENCE_POST_SPACING;
-  for (const f of features) if (p > f.start - FENCE_KEEP && p < f.end + FENCE_KEEP) return false;
-  return true;
-}
-
-function generateFence(seed: number, start: number, end: number): FencePost[] {
-  const posts: FencePost[] = [];
-  const features = featuresIn(seed, start - FENCE_KEEP, end + FENCE_POST_SPACING + FENCE_KEEP);
-  for (let k = Math.ceil(start / FENCE_POST_SPACING); k * FENCE_POST_SPACING < end; k++) {
-    if (!fencePostStands(seed, k, features)) continue;
-    posts.push({
-      index: k,
-      x: k * FENCE_POST_SPACING - start,
-      lateral: FENCE_LATERAL,
-      height: FENCE_POST_HEIGHT,
-      railToNext: fencePostStands(seed, k + 1, features),
-    });
-  }
-  return posts;
-}
-
 function generateEmbankment(
   seed: number,
   start: number,
@@ -425,6 +386,7 @@ function generateEmbankment(
       height: track.height,
       crestHalfWidth: crest,
       toeHalfWidth: crest + slope * track.height,
+      ...vergeGround(seed, world),
     });
   }
   return samples;
@@ -581,6 +543,9 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     near: {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
+      linePosts: generateLinePosts(s, start, end),
+      troughs: generateTroughs(s, start, end),
+      vergePlants: generateVergePlants(s, start, end),
       embankment: generateEmbankment(s, start, length, lineFeatures),
       crossings: crossingLayouts(features, length),
       stations: stationProps(s, features, start, length),

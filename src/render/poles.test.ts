@@ -70,7 +70,7 @@ describe('pole fittings', () => {
   });
 
   it('face out, and hold every wire where it is attached: on an insulator, or clamped to the shaft', () => {
-    for (const g of [kit.poleGeometry, kit.postGeometry, kit.railGeometry, ...Object.values(kit.fittingGeometries)]) {
+    for (const g of [kit.poleGeometry, kit.fenceGeometry, ...Object.values(kit.fittingGeometries)]) {
       expect(inwardTriangles(g)).toBe(0);
     }
     const near = (g: typeof kit.poleGeometry, height: number, z: number, within: number): boolean => {

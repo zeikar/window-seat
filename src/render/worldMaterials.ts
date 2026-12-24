@@ -11,6 +11,7 @@ import {
   FURROW_WANDER,
   GARDEN_ROW_M,
   GROUND_TILE_M,
+  BALLAST_SHOULDER_M,
   GRASS_CREEP_M,
   LAND_SWELL,
   MIDDLE_BAND_MIN,
@@ -148,6 +149,9 @@ uniform float uGardenRowM;
 uniform vec3 uFieldSoil;
 uniform vec3 uStubble;
 uniform vec3 uForest[2];
+// The railway's verge: its two tints, green and dry, and its ballast.
+uniform vec3 uVergeTint[2];
+uniform vec3 uBallast[2];
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -355,6 +359,19 @@ void main() {
     vec2 inside = min(vLocal, vSize - vLocal);
     float worn = 1.0 - smoothstep(0.05, 0.35, min(inside.x, inside.y) + 0.5 * (grain - 0.5));
     color = mix(body, verge, 0.85 * worn) * light + lift;
+  } else if (vKind > 5.5 && vShade > 1.0) {
+    // The railway's verge (world/verge.ts, #196): grass nobody sows, in broad patches of green and of
+    // straw, drier where the stretch is, and along the line's side of it a shoulder of ballast that
+    // the grass has crept back over in tongues. vLocal has how much of each.
+    float out0 = -vWorld.z;
+    float along = vUv.x * GROUND_TILE;
+    float swell = texture2D(uGrass, vUv * vec2(0.14, 0.2) + 0.31).g / uGrassMid.g * uGrassTint.g;
+    float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
+    vec3 turf = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
+    float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(along)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
+    float bare = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
+    float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
+    color = mix(turf, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)), bare) * light + lift;
   } else if (vKind > 5.5) {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
@@ -471,6 +488,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
       MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
       CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
+      VERGE_FROM: BALLAST_SHOULDER_M.from.toFixed(1),
+      BALLAST_M: BALLAST_SHOULDER_M.reach.toFixed(1),
     },
     uniforms: {
       ...skyColorUniforms(look),
@@ -490,6 +509,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uGardenSoil: { value: new Color(LAND.gardenSoil) },
       uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
       uGardenRowM: { value: GARDEN_ROW_M },
+      uVergeTint: { value: LAND.verge.map((c) => new Color(c)) },
+      uBallast: { value: LAND.ballast.map((c) => new Color(c)) },
       uForest: { value: FOREST.floor.map((c) => new Color(c)) },
     },
     vertexShader: GROUND_VERTEX,

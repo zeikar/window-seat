@@ -49,7 +49,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     this.far = far;
     const { pictures, size } = this.painter;
     const first = pictures.findIndex((p) => p.style === 'canopy');
-    const kinds = pictures.length - first;
+    const kinds = pictures.filter((p) => p.style === 'canopy').length;
     const out = this.object.instanceMatrix.array;
     const { bounds, corner } = this;
     const origin = far.chunks[0]?.start ?? 0;

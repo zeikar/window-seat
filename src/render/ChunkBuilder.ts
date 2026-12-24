@@ -15,14 +15,6 @@ import {
   FAR_CHUNK_SPAN,
   FAR_PLAIN_OUTER,
   FAR_PLAIN_TILE_M,
-  FENCE_POST_HEIGHT,
-  FENCE_POST_LEAN_M,
-  FENCE_POST_RADIUS,
-  FENCE_POST_SHORTEN,
-  FENCE_POST_SPACING,
-  FENCE_RAIL_HEIGHTS,
-  FENCE_RAIL_SAG_M,
-  FENCE_RAIL_SIZE,
   GROUND_TILE_M,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
@@ -37,13 +29,13 @@ import {
   WIRE_RENDER_ORDER,
   WIRE_SEGMENTS,
 } from '../config';
-import { ALBEDO, NEUTRAL_ALBEDO } from '../palette';
-import { hash01 } from '../sim/random';
+import { ALBEDO, FENCE } from '../palette';
 import type { ChunkDescription, ChunkRidges, GroundCover } from '../world/generate';
+import { MAX_TROUGHS } from '../world/verge';
 import { catenaryDrop, catenaryParameter, keptPoles, keptWireSpans } from '../world/wires';
 import type { BakedTextures } from './bake';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
-import { solid, turned } from './parts';
+import { fenceBox, fenceWires, MAX_FENCE_WIRES, VergeFence } from './fence';
 import { poleFittingGeometries, PoleFittings, poleGeometry, type PoleFittingGeometries } from './poles';
 import { MAX_BANK_QUADS, writeBank } from './banks';
 import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
@@ -191,8 +183,7 @@ export function groundKind(draw: Exclude<GroundDraw, 'none' | 'bank'>): GroundKi
 /** Most poles in one chunk: nominal spacing, both neighbours jittered inwards, plus one spare. */
 export const MAX_POLES = Math.ceil((CHUNK_LENGTH + 2 * POLE_SPACING_JITTER) / POLE_SPACING) + 1;
 export const MAX_WIRE_SPANS = MAX_POLES * WIRE_ATTACH_HEIGHTS.length;
-export const MAX_FENCE_POSTS = Math.ceil(CHUNK_LENGTH / FENCE_POST_SPACING) + 1;
-export const MAX_FENCE_RAILS = MAX_FENCE_POSTS * FENCE_RAIL_HEIGHTS.length;
+const MAX_WIRE_QUADS = MAX_WIRE_SPANS * WIRE_SEGMENTS + MAX_FENCE_WIRES;
 /**
  * Most ground strips in one chunk: a strip per parcel, two per hamlet lot with a house (its yard
  * and its garden), and the verge and shore pieces between them beside the line's features. The
@@ -235,48 +226,17 @@ export function ridgeSamples(layer: number): number {
 export interface ChunkKit {
   readonly poleGeometry: BufferGeometry;
   readonly fittingGeometries: PoleFittingGeometries;
-  readonly postGeometry: BufferGeometry;
-  readonly railGeometry: BufferGeometry;
+  readonly fenceGeometry: BufferGeometry;
   readonly plainGeometry: BufferGeometry;
   readonly poleMaterial: ShaderMaterial;
   readonly poleOutlineMaterial: ShaderMaterial;
   readonly fittingMaterial: ShaderMaterial;
-  readonly woodMaterial: ShaderMaterial;
-  readonly woodOutlineMaterial: ShaderMaterial;
+  readonly fenceOutlineMaterial: ShaderMaterial;
   readonly wireMaterial: ShaderMaterial;
   readonly groundMaterial: ShaderMaterial;
   readonly plainMaterial: ShaderMaterial;
   readonly ridgeMaterial: ShaderMaterial;
   dispose(): void;
-}
-
-/**
- * A fence rail one unit long from x = 0, sagging FENCE_RAIL_SAG_M at its middle: its front and its
- * top, all the train sees of it. The grain (up the baked tile) runs along it.
- */
-function railGeometry(): BufferGeometry {
-  const h = FENCE_RAIL_SIZE / 2;
-  const d = FENCE_RAIL_SIZE * 0.3;
-  // Each face's two edges (height, z), and its normal (y, z).
-  const faces: readonly [number, number, number, number, number, number][] = [
-    [-h, d, h, d, 0, 1],
-    [h, d, h, -d, 1, 0],
-  ];
-  const position: number[] = [];
-  const normal: number[] = [];
-  const uv: number[] = [];
-  const index: number[] = [];
-  faces.forEach(([y0, z0, y1, z1, ny, nz], face) => {
-    const v = position.length / 3;
-    for (const x of [0, 0.5, 1]) {
-      const sag = x === 0.5 ? FENCE_RAIL_SAG_M : 0;
-      position.push(x, y0 - sag, z0, x, y1 - sag, z1);
-      normal.push(0, ny, nz, 0, ny, nz);
-      uv.push(face * 0.17, x * 2, face * 0.17 + 0.16, x * 2);
-    }
-    for (const i of quadIndex(3, 2)) index.push(v + i);
-  });
-  return solid(position, normal, uv, index);
 }
 
 /** The far plain under the ridges, one far chunk long, from the middle band out (faces up). */
@@ -295,18 +255,15 @@ function plainGeometry(): BufferGeometry {
 
 /** The shared geometries and materials of a world (`seed`: where the ridges' hillsides lie). */
 export function createChunkKit(look: Look, textures: BakedTextures, seed = 0): ChunkKit {
-  const post = turned([[FENCE_POST_RADIUS, 0], [FENCE_POST_RADIUS, FENCE_POST_HEIGHT]], 6, true);
   const kit: Omit<ChunkKit, 'dispose'> = {
     poleGeometry: poleGeometry(),
     fittingGeometries: poleFittingGeometries(),
-    postGeometry: post,
-    railGeometry: railGeometry(),
+    fenceGeometry: fenceBox(),
     plainGeometry: plainGeometry(),
     poleMaterial: createSurfaceMaterial(look, 'concrete', { color: ALBEDO.concrete[0] }),
     poleOutlineMaterial: createOutlineMaterial(look, ALBEDO.concrete[0]),
     fittingMaterial: createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true }),
-    woodMaterial: createSurfaceMaterial(look, 'wood', { color: NEUTRAL_ALBEDO, map: textures.woodGrain }),
-    woodOutlineMaterial: createOutlineMaterial(look, ALBEDO.woodGrain[0]),
+    fenceOutlineMaterial: createOutlineMaterial(look, FENCE.outline),
     wireMaterial: createWireMaterial(look, ALBEDO.wire[0]),
     groundMaterial: createGroundMaterial(look, textures.waves, textures.grass),
     plainMaterial: createSurfaceMaterial(look, 'grass', { color: look.uniforms.uVerge, map: textures.grass }),
@@ -372,12 +329,6 @@ function refreshInstances(mesh: InstancedMesh, count: number, outline?: Instance
 
 const scratch = new Matrix4();
 
-const SALT_POST_CUT = 0x2101;
-const SALT_POST_LEAN = 0x2201;
-
-/** Fence post `k`'s height as a share of the full one: a look alone, so no part of the description. */
-const postCut = (seed: number, k: number): number => 1 - hash01(seed, k, SALT_POST_CUT) * FENCE_POST_SHORTEN;
-
 /**
  * Chunk-local `x` of embankment sample `i`: its own, except where it lies under a bridge next to
  * a sample that does not, where it moves to the bridge's abutment, so the embankment ends there.
@@ -412,9 +363,8 @@ export class NearSlot {
   readonly poleOutlines: InstancedMesh;
   /** What hangs on the poles: insulators and step bolts, transformers, cable boxes. */
   readonly fittings: PoleFittings;
-  readonly posts: InstancedMesh;
-  readonly postOutlines: InstancedMesh;
-  readonly rails: InstancedMesh;
+  /** The verge's fence and the line's own posts. */
+  readonly fence: VergeFence;
   readonly wires: Mesh;
   readonly ground: Mesh;
   /** The registered feature layers, built after the poles, fence and embankment. */
@@ -429,20 +379,13 @@ export class NearSlot {
     this.poleOutlines = createOutline(this.poles, kit.poleOutlineMaterial) as InstancedMesh;
     this.poleOutlines.name = 'pole-outlines';
     this.fittings = new PoleFittings(kit.fittingGeometries, kit.fittingMaterial, kit.poleOutlineMaterial, MAX_POLES);
-    this.posts = new InstancedMesh(kit.postGeometry, kit.woodMaterial, MAX_FENCE_POSTS);
-    this.posts.name = 'fence-posts';
-    this.postOutlines = createOutline(this.posts, kit.woodOutlineMaterial) as InstancedMesh;
-    this.rails = new InstancedMesh(kit.railGeometry, kit.woodMaterial, MAX_FENCE_RAILS);
-    this.rails.name = 'fence-rails';
+    this.fence = new VergeFence(kit.fenceGeometry, kit.fittingMaterial, kit.fenceOutlineMaterial);
 
-    // Wires: a ribbon per span, WIRE_SEGMENTS + 1 columns of two vertices on the wire, which its
-    // material pushes apart (surface.ts, createWireMaterial).
+    // Wires: a quad per piece, WIRE_SEGMENTS of them a span, then the fence's, one a bay: two vertices
+    // on the wire at either end, which its material pushes apart (surface.ts, createWireMaterial).
     const wireIndex: number[] = [];
-    const columns = WIRE_SEGMENTS + 1;
-    for (let s = 0; s < MAX_WIRE_SPANS; s++) {
-      for (const i of quadIndex(columns, 2)) wireIndex.push(i + s * columns * 2);
-    }
-    const wires = dynamicGeometry(MAX_WIRE_SPANS * columns * 2, { position: 3, normal: 3 }, wireIndex);
+    for (let q = 0; q < MAX_WIRE_QUADS; q++) for (const i of quadIndex(2, 2)) wireIndex.push(i + q * 4);
+    const wires = dynamicGeometry(MAX_WIRE_QUADS * 4, { position: 3, normal: 3 }, wireIndex);
     this.wires = new Mesh(wires, kit.wireMaterial);
     this.wires.name = 'wires';
     this.wires.renderOrder = WIRE_RENDER_ORDER;
@@ -458,9 +401,13 @@ export class NearSlot {
     }
     // In the middle band's ground material, as its plain grass, so the verge runs on into the
     // fields' in one light and one relief.
-    const ground = dynamicGeometry(EMBANKMENT_SAMPLES * 6, { position: 3, normal: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 }, groundIndex);
-    float32(ground, 'aKind').fill(GROUND_KIND.grass);
+    // After it, the cable trough's lids and its near side, a quad each.
+    const bank = EMBANKMENT_SAMPLES * 6;
+    for (let q = 0; q < MAX_TROUGHS * 2; q++) for (const i of quadIndex(2, 2)) groundIndex.push(bank + q * 4 + i);
+    const ground = dynamicGeometry(bank + MAX_TROUGHS * 8, { position: 3, normal: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 }, groundIndex);
+    float32(ground, 'aKind').fill(GROUND_KIND.grass).fill(GROUND_KIND.concrete, bank);
     float32(ground, 'aShade').fill(EMBANKMENT_SHADE);
+    for (let q = 0; q < MAX_TROUGHS * 2; q++) float32(ground, 'aShade').fill(q % 2 === 0 ? 0.9 : 0.15, bank + q * 4, bank + q * 4 + 4);
     this.ground = new Mesh(ground, kit.groundMaterial);
     this.ground.name = 'embankment';
     this.ground.renderOrder = GROUND_RENDER_ORDER;
@@ -468,7 +415,7 @@ export class NearSlot {
     index.setUsage(DynamicDrawUsage);
     this.groundIndex = (index.array as Uint16Array | Uint32Array).slice();
 
-    this.group.add(this.ground, this.posts, this.postOutlines, this.rails, this.poles, this.poleOutlines, this.fittings.object, this.wires);
+    this.group.add(this.ground, this.fence.object, this.poles, this.poleOutlines, this.fittings.object, this.wires);
     this.layers = addLayers(this.group, layers);
   }
 
@@ -484,29 +431,7 @@ export class NearSlot {
     refreshInstances(this.poles, n, this.poleOutlines);
     this.fittings.build(chunk, poleDensity);
 
-    // Fence posts and the rails between them.
-    let posts = 0;
-    let rails = 0;
-    for (const post of chunk.near.fencePosts) {
-      if (posts >= MAX_FENCE_POSTS) break;
-      // Cut and set by hand: each post its own height, and out of plumb along the line. The
-      // rails run from post to post at their heights.
-      const cut = postCut(chunk.seed, post.index);
-      const next = postCut(chunk.seed, post.index + 1);
-      const scale = post.height / FENCE_POST_HEIGHT;
-      const lean = (hash01(chunk.seed, post.index, SALT_POST_LEAN) * 2 - 1) * (FENCE_POST_LEAN_M / FENCE_POST_HEIGHT);
-      scratch.set(1, lean, 0, post.x, 0, scale * cut, 0, 0, 0, 0, 1, -post.lateral, 0, 0, 0, 1);
-      this.posts.setMatrixAt(posts++, scratch);
-      if (!post.railToNext) continue;
-      for (const h of FENCE_RAIL_HEIGHTS) {
-        if (rails >= MAX_FENCE_RAILS) break;
-        scratch.set(FENCE_POST_SPACING, 0, 0, post.x, h * scale * (next - cut), 1, 0, h * scale * cut, 0, 0, 1, -post.lateral, 0, 0, 0, 1);
-        this.rails.setMatrixAt(rails++, scratch);
-      }
-    }
-    refreshInstances(this.posts, posts, this.postOutlines);
-    refreshInstances(this.rails, rails);
-
+    this.fence.build(chunk);
     this.buildWires(chunk, poleDensity);
     this.buildGround(chunk);
     for (const layer of this.layers) layer.build(chunk);
@@ -517,36 +442,35 @@ export class NearSlot {
     const g = this.wires.geometry;
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
-    const columns = WIRE_SEGMENTS + 1;
-    let s = 0;
-    for (const span of keptWireSpans(chunk, poleDensity)) {
-      if (s >= MAX_WIRE_SPANS) break;
-      const dx = span.to.x - span.from.x;
-      const a = catenaryParameter(Math.abs(dx), span.sag);
-      for (let c = 0; c < columns; c++) {
-        const t = c / WIRE_SEGMENTS;
-        const x = span.from.x + dx * t;
-        const y = span.from.height + (span.to.height - span.from.height) * t - catenaryDrop(t, Math.abs(dx), span.sag, a);
-        const z = -(span.from.lateral + (span.to.lateral - span.from.lateral) * t);
-        const radius = WIRE_RADII[span.wire] ?? 0;
-        const p = (s * columns + c) * 6;
-        pos[p] = x;
-        pos[p + 1] = y;
-        pos[p + 2] = z;
-        pos[p + 3] = x;
-        pos[p + 4] = y;
-        pos[p + 5] = z;
-        nor[p] = 0;
-        nor[p + 1] = radius;
-        nor[p + 2] = 0;
-        nor[p + 3] = 0;
-        nor[p + 4] = -radius;
-        nor[p + 5] = 0;
+    let q = 0;
+    // One straight piece, at a distance out that may change along it.
+    const piece = (x0: number, x1: number, y0: number, y1: number, l0: number, l1: number, radius: number): void => {
+      if (q >= MAX_WIRE_QUADS) return;
+      const p = q++ * 12;
+      for (let v = 0; v < 4; v++) {
+        const o = p + v * 3;
+        pos[o] = v < 2 ? x0 : x1;
+        pos[o + 1] = v < 2 ? y0 : y1;
+        pos[o + 2] = -(v < 2 ? l0 : l1);
+        nor[o] = nor[o + 2] = 0;
+        nor[o + 1] = v % 2 === 0 ? radius : -radius;
       }
-      s++;
+    };
+    for (const span of keptWireSpans(chunk, poleDensity).slice(0, MAX_WIRE_SPANS)) {
+      const { from, to, sag } = span;
+      const dx = to.x - from.x;
+      const a = catenaryParameter(Math.abs(dx), sag);
+      const y = (t: number): number => from.height + (to.height - from.height) * t - catenaryDrop(t, Math.abs(dx), sag, a);
+      const l = (t: number): number => from.lateral + (to.lateral - from.lateral) * t;
+      for (let c = 0; c < WIRE_SEGMENTS; c++) {
+        const t0 = c / WIRE_SEGMENTS;
+        const t1 = (c + 1) / WIRE_SEGMENTS;
+        piece(from.x + dx * t0, from.x + dx * t1, y(t0), y(t1), l(t0), l(t1), WIRE_RADII[span.wire] ?? 0);
+      }
     }
-    pos.fill(0, s * columns * 6);
-    refreshGeometry(g, s * WIRE_SEGMENTS * 6);
+    fenceWires(chunk.near.fencePosts, (x0, x1, y0, y1, lateral, radius) => piece(x0, x1, y0, y1, lateral, lateral, radius));
+    pos.fill(0, q * 12);
+    refreshGeometry(g, q * 6);
   }
 
   private buildGround(chunk: ChunkDescription): void {
@@ -554,6 +478,7 @@ export class NearSlot {
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
     const uv = float32(g, 'uv');
+    const local = float32(g, 'aLocal');
     const t = GROUND_TILE_M;
     const samples = chunk.near.embankment;
     for (let i = 0; i < EMBANKMENT_SAMPLES; i++) {
@@ -580,8 +505,26 @@ export class NearSlot {
         nor[p + 2] = slope ? -sample.height / len : 0;
         uv[v * 2] = x / t;
         uv[v * 2 + 1] = l / t;
+        // What lies on the verge there: its ballast, and how dry it is.
+        local[v * 2] = sample.ballast;
+        local[v * 2 + 1] = sample.dry;
       }
     }
+    let q = 0;
+    for (const { x0, x1, lateral0, lateral1, height } of chunk.near.troughs.slice(0, MAX_TROUGHS)) {
+      for (const lid of [true, false]) {
+        const v = EMBANKMENT_SAMPLES * 6 + q++ * 4;
+        for (let i = 0; i < 4; i++) {
+          const x = i < 2 ? x0 : x1;
+          const far = i % 2 === 1;
+          const l = lid && far ? lateral1 : lateral0;
+          pos.set([x, lid || far ? height : 0, -l], (v + i) * 3);
+          nor.set(lid ? [0, 1, 0] : [0, 0, 1], (v + i) * 3);
+          uv.set([x / t, (l + (lid || far ? height : 0)) / t], (v + i) * 2);
+        }
+      }
+    }
+    pos.fill(0, (EMBANKMENT_SAMPLES * 6 + q * 4) * 3);
     // The embankment and its grass end at a bridge's abutments (groundX moves the samples
     // either side onto them); the quads between two samples under a bridge are left out, and the
     // river valley's layer draws the ground there.
@@ -597,15 +540,14 @@ export class NearSlot {
       }
     }
     index.needsUpdate = true;
-    refreshGeometry(g, quads * 3 * 6);
+    refreshGeometry(g, (quads * 3 + q) * 6);
   }
 
   dispose(): void {
     // Shared geometries and materials belong to the kit; outlines share the source's instances.
     this.poles.dispose();
     this.fittings.dispose();
-    this.posts.dispose();
-    this.rails.dispose();
+    this.fence.dispose();
     this.wires.geometry.dispose();
     this.ground.geometry.dispose();
     for (const layer of this.layers) layer.dispose();

@@ -823,20 +823,135 @@ export const POLE_BOLT_STEP_M = 0.45;
 export const POLE_BOLT_LENGTH_M = 0.16;
 
 /**
- * Fence along the line: post spacing, run length in posts, share of runs that are built (m).
- * It stands just inside the poles and tall enough that, seen from the seat across the aisle,
- * its top half shows above the bench's backrest along the bottom of the window (the ground
- * nearer than about 14 m is hidden below the window).
+ * Fence along the line (world/verge.ts): its posts' nominal pitch, and how far each stands off it, by
+ * the fence's kind (m), so that no two bays are alike and none beats with the frames. It stands just
+ * inside the poles; the ground nearer than about 14 m is hidden below the window, so of a post only
+ * what is above some 0.75 m shows, over the bench's backrest.
  */
-export const FENCE_POST_SPACING = 2.5;
-export const FENCE_RUN_POSTS = 48;
-export const FENCE_PRESENCE = 0.8;
+export const FENCE_POST_SPACING = 3;
+export const FENCE_JITTER_M = { concrete: 0.4, sleepers: 0.75, mesh: 0.1, ranch: 0.3 } as const;
 export const FENCE_LATERAL = 11;
-export const FENCE_POST_HEIGHT = 1.4;
-export const FENCE_POST_RADIUS = 0.07;
-/** A post is cut up to this share short of the full height, and its top leans up to this far along the line (m). */
-export const FENCE_POST_SHORTEN = 0.06;
-export const FENCE_POST_LEAN_M = 0.035;
+/** A post's height above the ground, from the lowest to the highest of its kind (m), and half its width along the line and across it. */
+export const FENCE_HEIGHT_M = { concrete: [1.3, 1.36], sleepers: [1.02, 1.42], mesh: [1.5, 1.5], ranch: [1.3, 1.4] } as const;
+export const FENCE_HALF_M = { concrete: [0.055, 0.055], sleepers: [0.115, 0.07], mesh: [0.028, 0.028], ranch: [0.07, 0.07] } as const;
+/** The tallest of them, and the widest (m). */
+export const FENCE_POST_HEIGHT = 1.5;
+export const FENCE_POST_RADIUS = 0.115;
+/** How far a post's top leans along the line, at the most (m), by its kind: a ganger's sleeper as it fell. */
+export const FENCE_LEAN_M = { concrete: 0.06, sleepers: 0.12, mesh: 0.01, ranch: 0.05 } as const;
+/**
+ * What runs from post to post: wires, as heights (shares of the posts' own) and their radius (m); the
+ * mesh's are its horizontals alone, for its uprights would strobe; and the ranch fence's rails.
+ */
+export const FENCE_WIRES = {
+  concrete: { up: [0.96, 0.78, 0.6], radius: 0.006 },
+  sleepers: { up: [0.9, 0.66], radius: 0.006 },
+  mesh: { up: [0.985, 0.94, 0.89, 0.84, 0.79, 0.74, 0.69, 0.64, 0.59, 0.54], radius: 0.004 },
+  ranch: { up: [], radius: 0 },
+} as const;
+export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.2];
+export const FENCE_RAIL_SIZE = 0.08;
+/** The share of bays whose wires or rails are down. */
+export const FENCE_BROKEN = 0.05;
+
+/**
+ * The verge (world/verge.ts, #196): the railway's own strip between the track and the land beyond,
+ * directly under the window. It goes by in stretches: cells of `cellM` whose ends each stray by up
+ * to `strayM` either way, so a stretch is 100 to 400 m long.
+ */
+export const VERGE = { cellM: 250, strayM: 75, outer: 20 } as const;
+/**
+ * How likely each kind of stretch is, by what lies beyond it (shares of their sum): mown short; a
+ * shoulder of ballast; wild grass and flowers; silver grass (susuki); and kudzu over everything.
+ */
+export const VERGE_ODDS = {
+  paddies: { mown: 2, gravel: 2, weeds: 3, susuki: 3, kudzu: 1.5 },
+  village: { mown: 3.5, gravel: 3, weeds: 3, susuki: 0.5, kudzu: 0 },
+  forest: { mown: 0.5, gravel: 1, weeds: 2.5, susuki: 2, kudzu: 4 },
+  river: { mown: 1, gravel: 0.5, weeds: 3, susuki: 5, kudzu: 1.5 },
+  coast: { mown: 1, gravel: 2, weeds: 3, susuki: 4, kudzu: 0 },
+  mountain: { mown: 0.5, gravel: 1, weeds: 2, susuki: 3, kudzu: 4 },
+} as const;
+/** And each kind of fence along it: more often than not, none. */
+export const FENCE_ODDS = {
+  paddies: { none: 6, concrete: 2, sleepers: 1.4, mesh: 0, ranch: 0.6 },
+  village: { none: 3, concrete: 1.5, sleepers: 1, mesh: 4.5, ranch: 0 },
+  forest: { none: 6, concrete: 2, sleepers: 2, mesh: 0, ranch: 0 },
+  river: { none: 6, concrete: 2, sleepers: 2, mesh: 0, ranch: 0 },
+  coast: { none: 5.5, concrete: 3, sleepers: 1.5, mesh: 0, ranch: 0 },
+  mountain: { none: 6, concrete: 2.5, sleepers: 1.5, mesh: 0, ranch: 0 },
+} as const;
+/**
+ * What the ground is in each kind of stretch (0–1): how much ballast lies along the line's side of it,
+ * and how dry and trodden its grass is; `trough` whether the cables' concrete trough runs along it.
+ */
+export const VERGE_GROUND = {
+  mown: { ballast: 0.35, dry: 0.5, trough: true },
+  gravel: { ballast: 1, dry: 0.75, trough: true },
+  weeds: { ballast: 0.12, dry: 0.45, trough: false },
+  susuki: { ballast: 0, dry: 0.65, trough: false },
+  kudzu: { ballast: 0, dry: 0.2, trough: false },
+} as const;
+/** Where the verge comes into view over the bench, and how far out from there a full shoulder of ballast reaches (m). */
+export const BALLAST_SHOULDER_M = { from: 13, reach: 3.8 } as const;
+/** The cable trough: its middle's distance from the line, its width and its lids' height above the ground (m). */
+export const VERGE_TROUGH = { lateral: 15.2, widthM: 0.42, heightM: 0.13 } as const;
+/**
+ * What grows in each kind of stretch, a list of rows: the plant, one place to stand every `pitchM` along
+ * the line, taken by `share` of them, somewhere between two distances from the line; how tall they
+ * grow (m), and half as wide as `wide` of that. With a `drift` they stand in drifts of about that
+ * length (m), where a slow noise is over its second number, lower towards their ends.
+ *
+ * Seen from the seat a plant 2 m high 14 m off ends well below the horizon: none is ever before the
+ * view, only before the first fields. Nearer than 13 m they stand low or in drifts with gaps.
+ */
+export const VERGE_PLANTS = {
+  mown: [
+    { plant: 'weeds', pitchM: 4.5, share: 0.4, from: 14, to: 19, heightM: [0.25, 0.45], wide: [0.9, 1.3], drift: null },
+  ],
+  gravel: [
+    { plant: 'weeds', pitchM: 4, share: 0.45, from: 13.6, to: 16.4, heightM: [0.25, 0.6], wide: [0.85, 1.2], drift: null },
+    { plant: 'weeds', pitchM: 2.4, share: 0.7, from: 17, to: 19.4, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: [30, 0.35] },
+    { plant: 'susuki', pitchM: 11, share: 0.35, from: 16.5, to: 18.5, heightM: [1.1, 1.7], wide: [0.5, 0.62], drift: null },
+  ],
+  weeds: [
+    { plant: 'weeds', pitchM: 1.7, share: 0.85, from: 13, to: 14.6, heightM: [0.6, 1.15], wide: [0.85, 1.25], drift: [22, 0.4] },
+    { plant: 'weeds', pitchM: 1.9, share: 0.85, from: 15.2, to: 17, heightM: [0.5, 1.05], wide: [0.85, 1.25], drift: [26, 0.36] },
+    { plant: 'weeds', pitchM: 2.2, share: 0.85, from: 17.4, to: 19.4, heightM: [0.45, 0.9], wide: [0.9, 1.3], drift: [34, 0.3] },
+    { plant: 'susuki', pitchM: 7, share: 0.4, from: 14, to: 18.5, heightM: [1.1, 1.8], wide: [0.5, 0.62], drift: null },
+  ],
+  susuki: [
+    { plant: 'susuki', pitchM: 1.5, share: 0.92, from: 12.8, to: 14.2, heightM: [1.3, 2.1], wide: [0.5, 0.66], drift: [24, 0.5] },
+    { plant: 'susuki', pitchM: 1.5, share: 0.92, from: 15, to: 16.6, heightM: [1.3, 2], wide: [0.5, 0.66], drift: [30, 0.42] },
+    { plant: 'susuki', pitchM: 1.7, share: 0.9, from: 17.2, to: 19.2, heightM: [1.2, 1.8], wide: [0.5, 0.66], drift: [38, 0.36] },
+    { plant: 'weeds', pitchM: 2.4, share: 0.7, from: 13.4, to: 18.8, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: null },
+  ],
+  kudzu: [
+    { plant: 'kudzu', pitchM: 2, share: 0.96, from: 11.3, to: 12.5, heightM: [1.25, 1.9], wide: [0.95, 1.35], drift: [55, 0.42] },
+    { plant: 'kudzu', pitchM: 2.1, share: 0.96, from: 13.4, to: 14.8, heightM: [0.95, 1.6], wide: [1, 1.4], drift: [70, 0.3] },
+    { plant: 'kudzu', pitchM: 2.2, share: 0.94, from: 15.6, to: 17.2, heightM: [0.7, 1.3], wide: [1.1, 1.5], drift: [80, 0.24] },
+    { plant: 'kudzu', pitchM: 2.4, share: 0.9, from: 17.8, to: 19, heightM: [0.5, 1], wide: [1.1, 1.6], drift: [90, 0.2] },
+    { plant: 'weeds', pitchM: 4, share: 0.5, from: 14, to: 19.2, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: null },
+  ],
+} as const;
+/**
+ * Beside a crossing or a station's end, on this share of their sides, someone has planted hydrangeas: a
+ * hedge from `fromM` off it, `runM` long. Along the paddies' levees red spider lilies flower, by this
+ * share of them, in clumps.
+ */
+export const VERGE_HYDRANGEAS = { share: 0.6, fromM: 5, runM: [12, 40], row: { plant: 'hydrangea', pitchM: 1.45, share: 0.88, from: 13.4, to: 14.4, heightM: [0.95, 1.4], wide: [0.6, 0.72], drift: null } } as const;
+export const VERGE_LILIES = {
+  share: 0.45,
+  rows: [
+    { plant: 'lilies', pitchM: 1.4, share: 0.85, from: 18.2, to: 19.8, heightM: [0.55, 0.72], wide: [1, 1.25], drift: [16, 0.42] },
+    { plant: 'lilies', pitchM: 1.5, share: 0.85, from: 14.4, to: 17.8, heightM: [0.5, 0.68], wide: [1, 1.3], drift: [15, 0.52] },
+  ],
+} as const;
+/**
+ * The line's own posts: a white distance post every `everyM`, and now and then a gradient post, with an
+ * arm to either side, one place in every `gradientM` that has one by this share. Their distance from the line and their height (m).
+ */
+export const LINE_POSTS = { everyM: 500, gradientM: 420, share: 0.6, lateral: 13.5, distanceM: 0.95, gradientHeightM: 1.55, halfM: 0.075, armM: 0.62 } as const;
 
 /**
  * The middle band's nominal rows across the line (m): a block of the land use (world/landuse.ts)
@@ -1426,11 +1541,6 @@ export const WIRE_SEGMENTS = 12;
  * glass (0) and its reflection (1).
  */
 export const WIRE_RENDER_ORDER = -0.5;
-/** Fence rails: heights above the ground (m) and cross-section (m). */
-export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.25];
-export const FENCE_RAIL_SIZE = 0.08;
-/** How far a rail sags at its middle (m). */
-export const FENCE_RAIL_SAG_M = 0.035;
 /** Ground texture tiles (m), near and middle; each divides CHUNK_LENGTH so textures run on across chunk edges. */
 export const GROUND_TILE_M = 4;
 export const FIELD_TILE_M = 10;
@@ -2255,6 +2365,8 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamb
  * mass of leaves shifts in its own time (m). A crown is drawn that much inside the description's.
  */
 export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
+/** How far the tips of the verge's plants (world/verge.ts) bow under a full lean of 1 (m). */
+export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0.06, lilies: 0.2 } as const;
 /**
  * A tree is painted cards facing the line (#136; render/vegetation/treeCards.ts): within
  * `twoWithinM` of the line, from Medium up, its leaves on a card bulging `bulge` crown radii
@@ -2267,7 +2379,7 @@ export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } 
  * seeds × 300 chunks is 923 trees, 138 of them near ones; treeCards.test.ts keeps a sample within
  * 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
-export const MAX_TREE_CARDS = { flat: 1280, crowns: 240 } as const;
+export const MAX_TREE_CARDS = { flat: 1600, crowns: 240 } as const;
 /**
  * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
  * the nearest first: the metres along the line a card, and between two rows towards the line; the

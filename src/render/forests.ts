@@ -1,5 +1,5 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
-import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
+import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VERGE_SWAY_M, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
 import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind, TREE_RENDER_ORDER } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
@@ -14,7 +14,8 @@ import { createGroundMaterial } from './worldMaterials';
 
 /*
  * The forest layer (middle band): every tree of the chunk (the forest, orchard and grove
- * parcels' trees, the hamlets' and the verges'), and the forest floor under the forest and grove
+ * parcels' trees, the hamlets' and the verges'), the plants of the railway's own verge
+ * (world/verge.ts), and the forest floor under the forest and grove
  * parcels, which the band's own ground leaves to this layer.
  *
  * A tree is one or two painted cards facing the line (render/vegetation/treeCards.ts), drawn from
@@ -170,13 +171,13 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
     const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
-    for (const t of [...chunk.middle.trees, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
+    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;
       if (two) putCard(t, pick, pictures[pick.leaves]!, size, TREE_CARDS.bulge, 0, this.crowns.instanceMatrix.array, crowns++);
       putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, two ? TREE_CARDS.back : 0, this.flat.instanceMatrix.array, flat++);
-      const r = t.crown * 1.06 + treeSway(t.height);
+      const r = t.crown * 1.06 + treeSway(t.height) + (t.verge ? VERGE_SWAY_M[t.verge] * (WIND.lean + WIND.gust) : 0);
       this.bounds.expandByPoint(corner.set(t.x - r, (t.ground ?? 0) - 0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, (t.ground ?? 0) + t.height, -t.lateral + t.crown));
     }
     show(this.flat, flat, this.bounds);
@@ -213,7 +214,7 @@ function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
 export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
-    for (const t of [...chunk.middle.trees, ...chunk.middle.hillTrees]) {
+    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.hillTrees]) {
       const ahead = chunk.start + t.x - distance;
       const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
       let from = ahead - half;
