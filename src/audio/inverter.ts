@@ -1,6 +1,6 @@
 import { valueNoise1D } from '../sim/random';
 import { approach, Noise, smoothstep, TAU, throughFloor } from './dsp';
-import { createPlace, Placed, placeAt } from './place';
+import { createPlace, Placed, placeAt, type Placing } from './place';
 import { DRIVE, EARS } from './tone';
 import { BOGIES } from './train';
 
@@ -151,7 +151,6 @@ const FOLLOWS = 0.02;
 export class InverterDrive {
   private readonly song = new Song();
   private readonly noise: Noise;
-  private readonly placed: Placed;
   private readonly fieldRe = new Float64Array(ORDERS + 1);
   private readonly fieldIm = new Float64Array(ORDERS + 1);
   private fieldPhase = 0;
@@ -184,9 +183,9 @@ export class InverterDrive {
     private readonly rate: number,
     private readonly seed: number,
     private readonly unit: number,
+    private readonly placed: Placing = new Placed(placeAt(BOGIES[DRIVE.units[unit]!.bogie]!, EARS.floorM, createPlace()), rate),
   ) {
     this.noise = new Noise(seed ^ (0x2f6b1d35 + unit * 0x1000193));
-    this.placed = new Placed(placeAt(BOGIES[DRIVE.units[unit]!.bogie]!, EARS.floorM, createPlace()), rate);
   }
 
   /** Adds a block at a speed (m/s) and effort: 1 pulling fully, −1 braking fully, 0 coasting. */

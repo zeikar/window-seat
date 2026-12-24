@@ -35,10 +35,12 @@ export interface Motion {
   run: number;
   /** The time the crossings' lamps keep (s), within their period; as it was while there is none about. */
   lamps: number;
+  /** How long the ride has stood at the station it is at, or was at last (s): the train met there goes by it. */
+  stood: number;
 }
 
 export function createMotion(): Motion {
-  return { joint: 0, past: 0, speed: 0, accel: 0, effort: 0, run: 0, lamps: 0 };
+  return { joint: 0, past: 0, speed: 0, accel: 0, effort: 0, run: 0, lamps: 0, stood: 0 };
 }
 
 /**
@@ -65,6 +67,11 @@ export function predictMotion(ride: SoundingRide, ahead: number, target: Motion)
   target.effort = effortOf(ride);
   target.run = 1;
   return target;
+}
+
+/** How long the ride will have stood `ahead` seconds on, `stood` being how long it has: that counts on only while it stands. */
+export function predictStood(ride: SoundingRide, stood: number, ahead: number): number {
+  return stood + (ride.speed === 0 && ride.acceleration === 0 ? ahead : 0);
 }
 
 /** The ride standing still in time, paused, where it is. */

@@ -52,6 +52,11 @@ export function placeAt(along: number, out: number, target: Place): Place {
 /** Samples kept for the later ear: over EARS.apart at any rate a device runs at (a power of two). */
 const KEPT = 256;
 
+/** Puts one channel at a place for both ears: adds the next sample of a sound to sample `i` of each. */
+export interface Placing {
+  add(x: number, left: Float32Array, right: Float32Array, i: number): void;
+}
+
 /** One ear's share of a placed sound: delayed, and duller by one pole. */
 class Ear {
   private readonly late: number;
@@ -79,7 +84,7 @@ class Ear {
  * Puts one channel at a place, for both ears. Its low notes stay in the middle, as no ear can tell
  * where they are, and a phone's one speaker gets them whole.
  */
-export class Placed {
+export class Placed implements Placing {
   private readonly kept = new Float32Array(KEPT);
   private readonly leftEar: Ear;
   private readonly rightEar: Ear;
@@ -114,7 +119,7 @@ export class Placed {
  * {@link Placed} for what passes by: its place is told anew each block ({@link to}), and it glides there
  * over `block` samples. Its level goes with its place.
  */
-export class Moving {
+export class Moving implements Placing {
   private readonly kept = new Float32Array(KEPT);
   private readonly rate: number;
   private readonly middle: number;

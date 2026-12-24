@@ -78,6 +78,10 @@ export class MeetingWatch {
   front: number | null = null;
   /** The meeting at the last station near. */
   meeting: Meeting | null = null;
+  /** Where the last station near has its stop point (m along the line). */
+  stop = 0;
+  /** How long we have stood there (s), 0 where we have not yet: what its front goes by ({@link meetingFront}). */
+  stood = 0;
   /** Where a test holds its front, in place of the timetable's. */
   held: number | null = null;
   private station: StationFeature | null = null;
@@ -108,6 +112,8 @@ export class MeetingWatch {
         this.meeting = meetingAt(this.seed, f, reduced);
         if (!arrived && this.near(f, stood, distance) !== null) this.meeting = null;
       }
+      this.stop = f.stop;
+      this.stood = stood;
       this.front = this.near(f, stood, distance);
       return;
     }

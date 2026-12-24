@@ -19,6 +19,8 @@ export interface RideSoundOptions {
   readonly seed: number;
   /** The ride's time (s), which the crossings' lamps keep. */
   readonly time?: () => number;
+  /** How long it has stood, which the train met at a station goes by. */
+  readonly stood?: () => number;
   readonly page: SoundPage;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
@@ -118,8 +120,8 @@ export class RideSound {
     try {
       context ??= new AudioContext();
       this.context = context;
-      const { seed, page, time } = this.options;
-      const graph = await SoundGraph.build(context, { seed, ...(time ? { time } : {}) });
+      const { seed, page, time, stood } = this.options;
+      const graph = await SoundGraph.build(context, { seed, ...(time ? { time } : {}), ...(stood ? { stood } : {}) });
       // Turned off meanwhile.
       if (this.context !== context) return;
       graph.level.gain.value = 0;

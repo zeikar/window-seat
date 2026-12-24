@@ -217,7 +217,7 @@ const sound = new SoundSetting({
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: frozen === null ? nextStop(seed, 0).id : null };
     const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, time: () => world.time, page: document, crew: (graph) => aboard(graph, { ride, seed, hour, ...line }), onLost: lost });
+    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, page: document, crew: (graph) => aboard(graph, { ride, seed, hour, meeting, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;

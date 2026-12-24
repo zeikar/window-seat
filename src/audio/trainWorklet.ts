@@ -1,4 +1,5 @@
 import { createMotion, type Motion } from './motion';
+import { OtherTrain } from './outside/otherTrain';
 import { OutsideSynth, type Word } from './outside/OutsideSynth';
 import { TrainSynth } from './TrainSynth';
 
@@ -22,14 +23,17 @@ class TrainProcessor extends AudioWorkletProcessor {
   private readonly motion = createMotion();
   private readonly synth: TrainSynth;
   private readonly outside: OutsideSynth;
+  private readonly other: OtherTrain;
 
   constructor(options: { processorOptions: { seed: number } }) {
     super();
     this.synth = new TrainSynth({ sampleRate, ...options.processorOptions });
     this.outside = new OutsideSynth({ sampleRate, ...options.processorOptions });
+    this.other = new OtherTrain({ sampleRate, ...options.processorOptions });
     this.port.onmessage = ({ data }: MessageEvent<Word>) => {
       this.outside.tell(data);
       if (data.scenery) this.synth.follower.strikes = data.scenery.strikes;
+      if (data.meeting !== undefined) this.other.tell(data.meeting);
     };
   }
 
@@ -43,8 +47,10 @@ class TrainProcessor extends AudioWorkletProcessor {
     motion.accel = params.accel[0]!;
     motion.effort = params.effort[0]!;
     motion.run = params.run[0]!;
+    motion.stood = params.stood[0]!;
     this.synth.render(motion, left, right);
     this.outside.render(this.synth.follower, params.lamps[0]!, left, right);
+    this.other.add(left, right, this.synth.follower, motion);
     return true;
   }
 }

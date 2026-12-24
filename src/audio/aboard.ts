@@ -1,4 +1,5 @@
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
+import type { Meeting, MeetingWatch } from '../world/meetings';
 import type { SoundGraph } from './graph';
 import { Lookout } from './outside/Lookout';
 import type { SoundingCrew } from './RideSound';
@@ -23,19 +24,27 @@ export interface AboardOptions {
   readonly opensAt: number | null;
   /** The hour outside. */
   readonly hour: () => Hour;
+  /** The train met at the station ahead or at hand (world/meetings.ts), if any is watched for. */
+  readonly meeting?: Pick<MeetingWatch, 'meeting' | 'stop'>;
 }
 
 /** Brings the guard's voice, the stations' own sounds and what passes outside into a sound that has just been made. */
-export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour }: AboardOptions): SoundingCrew {
+export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour, meeting }: AboardOptions): SoundingCrew {
   const { context, beside, ride: bus } = graph;
   const line = { seed, stationAfter, opensAt };
   const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
   const stops = new Stops({
     ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound: new StopSound(context, beside),
+    runsThrough: () => meeting?.meeting?.kind === 'through',
   });
   const lookout = new Lookout({ seed, hour, tell: (word, transfer) => graph.pass(word, transfer) });
+  let met: Meeting | null = null;
   return {
     frame(dt) {
+      if (meeting && meeting.meeting !== met) {
+        met = meeting.meeting;
+        graph.pass({ meeting: met && { ...met, stop: meeting.stop } });
+      }
       crew.frame(ride, dt);
       stops.frame(ride);
       lookout.frame(ride.distance);

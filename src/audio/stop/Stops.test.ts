@@ -89,7 +89,7 @@ function aboard({ late = false } = {}) {
   clock.currentTime = 100;
   const requests: StopRequest[] = [];
   const waiting: (() => void)[] = [];
-  const outside: { hour: Hour } = { hour: 'day' };
+  const outside: { hour: Hour; through: boolean } = { hour: 'day', through: false };
   const first = nextStop(SEED, 0);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
   const stops = new Stops({
@@ -99,6 +99,7 @@ function aboard({ late = false } = {}) {
     dwell: STATION_DWELL_S,
     openingDwell: OPENING_DWELL_S,
     hour: () => outside.hour,
+    runsThrough: () => outside.through,
     maker: {
       make: (request, done) => {
         requests.push(request);
@@ -287,6 +288,35 @@ describe('the sounds of a stop, against the ride', () => {
     run(() => ride.state === 'RUNNING');
     expect(requests.at(-1)!.hour).toBe('dusk');
     expect(wrong).toEqual([]);
+  });
+
+  it('have no melody where a train runs through (#184), and nothing that changes while the train stands starts or cuts one', () => {
+    for (const through of [true, false]) {
+      const { ride, run, seconds, outside, requests, heard, wrong } = aboard();
+      // On the way to a station with a melody.
+      run(() => ride.state === 'RUNNING' && hasMelody(SEED, requests.at(-1)!.station));
+      run(() => ride.state === 'BRAKING');
+      outside.through = through;
+      run(() => ride.state === 'STOPPED');
+      // Before it, in the middle of it, and with the stop laid out anew after a pause.
+      seconds(1);
+      outside.through = !through;
+      seconds(3.5);
+      expect(heard().includes('melody')).toBe(!through);
+      ride.pause();
+      seconds(1);
+      ride.resume();
+      seconds(0.5);
+      expect(heard().includes('melody')).toBe(!through);
+      run(() => ride.state === 'DEPARTING');
+      expect(new Set(started.map((s) => s.name)).has('melody')).toBe(!through);
+      // The next is settled by what it finds.
+      run(() => ride.state === 'RUNNING' && hasMelody(SEED, requests.at(-1)!.station));
+      run(() => ride.state === 'STOPPED');
+      seconds(5);
+      expect(heard().includes('melody')).toBe(through);
+      expect(wrong).toEqual([]);
+    }
   });
 
   it('are laid out once a stop: a steady ride is not put right', () => {
