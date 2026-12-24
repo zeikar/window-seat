@@ -73,21 +73,16 @@ test.describe('on a phone', () => {
     expect(problems).toEqual([]);
   });
 
-  test('the settings menu fits small screens and scrolls to both ends, with one section more', async ({ page }) => {
+  test('the settings menu fits small screens and scrolls to both ends', async ({ page }) => {
     await page.goto(FROZEN);
     await pictured(page);
     await stopLoop(page);
-    // Room for a section to come: a heading and a row, like the volume's.
-    await page.evaluate(() => {
-      const menu = document.querySelector('#settings-menu')!;
-      const copy = menu.lastElementChild!.cloneNode(true) as HTMLElement;
-      copy.id = 'one-more';
-      for (const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
-      menu.append(copy);
-    });
     const button = page.locator('#settings-button');
     await button.evaluate((el) => (el as HTMLElement).click());
     const menu = page.locator('#settings-menu');
+    // The menu's last two sections, the weather's and the volume's, end it.
+    const last = menu.locator('> :last-child');
+    await expect(last.locator('#settings-volume-heading')).toHaveCount(1);
     for (const [width, height] of [[375, 553], [667, 331], [640, 360], [320, 480]] as const) {
       await page.setViewportSize({ width, height });
       const size = `${width}×${height}`;
@@ -96,10 +91,11 @@ test.describe('on a phone', () => {
       expect(box.x, size).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height, size).toBeLessThan((await button.boundingBox())!.y);
       expect((await page.locator('#controls').boundingBox())!.x, size).toBeGreaterThanOrEqual(0);
-      for (const end of ['#settings-quality-heading', '#one-more']) {
-        await menu.evaluate((el, last) => el.scrollTo(0, last ? el.scrollHeight : 0), end === '#one-more');
-        await expect(page.locator(end), `${end} at ${size}`).toBeInViewport({ ratio: 1 });
-      }
+      await menu.evaluate((el) => el.scrollTo(0, 0));
+      await expect(page.locator('#settings-quality-heading'), `the menu's start at ${size}`).toBeInViewport({ ratio: 1 });
+      await menu.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await expect(last, `the menu's end at ${size}`).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('#settings-weather-rain'), `the weather at ${size}`).toBeInViewport({ ratio: 1 });
     }
   });
 });

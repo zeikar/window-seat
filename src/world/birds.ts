@@ -46,6 +46,8 @@ export interface Sighting {
   readonly radius: number;
   readonly period: number;
   readonly turn: 1 | -1;
+  /** How little it minds the rain (0–1), the least the hardiest. */
+  readonly hardy: number;
   /** For crows on a wire: the pole their span starts from, and the wire. */
   readonly pole: number;
   readonly wire: number;
@@ -56,7 +58,7 @@ const SALT = 0x2849a01;
 
 const between = ([a, b]: readonly [number, number], r: number): number => a + (b - a) * r;
 type Roll = (n: number) => number;
-type Spec = Omit<Sighting, 'kind' | 'birds' | 'radius' | 'period' | 'turn' | 'pole' | 'wire'> & Partial<Sighting> & { birds: Bird[] };
+type Spec = Omit<Sighting, 'kind' | 'birds' | 'radius' | 'period' | 'turn' | 'hardy' | 'pole' | 'wire'> & Partial<Sighting> & { birds: Bird[] };
 
 /** Whether a stretch of the line is open country, with nothing of the line's own on it that hides or bars the birds. */
 function open(seed: number, from: number, to: number): boolean {
@@ -167,7 +169,7 @@ export function sightingsOf(seed: number, cell: number): Sighting[] {
       const at = (cell + 0.15 + 0.7 * r(0x80)) * BIRDS.cellM;
       const spec = MAKERS[kind](seed, at, r);
       if (!spec) continue;
-      out.push({ radius: 0, period: 1, pole: 0, wire: 0, ...spec, kind, turn: r(0x81) < 0.5 ? 1 : -1 });
+      out.push({ radius: 0, period: 1, pole: 0, wire: 0, ...spec, kind, turn: r(0x81) < 0.5 ? 1 : -1, hardy: r(0x82) });
       return true;
     }
     return false;
@@ -186,10 +188,11 @@ export function sightingsOf(seed: number, cell: number): Sighting[] {
   return out;
 }
 
-/** Whether a kind is out at an hour, by its lampsOn. */
-export function isOut(kind: SightingKind, lampsOn: number): boolean {
-  const [from, to] = BIRDS.hours[kind];
-  return lampsOn > from && lampsOn <= to;
+/** Whether a sighting is out at an hour, by its lampsOn, and in the rain (0–1): the flyers take shelter from it, and most of the rest. */
+export function isOut(s: Sighting, lampsOn: number, rain = 0): boolean {
+  const [from, to] = BIRDS.hours[s.kind];
+  if (!(lampsOn > from && lampsOn <= to)) return false;
+  return rain <= BIRDS.shelter.rain || ((s.kind === 'egrets' || s.kind === 'perched') && s.hardy < BIRDS.shelter.share);
 }
 
 /** Where a bird is and how it holds itself. */

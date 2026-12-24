@@ -2,7 +2,7 @@ import { playAsMedia, SoundSetting } from './audio/SoundSetting';
 import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, DUSK, NIGHT, SUMMER_DAY, type Palette } from './palette';
+import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -29,7 +29,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { hourShare, mixHours } from './render/hours';
+import { createSkies, hourShare, mixHours, mixSkiesInto, type Skies } from './render/hours';
 import { LiveHour } from './render/LiveHour';
 import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
@@ -37,10 +37,12 @@ import { readStoredTime, resolveTime, TimeOfDay, type TimeChoice } from './rende
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
+import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weatherSetting';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
+import { WeatherClock, type WeatherChoice } from './sim/Weather';
 import { installControls } from './ui/controls';
 import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
 import { installWakeLock } from './ui/wakeLock';
@@ -67,7 +69,12 @@ const frozen = testable ? freezeDistance(window.location.search) : null;
 // day, which starts in its first hour. No time passes in a frozen view, nor while `?measure` runs: there `auto` is
 // the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
 const storage = pageStorage(window);
-const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE, dusk: DUSK, night: NIGHT };
+const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Skies>> = {
+  day: { clear: SUMMER_DAY, rainy: RAINY_DAY },
+  golden: { clear: ACTIVE_PALETTE, rainy: RAINY_GOLDEN },
+  dusk: { clear: DUSK, rainy: RAINY_DUSK },
+  night: { clear: NIGHT, rainy: RAINY_NIGHT },
+};
 const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
 const timeChoice = measuring ? 'golden' : resolveTime(window.location.search, readStoredTime(storage));
@@ -75,21 +82,27 @@ const timeStands = measuring || frozen !== null;
 const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : 0;
 const share = testable ? hourShare(window.location.search) : null;
 
+// The line: the seed from `?seed=`, or a new one written into the URL.
+const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
+
+// The weather (#189): `?weather=auto|clear|rain`, else the rider's stored choice, else the line's own. No time passes in a frozen view, nor while
+// `?measure` runs: there `auto` is clear.
+const weatherChoice = measuring ? 'clear' : resolveWeather(window.location.search, readStoredWeather(storage));
+const weatherHeld = (choice: WeatherChoice): WeatherChoice => (timeStands && choice === 'auto' ? 'clear' : choice);
+const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), distance: frozen ?? nextStop(seed, 0).stop });
+
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
-const look = createLook(share === null ? dayHours[startHour]! : hourAt(share));
+const hourAt = (t: number): Skies => mixSkiesInto(HOURS.golden, HOURS.day, t, createSkies(HOURS.golden));
+const firstHour = share === null ? dayHours[startHour]! : hourAt(share);
+const look = createLook(mixHours(firstHour.clear, firstHour.rainy, weather.overcast));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
 // sun's one owner, the atmosphere: whatever moves the sun moves them too.
 const sun = new Sun(look);
 sun.follow(atmosphere);
-
-
-// The line: the seed from `?seed=`, or a new one written into the URL.
-const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
 
 // Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
 // follow the preference live; the start speed applies only at the start, as the speed is the
@@ -166,8 +179,10 @@ const engine = new Engine({
   dither: textures.dither,
   sun,
   update: (dt) => {
+    weather.update(dt, engine.ride.distance);
     // First, so that everything below follows the hour this frame puts in force.
     day.update(dt, engine.ride.distance, engine.ride.speed);
+    hour.overcast(weather.overcast, weather.switching);
     hour.update();
     // The other train first: the carriage's light follows it.
     meeting.update(engine.ride, motion.reduced);
@@ -178,6 +193,7 @@ const engine = new Engine({
     sky.update(dt, engine.camera, engine.ride.distance);
     // A refresh of the sky light under way captures one face a frame, then filters.
     skyLight.update();
+    world.birds.rain = weather.rain;
     world.update(engine.ride.distance, dt);
     tunnels.update(engine.ride.distance);
     sound.frame(dt);
@@ -244,11 +260,12 @@ const tunnels = new TunnelView(
 // the sky's table first, which the sky light captures.
 engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, glassReflection]);
 // The one way to another hour while riding (#152).
-const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection });
+const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection }, firstHour, weather.overcast);
+const atOnce = (): boolean => timeStands || engine.paused || motion.reduced;
 // The passing day, or the hour the rider holds.
 const clock = new DayClock(DAY_STATIONS, dayLine(seed), { at: startHour, restLeft: DAY_START_REST_S, crossingM: motion.sunCrossingM });
 const day = new PassingDay(
-  { clock, hours: dayHours, live: hour, auto: timeChoice === 'auto' && share === null, atOnce: () => timeStands || engine.paused || motion.reduced },
+  { clock, hours: dayHours, live: hour, auto: timeChoice === 'auto' && share === null, atOnce },
   share === null ? startHour : null,
 );
 const time = new TimeOfDay({
@@ -256,6 +273,19 @@ const time = new TimeOfDay({
   storage,
   apply: (choice) => (choice === 'auto' ? day.goOn() : day.hold(stationOf(choice))),
 });
+// A weather chosen comes over some seconds, or all at once where an hour would.
+const weatherSetting = new WeatherSetting({
+  choice: weatherChoice,
+  storage,
+  apply: (choice) => {
+    weather.choice = weatherHeld(choice);
+    if (atOnce()) settleWeather();
+  },
+});
+const settleWeather = (): void => {
+  if (weather.switching) weather.settle();
+  hour.overcast(weather.overcast);
+};
 world.prime(engine.ride.distance);
 // Compile every material now, the feature layers' not yet in view among them (and the final
 // pass), for the target they draw into, so the renderer's programs are steady from the first
@@ -317,13 +347,15 @@ if (measuring) {
     ride: engine,
     quality,
     time,
+    weather: weatherSetting,
     sound,
     firstPicture: pictured,
     onPausedChange: (paused) => {
       sound.paused = paused || frozen !== null;
       wakeLock.setRiding(!paused);
-      // The frame that stays on screen is a whole hour's.
+      // The frame that stays on screen is a whole hour's, in a weather that has come.
       if (!paused) return;
+      settleWeather();
       day.settle();
       hour.settle();
     },
@@ -336,7 +368,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather);
 }
 
 function formatStats(stats: FrameTimeStats): string {

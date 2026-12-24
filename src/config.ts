@@ -500,6 +500,25 @@ export const CLOUD_LANES: readonly CloudLane[] = [
   { kind: 'bank', pitchDeg: 72, jitterDeg: 16, share: 0.6, scale: [0.7, 1.15], footDeg: [0, 0.8], driftDegPerKm: 2.9, windDegPerMin: 0.3, haze: 0.05, opacity: 1 },
   { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.7, scale: [0.7, 1.3], footDeg: [6.5, 13], driftDegPerKm: 3.4, windDegPerMin: 0.9, haze: 0, opacity: 0.95 },
 ];
+
+/** One lane of the cloud that closes the sky over (#189): large soft masses, one before the other. */
+export interface RainLane extends CloudLane {
+  /** How light its clouds are (0–1): of their colours, from the deepest shade to the brightest light. */
+  readonly tone: readonly [number, number];
+  /** How far the sky has closed over as they come (0–1): each within its own moment, and over CLOUD_CLOSE_OVER. */
+  readonly comes: readonly [number, number];
+}
+export const RAIN_LANES: readonly RainLane[] = [
+  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5] },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5] },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4] },
+];
+/** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
+export const RAIN_STRETCH = 1.8;
+/** Over how much of the closing a cloud comes, from none of it to all. */
+export const CLOUD_CLOSE_OVER = 0.45;
+/** Between how much of the closing (0–1) the clouds of a clear sky go. */
+export const CLOUD_GONE_BY = [0.3, 0.85] as const;
 /** Where a ride's first tower stands as it sets off (deg from straight out): a ride always begins with one in view. */
 export const CLOUD_FIRST_TOWER_DEG = -14;
 /** How high its top is (deg): just inside the window's upper edge, so it is as large as the window shows whole. */
@@ -1143,6 +1162,36 @@ export const COAST_FEATURE = {
  * how strong they and their paths on the water are. They come on last, as the dusk goes (`moment`).
  */
 export const FISHING_LIGHTS = { cellM: 90, share: 0.2, lateralM: [1500, 3400], heightM: 5, haloM: 17, strength: 1.4, streak: 1.1, moment: 0.62, most: 32 } as const;
+
+// The birds (world/birds.ts, render/birds.ts)
+//
+// The line is cut into cells; a share of them has something alive in it, one group a cell, so a
+// rider at the cruise speed sees some every two or three minutes and never always.
+
+export const BIRDS = {
+  cellM: 800,
+  /** The share of the cells with birds of the daylight, and with crows going home at dusk. */
+  dayShare: 0.56,
+  duskShare: 0.34,
+  /** How often each of the day's is chosen, where the land has room for it. */
+  odds: { egrets: 0.4, perched: 0.2, kite: 0.2, swallows: 0.2 },
+  /** The hours they are out, as the hour's lampsOn: past the first of each pair and up to the second. */
+  hours: { egrets: [-1, 0.6], perched: [-1, 0.6], kite: [-1, 0.12], swallows: [-1, 0.12], homing: [0.2, 0.8] },
+  /** In rain harder than this (0–1) nothing flies, and of what stands only this share is still there. */
+  shelter: { rain: 0.12, share: 0.45 },
+  /** How much larger than life each is drawn: a swallow's own 33 cm would be a few pixels. */
+  size: { egret: 1.1, crow: 1.15, kite: 1.35, swallow: 1.6 },
+  /** The egrets' place: how far out (m), and how far from their paddy's edges they keep. */
+  egrets: { lateralM: [21, 40], edgeM: 2, most: 3 },
+  /** The wires the crows sit on (config.ts, WIRE_ATTACH_HEIGHTS), the lowest and the next, and how far apart they sit (m). */
+  perched: { wires: [5, 4, 3], apartM: [0.55, 1.9], most: 6 },
+  /** The kite's circle: how far out its middle lies and how high, its radius (m) and the time of a round (s), and how it banks (rad). */
+  kite: { lateralM: [64, 88], heightM: [13, 18], radiusM: [9, 13], roundS: [13, 17], bank: 0.5 },
+  /** The swallows' loops: their middle, how far they reach along the line and out, how low and high they fly (m), and a loop's time (s). */
+  swallows: { lateralM: [21, 29], alongM: 13, outM: 5, heightM: [0.7, 3.4], loopS: [7.5, 9.5], flock: [2, 4] },
+  /** The crows going home: how far out and high, how fast (m/s), how long their way over a place is before the next are due (m), and how many. */
+  homing: { lateralM: [52, 84], heightM: [9, 16], speed: 8, wayM: 460, flock: [5, 9] },
+} as const;
 
 // Water (render/water/waterShading.ts; its material numbers are materials.ts's WATERS)
 
@@ -2503,30 +2552,16 @@ export const PYLON = {
   plainM: 420,
 } as const;
 
-// The birds (world/birds.ts, render/birds.ts)
-//
-// The line is cut into cells; a share of them has something alive in it, one group a cell, so a
-// rider at the cruise speed sees some every two or three minutes and never always.
-
-export const BIRDS = {
-  cellM: 800,
-  /** The share of the cells with birds of the daylight, and with crows going home at dusk. */
-  dayShare: 0.56,
-  duskShare: 0.34,
-  /** How often each of the day's is chosen, where the land has room for it. */
-  odds: { egrets: 0.4, perched: 0.2, kite: 0.2, swallows: 0.2 },
-  /** The hours they are out, as the hour's lampsOn: past the first of each pair and up to the second. */
-  hours: { egrets: [-1, 0.6], perched: [-1, 0.6], kite: [-1, 0.12], swallows: [-1, 0.12], homing: [0.2, 0.8] },
-  /** How much larger than life each is drawn: a swallow's own 33 cm would be a few pixels. */
-  size: { egret: 1.1, crow: 1.15, kite: 1.35, swallow: 1.6 },
-  /** The egrets' place: how far out (m), and how far from their paddy's edges they keep. */
-  egrets: { lateralM: [21, 40], edgeM: 2, most: 3 },
-  /** The wires the crows sit on (config.ts, WIRE_ATTACH_HEIGHTS), the lowest and the next, and how far apart they sit (m). */
-  perched: { wires: [5, 4, 3], apartM: [0.55, 1.9], most: 6 },
-  /** The kite's circle: how far out its middle lies and how high, its radius (m) and the time of a round (s), and how it banks (rad). */
-  kite: { lateralM: [64, 88], heightM: [13, 18], radiusM: [9, 13], roundS: [13, 17], bank: 0.5 },
-  /** The swallows' loops: their middle, how far they reach along the line and out, how low and high they fly (m), and a loop's time (s). */
-  swallows: { lateralM: [21, 29], alongM: 13, outM: 5, heightM: [0.7, 3.4], loopS: [7.5, 9.5], flock: [2, 4] },
-  /** The crows going home: how far out and high, how fast (m/s), how long their way over a place is before the next are due (m), and how many. */
-  homing: { lateralM: [52, 84], heightM: [9, 16], speed: 8, wayM: 460, flock: [5, 9] },
-} as const;
+/**
+ * The weather (#189, sim/Weather.ts): a spell of rain drifts over the line now and then. Each `cellM` of line has one
+ * by the odds of `share`, its rain `lengthM` long. The sky closes over `closeM` before the first drops and opens as slowly after the
+ * last; the rain itself comes and goes over `edgeM`, and swells and slackens every `swellM`, never below `least`. None falls before `clearM`,
+ * so a ride opens under a clear sky. At 60 km/h a kilometre is a minute.
+ */
+export const RAIN_SPELL = { cellM: 16_000, share: 0.65, lengthM: [4000, 7000], closeM: 1800, edgeM: 700, swellM: 900, least: 0.45, clearM: 7000 } as const;
+/** The ground is wet through after `soakS` of full rain, and dry again `dryS` after it (s). */
+export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
+/** How long the weather a rider chooses takes to come (s): the sky, and the rain, which waits until the sky is half closed. */
+export const WEATHER_SWITCH = { skyS: 6, rainS: 8 } as const;
+/** The sky's colours close over by this much at a time (render/LiveHour.ts), some ten times a second as a spell comes: a level of a colour at most. */
+export const WEATHER_STEP = 0.001;

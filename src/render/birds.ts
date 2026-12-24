@@ -34,6 +34,8 @@ export class Birds {
   readonly object = new Group();
   /** Under reduced motion nothing beats its wings. */
   still = false;
+  /** How hard it rains (0–1). */
+  rain = 0;
   private readonly mesh: InstancedMesh;
   private readonly position: BufferAttribute;
   private readonly normal: BufferAttribute;
@@ -102,7 +104,7 @@ export class Birds {
       const k = this.kept[i]!;
       const s = k.sighting;
       const seen = Math.abs(s.at - distance) < s.reach + (s.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN;
-      if (k.fresh || !seen) k.out = isOut(s.kind, lampsOn);
+      if (k.fresh || !seen) k.out = isOut(s, lampsOn, this.rain);
       k.fresh = false;
       if (!seen || !k.out) continue;
       for (let j = 0; j < s.birds.length; j++) {
