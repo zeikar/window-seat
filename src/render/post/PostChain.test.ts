@@ -437,13 +437,11 @@ describe('PostChain bloom, sun shafts and lens (#58)', () => {
     const medium = presetChain('medium').chain;
     expect(medium.shafts).toBeNull();
     expect(medium.bloom?.targets).toHaveLength(4);
-    expect(medium.finalPass.lens).toEqual({ vignette: true, grain: false, chromaticAberration: false });
+    expect(medium.finalPass.lens).toEqual({ vignette: true, chromaticAberration: false });
     expect(medium.finalPass.material.defines).toHaveProperty('VIGNETTE');
-    expect(medium.finalPass.material.defines).not.toHaveProperty('GRAIN');
     expect(medium.finalPass.material.defines).not.toHaveProperty('USE_SHAFTS');
     const ultra = presetChain('ultra').chain;
     expect(ultra.finalPass.material.defines).toHaveProperty('CHROMATIC_ABERRATION');
-    expect(ultra.finalPass.material.defines).toHaveProperty('GRAIN');
     // None by default (a bare chain, as Low's forced `?pipeline=hdr`).
     expect(setup().chain.finalPass.lens).toEqual(NO_LENS);
   });
@@ -487,20 +485,6 @@ describe('PostChain bloom, sun shafts and lens (#58)', () => {
       'bloom-up',
       '',
     ]);
-  });
-
-  it('moves the grain on by dt only: frozen (dt 0) it holds, and every load starts from the same frame', () => {
-    const { chain } = presetChain('high');
-    const start = chain.finalPass.grainFrame;
-    expect(presetChain('high').chain.finalPass.grainFrame).toBe(start);
-    for (let i = 0; i < 10; i++) chain.advance(0);
-    expect(chain.finalPass.grainFrame).toBe(start);
-    chain.advance(1 / 60);
-    chain.advance(1 / 60);
-    chain.advance(1 / 60);
-    expect(chain.finalPass.grainFrame).not.toBe(start);
-    chain.render();
-    expect(chain.finalPass.material.uniforms.uGrainFrame?.value).toBe(chain.finalPass.grainFrame);
   });
 
   it('frees bloom and the shafts with the chain', () => {

@@ -16,7 +16,7 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { CRUISE_SPEED, DPR_CAP } from '../config';
+import { CRUISE_SPEED, DPR_CAP, MAX_DRAWN_PIXELS } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
@@ -416,6 +416,18 @@ describe('Engine quality presets', () => {
     expect(Math.max(...QUALITY_PRESET_NAMES.map((n) => PRESETS[n].dprCap))).toBe(DPR_CAP);
   });
 
+  it('draws a full 5K screen at no more than its most pixels, on every preset, and a large plain screen at its own', () => {
+    vi.stubGlobal('window', { innerWidth: 2560, innerHeight: 1440, devicePixelRatio: 2 });
+    for (const name of QUALITY_PRESET_NAMES) {
+      const { engine, buffer } = qualityEngine(name);
+      expect(buffer.width * buffer.height, name).toBeLessThanOrEqual(MAX_DRAWN_PIXELS);
+      expect(engine.renderer.getPixelRatio(), name).toBeCloseTo(name === 'low' ? 1 : 1.25, 9);
+      if (engine.post) expect([engine.post.sceneTarget.width, engine.post.sceneTarget.height], name).toEqual([buffer.width, buffer.height]);
+    }
+    vi.stubGlobal('window', { innerWidth: 3840, innerHeight: 2160, devicePixelRatio: 1 });
+    expect(qualityEngine('ultra').buffer).toEqual({ width: 3840, height: 2160 });
+  });
+
   it('never draws at more than the device pixel ratio', () => {
     viewport(1);
     for (const name of QUALITY_PRESET_NAMES) {
@@ -475,12 +487,11 @@ describe('Engine quality presets', () => {
     const { engine } = qualityEngine('medium');
     expect(engine.post?.bloom?.bloomSettings).toEqual(PRESETS.medium.bloom);
     expect(engine.post?.shafts).toBeNull();
-    expect(engine.post?.finalPass.lens).toEqual({ vignette: true, grain: false, chromaticAberration: false });
+    expect(engine.post?.finalPass.lens).toEqual({ vignette: true, chromaticAberration: false });
     engine.setQuality('high');
     const bloom = engine.post?.bloom;
     const shafts = engine.post?.shafts;
     expect(shafts?.shaftSettings).toEqual(PRESETS.high.shafts);
-    expect(engine.post?.finalPass.lens.grain).toBe(true);
     // Ultra keeps High's chain: one more bloom level, the shafts at half resolution, CA on.
     engine.setQuality('ultra');
     expect(engine.post?.bloom).toBe(bloom);
@@ -571,20 +582,6 @@ describe('Engine quality presets', () => {
     engine.restoreContext();
     expect(log.slice(0, 4)).toEqual([`clear ${SUMMER_DAY.skySunward[0]}`, 'sky', 'light, grade whole', 'compile scene for target']);
     expect(log.slice(-4)).toEqual(['upload surface', 'timer', 'feed', 'redraw']);
-  });
-
-  it('moves the grain on by the frame’s dt, so a frozen engine’s frames keep it', () => {
-    viewport(1);
-    const { engine } = qualityEngine('high');
-    const draw = (engine as unknown as { draw(dt: number): void }).draw.bind(engine);
-    Object.assign(engine, { isFrozen: true, frameCount: 0, gpuTimer: null, measure: false, feed: null, update: undefined });
-    const final = engine.post!.finalPass;
-    const start = final.grainFrame;
-    for (let i = 0; i < 5; i++) draw(0.1);
-    expect(final.grainFrame).toBe(start);
-    engine.unfreeze();
-    draw(0.1);
-    expect(final.grainFrame).not.toBe(start);
   });
 
   it('with the sun, allocates each preset’s shadow maps at the switch, frees them on Low, and switching back leaves the counts where they started', () => {

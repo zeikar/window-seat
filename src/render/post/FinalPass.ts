@@ -29,8 +29,7 @@ import { SOFT_TONE_MAPPING_GLSL } from './toneMapping';
 // edges' ink lines darken that (#56, Medium and up; post/edges.ts). Then the sun shafts and the
 // bloom are added (#58; post/shafts.ts, post/bloom.ts), each in the linear image, over the lines.
 // Then exposure and tone mapping (the renderer's `toneMappingExposure` and `toneMapping`), the
-// vignette, sRGB output, the palette's grade from its LUT (#59: post/lut.ts), the film grain (#58:
-// seeded, and moved on only by the engine's dt, so a frozen frame keeps it), and the baked dither
+// vignette, sRGB output, the palette's grade from its LUT (#59: post/lut.ts), and the baked dither
 // in output space, last, so neither smooth gradients nor the LUT band in 8 bits.
 
 /** The vertex shader of every full-screen pass: one triangle over the whole view, its UVs 0–1. */
@@ -60,22 +59,6 @@ varying vec2 vUv;
 #endif
 #ifdef GRADE_LUT
   uniform sampler3D tGrade;
-#endif
-#ifdef GRAIN
-  uniform float uGrainFrame;
-
-  // A 3D integer hash (Jarzynski and Olano's PCG3D): the same bits on every GPU.
-  uvec3 pcg3d(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-  }
 #endif
 #if defined(USE_AO) || defined(USE_EDGES)
   uniform highp sampler2D tDepth;
@@ -190,13 +173,6 @@ void main() {
     vec3 lutSize = vec3(textureSize(tGrade, 0));
     gl_FragColor.rgb = texture(tGrade, (clamp(gl_FragColor.rgb, 0.0, 1.0) * (lutSize - 1.0) + 0.5) / lutSize).rgb;
   #endif
-  #ifdef GRAIN
-    // Film grain in output space, one value for all three channels, strongest at mid-grey; its
-    // pattern is the pixel's and the frame number's (FinalPass.advance).
-    float grain = float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uGrainFrame))).x) * (1.0 / 4294967296.0);
-    float luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
-    gl_FragColor.rgb += (grain - 0.5) * GRAIN_AMOUNT * (0.25 + 3.0 * luma * (1.0 - luma));
-  #endif
   // Dither in output space: half an 8-bit step either way.
   float n = texture2D(uDither, gl_FragCoord.xy / DITHER_SIZE).r;
   gl_FragColor.rgb += (n - 0.5) / 255.0;
@@ -255,18 +231,14 @@ export interface ShaftComposite {
 /** The lens effects in force (a preset's `grade`, config.ts, but its LUT: see {@link FinalPass.setGrade}). */
 export interface LensSettings {
   readonly vignette: boolean;
-  readonly grain: boolean;
   readonly chromaticAberration: boolean;
 }
 
 /** No lens effect. */
-export const NO_LENS: LensSettings = { vignette: false, grain: false, chromaticAberration: false };
+export const NO_LENS: LensSettings = { vignette: false, chromaticAberration: false };
 
 /** The define of each lens effect (see {@link LensSettings}). */
-const LENS_DEFINES = { vignette: 'VIGNETTE', grain: 'GRAIN', chromaticAberration: 'CHROMATIC_ABERRATION' } as const;
-
-/** The grain's frames run on, the same pattern every load, then wrap (a 32-bit integer in the shader). */
-const GRAIN_FRAMES = 1 << 20;
+const LENS_DEFINES = { vignette: 'VIGNETTE', chromaticAberration: 'CHROMATIC_ABERRATION' } as const;
 
 export class FinalPass extends Pass {
   readonly material: ShaderMaterial;
@@ -278,8 +250,6 @@ export class FinalPass extends Pass {
   private edges: EdgeComposite | null = null;
   private shafts: ShaftComposite | null = null;
   private lensSettings: LensSettings = NO_LENS;
-  /** Time (s) the grain has run, by the engine's dt only (see {@link advance}). */
-  private grainTime = 0;
 
   /** `dither` is the baked screen-space dither (a square, repeating, nearest-filtered tile). */
   constructor(dither: Texture) {
@@ -311,8 +281,6 @@ export class FinalPass extends Pass {
         uShaftStrength: { value: 0 },
         // The grade's LUT, with GRADE_LUT (setGrade).
         tGrade: { value: null },
-        // The grain's frame, with GRAIN (advance).
-        uGrainFrame: { value: 0 },
       },
       defines: {
         DITHER_SIZE: size.toFixed(1),
@@ -321,7 +289,6 @@ export class FinalPass extends Pass {
         INK_DARKEN: OUTLINE_DARKEN.toFixed(4),
         VIGNETTE_STRENGTH: LENS.vignette.strength.toFixed(4),
         VIGNETTE_START: LENS.vignette.start.toFixed(4),
-        GRAIN_AMOUNT: LENS.grain.amount.toFixed(4),
         ABERRATION_PX: LENS.aberration.px.toFixed(4),
       },
       vertexShader: FULL_SCREEN_VERTEX,
@@ -445,28 +412,13 @@ export class FinalPass extends Pass {
 
   /** Put a preset's lens effects in force. Each one turned on or off rebuilds the shader, outside the frame. */
   setLens(lens: LensSettings): void {
-    this.lensSettings = { vignette: lens.vignette, grain: lens.grain, chromaticAberration: lens.chromaticAberration };
+    this.lensSettings = { vignette: lens.vignette, chromaticAberration: lens.chromaticAberration };
     for (const key of Object.keys(LENS_DEFINES) as (keyof LensSettings)[]) this.toggle(LENS_DEFINES[key], lens[key]);
   }
 
   /** The lens effects in force. */
   get lens(): LensSettings {
     return this.lensSettings;
-  }
-
-  /**
-   * Move the grain on by the engine's dt (s): its pattern changes LENS.grain.fps times a second
-   * of it, from the same seeded start on every load, so a frozen frame (dt 0) keeps its grain.
-   * Allocates nothing.
-   */
-  advance(dt: number): void {
-    if (!(dt > 0)) return;
-    this.grainTime = (this.grainTime + dt) % (GRAIN_FRAMES / LENS.grain.fps);
-  }
-
-  /** The grain's frame number (see {@link advance}): the seed's, plus the frames run. */
-  get grainFrame(): number {
-    return (LENS.grain.seed * 7919 + Math.floor(this.grainTime * LENS.grain.fps)) % GRAIN_FRAMES;
   }
 
   private followAo({ look }: AoComposite): void {
@@ -499,7 +451,6 @@ export class FinalPass extends Pass {
       (uniforms.uInkLens!.value as Vector3).set(...inkLens(this.edges.camera, readBuffer.width, readBuffer.height));
     }
     if (this.shafts) uniforms.uShaftStrength!.value = this.shafts.weight * this.shafts.strength;
-    if (this.lensSettings.grain) uniforms.uGrainFrame!.value = this.grainFrame;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     // The triangle covers every pixel: nothing to clear.
     const autoClear = renderer.autoClear;

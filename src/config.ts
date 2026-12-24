@@ -3,6 +3,12 @@
 // Renderer
 /** Upper bound on the device pixel ratio the renderer draws at. */
 export const DPR_CAP = 2;
+/**
+ * The most pixels a frame is drawn at (3200 × 1800): in a larger window every preset's pixel ratio
+ * comes down to it, but never below 1. An iMac M4 (#212) holds 60 fps at this size even on Ultra; a full
+ * 5K screen's 3840 × 2160 on High fell to 30, and Ultra's 5120 × 2880 to 10.
+ */
+export const MAX_DRAWN_PIXELS = 3200 * 1800;
 export const CAMERA_FOV_DEG = 50;
 export const CAMERA_NEAR_M = 0.1;
 /** Far plane (m): beyond the sky dome, which holds the clouds beyond the farthest ridges. */
@@ -20,7 +26,7 @@ export const CAMERA_FAR_M = 8000;
  *   SwiftShader `hdr` cost about 24% over the pre-epic baseline, more than the 8% PLAN §6
  *   allows it (e2e/budgets.ts, LOW_PATH_CANDIDATES).
  * - `dprCap`: the render scale. A preset draws at min(devicePixelRatio, dprCap, DPR_CAP) ×
- *   the CSS size, with no separate scale factor.
+ *   the CSS size, less in a window too large for that (MAX_DRAWN_PIXELS), with no separate scale factor.
  * - `msaaSamples`: MSAA samples of the HDR scene target. Low's 4 are the canvas's on `direct`
  *   (the browser's default, 4 on SwiftShader) and its target's where `?pipeline=hdr` forces
  *   that path (#46's candidate).
@@ -47,7 +53,7 @@ export const CAMERA_FAR_M = 8000;
  *   half the one before (render/post/bloom.ts).
  * - `shafts`: sun shafts' resolution (fraction of the frame; 0 for off) and the taps of their
  *   radial blur (render/post/shafts.ts).
- * - `grade`: the grading LUT, vignette, grain and chromatic aberration in the final pass.
+ * - `grade`: the grading LUT, vignette and chromatic aberration in the final pass.
  * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
  *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
@@ -68,7 +74,7 @@ export const QUALITY_PRESETS = {
     gtao: { resolution: 0, directions: 0 },
     bloom: { levels: 0 },
     shafts: { resolution: 0, taps: 0 },
-    grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
+    grade: { lut: false, vignette: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
     trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2], banks: 0.28 },
@@ -85,7 +91,7 @@ export const QUALITY_PRESETS = {
     gtao: { resolution: 0.5, directions: 8 },
     bloom: { levels: 4 },
     shafts: { resolution: 0, taps: 0 },
-    grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
+    grade: { lut: true, vignette: true, chromaticAberration: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
     trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
@@ -102,7 +108,7 @@ export const QUALITY_PRESETS = {
     gtao: { resolution: 0.5, directions: 12 },
     bloom: { levels: 5 },
     shafts: { resolution: 0.25, taps: 32 },
-    grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
+    grade: { lut: true, vignette: true, chromaticAberration: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
     trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
@@ -119,7 +125,7 @@ export const QUALITY_PRESETS = {
     gtao: { resolution: 1, directions: 16 },
     bloom: { levels: 6 },
     shafts: { resolution: 0.5, taps: 48 },
-    grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
+    grade: { lut: true, vignette: true, chromaticAberration: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
     trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
@@ -214,15 +220,13 @@ export const SHAFTS_PARAM = 'shafts';
  * The lens, in the final pass (#58; the preset's `grade`):
  * - `vignette`: how far the corners darken (0–1) and where it starts (the distance from the
  *   centre, as a share of the half-diagonal), on Medium and up;
- * - `grain`: its amplitude (sRGB, ±, at mid-grey; less in the shadows and highlights), how
- *   many times a second its pattern changes (by the engine's dt, so a frozen frame keeps it)
- *   and the seed of its pattern, on High and up;
  * - `aberration`: how far (px of the frame at its corners) red and blue part, outward and
  *   inward, nothing at the centre, on Ultra.
+ *
+ * No film grain: a pattern changing over a still carriage reads as a flickering screen (#212).
  */
 export const LENS = {
   vignette: { strength: 0.22, start: 0.45 },
-  grain: { amount: 0.03, fps: 24, seed: 58 },
   aberration: { px: 1.5 },
 } as const;
 /**

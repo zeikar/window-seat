@@ -43,7 +43,6 @@ export interface QualitySettings {
   readonly grade: {
     readonly lut: boolean;
     readonly vignette: boolean;
-    readonly grain: boolean;
     readonly chromaticAberration: boolean;
   };
   readonly water: { readonly reflection: number; readonly reflects: 'none' | 'far' | 'middle' | 'vegetation' };

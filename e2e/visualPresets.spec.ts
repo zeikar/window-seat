@@ -38,7 +38,6 @@ for (const preset of PRESETS_ABOVE_LOW) {
           shafts: PRESETS[preset].shafts.resolution > 0 ? { resolution: PRESETS[preset].shafts.resolution, taps: PRESETS[preset].shafts.taps } : null,
           lens: {
             vignette: PRESETS[preset].grade.vignette,
-            grain: PRESETS[preset].grade.grain,
             chromaticAberration: PRESETS[preset].grade.chromaticAberration,
           },
         });

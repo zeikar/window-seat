@@ -233,8 +233,7 @@ export interface DebugHandle {
    * - `shafts` (#58): null without them, else their resolution, taps and targets' size (px), and
    *   as the last frame found the sun: its place in UV (off screen too), how far beyond the
    *   frame's edge (degrees), the weight the final pass adds them at, and whether the pass drew.
-   * - `lens` (#58): the vignette, grain and chromatic aberration in force, and the grain's
-   *   frame number (it changes only with the engine's dt).
+   * - `lens` (#58): the vignette and chromatic aberration in force.
    */
   readonly pipeline: {
     path: 'hdr' | 'direct';
@@ -254,7 +253,7 @@ export interface DebugHandle {
       weight: number;
       drawn: boolean;
     } | null;
-    lens: { vignette: boolean; grain: boolean; chromaticAberration: boolean; grainFrame: number } | null;
+    lens: { vignette: boolean; chromaticAberration: boolean } | null;
   };
   /**
    * Quality: the rider's choice (a preset or `auto`), the preset in force, and its pixel ratio
@@ -1001,7 +1000,7 @@ function shaftsState(engine: Engine): DebugHandle['pipeline']['shafts'] {
 function lensState(engine: Engine): DebugHandle['pipeline']['lens'] {
   const final = engine.post?.finalPass;
   if (!final) return null;
-  return { ...final.lens, grainFrame: final.grainFrame };
+  return { ...final.lens };
 }
 
 /**

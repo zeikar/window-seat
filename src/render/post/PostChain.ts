@@ -23,7 +23,7 @@ import { hasShafts, type ShaftSettings, ShaftsPass } from './shafts';
 // GTAO (#57, post/gtao.ts) reads that depth into its own two targets, and the final pass
 // composites it. The sun shafts (#58, post/shafts.ts) read the depth and the scene into their
 // two, and bloom (#58, post/bloom.ts) the scene into its chain of levels; the final pass adds
-// both, and applies the grade's LUT (#59, post/lut.ts) and the lens (vignette, grain, chromatic
+// both, and applies the grade's LUT (#59, post/lut.ts) and the lens (vignette, chromatic
 // aberration). The depth edges (#56,
 // post/edges.ts) are the final pass's too: they read the scene's depth, and what to ink from its
 // alpha. Targets are made here (or
@@ -298,14 +298,6 @@ export class PostChain {
   /** Grade by a LUT, or not (the final pass's). Outside the frame: compile afterwards. */
   setGrade(lut: Texture | null): void {
     this.finalPass.setGrade(lut);
-  }
-
-  /**
-   * Move the time-driven parts of the post on by the engine's dt (s): the grain. A frozen
-   * engine's dt is 0, so its frames stay identical. Allocates nothing.
-   */
-  advance(dt: number): void {
-    this.finalPass.advance(dt);
   }
 
   /**
