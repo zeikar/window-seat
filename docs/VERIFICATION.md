@@ -252,8 +252,8 @@ The guard reads the table below, so keep to this format:
   3. Download it (`gh run download <run id> -n screenshot-baselines -D e2e/__screenshots__`),
      look at every changed PNG, and commit them on the branch; the next CI run compares against
      them.
-- **CI.** The e2e tests run in four shards (`--shard=i/4`), one test at a time per shard, each in
-  7 to 13 minutes on a typical runner (its job may take 25). The shards split the tests in
+- **CI.** The e2e tests run in six shards (`--shard=i/6`), one test at a time per shard, each in
+  8 to 16 minutes on a typical runner (its job may take 25). The shards split the tests in
   file order, so a slow file's name places it (playwright.config.ts). A test should take well
   under 60 s; its time limit is 120 s, as room for a slow runner. The
   `report` job merges the shards' blob reports into one HTML report (the `playwright-report`
