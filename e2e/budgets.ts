@@ -50,9 +50,15 @@ export interface RenderCounts {
   readonly geometries: number;
 }
 
+/** The views there were from #46 on. The records of what the older changes cost cover these; the platform across the loop (`facing`) came with #168. */
+export type FirstViewName = Exclude<ReferenceViewName, 'facing'>;
+
+/** The view whose frame times a view is held to: its own, or the station's for the other station, which was never timed on the older machines. */
+export const timesHeldTo = (view: ReferenceViewName): FirstViewName => (view === 'facing' ? 'station' : view);
+
 export interface Measurement {
-  readonly frameMs: Readonly<Record<ReferenceViewName, FrameTimes>>;
-  readonly counts: Readonly<Record<ReferenceViewName, RenderCounts>>;
+  readonly frameMs: Readonly<Record<FirstViewName, FrameTimes>>;
+  readonly counts: Readonly<Record<FirstViewName, RenderCounts>>;
 }
 
 /** The pre-epic baseline: main at 455947c (renders as 8f513e6), SwiftShader, 1280×720. */
@@ -73,6 +79,16 @@ export const PRE_EPIC_BASELINE: Measurement = {
     portal: { calls: 73, triangles: 23862, programs: 25, textures: 14, geometries: 56 },
     interior: { calls: 58, triangles: 16594, programs: 25, textures: 12, geometries: 55 },
   },
+};
+
+/**
+ * The pre-epic baseline's counts at every reference view. `facing` was read when it became one
+ * (#168), from the same commit (455947c, built again with its `renderer.info` on the handle, which
+ * reads the station's counts exactly as above): a roofed platform beside the train stood there then.
+ */
+export const BASELINE_COUNTS: Readonly<Record<ReferenceViewName, RenderCounts>> = {
+  ...PRE_EPIC_BASELINE.counts,
+  facing: { calls: 123, triangles: 35460, programs: 25, textures: 16, geometries: 68 },
 };
 
 /**
@@ -382,13 +398,24 @@ export const BUDGET_FACTORS: Readonly<
   ultra: { calls: 3, triangles: 2.1, programs: 2, textures: 3.42, renderTargets: 14 },
 };
 
-/** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down. */
+/**
+ * What the platform across the loop (`facing`, #168) may draw over its triangle factor, from Medium
+ * up: the least 500 that holds {@link PLACE_FRAME}'s `after`. The village round that station has more
+ * houses in view than the first station's, and has grown more since the baseline: main before #168,
+ * with a roofed platform there, drew 59 482 triangles on Medium, 81 514 on High and 81 516 on Ultra
+ * without the grass's and the trees' (40 452 on Low), over the factors already (56 736 and 74 466),
+ * where no test looked. The platform across the loop with its waiting hut adds 400 on Medium and
+ * 478 on High and Ultra (282 on Low, whose 40 734 stay within its factor's 40 779).
+ */
+export const FACING_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 3_500, high: 8_000, ultra: 8_000 };
+
+/** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down, and what {@link FACING_TRIANGLES} allows. */
 function budgetAt(preset: QualityPreset, view: ReferenceViewName): RenderBudget {
   const f = BUDGET_FACTORS[preset];
-  const base = PRE_EPIC_BASELINE.counts[view];
+  const base = BASELINE_COUNTS[view];
   return {
     calls: Math.floor(base.calls * f.calls),
-    triangles: Math.floor(base.triangles * f.triangles),
+    triangles: Math.floor(base.triangles * f.triangles) + (view === 'facing' ? FACING_TRIANGLES[preset] : 0),
     programs: Math.floor(base.programs * f.programs),
     textures: Math.floor(base.textures * f.textures),
     renderTargets: f.renderTargets,
@@ -548,9 +575,10 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * added 1 682 of the trees' triangles at the portal on Low, 3 412 on Medium and 5 058 on High and
  * Ultra; the hill is no longer drawn out of view, which took up to 2 calls and 4 158 triangles on
  * Low, 4 and 8 640 on Medium and 6 and 12 960 on High and Ultra; and Low's trees have four
- * triangles a card for two, cut to their outlines.
+ * triangles a card for two, cut to their outlines. The platform across a passing loop (#168) changes no
+ * view there was; `facing` is its own, a view since then, so without a `before`.
  */
-export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before' | 'after', Readonly<Record<ReferenceViewName, PlaceCounts>>>>>> = {
+export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Readonly<Record<FirstViewName, PlaceCounts>>; readonly after: Readonly<Record<ReferenceViewName, PlaceCounts>> }>> = {
   low: {
     before: {
       paddies: { calls: 61, triangles: 18258, grassTriangles: 0, treeTriangles: 0, programs: 30, textures: 13 },
@@ -567,6 +595,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       coast: { calls: 65, triangles: 18782, grassTriangles: 0, treeTriangles: 314, programs: 28, textures: 15 },
       portal: { calls: 73, triangles: 24976, grassTriangles: 0, treeTriangles: 3564, programs: 28, textures: 15 },
       interior: { calls: 57, triangles: 16084, grassTriangles: 0, treeTriangles: 464, programs: 28, textures: 15 },
+      facing: { calls: 87, triangles: 41734, grassTriangles: 0, treeTriangles: 1000, programs: 28, textures: 15 },
     },
   },
   medium: {
@@ -585,6 +614,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       coast: { calls: 78, triangles: 38505, grassTriangles: 16440, treeTriangles: 1292, programs: 48, textures: 35 },
       portal: { calls: 95, triangles: 41675, grassTriangles: 0, treeTriangles: 12402, programs: 48, textures: 35 },
       interior: { calls: 73, triangles: 213625, grassTriangles: 189996, treeTriangles: 2436, programs: 48, textures: 35 },
+      facing: { calls: 116, triangles: 125674, grassTriangles: 60876, treeTriangles: 4916, programs: 48, textures: 35 },
     },
   },
   high: {
@@ -603,6 +633,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       coast: { calls: 88, triangles: 41125, grassTriangles: 16440, treeTriangles: 1292, programs: 50, textures: 40 },
       portal: { calls: 117, triangles: 94949, grassTriangles: 39396, treeTriangles: 16148, programs: 50, textures: 40 },
       interior: { calls: 82, triangles: 288491, grassTriangles: 262212, treeTriangles: 2436, programs: 50, textures: 40 },
+      facing: { calls: 147, triangles: 152740, grassTriangles: 63612, treeTriangles: 7136, programs: 50, textures: 40 },
     },
   },
   ultra: {
@@ -621,6 +652,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, Readonly<Record<'before
       coast: { calls: 92, triangles: 644175, grassTriangles: 619488, treeTriangles: 1292, programs: 50, textures: 41 },
       portal: { calls: 119, triangles: 157627, grassTriangles: 102072, treeTriangles: 16148, programs: 50, textures: 41 },
       interior: { calls: 84, triangles: 433849, grassTriangles: 407568, treeTriangles: 2436, programs: 50, textures: 41 },
+      facing: { calls: 149, triangles: 184494, grassTriangles: 95364, treeTriangles: 7136, programs: 50, textures: 41 },
     },
   },
 };
@@ -667,7 +699,7 @@ export const GRASS_CALLS_PER_SLOT = 6;
  * textures (see BUDGET_FACTORS). No draw and no target of the frame's: it captures and filters only when the
  * sun or the palette changes or the clouds have drifted on, into targets of its own (SKY_LIGHT_RENDER_TARGETS).
  */
-export const SKY_LIGHT_ADDS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
+export const SKY_LIGHT_ADDS: Readonly<Record<FirstViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
   paddies: { programs: 6, textures: 4 },
   village: { programs: 6, textures: 4 },
   station: { programs: 6, textures: 4 },
@@ -686,7 +718,7 @@ export const CARRIAGE_PROGRAMS = -1;
  * Medium's counts at main before the maps (07e17e8, #57's GTAO merged), the frame the maps add to:
  * 40 programs at every view, and its textures.
  */
-export const MEDIUM_BEFORE_MAPS: Readonly<Record<ReferenceViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
+export const MEDIUM_BEFORE_MAPS: Readonly<Record<FirstViewName, Pick<RenderMeasure, 'programs' | 'textures'>>> = {
   paddies: { programs: 40, textures: 25 },
   village: { programs: 40, textures: 27 },
   station: { programs: 40, textures: 27 },
@@ -700,7 +732,7 @@ export const MEDIUM_BEFORE_MAPS: Readonly<Record<ReferenceViewName, Pick<RenderM
  * (04d0ff8): one array texture per layer, all three live at every view, where the cumulus had a
  * texture per shape, uploaded as its clouds were first drawn (4 outside, 2 at the interior).
  */
-export const CLOUD_LAYERS_TEXTURES: Readonly<Record<ReferenceViewName, number>> = {
+export const CLOUD_LAYERS_TEXTURES: Readonly<Record<FirstViewName, number>> = {
   paddies: -1,
   village: -1,
   station: -1,
@@ -721,7 +753,7 @@ export const PAINTED_SKY_ADDS: Readonly<Pick<RenderMeasure, 'programs' | 'textur
  * preset: the station's atlas and its board, where no station is in the pools. (The station itself
  * gains the poles' wood grain, which it had when the counts it is added to were taken.)
  */
-export const FIRST_FRAME_TEXTURES: Readonly<Record<ReferenceViewName, number>> = {
+export const FIRST_FRAME_TEXTURES: Readonly<Record<FirstViewName, number>> = {
   paddies: 2,
   village: 0,
   station: 0,
@@ -811,7 +843,7 @@ export const LOW_P90_BUDGET_FACTOR = 1.25;
  * (PLAN §6's Low budget) is reported beside it. Refresh it from a timing run when the runner
  * image changes, never to absorb a look change's cost.
  */
-export const CI_TREND_REFERENCE: Readonly<Record<ReferenceViewName, FrameTimes>> = {
+export const CI_TREND_REFERENCE: Readonly<Record<FirstViewName, FrameTimes>> = {
   paddies: { p10: 138.7, p50: 141.5, p90: 180.4, samples: 67 },
   village: { p10: 174.7, p50: 177.6, p90: 192.8, samples: 56 },
   station: { p10: 194.3, p50: 196.7, p90: 202.2, samples: 51 },

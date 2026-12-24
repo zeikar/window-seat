@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextStop } from '../world/line';
+import { nextStop, type DoorSide } from '../world/line';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
 import type { SoundGraph } from './graph';
@@ -59,10 +59,14 @@ class FakeWorker {
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror = null;
   terminate = vi.fn();
+  /** What was asked of it: of which station, and with its doors on which side. */
+  readonly asked: { station: number; doors: DoorSide }[] = [];
   constructor() {
     workers.push(this);
   }
   postMessage(job: Order | { nth: number; request: StopRequest }): void {
+    const { station: id, doors: side } = 'cue' in job ? job : job.request;
+    this.asked.push({ station: id, doors: side });
     if ('cue' in job) {
       const { nth, cue, seed, station, doors, muffle } = job;
       if (cue !== 'radio') this.onmessage!({ data: { nth, cue, sound: guardAnnouncement({ seed, station, line: cue, doors }, muffle) } });
@@ -118,6 +122,24 @@ describe('the guard and the station together', () => {
       run(() => ride.state === 'RUNNING');
     }
     expect(new Set(melodies).size).toBe(2);
+  }, 30_000);
+
+  it('are both told the side the doors open on at the station itself: the left where the window looks across the loop (#168)', () => {
+    const { ride, run } = riding();
+    const sides = new Map<number, DoorSide>();
+    for (let i = 0; i < 3; i++) {
+      run(() => ride.state === 'STOPPED');
+      const station = nextStop(SEED, ride.distance - 100);
+      sides.set(station.id, station.doors);
+      run(() => ride.state === 'RUNNING');
+    }
+    expect(new Set(sides.values())).toEqual(new Set(['left', 'right']));
+    expect(workers).toHaveLength(2);
+    for (const { asked } of workers) {
+      const heard = asked.filter(({ station }) => sides.has(station));
+      expect(new Set(heard.map(({ station }) => station)).size).toBe(sides.size);
+      for (const { station, doors } of heard) expect(doors, `station ${station}`).toBe(sides.get(station));
+    }
   }, 30_000);
 
   it('are both gone when the sound is', () => {

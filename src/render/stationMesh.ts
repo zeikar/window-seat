@@ -46,6 +46,7 @@ import type { ChunkDescription } from '../world/generate';
 import { ownsPoint } from '../world/line';
 import { panelVariant } from '../world/panels';
 import { pillarOffsets, roofTopAt, type StationProp, type StationPropKind } from '../world/stations';
+import { hutBoards, hutFittings, hutFrame } from './hutMesh';
 import { LAMP_KINDS, lampU } from './surface';
 import {
   bandCell,
@@ -80,13 +81,13 @@ export type V3 = readonly [number, number, number];
 type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
-export const MAX_STATION_QUADS = 1000;
+export const MAX_STATION_QUADS = 1100;
 
 /** The faces of a box: towards the track, away from it, back and on along the line, up and down. */
-type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
-const SIDES: readonly Face[] = ['front', 'left', 'right'];
-const STANDING: readonly Face[] = ['front', 'left', 'right', 'top'];
-const HUNG: readonly Face[] = ['front', 'left', 'right', 'bottom'];
+export type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+export const SIDES: readonly Face[] = ['front', 'left', 'right'];
+export const STANDING: readonly Face[] = ['front', 'left', 'right', 'top'];
+export const HUNG: readonly Face[] = ['front', 'left', 'right', 'bottom'];
 const ALL: readonly Face[] = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 
 /** Fixed vertex arrays (four vertices a quad) and how many quads they hold now. */
@@ -95,6 +96,8 @@ export class TrimWriter {
   readonly normal: Float32Array;
   readonly uv: Float32Array;
   count = 0;
+  /** How much further out than its laterals say everything is written (m): a platform across a loop is laid out from its own track. */
+  across = 0;
   /** Quads dropped for want of room (a test holds it at 0). */
   dropped = 0;
 
@@ -131,6 +134,7 @@ export class TrimWriter {
     for (let i = 0; i < 4; i++) {
       const from = flip ? (4 - i) % 4 : i;
       this.position.set(corners[from]!, (v + i) * 3);
+      this.position[(v + i) * 3 + 2]! -= this.across;
       this.normal[(v + i) * 3] = nx;
       this.normal[(v + i) * 3 + 1] = ny;
       this.normal[(v + i) * 3 + 2] = nz;
@@ -383,7 +387,7 @@ const BOARD_RIM_FLAT_M = 0.024;
 const BOARD_BEVEL_M = 0.02;
 
 /** A rim round a panel (x0–x1, y0–y1) standing `out` proud of the lateral `l`: a flat front, then a bevel down to the panel. */
-function rim(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l: number, out: number, flat: number, bevel: number, cell: AtlasCell): void {
+export function rim(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l: number, out: number, flat: number, bevel: number, cell: AtlasCell): void {
   const u = (cell.u0 + cell.u1) / 2;
   const v = (cell.v0 + cell.v1) / 2;
   const uvs = [[u, v], [u, v], [u, v], [u, v]] as const;
@@ -404,7 +408,7 @@ function rim(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l: n
 }
 
 /** A glazed front: a cell on a panel a hair in front of the lateral `l`, reading left to right on screen (the world is a mirror image). */
-function pane(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l: number, cell: AtlasCell, onItsSide = false): void {
+export function pane(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l: number, cell: AtlasCell, onItsSide = false): void {
   const z = -l + FACE_GAP_M;
   const { u0, u1, v0, v1 } = cell;
   w.quad(
@@ -562,7 +566,7 @@ function plants(w: TrimWriter, p: StationProp): void {
 }
 
 /** The pieces an outline hull draws round. */
-const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, chunk: ChunkDescription) => void>> = {
+const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, chunk: ChunkDescription) => unknown>> = {
   platform: (w, p, chunk) => kerb(w, p, chunk.length),
   roof: (w, p, chunk) => roofFrame(w, chunk, p),
   railing: (w, p, chunk) => railing(w, chunk, p),
@@ -594,12 +598,14 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   },
   lamp: (w, p) => lamp(w, p.x0, p.x1, p.bottom, p.top, p.lateral0, p.lateral1),
   'lamp-post': lampPost,
+  hut: (w, p) => p.kind === 'hut' && hutFrame(w, p),
 };
 
 /** What casts a shadow without an outline. */
 const CASTING: typeof OUTLINED = {
   platform: (w, p, chunk) => platformSides(w, chunk, p),
   roof: (w, p, chunk) => roofSheets(w, chunk, p),
+  hut: (w, p) => p.kind === 'hut' && hutBoards(w, p),
 };
 
 /** The rest: laid surfaces, panes and rims, thin fittings and plants. */
@@ -636,14 +642,16 @@ const PLAIN: typeof OUTLINED = {
   planter: plants,
   lamp: (w, p) => {
     lampTube(w, p.x0, p.x1, p.bottom, p.top, p.lateral0, p.lateral1);
+    if (p.kind !== 'lamp') return;
     // The rods it hangs on, up to the roof.
     const l = (p.lateral0 + p.lateral1) / 2;
     for (const x of [mid(p) - STATION_LAMP_LENGTH_M * 0.35, mid(p) + STATION_LAMP_LENGTH_M * 0.35]) {
-      w.box(x - 0.01, x + 0.01, p.top, roofTopAt(l) - STATION_SHEET_THICKNESS_M, l - 0.01, l + 0.01, paintCell('lampHousing'), ['front']);
+      w.box(x - 0.01, x + 0.01, p.top, p.hungFrom, l - 0.01, l + 0.01, paintCell('lampHousing'), ['front']);
     }
   },
   'lamp-post': (w, p) => lampTube(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0 + 0.02, p.lateral0 + 0.43),
   weeds: (w, p, chunk) => weeds(w, chunk, p),
+  hut: (w, p) => p.kind === 'hut' && hutFittings(w, p),
 };
 
 /** How much of a station's mesh each pass draws: its first quads up to these counts. */
@@ -657,7 +665,9 @@ export interface StationParts {
 /** Write a chunk's station from the arrays' start. */
 export function writeStation(w: TrimWriter, chunk: ChunkDescription): StationParts {
   w.count = 0;
-  const props = chunk.near.stations;
+  // Everything here is written from its platform's own track, and the writer puts it across the loop.
+  w.across = chunk.near.stations[0]?.across ?? 0;
+  const props = w.across === 0 ? chunk.near.stations : chunk.near.stations.map((p) => ({ ...p, lateral0: p.lateral0 - w.across, lateral1: p.lateral1 - w.across }));
   for (const p of props) OUTLINED[p.kind]?.(w, p, chunk);
   const outlined = w.count;
   for (const p of props) CASTING[p.kind]?.(w, p, chunk);

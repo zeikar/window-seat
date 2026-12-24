@@ -1,4 +1,4 @@
-import type { Side } from './announcements';
+import type { DoorSide } from '../../world/line';
 import type { Samples } from './sound';
 import type { CrewedStation, Cue } from './timetable';
 import { VOICE_RATE } from './voice';
@@ -9,7 +9,7 @@ export interface Order {
   readonly cue: Cue;
   readonly seed: number;
   readonly station: number;
-  readonly doors: Side;
+  readonly doors: DoorSide;
   readonly muffle: number;
 }
 
@@ -45,7 +45,7 @@ export class Booth {
   ) {}
 
   /** Asks for `cues` of `station`, and forgets every line before. */
-  order({ id, doors = 'right' }: CrewedStation, cues: readonly Cue[]): void {
+  order({ id, doors }: CrewedStation, cues: readonly Cue[]): void {
     this.clear();
     const { nth, seed, muffle } = this;
     try {

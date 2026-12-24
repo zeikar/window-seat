@@ -176,7 +176,7 @@ describe('feature schedule', () => {
   it('converts a feature to chunk-local positions, keeping its id', () => {
     const f = nextStop(5, 0);
     const local = toChunkFeature(f, 2000);
-    expect(local).toEqual({ id: f.id, segment: f.segment, kind: 'station', x0: f.start - 2000, x1: f.end - 2000, stopX: f.stop - 2000 });
+    expect(local).toEqual({ id: f.id, segment: f.segment, kind: 'station', x0: f.start - 2000, x1: f.end - 2000, stopX: f.stop - 2000, doors: f.doors });
   });
 });
 

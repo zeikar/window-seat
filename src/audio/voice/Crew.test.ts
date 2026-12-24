@@ -129,7 +129,7 @@ describe('the crew', () => {
     const booth = new Booth(SEED, 0.6, () => {
       throw new Error('no workers here');
     });
-    expect(() => booth.order({ id: 3, stop: 0 }, ['arrival'])).not.toThrow();
+    expect(() => booth.order({ id: 3, stop: 0, doors: 'right' }, ['arrival'])).not.toThrow();
     expect(booth.lengths.arrival).toBe(0);
   });
 

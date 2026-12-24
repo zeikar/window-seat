@@ -1,5 +1,5 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { CAMERA_HEIGHT, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { CAMERA_HEIGHT, HUT, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
@@ -114,6 +114,9 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       const on = stationLampMoment(chunk, x);
       halos.add(GLOW.wall, 'tube', on, x, p.kind === 'lamp' ? p.bottom : p.top - 0.15, -p.lateral0 + 0.05, 1.9, 0.75, 0.2);
       pools.add(GLOW.pool, 'tube', on, x, floor, z, 4.2, 2.6, 0.14);
+    } else if (p.kind === 'hut') {
+      // Its tube on the boards behind the seat, which a pool brings up in their own colour.
+      pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, PLATFORM_HEIGHT_M + 1.6, -(p.lateral1 - HUT.inset.back) + 0.05, HUT.widthM / 2 - HUT.inset.end, 1.6, 0.34);
     } else if (p.kind === 'vending') {
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
     }
