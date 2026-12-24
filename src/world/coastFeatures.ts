@@ -71,7 +71,7 @@ export const COAST_PART_SIZE: Readonly<Record<CoastPartKind, readonly [halfX: nu
 /** How high over its foot a light's lamp hangs (m). */
 export const HARBOUR_LIGHT_M = 4.95;
 
-const SALT_DECK = 0x2e9801;
+const SALT_DECK = 0x1a45f00;
 const SALT_PLACE = 0x19811;
 const SALT_LOOK = 0x19821;
 const DECK = COAST_FEATURE_KINDS.length;

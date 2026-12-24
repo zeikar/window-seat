@@ -250,29 +250,29 @@ function rock(kind: 'crag' | 'rock'): BufferGeometry {
   const b = new ShapeBuilder();
   const [hx, hz, height] = COAST_PART_SIZE[kind];
   const big = kind === 'crag';
-  const sides = big ? 22 : 8;
+  const sides = big ? 28 : 8;
   const rings: readonly (readonly [number, number])[] = big
-    ? [[0.95, 0], [0.96, 0.13], [0.87, 0.36], [0.83, 0.6], [0.72, 0.78], [0.5, 0.93], [0.22, 0.99]]
+    ? [[0.97, 0], [0.98, 0.12], [0.84, 0.34], [0.88, 0.5], [0.7, 0.72], [0.62, 0.86], [0.26, 0.99]]
     : [[0.92, 0], [0.86, 0.36], [0.62, 0.78], [0.3, 0.97]];
   const r = (i: number, k: number): number => hash01(big ? 41 : 43, (i % sides) + k * 64, 0x19831);
   const point = (k: number, i: number): V3 => {
     const a = (i / sides) * 2 * Math.PI;
     const [out, up] = rings[k]!;
-    const cleft = 0.68 + 0.32 * r(i, 9) ** 0.6;
-    const reach = out * (k < rings.length - 2 ? cleft : 0.9) * (0.95 + 0.1 * r(i, k + 1));
+    const cleft = r(i, 9) < 0.3 ? 0.7 : 0.84 + 0.16 * r(i, 10);
+    const reach = out * (k < rings.length - 2 ? cleft : 0.9) * (0.91 + 0.15 * r(i, k + 1));
     // It falls away towards its lower end.
     const tall = big ? 1 - 0.3 * Math.max(Math.cos(a), 0) * out : 1;
-    return [hx * reach * Math.cos(a), k === 0 ? -0.4 : up * height * tall * (0.92 + 0.12 * r(i, k + 20)), hz * reach * Math.sin(a)];
+    return [hx * reach * Math.cos(a), k === 0 ? -0.4 : up * height * tall * (0.86 + 0.18 * r(i, k + 20)), hz * reach * Math.sin(a)];
   };
   const wet = big ? 1 : 0.62;
   // How low the green hangs over each side of it.
   const green = (i: number): number => (big ? height * (0.5 + 0.3 * r(i, 40)) : Infinity);
   const colour = (y: number, i: number): Paint => {
-    if (y < wet) return 'footing';
+    if (y < wet) return 'capIbushi';
     if (y > green(i)) return y > height * 0.8 || r(i, 50) < 0.4 ? 'leaf' : 'leafDark';
     // Clefts in shade, and the faces between them bare or weathered.
-    const near = 0.5 * (r(i, 9) + r(i + 1, 9));
-    return near < 0.36 ? 'footing' : r(i, 30) < 0.45 ? 'gutterGrey' : 'stone';
+    if (Math.min(r(i, 9), r(i + 1, 9)) < 0.3) return r(i, 9) < 0.3 ? 'capSilver' : 'footing';
+    return r(i, 31 + Math.floor(y / 2.4)) < 0.35 ? 'mortar' : 'stone';
   };
   for (let k = 0; k + 1 < rings.length; k++) {
     for (let i = 0; i < sides; i++) {

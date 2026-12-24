@@ -2,7 +2,7 @@ import { BIRDS, POLE_SPACING, RICE, WIRE_SAG_RATIO } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights } from './biomes';
 import { paddyShade, standingPolePosition, wirePoint, wireRunEnd } from './generate';
-import { generateLandUse } from './landuse';
+import { generateLandUse, type LandParcel } from './landuse';
 import { featuresIn } from './line';
 import { catenaryDrop, nextKeptPole, poleKept } from './wires';
 
@@ -54,7 +54,7 @@ export interface Sighting {
   readonly birds: readonly Bird[];
 }
 
-const SALT = 0x2849a01;
+const SALT = 0x6489a01;
 
 const between = ([a, b]: readonly [number, number], r: number): number => a + (b - a) * r;
 type Roll = (n: number) => number;
@@ -67,16 +67,20 @@ function open(seed: number, from: number, to: number): boolean {
   return forest + mountain < 0.4;
 }
 
-function egrets(seed: number, at: number, r: Roll): Spec | null {
-  const { lateralM, edgeM, most } = BIRDS.egrets;
-  const from = at - 100;
-  // The flooded fields near by, those still open or just planted.
-  const flooded = generateLandUse(seed, from, at + 100).parcels.filter((p) => {
-    if (p.kind !== 'paddy' || p.x1 - p.x0 < 12 || p.lateral0 > lateralM[1] - 8) return false;
+/** The flooded paddies of [from, to), those still open or just planted, that begin nearer than `lateral`; along the line from `from`. */
+function flooded(seed: number, from: number, to: number, lateral: number): LandParcel[] {
+  return generateLandUse(seed, from, to).parcels.filter((p) => {
+    if (p.kind !== 'paddy' || p.x1 - p.x0 < 12 || p.lateral0 > lateral) return false;
     const stage = paddyShade(seed, p, from) * RICE.stages;
     return stage - Math.floor(stage) < RICE.openShare + 0.7 * RICE.youngShare;
   });
-  const field = flooded[Math.floor(r(0) * flooded.length)];
+}
+
+function egrets(seed: number, at: number, r: Roll): Spec | null {
+  const { lateralM, edgeM, most } = BIRDS.egrets;
+  const from = at - 100;
+  const fields = flooded(seed, from, at + 100, lateralM[1] - 8);
+  const field = fields[Math.floor(r(0) * fields.length)];
   if (!field) return null;
   const x0 = field.x0 + edgeM;
   const x1 = field.x1 - edgeM;
@@ -103,6 +107,8 @@ function egrets(seed: number, at: number, r: Roll): Spec | null {
 }
 
 function perched(seed: number, at: number, r: Roll): Spec | null {
+  // Against the sky, not lost before a wood.
+  if (biomeWeights(seed, at).forest > 0.3) return null;
   const pole = Math.round(at / POLE_SPACING);
   const p = standingPolePosition(seed, pole);
   const q = p === null ? null : wireRunEnd(seed, p, pole + 1);
@@ -114,9 +120,9 @@ function perched(seed: number, at: number, r: Roll): Spec | null {
   const birds: Bird[] = [];
   let x = p + (q - p) * (0.14 + 0.4 * r(2));
   for (let i = 0; i < count && x < q - 3; i++) {
-    birds.push({ species: 'crow', pose: Math.floor(r(8 + i * 5) * 2), x, lateral, y: 0, heading: (r(9 + i * 5) < 0.35 ? -1 : 1) * (Math.PI / 2) + 0.7 * (r(10 + i * 5) - 0.5), phase: r(11 + i * 5), own: r(12 + i * 5) });
+    birds.push({ species: 'crow', pose: Math.floor(r(8 + i * 8) * 2), x, lateral, y: 0, heading: (r(9 + i * 8) < 0.4 ? -1 : 1) * (Math.PI / 2 + (r(10 + i * 8) < 0.5 ? -1 : 1) * (0.35 + 0.8 * r(15 + i * 8))), phase: r(11 + i * 8), own: r(12 + i * 8) });
     // Close together, but for one now and then that keeps its distance.
-    x += between(apartM, r(13 + i * 5) ** 2) + (r(14 + i * 5) < 0.2 ? 3 : 0);
+    x += between(apartM, r(13 + i * 8) ** 2) + (r(14 + i * 8) < 0.2 ? 3 : 0);
   }
   return { at: (birds[0]!.x + birds.at(-1)!.x) / 2, reach: (birds.at(-1)!.x - birds[0]!.x) / 2 + 1, lateral, pole, wire, birds };
 }
@@ -132,10 +138,11 @@ function kite(seed: number, at: number, r: Roll): Spec | null {
 
 function swallows(seed: number, at: number, r: Roll): Spec | null {
   if (!open(seed, at - 45, at + 45)) return null;
-  const { paddies, coast, river } = biomeWeights(seed, at);
-  if (paddies + coast + river < 0.7) return null;
-  const { lateralM, heightM, alongM, outM, loopS, flock } = BIRDS.swallows;
-  const lateral = between(lateralM, r(0));
+  const { lateralM, shoreLateralM, heightM, alongM, outM, loopS, flock } = BIRDS.swallows;
+  // Over water: the sea's edge, or a flooded field under most of their way.
+  const shore = biomeWeights(seed, at).coast > 0.95;
+  const lateral = between(shore ? shoreLateralM : lateralM, r(0));
+  if (!shore && !flooded(seed, at - 20, at + 20, lateral).some((p) => p.lateral1 > lateral && p.x0 < 18 && p.x1 > 22)) return null;
   const birds = Array.from({ length: Math.round(between(flock, r(1))) }, (_, i): Bird => ({
     species: 'swallow', pose: 0, x: at + 5 * (r(8 + i * 5) - 0.5), lateral: lateral + 3 * (r(9 + i * 5) - 0.5), y: between(heightM, 0.5 * r(10 + i * 5)), heading: 0, phase: r(11 + i * 5), own: r(12 + i * 5),
   }));
@@ -149,11 +156,14 @@ function homing(seed: number, at: number, r: Roll): Spec | null {
   const height = between(heightM, r(1));
   const count = Math.round(between(flock, r(2)));
   const phase = r(3);
-  // A loose, uneven line of them, the later ones farther back, no two level.
-  const birds = Array.from({ length: count }, (_, i): Bird => ({
-    species: 'crow', pose: 0, x: at - (i * 3.4 + 5 * r(8 + i * 5)), lateral: lateral + 9 * (r(9 + i * 5) - 0.5) + 0.8 * i, y: height + 4.5 * (r(10 + i * 5) - 0.5), heading: 0, phase, own: r(12 + i * 5),
-  }));
-  return { at, reach: wayM / 2 + count * 5, lateral: lateral + 14, period: wayM / speed, radius: wayM, birds };
+  // A loose, uneven line of them, the later ones farther back, no two level; and stragglers half a way
+  // behind, so that some are over the place whenever the train comes by.
+  const birds = Array.from({ length: count + Math.ceil(count / 2) }, (_, i): Bird => {
+    const late = i >= count;
+    const k = late ? i - count : i;
+    return { species: 'crow', pose: 0, x: at - (k * 3.4 + 5 * r(8 + i * 5)), lateral: lateral + 9 * (r(9 + i * 5) - 0.5) + 0.8 * k, y: height + 4.5 * (r(10 + i * 5) - 0.5), heading: 0, phase: phase + (late ? 0.5 : 0), own: r(12 + i * 5) };
+  });
+  return { at, reach: wayM / 2 + count * 5, lateral: lateral + 26, period: wayM / speed, radius: wayM, birds };
 }
 
 const MAKERS: Readonly<Record<SightingKind, (seed: number, at: number, r: Roll) => Spec | null>> = { egrets, perched, kite, swallows, homing };
@@ -164,7 +174,7 @@ export function sightingsOf(seed: number, cell: number): Sighting[] {
   const roll = (n: number): number => hash01(seed, cell, SALT + n);
   const make = (kind: SightingKind, base: number): boolean => {
     // A few places in the cell, till one has room for it.
-    for (let t = 0; t < 5; t++) {
+    for (let t = 0; t < 7; t++) {
       const r: Roll = (n) => roll(base + 0x100 * (t + 1) + n);
       const at = (cell + 0.15 + 0.7 * r(0x80)) * BIRDS.cellM;
       const spec = MAKERS[kind](seed, at, r);
@@ -181,8 +191,8 @@ export function sightingsOf(seed: number, cell: number): Sighting[] {
       kind = k;
       if ((x -= odds) < 0) break;
     }
-    // Where there is no water for the egrets, or no sky for a kite, it may be crows.
-    if (!make(kind, 0x1000) && roll(2) < 0.2) make('perched', 0x2000);
+    // Where there is no water for the egrets or the swallows, it may be a kite over the land, or crows.
+    if (!make(kind, 0x1000) && roll(2) < 0.25) make(roll(2) < 0.12 ? 'kite' : 'perched', 0x2000);
   }
   if (roll(3) < BIRDS.duskShare) make('homing', 0x3000);
   return out;

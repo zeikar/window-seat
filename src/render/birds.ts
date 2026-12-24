@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Points, Sphere } from 'three';
-import { BIRDS, CAMERA_ACROSS_AISLE, VIEW_HALF_WIDTH_TAN } from '../config';
+import { BIRDS, CAMERA_ACROSS_AISLE, TRAVEL_SCREEN_X, VIEW_HALF_WIDTH_TAN } from '../config';
 import { birdState, isOut, placeBird, sightingsOf, wireHeightAt, type Bird, type Sighting } from '../world/birds';
 import { birdShapes, type BirdShape } from './birdShapes';
 import type { LayerContext } from './ChunkBuilder';
@@ -114,7 +114,7 @@ export class Birds {
         at.x -= distance;
         at.y += k.lift[j]!;
         if (at.size <= 0 || Math.abs(at.x) > 3 + (at.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN) continue;
-        this.write(this.shapeOf(s, b), BIRDS.size[b.species]);
+        this.write(this.shapeOf(s, b), s.kind === 'homing' ? BIRDS.size.homing : BIRDS.size[b.species]);
         x0 = Math.min(x0, at.x);
         x1 = Math.max(x1, at.x);
         l0 = Math.min(l0, at.lateral);
@@ -185,7 +185,7 @@ export class Birds {
   /** Copy a shape in as the bird in `state` holds itself. */
   private write(shape: BirdShape, scale: number): void {
     const { x, y, lateral, beat, stroke } = this.state;
-    const { position, normal, color, span, index, root, elbow, glide } = shape;
+    const { position, normal, color, span, index, thin, root, elbow, glide } = shape;
     const n = span.length;
     if (this.vertices + n > MAX_BIRD_VERTICES || this.indices + index.length > MAX_BIRD_INDICES) return;
     const k = scale * this.state.size;
@@ -202,6 +202,11 @@ export class Birds {
     const sp = Math.sin(this.state.pitch);
     const cr = Math.cos(this.state.roll);
     const sr = Math.sin(this.state.roll);
+    // Towards the sun, in the world's own axes, for what it shines through.
+    const sun = this.look.uniforms.uSunDir.value;
+    const sunX = thin * sun.x * TRAVEL_SCREEN_X;
+    const sunY = thin * sun.y;
+    const sunZ = thin * sun.z;
     const P = this.position.array as Float32Array;
     const N = this.normal.array as Float32Array;
     const C = this.color.array as Float32Array;
@@ -243,9 +248,9 @@ export class Birds {
       P[o] = x + (pf * cy + ps * sy) * k;
       P[o + 1] = y + pu * k;
       P[o + 2] = -lateral + (ps * cy - pf * sy) * k;
-      N[o] = nf * cy + ns * sy;
-      N[o + 1] = nu;
-      N[o + 2] = ns * cy - nf * sy;
+      N[o] = nf * cy + ns * sy + sunX;
+      N[o + 1] = nu + sunY;
+      N[o + 2] = ns * cy - nf * sy + sunZ;
       C[o] = color[i * 3]!;
       C[o + 1] = color[i * 3 + 1]!;
       C[o + 2] = color[i * 3 + 2]!;

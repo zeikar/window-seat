@@ -1174,23 +1174,23 @@ export const BIRDS = {
   dayShare: 0.56,
   duskShare: 0.34,
   /** How often each of the day's is chosen, where the land has room for it. */
-  odds: { egrets: 0.4, perched: 0.2, kite: 0.2, swallows: 0.2 },
+  odds: { egrets: 0.38, perched: 0.14, kite: 0.16, swallows: 0.32 },
   /** The hours they are out, as the hour's lampsOn: past the first of each pair and up to the second. */
   hours: { egrets: [-1, 0.6], perched: [-1, 0.6], kite: [-1, 0.12], swallows: [-1, 0.12], homing: [0.2, 0.8] },
   /** In rain harder than this (0–1) nothing flies, and of what stands only this share is still there. */
   shelter: { rain: 0.12, share: 0.45 },
   /** How much larger than life each is drawn: a swallow's own 33 cm would be a few pixels. */
-  size: { egret: 1.1, crow: 1.15, kite: 1.35, swallow: 1.6 },
+  size: { egret: 1.25, crow: 1.15, homing: 1.6, kite: 1.8, swallow: 2.5 },
   /** The egrets' place: how far out (m), and how far from their paddy's edges they keep. */
   egrets: { lateralM: [21, 40], edgeM: 2, most: 3 },
   /** The wires the crows sit on (config.ts, WIRE_ATTACH_HEIGHTS), the lowest and the next, and how far apart they sit (m). */
   perched: { wires: [5, 4, 3], apartM: [0.55, 1.9], most: 6 },
   /** The kite's circle: how far out its middle lies and how high, its radius (m) and the time of a round (s), and how it banks (rad). */
   kite: { lateralM: [64, 88], heightM: [13, 18], radiusM: [9, 13], roundS: [13, 17], bank: 0.5 },
-  /** The swallows' loops: their middle, how far they reach along the line and out, how low and high they fly (m), and a loop's time (s). */
-  swallows: { lateralM: [21, 29], alongM: 13, outM: 5, heightM: [0.7, 3.4], loopS: [7.5, 9.5], flock: [2, 4] },
-  /** The crows going home: how far out and high, how fast (m/s), how long their way over a place is before the next are due (m), and how many. */
-  homing: { lateralM: [52, 84], heightM: [9, 16], speed: 8, wayM: 460, flock: [5, 9] },
+  /** The swallows' loops: their middle over the fields and, where there is a coast, over the water's edge, how far they reach along the line and out, how low and high they fly (m), and a loop's time (s). */
+  swallows: { lateralM: [21, 29], shoreLateralM: [42, 50], alongM: 13, outM: 5, heightM: [0.7, 3.4], loopS: [7.5, 9.5], flock: [2, 4] },
+  /** The crows going home: how far out and high, how fast (m/s), how long their way over a place is before the next are due (m), and how many come, and after them half as many, half a way behind. */
+  homing: { lateralM: [52, 84], heightM: [9, 14], speed: 8, wayM: 320, flock: [5, 9] },
 } as const;
 
 // Water (render/water/waterShading.ts; its material numbers are materials.ts's WATERS)

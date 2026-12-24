@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH } from '../config';
 import { segmentStretches } from '../world/biomes';
+import { COAST_PART_KINDS, coastFeaturesIn } from '../world/coastFeatures';
 import { generateChunk } from '../world/generate';
 import { SHRINE_PART_KINDS } from '../world/shrine';
 import { kawaraBandV } from './bake';
@@ -45,6 +46,29 @@ describe('hamlet edge mesh', () => {
         if (facing < -1e-6) expect.fail(`triangle ${t} of chunk ${chunk.index} is wound inwards`);
       }
     }
+  });
+
+  it('has room for every coast’s feature, its parts sound, and none cut off (#198)', () => {
+    const { writer: w } = createEdgeGeometry();
+    const kinds = new Set<string>();
+    for (let s = 0; s < 8; s++) {
+      const seed = s * 7919 + 3;
+      for (const f of coastFeaturesIn(seed, 0, 60_000)) {
+        for (let i = Math.floor((f.at - f.half) / CHUNK_LENGTH); i * CHUNK_LENGTH < f.at + f.half; i++) {
+          const chunk = generateChunk(seed, i);
+          if (chunk.middle.coastParts.length === 0) continue;
+          chunk.middle.coastParts.forEach((p) => kinds.add(p.kind));
+          writeHamletEdges(w, chunk, shapes);
+          expect(w.vertices).toBeLessThanOrEqual(MAX_EDGE_VERTICES * 0.8);
+          expect(w.triangles).toBeLessThanOrEqual(MAX_EDGE_TRIANGLES * 0.8);
+          for (let v = 0; v < w.vertices; v++) {
+            const length = Math.hypot(w.normal[v * 3]!, w.normal[v * 3 + 1]!, w.normal[v * 3 + 2]!);
+            if (!Number.isFinite(w.position[v * 3]) || Math.abs(length - 1) > 1e-3) expect.fail(`vertex ${v} of chunk ${i}`);
+          }
+        }
+      }
+    }
+    expect([...kinds].sort()).toEqual([...COAST_PART_KINDS].sort());
   });
 
   it('is the same however often a slot is refilled', () => {

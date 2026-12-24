@@ -19,6 +19,8 @@ export interface BirdShape {
   /** How far out along its wing each point lies (m), positive on the right, 0 on the body. */
   readonly span: Float32Array;
   readonly index: Uint16Array;
+  /** How much the light comes through it from behind (0–1): white feathers in a low sun. */
+  readonly thin: number;
   /** Where the wing leaves the body, and where it bends (m from the middle, and from the root). */
   readonly root: number;
   readonly elbow: number;
@@ -34,6 +36,9 @@ class ShapeWriter {
   private readonly color: number[] = [];
   private readonly span: number[] = [];
   private readonly index: number[] = [];
+
+  /** `light`: how much its roundness is lit as if from above, 0 as it is. */
+  constructor(private readonly light = 0) {}
 
   private vertex(p: P3, n: P3, hex: number, span = 0): number {
     const c = new Color(hex);
@@ -59,13 +64,15 @@ class ShapeWriter {
         const [c, s] = [Math.cos(t), Math.sin(t)];
         const n = Math.hypot(c / Math.max(h, 0.01), s / Math.max(w, 0.01));
         const [nu, ns] = [c / Math.max(h, 0.01) / n, s / Math.max(w, 0.01) / n];
-        this.vertex([x + ux * c * h, y + uy * c * h, z + s * w], [ux * nu, uy * nu, ns], paint(c, k));
+        // Its light falls from above more than its shape has it: white stays white, and shades below.
+        const soft = 1 / Math.hypot(ux * nu, uy * nu + this.light, ns);
+        this.vertex([x + ux * c * h, y + uy * c * h, z + s * w], [ux * nu * soft, (uy * nu + this.light) * soft, ns * soft], paint(c, k));
       }
     });
     for (let k = 0; k + 1 < points.length; k++) {
       for (let i = 0; i < sides; i++) {
         const [p, q] = [first + k * sides + i, first + k * sides + ((i + 1) % sides)];
-        this.index.push(p, p + sides, q + sides, p, q + sides, q);
+        this.index.push(p, q + sides, p + sides, p, q, q + sides);
       }
     }
   }
@@ -90,16 +97,16 @@ class ShapeWriter {
     this.sheet(points.map(([x, y, z]): P3 => [x, y, -z]), over, under, root);
   }
 
-  shape(root = 0, elbow = 1, glide: BirdShape['glide'] = [0, 0]): BirdShape {
+  shape(root = 0, elbow = 1, glide: BirdShape['glide'] = [0, 0], thin = 0): BirdShape {
     return {
-      position: new Float32Array(this.position), normal: new Float32Array(this.normal), color: new Float32Array(this.color), span: new Float32Array(this.span), index: new Uint16Array(this.index), root, elbow, glide,
+      position: new Float32Array(this.position), normal: new Float32Array(this.normal), color: new Float32Array(this.color), span: new Float32Array(this.span), index: new Uint16Array(this.index), thin, root, elbow, glide,
     };
   }
 }
 
 /** An egret standing: its neck up in an S, drawn in between its shoulders, or stretched low before it as it stalks. */
 function egret(pose: number): BirdShape {
-  const w = new ShapeWriter();
+  const w = new ShapeWriter(0.8);
   const { body, bill, legs } = BIRD_COLOURS.egret;
   const white = (): number => body;
   // Long dark legs, one a little before the other.
@@ -115,7 +122,7 @@ function egret(pose: number): BirdShape {
   const [hx, hy] = neck.at(-1)!;
   const down = pose === 2 ? -0.62 : -0.1;
   w.tube([[hx - 0.01, hy, 0.02, 0.016], [hx + 0.08, hy + 0.08 * down, 0.012, 0.01], [hx + 0.17, hy + 0.17 * down, 0, 0]], 4, () => bill);
-  return w.shape();
+  return w.shape(0, 1, [0, 0], 1);
 }
 
 /** A crow on a wire: upright and level by turns, its heavy bill, its tail down behind the wire. */
@@ -128,7 +135,7 @@ function perchedCrow(pose: number): BirdShape {
   w.tube([at(-0.2, -0.01, 0.045, 0.05), at(-0.1, 0, 0.08, 0.075), at(0.04, 0.01, 0.092, 0.082), at(0.14, 0.02, 0.06, 0.055)], 7, (up) => (up > 0.3 ? wing : body));
   const [nx, ny] = at(0.15, 0.03, 0, 0);
   w.tube([[nx - 0.02, ny - 0.02, 0.055, 0.05], [nx + 0.03, ny + 0.06, 0.05, 0.045], [nx + 0.08, ny + 0.08, 0.034, 0.032]], 6, () => body);
-  w.tube([[nx + 0.07, ny + 0.078, 0.026, 0.02], [nx + 0.13, ny + 0.07, 0.018, 0.013], [nx + 0.165, ny + 0.05, 0, 0]], 4, () => bill);
+  w.tube([[nx + 0.07, ny + 0.078, 0.026, 0.02], [nx + 0.145, ny + 0.066, 0.019, 0.013], [nx + 0.19, ny + 0.04, 0, 0]], 4, () => bill);
   // The folded wings' tips over the tail.
   w.tube([at(-0.16, 0, 0.03, 0.05), at(-0.34, -0.01, 0.018, 0.04), at(-0.41, -0.01, 0.006, 0.034)], 4, () => wing);
   for (const z of [-0.035, 0.035]) w.sheet([[0, 0, z - 0.008], [0.02, 0.09, z - 0.008], [0.035, 0.09, z + 0.008], [0.015, 0, z + 0.008]], bill, bill);
