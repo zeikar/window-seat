@@ -20,9 +20,15 @@ describe('the verge’s fence', () => {
     for (const chunk of chunks) {
       fence.build(chunk);
       expect(fence.posts.visible).toBe(chunk.near.fencePosts.length + chunk.near.linePosts.length > 0);
-      // The mesh's posts, pipes too thin for an outline, come after everything that has one.
+      // The mesh's posts, pipes too thin for an outline or a shadow, come after everything that has one.
       const outline = fence.object.children[1] as InstancedMesh;
       expect(outline.count).toBe(fence.posts.count - chunk.near.fencePosts.filter((p) => p.kind === 'mesh').length);
+      const all = fence.posts.count;
+      const pass = [] as unknown as Parameters<InstancedMesh['onBeforeShadow']>;
+      fence.posts.onBeforeShadow(...pass);
+      expect(fence.posts.count).toBe(outline.count);
+      fence.posts.onAfterShadow(...pass);
+      expect(fence.posts.count).toBe(all);
       let i = 0;
       for (const p of chunk.near.fencePosts.filter((q) => q.kind !== 'mesh')) {
         fence.posts.getMatrixAt(i++, m);

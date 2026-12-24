@@ -1114,6 +1114,69 @@ export const STATION = {
 } as const satisfies Record<string, number>;
 
 /**
+ * The flat paints of the station makes (#195), one small cell each of the trim atlas: timber, plaster and
+ * roofing, the ground, light cars and bicycles, seats, flowers, and cats' coats. Common colours, of no maker's or railway's.
+ */
+export const STATION_SWATCHES = {
+  timber: 0x6b4a35,
+  timberDark: 0x4a3429,
+  timberGrey: 0x9a8a78,
+  plaster: 0xf0e5cb,
+  plasterLow: 0xd6c6a6,
+  tileDark: 0x4c5362,
+  tile: 0x68707f,
+  tinRed: 0xa4513f,
+  asphalt: 0x8b8787,
+  asphaltPatch: 0x7a7779,
+  earth: 0xc9b089,
+  earthPatch: 0xb79c75,
+  /** Glass, with a room dark behind it by day. */
+  glass: 0x5f7688,
+  /** A headlamp's glass. */
+  lens: 0xe4e8ea,
+  /** A car's, always dark, and the band of the sky across it. */
+  carGlass: 0x3c4a59,
+  carGlare: 0x7f9bb0,
+  concrete: 0xc2bfb6,
+  concreteLow: 0x9d9a93,
+  stone: 0xaaa497,
+  hedge: 0x51803a,
+  hedgePale: 0x6f9f45,
+  hedgeDark: 0x3a632f,
+  flowerBlue: 0x7d9ce2,
+  flowerViolet: 0xa98bd8,
+  petalGold: 0xf8c63c,
+  petalHeart: 0x6d4527,
+  /** Off-white, silver, dark blue and a pale green, as working cars are; their bumpers and grilles, plates, indicators, and a truck's hood. */
+  carWhite: 0xefeee6,
+  carSilver: 0xbcc2c7,
+  carBlue: 0x3d5878,
+  carGreen: 0x9db79a,
+  carTrim: 0x565a62,
+  carPlate: 0xe9d98f,
+  carAmber: 0xd98a3c,
+  canvas: 0x6f7f6a,
+  tyre: 0x312f36,
+  hub: 0xa5a9ad,
+  tailLamp: 0xb2362e,
+  postRed: 0xcf3b2c,
+  catGinger: 0xdb9048,
+  catPale: 0xf6efe2,
+  catBlack: 0x37343f,
+  catGrey: 0x918f94,
+  seatBlue: 0x3f82ba,
+  seatOrange: 0xe58c3f,
+  seatGreen: 0x4c9b73,
+  wagonBlue: 0x456583,
+  wagonGreen: 0x5d7d5c,
+  wagonRed: 0x94503f,
+  machineRed: 0xd2473c,
+} as const satisfies Record<string, number>;
+
+/** The brick of an old platform's back: its bricks' tones, and the mortar between them. */
+export const STATION_BRICK = { bricks: [0xb06a50, 0xa55d47, 0xbb7860, 0x9a5643], mortar: 0xd0bfa8 } as const;
+
+/**
  * The other train, met at a passing loop: a two-tone livery of its own, ivory over a deep leaf green, with doors in
  * the green, and a warm saloon behind it. What is inside is painted as the shade shows it by day; its lamps lift it by night.
  */
@@ -1174,8 +1237,10 @@ export const STATION_BOARD = {
   ink: 0x1f2747,
   /** The reading and the romaji, a softer ink. */
   subInk: 0x48506e,
-  /** The line colour, a country green, with the neighbours' names on it. */
+  /** The line colour, a country green, with the neighbours' names on it; and those some stations have instead (#195). */
   stripe: 0x2f8a5a,
+  stripeBlue: 0x2f6fae,
+  stripeRed: 0xb5493c,
   stripeInk: 0xffffff,
   /** The frame round the panel, and the boards' steel frames and posts. */
   frame: 0x34405e,
@@ -1274,9 +1339,9 @@ export const LAND = {
   /** Its rows of vegetables, from lot to lot. */
   gardenRow: [0x47702f, 0x86a544],
   /** The railway's verge (#196), against the hour's own grass: where it is green, and where it has dried to straw. */
-  verge: [0xe2dcb4, 0xffd8a0],
+  verge: [0xe2dcb4, 0xe4dca4],
   /** The shoulder's ballast: the dark between its stones, brown with rust, and the stones. */
-  ballast: [0x6a6058, 0xa69c90],
+  ballast: [0x5e5148, 0x92867a],
 } as const;
 
 /**
@@ -1287,9 +1352,9 @@ export const LAND = {
 export const VERGE = {
   susuki: { leaves: 0xd2c69a, bloom: [0xd2c4a0, 0xdcccb8] },
   weeds: { leaves: 0xd8d2a6, bloom: [0xf2efe2, 0xeccb52] },
-  kudzu: { leaves: 0x9cba9a, bloom: [0x8c3a66, 0x9c446c] },
+  kudzu: { leaves: 0x9cba9a, bloom: [0xa03a78, 0xb0467c] },
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
-  daylilies: { leaves: 0xc6d4a4, bloom: [0xe0722a, 0xec8c3a] },
+  daylilies: { leaves: 0xc6d4a4, bloom: [0xe6842c, 0xf0a044] },
   reeds: { leaves: 0xc4d8a0, bloom: [0xa89070, 0xb8a284] },
 } as const;
 export const FENCE = {

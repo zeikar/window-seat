@@ -80,9 +80,9 @@ test.describe('on a phone', () => {
     const button = page.locator('#settings-button');
     await button.evaluate((el) => (el as HTMLElement).click());
     const menu = page.locator('#settings-menu');
-    // The menu's last two sections, the weather's and the volume's, end it.
+    // The menu's last two sections, the weather's and the sound's, end it.
     const last = menu.locator('> :last-child');
-    await expect(last.locator('#settings-volume-heading')).toHaveCount(1);
+    await expect(last.locator('#settings-sound-heading')).toHaveCount(1);
     for (const [width, height] of [[375, 553], [667, 331], [640, 360], [320, 480]] as const) {
       await page.setViewportSize({ width, height });
       const size = `${width}×${height}`;

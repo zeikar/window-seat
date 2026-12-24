@@ -237,6 +237,13 @@ describe('the rain at a stop', () => {
     expect(envelope(dripping).filter((v) => v < 1e-5).length).toBeGreaterThan(400);
   });
 
+  it('has no roof to drum on nor eaves where the platform is open to the sky', () => {
+    const open = STATION.map((span) => ({ ...span, open: true }));
+    const [all, without] = [{ ...NOWHERE, platforms: open }, { ...NOWHERE, platforms: STATION }].map((scenery) => hear(4, { ...HEAVY, doors: 1 }, { scenery })[0]);
+    expect(all).toEqual(hear(4, { ...HEAVY, doors: 1 })[0]);
+    expect(all).not.toEqual(without);
+  });
+
   it('has no eaves away from the roof, nor under way', () => {
     const plain = hear(3, HEAVY, { speed: CRUISE_SPEED });
     const past = hear(3, HEAVY, { speed: CRUISE_SPEED, scenery: { ...NOWHERE, platforms: [{ start: 980, end: 1060 }] } });

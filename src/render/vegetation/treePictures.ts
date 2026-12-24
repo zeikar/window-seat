@@ -426,7 +426,7 @@ function kudzu(variant: number, rng: Random): TreePlan {
   if (variant === 1) {
     for (const at of [-0.42, 0.36]) {
       const u = at + rng.range(-0.08, 0.08);
-      for (let j = 0; j < 5; j++) strokes.push({ x: u * half + 0.004 * (j % 2), y: swell(u) * 0.55 + j * 0.024, hl: 0.024 - 0.0035 * j, hw: 0.019 - 0.003 * j, turn: Math.PI / 2, nx: 0, ny: 0.3, tone: BLOOM, z: 0.632 });
+      for (let j = 0; j < 5; j++) strokes.push({ x: u * half + 0.004 * (j % 2), y: swell(u) * 0.52 + j * 0.036, hl: 0.036 - 0.004 * j, hw: 0.034 - 0.006 * j, turn: Math.PI / 2, nx: 0, ny: 0.3, tone: BLOOM, z: 0.632 });
     }
   }
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.3, rx: half, ry: 0.6 } };

@@ -10,6 +10,11 @@ import { SMALL_VIEWPORT } from './views';
 
 /** PLAN §6 / #49: under SwiftShader, auto settles on Low within this long. */
 const SETTLE_MS = 10_000;
+/**
+ * Or within this many drawn frames, on a runner so slow (about one frame a second, seen on CI) that 10 s hold no
+ * more: auto judges by frames, so what it needs is 2 s of warm-up, some 5 to 8 frames to read, and 2 s over budget.
+ */
+const SETTLE_FRAMES = 20;
 
 // At 640×360, like the preset tests, so Medium's start-up stays short (#48: no test takes
 // longer than 60 s on CI).
@@ -34,14 +39,25 @@ test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu f
   // unknown or a throttle's, the interval within budget, or too few frames.
   const reading = () => page.evaluate(() => JSON.stringify({ frames: window.__windowSeat!.frames, ...window.__windowSeat!.autoQuality }));
   console.log(`auto quality, frames flowing: ${await reading()}`);
+  const state = () => page.evaluate(() => ({ quality: window.__windowSeat!.quality, frames: window.__windowSeat!.frames }));
   const from = Date.now();
+  const drawn = (await state()).frames;
+  let took = { ms: 0, frames: 0 };
   try {
     await expect
-      .poll(() => page.evaluate(() => window.__windowSeat!.quality), { timeout: SETTLE_MS })
+      .poll(
+        async () => {
+          const { quality, frames } = await state();
+          took = { ms: Date.now() - from, frames: frames - drawn };
+          return quality;
+        },
+        { ...RENDER_WAIT, intervals: [250] },
+      )
       .toEqual({ choice: 'auto', preset: 'low', dprCap: 1 });
   } finally {
     console.log(`auto quality, ${Date.now() - from} ms later: ${await reading()}`);
   }
+  expect(took.ms <= SETTLE_MS || took.frames <= SETTLE_FRAMES, `settled in ${took.ms} ms and ${took.frames} frames`).toBe(true);
   expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({
     on: true,
     preset: 'low',

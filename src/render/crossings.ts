@@ -4,8 +4,10 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
+  Points,
   Sphere,
   Vector3,
+  type Mesh,
   type Material,
   type ShaderMaterial,
 } from 'three';
@@ -19,6 +21,7 @@ import {
   CROSSING_BARRIER_PIVOT_HEIGHT,
   CROSSING_ARROWS_HEIGHT,
   CROSSING_BOARD_HEIGHT,
+  CROSSING_CAR,
   CROSSING_EDGE_LINE_INSET_M,
   CROSSING_EDGE_LINE_M,
   CROSSING_EDGE_LINE_OUTER_M,
@@ -35,8 +38,10 @@ import {
   CROSSING_POST_BAND_M,
   CROSSING_POST_HEIGHT,
   CROSSING_POST_LATERAL,
+  CROSSING_POST_OFFSET_M,
   CROSSING_POST_RADIUS,
   CROSSING_RAMP_RUN_M,
+  CROSSING_ROAD_LIFT_M,
   CROSSING_ROAD_WIDTH_M,
   CROSSING_SIGN_ANGLE_DEG,
   CROSSING_SIGN_HEIGHT,
@@ -62,8 +67,10 @@ import {
 import type { ChunkDescription } from '../world/generate';
 import { LANE_INNER } from '../world/landuse';
 import { CROSSING_HALF_EXTENT, ownsPoint } from '../world/line';
+import { VEHICLE_LOOKS, vehicleSize, type VehicleLook } from '../world/vehicles';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from './ChunkBuilder';
 import { box, merge, paint, solid, turned } from './parts';
+import { vehicleGeometry } from './vehicleMesh';
 import { createLightColors, createOutline, createOutlineMaterial, createSurfaceMaterial, surfaceEnvSpecular } from './surface';
 
 /*
@@ -72,7 +79,9 @@ import { createLightColors, createOutline, createOutlineMaterial, createSurfaceM
  * - `crossingSignals` (near band): each crossing's signal post, with its black-and-yellow
  *   bands, its horn, the striped crossing sign, the two lamps in their hooded black housings,
  *   the arrow box, the warning board and the control box, and its barrier, a machine with a
- *   striped arm. Posts, sign and arm are outlined. Drawn by the chunk
+ *   striped arm. Posts, sign and arm are outlined. The car waiting behind the barrier, where there is
+ *   one, is part of the post's mesh, which so has a geometry for each look a car has, and none of
+ *   them costs a draw. Drawn by the chunk
  *   that owns the road centre. Every frame each lamp shows the lit or the unlit red and the arm
  *   turns to the barrier's angle, from crossingState: pure in the train's distance and the ride
  *   time, so `?freeze` holds them still. A lit lamp shows its full red whatever the sun, and
@@ -290,8 +299,19 @@ function armGeometry(): BufferGeometry {
   return merge(parts);
 }
 
+/** The signal with a car of a look waiting on the road beside it, its front to the track. */
+function signalWithCar(signal: BufferGeometry, look: VehicleLook): BufferGeometry {
+  const car = vehicleGeometry(look);
+  car.rotateY(-Math.PI / 2);
+  // From the post's foot: across the road's edge, and out behind the barrier.
+  car.translate(CROSSING_POST_OFFSET_M + CROSSING_CAR.acrossM, CROSSING_ROAD_LIFT_M, CROSSING_POST_LATERAL - CROSSING_CAR.frontM - vehicleSize(look).length / 2);
+  // `merge` disposes what it joins, and the signal goes into every one of them.
+  return merge([signal.clone(), car]);
+}
+
 interface SignalKit {
-  readonly signal: BufferGeometry;
+  /** The signal alone, then with each of the cars (VEHICLE_LOOKS) waiting beside it. */
+  readonly signals: readonly BufferGeometry[];
   readonly arm: BufferGeometry;
   readonly lens: BufferGeometry;
   readonly material: ShaderMaterial;
@@ -311,6 +331,8 @@ interface SignalKit {
  */
 interface SignalAssembly {
   readonly group: Group;
+  /** The post and its outline, over the geometry of whichever car waits beside it. */
+  readonly post: readonly [InstancedMesh, Mesh];
   /** Per lamp (CROSSING_LAMP_OFFSETS): its lit and its unlit lens. */
   readonly lit: readonly [InstancedMesh, InstancedMesh];
   readonly unlit: readonly [InstancedMesh, InstancedMesh];
@@ -323,7 +345,7 @@ const single = (geometry: BufferGeometry, material: Material): InstancedMesh => 
 function signalAssembly(kit: SignalKit): SignalAssembly {
   const group = new Group();
   group.name = 'crossing-signal';
-  const post = single(kit.signal, kit.material);
+  const post = single(kit.signals[0]!, kit.material);
   post.name = 'crossing-post';
   const lens = (lamp: 0 | 1, lit: boolean): InstancedMesh => {
     const m = single(kit.lens, lit ? kit.lampLit : kit.lampUnlit);
@@ -347,9 +369,10 @@ function signalAssembly(kit: SignalKit): SignalAssembly {
   const arm = single(kit.arm, kit.armMaterial);
   arm.name = 'crossing-arm';
   pivot.add(arm, createOutline(arm, kit.outline));
-  group.add(post, createOutline(post, kit.outline), lit[0], lit[1], unlit[0], unlit[1], pivot);
+  const outline = createOutline(post, kit.outline);
+  group.add(post, outline, lit[0], lit[1], unlit[0], unlit[1], pivot);
   group.visible = false;
-  const assembly = { group, lit, unlit, pivot };
+  const assembly: SignalAssembly = { group, post: [post, outline], lit, unlit, pivot };
   show(assembly, -1, 0);
   return assembly;
 }
@@ -374,12 +397,18 @@ class SignalLayer implements FeatureLayer<ChunkDescription> {
   private readonly centres = new Float64Array(MAX_CROSSINGS);
   private count = 0;
 
-  constructor(kit: SignalKit) {
+  constructor(private readonly kit: SignalKit) {
     this.object.name = 'crossing-signals';
     for (let i = 0; i < MAX_CROSSINGS; i++) {
       const a = signalAssembly(kit);
       this.assemblies.push(a);
       this.object.add(a.group);
+    }
+    // Never drawn, but in every frame's scene, so the renderer has every car's buffers from the first frame on.
+    for (const geometry of kit.signals) {
+      const keeper = new Points(geometry, []);
+      keeper.frustumCulled = false;
+      this.object.add(keeper);
     }
   }
 
@@ -391,6 +420,7 @@ class SignalLayer implements FeatureLayer<ChunkDescription> {
       if (!s || !a) continue;
       a.group.position.set(s.postX, 0, -s.postLateral);
       a.group.visible = true;
+      this.park(a, c.car ? 1 + VEHICLE_LOOKS.indexOf(c.car.look) : 0);
       this.centres[n] = chunk.start + s.centreX;
       n++;
     }
@@ -399,9 +429,18 @@ class SignalLayer implements FeatureLayer<ChunkDescription> {
       const a = this.assemblies[i] as SignalAssembly;
       a.group.visible = false;
       a.group.position.set(0, 0, 0);
+      this.park(a, 0);
       show(a, -1, 0);
     }
     this.count = n;
+  }
+
+  /** Show a crossing's signal with car `i − 1` of VEHICLE_LOOKS waiting beside it, or with none (0). */
+  private park(a: SignalAssembly, i: number): void {
+    for (const mesh of a.post) {
+      mesh.geometry = this.kit.signals[i]!;
+      if (mesh instanceof InstancedMesh) mesh.computeBoundingSphere();
+    }
   }
 
   update(frame: LayerFrame): void {
@@ -427,8 +466,9 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
   name: 'crossing-signals',
   setup({ look }): LayerFactory<ChunkDescription> {
     const lampLight = createLightColors(CROSSING.lampLight, CROSSING.lampLight, CROSSING.lampShade);
+    const signal = signalGeometry();
     const kit: SignalKit = {
-      signal: signalGeometry(),
+      signals: [signal, ...VEHICLE_LOOKS.map((car) => signalWithCar(signal, car))],
       arm: armGeometry(),
       lens: lensGeometry(),
       material: createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true }),
@@ -457,7 +497,8 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
         capGlow(look, kit.halo);
       },
       dispose() {
-        for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
+        const { signals, ...rest } = kit;
+        for (const value of [...signals, ...Object.values(rest)]) value.dispose();
       },
     };
   },

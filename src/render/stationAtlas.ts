@@ -10,7 +10,7 @@ import {
   STATION_NOTICE_WIDTH_M,
 } from '../config';
 import type { SurfaceKey } from '../materials';
-import { NOTICES, OTHER_TRAIN, STATION, STATION_BOARD, VENDING, WEAR } from '../palette';
+import { NOTICES, OTHER_TRAIN, STATION, STATION_BOARD, STATION_BRICK, STATION_SWATCHES, VENDING, WEAR } from '../palette';
 import { createRandom, type Random } from '../sim/random';
 import { bytesOf, CellPainter, createRaster, paintVendingFront, type Raster } from './bake';
 import { fbm } from './noise';
@@ -24,7 +24,7 @@ import { RELIEF_FLAT, weather } from './wear';
  * precast deck slabs, the edge's coping and tactile paving, the platform's face and the roof's
  * corrugated sheet, which run along the line and repeat every STATION_TILE_M; painted steel and
  * plants as small cells; and the glazed fronts. Colours are palette.ts's (STATION, VENDING,
- * NOTICES); the wear over them is render/wear.ts's. Its alpha is its relief (RELIEF_FLAT level),
+ * NOTICES, STATION_SWATCHES); the wear over them is render/wear.ts's. Its alpha is its relief (RELIEF_FLAT level),
  * which the shaders never read as an opacity. Painted once, in plain byte arithmetic.
  */
 
@@ -207,6 +207,36 @@ export function numberCell(car: 0 | 1): AtlasCell {
   const top = STATION_BANDS.gloss[0] + 78 + car * NUMBER_CELL[1];
   return cell(TRAIN_X, TRAIN_X + NUMBER_CELL[0], top, top + NUMBER_CELL[1], 1.5);
 }
+
+/**
+ * What the station makes add (#195), in the free end of the guide band, which the path to an exit, the only
+ * thing laid with it, never reaches: a piece of brickwork, and flat paints of a few texels each. A flat paint
+ * is drawn at its cell's middle ({@link flatCell}), so no smaller mip ever mixes it with its neighbour.
+ */
+const BRICK_X = 440;
+const BRICK_W = 40;
+const SWATCH_X = BRICK_X + BRICK_W;
+export const SWATCH_PX = 4;
+const SWATCH_ROWS = (STATION_BANDS.guide[1] - STATION_BANDS.guide[0]) / SWATCH_PX;
+/** Of the brickwork's cell: the length of wall it shows, and its height (m). */
+export const BRICK_CELL_M = [0.68, 0.34] as const;
+export type Swatch = keyof typeof STATION_SWATCHES;
+const SWATCHES = Object.keys(STATION_SWATCHES) as Swatch[];
+
+/** One flat paint: a cell's middle on every corner. */
+export const flatCell = ({ u0, u1, v0, v1 }: AtlasCell): AtlasCell => {
+  const [u, v] = [(u0 + u1) / 2, (v0 + v1) / 2];
+  return { u0: u, u1: u, v0: v, v1: v };
+};
+
+export function swatchCell(name: Swatch): AtlasCell {
+  const i = SWATCHES.indexOf(name);
+  const x = SWATCH_X + Math.floor(i / SWATCH_ROWS) * SWATCH_PX;
+  const y = STATION_BANDS.guide[0] + (i % SWATCH_ROWS) * SWATCH_PX;
+  return flatCell(cell(x, x + SWATCH_PX, y, y + SWATCH_PX, 0));
+}
+
+export const brickCell = (): AtlasCell => cell(BRICK_X, BRICK_X + BRICK_W, ...STATION_BANDS.guide, 1);
 
 type Rgb = readonly [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -563,6 +593,32 @@ function paintTrain(r: Raster, rng: Random): void {
   });
 }
 
+/** The makes' own (#195): brickwork in a stretcher bond, and the flat paints. */
+function paintMakes(r: Raster, rng: Random): void {
+  const [y0, y1] = STATION_BANDS.guide;
+  const h = y1 - y0;
+  const mortar = bytesOf(STATION_BRICK.mortar);
+  const [courses, across] = [4, 2];
+  const [bw, bh] = [BRICK_W / across, h / courses];
+  const tones = Array.from({ length: courses * (across + 1) }, () => mix(bytesOf(STATION_BRICK.bricks[rng.int(0, STATION_BRICK.bricks.length)]!), [0, 0, 0], rng.range(0, 0.08)));
+  fill(r, BRICK_X, y0, BRICK_X + BRICK_W, y1, (x, y) => {
+    const course = Math.floor(y / bh);
+    const along = x + (course % 2) * (bw / 2);
+    // Round the cell, so that one piece of wall meets the next.
+    const brick = tones[course * across + (Math.floor(along / bw) % across)]!;
+    const joint = along % bw < 1 || y % bh < 1;
+    const speck = (rng.next() - 0.5) * 0.12;
+    if (joint) mixTexel(mortar, [0, 0, 0], 0.06 + speck / 2, -30);
+    else mixTexel(brick, speck > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(speck), 20);
+  });
+  if (SWATCHES.length > SWATCH_ROWS * 7) throw new Error('too many paints for the free end of the guide band');
+  SWATCHES.forEach((name, i) => {
+    const x = SWATCH_X + Math.floor(i / SWATCH_ROWS) * SWATCH_PX;
+    const y = y0 + (i % SWATCH_ROWS) * SWATCH_PX;
+    fillFlat(r, x, y, x + SWATCH_PX, y + SWATCH_PX, bytesOf(STATION_SWATCHES[name]), 0);
+  });
+}
+
 /** The notice board's glazed panel's size on its cell, for the mesh to keep its proportions (m). */
 export const NOTICE_PANEL_M = [STATION_NOTICE_WIDTH_M - 0.1, STATION_NOTICE_HEIGHT_M - STATION_NOTICE_BOTTOM_M - 0.1] as const;
 
@@ -591,5 +647,7 @@ export function paintStationAtlas(seed: number, vendingSeed: number): Raster {
   paintPaint(r, rng);
   paintGloss(r, vendingSeed, rng);
   paintTrain(r, createRandom(seed + 1));
+  // From a stream of its own, after everything else, which stays as it was.
+  paintMakes(r, createRandom(seed + 2));
   return r;
 }

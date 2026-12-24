@@ -458,9 +458,25 @@ test('the sound is off until its button or M turns it on; it is kept, and comes 
   expect((await page.locator('#controls').boundingBox())!.x).toBeGreaterThanOrEqual(0);
 
   await page.locator('#settings-button').click();
-  await page.locator('#settings-volume-quiet').click();
-  await expect(page.locator('#settings-volume-quiet')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#settings-sound-full')).toHaveAttribute('aria-checked', 'true');
+  await page.locator('#settings-sound-quiet').click();
+  await expect(page.locator('#settings-sound-quiet')).toHaveAttribute('aria-checked', 'true');
   expect(await stored()).toEqual(['on', 'quiet']);
+
+  // Out of sight nothing is drawn, and the ride is heard on: its stop runs out, or it rolls on (#207). Seen again, it is drawn from there.
+  const ride = () => page.evaluate(() => ({ gone: window.__windowSeat!.distance - window.__windowSeat!.dwellRemaining, frames: window.__windowSeat!.frames }));
+  const show = (state: DocumentVisibilityState) =>
+    page.evaluate((s) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: s });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await show('hidden');
+  const left = await ride();
+  await expect.poll(async () => (await ride()).gone, RENDER_WAIT).toBeGreaterThan(left.gone + 1);
+  expect((await ride()).frames).toBe(left.frames);
+  expect(await sounding()).toBe(true);
+  await show('visible');
+  await expect.poll(async () => (await ride()).frames, RENDER_WAIT).toBeGreaterThan(left.frames);
 
   // Next time it waits for a gesture, whatever that is for; its own button then turns it off.
   await page.goto('./?seed=7');

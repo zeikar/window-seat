@@ -372,14 +372,20 @@ void main() {
     // straw, drier where the stretch is, and along the line's side of it a shoulder of ballast that
     // the grass has crept back over in tongues. vLocal has how much of each.
     float out0 = -vWorld.z;
-    float along = vUv.x * GROUND_TILE;
-    float swell = texture2D(uGrass, vUv * vec2(0.14, 0.2) + 0.31).g / uGrassMid.g * uGrassTint.g;
+    // (Its texels some 0.1 m wide, so never smaller than a pixel: read without filtering down.)
+    float swell = textureLod(uGrass, vUv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
     float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
-    vec3 turf = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
-    float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(along)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
-    ballast = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
-    float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
-    color = mix(turf, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)), ballast) * light + lift;
+    color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
+    // The shoulder, worked out only as far out as it can come.
+    if (vLocal.x > 0.002 && out0 < VERGE_FROM + 2.2 + 1.3 * BALLAST_M * vLocal.x) {
+      float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(vUv.x * GROUND_TILE)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
+      ballast = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
+      float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
+      // It darkens more than the grass as the light goes, or the train's own windows and the lamps would burn it out.
+      float day = dot(uSunColor + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
+      color = mix(color, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)) * mix(0.4, 1.0, min(2.2 * day, 1.0)), ballast);
+    }
+    color = color * light + lift;
   } else if (vKind > 5.5) {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'

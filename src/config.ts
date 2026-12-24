@@ -953,10 +953,10 @@ export const VERGE_PLANTS = {
     { plant: 'weeds', pitchM: 2.4, share: 0.7, from: 13.4, to: 18.8, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: null },
   ],
   kudzu: [
-    { plant: 'kudzu', pitchM: 2, share: 0.96, from: 11.3, to: 12.5, heightM: [1.25, 1.9], wide: [0.95, 1.35], drift: [55, 0.42] },
-    { plant: 'kudzu', pitchM: 2.1, share: 0.96, from: 13.4, to: 14.8, heightM: [0.95, 1.6], wide: [1, 1.4], drift: [70, 0.3] },
-    { plant: 'kudzu', pitchM: 2.2, share: 0.94, from: 15.6, to: 17.2, heightM: [0.7, 1.3], wide: [1.1, 1.5], drift: [80, 0.24] },
-    { plant: 'kudzu', pitchM: 2.4, share: 0.9, from: 17.8, to: 19, heightM: [0.5, 1], wide: [1.1, 1.6], drift: [90, 0.2] },
+    { plant: 'kudzu', pitchM: 2.4, share: 0.97, from: 11.3, to: 12.5, heightM: [1.25, 1.9], wide: [0.95, 1.35], drift: [55, 0.42] },
+    { plant: 'kudzu', pitchM: 2.8, share: 0.97, from: 13.4, to: 14.8, heightM: [0.95, 1.6], wide: [1, 1.4], drift: [70, 0.3] },
+    { plant: 'kudzu', pitchM: 2.9, share: 0.96, from: 15.6, to: 17.2, heightM: [0.7, 1.3], wide: [1.1, 1.5], drift: [80, 0.24] },
+    { plant: 'kudzu', pitchM: 3, share: 0.94, from: 17.8, to: 19, heightM: [0.5, 1], wide: [1.1, 1.6], drift: [90, 0.2] },
     { plant: 'weeds', pitchM: 4, share: 0.5, from: 14, to: 19.2, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: null },
   ],
 } as const;
@@ -1570,7 +1570,12 @@ export const STRAP_DECAY_S = 0.7;
  * - `jumpM`: a step back longer than this is a jump along the line, whose joints knock again.
  */
 export const SOUND_SYNC = { leadS: 0.04, holdS: 0.13, resyncS: 0.04, follow: 0.08, latencyMaxS: 0.25, lateS: 0.08, jumpM: 6 } as const;
-/** How the sound comes and goes with pause, a hidden tab and mute: the fades' time constants (s). */
+/**
+ * While the page is out of sight nothing is drawn, and a ride that is heard goes on by the audio's own clock, a step
+ * of about this long at a time (s). Well under `holdS`, so that the train is never left waiting for the next.
+ */
+export const SOUND_UNSEEN_STEP_S = 0.05;
+/** How the sound comes and goes with pause and mute: the fades' time constants (s). */
 export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
@@ -2045,6 +2050,8 @@ export const STATION_NOTICE_WIDTH_M = 1.3;
 export const STATION_NOTICE_DEPTH_M = 0.12;
 export const STATION_NOTICE_BOTTOM_M = 0.85;
 export const STATION_NOTICE_HEIGHT_M = 1.75;
+/** One under the stop's board stands this close behind its face instead: the board's shadow by day falls past it (m). */
+export const STATION_PLANTER_BEHIND_BOARD_M = 0.35;
 /** The planter under it: offset of its middle, lateral of its front, length, depth, its box's height and its plants' top (m). */
 export const STATION_PLANTER_OFFSET_M = -3.5;
 export const STATION_PLANTER_LATERAL_M = 5.75;
@@ -2111,6 +2118,91 @@ export const HUT = {
   lampTopM: 2.06,
   halfOpen: 0.5,
 } as const;
+
+// Station makes (#195; world/stationLooks.ts, world/stations.ts, world/forecourt.ts)
+//
+// Everything above is the roofed platform and the one with the waiting hut. The rest take the same
+// platform, board and exit, and stand other things on it. Offsets are from the stop point, for a
+// station laid out the way round its look's `side` 1 has it, and mirrored along the line for −1. What
+// shelters a platform stands on the side away from the exit, clear of the board, near enough to be
+// seen whole or nearly: the window shows ±0.77 m along the line per metre of depth.
+
+/** A small wooden shelter: the waiting hut's build (HUT), narrower, its front eaves and back (m). */
+export const SHELTER = { offsetM: -3.6, widthM: 3.7, frontM: 4.5, backM: 6.42 } as const;
+/**
+ * A wooden station house behind the platform, standing on the ground, its floor level with the
+ * platform: its ends along the line; its front wall and its back; its eaves over the platform, and
+ * their height over it; the ridge's lateral and height; its passage, at the exit; the height of its
+ * walls' boarding; and its windows and doors: from, to, sill and head, offsets as above (m).
+ */
+export const STATION_HOUSE = {
+  from: -2.5,
+  to: 7.6,
+  frontM: 6.72,
+  backM: 11,
+  eavesAtM: 5.7,
+  eavesM: 2.3,
+  ridgeAtM: 8.9,
+  ridgeM: 3.5,
+  passageM: 1.5,
+  boardingM: 0.85,
+  windows: [
+    [-1.95, -0.75, 0.95, 1.75],
+    [3.2, 4.9, 0.95, 1.75],
+    [5.4, 7, 0.06, 1.85],
+  ],
+} as const;
+/** An old goods wagon, off its wheels and up on sleepers, to wait in: its middle, length, front, back, floor and top (m). */
+export const WAGON = { offsetM: -4.35, lengthM: 5.7, frontM: 5.05, backM: 7.3, floorM: 0.22, topM: 2.72 } as const;
+/** A shelter of concrete, open to the track, across a loop: its middle, width, front, back and top (m). */
+export const BLOCK = { offsetM: -5.1, widthM: 5, frontM: 4.7, backM: 6.4, topM: 2.45 } as const;
+/** What stands along the back in place of the railing: pickets; a hedge, and a brick bed with its flowers, both just past the platform's edge (m). */
+export const STATION_BACKS = {
+  pickets: { heightM: 0.95, spacingM: 0.28 },
+  hedge: { depthM: 0.6, heightM: 0.85, footM: -0.4 },
+  brick: { depthM: 0.7, heightM: 0.34, footM: -0.4, plantsM: { mixed: 0.85, hydrangeas: 0.95, sunflowers: 1.75 } },
+  /** How far either side of the stop the bed is planted (m): as far as the window shows it, and more. */
+  plantedM: 13,
+} as const;
+/** Where the other makes' lamp posts stand (m): the first in the window. */
+export const MAKE_LAMP_POSTS: Readonly<Record<'bare' | 'shelter' | 'house' | 'old' | 'wagon' | 'block' | 'garden', readonly number[]>> = {
+  bare: [3.9, 19, -17, 32, -32],
+  shelter: [5, 19, -17, 32, -32],
+  house: [-5.7, 17, -19, 32, -32],
+  old: [3.7, 18, -17, 32, -32],
+  wagon: [7, 19, -17, 32, -32],
+  block: [8.4, 19, -17, 32, -32],
+  garden: [4.7, 19, -15, 32, -32],
+};
+/** A cat asleep on a bench, or in a hut: its length, depth and height (m). */
+export const STATION_CAT = { lengthM: 0.42, depthM: 0.24, heightM: 0.2 } as const;
+/**
+ * The forecourt behind the fence: the laterals of its ground, off the railway's bank and short of the
+ * lane along the line; how far it runs along the line, and how little of it is worth laying (m); and
+ * the sizes of what stands on it: along the line, across it and up (m).
+ */
+export const FORECOURT = {
+  innerM: 12.6,
+  outerM: 19.7,
+  from: -2.5,
+  to: 13,
+  leastM: 5,
+  shed: { length: 3.8, depth: 1.9, height: 2.15, frontM: 15.4 },
+  postBox: { length: 0.44, depth: 0.44, height: 1.4, frontM: 16.4 },
+  palm: { length: 0.36, depth: 0.36, height: 6.2, crown: 1.9, frontM: 17.6 },
+  carM: 17.2,
+} as const;
+/** A small car of the light class, as those about the stations and at the crossings are: length, width and height (m). A light truck is KEI_TRUCK. */
+export const KEI_CAR = { length: 3.35, width: 1.48, height: 1.56 } as const;
+/** How high a van of that class is, and a light truck with the frame behind its cab or a hood over its bed (m). */
+export const KEI_TALL = { van: 1.9, truck: 1.94 } as const;
+
+/**
+ * The car that waits at some of the crossings: the share of them with one; its middle from the road's −x
+ * edge, on the left of the road as it comes to the track; and the lateral of its front, back from the
+ * barrier, where the signal's shadow by day falls on the road before it and its wheels show over the arm (m).
+ */
+export const CROSSING_CAR = { share: 0.5, acrossM: 1.35, frontM: 16.8 } as const;
 
 // Level crossings (world/crossings.ts, render/crossings.ts)
 //

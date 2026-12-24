@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { RAIL_JOINT_SPACING, SOUND_FADE } from '../config';
 import { Ride } from '../sim/Ride';
 import type { SoundGraph } from './graph';
@@ -35,6 +35,18 @@ class FakeNode extends EventTarget {
 }
 
 class FakeTrain extends FakeNode {
+  /** The audio thread: what it was told of the time, and a step of it, when it counts. */
+  readonly port = {
+    counts: false,
+    onmessage: null as ((event: { data: number }) => void) | null,
+    postMessage(word: { count?: boolean }): void {
+      if (word.count !== undefined) this.counts = word.count;
+    },
+  };
+  /** A step the audio thread has played; one on its way when it was told to stop comes all the same. */
+  step(dt: number): void {
+    this.port.onmessage?.({ data: dt });
+  }
   readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run', 'lamps', 'stood', 'overcast', 'rain', 'wet', 'doors'].map((name) => [name, new FakeParam()]));
   constructor(context: FakeContext) {
     super();
@@ -90,6 +102,7 @@ class FakePage extends EventTarget {
 let page: FakePage;
 let ride: Ride;
 let lost: number;
+let onUnseen: Mock<(dt: number) => void>;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -98,6 +111,7 @@ beforeEach(() => {
   page = new FakePage();
   ride = new Ride({ distance: 1010 });
   lost = 0;
+  onUnseen = vi.fn();
   vi.stubGlobal('AudioContext', FakeContext);
   vi.stubGlobal('AudioWorkletNode', FakeTrain);
   for (const name of ['BiquadFilterNode', 'ConvolverNode', 'GainNode', 'WaveShaperNode']) vi.stubGlobal(name, FakeNode);
@@ -118,7 +132,7 @@ afterEach(() => {
 });
 
 const make = (volume?: number): RideSound =>
-  new RideSound({ ride, seed: 7, page, onLost: () => lost++, ...(volume === undefined ? {} : { volume }) });
+  new RideSound({ ride, seed: 7, page, onUnseen, onLost: () => lost++, ...(volume === undefined ? {} : { volume }) });
 
 /** The level faded to, as RideSound's own last node was told. */
 const level = (sound: RideSound): number | undefined => (sound as unknown as { graph: { level: FakeNode } }).graph.level.gain.last;
@@ -161,13 +175,13 @@ describe('RideSound', () => {
 
   it('tells how long the ride has stood, for the moment it is heard, and holds it while paused (#184)', async () => {
     let stood = 0;
-    const sound = new RideSound({ ride, seed: 7, page, stood: () => stood });
+    const sound = new RideSound({ ride, seed: 7, page, onUnseen, stood: () => stood });
     await sound.start();
     frame(sound);
     // On the way the clock of a stop does not run.
     expect(told(contexts[0]!, 'stood') ?? 0).toBe(0);
     ride = new Ride({ distance: 1000, speed: 0, targetSpeed: 0 });
-    const still = new RideSound({ ride, seed: 7, page, stood: () => stood });
+    const still = new RideSound({ ride, seed: 7, page, onUnseen, stood: () => stood });
     await still.start();
     stood = 4;
     frame(still);
@@ -181,7 +195,7 @@ describe('RideSound', () => {
     const weather = { overcast: 0, rain: 0, wet: 0 };
     let graph: SoundGraph;
     const crew = { frame: vi.fn(), hush: vi.fn(), close: vi.fn() };
-    const sound = new RideSound({ ride, seed: 7, page, weather, crew: (made) => ((graph = made), crew) });
+    const sound = new RideSound({ ride, seed: 7, page, onUnseen, weather, crew: (made) => ((graph = made), crew) });
     const said = (context: FakeContext): (number | undefined)[] => ['overcast', 'rain', 'wet', 'doors'].map((name) => told(context, name));
     await sound.start();
     for (let i = 0; i < 3; i++) frame(sound);
@@ -219,24 +233,25 @@ describe('RideSound', () => {
 
   it('has the crew aboard: heard with the ride, hushed with it, and gone with the sound', async () => {
     const crew = { frame: vi.fn(), hush: vi.fn(), close: vi.fn() };
-    const sound = new RideSound({ ride, seed: 7, page, crew: () => crew });
+    const sound = new RideSound({ ride, seed: 7, page, onUnseen, crew: () => crew });
     frame(sound);
     expect(crew.frame).not.toHaveBeenCalled();
     await sound.start();
     frame(sound);
     expect(crew.frame).toHaveBeenCalledExactlyOnceWith(1 / 60);
     expect(crew.hush).not.toHaveBeenCalled();
+    // Out of sight it is heard on.
     page.show('hidden');
-    expect(crew.hush).toHaveBeenCalledTimes(1);
     frame(sound);
     page.show('visible');
-    expect(crew.frame).toHaveBeenCalledTimes(1);
+    expect(crew.hush).not.toHaveBeenCalled();
+    expect(crew.frame).toHaveBeenCalledTimes(2);
     sound.paused = true;
-    expect(crew.hush).toHaveBeenCalledTimes(2);
+    expect(crew.hush).toHaveBeenCalledTimes(1);
     sound.stop();
     expect(crew.close).toHaveBeenCalledTimes(1);
     frame(sound);
-    expect(crew.frame).toHaveBeenCalledTimes(1);
+    expect(crew.frame).toHaveBeenCalledTimes(2);
   });
 
   it('is one sound however often it is started', async () => {
@@ -315,21 +330,53 @@ describe('RideSound', () => {
     expect(level(sound)).toBe(1);
   });
 
-  it('sleeps in a hidden tab, and wakes with it unless the ride is paused', async () => {
-    const sound = make();
+  it('sounds on out of sight, taking the ride on by the audio’s own clock until it is seen again (#207)', async () => {
+    const sound = make(0.8);
+    onUnseen.mockImplementation((dt) => {
+      ride.update(dt);
+      sound.frame(dt);
+    });
     await sound.start();
+    const { train } = contexts[0]!;
+    // Seen, the frames take it on.
+    expect(train.port.counts).toBe(false);
     page.show('hidden');
     fadeOut();
-    expect(contexts[0]!.state).toBe('suspended');
-    page.show('visible');
     expect(contexts[0]!.state).toBe('running');
-    page.show('hidden');
+    expect(level(sound)).toBe(0.8);
+    expect(train.port.counts).toBe(true);
+    const from = ride.distance;
+    for (let i = 0; i < 20; i++) {
+      contexts[0]!.currentTime += 0.05;
+      train.step(0.05);
+    }
+    expect(onUnseen).toHaveBeenCalledTimes(20);
+    expect(ride.distance - from).toBeGreaterThan(0.5 * ride.speed);
+    expect(told(contexts[0]!, 'run')).toBe(1);
+    page.show('visible');
+    expect(train.port.counts).toBe(false);
+    train.step(0.05);
+    expect(onUnseen).toHaveBeenCalledTimes(20);
+  });
+
+  it('counts no time out of sight while the ride is paused or the sound off', async () => {
+    const sound = make();
     sound.paused = true;
+    page.show('hidden');
+    await sound.start();
+    const { train } = contexts[0]!;
     fadeOut();
-    page.show('visible');
-    expect(contexts[0]!.state).toBe('suspended');
+    expect([contexts[0]!.state, train.port.counts]).toEqual(['suspended', false]);
     sound.paused = false;
-    expect(contexts[0]!.state).toBe('running');
+    expect([contexts[0]!.state, train.port.counts]).toEqual(['running', true]);
+    sound.paused = true;
+    train.step(0.05);
+    expect(train.port.counts).toBe(false);
+    sound.paused = false;
+    sound.stop();
+    train.step(0.05);
+    expect(train.port.counts).toBe(false);
+    expect(onUnseen).not.toHaveBeenCalled();
   });
 
   it('started while paused, waits asleep', async () => {
