@@ -752,6 +752,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       ...skyColorUniforms(look),
       ...(options.light ? { uSunDir: { value: options.light } } : {}),
       ...options.lightColors,
+      ...(options.lightColors ? { uRampLevels: look.uniforms.uOwnRampLevels } : {}),
       uBaseColor: typeof options.color === 'object' ? options.color : { value: new Color(options.color ?? surfaceAlbedo(surface)) },
       uRoughness: { value: row.roughness },
       uMetalness: { value: row.metalness },
@@ -1000,7 +1001,7 @@ export function shadeDiffuse(
 ): Color {
   const row: SurfaceParams = SURFACES[surface];
   const u = lightColors ?? look.uniforms;
-  const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness);
+  const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness) * (lightColors ? 1 : 1 - look.palette.cloudCover);
   const lift = look.uniforms.uShadowLift.value;
   const shaded = 1 - level;
   const tint = u.uShadowTint.value;
