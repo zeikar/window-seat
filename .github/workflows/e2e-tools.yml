@@ -1,7 +1,7 @@
 name: E2E tools
 
 # Dispatch-only tools for the e2e suite, kept apart from CI so a dispatch never runs (or turns
-# red) the required `test` check on the dispatched commit, nor the four e2e shards:
+# red) the required `test` check on the dispatched commit, nor the six e2e shards:
 # - `baselines`: regenerate the screenshot baselines on CI's runner image and upload them as the
 #   screenshot-baselines artifact, for a pull request to commit (docs/VERIFICATION.md,
 #   "Screenshot baselines");
