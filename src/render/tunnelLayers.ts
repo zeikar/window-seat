@@ -51,7 +51,8 @@ import {
 import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { createGlowMaterial } from './lampGlow';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
+import { INK_LEVELS } from './post/edges';
+import { createOutline, createOutlineMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
 /*
@@ -59,7 +60,8 @@ import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } fr
  *
  * - near: the lining beside the window (side wall and arch, unlit: a dark wall with its joints),
  *   the lamps on it and the banded pools of light they cast, and the portal faces;
- * - middle: the wooded hill over each tunnel, shaped on the GPU from its few numbers.
+ * - middle: the wooded hill over each tunnel, shaped on the GPU from its few numbers, held back beside
+ *   the portal by a wing wall of the portal's stone, which one program draws on both.
  *
  * Every mesh is an InstancedMesh over geometry the kind shares, so a slot holds no geometry of
  * its own and a tunnel coming into view uploads nothing new. Nothing here runs per frame.
@@ -197,6 +199,12 @@ function portalGeometry(side: TunnelPortal['side']): BufferGeometry {
   if (side === 'entrance') g.translate(0, 0, -TUNNEL_PORTAL_DEPTH_M);
   // Shape x (lateral) → −z, shape y → height, the slab's depth → along the line.
   g.rotateY(Math.PI / 2);
+  // As the hill's shader reads it, which draws it (HILL_VERTEX): its normal, and that it is no part of a hill.
+  const normal = g.getAttribute('normal');
+  const along = new Float32Array(normal.count * 2);
+  for (let v = 0; v < normal.count; v++) along.set([normal.getX(v) + (normal.getZ(v) < 0 ? 4 : 0), normal.getY(v)], v * 2);
+  g.setAttribute('aAlong', new BufferAttribute(along, 2));
+  g.setAttribute('aLateral', new BufferAttribute(new Float32Array(normal.count).fill(-1), 1));
   g.computeBoundingSphere();
   return g;
 }
@@ -242,7 +250,7 @@ function nearKit(context: LayerContext): NearKit {
       fragmentShader: LAMP_FRAGMENT,
     }),
     glowMaterial: createGlowMaterial(context.look, TUNNEL.lampGlow, { blending: AdditiveBlending }),
-    portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal, ink: 'solid' }),
+    portalMaterial: hillMaterial(context),
     portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal, { large: true }),
   };
 }
@@ -319,6 +327,8 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     this.glows.name = 'tunnel-lamp-glows';
     const portal = (geometry: BufferGeometry, side: TunnelPortal['side']): InstancedMesh => {
       const mesh = new InstancedMesh(geometry, kit.portalMaterial, MAX_TUNNEL_PORTALS);
+      // The hill's program reads one, and so is the portals' own.
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_TUNNEL_PORTALS * 3), 3);
       mesh.name = `tunnel-portals-${side}`;
       return mesh;
     };
@@ -431,20 +441,48 @@ float hillHeight(float len, float peak, float phase, float u, float l) {
 }
 `;
 
+// The stone facing's courses and blocks (m), and the coping along its top.
+const STONE = { courseM: 0.62, blockM: 1.15, copingM: 0.42 } as const;
+
+/** Rows of the hill's grid at a face's edge (m): the facing's top on the face's plane, the same just behind it, and there again the slope it holds back. */
+const WALL_ROW = PORTAL_FACE_LATERAL + 0.01;
+const SLOPE_ROW = PORTAL_FACE_LATERAL + 0.02;
+
 const HILL_VERTEX = /* glsl */ `
 attribute vec2 aAlong;
 attribute float aLateral;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
-varying vec2 vUv;
 varying vec3 vOnHill;
 #ifdef WOODED_HILL
 uniform vec3 uSunDir;
 flat varying vec3 vKey;
+// Where it is stone (1), its place on the face (along it, up it), and how far in from its edge (m).
+varying float vStone;
+varying vec3 vFace;
 #endif
 ${HILL_GLSL}
 
 void main() {
+  #ifdef WOODED_HILL
+    // The sun's side as the trees' cards take it (render/vegetation/treeCards.ts).
+    vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
+    vKey.x *= modelMatrix[0].x;
+    if (aLateral < 0.0) {
+      // A portal's face (portalGeometry), of the same stone: its normal is in aAlong.
+      vec3 n = vec3(aAlong.x > 2.0 ? aAlong.x - 4.0 : aAlong.x, aAlong.y, 0.0);
+      n.z = sqrt(max(1.0 - dot(n, n), 0.0)) * (aAlong.x > 2.0 ? -1.0 : 1.0);
+      vNormalW = mat3(modelMatrix) * n;
+      vec4 at = instanceMatrix * vec4(position, 1.0);
+      vOnHill = vec3(position.xy, -position.z);
+      vStone = 1.0;
+      vFace = vec3(abs(n.x) > 0.5 ? -position.z : position.x, position.y, abs(n.x) > 0.5 ? faceTop(-position.z) - position.y : 0.0);
+      vec4 seen = modelViewMatrix * at;
+      vViewPos = seen.xyz;
+      gl_Position = projectionMatrix * seen;
+      return;
+    }
+  #endif
   float start = instanceMatrix[3][0];
   float len = instanceColor.x;
   float peak = instanceColor.y;
@@ -452,9 +490,10 @@ void main() {
   // A flank column lies its share of the flank's reach at its lateral beyond the portal, so the
   // flank's end follows a column. Clipped to the chunk: columns beyond its ends fold onto them.
   // The flank's columns on the face's edge row stand at the portal, each at the height of its
-  // column just beyond: the hill's side, cut sheer beside the portal face (no wedge over it).
+  // column just beyond: the hill's side, cut sheer beside the portal face (no wedge over it), and faced
+  // in stone up to the row behind it.
   bool cut = aAlong.y != 0.0 && abs(aLateral - ${f(PORTAL_FACE_LATERAL)}) < 0.005;
-  float l = cut ? ${f(PORTAL_FACE_LATERAL + 0.01)} : aLateral;
+  float l = cut ? ${f(WALL_ROW)} : aLateral;
   float reach = hillReach(l);
   float x = clamp(start + aAlong.x * len + aAlong.y * reach, 0.0, ${f(CHUNK_LENGTH)});
   float u = x - start;
@@ -470,12 +509,11 @@ void main() {
   float px = cut ? clamp(start + aAlong.x * len, 0.0, ${f(CHUNK_LENGTH)}) : x;
   vec4 mv = modelViewMatrix * vec4(px, h, -aLateral, 1.0);
   vViewPos = mv.xyz;
-  vUv = vec2(px, l + 0.7 * h) / ${f(FIELD_TILE_M)};
   vOnHill = vec3(px - start, h, l);
   #ifdef WOODED_HILL
-    // The sun's side as the trees' cards take it (render/vegetation/treeCards.ts).
-    vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
-    vKey.x *= modelMatrix[0].x;
+    vStone = aLateral > ${f(PORTAL_FACE_LATERAL - 0.005)} && aLateral < ${f(WALL_ROW + 0.005)} && (aAlong.y != 0.0 || aAlong.x == 0.0 || aAlong.x == 1.0) ? 1.0 : 0.0;
+    vFace = vec3(px - start, h, cut ? abs(aAlong.y) * reach : 0.0);
+    if (vStone > 0.5) vNormalW = mat3(modelMatrix) * vec3(0.0, 0.0, 1.0); // palette-guard: not a colour
   #endif
   gl_Position = projectionMatrix * mv;
 }
@@ -484,11 +522,14 @@ void main() {
 const HILL_FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uBaseColor;
+uniform vec3 uStone;
+uniform float uStoneInk;
 uniform vec3 uGrassTint;
 uniform sampler2D uMap;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
-varying vec2 vUv;
+varying float vStone;
+varying vec3 vFace;
 // Its place on the hill: along it from the entrance, up from the field, out from the track (m).
 varying vec3 vOnHill;
 flat varying vec3 vKey;
@@ -496,21 +537,60 @@ ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${TREETOPS_GLSL}
 
+// The facing (#194): courses of dressed stone, each block a tone of its own, under a coping, streaked by
+// the rain that runs down it, with moss down from its top and up from its foot.
+vec3 stoneFace(vec3 at, out float moss) {
+  float px = max(fwidth(at.x), fwidth(at.y));
+  float rough = texture2D(uMap, at.xy * vec2(0.31, 0.23)).g;
+  float runs = texture2D(uMap, vec2(at.x * 0.27, at.y * 0.022)).g;
+  float broad = texture2D(uMap, at.xy * vec2(0.057, 0.071) + 0.37).g;
+  bool coping = at.z < ${f(STONE.copingM)};
+  float up = at.y / ${f(STONE.courseM)};
+  float course = coping ? 97.0 : floor(up);
+  float block = at.x / ${f(STONE.blockM)} * (coping ? 0.7 : 1.0) + 0.5 * mod(course, 2.0) + 0.21 * mod(course, 3.0);
+  float own = fract(sin(floor(block) * 12.9898 + course * 78.233) * 43758.5453);
+  vec2 toJoint = vec2((0.5 - abs(fract(block) - 0.5)) * ${f(STONE.blockM)}, coping ? min(at.z, ${f(STONE.copingM)} - at.z) : (0.5 - abs(fract(up) - 0.5)) * ${f(STONE.courseM)});
+  float joint = 1.0 - smoothstep(0.012, 0.05 + px, min(toJoint.x, toJoint.y) + 0.05 * (rough - 0.5));
+  vec3 stone = uStone * (coping ? 1.12 : 0.8 + 0.34 * own) * (0.72 + 0.6 * rough);
+  stone *= 1.0 - 0.45 * smoothstep(0.35, 0.75, runs) * smoothstep(0.1, 1.4, at.z);
+  stone = mix(stone, stone * 0.45, joint * (1.0 - smoothstep(0.12, 0.4, px)));
+  moss = smoothstep(0.5, 0.72, 0.75 * broad + 0.35 * rough + 0.32 * exp(-1.3 * at.z) + 0.42 * exp(-1.6 * max(at.y, 0.0)) + 0.12 * joint);
+  return stone;
+}
+
 void main() {
   vec3 n = normalize(vNormalW);
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
   // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
-  // In the shade of the trees before them; they thin to grass at the field and over the cutting.
+  // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
   float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
-  float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL + 2)}, ${f(PORTAL_FACE_LATERAL + 13)}, vOnHill.z + 1.5 * wander);
+  float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL)}, ${f(PORTAL_FACE_LATERAL + 5)}, vOnHill.z + wander);
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
-  vec3 color = uBaseColor * uGrassTint * texture2D(uMap, vUv).rgb * light + (1.0 - level) * uShadowLift * uShadowTint;
+  // The grass painted from above, from the line and from along it, by how the ground turns: on no slope is it drawn out.
+  vec3 turned = max(abs(n) - 0.3, 0.0);
+  turned /= turned.x + turned.y + turned.z;
+  vec3 at = vOnHill * ${f(1 / FIELD_TILE_M)};
+  vec3 grass = texture2D(uMap, at.xz).rgb * turned.y + texture2D(uMap, at.zy).rgb * turned.x + texture2D(uMap, at.xy).rgb * turned.z;
+  vec3 base = uBaseColor * uGrassTint * grass;
+  float ink = 0.0;
+  if (vStone > 0.5) {
+    float moss;
+    vec3 stone = stoneFace(vFace, moss);
+    base = mix(stone, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
+    wood = 0.0;
+    ink = uStoneInk;
+  }
+  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
   if (wood > 0.0) {
     vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
     float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
     color = mix(color, treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)}, wood);
   }
-  gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0);
+  // The depth edges' mask, as a surface's (render/surface.ts).
+  gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0 - ink * (1.0 + gl_FragCoord.w));
+  #ifdef TONE_MAPPING
+    gl_FragColor.a = 1.0;
+  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -525,7 +605,7 @@ void main() {
 
 /**
  * Lateral rows of the hill's grid (m): the lining's back (twice, for its sheer inner side), the
- * portal face's edge (twice, for the flank's sheer side beside the face), out to the foot.
+ * portal face's edge (thrice, for the flank's stone facing beside the face and the slope behind it), out to the foot.
  */
 const HILL_ROWS = [
   TUNNEL_HILL_INNER,
@@ -534,7 +614,8 @@ const HILL_ROWS = [
   9,
   12,
   PORTAL_FACE_LATERAL,
-  PORTAL_FACE_LATERAL + 0.01,
+  WALL_ROW,
+  SLOPE_ROW,
   16,
   19,
   23,
@@ -646,26 +727,33 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
   }
 }
 
+/** The hill's ground, and the stone that faces it beside a portal and the portal itself: one program. */
+function hillMaterial(context: LayerContext): ShaderMaterial {
+  return new ShaderMaterial({
+    name: 'tunnel-hill',
+    uniforms: {
+      ...skyColorUniforms(context.look),
+      uBaseColor: { value: new Color(TUNNEL.hill) },
+      uStone: { value: new Color(TUNNEL.portal) },
+      uStoneInk: { value: INK_LEVELS.solid },
+      uMap: { value: context.textures.grass },
+      // The broadleaved trees' greens of the hour, the same colours as the cards'.
+      ...treetopUniforms(context.look, { value: context.look.uniforms.uTreeGreens.value.slice(0, TREE_GREENS) }),
+    },
+    defines: { ...TREETOPS_DEFINES, WOODED_HILL: '' },
+    vertexShader: HILL_VERTEX,
+    fragmentShader: HILL_FRAGMENT,
+    // An open shell, with no far side under it: the slopes the sun lights cast its shadow.
+    shadowSide: FrontSide,
+  });
+}
+
 /** Middle band: the wooded hill over every tunnel, out to its flanks. */
 export const tunnelHillLayer: LayerKind<ChunkDescription> = {
   name: 'tunnel-hills',
   setup(context: LayerContext): LayerFactory<ChunkDescription> {
     const geometry = hillGeometry();
-    const material = new ShaderMaterial({
-      name: 'tunnel-hill',
-      uniforms: {
-        ...skyColorUniforms(context.look),
-        uBaseColor: { value: new Color(TUNNEL.hill) },
-        uMap: { value: context.textures.grass },
-        // The broadleaved trees' greens of the hour, the same colours as the cards'.
-        ...treetopUniforms(context.look, { value: context.look.uniforms.uTreeGreens.value.slice(0, TREE_GREENS) }),
-      },
-      defines: { ...TREETOPS_DEFINES, WOODED_HILL: '' },
-      vertexShader: HILL_VERTEX,
-      fragmentShader: HILL_FRAGMENT,
-      // An open shell, with no far side under it: the slopes the sun lights cast its shadow.
-      shadowSide: FrontSide,
-    });
+    const material = hillMaterial(context);
     // The hill in the sun's shadow maps (#55): its own vertex shader, depth only.
     const depthMaterial = new ShaderMaterial({
       name: 'tunnel-hill-depth',

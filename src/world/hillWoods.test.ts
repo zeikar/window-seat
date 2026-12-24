@@ -78,6 +78,18 @@ describe('the woods on a tunnel’s hill (#149)', () => {
     }
   });
 
+  it('stand on the ground behind the wing wall, none hung on its face, a mound at each young tree’s foot (#194)', () => {
+    for (const h of HILLS) {
+      const by = h.trees.filter((t) => over(h, t.u) > 0 && t.lateral < PORTAL_FACE_LATERAL + 6);
+      for (const t of by) {
+        expect(t.lateral).toBeGreaterThan(PORTAL_FACE_LATERAL);
+        // No more than half of it below the ground it stands on.
+        expect(tunnelHillHeight(longOf(h), h.peak, h.phase, t.u, t.lateral) - t.ground, `${t.kind} ${t.u}`).toBeLessThanOrEqual(0.55 * t.height);
+      }
+      for (const t of by.filter((b) => onBank(b) && b.kind === 'broadleaf')) expect(by.some((m) => m.under && m.u === t.u && m.lateral <= t.lateral)).toBe(true);
+    }
+  });
+
   it('are left out evenly by a preset that draws a share of them, a tree with the undergrowth at its foot', () => {
     for (const h of HILLS) {
       const woods = h.trees.filter((t) => !onBank(t));

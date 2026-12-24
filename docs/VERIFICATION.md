@@ -122,7 +122,8 @@ The guard reads the table below, so keep to this format:
     the portal's face, the fence and the track, the scrub at the foot in one band, and the woods the
     same however the line is cut into chunks (src/world/hillWoods.test.ts), and the hill's near side
     drawn (src/render/tunnelLayers.test.ts). By eye, in motion, on High and Low: no tree comes or
-    goes as the train nears a portal or leaves it, and none floats off the slope.
+    goes as the train nears a portal or leaves it, none floats off the slope, and no bush hangs on
+    the wing wall's face (#194).
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's

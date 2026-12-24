@@ -1642,9 +1642,9 @@ export const TUNNEL_HILL_PEAK_MAX = 48;
 export const TUNNEL_HILL_VARIATION = 0.15;
 /**
  * Beyond a portal, the hill's flank reaches TUNNEL_HILL_FLANK_START_M along the line just beyond
- * the portal face's edge, and this many metres more per metre further out (m/m). Up to the
- * face's edge (where the poles and the fence stand) it reaches nowhere: there the hill ends at
- * the face.
+ * the portal face's edge, where a wing wall of its stone holds it back, and this many metres more
+ * per metre further out (m/m). Up to the face's edge (where the poles and the fence stand) it
+ * reaches nowhere: there the hill ends at the face.
  */
 export const TUNNEL_HILL_FLANK_START_M = 5;
 export const TUNNEL_HILL_FLANK_RUN = 1.2;
@@ -1657,8 +1657,8 @@ export const TUNNEL_HILL_SINK_M = 1;
  * are (`topsM`) and how much light they have (`shade`); how near the portal face's edge a crown may
  * come (`clearM`); how much of the stands are sugi, and how long a stand is (m); the share of the
  * cells without a tree that hold a mound of undergrowth (`scrub`); the hill's height along which the
- * band of scrub at its foot runs (`footM`); the bushes and young trees on the bank beside a portal's
- * face (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
+ * band of scrub at its foot runs (`footM`); the bushes over the wing wall beside a portal's
+ * face and the young trees behind it (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
  * a tree is let into the slope for (`seat`), and how many of them nearer the eye its card is drawn, clear
  * of the slope (`clearOfSlope`); and how far to the side the train can see (a tangent, to a
  * 21:9 window's edge).
