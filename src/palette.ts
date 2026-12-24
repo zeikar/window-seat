@@ -1334,7 +1334,7 @@ export const LAND = {
   /** Its rows of vegetables, from lot to lot. */
   gardenRow: [0x47702f, 0x86a544],
   /** The railway's verge (#196), against the hour's own grass: where it is green, and where it has dried to straw. */
-  verge: [0xe2dcb4, 0xf2d8a4],
+  verge: [0xe2dcb4, 0xe4dca4],
   /** The shoulder's ballast: the dark between its stones, brown with rust, and the stones. */
   ballast: [0x5e5148, 0x92867a],
 } as const;
