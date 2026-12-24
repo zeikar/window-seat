@@ -295,6 +295,8 @@ void main() {
   vec3 grass = texture2D(uGrass, vUv).rgb * uGrassTint;
 
   vec3 color;
+  // How much of it is the verge's ballast.
+  float ballast = 0.0;
   if (vKind < 0.5) {
     // Paddy water: mud close by, and more and more of the sky with distance.
     vec3 ray = vWorld - cameraPosition;
@@ -372,9 +374,9 @@ void main() {
     float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
     vec3 turf = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
     float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(along)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
-    float bare = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
+    ballast = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
     float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
-    color = mix(turf, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)), bare) * light + lift;
+    color = mix(turf, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)), ballast) * light + lift;
   } else if (vKind > 5.5) {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
@@ -445,14 +447,14 @@ void main() {
     color = mix(color, grass * bank * light + lift, levee);
   }
 
-  // Wet by the rain (render/rain/wet.ts): roads and bare earth shine, grass and soil only darken.
+  // Wet by the rain (render/rain/wet.ts): roads, ballast and bare earth shine, grass and soil only darken.
   if (uWet > 0.0 && vKind > 0.5 && (vKind < 4.5 || vKind > 5.5)) {
     float wet = uWet * rainOn(vWorld);
     bool bare = vKind > 1.5 && vKind < 4.5;
-    float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : 0.0;
+    float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : ballast;
     color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
-    if ((bare || (vKind > 7.5 && vKind < 8.5)) && n.y > 0.5) {
-      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : 0.6;
+    if ((bare || (vKind > 7.5 && vKind < 8.5) || ballast > 0.0) && n.y > 0.5) {
+      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : vKind < 4.5 || vKind > 7.5 ? 0.6 : 0.5 * ballast;
       color = wetGround(color, vWorld, max(normalize(cameraPosition - vWorld).y, 0.0), gloss, wet);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * gloss * wet * rainRings(linePlace(vWorld));
     }
