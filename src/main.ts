@@ -37,10 +37,12 @@ import { readStoredTime, resolveTime, TimeOfDay, type TimeChoice } from './rende
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
+import { weatherParam } from './render/weatherSetting';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
+import { WeatherClock } from './sim/Weather';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
@@ -89,6 +91,11 @@ sun.follow(atmosphere);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
+
+// The weather (#189): `?weather=auto|clear|rain`, else the line's own. No time passes in a frozen view, nor while
+// `?measure` runs: there `auto` is clear.
+const weatherAsked = measuring ? 'clear' : (weatherParam(window.location.search) ?? 'auto');
+const weather = new WeatherClock({ seed, choice: timeStands && weatherAsked === 'auto' ? 'clear' : weatherAsked, distance: frozen ?? nextStop(seed, 0).stop });
 
 // Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
 // follow the preference live; the start speed applies only at the start, as the speed is the
@@ -165,6 +172,7 @@ const engine = new Engine({
   dither: textures.dither,
   sun,
   update: (dt) => {
+    weather.update(dt, engine.ride.distance);
     // First, so that everything below follows the hour this frame puts in force.
     day.update(dt, engine.ride.distance, engine.ride.speed);
     hour.update();
@@ -321,7 +329,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather);
 }
 
 function formatStats(stats: FrameTimeStats): string {

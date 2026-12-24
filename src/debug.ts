@@ -43,6 +43,7 @@ import type { MeetingKind, MeetingWatch } from './world/meetings';
 import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
+import type { Weather, WeatherChoice, WeatherClock } from './sim/Weather';
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere } from './render/atmosphere/luts';
 import type { CascadeState, Sun } from './render/light/Sun';
@@ -185,6 +186,10 @@ export interface DebugHandle {
   /** The passing day's clock (sim/DayClock.ts), and whether the day passes or a chosen hour is on its way (render/PassingDay.ts). */
   readonly day: Pick<DayClock, 'from' | 'to' | 'share' | 'sun' | 'resting' | 'crossing' | 'restIn'>;
   readonly time: { readonly auto: boolean; readonly switching: boolean };
+  /** The weather in force (sim/Weather.ts), and the choice behind it. */
+  readonly weather: Weather & { readonly choice: WeatherChoice };
+  /** Choose a weather, there at once. */
+  setWeather(choice: WeatherChoice): void;
   /** The hours put in force since the start, and whether one is still under way. */
   readonly hour: { readonly changes: number; readonly busy: boolean };
   /**
@@ -452,6 +457,7 @@ export function installDebugHandle(
   clock?: DayClock,
   day?: PassingDay,
   dayHours: readonly Palette[] = [],
+  weather?: WeatherClock,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
@@ -620,6 +626,17 @@ export function installDebugHandle(
     },
     get time() {
       return { auto: day?.auto ?? false, switching: day?.switching ?? false };
+    },
+    get weather() {
+      if (!weather) throw new Error('no weather');
+      const { overcast, rain, wet, choice } = weather;
+      return { overcast, rain, wet, choice };
+    },
+    setWeather(choice: WeatherChoice) {
+      if (!weather) throw new Error('no weather');
+      weather.choice = choice;
+      weather.settle();
+      engine.redraw();
     },
     get hour() {
       return { changes: hour?.changes ?? 0, busy: hour?.busy ?? false };

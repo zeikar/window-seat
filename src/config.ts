@@ -2457,3 +2457,15 @@ export const PYLON = {
   /** Past this far out (m) its towers and wires are drawn plainer. */
   plainM: 420,
 } as const;
+
+/**
+ * The weather (#189, sim/Weather.ts): a spell of rain drifts over the line now and then. Each `cellM` of line has one
+ * by the odds of `share`, its rain `lengthM` long. The sky closes over `closeM` before the first drops and opens as slowly after the
+ * last; the rain itself comes and goes over `edgeM`, and swells and slackens every `swellM`, never below `least`. None falls before `clearM`,
+ * so a ride opens under a clear sky. At 60 km/h a kilometre is a minute.
+ */
+export const RAIN_SPELL = { cellM: 16_000, share: 0.65, lengthM: [4000, 7000], closeM: 1800, edgeM: 700, swellM: 900, least: 0.45, clearM: 7000 } as const;
+/** The ground is wet through after `soakS` of full rain, and dry again `dryS` after it (s). */
+export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
+/** How long the weather a rider chooses takes to come (s): the sky, and the rain, which waits until the sky is half closed. */
+export const WEATHER_SWITCH = { skyS: 6, rainS: 8 } as const;
