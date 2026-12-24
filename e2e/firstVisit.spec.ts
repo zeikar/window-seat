@@ -1,0 +1,190 @@
+import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
+import { SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
+
+// The first visit, and the phone (#192): what the page shows before the first picture and without one, the
+// controls' first showing, a touch on hidden controls, the menu on a small screen, and a sound that can't be had.
+
+const FROZEN = './?seed=7&freeze=500';
+const words = (page: Page) => page.locator('#first [role="alert"]');
+const pictured = (page: Page) => page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 0, null, RENDER_WAIT);
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('the controls stay some 6 s from the first picture with a word about the sound; a tap on hidden ones only shows them', async ({ page }) => {
+    const problems = watchProblems(page);
+    // When the first picture was there, and when the controls went, on the page's own clock.
+    await page.addInitScript(() => {
+      const seen = { picture: 0, hidden: 0, early: false };
+      Object.assign(window, { __seen: seen });
+      // As it happens: a frame may take seconds here, and a look once a frame would be late by one.
+      new MutationObserver(() => {
+        const idle = document.documentElement.classList.contains('ws-idle');
+        if (!seen.picture && document.querySelector('#first[data-passed]')) seen.picture = performance.now();
+        if (!seen.picture && idle) seen.early = true;
+        if (!seen.hidden && idle) seen.hidden = performance.now();
+      }).observe(document, { attributes: true, subtree: true });
+    });
+    await page.goto(FROZEN);
+    await pictured(page);
+    const note = page.locator('#sound-note');
+    await expect(note).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
+    const seen = await page.evaluate(() => (window as unknown as { __seen: { picture: number; hidden: number; early: boolean } }).__seen);
+    expect(seen.early).toBe(false);
+    expect(seen.hidden - seen.picture).toBeGreaterThan(5900);
+    const controls = page.locator('#controls');
+    await expect(controls).toBeHidden();
+
+    // Nothing is left for the eye, but the page is not empty to a screen reader.
+    await expect(page.getByRole('heading', { name: 'Window Seat' })).toHaveCount(1);
+    await expect(page.getByRole('img', { name: /window seat/ })).toHaveCount(1);
+    await expect(page.getByRole('button')).toHaveText('Show the ride controls');
+
+    const state = () =>
+      page.evaluate(() => ({ paused: window.__windowSeat!.paused, sound: localStorage.getItem('window-seat.sound'), speed: window.__windowSeat!.targetSpeed }));
+    const before = await state();
+    const hide = () => page.evaluate(() => document.documentElement.classList.contains('ws-idle'));
+    for (const id of ['pause-button', 'sound-button', 'settings-button', 'faster-button']) {
+      await expect.poll(hide, RENDER_WAIT).toBe(true);
+      await expect(controls).toBeHidden();
+      const box = (await page.locator(`#${id}`).boundingBox())!;
+      expect([box.height, id === 'faster-button' ? 44 : box.width], id).toEqual([id === 'faster-button' ? 42 : 44, 44]);
+      const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+      await page.touchscreen.tap(...at);
+      await expect(controls, id).toBeVisible();
+      expect(await state(), id).toEqual(before);
+      await expect(page.locator('#settings-menu')).toBeHidden();
+      if (id !== 'pause-button') continue;
+      // Shown, it is pressed at once. The word does not come a second time.
+      await page.touchscreen.tap(...at);
+      expect((await state()).paused).toBe(true);
+      await page.touchscreen.tap(...at);
+      expect((await state()).paused).toBe(false);
+      await expect(note).toBeHidden();
+    }
+
+    // The stand-in leads a screen reader's press to the controls, which stay while focus is in them.
+    await expect.poll(hide, RENDER_WAIT).toBe(true);
+    await page.locator('#show-controls').evaluate((el) => (el as HTMLElement).click());
+    await expect(page.locator('#pause-button')).toBeFocused();
+    await expect(controls).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('the settings menu fits small screens and scrolls to both ends, with one section more', async ({ page }) => {
+    await page.goto(FROZEN);
+    await pictured(page);
+    await stopLoop(page);
+    // Room for a section to come: a heading and a row, like the volume's.
+    await page.evaluate(() => {
+      const menu = document.querySelector('#settings-menu')!;
+      const copy = menu.lastElementChild!.cloneNode(true) as HTMLElement;
+      copy.id = 'one-more';
+      for (const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
+      menu.append(copy);
+    });
+    const button = page.locator('#settings-button');
+    await button.evaluate((el) => (el as HTMLElement).click());
+    const menu = page.locator('#settings-menu');
+    for (const [width, height] of [[375, 553], [667, 331], [640, 360], [320, 480]] as const) {
+      await page.setViewportSize({ width, height });
+      const size = `${width}×${height}`;
+      const box = (await menu.boundingBox())!;
+      expect(box.y, size).toBeGreaterThanOrEqual(8);
+      expect(box.x, size).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, size).toBeLessThan((await button.boundingBox())!.y);
+      expect((await page.locator('#controls').boundingBox())!.x, size).toBeGreaterThanOrEqual(0);
+      for (const end of ['#settings-quality-heading', '#one-more']) {
+        await menu.evaluate((el, last) => el.scrollTo(0, last ? el.scrollHeight : 0), end === '#one-more');
+        await expect(page.locator(end), `${end} at ${size}`).toBeInViewport({ ratio: 1 });
+      }
+    }
+  });
+});
+
+test.describe('at 640×360', () => {
+  test.use({ viewport: SMALL_VIEWPORT });
+
+  test('without WebGL2 the page says so, calmly, in the first paint', async ({ page }) => {
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, ...a: unknown[]) => unknown;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
+        return String(a[0]).startsWith('webgl') ? null : get.apply(this, a);
+      } as typeof HTMLCanvasElement.prototype.getContext;
+    });
+    await page.goto('./');
+    await expect(words(page)).toHaveText(/can’t draw the view/, { useInnerText: true, ...RENDER_WAIT });
+    // What the page is still stands there: a search engine's browser may have no WebGL either.
+    await expect(page.getByRole('heading', { name: 'Window Seat' })).toBeVisible();
+    await expect(page.locator('.about')).toBeVisible();
+    await expect(page.getByRole('button')).toHaveText('Try again');
+  });
+
+  test('a start that fails says so, and Try again starts anew', async ({ page }) => {
+    let broken = true;
+    await page.route(/\/assets\/index-.*\.js$/, (route) => (broken ? route.fulfill({ status: 404 }) : route.continue()));
+    await page.goto(FROZEN);
+    await expect(words(page)).toHaveText(/couldn’t set off/, { useInnerText: true });
+    broken = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await pictured(page);
+    await expect(words(page)).toBeHidden();
+    await expect(page.locator('#first')).toHaveCSS('opacity', '0');
+  });
+
+  test('a graphics context that stays away is told of after some seconds, and the ride goes on if it comes back', async ({ page }) => {
+    await page.goto(FROZEN);
+    await pictured(page);
+    await page.evaluate(() => {
+      const lose = document.querySelector('canvas')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+      Object.assign(window, { __lose: lose });
+      lose.loseContext();
+    });
+    await expect(words(page)).toHaveText(/The view has gone out/, { useInnerText: true, ...RENDER_WAIT });
+    await expect(page.locator('#first')).toHaveCSS('opacity', '1');
+    await page.evaluate(() => (window as unknown as { __lose: WEBGL_lose_context }).__lose.restoreContext());
+    await expect(page.locator('#first')).toHaveCSS('opacity', '0', RENDER_WAIT);
+    await waitFrames(page, 2);
+  });
+
+  test('a sound that can’t be fetched, as after a deploy, says so at its button; a session is told of a sound wanted, not before', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } });
+    });
+    await page.route(/RideSound/, (route) => route.fulfill({ status: 404 }));
+    await page.goto(FROZEN);
+    await pictured(page);
+    const session = () => page.evaluate(() => (navigator as unknown as { audioSession: { type: string } }).audioSession.type);
+    const reload = page.locator('#sound-reload');
+    await expect(reload).toBeHidden();
+    expect(await session()).toBe('auto');
+    await page.keyboard.press('m');
+    await expect(reload).toHaveText('Reload for sound');
+    await expect(reload).toBeVisible();
+    await expect(page.locator('#settings-status')).toHaveText('Reload for sound');
+    await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'false');
+    expect(await session()).toBe('playback');
+    // The seed is in the URL and the choice is kept: the same line comes back, its sound with the first gesture.
+    await page.evaluate(() => Object.assign(window, { __before: true }));
+    await reload.click();
+    await expect.poll(() => page.evaluate(() => '__before' in window).catch(() => true), RENDER_WAIT).toBe(false);
+    expect(await page.evaluate(() => localStorage.getItem('window-seat.sound'))).toBe('on');
+    // A rider who has chosen is told no more that there is sound.
+    await pictured(page);
+    await expect(page.locator('#sound-note')).toBeHidden();
+  });
+});
+
+test.describe('to a crawler that runs no code', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the page has its name and says what it is', async ({ page }) => {
+    await page.goto('./');
+    await expect(page).toHaveTitle(/^Window Seat: /);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Window Seat');
+    await expect(page.locator('.about')).toBeVisible();
+    await expect(page.locator('noscript p[lang="ja"]')).toBeVisible();
+  });
+});

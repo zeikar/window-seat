@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
+import { firstPaint } from './scripts/first-paint.ts';
 
 // Served from https://zeikar.dev/window-seat/, so every asset URL lives under this base.
 export const BASE = '/window-seat/';
@@ -18,6 +19,7 @@ function buildCommit(): string {
 
 export default defineConfig({
   base: BASE,
+  plugins: [firstPaint()],
   define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   build: {
     target: 'es2022',
