@@ -17,7 +17,7 @@ import {
   timeSection,
   timeStatus,
   soundStatus,
-  volumeSection,
+  soundSection,
   weatherSection,
   weatherStatus,
 } from './controls';
@@ -150,21 +150,32 @@ describe('the settings menu', () => {
     expect(weatherStatus('auto')).toBe('Weather: Auto');
   });
 
-  it('builds the volume section over the sound control, in one row, and says whether the sound is on', () => {
+  it('builds the sound section over the sound control, off and the volumes in one row, and says whether the sound is on', () => {
     const calls: string[] = [];
+    let on = false;
     const nothing = (): void => {};
-    const section = volumeSection({
-      on: false,
+    const section = soundSection({
+      get on() {
+        return on;
+      },
       volume: 'medium',
-      toggle: nothing,
+      toggle: () => {
+        on = !on;
+        calls.push(on ? 'on' : 'off');
+      },
       wake: nothing,
       subscribe: () => nothing,
       setVolume: (next) => calls.push(next),
     });
-    expect([section.id, section.heading, section.current(), section.row]).toEqual(['volume', 'Volume', 'medium', true]);
-    expect(section.options.map((o) => section.text(o))).toEqual(['Quiet', 'Medium', 'Full']);
+    expect([section.id, section.heading, section.current(), section.row]).toEqual(['sound', 'Sound', 'off', true]);
+    expect(section.options.map((o) => section.text(o))).toEqual(['Off', 'Quiet', 'Medium', 'Full']);
+    section.select('off');
+    expect(calls).toEqual([]);
     section.select('full');
-    expect(calls).toEqual(['full']);
+    section.select('quiet');
+    expect(section.current()).toBe('medium');
+    section.select('off');
+    expect(calls).toEqual(['full', 'on', 'quiet', 'off']);
     expect([soundStatus(true), soundStatus(false)]).toEqual(['Sound: on', 'Sound: off']);
   });
 

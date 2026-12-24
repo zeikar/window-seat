@@ -391,7 +391,7 @@ export class Engine {
     this.redraw();
   }
 
-  /** Start the frame loop. The clock runs only while visible and not paused. */
+  /** Start the frame loop. The clock runs only while visible and not paused; see {@link rideUnseen}. */
   start(): void {
     if (this.started) return;
     this.started = true;
@@ -459,7 +459,7 @@ export class Engine {
 
   /**
    * Step the simulation by `dt` seconds without drawing: the ride, then the update callback,
-   * exactly as a frame does (for debug-driven simulation; the frame loop never calls it). It
+   * exactly as a frame does (for {@link rideUnseen} and debug-driven simulation; the frame loop never calls it). It
    * ignores {@link freeze}, so a frozen view can still be stepped deterministically. While
    * paused, time holds: the ride does not move and the update callback gets dt = 0.
    */
@@ -467,6 +467,14 @@ export class Engine {
     const step = this.isPaused ? 0 : dt;
     this.ride.update(step);
     this.update?.(step);
+  }
+
+  /**
+   * The ride goes on by `dt` seconds out of sight, undrawn, because it is heard (audio/RideSound.ts). Nothing
+   * happens where the loop runs or the ride rests: paused, frozen or not yet started.
+   */
+  rideUnseen(dt: number): void {
+    if (this.started && !this.looping && !this.isPaused && !this.isFrozen) this.advance(dt);
   }
 
   /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */

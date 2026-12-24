@@ -133,6 +133,16 @@ export class SoundGraph {
     this.train.port.postMessage(word, transfer);
   }
 
+  /**
+   * Has the audio thread count the time for a page that is out of sight, whose own clocks a browser slows or stops: `step`
+   * is called with every step of it (s), each as long as the audio that has been played. Null stops it.
+   */
+  count(step: ((dt: number) => void) | null): void {
+    const { port } = this.train;
+    port.onmessage = step ? ({ data }: MessageEvent<number>) => step(data) : null;
+    port.postMessage({ count: step !== null } satisfies Word);
+  }
+
   /** The time of the crossings' lamps `ahead` seconds on, while there is one to be heard; else it is left as it is. */
   private keepLamps(distance: number, ahead: number): void {
     if (!this.time) return;
