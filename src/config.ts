@@ -2436,11 +2436,11 @@ export const UNDERGROWTH = { atTree: [1, 0.4], open: 0.08, nearM: 48, second: 0.
 export const TREE_JITTER = 0.3;
 /**
  * The woods (#197; world/woods.ts). A forest goes by in stretches about `cellM` long, their ends
- * straying by `strayM`. Every other one is the bright mixed wood; of those between, this share (`dark`) is a
- * plantation of tall sugi or a bamboo grove (WOOD_ODDS: shares of their sum, on the plain and on the mountains
+ * straying by `strayM`. Every other one is the bright mixed wood, and `longerM` longer than the ones between; of
+ * those, this share (`dark`) is a plantation of tall sugi or a bamboo grove (WOOD_ODDS: shares of their sum, on the plain and on the mountains
  * round the tunnels), so no two dark ones meet.
  */
-export const WOODS = { cellM: 300, strayM: 80, dark: 0.9 } as const;
+export const WOODS = { cellM: 300, strayM: 50, longerM: 120, dark: 0.92 } as const;
 export const WOOD_ODDS = {
   forest: { sugi: 6, bamboo: 4 },
   mountain: { sugi: 9, bamboo: 1 },

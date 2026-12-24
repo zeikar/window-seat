@@ -122,7 +122,7 @@ The guard reads the table below, so keep to this format:
     are the same byte for byte, within the trees' allowance. By eye, in motion: a near crown turns
     and stays one crown, crowns sway with the grass, no edge sparkles, no tree comes in unpainted,
     and the ridges read as wooded hillsides, not hedges.
-  - **Rivers and woods (#197).** Unit tests hold the woods bright over about half their length and
+  - **Rivers and woods (#197).** Unit tests hold the woods bright over more than half their length and
     never closed twice running, a wall to stand in place of the trees behind it
     (src/world/woods.test.ts), a cutting whole in the woods and clear of the line's features
     (src/world/cutting.test.ts), each river its own mix, its stones and plants on the valley's

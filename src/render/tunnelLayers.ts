@@ -621,6 +621,8 @@ vec3 rubbleFace(vec3 at, out float moss) {
   stone *= 1.0 - 0.5 * smoothstep(0.35, 0.7, runs) * smoothstep(0.0, 0.8, at.z);
   stone *= 1.0 - 0.62 * joint;
   moss = smoothstep(0.42, 0.62, 0.62 * broad + 0.3 * grain + 0.62 * exp(-1.7 * at.z) + 0.4 * exp(-1.9 * max(at.y, 0.0)) + 0.16 * joint + 0.16 * smoothstep(0.1, 0.45, up));
+  // However thick it grows, the round of a stone here and there comes through.
+  moss *= 1.0 - 0.6 * smoothstep(0.16, 0.42, next - first) * smoothstep(0.3, 0.55, own);
   return stone;
 }
 

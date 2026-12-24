@@ -9,7 +9,7 @@ import { isDark, woodAt, type WoodKind } from './woods';
 const SEEDS = [1, 4, 7, 2024, 31337];
 
 describe('the woods (#197)', () => {
-  it('are bright over about half their length, and never dark twice in a row', () => {
+  it('are bright over more than half their length, and never dark twice in a row', () => {
     for (const seed of SEEDS) {
       let dark = 0;
       let all = 0;
@@ -22,15 +22,15 @@ describe('the woods (#197)', () => {
         all++;
         if (isDark(kind)) dark++;
       }
-      expect(dark / all).toBeGreaterThan(0.33);
-      expect(dark / all).toBeLessThan(0.55);
+      expect(dark / all).toBeGreaterThan(0.25);
+      expect(dark / all).toBeLessThan(0.43);
       runs.forEach(({ kind }, i) => {
         if (i > 0 && isDark(kind)) expect(runs[i - 1]!.kind, `seed ${seed}`).toBe('mixed');
       });
       // A stretch is long enough to be seen as one, and short enough to come to an end.
       const lengths = runs.slice(1, -1).map((r, i) => runs[i + 2]!.from - r.from).filter((_, i) => isDark(runs[i + 1]!.kind));
-      expect(Math.min(...lengths)).toBeGreaterThan(WOODS.cellM - 2 * WOODS.strayM - 20);
-      expect(Math.max(...lengths)).toBeLessThan(WOODS.cellM + 2 * WOODS.strayM + 20);
+      expect(Math.min(...lengths)).toBeGreaterThan(WOODS.cellM - WOODS.longerM / 2 - 2 * WOODS.strayM - 20);
+      expect(Math.max(...lengths)).toBeLessThan(WOODS.cellM - WOODS.longerM / 2 + 2 * WOODS.strayM + 20);
     }
   });
 

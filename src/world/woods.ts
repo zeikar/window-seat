@@ -32,7 +32,8 @@ const SALT_RANK = (n: number): number => (0x7a00 + n) * 0x10000;
 const WALL = 16;
 const ENDS = 17;
 
-const cellStart = (seed: number, k: number): number => k * WOODS.cellM + (hash01(seed, k, SALT_CELL) * 2 - 1) * WOODS.strayM;
+/** The odd ones, which may be dark, start late: the bright ones are the longer. */
+const cellStart = (seed: number, k: number): number => (k + (k % 2 === 0 ? 0 : WOODS.longerM / 2 / WOODS.cellM)) * WOODS.cellM + (hash01(seed, k, SALT_CELL) * 2 - 1) * WOODS.strayM;
 
 /** Whether a wood is one that closes like a wall, and lets no light in. */
 export const isDark = (kind: WoodKind | null): boolean => kind === 'sugi' || kind === 'bamboo';
@@ -44,7 +45,7 @@ export function woodAt(seed: number, x: number): WoodKind {
   else if (cellStart(seed, k + 1) <= x) k++;
   if (k % 2 === 0 || hash01(seed, k, SALT_DARK) >= WOODS.dark) return 'mixed';
   // By the land at its middle, so that it is one wood from end to end.
-  const w = biomeWeights(seed, (k + 0.5) * WOODS.cellM);
+  const w = biomeWeights(seed, (k + 0.5) * WOODS.cellM + WOODS.longerM / 4);
   const odds = WOOD_ODDS[w.mountain > w.forest ? 'mountain' : 'forest'];
   const kinds = Object.keys(odds) as (keyof typeof odds)[];
   let r = hash01(seed, k, SALT_KIND) * kinds.reduce((sum, kind) => sum + odds[kind], 0);
