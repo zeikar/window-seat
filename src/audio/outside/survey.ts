@@ -30,8 +30,7 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
       // The platform behind the rider is out of sight, and roofed as far as the ear is told.
       if (f.doors === 'left') scenery.facing.push({ start: f.start, end: f.end });
       else scenery.platforms.push({ start: f.start, end: f.end, open: !stationLook(seed, f.segment).roofed });
-    }
-    else scenery[SPANS[f.kind]].push({ start: f.start, end: f.end });
+    } else scenery[SPANS[f.kind]].push({ start: f.start, end: f.end });
   }
   return scenery;
 }
