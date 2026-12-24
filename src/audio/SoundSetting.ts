@@ -30,18 +30,32 @@ export interface SoundSettingOptions {
 }
 
 /**
+ * Tells Safari, where it has an audio session (17 and up), that this is something to listen to. Web Audio
+ * is otherwise mute while an iPhone's silent switch is on, though the page says it sounds
+ * (https://bugs.webkit.org/show_bug.cgi?id=237322). Only for a rider who has asked for the sound, as it
+ * stops what else the phone was playing.
+ */
+export function playAsMedia(nav: object): void {
+  const session = (nav as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = 'playback';
+}
+
+/**
  * The sound as the controls know it. A sound left on last time is only `waiting` at first, as a
  * browser lets a page sound from a gesture alone: the rider's first one, whatever it is for, brings
  * it back ({@link wake}).
  *
  * The ride never waits for it. Where the browser can't, or the code can't be fetched, it is off
- * again; what is kept is the rider's choice, never a failure.
+ * again; what is kept is the rider's choice, never a failure. Code that could not be fetched is told
+ * apart ({@link missing}): most often the page was left open while a new version was put up, and only a
+ * reload brings the sound.
  */
 export class SoundSetting {
   private isOn = false;
   private isWaiting: boolean;
   private level: Volume;
   private held = false;
+  private isMissing = false;
   /** Opened in the gesture, until the sound takes it over. */
   private context: AudioContext | null = null;
   private sound: SettableSound | null = null;
@@ -64,6 +78,16 @@ export class SoundSetting {
   /** It was on last time, and comes back with the rider's first gesture. */
   get waiting(): boolean {
     return this.isWaiting;
+  }
+
+  /** The rider has turned it on or off before, on this visit or an earlier one. */
+  get chosen(): boolean {
+    return this.read(SOUND_STORAGE_KEY) !== null;
+  }
+
+  /** Its code could not be fetched when it was last turned on: a reload may bring it. */
+  get missing(): boolean {
+    return this.isMissing;
   }
 
   get volume(): Volume {
@@ -110,9 +134,13 @@ export class SoundSetting {
   private turnOn(): void {
     this.isWaiting = false;
     this.isOn = true;
+    this.isMissing = false;
     this.tell();
     this.start().catch((error: unknown) => {
       console.warn('window-seat: no sound', error);
+      // The code itself, or (as the browser tells it) the worklet it fetches at each start.
+      const unfetched = this.sound ? (error as Partial<Error> | null)?.name === 'AbortError' : this.loading !== null;
+      if (this.isOn && unfetched) this.isMissing = true;
       // The next press fetches it again.
       if (!this.sound) this.loading = null;
       this.lose();

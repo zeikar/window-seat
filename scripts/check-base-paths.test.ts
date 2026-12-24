@@ -82,6 +82,20 @@ describe('checkBasePaths', () => {
     ]);
   });
 
+  it('holds whole URLs of our own site to the same, in tags, JSON-LD and the sitemap', () => {
+    const page = (card: string): BuiltFile[] => [
+      html(
+        `<link rel="canonical" href="https://zeikar.dev/window-seat/"><meta property="og:image" content="https://zeikar.dev/${card}">` +
+          `<script type="application/ld+json">{"image": "https://zeikar.dev/${card}"}</script>`,
+      ),
+      { path: 'sitemap.xml', text: '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://zeikar.dev/window-seat/</loc></url></urlset>' },
+      { path: 'share.jpg' },
+    ];
+    expect(checkBasePaths(page('window-seat/share.jpg'), BASE)).toEqual({ checked: 4, problems: [] });
+    expect(checkBasePaths(page('window-seat/gone.jpg'), BASE).problems).toHaveLength(2);
+    expect(checkBasePaths(page('share.jpg'), BASE).problems).toHaveLength(2);
+  });
+
   it('maps a URL of the base itself to index.html', () => {
     const files = [html('<a href="/window-seat/">home</a><a href="./">home</a>')];
     expect(checkBasePaths(files, BASE)).toEqual({ checked: 2, problems: [] });
@@ -141,7 +155,9 @@ describe('the production build', () => {
         .map((chunk) => ({
           path: chunk.fileName,
           text: chunk.type === 'chunk' ? (chunk.code ?? '') : String(chunk.source ?? ''),
-        })),
+        }))
+        // A build in memory leaves out public/, which goes into dist/ as it is.
+        .concat(readBuild(fileURLToPath(new URL('../public', import.meta.url))) as { path: string; text: string }[]),
     ));
 
   it('passes the base-path check', async () => {

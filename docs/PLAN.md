@@ -30,9 +30,10 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
   - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
   - The one exception is the art targets (section 6): concept frames made for this repo from its own screenshots. They are references to compare against, never loaded or shipped by the app, and the prompts that make them describe qualities (light, colour, density, line), never a title, a studio or an artist.
+  - Two pictures are shipped beside the ride, neither loaded by it: the card a shared link shows, a render of the ride itself, and the tab's icon, drawn by hand in the palette's colours.
   - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (split-sum image-based light, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
   - Why: so the look stays our own and needs no licence bookkeeping. A downloaded image is also the wrong tool here: a captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
-- **The screen is the star.** UI and cursor stay hidden and appear only on input.
+- **The screen is the star.** UI and cursor stay hidden and appear only on input, and for some seconds at the start.
 - **Measure the GPU from day one, per preset.** Elsewhere's fan spun up because a per-pixel procedural surface ran every frame; here the per-frame shaders stay cheap and anything expensive is baked once. The look scales through four quality presets (Low, Medium, High, Ultra), and each has a committed budget: a p90 GPU frame time on its reference hardware, and draw call, triangle, program, texture and render-target counts checked in CI (section 6, "Quality presets and budgets"). A feature that doesn't fit a preset's budget is off on that preset, not made cheaper by looking worse everywhere.
 
 ## 3. Tech stack
@@ -386,19 +387,27 @@ Definitions the budgets use:
 
 ## 7. Screen and input
 
-- **UI:** Pause / Resume, Fullscreen, Speed, Sound on or off, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Weather (auto, clear or rain), Volume (three steps). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
+- **UI:** Pause / Resume, Fullscreen, Speed, Sound on or off, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Weather (auto, clear or rain), Volume (three steps). Shown on mouse move, touch or key press; hidden after 2.5 s without input. The first showing lasts some 6 s from the first picture, with a word above the sound button ("Ride with sound") for a rider who has never chosen; it is not said again.
+- **First paint:** `index.html` itself shows the sky of the hour the ride opens in and the name, before any of the ride's code has come, and gives way softly to the first picture (at once under reduced motion). Its colours come from the palette at build time (`scripts/first-paint.ts`).
+- **Without a picture** the same sky says so in a few plain words, with a button to try again: where the browser has no WebGL2, where the start fails (the code not fetched, or an error before the first picture), and where the graphics context is lost and not given back within 4 s. A context that comes back later takes the words away again.
+- **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the same line. Nothing is fetched ahead for it.
 - **Cursor:** hidden whenever the UI is.
-- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting.
-- **Touch:** a tap shows the UI. Mobile works correctly; optimisation targets desktop.
+- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting, W the weather.
+- **Touch:** a tap on hidden controls shows them and does nothing else; on shown ones it works at once. Buttons are 44 px (the speed buttons narrower under 360 px of width). The page fills the screen to its edges, round a notch, and the controls keep clear of it. The settings menu is as high as what is seen of the page (`dvh`) and scrolls. Mobile works correctly; optimisation targets desktop.
+- **iPhone:** once the rider turns the sound on, the page tells Safari that it plays media (`navigator.audioSession`), or the silent switch would mute it.
+- **Screen readers:** the page has its name, what it is, and the view as an image. While the controls are hidden a "Show the ride controls" button stands in for them, out of a finger's reach.
 - **Fullscreen:** hide the button where the Fullscreen API is missing.
 - **Wake Lock:** held while riding and visible, re-requested on return, released on pause; failures are logged, not shown.
 - **Reduced motion:** under `prefers-reduced-motion: reduce`, start slower, turn off carriage sway, and make near poles less frequent. The user can still raise the speed.
 - **Seed:** each load without a seed picks one and writes it into the URL (`?seed=`), so the link replays the same line.
+- **Shared and found:** the tags in `index.html` give a link its title, line and card (`public/share.jpg`, a render of the ride itself), and say to search engines what the page is, in JSON-LD too. Every `?seed=` or `?time=` is the one page (canonical). `public/sitemap.xml` lists it.
 
 ## 8. Module layout
 
 ```text
-index.html
+index.html               # The page's head, its first paint, and the words where there is no picture
+public/                  # Shipped as it is: the share card and the sitemap
+scripts/                 # Build time: the first paint's colours, the base-path check, the font subset
 src/
 ├── main.ts              # Bootstrap: wires the engine to the UI
 ├── config.ts            # Speeds, distances, chunk length, timings, DPR cap, the quality preset table
@@ -477,6 +486,7 @@ src/
 │   └── voice/           # The guard: his lines, voice and loudspeaker (made in crewWorker.ts), and when he speaks (timetable.ts)
 └── ui/
     ├── controls.ts
+    ├── firstPaint.ts    # The first paint gives way to the first picture, and comes back without one
     └── wakeLock.ts
 ```
 
@@ -605,6 +615,8 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 - [ ] Fullscreen, pause, speed change, time and weather settings and keyboard shortcuts work.
 - [ ] The sound is off until the rider turns it on, follows the ride, and every knock falls with its bump.
 - [ ] UI and cursor hide without input and come back on input.
+- [ ] A tap on hidden controls only shows them, and the settings menu can be reached whole on a small phone.
+- [ ] Without WebGL2, after a failed start or with the graphics context lost for good, the page says so.
 - [ ] The screen stays on while riding, and the Wake Lock is released on pause.
 - [ ] With reduced motion set, the ride starts slower without sway.
 - [ ] The aspect ratio is correct after resizing.
