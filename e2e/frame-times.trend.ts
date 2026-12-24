@@ -7,6 +7,7 @@ import {
   PRE_EPIC_BASELINE,
   REFERENCE_VIEWS,
   referenceQuery,
+  timesHeldTo,
   type FrameTimes,
   type ReferenceViewName,
 } from './budgets';
@@ -56,8 +57,8 @@ test('frame times at Low over the reference views', async ({ page }, testInfo) =
   const ratio = (a: number, b: number): string => `${Math.round((a / b) * 100)}%`;
   const rows = (Object.keys(results) as ReferenceViewName[]).map((view) => {
     const t = results[view]!;
-    const reference = CI_TREND_REFERENCE[view].p90;
-    const baseline = PRE_EPIC_BASELINE.frameMs[view].p90;
+    const reference = CI_TREND_REFERENCE[timesHeldTo(view)].p90;
+    const baseline = PRE_EPIC_BASELINE.frameMs[timesHeldTo(view)].p90;
     const verdict = t.p90 <= reference * LOW_P90_BUDGET_FACTOR ? 'within' : '**over**';
     return `| ${view} | ${t.p10} | ${t.p50} | ${t.p90} | ${t.samples} | ${ratio(t.p90, reference)} | ${ratio(t.p90, baseline)} | ${verdict} |`;
   });

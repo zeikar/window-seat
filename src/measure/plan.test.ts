@@ -4,7 +4,7 @@ import { aboutTime, FULL_PLAN, measurePlan, PASSES, planSteps, remainingMs, SHOR
 describe('the measuring plan', () => {
   it('times every preset at every reference view, rides at each, and lets auto choose, in three minutes', () => {
     const steps = planSteps(FULL_PLAN);
-    expect(steps.filter((s) => s.kind === 'view')).toHaveLength(4 * 6);
+    expect(steps.filter((s) => s.kind === 'view')).toHaveLength(4 * 7);
     expect(steps.filter((s) => s.kind === 'ride').map((s) => s.preset)).toEqual(['low', 'medium', 'high', 'ultra']);
     expect(steps.filter((s) => s.kind === 'auto')).toHaveLength(1);
     const passes = steps.filter((s) => s.kind === 'pass');

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, stopLoop, VIEW_NAMES, watchProblems } from './views';
 
-// Screenshot baselines (#48): the six reference views of e2e/budgets.ts (seed 7, frozen) at Low,
+// Screenshot baselines (#48): the seven reference views of e2e/budgets.ts (seed 7, frozen) at Low,
 // the e2e build's default preset, at the golden hour, and two of them by day, at 640×360, against the PNGs in e2e/__screenshots__/. They
 // guard the look: a change that moves pixels shows here, and its pull request regenerates the
 // baselines on CI's runner image (docs/VERIFICATION.md, "Screenshot baselines"). Each load also
