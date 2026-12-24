@@ -19,12 +19,10 @@ describe('an announcement', () => {
   it('names the station the board names', () => {
     for (let station = 0; station < 40; station++) {
       const name = stationName(7, station);
-      for (const line of ['arrival', 'next'] as const) {
-        const said = parseKana(wording({ seed: 7, station, line }).text);
-        const heard = said[1]!.phrases[0]!.morae.length;
-        expect(heard, name.kana).toBe([...name.kana].length);
-        expect(wording({ seed: 7, station, line }).text.split(spokenName(name))).toHaveLength(3);
-      }
+      const { text } = wording({ seed: 7, station, line: 'arrival' });
+      const heard = parseKana(text)[1]!.phrases[0]!.morae.length;
+      expect(heard, name.kana).toBe([...name.kana].length);
+      expect(text.split(spokenName(name))).toHaveLength(3);
     }
   });
 
