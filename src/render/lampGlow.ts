@@ -118,14 +118,20 @@ void main() {
     vec2 d = normalize(to);
     vec2 p = mid + d * (-q.y * size.y) + vec2(d.y, -d.x) * (q.x * size.x);
     local = vec3(p.x, 0.03, p.y);
-  } else local = vec3(eye.x + q.x * size.x, at.y, at.z - q.y * size.y);
+  } else {
+    // Along the train, out to the ends of its own ground and no farther: every slot in view lays one down.
+    q = clamp(q * 2.1, -1.0, 1.0);
+    local = vec3(clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y), at.y, at.z - q.y * size.y);
+    q.x = (local.x - eye.x) / size.x;
+    vUv = q * 0.5 + 0.5;
+  }
   if (power <= 0.0) local = at;
   vWall = shape > 4.5 ? vec2(local.x - eye.x, local.z) : local.xz;
   vLight = uLampLights[int(mod(tag, ${TAG}.0) + 0.5)] * power;
   // What is drawn is the surface's own colour in the shade's light: by the lamp's, over that.
   vLight /= mix(vec3(1.0), uShadowTint + uAmbient, uLampOver);
   vShape = shape;
-  vClip = shape > 4.5 ? instanceMatrix[1] - vec4(eye.x, eye.x, 0.0, 0.0) : instanceMatrix[1];
+  vClip = instanceMatrix[1];
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
 }
 `;
@@ -182,16 +188,20 @@ void main() {
       level = (1.0 - smoothstep(0.56 - blur, 0.56 + blur, along)) * smoothstep(0.0, 0.16, far) * (1.0 - smoothstep(0.45, 1.0, far)) * smoothstep(0.0, 0.3, 1.0 - q.x * q.x);
     }
     vec4 inside = vec4(vWall.x - vClip.x, vClip.y - vWall.x, vWall.y - vClip.z, vClip.w - vWall.y);
-    level *= vShape > 3.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
+    level *= vShape > 3.5 && vShape < 4.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
+    if (level <= 0.0) discard;
   }
   vec3 light = vLight * level;
   if (vShape > 0.5 && uLampCap > 0.0) {
     // Low's canvas adds and multiplies colours as they are shown, not as light: a pool brings the
     // ground up by as much as the light would look, and a halo falls off as fast as it does in light.
     // It holds no more than white, so a light past it keeps its hue.
-    if (uLampOver > 0.0) light = pow(1.0 + light, vec3(1.0 / 2.2)) - 1.0;
+    // (1 + light)^(1 / 2.2), without a power a channel and pixel.
+    if (uLampOver > 0.0) light = sqrt(1.0 + light) * (1.0 - 0.0455 * light / (1.0 + 0.5 * light)) - 1.0;
     light /= max(1.0, max(light.r, max(light.g, light.b)));
-    light = pow(light, vec3(2.2));
+    // As sRGB shows light^2.2: itself, but for a softer foot.
+    gl_FragColor = vec4(light * light * light / (light * light + 0.0035), 1.0);
+    return;
   }
   gl_FragColor = vec4(light, 1.0);
   #include <tonemapping_fragment>

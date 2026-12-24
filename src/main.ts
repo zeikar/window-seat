@@ -127,7 +127,10 @@ const engine = new Engine({
   renderPath: (testable ? renderPathParam(window.location.search) : null) ?? undefined,
   // On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
   // sky's gradient dithers itself.
-  onRenderPathChange: (path) => sky.setOutputDither(path === 'direct'),
+  onRenderPathChange: (path) => {
+    sky.setOutputDither(path === 'direct');
+    glassReflection.setDirect(path === 'direct');
+  },
   // The surfaces' textures, in view or not, and their baked maps, baked when a preset first draws
   // them: uploaded as it compiles.
   uploads: () => surfaceTextures(look),
@@ -189,6 +192,7 @@ const world = createWorld(engine.scene, look, textures, seed, { poleDensity: mot
 // picks the reflection's candidate, to measure them.
 const reflection = testable ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
 const glassReflection = new GlassReflection(engine.renderer, carriage, reflection);
+glassReflection.setDirect(engine.renderPath === 'direct');
 const tunnels = new TunnelView(
   seed,
   glassReflection,

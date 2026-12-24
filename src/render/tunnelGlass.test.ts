@@ -1,7 +1,7 @@
-import { Color, Group, Mesh, PerspectiveCamera, Vector3, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
+import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Vector4, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
-import { GLASS_REFLECTION_MAX_OPACITY, GOLDEN_HOUR, NIGHT } from '../palette';
+import { DUSK, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GOLDEN_HOUR, NIGHT } from '../palette';
 import { nextFeature } from '../world/line';
 import { tunnelDarkness } from '../world/tunnel';
 import { getBakedTextures } from './bake';
@@ -118,6 +118,54 @@ describe('GlassReflection', () => {
     expect(reflection.opacity).toBe(Math.max(night, GLASS_REFLECTION_MAX_OPACITY));
     reflection.update(0, GOLDEN_HOUR.glassDark);
     expect(reflection.mesh.visible).toBe(false);
+  });
+
+  it('comes only as night falls on Low’s canvas, in the open, and in a tunnel as ever (#139)', () => {
+    const { reflection } = setup('baked');
+    reflection.update(0, DUSK.glassDark);
+    expect(reflection.mesh.visible).toBe(true);
+    reflection.setDirect(true);
+    reflection.update(0, DUSK.glassDark);
+    expect(reflection.mesh.visible).toBe(false);
+    reflection.update(1, DUSK.glassDark);
+    expect(reflection.opacity).toBe(GLASS_REFLECTION_MAX_OPACITY);
+    // From nothing at dusk to all of it by night, without a step.
+    let before = 0;
+    for (let k = 1; k <= 100; k++) {
+      reflection.update(0, DUSK.glassDark + ((NIGHT.glassDark - DUSK.glassDark) * k) / 100);
+      expect(reflection.opacity).toBeGreaterThan(before);
+      expect(reflection.opacity - before).toBeLessThan(0.02 * GLASS_REFLECTION_NIGHT_OPACITY);
+      before = reflection.opacity;
+    }
+    expect(before).toBeGreaterThan(0.6 * GLASS_REFLECTION_NIGHT_OPACITY);
+    expect(before).toBeLessThan(GLASS_REFLECTION_NIGHT_OPACITY);
+    reflection.setDirect(false);
+    reflection.update(0, DUSK.glassDark);
+    expect(reflection.mesh.visible).toBe(true);
+  });
+
+  it('covers the view once on Low’s canvas: the ghost lays down the glass’s tint, and the glass is drawn only without it', () => {
+    const { reflection, carriage } = setup('baked');
+    const tint = (reflection.mesh.material as ShaderMaterial).uniforms.uTint!.value as Vector4;
+    const glass = (carriage.glass.material as ShaderMaterial).uniforms;
+    expect(tint.w).toBe(glass.uOpacity!.value);
+    (glass.uColor!.value as Color).clone().convertLinearToSRGB().toArray().forEach((c, i) => expect(tint.getComponent(i)).toBeCloseTo(c, 6));
+    for (const [direct, darkness, hour, drawn] of [
+      [false, 1, 0, true], [false, 0, NIGHT.glassDark, true], [true, 0, 0, true], [true, 0, DUSK.glassDark, true], [true, 0, NIGHT.glassDark, false], [true, 1, 0, false],
+    ] as const) {
+      reflection.setDirect(direct);
+      reflection.update(darkness, hour);
+      expect(carriage.glass.visible, `${[direct, darkness, hour]}`).toBe(drawn);
+    }
+    reflection.update(0);
+    expect(carriage.glass.visible).toBe(true);
+  });
+
+  it('shows the ghost by a root on Low’s canvas, within a step of 255 of what sRGB would', () => {
+    const { reflection } = setup('baked');
+    expect((reflection.mesh.material as ShaderMaterial).fragmentShader).toContain('sqrt(ghost) * uOpacity');
+    const srgb = (x: number): number => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+    for (let x = 0; x <= 1; x += 0.001) expect(255 * GLASS_REFLECTION_NIGHT_OPACITY * Math.abs(Math.sqrt(x) - srgb(x)), `${x}`).toBeLessThan(1.3);
   });
 
   it('bakes the interior once, at startup, into its own target, and restores the renderer', () => {

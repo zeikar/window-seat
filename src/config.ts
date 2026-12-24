@@ -1501,6 +1501,8 @@ export const MOUNTAIN_RIDGE_RAISE: readonly number[] = [0, 0.3, 0.25, 0.12];
 /** The interior's reflection in the glass (render/tunnelGlass.ts): its image size (texels). */
 export const REFLECTION_TARGET_WIDTH = 512;
 export const REFLECTION_TARGET_HEIGHT = 168;
+/** How dark the hour's glass (the palette's `glassDark`) is before the ghost shows in the open on Low, whose canvas adds colours as shown: dusk's. */
+export const REFLECTION_DIRECT_FROM = 0.45;
 
 // Stations (#27; world/stations.ts, render/stations.ts)
 //
