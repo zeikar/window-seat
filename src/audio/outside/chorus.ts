@@ -22,6 +22,8 @@ export type Singing = Pick<ChorusTone, 'every' | 'level' | 'falls' | 'halfAt'>;
 /** As many of them are heard at once, half of them ahead. */
 const HEARD = 6;
 const JUMP_S = 0.05;
+/** Under this nobody hears it. */
+const SILENT = 1e-5;
 
 class Singer {
   readonly placed: Moving;
@@ -45,6 +47,7 @@ class Singer {
 export class Chorus {
   private readonly singers: readonly Singer[];
   private there = 0;
+  private silent = true;
   private loops: readonly Loop[] = [];
 
   constructor(
@@ -74,6 +77,9 @@ export class Chorus {
     if (this.there < 1e-4) return;
     const slow = 1 / (1 + (moment.speed / tone.halfAt) ** 2);
     const level = tone.level * this.there * slow * loud;
+    const silent = level < SILENT;
+    if (silent && this.silent) return;
+    this.silent = silent;
     const { every } = tone;
     const edge = (HEARD / 2) * every;
     for (let s = 0; s < HEARD; s++) {

@@ -129,10 +129,10 @@ export interface ChorusTone {
 }
 
 export const FROGS: ChorusTone = { every: 13, share: 0.8, out: [16, 60], level: 0.42, falls: 0.7, halfAt: 9 };
-export const CICADAS: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.3, falls: 0.7, halfAt: 7 };
+export const CICADAS: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.18, falls: 0.7, halfAt: 7 };
 /** The cicadas of the evening sit deeper in the wood, and carry far. */
-export const HIGURASHI: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.3, falls: 0.6, halfAt: 8 };
-export const CRICKETS: ChorusTone = { every: 15, share: 0.7, out: [14, 40], level: 0.22, falls: 0.7, halfAt: 7 };
+export const HIGURASHI: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.25, falls: 0.6, halfAt: 8 };
+export const CRICKETS: ChorusTone = { every: 15, share: 0.7, out: [14, 40], level: 0.19, falls: 0.7, halfAt: 7 };
 /** The sea breaks along its shore, whose distance the world knows. */
 export const SEA = { every: 48, level: 0.5, falls: 0.5, halfAt: 9 } as const;
 /** The hour or the land changes: its singers come and go this slowly (a time constant, s). */
@@ -162,8 +162,8 @@ export const HOUR_SONGS: Readonly<Record<Hour, HourSongs>> = {
  */
 export const DISTANT = { reach: 400, aside: 100, level: 2.2, most: 0.7, clear: 900_000 } as const;
 
-/** Inside a tunnel this share of the world outside is gone; it goes over so many metres at the mouth. */
-export const SHUT_IN = { share: 0.97, mouth: 7 } as const;
+/** Inside a tunnel the rest of the world outside is gone; it goes over so many metres to either side of the mouth. */
+export const SHUT_IN_M = 7;
 
 /**
  * How the sounds outside keep up with the ride: what a frame puts right in the train's place is taken up within

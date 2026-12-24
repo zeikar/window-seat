@@ -11,7 +11,7 @@ export interface StoppingRide {
 }
 
 /** What shut doors leave of the outside: its level, and little above (Hz). Not silence: the car's walls are thin. */
-const SHUT_OUT = { level: 0.4, hz: 3000 } as const;
+export const SHUT_OUT = { level: 0.4, hz: 3000 } as const;
 const OPEN_HZ = 14000;
 /** A sound joined in the middle, or cut off, is faded over this long (s, a time constant). */
 const CUT = 0.012;

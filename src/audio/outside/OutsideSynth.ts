@@ -10,7 +10,7 @@ import { Chorus, SONGS, type Song, type Songs } from './chorus';
 import { Platform } from './platform';
 import type { Moment } from './moment';
 import { coverAll, NOWHERE, shoreAt, type Crossing, type Scenery } from './scenery';
-import { CICADAS, CRICKETS, FROGS, HIGURASHI, KEEPS_UP, SEA, SHUT_IN, type HourSongs } from './tone';
+import { CICADAS, CRICKETS, FROGS, HIGURASHI, KEEPS_UP, SEA, SHUT_IN_M, type HourSongs } from './tone';
 import { Tunnel } from './tunnel';
 
 /** The parts of the train on the audio thread (../joints.ts) that what stands outside is heard by. */
@@ -100,7 +100,7 @@ export class OutsideSynth {
     const { distance } = moment;
     this.assignBells(distance);
     // A tunnel shuts the rest of the world out.
-    const open = 1 - SHUT_IN.share * coverAll(scenery.tunnels, distance, SHUT_IN.mouth);
+    const open = 1 - coverAll(scenery.tunnels, distance, SHUT_IN_M);
     for (let b = 0; b < BELLS; b++) this.bells[b]!.add(left, right, ringing[b]!, open, moment);
     this.bridge.add(left, right, trainLeft, trainRight, scenery.bridges, moment);
     this.platform.add(left, right, trainLeft, trainRight, scenery.platforms, moment);

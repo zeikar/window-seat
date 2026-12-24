@@ -26,8 +26,10 @@ describe('sceneryBetween', () => {
     let cicadas = 0;
     for (const seed of SEEDS) {
       const all = sceneryBetween(seed, 4000, 6000);
+      // A station's yard has singers of its own (station.test.ts).
+      const inYard = (x: number): boolean => all.platforms.some(({ start, end }) => x > start && x < end);
       const each = ({ along, out }: Perches, see: (kind: string | undefined) => void): number => {
-        along.forEach((x, i) => Number.isNaN(x) || see(landUseAt(seed, x, out[i]!)?.kind));
+        along.forEach((x, i) => Number.isNaN(x) || inYard(x) || see(landUseAt(seed, x, out[i]!)?.kind));
         return along.filter((x) => !Number.isNaN(x)).length;
       };
       frogs += each(all.frogs, (kind) => expect(kind).toBe('paddy'));
