@@ -1,7 +1,8 @@
 import { type InstancedMesh, Raycaster, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH } from '../config';
+import { CHUNK_LENGTH, HUT, LOOP_TRACK_SPACING_M } from '../config';
 import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
+import { REFERENCE_VIEWS } from '../referenceViews';
 import { getBakedTextures } from './bake';
 import { createGlowSquare, GLOW } from './lampGlow';
 import { lampLayer } from './lamps';
@@ -65,6 +66,19 @@ describe('the lamps’ light (#139)', () => {
       for (const m of [...meshes('lamp-pools'), ...meshes('lamp-halos'), ...meshes('street-lamps')]) expect(m.count, `${m.name} near ${at}`).toBeLessThan(m.instanceMatrix.count);
       world.dispose();
     }
+  });
+
+  it('lights the boards of a waiting hut from inside, no wider than its wall (#168)', () => {
+    const { world, meshes } = lamps(NIGHT, REFERENCE_VIEWS.facing.freeze);
+    const wall = lights(meshes('lamp-pools')).filter((l) => Math.floor(l[3]! / 16) === GLOW.wall);
+    expect(wall).toHaveLength(1);
+    const [light] = wall;
+    expect(light![0]).toBeCloseTo(HUT.widthM / 2 - HUT.inset.end, 5);
+    // In front of the back wall, behind the front one, across the loop.
+    const lateral = -light![14]! - LOOP_TRACK_SPACING_M;
+    expect(lateral).toBeLessThan(HUT.backM - HUT.inset.back);
+    expect(lateral).toBeGreaterThan(HUT.frontM + HUT.inset.front);
+    world.dispose();
   });
 
   it('is no body: no ray meets it, and no box round it grows', () => {

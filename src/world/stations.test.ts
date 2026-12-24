@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CARRIAGE_FLOOR_HEIGHT,
   CHUNK_LENGTH,
+  FACING,
   GAUGE_UNDERFRAME_HALF_WIDTH,
+  LOOP_TRACK_SPACING_M,
   PLATFORM_BACK_LATERAL_M,
   PLATFORM_EDGE_LATERAL_M,
   PLATFORM_HEIGHT_M,
@@ -21,6 +23,8 @@ import { stationName } from './stationNames';
 import {
   boardOffsets,
   generateStations,
+  HUT_ROOFS,
+  hutLook,
   lampOffsets,
   MAX_STATION_PROPS,
   roofSpan,
@@ -43,6 +47,9 @@ function stations(seed: number, count: number): StationFeature[] {
   }
   return out;
 }
+
+/** How far out a station's platform lies: beside the train, or across the passing loop (world/loop.test.ts has the rule). */
+const across = (f: StationFeature): number => (f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0);
 
 /** Every chunk a station overlaps. */
 function chunksOf(seed: number, f: StationFeature): ChunkDescription[] {
@@ -88,8 +95,8 @@ describe('station props', () => {
             expect(p.x1, where).toBeGreaterThan(p.x0);
             expect(p.top, where).toBeGreaterThanOrEqual(p.bottom);
             // Across the line: between its edge and its back.
-            expect(p.lateral0, where).toBeGreaterThanOrEqual(PLATFORM_EDGE_LATERAL_M - EPS);
-            expect(p.lateral1, where).toBeLessThanOrEqual(PLATFORM_BACK_LATERAL_M + EPS);
+            expect(p.lateral0, where).toBeGreaterThanOrEqual(across(f) + PLATFORM_EDGE_LATERAL_M - EPS);
+            expect(p.lateral1, where).toBeLessThanOrEqual(across(f) + PLATFORM_BACK_LATERAL_M + EPS);
             // Everything but the platform stands on it.
             if (p.kind === 'platform') expect(p.top).toBe(PLATFORM_HEIGHT_M);
             else expect(p.bottom, where).toBeGreaterThanOrEqual(PLATFORM_HEIGHT_M - EPS);
@@ -121,13 +128,24 @@ describe('station props', () => {
         expect(length('platform')).toBeCloseTo(f.end - f.start, 6);
         // The railing is open at the exit.
         expect(length('railing')).toBeCloseTo(f.end - f.start - STATION_EXIT_WIDTH_M, 6);
-        const roof = roofSpan();
-        expect(length('roof')).toBeCloseTo(roof.to - roof.from, 6);
-        expect(count('pillar')).toBe(STATION_PILLARS);
-        for (const kind of ['bench', 'vending', 'bin', 'notice', 'planter', 'guide'] as const) expect(count(kind), kind).toBe(1);
-        expect(count('downpipe')).toBe(Math.ceil(STATION_PILLARS / 2));
-        expect(count('lamp')).toBe(lampOffsets().length);
-        expect(count('lamp-post')).toBe(STATION_LAMP_POST_OFFSET_M <= (f.end - f.start) / 2 - STATION_PROP_MARGIN_M ? 2 : 0);
+        for (const kind of ['bench', 'vending', 'bin', 'notice', 'guide'] as const) expect(count(kind), kind).toBe(1);
+        const reach = (f.end - f.start) / 2 - STATION_PROP_MARGIN_M;
+        if (f.doors === 'right') {
+          const roof = roofSpan();
+          expect(length('roof')).toBeCloseTo(roof.to - roof.from, 6);
+          expect(count('pillar')).toBe(STATION_PILLARS);
+          expect(count('planter')).toBe(1);
+          expect(count('downpipe')).toBe(Math.ceil(STATION_PILLARS / 2));
+          expect(count('lamp')).toBe(lampOffsets().length);
+          expect(count('lamp-post')).toBe(STATION_LAMP_POST_OFFSET_M <= reach ? 2 : 0);
+          expect(count('hut')).toBe(0);
+        } else {
+          // Across the loop: no roof but the waiting hut's, with a light under it, and more lamp posts.
+          for (const kind of ['roof', 'pillar', 'downpipe'] as const) expect(count(kind), kind).toBe(0);
+          expect([count('hut'), count('lamp'), count('planter')]).toEqual([1, 1, 1]);
+          expect(count('lamp-post')).toBe(FACING.lampPostsAt.filter((offset) => Math.abs(offset) <= reach).length);
+          expect(count('lamp-post')).toBeGreaterThanOrEqual(4);
+        }
         const offsets = boardOffsets((f.end - f.start) / 2);
         expect(count('board')).toBe(offsets.length);
         // The main board stands at the stop point, and more along the platform.
@@ -157,12 +175,36 @@ describe('station props', () => {
           const guide = props.find((p) => p.kind === 'guide');
           if (guide) {
             expect((guide.x0 + guide.x1) / 2 - guide.stopX).toBeCloseTo(STATION_EXIT_OFFSET_M, 9);
-            expect(guide.lateral1).toBe(PLATFORM_BACK_LATERAL_M);
+            expect(guide.lateral1).toBe(across(f) + PLATFORM_BACK_LATERAL_M);
           }
         }
       }
     }
     expect(weeds).toBeGreaterThan(20);
+  });
+
+  it('gives each waiting hut its looks from its station: three roofs, open or half boarded, on either side of the board, clear of the exit', () => {
+    const looks = new Set<string>();
+    let huts = 0;
+    for (const seed of SEEDS) {
+      for (const f of stations(seed, 5)) {
+        const look = hutLook(seed, f.segment);
+        expect(hutLook(seed, f.segment)).toEqual(look);
+        for (const { props } of propsOf(seed, f)) {
+          for (const p of props) {
+            if (p.kind !== 'hut') continue;
+            huts++;
+            looks.add(JSON.stringify(p.look));
+            expect(p.look).toEqual(look);
+            expect(Math.sign((p.x0 + p.x1) / 2 - p.stopX)).toBe(look.side);
+            const [exit0, exit1] = [p.stopX + STATION_EXIT_OFFSET_M - STATION_EXIT_WIDTH_M / 2, p.stopX + STATION_EXIT_OFFSET_M + STATION_EXIT_WIDTH_M / 2];
+            expect(p.x1 <= exit0 || p.x0 >= exit1).toBe(true);
+          }
+        }
+      }
+    }
+    expect(huts).toBeGreaterThan(60);
+    expect(looks.size).toBe(HUT_ROOFS.length * 2 * 2);
   });
 
   it('writes each board with its station name, and its neighbours either side', () => {
@@ -212,7 +254,7 @@ describe('station props', () => {
     expect(checked).toBeGreaterThan(2000);
     // Every kind of prop has a footprint.
     const kinds = new Set<string>();
-    for (const chunk of chunksOf(7, stations(7, 1)[0] as StationFeature)) for (const box of footprints(chunk)) kinds.add(box.kind);
+    for (const f of stations(7, 2)) for (const chunk of chunksOf(7, f)) for (const box of footprints(chunk)) kinds.add(box.kind);
     for (const kind of STATION_PROP_KINDS) expect(kinds).toContain(`station-${kind}`);
   });
 });

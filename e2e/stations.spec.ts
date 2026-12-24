@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   CHUNK_LENGTH,
+  FACING,
+  LOOP_TRACK_SPACING_M,
   PLATFORM_COPING_M,
   PLATFORM_EDGE_LATERAL_M,
   PLATFORM_HEIGHT_M,
@@ -22,7 +24,8 @@ import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VI
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
-// bench and the vending machine, with no seam where a chunk edge cuts the roof. Its tactile paving
+// bench and the vending machine, with no seam where a chunk edge cuts the roof. Where the doors open
+// on the left, it frames the platform across the passing loop (#168). Its tactile paving
 // is yellow along the platform's edge and on the path to the exit (#69). And riding past
 // several stations keeps the renderer's resources steady: props and boards are refilled in
 // their slots' pools.
@@ -193,6 +196,42 @@ test('frozen at the first stop, the window shows the roof and a legible name boa
 
   const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-station.png') });
   await testInfo.attach('seed-7-station', { body: shot, contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});
+
+test('at a stop with the doors on the left, the name board across the passing loop is whole in the window and legible', async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  let station = nextStop(SEED, 0);
+  while (station.doors === 'right') station = nextStop(SEED, station.stop);
+  await page.goto(`./?seed=${SEED}&freeze=${station.stop}`);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+  await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
+  await waitFrames(page, 4);
+  await stopLoop(page);
+  const height = await page.evaluate(() => window.__windowSeat!.height);
+  const bottom = PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M;
+  const lateral = LOOP_TRACK_SPACING_M + FACING.boardM;
+  const board = station.stop + STATION_BOARD_OFFSET_M;
+  const [topLeft, bottomRight] = (await screenPoints(page, [
+    [board + STATION_BOARD_WIDTH_M / 2, bottom + STATION_BOARD_HEIGHT_M, lateral],
+    [board - STATION_BOARD_WIDTH_M / 2, bottom, lateral],
+  ])) as [Point, Point];
+  expect(topLeft.hidden || bottomRight.hidden).toBe(false);
+  // Between the grab pole and the mullion. Its kanji are 0.4 of its height: 27 px at 720p, where the reading below them still shows.
+  expect(topLeft.x).toBeGreaterThan(0.37);
+  expect(bottomRight.x).toBeLessThan(0.635);
+  expect((bottomRight.y - topLeft.y) * height).toBeGreaterThan(66);
+  const at = (u: number, v: number) => ({ x: topLeft.x + (bottomRight.x - topLeft.x) * u, y: topLeft.y + (bottomRight.y - topLeft.y) * v });
+  const kanji: { x: number; y: number }[] = [];
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 12; j++) kanji.push(at(0.25 + (i / 39) * 0.5, 0.1 + (j / 11) * 0.34));
+  const seen = await pixels(page, [...kanji, at(0.08, 0.3), at(0.92, 0.3), at(0.08, 0.6), at(0.92, 0.6)]);
+  const panel = Math.min(...seen.slice(kanji.length).map(brightness));
+  const name = seen.slice(0, kanji.length).map(brightness);
+  // Dark strokes on a light panel, as on the other platform's board above.
+  expect(panel).toBeGreaterThan(380);
+  expect(name.filter((b) => b < panel * 0.5).length, 'ink').toBeGreaterThan(kanji.length * 0.08);
+  expect(name.filter((b) => b > panel * 0.85).length, 'paper').toBeGreaterThan(kanji.length * 0.4);
+  await testInfo.attach('seed-7-doors-left', { body: await page.screenshot(), contentType: 'image/png' });
   expect(errors).toEqual([]);
 });
 

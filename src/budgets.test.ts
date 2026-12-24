@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BASELINE_COUNTS,
   BUDGET_FACTORS,
   CI_TREND_REFERENCE,
   CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
+  FACING_TRIANGLES,
   FIRST_FRAME_TEXTURES,
   GRASS_CALLS_PER_SLOT,
   GRASS_SLOTS_IN_VIEW,
@@ -36,6 +38,8 @@ import {
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
+  timesHeldTo,
+  type FirstViewName,
   type PlaceCounts,
   type ReferenceViewName,
 } from '../e2e/budgets';
@@ -52,6 +56,8 @@ import { nextFeature, nextStop } from './world/line';
 // baseline covers every view.
 
 const NAMES = Object.keys(REFERENCE_VIEWS) as ReferenceViewName[];
+/** The six there were before the platform across the loop (#168), which the older records cover. */
+const FIRST_NAMES = NAMES.filter((name): name is FirstViewName => name !== 'facing');
 
 /** The middle of the first stretch of coast alone (as e2e/waterside.spec.ts finds it). */
 function coastCore(seed: number): number {
@@ -65,9 +71,9 @@ function coastCore(seed: number): number {
 }
 
 describe('reference views', () => {
-  it('are the six views of PLAN §6, at seed 7', () => {
+  it('are the seven views of PLAN §6, at seed 7', () => {
     expect(REFERENCE_SEED).toBe(7);
-    expect(NAMES).toEqual(['paddies', 'village', 'station', 'coast', 'portal', 'interior']);
+    expect(NAMES).toEqual(['paddies', 'village', 'station', 'coast', 'portal', 'interior', 'facing']);
     expect(referenceQuery('interior')).toBe('seed=7&freeze=500&view=interior');
     expect(referenceQuery('coast')).toBe('seed=7&freeze=3895');
   });
@@ -81,14 +87,19 @@ describe('reference views', () => {
     expect(biomeWeights(seed, REFERENCE_VIEWS.village.freeze).village).toBe(1);
     expect(REFERENCE_VIEWS.coast.freeze).toBe(coastCore(seed));
     expect(REFERENCE_VIEWS.portal.freeze).toBe(nextFeature(seed, 'tunnel', 0)?.start);
+    // The first station with its doors on the left, across its passing loop.
+    let facing = station;
+    while (facing.doors === 'right') facing = nextStop(seed, facing.stop);
+    expect(REFERENCE_VIEWS.facing.freeze).toBe(facing.stop);
+    expect(station.doors).toBe('right');
     expect(REFERENCE_VIEWS.interior).toEqual({ freeze: REFERENCE_VIEWS.paddies.freeze, view: 'interior' });
   });
 });
 
 describe('pre-epic baseline', () => {
-  it('has frame times and renderer counts at every reference view, for the baseline and both Low-path candidates', () => {
+  it('has frame times and renderer counts at every view there was, for the baseline and both Low-path candidates', () => {
     for (const measurement of [PRE_EPIC_BASELINE, LOW_PATH_CANDIDATES.direct, LOW_PATH_CANDIDATES.hdr]) {
-      for (const name of NAMES) {
+      for (const name of FIRST_NAMES) {
         const t = measurement.frameMs[name];
         expect(t.samples, name).toBeGreaterThan(100);
         expect(t.p10, name).toBeGreaterThan(0);
@@ -103,16 +114,23 @@ describe('pre-epic baseline', () => {
     }
   });
 
+  it('has counts at every reference view, the later one read from the same commit, with the station’s frame times to hold it to', () => {
+    expect(Object.keys(BASELINE_COUNTS)).toEqual(NAMES);
+    for (const name of FIRST_NAMES) expect(BASELINE_COUNTS[name], name).toEqual(PRE_EPIC_BASELINE.counts[name]);
+    expect([BASELINE_COUNTS.facing.programs, BASELINE_COUNTS.facing.textures]).toEqual([PRE_EPIC_BASELINE.counts.station.programs, PRE_EPIC_BASELINE.counts.station.textures]);
+    expect(NAMES.map(timesHeldTo)).toEqual([...FIRST_NAMES, 'station']);
+  });
+
   it('draws the direct candidate exactly as the baseline did: the same calls and triangles at every view', () => {
-    for (const name of NAMES) expect(LOW_PATH_CANDIDATES.direct.counts[name], name).toEqual(PRE_EPIC_BASELINE.counts[name]);
+    for (const name of FIRST_NAMES) expect(LOW_PATH_CANDIDATES.direct.counts[name], name).toEqual(PRE_EPIC_BASELINE.counts[name]);
   });
 
   it('picks the Low path by PLAN §6’s rule: hdr when it costs no more than 8% over the baseline', () => {
     // Geometric means over the six views of the ratio to the baseline, at p50 and p90.
     const cost = (key: 'p50' | 'p90'): number =>
       Math.exp(
-        NAMES.reduce((sum, n) => sum + Math.log(LOW_PATH_CANDIDATES.hdr.frameMs[n][key] / PRE_EPIC_BASELINE.frameMs[n][key]), 0) /
-          NAMES.length,
+        FIRST_NAMES.reduce((sum, n) => sum + Math.log(LOW_PATH_CANDIDATES.hdr.frameMs[n][key] / PRE_EPIC_BASELINE.frameMs[n][key]), 0) /
+          FIRST_NAMES.length,
       );
     const withinBudget = cost('p50') <= 1.08 && cost('p90') <= 1.08;
     expect(QUALITY_PRESETS.low.renderPath).toBe(withinBudget ? 'hdr' : 'direct');
@@ -127,7 +145,7 @@ describe('render budgets', () => {
 
   it('hold draw calls to PLAN §6’s limits over the pre-epic baseline: Low 1.15×, Medium 2×, High and Ultra 3×', () => {
     for (const name of NAMES) {
-      const base = PRE_EPIC_BASELINE.counts[name].calls;
+      const base = BASELINE_COUNTS[name].calls;
       expect(RENDER_BUDGETS.low[name].calls, name).toBeLessThanOrEqual(base * 1.15);
       expect(RENDER_BUDGETS.medium[name].calls, name).toBeLessThanOrEqual(base * 2);
       expect(RENDER_BUDGETS.high[name].calls, name).toBeLessThanOrEqual(base * 3);
@@ -138,7 +156,7 @@ describe('render budgets', () => {
 
   it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
     for (const name of NAMES) {
-      const base = PRE_EPIC_BASELINE.counts[name];
+      const base = BASELINE_COUNTS[name];
       for (const preset of QUALITY_PRESET_NAMES) {
         const budget = RENDER_BUDGETS[preset][name];
         expect(budgetOverruns({ ...base, renderTargets: 0 }, budget), `${preset} at ${name}`).toEqual([]);
@@ -209,11 +227,11 @@ describe('render budgets', () => {
 
   it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the painted trees (#136) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
-    const programs = (view: ReferenceViewName): number =>
+    const programs = (view: FirstViewName): number =>
       MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + TREE_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs;
-    const textures = (view: ReferenceViewName): number =>
+    const textures = (view: FirstViewName): number =>
       MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + GRADE_LUT_ADDS.textures + FIRST_FRAME_TEXTURES[view] + PAINTED_SKY_ADDS.textures + TREE_TEXTURES;
-    for (const view of NAMES) {
+    for (const view of FIRST_NAMES) {
       const budget = RENDER_BUDGETS.medium[view];
       expect(programs(view), view).toBeLessThanOrEqual(budget.programs);
       expect(textures(view), view).toBeLessThanOrEqual(budget.textures);
@@ -221,7 +239,7 @@ describe('render budgets', () => {
     // Raised just so far: 0.05 less of either would not hold them somewhere.
     const base = PRE_EPIC_BASELINE.counts;
     const fits = (programFactor: number, textureFactor: number): boolean =>
-      NAMES.every(
+      FIRST_NAMES.every(
         (view) =>
           programs(view) <= Math.floor(base[view].programs * programFactor) &&
           textures(view) <= Math.floor(base[view].textures * textureFactor),
@@ -251,7 +269,7 @@ describe('render budgets', () => {
   });
 
   it('are no higher than that frame needs: Medium’s, High’s and Ultra’s programs to 0.01, their triangles to 0.1, and every preset’s grass and trees to 10 000 (their calls have room on purpose)', () => {
-    const base = PRE_EPIC_BASELINE.counts;
+    const base = BASELINE_COUNTS;
     for (const preset of ['medium', 'high', 'ultra'] as const) {
       const after = PLACE_FRAME[preset].after;
       const measured = {
@@ -260,10 +278,15 @@ describe('render budgets', () => {
       };
       for (const view of NAMES) expect(after[view].calls, `${preset} ${view} calls`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].calls);
       for (const [key, step] of [['programs', 0.01], ['triangles', 0.1]] as const) {
-        const fits = (factor: number): boolean => NAMES.every((view) => measured[key](view) <= Math.floor(base[view][key] * factor));
+        const fits = (factor: number): boolean => NAMES.every((view) => measured[key](view) <= Math.floor(base[view][key] * factor) + (view === 'facing' && key === 'triangles' ? FACING_TRIANGLES[preset] : 0));
         expect(fits(BUDGET_FACTORS[preset][key]), `${preset} ${key}`).toBe(true);
         expect(fits(BUDGET_FACTORS[preset][key] - step), `${preset} ${key}`).toBe(false);
       }
+    }
+    // The platform across the loop has its own room for the village round it: the least 500 that holds it, none on Low.
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const over = restOf(PLACE_FRAME[preset].after.facing) - Math.floor(base.facing.triangles * BUDGET_FACTORS[preset].triangles);
+      expect(FACING_TRIANGLES[preset], preset).toBe(Math.max(Math.ceil(over / 500), 0) * 500);
     }
     for (const preset of QUALITY_PRESET_NAMES) {
       const worst = (key: 'grassTriangles' | 'treeTriangles'): number =>
@@ -328,9 +351,9 @@ describe('frame-time percentiles', () => {
     expect(LOW_P90_BUDGET_FACTOR).toBe(1.25);
   });
 
-  it('have a CI-runner trend reference at every reference view', () => {
-    expect(Object.keys(CI_TREND_REFERENCE)).toEqual(NAMES);
-    for (const name of NAMES) {
+  it('have a CI-runner trend reference at every view they are held at', () => {
+    expect(Object.keys(CI_TREND_REFERENCE)).toEqual(FIRST_NAMES);
+    for (const name of FIRST_NAMES) {
       const t = CI_TREND_REFERENCE[name];
       expect(t.samples, name).toBeGreaterThan(40);
       expect(t.p10, name).toBeGreaterThan(0);

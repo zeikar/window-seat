@@ -1,4 +1,5 @@
 import { hash, hash01 } from '../../sim/random';
+import type { DoorSide } from '../../world/line';
 import { openDoor, shutDoor } from './doors';
 import { insects, SONG_S, type Hour } from './insects';
 import { decibels, Filter, samples, through, type Samples } from './kit';
@@ -10,9 +11,6 @@ import type { Part } from './scene';
  * A stop's sounds put in their places round the seat: all that is played of them, in two channels,
  * made once for each station.
  */
-
-/** The side the doors open on, seen the way the train goes: the right is the window's. */
-export type Side = 'left' | 'right';
 
 /** Puts one channel at a place for two ears, sample by sample (../place.ts). */
 export interface Placing {
@@ -27,7 +25,8 @@ export type Stereo = readonly [Samples, Samples];
 export interface StopRequest {
   readonly seed: number;
   readonly station: number;
-  readonly doors: Side;
+  /** The side the doors open on: the right is the window's. */
+  readonly doors: DoorSide;
   readonly hour: Hour;
   /** The ride opens here: only what is heard there is made. */
   readonly opening: boolean;

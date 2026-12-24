@@ -12,7 +12,7 @@ import { Filter, loudness, samples, through, type Samples } from './sound';
 import { GUARD } from './speakers';
 import { VOICE_RATE } from './voice';
 
-const DOORS: Announcement = { seed: 7, station: 0, line: 'doors' };
+const DOORS: Announcement = { seed: 7, station: 0, line: 'doors', doors: 'right' };
 
 const above = (sound: Samples, hz: number): number =>
   loudness(through(sound.slice(), [new Filter('high', hz), new Filter('high', hz), new Filter('high', hz)])) / loudness(sound);
@@ -23,18 +23,17 @@ describe('an announcement', () => {
   it('names the station the board names', () => {
     for (let station = 0; station < 40; station++) {
       const name = stationName(7, station);
-      const { text } = wording({ seed: 7, station, line: 'arrival' });
+      const { text } = wording({ seed: 7, station, line: 'arrival', doors: 'right' });
       const heard = parseKana(text)[1]!.phrases[0]!.morae.length;
       expect(heard, name.kana).toBe([...name.kana].length);
       expect(text.split(spokenName(name))).toHaveLength(3);
     }
   });
 
-  it('tells the side the doors open on, the right unless told otherwise, and lets です take the fall of either', () => {
+  it('tells the side the doors open on, and lets です take the fall of either', () => {
     const name = stationName(7, 0);
     expect(arrivalLine(name, 'left')).toContain("/ひだりがわで'す。");
     expect(arrivalLine(name, 'right')).toContain("/みぎがわで'す。");
-    expect(arrivalLine(name)).toBe(arrivalLine(name, 'right'));
     const [left, right] = (['left', 'right'] as const).map((doors) => guardAnnouncement({ seed: 7, station: 0, line: 'arrival', doors }, 0.6));
     expect(left).not.toEqual(right);
   });
@@ -42,10 +41,10 @@ describe('an announcement', () => {
   it('half swallows one word, never the name nor the side', () => {
     for (let station = 0; station < 40; station++) {
       for (const line of ['arrival', 'doors'] as const) {
-        const lost = parseKana(wording({ seed: 7, station, line }).text).flatMap((b) => b.phrases).filter((p) => p.swallowed);
+        const lost = parseKana(wording({ seed: 7, station, line, doors: 'right' }).text).flatMap((b) => b.phrases).filter((p) => p.swallowed);
         expect(lost).toHaveLength(1);
       }
-      const { text } = wording({ seed: 7, station, line: 'arrival' });
+      const { text } = wording({ seed: 7, station, line: 'arrival', doors: 'right' });
       expect(text).toMatch(/~(まも'なく|おで'ぐちわ)/);
     }
     expect(doorsLine(1).replace('~', '')).toBe(doorsLine());
@@ -53,9 +52,9 @@ describe('an announcement', () => {
 
   it('keeps it short', () => {
     for (let station = 0; station < 12; station++) {
-      expect(guardAnnouncement({ seed: 7, station, line: 'arrival' }, 0.6).length).toBeLessThan(samples(9));
-      expect(guardAnnouncement({ seed: 7, station, line: 'doors' }, 0.6).length).toBeLessThan(samples(4));
-      expect(guardAnnouncement({ seed: 7, station, line: 'opening' }, 0.6).length).toBeLessThan(samples(2.5));
+      expect(guardAnnouncement({ seed: 7, station, line: 'arrival', doors: 'right' }, 0.6).length).toBeLessThan(samples(9));
+      expect(guardAnnouncement({ seed: 7, station, line: 'doors', doors: 'right' }, 0.6).length).toBeLessThan(samples(4));
+      expect(guardAnnouncement({ seed: 7, station, line: 'opening', doors: 'right' }, 0.6).length).toBeLessThan(samples(2.5));
     }
     expect(OPENING_LINE).toBe("ど'あ/しまりま'す・。");
   });
@@ -79,7 +78,7 @@ describe('an announcement', () => {
   it('lets no word fall far behind the others, not even the swallowed one', () => {
     const muffle = 0.6;
     for (let station = 0; station < 12; station++) {
-      const { text, variation } = wording({ seed: 7, station, line: 'arrival' });
+      const { text, variation } = wording({ seed: 7, station, line: 'arrival', doors: 'right' });
       const breaths = parseKana(text);
       const { beats } = deliver(breaths, GUARD.delivery, variation);
       const voice = say(text, GUARD, { variation, mumble: MUMBLE * muffle });
@@ -98,7 +97,7 @@ describe('an announcement', () => {
 
   it('starts with a chime as loud as he is', () => {
     const { length } = chime();
-    const before = guardAnnouncement({ seed: 7, station: 0, line: 'arrival' }, 0.6).slice(0, length - samples(0.5));
+    const before = guardAnnouncement({ seed: 7, station: 0, line: 'arrival', doors: 'right' }, 0.6).slice(0, length - samples(0.5));
     expect(Math.abs(decibels(loudness(before) / LEVEL))).toBeLessThan(3);
   });
 

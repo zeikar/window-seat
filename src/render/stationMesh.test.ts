@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHUNK_LENGTH,
+  HUT,
   PLATFORM_COPING_M,
   PLATFORM_EDGE_LATERAL_M,
   PLATFORM_HEIGHT_M,
@@ -11,8 +12,11 @@ import {
   STATION_SEAM_OVERLAP_M,
 } from '../config';
 import { gaugeIntrusion } from '../world/gauge';
+import { loopIntrusion } from '../world/loop';
 import { generateChunk, type ChunkDescription } from '../world/generate';
 import { nextStop, type StationFeature } from '../world/line';
+import { HUT_ROOFS, type StationHutProp } from '../world/stations';
+import { hutBoards, hutFittings, hutFrame } from './hutMesh';
 import { bandCell, paintCell, panelCell, DECK_PANELS, type AtlasCell } from './stationAtlas';
 import { MAX_RAFTERS, MAX_STATION_QUADS, TrimWriter, writeStation } from './stationMesh';
 
@@ -60,7 +64,8 @@ const chunksOf = (seed: number, f: StationFeature): ChunkDescription[] => {
   for (let i = Math.floor(f.start / CHUNK_LENGTH); i * CHUNK_LENGTH < f.end; i++) out.push(generateChunk(seed, i));
   return out;
 };
-const built = [7, 11, 12345].flatMap((seed) => stations(seed, 6).map((f) => chunksOf(seed, f).map(build)));
+const LINE = [7, 11, 12345].flatMap((seed) => stations(seed, 6).map((f) => ({ f, chunks: chunksOf(seed, f).map(build) })));
+const built = LINE.map(({ chunks }) => chunks);
 
 const xs = (q: Quad): [number, number] => [Math.min(...q.corners.map((c) => c[0])), Math.max(...q.corners.map((c) => c[0]))];
 const laterals = (q: Quad): [number, number] => [Math.min(...q.corners.map((c) => -c[2])), Math.max(...q.corners.map((c) => -c[2]))];
@@ -90,7 +95,7 @@ describe('the station mesh', () => {
   });
 
   it('keeps every vertex above the ground, by its platform and out of the structure gauge', () => {
-    for (const { chunk, quads } of built.flat()) {
+    for (const { f, chunk, quads } of LINE.flatMap(({ f, chunks }) => chunks.map((c) => ({ f, ...c })))) {
       const platform = chunk.near.stations.find((p) => p.kind === 'platform')!;
       // A thing standing at a chunk's edge is whole in the chunk its middle is in.
       const from = Math.min(...chunk.near.stations.map((p) => p.x0));
@@ -100,6 +105,9 @@ describe('the station mesh', () => {
         const heights = quad.corners.map((c) => c[1]);
         const box = { source: 'near.stations', kind: 'quad', x0, x1, lateral0, lateral1, bottom: Math.min(...heights), top: Math.max(...heights) };
         expect(gaugeIntrusion(box, chunk.start)?.name).toBeUndefined();
+        expect(loopIntrusion(box, chunk.start, f)?.name).toBeUndefined();
+        // By its platform: across the loop where the doors open on the left.
+        expect(lateral0).toBeGreaterThanOrEqual(platform.lateral0 - 1e-3);
         for (const [x, y, z] of quad.corners) {
           expect(x).toBeGreaterThanOrEqual(from - STATION_SEAM_OVERLAP_M - 1e-3);
           expect(x).toBeLessThanOrEqual(to + STATION_SEAM_OVERLAP_M + 1e-3);
@@ -112,9 +120,9 @@ describe('the station mesh', () => {
 
   it('lays tactile paving the whole length of the platform, behind the white line, level with its top', () => {
     const dots = bandCell('dots');
-    const l0 = PLATFORM_EDGE_LATERAL_M + PLATFORM_COPING_M;
     for (const { chunk, quads } of built.flat()) {
       const platform = chunk.near.stations.find((p) => p.kind === 'platform')!;
+      const l0 = platform.across + PLATFORM_EDGE_LATERAL_M + PLATFORM_COPING_M;
       const paving = quads.filter((q) => q.normal[1] > 0.99 && Math.abs(laterals(q)[0] - l0) < 1e-3 && q.uv.every(([, v]) => v >= dots.v0 - 1e-6 && v <= dots.v1 + 1e-6));
       const edge = paving.filter((q) => Math.abs(laterals(q)[1] - l0 - PLATFORM_TACTILE_M) < 1e-3);
       expect(edge.length).toBe(1);
@@ -126,12 +134,52 @@ describe('the station mesh', () => {
 
   it('draws every rafter of a roof once, over all its chunks', () => {
     const cell = paintCell('rafter');
-    for (const chunks of built) {
+    for (const { f, chunks } of LINE) {
+      if (f.doors === 'left') continue; // No roof but a hut's, below.
       const undersides = chunks.flatMap(({ quads }) =>
         quads.filter((q) => q.normal[1] < -0.9 && inCell(q, cell) && Math.abs(xs(q)[1] - xs(q)[0] - STATION_RAFTER_WIDTH_M) < 1e-3),
       );
       expect(undersides.length).toBe(MAX_RAFTERS);
     }
+  });
+
+  it('draws a waiting hut inside its box, in the paint of its roof, however it is built', () => {
+    const base = built.flat().flatMap(({ chunk }) => chunk.near.stations).find((p): p is StationHutProp => p.kind === 'hut')!;
+    const seen = new Map<string, number>();
+    for (const roof of HUT_ROOFS) {
+      for (const halfOpen of [false, true]) {
+        for (const side of [-1, 1] as const) {
+          const hut: StationHutProp = { ...base, look: { roof, halfOpen, side } };
+          writer.count = 0;
+          writer.across = 0;
+          hutFrame(writer, hut);
+          hutBoards(writer, hut);
+          hutFittings(writer, hut);
+          expect(writer.dropped).toBe(0);
+          let [lo, hi] = [Infinity, -Infinity];
+          for (let i = 0; i < writer.count * 4; i++) {
+            const [x, y, z] = [0, 1, 2].map((n) => writer.position[i * 3 + n]!) as [number, number, number];
+            // Bargeboards, caps and drip edges stand a few centimetres proud of the box.
+            expect(x).toBeGreaterThan(hut.x0 - 0.04);
+            expect(x).toBeLessThan(hut.x1 + 0.04);
+            expect(y).toBeGreaterThanOrEqual(hut.bottom - 1e-3);
+            expect(y).toBeLessThan(hut.top + 0.04);
+            expect(-z).toBeGreaterThan(hut.lateral0 - 0.03);
+            expect(-z).toBeLessThan(hut.lateral1 + 0.03);
+            [lo, hi] = [Math.min(lo, y), Math.max(hi, y)];
+          }
+          expect(lo).toBeCloseTo(hut.bottom, 3);
+          expect(hi).toBeGreaterThan(hut.top - 0.02);
+          seen.set(`${roof} ${halfOpen} ${side}`, writer.count);
+        }
+      }
+    }
+    // The boarded half is more; the side it stands on and its paint are not.
+    for (const roof of HUT_ROOFS) {
+      expect(seen.get(`${roof} true 1`)).toBe(seen.get(`${roof} true -1`));
+      expect(seen.get(`${roof} true 1`)!).toBeGreaterThan(seen.get(`${roof} false 1`)!);
+    }
+    expect(HUT.topM).toBeGreaterThan(HUT.eavesM);
   });
 
   it('meets the next chunk at a cut: slabs end on the edge at a joint, long pieces run past it, and neither has an end face', () => {

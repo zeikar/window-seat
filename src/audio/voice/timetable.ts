@@ -1,7 +1,7 @@
 import { PLATFORM_LENGTH_MAX_M, STATION_BRAKE_DECEL } from '../../config';
 import { hash01 } from '../../sim/random';
 import type { RideState } from '../../sim/Ride';
-import type { Side } from './announcements';
+import type { DoorSide } from '../../world/line';
 import { GUARD_LEAD_S, OPENING_GUARD_LEAD_S } from '../stop/scene';
 
 /*
@@ -25,7 +25,7 @@ export interface CrewedRide {
 export interface CrewedStation {
   readonly id: number;
   readonly stop: number;
-  readonly doors?: Side;
+  readonly doors: DoorSide;
 }
 
 /** The arrival starts this long before the brakes do (s), and is over at least so long before the train stands. */

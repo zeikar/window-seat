@@ -13,7 +13,7 @@ export interface ReferenceView {
 }
 
 /**
- * The six reference views (PLAN §6; #48's screenshot views), at seed 7. Each is where a rule
+ * The seven reference views (PLAN §6; #48's screenshot views and #168's), at seed 7. Each is where a rule
  * puts it (src/budgets.test.ts checks them against the line):
  * - paddies: 500 m, in the first stretch of paddies alone (biome weight 1);
  * - village: 70 m past the first station's platform, in its village (weight 1), as
@@ -22,7 +22,9 @@ export interface ReferenceView {
  * - coast: the middle of the first stretch of coast alone, as e2e/waterside.spec.ts looks;
  * - portal: the first tunnel's entrance (`nextFeature(7, 'tunnel', 0).start`), the window half
  *   in daylight and half on the tunnel wall;
- * - interior: at the paddies, the camera turned to the interior close-up (`?view=interior`).
+ * - interior: at the paddies, the camera turned to the interior close-up (`?view=interior`);
+ * - facing: standing at the first stop with the doors on the left, before the platform across the
+ *   passing loop (#168).
  */
 export const REFERENCE_VIEWS = {
   paddies: { freeze: 500 },
@@ -31,6 +33,7 @@ export const REFERENCE_VIEWS = {
   coast: { freeze: 3895 },
   portal: { freeze: 1467.549761865474 },
   interior: { freeze: 500, view: 'interior' },
+  facing: { freeze: 5407.206637132913 },
 } as const satisfies Record<string, ReferenceView>;
 
 export type ReferenceViewName = keyof typeof REFERENCE_VIEWS;

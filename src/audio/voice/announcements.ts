@@ -1,4 +1,5 @@
 import { hash } from '../../sim/random';
+import type { DoorSide } from '../../world/line';
 import { stationName, type StationName } from '../../world/stationNames';
 import { chime } from './chime';
 import { LEVEL, loudspeaker, MUMBLE } from './loudspeaker';
@@ -12,11 +13,8 @@ import { GUARD, inMood } from './speakers';
  * station: the same words, in the same manner, each time the train comes by.
  */
 
-/** The side the doors open on, seen the way the train goes. */
-export type Side = 'left' | 'right';
-
 /** Neither word has a fall of its own. */
-const SIDES: Readonly<Record<Side, string>> = { left: 'ひだりがわ', right: 'みぎがわ' };
+const SIDES: Readonly<Record<DoorSide, string>> = { left: 'ひだりがわ', right: 'みぎがわ' };
 
 /** The name as it is said: its accent marked, and こうら kept from running into こーら. */
 export function spokenName(name: StationName): string {
@@ -36,7 +34,7 @@ function itIs(said: string): string {
  * Before a station: its name, twice, and the side the doors open on. `swallowed` picks the word that is
  * half lost, never the name nor the side.
  */
-export function arrivalLine(name: StationName, side: Side = 'right', swallowed = -1): string {
+export function arrivalLine(name: StationName, side: DoorSide, swallowed = -1): string {
   const said = spokenName(name);
   return mark(["まも'なく", `、${said}、${itIs(said)}。`, "おで'ぐちわ", `/${itIs(SIDES[side])}。`], swallowed);
 }
@@ -66,8 +64,8 @@ export interface Announcement {
   /** The station the line is about. */
   readonly station: number;
   readonly line: Line;
-  /** Where its doors open: on the right unless told otherwise. */
-  readonly doors?: Side;
+  /** Where its doors open. */
+  readonly doors: DoorSide;
 }
 
 /** The words of an announcement, and the numbers that make its saying its own: the line's, and the station's mood. */

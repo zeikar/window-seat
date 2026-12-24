@@ -36,7 +36,7 @@ export const COUNTS_VIEWPORT = { width: 320, height: 180 } as const;
  */
 export const UNGRADED = 'tonemap=linear&grade=0';
 
-/** The six reference views, in REFERENCE_VIEWS' order. */
+/** The seven reference views, in REFERENCE_VIEWS' order. */
 export const VIEW_NAMES = Object.keys(REFERENCE_VIEWS) as ReferenceViewName[];
 
 /**

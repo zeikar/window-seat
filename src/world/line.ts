@@ -5,11 +5,13 @@ import {
   CROSSING_ROAD_WIDTH_M,
   CROSSINGS_PER_STRETCH_MAX,
   FEATURE_SPACING_M,
+  LOOP_LEAD_M,
   OPENING_CROSSING_MAX_M,
   OPENING_CROSSING_MIN_M,
   OPENING_TUNNEL_MAX_M,
   PLATFORM_LENGTH_MAX_M,
   PLATFORM_LENGTH_MIN_M,
+  STATION_DOORS_BLOCK,
   STOP_BEFORE_SEGMENT_END_MAX_M,
   STOP_BEFORE_SEGMENT_END_MIN_M,
   TUNNEL_LENGTH_MAX_M,
@@ -28,6 +30,7 @@ import { freezeAll, memoBySegment } from './memo';
  * Per segment:
  * - one station, its stop point STOP_BEFORE_SEGMENT_END_* before the segment's end, inside the
  *   core of the village stretch that ends the segment (so stations are 2–4 km apart);
+ * - the side its doors open on, and where that is the left, a passing loop beside the platform;
  * - one crossing in the village, before the station;
  * - a tunnel in the core of every mountain stretch and a bridge in the core of every river
  *   valley stretch;
@@ -57,10 +60,25 @@ interface FeatureBase {
   readonly end: number;
 }
 
+/** The side a stopped train's doors open on, in the direction of travel. The window looks right. */
+export type DoorSide = 'left' | 'right';
+
 /** A station: `start` and `end` are the platform's ends; the train stops with the window at `stop`, the middle. */
 export interface StationFeature extends FeatureBase {
   readonly kind: 'station';
   readonly stop: number;
+  /**
+   * The side its doors open on ({@link doorSide}): on the right, the platform is the one in the
+   * window; on the left it is behind the rider, and the window looks across the passing loop at
+   * the platform on its far side.
+   */
+  readonly doors: DoorSide;
+  /**
+   * The passing loop of a station with its doors on the left, from turnout to turnout, world
+   * distances (m); null where there is none. It runs LOOP_LEAD_M beyond the platform's ends,
+   * inside the spacing kept from every other feature. world/loop.ts has its track.
+   */
+  readonly loop: { readonly start: number; readonly end: number } | null;
 }
 
 /** A level crossing: the road runs across the line over [roadStart, roadEnd]; the aprons either side hold the barriers. */
@@ -94,12 +112,30 @@ const SALT_SPAN_LENGTH = 0x7301;
 const SALT_SPAN_AT = 0x7401;
 const SALT_CROSSING_COUNT = 0x7501;
 const SALT_CROSSING_AT = 0x7601;
+/** Such that seed 7's first station, the reference view's, has its doors on the right. */
+const SALT_DOORS = 0x7702;
 
 type Draft =
   | Omit<StationFeature, 'id' | 'segment'>
   | Omit<CrossingFeature, 'id' | 'segment'>
   | Omit<TunnelFeature, 'id' | 'segment'>
   | Omit<BridgeFeature, 'id' | 'segment'>;
+
+/**
+ * The sides of STATION_DOORS_BLOCK stations in a row: every order of STATION_DOORS_LEFT on the left
+ * and the rest on the right that, whichever follows whichever, never runs to more than three alike.
+ */
+const DOOR_PATTERNS = ['LRLRR', 'LRRLR', 'LRRRL', 'RLLRR', 'RLRLR', 'RLRRL'] as const;
+
+/**
+ * The side segment `k`'s station has its doors on: a pure function of the seed and the segment,
+ * from a random stream of its own, so nothing else on the line depends on it.
+ */
+export function doorSide(seed: number, k: number): DoorSide {
+  const block = Math.floor(k / STATION_DOORS_BLOCK);
+  const pattern = DOOR_PATTERNS[Math.floor(hash01(seed, block, SALT_DOORS) * DOOR_PATTERNS.length)]!;
+  return pattern[k - block * STATION_DOORS_BLOCK] === 'L' ? 'left' : 'right';
+}
 
 function crossingAt(centre: number): Draft {
   return {
@@ -139,7 +175,9 @@ function computeFeatures(seed: number, k: number): readonly LineFeature[] {
     STOP_BEFORE_SEGMENT_END_MIN_M -
     hash01(seed, k, SALT_STOP) * (STOP_BEFORE_SEGMENT_END_MAX_M - STOP_BEFORE_SEGMENT_END_MIN_M);
   const platform = PLATFORM_LENGTH_MIN_M + hash01(seed, k, SALT_PLATFORM) * (PLATFORM_LENGTH_MAX_M - PLATFORM_LENGTH_MIN_M);
-  placed.push({ kind: 'station', start: stop - platform / 2, end: stop + platform / 2, stop });
+  const doors = doorSide(seed, k);
+  const loop = doors === 'left' ? Object.freeze({ start: stop - platform / 2 - LOOP_LEAD_M, end: stop + platform / 2 + LOOP_LEAD_M }) : null;
+  placed.push({ kind: 'station', start: stop - platform / 2, end: stop + platform / 2, stop, doors, loop });
 
   // A crossing in the village, before the station.
   const village = stretches.at(-1) as BiomeStretch;
@@ -264,7 +302,7 @@ interface ChunkFeatureBase {
  * `(roadX0 + roadX1) / 2` (its lights and barrier masts).
  */
 export type ChunkFeature =
-  | (ChunkFeatureBase & { kind: 'station'; /** The stop point. */ stopX: number })
+  | (ChunkFeatureBase & { kind: 'station'; /** The stop point. */ stopX: number; /** The side its doors open on. */ doors: DoorSide })
   | (ChunkFeatureBase & { kind: 'crossing'; /** The road's edges. */ roadX0: number; roadX1: number })
   | (ChunkFeatureBase & { kind: 'tunnel' })
   | (ChunkFeatureBase & { kind: 'bridge' });
@@ -282,7 +320,7 @@ export function toChunkFeature(f: LineFeature, chunkStart: number): ChunkFeature
   const base = { id: f.id, segment: f.segment, x0: f.start - chunkStart, x1: f.end - chunkStart };
   switch (f.kind) {
     case 'station':
-      return { ...base, kind: 'station', stopX: f.stop - chunkStart };
+      return { ...base, kind: 'station', stopX: f.stop - chunkStart, doors: f.doors };
     case 'crossing':
       return { ...base, kind: 'crossing', roadX0: f.roadStart - chunkStart, roadX1: f.roadEnd - chunkStart };
     case 'tunnel':

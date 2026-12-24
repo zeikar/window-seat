@@ -35,8 +35,8 @@ describe("a name's accent", () => {
   });
 
   it('leaves the fall to です when the name has none', () => {
-    expect(arrivalLine(named('松山', 'まつやま'))).toContain("まつやまで'す。");
-    expect(arrivalLine(named('松橋', 'まつばし'))).toContain("まつ'ばしです。");
+    expect(arrivalLine(named('松山', 'まつやま'), 'right')).toContain("まつやまで'す。");
+    expect(arrivalLine(named('松橋', 'まつばし'), 'right')).toContain("まつ'ばしです。");
   });
 });
 
