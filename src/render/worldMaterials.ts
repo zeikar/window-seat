@@ -11,7 +11,9 @@ import {
   FURROW_WANDER,
   GARDEN_ROW_M,
   GROUND_TILE_M,
+  GRASS_CREEP_M,
   LAND_SWELL,
+  MIDDLE_BAND_MIN,
   LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
   RICE,
@@ -33,7 +35,7 @@ import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './at
 import { RELIEF_LAYER } from './bakeMaps';
 import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
-import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
+import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -159,6 +161,7 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
 ${RELIEF_GLSL}
+${CREEP_GLSL}
 ${RICE_ROWS_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 
@@ -270,8 +273,17 @@ void main() {
     form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
   }
   float level = clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + form) * sunLit, 0.0, 1.0);
+  // Along the railway the verge's grass has grown in under the first trees, in tongues ragged with its
+  // grain, in the near band's smaller tiles as it is there: neither ends on a line.
+  float grown = 0.0;
+  vec3 turf = vec3(0.0);
+  if (vKind > 9.5 && -vWorld.z < MIDDLE_FROM + CREEP_M) {
+    turf = texture2D(uGrass, vUv * (FIELD_TILE / GROUND_TILE)).rgb * uGrassTint;
+    float reach = CREEP_M * (0.1 + 0.85 * creep(vUv.x * FIELD_TILE));
+    grown = 1.0 - smoothstep(-0.35, 0.35, -vWorld.z - MIDDLE_FROM - reach + 4.0 * (turf.g - uGrassMid.g) + 0.8 * clumps.y);
+  }
   // Under the trees the sun comes in low between the trunks and lies in pools on the drifts.
-  if (vKind > 9.5) level = mix(level, 1.0, FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
+  if (vKind > 9.5) level = mix(level, 1.0, (1.0 - grown) * FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
   vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint * vSky;
   vec3 grass = texture2D(uGrass, vUv).rgb * uGrassTint;
@@ -321,7 +333,7 @@ void main() {
     // The floor of a forest or a grove (10): moss and fern, with drifts of leaf litter.
     float grain = (grass.r + grass.g + grass.b) / 3.0;
     float litter = smoothstep(-0.35, 0.45, clumps.y + 1.6 * (grain - 0.4));
-    color = mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain) * light + lift;
+    color = mix(mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain), mix(uGrassMid, turf, 0.7) * uFieldTint[1], grown) * light + lift;
   } else if (vKind > 7.5) {
     // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
     // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
@@ -457,6 +469,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
+      MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
+      CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
     },
     uniforms: {
       ...skyColorUniforms(look),
