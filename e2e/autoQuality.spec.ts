@@ -18,7 +18,9 @@ test.use({ viewport: SMALL_VIEWPORT });
 test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu follows', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./?seed=7&freeze=500&quality=auto');
+  // A ride, not a frozen view: only a ride leaves a callback undrawn to probe the display's refresh
+  // (Engine's onFrame), as it does for a rider.
+  await page.goto('./?seed=7&quality=auto');
   // Medium can hold the page for seconds under SwiftShader while it builds its pipelines at its
   // first draws, with or without auto (the stall auto's warm-up is for), after anywhere from 3
   // to 20 frames; a burst of frames follows as the queued ones flush. The 10 s run from that
