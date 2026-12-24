@@ -313,13 +313,14 @@ describe('World', () => {
             if (!(Math.abs(value) < positionLimit)) expect.fail(`${o.name} position ${i} is ${value} at ${d}`);
           }
         }
-        // Instance translations are chunk-local too: within a chunk, or a wire's reach past it.
+        // Instance translations are chunk-local too: within a chunk, or a wire's reach past it; a far layer's (#198, the fishing lights) within a far chunk, as its positions are.
         if (o instanceof InstancedMesh && o.visible) {
           const m = o.instanceMatrix.array;
+          const limit = o.name === 'fishing-lights' ? positionLimit : translationLimit;
           for (let i = 0; i < o.count; i++) {
             for (let k = 12; k <= 14; k++) {
               const t = m[i * 16 + k] ?? Number.NaN;
-              if (!(Math.abs(t) < translationLimit)) expect.fail(`${o.name} instance ${i} translation ${t} at ${d}`);
+              if (!(Math.abs(t) < limit)) expect.fail(`${o.name} instance ${i} translation ${t} at ${d}`);
             }
             instances++;
           }

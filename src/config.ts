@@ -1190,7 +1190,7 @@ export const BIRDS = {
   /** The swallows' loops: their middle over the fields and, where there is a coast, over the water's edge, how far they reach along the line and out, how low and high they fly (m), and a loop's time (s). */
   swallows: { lateralM: [21, 29], shoreLateralM: [42, 50], alongM: 13, outM: 5, heightM: [0.7, 3.4], loopS: [7.5, 9.5], flock: [2, 4] },
   /** The crows going home: how far out and high, how fast (m/s), how long their way over a place is before the next are due (m), and how many come, and after them half as many, half a way behind. */
-  homing: { lateralM: [52, 84], heightM: [9, 14], speed: 8, wayM: 320, flock: [5, 9] },
+  homing: { lateralM: [42, 62], heightM: [7.5, 10], speed: 8, wayM: 260, flock: [6, 9] },
 } as const;
 
 // Water (render/water/waterShading.ts; its material numbers are materials.ts's WATERS)

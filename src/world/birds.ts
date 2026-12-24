@@ -161,9 +161,9 @@ function homing(seed: number, at: number, r: Roll): Spec | null {
   const birds = Array.from({ length: count + Math.ceil(count / 2) }, (_, i): Bird => {
     const late = i >= count;
     const k = late ? i - count : i;
-    return { species: 'crow', pose: 0, x: at - (k * 3.4 + 5 * r(8 + i * 5)), lateral: lateral + 9 * (r(9 + i * 5) - 0.5) + 0.8 * k, y: height + 4.5 * (r(10 + i * 5) - 0.5), heading: 0, phase: phase + (late ? 0.5 : 0), own: r(12 + i * 5) };
+    return { species: 'crow', pose: 0, x: at - (k * 3.4 + 5 * r(8 + i * 5)), lateral: lateral + 9 * (r(9 + i * 5) - 0.5) + 0.8 * k, y: height + 3.6 * (r(10 + i * 5) - 0.5), heading: 0, phase: phase + (late ? 0.5 : 0), own: r(12 + i * 5) };
   });
-  return { at, reach: wayM / 2 + count * 5, lateral: lateral + 26, period: wayM / speed, radius: wayM, birds };
+  return { at, reach: wayM / 2 + count * 5, lateral: lateral + 20, period: wayM / speed, radius: wayM, birds };
 }
 
 const MAKERS: Readonly<Record<SightingKind, (seed: number, at: number, r: Roll) => Spec | null>> = { egrets, perched, kite, swallows, homing };
@@ -292,9 +292,9 @@ export function placeBird(s: Sighting, b: Bird, time: number, still: boolean, ou
   } else if (s.kind === 'homing') {
     const way = fract(time / s.period + b.phase);
     out.x += s.turn * (way - 0.5) * s.radius;
-    out.lateral += 26 * (way - 0.5);
-    out.y += 0.5 * Math.sin(t * 0.9 + 9 * b.own) + 5 * (way - 0.5);
-    out.heading = s.turn > 0 ? 0.06 : Math.PI - 0.06;
+    out.lateral += 14 * (way - 0.5);
+    out.y += 0.5 * Math.sin(t * 0.9 + 9 * b.own) + 3 * (way - 0.5);
+    out.heading = s.turn > 0 ? 0.05 : Math.PI - 0.05;
     // They come out of the distance and go into it.
     out.size = ease(way / 0.07) * ease((1 - way) / 0.07);
     out.roll = 0.1 * Math.sin(t * 0.7 + 5 * b.own);
