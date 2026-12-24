@@ -269,9 +269,10 @@ function plantParcel(
 
 /** The trees' footprints: the box round each crown, from the ground to the top. */
 export const treeFootprints: FootprintSource = (chunk, out) => {
-  for (const t of chunk.middle.trees) {
+  const { trees, stationTrees } = chunk.middle;
+  for (const [i, t] of [...trees, ...stationTrees].entries()) {
     out.push({
-      source: 'middle.trees',
+      source: i < trees.length ? 'middle.trees' : 'middle.stationTrees',
       kind: `tree-${t.kind}`,
       x0: t.x - t.crown,
       x1: t.x + t.crown,

@@ -1,7 +1,10 @@
 import {
+  BLOCK,
   FACING,
+  FORECOURT,
   HUT,
   LOOP_TRACK_SPACING_M,
+  MAKE_LAMP_POSTS,
   PLATFORM_BACK_LATERAL_M,
   PLATFORM_COPING_M,
   PLATFORM_EDGE_LATERAL_M,
@@ -10,11 +13,14 @@ import {
   PLATFORM_LENGTH_MAX_M,
   PLATFORM_SLAB_M,
   PLATFORM_TACTILE_M,
+  SHELTER,
+  STATION_BACKS,
   STATION_BENCH_DEPTH_M,
   STATION_BENCH_HEIGHT_M,
   STATION_BENCH_LATERAL_M,
   STATION_BENCH_LENGTH_M,
   STATION_BENCH_OFFSET_M,
+  STATION_BENCH_SEAT_M,
   STATION_BIN_DEPTH_M,
   STATION_BIN_HEIGHT_M,
   STATION_BIN_LATERAL_M,
@@ -28,8 +34,10 @@ import {
   STATION_BOARD_SPACING_M,
   STATION_BOARD_THICKNESS_M,
   STATION_BOARD_WIDTH_M,
+  STATION_CAT,
   STATION_EXIT_OFFSET_M,
   STATION_EXIT_WIDTH_M,
+  STATION_HOUSE,
   STATION_LAMP_DROP_M,
   STATION_LAMP_HEIGHT_M,
   STATION_LAMP_LATERAL_M,
@@ -53,6 +61,7 @@ import {
   STATION_PIPE_RADIUS_M,
   STATION_PLANTER_DEPTH_M,
   STATION_PLANTER_HEIGHT_M,
+  STATION_PLANTER_BEHIND_BOARD_M,
   STATION_PLANTER_LATERAL_M,
   STATION_PLANTER_LENGTH_M,
   STATION_PLANTER_OFFSET_M,
@@ -75,11 +84,16 @@ import {
   VENDING_LATERAL_M,
   VENDING_OFFSET_M,
   VENDING_WIDTH_M,
+  WAGON,
 } from '../config';
 import { hash01 } from '../sim/random';
+import { forecourt } from './forecourt';
+import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { featuresIn, ownsPoint, toChunkFeature, type ChunkFeature } from './line';
+import { stationLook, type StationLook } from './stationLooks';
 import { stationName, type StationName } from './stationNames';
+import type { VehicleLook } from './vehicles';
 
 /*
  * Station props (PLAN §6 "Stations"): what stands on each station's platform, as plain boxes in
@@ -100,6 +114,12 @@ import { stationName, type StationName } from './stationNames';
  * its far side. That one is the same platform further out (`across`), a barer one: boards, a waiting
  * hut on either side of the main board, a vending machine, benches, planters and lamp posts, open to
  * the sky (config.ts, `FACING` and `HUT`).
+ *
+ * That is a station of the makes `roof` and `hut` (world/stationLooks.ts). The others (#195) have the same
+ * platform, board and exit, and in place of the roof or the hut a small shelter, a station house behind the
+ * platform, an old goods wagon, a shelter of concrete, or nothing but the sky; along the back a railing,
+ * pickets, a hedge or a bed of flowers in brick; and, behind some, a forecourt (world/forecourt.ts). Every
+ * prop carries its station's look, which says how it is drawn. A look's `side` lays a station out in mirror image.
  *
  * A station across a chunk edge is in both chunks. The platform, the roof and the railing are
  * clipped to each chunk's [0, length); a single object (a pillar, a board, the bench, the guide
@@ -124,6 +144,15 @@ export const STATION_PROP_KINDS = [
   'bin',
   'weeds',
   'hut',
+  'house',
+  'wagon',
+  'block',
+  'cat',
+  'yard',
+  'bike-shed',
+  'post-box',
+  'car',
+  'palm',
 ] as const;
 export type StationPropKind = (typeof STATION_PROP_KINDS)[number];
 
@@ -135,6 +164,8 @@ interface StationPropBase {
   stopX: number;
   /** How far out its platform's own track lies from the main line (m): 0, or a passing loop's spacing. */
   across: number;
+  /** What its station looks like. */
+  style: StationLook;
   /**
    * The prop's box: along the line, chunk-local (m), x0 < x1; lateral, window side positive
    * (m); heights above the ground datum (m). Its footprint is exactly this box.
@@ -180,11 +211,18 @@ export interface StationHutProp extends StationPropBase {
   look: HutLook;
 }
 
-export interface StationPlainProp extends StationPropBase {
-  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut'>;
+/** A car parked on the forecourt, along the line; towards +x, or the other way. */
+export interface StationCarProp extends StationPropBase {
+  kind: 'car';
+  car: VehicleLook;
+  heading: 1 | -1;
 }
 
-export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationPlainProp;
+export interface StationPlainProp extends StationPropBase {
+  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car'>;
+}
+
+export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationPlainProp;
 
 /** Most props of each kind one chunk can hold (a chunk holds at most one station). */
 export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
@@ -194,8 +232,8 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   board: 5,
   bench: 1,
   vending: 1,
-  // Either side of the exit.
-  railing: 2,
+  // Either side of the exit, and past what stands in its line.
+  railing: 3,
   guide: 1,
   downpipe: Math.ceil(STATION_PILLARS / 2),
   lamp: STATION_PILLARS,
@@ -206,6 +244,15 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   // A tuft at every joint of the longest platform, at most.
   weeds: Math.ceil(PLATFORM_LENGTH_MAX_M / PLATFORM_SLAB_M) + 1,
   hut: 1,
+  house: 1,
+  wagon: 1,
+  block: 1,
+  cat: 1,
+  yard: 1,
+  'bike-shed': 1,
+  'post-box': 1,
+  car: 1,
+  palm: 1,
 };
 
 const WEED_SALT = 0x7eed;
@@ -236,13 +283,12 @@ export function pillarOffsets(): number[] {
   return out;
 }
 
-/** The roof's extent along the line, from the stop point (m): past the end pillars by the overhang. */
-export function roofSpan(): { from: number; to: number } {
+/** The roof's extent along the line, from the stop point (m), of a station laid out this way round: past the end pillars by the overhang. */
+export function roofSpan(side: 1 | -1 = 1): { from: number; to: number } {
   const offsets = pillarOffsets();
-  return {
-    from: (offsets[0] ?? 0) - STATION_ROOF_OVERHANG_M,
-    to: (offsets[offsets.length - 1] ?? 0) + STATION_ROOF_OVERHANG_M,
-  };
+  const from = (offsets[0] ?? 0) - STATION_ROOF_OVERHANG_M;
+  const to = (offsets[offsets.length - 1] ?? 0) + STATION_ROOF_OVERHANG_M;
+  return side > 0 ? { from, to } : { from: -to, to: -from };
 }
 
 /** The height of the roof's top at a lateral distance (m): it falls linearly from front to back. */
@@ -275,18 +321,19 @@ interface Site {
   readonly start: number;
   readonly length: number;
   readonly out: StationProp[];
-  readonly base: Pick<StationPropBase, 'station' | 'segment' | 'stopX' | 'across'>;
+  readonly look: StationLook;
+  readonly base: Pick<StationPropBase, 'station' | 'segment' | 'stopX' | 'across' | 'style'>;
 }
 
 type PlainKind = StationPlainProp['kind'];
 
 /**
- * The box of a thing on the platform (or `raise` above it), its middle `offset` from the stop and
- * its front at `lateral` from the platform's own track; null in every chunk but the one that owns
+ * The box of a thing on the platform (or `raise` above it), its middle `offset` from the stop
+ * (mirrored where the station is laid out the other way round) and its front at `lateral` from the platform's own track; null in every chunk but the one that owns
  * its middle.
  */
 function boxAt(site: Site, offset: number, width: number, lateral: number, depth: number, height: number, raise = 0): StationPropBase | null {
-  const x = site.f.stopX + offset;
+  const x = site.f.stopX + site.look.side * offset;
   if (!ownsPoint(site, x)) return null;
   const { base } = site;
   return {
@@ -310,7 +357,7 @@ function place(site: Site, kind: PlainKind, ...at: [offset: number, width: numbe
 const fits = (f: Station, offset: number, half: number): boolean => Math.abs(offset) + half <= (f.x1 - f.x0) / 2 - STATION_PROP_MARGIN_M;
 
 /** The platform and its railing: what lies in this chunk. */
-function pushPlatform({ f, length, out, base }: Site): void {
+function pushPlatform({ f, length, out, base, look }: Site): void {
   const clip0 = Math.max(f.x0, 0);
   const clip1 = Math.min(f.x1, length);
   if (clip1 <= clip0) return;
@@ -324,25 +371,40 @@ function pushPlatform({ f, length, out, base }: Site): void {
     bottom: 0,
     top: PLATFORM_HEIGHT_M,
   });
-  // The railing, either side of the exit's gap.
-  const exit0 = f.stopX + STATION_EXIT_OFFSET_M - STATION_EXIT_WIDTH_M / 2;
-  const exit1 = exit0 + STATION_EXIT_WIDTH_M;
-  for (const [from, to] of [
-    [clip0, Math.min(clip1, exit0)],
-    [Math.max(clip0, exit1), clip1],
-  ] as const) {
-    if (to <= from) continue;
-    out.push({
-      ...base,
-      kind: 'railing',
-      x0: from,
-      x1: to,
-      lateral0: base.across + STATION_RAILING_LATERAL_M - STATION_RAILING_SIZE_M / 2,
-      lateral1: base.across + STATION_RAILING_LATERAL_M + STATION_RAILING_SIZE_M / 2,
-      bottom: PLATFORM_HEIGHT_M,
-      top: PLATFORM_HEIGHT_M + STATION_RAILING_HEIGHT_M,
-    });
+  // The railing (or what stands in its place), open at the exit and where something else stands in its line.
+  const back = backBox(look);
+  const gaps = backGaps(look).map(([from, to]) => (look.side > 0 ? [f.stopX + from, f.stopX + to] : [f.stopX - to, f.stopX - from]) as [number, number]);
+  let from = clip0;
+  for (const [gap0, gap1] of [...gaps.sort((p, q) => p[0] - q[0]), [Infinity, Infinity] as const]) {
+    const to = Math.min(gap0, clip1);
+    if (to > from) out.push({ ...base, kind: 'railing', x0: from, x1: to, lateral0: base.across + back.lateral0, lateral1: base.across + back.lateral1, bottom: back.bottom, top: back.top });
+    from = Math.max(from, gap1);
   }
+}
+
+/** What runs along the platform's back: its box across the line. A hedge and a bed of flowers grow just past the platform's edge. */
+function backBox({ back, flowers }: StationLook): Pick<StationPropBase, 'lateral0' | 'lateral1' | 'bottom' | 'top'> {
+  const rail = STATION_RAILING_SIZE_M / 2;
+  const { pickets, hedge, brick } = STATION_BACKS;
+  const edge = PLATFORM_BACK_LATERAL_M;
+  switch (back) {
+    case 'rails':
+      return { lateral0: STATION_RAILING_LATERAL_M - rail, lateral1: STATION_RAILING_LATERAL_M + rail, bottom: PLATFORM_HEIGHT_M, top: PLATFORM_HEIGHT_M + STATION_RAILING_HEIGHT_M };
+    case 'pickets':
+      return { lateral0: STATION_RAILING_LATERAL_M - rail, lateral1: STATION_RAILING_LATERAL_M + rail, bottom: PLATFORM_HEIGHT_M, top: PLATFORM_HEIGHT_M + pickets.heightM };
+    case 'hedge':
+      return { lateral0: edge, lateral1: edge + hedge.depthM, bottom: PLATFORM_HEIGHT_M + hedge.footM, top: PLATFORM_HEIGHT_M + hedge.heightM };
+    case 'brick':
+      return { lateral0: edge, lateral1: edge + brick.depthM, bottom: PLATFORM_HEIGHT_M + brick.footM, top: PLATFORM_HEIGHT_M + brick.plantsM[flowers] };
+  }
+}
+
+/** Where the back is open, from and to, as offsets from the stop: at the exit, or along the station house it leads through, and behind a wagon. */
+export function backGaps({ make }: StationLook): [number, number][] {
+  if (make === 'house') return [[STATION_HOUSE.from, STATION_HOUSE.to]];
+  const gaps: [number, number][] = [[STATION_EXIT_OFFSET_M - STATION_EXIT_WIDTH_M / 2, STATION_EXIT_OFFSET_M + STATION_EXIT_WIDTH_M / 2]];
+  if (make === 'wagon') gaps.push([WAGON.offsetM - WAGON.lengthM / 2 - 0.15, WAGON.offsetM + WAGON.lengthM / 2 + 0.15]);
+  return gaps;
 }
 
 /** The name boards along the platform, their faces at `lateral`. */
@@ -378,24 +440,24 @@ function pushLampPost(site: Site, offset: number): void {
 
 /** Weeds, in a `share` of the slabs' joints along the kerb (by world position), clear of what stands there. */
 function pushWeeds(site: Site, share: number, taken: readonly (readonly [offset: number, half: number])[]): void {
-  const { seed, f, start } = site;
+  const { seed, f, start, look } = site;
   const w = STATION_WEED_WIDTH_M / 2;
   const kerb = PLATFORM_BACK_LATERAL_M - PLATFORM_KERB_WIDTH_M;
   for (let k = Math.ceil((start + Math.max(f.x0 + w, 0)) / PLATFORM_SLAB_M); ; k++) {
     const x = k * PLATFORM_SLAB_M - start;
     if (x > f.x1 - w || !ownsPoint(site, x)) break;
     if (hash01(seed, k, WEED_SALT) >= share) continue;
-    if (taken.some(([offset, half]) => Math.abs(x - f.stopX - offset) < half + w)) continue;
+    if (taken.some(([offset, half]) => Math.abs(look.side * (x - f.stopX) - offset) < half + w)) continue;
     const size = 0.6 + 0.4 * hash01(seed, k, WEED_SALT + 1);
-    place(site, 'weeds', x - f.stopX, 2 * w * size, kerb - 0.12, 0.12, STATION_WEED_HEIGHT_M * size);
+    place(site, 'weeds', look.side * (x - f.stopX), 2 * w * size, kerb - 0.12, 0.12, STATION_WEED_HEIGHT_M * size);
   }
 }
 
 /** A platform beside the train, its doors open on the right: a roof over its middle, and what stands under it. */
 function pushRoofed(site: Site): void {
-  const { f, length, out, base } = site;
+  const { f, length, out, base, look } = site;
   const stop = f.stopX;
-  const roof = roofSpan();
+  const roof = roofSpan(look.side);
   const roof0 = Math.max(stop + roof.from, f.x0, 0);
   const roof1 = Math.min(stop + roof.to, f.x1, length);
   if (roof1 > roof0) {
@@ -416,11 +478,10 @@ function pushRoofed(site: Site): void {
   const beam = roofTopAt(STATION_PILLAR_LATERAL_M) - STATION_ROOF_THICKNESS_M - PLATFORM_HEIGHT_M;
   for (const offset of pillarOffsets()) place(site, 'pillar', offset, 2 * pillar, STATION_PILLAR_LATERAL_M - pillar, 2 * pillar, beam - STATION_RAFTER_DEPTH_M);
   pushBoards(site, STATION_BOARD_LATERAL_M);
-  place(site, 'bench', STATION_BENCH_OFFSET_M, STATION_BENCH_LENGTH_M, STATION_BENCH_LATERAL_M, STATION_BENCH_DEPTH_M, STATION_BENCH_HEIGHT_M);
-  place(site, 'vending', VENDING_OFFSET_M, VENDING_WIDTH_M, VENDING_LATERAL_M, VENDING_DEPTH_M, VENDING_HEIGHT_M);
-  place(site, 'bin', STATION_BIN_OFFSET_M, STATION_BIN_WIDTH_M, STATION_BIN_LATERAL_M, STATION_BIN_DEPTH_M, STATION_BIN_HEIGHT_M);
-  place(site, 'notice', STATION_NOTICE_OFFSET_M, STATION_NOTICE_WIDTH_M, STATION_NOTICE_LATERAL_M, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
-  place(site, 'planter', STATION_PLANTER_OFFSET_M, STATION_PLANTER_LENGTH_M, STATION_PLANTER_LATERAL_M, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
+  pushBench(site, STATION_BENCH_OFFSET_M);
+  if (look.machine) pushMachine(site, VENDING_OFFSET_M);
+  if (look.notice) pushNotice(site, STATION_NOTICE_OFFSET_M);
+  if (look.planter) pushPlanter(site, STATION_PLANTER_OFFSET_M);
   pushGuide(site);
   // A pipe from the gutter down the side of every other pillar.
   const pipe = STATION_PIPE_RADIUS_M;
@@ -439,6 +500,32 @@ function pushRoofed(site: Site): void {
   ]);
 }
 
+/** A bench, and the cat asleep at one end of it. */
+function pushBench(site: Site, offset: number): void {
+  place(site, 'bench', offset, STATION_BENCH_LENGTH_M, STATION_BENCH_LATERAL_M, STATION_BENCH_DEPTH_M, STATION_BENCH_HEIGHT_M);
+  if (site.look.cat) pushCat(site, offset + 0.48, STATION_BENCH_LATERAL_M + 0.09, STATION_BENCH_SEAT_M + 0.0225);
+}
+
+/** The cat, `height` over the platform. */
+function pushCat(site: Site, offset: number, lateral: number, height: number): void {
+  const { lengthM, depthM, heightM } = STATION_CAT;
+  place(site, 'cat', offset, lengthM, lateral, depthM, heightM, height);
+}
+
+/** A vending machine with its bin, which stands on its `away` side. */
+function pushMachine(site: Site, offset: number, away = 1): void {
+  place(site, 'vending', offset, VENDING_WIDTH_M, VENDING_LATERAL_M, VENDING_DEPTH_M, VENDING_HEIGHT_M);
+  place(site, 'bin', offset + away * (STATION_BIN_OFFSET_M - VENDING_OFFSET_M), STATION_BIN_WIDTH_M, STATION_BIN_LATERAL_M, STATION_BIN_DEPTH_M, STATION_BIN_HEIGHT_M);
+}
+
+function pushNotice(site: Site, offset: number): void {
+  place(site, 'notice', offset, STATION_NOTICE_WIDTH_M, STATION_NOTICE_LATERAL_M, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
+}
+
+function pushPlanter(site: Site, offset: number, lateral: number = STATION_PLANTER_LATERAL_M): void {
+  place(site, 'planter', offset, STATION_PLANTER_LENGTH_M, lateral, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
+}
+
 /** The platform across a passing loop, the doors open on the left: open to the sky, with a waiting hut on one side of the main board. */
 function pushFacing(site: Site): void {
   const { seed, f, out } = site;
@@ -449,8 +536,7 @@ function pushFacing(site: Site): void {
   if (hut) out.push({ ...hut, kind: 'hut', look });
   pushLamp(site, look.side * HUT.offsetM, HUT.frontM + HUT.lampM, HUT.lampTopM, HUT.eavesM);
   pushBoards(site, FACING.boardM);
-  place(site, 'vending', away * FACING.vendingAt, VENDING_WIDTH_M, VENDING_LATERAL_M, VENDING_DEPTH_M, VENDING_HEIGHT_M);
-  place(site, 'bin', away * FACING.binAt, STATION_BIN_WIDTH_M, STATION_BIN_LATERAL_M, STATION_BIN_DEPTH_M, STATION_BIN_HEIGHT_M);
+  pushMachine(site, away * FACING.vendingAt, away);
   place(site, 'notice', away * FACING.noticeAt, STATION_NOTICE_WIDTH_M, FACING.noticeM, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
   place(site, 'bench', away * FACING.benchAt, STATION_BENCH_LENGTH_M, STATION_BENCH_LATERAL_M, STATION_BENCH_DEPTH_M, STATION_BENCH_HEIGHT_M);
   place(site, 'planter', FACING.planterAt, STATION_PLANTER_LENGTH_M, FACING.planterM, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
@@ -463,13 +549,104 @@ function pushFacing(site: Site): void {
   ]);
 }
 
+/** Where the bench, the machine, the notices and the planter of the makes below stand, as offsets from the stop, clear of the board, the exit and what shelters them; null where a make has none. */
+const FURNITURE: Readonly<Record<'bare' | 'shelter' | 'house' | 'old' | 'wagon' | 'block' | 'garden', { bench: number | null; machine: number; notice: number; planter: number }>> = {
+  bare: { bench: -3, machine: 0, notice: -4.75, planter: 5 },
+  shelter: { bench: null, machine: 3.5, notice: 6.3, planter: 0 },
+  house: { bench: 4.05, machine: -3.6, notice: -7, planter: 0 },
+  old: { bench: -3.2, machine: 0, notice: -5, planter: 0 },
+  wagon: { bench: 5.6, machine: 3.4, notice: 8.4, planter: 0 },
+  block: { bench: null, machine: 3.6, notice: 6.4, planter: 0 },
+  garden: { bench: -3.8, machine: -6.4, notice: 6.6, planter: 0 },
+};
+
+/** The other makes (#195): the same platform and boards, and another shelter, or none, with the look's own fittings. */
+function pushMade(site: Site, make: keyof typeof FURNITURE): void {
+  const { f, look, out } = site;
+  const at = FURNITURE[make];
+  const boardM = f.doors === 'left' ? FACING.boardM : STATION_BOARD_LATERAL_M;
+  pushBoards(site, boardM);
+  /** What stands there already, and how far to either side, for the weeds. */
+  const taken: (readonly [number, number])[] = [[STATION_EXIT_OFFSET_M, STATION_EXIT_WIDTH_M / 2]];
+  if (make === 'shelter') {
+    const { offsetM, widthM, frontM, backM } = SHELTER;
+    const box = boxAt(site, offsetM, widthM, frontM, backM - frontM, HUT.topM);
+    if (box) out.push({ ...box, kind: 'hut', look: { ...hutLook(site.seed, f.segment), halfOpen: false, side: look.side > 0 ? -1 : 1 } });
+    pushLamp(site, offsetM, frontM + HUT.lampM, HUT.lampTopM, HUT.eavesM);
+    if (look.cat) pushCat(site, offsetM + 0.85, backM - HUT.inset.back - 0.4, HUT.seat.height);
+    taken.push([offsetM, widthM / 2]);
+  }
+  if (make === 'house') {
+    const { from, to, eavesAtM, backM, eavesM, ridgeM } = STATION_HOUSE;
+    const box = boxAt(site, (from + to) / 2, to - from, eavesAtM, backM - eavesAtM, ridgeM);
+    // It stands on the ground.
+    if (box) out.push({ ...box, kind: 'house', bottom: 0 });
+    pushLamp(site, STATION_EXIT_OFFSET_M, eavesAtM + 0.55, eavesM - 0.12, eavesM + 0.1);
+    taken.push([(from + to) / 2, (to - from) / 2]);
+  }
+  if (make === 'wagon') {
+    const { offsetM, lengthM, frontM, backM, topM } = WAGON;
+    place(site, 'wagon', offsetM, lengthM, frontM, backM - frontM, topM);
+    taken.push([offsetM, lengthM / 2]);
+  }
+  if (make === 'block') {
+    const { offsetM, widthM, frontM, backM, topM } = BLOCK;
+    place(site, 'block', offsetM, widthM, frontM, backM - frontM, topM);
+    pushLamp(site, offsetM, frontM + 0.7, topM - 0.32, topM - 0.2);
+    if (look.cat) pushCat(site, offsetM + 1.95, backM - 0.5, 0);
+    taken.push([offsetM, widthM / 2]);
+  }
+  if (at.bench !== null) pushBench(site, at.bench);
+  if (look.machine) {
+    pushMachine(site, at.machine, Math.sign(at.machine));
+    taken.push([at.machine, VENDING_WIDTH_M / 2]);
+  }
+  if (look.notice) pushNotice(site, at.notice);
+  if (look.planter) pushPlanter(site, at.planter, at.planter === 0 ? boardM + STATION_PLANTER_BEHIND_BOARD_M : undefined);
+  // No path of tactile blocks over bare earth.
+  if (look.deck !== 'earth') pushGuide(site);
+  for (const offset of MAKE_LAMP_POSTS[make]) pushLampPost(site, offset);
+  pushWeeds(site, look.deck === 'earth' ? 0.8 : FACING.weedShare, taken);
+}
+
+/** The forecourt behind it: its ground, and what stands on it, from the ground up; as far out whichever platform is before it. */
+function pushForecourt(site: Site): void {
+  const { seed, f, start, look, out, base } = site;
+  const { ground, things } = forecourt(seed, f.segment, start + f.stopX, look);
+  if (!ground) return;
+  const middle = (ground.x0 + ground.x1) / 2 - start;
+  const { innerM, outerM } = FORECOURT;
+  if (ownsPoint(site, middle)) out.push({ ...base, kind: 'yard', x0: ground.x0 - start, x1: ground.x1 - start, lateral0: innerM, lateral1: outerM, bottom: 0, top: 0.03 });
+  for (const { kind, x, lateral, length, depth, height, roll, car } of things) {
+    if (!ownsPoint(site, x - start)) continue;
+    const box = { ...base, x0: x - start - length / 2, x1: x - start + length / 2, lateral0: lateral, lateral1: lateral + depth, bottom: 0, top: height };
+    if (kind === 'car') out.push({ ...box, kind, car: car!, heading: roll * 8 - Math.floor(roll * 8) < 0.5 ? 1 : -1 });
+    else out.push({ ...box, kind });
+  }
+}
+
+/** The trees behind the stations among `features`, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
+export function stationTrees(seed: number, features: readonly ChunkFeature[], start: number, length: number): Tree[] {
+  const out: Tree[] = [];
+  for (const f of features) {
+    if (f.kind !== 'station') continue;
+    for (const t of forecourt(seed, f.segment, start + f.stopX, stationLook(seed, f.segment)).trees) {
+      if (ownsPoint({ length }, t.x - start)) out.push({ ...t, x: t.x - start });
+    }
+  }
+  return out;
+}
+
 /** Push the props of one station in the chunk that starts at `start` and is `length` long. */
 function pushStation(seed: number, f: Station, start: number, length: number, out: StationProp[]): void {
   const across = f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0;
-  const site: Site = { seed, f, start, length, out, base: { station: f.id, segment: f.segment, stopX: f.stopX, across } };
+  const look = stationLook(seed, f.segment);
+  const site: Site = { seed, f, start, length, out, look, base: { station: f.id, segment: f.segment, stopX: f.stopX, across, style: look } };
   pushPlatform(site);
-  if (f.doors === 'left') pushFacing(site);
-  else pushRoofed(site);
+  if (look.make === 'hut') pushFacing(site);
+  else if (look.make === 'roof') pushRoofed(site);
+  else pushMade(site, look.make);
+  pushForecourt(site);
 }
 
 /**
