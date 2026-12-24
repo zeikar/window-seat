@@ -4,6 +4,7 @@ import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
+import type { StationProp } from '../world/stations';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
 import { capGlow, createGlowSquare, createGlowMaterial, GLOW, glowLight, glowShape, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
@@ -131,9 +132,9 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     if (cos > 0.5) streak('window', on, h.x, 1.6, -h.lateral + out, 1.1, 0.3);
   }
 
-  // On an open platform, up to its edge; under a roof it stays dry.
-  const onPlatform = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number, across: number): void => {
-    if (across === 0 && light !== 'tube') return;
+  // On a platform open to the sky, up to its edge; under a roof it stays dry.
+  const onPlatform = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number, { across, style }: StationProp): void => {
+    if (style.roofed && light !== 'tube') return;
     const [near, far] = [across + PLATFORM_EDGE_LATERAL_M, across + PLATFORM_BACK_LATERAL_M];
     wet.push(() => halos.add(GLOW.wet, light, moment, x, y, z, w, 3.2, strength, [-1e6, 1e6, -far, -near], PLATFORM_HEIGHT_M));
   };
@@ -145,7 +146,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       const on = stationLampMoment(chunk, x);
       halos.add(GLOW.wall, 'tube', on, x, p.kind === 'lamp' ? p.bottom : p.top - 0.15, -p.lateral0 + 0.05, 1.9, 0.75, 0.2);
       pools.add(GLOW.pool, 'tube', on, x, floor, z, 4.2, 2.6, 0.14);
-      if (p.kind === 'lamp-post') onPlatform('tube', on, x, p.top - 0.15, -p.lateral0, 0.4, 0.5, p.across);
+      if (p.kind === 'lamp-post') onPlatform('tube', on, x, p.top - 0.15, -p.lateral0, 0.4, 0.5, p);
     } else if (p.kind === 'hut') {
       // Its tube on the boards behind the seat, which a pool brings up in their own colour.
       pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, PLATFORM_HEIGHT_M + 1.6, -(p.lateral1 - HUT.inset.back) + 0.05, (p.x1 - p.x0) / 2 - HUT.inset.end, 1.6, 0.34);
@@ -160,7 +161,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, p.bottom + 1.5, -p.lateral0 - 0.45, 0.62, 1.1, 0.36);
     } else if (p.kind === 'vending') {
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
-      onPlatform('vending', stationVendingMoment, x, PLATFORM_HEIGHT_M + 1, -p.lateral0, 0.45, 0.5, p.across);
+      onPlatform('vending', stationVendingMoment, x, PLATFORM_HEIGHT_M + 1, -p.lateral0, 0.45, 0.5, p);
     }
   }
 

@@ -8,6 +8,11 @@ export interface Span {
   readonly end: number;
 }
 
+/** A platform, and whether it is open to the sky: then there is no roof for the rain to drum on and run off (rain.ts). */
+export interface PlatformSpan extends Span {
+  readonly open?: boolean;
+}
+
 export interface Crossing {
   /** The road's middle, which the lamps answer to, and the signal post with its bell. */
   readonly centre: number;
@@ -34,8 +39,8 @@ export interface Scenery {
   readonly tunnels: readonly Span[];
   readonly bridges: readonly Span[];
   /** The platforms under the window, and those it looks at across a passing loop, our own being behind the rider. */
-  readonly platforms: readonly Span[];
-  readonly facing: readonly Span[];
+  readonly platforms: readonly PlatformSpan[];
+  readonly facing: readonly PlatformSpan[];
   /** What our own wheels strike in the turnouts of a passing loop: the train's own sound (../joints.ts), found where the rest is. */
   readonly strikes: readonly Strike[];
   /** How far out the sea breaks (m), each SHORE_EVERY_M from `shoreFrom` on; NaN where there is none. */

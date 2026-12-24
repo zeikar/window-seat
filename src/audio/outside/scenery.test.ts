@@ -4,6 +4,7 @@ import { shoreLateral } from '../../world/coast';
 import { landUseAt } from '../../world/landuse';
 import { featuresIn, type DoorSide } from '../../world/line';
 import { strikesOf } from '../../world/loop';
+import { stationLook } from '../../world/stationLooks';
 import { cover, shoreAt, type Perches } from './scenery';
 import { sceneryBetween } from './survey';
 
@@ -18,7 +19,8 @@ describe('sceneryBetween', () => {
       expect(tunnels).toEqual(of('tunnel'));
       expect(bridges).toEqual(of('bridge'));
       const stations = (doors: DoorSide): unknown[] => line.flatMap((f) => (f.kind === 'station' && f.doors === doors ? [{ start: f.start, end: f.end }] : []));
-      expect(platforms).toEqual(stations('right'));
+      // Each with whether it is open to the sky, as its look says.
+      expect(platforms).toEqual(line.flatMap((f) => (f.kind === 'station' && f.doors === 'right' ? [{ start: f.start, end: f.end, open: !stationLook(seed, f.segment).roofed }] : [])));
       expect(facing).toEqual(stations('left'));
       expect(strikes).toEqual(line.flatMap((f) => (f.kind === 'station' ? strikesOf(f) : [])));
       expect(crossings.map(({ post }) => post)).toEqual(line.flatMap((f) => (f.kind === 'crossing' ? [crossingSignal(f.roadStart, f.roadEnd).postX] : [])));

@@ -4,7 +4,8 @@ import { strikesOf } from '../../world/loop';
 import { shoreLateral } from '../../world/coast';
 import { landUseAt, type ParcelKind } from '../../world/landuse';
 import { hash01 } from '../../sim/random';
-import { SHORE_EVERY_M, type Crossing, type Perches, type Scenery, type Span } from './scenery';
+import { stationLook } from '../../world/stationLooks';
+import { SHORE_EVERY_M, type Crossing, type Perches, type PlatformSpan, type Scenery, type Span } from './scenery';
 import { CICADAS, CRICKETS, FROGS, type ChorusTone } from './tone';
 
 // What the train passes that can be heard: read off the same world the window shows. Pure, but not for the audio thread.
@@ -17,7 +18,7 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
     frogs: perches(seed, FROGS, WET, [], YARD_GRASS_M, from, to),
     trees: perches(seed, CICADAS, TREES, stations, YARD_TREES_M, from, to),
     crickets: perches(seed, CRICKETS, GRASS, stations, YARD_GRASS_M, from, to),
-    crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as Span[], facing: [] as Span[], strikes: stations.flatMap(strikesOf),
+    crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as PlatformSpan[], facing: [] as PlatformSpan[], strikes: stations.flatMap(strikesOf),
     shoreFrom: from,
     shore: Float32Array.from({ length: Math.ceil((to - from) / SHORE_EVERY_M) + 1 }, (_, i) => shoreLateral(seed, Math.max(0, from + i * SHORE_EVERY_M)) ?? NaN),
   };
@@ -25,7 +26,11 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
     if (f.kind === 'crossing') {
       const { centreX, postX } = crossingSignal(f.roadStart, f.roadEnd);
       scenery.crossings.push({ centre: centreX, post: postX });
-    } else if (f.kind === 'station' && f.doors === 'left') scenery.facing.push({ start: f.start, end: f.end });
+    } else if (f.kind === 'station') {
+      // The platform behind the rider is out of sight, and roofed as far as the ear is told.
+      if (f.doors === 'left') scenery.facing.push({ start: f.start, end: f.end });
+      else scenery.platforms.push({ start: f.start, end: f.end, open: !stationLook(seed, f.segment).roofed });
+    }
     else scenery[SPANS[f.kind]].push({ start: f.start, end: f.end });
   }
   return scenery;
@@ -34,7 +39,7 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
 /** Nothing on the line is heard from farther than this (m). */
 export const HEARD_M = 250;
 
-const SPANS = { tunnel: 'tunnels', bridge: 'bridges', station: 'platforms' } as const;
+const SPANS = { tunnel: 'tunnels', bridge: 'bridges' } as const;
 
 const WET: readonly ParcelKind[] = ['paddy'];
 const TREES: readonly ParcelKind[] = ['grove', 'forest', 'orchard', 'hamlet'];
