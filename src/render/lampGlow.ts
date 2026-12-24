@@ -18,8 +18,8 @@ import { surfaceEnvSpecular, type Look } from './surface';
  * streak are light itself, and are added.
  */
 
-/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, and the train's own through its windows. */
-export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5 } as const;
+/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain. */
+export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6 } as const;
 export type GlowShape = (typeof GLOW)[keyof typeof GLOW];
 const COLOURS = Object.keys(LAMP_LIGHTS) as LampLight[];
 const TAG = 16;
@@ -39,6 +39,8 @@ export interface Glow {
   strength: number;
   /** Where it may fall: x0, x1, z0, z1 (chunk-local); null for anywhere. */
   clip: readonly [number, number, number, number] | null;
+  /** How high the wet ground lies it is mirrored in (m); 0 by default. */
+  ground?: number;
 }
 
 /**
@@ -64,18 +66,24 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + 6] = c ? c[2] : -1e6;
   out[o + 7] = c ? c[3] : 1e6;
   out[o + 8] = g.strength;
-  out[o + 9] = out[o + 10] = out[o + 11] = 0;
+  out[o + 9] = g.ground ?? 0;
+  out[o + 10] = out[o + 11] = 0;
   out[o + 12] = g.x;
   out[o + 13] = g.y;
   out[o + 14] = g.z;
   out[o + 15] = 1;
 }
 
+/** The shape and the light an instance's fourth number holds ({@link writeGlow}). */
+export const glowShape = (tag: number): number => Math.floor(tag / TAG);
+export const glowLight = (tag: number): LampLight => COLOURS[tag % TAG]!;
+
 const GLOW_VERTEX = /* glsl */ `
 uniform vec3 uColor;
 uniform vec3 uLampLights[${COLOURS.length}];
 uniform float uLampsOn;
 uniform float uLampPool;
+uniform float uWet;
 // For light that brings up what it falls on (1): over the light that lies there already.
 uniform float uLampOver;
 uniform vec3 uShadowTint;
@@ -105,19 +113,21 @@ void main() {
   // A lamp not lit is no size at all: nothing of it is drawn.
   float on = moment < 0.0 ? 1.0 : smoothstep(moment, moment + 0.02, uLampsOn);
   float power = on * uLampPool * instanceMatrix[2].x;
+  if (shape > 5.5) power *= uWet;
   vec3 at = instanceMatrix[3].xyz;
   // The eye, in the slot's frame (which mirrors the line: World.ts).
   vec3 eye = (cameraPosition - modelMatrix[3].xyz) / vec3(modelMatrix[0].x, modelMatrix[1].y, modelMatrix[2].z);
   vec3 local;
   if (shape < 1.5) local = at + vec3(q.x * size.x, 0.0, -q.y * size.y);
   else if (shape < 3.5) local = at + vec3(q * size, 0.0);
-  else if (shape < 4.5) {
-    // Mirrored in the water at the foot of the slot (y = 0): the point where the eye sees the lamp, drawn out towards the eye.
+  else if (shape < 4.5 || shape > 5.5) {
+    // Mirrored in the water at the foot of the slot (y = 0), or in wet ground at its height: the point where the eye sees the lamp, drawn out towards the eye.
     vec2 to = eye.xz - at.xz;
-    vec2 mid = at.xz + to * (at.y / (at.y + eye.y));
+    float ground = instanceMatrix[2].y;
+    vec2 mid = at.xz + to * ((at.y - ground) / (at.y + eye.y - 2.0 * ground));
     vec2 d = normalize(to);
     vec2 p = mid + d * (-q.y * size.y) + vec2(d.y, -d.x) * (q.x * size.x);
-    local = vec3(p.x, 0.03, p.y);
+    local = vec3(p.x, ground + 0.03, p.y);
   } else {
     // Along the train, out to the ends of its own ground and no farther: every slot in view lays one down.
     local = vec3(clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y), at.y, at.z - q.y * size.y);
@@ -125,7 +135,7 @@ void main() {
     vUv = q * 0.5 + 0.5;
   }
   if (power <= 0.0) local = at;
-  vWall = shape > 4.5 ? vec2(local.x - eye.x, local.z) : local.xz;
+  vWall = shape > 4.5 && shape < 5.5 ? vec2(local.x - eye.x, local.z) : local.xz;
   vLight = uLampLights[int(mod(tag, ${TAG}.0) + 0.5)] * power;
   // What is drawn is the surface's own colour in the shade's light: by the lamp's, over that.
   vLight /= mix(vec3(1.0), uShadowTint + uAmbient, uLampOver);
@@ -179,6 +189,11 @@ void main() {
       float across = max(1.0 - q.x * q.x * 1.3, 0.0);
       float ripple = abs(fract(vWall.y * 1.7 + 0.35 * sin(vWall.x * 2.3 + vWall.y)) - 0.5) * 2.0;
       level = across * across * e * smoothstep(0.75 * abs(q.y), 0.75 * abs(q.y) + 0.35, ripple + 0.1);
+    } else if (vShape > 5.5) {
+      // On wet ground: a soft streak, whole where water stands and dull between.
+      float across = max(1.0 - q.x * q.x, 0.0);
+      float lying = 0.5 + 0.25 * sin(1.9 * vWall.x + 1.7 * sin(1.3 * vWall.y)) + 0.25 * sin(4.3 * vWall.y);
+      level = across * across * e * (0.35 + 0.65 * smoothstep(0.35, 0.5, lying));
     } else {
       // The train's windows, one after another along it, thrown out on the ground: blurred the more the farther out.
       float far = 0.5 + 0.5 * q.y;
@@ -187,7 +202,7 @@ void main() {
       level = (1.0 - smoothstep(0.56 - blur, 0.56 + blur, along)) * smoothstep(0.0, 0.16, far) * (1.0 - smoothstep(0.45, 1.0, far)) * smoothstep(0.0, 0.3, 1.0 - q.x * q.x);
     }
     vec4 inside = vec4(vWall.x - vClip.x, vClip.y - vWall.x, vWall.y - vClip.z, vClip.w - vWall.y);
-    level *= vShape > 3.5 && vShape < 4.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
+    level *= (vShape > 3.5 && vShape < 4.5) || vShape > 5.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
     if (level <= 0.0) discard;
   }
   vec3 light = vLight * level;
@@ -212,10 +227,10 @@ const lights = COLOURS.map((name) => new Color(LAMP_LIGHTS[name]));
 
 /** A material of the glow's one program: `over` multiplies what it falls on, else the light is added. */
 export function createGlowMaterial(look: Look, color: number, blending: Partial<ShaderMaterial>, over = false): ShaderMaterial {
-  const { uLampsOn, uLampPool, uShadowTint, uAmbient } = look.uniforms;
+  const { uWet, uLampsOn, uLampPool, uShadowTint, uAmbient } = look.uniforms;
   return new ShaderMaterial({
     name: 'tunnel-lamp-glow',
-    uniforms: { uColor: { value: new Color(color) }, uLampLights: { value: lights }, uLampsOn, uLampPool, uShadowTint, uAmbient, uLampOver: { value: over ? 1 : 0 }, uLampCap: { value: 0 } } as Record<string, IUniform>,
+    uniforms: { uColor: { value: new Color(color) }, uLampLights: { value: lights }, uWet, uLampsOn, uLampPool, uShadowTint, uAmbient, uLampOver: { value: over ? 1 : 0 }, uLampCap: { value: 0 } } as Record<string, IUniform>,
     vertexShader: GLOW_VERTEX,
     fragmentShader: GLOW_FRAGMENT,
     transparent: true,
