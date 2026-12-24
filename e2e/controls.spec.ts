@@ -548,6 +548,15 @@ test.describe('fullscreen', () => {
   });
 });
 
+/**
+ * Pause the installed clock. It follows real time until then, and pauseAt refuses a time gone by:
+ * so to a minute on, which no busy machine takes between the two calls.
+ */
+async function pauseClock(page: Page): Promise<void> {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 60_000);
+}
+
 test('the UI and the cursor hide after 2.5 s without input and return on input', async ({ page }) => {
   const errors = collectErrors(page);
   await page.clock.install();
@@ -556,10 +565,8 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   const canvas = page.locator('#app canvas');
   const cursor = () => canvas.evaluate((el) => getComputedStyle(el).cursor);
   await expect(controls).toHaveCount(1);
-  // The installed clock follows real time until paused, and a software-rendered load is slow:
-  // pause it, then start the countdown from a known input.
-  const now = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(now + 500);
+  // A software-rendered load is slow: pause the clock, then start the countdown from a known input.
+  await pauseClock(page);
   await page.mouse.move(100, 100);
   await expect(controls).toBeVisible();
   expect(await cursor()).not.toBe('none');
@@ -613,8 +620,7 @@ test('the UI stays up while a keyboard user has focus in it or the mouse rests o
   // and wait out the fade before checking focus.
   const fade = () => page.waitForTimeout(400);
   await expect(controls).toHaveCount(1);
-  const now = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(now + 500);
+  await pauseClock(page);
 
   // Tab onto the first button: it keeps focus and the bar stays shown past the delay.
   await page.keyboard.press('Tab');
