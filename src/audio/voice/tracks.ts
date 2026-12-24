@@ -1,4 +1,4 @@
-import type { Beat, Delivery, Utterance } from './delivery';
+import type { Beat, Utterance } from './delivery';
 import type { Mora } from './kana';
 import { CONSONANTS, HI, NEUTRAL, PALATAL, VOWELS, type ConsonantSound, type Formants, type Hiss } from './phones';
 import type { Speaker } from './speakers';
@@ -69,7 +69,7 @@ export function drawTracks(utterance: Utterance, speaker: Speaker, mumble: numbe
   smooth(tracks.nose, 0.036);
   effort(tracks);
   smooth(care, 0.08);
-  sag(care, utterance, speaker.delivery.sag);
+  sag(care, utterance);
   for (const level of [tracks.voice, tracks.breath, ...tracks.hissLevel]) for (let n = 0; n < frames; n++) level[n]! *= care[n]!;
   smooth(tracks.voice, 0.014 + 0.012 * mumble);
   smooth(tracks.dark, 0.014);
@@ -265,15 +265,14 @@ function effort(t: Tracks): void {
 }
 
 /** The breath runs out: each one is loudest early on and sinks by so many decibels to its end. */
-function sag(level: Float32Array, { beats }: Utterance, [phrase, close]: Delivery['sag']): void {
+function sag(level: Float32Array, { beats }: Utterance): void {
   let from = 0;
   for (const beat of beats) {
     if (beat.first) from = beat.start;
     if (!beat.last) continue;
-    const by = beat.closes ? close : phrase;
     const first = Math.round(from / FRAME_S);
     const last = Math.min(level.length, Math.round(beat.end / FRAME_S));
-    for (let n = first; n < last; n++) level[n]! *= 10 ** ((-by * ((n - first) / (last - first)) ** 2) / 20);
+    for (let n = first; n < last; n++) level[n]! *= 10 ** ((-beat.sag * ((n - first) / (last - first)) ** 2) / 20);
   }
 }
 

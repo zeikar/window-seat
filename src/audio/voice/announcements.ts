@@ -41,13 +41,16 @@ export function arrivalLine(name: StationName, side: Side = 'right', swallowed =
   return mark(["まも'なく", `、${said}、${itIs(said)}。`, "おで'ぐちわ", `/${itIs(SIDES[side])}。`], swallowed);
 }
 
-/** Before the doors shut. */
+/**
+ * Before the doors shut. Said as a live guard says it: one line sinking evenly from its first word to its last, so
+ * ください climbs no more than a touch of its own, and both ends are quick.
+ */
 export function doorsLine(swallowed = -1): string {
-  return mark(["ど'あ", "/しまりま'す。", "ごちゅ'うい", '/', "くださ'い", '。'], swallowed);
+  return mark(["ど'あ", "/しまりま'す・。", "_ごちゅ'うい", '/', "_くださ'い", '・。'], swallowed);
 }
 
 /** At the station the ride opens at, where there is hardly time for more. */
-export const OPENING_LINE = "ど'あ/しまりま'す。";
+export const OPENING_LINE = "ど'あ/しまりま'す・。";
 
 /** Marks one of the words at the even places as swallowed. */
 function mark(parts: readonly string[], swallowed: number): string {
@@ -87,5 +90,5 @@ export function guardAnnouncement(what: Announcement, muffle: number): Samples {
   const rolling = what.line === 'arrival';
   const spoken = loudspeaker(say(text, inMood(GUARD, mood), { variation, mumble: MUMBLE * muffle }), { muffle, variation, rolling });
   if (what.line !== 'arrival') return spoken;
-  return join([inCarriage(levelled(chime(), 0.6 * LEVEL), 0.55), spoken], -OVER_CHIME);
+  return join([inCarriage(levelled(chime(), 1.2 * LEVEL), 0.55), spoken], -OVER_CHIME);
 }
