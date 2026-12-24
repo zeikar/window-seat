@@ -1876,6 +1876,89 @@ export const HUT = {
   halfOpen: 0.5,
 } as const;
 
+// Station makes (#195; world/stationLooks.ts, world/stations.ts, world/forecourt.ts)
+//
+// Everything above is the roofed platform and the one with the waiting hut. The rest take the same
+// platform, board and exit, and stand other things on it. Offsets are from the stop point, for a
+// station laid out the way round its look's `side` 1 has it, and mirrored along the line for −1. What
+// shelters a platform stands on the side away from the exit, clear of the board, near enough to be
+// seen whole or nearly: the window shows ±0.77 m along the line per metre of depth.
+
+/** A small wooden shelter: the waiting hut's build (HUT), narrower, its front eaves and back (m). */
+export const SHELTER = { offsetM: -3.6, widthM: 3.7, frontM: 4.5, backM: 6.42 } as const;
+/**
+ * A wooden station house behind the platform, standing on the ground, its floor level with the
+ * platform: its ends along the line; its front wall and its back; its eaves over the platform, and
+ * their height over it; the ridge's lateral and height; its passage, at the exit; the height of its
+ * walls' boarding; and its windows and doors: from, to, sill and head, offsets as above (m).
+ */
+export const STATION_HOUSE = {
+  from: -2.5,
+  to: 7.6,
+  frontM: 6.72,
+  backM: 11,
+  eavesAtM: 5.7,
+  eavesM: 2.3,
+  ridgeAtM: 8.9,
+  ridgeM: 3.5,
+  passageM: 1.5,
+  boardingM: 0.85,
+  windows: [
+    [-1.95, -0.75, 0.95, 1.75],
+    [3.2, 4.9, 0.95, 1.75],
+    [5.4, 7, 0.06, 1.85],
+  ],
+} as const;
+/** An old goods wagon, off its wheels and up on sleepers, to wait in: its middle, length, front, back, floor and top (m). */
+export const WAGON = { offsetM: -4.35, lengthM: 5.7, frontM: 5.05, backM: 7.3, floorM: 0.22, topM: 2.72 } as const;
+/** A shelter of concrete, open to the track, across a loop: its middle, width, front, back and top (m). */
+export const BLOCK = { offsetM: -5.1, widthM: 5, frontM: 4.7, backM: 6.4, topM: 2.45 } as const;
+/** What stands along the back in place of the railing: pickets; a hedge, and a brick bed with its flowers, both just past the platform's edge (m). */
+export const STATION_BACKS = {
+  pickets: { heightM: 0.95, spacingM: 0.28 },
+  hedge: { depthM: 0.6, heightM: 0.85, footM: -0.4 },
+  brick: { depthM: 0.7, heightM: 0.34, footM: -0.4, plantsM: { mixed: 0.85, hydrangeas: 0.95, sunflowers: 1.75 } },
+  /** How far either side of the stop the bed is planted (m): as far as the window shows it, and more. */
+  plantedM: 13,
+} as const;
+/** Where the other makes' lamp posts stand (m): the first in the window. */
+export const MAKE_LAMP_POSTS: Readonly<Record<'bare' | 'shelter' | 'house' | 'old' | 'wagon' | 'block' | 'garden', readonly number[]>> = {
+  bare: [3.9, 19, -17, 32, -32],
+  shelter: [5, 19, -17, 32, -32],
+  house: [-5.7, 17, -19, 32, -32],
+  old: [3.7, 18, -17, 32, -32],
+  wagon: [7, 19, -17, 32, -32],
+  block: [8.4, 19, -17, 32, -32],
+  garden: [4.7, 19, -15, 32, -32],
+};
+/** A cat asleep on a bench, or in a hut: its length, depth and height (m). */
+export const STATION_CAT = { lengthM: 0.42, depthM: 0.24, heightM: 0.2 } as const;
+/**
+ * The forecourt behind the fence: the laterals of its ground, off the railway's bank and short of the
+ * lane along the line; how far it runs along the line, and how little of it is worth laying (m); and
+ * the sizes of what stands on it: along the line, across it and up (m).
+ */
+export const FORECOURT = {
+  innerM: 12.6,
+  outerM: 19.7,
+  from: -2.5,
+  to: 13,
+  leastM: 5,
+  shed: { length: 3.8, depth: 1.9, height: 2.15, frontM: 15.4 },
+  postBox: { length: 0.44, depth: 0.44, height: 1.4, frontM: 16.4 },
+  palm: { length: 0.36, depth: 0.36, height: 6.2, crown: 1.9, frontM: 17.6 },
+  carM: 17.2,
+} as const;
+/** A small car of the light class, as those about the stations and at the crossings are: length, width and height (m). A light truck is KEI_TRUCK. */
+export const KEI_CAR = { length: 3.35, width: 1.48, height: 1.56 } as const;
+
+/**
+ * The car that waits at some of the crossings: the share of them with one; its middle from the road's −x
+ * edge, on the left of the road as it comes to the track; and the lateral of its front, back from the
+ * barrier (m).
+ */
+export const CROSSING_CAR = { share: 0.5, acrossM: 1.35, frontM: 15.2 } as const;
+
 // Level crossings (world/crossings.ts, render/crossings.ts)
 //
 // A crossing's road runs straight out from the line on the window side: over the track flush

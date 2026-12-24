@@ -26,6 +26,7 @@ import {
 } from '../config';
 import { canvasColor, NEUTRAL_ALBEDO, STATION, STATION_BOARD } from '../palette';
 import type { ChunkDescription } from '../world/generate';
+import type { BoardStripe } from '../world/stationLooks';
 import type { StationName } from '../world/stationNames';
 import { MAX_STATION_PROPS, type StationBoardProp } from '../world/stations';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
@@ -116,6 +117,8 @@ const BOARD_LAYOUT = {
   neighbourBaseline: 0.892,
 } as const;
 
+const STRIPES: Readonly<Record<BoardStripe, number>> = { green: STATION_BOARD.stripe, blue: STATION_BOARD.stripeBlue, red: STATION_BOARD.stripeRed };
+
 /**
  * Paint a station's name board on a `width` × `height` canvas: the panel, its frame and the
  * line-colour stripe, then, when `withText`, the name in kanji (large, spaced out), its reading
@@ -128,7 +131,7 @@ export function paintStationBoard(
   ctx: BoardContext,
   width: number,
   height: number,
-  board: { readonly name: StationName; readonly previous: StationName; readonly next: StationName },
+  board: { readonly name: StationName; readonly previous: StationName; readonly next: StationName; readonly style?: { readonly stripe: BoardStripe } },
   withText: boolean,
 ): void {
   const L = BOARD_LAYOUT;
@@ -139,7 +142,7 @@ export function paintStationBoard(
   ctx.fillRect(frame, frame, width - 2 * frame, height - 2 * frame);
   const stripeTop = Math.round(height * L.stripeTop);
   const stripeBottom = Math.round(height * L.stripeBottom);
-  ctx.fillStyle = canvasColor(STATION_BOARD.stripe);
+  ctx.fillStyle = canvasColor(STRIPES[board.style?.stripe ?? 'green']);
   ctx.fillRect(frame, stripeTop, width - 2 * frame, stripeBottom - stripeTop);
 
   // Arrows on the stripe, towards each neighbour: shapes, not glyphs (the subset has none).

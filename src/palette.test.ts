@@ -202,7 +202,7 @@ describe('palette guard', () => {
 /** The palette's tables of things' own colours. A new one belongs here only if no hour would paint it otherwise. */
 const OWN_COLOURS = [
   'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'GLASS_REFLECTION_NIGHT_OPACITY', 'LAMP_LIGHTS', 'POSTER', 'UI_COLORS', 'STATION', 'NOTICES',
-  'WEAR', 'STATION_BOARD', 'VENDING', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST', 'OTHER_TRAIN',
+  'WEAR', 'STATION_BOARD', 'STATION_SWATCHES', 'STATION_BRICK', 'VENDING', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST', 'OTHER_TRAIN',
 ];
 const HOURS = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, ACTIVE_PALETTE };
 
@@ -213,7 +213,7 @@ const LAMPS = [
   'CARRIAGE.sashLit',
   'TUNNEL.lamp', 'TUNNEL.lampGlow', 'POSTER.light', 'UI_COLORS.highlightOpacity', 'STATION.lampHousing', 'STATION.lampTube',
   'CROSSING.lampLit', 'CROSSING.lampUnlit', 'CROSSING.lampLight', 'CROSSING.lampShade', 'VILLAGE.windowLit',
-  'OTHER_TRAIN.headlamp', 'OTHER_TRAIN.tailLamp',
+  'OTHER_TRAIN.headlamp', 'OTHER_TRAIN.tailLamp', 'STATION_SWATCHES.glassLit', 'STATION_SWATCHES.lensLit', 'STATION_SWATCHES.tailLamp',
 ];
 
 describe('the hour guard', () => {
