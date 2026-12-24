@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SOUND_FADE } from '../config';
+import { RAIL_JOINT_SPACING, SOUND_FADE } from '../config';
 import { Ride } from '../sim/Ride';
 import { RideSound } from './RideSound';
 
@@ -207,7 +207,7 @@ describe('RideSound', () => {
     const [context] = contexts;
     expect(level(sound)).toBe(0);
     expect(told(context!, 'run')).toBe(0);
-    expect(told(context!, 'joint')! * 25 + told(context!, 'past')!).toBeCloseTo(ride.distance, 3);
+    expect(told(context!, 'joint')! * RAIL_JOINT_SPACING + told(context!, 'past')!).toBeCloseTo(ride.distance, 3);
     expect(context!.state).toBe('running');
     fadeOut();
     expect(context!.state).toBe('suspended');
@@ -221,7 +221,7 @@ describe('RideSound', () => {
     expect(level(sound)).toBe(0.4);
     // Rolling again before the first frame, from the very spot.
     expect(told(context!, 'run')).toBe(1);
-    expect(told(context!, 'joint')! * 25 + told(context!, 'past')!).toBeCloseTo(ride.distance, 3);
+    expect(told(context!, 'joint')! * RAIL_JOINT_SPACING + told(context!, 'past')!).toBeCloseTo(ride.distance, 3);
   });
 
   it('stays awake through a pause shorter than its fade', async () => {

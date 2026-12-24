@@ -24,11 +24,12 @@ export const GROWTH = 0.55;
 export const EARS = { apart: 0.0003, waitsBelow: 700, lean: 0.72, clear: 16000, shaded: 1700, middleBelow: 170, nearM: 4, floorM: 8 } as const;
 
 /**
- * What a wheel's sound loses on its way to the seat (train.ts), in dB a metre: through floors and
- * frames, `near` for the first `nearM` metres and `far` beyond; and along the open `gangway` between the
- * cars, by which the other car's near wheels come in only a little softer than our own.
+ * What a wheel's sound loses on its way to the seat (dB), by bogie from the train's front to its rear
+ * (BOGIES in train.ts), against our own front one, the nearest. The leading car's near bogie is hardly
+ * softer, along the open gangway. The train's end bogies stand clear of the rolling too: at each joint a
+ * two-car train knocks two, then four at the coupling, then two.
  */
-export const PATH = { near: 2, nearM: 10, far: 0.8, gangway: 0.65 } as const;
+export const LOSS = [6, 2.9, 0, 4.7] as const;
 
 /** One way a knock rings: pitch, level, and how fast it dies away (to 1/e). */
 export interface Mode {
@@ -87,7 +88,7 @@ export const KNOCK = {
  */
 export const ROLLING = {
   bands: [
-    { hz: 63, q: 1.1, level: 0.0651, power: 0.8, drift: 2.5, wave: 47 },
+    { hz: 63, q: 1.1, level: 0.165, power: 0.8, drift: 2.5, wave: 47 },
     { hz: 125, q: 1.1, level: 0.0783, power: 0.9, drift: 3, wave: 31 },
     { hz: 250, q: 1.1, level: 0.0482, power: 1, drift: 3, wave: 23 },
     { hz: 500, q: 1.1, level: 0.18, power: 1.1, drift: 2.5, wave: 37 },
@@ -103,13 +104,13 @@ export const ROLLING = {
    */
   width: { share: 0.48, from: 150 },
   /** The standing train's own breath: the fans, far off. */
-  still: { hz: 150, q: 0.5, level: 0.014 },
+  still: { hz: 150, q: 0.5, level: 0.011 },
 } as const;
 
 /**
  * The car's body (body.ts), now and then, at places the seed picks. A `level` of 0 leaves a part out.
  * - `thump`: a low note some time (`after`, s) after our front bogie's knock, at a `share` of the
- *   `strongest` joints (shares of all): about one joint in fifteen, every twenty-odd seconds at a cruise;
+ *   `strongest` joints (shares of all): about one joint in seven, every twenty-odd seconds at a cruise;
  * - `loose`: a fitting that rattles and a panel that creaks. One may sound in each stretch of `every`
  *   metres, at a `share` of them, for about `seconds`: `ticks` a second, from the first pace to the
  *   last, `uneven` by that share, sing at `hz` and are softened above `soft`. It lies `along` the car
@@ -117,7 +118,7 @@ export const ROLLING = {
  * - `jumpM`: a step along the line longer than this (m) passes nothing.
  */
 export const BODY = {
-  thump: { level: 0.07, hz: 60, pitch: 0.16, decay: 0.085, attack: 0.012, after: [0.42, 0.58], strongest: 0.3, share: 0.22 },
+  thump: { level: 0.07, hz: 60, pitch: 0.16, decay: 0.085, attack: 0.012, after: [0.42, 0.58], strongest: 0.3, share: 0.45 },
   loose: [
     { level: 3.5, hz: [1250, 2150], q: 5, soft: 2600, ticks: [26, 17], uneven: 0.5, seconds: 0.42, every: 310, share: 0.6, along: 2.2, out: 1.4, salt: 0x6b10 },
     { level: 5, hz: [520, 890, 1480], q: 6, soft: 1800, ticks: [58, 92], uneven: 0.07, seconds: 0.36, every: 470, share: 0.6, along: -2.6, out: 1.2, salt: 0x6b20 },
@@ -131,7 +132,7 @@ export const BODY = {
  * so that it climbs with the speed and falls back at each change to fewer.
  */
 export const DRIVE = {
-  level: 0.17,
+  level: 0.125,
   /** The rolling takes over: from the first speed to the second (m/s) the song falls to `far` of itself. */
   fades: { from: 4, to: 15, far: 0.17 },
   /**
@@ -191,7 +192,7 @@ export const DRIVE = {
   /** Between them, this share. */
   between: 0.3,
   /** Below the first (Hz) a case hardly sounds; above the second the floor lets little through. */
-  passes: [240, 720],
+  passes: [240, 600],
   /** The field's own hum, at twice its frequency. */
   hum: 0.16,
   /** The gears: teeth meeting a metre, and their level against the song's. */
@@ -208,7 +209,7 @@ export const BRAKE = {
 } as const;
 
 /**
- * The whole mix: `level` brings it to about −20 LUFS on a ride; `knee` is how high (of full scale)
+ * The whole mix: `level` brings it to about −26 LUFS from one stop to the next, with room for the strongest knocks; `knee` is how high (of full scale)
  * the limiter lets it through untouched, and `ceiling` what no sample passes (about −1 dB).
  */
 export const MIX = { level: 1.55, knee: 0.65, ceiling: 0.88 } as const;

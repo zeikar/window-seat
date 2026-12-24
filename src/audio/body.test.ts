@@ -30,8 +30,8 @@ function heard(metres: number, { seed = 7, from = 1000, rate = 12_000 } = {}): n
 describe("the car's body", () => {
   it('thumps seldom, after strong knocks only, and at the same joints again', () => {
     const thumps = JOINTS.filter((joint) => thumpsAt(7, joint));
-    expect(thumps.length / JOINTS.length).toBeGreaterThan(0.03);
-    expect(thumps.length / JOINTS.length).toBeLessThan(0.12);
+    expect(thumps.length / JOINTS.length).toBeGreaterThan(0.08);
+    expect(thumps.length / JOINTS.length).toBeLessThan(0.2);
     for (const joint of thumps) expect(jointStrength(7, joint)).toBeGreaterThan(1 - BODY.thump.strongest);
     expect(JOINTS.filter((joint) => thumpsAt(8, joint))).not.toEqual(thumps);
   });
