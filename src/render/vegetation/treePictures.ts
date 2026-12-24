@@ -56,11 +56,11 @@ export const OUTLINES: Readonly<Record<Exclude<TreeStyle, 'canopy'>, { readonly 
   bamboo: { up: [0, 0.28, 1], half: [0.25, 1, 1.01] },
   bush: { up: [0, 0.54, 0.88], half: [1.02, 0.98, 0.35] },
   under: { up: [0, 0.68, 0.86], half: [0.98, 0.98, 0.81] },
-  susuki: { up: [0, 0.5, 1], half: [0.55, 1, 1] },
-  weeds: { up: [0, 0.5, 0.92], half: [0.98, 1, 0.85] },
-  kudzu: { up: [0, 0.55, 0.92], half: [1, 1, 0.7] },
-  hydrangea: { up: [0, 0.5, 0.96], half: [0.85, 1, 0.6] },
-  lilies: { up: [0, 0.62, 0.97], half: [0.7, 1, 0.95] },
+  susuki: { up: [0, 0.25, 0.95], half: [0.8, 1, 0.94] },
+  weeds: { up: [0, 0.45, 0.9], half: [0.96, 0.98, 0.85] },
+  kudzu: { up: [0, 0.5, 0.9], half: [0.97, 0.96, 0.5] },
+  hydrangea: { up: [0, 0.5, 0.9], half: [0.86, 0.87, 0.45] },
+  lilies: { up: [0, 0.45, 1], half: [0.6, 0.87, 0.84] },
 };
 
 interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** Left out of the whole tree's picture, which is seen from afar. */ fine?: boolean; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }

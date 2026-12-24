@@ -1,5 +1,5 @@
 import { type BufferGeometry, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Points, type ShaderMaterial } from 'three';
-import { FENCE_HALF_M, FENCE_RAIL_HEIGHTS, FENCE_RAIL_SIZE, FENCE_WIRES, LINE_POSTS } from '../config';
+import { FENCE_HALF_M, FENCE_HEIGHT_M, FENCE_RAIL_HEIGHTS, FENCE_RAIL_SIZE, FENCE_WIRES, LINE_POSTS } from '../config';
 import { FENCE } from '../palette';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
@@ -74,8 +74,9 @@ export class VergeFence {
       this.put(p.x, p.lean, along, 0, p.height, p.lateral, across);
       if (p.kind !== 'ranch' || !p.next || p.broken) continue;
       const long = p.next.x - p.x;
-      for (const h of FENCE_RAIL_HEIGHTS) {
-        // Along the line, falling or rising from post to post.
+      for (const up of FENCE_RAIL_HEIGHTS) {
+        // Along the line, falling or rising from post to post: at its height on the tallest of them.
+        const h = up / FENCE_HEIGHT_M.ranch[1];
         const rise = h * (p.next.height - p.height);
         scratch.set(long / 2, 0, 0, p.x + long / 2, rise / 2, FENCE_RAIL_SIZE, 0, h * p.height + rise / 2 - FENCE_RAIL_SIZE / 2, 0, 0, 0.3 * FENCE_RAIL_SIZE, -(p.lateral - across), 0, 0, 0, 1);
         this.add();

@@ -205,7 +205,7 @@ const ALL = { lateral0: -Infinity, lateral1: Infinity };
  * station (with its loop), crossing, bridge and tunnel, and every road that comes in over the verge, by
  * `margin` (m) either side.
  */
-function inTheWay(seed: number, from: number, to: number, margin: number): LandBox[] {
+export function inTheWay(seed: number, from: number, to: number, margin: number): LandBox[] {
   const boxes: LandBox[] = [];
   for (const f of featuresIn(seed, from - 200, to + 200)) {
     const { start, end } = f.kind === 'station' && f.loop ? f.loop : f;

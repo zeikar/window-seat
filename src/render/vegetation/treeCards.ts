@@ -197,7 +197,8 @@ void main() {
     vWood[1] = uBark[1];
     if (plant >= 0) {
       // In the wood's place its flowers, in the hour's own light and shade.
-      tone *= uPlantLeaves[plant];
+      // Near and low, they stand on the ground they grow from, and go as dark as it does with the hour's light.
+      tone *= uPlantLeaves[plant] * mix(0.42, 1.0, min(2.2 * dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)), 1.0));
       vec3 bloom = mix(uPlantBlooms[2 * plant], uPlantBlooms[2 * plant + 1], a.w);
       vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
       vWood[1] = bloom * (uSunColor + uAmbient);
@@ -256,6 +257,8 @@ void main() {
   float turned = dot(vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0))), vKey.xyz);
   float sun = sunShadow();
   float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun), 0.4, vGreens[3].a);
+  // The verge's go by close and fast: their masses are held nearer one another.
+  if (vKey.w < 0.0) light = mix(light, 0.42, 0.25);
   vec3 color = mix(vGreens[0].rgb, vGreens[1].rgb, smoothstep(0.2, 0.6, t.b));
   color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
   color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
