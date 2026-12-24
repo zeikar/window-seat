@@ -112,6 +112,9 @@ export class Ride {
   private decel = 0;
   /** Dwell time left while stopped (s). */
   private dwellLeft = 0;
+  /** Where it stands or last stood (m), null before its first stop, and for how long it did (s). */
+  private stoodAtNow: number | null = null;
+  private stoodNow = 0;
   /** Scratch output of {@link probe}: distance and speed a time ahead, without allocating. */
   private probeDistance = 0;
   private probeSpeed = 0;
@@ -135,6 +138,7 @@ export class Ride {
       this.dwellLeft = Math.max(0, options.startDwell ?? OPENING_DWELL_S);
       this.plan = start;
       this.planned = true;
+      this.stoodAtNow = start.stop;
     }
   }
 
@@ -162,6 +166,16 @@ export class Ride {
   /** Dwell time left while STOPPED (s); 0 in any other state. */
   get dwellRemaining(): number {
     return this.rideState === 'STOPPED' ? this.dwellLeft : 0;
+  }
+
+  /** Where it stands or last stood (m along the line): null before its first stop and after a jump along the line. */
+  get stoodAt(): number | null {
+    return this.stoodAtNow;
+  }
+
+  /** How long it has stood there (s): the whole of its dwell once it has left. */
+  get stood(): number {
+    return this.stoodNow;
   }
 
   /**
@@ -208,6 +222,8 @@ export class Ride {
     this.plan = null;
     this.planned = false;
     this.dwellLeft = 0;
+    this.stoodAtNow = null;
+    this.stoodNow = 0;
     if (this.rideState !== 'RUNNING') this.rideState = this.speed < this.target ? 'DEPARTING' : 'RUNNING';
   }
 
@@ -293,6 +309,8 @@ export class Ride {
       this.speed = 0;
       this.rideState = 'STOPPED';
       this.dwellLeft = this.dwellTime;
+      this.stoodAtNow = this.brakeTo;
+      this.stoodNow = 0;
       return h - toStop;
     }
     this.speed -= this.decel * h;
@@ -305,9 +323,11 @@ export class Ride {
   private dwell(h: number): number {
     if (h < this.dwellLeft) {
       this.dwellLeft -= h;
+      this.stoodNow += h;
       return 0;
     }
     const left = h - this.dwellLeft;
+    this.stoodNow += this.dwellLeft;
     this.dwellLeft = 0;
     this.rideState = 'DEPARTING';
     // The next station is the first whose stop lies beyond this one.

@@ -551,7 +551,8 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0
  *   directions are tried at each vertex;
  * - `sunWrap`: the `N·L` by
  *   which it is full, its terminator soft below that; `edge`, `edgeSpread`: the half-width (m) of its
- *   shadows' soft edges at the glass, and what each metre from it adds;
+ *   shadows' soft edges at the glass, and what each metre from it adds; `passingEdge`: the same of another
+ *   train's ends, out beside us (#177);
  * - `glossBelow`: surfaces smoother than this reflect the room; `blur`: how far their brushing
  *   blurs the windows in it; `across`: how bright the windows across the aisle are to the one ahead;
  *   `along`: how much dimmer the room is along the car;
@@ -568,6 +569,7 @@ export const CABIN = {
   sunWrap: 0.45,
   edge: 0.012,
   edgeSpread: 0.07,
+  passingEdge: 0.35,
   glossBelow: 0.5,
   blur: 0.14,
   across: 0.85,

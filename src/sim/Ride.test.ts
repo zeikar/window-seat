@@ -306,6 +306,24 @@ describe('station stops', () => {
     expect(braking.distance).toBe(STATION.stop);
   });
 
+  it('tells where it stands or last stood, and for how long, the same at any step (#177)', () => {
+    for (const dt of [1 / 60, 1 / 24, 0.1]) {
+      const ride = new Ride({ stops: only(STATION), distance: STATION.stop - 200 });
+      expect([ride.stoodAt, ride.stood]).toEqual([null, 0]);
+      let last = 0;
+      while (ride.state !== 'RUNNING' || ride.distance < STATION.stop) {
+        ride.update(dt);
+        expect(ride.stood).toBeGreaterThanOrEqual(last);
+        last = ride.stood;
+        if (ride.state === 'STOPPED') expect(ride.stood + ride.dwellRemaining).toBeCloseTo(STATION_DWELL_S, 9);
+        expect(ride.stoodAt).toBe(ride.state === 'BRAKING' || ride.distance < STATION.stop ? null : STATION.stop);
+      }
+      expect(ride.stood).toBeCloseTo(STATION_DWELL_S, 9);
+      ride.resetStops();
+      expect([ride.stoodAt, ride.stood]).toEqual([null, 0]);
+    }
+  });
+
   it('takes a speed change while braking or stopped as the speed to depart towards', () => {
     const ride = new Ride({ stops: only(STATION) });
     runUntil(ride, 1 / 60, (r) => r.state === 'BRAKING', 100);

@@ -727,22 +727,26 @@ void main() {
 }
 `;
 
-/** The window glass: a faint flat tint over the view. */
-function glassMesh(): Mesh {
-  const shape = new Shape();
-  windowOutline(shape, 0);
-  const geometry = new ShapeGeometry(shape, CURVE_SEGMENTS);
-  geometry.translate(0, 0, WALL_Z - WINDOW.wallThickness + 0.004);
-  const material = new ShaderMaterial({
+/** A flat tint on glass, all in one program. */
+export function createGlassMaterial(color: number, opacity: number): ShaderMaterial {
+  return new ShaderMaterial({
     name: 'carriage-glass',
-    uniforms: { uColor: { value: new Color(CARRIAGE.glass) }, uOpacity: { value: GLASS_TINT_OPACITY } },
+    uniforms: { uColor: { value: new Color(color) }, uOpacity: { value: opacity } },
     vertexShader: GLASS_VERTEX,
     fragmentShader: GLASS_FRAGMENT,
     transparent: true,
     ...GLASS_BLENDING,
     depthWrite: false,
   });
-  const mesh = new Mesh(geometry, material);
+}
+
+/** The window glass: a faint flat tint over the view. */
+function glassMesh(): Mesh {
+  const shape = new Shape();
+  windowOutline(shape, 0);
+  const geometry = new ShapeGeometry(shape, CURVE_SEGMENTS);
+  geometry.translate(0, 0, WALL_Z - WINDOW.wallThickness + 0.004);
+  const mesh = new Mesh(geometry, createGlassMaterial(CARRIAGE.glass, GLASS_TINT_OPACITY));
   mesh.name = 'carriage-glass';
   return mesh;
 }

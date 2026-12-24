@@ -409,6 +409,27 @@ export const BUDGET_FACTORS: Readonly<
  */
 export const FACING_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 3_500, high: 8_000, ultra: 8_000 };
 
+/**
+ * A frame with another train before the window (#177), at the view where one can be met (`facing`; none stands there on
+ * the ride): the triangles without it and with it at its most, its cars' coupling a little past the middle (its front
+ * MEETING_WORST_M behind it), less the grass's and the trees', at 640×360 at the golden hour; and what it adds by
+ * night, with its own lamps' light. It adds 3 draws on Low, 4 on Medium and 5 on High and Ultra (the sun's cascades
+ * draw it too), two more by night, and no program, texture or target.
+ */
+export const MEETING_FRAME: Readonly<Record<QualityPreset, { readonly without: number; readonly with: number; readonly byNight: number }>> = {
+  low: { without: 40_734, with: 42_366, byNight: 1_664 },
+  medium: { without: 59_882, with: 61_642, byNight: 1_792 },
+  high: { without: 81_992, with: 83_880, byNight: 1_920 },
+  ultra: { without: 81_994, with: 83_882, byNight: 1_920 },
+};
+export const MEETING_WORST_M = -16;
+
+/**
+ * What a frame with another train before the window may draw over its view's triangles (#177): the least hundred that
+ * holds it. For those few seconds alone: the views' own limits stay as they are.
+ */
+export const MEETING_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 1_700, medium: 1_800, high: 2_000, ultra: 2_000 };
+
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down, and what {@link FACING_TRIANGLES} allows. */
 function budgetAt(preset: QualityPreset, view: ReferenceViewName): RenderBudget {
   const f = BUDGET_FACTORS[preset];

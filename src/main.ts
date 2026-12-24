@@ -44,6 +44,7 @@ import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
+import { MeetingWatch } from './world/meetings';
 import { nextStop } from './world/line';
 import { strikesNear } from './world/loop';
 
@@ -167,6 +168,11 @@ const engine = new Engine({
     // First, so that everything below follows the hour this frame puts in force.
     day.update(dt, engine.ride.distance, engine.ride.speed);
     hour.update();
+    // The other train first: the carriage's light follows it.
+    meeting.update(engine.ride, motion.reduced);
+    world.otherTrain.front = meeting.front;
+    world.otherTrain.runs = meeting.meeting?.kind === 'through';
+    world.otherTrain.beside(engine.ride.distance, ours);
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera, engine.ride.distance);
     // A refresh of the sky light under way captures one face a frame, then filters.
@@ -189,7 +195,11 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
-sun.addTrainBody(createTrainShadowBody(carriage.straps.material));
+const trainBody = createTrainShadowBody(carriage.straps.material);
+sun.addTrainBody(trainBody);
+// The other train at a passing loop (#177): where it is, and what it does to our own carriage.
+const meeting = new MeetingWatch(seed);
+const ours = { passing: carriage.cabin.passing, shadow: trainBody };
 sky.setOutputDither(engine.renderPath === 'direct');
 // The sky light, on the path in force (its capture draws the sky, its clouds put where this ride
 // starts), and the surfaces' defines for
@@ -311,7 +321,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours);
 }
 
 function formatStats(stats: FrameTimeStats): string {

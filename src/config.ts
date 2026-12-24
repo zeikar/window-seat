@@ -944,6 +944,32 @@ export const LOOP_LEAD_M = FEATURE_SPACING_M;
 /** Between the rails (m): where the loop's track is this far off, its rail crosses the main line's, at the turnout's frog. */
 export const TRACK_GAUGE_M = 1.067;
 /**
+ * The other train (#177; world/meetings.ts, render/otherTrain.ts): two cars and the coupling between them, and its
+ * body's half-width (m). It keeps the loop's gauge (GAUGE_BODY_HALF_WIDTH) with room to spare.
+ */
+export const OTHER_TRAIN_CAR_M = 18.6;
+export const OTHER_TRAIN_COUPLING_M = 0.62;
+export const OTHER_TRAIN_M = 2 * OTHER_TRAIN_CAR_M + OTHER_TRAIN_COUPLING_M;
+export const OTHER_TRAIN_HALF_WIDTH_M = 1.42;
+/**
+ * Where it is met, and when (s from our stop). `shares`: of the stations with a loop, how many have each kind of
+ * meeting (the rest have none). `through`: when its front passes the middle of our window, and how fast it runs
+ * (m/s, 47 to 58 km/h). `stops`: when it comes to rest, well before we leave. `waits`: when it pulls away, soon
+ * enough to be gone well before we do. `rate`: how hard it brakes and pulls (m/s²). `rest`: how far ahead of the
+ * middle of our window its front stands (m), a window of its own across from ours; the train that stops is passed at
+ * more of its length as we leave, the one that waits as we arrive. `reach`: how far either side of our window it is
+ * drawn at all (m), farther than it is seen, for its shadow and its light.
+ */
+export const MEETING = {
+  shares: { through: 0.25, stops: 0.25, waits: 0.25 },
+  through: { at: [6.5, 8], speed: [13, 16] },
+  stops: { at: [13, 14] },
+  waits: { at: [3.5, 4.5] },
+  rate: 0.85,
+  rest: { stops: -9.01, waits: 9.01 - OTHER_TRAIN_M },
+  reach: 30,
+} as const;
+/**
  * A level crossing: the road's width along the line, and the apron each side of it that holds
  * the barrier masts and warning lights (m). The crossing's extent is the road plus both aprons.
  */

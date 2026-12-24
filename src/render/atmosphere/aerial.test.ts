@@ -392,9 +392,15 @@ describe('the shared chunk', () => {
     setTreeQuality(look, 'high');
     // Lit by lamps inside the tunnel, a few metres from the eye.
     const inside = new Set(['tunnel-wall', 'tunnel-lamp', 'tunnel-lamp-glow']);
+    // The light on another train's panes (#177), drawn with our own glass's program: 2.5 m from our window, with no
+    // air to speak of between. The train itself takes the shared chunk like everything else.
+    const panes = 'other-train-glare';
+    const names = new Set<string>();
     const seen = new Set<string>();
     world.object.traverse((object) => {
       if (!(object instanceof Mesh)) return;
+      names.add(object.name);
+      if (object.name === panes) return;
       for (const material of [object.material].flat() as ShaderMaterial[]) {
         seen.add(material.name);
         if (inside.has(material.name)) continue;
@@ -409,6 +415,7 @@ describe('the shared chunk', () => {
       }
     });
     expect([...seen]).toEqual(expect.arrayContaining(['surface', 'surface-outline', 'ground', 'waterside', 'ridge', 'tunnel-hill', 'grass', 'painted-trees']));
+    expect([...names]).toEqual(expect.arrayContaining([panes, 'other-train', 'other-train-inside']));
     world.dispose();
   });
 

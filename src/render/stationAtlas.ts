@@ -10,7 +10,7 @@ import {
   STATION_NOTICE_WIDTH_M,
 } from '../config';
 import type { SurfaceKey } from '../materials';
-import { NOTICES, STATION, STATION_BOARD, VENDING } from '../palette';
+import { NOTICES, OTHER_TRAIN, STATION, STATION_BOARD, VENDING, WEAR } from '../palette';
 import { createRandom, type Random } from '../sim/random';
 import { bytesOf, CellPainter, createRaster, paintVendingFront, type Raster } from './bake';
 import { fbm } from './noise';
@@ -155,6 +155,57 @@ export function paintCell(name: PaintCell): AtlasCell {
 export function glossCell(name: GlossCell): AtlasCell {
   const [x, w] = GLOSS[name];
   return cell(x, x + w, ...STATION_BANDS.gloss, 1);
+}
+
+/**
+ * The other train's paints (render/otherTrain.ts), in the free end of the gloss band: [colour, x, y, width, height
+ * (texels from the free end's corner), and how much of it its own lamps light by night (its alpha, 1 − the share)].
+ */
+const TRAIN_X = GLOSS.bin[0] + GLOSS.bin[1] + 2;
+const small = (i: number, half: 0 | 1 | null = null): readonly [number, number, number, number] => (half === null ? [(i % 8) * 11, 52 + Math.floor(i / 8) * 26, 11, 26] : [(i % 8) * 11, 78 + half * 13, 11, 13]);
+const TRAIN = {
+  ivory: [OTHER_TRAIN.ivory, 0, 0, 28, 52, 0.04],
+  green: [OTHER_TRAIN.green, 28, 0, 28, 52, 0.04],
+  door: [OTHER_TRAIN.door, 56, 0, 16, 52, 0.12],
+  wall: [OTHER_TRAIN.wall, 72, 0, 16, 52, 0.62],
+  rubber: [OTHER_TRAIN.rubber, ...small(0), 0.5],
+  frame: [OTHER_TRAIN.frame, ...small(1), 0.5],
+  roof: [OTHER_TRAIN.roof, ...small(2), 0.5],
+  rail: [OTHER_TRAIN.rail, ...small(3), 0.5],
+  seat: [OTHER_TRAIN.seat, ...small(4), 0.5],
+  seatEdge: [OTHER_TRAIN.seatEdge, ...small(5), 0.55],
+  strap: [OTHER_TRAIN.strap, ...small(6), 0.5],
+  rack: [OTHER_TRAIN.rack, ...small(7), 0.6],
+  cab: [OTHER_TRAIN.cab, ...small(12, 0), 0.3],
+  headlamp: [OTHER_TRAIN.headlamp, ...small(13, 0), 1],
+  tailLamp: [OTHER_TRAIN.tailLamp, ...small(14, 0), 1],
+  bellows: [OTHER_TRAIN.bellows, ...small(12, 1), 0.5],
+  sign: [OTHER_TRAIN.sign, ...small(13, 1), 0.7],
+  glass: [OTHER_TRAIN.glass, ...small(15), 0.5],
+} as const satisfies Record<string, readonly [number, number, number, number, number, number]>;
+export type TrainCell = keyof typeof TRAIN;
+
+export function trainCell(name: TrainCell): AtlasCell {
+  const [, x, y, w, h] = TRAIN[name];
+  const top = STATION_BANDS.gloss[0] + y;
+  return cell(TRAIN_X + x, TRAIN_X + x + w, top, top + h, 2.5);
+}
+
+/** The cars' numbers, of a railway of our own, in the free corner under its paints: each a row of 5 by 7 dots a letter. */
+const NUMBERS = ['WS271', 'WS272'] as const;
+const NUMBER_CELL = [44, 13] as const;
+const LETTERS: Readonly<Record<string, readonly number[]>> = {
+  W: [17, 17, 17, 21, 21, 27, 17],
+  S: [14, 17, 16, 14, 1, 17, 14],
+  1: [4, 12, 4, 4, 4, 4, 14],
+  2: [14, 17, 1, 6, 8, 16, 31],
+  7: [31, 1, 2, 4, 4, 8, 8],
+};
+
+/** The number of the train's first car (0) or its second (1). */
+export function numberCell(car: 0 | 1): AtlasCell {
+  const top = STATION_BANDS.gloss[0] + 78 + car * NUMBER_CELL[1];
+  return cell(TRAIN_X, TRAIN_X + NUMBER_CELL[0], top, top + NUMBER_CELL[1], 1.5);
 }
 
 type Rgb = readonly [number, number, number];
@@ -444,6 +495,74 @@ function paintGloss(r: Raster, vendingSeed: number, rng: Random): void {
   weather(r, { x0: bx, y0, x1: bx + bw, y1, width: STATION_BIN_WIDTH_M, height: STATION_BIN_HEIGHT_M }, { grime: 0.3, grimeReach: 0.25, mottle: 0.03 }, rng);
 }
 
+/** A painter's sheen on what is smooth: its upper part lightened to an even edge. */
+function sheen(r: Raster, x0: number, y0: number, w: number, h: number, by: number): void {
+  for (let y = y0; y < y0 + h; y++) {
+    const t = clamp01((0.42 - (y - y0) / h) * 12 + 0.5) * by;
+    for (let i = (y * r.width + x0) * 4, end = i + w * 4; i < end; i += 4) for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (255 - r.data[i + c]!) * t;
+  }
+}
+
+/** The road's dust, thrown up over the foot of a sheet: thin at its top and thick at its foot (shares of the colour), and washed down it in streaks. */
+function dustOnSheet(r: Raster, x0: number, y0: number, w: number, h: number, [top, foot]: readonly [number, number], rng: Random): void {
+  const dust = bytesOf(WEAR.grime);
+  for (let x = 0; x < w; x++) {
+    const streak = rng.range(0.8, 1.2);
+    for (let y = 0; y < h; y++) {
+      const t = (top + (foot - top) * (y / h)) * streak;
+      const i = ((y0 + y) * r.width + x0 + x) * 4;
+      for (let c = 0; c < 3; c++) r.data[i + c] = r.data[i + c]! + (dust[c]! - r.data[i + c]!) * t;
+    }
+  }
+}
+
+/** The light of its windows on the sheet round them by night, in the alpha: strongest at the edge by them (an upper sheet's foot, a lower one's top), and at the middle of each. */
+function glowOnSheet(r: Raster, x0: number, y0: number, w: number, h: number, upper: boolean): void {
+  for (let y = 0; y < h; y++) {
+    const from = clamp01(((upper ? h - 1 - y : y) - 2) / (h - 5));
+    for (let x = 0; x < w; x++) {
+      const along = 0.62 + 0.38 * Math.cos(((x + 0.5) / w - 0.5) * 2 * Math.PI);
+      const lit = 0.05 + 0.15 * along * (1 - from) ** 3;
+      r.data[((y0 + y) * r.width + x0 + x) * 4 + 3] = Math.round(255 * (1 - lit));
+    }
+  }
+}
+
+/** The other train's paints: its outside dusty towards its foot, with the marks of rain under what stands out. */
+function paintTrain(r: Raster, rng: Random): void {
+  const top = STATION_BANDS.gloss[0];
+  for (const name of Object.keys(TRAIN) as TrainCell[]) {
+    const [color, x, y, w, h, lit] = TRAIN[name];
+    const [x0, y0] = [TRAIN_X + x, top + y];
+    fillFlat(r, x0, y0, x0 + w, y0 + h, bytesOf(color), Math.round(255 * (1 - lit)) - RELIEF_FLAT);
+    const region = { x0, y0, x1: x0 + w, y1: y0 + h, width: 1, height: 0.8 };
+    if (name === 'green' || name === 'glass') sheen(r, x0, y0, w, h, name === 'glass' ? 0.42 : 0.12);
+    if (name === 'ivory') weather(r, region, { mottle: 0.025, runs: 5, runOpacity: 0.14 }, rng);
+    if (name === 'green') weather(r, region, { mottle: 0.05, runs: 6, runOpacity: 0.16 }, rng);
+    if (name === 'green' || name === 'door') dustOnSheet(r, x0, y0, w, h, name === 'green' ? [0.16, 0.85] : [0.02, 0.5], rng);
+    if (name === 'door') weather(r, region, { mottle: 0.03 }, rng);
+    if (name === 'ivory' || name === 'green') glowOnSheet(r, x0, y0, w, h, name === 'ivory');
+    if (name === 'wall' || name === 'seat') weather(r, region, { mottle: 0.03 }, rng);
+  }
+  NUMBERS.forEach((number, car) => {
+    const [x0, y0] = [TRAIN_X, top + 78 + car * NUMBER_CELL[1]];
+    // On the sheet as it is painted: some of its own cell again.
+    const [, sx, sy, sw] = TRAIN.ivory;
+    for (let y = 0; y < NUMBER_CELL[1]; y++) {
+      for (let x = 0; x < NUMBER_CELL[0]; x++) {
+        const from = ((top + sy + 36 + y) * r.width + TRAIN_X + sx + (x % sw)) * 4;
+        const to = ((y0 + y) * r.width + x0 + x) * 4;
+        for (let c = 0; c < 3; c++) r.data[to + c] = r.data[from + c]!;
+        r.data[to + 3] = Math.round(255 * 0.95);
+      }
+    }
+    const left = x0 + Math.floor((NUMBER_CELL[0] - (number.length * 7 - 2)) / 2);
+    [...number].forEach((letter, k) => LETTERS[letter]!.forEach((row, j) => {
+      for (let i = 0; i < 5; i++) if (row & (16 >> i)) fillFlat(r, left + k * 7 + i, y0 + 3 + j, left + k * 7 + i + 1, y0 + 4 + j, bytesOf(OTHER_TRAIN.rubber), Math.round(255 * 0.95) - RELIEF_FLAT);
+    }));
+  });
+}
+
 /** The notice board's glazed panel's size on its cell, for the mesh to keep its proportions (m). */
 export const NOTICE_PANEL_M = [STATION_NOTICE_WIDTH_M - 0.1, STATION_NOTICE_HEIGHT_M - STATION_NOTICE_BOTTOM_M - 0.1] as const;
 
@@ -471,5 +590,6 @@ export function paintStationAtlas(seed: number, vendingSeed: number): Raster {
   paintWood(r, rng);
   paintPaint(r, rng);
   paintGloss(r, vendingSeed, rng);
+  paintTrain(r, createRandom(seed + 1));
   return r;
 }
