@@ -1,4 +1,6 @@
+import { Vector4 } from 'three';
 import { CRATES, GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES, KEI_TRUCK } from '../config';
+import { VENDING_GLOW, WINDOW_GLOW } from '../materials';
 import { hash01 } from '../sim/random';
 import type { FarmThing, Greenhouse } from '../world/farmland';
 import { doorX, type RoofFinish, type WallFinish } from '../world/houseLooks';
@@ -19,6 +21,7 @@ import {
   type HousePaint,
   type UvRect,
 } from './houseAtlas';
+import { lampU } from './surface';
 
 /*
  * A house's mesh (#68), written from its description (world/villages.ts, world/houseLooks.ts) into
@@ -89,6 +92,36 @@ const EAVES = houseBand('eaves');
 const CAPS: Readonly<Record<RoofFinish, HousePaint>> = { ibushi: 'capIbushi', silver: 'capSilver', brown: 'capBrown', tinRed: 'capTinRed', tinBlue: 'capTinBlue' };
 
 const SALT = 0xb201;
+
+/** The windows that light up (#139), dark and lit: a lamp's kinds in the atlas from 1 (surface.ts, SurfaceOptions.lamps; 0 is a vending machine). */
+const WINDOW_LAMPS = [['sash4', 'sash4Lit'], ['sash2', 'sash2Lit'], ['sash2Curtain', 'sash2Lit'], ['small', 'smallLit']] as const satisfies readonly (readonly [HouseCell, HouseCell])[];
+/** Per kind: how far its lit picture lies from its dark one, the share of it all that shines, and how strongly. */
+export const HOUSE_LAMPS: readonly Vector4[] = [
+  new Vector4(0, 0, 0, VENDING_GLOW),
+  ...WINDOW_LAMPS.map(([dark, lit]) => new Vector4(CELL_UV[lit].u0 - CELL_UV[dark].u0, CELL_UV[lit].v0 - CELL_UV[dark].v0, 0, WINDOW_GLOW)),
+  // Glass that never lights.
+  new Vector4(),
+];
+const DARK_PANE = WINDOW_LAMPS.length + 1;
+/** The cells with a daylight sky painted in them. */
+const PANES: ReadonlySet<HouseCell> = new Set(['sash4', 'sash2', 'sash2Curtain', 'small', 'door']);
+
+/** The share of a house's windows that are lit by night: most have a few, some are dark. */
+function litShare(seed: number): number {
+  const r = hash01(seed, 600, SALT);
+  return r < 0.1 ? 0 : 0.35 + 0.4 * r;
+}
+/** When window `k` of a house lights up as the evening goes on (0–1), or null if it never does. */
+function windowMoment(seed: number, k: number): number | null {
+  if (hash01(seed, 640 + k, SALT) >= litShare(seed)) return null;
+  // Each house in its own time, and its rooms about then.
+  return Math.min(0.12 + 0.62 * hash01(seed, 601, SALT) + 0.25 * hash01(seed, 700 + k, SALT), 0.99);
+}
+/** When the first light falls out of a house's front, or null for a dark one. */
+export function frontMoment(look: House['look']): number | null {
+  const first = [0, 1].map((k) => windowMoment(look.detail, k)).filter((m) => m !== null);
+  return first.length > 0 ? Math.min(...first) : null;
+}
 
 /** Writes houses into a fixed-size geometry, dropping whole faces past its room. */
 export class HouseWriter {
@@ -292,8 +325,14 @@ export class HouseWriter {
   }
 
   /** A cell of the atlas on a body's side, `a` m along it from its middle, its foot at `y`. */
-  cell(part: Part, b: Body, side: Side, cell: HouseCell, a: number, y: number, out = PANE_OUT_M, size: P2 = CELL_M[cell]): void {
-    const { u0, u1, v0, v1 } = CELL_UV[cell];
+  cell(part: Part, b: Body, side: Side, cell: HouseCell, a: number, y: number, out = PANE_OUT_M, size: P2 = CELL_M[cell], lamp: number | null = null): void {
+    const { v0, v1 } = CELL_UV[cell];
+    let { u0, u1 } = CELL_UV[cell];
+    if (PANES.has(cell)) {
+      const kind = lamp === null ? DARK_PANE : WINDOW_LAMPS.findIndex(([dark]) => dark === cell) + 1;
+      u0 = lampU(u0, kind, lamp ?? 0);
+      u1 = lampU(u1, kind, lamp ?? 0);
+    }
     const half = size[0] / 2;
     const top = y + size[1];
     this.face(part, [onSide(b, side, a - half, y, out), onSide(b, side, a + half, y, out), onSide(b, side, a + half, top, out), onSide(b, side, a - half, top, out)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], SIDE_NORMALS[side]!);
@@ -592,7 +631,7 @@ function pane(w: HouseWriter, o: Openings, side: Side, kind: 'wide' | 'sash' | '
   const shut = !lit && w.roll(240 + k) < 0.12 && kind === 'wide';
   const cell: HouseCell = kind === 'wide' ? (lit ? 'sash4Lit' : shut ? 'amado' : 'sash4') : kind === 'sash' ? (lit ? 'sash2Lit' : w.roll(280 + k) < 0.5 ? 'sash2' : 'sash2Curtain') : lit ? 'smallLit' : 'small';
   const [width, height] = CELL_M[cell];
-  w.cell(FACE, b, side, cell, a, y);
+  w.cell(FACE, b, side, cell, a, y, PANE_OUT_M, CELL_M[cell], lit || shut ? null : windowMoment(h.look.detail, k));
   if (!w.near || !w.seen(SIDE_NORMALS[side]!)) return;
   // Its frame stands proud of the wall below it, and a strip of a hood above.
   const n = SIDE_NORMALS[side]!;

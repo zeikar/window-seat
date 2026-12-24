@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPEED_MAX } from '../config';
-import { carrierAt, depthAt, InverterDrive, pulsesAt, pulseVoltage } from './inverter';
+import { depthAt, InverterDrive, onePulseAt, pulseVoltage } from './inverter';
 import { DRIVE } from './tone';
 
 const TAU = Math.PI * 2;
@@ -44,27 +44,11 @@ describe('the pulses, in closed form', () => {
   });
 });
 
-describe('the modes', () => {
-  it('climb with the speed, and fall back at each change', () => {
-    const falls: number[] = [];
-    let last = carrierAt(0, pulsesAt(0, false));
-    for (let f = 0.1; f < 70.9; f += 0.1) {
-      const now = carrierAt(f, pulsesAt(f, false));
-      if (now < last * 0.98) falls.push(f);
-      else expect(now).toBeGreaterThanOrEqual(last - 1e-9);
-      expect(now).toBeLessThan(520);
-      last = now;
-    }
-    // The first lock takes over from the free carrier at its own pitch; the later ones fall.
-    expect(falls).toHaveLength(DRIVE.modes.length - 2);
-  });
-
-  it('change a little later on the way down, so that no speed flutters between two', () => {
-    for (const { from, pulses } of DRIVE.modes) {
-      expect(pulsesAt(from, false)).toBe(pulses);
-      expect(pulsesAt(from * 0.97, true)).toBe(pulses);
-      expect(pulsesAt(from * 0.97, false)).not.toBe(pulses);
-    }
+describe('the pulses, by the speed', () => {
+  it('become one a turn, and many again a little later on the way down, so that no speed flutters between', () => {
+    const { from } = DRIVE.onePulse;
+    expect([onePulseAt(from * 0.99, false), onePulseAt(from, false)]).toEqual([false, true]);
+    expect([onePulseAt(from * 0.97, true), onePulseAt(from * 0.9, true)]).toEqual([true, false]);
   });
 
   it('reach the full voltage and no more', () => {
@@ -92,6 +76,31 @@ describe('InverterDrive', () => {
     expect(loudness(steady(5, 0))).toBeLessThan(pulling * 0.05);
     // Braking, the motors let go for the last few km/h.
     expect(loudness(steady(1, -1))).toBeLessThan(pulling * 0.05);
+  });
+
+  it('climbs with the speed, and hands over to a tone of fewer a turn before it leaves where the floor sings', () => {
+    const rotor = (speed: number): number => (speed * DRIVE.fieldPerSpeed) / 2;
+    /** The strongest of the rotor's tones, by its number of them a turn. */
+    const strongest = (speed: number): number => {
+      const x = steady(speed, 1);
+      const strengths = DRIVE.tones.map(({ of }) => {
+        // The play in the gears spreads a tone over a few Hz.
+        const hz = 2 * Math.round((of * rotor(speed)) / 2);
+        return Math.max(...[-6, -4, -2, 0, 2, 4, 6].map((off) => strengthAt(x, hz + off, rate)));
+      });
+      const most = Math.max(...strengths);
+      expect(most, `at ${speed} m/s`).toBeGreaterThan(loudness(x) * 0.3);
+      return DRIVE.tones[strengths.indexOf(most)]!.of;
+    };
+    const speeds = [2.8, 4, 5.5, 7.5, 9, 11, 13];
+    const heard = speeds.map(strongest);
+    expect(new Set(heard).size).toBeGreaterThan(1);
+    expect(heard).toEqual([...heard].sort((a, b) => b - a));
+    for (const [i, of] of heard.entries()) {
+      const hz = of * rotor(speeds[i]!);
+      expect(hz).toBeGreaterThan(250);
+      expect(hz).toBeLessThan(1000);
+    }
   });
 
   it('folds nothing back: no tone stands above those meant, at any speed', () => {

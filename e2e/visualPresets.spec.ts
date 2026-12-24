@@ -63,3 +63,14 @@ for (const preset of PRESETS_ABOVE_LOW) {
     }
   });
 }
+
+// The night's lamps, stars and the carriage in the glass (#139) on the HDR path; Low's are in e2e/screens.spec.ts.
+test('High at the village view by night: draws without errors, within its render budget, frozen frames identical', async ({ page }) => {
+  const problems = watchProblems(page);
+  await openView(page, 'village', 'high', 'time=night');
+  const drawn = await drawFrozen(page);
+  expectWithinBudget(drawn, 'high', 'village');
+  expectFrozenFramesIdentical(drawn, 'high at village by night');
+  expect(problems).toEqual([]);
+  await stopLoop(page);
+});

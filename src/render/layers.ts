@@ -6,6 +6,7 @@ import { forestLayer, ridgeCrownLayer } from './forests';
 import { hamletEdgeLayer } from './hamletEdges';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
+import { lampLayer } from './lamps';
 import { pylonLayer } from './pylonLayer';
 import { riverFarLayer, riverLayer } from './riverLayer';
 import { STATIONS_LAYER } from './stations';
@@ -70,6 +71,7 @@ export const MIDDLE_LAYERS: readonly LayerKind<ChunkDescription>[] = [
   coastLayer,
   tunnelHillLayer,
   grassLayer,
+  lampLayer,
 ];
 
 /** Far-band layer kinds, in draw order. Append one line per layer kind. */

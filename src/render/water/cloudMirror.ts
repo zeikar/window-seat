@@ -39,8 +39,8 @@ export function cloudMirrorUniforms(look: object): CloudMirrorUniforms {
 
 const TEXEL = CLOUD_ATLAS_WIDTH / CLOUD_ATLAS_HEIGHT;
 
-/** Point the uniforms at the towers of `lane` nearest the azimuth `heading` (deg), under a sun at `sunAzimuth` and `sunElevation` (deg). Allocates nothing. */
-export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, lane: number, texelsPerDeg: number, heading: number, sunAzimuth: number, sunElevation: number): void {
+/** Point the uniforms at the towers of `lane` nearest the azimuth `heading` (deg), under a sun at `sunAzimuth` and `sunElevation` (deg), out as far as `out` (0–1). Allocates nothing. */
+export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, lane: number, texelsPerDeg: number, heading: number, sunAzimuth: number, sunElevation: number, out = 1): void {
   const { places, tiles, looks, slid } = field;
   const clouds = uniforms.uMirroredCloud.value;
   const cut = uniforms.uMirroredTile.value;
@@ -71,7 +71,7 @@ export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, l
     const width = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale) / texelsPerDeg;
     const height = (tiles[o + 3]! * CLOUD_ATLAS_HEIGHT * scale) / texelsPerDeg;
     const bottom = places[o + 1]! - looks[o + 3]! * scale;
-    const sunk = sunkFor(sunElevation, Math.abs(turned(middle - sunAzimuth)), width / 2, bottom + height);
+    const sunk = out * sunkFor(sunElevation, Math.abs(turned(middle - sunAzimuth)), width / 2, bottom + height);
     cloud.set(Math.sin(middle * DEG), -Math.cos(middle * DEG), 1 / (width * DEG), (bottom - sunk) * DEG);
     cut[c]!.set(tiles[o]!, tiles[o + 1]!, tiles[o + 2]!, tiles[o + 3]!);
   }

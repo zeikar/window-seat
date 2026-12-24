@@ -983,6 +983,15 @@ function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Ras
   for (let k = 0; k < 4; k++) for (let x = 88; x < 116; x += 8) rect(r, col(x), row(0.64 + k * 0.035), col(x + 4), row(0.655 + k * 0.035), trim);
   rect(r, col(14), row(0.83), col(80), row(0.92), panel);
   rect(r, 0, r.height - 8, r.width, r.height, panel);
+  // What shines once it is lit (surface.ts, lampU), as the share of light the alpha leaves out: the
+  // window with its drinks, the front round it by its light, and the buttons.
+  const shine = (x0: number, y0: number, x1: number, y1: number, share: number): void => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) r.data[(y * r.width + x) * 4 + 3] = Math.round(255 * (1 - share));
+  };
+  shine(0, 0, r.width, row(0.58), 0.35);
+  shine(0, row(0.58), r.width, r.height, 0.12);
+  shine(col(10), row(0.06), col(118), row(0.49), 0.95);
+  shine(col(84), row(0.61), col(118), row(0.8), 0.6);
   const side = createRaster(r.height, r.width);
   const from = texelsOf(r.data);
   const to = texelsOf(side.data);

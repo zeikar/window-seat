@@ -26,9 +26,9 @@ import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type V
 import { KAWARA_ATLAS_WIDTH, kawaraBandV, type KawaraBand } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
 import { KAWARA_EAVE_M, KAWARA_SLOPE_M } from './houseAtlas';
-import { HouseWriter } from './houseMesh';
+import { HOUSE_LAMPS, HouseWriter } from './houseMesh';
 import type { GroundKind } from './roads';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, surfaceNormalMaps } from './surface';
+import { createOutline, createOutlineMaterial, createSurfaceMaterial, LAMP_SPREAD, lampU, surfaceNormalMaps } from './surface';
 
 /*
  * The village layer (middle band): rural houses under dark kawara roofs, the vending machines
@@ -205,6 +205,12 @@ export function gables(b: ShapeBuilder, width: number, depth: number, wallHeight
 }
 
 /** A vending machine's geometry: base centred at the origin, its front (+z) painted from its scheme's band. */
+/** When the machine at (x, z) in its chunk lights up: as the surface's shader has it (surface.ts). */
+export function vendingMoment(x: number, z: number): number {
+  const m = 0.618 * x + 0.371 * z;
+  return 0.02 + 0.95 * (m - Math.floor(m)) * LAMP_SPREAD;
+}
+
 export function vendingGeometry(kind: VendingKind): BufferGeometry {
   const band: KawaraBand = kind === 'deep' ? 'vendingDeep' : 'vendingPale';
   const [v0, v1] = kawaraBandV(band);
@@ -216,7 +222,8 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
   // (TRAVEL_SCREEN_X), so the front reads the right way round.
   const [a0, a1] = TRAVEL_SCREEN_X < 0 ? [v0, v1] : [v1, v0];
   const half = 0.5 / KAWARA_ATLAS_WIDTH;
-  const [head, foot] = [half, 1 - half];
+  // All of it a lamp's (surface.ts, lampU): what shines of it once lit is in the atlas's alpha.
+  const [head, foot] = [lampU(half, 0, 0), lampU(1 - half, 0, 0)];
   b.face(
     [
       [-hx, 0, hz],
@@ -440,7 +447,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
   name: 'villages',
   setup({ look, textures }) {
     const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
-    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid', glow: WINDOW_GLOW });
+    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid', glow: WINDOW_GLOW, lamps: { kinds: HOUSE_LAMPS } });
     // A gutter or a washing pole is a pixel or two wide: inked, it would be a black line and no more.
     const fittingMaterial = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { large: true });

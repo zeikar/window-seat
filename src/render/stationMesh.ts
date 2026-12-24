@@ -1,3 +1,4 @@
+import { Vector4 } from 'three';
 import {
   PLATFORM_BACK_LATERAL_M,
   PLATFORM_COPING_M,
@@ -40,12 +41,13 @@ import {
   VENDING_HEIGHT_M,
   VENDING_WIDTH_M,
 } from '../config';
-import { hash, createRandom } from '../sim/random';
+import { hash, hash01, createRandom } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
 import { ownsPoint } from '../world/line';
 import { panelVariant } from '../world/panels';
 import { pillarOffsets, roofTopAt, type StationProp, type StationPropKind } from '../world/stations';
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
+import { LAMP_KINDS, lampU } from './surface';
 import {
   bandCell,
   DECK_PANELS,
@@ -482,11 +484,19 @@ function lamp(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0:
   // The housing over the tube, a little wider at its foot than its top reads.
   w.box(x0, x1, y0 + (y1 - y0) * 0.45, y1, l0, l1, paintCell('lampHousing'), HUNG);
 }
+/** A platform's lamps (#139), as kinds of the atlas's: its tubes, and the drinks' window; how much of the whole shines, and how strongly. */
+export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, 0.7, 1.5), ...Array.from({ length: LAMP_KINDS - 2 }, () => new Vector4())];
+/** The tubes start one after another; the drinks before them all. */
+const lampMoment = (x: number): number => 0.06 + 0.14 * hash01(Math.round(x * 10), 0x5a11);
+export const stationLampMoment = (_chunk: ChunkDescription, x: number): number => 0.02 + 0.95 * lampMoment(2 * x);
+export const stationVendingMoment = 0.02;
+const lampCell = (c: AtlasCell, kind: number, moment: number): AtlasCell => ({ ...c, u0: lampU(c.u0, kind, moment), u1: lampU(c.u1, kind, moment) });
+
 function lampTube(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0: number, l1: number): void {
   const inset = (x1 - x0) * 0.04;
   const l = (l0 + l1) / 2;
   const r = (l1 - l0) * 0.17;
-  w.box(x0 + inset, x1 - inset, y0, y0 + (y1 - y0) * 0.5, l - r, l + r, paintCell('lampTube'), HUNG);
+  w.box(x0 + inset, x1 - inset, y0, y0 + (y1 - y0) * 0.5, l - r, l + r, lampCell(paintCell('lampTube'), 0, lampMoment(x0 + x1)), HUNG);
 }
 
 /** A lamp post beyond the roof: the post, its arm towards the track, and a short fitting under the arm's end. */
@@ -619,7 +629,7 @@ const PLAIN: typeof OUTLINED = {
   },
   vending: (w, p) => {
     const half = (VENDING_WIDTH_M * 0.94) / 2;
-    pane(w, mid(p) - half, mid(p) + half, p.bottom + PLINTH_M + 0.02, p.bottom + VENDING_HEIGHT_M - 0.03, p.lateral0, glossCell('vending'), true);
+    pane(w, mid(p) - half, mid(p) + half, p.bottom + PLINTH_M + 0.02, p.bottom + VENDING_HEIGHT_M - 0.03, p.lateral0, lampCell(glossCell('vending'), 1, 0), true);
   },
   bin: (w, p) => pane(w, p.x0 + 0.02, p.x1 - 0.02, p.bottom + 0.02, p.top - 0.06, p.lateral0 + 0.01, glossCell('bin')),
   notice: (w, p) => {

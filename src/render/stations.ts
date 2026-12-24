@@ -30,7 +30,7 @@ import type { StationName } from '../world/stationNames';
 import { MAX_STATION_PROPS, type StationBoardProp } from '../world/stations';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
 import { STATION_FONT_FAMILY, STATION_FONT_WEIGHT, stationFontLoaded } from './fonts';
-import { FACE_GAP_M, MAX_STATION_QUADS, TrimWriter, writeStation, type StationParts } from './stationMesh';
+import { FACE_GAP_M, MAX_STATION_QUADS, STATION_LAMPS, TrimWriter, writeStation, type StationParts } from './stationMesh';
 import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
 
 /*
@@ -235,7 +235,7 @@ interface StationKit {
 function createKit({ look, textures }: LayerContext): StationKit {
   return {
     box: readingBox(),
-    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid' }),
+    trim: createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid', lamps: { kinds: STATION_LAMPS, wash: 0.26 } }),
     outline: createOutlineMaterial(look, STATION.ink, { large: true }),
   };
 }
@@ -389,7 +389,7 @@ export class BoardTextures {
       texture.anisotropy = 4;
       // Uploaded at the start (surface.ts, surfaceTextures), blank until the first station paints it in place.
       if (canvas) texture.needsUpdate = true;
-      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid' });
+      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid', lamps: { wash: 0.62 } });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });
   }

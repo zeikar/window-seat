@@ -161,7 +161,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
     name: 'waterside',
     uniforms: {
       ...skyColorUniforms(look),
-      ...waterUniforms(look, textures.waves),
+      ...waterUniforms(look, textures.waves, options.water),
       uWave: { value: wave },
       uFinish: { value: finish },
       uMirror: { value: mirror },

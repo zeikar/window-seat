@@ -241,6 +241,11 @@ export const SUN_SHADOW_RECEIVERS_ABOVE_M = 20;
  * shadows what is in it (at 12° a 55 m hill's shadow runs about 260 m).
  */
 export const SUN_SHADOW_CASTERS_ABOVE_M = 60;
+/**
+ * The least elevation (deg) the shadows are cast from. A sun at or under the horizon would light the feet
+ * of hedges and walls from below, under all that stands before them.
+ */
+export const SUN_SHADOW_LEAST_ELEVATION_DEG = 3;
 /** Room (m) round a cascade's box for the carriage's sway (0.3° of roll is 0.8 m at 150 m). */
 export const SUN_SHADOW_FIT_MARGIN_M = 1;
 /**
@@ -677,25 +682,26 @@ export const WINDOW_HALF_WIDTH_M = 2.05;
 
 // The passing day (sim/DayClock.ts)
 //
-// A whole day takes about 20 minutes, most of them in the two hours it rests in. It is a round, so
-// another hour (the night, #139) is another station in the list.
+// A whole day takes about half an hour, most of it in the hours it rests in. It is a round of stations.
 
 /**
  * The hours of the day in their order, how long it rests in each (s), and the way on to the next. The
- * afternoon turns to the golden hour in the open. Nothing lies between the evening and the next
- * afternoon until there is a night, so the day turns back in a tunnel, unseen, and the evening lasts
- * until one comes: at 60 km/h some minutes, a quarter of an hour at most nine times in ten.
+ * afternoon turns to the golden hour, that to dusk and dusk to night (#139) in the open. The night turns to
+ * the next afternoon in a tunnel, unseen, and lasts until one comes. If none has come in `latest.after` past
+ * its rest, a dawn comes in the open: the evening run backwards, some 90 s from each hour to the one before.
  */
 export const DAY_STATIONS = [
-  { hour: 'day', rest: 300, exit: 'open', passage: 270 },
-  { hour: 'golden', rest: 300, exit: 'tunnel', passage: 8 },
+  { hour: 'day', rest: 300, exit: 'open', passage: 270, crosses: true },
+  { hour: 'golden', rest: 300, exit: 'open', passage: 180 },
+  { hour: 'dusk', rest: 60, exit: 'open', passage: 180 },
+  { hour: 'night', rest: 180, exit: 'tunnel', passage: 8, latest: { after: 720, passage: 90 } },
 ] as const;
 /** What is left of the first hour's rest as a ride begins (s): the first turn is seen within one sitting. */
 export const DAY_START_REST_S = 120;
 /** How long an hour the rider chooses takes to come (s), whatever is in force. */
 export const HOUR_SWITCH_S = 2;
 /**
- * The sun's own way through an open passage: near one end (up to the share `from`), then across to
+ * The sun's own way through an open passage which `crosses` (day to golden hour, or back at dawn): near one end (up to the share `from`), then across to
  * near the other (`to`), then on. Between them hardly any sun falls on
  * the seats, and none on the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out at `earliest` of the
  * passage, or in a tunnel that comes before `latest`, or once the next stop is `clearOfStopM` beyond the
@@ -1092,6 +1098,11 @@ export const WATER_NEAR_M = 15;
 export const WATER_FAR_M = 120;
 /** The ripples' tiles in one of the swell's, along the line (whole, so they too join across chunks) and out from it. */
 export const WAVE_FINE = { along: 3, away: 2.5 } as const;
+
+// The sun and the moon (render/hours.ts)
+//
+/** When, on the way from a sunlit hour to a moonlit one (0–1), the sun's last light is gone, and when the moon's first comes: between them the light changes its place, unseen. */
+export const HANDOVER = { sunGone: 0.42, moonComes: 0.5 } as const;
 
 // Structure gauge
 //
@@ -1596,6 +1607,8 @@ export const MOUNTAIN_RIDGE_RAISE: readonly number[] = [0, 0.3, 0.25, 0.12];
 /** The interior's reflection in the glass (render/tunnelGlass.ts): its image size (texels). */
 export const REFLECTION_TARGET_WIDTH = 512;
 export const REFLECTION_TARGET_HEIGHT = 168;
+/** How dark the hour's glass (the palette's `glassDark`) is before the ghost shows in the open on Low, whose canvas adds colours as shown: dusk's. */
+export const REFLECTION_DIRECT_FROM = 0.45;
 
 // Stations (#27; world/stations.ts, render/stations.ts)
 //

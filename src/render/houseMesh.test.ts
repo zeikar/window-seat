@@ -149,7 +149,7 @@ describe('the houses’ atlas', () => {
     }
   });
 
-  it('gives off light from the lit windows (its alpha), warm and brightest at the lamp, and faintly from a greenhouse’s film, alone', () => {
+  it('gives off light from the lit windows (its alpha), warm and brightest at the lamp, faintly from a greenhouse’s film, and from a vending machine’s front, alone', () => {
     const glow = (x: number, y: number): number => 255 - atlas.data[(y * atlas.width + x) * 4 + 3]!;
     const lit = ['sash4Lit', 'sash2Lit', 'smallLit'] as const;
     const inside = new Uint8Array(atlas.width * atlas.height);
@@ -177,6 +177,18 @@ describe('the houses’ atlas', () => {
         }
       }
       expect(glow(x0 + 4, y0 + 2), name).toBeGreaterThan(glow(x0 + 4, y1) + 20);
+    }
+    // A vending machine's front: its window and its body, by night (#139).
+    for (const band of ['vendingDeep', 'vendingPale'] as const) {
+      const [r0, r1] = KAWARA_BANDS[band];
+      let most = 0;
+      for (let y = r0; y < r1; y++) {
+        for (let x = 0; x < atlas.width; x++) {
+          inside[y * atlas.width + x] = 1;
+          most = Math.max(most, glow(x, y));
+        }
+      }
+      expect(most, band).toBeGreaterThan(200);
     }
     for (let i = 0; i < inside.length; i++) if (!inside[i]) expect(atlas.data[i * 4 + 3]).toBe(255);
     // Its colours are the palette's, dark to light.

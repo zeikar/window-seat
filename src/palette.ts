@@ -246,6 +246,25 @@ export interface Palette {
   /** The light tones' split tone, and its strength: added in full at white, fading towards black. */
   readonly gradeHighlight: number;
   readonly gradeHighlightStrength: number;
+
+  // The dark hours (#139).
+  /**
+   * How far the lamps have come on (0–1): each lamp has its own moment and lights as this passes it
+   * (render/lamps.ts), so windows, street lamps and vending machines come on one after another.
+   */
+  readonly lampsOn: number;
+  /** How strong the light is that a lamp casts about it: its pool on the ground, its halo, its streak in the water. */
+  readonly lampPool: number;
+  /** Whose light it is: the sun's (0) or the moon's (1). Between the two the one goes out before the other comes (render/hours.ts). */
+  readonly moon: number;
+  /** How far the sun or the moon is out (0–1): its disc, and the room the clouds make for it. */
+  readonly discOut: number;
+  /** How bright the stars are (0–1). */
+  readonly stars: number;
+  /** How dark it is behind the window's glass (0–1), as in a tunnel: how plain the carriage shows in it (render/tunnelGlass.ts). */
+  readonly glassDark: number;
+  /** What the hour makes of the daylight sky painted in the houses' dark panes (render/houseAtlas.ts): the paint times this, white for as painted. */
+  readonly paneSky: number;
 }
 
 export const GOLDEN_HOUR: Palette = {
@@ -354,6 +373,14 @@ export const GOLDEN_HOUR: Palette = {
   gradeShadowStrength: 0.03,
   gradeHighlight: 0xffe0b0,
   gradeHighlightStrength: 0.06,
+
+  lampsOn: 0,
+  lampPool: 0,
+  moon: 0,
+  discOut: 1,
+  stars: 0,
+  glassDark: 0,
+  paneSky: 0xffffff,
 };
 
 /**
@@ -437,6 +464,161 @@ export const SUMMER_DAY: Palette = {
   gradeShadowStrength: 0.02,
   gradeHighlight: 0xfff8e8,
   gradeHighlightStrength: 0.02,
+};
+
+/**
+ * Dusk: the sun just under the horizon, the last of its light a low band of orange, blue-violet over
+ * it, the clouds still warm from beneath, and the first windows lit.
+ */
+export const DUSK: Palette = {
+  ...GOLDEN_HOUR,
+  skyAway: [0x84688e, 0x585a98, 0x38478c, 0x26387c, 0x1c2c6a, 0x152456],
+  skySunward: [0xff9238, 0xcc6c5c, 0x6a508e, 0x3a448e, 0x283a7c, 0x1a2a62],
+  groundHaze: 0x4a4a7a,
+
+  sunElevationDeg: -2,
+  sunAzimuthDeg: 42,
+  sun: 0x945448,
+  sunDisc: 0xffb070,
+  sunGlow: 0xff8246,
+  skyGlow: 0.25,
+
+  shadowTint: 0x525c88,
+  ambient: 0x10121e,
+  skyLightChroma: 0.25,
+  rimIntensity: 0.6,
+  // The sun is down: its last light lies on the walls, and flashes in none of them.
+  specularIntensity: 0.12,
+
+  // Under the light of a sun gone down: what looks down and towards it is lit, never the tops.
+  cloudSun: -0.8,
+  cloudShade: 0x3a4288,
+  cloudDeep: 0x2c3474,
+  cloudEdge: 0x40468c,
+  cloudLit: 0x4e4c8e,
+  cloudTop: 0x945f82,
+  cloudHaze: 0x946a90,
+
+  fogDensity: 2.2,
+  hazeAway: 0x4a5898,
+  hazeSunward: 0xb8746e,
+  shaftStrength: 0,
+
+  shadeColour: 0x2c3c90,
+  bounce: 0x1a1a24,
+  fieldTint: [0x9aa88a, 0xb4ac8a, 0xc0b494],
+  grassTint: 0x8a8088,
+  sandTint: 0xb0a8bc,
+  grassBlade: [0x2a5444, 0x4c7a4c, 0x8c9a5a],
+  rice: [0x2c5444, 0x40704c, 0x5a8654],
+  riceBlade: [0x245a48, 0x44804e, 0x88a45e],
+  fieldSoil: 0x4c4440,
+  stubble: 0x8a825c,
+  track: [0x64607a, 0x767088, 0x7e7890],
+  treeBroad: [0x1c2f4a, 0x283f56, 0x3a5458, 0x5a6458, 0x94765e],
+  treeConifer: [0x182a48, 0x223852, 0x304a54, 0x4c5a58, 0x86705e],
+  treeWood: [0x232f5a, 0x2c3f60, 0x3c5262, 0x5a625e, 0x907460],
+  treeBark: [0x2c2a44, 0x5a4a5a],
+  ridge: [0x2c3a5e, 0x3a4878, 0x4a5a90, 0x6470a4],
+  ridgeSunward: [0x4c4060, 0x6a5078, 0x90688a, 0xb8808e],
+  ridgeLit: [0x3a4660, 0x4a5078, 0x5a6090, 0x6e74a6],
+
+  waterAway: 0x3c4e92,
+  waterAcross: 0x5e62a2,
+  waterSunward: 0xdc8468,
+  waterDeep: 0x26367a,
+
+  cabinLit: 0xffecd0,
+  cabinShade: 0x6a74a8,
+  cabinLamp: 0.72,
+  cabinSun: 0xff9a64,
+  cabinSunLevel: 0,
+  cabinSky: 0x8a86c0,
+  cabinLand: 0x4c5070,
+
+  gradeLift: 0.02,
+  gradeShadow: 0x3a3a9a,
+
+  lampsOn: 0.45,
+  lampPool: 0.6,
+  stars: 0.12,
+  glassDark: 0.45,
+  paneSky: 0x8a84c4,
+};
+
+/**
+ * Night: a deep blue, never black, under a moon that shapes the land, the stars out, and every lamp lit.
+ */
+export const NIGHT: Palette = {
+  ...DUSK,
+  skyAway: [0x35568e, 0x2a4884, 0x1f3a78, 0x162e6a, 0x10245a, 0x0c1c4c],
+  skySunward: [0x4c6e98, 0x3a5e94, 0x294c88, 0x1c3b78, 0x142d64, 0x0f2452],
+  groundHaze: 0x1e2e58,
+
+  sunElevationDeg: 6.2,
+  sunAzimuthDeg: 21,
+  sun: 0x6c88bc,
+  sunDisc: 0xfff2d4,
+  sunGlow: 0x7a9cd8,
+  skyGlow: 0.3,
+  sunIntensity: 0.06,
+
+  shadowTint: 0x303e6c,
+  ambient: 0x080c1a,
+  // Low as the moon stands, the land's slopes and roofs still take its light.
+  ramp: [
+    { from: 0, level: 0 },
+    { from: 0.08, level: 0.6 },
+    { from: 0.4, level: 1 },
+  ],
+  rimIntensity: 0.35,
+  specularIntensity: 1,
+
+  cloudSun: 0,
+  cloudShade: 0x1e3670,
+  cloudDeep: 0x182c60,
+  cloudEdge: 0x26437e,
+  cloudLit: 0x2e4e8a,
+  cloudTop: 0x41649c,
+  cloudHaze: 0x2e4c86,
+
+  fogDensity: 1.8,
+  hazeAway: 0x26417c,
+  hazeSunward: 0x40629a,
+
+  shadeColour: 0x1c3070,
+  bounce: 0x0a1020,
+  grassTint: 0xa8b0c0,
+  treeBroad: [0x0c1c38, 0x122844, 0x1c3a52, 0x2e5464, 0x5a7c88],
+  treeConifer: [0x0a1836, 0x10243e, 0x18324c, 0x284a5c, 0x4e7080],
+  treeWood: [0x102040, 0x162c4c, 0x203c5a, 0x305468, 0x587a8a],
+  treeBark: [0x141a32, 0x30405c],
+  ridge: [0x14264a, 0x1a3058, 0x223c6a, 0x2e4c80],
+  ridgeSunward: [0x1a2e52, 0x223c66, 0x2e4c7c, 0x406294],
+  ridgeLit: [0x1c3454, 0x243e64, 0x2c4a76, 0x385888],
+
+  waterAway: 0x1c3670,
+  waterAcross: 0x2a4a88,
+  waterSunward: 0x5a7cb0,
+  waterDeep: 0x122454,
+
+  cabinShade: 0x545e90,
+  cabinLamp: 0.55,
+  cabinSun: 0x8aa4d8,
+  cabinSky: 0x2c4884,
+  cabinLand: 0x202c50,
+
+  gradeLift: 0.015,
+  gradeShadow: 0x24389a,
+  gradeHighlight: 0xffe8c8,
+  gradeHighlightStrength: 0.03,
+
+  lampsOn: 1,
+  lampPool: 1,
+  moon: 1,
+  stars: 1,
+  glassDark: 0.85,
+  paneSky: 0x5c70a8,
 };
 
 /** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */
@@ -575,10 +757,27 @@ export const TUNNEL = {
 } as const satisfies Record<string, number>;
 
 /**
+ * The light each kind of lamp casts by night (render/lampGlow.ts), the same at every hour: a house's
+ * window, a vending machine's cold white, a street lamp's yellow, a platform's tubes, a crossing's
+ * red, and the carriage's own through its windows.
+ */
+export const LAMP_LIGHTS = {
+  window: 0xffb058,
+  vending: 0xc4e0ff,
+  street: 0xffd894,
+  tube: 0xf0f4dc,
+  signal: 0xff3020,
+  train: 0xffdca4,
+} as const satisfies Record<string, number>;
+export type LampLight = keyof typeof LAMP_LIGHTS;
+
+/**
  * The glass's reflection of the interior in a tunnel: its opacity in full darkness (0–1). Low,
  * so it stays a faint ghost over the wall and lamps.
  */
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
+/** The same by night, over an open view, where the outside is not black and the ghost has to stand on it. */
+export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
 
 /**
  * The ad posters' small palette: fictional, abstract advertising (colour blocks, simple

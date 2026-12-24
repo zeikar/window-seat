@@ -20,6 +20,7 @@ import {
   type Group,
   type Scene,
   type WebGLRenderer,
+  Vector4,
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BLOOM, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
@@ -34,7 +35,7 @@ import {
   surfaceNormalStrength,
   WINDOW_GLOW,
 } from '../materials';
-import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
+import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, NIGHT, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
 import {
   applyPalette,
   createLightColors,
@@ -45,6 +46,9 @@ import {
   envBrdf,
   fresnel90,
   ggxD,
+  LAMP_KINDS,
+  LAMP_MOMENTS,
+  lampU,
   outlineClip,
   outlineColor,
   outlineWidthAt,
@@ -718,7 +722,7 @@ void main() {
   #endif
   #ifdef USE_SURFACE_MAP
     vec4 texel = texture2D(uMap, vUv);
-    base *= texel.rgb;
+    base *= texel.rgb * vPane;                        // the hour's sky in a dark pane, else 1
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
@@ -771,7 +775,7 @@ void main() {
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
   #ifdef USE_SURFACE_MAP
-    color += base * (uGlow * (1.0 - texel.a));
+    color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
   #endif
 
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
@@ -962,13 +966,44 @@ describe('the shader, pinned to its CPU mirror', () => {
 
   it('adds a map’s own light (its alpha, #68) only where a material asks for it: none by default', () => {
     const main = fragment.slice(fragment.indexOf('void main(){'));
-    expect(main.split('uGlow')).toHaveLength(2);
+    // The strength comes by vertex: the material's own, or a lamp's (#139, below).
+    expect(main.split('vGlow.x')).toHaveLength(2);
+    const vertex = normaliseGlsl(createSurfaceMaterial(look, 'stainless').vertexShader);
+    expect(vertex.split('uGlow')).toHaveLength(3);
+    expect(vertex).toContain('vGlow=vec2(uGlow,0.0);');
     const { kawara } = getBakedTextures();
     expect(createSurfaceMaterial(look, 'kawara', { map: kawara }).uniforms.uGlow!.value).toBe(0);
     expect(createSurfaceMaterial(look, 'kawara', { map: kawara, glow: WINDOW_GLOW }).uniforms.uGlow!.value).toBe(WINDOW_GLOW);
     // A lamp passes bloom's threshold (config.ts, BLOOM), by the palette's own colour.
     const lamp = linear(VILLAGE.windowLit[1]);
     expect(luma(lamp) * WINDOW_GLOW).toBeGreaterThan(BLOOM.threshold - BLOOM.knee);
+  });
+
+  it('lights a lamp once the hour’s lampsOn passes its moment, from the kind and moment written in its u (#139)', () => {
+    const vertex = normaliseGlsl(createSurfaceMaterial(look, 'stainless').vertexShader);
+    for (const step of [
+      'if(vUv.x<-63.0){',
+      'float lamp=-floor(vUv.x)-64.0;',
+      'vUv.x=fract(vUv.x);',
+      'vec4 kind=uLamps[int(lamp/32.0)];',
+      'float moment=mod(lamp,32.0)/32.0;',
+      'float on=step(0.02+0.95*moment,uLampsOn);',
+      'vUv+=on*kind.xy;',
+      'vGlow=vec2(on*kind.w,kind.z);',
+      'if(lamp>=32.0 && vGlow.x<=0.0)vPane=uPaneSky;',
+    ]) expect(vertex, step).toContain(step);
+    for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [0, 0.3, 0.99, 1]) {
+      // As a 32-bit float holds it.
+      const written = Math.fround(lampU(u, kind, moment));
+      const lamp = -Math.floor(written) - 64;
+      expect([Math.floor(lamp / LAMP_MOMENTS), lamp % LAMP_MOMENTS]).toEqual([kind, Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1)]);
+      expect(written - Math.floor(written)).toBeCloseTo(u, 4);
+      // None is lit at an hour without lamps, and all are by night.
+      expect(0.02 + (0.95 * (lamp % LAMP_MOMENTS)) / LAMP_MOMENTS).toBeGreaterThan(GOLDEN_HOUR.lampsOn);
+      expect(0.02 + (0.95 * (lamp % LAMP_MOMENTS)) / LAMP_MOMENTS).toBeLessThan(NIGHT.lampsOn);
+    }
+    // A thing with no lamps takes no notice of them: no u of a texture comes near.
+    expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));
   });
 
   it('mirrors the pinned constants on the CPU', () => {

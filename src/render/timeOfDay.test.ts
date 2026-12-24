@@ -47,11 +47,11 @@ describe('the time of day', () => {
     expect([storage.kept.size, applied.length]).toEqual([0, 0]);
     time.set('auto');
     expect([storage.kept.get(TIME_STORAGE_KEY), applied.length]).toEqual(['auto', 0]);
-    for (const choice of ['day', 'golden', 'auto']) {
+    for (const choice of ['day', 'golden', 'dusk', 'night', 'auto']) {
       time.cycle();
       expect([time.choice, storage.kept.get(TIME_STORAGE_KEY), applied.at(-1)]).toEqual([choice, choice, choice]);
     }
-    expect(nextTime('golden')).toBe('auto');
+    expect(nextTime('night')).toBe('auto');
     const forgetful = new TimeOfDay({ choice: 'auto', storage: blocked, apply: (choice) => applied.push(choice) });
     forgetful.set('day');
     expect([forgetful.choice, applied.at(-1)]).toEqual(['day', 'day']);

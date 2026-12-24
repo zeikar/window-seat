@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, GLASS_TINT_OPACITY, GOLDEN_HOUR, POSTER, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, SUMMER_DAY } from './palette';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -201,10 +201,10 @@ describe('palette guard', () => {
 
 /** The palette's tables of things' own colours. A new one belongs here only if no hour would paint it otherwise. */
 const OWN_COLOURS = [
-  'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'POSTER', 'UI_COLORS', 'STATION', 'NOTICES',
+  'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'GLASS_REFLECTION_NIGHT_OPACITY', 'LAMP_LIGHTS', 'POSTER', 'UI_COLORS', 'STATION', 'NOTICES',
   'WEAR', 'STATION_BOARD', 'VENDING', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST',
 ];
-const HOURS = { GOLDEN_HOUR, SUMMER_DAY, ACTIVE_PALETTE };
+const HOURS = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, ACTIVE_PALETTE };
 
 /** Words of a light, or of what it does. */
 const LIGHT_WORDS = /sun|sky|haze|shad(?:e|ow)|light|lit(?![a-z])|glow|ambient|mirror|reflect|fog|gilt|lamp|bright|cloud|dusk|noon|evening/i;
@@ -234,8 +234,8 @@ describe('the hour guard', () => {
     const light = /SUN|SKY|SHADOW|LIGHT|GLOW|HAZE|FOG|AMBIENT|LAMP/;
     const amount = /COLOU?R|TINT|LIFT|STRENGTH|LEVEL|DENSITY|INTENSITY|GLOW$/;
     const found = [...Object.keys(config), ...Object.keys(materials)].filter((name) => light.test(name) && amount.test(name));
-    // Two heights in the sky, and two lamps' strengths: a signal's and those behind a window.
-    expect(found.sort()).toEqual(['AERIAL_SKY_LIFT', 'CROSSING_LAMP_LIT_INTENSITY', 'RIDGE_SKY_LIFT', 'WINDOW_GLOW']);
+    // Two heights in the sky, and three lamps' strengths: a signal's, a vending machine's and those behind a window.
+    expect(found.sort()).toEqual(['AERIAL_SKY_LIFT', 'CROSSING_LAMP_LIT_INTENSITY', 'RIDGE_SKY_LIFT', 'VENDING_GLOW', 'WINDOW_GLOW']);
     const inside = Object.entries(materials).flatMap(([table, value]) =>
       typeof value === 'object' && value ? Object.keys(value).filter((key) => /^(?:sun|sky|glow|haze|shadow|ambient)$/i.test(key)).map((key) => `${table}.${key}`) : [],
     );

@@ -440,9 +440,9 @@ export const SURFACES = {
  *   (render/water/cloudMirror.ts), it holds together: all in a paddy, none in the sea's waves.
  */
 export const WATERS = {
-  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85, clouds: 0.35, towers: 1 },
-  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1, towers: 0.35 },
-  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1, towers: 0 },
+  paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85, clouds: 0.35, towers: 1, glint: [8, 44] },
+  river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1, towers: 0.35, glint: [3, 0] },
+  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1, towers: 0, glint: [3, 0] },
 } as const;
 /**
  * The clouds' painting laid in the water (render/water/cloudMirror.ts): `aside`: how far (rad) a wave's
@@ -504,15 +504,18 @@ export const WATER_PAINT = {
  * flat shapes with a soft edge, like the stepped highlight:
  * - `calmM`: the distance (m) by which the facets that glint are half as steep: farther off a wave
  *   is thinner than a pixel, and would sparkle;
- * - `path`: where the facets, `steepen` times as steep as those that mirror the sky, turn the
- *   sun to the eye: GGX's denominator at `roughness`, full under `full` and none over `none`;
+ * - `path`: where the facets, as many times as steep as those that mirror the sky as a water's `glint`
+ *   says (WATERS), turn the sun to the eye: GGX's denominator at `roughness`, full under `full` and none
+ *   over `none`. `glint` also breaks it into so many strokes (radians per doubling of the distance out),
+ *   0 for none: `waver`, how far a wave's slope moves one; `thin`, the share of it that is dark, close by
+ *   and far off, between `thinM` (m out);
  * - `dash`: the crests whose slope towards the sun passes `none` to `full`, wherever one looks
  *   somewhat sunward, so there are a few with the sun outside the frame; and all round, `allRound` of
  *   them, once the sun stands `high` (the sine of its height, from and to).
  */
 export const WATER_GLINT = {
   calmM: 220,
-  path: { roughness: 0.35, steepen: 3, full: 0.03, none: 0.1, level: 5 },
+  path: { roughness: 0.35, waver: 34, thin: [0.8, 0.05], thinM: [12, 70], full: 0.03, none: 0.1, level: 5 },
   dash: { none: 0.07, full: 0.12, level: 1.5, allRound: 0.6, high: [0.35, 0.6] },
 } as const;
 
@@ -613,6 +616,8 @@ export type SurfaceKey = keyof typeof SURFACES;
  * (config.ts, BLOOM) and its edges stay under it.
  */
 export const WINDOW_GLOW = 2.2;
+/** A vending machine's front once it is lit (#139), over its panel's alpha. */
+export const VENDING_GLOW = 1.25;
 
 /** The surface keys, in table order. */
 export const SURFACE_KEYS = Object.keys(SURFACES) as SurfaceKey[];

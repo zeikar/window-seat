@@ -50,6 +50,7 @@ import {
 } from '../world/tunnel';
 import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { AERIAL_GLSL } from './atmosphere/aerial';
+import { createGlowMaterial } from './lampGlow';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
@@ -158,47 +159,6 @@ void main() {
 // A lamp's pool of light: brightest at the lamp and fading evenly to nothing at the disc's edge, on rough
 // concrete, whose grain also keeps so soft a slope from showing the display's steps as rings.
 
-const GLOW_VERTEX = /* glsl */ `
-varying vec2 vUv;
-varying vec2 vWall;
-
-void main() {
-  vUv = uv;
-  vec4 local = instanceMatrix * vec4(position, 1.0);
-  vWall = local.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * local;
-}
-`;
-
-const GLOW_FRAGMENT = /* glsl */ `
-uniform vec3 uColor;
-varying vec2 vUv;
-varying vec2 vWall;
-
-// Folded waves, 0 to 1, rounded at their turns: uneven enough for concrete, and far cheaper than noise.
-vec2 folds(vec2 p) {
-  vec2 w = abs(fract(p) - 0.5) * 2.0;
-  return w * w * (3.0 - 2.0 * w);
-}
-
-void main() {
-  vec2 q = vUv * 2.0 - 1.0;
-  float rr = dot(q, q);
-  // The concrete: broad stains, longer down the wall than along it, and its coarse grain.
-  vec2 broad = folds(vWall * vec2(1.13, 0.61) + vWall.yx * vec2(0.37, 0.29));
-  vec2 fine = abs(fract(mat2(5.3, 3.1, -3.7, 6.1) * vWall + 0.8 * broad.yx) - 0.5);
-  float stain = 0.6 * broad.x + 0.4 * broad.y;
-  // The stains bend the pool's edge a little, so no ellipse shows. Falling off by powers, it meets the
-  // disc's edge at nothing.
-  float e = max(1.0 - rr * (0.9 + 0.2 * stain), 0.0);
-  float e3 = e * e * e;
-  float level = e3 * (0.48 + 0.72 * e3 * e3) * (0.78 + 0.3 * stain + 0.4 * fine.x * fine.y);
-  gl_FragColor = vec4(uColor * level, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
 /** The lining's inner face: the cross-section (tunnelSection) swept along x from 0 to 1, scaled per part. */
 function wallGeometry(): BufferGeometry {
   const section = tunnelSection();
@@ -281,18 +241,7 @@ function nearKit(context: LayerContext): NearKit {
       vertexShader: LAMP_VERTEX,
       fragmentShader: LAMP_FRAGMENT,
     }),
-    glowMaterial: new ShaderMaterial({
-      name: 'tunnel-lamp-glow',
-      uniforms: { uColor: { value: new Color(TUNNEL.lampGlow) } },
-      vertexShader: GLOW_VERTEX,
-      fragmentShader: GLOW_FRAGMENT,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      // Light added to the canvas on Low: what it falls on is graded (post/grade.ts), and grading
-      // this too would add the grade's lift where there is no light.
-      toneMapped: false,
-    }),
+    glowMaterial: createGlowMaterial(context.look, TUNNEL.lampGlow, { blending: AdditiveBlending }),
     portalMaterial: createSurfaceMaterial(context.look, 'concrete', { color: TUNNEL.portal, ink: 'solid' }),
     portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal, { large: true }),
   };

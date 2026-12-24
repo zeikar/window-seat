@@ -93,6 +93,16 @@ export interface LookUniforms {
    * (render/light/Sun.ts sets it per preset).
    */
   uSunCascadeSplit: IUniform<number>;
+  /** How far the lamps have come on (0–1), and how strong the light is that they cast (render/lampGlow.ts, render/surface.ts). */
+  uLampsOn: IUniform<number>;
+  uLampPool: IUniform<number>;
+  /** Whether the light is the moon's, and how far its disc or the sun's is out (0–1). */
+  uMoon: IUniform<number>;
+  uDiscOut: IUniform<number>;
+  /** How bright the stars are (0–1; render/Sky.ts). */
+  uStars: IUniform<number>;
+  /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
+  uPaneSky: IUniform<Color>;
   /**
    * The view depth (m) where the sun's cast shadows have faded out: the preset's shadow reach
    * (render/light/Sun.ts sets it per preset; 0 without shadows).
@@ -221,6 +231,12 @@ export function createLook(palette: Palette): Look {
     uRimIntensity: { value: 0 },
     uSpecularIntensity: { value: 0 },
     uSunCascadeSplit: { value: 1e30 },
+    uLampsOn: { value: 0 },
+    uLampPool: { value: 0 },
+    uMoon: { value: 0 },
+    uDiscOut: { value: 1 },
+    uStars: { value: 0 },
+    uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette, changes: 0 };
@@ -315,6 +331,12 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
   u.uRimIntensity.value = palette.rimIntensity;
   u.uSpecularIntensity.value = palette.specularIntensity;
+  u.uLampsOn.value = palette.lampsOn;
+  u.uLampPool.value = palette.lampPool;
+  u.uMoon.value = palette.moon;
+  u.uDiscOut.value = palette.discOut;
+  u.uStars.value = palette.stars;
+  u.uPaneSky.value.set(palette.paneSky);
   const image = look.ramp.image as { data: Uint8Array; width: number };
   writeRampData(palette.ramp, image.data, image.width, palette.rampSoft);
   look.ramp.needsUpdate = true;

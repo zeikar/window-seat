@@ -1,4 +1,5 @@
 import type { Palette } from '../palette';
+import { HANDOVER } from '../config';
 
 // An hour part of the way to another: two whole entries of the palette mixed field by field, a
 // colour channel by channel, a number straight. The clouds' shapes stay (render/cloudPaint.ts), so
@@ -93,6 +94,13 @@ export const HOUR_FIELDS = {
   gradeShadowStrength: 'number',
   gradeHighlight: 'colour',
   gradeHighlightStrength: 'number',
+  lampsOn: 'number',
+  lampPool: 'number',
+  moon: 'number',
+  discOut: 'number',
+  stars: 'number',
+  glassDark: 'number',
+  paneSky: 'colour',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 
 /**
@@ -107,6 +115,11 @@ export function mixColour(a: number, b: number, t: number): number {
     out |= Math.round(from + (((b >> shift) & 255) - from) * t) << shift;
   }
   return out;
+}
+
+function smoothstep(from: number, to: number, x: number): number {
+  const t = Math.min(Math.max((x - from) / (to - from), 0), 1);
+  return t * t * (3 - 2 * t);
 }
 
 const mixNumber = (a: number, b: number, t: number): number => a * (1 - t) + b * t;
@@ -143,7 +156,52 @@ export function mixHoursInto(a: Palette, b: Palette, t: number, out: HourBuffer)
       for (let i = 0; i < list.length; i++) list[i] = mix((first as readonly number[])[i]!, (second as readonly number[])[i]!, t);
     }
   }
+  if (changesLight(a, b)) handOver(a, b, t, out);
   return out;
+}
+
+/** Whether the sun gives way to the moon between two hours, or the moon to the sun: the light then takes its place in the mix by itself. */
+export function changesLight(a: Palette, b: Palette): boolean {
+  return Math.abs(a.moon - b.moon) > 0.5;
+}
+
+/** What belongs to the light in the sky, not to the hour: from the sun to the moon it changes all at once, in the dark between them. */
+const LIGHT_OWN = ['sunElevationDeg', 'sunAzimuthDeg', 'sun', 'sunDisc', 'sunGlow', 'skyGlow', 'sunIntensity', 'rimIntensity', 'specularIntensity', 'moon'] as const satisfies readonly (keyof Palette)[];
+/** What lies on the light's side of the picture, and what lies away from it. */
+const LIGHT_SIDES = [['skySunward', 'skyAway'], ['ridgeSunward', 'ridge']] as const satisfies readonly (readonly [keyof Palette, keyof Palette])[];
+const LIGHT_SIDE = [['hazeSunward', 'hazeAway'], ['waterSunward', 'waterAway'], ['waterAcross', 'waterAway']] as const satisfies readonly (readonly [keyof Palette, keyof Palette])[];
+
+/**
+ * From the sun to the moon, or back, over a mix (#139). They stand at different places, so a light that went
+ * from the one to the other would sweep its shadows and glints over the land. Rather the sun's last light
+ * goes, till sunlit and shaded are one and no side of the sky is the brighter; then its place changes,
+ * lighting nothing; then the moon comes out where it stands. `t` as the mix's. Allocates nothing.
+ */
+function handOver(a: Palette, b: Palette, t: number, out: HourBuffer): void {
+  const toMoon = b.moon > a.moon;
+  const way = toMoon ? t : 1 - t;
+  const turned = smoothstep(HANDOVER.sunGone, HANDOVER.moonComes, way);
+  const share = toMoon ? turned : 1 - turned;
+  const lit = way < HANDOVER.sunGone ? 1 - smoothstep(0, HANDOVER.sunGone, way) : smoothstep(HANDOVER.moonComes, 1, way);
+  for (let k = 0; k < LIGHT_OWN.length; k++) {
+    const key = LIGHT_OWN[k]!;
+    out[key] = (HOUR_FIELDS[key] === 'colour' ? mixColour : mixNumber)(a[key], b[key], share);
+  }
+  out.sun = mixColour(out.shadowTint, out.sun, lit);
+  out.sunGlow = mixColour(0, out.sunGlow, lit);
+  out.skyGlow *= lit;
+  out.rimIntensity *= lit;
+  out.specularIntensity *= lit;
+  out.discOut *= lit;
+  for (let k = 0; k < LIGHT_SIDES.length; k++) {
+    const near = out[LIGHT_SIDES[k]![0]] as unknown as number[];
+    const away = out[LIGHT_SIDES[k]![1]];
+    for (let i = 0; i < near.length; i++) near[i] = mixColour(away[i]!, near[i]!, lit);
+  }
+  for (let k = 0; k < LIGHT_SIDE.length; k++) {
+    const [near, away] = LIGHT_SIDE[k]!;
+    out[near] = mixColour(out[away], out[near], lit);
+  }
 }
 
 /** Write `hour` over `out`. Allocates nothing. */

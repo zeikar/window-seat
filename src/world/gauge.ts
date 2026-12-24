@@ -14,6 +14,7 @@ import {
   WIRE_RADII,
   type GaugePart,
 } from '../config';
+import { streetLampFootprints } from './lamps';
 import { shoreFootprints } from './coast';
 import { farmThingFootprints, greenhouseFootprints } from './farmland';
 import { treeFootprints } from './forests';
@@ -172,6 +173,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   greenhouseFootprints,
   farmThingFootprints,
   vendingFootprints,
+  streetLampFootprints,
   treeFootprints,
   propFootprints,
   hamletEdgeFootprints,

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, stopLoop, VIEW_NAMES, watchProblems } from './views';
 
 // Screenshot baselines (#48): the seven reference views of e2e/budgets.ts (seed 7, frozen) at Low,
-// the e2e build's default preset, at the golden hour, and two of them by day, at 640×360, against the PNGs in e2e/__screenshots__/. They
+// the e2e build's default preset, at the golden hour, two of them by day, one at dusk and one by night, at 640×360, against the PNGs in e2e/__screenshots__/. They
 // guard the look: a change that moves pixels shows here, and its pull request regenerates the
 // baselines on CI's runner image (docs/VERIFICATION.md, "Screenshot baselines"). Each load also
 // checks Low's render budget at the view and that frozen frames are pixel-identical.
@@ -25,11 +25,16 @@ const seeThroughPixels = (page: Page): Promise<number> =>
     return count;
   });
 
-/** The golden hour at every view, and the summer afternoon (#137) where it differs most: over the water and under a roof. */
-const SHOTS = [...VIEW_NAMES.map((view) => ({ view, hour: '' })), ...(['paddies', 'station'] as const).map((view) => ({ view, hour: 'day' }))];
+/** The golden hour at every view; the summer afternoon (#137) where it differs most, over the water and under a roof; and dusk in the paddies and the village's lamps by night (#139). */
+const SHOTS = [
+  ...VIEW_NAMES.map((view) => ({ view, hour: '' })),
+  ...(['paddies', 'station'] as const).map((view) => ({ view, hour: 'day' })),
+  { view: 'paddies', hour: 'dusk' },
+  { view: 'village', hour: 'night' },
+] as const;
 
 for (const { view, hour } of SHOTS) {
-  test(`Low at the ${view} view${hour && ` by ${hour}`} matches its baseline screenshot, within its render budget, frozen frames identical`, async ({
+  test(`Low at the ${view} view${hour && ` ${hour === 'dusk' ? 'at' : 'by'} ${hour}`} matches its baseline screenshot, within its render budget, frozen frames identical`, async ({
     page,
   }) => {
     const problems = watchProblems(page);

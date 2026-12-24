@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Color, Vector2, Vector3, Vector4, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
-import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
+import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
 import { CABIN_OPENING } from './Carriage';
@@ -16,7 +16,8 @@ import { LiveHour } from './LiveHour';
 import { createGradeUniforms } from './post/grade';
 import { GradeLut } from './post/lut';
 import type { Sky } from './Sky';
-import { createLook } from './toon';
+import { createLook, sunDirection } from './toon';
+import { TunnelView, type GlassReflection } from './tunnelGlass';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -37,6 +38,8 @@ const FOLLOWERS = [
   // The exposure, the post chain's looks and the grade (Engine.setHour).
   'render/Engine.ts',
   'render/post/grade.ts',
+  // How dark it is behind the glass, every frame.
+  'render/tunnelGlass.ts',
 ];
 
 /** Files that may read one without following it: tools of the tests, and the CPU's mirror of a shader. */
@@ -61,9 +64,13 @@ function ride(hour: Palette, looping = true) {
   Object.assign(engine, { lut });
   const counts = { renews: 0, draws: 0 };
   const live = new LiveHour({ look, atmosphere, skyLight, engine, reflection: { renew: () => counts.renews++ } });
+  /** How dark the glass takes it to be outside, in the open. */
+  let glass = 0;
+  const tunnels = new TunnelView(7, { update: (_: number, hour = 0) => (glass = hour) } as unknown as GlassReflection, [], undefined, look);
   /** A frame of the loop, as main.ts runs it. */
   const frame = (): void => {
     live.update();
+    tunnels.update(0);
     skyLight.update();
     cabin.update(1);
   };
@@ -81,6 +88,7 @@ function ride(hour: Palette, looping = true) {
       uniforms(cabin.lamps),
       [clear.toArray(), renderer.toneMappingExposure, looks, chain.bloom],
       uniforms(gradeUniforms),
+      glass,
       [...(lut.texture.image as { data: Uint16Array }).data.subarray(0, 4000)],
     ]);
   const settle = (): void => {
@@ -351,6 +359,65 @@ describe('the live hour', () => {
         expect(one.look.uniforms.uRampSoft.value).toBe(soft.at(-1));
       }
       expect(soft).toEqual([0, DAY_RAMP_SOFT.width / 2, DAY_RAMP_SOFT.width, DAY_RAMP_SOFT.width / 2, 0].map((v) => expect.closeTo(v, 9)));
+    });
+
+    it('changes the light’s place from the sun’s to the moon’s only while it is out, whatever bearing the day tells, and back at dawn', () => {
+      for (const [from, to] of [[DUSK, NIGHT], [NIGHT, DUSK]] as const) for (const quick of [false, true]) {
+        const one = ride(from);
+        let moves = 0;
+        for (let i = 0; i <= 600; i++) {
+          const { sunAzimuthDeg, sunElevationDeg } = one.look.palette;
+          one.live.pass(from, to, i / 600, i / 600, quick);
+          one.frame();
+          const { palette } = one.look;
+          if (palette.sunAzimuthDeg === sunAzimuthDeg && palette.sunElevationDeg === sunElevationDeg) continue;
+          moves++;
+          // Out, or in the one step that brings the moon's first glimmer: this passage is of ten seconds.
+          expect(Math.max(palette.discOut, palette.specularIntensity)).toBeLessThan(0.005);
+          // Where the hour has the sun, the picture has it.
+          expect(one.look.uniforms.uSunDir.value.distanceTo(sunDirection(palette, new Vector3()))).toBeLessThan(1e-6);
+        }
+        expect(moves).toBeGreaterThan(2);
+        one.live.put(to);
+        one.settle();
+        const loaded = ride(to);
+        loaded.frame();
+        expect(one.look.palette).toEqual(to);
+        expect(one.drawn()).toBe(loaded.drawn());
+      }
+    });
+
+    it('asks for the carriage in the glass anew by DAY_LIGHT_STEP too, however often the light is made', () => {
+      const one = ride(DUSK);
+      let asked = 0;
+      let left = 0;
+      const live = new LiveHour({
+        look: one.look,
+        atmosphere: { setPalette: () => {}, setSun: () => {} },
+        skyLight: {
+          dear: false,
+          following: true,
+          get busy() {
+            return left > 0;
+          },
+          finish: () => void (left = 0),
+          renew: () => void (left = 7),
+        },
+        engine: one.engine,
+        reflection: { renew: () => void asked++ },
+      });
+      for (let i = 0; i < 3600; i++) {
+        live.pass(DUSK, NIGHT, i / 3600, i / 3600);
+        live.update();
+        left = Math.max(left - 1, 0);
+      }
+      expect(asked).toBeGreaterThan(0.8 / DAY_LIGHT_STEP.share);
+      expect(asked).toBeLessThanOrEqual(1 + 1 / DAY_LIGHT_STEP.share);
+      // The hour it comes to is whole.
+      const before = asked;
+      live.put(NIGHT);
+      live.settle();
+      expect(asked).toBeGreaterThan(before);
     });
 
     it('copies out the hour in force, or the one that waits to be', () => {

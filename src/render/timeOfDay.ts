@@ -4,7 +4,7 @@ import type { QualityStorage } from './quality';
 // rider's stored choice, then auto. What a choice does to the picture is render/PassingDay.ts.
 
 /** What a rider can choose, in the order of the menu and of T; the hours by their names in DAY_STATIONS (config.ts). */
-export const TIME_CHOICES = ['auto', 'day', 'golden'] as const;
+export const TIME_CHOICES = ['auto', 'day', 'golden', 'dusk', 'night'] as const;
 export type TimeChoice = (typeof TIME_CHOICES)[number];
 
 const TIME_PARAM = 'time';
@@ -73,7 +73,7 @@ export class TimeOfDay {
     if (other) this.options.apply(choice);
   }
 
-  /** Move to the next choice: auto, day, evening, then auto again. */
+  /** Move to the next choice: auto, then the hours of the day in their order, then auto again. */
   cycle(): void {
     this.set(nextTime(this.current));
   }

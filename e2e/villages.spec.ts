@@ -327,7 +327,9 @@ test('the panes of the village’s windows hold the sky: brighter and bluer than
       for (let i = 0; i + 3 < writer.vertices; i++) {
         for (const [name, across] of cells) {
           const r = houseCell(name);
-          if (Math.abs(writer.uv[i * 2]! - r.u0) > 1e-6 || Math.abs(writer.uv[i * 2 + 1]! - r.v0) > 1e-6 || writer.normal[i * 3 + 2]! < 0.9) continue;
+          // A pane's u has its lamp in its whole part (#139; src/render/surface.ts, lampU), and is as fine as a float then holds.
+          const u = writer.uv[i * 2]!;
+          if (Math.abs(u - Math.floor(u) - r.u0) > 1e-4 || Math.abs(writer.uv[i * 2 + 1]! - r.v0) > 1e-6 || writer.normal[i * 3 + 2]! < 0.9) continue;
           // The cell's corners in order: its foot's two ends, then its head's.
           const at = (k: number): number[] => [...writer.position.slice((i + k) * 3, (i + k) * 3 + 3)];
           const [a, b, top] = [at(0), at(1), at(2)] as [number[], number[], number[]];

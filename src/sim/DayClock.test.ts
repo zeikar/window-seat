@@ -14,8 +14,8 @@ const lineWith = ({ hidden = [Infinity, Infinity], stop = Infinity } = {}): DayL
 });
 
 const OPEN: readonly DayStation[] = [
-  { hour: 'a', rest: 10, exit: 'open', passage: 200 },
-  { hour: 'b', rest: 20, exit: 'open', passage: 200 },
+  { hour: 'a', rest: 10, exit: 'open', passage: 200, crosses: true },
+  { hour: 'b', rest: 20, exit: 'open', passage: 200, crosses: true },
 ];
 const TUNNEL: readonly DayStation[] = [
   { hour: 'a', rest: 10, exit: 'tunnel', passage: 8 },
@@ -213,23 +213,110 @@ describe('DayClock', () => {
     });
   });
 
-  it('takes about twenty minutes for a whole day on real lines, turning back only in tunnels and crossing at no stop', () => {
+  it('goes evenly where the sun need not cross: its bearing with the colours', () => {
+    const clock = new DayClock([{ hour: 'golden', rest: 10, exit: 'open', passage: 100 }, { hour: 'dusk', rest: 10, exit: 'open', passage: 100 }], lineWith({ stop: 500 }));
+    let last = 0;
+    run(clock, 109, {
+      each: () => {
+        expect([clock.sun, clock.crossing]).toEqual([clock.share, false]);
+        expect(clock.share).toBeGreaterThanOrEqual(last);
+        last = clock.share;
+      },
+    });
+    expect(last).toBeGreaterThan(0.99);
+    run(clock, 1.1);
+    expect([clock.from, clock.resting]).toEqual([1, true]);
+  });
+
+  describe('where no tunnel comes', () => {
+    const ROUND: readonly DayStation[] = [
+      { hour: 'day', rest: 10, exit: 'open', passage: 200, crosses: true },
+      { hour: 'golden', rest: 10, exit: 'open', passage: 100 },
+      { hour: 'dusk', rest: 10, exit: 'open', passage: 100 },
+      { hour: 'night', rest: 10, exit: 'tunnel', passage: 8, latest: { after: 50, passage: 90 } },
+    ];
+
+    it('goes back in the open, through the hours before without a rest, to the first and its rest', () => {
+      const clock = new DayClock(ROUND, lineWith(), { at: 3 });
+      const seen: string[] = [];
+      const began: number[] = [];
+      let before = { from: 3, share: 0 };
+      run(clock, 400, {
+        each: (t) => {
+          const now = clock.resting ? ROUND[clock.from]!.hour : `${ROUND[clock.from]!.hour}>${ROUND[clock.to]!.hour}`;
+          if (seen.at(-1) !== now) {
+            seen.push(now);
+            began.push(t);
+          }
+          // From one hour's end to the next one's start without a jump, or a step back.
+          if (clock.from === before.from) expect(clock.share - before.share).toBeLessThan((1.51 * 0.05) / 90);
+          else expect([before.share > 0.999, clock.share]).toEqual([true, 0]);
+          before = { from: clock.from, share: clock.resting ? 1 : clock.share };
+          if (clock.resting) before.share = 0;
+          if (!clock.resting && clock.from > 1) expect(clock.sun).toBe(clock.share);
+        },
+      });
+      expect(seen.slice(0, 5)).toEqual(['night', 'night>dusk', 'dusk>golden', 'golden>day', 'day']);
+      expect(began[1]).toBeCloseTo(60, 0);
+      expect(began[2]! - began[1]!).toBeCloseTo(90, 0);
+      expect(began[3]! - began[2]!).toBeCloseTo(90, 0);
+      // The sun's crossing takes the line it takes; then the day goes on as ever.
+      expect(began[4]! - began[3]!).toBeGreaterThan(89);
+      expect(began[4]! - began[3]!).toBeLessThan(120);
+      expect(seen[5]).toBe('day>golden');
+    });
+
+    it('takes a tunnel that comes before that, and never waits longer', () => {
+      const early = new DayClock(ROUND, lineWith({ hidden: [1000, 1300] }), { at: 3 });
+      run(early, 62);
+      expect([early.from, early.resting]).toEqual([0, true]);
+      const late = new DayClock(ROUND, lineWith({ hidden: [1300, 1600] }), { at: 3 });
+      run(late, 62);
+      expect([late.from, late.to, late.resting]).toEqual([3, 2, false]);
+    });
+
+    it('stands with the train on the way back too, and rests in an hour chosen on it', () => {
+      const clock = new DayClock(ROUND, lineWith(), { at: 3 });
+      run(clock, 200);
+      const { from, share } = clock;
+      expect(from).toBe(2);
+      for (let i = 0; i < 100; i++) clock.update(0.05, 4000, 0);
+      expect(clock.share).toBe(share);
+      clock.restIn(2);
+      expect([clock.to, clock.resting, clock.share]).toEqual([3, true, 0]);
+    });
+  });
+
+  it('takes about half an hour for a whole day on real lines, its night ending in a tunnel or, none coming, in a dawn, and the light still at every stop', () => {
     const days: number[] = [];
     const golden: number[] = [];
+    const nights: number[] = [];
+    let dawns = 0;
+    const { rest, latest, passage } = DAY_STATIONS[3];
     for (let seed = 1; seed <= 12; seed++) {
       const ride = new Ride({ startAt: nextStop(seed, 0), stops: (after) => nextStop(seed, after) });
       const clock = new DayClock(DAY_STATIONS, dayLine(seed), { restLeft: DAY_START_REST_S });
       let day = 0;
       let last = 0;
+      let dark = 0;
+      let dawning = false;
       for (let t = 0; t < 2 * 3600; t += 0.1) {
         const { from, resting, share, sun } = clock;
         ride.update(0.1);
         clock.update(0.1, ride.distance, ride.speed);
-        if (from === 1 && !resting) expect(tunnelHidesView(seed, ride.distance)).toBe(true);
-        if (ride.state === 'STOPPED' && !resting && clock.from === 0) expect([clock.share, clock.sun]).toEqual([share, sun]);
+        const back = clock.from === 3 ? clock.to === 2 : dawning;
+        if (from === 3 && !resting && clock.from === 3 && !back) expect(tunnelHidesView(seed, ride.distance)).toBe(true);
+        if (ride.state === 'STOPPED' && !resting && clock.from === from && (from !== 3 || back)) expect([clock.share, clock.sun]).toEqual([share, sun]);
         if (clock.from === from) continue;
         if (clock.from === 1 && last === 0 && golden.length < seed) golden.push(t);
+        if (from === 2 && clock.from === 3) dark = t;
+        if (from === 3) {
+          nights.push(t - dark);
+          dawning = clock.from === 2;
+          if (dawning) dawns++;
+        }
         if (clock.from === 0) {
+          dawning = false;
           if (last > 0) days.push(t - last);
           last = t;
           day++;
@@ -238,8 +325,14 @@ describe('DayClock', () => {
       expect(day).toBeGreaterThan(1);
     }
     const mean = days.reduce((sum, d) => sum + d, 0) / days.length;
-    expect(mean / 60).toBeGreaterThan(16);
-    expect(mean / 60).toBeLessThan(26);
+    expect(mean / 60).toBeGreaterThan(26);
+    expect(mean / 60).toBeLessThan(36);
+    expect(dawns).toBeGreaterThan(0);
+    expect(dawns).toBeLessThan(nights.length / 3);
+    // Stops hold up the dawn, as they do every way in the open.
+    expect(Math.max(...nights)).toBeLessThan(rest + latest.after + latest.passage + 90);
+    expect(Math.min(...nights)).toBeGreaterThan(rest);
+    expect(passage).toBeLessThan(latest.passage);
     // The first evening is within a sitting: the start's rest and one passage, some seconds more behind a stop.
     expect(Math.max(...golden) / 60).toBeLessThan(8);
   }, 30000);

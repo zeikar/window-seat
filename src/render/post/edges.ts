@@ -46,8 +46,11 @@ export function edgesParam(search: string): false | null {
 const KEEP_INK = { blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor } as const;
 /** Three's normal blending for the window's glass, which covers the whole view, keeping the ink behind it. */
 export const GLASS_BLENDING = { ...KEEP_INK, blendDst: OneMinusSrcAlphaFactor } as const;
-/** Three's additive blending for the reflection in the glass, likewise. */
-export const REFLECTION_BLENDING = { ...KEEP_INK, blendDst: OneFactor } as const;
+/**
+ * The reflection's in the glass, likewise: its colour, already times its opacity, is added, and its alpha is how
+ * much of the glass's own tint it lays down with it (none, where the glass draws that itself).
+ */
+export const REFLECTION_BLENDING = { ...KEEP_INK, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor } as const;
 
 /**
  * The lens of `camera` over an image `width` × `height` px, for `uInkLens`: its focal length and
