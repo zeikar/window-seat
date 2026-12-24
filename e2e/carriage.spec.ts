@@ -90,6 +90,12 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   // It leaves when its few seconds are over and no sooner; src/sim/Ride.test.ts holds the moment.
   expect(first.dwell).toBeGreaterThan(OPENING_DWELL_S - 1);
   expect(first.dwell).toBeLessThan(OPENING_DWELL_S);
+  // (What is left of it but its last second is stepped by the real simulation: a slow runner takes
+  // longer over it than the wait below.)
+  await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    if (h.dwellRemaining > 1) h.simulate(h.dwellRemaining - 1, 0.1);
+  });
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('DEPARTING');
   await expect
     .poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT)
