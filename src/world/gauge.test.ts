@@ -7,6 +7,7 @@ import {
   STRUCTURE_GAUGE,
   TRACK_BED_HEIGHT,
 } from '../config';
+import { coastFeaturesIn } from './coastFeatures';
 import { generateChunk } from './generate';
 import { FOOTPRINT_SOURCES, footprints, gaugeIntrusion, TRACK_STRUCTURE, type Footprint } from './gauge';
 import { FEATURE_KINDS, nextFeature } from './line';
@@ -53,7 +54,7 @@ describe('structure gauge', () => {
   it('has footprints from every object array of the chunk description', () => {
     const covered = new Set<string>();
     const arrays = new Set<string>();
-    // The first 30 chunks, and the chunks round the first feature of each kind.
+    // The first 30 chunks, and the chunks round the first feature of each kind and of the coasts (#198).
     const indices = new Set<number>();
     for (let index = 0; index < 30; index++) indices.add(index);
     for (const kind of FEATURE_KINDS) {
@@ -61,6 +62,7 @@ describe('structure gauge', () => {
       if (!f) continue;
       for (let index = Math.floor(f.start / CHUNK_LENGTH) - 1; index <= Math.floor(f.end / CHUNK_LENGTH) + 1; index++) indices.add(index);
     }
+    for (const f of coastFeaturesIn(7, 0, 40_000)) for (let index = Math.floor((f.at - f.half) / CHUNK_LENGTH); index <= Math.floor((f.at + f.half) / CHUNK_LENGTH); index++) indices.add(index);
     for (const index of indices) {
       const chunk = generateChunk(7, index);
       for (const band of ['near', 'middle', 'far'] as const) {

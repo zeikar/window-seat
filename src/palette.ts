@@ -1366,6 +1366,17 @@ export const VILLAGE = {
   vendingPanel: 0x2c2f38,
 } as const;
 
+/** The birds (render/birds.ts), each in the few colours it is known by. */
+export const BIRD_COLOURS = {
+  /** A great egret: its plumage, its bill, its legs. */
+  egret: { body: 0xf8f8f2, bill: 0xe0ab3c, legs: 0x34333a },
+  /** A black kite: brown, darker at the wing's tips and trailing edge, a pale patch under each wrist. */
+  kite: { body: 0x6a4a34, dark: 0x3c2b24, patch: 0xc8b08c, tail: 0x805d42, bill: 0x34333a },
+  crow: { body: 0x1e2029, wing: 0x272a36, bill: 0x15161c },
+  /** A barn swallow: blue-black above, cream below, a rust throat. */
+  swallow: { back: 0x232c48, belly: 0xf3ebda, throat: 0xa5472f, wing: 0x2a3148 },
+} as const;
+
 /** Forest surfaces: cedar and broadleaf foliage, bark and the forest floor. Lists run dark → light. */
 export const FOREST = {
   cedar: [0x1b3529, 0x264a37, 0x356245, 0x4f7f56],

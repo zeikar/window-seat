@@ -21,6 +21,7 @@ import {
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
+import { generateCoastFeatures, type CoastPart } from './coastFeatures';
 import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
@@ -216,6 +217,9 @@ export interface ChunkDescription {
     rivers: RiverValley[];
     /** The coast's shoreline along the chunk where it has sea, else empty (world/coast.ts). */
     shore: ShoreSample[];
+    /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines. */
+    coastParts: CoastPart[];
+    pines: Tree[];
     /** Houses, vending machines and trees on the hamlet, forest, orchard, grove and verge parcels (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
@@ -407,7 +411,7 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
  * from the shade's RICE.stages-fold fraction). Those stages take turns along the line, each row
  * of parcels a third of the way on from the one before it, strayed by the hash, so they never bunch up.
  */
-function paddyShade(seed: number, p: LandParcel, start: number): number {
+export function paddyShade(seed: number, p: LandParcel, start: number): number {
   const turn = (start + (p.x0 + p.x1) / 2) / RICE.stageM + parcelRow(p) / 3 + 0.25 * hash01(seed, p.id, SALT_PADDY_STAGE);
   return (Math.floor(hash01(seed, p.id, SALT_PARCEL_SHADE) * RICE.stages) + (turn - Math.floor(turn))) / RICE.stages;
 }
@@ -556,6 +560,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       groundStrips: generateGround(s, start, end, land, lineFeatures),
       rivers: generateRivers(s, start, end, lineFeatures),
       shore: generateShore(s, start, length),
+      ...generateCoastFeatures(s, start, length),
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],

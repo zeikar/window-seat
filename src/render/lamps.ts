@@ -1,7 +1,8 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { CAMERA_HEIGHT, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { CAMERA_HEIGHT, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
+import { COAST_PART_SIZE, harbourLights } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
@@ -23,6 +24,8 @@ const MAX_HALOS = 160;
 const MAX_STREET = 32;
 /** Farther out than this (m) a street lamp is drawn by its light alone: its post is under a pixel wide. */
 const LAMP_SEEN_M = 90;
+/** A harbour light: when it comes on, how wide its glow is (m), and how strong that and its path on the sea are. */
+const HARBOUR_LIGHT = { moment: 0.16, haloM: 3.4, halo: 1.2, streak: 0.8 } as const;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
@@ -152,6 +155,25 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
       onPlatform('vending', stationVendingMoment, x, PLATFORM_HEIGHT_M + 1, -p.lateral0, 0.45, 0.5, p.across);
     }
+  }
+
+  // A harbour's or a breakwater's light, and the path it lays on the sea.
+  for (const l of harbourLights(chunk)) {
+    const light = l.red ? 'signal' : 'street';
+    const z = -l.lateral;
+    halos.add(GLOW.halo, light, HARBOUR_LIGHT.moment, l.x, l.height, z + 0.3, HARBOUR_LIGHT.haloM, HARBOUR_LIGHT.haloM, HARBOUR_LIGHT.halo);
+    halos.add(GLOW.streak, light, HARBOUR_LIGHT.moment, l.x, l.height, z, 0.8, 0.3 * l.lateral, HARBOUR_LIGHT.streak, [-1e6, 1e6, -1e6, -SHORE_NEAR_M - 0.5], SEA_LIFT_M);
+  }
+
+  // The lamp under a net shed's eaves, over its open front.
+  for (const p of chunk.middle.coastParts) {
+    if (p.kind !== 'net-shed') continue;
+    // Its bay is left of its middle.
+    const x = p.x - 1.7;
+    const z = -p.lateral + COAST_PART_SIZE['net-shed'][1] + 0.3;
+    halos.add(GLOW.halo, 'street', 0.12, x, p.y + 2.5, z + 0.2, 1.7, 1.7, 1);
+    pools.add(GLOW.wall, 'street', 0.12, x, p.y + 1.5, z - 0.35, 4.6, 1.9, 0.7);
+    pools.add(GLOW.pool, 'street', 0.12, x, p.y + OVER_M, z, 5.5, 3.2, 0.7);
   }
 
   // Farmhouses out where the plain ends, no more of them than their lights.
