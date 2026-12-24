@@ -66,6 +66,13 @@ export class VergeFence {
     this.outline = createOutline(this.posts, outline) as InstancedMesh;
     // It draws fewer than the posts, so it keeps its own count (build).
     this.outline.onBeforeRender = () => undefined;
+    // And it draws just those that cast a shadow wide enough to see.
+    this.posts.onBeforeShadow = () => {
+      this.posts.count = this.outline.count;
+    };
+    this.posts.onAfterShadow = () => {
+      this.posts.count = this.count;
+    };
     // Never drawn, but in every frame's scene, so its geometry is there from the first (render/villages.ts).
     const keeper = new Points(own, []);
     keeper.frustumCulled = false;
@@ -75,7 +82,7 @@ export class VergeFence {
   build(chunk: ChunkDescription): void {
     this.count = 0;
     const { seed } = chunk;
-    // A mesh's posts are pipes too thin for an outline: they come last, after all that has one.
+    // A mesh's posts are pipes too thin for an outline or a shadow: they come last, after all that has one.
     this.putPosts(chunk, seed, false);
     this.putLinePosts(chunk);
     this.outline.count = this.count;

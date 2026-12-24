@@ -1271,7 +1271,7 @@ export const LAND = {
   /** The railway's verge (#196), against the hour's own grass: where it is green, and where it has dried to straw. */
   verge: [0xe2dcb4, 0xffd8a0],
   /** The shoulder's ballast: the dark between its stones, brown with rust, and the stones. */
-  ballast: [0x6a6058, 0xa69c90],
+  ballast: [0x5e5148, 0x92867a],
 } as const;
 
 /**
@@ -1282,7 +1282,7 @@ export const LAND = {
 export const VERGE = {
   susuki: { leaves: 0xd2c69a, bloom: [0xd2c4a0, 0xdcccb8] },
   weeds: { leaves: 0xd8d2a6, bloom: [0xf2efe2, 0xeccb52] },
-  kudzu: { leaves: 0x9cba9a, bloom: [0x8c3a66, 0x9c446c] },
+  kudzu: { leaves: 0x9cba9a, bloom: [0xa03a78, 0xb0467c] },
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
   daylilies: { leaves: 0xc6d4a4, bloom: [0xe0722a, 0xec8c3a] },
 } as const;

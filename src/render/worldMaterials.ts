@@ -376,7 +376,10 @@ void main() {
     float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(along)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
     ballast = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
     float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
-    color = mix(turf, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)), ballast) * light + lift;
+    // It darkens more than the grass as the light goes, or the train's own windows and the lamps would burn it out.
+    float day = dot(uSunColor + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
+    vec3 stones = mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)) * mix(0.4, 1.0, min(2.2 * day, 1.0));
+    color = mix(turf, stones, ballast) * light + lift;
   } else if (vKind > 5.5) {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
