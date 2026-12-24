@@ -10,11 +10,12 @@ import workletUrl from './trainWorklet?worker&url';
 // The sound's graph, the same in a live AudioContext and in an OfflineAudioContext:
 //
 //   train ─┬───────────────┬─ closed windows ─ ride ─ limiter ─ level ─ out
-//          └─ cabin's echo ─┘
+//          └─ cabin's echo ─┘                  │
+//                          crew ─ announcer ─┘
 //
 // `ride` is the bus of everything outside the listener's own carriage and of the carriage itself:
-// what the line brings later joins it there. A voice in the carriage would come in beside it, at
-// the limiter, and turn `ride` down a little while it speaks.
+// what the line brings later joins it there. `announcer` takes the voice of the carriage's own
+// loudspeakers (voice/), which has its echo already and turns `ride` down a little while it speaks.
 
 export interface SoundGraphOptions {
   readonly seed: number;
@@ -34,6 +35,8 @@ export class SoundGraph {
     private readonly train: AudioWorkletNode,
     /** The bus of the ride's sounds. */
     readonly ride: GainNode,
+    /** The way in for the carriage's loudspeakers, where full scale is 1. */
+    readonly announcer: GainNode,
     /** The rider's volume, and silence: the last node. */
     readonly level: GainNode,
   ) {
@@ -52,12 +55,14 @@ export class SoundGraph {
     const echoes = new GainNode(context, { gain: CABIN.echo.level });
     const ride = new GainNode(context);
     const into = new GainNode(context, { gain: MIX.level / HEADROOM });
+    const announcer = new GainNode(context, { gain: 1 / HEADROOM });
     const limiter = new WaveShaperNode(context, { curve: limiterCurve() });
     const level = new GainNode(context, { gain: 1 });
     train.connect(closed);
     train.connect(echo).connect(echoes).connect(closed);
     closed.connect(ride).connect(into).connect(limiter).connect(level).connect(context.destination);
-    return new SoundGraph(context, train, ride, level);
+    announcer.connect(limiter);
+    return new SoundGraph(context, train, ride, announcer, level);
   }
 
   /**
