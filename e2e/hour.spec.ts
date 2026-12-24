@@ -52,16 +52,19 @@ for (const quality of QUALITIES) {
     expect(problems).toEqual([]);
   });
 
-  test(`?quality=${quality}: the sky closed over draws as a page loaded in the rain, makes nothing, and opens again on the very same picture`, async ({ page }) => {
+  test(`?quality=${quality}: the sky closed over draws as a page loaded in the rain, makes nothing, and opens again on the picture it was`, async ({ page }) => {
     const problems = watchProblems(page);
-    const load = async (weather: string): Promise<string> => {
+    const picture = async () => ({ digest: await still(page), grid: await page.evaluate(() => window.__windowSeat!.sampleGrid(64, 36)) });
+    type Picture = Awaited<ReturnType<typeof picture>>;
+    const load = async (weather: string): Promise<Picture> => {
       await page.goto(`./?seed=7&freeze=500&quality=${quality}&time=day&weather=${weather}`);
       await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
-      return still(page);
+      return picture();
     };
+    const apart = (a: Picture, b: Picture): number => Math.max(...a.grid.map((v, i) => Math.abs(v - b.grid[i]!)));
     const rain = await load('rain');
     const clear = await load('clear');
-    expect(clear).not.toBe(rain);
+    expect(apart(clear, rain)).toBeGreaterThan(50);
     const memory = await page.evaluate(() => window.__windowSeat!.memory);
     for (const [weather, loaded] of [
       ['rain', rain],
@@ -69,7 +72,11 @@ for (const quality of QUALITIES) {
     ] as const) {
       await page.evaluate((to) => window.__windowSeat!.setWeather(to), weather);
       await page.waitForFunction(() => !window.__windowSeat!.hour.busy, null, RENDER_WAIT);
-      expect(await still(page), weather).toBe(loaded);
+      const now = await picture();
+      // From Medium up a pixel here and there rounds the other way each time the captured sky is made again, of the
+      // very same hour too: a block of 100 pixels, one of them a level off, is 0.01 apart.
+      expect(apart(now, loaded), weather).toBeLessThan(0.1);
+      if (quality === 'low') expect(now.digest, weather).toBe(loaded.digest);
       expect(await page.evaluate(() => window.__windowSeat!.memory)).toEqual(memory);
     }
     expect(problems).toEqual([]);
