@@ -67,9 +67,8 @@ class GlowWriter {
     this.mesh.count = wet ? this.count : this.dry;
     this.mesh.visible = this.mesh.count > 0;
   }
-  close(): void {
-    this.mesh.count = this.count;
-    this.mesh.visible = this.count > 0;
+  close(wet: boolean): void {
+    this.follow(wet);
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
@@ -248,11 +247,17 @@ export const lampLayer: LayerKind<ChunkDescription> = {
     pool.polygonOffsetFactor = -1;
     pool.polygonOffsetUnits = -4;
     const street = streetLampGeometry();
+    // Every slot's lights, told here once when the ground turns wet or dry: a slot has no work of its own per frame.
+    const writers = new Set<GlowWriter>();
+    let wet = false;
     const follow = (): void => {
       for (const material of [pool, halo]) {
         material.visible = lampsLit(look);
         capGlow(look, material);
       }
+      if (look.uniforms.uWet.value > 0 === wet) return;
+      wet = !wet;
+      for (const writer of writers) writer.follow(wet);
     };
     follow();
     return {
@@ -274,22 +279,18 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         const halos = glows('lamp-halos', halo, MAX_HALOS, -0.5);
         if (!seen.has(look)) seen.set(look, new Set());
         seen.get(look)!.add(halos);
+        writers.add(pools).add(halos);
         const lamps = new InstancedMesh(street, kit.fittingMaterial, MAX_STREET);
         lamps.name = 'street-lamps';
         lamps.count = 0;
         object.add(lamps);
         return {
           object,
-          update() {
-            const wet = look.uniforms.uWet.value > 0;
-            pools.follow(wet);
-            halos.follow(wet);
-          },
           build(chunk) {
             pools.count = halos.count = pools.dry = halos.dry = 0;
             writeLights(chunk, pools, halos);
-            pools.close();
-            halos.close();
+            pools.close(wet);
+            halos.close(wet);
             let n = 0;
             for (const l of streetLamps(chunk)) {
               if (l.lateral > LAMP_SEEN_M || n >= MAX_STREET) continue;
@@ -304,6 +305,8 @@ export const lampLayer: LayerKind<ChunkDescription> = {
           },
           dispose() {
             seen.get(look)?.delete(halos);
+            writers.delete(pools);
+            writers.delete(halos);
             for (const mesh of [pools.mesh, halos.mesh, lamps]) mesh.dispose();
           },
         };
