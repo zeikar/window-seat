@@ -46,6 +46,7 @@ import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { MeetingWatch } from './world/meetings';
 import { nextStop } from './world/line';
+import { strikesNear } from './world/loop';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
 
@@ -187,7 +188,7 @@ if (testable) treePainter(look).measure = new URLSearchParams(window.location.se
 treePainter(look).attach(engine.renderer);
 // The sky's table: drawn now, and again only when the palette or the sun changes.
 atmosphere.attach(engine.renderer);
-const carriage = new Carriage(look, textures, engine.camera);
+const carriage = new Carriage(look, textures, engine.camera, (distance) => strikesNear(seed, distance));
 engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);

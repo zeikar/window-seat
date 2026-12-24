@@ -8,6 +8,7 @@ import {
   LANDUSE_TRACK_INNER_M,
   LOOP_LEAD_M,
   LOOP_TRACK_SPACING_M,
+  TRACK_GAUGE_M,
   PLATFORM_EDGE_LATERAL_M,
   STATION_DOORS_BLOCK,
   STATION_DOORS_LEFT,
@@ -16,7 +17,7 @@ import { REFERENCE_SEED } from '../referenceViews';
 import { footprints } from './gauge';
 import { generateChunk, type ChunkDescription } from './generate';
 import { doorSide, featuresIn, nextStop, segmentFeatures, type StationFeature } from './line';
-import { loopIntrusion, loopLateral, loopLateralAt } from './loop';
+import { FROG_FROM_BLADES_M, loopIntrusion, loopLateral, loopLateralAt, strikesNear, strikesOf } from './loop';
 
 // The side a station's doors open on, the platform the window sees there, and the passing loop of
 // a station with its doors on the left (#168).
@@ -185,5 +186,32 @@ describe('the passing loop', () => {
       });
     }
     expect(LOOP_LEAD_M % EMBANKMENT_SAMPLE_STEP).toBe(0);
+  });
+});
+
+describe('what the wheels strike in a loop’s turnouts', () => {
+  it('is the blades and the frog at each end, the frog where the loop’s rail crosses ours', () => {
+    const station = leftStation(REFERENCE_SEED);
+    const { start, end } = station.loop!;
+    const strikes = strikesOf(station);
+    expect(strikes.map(({ kind }) => kind)).toEqual(['blades', 'frog', 'frog', 'blades']);
+    expect(strikes[0]!.at).toBe(start);
+    expect(strikes[3]!.at).toBe(end);
+    for (const { at } of [strikes[1]!, strikes[2]!]) expect(loopLateral(station, at)).toBeCloseTo(TRACK_GAUGE_M, 6);
+    expect(FROG_FROM_BLADES_M).toBeGreaterThan(5);
+    expect(FROG_FROM_BLADES_M).toBeLessThan(LOOP_LEAD_M / 2);
+  });
+
+  it('is there at stations with a loop only, and the same wherever in the segment it is asked', () => {
+    for (const seed of SEEDS.slice(0, 20)) {
+      for (let k = 0; k < 10; k++) {
+        const station = stationOf(seed, k);
+        const strikes = strikesNear(seed, station.stop);
+        expect(strikes).toHaveLength(station.doors === 'left' ? 4 : 0);
+        expect(strikes).toEqual(strikesOf(station));
+        // From well before the first axle is there until well after the last has gone.
+        for (const { at } of strikes) for (const d of [at - 60, at + 60]) expect(strikesNear(seed, d)).toBe(strikes);
+      }
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { hash01 } from '../sim/random';
 import { BandPass, runningGain, Softener, TAU, type Noise } from './dsp';
 import { createPlace, Placed, placeAt } from './place';
-import { EARS, KNOCK } from './tone';
+import { EARS, KNOCK, type Blow } from './tone';
 import { AXLES } from './train';
 
 const MODES = KNOCK.modes.length;
@@ -19,7 +19,8 @@ const heightOf = (hz: number): number => Math.min(1, Math.max(0, Math.log(hz / L
 
 /**
  * One axle's knocks, at its place under the train: modes as decaying turning phasors, and bursts of
- * noise. The next knock takes over from the last, which has long died away: joints are 25 m apart.
+ * noise. The next knock takes over from the last, which has long died away: joints are 50 m apart, and a
+ * turnout's strikes some 10 m.
  */
 class AxleVoice {
   /** Samples left to ring, and to wait before it begins. */
@@ -56,17 +57,18 @@ class AxleVoice {
     this.placed = new Placed(placeAt(axle.offset, EARS.floorM, createPlace()), rate);
   }
 
-  begin(joint: number, speed: number, wait: number): void {
+  /** `blow`: what is struck, against a rail joint. */
+  begin(joint: number, speed: number, wait: number, blow: Blow): void {
     const { spread, second } = KNOCK;
     const axle = AXLES[this.index]!;
     const hash = (salt: number): number => hash01(this.seed, joint, 0x6a00 + salt) - 0.5;
     const own = (salt: number): number => hash(32 + this.index * 32 + salt);
     const gain = runningGain(speed);
-    const db = spread.joint * hash(0) + spread.blow * own(0) - axle.loss;
+    const db = blow.db + blow.spread * hash(0) + spread.blow * own(0) - axle.loss;
     const level = KNOCK.level * 10 ** (db / 20) * gain * (axle.second ? second.louder : 1);
     const pitch = 1 + spread.pitch * own(1);
     // How bright the brightest part is left: struck harder, or lost on the way.
-    const top = gain ** KNOCK.harden * 10 ** ((-axle.loss * KNOCK.dulls) / 20) * (axle.second ? second.brighter : 1);
+    const top = blow.brighter * gain ** KNOCK.harden * 10 ** ((-axle.loss * KNOCK.dulls) / 20) * (axle.second ? second.brighter : 1);
     for (let m = 0; m < MODES; m++) {
       const mode = KNOCK.modes[m]!;
       const turn = (TAU * mode.hz * pitch) / this.rate;
@@ -115,6 +117,9 @@ class AxleVoice {
   }
 }
 
+/** A rail joint's blow, which the others are measured by. */
+const JOINT: Blow = { db: 0, brighter: 1, spread: KNOCK.spread.joint };
+
 /** The rail joints' knocks, axle by axle: each a little unlike the others. */
 export class Knocks {
   private readonly voices: readonly AxleVoice[];
@@ -123,9 +128,9 @@ export class Knocks {
     this.voices = AXLES.map((_, index) => new AxleVoice(rate, seed, noise, index));
   }
 
-  /** An axle (of AXLES) knocks at a joint, `wait` samples from now. */
-  strike(axle: number, joint: number, speed: number, wait: number): void {
-    if (AXLES[axle]!.loss <= KNOCK.faintest) this.voices[axle]!.begin(joint, speed, wait);
+  /** An axle (of AXLES) knocks at a joint, `wait` samples from now, or gives another `blow`. */
+  strike(axle: number, joint: number, speed: number, wait: number, blow = JOINT): void {
+    if (AXLES[axle]!.loss <= KNOCK.faintest) this.voices[axle]!.begin(joint, speed, wait, blow);
   }
 
   add(left: Float32Array, right: Float32Array): void {

@@ -1,9 +1,12 @@
 import { RAIL_JOINT_SPACING, SOUND_SYNC } from '../config';
 import { createMotion, type Motion } from './motion';
+import type { Strike } from '../world/loop';
 import { AXLES } from './train';
 
 /** Told of an axle (of AXLES) crossing a rail joint, at a share (0–1) of the time being stepped over. */
 export type OnJoint = (axle: number, joint: number, at: number) => void;
+/** The same, of an axle passing a strike of a turnout. */
+export type OnStrike = (axle: number, strike: Strike, at: number) => void;
 
 /**
  * Follows the train along the line between the moments the picture tells (motion.ts), and finds
@@ -13,14 +16,20 @@ export type OnJoint = (axle: number, joint: number, at: number) => void;
  * Each axle remembers the last joint it knocked at. So a correction that takes the train back a
  * little knocks nothing twice, and one that takes it past a joint knocks at once, a hair late; a
  * long step forward (the audio had stalled, or the ride jumped) drops what it passes, never a burst.
+ * The strikes of the turnouts go by the same rules, but lie where they are told to: each axle remembers how
+ * far it has come.
  */
 export class JointFollower {
   /** Distance of the seat (m). */
   position = 0;
   speed = 0;
   accel = 0;
+  /** The strikes about (world/loop.ts), in order or not. New ones may come at any time. */
+  strikes: readonly Strike[] = [];
 
   private readonly passed = new Float64Array(AXLES.length);
+  /** How far along the line each axle has struck all there was (m). */
+  private readonly reached = new Float64Array(AXLES.length);
   private readonly told: Motion = { ...createMotion(), joint: NaN };
   /** Time rolled on since the motion was last told (s). */
   private alone = 0;
@@ -55,7 +64,11 @@ export class JointFollower {
     this.accel = motion.accel;
     this.alone = 0;
     this.primed = true;
-    if (anew) for (let i = 0; i < this.passed.length; i++) this.passed[i] = this.jointBehind(i);
+    if (!anew) return;
+    for (let i = 0; i < this.passed.length; i++) {
+      this.passed[i] = this.jointBehind(i);
+      this.reached[i] = position + AXLES[i]!.offset;
+    }
   }
 
   /** Whether the train moves on. */
@@ -63,8 +76,8 @@ export class JointFollower {
     return this.told.run !== 0 && (this.speed > 0 || this.accel > 0) && this.alone < SOUND_SYNC.holdS;
   }
 
-  /** Rolls on by `dt` seconds, telling every joint crossed. */
-  advance(dt: number, onJoint: OnJoint): void {
+  /** Rolls on by `dt` seconds, telling every joint crossed, and every strike. */
+  advance(dt: number, onJoint: OnJoint, onStrike?: OnStrike): void {
     if (!this.rolling) return;
     this.alone += dt;
     const t = this.accel < 0 ? Math.min(dt, this.speed / -this.accel) : dt;
@@ -72,6 +85,7 @@ export class JointFollower {
     const step = this.speed * t + 0.5 * this.accel * t * t;
     this.position = from + step;
     this.speed = Math.max(0, this.speed + this.accel * t);
+    if (onStrike) this.strike(from, step, onStrike);
     for (let i = 0; i < this.passed.length; i++) {
       const joint = this.jointBehind(i);
       const last = this.passed[i]!;
@@ -79,6 +93,21 @@ export class JointFollower {
       this.passed[i] = joint;
       const left = joint * RAIL_JOINT_SPACING - (from + AXLES[i]!.offset);
       onJoint(i, joint, step > 0 ? Math.min(Math.max(left / step, 0), 1) : 0);
+    }
+  }
+
+  private strike(from: number, step: number, onStrike: OnStrike): void {
+    const { strikes, reached } = this;
+    for (let i = 0; i < reached.length; i++) {
+      const { offset } = AXLES[i]!;
+      const now = this.position + offset;
+      const last = reached[i]!;
+      if (now <= last) continue;
+      reached[i] = now;
+      for (let s = 0; s < strikes.length; s++) {
+        const strike = strikes[s]!;
+        if (strike.at > last && strike.at <= now) onStrike(i, strike, step > 0 ? Math.min(Math.max((strike.at - from - offset) / step, 0), 1) : 0);
+      }
     }
   }
 
