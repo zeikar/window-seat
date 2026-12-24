@@ -7,6 +7,8 @@ import {
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
   FACING_TRIANGLES,
+  MEETING_FRAME,
+  MEETING_TRIANGLES,
   FIRST_FRAME_TEXTURES,
   GRASS_CALLS_PER_SLOT,
   GRASS_SLOTS_IN_VIEW,
@@ -287,6 +289,12 @@ describe('render budgets', () => {
     for (const preset of QUALITY_PRESET_NAMES) {
       const over = restOf(PLACE_FRAME[preset].after.facing) - Math.floor(base.facing.triangles * BUDGET_FACTORS[preset].triangles);
       expect(FACING_TRIANGLES[preset], preset).toBe(Math.max(Math.ceil(over / 500), 0) * 500);
+    }
+    // Another train there (#177) has its own too: the least hundred that holds what it adds by day or by night, over a view that did not change.
+    for (const preset of QUALITY_PRESET_NAMES) {
+      const { without, with: met, byNight } = MEETING_FRAME[preset];
+      expect(without, preset).toBe(restOf(PLACE_FRAME[preset].after.facing));
+      expect(MEETING_TRIANGLES[preset], preset).toBe(Math.ceil(Math.max(met - without, byNight) / 100) * 100);
     }
     for (const preset of QUALITY_PRESET_NAMES) {
       const worst = (key: 'grassTriangles' | 'treeTriangles'): number =>

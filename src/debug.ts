@@ -39,7 +39,7 @@ import type { PassingDay } from './render/PassingDay';
 import type { DayClock } from './sim/DayClock';
 import { biomeWeights, type BiomeWeights } from './world/biomes';
 import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from './world/line';
-import type { MeetingWatch } from './world/meetings';
+import type { MeetingKind, MeetingWatch } from './world/meetings';
 import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
@@ -323,6 +323,8 @@ export interface DebugHandle {
   setWorldVisible(visible: boolean): void;
   /** Show or hide the carriage (its interior and window frame), to look at the sky unobstructed. */
   setCarriageVisible(visible: boolean): void;
+  /** The other train at a passing loop (#177): how it is met at the station last near, and how far ahead of the window its front is (m), null for none. */
+  readonly otherTrain: { readonly kind: MeetingKind | null; readonly ahead: number | null };
   /** Hold the other train's front this far ahead of the window along the line (m), whatever its timetable says, or let it go (null), and draw. */
   placeOtherTrain(ahead: number | null): void;
   /** Move the streamed world this far out from the window (m; 0 puts it back), to see the near band as from afar. */
@@ -810,6 +812,9 @@ export function installDebugHandle(
     },
     setCarriageVisible(visible: boolean) {
       carriage.object.visible = visible;
+    },
+    get otherTrain() {
+      return { kind: meeting.meeting?.kind ?? null, ahead: meeting.front === null ? null : meeting.front - engine.ride.distance };
     },
     placeOtherTrain(ahead: number | null) {
       meeting.held = ahead === null ? null : engine.ride.distance + ahead;

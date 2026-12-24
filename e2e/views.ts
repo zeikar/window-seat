@@ -143,16 +143,17 @@ export type FrozenView = Awaited<ReturnType<typeof drawFrozen>>;
  * exactly the render targets the preset has now (less the sun shafts' two where the sun is out of
  * their reach, as at the interior close-up: #58). Its sun shadow pass (#55) is counted in the
  * budget's calls: none on a preset without cascades (Low), some on the others, at every view.
- * Its grass's triangles (#64) and its trees' (#97) are held to their own allowances, apart from the factor's.
+ * Its grass's triangles (#64) and its trees' (#97) are held to their own allowances, apart from the factor's. `more`:
+ * the triangles a frame of its own may draw over the view's (MEETING_TRIANGLES).
  */
-export function expectWithinBudget({ quality, renderInfo, pipeline: { shafts } }: FrozenView, preset: QualityPreset, view: ReferenceViewName): void {
+export function expectWithinBudget({ quality, renderInfo, pipeline: { shafts } }: FrozenView, preset: QualityPreset, view: ReferenceViewName, more = 0): void {
   expect(quality.preset).toBe(preset);
   const { calls, triangles, programs, textures, renderTargets, shadowCalls, grassTriangles, treeTriangles } = renderInfo;
   const counts: RenderMeasure = { calls, triangles, programs, textures, renderTargets };
   const where = `${preset} at ${view}: ${JSON.stringify({ ...counts, shadowCalls, grassTriangles, treeTriangles, shaftsDrawn: shafts?.drawn ?? null })}`;
   // The grass's triangles (#64) and the trees' (#97) have their own allowances; the factor holds the rest.
   const rest = triangles - grassTriangles - treeTriangles;
-  expect(budgetOverruns({ ...counts, triangles: rest }, RENDER_BUDGETS[preset][view]), where).toEqual([]);
+  expect(budgetOverruns({ ...counts, triangles: rest - more }, RENDER_BUDGETS[preset][view]), where).toEqual([]);
   expect(grassTriangles, where).toBeLessThanOrEqual(GRASS_TRIANGLES[preset]);
   expect(treeTriangles, where).toBeLessThanOrEqual(TREE_TRIANGLES[preset]);
   const undrawn = shafts && !shafts.drawn ? SHAFTS_ADDS.renderTargets : 0;
