@@ -1349,7 +1349,7 @@ export const VERGE = {
   weeds: { leaves: 0xd8d2a6, bloom: [0xf2efe2, 0xeccb52] },
   kudzu: { leaves: 0x9cba9a, bloom: [0xa03a78, 0xb0467c] },
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
-  daylilies: { leaves: 0xc6d4a4, bloom: [0xe0722a, 0xec8c3a] },
+  daylilies: { leaves: 0xc6d4a4, bloom: [0xe6842c, 0xf0a044] },
 } as const;
 export const FENCE = {
   concrete: [0x8f8d84, 0xa8a59a],
