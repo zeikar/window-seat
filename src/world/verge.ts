@@ -302,6 +302,8 @@ export function generateVergePlants(seed: number, start: number, end: number): T
 // The railway's own things.
 
 export function generateTroughs(seed: number, start: number, end: number): Trough[] {
+  const stretches = vergeStretches(seed, start, end).filter((s) => VERGE_GROUND[s.kind].trough);
+  if (stretches.length === 0) return [];
   const lateral0 = VERGE_TROUGH.lateral - VERGE_TROUGH.widthM / 2;
   const lateral1 = lateral0 + VERGE_TROUGH.widthM;
   const cuts = inTheWay(seed, start, end, 0.25).filter((b) => b.lateral0 < lateral1 && b.lateral1 > lateral0).sort((a, b) => a.x0 - b.x0);
@@ -309,8 +311,7 @@ export function generateTroughs(seed: number, start: number, end: number): Troug
   const piece = (x0: number, x1: number): void => {
     if (x1 > x0) out.push({ x0: x0 - start, x1: x1 - start, lateral0, lateral1, height: VERGE_TROUGH.heightM });
   };
-  for (const s of vergeStretches(seed, start, end)) {
-    if (!VERGE_GROUND[s.kind].trough) continue;
+  for (const s of stretches) {
     let at = Math.max(s.start, start);
     const to = Math.min(s.end, end);
     for (const c of cuts) {
@@ -326,8 +327,8 @@ export function generateTroughs(seed: number, start: number, end: number): Troug
 export function generateLinePosts(seed: number, start: number, end: number): LinePost[] {
   const out: LinePost[] = [];
   const { lateral, everyM, gradientM, armM } = LINE_POSTS;
-  const boxes = inTheWay(seed, start - 2, end + 2, 0.5);
-  const stands = (x: number): boolean => x >= start && x < end && !overlapsAny(boxes, x - armM, x + armM, lateral - 0.2, lateral + 0.2);
+  let boxes: LandBox[] | null = null;
+  const stands = (x: number): boolean => x >= start && x < end && !overlapsAny((boxes ??= inTheWay(seed, start - 2, end + 2, 0.5)), x - armM, x + armM, lateral - 0.2, lateral + 0.2);
   for (let k = Math.ceil(start / everyM); k * everyM < end; k++) {
     if (stands(k * everyM)) out.push({ kind: 'distance', x: k * everyM - start, lateral, height: LINE_POSTS.distanceM, arms: null });
   }

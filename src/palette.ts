@@ -1280,8 +1280,8 @@ export const LAND = {
  * from post to post; and the line's own posts and their figures.
  */
 export const VERGE = {
-  susuki: { leaves: 0xe6dcb0, bloom: [0xd2c4a0, 0xdcccb8] },
-  weeds: { leaves: 0xe8e4b8, bloom: [0xf2efe2, 0xeccb52] },
+  susuki: { leaves: 0xd2c69a, bloom: [0xd2c4a0, 0xdcccb8] },
+  weeds: { leaves: 0xd8d2a6, bloom: [0xf2efe2, 0xeccb52] },
   kudzu: { leaves: 0xacccac, bloom: [0x9a5a92, 0xa8649a] },
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
   lilies: { leaves: 0xc0d4a8, bloom: [0xc8281e, 0xdc3a22] },

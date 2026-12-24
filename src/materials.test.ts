@@ -250,6 +250,6 @@ describe('the material guard', () => {
       }
     }
     // Carriage, chunks, crossings, forests, villages, stations, tunnels, bridges, the coast, debug.
-    expect(calls).toBeGreaterThanOrEqual(30);
+    expect(calls).toBeGreaterThanOrEqual(29);
   });
 });

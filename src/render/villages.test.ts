@@ -282,7 +282,7 @@ describe('the village and forest layers', () => {
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
         // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts).
-        const wanted = [...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral);
+        const wanted = [...chunk.near.vergePlants, ...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral);
         const mesh = instanced(object, 'trees-flat');
         expect(mesh.count).toBe(wanted.length);
         expect(instanced(object, 'trees-crowns').count).toBe(0);
@@ -291,7 +291,7 @@ describe('the village and forest layers', () => {
           expect(Math.hypot(at[0]! - t.x, at[2]! + t.lateral)).toBeLessThan(1e-3);
           expect(at[1]).toBeLessThanOrEqual(0);
         });
-        trees += mesh.count;
+        trees += chunk.middle.trees.length;
         const floor = object.getObjectByName('forest-ground') as Mesh;
         const floors = chunk.middle.groundStrips.filter((s) => s.cover === 'forest' || s.cover === 'grove').length;
         expect((floor.geometry as BufferGeometry).drawRange.count / 6).toBe(floors);

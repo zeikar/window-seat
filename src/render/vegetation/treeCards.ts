@@ -257,9 +257,11 @@ void main() {
   vec2 xy = t.rg * 2.0 - 1.0;
   float turned = dot(vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0))), vKey.xyz);
   float sun = sunShadow();
+  // A low sun, or the moon, finds its way in under the cards, and would light a plant's foot in a strip.
+  if (vKey.w < 0.0) sun *= smoothstep(0.2, 0.9, -vHeight / vKey.w);
   float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun), 0.4, vGreens[3].a);
   // The verge's go by close and fast: their masses are held nearer one another.
-  if (vKey.w < 0.0) light = mix(light, 0.42, 0.25);
+  if (vKey.w < 0.0) light = mix(light, 0.42, 0.32);
   vec3 color = mix(vGreens[0].rgb, vGreens[1].rgb, smoothstep(0.2, 0.6, t.b));
   color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
   color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
