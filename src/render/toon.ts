@@ -7,6 +7,7 @@ import {
   UnsignedByteType,
   Vector2,
   Vector3,
+  Vector4,
   type IUniform,
   type Texture,
 } from 'three';
@@ -112,6 +113,17 @@ export interface LookUniforms {
    * (render/light/Sun.ts sets it per preset; 0 without shadows).
    */
   uSunShadowFar: IUniform<number>;
+  /**
+   * The rain (render/rain/): how wet things are and how hard it rains (0–1 each), its time (s), and the box before the window where
+   * none falls: from and to along x and z (world space) and its top; no length for none.
+   */
+  uWet: IUniform<number>;
+  uRain: IUniform<number>;
+  uRainTime: IUniform<number>;
+  /** Where the window is along the line, within the pattern of puddles and rings (m). */
+  uRainAt: IUniform<number>;
+  uShelter: IUniform<Vector4>;
+  uShelterTop: IUniform<number>;
 }
 
 /** The shared look: uniforms and the ramp texture, created once and reused by every material. */
@@ -244,6 +256,12 @@ export function createLook(palette: Palette): Look {
     uOvercast: { value: 0 },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
+    uWet: { value: 0 },
+    uRain: { value: 0 },
+    uRainTime: { value: 0 },
+    uRainAt: { value: 0 },
+    uShelter: { value: new Vector4() },
+    uShelterTop: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette, changes: 0 };
   applyPalette(look, palette);

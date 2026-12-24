@@ -1,12 +1,12 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { CAMERA_HEIGHT, HUT, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { CAMERA_HEIGHT, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
-import { capGlow, createGlowSquare, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
+import { capGlow, createGlowSquare, createGlowMaterial, GLOW, glowLight, glowShape, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
 import { box, merge, paint, turned } from './parts';
 import { LAMPS_CAST_FROM, type Look } from './surface';
 import { stationLampMoment, stationVendingMoment } from './stationMesh';
@@ -26,6 +26,10 @@ const LAMP_SEEN_M = 90;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
+/** How bright a lamp that lights a wall looks itself, a street lamp 1. */
+const WALL_LAMP = 0.8;
+/** How far off a lamp still looks half as bright as by the window (m). */
+const LAMP_NEAR_M = 22;
 /** Over the ground, clear of it in the depth buffer (m). */
 const OVER_M = 0.04;
 
@@ -50,14 +54,21 @@ function streetLampGeometry(): BufferGeometry {
 /** Fills a slot's glows from its chunk. */
 class GlowWriter {
   count = 0;
+  /** How many of them the ground shows dry. */
+  dry = 0;
   constructor(readonly mesh: InstancedMesh, readonly room: number) {}
-  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null): void {
+  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0): void {
     if (this.count >= this.room) return;
-    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip });
+    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground });
+    if (shape !== GLOW.wet) this.dry = this.count;
   }
-  close(): void {
-    this.mesh.count = this.count;
-    this.mesh.visible = this.count > 0;
+  /** Draw what only wet ground shows, which is written last, or leave it out. */
+  follow(wet: boolean): void {
+    this.mesh.count = wet ? this.count : this.dry;
+    this.mesh.visible = this.mesh.count > 0;
+  }
+  close(wet: boolean): void {
+    this.follow(wet);
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
@@ -71,11 +82,24 @@ function paddyBefore(chunk: ChunkDescription, x: number, z: number, height: numb
   return null;
 }
 
+/** The road a lamp at (x, z), `height` up, is mirrored in when it is wet, as a box for its streak; null for none. */
+function roadBefore(chunk: ChunkDescription, x: number, z: number, height: number): Glow['clip'] {
+  const lateral = (-z * CAMERA_HEIGHT) / (CAMERA_HEIGHT + height);
+  for (const r of chunk.middle.roads) {
+    if (r.x0 <= x && x < r.x1 && r.lateral0 <= lateral && lateral < r.lateral1) return [r.x0, r.x1, -r.lateral1, -r.lateral0];
+  }
+  return null;
+}
+
 function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWriter): void {
   const streak = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number): void => {
     const water = paddyBefore(chunk, x, z, y);
     if (water) halos.add(GLOW.streak, light, moment, x, y, z, w, 5 + 0.08 * -z, strength, water);
+    const road = water ? null : roadBefore(chunk, x, z, y);
+    if (road) wet.push(() => halos.add(GLOW.wet, light, moment, x, y, z, 1.4 * w, 3 + 0.06 * -z, strength, road));
   };
+  // What only wet ground shows, written once all the rest is.
+  const wet: (() => void)[] = [];
 
   for (const l of streetLamps(chunk)) {
     const { height, reach } = STREET_LAMP[l.mount];
@@ -106,6 +130,12 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     if (cos > 0.5) streak('window', on, h.x, 1.6, -h.lateral + out, 1.1, 0.3);
   }
 
+  // On an open platform, up to its edge; under a roof it stays dry.
+  const onPlatform = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number, across: number): void => {
+    if (across === 0 && light !== 'tube') return;
+    const [near, far] = [across + PLATFORM_EDGE_LATERAL_M, across + PLATFORM_BACK_LATERAL_M];
+    wet.push(() => halos.add(GLOW.wet, light, moment, x, y, z, w, 3.2, strength, [-1e6, 1e6, -far, -near], PLATFORM_HEIGHT_M));
+  };
   for (const p of chunk.near.stations) {
     const x = (p.x0 + p.x1) / 2;
     const z = -(p.lateral0 + p.lateral1) / 2;
@@ -114,11 +144,13 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       const on = stationLampMoment(chunk, x);
       halos.add(GLOW.wall, 'tube', on, x, p.kind === 'lamp' ? p.bottom : p.top - 0.15, -p.lateral0 + 0.05, 1.9, 0.75, 0.2);
       pools.add(GLOW.pool, 'tube', on, x, floor, z, 4.2, 2.6, 0.14);
+      if (p.kind === 'lamp-post') onPlatform('tube', on, x, p.top - 0.15, -p.lateral0, 0.4, 0.5, p.across);
     } else if (p.kind === 'hut') {
       // Its tube on the boards behind the seat, which a pool brings up in their own colour.
       pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, PLATFORM_HEIGHT_M + 1.6, -(p.lateral1 - HUT.inset.back) + 0.05, HUT.widthM / 2 - HUT.inset.end, 1.6, 0.34);
     } else if (p.kind === 'vending') {
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
+      onPlatform('vending', stationVendingMoment, x, PLATFORM_HEIGHT_M + 1, -p.lateral0, 0.45, 0.5, p.across);
     }
   }
 
@@ -138,6 +170,8 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     }
   }
 
+  for (const write of wet) write();
+
   // The train's own light on the ground beside it, wherever that is ground.
   const shut = chunk.features.filter((f) => f.kind === 'bridge' || f.kind === 'tunnel' || f.kind === 'station').sort((a, b) => a.x0 - b.x0);
   let from = 0;
@@ -151,6 +185,57 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   lay(from, chunk.length);
 }
 
+/** What casts light in the world, for what else catches it ({@link lampsSeen}). */
+const seen = new WeakMap<Look, Set<GlowWriter>>();
+const place = new Vector3();
+
+/** A lamp seen from the seat: where it stands (world space), its light, and how bright it looks (0 for none). */
+export interface LampSeen {
+  readonly at: Vector3;
+  light: LampLight;
+  bright: number;
+}
+
+/**
+ * The brightest lamps that look out at the window now, by how bright and how near, into `out`: each by how much brighter it is than
+ * the next that has no place there, so that none appears or goes at once. Allocates nothing.
+ */
+export function lampsSeen(look: Look, out: readonly LampSeen[]): void {
+  for (const lamp of out) lamp.bright = 0;
+  const on = look.uniforms.uLampsOn.value;
+  let next = 0;
+  for (const writer of seen.get(look) ?? []) {
+    if (!lampsLit(look) || writer.mesh.parent?.visible === false || writer.mesh.parent?.parent?.visible === false) continue;
+    const a = writer.mesh.instanceMatrix.array as Float32Array;
+    for (let i = 0; i < writer.dry; i++) {
+      const o = i * 16;
+      const shape = glowShape(a[o + 3]!);
+      // A street lamp by its halo; a tube and a vending machine by the light on the wall behind.
+      if ((shape !== GLOW.halo && shape !== GLOW.wall) || a[o + 2]! + 0.02 > on) continue;
+      place.set(a[o + 12]!, a[o + 13]!, a[o + 14]!).applyMatrix4(writer.mesh.matrixWorld);
+      const far = place.length() / LAMP_NEAR_M;
+      const aside = Math.max(Math.abs(place.x / place.z) - 0.9, 0) * 6;
+      const bright = ((shape === GLOW.wall ? WALL_LAMP : a[o + 8]!) * Math.max(1 - aside, 0)) / (1 + far * far);
+      if (place.z > -1 || bright <= next) continue;
+      let k = out.length - 1;
+      next = Math.max(next, out[k]!.bright);
+      if (bright <= out[k]!.bright) {
+        next = bright;
+        continue;
+      }
+      for (; k > 0 && out[k - 1]!.bright < bright; k--) {
+        out[k]!.at.copy(out[k - 1]!.at);
+        out[k]!.light = out[k - 1]!.light;
+        out[k]!.bright = out[k - 1]!.bright;
+      }
+      out[k]!.at.copy(place);
+      out[k]!.light = glowLight(a[o + 3]!);
+      out[k]!.bright = bright;
+    }
+  }
+  for (const lamp of out) lamp.bright = Math.max(lamp.bright - next, 0);
+}
+
 export const lampLayer: LayerKind<ChunkDescription> = {
   name: 'lamps',
   setup({ look, kit }) {
@@ -162,11 +247,17 @@ export const lampLayer: LayerKind<ChunkDescription> = {
     pool.polygonOffsetFactor = -1;
     pool.polygonOffsetUnits = -4;
     const street = streetLampGeometry();
+    // Every slot's lights, told here once when the ground turns wet or dry: a slot has no work of its own per frame.
+    const writers = new Set<GlowWriter>();
+    let wet = false;
     const follow = (): void => {
       for (const material of [pool, halo]) {
         material.visible = lampsLit(look);
         capGlow(look, material);
       }
+      if (look.uniforms.uWet.value > 0 === wet) return;
+      wet = !wet;
+      for (const writer of writers) writer.follow(wet);
     };
     follow();
     return {
@@ -186,6 +277,9 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         };
         const pools = glows('lamp-pools', pool, MAX_POOLS, -0.6);
         const halos = glows('lamp-halos', halo, MAX_HALOS, -0.5);
+        if (!seen.has(look)) seen.set(look, new Set());
+        seen.get(look)!.add(halos);
+        writers.add(pools).add(halos);
         const lamps = new InstancedMesh(street, kit.fittingMaterial, MAX_STREET);
         lamps.name = 'street-lamps';
         lamps.count = 0;
@@ -193,10 +287,10 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         return {
           object,
           build(chunk) {
-            pools.count = halos.count = 0;
+            pools.count = halos.count = pools.dry = halos.dry = 0;
             writeLights(chunk, pools, halos);
-            pools.close();
-            halos.close();
+            pools.close(wet);
+            halos.close(wet);
             let n = 0;
             for (const l of streetLamps(chunk)) {
               if (l.lateral > LAMP_SEEN_M || n >= MAX_STREET) continue;
@@ -210,6 +304,9 @@ export const lampLayer: LayerKind<ChunkDescription> = {
             if (n > 0) lamps.computeBoundingSphere();
           },
           dispose() {
+            seen.get(look)?.delete(halos);
+            writers.delete(pools);
+            writers.delete(halos);
             for (const mesh of [pools.mesh, halos.mesh, lamps]) mesh.dispose();
           },
         };

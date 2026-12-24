@@ -5,7 +5,7 @@ import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from 
 import { REFERENCE_VIEWS } from '../referenceViews';
 import { getBakedTextures } from './bake';
 import { createGlowSquare, GLOW } from './lampGlow';
-import { lampLayer } from './lamps';
+import { lampLayer, lampsSeen, type LampSeen } from './lamps';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 
@@ -66,6 +66,45 @@ describe('the lamps’ light (#139)', () => {
       for (const m of [...meshes('lamp-pools'), ...meshes('lamp-halos'), ...meshes('street-lamps')]) expect(m.count, `${m.name} near ${at}`).toBeLessThan(m.instanceMatrix.count);
       world.dispose();
     }
+  });
+
+  it('lies in streaks on wet ground, and only on that (#190)', () => {
+    const { look, world, meshes } = lamps(NIGHT);
+    const wet = (): number => lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.wet).length;
+    world.update(VILLAGE_M, 0, 0);
+    const dry = lights(meshes('lamp-halos')).length;
+    expect(wet()).toBe(0);
+    look.uniforms.uWet.value = 0.5;
+    world.update(VILLAGE_M, 0, 0);
+    expect(wet()).toBeGreaterThan(3);
+    expect(lights(meshes('lamp-halos')).length - wet()).toBe(dry);
+    look.uniforms.uWet.value = 0;
+    world.update(VILLAGE_M, 0, 0);
+    expect(wet()).toBe(0);
+    world.dispose();
+  });
+
+  it('shows the drops on the window its brightest lamps, none of which comes or goes at once (#190)', () => {
+    const { look, world } = lamps(NIGHT);
+    const out: LampSeen[] = Array.from({ length: 4 }, () => ({ at: new Vector3(), light: 'street' as const, bright: 0 }));
+    const at = (distance: number): Map<string, number> => {
+      world.update(distance, 0, 0);
+      world.object.updateMatrixWorld(true);
+      lampsSeen(look, out);
+      return new Map(out.filter((l) => l.bright > 0).map((l) => [`${(distance - l.at.x).toFixed(1)} ${l.at.z.toFixed(1)}`, l.bright]));
+    };
+    let before = at(VILLAGE_M);
+    let most = 0;
+    for (let d = 0.25; d < 60; d += 0.25) {
+      const now = at(VILLAGE_M + d);
+      for (const key of new Set([...before.keys(), ...now.keys()])) expect(Math.abs((now.get(key) ?? 0) - (before.get(key) ?? 0)), `${key} at ${d}`).toBeLessThan(0.15);
+      most = Math.max(most, ...now.values());
+      before = now;
+    }
+    expect(most).toBeGreaterThan(0.1);
+    applyPalette(look, SUMMER_DAY);
+    expect(at(VILLAGE_M).size).toBe(0);
+    world.dispose();
   });
 
   it('lights the boards of a waiting hut from inside, no wider than its wall (#168)', () => {
