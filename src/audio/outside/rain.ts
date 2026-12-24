@@ -6,7 +6,7 @@ import { createPlace, Placed, placeAt } from '../place';
 import { Hiss } from '../rolling';
 import { DOORS_OUT } from '../stop/scene';
 import type { Moment } from './moment';
-import { coverAll, type Scenery, type Span } from './scenery';
+import { coverAll, type PlatformSpan, type Scenery, type Span } from './scenery';
 import { RAIN } from './tone';
 
 /*
@@ -302,11 +302,12 @@ export class Rain {
     this.beside('left', facing, left, right, distance, quiet * open);
   }
 
-  /** The platform on one side, where the train is at one. */
-  private beside(side: Side, platforms: readonly Span[], left: Float32Array, right: Float32Array, distance: number, loud: number): void {
+  /** The platform on one side, where the train is at one with a roof. */
+  private beside(side: Side, platforms: readonly PlatformSpan[], left: Float32Array, right: Float32Array, distance: number, loud: number): void {
     let at = 0;
     for (let p = 0; p < platforms.length; p++) {
-      const { start, end } = platforms[p]!;
+      const { start, end, open } = platforms[p]!;
+      if (open) continue;
       at = Math.max(at, 1 - smoothstep(RAIN.roofM[0], RAIN.roofM[1], Math.abs(distance - (start + end) / 2)));
     }
     const { shelter, eaves } = RAIN;

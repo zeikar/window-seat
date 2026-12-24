@@ -369,6 +369,8 @@ describe('the village and forest layers', () => {
       const materials = new Set<Material>();
       let meshes = 0;
       world.object.traverse((o) => {
+        // A geometry a mesh may turn to is held by a keeper from the first frame on (a crossing's cars, render/crossings.ts).
+        if (o instanceof Points) geometries.add(o.geometry);
         if (!(o instanceof Mesh)) return;
         meshes++;
         geometries.add(o.geometry);
@@ -387,7 +389,8 @@ describe('the village and forest layers', () => {
     }
     const after = collect();
     expect(after.meshes).toBe(before.meshes);
-    expect([...after.geometries]).toEqual([...before.geometries]);
+    expect(after.geometries.size).toBe(before.geometries.size);
+    expect([...after.geometries].filter((g) => !before.geometries.has(g))).toEqual([]);
     expect([...after.materials]).toEqual([...before.materials]);
     // The ride passed villages and forests on the way.
     expect(villages).toBeGreaterThan(5);
