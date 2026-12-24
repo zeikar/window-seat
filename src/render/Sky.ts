@@ -275,16 +275,19 @@ void main() {
     // One light, between the two the masses were painted under, and only then cut into shade, its
     // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
     float light = mix(t.g, t.r, uCloudSun) * ${glsl(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${glsl(CLOUD_LIGHT_RANGE.from)};
-    vec3 color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.42, 't.b')});
-    color = mix(color, uCloudEdge, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
-    color = mix(color, uCloudLit, ${eased(CLOUD_LIGHT_BODY[0], CLOUD_LIGHT_BODY[1], 'light')});
-    color = mix(color, uCloudTop, ${eased(CLOUD_LIGHT_TOP[0], CLOUD_LIGHT_TOP[1], 'light')});
+    vec3 color;
     if (rain) {
+      // Large and soft: how light it is as a whole, and the painted light only stirs that.
       float tone = vLook.z - 2.0 + 0.34 * (light - 0.6);
       color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.35, 'tone')});
       color = mix(color, uCloudEdge, ${eased(0.25, 0.55, 'tone')});
       color = mix(color, uCloudLit, ${eased(0.45, 0.75, 'tone')});
       color = mix(color, uCloudTop, ${eased(0.7, 1, 'tone')});
+    } else {
+      color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.42, 't.b')});
+      color = mix(color, uCloudEdge, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
+      color = mix(color, uCloudLit, ${eased(CLOUD_LIGHT_BODY[0], CLOUD_LIGHT_BODY[1], 'light')});
+      color = mix(color, uCloudTop, ${eased(CLOUD_LIGHT_TOP[0], CLOUD_LIGHT_TOP[1], 'light')});
     }
     // Towards the sun it shines through what is thin: the outline burns.
     color += vBurn * (1.0 - t.a);

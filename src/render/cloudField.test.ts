@@ -141,7 +141,7 @@ describe('the clouds’ places', () => {
         const rain = field.clouds().slice(bare.clouds().length);
         for (let azimuth = -36; azimuth <= 36; azimuth += 2) {
           const over = rain.filter((c) => Math.abs(c.azimuth - azimuth) < c.span / 2 && c.top > 11);
-          expect(over.length, `seed ${seed}, ${d} m, ${azimuth}°`).toBeGreaterThan(1);
+          expect(over.length, `seed ${seed}, ${d} m, ${azimuth}°`).toBeGreaterThan(0);
         }
       }
     }

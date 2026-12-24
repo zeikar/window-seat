@@ -687,7 +687,6 @@ export const RAINY_DAY: Palette = {
 
   lampsOn: 0.22,
   lampPool: 0.35,
-  glassDark: 0.12,
   paneSky: 0xc8dcdc,
 };
 
@@ -742,7 +741,6 @@ export const RAINY_GOLDEN: Palette = {
 
   lampsOn: 0.45,
   lampPool: 0.5,
-  glassDark: 0.2,
   paneSky: 0xd8ccc0,
 };
 
