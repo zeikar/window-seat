@@ -1,12 +1,13 @@
 import { hash, hash01 } from '../../sim/random';
 import type { DoorSide } from '../../world/line';
 import { distantFrogs } from '../outside/distant';
+import { RAIN_FROGS } from '../outside/tone';
 import { openDoor, shutDoor } from './doors';
 import { insects, SONG_S, type Hour } from './insects';
 import { decibels, Filter, samples, through, type Samples } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf, play } from './melody';
 import { doorChime, openAir, platformSpeaker, whistle } from './platform';
-import { BEHIND, type Part } from './scene';
+import { BEHIND, DOORS_OUT, type Part } from './scene';
 
 /*
  * A stop's sounds put in their places round the seat: all that is played of them, in two channels,
@@ -38,6 +39,8 @@ export interface StopRequest {
 export type StopSounds = Readonly<Partial<Record<Part, Stereo>>> & {
   /** Everything beyond the doors that goes on and on: a loop. */
   readonly outside: Stereo;
+  /** What is left of it under a closed sky, if anything is: the night's frogs, louder. The rain itself is the audio thread's (../outside/rain.ts). */
+  readonly overcast?: Stereo;
 };
 
 /** How loud each part is at the ear (dB, against its maker's own level), full scale being 1. */
@@ -51,9 +54,6 @@ const DOORWAYS = [
   [3.3, 0, 0, 0, 16000], [-3.9, -5, 0.018, 0.06, 9000], [9.8, -10, 0.05, 0.13, 4200], [-10.6, -11, 0.09, 0.19, 3600],
   [-17.5, -15, 0.24, 0.42, 1300],
 ] as const;
-
-/** From the window to the doors: just past it where they are on its side, and across the aisle where not (m). */
-const DOORS_OUT = { right: 0.8, left: -2.6 } as const;
 
 /** The platform's nearest loudspeaker, and the guard at the train's tail: along, and out from the doors' side of the car (m). */
 const SPEAKER = [5.5, 4] as const;
@@ -74,20 +74,22 @@ export function makeStop({ seed, station, stop, doors, hour, opening }: StopRequ
       db: LEVELS_DB.doors + db,
       place: [along, DOORS_OUT[doors]],
     }));
+  const frogs = (hour === 'night' ? distantFrogs(seed, stop) : []).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: [along, out] }));
   const outside = put(
     [
       ...insects(hour, variation).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: beyond(along, out) })),
-      ...(hour === 'night' ? distantFrogs(seed, stop) : []).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: [along, out] })),
+      ...frogs,
       { sound: openAir(variation, SONG_S), at: 0, db: LEVELS_DB.air, place: beyond(-1.5, 3) },
       { sound: openAir(variation ^ 1, SONG_S), at: 0, db: LEVELS_DB.air, place: beyond(4, 3) },
     ],
     SONG_S,
     false,
   );
+  const overcast = frogs.length > 0 ? { overcast: put(frogs.map((frog) => ({ ...frog, db: frog.db + 20 * Math.log10(1 + RAIN_FROGS.more) })), SONG_S, false) } : {};
   const chime = put([{ sound: doorChime(), at: 0, db: LEVELS_DB.chime, place: [3.3, DOORS_OUT[doors]] }, { sound: doorChime(), at: 0.011, db: LEVELS_DB.chime - 2, place: [-3.9, DOORS_OUT[doors]] }], 1.1);
   const shut = put(doorways(shutDoor, 1), 3.2);
-  if (opening) return { outside, chime, shut };
-  const sounds: { -readonly [K in keyof StopSounds]: StopSounds[K] } = { outside, chime, shut, open: put(doorways(openDoor, 2), 3.2) };
+  if (opening) return { outside, ...overcast, chime, shut };
+  const sounds: { -readonly [K in keyof StopSounds]: StopSounds[K] } = { outside, ...overcast, chime, shut, open: put(doorways(openDoor, 2), 3.2) };
   sounds.whistle = put([{ sound: whistle(variation), at: 0, db: LEVELS_DB.whistle, place: beyond(...GUARD_AT) }], 1);
   if (hasMelody(seed, station)) {
     const tune = platformSpeaker(play(melodyOf(seed, station), MELODY_MAX_S));

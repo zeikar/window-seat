@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RAIL_JOINT_SPACING, SOUND_FADE } from '../config';
 import { Ride } from '../sim/Ride';
+import type { SoundGraph } from './graph';
 import { RideSound } from './RideSound';
 
 vi.mock('./trainWorklet?worker&url', () => ({ default: 'train.js' }));
@@ -34,7 +35,7 @@ class FakeNode extends EventTarget {
 }
 
 class FakeTrain extends FakeNode {
-  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run', 'lamps', 'stood'].map((name) => [name, new FakeParam()]));
+  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run', 'lamps', 'stood', 'overcast', 'rain', 'wet', 'doors'].map((name) => [name, new FakeParam()]));
   constructor(context: FakeContext) {
     super();
     context.train = this;
@@ -174,6 +175,35 @@ describe('RideSound', () => {
     expect(told(contexts[1]!, 'stood')).toBeLessThan(4.3);
     still.paused = true;
     expect(told(contexts[1]!, 'stood')).toBe(4);
+  });
+
+  it('tells the weather and the doors as they are, says nothing of them while they stay so, and tells a new sound anew (#191)', async () => {
+    const weather = { overcast: 0, rain: 0, wet: 0 };
+    let graph: SoundGraph;
+    const crew = { frame: vi.fn(), hush: vi.fn(), close: vi.fn() };
+    const sound = new RideSound({ ride, seed: 7, page, weather, crew: (made) => ((graph = made), crew) });
+    const said = (context: FakeContext): (number | undefined)[] => ['overcast', 'rain', 'wet', 'doors'].map((name) => told(context, name));
+    await sound.start();
+    for (let i = 0; i < 3; i++) frame(sound);
+    // In the clear, after what is told of anew as it wakes, there is nothing to tell.
+    expect(said(contexts[0]!).map((x) => x ?? 0)).toEqual([0, 0, 0, 0]);
+    const { events } = contexts[0]!.train.parameters.get('rain')!;
+    const before = events.length;
+    frame(sound);
+    expect(events).toHaveLength(before);
+    Object.assign(weather, { overcast: 1, rain: 0.5, wet: 0.25 });
+    graph!.doors = 0.75;
+    frame(sound);
+    expect(said(contexts[0]!)).toEqual([1, 0.5, 0.25, 0.75]);
+    // Chosen while the ride is paused.
+    sound.paused = true;
+    weather.rain = 0.8;
+    sound.paused = false;
+    expect(told(contexts[0]!, 'rain')).toBe(0.8);
+    sound.stop();
+    await sound.start();
+    frame(sound);
+    expect(said(contexts[1]!)).toEqual([1, 0.8, 0.25, undefined]);
   });
 
   it('sounds in a context opened for it, and closes that one', async () => {

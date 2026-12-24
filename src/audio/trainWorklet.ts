@@ -1,4 +1,4 @@
-import { createMotion, type Motion } from './motion';
+import { createTold, type Told } from './motion';
 import { OtherTrain } from './outside/otherTrain';
 import { OutsideSynth, type Word } from './outside/OutsideSynth';
 import { TrainSynth } from './TrainSynth';
@@ -11,16 +11,16 @@ declare const sampleRate: number;
 declare const registerProcessor: (name: string, processor: unknown) => void;
 declare const AudioWorkletProcessor: new () => { readonly port: MessagePort };
 
-type MotionParams = Readonly<Record<keyof Motion, Float32Array>>;
+type MotionParams = Readonly<Record<keyof Told, Float32Array>>;
 
 class TrainProcessor extends AudioWorkletProcessor {
-  static readonly parameterDescriptors = (Object.keys(createMotion()) as (keyof Motion)[]).map((name) => ({
+  static readonly parameterDescriptors = (Object.keys(createTold()) as (keyof Told)[]).map((name) => ({
     name,
     defaultValue: 0,
     automationRate: 'k-rate',
   }));
 
-  private readonly motion = createMotion();
+  private readonly motion = createTold();
   private readonly synth: TrainSynth;
   private readonly outside: OutsideSynth;
   private readonly other: OtherTrain;
@@ -48,8 +48,12 @@ class TrainProcessor extends AudioWorkletProcessor {
     motion.effort = params.effort[0]!;
     motion.run = params.run[0]!;
     motion.stood = params.stood[0]!;
-    this.synth.render(motion, left, right);
-    this.outside.render(this.synth.follower, params.lamps[0]!, left, right);
+    motion.overcast = params.overcast[0]!;
+    motion.rain = params.rain[0]!;
+    motion.wet = params.wet[0]!;
+    motion.doors = params.doors[0]!;
+    this.synth.render(motion, left, right, motion.wet);
+    this.outside.render(this.synth.follower, params.lamps[0]!, left, right, motion);
     this.other.add(left, right, this.synth.follower, motion);
     return true;
   }

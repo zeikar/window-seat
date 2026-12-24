@@ -3,6 +3,7 @@
 // listener. The numbers are ours, chosen after measuring recordings, of which nothing is kept.
 
 import { LOOP_TRACK_SPACING_M } from '../../config';
+import { smoothstep } from '../dsp';
 import type { Hour } from '../stop/insects';
 
 /** Sound goes this far in a second (m). */
@@ -228,6 +229,60 @@ export const HOUR_SONGS: Readonly<Record<Hour, HourSongs>> = {
  * - `clear`: the air takes the top off above this many Hz over a metre of it.
  */
 export const DISTANT = { reach: 400, aside: 100, level: 2.2, most: 0.7, clear: 900_000 } as const;
+
+/** What the weather does to those who sing (0–1 each): the insects are silent once the sky has closed over so far, from and to. */
+const HUSHED = [0.25, 0.8] as const;
+/** How much of the insects is left under such a sky: all of them (1) down to none. */
+export const insectsUnder = (overcast: number): number => 1 - smoothstep(HUSHED[0], HUSHED[1], overcast);
+/** The tree frogs like the rain: in the heaviest there are so many more of them by night, and this share of a night's by day. */
+export const RAIN_FROGS = { more: 0.6, byDay: 0.3 } as const;
+
+/**
+ * The rain (rain.ts), heard from under it: single drops, each struck by chance, so that no pattern ever comes round. All
+ * numbers are the heaviest rain's: less of it is fewer drops, and smaller ones (`least`: what a drop of the first is, against those).
+ * - `roof`: the car's sheet steel, dull behind its lining, over three `spots` of it (along, out: m): `drops` a second on
+ *   each, struck in these bands and softened above `soft`; `small`: what most drops are against the few biggest, which are what `level` tells;
+ * - `glass`: drops on the window in front, one by one: `still` a second at a stand and `run` more at a cruise, into which the
+ *   train drives them: harder (`driven`: against one at a stand) and brighter (`brighter`). `hz` from and to, `pane` the glass itself under them;
+ * - `land`: the rain on all the land outside, a hiss; each band as the shut windows let it in, and more with the doors open;
+ * - `shelter`: on the platform's roof, by the doors: heard as they stand open, little through them shut (`shut`);
+ * - `eaves`: what runs off its edge: `drops` a second in the rain, `after` while it is only wet still. `muffled`: how much
+ *   lower they sound through the shut doors, and how much is left of them;
+ * - `roofM`: that roof's reach either side of the stop, from there on gone by the second (m); `stands`: at this speed half is left of both (m/s);
+ * - `ahead`, `reach`: a tunnel closes over the roof as over the ear on that side (TUNNEL), over the window as over the eye;
+ * - `gusts`: how much more and less it falls from moment to moment (a share), and over how long (s);
+ * - `comes`: what the weather says is taken up over this long (a time constant, s), so that a jump of the ride makes no step.
+ */
+export const RAIN = {
+  least: 0.45,
+  roof: {
+    level: 0.74,
+    drops: 300,
+    small: 0.1,
+    spots: [[3.5, 1], [-3.5, 1], [0, 1]],
+    bands: [
+      { hz: 190, q: 1, level: 0.9 },
+      { hz: 370, q: 1.1, level: 1 },
+      { hz: 720, q: 1.1, level: 0.75 },
+      { hz: 1400, q: 0.9, level: 0.45 },
+    ],
+    soft: 1700,
+  },
+  glass: { level: 0.36, still: 4, run: 14, driven: 1.35, brighter: 1.35, hz: [1300, 2900], q: 1.4, dry: 0.0028, small: 0.2, pane: { hz: 460, q: 1.4, level: 0.6 }, spots: [-1.7, 0.6, -0.9, 1.5, 0.1, -1.3, 1, -0.4], out: 0.6 },
+  land: [
+    { hz: 480, q: 0.5, shut: 0.014, open: 0.02 },
+    { hz: 1300, q: 0.5, shut: 0.0064, open: 0.0168 },
+    { hz: 3400, q: 0.6, shut: 0.0012, open: 0.0068 },
+  ],
+  shelter: { level: 0.42, drops: 160, small: 0.15, shut: 0.25, bands: [{ hz: 620, q: 0.9, level: 0.8 }, { hz: 1500, q: 0.9, level: 1 }, { hz: 3100, q: 0.8, level: 0.6 }], soft: 3600 },
+  eaves: { level: 0.9, drops: 7, after: 0.8, hz: [900, 2600], q: 2.2, dry: 0.0025, small: 0.3, muffled: { hz: 0.5, level: 0.45 }, spots: [1.6, -3.4, 5.8, -7.5, 9.5, -12] },
+  roofM: [10, 24],
+  stands: 1.2,
+  ahead: 3,
+  reach: 5,
+  gusts: { share: 0.3, seconds: [2.3, 7.1] },
+  comes: 0.25,
+} as const;
 
 /** Inside a tunnel the rest of the world outside is gone; it goes over so many metres to either side of the mouth. */
 export const SHUT_IN_M = 7;

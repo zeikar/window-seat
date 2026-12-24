@@ -18,6 +18,8 @@ export interface LookoutOptions {
   readonly seed: number;
   /** The hour outside. */
   readonly hour: () => Hour;
+  /** Whether it rains: by day, too, the frogs then sing. */
+  readonly rains?: () => boolean;
   /** Passes word to the audio thread (../graph.ts). */
   readonly tell: (word: Word, transfer: Transferable[]) => void;
   readonly hire?: () => OutsideWorker;
@@ -37,6 +39,7 @@ export class Lookout {
   private from = NaN;
   private to = NaN;
   private hour: Hour | null = null;
+  private wet = false;
   private sea = false;
   /** The songs there are, or that are being made. */
   private readonly known = new Set<Song>();
@@ -57,7 +60,10 @@ export class Lookout {
       this.to = distance + LOOKS.ahead;
       this.ask({ seed: this.options.seed, from: this.from, to: this.to });
     }
-    if (looks || comes) this.learn();
+    const rains = this.options.rains?.() ?? false;
+    const begins = rains && !this.wet;
+    this.wet = rains;
+    if (looks || comes || begins) this.learn();
   }
 
   close(): void {
@@ -69,7 +75,7 @@ export class Lookout {
   /** Has the songs made that are wanted now. */
   private learn(): void {
     const wanted = HOUR_SONGS[this.hour!];
-    for (const song of ['cicadas', 'higurashi', 'crickets', 'frogs'] as const) if (wanted[song] > 0) this.make(song);
+    for (const song of ['cicadas', 'higurashi', 'crickets', 'frogs'] as const) if (wanted[song] > 0 || (song === 'frogs' && this.wet)) this.make(song);
     if (this.sea) this.make('surf');
   }
 

@@ -9,10 +9,11 @@ import { HOUR_SONGS } from './tone';
 function lookout() {
   const hired: (OutsideWorker & { jobs: Job[]; terminate: ReturnType<typeof vi.fn> })[] = [];
   const words: [Word, Transferable[]][] = [];
-  const outside: { hour: Hour } = { hour: 'night' };
+  const outside: { hour: Hour; rains: boolean } = { hour: 'night', rains: false };
   const look = new Lookout({
     seed: 7,
     hour: () => outside.hour,
+    rains: () => outside.rains,
     tell: (word, transfer) => void words.push([word, transfer]),
     hire: () => {
       const jobs: Job[] = [];
@@ -63,6 +64,21 @@ describe('the lookout', () => {
     answer({ scenery: { ...NOWHERE, shore: Float32Array.of(NaN, 80) } });
     answer({ scenery: { ...NOWHERE, shore: Float32Array.of(70, 80) } });
     expect(songs().slice(3)).toEqual(['surf']);
+  });
+
+  it("has the frogs' songs made by day as well, once it rains (#191)", () => {
+    const { look, outside, songs } = lookout();
+    outside.hour = 'day';
+    look.frame(1000);
+    expect(songs()).toEqual(['cicadas']);
+    outside.rains = true;
+    look.frame(1001);
+    expect(songs()).toEqual(['cicadas', 'frogs']);
+    outside.rains = false;
+    look.frame(1002);
+    outside.rains = true;
+    look.frame(1003);
+    expect(songs()).toHaveLength(2);
   });
 
   it('hands on what it hears as it is, the songs without a copy', () => {
