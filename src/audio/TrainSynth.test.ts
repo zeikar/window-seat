@@ -6,7 +6,7 @@ import { Noise } from './dsp';
 import { Knocks } from './knocks';
 import { limit } from './limit';
 import { createMotion, predictMotion } from './motion';
-import { KNOCK, MIX, TURNOUT } from './tone';
+import { KNOCK, MIX, TURNOUT, WET } from './tone';
 import { AXLES, OWN_FROM } from './train';
 import { BLOCK, TrainSynth } from './TrainSynth';
 
@@ -103,6 +103,30 @@ describe('TrainSynth', () => {
       expect(mean(kind, pitch)).toBeLessThan(mean(null, pitch) + 0.05);
       expect(mean(kind, beat)).toBeLessThan(mean(null, beat) + 0.05);
     }
+  });
+
+  it('knocks and creaks a little softer on a wet rail, and is the same else (#191)', () => {
+    const run = (wet: number, speed: number): Float32Array => {
+      const synth = new TrainSynth({ sampleRate: RATE, seed: 7 });
+      synth.follower.strikes = [{ kind: 'frog', at: 1230 }];
+      const motion = createMotion();
+      const out = new Float32Array(BLOCK * 3000);
+      for (let at = 0; at < out.length; at += BLOCK) {
+        predictMotion({ distance: 1205, speed, acceleration: 0, targetSpeed: SPEED_MAX }, at / RATE, motion);
+        synth.render(motion, out.subarray(at, at + BLOCK), new Float32Array(BLOCK), wet);
+      }
+      return out;
+    };
+    const [dry, damp, wet] = [0, 0.5, 1].map((x) => run(x, 9));
+    expect(dry).not.toEqual(wet);
+    // What it takes away is only of the blows themselves: twice as much at twice as wet.
+    dry!.forEach((x, i) => expect(Math.abs(x - 2 * damp![i]! + wet![i]!)).toBeLessThan(1e-6));
+    const taken = loudness(dry!.map((x, i) => x - wet![i]!)) / loudness(dry!);
+    expect(taken).toBeGreaterThan(0.02);
+    expect(taken).toBeLessThan(0.25);
+    expect(WET.knocks).toBeGreaterThan(0.7);
+    expect(WET.creak).toBeGreaterThan(0.7);
+    expect(run(1, 0)).toEqual(run(0, 0));
   });
 
   it('gives every wheel over a turnout its blow, and none where it is told of none', () => {

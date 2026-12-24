@@ -110,7 +110,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Seasons: flooded spring paddies with cherry trees, summer cumulonimbus, golden autumn rice and maples, winter snow
 - [ ] Sea coast stretches, river bridges with the view dropping away
 - [ ] Small shrines with a torii at the edge of a wood
-- [ ] Procedural soundscape with Web Audio, muted by default: the train's own sound with the rail joints (#161), the guard's announcements (#163), the stops with their doors, melodies and insects (#164) and what passes outside, from a crossing's bell to the sea (#162), with the train met at a passing loop (#184), are done; rain
+- [x] Procedural soundscape with Web Audio, muted by default: the train's own sound with the rail joints (#161), the guard's announcements (#163), the stops with their doors, melodies and insects (#164) and what passes outside, from a crossing's bell to the sea (#162), with the train met at a passing loop (#184), and the rain (#191)
 - [ ] Choose the seat side (sea side or mountain side)
 
 ### Out of scope for this version
@@ -381,6 +381,7 @@ Definitions the budgets use:
   - Along the line sing the insects of the hour, by the same makers as a station's, and by night the frogs of the paddies; the sea breaks where its shore is near. Each singer has its place, and all are lost under a fast train. Their songs are made in the worker, each when its hour first comes; an hour that comes, or goes, is mixed in.
   - Where the train stands, a station's own sounds (`stop/`) take over: the singers of the line make way as those come up and come back as they fall, the sum of their powers staying the same. The station's insects sit in its yard for both, on the side its doors open on, so they are there as the train comes in. In a station's night the frogs of any paddies within 400 m are heard from far off, from where they lie (`distant.ts`).
   - The other train at a passing loop (#184, `outside/otherTrain.ts`) is heard where it is seen. The audio thread is told of the meeting and of how long we have stood, and works out the train's place and speed from the picture's own timetable (`world/meetings.ts`) at every block, so the two cannot part, and a pause holds both. Its four bogies rush, its eight wheels knock at the joints of its track, its motors sing higher as it comes than as it goes, and its front pushes a soft swell of air against our side; standing it hums, and its brakes sigh as it stops and before it leaves. Our doors stand open on the far side, so all of it comes through the glass. Running through it swells over some three seconds and stays under the roar of a tunnel. No station plays its melody over a train that runs through: that is settled as we come to stand, by the meeting that takes place, so with less motion, where the train stops instead, the melody stays.
+  - Rain (#191, `outside/rain.ts`) is heard from under it, following the same `rain` and `wet` the picture does (`sim/Weather.ts`): a dull patter on the steel roof, single clearer ticks on the window, more of them and harder the faster the train goes, and a faint hiss of the land. Every drop falls by chance, so there is no loop in it, no beat and no note, and in the clear it is nothing at all. The heaviest is some 9 dB under the train at 60 km/h and the main thing where it stands. In a tunnel it is gone, from the side the train goes to first, and it is back at the other mouth. At a stop the platform's roof patters and its eaves drip on the side the doors open on, dull through the shut doors and clear through the open ones, and they drip on while all is wet. As the sky closes over, the insects fall silent, along the line and at the stations; the frogs are louder in the rain, and a few call by day. The rail's knocks and the body's creaks are some 2 dB softer in the wet. The guard stays some 9 dB over the heaviest of it, by measurement, with the doors open.
 - **Left and right follow the view**: `place.ts` turns a place along the line and out from the window into balance, delay, dullness and level, from `TRAVEL_SCREEN_X`. It is kept narrow enough that a phone's one speaker loses nothing.
 - The voicing is in one table, `tone.ts`, and that of the world outside in `outside/tone.ts`. A limiter keeps every sample under −1 dB.
 
@@ -494,7 +495,7 @@ src/
 │   ├── TrainSynth.ts    # The train's sound as plain numbers: knocks, rolling, inverter, body (pure; runs in trainWorklet.ts, with outside/OutsideSynth.ts and outside/otherTrain.ts)
 │   ├── train.ts, place.ts # Every wheel of the train as heard; from a place on the line to the two ears
 │   ├── tone.ts          # What the train is made of; the one place its voicing lives
-│   ├── outside/         # What passes outside: bell, tunnel, bridge, platform, frogs, insects, sea, and the other train at a passing loop (otherTrain.ts); found by survey.ts (in outsideWorker.ts), told by Lookout.ts
+│   ├── outside/         # What passes outside: bell, tunnel, bridge, platform, frogs, insects, sea, the rain (rain.ts), and the other train at a passing loop (otherTrain.ts); found by survey.ts (in outsideWorker.ts), told by Lookout.ts
 │   ├── stop/            # What is heard of a station: doors, melody, whistle, insects (made in stopWorker.ts), and when (scene.ts)
 │   └── voice/           # The guard: his lines, voice and loudspeaker (made in crewWorker.ts), and when he speaks (timetable.ts)
 └── ui/
@@ -612,7 +613,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 
 ### Phase 4: Polish
 
-- Soundscape (muted by default): the train's running sound and the rail joints (#161, done), the guard's announcements (#163, done), the stops (#164, done), what passes outside (#162, done), the other train at a passing loop (#184, done), rain on the glass when it rains
+- Soundscape (muted by default): the train's running sound and the rail joints (#161, done), the guard's announcements (#163, done), the stops (#164, done), what passes outside (#162, done), the other train at a passing loop (#184, done), rain on the roof, the glass and the land when it rains (#191, done)
 - Performance pass driven by the GPU timer
 - More station (#195, done), house and biome variety
 

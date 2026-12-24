@@ -158,6 +158,9 @@ export const BODY = {
   jumpSpeed: 0.5,
 } as const;
 
+/** A wet rail and damp panels are a little softer: what is left of a knock's level, and of a creak's, where all is wet through. */
+export const WET = { knocks: 0.82, creak: 0.75 } as const;
+
 /**
  * The motors, fed by an inverter (our own, no real type's): a sine cut into pulses. Measured in three real
  * trains, the ear follows not the pulses but the `tones` that climb with the speed, each a few seconds long
