@@ -67,13 +67,14 @@ test('frozen on a bridge, the lower part of the window shows the river below', a
   await ready(page);
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(at);
 
-  // Across the middle of the window, just above the bench: water, mirroring the sky (no
-  // green of grass), where on land the fence and the fields would be.
+  // Down the middle of the window, below the horizon: water, mirroring the sky (no green of grass), where on
+  // land the fence and the fields would be. This river's weir (#197) is just above the bench, white and in the
+  // low sun gold: the places are on the open water before it falls.
   const lower = await pixels(page, [
-    [0.47, 0.64],
-    [0.5, 0.64],
-    [0.53, 0.64],
-    [0.5, 0.6],
+    [0.5, 0.47],
+    [0.5, 0.55],
+    [0.53, 0.55],
+    [0.56, 0.53],
   ]);
   for (const p of lower) {
     expect(p[2], `water ${p}`).toBeGreaterThan(p[1]);
