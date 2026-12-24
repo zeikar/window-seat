@@ -128,6 +128,14 @@ The guard reads the table below, so keep to this format:
     drawn (src/render/tunnelLayers.test.ts). By eye, in motion, on High and Low: no tree comes or
     goes as the train nears a portal or leaves it, none floats off the slope, and no bush hangs on
     the wing wall's face (#194).
+  - **Coasts and birds (#198).** Unit tests hold that every coast has one feature, clear of the
+    crossings, its parts on the land or in the sea as they belong
+    (src/world/coastFeatures.test.ts); and that birds are met about every two or three minutes,
+    each kind at its hours and place, on a smooth and closed way, and beat no wing under
+    reduced motion (src/world/birds.test.ts), in one mesh and a material that is there
+    (src/render/birds.test.ts). [e2e/birds.spec.ts](../e2e/birds.spec.ts) checks that they add
+    one draw and no program or texture. By eye, in motion: each bird is known by its outline, none
+    comes or goes in the open, and a windbreak's trunks slide over the sea.
   - **Render budgets.** At every preset and view, one frame's draw calls, triangles, programs,
     textures and render targets (summed over every pass: the debug handle's `renderInfo`) stay
     within `RENDER_BUDGETS` in e2e/budgets.ts, set as factors of the pre-epic baseline; the grass's
