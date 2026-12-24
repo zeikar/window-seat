@@ -599,10 +599,10 @@ export function dabPicture(p: TreePicture, out: number[]): void {
   const plan = PLANS[style]?.(rng, p.variant) ?? broadleaf(style, rng);
   const cx = p.x + p.w / 2;
   const s = p.h;
-  const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number): void => {
-    // Nothing spills over into the next picture.
+  const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number, rooted = false): void => {
+    // Nothing spills over into the next picture. (What is rooted the painter cuts off at the foot.)
     const reach = Math.max(hl, hw) * s + 1;
-    if (Math.abs(x) * s + reach > p.w / 2 || y * s < reach || y * s + reach > p.h) return;
+    if (Math.abs(x) * s + reach > p.w / 2 || (!rooted && y * s < reach) || y * s + reach > p.h) return;
     out.push(cx + x * s, p.y + y * s, hl * s, hw * s, turn, nx, ny, tone, -1, 0, 0, 0);
   };
   const stamp = (c: Clump, rng: Random): void => {
@@ -639,7 +639,7 @@ export function dabPicture(p: TreePicture, out: number[]): void {
   const items = [
     ...plan.clumps.map((c, i) => ({ z: c.fine && p.part === 'all' ? NaN : c.z, wood: false, draw: () => stamp(c, createRandom(p.variant * 7919 + i * 31 + 5)) })),
     ...plan.limbs.map((l) => ({ z: l.z, wood: true, draw: () => limb(l) })),
-    ...(plan.strokes ?? []).map((d) => ({ z: d.z, wood: false, draw: () => dab(d.x, d.y, d.hl, d.hw, d.turn, d.nx, d.ny, d.tone) })),
+    ...(plan.strokes ?? []).map((d) => ({ z: d.z, wood: false, draw: () => dab(d.x, d.y, d.hl, d.hw, d.turn, d.nx, d.ny, d.tone, d.rooted) })),
   ].filter((it) => !Number.isNaN(it.z)).sort((a, b) => a.z - b.z);
   for (const it of items) if (holds(it.z, it.wood)) it.draw();
 }
