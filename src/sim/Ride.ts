@@ -162,6 +162,24 @@ export class Ride {
   }
 
   /**
+   * The acceleration at this moment (m/s²): positive while the motors pull, negative while the
+   * train brakes, 0 at a steady speed, standing, or paused.
+   */
+  get acceleration(): number {
+    if (this.isPaused) return 0;
+    switch (this.rideState) {
+      case 'RUNNING':
+        return this.rate * (this.target - this.speed);
+      case 'DEPARTING':
+        return this.speed < this.target ? this.departAccel : 0;
+      case 'BRAKING':
+        return -this.decel;
+      case 'STOPPED':
+        return 0;
+    }
+  }
+
+  /**
    * Sets the speed to ease towards (m/s); negative values clamp to 0. While braking or stopped
    * it is the speed the train departs towards.
    */
