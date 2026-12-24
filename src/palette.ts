@@ -879,6 +879,11 @@ export const WATERSIDE = {
   /** A clear river: a deep green-blue, and over its stony bed close by. */
   riverWater: 0x3f7f7c,
   riverShallow: 0x7fa08a,
+  /** What one sees looking down into a pool of it, and the tint that makes the sand's picture its pale stones. */
+  riverPool: 0x2f9a86,
+  /** The wooded far bank and hills, mirrored in it. */
+  riverWoods: 0x3f7a5c,
+  gravel: 0xd2cbbb,
   /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon, turquoise over the sand, and dark enough that its waves show under a pale sky. */
   seaWater: 0x0f62b4,
   seaShallow: 0x34bcbc,
@@ -1285,6 +1290,7 @@ export const VERGE = {
   kudzu: { leaves: 0x9cba9a, bloom: [0x8c3a66, 0x9c446c] },
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
   daylilies: { leaves: 0xc6d4a4, bloom: [0xe0722a, 0xec8c3a] },
+  reeds: { leaves: 0xc4d8a0, bloom: [0xa89070, 0xb8a284] },
 } as const;
 export const FENCE = {
   concrete: [0x8f8d84, 0xa8a59a],

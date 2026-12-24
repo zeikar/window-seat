@@ -21,6 +21,8 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 export const SURFACE_WATER = 0;
 export const SURFACE_SAND = 1;
 export const SURFACE_MEADOW = 2;
+/** A valley's floor: meadow or gravel, by which side of their border it is (`aEdge`). */
+export const SURFACE_FLOOR = 3;
 
 /** Sand texture tile (m); divides CHUNK_LENGTH, so the sand runs on across chunk edges. */
 const SAND_TILE_M = 4;
@@ -32,9 +34,11 @@ const SURF_WAVELENGTH_M = 20;
 const VERTEX = /* glsl */ `
 attribute float aKind;
 attribute float aEdge;
+attribute float aDry;
 varying vec2 vLocal;
 varying float vKind;
 varying float vEdge;
+varying float vDry;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 ${NORMAL_GLSL}
@@ -49,6 +53,7 @@ void main() {
   vLocal = uv;
   vKind = aKind;
   vEdge = aEdge;
+  vDry = aDry;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -72,6 +77,9 @@ uniform vec3 uGrassTint;
 uniform vec3 uFieldTint[3];
 uniform vec3 uSandTint;
 uniform vec3 uWetSand;
+uniform vec3 uGravel;
+uniform vec3 uPool;
+uniform vec3 uWoods;
 uniform float uSandTile;
 uniform float uGrassTile;
 uniform float uSurfWavelength;
@@ -79,6 +87,7 @@ uniform vec2 uClip;
 varying vec2 vLocal;
 varying float vKind;
 varying float vEdge;
+varying float vDry;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 ${RAMP_GLSL}
@@ -89,6 +98,31 @@ ${RELIEF_GLSL}
 ${CREEP_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
+
+// A river's gravel: round stones of all sizes, each a tone of its own, light on top and dark where it meets the next,
+// run together where they are too small to tell apart; and drifts of sand between.
+vec3 gravel(vec2 at, float drift) {
+  vec2 p = at * vec2(1.25, 1.05);
+  vec2 cell = floor(p - 0.5);
+  float near = 9.0;
+  float own = 0.5;
+  float up = 0.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 c = cell + vec2(float(k & 1), float(k >> 1));
+    vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
+    vec2 to = p - c - 0.5 - 0.62 * (h - 0.5);
+    float d = length(to) / (0.34 + 0.32 * h.y);
+    if (d < near) {
+      near = d;
+      own = fract(h.x * 7.0 + h.y * 3.0);
+      up = to.y;
+    }
+  }
+  float seen = 1.0 - smoothstep(0.25, 0.75, max(fwidth(p.x), fwidth(p.y)));
+  float stone = 0.8 + 0.42 * own + 0.35 * up - 0.42 * smoothstep(0.75, 1.15, near);
+  vec3 sand = texture2D(uSand, at / uSandTile * 0.6).rgb * 1.05;
+  return mix(uGravel * mix(0.98, stone, seen), sand * uSandTint, smoothstep(0.35, 0.8, drift));
+}
 
 void main() {
   // Derivatives first, in uniform control flow.
@@ -101,11 +135,20 @@ void main() {
   float sunLit = sunShadow();
   // The land leans the light either side of that (render/relief.ts), the sand in hummocks and the
   // meadow, seen from high above, in broad swells (not on Low, for its cost); water is level.
-  bool sandy = vKind < 1.5;
+  // A valley's floor is gravel past a border ragged with its clumps and its grain, and meadow before it.
+  bool floored = vKind > 2.5;
+  float bar = 0.0;
+  vec3 stones = vec3(0.0);
+  if (floored || (vKind < 0.5 && uSurf < 0.5)) {
+    vec2 drifts = landClumps(vLocal, 1.0);
+    stones = gravel(vLocal, 1.6 * drifts.x);
+    if (floored) bar = smoothstep(-0.35, 0.35, vEdge + 1.6 * drifts.y * step(-3.0, vEdge) + 2.4 * (texture2D(uGrass, vLocal * 0.31).g - 0.5));
+  }
+  bool sandy = vKind < 1.5 || bar > 0.5;
   float form = 0.0;
   // Over the edge of a valley the land's own grass runs on, some way down its side and here more, there less.
   float land = 0.0;
-  if (vKind > 1.5 && vEdge < CREEP_M) land = 1.0 - smoothstep(0.35, 1.0, vEdge / (CREEP_M * (0.3 + 0.7 * creep(vLocal.y))));
+  if (vKind > 1.5 && !floored && vEdge < CREEP_M) land = 1.0 - smoothstep(0.35, 1.0, vEdge / (CREEP_M * (0.3 + 0.7 * creep(vLocal.y))));
   // It lies there as flat as before the edge, so a low sun leaves the slope along the tongues too and not along a rule.
   n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land)); // palette-guard: not a colour
   #ifdef SURFACE_ENV_MAP
@@ -126,12 +169,33 @@ void main() {
     float steep = -ray.y / length(ray);
     float shallow = max(exp(-max(vEdge, 0.0) * 0.04), clamp(1.2 * steep - 0.08, 0.0, 0.8));
     vec3 body = mix(uDeep, uShallow, shallow) * light + lift;
-    color = waterShade(waterSlope(vLocal, uWave), ray, body, uFinish, uMirror, sunLit);
+    vec2 slope = waterSlope(vLocal, uWave);
+    color = waterShade(slope, ray, body, uFinish, uMirror, sunLit);
+    if (uSurf < 0.5) {
+      // A river (#197) is clear: over its stones one sees them, by its edges and where it breaks, and into its
+      // pools a green, until one looks across it too flatly to see anything but the sky.
+      float into = smoothstep(0.03, 0.2, steep);
+      float shoal = max(1.0 - smoothstep(0.0, 4.5, vEdge + 6.0 * slope.x), 0.75 * vDry);
+      vec3 bed = mix(uPool, stones * uWetSand, shoal) * light + lift;
+      color = mix(color, bed, into * mix(0.45, 0.8, shoal));
+      // Farther off it mirrors no sky but the woods beyond it, broken along the ripples.
+      float woods = 1.0 - smoothstep(0.075, 0.145, steep + 0.55 * slope.y + 0.25 * slope.x);
+      color = mix(color, uWoods * light + lift, 0.62 * woods);
+      // White where it falls over a weir and breaks below it, and in dashes over a shoal.
+      float falls = smoothstep(0.93, 0.98, vDry);
+      float streaks = texture2D(uSand, vec2(vLocal.x * 0.43, vLocal.y * 0.012 + 0.05 * uTime)).g + texture2D(uSand, vec2(vLocal.x * 0.11, 0.3)).g - 1.42;
+      float torn = 0.36 + 9.0 * slope.x + 6.0 * slope.y;
+      float white = mix(smoothstep(1.0 - vDry, 1.35 - vDry, torn), clamp(0.62 + 3.4 * streaks, 0.12, 1.0), falls);
+      color = mix(color, uSurfColor * light + lift, 0.94 * white * step(0.02, vDry));
+    }
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // Surf along the waterline, its edge rolling back and forth.
     float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
     float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - edgeWidth, uSurfWidth * (0.75 + wobble) + edgeWidth, vEdge);
     color = mix(color, uSurfColor * light + lift, surf * uSurf);
+  } else if (bar > 0.5) {
+    // A river's gravel, dark by the water.
+    color = stones * mix(uWetSand, vec3(1.0), smoothstep(0.1, 0.9, vDry)) * light + lift; // palette-guard: not a colour
   } else if (vKind < 1.5) {
     // Sand and gravel, darker where the waves wet it.
     vec3 sand = texture2D(uSand, vLocal / uSandTile).rgb * uSandTint;
@@ -145,7 +209,12 @@ void main() {
     float far = smoothstep(MIDDLE_FROM - 1.0, MIDDLE_FROM + 1.0, vLocal.y);
     if (land > 0.0 && far < 1.0) grass = mix(texture2D(uGrass, vLocal / GROUND_TILE).rgb * uGrassTint, grass, far);
     vec3 verge = mix(uGrassMid, grass, 0.7) * mix(uFieldTint[0], uFieldTint[1], mix(1.0, 0.5, far));
+    // Along a river it is let grow: rough and pale in places, rank and deep in others.
+    float rank = landClumps(vLocal, 2.2).x;
+    meadow *= mix(vec3(1.0), rank > 0.0 ? vec3(1.3, 1.06, 0.66) : vec3(0.62, 0.78, 0.74), smoothstep(0.05, 0.5, abs(rank))); // palette-guard: not a colour
     color = mix(meadow, verge, land) * light + lift;
+    // Along the stones it stands thin, in its own shade.
+    if (floored) color *= 1.0 - 0.3 * bar;
   }
   // Wet by the rain (render/rain/wet.ts).
   if (uWet > 0.0 && vKind > 0.5) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
@@ -169,9 +238,11 @@ export interface WatersideOptions {
 
 /**
  * A waterside material. Geometry attributes: `position`, `normal`; `uv` the position in metres
- * (chunk-local x, lateral); `aKind` SURFACE_WATER, SURFACE_SAND or SURFACE_MEADOW; `aEdge` the
- * distance from the waterline (m), positive out over the water and negative up the beach, but on a
- * meadow how far in from its edge (m), where the land's own grass runs on into it.
+ * (chunk-local x, lateral); `aKind` SURFACE_WATER, SURFACE_SAND, SURFACE_MEADOW or SURFACE_FLOOR; `aEdge`
+ * the distance from the waterline (m), positive out over the water and negative up the beach, but on a
+ * meadow how far in from its edge (m), where the land's own grass runs on into it, and on a valley's floor
+ * from the border of its gravel (m, above 0 on the gravel). A river's have `aDry` too: how far from the water
+ * its ground is (m), and how white the water runs (0–1).
  * Call `advanceWater` once a frame to move the water.
  */
 export function createWatersideMaterial(look: Look, textures: BakedTextures, options: WatersideOptions): ShaderMaterial {
@@ -194,6 +265,9 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uSurfColor: { value: new Color(WATERSIDE.surf) },
       uMeadow: { value: new Color(WATERSIDE.meadow) },
       uWetSand: { value: new Color(WATERSIDE.wetSand) },
+      uGravel: { value: new Color(WATERSIDE.gravel) },
+      uPool: { value: new Color(WATERSIDE.riverPool) },
+      uWoods: { value: new Color(WATERSIDE.riverWoods) },
       uSandTile: { value: SAND_TILE_M },
       uGrassTile: { value: FIELD_TILE_M },
       uSurfWavelength: { value: SURF_WAVELENGTH_M },

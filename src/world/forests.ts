@@ -291,8 +291,8 @@ export const treeFootprints: FootprintSource = (chunk, out) => {
       x1: t.x + t.crown,
       lateral0: t.lateral - (t.card ? CARD_HALF_M : t.crown),
       lateral1: t.lateral + (t.card ? CARD_HALF_M : t.crown),
-      bottom: 0,
-      top: t.height,
+      bottom: t.ground ?? 0,
+      top: (t.ground ?? 0) + t.height,
     });
   }
 };

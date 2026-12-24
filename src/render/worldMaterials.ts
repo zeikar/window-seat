@@ -27,6 +27,7 @@ import {
   RIDGE_SKY_LIFT,
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
+  WOOD_FLOOR,
 } from '../config';
 import { CLOUD_IN_WATER, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM, WATERS } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
@@ -343,6 +344,8 @@ void main() {
     float grain = (grass.r + grass.g + grass.b) / 3.0;
     float litter = smoothstep(-0.35, 0.45, clumps.y + 1.6 * (grain - 0.4));
     color = mix(mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain), mix(uGrassMid, turf, 0.7) * uFieldTint[1], grown) * light + lift;
+    // In under the trees it goes dark, before the wall of them.
+    color *= mix(1.0, WOOD_FLOOR_LEFT, smoothstep(WOOD_FLOOR_FROM, WOOD_FLOOR_TO, -vWorld.z));
   } else if (vKind > 7.5) {
     // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
     // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
@@ -505,6 +508,9 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
+      WOOD_FLOOR_FROM: WOOD_FLOOR.darkM[0].toFixed(1),
+      WOOD_FLOOR_TO: WOOD_FLOOR.darkM[1].toFixed(1),
+      WOOD_FLOOR_LEFT: WOOD_FLOOR.left.toFixed(2),
       MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
       CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
       VERGE_FROM: BALLAST_SHOULDER_M.from.toFixed(1),

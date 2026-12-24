@@ -23,10 +23,13 @@ import {
   landSpans,
   RIVER_BRIDGE_MARGIN_M,
   RIVER_ROWS,
+  riverRow,
   riverValley,
   VALLEY_KNOTS,
   valleyHeight,
   valleyKnots,
+  valleyReach,
+  valleyRow,
   waterHeight,
 } from './river';
 
@@ -53,8 +56,6 @@ function chunksAround(seed: number, bridge: Bridge): ChunkDescription[] {
   return out;
 }
 
-const knots = () => ({ xs: new Float64Array(VALLEY_KNOTS), hs: new Float64Array(VALLEY_KNOTS), gs: new Float64Array(VALLEY_KNOTS) });
-
 describe('river valleys', () => {
   it('are deterministic: the same seed and bridge give the same valley and bridge, in any order', () => {
     for (const seed of SEEDS) {
@@ -75,8 +76,10 @@ describe('river valleys', () => {
       for (let index = 0; index < 200; index++) {
         const chunk = generateChunk(seed, index);
         const bridgesHere = chunk.features.filter((f) => f.kind === 'bridge');
-        expect(chunk.middle.rivers.map((v) => v.id)).toEqual(bridgesHere.map((f) => f.id));
-        for (const v of chunk.middle.rivers) {
+        // A valley whose dyke alone reaches in from the next chunk is here too.
+        const under = chunk.middle.rivers.filter((v) => v.x1 > 0 && v.x0 < chunk.length);
+        expect(under.map((v) => v.id)).toEqual(bridgesHere.map((f) => f.id));
+        for (const v of under) {
           valleys++;
           for (let x = v.x0; x <= v.x1; x += 5) expect(biomeWeights(seed, chunk.start + x).river, `seed ${seed} at ${chunk.start + x}`).toBe(1);
         }
@@ -113,7 +116,7 @@ describe('river valleys', () => {
   });
 
   it('drop the ground to the river while the rail stays level, and rise back to the datum', () => {
-    const { xs, hs, gs } = knots();
+    const row = valleyRow();
     for (const seed of SEEDS) {
       for (const bridge of bridges(seed, 4)) {
         const v = riverValley(seed, bridge);
@@ -125,13 +128,19 @@ describe('river valleys', () => {
         // At the middle band's edge it is level with the far plain, and the water runs on just above it.
         expect(floorHeight(v, RIVER_VALLEY_LEVEL_TO_M)).toBeCloseTo(0, 12);
         expect(waterHeight(v, RIVER_REACH_M)).toBeCloseTo(RIVER_WATER_LIFT_M, 12);
-        for (const lateral of RIVER_ROWS) {
-          valleyKnots(v, lateral, xs, hs, gs);
-          // The knots run along the line in order, from one abutment to the other, at the datum there.
+        for (let r = 0; r < RIVER_ROWS.length; r++) {
+          const lateral = riverRow(v, r);
+          if (r > 0) expect(lateral).toBeGreaterThan(riverRow(v, r - 1));
+          valleyKnots(v, lateral, row);
+          const { x: xs, height: hs } = row;
+          // The knots run along the line in order, from one end (a dyke's outer foot, or the abutment) to the other, at the datum there or a little under it.
           for (let k = 1; k < VALLEY_KNOTS; k++) expect(xs[k]).toBeGreaterThan(xs[k - 1] ?? Infinity);
-          expect([xs[0], xs[VALLEY_KNOTS - 1]]).toEqual([v.x0, v.x1]);
-          expect(hs[0]).toBeCloseTo(0, 12);
-          expect(hs[VALLEY_KNOTS - 1]).toBeCloseTo(0, 12);
+          expect(Math.abs(xs[0]! - (v.x0 - valleyReach(v, 0)))).toBeLessThan(0.01);
+          expect(Math.abs(xs[VALLEY_KNOTS - 1]! - (v.x1 + valleyReach(v, 1)))).toBeLessThan(0.01);
+          for (const h of [hs[0]!, hs[VALLEY_KNOTS - 1]!]) {
+            expect(h).toBeLessThanOrEqual(0);
+            expect(h).toBeGreaterThanOrEqual(-0.1);
+          }
           // The water's edges lie on the gravel, the water over the channel's bed.
           const [e0, e1] = channelEdges(v, lateral);
           expect(valleyHeight(v, e0, lateral)).toBeLessThan(waterHeight(v, lateral));
@@ -139,8 +148,8 @@ describe('river valleys', () => {
         }
         // The surface is continuous along the line: no step anywhere in it.
         for (const lateral of [0, 25, 90]) {
-          let previous = valleyHeight(v, v.x0 - 1, lateral);
-          for (let x = v.x0 - 1; x <= v.x1 + 1; x += 0.05) {
+          let previous = valleyHeight(v, v.x0 - 7, lateral);
+          for (let x = v.x0 - 7; x <= v.x1 + 7; x += 0.05) {
             const h = valleyHeight(v, x, lateral);
             expect(Math.abs(h - previous)).toBeLessThan(0.1);
             previous = h;

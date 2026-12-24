@@ -2,6 +2,7 @@ import { Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Instanc
 import { HAMLET_HEDGE_STEP, HAMLET_WALL, SHRINE_GATE, SHRINE_HALL } from '../config';
 import { hash01 } from '../sim/random';
 import { COAST_PART_KINDS, type CoastPartKind } from '../world/coastFeatures';
+import { RIVER_PART_KINDS, type RiverPartKind } from '../world/riverside';
 import type { ChunkDescription } from '../world/generate';
 import type { HamletEdge } from '../world/hamletEdges';
 import { ownsPoint } from '../world/line';
@@ -10,6 +11,7 @@ import { SHRINE_PART_KINDS, type ShrinePartKind } from '../world/shrine';
 import { BLOCK_COPING_U, BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV } from './bake';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { coastPartGeometry } from './coastShapes';
+import { riverPartGeometry } from './riverShapes';
 import { createSurfaceMaterial } from './surface';
 import { propGeometry } from './props';
 import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villages';
@@ -370,13 +372,13 @@ function hallGeometry(): BufferGeometry {
   return b.geometry();
 }
 
-/** What is copied into a slot's mesh: the shrine's parts, the props and the coasts' features. */
-export type PlacedKind = ShrinePartKind | PropKind | CoastPartKind;
+/** What is copied into a slot's mesh: the shrine's parts, the props, and the coasts' and the rivers' features. */
+export type PlacedKind = ShrinePartKind | PropKind | CoastPartKind | RiverPartKind;
 export type PlacedShapes = Readonly<Record<PlacedKind, BufferGeometry>>;
 
 /** Every shape copied into the slots' meshes, each with its base's middle at the origin and its front along +z. */
 export function placedShapes(): PlacedShapes {
-  return Object.fromEntries([...SHRINE_PART_KINDS.map((k) => [k, shrineGeometry(k)]), ...PROP_KINDS.map((k) => [k, propGeometry(k)]), ...COAST_PART_KINDS.map((k) => [k, coastPartGeometry(k)])]) as Record<PlacedKind, BufferGeometry>;
+  return Object.fromEntries([...SHRINE_PART_KINDS.map((k) => [k, shrineGeometry(k)]), ...PROP_KINDS.map((k) => [k, propGeometry(k)]), ...COAST_PART_KINDS.map((k) => [k, coastPartGeometry(k)]), ...RIVER_PART_KINDS.map((k) => [k, riverPartGeometry(k)])]) as Record<PlacedKind, BufferGeometry>;
 }
 
 /** One of the shrine's shapes. */
@@ -404,13 +406,13 @@ function writePart(w: EdgeWriter, shape: BufferGeometry, part: { readonly x: num
   for (let t = 0; t < index.count; t += 3) w.add(first + index.getX(t), first + index.getX(t + 1), first + index.getX(t + 2));
 }
 
-/** Write a chunk's shrine parts, props, coast features, walls and hedges, from the writer's start. */
+/** Write a chunk's shrine parts, props, coast and river features, walls and hedges, from the writer's start. */
 export function writeHamletEdges(w: EdgeWriter, chunk: ChunkDescription, shapes: PlacedShapes): void {
   w.vertices = 0;
   w.triangles = 0;
   for (const s of chunk.middle.shrines) writePart(w, shapes[s.kind], s);
   for (const p of chunk.middle.props) writePart(w, shapes[p.kind], p);
-  for (const p of chunk.middle.coastParts) writePart(w, shapes[p.kind], p, p.y, p.scale);
+  for (const p of [...chunk.middle.coastParts, ...chunk.middle.riverParts]) writePart(w, shapes[p.kind], p, p.y, p.scale);
   const frame = new RunFrame(w);
   for (const e of chunk.middle.hamletEdges) {
     if (!frame.set(e, chunk)) continue;

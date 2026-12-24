@@ -325,6 +325,8 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
     const field = Math.min(v.depth / FRINGE_DROP_M, 0.99);
     const wide = Math.min(GRASS_CREEP_M.valley, (v.x1 - v.x0) / 2);
     for (const side of ['start', 'end'] as const) {
+      // Not over a dyke: its grass is kept short.
+      if (v.dykes[side === 'start' ? 0 : 1] > 0) continue;
       const from = side === 'start' ? v.x0 : v.x1 - wide;
       const x0 = Math.max(from, 0);
       const x1 = Math.min(from + wide, chunk.length);

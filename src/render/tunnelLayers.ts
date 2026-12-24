@@ -50,6 +50,7 @@ import {
 } from '../world/tunnel';
 import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { AERIAL_GLSL } from './atmosphere/aerial';
+import { CuttingBanks } from './cuttingMesh';
 import { createGlowMaterial } from './lampGlow';
 import { INK_LEVELS } from './post/edges';
 import { createOutline, createOutlineMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
@@ -478,6 +479,22 @@ void main() {
     vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
     vKey.x *= modelMatrix[0].x;
   #endif
+  #ifdef WOODED_HILL
+    if (aLateral < -1.5) {
+      // A cutting's bank (cuttingGeometry), written out: its normal, how far under its coping where it is stone, else its shade.
+      vec4 seen = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      vViewPos = seen.xyz;
+      gl_Position = projectionMatrix * seen;
+      vNormalW = mat3(modelMatrix) * vec3(aAlong, sqrt(max(1.0 - dot(aAlong, aAlong), 0.0)));
+      vStone = aLateral < -9.0 ? 2.0 : 0.0;
+      // Low enough down that no treetops are drawn on it (fragment shader).
+      vOnHill = vec3(position.x, position.y - 40.0, -position.z);
+      // Its courses are counted from three below its foot, so that the moss that comes up a face's foot is off its bottom.
+      // Older stone than a portal's, smaller and darker.
+      vFace = vec3(1.5 * position.x, 1.5 * position.y + ${f(3 * STONE.courseM)}, vStone > 0.5 ? -10.0 - aLateral : aLateral + 2.0);
+      return;
+    }
+  #endif
   if (aLateral < 0.0) {
     // A portal's face (portalGeometry).
     vec4 at = instanceMatrix * vec4(position, 1.0);
@@ -591,7 +608,7 @@ void main() {
   float ink = 0.0;
   if (vStone > 0.5) {
     float moss;
-    vec3 base = stoneFace(vFace, moss);
+    vec3 base = stoneFace(vFace, moss) * (vStone > 1.5 ? vec3(0.62, 0.68, 0.66) : vec3(1.0)); // palette-guard: not a colour
     if (moss > 0.0) base = mix(base, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
     color = base * light + lift;
     ink = uStoneInk;
@@ -600,7 +617,12 @@ void main() {
     // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
     float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
     float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL)}, ${f(PORTAL_FACE_LATERAL + 5)}, vOnHill.z + wander);
-    if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * light + lift;
+    if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * (1.0 + min(vFace.z, 0.0)) * light + lift;
+    if (vFace.z < 0.0) {
+      // A cutting's bank: bare wet earth shows where it is steep, between the moss and the grass.
+      float bare = smoothstep(0.42, 0.62, texture2D(uMap, vOnHill.xy * vec2(0.13, 0.05)).g + 0.35 * texture2D(uMap, vOnHill.xy * 0.41).g) * (1.0 - smoothstep(0.35, 0.8, n.y));
+      color = mix(color, uStone * vec3(0.4, 0.31, 0.22) * (0.7 + 0.6 * texture2D(uMap, vOnHill.xy * 0.23).g) * light + lift, bare); // palette-guard: not a colour
+    }
     if (wood > 0.0) {
       vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
       float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
@@ -713,42 +735,50 @@ function hillMesh(geometry: BufferGeometry, material: ShaderMaterial, depthMater
   return mesh;
 }
 
-/** One middle slot's tunnel hills. */
+/** One middle slot's tunnel hills, and the banks of its cuttings, which are drawn as they are (render/cuttingMesh.ts). */
 class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
-  readonly object: InstancedMesh;
+  readonly object = new Group();
+  readonly hills: InstancedMesh;
+  readonly banks: CuttingBanks;
   private readonly primer: Primer | null;
 
   constructor(geometry: BufferGeometry, material: ShaderMaterial, depthMaterial: ShaderMaterial, primer: Primer) {
-    this.object = hillMesh(geometry, material, depthMaterial, MAX_TUNNEL_HILLS);
-    this.object.name = 'tunnel-hills';
+    this.hills = hillMesh(geometry, material, depthMaterial, MAX_TUNNEL_HILLS);
+    this.hills.name = 'tunnel-hills';
     // After its woods, which hide most of it, as the land is.
-    this.object.renderOrder = HILL_RENDER_ORDER;
+    this.hills.renderOrder = HILL_RENDER_ORDER;
     // Shaped in the shader, so the geometry's bounds say nothing: build gives it its own.
-    this.object.boundingSphere = new Sphere();
-    showInstances(this.object, 0, false);
-    this.primer = primer.claim([this.object]) ? primer : null;
+    this.hills.boundingSphere = new Sphere();
+    showInstances(this.hills, 0, false);
+    this.banks = new CuttingBanks(material, depthMaterial);
+    this.banks.mesh.renderOrder = HILL_RENDER_ORDER;
+    this.object.name = 'hills';
+    this.object.add(this.hills, this.banks.mesh, this.banks.keeper);
+    this.primer = primer.claim([this.hills]) ? primer : null;
   }
 
   build(chunk: ChunkDescription): void {
-    const colors = this.object.instanceColor as InstancedBufferAttribute;
+    const colors = this.hills.instanceColor as InstancedBufferAttribute;
     let n = 0;
     let from = Infinity;
     let to = -Infinity;
     for (const hill of chunk.middle.tunnelHills) {
       if (n >= MAX_TUNNEL_HILLS) break;
       scratch.makeTranslation(hill.x0, 0, 0);
-      this.object.setMatrixAt(n, scratch);
+      this.hills.setMatrixAt(n, scratch);
       colors.setXYZ(n++, hill.x1 - hill.x0, hill.peak, hill.phase);
       from = Math.min(from, Math.max(hill.x0 - TUNNEL_HILL_REACH, 0));
       to = Math.max(to, Math.min(hill.x1 + TUNNEL_HILL_REACH, chunk.length));
     }
-    if (n > 0) this.object.boundingSphere!.set(new Vector3((from + to) / 2, 0, -TUNNEL_HILL_OUTER / 2), Math.hypot((to - from) / 2, TUNNEL_HILL_OUTER / 2, 60));
-    showInstances(this.object, n, false);
+    if (n > 0) this.hills.boundingSphere!.set(new Vector3((from + to) / 2, 0, -TUNNEL_HILL_OUTER / 2), Math.hypot((to - from) / 2, TUNNEL_HILL_OUTER / 2, 60));
+    showInstances(this.hills, n, false);
     this.primer?.hold();
+    this.banks.build(chunk);
   }
 
   dispose(): void {
-    this.object.dispose();
+    this.hills.dispose();
+    this.banks.dispose();
   }
 }
 

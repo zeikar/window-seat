@@ -33,6 +33,8 @@ import type { FarmThing, Greenhouse } from './farmland';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
+import { cuttingsIn, generateCuttingPlants, type Cutting } from './cutting';
+import { generateRiverside, type RiverPart } from './riverside';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, type StationProp } from './stations';
@@ -220,6 +222,11 @@ export interface ChunkDescription {
     /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines. */
     coastParts: CoastPart[];
     pines: Tree[];
+    /** What the rivers have of their own (world/riverside.ts): boulders, a weir's ends, a road's bridge; their reeds, grasses and trees, and the ferns on the cuttings' slopes. */
+    riverParts: RiverPart[];
+    bankPlants: Tree[];
+    /** The cuttings in the woods that reach into the chunk, whole (world/cutting.ts). */
+    cuttings: Cutting[];
     /** Houses, vending machines and trees on the hamlet, forest, orchard, grove and verge parcels (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
@@ -536,6 +543,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const village = generateVillage(s, start, end);
   const land = generateLandUse(s, start, end);
   const lineFeatures = featuresIn(s, start, end);
+  const riverside = generateRiverside(s, start, end);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
     seed: s,
@@ -558,9 +566,12 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     },
     middle: {
       groundStrips: generateGround(s, start, end, land, lineFeatures),
-      rivers: generateRivers(s, start, end, lineFeatures),
+      rivers: generateRivers(s, start, end),
       shore: generateShore(s, start, length),
       ...generateCoastFeatures(s, start, length),
+      riverParts: riverside.riverParts,
+      bankPlants: [...riverside.riverPlants, ...generateCuttingPlants(s, start, end)],
+      cuttings: cuttingsIn(s, start, end).map((c) => ({ ...c, x0: c.x0 - start, x1: c.x1 - start })),
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],

@@ -2,18 +2,24 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, type Sh
 import { CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../config';
 import type { ChunkDescription } from '../world/generate';
 import {
+  channelEdges,
   generateRivers,
+  KNOT_FLOOR,
   RIVER_ROWS,
+  riverRow,
   VALLEY_KNOTS,
   VALLEY_ROWS,
   valleyHeight,
   valleyKnots,
+  valleyReach,
+  valleyRow,
+  WATER_LAP_M,
   waterHeight,
-  channelEdges,
+  whiteWater,
   type RiverValley,
 } from '../world/river';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
-import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_MEADOW, SURFACE_SAND, SURFACE_WATER } from './watersideMaterial';
+import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_FLOOR, SURFACE_MEADOW, SURFACE_WATER } from './watersideMaterial';
 
 /*
  * The river valleys (world/river.ts): under each bridge, the valley's ground (a meadow down
@@ -42,7 +48,10 @@ const NORMAL_DL = 2;
 
 /** How far (m) a valley's ground reaches in under the land at its edges. */
 const RIM_LAP_M = 0.08;
-const ATTRIBUTES = { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1 } as const;
+const ATTRIBUTES = { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1, aDry: 1 } as const;
+/** The water's columns: its sheet's edges under the gravel, where it is as deep as it looks, and its middle. */
+export const WATER_COLUMNS = 5;
+const WATER_DEEP_M = 3.5;
 
 function gridGeometry(columns: number, rows: number, copies: number): BufferGeometry {
   const g = new BufferGeometry();
@@ -90,9 +99,7 @@ function refresh(mesh: Mesh, copies: number, perCopy: number): void {
   setDrawn(mesh, copies > 0);
 }
 
-const knotX = new Float64Array(VALLEY_KNOTS);
-const knotH = new Float64Array(VALLEY_KNOTS);
-const knotG = new Float64Array(VALLEY_KNOTS);
+const row = valleyRow();
 
 function writeVertex(
   g: BufferGeometry,
@@ -103,6 +110,7 @@ function writeVertex(
   normal: readonly [number, number, number] | null,
   kind: number,
   edge: number,
+  dry: number,
 ): void {
   const pos = array(g, 'position');
   const nor = array(g, 'normal');
@@ -117,6 +125,7 @@ function writeVertex(
   uv[v * 2 + 1] = lateral;
   array(g, 'aKind')[v] = kind;
   array(g, 'aEdge')[v] = edge;
+  array(g, 'aDry')[v] = dry;
 }
 
 const normalScratch: [number, number, number] = [0, 1, 0];
@@ -133,15 +142,21 @@ function groundNormal(valley: RiverValley, x: number, lateral: number): [number,
   return normalScratch;
 }
 
-/** Write copy `copy` of a water grid: the channel's two edges at RIVER_ROWS[first] onwards, `rows` of them. */
+/** Write copy `copy` of a water grid: the channel from edge to edge at row `first` onwards, `rows` of them. */
 function writeWater(g: BufferGeometry, copy: number, valley: RiverValley, first: number, rows: number): void {
   for (let r = 0; r < rows; r++) {
-    const lateral = RIVER_ROWS[first + r] ?? 0;
+    const lateral = riverRow(valley, first + r);
     const [e0, e1] = channelEdges(valley, lateral);
     const y = waterHeight(valley, lateral);
-    const v = (copy * rows + r) * 2;
-    writeVertex(g, v, e0, y, lateral, null, SURFACE_WATER, 1e3);
-    writeVertex(g, v + 1, e1, y, lateral, null, SURFACE_WATER, 1e3);
+    const half = (e1 - e0) / 2;
+    const deep = Math.min(WATER_DEEP_M, half * 0.6);
+    const white = whiteWater(valley, lateral);
+    const v = (copy * rows + r) * WATER_COLUMNS;
+    writeVertex(g, v, e0 - WATER_LAP_M, y, lateral, null, SURFACE_WATER, -WATER_LAP_M, white);
+    writeVertex(g, v + 1, e0 + deep, y, lateral, null, SURFACE_WATER, deep, white);
+    writeVertex(g, v + 2, e0 + half, y, lateral, null, SURFACE_WATER, half, white);
+    writeVertex(g, v + 3, e1 - deep, y, lateral, null, SURFACE_WATER, deep, white);
+    writeVertex(g, v + 4, e1 + WATER_LAP_M, y, lateral, null, SURFACE_WATER, -WATER_LAP_M, white);
   }
 }
 
@@ -154,7 +169,7 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
     this.object.name = 'river';
     this.ground = new Mesh(gridGeometry(VALLEY_KNOTS, VALLEY_ROWS, MAX_VALLEYS), material);
     this.ground.name = 'river-valley';
-    this.water = new Mesh(gridGeometry(2, MIDDLE_WATER_ROWS, MAX_VALLEYS), material);
+    this.water = new Mesh(gridGeometry(WATER_COLUMNS, MIDDLE_WATER_ROWS, MAX_VALLEYS), material);
     this.water.name = 'river-water';
     this.object.add(this.ground, this.water);
   }
@@ -164,19 +179,18 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
     for (const valley of chunk.middle.rivers) {
       if (count >= MAX_VALLEYS) break;
       // The ground, row by row: the valley's polyline, whole.
+      const [lo, hi] = [valley.x0 - valleyReach(valley, 0), valley.x1 + valleyReach(valley, 1)];
       for (let r = 0; r < VALLEY_ROWS; r++) {
-        const lateral = RIVER_ROWS[r] ?? 0;
-        valleyKnots(valley, lateral, knotX, knotH, knotG);
+        const lateral = riverRow(valley, r);
+        valleyKnots(valley, lateral, row);
         for (let k = 0; k < VALLEY_KNOTS; k++) {
-          const x = knotX[k] ?? 0;
-          const h = knotH[k] ?? 0;
-          const gravel = knotG[k] ?? 0;
+          const x = row.x[k]!;
           const v = (count * VALLEY_ROWS + r) * VALLEY_KNOTS + k;
           // At its edge it lies as the land does, so that its side sets off without a crease, and a little
           // under it, so that no sky shows between their unlike corners.
           const rim = k === 0 ? -1 : k === VALLEY_KNOTS - 1 ? 1 : 0;
-          const normal = rim ? null : groundNormal(valley, x, lateral);
-          writeVertex(this.ground.geometry, v, x + rim * RIM_LAP_M, h - Math.abs(rim) * RIM_LAP_M * 0.1, lateral, normal, gravel > 0.5 ? SURFACE_SAND : SURFACE_MEADOW, Math.min(x - valley.x0, valley.x1 - x));
+          const normal = x - lo < 0.1 || hi - x < 0.1 ? null : groundNormal(valley, x, lateral);
+          writeVertex(this.ground.geometry, v, x + rim * RIM_LAP_M, row.height[k]! - Math.abs(rim) * RIM_LAP_M * 0.1, lateral, normal, row.kind[k] === KNOT_FLOOR ? SURFACE_FLOOR : SURFACE_MEADOW, row.edge[k]!, row.dry[k]!);
         }
       }
       // The water, out to the band's edge.
@@ -184,7 +198,7 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
       count++;
     }
     refresh(this.ground, count, (VALLEY_ROWS - 1) * (VALLEY_KNOTS - 1) * 6);
-    refresh(this.water, count, (MIDDLE_WATER_ROWS - 1) * 6);
+    refresh(this.water, count, (MIDDLE_WATER_ROWS - 1) * (WATER_COLUMNS - 1) * 6);
   }
 
   dispose(): void {
@@ -200,7 +214,7 @@ class RiverFarLayer implements FeatureLayer<FarChunk> {
 
   constructor(material: ShaderMaterial) {
     this.object.name = 'far-river';
-    this.water = new Mesh(gridGeometry(2, FAR_WATER_ROWS, MAX_FAR_VALLEYS), material);
+    this.water = new Mesh(gridGeometry(WATER_COLUMNS, FAR_WATER_ROWS, MAX_FAR_VALLEYS), material);
     this.water.name = 'far-river-water';
     this.object.add(this.water);
   }
@@ -211,7 +225,7 @@ class RiverFarLayer implements FeatureLayer<FarChunk> {
       if (count >= MAX_FAR_VALLEYS) break;
       writeWater(this.water.geometry, count++, valley, SPLIT_ROW, FAR_WATER_ROWS);
     }
-    refresh(this.water, count, (FAR_WATER_ROWS - 1) * 6);
+    refresh(this.water, count, (FAR_WATER_ROWS - 1) * (WATER_COLUMNS - 1) * 6);
   }
 
   dispose(): void {

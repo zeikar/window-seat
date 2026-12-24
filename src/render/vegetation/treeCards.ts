@@ -26,14 +26,14 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, cane: 2, sugiWall: 2, caneWall: 2, leafWall: 2, ferns: 2 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, cane: 2, sugiWall: 2, caneWall: 2, leafWall: 2, ferns: 2, willow: 2, reeds: 2 };
 /** The verge's plants (world/verge.ts), by the number an instance gives. */
-const PLANTS: readonly VergePlant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies'];
+const PLANTS: readonly VergePlant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds'];
 /** Their pictures' height as a share of a far tree's: they stand nearer than any, and are a few metres high at most. */
-const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375] };
+const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375], reeds: [0.5, 0.75] };
 
 /** Those a wood is closed with, painted whole: whether they have the texels a near tree's crown has, where the preset has any. */
-const WOOD_NEAR: Record<WoodCard, boolean> = { stand: true, cane: true, sugiWall: true, caneWall: true, leafWall: true, ferns: false };
+const WOOD_NEAR: Record<WoodCard, boolean> = { stand: true, cane: true, sugiWall: true, caneWall: true, leafWall: true, ferns: false, willow: true };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -325,7 +325,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], leafWall: ['leafWall'], ferns: ['ferns'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], leafWall: ['leafWall'], ferns: ['ferns'], willow: ['willow'], reeds: ['reeds'] };
 const SALT_TREE_CARD = 0x9d00;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */

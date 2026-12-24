@@ -20,7 +20,8 @@ export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [
   sugiWall: { up: [0, 0.66, 1], half: [1, 1, 0.45] },
   caneWall: { up: [0, 0.66, 1], half: [1, 1, 0.45] },
   leafWall: { up: [0, 0.66, 1], half: [1, 1, 0.45] },
-  ferns: { up: [0, 0.4, 0.96], half: [0.95, 1, 0.8] },
+  ferns: { up: [0, 0.45, 1], half: [0.95, 1, 0.7] },
+  willow: { up: [0, 0.42, 1], half: [0.75, 1, 0.62] },
 };
 
 /** Bark's long fibres along an upright trunk: darker and lighter runs, by how the light takes them. */
@@ -94,7 +95,7 @@ function sugiWall(rng: Random): TreePlan {
   const limbs: Limb[] = [];
   const strokes: Stroke[] = [];
   gloom(clumps, half, 0.74, 5, 8, 0.9, rng);
-  const ranks = [{ n: 8, w: 0.0055, dim: 0.82, z: -0.5 }, { n: 5, w: 0.0085, dim: 0.62, z: -0.4 }] as const;
+  const ranks = [{ n: 7, w: 0.0055, dim: 0.95, z: -0.5 }, { n: 5, w: 0.0085, dim: 0.85, z: -0.4 }] as const;
   for (const { n, w, dim, z } of ranks) {
     for (let i = 0; i < n; i++) {
       const x = (((i + 0.5 + rng.range(-0.34, 0.34)) / n) * 2 - 1) * half * 0.95;
@@ -169,7 +170,7 @@ function cane(variant: number, rng: Random): TreePlan {
     const lean = (rng.next() < 0.5 ? -1 : 1) * rng.range(0.01, 0.07);
     const top = rng.range(0.8, 0.95);
     const back = i % 2 === 1;
-    culm(strokes, x, lean, top, rng.range(0.0036, 0.0048), back ? 0.46 : 0.62, back ? 0.35 : 0, back ? -0.5 : 0.1, rng);
+    culm(strokes, x, lean, top, rng.range(0.0036, 0.0048), back ? 0.46 : 0.6, back ? 0.4 : 0.12, back ? -0.5 : 0.1, rng);
     plumes(clumps, x + lean, rng.range(0.44, 0.56), top - 0.01, 8, half * 0.32, half, back ? 0.5 : 0.12, back ? -0.45 : 0.2, rng);
   }
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
@@ -232,46 +233,83 @@ function leafWall(rng: Random): TreePlan {
   return { clumps, limbs, crown: { x: 0, y: 0.55, rx: half, ry: 0.5 } };
 }
 
-/** Ferns: rosettes of arching fronds, each a row of leaflets drawing in to its tip, over their own dark. */
+/** Ferns: a rosette or two of long arching fronds with their own dark between them, each a lance of leaflets drawing in to its tip, light along the top of it and dark under. */
 function ferns(variant: number, rng: Random): TreePlan {
   const half = STAND_ASPECT.ferns / 2;
   const strokes: Stroke[] = [];
-  const plants = variant % 2 ? [-0.62, -0.05, 0.55] : [-0.5, 0.34];
+  const plants = variant % 2 ? [-0.46, 0.4] : [0];
   plants.forEach((u, p) => {
-    const x0 = (u + rng.range(-0.05, 0.05)) * half;
-    const size = (variant % 2 ? [0.72, 0.95, 0.8] : [0.96, 0.84])[p]!;
-    const reach = Math.min(half - Math.abs(x0) - 0.03, 0.9 * size);
-    for (let k = 0; k < 7; k++) strokes.push({ x: x0 + rng.range(-0.22, 0.22) * size, y: 0.13 * size, hl: 0.2 * size, hw: 0.1 * size, turn: rng.range(0, 3), nx: 0, ny: -0.5, tone: 0.24, z: -0.8 });
-    const n = 15;
-    for (let k = 0; k < n; k++) {
-      const side = (k / (n - 1)) * 2 - 1 + rng.range(-0.06, 0.06);
-      const front = k % 2 === 0;
-      const across = side * reach * (front ? 1 : 0.8);
-      const high = size * (0.86 - 0.42 * side * side) * rng.range(0.86, 1);
-      const tone = (front ? 0.56 : 0.4) + rng.range(-0.06, 0.08);
-      const z = (front ? 0.2 : -0.4) + 0.01 * k;
-      let px = x0;
-      let py = 0.03;
-      const steps = 10;
-      for (let i = 1; i <= steps; i++) {
+    const x0 = (u + rng.range(-0.03, 0.03)) * half;
+    const size = (variant % 2 ? [0.74, 0.88] : [1])[p]!;
+    const reach = Math.min(half - Math.abs(x0) - 0.02, 1.08 * size);
+    for (let k = 0; k < 7; k++) strokes.push({ x: x0 + rng.range(-0.22, 0.22) * size, y: 0.11 * size, hl: 0.16 * size, hw: 0.075 * size, turn: rng.range(-0.4, 0.4), nx: 0, ny: -0.8, tone: 0.2, z: -0.8 });
+    const sides = [0.1, -0.2, 0.4, -0.48, 0.66, -0.72, 0.9, -0.95, 0.24, -0.34, 0.8];
+    sides.forEach((at0, k) => {
+      const side = at0 + rng.range(-0.05, 0.05);
+      const back = k < 3;
+      const across = side * reach;
+      const high = size * (back ? 0.95 : 1.02 - 0.66 * Math.abs(side)) * rng.range(0.88, 1);
+      const tone = (back ? 0.32 : k % 2 ? 0.44 : 0.58) + rng.range(-0.04, 0.06);
+      const z = (back ? -0.4 : 0) + 0.03 * k;
+      // Up steeply out of the middle, and over.
+      const at = (t: number): readonly [number, number] => [x0 + across * (0.25 * t + 0.75 * t * t), 0.03 + high * (1 - (1 - t) ** 1.7) * (1 - 0.36 * Math.abs(side) * t * t)];
+      const steps = 15;
+      for (let i = 2; i < steps; i++) {
         const t = i / steps;
-        const x = x0 + across * t;
-        const y = 0.03 + high * Math.sin(t * 2.45);
-        const turn = Math.atan2(y - py, x - px);
-        strokes.push({ x: (x + px) / 2, y: (y + py) / 2, hl: Math.hypot(x - px, y - py) * 0.75, hw: 0.008, turn, nx: 0.2 * side, ny: 0.1, tone: tone - 0.1, z });
-        const leaf = 0.13 * size * Math.sin(Math.PI * Math.min(0.14 + 0.86 * t, 0.97));
+        const [x, y] = at(t);
+        const [ax, ay] = at(t + 0.03);
+        const turn = Math.atan2(ay - y, ax - x);
+        const leaf = 0.115 * size * Math.sin(Math.PI * Math.min(0.1 + 0.9 * t, 0.97)) ** 0.7;
         for (const s of [-1, 1]) {
-          const a = turn + s * 1.15;
-          strokes.push({ x: x + Math.cos(a) * leaf * 0.5, y: Math.max(y + Math.sin(a) * leaf * 0.5, 0.03), hl: leaf * 0.62, hw: 0.026 * size, turn: a, nx: 0.45 * side, ny: s > 0 ? 0.4 : -0.15, tone: tone + (s > 0 ? 0.08 : -0.08), z: z + 0.0005 * i });
+          const a = turn + s * 1.2;
+          const above = Math.sin(a) > 0;
+          strokes.push({ x: x + Math.cos(a) * leaf * 0.5, y: Math.max(y + Math.sin(a) * leaf * 0.5, 0.04), hl: leaf * 0.62, hw: 0.027 * size, turn: a, nx: 0.6 * side, ny: above ? 0.4 : -0.7, tone: tone + (above ? 0.1 : -0.14), z: z + 0.0005 * i + (above ? 0.0002 : 0) });
         }
-        px = x;
-        py = y;
       }
-    }
+    });
   });
   return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.4, rx: half, ry: 0.6 } };
 }
 
+/** A willow on a river's bank: a short leaning trunk, boughs that rise and arch over, and from them the leaves in long hanging curtains, light where they turn over the top and dark within. */
+function willow(rng: Random): TreePlan {
+  const half = STAND_ASPECT.willow / 2;
+  const clumps: Clump[] = [];
+  const strokes: Stroke[] = [];
+  const wood = -0.2;
+  const limbs: Limb[] = [
+    { x0: -0.05, y0: 0.008, w0: 0.042, x1: 0.0, y1: 0.34, w1: 0.028, bow: 0.03, z: wood },
+    { x0: 0, y0: 0.32, w0: 0.026, x1: -0.2, y1: 0.7, w1: 0.009, bow: 0.05, z: wood },
+    { x0: 0, y0: 0.32, w0: 0.024, x1: 0.22, y1: 0.68, w1: 0.009, bow: -0.05, z: wood },
+    { x0: 0, y0: 0.33, w0: 0.02, x1: 0.02, y1: 0.8, w1: 0.008, bow: 0.02, z: wood },
+  ];
+  const n = 27;
+  for (let i = 0; i < n; i++) {
+    const back = i % 3 === 1;
+    const u = clamp((i / (n - 1)) * 2 - 1 + rng.range(-0.05, 0.05), -0.95, 0.95);
+    const x = u * half * 0.88;
+    // Its boughs arch over at a few heights, so its top is in steps and its hem uneven.
+    const top = 0.94 - 0.34 * Math.abs(u) ** 1.8 - rng.range(0, 0.13) - (back ? 0 : 0.04);
+    const hem = back ? rng.range(0.24, 0.36) : Math.min(rng.range(0.08, 0.5), top - 0.28);
+    const w = rng.range(0.028, 0.046);
+    const z = (back ? -0.55 : 0.1) + 0.012 * ((i * 11) % n);
+    const of: Crown = { x: x * 0.92, y: top - 0.1, rx: w * 2.6, ry: 0.26 };
+    const steps = 8;
+    for (let j = 0; j < steps; j++) {
+      const t = j / (steps - 1);
+      const r = w * (j === 0 ? 1.5 : 1.1 - 0.55 * t);
+      clumps.push({ x: clamp(x + u * 0.03 * Math.sin(t * 1.5) + rng.range(-0.008, 0.008), -half + r * 1.4, half - r * 1.4), y: mix(top - 0.03, hem + 0.05, t), z, rx: r, ry: ((top - hem) / steps) * 1.05, deep: (back ? 0.95 : 0.08) + 0.5 * t, leaf: 0.0075, hang: 1, tone: rng.range(-0.06, 0.06), of, turn: [0.45, 0.65] });
+    }
+    // Single withies before it and hanging lower than the rest.
+    for (let k = 0; k < (back ? 3 : 9); k++) {
+      const long = rng.range(0.05, 0.13);
+      const y = k % 2 ? hem + rng.range(-0.05, 0.03) : mix(hem, top, rng.range(0.15, 0.75));
+      strokes.push({ x: clamp(x + rng.range(-1.2, 1.2) * w, -half + 0.02, half - 0.02), y: Math.max(y, long + 0.02), hl: long, hw: 0.0038, turn: Math.PI / 2 + rng.range(-0.06, 0.06), nx: 0.4 * u + rng.range(-0.2, 0.2), ny: k % 2 ? -0.2 : 0.25, tone: rng.range(0.3, 0.62), z: z + 0.005 });
+    }
+  }
+  return { clumps, limbs, strokes, crown: { x: 0, y: 0.6, rx: half, ry: 0.42 } };
+}
+
 export const STAND_PLANS: Record<WoodCard, (rng: Random, variant: number) => TreePlan> = {
-  stand, cane: (rng, v) => cane(v, rng), sugiWall, caneWall, leafWall, ferns: (rng, v) => ferns(v, rng),
+  stand, cane: (rng, v) => cane(v, rng), sugiWall, caneWall, leafWall, ferns: (rng, v) => ferns(v, rng), willow,
 };

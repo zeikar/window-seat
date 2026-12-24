@@ -1,7 +1,8 @@
+import { cuttingsIn, groundAt } from './cutting';
 import { TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_ENDS, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights } from './biomes';
-import { CARD_HALF_M, type Tree, TREE_MARGIN_M, type WoodCard, woodsPresent } from './forests';
+import { CARD_HALF_M, isWall, type Tree, TREE_MARGIN_M, type WoodCard, woodsPresent } from './forests';
 import { parcelRow, type LandParcel } from './landuse';
 import type { LineFeature } from './line';
 import { clearOfFeatures } from './villages';
@@ -45,7 +46,7 @@ export function woodAt(seed: number, x: number): WoodKind {
   return kinds[0]!;
 }
 
-const cardKind = { stand: 'cedar', cane: 'bamboo', sugiWall: 'cedar', caneWall: 'bamboo', leafWall: 'broadleaf', ferns: 'bush' } as const satisfies Record<WoodCard, Tree['kind']>;
+const cardKind = { stand: 'cedar', cane: 'bamboo', sugiWall: 'cedar', caneWall: 'bamboo', leafWall: 'broadleaf', ferns: 'cedar', willow: 'broadleaf' } as const satisfies Record<WoodCard, Tree['kind']>;
 /** A card's half-width over its height: a tree's card is 2.12 crown radii wide (render/vegetation/treeCards.ts). */
 const crownOf = (card: WoodCard): number => WOOD_CARDS[card].wide / 2.12;
 const between = ([low, high]: readonly [number, number], r: number): number => low + (high - low) * r;
@@ -61,6 +62,8 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   const row = parcelRow(p);
   const near = row === 0;
   const seen = seenOver(p, parcels);
+  // The ones over a cutting stand on its hill.
+  const cuttings = near ? cuttingsIn(seed, Math.max(p.x0, start), Math.min(p.x1, end)) : [];
   const put = (plant: WoodCard | 'under' | 'broadleaf', x: number, lateral: number, r: (n: number) => number): void => {
     if (x < start || x >= end) return;
     const card = plant === 'under' || plant === 'broadleaf' ? undefined : plant;
@@ -72,7 +75,8 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
     const at = Math.min(Math.max(lateral, p.lateral0 + TREE_MARGIN_M + deep), p.lateral1 - TREE_MARGIN_M - deep);
     if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M || at - deep < p.lateral0 + TREE_MARGIN_M) return;
     if (!clearOfFeatures(features, x - crown, x + crown, at - deep, at + deep) || !woodsPresent(seed, x)) return;
-    trees.push({ kind: card ? cardKind[card] : plant === 'under' ? 'bush' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
+    const ground = groundAt(cuttings, x, at);
+    trees.push({ ...(ground > 0 ? { ground: ground - (card && isWall(card) ? 1.6 : 0.2) } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
   };
   const stream = (rank: number, k: number) => (n: number): number => hash01(seed, p.id, SALT_RANK(8 * rank + n) + k);
 
