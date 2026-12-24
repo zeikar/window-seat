@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Points, Sphere } from 'three';
 import { BIRDS, CAMERA_ACROSS_AISLE, TRAVEL_SCREEN_X, VIEW_HALF_WIDTH_TAN } from '../config';
 import { birdState, isOut, placeBird, sightingsOf, wireHeightAt, type Bird, type Sighting } from '../world/birds';
-import { birdShapes, type BirdShape } from './birdShapes';
+import { birdShapes, HUNCHED, type BirdShape } from './birdShapes';
 import type { LayerContext } from './ChunkBuilder';
 import type { Look } from './surface';
 
@@ -27,6 +27,8 @@ interface Kept {
   readonly lift: Float64Array;
   /** Whether it is out: it changes only out of sight. */
   out: boolean;
+  /** Whether they sit hunched against the rain: that too. */
+  hunched: boolean;
   fresh: boolean;
 }
 
@@ -104,7 +106,10 @@ export class Birds {
       const k = this.kept[i]!;
       const s = k.sighting;
       const seen = Math.abs(s.at - distance) < s.reach + (s.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN;
-      if (k.fresh || !seen) k.out = isOut(s, lampsOn, this.rain);
+      if (k.fresh || !seen) {
+        k.out = isOut(s, lampsOn, this.rain);
+        k.hunched = this.rain > BIRDS.shelter.rain;
+      }
       k.fresh = false;
       if (!seen || !k.out) continue;
       for (let j = 0; j < s.birds.length; j++) {
@@ -114,7 +119,7 @@ export class Birds {
         at.x -= distance;
         at.y += k.lift[j]!;
         if (at.size <= 0 || Math.abs(at.x) > 3 + (at.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN) continue;
-        this.write(this.shapeOf(s, b), s.kind === 'homing' ? BIRDS.size.homing : BIRDS.size[b.species]);
+        this.write(this.shapeOf(k, b), s.kind === 'homing' ? BIRDS.size.homing : BIRDS.size[b.species]);
         x0 = Math.min(x0, at.x);
         x1 = Math.max(x1, at.x);
         l0 = Math.min(l0, at.lateral);
@@ -157,7 +162,7 @@ export class Birds {
         continue;
       }
       for (const sighting of sightingsOf(this.seed, cell)) {
-        const k: Kept = { sighting, lift: new Float64Array(sighting.birds.length), out: false, fresh: true };
+        const k: Kept = { sighting, lift: new Float64Array(sighting.birds.length), out: false, hunched: false, fresh: true };
         this.hang(k);
         this.kept.push(k);
       }
@@ -172,8 +177,10 @@ export class Birds {
     for (let j = 0; j < lift.length; j++) lift[j] = wireHeightAt(this.seed, s.pole, s.wire, s.birds[j]!.x, this.density) ?? NaN;
   }
 
-  private shapeOf(s: Sighting, b: Bird): BirdShape {
-    return s.kind === 'homing' ? this.shapes.flying : this.shapes[b.species][b.pose]!;
+  private shapeOf({ sighting: s, hunched }: Kept, b: Bird): BirdShape {
+    if (s.kind === 'homing') return this.shapes.flying;
+    // One in four sits as it did.
+    return this.shapes[b.species][hunched && s.kind === 'perched' && b.own < 0.75 ? HUNCHED : b.pose]!;
   }
 
   /** Upload the first of an attribute's numbers. The renderer empties the list of ranges as it reads it: the range itself is kept, not made anew each frame. */

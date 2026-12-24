@@ -221,24 +221,29 @@ function pinesOf(seed: number, f: CoastFeature): Tree[] {
   const out: Tree[] = [];
   let n = 0x800;
   const r = (): number => hash01(seed, f.key, SALT_LOOK + n++);
+  const { looks, crown: [slim, broad], ...belt } = COAST_FEATURE.pines;
+  let look = Math.floor(r() * looks);
   const pine = (x: number, lateral: number, height: number, lean: 1 | -1, ground?: number): void => {
-    out.push({ kind: 'cedar', pine: true, x, lateral, height, crown: height * COAST_FEATURE.pines.crown, rotation: 0, lean, ...(ground === undefined ? {} : { ground }) });
+    // Never the one before it again.
+    look = (look + 1 + Math.floor(r() * (looks - 1))) % looks;
+    out.push({ kind: 'cedar', pine: look + 1, x, lateral, height, crown: height * (slim + (broad - slim) * r()), rotation: 0, lean, ...(ground === undefined ? {} : { ground }) });
   };
   const scrub = (x: number, lateral: number, height: number, ground?: number): void => {
     out.push({ kind: 'bush', under: true, x, lateral, height, crown: 0.78 * height, rotation: 0, ...(ground === undefined ? {} : { ground }) });
   };
   if (f.kind === 'pines') {
     // Along the wall in clumps, all bent one way by the sea's wind but for one now and then, with the sea between them and under their crowns.
-    const { heightM: [low, tall], apartM, gapM, clump } = COAST_FEATURE.pines;
+    const { heightM: [low, tall], apartM, gapM, clump } = belt;
     const between = ([a, b]: readonly [number, number]): number => a + (b - a) * r();
     for (let x = f.at - f.half + 5; x < f.at + f.half - 5; ) {
       const count = Math.round(between(clump));
       for (let i = 0; i < count && x < f.at + f.half - 5; i++) {
         const height = low + (tall - low) * r();
         const lateral = Math.min(19.6 + 3.2 * r(), landReach(seed, x) - 0.2);
-        pine(x, lateral, height, (r() < 0.14 ? -f.side : f.side) as 1 | -1);
+        pine(x, lateral, height, (r() < 0.2 ? -f.side : f.side) as 1 | -1);
         if (r() < 0.45) scrub(x + 1.6 * (r() - 0.5), lateral - 0.5, 0.7 + 0.7 * r());
-        x += between(apartM);
+        // Unevenly: now two side by side, now one gone from between.
+        x += apartM[0] + (apartM[1] - apartM[0]) * r() ** 1.6;
       }
       x += between(gapM);
     }

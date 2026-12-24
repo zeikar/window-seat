@@ -35,9 +35,23 @@ describe('the birds’ shapes', () => {
         expect(Math.max(...s.index)).toBe(s.span.length - 1);
         for (let i = 0; i < s.span.length; i++) expect(Math.hypot(s.normal[i * 3]!, s.normal[i * 3 + 1]!, s.normal[i * 3 + 2]!), name).toBeCloseTo(1, 1);
         const z = Array.from(s.span.keys(), (i) => s.position[i * 3 + 2]!);
-        expect(Math.max(...z)).toBeCloseTo(-Math.min(...z), 2);
+        // But for a perched crow that looks round.
+        if (name !== 'crow') expect(Math.max(...z)).toBeCloseTo(-Math.min(...z), 2);
         expect(Math.max(...s.span)).toBeCloseTo(-Math.min(...s.span), 6);
       }
+    }
+  });
+
+  it('sit, the crows, upright on their feet, as long as a crow, their bill level and their tail below the wire', () => {
+    for (const s of birdShapes().crow) {
+      const points = Array.from(s.span.keys(), (i) => [s.position[i * 3]!, s.position[i * 3 + 1]!] as const);
+      const low = points.reduce((a, b) => (b[1] < a[1] ? b : a));
+      const high = points.reduce((a, b) => (b[1] > a[1] ? b : a));
+      const length = Math.hypot(high[0] - low[0], high[1] - low[1]) * BIRDS.size.crow;
+      expect(length).toBeGreaterThan(0.42);
+      expect(length).toBeLessThan(0.56);
+      expect(low[1]).toBeLessThan(-0.08);
+      expect((Math.atan2(high[1] - low[1], high[0] - low[0]) * 180) / Math.PI).toBeGreaterThan(58);
     }
   });
 

@@ -1159,8 +1159,8 @@ export const SURF_WIDTH_M = 1.6;
 export const COAST_FEATURE = {
   halfM: { pines: [75, 165], harbour: 48, breakwater: 56, islet: 34 },
   keepM: 14,
-  /** The pines: their height, their crown's radius as a share of it, how far apart two of a clump stand and two clumps, and how many a clump holds. */
-  pines: { heightM: [7.6, 10.4], crown: 0.42, apartM: [4.2, 8], gapM: [17, 30], clump: [2, 5] },
+  /** The pines: their height, their crown's radius as a share of it, how many looks there are of one (render/vegetation/treePictures.ts), how far apart two of a clump stand and two clumps, and how many a clump holds. */
+  pines: { heightM: [6.2, 11], crown: [0.37, 0.45], looks: 4, apartM: [3.4, 10.5], gapM: [17, 32], clump: [1, 5] },
 } as const;
 /**
  * The fishing boats' lights on the horizon by night (render/fishingLights.ts): one in `share` of the
@@ -1186,7 +1186,7 @@ export const BIRDS = {
   /** In rain harder than this (0–1) nothing flies, and of what stands only this share is still there. */
   shelter: { rain: 0.12, share: 0.45 },
   /** How much larger than life each is drawn: a swallow's own 33 cm would be a few pixels. */
-  size: { egret: 1.25, crow: 1.15, homing: 1.6, kite: 1.8, swallow: 2.5 },
+  size: { egret: 1.25, crow: 1, homing: 1.6, kite: 1.8, swallow: 2.5 },
   /** The egrets' place: how far out (m), and how far from their paddy's edges they keep. */
   egrets: { lateralM: [21, 40], edgeM: 2, most: 3 },
   /** The wires the crows sit on (config.ts, WIRE_ATTACH_HEIGHTS), the lowest and the next, and how far apart they sit (m). */

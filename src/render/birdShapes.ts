@@ -91,6 +91,20 @@ class ShapeWriter {
     }
   }
 
+  /** What `draw` writes, turned by `angle` about an upright axis at `x`. */
+  turned(angle: number, x: number, draw: () => void): void {
+    const first = this.position.length;
+    draw();
+    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    for (const [of, at] of [[this.position, x], [this.normal, 0]] as const) {
+      for (let i = first; i < of.length; i += 3) {
+        const [px, pz] = [of[i]! - at, of[i + 2]!];
+        of[i] = at + px * c - pz * s;
+        of[i + 2] = px * s + pz * c;
+      }
+    }
+  }
+
   /** A sheet and its image on the other side. */
   pair(points: readonly P3[], over: number, under: number, root: number | null = null): void {
     this.sheet(points, over, under, root);
@@ -125,20 +139,35 @@ function egret(pose: number): BirdShape {
   return w.shape(0, 1, [0, 0], 1);
 }
 
-/** A crow on a wire: upright and level by turns, its heavy bill, its tail down behind the wire. */
+/** How a crow holds itself on a wire: how upright (rad), how far its head stands out of its shoulders (m), and which way it looks (rad, 0 straight ahead). */
+const CROW_POSES = [
+  { tilt: 1.2, neck: 0.034, look: 0 },
+  { tilt: 1.08, neck: 0.03, look: 0.9 },
+  // Hunched: in the rain.
+  { tilt: 1.12, neck: 0.006, look: 0.25 },
+] as const;
+export const HUNCHED = 2;
+
+/** A crow on a wire: upright, its short bill level, its tail down behind the wire. */
 function perchedCrow(pose: number): BirdShape {
   const w = new ShapeWriter();
   const { body, wing, bill } = BIRD_COLOURS.crow;
-  const tilt = pose === 0 ? 0.75 : 0.42;
+  const { tilt, neck, look } = CROW_POSES[pose]!;
+  const hunched = pose === HUNCHED;
   const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
-  const at = (u: number, h: number, ry: number, rz: number): readonly [number, number, number, number] => [u * c - h * s, 0.15 + u * s + h * c, ry, rz];
-  w.tube([at(-0.2, -0.01, 0.045, 0.05), at(-0.1, 0, 0.08, 0.075), at(0.04, 0.01, 0.092, 0.082), at(0.14, 0.02, 0.06, 0.055)], 7, (up) => (up > 0.3 ? wing : body));
-  const [nx, ny] = at(0.15, 0.03, 0, 0);
-  w.tube([[nx - 0.02, ny - 0.02, 0.055, 0.05], [nx + 0.03, ny + 0.06, 0.05, 0.045], [nx + 0.08, ny + 0.08, 0.034, 0.032]], 6, () => body);
-  w.tube([[nx + 0.07, ny + 0.078, 0.026, 0.02], [nx + 0.145, ny + 0.066, 0.019, 0.013], [nx + 0.19, ny + 0.04, 0, 0]], 4, () => bill);
+  // Along its body from the middle, which stands over its feet, and out from its back.
+  const at = (u: number, h: number, ry: number, rz: number): readonly [number, number, number, number] => [0.02 + u * c - h * s, 0.13 + u * s + h * c, ry, rz];
+  const stout = hunched ? 1.12 : 1;
+  w.tube([at(-0.15, 0, 0.035, 0.04), at(-0.07, 0, 0.066 * stout, 0.066), at(0.04, 0, 0.078 * stout, 0.076), at(0.12, 0, 0.058 * stout, 0.056), at(0.165, 0.004, 0, 0)], 7, (up) => (up > 0.3 ? wing : body));
+  const [nx, ny] = at(0.12, 0, 0, 0);
+  const y = ny + neck;
+  w.turned(look, nx + 0.01, () => {
+    w.tube([[nx - 0.045, y - 0.045, 0, 0], [nx - 0.03, y - 0.024, 0.04, 0.042], [nx, y + 0.006, 0.05, 0.047], [nx + 0.036, y + 0.012, 0.037, 0.034], [nx + 0.056, y + 0.012, 0, 0]], 7, () => body);
+    w.tube([[nx + 0.04, y + 0.008, 0.02, 0.015], [nx + 0.075, y + 0.006, 0.015, 0.01], [nx + 0.1, y, 0, 0]], 4, () => bill);
+  });
   // The folded wings' tips over the tail.
-  w.tube([at(-0.16, 0, 0.03, 0.05), at(-0.34, -0.01, 0.018, 0.04), at(-0.41, -0.01, 0.006, 0.034)], 4, () => wing);
-  for (const z of [-0.035, 0.035]) w.sheet([[0, 0, z - 0.008], [0.02, 0.09, z - 0.008], [0.035, 0.09, z + 0.008], [0.015, 0, z + 0.008]], bill, bill);
+  w.tube([at(-0.12, 0.012, 0.028, 0.045), at(-0.24, 0.008, 0.016, 0.034), at(-0.31, 0.004, 0.006, 0.03)], 4, () => wing);
+  for (const z of [-0.03, 0.03]) w.sheet([[0, 0, z - 0.008], [0.015, 0.08, z - 0.008], [0.03, 0.08, z + 0.008], [0.015, 0, z + 0.008]], bill, bill);
   return w.shape();
 }
 
@@ -187,5 +216,5 @@ export type BirdShapes = Readonly<Record<Species, readonly BirdShape[]>> & { rea
 
 /** Every shape, by species and pose; a crow in flight apart. */
 export function birdShapes(): BirdShapes {
-  return { egret: [egret(0), egret(1), egret(2)], crow: [perchedCrow(0), perchedCrow(1)], kite: [kite()], swallow: [swallow()], flying: flyingCrow() };
+  return { egret: [egret(0), egret(1), egret(2)], crow: [perchedCrow(0), perchedCrow(1), perchedCrow(HUNCHED)], kite: [kite()], swallow: [swallow()], flying: flyingCrow() };
 }

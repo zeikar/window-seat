@@ -176,11 +176,22 @@ function bamboo(rng: Random): TreePlan {
   return { clumps, limbs, crown: { x: 0, y: 0.6, rx: half * 0.9, ry: 0.42 } };
 }
 
-/** The pads of a shore pine's crown: across and up from its foot, and half as wide. It leans towards +x. */
-const PADS: readonly (readonly (readonly [number, number, number])[])[] = [
-  [[0.16, 0.9, 0.17], [-0.03, 0.83, 0.13], [0.31, 0.8, 0.11], [0.1, 0.73, 0.16], [-0.17, 0.68, 0.12], [0.31, 0.64, 0.11], [-0.3, 0.55, 0.09]],
-  [[0.2, 0.89, 0.14], [0.03, 0.86, 0.12], [0.33, 0.77, 0.1], [0.14, 0.75, 0.13], [-0.13, 0.74, 0.12], [-0.27, 0.62, 0.11], [0.3, 0.56, 0.1]],
+/**
+ * The shore pines, leaning towards +x, each unlike the others: the points its trunk bends at (across and up
+ * from its foot), a second leader from its first bend, and its crown's pads (across, up, half as wide).
+ */
+const SHORE_PINES: readonly { readonly trunk: readonly [knee: P2, fork: P2, top: P2]; readonly second?: P2; readonly pads: readonly (readonly [number, number, number])[] }[] = [
+  // Bent well over, its crown broad.
+  { trunk: [[0.05, 0.3], [0.09, 0.56], [0.15, 0.84]], pads: [[0.16, 0.9, 0.17], [-0.03, 0.83, 0.13], [0.31, 0.8, 0.11], [0.1, 0.73, 0.16], [-0.17, 0.68, 0.12], [0.31, 0.64, 0.11], [-0.3, 0.55, 0.09]] },
+  // Nearly upright and bare to high up, a few pads close about its top.
+  { trunk: [[-0.012, 0.34], [0.014, 0.64], [0.03, 0.87]], pads: [[0.04, 0.92, 0.13], [-0.1, 0.84, 0.11], [0.17, 0.82, 0.12], [0.02, 0.76, 0.13], [-0.2, 0.71, 0.09]] },
+  // Lying far over, its crown all to leeward, one low bough reaching back.
+  { trunk: [[0.12, 0.26], [0.2, 0.5], [0.25, 0.74]], pads: [[0.24, 0.83, 0.15], [0.08, 0.78, 0.11], [0.35, 0.69, 0.08], [0.18, 0.65, 0.13], [-0.13, 0.51, 0.12]] },
+  // Forked low into two leaders, each with a crown of its own.
+  { trunk: [[0.03, 0.24], [0.13, 0.52], [0.21, 0.86]], second: [-0.15, 0.72], pads: [[0.22, 0.91, 0.13], [0.09, 0.82, 0.1], [0.34, 0.79, 0.09], [0.21, 0.72, 0.13], [-0.15, 0.78, 0.14], [-0.29, 0.69, 0.11], [-0.09, 0.67, 0.1], [0.32, 0.57, 0.1]] },
 ];
+type P2 = readonly [number, number];
+export const PINES = SHORE_PINES.length;
 
 /** A pine by the sea: a bare trunk the wind has bent, forking high up into boughs that each carry a flat pad of needles, with the sky between them. */
 function pine(variant: number, rng: Random): TreePlan {
@@ -189,13 +200,20 @@ function pine(variant: number, rng: Random): TreePlan {
   const limbs: Limb[] = [];
   const wood = -0.31;
   const w = 0.02;
-  const [knee, fork, top] = [[0.05, 0.3], [0.09, 0.56], [0.15, 0.84]] as const;
-  limbs.push({ x0: 0, y0: 0.012, w0: w * 1.35, x1: knee[0], y1: knee[1], w1: w, bow: -0.016, z: wood });
+  const { trunk: [knee, fork, top], second, pads } = SHORE_PINES[variant % PINES]!;
+  limbs.push({ x0: 0, y0: 0.012, w0: w * 1.35, x1: knee[0], y1: knee[1], w1: w, bow: -0.3 * knee[0], z: wood });
   limbs.push({ x0: knee[0], y0: knee[1] - 0.01, w0: w, x1: fork[0], y1: fork[1], w1: w * 0.72, bow: 0.02, z: wood });
   limbs.push({ x0: fork[0], y0: fork[1] - 0.01, w0: w * 0.7, x1: top[0], y1: top[1], w1: w * 0.25, bow: -0.012, z: wood });
+  if (second) limbs.push({ x0: knee[0], y0: knee[1] - 0.01, w0: w * 0.85, x1: second[0], y1: second[1], w1: w * 0.3, bow: 0.03, z: wood });
   // Its roots, spread on the ground.
   for (const [u, up] of [[-0.05, 0.07], [0.055, 0.08], [0.02, 0.05]] as const) limbs.push({ x0: u, y0: 0.011, w0: 0.007, x1: 0, y1: up, w1: w * 0.95, bow: 0, z: wood });
-  PADS[variant % PADS.length]!.forEach(([px, py, r], i) => {
+  // Where a leader is at a height, from its first bend up.
+  const leader = (y: number, x: number): number => {
+    const [ax, ay] = y < fork[1] || (second && x < 0) ? knee : fork;
+    const [bx, by] = second && x < 0 ? second : y < fork[1] ? fork : top;
+    return mix(ax, bx, clamp((y - ay) / (by - ay), 0, 1));
+  };
+  pads.forEach(([px, py, r], i) => {
     const x = px + rng.range(-0.015, 0.015);
     const y = py + rng.range(-0.012, 0.012);
     const of = { x, y: y - 0.02, rx: r * 1.35, ry: r * 0.75 };
@@ -211,9 +229,8 @@ function pine(variant: number, rng: Random): TreePlan {
     put(rng.range(0.5, 0.72), 0.02, 0.52, 0.2, z + 0.02);
     put(rng.range(-0.2, 0.2), 0.24, 0.55, 0, z + 0.03);
     // The bough to it, from lower on the trunk.
-    const from = clamp(y - 0.2, 0.38, 0.72);
-    const t = clamp((from - fork[1]) / (top[1] - fork[1]), -0.6);
-    const x0 = t < 0 ? mix(fork[0], knee[0], -t) : mix(fork[0], top[0], t);
+    const from = clamp(y - 0.2, knee[1] + 0.06, top[1] - 0.12);
+    const x0 = leader(from, x);
     if (i > 0) limbs.push({ x0: x0 + (x < x0 ? -0.018 : 0.018), y0: from + 0.012, w0: w * 0.42, x1: x, y1: y - 0.015, w1: w * 0.12, bow: (x < x0 ? -1 : 1) * 0.02, z: wood });
   });
   return { clumps, limbs, crown: { x: 0.08, y: 0.72, rx: half * 0.95, ry: 0.34 } };

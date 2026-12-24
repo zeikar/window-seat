@@ -8,7 +8,7 @@ import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aeria
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
-import { ATLAS_LEVELS, OUTLINES, picture, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
+import { ATLAS_LEVELS, OUTLINES, picture, PINES, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
 import type { Wind } from './wind';
 
 /*
@@ -24,7 +24,7 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: 2, bush: 1, under: 3, canopy: 3 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3 };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -290,7 +290,7 @@ export function pickTree(t: Readonly<Tree>, seed: number, start: number, picture
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
   const styles = STYLES[t.under ? 'under' : t.pine ? 'pine' : t.fruit ? 'fruit' : t.kind];
   const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
-  const variant = Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
+  const variant = t.pine ? t.pine - 1 : Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
   let at = 0;
   while (pictures[at]!.style !== style || pictures[at]!.variant !== variant) at++;
   const two = t.lateral < TREE_CARDS.twoWithinM && pictures[at + 1]?.part === 'fore';
