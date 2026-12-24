@@ -1,0 +1,88 @@
+import { PLATFORM_LENGTH_MAX_M } from '../../config';
+import type { Hour } from './insects';
+import { hasMelody } from './melody';
+import type { Stop } from './scene';
+import type { Side, StopRequest, StopSounds } from './stage';
+import type { StoppingRide, StopSound } from './StopSound';
+
+/** The parts of a station (world/line.ts) its sounds go by. */
+export interface HeardStation {
+  readonly id: number;
+  readonly stop: number;
+  readonly doors: Side;
+}
+
+export interface HeardRide extends StoppingRide {
+  readonly distance: number;
+}
+
+/** Makes a stop's sounds off the page's thread, and hands them back; a maker that fails hands back nothing. */
+export interface StopMaker {
+  make(request: StopRequest, done: (sounds: StopSounds) => void): void;
+  close(): void;
+}
+
+export interface StopsOptions {
+  readonly seed: number;
+  /** The first station whose stop lies strictly beyond a distance (m). */
+  readonly stationAfter: (distance: number) => HeardStation;
+  /** The station the ride opens at, its doors open; null where it opens on the way. */
+  readonly opensAt: number | null;
+  /** How long the train stands at a station, and at the one it opens at (s). */
+  readonly dwell: number;
+  readonly openingDwell: number;
+  /** What sings outside now. */
+  readonly hour: () => Hour;
+  readonly maker: StopMaker;
+  readonly sound: Pick<StopSound, 'station' | 'frame' | 'hold' | 'close'>;
+}
+
+/** Has the sounds of the station ahead made in good time, one station at a time, and heard while the train stands there. */
+export class Stops {
+  private station: HeardStation | null = null;
+  private at = NaN;
+  /** Tells one station's order from the next. */
+  private nth = 0;
+  /** The train has not left the station the ride opened at. */
+  private opening: boolean;
+
+  constructor(private readonly options: StopsOptions) {
+    this.opening = options.opensAt !== null;
+  }
+
+  /** A frame of the ride. */
+  frame(ride: HeardRide): void {
+    this.options.sound.frame(ride);
+    const { distance, state } = ride;
+    if (state !== 'STOPPED') this.opening = false;
+    // A train may stand, and brake, a little past the middle of the platform.
+    const past = state === 'STOPPED' || state === 'BRAKING' ? distance - PLATFORM_LENGTH_MAX_M : distance;
+    const { station } = this;
+    // Left, run through, or the ride was put elsewhere.
+    if (station === null || station.stop <= past || distance < this.at) this.order(this.options.stationAfter(past));
+    this.at = distance;
+  }
+
+  /** Nobody hears the ride now: the tab is hidden, or the sound is off. */
+  hold(): void {
+    this.options.sound.hold();
+  }
+
+  close(): void {
+    this.nth++;
+    this.options.maker.close();
+    this.options.sound.close();
+  }
+
+  private order(station: HeardStation): void {
+    const { seed, opensAt, sound, maker, hour } = this.options;
+    const nth = ++this.nth;
+    this.station = station;
+    const opening = this.opening && station.id === opensAt;
+    const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
+    sound.station(null, null);
+    maker.make({ seed, station: station.id, doors: station.doors, hour: hour(), opening }, (sounds) => {
+      if (nth === this.nth) sound.station(stop, sounds);
+    });
+  }
+}
