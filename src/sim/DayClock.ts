@@ -12,6 +12,13 @@ export interface DayStation {
   readonly exit: DayExit;
   /** How long the way to the next hour takes (s); in a tunnel at most, for it is whole before the light. */
   readonly passage: number;
+  /** Whether the sun passes along the train on the open way to the next hour, and so crosses quickly. Else it goes evenly, with the colours. */
+  readonly crosses?: boolean;
+  /**
+   * With the exit `tunnel`: how long past the rest one is waited for (s). Then the day goes back the way it came,
+   * in the open, through the hours before this one to the first, `passage` seconds from each to the one before.
+   */
+  readonly latest?: { readonly after: number; readonly passage: number };
 }
 
 /** What the day asks of the line, in distances along it (m). Pure, and asked every frame: nothing may allocate. */
@@ -40,18 +47,20 @@ type SunPhase = 'near' | 'crossing' | 'far';
  * far the sun is on its own way. It is fed the ride's dt, so it stands still with it, reads no
  * clock and allocates nothing.
  *
- * The day is a round of hours it rests in, any number of them: the summer afternoon and the golden
- * hour now, the night to come (#139). It rests in each, then goes on to the next:
+ * The day is a round of hours it rests in, any number of them: the summer afternoon, the golden
+ * hour, dusk and night. It rests in each, then goes on to the next:
  *
  * - In the open, over the passage, while the train rides: at a stop the light stands with it, for there
  *   the eye would find a shadow that creeps. {@link share}, by which everything mixes but the sun's bearing,
- *   goes evenly with soft ends. The sun's bearing, {@link sun}, keeps its own time. Between the two
- *   hours the sun passes along the train, lighting neither the seats nor the platform's side, so it
+ *   goes evenly with soft ends, and the sun's bearing, {@link sun}, with it. Where the station `crosses`, the bearing
+ *   keeps its own time: between those two hours the sun passes along the train, lighting neither the seats nor the platform's side, so it
  *   stays near one end, then crosses to near the other as if the line took a bend: over
  *   {@link crossingM} of line, by distance. It crosses in a tunnel if one comes in time, unseen; else
  *   where no stop is near.
  * - In a tunnel, all of it at once while the window shows only the wall: whole before the light
  *   comes back, however short the tunnel. The way for two hours which nothing beautiful lies between.
+ * - Where no tunnel comes in time (`latest`), back through the hours before, in the open and without a rest: a dawn
+ *   is the evening run backwards.
  */
 export class DayClock {
   /** The line the sun crosses over (m): longer under reduced motion. */
@@ -63,6 +72,9 @@ export class DayClock {
   /** The way through the passage (0–1, in time), and whether it is under way. */
   private way = 0;
   private passing = false;
+  /** Whether it goes back through the hours, to the first. */
+  private back = false;
+  private backPassage = 0;
   private phase: SunPhase = 'near';
   /** The sun's way through its crossing (0–1), and through what is left after it. */
   private crossed = 0;
@@ -83,7 +95,7 @@ export class DayClock {
   }
 
   get to(): number {
-    return (this.at + 1) % this.stations.length;
+    return this.back ? this.at - 1 : (this.at + 1) % this.stations.length;
   }
 
   /** How far on it is from the one to the other (0–1). */
@@ -94,7 +106,7 @@ export class DayClock {
   /** How far the sun's bearing is on its way from the one to the other (0–1). */
   get sun(): number {
     const { from, to } = DAY_CROSSING;
-    if (this.station.exit === 'tunnel') return this.share;
+    if (!this.crosses) return this.share;
     if (this.phase === 'near') return from * soft(Math.min(this.way / DAY_CROSSING.earliest, 1));
     if (this.phase === 'crossing') return from + (to - from) * soft(this.crossed);
     return to + (1 - to) * soft(this.tail);
@@ -116,7 +128,7 @@ export class DayClock {
     this.restLeft = restLeft ?? this.station.rest;
     this.way = this.crossed = this.tail = 0;
     this.phase = 'near';
-    this.passing = false;
+    this.passing = this.back = false;
   }
 
   /**
@@ -128,21 +140,42 @@ export class DayClock {
     if (!this.passing) {
       this.restLeft -= dt;
       if (this.restLeft > 0) return;
-      if (this.station.exit === 'tunnel' && this.timeHidden(distance, speed) < DAY_TUNNEL.leastS) return;
+      const { exit, latest } = this.station;
+      if (exit === 'tunnel' && this.timeHidden(distance, speed) < DAY_TUNNEL.leastS) {
+        if (!latest || this.at === 0 || -this.restLeft < latest.after) return;
+        this.back = true;
+        this.backPassage = latest.passage;
+      }
       this.passing = true;
     }
-    const { exit, passage } = this.station;
-    if (exit === 'tunnel') this.way = this.hurry(this.way, dt, passage, this.timeHidden(distance, speed));
+    if (!this.back && this.station.exit === 'tunnel') this.way = this.hurry(this.way, dt, this.passage, this.timeHidden(distance, speed));
     else {
       const step = dt * Math.min(speed / DAY_CROSSING.fullAtMps, 1);
-      this.way = Math.min(this.way + step / passage, 1);
-      this.moveSun(step, distance, speed);
+      this.way = Math.min(this.way + step / this.passage, 1);
+      if (this.crosses) this.moveSun(step, distance, speed);
     }
-    if (this.way === 1 && (exit === 'tunnel' || this.tail === 1)) this.restIn(this.to);
+    if (this.way < 1 || (this.crosses && this.tail < 1)) return;
+    if (this.back && this.at > 1) {
+      // On through this hour to the one before it.
+      this.at--;
+      this.way = this.crossed = this.tail = 0;
+      this.phase = 'near';
+    } else this.restIn(this.to);
   }
 
   private get station(): DayStation {
     return this.stations[this.at]!;
+  }
+
+  /** How long the way under way, or next, takes (s). On the way back all of it is by the last hour's word. */
+  private get passage(): number {
+    return this.back ? this.backPassage : this.station.passage;
+  }
+
+  /** Whether the sun crosses on it: the way between two hours is the same way back. */
+  private get crosses(): boolean {
+    const { exit, crosses } = this.back ? this.stations[this.at - 1]! : this.station;
+    return exit === 'open' && crosses === true;
   }
 
   /** `dt`: the passage's time (s), which the crossing goes without, but for a tunnel's. */
@@ -158,7 +191,7 @@ export class DayClock {
       if (this.crossed === 1) this.phase = 'far';
       return;
     }
-    this.tail = Math.min(this.tail + dt / (this.station.passage * DAY_CROSSING.earliest), 1);
+    this.tail = Math.min(this.tail + dt / (this.passage * DAY_CROSSING.earliest), 1);
   }
 
   /** Whether the sun sets out across now: in a tunnel, or waiting for none, with room before the stop. */
@@ -166,7 +199,7 @@ export class DayClock {
     const { earliest, latest, clearOfStopM } = DAY_CROSSING;
     if (this.way < earliest || speed <= 0) return false;
     if (this.timeHidden(distance, speed) >= DAY_TUNNEL.leastS) return true;
-    if (this.line.tunnelAhead(distance) < speed * (latest - this.way) * this.station.passage) return false;
+    if (this.line.tunnelAhead(distance) < speed * (latest - this.way) * this.passage) return false;
     return this.line.stopAhead(distance) > this.crossingM + clearOfStopM;
   }
 

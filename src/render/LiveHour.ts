@@ -2,7 +2,7 @@ import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
 import type { Palette } from '../palette';
 import type { Atmosphere } from './atmosphere/luts';
 import type { Engine } from './Engine';
-import { copyHour, createHour, mixHoursInto, type HourBuffer } from './hours';
+import { changesLight, copyHour, createHour, mixHoursInto, type HourBuffer } from './hours';
 import type { SkyLight } from './light/ibl';
 import { applyPalette, type Look } from './toon';
 import type { GlassReflection } from './tunnelGlass';
@@ -35,7 +35,8 @@ export interface HourParts {
  * often as it must and can afford: the sun with its shadows and all that is a uniform in steps too small to
  * see (DAY_STEP), the dear things seldom (DAY_LIGHT_STEP; where the light is cheap, on Low, with the colours). The
  * colours stand still while those are made, so each is of one hour still, a little behind the rest. The sun
- * alone goes on, as the clouds do: a shadow that stopped would be seen to.
+ * alone goes on, as the clouds do: a shadow that stopped would be seen to. But from the sun to the moon (#139) the light
+ * changes its place in the dark between them, with the colours that put it out (hours.ts, handOver).
  */
 export class LiveHour {
   private readonly parts: HourParts;
@@ -54,6 +55,8 @@ export class LiveHour {
   private shareInForce = Number.NaN;
   private lightShare = Number.NaN;
   private lightSunDeg = Number.NaN;
+  /** The share the glass's picture of the carriage was last asked for at. */
+  private glassShare = Number.NaN;
   private renewing = false;
   private count = 0;
 
@@ -98,7 +101,7 @@ export class LiveHour {
   pass(from: Palette, to: Palette, share: number, sun: number, quick = false): void {
     if (!this.passing || from !== this.from || to !== this.to) {
       this.passing = true;
-      this.shareInForce = this.lightShare = this.lightSunDeg = Number.NaN;
+      this.shareInForce = this.lightShare = this.lightSunDeg = this.glassShare = Number.NaN;
       this.from = from;
       this.to = to;
     }
@@ -154,21 +157,22 @@ export class LiveHour {
     const { atmosphere, skyLight, engine } = this.parts;
     const { inForce, share } = this;
     skyLight.following = false;
-    const sunDeg = this.from.sunAzimuthDeg + (this.to.sunAzimuthDeg - this.from.sunAzimuthDeg) * this.sun;
+    const handOver = changesLight(this.from, this.to);
+    const sunDeg = handOver ? inForce.sunAzimuthDeg : this.from.sunAzimuthDeg + (this.to.sunAzimuthDeg - this.from.sunAzimuthDeg) * this.sun;
     const moved = !(Math.abs(sunDeg - inForce.sunAzimuthDeg) < DAY_STEP.sunDeg);
     if (this.quick) {
       // The table reads the grade as it bakes: whole before that moves on.
       while (engine.gradeBusy) engine.renewGrade();
-      this.colour(sunDeg);
-      if (!this.renewing) this.renewLight(sunDeg);
+      this.colour(sunDeg, handOver);
+      if (!this.renewing) this.renewLight(inForce.sunAzimuthDeg);
       return;
     }
     // The clouds' drift may have set the light out by itself: the table goes with it.
     if (skyLight.busy) {
       if (!this.renewing) this.renewLight(inForce.sunAzimuthDeg);
     } else if (!this.renewing && !(Math.abs(share - this.shareInForce) < DAY_STEP.share)) {
-      this.colour(sunDeg);
-      if (!skyLight.dear || this.lightBehind(sunDeg)) this.renewLight(sunDeg);
+      this.colour(sunDeg, handOver);
+      if (!skyLight.dear || this.lightBehind(inForce.sunAzimuthDeg)) this.renewLight(inForce.sunAzimuthDeg);
       return;
     }
     if (!moved) return;
@@ -177,12 +181,12 @@ export class LiveHour {
     if (!this.renewing && this.lightBehind(sunDeg)) this.renewLight(sunDeg);
   }
 
-  /** The colours and the sun of the share now, in force at the next draw. */
-  private colour(sunDeg: number): void {
+  /** The colours and the sun of the share now, in force at the next draw; its bearing the mix's `own`, where the light changes. */
+  private colour(sunDeg: number, own: boolean): void {
     const { look, atmosphere, engine } = this.parts;
     const { inForce, share } = this;
     mixHoursInto(this.from, this.to, share, inForce);
-    inForce.sunAzimuthDeg = sunDeg;
+    if (!own) inForce.sunAzimuthDeg = sunDeg;
     // Between two hours, and only there, the ramp's bands blend.
     const t = Math.min(Math.min(share, 1 - share) / DAY_RAMP_SOFT.over, 1);
     inForce.rampSoft = Math.max(inForce.rampSoft, DAY_RAMP_SOFT.width * t * t * (3 - 2 * t));
@@ -208,6 +212,9 @@ export class LiveHour {
 
   private end(): void {
     this.renewing = false;
+    // By night the glass is seen in the open too, and Low's light is made ten times a second.
+    if (this.passing && !this.asked && Math.abs(this.shareInForce - this.glassShare) < DAY_LIGHT_STEP.share) return;
+    this.glassShare = this.shareInForce;
     this.parts.reflection.renew();
   }
 }

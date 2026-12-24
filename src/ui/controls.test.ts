@@ -106,6 +106,8 @@ describe('the settings menu', () => {
       ['auto', 'Auto'],
       ['day', 'Day'],
       ['golden', 'Evening'],
+      ['dusk', 'Dusk'],
+      ['night', 'Night'],
     ]);
     section.select('day');
     expect(calls).toEqual(['day']);

@@ -1,7 +1,7 @@
 import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, SUMMER_DAY, type Palette } from './palette';
+import { ACTIVE_PALETTE, DUSK, NIGHT, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -59,11 +59,11 @@ const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
 // engine frozen (dt = 0 for everything), so every frame is the same.
 const frozen = testable ? freezeDistance(window.location.search) : null;
 
-// The time of day (#138): `?time=auto|day|golden`, else the rider's stored choice, else `auto`, the passing
+// The time of day (#138): `?time=auto|day|golden|dusk|night`, else the rider's stored choice, else `auto`, the passing
 // day, which starts in its first hour. No time passes in a frozen view, nor while `?measure` runs: there `auto` is
 // the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
 const storage = pageStorage(window);
-const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE };
+const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE, dusk: DUSK, night: NIGHT };
 const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
 const timeChoice = measuring ? 'golden' : resolveTime(window.location.search, readStoredTime(storage));

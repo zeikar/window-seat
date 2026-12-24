@@ -254,7 +254,7 @@ export function qualityStatus(choice: QualityChoice, preset: QualityPreset): str
   return `Quality: ${qualityOptionText(choice, choice, preset)}`;
 }
 
-const TIME_NAMES: Readonly<Record<TimeChoice, string>> = { auto: 'Auto', day: 'Day', golden: 'Evening' };
+const TIME_NAMES: Readonly<Record<TimeChoice, string>> = { auto: 'Auto', day: 'Day', golden: 'Evening', dusk: 'Dusk', night: 'Night' };
 
 /** What the time of day reads as, for the settings button's tooltip and screen readers. */
 export function timeStatus(choice: TimeChoice): string {

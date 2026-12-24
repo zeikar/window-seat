@@ -156,8 +156,13 @@ export function mixHoursInto(a: Palette, b: Palette, t: number, out: HourBuffer)
       for (let i = 0; i < list.length; i++) list[i] = mix((first as readonly number[])[i]!, (second as readonly number[])[i]!, t);
     }
   }
-  if (Math.abs(a.moon - b.moon) > 0.5) handOver(a, b, t, out);
+  if (changesLight(a, b)) handOver(a, b, t, out);
   return out;
+}
+
+/** Whether the sun gives way to the moon between two hours, or the moon to the sun: the light then takes its place in the mix by itself. */
+export function changesLight(a: Palette, b: Palette): boolean {
+  return Math.abs(a.moon - b.moon) > 0.5;
 }
 
 /** What belongs to the light in the sky, not to the hour: from the sun to the moon it changes all at once, in the dark between them. */

@@ -677,25 +677,26 @@ export const WINDOW_HALF_WIDTH_M = 2.05;
 
 // The passing day (sim/DayClock.ts)
 //
-// A whole day takes about 20 minutes, most of them in the two hours it rests in. It is a round, so
-// another hour (the night, #139) is another station in the list.
+// A whole day takes about half an hour, most of it in the hours it rests in. It is a round of stations.
 
 /**
  * The hours of the day in their order, how long it rests in each (s), and the way on to the next. The
- * afternoon turns to the golden hour in the open. Nothing lies between the evening and the next
- * afternoon until there is a night, so the day turns back in a tunnel, unseen, and the evening lasts
- * until one comes: at 60 km/h some minutes, a quarter of an hour at most nine times in ten.
+ * afternoon turns to the golden hour, that to dusk and dusk to night (#139) in the open. The night turns to
+ * the next afternoon in a tunnel, unseen, and lasts until one comes. If none has come in `latest.after` past
+ * its rest, a dawn comes in the open: the evening run backwards, some 90 s from each hour to the one before.
  */
 export const DAY_STATIONS = [
-  { hour: 'day', rest: 300, exit: 'open', passage: 270 },
-  { hour: 'golden', rest: 300, exit: 'tunnel', passage: 8 },
+  { hour: 'day', rest: 300, exit: 'open', passage: 270, crosses: true },
+  { hour: 'golden', rest: 300, exit: 'open', passage: 180 },
+  { hour: 'dusk', rest: 60, exit: 'open', passage: 180 },
+  { hour: 'night', rest: 180, exit: 'tunnel', passage: 8, latest: { after: 720, passage: 90 } },
 ] as const;
 /** What is left of the first hour's rest as a ride begins (s): the first turn is seen within one sitting. */
 export const DAY_START_REST_S = 120;
 /** How long an hour the rider chooses takes to come (s), whatever is in force. */
 export const HOUR_SWITCH_S = 2;
 /**
- * The sun's own way through an open passage: near one end (up to the share `from`), then across to
+ * The sun's own way through an open passage which `crosses` (day to golden hour, or back at dawn): near one end (up to the share `from`), then across to
  * near the other (`to`), then on. Between them hardly any sun falls on
  * the seats, and none on the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out at `earliest` of the
  * passage, or in a tunnel that comes before `latest`, or once the next stop is `clearOfStopM` beyond the
