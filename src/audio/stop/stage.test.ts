@@ -159,13 +159,21 @@ describe('a stop in its place', () => {
     const wet = stops(SEED, 20).find((stop) => paddiesRound(SEED, stop).length > 0)!;
     const dry = stops(SEED, 20).find((stop) => paddiesRound(SEED, stop).length === 0)!;
     const [[night, sung], [quiet, unsung]] = [outside(wet, 'night'), outside(dry, 'night')];
-    expect(sung.filter((place) => !unsung.includes(place))).toEqual(paddiesRound(SEED, wet).map(({ along, out }) => `${along},${out}`));
+    // Placed twice over: once for an open sky and once for a closed one (#191).
+    expect([...new Set(sung.filter((place) => !unsung.includes(place)))]).toEqual(paddiesRound(SEED, wet).map(({ along, out }) => `${along},${out}`));
     // Faint: under the crickets by the platform, but there.
     const power = (x: Float32Array): number => x.reduce((sum, v) => sum + v * v, 0);
     const frogs = power(night[0].map((x, i) => x - quiet[0][i]!)) / power(quiet[0]);
     expect(10 * Math.log10(frogs)).toBeLessThan(-3);
     expect(10 * Math.log10(frogs)).toBeGreaterThan(-30);
     expect(outside(wet, 'dusk')[1]).toEqual(outside(dry, 'dusk')[1]);
+    // Under a closed sky they are all that is left, and louder (#191).
+    const closed = (stop: number, hour: Hour): Stereo | undefined => makeStop({ ...request, stop, hour, opening: true }, placer).overcast;
+    const louder = power(closed(wet, 'night')![0]) / power(night[0].map((x, i) => x - quiet[0][i]!));
+    expect(10 * Math.log10(louder)).toBeGreaterThan(2);
+    expect(10 * Math.log10(louder)).toBeLessThan(6);
+    expect(closed(dry, 'night')).toBeUndefined();
+    expect(closed(wet, 'dusk')).toBeUndefined();
   }, 20_000);
 
   it('makes only what is heard where the ride opens', () => {

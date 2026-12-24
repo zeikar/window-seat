@@ -36,6 +36,8 @@ const OPENING_CHIME_LEAD_S = 3.4;
 export const OPENING_GUARD_LEAD_S = 3.5;
 /** What the guard says before the whistle takes no longer than this (s). */
 export const GUARD_SAYS_S = 3.8;
+/** From the window to the doors: just past it where they are on its side, and across the aisle where not (m). */
+export const DOORS_OUT = { right: 0.8, left: -2.6 } as const;
 /** What comes from behind the rider is a little duller (above so many Hz), and softer (dB). */
 export const BEHIND = { above: 4500, db: -2.5 } as const;
 
@@ -82,6 +84,9 @@ export function sceneOf({ dwell, opening, melody }: Stop): Scene {
 /** How far the doors are open at `t` seconds into the stop: 0 shut, 1 wide open. */
 export function doorsAt({ opens, shuts }: Scene, t: number): number {
   if (shuts === null) return 0;
-  const ramp = (from: number, to: number): number => Math.min(Math.max((t - from) / (to - from), 0), 1);
-  return (opens === null ? 1 : ramp(...opens)) - ramp(...shuts);
+  return (opens === null ? 1 : ramp(opens, t)) - ramp(shuts, t);
+}
+
+function ramp(span: readonly [number, number], t: number): number {
+  return Math.min(Math.max((t - span[0]) / (span[1] - span[0]), 0), 1);
 }
