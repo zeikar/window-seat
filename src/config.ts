@@ -518,6 +518,8 @@ export const RAIN_LANES: readonly RainLane[] = [
 export const RAIN_STRETCH = 1.8;
 /** Over how much of the closing a cloud comes, from none of it to all. */
 export const CLOUD_CLOSE_OVER = 0.45;
+/** Between how much of the closing (0–1) the clouds of a clear sky go. */
+export const CLOUD_GONE_BY = [0.3, 0.85] as const;
 /** Where a ride's first tower stands as it sets off (deg from straight out): a ride always begins with one in view. */
 export const CLOUD_FIRST_TOWER_DEG = -14;
 /** How high its top is (deg): just inside the window's upper edge, so it is as large as the window shows whole. */

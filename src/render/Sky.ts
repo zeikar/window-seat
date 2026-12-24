@@ -18,6 +18,7 @@ import {
 import {
   BAKE_SEED,
   CLOUD_CLOSE_OVER,
+  CLOUD_GONE_BY,
   RAIN_STRETCH,
   CLOUD_DISTANCE_M,
   CLOUD_HAZE,
@@ -186,9 +187,9 @@ varying vec3 vThin;
 
 void main() {
   int tile = int(aLook.z);
-  // The lanes that close the sky over (#189): there are none under a clear one.
+  // The lanes that close the sky over (#189): there are none under a clear one, and behind a closed one none of its own.
   bool rain = aPlace.w > ${glsl(CLOUD_LANES.length - 0.5)};
-  if (rain && uOvercast <= 0.0) {
+  if (rain ? uOvercast <= aLook.x : uOvercast >= ${glsl(CLOUD_GONE_BY[1])}) {
     gl_Position = vec4(2.0);
     return;
   }
@@ -230,7 +231,7 @@ void main() {
     vLook = vec3(0.0, vLook.y / aLook.y * smoothstep(aLook.x, aLook.x + ${glsl(CLOUD_CLOSE_OVER)}, uOvercast), 2.0 + clamp(aLook.y + 0.035 * (9.0 - up), 0.0, 1.0));
   }
   // Those of a clear sky go behind them.
-  else vLook.y *= 1.0 - smoothstep(0.3, 0.85, uOvercast);
+  else vLook.y *= 1.0 - smoothstep(${CLOUD_GONE_BY.map(glsl).join(', ')}, uOvercast);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
   float sunward = max(toSun, 0.0);
