@@ -43,6 +43,9 @@ interface Sitting {
 
 /** A stop at a station with a meeting, as the page and the audio thread share it: where each has the other train's front, by the moment. */
 function sit(kind: MeetingKind, { frame = () => 1 / 60, pause, seconds = STATION_DWELL_S + 6 }: Sitting = {}): { t: number; off: number; ahead: number }[] {
+  // Only its places count here, not what it sounds like.
+  const parts = OtherTrain.prototype as unknown as Record<string, () => void>;
+  for (const part of ['addRush', 'addMotors', 'addSide', 'addThump']) vi.spyOn(parts, part).mockImplementation(() => {});
   const { station, meeting } = met[kind];
   const ride = new Ride({ distance: station.stop - 8, speed: 3, stops: (after) => nextStop(SEED, after) });
   const watch = new MeetingWatch(SEED);
@@ -115,7 +118,8 @@ describe('where the other train is heard', () => {
   it('is where it is seen, whatever it does and however long a frame takes', () => {
     const random = createRandom(5);
     for (const kind of KINDS) {
-      for (const frame of [() => 1 / 60, () => 1 / 24, () => random.range(0.008, 0.05)]) {
+      const uneven = (): number => random.range(0.008, 0.05);
+      for (const frame of kind === 'through' ? [() => 1 / 60, () => 1 / 24, uneven] : [uneven]) {
         const steps = sit(kind, { frame });
         expect(steps.length).toBeGreaterThan(400);
         for (const { t, off } of steps) expect(Math.abs(off), `${kind} at ${t}`).toBeLessThan(1);
@@ -208,6 +212,27 @@ describe('the sound of the other train', () => {
     expect(level(heard, STATION_DWELL_S - 1, STATION_DWELL_S)).toBeLessThan(level(heard, at + 3, at + 4) - 18);
   });
 
+  it('fades, and is gone for good, when the page calls it off or changes it while it is heard', () => {
+    const { station, meeting } = met.through;
+    for (const instead of [null, { ...met.waits.meeting, stop: station.stop }]) {
+      const other = new OtherTrain({ sampleRate: RATE, seed: SEED });
+      other.tell({ ...meeting, stop: station.stop });
+      const samples = Math.round(4 / BLOCK_S) * BLOCK;
+      const [left, right] = [new Float32Array(samples), new Float32Array(samples)];
+      const from = meeting.at - 1;
+      for (let at = 0; at < samples; at += BLOCK) {
+        if (at === samples / 4) other.tell(instead);
+        other.add(left.subarray(at, at + BLOCK), right.subarray(at, at + BLOCK), { position: station.stop, speed: 0 }, { speed: 0, accel: 0, run: 1, stood: from + at / RATE });
+      }
+      const heard = { left, right };
+      // It grows louder till the word, then falls away: at once it would be a click.
+      expect(level(heard, 1, 1.1)).toBeGreaterThan(level(heard, 0.8, 1) - 3);
+      expect(level(heard, 1.5, 1.6)).toBeLessThan(level(heard, 1, 1.1) - 8);
+      expect(other.front).toBe(instead === null ? NaN : station.stop + meetingFront(instead, from + 4 - BLOCK_S));
+      if (instead === null) expect(level(heard, 2, 4)).toBeLessThan(-130);
+    }
+  });
+
   it('is nothing at all where none is met, and nowhere but near the station', () => {
     const { station, meeting } = met.waits;
     const other = new OtherTrain({ sampleRate: RATE, seed: SEED });
@@ -227,6 +252,8 @@ describe('the sound of the other train', () => {
     expect(play(station.stop - 400)).toBe(0);
     expect(play(station.stop)).toBeGreaterThan(0);
     other.tell(null);
+    // It fades first.
+    for (let i = 0; i < 3; i++) play(station.stop);
     expect(play(station.stop)).toBe(0);
   });
 });

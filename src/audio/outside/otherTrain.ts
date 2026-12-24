@@ -68,6 +68,10 @@ export class OtherTrain {
   private readonly seed: number;
   private readonly standing = new Standing();
   private met: MetTrain | null = null;
+  /** What takes its place once it has faded: the page may change or call off a meeting while its train is heard far off. */
+  private next: MetTrain | null = null;
+  private changes = false;
+  private share = 1;
   /** Where its front is on the line (m), and how fast it runs (m/s), at the end of the last block. */
   front = NaN;
   speed = 0;
@@ -118,16 +122,26 @@ export class OtherTrain {
 
   /** The train met at the station ahead or at hand, or null for none. */
   tell(met: MetTrain | null): void {
-    this.met = met;
+    this.next = met;
+    this.changes = true;
+    if (!this.sounded) this.change();
+  }
+
+  private change(): void {
+    this.met = this.next;
+    this.changes = false;
     this.front = NaN;
+    this.sounded = false;
   }
 
   /** Adds the next BLOCK samples of it. `ours` is where our own train is, `motion` what the page last told. */
   add(left: Float32Array, right: Float32Array, ours: Pick<JointFollower, 'position' | 'speed'>, motion: Pick<Motion, 'speed' | 'accel' | 'run' | 'stood'>): void {
-    const { standing, met } = this;
+    const { standing } = this;
     const dt = BLOCK / this.rate;
     const stands = motion.speed === 0 && motion.accel === 0;
     standing.follow(motion.stood, stands && motion.run !== 0, dt);
+    if (this.changes && this.share === 0) this.change();
+    const { met } = this;
     if (met === null) return;
     const front = met.stop + meetingFront(met, standing.time);
     const from = this.front;
@@ -142,6 +156,7 @@ export class OtherTrain {
     const nearest = Math.min(Math.max(0, ahead), ahead + OTHER_TRAIN_M);
     if (this.loudAt(nearest) === 0 && !this.sounded) {
       this.pass(from, front, anew, false);
+      if (this.changes) this.share = 0;
       return;
     }
     this.sounded = this.loudAt(nearest) > 0;
@@ -155,10 +170,15 @@ export class OtherTrain {
     this.addSide(met, nearest);
     this.addThump(ahead);
     const [glassLeft, glassRight] = this.glass;
+    const by = Math.min(Math.max(Number(!this.changes) - this.share, -dt / OTHER_TRAIN.changes), dt / OTHER_TRAIN.changes) / BLOCK;
     for (let i = 0; i < BLOCK; i++) {
-      left[i]! += glassLeft.process(this.left[i]!);
-      right[i]! += glassRight.process(this.right[i]!);
+      this.share += by;
+      left[i]! += glassLeft.process(this.left[i]!) * this.share;
+      right[i]! += glassRight.process(this.right[i]!) * this.share;
     }
+    // Added up block by block it would miss its ends by a hair.
+    if (this.share < 1e-6) this.share = 0;
+    else if (this.share > 1 - 1e-6) this.share = 1;
   }
 
   /** Places something `along` the line ahead of us (m), and says how loud it is there. */

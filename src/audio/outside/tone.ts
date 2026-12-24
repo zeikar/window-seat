@@ -119,7 +119,8 @@ export const BRIDGE = {
  *   notes, so many metres wide, at the fastest it runs;
  * - `hum`: its fans and pumps, all the while; `rub`, `sigh`: the brakes', as our own (../tone.ts), and the breath they
  *   let go `before` it pulls away (s);
- * - `settles`: what we leave moving behind us falls still this slowly (a time constant, s).
+ * - `settles`: what we leave moving behind us falls still this slowly (a time constant, s);
+ * - `changes`: one that is called off, or takes another's place, while it is heard fades over this long (s).
  */
 export const OTHER_TRAIN = {
   out: 4,
@@ -147,6 +148,7 @@ export const OTHER_TRAIN = {
   rub: { hz: [420, 980], q: 1, level: 0.05, below: 2.8 },
   sigh: { after: 0.7, hz: 1300, q: 0.55, level: 0.09, attack: 0.09, decay: 0.42, before: 0.5 },
   settles: 0.8,
+  changes: 0.6,
 } as const;
 
 /** How one platform's face is heard: how loud, softened above what (Hz), how much later its echo comes (s), and TUNNEL's `reach`. */
