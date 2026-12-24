@@ -27,6 +27,7 @@ import { hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, dominantBiome } from './biomes';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
+import { type Cutting, cuttingsIn } from './cutting';
 import { landUseIn, overlapsAny, type LandBox, type LandParcel } from './landuse';
 import { featuresIn, type LineFeature } from './line';
 import { memoBySegment } from './memo';
@@ -50,7 +51,8 @@ import { tunnelHillReach } from './tunnel';
 
 export type VergeKind = keyof typeof VERGE_GROUND;
 export type FenceKind = 'concrete' | 'sleepers' | 'mesh' | 'ranch';
-export type VergePlant = 'susuki' | 'weeds' | 'kudzu' | 'hydrangea' | 'daylilies';
+/** The verge's plants, and the reeds of the same make that stand along the rivers (world/riverside.ts). */
+export type VergePlant = 'susuki' | 'weeds' | 'kudzu' | 'hydrangea' | 'daylilies' | 'reeds';
 
 /** One stretch of the verge, in world distances (m). */
 export interface VergeStretch {
@@ -169,12 +171,13 @@ interface Post {
   readonly kind: FenceKind;
 }
 
-/** Fence post `k`, if one is built: its stretch has a fence, and it stands clear of every feature. */
-function fencePost(seed: number, k: number, features: readonly LineFeature[]): Post | null {
+/** Fence post `k`, if one is built: its stretch has a fence, and it stands clear of every feature and cutting. */
+function fencePost(seed: number, k: number, features: readonly LineFeature[], cuttings: readonly Cutting[]): Post | null {
   const kind = vergeAt(seed, k * FENCE_POST_SPACING).fence;
   if (!kind) return null;
   const at = k * FENCE_POST_SPACING + (hash01(seed, k, SALT_POST_X) * 2 - 1) * FENCE_JITTER_M[kind];
   for (const f of features) if (at > f.start - FENCE_KEEP && at < f.end + FENCE_KEEP) return null;
+  for (const c of cuttings) if (at > c.x0 - FENCE_KEEP && at < c.x1 + FENCE_KEEP) return null;
   return { at, kind };
 }
 
@@ -186,10 +189,11 @@ function postShape(seed: number, k: number, kind: FenceKind): { height: number; 
 export function generateFence(seed: number, start: number, end: number): FencePost[] {
   const posts: FencePost[] = [];
   const features = featuresIn(seed, start - 2 * FENCE_POST_SPACING, end + 3 * FENCE_POST_SPACING);
+  const cuttings = cuttingsIn(seed, start - 2 * FENCE_POST_SPACING, end + 3 * FENCE_POST_SPACING);
   for (let k = Math.floor(start / FENCE_POST_SPACING) - 1; (k - 1) * FENCE_POST_SPACING < end; k++) {
-    const post = fencePost(seed, k, features);
+    const post = fencePost(seed, k, features, cuttings);
     if (!post || post.at < start || post.at >= end) continue;
-    const after = fencePost(seed, k + 1, features);
+    const after = fencePost(seed, k + 1, features, cuttings);
     const next = after?.kind === post.kind ? { x: after.at - start, ...postShape(seed, k + 1, post.kind) } : null;
     posts.push({ index: k, kind: post.kind, x: post.at - start, lateral: FENCE_LATERAL, ...postShape(seed, k, post.kind), next, broken: post.kind !== 'mesh' && hash01(seed, k, SALT_BAY) < FENCE_BROKEN });
   }
@@ -202,8 +206,8 @@ const ALL = { lateral0: -Infinity, lateral1: Infinity };
 
 /**
  * What the verge's things keep clear of over [from, to], in world distances: the whole extent of every
- * station (with its loop), crossing, bridge and tunnel, and every road that comes in over the verge, by
- * `margin` (m) either side.
+ * station (with its loop), crossing, bridge and tunnel, every road that comes in over the verge, and the
+ * cuttings' banks, by `margin` (m) either side.
  */
 export function inTheWay(seed: number, from: number, to: number, margin: number): LandBox[] {
   const boxes: LandBox[] = [];
@@ -219,8 +223,13 @@ export function inTheWay(seed: number, from: number, to: number, margin: number)
   for (const r of landUseIn(seed, from - margin, to + margin).roads) {
     if (r.lateral0 < VERGE.outer) boxes.push({ x0: r.x0 - margin, x1: r.x1 + margin, lateral0: r.lateral0 - margin, lateral1: r.lateral1 + margin });
   }
+  // A cutting's bank stands over it from the fence on.
+  for (const c of cuttingsIn(seed, from - margin, to + margin)) boxes.push({ x0: c.x0 - margin, x1: c.x1 + margin, lateral0: CUTTING_FROM - margin, lateral1: Infinity });
   return boxes;
 }
+
+/** How far out a cutting takes the verge: its fence too. */
+const CUTTING_FROM = 10.6;
 
 // What grows on it.
 

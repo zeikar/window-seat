@@ -25,7 +25,8 @@ import { generateCoastFeatures, type CoastPart } from './coastFeatures';
 import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
 import { CROSSING_HALF_EXTENT, featuresIn, toChunkFeature, type ChunkFeature, type LineFeature } from './line';
-import { generateForest, type Tree } from './forests';
+import { generateForest, type Tree, woodOf } from './forests';
+import { isDark } from './woods';
 import { loopLateralAt } from './loop';
 import { generateHillWoods, type HillTree } from './hillWoods';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
@@ -33,6 +34,8 @@ import type { FarmThing, Greenhouse } from './farmland';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
+import { cuttingsIn, generateCuttingPlants, type Cutting } from './cutting';
+import { generateRiverside, type RiverPart } from './riverside';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, stationTrees, type StationProp } from './stations';
@@ -147,6 +150,8 @@ export interface GroundStrip {
   cover: GroundCover;
   /** Per-parcel variation in [0, 1) for colour and texture offsets. */
   shade: number;
+  /** The floor of a wood that closes like a wall (world/woods.ts): no sun comes in to it. */
+  dark?: true;
   x0: number;
   x1: number;
   lateral0: number;
@@ -220,6 +225,11 @@ export interface ChunkDescription {
     /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines. */
     coastParts: CoastPart[];
     pines: Tree[];
+    /** What the rivers have of their own (world/riverside.ts): boulders, a weir's ends, a road's bridge; their reeds, grasses and trees, and the ferns on the cuttings' slopes. */
+    riverParts: RiverPart[];
+    bankPlants: Tree[];
+    /** The cuttings in the woods that reach into the chunk, whole (world/cutting.ts). */
+    cuttings: Cutting[];
     /** Houses, vending machines and trees on the hamlet, forest, orchard, grove and verge parcels (world/villages.ts, world/forests.ts). */
     houses: House[];
     vendingMachines: VendingMachine[];
@@ -428,7 +438,7 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
     const x1 = Math.min(box.x1, length);
     if (x1 <= x0) return;
     const { lateral0, lateral1 } = box;
-    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), x0, x1, lateral0, lateral1 });
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), ...(isDark(woodOf(seed, p, start)) ? { dark: true } : {}), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
     if (p.shrine) {
@@ -538,6 +548,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const village = generateVillage(s, start, end);
   const land = generateLandUse(s, start, end);
   const lineFeatures = featuresIn(s, start, end);
+  const riverside = generateRiverside(s, start, end);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
     seed: s,
@@ -560,9 +571,12 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     },
     middle: {
       groundStrips: generateGround(s, start, end, land, lineFeatures),
-      rivers: generateRivers(s, start, end, lineFeatures),
+      rivers: generateRivers(s, start, end),
       shore: generateShore(s, start, length),
       ...generateCoastFeatures(s, start, length),
+      riverParts: riverside.riverParts,
+      bankPlants: [...riverside.riverPlants, ...generateCuttingPlants(s, start, end)],
+      cuttings: cuttingsIn(s, start, end).map((c) => ({ ...c, x0: c.x0 - start, x1: c.x1 - start })),
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],

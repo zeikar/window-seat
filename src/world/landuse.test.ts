@@ -495,13 +495,15 @@ describe('land use', () => {
           const woods = w.forest + w.mountain;
           switch (p.kind) {
             case 'paddy':
-              expect(w.paddies + w.river, where).toBeGreaterThan(0);
+              // Or in a clearing in the woods (config.ts, CLEARING), as below.
+              expect(w.paddies + w.river + woods, where).toBeGreaterThan(0);
               break;
             case 'field':
             case 'verge':
             case 'farm':
             case 'bank':
-              expect(w.paddies + w.river + w.coast, where).toBeGreaterThan(0);
+              // Or in a clearing in the woods (config.ts, CLEARING).
+              expect(w.paddies + w.river + w.coast + woods, where).toBeGreaterThan(0);
               break;
             case 'hamlet':
               // Its biome is drawn at its block's middle: a lot lies whole where the village is, but

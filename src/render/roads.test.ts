@@ -24,6 +24,7 @@ import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, roadTop, writeLandUse, type 
 import { createLook } from './toon';
 import { PRESETS } from './quality';
 import { clumpAt, grassTable } from './vegetation/grass';
+import { treeDepth } from '../world/forests';
 import { GOLDEN_HOUR } from '../palette';
 
 // The land use's lanes, farm tracks and ditches as the middle band's ground draws them
@@ -323,7 +324,7 @@ describe('what keeps off the lanes, farm tracks and ditches', () => {
         for (const v of chunk.middle.vendingMachines) fail('vending machine', over(land, v.x - 0.5, v.x + 0.5, v.lateral - 0.5, v.lateral + 0.5));
         for (const t of chunk.middle.trees) {
           trees++;
-          fail(`${t.kind} tree`, over(land, t.x - t.crown, t.x + t.crown, t.lateral - t.crown, t.lateral + t.crown));
+          fail(`${t.kind} tree`, over(land, t.x - t.crown, t.x + t.crown, t.lateral - treeDepth(t), t.lateral + treeDepth(t)));
         }
       }
     }

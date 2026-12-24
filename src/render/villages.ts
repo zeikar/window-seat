@@ -317,6 +317,7 @@ export class CoverGround {
     const pos = (g.getAttribute('position') as BufferAttribute).array as Float32Array;
     const nor = (g.getAttribute('normal') as BufferAttribute).array as Float32Array;
     const uv = (g.getAttribute('uv') as BufferAttribute).array as Float32Array;
+    const shade = (g.getAttribute('aShade') as BufferAttribute).array as Float32Array;
     const strips = chunk.middle.groundStrips;
     let q = 0;
     for (let i = 0; i < strips.length && q < MAX_GROUND_STRIPS; i++) {
@@ -335,11 +336,12 @@ export class CoverGround {
         nor[v * 3 + 2] = 0;
         uv[v * 2] = x / FIELD_TILE_M;
         uv[v * 2 + 1] = l / FIELD_TILE_M;
+        shade[v] = s.dark ? 1 : 0.5;
       }
       q++;
     }
     pos.fill(0, q * 12);
-    for (const name of ['position', 'normal', 'uv']) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    for (const name of ['position', 'normal', 'uv', 'aShade']) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
     g.setDrawRange(0, q * 6);
     g.computeBoundingSphere();
     this.mesh.visible = q > 0;

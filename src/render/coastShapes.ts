@@ -16,7 +16,7 @@ import { ShapeBuilder, type V3 } from './villages';
  * shaded side, and the dark line where it meets the water.
  */
 
-type Paint = HousePaint | 'concrete' | 'vermilion';
+export type Paint = HousePaint | 'concrete' | 'vermilion';
 
 function uvOf(paint: Paint): readonly [number, number] {
   if (paint === 'concrete') {
@@ -31,13 +31,13 @@ function uvOf(paint: Paint): readonly [number, number] {
 }
 
 /** A flat face of one colour. */
-function face(b: ShapeBuilder, points: readonly V3[], paint: Paint, facing: V3): void {
+export function face(b: ShapeBuilder, points: readonly V3[], paint: Paint, facing: V3): void {
   const uv = uvOf(paint);
   b.face(points, points.map(() => uv), facing);
 }
 
 /** A box over [x0, x1] × [z0, z1] from y0 to y1, its sides leaning in by `batter` at the top, without its underside. */
-function box(b: ShapeBuilder, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, side: Paint, top: Paint = side, batter = 0): void {
+export function box(b: ShapeBuilder, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, side: Paint, top: Paint = side, batter = 0): void {
   const p = (x: number, y: number, z: number): V3 => [x, y, z];
   const k = batter;
   face(b, [p(x0, y0, z1), p(x1, y0, z1), p(x1 - k, y1, z1 - k), p(x0 + k, y1, z1 - k)], side, [0, 0, 1]);

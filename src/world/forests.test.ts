@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, ORCHARD_TREE_PITCH_M, TREE_SHAPES, UNDERGROWTH } from '../config';
+import { CHUNK_LENGTH, ORCHARD_TREE_PITCH_M, TREE_SHAPES, UNDERGROWTH, WOOD_CARDS } from '../config';
 import { biomeWeights, emptyWeights } from './biomes';
-import { generateForest, TREE_KINDS, TREE_MARGIN_M as TREE_MARGIN, type TreeKind } from './forests';
+import { generateForest, TREE_KINDS, TREE_MARGIN_M as TREE_MARGIN, treeDepth, type TreeKind } from './forests';
 import { chunkStart } from './generate';
 import { landUseIn } from './landuse';
 import { featuresIn } from './line';
@@ -67,7 +67,7 @@ describe('forests', () => {
     const parcelKinds = new Set<string>();
     const problems: string[] = [];
     const plantable: Record<string, readonly TreeKind[]> = {
-      forest: ['cedar', 'broadleaf', 'bush'],
+      forest: ['cedar', 'broadleaf', 'bush', 'bamboo'],
       orchard: ['bush'],
       grove: ['bamboo', 'broadleaf', 'bush'],
     };
@@ -85,21 +85,24 @@ describe('forests', () => {
             expect(t.kind).toBe('bush');
             expect(t.crown / t.height).toBeGreaterThanOrEqual(UNDERGROWTH.crown[0]);
             expect(t.crown / t.height).toBeLessThanOrEqual(UNDERGROWTH.crown[1]);
-          } else expect(t.crown).toBeCloseTo(t.height * TREE_SHAPES[t.kind].crown, 9);
+          } else if (t.card) expect(t.crown).toBeCloseTo((t.height * WOOD_CARDS[t.card].wide) / 2.12, 9);
+          else expect(t.crown).toBeCloseTo(t.height * TREE_SHAPES[t.kind].crown, 9);
+          // A card is flat (treeDepth).
+          const deep = treeDepth(t);
           const holder = parcels.find(
-            (p) => x - t.crown >= p.x0 && x + t.crown <= p.x1 && t.lateral - t.crown >= p.lateral0 && t.lateral + t.crown <= p.lateral1,
+            (p) => x - t.crown >= p.x0 && x + t.crown <= p.x1 && t.lateral - deep >= p.lateral0 && t.lateral + deep <= p.lateral1,
           );
           if (!holder) {
             problems.push(`${where}: not inside a parcel`);
             continue;
           }
           parcelKinds.add(holder.kind);
-          if (!plantable[holder.kind]?.includes(t.kind)) problems.push(`${where}: in a ${holder.kind} parcel`);
+          if (t.card !== 'ferns' && !plantable[holder.kind]?.includes(t.kind)) problems.push(`${where}: in a ${holder.kind} parcel`);
           const m = TREE_MARGIN - 1e-9;
-          if (x - t.crown < holder.x0 + m || x + t.crown > holder.x1 - m || t.lateral - t.crown < holder.lateral0 + m || t.lateral + t.crown > holder.lateral1 - m) {
+          if (x - t.crown < holder.x0 + m || x + t.crown > holder.x1 - m || t.lateral - deep < holder.lateral0 + m || t.lateral + deep > holder.lateral1 - m) {
             problems.push(`${where}: within the margin of its ${holder.kind} parcel`);
           }
-          if (!clearOfFeatures(features, x - t.crown, x + t.crown, t.lateral - t.crown, t.lateral + t.crown)) problems.push(`${where}: in a feature's exclusion`);
+          if (!clearOfFeatures(features, x - t.crown, x + t.crown, t.lateral - deep, t.lateral + deep)) problems.push(`${where}: in a feature's exclusion`);
         }
       }
     }

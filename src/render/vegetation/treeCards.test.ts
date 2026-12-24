@@ -50,7 +50,7 @@ describe('the painted trees (#136)', () => {
           expect(pictures[a.stem]).toMatchObject({ part: 'stem', style, variant });
         } else {
           expect(pictures[a.leaves]!.part).toBe('all');
-          expect(t.lateral >= TREE_CARDS.twoWithinM || style === 'bush' || style === 'under').toBe(true);
+          expect(t.lateral >= TREE_CARDS.twoWithinM || style === 'bush' || style === 'under' || t.card !== undefined).toBe(true);
         }
       }
     }

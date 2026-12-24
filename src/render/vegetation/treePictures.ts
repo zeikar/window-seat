@@ -1,5 +1,9 @@
+import { VERGE_PLANT_WIDE } from '../../config';
 import { createRandom, type Random } from '../../sim/random';
+import type { WoodCard } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
+import { STAND_ASPECT, STAND_OUTLINES, STAND_PLANS } from './standPictures';
+import { blade, clamp, type Clump, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
 /*
  * The painted trees' pictures (#136), as lists of dabs: no Three.js, no texels.
@@ -21,7 +25,7 @@ export const WOOD_TONE = 0.13;
 /** What a verge plant (world/verge.ts) has in the wood's place: its flowers, or a silver grass's plumes. */
 const BLOOM = 0.05;
 
-export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'pine' | 'bush' | 'under' | 'canopy' | VergePlant;
+export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'pine' | 'bush' | 'under' | 'canopy' | VergePlant | WoodCard;
 /** Which of a tree's masses a picture holds: all of them, those behind and the wood, or the leaves before them. */
 export type TreePart = 'all' | 'stem' | 'fore';
 
@@ -39,7 +43,7 @@ export interface TreePicture {
   readonly h: number;
 }
 
-export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, pine: 0.89, bush: 1, under: 1.65, canopy: 2, susuki: 1.25, weeds: 2.1, kudzu: 2.4, hydrangea: 1.4, daylilies: 2 };
+export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, pine: 0.89, bush: 1, under: 1.65, canopy: 2, ...VERGE_PLANT_WIDE, ...STAND_ASPECT };
 
 /**
  * The outline a style's trees are painted within, whichever of them and whichever part: three rows
@@ -66,21 +70,13 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   kudzu: { up: [0, 0.5, 0.9], half: [0.97, 0.96, 0.5] },
   hydrangea: { up: [0, 0.5, 0.9], half: [0.86, 0.87, 0.45] },
   daylilies: { up: [0, 0.28, 0.98], half: [0.68, 0.98, 0.82] },
+  reeds: { up: [0, 0.6, 0.96], half: [0.9, 0.97, 0.78] },
+  ...STAND_OUTLINES,
 };
 
 interface TreeOutline { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number]; readonly mid?: readonly [number, number, number] }
 /** The outline in OUTLINES a picture is painted within. */
 export const outlineOf = (p: { readonly style: TreeStyle; readonly variant: number }): string => (p.style === 'pine' ? `pine${p.variant}` : p.style);
-
-interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** Left out of the whole tree's picture, which is seen from afar. */ fine?: boolean; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
-interface Crown { x: number; y: number; rx: number; ry: number }
-interface Limb { x0: number; y0: number; w0: number; x1: number; y1: number; w1: number; bow: number; z: number }
-interface Stroke { x: number; y: number; hl: number; hw: number; turn: number; nx: number; ny: number; tone: number; z: number }
-/** A tree in tree heights: x across from the trunk, y up from the foot, z towards the eye in crown radii. */
-interface TreePlan { readonly clumps: Clump[]; readonly limbs: Limb[]; /** Single leaves, blades and petals. */ readonly strokes?: Stroke[]; readonly crown: { x: number; y: number; rx: number; ry: number } }
-
-const clamp = (x: number, a = 0, b = 1): number => Math.min(Math.max(x, a), b);
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 const BROAD: Record<string, readonly (readonly [number, number, number])[]> = {
   round: [[0, 0.8, 0.2], [-0.24, 0.66, 0.19], [0.25, 0.62, 0.2], [-0.36, 0.46, 0.14], [0.37, 0.42, 0.13], [0.03, 0.55, 0.22], [-0.14, 0.4, 0.17], [0.17, 0.36, 0.15]],
@@ -320,18 +316,6 @@ function canopy(rng: Random): TreePlan {
  * alone.
  */
 
-/** A blade from (x, y), `long` high, setting out at `lean` from the upright and bending on over as far again: a lower and an upper half. */
-function blade(out: Stroke[], x: number, y: number, long: number, lean: number, wide: number, tone: number, z: number, rng: Random): void {
-  const up = Math.PI / 2;
-  const a = up - lean * 0.6;
-  const b = up - lean * 1.45;
-  const mx = x + Math.cos(a) * long * 0.52;
-  const my = y + Math.sin(a) * long * 0.52;
-  const nx = clamp(Math.sin(lean) * 0.8 + rng.range(-0.12, 0.12), -0.9, 0.9);
-  out.push({ x: (x + mx) / 2, y: (y + my) / 2, hl: long * 0.33, hw: wide, turn: a, nx, ny: 0, tone: tone - 0.1, z });
-  out.push({ x: mx + Math.cos(b) * long * 0.2, y: my + Math.sin(b) * long * 0.2, hl: long * 0.3, hw: wide * 0.8, turn: b, nx, ny: 0.35, tone, z: z + 0.01 });
-}
-
 /** Silver grass: a few tufts of arching blades run together, and the plumes over them, all blown the same way. */
 function susuki(rng: Random): TreePlan {
   const half = ASPECT.susuki / 2;
@@ -470,6 +454,43 @@ function hydrangea(rng: Random): TreePlan {
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.35, rx: half, ry: 0.6 } };
 }
 
+/** Reeds by the water: canes close together and nearly upright, long leaves standing off them to one side with the wind, and a few brown plumes. */
+function reeds(rng: Random): TreePlan {
+  const half = ASPECT.reeds / 2;
+  const strokes: Stroke[] = [];
+  for (let k = 0; k < 16; k++) {
+    const u = (k / 15) * 2 - 1;
+    strokes.push({ x: u * half * 0.82, y: rng.range(0.16, 0.24), hl: rng.range(0.2, 0.3), hw: 0.07, turn: Math.PI / 2, nx: 0.3 * u, ny: -0.5, tone: 0.24 + rng.range(-0.03, 0.03), z: -0.6 });
+  }
+  const n = 27;
+  for (let k = 0; k < n; k++) {
+    const u = (k / (n - 1)) * 2 - 1 + rng.range(-0.05, 0.05);
+    const front = k % 3 === 0;
+    const x0 = u * half * 0.74;
+    const lean = 0.05 + 0.1 * u + rng.range(-0.05, 0.05);
+    const tall = rng.range(0.62, 0.9) * (1 - 0.46 * u * u) * (front ? 0.86 : 1);
+    const tone = clamp((front ? 0.6 : 0.44) + rng.range(-0.08, 0.08), 0.24, 0.8);
+    const z = (front ? 0.3 : -0.3) + 0.001 * k;
+    strokes.push({ x: x0 + (lean * tall) / 2, y: tall / 2, hl: tall * 0.52, hw: 0.007, turn: Math.PI / 2 - lean, nx: 0.2 * u, ny: 0.1, tone, z });
+    for (let j = 0; j < 5; j++) {
+      const t = 0.26 + 0.17 * j + rng.range(-0.04, 0.04);
+      const side = (j + k) % 4 === 0 ? -1 : 1;
+      const long = rng.range(0.13, 0.22) * (1.1 - 0.45 * t);
+      const at = side > 0 ? 0.98 : Math.PI - 1.1;
+      const x = x0 + lean * tall * t;
+      strokes.push({ x: clamp(x + Math.cos(at) * long * 0.8, -half + 0.06, half - 0.08), y: Math.min(tall * t + Math.sin(at) * long * 0.7, 0.94), hl: long, hw: 0.0125, turn: at - side * 0.18, nx: 0.3 * side, ny: 0.4, tone: clamp(tone + rng.range(-0.05, 0.08), 0.24, 0.85), z: z + 0.0002 * j });
+    }
+    // Its plume, brown and close, bowed over with the wind.
+    if (k % 4 === 1) {
+      for (let j = 0; j < 5; j++) {
+        const t = j / 4;
+        strokes.push({ x: x0 + lean * tall + 0.05 * t, y: Math.min(tall + 0.09 - 0.12 * (t - 0.3) ** 2 + 0.03 * t, 0.955), hl: 0.035, hw: 0.014 * (1.25 - t), turn: 1.35 - 1.2 * t, nx: 0.3, ny: 0.3, tone: BLOOM, z: z + 0.01 });
+      }
+    }
+  }
+  return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
+}
+
 /** Orange daylilies: strap leaves arching out of a few tufts, and well over them bare stems, each with one trumpet open to the light and a bud beside it. */
 function daylilies(rng: Random): TreePlan {
   const half = ASPECT.daylilies / 2;
@@ -504,8 +525,8 @@ function daylilies(rng: Random): TreePlan {
 
 /** How a style with a plan of its own is laid out: the rest are broadleaved trees. */
 const PLANS: Partial<Record<TreeStyle, (rng: Random, variant: number) => TreePlan>> = {
-  sugi: (rng) => conifer(false, rng), hinoki: (rng) => conifer(true, rng), bamboo, bush, under: (rng, v) => undergrowth(v, rng), canopy,
-  pine: (rng, v) => pine(v, rng), susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies,
+  sugi: (rng) => conifer(false, rng), hinoki: (rng) => conifer(true, rng), bamboo, pine: (rng, v) => pine(v, rng), bush, under: (rng, v) => undergrowth(v, rng), canopy,
+  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds, ...STAND_PLANS,
 };
 
 /** Sprig edges, a dark body, then leaves from the clump's foot to its head. */
@@ -597,7 +618,7 @@ export function dabPicture(p: TreePicture, out: number[]): void {
     const tone = c.tone + 0.1 * clamp((c.y - crown.y) / crown.ry, -1, 1) - c.deep * 0.22;
     out.push(cx + x * s, p.y + y * s, hw * s, hh * s, c.hang > 0 ? 0 : rng.range(-0.25, 0.25),
       all * clamp((c.x - crown.x) / crown.rx, -1, 1), all * clamp((c.y - crown.y) / crown.ry, -1, 1), // A verge plant's darkest leaves are not so dark as to be read as its flowers.
-      plan.strokes ? Math.max(tone, -0.03) : tone,
+      plan.strokes && !(style in STAND_PLANS) ? Math.max(tone, -0.03) : tone,
       cell, own, (all * Math.abs(hw)) / crown.rx, (all * hh) / crown.ry);
   };
   const holds = (z: number, wood: boolean): boolean => p.part === 'all' || (wood || z < BEHIND) === (p.part === 'stem');
@@ -610,8 +631,8 @@ export function dabPicture(p: TreePicture, out: number[]): void {
       const x = mix(l.x0, l.x1, t) + l.bow * Math.sin(t * Math.PI);
       const y = mix(l.y0, l.y1, t);
       const w = mix(l.w0, l.w1, t);
-      dab(x, y, Math.max(len * 1.4, w), w, turn, 0, 0, 0.04 + 0.02 * (i % 3));
-      dab(x + w * 0.45, y, len * 1.6, w * 0.35, turn, 0.9, 0, 0.09);
+      dab(x, y, Math.max(len * 1.4, w), w, turn, 0, -(l.dim ?? 0), 0.04 + 0.02 * (i % 3));
+      dab(x + w * 0.45, y, len * 1.6, w * 0.35, turn, 0.9 - (l.dim ?? 0), -(l.dim ?? 0), 0.09);
     }
   };
   // The clumps behind, the wood, the rest: each clump from its own stream, so a tree's parts are the same tree's.
