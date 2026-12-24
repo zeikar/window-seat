@@ -35,6 +35,7 @@ export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, h
   const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
   const stops = new Stops({
     ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound: new StopSound(context, beside),
+    runsThrough: () => meeting?.meeting?.kind === 'through',
   });
   const lookout = new Lookout({ seed, hour, tell: (word, transfer) => graph.pass(word, transfer) });
   let met: Meeting | null = null;

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextStop, type DoorSide } from '../world/line';
+import { STATION_DWELL_S } from '../config';
+import { nextStop, type DoorSide, type StationFeature } from '../world/line';
+import { meetingAt, MeetingWatch } from '../world/meetings';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
 import type { SoundGraph } from './graph';
@@ -96,21 +98,25 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function riding() {
+/** The ride from its first station, or from shortly before `station`, with the trains it meets. */
+function riding({ station, reduced = false }: { station?: StationFeature; reduced?: boolean } = {}) {
   const first = nextStop(SEED, 0);
-  const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
+  const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop - 400 } : { startAt: first }) });
+  const meeting = new MeetingWatch(SEED);
+  const motion = { reduced };
   const words: Word[] = [];
   const graph = { context: clock, beside: new FakeNode(), ride: new FakeNode(), pass: (word: Word) => void words.push(word) } as unknown as SoundGraph;
-  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: first.id, hour: () => 'day' });
+  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: station ? null : first.id, hour: () => 'day', meeting });
   const run = (until: () => boolean): void => {
     for (let i = 0; !until(); i++) {
       if (i > 60 * 1200) throw new Error('it never came');
       clock.currentTime += DT;
       ride.update(DT);
+      meeting.update(ride, motion.reduced);
       crew.frame(DT);
     }
   };
-  return { ride, crew, run, words };
+  return { ride, crew, run, words, motion };
 }
 
 describe('the guard and the station together', () => {
@@ -148,6 +154,23 @@ describe('the guard and the station together', () => {
       const heard = asked.filter(({ station }) => sides.has(station));
       expect(new Set(heard.map(({ station }) => station)).size).toBe(sides.size);
       for (const { station, doors } of heard) expect(doors, `station ${station}`).toBe(sides.get(station));
+    }
+  }, 30_000);
+
+  it('leave the melody out where a train runs through, and only there: with less motion it stops, and the melody is played (#184)', () => {
+    let station = nextStop(SEED, 0);
+    while (meetingAt(SEED, station)?.kind !== 'through' || !hasMelody(SEED, station.id)) station = nextStop(SEED, station.stop);
+    for (const reduced of [false, true]) {
+      played = [];
+      const { ride, run, words, motion } = riding({ station, reduced });
+      run(() => ride.state === 'STOPPED');
+      run(() => ride.dwellRemaining < STATION_DWELL_S - 1);
+      // The setting changes too late to change what the station plays.
+      motion.reduced = !reduced;
+      run(() => ride.state === 'DEPARTING');
+      expect(played.map(({ name }) => name).includes('melody')).toBe(reduced);
+      // The audio thread is told of the train that comes, and where we stand.
+      expect(words.filter((word) => word.meeting).at(0)!.meeting).toEqual({ ...meetingAt(SEED, station, reduced), stop: station.stop });
     }
   }, 30_000);
 

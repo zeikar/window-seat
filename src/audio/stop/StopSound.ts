@@ -24,6 +24,8 @@ const APART = 0.15;
  * joins the stop where it is. Once the train moves, or is put elsewhere, every door is silent.
  */
 export class StopSound {
+  /** Whether a melody the station has is played: set before the train stands there, or as it comes to. */
+  melody = true;
   private readonly out: GainNode;
   private readonly outside: GainNode;
   private readonly doorway: BiquadFilterNode;
@@ -96,7 +98,7 @@ export class StopSound {
     for (const { part, at } of scene.entries) {
       const sound = buffers.get(part);
       // The melody and the whistle are out there; the doors and their chime are in here.
-      if (sound) this.play(sound, at - gone, part === 'melody' || part === 'whistle' ? doorway : this.out);
+      if (sound && (part !== 'melody' || this.melody)) this.play(sound, at - gone, part === 'melody' || part === 'whistle' ? doorway : this.out);
     }
     const beyond = buffers.get('outside');
     if (beyond) this.play(beyond, -(gone % beyond.duration), doorway, true);

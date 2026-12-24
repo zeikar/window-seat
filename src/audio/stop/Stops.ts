@@ -35,7 +35,9 @@ export interface StopsOptions {
   /** What sings outside now. */
   readonly hour: () => Hour;
   readonly maker: StopMaker;
-  readonly sound: Pick<StopSound, 'station' | 'frame' | 'hold' | 'close'>;
+  readonly sound: Pick<StopSound, 'station' | 'melody' | 'frame' | 'hold' | 'close'>;
+  /** Whether a train runs through while we stand where we are: no station plays its melody over one. */
+  readonly runsThrough?: () => boolean;
 }
 
 /** Has the sounds of the station ahead made in good time, one station at a time, and heard while the train stands there. */
@@ -46,6 +48,8 @@ export class Stops {
   private hour: Hour | null = null;
   /** Tells one station's order from the next. */
   private nth = 0;
+  /** The train stands, and whether there is a melody here is settled: nothing that changes meanwhile starts or cuts one. */
+  private settled = false;
   /** The train has not left the station the ride opened at. */
   private opening: boolean;
 
@@ -55,8 +59,13 @@ export class Stops {
 
   /** A frame of the ride. */
   frame(ride: HeardRide): void {
-    this.options.sound.frame(ride);
     const { distance, state } = ride;
+    if (state !== 'STOPPED') this.settled = false;
+    else if (!this.settled) {
+      this.settled = true;
+      this.options.sound.melody = !this.options.runsThrough?.();
+    }
+    this.options.sound.frame(ride);
     if (state !== 'STOPPED') this.opening = false;
     // A train may stand, and brake, a little past the middle of the platform.
     const past = state === 'STOPPED' || state === 'BRAKING' ? distance - PLATFORM_LENGTH_MAX_M : distance;
@@ -87,6 +96,7 @@ export class Stops {
     const { seed, opensAt, sound, maker } = this.options;
     const nth = ++this.nth;
     this.station = station;
+    this.settled = false;
     this.hour = this.options.hour();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
