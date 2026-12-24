@@ -5,11 +5,11 @@ import type { SoundingRide } from './motion';
 /** The parts of the document the sound heeds. */
 export type SoundPage = Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
 
-/** Whoever speaks over the carriage's loudspeakers (voice/). */
+/** The guard over the loudspeakers, and what is heard of the stations (aboard.ts). */
 export interface SoundingCrew {
   /** A frame that moved the ride on by `dt` (s), with the sound awake. */
   frame(dt: number): void;
-  /** Nobody hears it now: what is being said is cut off, and not taken up again. */
+  /** Nobody hears it now: what is being said is cut off. */
   hush(): void;
   close(): void;
 }
@@ -20,7 +20,7 @@ export interface RideSoundOptions {
   readonly page: SoundPage;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
-  /** Brings the crew aboard, into the graph of a sound just made; without it nobody speaks. */
+  /** Brings the crew aboard, into the graph of a sound just made; without it there is only the train. */
   readonly crew?: (graph: SoundGraph) => SoundingCrew;
   /** Called when the sound goes off by itself: the audio thread's side broke. */
   readonly onLost?: () => void;

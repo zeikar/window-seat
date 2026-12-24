@@ -4,6 +4,7 @@ import { Ride } from '../../sim/Ride';
 import { nextStop } from '../../world/line';
 import { silence } from './kit';
 import { hasMelody } from './melody';
+import type { Hour } from './insects';
 import type { StopRequest, StopSounds, Stereo } from './stage';
 import { Stops } from './Stops';
 import { StopSound } from './StopSound';
@@ -88,6 +89,7 @@ function aboard({ late = false } = {}) {
   clock.currentTime = 100;
   const requests: StopRequest[] = [];
   const waiting: (() => void)[] = [];
+  const outside: { hour: Hour } = { hour: 'day' };
   const first = nextStop(SEED, 0);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
   const stops = new Stops({
@@ -96,8 +98,7 @@ function aboard({ late = false } = {}) {
     opensAt: first.id,
     dwell: STATION_DWELL_S,
     openingDwell: OPENING_DWELL_S,
-    hour: () => 'afternoon',
-    door: 'light',
+    hour: () => outside.hour,
     maker: {
       make: (request, done) => {
         requests.push(request);
@@ -130,7 +131,7 @@ function aboard({ late = false } = {}) {
   const seconds = (s: number): void => {
     for (let i = 0; i < Math.round(s / DT); i++) step();
   };
-  return { ride, stops, requests, waiting, wrong, heard, run, seconds, listen: (on: boolean) => { listening = on; if (!on) stops.hold(); } };
+  return { ride, stops, outside, requests, waiting, wrong, heard, run, seconds, listen: (on: boolean) => { listening = on; if (!on) stops.hold(); } };
 }
 
 /** When each sound of the last layout began, or would have (s after the train stood). */
@@ -267,6 +268,27 @@ describe('the sounds of a stop, against the ride', () => {
     expect(begun(stood).shut).toBeCloseTo(STATION_DWELL_S - 2.95, 1);
   });
 
+  it('are made anew when another hour comes on the way, but never once the train brakes', () => {
+    const { ride, run, seconds, outside, requests, heard, wrong } = aboard();
+    run(() => ride.state === 'RUNNING');
+    const { station } = requests.at(-1)!;
+    seconds(5);
+    expect(requests.filter((r) => r.station === station)).toHaveLength(1);
+    outside.hour = 'golden';
+    seconds(5);
+    expect(requests.filter((r) => r.station === station).map((r) => r.hour)).toEqual(['day', 'golden']);
+    run(() => ride.state === 'BRAKING');
+    const before = requests.length;
+    outside.hour = 'dusk';
+    run(() => ride.state === 'STOPPED');
+    seconds(3);
+    expect(requests).toHaveLength(before);
+    expect(heard()).toContain('outside');
+    run(() => ride.state === 'RUNNING');
+    expect(requests.at(-1)!.hour).toBe('dusk');
+    expect(wrong).toEqual([]);
+  });
+
   it('are laid out once a stop: a steady ride is not put right', () => {
     const { ride, run } = aboard();
     run(() => ride.state === 'BRAKING');
@@ -278,7 +300,7 @@ describe('the sounds of a stop, against the ride', () => {
   it('stop with the first frame in motion, whoever drives them', () => {
     started.length = 0;
     const sound = new StopSound(clock as unknown as BaseAudioContext, new FakeNode() as unknown as AudioNode);
-    const request: StopRequest = { seed: SEED, station: 3, doors: 'left', hour: 'evening', door: 'heavy', opening: false };
+    const request: StopRequest = { seed: SEED, station: 3, doors: 'left', hour: 'dusk', opening: false };
     sound.station({ dwell: STATION_DWELL_S, opening: false, melody: true }, sounds(request));
     sound.frame({ state: 'STOPPED', dwellRemaining: 2, paused: false });
     expect(started.some((s) => s.name === 'shut' && s.at(clock.currentTime))).toBe(true);

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { OPENING_DWELL_S, SPEED_MAX, SPEED_MIN, STATION_BRAKE_DECEL, STATION_DWELL_S } from '../../config';
 import { Ride } from '../../sim/Ride';
 import { nextStop } from '../../world/line';
-import { ARRIVAL_LEAD_S, GUARD_LEAD_S, hasRadio, OPENING_GUARD_LEAD_S, Timetable, type Cue } from './timetable';
+import { GUARD_LEAD_S, OPENING_GUARD_LEAD_S } from '../stop/scene';
+import { ARRIVAL_LEAD_S, hasRadio, Timetable, type Cue } from './timetable';
 
 const DT = 1 / 60;
 const SEED = 7;

@@ -2,6 +2,7 @@ import { PLATFORM_LENGTH_MAX_M, STATION_BRAKE_DECEL } from '../../config';
 import { hash01 } from '../../sim/random';
 import type { RideState } from '../../sim/Ride';
 import type { Side } from './announcements';
+import { GUARD_LEAD_S, OPENING_GUARD_LEAD_S } from '../stop/scene';
 
 /*
  * When the crew are heard (pure). A cue is given in the one frame in which its moment passes, and
@@ -30,9 +31,6 @@ export interface CrewedStation {
 /** The arrival starts this long before the brakes do (s), and is over at least so long before the train stands. */
 export const ARRIVAL_LEAD_S = 9;
 const ARRIVAL_SPARE_S = 1;
-/** The guard has finished this long before the train starts (s), and sooner where the ride opens: then his whistle and the doors have their time. */
-export const GUARD_LEAD_S = 4.65;
-export const OPENING_GUARD_LEAD_S = 3.5;
 /** Before one station in so many there is something on the radio, this long before the arrival (s): between these. */
 const RADIO_SHARE = 1 / 3;
 const RADIO_LEAD_S = [14, 34] as const;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { nextStop } from '../../world/line';
-import { OPEN, openDoor, SHUT, shutDoor, type DoorKind } from './doors';
+import { OPEN, openDoor, SHUT, shutDoor } from './doors';
+import { insects, type Hour } from './insects';
 import { STOP_RATE } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf } from './melody';
 import { makeStop, type Placer, type Stereo } from './stage';
@@ -52,7 +53,7 @@ describe("a station's melody", () => {
   });
 });
 
-describe.each<DoorKind>(['light', 'heavy'])('a %s door', (kind) => {
+describe('a door', () => {
   /** The mean level between two moments (s), in dB. */
   const level = (x: Float32Array, from: number, to: number): number => {
     const part = x.subarray(Math.round(from * STOP_RATE), Math.round(to * STOP_RATE));
@@ -62,7 +63,7 @@ describe.each<DoorKind>(['light', 'heavy'])('a %s door', (kind) => {
 
   it('meets well above its air and its run, and all at once', () => {
     for (const variation of [1, 2, 3, 99]) {
-      const shut = shutDoor(variation, kind);
+      const shut = shutDoor(variation);
       const slam = level(shut, met, met + 0.1);
       expect(slam).toBeGreaterThan(level(shut, 0.05, 0.45) + 8);
       expect(slam).toBeGreaterThan(level(shut, 0.6, 1.5) + 8);
@@ -73,23 +74,23 @@ describe.each<DoorKind>(['light', 'heavy'])('a %s door', (kind) => {
   });
 
   it('rings on in the car after it, and dies away', () => {
-    const shut = shutDoor(5, kind);
+    const shut = shutDoor(5);
     const slam = level(shut, met, met + 0.1);
     expect(level(shut, met + 0.25, met + 0.35)).toBeGreaterThan(slam - 32);
     expect(level(shut, 2.7, 2.9)).toBeLessThan(slam - 60);
-    expect(level(openDoor(5, kind), 2.7, 2.9)).toBeLessThan(slam - 60);
+    expect(level(openDoor(5), 2.7, 2.9)).toBeLessThan(slam - 60);
   });
 
   it('blows before it runs, and stops softer at the end of its rail', () => {
-    const open = openDoor(5, kind);
-    const shut = shutDoor(5, kind);
+    const open = openDoor(5);
+    const shut = shutDoor(5);
     expect(level(open, OPEN.moves + OPEN.slide, OPEN.moves + OPEN.slide + 0.1)).toBeLessThan(level(shut, met, met + 0.1) - 3);
     expect(level(shut, 0.02, 0.1)).toBeGreaterThan(level(shut, 0.3, 0.45));
   });
 
   it('is not the same twice, but the same for the same station', () => {
-    expect(shutDoor(5, kind)).toEqual(shutDoor(5, kind));
-    expect(shutDoor(5, kind)).not.toEqual(shutDoor(6, kind));
+    expect(shutDoor(5)).toEqual(shutDoor(5));
+    expect(shutDoor(5)).not.toEqual(shutDoor(6));
   });
 });
 
@@ -106,7 +107,7 @@ describe('a stop in its place', () => {
     };
   };
   const station = stations(SEED, 20).find((id) => hasMelody(SEED, id))!;
-  const request = { seed: SEED, station, doors: 'right', hour: 'afternoon', door: 'light', opening: false } as const;
+  const request = { seed: SEED, station, doors: 'right', hour: 'day', opening: false } as const;
 
   it('lies outside the window with the doors on the right, and behind the seat with them on the left', () => {
     places.length = 0;
@@ -114,7 +115,7 @@ describe('a stop in its place', () => {
     expect(places.length).toBeGreaterThan(10);
     expect(places.every(([, out]) => out > 0)).toBe(true);
     places.length = 0;
-    makeStop({ ...request, doors: 'left', hour: 'evening' }, placer);
+    makeStop({ ...request, doors: 'left', hour: 'dusk' }, placer);
     expect(places.every(([, out]) => out < 0)).toBe(true);
   }, 20_000);
 
@@ -130,6 +131,15 @@ describe('a stop in its place', () => {
       }
     }
     expect(makeStop(request, placer).shut).toEqual(sounds.shut);
+  }, 20_000);
+
+  it('has the insects of the hour: other ones by day, at the golden hour, at dusk and by night', () => {
+    const singers = (hour: Hour): number => insects(hour, 5).length;
+    expect([singers('day'), singers('golden'), singers('dusk'), singers('night')]).toEqual([3, 3, 5, 4]);
+    // The night's are the dusk's without the last cicada; no other two hours share a singer.
+    const [day, golden, dusk, night] = (['day', 'golden', 'dusk', 'night'] as const).map((hour) => insects(hour, 5).map(({ sound }) => sound));
+    expect(dusk!.slice(0, 4)).toEqual(night);
+    for (const sound of day!) expect([...golden!, ...dusk!].some((other) => other.every((x, i) => x === sound[i]))).toBe(false);
   }, 20_000);
 
   it('makes only what is heard where the ride opens', () => {

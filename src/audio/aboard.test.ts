@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nextStop } from '../world/line';
+import { Ride } from '../sim/Ride';
+import { aboard } from './aboard';
+import type { SoundGraph } from './graph';
+import { DOOR_CHIME } from './stop/platform';
+import { hasMelody, MELODY_MAX_S } from './stop/melody';
+import type { StopRequest } from './stop/stage';
+import type { Order } from './voice/Booth';
+import { guardAnnouncement } from './voice/announcements';
+
+const SEED = 7;
+const DT = 1 / 60;
+const clock = { currentTime: 0 };
+/** What was played, and from when to when. */
+let played: { name: string; from: number; to: number }[] = [];
+let workers: FakeWorker[] = [];
+
+class FakeParam {
+  value = 0;
+  setValueAtTime = vi.fn();
+  setTargetAtTime = vi.fn();
+  exponentialRampToValueAtTime = vi.fn();
+  cancelScheduledValues = vi.fn();
+}
+class FakeNode {
+  gain = new FakeParam();
+  frequency = new FakeParam();
+  connect = <T>(to: T): T => to;
+  disconnect = (): void => undefined;
+}
+class FakeBuffer {
+  duration: number;
+  constructor({ length, sampleRate }: { length: number; sampleRate: number }) {
+    this.duration = length / sampleRate;
+  }
+  copyToChannel = (): void => undefined;
+}
+/** Each stand-in is told from the others by its length. */
+const PARTS = { open: 2.61, melody: MELODY_MAX_S, whistle: 0.65, chime: DOOR_CHIME.at(-1)![0] + 0.3, shut: 2.41, outside: 14 } as const;
+class FakeSource extends FakeNode {
+  onended = null;
+  private readonly seconds: number;
+  readonly loop: boolean;
+  constructor(_: unknown, { buffer, loop = false }: { buffer: FakeBuffer; loop?: boolean }) {
+    super();
+    this.seconds = buffer.duration;
+    this.loop = loop;
+  }
+  start(at = clock.currentTime): void {
+    const name = Object.entries(PARTS).find(([, s]) => Math.abs(s - this.seconds) < 1e-3)?.[0] ?? 'guard';
+    if (!this.loop) played.push({ name, from: at, to: at + this.seconds });
+  }
+  stop = (): void => undefined;
+}
+
+/** Makes the guard's real lines, and stand-ins of a stop's sounds, at once. */
+class FakeWorker {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror = null;
+  terminate = vi.fn();
+  constructor() {
+    workers.push(this);
+  }
+  postMessage(job: Order | { nth: number; request: StopRequest }): void {
+    if ('cue' in job) {
+      const { nth, cue, seed, station, doors, muffle } = job;
+      if (cue !== 'radio') this.onmessage!({ data: { nth, cue, sound: guardAnnouncement({ seed, station, line: cue, doors }, muffle) } });
+      return;
+    }
+    const { opening } = job.request;
+    const of = (seconds: number): Float32Array[] => [0, 1].map(() => new Float32Array(Math.round(seconds * 32000)));
+    const names = opening ? (['chime', 'shut', 'outside'] as const) : (Object.keys(PARTS) as (keyof typeof PARTS)[]);
+    this.onmessage!({ data: { nth: job.nth, sounds: Object.fromEntries(names.map((name) => [name, of(PARTS[name])])) } });
+  }
+}
+
+beforeEach(() => {
+  played = [];
+  workers = [];
+  clock.currentTime = 0;
+  for (const name of ['GainNode', 'BiquadFilterNode', 'ConvolverNode']) vi.stubGlobal(name, FakeNode);
+  vi.stubGlobal('AudioBuffer', FakeBuffer);
+  vi.stubGlobal('AudioBufferSourceNode', FakeSource);
+  vi.stubGlobal('Worker', FakeWorker);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function riding() {
+  const first = nextStop(SEED, 0);
+  const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
+  const graph = { context: clock, beside: new FakeNode(), ride: new FakeNode() } as unknown as SoundGraph;
+  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: first.id, hour: () => 'day' });
+  const run = (until: () => boolean): void => {
+    for (let i = 0; !until(); i++) {
+      if (i > 60 * 1200) throw new Error('it never came');
+      clock.currentTime += DT;
+      ride.update(DT);
+      crew.frame(DT);
+    }
+  };
+  return { ride, crew, run };
+}
+
+describe('the guard and the station together', () => {
+  it('take turns: from the opening through five stops nothing said, sung or rung falls on another', () => {
+    const { ride, run } = riding();
+    const melodies: boolean[] = [];
+    for (let i = 0; i < 6; i++) {
+      played = [];
+      run(() => ride.state === 'DEPARTING');
+      const stop = [...played].filter(({ name }) => name !== 'open').sort((a, b) => a.from - b.from);
+      const melody = hasMelody(SEED, nextStop(SEED, ride.distance - 100).id);
+      if (i > 0) melodies.push(melody);
+      // The arrival is said on the way; the rest is this stop's.
+      expect(stop.map(({ name }) => name)).toEqual(i === 0 ? ['guard', 'chime', 'shut'] : ['guard', ...(melody ? ['melody'] : []), 'guard', 'whistle', 'chime', 'shut']);
+      for (const [n, { from }] of stop.entries()) if (n > 0) expect(from).toBeGreaterThanOrEqual(stop[n - 1]!.to - 0.02);
+      run(() => ride.state === 'RUNNING');
+    }
+    expect(new Set(melodies).size).toBe(2);
+  }, 30_000);
+
+  it('are both gone when the sound is', () => {
+    const { crew, ride, run } = riding();
+    run(() => ride.state === 'DEPARTING');
+    expect(workers).toHaveLength(2);
+    crew.hush();
+    crew.close();
+    for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});

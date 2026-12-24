@@ -364,7 +364,7 @@ test('the sound is off until its button or M turns it on; it is kept, and comes 
   const errors = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);
   const fetched: string[] = [];
-  page.on('request', (request) => void (/RideSound|trainWorklet|aboard|crewWorker/.test(request.url()) && fetched.push(request.url())));
+  page.on('request', (request) => void (/RideSound|trainWorklet|aboard|crewWorker|stopWorker/.test(request.url()) && fetched.push(request.url())));
   // Listen to what goes to the speakers: the loudest sample of the last moments, and how many contexts live.
   await page.addInitScript(() => {
     const contexts: AudioContext[] = [];
@@ -408,8 +408,8 @@ test('the sound is off until its button or M turns it on; it is kept, and comes 
   await expect(page.locator('#settings-status')).toHaveText('Sound: on');
   await expect.poll(sounding, RENDER_WAIT).toBe(true);
   expect(fetched.length).toBeGreaterThan(0);
-  // The guard's lines are made in a worker of their own.
-  await expect.poll(() => fetched.some((url) => url.includes('crewWorker')), RENDER_WAIT).toBe(true);
+  // The guard's lines and the stations' sounds are made in workers of their own.
+  for (const worker of ['crewWorker', 'stopWorker']) await expect.poll(() => fetched.some((url) => url.includes(worker)), RENDER_WAIT).toBe(true);
 
   // The whole bar, the button in it, fits the narrowest phone.
   await page.setViewportSize({ width: 320, height: 640 });

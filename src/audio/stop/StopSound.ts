@@ -86,9 +86,9 @@ export class StopSound {
     this.stood = NaN;
   }
 
+  /** Falls silent for good; its nodes go with the context. */
   close(): void {
     this.leave();
-    this.out.disconnect();
   }
 
   /** Lays out what is left of a stop, `gone` seconds of which have passed. */

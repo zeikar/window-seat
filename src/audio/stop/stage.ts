@@ -1,5 +1,5 @@
 import { hash, hash01 } from '../../sim/random';
-import { openDoor, shutDoor, type DoorKind } from './doors';
+import { openDoor, shutDoor } from './doors';
 import { insects, SONG_S, type Hour } from './insects';
 import { decibels, Filter, samples, through, type Samples } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf, play } from './melody';
@@ -29,7 +29,6 @@ export interface StopRequest {
   readonly station: number;
   readonly doors: Side;
   readonly hour: Hour;
-  readonly door: DoorKind;
   /** The ride opens here: only what is heard there is made. */
   readonly opening: boolean;
 }
@@ -62,16 +61,16 @@ const SPEAKER = [5.5, 4] as const;
 const GUARD_AT = [-21, 1.6] as const;
 
 /** Makes what is heard of one stop. The same request, the same samples. */
-export function makeStop({ seed, station, doors, hour, door, opening }: StopRequest, placer: Placer): StopSounds {
+export function makeStop({ seed, station, doors, hour, opening }: StopRequest, placer: Placer): StopSounds {
   const variation = hash(seed, station, 0x57a6);
   const behind = doors === 'left';
   const put = (parts: readonly Heard[], seconds: number, echo = true): Stereo => heard(parts, seconds, placer, behind, echo);
   /** A place beyond the doors, `out` from the car's side. */
   const beyond = (along: number, out: number): readonly [number, number] => [along, behind ? DOORS_OUT.left - out : DOORS_OUT.right + out];
 
-  const doorways = (make: (variation: number, kind: DoorKind) => Samples, salt: number): Heard[] =>
+  const doorways = (make: (variation: number) => Samples, salt: number): Heard[] =>
     DOORWAYS.map(([along, db, soonest, latest, above], i) => ({
-      sound: through(make(hash(variation, i, salt), door), [new Filter('low', above)]),
+      sound: through(make(hash(variation, i, salt)), [new Filter('low', above)]),
       at: soonest + (latest - soonest) * hash01(variation, i, salt + 7),
       db: LEVELS_DB.doors + db,
       place: [along, DOORS_OUT[doors]],

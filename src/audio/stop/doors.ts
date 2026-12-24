@@ -9,9 +9,6 @@ import { decibels, Filter, samples, silence, smoothstep, STOP_RATE, TAU, through
  * ringing on for half a second.
  */
 
-/** A light old door, all latch, puff and clatter, or a heavy one that blows, rolls and slams. */
-export type DoorKind = 'light' | 'heavy';
-
 /** When the leaves are on their way (s after the first sound), how long, and when the latch falls after they have met. */
 export const OPEN = { moves: 0.5, slide: 1.1 } as const;
 export const SHUT = { moves: 0.52, slide: 1.13, lock: 0.19 } as const;
@@ -22,75 +19,53 @@ type Course = readonly (readonly [number, number])[];
 /** One band of a blow (Hz): how strong it is at once and what is left ringing (dB), and for how long (time constant, s). */
 type Band = readonly [from: number, to: number, at: number, after: number, ring: number];
 
-interface Make {
-  /** The latch, the air, the run and an opening door's stop, against the leaves' meeting (dB). */
-  readonly latch: number;
-  readonly air: number;
-  readonly run: number;
-  readonly stop: number;
-  /** How the air goes, opening and shutting. */
-  readonly opening: Course;
-  readonly shutting: Course;
-  /** Where its pipe sings (Hz, dB). */
-  readonly pipe: readonly (readonly [number, number])[];
-  /** How much of it is low. */
-  readonly breath: number;
-  readonly blow: readonly Band[];
-  /** How much is loose on the leaves (dB). */
-  readonly rattle: number;
-}
-
-const MAKES: Readonly<Record<DoorKind, Make>> = {
-  light: {
-    latch: -9, air: -14, run: -17, stop: -7, rattle: -13,
-    // A crack, the puff, and a second one as the other leaf's engine follows; then it runs out.
-    opening: [[0, -11], [0.09, -9], [0.1, 0], [0.47, -5], [0.485, 0.5], [1.25, -17], [1.7, -30], [1.95, -60]],
-    shutting: [[0, 0], [0.3, -4], [0.95, -9], [1.3, -22], [1.9, -34], [2.2, -60]],
-    pipe: [[3600, 4], [7000, 5], [10900, 7]], breath: 1.8,
-    blow: [[60, 250, -2, -13, 0.1], [250, 800, 0, -12, 0.095], [800, 2500, -3, -16, 0.075], [2500, 7000, -5, -20, 0.055], [7000, 14000, -9, -25, 0.045]],
-  },
-  heavy: {
-    latch: -16, air: -15, run: -14, stop: -6, rattle: -24,
-    opening: [[0, 0], [0.5, -7], [1.4, -9], [1.55, -22], [1.9, -34], [2.1, -60]],
-    shutting: [[0, 0], [0.5, -8], [1.62, -10], [1.95, -22], [2.25, -29], [2.45, -60]],
-    pipe: [[2900, 3], [6500, 5], [8600, 4], [11200, 5]], breath: 2.8,
-    blow: [[45, 250, 0, -8, 0.14], [250, 800, 0, -10, 0.13], [800, 2500, -8, -19, 0.1], [2500, 7000, -15, -27, 0.08], [7000, 14000, -21, -34, 0.06]],
-  },
-};
+/** A light old door, all latch, puff and clatter: how loud its parts are against the leaves' meeting (dB). */
+const LATCH = -9;
+const AIR = -14;
+const RUN = -17;
+/** An opening door's stop at the end of its rail. */
+const STOP = -7;
+/** What is loose on the leaves. */
+const RATTLE = -13;
+/** How the air goes, opening: a crack, the puff, and a second one as the other leaf's engine follows; then it runs out. */
+const OPENING: Course = [[0, -11], [0.09, -9], [0.1, 0], [0.47, -5], [0.485, 0.5], [1.25, -17], [1.7, -30], [1.95, -60]];
+const SHUTTING: Course = [[0, 0], [0.3, -4], [0.95, -9], [1.3, -22], [1.9, -34], [2.2, -60]];
+/** Where the air's pipe sings (Hz, dB), and how much of it is low. */
+const PIPE = [[3600, 4], [7000, 5], [10900, 7]] as const;
+const BREATH = 1.8;
+const BLOW_BANDS: readonly Band[] = [[60, 250, -2, -13, 0.1], [250, 800, 0, -12, 0.095], [800, 2500, -3, -16, 0.075], [2500, 7000, -5, -20, 0.055], [7000, 14000, -9, -25, 0.045]];
 
 /** The leaves' meeting, at full scale. */
 const BLOW = 0.62;
 
 /** A doorway opening: the latch, the air, the leaves running back, and their stop at the end of the rail, one after the other. */
-export function openDoor(variation: number, kind: DoorKind): Samples {
+export function openDoor(variation: number): Samples {
   const random = createRandom(variation >>> 0);
-  const make = MAKES[kind];
   const out = silence(2.9);
-  addLatch(out, 0.005, make.latch + random.range(-1, 1), random);
-  addLatch(out, random.range(0.17, 0.22), make.latch + random.range(-5, -3), random);
-  addAir(out, OPEN.moves - (kind === 'light' ? 0.1 : 0.2), make.opening, make, random);
-  addRun(out, OPEN.moves, OPEN.slide, make, random);
+  addLatch(out, 0.005, LATCH + random.range(-1, 1), random);
+  addLatch(out, random.range(0.17, 0.22), LATCH + random.range(-5, -3), random);
+  addAir(out, OPEN.moves - 0.1, OPENING, random);
+  addRun(out, OPEN.moves, OPEN.slide, random);
   const end = OPEN.moves + OPEN.slide;
-  addBlow(out, end, make.stop, make, random);
-  addBlow(out, end + random.range(0.05, 0.11), make.stop - random.range(3, 6), make, random);
+  addBlow(out, end, STOP, random);
+  addBlow(out, end + random.range(0.05, 0.11), STOP - random.range(3, 6), random);
   return out;
 }
 
 /** A doorway shutting: the air alone, the leaves running together, their meeting, the bounce, and the latch. */
-export function shutDoor(variation: number, kind: DoorKind): Samples {
+export function shutDoor(variation: number): Samples {
   const random = createRandom((variation ^ 0x5bd1e995) >>> 0);
-  const make = MAKES[kind];
   const out = silence(2.9);
-  addLatch(out, 0.002, make.latch - 6, random);
-  addAir(out, 0.012, make.shutting, make, random);
-  addRun(out, SHUT.moves, SHUT.slide, make, random);
+  addLatch(out, 0.002, LATCH - 6, random);
+  addAir(out, 0.012, SHUTTING, random);
+  addRun(out, SHUT.moves, SHUT.slide, random);
   const end = SHUT.moves + SHUT.slide;
   // They give, and meet again, and once more.
   const bounce = random.range(0.065, 0.095);
-  addBlow(out, end, 0, make, random);
-  addBlow(out, end + bounce, -random.range(4, 7), make, random);
-  addBlow(out, end + bounce * 1.75, -random.range(12, 15), make, random);
-  addLatch(out, end + SHUT.lock, make.latch - 3, random);
+  addBlow(out, end, 0, random);
+  addBlow(out, end + bounce, -random.range(4, 7), random);
+  addBlow(out, end + bounce * 1.75, -random.range(12, 15), random);
+  addLatch(out, end + SHUT.lock, LATCH - 3, random);
   return out;
 }
 
@@ -126,30 +101,30 @@ function addLatch(out: Samples, at: number, db: number, random: Random): void {
 }
 
 /** The air of the door's engine, there within a few ms. */
-function addAir(out: Samples, at: number, course: Course, { air, pipe, breath }: Make, random: Random): void {
+function addAir(out: Samples, at: number, course: Course, random: Random): void {
   const from = samples(at);
   const length = samples(course.at(-1)![0]);
   const blown = noise(length, random);
   const low = through(blown.slice(), [new Filter('low', 1900, 0.4), new Filter('high', 90, 0.5)]);
-  through(blown, [new Filter('high', 700, 0.5), ...pipe.map(([hz, db]) => new Filter('peak', hz * random.range(0.96, 1.04), 4, db))]);
+  through(blown, [new Filter('high', 700, 0.5), ...PIPE.map(([hz, db]) => new Filter('peak', hz * random.range(0.96, 1.04), 4, db))]);
   // The valve is not quite steady.
   const flutter = random.range(19, 27);
-  const level = 1.35 * BLOW * decibels(air);
+  const level = 1.35 * BLOW * decibels(AIR);
   for (let n = 0, i = 1; n < length && from + n < out.length; n++) {
     const t = n / STOP_RATE;
     while (t > course[i]![0]) i++;
     const [t0, a] = course[i - 1]!;
     const [t1, b] = course[i]!;
     const db = a + ((b - a) * (t - t0)) / (t1 - t0);
-    out[from + n]! += level * decibels(db) * (1 - Math.exp(-t / 0.0025)) * (1 + 0.1 * Math.sin(TAU * flutter * t)) * (blown[n]! + breath * low[n]!);
+    out[from + n]! += level * decibels(db) * (1 - Math.exp(-t / 0.0025)) * (1 + 0.1 * Math.sin(TAU * flutter * t)) * (blown[n]! + BREATH * low[n]!);
   }
 }
 
 /** The leaves on their rail: thrown off, a low lumpy rumble that slackens into the cushion, and what is loose on them. */
-function addRun(out: Samples, at: number, seconds: number, make: Make, random: Random): void {
+function addRun(out: Samples, at: number, seconds: number, random: Random): void {
   const from = samples(at);
   const length = samples(seconds);
-  const level = BLOW * decibels(make.run);
+  const level = BLOW * decibels(RUN);
   const low = band(length, 55, 240, random);
   const mid = band(length, 240, 760, random);
   const high = band(length, 760, 2600, random);
@@ -171,10 +146,10 @@ function addRun(out: Samples, at: number, seconds: number, make: Make, random: R
     out[from + n]! += level * lump * (0.62 * v ** 0.6 * low[n]! + 0.6 * v * mid[n]! + 0.24 * v ** 1.6 * high[n]!);
   }
   // It is thrown off with a jerk.
-  addBlow(out, at, make.run + 1, make, random);
+  addBlow(out, at, RUN + 1, random);
   for (let t = random.range(0.03, 0.08); t < seconds - 0.03; ) {
     const v = speed(t);
-    addRattle(out, at + t, make.rattle + 20 * Math.log10(v * random.range(0.25, 1)), random);
+    addRattle(out, at + t, RATTLE + 20 * Math.log10(v * random.range(0.25, 1)), random);
     t += random.range(0.03, 0.12) / (0.35 + 0.65 * v);
   }
 }
@@ -201,22 +176,22 @@ const BLOW_MODES = 22;
  * Two heavy things meeting. At once, and so many notes so close together that none is heard; the slap of it; the
  * panels and panes, which ring on; and the car full of it, dying away from the top down.
  */
-function addBlow(out: Samples, at: number, db: number, { blow, rattle }: Make, random: Random): void {
+function addBlow(out: Samples, at: number, db: number, random: Random): void {
   const from = samples(at);
   const length = samples(0.66);
   const made = new Float32Array(length);
-  const lowest = blow[0]![0];
+  const lowest = BLOW_BANDS[0]![0];
   for (let m = 0; m < BLOW_MODES; m++) {
     const x = m / (BLOW_MODES - 1);
     const hz = lowest * 1.25 * (1500 / lowest) ** x * random.range(0.95, 1.05);
     const decay = 0.052 * (hz / 100) ** -0.4 * random.range(0.8, 1.2);
-    const own = blow.find(([, to]) => hz < to)!;
+    const own = BLOW_BANDS.find(([, to]) => hz < to)!;
     const share = 0.3 * decibels(own[2]) * random.range(0.6, 1.3);
     // Every one of them struck at the same moment.
     const step = (TAU * hz) / STOP_RATE;
     for (let n = 0; n < length && n < decay * 7 * STOP_RATE; n++) made[n]! += share * Math.sin(step * n) * Math.exp(-n / (decay * STOP_RATE));
   }
-  for (const [low, high, atOnce, after, ring] of blow) {
+  for (const [low, high, atOnce, after, ring] of BLOW_BANDS) {
     const grain = band(length, low, high, random);
     const slap = decibels(atOnce) * (low < 800 ? 0.62 : 0.7);
     const rest = decibels(after) * 0.75;
@@ -229,7 +204,7 @@ function addBlow(out: Samples, at: number, db: number, { blow, rattle }: Make, r
   for (let i = 0; i < 7; i++) {
     const step = (TAU * random.range(190, 330) * (1 + i * random.range(0.8, 1.15))) / STOP_RATE;
     const decay = (random.range(0.09, 0.2) / (1 + 0.18 * i)) * STOP_RATE;
-    const share = 0.045 * random.range(0.5, 1.2) * decibels(0.35 * (rattle + 13));
+    const share = 0.045 * random.range(0.5, 1.2);
     for (let n = 0; n < length; n++) made[n]! += share * Math.sin(step * n) * Math.exp(-n / decay);
   }
   const level = BLOW * decibels(db);

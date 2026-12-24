@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../../config';
-import { shutDoor, type DoorKind } from './doors';
+import { shutDoor } from './doors';
 import { STOP_RATE } from './kit';
 import { MELODY_MAX_S } from './melody';
 import { DOOR_CHIME } from './platform';
@@ -27,8 +27,8 @@ describe('a stop, moment by moment', () => {
     expect(at('chime') + CHIME_S).toBeLessThan(at('shut'));
   });
 
-  it.each<DoorKind>(['light', 'heavy'])('is over before the train starts, with %s doors', (kind) => {
-    const doors = lastSound(shutDoor(3, kind));
+  it('is over before the train starts', () => {
+    const doors = lastSound(shutDoor(3));
     expect(at('shut') + doors).toBeLessThan(STATION_DWELL_S - 0.2);
     const opening = sceneOf({ dwell: OPENING_DWELL_S, opening: true, melody: true });
     expect(opening.entries.at(-1)!.at + doors).toBeLessThan(OPENING_DWELL_S);

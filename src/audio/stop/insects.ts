@@ -2,11 +2,12 @@ import { createRandom, type Random } from '../../sim/random';
 import { Filter, looped, samples, silence, smoothstep, STOP_RATE, TAU, through, type Samples } from './kit';
 
 /*
- * What sings by a country station: the cicadas of a summer afternoon, and the crickets of its
- * evening. Their pitches, paces and shapes were measured from recordings, of which nothing is kept.
+ * What sings by a country station: the cicadas of a summer afternoon, the higurashi of its golden hour,
+ * and the crickets of the dusk and the night. Their pitches, paces and shapes were measured from recordings, of which nothing is kept.
  */
 
-export type Hour = 'afternoon' | 'evening';
+/** The hours by the names the passing day has for them (config.ts, DAY_STATIONS). */
+export type Hour = 'day' | 'golden' | 'dusk' | 'night';
 
 /** One singer, or a whole tree of them, and where: `along` the line and `out` beyond the platform's edge (m). */
 export interface Singer {
@@ -21,27 +22,35 @@ export const SONG_S = 14;
 const LAP_S = 1.2;
 
 export function insects(hour: Hour, variation: number): Singer[] {
-  const random = createRandom((variation ^ (hour === 'evening' ? 0x2c1b3c6d : 0x1b873593)) >>> 0);
+  const random = createRandom((variation ^ (hour === 'day' ? 0x1b873593 : 0x2c1b3c6d)) >>> 0);
   const song = (sing: (out: Samples, random: Random) => void): Samples => {
     const out = silence(SONG_S + LAP_S);
     sing(out, random);
     return looped(out, LAP_S);
   };
   const side = random.next() < 0.5 ? -1 : 1;
-  if (hour === 'afternoon') {
+  if (hour === 'day') {
     return [
       { sound: song(fryer), along: side * 9, out: 11, level: 0.5 },
       { sound: song(fryer), along: side * -16, out: 14, level: 0.42 },
       { sound: song(tsukutsuku), along: side * -7, out: 9, level: 0.5 },
     ];
   }
-  return [
+  if (hour === 'golden') {
+    return [
+      { sound: song(eveningCicada), along: side * -14, out: 22, level: 0.5 },
+      { sound: song(eveningCicada), along: side * 24, out: 30, level: 0.5 },
+      { sound: song(eveningCicada), along: side * -45, out: 50, level: 0.5 },
+    ];
+  }
+  const crickets = [
     { sound: song(pineCricket), along: side * 8, out: 8, level: 0.62 },
     { sound: song(pineCricket), along: side * -12, out: 10, level: 0.5 },
     { sound: song(fieldCricket), along: side * -5, out: 6, level: 0.5 },
     { sound: song(evenCricket), along: side * 3, out: 16, level: 0.24 },
-    { sound: song(eveningCicada), along: side * -22, out: 40, level: 0.5 },
   ];
+  // At dusk one of the higurashi is still up in the wood; by night there are only the crickets.
+  return hour === 'dusk' ? [...crickets, { sound: song(eveningCicada), along: side * -22, out: 40, level: 0.5 }] : crickets;
 }
 
 /** Aburazemi, the large brown cicada: fat frying, all day long, round 4.6 kHz. */

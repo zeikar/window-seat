@@ -1,5 +1,4 @@
 import { PLATFORM_LENGTH_MAX_M } from '../../config';
-import type { DoorKind } from './doors';
 import type { Hour } from './insects';
 import { hasMelody } from './melody';
 import type { Stop } from './scene';
@@ -10,7 +9,8 @@ import type { StoppingRide, StopSound } from './StopSound';
 export interface HeardStation {
   readonly id: number;
   readonly stop: number;
-  readonly doors: Side;
+  /** The side its doors open on; the window's where it does not say. */
+  readonly doors?: Side;
 }
 
 export interface HeardRide extends StoppingRide {
@@ -34,7 +34,6 @@ export interface StopsOptions {
   readonly openingDwell: number;
   /** What sings outside now. */
   readonly hour: () => Hour;
-  readonly door: DoorKind;
   readonly maker: StopMaker;
   readonly sound: Pick<StopSound, 'station' | 'frame' | 'hold' | 'close'>;
 }
@@ -43,6 +42,8 @@ export interface StopsOptions {
 export class Stops {
   private station: HeardStation | null = null;
   private at = NaN;
+  /** The hour its sounds were asked for in. */
+  private hour: Hour | null = null;
   /** Tells one station's order from the next. */
   private nth = 0;
   /** The train has not left the station the ride opened at. */
@@ -61,7 +62,13 @@ export class Stops {
     const past = state === 'STOPPED' || state === 'BRAKING' ? distance - PLATFORM_LENGTH_MAX_M : distance;
     const { station } = this;
     // Left, run through, or the ride was put elsewhere.
-    if (station === null || station.stop <= past || distance < this.at) this.order(this.options.stationAfter(past));
+    if (station === null || station.stop <= past || distance < this.at) {
+      this.options.sound.station(null, null);
+      this.order(this.options.stationAfter(past));
+    } else if (state === 'RUNNING' && this.options.hour() !== this.hour) {
+      // Another hour has come on the way: what sings there is made anew, in good time before the brakes.
+      this.order(station);
+    }
     this.at = distance;
   }
 
@@ -77,13 +84,13 @@ export class Stops {
   }
 
   private order(station: HeardStation): void {
-    const { seed, opensAt, door, sound, maker, hour } = this.options;
+    const { seed, opensAt, sound, maker } = this.options;
     const nth = ++this.nth;
     this.station = station;
+    this.hour = this.options.hour();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
-    sound.station(null, null);
-    maker.make({ seed, station: station.id, doors: station.doors, hour: hour(), door, opening }, (sounds) => {
+    maker.make({ seed, station: station.id, doors: station.doors ?? 'right', hour: this.hour, opening }, (sounds) => {
       if (nth === this.nth) sound.station(stop, sounds);
     });
   }
