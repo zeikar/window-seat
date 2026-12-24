@@ -6,7 +6,7 @@ import { Knocks } from './knocks';
 import type { Motion } from './motion';
 import { Rolling } from './rolling';
 import type { Strike } from '../world/loop';
-import { DRIVE, TURNOUT } from './tone';
+import { DRIVE, TURNOUT, WET } from './tone';
 
 /** Samples made at a time: a block of the audio thread's. */
 export const BLOCK = 128;
@@ -31,6 +31,8 @@ export class TrainSynth {
   private readonly turnouts: Knocks;
   private readonly body: CarBody;
   private readonly motors: readonly InverterDrive[];
+  /** How loud the rail's blows are, against a dry one's (1). */
+  private dry = 1;
 
   constructor(options: TrainSynthOptions) {
     const { sampleRate, seed } = options;
@@ -42,9 +44,11 @@ export class TrainSynth {
     this.motors = DRIVE.units.map((_, unit) => new InverterDrive(sampleRate, seed, unit));
   }
 
-  /** The next BLOCK samples for both ears, `motion` being the ride's as last told. */
-  render(motion: Motion, left: Float32Array, right: Float32Array): void {
+  /** The next BLOCK samples for both ears, `motion` being the ride's as last told, and `wet` how wet the rail is (0–1). */
+  render(motion: Motion, left: Float32Array, right: Float32Array, wet = 0): void {
     const { follower } = this;
+    this.dry = 1 - (1 - WET.knocks) * wet;
+    this.body.creaking = 1 - (1 - WET.creak) * wet;
     follower.tell(motion);
     follower.advance(BLOCK / this.rate, this.onJoint, this.onStrike);
     const { speed } = follower;
@@ -60,11 +64,11 @@ export class TrainSynth {
 
   private readonly onJoint = (axle: number, joint: number, at: number): void => {
     const wait = Math.round(at * (BLOCK - 1));
-    this.knocks.strike(axle, joint, this.follower.speed, wait);
+    this.knocks.strike(axle, joint, this.follower.speed, wait, undefined, this.dry);
     this.body.strike(axle, joint, this.follower.speed, wait);
   };
 
   private readonly onStrike = (axle: number, { kind, at }: Strike, when: number): void => {
-    this.turnouts.strike(axle, Math.round(at), this.follower.speed, Math.round(when * (BLOCK - 1)), TURNOUT[kind]);
+    this.turnouts.strike(axle, Math.round(at), this.follower.speed, Math.round(when * (BLOCK - 1)), TURNOUT[kind], this.dry);
   };
 }
