@@ -170,7 +170,7 @@ export function expectWithinBudget({ quality, renderInfo, pipeline: { shafts } }
 /**
  * Frozen, consecutive frames are pixel-identical: the frames {@link drawFrozen} drew before and
  * after the loop's hash alike, byte for byte. Anything that moves without the engine's dt (wind,
- * waves, grain on the wall clock) fails it.
+ * waves on the wall clock) fails it.
  */
 export function expectFrozenFramesIdentical({ first, second }: FrozenView, where: string): void {
   expect(second, `${where}: two frozen frames differ`).toEqual(first);

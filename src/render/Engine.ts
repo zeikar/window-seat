@@ -5,6 +5,7 @@ import {
   CAMERA_FOV_DEG,
   CAMERA_NEAR_M,
   DPR_CAP,
+  MAX_DRAWN_PIXELS,
   FPS_CAP,
   FRAME_EARLY_TOLERANCE_MS,
   FRAME_RESYNC_MS,
@@ -608,13 +609,14 @@ export class Engine {
 
   /**
    * Match the viewport: drawing-buffer size, pixel ratio (the device's, capped by the preset
-   * and DPR_CAP), camera aspect and the HDR targets (resized in place, so their memory is
+   * and DPR_CAP, and by MAX_DRAWN_PIXELS in a large window), camera aspect and the HDR targets (resized in place, so their memory is
    * reallocated only here).
    */
   private resize(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const pixelRatio = Math.min(window.devicePixelRatio, this.dprCap, DPR_CAP);
+    const most = Math.max(1, Math.sqrt(MAX_DRAWN_PIXELS / Math.max(1, width * height)));
+    const pixelRatio = Math.min(window.devicePixelRatio, this.dprCap, DPR_CAP, most);
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
     this.chain?.setSize(width, height, pixelRatio);
@@ -670,8 +672,6 @@ export class Engine {
     timer?.begin();
     this.ride.update(dt);
     this.update?.(dt);
-    // The grain moves on by dt alone: frozen, it holds.
-    this.chain?.advance(dt);
     this.renderFrame();
     timer?.end();
     this.frameCount++;
