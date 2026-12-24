@@ -243,27 +243,28 @@ function ferns(variant: number, rng: Random): TreePlan {
     const size = (variant % 2 ? [0.74, 0.88] : [1])[p]!;
     const reach = Math.min(half - Math.abs(x0) - 0.02, 1.08 * size);
     for (let k = 0; k < 7; k++) strokes.push({ x: x0 + rng.range(-0.22, 0.22) * size, y: 0.11 * size, hl: 0.16 * size, hw: 0.075 * size, turn: rng.range(-0.4, 0.4), nx: 0, ny: -0.8, tone: 0.2, z: -0.8 });
-    const sides = [0.1, -0.2, 0.4, -0.48, 0.66, -0.72, 0.9, -0.95, 0.24, -0.34, 0.8];
+    const sides = [0.12, -0.22, 0.42, -0.52, 0.7, -0.78, 0.95, -0.98, 0.3, -0.36];
     sides.forEach((at0, k) => {
       const side = at0 + rng.range(-0.05, 0.05);
       const back = k < 3;
       const across = side * reach;
-      const high = size * (back ? 0.95 : 1.02 - 0.66 * Math.abs(side)) * rng.range(0.88, 1);
-      const tone = (back ? 0.32 : k % 2 ? 0.44 : 0.58) + rng.range(-0.04, 0.06);
+      // The last two point this way, and are seen short.
+      const high = size * (k > 7 ? 0.5 : back ? 0.95 : 1.02 - 0.66 * Math.abs(side)) * rng.range(0.88, 1);
+      const tone = (back ? 0.3 : k % 2 ? 0.4 : 0.6) + rng.range(-0.04, 0.05);
       const z = (back ? -0.4 : 0) + 0.03 * k;
       // Up steeply out of the middle, and over.
       const at = (t: number): readonly [number, number] => [x0 + across * (0.25 * t + 0.75 * t * t), 0.03 + high * (1 - (1 - t) ** 1.7) * (1 - 0.36 * Math.abs(side) * t * t)];
       const steps = 15;
-      for (let i = 2; i < steps; i++) {
+      for (let i = 3; i < steps; i++) {
         const t = i / steps;
         const [x, y] = at(t);
         const [ax, ay] = at(t + 0.03);
         const turn = Math.atan2(ay - y, ax - x);
-        const leaf = 0.115 * size * Math.sin(Math.PI * Math.min(0.1 + 0.9 * t, 0.97)) ** 0.7;
+        const leaf = 0.105 * size * Math.sin(Math.PI * Math.min(t ** 0.85, 0.96)) ** 0.9;
         for (const s of [-1, 1]) {
           const a = turn + s * 1.2;
           const above = Math.sin(a) > 0;
-          strokes.push({ x: x + Math.cos(a) * leaf * 0.5, y: Math.max(y + Math.sin(a) * leaf * 0.5, 0.04), hl: leaf * 0.62, hw: 0.027 * size, turn: a, nx: 0.6 * side, ny: above ? 0.4 : -0.7, tone: tone + (above ? 0.1 : -0.14), z: z + 0.0005 * i + (above ? 0.0002 : 0) });
+          strokes.push({ x: x + Math.cos(a) * leaf * 0.5, y: Math.max(y + Math.sin(a) * leaf * 0.5, 0.04), hl: leaf * 0.62, hw: 0.027 * size, turn: a, nx: 0.6 * side, ny: above ? 0.4 : -0.7, tone: Math.max(tone + (above ? 0.1 : -0.2), 0.2), z: z + 0.0005 * i + (above ? 0.0002 : 0) });
         }
       }
     });

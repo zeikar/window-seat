@@ -197,7 +197,8 @@ void main() {
     // On a tunnel's hill (its foot off the plain) a crown stands clear of the slope beside it, which
     // would cut the flat card along a line: it is drawn as deep as if nearer the eye (HILL_WOODS.clearOfSlope),
     // though never before the portal's face, nor before one that stood nearer it.
-    if (ridge < 0.5 && abs(a.y + ${f(FOOT_M)}) > 0.01) {
+    // A wood's tall cards (c.y over 1) are: they stand behind the crest of a cutting's bank, and it hides their feet.
+    if (ridge < 0.5 && c.y < 1.5 && abs(a.y + ${f(FOOT_M)}) > 0.01) {
       float nearer = min(${(HILL_WOODS.clearOfSlope / 2.12).toFixed(4)} * b.x / length(mv.xyz), 0.8 * (-${f(PORTAL_FACE_LATERAL + 0.2)} - world.z) / (cameraPosition.z - world.z));
       vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - clamp(nearer, 0.0, 0.7)), 1.0);
       gl_Position.z = near.z / near.w * gl_Position.w;

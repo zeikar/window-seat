@@ -102,7 +102,7 @@ ${WET_GLSL}
 // A river's gravel: round stones of all sizes, each a tone of its own, light on top and dark where it meets the next,
 // run together where they are too small to tell apart; and drifts of sand between.
 vec3 gravel(vec2 at, float drift) {
-  vec2 p = at * vec2(1.25, 1.05);
+  vec2 p = at * vec2(2.0, 1.75);
   vec2 cell = floor(p - 0.5);
   float near = 9.0;
   float own = 0.5;
@@ -118,8 +118,8 @@ vec3 gravel(vec2 at, float drift) {
       up = to.y;
     }
   }
-  float seen = 1.0 - smoothstep(0.25, 0.75, max(fwidth(p.x), fwidth(p.y)));
-  float stone = 0.8 + 0.42 * own + 0.35 * up - 0.42 * smoothstep(0.75, 1.15, near);
+  float seen = 1.0 - smoothstep(0.3, 0.9, max(fwidth(p.x), fwidth(p.y)));
+  float stone = 0.8 + 0.4 * own + 0.3 * up - 0.34 * smoothstep(0.75, 1.2, near);
   vec3 sand = texture2D(uSand, at / uSandTile * 0.6).rgb * 1.05;
   return mix(uGravel * mix(0.98, stone, seen), sand * uSandTint, smoothstep(0.35, 0.8, drift));
 }
@@ -175,7 +175,7 @@ void main() {
       // A river (#197) is clear: over its stones one sees them, by its edges and where it breaks, and into its
       // pools a green, until one looks across it too flatly to see anything but the sky.
       float into = smoothstep(0.03, 0.2, steep);
-      float shoal = max(1.0 - smoothstep(0.0, 4.5, vEdge + 6.0 * slope.x), 0.75 * vDry);
+      float shoal = max(1.0 - smoothstep(0.0, 8.5, vEdge + 9.0 * slope.x), 0.75 * vDry);
       vec3 bed = mix(uPool, stones * uWetSand, shoal) * light + lift;
       color = mix(color, bed, into * mix(0.45, 0.8, shoal));
       // Farther off it mirrors no sky but the woods beyond it, broken along the ripples.
