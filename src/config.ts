@@ -1855,8 +1855,8 @@ export const STATION_NOTICE_WIDTH_M = 1.3;
 export const STATION_NOTICE_DEPTH_M = 0.12;
 export const STATION_NOTICE_BOTTOM_M = 0.85;
 export const STATION_NOTICE_HEIGHT_M = 1.75;
-/** Where a planter by the stop's board stands instead: before the board, whose shadow falls behind it by day (m). */
-export const STATION_PLANTER_BEFORE_M = 4.95;
+/** One under the stop's board stands this close behind its face instead: the board's shadow by day falls past it (m). */
+export const STATION_PLANTER_BEHIND_BOARD_M = 0.35;
 /** The planter under it: offset of its middle, lateral of its front, length, depth, its box's height and its plants' top (m). */
 export const STATION_PLANTER_OFFSET_M = -3.5;
 export const STATION_PLANTER_LATERAL_M = 5.75;

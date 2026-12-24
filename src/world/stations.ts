@@ -61,7 +61,7 @@ import {
   STATION_PIPE_RADIUS_M,
   STATION_PLANTER_DEPTH_M,
   STATION_PLANTER_HEIGHT_M,
-  STATION_PLANTER_BEFORE_M,
+  STATION_PLANTER_BEHIND_BOARD_M,
   STATION_PLANTER_LATERAL_M,
   STATION_PLANTER_LENGTH_M,
   STATION_PLANTER_OFFSET_M,
@@ -564,7 +564,8 @@ const FURNITURE: Readonly<Record<'bare' | 'shelter' | 'house' | 'old' | 'wagon' 
 function pushMade(site: Site, make: keyof typeof FURNITURE): void {
   const { f, look, out } = site;
   const at = FURNITURE[make];
-  pushBoards(site, f.doors === 'left' ? FACING.boardM : STATION_BOARD_LATERAL_M);
+  const boardM = f.doors === 'left' ? FACING.boardM : STATION_BOARD_LATERAL_M;
+  pushBoards(site, boardM);
   /** What stands there already, and how far to either side, for the weeds. */
   const taken: (readonly [number, number])[] = [[STATION_EXIT_OFFSET_M, STATION_EXIT_WIDTH_M / 2]];
   if (make === 'shelter') {
@@ -601,7 +602,7 @@ function pushMade(site: Site, make: keyof typeof FURNITURE): void {
     taken.push([at.machine, VENDING_WIDTH_M / 2]);
   }
   if (look.notice) pushNotice(site, at.notice);
-  if (look.planter) pushPlanter(site, at.planter, at.planter === 0 ? STATION_PLANTER_BEFORE_M : undefined);
+  if (look.planter) pushPlanter(site, at.planter, at.planter === 0 ? boardM + STATION_PLANTER_BEHIND_BOARD_M : undefined);
   // No path of tactile blocks over bare earth.
   if (look.deck !== 'earth') pushGuide(site);
   for (const offset of MAKE_LAMP_POSTS[make]) pushLampPost(site, offset);
