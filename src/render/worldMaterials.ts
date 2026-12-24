@@ -421,7 +421,7 @@ void main() {
     float wet = uWet * rainOn(vWorld);
     bool bare = vKind > 1.5 && vKind < 4.5;
     float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : 0.0;
-    color = soaked(color, wet * (0.5 + 0.5 * soil), soil);
+    color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
     if ((bare || (vKind > 7.5 && vKind < 8.5)) && n.y > 0.5) {
       float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : 0.6;
       color = wetGround(color, vWorld, max(normalize(cameraPosition - vWorld).y, 0.0), gloss, wet);

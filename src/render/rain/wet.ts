@@ -24,6 +24,7 @@ const f = (x: number): string => x.toFixed(4);
 export const WET_GLSL = /* glsl */ `
 #ifndef RAIN_WET
 #define RAIN_WET
+#define WET_GRASS ${f(WET.grass)}
 #define WET_UPRIGHT ${f(WET.upright)}
 #define WET_SPLASH ${f(WET.splash)}
 #define WET_SPLASH_M ${f(WET.splashM)}
@@ -45,7 +46,7 @@ vec2 linePlace(vec3 world) {
   return vec2(uRainAt - world.x, -world.z);
 }
 
-// rich 1 for what soaks up the colour of the wet, 0 for the grass, which is as green as it was.
+// rich 1 for what soaks up the colour of the wet, below 0 for the grass, whose wet blades mirror the grey sky.
 vec3 soaked(vec3 color, float wet, float rich) {
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
   return max(mix(vec3(grey), color, 1.0 + ${f(WET.rich)} * wet * rich), 0.0) * (1.0 - ${f(WET.dark)} * wet);

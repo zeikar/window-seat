@@ -135,7 +135,7 @@ void main() {
     color = mix(uGrassMid, grass, 0.45) * uMeadow * light + lift;
   }
   // Wet by the rain (render/rain/wet.ts).
-  if (uWet > 0.0 && vKind > 0.5) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : 0.0);
+  if (uWet > 0.0 && vKind > 0.5) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

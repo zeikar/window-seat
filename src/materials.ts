@@ -828,7 +828,7 @@ export const RAIN_STREAK = {
 
 /**
  * Wet things (#190, render/rain/wet.ts), by how wet they are (0–1), each its share at the wettest:
- * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps; `upright`: how wet what stands upright is
+ * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps, times `grass` for grass; `upright`: how wet what stands upright is
  *   against what lies open to the sky;
  * - `sheen`, `puddle`: how much of the sky wet ground mirrors, and standing water on it; `patchM`: how broad the puddles lie (m);
  * - `ring`: how plainly the drops' rings show on water, and `splash` on wet ground, out to `splashM`;
@@ -837,6 +837,7 @@ export const RAIN_STREAK = {
 export const WET = {
   dark: 0.36,
   rich: 0.3,
+  grass: -1.6,
   upright: 0.45,
   sheen: 0.45,
   puddle: 0.85,
