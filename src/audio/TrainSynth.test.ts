@@ -4,7 +4,7 @@ import { Noise } from './dsp';
 import { Knocks } from './knocks';
 import { limit } from './limit';
 import { createMotion, predictMotion } from './motion';
-import { MIX } from './tone';
+import { KNOCK, MIX } from './tone';
 import { OWN_FROM } from './train';
 import { BLOCK, TrainSynth } from './TrainSynth';
 
@@ -58,9 +58,49 @@ describe('TrainSynth', () => {
     for (let joint = 50; joint < 60; joint++) {
       const [a, b] = [knock(joint), knock(joint + 1)];
       expect(loudness(a.map((x, i) => x - b[i]!))).toBeGreaterThan(loudness(a) * 0.05);
-      expect(Math.abs(20 * Math.log10(loudness(a) / loudness(b)))).toBeLessThan(4);
+      // As far apart as good joints and bad ones are, and their parts' shares; no more.
+      expect(Math.abs(20 * Math.log10(loudness(a) / loudness(b)))).toBeLessThan(KNOCK.spread.joint + KNOCK.spread.blow + 3);
       expect(knock(joint)).toEqual(a);
     }
+  });
+
+  it("tells a joint's own strength to every wheel that crosses it", () => {
+    const strength = (axle: number, joint: number): number => {
+      const [left, right] = [new Float32Array(RATE / 10), new Float32Array(RATE / 10)];
+      const knocks = new Knocks(RATE, 7, new Noise(1));
+      knocks.strike(axle, joint, CRUISE_SPEED, 0);
+      knocks.add(left, right);
+      return 20 * Math.log10(loudness(left));
+    };
+    const joints = Array.from({ length: 60 }, (_, i) => 100 + i);
+    const [first, second] = [0, 1].map((axle) => {
+      const all = joints.map((joint) => strength(OWN_FROM + axle, joint));
+      const mean = all.reduce((sum, x) => sum + x, 0) / all.length;
+      return all.map((x) => x - mean);
+    }) as [number[], number[]];
+    const dot = (a: number[], b: number[]): number => a.reduce((sum, x, i) => sum + x * b[i]!, 0);
+    expect(dot(first, second) / Math.sqrt(dot(first, first) * dot(second, second))).toBeGreaterThan(0.4);
+  });
+
+  it('swells and rings like a thud: neither a click nor a note', () => {
+    const [left, right] = [new Float32Array(RATE / 4), new Float32Array(RATE / 4)];
+    const sum = new Float32Array(RATE / 4);
+    const knocks = 24;
+    for (let joint = 0; joint < knocks; joint++) {
+      left.fill(0);
+      const knock = new Knocks(RATE, 7, new Noise(joint + 1));
+      knock.strike(OWN_FROM, joint, CRUISE_SPEED, 0);
+      knock.add(left, right);
+      for (let i = 0; i < sum.length; i++) sum[i]! += left[i]! ** 2;
+    }
+    const step = RATE / 500;
+    const power = Array.from({ length: 125 }, (_, k) => sum.subarray(k * step, (k + 1) * step).reduce((a, b) => a + b, 0));
+    const peak = power.indexOf(Math.max(...power));
+    const gone = power.findIndex((p, k) => k > peak && p < power[peak]! / 100);
+    expect(peak * 2).toBeGreaterThanOrEqual(6);
+    expect(peak * 2).toBeLessThanOrEqual(24);
+    expect((gone - peak) * 2).toBeGreaterThan(45);
+    expect((gone - peak) * 2).toBeLessThan(110);
   });
 
   it('sighs once after it stops, and not when the ride begins standing', () => {

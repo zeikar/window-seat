@@ -1,15 +1,24 @@
 import { hash01 } from '../sim/random';
-import { BandPass, runningGain, TAU, type Noise } from './dsp';
+import { BandPass, runningGain, Softener, TAU, type Noise } from './dsp';
 import { createPlace, Placed, placeAt } from './place';
 import { EARS, KNOCK } from './tone';
 import { AXLES } from './train';
 
 const MODES = KNOCK.modes.length;
+const BURSTS = KNOCK.bursts.length;
 /** A knock is over after this many times its longest decay, the later ear's share with it. */
 const RINGS_FOR = 9;
+const LONGEST = Math.max(...[...KNOCK.modes, ...KNOCK.bursts].map((part) => part.decay));
+/** A burst's band is an octave or so, cut twice over so that it stays there. */
+const BURST_Q = 1.2;
+
+/** How far up a part of the knock lies: 0 at the lowest body note, 1 where little is left. */
+const LOWEST = KNOCK.modes[0]!.hz;
+const HIGHEST = 4000;
+const heightOf = (hz: number): number => Math.min(1, Math.max(0, Math.log(hz / LOWEST) / Math.log(HIGHEST / LOWEST)));
 
 /**
- * One axle's knocks, at its place under the train: modes as decaying turning phasors, and a scuff of
+ * One axle's knocks, at its place under the train: modes as decaying turning phasors, and bursts of
  * noise. The next knock takes over from the last, which has long died away: joints are 25 m apart.
  */
 class AxleVoice {
@@ -20,11 +29,15 @@ class AxleVoice {
   private readonly im = new Float64Array(MODES);
   private readonly turnRe = new Float64Array(MODES);
   private readonly turnIm = new Float64Array(MODES);
+  private readonly bursts: readonly BandPass[];
+  private readonly again: readonly BandPass[];
+  private readonly burst = new Float64Array(BURSTS);
+  private readonly burstDecay: Float64Array;
+  /** The swelling, in two stages: it sets on without a corner. */
+  private swell = 0;
   private struck = 0;
-  private strike = 0;
-  private scuff = 0;
-  private scuffDecay = 0;
-  private readonly bite: BandPass;
+  private readonly strike: number;
+  private readonly lid: Softener;
   private readonly placed: Placed;
 
   constructor(
@@ -33,43 +46,52 @@ class AxleVoice {
     private readonly noise: Noise,
     private readonly index: number,
   ) {
-    this.bite = new BandPass(KNOCK.scuff.hz, KNOCK.scuff.q, rate);
-    this.placed = new Placed(placeAt(AXLES[index]!.offset, EARS.floorM, createPlace()), rate);
+    const axle = AXLES[index]!;
+    this.bursts = KNOCK.bursts.map((part) => new BandPass(part.hz, BURST_Q, rate));
+    this.again = KNOCK.bursts.map((part) => new BandPass(part.hz, BURST_Q, rate));
+    this.burstDecay = Float64Array.from(KNOCK.bursts, (part) => Math.exp(-1 / (part.decay * rate)));
+    // What comes from further off comes in softer.
+    this.strike = 1 - Math.exp(-1 / (KNOCK.attack * (1 + axle.loss / 12) * rate));
+    this.lid = new Softener(KNOCK.soft, rate);
+    this.placed = new Placed(placeAt(axle.offset, EARS.floorM, createPlace()), rate);
   }
 
   begin(joint: number, speed: number, wait: number): void {
     const { spread, second } = KNOCK;
     const axle = AXLES[this.index]!;
-    const vary = (salt: number, share: number): number => 1 + share * (hash01(this.seed, joint, 0x6a00 + this.index * 32 + salt) - 0.5);
+    const hash = (salt: number): number => hash01(this.seed, joint, 0x6a00 + salt) - 0.5;
+    const own = (salt: number): number => hash(32 + this.index * 32 + salt);
     const gain = runningGain(speed);
-    const level = KNOCK.level * 10 ** (-axle.loss / 20) * gain * vary(0, spread.level) * (axle.second ? second.louder : 1);
-    const pitch = vary(1, spread.pitch);
-    // How bright the brightest mode is left: struck harder, or lost on the way.
+    const db = spread.joint * hash(0) + spread.blow * own(0) - axle.loss;
+    const level = KNOCK.level * 10 ** (db / 20) * gain * (axle.second ? second.louder : 1);
+    const pitch = 1 + spread.pitch * own(1);
+    // How bright the brightest part is left: struck harder, or lost on the way.
     const top = gain ** KNOCK.harden * 10 ** ((-axle.loss * KNOCK.dulls) / 20) * (axle.second ? second.brighter : 1);
-    let longest = 0;
     for (let m = 0; m < MODES; m++) {
       const mode = KNOCK.modes[m]!;
       const turn = (TAU * mode.hz * pitch) / this.rate;
       const shrink = Math.exp(-1 / (mode.decay * this.rate));
-      this.re[m] = level * mode.level * top ** (m / (MODES - 1)) * vary(4 + m, spread.mode);
+      const share = own(2 + m);
+      // Struck now from above, now from below: no two knocks add their notes up alike.
+      this.re[m] = level * mode.level * top ** heightOf(mode.hz) * (1 + spread.part * share) * (own(14 + m) < 0 ? -1 : 1);
       this.im[m] = 0;
       this.turnRe[m] = Math.cos(turn) * shrink;
       this.turnIm[m] = Math.sin(turn) * shrink;
-      longest = Math.max(longest, mode.decay);
     }
+    for (let b = 0; b < BURSTS; b++) {
+      const part = KNOCK.bursts[b]!;
+      this.burst[b] = level * part.level * top ** heightOf(part.hz) * (1 + spread.part * own(24 + b));
+    }
+    this.swell = 0;
     this.struck = 0;
-    // What comes from further off comes in softer.
-    this.strike = 1 - Math.exp(-1 / (KNOCK.attack * (1 + axle.loss / 4) * vary(2, spread.attack) * this.rate));
-    this.scuff = level * KNOCK.scuff.level * top * vary(3, spread.mode);
-    this.scuffDecay = Math.exp(-1 / (KNOCK.scuff.decay * this.rate));
     this.wait = wait;
-    this.left = Math.ceil((longest * RINGS_FOR + EARS.apart) * this.rate);
+    this.left = Math.ceil((LONGEST * RINGS_FOR + EARS.apart) * this.rate);
   }
 
   /** Adds the knock, if one rings, to both ears. */
   add(left: Float32Array, right: Float32Array): void {
     if (this.left <= 0) return;
-    const { re, im, turnRe, turnIm } = this;
+    const { re, im, turnRe, turnIm, bursts, again, burst, burstDecay } = this;
     const from = Math.min(this.wait, left.length);
     this.wait -= from;
     for (let i = from; i < left.length && this.left > 0; i++, this.left--) {
@@ -81,10 +103,14 @@ class AxleVoice {
         im[m] = a * turnIm[m]! + b * turnRe[m]!;
         sum += b;
       }
-      sum += this.bite.process(this.noise.next()) * this.scuff;
-      this.scuff *= this.scuffDecay;
-      this.struck += (1 - this.struck) * this.strike;
-      this.placed.add(sum * this.struck, left, right, i);
+      const white = this.noise.next();
+      for (let b = 0; b < BURSTS; b++) {
+        sum += again[b]!.process(bursts[b]!.process(white)) * burst[b]!;
+        burst[b]! *= burstDecay[b]!;
+      }
+      this.swell += (1 - this.swell) * this.strike;
+      this.struck += (this.swell - this.struck) * this.strike;
+      this.placed.add(this.lid.process(sum * this.struck), left, right, i);
     }
   }
 }

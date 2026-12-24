@@ -26,9 +26,9 @@ export const EARS = { apart: 0.0003, waitsBelow: 700, lean: 0.72, clear: 16000, 
 /**
  * What a wheel's sound loses on its way to the seat (train.ts), in dB a metre: through floors and
  * frames, `near` for the first `nearM` metres and `far` beyond; and along the open `gangway` between the
- * cars, by which the other car's near wheels come in almost as loud as our own.
+ * cars, by which the other car's near wheels come in only a little softer than our own.
  */
-export const PATH = { near: 2, nearM: 10, far: 0.8, gangway: 0.3 } as const;
+export const PATH = { near: 2, nearM: 10, far: 0.8, gangway: 0.65 } as const;
 
 /** One way a knock rings: pitch, level, and how fast it dies away (to 1/e). */
 export interface Mode {
@@ -38,35 +38,46 @@ export interface Mode {
 }
 
 /**
- * The knock of an axle on a rail joint: "ttadak". A tight body, the floor's; and over it the hard,
- * short part, steel on steel, gone in some 30 ms.
- * - `attack`: how it is struck (s): soft enough not to click in the ear;
- * - `second`: a bogie's second axle, against its first: a touch louder and brighter;
- * - `dulls`: what the way to the seat takes of the brightest mode, for each dB it takes of all;
- * - `spread`: how much each knock differs from the next, as shares, from a hash of its joint;
- * - `harden`: how much brighter it is struck at speed (the high modes' exponent on the speed's gain);
- * - `scuff`: the tread's bite on the rail's end, as noise;
+ * The knock of an axle on a rail joint, as it comes up through the bogie, the floor and the seats: a
+ * thud with a grain, not a click and not a note. The numbers are ours, chosen after measuring real
+ * trains on jointed track: a knock swells in some 10 ms and is gone in 60 to 90.
+ * - `modes`: the body, whose pitches lie too close to be told apart;
+ * - `bursts`: the grain, noise in bands;
+ * - `soft`: softened above this (Hz), as by the floor;
+ * - `attack`: how it swells (s): the springs and the floor soften the blow;
+ * - `second`: a bogie's second axle, against its first;
+ * - `dulls`: what the way to the seat takes of the brightest part, for each dB it takes of all;
+ * - `spread`: how much a knock differs from the next. A joint is good or bad for every wheel (`joint`,
+ *   dB from the best to the worst), each blow falls a little differently (`blow`, dB), and rings with
+ *   other shares of its parts (`part`) and a little higher or lower (`pitch`);
+ * - `harden`: how much brighter it is struck at speed (the brightest part's exponent on the speed's gain);
  * - `faintest`: axles that lose more than this (dB) are not heard.
  */
 export const KNOCK = {
-  level: 0.175,
+  level: 0.0531,
   modes: [
-    { hz: 104, level: 0.75, decay: 0.026 },
-    { hz: 163, level: 1, decay: 0.025 },
-    { hz: 248, level: 0.9, decay: 0.021 },
-    { hz: 392, level: 0.55, decay: 0.015 },
-    { hz: 655, level: 0.42, decay: 0.011 },
-    { hz: 1080, level: 0.36, decay: 0.008 },
-    { hz: 1690, level: 0.36, decay: 0.0075 },
-    { hz: 2310, level: 0.3, decay: 0.0065 },
-    { hz: 3140, level: 0.2, decay: 0.005 },
+    { hz: 122, level: 0.35, decay: 0.055 },
+    { hz: 171, level: 0.7, decay: 0.05 },
+    { hz: 224, level: 1.15, decay: 0.03 },
+    { hz: 287, level: 1, decay: 0.03 },
+    { hz: 338, level: 1, decay: 0.03 },
+    { hz: 431, level: 1.1, decay: 0.036 },
+    { hz: 548, level: 1.1, decay: 0.036 },
+    { hz: 652, level: 0.95, decay: 0.036 },
+    { hz: 745, level: 0.5, decay: 0.038 },
+    { hz: 918, level: 0.35, decay: 0.038 },
   ] satisfies readonly Mode[],
-  attack: 0.0007,
-  second: { louder: 1.16, brighter: 1.3 },
+  bursts: [
+    { hz: 230, level: 68, decay: 0.029 },
+    { hz: 480, level: 60, decay: 0.038 },
+    { hz: 900, level: 17, decay: 0.048 },
+  ] satisfies readonly Mode[],
+  soft: 1000,
+  attack: 0.0028,
+  second: { louder: 1.05, brighter: 1.1 },
   dulls: 0.9,
-  spread: { level: 0.25, mode: 0.5, pitch: 0.04, attack: 0.5 },
+  spread: { joint: 9, blow: 4, part: 0.7, pitch: 0.05 },
   harden: 0.9,
-  scuff: { hz: 2300, q: 0.7, level: 0.55, decay: 0.005 },
   faintest: 60,
 } as const;
 
@@ -76,14 +87,16 @@ export const KNOCK = {
  */
 export const ROLLING = {
   bands: [
-    { hz: 46, q: 0.9, level: 0.5, power: 0.8, drift: 2.5, wave: 47 },
-    { hz: 92, q: 0.9, level: 0.42, power: 0.9, drift: 3, wave: 31 },
-    { hz: 178, q: 0.8, level: 0.25, power: 1, drift: 3, wave: 23 },
-    { hz: 340, q: 0.7, level: 0.11, power: 1.3, drift: 2.5, wave: 37 },
-    { hz: 700, q: 0.6, level: 0.026, power: 1.7, drift: 2, wave: 61 },
+    { hz: 63, q: 1.1, level: 0.0651, power: 0.8, drift: 2.5, wave: 47 },
+    { hz: 125, q: 1.1, level: 0.0783, power: 0.9, drift: 3, wave: 31 },
+    { hz: 250, q: 1.1, level: 0.0482, power: 1, drift: 3, wave: 23 },
+    { hz: 500, q: 1.1, level: 0.18, power: 1.1, drift: 2.5, wave: 37 },
+    { hz: 950, q: 1.1, level: 0.0972, power: 1.3, drift: 2.5, wave: 53 },
   ],
-  /** Softened above this (Hz), so that an hour of it never hisses. */
-  soft: 520,
+  /** Softened above this (Hz), twice over, so that an hour of it never hisses. */
+  soft: 1600,
+  /** What is left of the wind and the wheels' hiss, up above. */
+  air: { hz: 6500, q: 0.7, level: 0.00476, power: 1.5 },
   /**
    * The ears' share of noise of their own, against what both hear: none for the bands under `from`
    * (Hz). No wider, or a phone's one speaker would lose it.
@@ -99,7 +112,7 @@ export const ROLLING = {
  * so that it climbs with the speed and falls back at each change to fewer.
  */
 export const DRIVE = {
-  level: 0.23,
+  level: 0.17,
   /** The rolling takes over: from the first speed to the second (m/s) the song falls to `far` of itself. */
   fades: { from: 4, to: 15, far: 0.17 },
   /**
@@ -179,7 +192,7 @@ export const BRAKE = {
  * The whole mix: `level` brings it to about −20 LUFS on a ride; `knee` is how high (of full scale)
  * the limiter lets it through untouched, and `ceiling` what no sample passes (about −1 dB).
  */
-export const MIX = { level: 2.05, knee: 0.65, ceiling: 0.88 } as const;
+export const MIX = { level: 1.55, knee: 0.65, ceiling: 0.88 } as const;
 
 /** The carriage around the listener: a short, soft echo, and shut windows. */
 export const CABIN = {

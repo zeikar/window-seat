@@ -1,5 +1,5 @@
 import { valueNoise1D } from '../sim/random';
-import { approach, BandPass, runningGain, smoothstep, TAU, type Noise } from './dsp';
+import { approach, BandPass, runningGain, smoothstep, Softener, type Noise } from './dsp';
 import { BRAKE, ROLLING } from './tone';
 
 /** Filtered noise with a level that glides over each block. */
@@ -33,9 +33,9 @@ export class Rolling {
   private readonly still: Hiss;
   private readonly rub: readonly Hiss[];
   private readonly sigh: Hiss;
-  private readonly soften: number;
-  private softMiddle = 0;
-  private softSide = 0;
+  private readonly softMiddle: Softener;
+  private readonly softSide: Softener;
+  private readonly air: Hiss;
   private wasMoving = false;
   /** Time since the train came to a stand (s). */
   private stood = Infinity;
@@ -46,7 +46,9 @@ export class Rolling {
     private readonly seed: number,
     private readonly noise: Noise,
   ) {
-    this.soften = approach(1 / rate, 1 / (TAU * ROLLING.soft));
+    this.softMiddle = new Softener(ROLLING.soft, rate);
+    this.softSide = new Softener(ROLLING.soft, rate);
+    this.air = new Hiss(ROLLING.air.hz, ROLLING.air.q, rate);
     this.bands = ROLLING.bands.map((band) => ({
       middle: new Hiss(band.hz, band.q, rate),
       side: new Hiss(band.hz, band.q, rate),
@@ -74,9 +76,10 @@ export class Rolling {
     }
     this.still.add(middle, noise, ROLLING.still.level);
     for (let i = 0; i < left.length; i++) {
-      middle[i] = this.softMiddle += (middle[i]! - this.softMiddle) * this.soften;
-      side[i] = this.softSide += (side[i]! - this.softSide) * this.soften;
+      middle[i] = this.softMiddle.process(middle[i]!);
+      side[i] = this.softSide.process(side[i]!);
     }
+    this.air.add(middle, noise, moving * ROLLING.air.level * pace ** ROLLING.air.power);
 
     this.braking += (braking - this.braking) * approach(dt, 0.3);
     const { rub, sigh } = BRAKE;

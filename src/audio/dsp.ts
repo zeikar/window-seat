@@ -46,6 +46,23 @@ export class BandPass {
   }
 }
 
+/** Takes the top off a sound: two poles in a row, 12 dB an octave above `hz`. */
+export class Softener {
+  private readonly share: number;
+  private a = 0;
+  private b = 0;
+
+  constructor(hz: number, sampleRate: number) {
+    this.share = approach(1 / sampleRate, 1 / (TAU * hz));
+  }
+
+  process(x: number): number {
+    this.a += (x - this.a) * this.share;
+    this.b += (this.a - this.b) * this.share;
+    return this.b;
+  }
+}
+
 /** 0 up to `a`, 1 from `b`, smooth between. */
 export function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
