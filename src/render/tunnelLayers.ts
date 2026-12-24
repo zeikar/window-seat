@@ -491,7 +491,7 @@ void main() {
       vNormalW = mat3(modelMatrix) * n;
       vOnHill = vec3(position.xy, -position.z);
       vStone = 1.0;
-      vFace = vec3(abs(n.x) > 0.5 ? -position.z : position.x, position.y, abs(n.x) > 0.5 ? faceTop(-position.z) - position.y : 0.0);
+      vFace = vec3(abs(n.x) > 0.5 ? -position.z : position.x, position.y, faceTop(-position.z) - position.y);
     #endif
     return;
   }
