@@ -104,6 +104,8 @@ void main() {
   // Over the edge of a valley the land's own grass runs on, some way down its side and here more, there less.
   float land = 0.0;
   if (vKind > 1.5 && vEdge < CREEP_M) land = 1.0 - smoothstep(0.35, 1.0, vEdge / (CREEP_M * (0.3 + 0.7 * creep(vLocal.y))));
+  // It lies there as flat as before the edge, so a low sun leaves the slope along the tongues too and not along a rule.
+  n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land)); // palette-guard: not a colour
   #ifdef SURFACE_ENV_MAP
     if (vKind > 0.5) form = (sandy ? FORM_SAND : FORM_MEADOW) * landForm(landClumps(vLocal, sandy ? 1.0 : MEADOW_SWELL));
     if (land > 0.0) form = mix(form, FORM_GRASS * landForm(landClumps(vLocal, 1.0)), land);
