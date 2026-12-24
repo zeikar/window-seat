@@ -115,6 +115,18 @@ describe('import guard', () => {
     expect(problems).toEqual([]);
   });
 
+  it('keeps src/audio free of three, src/render and src/ui', () => {
+    const files = tsFiles(join(SRC, 'audio'));
+    expect(files).toContain(join(SRC, 'audio', 'TrainSynth.ts'));
+    const problems = files.flatMap((file) =>
+      importSpecifiers(readFileSync(file, 'utf8'))
+        .map((specifier) => violation(file, specifier))
+        .filter((v): v is string => v !== null)
+        .map((v) => `${relative(SRC, file)} ${v}`),
+    );
+    expect(problems).toEqual([]);
+  });
+
   it('keeps src/render free of src/ui', () => {
     const files = tsFiles(join(SRC, 'render'));
     expect(files).toContain(join(SRC, 'render', 'Engine.ts'));
