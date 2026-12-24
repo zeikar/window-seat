@@ -1,8 +1,8 @@
 import { hash01 } from '../sim/random';
 import { BandPass, runningGain, Softener, TAU, type Noise } from './dsp';
-import { createPlace, Placed, placeAt } from './place';
+import { createPlace, Placed, placeAt, type Placing } from './place';
 import { EARS, KNOCK, type Blow } from './tone';
-import { AXLES } from './train';
+import { AXLES, type HeardAxle } from './train';
 
 const MODES = KNOCK.modes.length;
 const BURSTS = KNOCK.bursts.length;
@@ -18,11 +18,11 @@ const HIGHEST = 4000;
 const heightOf = (hz: number): number => Math.min(1, Math.max(0, Math.log(hz / LOWEST) / Math.log(HIGHEST / LOWEST)));
 
 /**
- * One axle's knocks, at its place under the train: modes as decaying turning phasors, and bursts of
+ * One axle's knocks, put where `placed` has them: modes as decaying turning phasors, and bursts of
  * noise. The next knock takes over from the last, which has long died away: joints are 50 m apart, and a
  * turnout's strikes some 10 m.
  */
-class AxleVoice {
+export class AxleVoice {
   /** Samples left to ring, and to wait before it begins. */
   private left = 0;
   private wait = 0;
@@ -39,28 +39,28 @@ class AxleVoice {
   private struck = 0;
   private readonly strike: number;
   private readonly lid: Softener;
-  private readonly placed: Placed;
 
   constructor(
     private readonly rate: number,
     private readonly seed: number,
     private readonly noise: Noise,
+    /** Its number in its train. */
     private readonly index: number,
+    private readonly axle: Pick<HeardAxle, 'loss' | 'second'>,
+    private readonly placed: Placing,
   ) {
-    const axle = AXLES[index]!;
     this.bursts = KNOCK.bursts.map((part) => new BandPass(part.hz, BURST_Q, rate));
     this.again = KNOCK.bursts.map((part) => new BandPass(part.hz, BURST_Q, rate));
     this.burstDecay = Float64Array.from(KNOCK.bursts, (part) => Math.exp(-1 / (part.decay * rate)));
     // What comes from further off comes in softer.
     this.strike = 1 - Math.exp(-1 / (KNOCK.attack * (1 + axle.loss / 12) * rate));
     this.lid = new Softener(KNOCK.soft, rate);
-    this.placed = new Placed(placeAt(axle.offset, EARS.floorM, createPlace()), rate);
   }
 
   /** `blow`: what is struck, against a rail joint. */
   begin(joint: number, speed: number, wait: number, blow: Blow): void {
     const { spread, second } = KNOCK;
-    const axle = AXLES[this.index]!;
+    const { axle } = this;
     const hash = (salt: number): number => hash01(this.seed, joint, 0x6a00 + salt) - 0.5;
     const own = (salt: number): number => hash(32 + this.index * 32 + salt);
     const gain = runningGain(speed);
@@ -125,7 +125,7 @@ export class Knocks {
   private readonly voices: readonly AxleVoice[];
 
   constructor(rate: number, seed: number, noise: Noise) {
-    this.voices = AXLES.map((_, index) => new AxleVoice(rate, seed, noise, index));
+    this.voices = AXLES.map((axle, index) => new AxleVoice(rate, seed, noise, index, axle, new Placed(placeAt(axle.offset, EARS.floorM, createPlace()), rate)));
   }
 
   /** An axle (of AXLES) knocks at a joint, `wait` samples from now, or gives another `blow`. */

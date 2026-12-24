@@ -3,7 +3,7 @@ import { approach, BandPass, runningGain, smoothstep, Softener, type Noise } fro
 import { BRAKE, ROLLING } from './tone';
 
 /** Filtered noise with a level that glides over each block. */
-class Hiss {
+export class Hiss {
   private readonly filter: BandPass;
   private level = 0;
 
