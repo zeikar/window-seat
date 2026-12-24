@@ -1,0 +1,48 @@
+import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
+import type { SoundGraph } from './graph';
+import type { SoundingCrew } from './RideSound';
+import type { Hour } from './stop/insects';
+import { Stops, type HeardRide, type HeardStation } from './stop/Stops';
+import { StopSound } from './stop/StopSound';
+import { Workshop } from './stop/Workshop';
+import { Booth } from './voice/Booth';
+import { CarriageSpeakers } from './voice/CarriageSpeakers';
+import { Crew } from './voice/Crew';
+import type { CrewedRide } from './voice/timetable';
+
+/** How far the loudspeaker muffles the voice, 0–1: a station's name is made out by someone who knows it. */
+const MUFFLE = 0.6;
+
+export interface AboardOptions {
+  readonly ride: CrewedRide & HeardRide;
+  readonly seed: number;
+  /** The first station whose stop lies strictly beyond a distance (m). */
+  readonly stationAfter: (distance: number) => HeardStation;
+  /** The station the ride opens at, if it does at any. */
+  readonly opensAt: number | null;
+  /** The hour outside. */
+  readonly hour: () => Hour;
+}
+
+/** Brings the guard's voice and the stations' own sounds into a sound that has just been made. */
+export function aboard({ context, beside, ride: bus }: SoundGraph, { ride, seed, stationAfter, opensAt, hour }: AboardOptions): SoundingCrew {
+  const line = { seed, stationAfter, opensAt };
+  const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
+  const stops = new Stops({
+    ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound: new StopSound(context, beside),
+  });
+  return {
+    frame(dt) {
+      crew.frame(ride, dt);
+      stops.frame(ride);
+    },
+    hush() {
+      crew.hush();
+      stops.hold();
+    },
+    close() {
+      crew.close();
+      stops.close();
+    },
+  };
+}
