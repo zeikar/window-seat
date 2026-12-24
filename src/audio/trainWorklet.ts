@@ -27,7 +27,10 @@ class TrainProcessor extends AudioWorkletProcessor {
     super();
     this.synth = new TrainSynth({ sampleRate, ...options.processorOptions });
     this.outside = new OutsideSynth({ sampleRate, ...options.processorOptions });
-    this.port.onmessage = ({ data }: MessageEvent<Word>) => this.outside.tell(data);
+    this.port.onmessage = ({ data }: MessageEvent<Word>) => {
+      this.outside.tell(data);
+      if (data.scenery) this.synth.follower.strikes = data.scenery.strikes;
+    };
   }
 
   process(_inputs: unknown, outputs: Float32Array[][], params: MotionParams): boolean {

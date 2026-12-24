@@ -1,5 +1,6 @@
 import { featuresIn, type StationFeature } from '../../world/line';
 import { crossingSignal } from '../../world/crossings';
+import { strikesOf } from '../../world/loop';
 import { shoreLateral } from '../../world/coast';
 import { landUseAt, type ParcelKind } from '../../world/landuse';
 import { hash01 } from '../../sim/random';
@@ -16,7 +17,7 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
     frogs: perches(seed, FROGS, WET, [], YARD_GRASS_M, from, to),
     trees: perches(seed, CICADAS, TREES, stations, YARD_TREES_M, from, to),
     crickets: perches(seed, CRICKETS, GRASS, stations, YARD_GRASS_M, from, to),
-    crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as Span[], facing: [] as Span[],
+    crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as Span[], facing: [] as Span[], strikes: stations.flatMap(strikesOf),
     shoreFrom: from,
     shore: Float32Array.from({ length: Math.ceil((to - from) / SHORE_EVERY_M) + 1 }, (_, i) => shoreLateral(seed, Math.max(0, from + i * SHORE_EVERY_M)) ?? NaN),
   };

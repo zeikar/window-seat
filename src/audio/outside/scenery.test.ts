@@ -3,6 +3,7 @@ import { crossingSignal } from '../../world/crossings';
 import { shoreLateral } from '../../world/coast';
 import { landUseAt } from '../../world/landuse';
 import { featuresIn, type DoorSide } from '../../world/line';
+import { strikesOf } from '../../world/loop';
 import { cover, shoreAt, type Perches } from './scenery';
 import { sceneryBetween } from './survey';
 
@@ -11,7 +12,7 @@ const SEEDS = [1, 2, 7, 11977];
 describe('sceneryBetween', () => {
   it('is what the line has there, each thing at its own place', () => {
     for (const seed of SEEDS) {
-      const { crossings, tunnels, bridges, platforms, facing } = sceneryBetween(seed, 3000, 6000);
+      const { crossings, tunnels, bridges, platforms, facing, strikes } = sceneryBetween(seed, 3000, 6000);
       const line = featuresIn(seed, 2750, 6250);
       const of = (kind: string): unknown[] => line.filter((f) => f.kind === kind).map(({ start, end }) => ({ start, end }));
       expect(tunnels).toEqual(of('tunnel'));
@@ -19,6 +20,7 @@ describe('sceneryBetween', () => {
       const stations = (doors: DoorSide): unknown[] => line.flatMap((f) => (f.kind === 'station' && f.doors === doors ? [{ start: f.start, end: f.end }] : []));
       expect(platforms).toEqual(stations('right'));
       expect(facing).toEqual(stations('left'));
+      expect(strikes).toEqual(line.flatMap((f) => (f.kind === 'station' ? strikesOf(f) : [])));
       expect(crossings.map(({ post }) => post)).toEqual(line.flatMap((f) => (f.kind === 'crossing' ? [crossingSignal(f.roadStart, f.roadEnd).postX] : [])));
     }
   });

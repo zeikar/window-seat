@@ -82,6 +82,24 @@ export const KNOCK = {
   faintest: 60,
 } as const;
 
+/** What a wheel strikes, against a rail joint: how much louder (dB), how much brighter, and how far one is from another (dB). */
+export interface Blow {
+  readonly db: number;
+  readonly brighter: number;
+  readonly spread: number;
+}
+
+/**
+ * A turnout's strikes (world/loop.ts), each the knock of KNOCK struck otherwise. The blades' tips are only
+ * brushed. The frog is a gap with a hard edge: a little louder than a good joint, and brighter. Measured under a
+ * train leaving Paris over many turnouts, some four to six blows come a second, the hard ones some 6 dB over
+ * the middle ones, each gone in 60 to 100 ms.
+ */
+export const TURNOUT: Readonly<Record<'blades' | 'frog', Blow>> = {
+  blades: { db: -4.5, brighter: 1.05, spread: 2 },
+  frog: { db: 2, brighter: 1.35, spread: 3 },
+};
+
 /**
  * The rolling: noise through a few broad bands. Each band's level grows with the speed by its own
  * power, and drifts by `drift` (dB) along the line over about `wave` metres, as the track does.

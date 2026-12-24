@@ -20,9 +20,11 @@ import {
   SWAY_ROLL_RAD,
   SWAY_ROLL_WAVELENGTH_M,
   SWAY_ROLL_WOBBLE_WAVELENGTH_M,
+  TURNOUT_JOLT,
 } from '../config';
+import type { Strike } from '../world/loop';
 
-// Carriage sway and the rail-joint bump, as pure functions of the ride's distance and speed.
+// Carriage sway, the rail-joint bump and a turnout's, as pure functions of the ride's distance and speed.
 //
 // Everything is a function of the distance travelled, never of wall time: the phase of the sway
 // and the place of every jolt come from where the train is on the line, so any frame rate
@@ -41,10 +43,12 @@ export interface SwayPose {
    * negative nodding down. It rocks the world outside against the interior.
    */
   nod: number;
+  /** Sideways offset (m), towards the window positive: a turnout's nudge. */
+  side: number;
 }
 
 export function createSwayPose(): SwayPose {
-  return { roll: 0, pitch: 0, heave: 0, nod: 0 };
+  return { roll: 0, pitch: 0, heave: 0, nod: 0, side: 0 };
 }
 
 /**
@@ -111,6 +115,44 @@ function railJointPitch(distance: number): number {
   return sum;
 }
 
+/** Nothing lies in the track but its joints. */
+const PLAIN: readonly Strike[] = [];
+
+/** Beyond this many rises a jolt has died away. */
+const JOLT_ENDS = 16;
+
+/**
+ * The knock of a turnout's strikes at the seat, against a joint's ({@link railJointBump}): the same axles, each jolting
+ * as it passes one. `byBogie` signs it as {@link railJointPitch}.
+ */
+export function strikeBump(strikes: readonly Strike[], distance: number, byBogie = false): number {
+  let sum = 0;
+  for (let s = 0; s < strikes.length; s++) {
+    const { kind, at } = strikes[s]!;
+    for (let a = 0; a < AXLES.length; a++) {
+      const { offset, weight } = AXLES[a]!;
+      const past = distance + offset - at;
+      if (past > 0 && past < JOLT_ENDS * BUMP_RISE_M) sum += TURNOUT_JOLT.knock[kind] * weight * jolt(past) * (byBogie ? Math.sign(offset) : 1);
+    }
+  }
+  return sum;
+}
+
+/** How far the strikes nudge the body towards the window, 1 being the whole nudge of the nearest axle. */
+export function strikeNudge(strikes: readonly Strike[], distance: number): number {
+  const { lean, riseM } = TURNOUT_JOLT;
+  let sum = 0;
+  for (let s = 0; s < strikes.length; s++) {
+    const { kind, at } = strikes[s]!;
+    for (let a = 0; a < AXLES.length; a++) {
+      const { offset, weight } = AXLES[a]!;
+      const past = distance + offset - at;
+      if (past > 0 && past < JOLT_ENDS * riseM) sum += lean[kind] * weight * jolt((past * BUMP_RISE_M) / riseM);
+    }
+  }
+  return sum;
+}
+
 const TAU = Math.PI * 2;
 
 /** The body roll's shape along the line: two incommensurate waves, within ±1. */
@@ -129,25 +171,28 @@ function swayScale(speed: number, amount: number): number {
 /**
  * The carriage's pose at a ride distance and speed, written into `target` (no allocation).
  * `amount` scales everything: 1 is the full motion, 0 turns it off (reduced motion), whatever
- * the speed. At speed 0 the pose is at rest.
+ * the speed. At speed 0 the pose is at rest. `strikes` are those of the turnouts about (world/loop.ts).
  */
-export function swayPose(distance: number, speed: number, amount: number, target: SwayPose): SwayPose {
+export function swayPose(distance: number, speed: number, amount: number, target: SwayPose, strikes: readonly Strike[] = PLAIN): SwayPose {
   const gain = swayScale(speed, amount);
   if (gain === 0 || !Number.isFinite(distance)) {
     target.roll = 0;
     target.pitch = 0;
     target.heave = 0;
     target.nod = 0;
+    target.side = 0;
     return target;
   }
   const heave = Math.sin((TAU * distance) / SWAY_HEAVE_WAVELENGTH_M + 0.7);
-  const bump = railJointBump(distance);
+  const bump = railJointBump(distance) + strikeBump(strikes, distance);
+  const nudge = strikeNudge(strikes, distance);
   // A wheel dropping over the joint gap jolts the body down, dips the end it is under, and
   // nods the view down for a moment.
-  target.roll = gain * SWAY_ROLL_RAD * rollShape(distance);
+  target.roll = gain * (SWAY_ROLL_RAD * rollShape(distance) + TURNOUT_JOLT.rollRad * nudge);
   target.heave = gain * (SWAY_HEAVE_M * heave - BUMP_HEAVE_M * bump);
-  target.pitch = -gain * BUMP_PITCH_RAD * railJointPitch(distance);
+  target.pitch = -gain * BUMP_PITCH_RAD * (railJointPitch(distance) + strikeBump(strikes, distance, true));
   target.nod = -gain * BUMP_NOD_RAD * bump;
+  target.side = gain * TURNOUT_JOLT.sideM * nudge;
   return target;
 }
 
@@ -187,6 +232,20 @@ function knockRing(distance: number, speed: number, period: number): number {
   return sum;
 }
 
+/** How a turnout's nudges ring a strap across the car: each axle's, timed by how long ago at this speed (> 0). */
+function nudgeRing(strikes: readonly Strike[], distance: number, speed: number, period: number): number {
+  let sum = 0;
+  for (let s = 0; s < strikes.length; s++) {
+    const { kind, at } = strikes[s]!;
+    for (let a = 0; a < AXLES.length; a++) {
+      const { offset, weight } = AXLES[a]!;
+      const past = distance + offset - at;
+      if (past > 0) sum += TURNOUT_JOLT.lean[kind] * weight * ring(past / speed, period);
+    }
+  }
+  return sum;
+}
+
 /** A per-strap fraction in [0, 1), so neighbouring straps never swing in step. */
 function strapFraction(index: number): number {
   const x = Math.abs(index * 0.6180339887498949 + 0.31);
@@ -197,7 +256,7 @@ function strapFraction(index: number): number {
  * The swing of hanging strap `index` at a ride distance and speed, written into `target` (no
  * allocation). A pure function of (distance, speed, amount, index): each strap trails the
  * body's sway by a short pendulum lag (a little different per strap) and rings after every
- * rail-joint knock. Zero at speed 0 or with the motion off; small and bounded otherwise.
+ * rail-joint knock, and across the car after a turnout's nudge. Zero at speed 0 or with the motion off; small and bounded otherwise.
  */
 export function strapSwing(
   distance: number,
@@ -205,6 +264,7 @@ export function strapSwing(
   amount: number,
   index: number,
   target: StrapSwing,
+  strikes: readonly Strike[] = PLAIN,
 ): StrapSwing {
   const gain = swayScale(speed, amount);
   if (gain === 0 || !Number.isFinite(distance)) {
@@ -217,7 +277,7 @@ export function strapSwing(
   const lagged = distance - speed * STRAP_LAG_S * (0.8 + 0.4 * f);
   const period = STRAP_PERIOD_S * (0.9 + 0.2 * f);
   // Hanging free, it swings against the body's roll.
-  target.across = -gain * STRAP_SWAY_ACROSS_RAD * rollShape(lagged);
+  target.across = -gain * (STRAP_SWAY_ACROSS_RAD * rollShape(lagged) + TURNOUT_JOLT.strapRad * nudgeRing(strikes, distance, speed, period));
   target.along =
     gain *
     (STRAP_KNOCK_RAD * knockRing(distance, speed, period) +

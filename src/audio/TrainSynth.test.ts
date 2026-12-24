@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE_SPEED, SPEED_MAX } from '../config';
+import { beat, pitch } from '../testing/notes';
+import type { Strike } from '../world/loop';
 import { Noise } from './dsp';
 import { Knocks } from './knocks';
 import { limit } from './limit';
 import { createMotion, predictMotion } from './motion';
-import { KNOCK, MIX } from './tone';
-import { OWN_FROM } from './train';
+import { KNOCK, MIX, TURNOUT } from './tone';
+import { AXLES, OWN_FROM } from './train';
 import { BLOCK, TrainSynth } from './TrainSynth';
 
 const RATE = 48_000;
@@ -80,6 +82,50 @@ describe('TrainSynth', () => {
     }) as [number[], number[]];
     const dot = (a: number[], b: number[]): number => a.reduce((sum, x, i) => sum + x * b[i]!, 0);
     expect(dot(first, second) / Math.sqrt(dot(first, first) * dot(second, second))).toBeGreaterThan(0.4);
+  });
+
+  it('strikes a frog harder than a good joint and the blades softer, dry both', () => {
+    const blow = (kind: keyof typeof TURNOUT | null, place: number): Float32Array => {
+      const [left, right] = [new Float32Array(RATE / 4), new Float32Array(RATE / 4)];
+      const knocks = new Knocks(RATE, 7, new Noise(place));
+      knocks.strike(OWN_FROM, place, 33 / 3.6, 0, kind ? TURNOUT[kind] : undefined);
+      knocks.add(left, right);
+      return left;
+    };
+    const places = Array.from({ length: 24 }, (_, i) => 1000 + i);
+    const strength = (kind: keyof typeof TURNOUT | null): number => places.reduce((sum, at) => sum + 20 * Math.log10(loudness(blow(kind, at))), 0) / places.length;
+    expect(strength('frog')).toBeGreaterThan(strength(null) + 1);
+    expect(strength('frog')).toBeLessThan(strength(null) + 6);
+    expect(strength('blades')).toBeLessThan(strength(null) - 2);
+    // No more of a note or a tick than the joints' knocks have.
+    const mean = (kind: keyof typeof TURNOUT | null, of: (x: Float32Array) => number): number => places.reduce((sum, at) => sum + of(blow(kind, at)), 0) / places.length;
+    for (const kind of ['blades', 'frog'] as const) {
+      expect(mean(kind, pitch)).toBeLessThan(mean(null, pitch) + 0.05);
+      expect(mean(kind, beat)).toBeLessThan(mean(null, beat) + 0.05);
+    }
+  });
+
+  it('gives every wheel over a turnout its blow, and none where it is told of none', () => {
+    const place = 1230;
+    const run = (strikes: readonly Strike[]): Float32Array => {
+      const synth = new TrainSynth({ sampleRate: RATE, seed: 7 });
+      synth.follower.strikes = strikes;
+      const motion = createMotion();
+      const out = new Float32Array(BLOCK * 2000);
+      for (let at = 0; at < out.length; at += BLOCK) {
+        predictMotion({ distance: place - 25, speed: 9, acceleration: 0, targetSpeed: SPEED_MAX }, at / RATE, motion);
+        synth.render(motion, out.subarray(at, at + BLOCK), new Float32Array(BLOCK));
+      }
+      return out;
+    };
+    const plain = run([]);
+    const frog = run([{ kind: 'frog', at: place }]);
+    const added = frog.map((x, i) => x - plain[i]!);
+    const own = AXLES.slice(OWN_FROM, OWN_FROM + 4).map(({ offset }) => (25 - offset) / 9);
+    for (const t of own) {
+      const at = Math.round(t * RATE);
+      expect(loudness(added, at, at + RATE * 0.06)).toBeGreaterThan(3 * loudness(added, at - RATE * 0.06, at - RATE * 0.005));
+    }
   });
 
   it('swells and rings like a thud: neither a click nor a note', () => {
