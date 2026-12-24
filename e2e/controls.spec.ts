@@ -591,9 +591,11 @@ test.describe('fullscreen', () => {
 
 /**
  * Pause the installed clock. It follows real time until then, and pauseAt refuses a time gone by:
- * so to a minute on, which no busy machine takes between the two calls.
+ * so to a minute on, which no busy machine takes between the two calls. That is past the controls' first
+ * showing, some seconds from the first picture (e2e/firstVisit.spec.ts), which is waited for.
  */
 async function pauseClock(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 60_000);
 }

@@ -2,11 +2,21 @@
 
 > The next station is somewhere you've never been.
 
+[![The ride at golden hour: a village and its utility poles sliding past the window of a local train](docs/images/ride.webp)](https://zeikar.dev/window-seat/)
+
+**[Take a seat → zeikar.dev/window-seat](https://zeikar.dev/window-seat/)**
+
 A Japanese local train ride in the browser. You sit at the window while rice paddies, utility poles, level crossings, small stations, sea coast and mountain tunnels slide past, procedurally generated from a seed and shaded like a hand-painted anime background. No destination, no timetable. Just the next station.
 
 A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere). Built with Vite, TypeScript and Three.js.
 
 **Status:** Phases 1 (the ride) and 2 (the line) are complete and live at **<https://zeikar.dev/window-seat/>**, and the look overhaul ([#44](https://github.com/zeikar/window-seat/issues/44)) is under way.
+
+| | |
+|---|---|
+| ![A small station on a summer afternoon, towering clouds behind it](docs/images/station-day.jpg) | ![The sea at golden hour behind a sandy beach](docs/images/coast-evening.jpg) |
+| ![Another train standing across the platform, the station's name board seen through its windows](docs/images/meeting.jpg) | ![Flooded paddies and a farm track in the evening light](docs/images/paddies-evening.jpg) |
+| ![A village at dusk, a few windows lit](docs/images/village-dusk.jpg) | ![A station at night, lit by its vending machine](docs/images/station-night.jpg) |
 
 - **The ride.** Opening the page puts you on the bench of a commuter car on a summer afternoon, with ad posters above, hanging straps, sunlight across the moquette seats and a big window. The train stands at a small fictional station, its name board in kanji with the reading in hiragana and romaji above a bench, a vending machine and a notice board, and pulls away on its own; it slows into the next ones, stops with the window on the platform and departs again. At some of them the doors open on the other side, and the window looks across a second track at the platform there, with its little waiting hut. The car sways and knocks over the rail joints. Within about five minutes of loading, every ride has passed a crossing, a village and a tunnel and stopped at a station.
 - **The line.** Generated from a seed: utility poles with insulators, transformers and sagging wires, level crossings with hooded lamps that flash red in turn and striped barriers, tunnels where the glass shows a faint reflection of the carriage, river valleys crossed on bridges, and the coast. The stretches blend into each other. The seed is written into the URL (`?seed=`), so a link replays the same line.
@@ -36,7 +46,7 @@ Run `npx playwright install chromium` once before the first e2e run.
 
 ## Assets and licences
 
-Every asset is original except the one listed below, the font. The rest is procedural: no texture, model or other image file is shipped. The scenery comes from the generator ([src/world/](src/world/)), textures and their normal and roughness maps are painted in code at startup, the sky and the light are computed, scene colours live in [src/palette.ts](src/palette.ts) and material parameters in [src/materials.ts](src/materials.ts). Any open-licence asset added later is listed here with its source and licence.
+Every asset is original except the one listed below, the font. The rest is procedural: the ride loads no texture, model or other image file. The two pictures shipped beside it are our own: [public/share.jpg](public/share.jpg), which a shared link shows, is a render of the ride itself (seed 12, 3230 m along, golden hour, High), and [src/assets/icon.svg](src/assets/icon.svg), the tab's icon, is drawn by hand. (The pictures on this page are the ride's own.) The scenery comes from the generator ([src/world/](src/world/)), textures and their normal and roughness maps are painted in code at startup, the sky and the light are computed, scene colours live in [src/palette.ts](src/palette.ts) and material parameters in [src/materials.ts](src/materials.ts). Any open-licence asset added later is listed here with its source and licence.
 
 | Asset | Source | Licence |
 |---|---|---|
