@@ -35,7 +35,7 @@ Run `npx playwright install chromium` once before the first e2e run.
 
 ## Assets and licences
 
-Every asset is original except the one listed below, the font. The rest is procedural: no texture, model or other image file is shipped. The scenery comes from the generator ([src/world/](src/world/)), textures and their normal and roughness maps are painted in code at startup, the sky and the light are computed, scene colours live in [src/palette.ts](src/palette.ts) and material parameters in [src/materials.ts](src/materials.ts). Any open-licence asset added later is listed here with its source and licence.
+Every asset is original except the one listed below, the font. The rest is procedural: the ride loads no texture, model or other image file. The two pictures shipped beside it are our own: [public/share.jpg](public/share.jpg), which a shared link shows, is a render of the ride itself (seed 12, 3230 m along, golden hour, High), and [src/assets/icon.svg](src/assets/icon.svg), the tab's icon, is drawn by hand. The scenery comes from the generator ([src/world/](src/world/)), textures and their normal and roughness maps are painted in code at startup, the sky and the light are computed, scene colours live in [src/palette.ts](src/palette.ts) and material parameters in [src/materials.ts](src/materials.ts). Any open-licence asset added later is listed here with its source and licence.
 
 | Asset | Source | Licence |
 |---|---|---|
