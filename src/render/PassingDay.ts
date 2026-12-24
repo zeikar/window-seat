@@ -46,6 +46,13 @@ export class PassingDay {
     return this.way !== null;
   }
 
+  /** The station whose hour it is now, as nearly as one is, or that the rider chose; null for an hour that is none of them. */
+  get hour(): number | null {
+    const { clock } = this.options;
+    if (!this.passes || this.way !== null) return this.at;
+    return clock.share < 0.5 ? clock.from : clock.to;
+  }
+
   /** Hold a station's hour from now on, coming to it from the one in force. */
   hold(at: number): void {
     const { clock } = this.options;

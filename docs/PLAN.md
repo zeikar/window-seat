@@ -109,7 +109,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Seasons: flooded spring paddies with cherry trees, summer cumulonimbus, golden autumn rice and maples, winter snow
 - [ ] Sea coast stretches, river bridges with the view dropping away
 - [ ] Small shrines with a torii at the edge of a wood
-- [ ] Procedural soundscape with Web Audio, muted by default: the train's own sound with the rail joints (#161) and the guard's announcements (#163) are done; crossing bell, cicadas in summer, rain
+- [ ] Procedural soundscape with Web Audio, muted by default: the train's own sound with the rail joints (#161), the guard's announcements (#163) and the stops with their doors, melodies and insects (#164) are done; crossing bell, rain
 - [ ] Choose the seat side (sea side or mountain side)
 
 ### Out of scope for this version
@@ -358,6 +358,7 @@ Definitions the budgets use:
 - **The knock is the bump's.** Each frame tells the audio thread where the train will be (`motion.ts`), and there every wheel finds its own crossing of a joint (`joints.ts`), from the same rails and axles the carriage bumps to (`sim/sway.ts`). A frame that comes late moves no knock. After a stall the joints passed are dropped, never played in a burst. While the ride is paused or the tab hidden the sound fades, and the audio sleeps.
 - **What is heard**, from the seat, windows shut: the wheels of both cars, the four at the coupling loudest; the rolling, whose bands drift with the track; the motors as the train pulls away and brakes, tones that climb and fall with the speed and hand over to one another, as measured in three real trains but with numbers of our own (`inverter.ts`); the brakes' rub and sigh; now and then a low thump, a rattle or a creak of the body, placed by the seed. A joint has its own strength for every wheel, and no two blows are alike, so nothing repeats but the joints.
 - **The guard's voice** (#163) is made in code as well, `src/audio/voice/`: no text-to-speech, no recording. A small formant voice speaks the station's own reading (`stationNames.ts`) with a word's accent and a guard's drawn-out tune, through a cheap loudspeaker that lets it be only half understood. It is a sound of the carriage, as the joints are, not a person in the scene, so "no characters, dialogue" stands. He names the next station and the side of its doors before the brakes, and says that the doors shut before the train starts; before some stations there is a burst of the crew's radio. The lines are made in a worker while the train is on its way, one station ahead; when each is due is worked out from the ride (`timetable.ts`). One whose moment was missed (a pause, a hidden tab, a jump, a sound just turned on) is not said late. The rest of the sound goes down a little under it.
+- **A stop is a small scene** (#164), `src/audio/stop/`: the doors open, a melody over the platform's loudspeaker at some two stations in three, the guard, his whistle, the door chime, the doors shut; where the ride opens they stand open and only shut. The melodies are our own, made from the station's hash, so each station keeps its own. Outside sing the insects of the hour in force: cicadas by day, higurashi at the golden hour, crickets at dusk and by night; shut doors dull them. When each is due counts from the moment the train stands and the moment it starts (`scene.ts`), so none falls on another, a sound turned on in the middle joins the stop where it is, and no door sounds while the train moves. A stop's sounds are made in a worker, with their places round the seat in them, once the train has left the last station, and again if the hour changes on the way.
 - **Left and right follow the view**: `place.ts` turns a place along the line and out from the window into balance, delay, dullness and level, from `TRAVEL_SCREEN_X`. It is kept narrow enough that a phone's one speaker loses nothing.
 - The voicing is in one table, `tone.ts`. A limiter keeps every sample under −1 dB.
 
@@ -453,6 +454,7 @@ src/
 │   ├── TrainSynth.ts    # The train's sound as plain numbers: knocks, rolling, inverter, body (pure; runs in trainWorklet.ts)
 │   ├── train.ts, place.ts # Every wheel of the train as heard; from a place on the line to the two ears
 │   ├── tone.ts          # What the train is made of; the one place its voicing lives
+│   ├── stop/            # What is heard of a station: doors, melody, whistle, insects (made in stopWorker.ts), and when (scene.ts)
 │   └── voice/           # The guard: his lines, voice and loudspeaker (made in crewWorker.ts), and when he speaks (timetable.ts)
 └── ui/
     ├── controls.ts
@@ -568,7 +570,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 
 ### Phase 4: Polish
 
-- Soundscape (muted by default): the train's running sound and the rail joints (#161, done), the guard's announcements (#163, done), a crossing bell passing, rain on the glass when it rains
+- Soundscape (muted by default): the train's running sound and the rail joints (#161, done), the guard's announcements (#163, done), the stops (#164, done), a crossing bell passing, rain on the glass when it rains
 - Performance pass driven by the GPU timer
 - More station, house and biome variety
 
