@@ -30,9 +30,10 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
   - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
   - The one exception is the art targets (section 6): concept frames made for this repo from its own screenshots. They are references to compare against, never loaded or shipped by the app, and the prompts that make them describe qualities (light, colour, density, line), never a title, a studio or an artist.
+  - Two pictures are shipped beside the ride, neither loaded by it: the card a shared link shows, a render of the ride itself, and the tab's icon, drawn by hand in the palette's colours.
   - Open-source code is fine as code under its licence (three.js addons are MIT). Published techniques (split-sum image-based light, GTAO, coverage-antialiased wires) are implemented here, not copied as assets.
   - Why: so the look stays our own and needs no licence bookkeeping. A downloaded image is also the wrong tool here: a captured HDRI or a fixed LUT can't follow the palette, so it would fight the art direction and a later day cycle, while a baked one changes with the palette entry. Generated data also keeps the download small and the look reproducible from the code alone.
-- **The screen is the star.** UI and cursor stay hidden and appear only on input.
+- **The screen is the star.** UI and cursor stay hidden and appear only on input, and for some seconds at the start.
 - **Measure the GPU from day one, per preset.** Elsewhere's fan spun up because a per-pixel procedural surface ran every frame; here the per-frame shaders stay cheap and anything expensive is baked once. The look scales through four quality presets (Low, Medium, High, Ultra), and each has a committed budget: a p90 GPU frame time on its reference hardware, and draw call, triangle, program, texture and render-target counts checked in CI (section 6, "Quality presets and budgets"). A feature that doesn't fit a preset's budget is off on that preset, not made cheaper by looking worse everywhere.
 
 ## 3. Tech stack
@@ -105,7 +106,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 
 ### Optional (after the MVP)
 
-- [ ] Weather: rain with drops that run backwards across the glass, snow, overcast
+- [ ] Weather: the sky closes over and opens again along the line, each hour with its rainy counterpart, and the rider can choose clear or rain (#189, done); the rain itself, its drops on the glass and what is wet; its sound; snow
 - [ ] Seasons: flooded spring paddies with cherry trees, summer cumulonimbus, golden autumn rice and maples, winter snow
 - [ ] Sea coast stretches, river bridges with the view dropping away
 - [ ] Small shrines with a torii at the edge of a wood
@@ -176,6 +177,11 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - Shadows keep their texel grid as the sun moves a little (`render/light/Sun.ts`): a point of the ground before the window stays in its place in a texel.
   - The toon ramp's bands blend between the hours, and only there (`DAY_RAMP_SOFT`). All flat ground has one angle to the sun, so with a crisp edge the whole land changed band within a second, a tenth darker.
   - Under `prefers-reduced-motion` the sun crosses over twice the line, and a chosen hour comes at once.
+- **The weather closes the sky over** (#189). `sim/Weather.ts` is the pure clock: spells of rain lie along the line by its seed, and it tells how far the sky is closed over, how hard it rains and how wet things are. This bullet is the sky's.
+  - Each hour has a rainy counterpart, a palette entry of its own (`RAINY_DAY`, `RAINY_GOLDEN`, `RAINY_DUSK`, `RAINY_NIGHT`), not the hour with grey over it: a bright silver sky over vivid wet greens, a pale warm light under the cloud's edge, a deep blue in which the lamps are strong, and a night that they carry alone. The air is near and pale, so the ridges sink into it, and the water mirrors a pale sky. Under a closed sky the light has no direction: the ramp's bands go out, and with them every cast shadow, and what is left is the sky's own light from above. The interior and a crossing's lamps keep theirs, as their light is not the sun's.
+  - An hour comes to the live hour as two, under a clear sky and under a closed one, and the picture is as far between them as the sky is closed. So hour and weather each go their own way, also both at once, and the colours move, the light is renewed and nothing is made as when the day passes. The sun stands in the rain where it stood, unseen, so the weather turns no shadow: it only puts them out. A clear sky draws exactly what it drew before there was weather.
+  - The cloud that closes the sky is more of the same clouds (`RAIN_LANES` in `config.ts`): the painted banks and wisps again, one and a half to four times as large, lain flat and soft all round, darker overhead and lighter towards the horizon. They come one by one, the high ones first, in the clouds' one draw, and the towers go behind them. Under a clear sky they are not there at all.
+  - By itself the sky takes 1.8 km, nearly two minutes, to close over before the rain, and as long to open after it. The rider's choice (the settings menu, W, `?weather=`) comes in six seconds, and at once where an hour would. A frozen or a measured view is clear unless `?weather=` asks.
 - **Colours live only in `palette.ts`** (guard-tested, unchanged).
 - **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
 - **Baked once.** Grass, roof tiles, clouds and wood grain are still drawn at startup, and so are:
@@ -382,19 +388,27 @@ Definitions the budgets use:
 
 ## 7. Screen and input
 
-- **UI:** Pause / Resume, Fullscreen, Speed, Sound on or off, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Volume (three steps). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
+- **UI:** Pause / Resume, Fullscreen, Speed, Sound on or off, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Weather (auto, clear or rain), Volume (three steps). Shown on mouse move, touch or key press; hidden after 2.5 s without input. The first showing lasts some 6 s from the first picture, with a word above the sound button ("Ride with sound") for a rider who has never chosen; it is not said again.
+- **First paint:** `index.html` itself shows the sky of the hour the ride opens in and the name, before any of the ride's code has come, and gives way softly to the first picture (at once under reduced motion). Its colours come from the palette at build time (`scripts/first-paint.ts`).
+- **Without a picture** the same sky says so in a few plain words, with a button to try again: where the browser has no WebGL2, where the start fails (the code not fetched, or an error before the first picture), and where the graphics context is lost and not given back within 4 s. A context that comes back later takes the words away again.
+- **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the same line. Nothing is fetched ahead for it.
 - **Cursor:** hidden whenever the UI is.
-- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting.
-- **Touch:** a tap shows the UI. Mobile works correctly; optimisation targets desktop.
+- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting, W the weather.
+- **Touch:** a tap on hidden controls shows them and does nothing else; on shown ones it works at once. Buttons are 44 px (the speed buttons narrower under 360 px of width). The page fills the screen to its edges, round a notch, and the controls keep clear of it. The settings menu is as high as what is seen of the page (`dvh`) and scrolls. Mobile works correctly; optimisation targets desktop.
+- **iPhone:** once the rider turns the sound on, the page tells Safari that it plays media (`navigator.audioSession`), or the silent switch would mute it.
+- **Screen readers:** the page has its name, what it is, and the view as an image. While the controls are hidden a "Show the ride controls" button stands in for them, out of a finger's reach.
 - **Fullscreen:** hide the button where the Fullscreen API is missing.
 - **Wake Lock:** held while riding and visible, re-requested on return, released on pause; failures are logged, not shown.
 - **Reduced motion:** under `prefers-reduced-motion: reduce`, start slower, turn off carriage sway, and make near poles less frequent. The user can still raise the speed.
 - **Seed:** each load without a seed picks one and writes it into the URL (`?seed=`), so the link replays the same line.
+- **Shared and found:** the tags in `index.html` give a link its title, line and card (`public/share.jpg`, a render of the ride itself), and say to search engines what the page is, in JSON-LD too. Every `?seed=` or `?time=` is the one page (canonical). `public/sitemap.xml` lists it.
 
 ## 8. Module layout
 
 ```text
-index.html
+index.html               # The page's head, its first paint, and the words where there is no picture
+public/                  # Shipped as it is: the share card and the sitemap
+scripts/                 # Build time: the first paint's colours, the base-path check, the font subset
 src/
 ├── main.ts              # Bootstrap: wires the engine to the UI
 ├── config.ts            # Speeds, distances, chunk length, timings, DPR cap, the quality preset table
@@ -405,6 +419,7 @@ src/
 ├── sim/
 │   ├── Ride.ts          # Distance (float64), speed, ride states (pure update)
 │   ├── DayClock.ts      # The passing day: its hours, and the way from each to the next (pure)
+│   ├── Weather.ts       # The weather: spells of rain along the line, and the rider's choice coming over (pure)
 │   └── random.ts        # Seeded hash and PRNG
 ├── world/
 │   ├── generate.ts      # Chunk descriptions from (seed, index), no Three.js
@@ -472,6 +487,7 @@ src/
 │   └── voice/           # The guard: his lines, voice and loudspeaker (made in crewWorker.ts), and when he speaks (timetable.ts)
 └── ui/
     ├── controls.ts
+    ├── firstPaint.ts    # The first paint gives way to the first picture, and comes back without one
     └── wakeLock.ts
 ```
 
@@ -577,8 +593,8 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 2. **The day passes** (#138, done). The hours blend over minutes, never cutting: the same cloud turns from white to gold, and the shadows grow. A whole day took about 20 minutes to begin with, and half an hour with its night, most of it spent in the beautiful hours. The night turns back into the afternoon in a tunnel. The palette already drives every light, and what is derived from it (the sky tables, the reflections, the ambient light, the grade) is renewed over a few frames (#152): a passing day has to choose steps small enough that none is seen. Shadows turn with the sun without crawling.
 3. **The time setting** (#138, done) in the controls and on T: auto, or held at one hour. It is remembered, and `?time=` wins over it.
 4. **Dusk and night** (#139, done). The moon or the sky's last light as the key light, and the lamps as the subject: windows, vending machines, station tubes, crossing lamps, the train's own light on the embankment, stars. The dark window reflects the carriage, as it already does in tunnels, and only as far as the view outside survives it. The way back to the day is a tunnel; a dawn comes only where none does.
-5. **Rain** (optional): drops that run backwards across the glass, wet ground that mirrors the lamps, a low grey sky. Best at dusk and night, so it follows them.
-6. **Seasons, snow and overcast** (optional). They change the fields, trees and generator data as well as the light, so they cost the most and come last.
+5. **Rain**, in spells along the line. The sky that closes over every hour, and the rider's choice of weather (#189, done); then drops that run backwards across the glass, wet ground that mirrors the lamps, and its sound.
+6. **Seasons and snow** (optional). They change the fields, trees and generator data as well as the light, so they cost the most and come last.
 
 **Done when:** each hour is accepted by eye at the reference views, a full day runs without a visible cut, night is readable and lit, every preset stays within its budgets at every hour, and a 30-minute soak stays flat.
 
@@ -597,9 +613,11 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 - [ ] Coming back to a tab hidden for a long time doesn't jump the world.
 - [ ] The train stops at stations with the window inside the platform, never past its end.
 - [ ] No generated object intersects the track or the train's path.
-- [ ] Fullscreen, pause, speed change, time setting and keyboard shortcuts work.
+- [ ] Fullscreen, pause, speed change, time and weather settings and keyboard shortcuts work.
 - [ ] The sound is off until the rider turns it on, follows the ride, and every knock falls with its bump.
 - [ ] UI and cursor hide without input and come back on input.
+- [ ] A tap on hidden controls only shows them, and the settings menu can be reached whole on a small phone.
+- [ ] Without WebGL2, after a failed start or with the graphics context lost for good, the page says so.
 - [ ] The screen stays on while riding, and the Wake Lock is released on pause.
 - [ ] With reduced motion set, the ride starts slower without sway.
 - [ ] The aspect ratio is correct after resizing.

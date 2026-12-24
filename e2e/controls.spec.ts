@@ -337,7 +337,7 @@ test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins
   await page.keyboard.press('t');
   await expect(page.locator('#settings-status')).toHaveText('Time: Day');
   await expect.poll(now, RENDER_WAIT).toEqual({ auto: false, azimuth: day, stored: 'day' });
-  await expect(page.locator('#settings-button')).toHaveAttribute('title', 'Settings · Quality: Low (Q) · Time: Day (T)');
+  await expect(page.locator('#settings-button')).toHaveAttribute('title', 'Settings · Quality: Low (Q) · Time: Day (T) · Weather: Auto (W)');
 
   await wakeControls(page);
   await page.locator('#settings-button').click();
@@ -357,6 +357,47 @@ test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins
   await page.goto('./?seed=7&freeze=500&time=golden');
   await started(page);
   expect(await now()).toEqual({ auto: false, azimuth: golden, stored: 'day' });
+  expect(errors).toEqual([]);
+});
+
+test('the weather is auto, picked in the menu or by W, at once where no time passes, and kept; ?weather= wins over it', async ({ page }) => {
+  const errors = collectErrors(page);
+  // 640×360: the menu's last sections lie under its fold, and are scrolled to.
+  await page.setViewportSize(SMALL_VIEWPORT);
+  // Frozen: auto is clear, whatever the line's weather there. How a choice comes while riding is held in
+  // src/sim/Weather.test.ts and src/render/LiveHour.test.ts.
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  const now = () =>
+    page.evaluate(() => {
+      const { overcast, rain } = window.__windowSeat!.weather;
+      return { overcast, raining: rain > 0, stored: localStorage.getItem('window-seat.weather') };
+    });
+  expect(await now()).toEqual({ overcast: 0, raining: false, stored: null });
+  await page.keyboard.press('w');
+  await expect(page.locator('#settings-status')).toHaveText('Weather: Clear');
+  await page.keyboard.press('w');
+  await expect(page.locator('#settings-status')).toHaveText('Weather: Rain');
+  expect(await now()).toEqual({ overcast: 1, raining: true, stored: 'rain' });
+
+  await wakeControls(page);
+  await page.locator('#settings-button').click();
+  const item = (choice: string) => page.locator(`#settings-weather-${choice}`);
+  await expect(item('rain')).toHaveAttribute('aria-checked', 'true');
+  await item('clear').click();
+  await expect(item('clear')).toBeInViewport({ ratio: 1 });
+  await expect(item('clear')).toHaveAttribute('aria-checked', 'true');
+  await expect(item('rain')).toHaveAttribute('aria-checked', 'false');
+  expect(await now()).toEqual({ overcast: 0, raining: false, stored: 'clear' });
+
+  // The choice is kept; one in the URL wins over it, for that visit.
+  await item('rain').click();
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  expect(await now()).toEqual({ overcast: 1, raining: true, stored: 'rain' });
+  await page.goto('./?seed=7&freeze=500&weather=clear');
+  await started(page);
+  expect(await now()).toEqual({ overcast: 0, raining: false, stored: 'rain' });
   expect(errors).toEqual([]);
 });
 
@@ -550,9 +591,11 @@ test.describe('fullscreen', () => {
 
 /**
  * Pause the installed clock. It follows real time until then, and pauseAt refuses a time gone by:
- * so to a minute on, which no busy machine takes between the two calls.
+ * so to a minute on, which no busy machine takes between the two calls. That is past the controls' first
+ * showing, some seconds from the first picture (e2e/firstVisit.spec.ts), which is waited for.
  */
 async function pauseClock(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 60_000);
 }

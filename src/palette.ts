@@ -265,6 +265,10 @@ export interface Palette {
   readonly glassDark: number;
   /** What the hour makes of the daylight sky painted in the houses' dark panes (render/houseAtlas.ts): the paint times this, white for as painted. */
   readonly paneSky: number;
+
+  // The weather (#189).
+  /** How far the sky is closed over by rain cloud: 0 at a clear hour, 1 at its rainy one, and only the way from the one to the other between (render/LiveHour.ts). */
+  readonly cloudCover: number;
 }
 
 export const GOLDEN_HOUR: Palette = {
@@ -381,6 +385,7 @@ export const GOLDEN_HOUR: Palette = {
   stars: 0,
   glassDark: 0,
   paneSky: 0xffffff,
+  cloudCover: 0,
 };
 
 /**
@@ -619,6 +624,214 @@ export const NIGHT: Palette = {
   stars: 1,
   glassDark: 0.85,
   paneSky: 0x5c70a8,
+};
+
+// The rainy hours (#189): each hour's counterpart under a sky closed by cloud. The light has no
+// direction left: `cloudCover` takes the sun's bands off the ramp, so nothing casts a shadow, and what is seen is the sky's
+// own soft light from above, in a shadow tint as bright as the hour is. The air is full of rain, pale and near, and
+// what is wet is deep and full of colour. The sun, or the moon, stands where it stood, unseen.
+
+/** No light but the sky's. */
+const NO_SUN = { sunGlow: 0x010101, rimIntensity: 0, specularIntensity: 0, skyGlow: 0, discOut: 0, stars: 0, shaftStrength: 0, cabinSunLevel: 0, waterCloud: 0, cloudCover: 1 } as const;
+
+/** Rain in the afternoon: a bright silver sky, vivid wet greens under it, and the hills sunk in white mist. */
+export const RAINY_DAY: Palette = {
+  ...SUMMER_DAY,
+  ...NO_SUN,
+  skyAway: [0xe6f1ef, 0xd8e8e9, 0xc6dbdf, 0xb4ced5, 0xa3c0ca, 0x8fb0bd],
+  skySunward: [0xeef5f0, 0xe2eeec, 0xd0e2e3, 0xbdd5d9, 0xaac6ce, 0x94b5c0],
+  groundHaze: 0xb4cccc,
+  sun: 0x7f9a98,
+
+  shadowTint: 0xccdcd4,
+  shadeColour: 0x2c5c64,
+  ambient: 0x141c1c,
+
+  cloudShade: 0xa3c0c9,
+  cloudDeep: 0x8badba,
+  cloudEdge: 0xb8d0d6,
+  cloudLit: 0xcfe1e2,
+  cloudTop: 0xe9f3f0,
+  cloudHaze: 0xe4f0ee,
+
+  fogDensity: 2.7,
+  hazeAway: 0xbcd8d8,
+  hazeSunward: 0xc2d8d8,
+
+  fieldTint: [0x9cec7c, 0xbcee8c, 0xd0f0a4],
+  grassTint: 0xb4e4cc,
+  grassBlade: [0x1f7a48, 0x4cb850, 0xa4e070],
+  rice: [0x34a044, 0x5cc44e, 0x94e066],
+  riceBlade: [0x1a7a46, 0x46b850, 0xa2ea6a],
+  fieldSoil: 0x4a5c34,
+  stubble: 0x7aa850,
+  track: [0x7a7060, 0x928672, 0xa0947e],
+  treeBroad: [0x10463e, 0x1c6446, 0x368648, 0x5ea854, 0x98ce74],
+  treeConifer: [0x0e3c40, 0x175446, 0x2a7044, 0x4a9050, 0x7cb46a],
+  treeWood: [0x0c3c44, 0x145244, 0x24703e, 0x408e42, 0x74b45c],
+  treeBark: [0x342e34, 0x6c5a50],
+  ridge: [0x2c6a5c, 0x4c8480, 0x7ca8a8, 0xaacaca],
+  ridgeSunward: [0x2c6a5c, 0x4c8480, 0x7ca8a8, 0xaacaca],
+  ridgeLit: [0x347460, 0x548c84, 0x84aeac, 0xaecccc],
+
+  bounce: 0x2c3a28,
+  waterAway: 0xb8d4d6,
+  waterAcross: 0xc6dedd,
+  waterSunward: 0xd0e6e4,
+  waterDeep: 0x86aeb0,
+
+  cabinShade: 0x7e98ac,
+  cabinLamp: 1.15,
+  cabinSky: 0xdcebea,
+  cabinLand: 0x7aa07c,
+
+  lampsOn: 0.22,
+  lampPool: 0.35,
+  paneSky: 0xc8dcdc,
+};
+
+/** Rain at the golden hour: the low sun behind the cloud leaves a pale warm light under its edge. */
+export const RAINY_GOLDEN: Palette = {
+  ...GOLDEN_HOUR,
+  ...NO_SUN,
+  skyAway: [0xe8d8c8, 0xd4ccc6, 0xb8bec6, 0x9fafbe, 0x8a9fb2, 0x748ca2],
+  skySunward: [0xffe6b4, 0xf8dcb8, 0xdccdbc, 0xb6b9c0, 0x98a6b6, 0x7d92a6],
+  groundHaze: 0x9c9a9c,
+  sun: 0x8c8070,
+
+  shadowTint: 0xb4aca0,
+  shadeColour: 0x3c5468,
+
+  cloudShade: 0x8a9bad,
+  cloudDeep: 0x76899f,
+  cloudEdge: 0xa2acb8,
+  cloudLit: 0xc2bebc,
+  cloudTop: 0xead4b8,
+  cloudHaze: 0xf6deb8,
+
+  fogDensity: 3,
+  hazeAway: 0xb0b4b4,
+  hazeSunward: 0xe4cda4,
+
+  fieldTint: [0xb4d878, 0xd2dc88, 0xdee0a0],
+  grassTint: 0xc8e0b8,
+  grassBlade: [0x2c7040, 0x74a844, 0xd0cc68],
+  rice: [0x3c8a40, 0x68ac4c, 0xa0cc60],
+  riceBlade: [0x24784a, 0x64ac4c, 0xc8d868],
+  fieldSoil: 0x5a4a30,
+  stubble: 0xa4a058,
+  track: [0x75685a, 0x8a7c6a, 0x958874],
+  treeBroad: [0x1c4444, 0x2c604c, 0x608240, 0xa09c4c, 0xd4c47c],
+  treeConifer: [0x183c42, 0x24524a, 0x4c703e, 0x8a8c48, 0xc4b874],
+  treeWood: [0x1c4a50, 0x2e6054, 0x5c7c40, 0x9c9848, 0xd0c074],
+  treeBark: [0x3c3038, 0x86644c],
+  ridge: [0x486c64, 0x708c8c, 0x98a8a8, 0xbcbeb8],
+  ridgeSunward: [0x7c7c58, 0xa49c7c, 0xc8b898, 0xe4ceac],
+  ridgeLit: [0x5c7c60, 0x809484, 0xa4aca4, 0xc4c0b4],
+
+  bounce: 0x4c4c30,
+  waterAway: 0x9ca9b4,
+  waterAcross: 0xbdbcba,
+  waterSunward: 0xeed4a8,
+  waterDeep: 0x74889a,
+
+  cabinCeiling: 0xf2f3f6,
+  cabinSky: 0xf0e0cc,
+  cabinLand: 0x8a8c78,
+
+  lampsOn: 0.45,
+  lampPool: 0.5,
+  paneSky: 0xd8ccc0,
+};
+
+/** Rain at dusk: a deep blue, wet and close, in which the lamps are strong. */
+export const RAINY_DUSK: Palette = {
+  ...DUSK,
+  ...NO_SUN,
+  skyAway: [0x6484ac, 0x5274a2, 0x416294, 0x345284, 0x2a4474, 0x203760],
+  skySunward: [0x7e90b0, 0x607ca6, 0x486898, 0x385686, 0x2d4676, 0x233a64],
+  groundHaze: 0x3c5078,
+  sun: 0x3c4c70,
+
+  shadowTint: 0x5a709c,
+
+  cloudShade: 0x304a78,
+  cloudDeep: 0x283f6a,
+  cloudEdge: 0x395686,
+  cloudLit: 0x476896,
+  cloudTop: 0x6684ac,
+  cloudHaze: 0x6a88b0,
+
+  fogDensity: 3.6,
+  hazeAway: 0x4a6a98,
+  hazeSunward: 0x627ca4,
+
+  grassTint: 0x7c9a94,
+  fieldTint: [0x86b08c, 0x9cb48c, 0xa8b894],
+  grassBlade: [0x1c5046, 0x387a54, 0x6c9c66],
+  rice: [0x20543e, 0x347452, 0x4c8e5e],
+  riceBlade: [0x185644, 0x357c54, 0x68a06a],
+  treeBroad: [0x162e46, 0x1f4250, 0x2c5854, 0x42705c, 0x688c70],
+  treeConifer: [0x142846, 0x1b384e, 0x264c52, 0x386258, 0x5a7e6a],
+  treeWood: [0x1a3254, 0x22445c, 0x2e585e, 0x426e62, 0x648872],
+  treeBark: [0x262a40, 0x4a4650],
+  ridge: [0x20384f, 0x2b4664, 0x38547a, 0x48648c],
+  ridgeSunward: [0x263e56, 0x324c6a, 0x425e80, 0x526e92],
+  ridgeLit: [0x243e54, 0x304c6a, 0x3c5a7e, 0x4a688e],
+
+  waterAway: 0x3c5a88,
+  waterAcross: 0x46658f,
+  waterSunward: 0x587298,
+  waterDeep: 0x243c66,
+
+  cabinSky: 0x6c80b0,
+  cabinLand: 0x3c5068,
+
+  lampsOn: 0.75,
+  lampPool: 0.95,
+  glassDark: 0.55,
+  paneSky: 0x7c90bc,
+  track: [0x505e74, 0x5f6e84, 0x68788e],
+};
+
+/** Rain by night: no moon and no stars, a low dark sky, and the lamps carry the picture. */
+export const RAINY_NIGHT: Palette = {
+  ...NIGHT,
+  ...NO_SUN,
+  skyAway: [0x2c446c, 0x243a60, 0x1c3054, 0x162848, 0x11203c, 0x0d1a34],
+  skySunward: [0x2f486e, 0x263d62, 0x1e3256, 0x172a4a, 0x12223e, 0x0e1b36],
+  groundHaze: 0x1c2c4c,
+  sun: 0x1c2a48,
+
+  shadowTint: 0x344c74,
+
+  cloudShade: 0x182a4a,
+  cloudDeep: 0x122240,
+  cloudEdge: 0x1e3254,
+  cloudLit: 0x283e64,
+  cloudTop: 0x3a5078,
+  cloudHaze: 0x304a70,
+
+  fogDensity: 3.4,
+  hazeAway: 0x263e68,
+  hazeSunward: 0x2a4470,
+
+  waterAway: 0x1a2e50,
+  waterAcross: 0x1e3458,
+  waterSunward: 0x243c62,
+  waterDeep: 0x10203e,
+
+  cabinSky: 0x24385c,
+  cabinLand: 0x1c2a44,
+
+  glassDark: 0.85,
+  track: [0x4c5a74, 0x596882, 0x62728c],
+  treeBroad: [0x0c1c34, 0x11253e, 0x18324a, 0x233f56, 0x385a6c],
+  treeConifer: [0x0a1832, 0x0f213a, 0x162c46, 0x203a50, 0x305064],
+  treeWood: [0x0f1e3a, 0x142843, 0x1b344e, 0x26425a, 0x3a5a6e],
+  ridge: [0x142644, 0x1a3052, 0x213a60, 0x2a4670],
+  ridgeSunward: [0x162a48, 0x1d3456, 0x243f66, 0x2d4a74],
+  ridgeLit: [0x18304c, 0x1f3858, 0x264268, 0x2e4c74],
 };
 
 /** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */
