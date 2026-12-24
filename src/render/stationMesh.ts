@@ -16,8 +16,6 @@ import {
   STATION_BOARD_POST_RADIUS_M,
   STATION_BOARD_THICKNESS_M,
   STATION_BOARD_WIDTH_M,
-  STATION_EXIT_OFFSET_M,
-  STATION_EXIT_WIDTH_M,
   STATION_GUTTER_DEPTH_M,
   STATION_GUTTER_DROP_M,
   STATION_GUTTER_WIDTH_M,
@@ -35,6 +33,7 @@ import {
   STATION_RAILING_POST_SPACING_M,
   STATION_RAILING_RAIL_HEIGHTS,
   STATION_RAILING_SIZE_M,
+  STATION_ROOF_OVERHANG_M,
   STATION_ROOF_THICKNESS_M,
   STATION_SEAM_OVERLAP_M,
   STATION_SHEET_THICKNESS_M,
@@ -45,8 +44,32 @@ import { hash, hash01, createRandom } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
 import { ownsPoint } from '../world/line';
 import { panelVariant } from '../world/panels';
-import { pillarOffsets, roofTopAt, type StationProp, type StationPropKind } from '../world/stations';
+import { backGaps, roofSpan, roofTopAt, type StationProp, type StationPropKind } from '../world/stations';
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
+import {
+  backBody,
+  backFrame,
+  bedFlowers,
+  bicycles,
+  bikeShed,
+  blockBody,
+  blockWalls,
+  cat,
+  FRAMES,
+  houseFittings,
+  houseFrame,
+  houseWalls,
+  palm,
+  palmFronds,
+  parkedCar,
+  plainBench,
+  plainDeck,
+  postBox,
+  postBoxMarks,
+  wagonBody,
+  wagonFittings,
+  yardGround,
+} from './stationMakes';
 import { LAMP_KINDS, lampU } from './surface';
 import {
   bandCell,
@@ -57,12 +80,16 @@ import {
   paintCell,
   panelCell,
   STATION_PANELS,
+  STATION_ATLAS_SIZE,
   STATION_TILE_M,
+  swatchCell,
+  SWATCH_PX,
   type AtlasCell,
 } from './stationAtlas';
 
 /*
- * A station chunk's props (world/stations.ts) as quads over the trim atlas (stationAtlas.ts), all
+ * A station chunk's props (world/stations.ts) as quads over the trim atlas (stationAtlas.ts, and stationMakes.ts
+ * for what the makes of #195 stand on their platforms in place of the roof), all
  * in one mesh: its positions, normals and UVs, in the chunk's frame (`x` along the line, `y` up,
  * `z` = −lateral, so +z faces the track). `writeStation` writes the outlined pieces first, then
  * the other surfaces whose shadow shows, then the rest (laid surfaces, thin fittings and plants),
@@ -81,7 +108,7 @@ export type V3 = readonly [number, number, number];
 type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
-export const MAX_STATION_QUADS = 1100;
+export const MAX_STATION_QUADS = 2500;
 
 /** The faces of a box: towards the track, away from it, back and on along the line, up and down. */
 export type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -224,11 +251,17 @@ function deck(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   const u = (x: number): number => (((chunk.start % STATION_TILE_M) + STATION_TILE_M) % STATION_TILE_M) / STATION_TILE_M + x / STATION_TILE_M;
   const tactile = p.lateral0 + PLATFORM_COPING_M;
   const slabs = tactile + PLATFORM_TACTILE_M;
-  const coping = bandCell('coping');
+  // An earthen platform is edged in stone.
+  const coping = p.style.deck === 'earth' ? swatchCell('stone') : bandCell('coping');
   const dots = bandCell('dots');
-  strip(w, p.x0, p.x1, p.lateral0, tactile, top, u(p.x0), u(p.x1), coping.v0, coping.v1);
+  const flat = coping.u0 === coping.u1;
+  strip(w, p.x0, p.x1, p.lateral0, tactile, top, flat ? coping.u0 : u(p.x0), flat ? coping.u0 : u(p.x1), coping.v0, coping.v1);
   strip(w, p.x0, p.x1, tactile, slabs, top, u(p.x0), u(p.x1), dots.v0, dots.v1);
   eachPanel(chunk.start, p, (x0, x1, k, t0, t1) => {
+    if (p.style.deck !== 'slabs') {
+      plainDeck(w, x0, x1, slabs, p.lateral1, top, p.style.deck, hash(chunk.seed, k, 0x3dec));
+      return;
+    }
     for (let row = 0; row < 2; row++) {
       const variant = panelVariant(chunk.seed, k, row, DECK_PANELS);
       const cell = panelCell('deck', variant.panel);
@@ -273,6 +306,7 @@ function roofSheets(w: TrimWriter, chunk: ChunkDescription, p: StationProp): voi
   const y0 = roofTopAt(p.lateral0);
   const y1 = roofTopAt(p.lateral1);
   const t = STATION_SHEET_THICKNESS_M;
+  if (p.style.ceiling === 'boards') return roofBoards(w, p, chunk.length);
   eachPanel(chunk.start, p, (x0, x1, k, t0, t1) => {
     const variant = panelVariant(chunk.seed, k, 3, STATION_PANELS);
     const cell = panelCell('roof', variant.panel);
@@ -292,6 +326,23 @@ function roofSheets(w: TrimWriter, chunk: ChunkDescription, p: StationProp): voi
   }
 }
 
+/** A ceiling of boards laid along the line, each with its own grain. */
+function roofBoards(w: TrimWriter, p: StationProp, length: number): void {
+  const { a, b } = ends(p, length);
+  const wood = bandCell('wood');
+  const n = 12;
+  const at = (i: number): V3 => {
+    const l = p.lateral0 + ((p.lateral1 - p.lateral0) * i) / n;
+    return [0, roofTopAt(l) - STATION_SHEET_THICKNESS_M, -l];
+  };
+  for (let i = 0; i < n; i++) {
+    const [[, y0, z0], [, y1, z1]] = [at(i), at(i + 1)];
+    const u0 = (i * 0.37) % 1;
+    const u1 = u0 + (b - a) / STATION_TILE_M;
+    w.quad([[a, y0, z0], [b, y0, z0], [b, y1, z1], [a, y1, z1]], [[u0, wood.v0], [u1, wood.v0], [u1, wood.v1], [u0, wood.v1]], DOWN);
+  }
+}
+
 /** The purlins the sheets lie on. */
 function purlins(w: TrimWriter, p: StationProp, length: number): void {
   const half = STATION_PURLIN_WIDTH_M / 2;
@@ -303,7 +354,7 @@ function purlins(w: TrimWriter, p: StationProp, length: number): void {
 /** The roof's timber: rafters across it, the beam over the pillars, its edge boards, and the gutter along its back. */
 function roofFrame(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   const { length } = chunk;
-  const rafter = paintCell('rafter');
+  const rafter = FRAMES[p.style.frame].beam;
   const board = paintCell('purlin');
   const sheet = STATION_ROOF_THICKNESS_M;
   const fall = roofTopAt(0) - roofTopAt(1);
@@ -313,7 +364,7 @@ function roofFrame(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void
     w.beam([x, roofTopAt(l) - below - depth / 2, -l], [width / 2, 0, 0], [0, depth / 2, 0], [0, ((l1 - l0) / 2) * fall, (l1 - l0) / 2], cell, faces);
   };
   const back = p.lateral1 - STATION_GUTTER_WIDTH_M;
-  const first = p.stopX + (pillarOffsets()[0] ?? 0);
+  const first = p.stopX + roofSpan(p.style.side).from + STATION_ROOF_OVERHANG_M;
   for (let k = 0; k < MAX_RAFTERS; k++) {
     const x = first + (k * STATION_PILLAR_SPACING_M) / 2;
     if (ownsPoint({ length }, x)) across(x, p.lateral0, back, sheet, STATION_RAFTER_DEPTH_M, STATION_RAFTER_WIDTH_M, rafter, HUNG);
@@ -333,11 +384,16 @@ function roofFrame(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void
 /** The gutter's top: hung under the roof's back edge, low enough to show below the beam from the seat. */
 const gutterTop = (): number => roofTopAt(PLATFORM_BACK_LATERAL_M) - STATION_GUTTER_DROP_M;
 
-/** The kerb along the platform's back, open at the exit. */
+/** Where the platform's back is open, along the line here: at the exit, or before the station house. */
+function exitGap(p: StationProp): readonly [number, number] {
+  const [from, to] = backGaps(p.style)[0]!;
+  return p.style.side > 0 ? [p.stopX + from, p.stopX + to] : [p.stopX - to, p.stopX - from];
+}
+
+/** The kerb along the platform's back, open at the exit; of stone where the deck is earth. */
 function kerb(w: TrimWriter, p: StationProp, length: number): void {
-  const cell = paintCell('kerb');
-  const gap0 = p.stopX + STATION_EXIT_OFFSET_M - STATION_EXIT_WIDTH_M / 2;
-  const gap1 = gap0 + STATION_EXIT_WIDTH_M;
+  const cell = p.style.deck === 'earth' ? swatchCell('stone') : paintCell('kerb');
+  const [gap0, gap1] = exitGap(p);
   for (const [a, b] of [[p.x0, Math.min(p.x1, gap0)], [Math.max(p.x0, gap1), p.x1]] as const) {
     if (b <= a) continue;
     long(w, { ...p, x0: a, x1: b }, length, p.top, p.top + PLATFORM_KERB_HEIGHT_M, p.lateral1 - PLATFORM_KERB_WIDTH_M, p.lateral1, cell, ['front', 'top']);
@@ -346,7 +402,12 @@ function kerb(w: TrimWriter, p: StationProp, length: number): void {
 
 /** A run of railing: its posts (at whole multiples of their spacing along the line, and at the exit) and rails. */
 function railing(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
-  const cell = paintCell('railing');
+  if (p.style.back !== 'rails') {
+    const { a, b, cut0, cut1 } = ends(p, chunk.length);
+    backFrame(w, p, a, b, longFaces([], cut0, cut1));
+    if (p.style.back !== 'pickets') return;
+  }
+  const cell = FRAMES[p.style.frame].rail;
   const half = STATION_RAILING_SIZE_M / 2;
   const l = (p.lateral0 + p.lateral1) / 2;
   const s = STATION_RAILING_POST_SPACING_M;
@@ -357,9 +418,10 @@ function railing(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   }
   // The exit's posts: stouter, and capped.
   for (const [x, side] of [[p.x1, 1], [p.x0, -1]] as const) {
-    if (Math.abs(x - p.stopX - STATION_EXIT_OFFSET_M + (side * STATION_EXIT_WIDTH_M) / 2) > 1e-6) continue;
+    if (p.style.make === 'house' || Math.abs(x - exitGap(p)[side > 0 ? 0 : 1]) > 1e-6) continue;
     w.box(x - (side > 0 ? 0.1 : 0), x + (side > 0 ? 0 : 0.1), p.bottom, p.top + 0.08, l - 0.05, l + 0.05, cell, STANDING);
   }
+  if (p.style.back === 'pickets') return;
   for (const h of STATION_RAILING_RAIL_HEIGHTS) {
     const y = p.bottom + Math.min(h, p.top - p.bottom - half);
     long(w, p, chunk.length, y - half, y + half, l - half * 0.6, l + half * 0.6, cell, ['front', 'top']);
@@ -445,6 +507,7 @@ const BENCH_PIECES: readonly BenchPiece[] = (() => {
 })();
 
 function bench(w: TrimWriter, p: StationProp): void {
+  if (p.style.bench !== 'slats') return plainBench(w, p);
   const wood = bandCell('wood');
   BENCH_PIECES.forEach(([width, height, depth, x, y, z], i) => {
     const cx = mid(p) + x;
@@ -458,8 +521,15 @@ function bench(w: TrimWriter, p: StationProp): void {
 /** How far the vending machine stands off the platform, on its plinth (m). */
 const PLINTH_M = 0.07;
 
+/** A machine's own colour, all over but its window, where it is not the painted front's (which has a blue head on a white cabinet). */
+const MACHINES = { blue: null, red: 'machineRed', green: 'seatGreen' } as const;
+const machinePaint = (p: StationProp): AtlasCell | null => {
+  const name = MACHINES[p.style.machine ?? 'blue'];
+  return name && swatchCell(name);
+};
+
 function vending(w: TrimWriter, p: StationProp): void {
-  w.box(p.x0, p.x1, p.bottom + PLINTH_M, p.top, p.lateral0, p.lateral1, paintCell('cabinet'), SIDES);
+  w.box(p.x0, p.x1, p.bottom + PLINTH_M, p.top, p.lateral0, p.lateral1, machinePaint(p) ?? paintCell('cabinet'), SIDES);
   w.box(p.x0 + 0.04, p.x1 - 0.04, p.bottom, p.bottom + PLINTH_M, p.lateral0 + 0.05, p.lateral1, paintCell('frame'), SIDES);
 }
 
@@ -484,12 +554,16 @@ function lamp(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0:
   // The housing over the tube, a little wider at its foot than its top reads.
   w.box(x0, x1, y0 + (y1 - y0) * 0.45, y1, l0, l1, paintCell('lampHousing'), HUNG);
 }
-/** A platform's lamps (#139), as kinds of the atlas's: its tubes, and the drinks' window; how much of the whole shines, and how strongly. */
-export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, 0.7, 1.5), ...Array.from({ length: LAMP_KINDS - 2 }, () => new Vector4())];
+/** One flat paint down the atlas: from what is unlit to the same thing lit (palette.ts, STATION_SWATCHES). */
+const LIT_V = -SWATCH_PX / STATION_ATLAS_SIZE;
+/** A platform's lamps (#139), as kinds of the atlas's: its tubes, the drinks' window, a room behind glass and a parked car's lamps; how much of the whole shines, and how strongly. */
+const LAMPS = { tube: 0, drinks: 1, room: 2, lens: 3 } as const;
+export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, 0.7, 1.5), new Vector4(0, LIT_V, 1, 1.25), new Vector4(0, LIT_V, 1, 1.6), ...Array.from({ length: LAMP_KINDS - 4 }, () => new Vector4())];
 /** The tubes start one after another; the drinks before them all. */
 const lampMoment = (x: number): number => 0.06 + 0.14 * hash01(Math.round(x * 10), 0x5a11);
 export const stationLampMoment = (_chunk: ChunkDescription, x: number): number => 0.02 + 0.95 * lampMoment(2 * x);
 export const stationVendingMoment = 0.02;
+export const litCell = (c: AtlasCell, kind: keyof typeof LAMPS, moment: number): AtlasCell => lampCell(c, LAMPS[kind], moment);
 const lampCell = (c: AtlasCell, kind: number, moment: number): AtlasCell => ({ ...c, u0: lampU(c.u0, kind, moment), u1: lampU(c.u1, kind, moment) });
 
 function lampTube(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0: number, l1: number): void {
@@ -501,7 +575,7 @@ function lampTube(w: TrimWriter, x0: number, x1: number, y0: number, y1: number,
 
 /** A lamp post beyond the roof: the post, its arm towards the track, and a short fitting under the arm's end. */
 function lampPost(w: TrimWriter, p: StationProp): void {
-  const cell = paintCell('pillar');
+  const cell = FRAMES[p.style.frame].post;
   const r = STATION_LAMP_POST_RADIUS_M;
   const l = p.lateral1 - r;
   const x = mid(p);
@@ -513,7 +587,7 @@ function lampPost(w: TrimWriter, p: StationProp): void {
 const PLANT_SALT = 0x91a7;
 
 /** A flat piece of a plant: one quad of one paint, facing the track, lit from above and before as the tuft it is part of. */
-function leaf(w: TrimWriter, corners: readonly [V3, V3, V3, V3], cell: AtlasCell): void {
+export function leaf(w: TrimWriter, corners: readonly [V3, V3, V3, V3], cell: AtlasCell): void {
   const uv = [(cell.u0 + cell.u1) / 2, (cell.v0 + cell.v1) / 2] as const;
   w.quad(corners, [uv, uv, uv, uv], FRONT, [0, 0.8, 0.6]);
 }
@@ -571,7 +645,7 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   roof: (w, p, chunk) => roofFrame(w, chunk, p),
   railing: (w, p, chunk) => railing(w, chunk, p),
   pillar: (w, p) => {
-    const cell = paintCell('pillar');
+    const cell = FRAMES[p.style.frame].post;
     w.box(p.x0, p.x1, p.bottom, p.top, p.lateral0, p.lateral1, cell, SIDES);
     w.box(p.x0 - 0.05, p.x1 + 0.05, p.bottom, p.bottom + 0.06, p.lateral0 - 0.05, p.lateral1 + 0.05, paintCell('kerb'), STANDING);
   },
@@ -599,13 +673,26 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   lamp: (w, p) => lamp(w, p.x0, p.x1, p.bottom, p.top, p.lateral0, p.lateral1),
   'lamp-post': lampPost,
   hut: (w, p) => p.kind === 'hut' && hutFrame(w, p),
+  house: houseFrame,
+  wagon: wagonBody,
+  block: blockBody,
+  'bike-shed': bikeShed,
+  'post-box': postBox,
+  car: (w, p) => p.kind === 'car' && parkedCar(w, p),
+  palm,
 };
 
 /** What casts a shadow without an outline. */
 const CASTING: typeof OUTLINED = {
   platform: (w, p, chunk) => platformSides(w, chunk, p),
   roof: (w, p, chunk) => roofSheets(w, chunk, p),
+  railing: (w, p, chunk) => backBody(w, p, chunk.start, chunk.seed),
   hut: (w, p) => p.kind === 'hut' && hutBoards(w, p),
+  house: houseWalls,
+  block: blockWalls,
+  cat,
+  'bike-shed': bicycles,
+  palm: palmFronds,
 };
 
 /** The rest: laid surfaces, panes and rims, thin fittings and plants. */
@@ -630,6 +717,16 @@ const PLAIN: typeof OUTLINED = {
   vending: (w, p) => {
     const half = (VENDING_WIDTH_M * 0.94) / 2;
     pane(w, mid(p) - half, mid(p) + half, p.bottom + PLINTH_M + 0.02, p.bottom + VENDING_HEIGHT_M - 0.03, p.lateral0, lampCell(glossCell('vending'), 1, 0), true);
+    // Another colour over the front's head and its foot.
+    const own = machinePaint(p);
+    if (!own) return;
+    const [y0, y1] = [p.bottom + PLINTH_M + 0.02, p.bottom + VENDING_HEIGHT_M - 0.03];
+    for (const [from, to] of [[0, 0.055], [0.23, 0.31], [0.915, 1]] as const) {
+      const [x0, x1] = from === 0.23 ? [mid(p) - half * 0.06, mid(p) + half * 0.86] : [mid(p) - half, mid(p) + half];
+      const [a, b] = [y0 + (y1 - y0) * from, y0 + (y1 - y0) * to];
+      const z = -p.lateral0 + 2 * FACE_GAP_M;
+      w.quad([[x0, a, z], [x1, a, z], [x1, b, z], [x0, b, z]], [[own.u0, own.v0], [own.u0, own.v0], [own.u0, own.v0], [own.u0, own.v0]], FRONT);
+    }
   },
   bin: (w, p) => pane(w, p.x0 + 0.02, p.x1 - 0.02, p.bottom + 0.02, p.top - 0.06, p.lateral0 + 0.01, glossCell('bin')),
   notice: (w, p) => {
@@ -651,7 +748,12 @@ const PLAIN: typeof OUTLINED = {
   },
   'lamp-post': (w, p) => lampTube(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0 + 0.02, p.lateral0 + 0.43),
   weeds: (w, p, chunk) => weeds(w, chunk, p),
+  railing: (w, p, chunk) => bedFlowers(w, p, chunk.start, chunk.seed),
   hut: (w, p) => p.kind === 'hut' && hutFittings(w, p),
+  house: houseFittings,
+  wagon: wagonFittings,
+  yard: yardGround,
+  'post-box': postBoxMarks,
 };
 
 /** How much of a station's mesh each pass draws: its first quads up to these counts. */

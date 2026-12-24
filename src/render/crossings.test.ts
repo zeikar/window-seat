@@ -17,10 +17,11 @@ import {
   CROSSING_SIGN_HEIGHT,
 } from '../config';
 import { GOLDEN_HOUR } from '../palette';
-import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingLayouts, crossingSignal } from '../world/crossings';
+import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingCar, crossingLayouts, crossingSignal } from '../world/crossings';
 import { footprints } from '../world/gauge';
-import { chunkStart, generateChunk } from '../world/generate';
+import { chunkStart, generateChunk, type ChunkDescription } from '../world/generate';
 import { CROSSING_HALF_EXTENT, featuresIn, nextFeature, toChunkFeature, type CrossingFeature } from '../world/line';
+import { VEHICLE_LOOKS, type VehicleLook } from '../world/vehicles';
 import { inwardTriangles } from '../testing/winding';
 import { getBakedTextures } from './bake';
 import { Carriage } from './Carriage';
@@ -84,6 +85,18 @@ function litLamps(assembly: Object3D): number[] {
   return lit.flatMap((m) => (m.visible ? [CROSSING_LAMP_OFFSETS.indexOf(m.position.x as never)] : []));
 }
 
+/** The first chunk of many lines with one crossing and this car waiting at it, or none (the test seed's first). */
+function withCar(car: VehicleLook | null): ChunkDescription {
+  for (let seed = 7; seed < 60; seed++) {
+    for (const f of featuresIn(seed, 0, 30_000)) {
+      if (f.kind !== 'crossing' || (crossingCar(seed, f.id, f.roadStart)?.look ?? null) !== car) continue;
+      const chunk = generateChunk(seed, Math.floor((f.roadStart + f.roadEnd) / 2 / CHUNK_LENGTH));
+      if (chunk.near.crossings.filter((c) => c.signal).length === 1) return chunk;
+    }
+  }
+  throw new Error('no such crossing');
+}
+
 describe('crossing layers', () => {
   it('are registered once each, the signals in the near band and the roads in the middle band', () => {
     expect(NEAR_LAYERS.filter((k) => k === crossingSignals)).toHaveLength(1);
@@ -106,7 +119,7 @@ describe('crossing layers', () => {
         const start = chunkStart(index);
         const end = chunkStart(index + 1);
         const features = featuresIn(seed, start, end).map((f) => toChunkFeature(f, start));
-        most = Math.max(most, crossingLayouts(features, end - start).length);
+        most = Math.max(most, crossingLayouts(7, features, end - start).length);
       }
     }
     expect(most).toBeGreaterThanOrEqual(2);
@@ -145,14 +158,15 @@ describe('crossing layers', () => {
     }
   });
 
-  it('keeps every part inside its footprint, facing out, and nothing of the furniture over the lenses', () => {
+  it.each([null, ...VEHICLE_LOOKS])('keeps every part inside its footprint, facing out, and nothing of the furniture over the lenses, with %o waiting', (waiting) => {
     const factory = crossingSignals.setup({ look, textures } as unknown as LayerContext);
     const layer = factory.create();
-    const chunk = generateChunk(7, Math.floor((crossing.roadStart + crossing.roadEnd) / 2 / CHUNK_LENGTH));
+    const chunk = withCar(waiting);
     layer.build(chunk);
     layer.object.updateMatrixWorld(true);
     const assembly = layer.object.children.find((o) => o.visible)!;
-    const own = footprints(chunk).filter((f) => f.kind === 'crossing-signal' || f.kind === 'crossing-barrier-machine');
+    const own = footprints(chunk).filter((f) => f.kind === 'crossing-signal' || f.kind === 'crossing-barrier-machine' || f.kind === 'crossing-car');
+    expect(own.length).toBe(waiting ? 3 : 2);
     const [x0, x1] = [Math.min(...own.map((f) => f.x0)), Math.max(...own.map((f) => f.x1))];
     const [l0, l1] = [Math.min(...own.map((f) => f.lateral0)), Math.max(...own.map((f) => f.lateral1))];
     const top = Math.max(...own.map((f) => f.top));
