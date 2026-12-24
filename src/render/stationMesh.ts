@@ -76,7 +76,7 @@ import {
  */
 
 export type V3 = readonly [number, number, number];
-export type Uv = readonly [number, number];
+type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
 export const MAX_STATION_QUADS = 1200;
