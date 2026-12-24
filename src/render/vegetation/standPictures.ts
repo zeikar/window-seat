@@ -32,17 +32,17 @@ function fibres(out: Stroke[], x: number, w: number, y0: number, y1: number, n: 
   }
 }
 
-/** One of a plantation's sugi: a straight trunk, bare for half its height but for a few dead stubs, under a narrow crown of hanging boughs. */
+/** One of a plantation's sugi: a straight trunk in the shade, the light only in streaks along its bark (all of it lit, it would flash by against the dark), bare for half its height but for a few dead stubs, under a narrow crown of hanging boughs. */
 function stand(rng: Random): TreePlan {
   const half = STAND_ASPECT.stand / 2;
   const w = rng.range(0.0105, 0.0125);
   const base = rng.range(0.57, 0.68);
   const limbs: Limb[] = [
-    { x0: 0, y0: 0.004, w0: w * 1.5, x1: 0, y1: 0.07, w1: w, bow: 0, z: 0 },
-    { x0: 0, y0: 0.05, w0: w, x1: 0, y1: 0.88, w1: w * 0.35, bow: 0, z: 0 },
+    { x0: 0, y0: 0.004, w0: w * 1.5, x1: 0, y1: 0.07, w1: w, bow: 0, z: 0, dim: 0.3 },
+    { x0: 0, y0: 0.05, w0: w, x1: 0, y1: 0.88, w1: w * 0.35, bow: 0, z: 0, dim: 0.3 },
   ];
   const strokes: Stroke[] = [];
-  fibres(strokes, 0, w, 0.02, base + 0.06, 46, 0, 0.001, rng);
+  fibres(strokes, 0, w, 0.02, base + 0.06, 40, 0.04, 0.001, rng);
   for (let i = 0; i < 7; i++) {
     const y = rng.range(base - 0.16, base + 0.06);
     const side = i % 2 ? 1 : -1;
