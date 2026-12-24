@@ -319,6 +319,12 @@ export const AUTO_QUALITY_RAF_WINDOW_MS = 2000;
  */
 export const AUTO_QUALITY_THROTTLE_MS = 25;
 /**
+ * No browser holds a page in view to a cadence this slow (ms, 10 fps; their throttles draw at 30).
+ * Frames that all take this long are an overload whatever the display's refresh; and a probe's gap
+ * this long is the GPU still at work on the frames before, not a throttle.
+ */
+export const AUTO_QUALITY_CRAWL_MS = 100;
+/**
  * The refresh period is estimated from every rAF callback (skipped refreshes included): the
  * low quantile below of the callback intervals and of the differences between consecutive
  * ones, as rAF timestamps fall on refreshes. Values under the floor (ms) are timestamp jitter;
