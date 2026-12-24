@@ -1,4 +1,4 @@
-import { KEI_CAR, KEI_TRUCK } from '../config';
+import { KEI_CAR, KEI_TALL, KEI_TRUCK } from '../config';
 
 /*
  * The light cars about the stations and at the level crossings (#195): a small truck, bare or loaded, a
@@ -8,7 +8,7 @@ import { KEI_CAR, KEI_TRUCK } from '../config';
 
 export const VEHICLE_KINDS = ['truck', 'loaded', 'van', 'car'] as const;
 export type VehicleKind = (typeof VEHICLE_KINDS)[number];
-export const CAR_PAINTS = ['white', 'silver', 'red', 'blue', 'green', 'cream'] as const;
+export const CAR_PAINTS = ['white', 'silver', 'blue', 'green'] as const;
 export type CarPaint = (typeof CAR_PAINTS)[number];
 
 export interface VehicleLook {
@@ -16,16 +16,16 @@ export interface VehicleLook {
   readonly paint: CarPaint;
 }
 
-/** Every look there is: trucks are white, as they are; vans white or silver; cars any colour. */
+/** Every look there is, in the paints working cars have: most of them white. A loaded truck has a hood over its bed. */
 export const VEHICLE_LOOKS: readonly VehicleLook[] = [
   { kind: 'truck', paint: 'white' },
   { kind: 'loaded', paint: 'white' },
   { kind: 'van', paint: 'white' },
   { kind: 'van', paint: 'silver' },
-  { kind: 'car', paint: 'red' },
-  { kind: 'car', paint: 'blue' },
+  { kind: 'truck', paint: 'blue' },
+  { kind: 'car', paint: 'silver' },
   { kind: 'car', paint: 'green' },
-  { kind: 'car', paint: 'cream' },
+  { kind: 'car', paint: 'white' },
 ];
 
 /** A look from a roll in [0, 1): half of them trucks. */
@@ -41,6 +41,6 @@ export const MIRROR_M = 0.19;
 
 /** Its length, its width from mirror to mirror and its height (m). */
 export function vehicleSize({ kind }: VehicleLook): { readonly length: number; readonly width: number; readonly height: number } {
-  const { length, width, height } = kind === 'car' || kind === 'van' ? KEI_CAR : KEI_TRUCK;
-  return { length: length + 0.1, width: width + 2 * MIRROR_M, height: kind === 'van' ? KEI_TRUCK.height + 0.03 : height + 0.01 };
+  const { length, width } = kind === 'car' || kind === 'van' ? KEI_CAR : KEI_TRUCK;
+  return { length: length + 0.1, width: width + 2 * MIRROR_M, height: kind === 'car' ? KEI_CAR.height : kind === 'van' ? KEI_TALL.van : KEI_TALL.truck };
 }

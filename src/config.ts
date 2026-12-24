@@ -1815,6 +1815,8 @@ export const STATION_NOTICE_WIDTH_M = 1.3;
 export const STATION_NOTICE_DEPTH_M = 0.12;
 export const STATION_NOTICE_BOTTOM_M = 0.85;
 export const STATION_NOTICE_HEIGHT_M = 1.75;
+/** Where a planter by the stop's board stands instead: before the board, whose shadow falls behind it by day (m). */
+export const STATION_PLANTER_BEFORE_M = 4.95;
 /** The planter under it: offset of its middle, lateral of its front, length, depth, its box's height and its plants' top (m). */
 export const STATION_PLANTER_OFFSET_M = -3.5;
 export const STATION_PLANTER_LATERAL_M = 5.75;
@@ -1957,13 +1959,15 @@ export const FORECOURT = {
 } as const;
 /** A small car of the light class, as those about the stations and at the crossings are: length, width and height (m). A light truck is KEI_TRUCK. */
 export const KEI_CAR = { length: 3.35, width: 1.48, height: 1.56 } as const;
+/** How high a van of that class is, and a light truck with the frame behind its cab or a hood over its bed (m). */
+export const KEI_TALL = { van: 1.9, truck: 1.94 } as const;
 
 /**
  * The car that waits at some of the crossings: the share of them with one; its middle from the road's −x
  * edge, on the left of the road as it comes to the track; and the lateral of its front, back from the
- * barrier (m).
+ * barrier, where the signal's shadow by day falls on the road before it and its wheels show over the arm (m).
  */
-export const CROSSING_CAR = { share: 0.5, acrossM: 1.35, frontM: 15.2 } as const;
+export const CROSSING_CAR = { share: 0.5, acrossM: 1.35, frontM: 16.8 } as const;
 
 // Level crossings (world/crossings.ts, render/crossings.ts)
 //

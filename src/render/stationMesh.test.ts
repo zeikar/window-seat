@@ -231,10 +231,15 @@ describe('the station mesh', () => {
           // The strip of dirt under the joint, the rails and the beams: past the edge by the overlap, never more.
           // (But for what stands over the edge, whole in the chunk its middle is in, as a railing post may.)
           const standing = side.chunk.near.stations.filter((p) => !['platform', 'roof', 'railing'].includes(p.kind));
-          const inside = (q: Quad): boolean => standing.some((p) => xs(q)[0] >= p.x0 - 0.1 && xs(q)[1] <= p.x1 + 0.1) || xs(q).every((x) => Math.abs(Math.abs(x - edge) - STATION_RAILING_SIZE_M / 2) < 1e-3);
+          const laterals = (q: Quad): number[] => q.corners.map((c) => -c[2]);
+          const inside = (q: Quad): boolean => standing.some((p) => xs(q)[0] >= p.x0 - 0.1 && xs(q)[1] <= p.x1 + 0.1 && Math.min(...laterals(q)) >= p.lateral0 - 0.1 && Math.max(...laterals(q)) <= p.lateral1 + 0.1) || xs(q).every((x) => Math.abs(Math.abs(x - edge) - STATION_RAILING_SIZE_M / 2) < 1e-3);
           const past = side.quads.filter((q) => out * (xs(q)[out > 0 ? 1 : 0] - edge) > 1e-3 && !inside(q));
-          // Rails and the kerb; or the kerb and the one thing in the rails' place; or neither, along a house or a wagon.
-          if (!taken) expect(past.length).toBeGreaterThan(side.chunk.near.stations[0]!.style.back === 'rails' ? 5 : 3);
+          // The face and the top of each piece that goes on, and of no other: the platform's body; the low kerb, and on it two rails, or
+          // the one hedge or course of stone there is instead, but where a house or a wagon stands in their line; and a roof's beams besides.
+          const { back, roofed } = side.chunk.near.stations[0]!.style;
+          const pieces = 1 + (taken ? 0 : { rails: 3, pickets: 3, hedge: 2, brick: 2 }[back]);
+          if (roofed) expect(past.length).toBeGreaterThanOrEqual(2 * pieces);
+          else expect(past, `${back}, ${taken}`).toHaveLength(2 * pieces);
           for (const q of past) {
             expect(Math.abs(xs(q)[out > 0 ? 1 : 0] - edge)).toBeCloseTo(STATION_SEAM_OVERLAP_M, 3);
             expect(Math.abs(q.normal[0]), 'an end face at a cut').toBeLessThan(0.5);

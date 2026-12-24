@@ -611,7 +611,7 @@ function paintMakes(r: Raster, rng: Random): void {
     if (joint) mixTexel(mortar, [0, 0, 0], 0.06 + speck / 2, -30);
     else mixTexel(brick, speck > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(speck), 20);
   });
-  if (SWATCHES.length > SWATCH_ROWS * 6) throw new Error('too many paints for the free end of the guide band');
+  if (SWATCHES.length > SWATCH_ROWS * 7) throw new Error('too many paints for the free end of the guide band');
   SWATCHES.forEach((name, i) => {
     const x = SWATCH_X + Math.floor(i / SWATCH_ROWS) * SWATCH_PX;
     const y = y0 + (i % SWATCH_ROWS) * SWATCH_PX;

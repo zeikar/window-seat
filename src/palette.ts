@@ -893,8 +893,7 @@ export const STATION = {
 
 /**
  * The flat paints of the station makes (#195), one small cell each of the trim atlas: timber, plaster and
- * roofing, the ground, light cars and bicycles, seats, flowers, and cats' coats. In pairs, a thing unlit and
- * the same thing lit: `glass`, `lens`. Common colours, of no maker's or railway's.
+ * roofing, the ground, light cars and bicycles, seats, flowers, and cats' coats. Common colours, of no maker's or railway's.
  */
 export const STATION_SWATCHES = {
   timber: 0x6b4a35,
@@ -909,13 +908,13 @@ export const STATION_SWATCHES = {
   asphaltPatch: 0x7a7779,
   earth: 0xc9b089,
   earthPatch: 0xb79c75,
-  /** Glass by day with a room dark behind it, and that room's lamp on it by night; a car's, always dark. */
+  /** Glass, with a room dark behind it by day. */
   glass: 0x5f7688,
-  glassLit: 0xffd08a,
-  /** A headlamp's glass, and its light. */
+  /** A headlamp's glass. */
   lens: 0xe4e8ea,
-  lensLit: 0xfff0cf,
+  /** A car's, always dark, and the band of the sky across it. */
   carGlass: 0x3c4a59,
+  carGlare: 0x7f9bb0,
   concrete: 0xc2bfb6,
   concreteLow: 0x9d9a93,
   stone: 0xaaa497,
@@ -926,12 +925,15 @@ export const STATION_SWATCHES = {
   flowerViolet: 0xa98bd8,
   petalGold: 0xf8c63c,
   petalHeart: 0x6d4527,
-  carWhite: 0xf3f3ee,
+  /** Off-white, silver, dark blue and a pale green, as working cars are; their bumpers and grilles, plates, indicators, and a truck's hood. */
+  carWhite: 0xefeee6,
   carSilver: 0xbcc2c7,
-  carRed: 0xb9463b,
-  carBlue: 0x5b8fbd,
-  carGreen: 0x8fac8c,
-  carCream: 0xeadfba,
+  carBlue: 0x3d5878,
+  carGreen: 0x9db79a,
+  carTrim: 0x565a62,
+  carPlate: 0xe9d98f,
+  carAmber: 0xd98a3c,
+  canvas: 0x6f7f6a,
   tyre: 0x312f36,
   hub: 0xa5a9ad,
   tailLamp: 0xb2362e,

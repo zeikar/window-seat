@@ -213,7 +213,7 @@ const LAMPS = [
   'CARRIAGE.sashLit',
   'TUNNEL.lamp', 'TUNNEL.lampGlow', 'POSTER.light', 'UI_COLORS.highlightOpacity', 'STATION.lampHousing', 'STATION.lampTube',
   'CROSSING.lampLit', 'CROSSING.lampUnlit', 'CROSSING.lampLight', 'CROSSING.lampShade', 'VILLAGE.windowLit',
-  'OTHER_TRAIN.headlamp', 'OTHER_TRAIN.tailLamp', 'STATION_SWATCHES.glassLit', 'STATION_SWATCHES.lensLit', 'STATION_SWATCHES.tailLamp',
+  'OTHER_TRAIN.headlamp', 'OTHER_TRAIN.tailLamp', 'STATION_SWATCHES.tailLamp',
 ];
 
 describe('the hour guard', () => {

@@ -61,6 +61,7 @@ import {
   STATION_PIPE_RADIUS_M,
   STATION_PLANTER_DEPTH_M,
   STATION_PLANTER_HEIGHT_M,
+  STATION_PLANTER_BEFORE_M,
   STATION_PLANTER_LATERAL_M,
   STATION_PLANTER_LENGTH_M,
   STATION_PLANTER_OFFSET_M,
@@ -521,8 +522,8 @@ function pushNotice(site: Site, offset: number): void {
   place(site, 'notice', offset, STATION_NOTICE_WIDTH_M, STATION_NOTICE_LATERAL_M, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
 }
 
-function pushPlanter(site: Site, offset: number): void {
-  place(site, 'planter', offset, STATION_PLANTER_LENGTH_M, STATION_PLANTER_LATERAL_M, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
+function pushPlanter(site: Site, offset: number, lateral: number = STATION_PLANTER_LATERAL_M): void {
+  place(site, 'planter', offset, STATION_PLANTER_LENGTH_M, lateral, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
 }
 
 /** The platform across a passing loop, the doors open on the left: open to the sky, with a waiting hut on one side of the main board. */
@@ -600,7 +601,7 @@ function pushMade(site: Site, make: keyof typeof FURNITURE): void {
     taken.push([at.machine, VENDING_WIDTH_M / 2]);
   }
   if (look.notice) pushNotice(site, at.notice);
-  if (look.planter) pushPlanter(site, at.planter);
+  if (look.planter) pushPlanter(site, at.planter, at.planter === 0 ? STATION_PLANTER_BEFORE_M : undefined);
   // No path of tactile blocks over bare earth.
   if (look.deck !== 'earth') pushGuide(site);
   for (const offset of MAKE_LAMP_POSTS[make]) pushLampPost(site, offset);

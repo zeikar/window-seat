@@ -8,40 +8,85 @@ import { merge, paint, solid } from './parts';
  * The light cars about the stations and at the crossings (#195; world/vehicles.ts), as flat quads in named
  * paints: a station's forecourt writes them into its trim's arrays (render/stationMakes.ts), a crossing into
  * its signal's vertex-coloured geometry (render/crossings.ts), so neither costs a draw. A car stands about
- * its middle, on the ground, its front towards +x. Their glass is dark and nobody is in them; there are no
+ * its middle, on the ground, its front towards +x. A crossing shows them head-on, so most of what is drawn is
+ * on their faces. Their glass is dark, with a band of the sky across it, and nobody is in them; there are no
  * makers' marks, and a number plate is a plain plate.
  */
 
 export type VehiclePaint = Extract<
   keyof typeof STATION_SWATCHES,
-  'carWhite' | 'carSilver' | 'carRed' | 'carBlue' | 'carGreen' | 'carCream' | 'carGlass' | 'tyre' | 'hub' | 'lens' | 'tailLamp' | 'timberGrey' | 'petalGold' | 'seatBlue' | 'wagonGreen'
+  'carWhite' | 'carSilver' | 'carBlue' | 'carGreen' | 'carTrim' | 'carPlate' | 'carGlass' | 'carGlare' | 'carAmber' | 'tyre' | 'hub' | 'lens' | 'tailLamp' | 'timberGrey' | 'canvas'
 >;
 type P3 = readonly [number, number, number];
 type P2 = readonly [number, number];
 /** Takes one quad: its corners in order round it, its paint, and the way it faces. */
 export type EmitQuad = (corners: readonly [P3, P3, P3, P3], paint: VehiclePaint, facing: P3) => void;
 
-const BODY: Readonly<Record<CarPaint, VehiclePaint>> = { white: 'carWhite', silver: 'carSilver', red: 'carRed', blue: 'carBlue', green: 'carGreen', cream: 'carCream' };
-/** How far a pane or a lamp stands proud of the sheet (m). */
-const PROUD_M = 0.012;
+const BODY: Readonly<Record<CarPaint, VehiclePaint>> = { white: 'carWhite', silver: 'carSilver', blue: 'carBlue', green: 'carGreen' };
 const WHEEL_M = 0.27;
+/** How far the sheets are from its middle at the widest, and the tyres (m): the mirrors stand further out. */
+const HALF_M = KEI_CAR.width / 2 - 0.02;
 
-/** A convex outline in the plane of the car's length and height, drawn out to `half` either side: its sides, and a face for each edge `faces` keeps. */
-function extrude(emit: EmitQuad, outline: readonly P2[], half: number, color: VehiclePaint, skip: readonly number[] = []): void {
-  const n = outline.length;
-  for (const side of [1, -1] as const) {
-    for (let i = 1; i + 1 < n; i += 2) {
-      const at = (k: number): P3 => [outline[Math.min(k, n - 1)]![0], outline[Math.min(k, n - 1)]![1], side * half];
-      emit([at(0), at(i), at(i + 1), at(i + 2)], color, [0, 0, side]);
+/** One level of a body: its height at the front and the back, how far its front and its back are out, its half width, and how much of its front and back corners is cut off (m). */
+interface Ring {
+  readonly y: number;
+  readonly yBack?: number;
+  readonly front: number;
+  readonly back: number;
+  readonly half: number;
+  readonly cut: number;
+  readonly cutBack?: number;
+}
+
+/** A ring's eight corners, from the front's right one round by the right side, the back and the left side. */
+function corners({ y, yBack = y, front, back, half, cut, cutBack = 0.04 }: Ring): readonly P3[] {
+  const [f, b, h] = [front - cut * 0.7, back + cutBack, half - cut];
+  return [[front, y, h], [f, y, half], [b, yBack, half], [back, yBack, half - cutBack], [back, yBack, cutBack - half], [b, yBack, -half], [f, y, -half], [front, y, -h]];
+}
+
+/** A body through its rings, from the lowest up, closed at the top: its corners cut, so that nothing of it is a box. */
+function shell(emit: EmitQuad, rings: readonly Ring[], color: VehiclePaint): void {
+  const at = rings.map(corners);
+  for (let i = 0; i + 1 < at.length; i++) {
+    for (let k = 0; k < 8; k++) {
+      const [a, b, c, d] = [at[i]![k]!, at[i]![(k + 1) % 8]!, at[i + 1]![(k + 1) % 8]!, at[i + 1]![k]!];
+      // Outwards: across the foot of the face, and up it.
+      const [u, v] = [[b[0] - a[0], b[1] - a[1], b[2] - a[2]], [d[0] - a[0], d[1] - a[1], d[2] - a[2]]] as const;
+      emit([a, b, c, d], color, [v[1] * u[2] - v[2] * u[1], v[2] * u[0] - v[0] * u[2], v[0] * u[1] - v[1] * u[0]]);
     }
   }
-  const [cx, cy] = outline.reduce(([a, b], [x, y]) => [a + x / n, b + y / n], [0, 0]);
-  for (let i = 0; i < n; i++) {
-    if (skip.includes(i)) continue;
-    const [a, b] = [outline[i]!, outline[(i + 1) % n]!];
-    emit([[a[0], a[1], -half], [a[0], a[1], half], [b[0], b[1], half], [b[0], b[1], -half]], color, [(a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cy, 0]);
+  const t = at.at(-1)!;
+  for (const [a, b, c, d] of [[0, 1, 6, 7], [1, 2, 5, 6], [2, 3, 4, 5]] as const) emit([t[a]!, t[b]!, t[c]!, t[d]!], color, [0, 1, 0]);
+}
+
+/** The two rings a height lies between. */
+function level(rings: readonly Ring[], y: number): readonly [Ring, Ring] {
+  let i = 0;
+  while (i + 2 < rings.length && y > rings[i + 1]!.y) i++;
+  return [rings[i]!, rings[i + 1]!];
+}
+
+type Four<T> = readonly [T, T, T, T];
+
+/** Something flat on the front of a body, `lift` proud of it: its corners across (to the right) and up. All of it lies between two rings. */
+function fore(emit: EmitQuad, rings: readonly Ring[], shape: Four<P2>, color: VehiclePaint, lift: number): void {
+  const [a, b] = level(rings, (shape[0][1] + shape[2][1]) / 2);
+  const slope = (b.front - a.front) / (b.y - a.y);
+  const put = ([z, y]: P2): P3 => [a.front + slope * (y - a.y) + lift, y, z];
+  emit([put(shape[0]), put(shape[1]), put(shape[2]), put(shape[3])], color, [1, -slope, 0]);
+}
+
+/** The same on both sides, its corners along and up. */
+function flank(emit: EmitQuad, rings: readonly Ring[], shape: Four<P2>, color: VehiclePaint, lift: number): void {
+  const [a, b] = level(rings, (shape[0][1] + shape[2][1]) / 2);
+  const slope = (b.half - a.half) / (b.y - a.y);
+  for (const side of [1, -1]) {
+    const put = ([x, y]: P2): P3 => [x, y, side * (a.half + slope * (y - a.y) + lift)];
+    emit([put(shape[0]), put(shape[1]), put(shape[2]), put(shape[3])], color, [0, -slope, side]);
   }
 }
+
+const oblong = (z0: number, z1: number, y0: number, y1: number): Four<P2> => [[z0, y0], [z1, y0], [z1, y1], [z0, y1]];
 
 function box(emit: EmitQuad, [x0, x1]: P2, [y0, y1]: P2, [z0, z1]: P2, color: VehiclePaint, bottom = false): void {
   emit([[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], color, [1, 0, 0]);
@@ -52,29 +97,37 @@ function box(emit: EmitQuad, [x0, x1]: P2, [y0, y1]: P2, [z0, z1]: P2, color: Ve
   if (bottom) emit([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], color, [0, -1, 0]);
 }
 
-/** A pane on a slope from one point of the outline to another, `half` to either side, inset from its edges by `inset`. */
-function slope(emit: EmitQuad, a: P2, b: P2, half: number, inset: number, color: VehiclePaint): void {
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  const length = Math.hypot(dx, dy);
-  // Outwards: to the right of the way up.
-  const out: P2 = [dy / length, -dx / length];
-  const face = out[0] * Math.sign(a[0] || 1) < 0 ? -1 : 1;
-  const at = (t: number, z: number): P3 => [a[0] + dx * t + out[0] * face * PROUD_M, a[1] + dy * t + out[1] * face * PROUD_M, z];
-  const [t0, t1] = [inset / length, 1 - inset / length];
-  emit([at(t0, -half), at(t0, half), at(t1, half * 0.95), at(t1, -half * 0.95)], color, [out[0] * face, out[1] * face, 0]);
+/** Its windscreen, narrower at the top: the rubber round it, the glass, two bands of the sky slanting across that, and the wipers at rest along its foot. */
+function windscreen(emit: EmitQuad, rings: readonly Ring[], [y0, y1]: P2, [z0, z1]: P2): void {
+  const g = 0.028;
+  fore(emit, rings, [[-z0 - g, y0 - g], [z0 + g, y0 - g], [z1 + g, y1 + g], [-z1 - g, y1 + g]], 'tyre', 0.008);
+  fore(emit, rings, [[-z0, y0], [z0, y0], [z1, y1], [-z1, y1]], 'carGlass', 0.014);
+  const lean = (y1 - y0) * 0.55;
+  for (const [from, width] of [[-0.4, 0.27], [-0.06, 0.07]] as const) fore(emit, rings, [[from, y0], [from + width, y0], [from + width + lean, y1], [from + lean, y1]], 'carGlare', 0.019);
+  for (const z of [-0.42, 0.06]) fore(emit, rings, [[z, y0 + 0.012], [z + 0.4, y0 + 0.05], [z + 0.4, y0 + 0.072], [z, y0 + 0.036]], 'tyre', 0.026);
 }
 
-/** A pane on both sides. */
-function sidePane(emit: EmitQuad, corners: readonly [P2, P2, P2, P2], half: number, color: VehiclePaint): void {
-  for (const side of [1, -1]) emit(corners.map(([x, y]): P3 => [x, y, side * (half + PROUD_M)]) as unknown as [P3, P3, P3, P3], color, [0, 0, side]);
+/** A window in both sides, with the rubber round it and the sky across it. */
+function sidePane(emit: EmitQuad, rings: readonly Ring[], [a, b, c, d]: Four<P2>): void {
+  const g = 0.022;
+  flank(emit, rings, [[a[0] - g, a[1] - g], [b[0] + g, b[1] - g], [c[0] + g, c[1] + g], [d[0] - g, d[1] + g]], 'tyre', 0.006);
+  flank(emit, rings, [a, b, c, d], 'carGlass', 0.011);
+  const [w, at] = [(b[0] - a[0]) * 0.2, a[0] + (b[0] - a[0]) * 0.16];
+  flank(emit, rings, [[at, a[1]], [at + w, a[1]], [at + w * 2, c[1]], [at + w, c[1]]], 'carGlare', 0.015);
 }
 
-/** The four wheels: eight-sided, dark, with a pale hub, half sunk into the body's sides. */
-function wheels(emit: EmitQuad, axles: P2, half: number): void {
+/** The four wheels, eight-sided, with a pale hub, each in the dark of its arch, and the dark under the body between them. */
+function wheels(emit: EmitQuad, axles: P2, [back, front]: P2, foot: number): void {
   const r = WHEEL_M;
+  // Its underside, up behind the bumpers.
+  box(emit, [back + 0.12, front - 0.14], [0.25, foot + 0.02], [-HALF_M + 0.16, HALF_M - 0.16], 'tyre');
   for (const x of axles) {
     for (const side of [1, -1]) {
-      const [zIn, zOut] = [side * (half - 0.14), side * (half + 0.006)];
+      const arch = (a: number): P3 => [x + Math.cos(a) * (r + 0.07), r + Math.sin(a) * (r + 0.07), side * (HALF_M + 0.003)];
+      const q = Math.PI / 4;
+      emit([arch(0), arch(q), arch(2 * q), arch(3 * q)], 'carTrim', [0, 0, side]);
+      emit([arch(0), arch(3 * q), arch(4 * q), arch(4 * q)], 'carTrim', [0, 0, side]);
+      const [zIn, zOut] = [side * (HALF_M - 0.17), side * (HALF_M + 0.008)];
       const ring = (k: number, radius: number, z: number): P3 => {
         const a = ((k + 0.5) / 8) * 2 * Math.PI;
         return [x + Math.sin(a) * radius, r - Math.cos(a) * radius, z];
@@ -90,94 +143,176 @@ function wheels(emit: EmitQuad, axles: P2, half: number): void {
   }
 }
 
-/** Upright marks on the front or the back: lamps, a bumper, a plate. */
-function mark(emit: EmitQuad, x: number, [y0, y1]: P2, [z0, z1]: P2, color: VehiclePaint): void {
-  emit([[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]], color, [x, 0, 0]);
+/** Upright marks on the back: its lamps, its window, its plate. */
+function rear(emit: EmitQuad, x: number, [y0, y1]: P2, [z0, z1]: P2, color: VehiclePaint): void {
+  emit([[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]], color, [-1, 0, 0]);
+}
+
+/** A bumper at one end of a body: a bar with its corners cut, darker than the sheets, and a plain plate on it. */
+function bumper(emit: EmitQuad, front: number, [y0, y1]: P2, color: VehiclePaint): readonly Ring[] {
+  const rings: Ring[] = [
+    { y: y0, front: front - 0.02, back: front - 0.2, half: HALF_M - 0.02, cut: 0.1, cutBack: 0.001 },
+    { y: y1 - 0.03, front, back: front - 0.2, half: HALF_M + 0.004, cut: 0.1, cutBack: 0.001 },
+    { y: y1, front: front - 0.03, back: front - 0.2, half: HALF_M - 0.01, cut: 0.1, cutBack: 0.001 },
+  ];
+  shell(emit, rings, color);
+  fore(emit, rings, oblong(-0.165, 0.165, y0 + 0.02, y0 + 0.105), 'carPlate', 0.012);
+  return rings;
+}
+
+/** A pair of mirrors, each on its stalk from the foot of the windscreen's pillar. */
+function mirrors(emit: EmitQuad, x: number, y: number, half: number, color: VehiclePaint): void {
+  for (const side of [1, -1]) {
+    const across = (a: number, b: number): P2 => (side > 0 ? [half + a, half + b] : [-half - b, -half - a]);
+    box(emit, [x, x + 0.03], [y, y + 0.03], across(-0.03, 0.08), 'tyre', true);
+    box(emit, [x - 0.02, x + 0.05], [y - 0.02, y + 0.2], across(0.06, 0.17), color, true);
+  }
 }
 
 /** Where a kind's headlamps are: ahead of its middle, up, and to either side (m). */
 export function headlamps({ kind }: VehicleLook): { readonly x: number; readonly y: number; readonly z: number } {
-  return kind === 'car' ? { x: 1.66, y: 0.66, z: 0.52 } : kind === 'van' ? { x: 1.66, y: 0.78, z: 0.55 } : { x: 1.7, y: 0.72, z: 0.54 };
+  return kind === 'car' ? { x: 1.66, y: 0.67, z: 0.49 } : kind === 'van' ? { x: 1.66, y: 0.76, z: 0.52 } : { x: 1.7, y: 0.73, z: 0.46 };
 }
 
-function face(emit: EmitQuad, look: VehicleLook, half: number): void {
-  const { x, y, z } = headlamps(look);
-  const at = x + 0.03;
-  for (const side of [1, -1]) {
-    mark(emit, at, [y - 0.085, y + 0.085], [side * z - 0.13, side * z + 0.13], 'tyre');
-    mark(emit, at + 0.006, [y - 0.065, y + 0.065], [side * z - 0.11, side * z + 0.11], 'lens');
-  }
-  mark(emit, at, [y - 0.035, y + 0.035], [-z + 0.18, z - 0.18], 'tyre');
-  box(emit, [x - 0.1, x + 0.035], [0.3, 0.46], [-half + 0.03, half - 0.03], look.kind === 'car' ? BODY[look.paint] : 'hub');
-  mark(emit, x + 0.045, [0.33, 0.44], [-0.17, 0.17], 'carCream');
-}
+/** The cab over its engine: upright below, its windscreen raked, its shoulders rounded into the roof. */
+const CAB: readonly Ring[] = [
+  { y: 0.36, front: 1.66, back: 0.52, half: 0.7, cut: 0.07 },
+  { y: 0.52, front: 1.7, back: 0.5, half: HALF_M, cut: 0.09 },
+  { y: 0.98, front: 1.69, back: 0.5, half: HALF_M, cut: 0.1 },
+  { y: 1.62, front: 1.38, back: 0.52, half: 0.655, cut: 0.1 },
+  { y: 1.74, front: 1.26, back: 0.56, half: 0.6, cut: 0.11 },
+  { y: 1.79, front: 1.12, back: 0.62, half: 0.49, cut: 0.1 },
+];
 
-function truck(emit: EmitQuad, look: VehicleLook, half: number): void {
+function truck(emit: EmitQuad, look: VehicleLook): void {
   const body = BODY[look.paint];
   const back = -1.7;
-  const cab: readonly P2[] = [[0.5, 0.4], [1.66, 0.4], [1.7, 0.86], [1.63, 1.02], [1.32, 1.73], [1.22, 1.8], [0.5, 1.8]];
-  extrude(emit, cab, half, body);
-  slope(emit, cab[3]!, cab[4]!, half - 0.09, 0.05, 'carGlass');
-  sidePane(emit, [[0.68, 1.04], [1.52, 1.04], [1.27, 1.66], [0.68, 1.66]], half, 'carGlass');
+  shell(emit, CAB, body);
+  windscreen(emit, CAB, [1.02, 1.58], [0.56, 0.5]);
+  sidePane(emit, CAB, [[0.72, 1.06], [1.44, 1.06], [1.26, 1.56], [0.72, 1.56]]);
+  // The door's edges and its handle, the seam under the windscreen, and the grille between the lamps.
+  flank(emit, CAB, oblong(0.63, 0.642, 0.54, 0.97), 'carTrim', 0.004);
+  flank(emit, CAB, oblong(0.7, 0.82, 0.88, 0.905), 'carTrim', 0.008);
+  fore(emit, CAB, oblong(-0.58, 0.58, 0.915, 0.93), 'carTrim', 0.005);
+  fore(emit, CAB, oblong(-0.31, 0.31, 0.75, 0.785), 'carTrim', 0.008);
+  fore(emit, CAB, oblong(-0.31, 0.31, 0.69, 0.725), 'carTrim', 0.008);
+  for (const side of [1, -1]) {
+    const lamp = (g: number): Four<P2> => [[side * (0.35 - g), 0.68 - g], [side * (0.53 + g), 0.66 - g], [side * (0.55 + g), 0.79 + g], [side * (0.35 - g), 0.79 + g]];
+    fore(emit, CAB, lamp(0.022), 'carTrim', 0.01);
+    fore(emit, CAB, lamp(0), 'lens', 0.016);
+    fore(emit, CAB, oblong(side * 0.38, side * 0.5, 0.58, 0.625), 'carAmber', 0.012);
+  }
+  bumper(emit, 1.73, [0.29, 0.5], 'carTrim');
   // The bed: its boards round a grey floor, over the frame.
-  box(emit, [back + 0.05, 1.5], [0.3, 0.56], [-half + 0.12, half - 0.12], 'tyre');
+  box(emit, [back + 0.05, 1], [0.32, 0.56], [-HALF_M + 0.12, HALF_M - 0.12], 'tyre');
   const bed: P2 = [0.58, 0.9];
   const front = 0.44;
-  for (const side of [1, -1]) box(emit, [back, front], bed, side > 0 ? [half - 0.04, half] : [-half, -half + 0.04], body);
-  for (const x of [back, front - 0.04]) box(emit, [x, x + 0.04], bed, [-half + 0.04, half - 0.04], body);
-  emit([[back, 0.66, -half], [front, 0.66, -half], [front, 0.66, half], [back, 0.66, half]], 'timberGrey', [0, 1, 0]);
-  for (const side of [1, -1]) mark(emit, back - 0.01, [0.6, 0.74], [side * (half - 0.2), side * (half - 0.05)], 'tailLamp');
-  // Mirrors, out on their arms.
-  for (const side of [1, -1]) box(emit, [1.42, 1.5], [1.08, 1.34], side > 0 ? [half + 0.05, half + 0.18] : [-half - 0.18, -half - 0.05], 'tyre', true);
+  for (const side of [1, -1]) box(emit, [back, front], bed, side > 0 ? [HALF_M - 0.04, HALF_M] : [-HALF_M, -HALF_M + 0.04], body);
+  for (const x of [back, front - 0.04]) box(emit, [x, x + 0.04], bed, [-HALF_M + 0.04, HALF_M - 0.04], body);
+  emit([[back, 0.66, -HALF_M], [front, 0.66, -HALF_M], [front, 0.66, HALF_M], [back, 0.66, HALF_M]], 'timberGrey', [0, 1, 0]);
+  for (const side of [1, -1]) rear(emit, back - 0.01, [0.6, 0.74], [side * (HALF_M - 0.2), side * (HALF_M - 0.05)], 'tailLamp');
+  mirrors(emit, 1.52, 1.06, HALF_M, 'carTrim');
   if (look.kind === 'loaded') {
-    box(emit, [back + 0.12, -0.72], [0.66, 1.2], [-half + 0.08, half - 0.08], 'seatBlue');
-    box(emit, [-0.66, 0.24], [0.66, 1.42], [-half + 0.08, half - 0.08], 'petalGold');
-    // The gap between the crates that are stacked.
-    for (const [x0, x1, y] of [[back + 0.12, -0.72, 0.93], [-0.66, 0.24, 0.91], [-0.66, 0.24, 1.17]] as const) sidePane(emit, [[x0, y - 0.015], [x1, y - 0.015], [x1, y + 0.015], [x0, y + 0.015]], half - 0.08, 'tyre');
+    // A canvas hood over its bed, on hoops, up behind the cab.
+    const hood: readonly Ring[] = [
+      { y: 0.8, front: front - 0.05, back: back + 0.04, half: HALF_M - 0.05, cut: 0.05 },
+      { y: 1.62, front: front - 0.05, back: back + 0.05, half: HALF_M - 0.06, cut: 0.05 },
+      { y: 1.84, front: front - 0.07, back: back + 0.07, half: HALF_M - 0.15, cut: 0.05 },
+      { y: 1.93, front: front - 0.1, back: back + 0.1, half: HALF_M - 0.36, cut: 0.05 },
+    ];
+    shell(emit, hood, 'canvas');
+    for (const x of [-1.2, -0.65, -0.1]) flank(emit, hood, oblong(x, x + 0.03, 0.92, 1.6), 'carTrim', 0.006);
+  } else {
+    // The frame behind the cab that long loads lie on: two posts, its rails and its bars, up over the roof.
+    const [x0, x1] = [front - 0.06, front - 0.01];
+    for (const side of [1, -1]) box(emit, [x0, x1], [0.9, 1.93], side > 0 ? [0.585, 0.635] : [-0.635, -0.585], 'carSilver');
+    for (const y of [1.06, 1.42, 1.88]) box(emit, [x0, x1], [y, y + 0.05], [-0.585, 0.585], 'carSilver', true);
+    for (const z of [-0.3, 0, 0.3]) box(emit, [x0 + 0.012, x1 - 0.012], [1.47, 1.88], [z - 0.014, z + 0.014], 'carSilver');
   }
-  wheels(emit, [1.12, -1.05], half);
+  wheels(emit, [1.12, -1.05], [back, 1.7], 0.36);
 }
 
-function car(emit: EmitQuad, look: VehicleLook, half: number): void {
+/** Its body up to the bonnet, which rises to the windscreen, and the cabin on it. */
+const CAR_BODY: readonly Ring[] = [
+  { y: 0.3, front: 1.61, back: -1.6, half: 0.69, cut: 0.1 },
+  { y: 0.54, front: 1.67, back: -1.66, half: HALF_M, cut: 0.13 },
+  { y: 0.79, yBack: 0.86, front: 1.63, back: -1.66, half: HALF_M, cut: 0.14 },
+  { y: 0.88, yBack: 0.97, front: 1.5, back: -1.6, half: 0.68, cut: 0.14 },
+];
+const CAR_CABIN: readonly Ring[] = [
+  { y: 0.88, yBack: 0.94, front: 1.1, back: -1.56, half: 0.68, cut: 0.1, cutBack: 0.06 },
+  { y: 1.41, front: 0.52, back: -1.36, half: 0.585, cut: 0.1, cutBack: 0.08 },
+  { y: 1.51, front: 0.34, back: -1.24, half: 0.52, cut: 0.1, cutBack: 0.08 },
+  { y: 1.55, front: 0.16, back: -1.1, half: 0.41, cut: 0.09, cutBack: 0.08 },
+];
+
+function car(emit: EmitQuad, look: VehicleLook): void {
   const body = BODY[look.paint];
-  extrude(emit, [[-1.6, 0.3], [1.6, 0.3], [1.67, 0.56], [1.62, 0.84], [0.98, 0.97], [-1.6, 1], [-1.67, 0.7]], half, body);
-  const cabin: readonly P2[] = [[-1.55, 0.98], [1.02, 0.95], [0.46, 1.5], [0.3, 1.55], [-1.2, 1.56], [-1.33, 1.5]];
-  const top = half - 0.07;
-  extrude(emit, cabin, top, body, [0]);
-  slope(emit, cabin[1]!, cabin[2]!, top - 0.07, 0.06, 'carGlass');
-  slope(emit, cabin[0]!, cabin[5]!, top - 0.12, 0.08, 'carGlass');
-  sidePane(emit, [[-0.24, 1.02], [0.84, 1.02], [0.4, 1.46], [-0.24, 1.46]], top, 'carGlass');
-  sidePane(emit, [[-1.36, 1.02], [-0.34, 1.02], [-0.34, 1.46], [-1.2, 1.46]], top, 'carGlass');
+  shell(emit, CAR_BODY, body);
+  shell(emit, CAR_CABIN, body);
+  windscreen(emit, CAR_CABIN, [0.95, 1.385], [0.575, 0.49]);
+  sidePane(emit, CAR_CABIN, [[-0.24, 0.98], [0.82, 0.98], [0.46, 1.37], [-0.24, 1.37]]);
+  sidePane(emit, CAR_CABIN, [[-1.34, 0.98], [-0.34, 0.98], [-0.34, 1.37], [-1.18, 1.37]]);
+  // The doors' edges, the bonnet's shut line, a slim grille under it, and round lamps.
+  for (const x of [0.86, -0.29, -1.2]) flank(emit, CAR_BODY, oblong(x, x + 0.012, 0.38, 0.78), 'carTrim', 0.012);
+  fore(emit, CAR_BODY, oblong(-0.56, 0.56, 0.772, 0.784), 'carTrim', 0.005);
+  fore(emit, CAR_BODY, oblong(-0.29, 0.29, 0.635, 0.7), 'carTrim', 0.008);
+  fore(emit, CAR_BODY, oblong(-0.27, 0.27, 0.662, 0.674), 'hub', 0.014);
   for (const side of [1, -1]) {
-    mark(emit, -1.68, [0.66, 0.88], [side * (half - 0.24), side * (half - 0.04)], 'tailLamp');
-    box(emit, [0.74, 0.86], [0.98, 1.12], side > 0 ? [half - 0.02, half + 0.13] : [-half - 0.13, -half + 0.02], body, true);
+    const { y, z } = headlamps(look);
+    const round = (rx: number, ry: number, color: VehiclePaint, lift: number): void => {
+      const at = (k: number): P2 => [side * z + Math.cos(((k + 0.5) * Math.PI) / 4) * rx, y + Math.sin(((k + 0.5) * Math.PI) / 4) * ry];
+      for (const k of [0, 2, 4]) fore(emit, CAR_BODY, [at(0), at(k + 1), at(k + 2), at(k + 3)], color, lift);
+    };
+    round(0.115, 0.095, 'hub', 0.008);
+    round(0.095, 0.077, 'lens', 0.014);
+    rear(emit, -1.675, [0.62, 0.82], [side * (HALF_M - 0.24), side * (HALF_M - 0.06)], 'tailLamp');
   }
-  wheels(emit, [1.06, -1.08], half);
+  const bar = bumper(emit, 1.7, [0.27, 0.48], 'carTrim');
+  for (const side of [1, -1]) fore(emit, bar, oblong(side * 0.4, side * 0.5, 0.375, 0.42), 'carAmber', 0.012);
+  mirrors(emit, 0.82, 0.97, HALF_M - 0.04, body);
+  wheels(emit, [1.06, -1.08], [-1.62, 1.64], 0.3);
 }
 
-function van(emit: EmitQuad, look: VehicleLook, half: number): void {
-  const body = BODY[look.paint];
-  const outline: readonly P2[] = [[-1.62, 0.32], [1.6, 0.32], [1.67, 0.72], [1.56, 1.02], [1.16, 1.74], [1.02, 1.82], [-1.56, 1.82], [-1.66, 1.7]];
-  extrude(emit, outline, half, body);
-  slope(emit, outline[3]!, outline[4]!, half - 0.09, 0.05, 'carGlass');
-  sidePane(emit, [[0.34, 1.06], [1.42, 1.06], [1.1, 1.66], [0.34, 1.66]], half, 'carGlass');
-  sidePane(emit, [[-0.56, 1.06], [0.24, 1.06], [0.24, 1.66], [-0.56, 1.66]], half, 'carGlass');
-  mark(emit, -1.67, [1.08, 1.64], [-half + 0.14, half - 0.14], 'carGlass');
+/** Taller than the truck's cab, and flat along its roof to the back. */
+const VAN: readonly Ring[] = [
+  { y: 0.33, front: 1.62, back: -1.62, half: 0.7, cut: 0.08 },
+  { y: 0.54, front: 1.67, back: -1.66, half: HALF_M, cut: 0.1 },
+  { y: 0.96, front: 1.64, back: -1.66, half: HALF_M, cut: 0.11 },
+  { y: 1.68, front: 1.26, back: -1.62, half: 0.675, cut: 0.1 },
+  { y: 1.84, front: 1.12, back: -1.58, half: 0.635, cut: 0.1 },
+  { y: 1.89, front: 1, back: -1.5, half: 0.54, cut: 0.1 },
+];
+
+function van(emit: EmitQuad, look: VehicleLook): void {
+  shell(emit, VAN, BODY[look.paint]);
+  windscreen(emit, VAN, [1.02, 1.63], [0.56, 0.52]);
+  sidePane(emit, VAN, [[0.36, 1.06], [1.38, 1.06], [1.16, 1.62], [0.36, 1.62]]);
+  sidePane(emit, VAN, [[-0.62, 1.06], [0.24, 1.06], [0.24, 1.62], [-0.62, 1.62]]);
+  sidePane(emit, VAN, [[-1.5, 1.06], [-0.74, 1.06], [-0.74, 1.62], [-1.46, 1.62]]);
+  for (const x of [0.29, -0.69]) flank(emit, VAN, oblong(x, x + 0.012, 0.4, 0.95), 'carTrim', 0.012);
+  flank(emit, VAN, oblong(-0.56, -0.44, 0.88, 0.905), 'carTrim', 0.008);
+  // Upright lamps at its corners, and a grille of two bars between them.
+  fore(emit, VAN, oblong(-0.55, 0.55, 0.9, 0.914), 'carTrim', 0.005);
+  for (const y of [0.76, 0.69]) fore(emit, VAN, oblong(-0.36, 0.36, y, y + 0.03), 'carTrim', 0.008);
   for (const side of [1, -1]) {
-    mark(emit, -1.67, [0.62, 0.92], [side * (half - 0.18), side * (half - 0.05)], 'tailLamp');
-    box(emit, [1.24, 1.34], [1.04, 1.26], side > 0 ? [half, half + 0.16] : [-half - 0.16, -half], 'tyre', true);
+    const lamp = (g: number): Four<P2> => [[side * (0.44 - g), 0.66 - g], [side * (0.56 + g), 0.66 - g], [side * (0.55 + g), 0.86 + g], [side * (0.47 - g), 0.86 + g]];
+    fore(emit, VAN, lamp(0.02), 'carTrim', 0.01);
+    fore(emit, VAN, lamp(0), 'lens', 0.016);
+    fore(emit, VAN, oblong(side * 0.44, side * 0.56, 0.575, 0.625), 'carAmber', 0.012);
+    rear(emit, -1.675, [0.62, 0.92], [side * (HALF_M - 0.18), side * (HALF_M - 0.05)], 'tailLamp');
   }
-  wheels(emit, [1.12, -1.06], half);
+  rear(emit, -1.675, [1.08, 1.6], [-HALF_M + 0.16, HALF_M - 0.16], 'carGlass');
+  bumper(emit, 1.7, [0.28, 0.5], 'carTrim');
+  mirrors(emit, 1.42, 1.06, HALF_M, 'carTrim');
+  wheels(emit, [1.12, -1.06], [-1.62, 1.66], 0.33);
 }
 
 /** Give a car's quads to `emit`. */
 export function vehicleQuads(look: VehicleLook, emit: EmitQuad): void {
-  // What stands off its sheets, within its width.
-  const half = KEI_CAR.width / 2 - 0.02;
-  if (look.kind === 'car') car(emit, look, half);
-  else if (look.kind === 'van') van(emit, look, half);
-  else truck(emit, look, half);
-  face(emit, look, half);
+  if (look.kind === 'car') car(emit, look);
+  else if (look.kind === 'van') van(emit, look);
+  else truck(emit, look);
 }
 
 /** Whether a quad's corners go round the way it faces. */
