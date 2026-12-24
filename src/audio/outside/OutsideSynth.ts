@@ -11,6 +11,7 @@ import { Platform } from './platform';
 import type { Moment } from './moment';
 import { coverAll, NOWHERE, shoreAt, type Crossing, type Scenery } from './scenery';
 import { CICADAS, CRICKETS, FROGS, HIGURASHI, KEEPS_UP, SEA, SHUT_IN_M, type HourSongs } from './tone';
+import type { MetTrain } from './otherTrain';
 import { Tunnel } from './tunnel';
 
 /** The parts of the train on the audio thread (../joints.ts) that what stands outside is heard by. */
@@ -24,6 +25,8 @@ export interface Word {
   readonly songs?: Songs;
   /** Who sings at the hour that has come. */
   readonly hour?: HourSongs;
+  /** The train met at the station ahead or at hand (otherTrain.ts); null for none. */
+  readonly meeting?: MetTrain | null;
 }
 
 export interface OutsideOptions {

@@ -2,7 +2,7 @@ import { CROSSING_BLINK_PERIOD_S, SOUND_SYNC } from '../config';
 import { createRandom } from '../sim/random';
 import { TAU } from './dsp';
 import { limit } from './limit';
-import { createMotion, holdMotion, predictMotion, RideClock, type Motion, type SoundingRide } from './motion';
+import { createMotion, holdMotion, predictMotion, predictStood, RideClock, type Motion, type SoundingRide } from './motion';
 import type { Word } from './outside/OutsideSynth';
 import type { Crossing } from './outside/scenery';
 import { CABIN, EARS, MIX, ROLLING } from './tone';
@@ -23,6 +23,8 @@ export interface SoundGraphOptions {
   readonly seed: number;
   /** The ride's time (s), which the crossings' lamps keep (LayerFrame.time in render/ChunkBuilder.ts). */
   readonly time?: () => number;
+  /** How long the ride has stood (s), as the train met there goes by it (world/meetings.ts). */
+  readonly stood?: () => number;
 }
 
 /** A crossing's bell is heard from no farther than this (m): its lamps come on at CROSSING_WARNING_M before the train's front. */
@@ -42,6 +44,7 @@ export class SoundGraph {
     readonly context: BaseAudioContext,
     private readonly train: AudioWorkletNode,
     private readonly time: (() => number) | undefined,
+    private readonly stood: (() => number) | undefined,
     /** The bus of the ride's sounds. */
     readonly ride: GainNode,
     /** The way in for sounds made ahead, where full scale is 1. */
@@ -71,7 +74,7 @@ export class SoundGraph {
     train.connect(echo).connect(echoes).connect(closed);
     closed.connect(ride).connect(into).connect(limiter).connect(level).connect(context.destination);
     beside.connect(limiter);
-    return new SoundGraph(context, train, options.time, ride, beside, level);
+    return new SoundGraph(context, train, options.time, options.stood, ride, beside, level);
   }
 
   /**
@@ -87,12 +90,14 @@ export class SoundGraph {
     const ahead = when - at + this.clock.heardAfter;
     predictMotion(ride, ahead, this.motion);
     this.keepLamps(ride.distance, ahead);
+    if (this.stood) this.motion.stood = predictStood(ride, this.stood(), ahead);
     this.tell(when);
   }
 
   /** The ride is paused: the train waits where it is until {@link wake}. */
   hold(ride: SoundingRide): void {
     holdMotion(ride, this.motion);
+    if (this.stood) this.motion.stood = this.stood();
     this.clock.reset();
     const now = this.context.currentTime;
     // What the last frames told of the next moment no longer comes to pass.
@@ -109,6 +114,7 @@ export class SoundGraph {
    */
   wake(ride: SoundingRide): void {
     predictMotion(ride, 0, this.motion);
+    if (this.stood) this.motion.stood = this.stood();
     this.tell(this.context.currentTime);
   }
 
@@ -133,7 +139,7 @@ export class SoundGraph {
     this.train.addEventListener('processorerror', listener, { once: true });
   }
 
-  /** Sends what has changed. Nothing is made here: a standing train costs nothing a frame. */
+  /** Sends what has changed. Nothing is made here: of a standing train only the time it has stood changes. */
   private tell(when: number): void {
     for (const [name, param] of this.params) {
       const value = this.motion[name];

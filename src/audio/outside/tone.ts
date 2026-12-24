@@ -102,6 +102,53 @@ export const BRIDGE = {
   abutment: { hz: 105, q: 0.9, swells: 0.007, dies: 0.05, level: 4.4, uneven: 0.6 },
 } as const;
 
+/**
+ * The train met at a passing loop (otherTrain.ts), on the next track: heard through the shut glass, as our doors
+ * stand open on the other side. Measured where trains ran past at a few metres: they swell by some 15 dB in two or three
+ * seconds, hold level within a dB or two, and are gone sooner than they came; most of it lies from 150 to 1200 Hz.
+ * - `out`: how far out from the window its wheels are; `near`: within this it is about as loud as it gets, its sides
+ *   sounding with its wheels, and beyond it falls off as in the open; `gone`: it fades between these distances, and is
+ *   silent beyond (m);
+ * - `glass`: the shut windows soften all of it above this;
+ * - `rush`: the wheels' rush of each bogie and the air it stirs; it grows with the speed by `growth`, and drifts by
+ *   `drift` (dB) over `wave` metres;
+ * - `knock`: its wheels on a joint, against ours: they come through the air, not the floor;
+ * - `drive`: its motors: how loud, how much sooner than the rest they are lost with the distance (an exponent), how
+ *   they are tuned against ours, and how hard they work to keep its speed;
+ * - `thump`: the air its front pushes against our side, and its tail lets go: a soft swell of the lowest
+ *   notes, so many metres wide, at the fastest it runs;
+ * - `hum`: its fans and pumps, all the while; `rub`, `sigh`: the brakes', as our own (../tone.ts), and the breath they
+ *   let go `before` it pulls away (s);
+ * - `settles`: what we leave moving behind us falls still this slowly (a time constant, s).
+ */
+export const OTHER_TRAIN = {
+  out: 4,
+  near: 7,
+  gone: [35, 85],
+  glass: 1900,
+  rush: {
+    bands: [
+      { hz: 55, q: 0.8, level: 0.1 },
+      { hz: 105, q: 0.8, level: 0.12 },
+      { hz: 230, q: 0.8, level: 0.125 },
+      { hz: 480, q: 0.8, level: 0.11 },
+      { hz: 980, q: 0.8, level: 0.085 },
+      { hz: 2100, q: 0.7, level: 0.05 },
+    ],
+    level: 2,
+    growth: 2,
+    drift: 2,
+    wave: 7,
+  },
+  knock: { db: -5, brighter: 1.4, spread: 6 },
+  drive: { level: 4.2, falls: 1.5, tuned: 0.93, keeps: 0.45 },
+  thump: { hz: 68, q: 0.9, level: 1.3, wide: 3.2, tail: 0.5 },
+  hum: { bands: [{ hz: 145, q: 1.2, level: 0.02 }, { hz: 330, q: 1.4, level: 0.012 }, { hz: 900, q: 0.8, level: 0.005 }] },
+  rub: { hz: [420, 980], q: 1, level: 0.05, below: 2.8 },
+  sigh: { after: 0.7, hz: 1300, q: 0.55, level: 0.09, attack: 0.09, decay: 0.42, before: 0.5 },
+  settles: 0.8,
+} as const;
+
 /** How one platform's face is heard: how loud, softened above what (Hz), how much later its echo comes (s), and TUNNEL's `reach`. */
 export interface PlatformFace {
   readonly level: number;

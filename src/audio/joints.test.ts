@@ -213,7 +213,7 @@ describe('the knocks and the bump', () => {
   it('drops what a jump along the line passes over', () => {
     const follower = new JointFollower();
     const heard: number[] = [];
-    const tell = (distance: number): void => follower.tell({ joint: Math.floor(distance / RAIL_JOINT_SPACING), past: distance % RAIL_JOINT_SPACING, speed: 16, accel: 0, effort: 0, run: 1, lamps: 0 });
+    const tell = (distance: number): void => follower.tell({ joint: Math.floor(distance / RAIL_JOINT_SPACING), past: distance % RAIL_JOINT_SPACING, speed: 16, accel: 0, effort: 0, run: 1, lamps: 0, stood: 0 });
     tell(10);
     follower.advance(0.05, () => heard.push(1));
     tell(5010);
@@ -273,7 +273,7 @@ describe('the turnouts of a passing loop', () => {
     expect(turnouts.knocks.map(key).sort()).toEqual(turnouts.bumps.map(key).sort());
   });
 
-  const at = (distance: number): Parameters<JointFollower['tell']>[0] => ({ joint: Math.floor(distance / RAIL_JOINT_SPACING), past: distance % RAIL_JOINT_SPACING, speed: 10, accel: 0, effort: 0, run: 1, lamps: 0 });
+  const at = (distance: number): Parameters<JointFollower['tell']>[0] => ({ joint: Math.floor(distance / RAIL_JOINT_SPACING), past: distance % RAIL_JOINT_SPACING, speed: 10, accel: 0, effort: 0, run: 1, lamps: 0, stood: 0 });
   const heard = (follower: JointFollower, dt: number): string[] => {
     const out: string[] = [];
     follower.advance(dt, () => {}, (axle, strike) => out.push(`${axle}:${strike.at}`));

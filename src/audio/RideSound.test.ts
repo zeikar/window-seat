@@ -34,7 +34,7 @@ class FakeNode extends EventTarget {
 }
 
 class FakeTrain extends FakeNode {
-  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run', 'lamps'].map((name) => [name, new FakeParam()]));
+  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run', 'lamps', 'stood'].map((name) => [name, new FakeParam()]));
   constructor(context: FakeContext) {
     super();
     context.train = this;
@@ -156,6 +156,24 @@ describe('RideSound', () => {
     const events = context!.train.parameters.get('past')!.events.length;
     frame(sound);
     expect(context!.train.parameters.get('past')!.events.length).toBe(events + 1);
+  });
+
+  it('tells how long the ride has stood, for the moment it is heard, and holds it while paused (#184)', async () => {
+    let stood = 0;
+    const sound = new RideSound({ ride, seed: 7, page, stood: () => stood });
+    await sound.start();
+    frame(sound);
+    // On the way the clock of a stop does not run.
+    expect(told(contexts[0]!, 'stood') ?? 0).toBe(0);
+    ride = new Ride({ distance: 1000, speed: 0, targetSpeed: 0 });
+    const still = new RideSound({ ride, seed: 7, page, stood: () => stood });
+    await still.start();
+    stood = 4;
+    frame(still);
+    expect(told(contexts[1]!, 'stood')).toBeGreaterThan(4);
+    expect(told(contexts[1]!, 'stood')).toBeLessThan(4.3);
+    still.paused = true;
+    expect(told(contexts[1]!, 'stood')).toBe(4);
   });
 
   it('sounds in a context opened for it, and closes that one', async () => {
