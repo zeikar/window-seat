@@ -1396,6 +1396,11 @@ export const LAND_SWELL = 4;
 /** How much broader the forest floor's drifts of moss and litter are than those clumps. */
 export const FOREST_SWELL = 2;
 /**
+ * How far (m) the grass before it grows in over another ground, at the most, in tongues (render/relief.ts, creep): the
+ * railway's verge under the first trees of a forest or a grove, and the land's down the side of a river valley.
+ */
+export const GRASS_CREEP_M = { forest: 5, valley: 8 } as const;
+/**
  * A dry field's furrows: their spacing (m), along the line, so that they never strobe as the train
  * passes; they fade out where they are too narrow to draw.
  */
@@ -1475,6 +1480,7 @@ export const RICE = {
  * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
  * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields and the
  *   embankment's verge; rice tufts, in a full field's rows (RICE); the village's yards; the levees;
+ *   the fringe that grows in over a forest's edge or down a valley's side (GRASS_CREEP_M);
  * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
  *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
  * - `fade`: the last share of the range over which the clumps thin to none; `edgeM`: how far
@@ -1497,7 +1503,7 @@ export const RICE = {
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
-  density: { grass: 4, rice: 7, village: 2, levee: 9 },
+  density: { grass: 4, rice: 7, village: 2, levee: 9, fringe: 4 },
   falloff: 1.2,
   growth: 0.6,
   fade: 0.25,

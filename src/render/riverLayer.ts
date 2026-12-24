@@ -170,7 +170,9 @@ class RiverLayer implements FeatureLayer<ChunkDescription> {
           const h = knotH[k] ?? 0;
           const gravel = knotG[k] ?? 0;
           const v = (count * VALLEY_ROWS + r) * VALLEY_KNOTS + k;
-          writeVertex(this.ground.geometry, v, x, h, lateral, groundNormal(valley, x, lateral), gravel > 0.5 ? SURFACE_SAND : SURFACE_MEADOW, 0);
+          // At its edge it lies as the land does, so that its side sets off without a crease.
+          const normal = k === 0 || k === VALLEY_KNOTS - 1 ? null : groundNormal(valley, x, lateral);
+          writeVertex(this.ground.geometry, v, x, h, lateral, normal, gravel > 0.5 ? SURFACE_SAND : SURFACE_MEADOW, Math.min(x - valley.x0, valley.x1 - x));
         }
       }
       // The water, out to the band's edge.
