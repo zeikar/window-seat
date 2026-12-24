@@ -11,6 +11,7 @@ import {
   SUN_SHADOW_RECEIVERS_ABOVE_M,
   SUN_SHADOW_RECEIVERS_BELOW_M,
   SUN_SHADOW_SPLIT_M,
+  SUN_SHADOW_TURN,
   RIVER_VALLEY_DEPTH_MAX_M,
   TREE_SHAPES,
   TUNNEL_HILL_PEAK_MAX,
@@ -275,6 +276,49 @@ describe('texel locking', () => {
         expect(wraps).toBeGreaterThan(100);
       }
     });
+  });
+
+  it('lays the grid by the one before as the sun takes a small step: the ground before the window stays in place, all else moves by less than the sun’s turn', () => {
+    for (const preset of ['medium', 'high'] as const) {
+      const { sun } = setup(preset);
+      const cascades = sun.cascades.length;
+      for (const [azimuth, elevation, dAzimuth, dElevation] of [
+        [66, 14, 0.02, 0],
+        [106, 24.5, 0.03, 0],
+        [146, 33, -0.02, 0.0125],
+      ] as const) {
+        for (const distance of [2399.2, 1_013_413.49]) {
+          sun.setDirection(azimuth, elevation);
+          sun.update(distance);
+          for (let i = 0; i < cascades; i++) {
+            const pivot = SUN_SHADOW_TURN.aboutM[cascades === 1 ? 1 : i * 2]!;
+            const at = (z: number): Vector3 => texelAt(sun, i, distance, distance, -CAMERA_HEIGHT, -z);
+            const before = [at(pivot), at(pivot + 10)];
+            sun.setDirection(azimuth + dAzimuth, elevation + dElevation);
+            const after = [at(pivot), at(pivot + 10)];
+            expect(circular(frac(after[0]!.x), frac(before[0]!.x))).toBeLessThan(1e-6);
+            expect(circular(frac(after[0]!.y), frac(before[0]!.y))).toBeLessThan(1e-6);
+            // Ten metres on, in texels: what the turn is there, and a little for the box's change of size.
+            const { texel } = sun.cascades[i]!;
+            const turn = (10 * Math.hypot(dAzimuth, dElevation) * Math.PI) / 180;
+            expect(circular(frac(after[1]!.x), frac(before[1]!.x))).toBeLessThan((1.5 * turn) / texel.u + 0.1);
+            expect(circular(frac(after[1]!.y), frac(before[1]!.y))).toBeLessThan((1.5 * turn) / texel.v + 0.1);
+            sun.setDirection(azimuth + 5, elevation);
+            sun.setDirection(azimuth, elevation);
+          }
+        }
+      }
+    }
+  });
+
+  it('is fitted afresh by a larger move: the same grid whatever way the sun came', () => {
+    const { sun } = setup('high');
+    sun.setDirection(100, 24);
+    sun.update(1234.5);
+    const direct = shadowMatrix(sun, 1).clone();
+    for (let i = 0; i < 40; i++) sun.setDirection(100 + i * 0.1, 24);
+    sun.setDirection(100, 24);
+    expect(shadowMatrix(sun, 1).equals(direct)).toBe(true);
   });
 
   it('is what holds the grid: without it, a point crawls across its texel', () => {

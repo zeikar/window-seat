@@ -5,7 +5,7 @@ import {
   STATION_BOARD_HEIGHT_M,
   STATION_BOARD_LATERAL_M,
   STATION_BOARD_OFFSET_M,
-  STATION_DWELL_S,
+  OPENING_DWELL_S,
 } from '../src/config';
 import { nextStop } from '../src/world/line';
 import { departStation } from './ride';
@@ -49,16 +49,31 @@ const AT = {
 test('the ride starts on load with no interaction, and distance increases', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  // It stands for only a few seconds, so the page itself looks once it has drawn a few frames: a
+  // slow machine could take longer than that to answer.
+  const station = nextStop(SEED, 0);
+  await page.addInitScript((boardAt) => {
+    const look = (): void => {
+      const h = window.__windowSeat;
+      if (!h || h.frames <= 5) return void requestAnimationFrame(look);
+      (window as { __first?: unknown }).__first = {
+        distance: h.distance, speed: h.speed, targetSpeed: h.targetSpeed, paused: h.paused, sway: h.sway, state: h.rideState, dwell: h.dwellRemaining,
+        board: h.screenPoint(...boardAt),
+      };
+    };
+    requestAnimationFrame(look);
+  }, [station.stop + STATION_BOARD_OFFSET_M, PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2, STATION_BOARD_LATERAL_M - 0.01] as [number, number, number]);
   await page.goto(`./?seed=${SEED}`);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  await expect.poll(() => page.evaluate(() => '__first' in window), RENDER_WAIT).toBe(true);
 
   const first = await page.evaluate(() => {
-    const h = window.__windowSeat!;
-    return { distance: h.distance, speed: h.speed, targetSpeed: h.targetSpeed, paused: h.paused, sway: h.sway, state: h.rideState };
+    type Handle = NonNullable<typeof window.__windowSeat>;
+    return (window as unknown as {
+      __first: Pick<Handle, 'distance' | 'speed' | 'targetSpeed' | 'paused' | 'sway'> & { state: string; dwell: number; board: ReturnType<Handle['screenPoint']> };
+    }).__first;
   });
   // It starts standing at the line's first station (PLAN §4): the window at the platform's
   // middle, at rest, with the station's name board in view.
-  const station = nextStop(SEED, 0);
   expect(first.paused).toBe(false);
   expect(first.distance).toBe(station.stop);
   expect(first.state).toBe('STOPPED');
@@ -66,19 +81,21 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   // The target is in m/s: the default cruise, about 60 km/h.
   expect(first.targetSpeed).toBeCloseTo(60 / 3.6, 6);
   expect(first.sway).toBe(1);
-  const board = await page.evaluate(
-    ([d, h, l]) => window.__windowSeat!.screenPoint(d, h, l),
-    [station.stop + STATION_BOARD_OFFSET_M, PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2, STATION_BOARD_LATERAL_M - 0.01] as const,
-  );
+  const { board } = first;
   expect(board.hidden, JSON.stringify(board)).toBe(false);
   expect(board.x).toBeGreaterThan(0.3);
   expect(board.x).toBeLessThan(0.7);
 
   // No click, no key: after the dwell it departs on its own, and the distance keeps growing.
-  // (Most of the dwell is stepped through by the real simulation, so the frame rate does not
-  // matter; the last second runs on the clock.)
-  await page.evaluate((dwell) => window.__windowSeat!.simulate(dwell - 1, 0.1), STATION_DWELL_S);
-  expect(await page.evaluate(() => window.__windowSeat!.rideState)).toBe('STOPPED');
+  // It leaves when its few seconds are over and no sooner; src/sim/Ride.test.ts holds the moment.
+  expect(first.dwell).toBeGreaterThan(OPENING_DWELL_S - 1);
+  expect(first.dwell).toBeLessThan(OPENING_DWELL_S);
+  // (What is left of it but its last second is stepped by the real simulation: a slow runner takes
+  // longer over it than the wait below.)
+  await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    if (h.dwellRemaining > 1) h.simulate(h.dwellRemaining - 1, 0.1);
+  });
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('DEPARTING');
   await expect
     .poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT)
@@ -103,7 +120,7 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     if (msg.type() === 'error' || /webgl|shader|three\./i.test(text)) problems.push(`${msg.type()}: ${text}`);
   });
 
-  await page.goto('./');
+  await page.goto('./?time=golden');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
   expect(await page.evaluate(() => [window.__windowSeat!.width, window.__windowSeat!.height])).toEqual([1280, 720]);
 

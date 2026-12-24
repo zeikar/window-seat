@@ -37,7 +37,7 @@ async function loadAndHold(page: Page): Promise<string[]> {
     }
   });
 
-  await page.goto('./');
+  await page.goto('./?time=golden');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
   await stopLoop(page);
   return problems;

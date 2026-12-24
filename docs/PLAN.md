@@ -69,10 +69,10 @@ The lighting maths lives in shared GLSL chunks, so a later port is mechanical. R
 
 ## 4. Core experience
 
-1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After the usual dwell it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
+1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After a few seconds, much sooner than from any later station, it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
 2. The camera looks out sideways through the window, on the train's right-hand side: the train travels towards frame left, so the landscape slides past to the right, and on a left-hand double track the opposite track (and, later, trains passing on it) lies right in front of the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
-3. The carriage sways and bumps slightly with a rail-joint rhythm.
-4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stops for a few seconds, then pulls away.
+3. The carriage sways and bumps slightly with a rail-joint rhythm. The rails are 50 m long: the train is 36 m from its first axle to its last, so the whole of it crosses a joint, two knocks, four, two, and then there is a short rest. 25 m is Japan's standard length. Rails of 50 m are rolled too, and longer ones than the standard are laid here and there for their fewer joints and less upkeep; that rural lines have them in particular we have not found written.
+4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stands for some 18 seconds, then pulls away.
 5. Now and then the line enters a tunnel. The window goes dark and the glass shows a faint reflection of the carriage interior until daylight floods back.
 6. Time of day, weather and the landscape biome drift over minutes, never cutting.
 7. The screen stays on while the ride runs.
@@ -94,7 +94,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Level crossings with alternating red lights
 - [ ] Station stops with a procedurally named kanji board, platform, roof, bench and vending machine
 - [ ] Tunnels with the interior reflection on the glass
-- [ ] Day cycle: dawn, day, golden hour, dusk, night (lit windows, lit vending machines, crossing lights)
+- [ ] Day cycle: dawn, day, golden hour, dusk, night (lit windows, lit vending machines, crossing lights); day and golden hour done (#138)
 - [ ] Carriage sway and bump tied to speed
 - [ ] Seed in the URL, so a copied link replays the same line
 - [ ] Pause / Resume, Fullscreen, Speed, Time-of-day lock
@@ -109,7 +109,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Seasons: flooded spring paddies with cherry trees, summer cumulonimbus, golden autumn rice and maples, winter snow
 - [ ] Sea coast stretches, river bridges with the view dropping away
 - [ ] Small shrines with a torii at the edge of a wood
-- [ ] Procedural soundscape with Web Audio, muted by default: rail joints, crossing bell, cicadas in summer, rain
+- [ ] Procedural soundscape with Web Audio, muted by default: the train's own sound with the rail joints is done (#161); crossing bell, cicadas in summer, rain
 - [ ] Choose the seat side (sea side or mountain side)
 
 ### Out of scope for this version
@@ -152,7 +152,7 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - Stainless reflects the room worked out from its planes: the window ahead, brightest, then the windows across the aisle, the ceiling, the dim floor and the dimmer length of the car.
   - The moquette is one small woven figure; the seats' rounding, seams, wear and the sheen of the pile are drawn over it. In the sun it turns amber: the pile scatters the light in a colour the hour chooses (`cabinPile`), for the cloth's own blue would turn the sun's gold grey, the light yarn glints gold, and the patch softens and fades away from the window, each seat's crown catching it a little differently.
   - Its colours are palette entries of their own (`cabin*`), and none of it is bright enough to bloom.
-- **The summer afternoon** (#137) is the palette's second hour, `?time=day` (the default is `?time=golden`): a deep blue sky, white cumulus, saturated greens and white light. Its sun stands high, 37° up, and to the side and behind the seat's view (152° round from straight out of the window), so that what one looks at is lit from the front and its shadows are short; with the sun in front, as at the golden hour, a noon scene would show its shaded sides. At that height a station's roof would keep the whole platform dark, so the sun is just low enough, and the roof's front edge drawn back just enough, for it to reach the platform, the machine and the lower part of the name board. Coming from behind, it enters the car by the windows across the aisle and lands white on the seats, which stay darker than the view. The shade is deep and close to neutral: it is what sells a high sun under eaves and roofs, while white in it still reads as white. Only the palette's entries differ between the hours.
+- **The summer afternoon** (#137) is the palette's second hour, `?time=day` (the golden hour is `?time=golden`): a deep blue sky, white cumulus, saturated greens and white light. Its sun stands high, 37° up, and to the side and behind the seat's view (152° round from straight out of the window), so that what one looks at is lit from the front and its shadows are short; with the sun in front, as at the golden hour, a noon scene would show its shaded sides. At that height a station's roof would keep the whole platform dark, so the sun is just low enough, and the roof's front edge drawn back just enough, for it to reach the platform, the machine and the lower part of the name board. Coming from behind, it enters the car by the windows across the aisle and lands white on the seats, which stay darker than the view. The shade is deep and close to neutral: it is what sells a high sun under eaves and roofs, while white in it still reads as white. Only the palette's entries differ between the hours.
 - **Shadows on the ground** (#159) have one clean edge: on every preset with shadows the ground smooths the shadow map over nine texels, only where its first tap finds an edge, and cuts it once, where half the sun is gone, so the map's texels don't show as steps. Their shade is the hour's tint in the sky's light from straight up, but never in less than the fields have: by day the painted zenith is so deep against the horizon that the embankment's shadows would be all but black.
 - **Palettes drive lights.** A palette entry (`palette.ts`) holds everything a time of day needs:
   - colours (sky targets, sun, shadow tint, ambient, ramp, albedos; distance fades into the sky itself, so there is no fog colour)
@@ -162,6 +162,13 @@ The target is a modern anime film background, in real-time 3D: readable stylised
   - grade parameters
 
   The hour can change while riding (#152, `render/LiveHour.ts`): one call puts a palette in force everywhere, making no texture, program, geometry or render target. What is cheap (the look's uniforms and ramp, the haze's light, the sun and its shadows, the carriage, the exposure, bloom, shafts and occlusion) changes in the next frame. What is dear is renewed a step a frame, the old one in use until the new one is whole: the sky's light (one face of the captured sky, or an eighth of Low's sum), the grading LUT (4 of its 32 layers), then the interior's reflection in the glass when it is next seen. That takes 9 frames; the hours asked for meanwhile wait, and the last one wins. `render/LiveHour.test.ts` fails for a palette field that nothing follows, and `e2e/hour.spec.ts` holds a changed frame to a loaded one, pixel for pixel. Two hours mix channel by channel (`render/hours.ts`): what is gold in the one and blue in the other, the air and what mirrors it, passes through a pale haze, and everything else keeps its colour on the way. Mixing round grey instead was tried, and turns the low sky green half way.
+- **The day passes** (#138). `sim/DayClock.ts` is the pure clock: a list of hours it rests in (`DAY_STATIONS` in `config.ts`), and the way from each to the next. `render/PassingDay.ts` puts what it tells in force. A ride begins with the last two minutes of the summer afternoon.
+  - In the open an hour takes 4½ minutes to become the next. The colours go evenly. The sun keeps its own time, because between the two hours it passes along the train, where it lights neither the seats nor the platform: it stays near one end and crosses to the other over 800 m of line, as if the line took a bend. It crosses in a tunnel if one comes in time, and never at a stop. While the train stands at a platform the light stands too, for there the eye would find a creeping shadow.
+  - The evening turns back into the afternoon in a tunnel, the next that is long enough, and the train comes out into another day. Going back through the golden hour in the open would run the sunset backwards. So an evening is as long as the line makes it: ten minutes or so at 60 km/h, now and then far more. A night (#139) goes into the list between the two.
+  - Each thing moves as often as it must: the sun and its shadows in every frame of the crossing, the colours some ten times a second, the captured sky and the grade's table about every ten seconds, which the drifting clouds ask for anyway. The colours hold still for the few frames in which those two are made, so nothing is drawn half made.
+  - Shadows keep their texel grid as the sun moves a little (`render/light/Sun.ts`): a point of the ground before the window stays in its place in a texel.
+  - The toon ramp's bands blend between the hours, and only there (`DAY_RAMP_SOFT`). All flat ground has one angle to the sun, so with a crisp edge the whole land changed band within a second, a tenth darker.
+  - Under `prefers-reduced-motion` the sun crosses over twice the line, and a chosen hour comes at once.
 - **Colours live only in `palette.ts`** (guard-tested, unchanged).
 - **Material parameters live only in `src/materials.ts`.** One row per surface (concrete, wood, roof tile, plaster, stainless, moquette, glass, grass, foliage, water, …) holds roughness, metalness, F0, normal strength, rim, ramp softness and outline settings, and names its albedo by a `palette.ts` key. Material factories accept only a surface key, never numbers, and a unit test checks that every row's key resolves.
 - **Baked once.** Grass, roof tiles, clouds and wood grain are still drawn at startup, and so are:
@@ -337,6 +344,15 @@ Definitions the budgets use:
 - The renderer is capped at 60 fps; a 120 Hz display draws every other refresh.
 - The ride simulation (speed, distance, state transitions, time of day) is a pure update separate from rendering, so it is testable by feeding dt values.
 
+### Sound
+
+- **Made in code, off by default** (#161). No recording and no sample: `src/audio/` makes the train's sound from its motion alone. Its few numbers were chosen after measuring real trains on jointed track; nothing of those recordings is kept.
+- **Nothing is loaded or run until the rider turns it on.** Only the setting (`SoundSetting.ts`) is in the page's first load; the rest is a lazy chunk and an audio worklet. A browser lets a page sound from a gesture alone, so a sound left on last time waits for the first one, whatever it is for. Where there is no audio, the ride goes on without it.
+- **The knock is the bump's.** Each frame tells the audio thread where the train will be (`motion.ts`), and there every wheel finds its own crossing of a joint (`joints.ts`), from the same rails and axles the carriage bumps to (`sim/sway.ts`). A frame that comes late moves no knock. After a stall the joints passed are dropped, never played in a burst. While the ride is paused or the tab hidden the sound fades, and the audio sleeps.
+- **What is heard**, from the seat, windows shut: the wheels of both cars, the four at the coupling loudest; the rolling, whose bands drift with the track; an inverter's steps as the train pulls away and brakes, a table of our own and no real train's; the brakes' rub and sigh; now and then a low thump, a rattle or a creak of the body, placed by the seed. A joint has its own strength for every wheel, and no two blows are alike, so nothing repeats but the joints.
+- **Left and right follow the view**: `place.ts` turns a place along the line and out from the window into balance, delay, dullness and level, from `TRAVEL_SCREEN_X`. It is kept narrow enough that a phone's one speaker loses nothing.
+- The voicing is in one table, `tone.ts`. A limiter keeps every sample under −1 dB.
+
 ### Performance
 
 - A GPU timer overlay (`EXT_disjoint_timer_query_webgl2`, with a CPU-side estimate where the extension is missing) exists from the first phase, behind a URL flag.
@@ -348,9 +364,9 @@ Definitions the budgets use:
 
 ## 7. Screen and input
 
-- **UI:** Pause / Resume, Fullscreen, Speed, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
+- **UI:** Pause / Resume, Fullscreen, Speed, Sound on or off, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Volume (three steps). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
 - **Cursor:** hidden whenever the UI is.
-- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, Q cycles the quality preset, T cycles the time setting.
+- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting.
 - **Touch:** a tap shows the UI. Mobile works correctly; optimisation targets desktop.
 - **Fullscreen:** hide the button where the Fullscreen API is missing.
 - **Wake Lock:** held while riding and visible, re-requested on return, released on pause; failures are logged, not shown.
@@ -370,7 +386,7 @@ src/
 ├── measure/             # The measuring run (`?measure`): its plan, sampling, panel and table; a lazy chunk
 ├── sim/
 │   ├── Ride.ts          # Distance (float64), speed, ride states (pure update)
-│   ├── Clock.ts         # Time of day progression (pure)
+│   ├── DayClock.ts      # The passing day: its hours, and the way from each to the next (pure)
 │   └── random.ts        # Seeded hash and PRNG
 ├── world/
 │   ├── generate.ts      # Chunk descriptions from (seed, index), no Three.js
@@ -422,6 +438,13 @@ src/
 │   ├── atmosphere/      # luts and skyRadiance (the painted sky, the air), aerial (aerial perspective and height fog)
 │   ├── water/           # waterShading, planarReflection
 │   └── vegetation/      # grass, rice, the painted trees (pictures, painter, cards, ridge crowns), wind
+├── audio/
+│   ├── SoundSetting.ts  # On or off and how loud, kept; the one part in the page's first load
+│   ├── RideSound.ts     # The sound in the page: its AudioContext, pause, hidden tab, fades
+│   ├── graph.ts, motion.ts, joints.ts # The Web Audio graph; telling the audio thread where the train is, and finding the joints there
+│   ├── TrainSynth.ts    # The train's sound as plain numbers: knocks, rolling, inverter, body (pure; runs in trainWorklet.ts)
+│   ├── train.ts, place.ts # Every wheel of the train as heard; from a place on the line to the two ears
+│   └── tone.ts          # What it all is made of; the one place the voicing lives
 └── ui/
     ├── controls.ts
     └── wakeLock.ts
@@ -526,8 +549,8 @@ The rules it keeps are in section 10.
 Its first part belongs to epic #133 and follows the golden hour's new look; it does not wait for the sign-off (#71). It comes in this order, each step a picture worth keeping by itself:
 
 1. **The summer afternoon, held still** (#137, done). A second palette beside golden hour, chosen by `?time=day` and frozen there: a deep blue sky, a towering cumulonimbus in white light, vivid green rice, a bright sea. It is composed as golden hour was (where the sun stands, what is lit, what is dark) and accepted by eye before anything moves between them.
-2. **The day passes** (#138). The hours blend over minutes, never cutting: the same cloud turns from white to gold, and the shadows grow. A whole day takes about 20 minutes to begin with, most of it spent in the beautiful hours. The palette already drives every light, and what is derived from it (the sky tables, the reflections, the ambient light, the grade) is renewed over a few frames (#152): a passing day has to choose steps small enough that none is seen. Shadows turn with the sun without crawling.
-3. **The time setting** (#138) in the controls and on T: auto, or held at one hour.
+2. **The day passes** (#138, done). The hours blend over minutes, never cutting: the same cloud turns from white to gold, and the shadows grow. A whole day takes about 20 minutes to begin with, most of it spent in the beautiful hours. Until there is a night, the evening turns back into the afternoon in a tunnel. The palette already drives every light, and what is derived from it (the sky tables, the reflections, the ambient light, the grade) is renewed over a few frames (#152): a passing day has to choose steps small enough that none is seen. Shadows turn with the sun without crawling.
+3. **The time setting** (#138, done) in the controls and on T: auto, or held at one hour. It is remembered, and `?time=` wins over it.
 4. **Dusk and night** (#139). The moon or the sky's last light as the key light, and the lamps as the subject: windows, vending machines, station tubes, crossing lamps, the train's own light on the embankment, stars. The dark window reflects the carriage, as it already does in tunnels, and only as far as the view outside survives it. A dawn of its own only if the way back to the day needs one.
 5. **Rain** (optional): drops that run backwards across the glass, wet ground that mirrors the lamps, a low grey sky. Best at dusk and night, so it follows them.
 6. **Seasons, snow and overcast** (optional). They change the fields, trees and generator data as well as the light, so they cost the most and come last.
@@ -536,7 +559,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 
 ### Phase 4: Polish
 
-- Soundscape (muted by default): the train's running sound, the rail joints, a crossing bell passing, rain on the glass when it rains
+- Soundscape (muted by default): the train's running sound and the rail joints (#161, done), a crossing bell passing, rain on the glass when it rains
 - Performance pass driven by the GPU timer
 - More station, house and biome variety
 
@@ -550,6 +573,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 - [ ] The train stops at stations with the window inside the platform, never past its end.
 - [ ] No generated object intersects the track or the train's path.
 - [ ] Fullscreen, pause, speed change, time setting and keyboard shortcuts work.
+- [ ] The sound is off until the rider turns it on, follows the ride, and every knock falls with its bump.
 - [ ] UI and cursor hide without input and come back on input.
 - [ ] The screen stays on while riding, and the Wake Lock is released on pause.
 - [ ] With reduced motion set, the ride starts slower without sway.

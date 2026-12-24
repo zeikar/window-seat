@@ -283,9 +283,10 @@ export class Engine {
    * shafts' looks, all at the next draw, and the grade. Low's materials read that at their next draw
    * too; the LUT is baked again some layers a frame ({@link renewGrade}), and until it is whole the old
    * one grades. Allocates nothing. Everything the engine takes from the palette is written here, at the
-   * start too, so nothing can be read there and forgotten here.
+   * start too, so nothing can be read there and forgotten here. Without `table`, a step of the passing day
+   * too small to see, the LUT waits for {@link startGrade}.
    */
-  setHour(palette: Palette): void {
+  setHour(palette: Palette, table = true): void {
     // Behind the sky dome: the horizon's colour, so a first frame never flashes.
     this.clearColour = palette.skySunward[0];
     this.renderer.setClearColor(this.clearColour);
@@ -301,6 +302,11 @@ export class Engine {
     if (this.shaftLook) this.shaftLook.strength = palette.shaftStrength;
     writeGrade(this.gradeUniforms, this.graded ? palette : IDENTITY_GRADE);
     // Without a chain nothing reads the LUT: applyQuality brings it up to the hour when one does.
+    if (table) this.startGrade();
+  }
+
+  /** Start baking the LUT for the hour in force, on the presets that draw with it: {@link renewGrade} goes on. */
+  startGrade(): void {
     if (this.chain) this.lut?.renew(this.gradeUniforms);
   }
 

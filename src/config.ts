@@ -244,6 +244,12 @@ export const SUN_SHADOW_CASTERS_ABOVE_M = 60;
 /** Room (m) round a cascade's box for the carriage's sway (0.3° of roll is 0.8 m at 150 m). */
 export const SUN_SHADOW_FIT_MARGIN_M = 1;
 /**
+ * As the sun moves in steps below `stepDeg` (the passing day), the texel grid turns about a point of the
+ * ground this far out from the eye (m), in cascade 0, in a single one and in cascade 1: there it stays
+ * still, or every edge would jump by part of a texel in every step.
+ */
+export const SUN_SHADOW_TURN = { stepDeg: 0.5, aboutM: [6, 12, 30] } as const;
+/**
  * Normal-offset bias: a receiver looks up its shadow this many of its cascade's texels out
  * along its normal. At the 12° sun the ground's depth changes by about 4.7 texels across one
  * texel of the map; raised by 1.5 texels, a ground point sits 1.5 / sin 12° ≈ 7 texels nearer
@@ -631,6 +637,11 @@ export const SPEED_STEP = 10 / 3.6;
 
 /** Under `prefers-reduced-motion: reduce`: starting target speed (m/s), below CRUISE_SPEED. */
 export const REDUCED_MOTION_SPEED = 30 / 3.6;
+/**
+ * Under reduced motion: the line the passing day's sun crosses over (m), twice DAY_CROSSING.lengthM, so that at
+ * REDUCED_MOTION_SPEED the light goes round as slowly as it does outside the crossing. Stops are far enough apart to hold it.
+ */
+export const REDUCED_MOTION_SUN_CROSSING_M = 1600;
 /** Under reduced motion: share (0–1) of near poles that are built; the rest are thinned out. */
 export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 
@@ -648,8 +659,13 @@ export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 export const STATION_BRAKE_DECEL = 0.6;
 /** Strongest service deceleration (m/s²): beyond it, the train runs through the station. */
 export const STATION_BRAKE_DECEL_MAX = 1.0;
-/** How long the train stands at a platform (s). */
-export const STATION_DWELL_S = 10;
+/** How long the train stands at a platform (s): time to look at it, and for the doors and a melody (#164). */
+export const STATION_DWELL_S = 18;
+/**
+ * How long it stands at the first station when the page opens (s), for nothing moves until then: the
+ * doors stand open, close after about 4 s (#164), and the train is away.
+ */
+export const OPENING_DWELL_S = 6;
 /** Constant acceleration away from a station, up to the rider's target speed (m/s²). */
 export const STATION_DEPART_ACCEL = 0.6;
 /**
@@ -658,6 +674,59 @@ export const STATION_DEPART_ACCEL = 0.6;
  * is this value (a Carriage test keeps them equal).
  */
 export const WINDOW_HALF_WIDTH_M = 2.05;
+
+// The passing day (sim/DayClock.ts)
+//
+// A whole day takes about 20 minutes, most of them in the two hours it rests in. It is a round, so
+// another hour (the night, #139) is another station in the list.
+
+/**
+ * The hours of the day in their order, how long it rests in each (s), and the way on to the next. The
+ * afternoon turns to the golden hour in the open. Nothing lies between the evening and the next
+ * afternoon until there is a night, so the day turns back in a tunnel, unseen, and the evening lasts
+ * until one comes: at 60 km/h some minutes, a quarter of an hour at most nine times in ten.
+ */
+export const DAY_STATIONS = [
+  { hour: 'day', rest: 300, exit: 'open', passage: 270 },
+  { hour: 'golden', rest: 300, exit: 'tunnel', passage: 8 },
+] as const;
+/** What is left of the first hour's rest as a ride begins (s): the first turn is seen within one sitting. */
+export const DAY_START_REST_S = 120;
+/** How long an hour the rider chooses takes to come (s), whatever is in force. */
+export const HOUR_SWITCH_S = 2;
+/**
+ * The sun's own way through an open passage: near one end (up to the share `from`), then across to
+ * near the other (`to`), then on. Between them hardly any sun falls on
+ * the seats, and none on the platforms. It crosses over `lengthM` of line, 56° in all: a bend of 800 m radius. It sets out at `earliest` of the
+ * passage, or in a tunnel that comes before `latest`, or once the next stop is `clearOfStopM` beyond the
+ * crossing's end, braking and all. At a stop all of the passage stands still: it slows with the train below
+ * `fullAtMps` (m/s).
+ */
+export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 250, earliest: 0.3, latest: 0.7, fullAtMps: 3 } as const;
+/**
+ * In a tunnel a change takes at least `leastS` of hidden view, is done `marginS` before the light
+ * (the renderer follows some frames behind), and the sun crosses in `crossingS`, or less.
+ */
+export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
+/**
+ * How often each thing moves as the day passes (render/LiveHour.ts), by how far it has to go: the colours by
+ * this share of the passage, some ten times a second in its middle, and the sun by this angle (degrees), so
+ * every frame of its crossing. A step moves a colour by a level at most.
+ */
+export const DAY_STEP = { share: 0.0005, sunDeg: 0.02 } as const;
+/**
+ * How far the ramp's bands blend into one another midway between two hours (`N·L` to either side of an edge;
+ * Palette.rampSoft), and the share of the passage over which that comes and goes. All flat ground lies
+ * at one `N·L`, as do all the walls that face one way: with a crisp edge they would change band
+ * together, the whole land a tenth darker within a second.
+ */
+export const DAY_RAMP_SOFT = { width: 0.08, over: 0.2 } as const;
+/**
+ * The sky's captured light and the grade's table follow by this much, on the presets where they are dear: about
+ * every ten seconds, which the clouds' drift asks for anyway (IBL_REFRESH_DRIFT_DEG). Renewed, they move the picture by
+ * a level at most.
+ */
+export const DAY_LIGHT_STEP = { share: 0.06, sunDeg: 8 } as const;
 
 /** Depth bands as lateral distances from the track centreline (m). */
 export const NEAR_BAND_MIN = 5;
@@ -1140,8 +1209,11 @@ export const SWAY_ROLL_WAVELENGTH_M = 37;
 export const SWAY_ROLL_WOBBLE_WAVELENGTH_M = 13.3;
 export const SWAY_HEAVE_WAVELENGTH_M = 14;
 
-/** Rail length between joints (m): the standard Japanese 25 m rail. */
-export const RAIL_JOINT_SPACING = 25;
+/**
+ * Rail length between joints (m): two standard 25 m rails in one. Longer than the train (36 m from its
+ * first axle to its last), so each joint is crossed by the whole of it, and then there is a rest.
+ */
+export const RAIL_JOINT_SPACING = 50;
 /** Distance between the carriage's two bogie centres, and between a bogie's two axles (m). */
 export const BOGIE_CENTRE_SPACING = 13.8;
 export const BOGIE_AXLE_SPACING = 2.1;
@@ -1152,15 +1224,15 @@ export const BUMP_RISE_M = 0.3;
 /** Axle jolts fade with the axle's distance from the seat over this length (m). */
 export const BUMP_FALLOFF_M = 8;
 /** Peak vertical jolt (m) and pitch (rad) of the nearest axle's knock at the reference speed. */
-export const BUMP_HEAVE_M = 0.005;
-export const BUMP_PITCH_RAD = 0.07 * (Math.PI / 180);
+export const BUMP_HEAVE_M = 0.006;
+export const BUMP_PITCH_RAD = 0.08 * (Math.PI / 180);
 /**
  * Peak vertical nod of the view (rad) at the nearest axle's knock at the reference speed: the
  * body rocks about the line's axis, so the world outside jumps against the interior, which
  * rides with the camera. Heave and pitch alone move it about a pixel; this is about 2 px at
  * 720p.
  */
-export const BUMP_NOD_RAD = 0.16 * (Math.PI / 180);
+export const BUMP_NOD_RAD = 0.18 * (Math.PI / 180);
 
 // Hanging grab straps: pendulums that lag the body's sway and ring after each rail-joint knock.
 //
@@ -1174,6 +1246,23 @@ export const STRAP_KNOCK_RAD = 2.5 * (Math.PI / 180);
 export const STRAP_LAG_S = 0.25;
 export const STRAP_PERIOD_S = 1.15;
 export const STRAP_DECAY_S = 0.7;
+
+// The train's sound (src/audio/). Its voicing, what it is made of, is in src/audio/tone.ts.
+//
+/**
+ * How the sound follows the ride (src/audio/motion.ts, src/audio/joints.ts):
+ * - `leadS`: how far ahead of the audio clock each frame says where the train will be;
+ * - `holdS`: how long the sound rolls on by itself from the last frame that said so, then waits. A
+ *   little more than MAX_DT_S, the most the ride itself moves on after a stall;
+ * - `resyncS`: the audio clock and the ride's this far apart (s) are set level at once, less is
+ *   taken up a little (`follow`, a share) each frame;
+ * - `latencyMaxS`: the most of the device's own delay that is made up for;
+ * - `lateS`: a knock found later than this (s) is dropped;
+ * - `jumpM`: a step back longer than this is a jump along the line, whose joints knock again.
+ */
+export const SOUND_SYNC = { leadS: 0.04, holdS: 0.13, resyncS: 0.04, follow: 0.08, latencyMaxS: 0.25, lateS: 0.08, jumpM: 6 } as const;
+/** How the sound comes and goes with pause, a hidden tab and mute: the fades' time constants (s). */
+export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //

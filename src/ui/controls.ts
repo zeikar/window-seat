@@ -1,10 +1,12 @@
+import { VOLUMES, type Volume } from '../audio/SoundSetting';
 import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_HIDE_DELAY_MS } from '../config';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
+import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
 
-// The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Settings and
-// Fullscreen buttons plus the keyboard (Space, Up / Down, Q, F). Settings opens a menu above
-// the bar, in sections (Quality first; later settings add theirs). The controls and the cursor
+// The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Sound, Settings and
+// Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, F). Settings opens a menu above
+// the bar, in sections (Quality, Time of day, Volume). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
 // never while the menu is open. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
@@ -35,10 +37,35 @@ export interface QualityControl {
   subscribe?(listener: () => void): () => void;
 }
 
+/** The time of day the settings menu sets and T cycles (render/timeOfDay.ts, TimeOfDay). */
+export interface TimeControl {
+  /** The rider's choice: an hour held, or `auto`, the passing day. */
+  readonly choice: TimeChoice;
+  /** Choose, putting it in force and keeping it for the next visit. */
+  set(choice: TimeChoice): void;
+  /** Move to the next choice, the same way. */
+  cycle(): void;
+}
+
+/** The ride's sound, which the sound button and M turn on and off, and its volume (audio/SoundSetting.ts). */
+export interface SoundControl {
+  /** The sound is on, or on its way. */
+  readonly on: boolean;
+  readonly volume: Volume;
+  /** Turn it on or off, keeping the choice for the next visit. Called within a gesture. */
+  toggle(): void;
+  /** Choose a volume, keeping it for the next visit. */
+  setVolume(volume: Volume): void;
+  /** A gesture that was not the sound's own: a sound left on last time may come back with it. */
+  wake(): void;
+  /** Call `listener` when the sound comes on or goes off, by itself included; returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
+}
+
 // ---------------------------------------------------------------------------------------
 // Pure logic
 
-export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality';
+export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality' | 'time' | 'sound';
 
 /** The parts of a `KeyboardEvent` the key map reads. */
 export interface KeyLike {
@@ -54,13 +81,15 @@ export interface KeyLike {
 /** The letter keys, by the letter they type and the physical key for non-Latin layouts. */
 const LETTER_ACTIONS: readonly (readonly [letter: string, code: string, action: KeyAction])[] = [
   ['f', 'KeyF', 'fullscreen'],
+  ['m', 'KeyM', 'sound'],
   ['q', 'KeyQ', 'quality'],
+  ['t', 'KeyT', 'time'],
 ];
 
 /**
  * The control a key press triggers, or null. Shortcuts with Ctrl, Cmd or Alt are left to the
- * browser (Cmd+F is find), and a held Space, F or Q does not repeat; Up / Down do. On
- * non-Latin layouts F and Q are matched by the physical key, except while an IME is composing.
+ * browser (Cmd+F is find), and a held Space, F, M, Q or T does not repeat; Up / Down do. On
+ * non-Latin layouts F, M, Q and T are matched by the physical key, except while an IME is composing.
  */
 export function keyAction(event: KeyLike): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -218,6 +247,8 @@ export const ICONS = {
   exitFullscreen: `${SVG_OPEN}${STROKE}><path d="M9 4.5V8a1 1 0 0 1-1 1H4.5M15 4.5V8a1 1 0 0 0 1 1h3.5M19.5 15H16a1 1 0 0 0-1 1v3.5M4.5 15H8a1 1 0 0 1 1 1v3.5"/></svg>`,
   slower: `${SVG_OPEN}${STROKE}><path d="M6.5 12h11"/></svg>`,
   faster: `${SVG_OPEN}${STROKE}><path d="M12 6.5v11M6.5 12h11"/></svg>`,
+  soundOn: `${SVG_OPEN}${STROKE}><path d="M4 9.6v4.8h3.2L11.5 18V6L7.2 9.6zM15 9.3a4 4 0 0 1 0 5.4M17.6 6.8a7.6 7.6 0 0 1 0 10.4"/></svg>`,
+  soundOff: `${SVG_OPEN}${STROKE}><path d="M4 9.6v4.8h3.2L11.5 18V6L7.2 9.6zM15.4 9.7l4.6 4.6M20 9.7l-4.6 4.6"/></svg>`,
   settings: `${SVG_OPEN}${STROKE}><path d="M18.8 12.8L20.8 14.1L19.7 16.7L17.3 16.2L16.2 17.3L16.7 19.7L14.1 20.8L12.8 18.8L11.2 18.8L9.9 20.8L7.3 19.7L7.8 17.3L6.7 16.2L4.3 16.7L3.2 14.1L5.2 12.8L5.2 11.2L3.2 9.9L4.3 7.3L6.7 7.8L7.8 6.7L7.3 4.3L9.9 3.2L11.2 5.2L12.8 5.2L14.1 3.2L16.7 4.3L16.2 6.7L17.3 7.8L19.7 7.3L20.8 9.9L18.8 11.2z"/><circle cx="12" cy="12" r="2.6"/></svg>`,
 } as const;
 
@@ -242,6 +273,20 @@ export function qualityStatus(choice: QualityChoice, preset: QualityPreset): str
   return `Quality: ${qualityOptionText(choice, choice, preset)}`;
 }
 
+const TIME_NAMES: Readonly<Record<TimeChoice, string>> = { auto: 'Auto', day: 'Day', golden: 'Evening' };
+
+/** What the time of day reads as, for the settings button's tooltip and screen readers. */
+export function timeStatus(choice: TimeChoice): string {
+  return `Time: ${TIME_NAMES[choice]}`;
+}
+
+/** What the sound reads as, for screen readers when M turns it on or off. */
+export function soundStatus(on: boolean): string {
+  return `Sound: ${on ? 'on' : 'off'}`;
+}
+
+const VOLUME_NAMES: Readonly<Record<Volume, string>> = { quiet: 'Quiet', medium: 'Medium', full: 'Full' };
+
 /**
  * Where focus moves among a menu's `count` items from item `index` (-1 for none) on a key:
  * Down / Up to the next / previous (wrapping), Home / End to the first / last. Null for any
@@ -265,7 +310,7 @@ export function menuFocusTarget(key: string, index: number, count: number): numb
 
 /**
  * One section of the settings menu: a heading over a list of radio options, one of them the
- * current. Quality is the first; later settings (the time of day) add their own.
+ * current.
  */
 export interface SettingsSection<T extends string = string> {
   /** Unique within the menu; ids are derived from it. */
@@ -278,6 +323,8 @@ export interface SettingsSection<T extends string = string> {
   text(option: T): string;
   /** Choose an option. */
   select(option: T): void;
+  /** The options lie side by side in one row, for a menu that is tall enough already. */
+  readonly row?: boolean;
 }
 
 /** The settings menu's quality section, over a quality control. */
@@ -289,6 +336,31 @@ export function qualitySection(quality: QualityControl): SettingsSection<Quality
     current: () => quality.choice,
     text: (option) => qualityOptionText(option, quality.choice, quality.preset),
     select: (option) => quality.set(option),
+  };
+}
+
+/** The settings menu's time section, over a time control. */
+export function timeSection(time: TimeControl): SettingsSection<TimeChoice> {
+  return {
+    id: 'time',
+    heading: 'Time of day',
+    options: TIME_CHOICES,
+    current: () => time.choice,
+    text: (option) => TIME_NAMES[option],
+    select: (option) => time.set(option),
+  };
+}
+
+/** The settings menu's volume section, over a sound control: one row, as the menu is tall already. */
+export function volumeSection(sound: SoundControl): SettingsSection<Volume> {
+  return {
+    id: 'volume',
+    heading: 'Volume',
+    options: VOLUMES,
+    current: () => sound.volume,
+    text: (option) => VOLUME_NAMES[option],
+    select: (option) => sound.setVolume(option),
+    row: true,
   };
 }
 
@@ -423,6 +495,14 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   text-transform: uppercase;
   opacity: 0.7;
 }
+.ws-menu-row {
+  display: flex;
+}
+.ws-menu-row .ws-menu-item {
+  flex: 1;
+  gap: 6px;
+  padding: 0 8px;
+}
 .ws-menu-item {
   appearance: none;
   display: flex;
@@ -478,6 +558,13 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
+/* The narrowest phones (320 px): the whole bar still fits. */
+@media (max-width: 359px) {
+  #controls {
+    right: 8px;
+    gap: 4px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   #controls, html.${IDLE_CLASS} #controls, .ws-button, .ws-menu-item {
     transition: none;
@@ -497,6 +584,10 @@ export interface ControlsOptions {
    * (and the settings button with them, while the menu has no other section).
    */
   readonly quality?: QualityControl | null;
+  /** The time of day the menu sets and T cycles; null or omitted leaves both out. */
+  readonly time?: TimeControl | null;
+  /** The sound the sound button and M turn on and off; null or omitted leaves them and its volume out. */
+  readonly sound?: SoundControl | null;
   readonly hideDelayMs?: number;
 }
 
@@ -509,6 +600,10 @@ export interface Controls {
   changeSpeed(direction: 1 | -1): void;
   /** Move to the next quality choice (a no-op without a quality control). */
   cycleQuality(): void;
+  /** Move to the next time of day (a no-op without a time control). */
+  cycleTime(): void;
+  /** Turn the sound on or off (a no-op without a sound control). */
+  toggleSound(): void;
   /** The settings menu is open. */
   readonly settingsOpen: boolean;
   /** Open the settings menu, focusing its current option; or close it (focus back on the button). */
@@ -567,7 +662,15 @@ export function installControls(options: ControlsOptions): Controls {
   speed.append(slower, speedValue, faster);
 
   const quality = options.quality ?? null;
-  const sections: SettingsSection[] = quality ? [qualitySection(quality) as SettingsSection] : [];
+  const time = options.time ?? null;
+  const sound = options.sound ?? null;
+  const sections: SettingsSection[] = [];
+  if (quality) sections.push(qualitySection(quality) as SettingsSection);
+  if (time) sections.push(timeSection(time) as SettingsSection);
+  if (sound) sections.push(volumeSection(sound) as SettingsSection);
+  const soundButton = button(doc, 'ws-button', 'sound-button');
+  soundButton.hidden = sound === null;
+  setLabel(soundButton, 'Sound', 'M');
   const settingsButton = button(doc, 'ws-button', 'settings-button');
   settingsButton.innerHTML = ICONS.settings;
   settingsButton.hidden = sections.length === 0;
@@ -593,6 +696,11 @@ export function installControls(options: ControlsOptions): Controls {
     heading.textContent = section.heading;
     group.setAttribute('aria-labelledby', heading.id);
     group.append(heading);
+    const list = section.row ? doc.createElement('div') : group;
+    if (list !== group) {
+      list.className = 'ws-menu-row';
+      group.append(list);
+    }
     for (const option of section.options) {
       const el = doc.createElement('button');
       el.type = 'button';
@@ -601,12 +709,12 @@ export function installControls(options: ControlsOptions): Controls {
       el.setAttribute('role', 'menuitemradio');
       el.tabIndex = -1;
       items.push({ section, option, el });
-      group.append(el);
+      list.append(el);
     }
     menu.append(group);
   }
 
-  // Q changes the quality without the menu: say so to screen readers.
+  // M, Q and T change a setting without the menu: say so to screen readers.
   const status = doc.createElement('span');
   status.className = 'ws-visually-hidden';
   status.id = 'settings-status';
@@ -615,7 +723,7 @@ export function installControls(options: ControlsOptions): Controls {
   const fullscreenButton = button(doc, 'ws-button', 'fullscreen-button');
   fullscreenButton.hidden = fullscreen === null;
 
-  bar.append(pauseButton, speed, settingsButton, fullscreenButton, menu, status);
+  bar.append(pauseButton, speed, soundButton, settingsButton, fullscreenButton, menu, status);
   doc.body.appendChild(bar);
 
   const render = (): void => {
@@ -625,8 +733,15 @@ export function installControls(options: ControlsOptions): Controls {
     const active = fullscreen?.active ?? false;
     fullscreenButton.innerHTML = active ? ICONS.exitFullscreen : ICONS.enterFullscreen;
     setLabel(fullscreenButton, active ? 'Exit fullscreen' : 'Fullscreen', 'F');
+    const sounding = sound?.on ?? false;
+    soundButton.innerHTML = sounding ? ICONS.soundOn : ICONS.soundOff;
+    soundButton.setAttribute('aria-pressed', String(sounding));
     settingsButton.setAttribute('aria-label', 'Settings');
-    settingsButton.title = quality ? `Settings · ${qualityStatus(quality.choice, quality.preset)} (Q)` : 'Settings';
+    settingsButton.title = [
+      'Settings',
+      ...(quality ? [`${qualityStatus(quality.choice, quality.preset)} (Q)`] : []),
+      ...(time ? [`${timeStatus(time.choice)} (T)`] : []),
+    ].join(' · ');
     for (const { section, option, el } of items) {
       el.textContent = section.text(option);
       el.setAttribute('aria-checked', String(section.current() === option));
@@ -739,6 +854,18 @@ export function installControls(options: ControlsOptions): Controls {
       render();
       status.textContent = qualityStatus(quality.choice, quality.preset);
     },
+    cycleTime() {
+      if (!time) return;
+      time.cycle();
+      render();
+      status.textContent = timeStatus(time.choice);
+    },
+    toggleSound() {
+      if (!sound) return;
+      sound.toggle();
+      render();
+      status.textContent = soundStatus(sound.on);
+    },
     get settingsOpen() {
       return menuOpen;
     },
@@ -752,8 +879,10 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('keyup', onKeyUp);
       win.removeEventListener('pointermove', onActivity);
       win.removeEventListener('pointerdown', onPointerDown);
+      win.removeEventListener('pointerup', onPointerUp);
       doc.removeEventListener('fullscreenchange', render);
       unsubscribeQuality?.();
+      unsubscribeSound?.();
       root.classList.remove(IDLE_CLASS);
       bar.remove();
       style.remove();
@@ -767,6 +896,12 @@ export function installControls(options: ControlsOptions): Controls {
     // A press outside the menu (and its button, which toggles it) closes it.
     const target = event.target as Node | null;
     if (menuOpen && !(target && (menu.contains(target) || settingsButton.contains(target)))) closeSettings(false);
+  };
+
+  // The rider's first gesture brings back a sound left on last time; one on the sound's own button is
+  // that button's, which would otherwise turn it off again at once.
+  const onPointerUp = (event: PointerEvent): void => {
+    if (!soundButton.contains(event.target as Node | null)) sound?.wake();
   };
 
   // Touch has no hover, so only a mouse or pen resting on the bar holds it.
@@ -788,6 +923,8 @@ export function installControls(options: ControlsOptions): Controls {
     idle.activity();
     if (menuOpen && menuKey(event)) return;
     const action = keyAction(event);
+    // Not on Enter, which may be about to press the sound button.
+    if (action !== null && action !== 'sound') sound?.wake();
     if (action === null) {
       // A held Space would otherwise press a focused button.
       if (event.repeat && isSpace(event)) event.preventDefault();
@@ -798,6 +935,8 @@ export function installControls(options: ControlsOptions): Controls {
     if (action === 'pause') controls.togglePause();
     else if (action === 'fullscreen') controls.toggleFullscreen();
     else if (action === 'quality') controls.cycleQuality();
+    else if (action === 'time') controls.cycleTime();
+    else if (action === 'sound') controls.toggleSound();
     else controls.changeSpeed(action === 'faster' ? 1 : -1);
   };
 
@@ -808,6 +947,7 @@ export function installControls(options: ControlsOptions): Controls {
 
   pauseButton.addEventListener('click', () => controls.togglePause());
   fullscreenButton.addEventListener('click', () => controls.toggleFullscreen());
+  soundButton.addEventListener('click', () => controls.toggleSound());
   settingsButton.addEventListener('click', () => controls.toggleSettings());
   // A press on the menu's heading or padding keeps focus where it is (on an option), instead of
   // dropping it to the page. Cancelling mousedown is what stops the focus change: a cancelled
@@ -827,12 +967,15 @@ export function installControls(options: ControlsOptions): Controls {
   win.addEventListener('keyup', onKeyUp);
   win.addEventListener('pointermove', onActivity, { passive: true });
   win.addEventListener('pointerdown', onPointerDown, { passive: true });
+  win.addEventListener('pointerup', onPointerUp, { passive: true });
   bar.addEventListener('pointerenter', onPointerEnter);
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
   doc.addEventListener('fullscreenchange', render);
   // Auto moves the preset on its own: the menu ("Auto (Low)") and the tooltip follow it.
   const unsubscribeQuality = quality?.subscribe?.(render);
+  // The sound may come back with a gesture of another control's, or turn out not to be there.
+  const unsubscribeSound = sound?.subscribe(render);
 
   render();
   return controls;

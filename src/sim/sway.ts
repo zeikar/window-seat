@@ -75,6 +75,8 @@ const AXLES: readonly Axle[] = (() => {
 
 /** Along-line offsets of the axles ahead of the seat (m), front bogie first. */
 export const AXLE_OFFSETS: readonly number[] = AXLES.map((a) => a.offset);
+/** How hard each axle knocks at the seat, in the same order: 1 for the nearest. */
+export const AXLE_WEIGHTS: readonly number[] = AXLES.map((a) => a.weight);
 
 /** One axle's jolt, `distance` (m) past a joint: rises to 1 at BUMP_RISE_M, then dies away. */
 function jolt(distance: number): number {

@@ -14,6 +14,10 @@ import {
   qualityStatus,
   stepSpeed,
   type IdleTimerOptions,
+  timeSection,
+  timeStatus,
+  soundStatus,
+  volumeSection,
 } from './controls';
 
 describe('keyAction', () => {
@@ -41,7 +45,7 @@ describe('keyAction', () => {
 
   it('ignores other keys, browser shortcuts and held Space / F', () => {
     expect(keyAction({ key: 'a' })).toBeNull();
-    expect(keyAction({ key: 't' })).toBeNull();
+    expect(keyAction({ key: 'b' })).toBeNull();
     expect(keyAction({ key: 'Enter' })).toBeNull();
     expect(keyAction({ key: 'f', metaKey: true })).toBeNull();
     expect(keyAction({ key: 'f', ctrlKey: true })).toBeNull();
@@ -58,6 +62,22 @@ describe('keyAction: Q for quality', () => {
     expect(keyAction({ key: 'q', code: 'KeyQ' })).toBe('quality');
     expect(keyAction({ key: 'Q', code: 'KeyQ' })).toBe('quality');
     expect(keyAction({ key: 'q', code: 'KeyQ', repeat: true })).toBeNull();
+  });
+
+  it('maps T, either case, and not when held or a new tab is asked for', () => {
+    expect(keyAction({ key: 't', code: 'KeyT' })).toBe('time');
+    expect(keyAction({ key: 'T', code: 'KeyT' })).toBe('time');
+    expect(keyAction({ key: 'е', code: 'KeyT' })).toBe('time');
+    expect(keyAction({ key: 't', code: 'KeyT', repeat: true })).toBeNull();
+    expect(keyAction({ key: 't', code: 'KeyT', metaKey: true })).toBeNull();
+  });
+
+  it('maps M, either case, and not when held or a window is being minimised', () => {
+    expect(keyAction({ key: 'm', code: 'KeyM' })).toBe('sound');
+    expect(keyAction({ key: 'M', code: 'KeyM' })).toBe('sound');
+    expect(keyAction({ key: 'ь', code: 'KeyM' })).toBe('sound');
+    expect(keyAction({ key: 'm', code: 'KeyM', repeat: true })).toBeNull();
+    expect(keyAction({ key: 'm', code: 'KeyM', metaKey: true })).toBeNull();
   });
 
   it('leaves browser shortcuts alone (Cmd+Q quits)', () => {
@@ -86,6 +106,38 @@ describe('the settings menu', () => {
     expect(qualityOptionText('ultra', 'ultra', 'ultra')).toBe('Ultra');
     expect(qualityStatus('auto', 'medium')).toBe('Quality: Auto (Medium)');
     expect(qualityStatus('low', 'low')).toBe('Quality: Low');
+  });
+
+  it('builds the time section over the time control, and says the time in force', () => {
+    const calls: string[] = [];
+    const section = timeSection({ choice: 'golden', set: (next) => calls.push(next), cycle: () => {} });
+    expect([section.id, section.heading, section.current()]).toEqual(['time', 'Time of day', 'golden']);
+    expect(section.options.map((o) => [o, section.text(o)])).toEqual([
+      ['auto', 'Auto'],
+      ['day', 'Day'],
+      ['golden', 'Evening'],
+    ]);
+    section.select('day');
+    expect(calls).toEqual(['day']);
+    expect(timeStatus('golden')).toBe('Time: Evening');
+  });
+
+  it('builds the volume section over the sound control, in one row, and says whether the sound is on', () => {
+    const calls: string[] = [];
+    const nothing = (): void => {};
+    const section = volumeSection({
+      on: false,
+      volume: 'medium',
+      toggle: nothing,
+      wake: nothing,
+      subscribe: () => nothing,
+      setVolume: (next) => calls.push(next),
+    });
+    expect([section.id, section.heading, section.current(), section.row]).toEqual(['volume', 'Volume', 'medium', true]);
+    expect(section.options.map((o) => section.text(o))).toEqual(['Quiet', 'Medium', 'Full']);
+    section.select('full');
+    expect(calls).toEqual(['full']);
+    expect([soundStatus(true), soundStatus(false)]).toEqual(['Sound: on', 'Sound: off']);
   });
 
   it('builds the quality section over the quality control', () => {

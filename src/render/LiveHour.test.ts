@@ -3,6 +3,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Color, Vector2, Vector3, Vector4, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
+import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
@@ -31,6 +32,8 @@ const FOLLOWERS = [
   'render/light/Sun.ts',
   // The carriage's light, every frame.
   'render/light/cabin.ts',
+  // The sun's bearing on its own way as the day passes.
+  'render/LiveHour.ts',
   // The exposure, the post chain's looks and the grade (Engine.setHour).
   'render/Engine.ts',
   'render/post/grade.ts',
@@ -221,5 +224,156 @@ describe('the live hour', () => {
     const loaded = ride(SUMMER_DAY);
     loaded.frame();
     expect(one.drawn()).toBe(loaded.drawn());
+  });
+
+  describe('as the day passes', () => {
+    it('comes by small steps to the hour it goes to, whole: as one loaded at it', () => {
+      const one = ride(SUMMER_DAY);
+      for (let i = 0; i <= 600; i++) {
+        one.live.pass(SUMMER_DAY, GOLDEN_HOUR, i / 600, Math.min(1, i / 300));
+        one.frame();
+      }
+      one.live.put(GOLDEN_HOUR);
+      one.settle();
+      const loaded = ride(GOLDEN_HOUR);
+      loaded.frame();
+      expect(one.look.palette).toEqual(GOLDEN_HOUR);
+      expect(one.drawn()).toBe(loaded.drawn());
+    });
+
+    it('keeps the colours still while the light is made for them, and lets the sun go on', () => {
+      const one = ride(SUMMER_DAY);
+      let held = 0;
+      let turned = 0;
+      let made = '';
+      for (let i = 1; i <= 200; i++) {
+        const { changes } = one.look;
+        const busy = one.live.busy && one.skyLight.busy;
+        const from = one.look.palette.sunAzimuthDeg;
+        one.live.pass(SUMMER_DAY, GOLDEN_HOUR, i / 1000, i / 1000);
+        one.frame();
+        if (!busy) {
+          made = JSON.stringify({ ...one.look.palette, sunAzimuthDeg: 0 });
+          continue;
+        }
+        expect(one.look.changes).toBe(changes);
+        expect(JSON.stringify({ ...one.look.palette, sunAzimuthDeg: 0 })).toBe(made);
+        held++;
+        if (one.look.palette.sunAzimuthDeg !== from) turned++;
+      }
+      expect(held).toBeGreaterThan(100);
+      expect(turned).toBe(held);
+    });
+
+    /** A passage of a minute at 60 frames a second, on a light whose refresh takes seven frames and is told of here. */
+    function pass(dear: boolean, share: (t: number) => number, sun: (t: number) => number) {
+      const one = ride(SUMMER_DAY);
+      let left = 0;
+      const told = { lights: 0, colours: 0, suns: 0, changes: one.look.changes };
+      const light = {
+        dear,
+        following: true,
+        get busy() {
+          return left > 0;
+        },
+        finish: () => void (left = 0),
+        renew: () => {
+          told.lights++;
+          left = 7;
+        },
+      };
+      const live = new LiveHour({
+        look: one.look,
+        atmosphere: { setPalette: () => told.colours++, setSun: () => told.suns++ },
+        skyLight: light,
+        engine: one.engine,
+        reflection: { renew: () => {} },
+      });
+      for (let i = 0; i < 3600; i++) {
+        live.pass(SUMMER_DAY, GOLDEN_HOUR, share(i / 3600), sun(i / 3600));
+        live.update();
+        left = Math.max(left - 1, 0);
+      }
+      return { told, live, light };
+    }
+
+    it('renews what is dear seldom, and on Low, where it is cheap, with the colours', () => {
+      // A fifth of the way, as a passage of five minutes goes in one.
+      const slow = pass(true, (t) => t * 0.2, () => 0);
+      expect(slow.told.lights).toBe(1 + Math.floor(0.2 / DAY_LIGHT_STEP.share));
+      expect(slow.told.colours).toBeGreaterThan(0.2 / DAY_STEP.share / 1.2);
+      expect(slow.told.suns).toBe(0);
+      const low = pass(false, (t) => t * 0.2, () => 0);
+      expect(low.told.lights).toBe(low.told.colours);
+      expect(low.told.colours).toBeGreaterThan(0.2 / DAY_STEP.share / 1.2);
+    });
+
+    it('moves the sun in every frame of its crossing, the light by DAY_LIGHT_STEP of it, and nothing once it stands', () => {
+      const crossing = pass(true, () => 0.5, (t) => 0.2 + 0.6 * t);
+      const degrees = 0.6 * (SUMMER_DAY.sunAzimuthDeg - GOLDEN_HOUR.sunAzimuthDeg);
+      expect(degrees / 3600).toBeLessThan(DAY_STEP.sunDeg);
+      expect(crossing.told.suns).toBeGreaterThan(1500);
+      expect(crossing.told.lights).toBeLessThanOrEqual(1 + degrees / DAY_LIGHT_STEP.sunDeg);
+      expect(crossing.told.colours).toBe(1);
+      const { told, live } = crossing;
+      const before = { ...told };
+      for (let i = 0; i < 100; i++) {
+        live.pass(SUMMER_DAY, GOLDEN_HOUR, 0.5, 0.2 + (0.6 * 3599) / 3600);
+        live.update();
+      }
+      expect(told.colours).toBe(before.colours);
+      expect(told.suns - before.suns).toBeLessThanOrEqual(1);
+    });
+
+    it('is quick for a chosen hour: the colours move in every frame, the grade’s table is of one hour, and it ends whole', () => {
+      const one = ride(SUMMER_DAY);
+      for (let i = 1; i < 120; i++) {
+        const { changes } = one.look;
+        one.live.pass(SUMMER_DAY, GOLDEN_HOUR, i / 120, i / 120, true);
+        one.frame();
+        expect(one.look.changes).toBe(changes + 1);
+      }
+      expect(one.lut.bakes).toBeGreaterThan(8);
+      one.live.put(GOLDEN_HOUR);
+      one.settle();
+      const loaded = ride(GOLDEN_HOUR);
+      loaded.frame();
+      expect(one.drawn()).toBe(loaded.drawn());
+    });
+
+    it('blends the ramp’s bands between the hours alone', () => {
+      const one = ride(SUMMER_DAY);
+      const soft: number[] = [];
+      for (const share of [0, 0.1, 0.5, 0.9, 1]) {
+        one.live.pass(SUMMER_DAY, GOLDEN_HOUR, share, share);
+        one.settle();
+        soft.push(one.look.palette.rampSoft);
+        expect(one.look.uniforms.uRampSoft.value).toBe(soft.at(-1));
+      }
+      expect(soft).toEqual([0, DAY_RAMP_SOFT.width / 2, DAY_RAMP_SOFT.width, DAY_RAMP_SOFT.width / 2, 0].map((v) => expect.closeTo(v, 9)));
+    });
+
+    it('copies out the hour in force, or the one that waits to be', () => {
+      const one = ride(SUMMER_DAY);
+      const out = createHour(SUMMER_DAY);
+      one.live.put(GOLDEN_HOUR);
+      one.live.copyTo(out);
+      expect(out).toEqual(GOLDEN_HOUR);
+      one.settle();
+      one.live.pass(GOLDEN_HOUR, SUMMER_DAY, 0.5, 0.2);
+      one.frame();
+      one.live.copyTo(out);
+      expect(out).toEqual(one.look.palette);
+      expect(out.sunAzimuthDeg).not.toBe(GOLDEN_HOUR.sunAzimuthDeg);
+    });
+
+    it('lets the light follow by itself again once an hour is put', () => {
+      const { live, light } = pass(true, (t) => t * 0.1, () => 0);
+      expect(light.following).toBe(false);
+      light.finish();
+      live.put(SUMMER_DAY);
+      live.settle();
+      expect(light.following).toBe(true);
+    });
   });
 });
