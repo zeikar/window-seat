@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SOUND_STORAGE_KEY, SoundSetting, VOLUME_GAINS, VOLUME_STORAGE_KEY, VOLUMES, type SettableSound } from './SoundSetting';
+import { playAsMedia, SOUND_STORAGE_KEY, SoundSetting, VOLUME_GAINS, VOLUME_STORAGE_KEY, VOLUMES, type SettableSound } from './SoundSetting';
 
 let kept: Map<string, string>;
 let opened: { close: () => Promise<void>; closed: boolean }[];
@@ -14,9 +14,9 @@ class FakeSound implements SettableSound {
   paused = false;
   frames = 0;
   context: unknown = null;
-  fails = false;
+  fails: boolean | Error = false;
   start(context?: AudioContext): Promise<void> {
-    if (this.fails) return Promise.reject(new Error('no audio here'));
+    if (this.fails) return Promise.reject(this.fails === true ? new Error('no audio here') : this.fails);
     this.context = context;
     return Promise.resolve();
   }
@@ -157,6 +157,56 @@ describe('SoundSetting', () => {
     setting.toggle();
     await settled();
     expect(setting.on).toBe(false);
+  });
+
+  it('says that its code is missing, after a deploy say, and not that there is no audio', async () => {
+    const setting = make();
+    const seen: [boolean, boolean][] = [];
+    setting.subscribe(() => seen.push([setting.on, setting.missing]));
+    fetched = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    setting.toggle();
+    expect(setting.missing).toBe(false);
+    await settled();
+    expect(seen).toEqual([[true, false], [false, true]]);
+    // Another press tries once more; one that works takes the words away.
+    fetched = () => Promise.resolve();
+    setting.toggle();
+    expect(setting.missing).toBe(false);
+    await settled();
+    expect([setting.on, setting.missing]).toEqual([true, false]);
+    // The worklet is fetched at every start: gone, it is missing too. A browser without audio is another matter.
+    for (const [fails, missing] of [[Object.assign(new Error('gone'), { name: 'AbortError' }), true], [true, false]] as const) {
+      setting.toggle();
+      made[0]!.fails = fails;
+      setting.toggle();
+      await settled();
+      expect([setting.on, setting.missing]).toEqual([false, missing]);
+      made[0]!.fails = false;
+      setting.toggle();
+      await settled();
+    }
+    // Turned off while it was fetched: nobody waits for it.
+    const other = make();
+    fetched = () => Promise.reject(new TypeError('gone'));
+    other.toggle();
+    other.toggle();
+    await settled();
+    expect([other.on, other.missing]).toEqual([false, false]);
+  });
+
+  it('knows a rider who has turned the sound on or off before', () => {
+    expect(make().chosen).toBe(false);
+    const setting = make();
+    setting.toggle();
+    setting.toggle();
+    expect([setting.chosen, make().chosen]).toEqual([true, true]);
+  });
+
+  it('sounds past an iPhone’s silent switch, where the browser has a session to tell', () => {
+    const nav = { audioSession: { type: 'auto' } };
+    playAsMedia(nav);
+    expect(nav.audioSession.type).toBe('playback');
+    expect(() => playAsMedia({})).not.toThrow();
   });
 
   it('works without storage, and takes no unknown volume', () => {

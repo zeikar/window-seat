@@ -1,5 +1,5 @@
 import { VOLUMES, type Volume } from '../audio/SoundSetting';
-import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_HIDE_DELAY_MS } from '../config';
+import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_FIRST_SHOWING_MS, UI_HIDE_DELAY_MS } from '../config';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
 import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
@@ -8,7 +8,7 @@ import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
 // Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, F). Settings opens a menu above
 // the bar, in sections (Quality, Time of day, Volume). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
-// never while the menu is open. The UI calls only the small ride and quality APIs below; the
+// never while the menu is open; the first showing lasts UI_FIRST_SHOWING_MS from the first picture. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
 
 /** The engine API the controls drive. Speeds are in m/s. */
@@ -52,6 +52,10 @@ export interface SoundControl {
   /** The sound is on, or on its way. */
   readonly on: boolean;
   readonly volume: Volume;
+  /** The rider has turned it on or off before: no word about it at the first showing. */
+  readonly chosen?: boolean;
+  /** It could not be fetched, and a reload may bring it: said at its button. */
+  readonly missing?: boolean;
   /** Turn it on or off, keeping the choice for the next visit. Called within a gesture. */
   toggle(): void;
   /** Choose a volume, keeping it for the next visit. */
@@ -176,7 +180,17 @@ export class IdleTimer {
 
   /** Input happened: show now and restart the countdown. */
   activity(): void {
-    this.last = this.options.now();
+    this.show(this.options.now());
+  }
+
+  /** Show now, and for at least `ms`, whatever the usual delay; input after it counts as ever. */
+  stay(ms: number): void {
+    this.show(this.options.now() + ms - this.options.delayMs);
+  }
+
+  /** Show, with the countdown from `since`, or from later where it runs from later already. */
+  private show(since: number): void {
+    this.last = Math.max(this.last, since);
     if (!this.shown) {
       this.shown = true;
       this.options.onChange(true);
@@ -285,6 +299,9 @@ export function soundStatus(on: boolean): string {
   return `Sound: ${on ? 'on' : 'off'}`;
 }
 
+/** The words above the sound button: at the first showing, and where a reload may bring the sound. */
+export const SOUND_NOTES = { first: 'Ride with sound', missing: 'Reload for sound' } as const;
+
 const VOLUME_NAMES: Readonly<Record<Volume, string>> = { quiet: 'Quiet', medium: 'Medium', full: 'Full' };
 
 /**
@@ -371,8 +388,8 @@ export const IDLE_CLASS = 'ws-idle';
 export const CONTROLS_CSS = `
 #controls {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 5;
   display: flex;
   align-items: center;
@@ -398,7 +415,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   height: 40px;
   box-sizing: border-box;
   border: 1px solid var(--ws-ui-edge);
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--ws-ui-surface);
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
   backdrop-filter: blur(10px) saturate(1.2);
@@ -414,7 +431,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   margin: 0;
   padding: 0;
   border: 1px solid var(--ws-ui-edge);
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--ws-ui-surface);
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
   backdrop-filter: blur(10px) saturate(1.2);
@@ -451,10 +468,10 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   backdrop-filter: none;
 }
 .ws-pill .ws-button:first-child {
-  border-radius: 19px 0 0 19px;
+  border-radius: 21px 0 0 21px;
 }
 .ws-pill .ws-button:last-child {
-  border-radius: 0 19px 19px 0;
+  border-radius: 0 21px 21px 0;
 }
 .ws-pill .ws-button:hover {
   background: var(--ws-ui-highlight);
@@ -470,8 +487,11 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   box-sizing: border-box;
   min-width: 184px;
   max-width: calc(100vw - 32px);
+  /* From the bar to a little under the top of what is seen: on a phone 100vh reaches under the browser's own bars. */
   max-height: calc(100vh - 96px);
+  max-height: calc(100dvh - 80px - max(16px, env(safe-area-inset-bottom)) - env(safe-area-inset-top));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--ws-ui-edge);
   border-radius: 16px;
@@ -544,6 +564,49 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   background: currentColor;
   opacity: 1;
 }
+/* A word above the sound button, on a menu's more opaque fill so that it reads over any view. */
+.ws-spot {
+  position: relative;
+  display: inline-flex;
+}
+.ws-spot[hidden], .ws-note[hidden] {
+  display: none;
+}
+.ws-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--ws-ui-edge);
+  border-radius: 16px;
+  background: var(--ws-ui-menu-surface);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  color: inherit;
+  font: inherit;
+  line-height: 30px;
+  white-space: nowrap;
+  transition: opacity 300ms ease, visibility 0s linear 0s;
+}
+span.ws-note {
+  pointer-events: none;
+}
+button.ws-note {
+  cursor: pointer;
+}
+button.ws-note:focus-visible {
+  outline: 2px solid var(--ws-ui-focus);
+  outline-offset: 2px;
+}
+.ws-note[data-gone] {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 300ms ease, visibility 0s linear 300ms;
+}
 .ws-visually-hidden {
   position: absolute;
   width: 1px;
@@ -558,15 +621,47 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
-/* The narrowest phones (320 px): the whole bar still fits. */
+/* A finger wants 44 px. */
+@media (pointer: coarse) {
+  .ws-button {
+    width: 44px;
+    height: 44px;
+  }
+  .ws-pill {
+    height: 44px;
+  }
+  .ws-pill .ws-button {
+    width: 44px;
+    height: 42px;
+  }
+  .ws-menu-item, button.ws-note {
+    min-height: 44px;
+  }
+}
+/* Small phones: the whole bar still fits. */
+@media (pointer: coarse) and (max-width: 399px) {
+  #controls {
+    right: max(8px, env(safe-area-inset-right));
+    gap: 4px;
+  }
+}
 @media (max-width: 359px) {
   #controls {
     right: 8px;
     gap: 4px;
   }
 }
+@media (pointer: coarse) and (max-width: 359px) {
+  #controls {
+    right: 4px;
+    gap: 2px;
+  }
+  .ws-pill .ws-button {
+    width: 34px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  #controls, html.${IDLE_CLASS} #controls, .ws-button, .ws-menu-item {
+  #controls, html.${IDLE_CLASS} #controls, .ws-button, .ws-menu-item, .ws-note, .ws-note[data-gone] {
     transition: none;
   }
 }
@@ -588,6 +683,8 @@ export interface ControlsOptions {
   readonly time?: TimeControl | null;
   /** The sound the sound button and M turn on and off; null or omitted leaves them and its volume out. */
   readonly sound?: SoundControl | null;
+  /** The first picture of the ride: the controls stay until it is drawn, and for a while from then on. Omitted, it is there. */
+  readonly firstPicture?: Promise<void>;
   readonly hideDelayMs?: number;
 }
 
@@ -669,8 +766,21 @@ export function installControls(options: ControlsOptions): Controls {
   if (time) sections.push(timeSection(time) as SettingsSection);
   if (sound) sections.push(volumeSection(sound) as SettingsSection);
   const soundButton = button(doc, 'ws-button', 'sound-button');
-  soundButton.hidden = sound === null;
   setLabel(soundButton, 'Sound', 'M');
+  // Above it, a word that there is sound, for a rider who has never chosen, while the controls show for the
+  // first time; and the way to a sound that can't be fetched any more. Its status says it to screen readers.
+  const soundSpot = doc.createElement('div');
+  soundSpot.className = 'ws-spot';
+  soundSpot.hidden = sound === null;
+  const firstNote = doc.createElement('span');
+  firstNote.className = 'ws-note';
+  firstNote.id = 'sound-note';
+  firstNote.textContent = SOUND_NOTES.first;
+  firstNote.setAttribute('aria-hidden', 'true');
+  firstNote.hidden = sound?.chosen !== false;
+  const reloadNote = button(doc, 'ws-note', 'sound-reload');
+  reloadNote.textContent = SOUND_NOTES.missing;
+  soundSpot.append(soundButton, firstNote, reloadNote);
   const settingsButton = button(doc, 'ws-button', 'settings-button');
   settingsButton.innerHTML = ICONS.settings;
   settingsButton.hidden = sections.length === 0;
@@ -723,8 +833,14 @@ export function installControls(options: ControlsOptions): Controls {
   const fullscreenButton = button(doc, 'ws-button', 'fullscreen-button');
   fullscreenButton.hidden = fullscreen === null;
 
-  bar.append(pauseButton, speed, soundButton, settingsButton, fullscreenButton, menu, status);
-  doc.body.appendChild(bar);
+  bar.append(pauseButton, speed, soundSpot, settingsButton, fullscreenButton, menu, status);
+  // The hidden bar is out of reach of assistive technology too. This stands in for it there, and leads into it:
+  // it has no size to be tapped by chance, and Tab, which shows the bar itself, passes it by.
+  const showButton = button(doc, 'ws-visually-hidden', 'show-controls');
+  showButton.textContent = 'Show the ride controls';
+  showButton.tabIndex = -1;
+  showButton.hidden = true;
+  doc.body.append(bar, showButton);
 
   const render = (): void => {
     const paused = ride.paused;
@@ -736,6 +852,7 @@ export function installControls(options: ControlsOptions): Controls {
     const sounding = sound?.on ?? false;
     soundButton.innerHTML = sounding ? ICONS.soundOn : ICONS.soundOff;
     soundButton.setAttribute('aria-pressed', String(sounding));
+    reloadNote.hidden = !sound?.missing;
     settingsButton.setAttribute('aria-label', 'Settings');
     settingsButton.title = [
       'Settings',
@@ -762,6 +879,9 @@ export function installControls(options: ControlsOptions): Controls {
   let hovered = false;
   let keyboardNavigation = false;
   let menuOpen = false;
+  let awaitingPicture = options.firstPicture !== undefined;
+  // The touch that brought the controls back: its click is not for the button that came up under it.
+  let revealing = false;
   const keyboardFocusInBar = (): boolean => {
     const active = doc.activeElement;
     return keyboardNavigation && active !== null && bar.contains(active);
@@ -769,18 +889,32 @@ export function installControls(options: ControlsOptions): Controls {
 
   const idle = new IdleTimer({
     delayMs: options.hideDelayMs ?? UI_HIDE_DELAY_MS,
-    onChange: (visible) => root.classList.toggle(IDLE_CLASS, !visible),
+    onChange: (visible) => {
+      root.classList.toggle(IDLE_CLASS, !visible);
+      showButton.hidden = visible;
+      if (!visible) endFirstShowing();
+    },
     now: () => win.performance.now(),
     setTimeout: (callback, ms) => win.setTimeout(callback, ms),
     clearTimeout: (handle) => win.clearTimeout(handle as number),
     // An open settings menu holds the bar too; once it closes the countdown runs again.
-    hold: () => hovered || keyboardFocusInBar() || menuOpen,
+    hold: () => awaitingPicture || hovered || keyboardFocusInBar() || menuOpen,
+  });
+  const endFirstShowing = (): void => {
+    firstNote.dataset.gone = '';
+  };
+  void options.firstPicture?.then(() => {
+    awaitingPicture = false;
+    idle.stay(UI_FIRST_SHOWING_MS);
+    // The word goes then, though a mouse keeps the bar.
+    win.setTimeout(endFirstShowing, UI_FIRST_SHOWING_MS);
   });
 
   const menuItems = items.map((item) => item.el);
   const openSettings = (): void => {
     menuOpen = true;
     menu.hidden = false;
+    endFirstShowing();
     settingsButton.setAttribute('aria-expanded', 'true');
     render();
     const checked = menuItems.find((el) => el.getAttribute('aria-checked') === 'true') ?? menuItems[0];
@@ -863,6 +997,7 @@ export function installControls(options: ControlsOptions): Controls {
     toggleSound() {
       if (!sound) return;
       sound.toggle();
+      endFirstShowing();
       render();
       status.textContent = soundStatus(sound.on);
     },
@@ -880,11 +1015,13 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('pointermove', onActivity);
       win.removeEventListener('pointerdown', onPointerDown);
       win.removeEventListener('pointerup', onPointerUp);
+      win.removeEventListener('click', onClick, true);
       doc.removeEventListener('fullscreenchange', render);
       unsubscribeQuality?.();
       unsubscribeSound?.();
       root.classList.remove(IDLE_CLASS);
       bar.remove();
+      showButton.remove();
       style.remove();
     },
   };
@@ -892,10 +1029,21 @@ export function installControls(options: ControlsOptions): Controls {
   const onActivity = (): void => idle.activity();
   const onPointerDown = (event: PointerEvent): void => {
     keyboardNavigation = false;
+    // A touch on hidden controls only shows them (PLAN §7). A mouse has shown them by moving there.
+    revealing = event.pointerType === 'touch' && !idle.visible;
     idle.activity();
     // A press outside the menu (and its button, which toggles it) closes it.
     const target = event.target as Node | null;
     if (menuOpen && !(target && (menu.contains(target) || settingsButton.contains(target)))) closeSettings(false);
+  };
+
+  // The click that ends that touch lands on whatever has come up under the finger. One made by a key or by
+  // assistive technology (`detail` 0) is aimed.
+  const onClick = (event: MouseEvent): void => {
+    if (!revealing || event.detail === 0) return;
+    revealing = false;
+    event.stopPropagation();
+    event.preventDefault();
   };
 
   // The rider's first gesture brings back a sound left on last time; one on the sound's own button is
@@ -949,6 +1097,13 @@ export function installControls(options: ControlsOptions): Controls {
   fullscreenButton.addEventListener('click', () => controls.toggleFullscreen());
   soundButton.addEventListener('click', () => controls.toggleSound());
   settingsButton.addEventListener('click', () => controls.toggleSettings());
+  reloadNote.addEventListener('click', () => win.location.reload());
+  showButton.addEventListener('click', () => {
+    // As by Tab: the bar stays while focus is in it.
+    keyboardNavigation = true;
+    idle.activity();
+    pauseButton.focus();
+  });
   // A press on the menu's heading or padding keeps focus where it is (on an option), instead of
   // dropping it to the page. Cancelling mousedown is what stops the focus change: a cancelled
   // pointerdown does not in Chrome, and touch fires mousedown too.
@@ -968,6 +1123,7 @@ export function installControls(options: ControlsOptions): Controls {
   win.addEventListener('pointermove', onActivity, { passive: true });
   win.addEventListener('pointerdown', onPointerDown, { passive: true });
   win.addEventListener('pointerup', onPointerUp, { passive: true });
+  win.addEventListener('click', onClick, true);
   bar.addEventListener('pointerenter', onPointerEnter);
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
@@ -975,7 +1131,12 @@ export function installControls(options: ControlsOptions): Controls {
   // Auto moves the preset on its own: the menu ("Auto (Low)") and the tooltip follow it.
   const unsubscribeQuality = quality?.subscribe?.(render);
   // The sound may come back with a gesture of another control's, or turn out not to be there.
-  const unsubscribeSound = sound?.subscribe(render);
+  const unsubscribeSound = sound?.subscribe(() => {
+    render();
+    if (!sound.missing) return;
+    status.textContent = SOUND_NOTES.missing;
+    idle.stay(UI_FIRST_SHOWING_MS);
+  });
 
   render();
   return controls;

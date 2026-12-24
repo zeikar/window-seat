@@ -2,9 +2,57 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="A Japanese local train ride in the browser, drawn like an anime background." />
-    <title>Window Seat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Window Seat: a ride on a Japanese local train</title>
+    <meta name="description" content="Sit by the window of a Japanese local train and watch the countryside go by: an ambient train ride in anime-style scenery, free in your browser." />
+    <link rel="canonical" href="https://zeikar.dev/window-seat/" />
+    <link rel="icon" type="image/svg+xml" href="/src/assets/icon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Window Seat" />
+    <meta property="og:url" content="https://zeikar.dev/window-seat/" />
+    <meta property="og:title" content="Window Seat: a ride on a Japanese local train" />
+    <meta property="og:description" content="Sit by the window and watch the countryside go by, drawn like an anime background. No destination, no timetable." />
+    <meta property="og:image" content="https://zeikar.dev/window-seat/share.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Through a local train’s window, over its blue seats: rice paddies, a farmhouse among trees and a tall cloud, in the last sun." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Window Seat",
+        "description": "An ambient ride on a Japanese local train, seen from the window seat, through anime-style countryside.",
+        "url": "https://zeikar.dev/window-seat/",
+        "image": "https://zeikar.dev/window-seat/share.jpg",
+        "applicationCategory": "EntertainmentApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript and WebGL 2",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+        "author": { "@type": "Person", "name": "zeikar", "url": "https://github.com/zeikar" }
+      }
+    </script>
+    <script>
+      // Here and not in the ride's code, which may be what fails: whatever stops it before the first picture is said
+      // in words. Before that code is named, so that nothing of it is missed.
+      addEventListener(
+        'error',
+        (event) => {
+          if (event.target !== window && event.target.tagName !== 'SCRIPT') return;
+          const say = () => {
+            const first = document.getElementById('first');
+            if (!('passed' in first.dataset)) first.dataset.says = document.createElement('canvas').getContext('webgl2') ? 'start' : 'drawing';
+          };
+          if (document.getElementById('first')) say();
+          else addEventListener('DOMContentLoaded', say);
+        },
+        true,
+      );
+    </script>
+    <!-- The first paint's colours (--first-*), the theme colour and the hour come from scripts/first-paint.ts. -->
     <style>
       html,
       body {
@@ -22,10 +70,86 @@
         width: 100%;
         height: 100%;
       }
+      /* Before the first picture: the sky the ride opens under, and the name. Where there is no picture, some words. */
+      #first {
+        position: fixed;
+        inset: 0;
+        z-index: 4;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        box-sizing: border-box;
+        padding: 24px;
+        background: var(--first-sky);
+        color: var(--first-ink);
+        font: 400 16px/1.6 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", Roboto, sans-serif;
+        text-align: center;
+        pointer-events: none;
+      }
+      /* Out of sight once the ride is there, though not to a screen reader, which finds the page's name and what it is. */
+      #first[data-gone] {
+        opacity: 0;
+        background: none;
+      }
+      #first h1,
+      #first p {
+        margin: 0;
+        max-width: 28em;
+        text-wrap: balance;
+      }
+      #first h1 {
+        font-size: clamp(28px, 5vmin, 40px);
+        font-weight: 300;
+        line-height: 1.2;
+        letter-spacing: 0.16em;
+        /* The last letter's space, so that the name stands in the middle. */
+        margin-right: -0.16em;
+      }
+      #first [data-words],
+      #first button,
+      #first[data-says="lost"] .about {
+        display: none;
+      }
+      #first[data-says="drawing"] [data-words="drawing"],
+      #first[data-says="start"] [data-words="start"],
+      #first[data-says="lost"] [data-words="lost"],
+      #first[data-says] button {
+        display: block;
+      }
+      #first button {
+        min-height: 44px;
+        margin: 0;
+        padding: 0 22px;
+        border: 1px solid currentColor;
+        border-radius: 22px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        pointer-events: auto;
+      }
     </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app" role="img" aria-label="The view from the window seat, the countryside going by."></div>
+    <main id="first">
+      <h1>Window Seat</h1>
+      <p class="about">A ride on a Japanese local train, through anime-style countryside. No destination, just the next station.</p>
+      <noscript>
+        <p>It is free and runs in your browser, which draws it as you go: for that it needs JavaScript and WebGL 2.</p>
+        <p lang="ja">日本のローカル列車の窓際に座って、アニメの背景画のような田舎の景色を眺める旅。ブラウザで無料で楽しめます。</p>
+        <p lang="ko">일본 로컬 열차의 창가 자리에 앉아, 애니메이션 배경처럼 그려진 시골 풍경을 바라보는 여행. 브라우저에서 무료로 즐길 수 있습니다.</p>
+      </noscript>
+      <!-- A crawler may well come without WebGL: it finds what the page is, and leaves these words out of what it quotes. -->
+      <div role="alert" data-nosnippet>
+        <p data-words="drawing">This browser can’t draw the view. Another browser or device may.</p>
+        <p data-words="start">The train couldn’t set off just now.</p>
+        <p data-words="lost">The view has gone out. Starting again brings it back.</p>
+      </div>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

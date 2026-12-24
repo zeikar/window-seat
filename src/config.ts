@@ -610,6 +610,12 @@ export const FRAME_RESYNC_MS = 1;
 // Controls (DOM UI)
 /** The controls and the cursor hide after this long (ms) without input. */
 export const UI_HIDE_DELAY_MS = 2500;
+/** At the ride's first picture they stay this long (ms), so that a visitor sees that they, and the sound, are there. */
+export const UI_FIRST_SHOWING_MS = 6000;
+/** The words on the first paint's sky give way to the picture over this long (ms). */
+export const FIRST_PAINT_FADE_MS = 900;
+/** A browser that has taken the graphics context away has this long (ms) to give it back before the page says so. */
+export const CONTEXT_LOST_WORDS_MS = 4000;
 
 // GPU timer (enabled by the `?gpu` URL flag)
 export const GPU_TIMER_FLAG = 'gpu';
