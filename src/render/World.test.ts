@@ -11,7 +11,6 @@ import {
   CRUISE_SPEED,
   FAR_PLAIN_OUTER,
   FENCE_RAIL_HEIGHTS,
-  FENCE_WIRES,
   MIDDLE_BAND_MAX,
   NEAR_GROUND_OUTER,
   VIEW_HALF_WIDTH_TAN,
@@ -42,6 +41,7 @@ import {
   type FarSlot,
   type NearSlot,
 } from './ChunkBuilder';
+import { fenceWires } from './fence';
 import { setTreeQuality } from './forests';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { Sky } from './Sky';
@@ -99,7 +99,11 @@ function leveeQuads(chunk: ChunkDescription, draw: GroundCoverDraw = GROUND_COVE
 /** How many boxes the verge's fence and the line's own posts are (render/fence.ts), and how many wires the fence has. */
 const fenceBoxes = ({ near }: ChunkDescription): number =>
   near.fencePosts.reduce((n, p) => n + 1 + (p.kind === 'ranch' && p.next && !p.broken ? FENCE_RAIL_HEIGHTS.length : 0), 0) + near.linePosts.reduce((n, p) => n + (p.arms ? 4 : 3), 0);
-const wiresOfFence = ({ near }: ChunkDescription): number => near.fencePosts.reduce((n, p) => n + (p.next && !p.broken ? FENCE_WIRES[p.kind].up.length : 0), 0);
+const wiresOfFence = ({ near }: ChunkDescription): number => {
+  let n = 0;
+  fenceWires(near.fencePosts, () => n++);
+  return n;
+};
 
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();

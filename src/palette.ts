@@ -1282,9 +1282,9 @@ export const LAND = {
 export const VERGE = {
   susuki: { leaves: 0xd2c69a, bloom: [0xd2c4a0, 0xdcccb8] },
   weeds: { leaves: 0xd8d2a6, bloom: [0xf2efe2, 0xeccb52] },
-  kudzu: { leaves: 0xacccac, bloom: [0x9a5a92, 0xa8649a] },
+  kudzu: { leaves: 0x9cba9a, bloom: [0x8c3a66, 0x9c446c] },
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
-  lilies: { leaves: 0xc0d4a8, bloom: [0xc8281e, 0xdc3a22] },
+  daylilies: { leaves: 0xc6d4a4, bloom: [0xe0722a, 0xec8c3a] },
 } as const;
 export const FENCE = {
   concrete: [0x8f8d84, 0xa8a59a],

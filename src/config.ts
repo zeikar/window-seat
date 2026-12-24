@@ -866,12 +866,12 @@ export const FENCE_POST_RADIUS = 0.115;
 export const FENCE_LEAN_M = { concrete: 0.06, sleepers: 0.12, mesh: 0.01, ranch: 0.05 } as const;
 /**
  * What runs from post to post: wires, as heights (shares of the posts' own) and their radius (m); the
- * mesh's are its horizontals alone, for its uprights would strobe; and the ranch fence's rails.
+ * mesh's are its horizontals alone, for its uprights would strobe, and run straight over all its posts, which are one height; and the ranch fence's rails.
  */
 export const FENCE_WIRES = {
   concrete: { up: [0.96, 0.78, 0.6], radius: 0.006 },
   sleepers: { up: [0.9, 0.66], radius: 0.006 },
-  mesh: { up: [0.985, 0.94, 0.89, 0.84, 0.79, 0.74, 0.69, 0.64, 0.59, 0.54], radius: 0.004 },
+  mesh: { up: [0.985, 0.925, 0.865, 0.805, 0.745, 0.685, 0.625, 0.565], radius: 0.005 },
   ranch: { up: [], radius: 0 },
 } as const;
 export const FENCE_RAIL_HEIGHTS: readonly number[] = [0.75, 1.2];
@@ -887,15 +887,16 @@ export const FENCE_BROKEN = 0.05;
 export const VERGE = { cellM: 250, strayM: 75, outer: 20 } as const;
 /**
  * How likely each kind of stretch is, by what lies beyond it (shares of their sum): mown short; a
- * shoulder of ballast; wild grass and flowers; silver grass (susuki); and kudzu over everything.
+ * shoulder of ballast; wild grass and flowers; silver grass (susuki); and kudzu over everything. Mown
+ * ones are a third of the way, bare but for grass and perhaps a fence: the rest the others count against.
  */
 export const VERGE_ODDS = {
-  paddies: { mown: 2, gravel: 2, weeds: 3, susuki: 3, kudzu: 1.5 },
-  village: { mown: 3.5, gravel: 3, weeds: 3, susuki: 0.5, kudzu: 0 },
-  forest: { mown: 0.5, gravel: 1, weeds: 2.5, susuki: 2, kudzu: 4 },
-  river: { mown: 1, gravel: 0.5, weeds: 3, susuki: 5, kudzu: 1.5 },
-  coast: { mown: 1, gravel: 2, weeds: 3, susuki: 4, kudzu: 0 },
-  mountain: { mown: 0.5, gravel: 1, weeds: 2, susuki: 3, kudzu: 4 },
+  paddies: { mown: 4.4, gravel: 1.5, weeds: 2.4, susuki: 0.8, kudzu: 1.1 },
+  village: { mown: 4.6, gravel: 2.6, weeds: 2.6, susuki: 0.2, kudzu: 0 },
+  forest: { mown: 4, gravel: 0.9, weeds: 2, susuki: 0.6, kudzu: 2.6 },
+  river: { mown: 4.2, gravel: 0.5, weeds: 2.8, susuki: 1.9, kudzu: 0.8 },
+  coast: { mown: 4.4, gravel: 1.5, weeds: 2.8, susuki: 1.5, kudzu: 0 },
+  mountain: { mown: 4.2, gravel: 1, weeds: 2, susuki: 0.9, kudzu: 2.1 },
 } as const;
 /** And each kind of fence along it: more often than not, none. */
 export const FENCE_ODDS = {
@@ -911,7 +912,7 @@ export const FENCE_ODDS = {
  * and how dry and trodden its grass is; `trough` whether the cables' concrete trough runs along it.
  */
 export const VERGE_GROUND = {
-  mown: { ballast: 0.35, dry: 0.5, trough: true },
+  mown: { ballast: 0, dry: 0.5, trough: false },
   gravel: { ballast: 1, dry: 0.75, trough: true },
   weeds: { ballast: 0.12, dry: 0.45, trough: false },
   susuki: { ballast: 0, dry: 0.65, trough: false },
@@ -931,19 +932,16 @@ export const VERGE_TROUGH = { lateral: 15.2, widthM: 0.42, heightM: 0.13 } as co
  * view, only before the first fields. Nearer than 13 m they stand low or in drifts with gaps.
  */
 export const VERGE_PLANTS = {
-  mown: [
-    { plant: 'weeds', pitchM: 4.5, share: 0.4, from: 14, to: 19, heightM: [0.25, 0.45], wide: [0.9, 1.3], drift: null },
-  ],
+  mown: [],
   gravel: [
     { plant: 'weeds', pitchM: 4, share: 0.45, from: 13.6, to: 16.4, heightM: [0.25, 0.6], wide: [0.85, 1.2], drift: null },
     { plant: 'weeds', pitchM: 2.4, share: 0.7, from: 17, to: 19.4, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: [30, 0.35] },
-    { plant: 'susuki', pitchM: 11, share: 0.35, from: 16.5, to: 18.5, heightM: [1.1, 1.7], wide: [0.5, 0.62], drift: null },
   ],
   weeds: [
     { plant: 'weeds', pitchM: 1.7, share: 0.85, from: 13, to: 14.6, heightM: [0.6, 1.15], wide: [0.85, 1.25], drift: [22, 0.4] },
     { plant: 'weeds', pitchM: 1.9, share: 0.85, from: 15.2, to: 17, heightM: [0.5, 1.05], wide: [0.85, 1.25], drift: [26, 0.36] },
     { plant: 'weeds', pitchM: 2.2, share: 0.85, from: 17.4, to: 19.4, heightM: [0.45, 0.9], wide: [0.9, 1.3], drift: [34, 0.3] },
-    { plant: 'susuki', pitchM: 7, share: 0.4, from: 14, to: 18.5, heightM: [1.1, 1.8], wide: [0.5, 0.62], drift: null },
+    { plant: 'susuki', pitchM: 19, share: 0.35, from: 14, to: 18.5, heightM: [1.1, 1.8], wide: [0.5, 0.62], drift: null },
   ],
   susuki: [
     { plant: 'susuki', pitchM: 1.5, share: 0.92, from: 12.8, to: 14.2, heightM: [1.3, 2.1], wide: [0.5, 0.66], drift: [24, 0.5] },
@@ -961,15 +959,15 @@ export const VERGE_PLANTS = {
 } as const;
 /**
  * Beside a crossing or a station's end, on this share of their sides, someone has planted hydrangeas: a
- * hedge from `fromM` off it, `runM` long. Along the paddies' levees red spider lilies flower, by this
- * share of them, in clumps.
+ * hedge from `fromM` off it, `runM` long. Along the paddies orange daylilies flower, by this
+ * share of them, in loose groups, wherever the grass isn't kept mown. All of it is midsummer's, as the ride is.
  */
 export const VERGE_HYDRANGEAS = { share: 0.6, fromM: 5, runM: [12, 40], row: { plant: 'hydrangea', pitchM: 1.45, share: 0.88, from: 13.4, to: 14.4, heightM: [0.95, 1.4], wide: [0.6, 0.72], drift: null } } as const;
-export const VERGE_LILIES = {
+export const VERGE_DAYLILIES = {
   share: 0.45,
   rows: [
-    { plant: 'lilies', pitchM: 1.4, share: 0.85, from: 18.2, to: 19.8, heightM: [0.55, 0.72], wide: [1, 1.25], drift: [16, 0.42] },
-    { plant: 'lilies', pitchM: 1.5, share: 0.85, from: 14.4, to: 17.8, heightM: [0.5, 0.68], wide: [1, 1.3], drift: [15, 0.52] },
+    { plant: 'daylilies', pitchM: 2.1, share: 0.75, from: 17.6, to: 19.4, heightM: [0.75, 0.95], wide: [0.85, 1.1], drift: [17, 0.48] },
+    { plant: 'daylilies', pitchM: 2.3, share: 0.7, from: 14.2, to: 17, heightM: [0.7, 0.9], wide: [0.85, 1.1], drift: [14, 0.55] },
   ],
 } as const;
 /**
@@ -2391,7 +2389,7 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamb
  */
 export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
 /** How far the tips of the verge's plants (world/verge.ts) bow under a full lean of 1 (m). */
-export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0.06, lilies: 0.2 } as const;
+export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0.06, daylilies: 0.2 } as const;
 /**
  * A tree is painted cards facing the line (#136; render/vegetation/treeCards.ts): within
  * `twoWithinM` of the line, from Medium up, its leaves on a card bulging `bulge` crown radii
@@ -2401,10 +2399,10 @@ export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0
 export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
 /**
  * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
- * seeds × 300 chunks is 923 trees, 138 of them near ones; treeCards.test.ts keeps a sample within
+ * seeds × 300 chunks is 1106, 318 of them the verge's plants, and 138 near crowns; treeCards.test.ts keeps a sample within
  * 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
-export const MAX_TREE_CARDS = { flat: 1600, crowns: 240 } as const;
+export const MAX_TREE_CARDS = { flat: 1400, crowns: 240 } as const;
 /**
  * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
  * the nearest first: the metres along the line a card, and between two rows towards the line; the

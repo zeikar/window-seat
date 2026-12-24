@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CHUNK_LENGTH, FENCE_JITTER_M, FENCE_LATERAL, VERGE, VERGE_GROUND, VERGE_LILIES } from '../config';
+import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CHUNK_LENGTH, FENCE_JITTER_M, FENCE_LATERAL, VERGE, VERGE_GROUND, VERGE_DAYLILIES } from '../config';
 import { overlapsAny } from './landuse';
 import { featuresIn } from './line';
 import {
@@ -40,7 +40,7 @@ describe('the verge’s stretches', () => {
     expect(VERGE.cellM - 2 * VERGE.strayM).toBeGreaterThanOrEqual(100);
   });
 
-  it('are of every kind, without a fence for much of the way and seldom with the ranch’s', () => {
+  it('are of every kind, a third of them plain grass, silver grass seldom; without a fence for much of the way and seldom with the ranch’s', () => {
     const length = new Map<string, number>();
     for (const seed of SEEDS) {
       for (const s of vergeStretches(seed, 0, KM)) {
@@ -48,7 +48,10 @@ describe('the verge’s stretches', () => {
       }
     }
     const share = (key: string): number => (length.get(key) ?? 0) / (SEEDS.length * KM);
-    for (const kind of Object.keys(VERGE_GROUND)) expect(share(kind), kind).toBeGreaterThan(0.08);
+    for (const kind of Object.keys(VERGE_GROUND)) expect(share(kind), kind).toBeGreaterThan(0.04);
+    expect(share('mown')).toBeGreaterThan(0.29);
+    expect(share('mown')).toBeLessThan(0.38);
+    expect(share('susuki')).toBeLessThan(0.12);
     expect(share('fence:null')).toBeGreaterThan(0.35);
     for (const kind of ['concrete', 'sleepers', 'mesh']) expect(share(`fence:${kind}`), kind).toBeGreaterThan(0.03);
     expect(share('fence:ranch')).toBeLessThan(0.08);
@@ -113,7 +116,7 @@ describe('what stands on the verge', () => {
     expect(Object.values(FENCE_JITTER_M).every((j) => j > 0)).toBe(true);
   });
 
-  it('has hydrangeas only by the crossings and stations, and lilies by the paddies', () => {
+  it('has hydrangeas only by the crossings and stations, and daylilies by the paddies', () => {
     for (const seed of SEEDS) {
       const near = featuresIn(seed, 0, KM).filter((f) => f.kind === 'crossing' || f.kind === 'station');
       let hedged = 0;
@@ -122,7 +125,9 @@ describe('what stands on the verge', () => {
           hedged++;
           expect(near.some((f) => t.x > f.start - 200 && t.x < f.end + 200)).toBe(true);
         }
-        if (t.verge === 'lilies') expect(t.lateral).toBeGreaterThan(Math.min(...VERGE_LILIES.rows.map((r) => r.from)) - 1e-9);
+        const kind = vergeAt(seed, t.x).kind;
+        if (t.verge !== 'hydrangea') expect(kind).not.toBe('mown');
+        if (t.verge === 'daylilies') expect(t.lateral).toBeGreaterThan(Math.min(...VERGE_DAYLILIES.rows.map((r) => r.from)) - 1e-9);
       }
       expect(hedged).toBeGreaterThan(0);
     }

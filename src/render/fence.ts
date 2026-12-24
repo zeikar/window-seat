@@ -30,14 +30,20 @@ const scratch = new Matrix4();
 const paint = new Color();
 const other = new Color();
 
-/** Visit every wire of a fence's bays: from post to post along the line (chunk-local), its heights there and its distance out. */
+/**
+ * Visit every wire of a fence: from post to post along the line (chunk-local), its heights there and its distance out. A mesh's run
+ * straight on over all its posts here, which stand at one height: the eye looks square at them, so they are as wide at any length.
+ */
 export function fenceWires(posts: readonly FencePost[], visit: (x0: number, x1: number, y0: number, y1: number, lateral: number, radius: number) => void): void {
-  for (const p of posts) {
+  for (let i = 0; i < posts.length; i++) {
+    const p = posts[i]!;
     if (!p.next || p.broken) continue;
+    let { next } = p;
+    while (p.kind === 'mesh' && posts[i + 1]?.kind === 'mesh' && posts[i + 1]!.next && posts[i + 1]!.index === posts[i]!.index + 1) next = posts[++i]!.next!;
     const { up, radius } = FENCE_WIRES[p.kind];
     // On the posts' near side.
     const lateral = p.lateral - FENCE_HALF_M[p.kind][1] - 0.01;
-    for (const u of up) visit(p.x + p.lean * u, p.next.x + p.next.lean * u, p.height * u, p.next.height * u, lateral, radius);
+    for (const u of up) visit(p.x + p.lean * u, next.x + next.lean * u, p.height * u, next.height * u, lateral, radius);
   }
 }
 
@@ -58,6 +64,8 @@ export class VergeFence {
     this.posts = new InstancedMesh(own, material, MAX_BOXES);
     this.posts.name = 'fence-posts';
     this.outline = createOutline(this.posts, outline) as InstancedMesh;
+    // It draws fewer than the posts, so it keeps its own count (build).
+    this.outline.onBeforeRender = () => undefined;
     // Never drawn, but in every frame's scene, so its geometry is there from the first (render/villages.ts).
     const keeper = new Points(own, []);
     keeper.frustumCulled = false;
@@ -67,7 +75,24 @@ export class VergeFence {
   build(chunk: ChunkDescription): void {
     this.count = 0;
     const { seed } = chunk;
+    // A mesh's posts are pipes too thin for an outline: they come last, after all that has one.
+    this.putPosts(chunk, seed, false);
+    this.putLinePosts(chunk);
+    this.outline.count = this.count;
+    this.putPosts(chunk, seed, true);
+    this.posts.count = this.count;
+    this.posts.visible = this.count > 0;
+    this.outline.visible = this.outline.count > 0;
+    if (this.count === 0) return;
+    this.posts.instanceMatrix.needsUpdate = true;
+    this.colors.needsUpdate = true;
+    this.posts.computeBoundingSphere();
+    this.outline.computeBoundingSphere();
+  }
+
+  private putPosts(chunk: ChunkDescription, seed: number, thin: boolean): void {
     for (const p of chunk.near.fencePosts) {
+      if ((p.kind === 'mesh') !== thin) continue;
       const [along, across] = FENCE_HALF_M[p.kind];
       const [dark, light] = FENCE[p.kind];
       paint.set(dark).lerp(other.set(light), hash01(seed, p.index, SALT_PAINT));
@@ -82,6 +107,9 @@ export class VergeFence {
         this.add();
       }
     }
+  }
+
+  private putLinePosts(chunk: ChunkDescription): void {
     const { halfM, armM } = LINE_POSTS;
     for (const p of chunk.near.linePosts) {
       paint.set(FENCE.linePost);
@@ -96,15 +124,6 @@ export class VergeFence {
       paint.set(FENCE.figure);
       for (const at of p.arms ? [0.36] : [0.62, 0.42]) this.put(p.x, 0, halfM * 0.42, p.height * at, p.height * 0.13, p.lateral - halfM, 0.008);
     }
-    this.posts.count = this.count;
-    this.posts.visible = this.count > 0;
-    this.outline.visible = this.count > 0;
-    if (this.count === 0) return;
-    this.posts.instanceMatrix.needsUpdate = true;
-    this.colors.needsUpdate = true;
-    this.posts.computeBoundingSphere();
-    this.outline.count = this.count;
-    this.outline.computeBoundingSphere();
   }
 
   /** A box standing at `x`, its top `lean` along. */

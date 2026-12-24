@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from 'three';
+import { type InstancedMesh, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FENCE_WIRES } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
@@ -20,8 +20,11 @@ describe('the verge’s fence', () => {
     for (const chunk of chunks) {
       fence.build(chunk);
       expect(fence.posts.visible).toBe(chunk.near.fencePosts.length + chunk.near.linePosts.length > 0);
+      // The mesh's posts, pipes too thin for an outline, come after everything that has one.
+      const outline = fence.object.children[1] as InstancedMesh;
+      expect(outline.count).toBe(fence.posts.count - chunk.near.fencePosts.filter((p) => p.kind === 'mesh').length);
       let i = 0;
-      for (const p of chunk.near.fencePosts) {
+      for (const p of chunk.near.fencePosts.filter((q) => q.kind !== 'mesh')) {
         fence.posts.getMatrixAt(i++, m);
         const top = new Vector3(0, 1, 0).applyMatrix4(m);
         expect(top.distanceTo(new Vector3(p.x + p.lean, p.height, -p.lateral))).toBeLessThan(1e-4);
@@ -41,7 +44,7 @@ describe('the verge’s fence', () => {
     fence.dispose();
   });
 
-  it('runs its wires from post to post, within the pool, and none along a broken bay', () => {
+  it('runs its wires from post to post, within the pool, a mesh’s straight over all of its, and none along a broken bay', () => {
     for (const { near } of chunks) {
       let wires = 0;
       fenceWires(near.fencePosts, (x0, x1, y0, y1, lateral) => {
@@ -51,7 +54,9 @@ describe('the verge’s fence', () => {
         expect(Math.min(y0, y1)).toBeGreaterThan(0);
         expect(lateral).toBeLessThan(near.fencePosts[0]!.lateral - 0.02);
       });
-      expect(wires).toBe(near.fencePosts.reduce((n, p) => n + (p.next && !p.broken ? FENCE_WIRES[p.kind].up.length : 0), 0));
+      const starts = near.fencePosts.filter((p, i, all) => p.next && !p.broken && !(p.kind === 'mesh' && all[i - 1]?.kind === 'mesh' && all[i - 1]!.next));
+      expect(wires).toBe(starts.reduce((n, p) => n + FENCE_WIRES[p.kind].up.length, 0));
+      for (const p of near.fencePosts) if (p.kind === 'mesh' && p.next) expect([p.height, p.broken]).toEqual([p.next.height, false]);
       expect(wires).toBeLessThanOrEqual(MAX_FENCE_WIRES);
     }
   });

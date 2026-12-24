@@ -18,7 +18,7 @@ import {
   VERGE,
   VERGE_GROUND,
   VERGE_HYDRANGEAS,
-  VERGE_LILIES,
+  VERGE_DAYLILIES,
   VERGE_ODDS,
   VERGE_PLANTS,
   VERGE_TROUGH,
@@ -40,7 +40,7 @@ import { tunnelHillReach } from './tunnel';
  * wild flowers, silver grass, kudzu; each with a fence of its own along it, or, more often, none.
  * Which comes where is a function of the seed and the place alone, weighed by what lies beyond
  * (config.ts, VERGE_ODDS), and no two stretches running are alike. Over them, by what stands there:
- * hydrangeas beside the crossings and stations, spider lilies along the paddies, the line's posts.
+ * hydrangeas beside the crossings and stations, daylilies along the paddies, the line's posts.
  *
  * Everything keeps clear of the crossings, stations, bridges, tunnels and their hills, and of the
  * roads that come in over the verge. The plants are trees of a kind (world/forests.ts, `verge`) and
@@ -50,7 +50,7 @@ import { tunnelHillReach } from './tunnel';
 
 export type VergeKind = keyof typeof VERGE_GROUND;
 export type FenceKind = 'concrete' | 'sleepers' | 'mesh' | 'ranch';
-export type VergePlant = 'susuki' | 'weeds' | 'kudzu' | 'hydrangea' | 'lilies';
+export type VergePlant = 'susuki' | 'weeds' | 'kudzu' | 'hydrangea' | 'daylilies';
 
 /** One stretch of the verge, in world distances (m). */
 export interface VergeStretch {
@@ -104,7 +104,7 @@ const SALT_POST_LEAN = 0xb013;
 const SALT_BAY = 0xb014;
 const SALT_HEDGE = 0xb021;
 const SALT_HEDGE_RUN = 0xb022;
-const SALT_LILIES = 0xb023;
+const SALT_DAYLILIES = 0xb023;
 const SALT_GRADIENT = 0xb031;
 /** The plants' rows: each its own streams, SALT_ROW + 16 · row + n. */
 const SALT_ROW = 0xb100;
@@ -191,7 +191,7 @@ export function generateFence(seed: number, start: number, end: number): FencePo
     if (!post || post.at < start || post.at >= end) continue;
     const after = fencePost(seed, k + 1, features);
     const next = after?.kind === post.kind ? { x: after.at - start, ...postShape(seed, k + 1, post.kind) } : null;
-    posts.push({ index: k, kind: post.kind, x: post.at - start, lateral: FENCE_LATERAL, ...postShape(seed, k, post.kind), next, broken: hash01(seed, k, SALT_BAY) < FENCE_BROKEN });
+    posts.push({ index: k, kind: post.kind, x: post.at - start, lateral: FENCE_LATERAL, ...postShape(seed, k, post.kind), next, broken: post.kind !== 'mesh' && hash01(seed, k, SALT_BAY) < FENCE_BROKEN });
   }
   return posts;
 }
@@ -241,7 +241,7 @@ const smooth = (t: number): number => {
 };
 
 /** The plants' rows by number, so that each has streams of its own wherever it grows. */
-const ROWS: Row[] = [...Object.values(VERGE_PLANTS).flat(), VERGE_HYDRANGEAS.row, ...VERGE_LILIES.rows];
+const ROWS: Row[] = [...Object.values(VERGE_PLANTS).flat(), VERGE_HYDRANGEAS.row, ...VERGE_DAYLILIES.rows];
 
 /** Plant a row over [x0, x1), of which this chunk owns [start, end): chunk-local into `out`. */
 function plant(out: Tree[], seed: number, row: Row, x0: number, x1: number, start: number, end: number, boxes: readonly LandBox[]): void {
@@ -281,17 +281,21 @@ function hedges(seed: number, start: number, end: number): [number, number][] {
   return out;
 }
 
-const lilied = (seed: number, p: LandParcel): boolean => p.kind === 'paddy' && p.lateral0 < VERGE.outer + 5 && hash01(seed, p.id, SALT_LILIES) < VERGE_LILIES.share;
+const flowered = (seed: number, p: LandParcel): boolean => p.kind === 'paddy' && p.lateral0 < VERGE.outer + 5 && hash01(seed, p.id, SALT_DAYLILIES) < VERGE_DAYLILIES.share;
 
 /** Every plant of the verge whose foot is in [start, end), chunk-local. */
 export function generateVergePlants(seed: number, start: number, end: number): Tree[] {
   const out: Tree[] = [];
   const boxes = inTheWay(seed, start - 4, end + 4, 0.35);
-  for (const s of vergeStretches(seed, start, end)) for (const row of VERGE_PLANTS[s.kind]) plant(out, seed, row, s.start, s.end, start, end, boxes);
+  const stretches = vergeStretches(seed, start, end);
+  for (const s of stretches) for (const row of VERGE_PLANTS[s.kind]) plant(out, seed, row, s.start, s.end, start, end, boxes);
   const beds = hedges(seed, start, end);
   for (const p of landUseIn(seed, start, end).parcels) {
-    if (!lilied(seed, p)) continue;
-    for (const row of VERGE_LILIES.rows) plant(out, seed, row, p.x0, p.x1, start, end, boxes);
+    if (!flowered(seed, p)) continue;
+    for (const s of stretches) {
+      if (s.kind === 'mown') continue;
+      for (const row of VERGE_DAYLILIES.rows) plant(out, seed, row, Math.max(s.start, p.x0), Math.min(s.end, p.x1), start, end, boxes);
+    }
   }
   // Nothing wild stands in a hedge's place, before it or among it.
   const kept = beds.length === 0 ? out : out.filter((t) => t.lateral > 15.2 || !beds.some(([x0, x1]) => start + t.x + t.crown > x0 && start + t.x - t.crown < x1));

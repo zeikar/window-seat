@@ -39,7 +39,7 @@ export interface TreePicture {
   readonly h: number;
 }
 
-export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, under: 1.65, canopy: 2, susuki: 1.25, weeds: 2.1, kudzu: 2.4, hydrangea: 1.4, lilies: 2.3 };
+export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, under: 1.65, canopy: 2, susuki: 1.25, weeds: 2.1, kudzu: 2.4, hydrangea: 1.4, daylilies: 2 };
 
 /**
  * The outline a style's trees are painted within, whichever of them and whichever part: three rows
@@ -60,7 +60,7 @@ export const OUTLINES: Readonly<Record<Exclude<TreeStyle, 'canopy'>, { readonly 
   weeds: { up: [0, 0.45, 0.9], half: [0.96, 0.98, 0.85] },
   kudzu: { up: [0, 0.5, 0.9], half: [0.97, 0.96, 0.5] },
   hydrangea: { up: [0, 0.5, 0.9], half: [0.86, 0.87, 0.45] },
-  lilies: { up: [0, 0.45, 1], half: [0.6, 0.87, 0.84] },
+  daylilies: { up: [0, 0.28, 0.98], half: [0.68, 0.98, 0.82] },
 };
 
 interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** Left out of the whole tree's picture, which is seen from afar. */ fine?: boolean; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
@@ -369,10 +369,11 @@ function kudzu(variant: number, rng: Random): TreePlan {
   }
   // Runners reach out over the grass.
   for (const side of [-1, 1]) for (let k = 0; k < 5; k++) strokes.push({ x: side * half * (0.84 + 0.028 * k), y: 0.05 + 0.012 * (k % 2), hl: 0.032, hw: 0.026, turn: k * 1.3, nx: 0.3 * side, ny: 0.4, tone: 0.5, z: 0.7 });
+  // Here and there one of its flowers, upright, half hidden among the leaves.
   if (variant === 1) {
-    for (let k = 0; k < 3; k++) {
-      const u = -0.5 + k * 0.45 + rng.range(-0.1, 0.1);
-      for (let j = 0; j < 4; j++) strokes.push({ x: u * half, y: swell(u) * 0.62 + j * 0.03, hl: 0.03 - 0.004 * j, hw: 0.022 - 0.003 * j, turn: j, nx: 0, ny: 0.4, tone: BLOOM, z: 0.8 });
+    for (const at of [-0.42, 0.36]) {
+      const u = at + rng.range(-0.08, 0.08);
+      for (let j = 0; j < 5; j++) strokes.push({ x: u * half + 0.004 * (j % 2), y: swell(u) * 0.55 + j * 0.024, hl: 0.024 - 0.0035 * j, hw: 0.019 - 0.003 * j, turn: Math.PI / 2, nx: 0, ny: 0.3, tone: BLOOM, z: 0.632 });
     }
   }
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.3, rx: half, ry: 0.6 } };
@@ -400,27 +401,34 @@ function hydrangea(rng: Random): TreePlan {
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.35, rx: half, ry: 0.6 } };
 }
 
-/** Red spider lilies: bare stems out of a little grass, on each a wide crown of petals curled back and long stamens. */
-function lilies(rng: Random): TreePlan {
-  const half = ASPECT.lilies / 2;
+/** Orange daylilies: strap leaves arching out of a few tufts, and well over them bare stems, each with one trumpet open to the light and a bud beside it. */
+function daylilies(rng: Random): TreePlan {
+  const half = ASPECT.daylilies / 2;
   const strokes: Stroke[] = [];
-  for (let i = 0; i < 46; i++) {
-    const u = rng.range(-0.7, 0.7);
-    blade(strokes, u * half, 0.01, rng.range(0.24, 0.5), rng.range(-0.8, 0.8), 0.024, 0.52 + rng.range(-0.1, 0.12), -0.5 + 0.001 * i, rng);
-  }
-  const n = 6;
-  for (let i = 0; i < n; i++) {
-    const x = (-0.76 + (i / (n - 1)) * 1.52 + rng.range(-0.05, 0.05)) * half;
-    const y = [0.7, 0.5, 0.77, 0.6, 0.74, 0.48][i]! + rng.range(-0.04, 0.03);
-    const root = x * 0.8;
-    const z = 0.1 * (i % 3) + 0.001 * i;
-    strokes.push({ x: (x + root) / 2, y: y / 2, hl: y * 0.55, hw: 0.013, turn: Math.atan2(y, x - root), nx: 0, ny: 0.1, tone: 0.45, z: z - 0.05 });
-    const r = rng.range(0.14, 0.175);
-    for (let k = 0; k < 9; k++) {
-      const a = (k / 8) * Math.PI * 1.3 - 0.47;
-      strokes.push({ x: x + Math.cos(a) * r * 0.55, y: y + Math.sin(a) * r * 0.5, hl: r * 0.52, hw: 0.034, turn: a + (Math.cos(a) > 0 ? 0.5 : -0.5), nx: 0.6 * Math.cos(a), ny: 0.6 * Math.sin(a), tone: BLOOM, z });
+  const tufts = [-0.6, -0.08, 0.5].map((u) => (u + rng.range(-0.06, 0.06)) * half);
+  for (const [i, x0] of tufts.entries()) {
+    for (let k = 0; k < 22; k++) {
+      const u = (k / 21) * 2 - 1;
+      const reach = half - Math.abs(x0) - 0.03;
+      blade(strokes, x0 + u * 0.09, 0.05, Math.min(rng.range(0.42, 0.58) * (1 - 0.15 * u * u), reach / Math.max(Math.abs(Math.sin(u * 1.2)), 0.3)), u * 1.05, 0.026, (k % 3 === 0 ? 0.6 : 0.46) + rng.range(-0.08, 0.1), -0.4 + 0.1 * i + 0.001 * k, rng);
     }
-    for (const a of [0.5, 1.05, 1.57, 2.1, 2.65]) strokes.push({ x: x + Math.cos(a) * r * 0.85, y: y + Math.sin(a) * r * 0.8, hl: r * 0.45, hw: 0.011, turn: a, nx: 0, ny: 0.7, tone: BLOOM, z: z + 0.0005 });
+  }
+  for (let i = 0; i < 6; i++) {
+    const root = tufts[i % 3]!;
+    const x = clamp(root + (i < 3 ? -1 : 1) * rng.range(0.1, 0.24), -half + 0.2, half - 0.2);
+    const y = [0.74, 0.62, 0.78, 0.6, 0.8, 0.66][i]! + rng.range(-0.03, 0.03);
+    const z = 0.3 + 0.02 * i;
+    strokes.push({ x: (x + root) / 2, y: y / 2, hl: y * 0.48, hw: 0.013, turn: Math.atan2(y, x - root), nx: 0, ny: 0.1, tone: 0.5, z: z - 0.01 });
+    // The trumpet, turned up and to one side: its throat, and the petals spread from it, the near ones over the rest.
+    const face = Math.PI / 2 + (x > root ? -1 : 1) * rng.range(0.35, 0.8);
+    const r = rng.range(0.125, 0.15);
+    strokes.push({ x: x - Math.cos(face) * r * 0.2, y: y - Math.sin(face) * r * 0.2, hl: r * 0.5, hw: 0.026, turn: face, nx: 0.2, ny: -0.5, tone: BLOOM, z });
+    for (const [k, at] of [-1.25, 1.25, -0.62, 0.62, 0].entries()) {
+      const a = face + at;
+      strokes.push({ x: x + Math.cos(a) * r * 0.55, y: y + Math.sin(a) * r * 0.55, hl: r * 0.56, hw: 0.044, turn: a, nx: 0.55 * Math.cos(a), ny: 0.25 + 0.4 * Math.sin(a), tone: BLOOM, z: z + 0.001 * k });
+    }
+    const side = x > root ? -1 : 1;
+    strokes.push({ x: x + side * 0.06, y: y - 0.03, hl: 0.055, hw: 0.017, turn: Math.PI / 2 - side * 0.5, nx: 0.2 * side, ny: 0.2, tone: BLOOM, z: z - 0.005 });
   }
   return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
 }
@@ -428,7 +436,7 @@ function lilies(rng: Random): TreePlan {
 /** How a style with a plan of its own is laid out: the rest are broadleaved trees. */
 const PLANS: Partial<Record<TreeStyle, (rng: Random, variant: number) => TreePlan>> = {
   sugi: (rng) => conifer(false, rng), hinoki: (rng) => conifer(true, rng), bamboo, bush, under: (rng, v) => undergrowth(v, rng), canopy,
-  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, lilies,
+  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies,
 };
 
 /** Sprig edges, a dark body, then leaves from the clump's foot to its head. */
