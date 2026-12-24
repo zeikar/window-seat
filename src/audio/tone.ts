@@ -111,19 +111,32 @@ export const ROLLING = {
  * The car's body (body.ts), now and then, at places the seed picks. A `level` of 0 leaves a part out.
  * - `thump`: a low note some time (`after`, s) after our front bogie's knock, at a `share` of the
  *   `strongest` joints (shares of all): about one joint in seven, every twenty-odd seconds at a cruise;
- * - `loose`: a fitting that rattles and a panel that creaks. One may sound in each stretch of `every`
- *   metres, at a `share` of them, for about `seconds`: `ticks` a second, from the first pace to the
- *   last, `uneven` by that share, sing at `hz` and are softened above `soft`. It lies `along` the car
- *   ahead of the seat and `out` from it (m). `salt` keeps its places its own;
- * - `jumpM`: a step along the line longer than this (m) passes nothing.
+ * - `rattle`, `creak`: a loose fitting, a panel that gives. Each is a run, `seconds` long, of small `ticks`
+ *   (a second), `uneven` by that share, that sing at `hz` times a `pitch`, softened above `soft`: every
+ *   time another length, pace and pitch between the two given, and up to `spread` dB apart. They grow
+ *   with the speed, from `least` up, and lie `along` the car ahead of the seat and `out` from it (m), a
+ *   creak at one of its `spots`;
+ * - where: at most one in each stretch of `every` metres, at a `share` of them. A panel also creaks `after`
+ *   (s) some knocks, at a `share` of the `strongest` joints; and under `strain`, as the train pulls away or
+ *   brakes: at a `share` of the speeds `step` m/s apart, and mostly (`firstShare`) as it begins to move or
+ *   comes to rest (at `moves` m/s). In all a creak every 15 to 20 s at a cruise, and some four or five in
+ *   a departure or a stop;
+ * - `jumpM`, `jumpSpeed`: a step along the line (m) or of the speed (m/s) longer than this passes nothing.
  */
 export const BODY = {
   thump: { level: 0.07, hz: 60, pitch: 0.16, decay: 0.085, attack: 0.012, after: [0.42, 0.58], strongest: 0.3, share: 0.45 },
-  loose: [
-    { level: 3.5, hz: [1250, 2150], q: 5, soft: 2600, ticks: [26, 17], uneven: 0.5, seconds: 0.42, every: 310, share: 0.6, along: 2.2, out: 1.4, salt: 0x6b10 },
-    { level: 5, hz: [520, 890, 1480], q: 6, soft: 1800, ticks: [58, 92], uneven: 0.07, seconds: 0.36, every: 470, share: 0.6, along: -2.6, out: 1.2, salt: 0x6b20 },
-  ],
+  rattle: {
+    level: 3.5, hz: [1250, 2150], q: 5, soft: 2600, pitch: [0.85, 1.2], ticks: [15, 28], uneven: 0.5, seconds: [0.28, 0.55],
+    spread: 4, least: 0, along: 2.2, out: 1.4, every: 310, share: 0.6,
+  },
+  creak: {
+    level: 5, hz: [520, 890, 1480], q: 6, soft: 1800, pitch: [0.7, 1.45], ticks: [48, 105], uneven: 0.07, seconds: [0.16, 0.6],
+    spread: 6, least: 0.35, spots: [[-2.6, 1.2], [3.4, 1.6], [-6.5, 2.2], [0.8, 0.9]], every: 230, share: 0.5,
+    joints: { strongest: 0.3, share: 0.28, after: [0.03, 0.4] },
+    strain: { moves: 0.25, step: 1.7, share: 0.4, firstShare: 0.85 },
+  },
   jumpM: 5,
+  jumpSpeed: 0.5,
 } as const;
 
 /**

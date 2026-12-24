@@ -60,8 +60,8 @@ describe("the car's body", () => {
   it('rattles or creaks now and then, at places of its own on every line', () => {
     const places = heard(8000);
     // Eight kilometres are eight minutes at a cruise.
-    expect(places.length).toBeGreaterThan(8);
-    expect(places.length).toBeLessThan(40);
+    expect(places.length).toBeGreaterThan(20);
+    expect(places.length).toBeLessThan(60);
     const gaps = places.slice(1).map((at, i) => at - places[i]!);
     expect(Math.max(...gaps)).toBeGreaterThan(3 * Math.min(...gaps));
     expect(heard(8000)).toEqual(places);
@@ -88,5 +88,39 @@ describe("the car's body", () => {
     expect(loudest(place - 40, place - 1)).toBe(0);
     expect(loudest(place + 0.1)).toBeGreaterThan(1e-3);
     expect(loudest(place - 0.2, place + 0.1)).toBeLessThan(1e-4);
+  });
+
+  it('creaks as the train pulls away and brakes, each departure and stop in its own way', () => {
+    const rate = 12_000;
+    /** The seconds at which it begins to creak while the speed goes evenly from one to the other. */
+    const creaks = (at: number, from: number, to: number): number[] => {
+      const body = new CarBody(rate, 7, new Noise(1));
+      const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+      const seconds = 27;
+      const heardAt: number[] = [];
+      let [position, quiet] = [at, Infinity];
+      for (let t = 0; t < seconds; t += BLOCK / rate) {
+        const speed = from + ((to - from) * t) / seconds;
+        position += (speed * BLOCK) / rate;
+        left.fill(0);
+        right.fill(0);
+        body.add(left, right, position, speed);
+        if (Math.max(...left) > 1e-3) {
+          if (quiet > 0.3 * rate) heardAt.push(t);
+          quiet = 0;
+        } else quiet += BLOCK;
+      }
+      return heardAt;
+    };
+    const stations = Array.from({ length: 12 }, (_, i) => 700 * i + 13);
+    const [away, braking] = [stations.map((at) => creaks(at, 0, CRUISE_SPEED)), stations.map((at) => creaks(at, CRUISE_SPEED, 0))];
+    for (const all of [away, braking]) {
+      const mean = all.reduce((sum, one) => sum + one.length, 0) / all.length;
+      expect(mean).toBeGreaterThan(3);
+      expect(mean).toBeLessThan(8);
+      expect(new Set(all.map((one) => one.join())).size).toBe(all.length);
+    }
+    // Mostly at the very start, as the couplings and the panels take the pull.
+    expect(away.filter(([first]) => first! < 1).length).toBeGreaterThan(7);
   });
 });

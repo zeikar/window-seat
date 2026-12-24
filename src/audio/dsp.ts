@@ -25,13 +25,18 @@ export class Noise {
 
 /** A band-pass filter with unit gain at its centre (the state-variable form, stable while it moves). */
 export class BandPass {
-  private readonly g: number;
-  private readonly k: number;
-  private readonly a1: number;
+  private g = 0;
+  private k = 0;
+  private a1 = 0;
   private s1 = 0;
   private s2 = 0;
 
   constructor(hz: number, q: number, sampleRate: number) {
+    this.tune(hz, q, sampleRate);
+  }
+
+  /** Moves it to another band, whatever rings in it going on. */
+  tune(hz: number, q: number, sampleRate: number): void {
     this.g = Math.tan((Math.PI * Math.min(hz, sampleRate * 0.45)) / sampleRate);
     this.k = 1 / q;
     this.a1 = 1 / (1 + this.g * (this.g + this.k));
