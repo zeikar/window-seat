@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRandom } from '../../sim/random';
 import { stationName } from '../../world/stationNames';
-import { guardAnnouncement, spokenName, tapeAnnouncement, wording, type Announcement } from './announcements';
+import { arrivalLine, doorsLine, guardAnnouncement, OPENING_LINE, spokenName, wording, type Announcement } from './announcements';
 import { chime } from './chime';
 import { parseKana } from './kana';
 import { LEVEL } from './loudspeaker';
@@ -28,28 +28,56 @@ describe('an announcement', () => {
     }
   });
 
+  it('tells the side the doors open on, the right unless told otherwise, and lets です take the fall of either', () => {
+    const name = stationName(7, 0);
+    expect(arrivalLine(name, 'left')).toContain("/ひだりがわで'す。");
+    expect(arrivalLine(name, 'right')).toContain("/みぎがわで'す。");
+    expect(arrivalLine(name)).toBe(arrivalLine(name, 'right'));
+    const [left, right] = (['left', 'right'] as const).map((doors) => guardAnnouncement({ seed: 7, station: 0, line: 'arrival', doors }, 0.6));
+    expect(left).not.toEqual(right);
+  });
+
+  it('half swallows one word, never the name nor the side', () => {
+    for (let station = 0; station < 40; station++) {
+      for (const line of ['arrival', 'doors'] as const) {
+        const lost = parseKana(wording({ seed: 7, station, line }).text).flatMap((b) => b.phrases).filter((p) => p.swallowed);
+        expect(lost).toHaveLength(1);
+      }
+      const { text } = wording({ seed: 7, station, line: 'arrival' });
+      expect(text).toMatch(/~(まも'なく|おで'ぐちわ)/);
+    }
+    expect(doorsLine(1).replace('~', '')).toBe(doorsLine());
+  });
+
+  it('keeps it short', () => {
+    for (let station = 0; station < 12; station++) {
+      expect(guardAnnouncement({ seed: 7, station, line: 'arrival' }, 0.6).length).toBeLessThan(samples(9));
+      expect(guardAnnouncement({ seed: 7, station, line: 'doors' }, 0.6).length).toBeLessThan(samples(4));
+      expect(guardAnnouncement({ seed: 7, station, line: 'opening' }, 0.6).length).toBeLessThan(samples(2.5));
+    }
+    expect(OPENING_LINE).toBe("ど'あ/しまりま'す。");
+  });
+
   it('replays the same for a station and differs at the next', () => {
     expect(guardAnnouncement(DOORS, 0.5)).toEqual(guardAnnouncement(DOORS, 0.5));
     expect(guardAnnouncement({ ...DOORS, station: 1 }, 0.5)).not.toEqual(guardAnnouncement(DOORS, 0.5));
   });
 
-  it('comes out as loud however muffled or worn, and never clips', () => {
+  it('comes out as loud however muffled, and never clips', () => {
     for (const amount of [0, 0.5, 1]) {
-      for (const sound of [guardAnnouncement(DOORS, amount), tapeAnnouncement(DOORS, amount)]) {
-        expect(Math.abs(decibels(loudness(sound) / LEVEL))).toBeLessThan(2.5);
-        expect(sound.every((x) => Math.abs(x) < 0.83)).toBe(true);
-        // Silence at both ends, so nothing clicks but the microphone.
-        expect(Math.abs(sound[0]!)).toBeLessThan(0.001);
-        expect(Math.abs(sound.at(-1)!)).toBeLessThan(0.002);
-      }
+      const sound = guardAnnouncement(DOORS, amount);
+      expect(Math.abs(decibels(loudness(sound) / LEVEL))).toBeLessThan(2.5);
+      expect(sound.every((x) => Math.abs(x) < 0.83)).toBe(true);
+      // Silence at both ends, so nothing clicks but the microphone.
+      expect(Math.abs(sound[0]!)).toBeLessThan(0.001);
+      expect(Math.abs(sound.at(-1)!)).toBeLessThan(0.002);
     }
   });
 
-  it('loses its highs as it is muffled, and the tape keeps more than the microphone', () => {
+  it('loses its highs as it is muffled', () => {
     const highs = [0, 0.5, 1].map((muffle) => above(guardAnnouncement(DOORS, muffle), 2400));
     expect(highs[1]).toBeLessThan(highs[0]! * 0.8);
     expect(highs[2]).toBeLessThan(highs[1]! * 0.8);
-    expect(above(tapeAnnouncement(DOORS, 0), 3500)).toBeGreaterThan(above(guardAnnouncement(DOORS, 0), 3500));
   });
 });
 

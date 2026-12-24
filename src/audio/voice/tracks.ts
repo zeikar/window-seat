@@ -1,4 +1,4 @@
-import type { Beat, Utterance } from './delivery';
+import type { Beat, Delivery, Utterance } from './delivery';
 import type { Mora } from './kana';
 import { CONSONANTS, HI, NEUTRAL, PALATAL, VOWELS, type ConsonantSound, type Formants, type Hiss } from './phones';
 import type { Speaker } from './speakers';
@@ -10,6 +10,9 @@ import { pitchOf } from './tune';
  */
 
 export const FRAME_S = 0.002;
+
+/** How much quieter a word gets where it is swallowed (dB). */
+const SWALLOWED_DB = 9;
 
 export interface Tracks {
   readonly frames: number;
@@ -50,21 +53,24 @@ export function drawTracks(utterance: Utterance, speaker: Speaker, mumble: numbe
     hissLevel: [track(), track()],
   };
   const { beats } = utterance;
+  const care = track(1);
   const mouth = new Path();
   beats.forEach((beat, i) => {
     const before = beat.first ? null : beats[i - 1]!;
     const after = beat.last ? null : beats[i + 1]!;
-    drawBeat(tracks, mouth, beat, before, after, mumble);
+    // A swallowed word is hardly formed, and hardly voiced.
+    drawBeat(tracks, mouth, beat, before, after, mumble + (1 - mumble) * beat.swallowed);
+    fill(care, beat.start, beat.end, 10 ** ((-SWALLOWED_DB * beat.swallowed) / 20));
   });
   mouth.draw(tracks.formants, frames);
   drawPitch(tracks.pitch, utterance, speaker.pitch, 1 - 0.35 * mumble);
-  // The sounds are written for a man's mouth: a shorter one resonates higher.
-  tracks.formants.forEach((f, i) => scale(f, speaker.mouth[i]!));
-  for (const hz of tracks.hissHz) scale(hz, speaker.teeth);
   // The mouth has weight; a mumbled one hardly moves.
   for (const f of tracks.formants) smooth(f, 0.018 + 0.03 * mumble);
   smooth(tracks.nose, 0.036);
   effort(tracks);
+  smooth(care, 0.08);
+  sag(care, utterance, speaker.delivery.sag);
+  for (const level of [tracks.voice, tracks.breath, ...tracks.hissLevel]) for (let n = 0; n < frames; n++) level[n]! *= care[n]!;
   smooth(tracks.voice, 0.014 + 0.012 * mumble);
   smooth(tracks.dark, 0.014);
   smooth(tracks.breath, 0.014);
@@ -258,6 +264,19 @@ function effort(t: Tracks): void {
   }
 }
 
+/** The breath runs out: each one is loudest early on and sinks by so many decibels to its end. */
+function sag(level: Float32Array, { beats }: Utterance, [phrase, close]: Delivery['sag']): void {
+  let from = 0;
+  for (const beat of beats) {
+    if (beat.first) from = beat.start;
+    if (!beat.last) continue;
+    const by = beat.closes ? close : phrase;
+    const first = Math.round(from / FRAME_S);
+    const last = Math.min(level.length, Math.round(beat.end / FRAME_S));
+    for (let n = first; n < last; n++) level[n]! *= 10 ** ((-by * ((n - first) / (last - first)) ** 2) / 20);
+  }
+}
+
 function drawPitch(out: Float32Array, { beats, breaths }: Utterance, ground: number, range: number): void {
   let k = 0;
   for (let n = 0; n < out.length; n++) {
@@ -275,10 +294,6 @@ function drawPitch(out: Float32Array, { beats, breaths }: Utterance, ground: num
   }
   smooth(pull, 0.05);
   for (let n = 0; n < out.length; n++) out[n] = ground * 2 ** ((out[n]! + pull[n]!) / 12);
-}
-
-function scale(track: Float32Array, by: number): void {
-  for (let n = 0; n < track.length; n++) track[n]! *= by;
 }
 
 function fill(track: Float32Array, from: number, to: number, value: number): void {

@@ -4,15 +4,15 @@ import { arrivalLine, spokenName } from './announcements';
 import { deliver } from './delivery';
 import { parseKana } from './kana';
 import { nameAccent } from './nameAccent';
-import { GUARD, TAPE_VOICE, type Speaker } from './speakers';
+import { GUARD } from './speakers';
 import { drawTracks, FRAME_S } from './tracks';
 
 const named = (kanji: string, kana: string): StationName => ({ kanji, kana, romaji: '' });
 
 /** The planned pitch of each mora of `text` in the middle of its vowel, in semitones. */
-function heights(text: string, speaker: Speaker): number[] {
-  const utterance = deliver(parseKana(text), speaker.delivery, 3);
-  const { pitch } = drawTracks(utterance, speaker, 0);
+function heights(text: string): number[] {
+  const utterance = deliver(parseKana(text), GUARD.delivery, 3);
+  const { pitch } = drawTracks(utterance, GUARD, 0);
   return utterance.beats.map((b) => 12 * Math.log2(pitch[Math.round((b.vowel + b.end) / 2 / FRAME_S)]!));
 }
 
@@ -41,11 +41,11 @@ describe("a name's accent", () => {
 });
 
 describe('the melody', () => {
-  it.each([['guard', GUARD], ['tape', TAPE_VOICE]] as const)('climbs after the first mora and falls after the accent (%s)', (_, speaker) => {
-    const [ma, mo, , ku] = heights("まも'なく、", speaker);
+  it('climbs after the first mora and falls after the accent', () => {
+    const [ma, mo, , ku] = heights("まも'なく、");
     expect(mo! - ma!).toBeGreaterThan(2);
     expect(mo! - ku!).toBeGreaterThan(4);
-    const [ni, shi, no, da, i] = heights('にしのだな、', speaker);
+    const [ni, shi, no, da, i] = heights('にしのだな、');
     expect(shi! - ni!).toBeGreaterThan(2);
     expect(Math.abs(no! - shi!)).toBeLessThan(1.5);
     expect(Math.abs(da! - no!)).toBeLessThan(2);
@@ -53,18 +53,8 @@ describe('the melody', () => {
   });
 
   it('starts the second name lower than the first, and the next sentence high again', () => {
-    for (const speaker of [GUARD, TAPE_VOICE]) {
-      const pitch = heights("にしの'だい、にしの'だいです。にしの'だい、", speaker);
-      expect(pitch[1]! - pitch[6]!).toBeGreaterThan(0.4);
-      expect(pitch[13]! - pitch[6]!).toBeGreaterThan(0.4);
-    }
-  });
-
-  it('is wider on the tape than from the guard', () => {
-    const width = (speaker: Speaker): number => {
-      const pitch = heights("まも'なく、にしの'だい、", speaker);
-      return Math.max(...pitch) - Math.min(...pitch);
-    };
-    expect(width(TAPE_VOICE)).toBeGreaterThan(width(GUARD));
+    const pitch = heights("にしの'だい、にしの'だいです。にしの'だい、");
+    expect(pitch[1]! - pitch[6]!).toBeGreaterThan(0.4);
+    expect(pitch[13]! - pitch[6]!).toBeGreaterThan(0.4);
   });
 });

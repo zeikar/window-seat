@@ -8,6 +8,7 @@ import { hepburn } from '../../world/stationNames';
  *   。  a sentence ends
  *   /   the next word starts, without a breath
  *   '   the pitch falls after the kana before it; a word without one stays high
+ *   ~   the word is half swallowed (at its start)
  *   |   the vowels either side stay apart (こ|うら, not こーら)
  */
 
@@ -36,6 +37,8 @@ export interface AccentPhrase {
   readonly morae: readonly Mora[];
   /** The mora after which the pitch falls, from 1, or 0 for none. */
   readonly accent: number;
+  /** Said as if it hardly mattered. */
+  readonly swallowed: boolean;
 }
 
 /** What is said in one breath. */
@@ -62,7 +65,8 @@ function parsePhrase(text: string): AccentPhrase {
   const morae: Mora[] = [];
   let accent = 0;
   let apart = false;
-  const chars = [...text];
+  const swallowed = text.startsWith('~');
+  const chars = [...(swallowed ? text.slice(1) : text)];
   for (let i = 0; i < chars.length; i++) {
     let kana = chars[i]!;
     if (kana === "'") {
@@ -78,7 +82,7 @@ function parsePhrase(text: string): AccentPhrase {
     apart = false;
   }
   if (morae.length === 0) throw new RangeError(`an empty phrase: ${text}`);
-  return { morae, accent };
+  return { morae, accent, swallowed };
 }
 
 function parseMora(kana: string, before: Vowel | null): Mora {

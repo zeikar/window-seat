@@ -1,5 +1,5 @@
 import { hash01 } from '../../sim/random';
-import type { Breath, Mora } from './kana';
+import type { AccentPhrase, Breath, Mora } from './kana';
 import { CONSONANTS, LENGTHS } from './phones';
 import { tuneBreath, type Tune, type TunedBreath } from './tune';
 
@@ -17,6 +17,8 @@ export interface Delivery {
   /** The breath after a phrase and after a sentence (s). */
   readonly breath: number;
   readonly rest: number;
+  /** How far the voice has sunk by the end of a phrase and of a sentence (dB). */
+  readonly sag: readonly [number, number];
   readonly tune: Tune;
 }
 
@@ -27,9 +29,12 @@ export interface Beat {
   readonly release: number;
   readonly vowel: number;
   readonly end: number;
-  /** The first of a breath, and the last. */
+  /** The first of a breath, and the last; and whether that breath ends its sentence. */
   readonly first: boolean;
   readonly last: boolean;
+  readonly closes: boolean;
+  /** How far it is swallowed, 0 to 1. */
+  readonly swallowed: number;
 }
 
 export interface Utterance {
@@ -47,6 +52,8 @@ const NASAL_MS = 104;
 const STOP_MS = 96;
 const LONG_MS = 92;
 const BARE = 1.25;
+/** What a swallowed mora loses of its length (share). */
+const HURRY = 0.35;
 
 /** Times and tunes `breaths`. `variation` is a hash that makes one saying differ a little from another. */
 export function deliver(breaths: readonly Breath[], delivery: Delivery, variation: number): Utterance {
@@ -57,6 +64,7 @@ export function deliver(breaths: readonly Breath[], delivery: Delivery, variatio
   let nth = 0;
   breaths.forEach((breath, b) => {
     const morae = breath.phrases.flatMap((p) => p.morae);
+    const swallowed = breath.phrases.flatMap(swallow);
     const own = scale * (0.96 + 0.08 * hash01(variation, b, 1));
     const held = (breath.end === 'phrase' ? delivery.drawl : delivery.close) * (0.93 + 0.14 * hash01(variation, b, 2));
     const first = beats.length;
@@ -65,8 +73,8 @@ export function deliver(breaths: readonly Breath[], delivery: Delivery, variatio
       // The last syllable is the vowel before a whispered す; the す itself only hangs on a little.
       const drawn = next === null ? !mora.devoiced : i === morae.length - 2 && next.devoiced;
       const unsteady = 0.96 + 0.08 * hash01(variation, i, 40 + b);
-      const timed = time(mora, morae[i - 1] ?? null, next, at, own * unsteady, drawn ? held : 1);
-      beats.push({ ...timed, first: i === 0, last: next === null });
+      const timed = time(mora, morae[i - 1] ?? null, next, at, own * unsteady * (1 - HURRY * swallowed[i]!), drawn ? held : 1);
+      beats.push({ ...timed, first: i === 0, last: next === null, closes: breath.end === 'sentence', swallowed: swallowed[i]! });
       at = timed.end;
     });
     tuned.push(tuneBreath(breath, beats.slice(first), delivery.tune, nth));
@@ -78,8 +86,13 @@ export function deliver(breaths: readonly Breath[], delivery: Delivery, variatio
   return { beats, breaths: tuned, duration: at + LEAD * 2 };
 }
 
+/** How far each mora of a phrase is swallowed: the first word of a breath comes up out of nothing, a later one trails off. */
+function swallow({ morae, swallowed }: AccentPhrase, nth: number): number[] {
+  return morae.map((_, i) => (!swallowed ? 0 : nth === 0 ? 1 - i / morae.length : (i + 1) / morae.length));
+}
+
 /** `scale` turns the milliseconds of phones.ts into seconds at this pace; `held` stretches the vowel. */
-function time(mora: Mora, before: Mora | null, next: Mora | null, at: number, scale: number, held: number): Omit<Beat, 'first' | 'last'> {
+function time(mora: Mora, before: Mora | null, next: Mora | null, at: number, scale: number, held: number): Pick<Beat, 'mora' | 'start' | 'release' | 'vowel' | 'end'> {
   if (mora.kind !== 'plain') {
     const length = (mora.kind === 'nasal' ? NASAL_MS : STOP_MS) * scale;
     return { mora, start: at, release: at, vowel: at, end: at + length * (mora.kind === 'nasal' ? held : 1) };

@@ -97,7 +97,7 @@ function softStep(t: number): number {
 /** Speaks the movements in `tracks`: mono samples at VOICE_RATE. The same seed, the same sound. */
 export function speakTracks(tracks: Tracks, speaker: Speaker, seed: number): Float32Array<ArrayBuffer> {
   const { pitch, voice, dark, breath, formants, nose, hissHz, hissWidth, hissLevel } = tracks;
-  const { open, jitter, shimmer, breathy, damping } = speaker;
+  const { open, jitter, shimmer, breathy } = speaker;
   const out = new Float32Array((tracks.frames - 1) * FRAME);
   const random = createRandom(seed);
   const [f1, f2, f3] = [new Resonator(), new Resonator(), new Resonator()];
@@ -124,11 +124,11 @@ export function speakTracks(tracks: Tracks, speaker: Speaker, seed: number): Flo
     const nasal = nose[k]!;
     const place = k * FRAME_S * RESTLESS_HZ;
     const first = formants[0][k]! * (1 + RESTLESS * (fractalNoise1D(seed, 6, place, 2) * 2 - 1));
-    const width = 70 * damping + 60 * nasal + 500 * breath[k]!;
+    const width = 70 + 60 * nasal + 500 * breath[k]!;
     shut.tune(first, width);
     ajar.tune(first * (1 + LEAK_HZ), width + LEAK_WIDTH);
-    f2.tune(formants[1][k]! * (1 + RESTLESS * (fractalNoise1D(seed, 7, place, 2) * 2 - 1)), 90 * damping + 120 * nasal);
-    f3.tune(formants[2][k]!, 140 * damping + 120 * nasal);
+    f2.tune(formants[1][k]! * (1 + RESTLESS * (fractalNoise1D(seed, 7, place, 2) * 2 - 1)), 90 + 120 * nasal);
+    f3.tune(formants[2][k]!, 140 + 120 * nasal);
     noseZero.tune(NOSE + NOSE_SHADOW * nasal, 100);
     low.tune(hissHz[0][k]!, hissWidth[0][k]!);
     high.tune(hissHz[1][k]!, hissWidth[1][k]!);

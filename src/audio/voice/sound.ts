@@ -1,7 +1,7 @@
 import { fractalNoise1D } from '../../sim/random';
 import { VOICE_RATE } from './voice';
 
-/* Parts the loudspeaker, the tape and the radio share. All run at VOICE_RATE. */
+/* Parts the loudspeaker and the radio share. All run at VOICE_RATE. */
 
 export type Samples = Float32Array<ArrayBuffer>;
 
@@ -115,13 +115,13 @@ export function soften(x: number): number {
   return a <= KNEE ? x : Math.sign(x) * (KNEE + room * Math.tanh((a - KNEE) / room));
 }
 
-/** Puts sounds one after another, `gap` seconds apart. */
+/** Puts sounds one after another, `gap` seconds apart, or that far into one another where it is negative. */
 export function join(sounds: readonly Samples[], gap: number): Samples {
   const between = samples(gap);
   const out = new Float32Array(sounds.reduce((sum, s) => sum + s.length + between, -between));
   let at = 0;
   for (const sound of sounds) {
-    out.set(sound, at);
+    for (let n = 0; n < sound.length; n++) out[at + n]! += sound[n]!;
     at += sound.length + between;
   }
   return out;
