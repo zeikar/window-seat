@@ -85,7 +85,10 @@ export class MeetingWatch {
 
   constructor(private readonly seed: number) {}
 
-  /** `reduced`: whether the rider asks for reduced motion now. A change while a train is in view is kept for the next. */
+  /**
+   * `reduced`: whether the rider asks for reduced motion now. A change waits while a train is near. With none near it
+   * holds at once, but for a train that would then be standing or running here already: it does not come at all.
+   */
   update(ride: StandingRide, reduced: boolean): void {
     const { distance } = ride;
     if (this.held !== null) {
@@ -96,17 +99,24 @@ export class MeetingWatch {
     for (let i = 0; i < features.length; i++) {
       const f = features[i]!;
       if (f.kind !== 'station') continue;
-      if (f !== this.station || (this.front === null && reduced !== this.reduced)) {
+      const here = ride.stoodAt !== null && ride.stoodAt >= f.start && ride.stoodAt <= f.end;
+      const stood = here ? ride.stood : 0;
+      const arrived = f !== this.station;
+      if (arrived || (this.front === null && reduced !== this.reduced)) {
         this.station = f;
         this.reduced = reduced;
         this.meeting = meetingAt(this.seed, f, reduced);
+        if (!arrived && this.near(f, stood, distance) !== null) this.meeting = null;
       }
-      this.front = null;
-      if (!this.meeting) return;
-      const here = ride.stoodAt !== null && ride.stoodAt >= f.start && ride.stoodAt <= f.end;
-      const front = f.stop + meetingFront(this.meeting, here ? ride.stood : 0);
-      if (front - distance < MEETING.reach && front + OTHER_TRAIN_M - distance > -MEETING.reach) this.front = front;
+      this.front = this.near(f, stood, distance);
       return;
     }
+  }
+
+  /** Where the meeting's train has its front on the line, `stood` seconds into our stop; null for none within reach of `distance`. */
+  private near(station: StationFeature, stood: number, distance: number): number | null {
+    if (!this.meeting) return null;
+    const front = station.stop + meetingFront(this.meeting, stood);
+    return front - distance < MEETING.reach && front + OTHER_TRAIN_M - distance > -MEETING.reach ? front : null;
   }
 }
