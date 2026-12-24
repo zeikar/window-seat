@@ -297,6 +297,29 @@ describe('IdleTimer', () => {
     expect(t.changes).toEqual([]);
   });
 
+  it('stays for a longer first showing, which input does not cut short', () => {
+    const t = fakeTimers();
+    const idle = new IdleTimer(t);
+    t.advance(1000);
+    idle.stay(6000);
+    t.advance(100);
+    idle.activity();
+    t.advance(5899);
+    expect(idle.visible).toBe(true);
+    t.advance(1);
+    expect(idle.visible).toBe(false);
+    // Input late in it counts as ever.
+    idle.stay(6000);
+    expect(idle.visible).toBe(true);
+    t.advance(5000);
+    idle.activity();
+    t.advance(2499);
+    expect(idle.visible).toBe(true);
+    t.advance(1);
+    expect(idle.visible).toBe(false);
+    expect(t.changes).toEqual([false, true, false]);
+  });
+
   it('stays shown while held, and hides a full delay after the hold ends', () => {
     const t = fakeTimers();
     let held = true;
@@ -394,6 +417,15 @@ describe('controls stylesheet', () => {
     for (const view of [0xffffff, 0xfff4e4]) {
       expect((ink + 0.05) / (luminance(over(view)) + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('measures the menu by what is seen of the page, and by 100vh only where the browser can’t', () => {
+    expect(CONTROLS_CSS).toMatch(/\.ws-menu \{[^}]*max-height: calc\(100vh[^;]*;\s*max-height: calc\(100dvh/);
+  });
+
+  it('keeps clear of a notch and gives a finger 44 px', () => {
+    expect(CONTROLS_CSS).toMatch(/#controls \{[^}]*right: max\(16px, env\(safe-area-inset-right\)\);\s*bottom: max\(16px, env\(safe-area-inset-bottom\)\);/);
+    expect(CONTROLS_CSS).toMatch(/@media \(pointer: coarse\) \{\s*\.ws-button \{\s*width: 44px;\s*height: 44px;/);
   });
 
   it('hides the cursor with the controls', () => {
