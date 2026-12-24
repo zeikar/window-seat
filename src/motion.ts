@@ -1,4 +1,4 @@
-import { CRUISE_SPEED, REDUCED_MOTION_NEAR_DENSITY, REDUCED_MOTION_SPEED } from './config';
+import { CRUISE_SPEED, DAY_CROSSING, REDUCED_MOTION_NEAR_DENSITY, REDUCED_MOTION_SPEED, REDUCED_MOTION_SUN_CROSSING_M } from './config';
 
 // Motion preferences: one options object, read from `prefers-reduced-motion` and handed to
 // the ride (start speed), the engine (sway amount) and the world (near-pole density). It
@@ -13,6 +13,8 @@ export interface MotionPrefs {
   readonly sway: number;
   /** Share (0–1) of utility poles that are built; thinned at build time, not in the chunk data. */
   readonly nearDensity: number;
+  /** The line the passing day's sun crosses over (m; sim/DayClock.ts): longer, its light goes round more slowly. */
+  readonly sunCrossingM: number;
 }
 
 export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -22,6 +24,7 @@ export const FULL_MOTION: MotionPrefs = Object.freeze({
   initialSpeed: CRUISE_SPEED,
   sway: 1,
   nearDensity: 1,
+  sunCrossingM: DAY_CROSSING.lengthM,
 });
 
 export const REDUCED_MOTION: MotionPrefs = Object.freeze({
@@ -29,6 +32,7 @@ export const REDUCED_MOTION: MotionPrefs = Object.freeze({
   initialSpeed: REDUCED_MOTION_SPEED,
   sway: 0,
   nearDensity: REDUCED_MOTION_NEAR_DENSITY,
+  sunCrossingM: REDUCED_MOTION_SUN_CROSSING_M,
 });
 
 export function motionPrefs(reduced: boolean): MotionPrefs {

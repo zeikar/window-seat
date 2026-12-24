@@ -34,7 +34,7 @@ import {
   surfaceNormalStrength,
   WINDOW_GLOW,
 } from '../materials';
-import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette, VILLAGE } from '../palette';
+import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
 import {
   applyPalette,
   createLightColors,
@@ -71,6 +71,7 @@ import {
 } from './surface';
 import { getBakedTextures } from './bake';
 import { INK_LEVELS } from './post/edges';
+import { CpuSkySh, createSh, evalSh, skyLightSh } from './light/ibl';
 import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
 import { WATER_GLSL } from './water/waterShading';
 import { createWatersideMaterial } from './watersideMaterial';
@@ -217,6 +218,9 @@ describe('surface shading (the CPU mirror)', () => {
     }
     // At softness 0 it is the hard ramp.
     for (let i = 0; i <= 100; i++) expect(surfaceRampLevel(look, i / 100, 0)).toBe(rampLevel(GOLDEN_HOUR.ramp, i / 100));
+    // Between two hours the hour's own softness holds, and the world's texture has the same.
+    const between = createLook({ ...GOLDEN_HOUR, rampSoft: 0.08 });
+    for (let i = 0; i <= 100; i++) expect(surfaceRampLevel(between, i / 100, 0.02)).toBeCloseTo(rampLevel(GOLDEN_HOUR.ramp, i / 100, 0.08), 12);
   });
 
   it('shades with the colours of a light of its own', () => {
@@ -645,7 +649,7 @@ const normaliseGlsl = (glsl: string): string =>
 // surfaceRampLevel.
 const PINNED_RAMP = /* glsl */ `
 float surfaceRamp(float x, float softness) {
-  float w = max(fwidth(x), softness);
+  float w = max(fwidth(x), max(softness, uRampSoft));
   float a = smoothstep(uRampEdges.x - w, uRampEdges.x + w, x);
   float b = smoothstep(uRampEdges.y - w, uRampEdges.y + w, x);
   return uRampLevels.x + (uRampLevels.y - uRampLevels.x) * a + (uRampLevels.z - uRampLevels.y) * b;
@@ -820,7 +824,22 @@ describe('sun shadows (#55)', () => {
     expect(surface).toContain(normaliseGlsl('surfaceRamp(ndl * shadow, uRampSoftness)'));
     for (const water of [ground, waterside]) {
       expect(water).toContain(normaliseGlsl('float sunLit = sunShadow();'));
-      expect(water).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
+    }
+    expect(waterside).toContain(normaliseGlsl('rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit)'));
+    const level = 'clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + form) * sunLit, 0.0, 1.0)';
+    expect(ground).toContain(normaliseGlsl(`float level = ${level};`));
+    // What the ground's line means: in full shadow the shadow band's level, whatever its form and the
+    // sun's height; in full light the ramp's, leaned by its form.
+    const levelOf = new Function('rampLevel', 'dot', 'clamp', 'n', 'uSunDir', 'form', 'sunLit', `return ${level};`) as (...args: unknown[]) => number;
+    const clamp = (x: number, a: number, b: number): number => Math.min(Math.max(x, a), b);
+    for (const palette of [GOLDEN_HOUR, SUMMER_DAY]) {
+      const ramp = (x: number): number => palette.ramp.reduce((at, stop) => (x >= stop.from ? stop.level : at), 0);
+      for (const ndl of [0, 0.2, 0.6, 1]) {
+        for (const form of [-0.4, 0, 0.4]) {
+          expect(levelOf(ramp, () => ndl, clamp, 0, 0, form, 0), `${ndl} ${form}`).toBeCloseTo(palette.ramp[0].level, 12);
+          expect(levelOf(ramp, () => ndl, clamp, 0, 0, form, 1), `${ndl} ${form}`).toBeCloseTo(clamp(ramp(ndl) + form, 0, 1), 12);
+        }
+      }
     }
     // A cast shadow on the water hides the sun's glints there too, on the sea as on a paddy.
     expect(normaliseGlsl(WATER_GLSL)).toContain(normaliseGlsl('* streak + 1.5000 * crest) * lit);'));
@@ -845,6 +864,12 @@ describe('sun shadows (#55)', () => {
     expect(glsl).toContain(normaliseGlsl('float fade = smoothstep(uSunShadowFar * 0.8500, uSunShadowFar, vSunViewDepth);'));
     expect(glsl).toContain(normaliseGlsl('if (fade >= 1.0) return 1.0;'));
     expect(glsl).toContain(normaliseGlsl('return mix(shadow, 1.0, fade);'));
+    // The fade is mixed in last: the ground's one edge (#159) is cut within a tap, or it would cut the fade to a line.
+    const edge = glsl.indexOf(normaliseGlsl('return smoothstep(0.5 - edge, 0.5 + edge, lit);'));
+    expect(edge).toBeGreaterThan(-1);
+    expect(edge).toBeLessThan(glsl.indexOf(normaliseGlsl('float sunShadow() {')));
+    const whole = glsl.slice(glsl.indexOf(normaliseGlsl('float sunShadow() {')));
+    expect(whole.split(normaliseGlsl('#else float sunShadow()'))[0]).not.toContain(normaliseGlsl('shadow = smoothstep('));
     // The second cascade takes over across the split ± the margin, where both boxes hold the view.
     expect(glsl).toContain(
       normaliseGlsl('float blend = smoothstep(uSunCascadeSplit - 1.0000, uSunCascadeSplit + 1.0000, vSunViewDepth);'),
@@ -854,6 +879,45 @@ describe('sun shadows (#55)', () => {
         'if (blend > 0.0) shadow = mix(shadow, sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1]), blend);',
       ),
     );
+  });
+});
+
+describe('the ground’s shadow edge (#159)', () => {
+  it('lies only where the first tap’s four texels differ, so taking the other taps there alone loses none', () => {
+    // The tent's weights a texel along one axis, as its two bilinear taps spread them: the middle two are the first tap's.
+    for (let f = 0; f <= 1; f += 0.05) {
+      const w0 = 3 - 2 * f;
+      const w1 = 1 + 2 * f;
+      const taps = [(2 - f) / w0, f / w1];
+      const weights = [w0 * (1 - taps[0]!), w0 * taps[0]!, w1 * (1 - taps[1]!), w1 * taps[1]!].map((w) => w / 4);
+      expect(weights.reduce((a, b) => a + b)).toBeCloseTo(1, 12);
+      expect(Math.min(...weights)).toBeGreaterThan(-1e-12);
+      // Squared over both axes: with all four lit at least 9/16 is lit, with none at most 7/16; the edge is at a half.
+      expect((weights[1]! + weights[2]!) ** 2).toBeCloseTo(9 / 16, 12);
+    }
+    expect(normaliseGlsl(SHADOW_FRAGMENT_GLSL)).toContain(normaliseGlsl('if (lit > 0.0 && lit < 1.0) lit = sunShadowEdge(map, cascade.shadowMapSize, c);'));
+  });
+});
+
+describe('the sky light on the ground (#159)', () => {
+  it('is never darker than the fields’ own, at either hour, and keeps the sky’s hue', () => {
+    const vertex = normaliseGlsl(createGroundMaterial(createLook(GOLDEN_HOUR), getBakedTextures().waves, getBakedTextures().grass).vertexShader);
+    expect(vertex).toContain(normaliseGlsl('sky / clamp(dot(sky, luma), 0.01, 1.0) : vec3(1.0);'));
+    const luma = ([r, g, b]: readonly number[]): number => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    const up = (palette: Palette): number[] => {
+      const sh = new CpuSkySh().fill(palette, palette.sunAzimuthDeg, palette.sunElevationDeg, createSh());
+      return evalSh(skyLightSh(sh, palette.skyLightChroma, sh), 0, 1, 0, [0, 0, 0]);
+    };
+    for (const palette of [GOLDEN_HOUR, SUMMER_DAY]) {
+      const sky = up(palette);
+      const ground = sky.map((c) => c / Math.min(Math.max(luma(sky), 0.01), 1));
+      expect(luma(ground)).toBeGreaterThanOrEqual(1 - 1e-9);
+      expect(ground[0]! / ground[2]!).toBeCloseTo(sky[0]! / sky[2]!, 9);
+      expect(ground[1]! / ground[2]!).toBeCloseTo(sky[1]! / sky[2]!, 9);
+    }
+    // The golden hour's is bright enough as it is; the summer day's deep zenith is what needs it.
+    expect(luma(up(GOLDEN_HOUR))).toBeGreaterThan(1);
+    expect(luma(up(SUMMER_DAY))).toBeLessThan(0.5);
   });
 });
 
