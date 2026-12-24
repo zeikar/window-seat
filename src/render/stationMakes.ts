@@ -527,7 +527,7 @@ export function backBody(w: TrimWriter, p: StationProp, start: number, seed: num
   if (back === 'hedge') {
     // Its top, uneven as it grows back after the shears.
     eachStep(p, start, seed, 0.3, 11, (x, rng, near) => {
-      if (!near && rng.next() < 0.5) return;
+      if (!near && rng.next() < 0.25) return;
       const [x0, x1] = [Math.max(x - 0.2, p.x0), Math.min(x + 0.2, p.x1)];
       const [y, z] = [p.top - HEDGE_LOOSE_M - 0.03, -(p.lateral0 + 0.055)];
       const lift = (): number => y + 0.05 + (HEDGE_LOOSE_M - 0.02) * rng.next();
@@ -552,10 +552,11 @@ export function backBody(w: TrimWriter, p: StationProp, start: number, seed: num
 /** The leaves on a hedge's face: small tufts, lighter towards its top and darker towards its foot. */
 function hedgeLeaves(w: TrimWriter, p: StationProp, start: number, seed: number): void {
   eachStep(p, start, seed, 0.3, 9, (x, rng, near) => {
-    for (let i = 0; i < (near ? 6 : 1); i++) {
+    for (let i = 0; i < (near ? 6 : 2); i++) {
       const t = rng.next();
       const y = PLATFORM_HEIGHT_M - 0.05 + (p.top - HEDGE_LOOSE_M - PLATFORM_HEIGHT_M) * t;
-      const [wide, high] = [rng.range(0.035, 0.08), rng.range(0.025, 0.05)];
+      // Fewer and wider where they pass at a run.
+      const [wide, high] = near ? [rng.range(0.035, 0.08), rng.range(0.025, 0.05)] : [rng.range(0.06, 0.13), rng.range(0.03, 0.06)];
       const cx = Math.min(Math.max(x + rng.range(-0.15, 0.15), p.x0 + wide), p.x1 - wide);
       const z = -(p.lateral0 + 0.05);
       const lean = rng.range(-0.5, 0.5) * wide;
