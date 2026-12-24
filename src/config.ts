@@ -2503,7 +2503,7 @@ export const WEATHER_STEP = 0.001;
  * - `run`: how fast a runner goes (m/s) standing, and more for every m/s of the ride; `loss`: the radius it leaves behind on each metre;
  *   `wipes`: how wide it clears the glass on its way, against itself;
  * - `wander`: how far it strays from its way (rad), standing and at speed, over how many metres of it;
- * - `trail`: how long its wake shows (s); `leaves`: the drops it leaves in it, a metre or so apart by `everyM`.
+ * - `trail`: how long its wake shows (s), and the drops it leaves in it: how far apart (m), and their radius.
  */
 export const GLASS_RAIN = {
   stepS: 1 / 60,
