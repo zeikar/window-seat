@@ -5,6 +5,7 @@ import {
   STATION_BRAKE_DECEL_MAX,
   STATION_DEPART_ACCEL,
   STATION_DWELL_S,
+  OPENING_DWELL_S,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 
@@ -44,13 +45,15 @@ export interface RideOptions {
   maxBrakeDecel?: number;
   /** How long the train stands at a stop (s). */
   dwell?: number;
+  /** How long it stands at `startAt` before it departs (s). */
+  startDwell?: number;
   /** Acceleration away from a stop up to the target speed (m/s²). */
   departAccel?: number;
   /** Half the window's span along the line (m), which must stop inside the platform. */
   windowHalfWidth?: number;
   /**
-   * Start standing at this station (PLAN §4): at its stop point, at rest, STOPPED with the whole
-   * dwell ahead, then departing as from any stop. Overrides `distance` and `speed`.
+   * Start standing at this station (PLAN §4): at its stop point, at rest, STOPPED for
+   * `startDwell`, then departing as from any stop. Overrides `distance` and `speed`.
    */
   startAt?: StopTarget;
 }
@@ -129,7 +132,7 @@ export class Ride {
       this.distance = start.stop;
       this.speed = 0;
       this.rideState = 'STOPPED';
-      this.dwellLeft = this.dwellTime;
+      this.dwellLeft = Math.max(0, options.startDwell ?? OPENING_DWELL_S);
       this.plan = start;
       this.planned = true;
     }

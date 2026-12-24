@@ -69,10 +69,10 @@ The lighting maths lives in shared GLSL chunks, so a later port is mechanical. R
 
 ## 4. Core experience
 
-1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After the usual dwell it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
+1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After a few seconds, much sooner than from any later station, it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
 2. The camera looks out sideways through the window, on the train's right-hand side: the train travels towards frame left, so the landscape slides past to the right, and on a left-hand double track the opposite track (and, later, trains passing on it) lies right in front of the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
 3. The carriage sways and bumps slightly with a rail-joint rhythm.
-4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stops for a few seconds, then pulls away.
+4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stands for some 18 seconds, then pulls away.
 5. Now and then the line enters a tunnel. The window goes dark and the glass shows a faint reflection of the carriage interior until daylight floods back.
 6. Time of day, weather and the landscape biome drift over minutes, never cutting.
 7. The screen stays on while the ride runs.

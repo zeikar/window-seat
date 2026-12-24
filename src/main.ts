@@ -116,7 +116,7 @@ const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed. It starts standing at
-// the line's first station (PLAN §4), its name board in view, and departs after the dwell; a
+// the line's first station (PLAN §4), its name board in view, and departs after a short dwell; a
 // frozen view keeps its distance.
 const engine = new Engine({
   container,
