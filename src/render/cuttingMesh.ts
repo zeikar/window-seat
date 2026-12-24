@@ -4,7 +4,7 @@ import { cuttingHeight, cuttingWall, type Cutting } from '../world/cutting';
 import type { ChunkDescription } from '../world/generate';
 
 /*
- * The banks of the cuttings in the woods (world/cutting.ts, #197): a wall of old stone or bare earth close
+ * The banks of the cuttings in the woods (world/cutting.ts, #197): a wall of field stones or bare earth close
  * by the window, and over it the slope up to the trees. Drawn by the tunnels' hill's own programs
  * (render/tunnelLayers.ts), whose stone and grass they are: a mesh a slot, in a pool of its own, and one
  * draw where there is one.

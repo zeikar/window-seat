@@ -122,6 +122,14 @@ The guard reads the table below, so keep to this format:
     are the same byte for byte, within the trees' allowance. By eye, in motion: a near crown turns
     and stays one crown, crowns sway with the grass, no edge sparkles, no tree comes in unpainted,
     and the ridges read as wooded hillsides, not hedges.
+  - **Rivers and woods (#197).** Unit tests hold the woods bright over about half their length and
+    never closed twice running, a wall to stand in place of the trees behind it
+    (src/world/woods.test.ts), a cutting whole in the woods and clear of the line's features
+    (src/world/cutting.test.ts), each river its own mix, its stones and plants on the valley's
+    ground (src/world/riverside.test.ts), and no sliver in the valley's mesh, which would glow
+    (src/render/waterside.test.ts). By eye, in motion, on High and Low: near trunks pass calmly
+    at 60 and 100 km/h, sky shows over a dark wood at golden hour and dusk, a cutting is wet in the
+    rain, and no wall shows its edge beside a track or a clearing.
   - **The woods on a tunnel's hill (#149).** Unit tests hold every tree on its hill's slope, clear of
     the portal's face, the fence and the track, the scrub at the foot in one band, and the woods the
     same however the line is cut into chunks (src/world/hillWoods.test.ts), and the hill's near side

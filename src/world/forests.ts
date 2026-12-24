@@ -34,7 +34,9 @@ import { isDark, plantWood, woodAt, type WoodKind } from './woods';
  * Each such parcel is a grid of cells, a margin in from its edges, and a cell holds at most one
  * tree, so a tree's crown stays inside its parcel: it never reaches over a neighbouring lot, a
  * road, a farm track or a ditch, all of which lie between the parcels.
- * - A forest parcel's cells are about FOREST_TREE_PITCH_M a side; a cell holds a tree (by the
+ * - A forest parcel is a bright mixed wood, or one that closes like a wall: a sugi plantation or a
+ *   bamboo grove (world/woods.ts, woodAt, by the place on the line). The closed ones are planted
+ *   there. In a mixed wood the parcel's cells are about FOREST_TREE_PITCH_M a side; a cell holds a tree (by the
  *   parcel's row, FOREST_TREE_SHARE_BY_ROW), jittered in its cell, and maybe a low bush in the
  *   undergrowth (UNDERGROWTH). A parcel is a cedar plantation (CEDAR_STAND_SHARE, mostly
  *   cedar; on the mountains MOUNTAIN_CEDAR_STAND_SHARE) or a broadleaf wood (mostly broadleaf).

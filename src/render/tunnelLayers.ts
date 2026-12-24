@@ -63,7 +63,8 @@ import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } fr
  * - near: the lining beside the window (side wall and arch, unlit: a dark wall with its joints),
  *   the lamps on it and the banded pools of light they cast, and the portal faces;
  * - middle: the wooded hill over each tunnel, shaped on the GPU from its few numbers, held back beside
- *   the portal by a wing wall of the portal's stone, which one program draws on both.
+ *   the portal by a wing wall of the portal's stone, which one program draws on both. It draws the
+ *   banks of the cuttings in the woods too (render/cuttingMesh.ts), in a mesh of their own.
  *
  * Every mesh is an InstancedMesh over geometry the kind shares, so a slot holds no geometry of
  * its own and a tunnel coming into view uploads nothing new. Nothing here runs per frame.
@@ -672,7 +673,7 @@ void main() {
   // A cutting's stones and moss are wet by the rain (render/rain/wet.ts).
   if (uWet > 0.0) {
     float stony = step(1.5, vStone);
-    color = soaked(color, uWet * step(0.5, stony + step(vFace.z, -0.001)), mix(WET_GRASS, 1.0, stony));
+    color = soaked(color, uWet * step(0.5, stony + step(vFace.z, -0.001)), mix(0.3, 1.0, stony));
   }
   // The depth edges' mask, as a surface's (render/surface.ts).
   gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0 - ink * (1.0 + gl_FragCoord.w));

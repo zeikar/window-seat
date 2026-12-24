@@ -78,7 +78,8 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  *   LANDUSE_FARM_PARCEL_DEPTH_M deep. Its kind comes from a biome drawn by the weights at its
  *   centre. Paddies or a river valley give a paddy block (PADDY_SHARE) or a dry field, and the
  *   coast a dry field. A village gives a hamlet's land, below. Forest or mountain give forest, or an
- *   orchard or a grove where open land's weight is above 0 there (the woods' edge). A paddy
+ *   orchard or a grove where open land's weight is above 0 there (the woods' edge), and here and
+ *   there in the depth of the woods a clearing of paddies and fields, farm and all (CLEARING). A paddy
  *   block must border a road or track and a ditch; one that doesn't (cut off by an exclusion,
  *   or between two lanes) is a dry field instead.
  *

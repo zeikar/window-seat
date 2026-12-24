@@ -48,6 +48,10 @@ import { trackCentreline } from './track';
  * to the ground datum by RIVER_VALLEY_LEVEL_TO_M and the water runs on over the far plain to
  * the tree line (RIVER_REACH_M). The rail stays level over it all.
  *
+ * Each river is its own by the seed (#197): bars of gravel that swell and thin along the water, now and then
+ * a weir with white water under it, a dyke with a path on top, a road's bridge farther off. What lies and
+ * grows there is world/riverside.ts's.
+ *
  * The valley's surface along the line at one lateral distance is a polyline through
  * VALLEY_KNOTS knots (`valleyKnots`); a renderer draws it row by row (RIVER_ROWS), and
  * anything clipped to a chunk takes its height from the same polyline, so the valley joins

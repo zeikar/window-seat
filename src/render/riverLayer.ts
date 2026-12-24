@@ -24,11 +24,12 @@ import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_FLOOR, SURFACE
 
 /*
  * The river valleys (world/river.ts): under each bridge, the valley's ground (a meadow down
- * the sides and over the floor, gravel along the water) and the river, which runs out from
+ * the sides and over the floor, gravel in bars along the water, a dyke's path) and the river, which runs out from
  * under the line to the far tree line and mirrors the sky. The middle band draws the valley
  * and the water out to MIDDLE_BAND_MAX; the far band the water on from there to
  * RIVER_REACH_M, since its view reaches that far along the line where the middle band's does
- * not. The fields stop at the
+ * not. The stones, the weir's ends and a road's bridge are parts of the hamlet boundaries' mesh
+ * (render/riverShapes.ts), the reeds and willows painted trees. The fields stop at the
  * valley (world/generate.ts) and the near band's embankment at the abutments
  * (render/ChunkBuilder.ts), so nothing else covers it. Each chunk writes the whole of every
  * valley overlapping it, the same polygons as its neighbour's, and its material draws only
