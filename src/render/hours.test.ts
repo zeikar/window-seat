@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Color, Mesh, Object3D, PerspectiveCamera, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, type Palette } from '../palette';
+import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
 import { getBakedTextures } from './bake';
@@ -12,7 +12,7 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { copyHour, createHour, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto } from './hours';
+import { clearOf, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -103,8 +103,37 @@ describe('the hour between two', () => {
     }
   });
 
+  it('turns no thing dirty on the way into the rain: it is as light as its ends, and of no hue but theirs', () => {
+    for (const [clear, rainy] of [[SUMMER_DAY, RAINY_DAY], [GOLDEN_HOUR, RAINY_GOLDEN], [DUSK, RAINY_DUSK], [NIGHT, RAINY_NIGHT]] as const)
+      for (const [key, kind] of Object.entries(HOUR_FIELDS)) {
+        if (kind !== 'colour') continue;
+        const list = (hour: Palette): number[] => [hour[key as keyof Palette] as number | number[]].flat();
+        list(clear).forEach((from, i) => {
+          const to = list(rainy)[i]!;
+          const [l0, a0, b0] = oklab(from);
+          const [l1, a1, b1] = oklab(to);
+          const long = Math.hypot(a1 - a0, b1 - b0);
+          for (let t = 0; t <= 1; t += 1 / 16) {
+            const [l, a, b] = oklab(mixColour(from, to, t));
+            if (long > 0) expect(Math.abs((a - a0) * (b1 - b0) - (b - b0) * (a1 - a0)) / long, `${key} ${i} at ${t}`).toBeLessThan(0.03);
+            expect(l, `${key} ${i} at ${t}`).toBeGreaterThan(Math.min(l0, l1) - 0.01);
+          }
+        });
+      }
+  });
+
+  it('comes as two, under a clear sky and a closed one, each mixed by itself; one alone is the same under both', () => {
+    const day = { clear: SUMMER_DAY, rainy: RAINY_DAY };
+    const golden = { clear: GOLDEN_HOUR, rainy: RAINY_GOLDEN };
+    const out = createSkies(day);
+    expect(out).toEqual(day);
+    expect(out.rainy.skyAway).not.toBe(RAINY_DAY.skyAway);
+    expect(mixSkiesInto(day, golden, 0.3, out)).toEqual({ clear: mixHours(SUMMER_DAY, GOLDEN_HOUR, 0.3), rainy: mixHours(RAINY_DAY, RAINY_GOLDEN, 0.3) });
+    expect([clearOf(day), rainyOf(day), clearOf(DUSK), rainyOf(DUSK)]).toEqual([SUMMER_DAY, RAINY_DAY, DUSK, DUSK]);
+  });
+
   it('knows each field for what it is: a colour is a whole number of 24 bits, and what is mixed as a number is none', () => {
-    for (const hour of [GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT]) {
+    for (const hour of [GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) {
       expect(Object.keys(hour).sort()).toEqual(Object.keys(HOUR_FIELDS).sort());
       for (const [key, kind] of Object.entries(HOUR_FIELDS)) {
         if (kind === 'ramp') continue;

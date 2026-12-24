@@ -98,6 +98,11 @@ export class WeatherClock implements Weather {
     this.coming = true;
   }
 
+  /** Whether a weather the rider chose is still on its way. */
+  get switching(): boolean {
+    return this.coming;
+  }
+
   /** Be in the weather chosen now, wet through where it rains: for a frame that stays on screen, and at the start. */
   settle(): void {
     this.coming = false;

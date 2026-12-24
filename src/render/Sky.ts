@@ -17,6 +17,8 @@ import {
 } from 'three';
 import {
   BAKE_SEED,
+  CLOUD_CLOSE_OVER,
+  RAIN_STRETCH,
   CLOUD_DISTANCE_M,
   CLOUD_HAZE,
   CLOUD_LANES,
@@ -34,7 +36,7 @@ import {
 } from '../config';
 import { atmosphereUniforms, SKY_VIEW_GLSL } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
-import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField } from './cloudField';
+import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, SKY_LANES } from './cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, trimClouds, type CloudAtlas } from './cloudPaint';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { cloudMirrorUniforms, mirrorClouds, type CloudMirrorUniforms } from './water/cloudMirror';
@@ -149,7 +151,7 @@ void main() {
 }
 `;
 
-const LANES = CLOUD_LANES.length;
+const LANES = SKY_LANES.length;
 
 /** GLSL's smoothstep between two constants, without its division. */
 const eased = (from: number, to: number, x: string): string => `eased((${x} - ${glsl(from)}) * ${glsl(1 / (to - from))})`;
@@ -170,12 +172,13 @@ attribute vec4 aTile;
 attribute vec4 aLook;
 uniform float uSlid[${LANES}];
 uniform float uDiscOut;
+uniform float uOvercast;
 // How low and how high each tile's cloud reaches at each edge of the strip (trimClouds).
 uniform vec2 uTrim[${CLOUD_TILES.length * (CLOUD_COLUMNS + 1)}];
 varying vec2 vUv;
 // Degrees above the horizon, and above its own foot.
 varying vec2 vUp;
-// Haze at least, opacity, and 1 for what is thin and soft.
+// Haze at least, opacity, and 1 for what is thin and soft; for a rain cloud 2 and its tone.
 varying vec3 vLook;
 varying vec3 vAir;
 varying vec3 vBurn;
@@ -183,11 +186,18 @@ varying vec3 vThin;
 
 void main() {
   int tile = int(aLook.z);
-  float soft = tile >= ${FIRST_SHRED} ? 1.0 : 0.0;
+  // The lanes that close the sky over (#189): there are none under a clear one.
+  bool rain = aPlace.w > ${glsl(CLOUD_LANES.length - 0.5)};
+  if (rain && uOvercast <= 0.0) {
+    gl_Position = vec4(2.0);
+    return;
+  }
+  float soft = rain || tile >= ${FIRST_SHRED} ? 1.0 : 0.0;
   vec2 trim = uTrim[tile * ${CLOUD_COLUMNS + 1} + int(uv.x * ${CLOUD_COLUMNS}.0 + 0.5)];
   vec2 at = vec2(uv.x, mix(trim.x, trim.y, uv.y));
   // A piece of the sky's sphere, as many degrees wide and high as the cloud was painted.
   vec2 size = aTile.zw * vec2(${glsl(CLOUD_ATLAS_WIDTH / CLOUD_TEXELS_PER_DEG)}, ${glsl(CLOUD_ATLAS_HEIGHT / CLOUD_TEXELS_PER_DEG)}) * aPlace.z;
+  if (rain) size.x *= ${glsl(RAIN_STRETCH)};
   float bottom = aPlace.y - aLook.w * aPlace.z;
   float middle = radians(aPlace.x + uSlid[int(aPlace.w)]);
   // A tower or a bank sinks clear of the sun (render/cloudField.ts, sunkFor).
@@ -214,6 +224,13 @@ void main() {
   // What changes little across a cloud is worked out here, and what is thin fades clear of the sun.
   float toSun = dot(d, uSunDir);
   vLook = vec3(haze, aLook.y * (1.0 - soft * smoothstep(${CLOUD_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun) * uDiscOut), soft);
+  if (rain) {
+    // Only a bank is cut off at its foot.
+    if (tile >= ${FIRST_SHRED}) vUp.y = 9.0;
+    vLook = vec3(0.0, vLook.y / aLook.y * smoothstep(aLook.x, aLook.x + ${glsl(CLOUD_CLOSE_OVER)}, uOvercast), 2.0 + clamp(aLook.y + 0.035 * (9.0 - up), 0.0, 1.0));
+  }
+  // Those of a clear sky go behind them.
+  else vLook.y *= 1.0 - smoothstep(0.3, 0.85, uOvercast);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
   float sunward = max(toSun, 0.0);
@@ -246,6 +263,11 @@ void main() {
     // A heap's foot sinks into the air over the horizon, more here and less there.
     cover *= ${eased(-0.3, 1.9, 'vUp.y + 1.6 * t.b - 0.64')} * ${eased(-0.65, -0.1, 'vUp.y')};
   }
+  bool rain = vLook.z > 1.5;
+  if (rain) {
+    // All soft, its foot too: one mass passes into the next.
+    cover = eased(1.25 * t.a - 0.12) * eased(0.4 * vUp.y);
+  }
   // None below the horizon, where the haze ends.
   cover *= vLook.y * ${eased(-0.6, 0.4, 'vUp.x')};
   if (cover > 0.002) {
@@ -256,6 +278,13 @@ void main() {
     color = mix(color, uCloudEdge, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
     color = mix(color, uCloudLit, ${eased(CLOUD_LIGHT_BODY[0], CLOUD_LIGHT_BODY[1], 'light')});
     color = mix(color, uCloudTop, ${eased(CLOUD_LIGHT_TOP[0], CLOUD_LIGHT_TOP[1], 'light')});
+    if (rain) {
+      float tone = vLook.z - 2.0 + 0.34 * (light - 0.6);
+      color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.35, 'tone')});
+      color = mix(color, uCloudEdge, ${eased(0.25, 0.55, 'tone')});
+      color = mix(color, uCloudLit, ${eased(0.45, 0.75, 'tone')});
+      color = mix(color, uCloudTop, ${eased(0.7, 1, 'tone')});
+    }
     // Towards the sun it shines through what is thin: the outline burns.
     color += vBurn * (1.0 - t.a);
     // The air low over the horizon, and in front of what is farther.
@@ -313,11 +342,14 @@ export class Sky {
   private readonly discCos: IUniform<number>;
   /** How far that disc is out (the look's, shared). */
   private readonly discOut: IUniform<number>;
+  /** How far the sky is closed over (the look's, shared). */
+  private readonly overcast: IUniform<number>;
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
     this.discCos = atmosphereUniforms(look).uSunDiscCos;
     this.discOut = look.uniforms.uDiscOut;
+    this.overcast = look.uniforms.uOvercast;
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
@@ -459,6 +491,7 @@ export class Sky {
     // The camera may ride inside the carriage's rig: follow where it is in the world.
     camera.getWorldPosition(this.object.position);
     this.time += dt;
+    this.field.closing = this.overcast.value > 0;
     const rewritten = this.field.move(distance, this.time);
     if (rewritten) for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;
     // The view's angles, from the projection: a corner of it reaches farther round than its side.
