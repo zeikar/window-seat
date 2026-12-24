@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { GRASS_CREEP_M, MIDDLE_BAND_MIN } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
+import { CREEP_GLSL, creep } from './relief';
 import { createLook } from './toon';
 import { RICE_ROWS_GLSL } from './vegetation/riceRows';
+import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
 
 const look = createLook(GOLDEN_HOUR);
@@ -20,5 +23,21 @@ describe('ground material', () => {
     expect(rows).toContain('(vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW');
     expect(rows).toContain('riceLines(row, vLocal.y,');
     expect(shader).toContain(RICE_ROWS_GLSL);
+  });
+
+  it('grows the verge’s grass in over a forest’s floor, and the land’s over a valley’s side, by the one rule of the blades that stand there (#194)', () => {
+    const ground = createGroundMaterial(look, textures.waves, textures.grass);
+    const valley = createWatersideMaterial(look, textures, { water: 'river', surf: false });
+    for (const [material, reach] of [[ground, GRASS_CREEP_M.forest], [valley, GRASS_CREEP_M.valley]] as const) {
+      expect(material.fragmentShader).toContain(CREEP_GLSL);
+      expect(material.fragmentShader.split('creep(').length).toBeGreaterThan(2);
+      expect(Number(material.defines.CREEP_M)).toBe(reach);
+      expect(Number(material.defines.MIDDLE_FROM)).toBe(MIDDLE_BAND_MIN);
+    }
+    // Uneven: from hardly in at all to nearly the whole way, within a few posts of the fence.
+    const at = Array.from({ length: 400 }, (_, i) => creep(i / 10));
+    expect(Math.min(...at)).toBeLessThan(0.25);
+    expect(Math.max(...at)).toBeGreaterThan(0.75);
+    for (const c of at) expect(c >= 0 && c <= 1).toBe(true);
   });
 });
