@@ -111,43 +111,45 @@ export const ROLLING = {
  * The car's body (body.ts), now and then, at places the seed picks. A `level` of 0 leaves a part out.
  * - `thump`: a low note some time (`after`, s) after our front bogie's knock, at a `share` of the
  *   `strongest` joints (shares of all): about one joint in seven, every twenty-odd seconds at a cruise;
- * - `rattle`, `creak`: a loose fitting, a panel that gives. Each is a run, `seconds` long, of small `ticks`
- *   (a second), `uneven` by that share, that sing at `hz` times a `pitch`, softened above `soft`: every
- *   time another length, pace and pitch between the two given, and up to `spread` dB apart. They grow
- *   with the speed, from `least` up, and lie `along` the car ahead of the seat and `out` from it (m), a
- *   creak at one of its `spots`;
+ * - `rattle`, `creak`: a loose fitting, a panel that gives. Each is a run of a few `ticks`, scraps of noise
+ *   `dry` seconds long, through several damped modes at `hz` times a `pitch`, softened above `soft`. The
+ *   `gaps` between them (s) go by chance from the shortest to the longest, and the last tick is `falls` of
+ *   the first. Even ticks, clear modes and a swell make a horn of it, so keep `q` low and the gaps wide
+ *   apart. Every run has its own number and pitch, up to `spread` dB apart. They grow with the speed, from
+ *   `least` up, and lie `along` the car ahead of the seat and `out` from it (m), a creak at one of its `spots`;
  * - where: at most one in each stretch of `every` metres, at a `share` of them. A panel also creaks `after`
  *   (s) some knocks, at a `share` of the `strongest` joints; and under `strain`, as the train pulls away or
- *   brakes: at a `share` of the speeds `step` m/s apart, and mostly (`firstShare`) as it begins to move or
- *   comes to rest (at `moves` m/s). In all a creak every 15 to 20 s at a cruise, and some four or five in
- *   a departure or a stop;
+ *   brakes: at a `share` of the speeds `step` m/s apart, and more often (`firstShare`) as it begins to move
+ *   or comes to rest (at `moves` m/s). In all a creak every 30 to 40 s at a cruise, and some two in a
+ *   departure or a stop;
  * - `jumpM`, `jumpSpeed`: a step along the line (m) or of the speed (m/s) longer than this passes nothing.
  */
 export const BODY = {
   thump: { level: 0.07, hz: 60, pitch: 0.16, decay: 0.085, attack: 0.012, after: [0.42, 0.58], strongest: 0.3, share: 0.45 },
   rattle: {
-    level: 3.5, hz: [1250, 2150], q: 5, soft: 2600, pitch: [0.85, 1.2], ticks: [15, 28], uneven: 0.5, seconds: [0.28, 0.55],
+    level: 0.5, hz: [1150, 1650, 2300], q: 1.8, soft: 2600, pitch: [0.85, 1.2], ticks: [6, 14], gaps: [0.018, 0.075], dry: 0.002, falls: 0.4,
     spread: 4, least: 0, along: 2.2, out: 1.4, every: 310, share: 0.6,
   },
   creak: {
-    level: 5, hz: [520, 890, 1480], q: 6, soft: 1800, pitch: [0.7, 1.45], ticks: [48, 105], uneven: 0.07, seconds: [0.16, 0.6],
-    spread: 6, least: 0.35, spots: [[-2.6, 1.2], [3.4, 1.6], [-6.5, 2.2], [0.8, 0.9]], every: 230, share: 0.5,
-    joints: { strongest: 0.3, share: 0.28, after: [0.03, 0.4] },
-    strain: { moves: 0.25, step: 1.7, share: 0.4, firstShare: 0.85 },
+    level: 0.5, hz: [380, 560, 830, 1230], q: 1.3, soft: 1500, pitch: [0.75, 1.3], ticks: [3, 14], gaps: [0.011, 0.075], dry: 0.003, falls: 0.25,
+    spread: 6, least: 0.35, spots: [[-2.6, 1.2], [3.4, 1.6], [-6.5, 2.2], [0.8, 0.9]], every: 460, share: 0.5,
+    joints: { strongest: 0.3, share: 0.14, after: [0.03, 0.4] },
+    strain: { moves: 0.25, step: 1.7, share: 0.2, firstShare: 0.45 },
   },
   jumpM: 5,
   jumpSpeed: 0.5,
 } as const;
 
 /**
- * The motors, fed by an inverter (our own, no real type's): a sine cut into pulses. The pulses'
- * pitch is a carrier: free and fixed at first, then locked at `pulses` a turn of the motor's field,
- * so that it climbs with the speed and falls back at each change to fewer.
+ * The motors, fed by an inverter (our own, no real type's): a sine cut into pulses. Measured in three real
+ * trains, the ear follows not the pulses but the `tones` that climb with the speed, each a few seconds long
+ * and none falling back: the motor's bars and slots, the gears' teeth. The pulses' carrier stands beside
+ * them, faint and nearly still, until the field has the full volts and one pulse a turn (`onePulse`).
  */
 export const DRIVE = {
   level: 0.125,
   /** The rolling takes over: from the first speed to the second (m/s) the song falls to `far` of itself. */
-  fades: { from: 4, to: 15, far: 0.17 },
+  fades: { from: 11, to: 16, far: 0.35 },
   /**
    * The motors heard, by bogie (of BOGIES in train.ts): our car's two and the leading car's near one,
    * each on an inverter of its own. No two wheels are worn alike: `tune` shifts a unit's frequencies,
@@ -168,48 +170,50 @@ export const DRIVE = {
    */
   rough: { rotor: 0.22, wheel: 0.12, grain: 0.34, grainHz: 26, play: 0.0024 },
   /** The field's frequency for a speed: the motor's pole pairs × gear ratio over the wheel (Hz per m/s). */
-  fieldPerSpeed: 4.45,
+  fieldPerSpeed: 4.14,
   /** The wheel's turns a metre. */
   wheelPerMetre: 0.37,
   /** What the field runs ahead of the rotor by when pulling (Hz). */
   slip: 0.9,
-  /** The free carrier (Hz). */
-  carrier: 318,
-  /** From each field frequency (Hz) up, this many pulses a turn. The first follows the free carrier. */
-  modes: [
-    { from: 15.1, pulses: 21 },
-    { from: 22.5, pulses: 15 },
-    { from: 33, pulses: 9 },
-    { from: 50, pulses: 5 },
-    { from: 63, pulses: 3 },
-    { from: 71, pulses: 1 },
-  ],
-  /** Braking, each change comes this much lower (a share). */
-  hysteresis: 0.05,
-  /** A change of mode: a slur of the pitch over this long (s), the sound dipping by this share. */
-  change: { seconds: 0.09, dip: 0.5 },
+  /** The carrier (Hz), and the level of the tones on either side of it. */
+  carrier: 905,
+  carried: 0.7,
+  /**
+   * From this field frequency (Hz) up there is one pulse a turn, and six times the field is heard at `level`.
+   * Braking, the change comes lower by the share `hysteresis`. The sound dips by `dip` for `seconds`.
+   */
+  onePulse: { from: 47, level: 1.3, hysteresis: 0.05, dip: 0.5, seconds: 0.14 },
   /** Full voltage is reached at this field frequency (Hz); at rest it is `boost` of it. */
-  base: 69,
+  base: 49,
   boost: 0.16,
   /** Braking by the motors ends between these speeds (m/s); the shoes take the train the rest. */
   regenEnds: [1.3, 2.6],
-  /** What the motors' cases and the floor sing at: a tone swells and fades as it climbs through them. */
+  /** What the motors' cases and the floor sing at: a tone comes and goes as it climbs through them, and another takes over. */
   sings: [
-    { hz: 232, width: 24, gain: 1 },
-    { hz: 338, width: 30, gain: 1.5 },
-    { hz: 462, width: 36, gain: 1.2 },
-    { hz: 640, width: 48, gain: 1.7 },
-    { hz: 868, width: 62, gain: 1.1 },
-    { hz: 1190, width: 90, gain: 0.8 },
+    { hz: 335, width: 38, gain: 0.6 },
+    { hz: 560, width: 62, gain: 0.8 },
+    { hz: 740, width: 85, gain: 1 },
+    { hz: 2150, width: 230, gain: 0.75 },
   ],
   /** Between them, this share. */
-  between: 0.3,
+  between: 0.03,
   /** Below the first (Hz) a case hardly sounds; above the second the floor lets little through. */
-  passes: [240, 600],
+  passes: [240, 2600],
   /** The field's own hum, at twice its frequency. */
-  hum: 0.16,
-  /** The gears: teeth meeting a metre, and their level against the song's. */
-  gear: { perMetre: 37, level: 0.07 },
+  hum: 0.05,
+  /**
+   * What the rotor's turning makes, `of` that many a turn: 14 teeth of the pinion, and twice; 40 slots with
+   * four to either side for the field, 36 and 44, then twice as many, and three times. Numbers of our own.
+   */
+  tones: [
+    { of: 14, level: 0.32 },
+    { of: 28, level: 0.14 },
+    { of: 36, level: 0.12 },
+    { of: 44, level: 0.12 },
+    { of: 76, level: 0.045 },
+    { of: 84, level: 0.036 },
+    { of: 116, level: 0.022 },
+  ],
 } as const;
 
 /**

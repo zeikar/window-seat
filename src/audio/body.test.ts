@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE_SPEED } from '../config';
-import { CarBody, jointStrength, thumpsAt } from './body';
-import { Noise } from './dsp';
+import { CarBody, jointStrength, Loose, thumpsAt } from './body';
+import { BandPass, Noise } from './dsp';
 import { BODY } from './tone';
 import { OWN_FROM } from './train';
 import { BLOCK } from './TrainSynth';
@@ -60,8 +60,8 @@ describe("the car's body", () => {
   it('rattles or creaks now and then, at places of its own on every line', () => {
     const places = heard(8000);
     // Eight kilometres are eight minutes at a cruise.
-    expect(places.length).toBeGreaterThan(20);
-    expect(places.length).toBeLessThan(60);
+    expect(places.length).toBeGreaterThan(12);
+    expect(places.length).toBeLessThan(40);
     const gaps = places.slice(1).map((at, i) => at - places[i]!);
     expect(Math.max(...gaps)).toBeGreaterThan(3 * Math.min(...gaps));
     expect(heard(8000)).toEqual(places);
@@ -116,11 +116,89 @@ describe("the car's body", () => {
     const [away, braking] = [stations.map((at) => creaks(at, 0, CRUISE_SPEED)), stations.map((at) => creaks(at, CRUISE_SPEED, 0))];
     for (const all of [away, braking]) {
       const mean = all.reduce((sum, one) => sum + one.length, 0) / all.length;
-      expect(mean).toBeGreaterThan(3);
-      expect(mean).toBeLessThan(8);
-      expect(new Set(all.map((one) => one.join())).size).toBe(all.length);
+      expect(mean).toBeGreaterThan(1);
+      expect(mean).toBeLessThan(4);
+      // One without a creak now and then, and no two others alike.
+      const some = all.filter((one) => one.length > 0);
+      expect(some.length).toBeGreaterThan(7);
+      expect(new Set(some.map((one) => one.join())).size).toBe(some.length);
     }
-    // Mostly at the very start, as the couplings and the panels take the pull.
-    expect(away.filter(([first]) => first! < 1).length).toBeGreaterThan(7);
+    // Often at the very start, as the couplings and the panels take the pull.
+    const atOnce = away.filter(([first]) => first! < 1).length;
+    expect(atOnce).toBeGreaterThan(2);
+    expect(atOnce).toBeLessThan(11);
   });
+});
+
+// What makes a run of ticks a note, and a horn's when they buzz: that they come evenly, or that the
+// part they shake rings clearly. Once they did, and riders heard a trumpet (#169).
+describe('a creak and a rattle are no notes', () => {
+  /** The most alike a sound is to itself a while later, 0 to 1, for delays from `from` to `to` samples. */
+  const alike = (x: Float32Array, from: number, to: number): number => {
+    let most = 0;
+    for (let delay = from; delay < to; delay++) {
+      let [both, one, other] = [0, 0, 0];
+      for (let i = 0; i + delay < x.length; i++) {
+        both += x[i]! * x[i + delay]!;
+        one += x[i]! ** 2;
+        other += x[i + delay]! ** 2;
+      }
+      most = Math.max(most, both / Math.sqrt(one * other + 1e-30));
+    }
+    return most;
+  };
+  /** How evenly it ticks: its loudness by the millisecond against itself 7 to 60 ms later, over 150 ms, at the most even. */
+  const beat = (x: Float32Array): number => {
+    const step = RATE / 1000;
+    const raw = Float32Array.from({ length: Math.floor(x.length / step) }, (_, t) => Math.hypot(...x.subarray(t * step, (t + 1) * step)));
+    const loud = raw.map((_, t) => (raw[t - 1] ?? 0) / 2 + raw[t]! + (raw[t + 1] ?? 0) / 2);
+    const spread = (y: Float32Array): number => {
+      const mean = y.reduce((a, b) => a + b, 0) / y.length;
+      y.forEach((v, i) => (y[i] = v - mean));
+      return y.reduce((a, b) => a + b * b, 0);
+    };
+    const all = spread(loud.slice());
+    let most = 0;
+    for (let at = 0; at + 150 <= loud.length; at += 25) {
+      const part = loud.slice(at, at + 150);
+      if (spread(part) > 0.05 * all) most = Math.max(most, alike(part, 7, 60));
+    }
+    return most;
+  };
+  /** How clear a pitch it has, 60 to 900 Hz, taken over the whole of it at a quarter of the rate. */
+  const pitch = (x: Float32Array): number => {
+    const slow = Float32Array.from({ length: x.length / 4 }, (_, i) => x[4 * i]! + x[4 * i + 1]! + x[4 * i + 2]! + x[4 * i + 3]!);
+    return alike(slow, Math.round(RATE / 4 / 900), Math.round(RATE / 4 / 60));
+  };
+  const median = (all: number[]): number => all.slice().sort((a, b) => a - b)[all.length >> 1]!;
+
+  it('by a measure that tells a buzz: even ticks through clear modes', () => {
+    const modes = [520, 890, 1480].map((hz) => new BandPass(hz, 6, RATE));
+    const horn = Float32Array.from({ length: RATE * 0.4 }, (_, i) => modes.reduce((sum, mode) => sum + mode.process(i % 640 === 0 ? 1 : 0), 0));
+    expect(beat(horn)).toBeGreaterThan(0.9);
+    expect(pitch(horn)).toBeGreaterThan(0.8);
+  });
+
+  for (const name of ['creak', 'rattle'] as const) {
+    it(`over many seeds: the ${name}`, () => {
+      const beats: number[] = [];
+      const pitches: number[] = [];
+      for (let seed = 0; seed < 60; seed++) {
+        const loose = new Loose(BODY[name], 0, 1, RATE, seed, new Noise(seed + 1));
+        loose.begin(3 * seed + 1, 0x6b40, CRUISE_SPEED, 0);
+        // Silence before it, as its first tick begins at once.
+        const x = new Float32Array(BLOCK * 420);
+        const right = new Float32Array(BLOCK);
+        for (let at = BLOCK * 20; at < x.length; at += BLOCK) loose.add(x.subarray(at, at + BLOCK), right);
+        expect(Math.max(...x)).toBeGreaterThan(0.001);
+        beats.push(beat(x));
+        pitches.push(pitch(x));
+      }
+      // Three ticks can fall evenly by chance; a run of them seldom does.
+      expect(median(beats)).toBeLessThan(0.78);
+      expect(beats.filter((b) => b > 0.9).length).toBeLessThan(9);
+      expect(median(pitches)).toBeLessThan(0.3);
+      expect(Math.max(...pitches)).toBeLessThan(0.6);
+    });
+  }
 });

@@ -11,7 +11,9 @@ import { OWN_FROM } from './train';
 
 /** The axle after whose knock the body thumps: the last of our front bogie, which ends the four. */
 const THUMP_AFTER = OWN_FROM + 1;
-/** A voice is over after this many of its decays. */
+/** A loose part rings this long after its last tick, and is over (s). */
+const RINGS_S = 0.05;
+/** A thump is over after this many of its decays. */
 const RINGS_FOR = 7;
 
 /** How strong a joint is, 0 to 1: what tells a bad one from a good (knocks.ts strikes by the same). */
@@ -74,16 +76,24 @@ type Kind = typeof BODY.rattle | typeof BODY.creak;
 /** A share (0 to 1) of the way through `range`. */
 const within = (range: readonly [number, number], share: number): number => range[0] + (range[1] - range[0]) * share;
 
-/** A loose part: a run of small ticks that make it sing, never twice alike. */
-class Loose {
+/**
+ * A loose part that sticks and slips: a few small dry ticks, each its own scrap of noise through the
+ * part's modes, with gaps that follow no beat. Even ticks through clear modes would be a note, and a
+ * horn's at that: body.test.ts holds it to having no pitch.
+ */
+export class Loose {
   private wait = 0;
-  private length = 0;
-  private at: number;
+  /** Ticks to go, and samples to the next. */
+  private ticks = 0;
   private toTick = 0;
+  /** Samples it still sounds after the last tick. */
+  private rings = 0;
   private level = 0;
-  private first = 0;
-  private last = 0;
-  private readonly tail: number;
+  /** What the next tick weighs against the first, and what each keeps of it: the run dies away. */
+  private weight = 0;
+  private falls = 1;
+  private burst = 0;
+  private readonly dries: number;
   private readonly sings: readonly BandPass[];
   private readonly lid: Softener;
   private readonly placed: Placed;
@@ -99,8 +109,7 @@ class Loose {
     this.sings = kind.hz.map((hz) => new BandPass(hz, kind.q, rate));
     this.lid = new Softener(kind.soft, rate);
     this.placed = new Placed(placeAt(along, out, createPlace()), rate);
-    this.tail = Math.round(0.05 * rate);
-    this.at = this.tail;
+    this.dries = Math.exp(-1 / (kind.dry * rate));
   }
 
   /** Sounds after `wait` samples; how, `index` and `salt` tell. */
@@ -109,33 +118,37 @@ class Loose {
     const own = (part: number): number => hash01(seed, index, salt + part);
     const pitch = kind.pitch[0] * (kind.pitch[1] / kind.pitch[0]) ** own(1);
     for (let s = 0; s < sings.length; s++) sings[s]!.tune(kind.hz[s]! * pitch, kind.q, rate);
-    this.length = Math.round(within(kind.seconds, own(2)) * rate);
-    this.first = within(kind.ticks, own(3));
-    this.last = within(kind.ticks, own(4));
+    // Few ticks more often than many.
+    this.ticks = Math.round(within(kind.ticks, own(2) ** 1.5));
+    this.falls = kind.falls ** (1 / this.ticks);
     this.level = kind.level * 10 ** ((kind.spread * (own(5) - 0.5)) / 20) * Math.max(kind.least, runningGain(speed));
+    this.weight = 1;
     this.wait = wait;
-    this.at = 0;
     this.toTick = 0;
+    this.rings = 1;
   }
 
   add(left: Float32Array, right: Float32Array): void {
-    if (this.at >= this.length + this.tail) return;
-    const { sings, noise, rate, length } = this;
-    const { uneven } = this.kind;
+    if (this.rings <= 0) return;
+    const { sings, noise, rate, kind, dries } = this;
     const from = Math.min(this.wait, left.length);
     this.wait -= from;
-    for (let i = from; i < left.length; i++, this.at++) {
-      let tick = 0;
-      if (this.at < length && --this.toTick <= 0) {
-        const done = this.at / length;
-        // It swells and dies away, and its ticks slow down or hurry on as it goes.
-        tick = Math.sin(Math.PI * done) * (1 + uneven * noise.next());
-        const pace = this.first + (this.last - this.first) * done;
-        this.toTick = Math.max(1, Math.round((rate / pace) * (1 + uneven * noise.next())));
+    for (let i = from; i < left.length; i++) {
+      if (this.ticks > 0 && --this.toTick <= 0) {
+        this.burst = this.weight * (0.65 + 0.35 * noise.next());
+        this.weight *= this.falls;
+        this.ticks--;
+        // Any gap from the shortest to the longest, each as likely by its ratio: no two in a row agree.
+        const [short, long] = kind.gaps;
+        this.toTick = Math.round(short * (long / short) ** (0.5 + 0.5 * noise.next()) * rate);
+        this.rings = Math.round(RINGS_S * rate);
       }
+      const scrap = this.burst * noise.next();
+      this.burst *= dries;
       let sum = 0;
-      for (let s = 0; s < sings.length; s++) sum += sings[s]!.process(tick);
+      for (let s = 0; s < sings.length; s++) sum += sings[s]!.process(scrap);
       this.placed.add(this.lid.process(sum) * this.level, left, right, i);
+      if (this.ticks === 0 && --this.rings <= 0) return;
     }
   }
 }
