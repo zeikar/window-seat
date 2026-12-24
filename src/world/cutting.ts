@@ -129,10 +129,10 @@ export function generateCuttingPlants(seed: number, start: number, end: number):
   const out: Tree[] = [];
   const { clumps, crest, face, footM, batterM } = CUTTING;
   for (const c of cuttingsIn(seed, start, end)) {
-    const put = (plant: keyof typeof PLANT, x: number, lateral: number, height: number, ground: number, turn: number): void => {
+    const put = (plant: keyof typeof PLANT, x: number, lateral: number, height: number, ground: number, turn: number, rank = 0): void => {
       if (x < start || x >= end || x < c.x0 || x > c.x1) return;
       const { is, wide } = PLANT[plant];
-      out.push({ ...is, x: x - start, lateral, height, crown: (height * wide) / 2.12, rotation: turn * Math.PI * 2, ground });
+      out.push({ ...is, x: x - start, lateral, height, crown: (height * wide) / 2.12, rotation: turn * Math.PI * 2, ground, rank });
     };
     const from = Math.max(c.x0, start) - c.x0 - clumps.pitchM;
     const to = Math.min(c.x1, end) - c.x0 + clumps.pitchM;
@@ -153,7 +153,7 @@ export function generateCuttingPlants(seed: number, start: number, end: number):
           const at = Math.max(lateral + (i === 0 ? 0 : (r(2) * 2 - 1) * clumps.reachM * 0.7), footM + batterM + 0.1);
           const ground = cuttingHeight(c, x, at);
           // None where the bank has hardly begun: the wood's own come up to there.
-          if (ground > 0.35) put(plant, x, at, height, ground - 0.12, r(3));
+          if (ground > 0.35) put(plant, x, at, height, ground - 0.12, r(3), i / clumps.each.ferns);
         }
       }
     });
@@ -166,7 +166,7 @@ export function generateCuttingPlants(seed: number, start: number, end: number):
       if (r(1) < crest.share) {
         const plant = r(2) < 0.36 ? 'weeds' : r(2) < 0.66 ? 'ferns' : r(2) < 0.84 ? 'kudzu' : 'susuki';
         const height = crest.heightM[0] + (crest.heightM[1] - crest.heightM[0]) * r(3) ** 1.5;
-        put(plant, x, footM + batterM - 0.12, height, wall - height * (plant === 'susuki' ? 0.1 : 0.25 + 0.35 * r(4)), r(5));
+        put(plant, x, footM + batterM - 0.12, height, wall - height * (plant === 'susuki' ? 0.1 : 0.25 + 0.35 * r(4)), r(5), r(11));
       }
       if (r(6) < face.share) {
         const up = r(7) ** 2 * 0.75;

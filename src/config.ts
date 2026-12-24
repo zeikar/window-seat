@@ -52,7 +52,8 @@ export const CAMERA_FAR_M = 8000;
  *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
  * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
- *   the woods on a tunnel's hill (`hill`: near, far) and of the grasses along a river (`banks`).
+ *   the woods on a tunnel's hill (`hill`: near, far) and of the small plants along a river and on a
+ *   cutting's slope (`banks`).
  */
 export const QUALITY_PRESETS = {
   low: {
