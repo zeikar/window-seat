@@ -13,15 +13,17 @@ import {
   CAMERA_ACROSS_AISLE,
   CAMERA_EYE_ABOVE_FLOOR,
   CARRIAGE_WALL_LATERAL,
+  REFLECTION_DIRECT_FROM,
   REFLECTION_TARGET_HEIGHT,
   REFLECTION_TARGET_WIDTH,
 } from '../config';
-import { GLASS_REFLECTION_MAX_OPACITY } from '../palette';
+import { CARRIAGE, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_TINT_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
 import { REFLECTION_BLENDING } from './post/edges';
 import type { DrawnOnce } from './drawnOnce';
+import type { Look } from './toon';
 
 /*
  * The carriage glass in a tunnel: as the view outside darkens (world/tunnel.ts,
@@ -103,14 +105,17 @@ const FRAGMENT = /* glsl */ `
 uniform sampler2D uReflection;
 uniform float uOpacity;
 uniform vec4 uWindow;
+uniform float uDirect;
+uniform vec4 uTint;
 varying vec2 vUv;
 
 void main() {
   // The glass's UVs are its rig-local x and y: map the window onto the image.
   vec2 st = (vUv - uWindow.xy) * uWindow.zw;
-  gl_FragColor = vec4(texture2D(uReflection, st).rgb, uOpacity);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  vec3 ghost = texture2D(uReflection, st).rgb;
+  // Straight to the canvas: a root is within a step of sRGB at this opacity, and the glass's own
+  // tint comes with it, so that the whole view is covered once.
+  gl_FragColor = uDirect > 0.0 ? vec4(sqrt(ghost) * uOpacity + uTint.rgb * uTint.a, uTint.a) : vec4(ghost * uOpacity, 0.0);
 }
 `;
 
@@ -128,6 +133,7 @@ export class GlassReflection implements DrawnOnce {
   readonly camera = new PerspectiveCamera();
   private readonly renderer: ReflectionRenderer;
   private readonly interior: Object3D;
+  private readonly glass: Object3D;
   private readonly rig: Object3D;
   private readonly material: ShaderMaterial;
   private readonly savedClear = new Color();
@@ -141,6 +147,7 @@ export class GlassReflection implements DrawnOnce {
     this.renderer = renderer;
     this.mode = mode;
     this.interior = carriage.interior;
+    this.glass = carriage.glass;
     this.rig = carriage.object;
     this.carriage = carriage;
     this.clear.setScalar(0);
@@ -177,6 +184,8 @@ export class GlassReflection implements DrawnOnce {
       uniforms: {
         uReflection: { value: this.target?.texture ?? null },
         uOpacity: { value: 0 },
+        uDirect: { value: 0 },
+        uTint: { value: new Vector4(...new Color(CARRIAGE.glass).convertLinearToSRGB().toArray(), GLASS_TINT_OPACITY) },
         uWindow: {
           value: new Vector4(-w.halfWidth, w.bottom, 1 / (2 * w.halfWidth), 1 / (w.top - w.bottom)),
         },
@@ -201,6 +210,16 @@ export class GlassReflection implements DrawnOnce {
     if (this.target) this.bake();
   }
 
+  /**
+   * Whether the glass is drawn straight to the canvas (Low). Colours are added there as they are shown, and
+   * at dusk the ghost would be a few steps of 255 over a view it does not show on: it comes only as
+   * night falls (REFLECTION_DIRECT_FROM), and costs nothing till then. While it shows, it lays down the
+   * glass's tint too, and the glass is not drawn.
+   */
+  setDirect(on: boolean): void {
+    (this.material.uniforms.uDirect as { value: number }).value = on ? 1 : 0;
+  }
+
   /** The reflection's current opacity (0 while hidden). */
   get opacity(): number {
     return this.material.uniforms.uOpacity?.value as number;
@@ -217,10 +236,13 @@ export class GlassReflection implements DrawnOnce {
    * the baked image is not of.
    * Allocates nothing.
    */
-  update(darkness: number): void {
-    const opacity = this.target ? reflectionOpacity(darkness) : 0;
+  update(darkness: number, hour = 0): void {
+    const from = (this.material.uniforms.uDirect as { value: number }).value * REFLECTION_DIRECT_FROM;
+    const night = Math.max(hour * hour - from * from, 0) / (1 - from * from);
+    const opacity = this.target ? Math.max(reflectionOpacity(darkness), night * GLASS_REFLECTION_NIGHT_OPACITY) : 0;
     (this.material.uniforms.uOpacity as { value: number }).value = opacity;
     this.mesh.visible = opacity > 0;
+    this.glass.visible = !(opacity > 0 && from > 0);
     if (opacity === 0) return;
     if (this.mode === 'live') this.draw();
     else if (this.stale) this.bake();
@@ -287,8 +309,10 @@ export class TunnelView {
   private readonly reflection: GlassReflection;
   private readonly hide: readonly Object3D[];
   private readonly cabin: Pick<CabinLight, 'update'> | undefined;
+  private readonly look: Pick<Look, 'palette'> | undefined;
 
-  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[], cabin?: Pick<CabinLight, 'update'>) {
+  constructor(seed: number, reflection: GlassReflection, hide: readonly Object3D[], cabin?: Pick<CabinLight, 'update'>, look?: Pick<Look, 'palette'>) {
+    this.look = look;
     this.seed = seed;
     this.reflection = reflection;
     this.hide = hide;
@@ -298,7 +322,8 @@ export class TunnelView {
   update(distance: number): void {
     this.darkness = tunnelDarkness(this.seed, distance);
     this.cabin?.update(1 - this.darkness);
-    this.reflection.update(this.darkness);
+    // By night it is dark behind the glass wherever the train is.
+    this.reflection.update(this.darkness, this.look?.palette.glassDark ?? 0);
     this.hidden = tunnelHidesView(this.seed, distance);
     for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
   }

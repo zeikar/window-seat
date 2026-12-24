@@ -163,7 +163,9 @@ describe('village and forest geometries', () => {
         if (nor.getZ(i) < 0.99) continue;
         const screenX = TRAVEL_SCREEN_X * pos.getX(i);
         expect(uv.getY(i)).toBeCloseTo(screenX > 0 ? last : first, 6);
-        expect(uv.getX(i)).toBeCloseTo(pos.getY(i) > 1 ? 0 : 1, 2);
+        // Its whole part says which lamp it is (surface.ts, lampU).
+        expect(uv.getX(i)).toBeLessThan(-60);
+        expect(uv.getX(i) - Math.floor(uv.getX(i))).toBeCloseTo(pos.getY(i) > 1 ? 0 : 1, 2);
         front++;
       }
       expect(front).toBeGreaterThanOrEqual(4);

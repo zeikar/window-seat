@@ -4,6 +4,7 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
+  Sphere,
   Vector3,
   type Material,
   type ShaderMaterial,
@@ -46,6 +47,7 @@ import {
   FEATURE_SPACING_M,
 } from '../config';
 import { CROSSING } from '../palette';
+import { capGlow, createGlowSquare, createGlowMaterial, GLOW, HALO_BLENDING, writeGlow } from './lampGlow';
 import {
   CROSSING_ARM_LENGTH,
   CROSSING_COUNTERWEIGHT_M,
@@ -297,6 +299,9 @@ interface SignalKit {
   readonly outline: ShaderMaterial;
   readonly lampLit: Material;
   readonly lampUnlit: Material;
+  /** A lit lamp's glow by night (render/lampGlow.ts). */
+  readonly square: BufferGeometry;
+  readonly halo: ShaderMaterial;
 }
 
 /**
@@ -324,6 +329,14 @@ function signalAssembly(kit: SignalKit): SignalAssembly {
     const m = single(kit.lens, lit ? kit.lampLit : kit.lampUnlit);
     m.name = lit ? 'crossing-lamp-lit' : 'crossing-lamp';
     m.position.set(CROSSING_LAMP_OFFSETS[lamp], CROSSING_LAMP_HEIGHT, 0);
+    if (lit) {
+      const halo = new InstancedMesh(kit.square, kit.halo, 1);
+      halo.name = 'crossing-lamp-halo';
+      writeGlow(halo.instanceMatrix.array as Float32Array, 0, { shape: GLOW.halo, light: 'signal', moment: 0.02, x: 0, y: 0, z: 0.22, w: 1.7, h: 1.7, strength: 0.9, clip: null });
+      halo.boundingSphere = new Sphere(new Vector3(), 1.5);
+      halo.renderOrder = -0.5;
+      m.add(halo);
+    }
     return m;
   };
   const lit: [InstancedMesh, InstancedMesh] = [lens(0, true), lens(1, true)];
@@ -430,6 +443,8 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
         lightColors: lampLight,
       }),
       lampUnlit: createSurfaceMaterial(look, 'signalLens', { color: CROSSING.lampUnlit }),
+      square: createGlowSquare(),
+      halo: createGlowMaterial(look, 0, HALO_BLENDING),
     };
     const plain = lampLight.uSunColor.value.clone();
     return {
@@ -438,6 +453,8 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
       // the bloom puts a glow round it. Its red alone, or the lens would clip to a pale pink.
       update() {
         lampLight.uSunColor.value.copy(plain).r *= surfaceEnvSpecular(look) ? CROSSING_LAMP_LIT_INTENSITY : 1;
+        kit.halo.visible = look.uniforms.uLampsOn.value > 0;
+        capGlow(look, kit.halo);
       },
       dispose() {
         for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();

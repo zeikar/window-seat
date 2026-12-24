@@ -106,7 +106,27 @@ export interface SurfaceOptions {
    * render/houseAtlas.ts). None by default.
    */
   readonly glow?: number;
+  /**
+   * What of the map is a lamp (#139), which comes on as the hour's `lampsOn` passes its moment
+   * ({@link lampU} writes both into a texture coordinate): per kind, where the lit picture lies from
+   * the unlit one (u, v), and how much the whole of it shines whatever the map's alpha says; and how
+   * strongly, once lit. None by default.
+   */
+  readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
 }
+
+/** How many kinds of lamp a map may hold, and how many moments a lamp may come on at. */
+export const LAMP_KINDS = 6;
+export const LAMP_MOMENTS = 32;
+const LAMP_U = 64;
+/** How long instanced lamps take to come on, one after another, as a share of the hour's `lampsOn`. */
+export const LAMP_SPREAD = 0.35;
+
+/** A lamp's `u` in its texture: `u` (0–1) with the lamp's kind and moment (0–1) written into its whole part. */
+export function lampU(u: number, kind: number, moment: number): number {
+  return u - (LAMP_U + kind * LAMP_MOMENTS + Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1));
+}
+const NO_LAMPS: readonly Vector4[] = Array.from({ length: LAMP_KINDS }, () => new Vector4());
 
 /**
  * What a surface's environment specular reflects (config.ts, `envSpecular` and `pmremSize`):
@@ -279,6 +299,16 @@ uniform float uEnvSky;
 varying vec3 vSkyEven;
 varying vec3 vSkyOdd;
 uniform vec3 uBounce;
+#ifdef USE_SURFACE_MAP
+  // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and its lamps (lampU).
+  uniform float uGlow;
+  uniform float uLampsOn;
+  uniform vec4 uLamps[${LAMP_KINDS}];
+  uniform float uLampWash;
+  uniform vec3 uPaneSky;
+  flat varying vec2 vGlow;
+  flat varying vec3 vPane;
+#endif
 ${CABIN_VERTEX_GLSL}
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
@@ -314,6 +344,28 @@ void main() {
     // An instance's own place in the texture, in its matrix's unused bottom row (0 but where a
     // layer writes it: render/forests.ts, whose trees share an atlas): a shift, and a scale of v.
     vUv += vec2(instanceMatrix[0].w, instanceMatrix[1].w + instanceMatrix[2].w * uv.y);
+  #endif
+  #ifdef USE_SURFACE_MAP
+    vGlow = vec2(uGlow, 0.0);
+    vPane = vec3(1.0);
+    // Lamps close over it light the whole of it, their light laid on by the way it faces.
+    if (uLampWash > 0.0) vGlow = vec2(uLampWash * smoothstep(0.06, 0.2, uLampsOn) * (0.6 + 0.4 * vNormalW.y), 1.0);
+    if (vUv.x < -${LAMP_U - 1}.0) {
+      float lamp = -floor(vUv.x) - ${LAMP_U}.0;
+      vUv.x = fract(vUv.x);
+      vec4 kind = uLamps[int(lamp / ${LAMP_MOMENTS}.0)];
+      float moment = mod(lamp, ${LAMP_MOMENTS}.0) / ${LAMP_MOMENTS}.0;
+      #ifdef USE_INSTANCING
+        // A thing of many instances: each its own moment, by where it stands.
+        vec2 at = instanceMatrix[3].xz;
+        if (dot(at, at) > 0.0) moment = ${LAMP_SPREAD} * fract(0.618 * at.x + 0.371 * at.y);
+      #endif
+      float on = step(0.02 + 0.95 * moment, uLampsOn);
+      vUv += on * kind.xy;
+      vGlow = vec2(on * kind.w, kind.z);
+      // A pane not lit has the hour's sky lying in it.
+      if (lamp >= ${LAMP_MOMENTS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
+    }
   #endif
   #ifdef SURFACE_NORMAL_MAP
     // The object's own position (a chunk's, which stays put as the world streams past), for a
@@ -505,8 +557,10 @@ uniform float uEnvSky;
 uniform float uInk;
 #ifdef USE_SURFACE_MAP
   uniform sampler2D uMap;
-  // How strongly the map's own light shines (its alpha: 1 for none), 0 for none.
-  uniform float uGlow;
+  // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and how much of the whole does.
+  flat varying vec2 vGlow;
+  // The hour's sky in a pane, white for all else.
+  flat varying vec3 vPane;
 #endif
 varying vec3 vNormalW;
 varying vec3 vWorld;
@@ -532,7 +586,7 @@ void main() {
   #endif
   #ifdef USE_SURFACE_MAP
     vec4 texel = texture2D(uMap, vUv);
-    base *= texel.rgb;
+    base *= texel.rgb * vPane;
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
@@ -591,7 +645,7 @@ void main() {
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
   #ifdef USE_SURFACE_MAP
-    color += base * (uGlow * (1.0 - texel.a));
+    color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
   #endif
 
   // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
@@ -679,7 +733,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
-      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 } } : {}),
+      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 } } : {}),
       ...(options.cabin
         ? {
             ...options.cabin.uniforms,

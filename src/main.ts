@@ -2,7 +2,7 @@ import { SoundSetting } from './audio/SoundSetting';
 import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, SUMMER_DAY, type Palette } from './palette';
+import { ACTIVE_PALETTE, DUSK, NIGHT, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -60,11 +60,11 @@ const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
 // engine frozen (dt = 0 for everything), so every frame is the same.
 const frozen = testable ? freezeDistance(window.location.search) : null;
 
-// The time of day (#138): `?time=auto|day|golden`, else the rider's stored choice, else `auto`, the passing
+// The time of day (#138): `?time=auto|day|golden|dusk|night`, else the rider's stored choice, else `auto`, the passing
 // day, which starts in its first hour. No time passes in a frozen view, nor while `?measure` runs: there `auto` is
 // the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
 const storage = pageStorage(window);
-const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE };
+const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE, dusk: DUSK, night: NIGHT };
 const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
 const timeChoice = measuring ? 'golden' : resolveTime(window.location.search, readStoredTime(storage));
@@ -135,7 +135,10 @@ const engine = new Engine({
   renderPath: (testable ? renderPathParam(window.location.search) : null) ?? undefined,
   // On the HDR path the final pass dithers the whole frame; drawn straight to the canvas, the
   // sky's gradient dithers itself.
-  onRenderPathChange: (path) => sky.setOutputDither(path === 'direct'),
+  onRenderPathChange: (path) => {
+    sky.setOutputDither(path === 'direct');
+    glassReflection.setDirect(path === 'direct');
+  },
   // The surfaces' textures, in view or not, and their baked maps, baked when a preset first draws
   // them: uploaded as it compiles.
   uploads: () => surfaceTextures(look),
@@ -210,11 +213,13 @@ const world = createWorld(engine.scene, look, textures, seed, { poleDensity: mot
 // picks the reflection's candidate, to measure them.
 const reflection = testable ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
 const glassReflection = new GlassReflection(engine.renderer, carriage, reflection);
+glassReflection.setDirect(engine.renderPath === 'direct');
 const tunnels = new TunnelView(
   seed,
   glassReflection,
   [sky.object, world.bands.middle, world.bands.far],
   carriage.cabin,
+  look,
 );
 // Drawn on the GPU once: drawn again if the browser takes the graphics context away and gives it back,
 // the sky's table first, which the sky light captures.
