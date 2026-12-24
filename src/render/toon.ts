@@ -7,6 +7,7 @@ import {
   UnsignedByteType,
   Vector2,
   Vector3,
+  Vector4,
   type IUniform,
   type Texture,
 } from 'three';
@@ -86,6 +87,8 @@ export interface LookUniforms {
   uRampSoft: IUniform<number>;
   /** The ramp's three levels (shadow, mid, lit). */
   uRampLevels: IUniform<Vector3>;
+  /** The same for what has a light of its own (the carriage, a crossing's lamps), whatever the sky: a closed one takes the sun's off the others (Palette.cloudCover). */
+  uOwnRampLevels: IUniform<Vector3>;
   uRimIntensity: IUniform<number>;
   uSpecularIntensity: IUniform<number>;
   /**
@@ -101,6 +104,8 @@ export interface LookUniforms {
   uDiscOut: IUniform<number>;
   /** How bright the stars are (0–1; render/Sky.ts). */
   uStars: IUniform<number>;
+  /** How far the sky is closed over by rain cloud (0–1; render/Sky.ts). */
+  uOvercast: IUniform<number>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -108,6 +113,17 @@ export interface LookUniforms {
    * (render/light/Sun.ts sets it per preset; 0 without shadows).
    */
   uSunShadowFar: IUniform<number>;
+  /**
+   * The rain (render/rain/): how wet things are and how hard it rains (0–1 each), its time (s), and the box before the window where
+   * none falls: from and to along x and z (world space) and its top; no length for none.
+   */
+  uWet: IUniform<number>;
+  uRain: IUniform<number>;
+  uRainTime: IUniform<number>;
+  /** Where the window is along the line, within the pattern of puddles and rings (m). */
+  uRainAt: IUniform<number>;
+  uShelter: IUniform<Vector4>;
+  uShelterTop: IUniform<number>;
 }
 
 /** The shared look: uniforms and the ramp texture, created once and reused by every material. */
@@ -142,9 +158,9 @@ export function buildRampData(ramp: readonly RampStop[], width: number, soft = 0
   return data;
 }
 
-function writeRampData(ramp: readonly RampStop[], data: Uint8Array, width: number, soft: number): void {
+function writeRampData(ramp: readonly RampStop[], data: Uint8Array, width: number, soft: number, sun = 1): void {
   for (let i = 0; i < width; i++) {
-    const v = Math.round(rampLevel(ramp, (i + 0.5) / width, soft) * 255);
+    const v = Math.round(rampLevel(ramp, (i + 0.5) / width, soft) * sun * 255);
     data[i * 4] = v;
     data[i * 4 + 1] = v;
     data[i * 4 + 2] = v;
@@ -228,6 +244,7 @@ export function createLook(palette: Palette): Look {
     uRampEdges: { value: new Vector2() },
     uRampSoft: { value: 0 },
     uRampLevels: { value: new Vector3() },
+    uOwnRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
     uSpecularIntensity: { value: 0 },
     uSunCascadeSplit: { value: 1e30 },
@@ -236,8 +253,15 @@ export function createLook(palette: Palette): Look {
     uMoon: { value: 0 },
     uDiscOut: { value: 1 },
     uStars: { value: 0 },
+    uOvercast: { value: 0 },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
+    uWet: { value: 0 },
+    uRain: { value: 0 },
+    uRainTime: { value: 0 },
+    uRainAt: { value: 0 },
+    uShelter: { value: new Vector4() },
+    uShelterTop: { value: 0 },
   };
   const look: Look = { uniforms, ramp, palette, changes: 0 };
   applyPalette(look, palette);
@@ -328,7 +352,8 @@ export function applyPalette(look: Look, palette: Palette): void {
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
   u.uRampSoft.value = palette.rampSoft;
-  u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
+  u.uOwnRampLevels.value.set(shadow.level, mid.level, lit.level);
+  u.uRampLevels.value.copy(u.uOwnRampLevels.value).multiplyScalar(1 - palette.cloudCover);
   u.uRimIntensity.value = palette.rimIntensity;
   u.uSpecularIntensity.value = palette.specularIntensity;
   u.uLampsOn.value = palette.lampsOn;
@@ -336,9 +361,10 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uMoon.value = palette.moon;
   u.uDiscOut.value = palette.discOut;
   u.uStars.value = palette.stars;
+  u.uOvercast.value = palette.cloudCover;
   u.uPaneSky.value.set(palette.paneSky);
   const image = look.ramp.image as { data: Uint8Array; width: number };
-  writeRampData(palette.ramp, image.data, image.width, palette.rampSoft);
+  writeRampData(palette.ramp, image.data, image.width, palette.rampSoft, 1 - palette.cloudCover);
   look.ramp.needsUpdate = true;
   look.palette = palette;
   look.changes++;

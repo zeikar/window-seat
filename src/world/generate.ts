@@ -511,7 +511,7 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
 /**
  * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
  * heights, its rise swelling and sinking over long stretches where it has a `swell`, scaled
- * by `ridgeScale` (world/coast.ts), so ridges sink away towards the coast, and raised in the
+ * by `ridgeScale` (world/coast.ts), so ridges come down to the coast in headlands, and raised in the
  * mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
  * minHeight · ridgeScale and maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
  */
@@ -521,7 +521,7 @@ export function ridgeHeight(seed: number, layer: number, distance: number): numb
   const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
   const { swell } = spec;
   const rise = swell ? swell.low + (1 - swell.low) * valueNoise1D(seed, SALT_RIDGE_SWELL + layer * 0x100, distance / swell.wavelength) : 1;
-  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n * rise) * ridgeScale(seed, distance) * mountainRidgeScale(seed, layer, distance);
+  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n * rise) * ridgeScale(seed, distance, layer) * mountainRidgeScale(seed, layer, distance);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {

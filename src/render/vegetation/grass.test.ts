@@ -2,14 +2,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { InstancedBufferGeometry, Matrix4, Mesh, type ShaderMaterial, Vector2, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GRASS, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE, WIND } from '../../config';
+import { CHUNK_LENGTH, GRASS, GRASS_CREEP_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE, WIND } from '../../config';
 import { ACTIVE_PALETTE } from '../../palette';
 import { generateChunk, type ChunkDescription } from '../../world/generate';
 import { footprints } from '../../world/gauge';
 import { nextFeature } from '../../world/line';
+import { valleyHeight } from '../../world/river';
 import { getBakedTextures, mapBakeCount } from '../bake';
 import { MIDDLE_LAYERS } from '../layers';
 import { QUALITY_PRESET_NAMES } from '../quality';
+import { creep } from '../relief';
 import { createLook } from '../surface';
 import { riceGrowth, riceOffset } from './riceRows';
 import { castsSunShadow, World } from '../World';
@@ -106,8 +108,9 @@ describe('the grass table and placement', () => {
     }
   });
 
-  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, a lot’s yard or garden, a farm’s yard, a grassy bank, a greenhouse, a forest, a grove or the shore, and rice only inside a paddy’s levees', () => {
+  it('puts no clump in the near band, past the range, on a road, a farm track, a ditch, a platform, a river valley, a house, a lot’s yard or garden, a farm’s yard, a grassy bank, a greenhouse, a forest, a grove or the shore, but for the fringe over a valley’s or a wood’s edge, and rice only inside a paddy’s levees', () => {
     const problems: string[] = [];
+    const fringes = { valley: 0, wood: 0 };
     let checked = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
       for (const chunk of CHUNKS) {
@@ -129,6 +132,14 @@ describe('the grass table and placement', () => {
           if (roads.some(([x0, x1]) => c.x > x0 && c.x < x1)) fail(c, 'on a road');
           const on = land.find((r) => c.x > r.x0 && c.x < r.x1 && c.lateral > r.lateral0 && c.lateral < r.lateral1);
           if (on) fail(c, `on a ${on.kind}`);
+          if (c.kind === GRASS_KIND.fringe) {
+            // The fringe alone grows over those edges, and no farther than it may (#194).
+            const down = valleys.some(([x0, x1]) => c.x >= x0 && c.x <= x1 && Math.min(c.x - x0, x1 - c.x) <= GRASS_CREEP_M.valley);
+            const under = strips.some((s) => (s.cover === 'forest' || s.cover === 'grove') && c.x >= s.x0 && c.x <= s.x1 && c.lateral >= s.lateral0 && c.lateral <= Math.min(s.lateral1, MIDDLE_BAND_MIN + GRASS_CREEP_M.forest));
+            if (!down && !under) fail(c, 'a fringe off its edge');
+            fringes[down ? 'valley' : 'wood']++;
+            continue;
+          }
           if (valleys.some(([x0, x1]) => c.x > x0 && c.x < x1)) fail(c, 'in a river valley');
           if (platforms.some((p) => c.x > p.x0 && c.x < p.x1 && c.lateral > p.lateral0 && c.lateral < p.lateral1)) fail(c, 'on a platform');
           if (c.kind === GRASS_KIND.village && houses.some((h) => c.x > h.x0 && c.x < h.x1 && c.lateral > h.lateral0 && c.lateral < h.lateral1)) {
@@ -171,7 +182,33 @@ describe('the grass table and placement', () => {
     }
     expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(100_000);
+    expect(fringes.valley).toBeGreaterThan(500);
+    expect(fringes.wood).toBeGreaterThan(500);
   }, 60_000);
+
+  it('thins its fringe out in tongues down a valley’s sides, on their ground, so that the grass ends on no line (#194)', () => {
+    const bridge = nextFeature(4, 'bridge', 22_000)!;
+    // Each clump on the side at the valley's start and end: how far in, how far out from the line, and whether it stands on the ground.
+    const spill: { into: number; lateral: number }[] = [];
+    for (const at of [bridge.start, bridge.end]) {
+      const chunk = generateChunk(4, Math.floor(at / CHUNK_LENGTH));
+      for (const c of clumps(grassTable(chunk, HIGH), HIGH)) {
+        if (c.kind !== GRASS_KIND.fringe) continue;
+        const valley = chunk.middle.rivers.find((v) => c.x >= v.x0 && c.x <= v.x1);
+        if (!valley) continue;
+        expect(Math.abs(-c.drop - valleyHeight(valley, c.x, c.lateral))).toBeLessThan(0.2);
+        spill.push({ into: Math.min(c.x - valley.x0, valley.x1 - c.x), lateral: c.lateral });
+      }
+    }
+    // Fewer and fewer the farther in, and how far the last ones reach is another thing every few metres along the edge.
+    const within = (a: number, b: number): number => spill.filter((s) => s.into >= a && s.into < b).length;
+    expect(within(0, 2)).toBeGreaterThan(1.3 * within(2, 4));
+    expect(within(2, 4)).toBeGreaterThan(1.3 * within(4, 8));
+    const reach = Array.from({ length: 10 }, (_, i) => Math.max(...spill.filter((s) => Math.floor((s.lateral - MIDDLE_BAND_MIN) / 3) === i).map((s) => s.into)));
+    expect(Math.max(...reach) - Math.min(...reach)).toBeGreaterThan(1.5);
+    // The tongues run on across a chunk's edge.
+    expect(creep(CHUNK_LENGTH + 3.7)).toBeCloseTo(creep(3.7), 9);
+  });
 
   it('grows rice in the paddies, grass on their levees and on the fields at the paddies view', () => {
     const table = grassTable(generateChunk(7, 2), HIGH);

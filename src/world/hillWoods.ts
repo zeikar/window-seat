@@ -24,8 +24,9 @@ import { generateTunnelHills, tunnelHillHeight, tunnelHillReach, type TunnelHill
  *
  * - The hill is a grid of cells about HILL_WOODS.pitchM a side, each with at most one tree,
  *   jittered; towards the hill's foot and the cutting they give way to undergrowth.
- * - No crown reaches before the portal's face, or past the hill's own foot. Only the scrub on the
- *   sheer bank beside a face leans out from it, over the verge, far short of the poles.
+ * - No crown reaches before the portal's face, or past the hill's own foot. Only the scrub along the
+ *   top of the wing wall beside a face, and the young trees close behind it, lean out over the verge,
+ *   far short of the poles.
  * - Only what the train can see is there: a tree behind the crest, or above the window's top
  *   wherever it could be seen from, is left out. A preset may draw a share of them (`rank`): Low does.
  */
@@ -85,24 +86,33 @@ export function generateHillWoods(seed: number, start: number, length: number): 
     const long = hill.x1 - hill.x0;
     const own = (seed ^ Math.imul(hill.id, 7919)) >>> 0;
     const at = (u: number, l: number): number => tunnelHillHeight(long, hill.peak, hill.phase, u, l);
-    // The bank beside each portal's face stands sheer: scrub grows out of it, one side of the face.
+    // Beside each portal's face a wing wall holds the slope back: scrub hangs over its top, in clumps, and
+    // young trees stand on the slope behind it, a mound at each one's foot.
     for (const exit of [0, 1]) {
       for (let k = 0; k < HILL_WOODS.bank; k++) {
         const at64 = (j: number, n: number): number => hash01(own, (exit * 64 + j) * STRIDE + BANK_ROW, SALT + n);
         const r = (n: number): number => at64(k, n);
-        // Bushes on the sheer side itself, in clumps, young trees on the steep ground just over its edge.
         const young = k % 2 === 1;
-        const height = young ? 4 + 3.5 * r(0) : 1.8 + 1.9 * r(0);
+        const height = young ? 4 + 3.5 * r(0) : 1.3 + 1.1 * r(0);
         const crown = height * TREE_SHAPES[young ? 'broadleaf' : 'bush'].crown;
-        const lateral = PORTAL_FACE_LATERAL + (young ? 0.3 + 5 * r(2) : -0.1 - 0.4 * r(2));
+        const lateral = PORTAL_FACE_LATERAL + (young ? 1.2 + 4.5 * r(2) : 0.1 + 0.4 * r(2));
         const over = TUNNEL_PORTAL_DEPTH_M + crown + 0.2 + (tunnelHillReach(Math.max(lateral, PORTAL_FACE_LATERAL + 0.01)) - crown) * 0.8 * (young ? r(3) : 0.8 * at64(k >> 2, 8) + 0.3 * r(3));
         const u = exit ? long + over : -over;
         const x = hill.x0 + u;
-        // Up the bank, so that no bough hangs before the grass along the railway's fence.
-        const bank = at(u, Math.max(lateral, PORTAL_FACE_LATERAL + 0.02));
-        const ground = young ? bank - 0.1 * height : HILL_WOODS.bankFootM + (bank - HILL_WOODS.bankFootM) * (0.75 * at64(k >> 2, 9) ** 0.7 + 0.25 * r(4));
+        // Let into the slope as far as it falls away under it: a bush a little, for it hangs over the wall's edge.
+        const top = at(u, lateral);
+        const fall = top - Math.min(at(u - 0.35 * crown, lateral), at(u + 0.35 * crown, lateral));
+        const ground = top - Math.min(fall, (young ? 0.3 : 0.45) * height) - 0.04 * height;
         if (x < 0 || x >= length || ground < HILL_WOODS.bankFootM * (young ? 0.6 : 1) || ground - CAMERA_HEIGHT > (lateral + EYE_OUT) * VIEW_UP_TAN) continue;
         trees.push({ kind: young ? 'broadleaf' : 'bush', x, lateral, height, crown, rotation: r(5) * Math.PI * 2, ground, rank: young ? Math.min((k >> 1) / 5, 0.9) : (k >> 2) / 4 });
+        if (!young) continue;
+        // Its foot, in a mound before it on the ground there, no higher than where the trunk ends.
+        const low = UNDERGROWTH.heightM[0] + 0.5 + 0.8 * r(6);
+        const wide = low * (UNDERGROWTH.crown[0] + (UNDERGROWTH.crown[1] - UNDERGROWTH.crown[0]) * r(7));
+        const beside = Math.max(lateral - 1, PORTAL_FACE_LATERAL + 0.3);
+        const sits = at(u, beside);
+        const sinks = sits - Math.min(at(u - 0.6 * wide, beside), at(u + 0.6 * wide, beside));
+        trees.push({ kind: 'bush', under: true, x, lateral: beside, height: low, crown: wide, rotation: r(8) * Math.PI * 2, ground: Math.max(Math.min(sits - Math.min(sinks, 0.45 * low), ground), sits - 0.45 * low) - 0.05 * low, rank: Math.min((k >> 1) / 5, 0.9) });
       }
     }
     // Plant one with its trunk at `u`, `lateral`, if it stands on the hill and the train can see it.
@@ -151,7 +161,7 @@ export function generateHillWoods(seed: number, start: number, length: number): 
           if (plant({ kind }, height, crown, u, lateral, r(5), rank, ground)) {
             for (let k = 0; k < (kind === 'broadleaf' || far < 0.5 ? 2 : 1); k++) {
               const [h, c] = mound(UNDERGROWTH.heightM[0] + 0.5, r(24 + k), r(32 + k));
-              plant({ kind: 'bush', under: true }, h, c, u + (k === 0 ? r(40) - 0.5 : r(41) < 0.5 ? -c : c), lateral - 0.4 - 0.8 * r(48 + k), r(56 + k), rank);
+              plant({ kind: 'bush', under: true }, h, c, u + (k === 0 ? r(40) - 0.5 : r(41) < 0.5 ? -c : c), lateral - 0.8 - 0.4 * r(48 + k), r(56 + k), rank);
             }
           }
         } else if (full > 0.5 && r(16) < HILL_WOODS.scrub) {

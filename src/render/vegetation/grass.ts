@@ -12,7 +12,7 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, GRASS, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE, WIND } from '../../config';
+import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND } from '../../config';
 import { BLADES, LAND_FORM } from '../../materials';
 import { hash } from '../../sim/random';
 import type { ChunkDescription, GroundCover, GroundStrip } from '../../world/generate';
@@ -23,7 +23,7 @@ import { bakeSurfaceMaps } from '../bake';
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from '../ChunkBuilder';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { PRESETS, type QualityPreset } from '../quality';
-import { RELIEF_GLSL } from '../relief';
+import { creep, CREEP_GLSL, RELIEF_GLSL } from '../relief';
 import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
 import { RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange } from './riceRows';
@@ -48,8 +48,10 @@ import { Wind } from './wind';
 // render/parcels.ts) or rough, sparser grass (a hamlet's land without lots, clear of anything
 // standing on it, and the verge the land use leaves beside the line's features). A paddy's water
 // (the parcel within its levees, all four sides) holds only rice; a hamlet's yards (bare earth)
-// and gardens, a crossing road, a bridge's river valley, a tunnel's hill, the forest, the groves
-// and the shore (the ground beyond the coast's land reach, under its sand) hold none, and no clump is nearer
+// and gardens, a crossing road, a tunnel's hill, a bridge's river valley, the forest, the groves
+// and the shore (the ground beyond the coast's land reach, under its sand) hold none, but for a fringe that thins
+// out in tongues down a valley's sides and under the forest's and the groves' first trees along the
+// railway (config.ts, GRASS_CREEP_M): the grass before them ends on no line. No clump is nearer
 // than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's lanes,
 // farm tracks and ditches hold none either: they lie between the parcels.
 //
@@ -68,8 +70,8 @@ import { Wind } from './wind';
 // Wind: render/vegetation/wind.ts, the gust noise baked with the surface maps
 // (render/bakeMaps.ts), so the grass adds no texture and Low never bakes it.
 
-/** What a clump is, as the table and the shader code it: a levee's is grass, standing on the levee's top. */
-export const GRASS_KIND = { grass: 0, rice: 1, village: 2, levee: 3 } as const;
+/** What a clump is, as the table and the shader code it: a levee's is grass, standing on the levee's top; a fringe's is grass thinning out over ground that holds none. */
+export const GRASS_KIND = { grass: 0, rice: 1, village: 2, levee: 3, fringe: 4 } as const;
 export type GrassKindName = keyof typeof GRASS_KIND;
 type KindCode = (typeof GRASS_KIND)[GrassKindName];
 
@@ -88,9 +90,9 @@ export interface GrassRegion {
   readonly cols: number;
   readonly rows: number;
   readonly kind: KindCode;
-  /** A paddy's shade, by which its rice stands and has grown; 0 on other cover. */
+  /** A paddy's shade, by which its rice stands and has grown; how deep a fringe's valley is, over FRINGE_DROP_M; 0 on other cover. */
   readonly field: number;
-  /** How far (in rows, 0–1) a paddy's first row's cell starts before `x0`. */
+  /** How far (in rows, 0–1) a paddy's first row's cell starts before `x0`; where a fringe comes from ({@link fringeFrom}). */
   readonly ahead: number;
   /** Index of its first clump in the slot's draw. */
   readonly start: number;
@@ -138,7 +140,8 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
 
 /** The base density (clumps per m² at MIDDLE_BAND_MIN) of a kind on a preset. */
 function baseDensity(kind: KindCode, settings: GrassSettings): number {
-  const d = kind === GRASS_KIND.rice ? GRASS.density.rice : kind === GRASS_KIND.village ? GRASS.density.village : kind === GRASS_KIND.levee ? GRASS.density.levee : GRASS.density.grass;
+  const { density } = GRASS;
+  const d = kind === GRASS_KIND.rice ? density.rice : kind === GRASS_KIND.village ? density.village : kind === GRASS_KIND.levee ? density.levee : kind === GRASS_KIND.fringe ? density.fringe : density.grass;
   return d * (settings.dense ? GRASS.dense : 1);
 }
 
@@ -157,6 +160,23 @@ export function grassDensity(kind: KindCode, lateral: number, settings: GrassSet
   const thin = (MIDDLE_BAND_MIN / Math.max(lateral, MIDDLE_BAND_MIN)) ** falloffOf(kind);
   const fade = 1 - smoothstep(settings.rangeM * (1 - GRASS.fade), settings.rangeM, lateral);
   return baseDensity(kind, settings) * thin * fade;
+}
+
+/** The deepest valley a fringe can grow down (m), which its region's `field` is a share of. */
+const FRINGE_DROP_M = 8;
+
+/** Where a fringe comes from, packed in its region's `ahead`: over its valley's edge before `x0` or after `x1`, that far (m) before the region; or from the railway. */
+const fringeFrom = (side: 'railway' | 'start' | 'end', before = 0): number => (side === 'railway' ? 0 : (side === 'start' ? 0.25 : 0.6) + (0.25 * before) / GRASS_CREEP_M.valley);
+
+/** How much (0–1) of a fringe grows at a place in it, and how far below the land that lies (m). Mirrored by the shader's `fringe`. */
+function fringe(r: GrassRegion, x: number, lateral: number): { share: number; drop: number } {
+  const valley = r.ahead > 0.2;
+  const before = ((r.ahead - (r.ahead > 0.55 ? 0.6 : 0.25)) / 0.25) * GRASS_CREEP_M.valley;
+  const into = !valley ? lateral - r.l0 : before + (r.ahead > 0.55 ? r.x1 - x : x - r.x0);
+  const reach = valley ? GRASS_CREEP_M.valley * (0.25 + 0.75 * creep(lateral)) : GRASS_CREEP_M.forest * (0.2 + 0.8 * creep(x));
+  const share = 1 - smoothstep(0.4 * reach, reach, into);
+  const level = 1 - smoothstep(RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, lateral);
+  return { share, drop: valley ? r.field * FRINGE_DROP_M * level * smoothstep(0, RIVER_VALLEY_SIDE_M, into) : 0 };
 }
 
 /** How a ground strip's cover grows: rice (with grass levees), grass, a hamlet's yard grass, or nothing. */
@@ -300,7 +320,22 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
   const add = (d: Draft | null): void => {
     if (d) drafts.push(d);
   };
+  // Down a river valley's sides, from the land at each end of it.
+  for (const v of chunk.middle.rivers) {
+    const field = Math.min(v.depth / FRINGE_DROP_M, 0.99);
+    const wide = Math.min(GRASS_CREEP_M.valley, (v.x1 - v.x0) / 2);
+    for (const side of ['start', 'end'] as const) {
+      const from = side === 'start' ? v.x0 : v.x1 - wide;
+      const x0 = Math.max(from, 0);
+      const x1 = Math.min(from + wide, chunk.length);
+      const draft = gridDraft(x0, x1, MIDDLE_BAND_MIN, range, GRASS_KIND.fringe, settings);
+      if (draft) add({ ...draft, field, ahead: fringeFrom(side, side === 'start' ? x0 - v.x0 : v.x1 - x1) });
+    }
+  }
   for (const strip of chunk.middle.groundStrips) {
+    if ((strip.cover === 'forest' || strip.cover === 'grove') && strip.lateral0 <= MIDDLE_BAND_MIN) {
+      for (const [x0, x1] of clearSpans(strip.x0, strip.x1, blocked)) add(gridDraft(x0, x1, MIDDLE_BAND_MIN, Math.min(strip.lateral1, MIDDLE_BAND_MIN + GRASS_CREEP_M.forest), GRASS_KIND.fringe, settings));
+    }
     const kind = coverKind(strip.cover);
     if (kind === null || strip.lateral0 >= range) continue;
     const l0 = Math.max(strip.lateral0, MIDDLE_BAND_MIN);
@@ -363,12 +398,13 @@ function clumpKey(seed: number, i: number): number {
   return pcg((seed ^ pcg(i)) >>> 0);
 }
 
-/** Where a clump stands and how big it is: chunk-local `x`, lateral (m), its kind and its size (1 at MIDDLE_BAND_MIN). */
+/** Where a clump stands and how big it is: chunk-local `x`, lateral (m), its kind, its size (1 at MIDDLE_BAND_MIN) and how far below the land it stands (a fringe's, down a valley's side; m). */
 export interface Clump {
   readonly x: number;
   readonly lateral: number;
   readonly kind: KindCode;
   readonly size: number;
+  readonly drop: number;
 }
 
 /** The region holding clump `i`: the last whose first clump is at or before it. */
@@ -403,21 +439,22 @@ export function clumpAt(table: GrassTable, i: number, settings: GrassSettings): 
     const failed = hash24(clumpKey(table.seed, r.start + col * 1024 + Math.floor(row / 3)), 9) < RICE.gaps;
     const keep = (1 + THIN_SOFT) * (1 - smoothstep(settings.rangeM * (1 - GRASS.fade), settings.rangeM, lateral)) - hash24(key, 3);
     if (failed || !(keep > 0) || x < r.x0 || x > r.x1) return null;
-    return { x, lateral, kind: r.kind, size: smoothstep(0, THIN_SOFT, keep) * (lateral / MIDDLE_BAND_MIN) ** GRASS.growth };
+    return { x, lateral, kind: r.kind, size: smoothstep(0, THIN_SOFT, keep) * (lateral / MIDDLE_BAND_MIN) ** GRASS.growth, drop: 0 };
   }
   const dx = (r.x1 - r.x0) / r.cols;
   const dl = (r.l1 - r.l0) / r.rows;
   const x = r.x0 + (col + 0.5 + (hash24(key, 1) - 0.5) * GRASS.jitter) * dx;
   const lateral = r.l0 + (row + 0.5 + (hash24(key, 2) - 0.5) * GRASS.jitter) * dl;
-  const keep = grassDensity(r.kind, lateral, settings) * dx * dl - hash24(key, 3);
+  const { share, drop } = r.kind === GRASS_KIND.fringe ? fringe(r, x, lateral) : { share: 1, drop: 0 };
+  const keep = share * grassDensity(r.kind, lateral, settings) * dx * dl - hash24(key, 3);
   if (!(keep > 0)) return null;
   if (r.kind === GRASS_KIND.village) {
     for (const b of table.exclusions) if (x > b.x0 && x < b.x1 && lateral > b.l0 && lateral < b.l1) return null;
   }
   // The levees' grass stands at the band's very edge, on them: only the fields' rises out of the verge.
-  const edge = r.kind === GRASS_KIND.levee ? 1 : GRASS.edgeSize + (1 - GRASS.edgeSize) * smoothstep(MIDDLE_BAND_MIN, MIDDLE_BAND_MIN + GRASS.edgeM, lateral);
+  const edge = r.kind === GRASS_KIND.levee || r.kind === GRASS_KIND.fringe ? 1 : GRASS.edgeSize + (1 - GRASS.edgeSize) * smoothstep(MIDDLE_BAND_MIN, MIDDLE_BAND_MIN + GRASS.edgeM, lateral);
   const size = smoothstep(0, THIN_SOFT, keep) * edge * (lateral / MIDDLE_BAND_MIN) ** GRASS.growth;
-  return { x, lateral, kind: r.kind, size };
+  return { x, lateral, kind: r.kind, size, drop };
 }
 
 function glslFloat(value: number): string {
@@ -432,7 +469,7 @@ uniform vec4 uGrassExclusion[GRASS_MAX_EXCLUSIONS];
 uniform float uGrassExclusions;
 uniform float uGrassSeed;
 uniform float uGustOrigin;
-uniform vec4 uGrassDensity;
+uniform float uGrassDensity[5];
 uniform vec2 uGrassRange;
 uniform vec4 uBladeShape[3];
 uniform vec3 uBladeLean;
@@ -453,6 +490,7 @@ varying vec3 vWorld;
 ${SHADOW_VERTEX_GLSL}
 ${SUN_FLAT_GLSL}
 ${RELIEF_GLSL}
+${CREEP_GLSL}
 ${RICE_ROWS_GLSL}
 
 uint grassPcg(uint v) {
@@ -464,10 +502,22 @@ float grassHash(uint key, uint channel) {
   return float(grassPcg(key ^ grassPcg(channel)) >> 8u) / 16777216.0;
 }
 float grassDensity(float kind, float lateral) {
-  // Grass, a village's (2) and a levee's (3); the rice's is in its table.
-  float base = kind < 0.5 ? uGrassDensity.x : (kind < 2.5 ? uGrassDensity.z : uGrassDensity.w);
-  float thin = pow(GRASS_MIN / max(lateral, GRASS_MIN), kind > 2.5 ? RICE_FALLOFF : GRASS_FALLOFF);
-  return base * thin * (1.0 - smoothstep(uGrassRange.y, uGrassRange.x, lateral));
+  // The rice's is in its table.
+  float thin = pow(GRASS_MIN / max(lateral, GRASS_MIN), abs(kind - 3.0) < 0.5 ? RICE_FALLOFF : GRASS_FALLOFF);
+  return uGrassDensity[int(kind + 0.5)] * thin * (1.0 - smoothstep(uGrassRange.y, uGrassRange.x, lateral));
+}
+// How much of a fringe grows at (x, lateral) in its region, and how far below the land that lies: from
+// is where it comes from (fringeFrom), deep its valley.
+vec2 fringe(vec4 region, float from, float deep, float x, float lateral) {
+  if (from < 0.2) {
+    float reach = FRINGE_FOREST * (0.2 + 0.8 * creep(x));
+    return vec2(1.0 - smoothstep(0.4 * reach, reach, lateral - region.z), 0.0);
+  }
+  bool end = from > 0.55;
+  float into = (from - (end ? 0.6 : 0.25)) / 0.25 * FRINGE_VALLEY + (end ? region.y - x : x - region.x);
+  float reach = FRINGE_VALLEY * (0.25 + 0.75 * creep(lateral));
+  float level = 1.0 - smoothstep(VALLEY_LEVEL.x, VALLEY_LEVEL.y, lateral);
+  return vec2(1.0 - smoothstep(0.4 * reach, reach, into), deep * FRINGE_DROP * level * smoothstep(0.0, VALLEY_SIDE, into));
 }
 
 void main() {
@@ -499,6 +549,12 @@ void main() {
   float x = region.x + (float(col) + 0.5 + (grassHash(key, 1u) - 0.5) * GRASS_JITTER) * dx;
   float lateral = region.z + (float(row) + 0.5 + (grassHash(key, 2u) - 0.5) * GRASS_JITTER) * dl;
   float keep = grassDensity(kind, lateral) * dx * dl - grassHash(key, 3u);
+  float drop = 0.0;
+  if (kind > 3.5) {
+    vec2 grows = fringe(region, 2.0 * fract(grid.y), field, x, lateral);
+    keep = grows.x * grassDensity(kind, lateral) * dx * dl - grassHash(key, 3u);
+    drop = grows.y;
+  }
   bool rice = abs(kind - 1.0) < 0.5;
   float growth = 0.0;
   if (rice) {
@@ -524,7 +580,7 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // palette-guard: not a colour
     return;
   }
-  // The levees' grass and the rice stand whole at the band's very edge; the fields' rises out of the verge.
+  // The levees' grass, a fringe's and the rice stand whole at the band's very edge; the fields' rises out of the verge.
   float edge = rice || kind > 2.5 ? 1.0 : mix(GRASS_EDGE_SIZE, 1.0, smoothstep(GRASS_MIN, GRASS_MIN + GRASS_EDGE, lateral));
   float size = smoothstep(0.0, GRASS_THIN_SOFT, keep) * edge * pow(lateral / GRASS_MIN, GRASS_GROWTH);
   float shade = grassHash(key, 4u);
@@ -567,7 +623,7 @@ void main() {
   // A levee's grass grows from its slopes, which meet along its middle (render/parcels.ts); its one row of
   // cells runs along it.
   float over = cols > 1.5 ? (lateral - region.z) / (region.w - region.z) : (x - region.x) / (region.y - region.x);
-  float lift = kind > 2.5 ? GRASS_LEVEE_LIFT * (1.0 - abs(2.0 * over - 1.0)) : 0.0;
+  float lift = abs(kind - 3.0) < 0.5 ? GRASS_LEVEE_LIFT * (1.0 - abs(2.0 * over - 1.0)) : -drop;
   vec3 local = vec3(p.x, y + lift, -p.y);
 
   vec4 world = modelMatrix * vec4(local, 1.0);
@@ -665,8 +721,8 @@ export const CLUMP_TRIANGLES = GRASS.blades * 3;
 // Each look's grass quality, and the worlds' grass kinds that follow it.
 interface GrassRegistry {
   settings: GrassSettings;
-  /** Shared by every slot of the look: base densities (grass, rice, village, levees), the range and the fade's start (m), and the rice's range, which the ground reads (riceRows.ts). */
-  readonly density: IUniform<Vector4>;
+  /** Shared by every slot of the look: base densities (by GRASS_KIND), the range and the fade's start (m), and the rice's range, which the ground reads (riceRows.ts). */
+  readonly density: IUniform<number[]>;
   readonly range: IUniform<Vector2>;
   readonly rice: IUniform<number>;
   readonly kinds: Set<{ apply(): void }>;
@@ -680,7 +736,7 @@ function registryOf(look: object): GrassRegistry {
   if (!registry) {
     registry = {
       settings: OFF,
-      density: { value: new Vector4() },
+      density: { value: Object.values(GRASS_KIND).map(() => 0) },
       range: { value: new Vector2() },
       rice: riceRange(look),
       kinds: new Set(),
@@ -715,12 +771,7 @@ export function grassSettings(look: Look): GrassSettings {
 
 function writeShared(registry: GrassRegistry): void {
   const s = registry.settings;
-  registry.density.value.set(
-    baseDensity(GRASS_KIND.grass, s),
-    baseDensity(GRASS_KIND.rice, s),
-    baseDensity(GRASS_KIND.village, s),
-    baseDensity(GRASS_KIND.levee, s),
-  );
+  for (const kind of Object.values(GRASS_KIND)) registry.density.value[kind] = baseDensity(kind, s);
   registry.rice.value = s.rangeM;
   registry.range.value.set(s.rangeM, s.rangeM * (1 - GRASS.fade));
 }
@@ -866,6 +917,11 @@ const GRASS_DEFINES: Record<string, string> = {
   RICE_FROM: glslFloat(LEVEE_WIDTH_M + RICE_INSET_M),
   RICE_JITTER: `vec3(${[RICE_JITTER.along, RICE_JITTER.youngM, RICE_JITTER.fullM].map(glslFloat).join(', ')})`,
   GRASS_LEVEE_LIFT: glslFloat(LEVEE_HEIGHT_M),
+  FRINGE_FOREST: glslFloat(GRASS_CREEP_M.forest),
+  FRINGE_VALLEY: glslFloat(GRASS_CREEP_M.valley),
+  FRINGE_DROP: glslFloat(FRINGE_DROP_M),
+  VALLEY_LEVEL: `vec2(${glslFloat(RIVER_VALLEY_LEVEL_FROM_M)}, ${glslFloat(RIVER_VALLEY_LEVEL_TO_M)})`,
+  VALLEY_SIDE: glslFloat(RIVER_VALLEY_SIDE_M),
   GRASS_SWELL: glslFloat(LAND_SWELL),
   GRASS_FORM: glslFloat(LAND_FORM.blades),
   GRASS_TONE: glslFloat(LAND_FORM.tone),

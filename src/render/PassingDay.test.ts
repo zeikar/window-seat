@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_START_REST_S, HOUR_SWITCH_S } from '../config';
-import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
+import { GOLDEN_HOUR, SUMMER_DAY } from '../palette';
 import { DayClock, type DayLine } from '../sim/DayClock';
-import { copyHour, mixHours } from './hours';
+import { mixHours, mixSkiesInto, type Hour } from './hours';
 import { PassingDay } from './PassingDay';
 
 const LINE: DayLine = { hiddenAhead: () => 0, tunnelAhead: () => Infinity, stopAhead: () => Infinity };
@@ -18,9 +18,9 @@ function setup({ auto = true, atOnce = false, at = 0 } = {}) {
     LINE,
     { at },
   );
-  const name = (hour: Palette): string => (hour === SUMMER_DAY ? 'day' : hour === GOLDEN_HOUR ? 'golden' : 'between');
+  const name = (hour: Hour): string => (hour === SUMMER_DAY ? 'day' : hour === GOLDEN_HOUR ? 'golden' : 'between');
   const told: string[] = [];
-  const passes: { from: Palette; share: number; sun: number; quick: boolean }[] = [];
+  const passes: { from: Hour; share: number; sun: number; quick: boolean }[] = [];
   const mode = { atOnce };
   const inForce = mixHours(SUMMER_DAY, GOLDEN_HOUR, 0.3);
   const day = new PassingDay({
@@ -35,7 +35,7 @@ function setup({ auto = true, atOnce = false, at = 0 } = {}) {
         if (told.at(-1) !== way) told.push(way);
         passes.push({ from, share, sun, quick });
       },
-      copyTo: (out) => void copyHour(inForce, out),
+      copyTo: (out) => void mixSkiesInto(inForce, inForce, 0, out),
     },
   });
   const run = (seconds: number): void => {
@@ -68,7 +68,7 @@ describe('the passing day', () => {
     expect([day.auto, day.switching]).toEqual([false, true]);
     run(HOUR_SWITCH_S - 0.1);
     expect(told).toEqual(['between>golden']);
-    expect(passes[0]!.from).toEqual(inForce);
+    expect(passes[0]!.from).toEqual({ clear: inForce, rainy: inForce });
     let last = 0;
     for (const { share: at, sun, quick } of passes) {
       expect([sun, quick]).toEqual([at, true]);

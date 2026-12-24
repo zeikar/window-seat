@@ -21,7 +21,7 @@ import {
   type SurfaceKey,
   type SurfaceParams,
 } from '../materials';
-import { CARRIAGE } from '../palette';
+import { CARRIAGE, VILLAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { surfaceMaps } from './bakeMaps';
 import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
@@ -31,6 +31,7 @@ import { GLASS_BLENDING, INK_LEVELS, type Ink } from './post/edges';
 import { setWaterEnvMap } from './water/waterShading';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL } from './atmosphere/aerial';
+import { WET_GLSL } from './rain/wet';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
@@ -110,21 +111,41 @@ export interface SurfaceOptions {
    * What of the map is a lamp (#139), which comes on as the hour's `lampsOn` passes its moment
    * ({@link lampU} writes both into a texture coordinate): per kind, where the lit picture lies from
    * the unlit one (u, v), and how much the whole of it shines whatever the map's alpha says; and how
-   * strongly, once lit. None by default.
+   * strongly, once lit. Below 0, it is no lamp but film the day shines through, that strongly by daylight
+   * and less as the sky darkens (the hour's `paneSky`), with a lamp behind it as strong as the third number.
+   * None by default.
    */
   readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
 }
 
-/** How many kinds of lamp a map may hold, and how many moments a lamp may come on at. */
-export const LAMP_KINDS = 6;
+/**
+ * How many kinds of lamp a map may hold, and how many moments a lamp may come on at: as the evening goes
+ * on, and before it the few with which the day ends, at the golden hour ({@link EARLY}).
+ */
+export const LAMP_KINDS = 8;
 export const LAMP_MOMENTS = 32;
+export const LAMP_EARLY = 4;
+const LAMP_STEPS = LAMP_MOMENTS + LAMP_EARLY;
 const LAMP_U = 64;
 /** How long instanced lamps take to come on, one after another, as a share of the hour's `lampsOn`. */
 export const LAMP_SPREAD = 0.35;
 
-/** A lamp's `u` in its texture: `u` (0–1) with the lamp's kind and moment (0–1) written into its whole part. */
+/** The moments before the evening's, as {@link lampU} takes them: from −1 up to 0, which is the evening's first. */
+export const EARLY = -1;
+
+/** The hour's `lampsOn` from which the lamps cast light about them: only windows, which cast none, are lit before (render/lamps.ts). */
+export const LAMPS_CAST_FROM = 0.02;
+
+/** A lamp's `u` in its texture: `u` (0–1) with the lamp's kind and moment (0–1, or one before from {@link EARLY}) written into its whole part. */
 export function lampU(u: number, kind: number, moment: number): number {
-  return u - (LAMP_U + kind * LAMP_MOMENTS + Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1));
+  const step = moment < 0 ? LAMP_MOMENTS + Math.min(Math.floor((moment - EARLY) * LAMP_EARLY), LAMP_EARLY - 1) : Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1);
+  return u - (LAMP_U + kind * LAMP_STEPS + step);
+}
+/** The hour's `lampsOn` at which the lamp written in a `u` comes on, or null where it holds none: as the vertex shader has it, instanced lamps aside. */
+export function lampOnAt(u: number): number | null {
+  if (u >= 1 - LAMP_U) return null;
+  const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
+  return moment < 1 ? LAMPS_CAST_FROM + 0.95 * moment : 0.096 * moment - 0.093;
 }
 const NO_LAMPS: readonly Vector4[] = Array.from({ length: LAMP_KINDS }, () => new Vector4());
 
@@ -306,6 +327,7 @@ uniform vec3 uBounce;
   uniform vec4 uLamps[${LAMP_KINDS}];
   uniform float uLampWash;
   uniform vec3 uPaneSky;
+  uniform vec3 uFilmLamp;
   flat varying vec2 vGlow;
   flat varying vec3 vPane;
 #endif
@@ -353,18 +375,25 @@ void main() {
     if (vUv.x < -${LAMP_U - 1}.0) {
       float lamp = -floor(vUv.x) - ${LAMP_U}.0;
       vUv.x = fract(vUv.x);
-      vec4 kind = uLamps[int(lamp / ${LAMP_MOMENTS}.0)];
-      float moment = mod(lamp, ${LAMP_MOMENTS}.0) / ${LAMP_MOMENTS}.0;
+      vec4 kind = uLamps[int(lamp / ${LAMP_STEPS}.0)];
+      float moment = mod(lamp, ${LAMP_STEPS}.0) / ${LAMP_MOMENTS}.0;
       #ifdef USE_INSTANCING
         // A thing of many instances: each its own moment, by where it stands.
         vec2 at = instanceMatrix[3].xz;
         if (dot(at, at) > 0.0) moment = ${LAMP_SPREAD} * fract(0.618 * at.x + 0.371 * at.y);
       #endif
-      float on = step(0.02 + 0.95 * moment, uLampsOn);
+      // From 1 on, the moments before the evening's: the day's last, all of them past by LAMPS_CAST_FROM.
+      float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;
       vGlow = vec2(on * kind.w, kind.z);
+      if (kind.w < 0.0) {
+        const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+        float day = dot(uPaneSky, luma);
+        vGlow = vec2(on * kind.z - kind.w * day * day, 0.0);
+        vPane = mix(vPane, uFilmLamp, on * step(1e-3, kind.z));
+      }
       // A pane not lit has the hour's sky lying in it.
-      if (lamp >= ${LAMP_MOMENTS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
+      if (lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
   #endif
   #ifdef SURFACE_NORMAL_MAP
@@ -578,6 +607,7 @@ ${SURFACE_BRDF_GLSL}
 ${SURFACE_MAPS_GLSL}
 ${SURFACE_SHADOW_GLSL}
 ${SURFACE_HOOKS_GLSL}
+${WET_GLSL}
 
 void main() {
   vec3 base = uBaseColor;
@@ -643,6 +673,17 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  // Wet by the rain (render/rain/wet.ts): what lies open to the sky most, and its puddles mirror it.
+  if (uWet > 0.0 && uEnvSky > 0.5) {
+    float up = smoothstep(0.35, 0.9, n.y);
+    float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
+    color = soaked(color, wet, 1.0 - up);
+    if (up > 0.0) {
+      color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
+      if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
+    }
+  }
 
   #ifdef USE_SURFACE_MAP
     color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
@@ -724,6 +765,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       ...skyColorUniforms(look),
       ...(options.light ? { uSunDir: { value: options.light } } : {}),
       ...options.lightColors,
+      ...(options.lightColors ? { uRampLevels: look.uniforms.uOwnRampLevels } : {}),
       uBaseColor: typeof options.color === 'object' ? options.color : { value: new Color(options.color ?? surfaceAlbedo(surface)) },
       uRoughness: { value: row.roughness },
       uMetalness: { value: row.metalness },
@@ -733,7 +775,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
-      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 } } : {}),
+      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 }, uFilmLamp: { value: new Color(VILLAGE.windowLit[1]) } } : {}),
       ...(options.cabin
         ? {
             ...options.cabin.uniforms,
@@ -972,7 +1014,7 @@ export function shadeDiffuse(
 ): Color {
   const row: SurfaceParams = SURFACES[surface];
   const u = lightColors ?? look.uniforms;
-  const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness);
+  const level = surfaceRampLevel(look, clamp01(nDotL), row.rampSoftness) * (lightColors ? 1 : 1 - look.palette.cloudCover);
   const lift = look.uniforms.uShadowLift.value;
   const shaded = 1 - level;
   const tint = u.uShadowTint.value;

@@ -11,7 +11,9 @@ import {
   FURROW_WANDER,
   GARDEN_ROW_M,
   GROUND_TILE_M,
+  GRASS_CREEP_M,
   LAND_SWELL,
+  MIDDLE_BAND_MIN,
   LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
   RICE,
@@ -33,7 +35,8 @@ import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './at
 import { RELIEF_LAYER } from './bakeMaps';
 import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
-import { RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
+import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
+import { WET_GLSL } from './rain/wet';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -159,8 +162,10 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
 ${RELIEF_GLSL}
+${CREEP_GLSL}
 ${RICE_ROWS_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
+${WET_GLSL}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
 float inkLine(float e) {
@@ -270,8 +275,17 @@ void main() {
     form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
   }
   float level = clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + form) * sunLit, 0.0, 1.0);
+  // Along the railway the verge's grass has grown in under the first trees, in tongues ragged with its
+  // grain, in the near band's smaller tiles as it is there: neither ends on a line.
+  float grown = 0.0;
+  vec3 turf = vec3(0.0);
+  if (vKind > 9.5 && -vWorld.z < MIDDLE_FROM + CREEP_M) {
+    turf = texture2D(uGrass, vUv * (FIELD_TILE / GROUND_TILE)).rgb * uGrassTint;
+    float reach = CREEP_M * (0.1 + 0.85 * creep(vUv.x * FIELD_TILE));
+    grown = 1.0 - smoothstep(-0.35, 0.35, -vWorld.z - MIDDLE_FROM - reach + 4.0 * (turf.g - uGrassMid.g) + 0.8 * clumps.y);
+  }
   // Under the trees the sun comes in low between the trunks and lies in pools on the drifts.
-  if (vKind > 9.5) level = mix(level, 1.0, FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
+  if (vKind > 9.5) level = mix(level, 1.0, (1.0 - grown) * FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
   vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint * vSky;
   vec3 grass = texture2D(uGrass, vUv).rgb * uGrassTint;
@@ -286,6 +300,7 @@ void main() {
     vec2 toBank = min(vLocal, vSize - vLocal) - uLeveeWidth;
     mirror.w *= smoothstep(0.0, 1.0, min(toBank.x * CLOUD_BANK.x, toBank.y * CLOUD_BANK.y));
     color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, mirror, sunLit);
+    if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
@@ -321,7 +336,7 @@ void main() {
     // The floor of a forest or a grove (10): moss and fern, with drifts of leaf litter.
     float grain = (grass.r + grass.g + grass.b) / 3.0;
     float litter = smoothstep(-0.35, 0.45, clumps.y + 1.6 * (grain - 0.4));
-    color = mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain) * light + lift;
+    color = mix(mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain), mix(uGrassMid, turf, 0.7) * uFieldTint[1], grown) * light + lift;
   } else if (vKind > 7.5) {
     // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
     // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
@@ -385,6 +400,7 @@ void main() {
       // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
       vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
       color = 0.7 * waterShade(slope, vWorld - cameraPosition, uDitchWater * light * 0.8 + lift, uPaddyFinish, uPaddyMirror, 0.0);
+      if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     } else {
       color = base * light + lift;
     }
@@ -410,6 +426,19 @@ void main() {
     float levee = 1.0 - smoothstep(width - aa, width + aa, e);
     vec3 bank = vKind < 0.5 ? uFieldTint[0] : uFieldTint[2];
     color = mix(color, grass * bank * light + lift, levee);
+  }
+
+  // Wet by the rain (render/rain/wet.ts): roads and bare earth shine, grass and soil only darken.
+  if (uWet > 0.0 && vKind > 0.5 && (vKind < 4.5 || vKind > 5.5)) {
+    float wet = uWet * rainOn(vWorld);
+    bool bare = vKind > 1.5 && vKind < 4.5;
+    float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : 0.0;
+    color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
+    if ((bare || (vKind > 7.5 && vKind < 8.5)) && n.y > 0.5) {
+      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : 0.6;
+      color = wetGround(color, vWorld, max(normalize(cameraPosition - vWorld).y, 0.0), gloss, wet);
+      if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * gloss * wet * rainRings(linePlace(vWorld));
+    }
   }
 
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
@@ -457,6 +486,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
+      MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
+      CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
     },
     uniforms: {
       ...skyColorUniforms(look),

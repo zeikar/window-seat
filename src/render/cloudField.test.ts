@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, SUN_DISC_RADIUS_DEG } from '../config';
+import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, RAIN_LANES, SUN_DISC_RADIUS_DEG } from '../config';
 import { CLOUD_PLACE_SIZE, CloudField, isSoft } from './cloudField';
 
 type Cloud = ReturnType<CloudField['clouds']>[number];
@@ -121,6 +121,30 @@ describe('the clouds’ places', () => {
     // Looking down at the seats, none.
     field.look(0, 30, -40, -4, false);
     expect(field.inView).toBe(0);
+  });
+
+  it('close the sky over only when asked to: under a clear one the rain clouds are not there, and closed they leave no gap', () => {
+    for (const lane of RAIN_LANES) expect(360 % lane.pitchDeg).toBe(0);
+    for (const seed of [7, 11, 4914]) {
+      const field = new CloudField(seed);
+      const bare = new CloudField(seed, CLOUD_LANES);
+      for (const d of [0, 9000, 70_000]) {
+        field.closing = false;
+        field.look(0, 40, -16, 16, field.move(d, 0));
+        bare.look(0, 40, -16, 16, bare.move(d, 0));
+        expect(field.clouds()).toEqual(bare.clouds());
+        expect(field.inView).toBe(bare.inView);
+        const n = bare.inView * CLOUD_PLACE_SIZE;
+        for (const of of ['places', 'tiles', 'looks'] as const) expect(field.view[of].subarray(0, n)).toEqual(bare.view[of].subarray(0, n));
+        field.closing = true;
+        expect(field.look(0, 40, -16, 16, false)).toBe(true);
+        const rain = field.clouds().slice(bare.clouds().length);
+        for (let azimuth = -36; azimuth <= 36; azimuth += 2) {
+          const over = rain.filter((c) => Math.abs(c.azimuth - azimuth) < c.span / 2 && c.top > 11);
+          expect(over.length, `seed ${seed}, ${d} m, ${azimuth}°`).toBeGreaterThan(0);
+        }
+      }
+    }
   });
 
   it('are written over in place: a move makes no new arrays, and says when a place changed', () => {

@@ -35,7 +35,7 @@ import {
   surfaceNormalStrength,
   WINDOW_GLOW,
 } from '../materials';
-import { ALBEDO, GOLDEN_HOUR, NEUTRAL_ALBEDO, NIGHT, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
+import { ALBEDO, DUSK, GOLDEN_HOUR, NEUTRAL_ALBEDO, NIGHT, type Palette, SUMMER_DAY, VILLAGE } from '../palette';
 import {
   applyPalette,
   createLightColors,
@@ -47,7 +47,11 @@ import {
   fresnel90,
   ggxD,
   LAMP_KINDS,
+  EARLY,
+  LAMP_EARLY,
   LAMP_MOMENTS,
+  LAMPS_CAST_FROM,
+  lampOnAt,
   lampU,
   outlineClip,
   outlineColor,
@@ -73,6 +77,7 @@ import {
   type LightColorUniforms,
   type Look,
 } from './surface';
+import { HOUSE_LAMPS } from './houseMesh';
 import { getBakedTextures } from './bake';
 import { INK_LEVELS } from './post/edges';
 import { CpuSkySh, createSh, evalSh, skyLightSh } from './light/ibl';
@@ -774,6 +779,17 @@ void main() {
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
+  // Wet by the rain (render/rain/wet.ts): a term of its own the mirrors leave out, dry weather's 0.
+  if (uWet > 0.0 && uEnvSky > 0.5) {
+    float up = smoothstep(0.35, 0.9, n.y);
+    float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
+    color = soaked(color, wet, 1.0 - up);
+    if (up > 0.0) {
+      color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
+      if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
+    }
+  }
+
   #ifdef USE_SURFACE_MAP
     color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
   #endif
@@ -985,25 +1001,45 @@ describe('the shader, pinned to its CPU mirror', () => {
       'if(vUv.x<-63.0){',
       'float lamp=-floor(vUv.x)-64.0;',
       'vUv.x=fract(vUv.x);',
-      'vec4 kind=uLamps[int(lamp/32.0)];',
-      'float moment=mod(lamp,32.0)/32.0;',
-      'float on=step(0.02+0.95*moment,uLampsOn);',
+      'vec4 kind=uLamps[int(lamp/36.0)];',
+      'float moment=mod(lamp,36.0)/32.0;',
+      'float on=step(moment<1.0?0.02+0.95*moment:0.096*moment-0.093,uLampsOn);',
       'vUv+=on*kind.xy;',
       'vGlow=vec2(on*kind.w,kind.z);',
-      'if(lamp>=32.0 && vGlow.x<=0.0)vPane=uPaneSky;',
+      'if(lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
     ]) expect(vertex, step).toContain(step);
-    for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [0, 0.3, 0.99, 1]) {
+    for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [EARLY, -0.6, -1e-9, 0, 0.3, 0.99, 1]) {
       // As a 32-bit float holds it.
       const written = Math.fround(lampU(u, kind, moment));
       const lamp = -Math.floor(written) - 64;
-      expect([Math.floor(lamp / LAMP_MOMENTS), lamp % LAMP_MOMENTS]).toEqual([kind, Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1)]);
+      const step = lamp % (LAMP_MOMENTS + LAMP_EARLY);
+      expect(Math.floor(lamp / (LAMP_MOMENTS + LAMP_EARLY))).toBe(kind);
+      expect(step).toBe(moment < 0 ? LAMP_MOMENTS + Math.floor((moment + 1) * LAMP_EARLY) : Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1));
       expect(written - Math.floor(written)).toBeCloseTo(u, 4);
-      // None is lit at an hour without lamps, and all are by night.
-      expect(0.02 + (0.95 * (lamp % LAMP_MOMENTS)) / LAMP_MOMENTS).toBeGreaterThan(GOLDEN_HOUR.lampsOn);
-      expect(0.02 + (0.95 * (lamp % LAMP_MOMENTS)) / LAMP_MOMENTS).toBeLessThan(NIGHT.lampsOn);
+      // None is lit by day, the first few alone by the golden hour, which cast no light, and all by night.
+      const on = lampOnAt(written)!;
+      expect(on).toBeCloseTo(step < LAMP_MOMENTS ? 0.02 + (0.95 * step) / LAMP_MOMENTS : (0.096 * step) / LAMP_MOMENTS - 0.093, 12);
+      expect(on).toBeGreaterThan(SUMMER_DAY.lampsOn);
+      expect(on).toBeLessThan(NIGHT.lampsOn);
+      if (moment < 0) expect(on).toBeLessThan(GOLDEN_HOUR.lampsOn);
+      else expect(on).toBeGreaterThanOrEqual(LAMPS_CAST_FROM);
+      expect(GOLDEN_HOUR.lampsOn).toBeLessThan(LAMPS_CAST_FROM);
     }
     // A thing with no lamps takes no notice of them: no u of a texture comes near.
     expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));
+  });
+
+  it('lets the day through a greenhouse’s film, and shines no light of its own but a faint lamp’s (#194)', () => {
+    const vertex = normaliseGlsl(createSurfaceMaterial(look, 'stainless').vertexShader);
+    expect(vertex).toContain('float day=dot(uPaneSky,luma);vGlow=vec2(on*kind.z-kind.w*day*day,0.0);');
+    const film = HOUSE_LAMPS.filter((k) => k.w < 0);
+    // By day and in the golden hour all of it; at dusk and by night no more than a breath of the sky.
+    const day = (p: Palette): number => luma(linear(p.paneSky)) ** 2;
+    for (const p of [SUMMER_DAY, GOLDEN_HOUR]) expect(day(p)).toBeCloseTo(1, 12);
+    for (const p of [DUSK, NIGHT]) expect(-film[0]!.w * day(p)).toBeLessThan(0.2);
+    // Its lamp stays under what blooms, and under a house's window.
+    expect(film.map((k) => k.z)).toEqual([0, WINDOW_GLOW / 6]);
+    expect(luma(linear(VILLAGE.film[3])) * (WINDOW_GLOW / 6 + 0.2)).toBeLessThan(BLOOM.threshold);
   });
 
   it('mirrors the pinned constants on the CPU', () => {

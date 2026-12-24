@@ -1,11 +1,12 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { FIELD_TILE_M, LAND_SWELL, SURF_WIDTH_M } from '../config';
+import { FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SURF_WIDTH_M } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
-import { RELIEF_GLSL } from './relief';
+import { WET_GLSL } from './rain/wet';
+import { CREEP_GLSL, RELIEF_GLSL } from './relief';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -68,6 +69,7 @@ uniform vec3 uSurfColor;
 uniform vec3 uMeadow;
 uniform vec3 uGrassMid;
 uniform vec3 uGrassTint;
+uniform vec3 uFieldTint[3];
 uniform vec3 uSandTint;
 uniform vec3 uWetSand;
 uniform float uSandTile;
@@ -84,7 +86,9 @@ ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
 ${RELIEF_GLSL}
+${CREEP_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
+${WET_GLSL}
 
 void main() {
   // Derivatives first, in uniform control flow.
@@ -99,8 +103,14 @@ void main() {
   // meadow, seen from high above, in broad swells (not on Low, for its cost); water is level.
   bool sandy = vKind < 1.5;
   float form = 0.0;
+  // Over the edge of a valley the land's own grass runs on, some way down its side and here more, there less.
+  float land = 0.0;
+  if (vKind > 1.5 && vEdge < CREEP_M) land = 1.0 - smoothstep(0.35, 1.0, vEdge / (CREEP_M * (0.3 + 0.7 * creep(vLocal.y))));
+  // It lies there as flat as before the edge, so a low sun leaves the slope along the tongues too and not along a rule.
+  n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land)); // palette-guard: not a colour
   #ifdef SURFACE_ENV_MAP
     if (vKind > 0.5) form = (sandy ? FORM_SAND : FORM_MEADOW) * landForm(landClumps(vLocal, sandy ? 1.0 : MEADOW_SWELL));
+    if (land > 0.0) form = mix(form, FORM_GRASS * landForm(landClumps(vLocal, 1.0)), land);
   #else
     if (vKind > 0.5 && sandy) form = FORM_SAND * landForm(landClumps(vLocal, 1.0));
   #endif
@@ -117,6 +127,7 @@ void main() {
     float shallow = max(exp(-max(vEdge, 0.0) * 0.04), clamp(1.2 * steep - 0.08, 0.0, 0.8));
     vec3 body = mix(uDeep, uShallow, shallow) * light + lift;
     color = waterShade(waterSlope(vLocal, uWave), ray, body, uFinish, uMirror, sunLit);
+    if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // Surf along the waterline, its edge rolling back and forth.
     float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
     float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - edgeWidth, uSurfWidth * (0.75 + wobble) + edgeWidth, vEdge);
@@ -129,8 +140,15 @@ void main() {
   } else {
     // Meadow: grass strokes softened into a flat, lush green.
     vec3 grass = texture2D(uGrass, vLocal / uGrassTile).rgb * uGrassTint;
-    color = mix(uGrassMid, grass, 0.45) * uMeadow * light + lift;
+    vec3 meadow = mix(uGrassMid, grass, 0.45) * uMeadow;
+    // The land's, as render/worldMaterials.ts has it: the verge's, or by the line the embankment's, in its smaller tiles.
+    float far = smoothstep(MIDDLE_FROM - 1.0, MIDDLE_FROM + 1.0, vLocal.y);
+    if (land > 0.0 && far < 1.0) grass = mix(texture2D(uGrass, vLocal / GROUND_TILE).rgb * uGrassTint, grass, far);
+    vec3 verge = mix(uGrassMid, grass, 0.7) * mix(uFieldTint[0], uFieldTint[1], mix(1.0, 0.5, far));
+    color = mix(meadow, verge, land) * light + lift;
   }
+  // Wet by the rain (render/rain/wet.ts).
+  if (uWet > 0.0 && vKind > 0.5) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -152,7 +170,8 @@ export interface WatersideOptions {
 /**
  * A waterside material. Geometry attributes: `position`, `normal`; `uv` the position in metres
  * (chunk-local x, lateral); `aKind` SURFACE_WATER, SURFACE_SAND or SURFACE_MEADOW; `aEdge` the
- * distance from the waterline (m), positive out over the water and negative up the beach.
+ * distance from the waterline (m), positive out over the water and negative up the beach, but on a
+ * meadow how far in from its edge (m), where the land's own grass runs on into it.
  * Call `advanceWater` once a frame to move the water.
  */
 export function createWatersideMaterial(look: Look, textures: BakedTextures, options: WatersideOptions): ShaderMaterial {
@@ -183,6 +202,10 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
     defines: {
       FORM_SAND: LAND_FORM.sand.toFixed(3),
       FORM_MEADOW: LAND_FORM.meadow.toFixed(3),
+      FORM_GRASS: LAND_FORM.grass.toFixed(3),
+      CREEP_M: GRASS_CREEP_M.valley.toFixed(1),
+      MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
+      GROUND_TILE: GROUND_TILE_M.toFixed(1),
       MEADOW_SWELL: LAND_SWELL.toFixed(1),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
     },

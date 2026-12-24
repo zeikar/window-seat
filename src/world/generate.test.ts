@@ -317,7 +317,7 @@ describe('continuity across chunk boundaries', () => {
         let previous = ridgeHeight(seed, layer, 0);
         for (let d = 0.5; d < 2000; d += 0.5) {
           const h = ridgeHeight(seed, layer, d);
-          const scale = ridgeScale(seed, d);
+          const scale = ridgeScale(seed, d, layer);
           expect(h).toBeGreaterThanOrEqual(spec.minHeight * scale);
           expect(h).toBeLessThanOrEqual(spec.maxHeight * scale * (1 + (MOUNTAIN_RIDGE_RAISE[layer] ?? 0)));
           expect(Math.abs(h - previous)).toBeLessThan(0.5);
@@ -333,7 +333,7 @@ describe('continuity across chunk boundaries', () => {
       // Its mean height over each 200 m, about what the window shows of it, off the coasts.
       const means: number[] = [];
       for (let from = 0; from < 20_000; from += 200) {
-        if (ridgeScale(seed, from) < 1 || ridgeScale(seed, from + 200) < 1) continue;
+        if (ridgeScale(seed, from, 0) < 1 || ridgeScale(seed, from + 200, 0) < 1) continue;
         let sum = 0;
         for (let d = 0; d < 200; d += step) sum += ridgeHeight(seed, 0, from + d);
         means.push(sum / (200 / step));
@@ -354,7 +354,7 @@ describe('continuity across chunk boundaries', () => {
         let previous = ridgeHeight(seed, layer, coast.start - 300);
         for (let d = coast.start - 300; d < coast.end + 300; d += 1) {
           const h = ridgeHeight(seed, layer, d);
-          expect(h).toBeLessThanOrEqual(spec.maxHeight * ridgeScale(seed, d) + 1e-9);
+          expect(h).toBeLessThanOrEqual(spec.maxHeight * ridgeScale(seed, d, layer) + 1e-9);
           expect(Math.abs(h - previous)).toBeLessThan(2);
           previous = h;
         }

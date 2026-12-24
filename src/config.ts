@@ -500,6 +500,25 @@ export const CLOUD_LANES: readonly CloudLane[] = [
   { kind: 'bank', pitchDeg: 72, jitterDeg: 16, share: 0.6, scale: [0.7, 1.15], footDeg: [0, 0.8], driftDegPerKm: 2.9, windDegPerMin: 0.3, haze: 0.05, opacity: 1 },
   { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.7, scale: [0.7, 1.3], footDeg: [6.5, 13], driftDegPerKm: 3.4, windDegPerMin: 0.9, haze: 0, opacity: 0.95 },
 ];
+
+/** One lane of the cloud that closes the sky over (#189): large soft masses, one before the other. */
+export interface RainLane extends CloudLane {
+  /** How light its clouds are (0–1): of their colours, from the deepest shade to the brightest light. */
+  readonly tone: readonly [number, number];
+  /** How far the sky has closed over as they come (0–1): each within its own moment, and over CLOUD_CLOSE_OVER. */
+  readonly comes: readonly [number, number];
+}
+export const RAIN_LANES: readonly RainLane[] = [
+  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5] },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5] },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4] },
+];
+/** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
+export const RAIN_STRETCH = 1.8;
+/** Over how much of the closing a cloud comes, from none of it to all. */
+export const CLOUD_CLOSE_OVER = 0.45;
+/** Between how much of the closing (0–1) the clouds of a clear sky go. */
+export const CLOUD_GONE_BY = [0.3, 0.85] as const;
 /** Where a ride's first tower stands as it sets off (deg from straight out): a ride always begins with one in view. */
 export const CLOUD_FIRST_TOWER_DEG = -14;
 /** How high its top is (deg): just inside the window's upper edge, so it is as large as the window shows whole. */
@@ -1077,11 +1096,26 @@ export const BRIDGE_ABUTMENT_HALF_WIDTH = 3.2;
 // Where the coast weight (world/biomes.ts) passes COAST_SEA_THRESHOLD, the sea comes in from
 // beyond the far band: its waterline closes in continuously as the weight rises, from
 // SEA_OUTER_M at the threshold to SHORE_NEAR_M in the coast's core, with a sand beach on its
-// landward side and a low sea wall behind the beach. The far ridges scale with
-// (1 − coast weight), so in a coast's core the sea runs out to the horizon.
+// landward side and a low sea wall behind the beach. The far ridges run down to it in
+// headlands (HEADLANDS), so in a coast's core the sea runs out to the horizon.
 
 /** Coast weight above which the sea is present. */
 export const COAST_SEA_THRESHOLD = 0.5;
+/**
+ * How each far ridge layer (RIDGE_LAYERS) comes down to the sea at a coast's either end: it falls
+ * from its whole height `inlandM` before the coast's edge to its point `outM` past it (never past
+ * HEADLAND_MOST of the coast), each a headland's own by up to HEADLAND_SPREAD of it, over hills and
+ * saddles about `knollM` long that take up to `bite` of its height. The farther the longer: the window
+ * shows kilometres of a far one, and over a short fall it would look sawn off.
+ */
+export const HEADLANDS: readonly { readonly inlandM: number; readonly outM: number; readonly knollM: number; readonly bite: number }[] = [
+  { inlandM: 220, outM: 150, knollM: 60, bite: 0.45 },
+  { inlandM: 380, outM: 170, knollM: 95, bite: 0.55 },
+  { inlandM: 800, outM: 230, knollM: 190, bite: 0.65 },
+  { inlandM: 1300, outM: 300, knollM: 330, bite: 0.7 },
+];
+export const HEADLAND_SPREAD = 0.3;
+export const HEADLAND_MOST = 0.3;
 /** Lateral distance of the waterline where the coast weight is 1 (m). */
 export const SHORE_NEAR_M = 55;
 /**
@@ -1387,6 +1421,11 @@ export const LAND_SWELL = 4;
 /** How much broader the forest floor's drifts of moss and litter are than those clumps. */
 export const FOREST_SWELL = 2;
 /**
+ * How far (m) the grass before it grows in over another ground, at the most, in tongues (render/relief.ts, creep): the
+ * railway's verge under the first trees of a forest or a grove, and the land's down the side of a river valley.
+ */
+export const GRASS_CREEP_M = { forest: 5, valley: 8 } as const;
+/**
  * A dry field's furrows: their spacing (m), along the line, so that they never strobe as the train
  * passes; they fade out where they are too narrow to draw.
  */
@@ -1466,6 +1505,7 @@ export const RICE = {
  * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
  * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields and the
  *   embankment's verge; rice tufts, in a full field's rows (RICE); the village's yards; the levees;
+ *   the fringe that grows in over a forest's edge or down a valley's side (GRASS_CREEP_M);
  * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
  *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
  * - `fade`: the last share of the range over which the clumps thin to none; `edgeM`: how far
@@ -1488,7 +1528,7 @@ export const RICE = {
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
-  density: { grass: 4, rice: 7, village: 2, levee: 9 },
+  density: { grass: 4, rice: 7, village: 2, levee: 9, fringe: 4 },
   falloff: 1.2,
   growth: 0.6,
   fade: 0.25,
@@ -1627,9 +1667,9 @@ export const TUNNEL_HILL_PEAK_MAX = 48;
 export const TUNNEL_HILL_VARIATION = 0.15;
 /**
  * Beyond a portal, the hill's flank reaches TUNNEL_HILL_FLANK_START_M along the line just beyond
- * the portal face's edge, and this many metres more per metre further out (m/m). Up to the
- * face's edge (where the poles and the fence stand) it reaches nowhere: there the hill ends at
- * the face.
+ * the portal face's edge, where a wing wall of its stone holds it back, and this many metres more
+ * per metre further out (m/m). Up to the face's edge (where the poles and the fence stand) it
+ * reaches nowhere: there the hill ends at the face.
  */
 export const TUNNEL_HILL_FLANK_START_M = 5;
 export const TUNNEL_HILL_FLANK_RUN = 1.2;
@@ -1642,8 +1682,8 @@ export const TUNNEL_HILL_SINK_M = 1;
  * are (`topsM`) and how much light they have (`shade`); how near the portal face's edge a crown may
  * come (`clearM`); how much of the stands are sugi, and how long a stand is (m); the share of the
  * cells without a tree that hold a mound of undergrowth (`scrub`); the hill's height along which the
- * band of scrub at its foot runs (`footM`); the bushes and young trees on the bank beside a portal's
- * face (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
+ * band of scrub at its foot runs (`footM`); the bushes over the wing wall beside a portal's
+ * face and the young trees behind it (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
  * a tree is let into the slope for (`seat`), and how many of them nearer the eye its card is drawn, clear
  * of the slope (`clearOfSlope`); and how far to the side the train can see (a tangent, to a
  * 21:9 window's edge).
@@ -2511,8 +2551,8 @@ export const STEAD_FRONT_SHARE = [0.4, 0.68] as const;
 /** A white kei truck and a stack of crates (m), and the share of farmsteads with a truck in the yard. */
 export const KEI_TRUCK = { length: 3.4, width: 1.48, height: 1.8, share: 0.5 } as const;
 export const CRATES = { length: 1.9, width: 1.2, height: 1.35 } as const;
-/** A greenhouse (m): its width, its height, how high its sides stand before they bend over, the gap to the next, and the odds of one, two or three side by side. */
-export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, odds: [0.15, 0.45, 0.4] } as const;
+/** A greenhouse (m): its width, its height, how high its sides stand before they bend over, the gap to the next, the odds of one, two or three side by side, and the share with a lamp left on in the evening. */
+export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, odds: [0.15, 0.45, 0.4], lampShare: 0.16 } as const;
 
 /**
  * Power lines on lattice towers (world/pylons.ts): now and then one comes over the hills, passes the
@@ -2549,4 +2589,65 @@ export const PYLON = {
   wireSegments: 6,
   /** Past this far out (m) its towers and wires are drawn plainer. */
   plainM: 420,
+} as const;
+
+/**
+ * The weather (#189, sim/Weather.ts): a spell of rain drifts over the line now and then. Each `cellM` of line has one
+ * by the odds of `share`, its rain `lengthM` long. The sky closes over `closeM` before the first drops and opens as slowly after the
+ * last; the rain itself comes and goes over `edgeM`, and swells and slackens every `swellM`, never below `least`. None falls before `clearM`,
+ * so a ride opens under a clear sky. At 60 km/h a kilometre is a minute.
+ */
+export const RAIN_SPELL = { cellM: 16_000, share: 0.65, lengthM: [4000, 7000], closeM: 1800, edgeM: 700, swellM: 900, least: 0.45, clearM: 7000 } as const;
+/** The ground is wet through after `soakS` of full rain, and dry again `dryS` after it (s). */
+export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
+/** How long the weather a rider chooses takes to come (s): the sky, and the rain, which waits until the sky is half closed. */
+export const WEATHER_SWITCH = { skyS: 6, rainS: 8 } as const;
+/** The sky's colours close over by this much at a time (render/LiveHour.ts), some ten times a second as a spell comes: a level of a colour at most. */
+export const WEATHER_STEP = 0.001;
+
+/**
+ * The rain on the window (#190, sim/GlassRain.ts), in metres of glass; it steps `stepS` at a time, whatever the frame rate.
+ * - `perS`: drops that land in a second of the heaviest rain; `radius`: from the smallest to the largest, most of them small;
+ * - `cluster`: the share of them that lands near the one before, and how near (m);
+ * - `dryMS`: how fast one dries (m of its radius a second), so many times as fast by `dryWind` m/s of ride, and `dryAfter` times once
+ *   no rain falls;
+ * - `lean`: the speed (m/s) at which the wind along the glass pulls as hard as the drop's own weight: standing they run down, at a
+ *   line's speed back, nearly level; `turnS`: how soon they follow it;
+ * - `start`: how many begin to run in a second of the heaviest rain, standing and at `atSpeed`, and from what radius up;
+ * - `run`: how fast a runner goes (m/s) standing, and more for every m/s of the ride; `loss`: the radius it leaves behind on each metre;
+ *   `wipes`: how wide it clears the glass on its way, against itself;
+ * - `wander`: how far it strays from its way (rad), standing and at speed, over how many metres of it;
+ * - `trail`: how long its wake shows (s), and the drops it leaves in it: how far apart (m), and their radius.
+ */
+export const GLASS_RAIN = {
+  stepS: 1 / 60,
+  perS: 17,
+  radius: [0.0048, 0.0225],
+  cluster: { share: 0.45, m: 0.045 },
+  dryMS: 0.00022,
+  dryWind: 24,
+  dryAfter: 5,
+  lean: 9,
+  turnS: 0.6,
+  start: { standing: 1.3, moving: 3.6, atSpeed: 14, radius: 0.0115 },
+  run: { standing: 0.13, perSpeed: 0.021, loss: 0.002, least: 0.008, most: 0.023, wipes: 1.9 },
+  wander: { standing: 0.75, moving: 0.24, standingM: 0.07, movingM: 0.14 },
+  trail: { s: 2.8, everyM: [0.03, 0.13], radius: [0.0038, 0.0068] },
+  /** A runner's jolt at a rail joint: how much faster for a moment, and how far it dips (rad). */
+  jolt: { faster: 0.7, dip: 0.6 },
+  /** With less motion (`prefers-reduced-motion`): the share of runners that start, and of their speed. */
+  calm: { runners: 0.3, speed: 0.4 },
+} as const;
+
+/**
+ * The rain outside (#190, render/rain/): how many drops the window has room for, sitting and running; how many streaks fall at
+ * once in the heaviest rain, by preset; `calm`: with less motion, the share of them that falls, and how fast; `rings`: on the water and
+ * wet ground, the time (s) and the way along the line (m, a power of two) after which their pattern begins again.
+ */
+export const RAIN = {
+  beads: 460,
+  runners: 20,
+  streaks: { low: 1100, medium: 2600, high: 3400, ultra: 4000 },
+  calm: 0.45,
+  rings: { wrapS: 600, wrapM: 1024 },
 } as const;

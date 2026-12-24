@@ -57,7 +57,7 @@ export interface HouseLook {
   readonly upper: WallFinish;
   /** The entrance's small roof, reaching out past the eaves; null where the entrance lies under them or there is none. */
   readonly porch: HouseSpot | null;
-  /** How many of its windows are lit (HOUSE_LIT). */
+  /** How many of its windows are lit by the golden hour (HOUSE_LIT). */
   readonly lit: number;
   /** Its fittings: air conditioners, gas cylinders, an aerial, a solar heater on its roof, pots by its door. */
   readonly aircons: number;

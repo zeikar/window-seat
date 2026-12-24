@@ -1,4 +1,4 @@
-import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, TRAVEL_SCREEN_X, type CloudLane } from '../config';
+import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, TRAVEL_SCREEN_X, type CloudLane, type RainLane } from '../config';
 import { hash01 } from '../sim/random';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, type CloudTile } from './cloudPaint';
 
@@ -8,6 +8,9 @@ import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILE
 // same one. The lanes slide past with the distance ridden, as far things do, and with a little
 // wind. Of each lane only the places round the sky are kept, in a fixed pool: a place that slides
 // round behind the train is written over with the next, which allocates nothing.
+//
+// Before them all stand the lanes of rain cloud (RAIN_LANES, #189), which are there only while the sky closes over
+// ({@link CloudField.closing}).
 
 /** Numbers an instance has: its place (deg), foot (deg), scale and lane; its tile's rectangle (texels); its haze, opacity, softness and foot in the tile (deg). */
 export const CLOUD_PLACE_SIZE = 4;
@@ -43,9 +46,13 @@ export function sunkFor(sun: number, away: number, half: number, top: number): n
 /** Whether a kind is thin and soft: it fades near the sun, and has no foot. */
 export const isSoft = (kind: CloudLane['kind']): boolean => kind === 'wisp' || kind === 'streak';
 
+/** The sky's lanes: those of a clear sky, then those that close it over. */
+export const SKY_LANES: readonly (CloudLane | RainLane)[] = [...CLOUD_LANES, ...RAIN_LANES];
+const isRain = (lane: CloudLane | RainLane): lane is RainLane => 'comes' in lane;
+
 const SALT = 0x5c10;
 /** Salts of one place's draws. */
-const DRAW = { there: 0, jitter: 1, tile: 2, scale: 3, foot: 4, huge: 5 } as const;
+const DRAW = { there: 0, jitter: 1, tile: 2, scale: 3, foot: 4, huge: 5, tone: 6, comes: 7 } as const;
 
 /** What stands at place `k` of a lane. */
 export interface CloudPlace {
@@ -65,15 +72,18 @@ class Lane {
   first = NaN;
   /** Degrees slid so far. */
   slid = 0;
+  /** How much wider than painted its clouds are. */
+  readonly stretch: number;
 
   constructor(
-    readonly spec: CloudLane,
+    readonly spec: CloudLane | RainLane,
     readonly index: number,
     readonly from: number,
     private readonly seed: number,
   ) {
     this.count = Math.round(360 / spec.pitchDeg);
     this.tiles = tilesOf(spec.kind);
+    this.stretch = isRain(spec) ? RAIN_STRETCH : 1;
   }
 
   private draw(k: number, what: number): number {
@@ -119,6 +129,13 @@ class Lane {
   footAt(k: number): number {
     return this.between(this.spec.footDeg, k, DRAW.foot);
   }
+
+  /** What the shader is told of its look: its haze and its opacity; of a rain cloud, when it comes and its tone. */
+  lookAt(k: number, which: 0 | 1): number {
+    const { spec } = this;
+    if (!isRain(spec)) return which === 0 ? spec.haze : spec.opacity;
+    return which === 0 ? this.between(spec.comes, k, DRAW.comes) : this.between(spec.tone, k, DRAW.tone);
+  }
 }
 
 export class CloudField {
@@ -128,18 +145,20 @@ export class CloudField {
   readonly places: Float32Array;
   /** Per instance: its tile's left, bottom, width and height (fractions of the atlas). */
   readonly tiles: Float32Array;
-  /** Per instance: haze, opacity, whether it is a soft one, its foot in the tile (deg). */
+  /** Per instance: haze and opacity (of a rain cloud, when it comes and its tone), its tile, its foot in the tile (deg). */
   readonly looks: Float32Array;
   /** Degrees each lane has slid, towards frame right; an array the shader reads. */
   readonly slid: Float32Array;
   /** The clouds in the view alone, in the same order: the first {@link inView} of each array (see {@link look}). */
   readonly view: { readonly places: Float32Array; readonly tiles: Float32Array; readonly looks: Float32Array };
   inView = 0;
+  /** Whether the sky closes over, or is: without it the lanes of rain cloud are not there. */
+  closing = false;
   /** Which instances the view's arrays hold. */
   private readonly shown: Uint8Array;
   private readonly lanes: readonly Lane[];
 
-  constructor(seed: number, lanes: readonly CloudLane[] = CLOUD_LANES) {
+  constructor(seed: number, lanes: readonly (CloudLane | RainLane)[] = SKY_LANES) {
     let from = 0;
     this.lanes = lanes.map((spec, i) => {
       const lane = new Lane(spec, i, from, seed);
@@ -184,7 +203,6 @@ export class CloudField {
 
   private write(lane: Lane, k: number): void {
     const o = (lane.from + modulo(k, lane.count)) * CLOUD_PLACE_SIZE;
-    const { spec } = lane;
     const tile = lane.tileAt(k);
     const { places, tiles, looks } = this;
     places[o] = lane.at(k);
@@ -195,10 +213,14 @@ export class CloudField {
     tiles[o + 1] = tile.y / CLOUD_ATLAS_HEIGHT;
     tiles[o + 2] = tile.width / CLOUD_ATLAS_WIDTH;
     tiles[o + 3] = tile.height / CLOUD_ATLAS_HEIGHT;
-    looks[o] = spec.haze;
-    looks[o + 1] = spec.opacity;
+    looks[o] = lane.lookAt(k, 0);
+    looks[o + 1] = lane.lookAt(k, 1);
     looks[o + 2] = CLOUD_TILES.indexOf(tile);
     looks[o + 3] = tile.foot;
+  }
+
+  private there(lane: number): boolean {
+    return this.closing || !isRain(this.lanes[lane]!.spec);
   }
 
   /**
@@ -212,8 +234,8 @@ export class CloudField {
     let changed = rewritten;
     for (let i = 0; i < this.count; i++) {
       const o = i * CLOUD_PLACE_SIZE;
-      const scale = places[o + 2]!;
-      const wide = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale) / CLOUD_TEXELS_PER_DEG;
+      const scale = this.there(places[o + 3]!) ? places[o + 2]! : 0;
+      const wide = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale * this.lanes[places[o + 3]!]!.stretch) / CLOUD_TEXELS_PER_DEG;
       const tall = (tiles[o + 3]! * CLOUD_ATLAS_HEIGHT * scale) / CLOUD_TEXELS_PER_DEG;
       const bottom = places[o + 1]! - looks[o + 3]! * scale;
       const seen = scale > 0 && bottom < high && bottom + tall > low && Math.abs(turned(places[o]! + slid[places[o + 3]!]! - heading)) < half + wide / 2 ? 1 : 0;
@@ -244,16 +266,17 @@ export class CloudField {
   clouds(sun?: { readonly azimuth: number; readonly elevation: number }): { kind: CloudLane['kind']; azimuth: number; span: number; foot: number; bottom: number; top: number }[] {
     const out = [];
     for (const lane of this.lanes) {
+      if (!this.there(lane.index)) continue;
       for (let k = lane.first; k < lane.first + lane.count; k++) {
         const scale = lane.scaleAt(k);
         if (scale === 0) continue;
         const tile = lane.tileAt(k);
         const azimuth = turned(lane.at(k) + lane.slid);
-        const span = (tile.width / CLOUD_TEXELS_PER_DEG) * scale;
+        const span = (tile.width / CLOUD_TEXELS_PER_DEG) * scale * lane.stretch;
         const standing = lane.footAt(k);
         const height = (tile.height / CLOUD_TEXELS_PER_DEG) * scale;
         const top = standing - tile.foot * scale + height;
-        const sunk = sun && !isSoft(lane.spec.kind) ? sunkFor(sun.elevation, Math.abs(turned(azimuth - sun.azimuth)), span / 2, top) : 0;
+        const sunk = sun && !isSoft(lane.spec.kind) && !isRain(lane.spec) ? sunkFor(sun.elevation, Math.abs(turned(azimuth - sun.azimuth)), span / 2, top) : 0;
         out.push({ kind: lane.spec.kind, azimuth, span, foot: standing - sunk, bottom: top - height - sunk, top: top - sunk });
       }
     }
