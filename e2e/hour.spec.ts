@@ -51,4 +51,27 @@ for (const quality of QUALITIES) {
     }
     expect(problems).toEqual([]);
   });
+
+  test(`?quality=${quality}: the sky closed over draws as a page loaded in the rain, makes nothing, and opens again on the very same picture`, async ({ page }) => {
+    const problems = watchProblems(page);
+    const load = async (weather: string): Promise<string> => {
+      await page.goto(`./?seed=7&freeze=500&quality=${quality}&time=day&weather=${weather}`);
+      await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+      return still(page);
+    };
+    const rain = await load('rain');
+    const clear = await load('clear');
+    expect(clear).not.toBe(rain);
+    const memory = await page.evaluate(() => window.__windowSeat!.memory);
+    for (const [weather, loaded] of [
+      ['rain', rain],
+      ['clear', clear],
+    ] as const) {
+      await page.evaluate((to) => window.__windowSeat!.setWeather(to), weather);
+      await page.waitForFunction(() => !window.__windowSeat!.hour.busy, null, RENDER_WAIT);
+      expect(await still(page), weather).toBe(loaded);
+      expect(await page.evaluate(() => window.__windowSeat!.memory)).toEqual(memory);
+    }
+    expect(problems).toEqual([]);
+  });
 }

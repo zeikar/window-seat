@@ -675,10 +675,10 @@ export const RAINY_DAY: Palette = {
   ridgeLit: [0x347460, 0x548c84, 0x84aeac, 0xaecccc],
 
   bounce: 0x2c3a28,
-  waterAway: 0xb0ccd0,
-  waterAcross: 0xbcd6d8,
-  waterSunward: 0xc6dede,
-  waterDeep: 0x7ca4a8,
+  waterAway: 0xb8d4d6,
+  waterAcross: 0xc6dedd,
+  waterSunward: 0xd0e6e4,
+  waterDeep: 0x86aeb0,
 
   cabinShade: 0x7e98ac,
   cabinLamp: 1.15,
@@ -740,8 +740,8 @@ export const RAINY_GOLDEN: Palette = {
   cabinSky: 0xf0e0cc,
   cabinLand: 0x8a8c78,
 
-  lampsOn: 0.34,
-  lampPool: 0.45,
+  lampsOn: 0.45,
+  lampPool: 0.5,
   glassDark: 0.2,
   paneSky: 0xd8ccc0,
 };
@@ -777,9 +777,9 @@ export const RAINY_DUSK: Palette = {
   treeConifer: [0x142846, 0x1b384e, 0x264c52, 0x386258, 0x5a7e6a],
   treeWood: [0x1a3254, 0x22445c, 0x2e585e, 0x426e62, 0x648872],
   treeBark: [0x262a40, 0x4a4650],
-  ridge: [0x274462, 0x38587c, 0x4c6a92, 0x6078a2],
-  ridgeSunward: [0x2f4864, 0x425c7e, 0x586e94, 0x6c7ea4],
-  ridgeLit: [0x2c4a66, 0x3e5e80, 0x506e94, 0x627aa4],
+  ridge: [0x20384f, 0x2b4664, 0x38547a, 0x48648c],
+  ridgeSunward: [0x263e56, 0x324c6a, 0x425e80, 0x526e92],
+  ridgeLit: [0x243e54, 0x304c6a, 0x3c5a7e, 0x4a688e],
 
   waterAway: 0x3c5a88,
   waterAcross: 0x46658f,
@@ -793,6 +793,7 @@ export const RAINY_DUSK: Palette = {
   lampPool: 0.95,
   glassDark: 0.55,
   paneSky: 0x7c90bc,
+  track: [0x505e74, 0x5f6e84, 0x68788e],
 };
 
 /** Rain by night: no moon and no stars, a low dark sky, and the lamps carry the picture. */
@@ -813,7 +814,7 @@ export const RAINY_NIGHT: Palette = {
   cloudTop: 0x3a5078,
   cloudHaze: 0x304a70,
 
-  fogDensity: 3,
+  fogDensity: 3.4,
   hazeAway: 0x263e68,
   hazeSunward: 0x2a4470,
 
@@ -826,6 +827,13 @@ export const RAINY_NIGHT: Palette = {
   cabinLand: 0x1c2a44,
 
   glassDark: 0.85,
+  track: [0x4c5a74, 0x596882, 0x62728c],
+  treeBroad: [0x0c1c34, 0x11253e, 0x18324a, 0x233f56, 0x385a6c],
+  treeConifer: [0x0a1832, 0x0f213a, 0x162c46, 0x203a50, 0x305064],
+  treeWood: [0x0f1e3a, 0x142843, 0x1b344e, 0x26425a, 0x3a5a6e],
+  ridge: [0x142644, 0x1a3052, 0x213a60, 0x2a4670],
+  ridgeSunward: [0x162a48, 0x1d3456, 0x243f66, 0x2d4a74],
+  ridgeLit: [0x18304c, 0x1f3858, 0x264268, 0x2e4c74],
 };
 
 /** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */
