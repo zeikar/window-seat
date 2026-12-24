@@ -1058,6 +1058,7 @@ export function uiCssVariables(): Record<string, string> {
     '--ws-ui-surface': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceOpacity),
     '--ws-ui-surface-hover': cssRgb(UI_COLORS.surface, UI_COLORS.surfaceHoverOpacity),
     '--ws-ui-menu-surface': cssRgb(UI_COLORS.surface, UI_COLORS.menuSurfaceOpacity),
+    '--ws-ui-shade': cssRgb(UI_COLORS.surface),
     '--ws-ui-ink': cssRgb(UI_COLORS.ink),
     '--ws-ui-edge': cssRgb(UI_COLORS.edge, UI_COLORS.edgeOpacity),
     '--ws-ui-highlight': cssRgb(UI_COLORS.ink, UI_COLORS.highlightOpacity),

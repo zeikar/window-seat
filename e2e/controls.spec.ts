@@ -968,6 +968,36 @@ test.describe('reduced motion', () => {
   });
 });
 
+test('the credit links to the hub, shows and hides with the controls, and stands clear of them', async ({ page }) => {
+  await page.goto('./?seed=7&freeze=500');
+  await started(page);
+  const credit = page.locator('#credit');
+  await expect(credit.getByRole('link')).toHaveAttribute('href', 'https://zeikar.dev/');
+  for (const [width, height] of [
+    [1280, 720],
+    [600, 360],
+    [375, 667],
+    [320, 568],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await wakeControls(page);
+    await expect(credit).toBeVisible();
+    const line = (await credit.boundingBox())!;
+    const bar = (await page.locator('#controls').boundingBox())!;
+    expect(line.x + line.width <= bar.x || line.y >= bar.y + bar.height, `apart at ${width}×${height}`).toBe(true);
+    expect(line.y + line.height, `on the page at ${width}×${height}`).toBeLessThanOrEqual(height);
+  }
+  await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
+  await expect(credit).toBeHidden();
+
+  // A keyboard user on the link keeps both.
+  await page.keyboard.press('Tab');
+  await credit.getByRole('link').focus();
+  await page.waitForTimeout(3000);
+  await expect(page.locator('html')).not.toHaveClass(/ws-idle/);
+  await expect(credit).toBeVisible();
+});
+
 test('screenshot with the controls shown', async ({ page }, testInfo) => {
   await page.goto('./');
   await started(page);

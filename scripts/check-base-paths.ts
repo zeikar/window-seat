@@ -8,7 +8,8 @@
  * - HTML: `src`, `href`, `poster` and `srcset` attributes, plus inline CSS `url()`.
  * - CSS: `url()` and `@import` (so self-hosted fonts are covered automatically).
  * - HTML and XML: whole URLs of our own site, wherever they stand (the share card's tags, the canonical
- *   link, JSON-LD, the sitemap), which must resolve under the base as well.
+ *   link, JSON-LD, the sitemap), which must resolve under the base as well. The site's bare root alone is
+ *   let through: it is the hub, which the credit links to.
  * - JS: quoted root-absolute paths that end in a file extension, e.g. `"/window-seat/assets/a.png"`.
  *
  * External URLs (`https:`, `data:`, `//host`, `#fragment`, ...) are skipped. Relative URLs in
@@ -52,7 +53,7 @@ const KIND_BY_EXTENSION: Readonly<Record<string, Kind>> = {
 };
 
 const HTML_ATTRIBUTE = /\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
-const SITE_URL = new RegExp(`(${SITE.replaceAll('.', '\\.')}/[^\\s"'<>]*)`, 'g');
+const SITE_URL = new RegExp(`(${SITE.replaceAll('.', '\\.')}/[^\\s"'<>]+)`, 'g');
 const HTML_SRCSET = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 const CSS_URL = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/gi;
 const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;

@@ -24,7 +24,7 @@ Only a human edits this section.
 
 - Watching only: no steering, missions, score, characters or dialogue.
 - Every asset is original or under an open licence recorded in the README. Nothing is copied from an anime, a game or a real railway; stations and places are fictional.
-- No backend, accounts or network calls after the page loads.
+- No backend, accounts or network calls after the page loads, with one exception: Google Analytics page views on the published site.
 - The page is a static site served at `https://zeikar.dev/window-seat/`.
 - Sound, when added, is muted by default.
 

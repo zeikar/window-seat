@@ -447,6 +447,45 @@ html.${IDLE_CLASS} #controls {
 html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   cursor: none;
 }
+/* The credit of index.html: a quiet line in the corner across from the bar, level with its buttons. */
+#credit {
+  position: fixed;
+  left: max(20px, env(safe-area-inset-left));
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 12px);
+  z-index: 5;
+  margin: 0;
+  font: 400 12px/16px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", Roboto, sans-serif;
+  color: var(--ws-ui-ink);
+  text-shadow: 0 0 3px var(--ws-ui-shade), 0 0 8px var(--ws-ui-shade);
+  pointer-events: none;
+  transition: opacity 300ms ease, visibility 0s linear 0s;
+}
+html.${IDLE_CLASS} #credit {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 300ms ease, visibility 0s linear 300ms;
+}
+#credit a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  pointer-events: auto;
+}
+#credit a:focus-visible {
+  outline: 2px solid var(--ws-ui-focus);
+  outline-offset: 2px;
+}
+/* No room beside the bar: under it, as small print. */
+@media (max-width: 599px) {
+  #credit {
+    left: 0;
+    right: 0;
+    bottom: max(1px, calc(env(safe-area-inset-bottom) - 16px));
+    font-size: 10px;
+    line-height: 14px;
+    text-align: center;
+  }
+}
 .ws-pill {
   display: inline-flex;
   align-items: center;
@@ -699,7 +738,7 @@ button.ws-note:focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #controls, html.${IDLE_CLASS} #controls, .ws-button, .ws-menu-item, .ws-note, .ws-note[data-gone] {
+  #controls, html.${IDLE_CLASS} #controls, #credit, html.${IDLE_CLASS} #credit, .ws-button, .ws-menu-item, .ws-note, .ws-note[data-gone] {
     transition: none;
   }
 }
@@ -885,6 +924,9 @@ export function installControls(options: ControlsOptions): Controls {
   showButton.tabIndex = -1;
   showButton.hidden = true;
   doc.body.append(bar, showButton);
+  // index.html's credit follows the bar, so that Tab comes to the ride's own controls first.
+  const credit = doc.getElementById('credit');
+  if (credit) bar.after(credit);
 
   const render = (): void => {
     const paused = ride.paused;
@@ -927,9 +969,9 @@ export function installControls(options: ControlsOptions): Controls {
   let awaitingPicture = options.firstPicture !== undefined;
   // The touch that brought the controls back: its click is not for the button that came up under it.
   let revealing = false;
-  const keyboardFocusInBar = (): boolean => {
+  const keyboardFocusInUi = (): boolean => {
     const active = doc.activeElement;
-    return keyboardNavigation && active !== null && bar.contains(active);
+    return keyboardNavigation && active !== null && (bar.contains(active) || (credit?.contains(active) ?? false));
   };
 
   const idle = new IdleTimer({
@@ -943,7 +985,7 @@ export function installControls(options: ControlsOptions): Controls {
     setTimeout: (callback, ms) => win.setTimeout(callback, ms),
     clearTimeout: (handle) => win.clearTimeout(handle as number),
     // An open settings menu holds the bar too; once it closes the countdown runs again.
-    hold: () => awaitingPicture || hovered || keyboardFocusInBar() || menuOpen,
+    hold: () => awaitingPicture || hovered || keyboardFocusInUi() || menuOpen,
   });
   const endFirstShowing = (): void => {
     firstNote.dataset.gone = '';
@@ -1068,6 +1110,7 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('pointerup', onPointerUp);
       win.removeEventListener('click', onClick, true);
       doc.removeEventListener('fullscreenchange', render);
+      credit?.removeEventListener('focusout', onFocusOut);
       unsubscribeQuality?.();
       unsubscribeSound?.();
       root.classList.remove(IDLE_CLASS);
@@ -1179,6 +1222,7 @@ export function installControls(options: ControlsOptions): Controls {
   bar.addEventListener('pointerenter', onPointerEnter);
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
+  credit?.addEventListener('focusout', onFocusOut);
   doc.addEventListener('fullscreenchange', render);
   // Auto moves the preset on its own: the menu ("Auto (Low)") and the tooltip follow it.
   const unsubscribeQuality = quality?.subscribe?.(render);
