@@ -384,7 +384,7 @@ void main() {
  */
 export const SURFACE_RAMP_GLSL = /* glsl */ `
 float surfaceRamp(float x, float softness) {
-  float w = max(fwidth(x), softness);
+  float w = max(fwidth(x), max(softness, uRampSoft));
   float a = smoothstep(uRampEdges.x - w, uRampEdges.x + w, x);
   float b = smoothstep(uRampEdges.y - w, uRampEdges.y + w, x);
   return uRampLevels.x + (uRampLevels.y - uRampLevels.x) * a + (uRampLevels.z - uRampLevels.y) * b;
@@ -666,6 +666,7 @@ uniform vec3 uSunColor;
 uniform vec3 uShadowTint;
 uniform vec3 uAmbient;
 uniform vec2 uRampEdges;
+uniform float uRampSoft;
 uniform vec3 uRampLevels;
 uniform vec3 uBaseColor;
 uniform float uRoughness;
@@ -796,12 +797,13 @@ const clamp01 = (x: number): number => Math.min(Math.max(x, 0), 1);
 
 /**
  * The ramp's light level at `x` (`N·L × shadow`, 0–1), with band edges `softness` wide either
- * side; mirrors `surfaceRamp` (whose edges are also never under a pixel wide). At softness 0 it
+ * side, or the hour's (Palette.rampSoft) if that is wider; mirrors `surfaceRamp` (whose edges are also never under a pixel wide). At softness 0 it
  * is the hard ramp, {@link rampLevel}.
  */
 export function surfaceRampLevel(look: Look, x: number, softness: number): number {
   const [shadow, mid, lit] = look.palette.ramp;
-  const step = (edge: number): number => (softness > 0 ? smoothstep(edge - softness, edge + softness, x) : x >= edge ? 1 : 0);
+  const w = Math.max(softness, look.palette.rampSoft);
+  const step = (edge: number): number => (w > 0 ? smoothstep(edge - w, edge + w, x) : x >= edge ? 1 : 0);
   return shadow.level + (mid.level - shadow.level) * step(mid.from) + (lit.level - mid.level) * step(lit.from);
 }
 

@@ -12,7 +12,7 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { copyHour, createHour, HOUR_FIELDS, hourParam, mixColour, mixHours, mixHoursInto } from './hours';
+import { copyHour, createHour, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -118,14 +118,12 @@ describe('the hour between two', () => {
     }
   });
 
-  it('is asked for by `?time=`, by name, and only a test build by a share', () => {
-    expect(hourParam('?time=day')).toBe(1);
-    expect(hourParam('?time=golden')).toBe(0);
-    expect(hourParam('?time=0.5', true)).toBe(0.5);
-    for (const search of ['', '?time=', '?time=2', '?time=-1', '?time=noon', '?time=toString']) expect(hourParam(search, true), search).toBe(0);
-    expect(hourParam('?sky=0.5', true)).toBe(0.5);
-    expect(hourParam('?sky=1&time=golden', true)).toBe(0);
-    for (const search of ['?time=0.5', '?sky=0.5']) expect(hourParam(search), search).toBe(0);
+  it('takes a share between the hours from the URL, `?time=` before `?sky=`, and nothing else', () => {
+    expect(hourShare('?time=0.5')).toBe(0.5);
+    expect(hourShare('?time=0')).toBe(0);
+    expect(hourShare('?sky=1')).toBe(1);
+    expect(hourShare('?sky=1&time=0.25')).toBe(0.25);
+    for (const search of ['', '?time=', '?time=2', '?time=-1', '?time=noon', '?sky=1&time=golden', '?time=auto']) expect(hourShare(search), search).toBeNull();
   });
 });
 

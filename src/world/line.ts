@@ -215,21 +215,29 @@ export function featureAt(seed: number, distance: number): LineFeature | null {
   return null;
 }
 
-/** The first station whose stop point lies strictly beyond `after` (m). */
+/** The first station whose stop point lies strictly beyond `after` (m). Allocates nothing on a warm cache. */
 export function nextStop(seed: number, after: number): StationFeature {
   for (let k = segmentIndexAt(seed, after); ; k++) {
-    for (const f of segmentFeatures(seed, k)) if (f.kind === 'station' && f.stop > after) return f;
+    const features = segmentFeatures(seed, k);
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i]!;
+      if (f.kind === 'station' && f.stop > after) return f;
+    }
   }
 }
 
 /**
  * The first feature of a kind that starts at or after `from` (m), looking at most
- * `maxSegments` segments ahead; null when there is none that close.
+ * `maxSegments` segments ahead; null when there is none that close. Allocates nothing on a warm cache.
  */
 export function nextFeature(seed: number, kind: FeatureKind, from: number, maxSegments = 1000): LineFeature | null {
   const first = segmentIndexAt(seed, from);
   for (let k = first; k < first + maxSegments; k++) {
-    for (const f of segmentFeatures(seed, k)) if (f.kind === kind && f.start >= from) return f;
+    const features = segmentFeatures(seed, k);
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i]!;
+      if (f.kind === kind && f.start >= from) return f;
+    }
   }
   return null;
 }

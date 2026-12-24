@@ -82,6 +82,8 @@ export interface LookUniforms {
   uWaterMirror: IUniform<Vector3>;
   /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
   uRampEdges: IUniform<Vector2>;
+  /** How far a band blends into the next to either side of its edge (`N·L`); 0 is crisp. */
+  uRampSoft: IUniform<number>;
   /** The ramp's three levels (shadow, mid, lit). */
   uRampLevels: IUniform<Vector3>;
   uRimIntensity: IUniform<number>;
@@ -118,26 +120,31 @@ export interface Look {
   changes: number;
 }
 
-/** Light level (0 shadow … 1 lit) of the ramp band an `N·L` falls in; mirrors the shader. */
-export function rampLevel(ramp: readonly RampStop[], nDotL: number): number {
+/** Light level (0 shadow … 1 lit) of the ramp band an `N·L` falls in, the bands blended by `soft` to either side; mirrors the shader. */
+export function rampLevel(ramp: readonly RampStop[], nDotL: number, soft = 0): number {
   let level = ramp[0]?.level ?? 0;
-  for (const stop of ramp) if (nDotL >= stop.from) level = stop.level;
+  for (let i = 1; i < ramp.length; i++) {
+    const { from, level: next } = ramp[i]!;
+    const t = soft > 0 ? Math.min(Math.max((nDotL - from + soft) / (2 * soft), 0), 1) : nDotL >= from ? 1 : 0;
+    level += (next - ramp[i - 1]!.level) * t * t * (3 - 2 * t);
+  }
   return level;
 }
 
 /**
- * The ramp as RGBA texels over `N·L` 0–1: hard steps between flat bands. Band edges are
- * softened on screen by the shader (a few taps over one or two pixels), not in the texture.
+ * The ramp as RGBA texels over `N·L` 0–1: hard steps between flat bands at an hour one stays in, blended by
+ * `soft` between two (Palette.rampSoft). A hard edge is softened on screen by the shader (a few taps over
+ * one or two pixels), not in the texture.
  */
-export function buildRampData(ramp: readonly RampStop[], width: number): Uint8Array {
+export function buildRampData(ramp: readonly RampStop[], width: number, soft = 0): Uint8Array {
   const data = new Uint8Array(width * 4);
-  writeRampData(ramp, data, width);
+  writeRampData(ramp, data, width, soft);
   return data;
 }
 
-function writeRampData(ramp: readonly RampStop[], data: Uint8Array, width: number): void {
+function writeRampData(ramp: readonly RampStop[], data: Uint8Array, width: number, soft: number): void {
   for (let i = 0; i < width; i++) {
-    const v = Math.round(rampLevel(ramp, (i + 0.5) / width) * 255);
+    const v = Math.round(rampLevel(ramp, (i + 0.5) / width, soft) * 255);
     data[i * 4] = v;
     data[i * 4 + 1] = v;
     data[i * 4 + 2] = v;
@@ -157,7 +164,7 @@ export const TREE_GREENS = 5;
 
 export function createLook(palette: Palette): Look {
   const ramp = new DataTexture(
-    buildRampData(palette.ramp, RAMP_TEXTURE_WIDTH),
+    buildRampData(palette.ramp, RAMP_TEXTURE_WIDTH, palette.rampSoft),
     RAMP_TEXTURE_WIDTH,
     1,
     RGBAFormat,
@@ -219,6 +226,7 @@ export function createLook(palette: Palette): Look {
     uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
     uWaterMirror: { value: new Vector3() },
     uRampEdges: { value: new Vector2() },
+    uRampSoft: { value: 0 },
     uRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
     uSpecularIntensity: { value: 0 },
@@ -319,6 +327,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uWaterMirror.value.set(palette.waterPaint, palette.waterMirror, palette.waterCloud);
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
+  u.uRampSoft.value = palette.rampSoft;
   u.uRampLevels.value.set(shadow.level, mid.level, lit.level);
   u.uRimIntensity.value = palette.rimIntensity;
   u.uSpecularIntensity.value = palette.specularIntensity;
@@ -329,7 +338,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uStars.value = palette.stars;
   u.uPaneSky.value.set(palette.paneSky);
   const image = look.ramp.image as { data: Uint8Array; width: number };
-  writeRampData(palette.ramp, image.data, image.width);
+  writeRampData(palette.ramp, image.data, image.width, palette.rampSoft);
   look.ramp.needsUpdate = true;
   look.palette = palette;
   look.changes++;
@@ -361,6 +370,7 @@ uniform vec3 uCloudLit;
 uniform vec3 uCloudTop;
 uniform vec3 uCloudHaze;
 uniform vec2 uRampEdges;
+uniform float uRampSoft;
 uniform vec3 uRampLevels;
 uniform float uRimIntensity;
 uniform float uSpecularIntensity;

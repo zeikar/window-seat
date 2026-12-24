@@ -222,6 +222,9 @@ describe('surface shading (the CPU mirror)', () => {
     }
     // At softness 0 it is the hard ramp.
     for (let i = 0; i <= 100; i++) expect(surfaceRampLevel(look, i / 100, 0)).toBe(rampLevel(GOLDEN_HOUR.ramp, i / 100));
+    // Between two hours the hour's own softness holds, and the world's texture has the same.
+    const between = createLook({ ...GOLDEN_HOUR, rampSoft: 0.08 });
+    for (let i = 0; i <= 100; i++) expect(surfaceRampLevel(between, i / 100, 0.02)).toBeCloseTo(rampLevel(GOLDEN_HOUR.ramp, i / 100, 0.08), 12);
   });
 
   it('shades with the colours of a light of its own', () => {
@@ -650,7 +653,7 @@ const normaliseGlsl = (glsl: string): string =>
 // surfaceRampLevel.
 const PINNED_RAMP = /* glsl */ `
 float surfaceRamp(float x, float softness) {
-  float w = max(fwidth(x), softness);
+  float w = max(fwidth(x), max(softness, uRampSoft));
   float a = smoothstep(uRampEdges.x - w, uRampEdges.x + w, x);
   float b = smoothstep(uRampEdges.y - w, uRampEdges.y + w, x);
   return uRampLevels.x + (uRampLevels.y - uRampLevels.x) * a + (uRampLevels.z - uRampLevels.y) * b;

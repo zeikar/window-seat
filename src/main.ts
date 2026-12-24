@@ -1,7 +1,7 @@
-import { GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
+import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, type Palette } from './palette';
+import { ACTIVE_PALETTE, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
@@ -28,17 +28,21 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { hourParam, mixHours } from './render/hours';
+import { hourShare, mixHours } from './render/hours';
 import { LiveHour } from './render/LiveHour';
+import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
+import { readStoredTime, resolveTime, TimeOfDay, type TimeChoice } from './render/timeOfDay';
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
+import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
 import { installWakeLock } from './ui/wakeLock';
+import { dayLine } from './world/dayLine';
 import { nextStop } from './world/line';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
@@ -48,20 +52,30 @@ if (!container) throw new Error('#app container missing');
 
 const testable = import.meta.env.MODE === 'e2e' || import.meta.env.DEV;
 
+// `?measure` (#123): the page times every preset by itself (src/measure/, loaded below) in place
+// of a ride with controls.
+const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
+// `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
+// engine frozen (dt = 0 for everything), so every frame is the same.
+const frozen = testable ? freezeDistance(window.location.search) : null;
+
+// The time of day (#138): `?time=auto|day|golden`, else the rider's stored choice, else `auto`, the passing
+// day, which starts in its first hour. No time passes in a frozen view, nor while `?measure` runs: there `auto` is
+// the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
+const storage = pageStorage(window);
+const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Palette>> = { day: SUMMER_DAY, golden: ACTIVE_PALETTE };
+const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
+const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
+const timeChoice = measuring ? 'golden' : resolveTime(window.location.search, readStoredTime(storage));
+const timeStands = measuring || frozen !== null;
+const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : 0;
+const share = testable ? hourShare(window.location.search) : null;
+
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-// `?time=golden|day` chooses the hour and holds it; e2e and dev builds take what lies between too
-// (`?time=` or `?sky=`, 0–1).
 const hourAt = (t: number): Palette => mixHours(ACTIVE_PALETTE, SUMMER_DAY, t);
-// The dark hours (#139), by name, in the test builds alone until a passing day has them.
-const DARK_HOURS: Readonly<Record<string, Palette>> = { dusk: DUSK, night: NIGHT };
-// `?evening=` goes through them: -1 day, 0 golden, 1 dusk, 2 night.
-const eveningAt = (e: number): Palette => (e < 0 ? mixHours(GOLDEN_HOUR, SUMMER_DAY, Math.min(-e, 1)) : e < 1 ? mixHours(GOLDEN_HOUR, DUSK, e) : mixHours(DUSK, NIGHT, Math.min(e - 1, 1)));
-const asked = new URLSearchParams(window.location.search);
-const evening = asked.get('evening');
-const darkHour = !testable ? undefined : evening !== null ? eveningAt(Number(evening)) : DARK_HOURS[asked.get('time') ?? ''];
-const look = createLook(darkHour ?? hourAt(hourParam(window.location.search, testable)));
+const look = createLook(share === null ? dayHours[startHour]! : hourAt(share));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -69,15 +83,9 @@ const textures = getBakedTextures();
 const sun = new Sun(look);
 sun.follow(atmosphere);
 
-// `?measure` (#123): the page times every preset by itself (src/measure/, loaded below) in place
-// of a ride with controls.
-const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
-// `?freeze=<distance>` (e2e and dev builds only) starts the ride at a distance with the
-// engine frozen (dt = 0 for everything), so every frame is the same.
-const frozen = testable ? freezeDistance(window.location.search) : null;
 
 // Under reduced motion: a slower start, no sway and fewer near poles. The sway and the poles
 // follow the preference live; the start speed applies only at the start, as the speed is the
@@ -88,7 +96,6 @@ let motion = motionPrefs(prefersReducedMotion(window));
 // in the e2e build, so CI draws the same frames on any machine). `auto` starts on the preset it
 // settled on last visit, else Medium. A measuring run sets every preset itself, from Low up, and
 // leaves the rider's choice and auto's record alone.
-const storage = pageStorage(window);
 const qualityChoice = measuring ? 'low' : resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
 // The surface material's preset defines, before any surface material is made, and the grass's and the trees';
@@ -156,6 +163,7 @@ const engine = new Engine({
   sun,
   update: (dt) => {
     // First, so that everything below follows the hour this frame puts in force.
+    day.update(dt, engine.ride.distance, engine.ride.speed);
     hour.update();
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera, engine.ride.distance);
@@ -205,6 +213,17 @@ const tunnels = new TunnelView(
 engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, glassReflection]);
 // The one way to another hour while riding (#152).
 const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection });
+// The passing day, or the hour the rider holds.
+const clock = new DayClock(DAY_STATIONS, dayLine(seed), { at: startHour, restLeft: DAY_START_REST_S, crossingM: motion.sunCrossingM });
+const day = new PassingDay(
+  { clock, hours: dayHours, live: hour, auto: timeChoice === 'auto' && share === null, atOnce: () => timeStands || engine.paused || motion.reduced },
+  share === null ? startHour : null,
+);
+const time = new TimeOfDay({
+  choice: timeChoice,
+  storage,
+  apply: (choice) => (choice === 'auto' ? day.goOn() : day.hold(stationOf(choice))),
+});
 world.prime(engine.ride.distance);
 // Compile every material now, the feature layers' not yet in view among them (and the final
 // pass), for the target they draw into, so the renderer's programs are steady from the first
@@ -221,6 +240,7 @@ watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
   engine.setSway(motion.sway);
   world.setPoleDensity(motion.nearDensity);
+  clock.crossingM = motion.sunCrossingM;
   engine.redraw();
 });
 
@@ -255,10 +275,13 @@ if (measuring) {
   installControls({
     ride: engine,
     quality,
+    time,
     onPausedChange: (paused) => {
       wakeLock.setRiding(!paused);
       // The frame that stays on screen is a whole hour's.
-      if (paused) hour.settle();
+      if (!paused) return;
+      day.settle();
+      hour.settle();
     },
   });
 }
@@ -269,7 +292,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt);
+  installDebugHandle(engine, sky, carriage, look, textures, world, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours);
 }
 
 function formatStats(stats: FrameTimeStats): string {
