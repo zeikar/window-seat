@@ -57,15 +57,15 @@ export class AxleVoice {
     this.lid = new Softener(KNOCK.soft, rate);
   }
 
-  /** `blow`: what is struck, against a rail joint. */
-  begin(joint: number, speed: number, wait: number, blow: Blow): void {
+  /** `blow`: what is struck, against a rail joint; `dry`: how loud a blow is now, against one on a dry rail. */
+  begin(joint: number, speed: number, wait: number, blow: Blow, dry = 1): void {
     const { spread, second } = KNOCK;
     const { axle } = this;
     const hash = (salt: number): number => hash01(this.seed, joint, 0x6a00 + salt) - 0.5;
     const own = (salt: number): number => hash(32 + this.index * 32 + salt);
     const gain = runningGain(speed);
     const db = blow.db + blow.spread * hash(0) + spread.blow * own(0) - axle.loss;
-    const level = KNOCK.level * 10 ** (db / 20) * gain * (axle.second ? second.louder : 1);
+    const level = KNOCK.level * 10 ** (db / 20) * gain * (axle.second ? second.louder : 1) * dry;
     const pitch = 1 + spread.pitch * own(1);
     // How bright the brightest part is left: struck harder, or lost on the way.
     const top = blow.brighter * gain ** KNOCK.harden * 10 ** ((-axle.loss * KNOCK.dulls) / 20) * (axle.second ? second.brighter : 1);
@@ -128,9 +128,9 @@ export class Knocks {
     this.voices = AXLES.map((axle, index) => new AxleVoice(rate, seed, noise, index, axle, new Placed(placeAt(axle.offset, EARS.floorM, createPlace()), rate)));
   }
 
-  /** An axle (of AXLES) knocks at a joint, `wait` samples from now, or gives another `blow`. */
-  strike(axle: number, joint: number, speed: number, wait: number, blow = JOINT): void {
-    if (AXLES[axle]!.loss <= KNOCK.faintest) this.voices[axle]!.begin(joint, speed, wait, blow);
+  /** An axle (of AXLES) knocks at a joint, `wait` samples from now, or gives another `blow`; `dry`, 1 or less on a wet rail, softens it. */
+  strike(axle: number, joint: number, speed: number, wait: number, blow = JOINT, dry = 1): void {
+    if (AXLES[axle]!.loss <= KNOCK.faintest) this.voices[axle]!.begin(joint, speed, wait, blow, dry);
   }
 
   add(left: Float32Array, right: Float32Array): void {

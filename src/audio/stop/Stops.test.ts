@@ -327,6 +327,38 @@ describe('the sounds of a stop, against the ride', () => {
     expect(started.filter((s) => s.name === 'outside')).toHaveLength(1);
   });
 
+  it('have no insects left under a closed sky, and tell how far the doors stand open (#191)', () => {
+    started.length = 0;
+    const weather = { overcast: 0 };
+    const sound = new StopSound(clock as unknown as BaseAudioContext, new FakeNode() as unknown as AudioNode, weather);
+    const { fair, grey } = sound as unknown as Record<'fair' | 'grey', FakeNode>;
+    const last = (node: FakeNode): number | undefined => node.gain.told.at(-1)?.[1];
+    const request: StopRequest = { seed: SEED, station: 3, stop: 9000, doors: 'right', hour: 'night', opening: false };
+    sound.station({ dwell: STATION_DWELL_S, opening: false, melody: false }, { ...sounds(request), overcast: sounds(request).outside });
+    const at = (gone: number): void => sound.frame({ state: 'STOPPED', dwellRemaining: STATION_DWELL_S - gone, paused: false });
+    expect(sound.doors).toBe(0);
+    at(0);
+    expect(sound.doors).toBe(0);
+    at(8);
+    expect(sound.doors).toBe(1);
+    // Under an open sky nothing is touched.
+    expect(last(fair)).toBeUndefined();
+    expect(last(grey)).toBeUndefined();
+    weather.overcast = 1;
+    at(8);
+    at(8);
+    // Told once, and never without a glide.
+    expect(fair.gain.told.map(([how]) => how)).toEqual(['target']);
+    expect(last(fair)).toBe(0);
+    expect(last(grey)).toBe(1);
+    weather.overcast = 0;
+    at(8);
+    expect(last(fair)).toBe(1);
+    expect(last(grey)).toBe(0);
+    sound.frame({ state: 'DEPARTING', dwellRemaining: 0, paused: false });
+    expect(sound.doors).toBe(0);
+  });
+
   it('stop with the first frame in motion, whoever drives them', () => {
     started.length = 0;
     const sound = new StopSound(clock as unknown as BaseAudioContext, new FakeNode() as unknown as AudioNode);

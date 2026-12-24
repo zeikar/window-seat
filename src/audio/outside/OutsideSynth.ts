@@ -9,8 +9,9 @@ import { Bridge } from './bridge';
 import { Chorus, SONGS, type Song, type Songs } from './chorus';
 import { Platform } from './platform';
 import type { Moment } from './moment';
+import { CLEAR, Rain, type Air } from './rain';
 import { coverAll, NOWHERE, shoreAt, type Crossing, type Scenery } from './scenery';
-import { CICADAS, CRICKETS, FROGS, HIGURASHI, KEEPS_UP, SEA, SHUT_IN_M, type HourSongs } from './tone';
+import { CICADAS, CRICKETS, FROGS, HIGURASHI, insectsUnder, KEEPS_UP, RAIN_FROGS, SEA, SHUT_IN_M, type HourSongs } from './tone';
 import type { MetTrain } from './otherTrain';
 import { Tunnel } from './tunnel';
 
@@ -54,6 +55,7 @@ export class OutsideSynth {
   private readonly tunnel: Tunnel;
   private readonly bridge: Bridge;
   private readonly platform: Platform;
+  private readonly rain: Rain;
   private readonly choruses: Readonly<Record<Song, Chorus>>;
   private scenery: Scenery = NOWHERE;
   private hour: HourSongs = NOBODY_SINGS;
@@ -75,6 +77,7 @@ export class OutsideSynth {
     this.tunnel = new Tunnel(sampleRate, BLOCK, seed);
     this.bridge = new Bridge(sampleRate, BLOCK, seed);
     this.platform = new Platform(sampleRate, BLOCK, seed);
+    this.rain = new Rain(sampleRate, BLOCK, seed);
     this.choruses = {
       frogs: new Chorus(sampleRate, BLOCK, seed ^ 0x11, FROGS, STOP_RATE),
       cicadas: new Chorus(sampleRate, BLOCK, seed ^ 0x22, CICADAS, STOP_RATE),
@@ -93,9 +96,9 @@ export class OutsideSynth {
 
   /**
    * Adds what is heard of the outside to the next BLOCK samples of the train's own sound, `left` and `right`.
-   * `lamps` is the time the crossings' lamps keep (s), within their period, as last told.
+   * `lamps` is the time the crossings' lamps keep (s), within their period, as last told, and `air` the weather and the doors.
    */
-  render(train: Follower, lamps: number, left: Float32Array, right: Float32Array): void {
+  render(train: Follower, lamps: number, left: Float32Array, right: Float32Array, air: Air = CLEAR): void {
     const { scenery, ringing, moment, hour, choruses, trainLeft, trainRight } = this;
     trainLeft.set(left);
     trainRight.set(right);
@@ -108,11 +111,17 @@ export class OutsideSynth {
     this.bridge.add(left, right, trainLeft, trainRight, scenery.bridges, moment);
     this.platform.add(left, right, trainLeft, trainRight, scenery.platforms, scenery.facing, moment);
     this.tunnel.add(left, right, trainLeft, trainRight, scenery.tunnels, moment);
-    const singing = open * this.besideStation();
-    choruses.frogs.add(left, right, hour.frogs, singing, scenery.frogs, moment);
-    choruses.cicadas.add(left, right, hour.cicadas, singing, scenery.trees, moment);
-    choruses.higurashi.add(left, right, hour.higurashi, singing, scenery.trees, moment);
-    choruses.crickets.add(left, right, hour.crickets, singing, scenery.crickets, moment);
+    this.rain.add(left, right, scenery, moment, air);
+    const beside = this.besideStation();
+    const singing = open * beside;
+    // The night's frogs, and those the rain has called out, whom no station has of its own.
+    const nightly = hour.frogs * (1 + RAIN_FROGS.more * air.rain);
+    const called = (1 - hour.frogs) * RAIN_FROGS.byDay * air.rain;
+    choruses.frogs.add(left, right, nightly + called, called > 0 ? (open * (nightly * beside + called)) / (nightly + called) : singing, scenery.frogs, moment);
+    const dry = insectsUnder(air.overcast);
+    choruses.cicadas.add(left, right, hour.cicadas * dry, singing, scenery.trees, moment);
+    choruses.higurashi.add(left, right, hour.higurashi * dry, singing, scenery.trees, moment);
+    choruses.crickets.add(left, right, hour.crickets * dry, singing, scenery.crickets, moment);
     const shore = shoreAt(scenery, distance);
     if (!Number.isNaN(shore)) this.shore = shore;
     choruses.surf.add(left, right, Number.isNaN(shore) ? 0 : 1, open, this.shore, moment);

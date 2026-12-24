@@ -39,6 +39,20 @@ export interface Motion {
   stood: number;
 }
 
+/** All the audio thread is told each frame: the train's motion, the weather it runs through and its doors. */
+export interface Told extends Motion {
+  /** The weather the picture shows (sim/Weather.ts), each 0 to 1. */
+  overcast: number;
+  rain: number;
+  wet: number;
+  /** How far the doors stand open: 0 shut, 1 wide open. */
+  doors: number;
+}
+
+export function createTold(): Told {
+  return { ...createMotion(), overcast: 0, rain: 0, wet: 0, doors: 0 };
+}
+
 export function createMotion(): Motion {
   return { joint: 0, past: 0, speed: 0, accel: 0, effort: 0, run: 0, lamps: 0, stood: 0 };
 }

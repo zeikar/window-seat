@@ -1,4 +1,5 @@
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
+import type { Weather } from '../sim/Weather';
 import type { Meeting, MeetingWatch } from '../world/meetings';
 import type { SoundGraph } from './graph';
 import { Lookout } from './outside/Lookout';
@@ -26,18 +27,21 @@ export interface AboardOptions {
   readonly hour: () => Hour;
   /** The train met at the station ahead or at hand (world/meetings.ts), if any is watched for. */
   readonly meeting?: Pick<MeetingWatch, 'meeting' | 'stop'>;
+  /** The weather outside; clear unless given. */
+  readonly weather?: Weather;
 }
 
 /** Brings the guard's voice, the stations' own sounds and what passes outside into a sound that has just been made. */
-export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour, meeting }: AboardOptions): SoundingCrew {
+export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour, meeting, weather }: AboardOptions): SoundingCrew {
   const { context, beside, ride: bus } = graph;
   const line = { seed, stationAfter, opensAt };
   const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
+  const sound = new StopSound(context, beside, weather);
   const stops = new Stops({
-    ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound: new StopSound(context, beside),
+    ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound,
     runsThrough: () => meeting?.meeting?.kind === 'through',
   });
-  const lookout = new Lookout({ seed, hour, tell: (word, transfer) => graph.pass(word, transfer) });
+  const lookout = new Lookout({ seed, hour, rains: () => weather !== undefined && weather.rain > 0, tell: (word, transfer) => graph.pass(word, transfer) });
   let met: Meeting | null = null;
   return {
     frame(dt) {
@@ -47,6 +51,7 @@ export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, h
       }
       crew.frame(ride, dt);
       stops.frame(ride);
+      graph.doors = sound.doors;
       lookout.frame(ride.distance);
     },
     hush() {

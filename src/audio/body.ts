@@ -112,8 +112,8 @@ export class Loose {
     this.dries = Math.exp(-1 / (kind.dry * rate));
   }
 
-  /** Sounds after `wait` samples; how, `index` and `salt` tell. */
-  begin(index: number, salt: number, speed: number, wait: number): void {
+  /** Sounds after `wait` samples; how, `index` and `salt` tell, and `loud` how loud against the usual. */
+  begin(index: number, salt: number, speed: number, wait: number, loud = 1): void {
     const { kind, rate, seed, sings } = this;
     const own = (part: number): number => hash01(seed, index, salt + part);
     const pitch = kind.pitch[0] * (kind.pitch[1] / kind.pitch[0]) ** own(1);
@@ -121,7 +121,7 @@ export class Loose {
     // Few ticks more often than many.
     this.ticks = Math.round(within(kind.ticks, own(2) ** 1.5));
     this.falls = kind.falls ** (1 / this.ticks);
-    this.level = kind.level * 10 ** ((kind.spread * (own(5) - 0.5)) / 20) * Math.max(kind.least, runningGain(speed));
+    this.level = kind.level * 10 ** ((kind.spread * (own(5) - 0.5)) / 20) * Math.max(kind.least, runningGain(speed)) * loud;
     this.weight = 1;
     this.wait = wait;
     this.toTick = 0;
@@ -190,6 +190,8 @@ function strainStep(speed: number): number {
 }
 
 export class CarBody {
+  /** How loud it creaks, against a dry day (1). */
+  creaking = 1;
   private readonly thump: Thump;
   private readonly rattle: Loose;
   private readonly creaks: readonly Loose[];
@@ -253,6 +255,6 @@ export class CarBody {
   }
 
   private creak(index: number, salt: number, speed: number, wait: number): void {
-    this.creaks[Math.floor(hash01(this.seed, index, salt + 6) * this.creaks.length)]!.begin(index, salt, speed, wait);
+    this.creaks[Math.floor(hash01(this.seed, index, salt + 6) * this.creaks.length)]!.begin(index, salt, speed, wait, this.creaking);
   }
 }

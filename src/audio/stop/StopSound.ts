@@ -1,6 +1,8 @@
 import type { RideState } from '../../sim/Ride';
+import type { Weather } from '../../sim/Weather';
+import { insectsUnder } from '../outside/tone';
 import { STOP_RATE } from './kit';
-import { doorsAt, OUTSIDE, sceneOf, type Part, type Scene, type Stop } from './scene';
+import { doorsAt, OUTSIDE, sceneOf, type Scene, type Stop } from './scene';
 import type { StopSounds } from './stage';
 
 /** The parts of the ride (sim/Ride.ts) a stop is heard by. */
@@ -15,6 +17,8 @@ export const SHUT_OUT = { level: 0.28, hz: 3000 } as const;
 const OPEN_HZ = 14000;
 /** A sound joined in the middle, or cut off, is faded over this long (s, a time constant). */
 const CUT = 0.012;
+/** The sky closes over: the insects outside fall silent this smoothly (a time constant, s). */
+const HUSH = 0.1;
 /** The sound may be this far from the ride (s) before it is put right. */
 const APART = 0.15;
 
@@ -29,20 +33,30 @@ export class StopSound {
   private readonly out: GainNode;
   private readonly outside: GainNode;
   private readonly doorway: BiquadFilterNode;
+  /** What goes on outside under an open sky, and under a closed one. */
+  private readonly fair: GainNode;
+  private readonly grey: GainNode;
+  private hush = 0;
   private playing: { readonly source: AudioBufferSourceNode; readonly fade: GainNode }[] = [];
-  private readonly buffers = new Map<Part | 'outside', AudioBuffer>();
+  private readonly buffers = new Map<keyof StopSounds, AudioBuffer>();
   private scene: Scene | null = null;
   private dwell = 0;
+  private standsOpen = 0;
   /** The moment on the audio clock the train came to stand; NaN while nothing is laid out. */
   private stood = NaN;
 
   constructor(
     private readonly context: BaseAudioContext,
     into: AudioNode,
+    private readonly weather?: Pick<Weather, 'overcast'>,
   ) {
     this.out = new GainNode(context);
     this.outside = new GainNode(context, { gain: 0 });
     this.doorway = new BiquadFilterNode(context, { type: 'lowpass', frequency: SHUT_OUT.hz, Q: 0.5 });
+    this.fair = new GainNode(context);
+    this.grey = new GainNode(context, { gain: 0 });
+    this.fair.connect(this.doorway);
+    this.grey.connect(this.doorway);
     this.doorway.connect(this.outside).connect(this.out).connect(into);
   }
 
@@ -54,7 +68,7 @@ export class StopSound {
     if (stop === null || sounds === null) return;
     this.scene = sceneOf(stop);
     this.dwell = stop.dwell;
-    for (const [part, [left, right]] of Object.entries(sounds) as [Part | 'outside', StopSounds['outside']][]) {
+    for (const [part, [left, right]] of Object.entries(sounds) as [keyof StopSounds, StopSounds['outside']][]) {
       const buffer = new AudioBuffer({ length: left.length, numberOfChannels: 2, sampleRate: STOP_RATE });
       buffer.copyToChannel(left, 0);
       buffer.copyToChannel(right, 1);
@@ -65,6 +79,7 @@ export class StopSound {
   /** A frame of the ride. Allocates nothing but as the train comes to stand. */
   frame(ride: StoppingRide): void {
     if (ride.state !== 'STOPPED') {
+      this.standsOpen = 0;
       if (!Number.isNaN(this.stood)) this.leave();
       return;
     }
@@ -75,9 +90,25 @@ export class StopSound {
     }
     const gone = this.dwell - ride.dwellRemaining;
     const now = this.context.currentTime;
+    this.heed(now);
+    this.standsOpen = doorsAt(this.scene, gone);
     if (Math.abs(now - this.stood - gone) <= APART) return;
     this.cut();
     this.lay(this.scene, now, gone);
+  }
+
+  /** How far the doors stand open (0–1): shut unless the train stands. */
+  get doors(): number {
+    return this.standsOpen;
+  }
+
+  /** The insects outside sing, or not, as the sky is. */
+  private heed(now: number): void {
+    const hush = this.weather ? 1 - insectsUnder(this.weather.overcast) : 0;
+    if (hush === this.hush) return;
+    this.hush = hush;
+    this.fair.gain.setTargetAtTime(1 - hush, now, HUSH);
+    this.grey.gain.setTargetAtTime(hush, now, HUSH);
   }
 
   /** The ride is paused, or nobody hears it: a later frame takes the stop up again where it is then. */
@@ -100,8 +131,10 @@ export class StopSound {
       // The melody and the whistle are out there; the doors and their chime are in here.
       if (sound && (part !== 'melody' || this.melody)) this.play(sound, at - gone, part === 'melody' || part === 'whistle' ? doorway : this.out);
     }
-    const beyond = buffers.get('outside');
-    if (beyond) this.play(beyond, -(gone % beyond.duration), doorway, true);
+    for (const [name, into] of [['outside', this.fair], ['overcast', this.grey]] as const) {
+      const beyond = buffers.get(name);
+      if (beyond) this.play(beyond, -(gone % beyond.duration), into, true);
+    }
 
     const level = (doors: number): number => SHUT_OUT.level * (1 / SHUT_OUT.level) ** doors;
     const hz = (doors: number): number => SHUT_OUT.hz * (OPEN_HZ / SHUT_OUT.hz) ** doors;
