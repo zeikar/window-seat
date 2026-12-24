@@ -167,13 +167,24 @@ describe('a stop in its place', () => {
     expect(10 * Math.log10(frogs)).toBeLessThan(-3);
     expect(10 * Math.log10(frogs)).toBeGreaterThan(-30);
     expect(outside(wet, 'dusk')[1]).toEqual(outside(dry, 'dusk')[1]);
-    // Under a closed sky they are all that is left, and louder (#191).
-    const closed = (stop: number, hour: Hour): Stereo | undefined => makeStop({ ...request, stop, hour, opening: true }, placer).overcast;
-    const louder = power(closed(wet, 'night')![0]) / power(night[0].map((x, i) => x - quiet[0][i]!));
-    expect(10 * Math.log10(louder)).toBeGreaterThan(2);
-    expect(10 * Math.log10(louder)).toBeLessThan(6);
-    expect(closed(dry, 'night')).toBeUndefined();
-    expect(closed(wet, 'dusk')).toBeUndefined();
+  }, 20_000);
+
+  it("has nothing but those frogs under a closed sky, and louder; nothing where or when there are none (#191)", () => {
+    const at = (some: boolean, hour: Hour) => {
+      const stop = stops(SEED, 20).find((stop) => paddiesRound(SEED, stop).length > 0 === some)!;
+      places.length = 0;
+      return { ...makeStop({ ...request, stop, hour, opening: true }, placer), paddies: paddiesRound(SEED, stop) };
+    };
+    const { outside, overcast, paddies } = at(true, 'night');
+    const theirs = paddies.map(({ along, out }) => `${along},${out}`);
+    // The open sky's part has them as they were, the closed one's alone after it.
+    expect(places.map(String).filter((place) => theirs.includes(place))).toHaveLength(2 * theirs.length);
+    const share = (x: Float32Array): number => x.reduce((sum, v, i) => sum + v * overcast![0][i]!, 0) / overcast![0].reduce((sum, v) => sum + v * v, 0);
+    // How much of it is in the open sky's part tells how much louder it is than there.
+    expect(-20 * Math.log10(share(outside[0]))).toBeGreaterThan(2);
+    expect(-20 * Math.log10(share(outside[0]))).toBeLessThan(6);
+    expect(at(false, 'night').overcast).toBeUndefined();
+    expect(at(true, 'dusk').overcast).toBeUndefined();
   }, 20_000);
 
   it('makes only what is heard where the ride opens', () => {

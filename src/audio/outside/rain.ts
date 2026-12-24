@@ -216,7 +216,7 @@ class Land {
     side.fill(0);
     for (let b = 0; b < bands.length; b++) {
       const { shut, open } = RAIN.land[b]!;
-      const level = 4 * loud * (shut + (open - shut) * doors);
+      const level = loud * (shut + (open - shut) * doors);
       bands[b]!.middle.add(middle, noise, level);
       bands[b]!.side.add(side, noise, level * 0.6);
     }

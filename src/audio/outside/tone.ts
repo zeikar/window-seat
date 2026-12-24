@@ -270,9 +270,9 @@ export const RAIN = {
   },
   glass: { level: 0.36, still: 4, run: 14, driven: 1.35, brighter: 1.35, hz: [1300, 2900], q: 1.4, dry: 0.0028, small: 0.2, pane: { hz: 460, q: 1.4, level: 0.6 }, spots: [-1.7, 0.6, -0.9, 1.5, 0.1, -1.3, 1, -0.4], out: 0.6 },
   land: [
-    { hz: 480, q: 0.5, shut: 0.0035, open: 0.005 },
-    { hz: 1300, q: 0.5, shut: 0.0016, open: 0.0042 },
-    { hz: 3400, q: 0.6, shut: 0.0003, open: 0.0017 },
+    { hz: 480, q: 0.5, shut: 0.014, open: 0.02 },
+    { hz: 1300, q: 0.5, shut: 0.0064, open: 0.0168 },
+    { hz: 3400, q: 0.6, shut: 0.0012, open: 0.0068 },
   ],
   shelter: { level: 0.42, drops: 160, small: 0.15, shut: 0.25, bands: [{ hz: 620, q: 0.9, level: 0.8 }, { hz: 1500, q: 0.9, level: 1 }, { hz: 3100, q: 0.8, level: 0.6 }], soft: 3600 },
   eaves: { level: 0.9, drops: 7, after: 0.8, hz: [900, 2600], q: 2.2, dry: 0.0025, small: 0.3, muffled: { hz: 0.5, level: 0.45 }, spots: [1.6, -3.4, 5.8, -7.5, 9.5, -12] },
