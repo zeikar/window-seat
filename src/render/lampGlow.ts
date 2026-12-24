@@ -39,6 +39,8 @@ export interface Glow {
   strength: number;
   /** Where it may fall: x0, x1, z0, z1 (chunk-local); null for anywhere. */
   clip: readonly [number, number, number, number] | null;
+  /** A streak's water's height over the ground datum (m; default 0). */
+  water?: number;
 }
 
 /**
@@ -64,7 +66,8 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + 6] = c ? c[2] : -1e6;
   out[o + 7] = c ? c[3] : 1e6;
   out[o + 8] = g.strength;
-  out[o + 9] = out[o + 10] = out[o + 11] = 0;
+  out[o + 9] = g.water ?? 0;
+  out[o + 10] = out[o + 11] = 0;
   out[o + 12] = g.x;
   out[o + 13] = g.y;
   out[o + 14] = g.z;
@@ -117,7 +120,7 @@ void main() {
     vec2 mid = at.xz + to * (at.y / (at.y + eye.y));
     vec2 d = normalize(to);
     vec2 p = mid + d * (-q.y * size.y) + vec2(d.y, -d.x) * (q.x * size.x);
-    local = vec3(p.x, 0.03, p.y);
+    local = vec3(p.x, 0.03 + instanceMatrix[2].y, p.y);
   } else {
     // Along the train, out to the ends of its own ground and no farther: every slot in view lays one down.
     local = vec3(clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y), at.y, at.z - q.y * size.y);

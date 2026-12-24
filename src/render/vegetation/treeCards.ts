@@ -24,7 +24,7 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, bush: 1, under: 3, canopy: 3 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: 2, bush: 1, under: 3, canopy: 3 };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -149,7 +149,7 @@ void main() {
   float u = at.x * 2.0;
   float v = (at.y - c.y) / c.z;
   float ridge = step(1.5, b.w);
-  float round = b.w > 0.5 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * at.y) * smoothstep(-0.02, 0.15, at.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
+  float round = b.w > 0.9 && b.w < 1.5 ? (1.0 - u * u) * (1.0 - 0.8 * at.y) * smoothstep(-0.02, 0.15, at.y) : max(1.0 - 0.9 * u * u - v * v, 0.0);
   vec3 local = a.xyz + vec3(at * b.xy, c.x * round);
   // How high up the tree, wherever it stands; a ridge's card, how high above the plain.
   float up = ridge > 0.5 ? local.y : at.y * b.y - ${f(FOOT_M)};
@@ -189,7 +189,7 @@ void main() {
     vec3 of = uRidges[ridge > 0.5 ? int(b.w - 1.5) : 0];
     vGreens[3] = vec4(g3, ridge * of.z);
     vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
-    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (b.w > 0.5 ? 2.6 : 0.9));
+    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (b.w > 0.9 ? 2.6 : 0.9));
     // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
     vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
     vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
@@ -274,7 +274,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'] };
 const SALT_TREE_CARD = 0x9d00;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
@@ -288,7 +288,7 @@ export interface TreePick {
 /** Choose tree `t`'s pictures from its place on the line, into `out`. */
 export function pickTree(t: Readonly<Tree>, seed: number, start: number, pictures: readonly TreePicture[], out: TreePick): TreePick {
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
-  const styles = STYLES[t.under ? 'under' : t.fruit ? 'fruit' : t.kind];
+  const styles = STYLES[t.under ? 'under' : t.pine ? 'pine' : t.fruit ? 'fruit' : t.kind];
   const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
   const variant = Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
   let at = 0;
@@ -297,7 +297,8 @@ export function pickTree(t: Readonly<Tree>, seed: number, start: number, picture
   out.leaves = two ? at + 1 : at;
   out.stem = two ? at + 2 : -1;
   out.tone = hash01(seed, key, SALT_TREE_CARD + 3);
-  out.mirrored = hash01(seed, key, SALT_TREE_CARD + 2) < 0.5;
+  // The world runs mirrored along the line, the card with it: a picture leans towards +x as painted.
+  out.mirrored = t.lean ? t.lean < 0 : hash01(seed, key, SALT_TREE_CARD + 2) < 0.5;
   return out;
 }
 
@@ -312,7 +313,8 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 4] = t.crown * 2.12;
   out[o + 5] = t.height;
   out[o + 6] = pick.mirrored ? -1 : 1;
-  out[o + 7] = t.kind === 'cedar' ? 1 : 0;
+  // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
+  out[o + 7] = t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
   out[o + 8] = bulge * t.crown;
   out[o + 9] = bush ? 0.35 : 0.62;
   out[o + 10] = bush ? 0.6 : 0.42;

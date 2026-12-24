@@ -70,6 +70,10 @@ export interface Tree {
   ground?: number;
   /** The woods' undergrowth: a `bush` lower than it is wide. */
   under?: true;
+  /** A coast's pine (world/coastFeatures.ts): a `cedar` by its greens alone, flat-crowned on a bent trunk. */
+  pine?: true;
+  /** Which way along the line it leans (default: by its place's hash). */
+  lean?: 1 | -1;
 }
 
 /**

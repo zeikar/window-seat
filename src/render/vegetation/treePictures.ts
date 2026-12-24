@@ -18,7 +18,7 @@ export const DAB_FLOATS = 12;
 export const ATLAS_LEVELS = 6;
 export const WOOD_TONE = 0.13;
 
-export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'bush' | 'under' | 'canopy';
+export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'pine' | 'bush' | 'under' | 'canopy';
 /** Which of a tree's masses a picture holds: all of them, those behind and the wood, or the leaves before them. */
 export type TreePart = 'all' | 'stem' | 'fore';
 
@@ -36,7 +36,7 @@ export interface TreePicture {
   readonly h: number;
 }
 
-export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, bush: 1, under: 1.65, canopy: 2 };
+export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, pine: 0.89, bush: 1, under: 1.65, canopy: 2 };
 
 /**
  * The outline a style's trees are painted within, whichever of them and whichever part: three rows
@@ -51,6 +51,7 @@ export const OUTLINES: Readonly<Record<Exclude<TreeStyle, 'canopy'>, { readonly 
   sugi: { up: [0, 0.32, 1], half: [0.77, 1, 0.23] },
   hinoki: { up: [0, 0.48, 1], half: [0.87, 1.05, 0.35] },
   bamboo: { up: [0, 0.28, 1], half: [0.25, 1, 1.01] },
+  pine: { up: [0, 0.46, 1], half: [0.12, 1.03, 1] },
   bush: { up: [0, 0.54, 0.88], half: [1.02, 0.98, 0.35] },
   under: { up: [0, 0.68, 0.86], half: [0.98, 0.98, 0.81] },
 };
@@ -173,6 +174,49 @@ function bamboo(rng: Random): TreePlan {
     }
   }
   return { clumps, limbs, crown: { x: 0, y: 0.6, rx: half * 0.9, ry: 0.42 } };
+}
+
+/** The pads of a shore pine's crown: across and up from its foot, and half as wide. It leans towards +x. */
+const PADS: readonly (readonly (readonly [number, number, number])[])[] = [
+  [[0.16, 0.9, 0.17], [-0.03, 0.83, 0.13], [0.31, 0.8, 0.11], [0.1, 0.73, 0.16], [-0.17, 0.68, 0.12], [0.31, 0.64, 0.11], [-0.3, 0.55, 0.09]],
+  [[0.2, 0.89, 0.14], [0.03, 0.86, 0.12], [0.33, 0.77, 0.1], [0.14, 0.75, 0.13], [-0.13, 0.74, 0.12], [-0.27, 0.62, 0.11], [0.3, 0.56, 0.1]],
+];
+
+/** A pine by the sea: a bare trunk the wind has bent, forking high up into boughs that each carry a flat pad of needles, with the sky between them. */
+function pine(variant: number, rng: Random): TreePlan {
+  const half = ASPECT.pine / 2;
+  const clumps: Clump[] = [];
+  const limbs: Limb[] = [];
+  const wood = -0.31;
+  const w = 0.02;
+  const [knee, fork, top] = [[0.05, 0.3], [0.09, 0.56], [0.15, 0.84]] as const;
+  limbs.push({ x0: 0, y0: 0.012, w0: w * 1.35, x1: knee[0], y1: knee[1], w1: w, bow: -0.016, z: wood });
+  limbs.push({ x0: knee[0], y0: knee[1] - 0.01, w0: w, x1: fork[0], y1: fork[1], w1: w * 0.72, bow: 0.02, z: wood });
+  limbs.push({ x0: fork[0], y0: fork[1] - 0.01, w0: w * 0.7, x1: top[0], y1: top[1], w1: w * 0.25, bow: -0.012, z: wood });
+  // Its roots, spread on the ground.
+  for (const [u, up] of [[-0.05, 0.07], [0.055, 0.08], [0.02, 0.05]] as const) limbs.push({ x0: u, y0: 0.011, w0: 0.007, x1: 0, y1: up, w1: w * 0.95, bow: 0, z: wood });
+  PADS[variant % PADS.length]!.forEach(([px, py, r], i) => {
+    const x = px + rng.range(-0.015, 0.015);
+    const y = py + rng.range(-0.012, 0.012);
+    const of = { x, y: y - 0.02, rx: r * 1.35, ry: r * 0.75 };
+    const z = 0.1 + 0.04 * ((i * 3) % 5);
+    const put = (dx: number, dy: number, k: number, deep: number, at: number): void => {
+      const rx = r * k;
+      clumps.push({ x: clamp(x + dx * r, -half + rx * 1.35, half - rx * 1.35), y: Math.min(y + dy * r, 0.985 - rx * 0.62), z: at, rx, ry: rx * 0.46, deep, leaf: 0.0095, hang: 0, tone: rng.range(-0.03, 0.03), of, turn: [0.5, 0.75] });
+    };
+    // Its underside dark behind the bough, its body, and small tufts breaking its upper edge.
+    put(0.05, -0.2, 0.92, 0.9, -0.5);
+    put(0, 0, 0.95, 0.2, z);
+    put(rng.range(-0.75, -0.55), 0.06, 0.5, 0.15, z + 0.01);
+    put(rng.range(0.5, 0.72), 0.02, 0.52, 0.2, z + 0.02);
+    put(rng.range(-0.2, 0.2), 0.24, 0.55, 0, z + 0.03);
+    // The bough to it, from lower on the trunk.
+    const from = clamp(y - 0.2, 0.38, 0.72);
+    const t = clamp((from - fork[1]) / (top[1] - fork[1]), -0.6);
+    const x0 = t < 0 ? mix(fork[0], knee[0], -t) : mix(fork[0], top[0], t);
+    if (i > 0) limbs.push({ x0: x0 + (x < x0 ? -0.018 : 0.018), y0: from + 0.012, w0: w * 0.42, x1: x, y1: y - 0.015, w1: w * 0.12, bow: (x < x0 ? -1 : 1) * 0.02, z: wood });
+  });
+  return { clumps, limbs, crown: { x: 0.08, y: 0.72, rx: half * 0.95, ry: 0.34 } };
 }
 
 /** Undergrowth: a low mound of a few rounded masses, broadest near the ground. */
@@ -302,7 +346,7 @@ const BEHIND = -0.3;
 export function dabPicture(p: TreePicture, out: number[]): void {
   const rng = createRandom(9000 + p.variant * 131 + p.style.length * 17 + p.style.charCodeAt(0));
   const { style } = p;
-  const plan = style === 'sugi' || style === 'hinoki' ? conifer(style === 'hinoki', rng) : style === 'bamboo' ? bamboo(rng) : style === 'bush' ? bush(rng) : style === 'under' ? undergrowth(p.variant, rng) : style === 'canopy' ? canopy(rng) : broadleaf(style, rng);
+  const plan = style === 'sugi' || style === 'hinoki' ? conifer(style === 'hinoki', rng) : style === 'bamboo' ? bamboo(rng) : style === 'pine' ? pine(p.variant, rng) : style === 'bush' ? bush(rng) : style === 'under' ? undergrowth(p.variant, rng) : style === 'canopy' ? canopy(rng) : broadleaf(style, rng);
   const cx = p.x + p.w / 2;
   const s = p.h;
   const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number): void => {

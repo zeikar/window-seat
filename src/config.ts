@@ -1126,6 +1126,24 @@ export const COAST_SAMPLE_STEP = 10;
 /** Width of the surf along the waterline (m). */
 export const SURF_WIDTH_M = 1.6;
 
+/**
+ * What gives each coast its own picture (world/coastFeatures.ts): half the length of line each feature
+ * takes (m; a pine belt's least and most), and how far it keeps from a crossing, a station, a
+ * bridge or a tunnel. The window shows ±50 m at the shore: a harbour fills it once.
+ */
+export const COAST_FEATURE = {
+  halfM: { pines: [75, 165], harbour: 48, breakwater: 56, islet: 34 },
+  keepM: 14,
+  /** The pines: their height, their crown's radius as a share of it, how far apart two of a clump stand and two clumps, and how many a clump holds. */
+  pines: { heightM: [7.6, 10.4], crown: 0.42, apartM: [4.2, 8], gapM: [17, 30], clump: [2, 5] },
+} as const;
+/**
+ * The fishing boats' lights on the horizon by night (render/fishingLights.ts): one in `share` of the
+ * line's `cellM` cells at a coast, how far out they lie, the lamps' height and glow (m; per km out), and
+ * how strong they and their paths on the water are. They come on last, as the dusk goes (`moment`).
+ */
+export const FISHING_LIGHTS = { cellM: 90, share: 0.2, lateralM: [1500, 3400], heightM: 5, haloM: 17, strength: 1.4, streak: 1.1, moment: 0.62, most: 32 } as const;
+
 // Water (render/water/waterShading.ts; its material numbers are materials.ts's WATERS)
 
 /**
@@ -2483,4 +2501,32 @@ export const PYLON = {
   wireSegments: 6,
   /** Past this far out (m) its towers and wires are drawn plainer. */
   plainM: 420,
+} as const;
+
+// The birds (world/birds.ts, render/birds.ts)
+//
+// The line is cut into cells; a share of them has something alive in it, one group a cell, so a
+// rider at the cruise speed sees some every two or three minutes and never always.
+
+export const BIRDS = {
+  cellM: 800,
+  /** The share of the cells with birds of the daylight, and with crows going home at dusk. */
+  dayShare: 0.56,
+  duskShare: 0.34,
+  /** How often each of the day's is chosen, where the land has room for it. */
+  odds: { egrets: 0.4, perched: 0.2, kite: 0.2, swallows: 0.2 },
+  /** The hours they are out, as the hour's lampsOn: past the first of each pair and up to the second. */
+  hours: { egrets: [-1, 0.6], perched: [-1, 0.6], kite: [-1, 0.12], swallows: [-1, 0.12], homing: [0.2, 0.8] },
+  /** How much larger than life each is drawn: a swallow's own 33 cm would be a few pixels. */
+  size: { egret: 1.1, crow: 1.15, kite: 1.35, swallow: 1.6 },
+  /** The egrets' place: how far out (m), and how far from their paddy's edges they keep. */
+  egrets: { lateralM: [21, 40], edgeM: 2, most: 3 },
+  /** The wires the crows sit on (config.ts, WIRE_ATTACH_HEIGHTS), the lowest and the next, and how far apart they sit (m). */
+  perched: { wires: [5, 4, 3], apartM: [0.55, 1.9], most: 6 },
+  /** The kite's circle: how far out its middle lies and how high, its radius (m) and the time of a round (s), and how it banks (rad). */
+  kite: { lateralM: [64, 88], heightM: [13, 18], radiusM: [9, 13], roundS: [13, 17], bank: 0.5 },
+  /** The swallows' loops: their middle, how far they reach along the line and out, how low and high they fly (m), and a loop's time (s). */
+  swallows: { lateralM: [21, 29], alongM: 13, outM: 5, heightM: [0.7, 3.4], loopS: [7.5, 9.5], flock: [2, 4] },
+  /** The crows going home: how far out and high, how fast (m/s), how long their way over a place is before the next are due (m), and how many. */
+  homing: { lateralM: [52, 84], heightM: [9, 16], speed: 8, wayM: 460, flock: [5, 9] },
 } as const;
