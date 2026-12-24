@@ -150,7 +150,13 @@ void main() {
   // Beyond the border's reach it is all meadow.
   if (floored && vEdge > -3.2) {
     clumps = landClumps(vLocal, 1.0);
-    bar = smoothstep(-0.35, 0.35, vEdge + 1.6 * clumps.y * step(-3.0, vEdge) + 2.4 * (texture2D(uGrass, vLocal * 0.31).g - 0.5));
+    float ragged = 1.6 * clumps.y * step(-3.0, vEdge);
+    #ifdef SURFACE_ENV_MAP
+      ragged += 2.4 * (texture2D(uGrass, vLocal * 0.31).g - 0.5);
+    #else
+      ragged += 0.7 * sin(5.3 * vLocal.x + 3.1 * vLocal.y + 9.0 * clumps.x);
+    #endif
+    bar = smoothstep(-0.35, 0.35, vEdge + ragged);
   }
   bool sandy = vKind < 1.5 || bar > 0.5;
   float form = 0.0;
@@ -231,9 +237,11 @@ void main() {
     float far = smoothstep(MIDDLE_FROM - 1.0, MIDDLE_FROM + 1.0, vLocal.y);
     if (land > 0.0 && far < 1.0) grass = mix(texture2D(uGrass, vLocal / GROUND_TILE).rgb * uGrassTint, grass, far);
     vec3 verge = mix(uGrassMid, grass, 0.7) * mix(uFieldTint[0], uFieldTint[1], mix(1.0, 0.5, far));
-    // Along a river it is let grow: rough and pale in places, rank and deep in others.
-    float rank = landClumps(vLocal, 2.2).x;
-    meadow *= mix(vec3(1.0), rank > 0.0 ? vec3(1.3, 1.06, 0.66) : vec3(0.62, 0.78, 0.74), smoothstep(0.05, 0.5, abs(rank))); // palette-guard: not a colour
+    #ifdef SURFACE_ENV_MAP
+      // Along a river it is let grow: rough and pale in places, rank and deep in others (not on Low, for its cost).
+      float rank = landClumps(vLocal, 2.2).x;
+      meadow *= mix(vec3(1.0), rank > 0.0 ? vec3(1.3, 1.06, 0.66) : vec3(0.62, 0.78, 0.74), smoothstep(0.05, 0.5, abs(rank))); // palette-guard: not a colour
+    #endif
     // In tussocks, each light on its crown and dark at its foot, till they are too far off to tell apart.
     // On Low the grass's own strokes stand for them.
     float close = (1.0 - land) * (1.0 - smoothstep(0.08, 0.15, wide));
