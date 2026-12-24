@@ -1,4 +1,4 @@
-import { SoundSetting } from './audio/SoundSetting';
+import { playAsMedia, SoundSetting } from './audio/SoundSetting';
 import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
@@ -42,6 +42,7 @@ import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
 import { installControls } from './ui/controls';
+import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { MeetingWatch } from './world/meetings';
@@ -211,7 +212,10 @@ setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
 // rider turns it on: only then is its code fetched. The ride never waits for it. A frozen view is a paused one.
 const sound = new SoundSetting({
   storage,
-  open: () => new AudioContext(),
+  open: () => {
+    playAsMedia(navigator);
+    return new AudioContext();
+  },
   load: async (lost) => {
     const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard')]);
     const { ride } = engine;
@@ -257,6 +261,14 @@ world.prime(engine.ride.distance);
 // frame on.
 engine.compile();
 engine.start();
+
+// The page's first paint, its sky and the name, gives way to the first picture: at once under reduced motion, and in a
+// frozen view, which is one picture. It comes back with a word if the graphics context is lost for good.
+const firstPaint = new FirstPaint(document.getElementById('first'));
+const showPicture = (): void => firstPaint.pass(motion.reduced || frozen !== null);
+const pictured = firstPicture(() => engine.frames > 0, (callback) => requestAnimationFrame(callback));
+void pictured.then(showPicture);
+watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isContextLost(), document, { lost: () => firstPaint.lost(), back: showPicture });
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards.
 loadStationFont(document.fonts).catch((error: unknown) => {
@@ -304,6 +316,7 @@ if (measuring) {
     quality,
     time,
     sound,
+    firstPicture: pictured,
     onPausedChange: (paused) => {
       sound.paused = paused || frozen !== null;
       wakeLock.setRiding(!paused);
