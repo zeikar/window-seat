@@ -105,6 +105,8 @@ export interface DebugHandle {
   readonly targetSpeed: number;
   /** The ride state: RUNNING, BRAKING, STOPPED or DEPARTING. */
   readonly rideState: RideState;
+  /** How much longer the train stands at its station (s); 0 when it doesn't stand. */
+  readonly dwellRemaining: number;
   /**
    * The station the ride is heading for (or standing at) as plain data in world distances (the
    * platform's `start` and `end`, and the `stop` point at its middle), or null before the first
@@ -539,6 +541,9 @@ export function installDebugHandle(
     },
     get rideState() {
       return engine.rideState;
+    },
+    get dwellRemaining() {
+      return engine.ride.dwellRemaining;
     },
     get nextStop() {
       const plan = engine.ride.plannedStop;
