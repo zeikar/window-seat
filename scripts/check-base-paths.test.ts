@@ -96,6 +96,14 @@ describe('checkBasePaths', () => {
     expect(checkBasePaths(page('share.jpg'), BASE).problems).toHaveLength(2);
   });
 
+  it('lets a link to the hub, the bare root of our own site, through', () => {
+    const page = (href: string): BuiltFile[] => [html(`<a href="${href}">the hub</a>`)];
+    expect(checkBasePaths(page('https://zeikar.dev/'), BASE)).toEqual({ checked: 0, problems: [] });
+    expect(checkBasePaths(page('/'), BASE).problems).toHaveLength(1);
+    // Only as a link: the page's own address must not become the hub's.
+    expect(checkBasePaths([html('<link rel="canonical" href="https://zeikar.dev/">')], BASE).problems).toHaveLength(1);
+  });
+
   it('maps a URL of the base itself to index.html', () => {
     const files = [html('<a href="/window-seat/">home</a><a href="./">home</a>')];
     expect(checkBasePaths(files, BASE)).toEqual({ checked: 2, problems: [] });

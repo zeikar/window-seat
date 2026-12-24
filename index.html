@@ -35,13 +35,39 @@
         "author": { "@type": "Person", "name": "zeikar", "url": "https://github.com/zeikar" }
       }
     </script>
+    <!-- Page views, on the published site only, in zeikar.dev's own GA4 property. A browser that once opened
+         zeikar.dev/?internal is tagged, so that the property's internal-traffic filter drops it. Not while
+         ?measure times the presets, which sends nothing. -->
+    <script>
+      if (location.hostname === 'zeikar.dev' && !new URLSearchParams(location.search).has('measure')) {
+        const tag = document.createElement('script');
+        tag.async = true;
+        tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-TL9N5ZKRN2';
+        document.head.append(tag);
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () {
+          dataLayer.push(arguments);
+        };
+        gtag('js', new Date());
+        let internal = false;
+        try {
+          internal = localStorage.getItem('ga_internal') === '1';
+        } catch {
+          // Storage is blocked: an ordinary visit.
+        }
+        gtag('config', 'G-TL9N5ZKRN2', internal ? { traffic_type: 'internal' } : {});
+      }
+    </script>
     <script>
       // Here and not in the ride's code, which may be what fails: whatever stops it before the first picture is said
       // in words. Before that code is named, so that nothing of it is missed.
       addEventListener(
         'error',
         (event) => {
-          if (event.target !== window && event.target.tagName !== 'SCRIPT') return;
+          // A script from elsewhere (the analytics, which a blocker may stop) is no part of the ride. An error thrown
+          // in one names no file.
+          const source = event.target === window ? event.filename : event.target.tagName === 'SCRIPT' ? event.target.src : '';
+          if (!source?.startsWith(location.origin)) return;
           const say = () => {
             const first = document.getElementById('first');
             if (!('passed' in first.dataset)) first.dataset.says = document.createElement('canvas').getContext('webgl2') ? 'start' : 'drawing';
@@ -69,6 +95,10 @@
         display: block;
         width: 100%;
         height: 100%;
+      }
+      /* Until the ride's controls show it. */
+      #credit {
+        visibility: hidden;
       }
       /* Before the first picture: the sky the ride opens under, and the name. Where there is no picture, some words. */
       #first {
@@ -150,6 +180,8 @@
       </div>
       <button type="button" onclick="location.reload()">Try again</button>
     </main>
+    <!-- Shown and hidden with the ride's controls, whose code styles it (src/ui/controls.ts). -->
+    <p id="credit">Made by <a href="https://zeikar.dev/">Singular Gadget Lab</a></p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
