@@ -42,8 +42,9 @@ export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.
  * The outline a style's trees are painted within, whichever of them and whichever part: three rows
  * up the picture, as heights and half-widths (shares of the picture's). A card cut to it has the
  * same picture and a sixth to a third less empty area. treePictures.test.ts holds the dabs inside.
+ * A shore pine stands large, bare below and leaning: each has its own, its rows' middles off the trunk (`mid`).
  */
-export const OUTLINES: Readonly<Record<Exclude<TreeStyle, 'canopy'>, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
+export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   round: { up: [0, 0.32, 0.98], half: [0.03, 1.03, 1] },
   tall: { up: [0, 0.38, 1], half: [0.06, 1.05, 0.86] },
   wide: { up: [0, 0.5, 1], half: [0.04, 1.05, 0.9] },
@@ -51,10 +52,17 @@ export const OUTLINES: Readonly<Record<Exclude<TreeStyle, 'canopy'>, { readonly 
   sugi: { up: [0, 0.32, 1], half: [0.77, 1, 0.23] },
   hinoki: { up: [0, 0.48, 1], half: [0.87, 1.05, 0.35] },
   bamboo: { up: [0, 0.28, 1], half: [0.25, 1, 1.01] },
-  pine: { up: [0, 0.46, 1], half: [0.12, 1.03, 1] },
+  pine0: { up: [0, 0.61, 0.984], half: [0.115, 0.97, 0.507], mid: [0.01, -0.025, 0.438] },
+  pine1: { up: [0, 0.31, 0.992], half: [0.134, 0.05, 1.025], mid: [0.01, -0.025, -0.035] },
+  pine2: { up: [0, 0.66, 0.926], half: [0.117, 0.825, 0.307], mid: [0.007, 0.14, 0.552] },
+  pine3: { up: [0, 0.63, 0.991], half: [0.113, 1.05, 0.702], mid: [0.012, 0.0, 0.128] },
   bush: { up: [0, 0.54, 0.88], half: [1.02, 0.98, 0.35] },
   under: { up: [0, 0.68, 0.86], half: [0.98, 0.98, 0.81] },
 };
+
+interface TreeOutline { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number]; readonly mid?: readonly [number, number, number] }
+/** The outline in OUTLINES a picture is painted within. */
+export const outlineOf = (p: { readonly style: TreeStyle; readonly variant: number }): string => (p.style === 'pine' ? `pine${p.variant}` : p.style);
 
 interface Clump { x: number; y: number; z: number; rx: number; ry: number; deep: number; leaf: number; hang: number; tone: number; /** Left out of the whole tree's picture, which is seen from afar. */ fine?: boolean; /** The crown it turns the light with, if not the whole picture's, and the shares of its own turn and that crown's. */ of?: Crown; turn?: readonly [own: number, all: number] }
 interface Crown { x: number; y: number; rx: number; ry: number }

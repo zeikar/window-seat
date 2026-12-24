@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COAST_FEATURE } from '../../config';
 import { PRESETS } from '../quality';
 import { treePictures } from './treeCards';
-import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, OUTLINES, PINES, type TreePicture } from './treePictures';
+import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, outlineOf, OUTLINES, PINES, type TreePicture } from './treePictures';
 
 type Point = readonly [number, number];
 
@@ -49,7 +49,7 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
   it('hold every dab of every picture, and leave out a good part of its empty corners', () => {
     for (const p of pictures) {
       if (p.style === 'canopy') continue;
-      const { up, half } = OUTLINES[p.style];
+      const { up, half, mid = [0, 0, 0] } = OUTLINES[outlineOf(p)]!;
       let area = 0;
       for (let r = 0; r < 2; r++) area += ((half[r]! + half[r + 1]!) / 2) * (up[r + 1]! - up[r]!);
       expect(area, p.style).toBeLessThan(0.91);
@@ -59,7 +59,7 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
         const r = y < up[1] ? 0 : 1;
         const t = (y - up[r]!) / (up[r + 1]! - up[r]!);
         above = Math.max(above, y - up[2]);
-        beside = Math.max(beside, Math.abs(x) - half[r]! - (half[r + 1]! - half[r]!) * Math.max(t, 0));
+        beside = Math.max(beside, Math.abs(x - mid[r]! - (mid[r + 1]! - mid[r]!) * Math.max(t, 0)) - half[r]! - (half[r + 1]! - half[r]!) * Math.max(t, 0));
       }
       // To a texel or so.
       expect(above, `${p.style} ${p.variant}`).toBeLessThan(0.005);

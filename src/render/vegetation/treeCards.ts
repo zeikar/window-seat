@@ -8,7 +8,7 @@ import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aeria
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
-import { ATLAS_LEVELS, OUTLINES, picture, PINES, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
+import { ATLAS_LEVELS, outlineOf, OUTLINES, picture, PINES, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
 import type { Wind } from './wind';
 
 /*
@@ -75,8 +75,9 @@ export function outlineCard(): BufferGeometry {
   return g;
 }
 
-/** The styles by the number an instance gives. */
-const OUTLINE_STYLES = Object.keys(OUTLINES) as (keyof typeof OUTLINES)[];
+/** The outlines by the number an instance gives. */
+const OUTLINE_NAMES = Object.keys(OUTLINES);
+const outlineRows = (of: 'up' | 'half' | 'mid'): string => `vec3[](${OUTLINE_NAMES.map((n) => `vec3(${(OUTLINES[n]![of] ?? [0, 0, 0]).map(f).join(', ')})`).join(', ')})`;
 
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
@@ -128,11 +129,12 @@ ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SHADOW_VERTEX_GLSL}
 #endif
-// Each style's outline: its rows' heights, and their half-widths.
-const vec3 OUTLINE_UP[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map((s) => `vec3(${OUTLINES[s].up.map(f).join(', ')})`).join(', ')});
-const vec3 OUTLINE_HALF[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map((s) => `vec3(${OUTLINES[s].half.map(f).join(', ')})`).join(', ')});
+// Each outline: its rows' heights, their half-widths, and how far their middles stand from the trunk.
+const vec3 OUTLINE_UP[${OUTLINE_NAMES.length}] = ${outlineRows('up')};
+const vec3 OUTLINE_HALF[${OUTLINE_NAMES.length}] = ${outlineRows('half')};
+const vec3 OUTLINE_MID[${OUTLINE_NAMES.length}] = ${outlineRows('mid')};
 void main() {
-  // Foot, tone; width, height, mirror, kind; bulge, its middle's height and half-height, style; the picture's place.
+  // Foot, tone; width, height, mirror, kind; bulge, its middle's height and half-height, outline; the picture's place.
   vec4 a = instanceMatrix[0];
   vec4 b = instanceMatrix[1];
   vec4 c = instanceMatrix[2];
@@ -141,7 +143,7 @@ void main() {
   vec2 at = position.xy;
   if (position.z > 0.5) {
     int row = int(position.z - 0.5);
-    at = vec2(position.x * OUTLINE_HALF[int(c.w)][row], OUTLINE_UP[int(c.w)][row]);
+    at = vec2(position.x * OUTLINE_HALF[int(c.w)][row] + 0.5 * b.z * OUTLINE_MID[int(c.w)][row], OUTLINE_UP[int(c.w)][row]);
   }
   vUv = r.xy + r.zw * vec2(at.x * b.z + 0.5, at.y);
   vWithin = vec4(r.xy, r.xy + r.zw);
@@ -318,7 +320,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 8] = bulge * t.crown;
   out[o + 9] = bush ? 0.35 : 0.62;
   out[o + 10] = bush ? 0.6 : 0.42;
-  out[o + 11] = OUTLINE_STYLES.indexOf(p.style as keyof typeof OUTLINES);
+  out[o + 11] = OUTLINE_NAMES.indexOf(outlineOf(p));
   out[o + 12] = p.x / atlas.width;
   out[o + 13] = p.y / atlas.height;
   out[o + 14] = p.w / atlas.width;
