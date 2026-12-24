@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, COAST_FEATURE, SHORE_NEAR_M } from '../config';
-import { PINES } from '../render/vegetation/treePictures';
 import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
 import { shoreLateral } from './coast';
 import { COAST_FEATURE_KINDS, COAST_PART_SIZE, coastFeaturesIn, harbourLights, type CoastFeature, type CoastFeatureKind, type CoastPart } from './coastFeatures';
@@ -27,7 +26,6 @@ function parts(seed: number, f: CoastFeature): { parts: CoastPart[]; pines: Tree
 }
 
 describe('the coasts’ features', () => {
-  it('are told of every look of a pine there is a picture of', () => expect(COAST_FEATURE.pines.looks).toBe(PINES));
 
   const found = new Map<CoastFeatureKind, { seed: number; f: CoastFeature }[]>(COAST_FEATURE_KINDS.map((k) => [k, []]));
   for (const seed of SEEDS) for (const f of coastFeaturesIn(seed, 0, FAR)) found.get(f.kind)!.push({ seed, f });
@@ -91,7 +89,7 @@ describe('the coasts’ features', () => {
       // No two neighbours alike, nor of a height, nor as far apart as the next two.
       const row = [...pines].sort((a, b) => a.x - b.x);
       for (let i = 1; i < row.length; i++) expect(row[i]!.pine).not.toBe(row[i - 1]!.pine);
-      expect(new Set(row.map((p) => p.pine)).size).toBe(PINES);
+      expect(new Set(row.map((p) => p.pine)).size).toBe(COAST_FEATURE.pines.looks);
       const [low, tall] = COAST_FEATURE.pines.heightM;
       expect(Math.max(...row.map((p) => p.height)) - Math.min(...row.map((p) => p.height))).toBeGreaterThan(0.45 * (tall - low));
       // The wind has most of them leaning one way.

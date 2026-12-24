@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { COAST_FEATURE } from '../../config';
 import { PRESETS } from '../quality';
 import { treePictures } from './treeCards';
-import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, OUTLINES, type TreePicture } from './treePictures';
+import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, OUTLINES, PINES, type TreePicture } from './treePictures';
 
 type Point = readonly [number, number];
 
@@ -42,6 +43,8 @@ function painted(p: TreePicture): Point[] {
 describe('the outlines Low’s tree cards are cut to (#149)', () => {
   const pictures = treePictures(PRESETS.low.trees);
   layOut(pictures, PRESETS.low.trees.farTexels * 4);
+
+  it('are as many of a pine as a coast plants looks of one', () => expect(COAST_FEATURE.pines.looks).toBe(PINES));
 
   it('hold every dab of every picture, and leave out a good part of its empty corners', () => {
     for (const p of pictures) {
