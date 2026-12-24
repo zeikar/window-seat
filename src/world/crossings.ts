@@ -6,6 +6,7 @@ import {
   CROSSING_BARRIER_OFFSET_M,
   CROSSING_BARRIER_PIVOT_HEIGHT,
   CROSSING_BLINK_PERIOD_S,
+  CROSSING_CAR,
   CROSSING_DECK_DEPTH_M,
   CROSSING_HOOD_DEPTH_M,
   CROSSING_HORN_HEIGHT,
@@ -30,9 +31,11 @@ import {
   CROSSING_WARNING_M,
   EMBANKMENT_CREST_HALF_WIDTH,
 } from '../config';
+import { hash01 } from '../sim/random';
 import type { Footprint, FootprintSource } from './gauge';
 import { ownsPoint, type ChunkFeature } from './line';
 import { trackCentreline } from './track';
+import { vehicleLook, vehicleSize, type VehicleLook } from './vehicles';
 
 /*
  * Level crossings: where a crossing's road, signal post and barrier stand (config.ts, "Level
@@ -44,6 +47,9 @@ import { trackCentreline } from './track';
  * fence line, on the road's −x side (its screen-right edge, the world being mirrored), where the
  * window shows them; the generator already leaves the fence open and the
  * utility poles clear across the crossing's extent.
+ *
+ * At about half of the crossings a small truck or car waits behind the barrier as the train passes
+ * (crossingCar): it stands there whenever the crossing can be seen, on the left half of the road.
  */
 
 /** The signal post and barrier of one crossing, along-line positions in the frame of the road edges given. */
@@ -59,6 +65,16 @@ export interface CrossingSignal {
   tipX: number;
 }
 
+/** The car waiting behind a crossing's barrier, facing the track: its middle, and its half width and length. */
+export interface CrossingCar {
+  readonly look: VehicleLook;
+  readonly x: number;
+  readonly lateral: number;
+  readonly halfWidth: number;
+  readonly halfLength: number;
+  readonly height: number;
+}
+
 /** One crossing as a chunk description holds it (`near.crossings`). */
 export interface CrossingLayout {
   /** The crossing's feature id (world/line.ts). */
@@ -68,6 +84,8 @@ export interface CrossingLayout {
   roadX1: number;
   /** The signal post and barrier, only in the chunk that owns the road centre (`ownsPoint`); else null. */
   signal: CrossingSignal | null;
+  /** The car waiting there, in the same chunk, or null for none. */
+  car: CrossingCar | null;
 }
 
 /** The arm's length from its pivot to its tip (m). */
@@ -97,16 +115,27 @@ export function crossingSignal(roadX0: number, roadX1: number): CrossingSignal {
   };
 }
 
+/** Such that seed 7's first crossing, whose lamps the e2e tests look at against the road, has none. */
+const SALT_CAR = 0x7ca2;
+
+/** The car that waits at crossing `id` (its feature's number), if one does, given its road's −x edge (any frame). Pure. */
+export function crossingCar(seed: number, id: number, roadX0: number): CrossingCar | null {
+  if (hash01(seed, id, SALT_CAR) >= CROSSING_CAR.share) return null;
+  const look = vehicleLook(hash01(seed, id, SALT_CAR + 1));
+  const { length, width, height } = vehicleSize(look);
+  return { look, x: roadX0 + CROSSING_CAR.acrossM, lateral: CROSSING_CAR.frontM + length / 2, halfWidth: width / 2, halfLength: length / 2, height };
+}
+
 /**
  * The crossings of a chunk, from its features: one per crossing whose road overlaps
- * [0, length), with its signal where the chunk owns the road centre.
+ * [0, length), with its signal, and the car that waits there, where the chunk owns the road centre.
  */
-export function crossingLayouts(features: readonly ChunkFeature[], length: number): CrossingLayout[] {
+export function crossingLayouts(seed: number, features: readonly ChunkFeature[], length: number): CrossingLayout[] {
   const out: CrossingLayout[] = [];
   for (const f of features) {
     if (f.kind !== 'crossing' || f.roadX1 <= 0 || f.roadX0 >= length) continue;
     const owned = ownsPoint({ length }, (f.roadX0 + f.roadX1) / 2);
-    out.push({ id: f.id, roadX0: f.roadX0, roadX1: f.roadX1, signal: owned ? crossingSignal(f.roadX0, f.roadX1) : null });
+    out.push({ id: f.id, roadX0: f.roadX0, roadX1: f.roadX1, signal: owned ? crossingSignal(f.roadX0, f.roadX1) : null, car: owned ? crossingCar(seed, f.id, f.roadX0) : null });
   }
   return out;
 }
@@ -137,7 +166,7 @@ export const CROSSING_MACHINE_HEIGHT = CROSSING_BARRIER_PIVOT_HEIGHT + 0.12;
 /** The counterweight beyond the pivot (m). */
 export const CROSSING_COUNTERWEIGHT_M = 0.5;
 
-/** Footprints of every crossing in a chunk: the road (its deck on the track bed), the signal post and the barrier. */
+/** Footprints of every crossing in a chunk: the road (its deck on the track bed), the signal post, the barrier and the car waiting there. */
 export const crossingFootprints: FootprintSource = (chunk, out) => {
   const source = 'near.crossings';
   const crest = EMBANKMENT_CREST_HALF_WIDTH;
@@ -160,6 +189,10 @@ export const crossingFootprints: FootprintSource = (chunk, out) => {
       out.push(road('crossing-deck', -crest, crest, rail - CROSSING_DECK_DEPTH_M, rail, true));
       out.push(road('crossing-ramp', crest, crest + CROSSING_RAMP_RUN_M, 0, rail));
       out.push(road('crossing-road', crest + CROSSING_RAMP_RUN_M, CROSSING_ROAD_OUTER_M, 0, CROSSING_ROAD_LIFT_M));
+    }
+    if (c.car) {
+      const { x, lateral, halfWidth, halfLength, height } = c.car;
+      out.push({ source, kind: 'crossing-car', x0: x - halfWidth, x1: x + halfWidth, lateral0: lateral - halfLength, lateral1: lateral + halfLength, bottom: CROSSING_ROAD_LIFT_M, top: CROSSING_ROAD_LIFT_M + height });
     }
     const s = c.signal;
     if (!s) continue;

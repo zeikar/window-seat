@@ -41,7 +41,7 @@ import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { generateShrines, type ShrinePart } from './shrine';
-import { stationProps, type StationProp } from './stations';
+import { stationProps, stationTrees, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateVillage, type House, type VendingMachine } from './villages';
 import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
@@ -232,6 +232,8 @@ export interface ChunkDescription {
     houses: House[];
     vendingMachines: VendingMachine[];
     trees: Tree[];
+    /** The trees behind the barer stations, on the railway's own ground short of the lane (world/forecourt.ts). */
+    stationTrees: Tree[];
     /** The farm sheds and marker stones by the roads, on verge plots and at a hamlet's street corners (world/props.ts). */
     props: Prop[];
     /** The greenhouses on the farms' land out in the fields (world/farmland.ts). */
@@ -586,7 +588,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       ...generatePoles(s, start, end),
       fencePosts: generateFence(s, start, end),
       embankment: generateEmbankment(s, start, length, lineFeatures),
-      crossings: crossingLayouts(features, length),
+      crossings: crossingLayouts(s, features, length),
       stations: stationProps(s, features, start, length),
       bridgeParts: generateBridgeParts(s, start, end, lineFeatures),
       ...generateTunnelNear(s, start, length),
@@ -599,6 +601,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       houses: village.houses,
       vendingMachines: village.vendingMachines,
       trees: [...generateForest(s, start, end), ...village.trees],
+      stationTrees: stationTrees(s, features, start, length),
       props: village.props,
       greenhouses: village.greenhouses,
       farmThings: village.farmThings,

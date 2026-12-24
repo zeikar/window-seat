@@ -86,7 +86,9 @@ describe('the side a station’s doors open on', () => {
         expect(platform.lateral0, where).toBeCloseTo(PLATFORM_EDGE_LATERAL_M + (side === 'left' ? LOOP_TRACK_SPACING_M : 0), 9);
         for (const p of props) {
           expect(p.across, where).toBe(side === 'left' ? LOOP_TRACK_SPACING_M : 0);
-          if (p.kind === 'hut') expect(side, where).toBe('left');
+          if (p.kind === 'hut') expect(p.style.make, where).toBe(side === 'left' ? 'hut' : 'shelter');
+          if (p.kind === 'block') expect(side, where).toBe('left');
+          if (p.kind === 'house' || p.kind === 'wagon') expect(side, where).toBe('right');
           if (p.kind === 'roof' || p.kind === 'pillar') expect(side, where).toBe('right');
         }
         expect(f.loop !== null, where).toBe(side === 'left');

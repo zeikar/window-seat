@@ -3,6 +3,7 @@ import {
   CHUNK_LENGTH,
   CROSSING_APRON_M,
   CROSSING_BLINK_PERIOD_S,
+  CROSSING_MACHINE_LATERAL,
   CROSSING_POST_OFFSET_M,
   CROSSING_ROAD_WIDTH_M,
   CROSSING_TRAIN_REACH_M,
@@ -17,6 +18,7 @@ import { Ride } from '../sim/Ride';
 import {
   CROSSING_ARM_LENGTH,
   createCrossingState,
+  crossingCar,
   crossingFootprints,
   crossingLayouts,
   crossingRoadHeight,
@@ -28,6 +30,7 @@ import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion, type Footprint } from './gauge';
 import { featuresIn, nextFeature, type CrossingFeature, type LineFeature } from './line';
 import { trackCentreline } from './track';
+import { VEHICLE_LOOKS } from './vehicles';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => (i * 2654435761 + 7) >>> 0);
 const HALF_PERIOD = CROSSING_BLINK_PERIOD_S / 2;
@@ -199,7 +202,7 @@ describe('crossing layout', () => {
     // box across the road.
     const chunk = generateChunk(1, 0);
     const boxes: Footprint[] = [];
-    crossingFootprints({ ...chunk, near: { ...chunk.near, crossings: [{ id: 0, roadX0: 100, roadX1: 100 + CROSSING_ROAD_WIDTH_M, signal: s }] } }, boxes);
+    crossingFootprints({ ...chunk, near: { ...chunk.near, crossings: [{ id: 0, roadX0: 100, roadX1: 100 + CROSSING_ROAD_WIDTH_M, signal: s, car: null }] } }, boxes);
     const mine = boxes.filter((b) => b.kind === 'crossing-signal' || b.kind.startsWith('crossing-barrier'));
     expect(mine).toHaveLength(3);
     for (const b of mine) {
@@ -242,7 +245,7 @@ describe('crossing layout', () => {
     expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(2000);
     expect([...kinds].sort()).toEqual(
-      ['crossing-barrier-arm', 'crossing-barrier-machine', 'crossing-deck', 'crossing-ramp', 'crossing-road', 'crossing-signal'].sort(),
+      ['crossing-barrier-arm', 'crossing-barrier-machine', 'crossing-car', 'crossing-deck', 'crossing-ramp', 'crossing-road', 'crossing-signal'].sort(),
     );
     // Only the deck lies on the track bed, flush with the rail top; without that leave it would not pass.
     const chunk = generateChunk(7, Math.floor(centre(crossings(7)[0]!) / CHUNK_LENGTH));
@@ -263,9 +266,10 @@ describe('crossing layout', () => {
         const index = Math.floor(centre(f) / CHUNK_LENGTH);
         const chunk = generateChunk(seed, index);
         const boxes = footprints(chunk);
-        const mine = boxes.filter((b) => b.kind === 'crossing-signal' || b.kind.startsWith('crossing-barrier'));
-        expect(mine.length % 3).toBe(0);
-        expect(mine.length).toBeGreaterThanOrEqual(3);
+        const cars = boxes.filter((b) => b.kind === 'crossing-car');
+        const mine = [...boxes.filter((b) => b.kind === 'crossing-signal' || b.kind.startsWith('crossing-barrier')), ...cars];
+        expect((mine.length - cars.length) % 3).toBe(0);
+        expect(mine.length - cars.length).toBeGreaterThanOrEqual(3);
         for (const b of boxes) {
           if (b.source === 'near.crossings' || b.source === 'middle.groundStrips') continue;
           for (const m of mine) {
@@ -281,11 +285,44 @@ describe('crossing layout', () => {
 
   it('lists only crossings whose road meets the chunk', () => {
     const feature = { id: 3, segment: 0, x0: 195, x1: 206, kind: 'crossing' as const, roadX0: 198, roadX1: 203 };
-    expect(crossingLayouts([feature], 200)).toEqual([{ id: 3, roadX0: 198, roadX1: 203, signal: null }]);
-    expect(crossingLayouts([{ ...feature, x0: -5, x1: 6, roadX0: -2, roadX1: 3 }], 200)[0]?.signal?.centreX).toBe(0.5);
-    expect(crossingLayouts([{ ...feature, x0: -6, x1: 5, roadX0: -3, roadX1: 2 }], 200)[0]?.signal).toBeNull();
-    expect(crossingLayouts([{ ...feature, x0: -10, x1: 1, roadX0: -7, roadX1: -2 }], 200)).toEqual([]);
-    expect(crossingLayouts([{ id: 1, segment: 0, x0: 10, x1: 90, kind: 'tunnel' }], 200)).toEqual([]);
+    expect(crossingLayouts(7, [feature], 200)).toEqual([{ id: 3, roadX0: 198, roadX1: 203, signal: null, car: null }]);
+    expect(crossingLayouts(7, [{ ...feature, x0: -5, x1: 6, roadX0: -2, roadX1: 3 }], 200)[0]?.signal?.centreX).toBe(0.5);
+    expect(crossingLayouts(7, [{ ...feature, x0: -6, x1: 5, roadX0: -3, roadX1: 2 }], 200)[0]?.signal).toBeNull();
+    expect(crossingLayouts(7, [{ ...feature, x0: -10, x1: 1, roadX0: -7, roadX1: -2 }], 200)).toEqual([]);
+    expect(crossingLayouts(7, [{ id: 1, segment: 0, x0: 10, x1: 90, kind: 'tunnel' }], 200)).toEqual([]);
+  });
+
+  it('has a car waiting at about half of them, behind the barrier on the left half of the road, clear of all that stands there', () => {
+    const looks = new Set<string>();
+    let [all, waiting] = [0, 0];
+    for (const seed of SEEDS) {
+      for (const f of crossings(seed, 25_000)) {
+        all++;
+        const car = crossingCar(seed, f.id, f.roadStart);
+        expect(crossingCar(seed, f.id, f.roadStart)).toEqual(car);
+        if (!car) continue;
+        waiting++;
+        looks.add(`${car.look.kind} ${car.look.paint}`);
+        const s = crossingSignal(f.roadStart, f.roadEnd);
+        // On the asphalt, all of it, on the signal's side of the middle: the left of a road that comes to the track.
+        expect(car.x - car.halfWidth).toBeGreaterThan(f.roadStart);
+        expect(car.x + car.halfWidth).toBeLessThan(s.centreX);
+        // Behind the arm and its machine, where the road is level.
+        expect(car.lateral - car.halfLength).toBeGreaterThan(Math.max(s.armLateral, CROSSING_MACHINE_LATERAL) + 0.8);
+        expect(crossingRoadHeight(car.lateral - car.halfLength)).toBe(crossingRoadHeight(car.lateral + car.halfLength));
+        const chunk = generateChunk(seed, Math.floor(centre(f) / CHUNK_LENGTH));
+        const layout = chunk.near.crossings.find((c) => c.id === f.id)!;
+        expect(layout.car!.x + chunk.start).toBeCloseTo(car.x, 6);
+        expect(layout.car!.look).toBe(car.look);
+      }
+    }
+    expect(all).toBeGreaterThan(100);
+    expect(waiting / all).toBeGreaterThan(0.4);
+    expect(waiting / all).toBeLessThan(0.6);
+    expect(looks.size).toBe(VEHICLE_LOOKS.length);
+    // The test seed's first crossing, whose lamps the browser tests look at, has none.
+    const first = crossings(7)[0]!;
+    expect(crossingCar(7, first.id, first.roadStart)).toBeNull();
   });
 
   it('takes its colours from the palette', () => {
