@@ -950,10 +950,10 @@ export const VERGE_PLANTS = {
     { plant: 'weeds', pitchM: 2.4, share: 0.7, from: 13.4, to: 18.8, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: null },
   ],
   kudzu: [
-    { plant: 'kudzu', pitchM: 2, share: 0.96, from: 11.3, to: 12.5, heightM: [1.25, 1.9], wide: [0.95, 1.35], drift: [55, 0.42] },
-    { plant: 'kudzu', pitchM: 2.1, share: 0.96, from: 13.4, to: 14.8, heightM: [0.95, 1.6], wide: [1, 1.4], drift: [70, 0.3] },
-    { plant: 'kudzu', pitchM: 2.2, share: 0.94, from: 15.6, to: 17.2, heightM: [0.7, 1.3], wide: [1.1, 1.5], drift: [80, 0.24] },
-    { plant: 'kudzu', pitchM: 2.4, share: 0.9, from: 17.8, to: 19, heightM: [0.5, 1], wide: [1.1, 1.6], drift: [90, 0.2] },
+    { plant: 'kudzu', pitchM: 2.4, share: 0.97, from: 11.3, to: 12.5, heightM: [1.25, 1.9], wide: [0.95, 1.35], drift: [55, 0.42] },
+    { plant: 'kudzu', pitchM: 2.8, share: 0.97, from: 13.4, to: 14.8, heightM: [0.95, 1.6], wide: [1, 1.4], drift: [70, 0.3] },
+    { plant: 'kudzu', pitchM: 2.9, share: 0.96, from: 15.6, to: 17.2, heightM: [0.7, 1.3], wide: [1.1, 1.5], drift: [80, 0.24] },
+    { plant: 'kudzu', pitchM: 3, share: 0.94, from: 17.8, to: 19, heightM: [0.5, 1], wide: [1.1, 1.6], drift: [90, 0.2] },
     { plant: 'weeds', pitchM: 4, share: 0.5, from: 14, to: 19.2, heightM: [0.4, 0.8], wide: [0.9, 1.3], drift: null },
   ],
 } as const;
