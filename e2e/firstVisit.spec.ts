@@ -123,6 +123,8 @@ test.describe('at 640×360', () => {
     await page.route(/\/assets\/index-.*\.js$/, (route) => (broken ? route.fulfill({ status: 404 }) : route.continue()));
     await page.goto(FROZEN);
     await expect(words(page)).toHaveText(/couldn’t set off/, { useInnerText: true });
+    // No way to a link nobody sees.
+    await expect(page.locator('#credit')).toBeHidden();
     broken = false;
     await page.getByRole('button', { name: 'Try again' }).click();
     await pictured(page);
@@ -130,28 +132,33 @@ test.describe('at 640×360', () => {
     await expect(page.locator('#first')).toHaveCSS('opacity', '0');
   });
 
-  test('a script from elsewhere that is blocked, as the analytics may be, is not taken for a failed start', async ({ page }) => {
-    await page.route('https://blocked.example/**', (route) => route.abort());
-    // Fails before the ride's code has come, while an error of its own would still be told of.
-    await page.addInitScript(() => {
-      const timer = setInterval(() => {
-        if (!document.getElementById('first')) return;
-        clearInterval(timer);
-        const script = document.createElement('script');
-        script.src = 'https://blocked.example/tag.js';
-        script.onerror = () => Object.assign(window, { __blocked: document.getElementById('first')!.dataset.says ?? 'nothing' });
-        document.head.append(script);
+  for (const [how, answer] of [
+    ['is blocked', null],
+    ['throws', "throw new Error('not the ride’s');"],
+  ] as const) {
+    test(`a script from elsewhere that ${how}, as the analytics may, is not taken for a failed start`, async ({ page }) => {
+      await page.route('https://elsewhere.example/**', (route) => (answer === null ? route.abort() : route.fulfill({ contentType: 'text/javascript', body: answer })));
+      // It fails before the ride's code has come, while an error of the ride's own would still be told of.
+      await page.addInitScript(() => {
+        const timer = setInterval(() => {
+          if (!document.getElementById('first')) return;
+          clearInterval(timer);
+          const script = document.createElement('script');
+          script.src = 'https://elsewhere.example/tag.js';
+          script.onload = script.onerror = () => Object.assign(window, { __said: document.getElementById('first')!.dataset.says ?? 'nothing' });
+          document.head.append(script);
+        });
       });
+      await page.route(/\/assets\/index-.*\.js$/, async (route) => {
+        await page.waitForFunction(() => '__said' in window);
+        await route.continue();
+      });
+      await page.goto(FROZEN, { waitUntil: 'commit' });
+      await pictured(page);
+      expect(await page.evaluate(() => (window as unknown as { __said: string }).__said)).toBe('nothing');
+      await expect(words(page)).toBeHidden();
     });
-    await page.route(/\/assets\/index-.*\.js$/, async (route) => {
-      await page.waitForFunction(() => '__blocked' in window);
-      await route.continue();
-    });
-    await page.goto(FROZEN, { waitUntil: 'commit' });
-    await pictured(page);
-    expect(await page.evaluate(() => (window as unknown as { __blocked: string }).__blocked)).toBe('nothing');
-    await expect(words(page)).toBeHidden();
-  });
+  }
 
   test('a graphics context that stays away is told of after some seconds, and the ride goes on if it comes back', async ({ page }) => {
     await page.goto(FROZEN);

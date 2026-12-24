@@ -453,6 +453,7 @@ html.${IDLE_CLASS}, html.${IDLE_CLASS} * {
   left: max(20px, env(safe-area-inset-left));
   bottom: calc(max(16px, env(safe-area-inset-bottom)) + 12px);
   z-index: 5;
+  visibility: visible;
   margin: 0;
   font: 400 12px/16px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", Roboto, sans-serif;
   color: var(--ws-ui-ink);
@@ -926,6 +927,7 @@ export function installControls(options: ControlsOptions): Controls {
   doc.body.append(bar, showButton);
   // index.html's credit follows the bar, so that Tab comes to the ride's own controls first.
   const credit = doc.getElementById('credit');
+  const creditLink = credit?.querySelector('a');
   if (credit) bar.after(credit);
 
   const render = (): void => {
@@ -1111,6 +1113,8 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('click', onClick, true);
       doc.removeEventListener('fullscreenchange', render);
       credit?.removeEventListener('focusout', onFocusOut);
+      creditLink?.removeEventListener('pointerenter', onPointerEnter);
+      creditLink?.removeEventListener('pointerleave', onPointerLeave);
       unsubscribeQuality?.();
       unsubscribeSound?.();
       root.classList.remove(IDLE_CLASS);
@@ -1223,6 +1227,9 @@ export function installControls(options: ControlsOptions): Controls {
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
   credit?.addEventListener('focusout', onFocusOut);
+  // The line lets the pointer through but for its link.
+  creditLink?.addEventListener('pointerenter', onPointerEnter);
+  creditLink?.addEventListener('pointerleave', onPointerLeave);
   doc.addEventListener('fullscreenchange', render);
   // Auto moves the preset on its own: the menu ("Auto (Low)") and the tooltip follow it.
   const unsubscribeQuality = quality?.subscribe?.(render);

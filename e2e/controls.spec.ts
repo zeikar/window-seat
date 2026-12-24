@@ -990,7 +990,15 @@ test('the credit links to the hub, shows and hides with the controls, and stands
   await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
   await expect(credit).toBeHidden();
 
-  // A keyboard user on the link keeps both.
+  // A mouse that rests on the link keeps both.
+  await wakeControls(page);
+  await credit.getByRole('link').hover();
+  await page.waitForTimeout(3000);
+  await expect(credit).toBeVisible();
+  await page.mouse.move(100, 100);
+  await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
+
+  // So does a keyboard user on it.
   await page.keyboard.press('Tab');
   await credit.getByRole('link').focus();
   await page.waitForTimeout(3000);

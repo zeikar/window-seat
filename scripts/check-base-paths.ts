@@ -8,8 +8,8 @@
  * - HTML: `src`, `href`, `poster` and `srcset` attributes, plus inline CSS `url()`.
  * - CSS: `url()` and `@import` (so self-hosted fonts are covered automatically).
  * - HTML and XML: whole URLs of our own site, wherever they stand (the share card's tags, the canonical
- *   link, JSON-LD, the sitemap), which must resolve under the base as well. The site's bare root alone is
- *   let through: it is the hub, which the credit links to.
+ *   link, JSON-LD, the sitemap), which must resolve under the base as well. A plain link to
+ *   the hub, the site's bare root, is let through: the credit is one.
  * - JS: quoted root-absolute paths that end in a file extension, e.g. `"/window-seat/assets/a.png"`.
  *
  * External URLs (`https:`, `data:`, `//host`, `#fragment`, ...) are skipped. Relative URLs in
@@ -53,7 +53,9 @@ const KIND_BY_EXTENSION: Readonly<Record<string, Kind>> = {
 };
 
 const HTML_ATTRIBUTE = /\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
-const SITE_URL = new RegExp(`(${SITE.replaceAll('.', '\\.')}/[^\\s"'<>]+)`, 'g');
+const SITE_URL = new RegExp(`(${SITE.replaceAll('.', '\\.')}/[^\\s"'<>]*)`, 'g');
+/** The credit's link out of the page, to the hub. */
+const HUB_LINK = `<a href="${SITE}/">`;
 const HTML_SRCSET = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 const CSS_URL = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/gi;
 const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;
@@ -76,6 +78,7 @@ function collect(text: string, pattern: RegExp): string[] {
 export function extractUrls(kind: Kind, text: string): string[] {
   switch (kind) {
     case 'html': {
+      text = text.replaceAll(HUB_LINK, '');
       const srcsets = collect(text, HTML_SRCSET).flatMap((value) =>
         value
           .split(',')
