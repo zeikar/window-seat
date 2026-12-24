@@ -369,7 +369,8 @@ void main() {
     // straw, drier where the stretch is, and along the line's side of it a shoulder of ballast that
     // the grass has crept back over in tongues. vLocal has how much of each.
     float out0 = -vWorld.z;
-    float swell = texture2D(uGrass, vUv * vec2(0.14, 0.2) + 0.31).g / uGrassMid.g * uGrassTint.g;
+    // (Its texels some 0.1 m wide, so never smaller than a pixel: read without filtering down.)
+    float swell = textureLod(uGrass, vUv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
     float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
     color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
     // The shoulder, worked out only as far out as it can come.
