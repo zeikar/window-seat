@@ -1,12 +1,4 @@
 import {
-  FENCE_POST_LEAN_M,
-  FENCE_POST_RADIUS,
-  FENCE_POST_SHORTEN,
-  FENCE_POST_SPACING,
-  FENCE_RAIL_HEIGHTS,
-  FENCE_RAIL_SAG_M,
-  FENCE_RAIL_SIZE,
-  FENCE_POST_HEIGHT,
   POLE_CROSSARM_LENGTH,
   POLE_RADIUS,
   RIDGE_FOOT_M,
@@ -32,6 +24,7 @@ import { stationFootprints } from './stations';
 import { trackCentreline, type TrackPoint } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
 import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
+import { fenceFootprints, linePostFootprints, troughFootprints, vergePlantFootprints } from './verge';
 
 /*
  * Footprints and the structure gauge (config.ts, "Structure gauge"). Pure; no Three.js.
@@ -103,35 +96,6 @@ const wires: FootprintSource = (chunk, out) => {
   }
 };
 
-const fence: FootprintSource = (chunk, out) => {
-  for (const p of chunk.near.fencePosts) {
-    out.push({
-      source: 'near.fencePosts',
-      kind: 'fence-post',
-      x0: p.x - FENCE_POST_RADIUS - FENCE_POST_LEAN_M,
-      x1: p.x + FENCE_POST_RADIUS + FENCE_POST_LEAN_M,
-      lateral0: p.lateral - FENCE_POST_RADIUS,
-      lateral1: p.lateral + FENCE_POST_RADIUS,
-      bottom: 0,
-      top: p.height,
-    });
-    if (!p.railToNext) continue;
-    const scale = p.height / FENCE_POST_HEIGHT;
-    for (const h of FENCE_RAIL_HEIGHTS) {
-      out.push({
-        source: 'near.fencePosts',
-        kind: 'fence-rail',
-        x0: p.x,
-        x1: p.x + FENCE_POST_SPACING,
-        lateral0: p.lateral - FENCE_RAIL_SIZE / 2,
-        lateral1: p.lateral + FENCE_RAIL_SIZE / 2,
-        bottom: h * scale * (1 - FENCE_POST_SHORTEN) - FENCE_RAIL_SIZE / 2 - FENCE_RAIL_SAG_M,
-        top: h * scale + FENCE_RAIL_SIZE / 2,
-      });
-    }
-  }
-};
-
 const ground: FootprintSource = (chunk, out) => {
   for (const s of chunk.middle.groundStrips) {
     out.push({
@@ -167,7 +131,10 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   poles,
   poleFittingFootprints,
   wires,
-  fence,
+  fenceFootprints,
+  linePostFootprints,
+  troughFootprints,
+  vergePlantFootprints,
   ground,
   ridges,
   houseFootprints,

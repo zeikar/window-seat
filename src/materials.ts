@@ -82,7 +82,7 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: true,
   },
-  /** Bare wood over the baked grain: the fence and the bench. */
+  /** Bare wood over the baked grain: nothing of the ride's now, only the tests' surface probe. */
   wood: {
     albedo: 'NEUTRAL_ALBEDO',
     roughness: 0.8,

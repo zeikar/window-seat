@@ -298,6 +298,10 @@ export class Sun {
    * this ({@link follow}). Allocates nothing, so a passing day can move it every frame.
    */
   setDirection(azimuthDeg: number, elevationDeg: number): void {
+    // Told of a sun that stands where it stood (the sky before it closed or opened), the grids stay to the
+    // last bit: laid again they would round otherwise, and a fine shadow's edge move by a texel.
+    const stands = azimuthDeg === this.at.sunAzimuthDeg && elevationDeg === this.at.sunElevationDeg;
+    if (stands && this.fitted > 0 && this.fitted >= this.settings.cascades) return;
     this.at.sunAzimuthDeg = azimuthDeg;
     this.at.sunElevationDeg = elevationDeg;
     const sun = sunDirection(this.at, this.direction);

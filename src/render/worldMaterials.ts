@@ -11,6 +11,7 @@ import {
   FURROW_WANDER,
   GARDEN_ROW_M,
   GROUND_TILE_M,
+  BALLAST_SHOULDER_M,
   GRASS_CREEP_M,
   LAND_SWELL,
   MIDDLE_BAND_MIN,
@@ -149,6 +150,9 @@ uniform float uGardenRowM;
 uniform vec3 uFieldSoil;
 uniform vec3 uStubble;
 uniform vec3 uForest[2];
+// The railway's verge: its two tints, green and dry, and its ballast.
+uniform vec3 uVergeTint[2];
+uniform vec3 uBallast[2];
 varying vec2 vUv;
 varying vec2 vLocal;
 varying vec2 vSize;
@@ -291,6 +295,8 @@ void main() {
   vec3 grass = texture2D(uGrass, vUv).rgb * uGrassTint;
 
   vec3 color;
+  // How much of it is the verge's ballast.
+  float ballast = 0.0;
   if (vKind < 0.5) {
     // Paddy water: mud close by, and more and more of the sky with distance.
     vec3 ray = vWorld - cameraPosition;
@@ -358,6 +364,25 @@ void main() {
     vec2 inside = min(vLocal, vSize - vLocal);
     float worn = 1.0 - smoothstep(0.05, 0.35, min(inside.x, inside.y) + 0.5 * (grain - 0.5));
     color = mix(body, verge, 0.85 * worn) * light + lift;
+  } else if (vKind > 5.5 && vShade > 1.0) {
+    // The railway's verge (world/verge.ts, #196): grass nobody sows, in broad patches of green and of
+    // straw, drier where the stretch is, and along the line's side of it a shoulder of ballast that
+    // the grass has crept back over in tongues. vLocal has how much of each.
+    float out0 = -vWorld.z;
+    // (Its texels some 0.1 m wide, so never smaller than a pixel: read without filtering down.)
+    float swell = textureLod(uGrass, vUv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
+    float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
+    color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
+    // The shoulder, worked out only as far out as it can come.
+    if (vLocal.x > 0.002 && out0 < VERGE_FROM + 2.2 + 1.3 * BALLAST_M * vLocal.x) {
+      float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(vUv.x * GROUND_TILE)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
+      ballast = 1.0 - smoothstep(-0.3, 0.3, out0 - reach + 5.0 * (grass.g - uGrassMid.g) + 0.5 * (swell - 1.0));
+      float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
+      // It darkens more than the grass as the light goes, or the train's own windows and the lamps would burn it out.
+      float day = dot(uSunColor + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
+      color = mix(color, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)) * mix(0.4, 1.0, min(2.2 * day, 1.0)), ballast);
+    }
+    color = color * light + lift;
   } else if (vKind > 5.5) {
     // Plain grass (6): the verge the land use leaves beside the line's features (and the shore
     // beyond the coast's land reach, under the sand) and an orchard's floor, the farm tracks'
@@ -428,14 +453,14 @@ void main() {
     color = mix(color, grass * bank * light + lift, levee);
   }
 
-  // Wet by the rain (render/rain/wet.ts): roads and bare earth shine, grass and soil only darken.
+  // Wet by the rain (render/rain/wet.ts): roads, ballast and bare earth shine, grass and soil only darken.
   if (uWet > 0.0 && vKind > 0.5 && (vKind < 4.5 || vKind > 5.5)) {
     float wet = uWet * rainOn(vWorld);
     bool bare = vKind > 1.5 && vKind < 4.5;
-    float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : 0.0;
+    float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : ballast;
     color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
-    if ((bare || (vKind > 7.5 && vKind < 8.5)) && n.y > 0.5) {
-      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : 0.6;
+    if ((bare || (vKind > 7.5 && vKind < 8.5) || ballast > 0.0) && n.y > 0.5) {
+      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : vKind < 4.5 || vKind > 7.5 ? 0.6 : 0.5 * ballast;
       color = wetGround(color, vWorld, max(normalize(cameraPosition - vWorld).y, 0.0), gloss, wet);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * gloss * wet * rainRings(linePlace(vWorld));
     }
@@ -488,6 +513,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
       MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
       CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
+      VERGE_FROM: BALLAST_SHOULDER_M.from.toFixed(1),
+      BALLAST_M: BALLAST_SHOULDER_M.reach.toFixed(1),
     },
     uniforms: {
       ...skyColorUniforms(look),
@@ -507,6 +534,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uGardenSoil: { value: new Color(LAND.gardenSoil) },
       uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
       uGardenRowM: { value: GARDEN_ROW_M },
+      uVergeTint: { value: LAND.verge.map((c) => new Color(c)) },
+      uBallast: { value: LAND.ballast.map((c) => new Color(c)) },
       uForest: { value: FOREST.floor.map((c) => new Color(c)) },
     },
     vertexShader: GROUND_VERTEX,

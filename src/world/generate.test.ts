@@ -8,7 +8,6 @@ import {
   MIDDLE_BAND_MAX,
   MIDDLE_BAND_MIN,
   MOUNTAIN_RIDGE_RAISE,
-  FENCE_POST_SPACING,
   POLE_DENSITY_MIN,
   POLE_RADIUS,
   POLE_SPACING,
@@ -493,12 +492,11 @@ describe('continuity across chunk boundaries', () => {
         expect({ ...end, x: 0 }).toEqual(start);
 
         const lastPost = a.near.fencePosts.at(-1);
-        if (lastPost?.railToNext) {
+        if (lastPost?.next) {
           const nextPost = b.near.fencePosts[0];
           expect(nextPost?.index).toBe(lastPost.index + 1);
-          expect(Math.abs(a.start + lastPost.x + FENCE_POST_SPACING - (b.start + (nextPost?.x ?? NaN)))).toBeLessThan(
-            TOL,
-          );
+          expect(Math.abs(a.start + lastPost.next.x - (b.start + (nextPost?.x ?? NaN)))).toBeLessThan(TOL);
+          expect([lastPost.next.height, lastPost.next.lean]).toEqual([nextPost?.height, nextPost?.lean]);
         }
       }
     }
@@ -540,7 +538,7 @@ describe('Phase 1 content and the line features', () => {
             const clear = at + FENCE_POST_RADIUS + FEATURE_CLEARANCE_M <= f.start + TOL || at - FENCE_POST_RADIUS - FEATURE_CLEARANCE_M >= f.end - TOL;
             expect(clear, `fence post ${post.index} at ${at} in ${f.kind}`).toBe(true);
             // No rail runs into a feature either.
-            if (post.railToNext) expect(at + FENCE_POST_SPACING <= f.start || at >= f.end).toBe(true);
+            if (post.next) expect(chunk.start + post.next.x <= f.start || at >= f.end).toBe(true);
           }
         }
       }

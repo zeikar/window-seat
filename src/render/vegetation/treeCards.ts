@@ -1,9 +1,11 @@
 import {
-  AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
+  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
-import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, WIND } from '../../config';
+import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND } from '../../config';
 import { hash01 } from '../../sim/random';
+import { VERGE } from '../../palette';
 import type { Tree } from '../../world/forests';
+import type { VergePlant } from '../../world/verge';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
@@ -24,7 +26,11 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1 };
+/** The verge's plants (world/verge.ts), by the number an instance gives. */
+const PLANTS: readonly VergePlant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies'];
+/** Their pictures' height as a share of a far tree's: they stand nearer than any, and are a few metres high at most. */
+const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375] };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -41,10 +47,11 @@ export interface TreeDetail {
 export function treePictures(detail: TreeDetail): TreePicture[] {
   const pictures: TreePicture[] = [];
   for (const style of Object.keys(VARIANTS) as TreeStyle[]) {
-    const low = style === 'canopy' || style === 'bush' || style === 'under';
+    const plant = PLANT_TEXELS[style as VergePlant]?.[detail.twoCards ? 1 : 0];
+    const share = plant ?? (style === 'canopy' || style === 'bush' || style === 'under' ? 0.5 : 1);
     for (let v = 0; v < VARIANTS[style]; v++) {
-      pictures.push(picture(style, 'all', v, low ? detail.farTexels / 2 : detail.farTexels));
-      if (detail.twoCards && !low) for (const part of ['fore', 'stem'] as const) pictures.push(picture(style, part, v, detail.nearTexels));
+      pictures.push(picture(style, 'all', v, detail.farTexels * share));
+      if (detail.twoCards && share === 1) for (const part of ['fore', 'stem'] as const) pictures.push(picture(style, part, v, detail.nearTexels));
     }
   }
   return pictures;
@@ -81,6 +88,8 @@ const outlineRows = (of: 'up' | 'half' | 'mid'): string => `vec3[](${OUTLINE_NAM
 
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
+/** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
+const PLANT_NEARER_M = 0.45;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 /**
@@ -120,6 +129,11 @@ ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uGreens[15];
 uniform vec3 uRidges[RIDGES];
 uniform vec3 uTones[2];
+uniform vec3 uBark[2];
+// The verge's plants: their leaves against the trees' greens, and their flowers' two paints.
+uniform vec3 uPlantLeaves[PLANTS];
+uniform vec3 uPlantBlooms[2 * PLANTS];
+flat varying vec3 vWood[2];
 flat varying vec4 vGreens[4];
 flat varying vec4 vKey;
 varying vec3 vKeep;
@@ -133,8 +147,10 @@ ${SHADOW_VERTEX_GLSL}
 const vec3 OUTLINE_UP[${OUTLINE_NAMES.length}] = ${outlineRows('up')};
 const vec3 OUTLINE_HALF[${OUTLINE_NAMES.length}] = ${outlineRows('half')};
 const vec3 OUTLINE_MID[${OUTLINE_NAMES.length}] = ${outlineRows('mid')};
+// How far each of the verge's plants bows to a full wind (m).
+const float PLANT_BOW[PLANTS] = float[](${PLANTS.map((p) => f(VERGE_SWAY_M[p])).join(', ')});
 void main() {
-  // Foot, tone; width, height, mirror, kind; bulge, its middle's height and half-height, outline; the picture's place.
+  // Foot, tone; width, height, mirror, kind (a verge plant's: below 0); bulge, its middle's height and half-height, outline; the picture's place.
   vec4 a = instanceMatrix[0];
   vec4 b = instanceMatrix[1];
   vec4 c = instanceMatrix[2];
@@ -163,6 +179,8 @@ void main() {
   vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
   local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(up, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
   local.x += (1.0 - ridge) * sin(uFlutterPhase + 40.0 * a.w + 9.0 * at.x + 7.0 * at.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, at.y);
+  int plant = b.w < -0.5 ? int(-b.w - 0.5) : -1;
+  if (plant >= 0) local.x += dir.x * PLANT_BOW[plant] * (uWindLean + uWindGust * gust.x) * at.y * at.y;
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
   gl_Position = projectionMatrix * mv;
@@ -175,10 +193,27 @@ void main() {
       vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - clamp(nearer, 0.0, 0.7)), 1.0);
       gl_Position.z = near.z / near.w * gl_Position.w;
     }
+    // A verge plant is drawn as deep as if a little nearer: the sheets of light over the ground
+    // (render/lamps.ts) would lie over its foot otherwise, and light it in a strip.
+    if (plant >= 0) {
+      vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - ${f(PLANT_NEARER_M)} / length(mv.xyz)), 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }
     // What is one for the whole card, or nearly: its five greens, the key from the sun's side (never
     // quite behind the tree nor quite level) in the picture's own frame, and the air before it.
     int k = ridge > 0.5 ? 10 : (b.w > 0.5 ? 5 : 0);
     vec3 tone = mix(uTones[0], uTones[1], a.w);
+    vWood[0] = uBark[0];
+    vWood[1] = uBark[1];
+    if (plant >= 0) {
+      // In the wood's place its flowers, in the hour's own light and shade.
+      // Near and low, they stand on the ground they grow from, and go as dark as it does with the hour's light.
+      float day = dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
+      tone *= uPlantLeaves[plant] * mix(0.42, 1.0, min(2.2 * day, 1.0));
+      vec3 bloom = mix(uPlantBlooms[2 * plant], uPlantBlooms[2 * plant + 1], a.w);
+      vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
+      vWood[1] = bloom * (uSunColor + uAmbient);
+    }
     vec3 g0 = uGreens[k] * tone;
     vec3 g1 = uGreens[k + 1] * tone;
     vec3 g2 = uGreens[k + 2] * tone;
@@ -191,7 +226,7 @@ void main() {
     vec3 of = uRidges[ridge > 0.5 ? int(b.w - 1.5) : 0];
     vGreens[3] = vec4(g3, ridge * of.z);
     vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
-    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (b.w > 0.9 ? 2.6 : 0.9));
+    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (plant >= 0 ? -0.4 * b.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
     vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
     vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
@@ -205,7 +240,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 ${LOOK_UNIFORMS_GLSL}
 uniform sampler2D uTrees;
-uniform vec3 uBark[2];
+flat varying vec3 vWood[2];
 varying vec2 vUv;
 flat varying vec4 vWithin;
 flat varying vec4 vGreens[4];
@@ -218,6 +253,9 @@ ${SHADOW_FRAGMENT_GLSL}
 void main() {
   float lod;
   vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
+  // A verge plant (its foot's shade below 0): the picture is laid over clear black, and what is a
+  // tree's dark rim there would be its flowers' paint all round it.
+  if (vKey.w < 0.0) t.rgb /= max(t.a, 0.05);
   float a = t.a * (1.0 + 0.25 * lod);
   float coverage = clamp((a - 0.45) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0);
   #ifdef TREE_MSAA
@@ -230,13 +268,16 @@ void main() {
   float turned = dot(vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0))), vKey.xyz);
   float sun = sunShadow();
   float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun), 0.4, vGreens[3].a);
+  // The verge's go by close and fast: their masses are held nearer one another.
+  if (vKey.w < 0.0) light = mix(light, 0.42, 0.32);
   vec3 color = mix(vGreens[0].rgb, vGreens[1].rgb, smoothstep(0.2, 0.6, t.b));
   color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
   color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
   color = mix(color, vec3(vGreens[0].a, vGreens[1].a, vGreens[2].a), smoothstep(0.78, 0.92, light));
-  color = mix(color, mix(uBark[0], uBark[1], smoothstep(0.35, 0.8, turned) * sun), 1.0 - smoothstep(${f(WOOD_TONE)}, ${f(WOOD_TONE + 0.05)}, t.b));
+  color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), 1.0 - smoothstep(0.0, 0.05, t.b - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)})));
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
   if (vKey.w > 0.0) color *= mix(0.42, 1.0, smoothstep(0.0, vKey.w, vHeight));
+  else if (vKey.w < 0.0) color *= mix(0.6, 1.0, smoothstep(0.0, -vKey.w, vHeight));
   color = color * vKeep + vAir;
   gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
@@ -247,13 +288,13 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uTones: look.uniforms.uTreeTones, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
-    defines: { RIDGES: RIDGE_CROWNS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(VERGE[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => VERGE[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
+    defines: { RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));
   const depth = new ShaderMaterial({
-    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', TREE_GUSTS: '', LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
+    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', TREE_GUSTS: '', PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
     fragmentShader: `uniform sampler2D uTrees; varying vec2 vUv; flat varying vec4 vWithin; ${PICTURE_GLSL} void main() { float lod; if (pictureTexel(uTrees, vUv, vWithin, lod).a < 0.5) discard; gl_FragColor = vec4(1.0); }`,
     side: DoubleSide,
   });
@@ -276,7 +317,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine', readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'] };
 const SALT_TREE_CARD = 0x9d00;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
@@ -290,7 +331,7 @@ export interface TreePick {
 /** Choose tree `t`'s pictures from its place on the line, into `out`. */
 export function pickTree(t: Readonly<Tree>, seed: number, start: number, pictures: readonly TreePicture[], out: TreePick): TreePick {
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
-  const styles = STYLES[t.under ? 'under' : t.pine ? 'pine' : t.fruit ? 'fruit' : t.kind];
+  const styles = STYLES[t.verge ?? (t.under ? 'under' : t.pine ? 'pine' : t.fruit ? 'fruit' : t.kind)];
   const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
   const variant = t.pine ? t.pine - 1 : Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
   let at = 0;
@@ -316,7 +357,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 5] = t.height;
   out[o + 6] = pick.mirrored ? -1 : 1;
   // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
-  out[o + 7] = t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
+  out[o + 7] = t.verge ? -1 - PLANTS.indexOf(t.verge) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
   out[o + 8] = bulge * t.crown;
   out[o + 9] = bush ? 0.35 : 0.62;
   out[o + 10] = bush ? 0.6 : 0.42;

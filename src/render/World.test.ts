@@ -25,6 +25,7 @@ import { ACTIVE_PALETTE } from '../palette';
 import { seaWallPieces } from '../world/coast';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
 import { generateRivers } from '../world/river';
+import { MAX_FENCE_POSTS, MAX_LINE_POSTS, MAX_TROUGHS } from '../world/verge';
 import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
@@ -34,14 +35,13 @@ import {
   type GroundCoverDraw,
   type LayerFrame,
   type LayerKind,
-  MAX_FENCE_POSTS,
-  MAX_FENCE_RAILS,
   MAX_GROUND_STRIPS,
   MAX_POLES,
   MAX_WIRE_SPANS,
   type FarSlot,
   type NearSlot,
 } from './ChunkBuilder';
+import { fenceWires } from './fence';
 import { setTreeQuality } from './forests';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { Sky } from './Sky';
@@ -95,6 +95,15 @@ function leveeQuads(chunk: ChunkDescription, draw: GroundCoverDraw = GROUND_COVE
   for (const s of chunk.middle.groundStrips) if (draw[s.cover] === 'paddy') writeLevees(writer, s, chunk.length);
   return writer.count;
 }
+
+/** How many boxes the verge's fence and the line's own posts are (render/fence.ts), and how many wires the fence has. */
+const fenceBoxes = ({ near }: ChunkDescription): number =>
+  near.fencePosts.reduce((n, p) => n + 1 + (p.kind === 'ranch' && p.next && !p.broken ? FENCE_RAIL_HEIGHTS.length : 0), 0) + near.linePosts.reduce((n, p) => n + (p.arms ? 4 : 3), 0);
+const wiresOfFence = ({ near }: ChunkDescription): number => {
+  let n = 0;
+  fenceWires(near.fencePosts, () => n++);
+  return n;
+};
 
 const look = createLook(ACTIVE_PALETTE);
 const textures = getBakedTextures();
@@ -159,9 +168,8 @@ describe('World', () => {
         expect(chunk.near.poles.length).toBeLessThanOrEqual(MAX_POLES);
         expect(chunk.near.wireSpans.length).toBeLessThanOrEqual(MAX_WIRE_SPANS);
         expect(chunk.near.fencePosts.length).toBeLessThanOrEqual(MAX_FENCE_POSTS);
-        expect(chunk.near.fencePosts.filter((p) => p.railToNext).length * FENCE_RAIL_HEIGHTS.length).toBeLessThanOrEqual(
-          MAX_FENCE_RAILS,
-        );
+        expect(chunk.near.linePosts.length).toBeLessThanOrEqual(MAX_LINE_POSTS);
+        expect(chunk.near.troughs.length).toBeLessThanOrEqual(MAX_TROUGHS);
         // The ground strips and the land use's quads are sized from measured maxima (render/ChunkBuilder.ts, render/roads.ts).
         strips = Math.max(strips, chunk.middle.groundStrips.length);
         paddies = Math.max(paddies, chunk.middle.groundStrips.filter((s) => s.cover === 'paddy').length);
@@ -212,8 +220,8 @@ describe('World', () => {
       if (Number.isNaN(index)) continue;
       const chunk = generateChunk(77, index);
       expect(slot.poles.count).toBe(chunk.near.poles.length);
-      expect(slot.posts.count).toBe(chunk.near.fencePosts.length);
-      expect(slot.wires.geometry.drawRange.count / 6 / WIRE_SEGMENTS).toBe(chunk.near.wireSpans.length);
+      expect(slot.fence.posts.count).toBe(fenceBoxes(chunk));
+      expect(slot.wires.geometry.drawRange.count / 6).toBe(chunk.near.wireSpans.length * WIRE_SEGMENTS + wiresOfFence(chunk));
       // Poles stand where the description puts them, chunk-local.
       const m = new Matrix4();
       chunk.near.poles.forEach((pole, p) => {
@@ -366,14 +374,19 @@ describe('World', () => {
     expect(poles(thinned)).toBeLessThan(poles(full));
     expect(poles(thinned)).toBeGreaterThanOrEqual(Math.floor(poles(full) / 2) - 1);
     // Each built span is a ribbon of WIRE_SEGMENTS quads, one span per wire from each kept pole
-    // whose run goes on (world/wires.ts).
+    // whose run goes on (world/wires.ts), and the verge's fence has the same wires at any density.
+    const fences = (w: World) =>
+      w.near.slots.reduce((n, _slot, i) => {
+        const index = w.near.indexAt(i);
+        return Number.isNaN(index) ? n : n + wiresOfFence(generateChunk(8, index));
+      }, 0);
     const spans = (w: World, density: number) =>
       w.near.slots.reduce((n, _slot, i) => {
         const index = w.near.indexAt(i);
         return Number.isNaN(index) ? n : n + keptWireSpans(generateChunk(8, index), density).length;
       }, 0);
-    expect(wires(thinned)).toBe(spans(thinned, 0.5) * WIRE_SEGMENTS * 6);
-    expect(wires(full)).toBe(spans(full, 1) * WIRE_SEGMENTS * 6);
+    expect(wires(thinned)).toBe((spans(thinned, 0.5) * WIRE_SEGMENTS + fences(thinned)) * 6);
+    expect(wires(full)).toBe((spans(full, 1) * WIRE_SEGMENTS + fences(full)) * 6);
     expect(spans(thinned, 0.5)).toBeGreaterThan(0);
     // Changing it at runtime rebuilds the near chunks in place, matching a world built that way.
     full.setPoleDensity(0.5);
@@ -499,7 +512,7 @@ describe('World', () => {
     }
     expect([...casters].sort()).toEqual(
       [
-        'poles', 'fence-posts', 'fence-rails',
+        'poles', 'fence-posts',
         'crossing-post', 'crossing-lamp-lit', 'crossing-lamp', 'crossing-arm',
         'station-trim', 'name-boards-0',
         'bridge-girders', 'bridge-railing', 'bridge-concrete', 'tunnel-portals-entrance', 'tunnel-portals-exit',

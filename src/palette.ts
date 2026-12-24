@@ -1333,6 +1333,32 @@ export const LAND = {
   gardenSoil: 0x6a5138,
   /** Its rows of vegetables, from lot to lot. */
   gardenRow: [0x47702f, 0x86a544],
+  /** The railway's verge (#196), against the hour's own grass: where it is green, and where it has dried to straw. */
+  verge: [0xe2dcb4, 0xe4dca4],
+  /** The shoulder's ballast: the dark between its stones, brown with rust, and the stones. */
+  ballast: [0x5e5148, 0x92867a],
+} as const;
+
+/**
+ * The verge's plants (world/verge.ts, #196): their leaves against the hour's own greens of the broadleaved
+ * trees, and their flowers from one plant to another. The fence along it: its posts' paint by kind,
+ * from post to post; and the line's own posts and their figures.
+ */
+export const VERGE = {
+  susuki: { leaves: 0xd2c69a, bloom: [0xd2c4a0, 0xdcccb8] },
+  weeds: { leaves: 0xd8d2a6, bloom: [0xf2efe2, 0xeccb52] },
+  kudzu: { leaves: 0x9cba9a, bloom: [0xa03a78, 0xb0467c] },
+  hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
+  daylilies: { leaves: 0xc6d4a4, bloom: [0xe6842c, 0xf0a044] },
+} as const;
+export const FENCE = {
+  concrete: [0x8f8d84, 0xa8a59a],
+  sleepers: [0x4a3b32, 0x6e5a4a],
+  mesh: [0x7f9284, 0x8c9c8e],
+  ranch: [0x7a5238, 0x94664a],
+  outline: 0x6a6258,
+  linePost: 0xdcd8cc,
+  figure: 0x3a3a3e,
 } as const;
 
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)

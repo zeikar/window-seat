@@ -70,7 +70,7 @@ describe('pole fittings', () => {
   });
 
   it('face out, and hold every wire where it is attached: on an insulator, or clamped to the shaft', () => {
-    for (const g of [kit.poleGeometry, kit.postGeometry, kit.railGeometry, ...Object.values(kit.fittingGeometries)]) {
+    for (const g of [kit.poleGeometry, kit.fenceGeometry, ...Object.values(kit.fittingGeometries)]) {
       expect(inwardTriangles(g)).toBe(0);
     }
     const near = (g: typeof kit.poleGeometry, height: number, z: number, within: number): boolean => {
@@ -100,13 +100,15 @@ describe('wires', () => {
     const pos = slot.wires.geometry.getAttribute('position');
     const nor = slot.wires.geometry.getAttribute('normal');
     keptWireSpans(chunk, 1).forEach((span, s) => {
-      for (let c = 0; c <= WIRE_SEGMENTS; c++) {
-        const v = (s * (WIRE_SEGMENTS + 1) + c) * 2;
+      // A piece's four corners: its near end's pair and its far end's, which the next piece's near end is.
+      for (let c = 0; c < 2 * WIRE_SEGMENTS; c++) {
+        const v = (s * 2 * WIRE_SEGMENTS + c) * 2;
+        if (c % 2 === 1 && c < 2 * WIRE_SEGMENTS - 1) for (const get of ['getX', 'getY', 'getZ'] as const) expect(pos[get](v)).toBe(pos[get](v + 2));
         for (const get of ['getX', 'getY', 'getZ'] as const) expect(pos[get](v)).toBe(pos[get](v + 1));
         expect([nor.getX(v), nor.getY(v), nor.getZ(v)]).toEqual([0, Math.fround(WIRE_RADII[span.wire]!), 0]);
         expect(nor.getY(v + 1)).toBe(-nor.getY(v));
       }
-      const v = s * (WIRE_SEGMENTS + 1) * 2;
+      const v = s * 4 * WIRE_SEGMENTS;
       expect(pos.getY(v)).toBeCloseTo(span.from.height, 5);
       expect(-pos.getZ(v)).toBeCloseTo(span.from.lateral, 5);
     });

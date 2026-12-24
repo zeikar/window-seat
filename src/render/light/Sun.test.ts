@@ -322,6 +322,18 @@ describe('texel locking', () => {
     expect(shadowMatrix(sun, 1).equals(direct)).toBe(true);
   });
 
+  it('stays to the last bit where the sun stands: a sky that closes and opens again moves no shadow', () => {
+    for (const preset of ['medium', 'high'] as const) {
+      const { sun } = setup(preset);
+      sun.setDirection(152, 37);
+      sun.update(500);
+      const before = sun.cascades.map((_, i) => shadowMatrix(sun, i).clone());
+      sun.setDirection(152, 37);
+      sun.update(500);
+      before.forEach((matrix, i) => expect(shadowMatrix(sun, i).equals(matrix), `${preset} ${i}`).toBe(true));
+    }
+  });
+
   it('is what holds the grid: without it, a point crawls across its texel', () => {
     const { sun } = setup('high');
     sun.update(0);
