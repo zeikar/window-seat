@@ -71,7 +71,7 @@ The lighting maths lives in shared GLSL chunks, so a later port is mechanical. R
 
 1. The page opens on the inside of a carriage: the lower window frame, the edge of a seat, and outside, the train standing at the line's first station, its name board in view. After a few seconds, much sooner than from any later station, it pulls away on its own. No click needed. (A frozen view, `?freeze=`, keeps its distance.)
 2. The camera looks out sideways through the window, on the train's right-hand side: the train travels towards frame left, so the landscape slides past to the right, and on a left-hand double track the opposite track (and, later, trains passing on it) lies right in front of the window. Near things (poles, fences, a platform edge) whip past, the middle distance (paddies, houses, trees) glides, the far mountains barely move, and the clouds almost not at all.
-3. The carriage sways and bumps slightly with a rail-joint rhythm.
+3. The carriage sways and bumps slightly with a rail-joint rhythm. The rails are 50 m long: the train is 36 m from its first axle to its last, so the whole of it crosses a joint, two knocks, four, two, and then there is a short rest. 25 m is Japan's standard length. Rails of 50 m are rolled too, and longer ones than the standard are laid here and there for their fewer joints and less upkeep; that rural lines have them in particular we have not found written.
 4. Every few minutes the train slows into a small station: the platform slides into view, the name board passes, the train stands for some 18 seconds, then pulls away.
 5. Now and then the line enters a tunnel. The window goes dark and the glass shows a faint reflection of the carriage interior until daylight floods back.
 6. Time of day, weather and the landscape biome drift over minutes, never cutting.
@@ -109,7 +109,7 @@ Ride states: `RUNNING → BRAKING → STOPPED → DEPARTING → RUNNING`
 - [ ] Seasons: flooded spring paddies with cherry trees, summer cumulonimbus, golden autumn rice and maples, winter snow
 - [ ] Sea coast stretches, river bridges with the view dropping away
 - [ ] Small shrines with a torii at the edge of a wood
-- [ ] Procedural soundscape with Web Audio, muted by default: rail joints, crossing bell, cicadas in summer, rain
+- [ ] Procedural soundscape with Web Audio, muted by default: the train's own sound with the rail joints is done (#161); crossing bell, cicadas in summer, rain
 - [ ] Choose the seat side (sea side or mountain side)
 
 ### Out of scope for this version
@@ -351,6 +351,15 @@ Definitions the budgets use:
 - The renderer is capped at 60 fps; a 120 Hz display draws every other refresh.
 - The ride simulation (speed, distance, state transitions, time of day) is a pure update separate from rendering, so it is testable by feeding dt values.
 
+### Sound
+
+- **Made in code, off by default** (#161). No recording and no sample: `src/audio/` makes the train's sound from its motion alone. Its few numbers were chosen after measuring real trains on jointed track; nothing of those recordings is kept.
+- **Nothing is loaded or run until the rider turns it on.** Only the setting (`SoundSetting.ts`) is in the page's first load; the rest is a lazy chunk and an audio worklet. A browser lets a page sound from a gesture alone, so a sound left on last time waits for the first one, whatever it is for. Where there is no audio, the ride goes on without it.
+- **The knock is the bump's.** Each frame tells the audio thread where the train will be (`motion.ts`), and there every wheel finds its own crossing of a joint (`joints.ts`), from the same rails and axles the carriage bumps to (`sim/sway.ts`). A frame that comes late moves no knock. After a stall the joints passed are dropped, never played in a burst. While the ride is paused or the tab hidden the sound fades, and the audio sleeps.
+- **What is heard**, from the seat, windows shut: the wheels of both cars, the four at the coupling loudest; the rolling, whose bands drift with the track; an inverter's steps as the train pulls away and brakes, a table of our own and no real train's; the brakes' rub and sigh; now and then a low thump, a rattle or a creak of the body, placed by the seed. A joint has its own strength for every wheel, and no two blows are alike, so nothing repeats but the joints.
+- **Left and right follow the view**: `place.ts` turns a place along the line and out from the window into balance, delay, dullness and level, from `TRAVEL_SCREEN_X`. It is kept narrow enough that a phone's one speaker loses nothing.
+- The voicing is in one table, `tone.ts`. A limiter keeps every sample under −1 dB.
+
 ### Performance
 
 - A GPU timer overlay (`EXT_disjoint_timer_query_webgl2`, with a CPU-side estimate where the extension is missing) exists from the first phase, behind a URL flag.
@@ -362,9 +371,9 @@ Definitions the budgets use:
 
 ## 7. Screen and input
 
-- **UI:** Pause / Resume, Fullscreen, Speed, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
+- **UI:** Pause / Resume, Fullscreen, Speed, Sound on or off, Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Volume (three steps). Shown on mouse move, touch or key press; hidden after 2.5 s without input.
 - **Cursor:** hidden whenever the UI is.
-- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, Q cycles the quality preset, T cycles the time setting.
+- **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting.
 - **Touch:** a tap shows the UI. Mobile works correctly; optimisation targets desktop.
 - **Fullscreen:** hide the button where the Fullscreen API is missing.
 - **Wake Lock:** held while riding and visible, re-requested on return, released on pause; failures are logged, not shown.
@@ -436,6 +445,13 @@ src/
 │   ├── atmosphere/      # luts and skyRadiance (the painted sky, the air), aerial (aerial perspective and height fog)
 │   ├── water/           # waterShading, planarReflection
 │   └── vegetation/      # grass, rice, the painted trees (pictures, painter, cards, ridge crowns), wind
+├── audio/
+│   ├── SoundSetting.ts  # On or off and how loud, kept; the one part in the page's first load
+│   ├── RideSound.ts     # The sound in the page: its AudioContext, pause, hidden tab, fades
+│   ├── graph.ts, motion.ts, joints.ts # The Web Audio graph; telling the audio thread where the train is, and finding the joints there
+│   ├── TrainSynth.ts    # The train's sound as plain numbers: knocks, rolling, inverter, body (pure; runs in trainWorklet.ts)
+│   ├── train.ts, place.ts # Every wheel of the train as heard; from a place on the line to the two ears
+│   └── tone.ts          # What it all is made of; the one place the voicing lives
 └── ui/
     ├── controls.ts
     └── wakeLock.ts
@@ -550,7 +566,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 
 ### Phase 4: Polish
 
-- Soundscape (muted by default): the train's running sound, the rail joints, a crossing bell passing, rain on the glass when it rains
+- Soundscape (muted by default): the train's running sound and the rail joints (#161, done), a crossing bell passing, rain on the glass when it rains
 - Performance pass driven by the GPU timer
 - More station, house and biome variety
 
@@ -564,6 +580,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 - [ ] The train stops at stations with the window inside the platform, never past its end.
 - [ ] No generated object intersects the track or the train's path.
 - [ ] Fullscreen, pause, speed change, time setting and keyboard shortcuts work.
+- [ ] The sound is off until the rider turns it on, follows the ride, and every knock falls with its bump.
 - [ ] UI and cursor hide without input and come back on input.
 - [ ] The screen stays on while riding, and the Wake Lock is released on pause.
 - [ ] With reduced motion set, the ride starts slower without sway.

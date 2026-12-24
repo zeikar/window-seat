@@ -1,0 +1,175 @@
+import type { RideSound } from './RideSound';
+
+// The rider's sound setting: on or off, and how loud; both kept for the next visit. Off by default.
+// It alone is in the page's first load. The sound itself (RideSound.ts and all it needs) is fetched
+// when it is first turned on.
+
+/** The volumes, softest first, in the order of the menu. */
+export const VOLUMES = ['quiet', 'medium', 'full'] as const;
+export type Volume = (typeof VOLUMES)[number];
+/** Each some 7 dB from the next, which is clearly softer without being lost under a room's noise. */
+export const VOLUME_GAINS: Readonly<Record<Volume, number>> = { quiet: 0.2, medium: 0.45, full: 1 };
+
+export const SOUND_STORAGE_KEY = 'window-seat.sound';
+export const VOLUME_STORAGE_KEY = 'window-seat.volume';
+
+export type SoundStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** What the setting does with the ride's sound. */
+export type SettableSound = Pick<RideSound, 'start' | 'stop' | 'frame' | 'volume' | 'paused'>;
+
+export interface SoundSettingOptions {
+  /**
+   * Opens the browser's audio. Called within the gesture that turns the sound on, before anything is
+   * fetched: Safari would keep a context silent that is made later. It may throw.
+   */
+  readonly open: () => AudioContext;
+  /** Fetches and makes the ride's sound, silent yet; `lost` is to be called if it goes off by itself. */
+  readonly load: (lost: () => void) => Promise<SettableSound>;
+  readonly storage?: SoundStorage | null;
+}
+
+/**
+ * The sound as the controls know it. A sound left on last time is only `waiting` at first, as a
+ * browser lets a page sound from a gesture alone: the rider's first one, whatever it is for, brings
+ * it back ({@link wake}).
+ *
+ * The ride never waits for it. Where the browser can't, or the code can't be fetched, it is off
+ * again; what is kept is the rider's choice, never a failure.
+ */
+export class SoundSetting {
+  private isOn = false;
+  private isWaiting: boolean;
+  private level: Volume;
+  private held = false;
+  /** Opened in the gesture, until the sound takes it over. */
+  private context: AudioContext | null = null;
+  private sound: SettableSound | null = null;
+  private loading: Promise<SettableSound> | null = null;
+  private readonly listeners = new Set<() => void>();
+  private readonly storage: SoundStorage | null;
+
+  constructor(private readonly options: SoundSettingOptions) {
+    this.storage = options.storage ?? null;
+    this.isWaiting = this.read(SOUND_STORAGE_KEY) === 'on';
+    const kept = this.read(VOLUME_STORAGE_KEY) as Volume;
+    this.level = VOLUMES.includes(kept) ? kept : 'full';
+  }
+
+  /** The sound is on, or on its way. */
+  get on(): boolean {
+    return this.isOn;
+  }
+
+  /** It was on last time, and comes back with the rider's first gesture. */
+  get waiting(): boolean {
+    return this.isWaiting;
+  }
+
+  get volume(): Volume {
+    return this.level;
+  }
+
+  /** Chooses a volume and keeps it for the next visit. It turns nothing on. */
+  setVolume(volume: Volume): void {
+    this.level = volume;
+    this.keep(VOLUME_STORAGE_KEY, volume);
+    if (this.sound) this.sound.volume = VOLUME_GAINS[volume];
+  }
+
+  /** Turns the sound on or off, from a gesture, and keeps the choice for the next visit. */
+  toggle(): void {
+    const on = !this.isOn;
+    this.keep(SOUND_STORAGE_KEY, on ? 'on' : 'off');
+    if (on) this.turnOn();
+    else this.turnOff();
+  }
+
+  /** Any gesture of the rider's: brings back a sound that waits for one. */
+  wake(): void {
+    if (this.isWaiting) this.turnOn();
+  }
+
+  /** The ride is paused: no sound until it goes on. */
+  set paused(paused: boolean) {
+    this.held = paused;
+    if (this.sound) this.sound.paused = paused;
+  }
+
+  /** A frame that moved the ride on by `dt` (s). Nothing is allocated here. */
+  frame(dt: number): void {
+    if (this.isOn && this.sound) this.sound.frame(dt);
+  }
+
+  /** Calls `listener` when the sound comes on or goes off by itself; returns the unsubscribe. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private turnOn(): void {
+    this.isWaiting = false;
+    this.isOn = true;
+    this.tell();
+    this.start().catch((error: unknown) => {
+      console.warn('window-seat: no sound', error);
+      // The next press fetches it again.
+      if (!this.sound) this.loading = null;
+      this.lose();
+    });
+  }
+
+  private async start(): Promise<void> {
+    this.context = this.options.open();
+    this.loading ??= this.options.load(() => this.lose());
+    const sound = await this.loading;
+    this.sound = sound;
+    const { context } = this;
+    // Turned off while it was fetched, or on once more and begun already.
+    if (!context) return;
+    this.context = null;
+    sound.volume = VOLUME_GAINS[this.level];
+    sound.paused = this.held;
+    await sound.start(context);
+  }
+
+  private turnOff(): void {
+    this.isOn = false;
+    this.tell();
+    this.shut();
+    this.sound?.stop();
+  }
+
+  private lose(): void {
+    if (!this.isOn) return;
+    this.isOn = false;
+    this.shut();
+    this.tell();
+  }
+
+  /** Closes a context nobody took over. */
+  private shut(): void {
+    this.context?.close().catch(() => {});
+    this.context = null;
+  }
+
+  private tell(): void {
+    for (const listener of this.listeners) listener();
+  }
+
+  private read(key: string): string | null {
+    try {
+      return this.storage?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private keep(key: string, value: string): void {
+    try {
+      this.storage?.setItem(key, value);
+    } catch {
+      // Not kept: the choice still holds for this visit.
+    }
+  }
+}
