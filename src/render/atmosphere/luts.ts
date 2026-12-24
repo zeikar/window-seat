@@ -285,19 +285,25 @@ export class AerialSkyFit {
   fit(inputs: SkyViewInputs, out: readonly Vector3[]): void {
     this.fitHorizon(inputs, out[0]!, out[1]!);
     const { hazeAway, hazeSunward } = inputs.painted;
-    out[2]!.set(...hazeAway);
-    out[3]!.set(...hazeSunward).sub(out[2]!).sub(out[1]!);
+    out[2]!.fromArray(hazeAway);
+    out[3]!.fromArray(hazeSunward).sub(out[2]!).sub(out[1]!);
     out[2]!.sub(out[0]!);
   }
 
+  /** Allocates nothing: a passing day's sun asks for it every frame. */
   private fitHorizon(inputs: SkyViewInputs, a: Vector3, b: Vector3): void {
     let ss = 0;
     let s2 = 0;
     a.setScalar(0);
     b.setScalar(0);
-    for (const cos of AERIAL_FIT_COS) {
+    const sky = this.sample;
+    for (let i = 0; i < AERIAL_FIT_COS.length; i++) {
+      const cos = AERIAL_FIT_COS[i]!;
       const s = Math.max(cos, 0) ** 2;
-      const [x, y, z] = skyViewRadiance(inputs, 0, cos, this.sample);
+      skyViewRadiance(inputs, 0, cos, sky);
+      const x = sky[0]!;
+      const y = sky[1]!;
+      const z = sky[2]!;
       ss += s;
       s2 += s * s;
       a.set(a.x + x, a.y + y, a.z + z);
@@ -306,8 +312,7 @@ export class AerialSkyFit {
     // The normal equations of [1, s]: a holds Σ sky and b Σ s · sky until solved.
     const n = AERIAL_FIT_COS.length;
     const det = n * s2 - ss * ss;
-    const solve = (sum: number, weighted: number): number => (n * weighted - ss * sum) / det;
-    b.set(solve(a.x, b.x), solve(a.y, b.y), solve(a.z, b.z));
+    b.set((n * b.x - ss * a.x) / det, (n * b.y - ss * a.y) / det, (n * b.z - ss * a.z) / det);
     a.set((a.x - b.x * ss) / n, (a.y - b.y * ss) / n, (a.z - b.z * ss) / n);
   }
 }

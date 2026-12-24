@@ -44,7 +44,7 @@ for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['hi
             (window as { __ends?: number[] }).__ends = ends;
           });
       }, FRAMES);
-      await page.goto(`${baseURL}?seed=${seed}&quality=${quality}${mode && `&treepaint=${mode}`}`);
+      await page.goto(`${baseURL}?seed=${seed}&time=golden&quality=${quality}${mode && `&treepaint=${mode}`}`);
       await page.waitForFunction((n) => ((window as { __ends?: number[] }).__ends?.length ?? 0) > n, FRAMES, { timeout: 120_000 });
       const start = await page.evaluate(() => {
         const w = window as { __ends?: number[]; __treeSteps?: Start['steps']; __font?: number };
