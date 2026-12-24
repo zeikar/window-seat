@@ -509,10 +509,9 @@ export interface RainLane extends CloudLane {
   readonly comes: readonly [number, number];
 }
 export const RAIN_LANES: readonly RainLane[] = [
-  { kind: 'wisp', pitchDeg: 30, jitterDeg: 10, share: 1, scale: [1.6, 2.4], footDeg: [2.5, 5], driftDegPerKm: 2.2, windDegPerMin: 1, haze: 0, opacity: 1, tone: [0.5, 0.8], comes: [0.3, 0.55] },
-  { kind: 'bank', pitchDeg: 45, jitterDeg: 10, share: 1, scale: [1.5, 2.2], footDeg: [5.5, 8.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.6], comes: [0.2, 0.5] },
-  { kind: 'wisp', pitchDeg: 24, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [7, 11], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5] },
-  { kind: 'wisp', pitchDeg: 24, jitterDeg: 10, share: 1, scale: [2.6, 4], footDeg: [11, 17], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.2, 0.5], comes: [0, 0.4] },
+  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5] },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5] },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4] },
 ];
 /** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
 export const RAIN_STRETCH = 1.8;
