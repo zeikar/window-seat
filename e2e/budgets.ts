@@ -402,12 +402,12 @@ export const BUDGET_FACTORS: Readonly<
  * What the platform across the loop (`facing`, #168) may draw over its triangle factor, from Medium
  * up: the least 500 that holds {@link PLACE_FRAME}'s `after`. The village round that station has more
  * houses in view than the first station's, and has grown more since the baseline: main before #168,
- * with a roofed platform there, drew 58 118 triangles on Medium, 80 150 on High and 80 152 on Ultra
- * without the grass's and the trees' (39 088 on Low), over the factors already (56 736 and 74 466),
- * where no test looked. The platform across the loop with its waiting hut adds 640 on Medium and
- * 758 on High and Ultra (506 on Low, within its factor).
+ * with a roofed platform there, drew 59 482 triangles on Medium, 81 514 on High and 81 516 on Ultra
+ * without the grass's and the trees' (40 452 on Low), over the factors already (56 736 and 74 466),
+ * where no test looked. The platform across the loop with its waiting hut adds 400 on Medium and
+ * 478 on High and Ultra (282 on Low, whose 40 734 stay within its factor's 40 779).
  */
-export const FACING_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 2_500, high: 6_500, ultra: 6_500 };
+export const FACING_TRIANGLES: Readonly<Record<QualityPreset, number>> = { low: 0, medium: 3_500, high: 8_000, ultra: 8_000 };
 
 /** A preset's budget at a view: its factors of the pre-epic baseline there, rounded down, and what {@link FACING_TRIANGLES} allows. */
 function budgetAt(preset: QualityPreset, view: ReferenceViewName): RenderBudget {
@@ -595,7 +595,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Read
       coast: { calls: 65, triangles: 18782, grassTriangles: 0, treeTriangles: 314, programs: 28, textures: 15 },
       portal: { calls: 73, triangles: 24976, grassTriangles: 0, treeTriangles: 3564, programs: 28, textures: 15 },
       interior: { calls: 57, triangles: 16084, grassTriangles: 0, treeTriangles: 464, programs: 28, textures: 15 },
-      facing: { calls: 85, triangles: 40594, grassTriangles: 0, treeTriangles: 1000, programs: 28, textures: 15 },
+      facing: { calls: 87, triangles: 41734, grassTriangles: 0, treeTriangles: 1000, programs: 28, textures: 15 },
     },
   },
   medium: {
@@ -614,7 +614,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Read
       coast: { calls: 78, triangles: 38505, grassTriangles: 16440, treeTriangles: 1292, programs: 48, textures: 35 },
       portal: { calls: 95, triangles: 41675, grassTriangles: 0, treeTriangles: 12402, programs: 48, textures: 35 },
       interior: { calls: 73, triangles: 213625, grassTriangles: 189996, treeTriangles: 2436, programs: 48, textures: 35 },
-      facing: { calls: 114, triangles: 124550, grassTriangles: 60876, treeTriangles: 4916, programs: 48, textures: 35 },
+      facing: { calls: 116, triangles: 125674, grassTriangles: 60876, treeTriangles: 4916, programs: 48, textures: 35 },
     },
   },
   high: {
@@ -633,7 +633,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Read
       coast: { calls: 88, triangles: 41125, grassTriangles: 16440, treeTriangles: 1292, programs: 50, textures: 40 },
       portal: { calls: 117, triangles: 94949, grassTriangles: 39396, treeTriangles: 16148, programs: 50, textures: 40 },
       interior: { calls: 82, triangles: 288491, grassTriangles: 262212, treeTriangles: 2436, programs: 50, textures: 40 },
-      facing: { calls: 145, triangles: 151656, grassTriangles: 63612, treeTriangles: 7136, programs: 50, textures: 40 },
+      facing: { calls: 147, triangles: 152740, grassTriangles: 63612, treeTriangles: 7136, programs: 50, textures: 40 },
     },
   },
   ultra: {
@@ -652,7 +652,7 @@ export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Read
       coast: { calls: 92, triangles: 644175, grassTriangles: 619488, treeTriangles: 1292, programs: 50, textures: 41 },
       portal: { calls: 119, triangles: 157627, grassTriangles: 102072, treeTriangles: 16148, programs: 50, textures: 41 },
       interior: { calls: 84, triangles: 433849, grassTriangles: 407568, treeTriangles: 2436, programs: 50, textures: 41 },
-      facing: { calls: 147, triangles: 183410, grassTriangles: 95364, treeTriangles: 7136, programs: 50, textures: 41 },
+      facing: { calls: 149, triangles: 184494, grassTriangles: 95364, treeTriangles: 7136, programs: 50, textures: 41 },
     },
   },
 };

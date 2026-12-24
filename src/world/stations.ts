@@ -201,7 +201,7 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   lamp: STATION_PILLARS,
   'lamp-post': FACING.lampPostsAt.length,
   notice: 1,
-  planter: 2,
+  planter: 1,
   bin: 1,
   // A tuft at every joint of the longest platform, at most.
   weeds: Math.ceil(PLATFORM_LENGTH_MAX_M / PLATFORM_SLAB_M) + 1,
@@ -453,7 +453,7 @@ function pushFacing(site: Site): void {
   place(site, 'bin', away * FACING.binAt, STATION_BIN_WIDTH_M, STATION_BIN_LATERAL_M, STATION_BIN_DEPTH_M, STATION_BIN_HEIGHT_M);
   place(site, 'notice', away * FACING.noticeAt, STATION_NOTICE_WIDTH_M, FACING.noticeM, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
   place(site, 'bench', away * FACING.benchAt, STATION_BENCH_LENGTH_M, STATION_BENCH_LATERAL_M, STATION_BENCH_DEPTH_M, STATION_BENCH_HEIGHT_M);
-  for (const offset of [FACING.planterAt, away * FACING.planterOutAt]) place(site, 'planter', offset, STATION_PLANTER_LENGTH_M, FACING.planterM, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
+  place(site, 'planter', FACING.planterAt, STATION_PLANTER_LENGTH_M, FACING.planterM, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
   pushGuide(site);
   for (const offset of FACING.lampPostsAt) pushLampPost(site, away * offset);
   pushWeeds(site, FACING.weedShare, [

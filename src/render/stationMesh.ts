@@ -81,7 +81,7 @@ export type V3 = readonly [number, number, number];
 type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
-export const MAX_STATION_QUADS = 1200;
+export const MAX_STATION_QUADS = 1100;
 
 /** The faces of a box: towards the track, away from it, back and on along the line, up and down. */
 export type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';

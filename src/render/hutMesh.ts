@@ -1,7 +1,7 @@
 import { HUT } from '../config';
 import type { StationHutProp } from '../world/stations';
 import { bandCell, glossCell, NOTICE_PANEL_M, paintCell, STATION_TILE_M, type AtlasCell, type PaintCell } from './stationAtlas';
-import { HUNG, pane, rim, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
+import { pane, rim, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
 
 /*
  * The waiting hut on the platform across a passing loop (world/stations.ts, kind 'hut'), as quads
@@ -9,7 +9,8 @@ import { HUNG, pane, rim, SIDES, STANDING, type Face, type TrimWriter, type V3 }
  * and the sides, a ridged roof of seamed sheet metal whose near slope shows over the eaves, and
  * inside a seat with two cushions, a glazed case of notices and a bin. `hutFrame` is what an outline
  * draws round, `hutBoards` what else casts a shadow, `hutFittings` the rest, as render/stationMesh.ts
- * writes every prop. Positions are in the chunk's frame, laterals from the platform's own track.
+ * writes every prop. The eye is a little lower than the eaves, so what lies under the roof behind the front's
+ * head is hidden by it, and is left out: rafters and the gables' insides. Positions are in the chunk's frame, laterals from the platform's own track.
  */
 
 /** The paints of a hut by its roof: the roof, and the frame that goes with it. */
@@ -27,7 +28,7 @@ const FASCIA_M = 0.13;
 const BOARD_M = 0.22;
 const LAP_M = 0.022;
 /** The roof's bays between its seams. */
-const BAYS = 11;
+const BAYS = 9;
 
 /** The hut's own measures, from its prop: its walls' ends, front and back, and its roof's ridge. */
 function shape(p: StationHutProp) {
@@ -113,10 +114,9 @@ function wallRuns(p: StationHutProp): WallRun[] {
   }
   if (p.look.halfOpen) {
     const [s0, s1] = p.look.side > 0 ? [middle, b] : [a, middle];
-    for (const facing of [1, -1] as const) {
-      const near: Plane = { lateral: front + (facing > 0 ? 0 : 0.05), facing };
-      runs.push([near, s0, s1, p.bottom, sill], [near, s0, s1, head, wall]);
-    }
+    // Its inside is behind it from every seat.
+    const near: Plane = { lateral: front, facing: 1 };
+    runs.push([near, s0, s1, p.bottom, sill], [near, s0, s1, head, wall]);
   }
   return runs;
 }
@@ -152,7 +152,7 @@ export function hutFrame(w: TrimWriter, p: StationHutProp): void {
     w.box(x - half, x + half, p.bottom, wall, front - half, front + half, frame, SIDES);
     w.box(x - half - 0.03, x + half + 0.03, p.bottom, p.bottom + 0.1, front - half - 0.03, front + half + 0.03, paintCell('kerb'), STANDING);
   }
-  w.box(p.x0 + 0.06, p.x1 - 0.06, wall - 0.1, wall + 0.05, front - half - 0.01, front + half, frame, HUNG);
+  w.box(p.x0 + 0.06, p.x1 - 0.06, wall - 0.1, wall + 0.05, front - half - 0.01, front + half, frame, SIDES);
   const open: (readonly [x: number, to: 1 | -1])[] = p.look.halfOpen ? (p.look.side > 0 ? [[a + half, 1], [middle, -1]] : [[middle, 1], [b - half, -1]]) : [[a + half, 1], [b - half, -1]];
   for (const [x, to] of open) {
     const reach = 0.17;
@@ -175,8 +175,8 @@ export function hutFrame(w: TrimWriter, p: StationHutProp): void {
   slope(p.lateral0, 1);
   slope(p.lateral1, -1);
   // The eaves: the sheets' edge over a fascia board; and the ridge's cap.
-  w.box(x0, x1, eaves, eaves + ROOF_M, p.lateral0 - 0.02, p.lateral0 + 0.02, flat(roof), ['front', 'bottom', 'left', 'right']);
-  w.box(x0 + 0.02, x1 - 0.02, eaves - FASCIA_M + 0.04, eaves, p.lateral0 + 0.015, p.lateral0 + 0.05, trim, HUNG);
+  w.box(x0, x1, eaves, eaves + ROOF_M, p.lateral0 - 0.02, p.lateral0 + 0.02, flat(roof), SIDES);
+  w.box(x0 + 0.02, x1 - 0.02, eaves - FASCIA_M + 0.04, eaves, p.lateral0 + 0.015, p.lateral0 + 0.05, trim, SIDES);
   w.box(x0 - 0.02, x1 + 0.02, ridge - 0.03, ridge + 0.03, ridgeAt - 0.08, ridgeAt + 0.08, flat(roof), STANDING);
   // Bargeboards up the gables, and the boarding in them.
   for (const [x, out, face] of [[x0, -1, 'left'], [x1, 1, 'right']] as const) {
@@ -204,18 +204,18 @@ export function hutBoards(w: TrimWriter, p: StationHutProp): void {
   const outside: Plane = { lateral: back + 0.05, facing: -1 };
   const dark = flat(bandCell('wood'));
   for (const [y0, y1] of [[p.bottom, sill], [head, wall]] as const) onWall(w, outside, a, b, y0, y1, 0, dark);
-  // The gable over each side wall, up to the roof's underside.
+  // The gable over each side wall, up to the roof's underside; its inside is hidden behind the front's head.
   const rise = (l: number): number => eaves + ((ridge - ROOF_M - eaves) * (l - p.lateral0)) / (ridgeAt - p.lateral0);
   const wood = bandCell('wood');
-  for (const [x, facing] of [[a, -1], [a + 0.05, 1], [b - 0.05, -1], [b, 1]] as const) {
+  for (const [x, facing] of [[a, -1], [b, 1]] as const) {
     const top: V3 = [x, ridge - ROOF_M, -ridgeAt];
     w.quad([[x, wall, -front], [x, wall, -back], top, [x, rise(front), -front]], [[0, wood.v0], [0.17, wood.v0], [0.1, wood.v1], [0, wood.v1]], [facing, 0, 0]);
   }
 }
 
-/** The windows' bars, the boards' laps, the roof's seams and rafter ends, and what is inside: cushions, notices and a bin. */
+/** The windows' bars, the boards' laps, the roof's seams, and what is inside: cushions, notices and a bin. */
 export function hutFittings(w: TrimWriter, p: StationHutProp): void {
-  const { a, b, front, back, wall, eaves, ridge, ridgeAt, middle, sill } = shape(p);
+  const { a, b, front, back, eaves, ridge, ridgeAt, middle, sill } = shape(p);
   const paints = PAINTS[p.look.roof];
   const trim = paintCell('rafter');
   // The laps' shadows, but on the inside of the side walls, where they are hardly seen.
@@ -226,11 +226,6 @@ export function hutFittings(w: TrimWriter, p: StationHutProp): void {
   if (p.look.halfOpen) {
     const [s0, s1] = p.look.side > 0 ? [middle + 0.05, b - 0.1] : [a + 0.1, middle - 0.05];
     bars(w, p, 'x', front + 0.01, s0, s1, 4, trim);
-  }
-  // The rafters' ends under the eaves.
-  for (let i = 0; i <= 8; i++) {
-    const x = p.x0 + 0.16 + ((p.x1 - p.x0 - 0.32) * i) / 8;
-    w.box(x - 0.03, x + 0.03, wall + 0.02, eaves + 0.05, p.lateral0 + 0.1, front, trim, ['front', 'bottom']);
   }
   // The roof's standing seams.
   const roof = flat(paintCell(paints.roof));

@@ -1785,8 +1785,8 @@ export const STATION_WEED_HEIGHT_M = 0.3;
  * left. The same platform as above, LOOP_TRACK_SPACING_M further out: its laterals here and there
  * are from its own track. It has no roof but a waiting hut's, so the sky shows over it, and its boards
  * stand nearer its edge, so that the name can be read across the loop. Offsets are from the stop
- * point and count away from the hut, which stands on either side of the board (but for the planter
- * at `planterAt`, which keeps clear of the exit).
+ * point and count away from the hut, which stands on either side of the board (but for the planter's,
+ * which keeps clear of the exit).
  */
 export const FACING = {
   /** Lateral of a board's face (m). */
@@ -1797,14 +1797,13 @@ export const FACING = {
   noticeAt: 6.2,
   noticeM: 5.9,
   lampPostsAt: [7.6, 19, 31.5, -15, -30],
-  /** Planters: one beside the board and one in the open; and their front's lateral (m). */
+  /** A planter beside the board, and its front's lateral (m). */
   planterAt: -1.75,
-  planterOutAt: 13.5,
   planterM: 4.9,
   /** A bench in the open (m). */
   benchAt: 11.2,
   /** Share of the slabs' joints a tuft of weeds grows in: more than on the other platform (STATION_WEED_SHARE). */
-  weedShare: 0.6,
+  weedShare: 0.45,
 } as const;
 /**
  * The waiting hut, of boarded walls on a timber frame under a ridged roof of sheet metal. The offset

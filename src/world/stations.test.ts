@@ -142,7 +142,7 @@ describe('station props', () => {
         } else {
           // Across the loop: no roof but the waiting hut's, with a light under it, and more lamp posts.
           for (const kind of ['roof', 'pillar', 'downpipe'] as const) expect(count(kind), kind).toBe(0);
-          expect([count('hut'), count('lamp'), count('planter')]).toEqual([1, 1, 2]);
+          expect([count('hut'), count('lamp'), count('planter')]).toEqual([1, 1, 1]);
           expect(count('lamp-post')).toBe(FACING.lampPostsAt.filter((offset) => Math.abs(offset) <= reach).length);
           expect(count('lamp-post')).toBeGreaterThanOrEqual(4);
         }
