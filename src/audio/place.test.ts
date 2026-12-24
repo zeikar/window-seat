@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TRAVEL_SCREEN_X } from '../config';
-import { createPlace, Placed, placeAt, sideOf } from './place';
+import { createPlace, Moving, Placed, placeAt, sideOf } from './place';
 import { EARS } from './tone';
 
 const RATE = 48_000;
@@ -70,5 +70,37 @@ describe('Placed', () => {
         expect(20 * Math.log10(mono / Math.sqrt((left ** 2 + right ** 2) / 2)), `${hz} Hz ${along} m along`).toBeGreaterThan(-3);
       }
     }
+  });
+});
+
+describe('Moving', () => {
+  const BLOCK = 128;
+
+  it('is Placed once it has come to rest, at the level it is told', () => {
+    const place = placeAt(9, 4, createPlace());
+    const [moving, placed] = [new Moving(RATE, BLOCK), new Placed(place, RATE)];
+    const at = Array.from({ length: 4 }, () => new Float32Array(60 * BLOCK));
+    const [a, b, c, d] = at as [Float32Array, Float32Array, Float32Array, Float32Array];
+    for (let i = 0; i < a.length; i++) {
+      if (i % BLOCK === 0) moving.to(place, 0.5);
+      const x = Math.sin(i * 0.05) + Math.sin(i * 0.4);
+      moving.add(x, a, b, i);
+      placed.add(x, c, d, i);
+    }
+    // Placed's wait is of whole samples: within half of one.
+    for (let i = 50 * BLOCK; i < a.length; i++) {
+      expect(Math.abs(2 * a[i]! - c[i]!)).toBeLessThan(0.03);
+      expect(Math.abs(2 * b[i]! - d[i]!)).toBeLessThan(0.03);
+    }
+  });
+
+  it('goes from place to place without a step', () => {
+    const moving = new Moving(RATE, BLOCK);
+    const [left, right] = [new Float32Array(200 * BLOCK), new Float32Array(200 * BLOCK)];
+    for (let i = 0; i < left.length; i++) {
+      if (i % BLOCK === 0) moving.to(placeAt(40 - (80 * i) / left.length, 4, createPlace()), 1);
+      moving.add(Math.sin(i * 0.02), left, right, i);
+    }
+    for (const ear of [left, right]) for (let i = 1; i < ear.length; i++) expect(Math.abs(ear[i]! - ear[i - 1]!)).toBeLessThan(0.03);
   });
 });

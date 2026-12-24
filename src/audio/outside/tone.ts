@@ -1,0 +1,134 @@
+// What the sounds outside the train are made of: the one place their voicing lives, as ../tone.ts is
+// for the train's own. Frequencies in Hz, times in s, distances in m, levels as amplitudes at the
+// listener. The numbers are ours, chosen after measuring recordings, of which nothing is kept.
+
+/** Sound goes this far in a second (m). */
+export const SOUND_MPS = 343;
+
+/** What the shut windows let in of the open: little above this. */
+export const GLASS_HZ = 2700;
+
+/**
+ * A level crossing's bell: an electric one, two notes struck together from a horn on the signal post, in
+ * odd overtones that die away at their own pace. It strikes each time the lamps change over.
+ * - `notes`: a little over a semitone apart, which is what makes it sour;
+ * - `overtones`: which, how loud, and how fast each dies away (to 1/e);
+ * - `struck`: how fast a stroke comes up;
+ * - `driven`: how hard the horn is driven: it bends, and the notes stain each other a little;
+ * - `horns`: the one on the post the window shows, and the one across the line, behind the listener:
+ *   `out` from the window, how loud, how much it is out of tune, and how late it strikes.
+ */
+export const BELL = {
+  level: 0.29,
+  notes: [700, 750],
+  overtones: [
+    { times: 1, level: 1, decay: 0.27 },
+    { times: 3, level: 0.33, decay: 0.19 },
+    { times: 5, level: 0.13, decay: 0.16 },
+  ],
+  struck: 0.0018,
+  driven: 0.6,
+  horns: [
+    { out: null, level: 1, tuned: 1, late: 0 },
+    { out: -7, level: 0.34, tuned: 0.9925, late: 0.035 },
+  ],
+} as const;
+
+/**
+ * A tunnel gives back what the train makes, off its lining:
+ * - `ahead`, `reach`: an ear hears the lining this far to its own side, and begins to this much sooner: so
+ *   the tunnel closes over from the side the train goes to, and opens from there again;
+ * - `echo`: the lining's echo of the train's own sound: its paths (s), how long it takes to die away by
+ *   60 dB, how dull it gets, and how loud;
+ * - `roar`: the rolling that came off to the side and was lost in the open: bands of noise;
+ * - `soft`: softened above this;
+ * - `growth`: how the roar grows with speed (an exponent on the running gain);
+ * - `uneven`: the lining's own unevenness: how much it stirs the roar (0–1), one stir each so many metres;
+ * - `across`: what the ear away from the wall that is already there hears of it;
+ * - `boom`: the air pushed ahead, as the train's front goes in; less as it comes out.
+ */
+export const TUNNEL = {
+  ahead: 6,
+  reach: 7,
+  echo: { paths: [0.0193, 0.0267, 0.0331, 0.0397, 0.0463, 0.0539, 0.0613, 0.0709], dies: 0.7, dull: 1600, level: 0.27 },
+  roar: [
+    { hz: 82, q: 0.8, level: 0.085 },
+    { hz: 290, q: 0.7, level: 0.16 },
+    { hz: 820, q: 0.7, level: 0.034 },
+    { hz: 2100, q: 0.7, level: 0.008 },
+  ],
+  soft: 1250,
+  growth: 1.6,
+  uneven: { depth: 0.22, metres: 9 },
+  across: 0.35,
+  boom: { hz: 62, q: 0.9, swells: 0.13, dies: 0.6, level: 2.6, out: 0.45 },
+} as const;
+
+/**
+ * A bridge without ballast: the wheels' sound goes straight into the girders, whose webs hum in many wide
+ * bands, none a note:
+ * - `webs`: the bands, and `apart`: how differently the two sides of the deck are tuned;
+ * - `soft`: softened above this;
+ * - `rolling`, `struck`: what sets them going: the wheels' own noise, and the train's sound, its knocks above all;
+ * - `swell`: a girder sounds this much more under its middle than over a pier (0–1);
+ * - `edge`: over this length a bogie comes on to the bridge (m);
+ * - `abutment`: the dull blow of an axle as it leaves the embankment.
+ */
+export const BRIDGE = {
+  webs: [
+    { hz: 96, q: 2, level: 0.55 },
+    { hz: 173, q: 2.2, level: 0.8 },
+    { hz: 268, q: 2.4, level: 0.9 },
+    { hz: 391, q: 2.4, level: 1 },
+    { hz: 560, q: 2.4, level: 1.1 },
+    { hz: 845, q: 2, level: 0.8 },
+    { hz: 1500, q: 1.2, level: 0.55 },
+  ],
+  apart: 0.06,
+  soft: 1700,
+  rolling: 0.23,
+  struck: 1.1,
+  growth: 1.3,
+  swell: 0.35,
+  edge: 1.6,
+  abutment: { hz: 105, q: 0.9, swells: 0.007, dies: 0.05, level: 5.5, uneven: 0.6 },
+} as const;
+
+/**
+ * A platform along the window: its face gives back the wheels' rush, a hand's breadth away. Kept after
+ * TUNNEL's way of closing over, only nearer.
+ */
+export const PLATFORM = {
+  ahead: 4,
+  reach: 4.5,
+  rush: [
+    { hz: 420, q: 0.8, level: 0.11 },
+    { hz: 1150, q: 0.7, level: 0.02 },
+    { hz: 2500, q: 0.7, level: 0.004 },
+  ],
+  soft: 1800,
+  growth: 1.1,
+  echo: 0.1,
+} as const;
+
+/** One kind of singer along the line, heard from the moving train. */
+export interface ChorusTone {
+  /** One may sit in each stretch of this length along the line (m), and does in this share of them. */
+  readonly every: number;
+  readonly share: number;
+  /** How far out from the window they sit, from and to (m). */
+  readonly out: readonly [number, number];
+  readonly level: number;
+  /** How the distance softens them: 1 as in the open air, 0 not at all. */
+  readonly falls: number;
+  /** At this speed (m/s) half is left of them; the train's own sound has the rest. */
+  readonly halfAt: number;
+}
+
+export const FROGS: ChorusTone = { every: 13, share: 0.8, out: [16, 60], level: 0.42, falls: 0.7, halfAt: 9 };
+export const CICADAS: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.3, falls: 0.7, halfAt: 7 };
+export const CRICKETS: ChorusTone = { every: 15, share: 0.7, out: [14, 40], level: 0.22, falls: 0.7, halfAt: 7 };
+/** The sea breaks along its shore, whose distance the world knows. */
+export const SEA = { every: 48, level: 0.5, falls: 0.5, halfAt: 9 } as const;
+/** The hour or the land changes: its singers come and go this slowly (a time constant, s). */
+export const CHORUS_COMES_S = 1.6;
