@@ -1,10 +1,10 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
-import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND } from '../../config';
+import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { VERGE } from '../../palette';
-import type { Tree } from '../../world/forests';
+import type { Tree, WoodCard } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
@@ -26,11 +26,14 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, cane: 2, sugiWall: 2, caneWall: 2, leafWall: 2, ferns: 2 };
 /** The verge's plants (world/verge.ts), by the number an instance gives. */
 const PLANTS: readonly VergePlant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies'];
 /** Their pictures' height as a share of a far tree's: they stand nearer than any, and are a few metres high at most. */
 const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375] };
+
+/** Those a wood is closed with, painted whole: whether they have the texels a near tree's crown has, where the preset has any. */
+const WOOD_NEAR: Record<WoodCard, boolean> = { stand: true, cane: true, sugiWall: true, caneWall: true, leafWall: true, ferns: false };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -49,7 +52,12 @@ export function treePictures(detail: TreeDetail): TreePicture[] {
   for (const style of Object.keys(VARIANTS) as TreeStyle[]) {
     const plant = PLANT_TEXELS[style as VergePlant]?.[detail.twoCards ? 1 : 0];
     const share = plant ?? (style === 'canopy' || style === 'bush' || style === 'under' ? 0.5 : 1);
+    const near = WOOD_NEAR[style as WoodCard];
     for (let v = 0; v < VARIANTS[style]; v++) {
+      if (near !== undefined) {
+        pictures.push(picture(style, 'all', v, near ? Math.max(detail.farTexels, detail.twoCards ? detail.nearTexels : 0) : detail.farTexels * 0.5));
+        continue;
+      }
       pictures.push(picture(style, 'all', v, detail.farTexels * share));
       if (detail.twoCards && share === 1) for (const part of ['fore', 'stem'] as const) pictures.push(picture(style, part, v, detail.nearTexels));
     }
@@ -149,6 +157,7 @@ const vec3 OUTLINE_HALF[${OUTLINE_STYLES.length}] = vec3[](${OUTLINE_STYLES.map(
 const float PLANT_BOW[PLANTS] = float[](${PLANTS.map((p) => f(VERGE_SWAY_M[p])).join(', ')});
 void main() {
   // Foot, tone; width, height, mirror, kind (a verge plant's: below 0); bulge, its middle's height and half-height, style; the picture's place.
+  // A wood's flat card has, in the place of its middle: how high its dark reaches (m, 1 and up), and how much light the foot keeps.
   vec4 a = instanceMatrix[0];
   vec4 b = instanceMatrix[1];
   vec4 c = instanceMatrix[2];
@@ -224,13 +233,13 @@ void main() {
     vec3 of = uRidges[ridge > 0.5 ? int(b.w - 1.5) : 0];
     vGreens[3] = vec4(g3, ridge * of.z);
     vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
-    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 0.0 : (plant >= 0 ? -0.4 * b.y : (b.w > 0.5 ? 2.6 : 0.9)));
+    vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 1.0 : (plant >= 0 ? -0.6 : (c.y >= 1.0 ? c.z : 0.42)));
     // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
     vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
     vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
     vKeep = white - black;
     vAir = black;
-    vHeight = up;
+    vHeight = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.5 ? 2.6 : 0.9)));
     sunShadowVertex(world.xyz + uSunDir * (1.2 + 0.55 * b.x), modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
@@ -274,8 +283,7 @@ void main() {
   color = mix(color, vec3(vGreens[0].a, vGreens[1].a, vGreens[2].a), smoothstep(0.78, 0.92, light));
   color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), 1.0 - smoothstep(0.0, 0.05, t.b - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)})));
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
-  if (vKey.w > 0.0) color *= mix(0.42, 1.0, smoothstep(0.0, vKey.w, vHeight));
-  else if (vKey.w < 0.0) color *= mix(0.6, 1.0, smoothstep(0.0, -vKey.w, vHeight));
+  color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, vHeight));
   color = color * vKeep + vAir;
   gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
@@ -315,7 +323,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | VergePlant, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | VergePlant | WoodCard, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], leafWall: ['leafWall'], ferns: ['ferns'] };
 const SALT_TREE_CARD = 0x9d00;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
@@ -329,7 +337,7 @@ export interface TreePick {
 /** Choose tree `t`'s pictures from its place on the line, into `out`. */
 export function pickTree(t: Readonly<Tree>, seed: number, start: number, pictures: readonly TreePicture[], out: TreePick): TreePick {
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
-  const styles = STYLES[t.verge ?? (t.under ? 'under' : t.fruit ? 'fruit' : t.kind)];
+  const styles = STYLES[t.verge ?? t.card ?? (t.under ? 'under' : t.fruit ? 'fruit' : t.kind)];
   const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
   const variant = Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
   let at = 0;
@@ -355,8 +363,9 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 6] = pick.mirrored ? -1 : 1;
   out[o + 7] = t.verge ? -1 - PLANTS.indexOf(t.verge) : t.kind === 'cedar' ? 1 : 0;
   out[o + 8] = bulge * t.crown;
-  out[o + 9] = bush ? 0.35 : 0.62;
-  out[o + 10] = bush ? 0.6 : 0.42;
+  const dark = t.card && WOOD_CARDS[t.card].dark;
+  out[o + 9] = dark ? dark[0] : bush ? 0.35 : 0.62;
+  out[o + 10] = dark ? dark[1] : bush ? 0.6 : 0.42;
   out[o + 11] = OUTLINE_STYLES.indexOf(p.style as keyof typeof OUTLINES);
   out[o + 12] = p.x / atlas.width;
   out[o + 13] = p.y / atlas.height;

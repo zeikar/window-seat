@@ -2349,9 +2349,6 @@ export const GARDEN_TREES = {
   gapM: 0.3,
   corner: [4.4, 6],
 } as const;
-/** Forest trees: grid pitch (m), share of grid cells holding a tree per row (world/landuse.ts, parcelRow; nearest first). */
-export const FOREST_TREE_PITCH_M = 6.5;
-export const FOREST_TREE_SHARE_BY_ROW: readonly number[] = [0.7, 0.9, 0.95];
 /**
  * The undergrowth of a forest and a broadleaf grove (world/forests.ts): mounds, lower than they are
  * wide, at the feet of the trees. The share of trees with one, near the line (within `nearM` of it)
@@ -2363,14 +2360,65 @@ export const UNDERGROWTH = { atTree: [1, 0.4], open: 0.08, nearM: 48, second: 0.
 /** A tree stands within this fraction of its cell's size of the cell's centre, either way. */
 export const TREE_JITTER = 0.3;
 /**
- * Share of forest parcels that are cedar plantations (mostly cedar); the rest are broadleaf woods.
- * On the mountains round the tunnels (where the mountain biome outweighs the forest at a parcel's
- * centre) most are plantations: MOUNTAIN_CEDAR_STAND_SHARE.
+ * The woods (#197; world/woods.ts). A forest goes by in stretches about `cellM` long, their ends
+ * straying by `strayM`: a plantation of tall sugi, a bamboo grove, or evergreen broadleaves
+ * (WOOD_ODDS: shares of their sum, on the plain and on the mountains round the tunnels).
  */
-export const CEDAR_STAND_SHARE = 0.55;
-export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
-/** Share of the other kind mixed into a plantation or a wood. */
-export const FOREST_MIX = 0.12;
+export const WOODS = { cellM: 330, strayM: 90 } as const;
+export const WOOD_ODDS = {
+  forest: { sugi: 4.5, bamboo: 2.2, leaf: 3.3 },
+  mountain: { sugi: 6.5, bamboo: 0.7, leaf: 2.8 },
+} as const;
+/**
+ * The cards a wood is closed with (render/vegetation/standPictures.ts): a card's width over its height, its
+ * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps.
+ */
+export const WOOD_CARDS = {
+  stand: { wide: 0.3, heightM: [17, 22], dark: [4, 0.5] },
+  cane: { wide: 0.42, heightM: [12, 15.5], dark: [4, 0.55] },
+  sugiWall: { wide: 0.8, heightM: [20, 23.5], dark: [15, 0.2] },
+  caneWall: { wide: 0.8, heightM: [14.5, 17], dark: [10, 0.3] },
+  leafWall: { wide: 1, heightM: [13, 17], dark: [6, 0.3] },
+  ferns: { wide: 2.2, heightM: [0.55, 1.15], dark: [1, 0.5] },
+} as const;
+/**
+ * How a wood is planted, from its edge in (world/woods.ts): ranks along the line, each a card or a tree, how far
+ * apart (m) and how far each strays from its place (shares of that), the share of places with one, and where
+ * in from the parcel's near edge they stand (m). The last of them is the wall (WOOD_WALLS), behind which nothing is
+ * planted but the parcel's ends, where one looks in from beside it. The nearest row of the land has all its ranks,
+ * those farther out the ones marked `far`.
+ */
+export const WOOD_RANKS = {
+  sugi: [
+    { plant: 'ferns', pitchM: 2.3, stray: 0.4, share: 0.8, from: 0.6, to: 2.4, far: false },
+    { plant: 'under', pitchM: 7, stray: 0.4, share: 0.55, from: 1.5, to: 3.5, far: true },
+    { plant: 'stand', pitchM: 4.4, stray: 0.3, share: 0.92, from: 3, to: 5.5, far: true },
+    { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.7, from: 5.5, to: 8, far: false },
+    { plant: 'stand', pitchM: 4, stray: 0.3, share: 0.9, from: 8.5, to: 12, far: false },
+  ],
+  bamboo: [
+    { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.6, from: 0.6, to: 1.8, far: false },
+    { plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4, far: true },
+    { plant: 'cane', pitchM: 3.4, stray: 0.3, share: 0.92, from: 5.5, to: 8.5, far: false },
+  ],
+  leaf: [
+    { plant: 'under', pitchM: 3, stray: 0.4, share: 0.8, from: 1.2, to: 2.6, far: true },
+    { plant: 'ferns', pitchM: 3.6, stray: 0.4, share: 0.5, from: 0.6, to: 1.6, far: false },
+    { plant: 'broadleaf', pitchM: 7, stray: 0.25, share: 0.85, from: 5, to: 6.5, far: true },
+  ],
+} as const;
+/** A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third. */
+export const WOOD_WALLS = {
+  sugi: { card: 'sugiWall', at: [16, 8.5], strayM: 0.9 },
+  bamboo: { card: 'caneWall', at: [12, 7], strayM: 0.7 },
+  leaf: { card: 'leafWall', at: [11, 9.5], strayM: 0.9 },
+} as const;
+/** A wood's ends beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
+export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
+/** How far (m) from a gap in the wood before it a wood in a farther row is still seen. */
+export const WOOD_SEEN_M = 40;
+/** The share of a forest's odd blocks that are cleared: paddies among the woods, the farthest row more often than not still wooded. */
+export const CLEARING = { share: 0.42, wooded: 0.6 } as const;
 /**
  * Tree kinds: height range (m), and crown radius at the widest as a fraction of the height. A
  * `bush` is a garden's or an orchard's (the woods' undergrowth has its own: UNDERGROWTH). A

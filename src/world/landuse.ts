@@ -1,5 +1,6 @@
 import {
   BIOME_TRANSITION_M,
+  CLEARING,
   COAST_LAND_STEP_M,
   CROSSING_RAMP_RUN_M,
   CROSSING_ROAD_LIFT_M,
@@ -195,6 +196,7 @@ const SALT_SPLIT = 0xd501;
 const SALT_FARM = 0xd601;
 const SALT_WOODS = 0xd701;
 const SALT_VERGE = 0xd801;
+const SALT_CLEARING = 0xd901;
 
 const TRACK = LANDUSE_TRACK_WIDTH_M;
 const DITCH = LANDUSE_DITCH_WIDTH_M;
@@ -566,8 +568,13 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     biomeWeights(seed, (pa + pb) / 2, weights);
     const uses: RowUse[] = [];
     for (let row = 0; row < ROWS; row++) uses.push(rowUse(drawBiome(weights, hash01(seed, k * LAND_ID_STRIDE + i, SALT_ROW_BIOME + row))));
+    const open = weights.paddies + weights.village + weights.river + weights.coast;
+    // Here and there a forest opens on a clearing with its paddies, as often as not before more woods.
+    if (open === 0 && i % 2 === 1 && hash01(seed, k * LAND_ID_STRIDE + i, SALT_CLEARING) < CLEARING.share) {
+      uses.fill('farm', 0, hash01(seed, k * LAND_ID_STRIDE + i, SALT_CLEARING + 1) < CLEARING.wooded ? ROWS - 1 : ROWS);
+    }
     blockUses.push(uses);
-    openWeight.push(weights.paddies + weights.village + weights.river + weights.coast);
+    openWeight.push(open);
   }
   /** Whether block i is a hamlet from its nearest row to its furthest. */
   const allHamlet = (i: number): boolean => blockUses[i]?.every((u) => u === 'hamlet') ?? false;
