@@ -107,6 +107,25 @@ export const ROLLING = {
 } as const;
 
 /**
+ * The car's body (body.ts), now and then, at places the seed picks. A `level` of 0 leaves a part out.
+ * - `thump`: a low note some time (`after`, s) after our front bogie's knock, at a `share` of the
+ *   `strongest` joints (shares of all): about one joint in fifteen, every twenty-odd seconds at a cruise;
+ * - `loose`: a fitting that rattles and a panel that creaks. One may sound in each stretch of `every`
+ *   metres, at a `share` of them, for about `seconds`: `ticks` a second, from the first pace to the
+ *   last, `uneven` by that share, sing at `hz` and are softened above `soft`. It lies `along` the car
+ *   ahead of the seat and `out` from it (m). `salt` keeps its places its own;
+ * - `jumpM`: a step along the line longer than this (m) passes nothing.
+ */
+export const BODY = {
+  thump: { level: 0.07, hz: 60, pitch: 0.16, decay: 0.085, attack: 0.012, after: [0.42, 0.58], strongest: 0.3, share: 0.22 },
+  loose: [
+    { level: 3.5, hz: [1250, 2150], q: 5, soft: 2600, ticks: [26, 17], uneven: 0.5, seconds: 0.42, every: 310, share: 0.6, along: 2.2, out: 1.4, salt: 0x6b10 },
+    { level: 5, hz: [520, 890, 1480], q: 6, soft: 1800, ticks: [58, 92], uneven: 0.07, seconds: 0.36, every: 470, share: 0.6, along: -2.6, out: 1.2, salt: 0x6b20 },
+  ],
+  jumpM: 5,
+} as const;
+
+/**
  * The motors, fed by an inverter (our own, no real type's): a sine cut into pulses. The pulses'
  * pitch is a carrier: free and fixed at first, then locked at `pulses` a turn of the motor's field,
  * so that it climbs with the speed and falls back at each change to fewer.
