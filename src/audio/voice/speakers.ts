@@ -37,7 +37,8 @@ export const GUARD: Speaker = {
     breath: 0.24,
     rest: 0.45,
     sag: [5, 8],
-    tune: { swell: 2.6, accent: 4.6, after: 0.38, quick: 18, rise: -0.07, fall: 0.01, settle: 2.6, close: 2.8, settleFrom: -0.4, step: 0.6 },
+    short: [0.45, 0.6],
+    tune: { swell: 2.6, accent: 4.6, after: 0.38, quick: 18, rise: -0.07, fall: 0.01, settle: 2.6, close: 2.8, settleFrom: -0.4, short: 2.2, shortFrom: -0.16, low: 0.35, step: 0.6 },
   },
 };
 

@@ -9,6 +9,8 @@ import { hepburn } from '../../world/stationNames';
  *   /   the next word starts, without a breath
  *   '   the pitch falls after the kana before it; a word without one stays high
  *   ~   the word is half swallowed (at its start)
+ *   _   the word stays low, in the wake of the one before it (at its start)
+ *   ・  the sentence's last syllable is cut short, not drawn out (before its 。)
  *   |   the vowels either side stay apart (こ|うら, not こーら)
  */
 
@@ -39,12 +41,16 @@ export interface AccentPhrase {
   readonly accent: number;
   /** Said as if it hardly mattered. */
   readonly swallowed: boolean;
+  /** Said without a rise of its own. */
+  readonly low: boolean;
 }
 
 /** What is said in one breath. */
 export interface Breath {
   readonly phrases: readonly AccentPhrase[];
   readonly end: 'phrase' | 'sentence';
+  /** Its last syllable is cut short. */
+  readonly short: boolean;
 }
 
 const VOICELESS: ReadonlySet<string> = new Set(['k', 's', 'sh', 't', 'ch', 'ts', 'h', 'f', 'p']);
@@ -56,7 +62,8 @@ export function parseKana(text: string): Breath[] {
   for (const [, words = '', stop = ''] of text.matchAll(/([^、。]*)([、。]|$)/g)) {
     if (words === '') continue;
     const end = stop === '、' ? 'phrase' : 'sentence';
-    breaths.push({ phrases: devoice(words.split('/').map(parsePhrase), end), end });
+    const short = words.endsWith('・');
+    breaths.push({ phrases: devoice((short ? words.slice(0, -1) : words).split('/').map(parsePhrase), end), end, short });
   }
   return breaths;
 }
@@ -65,8 +72,8 @@ function parsePhrase(text: string): AccentPhrase {
   const morae: Mora[] = [];
   let accent = 0;
   let apart = false;
-  const swallowed = text.startsWith('~');
-  const chars = [...(swallowed ? text.slice(1) : text)];
+  const [marks] = /^[~_]*/.exec(text)!;
+  const chars = [...text.slice(marks.length)];
   for (let i = 0; i < chars.length; i++) {
     let kana = chars[i]!;
     if (kana === "'") {
@@ -82,7 +89,7 @@ function parsePhrase(text: string): AccentPhrase {
     apart = false;
   }
   if (morae.length === 0) throw new RangeError(`an empty phrase: ${text}`);
-  return { morae, accent, swallowed };
+  return { morae, accent, swallowed: marks.includes('~'), low: marks.includes('_') };
 }
 
 function parseMora(kana: string, before: Vowel | null): Mora {
