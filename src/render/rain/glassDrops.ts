@@ -50,7 +50,7 @@ void main() {
     at = mix(aPlace.xy, aPlace.zw, along) + side / half_ * drawn * q.y;
     vAt = vec2(q.y, 0.0);
     vUp = side / half_;
-    vEnds = vec2(mix(aLook.x, aLook.y, along) * half_ / drawn, 0.0);
+    vEnds = vec2(mix(aLook.x, aLook.y, along) * half_ / drawn, dot(at, vec2(210.0, 170.0)));
   } else {
     // A drop: its middle, its radius, and how far its tail is drawn out behind.
     float r = max(aPlace.z, 0.6 * uPixel.x);
@@ -95,6 +95,9 @@ void main() {
     float lit = smoothstep(-aa, aa, -vAt.x * sign(vUp.y + 1e-4) - 0.15);
     color = mix(uDark, uBright, lit);
     alpha = (1.0 - smoothstep(1.0 - min(aa, 1.0), 1.0, across)) * mix(${f(D.wake.dark)}, ${f(D.wake.bright)}, lit) * vEnds.x;
+    // As it fades it draws together into beads.
+    float whole = smoothstep(0.35, 0.95, vEnds.x);
+    alpha *= mix(smoothstep(0.1, 0.6, sin(vEnds.y) + 0.5 * sin(0.37 * vEnds.y)), 1.0, whole);
   } else {
     float d = length(vAt);
     float aa = max(fwidth(d), 1e-4);
@@ -105,7 +108,9 @@ void main() {
     float soft = max(aa, ${f(D.soft)});
     float sky = smoothstep(-soft, soft, down);
     color = mix(uDark, uBright, sky);
-    alpha = mix(${f(D.dark)}, ${f(D.bright)}, sky) * mix(${f(D.clear)}, 1.0, d * d);
+    alpha = mix(${f(D.dark)}, ${f(D.bright)}, sky) * mix(max(${f(D.clear)}, vEnds.y), 1.0, d * d);
+    // A runner's head is plainer, with a bright edge to the light.
+    color = mix(color, uGleam, vEnds.y * smoothstep(0.55, 0.75, d) * smoothstep(0.1, 0.5, -vUp.y));
     // The line of shade round it, heaviest at its foot.
     float rim = smoothstep(1.0 - ${f(D.rim)} - aa, 1.0 - 0.5 * aa, d) * (0.45 + 0.55 * smoothstep(-0.4, 0.5, -vUp.y));
     color = mix(color, uDark * ${f(D.rimDark)}, rim);

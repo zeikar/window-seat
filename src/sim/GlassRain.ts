@@ -52,6 +52,8 @@ export class GlassRain {
   private starting = 0;
   private clock = 0;
   private wet = 0;
+  private nearX = 0;
+  private nearY = 0;
 
   constructor(seed: number, pane: GlassPane, beads: number, runners: number) {
     this.pane = pane;
@@ -143,9 +145,14 @@ export class GlassRain {
   private land(): void {
     const { x0, x1, y0, y1 } = this.pane;
     const u = this.random.next();
-    const x = this.random.range(x0, x1);
-    const y = this.random.range(y0, y1);
-    this.put(x, y, G.radius[0] + (G.radius[1] - G.radius[0]) * u * u);
+    // Some come in clusters, about where the last one of its own fell.
+    if (this.random.next() >= G.cluster.share) {
+      this.nearX = this.random.range(x0, x1);
+      this.nearY = this.random.range(y0, y1);
+    }
+    const x = this.nearX + this.random.range(-1, 1) * G.cluster.m;
+    const y = this.nearY + this.random.range(-1, 1) * G.cluster.m;
+    this.put(x, y, G.radius[0] + (G.radius[1] - G.radius[0]) * u ** 4);
   }
 
   private put(x: number, y: number, radius: number): void {
@@ -160,7 +167,7 @@ export class GlassRain {
       const reach = (full + radius) * 1.1;
       const [dx, dy] = [b.x[i]! - x, b.y[i]! - y];
       if (dx * dx + dy * dy < reach * reach) {
-        b.full[i] = Math.min(Math.cbrt(full * full * full + radius * radius * radius), G.radius[1] * 1.15);
+        b.full[i] = Math.min(Math.cbrt(full * full * full + radius * radius * radius), G.run.most);
         return;
       }
     }
@@ -259,7 +266,7 @@ export class GlassRain {
     for (let k = 0; k < b.r.length; k++) {
       const full = b.full[k]!;
       if (full <= 0) continue;
-      const reach = (r[i]! + full) * 0.92;
+      const reach = r[i]! * G.run.wipes + full * 0.8;
       const [dx, dy] = [b.x[k]! - x[i]!, b.y[k]! - y[i]!];
       if (dx * dx + dy * dy > reach * reach || dx * this.runners.vx[i]! + dy * this.runners.vy[i]! < 0) continue;
       r[i] = Math.min(Math.sqrt(r[i]! * r[i]! + 0.35 * full * full), G.run.most);

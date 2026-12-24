@@ -26,6 +26,8 @@ const LAMP_SEEN_M = 90;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
+/** How bright a lamp that lights a wall looks itself, a street lamp 1. */
+const WALL_LAMP = 0.8;
 /** How far off a lamp still looks half as bright as by the window (m). */
 const LAMP_NEAR_M = 22;
 /** Over the ground, clear of it in the depth buffer (m). */
@@ -133,7 +135,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   const onPlatform = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number, across: number): void => {
     if (across === 0 && light !== 'tube') return;
     const [near, far] = [across + PLATFORM_EDGE_LATERAL_M, across + PLATFORM_BACK_LATERAL_M];
-    wet.push(() => halos.add(GLOW.wet, light, moment, x, y, z, w, 2.4, strength, [-1e6, 1e6, -far, -near], PLATFORM_HEIGHT_M));
+    wet.push(() => halos.add(GLOW.wet, light, moment, x, y, z, w, 3.2, strength, [-1e6, 1e6, -far, -near], PLATFORM_HEIGHT_M));
   };
   for (const p of chunk.near.stations) {
     const x = (p.x0 + p.x1) / 2;
@@ -143,13 +145,13 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
       const on = stationLampMoment(chunk, x);
       halos.add(GLOW.wall, 'tube', on, x, p.kind === 'lamp' ? p.bottom : p.top - 0.15, -p.lateral0 + 0.05, 1.9, 0.75, 0.2);
       pools.add(GLOW.pool, 'tube', on, x, floor, z, 4.2, 2.6, 0.14);
-      if (p.kind === 'lamp-post') onPlatform('tube', on, x, p.top - 0.15, -p.lateral0, 0.4, 0.3, p.across);
+      if (p.kind === 'lamp-post') onPlatform('tube', on, x, p.top - 0.15, -p.lateral0, 0.4, 0.5, p.across);
     } else if (p.kind === 'hut') {
       // Its tube on the boards behind the seat, which a pool brings up in their own colour.
       pools.add(GLOW.wall, 'tube', stationLampMoment(chunk, x), x, PLATFORM_HEIGHT_M + 1.6, -(p.lateral1 - HUT.inset.back) + 0.05, HUT.widthM / 2 - HUT.inset.end, 1.6, 0.34);
     } else if (p.kind === 'vending') {
       pools.add(GLOW.pool, 'vending', stationVendingMoment, x, floor, -p.lateral0 + 0.7, 1.7, 1.1, 0.4);
-      onPlatform('vending', stationVendingMoment, x, PLATFORM_HEIGHT_M + 1, -p.lateral0, 0.45, 0.3, p.across);
+      onPlatform('vending', stationVendingMoment, x, PLATFORM_HEIGHT_M + 1, -p.lateral0, 0.45, 0.5, p.across);
     }
   }
 
@@ -208,11 +210,13 @@ export function lampsSeen(look: Look, out: readonly LampSeen[]): void {
     const a = writer.mesh.instanceMatrix.array as Float32Array;
     for (let i = 0; i < writer.dry; i++) {
       const o = i * 16;
-      if (glowShape(a[o + 3]!) !== GLOW.halo || a[o + 2]! + 0.02 > on) continue;
+      const shape = glowShape(a[o + 3]!);
+      // A street lamp by its halo; a tube and a vending machine by the light on the wall behind.
+      if ((shape !== GLOW.halo && shape !== GLOW.wall) || a[o + 2]! + 0.02 > on) continue;
       place.set(a[o + 12]!, a[o + 13]!, a[o + 14]!).applyMatrix4(writer.mesh.matrixWorld);
       const far = place.length() / LAMP_NEAR_M;
       const aside = Math.max(Math.abs(place.x / place.z) - 0.9, 0) * 6;
-      const bright = (a[o + 8]! * Math.max(1 - aside, 0)) / (1 + far * far);
+      const bright = ((shape === GLOW.wall ? WALL_LAMP : a[o + 8]!) * Math.max(1 - aside, 0)) / (1 + far * far);
       if (place.z > -1 || bright <= next) continue;
       let k = out.length - 1;
       next = Math.max(next, out[k]!.bright);

@@ -94,7 +94,7 @@ export class Rain {
     const outside = raining && !tunnelHidesView(seed, distance);
     const calmed = calm ? RAIN.calm : 1;
     const { domElement } = renderer;
-    this.streaks.update(dt, outside ? weather.rain * calmed : 0, this.room, speed * calmed, RAIN_STREAK.fall * (0.6 + 0.4 * calmed), domElement.width, domElement.height);
+    this.streaks.update(dt, outside ? weather.rain * calmed : 0, this.room, (speed / (1 + speed / RAIN_STREAK.blown)) * calmed, RAIN_STREAK.fall * (0.6 + 0.4 * calmed), domElement.width, domElement.height);
   }
 
   private onGlassNow(dt: number, distance: number, speed: number, calm: boolean): void {
@@ -126,14 +126,18 @@ export class Rain {
     uGleam.value.copy(uBright.value).multiplyScalar(1.35);
     // By night the carriage's own light catches in them.
     const lit = u.uLampsOn.value;
-    uGleam.value.r += this.lamp.r * 0.35 * lit;
-    uGleam.value.g += this.lamp.g * 0.35 * lit;
-    uGleam.value.b += this.lamp.b * 0.35 * lit;
+    const { cabin } = GLASS_DROP;
+    this.warm(uBright.value, cabin.body * lit);
+    this.warm(uGleam.value, cabin.gleam * lit);
     this.catchLamps();
     this.streaks.colour.copy(uBright.value).lerp(u.uGroundHaze.value, 0.15);
-    this.streaks.colour.r += this.lamp.r * 0.05 * lit;
-    this.streaks.colour.g += this.lamp.g * 0.05 * lit;
-    this.streaks.colour.b += this.lamp.b * 0.05 * lit;
+    this.warm(this.streaks.colour, cabin.outside * lit);
+  }
+
+  private warm(colour: Color, by: number): void {
+    colour.r += this.lamp.r * by;
+    colour.g += this.lamp.g * by;
+    colour.b += this.lamp.b * by;
   }
 
   /** The lamps outside the drops catch, each where it is seen through the glass. */

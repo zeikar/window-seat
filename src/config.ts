@@ -2493,28 +2493,31 @@ export const WEATHER_STEP = 0.001;
 /**
  * The rain on the window (#190, sim/GlassRain.ts), in metres of glass; it steps `stepS` at a time, whatever the frame rate.
  * - `perS`: drops that land in a second of the heaviest rain; `radius`: from the smallest to the largest, most of them small;
+ * - `cluster`: the share of them that lands near the one before, and how near (m);
  * - `dryMS`: how fast one dries (m of its radius a second), so many times as fast by `dryWind` m/s of ride, and `dryAfter` times once
  *   no rain falls;
  * - `lean`: the speed (m/s) at which the wind along the glass pulls as hard as the drop's own weight: standing they run down, at a
  *   line's speed back, nearly level; `turnS`: how soon they follow it;
  * - `start`: how many begin to run in a second of the heaviest rain, standing and at `atSpeed`, and from what radius up;
  * - `run`: how fast a runner goes (m/s) standing, and more for every m/s of the ride; `loss`: the radius it leaves behind on each metre;
+ *   `wipes`: how wide it clears the glass on its way, against itself;
  * - `wander`: how far it strays from its way (rad), standing and at speed, over how many metres of it;
  * - `trail`: how long its wake shows (s); `leaves`: the drops it leaves in it, a metre or so apart by `everyM`.
  */
 export const GLASS_RAIN = {
   stepS: 1 / 60,
-  perS: 8,
-  radius: [0.0058, 0.0185],
-  dryMS: 0.0002,
+  perS: 17,
+  radius: [0.0048, 0.0225],
+  cluster: { share: 0.45, m: 0.045 },
+  dryMS: 0.00022,
   dryWind: 24,
   dryAfter: 5,
   lean: 9,
   turnS: 0.6,
-  start: { standing: 1.3, moving: 3.6, atSpeed: 14, radius: 0.0105 },
-  run: { standing: 0.13, perSpeed: 0.021, loss: 0.002, least: 0.008, most: 0.0215 },
+  start: { standing: 1.3, moving: 3.6, atSpeed: 14, radius: 0.0115 },
+  run: { standing: 0.13, perSpeed: 0.021, loss: 0.002, least: 0.008, most: 0.023, wipes: 1.9 },
   wander: { standing: 0.75, moving: 0.24, standingM: 0.07, movingM: 0.14 },
-  trail: { s: 2.8, everyM: [0.05, 0.2], radius: [0.0042, 0.0072] },
+  trail: { s: 2.8, everyM: [0.03, 0.13], radius: [0.0038, 0.0068] },
   /** A runner's jolt at a rail joint: how much faster for a moment, and how far it dips (rad). */
   jolt: { faster: 0.7, dip: 0.6 },
   /** With less motion (`prefers-reduced-motion`): the share of runners that start, and of their speed. */
@@ -2527,9 +2530,9 @@ export const GLASS_RAIN = {
  * wet ground, the time (s) and the way along the line (m, a power of two) after which their pattern begins again.
  */
 export const RAIN = {
-  beads: 300,
+  beads: 460,
   runners: 20,
-  streaks: { low: 420, medium: 900, high: 1100, ultra: 1300 },
+  streaks: { low: 1100, medium: 2600, high: 3400, ultra: 4000 },
   calm: 0.45,
   rings: { wrapS: 600, wrapM: 1024 },
 } as const;

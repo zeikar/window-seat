@@ -787,7 +787,8 @@ export function surfaceDefineCombinations(maps = true): number {
  * - `rim`, `rimDark`, `rimAlpha`: the line of shade round it: how wide, how much of the dark it is, how plain;
  * - `speck`, `speckAlpha`: its speck of light; `hang`: how far the biggest hang down from their place;
  * - `wake`: a runner's: how wide against the drop, how plain its two sides are, and how long it shows (s);
- * - `lamp`: how brightly a lamp outside shows in one, and how near it on the glass (m²) half as brightly.
+ * - `lamp`: how brightly a lamp outside shows in one, and how near it on the glass (m²) half as brightly; `cabin`: how much of the
+ *   carriage's own light shows by night in a drop's bright side and its speck, and in the rain outside.
  */
 export const GLASS_DROP = {
   horizon: 0,
@@ -804,21 +805,25 @@ export const GLASS_DROP = {
   hang: 0.35,
   wake: { wide: 0.58, dark: 0.45, bright: 0.8, s: 2.8 },
   lamp: { bright: 2.2, near: 0.06 },
+  cabin: { body: 0.1, gleam: 0.75, outside: 0.05 },
 } as const;
 
 /**
  * The falling rain (#190, render/rain/streaks.ts), by layers from the window outwards: how far beyond the glass each falls (m), and
  * how plain it is there. `wide`: half a streak's width (m), `shutter`: how long an eye blurs a drop over (s), `fall`: how fast it falls (m/s);
+ * `blown`: the ride's speed (m/s) at which the train's own air carries it half as fast past the window as the land goes, so that
+ * it always slants less than the drops on the glass run;
  * `skyward`: how much of that shows against the sky.
  */
 export const RAIN_STREAK = {
-  depths: [3.4, 4.6, 6.4, 9, 13, 19, 28, 42],
-  shares: [0.03, 0.05, 0.08, 0.12, 0.16, 0.18, 0.19, 0.19],
-  alpha: [0.3, 0.38, 0.46, 0.52, 0.56, 0.58, 0.58, 0.56],
-  wide: 0.0045,
-  shutter: 1 / 28,
-  fall: 8.5,
-  skyward: 0.5,
+  depths: [4.2, 6, 8.5, 12, 17, 25, 37, 55],
+  shares: [0.012, 0.028, 0.06, 0.12, 0.18, 0.2, 0.2, 0.2],
+  alpha: [0.36, 0.44, 0.52, 0.6, 0.66, 0.7, 0.7, 0.66],
+  wide: 0.0034,
+  shutter: 1 / 36,
+  fall: 9,
+  blown: 20,
+  skyward: 0.6,
 } as const;
 
 /**

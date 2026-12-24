@@ -16,6 +16,8 @@ const LAYERS = RAIN_STREAK.depths.length;
 /** A layer's width and height by its depth from the eye: a little over what the window shows of it. */
 const WIDE = 1.75;
 const HIGH = 0.66;
+/** After so many falls through a layer its pattern begins again. */
+const TURNS = 512;
 const f = (x: number): string => x.toFixed(5);
 
 const VERTEX = /* glsl */ `
@@ -34,7 +36,11 @@ void main() {
   vec4 l = uLayer[layer];
   // Its layer, wider and higher by a streak on every side, so that none is cut off.
   vec2 room = vec2(l.x * ${f(WIDE)}, l.x * ${f(HIGH)}) + abs(uFall);
-  vec2 p = (fract(aDrop.xy + uSlide[layer]) - 0.5) * room + vec2(0.0, 0.02 * l.x);
+  // Each time it has fallen through its layer it comes in at the top somewhere else, so that no pattern comes round again.
+  float y = aDrop.y + uSlide[layer].y;
+  float turn = floor(y);
+  float own = fract(sin(turn * 12.9898 + aDrop.w * 78.233) * 43758.5453);
+  vec2 p = (vec2(fract(aDrop.x + uSlide[layer].x + own), y - turn) - 0.5) * room + vec2(0.0, 0.02 * l.x);
   vec3 head = vec3(p, -l.x * (1.0 + 0.16 * (aDrop.w - 0.5)));
   // Not under a roof.
   bool dry = head.x > uShelter.x && head.x < uShelter.y && head.z > uShelter.z && head.z < uShelter.w && head.y < uShelterTop;
@@ -45,16 +51,16 @@ void main() {
     return;
   }
   vec4 a = projectionMatrix * viewMatrix * vec4(head, 1.0);
-  vec4 b = projectionMatrix * viewMatrix * vec4(head - vec3(uFall, 0.0), 1.0);
+  vec4 b = projectionMatrix * viewMatrix * vec4(head - vec3(uFall * (0.45 + 0.9 * own * own), 0.0), 1.0);
   vec2 along = (a.xy / a.w - b.xy / b.w) * uView;
   float len = max(length(along), 1e-3);
   // Never under a pixel wide, and paler by as much.
   float real = ${f(RAIN_STREAK.wide)} * projectionMatrix[1][1] * uView.y / l.x;
-  float drawn = max(real, 0.6);
+  float drawn = max(real, 0.45);
   vec4 clip = mix(b, a, uv.y);
   clip.xy += vec2(-along.y, along.x) / len * (uv.x * 2.0 - 1.0) * (drawn + 0.5) / uView * clip.w;
   vAt = vec2((uv.x * 2.0 - 1.0) * (drawn + 0.5), uv.y);
-  vAlpha = l.y * min(real / drawn, 1.0) * (0.6 + 0.8 * fract(aDrop.w * 3.17));
+  vAlpha = l.y * min(real / drawn, 1.0) * (0.25 + 1.1 * pow(fract(aDrop.w * 3.17 + own), 2.0));
   // Against the sky it is all but lost.
   vAlpha *= mix(1.0, SKYWARD, smoothstep(0.0, 0.14, head.y / l.x));
   gl_Position = clip;
@@ -69,8 +75,8 @@ flat varying float vAlpha;
 void main() {
   float half_ = max(fwidth(vAt.x), 0.5);
   float across = 1.0 - smoothstep(0.0, 1.0, abs(vAt.x) / (half_ + 0.6));
-  // Plainest at its foot, and no hard end.
-  float along = smoothstep(0.0, 0.75, vAt.y) * (1.0 - smoothstep(0.93, 1.0, vAt.y));
+  // Plainest towards its foot, and no hard end.
+  float along = smoothstep(0.0, 0.7, vAt.y) * (1.0 - smoothstep(0.75, 1.0, vAt.y));
   gl_FragColor = vec4(uStreak, vAlpha * across * along);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -137,7 +143,7 @@ export class Streaks {
   }
 
   /**
-   * The rain of this frame: `share` of `room` drops, falling at `fall` m/s, the train at `speed`; `dt` seconds on. The view's
+   * The rain of this frame: `share` of `room` drops, falling at `fall` m/s and blown past at `speed`; `dt` seconds on. The view's
    * size in pixels of the target. Allocates nothing.
    */
   update(dt: number, share: number, room: number, speed: number, fall: number, width: number, height: number): void {
@@ -153,7 +159,7 @@ export class Streaks {
       const slide = uSlide.value[i]!;
       // The farther ones a little slower past, so that no two layers stay in step.
       slide.x = wrap(slide.x + (speed * dt) / (depth * WIDE + speed * RAIN_STREAK.shutter));
-      slide.y = wrap(slide.y - (fall * dt) / (depth * HIGH + fall * RAIN_STREAK.shutter));
+      slide.y = (TURNS + slide.y - (fall * dt) / (depth * HIGH + fall * RAIN_STREAK.shutter)) % TURNS;
     }
   }
 
