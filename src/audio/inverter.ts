@@ -172,6 +172,11 @@ export class InverterDrive {
   private hum = 0;
   private readonly tones = new Float64Array(DRIVE.tones.length);
   private readonly toneSteps = new Float64Array(DRIVE.tones.length);
+  /** Each tone as a pointer on the unit circle, and the turn it takes every sample of a block. */
+  private readonly toneRe = new Float64Array(DRIVE.tones.length);
+  private readonly toneIm = new Float64Array(DRIVE.tones.length);
+  private readonly turnRe = new Float64Array(DRIVE.tones.length);
+  private readonly turnIm = new Float64Array(DRIVE.tones.length);
   private grain = 0;
   private time = 0;
 
@@ -229,14 +234,19 @@ export class InverterDrive {
     const per = 1 / samples;
     const fieldStep = (field - this.field) * per;
     const carrierStep = (carrier - this.carrier) * per;
-    const rotorStep = (rotor - this.rotor) * per;
     const levelStep = (level - this.level) * per;
     const humStep = (hum - this.hum) * per;
-    const { tones, toneSteps } = this;
+    const { tones, toneSteps, toneRe, toneIm, turnRe, turnIm } = this;
+    // What the rotor turns in a sample of this block (rad), its speed the mean of the block's.
+    const rotorTurn = (((this.rotor + rotor) / 2) * TAU) / rate;
     for (let i = 0; i < tones.length; i++) {
       const { of, level: loud } = DRIVE.tones[i]!;
       const to = loud * heard(of * rotor) * (0.2 + 1.4 * valueNoise1D(seed, 0x1c40 + 8 * unit + i, this.time * 0.8));
       toneSteps[i] = (to - tones[i]!) * per;
+      toneRe[i] = Math.cos(of * this.rotorPhase);
+      toneIm[i] = Math.sin(of * this.rotorPhase);
+      turnRe[i] = Math.cos(of * rotorTurn);
+      turnIm[i] = Math.sin(of * rotorTurn);
     }
     const turn = TAU / rate;
     const wheelTurn = tune * speed * DRIVE.wheelPerMetre * turn;
@@ -248,12 +258,11 @@ export class InverterDrive {
     for (let i = 0; i < samples; i++) {
       this.field += fieldStep;
       this.carrier += carrierStep;
-      this.rotor += rotorStep;
       this.level += levelStep;
       this.hum += humStep;
       this.fieldPhase += this.field * turn;
       this.carrierPhase += this.carrier * turn;
-      this.rotorPhase += this.rotor * turn;
+      this.rotorPhase += rotorTurn;
       this.wheelPhase += wheelTurn;
       const c = Math.cos(this.fieldPhase);
       const s = Math.sin(this.fieldPhase);
@@ -267,13 +276,18 @@ export class InverterDrive {
       }
       let sum = song.sample(fieldRe, fieldIm, this.carrierPhase) + this.hum * fieldIm[2]!;
       for (let k = 0; k < tones.length; k++) {
-        sum += tones[k]! * Math.sin(DRIVE.tones[k]!.of * this.rotorPhase);
+        const re = toneRe[k]!;
+        const im = toneIm[k]!;
+        sum += tones[k]! * im;
         tones[k]! += toneSteps[k]!;
+        toneRe[k] = re * turnRe[k]! - im * turnIm[k]!;
+        toneIm[k] = re * turnIm[k]! + im * turnRe[k]!;
       }
       this.grain += (noise.next() - this.grain) * grainShare;
       const pull = 1 + rough.rotor * Math.sin(this.rotorPhase) + rough.wheel * Math.sin(this.wheelPhase) + grainLevel * this.grain;
       placed.add(sum * this.level * pull, left, right, i);
     }
+    this.rotor = rotor;
     // Whole turns taken off, so that the phases stay exact over hours.
     this.fieldPhase %= TAU;
     this.carrierPhase %= TAU;
