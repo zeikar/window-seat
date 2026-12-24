@@ -9,6 +9,9 @@ import {
   FACING_TRIANGLES,
   MEETING_FRAME,
   MEETING_TRIANGLES,
+  RAIN_FRAME,
+  RAIN_PROGRAMS,
+  RAIN_TRIANGLES,
   FIRST_FRAME_TEXTURES,
   GRASS_CALLS_PER_SLOT,
   GRASS_SLOTS_IN_VIEW,
@@ -206,7 +209,7 @@ describe('render budgets', () => {
   });
 
   it('hold programs and textures to PLAN §6’s limits', () => {
-    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.12, 1.92, 2, 2]);
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2, 2.08, 2.08]);
     expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.92, 3.34, 3.42]);
     // High and Ultra hold the maps, the clouds, the post (bloom and the shafts), the sky light, the
     // grass (#64) and the leaf cards (#65), less the near band's (#67), the carriage's (#66) and the
@@ -227,10 +230,10 @@ describe('render budgets', () => {
     expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
-  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the painted trees (#136) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the painted trees (#136), the rain (#190) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
     const programs = (view: FirstViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + TREE_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs;
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + TREE_PROGRAMS + RAIN_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs;
     const textures = (view: FirstViewName): number =>
       MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + GRADE_LUT_ADDS.textures + FIRST_FRAME_TEXTURES[view] + PAINTED_SKY_ADDS.textures + TREE_TEXTURES;
     for (const view of FIRST_NAMES) {
@@ -296,6 +299,8 @@ describe('render budgets', () => {
       expect(without, preset).toBe(restOf(PLACE_FRAME[preset].after.facing));
       expect(MEETING_TRIANGLES[preset], preset).toBe(Math.ceil(Math.max(met - without, byNight) / 100) * 100);
     }
+    // The rain (#190) likewise, to the thousand.
+    for (const preset of QUALITY_PRESET_NAMES) expect(RAIN_TRIANGLES[preset], preset).toBe(Math.ceil(RAIN_FRAME[preset] / 1000) * 1000);
     for (const preset of QUALITY_PRESET_NAMES) {
       const worst = (key: 'grassTriangles' | 'treeTriangles'): number =>
         Math.ceil(Math.max(...NAMES.map((view) => PLACE_FRAME[preset].after[view][key])) / 10_000) * 10_000;
@@ -315,7 +320,7 @@ describe('render budgets', () => {
     }
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
     expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
-    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.12, textures: 1.25, renderTargets: 0 });
+    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 });
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

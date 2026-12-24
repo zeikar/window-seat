@@ -83,6 +83,14 @@ void main() {
 }
 `;
 
+const drawnOnce = new WeakSet<Mesh>();
+
+/** Have a mesh with nothing to draw yet in the first frame, so that its buffers and its program are the renderer's before the first drop falls. */
+export function makeAtOnce(mesh: Mesh): void {
+  mesh.onAfterRender = () => void drawnOnce.add(mesh);
+}
+export const made = (mesh: Mesh): boolean => drawnOnce.has(mesh);
+
 export class Streaks {
   readonly mesh: Mesh;
   /** Their colour: the hour's low sky. */
@@ -139,7 +147,7 @@ export class Streaks {
     this.mesh.name = 'rain-streaks';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = STREAKS_ORDER;
-    this.mesh.visible = false;
+    makeAtOnce(this.mesh);
   }
 
   /**
@@ -148,7 +156,7 @@ export class Streaks {
    */
   update(dt: number, share: number, room: number, speed: number, fall: number, width: number, height: number): void {
     const on = share > 0;
-    this.mesh.visible = on;
+    this.mesh.visible = on || !made(this.mesh);
     this.geometry.instanceCount = on ? Math.ceil(share * room) : 0;
     if (!on) return;
     const { uSlide, uFall, uView } = this.uniforms;

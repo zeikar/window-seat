@@ -6,6 +6,7 @@ import { WAKE_POINTS } from '../../sim/GlassRain';
 import { WINDOW } from '../Carriage';
 import { GLASS_BLENDING } from '../post/edges';
 import type { Look } from '../toon';
+import { made, makeAtOnce } from './streaks';
 
 /*
  * The drops on the window, painted (#190): one draw, one square an instance, nothing sampled of the picture behind.
@@ -202,13 +203,13 @@ export class GlassDrops {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = GLASS_DROPS_ORDER;
     this.mesh.position.z = -(CARRIAGE_WALL_LATERAL + WINDOW.wallThickness) - 0.004;
-    this.mesh.visible = false;
+    makeAtOnce(this.mesh);
   }
 
   /** Write what is on the glass now, wakes first and the runners' heads last. Allocates nothing. */
   update(): void {
     const { rain, geometry } = this;
-    this.mesh.visible = !rain.dry;
+    this.mesh.visible = !rain.dry || !made(this.mesh);
     if (rain.dry) {
       geometry.instanceCount = 0;
       return;

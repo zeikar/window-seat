@@ -52,6 +52,18 @@ describe('GlassRain (#190)', () => {
     expect(state(other)).not.toEqual(state(a));
   });
 
+  it('settles into the same glass each time, and wipes it where no rain falls', () => {
+    const [a, b] = [glass(), glass()];
+    const w = weather({ speed: 60 * KMH });
+    a.settle(w);
+    b.settle(weather());
+    for (let i = 0; i < 90; i++) b.update(1 / 60, weather());
+    b.settle(w);
+    expect(state(b)).toEqual(state(a));
+    b.settle({ ...w, rain: 0 });
+    expect([b.dry, b.count]).toEqual([true, { beads: 0, runners: 0 }]);
+  });
+
   it('leaves most of the glass clear, however long it rains', () => {
     for (const speed of [0, 60 * KMH, 100 * KMH]) {
       const g = glass();

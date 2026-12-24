@@ -46,7 +46,8 @@ export class GlassRain {
   /** Time past the last whole step (s): what is drawn runs on by it. */
   left = 0;
   private readonly pane: GlassPane;
-  private readonly random: Random;
+  private readonly seed: number;
+  private random: Random;
   private readonly runs: { readonly path: Float32Array; readonly next: Float32Array; readonly seed: Float32Array; readonly live: Uint8Array };
   private landing = 0;
   private starting = 0;
@@ -57,7 +58,8 @@ export class GlassRain {
 
   constructor(seed: number, pane: GlassPane, beads: number, runners: number) {
     this.pane = pane;
-    this.random = createRandom(hash(seed, 0, SALT_GLASS));
+    this.seed = hash(seed, 0, SALT_GLASS);
+    this.random = createRandom(this.seed);
     const floats = (n: number): Float32Array => new Float32Array(n);
     this.beads = { x: floats(beads), y: floats(beads), r: floats(beads), full: floats(beads) };
     this.runners = { x: floats(runners), y: floats(runners), r: floats(runners), vx: floats(runners), vy: floats(runners) };
@@ -79,17 +81,18 @@ export class GlassRain {
 
   /** Wipe the glass dry. */
   clear(): void {
-    this.beads.r.fill(0);
-    this.beads.full.fill(0);
-    this.runners.r.fill(0);
+    for (const lists of [this.beads, this.runners, this.wake]) for (const list of Object.values(lists)) list.fill(0);
     this.runs.live.fill(0);
     this.wake.age.fill(-1);
     this.landing = this.starting = this.left = this.wet = 0;
   }
 
-  /** The glass as it is after a while of this weather: for a frame that stays on screen, and at the start. */
+  /** The glass as it is after a while of this weather, whatever was on it: for a frame that stays on screen, and at the start. */
   settle(weather: GlassWeather, seconds = 40): void {
     this.clear();
+    // The same drops each time.
+    this.random = createRandom(this.seed);
+    this.clock = 0;
     this.lean = leanAt(weather.speed);
     if (!(weather.rain > 0)) return;
     const still = { ...weather, bump: 0 };
