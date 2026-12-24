@@ -138,7 +138,8 @@ describe('tunnel layers', () => {
       const own = portal.material as ShaderMaterial;
       expect(own.customProgramCacheKey()).toBe(material.customProgramCacheKey());
       expect([own.vertexShader, own.fragmentShader, own.defines]).toEqual([material.vertexShader, material.fragmentShader, material.defines]);
-      // What three makes a program by of a mesh: both are instanced, with a colour an instance.
+      // What three makes a program by of a mesh: both are instanced, with a colour an instance, and have normals.
+      expect(Object.keys(hill.geometry.attributes)).toContain('normal');
       expect(portal.instanceColor).not.toBeNull();
       // Its normals, as the shader reads them back.
       const { normal, aAlong, aLateral } = portal.geometry.attributes;

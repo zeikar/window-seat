@@ -669,7 +669,10 @@ function hillGeometry(): BufferGeometry {
   }
   const g = new BufferGeometry();
   // Positions come from the shader; three only needs the attribute for the vertex count.
-  g.setAttribute('position', new BufferAttribute(new Float32Array(columns.length * rows * 3), 3));
+  const none = new BufferAttribute(new Float32Array(columns.length * rows * 3), 3);
+  g.setAttribute('position', none);
+  // Unread, but a program is made for geometry with normals or without: the portals', which has them, is this one.
+  g.setAttribute('normal', none);
   g.setAttribute('aAlong', new BufferAttribute(along, 2));
   g.setAttribute('aLateral', new BufferAttribute(lateral, 1));
   g.setIndex(index);
