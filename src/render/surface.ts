@@ -31,6 +31,7 @@ import { GLASS_BLENDING, INK_LEVELS, type Ink } from './post/edges';
 import { setWaterEnvMap } from './water/waterShading';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL } from './atmosphere/aerial';
+import { WET_GLSL } from './rain/wet';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
@@ -578,6 +579,7 @@ ${SURFACE_BRDF_GLSL}
 ${SURFACE_MAPS_GLSL}
 ${SURFACE_SHADOW_GLSL}
 ${SURFACE_HOOKS_GLSL}
+${WET_GLSL}
 
 void main() {
   vec3 base = uBaseColor;
@@ -643,6 +645,17 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  // Wet by the rain (render/rain/wet.ts): what lies open to the sky most, and its puddles mirror it.
+  if (uWet > 0.0 && uEnvSky > 0.5) {
+    float up = smoothstep(0.35, 0.9, n.y);
+    float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
+    color = soaked(color, wet, 1.0 - up);
+    if (up > 0.0) {
+      color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
+      if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
+    }
+  }
 
   #ifdef USE_SURFACE_MAP
     color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
