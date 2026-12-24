@@ -1,4 +1,4 @@
-import { AddEquation, CircleGeometry, CustomBlending, DstColorFactor, OneFactor, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
+import { AddEquation, CustomBlending, DstColorFactor, OneFactor, PlaneGeometry, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
 import { LAMP_LIGHTS, type LampLight } from '../palette';
 import { Color } from 'three';
 import { surfaceEnvSpecular, type Look } from './surface';
@@ -6,7 +6,7 @@ import { surfaceEnvSpecular, type Look } from './surface';
 /*
  * The light a lamp casts, painted (#139): one program for every pool, halo and streak, the tunnel
  * lamps' among them. No surface is told of a lamp; its light is laid over what is already drawn, a
- * disc an instance.
+ * square an instance.
  *
  * - A tunnel's pool (render/tunnelLayers.ts): a plain instance, added over the lining.
  * - A lamp's (render/lamps.ts), whose instance matrix holds no placement but its numbers
@@ -42,13 +42,13 @@ export interface Glow {
 }
 
 /**
- * The disc a lamp's light is drawn on: the shader lays it out by its `uv` and the light's numbers, so its
- * points all stand at the lamp itself. A light has no body: a ray meets none, and no box round it grows.
+ * The square a lamp's light is drawn on, whose round fall ends inside it: the shader lays it out by its `uv` and the
+ * light's numbers, so its points all stand at the lamp itself. A light has no body: a ray meets none, and no box round it grows.
  */
-export function createGlowDisc(): CircleGeometry {
-  const disc = new CircleGeometry(1, 12);
-  disc.getAttribute('position').array.fill(0);
-  return disc;
+export function createGlowSquare(): PlaneGeometry {
+  const square = new PlaneGeometry(2, 2);
+  square.getAttribute('position').array.fill(0);
+  return square;
 }
 
 /** Write a light as instance `i`'s sixteen numbers. */
@@ -120,7 +120,6 @@ void main() {
     local = vec3(p.x, 0.03, p.y);
   } else {
     // Along the train, out to the ends of its own ground and no farther: every slot in view lays one down.
-    q = clamp(q * 2.1, -1.0, 1.0);
     local = vec3(clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y), at.y, at.z - q.y * size.y);
     q.x = (local.x - eye.x) / size.x;
     vUv = q * 0.5 + 0.5;
@@ -166,7 +165,7 @@ void main() {
     float e3 = e * e * e;
     level = e3 * (0.48 + 0.72 * e3 * e3) * (0.78 + 0.3 * stain + 0.4 * fine.x * fine.y);
   } else {
-    // The disc is a polygon: its light ends inside it.
+    // The light ends inside its square.
     float e = max(1.0 - rr * 1.08, 0.0);
     if (vShape < 2.5) {
       // A pool: a bright middle in a wide, soft fall.

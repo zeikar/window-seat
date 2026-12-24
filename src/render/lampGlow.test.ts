@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { GOLDEN_HOUR } from '../palette';
-import { createGlowDisc, createGlowMaterial, HALO_BLENDING } from './lampGlow';
+import { createGlowSquare, createGlowMaterial, HALO_BLENDING } from './lampGlow';
 import { createLook } from './toon';
 
 const material = createGlowMaterial(createLook(GOLDEN_HOUR), 0, HALO_BLENDING);
 
 describe('the lamps’ glow (#139)', () => {
-  it('lays the train’s light out over its slot’s own ground alone: a square, its ends held inside the ground', () => {
-    // The disc's rim, drawn out by 2.1 and held at 1, is a square's: its corners and the middles of its sides.
-    const uv = createGlowDisc().getAttribute('uv');
-    for (let i = 1; i < uv.count; i++) {
-      const q = [uv.getX(i), uv.getY(i)].map((c) => Math.min(Math.max((c * 2 - 1) * 2.1, -1), 1));
-      expect(Math.max(...q.map(Math.abs))).toBeCloseTo(1, 6);
-      expect(q.every((c) => Math.abs(c) < 1e-5 || Math.abs(c) > 1 - 1e-5), `${q}`).toBe(true);
-    }
-    expect(material.vertexShader).toContain('q = clamp(q * 2.1, -1.0, 1.0);');
+  it('draws a light on a square of two triangles, which its round fall ends inside', () => {
+    const square = createGlowSquare();
+    expect(square.index!.count).toBe(6);
+    const uv = square.getAttribute('uv');
+    expect(new Set(Array.from({ length: uv.count }, (_, i) => `${uv.getX(i)} ${uv.getY(i)}`))).toEqual(new Set(['0 0', '0 1', '1 0', '1 1']));
+    // Nothing at the middle of a side, a whole half width out.
+    expect(material.fragmentShader).toContain('float e = max(1.0 - rr * 1.08, 0.0);');
+    expect(material.fragmentShader).toContain('if (level <= 0.0) discard;');
+  });
+
+  it('lays the train’s light out over its slot’s own ground alone', () => {
     expect(material.vertexShader).toContain('clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y)');
   });
 

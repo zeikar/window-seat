@@ -47,7 +47,7 @@ import {
   FEATURE_SPACING_M,
 } from '../config';
 import { CROSSING } from '../palette';
-import { capGlow, createGlowDisc, createGlowMaterial, GLOW, HALO_BLENDING, writeGlow } from './lampGlow';
+import { capGlow, createGlowSquare, createGlowMaterial, GLOW, HALO_BLENDING, writeGlow } from './lampGlow';
 import {
   CROSSING_ARM_LENGTH,
   CROSSING_COUNTERWEIGHT_M,
@@ -300,7 +300,7 @@ interface SignalKit {
   readonly lampLit: Material;
   readonly lampUnlit: Material;
   /** A lit lamp's glow by night (render/lampGlow.ts). */
-  readonly disc: BufferGeometry;
+  readonly square: BufferGeometry;
   readonly halo: ShaderMaterial;
 }
 
@@ -330,7 +330,7 @@ function signalAssembly(kit: SignalKit): SignalAssembly {
     m.name = lit ? 'crossing-lamp-lit' : 'crossing-lamp';
     m.position.set(CROSSING_LAMP_OFFSETS[lamp], CROSSING_LAMP_HEIGHT, 0);
     if (lit) {
-      const halo = new InstancedMesh(kit.disc, kit.halo, 1);
+      const halo = new InstancedMesh(kit.square, kit.halo, 1);
       halo.name = 'crossing-lamp-halo';
       writeGlow(halo.instanceMatrix.array as Float32Array, 0, { shape: GLOW.halo, light: 'signal', moment: 0.02, x: 0, y: 0, z: 0.22, w: 1.7, h: 1.7, strength: 0.9, clip: null });
       halo.boundingSphere = new Sphere(new Vector3(), 1.5);
@@ -443,7 +443,7 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
         lightColors: lampLight,
       }),
       lampUnlit: createSurfaceMaterial(look, 'signalLens', { color: CROSSING.lampUnlit }),
-      disc: createGlowDisc(),
+      square: createGlowSquare(),
       halo: createGlowMaterial(look, 0, HALO_BLENDING),
     };
     const plain = lampLight.uSunColor.value.clone();

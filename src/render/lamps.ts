@@ -6,7 +6,7 @@ import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
-import { capGlow, createGlowDisc, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
+import { capGlow, createGlowSquare, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
 import { box, merge, paint, turned } from './parts';
 import type { Look } from './surface';
 import { stationLampMoment, stationVendingMoment } from './stationMesh';
@@ -151,7 +151,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
 export const lampLayer: LayerKind<ChunkDescription> = {
   name: 'lamps',
   setup({ look, kit }) {
-    const disc = createGlowDisc();
+    const square = createGlowSquare();
     const pool = createGlowMaterial(look, 0, POOL_BLENDING, true);
     const halo = createGlowMaterial(look, 0, HALO_BLENDING);
     // A pool lies on the ground it lights.
@@ -171,7 +171,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         const object = new Group();
         object.name = 'lamps';
         const glows = (name: string, material: ShaderMaterial, room: number, order: number): GlowWriter => {
-          const mesh = new InstancedMesh(disc, material, room);
+          const mesh = new InstancedMesh(square, material, room);
           mesh.name = name;
           mesh.count = 0;
           mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -213,7 +213,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
       },
       update: follow,
       dispose() {
-        for (const g of [disc, street]) g.dispose();
+        for (const g of [square, street]) g.dispose();
         pool.dispose();
         halo.dispose();
       },

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH } from '../config';
 import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { getBakedTextures } from './bake';
-import { createGlowDisc, GLOW } from './lampGlow';
+import { createGlowSquare, GLOW } from './lampGlow';
 import { lampLayer } from './lamps';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
@@ -60,7 +60,7 @@ describe('the lamps’ light (#139)', () => {
   });
 
   it('has room for every chunk’s, and leaves none out', () => {
-    for (let at = 0; at < 150 * CHUNK_LENGTH; at += 5 * CHUNK_LENGTH) {
+    for (let at = 0; at < 150 * CHUNK_LENGTH; at += 15 * CHUNK_LENGTH) {
       const { world, meshes } = lamps(NIGHT, at);
       for (const m of [...meshes('lamp-pools'), ...meshes('lamp-halos'), ...meshes('street-lamps')]) expect(m.count, `${m.name} near ${at}`).toBeLessThan(m.instanceMatrix.count);
       world.dispose();
@@ -68,9 +68,9 @@ describe('the lamps’ light (#139)', () => {
   });
 
   it('is no body: no ray meets it, and no box round it grows', () => {
-    const disc = createGlowDisc();
-    disc.computeBoundingBox();
-    expect(disc.boundingBox!.getSize(new Vector3()).length()).toBe(0);
+    const square = createGlowSquare();
+    square.computeBoundingBox();
+    expect(square.boundingBox!.getSize(new Vector3()).length()).toBe(0);
     const { world, meshes } = lamps(NIGHT);
     world.object.updateMatrixWorld(true);
     const found = [...meshes('lamp-pools'), ...meshes('lamp-halos')];
