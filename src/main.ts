@@ -1,3 +1,4 @@
+import { SoundSetting } from './audio/SoundSetting';
 import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
@@ -168,6 +169,7 @@ const engine = new Engine({
     skyLight.update();
     world.update(engine.ride.distance, dt);
     tunnels.update(engine.ride.distance);
+    sound.frame(dt);
   },
 });
 // The trees' pictures (#136): the brush starts to compile now, beside the page's other programs, and
@@ -191,6 +193,19 @@ sky.setOutputDither(engine.renderPath === 'direct');
 sky.update(0, engine.camera, engine.ride.distance);
 skyLight.attach(engine.renderer, initialPreset);
 setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
+// The ride's sound (#161) and the guard's voice in it (#163), off until the rider turns it on: only then is its code fetched. The ride never
+// waits for it. A frozen view is a paused one.
+const sound = new SoundSetting({
+  storage,
+  open: () => new AudioContext(),
+  load: async (lost) => {
+    const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/voice/aboard')]);
+    const { ride } = engine;
+    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: frozen === null ? nextStop(seed, 0).id : null };
+    return new RideSound({ ride, seed, page: document, crew: (graph) => aboard(graph, { ride, seed, ...line }), onLost: lost });
+  },
+});
+sound.paused = engine.paused || frozen !== null;
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
@@ -271,7 +286,9 @@ if (measuring) {
     ride: engine,
     quality,
     time,
+    sound,
     onPausedChange: (paused) => {
+      sound.paused = paused || frozen !== null;
       wakeLock.setRiding(!paused);
       // The frame that stays on screen is a whole hour's.
       if (!paused) return;
