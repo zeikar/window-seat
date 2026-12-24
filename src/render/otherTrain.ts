@@ -622,6 +622,9 @@ export class OtherTrain {
     side.castShadow = true;
     side.onBeforeShadow = () => geometry.setDrawRange(parts.casting.from * 6, (parts.casting.to - parts.casting.from) * 6);
     const inside = mesh('other-train-inside', LOOP_TRACK_SPACING_M + FAR + CAMERA_ACROSS_AISLE, () => (this.runs ? parts.bare : parts.inside));
+    // Before all that stands behind it, which it hides for the most part: drawn first, it costs less than it saves.
+    side.renderOrder = -0.03;
+    inside.renderOrder = -0.02;
     this.meshes = [side, inside];
     this.glare = new Mesh(glareGeometry(), createGlassMaterial(OTHER_TRAIN.glare, GLARE));
     this.glare.name = 'other-train-glare';
