@@ -85,7 +85,7 @@ The guard reads the table below, so keep to this format:
   The guard rails for the look's changes (#48) run in CI already:
   - **Screenshots.** [e2e/screens.spec.ts](../e2e/screens.spec.ts) compares the six reference
     views of [e2e/budgets.ts](../e2e/budgets.ts) (seed 7, frozen: paddies, village, station
-    stop, coast, tunnel portal and the interior close-up) at Low, 640×360, and the paddies and the stop once more by day (`?time=day`, #137), with their baselines
+    stop, coast, tunnel portal and the interior close-up) at Low, 640×360, and the paddies and the stop once more by day (`?time=day`, #137), the paddies at dusk and the village by night (#139), with their baselines
     in `e2e/__screenshots__/`, within `maxDiffPixelRatio` 0.01 and `threshold` 0.15.
   - **Presets.** [e2e/visualPresets.spec.ts](../e2e/visualPresets.spec.ts) loads every reference
     view at `?quality=medium|high|ultra`, 640×360, frozen: no WebGL, shader or page error, the
