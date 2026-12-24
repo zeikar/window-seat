@@ -243,4 +243,33 @@ describe('the watch that follows the ride', () => {
     watch.update(at(0), true);
     expect(watch.meeting!.kind).toBe('stops');
   });
+
+  it('puts no train before us, nor takes one away, by a change to or from reduced motion at any moment of a stop', () => {
+    for (const met of KINDS.flatMap((kind) => of(kind).slice(0, 3))) {
+      const { seed, station } = met;
+      for (const first of [false, true]) {
+        for (let change = 0; change < STATION_DWELL_S; change += 0.25) {
+          const watch = new MeetingWatch(seed);
+          const seen: { stood: number; ahead: number | null }[] = [];
+          let kindAtChange: MeetingKind | undefined;
+          for (let i = 0; i <= STATION_DWELL_S * 20; i++) {
+            const stood = i / 20;
+            const nearBefore = watch.front !== null;
+            watch.update({ distance: station.stop, stoodAt: station.stop, stood }, stood < change ? first : !first);
+            if (stood >= change && kindAtChange === undefined && !nearBefore) kindAtChange = watch.meeting?.kind;
+            seen.push({ stood, ahead: watch.front === null ? null : watch.front - station.stop });
+          }
+          const where = `${met.meeting.kind}, ${first ? 'off' : 'on'} at ${change} s`;
+          for (let i = 1; i < seen.length; i++) {
+            const [a, b] = [seen[i - 1]!.ahead, seen[i]!.ahead];
+            if (a !== null && b !== null) expect(Math.abs(a - b), where).toBeLessThan(1);
+            // It comes or goes only at the end of its reach, never beside us.
+            else if (a !== b) expect(Math.min(Math.abs((a ?? b)!), Math.abs((a ?? b)! + OTHER_TRAIN_M)), where).toBeGreaterThan(MEETING.reach - 1.5);
+          }
+          // Turned on before it is near, none runs through.
+          if (!first) expect(kindAtChange, where).not.toBe('through');
+        }
+      }
+    }
+  });
 });
