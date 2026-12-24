@@ -165,14 +165,19 @@ test('the speed controls drive the train: it speeds up to a higher target and sl
   await page.goto('./');
   await started(page);
   const speed = () => page.evaluate(() => window.__windowSeat!.speed);
+  const rideOn = (seconds: number) => page.evaluate((s) => void window.__windowSeat!.simulate(s, 0.1), seconds);
   expect(await speed()).toBeCloseTo(60 * KMH, 1);
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
-  // The speed eases towards the new target, so the distance gains faster.
-  await expect.poll(speed, RENDER_WAIT).toBeGreaterThan(80 * KMH);
+  // The speed eases towards the new target, so the distance gains faster: seen to begin on the clock,
+  // then ridden through by the real simulation, for a slow runner draws a second of it in ten.
+  await expect.poll(speed, RENDER_WAIT).toBeGreaterThan(62 * KMH);
+  await rideOn(4);
+  expect(await speed()).toBeGreaterThan(80 * KMH);
   const fast = await speed();
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
-  await expect.poll(speed, RENDER_WAIT).toBeLessThan(40 * KMH);
-  expect(await speed()).toBeLessThan(fast);
+  await expect.poll(speed, RENDER_WAIT).toBeLessThan(fast - 2 * KMH);
+  await rideOn(6);
+  expect(await speed()).toBeLessThan(40 * KMH);
   // Still riding at the lowest target.
   const at = (await ride(page)).distance;
   await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(at);

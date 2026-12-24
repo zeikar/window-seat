@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
-import { STATION_DEPART_ACCEL, STATION_DWELL_S } from '../src/config';
+import { OPENING_DWELL_S, STATION_DEPART_ACCEL } from '../src/config';
 
-// The ride starts standing at the line's first station (PLAN §4) and departs after the dwell.
+// The ride starts standing at the line's first station (PLAN §4) and departs after a short dwell.
 // A test that needs the train already running at its speed rides through the stop first.
 
 /**
@@ -16,6 +16,6 @@ export async function departStation(page: Page): Promise<void> {
       if (h.rideState !== 'STOPPED') return;
       h.simulate(dwell + h.targetSpeed / accel + 0.5, 0.1);
     },
-    { dwell: STATION_DWELL_S, accel: STATION_DEPART_ACCEL },
+    { dwell: OPENING_DWELL_S, accel: STATION_DEPART_ACCEL },
   );
 }
