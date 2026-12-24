@@ -31,9 +31,9 @@ const CHIME_LEAD_S = 3.75;
 const WHISTLE_LEAD_S = 4.55;
 export const GUARD_LEAD_S = 4.65;
 /** At the station the ride opens at the doors stand open already, there is no melody, and it all goes quicker. */
-const OPENING_SHUT_LEAD_S = 2.4;
-const OPENING_CHIME_LEAD_S = 3.2;
-export const OPENING_GUARD_LEAD_S = 3.3;
+const OPENING_SHUT_LEAD_S = 2.6;
+const OPENING_CHIME_LEAD_S = 3.4;
+export const OPENING_GUARD_LEAD_S = 3.5;
 /** What the guard says before the whistle takes no longer than this (s). */
 export const GUARD_SAYS_S = 3.8;
 

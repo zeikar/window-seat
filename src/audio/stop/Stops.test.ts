@@ -10,8 +10,8 @@ import { StopSound } from './StopSound';
 
 const SEED = 7;
 const DT = 1 / 60;
-/** How long the stand-ins of the sounds are (s): the real ones' lengths. */
-const SECONDS = { open: 2.2, melody: 5.6, whistle: 0.95, chime: 1.1, shut: 1.9, outside: 14 } as const;
+/** How long the stand-ins of the sounds are (s): as long as anything is heard of the real ones. */
+const SECONDS = { open: 2.6, melody: 5.6, whistle: 0.95, chime: 1.1, shut: 2.4, outside: 14 } as const;
 type Name = keyof typeof SECONDS;
 
 const clock = { currentTime: 0 };
@@ -97,6 +97,7 @@ function aboard({ late = false } = {}) {
     dwell: STATION_DWELL_S,
     openingDwell: OPENING_DWELL_S,
     hour: () => 'afternoon',
+    door: 'light',
     maker: {
       make: (request, done) => {
         requests.push(request);
@@ -277,7 +278,7 @@ describe('the sounds of a stop, against the ride', () => {
   it('stop with the first frame in motion, whoever drives them', () => {
     started.length = 0;
     const sound = new StopSound(clock as unknown as BaseAudioContext, new FakeNode() as unknown as AudioNode);
-    const request: StopRequest = { seed: SEED, station: 3, doors: 'left', hour: 'evening', opening: false };
+    const request: StopRequest = { seed: SEED, station: 3, doors: 'left', hour: 'evening', door: 'heavy', opening: false };
     sound.station({ dwell: STATION_DWELL_S, opening: false, melody: true }, sounds(request));
     sound.frame({ state: 'STOPPED', dwellRemaining: 2, paused: false });
     expect(started.some((s) => s.name === 'shut' && s.at(clock.currentTime))).toBe(true);

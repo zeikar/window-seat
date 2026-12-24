@@ -1,5 +1,5 @@
-import { hash } from '../../sim/random';
-import { openDoor, shutDoor } from './doors';
+import { hash, hash01 } from '../../sim/random';
+import { openDoor, shutDoor, type DoorKind } from './doors';
 import { insects, SONG_S, type Hour } from './insects';
 import { decibels, Filter, samples, through, type Samples } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf, play } from './melody';
@@ -29,6 +29,7 @@ export interface StopRequest {
   readonly station: number;
   readonly doors: Side;
   readonly hour: Hour;
+  readonly door: DoorKind;
   /** The ride opens here: only what is heard there is made. */
   readonly opening: boolean;
 }
@@ -39,10 +40,16 @@ export type StopSounds = Readonly<Partial<Record<Part, Stereo>>> & {
 };
 
 /** How loud each part is at the ear (dB, against its maker's own level), full scale being 1. */
-const LEVELS_DB = { doors: -8.5, melody: -18, whistle: -18, chime: -17.5, insects: -20, air: -34 } as const;
+const LEVELS_DB = { doors: -5.5, melody: -18, whistle: -18, chime: -17.5, insects: -20, air: -34 } as const;
 
-/** The doorways of our car either side of the seat, and the nearest of the car ahead and beyond: along the line (m), how much softer (dB), how late (s). */
-const DOORWAYS = [[3.3, 0, 0], [-3.9, -1.5, 0.03], [9.8, -9, 0.012], [-10.6, -10, 0.055]] as const;
+/**
+ * The doorways of a car open and shut together, but not quite. Ours: along the line (m), how much softer than the
+ * nearest (dB), from when to when it may be late (s), and what comes through of it (Hz). The last two are the next car's.
+ */
+const DOORWAYS = [
+  [3.3, 0, 0, 0, 16000], [-3.9, -5, 0.018, 0.06, 9000], [9.8, -10, 0.05, 0.13, 4200], [-10.6, -11, 0.09, 0.19, 3600],
+  [-17.5, -15, 0.24, 0.42, 1300],
+] as const;
 
 /** From the window to the doors: just past it where they are on its side, and across the aisle where not (m). */
 const DOORS_OUT = { right: 0.8, left: -2.6 } as const;
@@ -55,15 +62,20 @@ const SPEAKER = [5.5, 4] as const;
 const GUARD_AT = [-21, 1.6] as const;
 
 /** Makes what is heard of one stop. The same request, the same samples. */
-export function makeStop({ seed, station, doors, hour, opening }: StopRequest, placer: Placer): StopSounds {
+export function makeStop({ seed, station, doors, hour, door, opening }: StopRequest, placer: Placer): StopSounds {
   const variation = hash(seed, station, 0x57a6);
   const behind = doors === 'left';
   const put = (parts: readonly Heard[], seconds: number, echo = true): Stereo => heard(parts, seconds, placer, behind, echo);
   /** A place beyond the doors, `out` from the car's side. */
   const beyond = (along: number, out: number): readonly [number, number] => [along, behind ? DOORS_OUT.left - out : DOORS_OUT.right + out];
 
-  const doorways = (make: (variation: number) => Samples): Heard[] =>
-    DOORWAYS.map(([along, db, at], i) => ({ sound: make(hash(variation, i, 1)), at, db: LEVELS_DB.doors + db, place: [along, DOORS_OUT[doors]] }));
+  const doorways = (make: (variation: number, kind: DoorKind) => Samples, salt: number): Heard[] =>
+    DOORWAYS.map(([along, db, soonest, latest, above], i) => ({
+      sound: through(make(hash(variation, i, salt), door), [new Filter('low', above)]),
+      at: soonest + (latest - soonest) * hash01(variation, i, salt + 7),
+      db: LEVELS_DB.doors + db,
+      place: [along, DOORS_OUT[doors]],
+    }));
   const outside = put(
     [
       ...insects(hour, variation).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: beyond(along, out) })),
@@ -74,9 +86,9 @@ export function makeStop({ seed, station, doors, hour, opening }: StopRequest, p
     false,
   );
   const chime = put([{ sound: doorChime(), at: 0, db: LEVELS_DB.chime, place: [3.3, DOORS_OUT[doors]] }, { sound: doorChime(), at: 0.011, db: LEVELS_DB.chime - 2, place: [-3.9, DOORS_OUT[doors]] }], 1.1);
-  const shut = put(doorways(shutDoor), 2.8);
+  const shut = put(doorways(shutDoor, 1), 3.2);
   if (opening) return { outside, chime, shut };
-  const sounds: { -readonly [K in keyof StopSounds]: StopSounds[K] } = { outside, chime, shut, open: put(doorways(openDoor), 2.9) };
+  const sounds: { -readonly [K in keyof StopSounds]: StopSounds[K] } = { outside, chime, shut, open: put(doorways(openDoor, 2), 3.2) };
   sounds.whistle = put([{ sound: whistle(variation), at: 0, db: LEVELS_DB.whistle, place: beyond(...GUARD_AT) }], 1);
   if (hasMelody(seed, station)) {
     const tune = platformSpeaker(play(melodyOf(seed, station), MELODY_MAX_S));

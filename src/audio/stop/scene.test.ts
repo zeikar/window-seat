@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../../config';
-import { shutDoor } from './doors';
+import { shutDoor, type DoorKind } from './doors';
 import { STOP_RATE } from './kit';
 import { MELODY_MAX_S } from './melody';
 import { DOOR_CHIME } from './platform';
@@ -27,11 +27,14 @@ describe('a stop, moment by moment', () => {
     expect(at('chime') + CHIME_S).toBeLessThan(at('shut'));
   });
 
-  it('is over a beat before the train starts', () => {
-    const doors = lastSound(shutDoor(3));
-    expect(at('shut') + doors).toBeLessThan(STATION_DWELL_S - 0.7);
+  it.each<DoorKind>(['light', 'heavy'])('is over before the train starts, with %s doors', (kind) => {
+    const doors = lastSound(shutDoor(3, kind));
+    expect(at('shut') + doors).toBeLessThan(STATION_DWELL_S - 0.2);
     const opening = sceneOf({ dwell: OPENING_DWELL_S, opening: true, melody: true });
-    expect(opening.entries.at(-1)!.at + doors).toBeLessThan(OPENING_DWELL_S - 0.15);
+    expect(opening.entries.at(-1)!.at + doors).toBeLessThan(OPENING_DWELL_S);
+    // The leaves have met a beat before.
+    expect(OPENING_DWELL_S - opening.shuts![1]).toBeGreaterThan(0.8);
+    expect(STATION_DWELL_S - whole.shuts![1]).toBeGreaterThan(1.2);
   });
 
   it('opens and shuts the doors once, and has them shut when the train comes and goes', () => {

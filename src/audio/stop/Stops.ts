@@ -1,4 +1,5 @@
 import { PLATFORM_LENGTH_MAX_M } from '../../config';
+import type { DoorKind } from './doors';
 import type { Hour } from './insects';
 import { hasMelody } from './melody';
 import type { Stop } from './scene';
@@ -33,6 +34,7 @@ export interface StopsOptions {
   readonly openingDwell: number;
   /** What sings outside now. */
   readonly hour: () => Hour;
+  readonly door: DoorKind;
   readonly maker: StopMaker;
   readonly sound: Pick<StopSound, 'station' | 'frame' | 'hold' | 'close'>;
 }
@@ -75,13 +77,13 @@ export class Stops {
   }
 
   private order(station: HeardStation): void {
-    const { seed, opensAt, sound, maker, hour } = this.options;
+    const { seed, opensAt, door, sound, maker, hour } = this.options;
     const nth = ++this.nth;
     this.station = station;
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
     sound.station(null, null);
-    maker.make({ seed, station: station.id, doors: station.doors, hour: hour(), opening }, (sounds) => {
+    maker.make({ seed, station: station.id, doors: station.doors, hour: hour(), door, opening }, (sounds) => {
       if (nth === this.nth) sound.station(stop, sounds);
     });
   }

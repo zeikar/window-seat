@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextStop } from '../../world/line';
-import { openDoor, shutDoor } from './doors';
+import { OPEN, openDoor, SHUT, shutDoor, type DoorKind } from './doors';
 import { STOP_RATE } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf } from './melody';
 import { makeStop, type Placer, type Stereo } from './stage';
@@ -52,23 +52,44 @@ describe("a station's melody", () => {
   });
 });
 
-describe('a door', () => {
-  /** The energy between two moments (s). */
-  const energy = (x: Float32Array, from: number, to: number) => x.subarray(from * STOP_RATE, to * STOP_RATE).reduce((sum, v) => sum + v * v, 0);
+describe.each<DoorKind>(['light', 'heavy'])('a %s door', (kind) => {
+  /** The mean level between two moments (s), in dB. */
+  const level = (x: Float32Array, from: number, to: number): number => {
+    const part = x.subarray(Math.round(from * STOP_RATE), Math.round(to * STOP_RATE));
+    return 10 * Math.log10(part.reduce((sum, v) => sum + v * v, 0) / part.length + 1e-12);
+  };
+  const met = SHUT.moves + SHUT.slide;
 
-  it('slides, and ends in a thud louder than its air', () => {
+  it('meets well above its air and its run, and all at once', () => {
     for (const variation of [1, 2, 3, 99]) {
-      const shut = shutDoor(variation);
-      const [air, thud] = [energy(shut, 0.5, 1.5) / 1, energy(shut, 1.63, 1.73) / 0.1];
-      expect(thud).toBeGreaterThan(air * 2);
-      expect(energy(shut, 2.4, 2.6)).toBeLessThan(1e-6);
-      expect(energy(openDoor(variation), 2.5, 2.7)).toBeLessThan(1e-6);
+      const shut = shutDoor(variation, kind);
+      const slam = level(shut, met, met + 0.1);
+      expect(slam).toBeGreaterThan(level(shut, 0.05, 0.45) + 8);
+      expect(slam).toBeGreaterThan(level(shut, 0.6, 1.5) + 8);
+      // Within a hundredth of a second it is there: a blow, not a swell.
+      expect(level(shut, met, met + 0.01)).toBeGreaterThan(slam + 2);
+      expect(level(shut, met - 0.02, met)).toBeLessThan(slam - 12);
     }
   });
 
+  it('rings on in the car after it, and dies away', () => {
+    const shut = shutDoor(5, kind);
+    const slam = level(shut, met, met + 0.1);
+    expect(level(shut, met + 0.25, met + 0.35)).toBeGreaterThan(slam - 32);
+    expect(level(shut, 2.7, 2.9)).toBeLessThan(slam - 60);
+    expect(level(openDoor(5, kind), 2.7, 2.9)).toBeLessThan(slam - 60);
+  });
+
+  it('blows before it runs, and stops softer at the end of its rail', () => {
+    const open = openDoor(5, kind);
+    const shut = shutDoor(5, kind);
+    expect(level(open, OPEN.moves + OPEN.slide, OPEN.moves + OPEN.slide + 0.1)).toBeLessThan(level(shut, met, met + 0.1) - 3);
+    expect(level(shut, 0.02, 0.1)).toBeGreaterThan(level(shut, 0.3, 0.45));
+  });
+
   it('is not the same twice, but the same for the same station', () => {
-    expect(shutDoor(5)).toEqual(shutDoor(5));
-    expect(shutDoor(5)).not.toEqual(shutDoor(6));
+    expect(shutDoor(5, kind)).toEqual(shutDoor(5, kind));
+    expect(shutDoor(5, kind)).not.toEqual(shutDoor(6, kind));
   });
 });
 
@@ -85,7 +106,7 @@ describe('a stop in its place', () => {
     };
   };
   const station = stations(SEED, 20).find((id) => hasMelody(SEED, id))!;
-  const request = { seed: SEED, station, doors: 'right', hour: 'afternoon', opening: false } as const;
+  const request = { seed: SEED, station, doors: 'right', hour: 'afternoon', door: 'light', opening: false } as const;
 
   it('lies outside the window with the doors on the right, and behind the seat with them on the left', () => {
     places.length = 0;
@@ -104,7 +125,7 @@ describe('a stop in its place', () => {
       for (const ear of stereo) {
         const peak = ear.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
         expect(peak).toBeGreaterThan(0.002);
-        expect(peak).toBeLessThan(0.8);
+        expect(peak).toBeLessThan(0.95);
         expect(ear.every(Number.isFinite)).toBe(true);
       }
     }
