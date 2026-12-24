@@ -34,7 +34,7 @@ class FakeNode extends EventTarget {
 }
 
 class FakeTrain extends FakeNode {
-  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run'].map((name) => [name, new FakeParam()]));
+  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'effort', 'run', 'lamps'].map((name) => [name, new FakeParam()]));
   constructor(context: FakeContext) {
     super();
     context.train = this;

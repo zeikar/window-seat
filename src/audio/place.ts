@@ -109,3 +109,96 @@ export class Placed {
     this.at = (this.at + 1) & (KEPT - 1);
   }
 }
+
+/**
+ * {@link Placed} for what passes by: its place is told anew each block ({@link to}), and it glides there
+ * over `block` samples. Its level goes with its place.
+ */
+export class Moving {
+  private readonly kept = new Float32Array(KEPT);
+  private readonly rate: number;
+  private readonly middle: number;
+  private readonly waits: number;
+  private low = 0;
+  private mid = 0;
+  private lowLeft = 0;
+  private lowRight = 0;
+  private at = 0;
+  private fresh = true;
+  // What glides: where it is now, and how far a sample takes it.
+  private left = 0;
+  private right = 0;
+  private centre = 0;
+  private lateLeft = 0;
+  private lateRight = 0;
+  private clearLeft = 1;
+  private clearRight = 1;
+  private leftBy = 0;
+  private rightBy = 0;
+  private centreBy = 0;
+  private lateLeftBy = 0;
+  private lateRightBy = 0;
+  private clearLeftBy = 0;
+  private clearRightBy = 0;
+
+  constructor(
+    rate: number,
+    private readonly block: number,
+  ) {
+    this.rate = rate;
+    this.middle = approach(1 / rate, 1 / (TAU * EARS.middleBelow));
+    this.waits = approach(1 / rate, 1 / (TAU * EARS.waitsBelow));
+  }
+
+  /** Where it is at the end of the block to come, and how loud there. Before the first it is silent. */
+  to(place: Place, level: number): void {
+    const { rate, block } = this;
+    const lateLeft = place.lateLeft * rate;
+    const lateRight = place.lateRight * rate;
+    const clearLeft = approach(1 / rate, 1 / (TAU * place.clearLeft));
+    const clearRight = approach(1 / rate, 1 / (TAU * place.clearRight));
+    if (this.fresh) {
+      this.fresh = false;
+      this.lateLeft = lateLeft;
+      this.lateRight = lateRight;
+      this.clearLeft = clearLeft;
+      this.clearRight = clearRight;
+    }
+    this.leftBy = (place.left * level - this.left) / block;
+    this.rightBy = (place.right * level - this.right) / block;
+    this.centreBy = (Math.SQRT1_2 * level - this.centre) / block;
+    this.lateLeftBy = (lateLeft - this.lateLeft) / block;
+    this.lateRightBy = (lateRight - this.lateRight) / block;
+    this.clearLeftBy = (clearLeft - this.clearLeft) / block;
+    this.clearRightBy = (clearRight - this.clearRight) / block;
+  }
+
+  /** Adds the next sample of the sound to sample `i` of both ears. */
+  add(x: number, left: Float32Array, right: Float32Array, i: number): void {
+    this.left += this.leftBy;
+    this.right += this.rightBy;
+    this.centre += this.centreBy;
+    this.lateLeft += this.lateLeftBy;
+    this.lateRight += this.lateRightBy;
+    this.clearLeft += this.clearLeftBy;
+    this.clearRight += this.clearRightBy;
+    this.low += (x - this.low) * this.middle;
+    const rest = x - this.low;
+    this.mid += (rest - this.mid) * this.waits;
+    this.kept[this.at] = this.mid;
+    const low = this.low * this.centre;
+    const above = rest - this.mid;
+    this.lowLeft += (this.waited(this.lateLeft) + above - this.lowLeft) * this.clearLeft;
+    this.lowRight += (this.waited(this.lateRight) + above - this.lowRight) * this.clearRight;
+    left[i]! += low + this.lowLeft * this.left;
+    right[i]! += low + this.lowRight * this.right;
+    this.at = (this.at + 1) & (KEPT - 1);
+  }
+
+  /** What was heard `late` samples ago, between two of them where it falls so. */
+  private waited(late: number): number {
+    const whole = Math.floor(late);
+    const near = this.kept[(this.at - whole) & (KEPT - 1)]!;
+    return near + (this.kept[(this.at - whole - 1) & (KEPT - 1)]! - near) * (late - whole);
+  }
+}

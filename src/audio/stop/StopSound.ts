@@ -1,6 +1,6 @@
 import type { RideState } from '../../sim/Ride';
 import { STOP_RATE } from './kit';
-import { doorsAt, sceneOf, type Part, type Scene, type Stop } from './scene';
+import { doorsAt, OUTSIDE, sceneOf, type Part, type Scene, type Stop } from './scene';
 import type { StopSounds } from './stage';
 
 /** The parts of the ride (sim/Ride.ts) a stop is heard by. */
@@ -11,10 +11,8 @@ export interface StoppingRide {
 }
 
 /** What shut doors leave of the outside: its level, and little above (Hz). Not silence: the car's walls are thin. */
-const SHUT_OUT = { level: 0.4, hz: 3000 } as const;
+export const SHUT_OUT = { level: 0.28, hz: 3000 } as const;
 const OPEN_HZ = 14000;
-/** The outside comes up as the train comes to stand, and is left behind (time constants, s). */
-const OUTSIDE = { up: 0.4, away: 0.35 } as const;
 /** A sound joined in the middle, or cut off, is faded over this long (s, a time constant). */
 const CUT = 0.012;
 /** The sound may be this far from the ride (s) before it is put right. */

@@ -1,27 +1,32 @@
-import { SOUND_SYNC } from '../config';
+import { CROSSING_BLINK_PERIOD_S, SOUND_SYNC } from '../config';
 import { createRandom } from '../sim/random';
 import { TAU } from './dsp';
 import { limit } from './limit';
 import { createMotion, holdMotion, predictMotion, RideClock, type Motion, type SoundingRide } from './motion';
+import type { Word } from './outside/OutsideSynth';
+import type { Crossing } from './outside/scenery';
 import { CABIN, EARS, MIX, ROLLING } from './tone';
 import { BLOCK } from './TrainSynth';
 import workletUrl from './trainWorklet?worker&url';
 
 // The sound's graph, the same in a live AudioContext and in an OfflineAudioContext:
 //
-//   train ─┬───────────────┬─ closed windows ─ ride ─ limiter ─ level ─ out
-//          └─ cabin's echo ─┘                  │
-//              guard, stations ─ beside ─┘
+//   train and what passes ─┬───────────────┬─ closed windows ─ ride ─ limiter ─ level ─ out
+//                          └─ cabin's echo ─┘                          │
+//                                      guard, stations ─ beside ─┘
 //
-// `ride` is the bus of everything outside the listener's own carriage and of the carriage itself:
-// what the line brings later joins it there. `beside` takes what is made ahead with
+// The train and what passes outside it (outside/) are made together on the audio thread. `beside` takes what is made ahead with
 // its place and echo in it: the guard's voice (voice/), which turns `ride` down a little while it
 // speaks, and what is heard of a station (stop/).
 
 export interface SoundGraphOptions {
   readonly seed: number;
+  /** The ride's time (s), which the crossings' lamps keep (LayerFrame.time in render/ChunkBuilder.ts). */
+  readonly time?: () => number;
 }
 
+/** A crossing's bell is heard from no farther than this (m): its lamps come on at CROSSING_WARNING_M before the train's front. */
+const BELL_HEARD_M = 400;
 /** Inputs this far over full scale are still bent, not cut. */
 const HEADROOM = 4;
 
@@ -29,11 +34,14 @@ export class SoundGraph {
   private readonly motion = createMotion();
   private readonly told = createMotion();
   private readonly clock = new RideClock();
+  /** The crossings told of last. */
+  private crossings: readonly Crossing[] = [];
   private readonly params: readonly (readonly [keyof Motion, AudioParam])[];
 
   private constructor(
     readonly context: BaseAudioContext,
     private readonly train: AudioWorkletNode,
+    private readonly time: (() => number) | undefined,
     /** The bus of the ride's sounds. */
     readonly ride: GainNode,
     /** The way in for sounds made ahead, where full scale is 1. */
@@ -49,7 +57,7 @@ export class SoundGraph {
     const train = new AudioWorkletNode(context, 'window-seat-train', {
       numberOfInputs: 0,
       outputChannelCount: [2],
-      processorOptions: options,
+      processorOptions: { seed: options.seed },
     });
     const closed = new BiquadFilterNode(context, { type: 'lowpass', frequency: CABIN.closed, Q: Math.SQRT1_2 });
     const echo = new ConvolverNode(context, { buffer: cabinEcho(context, options.seed) });
@@ -63,7 +71,7 @@ export class SoundGraph {
     train.connect(echo).connect(echoes).connect(closed);
     closed.connect(ride).connect(into).connect(limiter).connect(level).connect(context.destination);
     beside.connect(limiter);
-    return new SoundGraph(context, train, ride, beside, level);
+    return new SoundGraph(context, train, options.time, ride, beside, level);
   }
 
   /**
@@ -76,7 +84,9 @@ export class SoundGraph {
     // it is read at.
     const block = BLOCK / this.context.sampleRate;
     const when = Math.ceil((at + SOUND_SYNC.leadS) / block - 1e-6) * block;
-    predictMotion(ride, when - at + this.clock.heardAfter, this.motion);
+    const ahead = when - at + this.clock.heardAfter;
+    predictMotion(ride, ahead, this.motion);
+    this.keepLamps(ride.distance, ahead);
     this.tell(when);
   }
 
@@ -100,6 +110,22 @@ export class SoundGraph {
   wake(ride: SoundingRide): void {
     predictMotion(ride, 0, this.motion);
     this.tell(this.context.currentTime);
+  }
+
+  /** Tells the audio thread of what stands outside, and who sings there. */
+  pass(word: Word, transfer: Transferable[] = []): void {
+    if (word.scenery) this.crossings = word.scenery.crossings;
+    this.train.port.postMessage(word, transfer);
+  }
+
+  /** The time of the crossings' lamps `ahead` seconds on, while there is one to be heard; else it is left as it is. */
+  private keepLamps(distance: number, ahead: number): void {
+    if (!this.time) return;
+    for (let i = 0; i < this.crossings.length; i++) {
+      if (Math.abs(this.crossings[i]!.post - distance) > BELL_HEARD_M) continue;
+      this.motion.lamps = (this.time() + ahead) % CROSSING_BLINK_PERIOD_S;
+      return;
+    }
   }
 
   /** Calls `listener` if the audio thread's side breaks: it is silent from then on. */

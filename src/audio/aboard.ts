@@ -1,5 +1,6 @@
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
 import type { SoundGraph } from './graph';
+import { Lookout } from './outside/Lookout';
 import type { SoundingCrew } from './RideSound';
 import type { Hour } from './stop/insects';
 import { Stops, type HeardRide, type HeardStation } from './stop/Stops';
@@ -24,17 +25,20 @@ export interface AboardOptions {
   readonly hour: () => Hour;
 }
 
-/** Brings the guard's voice and the stations' own sounds into a sound that has just been made. */
-export function aboard({ context, beside, ride: bus }: SoundGraph, { ride, seed, stationAfter, opensAt, hour }: AboardOptions): SoundingCrew {
+/** Brings the guard's voice, the stations' own sounds and what passes outside into a sound that has just been made. */
+export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour }: AboardOptions): SoundingCrew {
+  const { context, beside, ride: bus } = graph;
   const line = { seed, stationAfter, opensAt };
   const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
   const stops = new Stops({
     ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound: new StopSound(context, beside),
   });
+  const lookout = new Lookout({ seed, hour, tell: (word, transfer) => graph.pass(word, transfer) });
   return {
     frame(dt) {
       crew.frame(ride, dt);
       stops.frame(ride);
+      lookout.frame(ride.distance);
     },
     hush() {
       crew.hush();
@@ -43,6 +47,7 @@ export function aboard({ context, beside, ride: bus }: SoundGraph, { ride, seed,
     close() {
       crew.close();
       stops.close();
+      lookout.close();
     },
   };
 }

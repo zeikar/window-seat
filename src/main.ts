@@ -206,8 +206,8 @@ sky.setOutputDither(engine.renderPath === 'direct');
 sky.update(0, engine.camera, engine.ride.distance);
 skyLight.attach(engine.renderer, initialPreset);
 setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
-// The ride's sound (#161), the guard's voice in it (#163) and the stations' own sounds (#164), off until the rider turns it on: only then is its code fetched. The ride never
-// waits for it. A frozen view is a paused one.
+// The ride's sound (#161), the guard's voice in it (#163), the stations' own sounds (#164) and what passes outside (#162), off until the
+// rider turns it on: only then is its code fetched. The ride never waits for it. A frozen view is a paused one.
 const sound = new SoundSetting({
   storage,
   open: () => new AudioContext(),
@@ -216,7 +216,7 @@ const sound = new SoundSetting({
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: frozen === null ? nextStop(seed, 0).id : null };
     const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, page: document, crew: (graph) => aboard(graph, { ride, seed, hour, ...line }), onLost: lost });
+    return new RideSound({ ride, seed, time: () => world.time, page: document, crew: (graph) => aboard(graph, { ride, seed, hour, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;
