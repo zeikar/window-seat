@@ -127,7 +127,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly floor: CoverGround;
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly bounds = new Box3();
-  private hill: TreeSettings['hill'] = [1, 1];
+  private share: Pick<TreeSettings, 'hill' | 'banks'> = { hill: [1, 1], banks: 1 };
 
   constructor(look: Look, private readonly painter: TreePainter, wind: Wind, private readonly grids: { quad: BufferGeometry; outline: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
     this.object.name = 'forests';
@@ -151,8 +151,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     setTreeCardQuality(this.card, settings);
     // Low's cards are cut to the trees' outlines, to draw less of nothing.
     this.flat.geometry = settings.twoCards ? this.grids.quad : this.grids.outline;
-    this.hill = settings.hill;
-    if (this.chunk) this.fill(this.chunk, settings.hill);
+    this.share = settings;
+    if (this.chunk) this.fill(this.chunk);
   }
 
   build(chunk: ChunkDescription): void {
@@ -160,10 +160,11 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.floor.build(chunk);
     const span = WIND.gustTileM;
     this.gustOrigin.value = ((chunk.start % span) + span) % span;
-    this.fill(chunk, this.hill);
+    this.fill(chunk);
   }
 
-  private fill(chunk: ChunkDescription, hill: TreeSettings['hill']): void {
+  private fill(chunk: ChunkDescription): void {
+    const { hill, banks } = this.share;
     const { pictures, size } = this.painter;
     let flat = 0;
     let crowns = 0;
@@ -171,7 +172,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
     const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
-    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.pines, ...chunk.middle.bankPlants, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
+    const grown = chunk.middle.bankPlants.filter((t) => (t.rank ?? 0) < banks);
+    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.pines, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;

@@ -94,11 +94,11 @@ export function layRiverside(seed: number, v: RiverValley): Riverside {
     }
   }
 
-  const plant = (t: Pick<Tree, 'kind' | 'verge' | 'card' | 'under'>, x: number, lateral: number, height: number, crown: number, turn: number): void => {
+  const plant = (t: Pick<Tree, 'kind' | 'verge' | 'card' | 'under'>, x: number, lateral: number, height: number, crown: number, turn: number, rank?: number): void => {
     // Nothing on the road, nor in a weir's way.
     if (v.road !== null && Math.abs(lateral - v.road) < RIVER_LOOK.road.wideM / 2 + 1) return;
     if (v.weir && !t.verge && Math.abs(lateral - v.weir.lateral) < 3) return;
-    plants.push({ ...t, x, lateral, height, crown, rotation: turn * Math.PI * 2, ground: valleyHeight(v, x, lateral) - 0.05 });
+    plants.push({ ...t, x, lateral, height, crown, rotation: turn * Math.PI * 2, ground: valleyHeight(v, x, lateral) - 0.05, ...(rank === undefined ? null : { rank }) });
   };
 
   // Reeds in runs along either water's edge, and by some rivers along the gravel's far border too.
@@ -140,7 +140,7 @@ export function layRiverside(seed: number, v: RiverValley): Riverside {
       const into = bar + 1 + (room - 2) * out + dx * across;
       if (into < bar + 0.4 || into > bar + room || lateral < 14) continue;
       const height = between(RIVER_WEEDS.heightM[kind], r(3)) * (1 - 0.4 * far * far);
-      plant({ kind: 'bush', verge: kind }, from(side, lateral, into), lateral, height, (height * VERGE_PLANT_WIDE[kind]) / 2.12, r(4));
+      plant({ kind: 'bush', verge: kind }, from(side, lateral, into), lateral, height, (height * VERGE_PLANT_WIDE[kind]) / 2.12, r(4), i / RIVER_WEEDS.each);
     }
   }
   // The bank's trees: willows out on the floor, or a clump of bamboo or two on the valley's side.

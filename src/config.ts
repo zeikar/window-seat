@@ -51,7 +51,8 @@ export const CAMERA_FAR_M = 8000;
  * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
  *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
- * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage.
+ * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
+ *   the woods on a tunnel's hill (`hill`: near, far) and of the grasses along a river (`banks`).
  */
 export const QUALITY_PRESETS = {
   low: {
@@ -69,7 +70,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: false, vignette: false, grain: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2] },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2], banks: 0.45 },
   },
   medium: {
     renderPath: 'hdr',
@@ -86,7 +87,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: false, chromaticAberration: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
   },
   high: {
     renderPath: 'hdr',
@@ -103,7 +104,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
   },
   ultra: {
     renderPath: 'hdr',
@@ -120,7 +121,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, grain: true, chromaticAberration: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1] },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
   },
 } as const;
 /**

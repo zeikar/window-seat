@@ -101,32 +101,39 @@ ${WET_GLSL}
 
 // A river's gravel: round stones of all sizes, each a tone of its own, light on top and dark where it meets the next,
 // run together where they are too small to tell apart; and drifts of sand between.
-vec3 gravel(vec2 at, float drift) {
-  vec2 p = at * vec2(2.0, 1.75);
-  vec2 cell = floor(p - 0.5);
-  float near = 9.0;
-  float own = 0.5;
-  float up = 0.0;
-  for (int k = 0; k < 4; k++) {
-    vec2 c = cell + vec2(float(k & 1), float(k >> 1));
-    vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
-    vec2 to = p - c - 0.5 - 0.62 * (h - 0.5);
-    float d = length(to) / (0.34 + 0.32 * h.y);
-    if (d < near) {
-      near = d;
-      own = fract(h.x * 7.0 + h.y * 3.0);
-      up = to.y;
+// A pixel is px across there (m).
+vec3 gravel(vec2 at, float drift, vec2 px) {
+  vec3 stones = uGravel * 0.98;
+  float sandy = smoothstep(0.35, 0.8, drift);
+  float seen = 1.0 - smoothstep(0.3, 0.9, max(2.0 * px.x, 1.75 * px.y));
+  if (seen > 0.0 && sandy < 1.0) {
+    vec2 p = at * vec2(2.0, 1.75);
+    vec2 cell = floor(p - 0.5);
+    float near = 9.0;
+    float own = 0.5;
+    float up = 0.0;
+    for (int k = 0; k < 4; k++) {
+      vec2 c = cell + vec2(float(k & 1), float(k >> 1));
+      vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
+      vec2 to = p - c - 0.5 - 0.62 * (h - 0.5);
+      float d = length(to) / (0.34 + 0.32 * h.y);
+      if (d < near) {
+        near = d;
+        own = fract(h.x * 7.0 + h.y * 3.0);
+        up = to.y;
+      }
     }
+    stones = uGravel * mix(0.98, 0.8 + 0.4 * own + 0.3 * up - 0.34 * smoothstep(0.75, 1.2, near), seen);
   }
-  float seen = 1.0 - smoothstep(0.3, 0.9, max(fwidth(p.x), fwidth(p.y)));
-  float stone = 0.8 + 0.4 * own + 0.3 * up - 0.34 * smoothstep(0.75, 1.2, near);
-  vec3 sand = texture2D(uSand, at / uSandTile * 0.6).rgb * 1.05;
-  return mix(uGravel * mix(0.98, stone, seen), sand * uSandTint, smoothstep(0.35, 0.8, drift));
+  if (sandy > 0.0) stones = mix(stones, texture2D(uSand, at / uSandTile * 0.6).rgb * 1.05 * uSandTint, sandy);
+  return stones;
 }
 
 void main() {
   // Derivatives first, in uniform control flow.
   float edgeWidth = max(fwidth(vEdge), 1e-3);
+  vec2 px = fwidth(vLocal);
+  float wide = abs(dFdx(vLocal.x));
   // Only this chunk's own stretch: its neighbour draws the rest of a shape that crosses the edge.
   if (vLocal.x < uClip.x || vLocal.x >= uClip.y) discard;
   vec3 n = normalize(vNormalW);
@@ -138,11 +145,11 @@ void main() {
   // A valley's floor is gravel past a border ragged with its clumps and its grain, and meadow before it.
   bool floored = vKind > 2.5;
   float bar = 0.0;
-  vec3 stones = vec3(0.0);
-  if (floored || (vKind < 0.5 && uSurf < 0.5)) {
-    vec2 drifts = landClumps(vLocal, 1.0);
-    stones = gravel(vLocal, 1.6 * drifts.x);
-    if (floored) bar = smoothstep(-0.35, 0.35, vEdge + 1.6 * drifts.y * step(-3.0, vEdge) + 2.4 * (texture2D(uGrass, vLocal * 0.31).g - 0.5));
+  vec2 clumps = vec2(0.0);
+  // Beyond the border's reach it is all meadow.
+  if (floored && vEdge > -3.2) {
+    clumps = landClumps(vLocal, 1.0);
+    bar = smoothstep(-0.35, 0.35, vEdge + 1.6 * clumps.y * step(-3.0, vEdge) + 2.4 * (texture2D(uGrass, vLocal * 0.31).g - 0.5));
   }
   bool sandy = vKind < 1.5 || bar > 0.5;
   float form = 0.0;
@@ -155,7 +162,7 @@ void main() {
     if (vKind > 0.5) form = (sandy ? FORM_SAND : FORM_MEADOW) * landForm(landClumps(vLocal, sandy ? 1.0 : MEADOW_SWELL));
     if (land > 0.0) form = mix(form, FORM_GRASS * landForm(landClumps(vLocal, 1.0)), land);
   #else
-    if (vKind > 0.5 && sandy) form = FORM_SAND * landForm(landClumps(vLocal, 1.0));
+    if (vKind > 0.5 && sandy) form = FORM_SAND * landForm(bar > 0.5 ? clumps : landClumps(vLocal, 1.0));
   #endif
   float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
@@ -176,17 +183,24 @@ void main() {
       // pools a green, until one looks across it too flatly to see anything but the sky.
       float into = smoothstep(0.03, 0.2, steep);
       float shoal = max(1.0 - smoothstep(0.0, 8.5, vEdge + 9.0 * slope.x), 0.75 * vDry);
-      vec3 bed = mix(uPool, stones * mix(uWetSand, vec3(1.0), 0.45), shoal) * light + lift; // palette-guard: not a colour
+      vec3 bed = uPool;
+      if (into * shoal > 0.01) bed = mix(bed, gravel(vLocal, 1.6 * landClumps(vLocal, 1.0).x, px) * mix(uWetSand, vec3(1.0), 0.45), shoal); // palette-guard: not a colour
+      bed = bed * light + lift;
       color = mix(color, bed, into * mix(0.5, 0.88, shoal));
       // Farther off it mirrors no sky but the woods beyond it, broken along the ripples.
       float woods = 1.0 - smoothstep(0.075, 0.145, steep + 0.55 * slope.y + 0.25 * slope.x);
       color = mix(color, uWoods * light + lift, 0.62 * woods);
       // White where it falls over a weir and breaks below it, and in dashes over a shoal.
-      float falls = smoothstep(0.93, 0.98, vDry);
-      float streaks = texture2D(uSand, vec2(vLocal.x * 0.43, vLocal.y * 0.012 + 0.05 * uTime)).g + texture2D(uSand, vec2(vLocal.x * 0.11, 0.3)).g - 1.42;
-      float torn = 0.36 + 9.0 * slope.x + 6.0 * slope.y;
-      float white = mix(smoothstep(1.0 - vDry, 1.35 - vDry, torn), clamp(0.62 + 3.4 * streaks, 0.12, 1.0), falls);
-      color = mix(color, uSurfColor * light + lift, 0.94 * white * step(0.02, vDry));
+      if (vDry > 0.02) {
+        float falls = smoothstep(0.93, 0.98, vDry);
+        float torn = 0.36 + 9.0 * slope.x + 6.0 * slope.y;
+        float white = smoothstep(1.0 - vDry, 1.35 - vDry, torn);
+        if (falls > 0.0) {
+          float streaks = texture2D(uSand, vec2(vLocal.x * 0.43, vLocal.y * 0.012 + 0.05 * uTime)).g + texture2D(uSand, vec2(vLocal.x * 0.11, 0.3)).g - 1.42;
+          white = mix(white, clamp(0.62 + 3.4 * streaks, 0.12, 1.0), falls);
+        }
+        color = mix(color, uSurfColor * light + lift, 0.94 * white);
+      }
     }
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // Surf along the waterline, its edge rolling back and forth.
@@ -195,7 +209,7 @@ void main() {
     color = mix(color, uSurfColor * light + lift, surf * uSurf);
   } else if (bar > 0.5) {
     // A river's gravel, dark by the water.
-    color = stones * mix(uWetSand, vec3(1.0), smoothstep(0.1, 0.9, vDry)) * light + lift; // palette-guard: not a colour
+    color = gravel(vLocal, 1.6 * clumps.x, px) * mix(uWetSand, vec3(1.0), smoothstep(0.1, 0.9, vDry)) * light + lift; // palette-guard: not a colour
   } else if (vKind < 1.5) {
     // Sand and gravel, darker where the waves wet it.
     vec3 sand = texture2D(uSand, vLocal / uSandTile).rgb * uSandTint;
@@ -213,8 +227,11 @@ void main() {
     float rank = landClumps(vLocal, 2.2).x;
     meadow *= mix(vec3(1.0), rank > 0.0 ? vec3(1.3, 1.06, 0.66) : vec3(0.62, 0.78, 0.74), smoothstep(0.05, 0.5, abs(rank))); // palette-guard: not a colour
     // In tussocks, each light on its crown and dark at its foot, till they are too far off to tell apart.
-    float tussock = texture2D(uGrass, vLocal * vec2(0.17, 0.12)).g - texture2D(uGrass, vLocal * vec2(0.17, 0.12) + vec2(0.0, 0.035)).g;
-    meadow *= 1.0 + clamp(9.0 * tussock, -0.45, 0.35) * (1.0 - land);
+    float close = (1.0 - land) * (1.0 - smoothstep(0.08, 0.15, wide));
+    if (close > 0.0) {
+      float tussock = texture2D(uGrass, vLocal * vec2(0.17, 0.12)).g - texture2D(uGrass, vLocal * vec2(0.17, 0.12) + vec2(0.0, 0.035)).g;
+      meadow *= 1.0 + clamp(9.0 * tussock, -0.45, 0.35) * close;
+    }
     color = mix(meadow, verge, land) * light + lift;
     // Along the stones it stands thin, in its own shade.
     if (floored) color *= 1.0 - 0.3 * bar;

@@ -44,6 +44,8 @@ export interface TreeDetail {
   readonly ridgeRows: number;
   /** The share of a tunnel hill's trees that is drawn (world/hillWoods.ts), of the near ones and those farther up. */
   readonly hill: readonly [near: number, far: number];
+  /** The share of the grasses along a river that is drawn (world/riverside.ts). */
+  readonly banks: number;
 }
 
 /** A preset's pictures: every tree whole, for the far ones and the woods' crowns, and in two parts for the near ones. */

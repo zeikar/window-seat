@@ -659,8 +659,10 @@ void main() {
     if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * (1.0 + min(vFace.z, 0.0)) * light + lift;
     if (vFace.z < 0.0) {
       // A cutting's bank: bare wet earth shows where it is steep, between the moss and the grass.
-      float bare = smoothstep(0.42, 0.62, texture2D(uMap, vOnHill.xy * vec2(0.13, 0.05)).g + 0.35 * texture2D(uMap, vOnHill.xy * 0.41).g) * (1.0 - smoothstep(0.35, 0.8, n.y));
-      color = mix(color, uStone * vec3(0.4, 0.31, 0.22) * (0.7 + 0.6 * texture2D(uMap, vOnHill.xy * 0.23).g) * light + lift, bare); // palette-guard: not a colour
+      if (n.y < 0.8) {
+        float bare = smoothstep(0.42, 0.62, texture2D(uMap, vOnHill.xy * vec2(0.13, 0.05)).g + 0.35 * texture2D(uMap, vOnHill.xy * 0.41).g) * (1.0 - smoothstep(0.35, 0.8, n.y));
+        color = mix(color, uStone * vec3(0.4, 0.31, 0.22) * (0.7 + 0.6 * texture2D(uMap, vOnHill.xy * 0.23).g) * light + lift, bare); // palette-guard: not a colour
+      }
       // Between its ferns moss in cushions, and hollows gone dark.
       float tuft = texture2D(uMap, vOnHill.xz * 0.09).g + 0.5 * texture2D(uMap, vOnHill.zx * 0.23).g - 0.75;
       color *= mix(vec3(0.5, 0.62, 0.72), vec3(1.25, 1.12, 0.8), smoothstep(-0.14, 0.14, tuft)); // palette-guard: not a colour
