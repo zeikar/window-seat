@@ -3,6 +3,10 @@ import { nextStop } from '../world/line';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
 import type { SoundGraph } from './graph';
+import type { Job as OutsideJob } from './outside/Lookout';
+import type { Word } from './outside/OutsideSynth';
+import { NOWHERE } from './outside/scenery';
+import { HOUR_SONGS } from './outside/tone';
 import { DOOR_CHIME } from './stop/platform';
 import { hasMelody, MELODY_MAX_S } from './stop/melody';
 import type { StopRequest } from './stop/stage';
@@ -54,7 +58,7 @@ class FakeSource extends FakeNode {
   stop = (): void => undefined;
 }
 
-/** Makes the guard's real lines, and stand-ins of a stop's sounds, at once. */
+/** Makes the guard's real lines, stand-ins of a stop's sounds, and what is found out of the world outside, at once. */
 class FakeWorker {
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror = null;
@@ -62,7 +66,9 @@ class FakeWorker {
   constructor() {
     workers.push(this);
   }
-  postMessage(job: Order | { nth: number; request: StopRequest }): void {
+  postMessage(job: Order | { nth: number; request: StopRequest } | OutsideJob): void {
+    if ('from' in job) return this.onmessage!({ data: { scenery: NOWHERE } });
+    if ('song' in job) return this.onmessage!({ data: { songs: { [job.song]: [] } } });
     if ('cue' in job) {
       const { nth, cue, seed, station, doors, muffle } = job;
       if (cue !== 'radio') this.onmessage!({ data: { nth, cue, sound: guardAnnouncement({ seed, station, line: cue, doors }, muffle) } });
@@ -89,7 +95,8 @@ afterEach(() => vi.unstubAllGlobals());
 function riding() {
   const first = nextStop(SEED, 0);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
-  const graph = { context: clock, beside: new FakeNode(), ride: new FakeNode() } as unknown as SoundGraph;
+  const words: Word[] = [];
+  const graph = { context: clock, beside: new FakeNode(), ride: new FakeNode(), pass: (word: Word) => void words.push(word) } as unknown as SoundGraph;
   const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: first.id, hour: () => 'day' });
   const run = (until: () => boolean): void => {
     for (let i = 0; !until(); i++) {
@@ -99,7 +106,7 @@ function riding() {
       crew.frame(DT);
     }
   };
-  return { ride, crew, run };
+  return { ride, crew, run, words };
 }
 
 describe('the guard and the station together', () => {
@@ -120,10 +127,11 @@ describe('the guard and the station together', () => {
     expect(new Set(melodies).size).toBe(2);
   }, 30_000);
 
-  it('are both gone when the sound is', () => {
-    const { crew, ride, run } = riding();
+  it('are both gone when the sound is, and so is who looks out for what passes', () => {
+    const { crew, ride, run, words } = riding();
     run(() => ride.state === 'DEPARTING');
-    expect(workers).toHaveLength(2);
+    expect(workers).toHaveLength(3);
+    expect(words).toEqual([{ hour: HOUR_SONGS.day }, { scenery: NOWHERE }, { songs: { cicadas: [] } }]);
     crew.hush();
     crew.close();
     for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();

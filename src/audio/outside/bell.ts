@@ -2,7 +2,7 @@ import { CROSSING_BLINK_PERIOD_S, CROSSING_POST_LATERAL } from '../../config';
 import { createCrossingState, crossingState } from '../../world/crossings';
 import { approach, Softener, TAU } from '../dsp';
 import { createPlace, Moving, placeAt } from '../place';
-import type { Moment } from './OutsideSynth';
+import type { Moment } from './moment';
 import type { Crossing } from './scenery';
 import { BELL, GLASS_HZ, SOUND_MPS } from './tone';
 
@@ -51,18 +51,18 @@ class Horn {
     this.levels.fill(0);
   }
 
-  add(left: Float32Array, right: Float32Array, crossing: Crossing, active: boolean, moment: Moment): void {
+  add(left: Float32Array, right: Float32Array, crossing: Crossing, active: boolean, loud: number, moment: Moment): void {
     const { rate, block, horn, levels, turns } = this;
     const along = crossing.post - moment.distance;
     const out = horn.out ?? CROSSING_POST_LATERAL;
     const now = moment.time - Math.hypot(along, out) / SOUND_MPS;
     const passes = now - this.then;
     // Starting, or put elsewhere: as if it had come here at rest.
-    const step = passes >= 0 && passes < JUMP_S ? passes / block : moment.run / rate;
+    const step = passes >= 0 && passes < JUMP_S ? passes / block : 1 / rate;
     let then = now - step * block;
     this.then = now;
     if (!active && levels[0]! < SILENT) return;
-    this.placed.to(placeAt(along, out, this.place), BELL.level * horn.level * this.place.level * moment.run);
+    this.placed.to(placeAt(along, out, this.place), BELL.level * horn.level * this.place.level * loud);
     const { notes, overtones } = BELL;
     for (let i = 0; i < block; i++) {
       const before = Math.floor((then - horn.late) / STROKE_S);
@@ -96,12 +96,13 @@ export class CrossingBell {
     this.horns = BELL.horns.map((horn) => new Horn(rate, block, horn));
   }
 
-  add(left: Float32Array, right: Float32Array, crossing: Crossing | null, moment: Moment): void {
+  /** `loud`: how much of it comes to the train at all (0–1). */
+  add(left: Float32Array, right: Float32Array, crossing: Crossing | null, loud: number, moment: Moment): void {
     if (crossing?.centre !== this.crossing?.centre) for (const horn of this.horns) horn.silence();
     this.crossing = crossing;
     if (crossing === null) return;
     // The same lamps the window shows, in the same time.
     const { active } = crossingState(crossing.centre, moment.distance, moment.time, this.state);
-    for (const horn of this.horns) horn.add(left, right, crossing, active, moment);
+    for (const horn of this.horns) horn.add(left, right, crossing, active, loud, moment);
   }
 }

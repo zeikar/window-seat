@@ -36,6 +36,11 @@ const OPENING_CHIME_LEAD_S = 3.4;
 export const OPENING_GUARD_LEAD_S = 3.5;
 /** What the guard says before the whistle takes no longer than this (s). */
 export const GUARD_SAYS_S = 3.8;
+/**
+ * What goes on beyond the doors comes up as the train comes to stand, and is left behind (time constants, s). What sings
+ * along the line makes way for it as it does (../outside/OutsideSynth.ts).
+ */
+export const OUTSIDE = { up: 0.4, away: 0.35 } as const;
 
 const SHUT_S = SHUT.moves + SHUT.slide;
 /** A stop shorter than this has no time for its doors. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { frogs } from './frogs';
-import { LOOP_RATE } from './loops';
+import { STOP_RATE as LOOP_RATE } from '../stop/kit';
 import { surf } from './sea';
 
 const SONGS = { frogs: frogs(7), surf: surf(7) };

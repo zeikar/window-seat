@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CRUISE_SPEED, TRAVEL_SCREEN_X } from '../../config';
+import { CROSSING_BLINK_PERIOD_S, CRUISE_SPEED, TRAVEL_SCREEN_X } from '../../config';
 import { beat, pitch } from '../../testing/notes';
 import { createCrossingState, crossingState } from '../../world/crossings';
 import { nextFeature } from '../../world/line';
@@ -7,13 +7,16 @@ import { Noise } from '../dsp';
 import { BLOCK } from '../TrainSynth';
 import { STROKE_S } from './bell';
 import type { Loop } from './chorus';
-import { LOOP_RATE } from './loops';
-import { OutsideSynth, type OutsideOptions } from './OutsideSynth';
+import { STOP_RATE } from '../stop/kit';
+import { OUTSIDE } from '../stop/scene';
+import { OutsideSynth } from './OutsideSynth';
 import { HEARD_M, NOWHERE, sceneryBetween, type Scenery } from './scenery';
-import { BELL, SOUND_MPS } from './tone';
+import type { Songs } from './songs';
+import { BELL, SOUND_MPS, type HourSongs } from './tone';
 
 const RATE = 48_000;
-const SILENCE = { frogs: 0, cicadas: 0, crickets: 0 };
+const SILENCE: HourSongs = { frogs: 0, cicadas: 0, higurashi: 0, crickets: 0 };
+const NIGHT: HourSongs = { ...SILENCE, frogs: 1 };
 
 interface Heard {
   readonly left: Float32Array;
@@ -23,26 +26,31 @@ interface Heard {
 }
 
 /** What is heard outside on a ride of `seconds` from `from`, the train's own sound being `train` (silent unless given). */
-function ride(scenery: Scenery, from: number, seconds: number, options: Partial<OutsideOptions> & {
-  speed?: number; songs?: (t: number) => typeof SILENCE; shore?: number | null; train?: () => number; time?: number;
+function ride(scenery: Scenery, from: number, seconds: number, options: {
+  speed?: number | ((t: number) => number); hour?: (t: number) => HourSongs; songs?: Songs; train?: () => number; time?: number;
 } = {}): Heard {
-  const { speed = CRUISE_SPEED, songs = () => SILENCE, shore = null, train = () => 0, time = 0, ...rest } = options;
-  const synth = new OutsideSynth({ sampleRate: RATE, seed: 7, ...rest });
-  synth.tell(scenery);
+  const { speed = CRUISE_SPEED, hour = () => SILENCE, songs, train = () => 0, time = 0 } = options;
+  const synth = new OutsideSynth({ sampleRate: RATE, seed: 7 });
+  synth.tell({ scenery, ...(songs ? { songs } : {}) });
   const blocks = Math.ceil((seconds * RATE) / BLOCK);
   const [left, right] = [new Float32Array(blocks * BLOCK), new Float32Array(blocks * BLOCK)];
-  const [trainLeft, trainRight] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
-  const moment = { distance: from, speed, time, run: 1 };
+  const own = new Float32Array(BLOCK);
+  const [l, r] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+  const places = [from];
+  let sings: HourSongs | null = null;
   for (let b = 0; b < blocks; b++) {
     const t = ((b + 1) * BLOCK) / RATE;
-    moment.distance = from + speed * t;
-    moment.time = time + t;
-    for (let i = 0; i < BLOCK; i++) trainLeft[i] = trainRight[i] = train();
-    synth.render(moment, shore, songs(t), trainLeft, trainRight, left.subarray(b * BLOCK, (b + 1) * BLOCK), right.subarray(b * BLOCK, (b + 1) * BLOCK));
+    const v = typeof speed === 'number' ? speed : speed(t);
+    const position = places[b]! + (v * BLOCK) / RATE;
+    places.push(position);
+    if (hour(t) !== sings) synth.tell({ hour: (sings = hour(t)) });
+    for (let i = 0; i < BLOCK; i++) l[i] = r[i] = own[i] = train();
+    synth.render({ position, speed: v, rolling: v > 0 }, (time + t - BLOCK / RATE) % CROSSING_BLINK_PERIOD_S, l, r);
+    left.set(l.map((x, i) => x - own[i]!), b * BLOCK);
+    right.set(r.map((x, i) => x - own[i]!), b * BLOCK);
   }
-  return { left, right, at: (t) => from + speed * t };
+  return { left, right, at: (t) => places[Math.round((t * RATE) / BLOCK)]! };
 }
-
 const loudness = (x: Float32Array, from: number, to: number): number => {
   const part = x.subarray(Math.max(0, Math.round(from * RATE)), Math.round(to * RATE));
   return Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / part.length);
@@ -126,26 +134,52 @@ describe("a crossing's bell", () => {
     expect(ride(NOWHERE, 1000, 2).left.every((x) => x === 0)).toBe(true);
   });
 
-  it('does not race through a jump of the ride', () => {
-    const synth = new OutsideSynth({ sampleRate: RATE, seed: 7 });
-    synth.tell(line);
-    const [left, right, none] = [new Float32Array(BLOCK), new Float32Array(BLOCK), new Float32Array(BLOCK)];
-    const moment = { distance: 700, speed: CRUISE_SPEED, time: 0, run: 1 };
-    let steepest = 0;
-    let last = 0;
-    for (let b = 0; b < 800; b++) {
-      moment.time += BLOCK / RATE;
-      if (b === 400) moment.distance = 995;
-      left.fill(0);
-      right.fill(0);
-      synth.render(moment, null, SILENCE, none, none, left, right);
-      for (const x of left) {
-        steepest = Math.max(steepest, Math.abs(x - last));
-        last = x;
+  it('neither races through a jump of the ride, nor bends with the small steps by which a frame puts it right', () => {
+    /** The steepest step of the bell while the ride is told so. */
+    const steepest = (at: (b: number) => number, time: (b: number) => number): number => {
+      const synth = new OutsideSynth({ sampleRate: RATE, seed: 7 });
+      synth.tell({ scenery: line });
+      const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+      let [most, last] = [0, 0];
+      for (let b = 0; b < 1200; b++) {
+        left.fill(0);
+        right.fill(0);
+        synth.render({ position: at(b), speed: CRUISE_SPEED, rolling: true }, time(b) % CROSSING_BLINK_PERIOD_S, left, right);
+        for (const x of left) {
+          most = Math.max(most, Math.abs(x - last));
+          last = x;
+        }
       }
-    }
+      return most;
+    };
+    const t = (b: number): number => (b * BLOCK) / RATE;
+    const even = steepest((b) => 975 + CRUISE_SPEED * t(b), t);
     // Its own highest overtone, at its loudest, is no steeper.
-    expect(steepest).toBeLessThan(0.1);
+    expect(even).toBeLessThan(0.1);
+    const jumps = steepest((b) => (b < 400 ? 700 : 975 + CRUISE_SPEED * t(b)), (b) => t(b) + (b < 700 ? 0 : 0.31));
+    expect(jumps).toBeLessThan(1.05 * even);
+    // Each frame a few cm and ms to and fro.
+    const shakes = (b: number): number => (Math.floor(b / 6) % 2 ? 1 : -1);
+    expect(steepest((b) => 975 + CRUISE_SPEED * t(b) + 0.03 * shakes(b), (b) => t(b) + 0.003 * shakes(b))).toBeLessThan(1.05 * even);
+  });
+
+  it('keeps the note through those small steps', () => {
+    const synth = new OutsideSynth({ sampleRate: RATE, seed: 7 });
+    synth.tell({ scenery: line });
+    const left = new Float32Array(BLOCK * 750);
+    const right = new Float32Array(BLOCK);
+    for (let b = 0; b < 750; b++) {
+      const shake = Math.floor(b / 6) % 2 ? 1 : -1;
+      const t = (b * BLOCK) / RATE;
+      synth.render({ position: 990, speed: 0, rolling: false }, (t + 0.003 * shake + 1) % CROSSING_BLINK_PERIOD_S, left.subarray(b * BLOCK, (b + 1) * BLOCK), right);
+    }
+    expect(Math.abs(pitchNear(left, BELL.notes[0], 0.6, 0.95) - BELL.notes[0])).toBeLessThanOrEqual(3);
+    expect(Math.abs(pitchNear(left, BELL.notes[0], 1.1, 1.45) - BELL.notes[0])).toBeLessThanOrEqual(3);
+  });
+
+  it('is shut out in a tunnel', () => {
+    const [open, shut] = [[], [{ start: 900, end: 1100 }]].map((tunnels) => ride({ ...line, tunnels }, 990, 2, { speed: 0 }));
+    expect(loudness(shut!.left, 0, 2)).toBeLessThan(0.05 * loudness(open!.left, 0, 2));
   });
 });
 
@@ -198,13 +232,12 @@ describe('what the line does to the train', () => {
 });
 
 describe('what sings along the line', () => {
-  const tone: Loop = { sound: Float32Array.from({ length: LOOP_RATE }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / LOOP_RATE)), level: 1 };
+  const tone: Loop = { sound: Float32Array.from({ length: STOP_RATE }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / STOP_RATE)), level: 1 };
   /** One frog in all the world. */
   const one: Scenery = { ...NOWHERE, frogs: { first: 0, along: Float64Array.from({ length: 200 }, (_, i) => (i === 100 ? 1300 : NaN)), out: new Float32Array(200).fill(20) } };
-  const night = { ...SILENCE, frogs: 1 };
 
   it('goes by from the side the train goes to, and is heard near its place only', () => {
-    const heard = ride(one, 1200, 40, { speed: 5, songs: () => night, frogs: [tone] });
+    const heard = ride(one, 1200, 40, { speed: 5, hour: () => NIGHT, songs: { frogs: [tone] } });
     const { ahead, behind } = ears(heard);
     expect(loudness(ahead, 16, 18)).toBeGreaterThan(1.2 * loudness(behind, 16, 18));
     expect(loudness(behind, 22, 24)).toBeGreaterThan(1.2 * loudness(ahead, 22, 24));
@@ -213,20 +246,52 @@ describe('what sings along the line', () => {
   });
 
   it('is softer the faster the train goes', () => {
-    const [slow, fast] = [2, 20].map((speed) => ride(one, 1300 - speed / 2, 1, { speed, songs: () => night, frogs: [tone] }));
+    const [slow, fast] = [2, 20].map((speed) => ride(one, 1300 - speed / 2, 1, { speed, hour: () => NIGHT, songs: { frogs: [tone] } }));
     expect(loudness(slow!.left, 0, 1)).toBeGreaterThan(2 * loudness(fast!.left, 0, 1));
   });
 
   it('comes and goes with its hour without a cut', () => {
-    const { left } = ride(one, 1300, 8, { speed: 0, songs: (t) => (t < 4 ? night : SILENCE), frogs: [tone] });
+    const { left } = ride(one, 1300, 8, { speed: 0.01, hour: (t) => (t < 4 ? NIGHT : SILENCE), songs: { frogs: [tone] } });
     const before = loudness(left, 3.8, 4);
     expect(loudness(left, 4, 4.2)).toBeGreaterThan(0.85 * before);
     expect(loudness(left, 7.8, 8)).toBeLessThan(0.15 * before);
   });
 
+  it('makes way for the station\'s own singers as the train stands, and takes over from them as it goes', () => {
+    const hum: Songs = { frogs: [{ sound: tone.sound, level: 1 }] };
+    const [stands, goes] = [4, 8];
+    // Slow all the while, so that only the stop makes the difference.
+    const speed = (t: number): number => (t >= stands && t < goes ? 0 : 0.01);
+    const { left } = ride(one, 1300, 12, { speed, hour: () => NIGHT, songs: hum });
+    // The chorus is all but all there by then.
+    const whole = loudness(ride(one, 1300, 12, { speed: 0.01, hour: () => NIGHT, songs: hum }).left, 11, 12);
+    /** The station's, as StopSound brings them up and lets them go. */
+    const theirs = (t: number): number => (t < stands ? 0 : t < goes ? 1 - Math.exp(-(t - stands) / OUTSIDE.up) : Math.exp(-(t - goes) / OUTSIDE.away));
+    for (let t = 7; t < 12; t += 0.1) {
+      const both = Math.hypot(loudness(left, t - 0.05, t + 0.05) / whole, theirs(t));
+      expect(both, `${t}`).toBeGreaterThan(0.9);
+      expect(both, `${t}`).toBeLessThan(1.1);
+    }
+    for (let t = stands; t < 7; t += 0.1) expect(Math.hypot(loudness(left, t - 0.05, t + 0.05) / loudness(left, 3.7, 3.95), theirs(t)), `${t}`).toBeGreaterThan(0.85);
+    expect(loudness(left, 7.5, 7.9)).toBeLessThan(0.05 * whole);
+  });
+
+  it('nobody sings until the songs are made, and then not all at once', () => {
+    const synth = new OutsideSynth({ sampleRate: RATE, seed: 7 });
+    synth.tell({ scenery: one, hour: NIGHT });
+    const heard = Array.from({ length: 1500 }, (_, b) => {
+      const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+      if (b === 700) synth.tell({ songs: { frogs: [tone] } });
+      synth.render({ position: 1300, speed: 0.01, rolling: true }, 0, left, right);
+      return Math.sqrt(left.reduce((sum, x) => sum + x * x, 0) / BLOCK);
+    });
+    expect(Math.max(...heard.slice(0, 700))).toBe(0);
+    expect(Math.max(...heard.slice(700, 740))).toBeLessThan(0.15 * Math.max(...heard));
+  });
+
   it('breaks as a sea only where there is one', () => {
-    expect(loudness(ride(NOWHERE, 1000, 1, { speed: 2, shore: 55, surf: [tone] }).left, 0, 1)).toBeGreaterThan(1e-3);
-    expect(ride(NOWHERE, 1000, 1, { speed: 2, surf: [tone] }).left.every((x) => x === 0)).toBe(true);
+    expect(loudness(ride({ ...NOWHERE, shoreFrom: 900, shore: new Float32Array(40).fill(55) }, 1000, 1, { speed: 2, songs: { surf: [tone] } }).left, 0, 1)).toBeGreaterThan(1e-3);
+    expect(ride(NOWHERE, 1000, 1, { speed: 2, songs: { surf: [tone] } }).left.every((x) => x === 0)).toBe(true);
   });
 });
 

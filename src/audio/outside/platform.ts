@@ -1,6 +1,6 @@
 import { TRAVEL_SCREEN_X } from '../../config';
 import { BandPass, Noise, runningGain, Softener } from '../dsp';
-import type { Moment } from './OutsideSynth';
+import type { Moment } from './moment';
 import { coverAll, type Span } from './scenery';
 import { PLATFORM } from './tone';
 import { Lining } from './tunnel';
@@ -30,7 +30,7 @@ export class Platform {
     const toLeft = coverAll(platforms, moment.distance - TRAVEL_SCREEN_X * PLATFORM.ahead, PLATFORM.reach);
     const toRight = coverAll(platforms, moment.distance + TRAVEL_SCREEN_X * PLATFORM.ahead, PLATFORM.reach);
     if (toLeft + toRight + this.overLeft + this.overRight === 0) return;
-    const rush = runningGain(moment.speed) ** PLATFORM.growth * moment.run;
+    const rush = runningGain(moment.speed) ** PLATFORM.growth;
     const leftBy = (toLeft - this.overLeft) / block;
     const rightBy = (toRight - this.overRight) / block;
     for (let i = 0; i < block; i++) {

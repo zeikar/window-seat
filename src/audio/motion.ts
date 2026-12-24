@@ -33,10 +33,12 @@ export interface Motion {
   effort: number;
   /** 1 while time passes; 0 holds the train where it is (paused). */
   run: number;
+  /** The time the crossings' lamps keep (s), within their period; as it was while there is none about. */
+  lamps: number;
 }
 
 export function createMotion(): Motion {
-  return { joint: 0, past: 0, speed: 0, accel: 0, effort: 0, run: 0 };
+  return { joint: 0, past: 0, speed: 0, accel: 0, effort: 0, run: 0, lamps: 0 };
 }
 
 /**

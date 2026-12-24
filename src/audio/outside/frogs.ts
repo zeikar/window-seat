@@ -1,7 +1,7 @@
 import { createRandom, type Random } from '../../sim/random';
 import { TAU } from '../dsp';
 import type { Loop } from './chorus';
-import { looped, LOOP_RATE } from './loops';
+import { looped, silence, STOP_RATE as LOOP_RATE, type Samples } from '../stop/kit';
 
 /*
  * The tree frogs of a flooded paddy by night: each a rattle of quick pulses that swells and stops short, over
@@ -23,8 +23,8 @@ export function frogs(seed: number): Loop[] {
   ];
 }
 
-function song(sing: (out: Float32Array) => void): Float32Array {
-  const out = new Float32Array(Math.round((SONG_S + LAP_S) * LOOP_RATE));
+function song(sing: (out: Samples) => void): Samples {
+  const out = silence(SONG_S + LAP_S);
   sing(out);
   // A throat that small makes nothing low.
   let low = 0;

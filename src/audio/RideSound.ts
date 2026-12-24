@@ -5,7 +5,7 @@ import type { SoundingRide } from './motion';
 /** The parts of the document the sound heeds. */
 export type SoundPage = Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
 
-/** The guard over the loudspeakers, and what is heard of the stations (aboard.ts). */
+/** The guard over the loudspeakers, what is heard of the stations, and what passes outside (aboard.ts). */
 export interface SoundingCrew {
   /** A frame that moved the ride on by `dt` (s), with the sound awake. */
   frame(dt: number): void;
@@ -17,6 +17,8 @@ export interface SoundingCrew {
 export interface RideSoundOptions {
   readonly ride: SoundingRide;
   readonly seed: number;
+  /** The ride's time (s), which the crossings' lamps keep. */
+  readonly time?: () => number;
   readonly page: SoundPage;
   /** The rider's volume, 0–1. */
   readonly volume?: number;
@@ -116,8 +118,8 @@ export class RideSound {
     try {
       context ??= new AudioContext();
       this.context = context;
-      const { seed, page } = this.options;
-      const graph = await SoundGraph.build(context, { seed });
+      const { seed, page, time } = this.options;
+      const graph = await SoundGraph.build(context, { seed, ...(time ? { time } : {}) });
       // Turned off meanwhile.
       if (this.context !== context) return;
       graph.level.gain.value = 0;

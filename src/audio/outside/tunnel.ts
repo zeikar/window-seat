@@ -1,6 +1,6 @@
 import { TRAIN_LENGTH_M, TRAVEL_SCREEN_X } from '../../config';
 import { approach, BandPass, Noise, runningGain, Softener, TAU } from '../dsp';
-import type { Moment } from './OutsideSynth';
+import type { Moment } from './moment';
 import { coverAll, type Span } from './scenery';
 import { TUNNEL } from './tone';
 
@@ -110,7 +110,7 @@ export class Tunnel {
     const near = Math.max(toLeft, toRight, this.overLeft, this.overRight);
     if (near < STILL && this.boom < STILL && this.boomNow < STILL) return;
 
-    const running = runningGain(speed) ** TUNNEL.growth * moment.run;
+    const running = runningGain(speed) ** TUNNEL.growth;
     // The lining is not even: what it gives back stirs as it goes by.
     this.stir += (this.noises[0]!.next() - this.stir) * approach((block / rate) * speed, TUNNEL.uneven.metres * 0.35);
     this.stirred += (this.stir * 6 - this.stirred) * approach((block / rate) * speed, TUNNEL.uneven.metres * 0.35);

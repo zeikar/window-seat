@@ -1,13 +1,14 @@
 import { createMotion, type Motion } from './motion';
+import { OutsideSynth, type Word } from './outside/OutsideSynth';
 import { TrainSynth } from './TrainSynth';
 
-// The audio thread's side of the train: hands TrainSynth the motion the page last told, as
-// AudioParams, and plays what it makes. Loaded with `?worker&url` (graph.ts), as its own file.
+// The audio thread's side of the train and of what it passes: hands TrainSynth the motion the page last told, as
+// AudioParams, lets OutsideSynth add the world outside, and plays what they make. Loaded with `?worker&url` (graph.ts), as its own file.
 
 // The worklet's global scope, which TypeScript's DOM library leaves out.
 declare const sampleRate: number;
 declare const registerProcessor: (name: string, processor: unknown) => void;
-declare const AudioWorkletProcessor: new () => object;
+declare const AudioWorkletProcessor: new () => { readonly port: MessagePort };
 
 type MotionParams = Readonly<Record<keyof Motion, Float32Array>>;
 
@@ -20,10 +21,13 @@ class TrainProcessor extends AudioWorkletProcessor {
 
   private readonly motion = createMotion();
   private readonly synth: TrainSynth;
+  private readonly outside: OutsideSynth;
 
   constructor(options: { processorOptions: { seed: number } }) {
     super();
     this.synth = new TrainSynth({ sampleRate, ...options.processorOptions });
+    this.outside = new OutsideSynth({ sampleRate, ...options.processorOptions });
+    this.port.onmessage = ({ data }: MessageEvent<Word>) => this.outside.tell(data);
   }
 
   process(_inputs: unknown, outputs: Float32Array[][], params: MotionParams): boolean {
@@ -37,6 +41,7 @@ class TrainProcessor extends AudioWorkletProcessor {
     motion.effort = params.effort[0]!;
     motion.run = params.run[0]!;
     this.synth.render(motion, left, right);
+    this.outside.render(this.synth.follower, params.lamps[0]!, left, right);
     return true;
   }
 }

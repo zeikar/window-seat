@@ -1,5 +1,6 @@
 import { featuresIn } from '../../world/line';
 import { crossingSignal } from '../../world/crossings';
+import { shoreLateral } from '../../world/coast';
 import { landUseAt, type ParcelKind } from '../../world/landuse';
 import { hash01 } from '../../sim/random';
 import { smoothstep } from '../dsp';
@@ -30,26 +31,31 @@ export interface Perches {
 
 /** What can be heard round a place on the line, in distances along it (m). */
 export interface Scenery {
-  /** The frogs in the paddies, the cicadas in the trees and gardens, and the crickets in the grass. */
+  /** The frogs in the paddies, whoever sits in the trees and gardens, and the crickets in the grass. */
   readonly frogs: Perches;
-  readonly cicadas: Perches;
+  readonly trees: Perches;
   readonly crickets: Perches;
   readonly crossings: readonly Crossing[];
   readonly tunnels: readonly Span[];
   readonly bridges: readonly Span[];
   readonly platforms: readonly Span[];
+  /** How far out the sea breaks (m), each SHORE_EVERY_M from `shoreFrom` on; NaN where there is none. */
+  readonly shoreFrom: number;
+  readonly shore: Float32Array;
 }
 
 const NOBODY: Perches = { first: 0, along: new Float64Array(0), out: new Float32Array(0) };
-export const NOWHERE: Scenery = { frogs: NOBODY, cicadas: NOBODY, crickets: NOBODY, crossings: [], tunnels: [], bridges: [], platforms: [] };
+export const NOWHERE: Scenery = { frogs: NOBODY, trees: NOBODY, crickets: NOBODY, crossings: [], tunnels: [], bridges: [], platforms: [], shoreFrom: 0, shore: new Float32Array(0) };
 
 /** All that may be heard while the seat is between two distances along the line. */
 export function sceneryBetween(seed: number, from: number, to: number): Scenery {
   const scenery = {
     frogs: perches(seed, FROGS, WET, from, to),
-    cicadas: perches(seed, CICADAS, TREES, from, to),
+    trees: perches(seed, CICADAS, TREES, from, to),
     crickets: perches(seed, CRICKETS, GRASS, from, to),
     crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as Span[],
+    shoreFrom: from,
+    shore: Float32Array.from({ length: Math.ceil((to - from) / SHORE_EVERY_M) + 1 }, (_, i) => shoreLateral(seed, Math.max(0, from + i * SHORE_EVERY_M)) ?? NaN),
   };
   for (const f of featuresIn(seed, Math.max(0, from - HEARD_M), to + HEARD_M)) {
     if (f.kind === 'crossing') {
@@ -59,6 +65,16 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
   }
   return scenery;
 }
+
+/** How far out the sea breaks beside a place on the line (m), or NaN. */
+export function shoreAt({ shoreFrom, shore }: Scenery, distance: number): number {
+  const at = (distance - shoreFrom) / SHORE_EVERY_M;
+  const before = Math.floor(at);
+  const near = shore[before] ?? NaN;
+  return near + ((shore[before + 1] ?? NaN) - near) * (at - before);
+}
+
+const SHORE_EVERY_M = 5;
 
 /** Nothing on the line is heard from farther than this (m). */
 export const HEARD_M = 250;

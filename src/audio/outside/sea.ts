@@ -1,7 +1,7 @@
 import { createRandom, type Random } from '../../sim/random';
 import { BandPass, Noise, smoothstep } from '../dsp';
 import type { Loop } from './chorus';
-import { looped, LOOP_RATE } from './loops';
+import { looped, silence, STOP_RATE as LOOP_RATE, type Samples } from '../stop/kit';
 
 /*
  * Small waves on a sand beach: every nine seconds or so one stands up, falls over along a length of the
@@ -27,8 +27,8 @@ const BANDS = [
   { hz: 3300, q: 0.9, level: 0.14, late: 0.18, lasts: 1.9 },
 ] as const;
 
-function shore(random: Random, seed: number): Float32Array {
-  const out = new Float32Array(Math.round((SONG_S + LAP_S) * LOOP_RATE));
+function shore(random: Random, seed: number): Samples {
+  const out = silence(SONG_S + LAP_S);
   const waves = Array.from({ length: WAVES + 1 }, (_, n) => ({
     at: ((n + random.range(-0.16, 0.16)) * SONG_S) / WAVES + 0.8,
     loud: random.range(0.6, 1),

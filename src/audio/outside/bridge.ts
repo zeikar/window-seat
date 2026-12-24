@@ -3,7 +3,7 @@ import { approach, BandPass, Noise, runningGain, smoothstep, Softener } from '..
 import { createPlace, placeAt } from '../place';
 import { EARS, LOSS } from '../tone';
 import { BOGIES } from '../train';
-import type { Moment } from './OutsideSynth';
+import type { Moment } from './moment';
 import type { Span } from './scenery';
 import { BRIDGE } from './tone';
 
@@ -67,10 +67,10 @@ export class Bridge {
     }
     toLeft *= Math.SQRT2 / WHOLE;
     toRight *= Math.SQRT2 / WHOLE;
-    this.meet(bridges, distance, speed * moment.run);
+    this.meet(bridges, distance, speed);
     if (Math.max(toLeft, toRight, this.onLeft, this.onRight, this.blow, this.blowNow) < STILL) return;
 
-    const rolling = BRIDGE.rolling * runningGain(speed) ** BRIDGE.growth * moment.run;
+    const rolling = BRIDGE.rolling * runningGain(speed) ** BRIDGE.growth;
     const leftBy = (toLeft - this.onLeft) / block;
     const rightBy = (toRight - this.onRight) / block;
     for (let i = 0; i < block; i++) {

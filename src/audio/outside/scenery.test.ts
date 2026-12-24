@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { crossingSignal } from '../../world/crossings';
+import { shoreLateral } from '../../world/coast';
 import { landUseAt } from '../../world/landuse';
 import { featuresIn } from '../../world/line';
-import { cover, sceneryBetween, type Perches } from './scenery';
+import { cover, sceneryBetween, shoreAt, type Perches } from './scenery';
 
 const SEEDS = [1, 2, 7, 11977];
 
@@ -29,12 +30,32 @@ describe('sceneryBetween', () => {
         return along.filter((x) => !Number.isNaN(x)).length;
       };
       frogs += each(all.frogs, (kind) => expect(kind).toBe('paddy'));
-      cicadas += each(all.cicadas, (kind) => expect(['grove', 'forest', 'orchard', 'hamlet']).toContain(kind));
+      cicadas += each(all.trees, (kind) => expect(['grove', 'forest', 'orchard', 'hamlet']).toContain(kind));
       const part = sceneryBetween(seed, 4800, 5000).frogs;
       part.along.forEach((x, i) => expect(x).toBe(all.frogs.along[part.first + i - all.frogs.first]));
     }
     expect(frogs).toBeGreaterThan(20);
     expect(cicadas).toBeGreaterThan(20);
+  });
+});
+
+describe('shoreAt', () => {
+  it('is the waterline the window shows, and no sea where there is none', () => {
+    let seas = 0;
+    for (const seed of [1, 2, 3, 4, 7, 11977]) {
+      const scenery = sceneryBetween(seed, 3000, 9000);
+      for (let at = 3005; at < 9000; at += 37) {
+        const [heard, seen] = [shoreAt(scenery, at), shoreLateral(seed, at)];
+        // Where the sea has just begun, far out, the two may differ by a step.
+        if (Number.isNaN(heard)) expect(seen === null || shoreLateral(seed, at + 10) === null || shoreLateral(seed, at - 10) === null).toBe(true);
+        else {
+          expect(Math.abs(heard - seen!)).toBeLessThan(2.5);
+          seas++;
+        }
+      }
+      expect(shoreAt(scenery, 20000)).toBeNaN();
+    }
+    expect(seas).toBeGreaterThan(20);
   });
 });
 

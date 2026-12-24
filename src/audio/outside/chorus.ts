@@ -1,7 +1,7 @@
 import { hash01 } from '../../sim/random';
 import { approach, smoothstep, Softener } from '../dsp';
 import { createPlace, Moving, placeAt } from '../place';
-import type { Moment } from './OutsideSynth';
+import type { Moment } from './moment';
 import type { Perches } from './scenery';
 import { CHORUS_COMES_S, GLASS_HZ, SOUND_MPS, type ChorusTone } from './tone';
 
@@ -40,25 +40,35 @@ class Singer {
 export class Chorus {
   private readonly singers: readonly Singer[];
   private there = 0;
+  private loops: readonly Loop[] = [];
 
   constructor(
     private readonly rate: number,
     private readonly block: number,
     private readonly seed: number,
     private readonly tone: Singing,
-    private readonly loops: readonly Loop[],
     private readonly loopRate: number,
   ) {
     this.singers = Array.from({ length: HEARD }, () => new Singer(rate, block));
   }
 
-  /** `presence`: how much they sing at this hour (0–1). `where`: their places, or how far off a whole row of them is (m). */
-  add(left: Float32Array, right: Float32Array, presence: number, where: Perches | number, moment: Moment): void {
+  /** Their songs, once they are made: nobody sings before. */
+  learn(loops: readonly Loop[]): void {
+    this.loops = loops;
+    for (const singer of this.singers) singer.cell = NaN;
+  }
+
+  /**
+   * `presence`: how much they sing at this hour (0–1), which they come to slowly. `loud`: how much of it comes to the
+   * train now (0–1). `where`: their places, or how far off a whole row of them is (m).
+   */
+  add(left: Float32Array, right: Float32Array, presence: number, loud: number, where: Perches | number, moment: Moment): void {
     const { rate, block, seed, tone, loops, singers } = this;
+    if (loops.length === 0) return;
     this.there += (presence - this.there) * approach(block / rate, CHORUS_COMES_S);
+    if (this.there < 1e-4) return;
     const slow = 1 / (1 + (moment.speed / tone.halfAt) ** 2);
-    const level = tone.level * this.there * slow * moment.run;
-    if (loops.length === 0 || this.there < 1e-4) return;
+    const level = tone.level * this.there * slow * loud;
     const { every } = tone;
     const edge = (HEARD / 2) * every;
     for (let s = 0; s < HEARD; s++) {
@@ -74,10 +84,10 @@ export class Chorus {
       const along = (row ? (cell + 0.8 * (hash01(seed, cell, 4) - 0.5)) * every : (where.along[cell - where.first] ?? NaN)) - moment.distance;
       if (Number.isNaN(along)) continue;
       const away = row ? where : where.out[cell - where.first]!;
-      const { sound, level: loud } = loops[singer.loop]!;
+      const { sound, level: voice } = loops[singer.loop]!;
       const place = placeAt(along, away, singer.place);
       const seen = 1 - smoothstep(edge * 0.55, edge * 0.92, Math.abs(along));
-      singer.placed.to(place, level * loud * (0.7 + 0.6 * hash01(seed, cell, 6)) * place.level ** tone.falls * seen);
+      singer.placed.to(place, level * voice * (0.7 + 0.6 * hash01(seed, cell, 6)) * place.level ** tone.falls * seen);
       const way = Math.hypot(along, away) / SOUND_MPS;
       const nearer = singer.way - way;
       singer.way = way;
