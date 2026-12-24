@@ -1494,7 +1494,12 @@ export const STRAP_DECAY_S = 0.7;
  * - `jumpM`: a step back longer than this is a jump along the line, whose joints knock again.
  */
 export const SOUND_SYNC = { leadS: 0.04, holdS: 0.13, resyncS: 0.04, follow: 0.08, latencyMaxS: 0.25, lateS: 0.08, jumpM: 6 } as const;
-/** How the sound comes and goes with pause, a hidden tab and mute: the fades' time constants (s). */
+/**
+ * While the page is out of sight nothing is drawn, and a ride that is heard goes on by the audio's own clock, a step
+ * of about this long at a time (s). Well under `holdS`, so that the train is never left waiting for the next.
+ */
+export const SOUND_UNSEEN_STEP_S = 0.05;
+/** How the sound comes and goes with pause and mute: the fades' time constants (s). */
 export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
