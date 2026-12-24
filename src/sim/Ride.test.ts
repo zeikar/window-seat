@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CRUISE_SPEED,
+  OPENING_DWELL_S,
   OPENING_STOP_BY_S,
   OPENING_STOP_RESERVE_S,
   REDUCED_MOTION_SPEED,
@@ -360,7 +361,7 @@ describe('station stops', () => {
     expect(Math.abs(ride.distance - nextStop(seed, ride.distance - 1).stop)).toBeLessThan(1e-6);
   });
 
-  it('starts standing at the first station: at its stop point, STOPPED for the whole dwell, then departs', () => {
+  it('starts standing at the first station: at its stop point, STOPPED for the opening dwell, then departs', () => {
     for (const seed of [7, 9, 0x5eed]) {
       const first = nextStop(seed, 0);
       const ride = new Ride({ distance: 123, speed: 5, startAt: first, stops: line(seed) });
@@ -369,16 +370,18 @@ describe('station stops', () => {
       expect(windowInside(ride.distance, first)).toBe(true);
       expect(ride.speed).toBe(0);
       expect(ride.state).toBe('STOPPED');
-      expect(ride.dwellRemaining).toBe(STATION_DWELL_S);
+      expect(ride.dwellRemaining).toBe(OPENING_DWELL_S);
       expect(ride.plannedStop).toBe(first);
       // It stands still for the dwell, a moment short of it, at any frame rate.
-      run(ride, Math.round((STATION_DWELL_S - 0.5) * 60), 1 / 60);
+      run(ride, Math.round((OPENING_DWELL_S - 0.5) * 60), 1 / 60);
       expect(ride.state).toBe('STOPPED');
       expect(ride.distance).toBe(first.stop);
       expect(ride.dwellRemaining).toBeCloseTo(0.5, 9);
       // Then it departs, easing up at the departure's acceleration, and plans the next station.
       const departed = runUntil(ride, 1 / 60, (r) => r.state === 'DEPARTING', 1);
-      expect(departed).toBeCloseTo(0.5, 9);
+      // On the frame where the dwell runs out, or the next when rounding leaves a sliver of it.
+      expect(departed).toBeGreaterThan(0.5 - 1e-9);
+      expect(departed).toBeLessThan(0.5 + 1 / 60 + 1e-9);
       expect(ride.plannedStop).toBe(nextStop(seed, first.stop));
       expect(ride.plannedStop!.stop).toBeGreaterThan(first.stop);
       run(ride, 60, 1 / 60);
@@ -388,6 +391,9 @@ describe('station stops', () => {
       runUntil(ride, 1 / 60, (r) => r.state === 'RUNNING', 60);
       expect(ride.state).toBe('RUNNING');
       expect(ride.speed).toBe(CRUISE_SPEED);
+      // At the next station it stands for the whole dwell.
+      runUntil(ride, 1 / 60, (r) => r.state === 'STOPPED', 900);
+      expect(ride.dwellRemaining).toBeGreaterThan(STATION_DWELL_S - 1 / 60);
     }
   });
 
@@ -404,16 +410,16 @@ describe('station stops', () => {
     c.pause();
     run(c, 60 * 60, 1 / 60);
     expect(c.state).toBe('STOPPED');
-    expect(c.dwellRemaining).toBe(STATION_DWELL_S);
+    expect(c.dwellRemaining).toBe(OPENING_DWELL_S);
     c.resume();
     c.update(1 / 60);
-    expect(c.dwellRemaining).toBeCloseTo(STATION_DWELL_S - 1 / 60, 9);
+    expect(c.dwellRemaining).toBeCloseTo(OPENING_DWELL_S - 1 / 60, 9);
   });
 
   it('departs a start at the first station towards the reduced-motion speed', () => {
     const first = nextStop(7, 0);
     const ride = new Ride({ startAt: first, targetSpeed: REDUCED_MOTION_SPEED, stops: line(7) });
-    runUntil(ride, 1 / 60, (r) => r.state === 'RUNNING', STATION_DWELL_S + 60);
+    runUntil(ride, 1 / 60, (r) => r.state === 'RUNNING', OPENING_DWELL_S + 60);
     expect(ride.speed).toBe(REDUCED_MOTION_SPEED);
   });
 

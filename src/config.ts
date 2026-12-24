@@ -650,6 +650,11 @@ export const STATION_BRAKE_DECEL = 0.6;
 export const STATION_BRAKE_DECEL_MAX = 1.0;
 /** How long the train stands at a platform (s): time to look at it, and for the doors and a melody (#164). */
 export const STATION_DWELL_S = 18;
+/**
+ * How long it stands at the first station when the page opens (s), for nothing moves until then: the
+ * doors stand open, close after about 4 s (#164), and the train is away.
+ */
+export const OPENING_DWELL_S = 6;
 /** Constant acceleration away from a station, up to the rider's target speed (m/s²). */
 export const STATION_DEPART_ACCEL = 0.6;
 /**

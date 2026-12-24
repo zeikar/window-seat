@@ -5,7 +5,7 @@ import {
   STATION_BOARD_HEIGHT_M,
   STATION_BOARD_LATERAL_M,
   STATION_BOARD_OFFSET_M,
-  STATION_DWELL_S,
+  OPENING_DWELL_S,
 } from '../src/config';
 import { nextStop } from '../src/world/line';
 import { departStation } from './ride';
@@ -77,7 +77,7 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   // No click, no key: after the dwell it departs on its own, and the distance keeps growing.
   // (Most of the dwell is stepped through by the real simulation, so the frame rate does not
   // matter; the last second runs on the clock.)
-  await page.evaluate((dwell) => window.__windowSeat!.simulate(dwell - 1, 0.1), STATION_DWELL_S);
+  await page.evaluate((dwell) => window.__windowSeat!.simulate(dwell - 1, 0.1), OPENING_DWELL_S);
   expect(await page.evaluate(() => window.__windowSeat!.rideState)).toBe('STOPPED');
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('DEPARTING');
   await expect
