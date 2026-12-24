@@ -23,6 +23,15 @@ export function frogs(seed: number): Loop[] {
   ];
 }
 
+/** A whole field of them, from so far off that it is one sound. */
+export function fieldOfFrogs(seed: number): Samples {
+  const random = createRandom((seed ^ 0x51ed270b) >>> 0);
+  return song((out) => {
+    field(out, random, 0.8);
+    field(out, random, 0.8);
+  });
+}
+
 function song(sing: (out: Samples) => void): Samples {
   const out = silence(SONG_S + LAP_S);
   sing(out);

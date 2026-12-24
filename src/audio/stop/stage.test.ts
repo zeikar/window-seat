@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextStop } from '../../world/line';
+import { paddiesRound } from '../outside/distant';
 import { OPEN, openDoor, SHUT, shutDoor } from './doors';
 import { insects, type Hour } from './insects';
 import { STOP_RATE } from './kit';
@@ -17,6 +18,13 @@ function stations(seed: number, count: number): number[] {
     at = stop;
   }
   return ids;
+}
+
+/** Where the train stands at those stations. */
+function stops(seed: number, count: number): number[] {
+  const at: number[] = [];
+  while (at.length < count) at.push(nextStop(seed, at.at(-1) ?? 0).stop);
+  return at;
 }
 
 const pitches = (seed: number, station: number): string => melodyOf(seed, station).map((n) => n.pitch).join(' ');
@@ -107,7 +115,7 @@ describe('a stop in its place', () => {
     };
   };
   const station = stations(SEED, 20).find((id) => hasMelody(SEED, id))!;
-  const request = { seed: SEED, station, doors: 'right', hour: 'day', opening: false } as const;
+  const request = { seed: SEED, station, stop: 9000, doors: 'right', hour: 'day', opening: false } as const;
 
   it('lies outside the window with the doors on the right, and behind the seat with them on the left', () => {
     places.length = 0;
@@ -140,6 +148,24 @@ describe('a stop in its place', () => {
     const [day, golden, dusk, night] = (['day', 'golden', 'dusk', 'night'] as const).map((hour) => insects(hour, 5).map(({ sound }) => sound));
     expect(dusk!.slice(0, 4)).toEqual(night);
     for (const sound of day!) expect([...golden!, ...dusk!].some((other) => other.every((x, i) => x === sound[i]))).toBe(false);
+  }, 20_000);
+
+  it('has the frogs of the paddies round it by night, from where they lie, and none where there are no paddies', () => {
+    const outside = (stop: number, hour: Hour): [Stereo, string[]] => {
+      places.length = 0;
+      const { outside } = makeStop({ ...request, stop, hour, opening: true }, placer);
+      return [outside, places.map(String)];
+    };
+    const wet = stops(SEED, 20).find((stop) => paddiesRound(SEED, stop).length > 0)!;
+    const dry = stops(SEED, 20).find((stop) => paddiesRound(SEED, stop).length === 0)!;
+    const [[night, sung], [quiet, unsung]] = [outside(wet, 'night'), outside(dry, 'night')];
+    expect(sung.filter((place) => !unsung.includes(place))).toEqual(paddiesRound(SEED, wet).map(({ along, out }) => `${along},${out}`));
+    // Faint: under the crickets by the platform, but there.
+    const power = (x: Float32Array): number => x.reduce((sum, v) => sum + v * v, 0);
+    const frogs = power(night[0].map((x, i) => x - quiet[0][i]!)) / power(quiet[0]);
+    expect(10 * Math.log10(frogs)).toBeLessThan(-3);
+    expect(10 * Math.log10(frogs)).toBeGreaterThan(-30);
+    expect(outside(wet, 'dusk')[1]).toEqual(outside(dry, 'dusk')[1]);
   }, 20_000);
 
   it('makes only what is heard where the ride opens', () => {

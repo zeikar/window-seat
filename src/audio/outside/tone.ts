@@ -153,6 +153,14 @@ export const HOUR_SONGS: Readonly<Record<Hour, HourSongs>> = {
   night: { frogs: 1, cicadas: 0, higurashi: 0, crickets: 1 },
 };
 
+/**
+ * The frogs of the paddies round a station by night, as the doors stand open (../stop/stage.ts):
+ * - `reach`: none farther than this is heard (m); `aside`: farther along the line than this, a paddy lies behind or ahead;
+ * - `level`: how loud a hectare of them is, against the crickets, from a hundred metres; `most`: and never louder than so much of it;
+ * - `clear`: the air takes the top off above this many Hz over a metre of it.
+ */
+export const DISTANT = { reach: 400, aside: 100, level: 2.2, most: 0.7, clear: 900_000 } as const;
+
 /** Inside a tunnel this share of the world outside is gone; it goes over so many metres at the mouth. */
 export const SHUT_IN = { share: 0.97, mouth: 7 } as const;
 

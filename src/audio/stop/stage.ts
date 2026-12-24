@@ -1,4 +1,5 @@
 import { hash, hash01 } from '../../sim/random';
+import { distantFrogs } from '../outside/distant';
 import { openDoor, shutDoor } from './doors';
 import { insects, SONG_S, type Hour } from './insects';
 import { decibels, Filter, samples, through, type Samples } from './kit';
@@ -27,6 +28,8 @@ export type Stereo = readonly [Samples, Samples];
 export interface StopRequest {
   readonly seed: number;
   readonly station: number;
+  /** Where the train stands (m along the line): the frogs of the paddies round it are the land's (../outside/distant.ts). */
+  readonly stop: number;
   readonly doors: Side;
   readonly hour: Hour;
   /** The ride opens here: only what is heard there is made. */
@@ -61,7 +64,7 @@ const SPEAKER = [5.5, 4] as const;
 const GUARD_AT = [-21, 1.6] as const;
 
 /** Makes what is heard of one stop. The same request, the same samples. */
-export function makeStop({ seed, station, doors, hour, opening }: StopRequest, placer: Placer): StopSounds {
+export function makeStop({ seed, station, stop, doors, hour, opening }: StopRequest, placer: Placer): StopSounds {
   const variation = hash(seed, station, 0x57a6);
   const behind = doors === 'left';
   const put = (parts: readonly Heard[], seconds: number, echo = true): Stereo => heard(parts, seconds, placer, behind, echo);
@@ -78,6 +81,7 @@ export function makeStop({ seed, station, doors, hour, opening }: StopRequest, p
   const outside = put(
     [
       ...insects(hour, variation).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: beyond(along, out) })),
+      ...(hour === 'night' ? distantFrogs(seed, stop) : []).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: [along, out] })),
       { sound: openAir(variation, SONG_S), at: 0, db: LEVELS_DB.air, place: beyond(-1.5, 3) },
       { sound: openAir(variation ^ 1, SONG_S), at: 0, db: LEVELS_DB.air, place: beyond(4, 3) },
     ],
