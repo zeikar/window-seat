@@ -1209,8 +1209,11 @@ export const SWAY_ROLL_WAVELENGTH_M = 37;
 export const SWAY_ROLL_WOBBLE_WAVELENGTH_M = 13.3;
 export const SWAY_HEAVE_WAVELENGTH_M = 14;
 
-/** Rail length between joints (m): the standard Japanese 25 m rail. */
-export const RAIL_JOINT_SPACING = 25;
+/**
+ * Rail length between joints (m): two standard 25 m rails in one. Longer than the train (36 m from its
+ * first axle to its last), so each joint is crossed by the whole of it, and then there is a rest.
+ */
+export const RAIL_JOINT_SPACING = 50;
 /** Distance between the carriage's two bogie centres, and between a bogie's two axles (m). */
 export const BOGIE_CENTRE_SPACING = 13.8;
 export const BOGIE_AXLE_SPACING = 2.1;
@@ -1221,15 +1224,15 @@ export const BUMP_RISE_M = 0.3;
 /** Axle jolts fade with the axle's distance from the seat over this length (m). */
 export const BUMP_FALLOFF_M = 8;
 /** Peak vertical jolt (m) and pitch (rad) of the nearest axle's knock at the reference speed. */
-export const BUMP_HEAVE_M = 0.005;
-export const BUMP_PITCH_RAD = 0.07 * (Math.PI / 180);
+export const BUMP_HEAVE_M = 0.006;
+export const BUMP_PITCH_RAD = 0.08 * (Math.PI / 180);
 /**
  * Peak vertical nod of the view (rad) at the nearest axle's knock at the reference speed: the
  * body rocks about the line's axis, so the world outside jumps against the interior, which
  * rides with the camera. Heave and pitch alone move it about a pixel; this is about 2 px at
  * 720p.
  */
-export const BUMP_NOD_RAD = 0.16 * (Math.PI / 180);
+export const BUMP_NOD_RAD = 0.18 * (Math.PI / 180);
 
 // Hanging grab straps: pendulums that lag the body's sway and ring after each rail-joint knock.
 //
@@ -1243,6 +1246,23 @@ export const STRAP_KNOCK_RAD = 2.5 * (Math.PI / 180);
 export const STRAP_LAG_S = 0.25;
 export const STRAP_PERIOD_S = 1.15;
 export const STRAP_DECAY_S = 0.7;
+
+// The train's sound (src/audio/). Its voicing, what it is made of, is in src/audio/tone.ts.
+//
+/**
+ * How the sound follows the ride (src/audio/motion.ts, src/audio/joints.ts):
+ * - `leadS`: how far ahead of the audio clock each frame says where the train will be;
+ * - `holdS`: how long the sound rolls on by itself from the last frame that said so, then waits. A
+ *   little more than MAX_DT_S, the most the ride itself moves on after a stall;
+ * - `resyncS`: the audio clock and the ride's this far apart (s) are set level at once, less is
+ *   taken up a little (`follow`, a share) each frame;
+ * - `latencyMaxS`: the most of the device's own delay that is made up for;
+ * - `lateS`: a knock found later than this (s) is dropped;
+ * - `jumpM`: a step back longer than this is a jump along the line, whose joints knock again.
+ */
+export const SOUND_SYNC = { leadS: 0.04, holdS: 0.13, resyncS: 0.04, follow: 0.08, latencyMaxS: 0.25, lateS: 0.08, jumpM: 6 } as const;
+/** How the sound comes and goes with pause, a hidden tab and mute: the fades' time constants (s). */
+export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //

@@ -111,7 +111,7 @@ describe('rail-joint bump', () => {
     }
     expect(AXLE_OFFSETS).toHaveLength(4);
     expect(knocks).toHaveLength(4);
-    // Each knock is an axle reaching a joint: just past distance + offset = a multiple of 25 m.
+    // Each knock is an axle reaching a joint: just past distance + offset = a multiple of the rail's length.
     const expected = AXLE_OFFSETS.map((o) => (((-o % RAIL_JOINT_SPACING) + RAIL_JOINT_SPACING) % RAIL_JOINT_SPACING)).sort(
       (a, b) => a - b,
     );
