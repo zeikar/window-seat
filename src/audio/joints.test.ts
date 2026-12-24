@@ -21,13 +21,15 @@ interface Drive {
   /** The length of frame `i` (s), as the eye sees it pass. */
   readonly frame?: (i: number) => number;
   /** Called before each frame, at the time of the clock on the wall. */
-  readonly before?: (t: number, hold: () => void) => void;
+  readonly before?: (t: number, hold: () => void, wake: () => void) => void;
+  /** How long the audio takes to come back after a pause (s): its clock stands until then. */
+  readonly waking?: number;
   /** How the audio clock's reading strays (s). */
   readonly stray?: (i: number) => number;
 }
 
 /** A ride and its sound side by side, as SoundGraph and the worklet run them: the bumps and the knocks. */
-function drive({ ride, seconds, frame = () => 1 / 60, before, stray = () => 0 }: Drive): { bumps: Knock[]; knocks: Knock[] } {
+function drive({ ride, seconds, frame = () => 1 / 60, before, waking = 0, stray = () => 0 }: Drive): { bumps: Knock[]; knocks: Knock[] } {
   const clock = new RideClock();
   const follower = new JointFollower();
   const bumps: Knock[] = [];
@@ -35,22 +37,35 @@ function drive({ ride, seconds, frame = () => 1 / 60, before, stray = () => 0 }:
   const queue: { when: number; motion: ReturnType<typeof createMotion> }[] = [];
   let now = 0;
   let block = 0;
+  /** The time the audio's clock has stood, and when it goes on. */
+  let stood = 0;
+  let wakes = 0;
   const play = (until: number): void => {
     for (; block * BLOCK_S < until; block++) {
       const t = block * BLOCK_S;
       while (queue[0] && queue[0].when <= t + 1e-9) follower.tell(queue.shift()!.motion);
-      follower.advance(BLOCK_S, (axle, joint, at) => knocks.push({ t: t + at * BLOCK_S, axle, joint }));
+      follower.advance(BLOCK_S, (axle, joint, at) => knocks.push({ t: t + stood + at * BLOCK_S, axle, joint }));
     }
   };
   for (let i = 0; now < seconds; i++) {
     const wall = frame(i);
-    before?.(now, () => {
-      clock.reset();
-      queue.length = 0;
-      queue.push({ when: now, motion: holdMotion(ride, createMotion()) });
-    });
+    before?.(
+      now,
+      () => {
+        clock.reset();
+        queue.length = 0;
+        queue.push({ when: now - stood, motion: holdMotion(ride, createMotion()) });
+        play(now - stood + BLOCK_S);
+        wakes = Infinity;
+      },
+      () => {
+        queue.push({ when: now - stood, motion: predictMotion(ride, 0, createMotion()) });
+        wakes = now + waking;
+      },
+    );
     now += wall;
-    play(now);
+    if (now < wakes) stood += wall;
+    else play(now - stood);
     if (ride.paused) continue;
     const dt = Math.min(wall, MAX_DT_S);
     const from = ride.distance;
@@ -60,7 +75,8 @@ function drive({ ride, seconds, frame = () => 1 / 60, before, stray = () => 0 }:
       const b = (ride.distance + AXLE_OFFSETS[axle]!) / RAIL_JOINT_SPACING;
       if (Math.floor(b) > Math.floor(a)) bumps.push({ t: now - dt + (dt * (Math.floor(b) - a)) / (b - a), axle, joint: Math.floor(b) });
     }
-    const at = clock.frame(now + stray(i), dt);
+    if (now < wakes) continue;
+    const at = clock.frame(now - stood + stray(i), dt);
     const when = Math.ceil((at + SOUND_SYNC.leadS) / BLOCK_S) * BLOCK_S;
     queue.push({ when, motion: predictMotion(ride, when - at, createMotion()) });
   }
@@ -136,28 +152,38 @@ describe('the knocks and the bump', () => {
     for (let i = 1; i < knocks.length; i++) expect(knocks[i]!.t - knocks[i - 1]!.t).toBeGreaterThan(0.08);
   });
 
-  it('wait out a pause and go on where the ride does', () => {
-    const ride = new Ride({ targetSpeed: 60 / 3.6 });
-    const pauses = Array.from({ length: 12 }, (_, i) => [3 + i * 4.13, 4.5 + i * 4.13] as const);
-    const seconds = 55;
-    const { bumps, knocks } = drive({
-      ride,
-      seconds,
-      before: (t, hold) => {
-        const paused = pauses.some(([from, to]) => t >= from && t < to);
-        if (paused && !ride.paused) {
-          ride.pause();
-          hold();
-        } else if (!paused && ride.paused) ride.resume();
-      },
+  for (const waking of [0, 0.05]) {
+    it(`wait out a pause and miss nothing after it, the audio back ${waking * 1000} ms later`, () => {
+      const ride = new Ride({ targetSpeed: 60 / 3.6 });
+      const pauses = Array.from({ length: 40 }, (_, i) => [2 + i * 2.13, 2.9 + i * 2.13] as const);
+      const seconds = 90;
+      const { bumps, knocks } = drive({
+        ride,
+        seconds,
+        waking,
+        before: (t, hold, wake) => {
+          const paused = pauses.some(([from, to]) => t >= from && t < to);
+          if (paused && !ride.paused) {
+            ride.pause();
+            hold();
+          } else if (!paused && ride.paused) {
+            ride.resume();
+            wake();
+          }
+        },
+      });
+      // Silent while it lasts.
+      for (const [from, to] of pauses) expect(knocks.filter((k) => k.t > from + 0.03 && k.t < to)).toEqual([]);
+      // A knock for every bump, those just after a pause as late as the audio came back.
+      const late = (t: number): boolean => pauses.some(([, to]) => t > to - 0.02 && t < to + 0.1);
+      const inside = bumps.filter((b) => b.t > 0.1 && b.t < seconds - 0.1);
+      expect(inside.filter((b) => late(b.t)).length).toBeGreaterThan(5);
+      for (const bump of inside) {
+        const near = knocks.filter((k) => key(k) === key(bump) && k.t > bump.t - 0.02 && k.t < bump.t + (late(bump.t) ? waking + 0.03 : 0.02));
+        expect(near.length, `${key(bump)} at ${bump.t}`).toBe(1);
+      }
     });
-    // Silent while it lasts.
-    for (const [from, to] of pauses) expect(knocks.filter((k) => k.t > from + 0.03 && k.t < to)).toEqual([]);
-    // Outside the moments a pause cuts into, a knock for every bump.
-    const clear = bumps.filter((b) => b.t > 0.1 && b.t < seconds - 0.1 && !pauses.some(([from, to]) => b.t > from - 0.06 && b.t < to + 0.1));
-    expect(clear.length).toBeGreaterThan(80);
-    for (const bump of clear) expect(knocks.filter((k) => key(k) === key(bump) && Math.abs(k.t - bump.t) < 0.02).length, key(bump)).toBe(1);
-  });
+  }
 
   it('drops what a jump along the line passes over', () => {
     const follower = new JointFollower();

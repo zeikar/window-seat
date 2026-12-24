@@ -1,6 +1,6 @@
-import { AXLE_OFFSETS, AXLE_WEIGHTS, swayGain } from '../sim/sway';
+import { AXLE_OFFSETS, AXLE_WEIGHTS } from '../sim/sway';
 import { hash01 } from '../sim/random';
-import { BandPass, TAU, type Noise } from './dsp';
+import { BandPass, runningGain, TAU, type Noise } from './dsp';
 import { KNOCK } from './tone';
 
 const MODES = KNOCK.modes.length;
@@ -33,7 +33,7 @@ class Voice {
   begin(seed: number, axle: number, joint: number, speed: number, wait: number): void {
     const { spread } = KNOCK;
     const vary = (salt: number, share: number): number => 1 + share * (hash01(seed, joint, 0x6a00 + axle * 32 + salt) - 0.5);
-    const gain = swayGain(speed);
+    const gain = runningGain(speed);
     const rear = AXLE_OFFSETS[axle]! < 0 ? 1 : 0;
     const level = KNOCK.level * AXLE_WEIGHTS[axle]! * gain * vary(0, spread.level);
     const pitch = KNOCK.pitch[axle]! * vary(1, spread.pitch);

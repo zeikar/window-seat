@@ -1,0 +1,340 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SOUND_FADE } from '../config';
+import { Ride } from '../sim/Ride';
+import { RideSound } from './RideSound';
+
+vi.mock('./trainWorklet?worker&url', () => ({ default: 'train.js' }));
+
+// A browser's audio, as far as RideSound can see it: what is made, told, put to sleep and freed.
+
+/** An AudioParam that keeps what it was told; a fade is read by where it goes. */
+class FakeParam {
+  value = 1;
+  readonly events: [value: number, time: number][] = [];
+  setValueAtTime(value: number, time: number): void {
+    this.events.push([value, time]);
+  }
+  setTargetAtTime(value: number, time: number, tau: number): void {
+    expect(tau).toBeGreaterThan(0);
+    this.setValueAtTime(value, time);
+  }
+  cancelScheduledValues(time: number): void {
+    while ((this.events.at(-1)?.[1] ?? -1) >= time) this.events.pop();
+  }
+  get last(): number | undefined {
+    return this.events.at(-1)?.[0];
+  }
+}
+
+class FakeNode extends EventTarget {
+  readonly gain = new FakeParam();
+  connect<T>(to: T): T {
+    return to;
+  }
+}
+
+class FakeTrain extends FakeNode {
+  readonly parameters = new Map(['joint', 'past', 'speed', 'accel', 'run'].map((name) => [name, new FakeParam()]));
+  constructor(context: FakeContext) {
+    super();
+    context.train = this;
+  }
+}
+
+/** How the next contexts behave. */
+let browser: { load: () => Promise<void>; blocked: boolean };
+let contexts: FakeContext[];
+
+class FakeContext {
+  state: 'suspended' | 'running' | 'closed' = 'suspended';
+  currentTime = 1;
+  readonly sampleRate = 48_000;
+  readonly outputLatency = 0;
+  readonly baseLatency = 0.01;
+  readonly destination = new FakeNode();
+  readonly audioWorklet = { addModule: () => browser.load() };
+  train!: FakeTrain;
+  wakes = 0;
+  constructor() {
+    contexts.push(this);
+  }
+  resume(): Promise<void> {
+    this.wakes++;
+    // A browser that waits for a gesture never answers.
+    if (browser.blocked) return new Promise(() => {});
+    if (this.state === 'closed') return Promise.reject(new Error('closed'));
+    this.state = 'running';
+    return Promise.resolve();
+  }
+  suspend(): Promise<void> {
+    if (this.state === 'closed') return Promise.reject(new Error('closed'));
+    this.state = 'suspended';
+    return Promise.resolve();
+  }
+  close(): Promise<void> {
+    if (this.state === 'closed') return Promise.reject(new Error('closed'));
+    this.state = 'closed';
+    return Promise.resolve();
+  }
+}
+
+class FakePage extends EventTarget {
+  visibilityState: DocumentVisibilityState = 'visible';
+  show(state: DocumentVisibilityState): void {
+    this.visibilityState = state;
+    this.dispatchEvent(new Event('visibilitychange'));
+  }
+}
+
+let page: FakePage;
+let ride: Ride;
+let lost: number;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  browser = { load: () => Promise.resolve(), blocked: false };
+  contexts = [];
+  page = new FakePage();
+  ride = new Ride({ distance: 1010 });
+  lost = 0;
+  vi.stubGlobal('AudioContext', FakeContext);
+  vi.stubGlobal('AudioWorkletNode', FakeTrain);
+  for (const name of ['BiquadFilterNode', 'ConvolverNode', 'GainNode', 'WaveShaperNode']) vi.stubGlobal(name, FakeNode);
+  vi.stubGlobal('AudioBuffer', class {
+    private readonly data: Float32Array;
+    constructor(options: { length: number }) {
+      this.data = new Float32Array(options.length);
+    }
+    getChannelData(): Float32Array {
+      return this.data;
+    }
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const make = (volume?: number): RideSound =>
+  new RideSound({ ride, seed: 7, drive: 'inverter', page, onLost: () => lost++, ...(volume === undefined ? {} : { volume }) });
+
+/** The level faded to, as RideSound's own last node was told. */
+const level = (sound: RideSound): number | undefined => (sound as unknown as { graph: { level: FakeNode } }).graph.level.gain.last;
+const told = (context: FakeContext, name: string): number | undefined => context.train.parameters.get(name)!.last;
+const fadeOut = (): void => void vi.advanceTimersByTime(SOUND_FADE.outS * 1000 * 10);
+
+/** A frame of the ride and its sound. */
+function frame(sound: RideSound): void {
+  ride.update(1 / 60);
+  sound.frame(1 / 60);
+  for (const context of contexts) if (context.state === 'running') context.currentTime += 1 / 60;
+}
+
+describe('RideSound', () => {
+  it('makes nothing until it is turned on', () => {
+    const sound = make();
+    frame(sound);
+    sound.paused = true;
+    sound.volume = 0.5;
+    page.show('hidden');
+    sound.stop();
+    expect(contexts).toHaveLength(0);
+    expect(sound.on).toBe(false);
+  });
+
+  it('starts silent and fades in to the volume, following the ride', async () => {
+    const sound = make(0.6);
+    await sound.start();
+    const [context] = contexts;
+    expect(sound.on).toBe(true);
+    expect(context!.state).toBe('running');
+    expect(level(sound)).toBe(0.6);
+    frame(sound);
+    expect(told(context!, 'run')).toBe(1);
+    expect(told(context!, 'speed')).toBeCloseTo(ride.speed, 5);
+    const events = context!.train.parameters.get('past')!.events.length;
+    frame(sound);
+    expect(context!.train.parameters.get('past')!.events.length).toBe(events + 1);
+  });
+
+  it('is one sound however often it is started', async () => {
+    const sound = make();
+    await Promise.all([sound.start(), sound.start()]);
+    await sound.start();
+    expect(contexts).toHaveLength(1);
+  });
+
+  it('fades out and frees the context when stopped, and starts afresh', async () => {
+    const sound = make();
+    await sound.start();
+    const fading = (sound as unknown as { graph: { level: FakeNode } }).graph.level.gain;
+    sound.stop();
+    expect(sound.on).toBe(false);
+    expect(fading.last).toBe(0);
+    expect(contexts[0]!.state).toBe('running');
+    fadeOut();
+    expect(contexts[0]!.state).toBe('closed');
+    // Nothing is left listening.
+    page.show('hidden');
+    page.show('visible');
+    page.dispatchEvent(new Event('pointerdown'));
+    expect(contexts[0]!.wakes).toBe(1);
+    await sound.start();
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]!.state).toBe('running');
+  });
+
+  it('changes the volume from where it is, within 0 and 1', async () => {
+    const sound = make();
+    await sound.start();
+    sound.volume = 0.3;
+    expect(level(sound)).toBe(0.3);
+    sound.volume = 7;
+    expect(sound.volume).toBe(1);
+    sound.volume = -1;
+    expect(level(sound)).toBe(0);
+    sound.volume = NaN;
+    expect(sound.volume).toBe(1);
+  });
+
+  it('fades out and sleeps while the ride is paused, holding the train where it is', async () => {
+    const sound = make(0.8);
+    await sound.start();
+    frame(sound);
+    ride.pause();
+    sound.paused = true;
+    const [context] = contexts;
+    expect(level(sound)).toBe(0);
+    expect(told(context!, 'run')).toBe(0);
+    expect(told(context!, 'joint')! * 25 + told(context!, 'past')!).toBeCloseTo(ride.distance, 3);
+    expect(context!.state).toBe('running');
+    fadeOut();
+    expect(context!.state).toBe('suspended');
+    // The volume may change meanwhile, unheard.
+    sound.volume = 0.4;
+    expect(level(sound)).toBe(0);
+
+    ride.resume();
+    sound.paused = false;
+    expect(context!.state).toBe('running');
+    expect(level(sound)).toBe(0.4);
+    // Rolling again before the first frame, from the very spot.
+    expect(told(context!, 'run')).toBe(1);
+    expect(told(context!, 'joint')! * 25 + told(context!, 'past')!).toBeCloseTo(ride.distance, 3);
+  });
+
+  it('stays awake through a pause shorter than its fade', async () => {
+    const sound = make();
+    await sound.start();
+    sound.paused = true;
+    sound.paused = false;
+    fadeOut();
+    expect(contexts[0]!.state).toBe('running');
+    expect(level(sound)).toBe(1);
+  });
+
+  it('sleeps in a hidden tab, and wakes with it unless the ride is paused', async () => {
+    const sound = make();
+    await sound.start();
+    page.show('hidden');
+    fadeOut();
+    expect(contexts[0]!.state).toBe('suspended');
+    page.show('visible');
+    expect(contexts[0]!.state).toBe('running');
+    page.show('hidden');
+    sound.paused = true;
+    fadeOut();
+    page.show('visible');
+    expect(contexts[0]!.state).toBe('suspended');
+    sound.paused = false;
+    expect(contexts[0]!.state).toBe('running');
+  });
+
+  it('started while paused, waits asleep', async () => {
+    const sound = make();
+    sound.paused = true;
+    await sound.start();
+    fadeOut();
+    expect(contexts[0]!.state).toBe('suspended');
+    expect(level(sound)).toBe(0);
+  });
+
+  it('goes on without a context that stays asleep, and wakes it at a gesture', async () => {
+    browser.blocked = true;
+    const sound = make();
+    await sound.start();
+    expect(sound.on).toBe(true);
+    const told = contexts[0]!.train.parameters.get('past')!.events.length;
+    for (let i = 0; i < 10; i++) frame(sound);
+    // No frames pile up for it.
+    expect(contexts[0]!.train.parameters.get('past')!.events.length).toBe(told);
+    browser.blocked = false;
+    page.dispatchEvent(new Event('keydown'));
+    expect(contexts[0]!.state).toBe('running');
+    frame(sound);
+    expect(contexts[0]!.train.parameters.get('past')!.events.length).toBe(told + 1);
+  });
+
+  it('is off, and the ride goes on, where no context can be made', async () => {
+    vi.stubGlobal('AudioContext', class {
+      constructor() {
+        throw new Error('no audio here');
+      }
+    });
+    const sound = make();
+    await expect(sound.start()).rejects.toThrow('no audio here');
+    expect(sound.on).toBe(false);
+    expect(() => frame(sound)).not.toThrow();
+  });
+
+  it('is off, its context freed, where the worklet fails to load; a later try may do', async () => {
+    browser.load = () => Promise.reject(new Error('not found'));
+    const sound = make();
+    await expect(sound.start()).rejects.toThrow('not found');
+    expect(sound.on).toBe(false);
+    expect(contexts[0]!.state).toBe('closed');
+    expect(() => frame(sound)).not.toThrow();
+    browser.load = () => Promise.resolve();
+    await sound.start();
+    expect(sound.on).toBe(true);
+  });
+
+  it('turned off while it loads, stays off without a complaint', async () => {
+    for (const outcome of [() => Promise.resolve(), () => Promise.reject(new Error('gone'))]) {
+      let finish!: () => void;
+      browser.load = () => new Promise<void>((resolve) => (finish = resolve)).then(outcome);
+      const sound = make();
+      const started = sound.start();
+      sound.stop();
+      expect(sound.on).toBe(false);
+      finish();
+      await started;
+      expect(sound.on).toBe(false);
+      expect(contexts.at(-1)!.state).toBe('closed');
+    }
+  });
+
+  it('turned off and on again while it loads, is the second sound alone', async () => {
+    const finish: (() => void)[] = [];
+    browser.load = () => new Promise<void>((resolve) => finish.push(resolve));
+    const sound = make();
+    const first = sound.start();
+    sound.stop();
+    const second = sound.start();
+    for (const done of finish) done();
+    await Promise.all([first, second]);
+    expect(contexts.map((c) => c.state)).toEqual(['closed', 'running']);
+    expect(sound.on).toBe(true);
+  });
+
+  it('goes off, and says so, when the audio thread breaks', async () => {
+    const sound = make();
+    await sound.start();
+    contexts[0]!.train.dispatchEvent(new Event('processorerror'));
+    expect(sound.on).toBe(false);
+    expect(lost).toBe(1);
+    fadeOut();
+    expect(contexts[0]!.state).toBe('closed');
+  });
+});

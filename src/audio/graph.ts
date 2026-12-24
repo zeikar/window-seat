@@ -31,7 +31,7 @@ export class SoundGraph {
 
   private constructor(
     readonly context: BaseAudioContext,
-    train: AudioWorkletNode,
+    private readonly train: AudioWorkletNode,
     /** The bus of the ride's sounds. */
     readonly ride: GainNode,
     /** The rider's volume, and silence: the last node. */
@@ -74,7 +74,7 @@ export class SoundGraph {
     this.tell(when);
   }
 
-  /** The ride is paused: the train waits where it is until the next {@link frame}. */
+  /** The ride is paused: the train waits where it is until {@link wake}. */
   hold(ride: SoundingRide): void {
     holdMotion(ride, this.motion);
     this.clock.reset();
@@ -85,6 +85,20 @@ export class SoundGraph {
       this.told[name] = NaN;
     }
     this.tell(now);
+  }
+
+  /**
+   * The ride goes on after {@link hold}: the train rolls from where it waited as soon as the audio
+   * does, which is before a frame can be sure of the clock, so the first joint ahead is not missed.
+   */
+  wake(ride: SoundingRide): void {
+    predictMotion(ride, 0, this.motion);
+    this.tell(this.context.currentTime);
+  }
+
+  /** Calls `listener` if the audio thread's side breaks: it is silent from then on. */
+  onBroken(listener: () => void): void {
+    this.train.addEventListener('processorerror', listener, { once: true });
   }
 
   /** Sends what has changed. Nothing is made here: a standing train costs nothing a frame. */

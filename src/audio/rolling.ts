@@ -1,6 +1,5 @@
 import { valueNoise1D } from '../sim/random';
-import { swayGain } from '../sim/sway';
-import { approach, BandPass, smoothstep, TAU, type Noise } from './dsp';
+import { approach, BandPass, runningGain, smoothstep, TAU, type Noise } from './dsp';
 import type { DriveKind } from './tone';
 import { BRAKE, ROLLING } from './tone';
 
@@ -65,8 +64,7 @@ export class Rolling {
     const dt = left.length / this.rate;
     middle.fill(0);
     side.fill(0);
-    // As the bump grows: 1 at a cruise, and more slowly beyond it.
-    const pace = swayGain(speed);
+    const pace = runningGain(speed);
     // The slowest crawl is silent, whatever the powers below say.
     const moving = smoothstep(0, 1.2, speed);
     for (let i = 0; i < ROLLING.bands.length; i++) {

@@ -5,6 +5,13 @@
 /** The trains to choose between: an inverter's song, or an older train's resistors and growl. */
 export type DriveKind = 'inverter' | 'resistor';
 
+/**
+ * How the knocks and the rolling grow with speed: the bump's own gain (sim/sway.ts, 1 at a cruise)
+ * to this power. Under 1, so that the ear is spared what the eye sees grow: a ride at full speed is
+ * some 3 dB louder than a cruise, not more.
+ */
+export const GROWTH = 0.55;
+
 /** One way a knock's floor and wheel ring: pitch, level, and how fast it dies away (to 1/e). */
 export interface Mode {
   readonly hz: number;

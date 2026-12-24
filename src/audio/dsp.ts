@@ -1,3 +1,6 @@
+import { swayGain } from '../sim/sway';
+import { GROWTH } from './tone';
+
 // Small signal-processing parts the train's voices share. Pure and allocation-free once made.
 
 export const TAU = Math.PI * 2;
@@ -47,6 +50,11 @@ export class BandPass {
 export function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
   return t * t * (3 - 2 * t);
+}
+
+/** How loud the train runs at a speed (m/s): 0 standing, 1 at a cruise. */
+export function runningGain(speed: number): number {
+  return swayGain(speed) ** GROWTH;
 }
 
 /** The share of the way to its goal a smoothed value goes in `dt`, with time constant `tau`. */
