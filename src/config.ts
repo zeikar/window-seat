@@ -1175,6 +1175,23 @@ export const STRAP_LAG_S = 0.25;
 export const STRAP_PERIOD_S = 1.15;
 export const STRAP_DECAY_S = 0.7;
 
+// The train's sound (src/audio/). Its voicing, what it is made of, is in src/audio/tone.ts.
+//
+/**
+ * How the sound follows the ride (src/audio/motion.ts, src/audio/joints.ts):
+ * - `leadS`: how far ahead of the audio clock each frame says where the train will be;
+ * - `holdS`: how long the sound rolls on by itself from the last frame that said so, then waits. A
+ *   little more than MAX_DT_S, the most the ride itself moves on after a stall;
+ * - `resyncS`: the audio clock and the ride's this far apart (s) are set level at once, less is
+ *   taken up a little (`follow`, a share) each frame;
+ * - `latencyMaxS`: the most of the device's own delay that is made up for;
+ * - `lateS`: a knock found later than this (s) is dropped;
+ * - `jumpM`: a step back longer than this is a jump along the line, whose joints knock again.
+ */
+export const SOUND_SYNC = { leadS: 0.04, holdS: 0.13, resyncS: 0.04, follow: 0.08, latencyMaxS: 0.25, lateS: 0.08, jumpM: 6 } as const;
+/** How the sound comes and goes with pause, a hidden tab and mute: the fades' time constants (s). */
+export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
+
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //
 // The builder lays a chunk out in the world group's frame (see "Carriage and camera"): `x`

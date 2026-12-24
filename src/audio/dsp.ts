@@ -1,0 +1,76 @@
+// Small signal-processing parts the train's voices share. Pure and allocation-free once made.
+
+export const TAU = Math.PI * 2;
+
+/** Endless white noise in [-1, 1): xorshift32, whose period is a day of samples, so it never loops. */
+export class Noise {
+  private state: number;
+
+  constructor(seed: number) {
+    this.state = seed | 0 || 0x9e3779b9 | 0;
+  }
+
+  next(): number {
+    let x = this.state;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.state = x;
+    return x / 2147483648;
+  }
+}
+
+/** A band-pass filter with unit gain at its centre (the state-variable form, stable while it moves). */
+export class BandPass {
+  private readonly g: number;
+  private readonly k: number;
+  private readonly a1: number;
+  private s1 = 0;
+  private s2 = 0;
+
+  constructor(hz: number, q: number, sampleRate: number) {
+    this.g = Math.tan((Math.PI * Math.min(hz, sampleRate * 0.45)) / sampleRate);
+    this.k = 1 / q;
+    this.a1 = 1 / (1 + this.g * (this.g + this.k));
+  }
+
+  process(x: number): number {
+    const v1 = this.a1 * (this.s1 + this.g * (x - this.s2));
+    const v2 = this.s2 + this.g * v1;
+    this.s1 = 2 * v1 - this.s1;
+    this.s2 = 2 * v2 - this.s2;
+    return v1 * this.k;
+  }
+}
+
+/** 0 up to `a`, 1 from `b`, smooth between. */
+export function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** The share of the way to its goal a smoothed value goes in `dt`, with time constant `tau`. */
+export function approach(dt: number, tau: number): number {
+  return 1 - Math.exp(-dt / tau);
+}
+
+export interface Resonance {
+  readonly hz: number;
+  readonly width: number;
+  readonly gain: number;
+}
+
+/**
+ * How strongly a tone at `hz` made in the motor reaches the seat: its case sings at its
+ * resonances, radiates little below `low`, and the floor lets little above `high` through.
+ */
+export function throughFloor(hz: number, resonances: readonly Resonance[], low: number, high: number): number {
+  let sing = 0.3;
+  for (const r of resonances) {
+    const x = (hz - r.hz) / r.width;
+    sing += r.gain / (1 + x * x);
+  }
+  const l = (hz / low) ** 2;
+  const h = (hz / high) ** 2;
+  return (sing * l) / ((1 + l) * (1 + h * h));
+}
