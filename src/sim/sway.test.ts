@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUMP_NOD_RAD, CRUISE_SPEED, RAIL_JOINT_SPACING, SWAY_REFERENCE_SPEED } from '../config';
+import { BUMP_NOD_RAD, CRUISE_SPEED, RAIL_JOINT_SPACING, SWAY_REFERENCE_SPEED, TURNOUT_JOLT } from '../config';
+import type { Strike } from '../world/loop';
 import { Ride } from './Ride';
 import {
   AXLE_OFFSETS,
@@ -7,12 +8,14 @@ import {
   createSwayPose,
   railJointBump,
   strapSwing,
+  strikeBump,
+  strikeNudge,
   swayGain,
   swayPose,
   type SwayPose,
 } from './sway';
 
-const REST: SwayPose = { roll: 0, pitch: 0, heave: 0, nod: 0 };
+const REST: SwayPose = { roll: 0, pitch: 0, heave: 0, nod: 0, side: 0 };
 
 /** Felt as a knock: above this share of the nearest axle's full jolt. */
 const KNOCK = 0.3;
@@ -163,6 +166,70 @@ describe('rail-joint bump', () => {
     const between = -AXLE_OFFSETS[1]! + RAIL_JOINT_SPACING - 3;
     expect(railJointBump(between)).toBeLessThan(0.05);
     expect(Math.abs(swayPose(between, CRUISE_SPEED, 1, pose).nod)).toBeLessThan(0.05 * BUMP_NOD_RAD);
+  });
+});
+
+describe('a turnout’s jolts', () => {
+  // Clear of every joint by more than a car's length, so that nothing but the turnout is felt.
+  const STRIKES: readonly Strike[] = [
+    { kind: 'blades', at: 1020 },
+    { kind: 'frog', at: 1030 },
+  ];
+  const SLOW = 33 / 3.6;
+  const over = (strikes: readonly Strike[] | undefined, visit: (pose: SwayPose, d: number) => void, speed = SLOW, amount = 1): void => {
+    for (let d = 1000; d < 1060; d += 0.02) visit(swayPose(d, speed, amount, createSwayPose(), strikes), d);
+  };
+
+  it('are smaller than a joint’s, and a nudge to the side as well', () => {
+    let joint = 0;
+    for (let d = 0; d < RAIL_JOINT_SPACING; d += 0.01) joint = Math.max(joint, railJointBump(d));
+    let [knock, towards, back] = [0, 0, 0];
+    for (let d = 1000; d < 1060; d += 0.01) {
+      knock = Math.max(knock, strikeBump(STRIKES, d));
+      towards = Math.max(towards, strikeNudge(STRIKES, d));
+      back = Math.min(back, strikeNudge(STRIKES, d));
+    }
+    expect(knock).toBeGreaterThan(0.3 * joint);
+    expect(knock).toBeLessThan(0.7 * joint);
+    // Towards the window over the blades, and back over the frog.
+    expect(towards).toBeGreaterThan(0.2);
+    expect(back).toBeLessThan(-0.4);
+    over(STRIKES, ({ side }) => expect(Math.abs(side)).toBeLessThan(TURNOUT_JOLT.sideM));
+  });
+
+  it('fall as each axle passes, and leave the train as it was', () => {
+    for (const { at } of STRIKES) {
+      for (const offset of AXLE_OFFSETS) expect(strikeBump(STRIKES, at - offset + 0.3)).toBeGreaterThan(strikeBump(STRIKES, at - offset - 0.01));
+    }
+    const first = Math.min(...STRIKES.map(({ at }) => at)) - Math.max(...AXLE_OFFSETS);
+    const last = Math.max(...STRIKES.map(({ at }) => at)) - Math.min(...AXLE_OFFSETS);
+    for (const d of [first - 0.01, last + 20]) {
+      expect(strikeBump(STRIKES, d)).toBe(0);
+      expect(strikeNudge(STRIKES, d)).toBe(0);
+      expect(swayPose(d, SLOW, 1, createSwayPose(), STRIKES)).toEqual(swayPose(d, SLOW, 1, createSwayPose()));
+    }
+  });
+
+  it('are none on plain track, standing, or with reduced motion', () => {
+    over(undefined, ({ side }) => expect(side).toBe(0));
+    over(STRIKES, (pose) => expect(pose).toEqual(REST), 0);
+    over(STRIKES, (pose) => expect(pose).toEqual(REST), SLOW, 0);
+    for (let d = 1000; d < 1060; d += 0.5) {
+      expect(strapSwing(d, 0, 1, 2, createStrapSwing(), STRIKES)).toEqual({ across: 0, along: 0 });
+      expect(strapSwing(d, SLOW, 0, 2, createStrapSwing(), STRIKES)).toEqual({ across: 0, along: 0 });
+    }
+  });
+
+  it('swing the straps across the car, no further than the sway itself does', () => {
+    let most = 0;
+    for (let d = 1000; d < 1100; d += 0.1) {
+      const plain = strapSwing(d, SLOW, 1, 3, createStrapSwing());
+      const swung = strapSwing(d, SLOW, 1, 3, createStrapSwing(), STRIKES);
+      expect(swung.along).toBe(plain.along);
+      most = Math.max(most, Math.abs(swung.across - plain.across));
+    }
+    expect(most).toBeGreaterThan(0.1 * (Math.PI / 180));
+    expect(most).toBeLessThan(1 * (Math.PI / 180));
   });
 });
 
