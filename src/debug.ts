@@ -322,6 +322,8 @@ export interface DebugHandle {
   setWorldVisible(visible: boolean): void;
   /** Show or hide the carriage (its interior and window frame), to look at the sky unobstructed. */
   setCarriageVisible(visible: boolean): void;
+  /** Put the other train's front this far ahead of the window along the line (m), or take it away (null), and draw. */
+  placeOtherTrain(ahead: number | null): void;
   /** Move the streamed world this far out from the window (m; 0 puts it back), to see the near band as from afar. */
   setWorldBack(metres: number): void;
   /**
@@ -806,6 +808,11 @@ export function installDebugHandle(
     },
     setCarriageVisible(visible: boolean) {
       carriage.object.visible = visible;
+    },
+    placeOtherTrain(ahead: number | null) {
+      world.otherTrain.front = ahead === null ? null : engine.ride.distance + ahead;
+      world.update(engine.ride.distance, 0);
+      engine.renderFrame();
     },
     setWorldBack(metres: number) {
       world.object.position.z = -CAMERA_ACROSS_AISLE - metres;

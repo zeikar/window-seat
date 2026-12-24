@@ -34,6 +34,7 @@ import {
   type LayerKind,
 } from './ChunkBuilder';
 import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
+import { OtherTrain } from './otherTrain';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import type { Look } from './toon';
 import { advanceWaves } from './water/waterShading';
@@ -168,6 +169,8 @@ export class World {
   readonly near: ChunkStreamer<NearSlot>;
   readonly middle: ChunkStreamer<MiddleSlot>;
   readonly far: ChunkStreamer<FarSlot>;
+  /** The train met at a passing loop (render/otherTrain.ts). */
+  readonly otherTrain: OtherTrain;
   private readonly kit: ChunkKit;
   private density: number;
   /** The layer kinds' factories, updated every frame and disposed with the world. */
@@ -247,6 +250,8 @@ export class World {
     // cascade, does neither.
     setShadowFlags(this.bands.near);
     setShadowFlags(this.bands.middle);
+    this.otherTrain = new OtherTrain(context);
+    this.object.add(this.otherTrain.object);
   }
 
   /**
@@ -260,6 +265,7 @@ export class World {
     const built =
       this.near.update(distance, budget) + this.middle.update(distance, budget) + this.far.update(distance, budget);
     this.frame.distance = distance;
+    this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);
     const factories = this.layerFactories;
@@ -298,6 +304,7 @@ export class World {
   }
 
   dispose(): void {
+    this.otherTrain.dispose();
     for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) slot.dispose();
     for (const factory of this.layerFactories) {
       for (const caster of factory.casters ?? []) caster.dispose();

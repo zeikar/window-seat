@@ -891,6 +891,38 @@ export const STATION = {
   ink: 0x9a8a80,
 } as const satisfies Record<string, number>;
 
+/**
+ * The other train, met at a passing loop: a two-tone livery of its own, ivory over a deep leaf green, with doors in
+ * the green, and a warm saloon behind it. What is inside is painted as the shade shows it by day; its lamps lift it by night.
+ */
+export const OTHER_TRAIN = {
+  ivory: 0xe9dfc8,
+  green: 0x4f8f78,
+  door: 0x5b9b83,
+  /** Seams, window rubbers and the gap between the door leaves; frames and sash bars; the roof and its rain rail. */
+  rubber: 0x35343c,
+  frame: 0xb9bdc0,
+  roof: 0x8f959b,
+  rail: 0xf3ead6,
+  /** The saloon: its wall, seats and their top edge, straps, rack, and tubes. */
+  wall: 0xa89f8d,
+  seat: 0x8d4a46,
+  seatEdge: 0xa9635c,
+  strap: 0xd8cfbc,
+  rack: 0x98a0a6,
+  tube: 0xfff6e0,
+  /** The deep of the cab, the glass before it, the bellows between the cars, a poster, and the lamps at the ends. */
+  cab: 0x4a4c58,
+  glass: 0x46637a,
+  bellows: 0x6d7078,
+  poster: 0x6f93a8,
+  headlamp: 0xfff2d0,
+  tailLamp: 0xc8402f,
+  sign: 0xf2e6c4,
+  /** The light on its panes. */
+  glare: 0xe6f0f6,
+} as const satisfies Record<string, number>;
+
 /** The sheets on a station's notice board: papers, headings and blocks, with no writing. */
 export const NOTICES = {
   papers: [0xfbf7ea, 0xf3ecd6, 0xe9f0ee, 0xf8e6d8],

@@ -171,6 +171,8 @@ const engine = new Engine({
     // A refresh of the sky light under way captures one face a frame, then filters.
     skyLight.update();
     world.update(engine.ride.distance, dt);
+    trainBody.visible = !world.otherTrain.beside;
+    carriage.cabin.sunThrough = world.otherTrain.sunThrough;
     tunnels.update(engine.ride.distance);
     sound.frame(dt);
   },
@@ -188,7 +190,8 @@ if (testable && referenceView(window.location.search) === 'interior') lookAtInte
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
-sun.addTrainBody(createTrainShadowBody(carriage.straps.material));
+const trainBody = createTrainShadowBody(carriage.straps.material);
+sun.addTrainBody(trainBody);
 sky.setOutputDither(engine.renderPath === 'direct');
 // The sky light, on the path in force (its capture draws the sky, its clouds put where this ride
 // starts), and the surfaces' defines for

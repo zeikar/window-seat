@@ -153,6 +153,9 @@ export class CabinLight {
     return this.daylightNow;
   }
 
+  /** How much of a sun ahead reaches the window (0–1): less behind another train (#177). In force at the next update. */
+  sunThrough = 1;
+
   /** Follow the sun, the palette and the `daylight` in the window (1 outside, 0 in a tunnel). */
   update(daylight: number): void {
     const { palette, uniforms: look } = this.look;
@@ -179,7 +182,7 @@ export class CabinLight {
     // Through this side's window or, from behind, through those across the aisle; none along the train.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
     const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], Math.abs(sun.z));
-    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(daylight * up * facing);
+    u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(daylight * up * facing * (sun.z < 0 ? this.sunThrough : 1));
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
   }
