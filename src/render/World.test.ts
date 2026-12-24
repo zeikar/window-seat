@@ -676,7 +676,7 @@ describe('World', () => {
     const casters = world.object.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
     const inBands: InstancedMesh[] = [];
     for (const band of Object.values(world.bands)) band.traverse((o) => o instanceof InstancedMesh && o.customDepthMaterial && inBands.push(o));
-    expect(depths(inBands)).toEqual(new Set(['tunnel-hill-depth', 'painted-trees-depth']));
+    expect(depths(inBands)).toEqual(new Set(['tunnel-portal-depth', 'tunnel-hill-depth', 'painted-trees-depth']));
     expect(depths(casters)).toEqual(depths(inBands));
     for (const c of casters) {
       // Nothing to draw, in every shadow pass and in no other.

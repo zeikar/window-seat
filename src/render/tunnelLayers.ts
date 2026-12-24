@@ -219,6 +219,7 @@ interface NearKit {
   readonly lampMaterial: ShaderMaterial;
   readonly glowMaterial: ShaderMaterial;
   readonly portalMaterial: ShaderMaterial;
+  readonly portalDepthMaterial: ShaderMaterial;
   readonly portalOutlineMaterial: ShaderMaterial;
 }
 
@@ -251,8 +252,17 @@ function nearKit(context: LayerContext): NearKit {
     }),
     glowMaterial: createGlowMaterial(context.look, TUNNEL.lampGlow, { blending: AdditiveBlending }),
     portalMaterial: hillMaterial(context),
+    portalDepthMaterial: hillDepthMaterial('tunnel-portal-depth'),
     portalOutlineMaterial: createOutlineMaterial(context.look, TUNNEL.portal, { large: true }),
   };
+}
+
+/** A portal's face, in the hill's programs, scene and shadow: they are made for instances with a colour, unread here. */
+function portalMesh(kit: NearKit, geometry: BufferGeometry, count: number): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, kit.portalMaterial, count);
+  mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  mesh.customDepthMaterial = kit.portalDepthMaterial;
+  return mesh;
 }
 
 /** World.updates a kind's primer lasts: the first frame is drawn between the first and the second. */
@@ -326,9 +336,7 @@ class TunnelNearLayer implements FeatureLayer<ChunkDescription> {
     this.glows = new InstancedMesh(kit.glowGeometry, kit.glowMaterial, MAX_TUNNEL_LAMPS);
     this.glows.name = 'tunnel-lamp-glows';
     const portal = (geometry: BufferGeometry, side: TunnelPortal['side']): InstancedMesh => {
-      const mesh = new InstancedMesh(geometry, kit.portalMaterial, MAX_TUNNEL_PORTALS);
-      // The hill's program reads one, and so is the portals' own.
-      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_TUNNEL_PORTALS * 3), 3);
+      const mesh = portalMesh(kit, geometry, MAX_TUNNEL_PORTALS);
       mesh.name = `tunnel-portals-${side}`;
       return mesh;
     };
@@ -394,6 +402,7 @@ export const tunnelNearLayer: LayerKind<ChunkDescription> = {
     const primer = new Primer();
     return {
       create: () => new TunnelNearLayer(kit, primer),
+      casters: [emptyCaster(portalMesh(kit, kit.entranceGeometry, 1))],
       update: () => primer.update(),
       dispose() {
         for (const value of Object.values(kit)) (value as { dispose(): void }).dispose();
@@ -468,21 +477,24 @@ void main() {
     // The sun's side as the trees' cards take it (render/vegetation/treeCards.ts).
     vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
     vKey.x *= modelMatrix[0].x;
-    if (aLateral < 0.0) {
-      // A portal's face (portalGeometry), of the same stone: its normal is in aAlong.
+  #endif
+  if (aLateral < 0.0) {
+    // A portal's face (portalGeometry).
+    vec4 at = instanceMatrix * vec4(position, 1.0);
+    vec4 seen = modelViewMatrix * at;
+    vViewPos = seen.xyz;
+    gl_Position = projectionMatrix * seen;
+    #ifdef WOODED_HILL
+      // It is of the same stone. Its normal is in aAlong.
       vec3 n = vec3(aAlong.x > 2.0 ? aAlong.x - 4.0 : aAlong.x, aAlong.y, 0.0);
       n.z = sqrt(max(1.0 - dot(n, n), 0.0)) * (aAlong.x > 2.0 ? -1.0 : 1.0);
       vNormalW = mat3(modelMatrix) * n;
-      vec4 at = instanceMatrix * vec4(position, 1.0);
       vOnHill = vec3(position.xy, -position.z);
       vStone = 1.0;
       vFace = vec3(abs(n.x) > 0.5 ? -position.z : position.x, position.y, abs(n.x) > 0.5 ? faceTop(-position.z) - position.y : 0.0);
-      vec4 seen = modelViewMatrix * at;
-      vViewPos = seen.xyz;
-      gl_Position = projectionMatrix * seen;
-      return;
-    }
-  #endif
+    #endif
+    return;
+  }
   float start = instanceMatrix[3][0];
   float len = instanceColor.x;
   float peak = instanceColor.y;
@@ -751,18 +763,18 @@ function hillMaterial(context: LayerContext): ShaderMaterial {
   });
 }
 
+/** The same in the sun's shadow maps (#55): its own vertex shader, depth only. */
+function hillDepthMaterial(name: string): ShaderMaterial {
+  return new ShaderMaterial({ name, vertexShader: HILL_VERTEX, fragmentShader: HILL_DEPTH_FRAGMENT });
+}
+
 /** Middle band: the wooded hill over every tunnel, out to its flanks. */
 export const tunnelHillLayer: LayerKind<ChunkDescription> = {
   name: 'tunnel-hills',
   setup(context: LayerContext): LayerFactory<ChunkDescription> {
     const geometry = hillGeometry();
     const material = hillMaterial(context);
-    // The hill in the sun's shadow maps (#55): its own vertex shader, depth only.
-    const depthMaterial = new ShaderMaterial({
-      name: 'tunnel-hill-depth',
-      vertexShader: HILL_VERTEX,
-      fragmentShader: HILL_DEPTH_FRAGMENT,
-    });
+    const depthMaterial = hillDepthMaterial('tunnel-hill-depth');
     const primer = new Primer();
     const caster = emptyCaster(hillMesh(geometry, material, depthMaterial, 1));
     return {
