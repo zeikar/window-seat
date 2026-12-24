@@ -158,6 +158,17 @@ describe('RideSound', () => {
     expect(context!.train.parameters.get('past')!.events.length).toBe(events + 1);
   });
 
+  it('sounds in a context opened for it, and closes that one', async () => {
+    const opened = new FakeContext();
+    const sound = make();
+    await sound.start(opened as unknown as AudioContext);
+    expect(contexts).toEqual([opened]);
+    expect(opened.state).toBe('running');
+    sound.stop();
+    fadeOut();
+    expect(opened.state).toBe('closed');
+  });
+
   it('is one sound however often it is started', async () => {
     const sound = make();
     await Promise.all([sound.start(), sound.start()]);

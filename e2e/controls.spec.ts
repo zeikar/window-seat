@@ -355,6 +355,81 @@ test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins
   expect(errors).toEqual([]);
 });
 
+test('the sound is off until its button or M turns it on; it is kept, and comes back with the first gesture', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  const fetched: string[] = [];
+  page.on('request', (request) => void (/RideSound|trainWorklet/.test(request.url()) && fetched.push(request.url())));
+  // Listen to what goes to the speakers: the loudest sample of the last moments, and how many contexts live.
+  await page.addInitScript(() => {
+    const contexts: AudioContext[] = [];
+    let ear: AnalyserNode | null = null;
+    const Native = window.AudioContext;
+    window.AudioContext = class extends Native {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        contexts.push(this);
+      }
+    };
+    const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode;
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+      if (to instanceof AudioDestinationNode) connect.call(this, (ear = new AnalyserNode(this.context)));
+      return connect.call(this, to);
+    } as typeof AudioNode.prototype.connect;
+    Object.assign(window, {
+      __heard: () => {
+        const samples = new Float32Array(2048);
+        ear?.getFloatTimeDomainData(samples);
+        return { peak: Math.max(...samples), open: contexts.filter((context) => context.state === 'running').length };
+      },
+    });
+  });
+  const heard = () => page.evaluate(() => (window as unknown as { __heard(): { peak: number; open: number } }).__heard());
+  const sounding = async () => {
+    const { peak, open } = await heard();
+    return peak > 1e-4 && open === 1;
+  };
+  const silent = async () => (await heard()).open === 0;
+  const button = page.locator('#sound-button');
+  const stored = () => page.evaluate(() => [localStorage.getItem('window-seat.sound'), localStorage.getItem('window-seat.volume')]);
+
+  await page.goto('./?seed=7');
+  await started(page);
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(fetched).toEqual([]);
+
+  await page.keyboard.press('m');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#settings-status')).toHaveText('Sound: on');
+  await expect.poll(sounding, RENDER_WAIT).toBe(true);
+  expect(fetched.length).toBeGreaterThan(0);
+
+  // The whole bar, the button in it, fits the narrowest phone.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await wakeControls(page);
+  expect((await page.locator('#controls').boundingBox())!.x).toBeGreaterThanOrEqual(0);
+
+  await page.locator('#settings-button').click();
+  await page.locator('#settings-volume-quiet').click();
+  await expect(page.locator('#settings-volume-quiet')).toHaveAttribute('aria-checked', 'true');
+  expect(await stored()).toEqual(['on', 'quiet']);
+
+  // Next time it waits for a gesture, whatever that is for; its own button then turns it off.
+  await page.goto('./?seed=7');
+  await started(page);
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await silent()).toBe(true);
+  await page.mouse.click(60, 60);
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(sounding, RENDER_WAIT).toBe(true);
+  await wakeControls(page);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(silent, RENDER_WAIT).toBe(true);
+  expect(await stored()).toEqual(['off', 'quiet']);
+  expect(errors).toEqual([]);
+});
+
 test('the settings menu closes on Esc, Tab and a press outside, and stays on screen on a narrow phone', async ({ page }) => {
   const errors = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);

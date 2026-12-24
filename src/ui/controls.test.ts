@@ -16,6 +16,8 @@ import {
   type IdleTimerOptions,
   timeSection,
   timeStatus,
+  soundStatus,
+  volumeSection,
 } from './controls';
 
 describe('keyAction', () => {
@@ -70,6 +72,14 @@ describe('keyAction: Q for quality', () => {
     expect(keyAction({ key: 't', code: 'KeyT', metaKey: true })).toBeNull();
   });
 
+  it('maps M, either case, and not when held or a window is being minimised', () => {
+    expect(keyAction({ key: 'm', code: 'KeyM' })).toBe('sound');
+    expect(keyAction({ key: 'M', code: 'KeyM' })).toBe('sound');
+    expect(keyAction({ key: 'ь', code: 'KeyM' })).toBe('sound');
+    expect(keyAction({ key: 'm', code: 'KeyM', repeat: true })).toBeNull();
+    expect(keyAction({ key: 'm', code: 'KeyM', metaKey: true })).toBeNull();
+  });
+
   it('leaves browser shortcuts alone (Cmd+Q quits)', () => {
     expect(keyAction({ key: 'q', metaKey: true })).toBeNull();
     expect(keyAction({ key: 'q', ctrlKey: true })).toBeNull();
@@ -110,6 +120,24 @@ describe('the settings menu', () => {
     section.select('day');
     expect(calls).toEqual(['day']);
     expect(timeStatus('golden')).toBe('Time: Evening');
+  });
+
+  it('builds the volume section over the sound control, in one row, and says whether the sound is on', () => {
+    const calls: string[] = [];
+    const nothing = (): void => {};
+    const section = volumeSection({
+      on: false,
+      volume: 'medium',
+      toggle: nothing,
+      wake: nothing,
+      subscribe: () => nothing,
+      setVolume: (next) => calls.push(next),
+    });
+    expect([section.id, section.heading, section.current(), section.row]).toEqual(['volume', 'Volume', 'medium', true]);
+    expect(section.options.map((o) => section.text(o))).toEqual(['Quiet', 'Medium', 'Full']);
+    section.select('full');
+    expect(calls).toEqual(['full']);
+    expect([soundStatus(true), soundStatus(false)]).toEqual(['Sound: on', 'Sound: off']);
   });
 
   it('builds the quality section over the quality control', () => {

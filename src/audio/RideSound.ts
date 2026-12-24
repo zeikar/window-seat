@@ -21,8 +21,8 @@ const FADED = 7;
 const GESTURES = ['pointerdown', 'pointerup', 'keydown'] as const;
 
 /**
- * The ride's sound in the page: a live AudioContext from {@link start} (which a browser allows only
- * from a gesture) to {@link stop}, and none otherwise. While the ride is paused or the tab hidden it
+ * The ride's sound in the page: a live AudioContext from {@link start} (which a browser lets sound
+ * only from a gesture) to {@link stop}, and none otherwise. While the ride is paused or the tab hidden it
  * fades out and the context sleeps, the train held where it is; then it fades in again from there.
  *
  * The ride never waits for it: whatever fails here leaves the ride silent, and {@link on} false.
@@ -44,9 +44,12 @@ export class RideSound {
     return this.context !== null;
   }
 
-  /** Makes the sound. From a gesture; while it is on, only waits for it. Rejects if the browser can't. */
-  start(): Promise<void> {
-    this.starting ??= this.build();
+  /**
+   * Makes the sound; while it is on, only waits for it. In a context the caller opened in a gesture,
+   * which is then this one's to close, or in one of its own. Rejects if the browser can't.
+   */
+  start(opened?: AudioContext): Promise<void> {
+    this.starting ??= this.build(opened);
     return this.starting;
   }
 
@@ -95,10 +98,10 @@ export class RideSound {
     return this.isPaused || this.options.page.visibilityState === 'hidden';
   }
 
-  private async build(): Promise<void> {
-    let context: AudioContext | null = null;
+  private async build(opened?: AudioContext): Promise<void> {
+    let context = opened;
     try {
-      context = new AudioContext();
+      context ??= new AudioContext();
       this.context = context;
       const { seed, page } = this.options;
       const graph = await SoundGraph.build(context, { seed });
@@ -117,7 +120,7 @@ export class RideSound {
     } catch (error) {
       if (context) close(context);
       // Turned off meanwhile: nobody waits for it any more.
-      if (this.context !== context) return;
+      if (this.context !== (context ?? null)) return;
       this.forget();
       throw error;
     }
