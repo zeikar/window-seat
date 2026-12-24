@@ -517,8 +517,10 @@ export function dabPicture(p: TreePicture, out: number[]): void {
     // Inside its picture, loose leaves and all: nothing spills over into the next.
     const x = clamp(c.x, Math.abs(hw) - p.w / s / 2, p.w / s / 2 - Math.abs(hw));
     const y = clamp(c.y, hh * 0.9, 1 - hh * 0.86);
+    const tone = c.tone + 0.1 * clamp((c.y - crown.y) / crown.ry, -1, 1) - c.deep * 0.22;
     out.push(cx + x * s, p.y + y * s, hw * s, hh * s, c.hang > 0 ? 0 : rng.range(-0.25, 0.25),
-      all * clamp((c.x - crown.x) / crown.rx, -1, 1), all * clamp((c.y - crown.y) / crown.ry, -1, 1), c.tone + 0.1 * clamp((c.y - crown.y) / crown.ry, -1, 1) - c.deep * 0.22,
+      all * clamp((c.x - crown.x) / crown.rx, -1, 1), all * clamp((c.y - crown.y) / crown.ry, -1, 1), // A verge plant's darkest leaves are not so dark as to be read as its flowers.
+      plan.strokes ? Math.max(tone, -0.03) : tone,
       cell, own, (all * Math.abs(hw)) / crown.rx, (all * hh) / crown.ry);
   };
   const holds = (z: number, wood: boolean): boolean => p.part === 'all' || (wood || z < BEHIND) === (p.part === 'stem');

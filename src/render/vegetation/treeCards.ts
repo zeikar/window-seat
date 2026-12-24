@@ -87,6 +87,8 @@ const OUTLINE_STYLES = Object.keys(OUTLINES) as (keyof typeof OUTLINES)[];
 
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
+/** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
+const PLANT_NEARER_M = 0.45;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 /**
@@ -189,6 +191,12 @@ void main() {
       vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - clamp(nearer, 0.0, 0.7)), 1.0);
       gl_Position.z = near.z / near.w * gl_Position.w;
     }
+    // A verge plant is drawn as deep as if a little nearer: the sheets of light over the ground
+    // (render/lamps.ts) would lie over its foot otherwise, and light it in a strip.
+    if (plant >= 0) {
+      vec4 near = projectionMatrix * vec4(mv.xyz * (1.0 - ${f(PLANT_NEARER_M)} / length(mv.xyz)), 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }
     // What is one for the whole card, or nearly: its five greens, the key from the sun's side (never
     // quite behind the tree nor quite level) in the picture's own frame, and the air before it.
     int k = ridge > 0.5 ? 10 : (b.w > 0.5 ? 5 : 0);
@@ -257,8 +265,6 @@ void main() {
   vec2 xy = t.rg * 2.0 - 1.0;
   float turned = dot(vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0))), vKey.xyz);
   float sun = sunShadow();
-  // A low sun, or the moon, finds its way in under the cards, and would light a plant's foot in a strip.
-  if (vKey.w < 0.0) sun *= smoothstep(0.2, 0.9, -vHeight / vKey.w);
   float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun), 0.4, vGreens[3].a);
   // The verge's go by close and fast: their masses are held nearer one another.
   if (vKey.w < 0.0) light = mix(light, 0.42, 0.32);
@@ -266,7 +272,7 @@ void main() {
   color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
   color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
   color = mix(color, vec3(vGreens[0].a, vGreens[1].a, vGreens[2].a), smoothstep(0.78, 0.92, light));
-  color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), 1.0 - smoothstep(${f(WOOD_TONE)}, ${f(WOOD_TONE + 0.05)}, t.b));
+  color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), 1.0 - smoothstep(0.0, 0.05, t.b - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)})));
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
   if (vKey.w > 0.0) color *= mix(0.42, 1.0, smoothstep(0.0, vKey.w, vHeight));
   else if (vKey.w < 0.0) color *= mix(0.6, 1.0, smoothstep(0.0, -vKey.w, vHeight));
