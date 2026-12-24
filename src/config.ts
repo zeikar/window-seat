@@ -1071,11 +1071,26 @@ export const BRIDGE_ABUTMENT_HALF_WIDTH = 3.2;
 // Where the coast weight (world/biomes.ts) passes COAST_SEA_THRESHOLD, the sea comes in from
 // beyond the far band: its waterline closes in continuously as the weight rises, from
 // SEA_OUTER_M at the threshold to SHORE_NEAR_M in the coast's core, with a sand beach on its
-// landward side and a low sea wall behind the beach. The far ridges scale with
-// (1 − coast weight), so in a coast's core the sea runs out to the horizon.
+// landward side and a low sea wall behind the beach. The far ridges run down to it in
+// headlands (HEADLANDS), so in a coast's core the sea runs out to the horizon.
 
 /** Coast weight above which the sea is present. */
 export const COAST_SEA_THRESHOLD = 0.5;
+/**
+ * How each far ridge layer (RIDGE_LAYERS) comes down to the sea at a coast's either end: it falls
+ * from its whole height `inlandM` before the coast's edge to its point `outM` past it (never past
+ * HEADLAND_MOST of the coast), each a headland's own by up to HEADLAND_SPREAD of it, over hills and
+ * saddles about `knollM` long that take up to `bite` of its height. The farther the longer: the window
+ * shows kilometres of a far one, and over a short fall it would look sawn off.
+ */
+export const HEADLANDS: readonly { readonly inlandM: number; readonly outM: number; readonly knollM: number; readonly bite: number }[] = [
+  { inlandM: 220, outM: 150, knollM: 60, bite: 0.45 },
+  { inlandM: 380, outM: 170, knollM: 95, bite: 0.55 },
+  { inlandM: 800, outM: 230, knollM: 190, bite: 0.65 },
+  { inlandM: 1300, outM: 300, knollM: 330, bite: 0.7 },
+];
+export const HEADLAND_SPREAD = 0.3;
+export const HEADLAND_MOST = 0.3;
 /** Lateral distance of the waterline where the coast weight is 1 (m). */
 export const SHORE_NEAR_M = 55;
 /**

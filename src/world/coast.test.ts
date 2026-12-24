@@ -5,6 +5,7 @@ import {
   CHUNK_LENGTH,
   COAST_SAMPLE_STEP,
   COAST_SEA_THRESHOLD,
+  RIDGE_LAYERS,
   SEA_OUTER_M,
   SEA_WALL_FADE_TO_M,
   SEA_WALL_GAP_MARGIN_M,
@@ -12,7 +13,7 @@ import {
   SHORE_NEAR_M,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
-import { BIOME_MAX_RATE, biomeWeights, segmentStretches, stretchCore, type BiomeStretch } from './biomes';
+import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
 import { coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt } from './coast';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
@@ -29,23 +30,44 @@ function coastStretches(seed: number, count: number): BiomeStretch[] {
 }
 
 describe('the coast', () => {
-  it('scales the ridges by one less the coast weight, continuously along the line', () => {
+  it('brings each ridge layer down to the sea in headlands: over hills and saddles, the farther layer the longer (#194)', () => {
+    const falls: number[][] = RIDGE_LAYERS.map(() => []);
+    let saddles = 0;
     for (const seed of SEEDS) {
       const [stretch] = coastStretches(seed, 1) as [BiomeStretch];
-      let previous = ridgeScale(seed, stretch.start - 400);
-      for (let d = stretch.start - 400; d < stretch.end + 400; d += 1) {
-        const scale = ridgeScale(seed, d);
-        expect(scale).toBe(1 - biomeWeights(seed, d).coast);
-        expect(scale).toBeGreaterThanOrEqual(0);
-        expect(scale).toBeLessThanOrEqual(1);
-        expect(Math.abs(scale - previous)).toBeLessThanOrEqual(BIOME_MAX_RATE + 1e-9);
-        previous = scale;
+      const from = stretch.start - 2000;
+      for (const layer of RIDGE_LAYERS.keys()) {
+        let previous = ridgeScale(seed, from, layer);
+        let whole = from;
+        let point = NaN;
+        let least = 1;
+        for (let d = from; d < stretch.end + 2000; d += 1) {
+          const scale = ridgeScale(seed, d, layer);
+          expect(scale).toBeGreaterThanOrEqual(0);
+          expect(scale).toBeLessThanOrEqual(1);
+          // Continuous, and nowhere a cliff.
+          expect(Math.abs(scale - previous), `seed ${seed} layer ${layer} at ${d}`).toBeLessThan(0.02);
+          previous = scale;
+          if (Number.isNaN(point)) {
+            if (scale === 1) [whole, least] = [d, 1];
+            // Up again out of a saddle by a twentieth of the ridge, on its way down.
+            if (scale > least + 0.05) [saddles, least] = [saddles + 1, scale];
+            least = Math.min(least, scale);
+            if (scale === 0) point = d;
+          }
+        }
+        // Gone in the coast's core.
+        const core = stretchCore(stretch);
+        expect(ridgeScale(seed, (core.start + core.end) / 2, layer)).toBe(0);
+        falls[layer]!.push(point - whole);
       }
-      // Full height inland, gone in the coast's core.
-      const core = stretchCore(stretch);
-      expect(ridgeScale(seed, (core.start + core.end) / 2)).toBe(0);
-      expect(ridgeScale(seed, stretch.start - 400)).toBe(1);
     }
+    // Each much longer than the coast's own blend, and longer the farther the layer.
+    const mean = falls.map((f) => f.reduce((a, b) => a + b, 0) / f.length);
+    expect(mean[0]).toBeGreaterThan(200);
+    for (let i = 1; i < mean.length; i++) expect(mean[i]).toBeGreaterThan(1.3 * mean[i - 1]!);
+    expect(saddles).toBeGreaterThan(0);
+    expect(() => ridgeScale(1, 0, RIDGE_LAYERS.length)).toThrow(RangeError);
   });
 
   it('has sea wherever the coast weight is above its threshold, and only there', () => {
