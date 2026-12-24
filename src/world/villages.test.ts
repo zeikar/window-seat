@@ -43,7 +43,10 @@ function boxes(chunk: ChunkDescription): Box[] {
   const out: Footprint[] = [];
   houseFootprints(chunk, out);
   vendingFootprints(chunk, out);
-  treeFootprints(chunk, out);
+  // A station's own trees, on the yard behind it, are held to that yard in forecourt.test.ts.
+  const trees: Footprint[] = [];
+  treeFootprints(chunk, trees);
+  out.push(...trees.filter((f) => f.source !== 'middle.stationTrees'));
   // A house's own come after it: its porch, then its washing.
   let house = 0;
   const owner = (kind: string): string => (kind.startsWith('house-') ? `${chunk.index}:${++house}` : kind === 'porch' || kind === 'washing' ? `${chunk.index}:${house}` : '');
