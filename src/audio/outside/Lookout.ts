@@ -1,6 +1,6 @@
 import type { Hour } from '../stop/insects';
+import type { Song } from './chorus';
 import type { Word } from './OutsideSynth';
-import type { Song } from './songs';
 import { HOUR_SONGS } from './tone';
 
 /** What the page asks of outsideWorker.ts: what stands along a stretch of the line (m), or one kind's songs. It answers with the word for the audio thread. */

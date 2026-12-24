@@ -6,11 +6,10 @@ import { OUTSIDE } from '../stop/scene';
 import { BLOCK } from '../TrainSynth';
 import { CrossingBell } from './bell';
 import { Bridge } from './bridge';
-import { Chorus } from './chorus';
+import { Chorus, SONGS, type Song, type Songs } from './chorus';
 import { Platform } from './platform';
 import type { Moment } from './moment';
 import { coverAll, NOWHERE, shoreAt, type Crossing, type Scenery } from './scenery';
-import { SONGS, type Song, type Songs } from './songs';
 import { CICADAS, CRICKETS, FROGS, HIGURASHI, KEEPS_UP, SEA, SHUT_IN, type HourSongs } from './tone';
 import { Tunnel } from './tunnel';
 

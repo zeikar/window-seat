@@ -1,7 +1,7 @@
 import type { Job } from './Lookout';
 import type { Word } from './OutsideSynth';
-import { sceneryBetween } from './scenery';
 import { songsOf } from './songs';
+import { sceneryBetween } from './survey';
 
 // A worker of its own: the land along the line takes some milliseconds to look over, and a song a good part of a second to make.
 

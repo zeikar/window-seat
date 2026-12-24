@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Hour } from '../stop/insects';
 import { Lookout, type Job, type OutsideWorker } from './Lookout';
 import type { Word } from './OutsideSynth';
-import { NOWHERE, sceneryBetween } from './scenery';
+import { NOWHERE } from './scenery';
+import { sceneryBetween } from './survey';
 import { HOUR_SONGS } from './tone';
 
 function lookout() {

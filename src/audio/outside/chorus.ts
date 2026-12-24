@@ -11,6 +11,11 @@ export interface Loop {
   readonly level: number;
 }
 
+/** What is made ahead (songs.ts): the songs of each kind of singer, and the sea's. */
+export const SONGS = ['frogs', 'cicadas', 'higurashi', 'crickets', 'surf'] as const;
+export type Song = (typeof SONGS)[number];
+export type Songs = Readonly<Partial<Record<Song, readonly Loop[]>>>;
+
 /** What a chorus needs of its voicing (ChorusTone in tone.ts). */
 export type Singing = Pick<ChorusTone, 'every' | 'level' | 'falls' | 'halfAt'>;
 

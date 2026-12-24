@@ -3,7 +3,8 @@ import { crossingSignal } from '../../world/crossings';
 import { shoreLateral } from '../../world/coast';
 import { landUseAt } from '../../world/landuse';
 import { featuresIn } from '../../world/line';
-import { cover, sceneryBetween, shoreAt, type Perches } from './scenery';
+import { cover, shoreAt, type Perches } from './scenery';
+import { sceneryBetween } from './survey';
 
 const SEEDS = [1, 2, 7, 11977];
 

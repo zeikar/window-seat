@@ -6,12 +6,12 @@ import { nextFeature } from '../../world/line';
 import { Noise } from '../dsp';
 import { BLOCK } from '../TrainSynth';
 import { STROKE_S } from './bell';
-import type { Loop } from './chorus';
+import type { Loop, Songs } from './chorus';
 import { STOP_RATE } from '../stop/kit';
 import { OUTSIDE } from '../stop/scene';
 import { OutsideSynth } from './OutsideSynth';
-import { HEARD_M, NOWHERE, sceneryBetween, type Scenery } from './scenery';
-import type { Songs } from './songs';
+import { NOWHERE, type Scenery } from './scenery';
+import { HEARD_M, sceneryBetween } from './survey';
 import { BELL, SOUND_MPS, type HourSongs } from './tone';
 
 const RATE = 48_000;
