@@ -1,8 +1,9 @@
 import { CROSSING_BLINK_PERIOD_S, SOUND_SYNC } from '../config';
 import { createRandom } from '../sim/random';
+import type { Weather } from '../sim/Weather';
 import { TAU } from './dsp';
 import { limit } from './limit';
-import { createMotion, holdMotion, predictMotion, predictStood, RideClock, type Motion, type SoundingRide } from './motion';
+import { createTold, holdMotion, predictMotion, predictStood, RideClock, type SoundingRide, type Told } from './motion';
 import type { Word } from './outside/OutsideSynth';
 import type { Crossing } from './outside/scenery';
 import { CABIN, EARS, MIX, ROLLING } from './tone';
@@ -25,6 +26,8 @@ export interface SoundGraphOptions {
   readonly time?: () => number;
   /** How long the ride has stood (s), as the train met there goes by it (world/meetings.ts). */
   readonly stood?: () => number;
+  /** The weather outside; clear unless given. */
+  readonly weather?: Weather;
 }
 
 /** A crossing's bell is heard from no farther than this (m): its lamps come on at CROSSING_WARNING_M before the train's front. */
@@ -33,18 +36,21 @@ const BELL_HEARD_M = 400;
 const HEADROOM = 4;
 
 export class SoundGraph {
-  private readonly motion = createMotion();
-  private readonly told = createMotion();
+  /** How far the doors stand open (0–1), as the station's sounds have them (aboard.ts). */
+  doors = 0;
+  private readonly motion = createTold();
+  private readonly told = createTold();
   private readonly clock = new RideClock();
   /** The crossings told of last. */
   private crossings: readonly Crossing[] = [];
-  private readonly params: readonly (readonly [keyof Motion, AudioParam])[];
+  private readonly params: readonly (readonly [keyof Told, AudioParam])[];
 
   private constructor(
     readonly context: BaseAudioContext,
     private readonly train: AudioWorkletNode,
     private readonly time: (() => number) | undefined,
     private readonly stood: (() => number) | undefined,
+    private readonly weather: Weather | undefined,
     /** The bus of the ride's sounds. */
     readonly ride: GainNode,
     /** The way in for sounds made ahead, where full scale is 1. */
@@ -52,7 +58,7 @@ export class SoundGraph {
     /** The rider's volume, and silence: the last node. */
     readonly level: GainNode,
   ) {
-    this.params = (Object.keys(this.motion) as (keyof Motion)[]).map((name) => [name, train.parameters.get(name)!]);
+    this.params = (Object.keys(this.motion) as (keyof Told)[]).map((name) => [name, train.parameters.get(name)!]);
   }
 
   static async build(context: BaseAudioContext, options: SoundGraphOptions): Promise<SoundGraph> {
@@ -74,7 +80,7 @@ export class SoundGraph {
     train.connect(echo).connect(echoes).connect(closed);
     closed.connect(ride).connect(into).connect(limiter).connect(level).connect(context.destination);
     beside.connect(limiter);
-    return new SoundGraph(context, train, options.time, options.stood, ride, beside, level);
+    return new SoundGraph(context, train, options.time, options.stood, options.weather, ride, beside, level);
   }
 
   /**
@@ -91,6 +97,7 @@ export class SoundGraph {
     predictMotion(ride, ahead, this.motion);
     this.keepLamps(ride.distance, ahead);
     if (this.stood) this.motion.stood = predictStood(ride, this.stood(), ahead);
+    this.lookOut();
     this.tell(when);
   }
 
@@ -98,6 +105,7 @@ export class SoundGraph {
   hold(ride: SoundingRide): void {
     holdMotion(ride, this.motion);
     if (this.stood) this.motion.stood = this.stood();
+    this.lookOut();
     this.clock.reset();
     const now = this.context.currentTime;
     // What the last frames told of the next moment no longer comes to pass.
@@ -115,6 +123,7 @@ export class SoundGraph {
   wake(ride: SoundingRide): void {
     predictMotion(ride, 0, this.motion);
     if (this.stood) this.motion.stood = this.stood();
+    this.lookOut();
     this.tell(this.context.currentTime);
   }
 
@@ -132,6 +141,16 @@ export class SoundGraph {
       this.motion.lamps = (this.time() + ahead) % CROSSING_BLINK_PERIOD_S;
       return;
     }
+  }
+
+  /** The weather and the doors as they are: both change so slowly that a moment ahead they are the same. */
+  private lookOut(): void {
+    const { motion, weather } = this;
+    motion.doors = this.doors;
+    if (!weather) return;
+    motion.overcast = weather.overcast;
+    motion.rain = weather.rain;
+    motion.wet = weather.wet;
   }
 
   /** Calls `listener` if the audio thread's side breaks: it is silent from then on. */

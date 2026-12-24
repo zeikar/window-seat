@@ -1,4 +1,5 @@
 import {
+  AUTO_QUALITY_CRAWL_MS,
   AUTO_QUALITY_PROBE_INTERVAL_MS,
   AUTO_QUALITY_PROBE_MAX_INTERVAL_MS,
   AUTO_QUALITY_REFRESH_STALE_MS,
@@ -267,9 +268,10 @@ export class GpuTimer {
  * ambiguous: it hands out NaN, or the cadence, and after `warmupMs` the loop asks it whether
  * to probe ({@link probe}). One callback is left undrawn, and the gap to the next is one
  * refresh of the display: under `throttleMs` it is the period (an overload), else the
- * cadence is a throttle's. That answer holds until the refresh shows again and stops again.
+ * cadence is a throttle's; a gap of `crawlMs` or more is no answer, as the GPU had frames left to
+ * draw, and it asks again. An answer holds until the refresh shows again and stops again.
  * When a throttle ends, the sink restarts: intervals drawn at its cadence do not judge the
- * display's.
+ * display's. (Not where frames take `crawlMs` or more, which no throttle makes them.)
  *
  * Bound once; {@link tick}, {@link probe} and {@link frame} allocate nothing.
  */
@@ -277,6 +279,8 @@ export class FrameTimeFeed {
   private sink: FrameTimeSink | null = null;
   /** rAF timestamp of the last drawn frame of this run; NaN at the start of a run. */
   private last = Number.NaN;
+  /** The last interval handed out (ms). */
+  private interval = 0;
   /** rAF timestamp of the frame being drawn, which GPU samples read back in it are stamped with. */
   private now = 0;
   /** This run's GPU results starved: intervals instead, until the next run. */
@@ -286,6 +290,7 @@ export class FrameTimeFeed {
   private readonly timer: GpuTimer;
   private readonly starvedFrames: number;
   private readonly throttleMs: number;
+  private readonly crawlMs: number;
   private readonly warmupMs: number;
   private readonly probeIntervalMs: number;
   private readonly probeMaxIntervalMs: number;
@@ -319,6 +324,7 @@ export class FrameTimeFeed {
     options: {
       starvedFrames: number;
       throttleMs?: number;
+      crawlMs?: number;
       warmupMs?: number;
       staleMs?: number;
       probeIntervalMs?: number;
@@ -328,6 +334,7 @@ export class FrameTimeFeed {
     this.timer = timer;
     this.starvedFrames = options.starvedFrames;
     this.throttleMs = options.throttleMs ?? AUTO_QUALITY_THROTTLE_MS;
+    this.crawlMs = options.crawlMs ?? AUTO_QUALITY_CRAWL_MS;
     this.warmupMs = options.warmupMs ?? AUTO_QUALITY_WARMUP_MS;
     this.staleMs = options.staleMs ?? AUTO_QUALITY_REFRESH_STALE_MS;
     this.probeIntervalMs = options.probeIntervalMs ?? AUTO_QUALITY_PROBE_INTERVAL_MS;
@@ -360,10 +367,12 @@ export class FrameTimeFeed {
     const smallest = this.refresh.tick(now);
     if (Number.isNaN(this.runFrom)) this.runFrom = now;
     if (!Number.isNaN(this.probeAt)) {
-      // Nothing was drawn since the probe's callback: this gap is one refresh of the display.
-      this.probed = now - this.probeAt;
+      // Nothing was drawn since the probe's callback: this gap is one refresh of the display, unless the GPU was
+      // still busy with the frames before.
+      const gap = now - this.probeAt;
       this.probeAt = Number.NaN;
-      this.throttled = !(this.probed < this.throttleMs);
+      this.probed = gap < this.crawlMs ? gap : Number.POSITIVE_INFINITY;
+      this.throttled = gap >= this.throttleMs && gap < this.crawlMs;
       // A throttle's cadence: probe it less and less often.
       if (this.throttled) this.probeWait = Math.min(this.probeWait * 2, this.probeMaxIntervalMs);
       this.nextProbe = now + this.probeWait;
@@ -385,7 +394,7 @@ export class FrameTimeFeed {
         // It shows again: the throttle is over, and the intervals drawn at its cadence do not
         // judge the display's.
         this.throttled = false;
-        this.sink?.restart();
+        if (this.interval < this.crawlMs) this.sink?.restart();
       }
     }
     const period = this.refresh.periodMs;
@@ -434,7 +443,10 @@ export class FrameTimeFeed {
       // A change of source: the refresh estimate starts over with the intervals.
       this.newEstimate();
     }
-    if (this.sink && this.source === 'raf' && !Number.isNaN(this.last)) this.sink.frameTime(now - this.last, 'raf', now, this.refreshMs);
+    if (!Number.isNaN(this.last)) {
+      this.interval = now - this.last;
+      if (this.sink && this.source === 'raf') this.sink.frameTime(this.interval, 'raf', now, this.refreshMs);
+    }
     this.last = now;
   }
 

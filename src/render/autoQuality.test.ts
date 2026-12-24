@@ -671,7 +671,8 @@ describe('the frame-interval fallback on real display pacing', () => {
    * callback is the first refresh after that. A decided switch is put in force before the next
    * callback (a task of its own), starting a new run of the feed, as Engine.setQuality does.
    * From `throttle.from` to `throttle.to` (ms) the browser throttles the callbacks to every
-   * other refresh (30 fps on a 60 Hz panel). Returns the switches and the callbacks probed.
+   * other refresh (30 fps on a 60 Hz panel). After a probe the GPU is still busy for `queue(i)` ms.
+   * Returns the switches and the callbacks probed.
    */
   function ride(
     hz: number,
@@ -679,6 +680,7 @@ describe('the frame-interval fallback on real display pacing', () => {
     work: (frame: number) => number,
     seconds: number,
     throttle: { from: number; to: number } = { from: Number.POSITIVE_INFINITY, to: Number.POSITIVE_INFINITY },
+    queue: (probe: number) => number = () => 0,
   ) {
     const period = 1000 / hz;
     const clock = new FrameClock({ fpsCap: FPS_CAP, maxDt: MAX_DT_S, earlyToleranceMs: FRAME_EARLY_TOLERANCE_MS, resyncMs: FRAME_RESYNC_MS });
@@ -718,7 +720,7 @@ describe('the frame-interval fallback on real display pacing', () => {
       feed.tick(now);
       if (feed.probe(now)) {
         probes.push(now);
-        refresh++;
+        refresh = Math.max(refresh + 1, Math.ceil(refresh + queue(probes.length - 1) / period));
         continue;
       }
       if (clock.tick(now) === SKIP) {
@@ -791,6 +793,20 @@ describe('the frame-interval fallback on real display pacing', () => {
       // At most one probe a run (each preset's, Low's too), where its cadence leaves the
       // refresh ambiguous: the refresh it finds holds for the run.
       expect(probes.length, label).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('steps down at a few frames a second however late the callback after a probe comes, and whenever two intervals happen to show the refresh', () => {
+    // A software renderer: 400 to 760 ms a frame, and the frames before a probe still to be drawn.
+    for (const queue of [0, 40, 90, 300, 600]) {
+      for (let phase = 0; phase < 40; phase++) {
+        const work = (frame: number) => 400 + (((frame + phase) * 7919) % 361);
+        const { switches } = ride(60, 'medium', work, 30, undefined, () => queue);
+        const label = `${queue} ms after a probe, phase ${phase}`;
+        expect(switches.map((s) => s.to), label).toEqual(['low']);
+        // The warm-up, the fewest frames there must be, 2 s over budget, and the frames a probe takes.
+        expect(switches[0]!.at, label).toBeLessThan(10_000);
+      }
     }
   });
 });
