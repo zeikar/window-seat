@@ -101,6 +101,7 @@ export const HOUR_FIELDS = {
   stars: 'number',
   glassDark: 'number',
   paneSky: 'colour',
+  cloudCover: 'number',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 
 /**
@@ -202,6 +203,33 @@ function handOver(a: Palette, b: Palette, t: number, out: HourBuffer): void {
     const [near, away] = LIGHT_SIDE[k]!;
     out[near] = mixColour(out[away], out[near], lit);
   }
+}
+
+/** An hour under both skies (#189): as it is in the clear, and with the sky closed over by rain cloud. */
+export interface Skies {
+  readonly clear: Palette;
+  readonly rainy: Palette;
+}
+/** What may be put in force: an hour alone is the same under any sky. */
+export type Hour = Palette | Skies;
+/** Both skies, to write over. */
+export interface SkiesBuffer {
+  readonly clear: HourBuffer;
+  readonly rainy: HourBuffer;
+}
+
+export const clearOf = (hour: Hour): Palette => ('rainy' in hour ? hour.clear : hour);
+export const rainyOf = (hour: Hour): Palette => ('rainy' in hour ? hour.rainy : hour);
+
+export function createSkies(hour: Hour): SkiesBuffer {
+  return { clear: createHour(clearOf(hour)), rainy: createHour(rainyOf(hour)) };
+}
+
+/** Write `t` (0–1) of the way from `a` to `b` into `out`, under each sky by itself. Allocates nothing. */
+export function mixSkiesInto(a: Hour, b: Hour, t: number, out: SkiesBuffer): SkiesBuffer {
+  mixHoursInto(clearOf(a), clearOf(b), t, out.clear);
+  mixHoursInto(rainyOf(a), rainyOf(b), t, out.rainy);
+  return out;
 }
 
 /** Write `hour` over `out`. Allocates nothing. */

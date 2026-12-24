@@ -3,13 +3,13 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Color, Vector2, Vector3, Vector4, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
-import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, type Palette } from '../palette';
+import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP, WEATHER_STEP } from '../config';
+import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_GOLDEN, SUMMER_DAY, type Palette } from '../palette';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
 import { CABIN_OPENING } from './Carriage';
 import { Engine } from './Engine';
-import { createHour, HOUR_FIELDS, mixHours } from './hours';
+import { createHour, createSkies, HOUR_FIELDS, mixHours, type Hour } from './hours';
 import { CabinLight } from './light/cabin';
 import { SkyLight } from './light/ibl';
 import { LiveHour } from './LiveHour';
@@ -46,7 +46,7 @@ const FOLLOWERS = [
 const READERS = ['debug.ts', 'render/surface.ts', 'render/hours.ts'];
 
 /** All that follows an hour, set out at `hour`, on nothing that draws: the CPU's sky light and an engine with a chain that only takes numbers. */
-function ride(hour: Palette, looping = true) {
+function ride(hour: Palette, looping = true, skies: Hour = hour, overcast = 0) {
   const look = createLook(hour);
   const atmosphere = new Atmosphere(look);
   const skyLight = new SkyLight(look, null as unknown as Sky, atmosphere);
@@ -63,7 +63,7 @@ function ride(hour: Palette, looping = true) {
   const lut = new GradeLut(gradeUniforms);
   Object.assign(engine, { lut });
   const counts = { renews: 0, draws: 0 };
-  const live = new LiveHour({ look, atmosphere, skyLight, engine, reflection: { renew: () => counts.renews++ } });
+  const live = new LiveHour({ look, atmosphere, skyLight, engine, reflection: { renew: () => counts.renews++ } }, skies, overcast);
   /** How dark the glass takes it to be outside, in the open. */
   let glass = 0;
   const tunnels = new TunnelView(7, { update: (_: number, hour = 0) => (glass = hour) } as unknown as GlassReflection, [], undefined, look);
@@ -422,16 +422,16 @@ describe('the live hour', () => {
 
     it('copies out the hour in force, or the one that waits to be', () => {
       const one = ride(SUMMER_DAY);
-      const out = createHour(SUMMER_DAY);
+      const out = createSkies(SUMMER_DAY);
       one.live.put(GOLDEN_HOUR);
       one.live.copyTo(out);
-      expect(out).toEqual(GOLDEN_HOUR);
+      expect(out).toEqual({ clear: GOLDEN_HOUR, rainy: GOLDEN_HOUR });
       one.settle();
       one.live.pass(GOLDEN_HOUR, SUMMER_DAY, 0.5, 0.2);
       one.frame();
       one.live.copyTo(out);
-      expect(out).toEqual(one.look.palette);
-      expect(out.sunAzimuthDeg).not.toBe(GOLDEN_HOUR.sunAzimuthDeg);
+      expect(out.clear).toEqual(one.look.palette);
+      expect(out.clear.sunAzimuthDeg).not.toBe(GOLDEN_HOUR.sunAzimuthDeg);
     });
 
     it('lets the light follow by itself again once an hour is put', () => {
@@ -441,6 +441,100 @@ describe('the live hour', () => {
       live.put(SUMMER_DAY);
       live.settle();
       expect(light.following).toBe(true);
+    });
+  });
+
+  describe('as the sky closes over', () => {
+    const DAY = { clear: SUMMER_DAY, rainy: RAINY_DAY };
+    const GOLDEN = { clear: GOLDEN_HOUR, rainy: RAINY_GOLDEN };
+    const ease = (t: number): number => t * t * (3 - 2 * t);
+
+    it('draws under a clear sky as an hour that knows no weather, told so in every frame', () => {
+      const one = ride(SUMMER_DAY, true, DAY);
+      const plain = ride(SUMMER_DAY);
+      for (let i = 0; i < 12; i++) {
+        one.live.overcast(0);
+        one.frame();
+        plain.frame();
+      }
+      expect(one.drawn()).toBe(plain.drawn());
+      expect([one.live.busy, one.counts.renews]).toEqual([false, plain.counts.renews]);
+    });
+
+    it('comes by steps too small to see to the rain, whole, and back to the very clear hour', () => {
+      const one = ride(SUMMER_DAY, true, DAY);
+      const before = one.drawn();
+      let last = 0;
+      for (const way of [(t: number) => ease(t), (t: number) => ease(1 - t)]) {
+        for (let i = 1; i <= 2000; i++) {
+          one.live.overcast(way(i / 2000));
+          one.frame();
+          // The light holds the colours still for the few frames it is made in.
+          expect(Math.abs(one.look.palette.cloudCover - last)).toBeLessThan(0.012);
+          last = one.look.palette.cloudCover;
+        }
+        one.settle();
+        const loaded = ride(way(1) ? RAINY_DAY : SUMMER_DAY);
+        loaded.frame();
+        expect(one.drawn()).toBe(loaded.drawn());
+        expect(one.skyLight.following).toBe(true);
+      }
+      expect(one.drawn()).toBe(before);
+    });
+
+    it('changes nothing while it rests, and moves no oftener than by its step', () => {
+      const one = ride(mixHours(SUMMER_DAY, RAINY_DAY, 0.4), true, DAY, 0.4);
+      const { changes } = one.look;
+      for (let i = 0; i < 20; i++) {
+        one.live.overcast(0.4);
+        one.frame();
+      }
+      expect(one.look.changes).toBe(changes);
+      const frames = 400;
+      for (let i = 1; i <= frames; i++) {
+        one.live.overcast(0.4 + (i * WEATHER_STEP) / 8);
+        one.frame();
+      }
+      expect(one.look.changes - changes).toBeLessThanOrEqual(frames / 8 + 1);
+    });
+
+    it('goes its own way while the day passes: between both hours and both skies, and no light turned but by the day', () => {
+      const one = ride(SUMMER_DAY, true, DAY);
+      for (let i = 1; i <= 900; i++) {
+        one.live.overcast(ease(i / 900));
+        one.live.pass(DAY, GOLDEN, (0.6 * i) / 900, (0.6 * i) / 900);
+        one.frame();
+      }
+      for (let i = 0; i < 20; i++) {
+        one.live.overcast(1);
+        one.live.pass(DAY, GOLDEN, 0.6, 0.6);
+        one.frame();
+      }
+      const due = mixHours(RAINY_DAY, RAINY_GOLDEN, 0.6);
+      for (const key of ['shadowTint', 'fogDensity', 'cloudTop', 'cloudCover', 'exposure'] as const) expect(one.look.palette[key], key).toBeCloseTo(due[key], 1);
+      one.live.put(GOLDEN);
+      one.settle();
+      const loaded = ride(RAINY_GOLDEN);
+      loaded.frame();
+      expect(one.drawn()).toBe(loaded.drawn());
+    });
+
+    it('comes at once where the loop is stopped, and within its seconds where the rider chose it', () => {
+      const still = ride(SUMMER_DAY, false, DAY);
+      still.live.overcast(1);
+      expect([still.live.busy, still.counts.draws]).toEqual([false, 1]);
+      expect(still.look.palette).toEqual(RAINY_DAY);
+      const one = ride(SUMMER_DAY, true, DAY);
+      for (let i = 1; i <= 360; i++) {
+        one.live.overcast(i / 360, true);
+        one.frame();
+        expect(one.look.palette.cloudCover).toBeCloseTo(i / 360, 6);
+      }
+      one.live.overcast(1);
+      one.settle();
+      const loaded = ride(RAINY_DAY);
+      loaded.frame();
+      expect(one.drawn()).toBe(loaded.drawn());
     });
   });
 });

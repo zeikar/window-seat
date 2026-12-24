@@ -67,7 +67,7 @@ describe('Sky', () => {
     expect(m.transparent).toBe(true);
     expect(m.depthWrite).toBe(false);
     // The look's and the atmosphere's uniforms, shared: a new hour reaches them.
-    for (const name of ['uSunDir', 'uCloudSun', 'uCloudShade', 'uCloudDeep', 'uCloudEdge', 'uCloudLit', 'uCloudTop', 'uCloudHaze', 'uSkyViewLut'])
+    for (const name of ['uSunDir', 'uCloudSun', 'uCloudShade', 'uCloudDeep', 'uCloudEdge', 'uCloudLit', 'uCloudTop', 'uCloudHaze', 'uSkyViewLut', 'uOvercast'])
       expect(m.uniforms[name], name).toBe(look.uniforms[name]);
     expect(m.vertexShader).toMatch(/gl_Position\.z = gl_Position\.w \* 0\.9{5,};/);
     // Each pixel reads one texture, once.

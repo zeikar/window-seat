@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -204,7 +204,7 @@ const OWN_COLOURS = [
   'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'GLASS_REFLECTION_NIGHT_OPACITY', 'LAMP_LIGHTS', 'POSTER', 'UI_COLORS', 'STATION', 'NOTICES',
   'WEAR', 'STATION_BOARD', 'VENDING', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST', 'OTHER_TRAIN',
 ];
-const HOURS = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, ACTIVE_PALETTE };
+const HOURS = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT, ACTIVE_PALETTE };
 
 /** Words of a light, or of what it does. */
 const LIGHT_WORDS = /sun|sky|haze|shad(?:e|ow)|light|lit(?![a-z])|glow|ambient|mirror|reflect|fog|gilt|lamp|bright|cloud|dusk|noon|evening/i;
@@ -284,6 +284,18 @@ describe('palette', () => {
   it('keeps the sun low, as at golden hour', () => {
     expect(GOLDEN_HOUR.sunElevationDeg).toBeGreaterThan(0);
     expect(GOLDEN_HOUR.sunElevationDeg).toBeLessThan(20);
+  });
+
+  it('closes the sky over each hour with the sun where it stood, and nothing left that comes from it', () => {
+    for (const [clear, rainy] of [[SUMMER_DAY, RAINY_DAY], [GOLDEN_HOUR, RAINY_GOLDEN], [DUSK, RAINY_DUSK], [NIGHT, RAINY_NIGHT]] as const) {
+      expect([clear.cloudCover, rainy.cloudCover]).toEqual([0, 1]);
+      // The weather turns no shadow: the light only goes out.
+      for (const key of ['sunAzimuthDeg', 'sunElevationDeg', 'moon', 'ramp'] as const) expect(rainy[key], key).toEqual(clear[key]);
+      for (const key of ['discOut', 'skyGlow', 'stars', 'shaftStrength', 'cabinSunLevel', 'specularIntensity', 'rimIntensity'] as const) expect(rainy[key], key).toBe(0);
+      // The air is nearer, and the lamps no fewer.
+      expect(rainy.fogDensity).toBeGreaterThan(clear.fogDensity);
+      expect(rainy.lampsOn).toBeGreaterThanOrEqual(clear.lampsOn);
+    }
   });
 
   it('gives the carriage interior valid colours', () => {
