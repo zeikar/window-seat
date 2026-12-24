@@ -920,6 +920,22 @@ export const STOP_BEFORE_SEGMENT_END_MAX_M = 450;
 export const STATION_SPACING_MIN_M = 2000;
 export const STATION_SPACING_MAX_M = 4000;
 /**
+ * The side a stopped train's doors open on, in the direction of travel. On the right the platform
+ * is the one in the window. On the left it is behind the rider, and the line has a passing loop
+ * there: a second track on the window side, and across it a platform of its own, which the window
+ * looks at. Of every STATION_DOORS_BLOCK stations in a row, STATION_DOORS_LEFT open on the left.
+ */
+export const STATION_DOORS_BLOCK = 5;
+export const STATION_DOORS_LEFT = 2;
+/** The passing loop: how far its track lies from the main line's (m, centre to centre) along the platform. */
+export const LOOP_TRACK_SPACING_M = 4;
+/**
+ * How far beyond each end of the platform it leaves the main line (m), over turnouts. Within the
+ * spacing every feature keeps from the next, so no crossing, tunnel or bridge cuts it and nothing
+ * on the line moves for it.
+ */
+export const LOOP_LEAD_M = FEATURE_SPACING_M;
+/**
  * A level crossing: the road's width along the line, and the apron each side of it that holds
  * the barrier masts and warning lights (m). The crossing's extent is the road plus both aprons.
  */
@@ -1730,6 +1746,55 @@ export const STATION_BIN_HEIGHT_M = 0.92;
 export const STATION_WEED_SHARE = 0.4;
 export const STATION_WEED_WIDTH_M = 0.34;
 export const STATION_WEED_HEIGHT_M = 0.3;
+
+/**
+ * The platform across a passing loop (#168): what the window looks at where the doors open on the
+ * left. The same platform as above, LOOP_TRACK_SPACING_M further out: its laterals here and there
+ * are from its own track. It has no roof but a waiting hut's, whose sky shows over it, and its boards
+ * stand nearer its edge, so that the name can be read across the loop. Offsets are from the stop
+ * point; one with a `side` counts away from the hut, which stands on either side of the board.
+ */
+export const FACING = {
+  /** Lateral of a board's face (m). */
+  boardM: 3.7,
+  /** The vending machine and its bin; the notice board, and its lateral; the lamp posts (m). */
+  vendingAt: 3.2,
+  binAt: 3.98,
+  noticeAt: 6.2,
+  noticeM: 5.9,
+  lampPostsAt: [7.6, 19, 31.5, -15, -30],
+  /** Planters: one beside the board, on the side away from the exit, and one in the open, away from the hut; and their front's lateral (m). */
+  planterAt: -1.75,
+  planterOutAt: 13.5,
+  planterM: 4.9,
+  /** A bench in the open (m). */
+  benchAt: 11.2,
+  /** Share of the slabs' joints a tuft of weeds grows in: more than on the other platform (STATION_WEED_SHARE). */
+  weedShare: 0.6,
+} as const;
+/**
+ * The waiting hut, of boarded walls on a timber frame under a ridged roof of sheet metal. The offset
+ * of its middle from the stop point; its roof's width, and the laterals of its eaves (`frontM`,
+ * `backM`); its walls' inset from the roof's ends and eaves; heights over the platform of the walls'
+ * top, the eaves and the ridge; the windows' sill and head; the seat's length, depth and height; the
+ * light fitting's lateral from the front eaves and its top (m); and the share of the huts whose
+ * front is boarded halfway across.
+ */
+export const HUT = {
+  offsetM: 5.4,
+  widthM: 5.2,
+  frontM: 4.35,
+  backM: 6.42,
+  inset: { end: 0.26, front: 0.55, back: 0.16 },
+  wallM: 2.18,
+  eavesM: 2.24,
+  topM: 2.95,
+  window: { sill: 0.88, head: 1.78 },
+  seat: { length: 2.5, depth: 0.42, height: 0.43 },
+  lampM: 0.95,
+  lampTopM: 2.06,
+  halfOpen: 0.5,
+} as const;
 
 // Level crossings (world/crossings.ts, render/crossings.ts)
 //

@@ -27,7 +27,7 @@ import { propFootprints } from './props';
 import { bridgeFootprints, riverFootprints } from './river';
 import { shrineFootprints } from './shrine';
 import { stationFootprints } from './stations';
-import { trackCentreline } from './track';
+import { trackCentreline, type TrackPoint } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
 import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
 
@@ -202,19 +202,21 @@ export function footprints(chunk: ChunkDescription): Footprint[] {
  * The part of the structure gauge a footprint enters, or null when it stays clear. Boxes may
  * touch the gauge's faces but not cross them. The gauge follows the track centreline (checked
  * at both ends of the box; the line is straight). `chunkStart` is the world distance of the
- * box's chunk.
+ * box's chunk. A loop's track has a gauge too: world/loop.ts, `loopIntrusion`.
  */
 export function gaugeIntrusion(box: Footprint, chunkStart: number): GaugePart | null {
-  for (const x of [box.x0, box.x1]) {
-    const track = trackCentreline(chunkStart + x);
-    const l0 = box.lateral0 - track.lateral;
-    const l1 = box.lateral1 - track.lateral;
-    const h0 = box.bottom - track.height;
-    const h1 = box.top - track.height;
-    for (const part of STRUCTURE_GAUGE) {
-      if (part.name === 'bed' && box.onTrackBed && h1 <= 0) continue;
-      if (l0 < part.halfWidth && l1 > -part.halfWidth && h0 < part.top && h1 > part.bottom) return part;
-    }
+  return gaugeIntrusionAt(box, trackCentreline(chunkStart + box.x0)) ?? gaugeIntrusionAt(box, trackCentreline(chunkStart + box.x1));
+}
+
+/** The part of the structure gauge round one point of a track that a footprint's section across the line enters, or null. */
+export function gaugeIntrusionAt(box: Footprint, track: TrackPoint): GaugePart | null {
+  const l0 = box.lateral0 - track.lateral;
+  const l1 = box.lateral1 - track.lateral;
+  const h0 = box.bottom - track.height;
+  const h1 = box.top - track.height;
+  for (const part of STRUCTURE_GAUGE) {
+    if (part.name === 'bed' && box.onTrackBed && h1 <= 0) continue;
+    if (l0 < part.halfWidth && l1 > -part.halfWidth && h0 < part.top && h1 > part.bottom) return part;
   }
   return null;
 }

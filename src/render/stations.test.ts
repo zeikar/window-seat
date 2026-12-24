@@ -6,6 +6,12 @@ import {
   CAMERA_HEIGHT,
   CAMERA_NEAR_M,
   CHUNK_LENGTH,
+  EMBANKMENT_SLOPE_MAX,
+  FACING,
+  HUT,
+  LOOP_LEAD_M,
+  LOOP_TRACK_SPACING_M,
+  PLATFORM_EDGE_LATERAL_M,
   PLATFORM_HEIGHT_M,
   STATION_BENCH_LATERAL_M,
   STATION_BENCH_OFFSET_M,
@@ -18,6 +24,8 @@ import {
   STATION_BOARD_WIDTH_M,
   STATION_ROOF_THICKNESS_M,
   STATION_SPACING_MIN_M,
+  TRACK_BED_HEIGHT,
+  EMBANKMENT_CREST_HALF_WIDTH,
   TRAVEL_SCREEN_X,
   VENDING_HEIGHT_M,
   VENDING_LATERAL_M,
@@ -375,6 +383,44 @@ describe('a station seen from the seat at the stop', () => {
     expect(hidden(seat)).toBe(false);
     for (const h of [0.35, 0.6, 0.9]) {
       expect(hidden(point(VENDING_OFFSET_M, VENDING_LATERAL_M, PLATFORM_HEIGHT_M + VENDING_HEIGHT_M * h)), `vending at ${h}`).toBe(false);
+    }
+  });
+
+  it('shows the platform across a passing loop at a stop with the doors on the left: its board whole, large enough to read, its edge and its hut', () => {
+    const face = LOOP_TRACK_SPACING_M + FACING.boardM;
+    const bottom = PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M;
+    const top = bottom + STATION_BOARD_HEIGHT_M;
+    for (const u of [0.03, 0.25, 0.5, 0.75, 0.97]) {
+      for (const h of [bottom + 0.03, (bottom + top) / 2, top - 0.03]) expect(hidden(point(STATION_BOARD_OFFSET_M + (u - 0.5) * STATION_BOARD_WIDTH_M, face, h)), `board at ${u}, ${h}`).toBe(false);
+    }
+    const px = (screen(point(0, face, bottom)).y - screen(point(0, face, top)).y) * 720;
+    expect(px * 0.4).toBeGreaterThan(27);
+    // Its edge with the white line shows over the bench: the station reads as across a track, not beside the train.
+    expect(hidden(point(0.4, LOOP_TRACK_SPACING_M + PLATFORM_EDGE_LATERAL_M + 0.2, PLATFORM_HEIGHT_M))).toBe(false);
+    // The hut's roof up to its ridge, and the seat inside.
+    const middle = (HUT.frontM + HUT.backM) / 2;
+    for (const side of [-1, 1]) {
+      expect(hidden(point(side * (HUT.offsetM - 1.6), LOOP_TRACK_SPACING_M + middle, PLATFORM_HEIGHT_M + HUT.topM))).toBe(false);
+      expect(hidden(point(side * (HUT.offsetM - 1.1), LOOP_TRACK_SPACING_M + HUT.backM - 0.5, PLATFORM_HEIGHT_M + HUT.seat.height + 0.05))).toBe(false);
+    }
+  });
+
+  it('never shows a passing loop’s rails, its bank or a wire over it, from its turnouts to the platform: they are not drawn', () => {
+    // All a track has, from the rails to what would hang over them (m above the rails), and its bank's edge and foot.
+    const spots: [lateral: number, height: number][] = [];
+    for (let lateral = 0; lateral <= LOOP_TRACK_SPACING_M; lateral += LOOP_TRACK_SPACING_M / 8) {
+      for (const h of [0, 0.2, 4.6, 5, 5.6, 6.5]) for (const rail of [-0.55, 0.55]) spots.push([lateral + rail, TRACK_BED_HEIGHT + h]);
+    }
+    const crest = EMBANKMENT_CREST_HALF_WIDTH + LOOP_TRACK_SPACING_M;
+    spots.push([crest, TRACK_BED_HEIGHT], [crest + EMBANKMENT_SLOPE_MAX * TRACK_BED_HEIGHT, 0]);
+    // The window passes all of it, so whatever its place along the loop, it is somewhere along the window.
+    for (const [lateral, height] of spots) {
+      for (let x = -LOOP_LEAD_M; x <= LOOP_LEAD_M; x += 0.7) {
+        const p = point(x, lateral, height);
+        const { x: u, y: v } = screen(p);
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+        expect(hidden(p), `${x} along, ${lateral} out, ${height} up`).toBe(true);
+      }
     }
   });
 });
