@@ -16,6 +16,12 @@ const TAU = Math.PI * 2;
 /** No throat holds a note still: how far its pitch strays, and how often (a second). */
 const STRAY = 0.022;
 const STRAY_HZ = 2.7;
+/** Nor a mouth its place: how far its resonances stray, and how often. */
+const RESTLESS = 0.03;
+const RESTLESS_HZ = 4;
+/** While the glottis is open the throat below it takes some of the lowest resonance away. */
+const LEAK_HZ = 0.05;
+const LEAK_WIDTH = 110;
 /** The nose's own resonance (Hz), and how far from it the nose's shadow falls when it is open. */
 const NOSE = 280;
 const NOSE_SHADOW = 230;
@@ -27,6 +33,13 @@ class Resonator {
   c = 0;
   private y1 = 0;
   private y2 = 0;
+
+  /** Takes on another resonance's tuning. */
+  as(other: Resonator): void {
+    this.a = other.a;
+    this.b = other.b;
+    this.c = other.c;
+  }
 
   tune(hz: number, width: number): void {
     const r = Math.exp((-Math.PI * width) / VOICE_RATE);
@@ -88,6 +101,7 @@ export function speakTracks(tracks: Tracks, speaker: Speaker, seed: number): Flo
   const out = new Float32Array((tracks.frames - 1) * FRAME);
   const random = createRandom(seed);
   const [f1, f2, f3] = [new Resonator(), new Resonator(), new Resonator()];
+  const [shut, ajar] = [new Resonator(), new Resonator()];
   const upper = speaker.upper.map(([hz, width]) => {
     const r = new Resonator();
     r.tune(hz, width);
@@ -108,8 +122,12 @@ export function speakTracks(tracks: Tracks, speaker: Speaker, seed: number): Flo
   let n = 0;
   for (let k = 0; k < tracks.frames - 1; k++) {
     const nasal = nose[k]!;
-    f1.tune(formants[0][k]!, 70 * damping + 60 * nasal + 500 * breath[k]!);
-    f2.tune(formants[1][k]!, 90 * damping + 120 * nasal);
+    const place = k * FRAME_S * RESTLESS_HZ;
+    const first = formants[0][k]! * (1 + RESTLESS * (fractalNoise1D(seed, 6, place, 2) * 2 - 1));
+    const width = 70 * damping + 60 * nasal + 500 * breath[k]!;
+    shut.tune(first, width);
+    ajar.tune(first * (1 + LEAK_HZ), width + LEAK_WIDTH);
+    f2.tune(formants[1][k]! * (1 + RESTLESS * (fractalNoise1D(seed, 7, place, 2) * 2 - 1)), 90 * damping + 120 * nasal);
     f3.tune(formants[2][k]!, 140 * damping + 120 * nasal);
     noseZero.tune(NOSE + NOSE_SHADOW * nasal, 100);
     low.tune(hissHz[0][k]!, hissWidth[0][k]!);
@@ -137,6 +155,7 @@ export function speakTracks(tracks: Tracks, speaker: Speaker, seed: number): Flo
       const rush = noise * airy;
       puff += (rush - puff) * 0.35;
       let y = noseZero.shadow(nosePole.ring(tilt + rush - puff));
+      f1.as(u < 1 && loud > 0.05 ? ajar : shut);
       y = f3.ring(f2.ring(f1.ring(y)));
       for (const r of upper) y = r.ring(y);
       const hissed =

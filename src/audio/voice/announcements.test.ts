@@ -37,7 +37,7 @@ describe('an announcement', () => {
     for (const amount of [0, 0.5, 1]) {
       for (const sound of [guardAnnouncement(DOORS, amount), tapeAnnouncement(DOORS, amount)]) {
         expect(Math.abs(decibels(loudness(sound) / LEVEL))).toBeLessThan(2.5);
-        expect(sound.every((x) => Math.abs(x) < 0.95)).toBe(true);
+        expect(sound.every((x) => Math.abs(x) < 0.83)).toBe(true);
         // Silence at both ends, so nothing clicks but the microphone.
         expect(Math.abs(sound[0]!)).toBeLessThan(0.001);
         expect(Math.abs(sound.at(-1)!)).toBeLessThan(0.002);
@@ -59,7 +59,7 @@ describe('the radio', () => {
       const burst = radioBurst(i);
       expect(burst.length).toBeGreaterThan(samples(2));
       expect(burst.length).toBeLessThan(samples(8.5));
-      expect(burst.every((x) => Math.abs(x) < 0.95)).toBe(true);
+      expect(burst.every((x) => Math.abs(x) < 0.83)).toBe(true);
     }
     expect(radioBurst(3)).toEqual(radioBurst(3));
   });

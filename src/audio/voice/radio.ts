@@ -23,9 +23,9 @@ export function radioBurst(variation: number): Samples {
   const random = createRandom(variation >>> 0);
   const who: Speaker = {
     ...GUARD,
-    pitch: random.range(112, 158),
+    pitch: random.range(92, 124),
     nasal: 0.35,
-    delivery: { pace: random.range(7.8, 9.2), range: 3.2, drawl: 0.7, fall: 2, breath: 0.2, rest: 0.38 },
+    delivery: { ...GUARD.delivery, pace: random.range(8, 9.6), drawl: 1.7, breath: 0.2, rest: 0.38 },
   };
   const voice = say(gibberish(random), who, { variation: variation >>> 0, mumble: 1 });
   const before = samples(0.3);

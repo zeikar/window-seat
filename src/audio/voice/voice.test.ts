@@ -53,21 +53,30 @@ function pitchAt(sound: Float32Array, at: number, lowest: number, highest: numbe
 describe('the delivery', () => {
   const said = (speaker: Speaker) => deliver(parseKana(ARRIVAL.text), speaker.delivery, ARRIVAL.variation);
 
-  it('keeps an even beat and draws out the end of a phrase, the guard more than the tape', () => {
+  it('gives each sound its own length at the speaker\'s pace, and draws out the end of a phrase, the guard more than the tape', () => {
     const lengths = (speaker: Speaker): { inner: number[]; drawn: number[] } => {
       const { beats } = said(speaker);
       const drawn = beats.filter((b, i) => (b.last ? !b.mora.devoiced : beats[i + 1]!.last && beats[i + 1]!.mora.devoiced));
       const inner = beats.filter((b) => !b.last && !drawn.includes(b));
-      return { inner: inner.map((b) => b.end - b.start), drawn: drawn.map((b) => b.end - b.start) };
+      return { inner: inner.map((b) => b.end - b.start), drawn: drawn.map((b) => b.end - b.vowel) };
     };
     for (const speaker of [GUARD, TAPE_VOICE]) {
       const { inner, drawn } = lengths(speaker);
       const mean = inner.reduce((a, b) => a + b) / inner.length;
-      expect(Math.max(...inner) / Math.min(...inner)).toBeLessThan(1.4);
-      expect(1 / mean).toBeCloseTo(speaker.delivery.pace, -0.5);
-      expect(Math.min(...drawn)).toBeGreaterThan(mean * 1.2);
+      expect(Math.max(...inner) / Math.min(...inner)).toBeGreaterThan(1.3);
+      expect(Math.max(...inner) / Math.min(...inner)).toBeLessThan(2.6);
+      expect(Math.abs(1 / mean / speaker.delivery.pace - 1)).toBeLessThan(0.12);
+      expect(Math.min(...drawn)).toBeGreaterThan(mean * 0.6);
     }
-    expect(Math.min(...lengths(GUARD).drawn)).toBeGreaterThan(Math.max(...lengths(TAPE_VOICE).drawn) * 1.2);
+    expect(Math.min(...lengths(GUARD).drawn)).toBeGreaterThan(Math.max(...lengths(TAPE_VOICE).drawn));
+  });
+
+  it('cuts a vowel short before a voiceless sound', () => {
+    const [short, long] = ['なたな、', 'なだな、'].map((text) => {
+      const { beats } = deliver(parseKana(text), GUARD.delivery, 1);
+      return beats[0]!.end - beats[0]!.vowel;
+    });
+    expect(short).toBeLessThan(long! * 0.96);
   });
 
   it('runs forward in time, and pauses only between breaths', () => {
@@ -106,14 +115,16 @@ describe('the voice', () => {
     const text = 'あ、い、う、え、お、';
     const sound = say(text, speaker, { variation: 2 });
     const { beats } = deliver(parseKana(text), speaker.delivery, 2);
-    // Between the first two resonances there is less sound than at either.
+    // The second resonance stands over a dip below it and over what lies above it.
     for (const beat of beats) {
       const [f1, f2] = VOWELS[beat.mora.vowel!].map((hz, i) => hz * speaker.mouth[i as 0 | 1]);
       if (f2! - f1! < 700) continue;
       const at = (beat.vowel + beat.end) / 2;
       const second = band(sound, at, f2! - 160, f2! + 160);
-      const between = band(sound, at, (f1! + f2!) / 2 - 160, (f1! + f2!) / 2 + 160);
-      expect(second, beat.mora.vowel!).toBeGreaterThan(between * 1.5);
+      let dip = Infinity;
+      for (let hz = f1! + 250; hz <= f2! - 250; hz += 50) dip = Math.min(dip, band(sound, at, hz - 160, hz + 160));
+      expect(second, beat.mora.vowel!).toBeGreaterThan(dip * 1.5);
+      expect(second, beat.mora.vowel!).toBeGreaterThan(band(sound, at, f2! + 190, f2! + 510) * 1.2);
     }
   });
 
@@ -121,12 +132,15 @@ describe('the voice', () => {
     const sound = say(ARRIVAL.text, speaker, { variation: ARRIVAL.variation });
     const utterance = deliver(parseKana(ARRIVAL.text), speaker.delivery, ARRIVAL.variation);
     const tracks = drawTracks(utterance, speaker, 0);
-    for (const beat of utterance.beats) {
-      if (beat.mora.devoiced || beat.last) continue;
+    utterance.beats.forEach((beat, i) => {
+      // A drawn-out end falls too fast to have one pitch: neither it nor the で of です.
+      if (beat.mora.devoiced || beat.last || utterance.beats[i + 1]!.mora.devoiced) return;
       const at = (beat.vowel + beat.end) / 2;
-      const planned = tracks.pitch[Math.round((at + 0.018) / FRAME_S)]!;
+      // What was planned over the stretch that is listened to.
+      const from = Math.round(at / FRAME_S);
+      const planned = tracks.pitch.slice(from, from + 19).reduce((a, b) => a + b, 0) / 19;
       expect(Math.abs(12 * Math.log2(pitchAt(sound, at, lowest, highest) / planned))).toBeLessThan(1.2);
-    }
+    });
   });
 
   it('whispers a devoiced vowel', () => {

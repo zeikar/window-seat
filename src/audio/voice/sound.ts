@@ -104,10 +104,15 @@ export function levelled(sound: Samples, level: number): Samples {
   return sound;
 }
 
-/** Bends what passes `knee` so that nothing reaches 1. */
-export function soften(x: number, knee = 0.6): number {
+/** The loudest anything comes out: room is left for what resampling and coding add. */
+const CEILING = 0.82;
+const KNEE = 0.5;
+
+/** Bends what passes the knee so that nothing reaches the ceiling. */
+export function soften(x: number): number {
   const a = Math.abs(x);
-  return a <= knee ? x : Math.sign(x) * (knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee)));
+  const room = CEILING - KNEE;
+  return a <= KNEE ? x : Math.sign(x) * (KNEE + room * Math.tanh((a - KNEE) / room));
 }
 
 /** Puts sounds one after another, `gap` seconds apart. */

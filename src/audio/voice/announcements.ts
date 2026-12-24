@@ -3,6 +3,7 @@ import { stationName, type StationName } from '../../world/stationNames';
 import { TRAVEL_SCREEN_X } from '../../config';
 import { chime } from './chime';
 import { LEVEL, loudspeaker, MUMBLE } from './loudspeaker';
+import { nameAccent } from './nameAccent';
 import { say } from './say';
 import { inCarriage, join, levelled, type Samples } from './sound';
 import { GUARD, TAPE_VOICE } from './speakers';
@@ -16,15 +17,24 @@ import { tape } from './tape';
 /** The seat looks out over the platforms. Travelling towards frame left, that is the train's right-hand side. */
 export const DOORS_SIDE = TRAVEL_SCREEN_X < 0 ? 'みぎがわ' : 'ひだりがわ';
 
-/** The name as it is said: flat, as most such names are, and こうら kept from running into こーら. */
-export function spokenName({ kana, romaji }: StationName): string {
-  return kana.endsWith('うら') && !/[ōū]ra$/.test(romaji) ? `${kana.slice(0, -2)}|うら` : kana;
+/** The name as it is said: its accent marked, and こうら kept from running into こーら. */
+export function spokenName(name: StationName): string {
+  const kana = [...name.kana];
+  const accent = nameAccent(name);
+  if (accent > 0) kana.splice(accent, 0, "'");
+  const said = kana.join('');
+  return said.endsWith('うら') ? `${said.slice(0, -2)}|うら` : said;
+}
+
+/** です takes the fall itself after a word that has none. */
+function itIs(said: string): string {
+  return said.includes("'") ? `${said}です` : `${said}で'す`;
 }
 
 /** Before a station: its name, twice, and the side the doors open on. */
 export function arrivalLine(name: StationName): string {
   const said = spokenName(name);
-  return `まも'なく、${said}、${said}で'す。おで'ぐちわ、${DOORS_SIDE}で'す。`;
+  return `まも'なく、${said}、${itIs(said)}。おで'ぐちわ、${itIs(DOORS_SIDE)}。`;
 }
 
 /** As the doors shut. */
@@ -33,7 +43,7 @@ export const DOORS_LINE = "ど'あが、しまりま'す。ごちゅ'うい/く�
 /** On the way: the next station's name. */
 export function nextLine(name: StationName): string {
   const said = spokenName(name);
-  return `つぎ'わ、${said}、${said}で'す。`;
+  return `つぎ'わ、${said}、${itIs(said)}。`;
 }
 
 export type Line = 'arrival' | 'doors' | 'next';
