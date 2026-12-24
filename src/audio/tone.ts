@@ -111,29 +111,30 @@ export const ROLLING = {
  * The car's body (body.ts), now and then, at places the seed picks. A `level` of 0 leaves a part out.
  * - `thump`: a low note some time (`after`, s) after our front bogie's knock, at a `share` of the
  *   `strongest` joints (shares of all): about one joint in seven, every twenty-odd seconds at a cruise;
- * - `rattle`, `creak`: a loose fitting, a panel that gives. Each is a run, `seconds` long, of small `ticks`
- *   (a second), `uneven` by that share, that sing at `hz` times a `pitch`, softened above `soft`: every
- *   time another length, pace and pitch between the two given, and up to `spread` dB apart. They grow
- *   with the speed, from `least` up, and lie `along` the car ahead of the seat and `out` from it (m), a
- *   creak at one of its `spots`;
+ * - `rattle`, `creak`: a loose fitting, a panel that gives. Each is a run of a few `ticks`, scraps of noise
+ *   `dry` seconds long, through several damped modes at `hz` times a `pitch`, softened above `soft`. The
+ *   `gaps` between them (s) go by chance from the shortest to the longest, and the last tick is `falls` of
+ *   the first. Even ticks, clear modes and a swell make a horn of it, so keep `q` low and the gaps wide
+ *   apart. Every run has its own number and pitch, up to `spread` dB apart. They grow with the speed, from
+ *   `least` up, and lie `along` the car ahead of the seat and `out` from it (m), a creak at one of its `spots`;
  * - where: at most one in each stretch of `every` metres, at a `share` of them. A panel also creaks `after`
  *   (s) some knocks, at a `share` of the `strongest` joints; and under `strain`, as the train pulls away or
- *   brakes: at a `share` of the speeds `step` m/s apart, and mostly (`firstShare`) as it begins to move or
- *   comes to rest (at `moves` m/s). In all a creak every 15 to 20 s at a cruise, and some four or five in
- *   a departure or a stop;
+ *   brakes: at a `share` of the speeds `step` m/s apart, and more often (`firstShare`) as it begins to move
+ *   or comes to rest (at `moves` m/s). In all a creak every 30 to 40 s at a cruise, and some two in a
+ *   departure or a stop;
  * - `jumpM`, `jumpSpeed`: a step along the line (m) or of the speed (m/s) longer than this passes nothing.
  */
 export const BODY = {
   thump: { level: 0.07, hz: 60, pitch: 0.16, decay: 0.085, attack: 0.012, after: [0.42, 0.58], strongest: 0.3, share: 0.45 },
   rattle: {
-    level: 3.5, hz: [1250, 2150], q: 5, soft: 2600, pitch: [0.85, 1.2], ticks: [15, 28], uneven: 0.5, seconds: [0.28, 0.55],
+    level: 0.5, hz: [1150, 1650, 2300], q: 1.8, soft: 2600, pitch: [0.85, 1.2], ticks: [6, 14], gaps: [0.018, 0.075], dry: 0.002, falls: 0.4,
     spread: 4, least: 0, along: 2.2, out: 1.4, every: 310, share: 0.6,
   },
   creak: {
-    level: 5, hz: [520, 890, 1480], q: 6, soft: 1800, pitch: [0.7, 1.45], ticks: [48, 105], uneven: 0.07, seconds: [0.16, 0.6],
-    spread: 6, least: 0.35, spots: [[-2.6, 1.2], [3.4, 1.6], [-6.5, 2.2], [0.8, 0.9]], every: 230, share: 0.5,
-    joints: { strongest: 0.3, share: 0.28, after: [0.03, 0.4] },
-    strain: { moves: 0.25, step: 1.7, share: 0.4, firstShare: 0.85 },
+    level: 0.5, hz: [380, 560, 830, 1230], q: 1.3, soft: 1500, pitch: [0.75, 1.3], ticks: [3, 14], gaps: [0.011, 0.075], dry: 0.003, falls: 0.25,
+    spread: 6, least: 0.35, spots: [[-2.6, 1.2], [3.4, 1.6], [-6.5, 2.2], [0.8, 0.9]], every: 460, share: 0.5,
+    joints: { strongest: 0.3, share: 0.14, after: [0.03, 0.4] },
+    strain: { moves: 0.25, step: 1.7, share: 0.2, firstShare: 0.45 },
   },
   jumpM: 5,
   jumpSpeed: 0.5,
@@ -181,7 +182,7 @@ export const DRIVE = {
    * From this field frequency (Hz) up there is one pulse a turn, and six times the field is heard at `level`.
    * Braking, the change comes lower by the share `hysteresis`. The sound dips by `dip` for `seconds`.
    */
-  onePulse: { from: 47, level: 1.05, hysteresis: 0.05, dip: 0.5, seconds: 0.14 },
+  onePulse: { from: 47, level: 1.3, hysteresis: 0.05, dip: 0.5, seconds: 0.14 },
   /** Full voltage is reached at this field frequency (Hz); at rest it is `boost` of it. */
   base: 49,
   boost: 0.16,
