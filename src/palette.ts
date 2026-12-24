@@ -374,7 +374,8 @@ export const GOLDEN_HOUR: Palette = {
   gradeHighlight: 0xffe0b0,
   gradeHighlightStrength: 0.06,
 
-  lampsOn: 0,
+  // The first few windows, and no lamp that casts light (render/surface.ts, LAMPS_CAST_FROM).
+  lampsOn: 0.015,
   lampPool: 0,
   moon: 0,
   discOut: 1,
@@ -464,6 +465,8 @@ export const SUMMER_DAY: Palette = {
   gradeShadowStrength: 0.02,
   gradeHighlight: 0xfff8e8,
   gradeHighlightStrength: 0.02,
+
+  lampsOn: 0,
 };
 
 /**

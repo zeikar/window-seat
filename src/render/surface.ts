@@ -115,16 +115,34 @@ export interface SurfaceOptions {
   readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
 }
 
-/** How many kinds of lamp a map may hold, and how many moments a lamp may come on at. */
+/**
+ * How many kinds of lamp a map may hold, and how many moments a lamp may come on at: as the evening goes
+ * on, and before it the few with which the day ends, at the golden hour ({@link EARLY}).
+ */
 export const LAMP_KINDS = 6;
 export const LAMP_MOMENTS = 32;
+export const LAMP_EARLY = 4;
+const LAMP_STEPS = LAMP_MOMENTS + LAMP_EARLY;
 const LAMP_U = 64;
 /** How long instanced lamps take to come on, one after another, as a share of the hour's `lampsOn`. */
 export const LAMP_SPREAD = 0.35;
 
-/** A lamp's `u` in its texture: `u` (0–1) with the lamp's kind and moment (0–1) written into its whole part. */
+/** The moments before the evening's, as {@link lampU} takes them: from −1 up to 0, which is the evening's first. */
+export const EARLY = -1;
+
+/** The hour's `lampsOn` from which the lamps cast light about them: only windows, which cast none, are lit before (render/lamps.ts). */
+export const LAMPS_CAST_FROM = 0.02;
+
+/** A lamp's `u` in its texture: `u` (0–1) with the lamp's kind and moment (0–1, or one before from {@link EARLY}) written into its whole part. */
 export function lampU(u: number, kind: number, moment: number): number {
-  return u - (LAMP_U + kind * LAMP_MOMENTS + Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1));
+  const step = moment < 0 ? LAMP_MOMENTS + Math.min(Math.floor((moment - EARLY) * LAMP_EARLY), LAMP_EARLY - 1) : Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1);
+  return u - (LAMP_U + kind * LAMP_STEPS + step);
+}
+/** The hour's `lampsOn` at which the lamp written in a `u` comes on, or null where it holds none: as the vertex shader has it, instanced lamps aside. */
+export function lampOnAt(u: number): number | null {
+  if (u >= 1 - LAMP_U) return null;
+  const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
+  return moment < 1 ? LAMPS_CAST_FROM + 0.95 * moment : 0.096 * moment - 0.093;
 }
 const NO_LAMPS: readonly Vector4[] = Array.from({ length: LAMP_KINDS }, () => new Vector4());
 
@@ -353,18 +371,19 @@ void main() {
     if (vUv.x < -${LAMP_U - 1}.0) {
       float lamp = -floor(vUv.x) - ${LAMP_U}.0;
       vUv.x = fract(vUv.x);
-      vec4 kind = uLamps[int(lamp / ${LAMP_MOMENTS}.0)];
-      float moment = mod(lamp, ${LAMP_MOMENTS}.0) / ${LAMP_MOMENTS}.0;
+      vec4 kind = uLamps[int(lamp / ${LAMP_STEPS}.0)];
+      float moment = mod(lamp, ${LAMP_STEPS}.0) / ${LAMP_MOMENTS}.0;
       #ifdef USE_INSTANCING
         // A thing of many instances: each its own moment, by where it stands.
         vec2 at = instanceMatrix[3].xz;
         if (dot(at, at) > 0.0) moment = ${LAMP_SPREAD} * fract(0.618 * at.x + 0.371 * at.y);
       #endif
-      float on = step(0.02 + 0.95 * moment, uLampsOn);
+      // From 1 on, the moments before the evening's: the day's last, all of them past by LAMPS_CAST_FROM.
+      float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;
       vGlow = vec2(on * kind.w, kind.z);
       // A pane not lit has the hour's sky lying in it.
-      if (lamp >= ${LAMP_MOMENTS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
+      if (lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
   #endif
   #ifdef SURFACE_NORMAL_MAP

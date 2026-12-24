@@ -47,7 +47,11 @@ import {
   fresnel90,
   ggxD,
   LAMP_KINDS,
+  EARLY,
+  LAMP_EARLY,
   LAMP_MOMENTS,
+  LAMPS_CAST_FROM,
+  lampOnAt,
   lampU,
   outlineClip,
   outlineColor,
@@ -985,22 +989,29 @@ describe('the shader, pinned to its CPU mirror', () => {
       'if(vUv.x<-63.0){',
       'float lamp=-floor(vUv.x)-64.0;',
       'vUv.x=fract(vUv.x);',
-      'vec4 kind=uLamps[int(lamp/32.0)];',
-      'float moment=mod(lamp,32.0)/32.0;',
-      'float on=step(0.02+0.95*moment,uLampsOn);',
+      'vec4 kind=uLamps[int(lamp/36.0)];',
+      'float moment=mod(lamp,36.0)/32.0;',
+      'float on=step(moment<1.0?0.02+0.95*moment:0.096*moment-0.093,uLampsOn);',
       'vUv+=on*kind.xy;',
       'vGlow=vec2(on*kind.w,kind.z);',
-      'if(lamp>=32.0 && vGlow.x<=0.0)vPane=uPaneSky;',
+      'if(lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
     ]) expect(vertex, step).toContain(step);
-    for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [0, 0.3, 0.99, 1]) {
+    for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [EARLY, -0.6, -1e-9, 0, 0.3, 0.99, 1]) {
       // As a 32-bit float holds it.
       const written = Math.fround(lampU(u, kind, moment));
       const lamp = -Math.floor(written) - 64;
-      expect([Math.floor(lamp / LAMP_MOMENTS), lamp % LAMP_MOMENTS]).toEqual([kind, Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1)]);
+      const step = lamp % (LAMP_MOMENTS + LAMP_EARLY);
+      expect(Math.floor(lamp / (LAMP_MOMENTS + LAMP_EARLY))).toBe(kind);
+      expect(step).toBe(moment < 0 ? LAMP_MOMENTS + Math.floor((moment + 1) * LAMP_EARLY) : Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1));
       expect(written - Math.floor(written)).toBeCloseTo(u, 4);
-      // None is lit at an hour without lamps, and all are by night.
-      expect(0.02 + (0.95 * (lamp % LAMP_MOMENTS)) / LAMP_MOMENTS).toBeGreaterThan(GOLDEN_HOUR.lampsOn);
-      expect(0.02 + (0.95 * (lamp % LAMP_MOMENTS)) / LAMP_MOMENTS).toBeLessThan(NIGHT.lampsOn);
+      // None is lit by day, the first few alone by the golden hour, which cast no light, and all by night.
+      const on = lampOnAt(written)!;
+      expect(on).toBeCloseTo(step < LAMP_MOMENTS ? 0.02 + (0.95 * step) / LAMP_MOMENTS : (0.096 * step) / LAMP_MOMENTS - 0.093, 12);
+      expect(on).toBeGreaterThan(SUMMER_DAY.lampsOn);
+      expect(on).toBeLessThan(NIGHT.lampsOn);
+      if (moment < 0) expect(on).toBeLessThan(GOLDEN_HOUR.lampsOn);
+      else expect(on).toBeGreaterThanOrEqual(LAMPS_CAST_FROM);
+      expect(GOLDEN_HOUR.lampsOn).toBeLessThan(LAMPS_CAST_FROM);
     }
     // A thing with no lamps takes no notice of them: no u of a texture comes near.
     expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));

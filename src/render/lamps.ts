@@ -8,7 +8,7 @@ import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
 import { capGlow, createGlowSquare, createGlowMaterial, GLOW, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
 import { box, merge, paint, turned } from './parts';
-import type { Look } from './surface';
+import { LAMPS_CAST_FROM, type Look } from './surface';
 import { stationLampMoment, stationVendingMoment } from './stationMesh';
 import { vendingMoment } from './villages';
 
@@ -224,5 +224,5 @@ export const lampLayer: LayerKind<ChunkDescription> = {
   },
 };
 
-/** Whether the hour has any lamp lit. */
-export const lampsLit = (look: Look): boolean => look.uniforms.uLampsOn.value > 0;
+/** Whether the hour has any lamp lit that casts light: not the few windows of the golden hour. */
+export const lampsLit = (look: Look): boolean => look.uniforms.uLampsOn.value >= LAMPS_CAST_FROM;

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { HOUSE_AERIAL_M, HOUSE_DETAIL } from '../config';
-import { FOREST, VILLAGE } from '../palette';
+import { DUSK, FOREST, GOLDEN_HOUR, NIGHT, SUMMER_DAY, VILLAGE } from '../palette';
 import { generateChunk } from '../world/generate';
 import { HOUSE_FORMS, type HouseForm } from '../world/houseLooks';
 import { houseBox, spotBox, type House } from '../world/villages';
 import { getBakedTextures, KAWARA_ATLAS_HEIGHT, KAWARA_BANDS, type KawaraBand, type Raster } from './bake';
 import { houseBand, houseCell, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
-import { HOUSE_PARTS, type HouseWriter } from './houseMesh';
+import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
+import { lampOnAt } from './surface';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES } from './villages';
 
+/** The kind of the panes that never light (houseMesh.ts, HOUSE_LAMPS), the last. */
+const DARK = HOUSE_LAMPS.length - 1;
 const { geometry, writer } = createHouseGeometry();
 const write = (houses: readonly House[]): number => fillHouses(geometry, writer, houses);
 
@@ -121,6 +124,36 @@ describe('the houses’ mesh', () => {
     expect(vertices).toBeGreaterThan(0.3 * MAX_HOUSE_VERTICES);
     expect(triangles).toBeLessThanOrEqual(0.8 * MAX_HOUSE_TRIANGLES);
     expect(triangles).toBeGreaterThan(0.3 * MAX_HOUSE_TRIANGLES);
+  });
+
+  it('lights no window by day, a few by the golden hour, and more on into the night (#194)', () => {
+    const cells = (['sash4Lit', 'sash2Lit', 'smallLit'] as const).map(houseCell);
+    const hours = [SUMMER_DAY, GOLDEN_HOUR, DUSK, NIGHT].map((h) => h.lampsOn);
+    const lit = [0, 0, 0, 0];
+    let homes = 0;
+    for (const houses of HOUSES.values()) {
+      for (const h of houses) {
+        if (h.type !== 'storehouse') homes++;
+        write([h]);
+        for (let i = 0; i < writer.vertices; i++) {
+          const u = writer.uv[i * 2]!;
+          const v = writer.uv[i * 2 + 1]!;
+          // A window's lamplight is only ever the lamp's own: no picture of it is there at every hour.
+          expect(cells.some((c) => u > c.u0 && u < c.u1 && v > c.v0 && v < c.v1)).toBe(false);
+          const on = lampOnAt(u);
+          // Glass that never lights has no lit picture (HOUSE_LAMPS' last): its u says when all the same.
+          if (on !== null && DARK > Math.floor((-Math.floor(u) - 64) / 36)) hours.forEach((hour, k) => { if (on <= hour) lit[k]!++; });
+        }
+      }
+    }
+    // Panes that never light hold the hour's sky at every hour: a lamp with any light would hide it.
+    expect(HOUSE_LAMPS[DARK]!.toArray()).toEqual([0, 0, 0, 0]);
+    // Four corners a window.
+    expect(lit[0]).toBe(0);
+    expect(lit[1]! / 4 / homes).toBeGreaterThan(0.1);
+    expect(lit[1]! / 4 / homes).toBeLessThan(1);
+    expect(lit[2]).toBeGreaterThan(2 * lit[1]!);
+    expect(lit[3]).toBeGreaterThan(1.3 * lit[2]!);
   });
 
   it('writes nothing for a chunk without houses', () => {
