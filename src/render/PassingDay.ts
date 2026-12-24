@@ -1,13 +1,12 @@
 import { DAY_START_REST_S, HOUR_SWITCH_S } from '../config';
-import type { Palette } from '../palette';
 import type { DayClock } from '../sim/DayClock';
-import { createHour, type HourBuffer } from './hours';
+import { createSkies, type Hour, type SkiesBuffer } from './hours';
 import type { LiveHour } from './LiveHour';
 
 export interface PassingDayOptions {
   readonly clock: DayClock;
-  /** The palettes of the clock's stations, in their order. The hour it rests in is taken to be in force. */
-  readonly hours: readonly Palette[];
+  /** The hours of the clock's stations, in their order. The hour it rests in is taken to be in force. */
+  readonly hours: readonly Hour[];
   readonly live: Pick<LiveHour, 'pass' | 'put' | 'copyTo'>;
   /** Whether the day passes; else the hour in force is held. */
   readonly auto: boolean;
@@ -27,13 +26,13 @@ export class PassingDay {
   private passes: boolean;
   /** The way to a chosen hour (0–1), null when there is none, and the hour it set out from. */
   private way: number | null = null;
-  private readonly start: HourBuffer;
+  private readonly start: SkiesBuffer;
 
   constructor(options: PassingDayOptions, at: number | null = options.clock.from) {
     this.options = options;
     this.passes = options.auto;
     this.at = at;
-    this.start = createHour(options.hours[0]!);
+    this.start = createSkies(options.hours[0]!);
   }
 
   /** Whether the day passes. */

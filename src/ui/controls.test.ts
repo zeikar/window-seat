@@ -18,6 +18,8 @@ import {
   timeStatus,
   soundStatus,
   volumeSection,
+  weatherSection,
+  weatherStatus,
 } from './controls';
 
 describe('keyAction', () => {
@@ -72,6 +74,16 @@ describe('keyAction: Q for quality', () => {
     expect(keyAction({ key: 't', code: 'KeyT', metaKey: true })).toBeNull();
   });
 
+  it('maps W, either case, and not when held or a tab is being closed', () => {
+    expect(keyAction({ key: 'w', code: 'KeyW' })).toBe('weather');
+    expect(keyAction({ key: 'W', code: 'KeyW' })).toBe('weather');
+    expect(keyAction({ key: 'ц', code: 'KeyW' })).toBe('weather');
+    // AZERTY types a Z there, which is nobody's.
+    expect(keyAction({ key: 'z', code: 'KeyW' })).toBeNull();
+    expect(keyAction({ key: 'w', code: 'KeyW', repeat: true })).toBeNull();
+    expect(keyAction({ key: 'w', code: 'KeyW', ctrlKey: true })).toBeNull();
+  });
+
   it('maps M, either case, and not when held or a window is being minimised', () => {
     expect(keyAction({ key: 'm', code: 'KeyM' })).toBe('sound');
     expect(keyAction({ key: 'M', code: 'KeyM' })).toBe('sound');
@@ -122,6 +134,20 @@ describe('the settings menu', () => {
     section.select('day');
     expect(calls).toEqual(['day']);
     expect(timeStatus('golden')).toBe('Time: Evening');
+  });
+
+  it('builds the weather section over the weather control, in one row, and says the weather chosen', () => {
+    const calls: string[] = [];
+    const section = weatherSection({ choice: 'rain', set: (next) => calls.push(next), cycle: () => {} });
+    expect([section.id, section.heading, section.current(), section.row]).toEqual(['weather', 'Weather', 'rain', true]);
+    expect(section.options.map((o) => [o, section.text(o)])).toEqual([
+      ['auto', 'Auto'],
+      ['clear', 'Clear'],
+      ['rain', 'Rain'],
+    ]);
+    section.select('clear');
+    expect(calls).toEqual(['clear']);
+    expect(weatherStatus('auto')).toBe('Weather: Auto');
   });
 
   it('builds the volume section over the sound control, in one row, and says whether the sound is on', () => {

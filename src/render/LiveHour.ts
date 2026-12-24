@@ -1,8 +1,7 @@
-import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP } from '../config';
-import type { Palette } from '../palette';
+import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP, WEATHER_STEP } from '../config';
 import type { Atmosphere } from './atmosphere/luts';
 import type { Engine } from './Engine';
-import { changesLight, copyHour, createHour, mixHoursInto, type HourBuffer } from './hours';
+import { changesLight, clearOf, createHour, createSkies, mixHoursInto, mixSkiesInto, type Hour, type HourBuffer, type SkiesBuffer } from './hours';
 import type { SkyLight } from './light/ibl';
 import { applyPalette, type Look } from './toon';
 import type { GlassReflection } from './tunnelGlass';
@@ -37,39 +36,57 @@ export interface HourParts {
  * colours stand still while those are made, so each is of one hour still, a little behind the rest. The sun
  * alone goes on, as the clouds do: a shadow that stopped would be seen to. But from the sun to the moon (#139) the light
  * changes its place in the dark between them, with the colours that put it out (hours.ts, handOver).
+ *
+ * The sky closes and opens over the hour (#189): an hour comes as two, under a clear sky and under a closed one
+ * (hours.ts, Skies), and the picture is as far between them as {@link overcast} says. So hour and
+ * weather each go their own way, and either may move while the other does. It moves in steps as the
+ * day does, and once it comes to rest the picture is exactly that sky's.
  */
 export class LiveHour {
   private readonly parts: HourParts;
-  /** The hour last asked for, and the one in force: written over, so an hour put is its asker's to change. */
-  private readonly wanted: HourBuffer;
+  /** The hour last asked for, and the one there now: written over, so an hour put is its asker's to change. */
+  private readonly wanted: SkiesBuffer;
+  private readonly skies: SkiesBuffer;
+  /** What is in force: the hour there now, as far closed over as the sky is. */
   private readonly inForce: HourBuffer;
   private asked = false;
+  /** How far the sky is closed over (0–1), as last told and a frame before, and what of it the colours and the light are made for. */
+  private cover: number;
+  private coverBefore: number;
+  private coverInForce: number;
+  private lightCover: number;
+  /** The rider's choice of a sky is on its way: it comes within seconds. */
+  private coverQuick = false;
   /** The day passing: the hours it is between, and how far the colours and the sun's bearing are from the one to the other. */
   private passing = false;
   private quick = false;
-  private from: Palette;
-  private to: Palette;
+  private from: Hour;
+  private to: Hour;
   private share = 0;
   private sun = 0;
   /** The share whose colours are in force, and the share and the bearing (degrees) the light was set out at. */
   private shareInForce = Number.NaN;
   private lightShare = Number.NaN;
   private lightSunDeg = Number.NaN;
-  /** The share the glass's picture of the carriage was last asked for at. */
+  /** The share, and the sky's cover, the glass's picture of the carriage was last asked for at. */
   private glassShare = Number.NaN;
+  private glassCover: number;
   private renewing = false;
   private count = 0;
 
-  constructor(parts: HourParts) {
+  /** `hour` and `overcast` are what the look was made at: by itself, its palette is the same under any sky. */
+  constructor(parts: HourParts, hour: Hour = parts.look.palette, overcast = 0) {
     this.parts = parts;
-    this.wanted = createHour(parts.look.palette);
+    this.wanted = createSkies(hour);
+    this.skies = createSkies(hour);
     this.inForce = createHour(parts.look.palette);
-    this.from = this.to = this.inForce;
+    this.from = this.to = this.skies;
+    this.cover = this.coverBefore = this.coverInForce = this.lightCover = this.glassCover = overcast;
   }
 
   /** Whether an hour is still waiting, or something of the one in force still to be renewed. */
   get busy(): boolean {
-    return this.asked || this.renewing;
+    return this.asked || this.renewing || this.cover !== this.coverInForce || this.coverInForce !== this.lightCover;
   }
 
   /** How many hours have been put in force since the start. */
@@ -82,8 +99,8 @@ export class LiveHour {
    * at the next frame that can take it up; a stopped one (paused, hidden) gets the whole of it now and
    * is drawn again. Allocates nothing.
    */
-  put(hour: Palette): void {
-    copyHour(hour, this.wanted);
+  put(hour: Hour): void {
+    mixSkiesInto(hour, hour, 0, this.wanted);
     this.asked = true;
     this.passing = false;
     if (!this.parts.engine.looping) this.settle();
@@ -98,7 +115,7 @@ export class LiveHour {
    * the light is made again as soon as it is made, the faces of one capture some frames of the way apart. The put at the end
    * makes all of it for its hour.
    */
-  pass(from: Palette, to: Palette, share: number, sun: number, quick = false): void {
+  pass(from: Hour, to: Hour, share: number, sun: number, quick = false): void {
     if (!this.passing || from !== this.from || to !== this.to) {
       this.passing = true;
       this.shareInForce = this.lightShare = this.lightSunDeg = this.glassShare = Number.NaN;
@@ -110,9 +127,17 @@ export class LiveHour {
     this.quick = quick;
   }
 
-  /** Write the hour in force, or the one waiting to be, over `out`. */
-  copyTo(out: HourBuffer): void {
-    copyHour(this.asked ? this.wanted : this.inForce, out);
+  /** How far the sky is closed over (0–1): tell it every frame, before {@link update}. Where the loop is stopped the picture is there at once, as for {@link put}. `quick` is for a sky the rider chose, on its way. */
+  overcast(amount: number, quick = false): void {
+    this.cover = amount;
+    this.coverQuick = quick;
+    if (!this.parts.engine.looping) this.settle();
+  }
+
+  /** Write the hour there now, or the one waiting to be, over `out`, under both skies. */
+  copyTo(out: SkiesBuffer): void {
+    const hour = this.asked ? this.wanted : this.skies;
+    mixSkiesInto(hour, hour, 0, out);
   }
 
   /** The frame's part of a change: call once a frame, before the sky's light and the carriage follow. Allocates nothing. */
@@ -120,7 +145,8 @@ export class LiveHour {
     const { engine, skyLight } = this.parts;
     if (this.asked) {
       if (!this.renewing && !skyLight.busy) this.begin();
-    } else if (this.passing) this.step();
+    } else if (this.passing || this.cover !== this.coverInForce || this.coverInForce !== this.lightCover) this.step();
+    this.coverBefore = this.cover;
     if (!this.renewing) return;
     engine.renewGrade();
     if (!engine.gradeBusy && !skyLight.busy) this.end();
@@ -134,71 +160,98 @@ export class LiveHour {
       while (engine.gradeBusy) engine.renewGrade();
       skyLight.finish();
       if (this.renewing) this.end();
-      if (!this.asked) break;
-      this.begin();
+      if (this.asked) this.begin();
+      else if (this.busy) this.enforce(this.skies);
+      else break;
     }
     engine.redraw();
   }
 
   private begin(): void {
-    const { look, atmosphere, engine } = this.parts;
     this.asked = false;
-    this.renewing = true;
     this.count++;
-    this.parts.skyLight.following = true;
-    copyHour(this.wanted, this.inForce);
+    this.enforce(this.wanted);
+  }
+
+  /** Put both skies of an hour in force, all of what they reach started. */
+  private enforce(hour: SkiesBuffer): void {
+    const { look, atmosphere, engine, skyLight } = this.parts;
+    this.renewing = true;
+    skyLight.following = true;
+    mixSkiesInto(hour, hour, 0, this.skies);
+    this.closeOver();
+    this.lightCover = this.coverInForce;
     applyPalette(look, this.inForce);
     atmosphere.setPalette(this.inForce);
     engine.setHour(this.inForce);
   }
 
-  /** The day's next step, if it has gone far enough for one. */
+  /** The hour there now, its sky as far closed as it is. */
+  private closeOver(): void {
+    mixHoursInto(this.skies.clear, this.skies.rainy, this.cover, this.inForce);
+    this.coverInForce = this.cover;
+  }
+
+  /** The day's next step, or the sky's, if it has gone far enough for one. */
   private step(): void {
     const { atmosphere, skyLight, engine } = this.parts;
-    const { inForce, share } = this;
+    const { inForce, skies, passing, share, cover } = this;
     skyLight.following = false;
-    const handOver = changesLight(this.from, this.to);
-    const sunDeg = handOver ? inForce.sunAzimuthDeg : this.from.sunAzimuthDeg + (this.to.sunAzimuthDeg - this.from.sunAzimuthDeg) * this.sun;
+    const from = clearOf(this.from);
+    const to = clearOf(this.to);
+    const own = !passing || changesLight(from, to);
+    const sunDeg = own ? inForce.sunAzimuthDeg : from.sunAzimuthDeg + (to.sunAzimuthDeg - from.sunAzimuthDeg) * this.sun;
     const moved = !(Math.abs(sunDeg - inForce.sunAzimuthDeg) < DAY_STEP.sunDeg);
-    if (this.quick) {
+    if ((passing && this.quick) || this.coverQuick) {
       // The table reads the grade as it bakes: whole before that moves on.
       while (engine.gradeBusy) engine.renewGrade();
-      this.colour(sunDeg, handOver);
+      this.colour(sunDeg, own);
       if (!this.renewing) this.renewLight(inForce.sunAzimuthDeg);
       return;
     }
+    // Come to rest, the sky is exactly as far closed as it is.
+    const resting = cover === this.coverBefore;
+    const due = (passing && !(Math.abs(share - this.shareInForce) < DAY_STEP.share)) || (cover !== this.coverInForce && (resting || Math.abs(cover - this.coverInForce) >= WEATHER_STEP));
     // The clouds' drift may have set the light out by itself: the table goes with it.
     if (skyLight.busy) {
       if (!this.renewing) this.renewLight(inForce.sunAzimuthDeg);
-    } else if (!this.renewing && !(Math.abs(share - this.shareInForce) < DAY_STEP.share)) {
-      this.colour(sunDeg, handOver);
-      if (!skyLight.dear || this.lightBehind(inForce.sunAzimuthDeg)) this.renewLight(inForce.sunAzimuthDeg);
+    } else if (!this.renewing && due) {
+      this.colour(sunDeg, own);
+      if (!skyLight.dear || this.lightBehind(inForce.sunAzimuthDeg, resting)) this.renewLight(inForce.sunAzimuthDeg);
       return;
     }
-    if (!moved) return;
-    inForce.sunAzimuthDeg = sunDeg;
-    atmosphere.setSun(sunDeg, inForce.sunElevationDeg);
-    if (!this.renewing && this.lightBehind(sunDeg)) this.renewLight(sunDeg);
+    if (moved) {
+      skies.clear.sunAzimuthDeg = skies.rainy.sunAzimuthDeg = inForce.sunAzimuthDeg = sunDeg;
+      atmosphere.setSun(sunDeg, inForce.sunElevationDeg);
+    }
+    if (!this.renewing && this.lightBehind(sunDeg, resting)) this.renewLight(sunDeg);
   }
 
   /** The colours and the sun of the share now, in force at the next draw; its bearing the mix's `own`, where the light changes. */
   private colour(sunDeg: number, own: boolean): void {
     const { look, atmosphere, engine } = this.parts;
-    const { inForce, share } = this;
-    mixHoursInto(this.from, this.to, share, inForce);
-    if (!own) inForce.sunAzimuthDeg = sunDeg;
-    // Between two hours, and only there, the ramp's bands blend.
-    const t = Math.min(Math.min(share, 1 - share) / DAY_RAMP_SOFT.over, 1);
-    inForce.rampSoft = Math.max(inForce.rampSoft, DAY_RAMP_SOFT.width * t * t * (3 - 2 * t));
-    this.shareInForce = share;
+    const { inForce, skies, share } = this;
+    if (this.passing) {
+      mixSkiesInto(this.from, this.to, share, skies);
+      // Between two hours, and only there, the ramp's bands blend.
+      const t = Math.min(Math.min(share, 1 - share) / DAY_RAMP_SOFT.over, 1);
+      const soft = DAY_RAMP_SOFT.width * t * t * (3 - 2 * t);
+      skies.clear.rampSoft = Math.max(skies.clear.rampSoft, soft);
+      skies.rainy.rampSoft = Math.max(skies.rainy.rampSoft, soft);
+      if (!own) skies.clear.sunAzimuthDeg = skies.rainy.sunAzimuthDeg = sunDeg;
+      this.shareInForce = share;
+    }
+    this.closeOver();
     applyPalette(look, inForce);
     atmosphere.setPalette(inForce);
     engine.setHour(inForce, false);
   }
 
-  private lightBehind(sunDeg: number): boolean {
+  /** Whether the light in force is too far from the colours', the sky's cover `resting` or on its way. */
+  private lightBehind(sunDeg: number, resting: boolean): boolean {
     const { share, sunDeg: turn } = DAY_LIGHT_STEP;
-    return !(Math.abs(this.shareInForce - this.lightShare) < share && Math.abs(sunDeg - this.lightSunDeg) < turn);
+    if (this.passing && !(Math.abs(this.shareInForce - this.lightShare) < share && Math.abs(sunDeg - this.lightSunDeg) < turn)) return true;
+    return resting && this.cover === this.coverInForce ? this.lightCover !== this.coverInForce : Math.abs(this.coverInForce - this.lightCover) >= share;
   }
 
   /** The dear things for the colours in force, over the next frames. */
@@ -206,15 +259,21 @@ export class LiveHour {
     this.renewing = true;
     this.lightShare = this.shareInForce;
     this.lightSunDeg = sunDeg;
+    this.lightCover = this.coverInForce;
     this.parts.skyLight.renew();
     this.parts.engine.startGrade();
   }
 
   private end(): void {
     this.renewing = false;
+    const passing = this.passing && !this.asked;
+    const moving = passing || this.cover !== this.coverInForce;
+    if (!moving) this.parts.skyLight.following = true;
     // By night the glass is seen in the open too, and Low's light is made ten times a second.
-    if (this.passing && !this.asked && Math.abs(this.shareInForce - this.glassShare) < DAY_LIGHT_STEP.share) return;
+    const { share } = DAY_LIGHT_STEP;
+    if (moving && !(passing && !(Math.abs(this.shareInForce - this.glassShare) < share)) && Math.abs(this.coverInForce - this.glassCover) < share) return;
     this.glassShare = this.shareInForce;
+    this.glassCover = this.coverInForce;
     this.parts.reflection.renew();
   }
 }

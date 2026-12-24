@@ -19,7 +19,8 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
-import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO, type Palette } from './palette';
+import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
+import type { Hour } from './render/hours';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
@@ -190,6 +191,8 @@ export interface DebugHandle {
   readonly weather: Weather & { readonly choice: WeatherChoice };
   /** Choose a weather, there at once. */
   setWeather(choice: WeatherChoice): void;
+  /** Close the sky over this far (0–1), in a view where no time passes. */
+  setOvercast(amount: number): void;
   /** The hours put in force since the start, and whether one is still under way. */
   readonly hour: { readonly changes: number; readonly busy: boolean };
   /**
@@ -453,10 +456,10 @@ export function installDebugHandle(
   sun?: Sun,
   skyLight?: SkyLight,
   hour?: LiveHour,
-  hourAt?: (t: number) => Palette,
+  hourAt?: (t: number) => Hour,
   clock?: DayClock,
   day?: PassingDay,
-  dayHours: readonly Palette[] = [],
+  dayHours: readonly Hour[] = [],
   weather?: WeatherClock,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
@@ -636,7 +639,13 @@ export function installDebugHandle(
       if (!weather) throw new Error('no weather');
       weather.choice = choice;
       weather.settle();
+      hour?.overcast(weather.overcast);
       engine.redraw();
+    },
+    setOvercast(amount: number) {
+      if (!weather) throw new Error('no weather');
+      weather.overcast = amount;
+      hour?.overcast(amount);
     },
     get hour() {
       return { changes: hour?.changes ?? 0, busy: hour?.busy ?? false };

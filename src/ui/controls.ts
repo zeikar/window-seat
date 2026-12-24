@@ -3,10 +3,11 @@ import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_HIDE_DELAY_MS } from '../config';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
 import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
+import { WEATHER_CHOICES, type WeatherChoice } from '../sim/Weather';
 
 // The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Sound, Settings and
-// Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, F). Settings opens a menu above
-// the bar, in sections (Quality, Time of day, Volume). The controls and the cursor
+// Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, W, F). Settings opens a menu above
+// the bar, in sections (Quality, Time of day, Weather, Volume). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
 // never while the menu is open. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
@@ -47,6 +48,16 @@ export interface TimeControl {
   cycle(): void;
 }
 
+/** The weather the settings menu sets and W cycles (render/weatherSetting.ts, WeatherSetting). */
+export interface WeatherControl {
+  /** The rider's choice: a weather held, or `auto`, the line's own. */
+  readonly choice: WeatherChoice;
+  /** Choose, putting it in force and keeping it for the next visit. */
+  set(choice: WeatherChoice): void;
+  /** Move to the next choice, the same way. */
+  cycle(): void;
+}
+
 /** The ride's sound, which the sound button and M turn on and off, and its volume (audio/SoundSetting.ts). */
 export interface SoundControl {
   /** The sound is on, or on its way. */
@@ -65,7 +76,7 @@ export interface SoundControl {
 // ---------------------------------------------------------------------------------------
 // Pure logic
 
-export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality' | 'time' | 'sound';
+export type KeyAction = 'pause' | 'fullscreen' | 'faster' | 'slower' | 'quality' | 'time' | 'weather' | 'sound';
 
 /** The parts of a `KeyboardEvent` the key map reads. */
 export interface KeyLike {
@@ -84,12 +95,13 @@ const LETTER_ACTIONS: readonly (readonly [letter: string, code: string, action: 
   ['m', 'KeyM', 'sound'],
   ['q', 'KeyQ', 'quality'],
   ['t', 'KeyT', 'time'],
+  ['w', 'KeyW', 'weather'],
 ];
 
 /**
  * The control a key press triggers, or null. Shortcuts with Ctrl, Cmd or Alt are left to the
- * browser (Cmd+F is find), and a held Space, F, M, Q or T does not repeat; Up / Down do. On
- * non-Latin layouts F, M, Q and T are matched by the physical key, except while an IME is composing.
+ * browser (Cmd+F is find), and a held Space, F, M, Q, T or W does not repeat; Up / Down do.
+ * On non-Latin layouts the letters are matched by the physical key, except while an IME is composing.
  */
 export function keyAction(event: KeyLike): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -280,6 +292,13 @@ export function timeStatus(choice: TimeChoice): string {
   return `Time: ${TIME_NAMES[choice]}`;
 }
 
+const WEATHER_NAMES: Readonly<Record<WeatherChoice, string>> = { auto: 'Auto', clear: 'Clear', rain: 'Rain' };
+
+/** What the weather reads as, for the settings button's tooltip and screen readers. */
+export function weatherStatus(choice: WeatherChoice): string {
+  return `Weather: ${WEATHER_NAMES[choice]}`;
+}
+
 /** What the sound reads as, for screen readers when M turns it on or off. */
 export function soundStatus(on: boolean): string {
   return `Sound: ${on ? 'on' : 'off'}`;
@@ -348,6 +367,19 @@ export function timeSection(time: TimeControl): SettingsSection<TimeChoice> {
     current: () => time.choice,
     text: (option) => TIME_NAMES[option],
     select: (option) => time.set(option),
+  };
+}
+
+/** The settings menu's weather section, over a weather control: one row, as the volume's. */
+export function weatherSection(weather: WeatherControl): SettingsSection<WeatherChoice> {
+  return {
+    id: 'weather',
+    heading: 'Weather',
+    options: WEATHER_CHOICES,
+    current: () => weather.choice,
+    text: (option) => WEATHER_NAMES[option],
+    select: (option) => weather.set(option),
+    row: true,
   };
 }
 
@@ -586,6 +618,8 @@ export interface ControlsOptions {
   readonly quality?: QualityControl | null;
   /** The time of day the menu sets and T cycles; null or omitted leaves both out. */
   readonly time?: TimeControl | null;
+  /** The weather the menu sets and W cycles; null or omitted leaves both out. */
+  readonly weather?: WeatherControl | null;
   /** The sound the sound button and M turn on and off; null or omitted leaves them and its volume out. */
   readonly sound?: SoundControl | null;
   readonly hideDelayMs?: number;
@@ -602,6 +636,8 @@ export interface Controls {
   cycleQuality(): void;
   /** Move to the next time of day (a no-op without a time control). */
   cycleTime(): void;
+  /** Move to the next weather (a no-op without a weather control). */
+  cycleWeather(): void;
   /** Turn the sound on or off (a no-op without a sound control). */
   toggleSound(): void;
   /** The settings menu is open. */
@@ -663,10 +699,12 @@ export function installControls(options: ControlsOptions): Controls {
 
   const quality = options.quality ?? null;
   const time = options.time ?? null;
+  const weather = options.weather ?? null;
   const sound = options.sound ?? null;
   const sections: SettingsSection[] = [];
   if (quality) sections.push(qualitySection(quality) as SettingsSection);
   if (time) sections.push(timeSection(time) as SettingsSection);
+  if (weather) sections.push(weatherSection(weather) as SettingsSection);
   if (sound) sections.push(volumeSection(sound) as SettingsSection);
   const soundButton = button(doc, 'ws-button', 'sound-button');
   soundButton.hidden = sound === null;
@@ -714,7 +752,7 @@ export function installControls(options: ControlsOptions): Controls {
     menu.append(group);
   }
 
-  // M, Q and T change a setting without the menu: say so to screen readers.
+  // M, Q, T and W change a setting without the menu: say so to screen readers.
   const status = doc.createElement('span');
   status.className = 'ws-visually-hidden';
   status.id = 'settings-status';
@@ -741,6 +779,7 @@ export function installControls(options: ControlsOptions): Controls {
       'Settings',
       ...(quality ? [`${qualityStatus(quality.choice, quality.preset)} (Q)`] : []),
       ...(time ? [`${timeStatus(time.choice)} (T)`] : []),
+      ...(weather ? [`${weatherStatus(weather.choice)} (W)`] : []),
     ].join(' · ');
     for (const { section, option, el } of items) {
       el.textContent = section.text(option);
@@ -860,6 +899,12 @@ export function installControls(options: ControlsOptions): Controls {
       render();
       status.textContent = timeStatus(time.choice);
     },
+    cycleWeather() {
+      if (!weather) return;
+      weather.cycle();
+      render();
+      status.textContent = weatherStatus(weather.choice);
+    },
     toggleSound() {
       if (!sound) return;
       sound.toggle();
@@ -936,6 +981,7 @@ export function installControls(options: ControlsOptions): Controls {
     else if (action === 'fullscreen') controls.toggleFullscreen();
     else if (action === 'quality') controls.cycleQuality();
     else if (action === 'time') controls.cycleTime();
+    else if (action === 'weather') controls.cycleWeather();
     else if (action === 'sound') controls.toggleSound();
     else controls.changeSpeed(action === 'faster' ? 1 : -1);
   };
