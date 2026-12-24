@@ -5,6 +5,7 @@ import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
+import { WET_GLSL } from './rain/wet';
 import { CREEP_GLSL, RELIEF_GLSL } from './relief';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
@@ -87,6 +88,7 @@ ${WATER_GLSL}
 ${RELIEF_GLSL}
 ${CREEP_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
+${WET_GLSL}
 
 void main() {
   // Derivatives first, in uniform control flow.
@@ -125,6 +127,7 @@ void main() {
     float shallow = max(exp(-max(vEdge, 0.0) * 0.04), clamp(1.2 * steep - 0.08, 0.0, 0.8));
     vec3 body = mix(uDeep, uShallow, shallow) * light + lift;
     color = waterShade(waterSlope(vLocal, uWave), ray, body, uFinish, uMirror, sunLit);
+    if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // Surf along the waterline, its edge rolling back and forth.
     float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
     float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - edgeWidth, uSurfWidth * (0.75 + wobble) + edgeWidth, vEdge);
@@ -144,6 +147,8 @@ void main() {
     vec3 verge = mix(uGrassMid, grass, 0.7) * mix(uFieldTint[0], uFieldTint[1], mix(1.0, 0.5, far));
     color = mix(meadow, verge, land) * light + lift;
   }
+  // Wet by the rain (render/rain/wet.ts).
+  if (uWet > 0.0 && vKind > 0.5) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

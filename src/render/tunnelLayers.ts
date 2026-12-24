@@ -570,33 +570,43 @@ vec3 stoneFace(vec3 at, out float moss) {
   return stone;
 }
 
+// The grass painted from above, from the line and from along it, by how the ground turns: on no slope is it drawn out.
+// A side is sampled only where it has a share.
+vec3 grassAt(vec3 at, vec3 n) {
+  vec3 turned = max(abs(n) - 0.3, 0.0);
+  turned /= turned.x + turned.y + turned.z;
+  vec3 grass = vec3(0.0); // palette-guard: not a colour
+  if (turned.y > 0.0) grass += texture2D(uMap, at.xz).rgb * turned.y;
+  if (turned.x > 0.0) grass += texture2D(uMap, at.zy).rgb * turned.x;
+  if (turned.z > 0.0) grass += texture2D(uMap, at.xy).rgb * turned.z;
+  return grass;
+}
+
 void main() {
   vec3 n = normalize(vNormalW);
   float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
-  // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
-  // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
-  float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
-  float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL)}, ${f(PORTAL_FACE_LATERAL + 5)}, vOnHill.z + wander);
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
-  // The grass painted from above, from the line and from along it, by how the ground turns: on no slope is it drawn out.
-  vec3 turned = max(abs(n) - 0.3, 0.0);
-  turned /= turned.x + turned.y + turned.z;
-  vec3 at = vOnHill * ${f(1 / FIELD_TILE_M)};
-  vec3 grass = texture2D(uMap, at.xz).rgb * turned.y + texture2D(uMap, at.zy).rgb * turned.x + texture2D(uMap, at.xy).rgb * turned.z;
-  vec3 base = uBaseColor * uGrassTint * grass;
+  vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
+  vec3 color;
   float ink = 0.0;
   if (vStone > 0.5) {
     float moss;
-    vec3 stone = stoneFace(vFace, moss);
-    base = mix(stone, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
-    wood = 0.0;
+    vec3 base = stoneFace(vFace, moss);
+    if (moss > 0.0) base = mix(base, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
+    color = base * light + lift;
     ink = uStoneInk;
-  }
-  vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
-  if (wood > 0.0) {
-    vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
-    float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
-    color = mix(color, treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)}, wood);
+  } else {
+    // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
+    // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
+    float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
+    float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL)}, ${f(PORTAL_FACE_LATERAL + 5)}, vOnHill.z + wander);
+    if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * light + lift;
+    if (wood > 0.0) {
+      vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
+      float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
+      vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)};
+      color = wood < 1.0 ? mix(color, tops, wood) : tops;
+    }
   }
   // The depth edges' mask, as a surface's (render/surface.ts).
   gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0 - ink * (1.0 + gl_FragCoord.w));

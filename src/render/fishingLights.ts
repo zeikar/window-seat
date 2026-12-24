@@ -64,7 +64,7 @@ export const fishingLightLayer: LayerKind<FarChunk> = {
               const at = { light: 'tube', moment, x: b.x - far.start, y: heightM, z: -b.lateral, clip: null } as const;
               const size = haloM * (b.lateral / 1000);
               writeGlow(mesh.instanceMatrix.array as Float32Array, i * 2, { ...at, shape: GLOW.halo, w: size, h: size, strength: strength * b.bright });
-              writeGlow(mesh.instanceMatrix.array as Float32Array, i * 2 + 1, { ...at, shape: GLOW.streak, w: size * 0.4, h: b.lateral * 0.3, strength: streak * b.bright, water: SEA_LIFT_M });
+              writeGlow(mesh.instanceMatrix.array as Float32Array, i * 2 + 1, { ...at, shape: GLOW.streak, w: size * 0.4, h: b.lateral * 0.3, strength: streak * b.bright, ground: SEA_LIFT_M });
             });
             mesh.count = boats.length * 2;
             mesh.visible = boats.length > 0;
