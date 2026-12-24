@@ -39,7 +39,7 @@ export interface Glow {
   strength: number;
   /** Where it may fall: x0, x1, z0, z1 (chunk-local); null for anywhere. */
   clip: readonly [number, number, number, number] | null;
-  /** How high the wet ground lies it is mirrored in (m); 0 by default. */
+  /** How high the water or the wet ground lies it is mirrored in (m); 0 by default. */
   ground?: number;
 }
 

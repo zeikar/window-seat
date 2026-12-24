@@ -1,0 +1,356 @@
+import type { BufferGeometry } from 'three';
+import { SHRINE_GATE } from '../config';
+import { hash01 } from '../sim/random';
+import { COAST_PART_SIZE, HARBOUR_LIGHT_M, type CoastPartKind } from '../world/coastFeatures';
+import { BLOCK_COPING_U, kawaraBandV } from './bake';
+import { housePaint, type HousePaint } from './houseAtlas';
+import { ShapeBuilder, type V3 } from './villages';
+
+/*
+ * The shapes of the coasts' own features (world/coastFeatures.ts): quays and moles, a net shed and
+ * a rack of drying nets, boats, tetrapods, a small light, rocks. All flat colours of the
+ * village atlas (render/houseAtlas.ts), made once per world and copied into the hamlet boundaries'
+ * mesh (render/hamletEdges.ts), so a coast's features cost one draw where they stand and no material.
+ *
+ * They are seen from 50 m and more, so what counts is each one's outline, its lit top against its
+ * shaded side, and the dark line where it meets the water.
+ */
+
+type Paint = HousePaint | 'concrete' | 'vermilion';
+
+function uvOf(paint: Paint): readonly [number, number] {
+  if (paint === 'concrete') {
+    const [v0, v1] = kawaraBandV('blocks');
+    return [BLOCK_COPING_U, (v0 + v1) / 2];
+  }
+  if (paint === 'vermilion') {
+    const [v0, v1] = kawaraBandV('vermilion');
+    return [0.4, (v0 + v1) / 2];
+  }
+  return housePaint(paint);
+}
+
+/** A flat face of one colour. */
+function face(b: ShapeBuilder, points: readonly V3[], paint: Paint, facing: V3): void {
+  const uv = uvOf(paint);
+  b.face(points, points.map(() => uv), facing);
+}
+
+/** A box over [x0, x1] × [z0, z1] from y0 to y1, its sides leaning in by `batter` at the top, without its underside. */
+function box(b: ShapeBuilder, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, side: Paint, top: Paint = side, batter = 0): void {
+  const p = (x: number, y: number, z: number): V3 => [x, y, z];
+  const k = batter;
+  face(b, [p(x0, y0, z1), p(x1, y0, z1), p(x1 - k, y1, z1 - k), p(x0 + k, y1, z1 - k)], side, [0, 0, 1]);
+  face(b, [p(x0, y0, z0), p(x1, y0, z0), p(x1 - k, y1, z0 + k), p(x0 + k, y1, z0 + k)], side, [0, 0, -1]);
+  face(b, [p(x0, y0, z0), p(x0, y0, z1), p(x0 + k, y1, z1 - k), p(x0 + k, y1, z0 + k)], side, [-1, 0, 0]);
+  face(b, [p(x1, y0, z0), p(x1, y0, z1), p(x1 - k, y1, z1 - k), p(x1 - k, y1, z0 + k)], side, [1, 0, 0]);
+  face(b, [p(x0 + k, y1, z0 + k), p(x1 - k, y1, z0 + k), p(x1 - k, y1, z1 - k), p(x0 + k, y1, z1 - k)], top, [0, 1, 0]);
+}
+
+/** A run of concrete 10 m long: its foot dark with weed, its body, and a paler coping with a joint at either end. */
+function block(kind: 'quay' | 'mole' | 'breakwater'): BufferGeometry {
+  const b = new ShapeBuilder();
+  const [hx, hz, height] = COAST_PART_SIZE[kind];
+  const foot = kind === 'quay' ? 0.3 : 0.45;
+  const lip = 0.24;
+  box(b, -hx, hx, -hz + 0.12, hz - 0.12, -0.5, foot, 'capIbushi');
+  box(b, -hx, hx, -hz + 0.12, hz - 0.12, foot, height - lip, 'stone');
+  box(b, -hx + 0.04, hx - 0.04, -hz, hz, height - lip, height, 'concrete');
+  if (kind === 'mole') {
+    // Bollards, and tyres hung along the side the boats lie at.
+    for (const x of [-2.6, 2.6]) box(b, x - 0.16, x + 0.16, hz - 0.75, hz - 0.4, height, height + 0.42, 'footing', 'footing', 0.03);
+    for (const x of [-3.6, -1.2, 1.2, 3.6]) box(b, x - 0.32, x + 0.32, hz - 0.1, hz + 0.1, height - 0.95, height - 0.3, 'solar');
+  }
+  if (kind === 'breakwater') box(b, -hx, hx, -hz + 0.1, -hz + 0.8, height, height + 0.75, 'concrete');
+  return b.geometry();
+}
+
+/** A net shed: weathered sheet walls under a shallow gable of red sheet, its front half open on the dark, fish boxes by the door. */
+function shed(): BufferGeometry {
+  const b = new ShapeBuilder();
+  const [hx, hz, height] = [4.3, 2.5, 4.1];
+  const eave = 2.75;
+  box(b, -hx, hx, -hz, hz, 0, 0.25, 'footing');
+  // The walls, and the open bay in the front.
+  const bay = [-3.7, 0.3] as const;
+  face(b, [[-hx, 0.25, -hz], [hx, 0.25, -hz], [hx, eave, -hz], [-hx, eave, -hz]], 'tin', [0, 0, -1]);
+  face(b, [[-hx, 0.25, hz], [bay[0], 0.25, hz], [bay[0], eave, hz], [-hx, eave, hz]], 'tin', [0, 0, 1]);
+  face(b, [[bay[1], 0.25, hz], [hx, 0.25, hz], [hx, eave, hz], [bay[1], eave, hz]], 'tin', [0, 0, 1]);
+  face(b, [[bay[0], 2.35, hz], [bay[1], 2.35, hz], [bay[1], eave, hz], [bay[0], eave, hz]], 'tin', [0, 0, 1]);
+  face(b, [[bay[0], 0.25, hz - 0.5], [bay[1], 0.25, hz - 0.5], [bay[1], 2.35, hz - 0.5], [bay[0], 2.35, hz - 0.5]], 'woodDark', [0, 0, 1]);
+  for (const [x, s] of [[bay[0], 1], [bay[1], -1]] as const) face(b, [[x, 0.25, hz - 0.5], [x, 0.25, hz], [x, 2.35, hz], [x, 2.35, hz - 0.5]], 'woodDark', [s, 0, 0]);
+  // What hangs and stands in it.
+  box(b, -3.3, -2.1, hz - 0.45, hz - 0.1, 0.25, 1.15, 'washBlue');
+  box(b, -1.9, -1, hz - 0.45, hz - 0.1, 0.25, 0.85, 'flowerYellow');
+  for (const s of [-1, 1]) {
+    face(b, [[s * hx, 0.25, -hz], [s * hx, 0.25, hz], [s * hx, eave, hz], [s * hx, eave, -hz]], 'tin', [s, 0, 0]);
+    face(b, [[s * hx, eave, -hz], [s * hx, eave, hz], [s * hx, height - 0.1, 0]], 'tin', [s, 0, 0]);
+  }
+  // A window beside the bay.
+  face(b, [[1.5, 1.2, hz + 0.02], [3.2, 1.2, hz + 0.02], [3.2, 2.1, hz + 0.02], [1.5, 2.1, hz + 0.02]], 'solar', [0, 0, 1]);
+  for (const s of [-1, 1]) {
+    const [ex, ez] = [hx + 0.35, hz + 0.45];
+    const low = eave - 0.16;
+    face(b, [[-ex, low, s * ez], [ex, low, s * ez], [ex, height, 0], [-ex, height, 0]], 'capTinRed', [0, 1, 0]);
+    face(b, [[-ex, low - 0.1, s * ez], [ex, low - 0.1, s * ez], [ex, height - 0.1, 0], [-ex, height - 0.1, 0]], 'woodDark', [0, -1, 0]);
+    face(b, [[-ex, low - 0.1, s * ez], [ex, low - 0.1, s * ez], [ex, low, s * ez], [-ex, low, s * ez]], 'woodDark', [0, 0, s]);
+    for (const e of [-1, 1]) face(b, [[e * ex, low - 0.1, s * ez], [e * ex, low, s * ez], [e * ex, height, 0], [e * ex, height - 0.1, 0]], 'woodDark', [e, 0, 0]);
+  }
+  // Boxes and a float or two beside it.
+  box(b, 3, 3.9, hz + 0.2, hz + 0.8, 0, 0.42, 'washWhite');
+  box(b, 3.1, 3.95, hz + 0.25, hz + 0.75, 0.42, 0.8, 'washBlue');
+  return b.geometry();
+}
+
+/** Nets hung to dry over a rope between three posts: two of them, blue and green, sagging from the rope and gathered in folds. */
+function rack(): BufferGeometry {
+  const b = new ShapeBuilder();
+  const posts = [-4, 0.1, 4] as const;
+  for (const x of posts) box(b, x - 0.06, x + 0.06, -0.06, 0.06, 0, 2.3, 'woodDark');
+  const n = 7;
+  for (const [k, paint] of [[0, 'washBlue'], [1, 'tin']] as const) {
+    const [x0, x1] = [posts[k]! + 0.12, posts[k + 1]! - 0.12];
+    // Along it: where it is, how high its rope and its hem hang, and how far the fold stands out.
+    const at = (i: number): { x: number; rope: number; hem: number; out: number } => {
+      const t = i / n;
+      const sag = 4 * t * (1 - t);
+      return { x: x0 + (x1 - x0) * t, rope: 2.22 - 0.42 * sag, hem: (k === 0 ? 1.15 - 0.85 * sag : 0.5 + 0.5 * sag) + 0.16 * (i % 2), out: i % 2 ? 0.3 : 0.1 };
+    };
+    for (let i = 0; i < n; i++) {
+      const [p, q] = [at(i), at(i + 1)];
+      for (const s of [-1, 1]) face(b, [[p.x, p.hem, s * p.out], [q.x, q.hem, s * q.out], [q.x, q.rope, s * 0.05], [p.x, p.rope, s * 0.05]], paint, [0, 0, s]);
+    }
+  }
+  return b.geometry();
+}
+
+/** A hull lofted through its stations, bow at +x: [x, half width at the rail, at the chine, the rail's height, the chine's]. */
+function hull(b: ShapeBuilder, stations: readonly (readonly [number, number, number, number, number])[], boot: Paint, side: Paint, stripe: Paint, deckDrop: number, deck: Paint): void {
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const [xa, wa, ca, ra, ka] = stations[i]!;
+    const [xb, wb, cb, rb, kb] = stations[i + 1]!;
+    for (const s of [-1, 1]) {
+      const out: V3 = [0.15, 0, s];
+      const band = 0.72;
+      const [ma, mb] = [ca + (wa - ca) * band, cb + (wb - cb) * band];
+      const [ya, yb] = [ka + (ra - ka) * band, kb + (rb - kb) * band];
+      face(b, [[xa, -0.3, s * ca * 0.86], [xb, -0.3, s * cb * 0.86], [xb, kb, s * cb], [xa, ka, s * ca]], boot, out);
+      face(b, [[xa, ka, s * ca], [xb, kb, s * cb], [xb, yb, s * mb], [xa, ya, s * ma]], side, out);
+      face(b, [[xa, ya, s * ma], [xb, yb, s * mb], [xb, rb, s * wb], [xa, ra, s * wa]], stripe, out);
+      // The bulwark's inside, seen over the near rail.
+      face(b, [[xa, ra, s * wa], [xb, rb, s * wb], [xb, rb - deckDrop, s * wb * 0.93], [xa, ra - deckDrop, s * wa * 0.93]], side, [0, 0.2, -s]);
+    }
+    face(b, [[xa, ra - deckDrop, -wa * 0.93], [xb, rb - deckDrop, -wb * 0.93], [xb, rb - deckDrop, wb * 0.93], [xa, ra - deckDrop, wa * 0.93]], deck, [0, 1, 0]);
+  }
+  const [x, w, c, r, k] = stations[0]!;
+  face(b, [[x, -0.3, -c * 0.86], [x, -0.3, c * 0.86], [x, k, c], [x, k, -c]], boot, [-1, 0, 0]);
+  face(b, [[x, k, -c], [x, k, c], [x, r, w], [x, r, -w]], side, [-1, 0, 0]);
+}
+
+/** A small inshore fishing boat: a long low white hull whose bow sweeps up, a blue band under its rail, the wheelhouse aft, a mast with its lamps. */
+function boat(blue: boolean): BufferGeometry {
+  const b = new ShapeBuilder();
+  const [boot, side, stripe]: readonly Paint[] = blue ? ['capIbushi', 'washBlue', 'washWhite'] : ['capTinRed', 'washWhite', 'washBlue'];
+  hull(b, [[-4.9, 1.25, 1.05, 1.05, 0.22], [-2.6, 1.5, 1.25, 0.98, 0.22], [0.4, 1.5, 1.2, 1.12, 0.24], [2.8, 1.15, 0.78, 1.5, 0.3], [4.3, 0.55, 0.26, 2, 0.42], [5.2, 0.04, 0.03, 2.42, 0.62]], boot!, side!, stripe!, 0.42, 'gutterGrey');
+  // The wheelhouse: white, a dark band of windows round it, a roof that reaches out.
+  box(b, -3.1, -0.9, -0.92, 0.92, 0.55, 1.75, 'washWhite');
+  box(b, -3.08, -0.92, -0.9, 0.9, 1.75, 2.35, 'solar', 'solar', 0.04);
+  for (const x of [-3.1, -2.02, -0.98]) for (const s of [-1, 1]) box(b, x, x + 0.1, s * 0.88 - 0.05, s * 0.88 + 0.05, 1.75, 2.35, 'washWhite');
+  box(b, -3.35, -0.6, -1.05, 1.05, 2.35, 2.5, 'washWhite');
+  // The mast and its boom, and a rail of lamps forward.
+  box(b, -2.35, -2.23, -0.06, 0.06, 2.5, 5.3, 'steel');
+  box(b, -2.75, -1.85, -0.04, 0.04, 4.3, 4.38, 'steel');
+  box(b, 1.5, 1.6, -0.05, 0.05, 0.7, 3.1, 'steel');
+  box(b, -0.7, 1.6, -0.035, 0.035, 2.98, 3.05, 'steel');
+  for (const x of [-0.3, 0.3, 0.9]) box(b, x - 0.1, x + 0.1, -0.1, 0.1, 2.68, 2.96, 'washWhite');
+  // Gear on the deck: a net's heap, orange floats.
+  box(b, 0.3, 1.9, -0.75, 0.6, 0.65, 1.2, 'tin', 'tin', 0.24);
+  box(b, 2.2, 2.7, -0.3, 0.25, 0.95, 1.4, 'pot', 'pot', 0.1);
+  return b.geometry();
+}
+
+/** An open skiff drawn up on the sand. */
+function skiff(): BufferGeometry {
+  const b = new ShapeBuilder();
+  hull(b, [[-2.5, 0.72, 0.58, 0.72, 0.16], [-0.6, 0.86, 0.66, 0.66, 0.14], [1.3, 0.62, 0.38, 0.8, 0.18], [2.7, 0.04, 0.03, 1.1, 0.4]], 'washBlue', 'washWhite', 'washBlue', 0.34, 'wood');
+  for (const x of [-1.5, 0.2]) box(b, x - 0.14, x + 0.14, -0.7, 0.7, 0.42, 0.52, 'wood');
+  return b.geometry();
+}
+
+/** A tetrapod: four blunt legs from one middle, tipped over in one of three ways, on the ground at y = 0. */
+function tetrapod(way: number): BufferGeometry {
+  const b = new ShapeBuilder();
+  const third = Math.sqrt(8) / 3;
+  const legs: V3[] = [[0, 1, 0], ...[0, 1, 2].map((i): V3 => [third * Math.cos((i * 2 * Math.PI) / 3), -1 / 3, third * Math.sin((i * 2 * Math.PI) / 3)])];
+  const tilt = [0, 0.75, 1.25][way]!;
+  const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
+  const turn = ([x, y, z]: V3): V3 => [x * c - y * s, x * s + y * c, z];
+  const [long, fat, thin] = [1.18, 0.5, 0.33];
+  const sides = 5;
+  // How low its legs reach, so that it stands on them.
+  const middle = -Math.min(...legs.map((l) => turn(l)[1])) * long + 0.2;
+  for (const l of legs) {
+    const d = turn(l);
+    const flat: V3 = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const cross = (p: V3, q: V3): V3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const e0 = cross(d, flat);
+    const len = Math.hypot(...e0);
+    const e: V3 = [e0[0] / len, e0[1] / len, e0[2] / len];
+    const g = cross(d, e);
+    const ring = (k: number, r: number): V3[] =>
+      Array.from({ length: sides }, (_, i) => {
+        const a = (i / sides) * 2 * Math.PI;
+        return [0, 1, 2].map((j) => d[j]! * k + (e[j]! * Math.cos(a) + g[j]! * Math.sin(a)) * r + (j === 1 ? middle : 0)) as unknown as V3;
+      });
+    const [foot, end] = [ring(0.12, fat), ring(long, thin)];
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      const out = [0, 1, 2].map((k) => foot[i]![k]! + foot[j]![k]! - 2 * (d[k]! * 0.12 + (k === 1 ? middle : 0))) as unknown as V3;
+      face(b, [foot[i]!, foot[j]!, end[j]!, end[i]!], out[1] < -0.35 ? 'stone' : 'concrete', out);
+    }
+    face(b, [end[0]!, end[1]!, end[2]!, end[3]!], 'concrete', d);
+    face(b, [end[0]!, end[3]!, end[4]!], 'concrete', d);
+  }
+  return b.geometry();
+}
+
+/** A harbour light: a small round tower, red or white, on a concrete foot, with a rail and its lantern on top. */
+function light(red: boolean): BufferGeometry {
+  const b = new ShapeBuilder();
+  const body: Paint = red ? 'vermilion' : 'washWhite';
+  const sides = 8;
+  const drum = (r0: number, r1: number, y0: number, y1: number, paint: Paint, top = false): void => {
+    const at = (r: number, y: number, i: number): V3 => [r * Math.cos((i / sides) * 2 * Math.PI), y, r * Math.sin((i / sides) * 2 * Math.PI)];
+    for (let i = 0; i < sides; i++) {
+      const m = at(1, 0, i + 0.5);
+      face(b, [at(r0, y0, i), at(r0, y0, i + 1), at(r1, y1, i + 1), at(r1, y1, i)], paint, m);
+      if (top) face(b, [at(r1, y1, i), at(r1, y1, i + 1), [0, y1, 0]], paint, [0, 1, 0]);
+    }
+  };
+  drum(0.8, 0.8, 0, 0.5, 'concrete', true);
+  drum(0.5, 0.36, 0.5, 4.2, body);
+  drum(0.62, 0.62, 4.2, 4.34, body, true);
+  for (let i = 0; i < 4; i++) {
+    const a = ((i + 0.5) / 4) * 2 * Math.PI;
+    const [x, z] = [0.56 * Math.cos(a), 0.56 * Math.sin(a)];
+    box(b, x - 0.03, x + 0.03, z - 0.03, z + 0.03, 4.34, 4.95, body);
+  }
+  drum(0.24, 0.24, 4.34, 4.7, 'washWhite');
+  drum(0.2, 0.2, HARBOUR_LIGHT_M - 0.25, HARBOUR_LIGHT_M + 0.2, 'solar');
+  drum(0.34, 0.05, HARBOUR_LIGHT_M + 0.2, 5.6, body, true);
+  return b.geometry();
+}
+
+/**
+ * A rock out of the sea: rings drawn in from its foot to its top, buttresses and clefts running up the
+ * whole of it, higher at one end. Dark and wet at the waterline, its faces bare; a big one's top is green, the
+ * green hanging lower down some of its clefts.
+ */
+function rock(kind: 'crag' | 'rock'): BufferGeometry {
+  const b = new ShapeBuilder();
+  const [hx, hz, height] = COAST_PART_SIZE[kind];
+  const big = kind === 'crag';
+  const sides = big ? 28 : 8;
+  const rings: readonly (readonly [number, number])[] = big
+    ? [[0.97, 0], [0.98, 0.12], [0.84, 0.34], [0.88, 0.5], [0.7, 0.72], [0.62, 0.86], [0.26, 0.99]]
+    : [[0.92, 0], [0.86, 0.36], [0.62, 0.78], [0.3, 0.97]];
+  const r = (i: number, k: number): number => hash01(big ? 41 : 43, (i % sides) + k * 64, 0x19831);
+  const point = (k: number, i: number): V3 => {
+    const a = (i / sides) * 2 * Math.PI;
+    const [out, up] = rings[k]!;
+    const cleft = r(i, 9) < 0.3 ? 0.7 : 0.84 + 0.16 * r(i, 10);
+    const reach = out * (k < rings.length - 2 ? cleft : 0.9) * (0.91 + 0.15 * r(i, k + 1));
+    // It falls away towards its lower end.
+    const tall = big ? 1 - 0.3 * Math.max(Math.cos(a), 0) * out : 1;
+    return [hx * reach * Math.cos(a), k === 0 ? -0.4 : up * height * tall * (0.86 + 0.18 * r(i, k + 20)), hz * reach * Math.sin(a)];
+  };
+  const wet = big ? 1 : 0.62;
+  // How low the green hangs over each side of it.
+  const green = (i: number): number => (big ? height * (0.5 + 0.3 * r(i, 40)) : Infinity);
+  const colour = (y: number, i: number): Paint => {
+    if (y < wet) return 'capIbushi';
+    if (y > green(i)) return y > height * 0.8 || r(i, 50) < 0.4 ? 'leaf' : 'leafDark';
+    // Clefts in shade, and the faces between them bare or weathered.
+    if (Math.min(r(i, 9), r(i + 1, 9)) < 0.3) return r(i, 9) < 0.3 ? 'capSilver' : 'footing';
+    return r(i, 31 + Math.floor(y / 2.4)) < 0.35 ? 'mortar' : 'stone';
+  };
+  for (let k = 0; k + 1 < rings.length; k++) {
+    for (let i = 0; i < sides; i++) {
+      const [p, q, s, t] = [point(k, i), point(k, i + 1), point(k + 1, i + 1), point(k + 1, i)];
+      const m = ((i + 0.5) / sides) * 2 * Math.PI;
+      const facing: V3 = [Math.cos(m), 0.4, Math.sin(m)];
+      const paint = colour((p[1] + q[1] + s[1] + t[1]) / 4, i);
+      // The four corners do not lie in a plane: two faces, split one way and the other.
+      for (const f of (i + k) % 2 ? [[p, q, s], [p, s, t]] : [[p, q, t], [q, s, t]]) face(b, f, paint, facing);
+    }
+  }
+  const last = rings.length - 1;
+  for (let i = 0; i < sides; i++) face(b, [point(last, i), point(last, i + 1), [0, height, 0]], big ? 'leaf' : 'stone', [0, 1, 0]);
+  return b.geometry();
+}
+
+/** The gate on its ledge in the sea: two pillars leaning in a little on dark feet, a tie beam, and a top beam whose ends rise under a dark cap. */
+function gate(): BufferGeometry {
+  const { span, width, height } = SHRINE_GATE;
+  const b = new ShapeBuilder();
+  const half = span / 2;
+  const post = 0.17;
+  for (const s of [-1, 1]) {
+    box(b, s * half - 0.27, s * half + 0.27, -0.27, 0.27, -0.4, 0.4, 'footing');
+    const lean = 0.12;
+    const at = (x: number, y: number, z: number): V3 => [s * half + x * post - (s * lean * y) / height, y, z * post];
+    const top = height - 0.45;
+    for (const [nx, nz] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      const e = [nz, -nx] as const;
+      face(b, [at(nx + e[0], 0.4, nz + e[1]), at(nx - e[0], 0.4, nz - e[1]), at(nx - e[0], top, nz - e[1]), at(nx + e[0], top, nz + e[1])], 'vermilion', [nx, 0, nz]);
+    }
+  }
+  box(b, -half - 0.4, half + 0.4, -0.09, 0.09, height - 1.2, height - 0.94, 'vermilion');
+  box(b, -0.12, 0.12, -0.08, 0.08, height - 0.94, height - 0.45, 'vermilion');
+  // The top beam in three lengths, its outer ones rising, under its cap.
+  const tip = width / 2;
+  for (const [x0, x1, r0, r1] of [[-tip, -half, 0.2, 0], [-half, half, 0, 0], [half, tip, 0, 0.2]] as const) {
+    for (const [lo, hi, z, paint] of [[-0.45, -0.17, 0.17, 'vermilion'], [-0.17, 0, 0.27, 'capIbushi']] as const) {
+      const p = (x: number, y: number, r: number, k: number): V3 => [x, height + y + r - 0.2, k * z];
+      for (const k of [-1, 1]) face(b, [p(x0, lo, r0, k), p(x1, lo, r1, k), p(x1, hi, r1, k), p(x0, hi, r0, k)], paint, [0, 0, k]);
+      face(b, [p(x0, hi, r0, 1), p(x1, hi, r1, 1), p(x1, hi, r1, -1), p(x0, hi, r0, -1)], paint, [0, 1, 0]);
+      face(b, [p(x0, lo, r0, 1), p(x1, lo, r1, 1), p(x1, lo, r1, -1), p(x0, lo, r0, -1)], paint, [0, -1, 0]);
+      for (const [x, r, n] of [[x0, r0, -1], [x1, r1, 1]] as const) face(b, [p(x, lo, r, -1), p(x, lo, r, 1), p(x, hi, r, 1), p(x, hi, r, -1)], paint, [n, 0, 0]);
+    }
+  }
+  return b.geometry();
+}
+
+/** A part's shape: its foot's middle at the origin, its front along +z, a boat's bow along +x. */
+export function coastPartGeometry(kind: CoastPartKind): BufferGeometry {
+  switch (kind) {
+    case 'quay':
+    case 'mole':
+    case 'breakwater':
+      return block(kind);
+    case 'net-shed':
+      return shed();
+    case 'net-rack':
+      return rack();
+    case 'boat':
+    case 'boat-blue':
+      return boat(kind === 'boat-blue');
+    case 'skiff':
+      return skiff();
+    case 'tetrapod-a':
+      return tetrapod(0);
+    case 'tetrapod-b':
+      return tetrapod(1);
+    case 'tetrapod-c':
+      return tetrapod(2);
+    case 'light-red':
+      return light(true);
+    case 'light-white':
+      return light(false);
+    case 'crag':
+    case 'rock':
+      return rock(kind);
+    case 'sea-gate':
+      return gate();
+  }
+}

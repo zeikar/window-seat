@@ -33,6 +33,7 @@ import {
   type LayerFrame,
   type LayerKind,
 } from './ChunkBuilder';
+import { Birds } from './birds';
 import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
 import { OtherTrain } from './otherTrain';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
@@ -171,6 +172,8 @@ export class World {
   readonly far: ChunkStreamer<FarSlot>;
   /** The train met at a passing loop (render/otherTrain.ts). */
   readonly otherTrain: OtherTrain;
+  /** The birds in view (render/birds.ts), beyond the wall in a tunnel, as the middle band is. */
+  readonly birds: Birds;
   private readonly kit: ChunkKit;
   private density: number;
   /** The layer kinds' factories, updated every frame and disposed with the world. */
@@ -252,6 +255,8 @@ export class World {
     setShadowFlags(this.bands.middle);
     this.otherTrain = new OtherTrain(context);
     this.object.add(this.otherTrain.object);
+    this.birds = new Birds(context, seed, this.density);
+    this.bands.middle.add(this.birds.object);
   }
 
   /**
@@ -267,6 +272,7 @@ export class World {
     this.frame.distance = distance;
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
+    this.birds.update(distance, this.frame.time);
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);
     const factories = this.layerFactories;
     if (factories.length > 0) {
@@ -298,6 +304,7 @@ export class World {
     if (d === this.density) return;
     this.density = d;
     this.near.rebuild();
+    this.birds.setPoleDensity(d);
   }
 
   get stats(): WorldStats {
@@ -310,6 +317,7 @@ export class World {
 
   dispose(): void {
     this.otherTrain.dispose();
+    this.birds.dispose();
     for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) slot.dispose();
     for (const factory of this.layerFactories) {
       for (const caster of factory.casters ?? []) caster.dispose();
