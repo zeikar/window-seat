@@ -128,6 +128,18 @@ describe("a crossing's bell", () => {
     expect(loudness(ahead, 13, 14)).toBeLessThan(1e-4);
   });
 
+  it('is gone soon after it came: behind shut windows most of it is within some 35 m either side', () => {
+    const heard = ride(line, 1000 - 6 * CRUISE_SPEED, 12);
+    const at = (metres: number): number => {
+      const t = 6 + metres / CRUISE_SPEED;
+      return loudness(heard.left, t - 0.5, t + 0.5) + loudness(heard.right, t - 0.5, t + 0.5);
+    };
+    for (const side of [-1, 1]) {
+      expect(at(side * 35)).toBeLessThan(at(0) / 3);
+      expect(at(side * 70)).toBeLessThan(at(0) / 9);
+    }
+  });
+
   it('is silent far off, and where there is none', () => {
     const { left } = ride(line, 1000 - 45 * CRUISE_SPEED, 5);
     expect(left.every((x) => x === 0)).toBe(true);

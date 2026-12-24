@@ -7,12 +7,15 @@ import type { Hour } from '../stop/insects';
 /** Sound goes this far in a second (m). */
 export const SOUND_MPS = 343;
 
-/** What the shut windows let in of the open: little above this. */
-export const GLASS_HZ = 2700;
+/** What the shut windows let in of the open: little above this. The train is the nearest thing by far. */
+export const GLASS_HZ = 2200;
 
 /**
  * A level crossing's bell: an electric one, two notes struck together from a horn on the signal post, in
  * odd overtones that die away at their own pace. It strikes each time the lamps change over.
+ * - `level`: as loud as it gets;
+ * - `falls`: how fast it goes with the distance from there: 1 as in the open air, more here, behind shut
+ *   windows and over the train's own noise: it comes, passes and is gone;
  * - `notes`: a little over a semitone apart, which is what makes it sour;
  * - `overtones`: which, how loud, and how fast each dies away (to 1/e);
  * - `struck`: how fast a stroke comes up;
@@ -21,7 +24,8 @@ export const GLASS_HZ = 2700;
  *   `out` from the window, how loud, how much it is out of tune, and how late it strikes.
  */
 export const BELL = {
-  level: 0.29,
+  level: 0.19,
+  falls: 1.5,
   notes: [700, 750],
   overtones: [
     { times: 1, level: 1, decay: 0.27 },
@@ -52,13 +56,13 @@ export const BELL = {
 export const TUNNEL = {
   ahead: 6,
   reach: 7,
-  echo: { paths: [0.0193, 0.0267, 0.0331, 0.0397, 0.0463, 0.0539, 0.0613, 0.0709], dies: 0.7, dull: 1600, level: 0.34 },
+  echo: { paths: [0.0193, 0.0267, 0.0331, 0.0397, 0.0463, 0.0539, 0.0613, 0.0709], dies: 0.7, dull: 1600, level: 0.24 },
   roar: [
-    { hz: 82, q: 0.8, level: 0.035 },
-    { hz: 200, q: 0.7, level: 0.145 },
-    { hz: 470, q: 0.7, level: 0.16 },
-    { hz: 950, q: 0.7, level: 0.045 },
-    { hz: 2100, q: 0.7, level: 0.018 },
+    { hz: 82, q: 0.8, level: 0.022 },
+    { hz: 200, q: 0.7, level: 0.087 },
+    { hz: 470, q: 0.7, level: 0.096 },
+    { hz: 950, q: 0.7, level: 0.027 },
+    { hz: 2100, q: 0.7, level: 0.011 },
   ],
   soft: 1300,
   growth: 1.6,
@@ -89,12 +93,12 @@ export const BRIDGE = {
   ],
   apart: 0.06,
   soft: 1700,
-  rolling: 0.23,
-  struck: 1.1,
+  rolling: 0.183,
+  struck: 0.875,
   growth: 1.3,
   swell: 0.35,
   edge: 1.6,
-  abutment: { hz: 105, q: 0.9, swells: 0.007, dies: 0.05, level: 5.5, uneven: 0.6 },
+  abutment: { hz: 105, q: 0.9, swells: 0.007, dies: 0.05, level: 4.4, uneven: 0.6 },
 } as const;
 
 /**
@@ -105,13 +109,13 @@ export const PLATFORM = {
   ahead: 4,
   reach: 4.5,
   rush: [
-    { hz: 420, q: 0.8, level: 0.11 },
-    { hz: 1150, q: 0.7, level: 0.02 },
-    { hz: 2500, q: 0.7, level: 0.004 },
+    { hz: 420, q: 0.8, level: 0.07 },
+    { hz: 1150, q: 0.7, level: 0.0126 },
+    { hz: 2500, q: 0.7, level: 0.0025 },
   ],
-  soft: 1800,
+  soft: 1500,
   growth: 1.1,
-  echo: 0.1,
+  echo: 0.063,
 } as const;
 
 /** One kind of singer along the line, heard from the moving train. */
@@ -128,13 +132,13 @@ export interface ChorusTone {
   readonly halfAt: number;
 }
 
-export const FROGS: ChorusTone = { every: 13, share: 0.8, out: [16, 60], level: 0.42, falls: 0.7, halfAt: 9 };
-export const CICADAS: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.18, falls: 0.7, halfAt: 7 };
+export const FROGS: ChorusTone = { every: 13, share: 0.8, out: [16, 60], level: 0.27, falls: 0.7, halfAt: 9 };
+export const CICADAS: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.125, falls: 0.7, halfAt: 7 };
 /** The cicadas of the evening sit deeper in the wood, and carry far. */
-export const HIGURASHI: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.25, falls: 0.6, halfAt: 8 };
-export const CRICKETS: ChorusTone = { every: 15, share: 0.7, out: [14, 40], level: 0.19, falls: 0.7, halfAt: 7 };
+export const HIGURASHI: ChorusTone = { every: 17, share: 0.7, out: [16, 50], level: 0.165, falls: 0.6, halfAt: 8 };
+export const CRICKETS: ChorusTone = { every: 15, share: 0.7, out: [14, 40], level: 0.13, falls: 0.7, halfAt: 7 };
 /** The sea breaks along its shore, whose distance the world knows. */
-export const SEA = { every: 48, level: 0.5, falls: 0.5, halfAt: 9 } as const;
+export const SEA = { every: 48, level: 0.34, falls: 0.5, halfAt: 9 } as const;
 /** The hour or the land changes: its singers come and go this slowly (a time constant, s). */
 export const CHORUS_COMES_S = 1.6;
 

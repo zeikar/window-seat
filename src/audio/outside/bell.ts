@@ -62,7 +62,9 @@ class Horn {
     let then = now - step * block;
     this.then = now;
     if (!active && levels[0]! < SILENT) return;
-    this.placed.to(placeAt(along, out, this.place), BELL.level * horn.level * this.place.level * loud);
+    // As loud as in the open where it passes, and sooner gone to either side.
+    const near = placeAt(0, out, this.place).level;
+    this.placed.to(placeAt(along, out, this.place), BELL.level * horn.level * near * (this.place.level / near) ** BELL.falls * loud);
     const { notes, overtones } = BELL;
     for (let i = 0; i < block; i++) {
       const before = Math.floor((then - horn.late) / STROKE_S);
