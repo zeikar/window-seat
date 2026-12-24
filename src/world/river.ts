@@ -311,7 +311,7 @@ export function valleyKnots(valley: RiverValley, lateral: number, out: ValleyRow
       put(-crestM[1], top + low, KNOT_FLOOR, -0.35);
       put(-crestM[1], top + low, KNOT_GRASS, footM - crestM[1]);
     } else {
-      for (let i = 0; i < 6; i++) put(-6 * KNOT_GAP_M, 0, KNOT_GRASS, 0);
+      for (let i = 0; i < 6; i++) put(0, 0, KNOT_GRASS, 0);
     }
     const start = reach > 0 ? top * 0.55 + low : 0;
     for (let i = 0; i <= SIDE_STEPS; i++) {
