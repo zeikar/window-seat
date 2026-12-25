@@ -165,6 +165,28 @@ describe('the coast', () => {
     expect(checked).toBeGreaterThan(1000);
   });
 
+  it('sinks the sea wall into the bank at a coast’s ends, where the shore turns away, its last piece running on along the beach (#234)', () => {
+    let ends = 0;
+    for (const seed of SEEDS) {
+      for (const stretch of coastStretches(seed, 1)) {
+        for (let start = Math.floor(stretch.start / CHUNK_LENGTH - 2) * CHUNK_LENGTH; start < stretch.end + 2 * CHUNK_LENGTH; start += CHUNK_LENGTH) {
+          for (const p of seaWallPieces(generateChunk(seed, start / CHUNK_LENGTH))) {
+            for (const [here, other] of [[p.start, p.end], [p.end, p.start]] as const) {
+              if (here.height > 0 || other.height <= 0) continue;
+              ends++;
+              // It was low before it ended, and ends as wide as it stood, behind the beach there.
+              expect(other.height).toBeLessThan(SEA_WALL_HEIGHT_M);
+              expect(here.lateral1 - here.lateral0).toBeCloseTo(other.lateral1 - other.lateral0, 9);
+              const shore = shoreLateral(seed, start + (here === p.start ? p.x0 : p.x1));
+              expect(here.lateral1).toBeCloseTo(shore! - BEACH_WIDTH_M, 9);
+            }
+          }
+        }
+      }
+    }
+    expect(ends).toBeGreaterThan(4);
+  });
+
   it('opens the sea wall over the road of every level crossing, the wall running whole elsewhere', () => {
     let gapped = 0;
     let whole = 0;
