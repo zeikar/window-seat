@@ -2,6 +2,8 @@ import { Color, ShaderMaterial, Vector2, Vector4, type IUniform, type Texture } 
 import {
   AERIAL_SKY_LIFT,
   BEANS,
+  DRY_CROPS,
+  POTATOES,
   CHUNK_LENGTH,
   FAR_CHUNK_SPAN,
   FIELD_TILE_M,
@@ -31,8 +33,8 @@ import {
   WOOD_FLOOR,
   WIND_WAVES,
 } from '../config';
-import { BEAN_GREEN, CLOUD_IN_WATER, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM, WATERS } from '../materials';
-import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
+import { BEAN_GREEN, CLOUD_IN_WATER, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RIDGE_FORM, WATERS } from '../materials';
+import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
@@ -150,6 +152,7 @@ uniform vec3 uDitchWater;
 uniform vec3 uYard[2];
 uniform vec3 uGardenSoil;
 uniform vec3 uGardenRow[2];
+uniform vec3 uHimawari;
 uniform float uGardenRowM;
 uniform vec3 uFieldSoil;
 uniform vec3 uStubble;
@@ -274,7 +277,7 @@ void main() {
         vec2 patches = landClumps(place, LAND_SWELL);
         stubble = stubbleCover(patches);
         furrow = vLocal.y / FURROW;
-        seen = (1.0 - beanField(vShade)) * rowsSeen(furrow) * step(fract(vShade * 7.0), FURROW_SHARE)
+        seen = (1.0 - min(rowCrop(vShade) + sunflowerField(vShade), 1.0)) * rowsSeen(furrow) * step(fract(vShade * 7.0), FURROW_SHARE)
           * smoothstep(-0.5, 0.4, patches.y) * (1.0 - smoothstep(0.1, FURROW_REACH, vLocal.y / vSize.y));
         furrow += dot(FURROW_WANDER, vec2(clumps.y, patches.x));
       }
@@ -348,20 +351,28 @@ void main() {
     vec3 field = mix(uGrassMid, grass, 0.45) * mix(uFieldTint[0], uFieldTint[1], vShade);
     field = mix(field, mix(uFieldSoil, uStubble, clamp(stubble + ridge, 0.0, 1.0)), 0.2 + 0.25 * vShade);
     field = waved(field, WAVE_GRASS);
-    if (beanField(vShade) > 0.5) {
-      // Under soybeans (#223): their rows as the rice's run, dug soil between them close by. Where blades
-      // stand on it (as far out as the preset grows them) it is what shows between their stems.
+    float crop = rowCrop(vShade);
+    if (crop > 0.5) {
+      // Under soybeans (#223) or sweet potatoes (#238): their rows as the rice's run, dug soil between them close by. Where
+      // blades stand on it (as far out as the preset grows them) it is what shows between their stems.
+      bool potatoes = crop > 1.5;
+      float wide = potatoes ? POTATOES_WIDE : BEANS_WIDE;
+      vec2 close = potatoes ? POTATOES_CLOSE : BEANS_CLOSE;
       float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
       float aa = fwidth(row);
       float ragged = 0.6 * (grass.g - uGrassMid.g) + 0.03 * sin(9.0 * vLocal.y + 5.0 * floor(row));
-      float line = 1.0 - smoothstep(0.5 * BEANS_WIDE - 0.1, 0.5 * BEANS_WIDE + 0.06 + aa, abs(fract(row) - 0.5) - ragged);
-      line = mix(line, BEANS_WIDE, smoothstep(0.25, 0.7, aa));
-      float cover = mix(line, 1.0, 0.85 * smoothstep(BEANS_CLOSE.x, BEANS_CLOSE.y, -vWorld.z));
-      vec3 leaves = waved(mix(uRice[0], uRice[1], 0.35 + 0.3 * vShade + 0.8 * (grass.g - uGrassMid.g)) * BEAN_GREEN * 1.25, WAVE_BEANS);
+      float line = 1.0 - smoothstep(0.5 * wide - 0.1, 0.5 * wide + 0.06 + aa, abs(fract(row) - 0.5) - ragged);
+      line = mix(line, wide, smoothstep(0.25, 0.7, aa));
+      float cover = mix(line, 1.0, 0.85 * smoothstep(close.x, close.y, -vWorld.z));
+      vec3 leaves = waved(mix(uRice[0], uRice[1], 0.35 + 0.3 * vShade + 0.8 * (grass.g - uGrassMid.g)) * (potatoes ? POTATO_GREEN : BEAN_GREEN) * 1.25, WAVE_BEANS);
       #ifdef SURFACE_ENV_MAP
         leaves *= mix(0.6, 1.0, smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z));
       #endif
       field = mix(mix(uGardenSoil, uFieldSoil, 0.3) * (0.7 + 0.6 * grass.g / max(uGrassMid.g, 1e-3) * 0.5), leaves, cover);
+    } else if (sunflowerField(vShade) > 0.5) {
+      // Under sunflowers (#238): the shade between their stalks, and far off, where none stand, their heads in a broken gold.
+      float gold = smoothstep(SUNFLOWERS_TO, SUNFLOWERS_TO + 12.0, -vWorld.z) * smoothstep(-0.02, 0.07, grass.g - uGrassMid.g);
+      field = mix(uRice[0] * BEAN_GREEN * (0.75 + 0.4 * grass.g / max(uGrassMid.g, 1e-3)), uHimawari, 0.75 * gold);
     }
     color = field * light + lift;
   } else if (vKind > 9.5) {
@@ -521,6 +532,10 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       GROUND_TILE: GROUND_TILE_M.toFixed(1),
       LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),
       RICE_ROW: RICE.rowM.toFixed(3),
+      SUNFLOWERS_TO: DRY_CROPS.himawari.toM.toFixed(1),
+      POTATOES_WIDE: POTATOES.wide.toFixed(3),
+      POTATOES_CLOSE: `vec2(${POTATOES.closeM.map((m) => m.toFixed(1)).join(', ')})`,
+      POTATO_GREEN: `vec3(${POTATO_GREEN.map((c) => c.toFixed(3)).join(', ')})`,
       BEANS_WIDE: BEANS.wide.toFixed(3),
       BEANS_CLOSE: `vec2(${BEANS.closeM.map((m) => m.toFixed(1)).join(', ')})`,
       BEAN_GREEN: `vec3(${BEAN_GREEN.map((c) => c.toFixed(3)).join(', ')})`,
@@ -570,6 +585,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uYard: { value: LAND.yard.map((c) => new Color(c)) },
       uGardenSoil: { value: new Color(LAND.gardenSoil) },
       uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
+      uHimawari: { value: new Color(YARD_CROP.himawari.bloom[0]) },
       uGardenRowM: { value: GARDEN_ROW_M },
       uVergeTint: { value: LAND.verge.map((c) => new Color(c)) },
       uBallast: { value: LAND.ballast.map((c) => new Color(c)) },

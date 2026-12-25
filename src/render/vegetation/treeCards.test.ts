@@ -19,7 +19,7 @@ const SAMPLE = [1, 7, 42, 99].flatMap((seed) => Array.from({ length: 120 }, (_, 
 /** Every tree a slot draws: the land's and a tunnel hill's (#149). */
 const treesOf = ({ middle }: (typeof SAMPLE)[number]): readonly Tree[] => [...middle.trees, ...middle.hillTrees];
 /** And every plant on a card of its own: the verge's, and the yards' with their hedges' leaves (#222). */
-const drawnOf = (chunk: (typeof SAMPLE)[number]): readonly Tree[] => [...chunk.near.vergePlants, ...treesOf(chunk), ...chunk.middle.yardPlants];
+const drawnOf = (chunk: (typeof SAMPLE)[number]): readonly Tree[] => [...chunk.near.vergePlants, ...treesOf(chunk), ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants];
 
 describe('the painted trees (#136)', () => {
   const pictures = treePictures(PRESETS.high.trees);

@@ -727,6 +727,8 @@ export const BLADES = {
 
 /** The soybeans' green against the rice's of the hour, whose blades and field they are painted from: deeper and cooler (#223). */
 export const BEAN_GREEN = [0.42, 0.7, 0.72] as const;
+/** And the sweet potatoes' (#238): deeper, their young leaves reddish. */
+export const POTATO_GREEN = [0.36, 0.46, 0.6] as const;
 
 /**
  * How strongly a surface's material bends its baked normal map: its row's `normalStrength`, or

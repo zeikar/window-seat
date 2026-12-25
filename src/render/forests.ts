@@ -173,7 +173,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     // trees would be the ones missing.
     const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
     const grown = chunk.middle.bankPlants.filter((t) => (t.rank ?? 0) < banks);
-    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
+    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;
@@ -216,7 +216,7 @@ function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
 export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
-    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.bankPlants, ...chunk.middle.hillTrees]) {
+    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...chunk.middle.bankPlants, ...chunk.middle.hillTrees]) {
       const ahead = chunk.start + t.x - distance;
       const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
       let from = ahead - half;

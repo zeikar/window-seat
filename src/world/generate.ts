@@ -32,6 +32,7 @@ import { loopLateralAt } from './loop';
 import { generateHillWoods, type HillTree } from './hillWoods';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import type { FarmThing, Greenhouse } from './farmland';
+import { generateFieldPlants } from './crops';
 import { generateFieldThings, type FieldThing } from './fieldThings';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generatePoleFittings, type PoleFitting } from './poles';
@@ -247,6 +248,8 @@ export interface ChunkDescription {
     farmThings: FarmThing[];
     /** The scarecrows, water gates and trucks out in the fields and on their tracks (world/fieldThings.ts). */
     fieldThings: FieldThing[];
+    /** The sunflowers in the dry fields that grow them (world/crops.ts). */
+    fieldPlants: Tree[];
     /**
      * The block walls and hedges along the hamlets' lots overlapping the chunk
      * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
@@ -600,6 +603,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       greenhouses: village.greenhouses,
       farmThings: village.farmThings,
       fieldThings: generateFieldThings(s, land, length, (p) => riceStage(paddyShade(s, p, start)) >= RICE.openShare),
+      fieldPlants: generateFieldPlants(s, land, length, (p) => hash01(s, p.id, SALT_PARCEL_SHADE)),
       hamletEdges,
       ...generateYards(s, start, end, hamletEdges),
       shrines: generateShrines(s, start, end),

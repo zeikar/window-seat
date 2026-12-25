@@ -1809,11 +1809,24 @@ export const WIND = {
  */
 export const WIND_WAVES = { crestM: 24, pale: 0.9, deep: 0.3, lean: 0.22, beans: 0.35, grass: 0.55 } as const;
 /**
- * The dry fields under soybeans (#223; render/vegetation/riceRows.ts): this share of them, in the rice's
- * rows over dug soil, each row `wide` of the way to the next; past `closeM` (m out, from and to) the rows
- * close up as one sees along them.
+ * What the dry fields grow in high summer (world/crops.ts): the share of them under soybeans (#223), and of the
+ * rest under sunflowers and under sweet potatoes (#238). The sunflowers of a field no farther than `toM` stand in rows
+ * along the line, `edgeM` in from its levees: a card every `plantM` and a row every `rowM` at `fromM`, farther
+ * apart and wider farther out, as (lateral / fromM)^`spread` (all m).
  */
-export const BEANS = { share: 0.5, wide: 0.72, closeM: [30, 75] } as const;
+export const DRY_CROPS = {
+  beans: 0.5,
+  sunflowers: 0.24,
+  potatoes: 0.42,
+  himawari: { toM: 40, edgeM: 0.3, rowM: 2.4, plantM: 1.65, fromM: 21, spread: 0.6, heightM: [1.6, 2.1] },
+} as const;
+/**
+ * Soybeans and sweet potatoes stand in the rice's rows over dug soil (render/worldMaterials.ts), each row `wide` of the way
+ * to the next; past `closeM` (m out, from and to) the rows close up as one sees along them. Potatoes trail over their ridges:
+ * from Medium up their leaves are as the beans' but `low` as high and `broad` as wide.
+ */
+export const BEANS = { wide: 0.72, closeM: [30, 75] } as const;
+export const POTATOES = { wide: 0.8, closeM: [55, 130], low: 0.5, broad: 1.35 } as const;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
 /**
