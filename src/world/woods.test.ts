@@ -3,7 +3,7 @@ import { WOOD_CARDS, WOOD_WALLS, WOODS } from '../config';
 import { biomeWeights } from './biomes';
 import { generateForest, isWall, woodOf } from './forests';
 import { chunkStart, generateChunk } from './generate';
-import { landUseIn } from './landuse';
+import { landUseIn, parcelRow } from './landuse';
 import { isDark, woodAt, type WoodKind } from './woods';
 
 const SEEDS = [1, 4, 7, 2024, 31337];
@@ -61,6 +61,31 @@ describe('the woods (#197)', () => {
       }
     }
     expect(walls).toBeGreaterThan(20);
+  });
+
+  it('of cedar have an edge of whole trees, uneven, before their wall where they are seen across the fields (#221)', () => {
+    let edges = 0;
+    for (const seed of [...SEEDS, 11, 58, 91]) {
+      const [from, to] = [chunkStart(0), chunkStart(120)];
+      const { parcels } = landUseIn(seed, from, to);
+      for (const p of parcels) {
+        if (p.kind !== 'forest' || parcelRow(p) === 0 || p.x0 < from || p.x1 > to || p.x1 - p.x0 < 40 || woodOf(seed, p) !== 'sugi') continue;
+        // Not behind another wood.
+        if (parcels.some((q) => q.kind === 'forest' && q.lateral1 <= p.lateral0 + 1e-6 && q.x1 > p.x0 && q.x0 < p.x1)) continue;
+        const trees = generateForest(seed, p.x0, p.x1).filter((t) => t.lateral > p.lateral0 && t.lateral < p.lateral1);
+        const walls = trees.filter((t) => isWall(t.card));
+        const whole = trees.filter((t) => t.kind === 'cedar' && !t.card).sort((a, b) => a.x - b.x);
+        if (walls.length < 2 || whole.length < 10) continue;
+        edges++;
+        expect(trees.some((t) => t.card === 'stand')).toBe(false);
+        const heights = whole.map((t) => t.height);
+        expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(5);
+        // More of them stand over the wall than not, so that its level top is no outline.
+        const top = Math.max(...walls.map((t) => t.height));
+        expect(heights.filter((h) => h > top).length, `seed ${seed} at ${p.x0}`).toBeGreaterThan((p.x1 - p.x0) / 16);
+      }
+    }
+    expect(edges).toBeGreaterThan(5);
   });
 
   it('darken the floor under the dark ones alone', () => {
