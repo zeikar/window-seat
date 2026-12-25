@@ -5,6 +5,7 @@ import { hash01 } from '../sim/random';
 import type { FarmThing, Greenhouse } from '../world/farmland';
 import { doorX, type RoofFinish, type WallFinish } from '../world/houseLooks';
 import type { House } from '../world/villages';
+import type { YardThing } from '../world/yards';
 import {
   FILM_M,
   houseBand,
@@ -22,6 +23,7 @@ import {
   type UvRect,
 } from './houseAtlas';
 import { EARLY, lampU } from './surface';
+import { YARD_SHAPES } from './yardThings';
 
 /*
  * A house's mesh (#68), written from its description (world/villages.ts, world/houseLooks.ts) into
@@ -40,10 +42,10 @@ import { EARLY, lampU } from './surface';
  */
 
 export const HOUSE_PARTS = ['solid', 'face', 'relief', 'fitting'] as const;
-const SOLID = 0;
-const FACE = 1;
+export const SOLID = 0;
+export const FACE = 1;
 const RELIEF = 2;
-const FITTING = 3;
+export const FITTING = 3;
 type Part = typeof SOLID | typeof FACE | typeof RELIEF | typeof FITTING;
 
 type P3 = readonly [number, number, number];
@@ -214,6 +216,19 @@ export class HouseWriter {
     this.level = FAR;
     this.at(0, 0);
     (t.kind === 'truck' ? truck : crates)(this);
+  }
+
+  /** Write what stands about in a hamlet's yard (render/yardThings.ts), turned as it stands. */
+  yardThing(t: YardThing): void {
+    this.x = t.x;
+    this.z = -t.lateral;
+    this.cos = Math.cos(t.rotation);
+    this.sin = Math.sin(t.rotation);
+    this.scale = 1;
+    this.mirror = 1;
+    this.level = FAR;
+    this.at(0, 0);
+    YARD_SHAPES[t.kind](this, t);
   }
 
   /** The house's own draw number `k`, 0–1. */
@@ -804,16 +819,24 @@ function cylinder(w: HouseWriter, at: P3, r: number, height: number): void {
   }
 }
 
-/** A plant in a pot: a tapered pot, and a tuft of three crossed leaves or a flowering one. */
+/** A plant in a pot: a tapered pot, and a tuft of leaves, some in flower. */
 function pot(w: HouseWriter, at: P3, r: number, k: number): void {
   const size = 0.13 + r * 0.07;
   const high = size * 1.7;
   const corner = (i: number, y: number, q: number): P3 => [at[0] + (i === 0 || i === 3 ? -q : q), y, at[2] + (i < 2 ? q : -q)];
+  // In flower, some of them: a few heads over the leaves.
+  if (r > 0.6) {
+    const s = size * 0.42;
+    for (const [u, v] of [[-0.75, 1.5], [0.1, 2.3], [0.8, 1.35]] as const) {
+      const [x, y, z] = [at[0] + u * size, high + v * size, at[2] + size * 1.2];
+      w.plain(FITTING, [[x - s, y, z], [x, y - s, z], [x + s, y, z], [x, y + s, z]], k % 2 === 0 ? 'flowerPink' : 'flowerYellow', [0, 0, 1]);
+    }
+  }
   for (const side of SIDES) {
     const j = (side + 1) % 4;
     w.plain(FITTING, [corner(side, 0, size * 0.7), corner(j, 0, size * 0.7), corner(j, high, size), corner(side, high, size)], k % 3 === 2 ? 'footing' : 'pot', SIDE_NORMALS[side]!);
     const top = high + size * (2 + 1.6 * r);
-    const leaf: HousePaint = side === 0 && r > 0.6 ? (k % 2 === 0 ? 'flowerPink' : 'flowerYellow') : side % 2 === 0 ? 'leaf' : 'leafDark';
+    const leaf: HousePaint = side % 2 === 0 ? 'leaf' : 'leafDark';
     w.plain(FITTING, [corner(side, high + size, size * 1.7), corner(j, high + size, size * 1.7), [at[0], top, at[2]]], leaf, [SIDE_NORMALS[side]![0], 0.6, SIDE_NORMALS[side]![2]]);
     w.plain(FITTING, [corner(side, high + size, size * 1.7), corner(j, high + size, size * 1.7), [at[0], high * 0.9, at[2]]], 'leafDark', [SIDE_NORMALS[side]![0], -0.6, SIDE_NORMALS[side]![2]]);
   }

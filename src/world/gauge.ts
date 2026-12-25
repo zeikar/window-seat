@@ -24,6 +24,7 @@ import { shrineFootprints } from './shrine';
 import { stationFootprints } from './stations';
 import { trackCentreline, type TrackPoint } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
+import { yardFootprints, yardPlantFootprints } from './yards';
 import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
 import { fenceFootprints, linePostFootprints, troughFootprints, vergePlantFootprints } from './verge';
 
@@ -146,6 +147,8 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   treeFootprints,
   propFootprints,
   hamletEdgeFootprints,
+  yardFootprints,
+  yardPlantFootprints,
   shrineFootprints,
   crossingFootprints,
   bridgeFootprints,

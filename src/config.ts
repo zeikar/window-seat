@@ -2471,12 +2471,64 @@ export const HAMLET_WALL_SHARE: readonly [number, number] = [0.25, 0.8];
 export const HAMLET_SIDE_OPEN_SHARE = 0.3;
 
 /**
- * A hedge is drawn as clipped foliage in steps along it (render/hamletEdges.ts), as long as this
- * share of its distance from the track and in this range (m): fine beside the lane the window
- * looks onto, coarse far out, where a step is a few pixels. Past `plainFromM` from the track its
- * section is plainer too.
+ * The dark inside a hedge that runs along the line (render/hamletEdges.ts), behind its leaves: a plain body in steps along it, as
+ * long as this share of its distance from the track and in this range (m), `high` of its height, and `from`
+ * one share of its strip's width `to` another.
  */
-export const HAMLET_HEDGE_STEP = { perLateral: 1 / 16, minM: 1.4, maxM: 8, plainFromM: 42 } as const;
+export const HAMLET_HEDGE_STEP = { perLateral: 1 / 10, minM: 2.6, maxM: 8, high: 0.78, from: 0.44, to: 0.95 } as const;
+
+// What a hamlet's hedges, gardens and yards show (world/yards.ts; render/vegetation/yardPictures.ts, render/yardThings.ts)
+
+/**
+ * A hedge's leaves are painted cards facing the line: a run along the line has a row of them, one across it
+ * one behind another. Each kind's width over its height, the share of the card's height its top comes to, and
+ * how much of a card the next one covers.
+ */
+export const HEDGE_CARDS = {
+  trim: { wide: 2.4, top: 0.9 },
+  trimEnd: { wide: 0.66, top: 0.9 },
+  grown: { wide: 1.9, top: 0.86 },
+  grownEnd: { wide: 0.72, top: 0.88 },
+  overlap: 0.16,
+} as const;
+/** How far apart the leaves of a hedge across the line stand (m): this much, and this share of their distance from the track where that is more. */
+export const HEDGE_ACROSS = { pitchM: 0.8, perLateral: 1 / 60 } as const;
+/** The share of lots whose hedges are let go, how much taller than a clipped one they have grown, and the share whose hedges are of a dark evergreen. */
+export const HEDGE_LOOKS = { grown: 0.34, taller: [1.22, 1.55], dark: 0.35 } as const;
+/**
+ * What grows in the kitchen gardens in midsummer, and by the doors: each picture's width over its height, how
+ * tall it stands (m), and how far its tips bow under a full lean of the wind (m).
+ */
+export const YARD_CROPS = {
+  corn: { wide: 1.15, heightM: [1.95, 2.35], swayM: 0.3 },
+  cucumber: { wide: 1.35, heightM: [1.75, 1.95], swayM: 0.04 },
+  tomato: { wide: 1.3, heightM: [1.6, 1.85], swayM: 0.05 },
+  aubergine: { wide: 2, heightM: [0.85, 1.05], swayM: 0.08 },
+  taro: { wide: 1.7, heightM: [1.05, 1.35], swayM: 0.2 },
+  sunflower: { wide: 0.95, heightM: [1.9, 2.4], swayM: 0.12 },
+  glory: { wide: 0.6, heightM: [1.25, 1.5], swayM: 0.03 },
+} as const;
+/**
+ * A kitchen garden: the share of gardens with one, on a lot with a house and on one that is all garden, how many of its
+ * rows are planted and how long they are (m, the least worth it first), its plants' room on either side of
+ * a row, how far in from the garden's edge it keeps, and how far from the track one is still planted (m).
+ */
+export const KITCHEN_GARDEN = { share: [0.68, 0.85], rows: [2, 5], lengthM: [2.6, 11], halfM: 0.42, edgeM: 1, farM: 92, sunflowers: 0.2 } as const;
+/**
+ * What stands about in a yard: each thing's length, width and height (m), and the share of houses with one. All
+ * keep `gapM` off anything else and `edgeM` inside the lot's edge, where its wall or hedge is, and none stands farther from the track than `farM`.
+ */
+export const YARD_THINGS = {
+  truck: { length: 3.4, width: 1.48, height: 1.8, share: 0.2 },
+  van: { length: 3.35, width: 1.48, height: 1.88, share: 0.22 },
+  shed: { length: 1.9, width: 1.05, height: 2, share: 0.4 },
+  poles: { length: 2.7, width: 0.7, height: 2, share: 0.75 },
+  bicycle: { length: 1.7, width: 0.5, height: 1.05, share: 0.4 },
+  butt: { length: 0.62, width: 0.62, height: 0.95, share: 0.3 },
+} as const;
+export const YARD_ROOM = { gapM: 0.2, edgeM: 0.85, farM: 82 } as const;
+/** The trained garden pines and the clipped round shrubs of a yard: the share of houses with one, and their heights (m); the most shrubs, and the share of doors with morning glories up their canes. */
+export const YARD_TREES = { pine: 0.3, pineM: [2.7, 3.7], shrubs: 0.55, most: 3, shrubM: [1, 1.55], glory: 0.3 } as const;
 
 // A hamlet's shrine grove (world/shrine.ts)
 
@@ -2650,10 +2702,10 @@ export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0
 export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
 /**
  * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
- * seeds × 300 chunks is 1106, 318 of them the verge's plants, and 138 near crowns; treeCards.test.ts keeps a sample within
- * 80% of both. A chunk beyond them would drop its farthest trees, not fail.
+ * seeds × 200 chunks is 1549, in a village, 1128 of them its hedges' leaves, and 138 near crowns; treeCards.test.ts keeps
+ * a sample within 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
-export const MAX_TREE_CARDS = { flat: 1400, crowns: 240 } as const;
+export const MAX_TREE_CARDS = { flat: 2000, crowns: 240 } as const;
 /**
  * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
  * the nearest first: the metres along the line a card, and between two rows towards the line; the

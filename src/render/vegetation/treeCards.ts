@@ -1,10 +1,10 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, ZeroFactor, type IUniform,
 } from 'three';
-import { HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS } from '../../config';
+import { HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
-import { VERGE } from '../../palette';
-import type { Tree, WoodCard } from '../../world/forests';
+import { VERGE, YARD_CROP } from '../../palette';
+import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
@@ -26,11 +26,17 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, reeds: 2 };
-/** The verge's plants (world/verge.ts), by the number an instance gives. */
-const PLANTS: readonly VergePlant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds'];
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, reeds: 2, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 2, cucumber: 2, tomato: 2, aubergine: 1, taro: 1, sunflower: 2, glory: 1 };
+/** The verge's plants (world/verge.ts) and the gardens' crops (world/yards.ts), by the number an instance gives. */
+type Plant = VergePlant | YardCrop;
+const PLANTS: readonly Plant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds', 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'sunflower', 'glory'];
+const PLANT_PAINT: Record<Plant, { readonly leaves: number; readonly bloom: readonly number[] }> = { ...VERGE, ...YARD_CROP };
+/** How far the tips of a plant bow under a full lean of 1 (m). */
+export const plantSway = (p: Plant): number => (p in YARD_CROPS ? YARD_CROPS[p as YardCrop].swayM : VERGE_SWAY_M[p as VergePlant]);
 /** Their pictures' height as a share of a far tree's: they stand nearer than any, and are a few metres high at most. */
 const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375], reeds: [0.5, 0.75] };
+/** The hedges' and the crops': a hedge is little over a metre high, and seen from as far as a near tree. */
+const YARD_TEXELS: readonly [low: number, rest: number] = [0.25, 0.5];
 
 /** Those a wood is closed with, painted whole: whether they have the texels a near tree's crown has, where the preset has any. */
 const WOOD_NEAR: Record<WoodCard, boolean> = { stand: true, cane: true, sugiWall: true, caneWall: true, ferns: false, willow: true };
@@ -52,7 +58,7 @@ export interface TreeDetail {
 export function treePictures(detail: TreeDetail): TreePicture[] {
   const pictures: TreePicture[] = [];
   for (const style of Object.keys(VARIANTS) as TreeStyle[]) {
-    const plant = PLANT_TEXELS[style as VergePlant]?.[detail.twoCards ? 1 : 0];
+    const plant = (PLANT_TEXELS[style as VergePlant] ?? (style in YARD_CROPS || style in HEDGE_CARDS ? YARD_TEXELS : undefined))?.[detail.twoCards ? 1 : 0];
     const share = plant ?? (style === 'canopy' || style === 'bush' || style === 'under' ? 0.5 : 1);
     const near = WOOD_NEAR[style as WoodCard];
     for (let v = 0; v < VARIANTS[style]; v++) {
@@ -160,7 +166,7 @@ const vec3 OUTLINE_UP[${OUTLINE_NAMES.length}] = ${outlineRows('up')};
 const vec3 OUTLINE_HALF[${OUTLINE_NAMES.length}] = ${outlineRows('half')};
 const vec3 OUTLINE_MID[${OUTLINE_NAMES.length}] = ${outlineRows('mid')};
 // How far each of the verge's plants bows to a full wind (m).
-const float PLANT_BOW[PLANTS] = float[](${PLANTS.map((p) => f(VERGE_SWAY_M[p])).join(', ')});
+const float PLANT_BOW[PLANTS] = float[](${PLANTS.map((p) => f(plantSway(p))).join(', ')});
 void main() {
   // Foot, tone; width, height, mirror, kind (a verge plant's: below 0); bulge, its middle's height and half-height, outline; the picture's place.
   // A wood's flat card has, in the place of its middle: how high its dark reaches (m, 1 and up), and how much light the foot keeps.
@@ -306,7 +312,7 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(VERGE[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => VERGE[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
     defines: { WALL_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
@@ -335,8 +341,10 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], reeds: ['reeds'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], reeds: ['reeds'], trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], sunflower: ['sunflower'], glory: ['glory'] };
 const SALT_TREE_CARD = 0x9d00;
+/** How high a hedge's own shade reaches (m), and the share of the light its foot keeps, as WOOD_CARDS has them. */
+const HEDGE_DARK = [1, 0.5] as const;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
 export interface TreePick {
@@ -349,7 +357,7 @@ export interface TreePick {
 /** Choose tree `t`'s pictures from its place on the line, into `out`. */
 export function pickTree(t: Readonly<Tree>, seed: number, start: number, pictures: readonly TreePicture[], out: TreePick): TreePick {
   const key = Math.round((start + t.x) * 100) + Math.round(t.lateral * 100) * 7919;
-  const styles = STYLES[t.verge ?? t.card ?? (t.under ? 'under' : t.pine ? 'pine' : t.fruit ? 'fruit' : t.kind)];
+  const styles = STYLES[t.verge ?? t.crop ?? t.hedge ?? t.card ?? (t.under ? 'under' : t.pine ? 'pine' : t.fruit ? 'fruit' : t.kind)];
   const style = styles[Math.floor(hash01(seed, key, SALT_TREE_CARD) * styles.length)]!;
   const variant = t.pine ? t.pine - 1 : Math.floor(hash01(seed, key, SALT_TREE_CARD + 1) * VARIANTS[style]);
   let at = 0;
@@ -357,7 +365,7 @@ export function pickTree(t: Readonly<Tree>, seed: number, start: number, picture
   const two = t.lateral < TREE_CARDS.twoWithinM && pictures[at + 1]?.part === 'fore';
   out.leaves = two ? at + 1 : at;
   out.stem = two ? at + 2 : -1;
-  out.tone = hash01(seed, key, SALT_TREE_CARD + 3);
+  out.tone = t.tone ?? hash01(seed, key, SALT_TREE_CARD + 3);
   // The world runs mirrored along the line, the card with it: a picture leans towards +x as painted.
   out.mirrored = t.lean ? t.lean < 0 : hash01(seed, key, SALT_TREE_CARD + 2) < 0.5;
   return out;
@@ -375,9 +383,10 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 5] = t.height;
   out[o + 6] = pick.mirrored ? -1 : 1;
   // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
-  out[o + 7] = t.verge ? -1 - PLANTS.indexOf(t.verge) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
+  const plant = t.verge ?? t.crop;
+  out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
   out[o + 8] = bulge * t.crown;
-  const dark = t.card && WOOD_CARDS[t.card].dark;
+  const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
   out[o + 9] = dark ? dark[0] : bush ? 0.35 : 0.62;
   out[o + 10] = dark ? dark[1] : bush ? 0.6 : 0.42;
   out[o + 11] = OUTLINE_NAMES.indexOf(outlineOf(p));

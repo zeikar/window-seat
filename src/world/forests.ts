@@ -6,6 +6,7 @@ import {
   GROVE_BAMBOO_SHARE,
   GROVE_TREE_PITCH_M,
   GROVE_TREE_SHARE,
+  type HEDGE_CARDS,
   MOUNTAIN_CEDAR_STAND_SHARE,
   ORCHARD_TREE_PITCH_M,
   ORCHARD_TREE_SHARE,
@@ -15,6 +16,7 @@ import {
   VILLAGE_FEATURE_CLEARANCE_M,
   type WOOD_CARDS,
   WOOD_SEEN_M,
+  type YARD_CROPS,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights } from './biomes';
@@ -67,6 +69,11 @@ export type WoodCard = keyof typeof WOOD_CARDS;
 /** Whether a card is a wall: wide along the line, and no deeper than its stray across it. */
 export const isWall = (card: WoodCard | undefined): boolean => card === 'sugiWall' || card === 'caneWall';
 
+/** A hedge's leaves: clipped or let go, along the line or seen end-on. */
+export type HedgeCard = Exclude<keyof typeof HEDGE_CARDS, 'overlap'>;
+/** What grows in a kitchen garden, and morning glory up its canes in a pot. */
+export type YardCrop = keyof typeof YARD_CROPS;
+
 export interface Tree {
   kind: TreeKind;
   /** Chunk-local position of the trunk (m) and its lateral distance from the track (m). */
@@ -90,6 +97,11 @@ export interface Tree {
   card?: WoodCard;
   /** No tree but a plant of the railway's verge (world/verge.ts), drawn on a card of its own among them. */
   verge?: VergePlant;
+  /** The leaves of a hamlet's hedge, or what grows in its gardens (world/yards.ts), drawn on a card of its own. */
+  hedge?: HedgeCard;
+  crop?: YardCrop;
+  /** Its greens' tone (0–1), where it is one plant with others (default: by its place's hash). */
+  tone?: number;
   /** A coast's pine (world/coastFeatures.ts): a `cedar` by its greens alone, flat-crowned on a bent trunk. Which of the pictures of one it is, from 1. */
   pine?: number;
   /** Which way along the line it leans (default: by its place's hash). */

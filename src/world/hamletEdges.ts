@@ -6,6 +6,7 @@ import {
   HAMLET_SIDE_OPEN_SHARE,
   HAMLET_WALL,
   HAMLET_WALL_SHARE,
+  HEDGE_LOOKS,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { farmEdges } from './farmland';
@@ -27,6 +28,9 @@ import { houseBox, lotContent, vendingBox } from './villages';
  * - A side between two lots, or towards the fields, has a wall, a hedge or nothing. Two lots'
  *   shared side is the lot's with the smaller id: it alone decides it and builds on it, so
  *   nothing stands there twice.
+ *
+ * A lot's hedges are all of one planting (hedgeLook): clipped, or let go and taller. Their leaves are
+ * world/yards.ts's.
  *
  * A boundary is a strip just inside its lot's edge, so it never reaches over a road, a ditch or
  * another lot. A lot is laid out whole from its neighbours' land use, whichever chunk asks, and
@@ -54,8 +58,28 @@ export interface HamletEdge extends LandBox {
 const SALT_ROAD = 0xe701;
 const SALT_KIND = 0xe801;
 const SALT_HEIGHT = 0xe901;
+const SALT_LOOK = 0xe981;
 
 const EPS = 1e-6;
+/** How a lot's hedges look, all of them one planting: clipped or let go, and of what greens. */
+export interface HedgeLook {
+  /** Not clipped for years: taller, with an outline of its own. */
+  grown: boolean;
+  /** How much taller than a clipped one. */
+  taller: number;
+  /** A dark evergreen. */
+  dark: boolean;
+  /** Where its greens lie between the coolest and the warmest (0–1). */
+  tone: number;
+}
+
+export function hedgeLook(seed: number, lot: number): HedgeLook {
+  const r = (k: number): number => hash01(seed, lot, SALT_LOOK + k);
+  const [least, most] = HEDGE_LOOKS.taller;
+  const grown = r(0) < HEDGE_LOOKS.grown;
+  return { grown, taller: grown ? least + r(1) * (most - least) : 1, dark: r(2) < HEDGE_LOOKS.dark, tone: r(3) };
+}
+
 /** Lots and roads this far beyond a chunk can bear on the lots that overlap it (m): more than a lot is long. */
 const REACH = 64;
 /** How far before a vending machine's front a boundary would stand in its way (m). */
@@ -241,7 +265,7 @@ export const hamletEdgeFootprints: FootprintSource = (chunk, out) => {
       lateral0: e.lateral0,
       lateral1: e.lateral1,
       bottom: 0,
-      top: e.height + (e.posts[0] || e.posts[1] ? HAMLET_WALL.postRiseM : 0),
+      top: e.height * (e.kind === 'hedge' ? hedgeLook(chunk.seed, e.lot).taller : 1) + (e.posts[0] || e.posts[1] ? HAMLET_WALL.postRiseM : 0),
     });
   }
 };

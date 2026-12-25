@@ -18,6 +18,8 @@ const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false
 const SAMPLE = [1, 7, 42, 99].flatMap((seed) => Array.from({ length: 120 }, (_, i) => generateChunk(seed, i - 20)));
 /** Every tree a slot draws: the land's and a tunnel hill's (#149). */
 const treesOf = ({ middle }: (typeof SAMPLE)[number]): readonly Tree[] => [...middle.trees, ...middle.hillTrees];
+/** And every plant on a card of its own: the verge's, and the yards' with their hedges' leaves (#222). */
+const drawnOf = (chunk: (typeof SAMPLE)[number]): readonly Tree[] => [...chunk.near.vergePlants, ...treesOf(chunk), ...chunk.middle.yardPlants];
 
 describe('the painted trees (#136)', () => {
   const pictures = treePictures(PRESETS.high.trees);
@@ -27,7 +29,7 @@ describe('the painted trees (#136)', () => {
     let flat = 0;
     let crowns = 0;
     for (const chunk of SAMPLE) {
-      const trees = treesOf(chunk);
+      const trees = drawnOf(chunk);
       flat = Math.max(flat, trees.length);
       crowns = Math.max(crowns, trees.filter((t) => pickTree(t, chunk.seed, chunk.start, pictures, newPick()).stem >= 0).length);
     }
@@ -54,6 +56,23 @@ describe('the painted trees (#136)', () => {
         }
       }
     }
+  });
+
+  it('draw a yard’s plants and a hedge’s leaves in one card each, in pictures of their own (#222)', () => {
+    const styles = new Set<string>();
+    for (const chunk of SAMPLE) {
+      for (const t of chunk.middle.yardPlants) {
+        const pick = pickTree(t, chunk.seed, chunk.start, pictures, newPick());
+        const { style, part } = pictures[pick.leaves]!;
+        if (t.hedge || t.crop) {
+          expect(pick.stem).toBe(-1);
+          expect(part).toBe('all');
+          expect(style).toBe(t.crop ?? t.hedge);
+          styles.add(style);
+        }
+      }
+    }
+    expect(styles.size).toBe(11);
   });
 
   it('stand on the tree, as tall and as wide as its description', () => {

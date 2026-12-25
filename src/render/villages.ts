@@ -23,6 +23,7 @@ import { VILLAGE } from '../palette';
 import type { FarmThing, Greenhouse } from '../world/farmland';
 import type { ChunkDescription, GroundCover } from '../world/generate';
 import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type VendingKind } from '../world/villages';
+import type { YardThing } from '../world/yards';
 import { KAWARA_ATLAS_WIDTH, kawaraBandV, type KawaraBand } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
 import { KAWARA_EAVE_M, KAWARA_SLOPE_M } from './houseAtlas';
@@ -36,7 +37,7 @@ import { createOutline, createOutlineMaterial, createSurfaceMaterial, LAMP_SPREA
  * (the `village` cover, which the band's own ground leaves to this layer).
  *
  * No two houses are alike, so a chunk's are written house by house into one mesh of its slot
- * (render/houseMesh.ts), of a fixed size and refilled in place. Every surface of it is on the
+ * (render/houseMesh.ts), and after them what stands about in the yards (render/yardThings.ts), of a fixed size and refilled in place. Every surface of it is on the
  * kawara atlas (render/bake.ts, render/houseAtlas.ts), so it is one draw, with one more for the
  * thin fittings, which take no ink, and one per shadow cascade. A vending scheme is one shared
  * geometry, an InstancedMesh a slot, sized for the most a chunk can hold.
@@ -394,8 +395,8 @@ function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh 
  * The most vertices and triangles one chunk's houses are written in. render/houseMesh.test.ts checks
  * a sample of chunks stays within 80% of them; past them whole faces would be left out.
  */
-export const MAX_HOUSE_VERTICES = 24_000;
-export const MAX_HOUSE_TRIANGLES = 13_000;
+export const MAX_HOUSE_VERTICES = 28_000;
+export const MAX_HOUSE_TRIANGLES = 14_000;
 
 /** A slot's empty house geometry, and the writer that fills it. */
 export function createHouseGeometry(): { geometry: BufferGeometry; writer: HouseWriter } {
@@ -415,12 +416,13 @@ export function createHouseGeometry(): { geometry: BufferGeometry; writer: House
 }
 
 /** Write houses into a slot's geometry, bound it by them, and flag what they use of it for upload; returns the triangles. */
-export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses: readonly House[], greenhouses: readonly Greenhouse[] = [], things: readonly FarmThing[] = []): number {
+export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses: readonly House[], greenhouses: readonly Greenhouse[] = [], things: readonly FarmThing[] = [], yard: readonly YardThing[] = []): number {
   const filled = writer.vertices;
   writer.reset();
   for (const h of houses) writer.house(h);
   for (const g of greenhouses) writer.greenhouse(g);
   for (const t of things) writer.thing(t);
+  for (const t of yard) writer.yardThing(t);
   // Nothing of the last chunk is left past what this one wrote.
   if (filled > writer.vertices) writer.position.fill(0, writer.vertices * 3, filled * 3);
   const triangles = writer.finish();
@@ -501,7 +503,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         return {
           object,
           build(chunk) {
-            const triangles = fillHouses(geometry, writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings);
+            const triangles = fillHouses(geometry, writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings, chunk.middle.yardThings);
             houses.visible = hull.visible = triangles > 0;
             fittings.visible = writer.triangles[fitting]! > 0;
             if (triangles > 0) for (const mesh of [houses, fittings]) mesh.computeBoundingSphere();

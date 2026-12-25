@@ -42,6 +42,7 @@ import { stationProps, stationTrees, type StationProp } from './stations';
 import { trackCentreline } from './track';
 import { generateFence, generateLinePosts, generateTroughs, generateVergePlants, vergeGround, type FencePost, type LinePost, type Trough } from './verge';
 import { generateVillage, type House, type VendingMachine } from './villages';
+import { generateYards, type YardThing } from './yards';
 import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
 
 /*
@@ -247,6 +248,9 @@ export interface ChunkDescription {
      * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
      */
     hamletEdges: HamletEdge[];
+    /** What stands about in the hamlets' yards, and the leaves of the hedges, the kitchen gardens' crops and the yards' shrubs (world/yards.ts). */
+    yardThings: YardThing[];
+    yardPlants: Tree[];
     /** The gates and halls of the hamlets' shrine groves (world/shrine.ts). */
     shrines: ShrinePart[];
     /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
@@ -549,6 +553,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const land = generateLandUse(s, start, end);
   const lineFeatures = featuresIn(s, start, end);
   const riverside = generateRiverside(s, start, end);
+  const hamletEdges = generateHamletEdges(s, start, end);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
     seed: s,
@@ -584,7 +589,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       props: village.props,
       greenhouses: village.greenhouses,
       farmThings: village.farmThings,
-      hamletEdges: generateHamletEdges(s, start, end),
+      hamletEdges,
+      ...generateYards(s, start, end, hamletEdges),
       shrines: generateShrines(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),
       hillTrees: generateHillWoods(s, start, length),
