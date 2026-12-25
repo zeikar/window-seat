@@ -427,7 +427,7 @@ Definitions the budgets use:
 ```text
 index.html               # The page's head, its first paint, and the words where there is no picture
 public/                  # Shipped as it is: the share card and the sitemap
-scripts/                 # Build time: the first paint's colours, the base-path check, the font subset
+scripts/                 # Build time: the first paint's colours, the base-path check, the font subset; and the survey ride
 src/
 ├── main.ts              # Bootstrap: wires the engine to the UI
 ├── config.ts            # Speeds, distances, chunk length, timings, DPR cap, the quality preset table
@@ -584,6 +584,8 @@ src/
 7. **Shade, rice and farmland** (#128, #126, #127): deeper shade with white that stays white, rice in rows over water that mirrors the sky, and farmsteads, greenhouses and a power line in the fields.
 8. **The anime look at golden hour** (epic #133): the painted sky (done, #134), the golden hour's palette (done, #135), and painted trees and wooded ridges (done, #136).
 9. **Sign-off** (#71), by eye on the live page and against the budgets.
+
+**The survey ride** (#224). No test sees that a picture is dull or odd. So after each batch of work that changes the view, `npm run survey` photographs the line at a hundred places, over seeds, hours, weathers and presets, and the sheets it writes to `survey/` are looked through, one by one. What is found is filed with the query that shows it.
 
 Deferred until after the sign-off, and dropped if they don't earn their cost: planar reflections (#63).
 
