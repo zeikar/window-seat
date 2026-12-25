@@ -98,6 +98,8 @@ const outlineRows = (of: 'up' | 'half' | 'mid'): string => `vec3[](${OUTLINE_NAM
 
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
+/** How high up a culm (share of it) its plumes begin (render/vegetation/standPictures.ts, cane). */
+const CANE_BARE = 0.4;
 /** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
 const PLANT_NEARER_M = 0.45;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
@@ -172,6 +174,10 @@ void main() {
     int row = int(position.z - 0.5);
     at = vec2(position.x * OUTLINE_HALF[int(c.w)][row] + 0.5 * b.z * OUTLINE_MID[int(c.w)][row], OUTLINE_UP[int(c.w)][row]);
   }
+  #ifdef TREE_DEPTH
+    // A grove's plumes alone shade the ground: its culms are thinner than the shadow map's texels, and would fall on it in dashes.
+    if (int(c.w) == ${OUTLINE_NAMES.indexOf('cane')}) at.y = mix(${f(CANE_BARE)}, 1.0, at.y);
+  #endif
   vUv = r.xy + r.zw * vec2(at.x * b.z + 0.5, at.y);
   vWithin = vec4(r.xy, r.xy + r.zw);
   // How far this part of the crown stands out: round, or for a conifer round its trunk, less towards its tip.
@@ -266,8 +272,9 @@ void main() {
   float lod;
   vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
   // A verge plant (its foot's shade below 0): the picture is laid over clear black, and what is a
-  // tree's dark rim there would be its flowers' paint all round it.
-  if (vKey.w < 0.0) t.rgb /= max(t.a, 0.05);
+  // tree's dark rim there would be its flowers' paint all round it; round a wood's wall, whose foot is
+  // the darkest, bark against the dark of the next.
+  if (vKey.w < WALL_FOOT) t.rgb /= max(t.a, 0.05);
   float a = t.a * (1.0 + 0.25 * lod);
   float coverage = clamp((a - 0.45) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0);
   #ifdef TREE_MSAA
@@ -300,7 +307,7 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
     uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(VERGE[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => VERGE[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
-    defines: { RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
+    defines: { WALL_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));

@@ -5,8 +5,9 @@
 export const DPR_CAP = 2;
 /**
  * The most pixels a frame is drawn at (3200 × 1800): in a larger window every preset's pixel ratio
- * comes down to it, but never below 1. An iMac M4 (#212) holds 60 fps at this size even on Ultra; a full
- * 5K screen's 3840 × 2160 on High fell to 30, and Ultra's 5120 × 2880 to 10.
+ * comes down to it, but never below 1. On an iMac M4 (#212) a full 5K screen's 3840 × 2160 on High
+ * fell to 30 fps, and Ultra's 5120 × 2880 to 10. Medium holds 60 at this size; High can still take longer
+ * than a frame there, and is for faster GPUs.
  */
 export const MAX_DRAWN_PIXELS = 3200 * 1800;
 export const CAMERA_FOV_DEG = 50;
