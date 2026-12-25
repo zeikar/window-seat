@@ -13,7 +13,8 @@ import { MIDDLE_LAYERS } from '../layers';
 import { QUALITY_PRESET_NAMES } from '../quality';
 import { creep } from '../relief';
 import { createLook } from '../surface';
-import { beanField, riceGrowth, riceOffset } from './riceRows';
+import { dryCrop } from '../../world/crops';
+import { riceGrowth, riceOffset, rowCrop } from './riceRows';
 import { castsSunShadow, World } from '../World';
 import {
   clumpAt,
@@ -175,11 +176,13 @@ describe('the grass table and placement', () => {
           } else if (strip.cover === 'paddy') {
             if (inWater) fail(c, 'grass in paddy water');
             if (c.kind !== GRASS_KIND.levee) fail(c, 'not levee grass on a levee');
-          } else if (strip.cover === 'field' && beanField(strip.shade)) {
-            // Soybeans alone (#223), clear of the field's grassy edge.
+          } else if (strip.cover === 'field' && rowCrop(strip.shade)) {
+            // Soybeans (#223) or sweet potatoes alone, clear of the field's grassy edge.
             if (c.kind !== GRASS_KIND.beans) fail(c, 'not beans in a bean field');
             if (c.x < strip.parcelX0 + wx || c.x > strip.parcelX1 - wx || c.lateral < strip.lateral0 + wl || c.lateral > strip.lateral1 - wl) fail(c, 'beans on the edge of their field');
             beans++;
+          } else if (strip.cover === 'field' && dryCrop(strip.shade) === 'sunflowers') {
+            fail(c, 'grass among sunflowers');
           } else if (c.kind !== (strip.cover === 'hamlet' || strip.cover === 'verge' || strip.cover === 'farm' ? GRASS_KIND.village : GRASS_KIND.grass)) {
             fail(c, `the wrong kind on ${strip.cover}`);
           }
@@ -280,7 +283,7 @@ describe('the grass table and placement', () => {
   it('thins smoothly with lateral distance, larger clumps further out, to none at the range', () => {
     // Seed 7's chunk with fields and orchards in reach the farthest out (the grass grows on them) whose
     // grass all fits Ultra's table (which leaves out regions past its room).
-    const grassy = (c: ChunkDescription) => c.middle.groundStrips.filter((st) => ((st.cover === 'field' && !beanField(st.shade)) || st.cover === 'orchard') && st.lateral0 < ULTRA.rangeM);
+    const grassy = (c: ChunkDescription) => c.middle.groundStrips.filter((st) => ((st.cover === 'field' && dryCrop(st.shade) === 'grass') || st.cover === 'orchard') && st.lateral0 < ULTRA.rangeM);
     const over = (c: ChunkDescription, l: number): number => grassy(c).reduce((sum, st) => sum + (st.x1 - st.x0) * Math.max(0, Math.min(st.lateral1, l + 5) - Math.max(st.lateral0, l)), 0);
     // The 5 m bands out to each preset's range that lie over them for a quarter or more, as counted below.
     const bands = (c: ChunkDescription): number =>
@@ -302,7 +305,7 @@ describe('the grass table and placement', () => {
       // Grass clumps per metre of lateral distance, in 5 m bands out from the middle band's
       // edge, over the fields and orchards they grow on (scaled to the whole band); bands mostly
       // under other cover are left out.
-      const grassy = chunk.middle.groundStrips.filter((st) => (st.cover === 'field' && !beanField(st.shade)) || st.cover === 'orchard');
+      const grassy = chunk.middle.groundStrips.filter((st) => (st.cover === 'field' && dryCrop(st.shade) === 'grass') || st.cover === 'orchard');
       const perBand: number[] = [];
       for (let l = MIDDLE_BAND_MIN + 5; l + 5 <= settings.rangeM; l += 5) {
         let area = 0;

@@ -11,9 +11,10 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND, WIND_WAVES } from '../../config';
-import { BEAN_GREEN, BLADES, LAND_FORM } from '../../materials';
+import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, POTATOES, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND, WIND_WAVES } from '../../config';
+import { BEAN_GREEN, BLADES, LAND_FORM, POTATO_GREEN } from '../../materials';
 import { hash } from '../../sim/random';
+import { dryCrop } from '../../world/crops';
 import type { ChunkDescription, GroundCover, GroundStrip } from '../../world/generate';
 import { TUNNEL_HILL_REACH } from '../../world/tunnel';
 import { AERIAL_GLSL } from '../atmosphere/aerial';
@@ -25,7 +26,7 @@ import { PRESETS, type QualityPreset } from '../quality';
 import { creep, CREEP_GLSL, RELIEF_GLSL } from '../relief';
 import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
-import { beanField, RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange } from './riceRows';
+import { RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange, rowCrop } from './riceRows';
 import { updateWaves, waveOffset, Wind, WIND_WAVES_GLSL } from './wind';
 
 // Dense instanced grass and rice with wind (#64; PLAN §6, "Vegetation"), in the middle band, on
@@ -349,7 +350,9 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
     const l0 = Math.max(strip.lateral0, MIDDLE_BAND_MIN);
     const l1 = Math.min(strip.lateral1, range);
     for (const [x0, x1] of clearSpans(strip.x0, strip.x1, blocked)) {
-      if (strip.cover === 'field' && beanField(strip.shade)) {
+      // Under sunflowers the ground is bare of blades: they stand on their own cards (world/crops.ts).
+      if (strip.cover === 'field' && dryCrop(strip.shade) === 'sunflowers') continue;
+      if (strip.cover === 'field' && rowCrop(strip.shade)) {
         const inset = LEVEE_WIDTH_M + RICE_INSET_M;
         add(riceDraft(Math.max(x0, strip.parcelX0 + inset), Math.min(x1, strip.parcelX1 - inset), strip, settings, GRASS_KIND.beans));
         continue;
@@ -498,6 +501,7 @@ varying float vKind;
 varying float vShade;
 varying float vForm;
 varying float vStraw;
+varying float vPotato;
 varying vec2 vWave;
 varying vec3 vNormalW;
 varying vec3 vWorld;
@@ -571,6 +575,7 @@ void main() {
     drop = grows.y;
   }
   bool beans = kind > 4.5;
+  bool potatoes = beans && rowCrop(field) > 1.5;
   bool rice = beans || abs(kind - 1.0) < 0.5;
   float growth = 0.0;
   if (rice) {
@@ -605,6 +610,7 @@ void main() {
   vForm = GRASS_FORM * landForm(swell);
   // A dry field's grass is straw where the ground's stubble stands; short and greener between.
   vStraw = kind < 0.5 ? 0.25 + stubbleCover(swell) : 0.0;
+  vPotato = potatoes ? 1.0 : 0.0;
 
   // The blade: \`position\` is (side −1…1, height 0…1, blade index).
   float side = position.x;
@@ -618,6 +624,7 @@ void main() {
   float b4 = grassHash(bkey, 4u);
   // Rice only fills out with the distance: taller, a row would hide the water behind it.
   if (rice) shape.xy /= pow(lateral / GRASS_MIN, GRASS_GROWTH);
+  if (potatoes) shape.xyz *= vec3(POTATO_LOW, POTATO_LOW, POTATO_BROAD);
   float h = mix(shape.x, shape.y, b1) * size * (kind < 0.5 ? 0.5 + 0.6 * vStraw : abs(kind - 3.0) < 0.5 ? LEVEE_TALL : 1.0);
   float angle = (blade + b2) * (6.283185307 / GRASS_BLADES);
   vec2 outward = vec2(cos(angle), sin(angle));
@@ -671,6 +678,7 @@ varying float vKind;
 varying float vShade;
 varying float vForm;
 varying float vStraw;
+varying float vPotato;
 varying vec2 vWave;
 varying vec3 vNormalW;
 varying vec3 vWorld;
@@ -688,7 +696,7 @@ void main() {
   vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
   base = mix(base, uStubble * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
-  if (beans) base *= BEAN_GREEN;
+  if (beans) base *= mix(BEAN_GREEN, POTATO_GREEN, vPotato);
   base = windPale(base * (0.86 + 0.28 * vShade), vWave.x * (0.4 + 0.6 * t), vWave.y);
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;
@@ -952,6 +960,9 @@ const GRASS_DEFINES: Record<string, string> = {
   WIND_FLUTTER: glslFloat(WIND.flutter),
   LEVEE_TALL: glslFloat(LEVEE_TALL),
   BEANS_GROWTH: glslFloat(BEANS_GROWTH),
+  POTATO_GREEN: `vec3(${POTATO_GREEN.map(glslFloat).join(', ')})`,
+  POTATO_LOW: glslFloat(POTATOES.low),
+  POTATO_BROAD: glslFloat(POTATOES.broad),
   BEAN_GREEN: `vec3(${BEAN_GREEN.map(glslFloat).join(', ')})`,
   WAVE_LEAN: glslFloat(WIND_WAVES.lean),
   WAVE_BEANS: glslFloat(WIND_WAVES.beans),

@@ -63,6 +63,10 @@ describe('structure gauge', () => {
       for (let index = Math.floor(f.start / CHUNK_LENGTH) - 1; index <= Math.floor(f.end / CHUNK_LENGTH) + 1; index++) indices.add(index);
     }
     for (const f of coastFeaturesIn(7, 0, 40_000)) for (let index = Math.floor((f.at - f.half) / CHUNK_LENGTH); index <= Math.floor((f.at + f.half) / CHUNK_LENGTH); index++) indices.add(index);
+    // And the first field of sunflowers (#238), which stand kilometres apart.
+    let sunflowers = 30;
+    while (sunflowers < 200 && generateChunk(7, sunflowers).middle.fieldPlants.length === 0) sunflowers++;
+    indices.add(sunflowers);
     for (const index of indices) {
       const chunk = generateChunk(7, index);
       for (const band of ['near', 'middle', 'far'] as const) {

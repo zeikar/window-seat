@@ -1,5 +1,6 @@
 import type { IUniform } from 'three';
-import { BEANS, RICE } from '../../config';
+import { DRY_CROPS, RICE } from '../../config';
+import { dryCrop } from '../../world/crops';
 
 // The rice's rows (#126; PLAN §6, "Vegetation"): the one rule by which both the blades (grass.ts,
 // from Medium up) and the ground's painted rows (render/worldMaterials.ts) place a paddy's plants.
@@ -19,7 +20,8 @@ const FULL = [0.75, 1] as const;
 /**
  * - `riceOffset(l, field)`: how far a field's rows have moved along the line `l` metres out;
  * - `riceGrowth(field)`: how far its rice has grown, 0 (still open water) to 1 (full).
- * - `beanField(field)`: whether a dry field is under soybeans (#223), which stand in the same rows: 1 or 0.
+ * - `rowCrop(field)`: which crop a dry field has in the same rows (world/crops.ts, dryCrop): 1 soybeans (#223), 2 sweet potatoes (#238), else 0;
+ * - `sunflowerField(field)`: whether it is under sunflowers: 1 or 0.
  * `field` is the parcel's shade.
  */
 export const RICE_ROWS_GLSL = /* glsl */ `
@@ -31,8 +33,12 @@ float riceGrowth(float field) {
   float within = fract(field * 29.0);
   return stage < ${f(RICE.openShare)} ? 0.0 : stage < ${f(RICE.openShare + RICE.youngShare)} ? mix(${f(YOUNG[0])}, ${f(YOUNG[1])}, within) : mix(${f(FULL[0])}, ${f(FULL[1])}, within);
 }
-float beanField(float field) {
-  return step(fract(field * 19.0), ${f(BEANS.share)});
+float rowCrop(float field) {
+  float turn = fract(field * 13.0);
+  return fract(field * 19.0) <= ${f(DRY_CROPS.beans)} ? 1.0 : turn >= ${f(DRY_CROPS.sunflowers)} && turn < ${f(DRY_CROPS.sunflowers + DRY_CROPS.potatoes)} ? 2.0 : 0.0;
+}
+float sunflowerField(float field) {
+  return fract(field * 19.0) > ${f(DRY_CROPS.beans)} && fract(field * 13.0) < ${f(DRY_CROPS.sunflowers)} ? 1.0 : 0.0;
 }
 `;
 
@@ -51,9 +57,10 @@ export function riceGrowth(field: number): number {
   return least + (most - least) * fract(field * 29);
 }
 
-/** `beanField` on the CPU. */
-export function beanField(field: number): boolean {
-  return fract(field * 19) <= BEANS.share;
+/** Whether a dry field has a crop in the rice's rows: `rowCrop` on the CPU. */
+export function rowCrop(field: number): boolean {
+  const crop = dryCrop(field);
+  return crop === 'beans' || crop === 'potatoes';
 }
 
 const ranges = new WeakMap<object, IUniform<number>>();
