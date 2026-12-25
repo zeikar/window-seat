@@ -22,7 +22,8 @@ export type Singing = Pick<ChorusTone, 'every' | 'level' | 'falls' | 'halfAt'>;
 
 /** As many of them are heard at once, half of them ahead. */
 const HEARD = 6;
-const JUMP_S = 0.05;
+/** Its sound's way changes by less than this share of the time that passes, however fast the train; more is a jump of the train's place. */
+const MOST_BENT = 0.5;
 /** Under this nobody hears it. */
 const SILENT = 1e-5;
 const FROM_BEHIND = 10 ** (BEHIND.db / 20);
@@ -102,9 +103,10 @@ export class Chorus {
       const seen = 1 - smoothstep(edge * 0.55, edge * 0.92, Math.abs(along));
       singer.placed.to(place, level * voice * (0.7 + 0.6 * hash01(seed, cell, 6)) * place.level ** tone.falls * (away < 0 ? FROM_BEHIND : 1) * seen);
       const way = Math.hypot(along, away) / SOUND_MPS;
-      const nearer = singer.way - way;
+      const bent = ((singer.way - way) * rate) / block;
       singer.way = way;
-      const step = (this.loopRate / rate) * (1 + (Math.abs(nearer) < JUMP_S ? (nearer * rate) / block : 0));
+      // Put elsewhere it sings on as it did: at the pace of the jump it would run out of its song, and before its beginning (#242).
+      const step = (this.loopRate / rate) * (1 + (Math.abs(bent) < MOST_BENT ? bent : 0));
       const length = sound.length;
       for (let i = 0; i < block; i++) {
         const whole = Math.floor(singer.at);

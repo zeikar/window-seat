@@ -143,6 +143,7 @@ export class RideSound {
       this.crew = this.options.crew?.(graph) ?? null;
       page.addEventListener('visibilitychange', this.apply);
       for (const gesture of GESTURES) page.addEventListener(gesture, this.nudge);
+      context.addEventListener('statechange', this.nudge);
       this.apply();
     } catch (error) {
       if (context) close(context);
@@ -155,6 +156,7 @@ export class RideSound {
 
   private forget(): void {
     clearTimeout(this.sleep);
+    this.context?.removeEventListener('statechange', this.nudge);
     this.context = null;
     this.graph = null;
     this.crew?.close();
@@ -184,7 +186,7 @@ export class RideSound {
     }
   };
 
-  /** A gesture: wakes a context the browser held back, or put to sleep (a phone call, a lost device). */
+  /** A gesture, or the context's own sleep: wakes one the browser held back, or put to sleep (a phone call, a lost device). */
   private readonly nudge = (): void => {
     const { context } = this;
     if (context && !this.quiet && context.state !== 'running') void context.resume().catch(ignore);

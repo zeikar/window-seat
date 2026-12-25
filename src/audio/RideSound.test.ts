@@ -58,7 +58,7 @@ class FakeTrain extends FakeNode {
 let browser: { load: () => Promise<void>; blocked: boolean };
 let contexts: FakeContext[];
 
-class FakeContext {
+class FakeContext extends EventTarget {
   state: 'suspended' | 'running' | 'closed' = 'suspended';
   currentTime = 1;
   readonly sampleRate = 48_000;
@@ -69,6 +69,7 @@ class FakeContext {
   train!: FakeTrain;
   wakes = 0;
   constructor() {
+    super();
     contexts.push(this);
   }
   resume(): Promise<void> {
@@ -402,6 +403,23 @@ describe('RideSound', () => {
     expect(contexts[0]!.state).toBe('running');
     frame(sound);
     expect(contexts[0]!.train.parameters.get('past')!.events.length).toBe(told + 1);
+  });
+
+  it('wakes a context that the browser put to sleep by itself, but not one that sleeps with the ride', async () => {
+    const sound = make();
+    await sound.start();
+    const context = contexts[0]!;
+    await context.suspend();
+    context.dispatchEvent(new Event('statechange'));
+    expect(context.state).toBe('running');
+    sound.paused = true;
+    fadeOut();
+    context.dispatchEvent(new Event('statechange'));
+    expect(context.state).toBe('suspended');
+    sound.stop();
+    const { wakes } = context;
+    context.dispatchEvent(new Event('statechange'));
+    expect(context.wakes).toBe(wakes);
   });
 
   it('is off, and the ride goes on, where no context can be made', async () => {
