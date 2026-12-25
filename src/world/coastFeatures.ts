@@ -1,4 +1,4 @@
-import { COAST_FEATURE, SHORE_NEAR_M } from '../config';
+import { COAST_FEATURE, SHORE, SHORE_NEAR_M } from '../config';
 import { hash01 } from '../sim/random';
 import { segmentIndexAt, segmentStretches, stretchCore } from './biomes';
 import { landReach } from './coast';
@@ -33,8 +33,8 @@ export interface CoastFeature {
   readonly key: number;
 }
 
-/** The shapes a feature is put together from (render/coastShapes.ts). */
-export const COAST_PART_KINDS = ['quay', 'mole', 'breakwater', 'net-shed', 'net-rack', 'boat', 'boat-blue', 'skiff', 'tetrapod-a', 'tetrapod-b', 'tetrapod-c', 'light-red', 'light-white', 'crag', 'rock', 'sea-gate'] as const;
+/** The shapes a feature is put together from, and what lies on the open sand (world/beachThings.ts); render/coastShapes.ts has them. */
+export const COAST_PART_KINDS = ['quay', 'mole', 'breakwater', 'net-shed', 'net-rack', 'boat', 'boat-blue', 'skiff', 'tetrapod-a', 'tetrapod-b', 'tetrapod-c', 'light-red', 'light-white', 'crag', 'rock', 'sea-gate', 'driftwood', 'pile', 'floats'] as const;
 export type CoastPartKind = (typeof COAST_PART_KINDS)[number];
 
 export interface CoastPart {
@@ -66,6 +66,9 @@ export const COAST_PART_SIZE: Readonly<Record<CoastPartKind, readonly [halfX: nu
   crag: [13.2, 10, 7.4],
   rock: [2.4, 2, 1.5],
   'sea-gate': [2.2, 0.35, 3.5],
+  driftwood: [3.3, 1.1, 1.5],
+  pile: [0.2, 0.2, 1.7],
+  floats: [1.5, 1, 0.9],
 };
 
 /** How high over its foot a light's lamp hangs (m). */
@@ -143,6 +146,17 @@ export function coastFeaturesIn(seed: number, from: number, to: number): CoastFe
     for (const f of segmentCoasts(seed, k)) if (f.at + f.half >= from && f.at - f.half < to) out.push(f);
   }
   return out;
+}
+
+/** How open the shore is at a world distance (0–1): 0 in a harbour and behind a breakwater, 1 from SHORE.easeM away from them. */
+export function shoreOpen(seed: number, distance: number): number {
+  let open = 1;
+  for (const f of coastFeaturesIn(seed, distance - SHORE.easeM, distance + SHORE.easeM)) {
+    if (f.kind !== 'harbour' && f.kind !== 'breakwater') continue;
+    const t = Math.min(Math.max((Math.abs(distance - f.at) - f.half) / SHORE.easeM, 0), 1);
+    open = Math.min(open, t * t * (3 - 2 * t));
+  }
+  return open;
 }
 
 /** What is shown its front, whichever way round the picture is: turned as in a mirror. A boat, a mole or a rock points along the line, and turns about. */

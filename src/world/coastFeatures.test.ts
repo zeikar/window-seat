@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, COAST_FEATURE, SHORE_NEAR_M } from '../config';
 import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
 import { shoreLateral } from './coast';
-import { COAST_FEATURE_KINDS, COAST_PART_SIZE, coastFeaturesIn, harbourLights, type CoastFeature, type CoastFeatureKind, type CoastPart } from './coastFeatures';
+import { COAST_FEATURE_KINDS, COAST_PART_SIZE, coastFeaturesIn, generateCoastFeatures, harbourLights, type CoastFeature, type CoastFeatureKind, type CoastPart } from './coastFeatures';
 import type { Tree } from './forests';
 import { generateChunk } from './generate';
 import { featuresIn } from './line';
@@ -18,9 +18,9 @@ const FAR = 160_000;
 function parts(seed: number, f: CoastFeature): { parts: CoastPart[]; pines: Tree[] } {
   const out = { parts: [] as CoastPart[], pines: [] as Tree[] };
   for (let i = Math.floor((f.at - f.half - 20) / CHUNK_LENGTH); i * CHUNK_LENGTH < f.at + f.half + 20; i++) {
-    const { middle } = generateChunk(seed, i);
-    out.parts.push(...middle.coastParts.map((p) => ({ ...p, x: p.x + i * CHUNK_LENGTH })));
-    out.pines.push(...middle.pines.map((p) => ({ ...p, x: p.x + i * CHUNK_LENGTH })));
+    const own = generateCoastFeatures(seed, i * CHUNK_LENGTH, CHUNK_LENGTH);
+    out.parts.push(...own.coastParts.map((p) => ({ ...p, x: p.x + i * CHUNK_LENGTH })));
+    out.pines.push(...own.pines.map((p) => ({ ...p, x: p.x + i * CHUNK_LENGTH })));
   }
   return out;
 }

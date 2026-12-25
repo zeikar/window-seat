@@ -83,14 +83,14 @@ describe('hamlet edge mesh', () => {
     expect(writer.position.slice(0, vertices * 3)).toEqual(before);
   });
 
-  it('draws nothing where there is no hamlet, farmstead or prop, and a farmstead’s own wall or hedge', () => {
+  it('draws nothing where there is no hamlet, farmstead, prop or beach with things on it, and a farmstead’s own wall or hedge', () => {
     const { writer } = createEdgeGeometry();
     let empty = 0;
     let farms = 0;
     for (let k = 0; k < 40; k++) {
       const chunk = generateChunk(7, k);
-      const { parcels, props, hamletEdges } = chunk.middle;
-      if (props.length > 0 || parcels.some((p) => p.lot || p.shrine)) continue;
+      const { parcels, props, hamletEdges, coastParts } = chunk.middle;
+      if (props.length > 0 || coastParts.length > 0 || parcels.some((p) => p.lot || p.shrine)) continue;
       writeHamletEdges(writer, chunk, shapes);
       if (parcels.some((p) => p.farm?.use === 'stead') && hamletEdges.length > 0) {
         expect(writer.triangles).toBeGreaterThan(0);
