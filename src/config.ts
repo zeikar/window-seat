@@ -1295,8 +1295,35 @@ export const COAST_LAND_STEP_M = 2;
 export const SEA_LIFT_M = 0.06;
 /** Distance between the coast's shoreline samples (m); divides CHUNK_LENGTH. */
 export const COAST_SAMPLE_STEP = 10;
-/** Width of the surf along the waterline (m). */
-export const SURF_WIDTH_M = 1.6;
+/**
+ * The shore (render/watersideMaterial.ts): its waterline wanders in and out of the coast's own line in waves, each so many
+ * to a chunk, so far either way (m) and turned by so much (rad); a wave's period (s), how far up the sand one runs, how
+ * far out they first show, how deep one's foam is and over how many metres the water pales towards the sand. Past
+ * `seenM` from the line there is none of it. A harbour and what lies behind a breakwater have a shore as the coast's
+ * line is, without the surf, and come to the open one over `easeM`.
+ */
+export const SHORE = {
+  wander: [[2, 3.8, 1.1], [5, 2.6, 4], [11, 0.9, 2]],
+  periodS: 7,
+  runM: 7,
+  breakM: 40,
+  foamM: 8,
+  shallowsM: 42,
+  seenM: 80,
+  easeM: 30,
+} as const satisfies { readonly wander: readonly (readonly [rounds: number, m: number, turn: number])[]; readonly [k: string]: unknown };
+
+/**
+ * What lies on a coast's open sand (world/beachThings.ts): the cells it is cut into, how far they keep from what else is
+ * there (m), the share of the cells each thing takes, the rest bare; and the beach grass under the sea wall: one place
+ * to stand every `pitchM`, in runs about `runM` long where a slow noise is over `over`, how far out and how tall (m).
+ */
+export const BEACH_THINGS = {
+  cellM: 32,
+  keepM: 8,
+  odds: { skiffs: 0.13, driftwood: 0.16, piles: 0.12, floats: 0.06 },
+  grass: { pitchM: 1.7, runM: 12, over: 0.47, lateralM: [27.8, 33.5], heightM: [0.6, 1.15] },
+} as const;
 
 /**
  * What gives each coast its own picture (world/coastFeatures.ts): half the length of line each feature
