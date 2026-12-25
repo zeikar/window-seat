@@ -553,15 +553,18 @@ function scarecrow(w: HouseWriter, look: number): void {
 /** A scarecrow's jacket and what is under it. */
 const CLOTHES = [['tin', 'washWhite'], ['gutterBrown', 'washBlue'], ['washBlue', 'gutterBrown'], ['capTinRed', 'solar'], ['washWhite', 'tin']] as const satisfies readonly (readonly [HousePaint, HousePaint])[];
 
-/** A paddy's water gate in its levee (#223): two concrete cheeks, the board between them, and its screw and wheel over it. */
+/**
+ * A paddy's water gate in its levee (#223): two concrete cheeks, the board between them, and its screw and wheel
+ * over it. All of it fittings, a dozen pixels across from the seat: lines would cover it, and the paddies have none (#56).
+ */
 function waterGate(w: HouseWriter): void {
   const { length, width, height } = FIELD_THINGS.gate;
   const [x, z] = [length / 2, width / 2];
-  for (const s of [1, -1]) w.box(SOLID, s > 0 ? x - 0.16 : -x, s > 0 ? x : -x + 0.16, 0, 0.62, -z, z, 'mortar');
-  w.box(SOLID, -x + 0.16, x - 0.16, 0.05, 0.5, -0.04, 0.04, 'capTinBlue');
-  w.box(SOLID, -x, x, 0.62, 0.7, -0.06, 0.06, 'steel');
-  w.box(SOLID, -0.03, 0.03, 0.5, height, -0.03, 0.03, 'steel');
-  w.box(SOLID, -0.16, 0.16, height - 0.06, height, -0.05, 0.05, 'capTinRed');
+  for (const s of [1, -1]) w.box(FITTING, s > 0 ? x - 0.16 : -x, s > 0 ? x : -x + 0.16, 0, 0.62, -z, z, 'mortar');
+  w.box(FITTING, -x + 0.16, x - 0.16, 0.05, 0.5, -0.04, 0.04, 'capTinBlue');
+  w.box(FITTING, -x, x, 0.62, 0.7, -0.06, 0.06, 'steel');
+  w.box(FITTING, -0.03, 0.03, 0.5, height, -0.03, 0.03, 'steel');
+  w.box(FITTING, -0.16, 0.16, height - 0.06, height, -0.05, 0.05, 'capTinRed');
 }
 
 /** Harvest crates in two stacks, one shorter. */
