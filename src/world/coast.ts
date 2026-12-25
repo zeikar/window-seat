@@ -1,5 +1,6 @@
 import {
   BEACH_WIDTH_M,
+  CHUNK_LENGTH,
   COAST_LAND_MARGIN_M,
   COAST_LAND_STEP_M,
   COAST_SAMPLE_STEP,
@@ -15,6 +16,7 @@ import {
   SEA_WALL_HEIGHT_M,
   SEA_WALL_SLOPE_M,
   SEA_WALL_TOP_M,
+  SHORE,
   SHORE_NEAR_M,
 } from '../config';
 import { hash01, valueNoise1D } from '../sim/random';
@@ -118,6 +120,13 @@ export function shoreForWeight(weight: number): number | null {
 /** The waterline's lateral distance at a world distance, or null where there is no sea. */
 export function shoreLateral(seed: number, distance: number): number | null {
   return shoreForWeight(coastWeight(seed, distance));
+}
+
+/** How far out of the coast's own line its waterline wanders at a world distance, on an open shore (m). */
+export function shoreWander(distance: number): number {
+  let out = 0;
+  for (const [rounds, m, turn] of SHORE.wander) out += m * Math.sin(((2 * Math.PI * rounds) / CHUNK_LENGTH) * distance + turn);
+  return out;
 }
 
 /** The sea wall behind the beach of a waterline, or null where it has faded out (too far from the line). */

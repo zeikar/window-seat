@@ -6,3 +6,4 @@ playwright-report/
 .DS_Store
 blob-report/
 all-blob-reports/
+survey/

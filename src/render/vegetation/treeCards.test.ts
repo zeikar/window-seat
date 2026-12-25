@@ -124,7 +124,7 @@ describe('the painted trees (#136)', () => {
   it('need the picture of a tree out of view whose shadow falls in it', () => {
     const base = SAMPLE[0]!;
     const tree: Tree = { kind: 'cedar', x: 0, lateral: 30, height: 16, crown: 3, rotation: 0 };
-    const chunk = { ...base, start: 200, near: { ...base.near, vergePlants: [] }, middle: { ...base.middle, trees: [tree] } };
+    const chunk = { ...base, start: 200, near: { ...base.near, vergePlants: [] }, middle: { ...base.middle, trees: [tree], pines: [] } };
     const need = (at: number, shadow: ShadowReach | null): number => Math.min(...pictureNeeds([chunk], at, { pictures }, shadow, new Float64Array(pictures.length)));
     const late = 200 - 95;
     expect(need(late, null)).toBeGreaterThan(20);
