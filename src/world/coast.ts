@@ -129,13 +129,18 @@ export function shoreWander(distance: number): number {
   return out;
 }
 
-/** The sea wall behind the beach of a waterline, or null where it has faded out (too far from the line). */
-export function seaWall(shore: number): SeaWall | null {
+/** Where the sea wall behind the beach of a waterline stands, and how high: 0 where it has sunk into the ground. */
+function wallBehind(shore: number): SeaWall {
   const lateral1 = shore - BEACH_WIDTH_M;
   const lateral0 = lateral1 - SEA_WALL_TOP_M - SEA_WALL_SLOPE_M;
   const t = Math.min(Math.max((lateral0 - SEA_WALL_FADE_FROM_M) / (SEA_WALL_FADE_TO_M - SEA_WALL_FADE_FROM_M), 0), 1);
-  const height = SEA_WALL_HEIGHT_M * (1 - t * t * (3 - 2 * t));
-  return height > 0 ? { lateral0, lateral1, height } : null;
+  return { lateral0, lateral1, height: SEA_WALL_HEIGHT_M * (1 - t * t * (3 - 2 * t)) };
+}
+
+/** The sea wall behind the beach of a waterline, or null where it has faded out (too far from the line). */
+export function seaWall(shore: number): SeaWall | null {
+  const wall = wallBehind(shore);
+  return wall.height > 0 ? wall : null;
 }
 
 /** How far the sea wall's landward face lies inland of its waterline (m): the beach, then the wall. */
@@ -160,12 +165,15 @@ export function landReachOver(seed: number, x0: number, x1: number): number {
   return reach;
 }
 
-/** A sea wall's cross-section where there is none: flat on the ground where the wall fades out. */
+/** A sea wall's cross-section where there is no sea: flat on the ground. */
 const NO_WALL: SeaWall = { lateral0: SEA_WALL_FADE_TO_M, lateral1: SEA_WALL_FADE_TO_M, height: 0 };
 
-/** The sea wall's cross-section at a shoreline sample: NO_WALL where there is no sea, or the wall has faded out. */
+/**
+ * The sea wall's cross-section at a shoreline sample: NO_WALL where there is no sea, and flat on the ground behind the
+ * beach where it has faded out, so its last piece runs on along the shore as it sinks.
+ */
 export function wallAt(shore: number | null): SeaWall {
-  return (shore === null ? null : seaWall(shore)) ?? NO_WALL;
+  return shore === null ? NO_WALL : wallBehind(shore);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SHORE } from '../config';
+import { BEACH_WIDTH_M, CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SEA_WALL_FADE_FROM_M, SEA_WALL_FADE_TO_M, SHORE } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
@@ -177,6 +177,16 @@ void main() {
     // The film's edge lies on the sand always, by a pixel or two, where it can be drawn soft.
     ran = max(reach * runUp(fract(count)) * (0.75 + 0.25 * sin(2.4 * floor(count) + ROUND * 5.0 * vLocal.x)), 2.0 * edgeWidth);
     water = sea > 0.0;
+  }
+  if (uSurf > 0.5 && !water && vEdge > -1.5 * BEACH) {
+    // At a coast's ends, where no sea wall stands, the land's grass comes down over the sand in tongues and tufts,
+    // up to half of the way to the water: the ground under it shows, a few centimetres lower.
+    float ends = smoothstep(WALL_FROM, WALL_TO, vLocal.y - vEdge - BEACH);
+    float down = 1.0 + vEdge / BEACH;
+    if (ends > 0.0 && down < 0.75) {
+      float tufts = 0.45 + 0.4 * landClumps(vLocal, 1.0).x + 1.5 * (texture2D(uGrass, vLocal * 0.31).g - uGrassMid.g);
+      if (down < ends * clamp(tufts, 0.08, 0.75)) discard;
+    }
   }
   bool floored = vKind > 2.5;
   float bar = 0.0;
@@ -392,6 +402,9 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       MEADOW_SWELL: LAND_SWELL.toFixed(1),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       ROUND: ((2 * Math.PI) / CHUNK_LENGTH).toFixed(8),
+      BEACH: BEACH_WIDTH_M.toFixed(1),
+      WALL_FROM: SEA_WALL_FADE_FROM_M.toFixed(1),
+      WALL_TO: SEA_WALL_FADE_TO_M.toFixed(1),
       SHORE_PERIOD: SHORE.periodS.toFixed(2),
       SHORE_RUN: SHORE.runM.toFixed(2),
       SHORE_BREAK: SHORE.breakM.toFixed(1),

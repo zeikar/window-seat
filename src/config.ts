@@ -1283,9 +1283,12 @@ export const BEACH_WIDTH_M = 28;
 export const SEA_WALL_HEIGHT_M = 0.6;
 export const SEA_WALL_TOP_M = 0.7;
 export const SEA_WALL_SLOPE_M = 1.2;
-/** The sea wall fades to nothing as its distance from the line grows between these (m). */
-export const SEA_WALL_FADE_FROM_M = 110;
-export const SEA_WALL_FADE_TO_M = 150;
+/**
+ * The sea wall sinks into the bank as its distance from the line grows between these (m), so at each end of a coast, where
+ * the shore turns away; from there on the sand runs out through the grass instead (render/watersideMaterial.ts).
+ */
+export const SEA_WALL_FADE_FROM_M = 26;
+export const SEA_WALL_FADE_TO_M = 45;
 /** A level crossing's road runs on to the beach through a gap in the sea wall, this much wider than the road each side (m). */
 export const SEA_WALL_GAP_MARGIN_M = 1.5;
 /** Village lots and forest trees keep this far inland of the sea wall's landward face (m). */
@@ -1294,8 +1297,8 @@ export const COAST_LAND_MARGIN_M = 2;
 export const COAST_LAND_STEP_M = 2;
 /** The beach and the sea lie this far above the ground and the far plain they cover (m). */
 export const SEA_LIFT_M = 0.06;
-/** Distance between the coast's shoreline samples (m); divides CHUNK_LENGTH. */
-export const COAST_SAMPLE_STEP = 10;
+/** Distance between the coast's shoreline samples (m), short enough to round the turn at a coast's end; divides CHUNK_LENGTH. */
+export const COAST_SAMPLE_STEP = 5;
 /**
  * The shore (render/watersideMaterial.ts): its waterline wanders in and out of the coast's own line in waves, each so many
  * to a chunk, so far either way (m) and turned by so much (rad); a wave's period (s), how far up the sand one runs, how

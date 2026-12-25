@@ -1,6 +1,7 @@
 import { BufferAttribute, Group, type Intersection, Mesh, type Object3D, PerspectiveCamera, Raycaster, type ShaderMaterial, Vector2, Vector3, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  BEACH_WIDTH_M,
   CAMERA_FOV_DEG,
   CHUNK_LENGTH,
   COAST_SAMPLE_STEP,
@@ -243,7 +244,8 @@ describe('river valleys, bridges and the coast in the world', () => {
       if (Number.isNaN(index)) continue;
       const shore = layerMesh((slot as MiddleSlot).group, 'shore');
       const chunk = generateChunk(seed, index);
-      expect(shore.geometry.drawRange.count > 0).toBe(chunk.middle.shore.length > 0);
+      // Drawn where any of its beach or sea reaches into the band.
+      expect(shore.geometry.drawRange.count > 0).toBe(chunk.middle.shore.some((s) => s.shore !== null && s.shore - BEACH_WIDTH_M < MIDDLE_BAND_MAX));
       if (chunk.middle.shore.length === 0) continue;
       const pos = positions(shore);
       chunk.middle.shore.forEach((s, n) => {
