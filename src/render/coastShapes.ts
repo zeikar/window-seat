@@ -321,6 +321,59 @@ function gate(): BufferGeometry {
   return b.geometry();
 }
 
+/** A limb from `a` to `c`, square across, as thick as `ra` and `rc` at its ends: light on top, dark beneath. */
+function limb(b: ShapeBuilder, a: V3, c: V3, ra: number, rc: number, top: Paint, under: Paint): void {
+  const d: V3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const flat = Math.hypot(d[0], d[2]) || 1;
+  const upright = flat < 0.2 * Math.abs(d[1]);
+  // Across it on the level, and the way up from it.
+  const e: V3 = upright ? [1, 0, 0] : [-d[2] / flat, 0, d[0] / flat];
+  const long = Math.hypot(...d);
+  const u: V3 = [(e[1] * d[2] - e[2] * d[1]) / -long, (e[2] * d[0] - e[0] * d[2]) / -long, (e[0] * d[1] - e[1] * d[0]) / -long];
+  const at = (p: V3, r: number, i: number): V3 => {
+    const [s, t] = [[1, 0], [0, 1], [-1, 0], [0, -1]][((i % 4) + 4) % 4] as [number, number];
+    return [p[0] + r * (s * e[0] + t * u[0]), p[1] + r * (s * e[1] + t * u[1]), p[2] + r * (s * e[2] + t * u[2])];
+  };
+  for (let i = 0; i < 4; i++) {
+    const m = [[1, 1], [-1, 1], [-1, -1], [1, -1]][i] as [number, number];
+    const facing: V3 = [m[0] * e[0] + m[1] * u[0], m[0] * e[1] + m[1] * u[1], m[0] * e[2] + m[1] * u[2]];
+    face(b, [at(a, ra, i), at(c, rc, i), at(c, rc, i + 1), at(a, ra, i + 1)], facing[1] > 0 ? top : under, facing);
+  }
+  for (const [p, r, s] of [[a, ra, -1], [c, rc, 1]] as const) face(b, [at(p, r, 0), at(p, r, 1), at(p, r, 2), at(p, r, 3)], top, [s * d[0], s * d[1], s * d[2]]);
+}
+
+/** A trunk the sea has left, bleached: its roots in the air at one end, a broken limb or two along it. */
+function driftwood(): BufferGeometry {
+  const b = new ShapeBuilder();
+  limb(b, [-2.4, 0.34, 0], [0.4, 0.26, 0.15], 0.38, 0.3, 'white', 'mortar');
+  limb(b, [0.4, 0.26, 0.15], [3.2, 0.42, -0.25], 0.3, 0.14, 'white', 'mortar');
+  for (const [x, y, z] of [[-3.1, 1.3, 0.3], [-3.2, 0.7, 0.9], [-3.2, 0.8, -0.8], [-2.9, 0.1, 0.7]] as const) limb(b, [-2.3, 0.36, 0], [x, y, z], 0.18, 0.05, 'white', 'mortar');
+  limb(b, [0.7, 0.35, 0.1], [1.5, 1.45, 0.35], 0.13, 0.05, 'white', 'mortar');
+  limb(b, [1.7, 0.35, 0], [2.4, 0.9, -0.75], 0.1, 0.04, 'white', 'mortar');
+  return b.geometry();
+}
+
+/** An old pile, weathered, dark where the sea wets it. */
+function pile(): BufferGeometry {
+  const b = new ShapeBuilder();
+  box(b, -0.17, 0.17, -0.17, 0.17, -0.8, 0.55, 'woodDark');
+  box(b, -0.17, 0.17, -0.17, 0.17, 0.55, 1.6, 'wood', 'stone', 0.03);
+  return b.geometry();
+}
+
+/** Nets' floats, orange and white, heaped on a coil of rope beside a stack of fish boxes. */
+function floats(): BufferGeometry {
+  const b = new ShapeBuilder();
+  box(b, -0.2, 1.4, -0.7, 0.7, 0, 0.3, 'tin', 'tin', 0.2);
+  for (const [x, y, z, r, paint] of [[0.1, 0.4, 0.2, 0.3, 'vermilion'], [0.7, 0.42, -0.15, 0.32, 'vermilion'], [0.5, 0.78, 0.05, 0.26, 'washWhite'], [1.1, 0.36, 0.25, 0.26, 'vermilion']] as const) {
+    box(b, x - r, x + r, z - r, z + r, y, y + r, paint, paint, 0.42 * r);
+    box(b, x - 0.58 * r, x + 0.58 * r, z - 0.58 * r, z + 0.58 * r, y - 0.4 * r, y, paint, paint, -0.42 * r);
+  }
+  box(b, -1.4, -0.6, -0.35, 0.35, 0, 0.32, 'washBlue', 'solar');
+  box(b, -1.35, -0.62, -0.32, 0.38, 0.32, 0.64, 'flowerYellow', 'solar');
+  return b.geometry();
+}
+
 /** A part's shape: its foot's middle at the origin, its front along +z, a boat's bow along +x. */
 export function coastPartGeometry(kind: CoastPartKind): BufferGeometry {
   switch (kind) {
@@ -352,5 +405,11 @@ export function coastPartGeometry(kind: CoastPartKind): BufferGeometry {
       return rock(kind);
     case 'sea-gate':
       return gate();
+    case 'driftwood':
+      return driftwood();
+    case 'pile':
+      return pile();
+    case 'floats':
+      return floats();
   }
 }

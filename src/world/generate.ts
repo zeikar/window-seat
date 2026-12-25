@@ -21,6 +21,7 @@ import {
 } from '../config';
 import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
+import { generateBeachThings } from './beachThings';
 import { generateCoastFeatures, type CoastPart } from './coastFeatures';
 import { generateShore, landReachOver, ridgeScale, type ShoreSample } from './coast';
 import { crossingLayouts, type CrossingLayout } from './crossings';
@@ -222,7 +223,7 @@ export interface ChunkDescription {
     rivers: RiverValley[];
     /** The coast's shoreline along the chunk where it has sea, else empty (world/coast.ts). */
     shore: ShoreSample[];
-    /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines. */
+    /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines; with what lies and grows on the sand (world/beachThings.ts). */
     coastParts: CoastPart[];
     pines: Tree[];
     /** What the rivers have of their own (world/riverside.ts): boulders, a weir's ends, a road's bridge; their reeds, grasses and trees, and the ferns on the cuttings' slopes. */
@@ -549,6 +550,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const land = generateLandUse(s, start, end);
   const lineFeatures = featuresIn(s, start, end);
   const riverside = generateRiverside(s, start, end);
+  const coast = generateCoastFeatures(s, start, length);
+  const sand = generateBeachThings(s, start, length);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   return {
     seed: s,
@@ -573,7 +576,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       groundStrips: generateGround(s, start, end, land, lineFeatures),
       rivers: generateRivers(s, start, end),
       shore: generateShore(s, start, length),
-      ...generateCoastFeatures(s, start, length),
+      coastParts: [...coast.coastParts, ...sand.parts],
+      pines: [...coast.pines, ...sand.plants],
       riverParts: riverside.riverParts,
       bankPlants: [...riverside.riverPlants, ...generateCuttingPlants(s, start, end)],
       cuttings: cuttingsIn(s, start, end).map((c) => ({ ...c, x0: c.x0 - start, x1: c.x1 - start })),

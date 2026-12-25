@@ -11,6 +11,7 @@ import {
 } from '../config';
 import { ALBEDO } from '../palette';
 import { seaWallPieces, shoreLateral, type SeaWall, type ShoreSample } from '../world/coast';
+import { shoreOpen } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { MAX_CROSSINGS } from './crossings';
@@ -84,18 +85,19 @@ class CoastSurface {
     private readonly lo: number,
     private readonly hi: number,
   ) {
-    const g = dynamicGeometry(samples * SURFACE_VERTICES, { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1 }, stripIndex(samples, SURFACE_VERTICES, [[0, 1], [2, 3]]));
+    const g = dynamicGeometry(samples * SURFACE_VERTICES, { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1, aDry: 1 }, stripIndex(samples, SURFACE_VERTICES, [[0, 1], [2, 3]]));
     this.mesh = new Mesh(g, material);
   }
 
-  /** Write sample `i` at chunk-local `x` with the waterline at `shore` (null: no sea). */
-  write(i: number, x: number, shore: number | null): void {
+  /** Write sample `i` at chunk-local `x` with the waterline at `shore` (null: no sea), its shore so `open` (0–1). */
+  write(i: number, x: number, shore: number | null, open: number): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
     const uv = float32(g, 'uv');
     const kind = float32(g, 'aKind');
     const edge = float32(g, 'aEdge');
+    const dry = float32(g, 'aDry');
     const clamp = (l: number): number => Math.min(Math.max(l, this.lo), this.hi);
     const laterals: readonly number[] =
       shore === null ? [this.hi, this.hi, this.hi, this.hi] : [clamp(shore - BEACH_WIDTH_M), clamp(shore), clamp(shore), this.hi];
@@ -112,6 +114,7 @@ class CoastSurface {
       uv[v * 2 + 1] = l;
       kind[v] = j < 2 ? SURFACE_SAND : SURFACE_WATER;
       edge[v] = shore === null ? NO_SHORE_EDGE : l - shore;
+      dry[v] = open;
     }
   }
 
@@ -230,7 +233,7 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
     const count = Math.min(shore.length, CHUNK_SAMPLES);
     for (let i = 0; i < count; i++) {
       const s = shore[i] as ShoreSample;
-      this.surface.write(i, s.x, s.shore);
+      this.surface.write(i, s.x, s.shore, shoreOpen(chunk.seed, chunk.start + s.x));
     }
     this.surface.finish(count);
     this.wall.build(chunk);
@@ -261,7 +264,7 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
       const x = i * COAST_SAMPLE_STEP;
       const shore = shoreLateral(far.seed, far.start + x);
       if (shore !== null) sea = true;
-      this.surface.write(i, x, shore);
+      this.surface.write(i, x, shore, shore === null ? 1 : shoreOpen(far.seed, far.start + x));
     }
     this.surface.finish(sea ? FAR_SAMPLES : 0);
   }

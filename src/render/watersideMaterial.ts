@@ -1,5 +1,5 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SURF_WIDTH_M } from '../config';
+import { CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SHORE } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
@@ -13,8 +13,8 @@ import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The ground by the water, and the water: one material for a river valley's meadow, its gravel
 // banks and its river, and for the coast's beach and sea. Water mirrors the sky as the paddies
-// do (render/water/waterShading.ts), its waves drifting with the flow; the sea breaks in a line
-// of surf along the waterline. Terrain is flat-shaded through the shared ramp. No outlines:
+// do (render/water/waterShading.ts), its waves drifting with the flow; the sea pales over its sand, and its waves
+// break and run up a shore that wanders. Terrain is flat-shaded through the shared ramp. No outlines:
 // terrain has none.
 
 /** `aKind` of a vertex: what the surface is there. */
@@ -28,8 +28,9 @@ export const SURFACE_FLOOR = 3;
 const SAND_TILE_M = 4;
 /** A clip far beyond any chunk: no clip at all (m). */
 const NO_CLIP = 1e9;
-/** Surf wobble wavelength along the shore (m); divides CHUNK_LENGTH. */
-const SURF_WAVELENGTH_M = 20;
+
+/** `shoreWander` (world/coast.ts) in GLSL, by the chunk's own `x`. */
+const wanderGlsl = (): string => SHORE.wander.map(([rounds, m, turn]) => `${m.toFixed(2)} * sin(ROUND * ${rounds.toFixed(1)} * x + ${turn.toFixed(2)})`).join(' + ');
 
 const VERTEX = /* glsl */ `
 attribute float aKind;
@@ -69,7 +70,6 @@ uniform vec4 uMirror;
 uniform vec3 uDeep;
 uniform vec3 uShallow;
 uniform float uSurf;
-uniform float uSurfWidth;
 uniform vec3 uSurfColor;
 uniform vec3 uMeadow;
 uniform vec3 uGrassMid;
@@ -82,7 +82,6 @@ uniform vec3 uPool;
 uniform vec3 uWoods;
 uniform float uSandTile;
 uniform float uGrassTile;
-uniform float uSurfWavelength;
 uniform vec2 uClip;
 varying vec2 vLocal;
 varying float vKind;
@@ -130,6 +129,27 @@ vec3 gravel(vec2 at, float drift, vec2 px) {
   return stones;
 }
 
+// The shore (config.ts, SHORE). Its waterline wanders in and out of the coast's own line (m; world/coast.ts, shoreWander).
+float wander(float x) {
+  return ${wanderGlsl()};
+}
+// The waves come in one after another, here a little sooner and there later: how many have by now, and how far the next is on its way.
+float waveCount(float x) {
+  return uTime / SHORE_PERIOD + 40.0 + 0.2 * sin(ROUND * 3.0 * x) + 0.12 * sin(ROUND * 7.0 * x + 2.0);
+}
+// How far up the sand the last one has run (0-1): up at once, back slowly.
+float runUp(float p) {
+  return smoothstep(0.0, 0.32, p) * (1.0 - smoothstep(0.32, 1.0, p));
+}
+// Foam: white in the light there is, and never darker than the sky it lies under.
+vec3 foamColor(vec3 light, vec3 lift, vec3 ray) {
+  return max(uSurfColor * light + lift, 1.12 * aerialSky(dot(ray.xz, uSunFlat) / max(length(ray.xz), 1e-3), 0.35));
+}
+// The foam behind a wave's front: whole along it, in shreds towards the back, "deep" metres in all.
+float foamBehind(float behind, float deep, float torn, float soft) {
+  return smoothstep(-soft, soft, behind) * (1.0 - smoothstep(0.3 * deep, deep + soft, behind + 0.55 * deep * torn));
+}
+
 void main() {
   // Derivatives first, in uniform control flow.
   float edgeWidth = max(fwidth(vEdge), 1e-3);
@@ -144,6 +164,20 @@ void main() {
   // The land leans the light either side of that (render/relief.ts), the sand in hummocks and the
   // meadow, seen from high above, in broad swells (not on Low, for its cost); water is level.
   // A valley's floor is gravel past a border ragged with its clumps and its grain, and meadow before it.
+  bool water = vKind < 0.5;
+  // The coast's own: how far out from its waterline as it wanders, how far the last wave has run up it, and how far any does (m).
+  float sea = vEdge;
+  float count = 0.0;
+  float ran = 0.0;
+  float reach = 0.0;
+  if (uSurf > 0.5 && abs(vEdge) < SHORE_SEEN) {
+    sea = vEdge - vDry * wander(vLocal.x);
+    count = waveCount(vLocal.x);
+    reach = SHORE_RUN * mix(0.25, 1.0, vDry) * (0.72 + 0.28 * sin(ROUND * 4.0 * vLocal.x + 0.6));
+    // The film's edge lies on the sand always, by a pixel or two, where it can be drawn soft.
+    ran = max(reach * runUp(fract(count)) * (0.75 + 0.25 * sin(2.4 * floor(count) + ROUND * 5.0 * vLocal.x)), 2.0 * edgeWidth);
+    water = sea > 0.0;
+  }
   bool floored = vKind > 2.5;
   float bar = 0.0;
   vec2 clumps = vec2(0.0);
@@ -158,6 +192,7 @@ void main() {
     #endif
     bar = smoothstep(-0.35, 0.35, vEdge + ragged);
   }
+  bool dry = !water;
   bool sandy = vKind < 1.5 || bar > 0.5;
   float form = 0.0;
   // Over the edge of a valley the land's own grass runs on, some way down its side and here more, there less.
@@ -166,17 +201,17 @@ void main() {
   // It lies there as flat as before the edge, so a low sun leaves the slope along the tongues too and not along a rule.
   n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land)); // palette-guard: not a colour
   #ifdef SURFACE_ENV_MAP
-    if (vKind > 0.5) form = (sandy ? FORM_SAND : FORM_MEADOW) * landForm(landClumps(vLocal, sandy ? 1.0 : MEADOW_SWELL));
+    if (dry) form = (sandy ? FORM_SAND : FORM_MEADOW) * landForm(landClumps(vLocal, sandy ? 1.0 : MEADOW_SWELL));
     if (land > 0.0) form = mix(form, FORM_GRASS * landForm(landClumps(vLocal, 1.0)), land);
   #else
-    if (vKind > 0.5 && sandy) form = FORM_SAND * landForm(bar > 0.5 ? clumps : landClumps(vLocal, 1.0));
+    if (dry && sandy) form = FORM_SAND * landForm(bar > 0.5 ? clumps : landClumps(vLocal, 1.0));
   #endif
   float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
 
   vec3 color;
-  if (vKind < 0.5) {
+  if (water) {
     // Water: its own colour, shallow over the sand and where one looks down at a river's bed,
     // and the sky it mirrors.
     vec3 ray = vWorld - cameraPosition;
@@ -217,18 +252,51 @@ void main() {
       }
     }
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
-    // Surf along the waterline, its edge rolling back and forth.
-    float wobble = 0.35 * sin(vLocal.x * 6.2831853 / uSurfWavelength + uTime * 1.3) + 0.25 * sin(uTime * 0.7);
-    float surf = 1.0 - smoothstep(uSurfWidth * (0.75 + wobble) - edgeWidth, uSurfWidth * (0.75 + wobble) + edgeWidth, vEdge);
-    color = mix(color, uSurfColor * light + lift, surf * uSurf);
+    if (uSurf > 0.5 && sea < SHORE_SEEN) {
+      // Over the sand it lies on it is clear and pale, in strokes.
+      float torn = 4.0 * (slope.x + slope.y);
+      color = mix(color, uShallow * light + lift, 0.72 * (1.0 - smoothstep(0.0, SHORE_SHALLOWS, sea + 7.0 * torn)));
+      color = mix(color, uSandTint * uWetSand * light + lift, 0.45 * (1.0 - smoothstep(0.0, 7.0, sea + 3.0 * torn)));
+      // The waves on their way in, the nearest breaking: a dark face, a white edge, and foam torn behind it, here broken and there still whole.
+      vec3 white = foamColor(light, lift, ray);
+      float p = fract(count);
+      for (int i = 0; i < 3; i++) {
+        float near = (p + float(i)) / 3.0;
+        float id = floor(count) - float(i);
+        float at = SHORE_BREAK * (1.0 - near) + 5.0 * sin(ROUND * 5.0 * vLocal.x + 2.1 * id) * near * (1.0 - near) - 2.0 * edgeWidth * near;
+        float along = sin(ROUND * 4.0 * vLocal.x + 2.4 * id) + 0.6 * sin(ROUND * 11.0 * vLocal.x + 4.4 * id);
+        float broken = smoothstep(0.35, 0.8, near + 0.24 * along) * mix(0.3, 1.0, vDry);
+        // On the sand it is the film's own edge.
+        broken = mix(broken, 1.0, smoothstep(0.85, 1.0, near));
+        float deep = mix(0.5, SHORE_FOAM, broken) * mix(1.0, 0.45, smoothstep(0.75, 1.0, near));
+        float behind = sea - at;
+        float face = smoothstep(-5.0 - edgeWidth, -0.5, behind) * (1.0 - smoothstep(-edgeWidth, edgeWidth, behind));
+        color = mix(color, uDeep * light + lift, 0.4 * face * smoothstep(0.1, 0.45, near) * (1.0 - smoothstep(0.8, 1.0, near)));
+        color = mix(color, white, foamBehind(behind, deep, torn, edgeWidth) * smoothstep(0.0, 0.2, broken));
+      }
+      color = mix(color, white, foamBehind(sea + ran, 0.45 * SHORE_FOAM, torn, edgeWidth));
+    }
   } else if (bar > 0.5) {
     // A river's gravel, dark by the water.
     color = gravel(vLocal, 1.6 * clumps.x, px) * mix(uWetSand, vec3(1.0), smoothstep(0.1, 0.9, vDry)) * light + lift; // palette-guard: not a colour
   } else if (vKind < 1.5) {
     // Sand and gravel, darker where the waves wet it.
     vec3 sand = texture2D(uSand, vLocal / uSandTile).rgb * uSandTint;
-    float wet = (1.0 - smoothstep(0.0, uSurfWidth * 2.5, -vEdge)) * uSurf;
+    float wet = uSurf * (1.0 - smoothstep(0.85 * reach, 1.25 * reach + edgeWidth, -sea));
+    // What the last tide left: a line of weed, broken, a little above the waves.
+    float tide = abs(-sea - 1.55 * reach - 0.8 * sin(ROUND * 13.0 * vLocal.x) - 3.0 * (sand.g - 0.6));
+    sand *= 1.0 - 0.3 * uSurf * vDry * (1.0 - smoothstep(0.2, 0.5 + edgeWidth, tide)) * smoothstep(-0.2, 0.5, sin(ROUND * 7.0 * vLocal.x) + sin(ROUND * 19.0 * vLocal.x));
     color = mix(sand, sand * uWetSand, wet) * light + lift;
+    if (wet > 0.0) {
+      // Where a wave has just been the sand mirrors the sky; where it still runs, a film of water, white at its edge and in shreds behind.
+      vec3 ray = vWorld - cameraPosition;
+      vec3 sky = aerialSky(dot(ray.xz, uSunFlat) / max(length(ray.xz), 1e-3), 0.35);
+      color = mix(color, sky, 0.28 * wet);
+      vec2 slope = waterSlope(vLocal, uWave);
+      float film = sea + ran;
+      color = mix(color, mix(uShallow * light + lift, sky, 0.35), 0.55 * smoothstep(-edgeWidth, edgeWidth, film));
+      color = mix(color, foamColor(light, lift, ray), foamBehind(film, 0.45 * SHORE_FOAM, 4.0 * (slope.x + slope.y), edgeWidth));
+    }
   } else {
     // Meadow: grass strokes softened into a flat, lush green.
     vec3 grass = texture2D(uGrass, vLocal / uGrassTile).rgb * uGrassTint;
@@ -258,7 +326,7 @@ void main() {
     if (floored) color *= 1.0 - 0.3 * bar;
   }
   // Wet by the rain (render/rain/wet.ts).
-  if (uWet > 0.0 && vKind > 0.5) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
+  if (uWet > 0.0 && dry) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -283,7 +351,7 @@ export interface WatersideOptions {
  * the distance from the waterline (m), positive out over the water and negative up the beach, but on a
  * meadow how far in from its edge (m), where the land's own grass runs on into it, and on a valley's floor
  * from the border of its gravel (m, above 0 on the gravel). A river's have `aDry` too: how far from the water
- * its ground is (m), and how white the water runs (0–1).
+ * its ground is (m), and how white the water runs (0–1); a coast's how much of its shore's wandering and surf it has (0–1).
  * Call `advanceWater` once a frame to move the water.
  */
 export function createWatersideMaterial(look: Look, textures: BakedTextures, options: WatersideOptions): ShaderMaterial {
@@ -302,7 +370,6 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uGrass: { value: textures.grass },
       uTime: { value: 0 },
       uSurf: { value: options.surf ? 1 : 0 },
-      uSurfWidth: { value: SURF_WIDTH_M },
       uSurfColor: { value: new Color(WATERSIDE.surf) },
       uMeadow: { value: new Color(WATERSIDE.meadow) },
       uWetSand: { value: new Color(WATERSIDE.wetSand) },
@@ -311,7 +378,6 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uWoods: { value: new Color(WATERSIDE.riverWoods) },
       uSandTile: { value: SAND_TILE_M },
       uGrassTile: { value: FIELD_TILE_M },
-      uSurfWavelength: { value: SURF_WAVELENGTH_M },
       uClip: { value: new Vector2(options.clip === undefined ? -NO_CLIP : 0, options.clip ?? NO_CLIP) },
     },
     defines: {
@@ -325,6 +391,13 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       STONES_ROUND: (2 * CHUNK_LENGTH).toFixed(1),
       MEADOW_SWELL: LAND_SWELL.toFixed(1),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
+      ROUND: ((2 * Math.PI) / CHUNK_LENGTH).toFixed(8),
+      SHORE_PERIOD: SHORE.periodS.toFixed(2),
+      SHORE_RUN: SHORE.runM.toFixed(2),
+      SHORE_BREAK: SHORE.breakM.toFixed(1),
+      SHORE_SHALLOWS: SHORE.shallowsM.toFixed(1),
+      SHORE_FOAM: SHORE.foamM.toFixed(1),
+      SHORE_SEEN: SHORE.seenM.toFixed(1),
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
