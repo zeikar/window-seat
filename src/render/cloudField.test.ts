@@ -103,6 +103,25 @@ describe('the clouds’ places', () => {
     }
   });
 
+  it('have wisps in the window at nearly every time, large and not only along its top (#233)', () => {
+    let seen = 0;
+    let low = 0;
+    let looks = 0;
+    for (const seed of [1, 7, 11, 77]) {
+      const field = new CloudField(seed);
+      for (let minute = 0; minute < 240; minute += 3) {
+        field.move(minute * 60 * CRUISE_SPEED, minute * 60);
+        // Whole in the window, which shows some 13° above the horizon.
+        const wisps = field.clouds().filter((c) => c.kind === 'wisp' && Math.abs(c.azimuth) + c.span / 2 < 37 && c.top < 13);
+        looks++;
+        if (wisps.some((c) => c.span > 13)) seen++;
+        if (wisps.some((c) => c.foot < 7)) low++;
+      }
+    }
+    expect(seen / looks).toBeGreaterThan(0.7);
+    expect(low / looks).toBeGreaterThan(0.3);
+  });
+
   it('go with the wind while the train stands: the wisps and streaks visibly in ten seconds, the towers and banks hardly', () => {
     const field = new CloudField(7);
     const before = field.slid.slice();
