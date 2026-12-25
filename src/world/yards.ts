@@ -3,6 +3,7 @@ import {
   HAMLET_OPENING_M,
   HEDGE_ACROSS,
   HEDGE_CARDS,
+  HEDGE_FAR,
   HEDGE_JOIN,
   HOUSE_SHAPES,
   KITCHEN_GARDEN,
@@ -312,18 +313,19 @@ export function hedgeLeaves(seed: number, edges: readonly HamletEdge[], length: 
     };
     const whole = look.grown ? 'grown' : 'trim';
     const end = look.grown ? 'grownEnd' : 'trimEnd';
-    const slim = high * HEDGE_CARDS[end].wide;
+    const pitch = Math.max(HEDGE_ACROSS.pitchM, e.lateral0 * HEDGE_ACROSS.perLateral);
+    const own = high * HEDGE_CARDS[end].wide;
+    const slim = Math.min(Math.max(own, pitch), own * HEDGE_FAR.across);
     if (along) {
-      const wide = high * HEDGE_CARDS[whole].wide;
+      const wide = high * HEDGE_CARDS[whole].wide * Math.min(Math.max(e.lateral0 / HEDGE_FAR.fromM, 1), HEDGE_FAR.along);
       const n = Math.max(1, Math.round((run / wide - overlap) / (1 - overlap)));
-      const own = run / (n * (1 - overlap) + overlap);
+      const each = run / (n * (1 - overlap) + overlap);
       // A short run is one end's leaves, spread as wide.
-      if (own < 0.55 * wide) put(end, (e.x0 + e.x1) / 2, e.lateral0 + 0.2, run, 0);
+      if (each < 0.55 * wide) put(end, (e.x0 + e.x1) / 2, e.lateral0 + 0.2, run, 0);
       // Each a little before or behind the next, so that where they cover each other neither cuts the other.
-      else for (let i = 0; i < n; i++) put(whole, from + own / 2 + i * own * (1 - overlap), e.lateral0 + 0.12 + 0.08 * (i % 2), own, i);
+      else for (let i = 0; i < n; i++) put(whole, from + each / 2 + i * each * (1 - overlap), e.lateral0 + 0.12 + 0.08 * (i % 2), each, i);
       continue;
     }
-    const pitch = Math.max(HEDGE_ACROSS.pitchM, e.lateral0 * HEDGE_ACROSS.perLateral);
     const n = Math.max(1, Math.round((run - 0.3) / pitch));
     const x = (e.x0 + e.x1) / 2;
     for (let i = 0; i <= n; i++) put(end, x + (r(64 + i) - 0.5) * 0.12, e.lateral0 + 0.15 + ((run - 0.3) * i) / n, slim * (0.94 + 0.12 * r(128 + i)), i);

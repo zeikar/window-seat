@@ -2493,7 +2493,13 @@ export const HEDGE_CARDS = {
 /** How much of a card the next one along covers, and how far a hedge's leaves reach out over its ends, to meet those round its corner (m). */
 export const HEDGE_JOIN = { overlap: 0.16, overM: 0.12 } as const;
 /** How far apart the leaves of a hedge across the line stand (m): this much, and this share of their distance from the track where that is more. */
-export const HEDGE_ACROSS = { pitchM: 0.8, perLateral: 1 / 60 } as const;
+export const HEDGE_ACROSS = { pitchM: 0.84, perLateral: 1 / 40 } as const;
+/**
+ * Far hedges have fewer cards, drawn wider than their pictures, whose leaves are too small to tell there: along the
+ * line in proportion to their distance from `fromM` (m) on, across it as wide as they stand apart, so no gap shows
+ * between two at the window's edge; up to `along` and `across` times.
+ */
+export const HEDGE_FAR = { fromM: 50, along: 2, across: 1.6 } as const;
 /** The share of lots whose hedges are let go, how much taller than a clipped one they have grown, and the share whose hedges are of a dark evergreen. */
 export const HEDGE_LOOKS = { grown: 0.34, taller: [1.22, 1.55], dark: 0.35 } as const;
 /**
@@ -2514,7 +2520,7 @@ export const YARD_CROPS = {
  * rows are planted and how long they are (m, the least worth it first), its plants' room on either side of
  * a row, how far in from the garden's edge it keeps, and how far from the track one is still planted (m).
  */
-export const KITCHEN_GARDEN = { share: [0.68, 0.85], rows: [2, 5], lengthM: [2.6, 11], halfM: 0.42, edgeM: 1, farM: 92, sunflowers: 0.2 } as const;
+export const KITCHEN_GARDEN = { share: [0.68, 0.85], rows: [2, 5], lengthM: [2.6, 11], halfM: 0.42, edgeM: 1, farM: 72, sunflowers: 0.2 } as const;
 /**
  * What stands about in a yard: each thing's length, width and height (m), and the share of houses with one. All
  * keep `gapM` off anything else and `edgeM` inside the lot's edge, where its wall or hedge is, and none stands farther from the track than `farM`.
@@ -2703,10 +2709,10 @@ export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0
 export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
 /**
  * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
- * seeds × 200 chunks is 1549, in a village, 1128 of them its hedges' leaves, and 138 near crowns; treeCards.test.ts keeps
+ * seeds × 200 chunks is 1259, in a village, where hedges' leaves are up to 867, and 138 near crowns; treeCards.test.ts keeps
  * a sample within 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
-export const MAX_TREE_CARDS = { flat: 2000, crowns: 240 } as const;
+export const MAX_TREE_CARDS = { flat: 1600, crowns: 240 } as const;
 /**
  * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
  * the nearest first: the metres along the line a card, and between two rows towards the line; the
