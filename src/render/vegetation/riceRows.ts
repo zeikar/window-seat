@@ -1,5 +1,5 @@
 import type { IUniform } from 'three';
-import { RICE } from '../../config';
+import { BEANS, RICE } from '../../config';
 
 // The rice's rows (#126; PLAN §6, "Vegetation"): the one rule by which both the blades (grass.ts,
 // from Medium up) and the ground's painted rows (render/worldMaterials.ts) place a paddy's plants.
@@ -19,6 +19,7 @@ const FULL = [0.75, 1] as const;
 /**
  * - `riceOffset(l, field)`: how far a field's rows have moved along the line `l` metres out;
  * - `riceGrowth(field)`: how far its rice has grown, 0 (still open water) to 1 (full).
+ * - `beanField(field)`: whether a dry field is under soybeans (#223), which stand in the same rows: 1 or 0.
  * `field` is the parcel's shade.
  */
 export const RICE_ROWS_GLSL = /* glsl */ `
@@ -29,6 +30,9 @@ float riceGrowth(float field) {
   float stage = fract(field * ${f(RICE.stages)});
   float within = fract(field * 29.0);
   return stage < ${f(RICE.openShare)} ? 0.0 : stage < ${f(RICE.openShare + RICE.youngShare)} ? mix(${f(YOUNG[0])}, ${f(YOUNG[1])}, within) : mix(${f(FULL[0])}, ${f(FULL[1])}, within);
+}
+float beanField(float field) {
+  return step(fract(field * 19.0), ${f(BEANS.share)});
 }
 `;
 
@@ -45,6 +49,11 @@ export function riceGrowth(field: number): number {
   if (stage < RICE.openShare) return 0;
   const [least, most] = stage < RICE.openShare + RICE.youngShare ? YOUNG : FULL;
   return least + (most - least) * fract(field * 29);
+}
+
+/** `beanField` on the CPU. */
+export function beanField(field: number): boolean {
+  return fract(field * 19) <= BEANS.share;
 }
 
 const ranges = new WeakMap<object, IUniform<number>>();

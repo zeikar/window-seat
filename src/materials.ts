@@ -725,6 +725,9 @@ export const BLADES = {
   rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
 } as const;
 
+/** The soybeans' green against the rice's of the hour, whose blades and field they are painted from: deeper and cooler (#223). */
+export const BEAN_GREEN = [0.42, 0.7, 0.72] as const;
+
 /**
  * How strongly a surface's material bends its baked normal map: its row's `normalStrength`, or
  * for an atlas (whose bands carry their own) all of it.
