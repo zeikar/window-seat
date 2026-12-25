@@ -25,6 +25,16 @@ describe('ground material', () => {
     expect(shader).toContain(RICE_ROWS_GLSL);
   });
 
+  it('stands the rain in a farm track’s wheel ruts, never in patches from side to side of it (#232)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const track = shader.slice(shader.indexOf('if (vKind > 2.5 && vKind < 3.5) {', shader.indexOf('Wet by the rain')));
+    const [own, others] = track.split('} else {') as [string, string];
+    expect(own).toContain('rutPuddles(across, vLocal.y, wet)');
+    expect(own).toContain('wetPools(');
+    expect(own).not.toContain('wetGround(');
+    expect(others).toContain('wetGround(');
+  });
+
   it('grows the verge’s grass in over a forest’s floor, and the land’s over a valley’s side, by the one rule of the blades that stand there (#194)', () => {
     const ground = createGroundMaterial(look, textures.waves, textures.grass);
     const valley = createWatersideMaterial(look, textures, { water: 'river', surf: false });

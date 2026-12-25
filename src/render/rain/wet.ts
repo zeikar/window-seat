@@ -19,7 +19,9 @@ const f = (x: number): string => x.toFixed(4);
  * - `rainRings(p)`: the rings' light (0–1) and dark (−1–0) at a place;
  * - `soaked(color, wet, rich)`: a surface's colour, wet through; `rich` how much of its own colour that brings out;
  * - `puddles(p, wet)`: how much standing water lies at a place (0–1);
- * - `wetGround(color, world, ndv, gloss, wet)`: what the ground mirrors, over its colour: `gloss` how smooth it is, `ndv` how steeply seen.
+ * - `rutPuddles(across, along, wet)`: the same of a farm track's two wheel ruts, by the place across it (a share of its width) and along it (m);
+ * - `wetPools(color, world, ndv, gloss, wet, pool)`: what the ground mirrors, over its colour: `gloss` how smooth it is, `ndv` how steeply seen;
+ * - `wetGround(color, world, ndv, gloss, wet)`: the same with the open ground's puddles.
  */
 export const WET_GLSL = /* glsl */ `
 #ifndef RAIN_WET
@@ -59,15 +61,26 @@ float puddles(vec2 p, float wet) {
   return smoothstep(0.0, 0.12, n - 0.35 - 2.4 * (1.0 - wet));
 }
 
-vec3 wetGround(vec3 color, vec3 world, float ndv, float gloss, float wet) {
-  vec2 p = linePlace(world);
-  float pool = puddles(p, wet);
+// Long and broken, each rut's its own, narrowing to its ends: never a band from side to side.
+float rutPuddles(float across, float along, float wet) {
+  float side = across < 0.0 ? 0.0 : 2.4;
+  float n = sin(0.36 * along + 1.6 * sin(0.17 * along + side) + 1.7 * side) + 0.45 * sin(1.1 * along + 1.3 * side);
+  float wide = 0.07 * smoothstep(-0.3, 0.9, n - 2.4 * (1.0 - wet));
+  float off = abs(abs(across) - 0.27 + 0.02 * sin(0.9 * along + side));
+  return smoothstep(0.0, 0.02, wide) * (1.0 - smoothstep(0.7 * wide, wide + 0.015, off));
+}
+
+vec3 wetPools(vec3 color, vec3 world, float ndv, float gloss, float wet, float pool) {
   float c = 1.0 - ndv;
   float c2 = c * c;
   vec3 ray = world - cameraPosition;
   vec3 sky = aerialSky(dot(ray.xz, uSunFlat) / max(length(ray.xz), 1e-3), 0.35);
   float mirrors = gloss * wet * mix(${f(WET.sheen)} * wet, ${f(WET.puddle)}, pool);
   return mix(color, sky, mirrors * (0.06 + 0.94 * c2 * c2 * c));
+}
+
+vec3 wetGround(vec3 color, vec3 world, float ndv, float gloss, float wet) {
+  return wetPools(color, world, ndv, gloss, wet, puddles(linePlace(world), wet));
 }
 
 float rainRings(vec2 p) {

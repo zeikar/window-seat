@@ -486,10 +486,21 @@ void main() {
     float wet = uWet * rainOn(vWorld);
     bool bare = vKind > 1.5 && vKind < 4.5;
     float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : ballast;
+    // The grass down a farm track's middle, along its edges and on its sides stays grass.
+    float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
+    if (vKind > 2.5 && vKind < 3.5) soil = n.y > 0.5 ? 1.0 - max(band(across, 0.035), smoothstep(0.36, 0.5, abs(across))) : 0.0;
     color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
     if ((bare || (vKind > 7.5 && vKind < 8.5) || ballast > 0.0) && n.y > 0.5) {
-      float gloss = vKind < 2.5 ? 1.0 : vKind < 3.5 ? 0.25 + 0.7 * band(abs(vLocal.x / max(vSize.x, 1e-3) - 0.5) - 0.27, 0.09) : vKind < 4.5 || vKind > 7.5 ? 0.6 : 0.5 * ballast;
-      color = wetGround(color, vWorld, max(normalize(cameraPosition - vWorld).y, 0.0), gloss, wet);
+      float ndv = max(normalize(cameraPosition - vWorld).y, 0.0);
+      float gloss = vKind < 2.5 ? 1.0 : vKind < 4.5 || vKind > 7.5 ? 0.6 : 0.5 * ballast;
+      if (vKind > 2.5 && vKind < 3.5) {
+        // A farm track's water stands in its wheel ruts; its packed earth hardly shines.
+        float pool = rutPuddles(across, vLocal.y, wet);
+        gloss = mix(0.3, 1.0, pool);
+        color = wetPools(color, vWorld, ndv, gloss, wet, pool);
+      } else {
+        color = wetGround(color, vWorld, ndv, gloss, wet);
+      }
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * gloss * wet * rainRings(linePlace(vWorld));
     }
   }
