@@ -33,6 +33,8 @@ const CHUNK_SAMPLES = Math.round(CHUNK_LENGTH / COAST_SAMPLE_STEP) + 1;
 const FAR_SAMPLES = Math.round(FAR_CHUNK_LENGTH / COAST_SAMPLE_STEP) + 1;
 /** Vertices per shoreline sample: the beach's two edges, then the sea's two. */
 const SURFACE_VERTICES = 4;
+/** The two edges of a sample's beach, and of its sea. */
+const SURFACE_PAIRS = [[0, 1], [2, 3]] as const;
 /** Vertices per sea-wall sample: its landward face, its top and its seaward slope, two each. */
 const WALL_VERTICES = 6;
 /** `aEdge` where there is no sea: far from any waterline. */
@@ -49,30 +51,8 @@ function dynamicGeometry(vertices: number, attributes: Record<string, number>, i
   return g;
 }
 
-/** Index of strips between consecutive samples: for each pair of vertices (a, b) in a sample, a quad on to the next. */
-function stripIndex(samples: number, perSample: number, pairs: readonly (readonly [number, number])[]): number[] {
-  const index: number[] = [];
-  for (let i = 0; i + 1 < samples; i++) {
-    for (const [a, b] of pairs) {
-      const p = i * perSample;
-      const q = p + perSample;
-      index.push(p + a, q + a, q + b, p + a, q + b, p + b);
-    }
-  }
-  return index;
-}
-
 function float32(g: BufferGeometry, name: string): Float32Array {
   return (g.getAttribute(name) as BufferAttribute).array as Float32Array;
-}
-
-function refresh(mesh: Mesh, samples: number, quadsPerPair: number): void {
-  const g = mesh.geometry;
-  for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
-  const draw = Math.max(samples - 1, 0) * quadsPerPair * 6;
-  g.setDrawRange(0, draw);
-  if (draw > 0) g.computeBoundingSphere();
-  setDrawn(mesh, draw > 0);
 }
 
 /** The beach and the sea, between lateral distances `lo` and `hi`. */
@@ -85,7 +65,8 @@ class CoastSurface {
     private readonly lo: number,
     private readonly hi: number,
   ) {
-    const g = dynamicGeometry(samples * SURFACE_VERTICES, { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1, aDry: 1 }, stripIndex(samples, SURFACE_VERTICES, [[0, 1], [2, 3]]));
+    const g = dynamicGeometry(samples * SURFACE_VERTICES, { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1, aDry: 1 }, new Array<number>((samples - 1) * SURFACE_PAIRS.length * 6).fill(0));
+    (g.getIndex() as BufferAttribute).setUsage(DynamicDrawUsage);
     this.mesh = new Mesh(g, material);
   }
 
@@ -118,8 +99,26 @@ class CoastSurface {
     }
   }
 
+  /** Join the first `count` samples, by the pieces of beach and sea that have any width in this band. */
   finish(count: number): void {
-    refresh(this.mesh, Math.min(count, this.samples), 2);
+    const g = this.mesh.geometry;
+    const pos = float32(g, 'position');
+    const index = g.getIndex() as BufferAttribute;
+    const wide = (a: number, b: number): boolean => pos[a * 3 + 2] !== pos[b * 3 + 2];
+    let n = 0;
+    for (let i = 0; i + 1 < Math.min(count, this.samples); i++) {
+      for (const [a, b] of SURFACE_PAIRS) {
+        const p = i * SURFACE_VERTICES;
+        const q = p + SURFACE_VERTICES;
+        if (!wide(p + a, p + b) && !wide(q + a, q + b)) continue;
+        for (const v of [p + a, q + a, q + b, p + a, q + b, p + b]) index.setX(n++, v);
+      }
+    }
+    index.needsUpdate = true;
+    for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
+    g.setDrawRange(0, n);
+    if (n > 0) g.computeBoundingSphere();
+    setDrawn(this.mesh, n > 0);
   }
 }
 
