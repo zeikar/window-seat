@@ -504,14 +504,15 @@ export interface CloudLane {
 
 /**
  * The lanes, farthest first, as they are drawn. At cruising speed a tower crosses the window in
- * about half an hour; what is nearer passes it a little sooner.
+ * about half an hour; what is nearer passes it a little sooner. The wind hardly moves those far heaps, but the
+ * high thin clouds go before them at a pace the eye sees, at a stop too (#229): a wisp crosses the window in some minutes.
  */
 export const CLOUD_LANES: readonly CloudLane[] = [
-  { kind: 'streak', pitchDeg: 30, jitterDeg: 9, share: 0.85, scale: [0.9, 1.5], footDeg: [9, 22], driftDegPerKm: 1.6, windDegPerMin: 0.5, haze: 0, opacity: 0.8 },
+  { kind: 'streak', pitchDeg: 30, jitterDeg: 9, share: 0.85, scale: [0.9, 1.5], footDeg: [9, 22], driftDegPerKm: 1.6, windDegPerMin: 6, haze: 0, opacity: 0.8 },
   { kind: 'bank', pitchDeg: 40, jitterDeg: 9, share: 0.75, scale: [0.6, 1], footDeg: [0, 0.6], driftDegPerKm: 2.1, windDegPerMin: 0.2, haze: 0.3, opacity: 1 },
   { kind: 'tower', pitchDeg: 60, jitterDeg: 10, share: 0.85, scale: [0.5, 0.95], huge: { share: 0.2, scale: [1.2, 1.45] }, footDeg: [0.6, 1.4], driftDegPerKm: 2.5, windDegPerMin: 0.25, haze: 0, opacity: 1 },
   { kind: 'bank', pitchDeg: 72, jitterDeg: 16, share: 0.6, scale: [0.7, 1.15], footDeg: [0, 0.8], driftDegPerKm: 2.9, windDegPerMin: 0.3, haze: 0.05, opacity: 1 },
-  { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.7, scale: [0.7, 1.3], footDeg: [6.5, 13], driftDegPerKm: 3.4, windDegPerMin: 0.9, haze: 0, opacity: 0.95 },
+  { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.7, scale: [0.7, 1.3], footDeg: [6.5, 13], driftDegPerKm: 3.4, windDegPerMin: 15, haze: 0, opacity: 0.95 },
 ];
 
 /** One lane of the cloud that closes the sky over (#189): large soft masses, one before the other. */
