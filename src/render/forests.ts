@@ -4,6 +4,7 @@ import type { ChunkDescription } from '../world/generate';
 import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind, TREE_RENDER_ORDER } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
+import { CardDepths } from './depthSteps';
 import type { Look } from './surface';
 import { cardGrid, createTreeCardMaterials, outlineCard, pickTree, plantSway, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
@@ -109,6 +110,8 @@ function show(mesh: InstancedMesh, count: number, bounds: Box3): void {
 }
 
 const corner = new Vector3();
+/** How much farther than a tree that comes later a flat card before it may stand (m): a near tree's stands behind its crown. */
+const DEPTH_SLACK_M = 3;
 const pick: TreePick = { leaves: 0, stem: -1, tone: 0, mirrored: false };
 
 /** The most a tree `h` high leans in the wind, and its leaves flutter (m). */
@@ -127,6 +130,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   private readonly floor: CoverGround;
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly bounds = new Box3();
+  private readonly depths = new CardDepths(MAX_TREE_CARDS.flat, DEPTH_SLACK_M);
   private share: Pick<TreeSettings, 'hill' | 'banks'> = { hill: [1, 1], banks: 1 };
 
   constructor(look: Look, private readonly painter: TreePainter, wind: Wind, private readonly grids: { quad: BufferGeometry; outline: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
@@ -169,6 +173,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     let flat = 0;
     let crowns = 0;
     this.bounds.makeEmpty();
+    this.depths.start(chunk.index % 2 !== 0);
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
     const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
@@ -177,8 +182,14 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       const two = pick.stem >= 0;
+      const back = two ? TREE_CARDS.back : 0;
       if (two) putCard(t, pick, pictures[pick.leaves]!, size, TREE_CARDS.bulge, 0, this.crowns.instanceMatrix.array, crowns++);
-      putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, two ? TREE_CARDS.back : 0, this.flat.instanceMatrix.array, flat++);
+      putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, back, this.flat.instanceMatrix.array, flat++);
+      // Never as deep as another it overlaps (render/depthSteps.ts), its two cards moved alike.
+      const stood = t.lateral + back * t.crown;
+      const pushed = this.depths.place(stood, t.x - t.crown * 1.06, t.x + t.crown * 1.06) - stood;
+      if (two) this.crowns.instanceMatrix.array[(crowns - 1) * 16 + 2]! -= pushed;
+      this.flat.instanceMatrix.array[(flat - 1) * 16 + 2]! -= pushed;
       const r = t.crown * 1.06 + treeSway(t.height) + (t.verge ?? t.crop ? plantSway((t.verge ?? t.crop)!) * (WIND.lean + WIND.gust) : 0);
       this.bounds.expandByPoint(corner.set(t.x - r, (t.ground ?? 0) - 0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, (t.ground ?? 0) + t.height, -t.lateral + t.crown));
     }

@@ -4,6 +4,7 @@ import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CAR
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import type { FarChunk } from '../ChunkBuilder';
+import { CARD_STEPS, depthStep } from '../depthSteps';
 import { GOLDEN_HOUR } from '../../palette';
 import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter, treeSettings } from '../forests';
 import { PRESETS } from '../quality';
@@ -164,6 +165,29 @@ describe('the ridges\' crowns (#136)', () => {
     }
     expect(most).toBeGreaterThan(200);
     expect(most).toBeLessThan(MAX_RIDGE_CARDS);
+  });
+
+  it('never stand as deep as another they overlap, nor at the seam of two chunks (#240)', () => {
+    for (const preset of ['low', 'high'] as const) {
+      const row = new RidgeCrowns(cardGrid(1), new ShaderMaterial(), painter, PRESETS[preset].trees.ridgeRows);
+      const cards = [0, FAR_CHUNK_SPAN].flatMap((first) => {
+        const chunk = far(7, first);
+        row.build(chunk);
+        const at = row.object.instanceMatrix.array;
+        return Array.from({ length: row.object.count }, (_, i) => ({ x: chunk.start + at[i * 16]!, half: at[i * 16 + 4]! / 2, y0: at[i * 16 + 1]!, y1: at[i * 16 + 1]! + at[i * 16 + 5]!, depth: -at[i * 16 + 2]! }));
+      }).sort((a, b) => a.depth - b.depth);
+      let pairs = 0;
+      cards.forEach((a, i) => {
+        for (const b of cards.slice(i + 1)) {
+          if (b.depth - a.depth > 4) break;
+          if (Math.abs(a.x - b.x) >= a.half + b.half || a.y0 >= b.y1 || b.y0 >= a.y1) continue;
+          pairs++;
+          if (b.depth - a.depth < CARD_STEPS * depthStep(b.depth)) expect.fail(`${preset}: two cards ${b.depth - a.depth} m apart at ${a.x}, ${a.depth} m out`);
+        }
+      });
+      expect(pairs).toBeGreaterThan(20);
+      row.dispose();
+    }
   });
 
   it('share their treetops with the slope they stand on, at every preset, laid whole round a far chunk', () => {

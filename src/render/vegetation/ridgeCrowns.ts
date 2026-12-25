@@ -19,6 +19,11 @@ const SALT_STAND = 0x9f00;
 /** The most rows a ridge has, and how wide a card is over its height (treePictures.ts, ASPECT). */
 const MOST_ROWS = 16;
 const WIDE = 2;
+/**
+ * The cards of a row overlap, so none stands as deep as those beside it (render/depthSteps.ts): they take turns at this many
+ * places between their row and the next, more than a card overlaps to either side, never two in order one after the other.
+ */
+export const RIDGE_PLACES = { of: 8, turn: 3 } as const;
 
 /** One far slot's crowns. */
 export class RidgeCrowns implements FeatureLayer<FarChunk> {
@@ -67,7 +72,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
           const length = (ridge.heights.length - 1) * ridge.step;
           const count = Math.round(length / (spec.alongM * apart));
           for (let i = 0; i < count && n < MAX_RIDGE_CARDS; i++) {
-            const key = Math.round((chunk.start / length) * count + i) * MOST_ROWS + row;
+            const card = Math.round((chunk.start / length) * count + i);
+            const key = card * MOST_ROWS + row;
             const h = (k: number): number => hash01(far.seed, key, SALT_CARD + layer * 0x20 + k);
             const x = ((i + (row % 2) * 0.5 + h(0) * 0.7) / count) * length;
             const at = Math.min(x / ridge.step, ridge.heights.length - 1.001);
@@ -85,7 +91,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             // The hill is less tall than so many rows: the one that reaches its foot is the last.
             if (foot + usual * 0.42 < -height * 0.3) continue;
             const y = Math.max(foot, -height * 0.3);
-            const z = -ridge.depth + 1 + row * spec.rowM;
+            const place = (((card * RIDGE_PLACES.turn) % RIDGE_PLACES.of) + RIDGE_PLACES.of) % RIDGE_PLACES.of;
+            const z = -ridge.depth + 1 + (row + place / RIDGE_PLACES.of) * spec.rowM;
             const p = pictures[first + Math.floor(h(3) * kinds)]!;
             const o = n++ * 16;
             out[o] = chunk.start - origin + x;
