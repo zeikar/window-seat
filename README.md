@@ -40,6 +40,7 @@ npm run dev         # local dev server at http://localhost:5173/window-seat/
 npm run typecheck   # TypeScript, strict
 npm test            # Vitest unit tests
 npm run build       # production build into dist/
+npm run survey      # photographs the line at a hundred places, onto sheets in survey/
 npm run test:e2e    # Playwright (Chromium + SwiftShader) against an e2e build in dist-e2e/
 ```
 
