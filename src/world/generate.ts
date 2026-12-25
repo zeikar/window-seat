@@ -32,6 +32,7 @@ import { loopLateralAt } from './loop';
 import { generateHillWoods, type HillTree } from './hillWoods';
 import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import type { FarmThing, Greenhouse } from './farmland';
+import { generateFieldThings, type FieldThing } from './fieldThings';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
@@ -244,6 +245,8 @@ export interface ChunkDescription {
     greenhouses: Greenhouse[];
     /** The trucks and crates standing there. */
     farmThings: FarmThing[];
+    /** The scarecrows, water gates and trucks out in the fields and on their tracks (world/fieldThings.ts). */
+    fieldThings: FieldThing[];
     /**
      * The block walls and hedges along the hamlets' lots overlapping the chunk
      * (world/hamletEdges.ts), each with its whole extent along the line, as `parcels`.
@@ -433,6 +436,9 @@ export function paddyShade(seed: number, p: LandParcel, start: number): number {
   return (Math.floor(hash01(seed, p.id, SALT_PARCEL_SHADE) * RICE.stages) + (turn - Math.floor(turn))) / RICE.stages;
 }
 
+/** How far through its stages a paddy of this shade is, 0–1 (render/vegetation/riceRows.ts, riceGrowth): open water before RICE.openShare. */
+const riceStage = (shade: number): number => (shade * RICE.stages) % 1;
+
 function generateGround(seed: number, start: number, end: number, land: LandUse, features: readonly LineFeature[]): GroundStrip[] {
   const length = end - start;
   const strips: GroundStrip[] = [];
@@ -593,6 +599,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       props: village.props,
       greenhouses: village.greenhouses,
       farmThings: village.farmThings,
+      fieldThings: generateFieldThings(s, land, length, (p) => riceStage(paddyShade(s, p, start)) >= RICE.openShare),
       hamletEdges,
       ...generateYards(s, start, end, hamletEdges),
       shrines: generateShrines(s, start, end),

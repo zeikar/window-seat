@@ -13,7 +13,7 @@ import { MIDDLE_LAYERS } from '../layers';
 import { QUALITY_PRESET_NAMES } from '../quality';
 import { creep } from '../relief';
 import { createLook } from '../surface';
-import { riceGrowth, riceOffset } from './riceRows';
+import { beanField, riceGrowth, riceOffset } from './riceRows';
 import { castsSunShadow, World } from '../World';
 import {
   clumpAt,
@@ -94,8 +94,8 @@ describe('the grass table and placement', () => {
           expect(r.cols).toBeGreaterThanOrEqual(1);
           expect(r.rows).toBeGreaterThanOrEqual(1);
           start += r.cols * r.rows;
-          // The rice's columns are the field's rows, over all of the paddy.
-          if (r.kind === GRASS_KIND.rice) {
+          // The rice's (and the beans') columns are the field's rows, over all of the paddy.
+          if (r.kind === GRASS_KIND.rice || r.kind === GRASS_KIND.beans) {
             expect(r.cols * RICE.rowM).toBeGreaterThanOrEqual(r.x1 - r.x0);
             continue;
           }
@@ -112,6 +112,7 @@ describe('the grass table and placement', () => {
     const problems: string[] = [];
     const fringes = { valley: 0, wood: 0 };
     let checked = 0;
+    let beans = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
       for (const chunk of CHUNKS) {
         const table = grassTable(chunk, settings);
@@ -174,6 +175,11 @@ describe('the grass table and placement', () => {
           } else if (strip.cover === 'paddy') {
             if (inWater) fail(c, 'grass in paddy water');
             if (c.kind !== GRASS_KIND.levee) fail(c, 'not levee grass on a levee');
+          } else if (strip.cover === 'field' && beanField(strip.shade)) {
+            // Soybeans alone (#223), clear of the field's grassy edge.
+            if (c.kind !== GRASS_KIND.beans) fail(c, 'not beans in a bean field');
+            if (c.x < strip.parcelX0 + wx || c.x > strip.parcelX1 - wx || c.lateral < strip.lateral0 + wl || c.lateral > strip.lateral1 - wl) fail(c, 'beans on the edge of their field');
+            beans++;
           } else if (c.kind !== (strip.cover === 'hamlet' || strip.cover === 'verge' || strip.cover === 'farm' ? GRASS_KIND.village : GRASS_KIND.grass)) {
             fail(c, `the wrong kind on ${strip.cover}`);
           }
@@ -182,6 +188,7 @@ describe('the grass table and placement', () => {
     }
     expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(100_000);
+    expect(beans).toBeGreaterThan(10_000);
     expect(fringes.valley).toBeGreaterThan(500);
     expect(fringes.wood).toBeGreaterThan(500);
   }, 60_000);
@@ -271,26 +278,31 @@ describe('the grass table and placement', () => {
 
 
   it('thins smoothly with lateral distance, larger clumps further out, to none at the range', () => {
-    // Seed 7's chunk with the most fields and orchards in reach (the grass grows on them) whose
+    // Seed 7's chunk with fields and orchards in reach the farthest out (the grass grows on them) whose
     // grass all fits Ultra's table (which leaves out regions past its room).
-    const grassy = (c: ChunkDescription) => c.middle.groundStrips.filter((st) => (st.cover === 'field' || st.cover === 'orchard') && st.lateral0 < ULTRA.rangeM);
-    const grassyArea = (c: ChunkDescription): number =>
-      grassy(c).reduce((sum, st) => sum + (st.x1 - st.x0) * (Math.min(st.lateral1, ULTRA.rangeM) - Math.max(st.lateral0, MIDDLE_BAND_MIN)), 0);
+    const grassy = (c: ChunkDescription) => c.middle.groundStrips.filter((st) => ((st.cover === 'field' && !beanField(st.shade)) || st.cover === 'orchard') && st.lateral0 < ULTRA.rangeM);
+    const over = (c: ChunkDescription, l: number): number => grassy(c).reduce((sum, st) => sum + (st.x1 - st.x0) * Math.max(0, Math.min(st.lateral1, l + 5) - Math.max(st.lateral0, l)), 0);
+    // The 5 m bands out to each preset's range that lie over them for a quarter or more, as counted below.
+    const bands = (c: ChunkDescription): number =>
+      [MEDIUM, HIGH, ULTRA].reduce((least, { rangeM }) => {
+        const starts = Array.from({ length: Math.floor((rangeM - MIDDLE_BAND_MIN) / 5) - 1 }, (_, i) => MIDDLE_BAND_MIN + 5 * (i + 1));
+        return Math.min(least, starts.filter((l) => over(c, l) >= c.length * 5 * 0.25).length / starts.length);
+      }, 1);
     const fits = (c: ChunkDescription): boolean => {
       const regions = grassTable(c, ULTRA).regions;
       return grassy(c).every((st) => regions.some((r) => r.kind === GRASS_KIND.grass && r.x0 === st.x0 && r.l0 === Math.max(st.lateral0, MIDDLE_BAND_MIN)));
     };
     let chunk = generateChunk(7, 2);
-    for (let k = 0; k < 40; k++) {
+    for (let k = 0; k < 120; k++) {
       const c = generateChunk(7, k);
-      if (grassyArea(c) > grassyArea(chunk) && fits(c)) chunk = c;
+      if (bands(c) > bands(chunk) && fits(c)) chunk = c;
     }
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
       const all = clumps(grassTable(chunk, settings), settings);
       // Grass clumps per metre of lateral distance, in 5 m bands out from the middle band's
       // edge, over the fields and orchards they grow on (scaled to the whole band); bands mostly
       // under other cover are left out.
-      const grassy = chunk.middle.groundStrips.filter((st) => st.cover === 'field' || st.cover === 'orchard');
+      const grassy = chunk.middle.groundStrips.filter((st) => (st.cover === 'field' && !beanField(st.shade)) || st.cover === 'orchard');
       const perBand: number[] = [];
       for (let l = MIDDLE_BAND_MIN + 5; l + 5 <= settings.rangeM; l += 5) {
         let area = 0;
@@ -331,7 +343,7 @@ describe('the grass table and placement', () => {
     const table = grassTable(generateChunk(7, 5), HIGH);
     for (const r of table.regions) {
       // The rice stands on its rows (above).
-      if (r.kind === GRASS_KIND.rice) continue;
+      if (r.kind === GRASS_KIND.rice || r.kind === GRASS_KIND.beans) continue;
       const dx = (r.x1 - r.x0) / r.cols;
       for (let i = r.start; i < r.start + r.cols * r.rows; i += 7) {
         const c = clumpAt(table, i, { ...HIGH, rangeM: 1e9 });

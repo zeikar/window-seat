@@ -8,12 +8,11 @@ import {
   ShaderMaterial,
   Sphere,
   Vector2,
-  Vector3,
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND } from '../../config';
-import { BLADES, LAND_FORM } from '../../materials';
+import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND, WIND_WAVES } from '../../config';
+import { BEAN_GREEN, BLADES, LAND_FORM } from '../../materials';
 import { hash } from '../../sim/random';
 import type { ChunkDescription, GroundCover, GroundStrip } from '../../world/generate';
 import { TUNNEL_HILL_REACH } from '../../world/tunnel';
@@ -26,8 +25,8 @@ import { PRESETS, type QualityPreset } from '../quality';
 import { creep, CREEP_GLSL, RELIEF_GLSL } from '../relief';
 import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
-import { RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange } from './riceRows';
-import { Wind } from './wind';
+import { beanField, RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange } from './riceRows';
+import { updateWaves, waveOffset, Wind, WIND_WAVES_GLSL } from './wind';
 
 // Dense instanced grass and rice with wind (#64; PLAN §6, "Vegetation"), in the middle band, on
 // the presets whose `grass.rangeM` is above 0 (Medium to 50 m, High to 100 m, Ultra to 150 m and
@@ -42,7 +41,7 @@ import { Wind } from './wind';
 // and the index of its first clump; the shader finds a clump's region by a binary search over
 // those first indices. The regions come from the land use's parcels (world/landuse.ts; one
 // ground strip each, world/generate.ts). Its kind is grass (a dry field, an orchard's floor),
-// rice (tufts in a field's rows, which run away from the line: riceRows.ts; standing in a paddy
+// beans (#223: a share of the dry fields, in the rice's rows), rice (tufts in a field's rows, which run away from the line: riceRows.ts; standing in a paddy
 // block's water, none in one still open), a levee's grass (over the slopes of each of the four
 // levees round a paddy block, lifted onto them:
 // render/parcels.ts) or rough, sparser grass (a hamlet's land without lots, clear of anything
@@ -70,8 +69,8 @@ import { Wind } from './wind';
 // Wind: render/vegetation/wind.ts, the gust noise baked with the surface maps
 // (render/bakeMaps.ts), so the grass adds no texture and Low never bakes it.
 
-/** What a clump is, as the table and the shader code it: a levee's is grass, standing on the levee's top; a fringe's is grass thinning out over ground that holds none. */
-export const GRASS_KIND = { grass: 0, rice: 1, village: 2, levee: 3, fringe: 4 } as const;
+/** What a clump is, as the table and the shader code it: a levee's is grass, standing on the levee's top; a fringe's is grass thinning out over ground that holds none; the beans' (#223) stand in a dry field's rows, as rice does. */
+export const GRASS_KIND = { grass: 0, rice: 1, village: 2, levee: 3, fringe: 4, beans: 5 } as const;
 export type GrassKindName = keyof typeof GRASS_KIND;
 type KindCode = (typeof GRASS_KIND)[GrassKindName];
 
@@ -130,6 +129,10 @@ export const RICE_INSET_M = 0.25;
  * the row (m): hardly, just planted; full, the plants reach over to the next row and close up.
  */
 const RICE_JITTER = { along: 0.6, youngM: 0.05, fullM: 0.75 } as const;
+/** The grass on a levee is left to grow taller than a field's (a share of its height), so that it shows over the rice before it (#223). */
+const LEVEE_TALL = 1.35;
+/** The beans stand as close as a rice field most of the way grown. */
+const BEANS_GROWTH = 0.6;
 /** The rice in a just planted field, and a full one, over GRASS.density.rice. */
 const RICE_DENSITY = [0.8, 1.15] as const;
 
@@ -141,13 +144,13 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
 /** The base density (clumps per m² at MIDDLE_BAND_MIN) of a kind on a preset. */
 function baseDensity(kind: KindCode, settings: GrassSettings): number {
   const { density } = GRASS;
-  const d = kind === GRASS_KIND.rice ? density.rice : kind === GRASS_KIND.village ? density.village : kind === GRASS_KIND.levee ? density.levee : kind === GRASS_KIND.fringe ? density.fringe : density.grass;
+  const d = kind === GRASS_KIND.rice ? density.rice : kind === GRASS_KIND.beans ? density.beans : kind === GRASS_KIND.village ? density.village : kind === GRASS_KIND.levee ? density.levee : kind === GRASS_KIND.fringe ? density.fringe : density.grass;
   return d * (settings.dense ? GRASS.dense : 1);
 }
 
 /** How fast a kind thins with the distance: a levee, seen across its width, as fast as a row of rice. */
 function falloffOf(kind: KindCode): number {
-  return kind === GRASS_KIND.rice || kind === GRASS_KIND.levee ? RICE.falloff : GRASS.falloff;
+  return kind === GRASS_KIND.rice || kind === GRASS_KIND.beans || kind === GRASS_KIND.levee ? RICE.falloff : GRASS.falloff;
 }
 
 /**
@@ -256,23 +259,26 @@ function leveeDraft(x0: number, x1: number, l0: number, l1: number, across: bool
 }
 
 /**
- * A paddy's rice between `x0` and `x1`, clear of the levees; null where none grows. Its columns are the
+ * A paddy's rice (or a dry field's beans, `kind`) between `x0` and `x1`, clear of the levees; null where none grows. Its columns are the
  * field's rows (riceRows.ts), each cell RICE.rowM wide; along a row stand as many tufts as the
  * density comes to over its length, further apart further out ({@link riceLateral}).
  */
-function riceDraft(x0: number, x1: number, strip: GroundStrip, settings: GrassSettings): Draft | null {
+function riceDraft(x0: number, x1: number, strip: GroundStrip, settings: GrassSettings, kind: KindCode = GRASS_KIND.rice): Draft | null {
   const l0 = Math.max(strip.lateral0 + LEVEE_WIDTH_M + RICE_INSET_M, MIDDLE_BAND_MIN);
   const l1 = Math.min(strip.lateral1 - LEVEE_WIDTH_M - RICE_INSET_M, settings.rangeM);
-  const growth = riceGrowth(strip.shade);
+  const growth = growthOf(kind, strip.shade);
   if (growth <= 0 || l1 <= l0 || x1 <= x0) return null;
   const s = RICE.rowM;
   const cells = (x0 - strip.parcelX0) / s;
   const ahead = cells - Math.floor(cells);
   const k = RICE.falloff - 1;
   const over = (MIDDLE_BAND_MIN ** RICE.falloff * (l0 ** -k - l1 ** -k)) / k;
-  const density = baseDensity(GRASS_KIND.rice, settings) * (RICE_DENSITY[0] + (RICE_DENSITY[1] - RICE_DENSITY[0]) * growth);
-  return { x0, x1, l0, l1, cols: Math.ceil((x1 - x0) / s + ahead), rows: Math.max(1, Math.ceil(density * s * over)), kind: GRASS_KIND.rice, field: strip.shade, ahead };
+  const density = baseDensity(kind, settings) * (RICE_DENSITY[0] + (RICE_DENSITY[1] - RICE_DENSITY[0]) * growth);
+  return { x0, x1, l0, l1, cols: Math.ceil((x1 - x0) / s + ahead), rows: Math.max(1, Math.ceil(density * s * over)), kind, field: strip.shade, ahead };
 }
+
+/** How far a crop in rows has grown (0–1): the rice by its field, the beans all alike. */
+const growthOf = (kind: KindCode, field: number): number => (kind === GRASS_KIND.beans ? BEANS_GROWTH : riceGrowth(field));
 
 /** How far out (m) the place `t` (0–1) of the way along a rice row's tufts is: they thin as lateral^RICE.falloff. */
 function riceLateral(l0: number, l1: number, t: number): number {
@@ -343,6 +349,11 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
     const l0 = Math.max(strip.lateral0, MIDDLE_BAND_MIN);
     const l1 = Math.min(strip.lateral1, range);
     for (const [x0, x1] of clearSpans(strip.x0, strip.x1, blocked)) {
+      if (strip.cover === 'field' && beanField(strip.shade)) {
+        const inset = LEVEE_WIDTH_M + RICE_INSET_M;
+        add(riceDraft(Math.max(x0, strip.parcelX0 + inset), Math.min(x1, strip.parcelX1 - inset), strip, settings, GRASS_KIND.beans));
+        continue;
+      }
       if (kind !== 'paddy') {
         add(gridDraft(x0, x1, l0, kind === GRASS_KIND.village ? Math.min(l1, villageReach) : l1, kind, settings));
         continue;
@@ -433,11 +444,11 @@ export function clumpAt(table: GrassTable, i: number, settings: GrassSettings): 
   const col = Math.floor(j / r.rows);
   const row = j - col * r.rows;
   const key = clumpKey(table.seed, i);
-  if (r.kind === GRASS_KIND.rice) {
+  if (r.kind === GRASS_KIND.rice || r.kind === GRASS_KIND.beans) {
     const lateral = riceLateral(r.l0, r.l1, (row + 0.5 + (hash24(key, 2) - 0.5) * RICE_JITTER.along) / r.rows);
     // A row that leaves the field at one side comes in at the other.
     const at = col + 0.5 + riceOffset(lateral - r.l0 + LEVEE_WIDTH_M + RICE_INSET_M, r.field) / RICE.rowM;
-    const x = r.x0 + (at - Math.floor(at / r.cols) * r.cols - r.ahead) * RICE.rowM + (hash24(key, 1) - 0.5) * (RICE_JITTER.youngM + (RICE_JITTER.fullM - RICE_JITTER.youngM) * riceGrowth(r.field) ** 2);
+    const x = r.x0 + (at - Math.floor(at / r.cols) * r.cols - r.ahead) * RICE.rowM + (hash24(key, 1) - 0.5) * (RICE_JITTER.youngM + (RICE_JITTER.fullM - RICE_JITTER.youngM) * growthOf(r.kind, r.field) ** 2);
     const failed = hash24(clumpKey(table.seed, r.start + col * 1024 + Math.floor(row / 3)), 9) < RICE.gaps;
     const keep = (1 + THIN_SOFT) * (1 - smoothstep(settings.rangeM * (1 - GRASS.fade), settings.rangeM, lateral)) - hash24(key, 3);
     if (failed || !(keep > 0) || x < r.x0 || x > r.x1) return null;
@@ -471,10 +482,10 @@ uniform vec4 uGrassExclusion[GRASS_MAX_EXCLUSIONS];
 uniform float uGrassExclusions;
 uniform float uGrassSeed;
 uniform float uGustOrigin;
-uniform float uGrassDensity[5];
+uniform float uGrassDensity[6];
 uniform vec2 uGrassRange;
-uniform vec4 uBladeShape[3];
-uniform vec3 uBladeLean;
+uniform vec4 uBladeShape[4];
+uniform vec4 uBladeLean;
 uniform vec2 uWindDir;
 uniform float uWindLean;
 uniform float uWindGust;
@@ -487,6 +498,7 @@ varying float vKind;
 varying float vShade;
 varying float vForm;
 varying float vStraw;
+varying vec2 vWave;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 ${SHADOW_VERTEX_GLSL}
@@ -494,6 +506,7 @@ ${SUN_FLAT_GLSL}
 ${RELIEF_GLSL}
 ${CREEP_GLSL}
 ${RICE_ROWS_GLSL}
+${WIND_WAVES_GLSL}
 
 uint grassPcg(uint v) {
   uint s = v * 747796405u + 2891336453u;
@@ -552,16 +565,17 @@ void main() {
   float lateral = region.z + (float(row) + 0.5 + (grassHash(key, 2u) - 0.5) * GRASS_JITTER) * dl;
   float keep = grassDensity(kind, lateral) * dx * dl - grassHash(key, 3u);
   float drop = 0.0;
-  if (kind > 3.5) {
+  if (abs(kind - 4.0) < 0.5) {
     vec2 grows = fringe(region, 2.0 * fract(grid.y), field, x, lateral);
     keep = grows.x * grassDensity(kind, lateral) * dx * dl - grassHash(key, 3u);
     drop = grows.y;
   }
-  bool rice = abs(kind - 1.0) < 0.5;
+  bool beans = kind > 4.5;
+  bool rice = beans || abs(kind - 1.0) < 0.5;
   float growth = 0.0;
   if (rice) {
     // In the field's rows (riceRows.ts), the tufts further apart further out (riceLateral).
-    growth = riceGrowth(field);
+    growth = beans ? BEANS_GROWTH : riceGrowth(field);
     float t = (float(row) + 0.5 + (grassHash(key, 2u) - 0.5) * RICE_JITTER.x) / grid.z;
     lateral = pow(mix(pow(region.z, 1.0 - RICE_FALLOFF), pow(region.w, 1.0 - RICE_FALLOFF), t), 1.0 / (1.0 - RICE_FALLOFF));
     float at = float(col) + 0.5 + riceOffset(lateral - region.z + RICE_FROM, field) / RICE_ROW;
@@ -596,7 +610,7 @@ void main() {
   float side = position.x;
   float t = position.y;
   float blade = position.z;
-  vec4 shape = rice ? mix(uBladeShape[1], uBladeShape[2], growth) : uBladeShape[0];
+  vec4 shape = beans ? uBladeShape[3] : rice ? mix(uBladeShape[1], uBladeShape[2], growth) : uBladeShape[0];
   uint bkey = grassPcg(key ^ ((uint(blade) + 1u) * 2654435769u));
   float b1 = grassHash(bkey, 1u);
   float b2 = grassHash(bkey, 2u);
@@ -604,21 +618,23 @@ void main() {
   float b4 = grassHash(bkey, 4u);
   // Rice only fills out with the distance: taller, a row would hide the water behind it.
   if (rice) shape.xy /= pow(lateral / GRASS_MIN, GRASS_GROWTH);
-  float h = mix(shape.x, shape.y, b1) * size * (kind < 0.5 ? 0.5 + 0.6 * vStraw : 1.0);
+  float h = mix(shape.x, shape.y, b1) * size * (kind < 0.5 ? 0.5 + 0.6 * vStraw : abs(kind - 3.0) < 0.5 ? LEVEE_TALL : 1.0);
   float angle = (blade + b2) * (6.283185307 / GRASS_BLADES);
   vec2 outward = vec2(cos(angle), sin(angle));
   float twist = angle + 1.5707963 + (b3 - 0.5) * 1.2;
   vec2 across = vec2(cos(twist), sin(twist));
   vec2 root = vec2(x, lateral) + outward * (shape.w * size * sqrt(b4));
-  float lean = (rice ? mix(uBladeLean.y, uBladeLean.z, growth) : uBladeLean.x) * (0.4 + 0.6 * b1);
+  float lean = (beans ? uBladeLean.w : rice ? mix(uBladeLean.y, uBladeLean.z, growth) : uBladeLean.x) * (0.4 + 0.6 * b1);
 
+  // Its share of the waves the wind sends over the crops (wind.ts): the rice's as it fills out.
+  vWave = vec2(windWave(vec2(x, lateral)), beans ? WAVE_BEANS : rice ? growth : kind < 0.5 ? WAVE_GRASS : 0.0);
   // The wind: a steady lean and the gusts passing over the ground (world-anchored), turned a
   // little by their wander, and a quick flutter in the clump's own phase.
   vec2 gp = vec2(uGustOrigin + x, lateral) / WIND_TILE + uGustOffset;
   vec2 gust = textureLod(uGustMaps, vec3(gp, uGustLayer), 0.0).rg;
   vec2 dir = normalize(uWindDir + vec2(-uWindDir.y, uWindDir.x) * (gust.y - 0.5) * 0.8);
   float flutter = sin(uFlutterPhase + shade * 6.283185307 + blade * 1.7) * WIND_FLUTTER;
-  vec2 bend = outward * lean + dir * (uWindLean + uWindGust * gust.x) + across * flutter;
+  vec2 bend = outward * lean + dir * (uWindLean + uWindGust * gust.x + WAVE_LEAN * vWave.x * vWave.y) + across * flutter;
   float t2 = t * t;
   vec2 p = root + across * (side * 0.5 * shape.z * size * (1.0 - t)) + bend * (h * t2);
   float y = h * t * (1.0 - 0.3 * dot(bend, bend) * t2);
@@ -655,21 +671,25 @@ varying float vKind;
 varying float vShade;
 varying float vForm;
 varying float vStraw;
+varying vec2 vWave;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
 ${SURFACE_RAMP_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
+${WIND_WAVES_GLSL}
 
 void main() {
-  bool rice = abs(vKind - 1.0) < 0.5;
+  bool beans = vKind > 4.5;
+  bool rice = beans || abs(vKind - 1.0) < 0.5;
   float t = clamp(vT, 0.0, 1.0);
   vec3 c0 = rice ? uRiceColors[0] : uGrassColors[0];
   vec3 c1 = rice ? uRiceColors[1] : uGrassColors[1];
   vec3 c2 = rice ? uRiceColors[2] : uGrassColors[2];
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
   base = mix(base, uStubble * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
-  base *= 0.86 + 0.28 * vShade;
+  if (beans) base *= BEAN_GREEN;
+  base = windPale(base * (0.86 + 0.28 * vShade), vWave.x * (0.4 + 0.6 * t), vWave.y);
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;
 
@@ -930,6 +950,12 @@ const GRASS_DEFINES: Record<string, string> = {
   GRASS_STRAW: glslFloat(BLADES.grass.straw),
   WIND_TILE: glslFloat(WIND.gustTileM),
   WIND_FLUTTER: glslFloat(WIND.flutter),
+  LEVEE_TALL: glslFloat(LEVEE_TALL),
+  BEANS_GROWTH: glslFloat(BEANS_GROWTH),
+  BEAN_GREEN: `vec3(${BEAN_GREEN.map(glslFloat).join(', ')})`,
+  WAVE_LEAN: glslFloat(WIND_WAVES.lean),
+  WAVE_BEANS: glslFloat(WIND_WAVES.beans),
+  WAVE_GRASS: glslFloat(WIND_WAVES.grass),
 };
 
 const shapeOf = (s: (typeof BLADE_SHAPES)['grass']): Vector4 => new Vector4(s.minHeight, s.maxHeight, s.width, s.spread);
@@ -949,10 +975,11 @@ export const grassLayer: LayerKind<ChunkDescription> = {
     const shared: Record<string, IUniform> = {
       ...skyColorUniforms(look),
       ...wind.uniforms,
+      uWaveOffset: waveOffset(look),
       uGrassDensity: registry.density,
       uGrassRange: registry.range,
-      uBladeShape: { value: [BLADE_SHAPES.grass, BLADE_SHAPES.youngRice, BLADE_SHAPES.rice].map(shapeOf) },
-      uBladeLean: { value: new Vector3(BLADE_SHAPES.grass.lean, BLADE_SHAPES.youngRice.lean, BLADE_SHAPES.rice.lean) },
+      uBladeShape: { value: [BLADE_SHAPES.grass, BLADE_SHAPES.youngRice, BLADE_SHAPES.rice, BLADE_SHAPES.beans].map(shapeOf) },
+      uBladeLean: { value: new Vector4(BLADE_SHAPES.grass.lean, BLADE_SHAPES.youngRice.lean, BLADE_SHAPES.rice.lean, BLADE_SHAPES.beans.lean) },
       uWaves: { value: textures.waves },
       uGrassShade: { value: shade(BLADES.grass) },
       uRiceShade: { value: shade(BLADES.rice) },
@@ -977,6 +1004,7 @@ export const grassLayer: LayerKind<ChunkDescription> = {
       },
       update(frame: LayerFrame): void {
         wind.update(frame.time);
+        updateWaves(look, frame.time);
       },
       dispose(): void {
         registry.kinds.delete(kind);

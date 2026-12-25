@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BAKE_SEED, WIND } from '../../config';
+import { BAKE_SEED, CHUNK_LENGTH, WIND } from '../../config';
 import { getBakedTextures } from '../bake';
 import { bakeGust, GUST_LAYER, MAP_LAYERS, MAP_TILE_SIZE } from '../bakeMaps';
-import { flutterPhase, gustOffset, Wind, windDirection } from './wind';
+import { flutterPhase, gustOffset, updateWaves, waveOffset, Wind, WIND_WAVES_GLSL, windDirection } from './wind';
 
 // The wind over the grass (#64): its phases follow the ride time alone (so frozen frames are
 // identical), and its gust noise is baked with the surface maps.
@@ -40,6 +40,26 @@ describe('the wind', () => {
     expect([offset.x, offset.y, wind.uniforms.uFlutterPhase.value]).toEqual(at);
     expect(wind.uniforms.uGustOffset.value).toBe(offset);
     expect(wind.uniforms.uGustLayer.value).toBe(GUST_LAYER);
+  });
+});
+
+describe('the waves over the crops', () => {
+  it('drift downwind with the gusts, one offset to a look, and run on over a chunk’s edge', () => {
+    const look = {};
+    const { value } = waveOffset(look);
+    updateWaves(look, 3.6e7);
+    const at = value.clone();
+    updateWaves(look, 3.6e7 + 2);
+    expect(waveOffset(look).value).toBe(value);
+    const d = windDirection();
+    const wrap = (v: number): number => v - Math.round(v);
+    expect(wrap(value.x - at.x) * CHUNK_LENGTH).toBeCloseTo(-d.x * 2 * WIND.gustSpeedMps, 4);
+    expect(wrap(value.y - at.y) * CHUNK_LENGTH).toBeCloseTo(-d.y * 2 * WIND.gustSpeedMps, 4);
+    for (const v of [value.x, value.y]) expect(v >= 0 && v < 1).toBe(true);
+    // Every sine makes whole turns in a chunk's length, so the pattern repeats with the chunks and with the offset.
+    const turns = [...WIND_WAVES_GLSL.matchAll(/dot\(q, vec2\(([-\d.]+), ([-\d.]+)\)\)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
+    expect(turns.length).toBeGreaterThanOrEqual(12);
+    for (const t of turns) expect(Number.isInteger(t)).toBe(true);
   });
 });
 

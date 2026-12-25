@@ -114,9 +114,9 @@ describe('the houses’ mesh', () => {
     let triangles = 0;
     for (let seed = 0; seed < 12; seed++) {
       for (let k = -10; k < 140; k++) {
-        const { houses, greenhouses, farmThings, yardThings } = generateChunk(seed * 7919 + 3, k).middle;
-        if (houses.length + greenhouses.length + farmThings.length + yardThings.length === 0) continue;
-        triangles = Math.max(triangles, fillHouses(geometry, writer, houses, greenhouses, farmThings, yardThings));
+        const { houses, greenhouses, farmThings, fieldThings, yardThings } = generateChunk(seed * 7919 + 3, k).middle;
+        if (houses.length + greenhouses.length + farmThings.length + fieldThings.length + yardThings.length === 0) continue;
+        triangles = Math.max(triangles, fillHouses(geometry, writer, houses, greenhouses, farmThings, fieldThings, yardThings));
         vertices = Math.max(vertices, writer.vertices);
       }
     }

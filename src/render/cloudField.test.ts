@@ -103,6 +103,17 @@ describe('the clouds’ places', () => {
     }
   });
 
+  it('go with the wind while the train stands: the wisps and streaks visibly in ten seconds, the towers and banks hardly', () => {
+    const field = new CloudField(7);
+    const before = field.slid.slice();
+    field.move(0, 10);
+    CLOUD_LANES.forEach((lane, l) => {
+      const went = Math.abs(field.slid[l]! - before[l]!);
+      if (isSoft(lane.kind)) expect(went, lane.kind).toBeGreaterThan(0.5);
+      else expect(went, lane.kind).toBeLessThan(0.1);
+    });
+  });
+
   it('are gathered for a view: all that show in it, few that do not, in their order, and written only when one comes or goes', () => {
     const field = new CloudField(7);
     let writes = 0;
