@@ -1358,6 +1358,16 @@ export const VERGE = {
   daylilies: { leaves: 0xc6d4a4, bloom: [0xe6842c, 0xf0a044] },
   reeds: { leaves: 0xc4d8a0, bloom: [0xa89070, 0xb8a284] },
 } as const;
+/** What grows in the hamlets' gardens and by their doors (world/yards.ts), painted as the verge's plants are: their leaves, and their flowers or fruit, their tassels or the canes they climb. */
+export const YARD_CROP = {
+  corn: { leaves: 0xc4d692, bloom: [0xd8bf78, 0xc9a862] },
+  cucumber: { leaves: 0xa4cc7c, bloom: [0xc9ad72, 0xd6bd86] },
+  tomato: { leaves: 0xa6c48c, bloom: [0xd8402c, 0xe2582e] },
+  aubergine: { leaves: 0x9ab09c, bloom: [0x4a2f62, 0x5b3a78] },
+  taro: { leaves: 0xa8d29a, bloom: [0x8fae6c, 0x9dbb74] },
+  himawari: { leaves: 0xb2cc84, bloom: [0xf2b51e, 0xf6c43a] },
+  glory: { leaves: 0xa2cc8c, bloom: [0x4f63c8, 0x8a4fb4] },
+} as const;
 export const FENCE = {
   concrete: [0x8f8d84, 0xa8a59a],
   sleepers: [0x4a3b32, 0x6e5a4a],

@@ -6,6 +6,7 @@ import type { FarmThing, Greenhouse } from '../world/farmland';
 import type { FieldThing } from '../world/fieldThings';
 import { doorX, type RoofFinish, type WallFinish } from '../world/houseLooks';
 import type { House } from '../world/villages';
+import type { YardThing } from '../world/yards';
 import {
   FILM_M,
   houseBand,
@@ -23,6 +24,7 @@ import {
   type UvRect,
 } from './houseAtlas';
 import { EARLY, lampU } from './surface';
+import { YARD_SHAPES } from './yardThings';
 
 /*
  * A house's mesh (#68), written from its description (world/villages.ts, world/houseLooks.ts) into
@@ -41,10 +43,10 @@ import { EARLY, lampU } from './surface';
  */
 
 export const HOUSE_PARTS = ['solid', 'face', 'relief', 'fitting'] as const;
-const SOLID = 0;
-const FACE = 1;
+export const SOLID = 0;
+export const FACE = 1;
 const RELIEF = 2;
-const FITTING = 3;
+export const FITTING = 3;
 type Part = typeof SOLID | typeof FACE | typeof RELIEF | typeof FITTING;
 
 type P3 = readonly [number, number, number];
@@ -215,6 +217,19 @@ export class HouseWriter {
     this.level = FAR;
     this.at(0, 0);
     (t.kind === 'truck' ? truck : crates)(this);
+  }
+
+  /** Write what stands about in a hamlet's yard (render/yardThings.ts), turned as it stands. */
+  yardThing(t: YardThing): void {
+    this.x = t.x;
+    this.z = -t.lateral;
+    this.cos = Math.cos(t.rotation);
+    this.sin = Math.sin(t.rotation);
+    this.scale = 1;
+    this.mirror = 1;
+    this.level = FAR;
+    this.at(0, 0);
+    YARD_SHAPES[t.kind](this, t);
   }
 
   /** Write what stands in the fields (world/fieldThings.ts). */
@@ -872,7 +887,7 @@ function cylinder(w: HouseWriter, at: P3, r: number, height: number): void {
   }
 }
 
-/** A plant in a pot: a tapered pot, and a tuft of three crossed leaves or a flowering one. */
+/** A plant in a pot: a tapered pot, and long leaves standing out of it every way, dark ones behind the light; some in flower. */
 function pot(w: HouseWriter, at: P3, r: number, k: number): void {
   const size = 0.13 + r * 0.07;
   const high = size * 1.7;
@@ -880,10 +895,24 @@ function pot(w: HouseWriter, at: P3, r: number, k: number): void {
   for (const side of SIDES) {
     const j = (side + 1) % 4;
     w.plain(FITTING, [corner(side, 0, size * 0.7), corner(j, 0, size * 0.7), corner(j, high, size), corner(side, high, size)], k % 3 === 2 ? 'footing' : 'pot', SIDE_NORMALS[side]!);
-    const top = high + size * (2 + 1.6 * r);
-    const leaf: HousePaint = side === 0 && r > 0.6 ? (k % 2 === 0 ? 'flowerPink' : 'flowerYellow') : side % 2 === 0 ? 'leaf' : 'leafDark';
-    w.plain(FITTING, [corner(side, high + size, size * 1.7), corner(j, high + size, size * 1.7), [at[0], top, at[2]]], leaf, [SIDE_NORMALS[side]![0], 0.6, SIDE_NORMALS[side]![2]]);
-    w.plain(FITTING, [corner(side, high + size, size * 1.7), corner(j, high + size, size * 1.7), [at[0], high * 0.9, at[2]]], 'leafDark', [SIDE_NORMALS[side]![0], -0.6, SIDE_NORMALS[side]![2]]);
+  }
+  const long = size * (2.2 + 1.2 * r);
+  // Seen from the front and from its two sides: each a fan of leaves, in the plane it is seen across.
+  for (const side of [0, 1, 3] as const) {
+    const [nx, , nz] = SIDE_NORMALS[side]!;
+    const point = (u: number, y: number, out: number): P3 => [at[0] + nz * u + nx * out, y, at[2] - nx * u + nz * out];
+    for (const [lean, share, near] of [[-0.75, 0.9, 0], [-0.25, 1, 0], [0.6, 0.95, 0], [-0.5, 0.8, 1], [0.1, 0.9, 1], [0.8, 0.8, 1]] as const) {
+      const [s, c, l] = [Math.sin(lean), Math.cos(lean), long * share];
+      const out = size * (0.2 + 0.5 * near);
+      const half = l * 0.24;
+      w.plain(FITTING, [point(0, high * 0.92, out), point(s * l * 0.55 + c * half, high + c * l * 0.55 - s * half, out), point(s * l, high + c * l, out), point(s * l * 0.55 - c * half, high + c * l * 0.55 + s * half, out)], near ? 'leaf' : 'leafDark', [nx, 0, nz]);
+    }
+    if (r <= 0.55) continue;
+    const bloom = long * 0.13;
+    for (const [u, y] of [[-0.5, 0.62], [0.12, 0.9], [0.56, 0.5]] as const) {
+      const out = size * 0.8;
+      w.plain(FITTING, [point(u * long - bloom, high + y * long, out), point(u * long, high + y * long - bloom, out), point(u * long + bloom, high + y * long, out), point(u * long, high + y * long + bloom, out)], k % 2 === 0 ? 'flowerPink' : 'flowerYellow', [nx, 0, nz]);
+    }
   }
 }
 

@@ -175,14 +175,15 @@ async function litGround(page: Page, frames: Frames, shaded: readonly Ground[]):
     const { on, off, unhoused } = onOffUnhoused(frames, points, by);
     return on.map((pixel, i) => (same(pixel, off[i]!) && same(pixel, unhoused[i]!) ? pixel : null));
   };
-  // All of it a pixel each, then the mean round the nearest few that pass to each shaded point.
+  // All of it a pixel each, then the mean round the nearest that pass to each shaded point: a good many,
+  // as what stands in the yards (#222) is in the houses' own mesh, and covers or shades some of it.
   const single = lit(shown.map((s) => s.point), 0);
   const open = shown.filter((_, i) => single[i]);
   const nearest = shaded.map((s) =>
     open
       .filter((o) => surfaceAt(o.ground) === surfaceAt(s))
       .sort((a, b) => away(a.ground, s) - away(b.ground, s))
-      .slice(0, 24)
+      .slice(0, 96)
       .map((o) => o.point),
   );
   const means = lit(nearest.flat(), BLOCK);

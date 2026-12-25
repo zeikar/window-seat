@@ -4,7 +4,7 @@ import { hash01 } from '../sim/random';
 import { COAST_PART_KINDS, type CoastPartKind } from '../world/coastFeatures';
 import { RIVER_PART_KINDS, type RiverPartKind } from '../world/riverside';
 import type { ChunkDescription } from '../world/generate';
-import type { HamletEdge } from '../world/hamletEdges';
+import { hedgeLook, type HamletEdge } from '../world/hamletEdges';
 import { ownsPoint } from '../world/line';
 import { PROP_KINDS, type PropKind } from '../world/props';
 import { SHRINE_PART_KINDS, type ShrinePartKind } from '../world/shrine';
@@ -24,15 +24,14 @@ import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villa
  * All of a chunk's are one mesh, on the kawara atlas (render/bake.ts), in the foliage's surface:
  * a slot has one dynamic geometry of fixed size, refilled in place per chunk, so they cost one
  * draw a slot, and one per shadow cascade, and no program of their own. As runs of any length
- * with a clipped, uneven face they are no use as instances of one shape. They carry no hull
+ * they are no use as instances of one shape. They carry no hull
  * outline: a hedge is foliage, and the depth-edge pass (Medium and up) inks the walls' copings.
  *
  * - A wall is courses of blocks (the atlas's `blocks` band, stacked) under a wider coping, with a
  *   square gatepost where it ends at its lot's entrance.
- * - A hedge is a clipped profile, a little battered and rounded at its shoulders, swept along its
- *   run in steps (HAMLET_HEDGE_STEP), each step's width, height and normals varied by the lot's
- *   hash, so its face breaks into leafy masses through the ramp and its top is not ruled. Its
- *   steps are counted from its run's own start, so the two chunks a run crosses agree.
+ * - A hedge here is only its dark inside, a plain body swept along its run in steps
+ *   (HAMLET_HEDGE_STEP): its leaves, and so its outline, are painted cards (world/yards.ts, drawn by
+ *   render/forests.ts). Its steps are counted from its run's own start, so the two chunks a run crosses agree.
  * - The shrine's gate and hall and the props are shapes made once per world, copied in where they
  *   stand.
  *
@@ -220,26 +219,16 @@ function writeWall(f: RunFrame, e: HamletEdge): void {
 }
 
 /**
- * A hedge's profile across its strip, from the foot of one side over the top to the foot of the
- * other: how far across (share of the width), how high (share of the height), its normal's part
- * across, and how far up the foliage band it takes its colour (dark at the foot, light on top).
+ * The section of a hedge's dark body, from the foot of one side over the top to the foot of the other:
+ * how far across (share of the width), how high (share of the height), its normal's part across, and
+ * how far up the foliage band it takes its colour.
  */
 const HEDGE_PROFILE: readonly (readonly [number, number, number, number])[] = [
-  [0.05, 0, -1, 0],
-  [0, 0.52, -0.96, 0.42],
-  [0.14, 0.96, -0.55, 0.88],
-  [0.86, 0.96, 0.55, 0.88],
-  [1, 0.52, 0.96, 0.42],
-  [0.95, 0, 1, 0],
+  [0, 0, -1, 0],
+  [0.1, 1, -0.8, 0.45],
+  [0.9, 1, 0.8, 0.45],
+  [1, 0, 1, 0],
 ];
-/** The same further out (HAMLET_HEDGE_STEP): a face up to each shoulder, and the top. */
-const PLAIN_PROFILE: typeof HEDGE_PROFILE = [
-  [0.03, 0, -1, 0],
-  [0.08, 0.95, -0.8, 0.85],
-  [0.92, 0.95, 0.8, 0.85],
-  [0.97, 0, 1, 0],
-];
-/** The most points a section has. */
 const PROFILE = HEDGE_PROFILE.length;
 /** The wall length the foliage band's width spans on a hedge (m). */
 const HEDGE_REPEAT_M = 3.4;
@@ -249,56 +238,40 @@ export function hedgeStep(lateral: number): number {
   return Math.min(Math.max(lateral * HAMLET_HEDGE_STEP.perLateral, HAMLET_HEDGE_STEP.minM), HAMLET_HEDGE_STEP.maxM);
 }
 
+/** A hedge's inside: what the eye meets between its leaves (world/yards.ts), lower and narrower than they are. */
 function writeHedge(w: EdgeWriter, f: RunFrame, e: HamletEdge, seed: number): void {
-  const lateral = (e.lateral0 + e.lateral1) / 2;
-  const profile = lateral < HAMLET_HEDGE_STEP.plainFromM ? HEDGE_PROFILE : PLAIN_PROFILE;
-  const points = profile.length;
-  const steps = Math.max(1, Math.round(f.length / hedgeStep(lateral)));
+  const steps = Math.max(1, Math.round(f.length / hedgeStep((e.lateral0 + e.lateral1) / 2)));
   const step = f.length / steps;
   const salt = SALT_LOOK + e.run * 0x10000;
   const own = hash01(seed, e.lot, salt);
-  // A lot's hedges are all of one plant: a dark evergreen or a brighter broadleaf.
-  const [v0, v1] = kawaraBandV(hash01(seed, e.lot, SALT_LOOK) < 0.4 ? 'cedar' : 'broadleaf');
-  const r = (joint: number, k: number): number => hash01(seed, e.lot, salt + 1 + joint * (PROFILE + 2) + k) * 2 - 1;
+  const look = hedgeLook(seed, e.lot);
+  const [v0, v1] = kawaraBandV(look.dark ? 'cedar' : 'broadleaf');
+  const { high, from, to } = HAMLET_HEDGE_STEP;
+  const top = e.height * look.taller * high;
+  const across = (o: number): number => f.width * (from + (to - from) * o);
+  const r = (joint: number): number => hash01(seed, e.lot, salt + 1 + joint) * 2 - 1;
   const first = Math.floor(f.s0 / step + 1e-9);
   const last = Math.ceil(f.s1 / step - 1e-9);
   let before = -1;
   for (let j = first; j <= last; j++) {
-    if (!w.fits(points, 2 * (points - 1))) return;
+    if (!w.fits(PROFILE, 2 * (PROFILE - 1))) return;
     // The chunk's edge cuts a step: its section there lies between the step's two.
     const s = Math.min(Math.max(j * step, f.s0), f.s1);
     const t = s / step;
     const j0 = Math.floor(t + 1e-9);
     const part = Math.max(t - j0, 0);
-    const vary = (k: number): number => (part > 0 ? r(j0, k) * (1 - part) + r(j0 + 1, k) * part : r(j0, k));
-    // Its two ends are rounded in.
+    const tall = top * (1 + (look.grown ? 0.1 : 0.03) * (part > 0 ? r(j0) * (1 - part) + r(j0 + 1) * part : r(j0)));
     const end = s <= 0 ? -1 : s >= f.length ? 1 : 0;
-    const full = (end === 0 ? 1 : 0.86) * (1 + 0.07 * vary(PROFILE));
-    const tall = e.height * (end === 0 ? 1 : 0.95) * (1 + 0.045 * vary(PROFILE + 1));
+    // Its ends stand in from its leaves'.
+    const at = s - end * Math.min(0.16, f.length / 4);
     const here = w.vertices;
-    for (let k = 0; k < points; k++) {
-      const [o, y, no, light] = profile[k] as (typeof HEDGE_PROFILE)[number];
-      // Its leaves turn the light a little every way, so its masses break up through the ramp.
-      const lean = vary(k);
-      let ns = lean * 0.5 + end * 1.1;
-      let nx = no;
-      let ny = Math.sqrt(Math.max(1 - no * no, 0)) + 0.12 + 0.22 * lean;
-      const len = Math.hypot(ns, nx, ny) || 1;
-      ns /= len;
-      nx /= len;
-      ny /= len;
-      f.put(s, f.width * (0.5 + (o - 0.5) * Math.min(full, 1)), y * tall, ns, nx, ny, own + s / HEDGE_REPEAT_M, v0 + (v1 - v0) * light);
-    }
-    if (before >= 0) for (let k = 0; k + 1 < points; k++) w.quad(before + k, here + k, here + k + 1, before + k + 1);
-    // An end's face: a fan over its section.
+    for (const [o, y, no, light] of HEDGE_PROFILE) f.put(at, across(o), y * tall, 0, no, Math.sqrt(Math.max(1 - no * no, 0)), own + s / HEDGE_REPEAT_M, v0 + (v1 - v0) * light);
+    if (before >= 0) for (let k = 0; k + 1 < PROFILE; k++) w.quad(before + k, here + k, here + k + 1, before + k + 1);
     if (end !== 0) {
-      if (!w.fits(points, points - 2)) return;
+      if (!w.fits(PROFILE, PROFILE - 2)) return;
       const cap = w.vertices;
-      for (let k = 0; k < points; k++) {
-        const [o, y, , light] = profile[k] as (typeof HEDGE_PROFILE)[number];
-        f.put(s, f.width * (0.5 + (o - 0.5) * Math.min(full, 1)), y * tall, end * 0.98, 0, 0.199, own + o * (f.width / HEDGE_REPEAT_M), v0 + (v1 - v0) * light);
-      }
-      for (let k = 1; k + 1 < points; k++) w.triangle(cap, cap + k, cap + k + 1);
+      for (const [o, y, , light] of HEDGE_PROFILE) f.put(at, across(o), y * tall, end, 0, 0, own + o * (f.width / HEDGE_REPEAT_M), v0 + (v1 - v0) * light);
+      for (let k = 1; k + 1 < PROFILE; k++) w.triangle(cap, cap + k, cap + k + 1);
     }
     before = here;
   }
@@ -417,7 +390,8 @@ export function writeHamletEdges(w: EdgeWriter, chunk: ChunkDescription, shapes:
   for (const e of chunk.middle.hamletEdges) {
     if (!frame.set(e, chunk)) continue;
     if (e.kind === 'wall') writeWall(frame, e);
-    else writeHedge(w, frame, e, chunk.seed);
+    // One that runs away from the line is its leaves alone: they stand close, one behind another.
+    else if (e.axis === 'along') writeHedge(w, frame, e, chunk.seed);
   }
 }
 

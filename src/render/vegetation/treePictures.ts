@@ -1,8 +1,9 @@
-import { VERGE_PLANT_WIDE } from '../../config';
+import { HEDGE_CARDS, VERGE_PLANT_WIDE } from '../../config';
 import { createRandom, type Random } from '../../sim/random';
 import type { WoodCard } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
 import { STAND_ASPECT, STAND_OUTLINES, STAND_PLANS } from './standPictures';
+import { type YardStyle, YARD_ASPECT, YARD_OUTLINES, YARD_PLANS } from './yardPictures';
 import { blade, clamp, type Clump, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
 /*
@@ -25,7 +26,7 @@ export const WOOD_TONE = 0.13;
 /** What a verge plant (world/verge.ts) has in the wood's place: its flowers, or a silver grass's plumes. */
 const BLOOM = 0.05;
 
-export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'pine' | 'bush' | 'under' | 'canopy' | VergePlant | WoodCard;
+export type TreeStyle = 'round' | 'tall' | 'wide' | 'fruit' | 'sugi' | 'hinoki' | 'bamboo' | 'pine' | 'bush' | 'under' | 'canopy' | VergePlant | WoodCard | YardStyle;
 /** Which of a tree's masses a picture holds: all of them, those behind and the wood, or the leaves before them. */
 export type TreePart = 'all' | 'stem' | 'fore';
 
@@ -43,7 +44,7 @@ export interface TreePicture {
   readonly h: number;
 }
 
-export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, pine: 0.89, bush: 1, under: 1.65, canopy: 2, ...VERGE_PLANT_WIDE, ...STAND_ASPECT };
+export const ASPECT: Record<TreeStyle, number> = { round: 1, tall: 0.8, wide: 1.15, fruit: 1.1, sugi: 0.4, hinoki: 0.5, bamboo: 0.56, pine: 0.89, bush: 1, under: 1.65, canopy: 2, ...VERGE_PLANT_WIDE, ...STAND_ASPECT, ...YARD_ASPECT };
 
 /**
  * The outline a style's trees are painted within, whichever of them and whichever part: three rows
@@ -72,6 +73,7 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   daylilies: { up: [0, 0.28, 0.98], half: [0.68, 0.98, 0.82] },
   reeds: { up: [0, 0.6, 0.96], half: [0.9, 0.97, 0.78] },
   ...STAND_OUTLINES,
+  ...YARD_OUTLINES,
 };
 
 interface TreeOutline { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number]; readonly mid?: readonly [number, number, number] }
@@ -526,7 +528,7 @@ function daylilies(rng: Random): TreePlan {
 /** How a style with a plan of its own is laid out: the rest are broadleaved trees. */
 const PLANS: Partial<Record<TreeStyle, (rng: Random, variant: number) => TreePlan>> = {
   sugi: (rng) => conifer(false, rng), hinoki: (rng) => conifer(true, rng), bamboo, pine: (rng, v) => pine(v, rng), bush, under: (rng, v) => undergrowth(v, rng), canopy,
-  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds, ...STAND_PLANS,
+  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds, ...STAND_PLANS, ...YARD_PLANS,
 };
 
 /** Sprig edges, a dark body, then leaves from the clump's foot to its head. */
@@ -618,7 +620,7 @@ export function dabPicture(p: TreePicture, out: number[]): void {
     const tone = c.tone + 0.1 * clamp((c.y - crown.y) / crown.ry, -1, 1) - c.deep * 0.22;
     out.push(cx + x * s, p.y + y * s, hw * s, hh * s, c.hang > 0 ? 0 : rng.range(-0.25, 0.25),
       all * clamp((c.x - crown.x) / crown.rx, -1, 1), all * clamp((c.y - crown.y) / crown.ry, -1, 1), // A verge plant's darkest leaves are not so dark as to be read as its flowers.
-      plan.strokes && !(style in STAND_PLANS) ? Math.max(tone, -0.03) : tone,
+      plan.strokes && !(style in STAND_PLANS || style in HEDGE_CARDS) ? Math.max(tone, -0.03) : tone,
       cell, own, (all * Math.abs(hw)) / crown.rx, (all * hh) / crown.ry);
   };
   const holds = (z: number, wood: boolean): boolean => p.part === 'all' || (wood || z < BEHIND) === (p.part === 'stem');

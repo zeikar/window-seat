@@ -267,7 +267,7 @@ describe('the village and forest layers', () => {
         // The slot's mesh is what its houses write (render/houseMesh.test.ts: each where it stands).
         const { geometry } = housesOf(object);
         const want = createHouseGeometry();
-        const triangles = fillHouses(want.geometry, want.writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings, chunk.middle.fieldThings);
+        const triangles = fillHouses(want.geometry, want.writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings, chunk.middle.fieldThings, chunk.middle.yardThings);
         expect(housesOf(object).visible).toBe(triangles > 0);
         for (const name of ['position', 'normal', 'uv']) {
           const [got, wanted] = [geometry, want.geometry].map((g) => (g.getAttribute(name) as BufferAttribute).array.slice(0, want.writer.vertices * (name === 'uv' ? 2 : 3)));
@@ -282,7 +282,7 @@ describe('the village and forest layers', () => {
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
         // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts).
-        const wanted = [...chunk.near.vergePlants, ...chunk.middle.trees].sort((a, b) => a.lateral - b.lateral);
+        const wanted = [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.yardPlants].sort((a, b) => a.lateral - b.lateral);
         const mesh = instanced(object, 'trees-flat');
         expect(mesh.count).toBe(wanted.length);
         expect(instanced(object, 'trees-crowns').count).toBe(0);
@@ -330,10 +330,10 @@ describe('the village and forest layers', () => {
     let filled = 0;
     for (const { index, object } of middleLayers(world, 'villages')) {
       const { geometry } = housesOf(object);
-      const { houses, greenhouses, farmThings, fieldThings } = generateChunk(7, index).middle;
+      const { houses, greenhouses, farmThings, fieldThings, yardThings } = generateChunk(7, index).middle;
       if (houses.length === 0) continue;
       const want = createHouseGeometry();
-      const triangles = fillHouses(want.geometry, want.writer, houses, greenhouses, farmThings, fieldThings);
+      const triangles = fillHouses(want.geometry, want.writer, houses, greenhouses, farmThings, fieldThings, yardThings);
       expect((geometry.getAttribute('position') as BufferAttribute).updateRanges).toEqual([{ start: 0, count: want.writer.vertices * 3 }]);
       expect(geometry.index!.updateRanges).toEqual([{ start: 0, count: triangles * 3 }]);
       filled++;
@@ -410,14 +410,14 @@ describe('the village and forest layers', () => {
     const layers = middleLayers(world, 'villages');
     expect(layers.length).toBeGreaterThan(0);
     for (const { object, index } of layers) {
-      const { houses, greenhouses, farmThings, fieldThings } = generateChunk(7, index).middle;
+      const { houses, greenhouses, farmThings, fieldThings, yardThings } = generateChunk(7, index).middle;
       const primer = instanced(object, `vending-${VILLAGE_VENDING_KINDS[0]}`);
       expect(primer.count).toBe(0);
       expect(primer.visible).toBe(true);
       expect(primer.frustumCulled).toBe(false);
       expect(instanced(object, `vending-${VILLAGE_VENDING_KINDS[1]}`).visible).toBe(false);
-      // Drawn exactly where a farm in the fields has something of its own to draw.
-      expect(housesOf(object).visible).toBe(houses.length + greenhouses.length + farmThings.length + fieldThings.length > 0);
+      // Drawn exactly where a farm, a field or a yard has something of its own to draw.
+      expect(housesOf(object).visible).toBe(houses.length + greenhouses.length + farmThings.length + fieldThings.length + yardThings.length > 0);
       // And the houses' buffers are in every frame's scene, so none is made mid-ride.
       expect(object.children.some((o) => o instanceof Points && o.geometry === housesOf(object).geometry && o.visible && !o.frustumCulled)).toBe(true);
     }
