@@ -30,6 +30,7 @@ import {
   type Raster,
 } from './bake';
 import type { MiddleSlot } from './ChunkBuilder';
+import { CARD_STEPS, depthStep } from './depthSteps';
 import { forestLayer, treePainter } from './forests';
 import { KAWARA_COLUMNS } from './houseAtlas';
 import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
@@ -288,7 +289,15 @@ describe('the village and forest layers', () => {
         expect(instanced(object, 'trees-crowns').count).toBe(0);
         wanted.forEach((t, i) => {
           const at = mesh.instanceMatrix.array.slice(i * 16, i * 16 + 3);
-          expect(Math.hypot(at[0]! - t.x, at[2]! + t.lateral)).toBeLessThan(1e-3);
+          expect(Math.abs(at[0]! - t.x)).toBeLessThan(1e-3);
+          // Or a hand's breadth farther, where it would stand as deep as another it overlaps (#240).
+          const depth = -at[2]!;
+          expect(depth - t.lateral).toBeGreaterThan(-1e-3);
+          expect(depth - t.lateral).toBeLessThan(0.02 + 60 * depthStep(t.lateral));
+          for (let j = i - 1; j >= 0 && t.lateral - wanted[j]!.lateral < 1; j--) {
+            const before = wanted[j]!;
+            if (Math.abs(before.x - t.x) < before.crown + t.crown) expect(Math.abs(depth + mesh.instanceMatrix.array[j * 16 + 2]!)).toBeGreaterThan(CARD_STEPS * depthStep(t.lateral));
+          }
           expect(at[1]).toBeLessThanOrEqual(0);
         });
         trees += chunk.middle.trees.length;
