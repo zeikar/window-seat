@@ -1,5 +1,5 @@
 import { cuttingsIn, groundAt } from './cutting';
-import { TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_ENDS, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
+import { TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_EDGES, WOOD_ENDS, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights } from './biomes';
 import { CARD_HALF_M, isWall, type Tree, TREE_MARGIN_M, type WoodCard, woodsPresent } from './forests';
@@ -23,6 +23,17 @@ import { clearOfFeatures } from './villages';
  */
 
 export type WoodKind = keyof typeof WOOD_RANKS;
+
+/** A rank of a wood (config.ts, WOOD_RANKS and WOOD_EDGES). */
+interface WoodRank {
+  readonly plant: WoodCard | 'under' | 'broadleaf' | 'cedar';
+  readonly pitchM: number;
+  readonly stray: number;
+  readonly share: number;
+  readonly from: number;
+  readonly to: number;
+  readonly heightM?: readonly [number, number];
+}
 
 const SALT_CELL = 0x8701;
 const SALT_KIND = 0x8702;
@@ -71,30 +82,30 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   const seen = seenOver(p, parcels);
   // The ones over a cutting stand on its hill.
   const cuttings = near ? cuttingsIn(seed, Math.max(p.x0, start), Math.min(p.x1, end)) : [];
-  const put = (plant: WoodCard | 'under' | 'broadleaf', x: number, lateral: number, r: (n: number) => number): void => {
+  const put = (plant: WoodCard | 'under' | 'broadleaf' | 'cedar', x: number, lateral: number, r: (n: number) => number, heightM?: readonly [number, number]): void => {
     if (x < start || x >= end) return;
-    const card = plant === 'under' || plant === 'broadleaf' ? undefined : plant;
+    const card = plant === 'under' || plant === 'broadleaf' || plant === 'cedar' ? undefined : plant;
     const [low, high] = UNDERGROWTH.heightM;
-    const shape = TREE_SHAPES.broadleaf;
-    const height = card ? between(WOOD_CARDS[card].heightM, r(3)) : plant === 'under' ? low + (high - low) * r(3) ** 1.6 : between([shape.minHeight + 1, shape.maxHeight + 1.5], r(3));
+    const shape = TREE_SHAPES[plant === 'cedar' ? 'cedar' : 'broadleaf'];
+    const height = card ? between(WOOD_CARDS[card].heightM, r(3)) : plant === 'under' ? low + (high - low) * r(3) ** 1.6 : between(heightM ?? [shape.minHeight + 1, shape.maxHeight + 1.5], r(3));
     const crown = height * (card ? crownOf(card) : plant === 'under' ? between(UNDERGROWTH.crown, r(4)) : shape.crown);
     const deep = card ? CARD_HALF_M : crown;
     const at = Math.min(Math.max(lateral, p.lateral0 + TREE_MARGIN_M + deep), p.lateral1 - TREE_MARGIN_M - deep);
     if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M || at - deep < p.lateral0 + TREE_MARGIN_M) return;
     if (!clearOfFeatures(features, x - crown, x + crown, at - deep, at + deep) || !woodsPresent(seed, x)) return;
     const ground = groundAt(cuttings, x, at);
-    trees.push({ ...(ground > 0 ? { ground: ground - (card && isWall(card) ? 1.6 : 0.2) } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
+    trees.push({ ...(ground > 0 ? { ground: ground - (card && isWall(card) ? 1.6 : 0.2) } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : plant === 'cedar' ? 'cedar' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
   };
   const stream = (rank: number, k: number) => (n: number): number => hash01(seed, p.id, SALT_RANK(8 * rank + n) + k);
 
-  WOOD_RANKS[kind].forEach((rank, i) => {
-    if (!near && !rank.far) return;
+  const ranks: readonly WoodRank[] = near ? WOOD_RANKS[kind] : kind === 'mixed' ? [] : WOOD_EDGES[kind];
+  ranks.forEach((rank, i) => {
     const n = Math.max(1, Math.round((p.x1 - p.x0) / rank.pitchM));
     const pitch = (p.x1 - p.x0) / n;
     for (let k = Math.max(0, Math.floor((start - p.x0) / pitch) - 1); k < n && p.x0 + (k - 1) * pitch < end; k++) {
       const r = stream(i, k);
       const x = p.x0 + (k + 0.5 + (r(1) * 2 - 1) * rank.stray) * pitch;
-      if (r(0) < rank.share && seen(x)) put(rank.plant, x, p.lateral0 + between([rank.from, rank.to], r(2)), r);
+      if (r(0) < rank.share && seen(x)) put(rank.plant, x, p.lateral0 + between([rank.from, rank.to], r(2)), r, rank.heightM);
     }
   });
 
@@ -117,14 +128,16 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   }
 
   // Beyond it, its ends.
-  const tree = { sugi: 'stand', bamboo: 'cane' } as const;
+  const tree = kind === 'bamboo' ? 'cane' : near ? 'stand' : 'cedar';
+  // A whole cedar needs more room to the side than a bare trunk.
+  const further = tree === 'cedar' ? 1.8 : 0;
   const pitch = WOOD_ENDS.pitchM[Math.min(row, WOOD_ENDS.pitchM.length - 1)]!;
   for (let k = 0; at + (k + 1) * pitch < p.lateral1; k++) {
     for (const side of [0, 1]) {
       WOOD_ENDS.inM.forEach((inM, file) => {
         const r = stream(ENDS, k * 8 + side * 4 + file);
-        const x = inM + (r(1) - 0.3) * 1.5;
-        put(tree[kind], side === 0 ? p.x0 + x : p.x1 - x, at + (k + 0.6 + r(2) * 0.7) * pitch, r);
+        const x = inM + further + (r(1) - 0.3) * 1.5;
+        put(tree, side === 0 ? p.x0 + x : p.x1 - x, at + (k + 0.6 + r(2) * 0.7) * pitch, r);
       });
     }
   }

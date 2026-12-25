@@ -2598,30 +2598,44 @@ export const WOOD_CARDS = {
  * How a wood is planted, from its edge in (world/woods.ts): ranks along the line, each a card or a tree, how far
  * apart (m) and how far each strays from its place (shares of that), the share of places with one, and where
  * in from the parcel's near edge they stand (m). The last of them is the wall (WOOD_WALLS), behind which nothing is
- * planted but the parcel's ends, where one looks in from beside it. The nearest row of the land has all its ranks,
- * those farther out the ones marked `far`.
+ * planted but the parcel's ends, where one looks in from beside it. These are the nearest row's; the rows farther out
+ * have WOOD_EDGES.
  */
 export const WOOD_RANKS = {
   sugi: [
-    { plant: 'ferns', pitchM: 2.1, stray: 0.45, share: 0.85, from: 0.4, to: 2.8, far: false },
-    { plant: 'under', pitchM: 7, stray: 0.4, share: 0.55, from: 1.5, to: 3.5, far: true },
-    { plant: 'stand', pitchM: 6.4, stray: 0.34, share: 0.92, from: 3, to: 5.5, far: true },
-    { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.7, from: 5.5, to: 8, far: false },
-    { plant: 'stand', pitchM: 6, stray: 0.34, share: 0.85, from: 8.5, to: 12, far: false },
+    { plant: 'ferns', pitchM: 2.1, stray: 0.45, share: 0.85, from: 0.4, to: 2.8 },
+    { plant: 'under', pitchM: 7, stray: 0.4, share: 0.55, from: 1.5, to: 3.5 },
+    { plant: 'stand', pitchM: 6.4, stray: 0.34, share: 0.92, from: 3, to: 5.5 },
+    { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.7, from: 5.5, to: 8 },
+    { plant: 'stand', pitchM: 6, stray: 0.34, share: 0.85, from: 8.5, to: 12 },
   ],
   bamboo: [
-    { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.6, from: 0.6, to: 1.8, far: false },
-    { plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4, far: true },
-    { plant: 'cane', pitchM: 3.4, stray: 0.3, share: 0.92, from: 5.5, to: 8.5, far: false },
+    { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.6, from: 0.6, to: 1.8 },
+    { plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4 },
+    { plant: 'cane', pitchM: 3.4, stray: 0.3, share: 0.92, from: 5.5, to: 8.5 },
   ],
   mixed: [
-    { plant: 'ferns', pitchM: 2.6, stray: 0.45, share: 0.7, from: 0.5, to: 2.6, far: false },
-    { plant: 'under', pitchM: 6.5, stray: 0.4, share: 0.6, from: 1.2, to: 3, far: false },
+    { plant: 'ferns', pitchM: 2.6, stray: 0.45, share: 0.7, from: 0.5, to: 2.6 },
+    { plant: 'under', pitchM: 6.5, stray: 0.4, share: 0.6, from: 1.2, to: 3 },
   ],
+} as const;
+/**
+ * The ranks of a wood farther out, seen whole across the fields before it: its edge, where the light comes in and the
+ * cedars keep their boughs to the ground, the taller behind the lower, a broadleaf tree here and there among them.
+ * A plain tree's heights are its rank's (m). Bamboo is the same near and far.
+ */
+export const WOOD_EDGES = {
+  sugi: [
+    { plant: 'under', pitchM: 6, stray: 0.45, share: 0.6, from: 1.2, to: 3 },
+    { plant: 'broadleaf', pitchM: 19, stray: 0.4, share: 0.5, from: 3.6, to: 5, heightM: [7, 10.5] },
+    { plant: 'cedar', pitchM: 4.6, stray: 0.4, share: 0.88, from: 4, to: 7, heightM: [8.5, 15] },
+    { plant: 'cedar', pitchM: 5, stray: 0.4, share: 0.92, from: 8.5, to: 12, heightM: [13, 19] },
+  ],
+  bamboo: [{ plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4 }],
 } as const;
 /** A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third. */
 export const WOOD_WALLS = {
-  sugi: { card: 'sugiWall', at: [16, 8.5], strayM: 0.9 },
+  sugi: { card: 'sugiWall', at: [16, 13], strayM: 0.9 },
   bamboo: { card: 'caneWall', at: [12, 7], strayM: 0.7 },
 } as const;
 /** A wood's ends beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
