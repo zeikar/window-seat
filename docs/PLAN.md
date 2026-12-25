@@ -515,7 +515,8 @@ src/
 │   ├── SoundSetting.ts  # On or off and how loud, kept; the one part in the page's first load
 │   ├── RideSound.ts     # The sound in the page: its AudioContext, pause, going on out of sight, fades
 │   ├── graph.ts, motion.ts, joints.ts # The Web Audio graph; telling the audio thread where the train is, and finding the joints there
-│   ├── TrainSynth.ts    # The train's sound as plain numbers: knocks, rolling, inverter, body (pure; runs in trainWorklet.ts, with outside/OutsideSynth.ts and outside/otherTrain.ts)
+│   ├── TrainSynth.ts    # The train's sound as plain numbers: knocks, rolling, inverter, body (pure)
+│   ├── RideSynth.ts     # All the audio thread makes (run by trainWorklet.ts): TrainSynth.ts, outside/OutsideSynth.ts and outside/otherTrain.ts; made anew should one ever give what is no number, which would silence every filter after it for good (#242)
 │   ├── train.ts, place.ts # Every wheel of the train as heard; from a place on the line to the two ears
 │   ├── tone.ts          # What the train is made of; the one place its voicing lives
 │   ├── outside/         # What passes outside: bell, tunnel, bridge, platform, frogs, insects, sea, the rain (rain.ts), and the other train at a passing loop (otherTrain.ts); found by survey.ts (in outsideWorker.ts), told by Lookout.ts
