@@ -16,9 +16,8 @@ import { clamp, type Clump, type Crown, mix, type Stroke, type TreePlan } from '
 
 export type YardStyle = HedgeCard | YardCrop;
 
-const { overlap: _, ...HEDGES } = HEDGE_CARDS;
 const wideOf = <K extends string>(of: Readonly<Record<K, { readonly wide: number }>>): Record<K, number> => Object.fromEntries(Object.entries<{ readonly wide: number }>(of).map(([k, { wide }]) => [k, wide])) as Record<K, number>;
-export const YARD_ASPECT: Record<YardStyle, number> = { ...wideOf(HEDGES), ...wideOf(YARD_CROPS) };
+export const YARD_ASPECT: Record<YardStyle, number> = { ...wideOf(HEDGE_CARDS), ...wideOf(YARD_CROPS) };
 
 export const YARD_OUTLINES: Readonly<Record<YardStyle, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
   trim: { up: [0, 0.5, 0.91], half: [0.98, 0.98, 0.96] },

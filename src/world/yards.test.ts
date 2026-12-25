@@ -14,16 +14,23 @@ import { generateYards, lotYard, YARD_THING_KINDS, yardPlantBox, yardThingBox } 
  */
 
 const EPS = 1e-6;
-/** 200 seeds in four parts, each its own test, and the chunks each is swept over. */
-const PARTS = [0, 1, 2, 3] as const;
-const SEEDS_PER_PART = 50;
+/** 200 seeds in eight parts, each its own test, and the chunks each is swept over. */
+const PARTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const SEEDS_PER_PART = 25;
 const CHUNKS = 32;
 
-function* chunksOf(part: number): Generator<ChunkDescription> {
+/** Each chunk with the one before it and the one after. */
+function* chunksOf(part: number): Generator<readonly [ChunkDescription, ChunkDescription, ChunkDescription]> {
   for (let i = 0; i < SEEDS_PER_PART; i++) {
     const n = part * SEEDS_PER_PART + i;
     const from = n * 7 - 60;
-    for (let k = from; k < from + CHUNKS; k++) yield generateChunk((Math.imul(n + 1, 0x9e3779b1) >>> 0) % 0xffffffff, k);
+    const at = (k: number): ChunkDescription => generateChunk((Math.imul(n + 1, 0x9e3779b1) >>> 0) % 0xffffffff, k);
+    let [before, here] = [at(from - 1), at(from)];
+    for (let k = from; k < from + CHUNKS; k++) {
+      const after = at(k + 1);
+      yield [before, here, after];
+      [before, here] = [here, after];
+    }
   }
 }
 
@@ -36,7 +43,8 @@ describe('the yards of a hamlet (#222)', () => {
   it.each(PARTS)('stand on their own lots, clear of everything there, over many seeds (part %i)', (part) => {
     let things = 0;
     let plants = 0;
-    for (const chunk of chunksOf(part)) {
+    for (const near of chunksOf(part)) {
+      const chunk = near[1];
       const { seed, start, length, middle } = chunk;
       const own = [
         ...middle.yardThings.map((t) => ({ what: t.kind as string, box: yardThingBox(t) })),
@@ -47,7 +55,6 @@ describe('the yards of a hamlet (#222)', () => {
       plants += own.length - middle.yardThings.length;
       const about = landUseIn(seed, start - 60, start + length + 60);
       // What stands just over the chunk's edge counts too.
-      const near = [-1, 0, 1].map((k) => (k === 0 ? chunk : generateChunk(seed, chunk.index + k)));
       const others = near.flatMap(({ middle: m }, i) => {
         const by = (i - 1) * CHUNK_LENGTH;
         return [
@@ -74,8 +81,8 @@ describe('the yards of a hamlet (#222)', () => {
         for (const b of beyond) if (overlap(box, b)) expect.fail(`${at} in one of the next chunk’s`);
       });
     }
-    expect(things).toBeGreaterThan(300);
-    expect(plants).toBeGreaterThan(1000);
+    expect(things).toBeGreaterThan(150);
+    expect(plants).toBeGreaterThan(500);
   });
 
   it('have something in most lots that face the window, not the same in each, and some have nothing', () => {

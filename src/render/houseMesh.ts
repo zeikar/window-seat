@@ -819,26 +819,32 @@ function cylinder(w: HouseWriter, at: P3, r: number, height: number): void {
   }
 }
 
-/** A plant in a pot: a tapered pot, and a tuft of leaves, some in flower. */
+/** A plant in a pot: a tapered pot, and long leaves standing out of it every way, dark ones behind the light; some in flower. */
 function pot(w: HouseWriter, at: P3, r: number, k: number): void {
   const size = 0.13 + r * 0.07;
   const high = size * 1.7;
   const corner = (i: number, y: number, q: number): P3 => [at[0] + (i === 0 || i === 3 ? -q : q), y, at[2] + (i < 2 ? q : -q)];
-  // In flower, some of them: a few heads over the leaves.
-  if (r > 0.6) {
-    const s = size * 0.42;
-    for (const [u, v] of [[-0.75, 1.5], [0.1, 2.3], [0.8, 1.35]] as const) {
-      const [x, y, z] = [at[0] + u * size, high + v * size, at[2] + size * 1.2];
-      w.plain(FITTING, [[x - s, y, z], [x, y - s, z], [x + s, y, z], [x, y + s, z]], k % 2 === 0 ? 'flowerPink' : 'flowerYellow', [0, 0, 1]);
-    }
-  }
   for (const side of SIDES) {
     const j = (side + 1) % 4;
     w.plain(FITTING, [corner(side, 0, size * 0.7), corner(j, 0, size * 0.7), corner(j, high, size), corner(side, high, size)], k % 3 === 2 ? 'footing' : 'pot', SIDE_NORMALS[side]!);
-    const top = high + size * (2 + 1.6 * r);
-    const leaf: HousePaint = side % 2 === 0 ? 'leaf' : 'leafDark';
-    w.plain(FITTING, [corner(side, high + size, size * 1.7), corner(j, high + size, size * 1.7), [at[0], top, at[2]]], leaf, [SIDE_NORMALS[side]![0], 0.6, SIDE_NORMALS[side]![2]]);
-    w.plain(FITTING, [corner(side, high + size, size * 1.7), corner(j, high + size, size * 1.7), [at[0], high * 0.9, at[2]]], 'leafDark', [SIDE_NORMALS[side]![0], -0.6, SIDE_NORMALS[side]![2]]);
+  }
+  const long = size * (2.2 + 1.2 * r);
+  // Seen from the front and from its two sides: each a fan of leaves, in the plane it is seen across.
+  for (const side of [0, 1, 3] as const) {
+    const [nx, , nz] = SIDE_NORMALS[side]!;
+    const point = (u: number, y: number, out: number): P3 => [at[0] + nz * u + nx * out, y, at[2] - nx * u + nz * out];
+    for (const [lean, share, near] of [[-0.75, 0.9, 0], [-0.25, 1, 0], [0.6, 0.95, 0], [-0.5, 0.8, 1], [0.1, 0.9, 1], [0.8, 0.8, 1]] as const) {
+      const [s, c, l] = [Math.sin(lean), Math.cos(lean), long * share];
+      const out = size * (0.2 + 0.5 * near);
+      const half = l * 0.24;
+      w.plain(FITTING, [point(0, high * 0.92, out), point(s * l * 0.55 + c * half, high + c * l * 0.55 - s * half, out), point(s * l, high + c * l, out), point(s * l * 0.55 - c * half, high + c * l * 0.55 + s * half, out)], near ? 'leaf' : 'leafDark', [nx, 0, nz]);
+    }
+    if (r <= 0.55) continue;
+    const bloom = long * 0.13;
+    for (const [u, y] of [[-0.5, 0.62], [0.12, 0.9], [0.56, 0.5]] as const) {
+      const out = size * 0.8;
+      w.plain(FITTING, [point(u * long - bloom, high + y * long, out), point(u * long, high + y * long - bloom, out), point(u * long + bloom, high + y * long, out), point(u * long, high + y * long + bloom, out)], k % 2 === 0 ? 'flowerPink' : 'flowerYellow', [nx, 0, nz]);
+    }
   }
 }
 

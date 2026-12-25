@@ -2481,16 +2481,17 @@ export const HAMLET_HEDGE_STEP = { perLateral: 1 / 10, minM: 2.6, maxM: 8, high:
 
 /**
  * A hedge's leaves are painted cards facing the line: a run along the line has a row of them, one across it
- * one behind another. Each kind's width over its height, the share of the card's height its top comes to, and
- * how much of a card the next one covers.
+ * one behind another. Each kind's width over its height, and the share of the card's height its top
+ * comes to.
  */
 export const HEDGE_CARDS = {
   trim: { wide: 2.4, top: 0.9 },
   trimEnd: { wide: 0.66, top: 0.9 },
   grown: { wide: 1.9, top: 0.86 },
   grownEnd: { wide: 0.72, top: 0.88 },
-  overlap: 0.16,
 } as const;
+/** How much of a card the next one along covers, and how far a hedge's leaves reach out over its ends, to meet those round its corner (m). */
+export const HEDGE_JOIN = { overlap: 0.16, overM: 0.12 } as const;
 /** How far apart the leaves of a hedge across the line stand (m): this much, and this share of their distance from the track where that is more. */
 export const HEDGE_ACROSS = { pitchM: 0.8, perLateral: 1 / 60 } as const;
 /** The share of lots whose hedges are let go, how much taller than a clipped one they have grown, and the share whose hedges are of a dark evergreen. */

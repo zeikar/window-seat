@@ -343,8 +343,8 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
 
 const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], reeds: ['reeds'], trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], sunflower: ['sunflower'], glory: ['glory'] };
 const SALT_TREE_CARD = 0x9d00;
-/** How high a hedge's own shade reaches (m), and the share of the light its foot keeps, as WOOD_CARDS has them. */
-const HEDGE_DARK = [1, 0.5] as const;
+/** How high a hedge's own shade reaches (m), and the share of the light its foot keeps, as WOOD_CARDS has them: a wall of leaves, no darker than a wood's (WALL_FOOT), so no bark shows where two cards meet. */
+const HEDGE_DARK = [0.7, 0.32] as const;
 
 /** What stands for one tree: its pictures' places in the set (`stem` −1: one card), its tone, and whether it is mirrored. */
 export interface TreePick {

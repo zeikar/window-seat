@@ -395,8 +395,8 @@ function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh 
  * The most vertices and triangles one chunk's houses are written in. render/houseMesh.test.ts checks
  * a sample of chunks stays within 80% of them; past them whole faces would be left out.
  */
-export const MAX_HOUSE_VERTICES = 28_000;
-export const MAX_HOUSE_TRIANGLES = 14_000;
+export const MAX_HOUSE_VERTICES = 30_000;
+export const MAX_HOUSE_TRIANGLES = 15_000;
 
 /** A slot's empty house geometry, and the writer that fills it. */
 export function createHouseGeometry(): { geometry: BufferGeometry; writer: HouseWriter } {

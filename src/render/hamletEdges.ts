@@ -263,7 +263,7 @@ function writeHedge(w: EdgeWriter, f: RunFrame, e: HamletEdge, seed: number): vo
     const tall = top * (1 + (look.grown ? 0.1 : 0.03) * (part > 0 ? r(j0) * (1 - part) + r(j0 + 1) * part : r(j0)));
     const end = s <= 0 ? -1 : s >= f.length ? 1 : 0;
     // Its ends stand in from its leaves'.
-    const at = s - end * Math.min(0.32, f.length / 4);
+    const at = s - end * Math.min(0.16, f.length / 4);
     const here = w.vertices;
     for (const [o, y, no, light] of HEDGE_PROFILE) f.put(at, across(o), y * tall, 0, no, Math.sqrt(Math.max(1 - no * no, 0)), own + s / HEDGE_REPEAT_M, v0 + (v1 - v0) * light);
     if (before >= 0) for (let k = 0; k + 1 < PROFILE; k++) w.quad(before + k, here + k, here + k + 1, before + k + 1);
