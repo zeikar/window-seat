@@ -11,6 +11,7 @@ import { shoreFootprints } from './coast';
 import { coastPartFootprints, pineFootprints } from './coastFeatures';
 import { riverPartFootprints, bankPlantFootprints } from './riverside';
 import { farmThingFootprints, greenhouseFootprints } from './farmland';
+import { fieldThingFootprints } from './fieldThings';
 import { treeFootprints } from './forests';
 import { hillWoodFootprints } from './hillWoods';
 import { hamletEdgeFootprints } from './hamletEdges';
@@ -141,6 +142,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   houseFootprints,
   greenhouseFootprints,
   farmThingFootprints,
+  fieldThingFootprints,
   vendingFootprints,
   streetLampFootprints,
   treeFootprints,

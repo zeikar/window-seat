@@ -21,6 +21,7 @@ import {
 import { WINDOW_GLOW } from '../materials';
 import { VILLAGE } from '../palette';
 import type { FarmThing, Greenhouse } from '../world/farmland';
+import type { FieldThing } from '../world/fieldThings';
 import type { ChunkDescription, GroundCover } from '../world/generate';
 import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type VendingKind } from '../world/villages';
 import { KAWARA_ATLAS_WIDTH, kawaraBandV, type KawaraBand } from './bake';
@@ -415,12 +416,13 @@ export function createHouseGeometry(): { geometry: BufferGeometry; writer: House
 }
 
 /** Write houses into a slot's geometry, bound it by them, and flag what they use of it for upload; returns the triangles. */
-export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses: readonly House[], greenhouses: readonly Greenhouse[] = [], things: readonly FarmThing[] = []): number {
+export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses: readonly House[], greenhouses: readonly Greenhouse[] = [], things: readonly FarmThing[] = [], inFields: readonly FieldThing[] = []): number {
   const filled = writer.vertices;
   writer.reset();
   for (const h of houses) writer.house(h);
   for (const g of greenhouses) writer.greenhouse(g);
   for (const t of things) writer.thing(t);
+  for (const t of inFields) writer.fieldThing(t);
   // Nothing of the last chunk is left past what this one wrote.
   if (filled > writer.vertices) writer.position.fill(0, writer.vertices * 3, filled * 3);
   const triangles = writer.finish();
@@ -501,7 +503,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         return {
           object,
           build(chunk) {
-            const triangles = fillHouses(geometry, writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings);
+            const triangles = fillHouses(geometry, writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings, chunk.middle.fieldThings);
             houses.visible = hull.visible = triangles > 0;
             fittings.visible = writer.triangles[fitting]! > 0;
             if (triangles > 0) for (const mesh of [houses, fittings]) mesh.computeBoundingSphere();

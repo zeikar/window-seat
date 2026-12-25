@@ -1,8 +1,9 @@
 import { Vector4 } from 'three';
-import { CRATES, GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES, KEI_TRUCK } from '../config';
+import { CRATES, GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES, FIELD_THINGS, KEI_TRUCK } from '../config';
 import { VENDING_GLOW, WINDOW_GLOW } from '../materials';
 import { hash01 } from '../sim/random';
 import type { FarmThing, Greenhouse } from '../world/farmland';
+import type { FieldThing } from '../world/fieldThings';
 import { doorX, type RoofFinish, type WallFinish } from '../world/houseLooks';
 import type { House } from '../world/villages';
 import {
@@ -214,6 +215,21 @@ export class HouseWriter {
     this.level = FAR;
     this.at(0, 0);
     (t.kind === 'truck' ? truck : crates)(this);
+  }
+
+  /** Write what stands in the fields (world/fieldThings.ts). */
+  fieldThing(t: FieldThing): void {
+    this.x = t.x;
+    this.z = -t.lateral;
+    this.cos = t.turned ? 0 : 1;
+    this.sin = t.turned ? 1 : 0;
+    this.scale = 1;
+    this.mirror = t.flip ? -1 : 1;
+    this.level = FAR;
+    this.at(0, 0);
+    if (t.kind === 'truck') truck(this);
+    else if (t.kind === 'gate') waterGate(this);
+    else scarecrow(this, t.look);
   }
 
   /** The house's own draw number `k`, 0–1. */
@@ -497,6 +513,58 @@ function truck(w: HouseWriter): void {
   w.plain(FACE, [[cab + 0.2, g0, z + 0.02], [b - 0.12, g0, z + 0.02], [b - 0.2, g1, z + 0.02], [cab + 0.2, g1, z + 0.02]], 'solar', [0, 0, 1]);
   w.plain(FACE, [[b + 0.02, g0, -z + 0.1], [b + 0.02, g0, z - 0.1], [b + 0.02, g1, z - 0.1], [b + 0.02, g1, -z + 0.1]], 'solar', [1, 0, 0]);
   for (const x of [a + 0.65, b - 0.55]) w.plain(FACE, [[x - 0.27, 0, z + 0.02], [x + 0.27, 0, z + 0.02], [x + 0.27, 0.52, z + 0.02], [x - 0.27, 0.52, z + 0.02]], 'solar', [0, 0, 1]);
+}
+
+/**
+ * A scarecrow (#223): an old jacket on a cross of bamboo that has begun to lean, its sleeves hanging off the
+ * arms, one lower than the other, a bag of straw for a head, on one side, under a wide straw hat.
+ */
+function scarecrow(w: HouseWriter, look: number): void {
+  const { length, height } = FIELD_THINGS.scarecrow;
+  const arm = length / 2;
+  const [jacket, under] = CLOTHES[Math.min(Math.floor(look * CLOTHES.length), CLOTHES.length - 1)]!;
+  const own = (look * CLOTHES.length) % 1;
+  // How far it leans by the height of its arms, and how much higher its one arm is.
+  const lean = 0.3 * (own - 0.5);
+  const tilt = 0.34 * (((own * 7) % 1) - 0.5);
+  const x = (at: number, y: number): number => at + lean * (y / 1.2);
+  const armY = (at: number): number => 1.17 + tilt * at;
+  for (const z of [1, -1]) {
+    w.plain(SOLID, [[x(-0.035, 0), 0, z * 0.03], [x(0.035, 0), 0, z * 0.03], [x(0.035, 1.3), 1.3, z * 0.03], [x(-0.035, 1.3), 1.3, z * 0.03]], 'woodDark', [0, 0, z]);
+    // What hangs out under the jacket, the jacket over it, and a sleeve to each side.
+    w.plain(SOLID, [[x(-0.2, 0.42), 0.42, z * 0.1], [x(0.22, 0.36), 0.36, z * 0.1], [x(0.2, 0.7), 0.7, z * 0.1], [x(-0.2, 0.7), 0.7, z * 0.1]], under, [0, 0, z]);
+    w.plain(SOLID, [[x(-0.31, 0.6), 0.6, z * 0.14], [x(0.29, 0.54), 0.54, z * 0.14], [x(0.19, 1.26), 1.26, z * 0.09], [x(-0.19, 1.26), 1.26, z * 0.09]], jacket, [0, 0.2, z]);
+    for (const s of [1, -1]) {
+      const [in0, out] = [s * 0.17, s * (arm - 0.08)];
+      w.plain(SOLID, [[x(in0, 1.24), 1.25, z * 0.08], [x(out, 1.2), armY(out) + 0.04, z * 0.05], [x(out + s * 0.03, 1), armY(out) - 0.33, z * 0.07], [x(in0, 0.95), 0.95, z * 0.1]], jacket, [0, 0.1, z]);
+    }
+  }
+  const [hx, hy] = [x(0.03, 1.4), 1.24];
+  w.box(SOLID, hx - 0.11, hx + 0.11, hy, hy + 0.26, -0.1, 0.1, 'white');
+  // The hat: a shallow cone, its brim well over the head and tipped with it.
+  const [reach, rim] = [0.37, 1.45];
+  const brim: P3[] = Array.from({ length: 8 }, (_, i) => [hx + reach * Math.cos((i * Math.PI) / 4), rim - 0.35 * lean * Math.cos((i * Math.PI) / 4), reach * Math.sin((i * Math.PI) / 4)]);
+  const top: P3 = [hx + 0.5 * lean, height - 0.07, 0];
+  brim.forEach((a, i) => {
+    const b = brim[(i + 1) % 8]!;
+    w.plain(SOLID, [a, b, top], i % 2 ? 'washYellow' : 'flowerYellow', [a[0] + b[0] - 2 * hx, 0.9, a[2] + b[2]]);
+  });
+}
+/** A scarecrow's jacket and what is under it. */
+const CLOTHES = [['tin', 'washWhite'], ['gutterBrown', 'washBlue'], ['washBlue', 'gutterBrown'], ['capTinRed', 'solar'], ['washWhite', 'tin']] as const satisfies readonly (readonly [HousePaint, HousePaint])[];
+
+/**
+ * A paddy's water gate in its levee (#223): two concrete cheeks, the board between them, and its screw and wheel
+ * over it. All of it fittings, a dozen pixels across from the seat: lines would cover it, and the paddies have none (#56).
+ */
+function waterGate(w: HouseWriter): void {
+  const { length, width, height } = FIELD_THINGS.gate;
+  const [x, z] = [length / 2, width / 2];
+  for (const s of [1, -1]) w.box(FITTING, s > 0 ? x - 0.16 : -x, s > 0 ? x : -x + 0.16, 0, 0.62, -z, z, 'mortar');
+  w.box(FITTING, -x + 0.16, x - 0.16, 0.05, 0.5, -0.04, 0.04, 'capTinBlue');
+  w.box(FITTING, -x, x, 0.62, 0.7, -0.06, 0.06, 'steel');
+  w.box(FITTING, -0.03, 0.03, 0.5, height, -0.03, 0.03, 'steel');
+  w.box(FITTING, -0.16, 0.16, height - 0.06, height, -0.05, 0.05, 'capTinRed');
 }
 
 /** Harvest crates in two stacks, one shorter. */

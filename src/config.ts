@@ -1732,7 +1732,7 @@ export const RICE = {
  * close alias). Clumps stand on a jittered grid in each cover region of a middle slot and thin
  * smoothly with lateral distance (which never changes as the train runs, so no clump pops):
  * - `density`: clumps per m² at MIDDLE_BAND_MIN, by kind: grass on dry fields and the
- *   embankment's verge; rice tufts, in a full field's rows (RICE); the village's yards; the levees;
+ *   embankment's verge; rice tufts, in a full field's rows (RICE), and bean plants in theirs (BEANS); the village's yards; the levees;
  *   the fringe that grows in over a forest's edge or down a valley's side (GRASS_CREEP_M);
  * - `falloff`: the density goes as (MIDDLE_BAND_MIN / lateral)^falloff, and each clump grows as
  *   (lateral / MIDDLE_BAND_MIN)^`growth`, so far grass is fewer, larger clumps;
@@ -1756,7 +1756,7 @@ export const RICE = {
  * - `roadMarginM`: grass keeps this far clear of a crossing road's edges along the line.
  */
 export const GRASS = {
-  density: { grass: 4, rice: 7, village: 2, levee: 9, fringe: 4 },
+  density: { grass: 4, rice: 7, village: 2, levee: 9, fringe: 4, beans: 7 },
   falloff: 1.2,
   growth: 0.6,
   fade: 0.25,
@@ -1774,12 +1774,14 @@ export const GRASS = {
  * The blades' shape by kind (m): height range at MIDDLE_BAND_MIN (they grow with distance:
  * GRASS.growth, but the rice only wider), base width, how far the blades stand round the clump's
  * centre, and how far the tip leans out at full height (a share of the height). Just planted,
- * a rice tuft is a few thin leaves with water round it; full, it closes up with the next.
+ * a rice tuft is a few thin leaves with water round it; full, it closes up with the next. A bean plant
+ * is a low bush of broad leaves.
  */
-export const BLADE_SHAPES: Readonly<Record<'grass' | 'youngRice' | 'rice', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
+export const BLADE_SHAPES: Readonly<Record<'grass' | 'youngRice' | 'rice' | 'beans', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
   grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
   youngRice: { minHeight: 0.13, maxHeight: 0.24, width: 0.03, spread: 0.03, lean: 0.3 },
   rice: { minHeight: 0.36, maxHeight: 0.6, width: 0.065, spread: 0.34, lean: 0.5 },
+  beans: { minHeight: 0.3, maxHeight: 0.52, width: 0.3, spread: 0.3, lean: 0.75 },
 };
 /**
  * The wind over the grass (render/vegetation/wind.ts): one direction for the whole line
@@ -1798,6 +1800,19 @@ export const WIND = {
   flutterRadPerS: 5.5,
   flutter: 0.035,
 } as const;
+/**
+ * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
+ * wind, `crestM` apart on average, that move with the gusts. On one the leaves turn their pale undersides
+ * up, `pale` of the way to it (and between two they stand `deep` darker), and lean `lean` further
+ * (a share of the blade's height); `beans` and `grass` are those crops' share of it.
+ */
+export const WIND_WAVES = { crestM: 24, pale: 0.9, deep: 0.3, lean: 0.22, beans: 0.35, grass: 0.55 } as const;
+/**
+ * The dry fields under soybeans (#223; render/vegetation/riceRows.ts): this share of them, in the rice's
+ * rows over dug soil, each row `wide` of the way to the next; past `closeM` (m out, from and to) the rows
+ * close up as one sees along them.
+ */
+export const BEANS = { share: 0.5, wide: 0.72, closeM: [30, 75] } as const;
 /** Ridge silhouettes reach this far below the ground datum (m), so no gap shows at their feet. */
 export const RIDGE_FOOT_M = 5;
 /**
@@ -2872,6 +2887,17 @@ export const STEAD_FRONT_SHARE = [0.4, 0.68] as const;
 /** A white kei truck and a stack of crates (m), and the share of farmsteads with a truck in the yard. */
 export const KEI_TRUCK = { length: 3.4, width: 1.48, height: 1.8, share: 0.5 } as const;
 export const CRATES = { length: 1.9, width: 1.2, height: 1.35 } as const;
+/**
+ * What a farmer leaves in the fields (#223; world/fieldThings.ts), each with its size (m): scarecrows in this
+ * share of the paddies whose near edge is within `toM`, one to three `apartM` apart, `edgeM` clear of its edges and up to `inM`
+ * further in; a water gate in the near levee of this share of those, `cornerM` from its corner; and a kei
+ * truck on this share of the farm tracks, between `lateralM` out.
+ */
+export const FIELD_THINGS = {
+  scarecrow: { length: 1.5, width: 0.5, height: 1.75, share: 0.16, toM: 34, apartM: [4, 9], edgeM: 3, inM: 9 },
+  gate: { length: 0.9, width: 0.5, height: 0.95, share: 0.4, toM: 60, cornerM: 2.4 },
+  truck: { share: 0.08, lateralM: [24, 70] },
+} as const;
 /** A greenhouse (m): its width, its height, how high its sides stand before they bend over, the gap to the next, the odds of one, two or three side by side, and the share with a lamp left on in the evening. */
 export const GREENHOUSE = { width: 5.6, height: 2.9, sideM: 1.15, gapM: 1.5, odds: [0.15, 0.45, 0.4], lampShare: 0.16 } as const;
 

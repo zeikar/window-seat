@@ -1,6 +1,7 @@
 import { Color, ShaderMaterial, Vector2, Vector4, type IUniform, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
+  BEANS,
   CHUNK_LENGTH,
   FAR_CHUNK_SPAN,
   FIELD_TILE_M,
@@ -28,8 +29,9 @@ import {
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
   WOOD_FLOOR,
+  WIND_WAVES,
 } from '../config';
-import { CLOUD_IN_WATER, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM, WATERS } from '../materials';
+import { BEAN_GREEN, CLOUD_IN_WATER, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, RIDGE_FORM, WATERS } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -40,6 +42,7 @@ import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './ligh
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { WET_GLSL } from './rain/wet';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
+import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
@@ -169,6 +172,7 @@ ${WATER_GLSL}
 ${RELIEF_GLSL}
 ${CREEP_GLSL}
 ${RICE_ROWS_GLSL}
+${WIND_WAVES_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
 
@@ -201,6 +205,11 @@ float riceLines(float row, float out0, float wide) {
   float along = mix(strength * body, 0.4, smoothstep(0.3, 0.8, 1.6 * fwidth(out0)));
   float line = 1.0 - smoothstep(0.2 * wide, 0.8 * wide + aa, abs(fract(row) - 0.5));
   return mix(line * along, 0.4 * wide, smoothstep(0.12, 0.45, aa));
+}
+
+// What the wind's waves (vegetation/wind.ts) make of a crop's colour, \`share\` of the rice's.
+vec3 waved(vec3 leaf, float share) {
+  return windPale(leaf, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)), share);
 }
 
 // The slope (−1…1, rising out from the line) of ridges along the line, their crests at whole r.
@@ -265,7 +274,7 @@ void main() {
         vec2 patches = landClumps(place, LAND_SWELL);
         stubble = stubbleCover(patches);
         furrow = vLocal.y / FURROW;
-        seen = rowsSeen(furrow) * step(fract(vShade * 7.0), FURROW_SHARE)
+        seen = (1.0 - beanField(vShade)) * rowsSeen(furrow) * step(fract(vShade * 7.0), FURROW_SHARE)
           * smoothstep(-0.5, 0.4, patches.y) * (1.0 - smoothstep(0.1, FURROW_REACH, vLocal.y / vSize.y));
         furrow += dot(FURROW_WANDER, vec2(clumps.y, patches.x));
       }
@@ -318,7 +327,7 @@ void main() {
     float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
     float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
     float planted = step(1e-3, growth);
-    vec3 rice = mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * light + lift;
+    vec3 rice = waved(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade), growth) * light + lift;
     #ifdef SURFACE_ENV_MAP
       // Blades stand here as far out as the preset grows them, and in a full one little water
       // shows between their feet; past them the field is painted, a full one all but closed.
@@ -338,6 +347,22 @@ void main() {
     float ridge = 0.35 * seen * cos(6.2831853 * furrow) + 0.5 * (grass.g - uGrassMid.g);
     vec3 field = mix(uGrassMid, grass, 0.45) * mix(uFieldTint[0], uFieldTint[1], vShade);
     field = mix(field, mix(uFieldSoil, uStubble, clamp(stubble + ridge, 0.0, 1.0)), 0.2 + 0.25 * vShade);
+    field = waved(field, WAVE_GRASS);
+    if (beanField(vShade) > 0.5) {
+      // Under soybeans (#223): their rows as the rice's run, dug soil between them close by. Where blades
+      // stand on it (as far out as the preset grows them) it is what shows between their stems.
+      float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
+      float aa = fwidth(row);
+      float ragged = 0.6 * (grass.g - uGrassMid.g) + 0.03 * sin(9.0 * vLocal.y + 5.0 * floor(row));
+      float line = 1.0 - smoothstep(0.5 * BEANS_WIDE - 0.1, 0.5 * BEANS_WIDE + 0.06 + aa, abs(fract(row) - 0.5) - ragged);
+      line = mix(line, BEANS_WIDE, smoothstep(0.25, 0.7, aa));
+      float cover = mix(line, 1.0, 0.85 * smoothstep(BEANS_CLOSE.x, BEANS_CLOSE.y, -vWorld.z));
+      vec3 leaves = waved(mix(uRice[0], uRice[1], 0.35 + 0.3 * vShade + 0.8 * (grass.g - uGrassMid.g)) * BEAN_GREEN * 1.25, WAVE_BEANS);
+      #ifdef SURFACE_ENV_MAP
+        leaves *= mix(0.6, 1.0, smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z));
+      #endif
+      field = mix(mix(uGardenSoil, uFieldSoil, 0.3) * (0.7 + 0.6 * grass.g / max(uGrassMid.g, 1e-3) * 0.5), leaves, cover);
+    }
     color = field * light + lift;
   } else if (vKind > 9.5) {
     // The floor of a forest or a grove (10): moss and fern, with drifts of leaf litter.
@@ -496,6 +521,11 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       GROUND_TILE: GROUND_TILE_M.toFixed(1),
       LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),
       RICE_ROW: RICE.rowM.toFixed(3),
+      BEANS_WIDE: BEANS.wide.toFixed(3),
+      BEANS_CLOSE: `vec2(${BEANS.closeM.map((m) => m.toFixed(1)).join(', ')})`,
+      BEAN_GREEN: `vec3(${BEAN_GREEN.map((c) => c.toFixed(3)).join(', ')})`,
+      WAVE_BEANS: WIND_WAVES.beans.toFixed(3),
+      WAVE_GRASS: WIND_WAVES.grass.toFixed(3),
       ROWS_YOUNG: vec4(PADDY_ROWS.young),
       ROWS_FULL: vec4(PADDY_ROWS.full),
       ROWS_SHADE: PADDY_ROWS.shade.toFixed(3),
@@ -533,6 +563,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uGrass: { value: grass },
       uLeveeWidth: { value: LEVEE_WIDTH_M },
       uRiceRange: riceRange(look),
+      uWaveOffset: waveOffset(look),
       uAsphalt: { value: new Color(CROSSING.asphalt) },
       uDitch: { value: LAND.ditch.map((c) => new Color(c)) },
       uDitchWater: { value: new Color(LAND.ditchWater) },
