@@ -287,9 +287,9 @@ function plant(seed: number, p: LandParcel, lot: HamletLot, taken: LandBox[], ou
   }
   if (r(SALT_GARDEN + 6) < sunflowers) {
     const n = 2 + Math.floor(r(SALT_GARDEN + 7) * 3);
-    const wide = YARD_CROPS.sunflower.wide * YARD_CROPS.sunflower.heightM[0] * n;
+    const wide = YARD_CROPS.himawari.wide * YARD_CROPS.himawari.heightM[0] * n;
     const from = r(SALT_GARDEN + 8) < 0.5 ? x0 : x1 - wide;
-    if (line < lines && wide <= x1 - x0) sow('sunflower', row(line), from, from + wide, 8);
+    if (line < lines && wide <= x1 - x0) sow('himawari', row(line), from, from + wide, 8);
   }
 }
 

@@ -1365,7 +1365,7 @@ export const YARD_CROP = {
   tomato: { leaves: 0xa6c48c, bloom: [0xd8402c, 0xe2582e] },
   aubergine: { leaves: 0x9ab09c, bloom: [0x4a2f62, 0x5b3a78] },
   taro: { leaves: 0xa8d29a, bloom: [0x8fae6c, 0x9dbb74] },
-  sunflower: { leaves: 0xb2cc84, bloom: [0xf2b51e, 0xf6c43a] },
+  himawari: { leaves: 0xb2cc84, bloom: [0xf2b51e, 0xf6c43a] },
   glory: { leaves: 0xa2cc8c, bloom: [0x4f63c8, 0x8a4fb4] },
 } as const;
 export const FENCE = {

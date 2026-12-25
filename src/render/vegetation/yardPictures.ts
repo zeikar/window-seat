@@ -29,7 +29,7 @@ export const YARD_OUTLINES: Readonly<Record<YardStyle, { readonly up: readonly [
   tomato: { up: [0, 0.5, 0.97], half: [0.95, 0.98, 0.8] },
   aubergine: { up: [0, 0.4, 0.82], half: [0.95, 0.98, 0.9] },
   taro: { up: [0, 0.5, 0.87], half: [0.86, 0.98, 0.8] },
-  sunflower: { up: [0, 0.6, 0.97], half: [0.92, 0.93, 0.8] },
+  himawari: { up: [0, 0.6, 0.97], half: [0.92, 0.93, 0.8] },
   glory: { up: [0, 0.45, 0.96], half: [0.85, 0.96, 0.6] },
 };
 
@@ -282,8 +282,8 @@ function taro(rng: Random): TreePlan {
 }
 
 /** Sunflowers: a few, their great heads turned to the light, broad leaves down their stalks. */
-function sunflower(variant: number, rng: Random): TreePlan {
-  const half = YARD_ASPECT.sunflower / 2;
+function himawari(variant: number, rng: Random): TreePlan {
+  const half = YARD_ASPECT.himawari / 2;
   const strokes: Stroke[] = [];
   gloom(strokes, half * 0.9, 0.24, rng);
   const at = [[-0.62, 0.74], [-0.2, 0.86], [0.24, 0.7], [0.62, 0.8]] as const;
@@ -334,5 +334,5 @@ export const YARD_PLANS: Record<YardStyle, (rng: Random, variant: number) => Tre
   trimEnd: (rng, v) => trimmed(half('trimEnd'), v, rng),
   grown: (rng) => overgrown(half('grown'), rng),
   grownEnd: (rng) => overgrown(half('grownEnd'), rng),
-  corn, cucumber, tomato, aubergine, taro, sunflower: (rng, v) => sunflower(v, rng), glory,
+  corn, cucumber, tomato, aubergine, taro, himawari: (rng, v) => himawari(v, rng), glory,
 };

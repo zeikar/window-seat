@@ -2539,7 +2539,7 @@ export const YARD_CROPS = {
   tomato: { wide: 1.3, heightM: [1.6, 1.85], swayM: 0.05 },
   aubergine: { wide: 2, heightM: [0.85, 1.05], swayM: 0.08 },
   taro: { wide: 1.7, heightM: [1.05, 1.35], swayM: 0.2 },
-  sunflower: { wide: 0.95, heightM: [1.9, 2.4], swayM: 0.12 },
+  himawari: { wide: 0.95, heightM: [1.9, 2.4], swayM: 0.12 },
   glory: { wide: 0.6, heightM: [1.25, 1.5], swayM: 0.03 },
 } as const;
 /**

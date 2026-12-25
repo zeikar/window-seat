@@ -105,7 +105,7 @@ describe('the yards of a hamlet (#222)', () => {
     expect(lots).toBeGreaterThan(300);
     expect(bare / lots).toBeGreaterThan(0.04);
     expect(bare / lots).toBeLessThan(0.35);
-    for (const k of [...YARD_THING_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'sunflower', 'glory', 'cedar', 'bush']) {
+    for (const k of [...YARD_THING_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory', 'cedar', 'bush']) {
       const share = (kinds.get(k) ?? 0) / lots;
       expect(share, k).toBeGreaterThan(0.02);
       expect(share, k).toBeLessThan(0.5);
