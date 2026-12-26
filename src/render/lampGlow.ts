@@ -1,5 +1,5 @@
 import { AddEquation, CustomBlending, DstColorFactor, OneFactor, PlaneGeometry, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
-import { LAMP_LIGHTS, type LampLight } from '../palette';
+import { FIREWORK_LIGHTS, LAMP_LIGHTS, type FireworkLight, type LampLight } from '../palette';
 import { Color } from 'three';
 import { surfaceEnvSpecular, type Look } from './surface';
 
@@ -18,15 +18,17 @@ import { surfaceEnvSpecular, type Look } from './surface';
  * streak are light itself, and are added.
  */
 
-/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain. */
-export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6 } as const;
+/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain; and a firework's star with its tail. */
+export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6, spark: 7 } as const;
 export type GlowShape = (typeof GLOW)[keyof typeof GLOW];
-const COLOURS = Object.keys(LAMP_LIGHTS) as LampLight[];
+type Light = LampLight | FireworkLight;
+const LIGHTS: Readonly<Record<Light, number>> = { ...LAMP_LIGHTS, ...FIREWORK_LIGHTS };
+const COLOURS = Object.keys(LIGHTS) as Light[];
 const TAG = 16;
 
 export interface Glow {
   shape: GlowShape;
-  light: LampLight;
+  light: LampLight | FireworkLight;
   /** When it comes on (0–1, as the hour's lampsOn passes it); below 0 always. */
   moment: number;
   /** Its middle (chunk-local; z = −lateral), and for a streak the lamp's own place. */
@@ -76,7 +78,7 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
 
 /** The shape and the light an instance's fourth number holds ({@link writeGlow}). */
 export const glowShape = (tag: number): number => Math.floor(tag / TAG);
-export const glowLight = (tag: number): LampLight => COLOURS[tag % TAG]!;
+export const glowLight = (tag: number): Light => COLOURS[tag % TAG]!;
 
 const GLOW_VERTEX = /* glsl */ `
 uniform vec3 uColor;
@@ -113,14 +115,24 @@ void main() {
   // A lamp not lit is no size at all: nothing of it is drawn.
   float on = moment < 0.0 ? 1.0 : smoothstep(moment, moment + 0.02, uLampsOn);
   float power = on * uLampPool * instanceMatrix[2].x;
-  if (shape > 5.5) power *= uWet;
+  if (shape > 5.5 && shape < 6.5) power *= uWet;
   vec3 at = instanceMatrix[3].xyz;
   // The eye, in the slot's frame (which mirrors the line: World.ts).
   vec3 eye = (cameraPosition - modelMatrix[3].xyz) / vec3(modelMatrix[0].x, modelMatrix[1].y, modelMatrix[2].z);
   vec3 local;
   if (shape < 1.5) local = at + vec3(q.x * size.x, 0.0, -q.y * size.y);
   else if (shape < 3.5) local = at + vec3(q * size, 0.0);
-  else if (shape < 4.5 || shape > 5.5) {
+  else if (shape > 6.5) {
+    // A star and the tail behind it, a ribbon turned to the eye: the clip's numbers are the way back to the tail's end.
+    vec3 back = instanceMatrix[1].xyz;
+    float reach = length(back);
+    // A star at rest is round: any axis does.
+    vec3 axis = reach > 0.01 ? back / reach : normalize(modelMatrix[1].xyz);
+    vec3 aside = normalize(cross(axis, at - eye));
+    local = at + aside * (q.x * size.x) + axis * mix(reach, -size.x, uv.y);
+    // Where along the ribbon the star itself is, for its round head.
+    vUv.y = mix(-reach, size.x, uv.y) / size.x;
+  } else if (shape < 4.5 || shape > 5.5) {
     // Mirrored in the water at the foot of the slot (y = 0), or in wet ground at its height: the point where the eye sees the lamp, drawn out towards the eye.
     vec2 to = eye.xz - at.xz;
     float ground = instanceMatrix[2].y;
@@ -188,7 +200,15 @@ void main() {
       // A streak: broken across by the ripples, more so towards its ends.
       float across = max(1.0 - q.x * q.x * 1.3, 0.0);
       float ripple = abs(fract(vWall.y * 1.7 + 0.35 * sin(vWall.x * 2.3 + vWall.y)) - 0.5) * 2.0;
+      // Far out, where a pixel holds several, what they come to together.
+      ripple = mix(ripple, 0.55, smoothstep(0.35, 1.0, fwidth(vWall.y) * 1.7));
       level = across * across * e * smoothstep(0.75 * abs(q.y), 0.75 * abs(q.y) + 0.35, ripple + 0.1);
+    } else if (vShape > 6.5) {
+      // A star, and its tail thinning out behind it. Along it 0 is the star and its half width the measure, the tail before it.
+      float across = max(1.0 - q.x * q.x, 0.0);
+      float head = max(1.0 - q.x * q.x - vUv.y * vUv.y, 0.0);
+      float tail = vUv.y < 0.0 ? 1.0 / (1.0 + 0.16 * vUv.y * vUv.y) : 0.0;
+      level = head * head * 1.6 + across * across * tail * 0.4;
     } else if (vShape > 5.5) {
       // On wet ground: a soft streak, whole where water stands and dull between.
       float across = max(1.0 - q.x * q.x, 0.0);
@@ -202,7 +222,7 @@ void main() {
       level = (1.0 - smoothstep(0.56 - blur, 0.56 + blur, along)) * smoothstep(0.0, 0.16, far) * (1.0 - smoothstep(0.45, 1.0, far)) * smoothstep(0.0, 0.3, 1.0 - q.x * q.x);
     }
     vec4 inside = vec4(vWall.x - vClip.x, vClip.y - vWall.x, vWall.y - vClip.z, vClip.w - vWall.y);
-    level *= (vShape > 3.5 && vShape < 4.5) || vShape > 5.5 ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
+    level *= (vShape > 3.5 && vShape < 4.5) || (vShape > 5.5 && vShape < 6.5) ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
     if (level <= 0.0) discard;
   }
   vec3 light = vLight * level;
@@ -223,7 +243,7 @@ void main() {
 }
 `;
 
-const lights = COLOURS.map((name) => new Color(LAMP_LIGHTS[name]));
+const lights = COLOURS.map((name) => new Color(LIGHTS[name]));
 
 /** A material of the glow's one program: `over` multiplies what it falls on, else the light is added. */
 export function createGlowMaterial(look: Look, color: number, blending: Partial<ShaderMaterial>, over = false): ShaderMaterial {
