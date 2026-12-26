@@ -41,6 +41,7 @@ import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weat
 import { Rain } from './render/rain/Rain';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
+import { copyLink, hourParam, placeParam, shareLink } from './share';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
 import { WeatherClock, type WeatherChoice } from './sim/Weather';
@@ -50,7 +51,7 @@ import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { shownUnder } from './world/fireworks';
 import { MeetingWatch } from './world/meetings';
-import { nextStop } from './world/line';
+import { nextStop, stopAt } from './world/line';
 import { strikesNear } from './world/loop';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
@@ -81,17 +82,22 @@ const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
 const timeChoice = measuring ? 'golden' : resolveTime(window.location.search, readStoredTime(storage));
 const timeStands = measuring || frozen !== null;
-const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : 0;
+const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : (hourParam(window.location.search, DAY_STATIONS) ?? 0);
 const share = testable ? hourShare(window.location.search) : null;
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
 
+// Where the ride begins: standing at the line's first station, or, by a link to a place (`?at=`, #255), under way there;
+// a link made while the train stood at a station begins standing at it.
+const place = measuring || frozen !== null ? null : placeParam(window.location.search);
+const opening = frozen !== null ? null : place === null ? nextStop(seed, 0) : stopAt(seed, place);
+
 // The weather (#189): `?weather=auto|clear|rain`, else the rider's stored choice, else the line's own. No time passes in a frozen view, nor while
 // `?measure` runs: there `auto` is clear.
 const weatherChoice = measuring ? 'clear' : resolveWeather(window.location.search, readStoredWeather(storage));
 const weatherHeld = (choice: WeatherChoice): WeatherChoice => (timeStands && choice === 'auto' ? 'clear' : choice);
-const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), distance: frozen ?? nextStop(seed, 0).stop });
+const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), distance: frozen ?? opening?.stop ?? place ?? 0 });
 
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
@@ -134,14 +140,14 @@ const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed. It starts standing at
-// the line's first station (PLAN §4), its name board in view, and departs after a short dwell; a
+// the line's first station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere; a
 // frozen view keeps its distance.
 const engine = new Engine({
   container,
   measure: gpuOverlay,
   ride: new Ride({
-    distance: frozen ?? 0,
-    ...(frozen === null ? { startAt: nextStop(seed, 0) } : {}),
+    distance: frozen ?? place ?? 0,
+    ...(opening ? { startAt: opening } : {}),
     targetSpeed: motion.initialSpeed,
     stops: (after) => nextStop(seed, after),
   }),
@@ -238,7 +244,7 @@ const sound = new SoundSetting({
   load: async (lost) => {
     const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard')]);
     const { ride } = engine;
-    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: frozen === null ? nextStop(seed, 0).id : null };
+    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null };
     const fireworks = { time: () => world.time, shown: () => shownUnder(look.uniforms.uStars.value), calm: () => motion.reduced };
     const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
     return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour, meeting, weather, fireworks, ...line }), onLost: lost });
@@ -358,6 +364,11 @@ if (measuring) {
     time,
     weather: weatherSetting,
     sound,
+    share: () => {
+      const { distance } = engine.ride;
+      const view = { seed, distance, time: time.choice, hour: DAY_STATIONS[day.hour ?? startHour]!.hour, weather: weatherSetting.choice };
+      return copyLink(shareLink(window.location.href, view), window);
+    },
     firstPicture: pictured,
     onPausedChange: (paused) => {
       sound.paused = paused || frozen !== null;

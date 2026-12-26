@@ -544,6 +544,36 @@ test('the settings menu closes on Esc, Tab and a press outside, and stays on scr
   expect(errors).toEqual([]);
 });
 
+test.describe('a link to here (#255)', () => {
+  test.use({ viewport: SMALL_VIEWPORT, permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('the menu copies it, and it begins the ride at that place, in that hour and weather', async ({ page }) => {
+    const errors = collectErrors(page);
+    // As a rider who holds other choices opens it.
+    await page.addInitScript(() => localStorage.setItem('window-seat.time', 'night'));
+    await page.goto('./?seed=7&at=5230&time=auto&hour=golden&weather=rain');
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+    const opened = await ride(page);
+    expect(opened.distance).toBeGreaterThan(5230);
+    expect(opened.distance).toBeLessThan(5900);
+    expect(await page.evaluate(() => window.__windowSeat!.time.auto)).toBe(true);
+    await page.keyboard.press('Space');
+    const { distance, paused } = await ride(page);
+    expect(paused).toBe(true);
+
+    await wakeControls(page);
+    // Pressed by the page: the menu's place on a small screen is another test's (#84).
+    await page.locator('#settings-button').evaluate((el) => (el as HTMLElement).click());
+    const share = page.locator('#settings-share');
+    await expect(share).toHaveText('Copy a link to here');
+    await share.evaluate((el) => (el as HTMLElement).click());
+    await expect(share).toHaveText('Link copied');
+    const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+    expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain`);
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('fullscreen', () => {
   test('F and the button call requestFullscreen / exitFullscreen', async ({ page }) => {
     const errors = collectErrors(page);

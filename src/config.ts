@@ -968,6 +968,12 @@ export const VERGE_PLANTS = {
   ],
 } as const;
 /**
+ * Where a mower doesn't reach, low weeds stand at the feet of the poles and of the fences' and the line's own posts (#253), on this share of
+ * them: how tall (m) and half how wide as a share of that, how far to either side along the line, and how far behind
+ * the post or before it (m). A mown stretch has no other plant; one grown over has none of these.
+ */
+export const FOOT_WEEDS = { share: 0.7, heightM: [0.3, 0.62], wide: [0.8, 1.15], asideM: 0.16, behindM: 0.14 } as const;
+/**
  * Beside a crossing or a station's end, on this share of their sides, someone has planted hydrangeas: a
  * hedge from `fromM` off it, `runM` long. Along the paddies orange daylilies flower, by this
  * share of them, in loose groups, wherever the grass isn't kept mown. All of it is midsummer's, as the ride is.
@@ -2820,10 +2826,10 @@ export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0
 export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
 /**
  * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
- * seeds × 200 chunks is 1259, in a village, where hedges' leaves are up to 867, and 138 near crowns; treeCards.test.ts keeps
+ * seeds × 200 chunks is about 1290, in a village, where hedges' leaves are up to 867, and 138 near crowns; treeCards.test.ts keeps
  * a sample within 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
-export const MAX_TREE_CARDS = { flat: 1600, crowns: 240 } as const;
+export const MAX_TREE_CARDS = { flat: 1680, crowns: 240 } as const;
 /**
  * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
  * the nearest first: the metres along the line a card, and between two rows towards the line; the
