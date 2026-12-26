@@ -5,6 +5,7 @@ import { generateChunk } from '../world/generate';
 import { HOUSE_FORMS, type HouseForm } from '../world/houseLooks';
 import { houseBox, spotBox, type House } from '../world/villages';
 import { getBakedTextures, KAWARA_ATLAS_HEIGHT, KAWARA_BANDS, type KawaraBand, type Raster } from './bake';
+import { depthStep } from './depthSteps';
 import { houseBand, houseCell, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
 import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
 import { lampOnAt } from './surface';
@@ -35,6 +36,49 @@ function trianglesOf(w: HouseWriter, part: number): number[][] {
   let from = 0;
   for (let k = 0; k < part; k++) from += w.triangles[k]!;
   return Array.from({ length: w.triangles[part]! }, (_, t) => [...w.index.slice((from + t) * 3, (from + t) * 3 + 3)]);
+}
+
+type P2 = readonly [number, number];
+const areaOf = (p: readonly P2[]): number => p.reduce((sum, [x, y], i) => sum + (x * p[(i + 1) % p.length]![1] - p[(i + 1) % p.length]![0] * y) / 2, 0);
+/** What two convex shapes, both counterclockwise, have in common. */
+function common(p: readonly P2[], q: readonly P2[]): P2[] {
+  let left = [...p];
+  for (let i = 0; i < q.length; i++) {
+    const [[ax, ay], [bx, by]] = [q[i]!, q[(i + 1) % q.length]!];
+    const inside = ([x, y]: P2): number => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+    left = left.flatMap((c, j): P2[] => {
+      const d = left[(j + 1) % left.length]!;
+      const [s, t] = [inside(c), inside(d)];
+      const cut: P2 = [c[0] + ((d[0] - c[0]) * s) / (s - t), c[1] + ((d[1] - c[1]) * s) / (s - t)];
+      return [...(s >= 0 ? [c] : []), ...(s * t < 0 ? [cut] : [])];
+    });
+  }
+  return left;
+}
+
+/** The largest piece (m²) of a written face that lies within `gap` of another turned the same way, towards the line, and unlike it. */
+function tornArea(gap: number): number {
+  const at = (a: Float32Array, i: number, n = 3): number[] => [...a.slice(i * n, i * n + n)];
+  const dot = (a: number[], b: number[]): number => a.reduce((sum, x, k) => sum + x * b[k]!, 0);
+  const faces = HOUSE_PARTS.flatMap((_, part) => trianglesOf(writer, part)).map((v) => {
+    const colours = new Set(v.map((i) => at(writer.uv, i, 2).join()));
+    return { of: Math.min(...v), n: at(writer.normal, v[0]!), p: v.map((i) => at(writer.position, i)), colour: colours.size === 1 ? [...colours][0]! : null };
+  }).filter(({ n }) => n[2]! > -0.2 || n[1]! > 0.5);
+  let most = 0;
+  faces.forEach((a, i) => {
+    const across = Math.abs(a.n[1]!) > 0.9 ? [1, 0, 0] : [a.n[2]!, 0, -a.n[0]!].map((x) => x / Math.hypot(a.n[0]!, a.n[2]!));
+    const up = [a.n[1]! * across[2]! - a.n[2]! * across[1]!, a.n[2]! * across[0]! - a.n[0]! * across[2]!, a.n[0]! * across[1]! - a.n[1]! * across[0]!];
+    const flat = (p: number[][]): P2[] => {
+      const out = p.map((v): P2 => [dot(v, across), dot(v, up)]);
+      return areaOf(out) < 0 ? out.reverse() : out;
+    };
+    for (const b of faces.slice(i + 1)) {
+      if (a.of === b.of || dot(a.n, b.n) < 0.999 || Math.abs(dot(a.n, b.p[0]!) - dot(a.n, a.p[0]!)) > gap) continue;
+      if (a.colour !== null && a.colour === b.colour) continue;
+      most = Math.max(most, areaOf(common(flat(a.p), flat(b.p))));
+    }
+  });
+  return most;
 }
 
 describe('the houses’ mesh', () => {
@@ -80,6 +124,31 @@ describe('the houses’ mesh', () => {
         }
       }
     }
+  });
+
+  it('lays no face over another nearer than the depth buffer tells apart, as far out as each stands (#244)', () => {
+    const torn: string[] = [];
+    const farthest = Math.max(...[...HOUSES.values()].flat().map((h) => h.lateral));
+    for (const [form, houses] of HOUSES) {
+      for (const lateral of [HOUSE_DETAIL.nearM - 0.1, HOUSE_DETAIL.midM - 0.1, farthest]) {
+        for (const h of houses.slice(0, 24)) {
+          write([{ ...h, lateral }]);
+          const most = tornArea(2 * depthStep(lateral));
+          if (most > 0.05) torn.push(`${form} at ${lateral.toFixed(0)} m: ${most.toFixed(2)} m²`);
+        }
+      }
+    }
+    const things = Array.from({ length: 120 }, (_, k) => generateChunk(7, k).middle);
+    const [greenhouses, farmThings, fieldThings, yardThings] = [things.flatMap((m) => m.greenhouses), things.flatMap((m) => m.farmThings), things.flatMap((m) => m.fieldThings), things.flatMap((m) => m.yardThings)];
+    const alone = (name: string, lateral: number): void => {
+      const most = tornArea(2 * depthStep(lateral));
+      if (most > 0.05) torn.push(`${name} at ${lateral.toFixed(0)} m: ${most.toFixed(2)} m²`);
+    };
+    for (const g of greenhouses.slice(0, 20)) alone('greenhouse', (fillHouses(geometry, writer, [], [g]), g.lateral));
+    for (const t of farmThings.slice(0, 20)) alone(t.kind, (fillHouses(geometry, writer, [], [], [t]), t.lateral));
+    for (const t of fieldThings.slice(0, 40)) alone(t.kind, (fillHouses(geometry, writer, [], [], [], [t]), t.lateral));
+    for (const t of yardThings.slice(0, 80)) alone(t.kind, (fillHouses(geometry, writer, [], [], [], [], [t]), t.lateral));
+    expect([...new Set(torn)]).toEqual([]);
   });
 
   it('builds a house by its distance: under 2,000 triangles before the window (#68), a tenth of that far out, and its fittings only near', () => {

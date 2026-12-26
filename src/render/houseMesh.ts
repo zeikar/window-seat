@@ -79,8 +79,13 @@ function onSide(b: Body, side: Side, a: number, y: number, out = 0): P3 {
 }
 const sideLength = (b: Body, side: Side): number => (side % 2 === 0 ? b.x1 - b.x0 : b.z1 - b.z0);
 
-/** How far a window's or a door's pane stands off its wall (m): clear of it in the depth buffer as far as one is seen. */
-const PANE_OUT_M = 0.05;
+/**
+ * How far off its wall what lies flat on it stands (m): the boards of its foot, and over them a window's or a door's pane, which
+ * a far house has more apart, clear of each other in the depth buffer as far out as one is seen (render/depthSteps.ts, #244).
+ */
+const FOOT_OUT_M = 0.04;
+const PANE_OUT_M = 0.075;
+const FAR_OUT = 2;
 /** An eave's thickness (m), and the texels' rows of its tile ends. */
 const EAVE_M = 0.2;
 
@@ -259,6 +264,11 @@ export class HouseWriter {
     return this.level === FAR;
   }
 
+  /** How far off its wall a layer `m` off it stands at this house's distance. */
+  private out(m: number): number {
+    return this.far ? m * FAR_OUT : m;
+  }
+
   /** Stand what is written next at (x, z) in the house, its x along the house's z if `swap`. */
   at(x: number, z: number, swap = false): void {
     this.ox = x;
@@ -362,7 +372,7 @@ export class HouseWriter {
   }
 
   /** A cell of the atlas on a body's side, `a` m along it from its middle, its foot at `y`. */
-  cell(part: Part, b: Body, side: Side, cell: HouseCell, a: number, y: number, out = PANE_OUT_M, size: P2 = CELL_M[cell], lamp: number | null = null): void {
+  cell(part: Part, b: Body, side: Side, cell: HouseCell, a: number, y: number, out = this.out(PANE_OUT_M), size: P2 = CELL_M[cell], lamp: number | null = null): void {
     const { v0, v1 } = CELL_UV[cell];
     let { u0, u1 } = CELL_UV[cell];
     if (PANES.has(cell)) {
@@ -393,7 +403,7 @@ export class HouseWriter {
     for (const side of SIDES) {
       this.wall(SOLID, b, side, finish, y0, y1, y0 - over, tall + over);
       // Cladding lies over the wall, and stands off it as boards do.
-      if (foot) this.wall(FACE, b, side, foot, y0, y0 + footTop, y0, tall, 0.04);
+      if (foot) this.wall(FACE, b, side, foot, y0, y0 + footTop, y0, tall, this.out(FOOT_OUT_M));
       if (y0 === 0 && this.near) {
         const half = sideLength(b, side) / 2;
         this.plain(FACE, [onSide(b, side, -half, 0, 0.06), onSide(b, side, half, 0, 0.06), onSide(b, side, half, 0.32, 0.06), onSide(b, side, -half, 0.32, 0.06)], 'footing', SIDE_NORMALS[side]!);
@@ -521,7 +531,7 @@ function truck(w: HouseWriter): void {
   const { length, width, height } = KEI_TRUCK;
   const [a, b, z] = [-length / 2, length / 2, width / 2];
   const cab = b - 1.15;
-  w.box(SOLID, a, b, 0.3, 0.58, -z + 0.08, z - 0.08, 'steel');
+  w.box(SOLID, a + 0.05, b - 0.05, 0.3, 0.58, -z + 0.08, z - 0.08, 'steel');
   w.box(SOLID, cab, b, 0.42, height, -z, z, 'washWhite');
   w.box(SOLID, a, cab - 0.05, 0.58, 0.94, -z, z, 'washWhite');
   const [g0, g1] = [1.05, height - 0.16];
@@ -723,7 +733,7 @@ function pane(w: HouseWriter, o: Openings, side: Side, kind: 'wide' | 'sash' | '
   const shut = !lit && w.roll(240 + k) < 0.12 && kind === 'wide';
   const cell: HouseCell = kind === 'wide' ? (shut ? 'amado' : 'sash4') : kind === 'sash' ? (w.roll(280 + k) < 0.5 ? 'sash2' : 'sash2Curtain') : 'small';
   const [width, height] = CELL_M[cell];
-  w.cell(FACE, b, side, cell, a, y, PANE_OUT_M, CELL_M[cell], shut ? null : lit ? earlyMoment(h.look.detail, k) : windowMoment(h.look.detail, k));
+  w.cell(FACE, b, side, cell, a, y, undefined, CELL_M[cell], shut ? null : lit ? earlyMoment(h.look.detail, k) : windowMoment(h.look.detail, k));
   if (!w.near || !w.seen(SIDE_NORMALS[side]!)) return;
   // Its frame stands proud of the wall below it, and a strip of a hood above.
   const n = SIDE_NORMALS[side]!;
@@ -736,12 +746,12 @@ function pane(w: HouseWriter, o: Openings, side: Side, kind: 'wide' | 'sash' | '
     const s = w.roll(400 + k) < 0.5 ? -1 : 1;
     const inner = a + s * (width / 2 + 0.05);
     const wide = width * 0.3;
-    if (Math.abs(inner + s * wide) < sideLength(b, side) / 2) shutterBox(w, b, side, inner + (s * wide) / 2, y, wide, height);
+    if (Math.abs(inner + s * wide) < sideLength(b, side) / 2) shutterBox(w, b, side, inner + (s * wide) / 2, y, wide, height, s < 0 ? 0.22 : 0.25);
   }
 }
 
-function shutterBox(w: HouseWriter, b: Body, side: Side, a: number, y: number, width: number, height: number): void {
-  const out = 0.22;
+/** `out` differs at a window's two ends, as the boxes of two windows side by side may meet. */
+function shutterBox(w: HouseWriter, b: Body, side: Side, a: number, y: number, width: number, height: number, out: number): void {
   w.cell(RELIEF, b, side, 'amado', a, y - 0.03, out, [width, height + 0.06]);
   for (const s of [-1, 1]) {
     const e = a + (s * width) / 2;
@@ -999,7 +1009,8 @@ function veranda(w: HouseWriter, b: Body, a0: number, a1: number): void {
   if (w.far || a1 - a0 < 2) return;
   const cx = (b.x0 + b.x1) / 2;
   const z = b.z1;
-  w.box(RELIEF, cx + a0, cx + a1, 0.3, 0.42, z, z + 0.8, 'wood');
+  // Its boards a little under the windows' sills.
+  w.box(RELIEF, cx + a0, cx + a1, 0.3, 0.39, z, z + 0.8, 'wood');
   // The dark under it.
   w.plain(RELIEF, [[cx + a0, 0, z + 0.55], [cx + a1, 0, z + 0.55], [cx + a1, 0.3, z + 0.55], [cx + a0, 0.3, z + 0.55]], 'woodDark', [0, 0, 1]);
 }
@@ -1009,7 +1020,7 @@ function rustPatch(w: HouseWriter, h: House, b: Body): void {
   if (w.far || w.roll(70) > 0.3 || h.look.walls === 'mortar' || h.look.walls === 'tin') return;
   const side: Side = w.seen(SIDE_NORMALS[1]!) && w.roll(71) < 0.5 ? 1 : w.seen(SIDE_NORMALS[2]!) ? 2 : 3;
   const a = (w.roll(72) - 0.5) * (sideLength(b, side) - 2.4);
-  w.wall(FACE, b, side, 'tin', 0.1, 1.5 + w.roll(73) * 0.7, 0, 2.3, 0.07, a - 1.1, a + 1.1);
+  w.wall(FACE, b, side, 'tin', 0.1, 1.5 + w.roll(73) * 0.7, 0, 2.3, 0.1, a - 1.1, a + 1.1);
 }
 
 type FormWriter = (w: HouseWriter, h: House) => void;
@@ -1059,7 +1070,8 @@ const FORMS: Readonly<Record<House['look']['form'], FormWriter>> = {
     const s = HOUSE_SHAPES.hipped;
     const { look } = h;
     const main = body(s.width - 1, 5.6, 0, -1.2);
-    const wing = body(4.8, 5.2, -(s.width - 1) / 2 + 2.4, 1.4);
+    // Its end wall a little in from the main house's, which it runs into: in one plane they would tear (#244).
+    const wing = body(4.8, 5.2, -(s.width - 1) / 2 + 2.4 + 0.18, 1.4);
     const wall = s.wallHeight;
     w.storey(main, 0, wall, look.walls, look.foot);
     w.storey(wing, 0, wall, look.upper, look.foot);
@@ -1121,7 +1133,7 @@ const FORMS: Readonly<Record<House['look']['form'], FormWriter>> = {
     const z = s.depth / 2;
     // The balcony: its floor and its solid parapet, under a rail.
     w.box(SOLID, x0, x1, 2.75, 3.85, z, z + 0.8, 'mortar', true);
-    w.plain(FACE, [[x0 + 0.08, 3.86, z], [x1 - 0.08, 3.86, z], [x1 - 0.08, 3.86, z + 0.72], [x0 + 0.08, 3.86, z + 0.72]], 'woodDark', [0, 1, 0]);
+    w.plain(FACE, [[x0 + 0.08, 3.9, z], [x1 - 0.08, 3.9, z], [x1 - 0.08, 3.9, z + 0.72], [x0 + 0.08, 3.9, z + 0.72]], 'woodDark', [0, 1, 0]);
     w.bar(FITTING, [x0, 4.02, z + 0.75], [x1, 4.02, z + 0.75], 0.06, 'steel');
     // Bedding hung over it to air, on some.
     if (!w.far && w.roll(79) < 0.45) for (const k of [0, 1]) w.plain(RELIEF, [[x0 + 0.8 + k * 1.5, 3.9, z + 0.85], [x0 + 2 + k * 1.5, 3.9, z + 0.85], [x0 + 2 + k * 1.5, 3.05, z + 0.85], [x0 + 0.8 + k * 1.5, 3.05, z + 0.85]], k === 0 ? 'washWhite' : 'washPink', [0, 0, 1]);
@@ -1182,8 +1194,8 @@ function storehouse(w: HouseWriter, h: House): void {
   gableRoof(w, b, { finish: look.roof, wall: s.wallHeight, pitch: s.pitch, eaves: s.overhang, verge: 0.4, cap: [0.6, 0.45] }, 'plaster');
   const n = SIDE_NORMALS[0]!;
   const panel = (side: Side, a: number, y0: number, y1: number, half: number, out: number, paint: HousePaint): void => w.plain(FACE, [onSide(b, side, a - half, y0, out), onSide(b, side, a + half, y0, out), onSide(b, side, a + half, y1, out), onSide(b, side, a - half, y1, out)], paint, SIDE_NORMALS[side]!);
-  panel(0, 0, 0.3, 2.35, 0.85, 0.08, 'white');
-  panel(0, 0, 0.3, 2.2, 0.68, 0.12, 'woodDark');
+  panel(0, 0, 0.3, 2.35, 0.85, 0.14, 'white');
+  panel(0, 0, 0.3, 2.2, 0.68, 0.21, 'woodDark');
   if (w.seen(n)) pent(w, w.far ? FACE : SOLID, b, 0, -1.2, 1.2, 2.85, 0.68, 0.27, look.roof);
   // A small window high in each gable, its shutters thrown open.
   if (w.far) return;
