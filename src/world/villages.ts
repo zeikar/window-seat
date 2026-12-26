@@ -10,7 +10,6 @@ import {
   HOUSE_SPOT,
   HOUSE_SETBACK_MAX_M,
   HOUSE_SETBACK_MIN_M,
-  HOUSE_TYPE_ODDS,
   LOT_MARGIN_M,
   STATION_YARD_LATERAL_M,
   TREE_SHAPES,
@@ -24,6 +23,7 @@ import {
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_VENDING_SHARE,
   VILLAGE_VENDING_WIDTH_M,
+  type HamletCharacter,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights, emptyWeights, type Biome } from './biomes';
@@ -32,7 +32,7 @@ import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot, type LotCorner, type LotFront } from './hamlets';
 import { doorX, houseLook, houseRidge, laundrySpots, type HouseLook, type HouseSpot } from './houseLooks';
-import { landUseIn, overlapsAny, parcelRow, type LandBox, type LandParcel } from './landuse';
+import { landUseIn, lotCharacter, overlapsAny, parcelRow, type LandBox, type LandParcel } from './landuse';
 import type { LineFeature } from './line';
 import { plotContent, propBox, type Prop } from './props';
 import { shrineTrees } from './shrine';
@@ -144,12 +144,12 @@ const SALT_GARDEN_TREE = 0xc001;
  */
 export const MAX_VILLAGE_VENDING_PER_KIND = 36;
 
-function pickType(r: number): HouseType {
+function pickType(r: number, odds: HamletCharacter['types']): HouseType {
   let total = 0;
-  for (const t of HOUSE_TYPES) total += HOUSE_TYPE_ODDS[t];
+  for (const t of HOUSE_TYPES) total += odds[t];
   let left = r * total;
   for (const t of HOUSE_TYPES) {
-    left -= HOUSE_TYPE_ODDS[t];
+    left -= odds[t];
     if (left < 0) return t;
   }
   return HOUSE_TYPES[HOUSE_TYPES.length - 1] as HouseType;
@@ -286,14 +286,15 @@ function fitHouse(seed: number, p: LandParcel, h: House, out: VillageContent, ot
   taken.push(houseBox(h));
   const door = doorX(h.type, h.look.form, h.look.flip);
   if (door !== null) taken.push(spotBox(h, { x: door, z: HOUSE_SHAPES[h.type].depth / 2 + 1, halfWidth: 1.3, halfDepth: 1 }));
-  h.laundry = laundrySpots(seed, p.id, h.type).find((spot) => free(spotBox(h, spot))) ?? null;
+  h.laundry = laundrySpots(seed, p.id, h.type, lotCharacter(seed, p.id)).find((spot) => free(spotBox(h, spot))) ?? null;
 }
 
 /** A lot's house in its yard, and the vending machines before it, maybe. */
 function furnishYard(seed: number, p: LandParcel, lot: HamletLot, yard: LandBox, out: VillageContent): void {
   const r = (salt: number): number => hash01(seed, p.id, salt);
   // The house in its yard, in the yard's own frame: `u` along the front, `v` back from the road.
-  const type = pickType(r(SALT_TYPE));
+  const hamlet = lotCharacter(seed, p.id);
+  const type = pickType(r(SALT_TYPE), hamlet.types);
   const shape = HOUSE_SHAPES[type];
   const rotation = FRONT_ROTATION[lot.front] + ((r(SALT_JITTER) * 2 - 1) * HOUSE_ROTATION_JITTER_DEG * Math.PI) / 180;
   const scale = HOUSE_SCALE_MIN + r(SALT_SCALE) * (HOUSE_SCALE_MAX - HOUSE_SCALE_MIN);
@@ -315,7 +316,7 @@ function furnishYard(seed: number, p: LandParcel, lot: HamletLot, yard: LandBox,
   // The front wall's setback: with machines before it, their room and the eaves' reach at least.
   const least = vending ? VILLAGE_VENDING_FRONT_M + (across ? halfX : halfLateral) - (shape.depth / 2) * scale : HOUSE_SETBACK_MIN_M;
   const setback = Math.min(HOUSE_SETBACK_MAX_M, Math.max(least, HOUSE_SETBACK_MIN_M) + r(SALT_SETBACK) * (HOUSE_SETBACK_MAX_M - HOUSE_SETBACK_MIN_M));
-  const look = houseLook(seed, p.id, type);
+  const look = houseLook(seed, p.id, type, hamlet);
   const height = houseRidge(look.form) * scale;
   out.houses.push({ type, ...lotPoint(yard, lot.front, u, setback + (shape.depth / 2) * scale), rotation, scale, halfX, halfLateral, height, look, laundry: null });
   if (!vending) return;
@@ -381,7 +382,7 @@ function furnishCorner(seed: number, p: LandParcel, corner: LotCorner, taken: La
 function plantGarden(seed: number, p: LandParcel, lot: HamletLot, taken: readonly LandBox[], trees: Tree[]): void {
   const r = (salt: number): number => hash01(seed, p.id, salt);
   const { shareByRow, max, minHeight, maxHeight, leastHeight, stripM, gapM } = GARDEN_TREES;
-  if (r(SALT_GARDEN) >= (shareByRow[parcelRow(p)] ?? 0)) return;
+  if (r(SALT_GARDEN) >= (shareByRow[parcelRow(p)] ?? 0) * lotCharacter(seed, p.id).trees) return;
   const shape = TREE_SHAPES.broadleaf;
   // The garden's strip away from the road, in the lot's frame.
   const { u0, u1, v0, v1 } = lotSpan(p, lot.front, lot.garden);

@@ -33,12 +33,14 @@ import {
   STATION_YARD_LATERAL_M,
   TUNNEL_HILL_OUTER,
   VILLAGE_FEATURE_CLEARANCE_M,
+  type HamletCharacter,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { BIOMES, biomeWeights, emptyWeights, segmentIndexAt, segmentStart, segmentStretches, type Biome, type BiomeWeights } from './biomes';
 import { landReach } from './coast';
 import { FARM_LOT_IDS, farmLots, fieldBanks, type FarmLot } from './farmland';
 import type { FootprintSource } from './gauge';
+import { hamletCharacter } from './hamletCharacter';
 import { furnishLot, layoutZone, lotCorner, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
 import { featuresIn, segmentFeatures, type CrossingFeature, type LineFeature } from './line';
 import { freezeAll, memoBySegment } from './memo';
@@ -174,6 +176,9 @@ export interface LandUse {
 
 /** Item ids per segment: more than a segment can hold (checked as it is laid out). */
 export const LAND_ID_STRIDE = 8192;
+
+/** The character of the hamlet a lot lies in, by its id. */
+export const lotCharacter = (seed: number, lot: number): HamletCharacter => hamletCharacter(seed, Math.floor(lot / LAND_ID_STRIDE));
 
 /**
  * Pool sizes: the most roads, ditches and parcels one chunk holds. The shares produce far fewer
@@ -718,7 +723,7 @@ function computeSegment(seed: number, k: number): SegmentLayout {
           villagePresent(seed, box.x1);
         if (lot) {
           const own = id();
-          parcels.push({ id: own, kind: 'hamlet', ...box, lot: furnishLot(seed, own, box, front.side, front.road.id, row) });
+          parcels.push({ id: own, kind: 'hamlet', ...box, lot: furnishLot(seed, own, box, front.side, front.road.id, row, hamletCharacter(seed, k).built) });
           continue;
         }
         // Land an exclusion cuts, or no road runs along: the hamlet's, with no lot on it.
