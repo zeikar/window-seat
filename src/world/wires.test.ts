@@ -13,6 +13,7 @@ import {
   nextKeptPole,
   poleKept,
 } from './wires';
+import { trackRise } from './rise';
 
 describe('catenary wires', () => {
   it('hang through both ends and drop exactly the sag at mid-span', () => {
@@ -101,7 +102,7 @@ describe('pole thinning', () => {
           expect(pole).toBeDefined();
           const next = nextKeptPole(pole?.index ?? 0, density);
           expect(span.to.x).toBe((standingPolePosition(seed, next) ?? NaN) - chunk.start);
-          expect(span.to.height).toBe(span.from.height);
+          expect(span.to.height - span.from.height).toBeCloseTo(trackRise(seed, chunk.start + span.to.x) - trackRise(seed, chunk.start + span.from.x), 9);
           expect(span.sag).toBeCloseTo((span.to.x - span.from.x) * WIRE_SAG_RATIO, 12);
           expect(span.to.x - chunk.length).toBeLessThan(MAX_WIRE_OVERHANG);
           expect(span.to.x - span.from.x).toBeGreaterThan(POLE_SPACING / 2);

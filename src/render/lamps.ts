@@ -6,6 +6,7 @@ import { COAST_PART_SIZE, harbourLights } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { StationProp } from '../world/stations';
+import { trackRise } from '../world/rise';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
 import { capGlow, createGlowSquare, createGlowMaterial, GLOW, glowLight, glowShape, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
@@ -78,9 +79,15 @@ class GlowWriter {
   }
 }
 
+/** How far out the ground mirrors a lamp at (x, z), `height` up, to the train opposite it, as high as the line has risen there. */
+function mirroredAt(chunk: ChunkDescription, x: number, z: number, height: number): number {
+  const eye = CAMERA_HEIGHT + trackRise(chunk.seed, chunk.start + x);
+  return (-z * eye) / (eye + height);
+}
+
 /** The paddy a lamp at (x, z), `height` up, is mirrored in from the train, as a box for its streak; null for none. */
 function paddyBefore(chunk: ChunkDescription, x: number, z: number, height: number): Glow['clip'] {
-  const lateral = (-z * CAMERA_HEIGHT) / (CAMERA_HEIGHT + height);
+  const lateral = mirroredAt(chunk, x, z, height);
   for (const s of chunk.middle.groundStrips) {
     if (s.cover === 'paddy' && s.x0 <= x && x < s.x1 && s.lateral0 + 0.6 <= lateral && lateral < s.lateral1 - 0.6) return [s.x0 + 0.6, s.x1 - 0.6, -s.lateral1 + 0.6, -s.lateral0 - 0.6];
   }
@@ -89,7 +96,7 @@ function paddyBefore(chunk: ChunkDescription, x: number, z: number, height: numb
 
 /** The road a lamp at (x, z), `height` up, is mirrored in when it is wet, as a box for its streak; null for none. */
 function roadBefore(chunk: ChunkDescription, x: number, z: number, height: number): Glow['clip'] {
-  const lateral = (-z * CAMERA_HEIGHT) / (CAMERA_HEIGHT + height);
+  const lateral = mirroredAt(chunk, x, z, height);
   for (const r of chunk.middle.roads) {
     if (r.x0 <= x && x < r.x1 && r.lateral0 <= lateral && lateral < r.lateral1) return [r.x0, r.x1, -r.lateral1, -r.lateral0];
   }
@@ -107,7 +114,8 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   const wet: (() => void)[] = [];
 
   for (const l of streetLamps(chunk)) {
-    const { height, reach } = STREET_LAMP[l.mount];
+    const { height } = l;
+    const { reach } = STREET_LAMP[l.mount];
     const x = l.x + Math.sin(l.rotation) * reach;
     const z = -l.lateral + Math.cos(l.rotation) * reach;
     halos.add(GLOW.halo, 'street', l.moment, x, height - 0.03, z + 0.25, 1.1, 1.1, 1);
@@ -336,7 +344,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
             let n = 0;
             for (const l of streetLamps(chunk)) {
               if (l.lateral > LAMP_SEEN_M || n >= MAX_STREET) continue;
-              lamps.matrix.makeRotationY(l.rotation).setPosition(l.x, STREET_LAMP[l.mount].height - STREET_LAMP.post.height, -l.lateral);
+              lamps.matrix.makeRotationY(l.rotation).setPosition(l.x, l.height - STREET_LAMP.post.height, -l.lateral);
               lamps.setMatrixAt(n++, lamps.matrix);
             }
             lamps.matrix.identity();

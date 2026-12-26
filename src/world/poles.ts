@@ -37,6 +37,8 @@ export interface PoleFitting {
   /** The pole's axis: chunk-local x and lateral (m). */
   x: number;
   lateral: number;
+  /** How much taller than POLE_HEIGHT the pole stands, and the fitting on it (m). */
+  up: number;
 }
 
 const SALT_FITTING = 0x1101;
@@ -50,9 +52,9 @@ export function poleCarries(seed: number, k: number): Exclude<PoleFittingKind, '
 
 /** The fittings of a chunk's poles, pole by pole. */
 export function generatePoleFittings(seed: number, poles: readonly Pole[]): PoleFitting[] {
-  return poles.flatMap(({ index, x, lateral }) => {
+  return poles.flatMap(({ index, x, lateral, height }) => {
     const carries = poleCarries(seed, index);
-    const on = (kind: PoleFittingKind): PoleFitting => ({ kind, pole: index, x, lateral });
+    const on = (kind: PoleFittingKind): PoleFitting => ({ kind, pole: index, x, lateral, up: height - POLE_HEIGHT });
     return carries ? [on('hardware'), on(carries)] : [on('hardware')];
   });
 }
@@ -67,8 +69,8 @@ export const poleFittingFootprints: FootprintSource = (chunk, out) => {
       x1: f.x + x1,
       lateral0: f.lateral - across,
       lateral1: f.lateral + across,
-      bottom,
-      top,
+      bottom: bottom + f.up,
+      top: top + f.up,
     });
     if (f.kind === 'hardware') {
       const reach = POLE_RADIUS + POLE_BOLT_LENGTH_M;

@@ -12,6 +12,7 @@ import {
   POLE_TRANSFORMER_HEIGHTS,
   POLE_TRANSFORMER_OFFSET_M,
   POLE_TRANSFORMER_RADIUS,
+  TRACK_RISE_MAX_M,
   WIRE_ATTACH_HEIGHTS,
   WIRE_OFFSETS,
 } from '../config';
@@ -41,9 +42,9 @@ const ARM_THICKNESS = 0.08;
 /** The shaft's radius at a height. */
 const shaftRadius = (height: number): number => POLE_RADIUS + ((TOP_RADIUS - POLE_RADIUS) * height) / POLE_HEIGHT;
 
-/** A spun-concrete pole: a tapered shaft with a bevelled top, and its two steel crossarms. */
+/** A spun-concrete pole: a tapered shaft with a bevelled top, and its two steel crossarms. Its foot goes on down, for where it stands taller and is set higher (world/rise.ts). */
 export function poleGeometry(): BufferGeometry {
-  const parts = [turned([[POLE_RADIUS, 0], [TOP_RADIUS, POLE_HEIGHT - 0.05], [TOP_RADIUS * 0.6, POLE_HEIGHT]], 8, true)];
+  const parts = [turned([[POLE_RADIUS, -TRACK_RISE_MAX_M], [TOP_RADIUS, POLE_HEIGHT - 0.05], [TOP_RADIUS * 0.6, POLE_HEIGHT]], 8, true)];
   ARM_TOPS.forEach((top, arm) => {
     const across = WIRE_ATTACH_HEIGHTS.flatMap((h, w) => (h - POLE_INSULATOR_HEIGHT === top ? [Math.abs(WIRE_OFFSETS[w] ?? 0)] : []));
     const length = arm === 0 ? POLE_CROSSARM_LENGTH : 2 * Math.max(...across) + 0.2;
@@ -133,7 +134,7 @@ function cableBoxGeometry(): BufferGeometry {
   const coil = new RingGeometry(0.16, 0.215, 12, 1);
   coil.translate(POLE_RADIUS + 0.2, height - 0.32, z);
   parts.push(paint(coil, POLE_FITTINGS.cable));
-  const pipe = seen([[0.032, 0], [0.032, height]], 2);
+  const pipe = seen([[0.032, -TRACK_RISE_MAX_M], [0.032, height]], 2);
   pipe.translate(POLE_RADIUS * 0.75, 0, POLE_RADIUS * 0.75);
   parts.push(paint(pipe, POLE_FITTINGS.steel));
   // The plate wrapped round the shaft: white, a coloured band across its foot.
@@ -181,7 +182,7 @@ export class PoleFittings {
       let n = 0;
       for (const f of chunk.near.poleFittings) {
         if (f.kind !== kind || !poleKept(f.pole, density) || n >= mesh.instanceMatrix.count) continue;
-        mesh.setMatrixAt(n++, scratch.makeTranslation(f.x, 0, -f.lateral));
+        mesh.setMatrixAt(n++, scratch.makeTranslation(f.x, f.up, -f.lateral));
       }
       mesh.count = n;
       mesh.visible = n > 0;

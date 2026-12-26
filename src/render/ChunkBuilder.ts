@@ -425,7 +425,7 @@ export class NearSlot {
     let n = 0;
     for (const pole of poles) {
       if (n >= MAX_POLES) break;
-      scratch.makeScale(1, pole.height / POLE_HEIGHT, 1).setPosition(pole.x, 0, -pole.lateral);
+      scratch.makeTranslation(pole.x, pole.height - POLE_HEIGHT, -pole.lateral);
       this.poles.setMatrixAt(n++, scratch);
     }
     refreshInstances(this.poles, n, this.poleOutlines);

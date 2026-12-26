@@ -1,4 +1,5 @@
 import { AddEquation, CustomBlending, DstColorFactor, OneFactor, PlaneGeometry, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
+import { CAMERA_HEIGHT } from '../config';
 import { FIREWORK_LIGHTS, LAMP_LIGHTS, type FireworkLight, type LampLight } from '../palette';
 import { Color } from 'three';
 import { surfaceEnvSpecular, type Look } from './surface';
@@ -142,7 +143,10 @@ void main() {
     local = vec3(p.x, ground + 0.03, p.y);
   } else {
     // Along the train, out to the ends of its own ground and no farther: every slot in view lays one down.
-    local = vec3(clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y), at.y, at.z - q.y * size.y);
+    // From a higher bank it falls farther out, wider and weaker.
+    float reach = 1.0 + max(eye.y - ${CAMERA_HEIGHT.toFixed(3)}, 0.0) * 0.2;
+    local = vec3(clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y), at.y, (at.z - q.y * size.y) * reach);
+    power /= sqrt(reach);
     q.x = (local.x - eye.x) / size.x;
     vUv = q * 0.5 + 0.5;
   }

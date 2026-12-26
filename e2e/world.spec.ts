@@ -417,7 +417,7 @@ test('the low sun models a tall ridge from Medium up: its slopes facing the sun 
  */
 const MIDDLE_BAND_GREENS: readonly { readonly metres: number; readonly at: [number, number] }[] = [
   { metres: 15, at: [560 / 1280, 462 / 720] },
-  { metres: 30, at: [317 / 1280, 392 / 720] },
+  { metres: 30, at: [317 / 1280, 397 / 720] },
   { metres: 70, at: [309 / 1280, 337 / 720] },
   { metres: 200, at: [309 / 1280, 309 / 720] },
 ];

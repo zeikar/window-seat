@@ -254,9 +254,9 @@ describe('crossing layout', () => {
     expect(gaugeIntrusion({ ...deck, onTrackBed: false }, chunk.start)?.name).toBe('bed');
   });
 
-  it('puts no crossing inside a tunnel, station or bridge, and leaves its signal clear of poles and the fence', () => {
+  it.each([0, 1, 2, 3])('puts no crossing inside a tunnel, station or bridge, and leaves its signal clear of poles and the fence (seeds, part %i of 0–3)', (part) => {
     let seen = 0;
-    for (const seed of SEEDS) {
+    for (const seed of SEEDS.filter((_, i) => i % 4 === part)) {
       const all = featuresIn(seed, 0, 25_000);
       const others = all.filter((f): f is Exclude<LineFeature, CrossingFeature> => f.kind !== 'crossing');
       for (const f of crossings(seed, 25_000)) {
@@ -279,7 +279,7 @@ describe('crossing layout', () => {
         }
       }
     }
-    expect(seen).toBeGreaterThan(100);
+    expect(seen).toBeGreaterThan(25);
     expect(nextFeature(7, 'crossing', 0)?.kind).toBe('crossing');
   });
 

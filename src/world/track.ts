@@ -12,7 +12,7 @@ const STRAIGHT: TrackPoint = Object.freeze({ lateral: 0, height: TRACK_BED_HEIGH
 
 /**
  * The track centreline as a function of distance along the line. Phase 1's line is straight
- * and level; curves would change only this function.
+ * and level wherever anything is built to it; between, it rises and falls (world/rise.ts). Curves would change only this function.
  */
 export function trackCentreline(_distance: number): TrackPoint {
   return STRAIGHT;

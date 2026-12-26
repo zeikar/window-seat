@@ -5,6 +5,7 @@ import { birdState, isOut, placeBird, SIGHTING_KINDS, sightingsOf, wireHeightAt,
 import { paddyShade } from './generate';
 import { generateLandUse } from './landuse';
 import { featuresIn } from './line';
+import { trackRise } from './rise';
 
 // The birds (#198): which are where, and the way each goes. Their drawing is src/render/birds.test.ts's.
 
@@ -68,8 +69,10 @@ describe('the birds', () => {
       for (const b of s.birds) {
         const y = wireHeightAt(seed, s.pole, s.wire, b.x, 1);
         expect(y, `seed ${seed} at ${b.x}`).not.toBeNull();
-        expect(y!).toBeLessThan(WIRE_ATTACH_HEIGHTS[s.wire]! + 0.01);
-        expect(y!).toBeGreaterThan(WIRE_ATTACH_HEIGHTS[s.wire]! - POLE_SPACING * 0.1);
+        // As high as the line has risen there, or by the straight between its poles a little off it.
+        const wire = WIRE_ATTACH_HEIGHTS[s.wire]! + trackRise(seed, b.x);
+        expect(y!).toBeLessThan(wire + 0.3);
+        expect(y!).toBeGreaterThan(wire - POLE_SPACING * 0.1 - 0.3);
         hung++;
         const low = wireHeightAt(seed, s.pole, s.wire, b.x, 0.5);
         if (low !== null) thinned++;

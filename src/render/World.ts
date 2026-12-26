@@ -40,6 +40,7 @@ import { OtherTrain } from './otherTrain';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import type { Look } from './toon';
 import { advanceWaves } from './water/waterShading';
+import { trackRise } from '../world/rise';
 
 /**
  * Half-width (m) of the stretch of line in view at a lateral distance from the track: the eye
@@ -181,6 +182,8 @@ export class World {
   private density: number;
   /** The layer kinds' factories, updated every frame and disposed with the world. */
   private readonly layerFactories: LayerFactory<unknown>[] = [];
+  /** How far the line has risen under the train (m; world/rise.ts). */
+  raised = 0;
   /** What layers see each frame, rewritten in place. */
   private readonly frame = { distance: 0, time: 0 };
 
@@ -275,6 +278,9 @@ export class World {
     const built =
       this.near.update(distance, budget) + this.middle.update(distance, budget) + this.far.update(distance, budget);
     this.frame.distance = distance;
+    // The land lies as much lower as the train is higher.
+    this.raised = trackRise(this.seed, distance);
+    this.object.position.y = -CAMERA_HEIGHT - this.raised;
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
     this.birds.update(distance, this.frame.time);

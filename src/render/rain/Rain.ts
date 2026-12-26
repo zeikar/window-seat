@@ -14,6 +14,7 @@ import type { Look } from '../toon';
 import { lampsSeen, type LampSeen } from '../lamps';
 import { DROP_LIGHTS, GlassDrops } from './glassDrops';
 import { Streaks } from './streaks';
+import { trackRise } from '../../world/rise';
 
 /*
  * The rain in the picture (#190): the drops on the window (glassDrops.ts over sim/GlassRain.ts), the streaks that fall outside
@@ -85,7 +86,7 @@ export class Rain {
       const s = shelterAt(seed, distance, this.shelter);
       // On screen the line runs to the left (World.ts), and out from it is away from the eye.
       u.uShelter.value.set(distance - s.to, distance - s.from, -(s.lateral1 + CAMERA_ACROSS_AISLE), -(s.lateral0 + CAMERA_ACROSS_AISLE));
-      u.uShelterTop.value = s.top - CAMERA_HEIGHT;
+      u.uShelterTop.value = s.top - CAMERA_HEIGHT - trackRise(seed, distance);
       u.uRainAt.value = distance % RAIN.rings.wrapM;
       u.uRainTime.value = (u.uRainTime.value + dt) % RAIN.rings.wrapS;
     }

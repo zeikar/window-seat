@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX, TRAVEL_SCREEN_X } from '../src/config';
+import { trackRise } from '../src/world/rise';
 import { houseCell } from '../src/render/houseAtlas';
 import { createHouseGeometry, fillHouses } from '../src/render/villages';
 import { biomeWeights } from '../src/world/biomes';
@@ -51,13 +52,13 @@ function chunksAround(seed: number, distance: number): ChunkDescription[] {
  * fractions from the top left, for the camera at rest at `distance` (frozen, it barely sways):
  * level, looking out across the aisle, its horizon at `horizonY`.
  */
-function project(distance: number, horizonY: number, aspect: number, x: number, height: number, lateral: number) {
+function project(seed: number, distance: number, horizonY: number, aspect: number, x: number, height: number, lateral: number) {
   const t = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
   const depth = lateral + CAMERA_ACROSS_AISLE;
   return {
     // The line runs towards frame left (TRAVEL_SCREEN_X).
     x: 0.5 + (TRAVEL_SCREEN_X * (x - distance)) / depth / (2 * t * aspect),
-    y: horizonY - (height - CAMERA_HEIGHT) / depth / (2 * t),
+    y: horizonY - (height - CAMERA_HEIGHT - trackRise(seed, distance)) / depth / (2 * t),
     depth,
   };
 }
@@ -80,9 +81,10 @@ const kawaraLike = (p: Pixel): boolean => luma(p) < 105 && p[2] >= p[0] * 1.45 &
 /** Whether a pixel reads as a roof of its house's finish (#68): each kawara and sheet its own hue. */
 const ROOF_LIKE: Readonly<Record<RoofFinish, (p: Pixel) => boolean>> = {
   ibushi: kawaraLike,
-  silver: (p) => luma(p) < 150 && p[2] - p[0] >= 10,
+  // By a ratio in the shade, as the kawara's.
+  silver: (p) => luma(p) < 150 && p[2] - p[0] >= Math.min(10, p[0] * 0.15),
   brown: (p) => luma(p) < 105 && p[0] - p[1] >= 15,
-  tinRed: (p) => luma(p) < 110 && p[0] - p[1] >= 20,
+  tinRed: (p) => luma(p) < 110 && p[0] - p[1] >= Math.min(20, p[1] * 0.3),
   // Never redder than it is green, as the land and the sky behind it are, and blue, as the grass isn't.
   tinBlue: (p) => luma(p) < 140 && p[1] >= p[0] && p[2] - p[0] >= 15,
 };
@@ -138,7 +140,7 @@ function roofPoints(chunks: ChunkDescription[], distance: number, frame: { aspec
     c.middle.houses
       .filter((h) => h.type === 'hipped' || Math.abs(Math.sin(h.rotation)) < 0.5)
       // Just under the ridge, above the house's middle: on the slope facing the window.
-      .map((h) => ({ roof: h.look.roof, ...project(distance, frame.horizonY, frame.aspect, c.start + h.x, h.height - 0.9, h.lateral) }))
+      .map((h) => ({ roof: h.look.roof, ...project(c.seed, distance, frame.horizonY, frame.aspect, c.start + h.x, h.height - 0.9, h.lateral) }))
       .filter((p) => p.depth < depth && inOpenWindow(p)),
   );
 }
@@ -199,7 +201,7 @@ test('frozen in a forest, foliage stands where the trees are', async ({ page }, 
   const frame = await look(page, distance!, seed);
   const crowns = chunksAround(seed, distance!).flatMap((c) =>
     c.middle.trees
-      .map((t) => project(distance!, frame.horizonY, frame.aspect, c.start + t.x, t.height * 0.7, t.lateral))
+      .map((t) => project(c.seed, distance!, frame.horizonY, frame.aspect, c.start + t.x, t.height * 0.7, t.lateral))
       .filter((p) => p.depth < 110 && inOpenWindow(p)),
   );
   expect(crowns.length, 'trees in view').toBeGreaterThanOrEqual(20);
@@ -334,7 +336,7 @@ test('the panes of the village’s windows hold the sky: brighter and bluer than
           const at = (k: number): number[] => [...writer.position.slice((i + k) * 3, (i + k) * 3 + 3)];
           const [a, b, top] = [at(0), at(1), at(2)] as [number[], number[], number[]];
           const point = (u: number, v: number): { x: number; y: number } =>
-            project(distance, frame.horizonY, frame.aspect, c.start + a[0]! + (b[0]! - a[0]!) * u, a[1]! + (top[1]! - a[1]!) * v, -(a[2]! + (b[2]! - a[2]!) * u));
+            project(c.seed, distance, frame.horizonY, frame.aspect, c.start + a[0]! + (b[0]! - a[0]!) * u, a[1]! + (top[1]! - a[1]!) * v, -(a[2]! + (b[2]! - a[2]!) * u));
           const width = Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!);
           const pair = { glass: point(across, 0.75), walls: [point(-0.25 / width, 0.7), point(1 + 0.25 / width, 0.7)] };
           if ([pair.glass, ...pair.walls].every(inOpenWindow)) pairs.push(pair);

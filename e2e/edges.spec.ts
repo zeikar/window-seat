@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
 import { generateChunk, polePosition } from '../src/world/generate';
+import { trackRise } from '../src/world/rise';
 import { REFERENCE_SEED as SEED } from './budgets';
 import { RENDER_WAIT } from './timing';
 import { openView, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
@@ -90,6 +91,7 @@ const HAMLET_VIEW = 17_075;
 function clearRidges(distance: number): { at: [number, number, number]; depth: number }[] {
   const t = 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
   const aspect = 16 / 9;
+  const eye = CAMERA_HEIGHT + trackRise(SEED, distance);
   const boxes: { left: number; right: number; near: number; top: number; at?: [number, number, number] }[] = [];
   const reach = MIDDLE_BAND_MAX * 1.4;
   for (let k = Math.floor((distance - reach) / CHUNK_LENGTH); k * CHUNK_LENGTH < distance + reach; k++) {
@@ -98,7 +100,7 @@ function clearRidges(distance: number): { at: [number, number, number]; depth: n
       const depths = [lateral - halfLateral, lateral + halfLateral].map((l) => l + CAMERA_ACROSS_AISLE);
       // The line runs towards frame left.
       const xs = depths.flatMap((z) => [x - halfX, x + halfX].map((e) => 0.5 - (chunk.start + e - distance) / z / t / aspect));
-      const top = Math.max(...depths.map((z) => (height - CAMERA_HEIGHT) / z / t));
+      const top = Math.max(...depths.map((z) => (height - eye) / z / t));
       boxes.push({ left: Math.min(...xs), right: Math.max(...xs), near: depths[0]!, top, ...(at ? { at } : {}) });
     };
     // With their eaves and ridge caps, a little over the walls' size.
@@ -109,7 +111,7 @@ function clearRidges(distance: number): { at: [number, number, number]; depth: n
     if (!b.at) return [];
     const depth = b.at[2] + CAMERA_ACROSS_AISLE;
     const x = 0.5 - (b.at[0] - distance) / depth / t / aspect;
-    const up = (b.at[1] - CAMERA_HEIGHT) / depth / t;
+    const up = (b.at[1] - eye) / depth / t;
     // Clear of the window frame and the two grab poles.
     if (x < 0.1 || x > 0.9 || [0.36, 0.64].some((post) => Math.abs(x - post) < 0.03)) return [];
     if (boxes.some((o) => o !== b && o.left < x + 0.004 && o.right > x - 0.004 && o.top > up - 0.012)) return [];

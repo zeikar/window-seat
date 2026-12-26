@@ -203,6 +203,7 @@ const engine = new Engine({
     skyLight.update();
     world.birds.rain = weather.rain;
     world.update(engine.ride.distance, dt);
+    sun.raised = world.raised;
     tunnels.update(engine.ride.distance);
     rain.update(dt, engine.ride, motion.reduced, engine.renderer);
     sound.frame(dt);

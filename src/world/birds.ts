@@ -5,6 +5,7 @@ import { paddyShade, standingPolePosition, wirePoint, wireRunEnd } from './gener
 import { generateLandUse, type LandParcel } from './landuse';
 import { featuresIn } from './line';
 import { catenaryDrop, nextKeptPole, poleKept } from './wires';
+import { trackRise } from './rise';
 
 /*
  * The birds (#198): what of them is where along the line, and where each is at a moment. Pure functions
@@ -313,5 +314,6 @@ export function wireHeightAt(seed: number, pole: number, wire: number, x: number
   const p = standingPolePosition(seed, k);
   const q = p === null ? null : wireRunEnd(seed, p, nextKeptPole(k, density));
   if (p === null || q === null || x < p || x > q) return null;
-  return wirePoint(0, wire).height - catenaryDrop((x - p) / (q - p), q - p, (q - p) * WIRE_SAG_RATIO);
+  const t = (x - p) / (q - p);
+  return wirePoint(0, wire, trackRise(seed, p) * (1 - t) + trackRise(seed, q) * t).height - catenaryDrop(t, q - p, (q - p) * WIRE_SAG_RATIO);
 }

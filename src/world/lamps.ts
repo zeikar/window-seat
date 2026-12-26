@@ -1,3 +1,4 @@
+import { POLE_HEIGHT } from '../config';
 import { hash01 } from '../sim/random';
 import type { FootprintSource } from './gauge';
 import type { ChunkDescription } from './generate';
@@ -17,6 +18,8 @@ export interface StreetLamp {
   x: number;
   lateral: number;
   rotation: number;
+  /** How high it hangs (m): STREET_LAMP's height, and a pole's rise with the line. */
+  height: number;
   /** When it comes on, as the dusk deepens (0–1). */
   moment: number;
 }
@@ -45,14 +48,14 @@ export function streetLamps(chunk: ChunkDescription): StreetLamp[] {
     const lit =
       middle.houses.some((h) => Math.abs(h.x - pole.x) < HOUSE_NEAR_M && h.lateral < HOUSE_LATERAL_M) ||
       near.crossings.some((c) => pole.x > c.roadX0 - CROSSING_NEAR_M && pole.x < c.roadX1 + CROSSING_NEAR_M);
-    if (lit) out.push({ mount: 'pole', x: pole.x, lateral: pole.lateral, rotation: -Math.PI / 2, moment: moment(pole.index) });
+    if (lit) out.push({ mount: 'pole', height: STREET_LAMP.pole.height + pole.height - POLE_HEIGHT, x: pole.x, lateral: pole.lateral, rotation: -Math.PI / 2, moment: moment(pole.index) });
   }
   for (const p of middle.parcels) {
     if (!p.lot?.built || hash01(seed, p.id, SALT_LOT) >= LOT_SHARE) continue;
     const { width } = lotSize(p, p.lot.front);
     const at = lotPoint(p, p.lot.front, hash01(seed, p.id, SALT_LOT + 1) < 0.5 ? 0.3 : width - 0.3, -0.2);
     if (at.x < 0 || at.x >= chunk.length) continue;
-    out.push({ mount: 'post', ...at, rotation: FRONT_ROTATION[p.lot.front], moment: moment(p.id) });
+    out.push({ mount: 'post', height: STREET_LAMP.post.height, ...at, rotation: FRONT_ROTATION[p.lot.front], moment: moment(p.id) });
   }
   return out;
 }
@@ -63,7 +66,8 @@ const SHADE_M = 0.21;
 /** A lamp's post, arm and shade: on a pole, from the lamp's own height up. */
 export const streetLampFootprints: FootprintSource = (chunk, out) => {
   for (const l of streetLamps(chunk)) {
-    const { height, reach } = STREET_LAMP[l.mount];
+    const { height } = l;
+    const { reach } = STREET_LAMP[l.mount];
     const x = l.x + Math.sin(l.rotation) * reach;
     const lateral = l.lateral - Math.cos(l.rotation) * reach;
     out.push({

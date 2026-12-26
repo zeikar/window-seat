@@ -18,6 +18,7 @@ import {
 } from 'three';
 import {
   CAMERA_HEIGHT,
+  TRACK_RISE_MAX_M,
   CAMERA_NEAR_M,
   SUN_SHADOW_CASTERS_ABOVE_M,
   SUN_SHADOW_DEPTH_BIAS_TEXELS,
@@ -150,6 +151,17 @@ export function receiverPoints(camera: Camera, near: number, far: number, yMin: 
 
 const SMALL_STEP_COS = Math.cos((SUN_SHADOW_TURN.stepDeg * Math.PI) / 180);
 
+/** Grow a box to hold another. */
+function joinBox(box: CascadeBox, other: CascadeBox): CascadeBox {
+  box.minU = Math.min(box.minU, other.minU);
+  box.maxU = Math.max(box.maxU, other.maxU);
+  box.minV = Math.min(box.minV, other.minV);
+  box.maxV = Math.max(box.maxV, other.maxV);
+  box.minS = Math.min(box.minS, other.minS);
+  box.maxS = Math.max(box.maxS, other.maxS);
+  return box;
+}
+
 const emptyBox = (): CascadeBox => ({ minU: 0, maxU: 0, minV: 0, maxV: 0, minS: 0, maxS: 0 });
 
 /**
@@ -234,9 +246,16 @@ export class Sun {
   /** How many of them have been fitted, and what a fit writes on. */
   private fitted = 0;
   private readonly receivers = createReceiverPoints();
+  /** Those with the train at its highest, as far above the land. */
+  private readonly receiversHigh = createReceiverPoints();
+  private readonly high = emptyBox();
   private readonly rough = emptyBox();
   private readonly trainBodies: { readonly body: Mesh; readonly keeper: Object3D }[] = [];
   private distance = 0;
+  /** How far the train has risen above the land's usual depth below it (m; World.raised): set before {@link update}. */
+  raised = 0;
+  /** That of the last {@link update}. */
+  private placed = 0;
   /** The direction towards the sun the cascades are fitted for (a copy: `uSunDir` is not ours). */
   private readonly direction = new Vector3();
   /** Where the grids turn about, and each cascade's place in its texel there (0–1 along `u` and `v`). */
@@ -385,14 +404,16 @@ export class Sun {
    */
   update(distance: number): void {
     this.distance = distance;
+    const { raised } = this;
+    this.placed = raised;
     for (let i = 0; i < this.settings.cascades; i++) {
       const state = this.states[i];
       const light = this.lights[i];
       const base = this.bases[i];
       if (i >= this.fitted || !state || !light || !base) continue;
       const offset = -((((distance - this.origin) % state.period) + state.period) % state.period);
-      light.position.set(base.light.x + offset, base.light.y, base.light.z);
-      light.target.position.set(base.target.x + offset, base.target.y, base.target.z);
+      light.position.set(base.light.x + offset, base.light.y - raised, base.light.z);
+      light.target.position.set(base.target.x + offset, base.target.y - raised, base.target.z);
     }
   }
 
@@ -433,6 +454,7 @@ export class Sun {
   private markPlaces(): void {
     for (let i = 0; i < this.settings.cascades; i++) {
       const at = this.pivotOf(i).sub(this.lights[i]!.position);
+      at.y -= this.placed;
       const { texel } = this.states[i]!;
       const place = this.places[i]!;
       place.u = at.dot(this.basis.u) / texel.u;
@@ -460,12 +482,17 @@ export class Sun {
       const near = i === 0 ? CAMERA_NEAR_M : SUN_SHADOW_SPLIT_M - SUN_SHADOW_FIT_MARGIN_M;
       const far = n > 1 && i === 0 ? SUN_SHADOW_SPLIT_M + SUN_SHADOW_FIT_MARGIN_M : reach + SUN_SHADOW_FIT_MARGIN_M;
       const points = receiverPoints(camera, near, far, yMin, yMax, this.receivers);
+      // The grids go down with the land as the line rises, so they hold what is seen of it from either height.
+      const high = receiverPoints(camera, near, far, yMin - TRACK_RISE_MAX_M, yMax - TRACK_RISE_MAX_M, this.receiversHigh);
+      for (let k = 0; k < high.count; k++) high.points[k]!.y += TRACK_RISE_MAX_M;
+      const fit = (margin: number, out: CascadeBox): CascadeBox =>
+        joinBox(fitCascade(points, this.basis, casterTop, margin, out), fitCascade(high, this.basis, casterTop, margin, this.high));
       const size = this.settings.mapSize;
       // The margin, plus a texel for the texel lock's offset (up to one period).
-      const rough = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M, this.rough);
+      const rough = fit(SUN_SHADOW_FIT_MARGIN_M, this.rough);
       const pad = Math.max(rough.maxU - rough.minU, rough.maxV - rough.minV) / size;
       const { texel } = state;
-      const box = fitCascade(points, this.basis, casterTop, SUN_SHADOW_FIT_MARGIN_M + pad, state.box);
+      const box = fit(SUN_SHADOW_FIT_MARGIN_M + pad, state.box);
       texel.u = (box.maxU - box.minU) / size;
       texel.v = (box.maxV - box.minV) / size;
       // One texel along u is this much of the line (x), whose share along u is u.x.
