@@ -2590,7 +2590,7 @@ export const HAMLET_CHARACTERS = {
   /** Farmhouses and their storehouses behind clipped hedges, a garden to each. */
   farming: { types: { hipped: 6, gabled: 2, storehouse: 2.4 }, forms: { minka: 2, modern: 0 }, old: { hipped: 0.97, gabled: 0.85 }, built: 0.95, trees: 1, rows: 1.15, lived: 1, walls: [0.02, 0.3], grown: 0.12 },
   /** Homes of the last fifty years, side by side behind their walls. */
-  newer: { types: { hipped: 1.5, gabled: 7, storehouse: 0.3 }, forms: { minka: 0, modern: 2.5 }, old: { hipped: 0.2, gabled: 0.04 }, built: 0.9, trees: 0.6, rows: 0.7, lived: 1.3, walls: [0.75, 1], grown: 0.08 },
+  newer: { types: { hipped: 1.5, gabled: 7, storehouse: 0.3 }, forms: { minka: 0, modern: 2.5 }, old: { hipped: 0.2, gabled: 0.04 }, built: 0.8, trees: 0.6, rows: 0.7, lived: 1.3, walls: [0.75, 1], grown: 0.08 },
   /** Old houses, many gone, and what is left of their hedges. */
   fading: { types: { hipped: 5, gabled: 3, storehouse: 2.2 }, forms: { minka: 1.6, modern: 0.2 }, old: { hipped: 0.95, gabled: 0.75 }, built: 0.68, trees: 1.1, rows: 0.55, lived: 0.45, walls: [0.15, 0.5], grown: 0.85 },
 } as const satisfies Readonly<Record<string, HamletCharacter>>;

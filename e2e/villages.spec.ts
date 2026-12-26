@@ -247,7 +247,7 @@ test('where paddies turn into a village, fields and houses mix field by field, w
   const candidates = await page.evaluate((from) => {
     const h = window.__windowSeat!;
     const out: number[] = [];
-    for (let d = from; d < from + 20_000 && out.length < 40; d += 10) {
+    for (let d = from; d < from + 60_000 && out.length < 200; d += 10) {
       const w = h.biomeAt(d);
       if (w.paddies >= 0.3 && w.village >= 0.3) out.push(d);
     }
