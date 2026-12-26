@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Ride } from '../../sim/Ride';
 import { nextStop } from '../../world/line';
+import { stationName } from '../../world/stationNames';
+import { spokenName, wording } from './announcements';
 import { Booth, type CrewWorker, type Made, type Order } from './Booth';
 import { Crew } from './Crew';
 import type { Samples } from './sound';
@@ -50,10 +52,10 @@ function onBoard({ prompt = true } = {}) {
   return { crew, ride, booth, speakers, workers, run };
 }
 
-const known = new Map<number, { id: number; stop: number; doors: 'left' }>();
-function stations(after: number, doors: 'left'): { id: number; stop: number; doors: 'left' } {
-  const { id, stop } = nextStop(SEED, after);
-  if (!known.has(id)) known.set(id, { id, stop, doors });
+const known = new Map<number, { id: number; segment: number; stop: number; doors: 'left' }>();
+function stations(after: number, doors: 'left'): { id: number; segment: number; stop: number; doors: 'left' } {
+  const { id, segment, stop } = nextStop(SEED, after);
+  if (!known.has(id)) known.set(id, { id, segment, stop, doors });
   return known.get(id)!;
 }
 
@@ -65,12 +67,25 @@ describe('the crew', () => {
     const first = nextStop(SEED, 0);
     const second = nextStop(SEED, first.stop);
     const [opening, ...rest] = workers[0]!.orders;
-    expect(opening).toMatchObject({ cue: 'opening', station: first.id, seed: SEED, muffle: 0.6, doors: 'left' });
+    expect(opening).toMatchObject({ cue: 'opening', station: first.segment, seed: SEED, muffle: 0.6, doors: 'left' });
     expect(rest.map((o) => o.cue)).toEqual([...(hasRadio(SEED, second.id) ? ['radio'] : []), 'arrival', 'doors']);
-    expect(rest.every((o) => o.station === second.id && o.doors === 'left')).toBe(true);
+    expect(rest.every((o) => o.station === second.segment && o.doors === 'left')).toBe(true);
     // Nothing more is asked for on the way.
     run(() => ride.state === 'BRAKING');
     expect(workers[0]!.orders).toHaveLength(1 + rest.length);
+  });
+
+  it('calls each station by the name on its board (#248)', () => {
+    const { ride, run, workers } = onBoard();
+    for (let i = 0; i < 4; i++) {
+      run(() => ride.state === 'BRAKING');
+      const ahead = nextStop(SEED, ride.distance);
+      const order = workers[0]!.orders.filter((o) => o.cue === 'arrival').at(-1)!;
+      // The boards' names are `stationName(seed, segment)` (world/stations.test.ts).
+      const { text } = wording({ ...order, line: 'arrival' });
+      expect(text).toContain(`、${spokenName(stationName(SEED, ahead.segment))}、`);
+      run(() => ride.state === 'DEPARTING');
+    }
   });
 
   it('plays each line when its time has come', () => {
@@ -106,9 +121,9 @@ describe('the crew', () => {
     speakers.hush.mockClear();
     ride.distance += 30_000;
     ride.resetStops();
-    const { id } = nextStop(SEED, ride.distance);
+    const { segment } = nextStop(SEED, ride.distance);
     run(() => speakers.hush.mock.calls.length > 0, 2);
-    expect(workers[0]!.orders.slice(before).map((o) => o.station)).toContain(id);
+    expect(workers[0]!.orders.slice(before).map((o) => o.station)).toContain(segment);
   });
 
   it('rides on without a line whose worker is late or broken', () => {
@@ -129,7 +144,7 @@ describe('the crew', () => {
     const booth = new Booth(SEED, 0.6, () => {
       throw new Error('no workers here');
     });
-    expect(() => booth.order({ id: 3, stop: 0, doors: 'right' }, ['arrival'])).not.toThrow();
+    expect(() => booth.order({ id: 3, segment: 0, stop: 0, doors: 'right' }, ['arrival'])).not.toThrow();
     expect(booth.lengths.arrival).toBe(0);
   });
 
