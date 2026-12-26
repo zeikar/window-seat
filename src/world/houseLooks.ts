@@ -1,4 +1,4 @@
-import { HOUSE_LIT, HOUSE_PORCH, HOUSE_RIDGE_M, HOUSE_SHAPES, LAUNDRY } from '../config';
+import { HAMLET_CHARACTERS, HOUSE_LIT, HOUSE_PORCH, HOUSE_RIDGE_M, HOUSE_SHAPES, LAUNDRY, type HamletCharacter } from '../config';
 import { hash, hash01 } from '../sim/random';
 import type { HouseType } from './villages';
 
@@ -120,12 +120,12 @@ export function doorX(type: HouseType, form: HouseForm, flip: boolean): number |
   return at === null ? null : (flip ? -1 : 1) * at * (HOUSE_SHAPES[type].width / 2);
 }
 
-/** The look of the house on lot `lot`. */
-export function houseLook(seed: number, lot: number, type: HouseType): HouseLook {
+/** The look of the house on lot `lot`, in a hamlet of this character. */
+export function houseLook(seed: number, lot: number, type: HouseType, hamlet: HamletCharacter = HAMLET_CHARACTERS.mixed): HouseLook {
   const r = (salt: number): number => hash01(seed, lot, salt);
-  const form = pick(r(SALT_FORM), FORM_ODDS[type]);
+  const form = pick(r(SALT_FORM), FORM_ODDS[type].map(([form, w]) => [form, form === 'minka' || form === 'modern' ? w * hamlet.forms[form] : w] as const));
   const flip = r(SALT_FLIP) < 0.5;
-  const old = form === 'minka' || (form !== 'modern' && r(SALT_AGE) < (type === 'gabled' ? 0.4 : 0.75));
+  const old = form === 'minka' || (form !== 'modern' && r(SALT_AGE) < (type === 'gabled' ? hamlet.old.gabled : hamlet.old.hipped));
   let walls = pick(r(SALT_WALLS), old ? OLD_WALLS : NEW_WALLS);
   let roof = pick(r(SALT_ROOF), old ? OLD_ROOFS : NEW_ROOFS);
   let foot: WallFinish | null = null;
@@ -146,7 +146,8 @@ export function houseLook(seed: number, lot: number, type: HouseType): HouseLook
   const shape = HOUSE_SHAPES[type];
   const porch = at !== null && r(SALT_PORCH) < HOUSE_PORCH.share ? { x: at, z: shape.depth / 2 + HOUSE_PORCH.reachM / 2, halfWidth: HOUSE_PORCH.widthM / 2, halfDepth: HOUSE_PORCH.reachM / 2 } : null;
   const home = type !== 'storehouse';
-  const lit = home && r(SALT_LIT) < HOUSE_LIT.share ? 1 + Math.floor((r(SALT_LIT) / HOUSE_LIT.share) * HOUSE_LIT.most) : 0;
+  const lived = HOUSE_LIT.share * hamlet.lived;
+  const lit = home && r(SALT_LIT) < lived ? 1 + Math.floor((r(SALT_LIT) / lived) * HOUSE_LIT.most) : 0;
   return {
     form,
     flip,
@@ -173,15 +174,16 @@ export const houseRidge = (form: HouseForm): number => HOUSE_RIDGE_M[form];
  * the lot's hash: before or behind it, or beside it at either end. A share of houses (LAUNDRY) have
  * any out; world/villages.ts takes the first of these that has room.
  */
-export function laundrySpots(seed: number, lot: number, type: HouseType): HouseSpot[] {
+export function laundrySpots(seed: number, lot: number, type: HouseType, hamlet: HamletCharacter = HAMLET_CHARACTERS.mixed): HouseSpot[] {
+  const share = LAUNDRY.share * hamlet.lived;
   const r = hash01(seed, lot, SALT_LAUNDRY);
-  if (type === 'storehouse' || r >= LAUNDRY.share) return [];
+  if (type === 'storehouse' || r >= share) return [];
   const { width, depth, overhang } = HOUSE_SHAPES[type];
   const side = width / 2 + overhang + LAUNDRY.gapM + LAUNDRY.depthM / 2;
   const out = depth / 2 + overhang + LAUNDRY.gapM + LAUNDRY.depthM / 2;
   const long = LAUNDRY.widthM / 2;
   const deep = LAUNDRY.depthM / 2;
-  const first = r / LAUNDRY.share < 0.5 ? 1 : -1;
+  const first = r / share < 0.5 ? 1 : -1;
   const across = (x: number, z: number): HouseSpot => ({ x, z, halfWidth: long, halfDepth: deep });
   const beside = (x: number): HouseSpot => ({ x, z: depth * 0.1, halfWidth: deep, halfDepth: long });
   return [across(first * width * 0.28, out), across(-first * width * 0.28, out), beside(first * side), beside(-first * side), across(first * width * 0.2, -out)];

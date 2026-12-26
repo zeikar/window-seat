@@ -18,7 +18,7 @@ import type { FootprintSource } from './gauge';
 import { hedgeLook, type HamletEdge } from './hamletEdges';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot } from './hamlets';
 import { doorX } from './houseLooks';
-import { landUseIn, overlapsAny, type LandBox, type LandParcel } from './landuse';
+import { landUseIn, lotCharacter, overlapsAny, type LandBox, type LandParcel } from './landuse';
 import { propBox } from './props';
 import { houseBox, lotContent, spotBox, vendingBox, type House, type VillageContent } from './villages';
 
@@ -244,7 +244,7 @@ function plant(seed: number, p: LandParcel, lot: HamletLot, taken: LandBox[], ou
   const r = (salt: number): number => hash01(seed, p.id, salt);
   const { share, rows, lengthM, edgeM, sunflowers } = KITCHEN_GARDEN;
   const g = lot.garden;
-  if (r(SALT_GARDEN) >= share[lot.built ? 0 : 1]!) return;
+  if (r(SALT_GARDEN) >= share[lot.built ? 0 : 1]! * lotCharacter(seed, p.id).rows) return;
   const [least, most] = lengthM;
   const x0 = g.x0 + edgeM;
   const x1 = g.x1 - edgeM;
