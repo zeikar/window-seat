@@ -81,9 +81,10 @@ const kawaraLike = (p: Pixel): boolean => luma(p) < 105 && p[2] >= p[0] * 1.45 &
 /** Whether a pixel reads as a roof of its house's finish (#68): each kawara and sheet its own hue. */
 const ROOF_LIKE: Readonly<Record<RoofFinish, (p: Pixel) => boolean>> = {
   ibushi: kawaraLike,
-  silver: (p) => luma(p) < 150 && p[2] - p[0] >= 10,
+  // By a ratio in the shade, as the kawara's.
+  silver: (p) => luma(p) < 150 && p[2] - p[0] >= Math.min(10, p[0] * 0.15),
   brown: (p) => luma(p) < 105 && p[0] - p[1] >= 15,
-  tinRed: (p) => luma(p) < 110 && p[0] - p[1] >= 20,
+  tinRed: (p) => luma(p) < 110 && p[0] - p[1] >= Math.min(20, p[1] * 0.3),
   // Never redder than it is green, as the land and the sky behind it are, and blue, as the grass isn't.
   tinBlue: (p) => luma(p) < 140 && p[1] >= p[0] && p[2] - p[0] >= 15,
 };
