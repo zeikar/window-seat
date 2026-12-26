@@ -22,7 +22,9 @@ for (const preset of ['low', 'medium', 'high', 'ultra'] satisfies QualityPreset[
     const { calls, triangles, shadowCalls } = drawn.renderInfo;
     expect(triangles).toBeGreaterThan(before.triangles);
     // No sun, so no shadow, comes through the closed sky.
-    expect(calls - shadowCalls).toBe(before.calls - before.shadowCalls + 2);
+    // The fireworks far beyond the village (#254), a draw in the clear night, are over.
+    const fireworks = 1;
+    expect(calls - shadowCalls).toBe(before.calls - before.shadowCalls - fireworks + 2);
     expect(await page.evaluate(() => window.__windowSeat!.memory)).toEqual(before.memory);
     expect(problems).toEqual([]);
     await stopLoop(page);
