@@ -4,7 +4,7 @@ import type { QualityStorage } from './quality';
 // The weather setting (#189): `auto`, the line's own weather, or one held. `?weather=` wins, then the rider's
 // stored choice, then auto. How a choice comes over is sim/Weather.ts.
 
-const WEATHER_PARAM = 'weather';
+export const WEATHER_PARAM = 'weather';
 export const WEATHER_STORAGE_KEY = 'window-seat.weather';
 
 export function isWeatherChoice(value: unknown): value is WeatherChoice {
