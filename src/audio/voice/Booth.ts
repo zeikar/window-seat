@@ -8,6 +8,7 @@ export interface Order {
   readonly nth: number;
   readonly cue: Cue;
   readonly seed: number;
+  /** Its number along the line, as its name board goes by, and not the feature's id (#248). */
   readonly station: number;
   readonly doors: DoorSide;
   readonly muffle: number;
@@ -45,12 +46,12 @@ export class Booth {
   ) {}
 
   /** Asks for `cues` of `station`, and forgets every line before. */
-  order({ id, doors }: CrewedStation, cues: readonly Cue[]): void {
+  order({ segment, doors }: CrewedStation, cues: readonly Cue[]): void {
     this.clear();
     const { nth, seed, muffle } = this;
     try {
       this.worker ??= this.open();
-      for (const cue of cues) this.worker.postMessage({ nth, cue, seed, station: id, doors, muffle });
+      for (const cue of cues) this.worker.postMessage({ nth, cue, seed, station: segment, doors, muffle });
     } catch {
       this.close();
     }
