@@ -39,6 +39,7 @@ import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
 import { RELIEF_LAYER } from './bakeMaps';
+import { CLOUD_SHADOW_GLSL } from './light/cloudShadows';
 import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
@@ -769,6 +770,9 @@ varying vec3 vWorld;
 ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SLOPE_TILES_GLSL}
+#ifdef SURFACE_ENV_MAP
+${CLOUD_SHADOW_GLSL}
+#endif
 
 ${TREETOPS_GLSL}
 void main() {
@@ -791,6 +795,7 @@ void main() {
       color = mix(color, vLit, lit);
       lean = 0.3 * lit - 0.15 * vTall;
     }
+    lean -= 0.45 * (1.0 - cloudLight(vWorld.xz));
   #endif
   if (vWoods.x > 0.0) {
     float lod = max(log2(fwidth(vBelow) * vWoods.z * treetopTexels()), 0.0);

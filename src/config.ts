@@ -1811,6 +1811,12 @@ export const WIND = {
   flutter: 0.035,
 } as const;
 /**
+ * The clouds' shadows on the land (render/light/cloudShadows.ts, #250): they come round every `wrapM` along the line and
+ * drift by `windMps` past it; `from` is how much of the land they leave in the sun, `soft` the breadth of their edges.
+ * They set in between `outFromM` from the eye.
+ */
+export const CLOUD_SHADOW = { wrapM: 2400, windMps: 6, from: 1.0, soft: 0.14, outFromM: [14, 34] } as const;
+/**
  * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
  * wind, `crestM` apart on average, that move with the gusts. On one the leaves turn their pale undersides
  * up, `pale` of the way to it (and between two they stand `deep` darker), and lean `lean` further

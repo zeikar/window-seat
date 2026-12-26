@@ -106,6 +106,8 @@ export interface LookUniforms {
   uStars: IUniform<number>;
   /** How far the sky is closed over by rain cloud (0–1; render/Sky.ts). */
   uOvercast: IUniform<number>;
+  /** The clouds' shadows (light/cloudShadows.ts): where they are along the line (m), and how deep. */
+  uCloudAt: IUniform<Vector2>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -254,6 +256,7 @@ export function createLook(palette: Palette): Look {
     uDiscOut: { value: 1 },
     uStars: { value: 0 },
     uOvercast: { value: 0 },
+    uCloudAt: { value: new Vector2() },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },
@@ -362,6 +365,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uDiscOut.value = palette.discOut;
   u.uStars.value = palette.stars;
   u.uOvercast.value = palette.cloudCover;
+  u.uCloudAt.value.y = palette.cloudShadow;
   u.uPaneSky.value.set(palette.paneSky);
   const image = look.ramp.image as { data: Uint8Array; width: number };
   writeRampData(palette.ramp, image.data, image.width, palette.rampSoft, 1 - palette.cloudCover);

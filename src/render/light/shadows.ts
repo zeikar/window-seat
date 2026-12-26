@@ -1,4 +1,5 @@
 import { UniformsLib, UniformsUtils, type IUniform, type ShaderMaterial } from 'three';
+import { CLOUD_SHADOW_GLSL } from './cloudShadows';
 import { SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../../config';
 
 // The sun's cast shadows on the receiving materials (#55; PLAN §6, "Shading model"): the GLSL
@@ -38,12 +39,14 @@ export const SHADOW_VERTEX_GLSL = /* glsl */ `
   uniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];
   varying vec4 vSunShadowCoord[NUM_DIR_LIGHT_SHADOWS];
   varying float vSunViewDepth;
+  varying vec2 vCloudAt;
   void sunShadowVertex(vec3 world, vec3 normal, float viewDepth) {
     vSunShadowCoord[0] = directionalShadowMatrix[0] * vec4(world + normal * directionalLightShadows[0].shadowNormalBias, 1.0);
     #if NUM_DIR_LIGHT_SHADOWS > 1
       vSunShadowCoord[1] = directionalShadowMatrix[1] * vec4(world + normal * directionalLightShadows[1].shadowNormalBias, 1.0);
     #endif
     vSunViewDepth = viewDepth;
+    vCloudAt = world.xz;
   }
 #else
   void sunShadowVertex(vec3 world, vec3 normal, float viewDepth) {}
@@ -80,6 +83,8 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
   uniform bool receiveShadow;
   varying vec4 vSunShadowCoord[NUM_DIR_LIGHT_SHADOWS];
   varying float vSunViewDepth;
+  varying vec2 vCloudAt;
+  ${CLOUD_SHADOW_GLSL}
   #ifdef SHADOW_CLEAN_EDGE
     // How far the shadow's coordinates run across a pixel (x and y in xy and zw), for the cascade next read.
     vec4 sunAcross;
@@ -128,7 +133,7 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
     #endif
     return mix(1.0, lit, cascade.shadowIntensity);
   }
-  float sunShadow() {
+  float castShadow() {
     #ifdef SHADOW_CLEAN_EDGE
       // Taken before any way out: a derivative is undefined past one.
       sunAcross = vec4(dFdx(vSunShadowCoord[0].xy), dFdy(vSunShadowCoord[0].xy));
@@ -158,6 +163,9 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
       shadow = sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0]);
     #endif
     return mix(shadow, 1.0, fade);
+  }
+  float sunShadow() {
+    return castShadow() * cloudLight(vCloudAt);
   }
 #else
   float sunShadow() { return 1.0; }
