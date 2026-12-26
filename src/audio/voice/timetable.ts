@@ -24,6 +24,8 @@ export interface CrewedRide {
 /** The parts of a station (world/line.ts) they go by. */
 export interface CrewedStation {
   readonly id: number;
+  /** Its number along the line, which its name goes by (world/stationNames.ts). */
+  readonly segment: number;
   readonly stop: number;
   readonly doors: DoorSide;
 }

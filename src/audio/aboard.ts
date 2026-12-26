@@ -11,7 +11,7 @@ import { Workshop } from './stop/Workshop';
 import { Booth } from './voice/Booth';
 import { CarriageSpeakers } from './voice/CarriageSpeakers';
 import { Crew } from './voice/Crew';
-import type { CrewedRide } from './voice/timetable';
+import type { CrewedRide, CrewedStation } from './voice/timetable';
 
 /** How far the loudspeaker muffles the voice, 0–1: a station's name is made out by someone who knows it. */
 const MUFFLE = 0.6;
@@ -20,7 +20,7 @@ export interface AboardOptions {
   readonly ride: CrewedRide & HeardRide;
   readonly seed: number;
   /** The first station whose stop lies strictly beyond a distance (m). */
-  readonly stationAfter: (distance: number) => HeardStation;
+  readonly stationAfter: (distance: number) => HeardStation & CrewedStation;
   /** The station the ride opens at, if it does at any. */
   readonly opensAt: number | null;
   /** The hour outside. */

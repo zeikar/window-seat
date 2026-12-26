@@ -321,6 +321,7 @@ export function soundStatus(on: boolean): string {
 }
 
 /** The words above the sound button: at the first showing, and where a reload may bring the sound. */
+export const SHARE_TEXT = { idle: 'Copy a link to here', copied: 'Link copied', shown: 'Link in the address bar' } as const;
 export const SOUND_NOTES = { first: 'Ride with sound', missing: 'Reload for sound' } as const;
 
 /** The menu's choices of sound: none, or how loud. */
@@ -645,6 +646,10 @@ html.${IDLE_CLASS} #credit {
   background: currentColor;
   opacity: 1;
 }
+/* What does something, and is no choice, has no mark. */
+.ws-menu-item[role="menuitem"]::before {
+  content: none;
+}
 /* A word above the sound button, on a menu's more opaque fill so that it reads over any view. */
 .ws-spot {
   position: relative;
@@ -766,6 +771,8 @@ export interface ControlsOptions {
   readonly weather?: WeatherControl | null;
   /** The sound the sound button and M turn on and off, and the menu with its volume; null or omitted leaves them out. */
   readonly sound?: SoundControl | null;
+  /** Copies a link to the view as it is now, and says whether it is on the clipboard (else it is in the address bar); omitted leaves its item out of the menu. */
+  readonly share?: () => Promise<boolean>;
   /** The first picture of the ride: the controls stay until it is drawn, and for a while from then on. Omitted, it is there. */
   readonly firstPicture?: Promise<void>;
   readonly hideDelayMs?: number;
@@ -870,7 +877,7 @@ export function installControls(options: ControlsOptions): Controls {
   soundSpot.append(soundButton, firstNote, reloadNote);
   const settingsButton = button(doc, 'ws-button', 'settings-button');
   settingsButton.innerHTML = ICONS.settings;
-  settingsButton.hidden = sections.length === 0;
+  settingsButton.hidden = sections.length === 0 && !options.share;
   settingsButton.setAttribute('aria-haspopup', 'menu');
   settingsButton.setAttribute('aria-expanded', 'false');
   settingsButton.setAttribute('aria-controls', 'settings-menu');
@@ -908,6 +915,19 @@ export function installControls(options: ControlsOptions): Controls {
       items.push({ section, option, el });
       list.append(el);
     }
+    menu.append(group);
+  }
+
+  // Below them, the way to this very view: an act, not a choice.
+  const shareItem = button(doc, 'ws-menu-item', 'settings-share');
+  shareItem.setAttribute('role', 'menuitem');
+  shareItem.tabIndex = -1;
+  shareItem.textContent = SHARE_TEXT.idle;
+  if (options.share) {
+    const group = doc.createElement('div');
+    group.className = 'ws-menu-section';
+    group.setAttribute('role', 'none');
+    group.append(shareItem);
     menu.append(group);
   }
 
@@ -1002,10 +1022,11 @@ export function installControls(options: ControlsOptions): Controls {
     win.setTimeout(endFirstShowing, UI_FIRST_SHOWING_MS);
   });
 
-  const menuItems = items.map((item) => item.el);
+  const menuItems = [...items.map((item) => item.el), ...(options.share ? [shareItem] : [])];
   const openSettings = (): void => {
     menuOpen = true;
     menu.hidden = false;
+    shareItem.textContent = SHARE_TEXT.idle;
     endFirstShowing();
     settingsButton.setAttribute('aria-expanded', 'true');
     render();
@@ -1219,6 +1240,12 @@ export function installControls(options: ControlsOptions): Controls {
       render();
     });
   }
+  shareItem.addEventListener('click', () => {
+    void options.share?.().then((copied) => {
+      shareItem.textContent = copied ? SHARE_TEXT.copied : SHARE_TEXT.shown;
+      status.textContent = shareItem.textContent;
+    });
+  });
   slower.addEventListener('click', () => controls.changeSpeed(-1));
   faster.addEventListener('click', () => controls.changeSpeed(1));
   win.addEventListener('keydown', onKeyDown);

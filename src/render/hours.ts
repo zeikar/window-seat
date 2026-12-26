@@ -102,6 +102,7 @@ export const HOUR_FIELDS = {
   glassDark: 'number',
   paneSky: 'colour',
   cloudCover: 'number',
+  cloudShadow: 'number',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 
 /**

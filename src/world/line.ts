@@ -264,6 +264,12 @@ export function nextStop(seed: number, after: number): StationFeature {
   }
 }
 
+/** The station a train stands at with its window at `distance` (m), or null: its stop point is within a metre. */
+export function stopAt(seed: number, distance: number): StationFeature | null {
+  const station = nextStop(seed, distance - 1.001);
+  return station.stop <= distance + 1 ? station : null;
+}
+
 /**
  * The first feature of a kind that starts at or after `from` (m), looking at most
  * `maxSegments` segments ahead; null when there is none that close. Allocates nothing on a warm cache.
