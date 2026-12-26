@@ -8,6 +8,7 @@ import {
   QUALITY_PRESETS,
   SUN_SHADOW_CASTERS_ABOVE_M,
   SUN_SHADOW_NORMAL_BIAS_TEXELS,
+  TRACK_RISE_MAX_M,
   SUN_SHADOW_RECEIVERS_ABOVE_M,
   SUN_SHADOW_RECEIVERS_BELOW_M,
   SUN_SHADOW_SPLIT_M,
@@ -275,6 +276,22 @@ describe('texel locking', () => {
         }
         // Not vacuous: the camera jumped back a whole texel many times.
         expect(wraps).toBeGreaterThan(100);
+      }
+    });
+  });
+
+  it('goes down with the land as the line rises (#256): a point of it keeps its place in the grid, in every cascade', () => {
+    const { sun } = setup('high');
+    sun.cascades.forEach((_, i) => {
+      const at = (raised: number): Vector3 => {
+        sun.raised = raised;
+        return texelAt(sun, i, 5_010, 5_000 + raised * 40, -CAMERA_HEIGHT - raised, -20).clone();
+      };
+      const low = at(0);
+      for (let raised = 0.05; raised <= TRACK_RISE_MAX_M; raised += 0.05) {
+        const t = at(raised);
+        expect(circular(frac(t.x), frac(low.x)), `cascade ${i} at ${raised}`).toBeLessThan(1e-3);
+        expect(Math.abs(t.y - low.y), `cascade ${i} at ${raised}`).toBeLessThan(1e-3);
       }
     });
   });
