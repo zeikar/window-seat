@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATION_DWELL_S } from '../config';
-import { nextStop, type DoorSide, type StationFeature } from '../world/line';
+import { FEATURE_ID_STRIDE, nextStop, type DoorSide, type StationFeature } from '../world/line';
 import { meetingAt, MeetingWatch } from '../world/meetings';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
@@ -42,8 +42,8 @@ class FakeBuffer {
   }
   copyToChannel = (): void => undefined;
 }
-/** Each stand-in is told from the others by its length. */
-const PARTS = { open: 2.61, melody: MELODY_MAX_S, whistle: 0.65, chime: DOOR_CHIME.at(-1)![0] + 0.3, shut: 2.41, outside: 14 } as const;
+/** Each stand-in is told from the others, and from the guard's lines, by its length. */
+const PARTS = { open: 1.37, melody: MELODY_MAX_S, whistle: 0.65, chime: DOOR_CHIME.at(-1)![0] + 0.3, shut: 2.41, outside: 14 } as const;
 class FakeSource extends FakeNode {
   onended = null;
   private readonly seconds: number;
@@ -73,8 +73,9 @@ class FakeWorker {
   postMessage(job: Order | { nth: number; request: StopRequest } | OutsideJob): void {
     if ('from' in job) return this.onmessage!({ data: { scenery: NOWHERE } });
     if ('song' in job) return this.onmessage!({ data: { songs: { [job.song]: [] } } });
-    const { station: id, doors: side } = 'cue' in job ? job : job.request;
-    this.asked.push({ station: id, doors: side });
+    // The guard goes by the station's number, as its board does; the stop's sounds by its id.
+    if ('cue' in job) this.asked.push({ station: job.station, doors: job.doors });
+    else this.asked.push({ station: Math.floor(job.request.station / FEATURE_ID_STRIDE), doors: job.request.doors });
     if ('cue' in job) {
       const { nth, cue, seed, station, doors, muffle } = job;
       if (cue !== 'radio') this.onmessage!({ data: { nth, cue, sound: guardAnnouncement({ seed, station, line: cue, doors }, muffle) } });
@@ -143,7 +144,7 @@ describe('the guard and the station together', () => {
     for (let i = 0; i < 3; i++) {
       run(() => ride.state === 'STOPPED');
       const station = nextStop(SEED, ride.distance - 100);
-      sides.set(station.id, station.doors);
+      sides.set(station.segment, station.doors);
       run(() => ride.state === 'RUNNING');
     }
     expect(new Set(sides.values())).toEqual(new Set(['left', 'right']));

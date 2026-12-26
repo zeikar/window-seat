@@ -61,7 +61,7 @@ const LINES: readonly Line[] = ['arrival', 'doors', 'opening'];
 
 export interface Announcement {
   readonly seed: number;
-  /** The station the line is about. */
+  /** The station the line is about, by its number along the line (a feature's `segment`), as its name board goes by. */
   readonly station: number;
   readonly line: Line;
   /** Where its doors open. */

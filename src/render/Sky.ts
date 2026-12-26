@@ -13,6 +13,7 @@ import {
   type Camera,
   type IUniform,
   type PerspectiveCamera,
+  type Vector2,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -26,6 +27,7 @@ import {
   CLOUD_LIGHT_BODY,
   CLOUD_LIGHT_EDGE,
   CLOUD_LIGHT_TOP,
+  CLOUD_SHADOW,
   CLOUD_SUN_CLEARANCE_DEG,
   SUN_DISC_RADIUS_DEG,
   CLOUD_SUN_EASE_DEG,
@@ -348,12 +350,14 @@ export class Sky {
   private readonly discOut: IUniform<number>;
   /** How far the sky is closed over (the look's, shared). */
   private readonly overcast: IUniform<number>;
+  private readonly shadows: IUniform<Vector2>;
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
     this.discCos = atmosphereUniforms(look).uSunDiscCos;
     this.discOut = look.uniforms.uDiscOut;
     this.overcast = look.uniforms.uOvercast;
+    this.shadows = look.uniforms.uCloudAt;
 
     const domeMaterial = new ShaderMaterial({
       name: 'sky-dome',
@@ -495,6 +499,7 @@ export class Sky {
     // The camera may ride inside the carriage's rig: follow where it is in the world.
     camera.getWorldPosition(this.object.position);
     this.time += dt;
+    this.shadows.value.x = (distance + CLOUD_SHADOW.windMps * this.time) % CLOUD_SHADOW.wrapM;
     this.field.closing = this.overcast.value > 0;
     const rewritten = this.field.move(distance, this.time);
     if (rewritten) for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;

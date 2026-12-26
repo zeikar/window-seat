@@ -269,6 +269,8 @@ export interface Palette {
   // The weather (#189).
   /** How far the sky is closed over by rain cloud: 0 at a clear hour, 1 at its rainy one, and only the way from the one to the other between (render/LiveHour.ts). */
   readonly cloudCover: number;
+  /** How deep the clouds' shadows lie on the land (0–1; render/light/cloudShadows.ts): 0 where no sun casts any. */
+  readonly cloudShadow: number;
 }
 
 export const GOLDEN_HOUR: Palette = {
@@ -387,6 +389,7 @@ export const GOLDEN_HOUR: Palette = {
   glassDark: 0,
   paneSky: 0xffffff,
   cloudCover: 0,
+  cloudShadow: 0.7,
 };
 
 /**
@@ -396,6 +399,7 @@ export const GOLDEN_HOUR: Palette = {
  */
 export const SUMMER_DAY: Palette = {
   ...GOLDEN_HOUR,
+  cloudShadow: 0.88,
   skyAway: [0xbfe9f6, 0x8fd2f2, 0x4fa9ea, 0x2380dc, 0x125fc6, 0x0a3f9e],
   skySunward: [0xd2f0f8, 0xa0daf4, 0x5bb1ec, 0x2c88df, 0x1766ca, 0x0d46a6],
   groundHaze: 0x8fb4cc,
@@ -480,6 +484,7 @@ export const SUMMER_DAY: Palette = {
  */
 export const DUSK: Palette = {
   ...GOLDEN_HOUR,
+  cloudShadow: 0,
   skyAway: [0x84688e, 0x585a98, 0x38478c, 0x26387c, 0x1c2c6a, 0x152456],
   skySunward: [0xff9238, 0xcc6c5c, 0x6a508e, 0x3a448e, 0x283a7c, 0x1a2a62],
   groundHaze: 0x4a4a7a,
@@ -636,7 +641,7 @@ export const NIGHT: Palette = {
 // what is wet is deep and full of colour. The sun, or the moon, stands where it stood, unseen.
 
 /** No light but the sky's. */
-const NO_SUN = { sunGlow: 0x010101, rimIntensity: 0, specularIntensity: 0, skyGlow: 0, discOut: 0, stars: 0, shaftStrength: 0, cabinSunLevel: 0, waterCloud: 0, cloudCover: 1 } as const;
+const NO_SUN = { sunGlow: 0x010101, rimIntensity: 0, specularIntensity: 0, skyGlow: 0, discOut: 0, stars: 0, shaftStrength: 0, cabinSunLevel: 0, waterCloud: 0, cloudCover: 1, cloudShadow: 0 } as const;
 
 /** Rain in the afternoon: a bright silver sky, vivid wet greens under it, and the hills sunk in white mist. */
 export const RAINY_DAY: Palette = {
