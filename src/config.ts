@@ -2568,6 +2568,33 @@ export const HEDGE_FAR = { fromM: 50, along: 2, across: 1.6 } as const;
 /** The share of lots whose hedges are let go, how much taller than a clipped one they have grown, and the share whose hedges are of a dark evergreen. */
 export const HEDGE_LOOKS = { grown: 0.34, taller: [1.22, 1.55], dark: 0.35 } as const;
 /**
+ * The characters a hamlet can have (world/hamletCharacter.ts, #252): the odds of its houses' types, and the share of the
+ * one- and two-storey ones that are old; the share of block walls among its roadside boundaries, a road's least and
+ * most, and of its hedges let go. The rest are shares of what they are elsewhere: how often the oldest form of
+ * house and the newest are built, how built up the hamlet is, how often a garden has trees and rows, and how lived in
+ * its houses look (lit, their washing out).
+ */
+export interface HamletCharacter {
+  readonly types: Readonly<Record<'hipped' | 'gabled' | 'storehouse', number>>;
+  readonly forms: Readonly<Record<'minka' | 'modern', number>>;
+  readonly old: Readonly<Record<'hipped' | 'gabled', number>>;
+  readonly built: number;
+  readonly trees: number;
+  readonly rows: number;
+  readonly lived: number;
+  readonly walls: readonly [number, number];
+  readonly grown: number;
+}
+export const HAMLET_CHARACTERS = {
+  mixed: { types: HOUSE_TYPE_ODDS, forms: { minka: 1, modern: 1 }, old: { hipped: 0.75, gabled: 0.4 }, built: 1, trees: 1, rows: 1, lived: 1, walls: HAMLET_WALL_SHARE, grown: HEDGE_LOOKS.grown },
+  /** Farmhouses and their storehouses behind clipped hedges, a garden to each. */
+  farming: { types: { hipped: 6, gabled: 2, storehouse: 2.4 }, forms: { minka: 2, modern: 0 }, old: { hipped: 0.97, gabled: 0.85 }, built: 0.95, trees: 1, rows: 1.15, lived: 1, walls: [0.02, 0.3], grown: 0.12 },
+  /** Homes of the last fifty years, wall to wall. */
+  newer: { types: { hipped: 1.5, gabled: 7, storehouse: 0.3 }, forms: { minka: 0, modern: 2.5 }, old: { hipped: 0.2, gabled: 0.04 }, built: 1.04, trees: 0.6, rows: 0.7, lived: 1.3, walls: [0.75, 1], grown: 0.08 },
+  /** Old houses, many gone, and what is left of their hedges. */
+  fading: { types: { hipped: 5, gabled: 3, storehouse: 2.2 }, forms: { minka: 1.6, modern: 0.2 }, old: { hipped: 0.95, gabled: 0.75 }, built: 0.68, trees: 1.1, rows: 0.55, lived: 0.45, walls: [0.15, 0.5], grown: 0.85 },
+} as const satisfies Readonly<Record<string, HamletCharacter>>;
+/**
  * What grows in the kitchen gardens in midsummer, and by the doors: each picture's width over its height, how
  * tall it stands (m), and how far its tips bow under a full lean of the wind (m).
  */

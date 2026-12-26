@@ -132,11 +132,11 @@ const SALT_ENTRANCE = 0xe301;
 const SALT_GARDEN_SIDE = 0xe401;
 const SALT_CORNER = 0xe4a1;
 
-/** A lot's yard, garden and entrance, from hash(seed, its parcel's id). `row` is its block's row. */
-export function furnishLot(seed: number, id: number, box: LandBox, front: LotFront, road: number, row: number): HamletLot {
+/** A lot's yard, garden and entrance, from hash(seed, its parcel's id). `row` is its block's row, `density` how built up its hamlet is. */
+export function furnishLot(seed: number, id: number, box: LandBox, front: LotFront, road: number, row: number, density = 1): HamletLot {
   const r = (salt: number): number => hash01(seed, id, salt);
   const { width, depth } = lotSize(box, front);
-  const built = r(SALT_BUILT) < (HOUSE_SHARE_BY_ROW[row] ?? 0);
+  const built = r(SALT_BUILT) < (HOUSE_SHARE_BY_ROW[row] ?? 0) * density;
   const entrance = (u0: number, u1: number): { x: number; lateral: number } => lotPoint(box, front, u0 + (u1 - u0) * (0.3 + 0.4 * r(SALT_ENTRANCE)), 0);
   const whole: LandBox = { x0: box.x0, x1: box.x1, lateral0: box.lateral0, lateral1: box.lateral1 };
   if (!built) return { road, front, built, entrance: entrance(0, width), yard: null, garden: whole, corner: null };
