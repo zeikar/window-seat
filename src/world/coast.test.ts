@@ -252,12 +252,16 @@ describe('the coast', () => {
     expect(before!.end.height).toBeCloseTo(SEA_WALL_HEIGHT_M, 2);
   });
 
-  it('keeps every house, vending machine and tree inland of the sea wall and out of every river valley', () => {
+  // In halves, as a slow machine takes half its time limit for one.
+  it.each([
+    [1, SEEDS],
+    [2, [2, 3, 8, 42, 99, 123]],
+  ])('keeps every house, vending machine and tree inland of the sea wall and out of every river valley (half %i)', (_, seeds) => {
     const sources = ['middle.houses', 'middle.vendingMachines', 'middle.trees'];
     let nearSea = 0;
     let checked = 0;
     // Seed 8 grows a bush on the beach at chunk 213 unless culled: where a forest field meets the coast.
-    for (const seed of [...SEEDS, 2, 3, 8, 42, 99, 123]) {
+    for (const seed of seeds) {
       for (let index = 0; index < 400; index++) {
         const chunk = generateChunk(seed, index);
         const boxes = footprints(chunk).filter((f) => sources.includes(f.source));
@@ -279,7 +283,7 @@ describe('the coast', () => {
         if (seaInBand) nearSea++;
       }
     }
-    expect(checked).toBeGreaterThan(10_000);
+    expect(checked).toBeGreaterThan(5_000);
     // Houses or trees stood where the sea came into the middle band, so the cull was tested.
     expect(nearSea).toBeGreaterThan(0);
   });

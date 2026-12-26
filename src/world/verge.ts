@@ -13,6 +13,7 @@ import {
   FENCE_RAIL_HEIGHTS,
   FENCE_RAIL_SIZE,
   FENCE_WIRES,
+  FOOT_WEEDS,
   LINE_POSTS,
   PORTAL_FACE_LATERAL,
   VERGE,
@@ -108,6 +109,7 @@ const SALT_HEDGE = 0xb021;
 const SALT_HEDGE_RUN = 0xb022;
 const SALT_DAYLILIES = 0xb023;
 const SALT_GRADIENT = 0xb031;
+const SALT_FOOT = 0xb041;
 /** The plants' rows: each its own streams, SALT_ROW + 16 · row + n. */
 const SALT_ROW = 0xb100;
 
@@ -273,6 +275,28 @@ function plant(out: Tree[], seed: number, row: Row, x0: number, x1: number, star
   }
 }
 
+/** What a mower goes round: where it stands, and a number of its own. */
+export interface Foot {
+  readonly x: number;
+  readonly lateral: number;
+  readonly key: number;
+}
+
+/** The kinds of stretch whose posts stand out of bare ground; in the others there is enough about them. */
+const BARE: ReadonlySet<VergeKind> = new Set(['mown', 'gravel']);
+
+/** The weeds at the feet of posts (chunk-local) in a bare stretch, on a share of them: most behind the post, some before it. Each is its post's chunk's. */
+export function weedsAt(seed: number, start: number, feet: readonly Foot[]): Tree[] {
+  const { share, heightM, wide, asideM, behindM } = FOOT_WEEDS;
+  return feet.flatMap(({ x, lateral, key }): Tree[] => {
+    const r = (n: number): number => hash01(seed, key, SALT_FOOT + n);
+    if (r(0) >= share || !BARE.has(vergeAt(seed, start + x).kind)) return [];
+    const height = heightM[0] + (heightM[1] - heightM[0]) * r(1);
+    const crown = height * (wide[0] + (wide[1] - wide[0]) * r(2));
+    return [{ kind: 'bush', verge: 'weeds', x: x + (2 * r(3) - 1) * asideM, lateral: lateral + (r(4) < 0.68 ? behindM : -behindM), height, crown, rotation: 0 }];
+  });
+}
+
 /** Where a hedge of hydrangeas stands, by each crossing and station's ends, in world distances. */
 function hedges(seed: number, start: number, end: number): [number, number][] {
   const out: [number, number][] = [];
@@ -309,6 +333,11 @@ export function generateVergePlants(seed: number, start: number, end: number): T
   // Nothing wild stands in a hedge's place, before it or among it.
   const kept = beds.length === 0 ? out : out.filter((t) => t.lateral > 15.2 || !beds.some(([x0, x1]) => start + t.x + t.crown > x0 && start + t.x - t.crown < x1));
   for (const [x0, x1] of beds) if (x1 > start && x0 < end) plant(kept, seed, VERGE_HYDRANGEAS.row, x0, x1, start, end, boxes);
+  const feet = [
+    ...generateFence(seed, start, end).map((p) => ({ x: p.x, lateral: p.lateral, key: p.index * 4 })),
+    ...generateLinePosts(seed, start, end).map((p) => ({ x: p.x, lateral: p.lateral, key: Math.round(p.x + start) * 4 + 1 })),
+  ];
+  kept.push(...weedsAt(seed, start, feet));
   return kept;
 }
 
