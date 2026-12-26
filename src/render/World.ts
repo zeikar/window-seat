@@ -34,6 +34,7 @@ import {
   type LayerKind,
 } from './ChunkBuilder';
 import { Birds } from './birds';
+import { Fireworks } from './fireworks';
 import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
 import { OtherTrain } from './otherTrain';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
@@ -174,6 +175,8 @@ export class World {
   readonly otherTrain: OtherTrain;
   /** The birds in view (render/birds.ts), beyond the wall in a tunnel, as the middle band is. */
   readonly birds: Birds;
+  /** The fireworks of a night (render/fireworks.ts), as far off as the ridges, and as hidden in a tunnel. */
+  readonly fireworks: Fireworks;
   private readonly kit: ChunkKit;
   private density: number;
   /** The layer kinds' factories, updated every frame and disposed with the world. */
@@ -257,6 +260,8 @@ export class World {
     this.object.add(this.otherTrain.object);
     this.birds = new Birds(context, seed, this.density);
     this.bands.middle.add(this.birds.object);
+    this.fireworks = new Fireworks(look, seed);
+    this.bands.far.add(this.fireworks.object);
   }
 
   /**
@@ -273,6 +278,7 @@ export class World {
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
     this.birds.update(distance, this.frame.time);
+    this.fireworks.update(distance, this.frame.time);
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);
     const factories = this.layerFactories;
     if (factories.length > 0) {
@@ -318,6 +324,7 @@ export class World {
   dispose(): void {
     this.otherTrain.dispose();
     this.birds.dispose();
+    this.fireworks.dispose();
     for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) slot.dispose();
     for (const factory of this.layerFactories) {
       for (const caster of factory.casters ?? []) caster.dispose();

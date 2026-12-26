@@ -993,6 +993,18 @@ export const LAMP_LIGHTS = {
 } as const satisfies Record<string, number>;
 export type LampLight = keyof typeof LAMP_LIGHTS;
 
+/** What fireworks burn in (world/fireworks.ts), seen far off: charcoal's gold and its embers, magnesium's white, and the salts' colours. */
+export const FIREWORK_LIGHTS = {
+  gold: 0xffa83c,
+  ember: 0xff6a1c,
+  white: 0xffe6b8,
+  red: 0xff2430,
+  green: 0x34ff62,
+  blue: 0x4a78ff,
+  violet: 0xd84cff,
+} as const satisfies Record<string, number>;
+export type FireworkLight = keyof typeof FIREWORK_LIGHTS;
+
 /**
  * The glass's reflection of the interior in a tunnel: its opacity in full darkness (0–1). Low,
  * so it stays a faint ghost over the wall and lamps.
