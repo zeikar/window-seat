@@ -120,6 +120,8 @@ test('the ride starts on load with no interaction, and distance increases', asyn
 });
 
 test('a commuter-car interior frames a big window onto the moving view', async ({ page }, testInfo) => {
+  // Many reads of the picture, each behind a frame: two minutes and more on CI's slowest runners.
+  test.setTimeout(240_000);
   const problems: string[] = [];
   page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
   page.on('console', (msg) => {
