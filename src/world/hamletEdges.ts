@@ -5,14 +5,13 @@ import {
   HAMLET_OPENING_M,
   HAMLET_SIDE_OPEN_SHARE,
   HAMLET_WALL,
-  HAMLET_WALL_SHARE,
   HEDGE_LOOKS,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { farmEdges } from './farmland';
 import type { FootprintSource } from './gauge';
 import { lotBox, type HamletLot, type LotFront } from './hamlets';
-import { landUseIn, type LandAxis, type LandBox, type LandParcel, type LandUse } from './landuse';
+import { landUseIn, lotCharacter, type LandAxis, type LandBox, type LandParcel, type LandUse } from './landuse';
 import { propBox } from './props';
 import { houseBox, lotContent, vendingBox } from './villages';
 
@@ -21,7 +20,7 @@ import { houseBox, lotContent, vendingBox } from './villages';
  * the lots of world/hamlets.ts. Pure functions of (seed, world position), no Three.js.
  *
  * - A lot's side along a road (its front, and a corner lot's other sides on one) has a wall or a
- *   hedge, one kind to a lot. Each road draws its own share of walls (HAMLET_WALL_SHARE), so the
+ *   hedge, one kind to a lot. Each road draws its own share of walls (HAMLET_CHARACTERS), so the
  *   lots along a lane are varied but the lane has a character of its own.
  * - Its front is open before the entrance (HAMLET_OPENING_M), and any side on a road before the
  *   vending machines and round the marker stone that stand there (world/villages.ts).
@@ -76,7 +75,7 @@ export interface HedgeLook {
 export function hedgeLook(seed: number, lot: number): HedgeLook {
   const r = (k: number): number => hash01(seed, lot, SALT_LOOK + k);
   const [least, most] = HEDGE_LOOKS.taller;
-  const grown = r(0) < HEDGE_LOOKS.grown;
+  const grown = r(0) < lotCharacter(seed, lot).grown;
   return { grown, taller: grown ? least + r(1) * (most - least) : 1, dark: r(2) < HEDGE_LOOKS.dark, tone: r(3) };
 }
 
@@ -166,7 +165,7 @@ function standing(seed: number, p: LandParcel, lot: HamletLot): LandBox[] {
 /** The runs along one lot's sides, in world distances. `land` holds everything that touches the lot, `lots` its lots. */
 function lotEdges(seed: number, p: LandParcel, lot: HamletLot, land: LandUse, lots: readonly LandParcel[], out: HamletEdge[]): void {
   const r = (salt: number): number => hash01(seed, p.id, salt);
-  const [least, most] = HAMLET_WALL_SHARE;
+  const [least, most] = lotCharacter(seed, p.id).walls;
   const share = (least + hash01(seed, lot.road, SALT_ROAD) * (most - least)) * (lot.built ? 1 : 0.5);
   const roadside: HamletEdgeKind = r(SALT_KIND) < share ? 'wall' : 'hedge';
   const heightOf = (kind: HamletEdgeKind): number => {
