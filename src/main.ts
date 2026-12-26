@@ -49,6 +49,7 @@ import { installControls } from './ui/controls';
 import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
+import { shownUnder } from './world/fireworks';
 import { MeetingWatch } from './world/meetings';
 import { nextStop, stopAt } from './world/line';
 import { strikesNear } from './world/loop';
@@ -245,13 +246,14 @@ const sound = new SoundSetting({
     const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard')]);
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null };
+    const fireworks = { time: () => world.time, shown: () => shownUnder(look.uniforms.uStars.value), calm: () => motion.reduced };
     const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour, meeting, weather, ...line }), onLost: lost });
+    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour, meeting, weather, fireworks, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
-world.birds.still = motion.reduced;
+world.birds.still = world.fireworks.calm = motion.reduced;
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
 // picks the reflection's candidate, to measure them.
@@ -323,7 +325,7 @@ watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
   engine.setSway(motion.sway);
   world.setPoleDensity(motion.nearDensity);
-  world.birds.still = reduced;
+  world.birds.still = world.fireworks.calm = reduced;
   clock.crossingM = motion.sunCrossingM;
   engine.redraw();
 });

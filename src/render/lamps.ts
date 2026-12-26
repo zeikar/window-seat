@@ -279,7 +279,7 @@ export function lampsSeen(look: Look, out: readonly LampSeen[]): void {
         out[k]!.bright = out[k - 1]!.bright;
       }
       out[k]!.at.copy(place);
-      out[k]!.light = glowLight(a[o + 3]!);
+      out[k]!.light = glowLight(a[o + 3]!) as LampLight;
       out[k]!.bright = bright;
     }
   }

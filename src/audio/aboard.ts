@@ -1,6 +1,7 @@
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
 import type { Weather } from '../sim/Weather';
 import type { Meeting, MeetingWatch } from '../world/meetings';
+import { HeardFireworks, type HeardFireworksOptions } from './fireworks';
 import type { SoundGraph } from './graph';
 import { Lookout } from './outside/Lookout';
 import type { SoundingCrew } from './RideSound';
@@ -29,10 +30,12 @@ export interface AboardOptions {
   readonly meeting?: Pick<MeetingWatch, 'meeting' | 'stop'>;
   /** The weather outside; clear unless given. */
   readonly weather?: Weather;
+  /** The fireworks of the night outside; none are heard unless given. */
+  readonly fireworks?: Omit<HeardFireworksOptions, 'seed'>;
 }
 
 /** Brings the guard's voice, the stations' own sounds and what passes outside into a sound that has just been made. */
-export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour, meeting, weather }: AboardOptions): SoundingCrew {
+export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour, meeting, weather, fireworks }: AboardOptions): SoundingCrew {
   const { context, beside, ride: bus } = graph;
   const line = { seed, stationAfter, opensAt };
   const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
@@ -42,6 +45,7 @@ export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, h
     runsThrough: () => meeting?.meeting?.kind === 'through',
   });
   const lookout = new Lookout({ seed, hour, rains: () => weather !== undefined && weather.rain > 0, tell: (word, transfer) => graph.pass(word, transfer) });
+  const show = fireworks ? new HeardFireworks(context, beside, { ...fireworks, seed }) : null;
   let met: Meeting | null = null;
   return {
     frame(dt) {
@@ -53,14 +57,17 @@ export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, h
       stops.frame(ride);
       graph.doors = sound.doors;
       lookout.frame(ride.distance);
+      show?.frame(ride.distance);
     },
     hush() {
       crew.hush();
       stops.hold();
+      show?.hush();
     },
     close() {
       crew.close();
       stops.close();
+      show?.hush();
       lookout.close();
     },
   };

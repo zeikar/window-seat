@@ -1364,6 +1364,32 @@ export const COAST_FEATURE = {
  */
 export const FISHING_LIGHTS = { cellM: 90, share: 0.2, lateralM: [1500, 3400], heightM: 5, haloM: 17, strength: 1.4, streak: 1.1, moment: 0.62, most: 32 } as const;
 
+/**
+ * The fireworks of a summer night (world/fireworks.ts, render/fireworks.ts): one in `share` of the line's `cellM` cells has a
+ * show, over the sea or out behind a village, this far out (m). A volley goes up every `beatS`; in every round of `round` volleys the
+ * `quick` ones before the last two, which are a pause, are small and quick. A shell takes `riseS` to its height. It is seen as the stars come out (`stars`), and
+ * heard at `hear` of full scale from `nearM` away, and from no farther along the line than `heardM`. `most` stars, glows and paths are drawn at once.
+ */
+export const FIREWORKS = {
+  cellM: 7000,
+  share: 0.5,
+  lateralM: { sea: [1300, 1700], village: [1500, 2000] },
+  heightM: [230, 340],
+  radiusM: [75, 125],
+  low: { heightM: [120, 190], radiusM: [32, 50] },
+  beatS: 2.6,
+  round: 24,
+  quick: 5,
+  riseS: 2.1,
+  stars: [0.35, 0.8],
+  halfWidthM: 3.3,
+  strength: 4.2,
+  most: 560,
+  hear: 0.16,
+  nearM: 1500,
+  heardM: 3200,
+} as const;
+
 // The birds (world/birds.ts, render/birds.ts)
 //
 // The line is cut into cells; a share of them has something alive in it, one group a cell, so a
