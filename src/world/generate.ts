@@ -42,6 +42,7 @@ import { generateRiverside, type RiverPart } from './riverside';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
 import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, stationTrees, type StationProp } from './stations';
+import { trackRise } from './rise';
 import { trackCentreline } from './track';
 import { generateFence, generateLinePosts, generateTroughs, generateVergePlants, vergeGround, weedsAt, type FencePost, type LinePost, type Trough } from './verge';
 import { generateVillage, type House, type VendingMachine } from './villages';
@@ -352,9 +353,9 @@ export function wireRunEnd(seed: number, fromPos: number, to: number, features?:
   return q;
 }
 
-/** Where wire `w` (config.ts, WIRE_ATTACH_HEIGHTS) is attached to a pole at `x`. */
-export function wirePoint(x: number, w: number): WirePoint {
-  return { x, lateral: POLE_LATERAL + (WIRE_OFFSETS[w] ?? 0), height: WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT };
+/** Where wire `w` (config.ts, WIRE_ATTACH_HEIGHTS) is attached to a pole at `x`, which stands `up` taller for the line's rise there (world/rise.ts). */
+export function wirePoint(x: number, w: number, up = 0): WirePoint {
+  return { x, lateral: POLE_LATERAL + (WIRE_OFFSETS[w] ?? 0), height: (WIRE_ATTACH_HEIGHTS[w] ?? POLE_HEIGHT) + up };
 }
 
 function generatePoles(seed: number, start: number, end: number): Pick<ChunkDescription['near'], 'poles' | 'poleFittings' | 'wireSpans'> {
@@ -369,16 +370,18 @@ function generatePoles(seed: number, start: number, end: number): Pick<ChunkDesc
     const p = standingPolePosition(seed, k, features);
     if (p === null || p < start || p >= end) continue;
     const x = p - start;
-    const attachments = WIRE_ATTACH_HEIGHTS.map((_, w) => wirePoint(x, w));
-    poles.push({ index: k, x, lateral: POLE_LATERAL, height: POLE_HEIGHT, attachments });
+    const up = trackRise(seed, p);
+    const attachments = WIRE_ATTACH_HEIGHTS.map((_, w) => wirePoint(x, w, up));
+    poles.push({ index: k, x, lateral: POLE_LATERAL, height: POLE_HEIGHT + up, attachments });
     const to = wireRunEnd(seed, p, k + 1, features);
     if (to === null) continue;
     const nextX = to - start;
+    const nextUp = trackRise(seed, to);
     for (let w = 0; w < WIRE_ATTACH_HEIGHTS.length; w++) {
       wireSpans.push({
         wire: w,
-        from: wirePoint(x, w),
-        to: wirePoint(nextX, w),
+        from: wirePoint(x, w, up),
+        to: wirePoint(nextX, w, nextUp),
         sag: (nextX - x) * WIRE_SAG_RATIO,
       });
     }
@@ -402,6 +405,7 @@ function generateEmbankment(
       if ((f.kind === 'bridge' || f.kind === 'tunnel') && f.start <= world && world < f.end) structure = f.kind;
     }
     const track = trackCentreline(world);
+    const height = track.height + trackRise(seed, world);
     const n = valueNoise1D(seed, SALT_EMBANKMENT, world / EMBANKMENT_WAVELENGTH);
     const slope = EMBANKMENT_SLOPE_MIN + (EMBANKMENT_SLOPE_MAX - EMBANKMENT_SLOPE_MIN) * n;
     // A passing loop's track lies on the same bank, which widens under it.
@@ -410,9 +414,9 @@ function generateEmbankment(
       x,
       structure,
       centre: track.lateral,
-      height: track.height,
+      height,
       crestHalfWidth: crest,
-      toeHalfWidth: crest + slope * track.height,
+      toeHalfWidth: crest + slope * height,
       ...vergeGround(seed, world),
     });
   }

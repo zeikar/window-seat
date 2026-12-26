@@ -107,7 +107,8 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   const wet: (() => void)[] = [];
 
   for (const l of streetLamps(chunk)) {
-    const { height, reach } = STREET_LAMP[l.mount];
+    const { height } = l;
+    const { reach } = STREET_LAMP[l.mount];
     const x = l.x + Math.sin(l.rotation) * reach;
     const z = -l.lateral + Math.cos(l.rotation) * reach;
     halos.add(GLOW.halo, 'street', l.moment, x, height - 0.03, z + 0.25, 1.1, 1.1, 1);
@@ -336,7 +337,7 @@ export const lampLayer: LayerKind<ChunkDescription> = {
             let n = 0;
             for (const l of streetLamps(chunk)) {
               if (l.lateral > LAMP_SEEN_M || n >= MAX_STREET) continue;
-              lamps.matrix.makeRotationY(l.rotation).setPosition(l.x, STREET_LAMP[l.mount].height - STREET_LAMP.post.height, -l.lateral);
+              lamps.matrix.makeRotationY(l.rotation).setPosition(l.x, l.height - STREET_LAMP.post.height, -l.lateral);
               lamps.setMatrixAt(n++, lamps.matrix);
             }
             lamps.matrix.identity();

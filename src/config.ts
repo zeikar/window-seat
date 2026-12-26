@@ -802,6 +802,17 @@ export const RIDGE_SPUR_SPLAY = 0.8;
 
 /** Height of the rails' running surface above the ground datum (m). */
 export const TRACK_BED_HEIGHT = 1.2;
+/**
+ * How the line rises above that and falls again (world/rise.ts): the most it does over each kind of land (m), how far to each side
+ * of what is built to TRACK_BED_HEIGHT it stays level (m), and the length of a climb to its full height (m).
+ */
+export const TRACK_RISE = {
+  biomeM: { paddies: 3, coast: 3.2, village: 2.2, forest: 1.6, river: 2, mountain: 1.4 },
+  keepM: { station: 45, crossing: 40, tunnel: 110, bridge: 50, cutting: 30 },
+  rampM: 220,
+} as const;
+/** The highest it is anywhere (m). */
+export const TRACK_RISE_MAX_M = Math.max(...Object.values(TRACK_RISE.biomeM));
 /** Half-width of the flat embankment top (m). */
 export const EMBANKMENT_CREST_HALF_WIDTH = 3;
 /** Embankment side slope range, horizontal run per metre of rise. */
