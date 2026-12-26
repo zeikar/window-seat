@@ -104,6 +104,16 @@ describe('what stands on the verge', () => {
     }
   });
 
+  it('has low weeds at the feet of most posts, and every one of them at a post', () => {
+    for (const seed of SEEDS) {
+      const posts = [...generateFence(seed, 0, KM), ...generateLinePosts(seed, 0, KM)].filter((p) => ['mown', 'gravel'].includes(vergeAt(seed, p.x).kind));
+      const at = generateVergePlants(seed, 0, KM).filter((t) => t.verge === 'weeds' && posts.some((p) => Math.abs(p.x - t.x) < 0.2 && Math.abs(p.lateral - t.lateral) < 0.2));
+      expect(at.length / posts.length).toBeGreaterThan(0.55);
+      expect(at.length / posts.length).toBeLessThan(0.9);
+      for (const t of at) expect(t.height).toBeLessThan(0.65);
+    }
+  });
+
   it('is never evenly spaced: no fence’s posts stand at a beat', () => {
     for (const seed of SEEDS) {
       const posts = generateFence(seed, 0, KM / 2);
@@ -120,13 +130,15 @@ describe('what stands on the verge', () => {
     for (const seed of SEEDS) {
       const near = featuresIn(seed, 0, KM).filter((f) => f.kind === 'crossing' || f.kind === 'station');
       let hedged = 0;
+      const feet = [...generateFence(seed, 0, KM), ...generateLinePosts(seed, 0, KM)];
+      const foot = (t: { x: number; lateral: number }): boolean => feet.some((p) => Math.abs(p.x - t.x) < 0.2 && Math.abs(p.lateral - t.lateral) < 0.2);
       for (const t of generateVergePlants(seed, 0, KM)) {
         if (t.verge === 'hydrangea') {
           hedged++;
           expect(near.some((f) => t.x > f.start - 200 && t.x < f.end + 200)).toBe(true);
         }
         const kind = vergeAt(seed, t.x).kind;
-        if (t.verge !== 'hydrangea') expect(kind).not.toBe('mown');
+        if (t.verge !== 'hydrangea' && !foot(t)) expect(kind).not.toBe('mown');
         if (t.verge === 'daylilies') expect(t.lateral).toBeGreaterThan(Math.min(...VERGE_DAYLILIES.rows.map((r) => r.from)) - 1e-9);
       }
       expect(hedged).toBeGreaterThan(0);
