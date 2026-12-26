@@ -43,6 +43,7 @@ export class SoundGraph {
   private readonly clock = new RideClock();
   /** The crossings told of last. */
   private crossings: readonly Crossing[] = [];
+  private readonly samples = new Float32Array(2048);
   private readonly params: readonly (readonly [keyof Told, AudioParam])[];
 
   private constructor(
@@ -57,6 +58,8 @@ export class SoundGraph {
     readonly beside: GainNode,
     /** The rider's volume, and silence: the last node. */
     readonly level: GainNode,
+    /** What goes out, looked at by {@link peak}. */
+    private readonly ear: AnalyserNode,
   ) {
     this.params = (Object.keys(this.motion) as (keyof Told)[]).map((name) => [name, train.parameters.get(name)!]);
   }
@@ -76,11 +79,12 @@ export class SoundGraph {
     const beside = new GainNode(context, { gain: 1 / HEADROOM });
     const limiter = new WaveShaperNode(context, { curve: limiterCurve() });
     const level = new GainNode(context, { gain: 1 });
+    const ear = new AnalyserNode(context, { fftSize: 2048 });
     train.connect(closed);
     train.connect(echo).connect(echoes).connect(closed);
-    closed.connect(ride).connect(into).connect(limiter).connect(level).connect(context.destination);
+    closed.connect(ride).connect(into).connect(limiter).connect(level).connect(ear).connect(context.destination);
     beside.connect(limiter);
-    return new SoundGraph(context, train, options.time, options.stood, options.weather, ride, beside, level);
+    return new SoundGraph(context, train, options.time, options.stood, options.weather, ride, beside, level, ear);
   }
 
   /**
@@ -161,6 +165,15 @@ export class SoundGraph {
     motion.overcast = weather.overcast;
     motion.rain = weather.rain;
     motion.wet = weather.wet;
+  }
+
+  /** The loudest sample of the last moment that went out; NaN where one is no number. Nothing is allocated here. */
+  peak(): number {
+    const { samples } = this;
+    this.ear.getFloatTimeDomainData(samples);
+    let most = 0;
+    for (let i = 0; i < samples.length; i++) most = Math.max(most, Math.abs(samples[i]!));
+    return most;
   }
 
   /** Calls `listener` if the audio thread's side breaks: it is silent from then on. */

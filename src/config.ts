@@ -1614,6 +1614,12 @@ export const SOUND_SYNC = { leadS: 0.04, holdS: 0.13, resyncS: 0.04, follow: 0.0
 export const SOUND_UNSEEN_STEP_S = 0.05;
 /** How the sound comes and goes with pause and mute: the fades' time constants (s). */
 export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
+/**
+ * The sound looks after itself (#246): every `everyS` it is seen to run, its clock to go on and its output to reach `leastPeak`,
+ * which the quietest standing train at the lowest volume does ten times over. Dead for `patience` looks in a row it is made anew; each time in vain
+ * it waits twice as long, up to `mostPatience`. Pressed within `againS` of a press that brought it back, the button turns it off.
+ */
+export const SOUND_WATCH = { everyS: 1, leastPeak: 1e-6, patience: 3, mostPatience: 60, againS: 5 } as const;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //

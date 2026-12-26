@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { RAIL_JOINT_SPACING, SOUND_FADE } from '../config';
+import { RAIL_JOINT_SPACING, SOUND_FADE, SOUND_WATCH } from '../config';
 import { Ride } from '../sim/Ride';
 import type { SoundGraph } from './graph';
 import { RideSound } from './RideSound';
@@ -28,6 +28,9 @@ class FakeParam {
 }
 
 class FakeNode extends EventTarget {
+  getFloatTimeDomainData(samples: Float32Array): void {
+    samples.fill(0).fill(browser.peak, 7, 8);
+  }
   readonly gain = new FakeParam();
   connect<T>(to: T): T {
     return to;
@@ -55,7 +58,7 @@ class FakeTrain extends FakeNode {
 }
 
 /** How the next contexts behave. */
-let browser: { load: () => Promise<void>; blocked: boolean };
+let browser: { load: () => Promise<void>; blocked: boolean; peak: number };
 let contexts: FakeContext[];
 
 class FakeContext extends EventTarget {
@@ -107,7 +110,7 @@ let onUnseen: Mock<(dt: number) => void>;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  browser = { load: () => Promise.resolve(), blocked: false };
+  browser = { load: () => Promise.resolve(), blocked: false, peak: 0.1 };
   contexts = [];
   page = new FakePage();
   ride = new Ride({ distance: 1010 });
@@ -115,7 +118,7 @@ beforeEach(() => {
   onUnseen = vi.fn();
   vi.stubGlobal('AudioContext', FakeContext);
   vi.stubGlobal('AudioWorkletNode', FakeTrain);
-  for (const name of ['BiquadFilterNode', 'ConvolverNode', 'GainNode', 'WaveShaperNode']) vi.stubGlobal(name, FakeNode);
+  for (const name of ['BiquadFilterNode', 'ConvolverNode', 'GainNode', 'WaveShaperNode', 'AnalyserNode']) vi.stubGlobal(name, FakeNode);
   vi.stubGlobal('AudioBuffer', class {
     private readonly data: Float32Array;
     constructor(options: { length: number }) {
@@ -482,5 +485,120 @@ describe('RideSound', () => {
     expect(lost).toBe(1);
     fadeOut();
     expect(contexts[0]!.state).toBe('closed');
+  });
+
+  describe('looks after itself (#246)', () => {
+    let warn: Mock;
+    beforeEach(() => void (warn = vi.spyOn(console, 'warn').mockImplementation(() => {}) as unknown as Mock));
+    afterEach(() => vi.restoreAllMocks());
+    /** Seconds go by, on the running contexts' clocks too unless they stand. */
+    const wait = async (seconds: number, stands = false): Promise<void> => {
+      for (let i = 0; i < seconds; i++) {
+        for (const context of contexts) if (context.state === 'running' && !stands) context.currentTime += 1;
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    };
+    /** The sound button: down, up, and what its click does. */
+    const press = (sound: RideSound): boolean => {
+      page.dispatchEvent(new Event('pointerdown'));
+      page.dispatchEvent(new Event('pointerup'));
+      return sound.revive();
+    };
+
+    it('leaves a sound alone that is heard, and one that is not to be', async () => {
+      const sound = make();
+      await sound.start();
+      await wait(20);
+      expect(press(sound)).toBe(false);
+      browser.peak = 0;
+      sound.volume = 0;
+      await wait(20);
+      sound.volume = 1;
+      sound.paused = true;
+      await wait(20);
+      expect(press(sound)).toBe(false);
+      expect([contexts.length, contexts[0]!.state]).toEqual([1, 'suspended']);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('makes one anew that runs but gives nothing, no number, or whose clock stands, following the ride again', async () => {
+      for (const ail of ['silent', 'no number', 'stands'] as const) {
+        contexts = [];
+        const sound = make(0.6);
+        await sound.start();
+        await wait(3);
+        browser.peak = ail === 'silent' ? 0 : ail === 'no number' ? NaN : 0.1;
+        await wait(SOUND_WATCH.patience, ail === 'stands');
+        browser.peak = 0.1;
+        await wait(5);
+        expect(contexts.map((c) => c.state)).toEqual(['closed', 'running']);
+        expect([sound.on, level(sound), lost]).toEqual([true, 0.6, 0]);
+        frame(sound);
+        expect(told(contexts[1]!, 'run')).toBe(1);
+        sound.stop();
+        fadeOut();
+      }
+    });
+
+    it('tries ever less often where it is in vain, and stops with the sound', async () => {
+      const sound = make();
+      await sound.start();
+      browser.peak = 0;
+      await wait(60);
+      expect(contexts.length).toBeGreaterThan(3);
+      expect(contexts.length).toBeLessThan(7);
+      expect(contexts.filter((c) => c.state !== 'closed')).toHaveLength(1);
+      sound.stop();
+      fadeOut();
+      const { length } = contexts;
+      await wait(200);
+      expect(contexts).toHaveLength(length);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('goes off, and says so, where it cannot be made anew', async () => {
+      const sound = make();
+      await sound.start();
+      browser.peak = 0;
+      browser.load = () => Promise.reject(new Error('gone'));
+      await wait(6);
+      expect([sound.on, lost]).toEqual([false, 1]);
+    });
+
+    it('keeps waking one asleep, and at a gesture makes one anew that would not wake', async () => {
+      const sound = make();
+      await sound.start();
+      const context = contexts[0]!;
+      browser.blocked = true;
+      await context.suspend();
+      const { wakes } = context;
+      await wait(10);
+      expect(context.wakes).toBeGreaterThan(wakes + 5);
+      expect(contexts).toHaveLength(1);
+      browser.blocked = false;
+      expect(press(sound)).toBe(true);
+      await wait(2);
+      expect(contexts.map((c) => c.state)).toEqual(['closed', 'running']);
+    });
+
+    it('is brought back by its button, not turned off, though the gesture woke it before the click; pressed again it means off', async () => {
+      const sound = make();
+      await sound.start();
+      await wait(3);
+      await contexts[0]!.suspend();
+      expect(press(sound)).toBe(true);
+      expect(contexts[0]!.state).toBe('running');
+      expect(contexts).toHaveLength(1);
+      expect(press(sound)).toBe(false);
+      // Still asleep a moment after it was brought back: the rider wants it off.
+      await contexts[0]!.suspend();
+      expect(press(sound)).toBe(false);
+      // A gesture elsewhere found it asleep: the next press finds it well.
+      await wait(10);
+      await contexts[0]!.suspend();
+      page.dispatchEvent(new Event('pointerdown'));
+      await wait(2);
+      expect(press(sound)).toBe(false);
+    });
   });
 });
