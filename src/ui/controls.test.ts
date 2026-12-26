@@ -164,6 +164,7 @@ describe('the settings menu', () => {
         calls.push(on ? 'on' : 'off');
       },
       wake: nothing,
+      revive: () => calls.push('revived') > 0,
       subscribe: () => nothing,
       setVolume: (next) => calls.push(next),
     });
@@ -175,7 +176,7 @@ describe('the settings menu', () => {
     section.select('quiet');
     expect(section.current()).toBe('medium');
     section.select('off');
-    expect(calls).toEqual(['full', 'on', 'quiet', 'off']);
+    expect(calls).toEqual(['full', 'on', 'quiet', 'revived', 'off']);
     expect([soundStatus(true), soundStatus(false)]).toEqual(['Sound: on', 'Sound: off']);
   });
 

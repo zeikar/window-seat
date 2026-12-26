@@ -69,6 +69,8 @@ export interface SoundControl {
   readonly missing?: boolean;
   /** Turn it on or off, keeping the choice for the next visit. Called within a gesture. */
   toggle(): void;
+  /** While it is on, bring back a sound that has fallen silent by itself, in a gesture; false if it hasn't. */
+  revive(): boolean;
   /** Choose a volume, keeping it for the next visit. */
   setVolume(volume: Volume): void;
   /** A gesture that was not the sound's own: a sound left on last time may come back with it. */
@@ -414,6 +416,7 @@ export function soundSection(sound: SoundControl): SettingsSection<SoundChoice> 
     select: (option) => {
       if (option !== 'off') sound.setVolume(option);
       if (sound.on !== (option !== 'off')) sound.toggle();
+      else if (sound.on) sound.revive();
     },
     row: true,
   };
@@ -1091,7 +1094,8 @@ export function installControls(options: ControlsOptions): Controls {
     },
     toggleSound() {
       if (!sound) return;
-      sound.toggle();
+      // Silent though it says on, it is the sound that is asked for.
+      if (!sound.revive()) sound.toggle();
       endFirstShowing();
       render();
       status.textContent = soundStatus(sound.on);

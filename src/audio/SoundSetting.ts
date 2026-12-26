@@ -16,7 +16,7 @@ export const VOLUME_STORAGE_KEY = 'window-seat.volume';
 export type SoundStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** What the setting does with the ride's sound. */
-export type SettableSound = Pick<RideSound, 'start' | 'stop' | 'frame' | 'volume' | 'paused'>;
+export type SettableSound = Pick<RideSound, 'start' | 'stop' | 'frame' | 'revive' | 'volume' | 'paused'>;
 
 export interface SoundSettingOptions {
   /**
@@ -107,6 +107,14 @@ export class SoundSetting {
     this.keep(SOUND_STORAGE_KEY, on ? 'on' : 'off');
     if (on) this.turnOn();
     else this.turnOff();
+  }
+
+  /**
+   * The rider asks for the sound, in a gesture, while the button says it is on: one that has fallen silent by itself is brought back.
+   * False if there is nothing to bring back.
+   */
+  revive(): boolean {
+    return this.isOn && (this.sound?.revive() ?? false);
   }
 
   /** Any gesture of the rider's: brings back a sound that waits for one. */

@@ -23,6 +23,10 @@ class FakeSound implements SettableSound {
   stop(): void {
     this.context = null;
   }
+  silent = false;
+  revive(): boolean {
+    return this.silent;
+  }
   frame(): void {
     this.frames++;
   }
@@ -88,6 +92,19 @@ describe('SoundSetting', () => {
     await settled();
     expect([made.length, opened.length]).toEqual([1, 2]);
     expect(sound!.context).toBe(opened[1]);
+  });
+
+  it('brings back a sound that fell silent while on, and nothing else (#246)', async () => {
+    const setting = make();
+    expect(setting.revive()).toBe(false);
+    setting.toggle();
+    expect(setting.revive()).toBe(false);
+    await settled();
+    expect(setting.revive()).toBe(false);
+    made[0]!.silent = true;
+    expect([setting.revive(), setting.on, kept.get(SOUND_STORAGE_KEY)]).toEqual([true, true, 'on']);
+    setting.toggle();
+    expect(setting.revive()).toBe(false);
   });
 
   it('keeps the choice and the volume, and waits for the first gesture to come back', async () => {
