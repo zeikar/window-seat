@@ -408,7 +408,7 @@ Definitions the budgets use:
 
 ## 7. Screen and input
 
-- **UI:** Pause / Resume, Fullscreen, Speed, Sound (its button turns it on or off; the settings menu has off and three volumes in one row), Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Weather (auto, clear or rain). Shown on mouse move, touch or key press; hidden after 2.5 s without input. The first showing lasts some 6 s from the first picture, with a word above the sound button ("Ride with sound") for a rider who has never chosen; it is not said again.
+- **UI:** Pause / Resume, Fullscreen, Speed, Sound (its button turns it on or off; the settings menu has off and three volumes in one row), Quality (auto, Low, Medium, High, Ultra), Time (auto or locked to one time of day), Weather (auto, clear or rain), and a link to here. Shown on mouse move, touch or key press; hidden after 2.5 s without input. The first showing lasts some 6 s from the first picture, with a word above the sound button ("Ride with sound") for a rider who has never chosen; it is not said again.
 - **First paint:** `index.html` itself shows the sky of the hour the ride opens in and the name, before any of the ride's code has come, and gives way softly to the first picture (at once under reduced motion). Its colours come from the palette at build time (`scripts/first-paint.ts`).
 - **Without a picture** the same sky says so in a few plain words, with a button to try again: where the browser has no WebGL2, where the start fails (the code not fetched, or an error before the first picture), and where the graphics context is lost and not given back within 4 s. A context that comes back later takes the words away again.
 - **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the same line. Nothing is fetched ahead for it.
@@ -423,6 +423,7 @@ Definitions the budgets use:
 - **Wake Lock:** held while riding and visible, re-requested on return, released on pause; failures are logged, not shown.
 - **Reduced motion:** under `prefers-reduced-motion: reduce`, start slower, turn off carriage sway, and make near poles less frequent. The user can still raise the speed.
 - **Seed:** each load without a seed picks one and writes it into the URL (`?seed=`), so the link replays the same line.
+- **A link to here** (#255, `src/share.ts`): the settings menu copies a link that begins the ride where it is now: the seed, the metres along the line (`?at=`), the time and weather settings, and with the passing day the hour it has come to (`?hour=`), from which it goes on. What it names wins over the choices of the one who opens it and replaces none of them. It begins under way, or standing at a station when it was made there. Nothing is kept or sent: the link holds it all. Where the browser refuses the clipboard, the link goes into the address bar.
 - **Shared and found:** the tags in `index.html` give a link its title, line and card (`public/share.jpg`, a render of the ride itself), and say to search engines what the page is, in JSON-LD too. Every `?seed=` or `?time=` is the one page (canonical). `public/sitemap.xml` lists it.
 
 ## 8. Module layout
