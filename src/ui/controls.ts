@@ -854,6 +854,8 @@ export function installControls(options: ControlsOptions): Controls {
   const time = options.time ?? null;
   const weather = options.weather ?? null;
   const sound = options.sound ?? null;
+  /** The sound was turned on once more after it could not be fetched. */
+  let pressedAgain = false;
   const sections: SettingsSection[] = [];
   if (quality) sections.push(qualitySection(quality) as SettingsSection);
   if (time) sections.push(timeSection(time) as SettingsSection);
@@ -1115,6 +1117,7 @@ export function installControls(options: ControlsOptions): Controls {
     },
     toggleSound() {
       if (!sound) return;
+      pressedAgain = sound.missing === true;
       // Silent though it says on, it is the sound that is asked for.
       if (!sound.revive()) sound.toggle();
       endFirstShowing();
@@ -1212,6 +1215,10 @@ export function installControls(options: ControlsOptions): Controls {
     else controls.changeSpeed(action === 'faster' ? 1 : -1);
   };
 
+  const reloadIfThere = async (): Promise<void> => {
+    const there = await win.fetch(win.location.href, { method: 'HEAD', cache: 'no-store' }).then(({ ok }) => ok, () => false);
+    if (there) win.location.reload();
+  };
   // A focused button is pressed by Space on key up; the key down already toggled the pause.
   const onKeyUp = (event: KeyboardEvent): void => {
     if (isSpace(event) && !(event.ctrlKey || event.metaKey || event.altKey)) event.preventDefault();
@@ -1268,6 +1275,9 @@ export function installControls(options: ControlsOptions): Controls {
   const unsubscribeSound = sound?.subscribe(() => {
     render();
     if (!sound.missing) return;
+    // Pressed again under those words, and missing still: it does as they say, if there is a page to be had.
+    if (pressedAgain) void reloadIfThere();
+    pressedAgain = false;
     status.textContent = SOUND_NOTES.missing;
     idle.stay(UI_FIRST_SHOWING_MS);
   });

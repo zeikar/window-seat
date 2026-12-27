@@ -87,8 +87,16 @@ export class RideSound {
    * which is then this one's to close, or in one of its own. Rejects if the browser can't.
    */
   start(opened?: AudioContext): Promise<void> {
-    this.starting ??= this.build(opened);
-    return this.starting;
+    if (this.starting) {
+      if (opened && opened !== this.context) close(opened);
+      return this.starting;
+    }
+    const starting = (this.starting = this.build(opened));
+    // One that failed is not kept, or every later try would fail with it. A browser that opens no context fails before it is even stored.
+    starting.catch(() => {
+      if (this.starting === starting) this.starting = null;
+    });
+    return starting;
   }
 
   /** Fades out, then frees everything. */

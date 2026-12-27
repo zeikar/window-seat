@@ -404,8 +404,9 @@ test('the weather is auto, picked in the menu or by W, at once where no time pas
 test('the sound is off until its button or M turns it on; it is kept, and comes back with the first gesture', async ({ page }) => {
   const errors = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);
+  const FILES = /RideSound|trainWorklet|aboard|crewWorker|stopWorker|outsideWorker/;
   const fetched: string[] = [];
-  page.on('request', (request) => void (/RideSound|trainWorklet|aboard|crewWorker|stopWorker|outsideWorker/.test(request.url()) && fetched.push(request.url())));
+  page.on('request', (request) => void (FILES.test(request.url()) && fetched.push(request.url())));
   // Listen to what goes to the speakers: the loudest sample of the last moments, and how many contexts live.
   await page.addInitScript(() => {
     const contexts: AudioContext[] = [];
@@ -479,17 +480,26 @@ test('the sound is off until its button or M turns it on; it is kept, and comes 
   await expect.poll(async () => (await ride()).frames, RENDER_WAIT).toBeGreaterThan(left.frames);
 
   // Next time it waits for a gesture, whatever that is for; its own button then turns it off.
+  const before = fetched.length;
   await page.goto('./?seed=7');
   await started(page);
   await expect(button).toHaveAttribute('aria-pressed', 'false');
   expect(await silent()).toBe(true);
+  // It has been fetched ahead, all of it, and a deploy that takes the files away does not take the sound (#265).
+  await expect.poll(() => new Set(fetched.slice(before).map((url) => url.match(FILES)![0])).size, RENDER_WAIT).toBe(6);
+  await page.route(FILES, (route) => route.fulfill({ status: 404 }));
   await page.mouse.click(60, 60);
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(sounding, RENDER_WAIT).toBe(true);
   await wakeControls(page);
-  await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(silent, RENDER_WAIT).toBe(true);
+  const press = async (on: boolean) => {
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', String(on));
+    await expect.poll(on ? sounding : silent, RENDER_WAIT).toBe(true);
+  };
+  await press(false);
+  await press(true);
+  await press(false);
   expect(await stored()).toEqual(['off', 'quiet']);
   expect(errors).toEqual([]);
 });

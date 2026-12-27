@@ -191,17 +191,17 @@ describe('SoundSetting', () => {
     expect(setting.missing).toBe(false);
     await settled();
     expect([setting.on, setting.missing]).toEqual([true, false]);
-    // The worklet is fetched at every start: gone, it is missing too. A browser without audio is another matter.
-    for (const [fails, missing] of [[Object.assign(new Error('gone'), { name: 'AbortError' }), true], [true, false]] as const) {
-      setting.toggle();
-      made[0]!.fails = fails;
-      setting.toggle();
-      await settled();
-      expect([setting.on, setting.missing]).toEqual([false, missing]);
-      made[0]!.fails = false;
-      setting.toggle();
-      await settled();
-    }
+    // Once it is there nothing is fetched any more, and a browser without audio is another matter.
+    fetched = () => Promise.reject(new TypeError('gone'));
+    setting.toggle();
+    setting.toggle();
+    await settled();
+    expect([setting.on, setting.missing, made.length]).toEqual([true, false, 1]);
+    setting.toggle();
+    made[0]!.fails = true;
+    setting.toggle();
+    await settled();
+    expect([setting.on, setting.missing]).toEqual([false, false]);
     // Turned off while it was fetched: nobody waits for it.
     const other = make();
     fetched = () => Promise.reject(new TypeError('gone'));
@@ -209,6 +209,40 @@ describe('SoundSetting', () => {
     other.toggle();
     await settled();
     expect([other.on, other.missing]).toEqual([false, false]);
+  });
+
+  it('is fetched ahead for a rider who had it on last time, and for no other', async () => {
+    const other = make();
+    await other.prepare();
+    expect(made).toHaveLength(0);
+    kept.set(SOUND_STORAGE_KEY, 'on');
+    const setting = make();
+    await setting.prepare();
+    expect([setting.on, setting.waiting, opened.length, made.length]).toEqual([false, true, 0, 1]);
+    // A deploy takes its files away from under the page.
+    fetched = () => Promise.reject(new TypeError('gone'));
+    setting.wake();
+    await settled();
+    expect([setting.on, setting.missing, made.length]).toEqual([true, false, 1]);
+  });
+
+  it('that can’t be fetched ahead is asked for again when it is turned on, and is missing only then', async () => {
+    kept.set(SOUND_STORAGE_KEY, 'on');
+    fetched = () => Promise.reject(new TypeError('gone'));
+    const setting = make();
+    await setting.prepare();
+    expect([setting.waiting, setting.missing]).toEqual([true, false]);
+    setting.wake();
+    await settled();
+    expect([setting.on, setting.missing]).toEqual([false, true]);
+    fetched = () => Promise.resolve();
+    const again = make();
+    // Turned on while it is being fetched: it is fetched once.
+    const ahead = again.prepare();
+    again.wake();
+    await ahead;
+    await settled();
+    expect([again.on, made.length]).toEqual([true, 1]);
   });
 
   it('knows a rider who has turned the sound on or off before', () => {

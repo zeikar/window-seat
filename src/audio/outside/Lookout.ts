@@ -1,3 +1,4 @@
+import { hire } from '../files';
 import type { Hour } from '../stop/insects';
 import type { Song } from './chorus';
 import type { Word } from './OutsideSynth';
@@ -112,5 +113,5 @@ export class Lookout {
 }
 
 function hireWorker(): OutsideWorker {
-  return new Worker(new URL('./outsideWorker.ts', import.meta.url), { type: 'module' });
+  return hire('outside');
 }

@@ -1,4 +1,5 @@
 import type { DoorSide } from '../../world/line';
+import { hire } from '../files';
 import type { Samples } from './sound';
 import type { CrewedStation, Cue } from './timetable';
 import { VOICE_RATE } from './voice';
@@ -91,5 +92,5 @@ export class Booth {
 }
 
 function hireCrew(): CrewWorker {
-  return new Worker(new URL('./crewWorker.ts', import.meta.url), { type: 'module' });
+  return hire('crew');
 }

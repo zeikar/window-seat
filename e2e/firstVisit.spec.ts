@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
 
@@ -192,10 +192,27 @@ test.describe('at 640×360', () => {
     await expect(page.locator('#settings-status')).toHaveText('Reload for sound');
     await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'false');
     expect(await session()).toBe('playback');
-    // The seed is in the URL and the choice is kept: the same line comes back, its sound with the first gesture.
-    await page.evaluate(() => Object.assign(window, { __before: true }));
-    await reload.click();
-    await expect.poll(() => page.evaluate(() => '__before' in window).catch(() => true), RENDER_WAIT).toBe(false);
+    // The seed is in the URL and the choice is kept: the same line comes back, its sound with the first gesture. The sound
+    // pressed again does as its words do.
+    for (const words of [true, false]) {
+      await page.evaluate(() => Object.assign(window, { __before: true }));
+      await (words ? reload.click() : page.keyboard.press('m'));
+      await expect.poll(() => page.evaluate(() => '__before' in window).catch(() => true), RENDER_WAIT).toBe(false);
+      await pictured(page);
+      if (words) {
+        await page.keyboard.press('m');
+        await expect(reload).toBeVisible();
+        // Where there is no page either, the ride goes on.
+        const away = (route: Route) => (route.request().method() === 'HEAD' ? route.abort() : route.fallback());
+        await page.route('**/*', away);
+        const asked = page.waitForEvent('requestfailed', (request) => request.method() === 'HEAD');
+        await page.keyboard.press('m');
+        await asked;
+        await expect(reload).toBeVisible();
+        await waitFrames(page, 2);
+        await page.unroute('**/*', away);
+      }
+    }
     expect(await page.evaluate(() => localStorage.getItem('window-seat.sound'))).toBe('on');
     // A rider who has chosen is told no more that there is sound.
     await pictured(page);

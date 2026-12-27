@@ -24,7 +24,7 @@ export interface SoundSettingOptions {
    * fetched: Safari would keep a context silent that is made later. It may throw.
    */
   readonly open: () => AudioContext;
-  /** Fetches and makes the ride's sound, silent yet; `lost` is to be called if it goes off by itself. */
+  /** Fetches and makes the ride's sound, with all the code it will ever need, silent yet; `lost` is to be called if it goes off by itself. */
   readonly load: (lost: () => void) => Promise<SettableSound>;
   readonly storage?: SoundStorage | null;
 }
@@ -43,7 +43,7 @@ export function playAsMedia(nav: object): void {
 /**
  * The sound as the controls know it. A sound left on last time is only `waiting` at first, as a
  * browser lets a page sound from a gesture alone: the rider's first one, whatever it is for, brings
- * it back ({@link wake}).
+ * it back ({@link wake}). Its code can be fetched ahead for it ({@link prepare}).
  *
  * The ride never waits for it. Where the browser can't, or the code can't be fetched, it is off
  * again; what is kept is the rider's choice, never a failure. Code that could not be fetched is told
@@ -117,6 +117,14 @@ export class SoundSetting {
     return this.isOn && (this.sound?.revive() ?? false);
   }
 
+  /**
+   * Fetches the sound ahead for a rider who had it on last time, so that no deploy can take it away (#265). One that can't be had
+   * now is asked for again when it is turned on.
+   */
+  async prepare(): Promise<void> {
+    if (this.isWaiting) await this.fetch().catch(() => {});
+  }
+
   /** Any gesture of the rider's: brings back a sound that waits for one. */
   wake(): void {
     if (this.isWaiting) this.turnOn();
@@ -146,20 +154,16 @@ export class SoundSetting {
     this.tell();
     this.start().catch((error: unknown) => {
       console.warn('window-seat: no sound', error);
-      // The code itself, or (as the browser tells it) the worklet it fetches at each start.
-      const unfetched = this.sound ? (error as Partial<Error> | null)?.name === 'AbortError' : this.loading !== null;
-      if (this.isOn && unfetched) this.isMissing = true;
-      // The next press fetches it again.
-      if (!this.sound) this.loading = null;
       this.lose();
     });
   }
 
   private async start(): Promise<void> {
     this.context = this.options.open();
-    this.loading ??= this.options.load(() => this.lose());
-    const sound = await this.loading;
-    this.sound = sound;
+    const sound = await this.fetch().catch((error: unknown) => {
+      this.isMissing = this.isOn;
+      throw error;
+    });
     const { context } = this;
     // Turned off while it was fetched, or on once more and begun already.
     if (!context) return;
@@ -167,6 +171,18 @@ export class SoundSetting {
     sound.volume = VOLUME_GAINS[this.level];
     sound.paused = this.held;
     await sound.start(context);
+  }
+
+  /** The sound, fetched once; after a failure the next call tries again. */
+  private fetch(): Promise<SettableSound> {
+    this.loading ??= this.options.load(() => this.lose()).then(
+      (sound) => (this.sound = sound),
+      (error: unknown) => {
+        this.loading = null;
+        throw error;
+      },
+    );
+    return this.loading;
   }
 
   private turnOff(): void {

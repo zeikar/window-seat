@@ -58,7 +58,7 @@ class FakeTrain extends FakeNode {
 }
 
 /** How the next contexts behave. */
-let browser: { load: () => Promise<void>; blocked: boolean; peak: number };
+let browser: { load: () => Promise<void>; blocked: boolean; peak: number; refuses?: boolean };
 let contexts: FakeContext[];
 
 class FakeContext extends EventTarget {
@@ -73,6 +73,7 @@ class FakeContext extends EventTarget {
   wakes = 0;
   constructor() {
     super();
+    if (browser.refuses) throw new Error('no context');
     contexts.push(this);
   }
   resume(): Promise<void> {
@@ -563,6 +564,23 @@ describe('RideSound', () => {
       browser.load = () => Promise.reject(new Error('gone'));
       await wait(6);
       expect([sound.on, lost]).toEqual([false, 1]);
+    });
+
+    it('comes on again at the next press, where the browser would open no context to make it anew', async () => {
+      const sound = make();
+      await sound.start();
+      browser.peak = 0;
+      browser.refuses = true;
+      await wait(6);
+      expect([sound.on, lost]).toEqual([false, 1]);
+      browser.refuses = false;
+      browser.peak = 0.1;
+      const opened = new FakeContext() as unknown as AudioContext;
+      await sound.start(opened);
+      expect(sound.on).toBe(true);
+      // One more that is not needed is not left open.
+      await sound.start(new FakeContext() as unknown as AudioContext);
+      expect(contexts.map((c) => c.state)).toEqual(['closed', 'running', 'closed']);
     });
 
     it('keeps waking one asleep, and at a gesture makes one anew that would not wake', async () => {

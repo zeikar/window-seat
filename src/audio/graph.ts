@@ -2,13 +2,13 @@ import { CROSSING_BLINK_PERIOD_S, SOUND_SYNC } from '../config';
 import { createRandom } from '../sim/random';
 import type { Weather } from '../sim/Weather';
 import { TAU } from './dsp';
+import { fileUrl } from './files';
 import { limit } from './limit';
 import { createTold, holdMotion, predictMotion, predictStood, RideClock, type SoundingRide, type Told } from './motion';
 import type { Word } from './outside/OutsideSynth';
 import type { Crossing } from './outside/scenery';
 import { CABIN, EARS, MIX, ROLLING } from './tone';
 import { BLOCK } from './TrainSynth';
-import workletUrl from './trainWorklet?worker&url';
 
 // The sound's graph, the same in a live AudioContext and in an OfflineAudioContext:
 //
@@ -65,7 +65,7 @@ export class SoundGraph {
   }
 
   static async build(context: BaseAudioContext, options: SoundGraphOptions): Promise<SoundGraph> {
-    await context.audioWorklet.addModule(workletUrl);
+    await context.audioWorklet.addModule(fileUrl('train'));
     const train = new AudioWorkletNode(context, 'window-seat-train', {
       numberOfInputs: 0,
       outputChannelCount: [2],

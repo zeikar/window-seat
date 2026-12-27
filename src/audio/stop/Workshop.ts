@@ -1,3 +1,4 @@
+import { hire } from '../files';
 import type { StopRequest, StopSounds } from './stage';
 import type { StopMaker } from './Stops';
 
@@ -64,5 +65,5 @@ export class Workshop implements StopMaker {
 }
 
 function hireWorker(): StopWorker {
-  return new Worker(new URL('./stopWorker.ts', import.meta.url), { type: 'module' });
+  return hire('stops');
 }
