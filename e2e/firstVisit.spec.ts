@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
 
@@ -202,6 +202,15 @@ test.describe('at 640×360', () => {
       if (words) {
         await page.keyboard.press('m');
         await expect(reload).toBeVisible();
+        // Where there is no page either, the ride goes on.
+        const away = (route: Route) => (route.request().method() === 'HEAD' ? route.abort() : route.fallback());
+        await page.route('**/*', away);
+        const asked = page.waitForEvent('requestfailed', (request) => request.method() === 'HEAD');
+        await page.keyboard.press('m');
+        await asked;
+        await expect(reload).toBeVisible();
+        await waitFrames(page, 2);
+        await page.unroute('**/*', away);
       }
     }
     expect(await page.evaluate(() => localStorage.getItem('window-seat.sound'))).toBe('on');
