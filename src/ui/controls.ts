@@ -1115,6 +1115,11 @@ export function installControls(options: ControlsOptions): Controls {
     },
     toggleSound() {
       if (!sound) return;
+      // It says that a reload may bring the sound: pressed again, it does so, unless there is no page to be had.
+      if (sound.missing && win.navigator.onLine !== false) {
+        win.location.reload();
+        return;
+      }
       // Silent though it says on, it is the sound that is asked for.
       if (!sound.revive()) sound.toggle();
       endFirstShowing();

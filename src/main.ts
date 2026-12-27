@@ -235,7 +235,7 @@ sky.update(0, engine.camera, engine.ride.distance);
 skyLight.attach(engine.renderer, initialPreset);
 setSurfaceQuality(look, initialPreset, skyLight.envMap(initialPreset));
 // The ride's sound (#161), the guard's voice in it (#163), the stations' own sounds (#164) and what passes outside (#162), off until the
-// rider turns it on: only then is its code fetched. The ride never waits for it. A frozen view is a paused one.
+// rider turns it on: only then is its code fetched, or once the ride is drawn if it was on last time. The ride never waits for it. A frozen view is a paused one.
 const sound = new SoundSetting({
   storage,
   open: () => {
@@ -243,7 +243,7 @@ const sound = new SoundSetting({
     return new AudioContext();
   },
   load: async (lost) => {
-    const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard')]);
+    const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null };
     const fireworks = { time: () => world.time, shown: () => shownUnder(look.uniforms.uStars.value), calm: () => motion.reduced };
@@ -359,6 +359,7 @@ const quality = new Quality({
 if (measuring) {
   void import('./measure/run').then(({ startMeasuring }) => startMeasuring({ engine, world, sun, skyLight, setPreset: applyPreset }));
 } else {
+  void pictured.then(() => sound.prepare());
   installControls({
     ride: engine,
     quality,

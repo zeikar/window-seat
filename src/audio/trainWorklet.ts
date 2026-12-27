@@ -5,7 +5,7 @@ import { RideSynth } from './RideSynth';
 import { BLOCK } from './TrainSynth';
 
 // The audio thread's side of the train and of what it passes: hands RideSynth the motion the page last told, as
-// AudioParams, and plays what it makes. Loaded with `?worker&url` (graph.ts), as its own file.
+// AudioParams, and plays what it makes. Built as its own file (files.ts).
 
 // The worklet's global scope, which TypeScript's DOM library leaves out.
 declare const sampleRate: number;

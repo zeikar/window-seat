@@ -192,10 +192,18 @@ test.describe('at 640×360', () => {
     await expect(page.locator('#settings-status')).toHaveText('Reload for sound');
     await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'false');
     expect(await session()).toBe('playback');
-    // The seed is in the URL and the choice is kept: the same line comes back, its sound with the first gesture.
-    await page.evaluate(() => Object.assign(window, { __before: true }));
-    await reload.click();
-    await expect.poll(() => page.evaluate(() => '__before' in window).catch(() => true), RENDER_WAIT).toBe(false);
+    // The seed is in the URL and the choice is kept: the same line comes back, its sound with the first gesture. The sound
+    // pressed again does as its words do.
+    for (const words of [true, false]) {
+      await page.evaluate(() => Object.assign(window, { __before: true }));
+      await (words ? reload.click() : page.keyboard.press('m'));
+      await expect.poll(() => page.evaluate(() => '__before' in window).catch(() => true), RENDER_WAIT).toBe(false);
+      await pictured(page);
+      if (words) {
+        await page.keyboard.press('m');
+        await expect(reload).toBeVisible();
+      }
+    }
     expect(await page.evaluate(() => localStorage.getItem('window-seat.sound'))).toBe('on');
     // A rider who has chosen is told no more that there is sound.
     await pictured(page);
