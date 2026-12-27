@@ -120,7 +120,7 @@ function setup(settings = QUALITY_PRESETS.high.shafts) {
 }
 
 describe('sun shafts: the pass', () => {
-  it('reads ?shafts=0 as off; is on High and up only, at a quarter and half the frame, 32 and 48 taps', () => {
+  it('reads ?shafts=0 as off; is on High and up only, at a quarter of the frame, 32 and 48 taps', () => {
     expect(shaftsParam('?shafts=0')).toBe(false);
     expect(shaftsParam('?shafts=1')).toBeNull();
     expect((['low', 'medium', 'high', 'ultra'] as const).map((p) => hasShafts(QUALITY_PRESETS[p].shafts))).toEqual([false, false, true, true]);
@@ -179,7 +179,7 @@ describe('sun shafts: the pass', () => {
     expect(draws).toHaveLength(100);
     expect(pass.targets).toEqual(targets);
     expect(blur.version).toBe(version);
-    pass.configure(QUALITY_PRESETS.ultra.shafts);
+    pass.configure({ resolution: 0.5, taps: 48 });
     expect(pass.targets).toEqual(targets);
     expect([targets[0]!.width, targets[0]!.height]).toEqual([640, 360]);
     expect(blur.defines.TAPS).toBe('48');

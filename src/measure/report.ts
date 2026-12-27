@@ -1,7 +1,7 @@
 import { AUTO_QUALITY_GPU_BUDGET_MS, FPS_CAP } from '../config';
 import type { ReferenceViewName } from '../referenceViews';
 import type { QualityPreset } from '../render/quality';
-import type { PassName } from './plan';
+import type { PassName, PassPreset } from './plan';
 import type { Cost, HeldSource, Pace, Summary } from './sampling';
 
 // What a measuring run found, and its text: Markdown to paste into an issue.
@@ -38,9 +38,17 @@ export interface MeasureReport {
   /** Why the run ended early; null when it finished. */
   readonly failed: string | null;
   readonly auto: AutoResult | null;
-  readonly views: readonly { readonly preset: QualityPreset; readonly view: ReferenceViewName; readonly time: Summary }[];
-  /** High's passes; a null cost where this GPU doesn't draw the pass. */
-  readonly passes: readonly { readonly pass: PassName; readonly view: ReferenceViewName; readonly cost: Cost | null }[];
+  readonly views: readonly { readonly preset: QualityPreset; readonly view: ReferenceViewName; readonly time: Summary; readonly wall: Summary }[];
+  /** What passes cost, by the timer and by the clock; null where this GPU doesn't draw the pass. */
+  readonly passes: readonly {
+    readonly preset: PassPreset;
+    readonly pass: PassName;
+    readonly view: ReferenceViewName;
+    readonly cost: Cost | null;
+    readonly wall: Cost | null;
+  }[];
+  /** High at the paddies, by its levels of bloom. */
+  readonly bloom: readonly { readonly levels: number; readonly time: Summary; readonly wall: Summary }[];
   readonly rides: readonly { readonly preset: QualityPreset; readonly gpu: Summary; readonly pace: Pace }[];
 }
 
@@ -66,6 +74,9 @@ const table = (names: number, head: readonly string[], rows: readonly (readonly 
 export function formatReport(r: MeasureReport): string {
   const gpu = r.source === 'gpu';
   const clock = gpu ? 'GPU time' : 'CPU estimate';
+  // By the CPU a held frame's time is the clock's already.
+  const clockHead = gpu ? ['clock p50', 'clock p90'] : [];
+  const clockCells = (wall: Summary): string[] => (gpu ? [ms(wall.p50), ms(wall.p90)] : []);
   const out: string[] = ['### Window Seat: measured frame times', ''];
 
   if (r.failed !== null) out.push(`**This run is unfinished.** It stopped with: ${plain(r.failed)}`, '');
@@ -79,7 +90,7 @@ export function formatReport(r: MeasureReport): string {
     );
   }
 
-  out.push(`- Times: ${gpu ? "GPU timer (the GPU's own time for each frame)" : 'no GPU timer, CPU estimate only'}`);
+  out.push(`- Times: ${gpu ? "GPU timer, and the clock from a frame's start until the GPU was done with it" : 'no GPU timer, CPU estimate only'}`);
   out.push(`- GPU: ${plain(r.gpu)}`);
   out.push(`- Browser: ${plain(r.browser)}`);
   out.push(`- Window: ${r.window.width}×${r.window.height} CSS px, device pixel ratio ${trim(r.window.ratio)}`);
@@ -92,6 +103,13 @@ export function formatReport(r: MeasureReport): string {
     `- Tab hidden: ${r.hidden === 0 ? 'never' : `${r.hidden} ${r.hidden === 1 ? 'time' : 'times'}; each time the step under way was measured again from its start`}`,
   );
   if (r.auto) out.push(`- Auto picks: ${autoText(r.auto)}`);
+  const over = overReads(r);
+  if (over.length > 0) {
+    out.push(
+      `- **The GPU timer reads too high here**: more than the whole frame took by the clock, ${over.join('; ')}. ` +
+        'It counts work that overlapped twice. There the clock is the most the GPU can have taken.',
+    );
+  }
   const verdict = highVerdict(r);
   if (verdict !== null) out.push(`- ${verdict}`);
 
@@ -101,24 +119,35 @@ export function formatReport(r: MeasureReport): string {
     out.push(
       ...table(
         2,
-        ['preset', 'view', 'p50', 'p90', 'samples'],
-        r.views.map(({ preset, view, time }) => [PRESET_LABELS[preset], view, ms(time.p50), ms(time.p90), time.samples]),
+        ['preset', 'view', 'p50', 'p90', ...clockHead, 'samples'],
+        r.views.map(({ preset, view, time, wall }) => [PRESET_LABELS[preset], view, ms(time.p50), ms(time.p90), ...clockCells(wall), time.samples]),
       ),
     );
   }
 
   if (r.passes.length > 0) {
-    out.push('', `#### What High's passes cost: ${clock} (ms)`, '');
+    out.push('', `#### What the passes cost: ${clock} (ms)`, '');
     out.push(`${FPS_CAP} fps cap off. Blocks of frames with and without the pass take turns; the cost is the median difference over the rounds.`, '');
     out.push(
       ...table(
-        2,
-        ['pass', 'view', 'cost', 'lowest to highest round', 'rounds'],
-        r.passes.map(({ pass, view, cost }) => {
-          if (cost === null) return [PASS_LABELS[pass], view, 'not drawn here', '–', 0];
-          const clear = cost.low > 0 ? '' : ' (not clear of the noise)';
-          return [PASS_LABELS[pass], view, ms(cost.median) + clear, `${ms(cost.low)} to ${ms(cost.high)}`, cost.rounds];
+        3,
+        ['preset', 'pass', 'view', 'cost', 'lowest to highest round', ...(gpu ? ['by the clock', 'lowest to highest round'] : []), 'rounds'],
+        r.passes.map(({ preset, pass, view, cost, wall }) => {
+          const names = [PRESET_LABELS[preset], PASS_LABELS[pass], view];
+          return [...names, ...costCells(cost), ...(gpu ? costCells(wall) : []), cost?.rounds ?? 0];
         }),
+      ),
+    );
+  }
+
+  if (r.bloom.length > 0) {
+    out.push('', `#### High at the paddies, by its levels of bloom: ${clock} per frame (ms)`, '');
+    out.push(`${FPS_CAP} fps cap off. A level is two render passes: a jump in the GPU timer that the clock doesn't show is the timer's.`, '');
+    out.push(
+      ...table(
+        1,
+        ['levels', 'p50', 'p90', ...clockHead, 'samples'],
+        r.bloom.map(({ levels, time, wall }) => [levels, ms(time.p50), ms(time.p90), ...clockCells(wall), time.samples]),
       ),
     );
   }
@@ -130,13 +159,13 @@ export function formatReport(r: MeasureReport): string {
         (gpu ? ' A laptop GPU slows its clock when the cap leaves it idle, so these GPU times can read higher than the ones above.' : ''),
       '',
     );
-    const head = ['preset', 'frames per second', 'late frames', 'longest gap (ms)'];
+    const head = ['preset', 'frames per second', 'late frames', 'changes of pace', 'longest gap (ms)'];
     out.push(
       ...table(
         1,
         gpu ? [...head, 'GPU p50 (ms)', 'GPU p90 (ms)', 'GPU samples'] : head,
         r.rides.map(({ preset, pace, gpu: time }) => {
-          const row = [PRESET_LABELS[preset], Number.isFinite(pace.fps) ? pace.fps.toFixed(1) : '–', `${pace.late} of ${pace.frames}`, ms(pace.longest)];
+          const row = [PRESET_LABELS[preset], Number.isFinite(pace.fps) ? pace.fps.toFixed(1) : '–', `${pace.late} of ${pace.frames}`, pace.changes, ms(pace.longest)];
           return gpu ? [...row, ms(time.p50), ms(time.p90), time.samples] : row;
         }),
       ),
@@ -145,16 +174,51 @@ export function formatReport(r: MeasureReport): string {
   return `${out.join('\n')}\n`;
 }
 
-/** High's gate (#71): its worst p90 over the reference views against its budget; null where the run can't tell. */
+/** A pass's cost and its spread, or that it isn't drawn. */
+function costCells(cost: Cost | null): string[] {
+  if (cost === null) return ['not drawn here', '–'];
+  return [ms(cost.median) + (cost.low > 0 ? '' : ' (not clear of the noise)'), `${ms(cost.low)} to ${ms(cost.high)}`];
+}
+
+/** Whether the timer's median frame took longer than the clock's: it can't have. */
+const overRead = (time: Summary, wall: Summary): boolean => time.p50 > wall.p50;
+
+/** Where the timer read more than the frames took: the standing views by preset, and the rides by their frames' pace. */
+function overReads(r: MeasureReport): string[] {
+  if (r.source !== 'gpu') return [];
+  const found: string[] = [];
+  for (const preset of new Set(r.views.map((v) => v.preset))) {
+    const views = r.views.filter((v) => v.preset === preset);
+    const over = views.filter((v) => overRead(v.time, v.wall)).map((v) => v.view);
+    if (over.length > 0) found.push(`${PRESET_LABELS[preset]} at ${over.length === views.length ? 'every view' : over.join(', ')}`);
+  }
+  const rides = r.rides.filter(({ gpu, pace }) => gpu.p50 > 1000 / pace.fps).map(({ preset }) => PRESET_LABELS[preset]);
+  if (rides.length > 0) found.push(`${rides.join(' and ')} riding`);
+  return found;
+}
+
+/**
+ * High's gate (#71): its worst p90 over the reference views against its budget; null where the run
+ * can't tell. A view over it by a timer that reads too high there is not over it for sure: within it
+ * where the clock is, and unknown elsewhere.
+ */
 function highVerdict(r: MeasureReport): string | null {
   const views = r.views.filter((v) => v.preset === 'high');
   if (r.source !== 'gpu' || r.short || r.failed !== null || views.length === 0) return null;
   const budget = AUTO_QUALITY_GPU_BUDGET_MS.high;
   const empty = views.filter((v) => v.time.samples === 0).map((v) => v.view);
   if (empty.length > 0) return `High's budget of ${budget} ms: can't tell, nothing was timed at ${empty.join(', ')}`;
-  const worst = views.reduce((a, b) => (b.time.p90 > a.time.p90 ? b : a));
-  const over = views.filter((v) => v.time.p90 > budget).map((v) => v.view);
-  return `High's budget of ${budget} ms: ${over.length === 0 ? 'within it at every view' : `over it at ${over.join(', ')}`} (worst p90 ${ms(worst.time.p90)} ms, ${worst.view})`;
+  // No more than the clock's: the GPU's own time is under both.
+  const most = (v: (typeof views)[number]): number => Math.min(v.time.p90, v.wall.p90);
+  const worst = views.reduce((a, b) => (most(b) > most(a) ? b : a));
+  const beyond = views.filter((v) => most(v) > budget);
+  const over = beyond.filter((v) => !overRead(v.time, v.wall)).map((v) => v.view);
+  const unknown = beyond.filter((v) => overRead(v.time, v.wall)).map((v) => v.view);
+  const verdicts = [
+    ...(over.length > 0 ? [`over it at ${over.join(', ')}`] : []),
+    ...(unknown.length > 0 ? [`can't tell at ${unknown.join(', ')}, where the timer reads too high and the clock is over it`] : []),
+  ];
+  return `High's budget of ${budget} ms: ${verdicts.join('; ') || 'within it at every view'} (worst p90 ${ms(most(worst))} ms at most, ${worst.view})`;
 }
 
 function autoText({ from, to, moves, seconds }: AutoResult): string {

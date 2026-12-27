@@ -67,13 +67,14 @@ describe('the preset table', () => {
     expect(row((n) => PRESETS[n].pmremSize)).toEqual([0, 64, 128, 256]);
     expect(row((n) => PRESETS[n].envSpecular)).toEqual([false, true, true, true]);
     expect(row((n) => PRESETS[n].normalMaps)).toEqual([false, true, true, true]);
-    expect(row((n) => PRESETS[n].gtao.resolution)).toEqual([0, 0.5, 0.5, 1]);
+    expect(row((n) => PRESETS[n].gtao.resolution)).toEqual([0, 0.5, 0.5, 0.5]);
+    expect(row((n) => PRESETS[n].gtao.directions)).toEqual([0, 8, 12, 16]);
     expect(row((n) => PRESETS[n].bloom.levels)).toEqual([0, 4, 5, 6]);
     expect(row((n) => PRESETS[n].shafts)).toEqual([
       { resolution: 0, taps: 0 },
       { resolution: 0, taps: 0 },
       { resolution: 0.25, taps: 32 },
-      { resolution: 0.5, taps: 48 },
+      { resolution: 0.25, taps: 48 },
     ]);
     expect(row((n) => PRESETS[n].water.reflection)).toEqual([0, 0.25, 0.5, 0.5]);
     expect(row((n) => PRESETS[n].grass.rangeM)).toEqual([0, 50, 100, 150]);

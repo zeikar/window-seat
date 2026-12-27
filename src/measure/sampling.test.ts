@@ -36,7 +36,10 @@ describe('statistics', () => {
     // A 144 Hz display under the cap: 13.9 and 20.8 ms in turn, none of them late.
     expect(summarizePace([13.9, 20.8, 13.9, 20.8], slot).late).toBe(0);
     const pace = summarizePace([10, 10, 50, 30], slot);
-    expect(pace).toEqual({ fps: 40, frames: 4, late: 2, longest: 50 });
+    expect(pace).toEqual({ fps: 40, frames: 4, late: 2, longest: 50, changes: 1 });
+    // 30 fps: even, and with single refreshes among the double ones.
+    expect(summarizePace([33.3, 33.3, 33.3, 33.3], slot)).toMatchObject({ late: 4, changes: 0 });
+    expect(summarizePace([33.3, 16.7, 33.3, 33.3, 16.7], slot)).toMatchObject({ late: 3, changes: 3 });
   });
 });
 
@@ -58,7 +61,7 @@ describe('Settling', () => {
 });
 
 /** A made-up renderer: `frame(i)` is the time and the programs of its i-th frame, each taking its time. */
-function made(frame: (i: number) => { ms: number | null; programs?: number }): FrameSource & { drawn: number } {
+function made(frame: (i: number) => { ms: number | null; wall?: number; programs?: number }): FrameSource & { drawn: number } {
   let clock = 0;
   let programs = 1;
   const source = {
@@ -67,7 +70,7 @@ function made(frame: (i: number) => { ms: number | null; programs?: number }): F
     time: async () => {
       const f = frame(source.drawn++);
       programs = f.programs ?? programs;
-      clock += f.ms ?? 10;
+      clock += f.wall ?? f.ms ?? 10;
       return f.ms;
     },
     programs: () => programs,
@@ -82,20 +85,26 @@ describe('sampleFrames', () => {
   it('leaves out the slow frames in which programs compile, whenever they come', async () => {
     // Compiling at frames 0 and 1, and once more at frame 5, between settled frames.
     const source = made((i) => ({ ms: i < 2 || i === 5 ? 300 : 10, programs: i < 1 ? 1 : i < 5 ? 2 : 3 }));
-    expect(await sampleFrames(source, spec)).toEqual([10, 10, 10, 10]);
+    expect((await sampleFrames(source, spec)).times).toEqual([10, 10, 10, 10]);
     expect(source.drawn).toBe(11);
   });
 
   it('leaves out frames whose time cannot be trusted, and times others in their place', async () => {
     const source = made((i) => ({ ms: i % 2 ? null : 10 + i }));
-    expect(await sampleFrames(source, spec)).toEqual([14, 16, 18, 20]);
+    expect((await sampleFrames(source, spec)).times).toEqual([14, 16, 18, 20]);
   });
 
   it('goes on for the time asked, and gives up at the most', async () => {
-    expect(await sampleFrames(made(() => ({ ms: 10 })), { ...spec, ms: 200 })).toHaveLength(20);
-    expect(await sampleFrames(made(() => ({ ms: 400 })), spec)).toHaveLength(3);
+    expect((await sampleFrames(made(() => ({ ms: 10 })), { ...spec, ms: 200 })).times).toHaveLength(20);
+    expect((await sampleFrames(made(() => ({ ms: 400 })), spec)).times).toHaveLength(3);
     // No good time ever: it ends, with nothing.
-    expect(await sampleFrames(made(() => ({ ms: null })), spec)).toEqual([]);
+    expect(await sampleFrames(made(() => ({ ms: null })), spec)).toEqual({ times: [], walls: [] });
+  });
+
+  it('gives each frame the time the clock saw too, whatever the timer said', async () => {
+    // A timer that counts overlapping work twice: 20 ms for frames that took 13.
+    const source = made((i) => ({ ms: i % 2 ? null : 20, wall: 13 }));
+    expect(await sampleFrames(source, spec)).toEqual({ times: [20, 20, 20, 20], walls: [13, 13, 13, 13] });
   });
 });
 
@@ -105,10 +114,12 @@ describe('pairedCosts', () => {
     const switches: boolean[] = [];
     // The clock slows by 0.01 ms a frame, 2 ms over the run: more than the 0.5 ms cost.
     const source = made((i) => ({ ms: 8 + (on ? 0.5 : 0) + i * 0.01 }));
-    const costs = await pairedCosts(source, spec, 8, (state) => {
+    const { times: costs, walls } = await pairedCosts(source, spec, 8, (state) => {
       on = state;
       switches.push(state);
     });
+    // This timer and the clock agree.
+    walls.forEach((wall, i) => expect(wall).toBeCloseTo(costs[i]!, 6));
     expect(costs).toHaveLength(8);
     const cost = summarizeCosts(costs);
     // Rounds err by the drift in turns either way, so their mean is the cost and their spread shows it.
@@ -118,6 +129,14 @@ describe('pairedCosts', () => {
     expect(cost.high).toBeGreaterThan(0.5);
     // With, without, without, with: one switch a round, and it ends switched on.
     expect(switches).toEqual([false, true, false, true, false, true, false, true]);
+  });
+
+  it('tells what a pass costs by the clock from what a timer that counts twice says', async () => {
+    let on = true;
+    const source = made(() => (on ? { ms: 20, wall: 13 } : { ms: 11.5, wall: 12.5 }));
+    const costs = await pairedCosts(source, spec, 2, (state) => (on = state));
+    expect(costs.times).toEqual([8.5, 8.5]);
+    expect(costs.walls).toEqual([0.5, 0.5]);
   });
 
   it('puts the pass back when it is interrupted', async () => {
