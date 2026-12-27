@@ -6,6 +6,11 @@ import { selectQuantile } from '../render/autoQuality';
 // A frame is drawn, waited for, and only then the next is drawn. That keeps the GPU busy, so a
 // laptop's stays at its working clock, and never has two frames overlapping on it: on a tiled GPU
 // (Apple's) the next frame's vertices run beside this one's pixels, and each would count the other.
+//
+// Within one frame that can still happen: Chrome's Metal backend (ANGLE) adds up the times of the
+// command buffers a frame was cut into, overlaps and all, so a heavy frame's query can read higher
+// than the whole frame took (#263). So each held frame is timed by the clock too, from its start
+// until its result was in: the GPU never needed longer than that.
 
 /** Where held frames' times come from: the GPU's timer queries, or the CPU's clock up to a read-back. */
 export type HeldSource = 'gpu' | 'cpu';
@@ -145,10 +150,17 @@ export interface FrameSource {
   now(): number;
 }
 
-/** Time frames as `spec` says: the times (ms) of the settled ones. */
-export async function sampleFrames(frames: FrameSource, spec: SampleSpec): Promise<number[]> {
+/** What was timed: each frame's time by the timer and by the clock (ms), in step. */
+export interface Samples {
+  readonly times: readonly number[];
+  readonly walls: readonly number[];
+}
+
+/** Time frames as `spec` says: the settled ones. */
+export async function sampleFrames(frames: FrameSource, spec: SampleSpec): Promise<Samples> {
   const settling = new Settling(spec, frames.now());
   const times: number[] = [];
+  const walls: number[] = [];
   let from = Number.NaN;
   for (;;) {
     const before = frames.now();
@@ -156,10 +168,13 @@ export async function sampleFrames(frames: FrameSource, spec: SampleSpec): Promi
     const now = frames.now();
     if (settling.frame(now, frames.programs(), frames.busy())) {
       if (Number.isNaN(from)) from = before;
-      if (ms !== null) times.push(ms);
+      if (ms !== null) {
+        times.push(ms);
+        walls.push(now - before);
+      }
     }
     const taken = now - from;
-    if ((times.length >= spec.frames && taken >= spec.ms) || taken >= spec.maxMs) return times;
+    if ((times.length >= spec.frames && taken >= spec.ms) || taken >= spec.maxMs) return { times, walls };
   }
 }
 
@@ -167,35 +182,39 @@ export async function sampleFrames(frames: FrameSource, spec: SampleSpec): Promi
  * The cost (ms) of something that can be switched off: over `rounds` pairs of blocks of frames,
  * each pair's median with it less its median without. The pairs run with, without, without, with,
  * and so on, so that a clock that drifts one way favours neither side. `set` switches it, and it
- * ends on. A round that timed nothing on a side is left out.
+ * ends on. A round that timed nothing on a side is left out. By the timer and by the clock.
  */
 export async function pairedCosts(
   frames: FrameSource,
   spec: SampleSpec,
   rounds: number,
   set: (on: boolean) => void,
-): Promise<number[]> {
-  const costs: number[] = [];
+): Promise<Samples> {
+  const times: number[] = [];
+  const walls: number[] = [];
   let state = true;
-  const block = async (on: boolean): Promise<number> => {
+  const block = async (on: boolean): Promise<{ time: number; wall: number }> => {
     if (on !== state) {
       state = on;
       set(on);
     }
-    return quantile(await sampleFrames(frames, spec), 0.5);
+    const samples = await sampleFrames(frames, spec);
+    return { time: quantile(samples.times, 0.5), wall: quantile(samples.walls, 0.5) };
   };
   try {
     for (let round = 0; round < rounds; round++) {
       const first = round % 2 === 0;
       const a = await block(first);
       const b = await block(!first);
-      const cost = first ? a - b : b - a;
-      if (!Number.isNaN(cost)) costs.push(cost);
+      const [on, off] = first ? [a, b] : [b, a];
+      if (Number.isNaN(on.time - off.time)) continue;
+      times.push(on.time - off.time);
+      walls.push(on.wall - off.wall);
     }
   } finally {
     if (!state) set(true);
   }
-  return costs;
+  return { times, walls };
 }
 
 /** The `q` quantile (nearest rank), or NaN of nothing. */
@@ -232,14 +251,18 @@ export interface Pace {
   /** Frames that came more than half a slot late. */
   readonly late: number;
   readonly longest: number;
+  /** Times a late frame followed one on time, or the other way round: an even 30 fps has none, an uneven one many. */
+  readonly changes: number;
 }
 
 export function summarizePace(intervals: readonly number[], slotMs: number): Pace {
   const total = intervals.reduce((sum, ms) => sum + ms, 0);
+  const late = intervals.map((ms) => ms > 1.5 * slotMs);
   return {
     fps: total > 0 ? (intervals.length * 1000) / total : Number.NaN,
     frames: intervals.length,
-    late: intervals.filter((ms) => ms > 1.5 * slotMs).length,
+    late: late.filter(Boolean).length,
     longest: quantile(intervals, 1),
+    changes: late.filter((is, i) => i > 0 && is !== late[i - 1]).length,
   };
 }

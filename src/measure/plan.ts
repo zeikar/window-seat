@@ -5,12 +5,15 @@ import type { SampleSpec } from './sampling';
 // What a measuring run (`?measure`, #123) does and for how long. Its tunables are here and not in
 // config.ts, so that the ordinary page doesn't download them.
 
-/** The passes of High that can be left out, in the table's order. */
+/** The passes that can be left out of a frame, in the table's order. */
 export const PASSES = ['gtao', 'bloom', 'shafts', 'shadows'] as const;
 export type PassName = (typeof PASSES)[number];
 
 /** Where the ride of every preset starts (m): past the first station, through its village at cruise speed. */
 export const RIDE_FROM_M = 2440;
+
+/** The presets with every pass. */
+export type PassPreset = 'high' | 'ultra';
 
 export interface MeasurePlan {
   /** Too few frames to judge by: only for trying the run out (e2e and dev builds). */
@@ -19,12 +22,12 @@ export interface MeasurePlan {
   readonly views: readonly ReferenceViewName[];
   /** Frames timed at each view. */
   readonly view: SampleSpec;
-  /** High's passes are timed at these views: open paddies, and the station, which draws the most. */
-  readonly passViews: readonly ReferenceViewName[];
+  /** Whose passes are timed, at which views, over how many pairs of blocks (one with the pass, one without) each. */
+  readonly passes: readonly { readonly preset: PassPreset; readonly views: readonly ReferenceViewName[]; readonly rounds: number }[];
   /** The frames of one block, with or without a pass. */
   readonly block: SampleSpec;
-  /** Pairs of blocks (one with the pass, one without) per pass and view. */
-  readonly rounds: number;
+  /** High is timed with this many levels of bloom in turn, at the paddies; none to leave that out. */
+  readonly bloomLevels: readonly number[];
   readonly ride: { readonly warmMs: number; readonly ms: number };
   /** Auto's ride: at least `settleMs`, at most `ms` without a switch, and `afterMs` past its last one; null for none. */
   readonly auto: { readonly settleMs: number; readonly ms: number; readonly afterMs: number } | null;
@@ -35,10 +38,16 @@ export const FULL_PLAN: MeasurePlan = {
   presets: QUALITY_PRESET_NAMES,
   views: Object.keys(REFERENCE_VIEWS) as ReferenceViewName[],
   view: { warmFrames: 12, warmMs: 500, frames: 60, ms: 1500, maxMs: 4000 },
-  passViews: ['paddies', 'station'],
+  // High at open paddies, and at the station, which draws the most.
+  passes: [
+    { preset: 'high', views: ['paddies', 'station'], rounds: 6 },
+    { preset: 'ultra', views: ['paddies'], rounds: 4 },
+  ],
   // Long enough for the clock to come back up after a pass's programs are made again, which happens on one side only.
   block: { warmFrames: 4, warmMs: 120, frames: 12, ms: 0, maxMs: 1500 },
-  rounds: 6,
+  // Each level is two render passes. Where the timer drops at one step and the clock doesn't, that
+  // many passes are what cuts the frame's command buffer in two (sampling.ts).
+  bloomLevels: [5, 4, 3, 2],
   ride: { warmMs: 1500, ms: 7000 },
   // Auto (config.ts, AUTO_QUALITY_*) steps down after 4 s over budget and up after 12 s with room.
   auto: { settleMs: 8000, ms: 15_000, afterMs: 5000 },
@@ -50,9 +59,12 @@ export const SHORT_PLAN: MeasurePlan = {
   presets: ['low'],
   views: ['paddies', 'interior'],
   view: { warmFrames: 1, warmMs: 0, frames: 3, ms: 0, maxMs: 5000 },
-  passViews: ['paddies'],
+  passes: [
+    { preset: 'high', views: ['paddies'], rounds: 2 },
+    { preset: 'ultra', views: ['paddies'], rounds: 1 },
+  ],
   block: { warmFrames: 1, warmMs: 0, frames: 1, ms: 0, maxMs: 5000 },
-  rounds: 2,
+  bloomLevels: [5, 2],
   ride: { warmMs: 300, ms: 1000 },
   auto: null,
 };
@@ -72,14 +84,15 @@ export function measurePlan(search: string, testable: boolean): MeasurePlan {
 export type Step = { readonly ms: number } & (
   | { readonly kind: 'auto' }
   | { readonly kind: 'view'; readonly preset: QualityPreset; readonly view: ReferenceViewName }
-  | { readonly kind: 'pass'; readonly preset: 'high'; readonly pass: PassName; readonly view: ReferenceViewName }
+  | { readonly kind: 'pass'; readonly preset: PassPreset; readonly rounds: number; readonly pass: PassName; readonly view: ReferenceViewName }
+  | { readonly kind: 'bloom'; readonly preset: 'high' }
   | { readonly kind: 'ride'; readonly preset: QualityPreset }
 );
 
 /** What putting another preset in force takes (ms): its programs and targets. */
 const SWITCH_MS = 2000;
 /** A frame's length (ms) the estimates assume, the time between two included. */
-const FRAME_MS = 9;
+const FRAME_MS = { high: 14, ultra: 30 } as const;
 
 /** The run's steps, each with an estimate of its length (ms). Auto first, on a GPU as cool as a visit's. */
 export function planSteps(plan: MeasurePlan): Step[] {
@@ -89,11 +102,15 @@ export function planSteps(plan: MeasurePlan): Step[] {
     plan.views.forEach((view, i) => {
       steps.push({ kind: 'view', preset, view, ms: plan.view.warmMs + plan.view.ms + (i === 0 ? SWITCH_MS : 0) });
     });
-    if (preset === 'high') {
-      const block = Math.max(plan.block.warmMs, plan.block.warmFrames * FRAME_MS) + plan.block.frames * FRAME_MS;
-      for (const view of plan.passViews) {
-        for (const pass of PASSES) steps.push({ kind: 'pass', preset, pass, view, ms: 2 * plan.rounds * block });
+    for (const { preset: of, views, rounds } of plan.passes) {
+      if (of !== preset) continue;
+      const block = Math.max(plan.block.warmMs, plan.block.warmFrames * FRAME_MS[of]) + plan.block.frames * FRAME_MS[of];
+      for (const view of views) {
+        for (const pass of PASSES) steps.push({ kind: 'pass', preset: of, pass, view, rounds, ms: 2 * rounds * block });
       }
+    }
+    if (preset === 'high' && plan.bloomLevels.length > 0) {
+      steps.push({ kind: 'bloom', preset, ms: plan.bloomLevels.length * (plan.view.warmMs + plan.view.ms) });
     }
     steps.push({ kind: 'ride', preset, ms: plan.ride.warmMs + plan.ride.ms });
   }

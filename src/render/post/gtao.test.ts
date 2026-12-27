@@ -130,11 +130,12 @@ describe('GTAO', () => {
     pass.configure(QUALITY_PRESETS.high.gtao);
     expect(gtao.gtaoMaterial.version).toBe(version);
 
-    pass.configure(QUALITY_PRESETS.ultra.gtao);
-    expect(pass.aoSettings).toEqual(QUALITY_PRESETS.ultra.gtao);
+    const full = { resolution: 1, directions: 16 };
+    pass.configure(full);
+    expect(pass.aoSettings).toEqual(full);
     expect([gtao.gtaoRenderTarget, gtao.pdRenderTarget]).toEqual(targets);
     expect([gtao.gtaoRenderTarget.width, gtao.gtaoRenderTarget.height]).toEqual([1280, 720]);
-    expect(gtao.gtaoMaterial.defines.SAMPLES).toBe(QUALITY_PRESETS.ultra.gtao.directions);
+    expect(gtao.gtaoMaterial.defines.SAMPLES).toBe(full.directions);
     expect(gtao.gtaoMaterial.version).toBeGreaterThan(version);
     expect(gtao.pdMaterial.version).toBe(pdVersion);
 

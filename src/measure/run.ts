@@ -7,11 +7,11 @@ import { AUTO_PRESET, PRESETS, Quality, type QualityPreset } from '../render/qua
 import type { World } from '../render/World';
 import { REFERENCE_VIEWS, type ReferenceView, type ReferenceViewName } from '../referenceViews';
 import { MeasurePanel } from './panel';
-import { aboutTime, measurePlan, planSteps, remainingMs, RIDE_FROM_M, type MeasurePlan, type PassName, type Step } from './plan';
+import { aboutTime, measurePlan, planSteps, remainingMs, RIDE_FROM_M, type MeasurePlan, type PassName, type PassPreset, type Step } from './plan';
 import { formatReport, PASS_LABELS, PRESET_LABELS, type AutoResult, type MeasureReport } from './report';
 import { FrameTimer, pairedCosts, sampleFrames, summarize, summarizeCosts, summarizePace, type FrameSource } from './sampling';
 
-// `?measure` (#123): the page times every preset at the reference views, High's passes and a short
+// `?measure` (#123): the page times every preset at the reference views, High's and Ultra's passes and a short
 // ride per preset, and ends with one table to copy. Loaded only for that flag. Nothing is stored
 // and nothing leaves the page.
 //
@@ -76,6 +76,7 @@ class Run {
   private readonly drawn = new Map<QualityPreset, MeasureReport['drawn'][number]>();
   private readonly views: MeasureReport['views'][number][] = [];
   private readonly passes: MeasureReport['passes'][number][] = [];
+  private readonly bloom: MeasureReport['bloom'][number][] = [];
   private readonly rides: MeasureReport['rides'][number][] = [];
 
   constructor(target: MeasureTarget, plan: MeasurePlan) {
@@ -145,6 +146,7 @@ class Run {
       auto: this.auto,
       views: this.views,
       passes: this.passes,
+      bloom: this.bloom,
       rides: this.rides,
     };
   }
@@ -160,18 +162,46 @@ class Run {
       this.rides.push({ preset, ...(await this.ride()) });
       return;
     }
+    if (step.kind === 'bloom') {
+      this.bloom.push(...(await this.bloomLevels()));
+      return;
+    }
     const { view } = step;
     this.goTo(REFERENCE_VIEWS[view]);
     if (step.kind === 'view') {
-      this.views.push({ preset, view, time: summarize(await sampleFrames(this.frames, this.plan.view)) });
+      const { times, walls } = await sampleFrames(this.frames, this.plan.view);
+      this.views.push({ preset, view, time: summarize(times), wall: summarize(walls) });
       const { domElement: canvas } = this.target.engine.renderer;
       this.drawn.set(preset, { preset, width: canvas.width, height: canvas.height, ratio: this.target.engine.renderer.getPixelRatio() });
       return;
     }
-    const { pass } = step;
-    const set = this.passSwitch(pass);
-    const cost = set ? summarizeCosts(await pairedCosts(this.frames, this.plan.block, this.plan.rounds, set)) : null;
-    this.passes.push({ pass, view, cost });
+    const { pass, rounds } = step;
+    const set = this.passSwitch(step.preset, pass);
+    const costs = set ? await pairedCosts(this.frames, this.plan.block, rounds, set) : null;
+    this.passes.push({ preset: step.preset, pass, view, cost: costs && summarizeCosts(costs.times), wall: costs && summarizeCosts(costs.walls) });
+  }
+
+  /** High at the paddies with fewer and fewer levels of bloom, and its own again after; nothing where this GPU has no post. */
+  private async bloomLevels(): Promise<MeasureReport['bloom'][number][]> {
+    const { engine } = this.target;
+    const { post } = engine;
+    if (!post) return [];
+    this.goTo(REFERENCE_VIEWS.paddies);
+    const rows: MeasureReport['bloom'][number][] = [];
+    const set = (levels: number): void => {
+      post.setBloom({ levels });
+      engine.compile();
+    };
+    try {
+      for (const levels of this.plan.bloomLevels) {
+        set(levels);
+        const { times, walls } = await sampleFrames(this.frames, this.plan.view);
+        rows.push({ levels, time: summarize(times), wall: summarize(walls) });
+      }
+    } finally {
+      set(PRESETS.high.bloom.levels);
+    }
+    return rows;
   }
 
   /** A frame as the engine's loop draws it, standing still: every update, then the draw. */
@@ -207,10 +237,10 @@ class Run {
     sun.fit(camera);
   }
 
-  /** Takes one of High's passes out of the frame and puts it back; null where this GPU doesn't draw it. */
-  private passSwitch(pass: PassName): ((on: boolean) => void) | null {
+  /** Takes one of a preset's passes out of the frame and puts it back; null where this GPU doesn't draw it. */
+  private passSwitch(preset: PassPreset, pass: PassName): ((on: boolean) => void) | null {
     const { engine, sun } = this.target;
-    const { gtao, bloom, shafts, shadows } = PRESETS.high;
+    const { gtao, bloom, shafts, shadows } = PRESETS[preset];
     const { post } = engine;
     if (pass === 'shadows') {
       return (on) => {
@@ -315,6 +345,7 @@ function describe(step: Step): string {
   const preset = PRESET_LABELS[step.preset];
   if (step.kind === 'ride') return `${preset}, riding`;
   if (step.kind === 'view') return `${preset}, ${VIEW_LABELS[step.view]}`;
+  if (step.kind === 'bloom') return `${preset} with fewer levels of bloom, ${VIEW_LABELS.paddies}`;
   return `${preset} with and without ${PASS_LABELS[step.pass]}, ${VIEW_LABELS[step.view]}`;
 }
 

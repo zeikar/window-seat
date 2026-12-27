@@ -476,7 +476,7 @@ export const RENDER_BUDGETS: Readonly<Record<QualityPreset, Readonly<Record<Refe
  * How many render targets each preset's frame draws into now (the smoke tests expect exactly
  * this): none on Low's direct path; on the others the HDR scene target, a shadow map per sun
  * cascade (#55: one on Medium, two on High and Ultra), GTAO's two (#57: the AO and its
- * denoise, at half resolution on Medium and High, full on Ultra), bloom's levels (#58: 4, 5 and
+ * denoise, at half resolution), bloom's levels (#58: 4, 5 and
  * 6) and the shafts' two (#58, High and Ultra; not drawn into where the sun is out of their
  * reach, as at the interior close-up: e2e/views.ts allows for it). A pass that adds a target
  * updates it (and stays within {@link BUDGET_FACTORS}' render targets).

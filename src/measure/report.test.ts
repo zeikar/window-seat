@@ -19,15 +19,19 @@ const REPORT: MeasureReport = {
   failed: null,
   auto: { from: 'medium', to: 'high', moves: [{ to: 'high', atS: 12.2 }], seconds: 18.3 },
   views: [
-    { preset: 'high', view: 'paddies', time: time(6.123, 7.456) },
-    { preset: 'high', view: 'station', time: time(7, 9.9, 148) },
+    { preset: 'high', view: 'paddies', time: time(6.123, 7.456), wall: time(7.5, 8.25) },
+    { preset: 'high', view: 'station', time: time(7, 9.9, 148), wall: time(8.1, 11) },
   ],
   passes: [
-    { pass: 'gtao', view: 'paddies', cost: { median: 0.8, low: 0.7, high: 0.95, rounds: 8 } },
-    { pass: 'bloom', view: 'paddies', cost: { median: 0.1, low: -0.05, high: 0.3, rounds: 8 } },
-    { pass: 'shafts', view: 'paddies', cost: null },
+    { preset: 'high', pass: 'gtao', view: 'paddies', cost: { median: 0.8, low: 0.7, high: 0.95, rounds: 8 }, wall: { median: 0.9, low: 0.6, high: 1.2, rounds: 8 } },
+    { preset: 'high', pass: 'bloom', view: 'paddies', cost: { median: 0.1, low: -0.05, high: 0.3, rounds: 8 }, wall: { median: 0.2, low: 0.1, high: 0.4, rounds: 8 } },
+    { preset: 'ultra', pass: 'shafts', view: 'paddies', cost: null, wall: null },
   ],
-  rides: [{ preset: 'high', gpu: time(8, 9, 470), pace: { fps: 59.94, frames: 480, late: 2, longest: 33.4 } }],
+  bloom: [
+    { levels: 5, time: time(6.1, 7.4), wall: time(7.5, 8.2) },
+    { levels: 2, time: time(5.9, 7.1), wall: time(7.3, 8) },
+  ],
+  rides: [{ preset: 'high', gpu: time(8, 9, 470), pace: { fps: 59.94, frames: 480, late: 2, longest: 33.4, changes: 4 } }],
 };
 
 describe('formatReport', () => {
@@ -35,7 +39,7 @@ describe('formatReport', () => {
     const text = formatReport(REPORT);
     const head = text.slice(0, text.indexOf('####'));
     for (const line of [
-      "- Times: GPU timer (the GPU's own time for each frame)",
+      "- Times: GPU timer, and the clock from a frame's start until the GPU was done with it",
       '- GPU: ANGLE (Apple, ANGLE Metal Renderer: Apple M9)',
       '- Browser: Google Chrome 149 on macOS',
       '- Window: 1440×810 CSS px, device pixel ratio 2',
@@ -44,7 +48,7 @@ describe('formatReport', () => {
       '- Run: 2026-12-23 10:20 UTC, 141 s',
       '- Tab hidden: never',
       '- Auto picks: High (as on a first visit, it started at Medium and went to High after 12 s; watched for 18 s)',
-      "- High's budget of 10 ms: within it at every view (worst p90 9.90 ms, station)",
+      "- High's budget of 10 ms: within it at every view (worst p90 9.90 ms at most, station)",
     ]) {
       expect(head.split('\n')).toContain(line);
     }
@@ -54,27 +58,27 @@ describe('formatReport', () => {
   it('is Markdown: every table has a blank line before it and as many cells in every row', () => {
     const lines = formatReport(REPORT).split('\n');
     const starts = lines.flatMap((line, i) => (line.startsWith('|') && !lines[i - 1]?.startsWith('|') ? [i] : []));
-    expect(starts).toHaveLength(3);
+    expect(starts).toHaveLength(4);
     for (const start of starts) {
       expect(lines[start - 1]).toBe('');
       expect(lines[start + 1]).toMatch(/^(\|-+:?)+\|$/);
       const cells = lines[start]!.split('|').length;
       for (let i = start; lines[i]?.startsWith('|'); i++) expect(lines[i]!.split('|'), lines[i]).toHaveLength(cells);
     }
-    expect(lines).toContain('| High | paddies | 6.12 | 7.46 | 150 |');
-    expect(lines).toContain('| High | 59.9 | 2 of 480 | 33.40 | 8.00 | 9.00 | 470 |');
+    expect(lines).toContain('| High | paddies | 6.12 | 7.46 | 7.50 | 8.25 | 150 |');
+    expect(lines).toContain('| High | 59.9 | 2 of 480 | 4 | 33.40 | 8.00 | 9.00 | 470 |');
   });
 
   it('says of each table whether the cap was on', () => {
     const sections = formatReport(REPORT).split('#### ').slice(1);
-    expect(sections.map((s) => /60 fps cap (on|off)/.exec(s)?.[1])).toEqual(['off', 'off', 'on']);
+    expect(sections.map((s) => /60 fps cap (on|off)/.exec(s)?.[1])).toEqual(['off', 'off', 'off', 'on']);
   });
 
   it('gives a pass its spread, and says when its cost is not clear of the noise', () => {
     const lines = formatReport(REPORT).split('\n');
-    expect(lines).toContain('| GTAO | paddies | 0.80 | 0.70 to 0.95 | 8 |');
-    expect(lines).toContain('| Bloom | paddies | 0.10 (not clear of the noise) | -0.05 to 0.30 | 8 |');
-    expect(lines).toContain('| Sun shafts | paddies | not drawn here | – | 0 |');
+    expect(lines).toContain('| High | GTAO | paddies | 0.80 | 0.70 to 0.95 | 0.90 | 0.60 to 1.20 | 8 |');
+    expect(lines).toContain('| High | Bloom | paddies | 0.10 (not clear of the noise) | -0.05 to 0.30 | 0.20 | 0.10 to 0.40 | 8 |');
+    expect(lines).toContain('| Ultra | Sun shafts | paddies | not drawn here | – | not drawn here | – | 0 |');
   });
 
   it('never passes a CPU estimate off as a GPU time', () => {
@@ -83,15 +87,32 @@ describe('formatReport', () => {
       expect(text.split('\n')[2]).toMatch(/^\*\*No GPU timer, CPU estimate only\.\*\*/);
       expect(text).toContain('- Times: no GPU timer, CPU estimate only');
       expect(text).toContain('#### Standing at each view: CPU estimate per frame (ms)');
-      expect(text).toContain("#### What High's passes cost: CPU estimate (ms)");
-      expect(text).not.toMatch(/GPU time |GPU p50|budget/);
+      expect(text).toContain("#### What the passes cost: CPU estimate (ms)");
+      expect(text).not.toMatch(/GPU time |GPU p50|budget|clock p50|by the clock/);
+      expect(text).toContain('| High | paddies | 6.12 | 7.46 | 150 |');
     }
   });
 
   it('says where High is over its budget, or where that is not known', () => {
-    const views = (p90: number, samples = 100) => [REPORT.views[0]!, { preset: 'high' as const, view: 'coast' as const, time: time(9, p90, samples) }];
-    expect(formatReport({ ...REPORT, views: views(10.4) })).toContain("- High's budget of 10 ms: over it at coast (worst p90 10.40 ms, coast)");
+    const views = (p90: number, samples = 100) => [REPORT.views[0]!, { preset: 'high' as const, view: 'coast' as const, time: time(9, p90, samples), wall: time(9.5, p90 + 1, samples) }];
+    expect(formatReport({ ...REPORT, views: views(10.4) })).toContain("- High's budget of 10 ms: over it at coast (worst p90 10.40 ms at most, coast)");
     expect(formatReport({ ...REPORT, views: views(Number.NaN, 0) })).toContain("- High's budget of 10 ms: can't tell, nothing was timed at coast");
+  });
+
+  it('says where the timer reads more than a frame took, and judges High by the clock there', () => {
+    const at = (view: 'paddies' | 'coast', p50: number, p90: number, clock50: number, clock90: number) => ({
+      preset: 'high' as const, view, time: time(p50, p90), wall: time(clock50, clock90),
+    });
+    // The Mac's reading of 2026-12-27: 20 ms by the timer for frames of 13 at most, at 60 fps.
+    const rides = [{ preset: 'high' as const, gpu: time(20, 22), pace: { fps: 60, frames: 420, late: 0, longest: 17.6, changes: 0 } }];
+    const text = formatReport({ ...REPORT, rides, views: [at('paddies', 20, 21.4, 12, 13), at('coast', 7, 8, 8, 9)] });
+    expect(text).toContain('**The GPU timer reads too high here**: more than the whole frame took by the clock, High at paddies; High riding.');
+    expect(text).toContain("- High's budget of 10 ms: can't tell at paddies, where the timer reads too high and the clock is over it (worst p90 13.00 ms at most, paddies)");
+    // Where the clock itself is within the budget, so is the GPU.
+    const fits = formatReport({ ...REPORT, views: [at('paddies', 20, 21.4, 8, 9.5), at('coast', 20, 21.4, 8, 9)] });
+    expect(fits).toContain('High at every view.');
+    expect(fits).toContain('within it at every view (worst p90 9.50 ms at most, paddies)');
+    expect(formatReport(REPORT)).not.toContain('reads too high');
   });
 
   it('puts what spoils a run at the top', () => {
@@ -105,6 +126,6 @@ describe('formatReport', () => {
   });
 
   it('is only a header when nothing was measured', () => {
-    expect(formatReport({ ...REPORT, auto: null, drawn: [], views: [], passes: [], rides: [] })).not.toContain('####');
+    expect(formatReport({ ...REPORT, auto: null, drawn: [], views: [], passes: [], bloom: [], rides: [] })).not.toContain('####');
   });
 });

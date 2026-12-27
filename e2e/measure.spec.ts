@@ -43,7 +43,7 @@ test('a shortened ?measure run ends by itself with a table, and Copy copies it',
   expect(shown).toMatch(/- Times: (GPU timer|no GPU timer, CPU estimate only)/);
   expect(shown).toContain('- Drawn size: Low 640×360 px (ratio 1)');
   expect(shown).toContain('- Tab hidden: 1 time;');
-  for (const view of ['paddies', 'interior']) expect(shown).toMatch(new RegExp(`^\\| Low \\| ${view} \\| \\d+\\.\\d\\d \\| \\d+\\.\\d\\d \\| [1-9]\\d* \\|$`, 'm'));
+  for (const view of ['paddies', 'interior']) expect(shown).toMatch(new RegExp(`^\\| Low \\| ${view} (\\| \\d+\\.\\d\\d ){2,4}\\| [1-9]\\d* \\|$`, 'm'));
   expect(shown).toMatch(/^\| Low \| \d+\.\d \| \d+ of [1-9]/m);
   // The visitor's quality choice is left alone, and nothing is sent.
   expect(stored).toBe(0);

@@ -465,12 +465,12 @@ describe('Engine quality presets', () => {
     engine.setQuality('high');
     expect(engine.post?.ao).not.toBe(ao);
     expect(engine.post?.ao?.aoSettings).toEqual(PRESETS.high.gtao);
-    // Ultra keeps High's chain: its AO pass is reconfigured in place, at full resolution.
+    // Ultra keeps High's chain: its AO pass is reconfigured in place, at the same half resolution with more samples.
     const kept = engine.post?.ao;
     engine.setQuality('ultra');
     expect(engine.post?.ao).toBe(kept);
     expect(engine.post?.ao?.aoSettings).toEqual(PRESETS.ultra.gtao);
-    expect([kept?.gtao.width, kept?.gtao.height]).toEqual([1280, 720]);
+    expect([kept?.gtao.width, kept?.gtao.height]).toEqual([640, 360]);
     expect(kept?.gtao.gtaoMaterial.defines.SAMPLES).toBe(PRESETS.ultra.gtao.directions);
     engine.setQuality('low');
     expect(engine.post).toBeNull();
@@ -492,12 +492,13 @@ describe('Engine quality presets', () => {
     const bloom = engine.post?.bloom;
     const shafts = engine.post?.shafts;
     expect(shafts?.shaftSettings).toEqual(PRESETS.high.shafts);
-    // Ultra keeps High's chain: one more bloom level, the shafts at half resolution, CA on.
+    // Ultra keeps High's chain: one more bloom level, the shafts with more taps, CA on.
     engine.setQuality('ultra');
     expect(engine.post?.bloom).toBe(bloom);
     expect(engine.post?.shafts).toBe(shafts);
     expect(bloom?.targets).toHaveLength(6);
-    expect(shafts?.targets[0]?.width).toBe(640);
+    expect(shafts?.shaftSettings).toEqual(PRESETS.ultra.shafts);
+    expect(shafts?.targets[0]?.width).toBe(320);
     expect(engine.post?.finalPass.lens.chromaticAberration).toBe(true);
     // `?bloom=0`, `?shafts=0` (no sun direction): the HDR path without either.
     const off = qualityEngine('high', { bloom: false, shafts: false }).engine;

@@ -224,9 +224,10 @@ The guard reads the table below, so keep to this format:
     holds to 125%) and to the pre-epic p90 (PLAN §6's Low budget, measured on another machine).
     It never gates: shared runners are too noisy.
   - **Real GPUs.** Open https://zeikar.dev/window-seat/?measure in Chrome, on power, and keep the
-    tab in front for about two and a half minutes; then press Copy and paste the table into the
+    tab in front for about three minutes; then press Copy and paste the table into the
     issue. Its header names the GPU, the browser, the drawn size, the commit and whether the times
-    are the GPU's (PLAN §6, "Performance", says how they are taken). Unit tests in src/measure/ hold
+    are the GPU's, and where its timer reads more than a frame took by the clock (PLAN §6,
+    "Performance", says how they are taken). Unit tests in src/measure/ hold
     the statistics, what is discarded and the table's text, and
     [e2e/measure.spec.ts](../e2e/measure.spec.ts) runs it shortened (`?measure=short`, e2e and dev
     builds only; `&presets=low,high` picks the presets).

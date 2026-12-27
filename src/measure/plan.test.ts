@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { aboutTime, FULL_PLAN, measurePlan, PASSES, planSteps, remainingMs, SHORT_PLAN } from './plan';
 
 describe('the measuring plan', () => {
-  it('times every preset at every reference view, rides at each, and lets auto choose, in three minutes', () => {
+  it('times every preset at every reference view, rides at each, and lets auto choose, in under four minutes', () => {
     const steps = planSteps(FULL_PLAN);
     expect(steps.filter((s) => s.kind === 'view')).toHaveLength(4 * 7);
     expect(steps.filter((s) => s.kind === 'ride').map((s) => s.preset)).toEqual(['low', 'medium', 'high', 'ultra']);
     expect(steps.filter((s) => s.kind === 'auto')).toHaveLength(1);
     const passes = steps.filter((s) => s.kind === 'pass');
-    expect(passes).toHaveLength(PASSES.length * FULL_PLAN.passViews.length);
-    // Among High's own steps: no preset is put in force twice for them.
+    expect(passes).toHaveLength(PASSES.length * 3);
+    expect(passes.map((s) => s.preset).filter((p, i, all) => p !== all[i - 1])).toEqual(['high', 'ultra']);
+    expect(steps.filter((s) => s.kind === 'bloom')).toHaveLength(1);
+    // Among each preset's own steps: no preset is put in force twice for them.
     const presets = steps.flatMap((s) => (s.kind === 'auto' ? [] : [s.preset]));
     expect(presets.filter((p, i) => p !== presets[i - 1])).toEqual(['low', 'medium', 'high', 'ultra']);
-    expect(remainingMs(steps, 0, 0)).toBeLessThan(180_000);
+    expect(remainingMs(steps, 0, 0)).toBeLessThan(230_000);
   });
 
   it('is shortened only where testable, and only when asked', () => {

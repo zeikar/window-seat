@@ -230,7 +230,7 @@ describe('PostChain ambient occlusion (#57)', () => {
     const final = chain.finalPass.material;
     let version = final.version;
 
-    // High to Ultra: the same pass, reconfigured (its targets resized in place).
+    // High to Ultra: the same pass, reconfigured.
     chain.setAo(QUALITY_PRESETS.ultra.gtao);
     expect(chain.ao).toBe(first);
     expect(final.version).toBe(version);
@@ -278,7 +278,7 @@ describe('PostChain ambient occlusion (#57)', () => {
     const ao = chain.ao!;
     chain.setSize(800, 450, 2);
     expect([ao.gtao.gtaoRenderTarget.width, ao.gtao.gtaoRenderTarget.height]).toEqual([800, 450]);
-    chain.setAo(QUALITY_PRESETS.ultra.gtao);
+    chain.setAo({ resolution: 1, directions: 16 });
     expect([ao.gtao.pdRenderTarget.width, ao.gtao.pdRenderTarget.height]).toEqual([1600, 900]);
   });
 
