@@ -1,5 +1,5 @@
 import { playAsMedia, SoundSetting } from './audio/SoundSetting';
-import { DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
+import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
@@ -382,6 +382,12 @@ if (measuring) {
       hour.settle();
     },
   });
+}
+
+// `?check` (#267): the ride as ever, and what finds out on the rider's own machine why something flickers or makes no sound.
+if (!measuring && isGpuTimerEnabled(window.location.search, CHECK_FLAG)) {
+  const where = (): string => `seed ${seed}, ${DAY_STATIONS[day.hour ?? startHour]!.hour}, ${weather.overcast > 0.5 ? 'overcast' : 'clear'}`;
+  void import('./check/run').then(({ startCheck }) => startCheck({ engine, sun, skyLight, sound, setPreset: applyPreset, where, short: testable && new URLSearchParams(window.location.search).get(CHECK_FLAG) === 'short' }));
 }
 
 if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);

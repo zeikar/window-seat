@@ -420,7 +420,7 @@ Definitions the budgets use:
 - **Without a picture** the same sky says so in a few plain words, with a button to try again: where the browser has no WebGL2, where the start fails (the code not fetched, or an error before the first picture), and where the graphics context is lost and not given back within 4 s. A context that comes back later takes the words away again.
 - **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the same line; the button pressed again tries once more, and then reloads if the page can be had. All of the sound's code is fetched at once and kept for the visit (`src/audio/files.ts`), once the ride is drawn for a rider who had it on last time, so a deploy takes it from nobody who hears it (#265).
 - **Credit:** a quiet line in the corner across from the controls, or under them on a narrow screen, links to the hub, zeikar.dev. It stands in `index.html`, so a crawler finds it without the ride's code, and shows and hides with the controls.
-- **Analytics:** on the hostname zeikar.dev alone, `index.html` loads Google Analytics, to count visits, but not under `?measure`. The ride sends no events of its own, and goes on the same where a blocker stops it.
+- **Analytics:** on the hostname zeikar.dev alone, `index.html` loads Google Analytics, to count visits, but not under `?measure` or `?check`. The ride sends no events of its own, and goes on the same where a blocker stops it.
 - **Cursor:** hidden whenever the UI is.
 - **Keyboard:** Space pauses, F toggles fullscreen, Up / Down change speed, M turns the sound on and off, Q cycles the quality preset, T cycles the time setting, W the weather.
 - **Touch:** a tap on hidden controls shows them and does nothing else; on shown ones it works at once. Buttons are 44 px (the speed buttons narrower under 360 px of width). The page fills the screen to its edges, round a notch, and the controls keep clear of it. The settings menu is as high as what is seen of the page (`dvh`) and scrolls. Mobile works correctly; optimisation targets desktop.
@@ -445,6 +445,7 @@ src/
 ├── palette.ts           # Time-of-day palettes; the one place colours and light, exposure and atmosphere inputs live
 ├── materials.ts         # Physical parameters per surface; the one place material numbers live
 ├── referenceViews.ts    # The seven views budgets and screenshots are held at
+├── check/               # The check of a fault on the rider's own machine (`?check`); a lazy chunk
 ├── measure/             # The measuring run (`?measure`): its plan, sampling, panel and table; a lazy chunk
 ├── sim/
 │   ├── Ride.ts          # Distance (float64), speed, ride states (pure update)

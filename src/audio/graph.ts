@@ -41,6 +41,8 @@ export class SoundGraph {
   private readonly motion = createTold();
   private readonly told = createTold();
   private readonly clock = new RideClock();
+  /** Takes the time the audio thread counts, while it does. */
+  private step: ((dt: number) => void) | null = null;
   /** The crossings told of last. */
   private crossings: readonly Crossing[] = [];
   private readonly samples = new Float32Array(2048);
@@ -61,6 +63,11 @@ export class SoundGraph {
     /** What goes out, looked at by {@link peak}. */
     private readonly ear: AnalyserNode,
   ) {
+    // What the audio thread says: a step of the time it counts, or that its voices broke, and why.
+    train.port.onmessage = ({ data }: MessageEvent<number | { broke: string }>) => {
+      if (typeof data === 'number') this.step?.(data);
+      else console.warn(`window-seat: the sound broke, and begins anew (${data.broke})`);
+    };
     this.params = (Object.keys(this.motion) as (keyof Told)[]).map((name) => [name, train.parameters.get(name)!]);
   }
 
@@ -142,9 +149,8 @@ export class SoundGraph {
    * is called with every step of it (s), each as long as the audio that has been played. Null stops it.
    */
   count(step: ((dt: number) => void) | null): void {
-    const { port } = this.train;
-    port.onmessage = step ? ({ data }: MessageEvent<number>) => step(data) : null;
-    port.postMessage({ count: step !== null } satisfies Word);
+    this.step = step;
+    this.train.port.postMessage({ count: step !== null } satisfies Word);
   }
 
   /** The time of the crossings' lamps `ahead` seconds on, while there is one to be heard; else it is left as it is. */
@@ -178,7 +184,14 @@ export class SoundGraph {
 
   /** Calls `listener` if the audio thread's side breaks: it is silent from then on. */
   onBroken(listener: () => void): void {
-    this.train.addEventListener('processorerror', listener, { once: true });
+    this.train.addEventListener(
+      'processorerror',
+      (event) => {
+        console.warn(`window-seat: the audio thread broke (${(event as ErrorEvent).message || 'no words'})`);
+        listener();
+      },
+      { once: true },
+    );
   }
 
   /** Sends what has changed. Nothing is made here: of a standing train only the time it has stood changes. */

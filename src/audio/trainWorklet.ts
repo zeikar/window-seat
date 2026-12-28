@@ -29,7 +29,7 @@ class TrainProcessor extends AudioWorkletProcessor {
 
   constructor(options: { processorOptions: { seed: number } }) {
     super();
-    this.synth = new RideSynth({ sampleRate, ...options.processorOptions }, () => console.warn('window-seat: the sound broke, and begins anew'));
+    this.synth = new RideSynth({ sampleRate, ...options.processorOptions }, (broke) => this.port.postMessage({ broke }));
     this.port.onmessage = ({ data }: MessageEvent<Word>) => {
       this.synth.tell(data);
       if (data.count !== undefined) this.blocks = data.count ? 0 : NaN;
