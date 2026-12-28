@@ -1,5 +1,5 @@
 import { BOGIE_AXLE_SPACING, BOGIE_CENTRE_SPACING, OTHER_TRAIN_CAR_M, OTHER_TRAIN_COUPLING_M, OTHER_TRAIN_M, RAIL_JOINT_SPACING, SOUND_SYNC, STATION_DEPART_ACCEL } from '../../config';
-import { valueNoise1D } from '../../sim/random';
+import { otherSeed, valueNoise1D } from '../../sim/random';
 import { meetingFront, type Meeting } from '../../world/meetings';
 import { approach, BandPass, Noise, runningGain, smoothstep, Softener } from '../dsp';
 import { InverterDrive } from '../inverter';
@@ -99,7 +99,7 @@ export class OtherTrain {
 
   constructor({ sampleRate, seed }: { readonly sampleRate: number; readonly seed: number }) {
     this.rate = sampleRate;
-    this.seed = seed ^ 0x3b9d14c7;
+    this.seed = otherSeed(seed, 0x3b9d14c7);
     const moving = (): Moving => new Moving(sampleRate, BLOCK);
     const hisses = (bands: readonly { readonly hz: number; readonly q: number }[]): Hiss[] => bands.map(({ hz, q }) => new Hiss(hz, q, sampleRate));
     this.glass = [new Softener(OTHER_TRAIN.glass, sampleRate), new Softener(OTHER_TRAIN.glass, sampleRate)];

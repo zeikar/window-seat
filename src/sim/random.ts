@@ -19,6 +19,11 @@ export function assertSeed(seed: number): number {
   return seed;
 }
 
+/** Another valid seed of `seed`, for something that shall not go like the rest. A bare `seed ^ salt` is negative for half of all seeds. */
+export function otherSeed(seed: number, salt: number): number {
+  return (seed ^ salt) >>> 0;
+}
+
 const CANONICAL_UINT32 = /^(?:0|[1-9][0-9]{0,9})$/;
 const FNV_OFFSET_BASIS = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE_SPEED, RAIL_JOINT_SPACING } from '../config';
+import { MAX_SEED } from '../sim/random';
+import { nextStop } from '../world/line';
+import { meetingAt } from '../world/meetings';
 import { SONGS, type Loop, type Songs } from './outside/chorus';
 import type { HourSongs } from './outside/tone';
 import { sceneryBetween } from './outside/survey';
@@ -19,14 +22,15 @@ function songs(at = NaN): Songs {
 }
 
 /** Rides for `seconds`, telling the synth of each frame; `jumps` puts the train elsewhere (m) at a time (s). Each block's loudness, NaN where one is broken. */
-function ride(synth: RideSynth, from: number, seconds: number, jumps: (t: number) => number = () => 0): number[] {
+function ride(synth: RideSynth, from: number, seconds: number, jumps: (t: number) => number = () => 0, speed = CRUISE_SPEED, stood = 0): number[] {
   const told = createTold();
-  Object.assign(told, { speed: CRUISE_SPEED, run: 1, rain: 0.5, wet: 0.5, overcast: 0.2 });
+  Object.assign(told, { speed, run: 1, rain: 0.5, wet: 0.5, overcast: 0.2 });
   const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
   const loud: number[] = [];
   let distance = from;
   for (let t = 0; t < seconds; t += BLOCK / RATE) {
-    distance += (CRUISE_SPEED * BLOCK) / RATE + jumps(t);
+    distance += (speed * BLOCK) / RATE + jumps(t);
+    if (speed === 0) told.stood = stood + t;
     told.joint = Math.floor(distance / RAIL_JOINT_SPACING);
     told.past = distance - told.joint * RAIL_JOINT_SPACING;
     told.lamps = t % 1;
@@ -48,6 +52,24 @@ describe('all the voices together (#242)', () => {
       expect(broke).toBe(0);
       expect(loud.every((x) => x > 0 && x < 2)).toBe(true);
     }
+  });
+
+  // Half of all seeds are this big, and each of these threw (#270): what sings along the line, a turnout, a train met.
+  it.each([2 ** 31, 4108642548, MAX_SEED])('sound with the seed %i, through a station with a loop and past the train met there', (seed) => {
+    let station = nextStop(seed, 1000);
+    while (meetingAt(seed, station)?.kind !== 'through') station = nextStop(seed, station.stop);
+    const meeting = { ...meetingAt(seed, station)!, stop: station.stop };
+    const scenery = sceneryBetween(seed, station.stop - 600, station.stop + 600);
+    const first = Math.min(...scenery.strikes.map(({ at }) => at));
+    const why: string[] = [];
+    const heard = (from: number, speed: number, stood = 0): number[] => {
+      const synth = new RideSynth({ sampleRate: RATE, seed }, (broke) => why.push(broke));
+      synth.tell({ scenery, songs: songs(), hour: ALL, meeting });
+      return ride(synth, from, 5, undefined, speed, stood);
+    };
+    const loud = [...heard(first - 40, CRUISE_SPEED), ...heard(station.stop, 0, meeting.at - 1)];
+    expect(why).toEqual([]);
+    expect(loud.every((x) => x > 0 && x < 2)).toBe(true);
   });
 
   it('begin anew, with all they were told, should one of them ever break', () => {

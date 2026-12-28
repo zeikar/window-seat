@@ -7,6 +7,7 @@ import {
   hash01,
   isSeed,
   MAX_SEED,
+  otherSeed,
   seedFromString,
   valueNoise1D,
 } from './random';
@@ -22,6 +23,15 @@ describe('seed validation', () => {
     for (const seed of BAD_SEEDS) {
       expect(isSeed(seed)).toBe(false);
       expect(() => assertSeed(seed)).toThrow(RangeError);
+    }
+  });
+
+  it('makes another valid seed of any seed (#270)', () => {
+    for (const seed of [0, 1, 12345, 0x7fffffff, 0x80000000, 4108642548, MAX_SEED]) {
+      for (const salt of [0x11, 0x3b9d14c7, 0x80000001, MAX_SEED]) {
+        expect(isSeed(otherSeed(seed, salt))).toBe(true);
+        expect(otherSeed(seed, salt)).not.toBe(seed);
+      }
     }
   });
 
