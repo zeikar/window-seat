@@ -1,4 +1,4 @@
-import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
+import { STATION_DWELL_S } from '../config';
 import type { Weather } from '../sim/Weather';
 import type { Meeting, MeetingWatch } from '../world/meetings';
 import { HeardFireworks, type HeardFireworksOptions } from './fireworks';
@@ -24,6 +24,8 @@ export interface AboardOptions {
   readonly stationAfter: (distance: number) => HeardStation & CrewedStation;
   /** The station the ride opens at, if it does at any. */
   readonly opensAt: number | null;
+  /** How long it stands there (s). */
+  readonly openingDwell: number;
   /** The hour outside. */
   readonly hour: () => Hour;
   /** The train met at the station ahead or at hand (world/meetings.ts), if any is watched for. */
@@ -35,13 +37,13 @@ export interface AboardOptions {
 }
 
 /** Brings the guard's voice, the stations' own sounds and what passes outside into a sound that has just been made. */
-export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, hour, meeting, weather, fireworks }: AboardOptions): SoundingCrew {
+export function aboard(graph: SoundGraph, { ride, seed, stationAfter, opensAt, openingDwell, hour, meeting, weather, fireworks }: AboardOptions): SoundingCrew {
   const { context, beside, ride: bus } = graph;
   const line = { seed, stationAfter, opensAt };
   const crew = new Crew({ ...line, booth: new Booth(seed, MUFFLE), speakers: new CarriageSpeakers(context, beside, bus.gain) });
   const sound = new StopSound(context, beside, weather);
   const stops = new Stops({
-    ...line, hour, dwell: STATION_DWELL_S, openingDwell: OPENING_DWELL_S, maker: new Workshop(), sound,
+    ...line, hour, dwell: STATION_DWELL_S, openingDwell, maker: new Workshop(), sound,
     runsThrough: () => meeting?.meeting?.kind === 'through',
   });
   const lookout = new Lookout({ seed, hour, rains: () => weather !== undefined && weather.rain > 0, tell: (word, transfer) => graph.pass(word, transfer) });
