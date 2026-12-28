@@ -5,6 +5,7 @@ import { JointFollower } from './joints';
 import { Knocks } from './knocks';
 import type { Motion } from './motion';
 import { Rolling } from './rolling';
+import { otherSeed } from '../sim/random';
 import type { Strike } from '../world/loop';
 import { DRIVE, TURNOUT, WET } from './tone';
 
@@ -39,7 +40,7 @@ export class TrainSynth {
     this.rate = sampleRate;
     this.rolling = new Rolling(sampleRate, seed, new Noise(seed ^ 0x1f123bb5));
     this.knocks = new Knocks(sampleRate, seed, new Noise(seed ^ 0x5a17c9e3));
-    this.turnouts = new Knocks(sampleRate, seed ^ 0x2e1b2138, new Noise(seed ^ 0x51ed270b));
+    this.turnouts = new Knocks(sampleRate, otherSeed(seed, 0x2e1b2138), new Noise(seed ^ 0x51ed270b));
     this.body = new CarBody(sampleRate, seed, new Noise(seed ^ 0x3c6ef372));
     this.motors = DRIVE.units.map((_, unit) => new InverterDrive(sampleRate, seed, unit));
   }

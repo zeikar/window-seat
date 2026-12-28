@@ -1,4 +1,5 @@
 import { CROSSING_BLINK_PERIOD_S } from '../../config';
+import { otherSeed } from '../../sim/random';
 import { approach } from '../dsp';
 import type { JointFollower } from '../joints';
 import { STOP_RATE } from '../stop/kit';
@@ -81,11 +82,11 @@ export class OutsideSynth {
     this.platform = new Platform(sampleRate, BLOCK, seed);
     this.rain = new Rain(sampleRate, BLOCK, seed);
     this.choruses = {
-      frogs: new Chorus(sampleRate, BLOCK, seed ^ 0x11, FROGS, STOP_RATE),
-      cicadas: new Chorus(sampleRate, BLOCK, seed ^ 0x22, CICADAS, STOP_RATE),
-      higurashi: new Chorus(sampleRate, BLOCK, seed ^ 0x55, HIGURASHI, STOP_RATE),
-      crickets: new Chorus(sampleRate, BLOCK, seed ^ 0x44, CRICKETS, STOP_RATE),
-      surf: new Chorus(sampleRate, BLOCK, seed ^ 0x33, SEA, STOP_RATE),
+      frogs: new Chorus(sampleRate, BLOCK, otherSeed(seed, 0x11), FROGS, STOP_RATE),
+      cicadas: new Chorus(sampleRate, BLOCK, otherSeed(seed, 0x22), CICADAS, STOP_RATE),
+      higurashi: new Chorus(sampleRate, BLOCK, otherSeed(seed, 0x55), HIGURASHI, STOP_RATE),
+      crickets: new Chorus(sampleRate, BLOCK, otherSeed(seed, 0x44), CRICKETS, STOP_RATE),
+      surf: new Chorus(sampleRate, BLOCK, otherSeed(seed, 0x33), SEA, STOP_RATE),
     };
   }
 
