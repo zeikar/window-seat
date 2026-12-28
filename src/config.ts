@@ -2823,8 +2823,10 @@ export const WOOD_FLOOR = { darkM: [23, 35], left: 0.42 } as const;
  * The cuttings in the woods (world/cutting.ts): one for each `cellM` of the line at most, in `share` of them, where
  * the land lets it, `longM` long. Across it: its sheer foot `footM` out and `batterM` deep, its crest, how far
  * it stays level behind that under the trees, and where it is down again. It comes up out of the ground over `rampM`
- * at its ends, and keeps `clearM` from the line's features. What grows on it: clumps in rows over its slope (m out from
- * and to, and the share of places with one), tufts over the top of its wall (`crest`) and in its face (`face`).
+ * at its ends, and keeps `clearM` from the line's features. There it runs out into the verge (`end`): it stops in tongues
+ * up to `raggedM` in, is the verge's own grass patch by patch over `greenM` more, and its plants come up to their
+ * height over `plantsM`. What grows on it: clumps in rows over its slope (m out from and to, and the share of places
+ * with one), tufts over the top of its wall (`crest`) and in its face (`face`).
  */
 export const CUTTING = {
   cellM: 260, share: 0.85, tries: 8, longM: [64, 170], stone: 0.6, wallM: [1.7, 3], topM: [5.5, 8.5], rampM: 24, clearM: 40,
@@ -2833,6 +2835,7 @@ export const CUTTING = {
     pitchM: 2.6, reachM: 1.5, rows: [[14.2, 15.4, 0.62], [15.6, 17.6, 0.7], [17.8, 20.2, 0.68], [20.6, 24, 0.75]],
     each: { ferns: 5, weeds: 4, under: 2, kudzu: 3 }, heightM: { ferns: [0.7, 1.7], weeds: [0.5, 1.1], under: [0.8, 1.9], kudzu: [0.7, 1.2] },
   },
+  end: { raggedM: 4, greenM: 7, plantsM: 16 },
   crest: { pitchM: 0.95, share: 0.72, heightM: [0.35, 1.25] },
   face: { share: 0.3, heightM: [0.3, 0.7] },
 } as const;
