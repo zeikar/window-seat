@@ -37,9 +37,9 @@
     </script>
     <!-- Page views, on the published site only, in zeikar.dev's own GA4 property. A browser that once opened
          zeikar.dev/?internal is tagged, so that the property's internal-traffic filter drops it. Not while
-         ?measure times the presets, which sends nothing. -->
+         ?measure times the presets and ?check looks for a fault, which send nothing. -->
     <script>
-      if (location.hostname === 'zeikar.dev' && !new URLSearchParams(location.search).has('measure')) {
+      if (location.hostname === 'zeikar.dev' && !['measure', 'check'].some((flag) => new URLSearchParams(location.search).has(flag))) {
         const tag = document.createElement('script');
         tag.async = true;
         tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-TL9N5ZKRN2';

@@ -660,6 +660,8 @@ export const GPU_TIMER_QUERY_POOL = 4;
 export const GPU_OVERLAY_REFRESH_MS = 250;
 /** The URL flag of the measuring run (#123); its own tunables are in src/measure/plan.ts, out of the page's bundle. */
 export const MEASURE_FLAG = 'measure';
+/** The URL flag of the check of a fault on the rider's own machine (#267; src/check/). */
+export const CHECK_FLAG = 'check';
 
 // Ride and world
 //

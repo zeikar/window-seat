@@ -62,4 +62,30 @@ describe('all the voices together (#242)', () => {
     expect(loud.every(Number.isFinite)).toBe(true);
     expect(broke).toBeLessThan(loud.length / 5);
   });
+
+  it('begin anew should one throw, and rest a second should one throw again at once', () => {
+    const why: string[] = [];
+    const synth = new RideSynth({ sampleRate: RATE, seed: 7 }, (words) => why.push(words));
+    const { train } = synth as unknown as { train: { render: () => void } };
+    train.render = () => {
+      throw new Error('no such voice');
+    };
+    const loud = ride(synth, 900, 1);
+    expect(why).toEqual(['Error: no such voice']);
+    expect(loud.filter((x) => x === 0)).toHaveLength(1);
+
+    const make = Object.getPrototypeOf(train) as { render: () => void };
+    const { render } = make;
+    make.render = () => {
+      throw new Error('never again');
+    };
+    try {
+      expect(ride(synth, 900, 3).every((x) => x === 0)).toBe(true);
+    } finally {
+      make.render = render;
+    }
+    // At once, a block later, and then once a second.
+    expect(why.length).toBeLessThanOrEqual(5);
+    expect(ride(synth, 900, 2).at(-1)).toBeGreaterThan(0);
+  });
 });
