@@ -387,7 +387,7 @@ if (measuring) {
 // `?check` (#267): the ride as ever, and what finds out on the rider's own machine why something flickers or makes no sound.
 if (!measuring && isGpuTimerEnabled(window.location.search, CHECK_FLAG)) {
   const where = (): string => `seed ${seed}, ${DAY_STATIONS[day.hour ?? startHour]!.hour}, ${weather.overcast > 0.5 ? 'overcast' : 'clear'}`;
-  void import('./check/run').then(({ startCheck }) => startCheck({ engine, sun, skyLight, sound, setPreset: applyPreset, where }));
+  void import('./check/run').then(({ startCheck }) => startCheck({ engine, sun, skyLight, sound, setPreset: applyPreset, where, short: testable && new URLSearchParams(window.location.search).get(CHECK_FLAG) === 'short' }));
 }
 
 if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);

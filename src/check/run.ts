@@ -21,6 +21,8 @@ export interface CheckTarget {
   readonly sound: WatchedSound;
   /** Put a preset in force everywhere, storing nothing. */
   readonly setPreset: (preset: QualityPreset) => void;
+  /** Only the first two of what is compared, to try the check out (`?check=short`, e2e and dev builds). */
+  readonly short: boolean;
   /** The line's seed, the hour and the weather, in words. */
   readonly where: () => string;
 }
@@ -196,7 +198,7 @@ async function compare(target: CheckTarget, x: number, y: number, say: (what: st
   const { engine, skyLight } = target;
   const { ride, renderer } = engine;
   const from = ride.distance;
-  const all = variants(target);
+  const all = variants(target).slice(0, target.short ? 2 : undefined);
   const left = Math.min(Math.max(x - PLACE.width / 2, 0), Math.max(0, innerWidth - PLACE.width));
   const top = Math.min(Math.max(y - PLACE.height / 2, 0), Math.max(0, innerHeight - PLACE.height));
 

@@ -231,6 +231,12 @@ The guard reads the table below, so keep to this format:
     the statistics, what is discarded and the table's text, and
     [e2e/measure.spec.ts](../e2e/measure.spec.ts) runs it shortened (`?measure=short`, e2e and dev
     builds only; `&presets=low,high` picks the presets).
+  - **A fault on one machine alone.** Open https://zeikar.dev/window-seat/?check there and ride as ever
+    (#267; `src/check/`). Where something flickers, press Flicker, then click on it: the place is drawn
+    with the train a hair farther each time, as it is and without one effect after another, into one picture
+    with what blinks in each. After the sound has failed, press Sound. Both end with what happened
+    to the sound since the page was opened; copy the picture and the text into the issue. Nothing is sent.
+    [e2e/check.spec.ts](../e2e/check.spec.ts) runs it shortened (`?check=short`).
   - **Startup bake times.** The same `timing` job loads the page several times and writes the
     median, fastest and slowest of Low's startup painting, of the normal and ORM maps baked at the
     first switch to Medium, and of both with the grading LUT to the job summary, each against its budget
