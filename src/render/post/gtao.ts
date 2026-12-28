@@ -65,7 +65,10 @@ export function aoSize(width: number, height: number, resolution: number): { wid
  *   centre falls on a depth texel corner. Snapped, every point (the pixel's, its samples' and
  *   the normal reconstruction's) is one the scene drew.
  * - A horizon sample that snaps back onto the pixel's own texel (a far surface, where the
- *   radius is under a texel) is skipped: its direction would be normalize(0), NaN.
+ *   radius is under a texel) is skipped: its direction would be normalize(0), NaN. It is known by
+ *   its texel, never by a distance of exactly 0: Metal's fast math rounds the same point two ways where it
+ *   is worked out twice, and the direction between the two is any at all. On a Mac that mottled the far
+ *   houses on Ultra, whose first steps are the shortest (#71).
  * - The denoise weighs a neighbour by its distance from the pixel's plane and its luma, not by
  *   its own normal too: rebuilding that from depth (nine depth reads per neighbour) was a large
  *   share of its cost on SwiftShader, for edges the plane distance already keeps.
@@ -84,7 +87,8 @@ export function adaptGtaoShader(fragmentShader: string, kind: 'gtao' | 'denoise'
 vec2 snapToDepthTexel(const in vec2 uv) {
   vec2 size = vec2(textureSize(tDepth, 0));
   return (floor(uv * size) + 0.5) / size;
-}`,
+}
+ivec2 depthTexel(const in vec2 uv) { return ivec2(uv * vec2(textureSize(tDepth, 0))); }`,
     ],
     ['void main() {', 1, 'void main() {\n  vec2 aoUv = snapToDepthTexel(vUv);'],
     // Beyond AO_MAX_DISTANCE the final pass never composites it: unoccluded, at once. The sky
@@ -98,7 +102,7 @@ vec2 snapToDepthTexel(const in vec2 uv) {
       ? ([
           // The horizon samples.
           ['vec2 sampleUv = sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5;', 1, 'vec2 sampleUv = snapToDepthTexel(sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5);'],
-          ['if (abs(viewDelta.z) < thickness) {', 2, 'if (abs(viewDelta.z) < thickness && dot(viewDelta, viewDelta) > 0.0) {'],
+          ['if (abs(viewDelta.z) < thickness) {', 2, 'if (abs(viewDelta.z) < thickness && depthTexel(sampleSceneUvDepth.xy) != depthTexel(aoUv)) {'],
         ] as const)
       : ([
           // The neighbours, and their normal.

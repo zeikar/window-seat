@@ -192,7 +192,9 @@ describe('three’s GTAO shaders, adapted', () => {
     // After that line, main reads only the snapped UV.
     expect(main.split('vec2 aoUv = snapToDepthTexel(vUv);')[1]).not.toMatch(/\bvUv\b/);
     expect(source).toContain('vec2 sampleUv = snapToDepthTexel(sampleClipPos.xy / sampleClipPos.w * 0.5 + 0.5);');
-    expect(source.match(/dot\(viewDelta, viewDelta\) > 0\.0/g)).toHaveLength(2);
+    // The pixel's own texel is known by its place: its distance is not exactly 0 where the GPU rounds one point two ways (#71).
+    expect(source.match(/depthTexel\(sampleSceneUvDepth\.xy\) != depthTexel\(aoUv\)/g)).toHaveLength(2);
+    expect(source).not.toMatch(/dot\(viewDelta, viewDelta\)/);
   });
 
   it('rewrites three’s denoise shader: the pixel and its neighbours, weighed by the pixel’s plane', () => {
