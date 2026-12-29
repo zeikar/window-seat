@@ -3242,8 +3242,8 @@ export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
  * `alongM`), and without this much of their foot, where the slope shows the same woods.
  */
 export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
-/** The most ridge cards a far slot draws: every row of both ridges over its whole length. */
-export const MAX_RIDGE_CARDS = 1792;
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts; a thousand of the 2 100 it takes at the most). */
+export const MAX_RIDGE_CARDS = 2304;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
  * ride starts, and how far beyond the window's edge a tree, or its shadow, has its own already (m).

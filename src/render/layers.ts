@@ -4,6 +4,7 @@ import type { FarChunk, GroundCoverDraw, LayerKind } from './ChunkBuilder';
 import { coastLayer, seaLayer } from './coastLayer';
 import { fishingLightLayer } from './fishingLights';
 import { forestLayer, ridgeCrownLayer } from './forests';
+import { headlandLayer } from './headlandLayer';
 import { hamletEdgeLayer } from './hamletEdges';
 import { villageLayer } from './villages';
 import { crossingRoads, crossingSignals } from './crossings';
@@ -80,6 +81,7 @@ export const FAR_LAYERS: readonly LayerKind<FarChunk>[] = [
   // yourLayerKind,
   riverFarLayer,
   seaLayer,
+  headlandLayer,
   pylonLayer,
   ridgeCrownLayer,
   fishingLightLayer,
