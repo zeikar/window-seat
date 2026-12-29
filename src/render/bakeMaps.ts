@@ -22,7 +22,7 @@ import { createRandom, type Random } from '../sim/random';
 import { KAWARA_BANDS, type BakedImages, type KawaraBand, type Raster } from './bake';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
-import { STATION_BANDS, stationRowSurface, type StationBand } from './stationAtlas';
+import { STATION_BANDS, STATION_MAP_SCALE, stationRowSurface, type StationBand } from './stationAtlas';
 
 // Startup map baking (#51): a tangent-space normal map and an ORM map (R ambient occlusion,
 // G roughness, B metalness) for each tile of materials.ts's MAP_TILES, baked once on the CPU as
@@ -109,8 +109,6 @@ const KAWARA_BAND_SURFACE: Readonly<Record<KawaraBand, SurfaceKey>> = {
   cedar: 'foliage',
   broadleaf: 'foliage',
   blocks: 'concrete',
-  vendingDeep: 'plastic',
-  vendingPale: 'plastic',
 };
 const KAWARA_RELIEF: Relief = { paint: 3.5, noise: 1, cells: 16, octaves: 3, pits: 0, pitDepth: 0, cavity: 5 };
 
@@ -451,8 +449,8 @@ function reliefRow(painted: Raster, step: number, y: number, noise: Float32Array
 }
 
 /**
- * The station's trim atlas's maps (#69; render/stationAtlas.ts), a layer of the square tiles'
- * texture: its relief is painted beside its colours, in its alpha, at twice the maps' resolution,
+ * The maps of the station's trim atlas's bands (#69; render/stationAtlas.ts), a layer of the square tiles'
+ * texture (what is drawn under them has none: {@link STATION_MAP_SCALE}): its relief is painted beside its colours, in its alpha, at twice the maps' resolution,
  * and each band keeps to itself, at its own surface's strength and roughness, as the kawara's do.
  */
 function bakeStation(painted: Raster, seed: number): TileMaps {
@@ -773,6 +771,8 @@ export interface SurfaceMaps {
   readonly layer: number;
   /** For a projected tile, the size (m) it spans; else 0 (it follows the UVs). */
   readonly projectM: number;
+  /** How many times higher the atlas is than the part from its top that these maps are of, where they are not of all of it. */
+  readonly taller?: number;
 }
 
 /** The square tiles' texture's layer holding the wind's gust noise (after every tile's two). */
@@ -849,7 +849,7 @@ export function surfaceMaps(textures: MapTextures, surface: SurfaceKey): Surface
   const tile = SURFACE_MAPS[surface];
   if (!tile) return null;
   if (tile === 'kawara') return { texture: textures.kawara, layer: 0, projectM: 0 };
-  if (tile === 'station') return { texture: textures.layers, layer: 2 * MAP_LAYERS.indexOf(tile), projectM: 0 };
+  if (tile === 'station') return { texture: textures.layers, layer: 2 * MAP_LAYERS.indexOf(tile), projectM: 0, taller: STATION_MAP_SCALE };
   const projectM = PROJECTED_MAP_TILES.includes(tile) ? PROJECTED_TILE_M[tile as 'concrete' | 'asphalt'] : 0;
   return { texture: textures.layers, layer: 2 * MAP_LAYERS.indexOf(tile), projectM };
 }

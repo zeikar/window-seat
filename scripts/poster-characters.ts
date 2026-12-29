@@ -13,7 +13,7 @@ export interface SetType {
 const FACES = Object.keys(FACE_FAMILY) as Face[];
 
 /** Draw a sheet on a context that draws nothing, and hear what is set in type. Every character is as wide as its size. */
-export function typeOf(sheet: Sheet, words = true): SetType[] {
+export function typeOf(sheet: Pick<Sheet, 'draw'>, words = true): SetType[] {
   const set: SetType[] = [];
   let font = '';
   let m: readonly [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];

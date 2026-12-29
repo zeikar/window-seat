@@ -31,7 +31,7 @@ import {
   WAVE_TILE_SIZE,
   type TileMaps,
 } from './bakeMaps';
-import { STATION_BANDS, stationRowSurface } from './stationAtlas';
+import { STATION_ATLAS_SIZE, STATION_BANDS, stationRowSurface } from './stationAtlas';
 import { createLook, createSurfaceMaterial, setSurfaceQuality } from './surface';
 
 // The baked normal and ORM maps (#51): deterministic, unit normals with slopes the table's
@@ -53,8 +53,8 @@ function normalAt(r: Raster, x: number, y: number): [number, number, number] {
   return [(r.data[i]! / 255) * 2 - 1, (r.data[i + 1]! / 255) * 2 - 1, (r.data[i + 2]! / 255) * 2 - 1];
 }
 
-/** Painted rows per map row of the station's trim atlas, which is painted finer than its maps. */
-const STATION_DOWNSCALE = images.station.height / MAP_TILE_SIZE;
+/** Painted rows per map row of the station's trim atlas's bands, which are painted finer than their maps; what is drawn under them has none. */
+const STATION_DOWNSCALE = STATION_ATLAS_SIZE / MAP_TILE_SIZE;
 
 /** The bands of the station's trim atlas that repeat along the line: the rest are cells (paint, fronts). */
 const STATION_RUNNING_ROWS = STATION_BANDS.wood[1] / STATION_DOWNSCALE;

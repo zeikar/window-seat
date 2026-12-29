@@ -23,6 +23,7 @@ import {
 } from '../materials';
 import { CARRIAGE, VILLAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
+import { STATION_PLAIN_UV } from './stationAtlas';
 import { surfaceMaps } from './bakeMaps';
 import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
@@ -110,8 +111,8 @@ export interface SurfaceOptions {
   /**
    * What of the map is a lamp (#139), which comes on as the hour's `lampsOn` passes its moment
    * ({@link lampU} writes both into a texture coordinate): per kind, where the lit picture lies from
-   * the unlit one (u, v), and how much the whole of it shines whatever the map's alpha says; and how
-   * strongly, once lit. Below 0, it is no lamp but film the day shines through, that strongly by daylight
+   * the unlit one (u, v), and how much the whole of it shines whatever the map's alpha says (below 0,
+   * how strongly it is lit before its moment too: a machine's window); and how strongly, once lit. With that below 0, it is no lamp but film the day shines through, that strongly by daylight
    * and less as the sky darkens (the hour's `paneSky`), with a lamp behind it as strong as the third number.
    * None by default.
    */
@@ -385,7 +386,7 @@ void main() {
       // From 1 on, the moments before the evening's: the day's last, all of them past by LAMPS_CAST_FROM.
       float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;
-      vGlow = vec2(on * kind.w, kind.z);
+      vGlow = vec2(mix(max(-kind.z, 0.0), kind.w, on), kind.z);
       if (kind.w < 0.0) {
         const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
         float day = dot(uPaneSky, luma);
@@ -518,7 +519,7 @@ vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, wor
  * (render/bakeMaps.ts), two layers of an array texture (`uMapLayer` and the next), sampled at
  * the UVs or, for a projected tile (materials.ts, PROJECTED_MAP_TILES: concrete, asphalt;
  * `uMapScale` above 0), at the object's position across the face's main axis, `uMapScale` tiles
- * a metre. The projection is picked by a uniform, not a define, so it adds no program variant. The normal is bent in a cotangent frame built from
+ * a metre; below 0, the station's atlas's, whose bands alone have maps (stationAtlas.ts, STATION_MAP_SCALE). The projection is picked by a uniform, not a define, so it adds no program variant. The normal is bent in a cotangent frame built from
  * screen-space derivatives (Schüler, "Followup: Normal Mapping Without Precomputed Tangents",
  * 2013, as three's perturbNormal2Arb), so neither instanced nor custom geometry needs a tangent
  * attribute. The map holds slopes up to 1, scaled by `uNormalStrength`, and the bend fades out
@@ -527,6 +528,7 @@ vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, wor
  */
 export const SURFACE_MAPS_GLSL = /* glsl */ `
 #ifdef SURFACE_NORMAL_MAP
+#define SURFACE_MAP_PLAIN ${STATION_PLAIN_UV.map(glslFloat).join(', ')}
 uniform sampler2DArray uSurfaceMaps;
 uniform float uMapLayer;
 uniform float uMapScale;
@@ -536,7 +538,10 @@ vec2 surfaceMapUv() {
   // outside any branch (derivatives are undefined in one), and picked by a select, not an if.
   vec3 f = abs(cross(dFdx(vMapPos), dFdy(vMapPos)));
   vec2 p = f.x > f.y && f.x > f.z ? vMapPos.zy : (f.y > f.z ? vMapPos.xz : vMapPos.xy);
-  return uMapScale > 0.0 ? p * uMapScale : vUv;
+  // The maps are of an atlas's upper part alone where it is that many times higher: past it, one plain spot of them.
+  float v = 1.0 - (1.0 - vUv.y) * -uMapScale;
+  vec2 part = uMapScale < 0.0 ? (v < 0.0 ? vec2(SURFACE_MAP_PLAIN) : vec2(vUv.x, v)) : vUv;
+  return uMapScale > 0.0 ? p * uMapScale : part;
 }
 vec3 surfaceNormal(vec3 n) {
   vec2 uv = surfaceMapUv();
@@ -790,8 +795,8 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
         ? {
             uSurfaceMaps: { value: maps.texture },
             uMapLayer: { value: maps.layer },
-            // Tiles a metre for a projected tile; 0 follows the UVs.
-            uMapScale: { value: maps.projectM > 0 ? 1 / maps.projectM : 0 },
+            // Tiles a metre for a projected tile; 0 follows the UVs, and below 0 those of an atlas that many times higher than its maps.
+            uMapScale: { value: maps.projectM > 0 ? 1 / maps.projectM : maps.taller ? -maps.taller : 0 },
           }
         : {}),
     },

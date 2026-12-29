@@ -44,7 +44,7 @@ import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surfa
  *   the thin fittings begin; from Medium up the depth edges ink the station instead
  *   (post/edges.ts);
  * - the name boards' faces, whose texture is their own.
- * Colours come from palette.ts (STATION, STATION_BOARD, VENDING, NOTICES).
+ * Colours come from palette.ts (STATION, STATION_BOARD, DRAWN).
  *
  * The vertex arrays are fixed (MAX_STATION_QUADS) and refilled in place for each chunk. The name
  * boards are painted with Canvas2D into a pool of textures the kind shares

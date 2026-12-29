@@ -13,7 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_TREE_CARDS, TRAVEL_SCREEN_X } from '../config';
+import { MAX_TREE_CARDS, TRAVEL_SCREEN_X, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
@@ -32,10 +32,13 @@ import {
 import type { MiddleSlot } from './ChunkBuilder';
 import { CARD_STEPS, depthStep } from './depthSteps';
 import { forestLayer, treePainter } from './forests';
+import { MACHINE_CELLS } from './fronts/machineMesh';
 import { KAWARA_COLUMNS } from './houseAtlas';
 import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
+import { frontCell } from './stationAtlas';
+import { PLINTH_M } from './stationMesh';
 import { createLook } from './toon';
-import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES, vendingGeometry, villageLayer } from './villages';
+import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES, VENDING_MAKES, vendingGeometry, villageLayer } from './villages';
 import { World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -74,6 +77,9 @@ function middleLayers(world: World, name: string): { slot: MiddleSlot; index: nu
 /** A slot's instanced draws of trees: their masses and trunks, and Low's conifers' skirts. */
 const TREE_POOLS = ['flat', 'crowns'] as const;
 
+/** How far apart two places across an atlas are, its two edges the same. */
+const apart = (a: number, b: number): number => Math.abs(a - b - Math.round(a - b));
+
 const instanced = (object: Object3D, name: string): InstancedMesh =>
   object.getObjectByName(name) as InstancedMesh;
 const housesOf = (object: Object3D): Mesh<BufferGeometry> => object.getObjectByName('houses-body') as Mesh<BufferGeometry>;
@@ -87,14 +93,16 @@ describe('the kawara atlas', () => {
     expect(bakeCount()).toBe(before);
     expect(bakeCount()).toBeLessThanOrEqual(1);
     expect(getBakedTextures().kawara).toBe(textures.kawara);
-    // Every village mesh samples the one baked atlas, and every tree the one the GPU paints.
-    const maps = new Set<unknown>();
+    // Every house samples the one baked atlas, every machine the station's, and every tree the one the GPU paints.
+    const maps = { houses: new Set<unknown>(), vending: new Set<unknown>() };
     const trees = new Set<unknown>();
     world.object.traverse((o) => {
-      if (o instanceof Mesh && /^(houses|vending)-[a-z]+$/.test(o.name)) maps.add((o.material as ShaderMaterial).uniforms.uMap?.value);
+      const village = o instanceof Mesh && /^(houses|vending)-[a-z]+$/.exec(o.name);
+      if (village) maps[village[1] as keyof typeof maps].add(((o as Mesh).material as ShaderMaterial).uniforms.uMap?.value);
       if (o instanceof Mesh && /^trees-[a-z]+$/.test(o.name)) trees.add((o.material as ShaderMaterial).uniforms.uTrees?.value);
     });
-    expect([...maps]).toEqual([textures.kawara]);
+    expect([...maps.houses]).toEqual([textures.kawara]);
+    expect([...maps.vending]).toEqual([textures.station]);
     expect([...trees]).toEqual([treePainter(look).texture.value]);
     world.dispose();
     // The bands cover the atlas exactly, in order.
@@ -152,28 +160,34 @@ describe('village and forest geometries', () => {
       const g = vendingGeometry(kind);
       g.computeBoundingBox();
       expect(g.boundingBox!.max.y).toBeCloseTo(1.83, 5);
-      // The front lies on its side in its band: u runs down the machine, and v along x so that in
-      // the world's mirror image (TRAVEL_SCREEN_X) it reads the right way round, the band's last
-      // row (its lowest v) at frame right.
-      const [last, first] = kawaraBandV(kind === 'deep' ? 'vendingDeep' : 'vendingPale');
+      // The front is a platform machine's drawing, in the station's atlas: in the world's mirror image
+      // (TRAVEL_SCREEN_X) it reads the right way round, its left at frame left.
+      const { u0, u1, v0, v1 } = frontCell(MACHINE_CELLS[VENDING_MAKES[kind]]);
       const pos = g.getAttribute('position');
       const nor = g.getAttribute('normal');
       const uv = g.getAttribute('uv');
       let front = 0;
       for (let i = 0; i < pos.count; i++) {
         if (nor.getZ(i) < 0.99) continue;
+        // Under it, its dark plinth.
+        if (uv.getX(i) >= 0) {
+          expect(pos.getY(i)).toBeLessThan(PLINTH_M + 1e-6);
+          continue;
+        }
         const screenX = TRAVEL_SCREEN_X * pos.getX(i);
-        expect(uv.getY(i)).toBeCloseTo(screenX > 0 ? last : first, 6);
+        const u = uv.getX(i) - Math.floor(uv.getX(i));
+        // On an edge of the atlas, the whole part of `u` is the lamp's.
+        expect(apart(u, u0 + (u1 - u0) * (0.5 + screenX / VILLAGE_VENDING_WIDTH_M))).toBeLessThan(1e-4);
+        expect(uv.getY(i)).toBeCloseTo(v0 + ((v1 - v0) * (pos.getY(i) - PLINTH_M)) / (VILLAGE_VENDING_HEIGHT_M - PLINTH_M), 5);
         // Its whole part says which lamp it is (surface.ts, lampU).
         expect(uv.getX(i)).toBeLessThan(-60);
-        expect(uv.getX(i) - Math.floor(uv.getX(i))).toBeCloseTo(pos.getY(i) > 1 ? 0 : 1, 2);
         front++;
       }
       expect(front).toBeGreaterThanOrEqual(4);
       g.dispose();
     }
-    // Their colours are the palette's: two schemes, plain product colours, no brand.
-    expect(VILLAGE.vendingBody).toHaveLength(2);
+    // Two schemes that differ, their colours the palette's.
+    expect(VENDING_MAKES.deep).not.toBe(VENDING_MAKES.pale);
     for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, VILLAGE.blockWall, FOREST.cedar, FOREST.cedarWarm, FOREST.broadleaf, FOREST.broadleafWarm, FOREST.bamboo, FOREST.bark]) {
       const l = list.map((c) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);
       expect([...l].sort((a, b) => a - b)).toEqual(l);
@@ -212,7 +226,7 @@ describe('the village and forest layers', () => {
             const pos = mesh.geometry.getAttribute('position');
             const nor = mesh.geometry.getAttribute('normal');
             const uv = mesh.geometry.getAttribute('uv');
-            const [last, first] = kawaraBandV(kind === 'deep' ? 'vendingDeep' : 'vendingPale');
+            const { u0, u1 } = frontCell(MACHINE_CELLS[VENDING_MAKES[kind]]);
             list.forEach((v, i) => {
               turns.add(v.rotation);
               mesh.getMatrixAt(i, m);
@@ -226,7 +240,10 @@ describe('the village and forest layers', () => {
                 if (nor.getZ(c) < 0.99) continue;
                 const p = new Vector3().fromBufferAttribute(pos, c).applyMatrix4(m).sub(centre);
                 expect(p.dot(out)).toBeGreaterThan(0);
-                expect(uv.getY(c), `turned ${v.rotation}`).toBeCloseTo(p.dot(right) > 0 ? last : first, 6);
+                // Its plinth has no picture.
+                if (uv.getX(c) >= 0) continue;
+                const u = uv.getX(c) - Math.floor(uv.getX(c));
+                expect(apart(u, u0 + (u1 - u0) * (0.5 + p.dot(right) / VILLAGE_VENDING_WIDTH_M)), `turned ${v.rotation}`).toBeLessThan(1e-4);
               }
             });
           }
@@ -407,7 +424,7 @@ describe('the village and forest layers', () => {
     world.dispose();
   });
 
-  it('have no per-frame work, and keep the shared material ready from the first frame', () => {
+  it('have no per-frame work, and keep the materials ready from the first frame', () => {
     const world = new World(look, textures, { seed: 7 });
     // The opening's paddies: no village in view.
     world.prime(500);
@@ -426,7 +443,8 @@ describe('the village and forest layers', () => {
       expect(primer.frustumCulled).toBe(false);
       expect(instanced(object, `vending-${VILLAGE_VENDING_KINDS[1]}`).visible).toBe(false);
       // Drawn exactly where a farm, a field or a yard has something of its own to draw.
-      expect(housesOf(object).visible).toBe(houses.length + greenhouses.length + farmThings.length + fieldThings.length + yardThings.length > 0);
+      expect(housesOf(object).visible).toBe(true);
+      expect(housesOf(object).count > 0).toBe(houses.length + greenhouses.length + farmThings.length + fieldThings.length + yardThings.length > 0);
       // And the houses' buffers are in every frame's scene, so none is made mid-ride.
       expect(object.children.some((o) => o instanceof Points && o.geometry === housesOf(object).geometry && o.visible && !o.frustumCulled)).toBe(true);
     }

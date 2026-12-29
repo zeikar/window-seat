@@ -1,6 +1,6 @@
 import { HUT } from '../config';
 import type { StationHutProp } from '../world/stations';
-import { bandCell, glossCell, NOTICE_PANEL_M, paintCell, STATION_TILE_M, type AtlasCell, type PaintCell } from './stationAtlas';
+import { bandCell, frontCell, frontPart, NOTICE_PANEL_M, paintCell, STATION_TILE_M, type AtlasCell, type PaintCell } from './stationAtlas';
 import { pane, rim, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
 
 /*
@@ -189,12 +189,14 @@ export function hutFrame(w: TrimWriter, p: StationHutProp): void {
   // The seat: slats on two frames.
   const seat = HUT.seat;
   const y = p.bottom + seat.height;
-  const s0 = middle - seat.length / 2;
+  // Short enough to leave the bin its corner.
+  const length = Math.min(seat.length, b - a - 0.82);
+  const s0 = middle - length / 2;
   for (let i = 0; i < 3; i++) {
     const l = back - 0.06 - (seat.depth * (i + 0.5)) / 3;
-    w.box(s0, s0 + seat.length, y - 0.045, y, l - seat.depth * 0.15, l + seat.depth * 0.15, trim, i === 2 ? STANDING : ['top', 'left', 'right']);
+    w.box(s0, s0 + length, y - 0.045, y, l - seat.depth * 0.15, l + seat.depth * 0.15, trim, i === 2 ? STANDING : ['top', 'left', 'right']);
   }
-  for (const x of [s0 + 0.2, middle, s0 + seat.length - 0.2]) w.box(x - 0.035, x + 0.035, p.bottom, y - 0.045, back - seat.depth, back - 0.1, frame, SIDES);
+  for (const x of [s0 + 0.2, middle, s0 + length - 0.2]) w.box(x - 0.035, x + 0.035, p.bottom, y - 0.045, back - seat.depth, back - 0.1, frame, SIDES);
 }
 
 /** The boarded walls, their backs, and the gables over the side walls. */
@@ -211,6 +213,25 @@ export function hutBoards(w: TrimWriter, p: StationHutProp): void {
     const top: V3 = [x, ridge - ROOF_M, -ridgeAt];
     w.quad([[x, wall, -front], [x, wall, -back], top, [x, rise(front), -front]], [[0, wood.v0], [0.17, wood.v0], [0.1, wood.v1], [0, wood.v1]], [facing, 0, 0]);
   }
+}
+
+/** A cushion on the seat, its middle at `x` and `l`: plump, drawn in at its foot and rounded off to its top. */
+function cushion(w: TrimWriter, x: number, y: number, l: number, cell: AtlasCell): void {
+  const rings = [[0.185, 0], [0.205, 0.028], [0.19, 0.056], [0.13, 0.076]] as const;
+  const { u0, v0 } = cell;
+  const uvs = [[u0, v0], [u0, v0], [u0, v0], [u0, v0]] as const;
+  const corners = ([r, h]: readonly [number, number]): V3[] => ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([sx, sl]) => [x + sx * r, y + h, -(l + sl * r * 0.88)]);
+  for (let i = 0; i + 1 < rings.length; i++) {
+    const [low, high] = [corners(rings[i]!), corners(rings[i + 1]!)];
+    const tilt = [-0.38, 0.47, 1.02][i]!;
+    const [out, up] = [Math.cos(tilt), Math.sin(tilt)];
+    for (const [k, nx, nz] of [[0, 0, 1], [1, 1, 0], [3, -1, 0]] as const) {
+      const next = (k + 1) % 4;
+      w.quad([low[k]!, low[next]!, high[next]!, high[k]!], uvs, [nx, 0.1, nz], [nx * out, up, nz * out]);
+    }
+  }
+  const top = corners(rings[3]);
+  w.quad([top[0]!, top[1]!, top[2]!, top[3]!], uvs, [0, 1, 0]);
 }
 
 /** The windows' bars, the boards' laps, the roof's seams, and what is inside: cushions, notices and a bin. */
@@ -238,17 +259,18 @@ export function hutFittings(w: TrimWriter, p: StationHutProp): void {
   const l = back - 0.05 - HUT.seat.depth / 2;
   for (const [at, cell] of [[-0.62, 'planter'], [0.35, 'bin']] as const) {
     const x = middle + at * p.look.side;
-    w.box(x - 0.2, x + 0.2, seat, seat + 0.065, l - 0.18, l + 0.17, flat(paintCell(cell)), STANDING);
+    cushion(w, x, seat, l, flat(paintCell(cell)));
   }
   // The timetable in a glazed case on the wall between the windows.
   const [width, height] = NOTICE_PANEL_M;
   const scale = 0.84;
   const y = sill + 0.02;
   const wide = (width * scale) / 2;
-  pane(w, middle - wide, middle + wide, y, y + height * scale, back - 0.03, glossCell('notice'));
+  pane(w, middle - wide, middle + wide, y, y + height * scale, back - 0.03, frontCell('noticeTrains'));
   rim(w, middle - wide - 0.03, middle + wide + 0.03, y - 0.03, y + height * scale + 0.03, back - 0.03, 0.02, 0.024, 0.014, paintCell('noticeFrame'));
   // A bin in the corner.
-  const x = p.look.side > 0 ? b - 0.36 : a + 0.36;
+  const x = p.look.side > 0 ? b - 0.2 : a + 0.2;
   w.box(x - 0.16, x + 0.16, p.bottom, p.bottom + 0.52, back - 0.42, back - 0.1, paintCell('bin'), STANDING);
   w.box(x - 0.175, x + 0.175, p.bottom + 0.52, p.bottom + 0.57, back - 0.435, back - 0.085, paintCell('cabinet'), STANDING);
+  pane(w, x - 0.158, x + 0.158, p.bottom + 0.005, p.bottom + 0.52, back - 0.42, frontPart('bin', [0, 106, 420, 684]));
 }

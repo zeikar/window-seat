@@ -42,7 +42,7 @@ export type BackKind = 'rails' | 'pickets' | 'hedge' | 'brick';
 export const BENCH_KINDS = ['slats', 'seats', 'plank'] as const;
 export type BenchKind = (typeof BENCH_KINDS)[number];
 export const SEAT_PAINTS = ['blue', 'orange', 'green'] as const;
-/** The colour of a vending machine's head; `blue` is the one its front is painted with. */
+/** The makes of vending machine, by their colour (render/fronts/machines.ts). */
 export const MACHINE_PAINTS = ['blue', 'red', 'green'] as const;
 /** The stripe across the name boards. */
 export const BOARD_STRIPES = ['green', 'blue', 'red'] as const;

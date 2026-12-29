@@ -1,6 +1,6 @@
 import { Vector4 } from 'three';
 import { CRATES, GREENHOUSE, HOUSE_AERIAL_M, HOUSE_DETAIL, HOUSE_PORCH, HOUSE_SHAPES, FIELD_THINGS, KEI_TRUCK } from '../config';
-import { VENDING_GLOW, WINDOW_GLOW } from '../materials';
+import { WINDOW_GLOW } from '../materials';
 import { hash01 } from '../sim/random';
 import type { FarmThing, Greenhouse } from '../world/farmland';
 import type { FieldThing } from '../world/fieldThings';
@@ -101,11 +101,11 @@ const CAPS: Readonly<Record<RoofFinish, HousePaint>> = { ibushi: 'capIbushi', si
 
 const SALT = 0xb201;
 
-/** The windows that light up (#139), dark and lit: a lamp's kinds in the atlas from 1 (surface.ts, SurfaceOptions.lamps; 0 is a vending machine). */
+/** The windows that light up (#139), dark and lit: a lamp's kinds in the atlas from 1 (surface.ts, SurfaceOptions.lamps; 0 is none). */
 const WINDOW_LAMPS = [['sash4', 'sash4Lit'], ['sash2', 'sash2Lit'], ['sash2Curtain', 'sash2Lit'], ['small', 'smallLit']] as const satisfies readonly (readonly [HouseCell, HouseCell])[];
 /** Per kind: how far its lit picture lies from its dark one, the share of it all that shines, and how strongly. */
 export const HOUSE_LAMPS: readonly Vector4[] = [
-  new Vector4(0, 0, 0, VENDING_GLOW),
+  new Vector4(),
   ...WINDOW_LAMPS.map(([dark, lit]) => new Vector4(CELL_UV[lit].u0 - CELL_UV[dark].u0, CELL_UV[lit].v0 - CELL_UV[dark].v0, 0, WINDOW_GLOW)),
   // Glass that never lights: no light at all, so that it always has the hour's sky in it.
   new Vector4(0, 0, 0, 0),

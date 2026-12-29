@@ -31,13 +31,12 @@ import {
   VENDING_LATERAL_M,
   VENDING_OFFSET_M,
 } from '../config';
-import { GOLDEN_HOUR, VENDING } from '../palette';
+import { GOLDEN_HOUR } from '../palette';
 import { generateChunk, type ChunkDescription } from '../world/generate';
 import { nextStop, type StationFeature } from '../world/line';
 import { stationName } from '../world/stationNames';
 import { roofTopAt } from '../world/stations';
-import { getBakedTextures, paintVendingFront } from './bake';
-import { VENDING_FRONT_WIDTH } from './stationAtlas';
+import { getBakedTextures } from './bake';
 import { Carriage } from './Carriage';
 import { createChunkKit, type FeatureLayer } from './ChunkBuilder';
 import { poolSize } from './ChunkStreamer';
@@ -422,16 +421,5 @@ describe('a station seen from the seat at the stop', () => {
         expect(hidden(p), `${x} along, ${lateral} out, ${height} up`).toBe(true);
       }
     }
-  });
-});
-
-describe('the vending machine face', () => {
-  it('is painted once, the same for a seed, from colour blocks with a band of colour along the top', () => {
-    const a = paintVendingFront(5);
-    expect(paintVendingFront(5).data).toEqual(a.data);
-    expect(paintVendingFront(6).data).not.toEqual(a.data);
-    const band = [(VENDING.band >> 16) & 255, (VENDING.band >> 8) & 255, VENDING.band & 255];
-    const i = (2 * VENDING_FRONT_WIDTH + VENDING_FRONT_WIDTH / 2) * 4;
-    expect([...a.data.slice(i, i + 3)]).toEqual(band);
   });
 });

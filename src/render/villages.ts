@@ -13,7 +13,6 @@ import {
 } from 'three';
 import {
   FIELD_TILE_M,
-  TRAVEL_SCREEN_X,
   VILLAGE_VENDING_DEPTH_M,
   VILLAGE_VENDING_HEIGHT_M,
   VILLAGE_VENDING_WIDTH_M,
@@ -25,11 +24,15 @@ import type { FieldThing } from '../world/fieldThings';
 import type { ChunkDescription, GroundCover } from '../world/generate';
 import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type VendingKind } from '../world/villages';
 import type { YardThing } from '../world/yards';
-import { KAWARA_ATLAS_WIDTH, kawaraBandV, type KawaraBand } from './bake';
+import { kawaraBandV, type KawaraBand } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
 import { KAWARA_EAVE_M, KAWARA_SLOPE_M } from './houseAtlas';
 import { HOUSE_LAMPS, HouseWriter } from './houseMesh';
+import { machineBody, machineFront } from './fronts/machineMesh';
+import type { MachineMake } from './fronts/machines';
 import type { GroundKind } from './roads';
+import { flatCell, paintCell } from './stationAtlas';
+import { PLINTH_M, STATION_LAMP_KIND, STATION_LAMPS } from './stationMesh';
 import { createOutline, createOutlineMaterial, createSurfaceMaterial, LAMP_SPREAD, lampU, surfaceNormalMaps } from './surface';
 
 /*
@@ -206,79 +209,39 @@ export function gables(b: ShapeBuilder, width: number, depth: number, wallHeight
   }
 }
 
-/** A vending machine's geometry: base centred at the origin, its front (+z) painted from its scheme's band. */
 /** When the machine at (x, z) in its chunk lights up: as the surface's shader has it (surface.ts). */
 export function vendingMoment(x: number, z: number): number {
   const m = 0.618 * x + 0.371 * z;
   return 0.02 + 0.95 * (m - Math.floor(m)) * LAMP_SPREAD;
 }
 
+/** Which of the platforms' makes a village's kinds are: drawn in the station's atlas (fronts/machines.ts). */
+export const VENDING_MAKES: Readonly<Record<VendingKind, MachineMake>> = { pale: 'green', deep: 'blue' };
+
+/** A vending machine's geometry: base centred at the origin, its drawn front at +z, and the rest in its body's colour. */
 export function vendingGeometry(kind: VendingKind): BufferGeometry {
-  const band: KawaraBand = kind === 'deep' ? 'vendingDeep' : 'vendingPale';
-  const [v0, v1] = kawaraBandV(band);
+  const make = VENDING_MAKES[kind];
   const b = new ShapeBuilder();
   const hx = VILLAGE_VENDING_WIDTH_M / 2;
   const hz = VILLAGE_VENDING_DEPTH_M / 2;
   const h = VILLAGE_VENDING_HEIGHT_M;
-  // The front lies on its side in the band: `u` runs down the machine, and `v` across it, along −x when the world is a mirror image
-  // (TRAVEL_SCREEN_X), so the front reads the right way round.
-  const [a0, a1] = TRAVEL_SCREEN_X < 0 ? [v0, v1] : [v1, v0];
-  const half = 0.5 / KAWARA_ATLAS_WIDTH;
-  // All of it a lamp's (surface.ts, lampU): what shines of it once lit is in the atlas's alpha.
-  const [head, foot] = [lampU(half, 0, 0), lampU(1 - half, 0, 0)];
-  b.face(
-    [
-      [-hx, 0, hz],
-      [hx, 0, hz],
-      [hx, h, hz],
-      [-hx, h, hz],
-    ],
-    [
-      [foot, a0],
-      [foot, a1],
-      [head, a1],
-      [head, a0],
-    ],
-    [0, 0, 1],
-  );
-  // Sides and back: the body colour at the band's edge, with its trim stripe running round.
-  const edge = v1 - 0.03 * (v1 - v0);
-  for (const [p, q, n] of [
-    [[hx, 0, hz], [hx, 0, -hz], [1, 0, 0]],
-    [[hx, 0, -hz], [-hx, 0, -hz], [0, 0, -1]],
-    [[-hx, 0, -hz], [-hx, 0, hz], [-1, 0, 0]],
-  ] as [V3, V3, V3][]) {
-    b.face(
-      [
-        [p[0], 0, p[2]],
-        [q[0], 0, q[2]],
-        [q[0], h, q[2]],
-        [p[0], h, p[2]],
-      ],
-      [
-        [foot, edge],
-        [foot, edge],
-        [head, edge],
-        [head, edge],
-      ],
-      n,
-    );
+  // All of the front a lamp's (surface.ts, lampU): what shines of it once lit is in the atlas's alpha.
+  for (const { corners, uvs, facing } of machineFront(make, VILLAGE_VENDING_WIDTH_M, h - PLINTH_M)) {
+    b.face(corners.map(([x, y, z]) => [x, y + PLINTH_M, z + hz] as const), uvs.map(([u, v]) => [lampU(u, STATION_LAMP_KIND.drinks, 0), v] as const), facing);
   }
-  b.face(
-    [
-      [-hx, h, hz],
-      [hx, h, hz],
-      [hx, h, -hz],
-      [-hx, h, -hz],
-    ],
-    [
-      [head, edge],
-      [head, edge],
-      [head, edge],
-      [head, edge],
-    ],
-    [0, 1, 0],
-  );
+  // Its plinth, dark, so that its own light on the road doesn't blaze on its foot.
+  const dark = flatCell(paintCell('frame'));
+  b.face([[-hx, 0, hz], [hx, 0, hz], [hx, PLINTH_M, hz], [-hx, PLINTH_M, hz]], [0, 1, 2, 3].map(() => [dark.u0, dark.v0] as const), [0, 0, 1]);
+  const { u0, v0 } = machineBody(make);
+  const plain = [0, 1, 2, 3].map(() => [u0, v0] as const);
+  for (const [p, q, n] of [
+    [[hx, hz], [hx, -hz], [1, 0, 0]],
+    [[hx, -hz], [-hx, -hz], [0, 0, -1]],
+    [[-hx, -hz], [-hx, hz], [-1, 0, 0]],
+  ] as const) {
+    b.face([[p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], h, q[1]], [p[0], h, p[1]]], plain, n);
+  }
+  b.face([[-hx, h, hz], [hx, h, hz], [hx, h, -hz], [-hx, h, -hz]], plain, [0, 1, 0]);
   return b.geometry();
 }
 
@@ -456,6 +419,8 @@ export const villageLayer: LayerKind<ChunkDescription> = {
     const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid', glow: WINDOW_GLOW, lamps: { kinds: HOUSE_LAMPS } });
     // A gutter or a washing pole is a pixel or two wide: inked, it would be a black line and no more.
     const fittingMaterial = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
+    // The machines are drawn in the station's atlas, with its material.
+    const vendingMaterial = createSurfaceMaterial(look, 'stationTrim', { map: textures.station, ink: 'solid', lamps: { kinds: STATION_LAMPS } });
     const outlineMaterial = createOutlineMaterial(look, VILLAGE.kawara[2], { large: true });
     return {
       create(): FeatureLayer<ChunkDescription> {
@@ -490,13 +455,13 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         object.add(keeper);
 
         const vending = vendingGeometries.map((g, k) => {
-          const mesh = new InstancedMesh(g, material, MAX_VILLAGE_VENDING_PER_KIND);
+          const mesh = new InstancedMesh(g, vendingMaterial, MAX_VILLAGE_VENDING_PER_KIND);
           mesh.name = `vending-${VILLAGE_VENDING_KINDS[k]}`;
           return mesh;
         });
         const vendingOutlines = vending.map((mesh) => outlined(mesh, outlineMaterial));
-        // The first machine mesh stays drawn (with no instances) wherever the slot holds a chunk,
-        // so the shared material's shader and the atlas are ready from the first frame, not
+        // The first machine mesh and the houses' stay drawn (with no instances) wherever the slot holds a chunk,
+        // so their materials' shader and atlases are ready from the first frame, not
         // made when the ride first reaches a village.
         const primer = vending[0] as InstancedMesh;
         primer.frustumCulled = false;
@@ -506,7 +471,9 @@ export const villageLayer: LayerKind<ChunkDescription> = {
           object,
           build(chunk) {
             const triangles = fillHouses(geometry, writer, chunk.middle.houses, chunk.middle.greenhouses, chunk.middle.farmThings, chunk.middle.fieldThings, chunk.middle.yardThings);
-            houses.visible = hull.visible = triangles > 0;
+            houses.visible = true;
+            houses.count = triangles > 0 ? 1 : 0;
+            houses.frustumCulled = hull.visible = triangles > 0;
             fittings.visible = writer.triangles[fitting]! > 0;
             if (triangles > 0) for (const mesh of [houses, fittings]) mesh.computeBoundingSphere();
             counts.fill(0);
@@ -529,6 +496,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
       dispose() {
         for (const g of vendingGeometries) g.dispose();
         material.dispose();
+        vendingMaterial.dispose();
         fittingMaterial.dispose();
         outlineMaterial.dispose();
       },
