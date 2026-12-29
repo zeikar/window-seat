@@ -2022,6 +2022,36 @@ export const WIND = {
  */
 export const CLOUD_SHADOW = { wrapM: 2400, windMps: 6, from: 1.0, soft: 0.14, outFromM: [14, 34] } as const;
 /**
+ * The sun through a great tree's leaves (render/light/leafLight.ts, #300). Its shade is whole within `aroundM[0]` of its middle along
+ * the line and gone by the second, and so out from the line (`outM`); its middle is `inwardM` from the trunk towards the stop. The leaves are at
+ * `levelM` over the ground, and the sun comes through them no flatter than `slant` across to 1 down. `patchM`: how far apart the
+ * patches are, the larger and the smaller, and `warpM` how far they stray from their rows; over the seats, an arm's length off, they lie `finer` times closer; `soft` the breadth of their edges; `open` how much they take up, more of it by the
+ * crown's gaps and towards its edge. `deep` is how much of the sun the shade keeps out, `mean` how much of it lies in it where
+ * nothing is told apart. The wind moves them by `swayM`, `swayHz` a second. In the carriage they run together between the two speeds of
+ * `patches` (m/s), and the crown's own light and shade between `crown` and `crownM`, so that at no seat it changes more than some three
+ * times a second; as the train comes to a stand they part again in `settleS`.
+ */
+export const LEAF_LIGHT = {
+  aroundM: [4.2, 7.6],
+  outM: [12, 17],
+  inwardM: 1.4,
+  levelM: 6.4,
+  slant: 1.05,
+  patchM: [0.52, 0.31],
+  finer: 1.7,
+  warpM: 0.095,
+  soft: 0.85,
+  open: { from: 1, gaps: 0.65, edge: 1.5 },
+  deep: 0.86,
+  /** It is as deep by any hour's sun whose clouds cast shadows at least this deep (Palette.cloudShadow). */
+  wholeAt: 0.7,
+  mean: 0.45,
+  swayM: 0.035,
+  swayHz: 0.23,
+  blur: { patches: [0.1, 0.3], crown: 2.4, crownM: 4.4 },
+  settleS: 1.2,
+} as const;
+/**
  * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
  * wind, `crestM` apart on average, that move with the gusts. On one the leaves turn their pale undersides
  * up, `pale` of the way to it (and between two they stand `deep` darker), and lean `lean` further

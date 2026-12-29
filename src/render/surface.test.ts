@@ -23,7 +23,7 @@ import {
   Vector4,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BLOOM, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import { BLOOM, CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import {
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
@@ -754,6 +754,11 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
+  if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {             // a great tree's leaves (#300, light/leafLight.ts), else all 1
+    float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
+    level *= leaves;
+    shadow *= leaves;
+  }
   vec3 sky = surfaceSkyLight(n);
   vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);

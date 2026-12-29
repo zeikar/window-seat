@@ -185,6 +185,8 @@ void main() {
   #ifdef TREE_DEPTH
     // A grove's plumes alone shade the ground: its culms are thinner than the shadow map's texels, and would fall on it in dashes.
     if (int(c.w) == ${OUTLINE_NAMES.indexOf('cane')}) at.y = mix(${f(CANE_BARE)}, 1.0, at.y);
+    // A great tree's leaves let the sun through in patches of their own (render/light/leafLight.ts): their cards' whole shadows would lie over those.
+    if (int(c.w) == ${OUTLINE_NAMES.indexOf('bough')} || int(c.w) == ${OUTLINE_NAMES.indexOf('boughShade')}) at = vec2(0.0);
   #endif
   vUv = r.xy + r.zw * vec2(at.x * b.z + 0.5, at.y);
   vWithin = vec4(r.xy, r.xy + r.zw);

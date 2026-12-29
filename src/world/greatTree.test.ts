@@ -4,6 +4,7 @@ import {
   CAMERA_HEIGHT,
   FACING,
   GAUGE_BODY_HALF_WIDTH,
+  LEAF_LIGHT,
   PLATFORM_BACK_LATERAL_M,
   PLATFORM_HEIGHT_M,
   STATION_BOARD_BOTTOM_M,
@@ -135,6 +136,8 @@ describe('a great tree', () => {
           expect(f.stop + p.x - p.r).toBeGreaterThan(f.start);
           expect(f.stop + p.x + p.r).toBeLessThan(f.end);
         }
+        // And its shade lies by it.
+        expect(LEAF_LIGHT.inwardM).toBeLessThan(Math.abs(tree.x));
       }
     }
     expect(trees).toBeGreaterThan(40);

@@ -6,6 +6,8 @@ import {
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
   OUTLINE_WIDTH_PX,
+  CAMERA_ACROSS_AISLE,
+  CAMERA_HEIGHT,
 } from '../config';
 import {
   ATLAS_MAP_TILES,
@@ -25,6 +27,7 @@ import { CARRIAGE, VILLAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
 import { STATION_MATTE_BELOW, STATION_MATTE_UV, STATION_PLAIN_UV } from './stationAtlas';
 import { surfaceMaps } from './bakeMaps';
+import { LEAF_LIGHT_GLSL } from './light/leafLight';
 import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
@@ -608,6 +611,8 @@ ${SURFACE_MAPS_GLSL}
 ${SURFACE_SHADOW_GLSL}
 ${SURFACE_HOOKS_GLSL}
 ${WET_GLSL}
+${LEAF_LIGHT_GLSL}
+uniform vec4 uLeafAt;
 
 void main() {
   vec3 base = uBaseColor;
@@ -640,6 +645,12 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
+  // Under a great tree the sun lies in patches, whose soft edges the ramp's steps would harden: they take from the light itself.
+  if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {
+    float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
+    level *= leaves;
+    shadow *= leaves;
+  }
   vec3 sky = surfaceSkyLight(n);
   vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
