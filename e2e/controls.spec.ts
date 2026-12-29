@@ -1103,9 +1103,6 @@ test.describe('reduced motion', () => {
     expect((await ride(page)).paused).toBe(true);
     const full = await nearPoles(page);
     expect(await swayMagnitude(page)).toBeGreaterThan(0);
-    // The browser tells of a changed preference between two pictures, so not before the software renderer has drawn
-    // all it was given: reading the picture back waits for that, which can be longer than the change is given.
-    await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
     const before = await frames(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect.poll(() => frames(page), RENDER_WAIT).toBe(before + 1);

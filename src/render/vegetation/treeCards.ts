@@ -106,6 +106,8 @@ const outlineRows = (of: 'up' | 'half' | 'mid'): string => `vec3[](${OUTLINE_NAM
 const FOOT_M = 0.05;
 /** How high up a culm (share of it) its plumes begin (render/vegetation/standPictures.ts, cane). */
 const CANE_BARE = 0.4;
+/** How much of the light a grove's leaves let through to their shaded side: how far its second green goes towards its middle one. The darkest, between its plumes, stays as dark as any wood's, or they would run into one sheet. */
+const CANE_THIN = 0.2;
 /** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
 const PLANT_NEARER_M = 0.45;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
@@ -149,6 +151,7 @@ uniform vec3 uRidges[RIDGES];
 uniform vec3 uTones[2];
 uniform vec3 uBark[2];
 uniform vec3 uWoodLight[2];
+uniform vec3 uCaneLight[3];
 // The verge's plants: their leaves against the trees' greens, and their flowers' two paints.
 uniform vec3 uPlantLeaves[PLANTS];
 uniform vec3 uPlantBlooms[2 * PLANTS];
@@ -231,6 +234,7 @@ void main() {
     vec3 tone = mix(uTones[0], uTones[1], a.w);
     vWood[0] = uBark[0];
     vWood[1] = uBark[1];
+    float thin = 0.0;
     // Within a plantation, in the sun's place the light between its trunks, brightest low down where the wood's far edge is open.
     if (int(c.w) == SUGI_WALL || int(c.w) == BOLES) {
       vWood[0] = mix(uBark[0], uGreens[5], int(c.w) == BOLES ? 0.35 : 0.75);
@@ -240,6 +244,14 @@ void main() {
       vWood[1] = mix(vWood[1], vWood[0], across * ${f(1 - WOOD_WALLS.sugi.light.left)});
       vWood[0] *= 1.0 - across * ${f(1 - WOOD_WALLS.sugi.light.dim)};
       vWood[1] *= 1.0 - across * ${f(1 - WOOD_WALLS.sugi.light.dim)};
+    }
+    // Within a grove its culms' green, and the light through its leaves; round its edge's plumes the same green, and no bark.
+    if (int(c.w) == CANE_WALL || int(c.w) == CANE) {
+      vWood[0] = uCaneLight[2];
+      vWood[1] = int(c.w) == CANE ? vWood[0] : mix(uCaneLight[0], uCaneLight[1], clamp(up / c.y, 0.0, 1.0));
+      float across = smoothstep(${WOOD_WALLS.bamboo.light.outM.map(f).join(', ')}, -a.z);
+      vWood[1] = mix(vWood[1], vWood[0], across * ${f(1 - WOOD_WALLS.bamboo.light.left)});
+      thin = ${f(CANE_THIN)};
     }
     if (plant >= 0) {
       // In the wood's place its flowers, in the hour's own light and shade.
@@ -251,7 +263,7 @@ void main() {
       vWood[1] = bloom * (uSunColor + uAmbient);
     }
     vec3 g0 = uGreens[k] * tone;
-    vec3 g1 = uGreens[k + 1] * tone;
+    vec3 g1 = mix(uGreens[k + 1], uGreens[k + 2], thin) * tone;
     vec3 g2 = uGreens[k + 2] * tone;
     vec3 g3 = uGreens[k + 3] * tone;
     vec3 g4 = uGreens[k + 4] * tone;
@@ -318,7 +330,7 @@ void main() {
   if (!inside) color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), wood);
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
   color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, vHeight));
-  // Inside a plantation (render/vegetation/standPictures.ts, inside): how far in, and how light it is there.
+  // Inside a wood (render/vegetation/standPictures.ts, inside): how far in, and how light it is there.
   if (inside) color = mix(color, mix(vWood[0], vWood[1], t.r * t.r) * (0.5 + t.g), wood);
   color = color * vKeep + vAir;
   gl_FragColor = vec4(color, coverage);
@@ -330,8 +342,8 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uWoodLight: look.uniforms.uWoodLight, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
-    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1]) + 0.01).toFixed(3), WALL_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uWoodLight: look.uniforms.uWoodLight, uCaneLight: look.uniforms.uCaneLight, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector3(ridgeFogDepth(i), ridgeFootHeight(i), calm)) } },
+    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));
@@ -405,7 +417,8 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
   out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bulge * t.crown;
   const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
-  out[o + 9] = dark ? dark[0] : bush ? 0.35 : 0.62;
+  // A young culm's is the lower; over 1.5, as a wood's tall cards all have it (VERTEX).
+  out[o + 9] = dark ? (t.card === 'cane' ? Math.max(dark[0] * Math.min(t.height / WOOD_CARDS.cane.heightM[0], 1), 1.5) : dark[0]) : bush ? 0.35 : 0.62;
   out[o + 10] = dark ? dark[1] : bush ? 0.6 : 0.42;
   out[o + 11] = OUTLINE_NAMES.indexOf(outlineOf(p));
   out[o + 12] = p.x / atlas.width;

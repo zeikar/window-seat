@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GRASS_CREEP_M, MIDDLE_BAND_MIN } from '../config';
+import { BALLAST_SHOULDER_M, BALLAST_TUFTS, CHUNK_LENGTH, GRASS_CREEP_M, GROUND_TILE_M, MIDDLE_BAND_MIN } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CREEP_GLSL, creep } from './relief';
 import { createLook } from './toon';
 import { RICE_ROWS_GLSL } from './vegetation/riceRows';
+import { GROVE_FLOOR } from './villages';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
 
@@ -49,5 +50,31 @@ describe('ground material', () => {
     expect(Math.min(...at)).toBeLessThan(0.25);
     expect(Math.max(...at)).toBeGreaterThan(0.75);
     for (const c of at) expect(c >= 0 && c <= 1).toBe(true);
+  });
+
+  it('grows low grass in patches over the verge’s ballast, joining across chunks, and more of it the farther out from the track (#297)', () => {
+    const patches = (CHUNK_LENGTH / GROUND_TILE_M) * BALLAST_TUFTS.tiles[0];
+    expect(Math.abs(patches - Math.round(patches))).toBeLessThan(1e-9);
+    expect(BALLAST_TUFTS.least[0]).toBeGreaterThan(BALLAST_TUFTS.least[1]);
+    // The most of it is in sight over the bench, before the ballast ends.
+    expect(BALLAST_TUFTS.overM[1]).toBeGreaterThan(BALLAST_SHOULDER_M.from);
+    expect(BALLAST_TUFTS.overM[1]).toBeLessThan(BALLAST_SHOULDER_M.from + BALLAST_SHOULDER_M.reach);
+  });
+
+  it('takes that grass out of what shines as wet stone in the rain (#297)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const [mixed, less, wet] = ['color = mix(color, stones, ballast);', 'ballast *= 1.0 - smoothstep(0.0, 0.06, tuft);', '? 1.0 : ballast;'].map((line) => shader.indexOf(line)) as [number, number, number];
+    expect(mixed).toBeGreaterThan(0);
+    expect(less).toBeGreaterThan(mixed);
+    expect(wet).toBeGreaterThan(less);
+  });
+
+  it('keeps the light on a bamboo grove’s floor, which it darkens under the cedars (#297)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const [from, to] = /float grove = step\((\d\.\d+), vShade\) \* step\(vShade, (\d\.\d+)\)/.exec(shader)!.slice(1).map(Number) as [number, number];
+    const dark = Number(/step\((\d\.\d+), vShade\) \* smoothstep\(WOOD_FLOOR_FROM/.exec(shader)![1]);
+    expect(0.5).toBeLessThan(from);
+    expect(from < GROVE_FLOOR && GROVE_FLOOR < to).toBe(true);
+    expect(dark > to && dark < 1).toBe(true);
   });
 });

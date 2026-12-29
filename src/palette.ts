@@ -182,6 +182,8 @@ export interface Palette {
   readonly treeBark: readonly [shade: number, sun: number];
   /** The light far in under a plantation's crowns, between its trunks: at its floor, where the far edge is open, and up under the boughs. */
   readonly woodLight: readonly [low: number, high: number];
+  /** The same within a bamboo grove, where it comes down through the leaves as well, and how green its culms stand against it. */
+  readonly caneLight: readonly [low: number, high: number, culm: number];
   readonly treeCool: readonly [number, number, number];
   readonly treeWarm: readonly [number, number, number];
   /** A dry field's turned soil, and the straw left standing on its ridges. */
@@ -352,6 +354,7 @@ export const GOLDEN_HOUR: Palette = {
   treeWood: [0x2e5963, 0x3f7268, 0x949a3a, 0xeaba44, 0xffe488],
   treeBark: [0x4a3b48, 0xd08a5a],
   woodLight: [0xd89c58, 0x5a5244],
+  caneLight: [0xf0c468, 0xa8944c, 0x3c6448],
   treeCool: [0.86, 0.95, 1.06],
   treeWarm: [1.12, 1.03, 0.86],
   ridge: [0x3f6266, 0x587a9a, 0x6894ac, 0x8cb2bc],
@@ -461,6 +464,7 @@ export const SUMMER_DAY: Palette = {
   treeWood: [0x08404e, 0x125a44, 0x1e7e2e, 0x4ea22c, 0x9cd24e],
   treeBark: [0x4a3f4c, 0xc09470],
   woodLight: [0x9cdc70, 0x18625c],
+  caneLight: [0xd6f680, 0x70c04a, 0x1c7048],
   ridge: [0x246858, 0x276c90, 0x3a80c0, 0x66aae0],
   ridgeSunward: [0x246858, 0x276c90, 0x3a80c0, 0x66aae0],
   ridgeLit: [0x408c48, 0x407e98, 0x4c90c8, 0x74b4e4],
@@ -550,6 +554,7 @@ export const DUSK: Palette = {
   treeWood: [0x232f5a, 0x2c3f60, 0x3c5262, 0x5a625e, 0x907460],
   treeBark: [0x2c2a44, 0x5a4a5a],
   woodLight: [0x5c5878, 0x262e4c],
+  caneLight: [0x4e5c78, 0x34465e, 0x1e3248],
   // The far ones near the middle ones' own dark: through all their haze they still stand darker than the afterglow behind them.
   ridge: [0x2c3a5e, 0x3a4878, 0x3e4c7c, 0x424c80],
   ridgeSunward: [0x4c4060, 0x6a5078, 0x6a4c6a, 0x744e62],
@@ -629,6 +634,7 @@ export const NIGHT: Palette = {
   treeWood: [0x102040, 0x162c4c, 0x203c5a, 0x305468, 0x587a8a],
   treeBark: [0x141a32, 0x30405c],
   woodLight: [0x24405c, 0x0e1c38],
+  caneLight: [0x2c5064, 0x1a3450, 0x0e2038],
   ridge: [0x14264a, 0x1a3058, 0x223c6a, 0x2e4c80],
   ridgeSunward: [0x1a2e52, 0x223c66, 0x2e4c7c, 0x406294],
   ridgeLit: [0x1c3454, 0x243e64, 0x2c4a76, 0x385888],
@@ -705,6 +711,7 @@ export const RAINY_DAY: Palette = {
   treeWood: [0x0c3c44, 0x145244, 0x24703e, 0x408e42, 0x74b45c],
   treeBark: [0x342e34, 0x6c5a50],
   woodLight: [0x88b0a0, 0x2c5c58],
+  caneLight: [0xa8d098, 0x64a068, 0x1c5c4c],
   ridge: [0x2c6a5c, 0x4c8480, 0x7ca8a8, 0xaacaca],
   ridgeSunward: [0x2c6a5c, 0x4c8480, 0x7ca8a8, 0xaacaca],
   ridgeLit: [0x347460, 0x548c84, 0x84aeac, 0xaecccc],
@@ -764,6 +771,7 @@ export const RAINY_GOLDEN: Palette = {
   treeWood: [0x1c4a50, 0x2e6054, 0x5c7c40, 0x9c9848, 0xd0c074],
   treeBark: [0x3c3038, 0x86644c],
   woodLight: [0xa8946c, 0x44504c],
+  caneLight: [0xc4b47c, 0x7c8058, 0x305848],
   ridge: [0x486c64, 0x708c8c, 0x98a8a8, 0xbcbeb8],
   ridgeSunward: [0x7c7c58, 0xa49c7c, 0xc8b898, 0xe4ceac],
   ridgeLit: [0x5c7c60, 0x809484, 0xa4aca4, 0xc4c0b4],
@@ -818,6 +826,7 @@ export const RAINY_DUSK: Palette = {
   treeWood: [0x1a3254, 0x22445c, 0x2e585e, 0x426e62, 0x648872],
   treeBark: [0x262a40, 0x4a4650],
   woodLight: [0x425876, 0x1e3048],
+  caneLight: [0x446676, 0x2e4e5c, 0x1a3848],
   ridge: [0x20384f, 0x2b4664, 0x38547a, 0x48648c],
   ridgeSunward: [0x263e56, 0x324c6a, 0x425e80, 0x526e92],
   ridgeLit: [0x243e54, 0x304c6a, 0x3c5a7e, 0x4a688e],

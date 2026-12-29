@@ -7,12 +7,12 @@ import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePl
  * The pictures a wood is closed with (#197): the tall trees of its edge, bare a long way up, the wall
  * of trunks and leaves behind them that the eye goes into and not through, and the ferns at their feet.
  *
- * A wall is one card for some fifteen metres of wood. A grove's is dark below and light only along its
- * ragged top, and its culms are little lighter than what lies between them: they go by fast, and
- * a hard edge every metre would flicker. A plantation's (#289) is seen into: its far edge stands open to
- * the light, in broad patches, and the trunks before it are the fainter and the closer the farther in
+ * A wall is one card for some fifteen metres of wood, and is seen into. A plantation's (#289) far edge stands
+ * open to the light, in broad patches, and the trunks before it are the fainter and the closer the farther in
  * they stand. Nearer than it, on cards of their own (`boles`), so that they pass before it, stand the
- * trees between it and the edge.
+ * trees between it and the edge. In a grove (#297) the light is everywhere, for it comes down through the leaves
+ * too: its culms are green on it, the farthest little darker than it is, for they go by fast, and a hard
+ * edge every metre would flicker.
  */
 
 export const STAND_ASPECT = Object.fromEntries(Object.entries(WOOD_CARDS).map(([card, { wide }]) => [card, wide])) as Record<WoodCard, number>;
@@ -78,22 +78,9 @@ function stand(rng: Random): TreePlan {
   return { clumps, limbs, strokes, crown: { x: 0, y: 0.72, rx: half, ry: 0.4 } };
 }
 
-/** The dark a wall is made of: masses turned from the light, to its foot. */
-function gloom(clumps: Clump[], half: number, top: number, columns: number, rows: number, hang: number, rng: Random): void {
-  const rx = (half * 2) / columns;
-  // Turned down and away: over any of them the wood above goes on.
-  const of: Crown = { x: 0, y: 3, rx: 4, ry: 1.2 };
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < columns; i++) {
-      const u = ((i + 0.5 + (j % 2 ? 0.25 : -0.25)) / columns) * 2 - 1;
-      clumps.push({ x: clamp(u * half, -half + rx * 1.05, half - rx * 1.05), y: mix(0.06, top, j / (rows - 1)) + rng.range(-0.02, 0.02), z: -0.9 + 0.01 * j, rx, ry: (top / rows) * 1.25, deep: 1.15, leaf: 0.016, hang, tone: 0, of, turn: [0.3, 0.8] });
-    }
-  }
-}
-
 /**
- * A plantation's inside is painted in one step from the bark's shade to the light between its trunks (palette.ts,
- * `woodLight`): `deep` 0 stands at the eye's side, 1 is the open light at the wood's far edge. `lit` makes it brighter
+ * A wood's inside is painted in one step from its trunks' shade to the light between them (palette.ts,
+ * `woodLight` and `caneLight`): `deep` 0 stands at the eye's side, 1 is the open light at the wood's far edge. `lit` makes it brighter
  * or darker than its height has it (0.5: as it is). A dab under WOOD_TONE in a wall's picture is read so (treeCards.ts).
  */
 const inside = (deep: number, lit = 0.5): Pick<Stroke, 'nx' | 'ny' | 'tone'> => ({ nx: deep * 2 - 1, ny: lit * 2 - 1, tone: 0.04 });
@@ -234,23 +221,16 @@ function sprouts(out: Stroke[], x: number, z: number, rng: Random): void {
   }
 }
 
-/** The dark goes on to a grove's foot, in low uneven growth: masses alone would hang over the ground by their leaves. */
-function hem(out: Stroke[], half: number, rng: Random): void {
-  const n = Math.round(half * 70);
-  for (let i = 0; i < n; i++) {
-    const x = (((i + 0.5) / n) * 2 - 1) * (half - 0.05);
-    for (const y of [0.022, 0.05, 0.09]) out.push({ x, y: y + rng.range(-0.008, 0.008), hl: rng.range(0.03, 0.045), hw: rng.range(0.018, 0.032), turn: rng.range(-0.6, 0.6), nx: 0, ny: -0.8, tone: 0.2, z: -0.7, rooted: true });
-  }
-}
-
-/** The plumes at a culm's head: small hanging sprays, light on top. */
+/** How much darker a culm’s lowest plume is than its highest: it hangs under all the rest. */
+const PLUME_UNDER = 0.6;
+/** The plumes at a culm's head: small hanging sprays, each light on top and dark below, so that it hangs before the next. */
 function plumes(clumps: Clump[], x: number, y0: number, y1: number, n: number, reach: number, half: number, deep: number, z: number, rng: Random): void {
   for (let k = 0; k < n; k++) {
     const t = n > 1 ? k / (n - 1) : 1;
     const rx = reach * rng.range(0.6, 1) * mix(0.85, 1, 1 - Math.abs(t - 0.5));
     clumps.push({
       x: clamp(x + rng.range(-0.6, 0.6) * reach, -half + rx * 1.25, half - rx * 1.25), y: Math.min(mix(y0, y1, t) + rng.range(-0.015, 0.015), 0.93), z: z + 0.002 * k, rx, ry: rng.range(0.036, 0.052),
-      deep: deep + 0.7 * (1 - t) * (1 - t), leaf: 0.0095, hang: 0.7, tone: rng.range(-0.06, 0.06), of: { x, y: 0.72, rx: reach * 1.6, ry: 0.32 }, turn: [0.45, 0.6],
+      deep: deep + PLUME_UNDER * (1 - t) * (1 - t), leaf: 0.0095, hang: 0.7, tone: rng.range(-0.1, 0.1), of: { x, y: 0.72, rx: reach * 1.6, ry: 0.32 }, turn: [0.62, 0.5],
     });
   }
 }
@@ -270,30 +250,73 @@ function cane(variant: number, rng: Random): TreePlan {
     const back = i % 2 === 1;
     culm(strokes, x, lean, top, rng.range(0.0036, 0.0048), back ? 0.46 : 0.6, back ? 0.4 : 0.12, back ? -0.5 : 0.1, rng);
     feet.push({ x, z: back ? -0.49 : 0.11 });
-    plumes(clumps, x + lean, rng.range(0.44, 0.56), top - 0.01, 8, half * 0.32, half, back ? 0.5 : 0.12, back ? -0.45 : 0.2, rng);
+    plumes(clumps, x + lean, rng.range(0.41, 0.6), top - 0.01, 8, half * 0.32, half, back ? 0.4 : 0.1, back ? -0.45 : 0.2, rng);
   }
   for (const { x, z } of feet) sprouts(strokes, x, z, rng);
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
 }
 
-/** A grove from within: culm behind culm, close together, the light coming down green through the plumes. */
+/** A culm farther in, against the light: leaning a little, ringed at its joints. */
+function innerCulm(out: Stroke[], x: number, lean: number, foot: number, top: number, w: number, deep: number, half: number, z: number, rng: Random): void {
+  const joints = 7;
+  const turn = Math.atan2(top - foot, lean);
+  for (let i = 0; i < joints; i++) {
+    const at = (i + 0.5) / joints;
+    const px = x + lean * at;
+    const long = Math.min(((top - foot) / joints) * 0.85, half - Math.abs(px) - 0.012);
+    const wide = w * mix(1.1, 0.7, at);
+    out.push({ x: px, y: mix(foot, top, at), hl: long, hw: wide, turn, ...inside(deep), z });
+    // The side towards the light is paler, all the way up: the light lies along a culm as on a pipe.
+    if (w > 0.003) out.push({ x: px + wide * 0.45, y: mix(foot, top, at), hl: long * 0.8, hw: wide * 0.4, turn, ...inside(deep + 0.24, 0.56), z: z + 0.0001 });
+    if (i > 0 && w > 0.0026) out.push({ x: x + (lean * i) / joints, y: mix(foot, top, i / joints) + rng.range(-0.004, 0.004), hl: wide * 1.5, hw: Math.max(wide * 0.4, 0.0014), turn: 0, ...inside(deep - 0.16), z: z + 0.0002 });
+  }
+}
+
+/** Sprays of leaves hanging into the light from the crowns, `y` their middle: soft ones, `deep` in. */
+function sprays(out: Stroke[], x: number, y: number, r: number, deep: number, z: number, half: number, rng: Random): void {
+  const n = 18;
+  for (let i = 0; i < n; i++) {
+    const u = rng.range(-1, 1);
+    const v = rng.range(-1, 1) * Math.sqrt(1 - u * u);
+    const side = u < 0 ? -1 : 1;
+    out.push({ x: clamp(x + u * r, -half + 0.05, half - 0.05), y: y + v * r * 0.6, hl: rng.range(0.016, 0.03), hw: rng.range(0.006, 0.01), turn: side * rng.range(-1.35, -0.75), ...inside(deep + rng.range(-0.06, 0.06)), z: z + 0.0001 * i });
+  }
+}
+
+/** A grove from within: the light stands all through it, yellow-green, and before it culm behind culm, slender and pale far in, thicker and greener nearer, under leaves it comes down through. */
 function caneWall(rng: Random): TreePlan {
   const half = STAND_ASPECT.caneWall / 2;
   const clumps: Clump[] = [];
   const strokes: Stroke[] = [];
-  gloom(clumps, half, 0.58, 5, 7, 0.8, rng);
-  for (const { n, w, tone, dim, z } of [{ n: 17, w: 0.0036, tone: 0.32, dim: 0.75, z: -0.5 }, { n: 10, w: 0.0048, tone: 0.42, dim: 0.5, z: -0.4 }]) {
-    for (let i = 0; i < n; i++) {
-      const x = (((i + 0.5 + rng.range(-0.4, 0.4)) / n) * 2 - 1) * half * 0.93;
-      culm(strokes, x, rng.range(-0.02, 0.02), rng.range(0.66, 0.78), w * rng.range(0.85, 1.15), tone, dim, z, rng);
-    }
+  const across = (n: number, i: number, stray: number): number => (((i + 0.5 + rng.range(-stray, stray)) / n) * 2 - 1) * half * 0.95;
+  // More of the light here and less there, but alike at the picture's sides, where the next one overlaps it.
+  const phase = rng.range(0, 6.28);
+  const columns = 40;
+  for (let i = 0; i < columns; i++) {
+    const u = ((i + 0.5) / columns) * 2 - 1;
+    const more = (0.6 * Math.sin(u * 5.5 + phase) + 0.4 * Math.sin(u * 13 + 2.3 * phase)) * clamp((0.8 - Math.abs(u)) * 5);
+    upright(strokes, u * (half - 0.035), 0.04, mix(0.64, 0.42, clamp((Math.abs(u) - 0.86) / 0.14)), 0.03, 0.03, half, inside(mix(0.84 + 0.16 * more, 0.42, clamp((Math.abs(u) - 0.76) / 0.18)), 0.5 + 0.1 * more), -1 + 0.0002 * ((i * 7) % columns));
   }
+  // Leaves far in, all but light themselves, and the low growth at the grove's far edge.
+  for (let i = 0; i < 26; i++) sprays(strokes, across(26, i, 0.5), rng.range(0.3, 0.56), rng.range(0.04, 0.08), rng.range(0.56, 0.74), -0.96 + 0.002 * (i % 9), half, rng);
+  for (let i = 0; i < 60; i++) strokes.push({ x: across(60, i, 0.5), y: [0.02, 0.045, 0.07][i % 3]!, hl: 0.07, hw: 0.024, turn: 0, ...inside([0.4, 0.5, 0.6][i % 3]!), z: -0.93, rooted: true });
+  for (let i = 0; i < 9; i++) strokes.push({ x: across(9, i, 0.4), y: rng.range(0.03, 0.08), hl: rng.range(0.03, 0.055), hw: 0.005, turn: 0, ...inside(0.9, 0.55), z: -0.92 });
+  for (let i = 0; i < 12; i++) scrub(strokes, across(12, i, 0.4), 0.07, rng.range(0.03, 0.08), i % 4 === 1 ? rng.range(0.06, 0.11) : rng.range(0.015, 0.05), 0.64, -0.9, half, rng);
+  const ranks = [{ n: 30, w: 0.0021, deep: 0.62, foot: 0.085, z: -0.85 }, { n: 19, w: 0.0031, deep: 0.46, foot: 0.055, z: -0.75 }, { n: 10, w: 0.0045, deep: 0.28, foot: 0.02, z: -0.65 }] as const;
+  ranks.forEach(({ n, w, deep, foot, z }, rank) => {
+    for (let i = 0; i < n; i++) innerCulm(strokes, across(n, i, 0.45), rng.range(-0.02, 0.02) * (1 + rank * 0.5), foot + rng.range(-0.012, 0.012), rng.range(0.6, 0.68), w * rng.range(0.8, 1.2), deep + rng.range(-0.05, 0.05), half, z, rng);
+    // Each rank's own leaves hang before it, lower here and there.
+    for (let i = 0; i < 13; i++) sprays(strokes, across(13, i, 0.5), rng.range(0.44, 0.6), rng.range(0.05, 0.09), deep + 0.02, z + 0.02, half, rng);
+  });
+  // Nearer undergrowth, where the painted floor meets the one it stands on.
+  for (let i = 0; i < 16; i++) scrub(strokes, across(16, i, 0.45), 0, rng.range(0.03, 0.07), i % 4 === 0 ? rng.range(0.05, 0.08) : rng.range(0.015, 0.04), 0.3, -0.5, half, rng);
   for (let i = 0; i < 11; i++) {
     const u = -0.86 + (i / 10) * 1.72 + rng.range(-0.05, 0.05);
     const top = mix(0.92, 0.6, Math.max(Math.abs(u) - 0.35, 0) / 0.55) - rng.range(0, 0.08);
-    plumes(clumps, u * half, 0.5 + rng.range(-0.04, 0.04), top, 6, half * rng.range(0.15, 0.21), half, 0.12, 0.02 * ((i * 4) % 11), rng);
+    plumes(clumps, u * half, 0.54 + rng.range(-0.06, 0.05), top, 6, half * rng.range(0.15, 0.21), half, 0.1, 0.02 * ((i * 4) % 11), rng);
   }
-  hem(strokes, half, rng);
+  // Towards the picture's sides the light goes out behind leaves hanging all the way down: ended at its brightest, it would end along a ruled line.
+  for (const side of [-1, 1]) for (let i = 0; i < 14; i++) sprays(strokes, side * half * rng.range(0.8, 0.95), 0.05 + (0.55 * (i + 0.5)) / 14, rng.range(0.03, 0.055), rng.range(0.3, 0.46), -0.6 + 0.002 * i, half, rng);
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
 }
 

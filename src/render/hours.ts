@@ -62,6 +62,7 @@ export const HOUR_FIELDS = {
   treeWood: 'colour',
   treeBark: 'colour',
   woodLight: 'colour',
+  caneLight: 'colour',
   treeCool: 'number',
   treeWarm: 'number',
   ridge: 'colour',
