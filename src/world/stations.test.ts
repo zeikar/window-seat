@@ -33,6 +33,7 @@ import { stationLook } from './stationLooks';
 import { stationName } from './stationNames';
 import {
   backGaps,
+  stationKnoll,
   boardOffsets,
   generateStations,
   HUT_ROOFS,
@@ -192,9 +193,10 @@ describe('station props', () => {
         expect(all.every((p) => p.style.make === look.make && p.segment === f.segment)).toBe(true);
         seen.set(look.make, (seen.get(look.make) ?? 0) + 1);
         // The railing is open at the exit, and where a house or a wagon stands in its line.
-        const open = backGaps(look).reduce((sum, [from, to]) => sum + to - from, 0);
+        const knoll = stationKnoll(seed, f.segment, f.stop, look);
+        const open = backGaps(look, knoll).reduce((sum, [from, to]) => sum + to - from, 0);
         expect(open).toBeGreaterThanOrEqual(STATION_EXIT_WIDTH_M - EPS);
-        if (look.make === 'roof' || look.make === 'hut') expect(open).toBeCloseTo(STATION_EXIT_WIDTH_M, 6);
+        if (!knoll && (look.make === 'roof' || look.make === 'hut')) expect(open).toBeCloseTo(STATION_EXIT_WIDTH_M, 6);
         expect(length('railing')).toBeCloseTo(f.end - f.start - open, 6);
         // Its own fittings, each once; a seat at every station, on the platform or in what shelters it.
         for (const [kind, has] of [['vending', look.machine !== null], ['bin', look.machine !== null], ['notice', look.notice], ['guide', look.deck !== 'earth']] as const) expect(count(kind), `${kind}, ${look.make}`).toBe(has ? 1 : 0);

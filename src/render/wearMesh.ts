@@ -19,9 +19,9 @@ import {
 import { createRandom, hash, type Random } from '../sim/random';
 import type { ChunkDescription } from '../world/generate';
 import type { StationHutProp, StationProp, StationPropKind } from '../world/stations';
-import { blot, crack, deckOf, herb, raggedBand, tuft, wallOf, type Ground } from './agedMesh';
+import { blot, crack, deckOf, flat, herb, raggedBand, stain, tuft, wallOf, type Ground } from './agedMesh';
 import { DECK_SLAB_DEPTH_M } from './stationAtlas';
-import type { TrimWriter } from './stationMesh';
+import type { TrimWriter, V3 } from './stationMesh';
 
 /*
  * Where age shows at a station (#300), by how old its look is (world/stationLooks.ts, `age`): grass in the joints of the deck, along its
@@ -75,12 +75,14 @@ export function platformWear(w: TrimWriter, chunk: ChunkDescription, p: StationP
     if (!near && rng.next() < 0.5) continue;
     // Moss runs along the kerb and the joints.
     if (rng.next() < 0.75 * many) {
-      const [x, r] = [x0 + s * rng.range(0.25, 0.75), rng.range(0.2, 0.55)];
-      laid(x, kerb - 0.06, r, 0.05, () => blot(w, on, x, kerb - 0.055, r, 0.05, shaded ? 'mossDark' : 'moss', rng));
+      const [x, r] = [x0 + s * rng.range(0.25, 0.75), rng.range(0.25, 0.65)];
+      laid(x, kerb - 0.06, r, 0.05, () => raggedBand(w, on, x - r, x + r, kerb - 0.003, kerb - rng.range(0.06, 0.1), 6, shaded ? 'mossDark' : 'moss', rng, true));
     }
     if (deck === 'slabs' && rng.next() < 0.6 * many) {
       const l = rng.range(near0 + 0.3, kerb - 0.5);
-      laid(x0 + 0.03, l, 0.04, 0.3, () => blot(w, on, x0 + 0.02, l, 0.035, rng.range(0.14, 0.34), shaded ? 'mossDark' : 'moss', rng));
+      const half = rng.range(0.16, 0.34);
+      const down: Ground = { at: (a, b) => on.at(b, a), facing: on.facing };
+      laid(x0 + 0.03, l, 0.04, 0.35, () => raggedBand(w, down, l - half, l + half, x0 + 0.002, x0 + 0.05, 5, shaded ? 'mossDark' : 'moss', rng, true));
     }
     // A crack, a mended place, a damp one: seldom two of them by one another.
     const what = rng.next();
@@ -95,8 +97,10 @@ export function platformWear(w: TrimWriter, chunk: ChunkDescription, p: StationP
       const [rx, rl] = [rng.range(0.22, 0.42), rng.range(0.14, 0.24)];
       laid(x, l, rx, rl, () => blot(w, on, x, l, rx, rl, deck === 'slabs' ? 'mended' : 'asphaltPatch', rng));
     } else if (what < 0.52 + 0.2 * many) {
-      const [rx, rl] = [rng.range(0.3, 0.6), rng.range(0.12, 0.26)];
-      laid(x, l, rx, rl, () => blot(w, deckOf(p.top, 0.0035), x, l, rx, rl, deck === 'slabs' ? 'damp' : deck === 'asphalt' ? 'asphaltPatch' : 'earthPatch', rng));
+      // Damp comes up out of a joint, where there is one.
+      const [rx, rl] = [rng.range(0.4, 0.75), rng.range(0.16, 0.3)];
+      const from = deck === 'slabs' ? x0 + rx * 0.5 : x;
+      laid(from, l, rx, rl, () => stain(w, deckOf(p.top, 0.0035), from, l, rx, rl, deck === 'slabs' ? 'damp' : deck === 'asphalt' ? 'asphaltPatch' : 'earthPatch', rng));
     }
     if (p.across > 0) edgeWear(w, p, x0, s, many, near, rng, tufted);
   }
@@ -159,13 +163,21 @@ function feet(p: StationProp, q: StationProp, tufted: Tufted, rng: Random): void
   for (const [x, l] of footOf(q)) if (rng.next() < (p.style.age === 2 ? 0.85 : 0.4)) tufted(x, l, rng.range(0.13, 0.27), near, rng);
 }
 
-/** Rust on a post's front, `half` wide each way about `x`: round its foot, and where something meets it higher up. */
+/** Rust on a post's front, `half` wide each way about `x`: round its foot, and at one here and there of the joints where something meets it higher up, a ragged collar with a run or two of it down the post. */
 function rustyPost(w: TrimWriter, x: number, half: number, l: number, foot: number, joints: readonly number[], rng: Random): void {
   const on = wallOf(l, 0.003);
   const high = rng.range(0.1, 0.24);
   raggedBand(w, on, x - half, x + half, foot, foot + high, 3, 'rust', rng);
   raggedBand(w, wallOf(l, 0.005), x - half, x + half, foot, foot + high * 0.45, 2, 'rustDark', rng);
-  for (const y of joints) if (rng.next() < 0.75) blot(w, on, x + rng.range(-0.3, 0.3) * half, y, half * 0.85, rng.range(0.035, 0.09), rng.next() < 0.6 ? 'rust' : 'rustDark', rng);
+  for (const y of joints) {
+    if (rng.next() > 0.3) continue;
+    raggedBand(w, on, x - half, x + half, y, y - rng.range(0.02, 0.045), 4, 'rust', rng);
+    for (const s of rng.next() < 0.5 ? [rng.range(-0.6, 0.6)] : [-0.5, 0.45]) {
+      const [c, r, long] = [x + s * half, half * rng.range(0.12, 0.24), rng.range(0.07, 0.2)];
+      const corners: [V3, V3, V3, V3] = [on.at(c - r, y - 0.01), on.at(c + r, y - 0.01), on.at(c + r * 0.25, y - long), on.at(c - r * 0.25, y - long)];
+      flat(w, corners, 'rust', on.facing, on.facing);
+    }
+  }
 }
 
 /** Along the back: rust on a railing and paint gone from its rails, from pickets the paint, and moss on the bricks of a bed. */
@@ -182,14 +194,15 @@ export function backWear(w: TrimWriter, chunk: ChunkDescription, p: StationProp)
     const near = Math.abs(x - p.stopX) < SEEN_M;
     if (x - half < p.x0 || x + half > p.x1 || rng.next() > (age === 2 ? 1 : 0.55) * (near ? 1 : 0.5)) continue;
     // A wooden fence rots where a steel one rusts.
-    if (back === 'rails' && frame !== 'brown') rustyPost(w, x, half, l - half, p.bottom + PLATFORM_KERB_HEIGHT_M, STATION_RAILING_RAIL_HEIGHTS.map((h) => p.bottom + h - 0.02), rng);
+    if (back === 'rails' && frame !== 'brown') rustyPost(w, x, half, l - half, p.bottom + PLATFORM_KERB_HEIGHT_M, STATION_RAILING_RAIL_HEIGHTS.map((h) => p.bottom + h - half), rng);
     if (!near) continue;
     for (const [i, h] of STATION_RAILING_RAIL_HEIGHTS.entries()) {
-      if (rng.next() > (age === 2 ? 0.7 : 0.35)) continue;
+      if (rng.next() > (age === 2 ? 0.4 : 0.2)) continue;
       const [y, at, long] = back === 'rails' ? [p.bottom + h, x + rng.range(0.25, 1.6), rng.range(0.07, 0.2)] : [p.bottom + h * 0.72 + 0.04, x + rng.range(0.25, 1.6), rng.range(0.05, 0.12)];
       if (at + long > p.x1 - 0.02) continue;
       const face = back === 'rails' ? l - half * 0.6 : l;
-      blot(w, wallOf(face, 0.003), at, y + (i - 0.5) * 0.008, long, half * 0.75, back === 'rails' && frame !== 'brown' ? 'rust' : 'bareWood', rng);
+      // Its paint has come off along its upper edge.
+      raggedBand(w, wallOf(face, 0.003), at - long, at + long, y + half * 0.8, y - half * (0.2 + 0.5 * i), 5, back === 'rails' && frame !== 'brown' ? 'rust' : 'bareWood', rng, true);
     }
   }
 }
@@ -208,7 +221,7 @@ function brickWear(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void
     if (x - half < p.x0 + 0.02 || x + half > p.x1 - 0.02) continue;
     if (rng.next() < 0.55) raggedBand(w, wallOf(p.lateral0 + 0.02, 0.004), x - half, x + half, foot, foot + rng.range(0.08, 0.17), 4, 'mossDark', rng);
     else raggedBand(w, wallOf(p.lateral0, 0.004), x - half, x + half, foot + heightM, foot + heightM - 0.05, 4, 'moss', rng);
-    blot(w, deckOf(foot + heightM), x + 0.1, p.lateral0 + 0.08, half * 0.8, 0.05, 'moss', rng);
+    raggedBand(w, deckOf(foot + heightM), x + 0.1 - half * 0.8, x + 0.1 + half * 0.8, p.lateral0 + 0.01, p.lateral0 + 0.11, 4, 'moss', rng, true);
   }
 }
 
@@ -220,7 +233,7 @@ export function boardWear(w: TrimWriter, chunk: ChunkDescription, p: StationProp
   const r = STATION_BOARD_POST_RADIUS_M;
   for (const side of [-1, 1]) {
     if (p.style.age === 1 && rng.next() < 0.4) continue;
-    rustyPost(w, m + side * (STATION_BOARD_WIDTH_M / 2 - STATION_BOARD_POST_INSET_M), r, p.lateral0 + STATION_BOARD_THICKNESS_M, p.bottom, p.style.age === 2 ? [p.bottom + rng.range(0.45, 0.7), p.bottom + STATION_BOARD_BOTTOM_M - 0.07] : [], rng);
+    rustyPost(w, m + side * (STATION_BOARD_WIDTH_M / 2 - STATION_BOARD_POST_INSET_M), r, p.lateral0 + STATION_BOARD_THICKNESS_M, p.bottom, [p.bottom + STATION_BOARD_BOTTOM_M - 0.02], rng);
   }
 }
 
@@ -229,7 +242,7 @@ export function lampPostWear(w: TrimWriter, chunk: ChunkDescription, p: StationP
   if (p.style.age === 0) return;
   const r = STATION_LAMP_POST_RADIUS_M;
   const rng = rngAt(chunk, p.x0);
-  rustyPost(w, (p.x0 + p.x1) / 2, r, p.lateral1 - 2 * r, p.bottom, p.style.age === 2 ? [p.bottom + rng.range(0.6, 1), p.bottom + rng.range(1.3, 1.9), p.top - 0.12] : [p.top - 0.12], rng);
+  rustyPost(w, (p.x0 + p.x1) / 2, r, p.lateral1 - 2 * r, p.bottom, [p.top - 0.12], rng);
 }
 
 /** A tin roof's: runs of rust down it from its ridge and its seams, and up from its eaves. `at` is a place on it, along the line and from its eaves (0) to its ridge (1), and `high` its slope's length (m). */

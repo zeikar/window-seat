@@ -740,12 +740,24 @@ void main() {
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   n = surfaceNormal(n);
+  bool land = false;                                  // grown land in a map (#300) lies in the light of the fields about it
+  float reached = 1.0;
+  #ifdef USE_SURFACE_MAP
+    land = vGlow.y < 0.0 && vGlow.y > -0.0002;
+    float own = mix(0.04, 1.0, smoothstep(0.12, 0.45, uSunDir.y));
+    if (land) {
+      n = normalize(vec3(n.x * own, mix(1.0, n.y, own), n.z * own));
+      reached = smoothstep(0.11, 0.20, uSunDir.y);    // a light as low as the moon's passes over it
+      base *= mix(0.74, 1.0, reached);
+    }
+  #endif
   vec3 orm = surfaceOrm();                            // options.occlusion, roughness, metalness
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
   float nl = dot(n, l);
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
+  shadow *= reached;
 
   // shadeDiffuse: level, light (the sky's occluded, the sun's by ORM_VARIATION.sun of it, a
   // ridge's extra sky light in the light too), base × (1 − metalness) × light + lift × tint, the
@@ -756,6 +768,7 @@ void main() {
   #endif
   if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {             // a great tree's leaves (#300, light/leafLight.ts), else all 1
     float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
+    leaves = 1.0 - uLeafShare * (1.0 - leaves);      // less of it on a name board's face
     level *= leaves;
     shadow *= leaves;
   }
@@ -796,10 +809,6 @@ void main() {
   if (uWet > 0.0 && uEnvSky > 0.5) {
     float up = smoothstep(0.35, 0.9, n.y);
     float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
-    bool land = false;
-    #ifdef USE_SURFACE_MAP
-      land = vGlow.y < 0.0 && vGlow.y > -0.0002;
-    #endif
     color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
     if (up > 0.0 && !land) {
       color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);

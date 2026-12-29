@@ -120,6 +120,8 @@ export interface SurfaceOptions {
    * None by default.
    */
   readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
+  /** How deep the shade of a great tree's leaves lies on it (#300; light/leafLight.ts): 1, as on all else, or less on what is there to be read. */
+  readonly leaves?: number;
 }
 
 /**
@@ -149,8 +151,14 @@ export function lampOnAt(u: number): number | null {
   const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
   return moment < 1 ? LAMPS_CAST_FROM + 0.95 * moment : 0.096 * moment - 0.093;
 }
-/** How much a kind of a map's lamps shines that is no lamp but grown land: next to nothing, which keeps it out of the `wash`, and by which the rain knows it, for no puddle lies on it (#300). */
+/** How much a kind of a map's lamps shines that is no lamp but grown land: next to nothing, which keeps it out of the `wash`, and by which it is known (#300): no puddle lies on it, and a low light falls on it as on the open fields. */
 export const LAND = 1e-4;
+/**
+ * How high the sun stands (its direction's y) where its light goes by the shape of a rise of such land, and below which it hardly does, and how much is left of
+ * that shape then: the fields are lit as level ground leaning a little (relief.ts), and by a low sun or the moon a steep green end would stand out of them like a lamp.
+ * `graze`: from where up such a light reaches the turf at all; one as low as the moon's passes over it, as it does over the fields' blades, whose own shade leaves them `shade` as bright.
+ */
+const LAND_LOW = { from: 0.12, whole: 0.45, left: 0.04, graze: [0.11, 0.2], shade: 0.74 } as const;
 const NO_LAMPS: readonly Vector4[] = Array.from({ length: LAMP_KINDS }, () => new Vector4());
 
 /**
@@ -617,6 +625,7 @@ ${SURFACE_HOOKS_GLSL}
 ${WET_GLSL}
 ${LEAF_LIGHT_GLSL}
 uniform vec4 uLeafAt;
+uniform float uLeafShare;
 
 void main() {
   vec3 base = uBaseColor;
@@ -630,6 +639,18 @@ void main() {
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   n = surfaceNormal(n);
+  // Grown land in a map (LAND) lies in the light of the fields about it.
+  bool land = false;
+  float reached = 1.0;
+  #ifdef USE_SURFACE_MAP
+    land = vGlow.y < 0.0 && vGlow.y > ${(-2 * LAND).toFixed(4)};
+    float own = mix(${LAND_LOW.left.toFixed(2)}, 1.0, smoothstep(${LAND_LOW.from.toFixed(2)}, ${LAND_LOW.whole.toFixed(2)}, uSunDir.y));
+    if (land) {
+      n = normalize(vec3(n.x * own, mix(1.0, n.y, own), n.z * own));
+      reached = smoothstep(${LAND_LOW.graze.map((v) => v.toFixed(2)).join(', ')}, uSunDir.y);
+      base *= mix(${LAND_LOW.shade.toFixed(2)}, 1.0, reached);
+    }
+  #endif
   // Occlusion (of the sky's light), roughness and metalness: the baked ORM map's, or the row's.
   vec3 orm = surfaceOrm();
   vec3 v = normalize(cameraPosition - vWorld);
@@ -637,6 +658,7 @@ void main() {
   float nl = dot(n, l);
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
+  shadow *= reached;
 
   // Diffuse: the ramp, with the shadow band lit by the shadow tint and the ambient, both the
   // sky's light (each times the sky light at the normal, #54), which a crevice's occlusion dims
@@ -652,6 +674,7 @@ void main() {
   // Under a great tree the sun lies in patches, whose soft edges the ramp's steps would harden: they take from the light itself.
   if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {
     float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
+    leaves = 1.0 - uLeafShare * (1.0 - leaves);
     level *= leaves;
     shadow *= leaves;
   }
@@ -693,11 +716,7 @@ void main() {
   if (uWet > 0.0 && uEnvSky > 0.5) {
     float up = smoothstep(0.35, 0.9, n.y);
     float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
-    // Grown land in a map (LAND) drinks it, as the open fields' grass does.
-    bool land = false;
-    #ifdef USE_SURFACE_MAP
-      land = vGlow.y < 0.0 && vGlow.y > ${(-2 * LAND).toFixed(4)};
-    #endif
+    // Grown land drinks it, as the open fields' grass does.
     color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
     if (up > 0.0 && !land) {
       color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
@@ -794,6 +813,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uRampSoftness: { value: row.rampSoftness },
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
+      uLeafShare: { value: options.leaves ?? 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
       ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 }, uFilmLamp: { value: new Color(VILLAGE.windowLit[1]) } } : {}),
       ...(options.cabin

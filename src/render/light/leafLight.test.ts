@@ -14,8 +14,8 @@ const smoothstep = (a: number, b: number, v: number): number => {
 };
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 /** The shader's own function, run here: its GLSL is plain arithmetic, but for the types. */
-const run = new Function('x', 'y', 'z', 'sun', 'leaf', 'fine', 'sin', 'cos', 'sqrt', 'abs', 'min', 'max', 'mix', 'smoothstep', LEAF_LIGHT_GLSL.slice(LEAF_LIGHT_GLSL.indexOf('{') + 1, LEAF_LIGHT_GLSL.lastIndexOf('}')).replaceAll('float ', 'let ')) as (...args: unknown[]) => number;
-const leafLight = (x: number, y: number, z: number, sun: Vector3, leaf: Vector4, fine = 1): number => run(x, y, z, sun, leaf, fine, Math.sin, Math.cos, Math.sqrt, Math.abs, Math.min, Math.max, mix, smoothstep);
+const run = new Function('x', 'y', 'z', 'sun', 'leaf', 'fine', 'sin', 'cos', 'sqrt', 'abs', 'min', 'max', 'floor', 'fract', 'step', 'mix', 'smoothstep', LEAF_LIGHT_GLSL.slice(LEAF_LIGHT_GLSL.indexOf('{') + 1, LEAF_LIGHT_GLSL.lastIndexOf('}')).replaceAll('float ', 'let ')) as (...args: unknown[]) => number;
+const leafLight = (x: number, y: number, z: number, sun: Vector3, leaf: Vector4, fine = 1): number => run(x, y, z, sun, leaf, fine, Math.sin, Math.cos, Math.sqrt, Math.abs, Math.min, Math.max, Math.floor, (v: number) => v - Math.floor(v), (edge: number, v: number) => (v < edge ? 0 : 1), mix, smoothstep);
 
 const sunOf = ({ sunElevationDeg, sunAzimuthDeg }: Palette): Vector3 => {
   const [e, a] = [(sunElevationDeg * Math.PI) / 180, (sunAzimuthDeg * Math.PI) / 180];
@@ -149,6 +149,28 @@ describe("the great trees' light along the line", () => {
     at.update(stop + 3.05, 0.1, 5, 1);
     expect(cabin.z).toBeCloseTo(stillness(0.5), 6);
     expect(leaf.z).toBe(1);
+  });
+
+  it('lights the seats as much at a walk as at a stand: as the train halts only the pattern parts out of it', () => {
+    const sun = new Vector3();
+    for (const from of SUNS) {
+      benchSun(from, sun);
+      const seats = (rest: number, speed: number): number => {
+        let [sum, n] = [0, 0];
+        for (let x = -1.8; x <= 1.8; x += 0.06) {
+          for (const [y, z] of [[0.46, -0.7], [0.46, -0.8], [0.46, -0.9], [0.46, -1], [0.7, -1.15], [0.85, -1.15]] as const) {
+            sum += leafLight(x, y + CARRIAGE_FLOOR_HEIGHT, z, sun, new Vector4(rest, LEAF_LIGHT.deep, stillness(speed), 0), LEAF_LIGHT.finer);
+            n++;
+          }
+        }
+        return sum / n;
+      };
+      const rests = Array.from({ length: 25 }, (_, i) => (i - 12) * 0.5);
+      const mean = (speed: number): number => rests.reduce((sum, r) => sum + seats(r, speed), 0) / rests.length;
+      const standing = mean(0);
+      for (const speed of [0.3, 0.6, 1, 2]) expect(Math.abs(mean(speed) - standing) / standing, `${speed} m/s`).toBeLessThan(0.1);
+      for (const r of rests) expect(Math.abs(seats(r, 1) - seats(r, 0)), `at ${r}`).toBeLessThan(0.1);
+    }
   });
 
   it('never flickers over the seats, from cruising speed to a stand and away: at most three changes of light in any second', () => {

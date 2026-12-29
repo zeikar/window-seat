@@ -5,29 +5,53 @@ import { segmentFeatures, type StationFeature } from '../../world/line';
 import { stationLook } from '../../world/stationLooks';
 import { greatTreeOf } from '../../world/stations';
 
-// The sun through a great tree's leaves (#300): in its shade patches of light lie over the platform and all that stands on
+// The sun through a great tree's leaves (#300): in its shade the light lies over the platform and all that stands on
 // it, and through the windows over the seats. Worked out from the place and the sun, like the clouds' shadows
 // (cloudShadows.ts), with no caster and no texture: a point is followed towards the sun up to the level its leaves are at, and a
-// pattern lies there, fixed to the land: round patches in three waves at 120° to each other, with smaller ones laid over them that they run together with,
-// more and larger where the crown stands open, fewer where it is close. It is not the crown's own shape, but goes on
-// a little to all sides of it: over the line stands as much of a tree that the rider can't see.
+// pattern lies there, fixed to the land. The crown stands open in a few places alone, slow waves that say where; the rest is quiet
+// shade. Under each opening lie the gaps between its leaves: slanting ovals of all sizes, at random in two grids, the large
+// and the small, which overlap in its middle to one ragged pool and lie by themselves about its edge. It is not the crown's own
+// shape, but goes on a little to all sides of it: over the line stands as much of a tree that the rider can't see.
 //
 // In the carriage the land's patches slide over the seats as it rolls, and fast they would flicker: they run together into the
-// broad light and shade of the crown as the train picks up speed, and that into one even half shade.
+// broad light of the openings as the train picks up speed, and that into one even half shade. Each is as bright as what it
+// stands for on the whole, so a seat darkens once, as it comes under the crown, and then only the pattern parts out of it.
 
 const f = (x: number): string => x.toFixed(5);
-const { aroundM, outM, levelM, slant, swayM, patchM, warpM, soft, open, mean, blur } = LEAF_LIGHT;
-/** Three waves, `m` apart, at 120° to one another: 3 at the middle of each round patch, down to −1.5 between them. */
-const patches = (m: number, x: string, z: string): string => {
-  const k = (2 * Math.PI) / m;
-  return `cos(${f(k)} * ${x}) + cos(${f(k)} * (0.866 * ${z} - 0.5 * ${x})) + cos(${f(k)} * (0.866 * ${z} + 0.5 * ${x}))`;
-};
+const { aroundM, outM, levelM, slant, swayM, gapM, soft, open, fill, mean, blur } = LEAF_LIGHT;
+
+/** One gap between the leaves: how much of it lies over the point (`u`, `v`), in cells of `m`, from the cell `i`, `j` on of the four about it. `lit` holds the most so far. */
+const gap = (m: number, i: number, j: number): string => /* glsl */ `
+  cx = floor(u - 0.5) + ${f(i)};
+  cz = floor(v - 0.5) + ${f(j)};
+  // Four numbers of its own from its cell.
+  a = fract(cx * 0.1031 + ${f(m)});
+  b = fract(cz * 0.1130 + 0.37);
+  h = a * (b + 33.33) + b * (a + 27.17) + 3.1 * a * b;
+  a = fract((a + h) * (b + h));
+  b = fract(a * 41.7 + 0.13);
+  c = fract(b * 67.3 + 0.41);
+  h = fract(c * 53.9 + 0.29);
+  // Its place, and how large it is: only the opening's middle has all of them, whole.
+  dx = u - cx - 0.5 - 0.55 * (a - 0.5);
+  dz = v - cz - 0.5 - 0.55 * (b - 0.5);
+  r = (0.24 + 0.48 * c) * smoothstep(0.55 * h, 0.55 * h + 0.45, pool);
+  // Leaves hang one way, more or less: its slant is about theirs.
+  a = 0.5 + 1.5 * (b - 0.5);
+  h = dx * (1.0 - 0.5 * a * a) + dz * a;
+  b = 1.7 * (dz * (1.0 - 0.5 * a * a) - dx * a);
+  lit = max(lit, 1.0 - smoothstep(r - ${f(soft / m)}, r + ${f(soft / m)}, sqrt(h * h + b * b) + ${f(soft / m)} * step(r, 0.02)));
+`;
+const gaps = (m: number, u: string, v: string): string => `
+  u = ${u} * ${f(1 / m)};
+  v = ${v} * ${f(1 / m)};
+${[[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => gap(m, i!, j!)).join('')}`;
 
 /**
  * `leafLight(x, y, z, sun, leaf, fine)`: how much of the sun the leaves leave at a point of the world (its height from the ground's datum,
  * z its lateral, below 0), 1 for all of it. `leaf`: where the tree is (x), how deep its shade is (0 for none), how still the light
  * lies (1 on the land; in the carriage by its speed, {@link stillness}), and the wind's phase. `fine`: how many times
- * closer the patches lie than LEAF_LIGHT.patchM has them.
+ * smaller it all is than LEAF_LIGHT has it.
  */
 export const LEAF_LIGHT_GLSL = /* glsl */ `
 float leafLight(float x, float y, float z, vec3 sun, vec4 leaf, float fine) {
@@ -41,26 +65,32 @@ float leafLight(float x, float y, float z, vec3 sun, vec4 leaf, float fine) {
   float pz = z + az * rise;
   px += ${f(swayM)} * sin(leaf.w + 0.9 * pz);
   pz += ${f(swayM)} * sin(2.0 * leaf.w + 0.7 * px);
-  float crown = sin(1.35 * px + 1.1 * sin(0.75 * pz + 1.0)) + sin(1.15 * pz - 0.6 * px + 2.1) + 0.6 * sin(2.3 * px + 1.7 * pz);
-  // Bent twice over, so that no row of them shows.
-  float qx = fine * px;
-  float qz = fine * pz;
-  float bx = qx + ${f(warpM)} * (sin(2.9 * qz + 0.7 * qx) + 0.4 * sin(6.1 * qz - 2.3 * qx + 0.5));
-  float bz = qz + ${f(warpM)} * (sin(3.4 * qx - 1.3 * qz) + 0.4 * sin(5.3 * qx + 3.1 * qz));
-  float large = ${patches(patchM[0], 'bx', 'bz')};
-  float small = ${patches(patchM[1], '(0.8 * bx - 0.6 * bz)', '(0.8 * bz + 0.6 * bx)')};
-  // Out from under it more and more comes through.
-  float from = ${f(open.from)} - ${f(open.gaps)} * crown - ${f(open.edge)} * (1.0 - under);
-  float lit = smoothstep(from - ${f(soft)}, from + ${f(soft)}, 0.75 * large + 0.65 * small);
-  float broad = smoothstep(-1.1, 1.1, crown + 1.5 * (1.0 - under));
-  lit = mix(broad, lit, smoothstep(${f(1 - blur.patches[1] / blur.crownM)}, ${f(1 - blur.patches[0] / blur.crownM)}, leaf.z));
-  lit = mix(${f(mean)}, lit, smoothstep(0.0, ${f(1 - blur.crown / blur.crownM)}, leaf.z));
+  px *= fine;
+  pz *= fine;
+  // Where the crown stands open: bent, so that no two openings are alike nor stand in rows, and more of them out from under it.
+  float crown = sin(1.9 * px + 1.3 * sin(1.1 * pz + 1.0)) + sin(1.7 * pz - 0.8 * px + 2.1 + 0.9 * sin(1.3 * px)) + 0.7 * sin(3.1 * px + 2.3 * pz);
+  float pool = smoothstep(${f(open.from)}, ${f(open.whole)}, crown + ${f(open.edge)} * (1.0 - under));
+  float parted = smoothstep(${f(blur.still)}, 1.0, leaf.z);
+  // Its light on the whole, which is all there is of it to a train that rolls; and that fainter, as its openings pass a seat faster than it stands under one.
+  float broad = ${f(mean * (1 - blur.openings))} + ${f(fill * blur.openings)} * pool * pool;
+  float lit = 0.0;
+  if (parted > 0.0 && pool > 0.0) {
+    float u; float v; float a; float b; float c; float h; float r; float cx; float cz; float dx; float dz;
+${gaps(gapM[0], '(px + 0.14 * sin(3.1 * pz))', 'pz')}
+${gaps(gapM[1], '(0.8 * px - 0.6 * pz + 5.0)', '(0.8 * pz + 0.6 * px + 0.05 * sin(7.0 * px))')}
+  }
+  lit = mix(broad, lit, parted);
+  lit = mix(${f(mean)}, lit, smoothstep(0.0, ${f(blur.still)}, leaf.z));
   return 1.0 - leaf.y * smoothstep(0.0, 0.4, under) * (1.0 - lit);
 }
 `;
 
-/** How still the patches lie in a carriage at `speed` (m/s): 1 standing, 0 where nothing of them is told apart. */
-export const stillness = (speed: number): number => Math.max(1 - Math.abs(speed) / blur.crownM, 0);
+/** How still the light lies in a carriage at `speed` (m/s): 1 standing, LEAF_LIGHT.blur.still where its patches have run together, 0 where nothing of it is told apart. */
+export const stillness = (speed: number): number => {
+  const v = Math.abs(speed);
+  if (v < blur.patchesM) return 1 - (1 - blur.still) * (v / blur.patchesM);
+  return blur.still * Math.max(1 - (v - blur.patchesM) / (blur.crownM - blur.patchesM), 0);
+};
 
 /** How far along the line a tree is still looked for (m): past where its light begins, as seen from anywhere at the window. */
 const REACH_M = 60;
@@ -100,8 +130,8 @@ export class LeafLight {
 
   /** The train at `distance`, `dt` seconds on, at `time` of the ride, under clouds whose shadows are `cloudShadow` deep (Palette.cloudShadow): 0 by night and in rain, when no sun casts any. */
   update(distance: number, dt: number, time: number, cloudShadow: number): void {
-    // While no time passes, as in a frozen view, it stands.
-    if (dt > 0 && Number.isFinite(dt)) {
+    // While no time passes, as in a frozen view, or too little to tell a speed by, it stands.
+    if (dt > 1e-4 && Number.isFinite(dt)) {
       this.speed = Number.isFinite(this.distance) ? (distance - this.distance) / dt : 0;
       // The patches run together at once, and part again gently.
       this.still = Math.min(stillness(this.speed), this.still + dt / LEAF_LIGHT.settleS);

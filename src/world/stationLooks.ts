@@ -1,6 +1,8 @@
 import { GREAT_TREE, STATION_DOORS_BLOCK } from '../config';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
+import { TREE_BUILDS, type TreeBuild } from './greatTree';
 import { doorSide } from './line';
+import { memoBySegment } from './memo';
 
 /*
  * What each station looks like (#195): its make, and the paints and fittings that go with it. Pure, by the
@@ -97,6 +99,7 @@ const SALT_DEAL = 0x5e07;
 const SALT_LOOK = 0xfd740;
 const SALT_TREE = 0x74940;
 const SALT_AGE = 0xa6e00;
+const SALT_BUILD = 0xb1d00;
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
@@ -198,6 +201,8 @@ const POTTED: Readonly<Partial<Record<StationMake, readonly [pots: number, climb
   garden: [0.7, 0],
 };
 const CLOCKED: Readonly<Partial<Record<StationMake, number>>> = { shelter: 0.6, block: 0.6 };
+/** The makes whose notice board stands where their great tree's trunk is. */
+const NOTICES_BEFORE_TREE: ReadonlySet<StationMake> = new Set<StationMake>(['hut', 'bare', 'old']);
 /** Share of the great trees with a rise behind them, before the land has its say. */
 const SLOPE_SHARE = 0.75;
 
@@ -211,12 +216,30 @@ function treeFalls(seed: number, k: number): boolean {
   return run % 2 === 1;
 }
 
+/** Whether a great tree stands at station `k`: not under a whole roof, over which no more than its top would show. */
+const hasTree = (seed: number, k: number): boolean => treeFalls(seed, k) && stationMake(seed, k) !== 'roof';
+/** The next station with a great tree from `k` on, the way `step` goes. */
+function nextTree(seed: number, k: number, step: 1 | -1): number {
+  let at = k + step;
+  while (!hasTree(seed, at)) at += step;
+  return at;
+}
+const buildRoll = (seed: number, k: number): number => hash01(seed, k, SALT_BUILD);
+/**
+ * The build of station `k`'s great tree, never that of the one before it or after: of two neighbours the one that rolled higher has its
+ * pick, and the other takes one of those left. So a question goes no further than up a slope of rolls.
+ */
+export const treeBuild = memoBySegment(16, (seed: number, k: number): TreeBuild => {
+  const roll = buildRoll(seed, k);
+  const taken = ([-1, 1] as const).map((step) => nextTree(seed, k, step)).filter((n) => buildRoll(seed, n) > roll).map((n) => treeBuild(seed, n));
+  return pick(TREE_BUILDS.filter((b) => !taken.includes(b)), hash01(seed, k, SALT_BUILD + 1));
+});
+
 /** The look of station `k` (its segment's number). Pure. */
 export function stationLook(seed: number, k: number): StationLook {
   const make = stationMake(seed, k);
   const roll = (n: number): number => hash01(seed, k, SALT_LOOK + n);
   const fit = FITS[make];
-  // Not under a whole roof, over which no more than its top would show.
   const tree = make !== 'roof' && treeFalls(seed, k);
   const old = (n: number): number => hash01(seed, k, SALT_AGE + n);
   const [from, older] = AGES[make];
@@ -234,8 +257,9 @@ export function stationLook(seed: number, k: number): StationLook {
     back: pick(fit.back, roll(4)),
     bench: pick(fit.bench, roll(5)),
     seat: pick(SEAT_PAINTS, roll(6)),
-    machine: roll(7) < fit.machine ? pick(MACHINE_PAINTS, roll(8)) : null,
-    notice: roll(9) < fit.notice,
+    // Its trunk, its roots and the foot of a stair are left open: a machine would stand before them.
+    machine: !tree && roll(7) < fit.machine ? pick(MACHINE_PAINTS, roll(8)) : null,
+    notice: roll(9) < fit.notice && !(tree && NOTICES_BEFORE_TREE.has(make)),
     planter: roll(10) < fit.planter,
     flowers: pick(BED_FLOWERS, roll(15)),
     roofing: roll(16) < 0.6 ? 'tiles' : 'tin',

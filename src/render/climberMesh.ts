@@ -2,7 +2,7 @@ import { STATION_POTS, STATION_POTS_ROW } from '../config';
 import { createRandom, hash, type Random } from '../sim/random';
 import { EARLY, lampU } from './surface';
 import type { StationProp } from '../world/stations';
-import { flat } from './agedMesh';
+import { blot, deckOf, flat } from './agedMesh';
 import { GLORIES, HEART, type GloryName } from './fronts/glory';
 import { clumpAt, PLANTER_KINDS } from './fronts/clumpMesh';
 import { plantSize } from './fronts/layout';
@@ -88,9 +88,12 @@ export function potsFrame(w: TrimWriter, p: StationProp): void {
   for (const t of [0.4, 0.72, 0.95]) w.box(m - 0.14 - 0.17 * t, m + 0.14 + 0.17 * t, y0 + (y1 - y0) * t - 0.009, y0 + (y1 - y0) * t + 0.009, l - 0.03, l - 0.011, swatchCell('bareWood'), ['front']);
 }
 
-/** What grows in them. */
+/** What grows in them, and the shade under each: in a map of the sun's shadows things this small would lie as hard specks. */
 export function potPlants(w: TrimWriter, p: StationProp): void {
   const m = (p.x0 + p.x1) / 2;
+  const { deck } = p.style;
+  const shade = createRandom(hash(p.segment >>> 0, SALT + 3));
+  for (const [x, r] of POTS) blot(w, deckOf(p.bottom, 0.0045), m + p.style.side * x + 0.03, p.lateral0 + 0.14, r * 1.25, r * 0.95, deck === 'slabs' ? 'damp' : deck === 'asphalt' ? 'asphaltPatch' : 'earthPatch', shade);
   const { side, climber } = p.style;
   const rng = rngOf(p, 1);
   const first = rng.int(0, 3);
@@ -105,42 +108,80 @@ export function potPlants(w: TrimWriter, p: StationProp): void {
   if (climber) climbs(w, p, m, rngOf(p, 2));
 }
 
-/** The morning glory: where its leaves may be, by the way it goes up. */
+/** A stem through these places before the wall at `z`, `wide` at its foot and thinner to its end (m). */
+function stem(w: TrimWriter, way: readonly (readonly [x: number, y: number])[], z: number, wide: number, cell: Swatch): void {
+  for (let i = 0; i + 1 < way.length; i++) {
+    const [a, b] = [way[i]!, way[i + 1]!];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [nx, ny] = [(b[1] - a[1]) / long, -(b[0] - a[0]) / long];
+    const [h0, h1] = [i, i + 1].map((k) => (wide / 2) * (1 - (0.7 * k) / (way.length - 1))) as [number, number];
+    flat(w, [[a[0] - nx * h0, a[1] - ny * h0, z], [a[0] + nx * h0, a[1] + ny * h0, z], [b[0] + nx * h1, b[1] + ny * h1, z], [b[0] - nx * h1, b[1] - ny * h1, z]], cell, FRONT, LIGHT);
+  }
+}
+
+/** The masses of its leaves by the way it goes up: where along that (0–1), how far off it to one side, half as wide and half as high (m), how many leaves, and how many flowers together. */
+type Mass = readonly [t: number, off: number, wide: number, high: number, leaves: number, flowers: number];
+const UPRIGHT: readonly Mass[] = [[0.13, 0.1, 0.13, 0.08, 8, 0], [0.33, -0.05, 0.27, 0.19, 36, 3], [0.53, 0.13, 0.18, 0.13, 18, 1], [0.71, -0.06, 0.21, 0.15, 24, 3], [0.88, 0.04, 0.12, 0.1, 10, 0], [1, -0.03, 0.06, 0.06, 4, 1]];
+/** Along a fence's rail `t` is from one end of it to the other. */
+const TRAILING: readonly Mass[] = [[0.02, 0, 0.09, 0.06, 6, 0], [0.18, -0.02, 0.17, 0.11, 18, 2], [0.42, -0.06, 0.25, 0.18, 34, 3], [0.66, 0, 0.14, 0.08, 12, 0], [0.84, -0.04, 0.19, 0.14, 22, 3], [1, 0, 0.07, 0.05, 4, 1]];
+
+/** The morning glory: a bare stem out of the pot, which wanders on its way up or along, thick with leaves here and open there; shoots that reach out for something to hold; and its flowers in twos and threes. */
 function climbs(w: TrimWriter, p: StationProp, m: number, rng: Random): void {
   const { up } = STATION_POTS[p.style.make as keyof typeof STATION_POTS];
   const { upM } = STATION_POTS_ROW;
   const [from, high] = [p.bottom + 0.24, upM[up] - 0.24];
-  const l = p.lateral0 + (up === 'post' ? 0.24 : 0.16);
-  // A place on it: `t` up its way, `s` to either side of that.
-  const at = (t: number, s: number): readonly [number, number] => {
-    if (up === 'fence') {
-      // Up to the rail, and then along it to both sides, hanging.
-      if (t < 0.3) return [m + s * 0.2, from + (t / 0.3) * (high - 0.1)];
-      const along = (t - 0.3) / 0.7;
-      return [m + (s < 0 ? -1 : 1) * along * 0.85, from + high - 0.08 - Math.abs(s) * 0.4 * (1 - 0.6 * along)];
-    }
-    // Fullest over the pot, thinner to a few leaves at its tip.
-    const wide = (up === 'post' ? 0.33 : 0.37) * (1.3 - 0.98 * t ** 0.8) * (0.88 + 0.12 * Math.sin(t * 11 + 1));
-    return [m + s * wide + 0.02 * Math.sin(t * 7), from + t * high];
-  };
-  const n = up === 'fence' ? 84 : 92;
+  const z = -(p.lateral0 + (up === 'post' ? 0.24 : 0.16));
+  const flip = rng.next() < 0.5 ? -1 : 1;
+  const [bend, phase] = [rng.range(0.05, 0.09), rng.range(0, 1.2)];
+  /** A place `t` along its way. */
+  const at = (t: number): readonly [number, number] =>
+    up === 'fence' ? [m + flip * (t - 0.42) * 1.7, from + high - 0.05 + 0.03 * Math.sin(9 * t + phase)] : [m + flip * bend * (Math.sin(5.6 * t + phase) - Math.sin(phase)), from + t * high];
+  const way = Array.from({ length: 9 }, (_, i) => at(i / 8));
+  // From the pot to the rail, bare but for a leaf or two, and on along it.
+  if (up === 'fence') {
+    const [x, y] = at(0.42);
+    const foot = [0, 0.3, 0.62, 1].map((t): readonly [number, number] => [x + 0.05 * Math.sin(5 * t + phase) * (1 - t), from + (y - from) * t]);
+    stem(w, foot, z, 0.017, 'bladeDark');
+    stem(w, foot.map(([a, b], i): readonly [number, number] => [a + (i % 2 ? 0.045 : -0.02), b]), z + 0.004, 0.012, 'mossDark');
+    for (const t of [0.34, 0.55, 0.74]) leafAt(w, [x + rng.range(-0.09, 0.09), from + (y - from) * t, z + 0.01], rng.range(0.08, 0.11), rng.range(-0.9, 0.9), false);
+  } else stem(w, way.map(([a, b], i): readonly [number, number] => [a + (i % 2 ? 0.04 : -0.03), b]), z, 0.012, 'mossDark');
+  stem(w, way, z + 0.004, 0.017, 'bladeDark');
+  const masses = (up === 'fence' ? TRAILING : UPRIGHT).map(([t, off, wide, tall, leaves, flowers]) => {
+    const [x, y] = at(Math.min(Math.max(t + rng.range(-0.035, 0.035), 0), 1));
+    const k = rng.range(0.85, 1.12);
+    return { x: x + flip * off, y: y + (up === 'fence' ? off : 0), wide: wide * k, tall: tall * k, leaves, flowers };
+  });
   for (const deep of [true, false]) {
-    for (let i = 0; i < n * (deep ? 0.5 : 0.62); i++) {
-      // Closer towards the pot, where it is widest.
-      const t = ((i + rng.next()) / (n * (deep ? 0.5 : 0.62))) ** (up === 'fence' ? 1 : 1.25);
-      const s = rng.range(-1, 1);
-      const [x, y] = at(t, s * (deep ? 0.8 : 1));
-      leafAt(w, [x, y + 0.06, -l + (deep ? 0 : 0.03) + 0.02 * rng.next()], rng.range(0.1, 0.165) * (1 - 0.2 * t), s * 0.7 + rng.range(-0.5, 0.5), deep);
+    for (const q of masses) {
+      const n = Math.round(q.leaves * (deep ? 0.42 : 0.58));
+      for (let i = 0; i < n; i++) {
+        const [turn, r] = [rng.range(0, 2 * Math.PI), Math.sqrt(rng.next()) * (deep ? 0.85 : 1)];
+        const [s, c] = [Math.sin(turn) * r, Math.cos(turn) * r];
+        // It hangs: longer under its middle than over it.
+        leafAt(w, [q.x + s * q.wide, q.y + c * q.tall * (c < 0 ? 1.25 : 0.9) + 0.05, z + (deep ? 0.008 : 0.034) + 0.02 * rng.next()], rng.range(0.09, 0.155) * (1 - 0.18 * r), s * 0.8 + rng.range(-0.45, 0.45), deep);
+      }
     }
   }
-  // Two colours to a plant, open to the light, no two of them close.
+  // Shoots with nothing to hold yet, each with a small leaf or two.
+  for (const [k, turn, long] of [[1, 1, 0.3], [3, -1, 0.26], [5, 0.35, 0.2]] as const) {
+    const q = masses[k]!;
+    const side = turn * flip;
+    const [x, y] = [q.x + side * q.wide * 0.8, q.y + q.tall * 0.2];
+    const shoot = [0, 0.4, 0.75, 1].map((t): readonly [number, number] => [x + side * long * Math.sin(t * 1.5), y + long * (0.75 * t - 0.95 * t * t + (k === 5 ? 0.7 * t : 0))]);
+    stem(w, shoot, z + 0.03, 0.009, 'blade');
+    leafAt(w, [shoot[2]![0], shoot[2]![1], z + 0.04], 0.07, side * 0.5, false);
+    leafAt(w, [shoot[3]![0], shoot[3]![1], z + 0.04], 0.05, side * 0.9, false);
+  }
+  // Two colours to a plant, open to the light, those of one mass close by one another.
   const own = rng.int(0, 3);
-  const flowers: (readonly [number, number])[] = [];
-  for (let tries = 0; tries < 90 && flowers.length < 13; tries++) {
-    const [x, y] = at(rng.range(0.08, 0.98), rng.range(-0.85, 0.85));
-    if (flowers.some(([a, b]) => Math.hypot(a - x, b - y) < 0.13)) continue;
-    flowers.push([x, y]);
-    // The first shut while the sun goes down, the last with the lamps.
-    flowerAt(w, [x, y, -l + 0.085], rng.range(0.05, 0.075), GLORIES[(own + (flowers.length % 4 === 0 ? 1 : 0)) % 3]!, EARLY + 1.05 * rng.next());
+  let n = 0;
+  for (const q of masses) {
+    const turn = rng.range(0, 2 * Math.PI);
+    for (let i = 0; i < q.flowers; i++) {
+      const a = turn + (i * 2 * Math.PI) / q.flowers + rng.range(-0.3, 0.3);
+      const r = q.flowers === 1 ? 0 : 0.088;
+      // The first shut while the sun goes down, the last with the lamps.
+      flowerAt(w, [q.x + Math.sin(a) * r * 1.15, q.y + 0.02 + Math.cos(a) * r, z + 0.085 + 0.006 * i], rng.range(0.045, 0.07), GLORIES[(own + (n++ % 4 === 3 ? 1 : 0)) % 3]!, EARLY + 1.05 * rng.next());
+    }
   }
 }

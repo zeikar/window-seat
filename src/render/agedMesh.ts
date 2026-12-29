@@ -62,12 +62,22 @@ export function crack(w: TrimWriter, on: Ground, s: number, t: number, turn: num
   }
 }
 
-/** A band from `s0` to `s1` whose one edge is straight, at `t0`, and the other uneven, about `t1`: damp under a wall's foot, rust round a post's. */
-export function raggedBand(w: TrimWriter, on: Ground, s0: number, s1: number, t0: number, t1: number, pieces: number, cell: AtlasCell | Swatch, rng: Random): void {
-  let last = t0 + (t1 - t0) * rng.range(0.5, 1);
+/** A stain with no clear shape: two or three of those, one into the other, along its longer way. */
+export function stain(w: TrimWriter, on: Ground, s: number, t: number, rs: number, rt: number, cell: AtlasCell | Swatch, rng: Random): void {
+  const n = rng.next() < 0.5 ? 2 : 3;
+  for (let i = 0; i < n; i++) {
+    const k = i === 0 ? 0.72 : rng.range(0.34, 0.52);
+    const [ds, dt] = i === 0 ? [0, 0] : [(i === 1 ? 1 : -1) * rs * rng.range(0.42, 1 - k), rt * rng.range(-0.4, 0.4)];
+    blot(w, on, s + ds, t + dt, rs * k, rt * k, cell, rng);
+  }
+}
+
+/** A band from `s0` to `s1` whose one edge is straight, at `t0`, and the other uneven, about `t1`: damp under a wall's foot, rust round a post's. `thin`: it runs out to nothing at both ends, as moss does. */
+export function raggedBand(w: TrimWriter, on: Ground, s0: number, s1: number, t0: number, t1: number, pieces: number, cell: AtlasCell | Swatch, rng: Random, thin = false): void {
+  let last = thin ? t0 : t0 + (t1 - t0) * rng.range(0.5, 1);
   for (let i = 0; i < pieces; i++) {
     const [a, b] = [s0 + ((s1 - s0) * i) / pieces, s0 + ((s1 - s0) * (i + 1)) / pieces];
-    const next = t0 + (t1 - t0) * rng.range(0.35, 1.15);
+    const next = thin && i === pieces - 1 ? t0 : t0 + (t1 - t0) * rng.range(0.35, 1.15);
     flat(w, [on.at(a, t0), on.at(b, t0), on.at(b, next), on.at(a, last)], cell, on.facing, on.facing);
     last = next;
   }

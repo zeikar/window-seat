@@ -16,6 +16,7 @@ import {
   Vector3,
 } from 'three';
 import {
+  LEAF_LIGHT,
   STATION_BOARD_BOTTOM_M,
   STATION_BOARD_HEIGHT_M,
   STATION_BOARD_TEXTURE_HEIGHT,
@@ -259,7 +260,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   /** One instance, so it draws, and casts its shadow, with the houses' and the furniture's programs. */
   private readonly trim: InstancedMesh;
   private readonly hull: Mesh;
-  private parts: StationParts = { outlined: 0, casting: 0 };
+  private parts: StationParts = { small: 0, outlined: 0, casting: 0 };
   /** The board faces, one pool per pooled board texture (so no slot ever swaps a material). */
   private readonly faces: InstancedMesh[];
   private readonly boards: BoardTextures;
@@ -286,7 +287,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     this.trim.onBeforeRender = () => this.drawFirst(writer.count);
     this.hull.onBeforeRender = () => this.drawFirst(this.parts.outlined);
     // The shadow maps leave out the laid surfaces and the thin fittings, whose shadows nobody sees.
-    this.trim.onBeforeShadow = () => this.drawFirst(this.parts.casting);
+    this.trim.onBeforeShadow = () => this.geometry.setDrawRange(this.parts.small * 6, (this.parts.casting - this.parts.small) * 6);
     // Never drawn (it has no material, so no program either), but in every frame's scene: so the renderer has
     // each slot's buffers from the first frame on, and none is made when a slot first holds a station.
     const keeper = new Points(geometry, []);
@@ -398,7 +399,7 @@ export class BoardTextures {
       texture.anisotropy = 4;
       // Uploaded at the start (surface.ts, surfaceTextures), blank until the first station paints it in place.
       if (canvas) texture.needsUpdate = true;
-      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid', lamps: { wash: 0.62 } });
+      const material = createSurfaceMaterial(look, 'glossPanel', { color: NEUTRAL_ALBEDO, map: texture, ink: 'solid', lamps: { wash: 0.62 }, leaves: LEAF_LIGHT.onBoard });
       return { surface: canvas, texture, material, seed: Number.NaN, station: Number.NaN, withText: false, board: null };
     });
   }

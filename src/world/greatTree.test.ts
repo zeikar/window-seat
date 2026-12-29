@@ -15,14 +15,14 @@ import {
   STATION_EXIT_WIDTH_M,
   WOOD_CARDS,
 } from '../config';
-import { greatTree, type GreatTree } from './greatTree';
+import { clumpReach, CUT_FROM_M, greatTree, TREE_BUILDS, type GreatTree } from './greatTree';
 import { nextStop } from './line';
-import { FAR_MAKES, NEAR_MAKES, stationLook, type StationMake } from './stationLooks';
+import { FAR_MAKES, NEAR_MAKES, stationLook, treeBuild, type StationMake } from './stationLooks';
 import { greatTreeOf } from './stations';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => (i * 2654435761 + 7) >>> 0);
 const MAKES = [...NEAR_MAKES, ...FAR_MAKES].filter((m): m is Exclude<StationMake, 'roof'> => m !== 'roof');
-const TREES = MAKES.flatMap((make) => SEEDS.slice(0, 12).flatMap((seed, k) => ([1, -1] as const).map((side) => ({ make, tree: greatTree(seed, k, make, side) }))));
+const TREES = MAKES.flatMap((make) => SEEDS.slice(0, 12).flatMap((seed, k) => ([1, -1] as const).map((side) => ({ make, tree: greatTree(seed, k, make, side, TREE_BUILDS[k % 4]!) }))));
 /** Where a make's name board stands before the seat: with the loop between, or without. */
 const boardOf = (make: StationMake): number => (FAR_MAKES.some((m) => m === make) ? FACING.boardM : STATION_BOARD_LATERAL_M);
 const BOARD_TOP = PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M;
@@ -54,9 +54,36 @@ describe('which stations have a great tree (#300)', () => {
   });
 });
 
+describe('the builds of great trees', () => {
+  it('fall to them about evenly, never the same at two trees running, whichever is asked for first', () => {
+    const count = new Map<string, number>();
+    for (const seed of SEEDS.slice(0, 20)) {
+      const at = Array.from({ length: 90 }, (_, k) => k).filter((k) => greatTreeOf(seed, k, stationLook(seed, k)));
+      const builds = [...at].reverse().map((k) => treeBuild(seed, k)).reverse();
+      expect(at.map((k) => greatTreeOf(seed, k, stationLook(seed, k))!.build)).toEqual(builds);
+      builds.forEach((b, i) => {
+        expect(b, `seed ${seed}, station ${at[i]}`).not.toBe(builds[i - 1]);
+        count.set(b, (count.get(b) ?? 0) + 1);
+      });
+    }
+    const all = [...count.values()].reduce((a, b) => a + b, 0);
+    for (const b of TREE_BUILDS) expect(count.get(b)! / all, b).toBeGreaterThan(0.18);
+  });
+
+  it('are told apart by their trunks: how thick, how high they part, how far they lean', () => {
+    const of = (b: string): GreatTree[] => TREES.map(({ tree }) => tree).filter((t) => t.build === b);
+    for (const t of of('twin')) expect(t.limbs.filter((l) => l.kind === 'trunk').length).toBe(2);
+    for (const t of of('leaning')) expect((t.limbs[0]!.points.at(-1)!.x - t.limbs[0]!.points[0]!.x) * t.inward).toBeGreaterThan(0.7);
+    const girths = SEEDS.map((seed) => greatTree(seed, 1, 'old', 1, 'broad').limbs[0]!.points[3]!.r);
+    expect(Math.max(...girths) / Math.min(...girths)).toBeGreaterThan(1.2);
+    const fork = (t: GreatTree): number => t.limbs[0]!.points.at(-1)!.y;
+    expect(Math.min(...of('upright').map(fork))).toBeGreaterThan(Math.min(...of('broad').map(fork)) + 0.3);
+  });
+});
+
 describe('a great tree', () => {
   it('is the same whenever it is asked for, and no two alike', () => {
-    expect(greatTree(7, 3, 'shelter', 1)).toEqual(greatTree(7, 3, 'shelter', 1));
+    expect(greatTree(7, 3, 'shelter', 1, 'twin')).toEqual(greatTree(7, 3, 'shelter', 1, 'twin'));
     expect(new Set(TREES.filter(({ make }) => make === 'old').map(({ tree }) => JSON.stringify(tree.limbs[1]))).size).toBe(24);
   });
 
@@ -82,6 +109,45 @@ describe('a great tree', () => {
         });
       }
     }
+  });
+
+  it('has no bough cut by a card of leaves: each stands wholly before or behind all the wood it lies over', () => {
+    let over = 0;
+    for (const { make, tree } of TREES) {
+      for (const { kind, points } of tree.limbs) {
+        if (kind === 'root') continue;
+        for (let n = 0; n < (points.length - 1) * 8; n++) {
+          const [i, u] = [Math.floor(n / 8), (n % 8) / 8];
+          const [a, b] = [points[i]!, points[i + 1]!];
+          const [x, y, lateral, r] = (['x', 'y', 'lateral', 'r'] as const).map((c) => a[c] + (b[c] - a[c]) * u) as [number, number, number, number];
+          if (r <= CUT_FROM_M) continue;
+          for (const c of tree.clumps) {
+            if (Math.abs(x - c.x) >= (clumpReach((y - c.bottom) / c.height) * c.height * WOOD_CARDS[c.card].wide) / 2) continue;
+            over++;
+            expect(Math.abs(lateral - c.lateral), `${tree.build}, ${make}`).toBeGreaterThan(r);
+          }
+        }
+      }
+    }
+    expect(over).toBeGreaterThan(1000);
+  });
+
+  it('ends every bough and twig in a point, those that show in leaves before it, and has none before its trunk', () => {
+    let [shown, hidden] = [0, 0];
+    for (const { tree } of TREES) {
+      for (const { points } of tree.limbs.filter((l) => l.kind === 'bough')) {
+        const tip = points.at(-1)!;
+        expect(tip.r).toBeLessThan(0.01);
+        if (tip.y > PLATFORM_HEIGHT_M + 4) continue;
+        shown++;
+        if (tree.clumps.some((c) => c.lateral < tip.lateral && Math.abs(c.x - tip.x) < c.height * 0.8 && tip.y > c.bottom - 0.15 && tip.y < c.bottom + c.height)) hidden++;
+      }
+      for (const { points } of tree.limbs.filter((l) => l.kind === 'trunk')) {
+        for (const p of points) for (const c of tree.clumps) if (c.lateral < p.lateral && c.rank < 0.28 && c.height < 1) expect(Math.abs(c.x - p.x) > c.height * 0.5 || p.y < c.bottom || p.y > c.bottom + c.height).toBe(true);
+      }
+    }
+    expect(shown).toBeGreaterThan(500);
+    expect(hidden / shown).toBeGreaterThan(0.93);
   });
 
   /** Where the line from the seat to a point at `lateral` is `at` as far out, along the line and up. */

@@ -14,7 +14,7 @@ import type { FramePaint, StationLook } from '../world/stationLooks';
 import type { StationCarProp, StationProp } from '../world/stations';
 import { BRICK_CELL_M, bandCell, brickCell, flatCell, paintCell, plantCell, STATION_TILE_M, swatchCell, type AtlasCell, type PaintCell, type Swatch } from './stationAtlas';
 import { FACE_GAP_M, HUNG, litCell, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
-import { blot, clockAt, crack, oldBoards, oldSlat, raggedBand, wallOf } from './agedMesh';
+import { blot, stain, clockAt, crack, oldBoards, oldSlat, raggedBand, wallOf } from './agedMesh';
 import { tinWear } from './wearMesh';
 import type { CatName } from './fronts/cat';
 import { budAt, catAt, clumpAt, clumpEnd, sunflowerAt, sunflowerLeafAt } from './fronts/clumpMesh';
@@ -367,7 +367,7 @@ export function wagonFittings(w: TrimWriter, p: StationProp): void {
       const on = wallOf(Math.abs(x - door) < DOOR_HALF_M ? l0 - 0.01 : l0 + 0.05, 0.006);
       const y = floor + worn.range(0.4, 1.75);
       flakes++;
-      blot(w, on, x, y, rx, ry, flakes % 3 ? 'undercoat' : 'rust', worn);
+      stain(w, on, x, y, rx * 1.3, ry * 1.1, flakes % 3 ? 'undercoat' : 'rust', worn);
       if (flakes % 3 === 1) blot(w, wallOf(Math.abs(x - door) < DOOR_HALF_M ? l0 - 0.01 : l0 + 0.05, 0.009), x, y - ry * 0.3, rx * 0.55, ry * 0.5, 'rust', worn);
     }
     raggedBand(w, wallOf(l0 - 0.05, 0.004), p.x0 + 0.05, p.x1 - 0.05, eaves, eaves - 0.045, 14, 'rust', worn);

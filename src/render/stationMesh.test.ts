@@ -20,7 +20,7 @@ import { HUT_ROOFS, STATION_PROP_KINDS, type StationHutProp } from '../world/sta
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
 import { GLORIES } from './fronts/glory';
 import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM } from './fronts/layout';
-import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, swatchCell, type AtlasCell } from './stationAtlas';
+import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, PIECE_INSET_PX, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, swatchCell, type AtlasCell } from './stationAtlas';
 import { FRAMES } from './stationMakes';
 import { HOUSE_LAMPS } from './houseMesh';
 import { LAND } from './surface';
@@ -49,6 +49,7 @@ interface Quad {
 interface Built {
   readonly chunk: ChunkDescription;
   readonly quads: Quad[];
+  readonly small: number;
   readonly outlined: number;
   readonly casting: number;
 }
@@ -139,14 +140,44 @@ describe('the station mesh', () => {
         expect(loopIntrusion(box, chunk.start, f)?.name).toBeUndefined();
         // By its platform: across the loop where the doors open on the left.
         expect(lateral0).toBeGreaterThanOrEqual(platform.lateral0 - 1e-3);
-        for (const [x, y, z] of quad.corners) {
-          expect(x).toBeGreaterThanOrEqual(from - STATION_SEAM_OVERLAP_M - 1e-3);
-          expect(x).toBeLessThanOrEqual(to + STATION_SEAM_OVERLAP_M + 1e-3);
-          expect(y).toBeGreaterThanOrEqual(-1e-3);
-          expect(-z).toBeLessThanOrEqual(back + (back > platform.lateral1 + 1 ? 2 : 0.02));
-        }
+        expect(x0).toBeGreaterThanOrEqual(from - STATION_SEAM_OVERLAP_M - 1e-3);
+        expect(x1).toBeLessThanOrEqual(to + STATION_SEAM_OVERLAP_M + 1e-3);
+        expect(box.bottom).toBeGreaterThanOrEqual(-1e-3);
+        expect(lateral1).toBeLessThanOrEqual(back + (back > platform.lateral1 + 1 ? 2 : 0.02));
       }
     }
+  });
+
+  it('lays turf and bark piece by piece from well inside their pictures, so that no edge of a piece shows in its smaller levels', () => {
+    for (const name of ['turf', 'bark'] as const) {
+      const cell = frontCell(name);
+      const [du, dv] = [PIECE_INSET_PX - 0.6, PIECE_INSET_PX - 0.6].map((px, i) => px / [STATION_ATLAS_SIZE, STATION_ATLAS_HEIGHT][i]!) as [number, number];
+      let laid = 0;
+      for (const { quads } of built.flat()) {
+        for (const { uv } of quads) {
+          // A lamp's kind and moment go in whole numbers under the place (surface.ts, lampU).
+          const at = uv.map(([u, v]) => [u - Math.floor(u), v] as const);
+          if (!at.every(([u, v]) => u > cell.u0 && u < cell.u1 && v > cell.v0 && v < cell.v1)) continue;
+          laid++;
+          for (const [u, v] of at) {
+            expect(Math.min(u - cell.u0, cell.u1 - u)).toBeGreaterThan(du);
+            expect(Math.min(v - cell.v0, cell.v1 - v)).toBeGreaterThan(dv);
+          }
+        }
+      }
+      expect(laid, name).toBeGreaterThan(200);
+    }
+  });
+
+  it('writes the pots, too small for a map of shadows, before all else', () => {
+    let pots = 0;
+    for (const { chunk, quads, small } of built.flat()) {
+      const row = chunk.near.stations.filter((p) => p.kind === 'pots');
+      expect(small > 0).toBe(row.length > 0);
+      pots += row.length;
+      for (const q of quads.slice(0, small)) expect(row.some((p) => xs(q)[0] > p.x0 - 0.3 && xs(q)[1] < p.x1 + 0.3 && laterals(q)[0] > p.lateral0 - 0.2 && laterals(q)[1] < p.lateral1 + 0.3)).toBe(true);
+    }
+    expect(pots).toBeGreaterThan(3);
   });
 
   it('lays tactile paving the whole length of the platform, behind the white line, level with its top', () => {

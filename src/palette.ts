@@ -1378,9 +1378,9 @@ export const STATION_SWATCHES = {
   tile: 0x68707f,
   tinRed: 0xa4513f,
   asphalt: 0x8b8787,
-  asphaltPatch: 0x7a7779,
+  asphaltPatch: 0x807c7d,
   earth: 0xc9b089,
-  earthPatch: 0xb79c75,
+  earthPatch: 0xbda37b,
   /** Glass, with a room dark behind it by day. */
   glass: 0x5f7688,
   /** A headlamp's glass. */

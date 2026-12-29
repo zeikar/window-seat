@@ -154,6 +154,14 @@ export function frontCell(name: FrontName): AtlasCell {
   return cell(x, x + w, STATION_ATLAS_SIZE + y, STATION_ATLAS_SIZE + y + h, 0.5);
 }
 
+/** How far within a drawn cell what is laid with it piece by piece keeps (texels): its smaller levels mix in what lies beside it, and every piece would show an edge (#300). */
+export const PIECE_INSET_PX = 5;
+/** A drawn thing that a surface is laid with in pieces, each a whole picture of it. */
+export function pieceCell(name: FrontName): AtlasCell {
+  const [x, y, w, h] = FRONT_CELLS[name];
+  return cell(x, x + w, STATION_ATLAS_SIZE + y, STATION_ATLAS_SIZE + y + h, PIECE_INSET_PX);
+}
+
 /** What of a plant's cell its mesh takes: all within its margins (fronts/layout.ts), to the texel, as the hedge goes on into its own copy. */
 export function plantCell(name: FrontName): AtlasCell {
   const [x, y, w, h] = FRONT_CELLS[name];

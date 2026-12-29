@@ -2024,12 +2024,13 @@ export const CLOUD_SHADOW = { wrapM: 2400, windMps: 6, from: 1.0, soft: 0.14, ou
 /**
  * The sun through a great tree's leaves (render/light/leafLight.ts, #300). Its shade is whole within `aroundM[0]` of its middle along
  * the line and gone by the second, and so out from the line (`outM`); its middle is `inwardM` from the trunk towards the stop. The leaves are at
- * `levelM` over the ground, and the sun comes through them no flatter than `slant` across to 1 down. `patchM`: how far apart the
- * patches are, the larger and the smaller, and `warpM` how far they stray from their rows; over the seats, an arm's length off, they lie `finer` times closer; `soft` the breadth of their edges; `open` how much they take up, more of it by the
- * crown's gaps and towards its edge. `deep` is how much of the sun the shade keeps out, `mean` how much of it lies in it where
- * nothing is told apart. The wind moves them by `swayM`, `swayHz` a second. In the carriage they run together between the two speeds of
- * `patches` (m/s), and the crown's own light and shade between `crown` and `crownM`, so that at no seat it changes more than some three
- * times a second; as the train comes to a stand they part again in `settleS`.
+ * `levelM` over the ground, and the sun comes through them no flatter than `slant` across to 1 down. `gapM`: the cells the gaps between its
+ * leaves lie in, the large ones' and the small ones', up to twice as long as wide; over the seats, an arm's length off, all is `finer` times smaller; `soft` half the breadth of their edges (m).
+ * `open`: from where, and to where wholly, the crown's waves (about ±2.7) are an opening, and how much is added towards its edge. `deep` is how much of the sun the shade keeps out,
+ * `fill` how much of an opening's light its gaps let by on the whole, and `mean` how much of it all of the shade has: where nothing is told apart it lies so.
+ * On a name board's face it is `onBoard` as deep, for the name is read first. The wind moves them by `swayM`, `swayHz` a second. In the carriage the patches run together by `patchesM` (m/s),
+ * where its light lies as `still` as that, `openings` of the difference between an opening and its shade left, and the openings by `crownM`, so that at no seat it changes more than some three
+ * times a second; as the train comes to a stand they part again, no faster than in `settleS` from 0 to 1: from half a second before it stands to about two after.
  */
 export const LEAF_LIGHT = {
   aroundM: [4.2, 7.6],
@@ -2037,19 +2038,20 @@ export const LEAF_LIGHT = {
   inwardM: 1.4,
   levelM: 6.4,
   slant: 1.05,
-  patchM: [0.52, 0.31],
-  finer: 1.7,
-  warpM: 0.095,
-  soft: 0.85,
-  open: { from: 1, gaps: 0.65, edge: 1.5 },
+  gapM: [0.5, 0.24],
+  finer: 1.6,
+  soft: 0.044,
+  open: { from: -0.35, whole: 1.5, edge: 1.2 },
   deep: 0.86,
   /** It is as deep by any hour's sun whose clouds cast shadows at least this deep (Palette.cloudShadow). */
   wholeAt: 0.7,
-  mean: 0.45,
+  fill: 0.78,
+  mean: 0.215,
+  onBoard: 0.42,
   swayM: 0.035,
   swayHz: 0.23,
-  blur: { patches: [0.1, 0.3], crown: 2.4, crownM: 4.4 },
-  settleS: 1.2,
+  blur: { still: 0.5, patchesM: 0.35, crownM: 2.8, openings: 0.6 },
+  settleS: 5,
 } as const;
 /**
  * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
@@ -2527,20 +2529,23 @@ export const GREAT_TREE = {
   forkM: 1.95,
   offsetM: { bare: -6.2, old: -6.2, garden: -7.6, house: -5.4, wagon: 6.2, shelter: 5.5, block: 6.6, hut: -7 },
   bed: { halfM: 1.75, deepM: 1.05, riseM: 0.2 },
-  /** Its leaves hang no lower than this over the top of a name board they come before or beside, and no lower over the platform (m). */
+  /** Its leaves hang no lower than this over the top of a name board they come before or beside, and no lower over the platform and behind it (m). */
   overBoardM: 0.14,
   hangM: 2.05,
+  hangBehindM: 1.6,
 } as const;
 /**
  * The rise behind some of those trees (#300; world/knoll.ts), up to the lane, all in metres. It starts this far off the platform's back,
- * runs from this far before the trunk on the stop's side to this far past it (no less than `leastPastM` where a track cuts it short), and
+ * runs from this far before the trunk on the stop's side, or this far before its stair, to this far past the trunk (no less than `leastPastM` where a track cuts it short), and
  * is as high at its near edge, which an old wall holds, and on its top over the ground datum; how far it takes to rise to that from the stop's side, to end on the
- * other, and to fall to the lane. Its stair: how far past the trunk it goes, and the run and the least rise of a stone. `behindM` is
+ * other, and to fall to the lane. Its stair: how far to the trunk's side it passes the bed, as it comes from the way out and with a gap of its own, how long its landing at the platform's back is, how far onto the rise its gate stands, and where its head is, past the trunk and
+ * in from the lane; and the run, and the least and the most rise of a stone. `painted` is the share of the gates that are, and the rest of stone. `behindM` is
  * how far into the land beyond the station's ground is looked at for what lies there.
  */
 export const KNOLL = {
   offBackM: 2.4,
   beforeTreeM: 4.9,
+  beforeStairM: 1.9,
   pastTreeM: 13.5,
   leastPastM: 10.5,
   footM: 2.6,
@@ -2548,11 +2553,18 @@ export const KNOLL = {
   shoulderM: 4.2,
   endM: 8,
   backM: 1.7,
-  stairM: 4.6,
-  runM: 0.36,
-  riseM: 0.05,
+  besideTreeM: [2.1, 2.6],
+  landingM: 0.75,
+  gateM: 0.4,
+  headM: [1.7, 3.3],
+  runM: 0.42,
+  riseM: 0.085,
+  mostM: 0.2,
+  painted: 0.6,
   behindM: 16,
 } as const;
+/** The small gate over its stair (m): half the way between its posts' middles, half a post's width, its top, how far its top beam runs out past the posts, and where the one under that is and how deep. */
+export const KNOLL_GATE = { halfM: 0.78, postM: 0.065, highM: 1.86, pastM: 0.38, tieM: [1.4, 0.12] } as const;
 /**
  * The pots set out at the makes that have some (#300): their middle from the stop, as FURNITURE has it, and their row's front (m); and
  * what climbs from them, where something does: up a post of the shelter, along the fence, or up a rack of canes.
