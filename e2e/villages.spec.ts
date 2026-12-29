@@ -9,7 +9,7 @@ import type { RoofFinish } from '../src/world/houseLooks';
 import { landUseIn, parcelRow } from '../src/world/landuse';
 import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { drawFrozen, expectFrozenFramesIdentical, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
+import { drawFrozen, expectFrozenFramesIdentical, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // Villages and forests in the window, for the test seed, found through the debug handle (no
 // hard-coded distances): frozen in a village, tiled roofs stand where the houses are; frozen in
@@ -29,6 +29,8 @@ const collectErrors = (page: Page): string[] => {
 
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
+  await waitFrames(page, 1);
 }
 
 /** The middle of the first 400 m with nothing but forest on a seed's line. */

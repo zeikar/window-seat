@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { SKY_LIGHT_GPU_TARGETS } from '../src/render/light/ibl';
 import { SKY_LIGHT_RENDER_TARGETS } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { waitFrames, watchProblems } from './views';
+import { postersPrinted, waitFrames, watchProblems } from './views';
 
 // The sky's image-based light (#54; src/render/light/ibl.ts): on Medium and up, the sky captured
 // into a cube one face a frame, then filtered into its PMREM and projected into its SH on the GPU;
@@ -25,6 +25,7 @@ const steps = (page: Page, frames: number) => page.evaluate((n) => window.__wind
 async function open(page: Page, quality: 'low' | 'medium' | 'high'): Promise<void> {
   await page.goto(`./?seed=7&freeze=500&quality=${quality}`);
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
 }
 
 for (const [quality, size] of [
@@ -181,6 +182,8 @@ test('?quality=medium: a preset switch keeps the old environment until the new s
   // visit compiles Low's programs, which three keeps, so the program count is no measure here).
   await pressQ();
   expect(await stats(page)).toMatchObject({ mode: 'gpu', size: 64, pmremSize: 64, pending: false, renderTargets: SKY_LIGHT_GPU_TARGETS, gpuSetups: 1 });
+  // The advertisements' new size may still be on its way up, in a texture beside the one that hangs.
+  await postersPrinted(page);
   expect(await textures()).toBe(before);
   expect(problems).toEqual([]);
 });

@@ -21,6 +21,7 @@ import {
   Float32BufferAttribute,
   type Material,
   type PerspectiveCamera,
+  type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -181,8 +182,8 @@ export const POSTERS = {
   height: 0.325,
   /** The top row: bottom edge above the floor, just over the rack's front as the eye sees it, and the spacing of their centres. */
   rowBottom: 2.21,
-  rowPitch: 0.6,
-  /** An even number: the row has a gap in its middle, and so one behind either grab pole ({@link POLES}). */
+  rowPitch: 0.585,
+  /** An even number: the row has a gap in its middle, and with that pitch one behind either grab pole as the eye sees it ({@link POLES}). */
   rowCount: 14,
   /** As many more at each end in a wide window ({@link WIDE_HALF_LENGTH}). */
   wideMore: 2,
@@ -808,7 +809,7 @@ export class Carriage {
   readonly panels: Mesh;
   readonly seat: Mesh;
   readonly stainless: Mesh;
-  readonly posters: Mesh;
+  readonly posters: Mesh<BufferGeometry, ShaderMaterial>;
   readonly straps: InstancedMesh<BufferGeometry, ShaderMaterial>;
   readonly glass: Mesh;
   /** The current sway pose (read-only outside). */
@@ -937,6 +938,11 @@ export class Carriage {
   /** Sway again as the last {@link update} left it. */
   resume(): void {
     this.update(this.ridden.distance, this.ridden.speed, this.ridden.amount);
+  }
+
+  /** Hang the advertisements printed in `texture` (posters/Posters.ts). */
+  hangPosters(texture: Texture): void {
+    this.posters.material.uniforms.uMap!.value = texture;
   }
 
   /** Draw the wall, the bench and all along them out to a wide window's sides, or only as far as an ordinary one sees. */

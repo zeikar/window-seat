@@ -3,7 +3,7 @@ import { ATMOSPHERE_SKY_VIEW_LUT } from '../src/config';
 import { GOLDEN_HOUR } from '../src/palette';
 import { skyViewDirection, skyViewInputs, skyViewRadiance, type Rgb } from '../src/render/atmosphere/skyRadiance';
 import { RENDER_WAIT } from './timing';
-import { watchProblems } from './views';
+import { postersPrinted, watchProblems } from './views';
 
 // The sky's table (#52, #134; src/render/atmosphere/): drawn at startup, then only when the
 // palette or the sun's elevation changes, never per frame, in one pass without new GPU resources;
@@ -18,6 +18,7 @@ test('the sky’s table is drawn only at startup and on a sun change, in one pas
   const problems = watchProblems(page);
   await page.goto('./?seed=7&freeze=500');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
   const atmosphere = () => page.evaluate(() => window.__windowSeat!.atmosphere);
   expect((await atmosphere()).passes).toBe(1);
 

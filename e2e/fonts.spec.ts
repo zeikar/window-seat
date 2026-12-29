@@ -97,3 +97,20 @@ test('the advertisements hang wordless while a face of theirs is missing, and pr
   // Those that came are not asked for again.
   expect(asked).toEqual({ gothic: 1, mincho: 2, round: 1 });
 });
+
+// A slow line neither fails nor brings a face.
+test('the advertisements are printed at their full size while a face of theirs is only slow, and with their words when it comes', async ({ page }) => {
+  await page.setViewportSize(SMALL_VIEWPORT);
+  let answer = (): void => undefined;
+  const seenWordless = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/poster-mincho*.woff2', async (route) => {
+    await seenWordless;
+    return route.continue();
+  });
+  // The page's load event waits for the face too.
+  await page.goto('./?seed=7&freeze=500', { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__windowSeat?.posters.texels === 240, null, RENDER_WAIT);
+  expect(await page.evaluate(() => window.__windowSeat!.posters.printed)).toBe(false);
+  answer();
+  await postersPrinted(page);
+});

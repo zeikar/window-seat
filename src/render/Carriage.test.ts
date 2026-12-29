@@ -521,7 +521,7 @@ describe('Carriage', () => {
     const { carriage, camera } = setup();
     const bottom = POSTERS.rowBottom;
     const fold = bottom + POSTERS.height * (1 - SHEET_FOLD / SHEET_HEIGHT);
-    for (const cx of [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5]) {
+    for (const cx of [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((n) => n * POSTERS.rowPitch)) {
       for (const across of [-0.46, -0.2, 0, 0.2, 0.46]) {
         for (const y of [bottom + 0.005, (bottom + fold) / 2, fold - 0.004]) {
           const at = screenOf(carriage, camera, new Vector3(cx + across * POSTERS.width, y, -CARRIAGE_WALL_LATERAL));
@@ -529,6 +529,21 @@ describe('Carriage', () => {
           expect(hitAt(carriage, camera, at.x, at.y)?.name, `${cx} ${across}, ${y}`).toBe('carriage-posters');
         }
       }
+    }
+  });
+
+  it('leaves a grab pole as much wall on its one side as on its other, between two advertisements', () => {
+    const { carriage, camera } = setup();
+    const row = drawnPosters(carriage).filter((p) => p.bottom === POSTERS.rowBottom).map((p) => p.x);
+    const y = POSTERS.rowBottom + 0.02;
+    const on = (x: number, z = -CARRIAGE_WALL_LATERAL): number => screenOf(carriage, camera, new Vector3(x, y, z)).x;
+    for (const pole of POLES.x) {
+      const z = -CARRIAGE_WALL_LATERAL + POLES.out;
+      const [from, to] = [on(pole - POLES.radius, z), on(pole + POLES.radius, z)];
+      const left = from - Math.max(...row.map((x) => on(x + POSTERS.width / 2)).filter((x) => x < (from + to) / 2));
+      const right = Math.min(...row.map((x) => on(x - POSTERS.width / 2)).filter((x) => x > (from + to) / 2)) - to;
+      expect(Math.min(left, right), `${pole}`).toBeGreaterThan(0);
+      expect(Math.abs(left - right) * 1280, `${pole}`).toBeLessThan(3);
     }
   });
 

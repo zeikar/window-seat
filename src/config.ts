@@ -1585,6 +1585,8 @@ export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
 export const POSTER_GUTTER = 1 / 48;
 export const POSTER_FIRST_TEXELS = 144;
 export const POSTER_IDLE = { waitMs: 120, lateMs: 16, elseMs: 30 } as const;
+/** How long (s) after the first picture the advertisements wait for their faces before they are printed at full size without words. */
+export const POSTER_FACES_LATE_S = 2;
 
 // Sway and rail-joint bump. Both are functions of the distance travelled, scaled by speed.
 //

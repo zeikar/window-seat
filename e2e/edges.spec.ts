@@ -4,7 +4,7 @@ import { generateChunk, polePosition } from '../src/world/generate';
 import { trackRise } from '../src/world/rise';
 import { REFERENCE_SEED as SEED } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { openView, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
+import { openView, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
 
 // The ink lines (#56), at one device px to the CSS px. At Medium, the depth edges
 // (render/post/edges.ts) against the same frame without them (the debug handle's setDepthEdges,
@@ -48,6 +48,7 @@ async function inkOf(page: Page, what: 'depth edges' | 'pole outlines'): Promise
 async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium', extra = ''): Promise<void> {
   await page.goto(`./?seed=${SEED}&freeze=${distance}&quality=${preset}${extra}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+  await postersPrinted(page);
   await waitFrames(page, 2);
   await stopLoop(page);
 }

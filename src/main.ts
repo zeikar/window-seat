@@ -1,5 +1,5 @@
 import { playAsMedia, SoundSetting } from './audio/SoundSetting';
-import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
+import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_FACES_LATE_S } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
@@ -10,6 +10,7 @@ import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carria
 import { Engine } from './render/Engine';
 import { keepLoadingFont, loadPosterFonts, loadStationFont } from './render/fonts';
 import { Posters } from './render/posters/Posters';
+import { posterUpload } from './render/posters/upload';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
@@ -126,10 +127,11 @@ let motion = motionPrefs(prefersReducedMotion(window));
 const qualityChoice = measuring ? 'low' : resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
 // The carriage's advertisements (#285): the line's seed hangs them, without their words until the faces come (below). A
-// new printing goes up between two frames, and changes the night glass's picture of the carriage, and a stopped loop's frame.
+// new printing goes up a sheet at a time, between frames, and changes the night glass's picture of the carriage, and a stopped loop's frame.
 const posters = new Posters(textures.posters, seed, initialPreset, {
-  onHung: () => {
-    engine.renderer.initTexture(textures.posters);
+  upload: posterUpload(() => engine.renderer),
+  onHung: (texture) => {
+    carriage.hangPosters(texture);
     glassReflection.renew();
     engine.redraw();
   },
@@ -281,7 +283,7 @@ const tunnels = new TunnelView(
 );
 // Drawn on the GPU once: drawn again if the browser takes the graphics context away and gives it back,
 // the sky's table first, which the sky light captures.
-engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, glassReflection]);
+engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, posters, glassReflection]);
 // The one way to another hour while riding (#152).
 const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection }, firstHour, weather.overcast);
 const atOnce = (): boolean => timeStands || engine.paused || motion.reduced;
@@ -334,14 +336,16 @@ void keepLoadingFont(
   () => loadStationFont(document.fonts),
   (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
 ).then(() => engine.redraw());
-// The advertisements' faces beside it, for sheets that hang wordless meanwhile.
+// The advertisements' faces beside it, for sheets that hang wordless meanwhile: small ones at first, and at
+// their full size where a face fails, or is still not there some seconds into the ride.
 void keepLoadingFont(
   loadPosterFonts(document.fonts),
   (error) => {
     console.warn('window-seat: the advertisements\' fonts did not load; they are asked for again', error);
-    posters.fontsFailed();
+    posters.fontsLate();
   },
 ).then(() => posters.fontsReady());
+void pictured.then(() => setTimeout(() => posters.fontsLate(), POSTER_FACES_LATE_S * 1000));
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);

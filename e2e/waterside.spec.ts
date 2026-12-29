@@ -6,7 +6,7 @@ import { nextFeature } from '../src/world/line';
 import { riverValley } from '../src/world/river';
 import { REFERENCE_VIEWS, referenceQuery } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT, stopLoop, UNGRADED } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, SMALL_VIEWPORT, stopLoop, UNGRADED } from './views';
 
 // River valleys with bridges, and the coast, seen from the seat: found from the line's own
 // functions for the test seed (no hard-coded distances; the page's debug handle answers with the
@@ -25,6 +25,7 @@ const collectErrors = (page: Page): string[] => {
 
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
 }
 
 const pixels = (page: Page, points: readonly (readonly [number, number])[]): Promise<Pixel[]> =>

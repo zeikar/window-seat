@@ -32,7 +32,7 @@ const AT = {
     [0.99, 0.4],
   ],
   /** The four advertisements in the middle of the row along the top, cut off by the top of the view: their centres, and rows of the picture through them. */
-  posters: [0.2915, 0.4305, 0.5695, 0.7085],
+  posters: [0.2967, 0.4322, 0.5678, 0.7033],
   posterRows: [0.012, 0.024, 0.036, 0.048, 0.06],
   /** The bench, off its seams: the backrest, the cushion in the shade by the window's end, and in the sun. */
   backrest: [0.57, 0.72],

@@ -226,6 +226,7 @@ test.describe('the render paths (#46)', () => {
     const errors = pipelineErrors(page);
     await page.goto('./?seed=7&freeze=500&pipeline=hdr');
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+    await postersPrinted(page);
     // SwiftShader has half-float colour targets, so the path is not the fallback.
     expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', samples: 4 });
 

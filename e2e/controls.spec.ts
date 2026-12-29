@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CRUISE_SPEED, OPENING_DWELL_S, STATION_DWELL_S } from '../src/config';
+import { CRUISE_SPEED, OPENING_DWELL_S, QUALITY_PRESETS, STATION_DWELL_S } from '../src/config';
 import { nextStop } from '../src/world/line';
 import { meetingAt } from '../src/world/meetings';
 import { departStation } from './ride';
@@ -198,6 +198,7 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
   await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=7&freeze=500&quality=low');
   await started(page);
+  await postersPrinted(page);
 
   // After a frame: the live textures (each render target's colour and depth among them) and
   // geometries, the programs, and the frame's draw calls and triangles.
@@ -242,9 +243,11 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
   // So does one texture: the baked dither, which the final pass uploads at its first frame and
   // Low's sky dome no longer samples (#52 computes its dither), shared and kept, not made by the
   // switch.
+  await postersPrinted(page);
   const back = await counts();
   expect({ ...back, programs: 0 }).toEqual({ ...start, programs: 0, textures: start.textures + 1 });
   for (let i = 0; i < 5; i++) await pressQ();
+  await postersPrinted(page);
   expect(await counts()).toEqual(back);
   expect(errors).toEqual([]);
 });
@@ -290,6 +293,8 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
   expect(await page.evaluate(() => localStorage.getItem('window-seat.quality'))).toBe('medium');
   await expect(item('medium')).toHaveAttribute('aria-checked', 'true');
   await expect(item('low')).toHaveAttribute('aria-checked', 'false');
+  // The advertisements are printed again at its size.
+  await page.waitForFunction((texels) => window.__windowSeat!.posters.texels === texels, QUALITY_PRESETS.medium.posters.texels, RENDER_WAIT);
   // Picking leaves the menu open, so presets can be compared.
   await expect(menu).toBeVisible();
 

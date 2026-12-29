@@ -3,7 +3,7 @@ import { CRUISE_SPEED, STATION_BRAKE_DECEL } from '../src/config';
 import { GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, referenceQuery, type ReferenceViewName, type RenderMeasure } from './budgets';
 import { grid, sum, type Pixel, type Point } from './points';
 import { RENDER_WAIT } from './timing';
-import { frameCounts, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
+import { frameCounts, postersPrinted, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
 
 // Effects of the presets above Low, each at a reference view of e2e/budgets.ts at 640×360,
 // against the same frame without it (the views and their budgets: e2e/visualPresets.spec.ts; the
@@ -24,6 +24,7 @@ test.use({ viewport: SMALL_VIEWPORT });
 async function mediumFrame(page: Page, view: ReferenceViewName, ao: boolean, points: readonly Point[]) {
   await page.goto(`./?${referenceQuery(view)}&quality=medium${ao ? '' : '&ao=0'}`);
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
   await waitFrames(page, 2);
   expect(await page.evaluate(() => window.__windowSeat!.pipeline.ao !== null)).toBe(ao);
   const pixels = await page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], points);

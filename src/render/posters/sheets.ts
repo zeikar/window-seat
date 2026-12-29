@@ -104,6 +104,8 @@ function fireworks(p: Print): void {
   c.beginPath();
   for (let i = 0; i < 60; i++) {
     const [x, y] = [random.next() * W, random.next() * bank * 0.8];
+    // None among the characters of the two columns, where it would be read as a stroke.
+    if (x > 500 && x < 592) continue;
     c.moveTo(x + 1, y);
     c.arc(x, y, 0.8 + random.next() * 0.6, 0, TAU);
   }
@@ -129,8 +131,8 @@ function fireworks(p: Print): void {
   // A deeper water behind the type.
   p.box(-20, 256, W + 40, 164, p.down(256, 400, [k.top, 0, 0], [k.top, 0.35, 0.5], [k.top, 1, 0.72]));
   p.box(-24, bank, 200, 110, p.round(76, 250, 98, [k.top, 0, 0.85], [k.top, 0.5, 0.7], [k.top, 1, 0]));
-  p.column('夜が、', 566, 18, { face: 'mincho', size: 31, ink: k.type, tight: 0.4, track: 0.06 });
-  p.column('川にひらく。', 526, 18, { face: 'mincho', size: 31, ink: k.type, tight: 0.4, fit: 172 });
+  p.column('川面にひらく', 566, 14, { face: 'mincho', size: 28, ink: k.type, tight: 0.4, track: 0.03 });
+  p.column('夏の大輪', 526, 44, { face: 'mincho', size: 28, ink: k.type, tight: 0.4, track: 0.14 });
   p.line('霧瀬川花火大会', 30, 330, { face: 'mincho', size: 74, ink: k.type, track: 0.03, fit: 540 });
   p.line([['8', 1.75], ['月', 1], ['8', 1.75], ['日(土)', 1]], 32, 380, { face: 'gothic', size: 26, weight: 800, ink: k.gold, track: 0.02 });
   p.line('午後7時30分から', 214, 379, { face: 'gothic', size: 22, weight: 700, ink: k.type });
@@ -144,9 +146,9 @@ function dayTicket(p: Print): void {
   const { c } = p;
   p.ground(k.ground);
   p.dabs(0, 0, W, H, 22, 420, 34, k.deep, 0.18);
-  p.line('きょうは、', 34, 62, { face: 'round', size: 44, ink: k.type, tight: 0.5 });
-  p.line('どこで降りてもいい日。', 34, 118, { face: 'round', size: 44, ink: k.type, tight: 0.5 });
-  p.line('全線 乗り降り自由', 36, 152, { face: 'gothic', size: 17, weight: 700, ink: k.type });
+  p.line('霧瀬鉄道 全線', 34, 52, { face: 'round', size: 31, ink: k.type, tight: 0.3, track: 0.03 });
+  p.line('一日 乗り降り自由！', 33, 118, { face: 'round', size: 58, ink: k.type, tight: 0.45, fit: 534 });
+  p.line('どの駅で降りても、何度乗っても同じ値段です', 36, 151, { face: 'gothic', size: 17, weight: 700, ink: k.type });
   p.line('7月18日(土)〜8月31日(月) 駅の窓口と車内で発売中', 36, 175, { face: 'gothic', size: 14, weight: 500, ink: k.type });
   // The line, from side to side behind the ticket, a dot for every station.
   const track = [[-20, 236], [70, 214], [190, 200], [330, 206], [450, 196], [620, 226]] as const;
@@ -159,7 +161,7 @@ function dayTicket(p: Print): void {
   p.at(300, 306, -0.022, 1, () => {
     const [w, h] = [532, 158];
     const card = () => {
-      // Its corners cut round, and the ticket collector's notch in its lower edge.
+      // Its corners cut round, and the ticket collector's notch in its lower edge, clear of the fares.
       const [l, t, r, b] = [-w / 2, -h / 2, w / 2, h / 2];
       c.beginPath();
       c.moveTo(l + 9, t);
@@ -167,10 +169,10 @@ function dayTicket(p: Print): void {
       c.quadraticCurveTo(r, t, r, t + 9);
       c.lineTo(r, b - 9);
       c.quadraticCurveTo(r, b, r - 9, b);
-      c.lineTo(l + 128, b);
-      c.lineTo(l + 122, b - 20);
-      c.lineTo(l + 106, b - 20);
-      c.lineTo(l + 100, b);
+      c.lineTo(l + 60, b);
+      c.lineTo(l + 54, b - 20);
+      c.lineTo(l + 38, b - 20);
+      c.lineTo(l + 32, b);
       c.lineTo(l + 9, b);
       c.quadraticCurveTo(l, b, l, b - 9);
       c.lineTo(l, t + 9);
@@ -427,7 +429,7 @@ function cramSchool(p: Print): void {
   });
   // The band.
   p.box(-20, 258, W + 40, 162, k.band);
-  p.line([['8', 1.05], ['月', 0.8], ['31', 1.3], ['日の自分を、助けに行こう。', 1]], 586, 243, {
+  p.line([['8', 1.05], ['月', 0.8], ['31', 1.3], ['日までに苦手をなくす！', 1]], 586, 243, {
     face: 'gothic', size: 34, weight: 900, ink: k.band, tight: 0.7, slant: 0.06, align: 'right', edge: [k.ground, 4.5], fit: 486,
   });
   p.line('夏期講習', 24, 336, { face: 'gothic', size: 75, weight: 900, ink: k.white, tight: 0.3, slant: 0.08, fit: 296 });
@@ -586,12 +588,14 @@ function clinic(p: Print): void {
   p.ground(k.paper);
   p.box(-20, -20, 32, H + 40, k.green);
   p.rounded(38, 36, 44, 44, 6).fill(k.green);
-  p.box(55, 43, 10, 30, k.white);
-  p.box(45, 53, 30, 10, k.white);
+  // A stethoscope.
+  p.curve([[47, 43], [46, 51], [49, 58], [54.5, 60.5], [60, 58], [63, 51], [62, 43]], true).stroke(k.white, 3.4);
+  p.curve([[54.5, 60.5], [55, 68], [61, 73], [68, 72], [71.5, 65], [71.5, 60]], true).stroke(k.white, 3.4);
+  p.oval(71.5, 55, 4.6).stroke(k.white, 3.2);
   p.line('がまんせず、', 96, 54, { face: 'round', size: 23, ink: k.ink, tight: 0.3 });
-  p.line('早めにご相談ください。', 96, 84, { face: 'round', size: 23, ink: k.ink, tight: 0.3, fit: 226 });
+  p.line('早めにお越しください。', 96, 84, { face: 'round', size: 23, ink: k.ink, tight: 0.3, fit: 226 });
   p.line('木曜・日曜・祝日は休み', 38, 154, { face: 'gothic', size: 17, weight: 600, ink: k.ink, tight: 0.2 });
-  p.line('霧瀬駅から歩いて3分', 38, 126, { face: 'gothic', size: 17, weight: 600, ink: k.ink, tight: 0.2 });
+  p.line('受付は終了の30分前まで', 38, 126, { face: 'gothic', size: 17, weight: 600, ink: k.ink, tight: 0.2 });
   // The week's hours.
   const [tx, ty, name, cell, row] = [338, 34, 86, 25, 40];
   p.box(tx, ty, name + cell * 6, 30, k.green);
@@ -611,7 +615,7 @@ function clinic(p: Print): void {
     c.lineTo(tx + name + cell * i, ty + 30 + row * 2);
   }
   p.stroke(k.green, 1.4);
-  p.line('暑さで、つらくなったら。', 36, 243, { face: 'round', size: 47, ink: k.ink, tight: 0.55, fit: 500 });
+  p.line('熱中症・夏かぜのご相談', 36, 243, { face: 'round', size: 46, ink: k.ink, tight: 0.55, fit: 476 });
   // The band, a slope across it, the swallow over the slope.
   p.box(12, 268, W, 152, k.pale);
   p.corners([[12, 408], [620, 338], [620, 420], [12, 420]]).fill(k.slope);
@@ -636,8 +640,8 @@ function creditBank(p: Print): void {
   p.ground(k.ground);
   p.box(-20, 344, W + 40, 80, k.table);
   p.box(-20, 344, W + 40, 2, k.goldDark, 0.35);
-  p.line('夏休みに口座をひらくと、えんぴつを一本。', 218, 84, { face: 'gothic', size: 18, weight: 600, ink: k.ink, tight: 0.3 });
-  p.line('8月31日(月)まで', 218, 112, { face: 'gothic', size: 18, weight: 600, ink: k.ink, tight: 0.3 });
+  p.line('中学生までのお子さまの、はじめての口座に', 218, 84, { face: 'gothic', size: 18, weight: 600, ink: k.ink, tight: 0.3 });
+  p.line('8月31日(月)まで 窓口は午後3時まで', 218, 112, { face: 'gothic', size: 18, weight: 600, ink: k.ink, tight: 0.3 });
   p.box(218, 130, 336, 1.4, k.goldDark, 0.6);
   // The tin, full, and one coin that will not go in.
   p.oval(118, 366, 88, 12).fill(k.goldDark, 0.35);
@@ -676,9 +680,9 @@ function creditBank(p: Print): void {
     p.corners([[67, -2], [67, 2], [74, 0]]).fill(k.lead);
   });
   c.restore();
-  p.line('貯金箱の次は、', 216, 236, { face: 'gothic', size: 55, weight: 900, ink: k.ink, tight: 0.55, fit: 354 });
-  p.line('うちです。', 216, 298, { face: 'gothic', size: 55, weight: 900, ink: k.ink, tight: 0.55 });
-  p.line([['こども預金、', 0.9], ['500', 1.25], ['円から。', 0.9]], 218, 333, { face: 'gothic', size: 23, weight: 800, ink: k.tinDark, tight: 0.3 });
+  p.line('夏のこども口座', 216, 236, { face: 'gothic', size: 55, weight: 900, ink: k.ink, tight: 0.55, fit: 354 });
+  p.line('キャンペーン', 216, 298, { face: 'gothic', size: 55, weight: 900, ink: k.ink, tight: 0.55, fit: 354 });
+  p.line([['500', 1.25], ['円から えんぴつ', 0.9], ['1', 1.25], ['本プレゼント！', 0.9]], 218, 333, { face: 'gothic', size: 23, weight: 800, ink: k.tinDark, tight: 0.4, fit: 354 });
   p.line('霧瀬信用金庫', 574, 389, { face: 'mincho', size: 28, ink: k.ink, align: 'right', track: 0.02 });
 }
 
@@ -864,7 +868,7 @@ function farmShop(p: Print): void {
   p.line('かかし', 508, 270, { face: 'round', size: 50, ink: k.box, align: 'centre', tight: 0.4, fit: 118 });
   p.line('市場', 508, 322, { face: 'round', size: 50, ink: k.box, align: 'centre', track: 0.1 });
   p.line('朝7時から', 508, 351, { face: 'gothic', size: 20, weight: 900, ink: k.yellow, align: 'centre' });
-  p.line('売り切れたら、また明日。', 300, 389, { face: 'gothic', size: 23, weight: 900, ink: k.red, align: 'centre', tight: 0.3, track: 0.08 });
+  p.line('毎朝とれたて！ 売り切れしだい終了', 300, 389, { face: 'gothic', size: 23, weight: 900, ink: k.red, align: 'centre', tight: 0.3, track: 0.08 });
 }
 
 function flats(p: Print): void {
@@ -905,14 +909,13 @@ function flats(p: Print): void {
     p.corners([[-4, -15], [4, -15], [0.8, 17], [-0.8, 17]]).fill(k.umbrella);
     p.corners([[0, -15], [0, -24], [5, -24]], true).stroke(k.umbrella, 2);
   });
-  p.line('屋根つきの通路で、改札まで。', 32, 60, { face: 'gothic', size: 18, weight: 600, ink: k.type });
-  p.line('全42戸 1LDK〜3LDK', 32, 92, { face: 'gothic', size: 15, weight: 500, ink: k.type });
-  p.line('モデルルーム公開中(土・日・祝)', 32, 114, { face: 'gothic', size: 15, weight: 500, ink: k.type });
+  p.line('改札まで屋根つき通路 雨の日も傘いらず', 32, 60, { face: 'gothic', size: 18, weight: 600, ink: k.type });
+  p.line('モデルルーム公開中(土・日・祝)', 32, 88, { face: 'gothic', size: 15, weight: 500, ink: k.type });
   p.line('絵は完成予想図です', 32, 392, { face: 'gothic', size: 9, weight: 500, ink: k.type });
-  p.line('駅まで、傘がいらない。', 30, 229, { face: 'mincho', size: 42, weight: 700, ink: k.type, tight: 0.5, fit: 360 });
-  p.box(32, 245, 356, 1.6, k.gold);
-  p.line([['霧瀬駅 徒歩', 1], ['1', 2.3], ['分', 1]], 32, 301, { face: 'mincho', size: 29, weight: 600, ink: k.type, track: 0.04 });
-  p.line('ヒヨリテ霧瀬', 388, 333, { face: 'mincho', size: 28, weight: 700, ink: k.gold, align: 'right', track: 0.06 });
+  p.line([['霧瀬駅 徒歩', 1], ['1', 1.7], ['分', 1]], 31, 236, { face: 'mincho', size: 43, weight: 700, ink: k.type, tight: 0.3, fit: 356 });
+  p.box(32, 251, 356, 1.6, k.gold);
+  p.line('ヒヨリテ霧瀬', 31, 299, { face: 'mincho', size: 45, weight: 900, ink: k.gold, tight: 0.25, track: 0.06, fit: 356 });
+  p.line([['全', 1], ['42', 1.3], ['戸 1LDK〜3LDK', 1]], 32, 330, { face: 'gothic', size: 20, weight: 700, ink: k.type });
 }
 
 function drivingSchool(p: Print): void {
@@ -959,10 +962,10 @@ function drivingSchool(p: Print): void {
   });
   p.line('普通車 AT・MT', 30, 40, { face: 'gothic', size: 22, weight: 800, ink: k.edge });
   p.line('学割あり・送迎バス無料', 30, 68, { face: 'gothic', size: 18, weight: 700, ink: k.edge });
-  p.line('この夏、', 26, 258, { face: 'gothic', size: 50, weight: 900, ink: k.white, tight: 0.55, slant: 0.18, edge: [k.edge, 7] });
-  p.line('助手席を卒業。', 196, 262, { face: 'gothic', size: 66, weight: 900, ink: k.white, tight: 0.45, slant: 0.18, edge: [k.edge, 7], fit: 384 });
+  p.line('夏休みに', 26, 258, { face: 'gothic', size: 50, weight: 900, ink: k.white, tight: 0.55, slant: 0.18, edge: [k.edge, 7] });
+  p.line('普通免許！', 236, 262, { face: 'gothic', size: 72, weight: 900, ink: k.white, tight: 0.45, slant: 0.18, edge: [k.edge, 7], fit: 350 });
   p.corners([[342, 288], [586, 288], [578, 328], [334, 328]]).fill(k.tag);
-  p.line('夏のコース 受付中', 460, 318, { face: 'gothic', size: 28, weight: 900, ink: k.white, align: 'centre', tight: 0.4, fit: 224 });
+  p.line('夏の短期コース 受付中', 460, 318, { face: 'gothic', size: 28, weight: 900, ink: k.white, align: 'centre', tight: 0.4, fit: 224 });
   p.line('燕ヶ浜自動車学校', 580, 378, { face: 'gothic', size: 34, weight: 900, ink: k.edge, align: 'right', tight: 0.2, edge: [k.white, 5], fit: 262 });
 }
 
@@ -1101,7 +1104,7 @@ function stampRally(p: Print): void {
       }
     });
   }
-  p.line('ぜんぶ集めた方から抽選で100名に', 32, 56, { face: 'round', size: 21, weight: 700, ink: k.ink, tight: 0.2 });
+  p.line('スタンプを12個集めて応募しよう', 32, 56, { face: 'round', size: 21, weight: 700, ink: k.ink, tight: 0.2 });
   p.line('夏の県めぐり実行委員会', 568, 55, { face: 'gothic', size: 13, weight: 600, ink: k.ink, align: 'right' });
   // The prize, in the corner.
   p.at(560, 338, -0.3, 1, () => {
@@ -1120,8 +1123,10 @@ function stampRally(p: Print): void {
     p.fill(k.flesh);
     for (const [x, y] of [[-24, 8], [-4, 18], [16, 10], [-40, 30], [-14, 38], [10, 40], [34, 26], [-2, -8]] as const) p.oval(x, y, 2.6, 4.2, x * 0.012).fill(k.seed);
   });
-  p.line('あと三つで、すいか一玉。', 30, 334, { face: 'round', size: 46, ink: k.vermilion, tight: 0.55, fit: 440 });
+  p.line('すいか一玉が当たる！', 30, 334, { face: 'round', size: 46, ink: k.vermilion, tight: 0.55, fit: 440 });
   p.line('夏の県めぐり スタンプラリー', 32, 362, { face: 'round', size: 21, ink: k.ink, tight: 0.35 });
+  p.rounded(332, 344, 128, 24, 12).fill(k.vermilion);
+  p.line('抽選で100名様', 396, 362, { face: 'gothic', size: 16, weight: 800, ink: k.card, align: 'centre', tight: 0.2 });
   p.line('県内12か所 8月31日(月)まで', 32, 387, { face: 'gothic', size: 17, weight: 700, ink: k.ink, tight: 0.2 });
 }
 
@@ -1178,9 +1183,9 @@ function beach(p: Print): void {
   c.setLineDash([]);
   p.line('終点から歩いて5分', 30, 40, { face: 'gothic', size: 18, weight: 700, ink: k.white });
   p.line('燕ヶ浜観光協会', 30, 66, { face: 'gothic', size: 15, weight: 600, ink: k.white });
-  p.line('海は、終点の先。', 28, 252, { face: 'mincho', size: 46, weight: 800, ink: k.white, tight: 0.55, fit: 306 });
+  p.line([['海開き ', 1.32], ['7', 1.15], ['月', 0.8], ['18', 1.15], ['日(土)', 0.8]], 27, 249, { face: 'mincho', size: 42, weight: 900, ink: k.white, tight: 0.3, fit: 352 });
   p.line('燕ヶ浜海水浴場', 28, 357, { face: 'gothic', size: 41, weight: 900, ink: k.navy, fit: 290 });
-  p.line('7月18日(土)〜8月23日(日)', 30, 387, { face: 'gothic', size: 21, weight: 700, ink: k.navy, tight: 0.2, fit: 288 });
+  p.line('8月23日(日)まで 午前9時〜午後4時', 30, 387, { face: 'gothic', size: 21, weight: 700, ink: k.navy, tight: 0.2, fit: 288 });
 }
 
 function wagashi(p: Print): void {
@@ -1216,7 +1221,7 @@ function wagashi(p: Print): void {
   p.column('切り分ける。', 513, 196, { face: 'mincho', size: 37, weight: 700, ink: k.type, tight: 0.5, fit: 196 });
   p.line('水ようかん', 26, 234, { face: 'mincho', size: 43, weight: 900, ink: k.type, tight: 0.4 });
   p.line([['一本', 0.8], ['980', 1.25], ['円', 0.8]], 28, 272, { face: 'mincho', size: 25, weight: 600, ink: k.wet });
-  p.line('菓子処 燕月堂', 28, 380, { face: 'mincho', size: 24, weight: 700, ink: k.type, track: 0.08 });
+  p.line('菓子処 霧瀬屋', 28, 380, { face: 'mincho', size: 24, weight: 700, ink: k.type, track: 0.08 });
   p.line('霧瀬駅前 8月31日まで', 232, 380, { face: 'gothic', size: 15, weight: 400, ink: k.type, track: 0.06 });
 }
 
@@ -1266,10 +1271,10 @@ function newspaper(p: Print): void {
   });
   p.box(-20, 206, W + 40, 220, k.clear);
   p.box(-20, 206, W + 40, 9, p.down(206, 215, [k.ink, 0, 0.28], [k.ink, 1, 0]));
-  p.line('となり町の花火まで、', 30, 262, { face: 'mincho', size: 46, weight: 900, ink: k.ink, tight: 0.55 });
-  p.line('載っています。', 30, 317, { face: 'mincho', size: 46, weight: 900, ink: k.ink, tight: 0.55 });
+  p.line('まずは一週間', 30, 262, { face: 'mincho', size: 40, weight: 900, ink: k.ink, tight: 0.4 });
+  p.line('無料試し読み', 29, 320, { face: 'mincho', size: 57, weight: 900, ink: k.red, tight: 0.3, fit: 334 });
   p.box(30, 336, 330, 42, k.red);
-  p.line('一週間、無料でお試しください。', 195, 365, { face: 'gothic', size: 22, weight: 800, ink: k.white, align: 'centre', tight: 0.4, fit: 312 });
+  p.line('お申し込みは お近くの販売店へ', 195, 365, { face: 'gothic', size: 22, weight: 800, ink: k.white, align: 'centre', tight: 0.4, fit: 312 });
   p.box(382, 306, 190, 72, k.ink);
   p.line('霧瀬新報', 477, 357, { face: 'mincho', size: 43, weight: 900, ink: k.white, align: 'centre', track: 0.02, fit: 176 });
   p.line([['ひと月', 0.8], ['2,900', 1.15], ['円', 0.8]], 572, 292, { face: 'gothic', size: 20, weight: 800, ink: k.ink, align: 'right' });
@@ -1312,10 +1317,10 @@ function mosquitoCoil(p: Print): void {
   const smoke = [[ex, ey - 12], [ex + 5, ey - 50], [ex - 6, ey - 86], [ex + 14, ey - 122], [ex - 4, ey - 158], [ex + 22, ey - 200], [ex + 8, ey - 260]] as const;
   p.curve(smoke, true).stroke(k.smoke, 9, 0.22);
   p.curve(smoke, true).stroke(k.smoke, 3, 0.8);
-  p.line('30巻入り 一巻き 約7時間', 32, 48, { face: 'gothic', size: 18, weight: 600, ink: k.type });
+  p.line('30巻入り 線香立てつき', 32, 48, { face: 'gothic', size: 18, weight: 600, ink: k.type });
   p.line('火のもとにご注意ください', 32, 74, { face: 'gothic', size: 13, weight: 500, ink: k.type });
-  p.line('ひと巻きで、', 30, 244, { face: 'gothic', size: 51, weight: 800, ink: k.type, tight: 0.55 });
-  p.line('朝まで。', 30, 302, { face: 'gothic', size: 51, weight: 800, ink: k.type, tight: 0.55 });
+  p.line([['1', 1.2], ['巻で約', 0.9], ['7', 1.35], ['時間', 0.9]], 30, 244, { face: 'gothic', size: 51, weight: 800, ink: k.type, tight: 0.55 });
+  p.line('朝まで長持ち！', 30, 302, { face: 'gothic', size: 51, weight: 800, ink: k.type, tight: 0.55, fit: 278 });
   p.box(30, 322, 268, 58, k.type);
   p.box(35, 327, 258, 48, k.ink, 0.12);
   p.line('蚊とり', 44, 347, { face: 'gothic', size: 16, weight: 700, ink: k.ink });
@@ -1396,8 +1401,11 @@ function tatami(p: Print): void {
   cloth(-20, 346, 640, 74);
   p.box(-20, 343, 640, 3, k.cloth, 0.35);
   p.line('一畳4,500円から', 572, 60, { face: 'gothic', size: 23, weight: 700, ink: k.ink, align: 'right' });
-  p.line('畳、裏返せます。', 300, 288, { face: 'mincho', size: 88, weight: 900, ink: k.ink, align: 'centre', tight: 0.55, fit: 548 });
-  p.line('表が日に焼けても、裏は青いまま。', 32, 328, { face: 'gothic', size: 24, weight: 700, ink: k.ink, tight: 0.3 });
+  // The seam runs between two characters, and each half of the lower line lies on the mat it speaks of.
+  p.line('畳、裏返', 291, 288, { face: 'mincho', size: 80, weight: 900, ink: k.ink, align: 'right', tight: 0.55, fit: 268 });
+  p.line('せます。', 310, 288, { face: 'mincho', size: 80, weight: 900, ink: k.ink, tight: 0.55 });
+  p.line('表が日に焼けても、', 296, 328, { face: 'gothic', size: 24, weight: 700, ink: k.ink, align: 'right', tight: 0.3 });
+  p.line('裏は青いまま。', 311, 328, { face: 'gothic', size: 24, weight: 700, ink: k.ink, tight: 0.3 });
   p.box(384, 354, 190, 40, k.cloth);
   p.line('麦浦畳店', 574, 387, { face: 'mincho', size: 36, weight: 900, ink: k.type, align: 'right', track: 0.12 });
 }
@@ -1416,7 +1424,7 @@ export const SHEETS = {
   creditBank: { kind: 'town', tone: 'cream', draw: creditBank },
   museumGlass: { kind: 'outing', tone: 'white', draw: museumGlass },
   farmShop: { kind: 'food', tone: 'yellow', whole: true, draw: farmShop },
-  flats: { kind: 'house', tone: 'dark', draw: flats },
+  flats: { kind: 'house', tone: 'blue', draw: flats },
   drivingSchool: { kind: 'learning', tone: 'green', draw: drivingSchool },
   paperbacks: { kind: 'reading', tone: 'cream', draw: paperbacks },
   stampRally: { kind: 'outing', tone: 'cream', whole: true, draw: stampRally },

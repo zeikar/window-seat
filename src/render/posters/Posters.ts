@@ -1,5 +1,6 @@
-import type { Texture } from 'three';
+import { TextureSource, type Texture } from 'three';
 import { POSTER_FIRST_TEXELS, POSTER_IDLE } from '../../config';
+import type { DrawnOnce } from '../drawnOnce';
 import { PRESETS, type QualityPreset } from '../quality';
 import { atlasSize, cellOf } from './atlas';
 import { hangPosters } from './hang';
@@ -8,14 +9,23 @@ import { SHEET_NAMES, SHEETS, type Sheet, type SheetName } from './sheets';
 
 /*
  * The carriage's advertisements in their one texture. From the first frame the sheets hang there small and
- * wordless, bars in place of their lines. Once the faces have come they are printed again, a sheet at a time
- * while the page is idle, onto a canvas of the preset's size, and shown all at once, in one upload. Without
- * the faces that printing is wordless too. The canvas stays: a lost graphics context takes it from there.
+ * wordless, bars in place of their lines. Once the faces have come they are printed again while the page is
+ * idle, a sheet at a time, onto a canvas of the preset's size and from it into a texture of its own, which
+ * takes the first one's place when all are in it. Without the faces that printing is wordless too. The canvas
+ * stays: a lost graphics context takes the sheets from there.
  */
 
 export interface PosterSurface {
   readonly image: TexImageSource;
-  readonly context: PrintContext & Pick<CanvasRenderingContext2D, 'clearRect'>;
+  readonly context: PrintContext & Pick<CanvasRenderingContext2D, 'getImageData'>;
+}
+
+/** What takes a printing to the GPU bit by bit, so that no one upload is long (upload.ts). */
+export interface PosterUpload {
+  /** Make room for a texture of its image's size. */
+  begin(texture: Texture): void;
+  /** Send one sheet's cell, its top left at (x, y) of the image; with the `last` of them the texture is ready to draw. */
+  send(texture: Texture, cell: ImageData, x: number, y: number, last: boolean): void;
 }
 
 /** Makes a surface to print on; null where there is no 2D canvas. */
@@ -67,26 +77,31 @@ export function printSheet(context: PrintContext, name: SheetName, place: number
 export interface PostersOptions {
   readonly surface?: PosterSurfaceFactory;
   readonly idle?: WhenIdle;
-  /** A new printing hangs, to be sent to the GPU: what holds a picture of the carriage is out of date. */
-  readonly onHung?: () => void;
+  /** Without it a printing goes up whole, when it is first drawn. */
+  readonly upload?: PosterUpload;
+  /** A new printing hangs, in this texture, the one before it freed: what holds a picture of the carriage is out of date. */
+  readonly onHung?: (texture: Texture) => void;
 }
 
-export class Posters {
+export class Posters implements DrawnOnce {
   /** The sheet of every place (hang.ts). */
   readonly sheets: readonly SheetName[];
   private readonly surface: PosterSurfaceFactory;
   private readonly idle: WhenIdle;
-  private readonly onHung: () => void;
+  private readonly upload: PosterUpload | undefined;
+  private readonly onHung: (texture: Texture) => void;
   private texels: number;
   private words = false;
   /** The faces have come or failed: until then the first small printing does. */
   private asked = false;
-  /** The printing under way; one begun later puts it out of date. */
+  /** The texture being printed; one begun later puts it out of date. */
+  private next: Texture | null = null;
   private run = 0;
   private hung: { readonly texels: number; readonly words: boolean } | null = null;
 
   constructor(
-    private readonly texture: Texture,
+    /** What hangs. */
+    private texture: Texture,
     seed: number,
     preset: QualityPreset,
     options: PostersOptions = {},
@@ -95,11 +110,14 @@ export class Posters {
     this.texels = PRESETS[preset].posters.texels;
     this.surface = options.surface ?? domPosterSurface;
     this.idle = options.idle ?? whenIdle;
+    this.upload = options.upload;
     this.onHung = options.onHung ?? (() => undefined);
-    const first = this.begin(POSTER_FIRST_TEXELS);
+    const first = this.surface(...atlasSize(POSTER_FIRST_TEXELS));
     if (!first) return;
     this.sheets.forEach((name, place) => printSheet(first.context, name, place, POSTER_FIRST_TEXELS, false));
-    this.hang(first, POSTER_FIRST_TEXELS, false);
+    texture.image = first.image;
+    texture.needsUpdate = true;
+    this.hung = { texels: POSTER_FIRST_TEXELS, words: false };
   }
 
   /** Whether the sheets hang with their words, at the preset's size. */
@@ -118,9 +136,9 @@ export class Posters {
     this.printAll();
   }
 
-  /** The faces did not come, and may yet: until then the sheets do without words, but at their full size. */
-  fontsFailed(): void {
-    this.printAll();
+  /** The faces have failed or are long in coming: until they do the sheets go without words, but at their full size. */
+  fontsLate(): void {
+    if (!this.asked) this.printAll();
   }
 
   setQuality(preset: QualityPreset): void {
@@ -130,40 +148,57 @@ export class Posters {
     if (this.asked) this.printAll();
   }
 
+  /** A new graphics context (drawnOnce.ts): what hangs is sent whole from its canvas, and a printing under way, whose sheets are lost, begun again. */
+  restore(): void {
+    if (this.next) this.printAll();
+  }
+
   private printAll(): void {
     this.asked = true;
     const run = ++this.run;
+    this.next?.dispose();
+    this.next = null;
     const { texels, words } = this;
     if (this.hung?.texels === texels && this.hung.words === words) return;
     let surface: PosterSurface | null = null;
+    let texture = this.texture;
     let place = 0;
     const work = (left: () => number): void => {
       if (run !== this.run) return;
-      surface ??= this.begin(texels);
-      if (!surface) return;
+      if (!surface) {
+        surface = this.surface(...atlasSize(texels));
+        if (!surface) return;
+        texture = this.next = this.blank(surface.image);
+        // Room for them all is work enough for one moment.
+        return this.idle(work);
+      }
       // As many as the idle time holds, going by the one before; one at the least.
       let took: number;
       do {
         const from = performance.now();
         printSheet(surface.context, this.sheets[place]!, place, texels, words);
+        if (this.upload) {
+          const { x, y, width, height } = cellOf(place, texels);
+          this.upload.send(texture, surface.context.getImageData(x, y, width, height), x, y, place === this.sheets.length - 1);
+        }
         took = performance.now() - from;
       } while (++place < this.sheets.length && left() > took * 1.5);
       if (place < this.sheets.length) return this.idle(work);
-      this.hang(surface, texels, words);
-      this.onHung();
+      this.texture.dispose();
+      this.texture = texture;
+      this.next = null;
+      this.hung = { texels, words };
+      this.onHung(texture);
     };
     this.idle(work);
   }
 
-  private begin(texels: number): PosterSurface | null {
-    return this.surface(...atlasSize(texels));
-  }
-
-  private hang(surface: PosterSurface, texels: number, words: boolean): void {
-    // A texture's storage keeps its size: another size needs another storage.
-    this.texture.dispose();
-    this.texture.image = surface.image;
-    this.texture.needsUpdate = true;
-    this.hung = { texels, words };
+  /** A texture like the one that hangs, for another picture. */
+  private blank(image: TexImageSource): Texture {
+    const texture = this.texture.clone();
+    texture.source = new TextureSource(image);
+    texture.needsUpdate = true;
+    this.upload?.begin(texture);
+    return texture;
   }
 }

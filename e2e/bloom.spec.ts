@@ -3,7 +3,7 @@ import { PRESETS } from '../src/render/quality';
 import { bloomAdds, referenceQuery, SHAFTS_ADDS, type RenderMeasure } from './budgets';
 import { grid, sum, type Pixel, type Point } from './points';
 import { RENDER_WAIT } from './timing';
-import { frameCounts, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
+import { frameCounts, postersPrinted, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
 
 // Bloom, the sun shafts and the lens at High (#58), at the paddies view of e2e/budgets.ts at
 // 640×360, against the same frame without them: with the sun moved into frame, bloom
@@ -27,6 +27,7 @@ async function highFrame(
 ) {
   await page.goto(`./?${referenceQuery('paddies')}&quality=high${off ? `&${off}=0` : ''}`);
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
   if (sun) await page.evaluate(([az, el]) => (window.__windowSeat!.setSunAzimuth(az), window.__windowSeat!.setSunElevation(el)), sun);
   await waitFrames(page, 2);
   const pipeline = await page.evaluate(() => window.__windowSeat!.pipeline);
@@ -130,6 +131,7 @@ test.describe('bloom, sun shafts and the lens at High (#58)', () => {
     const problems = watchProblems(page);
     await page.goto(`./?${referenceQuery('paddies')}&quality=high`);
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+    await postersPrinted(page);
     await waitFrames(page, 1);
     const frame = () =>
       page.evaluate(() => {

@@ -14,6 +14,9 @@ const EVERY_FRAME = [
   'render/post/shafts.ts',
 ];
 
+/** Draws no target, but sends its texture in pieces, which a lost context leaves unfinished. */
+const IN_PIECES = ['render/posters/Posters.ts'];
+
 /** Not in the page a rider sees. */
 const TOOLS = ['debug.ts'];
 
@@ -27,7 +30,7 @@ describe('what is drawn on the GPU once', () => {
 
   it('is all that no frame draws anew: a file that makes a render target says which it is', () => {
     const making = sources.filter(({ source }) => /\bnew WebGL\w*RenderTarget\(/.test(source)).map(({ file }) => file);
-    expect(making.filter((file) => !TOOLS.includes(file)).sort()).toEqual([...EVERY_FRAME, ...once.map(({ file }) => file)].sort());
+    expect(making.filter((file) => !TOOLS.includes(file)).sort()).toEqual([...EVERY_FRAME, ...once.map(({ file }) => file).filter((file) => !IN_PIECES.includes(file))].sort());
   });
 
   it('is given to the engine to draw again on a new graphics context, each of it', () => {

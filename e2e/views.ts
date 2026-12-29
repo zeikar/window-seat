@@ -65,7 +65,10 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction((n) => window.__windowSeat!.frames >= n, frames + count, RENDER_WAIT);
 }
 
-/** Wait until the carriage's advertisements hang with their words: they are printed in idle moments once their faces have come, and then change the picture once. */
+/**
+ * Wait until the carriage's advertisements hang with their words, at the preset's size: they are printed in idle moments once
+ * their faces have come, into a texture that is one more until they hang, and then change the picture once.
+ */
 export async function postersPrinted(page: Page): Promise<void> {
   await page.waitForFunction(() => window.__windowSeat?.posters.printed, null, RENDER_WAIT);
 }
@@ -115,7 +118,8 @@ export async function openView(page: Page, view: ReferenceViewName, preset?: Qua
  * The counts of one whole frame drawn now: draw calls and triangles over every pass, the live
  * programs and textures, and the render targets the frame drew into.
  */
-export function frameCounts(page: Page): Promise<RenderMeasure> {
+export async function frameCounts(page: Page): Promise<RenderMeasure> {
+  await postersPrinted(page);
   return page.evaluate(() => {
     const h = window.__windowSeat!;
     h.readPixel(0.5, 0.5);
@@ -128,9 +132,11 @@ export function frameCounts(page: Page): Promise<RenderMeasure> {
  * A frame of the frozen view drawn now, the loop's next two (each running every update with
  * dt = 0), and another drawn after them: the two drawn frames' digests, and the first one's
  * counts and state. All in one call, as each call from the test's side waits behind the frames
- * the loop draws meanwhile (a second or more each at Ultra on CI).
+ * the loop draws meanwhile (a second or more each at Ultra on CI). The advertisements are printed
+ * first, as they change the picture once.
  */
-export function drawFrozen(page: Page) {
+export async function drawFrozen(page: Page) {
+  await postersPrinted(page);
   return page.evaluate(async () => {
     const h = window.__windowSeat!;
     const first = h.frameDigest();

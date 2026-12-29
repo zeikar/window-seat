@@ -9,6 +9,16 @@ describe('the advertisements', () => {
     expect(new Set(Object.values(SHEETS).map((sheet) => sheet.draw)).size).toBe(SHEET_NAMES.length);
   });
 
+  it('do not all speak in one voice: the quiet sentence of two beats is a third of them, and others call out', () => {
+    const large = SHEET_NAMES.map((name) => {
+      const set = typeOf(SHEETS[name]);
+      const most = Math.max(...set.map(({ size }) => size));
+      return set.filter(({ size }) => size >= most * 0.4).map(({ text }) => text).join('');
+    });
+    expect(large.filter((words) => words.includes('、') && words.includes('。')).length).toBeLessThanOrEqual(8);
+    expect(large.filter((words) => words.includes('！')).length).toBeGreaterThanOrEqual(4);
+  });
+
   describe.each(SHEET_NAMES)('%s', (name) => {
     const set = typeOf(SHEETS[name]);
 
