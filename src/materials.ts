@@ -108,7 +108,7 @@ export const SURFACES = {
   },
   /**
    * The village atlas (render/bake.ts): kawara roofs over plastered walls, wooden boards and
-   * windows, and the vending machines, in one material. Fired-clay tiles have a soft sheen.
+   * windows, in one material. Fired-clay tiles have a soft sheen.
    */
   kawara: {
     albedo: 'NEUTRAL_ALBEDO',
@@ -175,8 +175,8 @@ export const SURFACES = {
     outline: true,
   },
   /**
-   * Painted steel: station roofs, pillars, frames and railings, bridge girders, crossing
-   * signals and vending machine cabinets.
+   * Painted steel: station roofs, pillars, frames and railings, bridge girders and crossing
+   * signals.
    */
   paintedMetal: {
     albedo: 'STATION.roof',
@@ -271,7 +271,7 @@ export const SURFACES = {
     steppedHighlight: false,
     outline: false,
   },
-  /** Plastic: grab straps, a vending machine's face. */
+  /** Plastic: grab straps. */
   plastic: {
     albedo: 'CARRIAGE.strap',
     roughness: 0.45,
@@ -324,8 +324,9 @@ export const SURFACES = {
     outline: true,
   },
   /**
-   * A glossy face: a station's enamelled name board, and the panes over its vending machine's
-   * and its notice board's fronts (a band of the trim atlas).
+   * A glossy face: a station's enamelled name board, and a band of the trim atlas: the other
+   * train's paints, and the plain spot (render/stationAtlas.ts, STATION_PLAIN_UV) from which
+   * everything drawn in render/fronts/ takes its normal and its ORM.
    */
   glossPanel: {
     albedo: 'STATION_BOARD.panel',
@@ -644,7 +645,7 @@ export function paletteColor(key: string): number | undefined {
 /**
  * The tiles with baked normal and ORM (occlusion, roughness, metalness) maps: the painted
  * tiles of render/bake.ts (their relief follows what is painted), the kawara atlas (roof tiles,
- * plastered walls, foliage and vending fronts in bands, each band its own surface's), the
+ * plastered walls and foliage in bands, each band its own surface's), the
  * station's trim atlas (its relief painted beside its colours: render/stationAtlas.ts), and
  * concrete and asphalt, which have no painted tile and take their relief from noise alone.
  */

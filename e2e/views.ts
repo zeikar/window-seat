@@ -67,10 +67,11 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
 
 /**
  * Wait until the carriage's advertisements hang with their words and figures, at the preset's size: they are printed in idle moments once
- * those have come, into a texture that is one more until they hang, and then change the picture once.
+ * those have come, into a texture that is one more until they hang, and then change the picture once. So is what is
+ * drawn of the platforms and the villages' machines (#292), into their atlas.
  */
 export async function postersPrinted(page: Page): Promise<void> {
-  await page.waitForFunction(() => window.__windowSeat?.posters.printed, null, RENDER_WAIT);
+  await page.waitForFunction(() => window.__windowSeat?.posters.printed && window.__windowSeat.fronts.printed, null, RENDER_WAIT);
 }
 
 /** The renderer's live resources (the debug handle's `memory`). */

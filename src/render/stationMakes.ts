@@ -12,8 +12,10 @@ import {
 import { createRandom, hash } from '../sim/random';
 import type { FramePaint, StationLook } from '../world/stationLooks';
 import type { StationCarProp, StationProp } from '../world/stations';
-import { BRICK_CELL_M, bandCell, brickCell, flatCell, paintCell, STATION_TILE_M, swatchCell, type AtlasCell, type PaintCell, type Swatch } from './stationAtlas';
-import { FACE_GAP_M, HUNG, leaf, litCell, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
+import { BRICK_CELL_M, bandCell, brickCell, flatCell, paintCell, plantCell, STATION_TILE_M, swatchCell, type AtlasCell, type PaintCell, type Swatch } from './stationAtlas';
+import { FACE_GAP_M, HUNG, litCell, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
+import type { CatName } from './fronts/cat';
+import { budAt, catAt, clumpAt, clumpEnd, dialAt, sunflowerAt, sunflowerLeafAt } from './fronts/clumpMesh';
 import { vehicleQuads } from './vehicleMesh';
 
 /*
@@ -48,9 +50,9 @@ function front(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l:
 }
 
 /** A quad across the line at `x`, facing along it. */
-function across(w: TrimWriter, x: number, facing: number, l0: number, l1: number, y0: number, y1: number, cell: AtlasCell): void {
+function across(w: TrimWriter, x: number, facing: number, l0: number, l1: number, y0: number, y1: number, cell: AtlasCell, normal?: V3): void {
   const { u0, u1, v0, v1 } = cell;
-  w.quad([[x, y0, -l0], [x, y0, -l1], [x, y1, -l1], [x, y1, -l0]], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [facing, 0, 0]);
+  w.quad([[x, y0, -l0], [x, y0, -l1], [x, y1, -l1], [x, y1, -l0]], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [facing, 0, 0], normal);
 }
 
 /** A level quad, seen from above. */
@@ -63,29 +65,6 @@ function level(w: TrimWriter, x0: number, x1: number, l0: number, l1: number, y:
 function sheet(w: TrimWriter, corners: readonly [V3, V3, V3, V3], cell: AtlasCell, facing: V3, normal?: V3): void {
   const { u0: u, v0: v } = flatCell(cell);
   w.quad(corners, [[u, v], [u, v], [u, v], [u, v]], facing, normal);
-}
-
-/** A disc facing the track, of eight sides or six. */
-function disc(w: TrimWriter, x: number, y: number, l: number, r: number, cell: AtlasCell, normal?: V3, sides: 6 | 8 = 8): void {
-  const ring = (k: number): V3 => [x + r * Math.sin(((k + 0.5) * 2 * Math.PI) / sides), y + r * Math.cos(((k + 0.5) * 2 * Math.PI) / sides), -l];
-  for (let k = 0; k < sides - 2; k += 2) sheet(w, [ring(0), ring(k + 1), ring(k + 2), ring(k + 3)], cell, [0, 0, 1], normal);
-}
-
-/** A rounded thing: a ball drawn out along its axes, its lower part left off at `from` (−1 its foot, 0 its middle). */
-function blob(w: TrimWriter, c: V3, r: V3, around: number, rows: number, from: number, cell: AtlasCell): void {
-  const point = (i: number, j: number): V3 => {
-    const a = (i / around) * 2 * Math.PI;
-    const s = from + (1 - from) * (j / rows);
-    const wide = Math.sqrt(Math.max(1 - s * s, 0));
-    return [c[0] + r[0] * wide * Math.cos(a), c[1] + r[1] * s, c[2] + r[2] * wide * Math.sin(a)];
-  };
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < around; i++) {
-      const [p, q, s, t] = [point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)];
-      const m: V3 = [(p[0] + s[0] + q[0] + t[0]) / 4 - c[0], (p[1] + s[1] + q[1] + t[1]) / 4 - c[1], (p[2] + s[2] + q[2] + t[2]) / 4 - c[2]];
-      sheet(w, [p, q, s, t], cell, m);
-    }
-  }
 }
 
 /** Boards along a wall facing the track, each with its own grain, `rows` of them from `y0` up to `y1`. */
@@ -261,8 +240,7 @@ export function houseFittings(w: TrimWriter, p: StationProp): void {
   }
   // The clock beside the passage, at ten past four; and the box for used tickets on its post.
   const [cx, cy] = [at(p, STATION_EXIT_OFFSET_M + 0.97), floor + 1.98];
-  disc(w, cx, cy, frontM - 0.07, 0.17, dark);
-  disc(w, cx, cy, frontM - 0.08, 0.145, paintCell('cabinet'));
+  dialAt(w, cx, cy, frontM - 0.08, 0.17);
   for (const [angle, long, wide] of [[-125, 0.075, 0.014], [-60, 0.115, 0.01]] as const) {
     // The world is drawn in a mirror: round the other way here.
     const [sx, sy] = [Math.sin((angle * Math.PI) / 180), Math.cos((angle * Math.PI) / 180)];
@@ -272,7 +250,11 @@ export function houseFittings(w: TrimWriter, p: StationProp): void {
   const box = at(p, STATION_EXIT_OFFSET_M - 0.92);
   w.box(box - 0.02, box + 0.02, floor, floor + 0.8, frontM - 0.3, frontM - 0.26, dark, SIDES);
   w.box(box - 0.13, box + 0.13, floor + 0.8, floor + 1.06, frontM - 0.38, frontM - 0.18, swatch('wagonGreen'), STANDING);
-  front(w, box - 0.07, box + 0.07, floor + 0.97, floor + 0.99, frontM - 0.384, dark);
+  // Its lid, the slot, and a plate that says what it is for.
+  w.box(box - 0.145, box + 0.145, floor + 1.045, floor + 1.075, frontM - 0.395, frontM - 0.17, dark, ['front', 'left', 'right', 'top']);
+  front(w, box - 0.1, box + 0.1, floor + 0.835, floor + 0.93, frontM - 0.383, paintCell('cabinet'));
+  for (const [x0, x1, y] of [[-0.075, 0.075, 0.895], [-0.06, 0.05, 0.86]] as const) front(w, box + x0, box + x1, floor + y, floor + y + 0.014, frontM - 0.385, dark);
+  front(w, box - 0.08, box + 0.08, floor + 0.965, floor + 0.99, frontM - 0.384, swatch('tyre'));
 }
 
 // The old goods wagon.
@@ -432,36 +414,11 @@ export function plainBench(w: TrimWriter, p: StationProp): void {
   w.box(p.x0 + 0.22, p.x1 - 0.22, p.bottom + 0.16, p.bottom + 0.21, p.lateral0 + 0.18, p.lateral0 + 0.23, swatch('timber'), ['front', 'top']);
 }
 
-const COATS: Readonly<Record<NonNullable<StationLook['cat']>, readonly [coat: Swatch, pale: Swatch]>> = {
-  ginger: ['catGinger', 'catPale'],
-  black: ['catBlack', 'catBlack'],
-  white: ['catPale', 'catPale'],
-  grey: ['catGrey', 'catPale'],
-};
+const COATS: Readonly<Record<NonNullable<StationLook['cat']>, CatName>> = { ginger: 'catGinger', black: 'catBlack', white: 'catWhite', grey: 'catGrey' };
 
 /** A cat asleep, curled with its chin on its paws and its tail round them. */
 export function cat(w: TrimWriter, p: StationProp): void {
-  if (!p.style.cat) return;
-  const [coat, pale] = COATS[p.style.cat].map(swatch) as [AtlasCell, AtlasCell];
-  const s = p.style.side;
-  const [x, y, z] = [mid(p) - s * 0.03, p.bottom, -(p.lateral0 + p.lateral1) / 2];
-  blob(w, [x, y + 0.055, z - 0.01], [0.16, 0.125, 0.105], 10, 4, -0.45, coat);
-  const [hx, hy, hz] = [x + s * 0.145, y + 0.075, z + 0.035];
-  blob(w, [hx, hy, hz], [0.064, 0.058, 0.06], 8, 5, -1, coat);
-  blob(w, [hx + s * 0.012, hy - 0.02, hz + 0.035], [0.034, 0.026, 0.034], 6, 3, -1, pale);
-  // Ears.
-  for (const e of [-1, 1]) {
-    const c = hx + e * 0.034;
-    sheet(w, [[c - 0.022, hy + 0.04, hz + 0.02], [c + 0.022, hy + 0.04, hz + 0.02], [c + e * 0.008, hy + 0.092, hz + 0.012], [c + e * 0.008, hy + 0.092, hz + 0.012]], coat, [0, 0, 1]);
-  }
-  // The tail, along its front.
-  const tail = (t: number): V3 => [x + s * (-0.15 + 0.26 * t), y + 0.022, z + 0.07 + 0.045 * Math.sin(t * Math.PI)];
-  for (let i = 0; i < 4; i++) {
-    const [a, b] = [tail(i / 4), tail((i + 1) / 4)];
-    const c = i === 3 ? pale : coat;
-    sheet(w, [[a[0], y, a[2] + 0.02], [b[0], y, b[2] + 0.02], [b[0], y + 0.045, b[2] + 0.012], [a[0], y + 0.045, a[2] + 0.012]], c, [0, 0, 1]);
-    sheet(w, [[a[0], y + 0.045, a[2] + 0.012], [b[0], y + 0.045, b[2] + 0.012], [b[0], y + 0.04, b[2] - 0.03], [a[0], y + 0.04, a[2] - 0.03]], c, [0, 1, 0]);
-  }
+  if (p.style.cat) catAt(w, COATS[p.style.cat], p.x0, p.x1, p.bottom, p.top - p.bottom, p.lateral0 + 0.05, p.style.side < 0);
 }
 
 // Along the back.
@@ -478,7 +435,17 @@ export function backFrame(w: TrimWriter, p: StationProp, a: number, b: number, e
     return;
   }
   if (p.style.back === 'hedge') {
-    w.box(a, b, p.bottom, p.top - HEDGE_LOOSE_M, p.lateral0 + 0.06, p.lateral1 - 0.04, swatch('hedge'), ['front', 'top', ...ends]);
+    const [l0, l1, y0, y1] = [p.lateral0 + 0.06, p.lateral1 - 0.04, p.bottom, p.top - HEDGE_LOOSE_M];
+    w.box(a, b, y0, y1, l0, l1, swatch('hedge'), ['front', 'top']);
+    // Its ends are leaves too: a piece of its front between two lobes of its crown, at its own scale up and down, and across
+    // as narrow as it is seen from the train; and under the platform, where it is all shade, its foot's last row.
+    // Its normal is turned a little to the train: as a wall seen along it, it would shine with the sky. No farther, or a sun
+    // behind the face would light it, and draw its own shadow over it in stripes.
+    const cell = plantCell('hedge');
+    const v = (y: number): number => cell.v0 + ((cell.v1 - cell.v0) * Math.max(y - HEDGE_FOOT_M, 0)) / (p.top - HEDGE_FOOT_M);
+    const u0 = cell.u0 + (cell.u1 - cell.u0) * 0.24;
+    const u1 = u0 + ((cell.u1 - cell.u0) * (l1 - l0) * 0.4) / HEDGE_PICTURE_M;
+    for (const e of ends) for (const [from, to] of [[y0, HEDGE_FOOT_M], [HEDGE_FOOT_M, y1]] as const) across(w, e === 'left' ? a : b, e === 'left' ? -1 : 1, l0, l1, from, to, { u0, u1, v0: v(from), v1: v(to) }, [e === 'left' ? -0.9 : 0.9, 0.1, Math.sqrt(0.18)]);
     return;
   }
   const top = PLATFORM_HEIGHT_M + STATION_BACKS.brick.heightM;
@@ -491,16 +458,22 @@ const brickLength = (length: number): AtlasCell => {
   return { ...BRICK, u1: BRICK.u0 + ((BRICK.u1 - BRICK.u0) * Math.min(length, BRICK_CELL_M[0])) / BRICK_CELL_M[0] };
 };
 
+/** How far either side of the stop the plants along the back are cut finely (m): a little more than the window shows of them there. */
+const DRAWN_WHOLE_M = 7.5;
+/** How long a piece of hedge its picture is (m): fronts/layout.ts, `hedge`. */
+const HEDGE_PICTURE_M = 1.08;
+/** Where that picture's foot is: under the platform's edge (m). */
+const HEDGE_FOOT_M = PLATFORM_HEIGHT_M - 0.05;
 /** How far a hedge's loose top stands over its clipped body (m). */
-const HEDGE_LOOSE_M = 0.1;
+const HEDGE_LOOSE_M = 0.14;
 
 const SALT_BACK = 0x6b2d;
 /** Every multiple of `step` along the line (world m) within a prop's length here, chunk-local, with a roll of its own. */
-function eachStep(p: StationProp, start: number, seed: number, step: number, reach: number, visit: (x: number, rng: ReturnType<typeof createRandom>, near: boolean) => void): void {
+function eachStep(p: StationProp, start: number, seed: number, step: number, reach: number, visit: (x: number, rng: ReturnType<typeof createRandom>, near: boolean, k: number) => void): void {
   for (let k = Math.ceil((start + p.x0) / step); ; k++) {
     const x = k * step - start;
     if (x >= p.x1) return;
-    visit(x, createRandom(hash(seed, k, SALT_BACK)), Math.abs(x - p.stopX) < reach);
+    visit(x, createRandom(hash(seed, k, SALT_BACK)), Math.abs(x - p.stopX) < reach, k);
   }
 }
 
@@ -526,17 +499,8 @@ export function backBody(w: TrimWriter, p: StationProp, start: number, seed: num
     });
     return;
   }
-  if (back === 'hedge') {
-    // Its top, uneven as it grows back after the shears.
-    eachStep(p, start, seed, 0.3, 11, (x, rng, near) => {
-      if (!near && rng.next() < 0.25) return;
-      const [x0, x1] = [Math.max(x - 0.2, p.x0), Math.min(x + 0.2, p.x1)];
-      const [y, z] = [p.top - HEDGE_LOOSE_M - 0.03, -(p.lateral0 + 0.055)];
-      const lift = (): number => y + 0.05 + (HEDGE_LOOSE_M - 0.02) * rng.next();
-      leaf(w, [[x0, y, z], [x1, y, z], [x1 - 0.07, lift(), z - 0.04], [x0 + 0.07, lift(), z - 0.04]], swatch(rng.next() < 0.6 ? 'hedgePale' : 'hedge'));
-    });
-    return;
-  }
+  // The hedge's own, its leaves, are among what casts none (bedFlowers): its body does.
+  if (back === 'hedge') return;
   const { heightM } = STATION_BACKS.brick;
   const y1 = PLATFORM_HEIGHT_M + heightM - 0.055;
   const step = BRICK_CELL_M[0];
@@ -551,79 +515,98 @@ export function backBody(w: TrimWriter, p: StationProp, start: number, seed: num
   level(w, p.x0, p.x1, p.lateral0 + 0.16, p.lateral1, PLATFORM_HEIGHT_M + heightM - 0.07, swatch('timberDark'));
 }
 
-/** The leaves on a hedge's face: small tufts, lighter towards its top and darker towards its foot. */
-function hedgeLeaves(w: TrimWriter, p: StationProp, start: number, seed: number): void {
-  eachStep(p, start, seed, 0.3, 9, (x, rng, near) => {
-    for (let i = 0; i < (near ? 6 : 2); i++) {
-      const t = rng.next();
-      const y = PLATFORM_HEIGHT_M - 0.05 + (p.top - HEDGE_LOOSE_M - PLATFORM_HEIGHT_M) * t;
-      // Fewer and wider where they pass at a run.
-      const [wide, high] = near ? [rng.range(0.035, 0.08), rng.range(0.025, 0.05)] : [rng.range(0.06, 0.13), rng.range(0.03, 0.06)];
-      const cx = Math.min(Math.max(x + rng.range(-0.15, 0.15), p.x0 + wide), p.x1 - wide);
-      const z = -(p.lateral0 + 0.05);
-      const lean = rng.range(-0.5, 0.5) * wide;
-      leaf(w, [[cx - wide, y, z], [cx + lean, y - high, z], [cx + wide, y + high * 0.3, z], [cx - lean, y + high, z]], swatch(t > 0.35 + 0.3 * rng.next() ? 'hedgePale' : 'hedgeDark'));
+/**
+ * The hedge's leaves over its body, up to the uneven top it has after the shears: one picture after another along it,
+ * which go on into each other, two and two drawn a little longer and shorter, so that its lobes keep no beat. Its real ends run out in leaves.
+ */
+function hedgeLeaves(w: TrimWriter, p: StationProp, start: number, length: number, seed: number): void {
+  const height = p.top - HEDGE_FOOT_M;
+  const pair = 2 * HEDGE_PICTURE_M;
+  // Higher and lower along it, over lengths that never fall in with the picture's.
+  const swell = (x: number): number => 0.955 + 0.027 * Math.sin((start + x) * 1.31) + 0.018 * Math.sin((start + x) * 2.23 + 1);
+  eachStep({ ...p, x0: p.x0 - pair }, start, seed, pair, DRAWN_WHOLE_M, (x, rng, near) => {
+    const middle = x + HEDGE_PICTURE_M * rng.range(0.78, 1.22);
+    for (const [x0, x1] of [[x, middle], [middle, x + pair]] as const) {
+      const [from, to] = [Math.max(x0, p.x0), Math.min(x1, p.x1)];
+      if (to - from < 1e-3) continue;
+      const place = { x0, x1, from, to, foot: HEDGE_FOOT_M, height, lateral: p.lateral0 + 0.04, lean: 0.015, swell, far: !near };
+      clumpAt(w, 'hedge', place);
+      if (from === p.x0 && p.x0 > 0) clumpEnd(w, 'hedge', place, from, -1, 0.04);
+      if (to === p.x1 && p.x1 < length) clumpEnd(w, 'hedge', place, to, 1, 0.04);
     }
   });
 }
 
+/** Low leaves behind all that grows in a bed, the upper part of the hedge's picture in longer pieces: no gap between two clumps goes down to the soil. */
+function lowLeaves(w: TrimWriter, p: StationProp, start: number, length: number, soil: number, high: number): void {
+  const { u0, u1, v0, v1 } = plantCell('hedge');
+  const l = p.lateral0 + 0.52;
+  const piece = 2 * HEDGE_PICTURE_M;
+  const [a, b] = [p.x0 > 0 ? p.x0 + 0.2 : p.x0, p.x1 < length ? p.x1 - 0.2 : p.x1];
+  for (let k = Math.floor((start + a) / piece); k * piece - start < b; k++) {
+    const x = k * piece - start;
+    const [from, to] = [Math.max(x, a), Math.min(x + piece, b)];
+    const u = (at: number): number => u0 + ((u1 - u0) * (at - x)) / piece;
+    const [low, top] = [v0 + (v1 - v0) * 0.5, v0 + (v1 - v0) * 0.93];
+    w.quad([[from, soil, -l], [to, soil, -l], [to, soil + high, -l], [from, soil + high, -l]], [[u(from), low], [u(to), low], [u(to), top], [u(from), top]], [0, 0, 1], [0, 0.8, 0.6]);
+  }
+}
+
+/** Clumps in a bed by turns nearer and farther, so that the round edge of one falls over the next: `step` apart where the window shows them at the stop, and up to `sparse` apart along the rest, which it only passes. */
+function moundOverMound(p: StationProp, start: number, seed: number, step: number, sparse: number, visit: Parameters<typeof eachStep>[5]): void {
+  const off = (x: number): number => Math.abs(x - p.stopX);
+  eachStep(p, start, seed, step, DRAWN_WHOLE_M, (x, rng, near, k) => near && visit(x, rng, near, k));
+  eachStep(p, start, seed, step * 1.25, STATION_BACKS.plantedM, (x, rng, near, k) => near && off(x) >= DRAWN_WHOLE_M && visit(x, rng, false, k));
+  eachStep(p, start, seed, sparse, STATION_BACKS.plantedM, (x, rng, near, k) => !near && visit(x + rng.range(-0.25, 0.25), rng, false, k));
+}
+
 /** What grows in the bed, in full where the window shows it, and sparser along the rest; and a hedge's leaves. */
-export function bedFlowers(w: TrimWriter, p: StationProp, start: number, seed: number): void {
-  if (p.style.back === 'hedge') return hedgeLeaves(w, p, start, seed);
+export function bedFlowers(w: TrimWriter, p: StationProp, start: number, length: number, seed: number): void {
+  if (p.style.back === 'hedge') return hedgeLeaves(w, p, start, length, seed);
   if (p.style.back !== 'brick') return;
   const soil = PLATFORM_HEIGHT_M + STATION_BACKS.brick.heightM - 0.08;
-  const reach = STATION_BACKS.plantedM;
   const room = p.top - soil;
   const inside = (x: number, half: number): boolean => x - half > p.x0 && x + half < p.x1;
-  const blade = (x: number, y: number, z: number, h: number, wide: number, lean: number, c: AtlasCell): void => leaf(w, [[x, y, z], [x + wide + lean * 0.4, y + h * 0.5, z], [x + lean, y + h, z + 0.02], [x - wide + lean * 0.4, y + h * 0.5, z]], c);
-  if (p.style.flowers === 'sunflowers') {
-    eachStep(p, start, seed, 0.56, reach, (at0, rng, near) => {
+  const kind = p.style.flowers;
+  lowLeaves(w, p, start, length, soil, kind === 'sunflowers' ? 0.26 : room * 0.38);
+  if (kind === 'sunflowers') {
+    eachStep(p, start, seed, 0.6, DRAWN_WHOLE_M, (at0, rng, close, k) => {
       const x = at0 + rng.range(-0.12, 0.12);
-      if (!inside(x, 0.26) || (!near && rng.next() < 0.4)) return;
-      const l = p.lateral0 + rng.range(0.3, 0.5);
-      const h = room * rng.range(0.62, 0.86);
+      if (!inside(x, 0.26) || (!close && rng.next() > (Math.abs(at0 - p.stopX) < STATION_BACKS.plantedM ? 0.7 : 0.2))) return;
+      const stem = p.lateral0 + rng.range(0.3, 0.5);
+      const bud = close && k % 5 === 2;
+      const h = room * (bud ? rng.range(0.5, 0.62) : rng.range(0.62, 0.86));
       const y = soil + h;
-      const stem = swatch('hedge');
-      sheet(w, [[x - 0.016, soil, -l], [x + 0.016, soil, -l], [x + 0.012, y, -l], [x - 0.012, y, -l]], stem, [0, 0, 1]);
-      for (const [t, s] of near ? ([[0.3, 1], [0.45, -1], [0.62, 1], [0.76, -1]] as const) : ([[0.5, 1]] as const)) {
-        const ly = soil + h * t;
-        leaf(w, [[x, ly, -l], [x + s * 0.13, ly - 0.05, -l + 0.02], [x + s * 0.25, ly + 0.02, -l + 0.03], [x + s * 0.12, ly + 0.09, -l + 0.01]], swatch(rng.next() < 0.5 ? 'hedge' : 'hedgePale'));
+      sheet(w, [[x - 0.016, soil, -stem], [x + 0.016, soil, -stem], [x + 0.012, y, -stem], [x - 0.012, y, -stem]], swatch('hedge'), [0, 0, 1]);
+      // Larger towards its foot, by turns to either side.
+      const side = rng.next() < 0.5 ? 1 : -1;
+      for (const [t, s] of close ? ([[0.36, 1], [0.54, -1], [0.72, 1]] as const) : ([[0.5, 1]] as const)) {
+        sunflowerLeafAt(w, x, soil + h * t + rng.range(-0.02, 0.02), stem - 0.012, side * s > 0 ? 1 : -1, 0.3 - 0.18 * t + rng.range(-0.02, 0.02), close);
       }
-      const r = rng.range(0.12, 0.165);
-      const up: V3 = [0, 0.6, 0.8];
-      // A star of petals under a round heart.
-      for (const turn of near ? [0, Math.PI / 4, Math.PI / 8, -Math.PI / 8] : [0, Math.PI / 4]) {
-        const c = (k: number): V3 => [x + r * Math.sin(turn + (k * Math.PI) / 2), y + r * Math.cos(turn + (k * Math.PI) / 2), -l + 0.03 + 0.001 * turn];
-        sheet(w, [c(0), c(1), c(2), c(3)], swatch('petalGold'), [0, 0, 1], up);
-      }
-      disc(w, x, y, l - 0.045, r * 0.44, swatch('petalHeart'), up, 6);
+      if (bud) return budAt(w, x, y + 0.02, stem - 0.035, 0.07);
+      // Every third looks aside a little, towards the stop.
+      sunflowerAt(w, x, y, stem - 0.035, rng.range(0.14, 0.185), close, k % 3 === 0 ? (x < p.stopX ? 1 : -1) * rng.range(0.4, 0.6) : 0);
     });
-    return;
+    // What they come up out of, where they are looked at.
+    return eachStep(p, start, seed + 1, 0.84, DRAWN_WHOLE_M, (x, rng, near, k) => {
+      if (near && inside(x, 0.5)) clumpAt(w, 'border', { x0: x - 0.5, x1: x + 0.5, foot: soil, height: 0.5 * rng.range(0.9, 1.1), lateral: p.lateral0 + (k % 2 === 0 ? 0.2 : 0.27), lean: 0.06, flip: rng.next() < 0.5, far: true });
+    });
   }
-  const hydrangeas = p.style.flowers === 'hydrangeas';
-  eachStep(p, start, seed, hydrangeas ? 0.62 : 0.2, reach, (x, rng, near) => {
-    if (!near && rng.next() < (hydrangeas ? 0.5 : 0.7)) return;
-    if (!inside(x, hydrangeas ? 0.39 : 0.31)) return;
-    if (!hydrangeas) {
-      const l = p.lateral0 + rng.range(0.22, 0.4);
-      const h = room * rng.range(0.5, 0.8);
-      blade(x, soil, -l - 0.1, h * rng.range(0.7, 1), rng.range(0.05, 0.1), rng.range(-0.14, 0.14), swatch(rng.next() < 0.5 ? 'hedge' : 'hedgeDark'));
-      blade(x + rng.range(0.02, 0.14), soil, -l, h * rng.range(0.35, 0.8), rng.range(0.05, 0.1), rng.range(-0.16, 0.16), rng.next() < 0.5 ? swatch('hedgePale') : paintCell('leaf'));
-      const c = rng.next();
-      const petal = c < 0.34 ? paintCell('flowerPink') : c < 0.6 ? paintCell('flowerWhite') : c < 0.8 ? swatch('petalGold') : swatch('flowerViolet');
-      const [fx, fy, r] = [x + rng.range(-0.05, 0.05), soil + h, rng.range(0.04, 0.07)];
-      leaf(w, [[fx, fy - r, -l + 0.03], [fx + r, fy, -l + 0.03], [fx, fy + r, -l + 0.03], [fx - r, fy, -l + 0.03]], petal);
-      return;
-    }
-    const l = p.lateral0 + 0.36;
-    const h = room * rng.range(0.6, 0.8);
-    leaf(w, [[x - 0.34, soil, -l], [x + 0.34, soil, -l], [x + 0.3, soil + h * 0.72, -l - 0.05], [x - 0.3, soil + h * 0.72, -l - 0.05]], swatch('hedge'));
-    for (let i = 0; i < (near ? 4 : 1); i++) blade(x + rng.range(-0.28, 0.28), soil + h * rng.range(0.05, 0.35), -l + 0.04, 0.26, 0.09, rng.range(-0.08, 0.08), swatch(rng.next() < 0.5 ? 'hedgePale' : 'hedgeDark'));
-    const violet = rng.next() < 0.35;
-    for (let i = 0; i < (near ? 5 : 3); i++) {
-      const [fx, fy] = [x - 0.24 + 0.12 * i + rng.range(-0.04, 0.04), soil + h * rng.range(0.6, 1.05)];
-      disc(w, fx, fy, l - 0.07 - 0.01 * i, rng.range(0.075, 0.105), swatch(violet || rng.next() < 0.15 ? 'flowerViolet' : 'flowerBlue'), [0, 0.8, 0.6], 6);
-    }
+  const hydrangeas = kind === 'hydrangeas';
+  const half = hydrangeas ? 0.4 : 0.5;
+  moundOverMound(p, start, seed, hydrangeas ? 0.58 : 0.72, hydrangeas ? 1 : 2, (x, rng, near, k) => {
+    if (!inside(x, half)) return;
+    const violet = hydrangeas && rng.next() < 0.4;
+    clumpAt(w, hydrangeas ? (violet ? 'hydrangeaViolet' : 'hydrangeaBlue') : 'border', {
+      x0: x - half,
+      x1: x + half,
+      foot: soil,
+      height: room * rng.range(0.84, 1),
+      lateral: p.lateral0 + (k % 2 === 0 ? 0.22 : 0.33) + rng.range(-0.02, 0.02),
+      lean: 0.08,
+      flip: rng.next() < 0.5,
+      far: !near,
+    });
   });
 }
 
@@ -735,8 +718,13 @@ export function postBox(w: TrimWriter, p: StationProp): void {
 export function postBoxMarks(w: TrimWriter, p: StationProp): void {
   const x = mid(p);
   const l = p.lateral0 + 0.02;
-  front(w, x - 0.12, x + 0.12, p.top * 0.7, p.top * 0.73, l + 0.02, swatch('tyre'));
-  front(w, x - 0.08, x + 0.08, p.top * 0.42, p.top * 0.58, l + 0.02, paintCell('cabinet'));
+  const h = p.top;
+  // The slot under its lip, and the plate: a red head and the hours in lines.
+  front(w, x - 0.1, x + 0.1, h * 0.685, h * 0.715, l - 0.004, swatch('tyre'));
+  w.box(x - 0.12, x + 0.12, h * 0.715, h * 0.735, l - 0.05, l + 0.03, swatch('postRed'), ['front', 'bottom', 'top', 'left', 'right']);
+  front(w, x - 0.085, x + 0.085, h * 0.4, h * 0.6, l - 0.004, paintCell('cabinet'));
+  front(w, x - 0.07, x + 0.07, h * 0.56, h * 0.585, l - 0.008, swatch('postRed'));
+  for (const [at, x1] of [[0.525, 0.07], [0.49, 0.05], [0.455, 0.062], [0.42, 0.03]] as const) front(w, x - 0.07, x + x1, h * at, h * (at + 0.012), l - 0.008, swatch('tyre'));
 }
 
 export function parkedCar(w: TrimWriter, p: StationCarProp): void {

@@ -16,10 +16,10 @@ import {
 import {
   BAKE_SEED,
 } from '../config';
-import { ALBEDO, FOREST, VENDING, VILLAGE } from '../palette';
+import { ALBEDO, FOREST, VILLAGE } from '../palette';
 import { paintHouses } from './houseAtlas';
-import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './stationAtlas';
-import { createRandom, hash, hash01, type Random } from '../sim/random';
+import { paintStationAtlas } from './stationAtlas';
+import { createRandom, hash01, type Random } from '../sim/random';
 import { bakeMaps, bakeRelief, bakeWaves, createMapTextures, fillMapTextures, slopeTexture, type MapTextures } from './bakeMaps';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
@@ -395,13 +395,6 @@ export class CellPainter {
   }
 }
 
-/** Pick one of `items` with the generator. */
-function pick<T>(rng: Random, items: readonly T[]): T {
-  const item = items[Math.floor(rng.next() * items.length)];
-  if (item === undefined) throw new Error('pick from an empty list');
-  return item;
-}
-
 /** Uniform random bytes in R: an ordered-free dither pattern sampled by screen position. */
 export function paintDither(seed: number): Raster {
   const rng = createRandom(seed);
@@ -441,7 +434,7 @@ export function paintImages(seed: number): BakedImages {
     dither: paintDither(seed + 4),
     kawara: paintKawara(seed + 29),
     sand: paintSand(seed + 6),
-    station: paintStationAtlas(seed + 30, seed + 27),
+    station: paintStationAtlas(seed + 30),
   };
 }
 
@@ -596,67 +589,6 @@ export function bakeTimes(): BakeTimes {
   return times;
 }
 
-// Stations (#27): the vending machine's face, painted once: fictional, with
-// no brand and no writing, only colour blocks (palette.ts, VENDING), into the station's trim
-// atlas (stationAtlas.ts).
-
-const VENDING_PAINT_SALT = 0x7e4d;
-
-/**
- * The vending machine's face: a colour band along the top, a display window of drink dummies
- * (three rows of rounded colour blocks over small buttons), a dark coin panel at the right and
- * a dark take-out slot near the bottom. Pure: the same seed paints the same bytes.
- */
-export function paintVendingFront(seed: number): Raster {
-  const w = VENDING_FRONT_WIDTH;
-  const h = VENDING_FRONT_HEIGHT;
-  const r = createRaster(w, h);
-  const p = new CellPainter(r, 0, 0, w, h);
-  const rng = createRandom(hash(seed, 0, VENDING_PAINT_SALT));
-  const cabinet = bytesOf(VENDING.cabinet);
-  const band = bytesOf(VENDING.band);
-  const drinks = VENDING.drinks.map(bytesOf);
-  p.rect(0, 0, w, h, cabinet);
-  // The band of colour across the top, and a thin stripe along the bottom.
-  p.rect(0, 0, w, h * 0.08, band);
-  p.rect(0, h * 0.95, w, h * 0.05, band);
-  // The display window: three shelves of dummies, each over a row of buttons.
-  const left = w * 0.07;
-  const right = w * 0.93;
-  const top = h * 0.11;
-  const bottom = h * 0.56;
-  p.rect(left - 2, top - 2, right - left + 4, bottom - top + 4, bytesOf(VENDING.panel), 3);
-  p.rect(left, top, right - left, bottom - top, bytesOf(VENDING.display), 2);
-  const rows = 3;
-  const columns = 5;
-  const shelf = (bottom - top) / rows;
-  const slot = (right - left) / columns;
-  for (let row = 0; row < rows; row++) {
-    for (let c = 0; c < columns; c++) {
-      const color = pick(rng, drinks);
-      const cx = left + slot * (c + 0.5);
-      const base = top + shelf * (row + 1) - shelf * 0.24;
-      // A can (short, round-shouldered) or a bottle (tall, with a cap).
-      const bottle = rng.next() < 0.4;
-      const dw = slot * (bottle ? 0.5 : 0.62);
-      const dh = shelf * (bottle ? 0.66 : 0.5);
-      p.rect(cx - dw / 2, base - dh, dw, dh, color, dw * 0.3);
-      if (bottle) p.rect(cx - dw * 0.22, base - dh - shelf * 0.08, dw * 0.44, shelf * 0.1, color, 1);
-      else p.rect(cx - dw / 2, base - dh * 0.6, dw, dh * 0.22, bytesOf(VENDING.drinks[8]), 1);
-      // The button under it.
-      p.rect(cx - slot * 0.22, base + shelf * 0.07, slot * 0.44, shelf * 0.1, bytesOf(VENDING.button), 1.5);
-    }
-  }
-  // The coin panel, right of the middle, and a small block of colour beside it.
-  p.rect(w * 0.62, h * 0.6, w * 0.3, h * 0.17, bytesOf(VENDING.panel), 3);
-  p.rect(w * 0.7, h * 0.63, w * 0.06, h * 0.05, bytesOf(VENDING.button), 1);
-  p.rect(w * 0.66, h * 0.71, w * 0.22, h * 0.03, bytesOf(VENDING.slot), 1);
-  p.rect(w * 0.08, h * 0.62, w * 0.44, h * 0.08, band, 3);
-  // The take-out slot.
-  p.rect(w * 0.12, h * 0.81, w * 0.76, h * 0.1, bytesOf(VENDING.slot), 4);
-  return r;
-}
-
 /**
  * The trim atlas repeats along the line and is clamped down, so no band wraps. The deck is seen at
  * a grazing angle: without anisotropy the exit path loses its bars at Low, and 4 costs Low more.
@@ -671,15 +603,15 @@ function stationTexture(raster: Raster): DataTexture {
 // Villages and forests: the kawara atlas (render/villages.ts, render/forests.ts)
 //
 // One atlas holds every painted surface of the village and forest layers, so all their
-// meshes share one texture: the houses' roofs, walls and windows (render/houseAtlas.ts), the
-// vending machines' fronts (fictional, no brand) and the foliage, in horizontal bands, plus flat
-// swatches. It repeats across (u), so a roof or a wall tiles along its length, and each band is
+// meshes share one texture: the houses' roofs, walls and windows (render/houseAtlas.ts) and
+// the foliage, in horizontal bands, plus flat swatches (the vending machines are drawn in the station's
+// atlas, fronts/). It repeats across (u), so a roof or a wall tiles along its length, and each band is
 // mapped from its own rows in v. Bands of similar colour sit next to each other, so the mip
 // levels that blend neighbouring bands far away change little.
 
 /** Size of the kawara atlas (texels). */
 export const KAWARA_ATLAS_WIDTH = 256;
-export const KAWARA_ATLAS_HEIGHT = 1024;
+export const KAWARA_ATLAS_HEIGHT = 928;
 /**
  * The atlas's bands: first and past-the-last raster row (top row first). The houses' (the roofs, the
  * walls, the glazed cells, the eaves and the flat paint) are painted by render/houseAtlas.ts.
@@ -709,8 +641,6 @@ export const KAWARA_BANDS = {
   cedar: [832, 872],
   broadleaf: [872, 912],
   blocks: [912, 928],
-  vendingDeep: [928, 976],
-  vendingPale: [976, 1024],
 } as const satisfies Record<string, readonly [number, number]>;
 export type KawaraBand = keyof typeof KAWARA_BANDS;
 /** How wide the foliage, the bark and the blocks are painted (texels), then doubled across. */
@@ -809,54 +739,6 @@ function paintFoliageBand(band: 'cedar' | 'broadleaf', rng: Random): Raster {
 }
 
 /**
- * A vending machine's front, 1 m wide by its height: products behind a window, trim, slot and buttons.
- * It lies on its side in its band, its top at `u` = 0 and its left edge along the band's first row,
- * so the atlas's whole width runs up the machine and its shelves stay sharp.
- */
-function paintVendingBand(band: 'vendingDeep' | 'vendingPale', rng: Random): Raster {
-  const [r0, r1] = KAWARA_BANDS[band];
-  const r = createRaster(r1 - r0, KAWARA_ATLAS_WIDTH);
-  const scheme = band === 'vendingDeep' ? 0 : 1;
-  const body = bytesOf(VILLAGE.vendingBody[scheme]);
-  const trim = bytesOf(VILLAGE.vendingTrim[scheme]);
-  const panel = bytesOf(VILLAGE.vendingPanel);
-  const products = VILLAGE.vendingProducts.map(bytesOf);
-  rect(r, 0, 0, r.width, r.height, body);
-  // Rows by their share of the machine's height, from the top.
-  const row = (f: number): number => Math.round(f * r.height);
-  // Columns by their share of its width, in 128ths.
-  const col = (x: number): number => Math.round((x / 128) * r.width);
-  // The display window, three shelves of products (no brand: plain colours).
-  rect(r, col(10), row(0.06), col(118), row(0.49), bytesOf(VILLAGE.vendingWindow));
-  for (const shelf of [0.09, 0.22, 0.35]) {
-    for (let x = 12; x + 8 <= 116; x += 10) {
-      rect(r, col(x), row(shelf), col(x + 8), row(shelf + 0.09), products[Math.floor(rng.next() * products.length)] ?? body);
-    }
-    rect(r, col(12), row(shelf + 0.09), col(116), row(shelf + 0.09) + 3, panel);
-  }
-  // The trim stripe, the buttons and the dispensing slot.
-  rect(r, 0, row(0.52), r.width, row(0.58), trim);
-  rect(r, col(84), row(0.61), col(118), row(0.8), panel);
-  for (let k = 0; k < 4; k++) for (let x = 88; x < 116; x += 8) rect(r, col(x), row(0.64 + k * 0.035), col(x + 4), row(0.655 + k * 0.035), trim);
-  rect(r, col(14), row(0.83), col(80), row(0.92), panel);
-  rect(r, 0, r.height - 8, r.width, r.height, panel);
-  // What shines once it is lit (surface.ts, lampU), as the share of light the alpha leaves out: the
-  // window with its drinks, the front round it by its light, and the buttons.
-  const shine = (x0: number, y0: number, x1: number, y1: number, share: number): void => {
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) r.data[(y * r.width + x) * 4 + 3] = Math.round(255 * (1 - share));
-  };
-  shine(0, 0, r.width, row(0.58), 0.35);
-  shine(0, row(0.58), r.width, r.height, 0.12);
-  shine(col(10), row(0.06), col(118), row(0.49), 0.95);
-  shine(col(84), row(0.61), col(118), row(0.8), 0.6);
-  const side = createRaster(r.height, r.width);
-  const from = texelsOf(r.data);
-  const to = texelsOf(side.data);
-  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) to[x * side.width + y] = from[y * r.width + x]!;
-  return side;
-}
-
-/**
  * A wall of concrete blocks: BLOCK_COURSES courses in running bond between the mortar joints,
  * the blocks in three tones with a few pits. The courses fill the rows the band is mapped from
  * (kawaraBandV), with half a joint at either edge, so bands stacked up a wall run on.
@@ -914,7 +796,7 @@ function paintSwatch(band: 'ridge' | 'soffit' | 'plaster' | 'footing' | 'vermili
 }
 
 /**
- * The kawara atlas (KAWARA_BANDS): roofs, walls and windows, swatches, foliage and vending fronts,
+ * The kawara atlas (KAWARA_BANDS): roofs, walls and windows, swatches and foliage,
  * KAWARA_ATLAS_WIDTH × KAWARA_ATLAS_HEIGHT. Pure: the same seed paints the same bytes.
  */
 export function paintKawara(seed: number): Raster {
@@ -924,7 +806,6 @@ export function paintKawara(seed: number): Raster {
   for (const band of ['ridge', 'soffit', 'plaster', 'footing', 'vermilion', 'bark'] as const) copyBand(atlas, band, paintSwatch(band, rng));
   copyBand(atlas, 'blocks', paintBlocksBand(rng));
   for (const band of ['cedar', 'broadleaf'] as const) copyBand(atlas, band, paintFoliageBand(band, rng));
-  for (const band of ['vendingDeep', 'vendingPale'] as const) copyBand(atlas, band, paintVendingBand(band, rng));
   return atlas;
 }
 

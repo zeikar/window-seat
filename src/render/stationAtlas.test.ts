@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { STATION } from '../palette';
+import { DRAWN, STATION } from '../palette';
+import { FRONT_CELLS, FRONT_NAMES, frontHeight } from './fronts/layout';
+import { machineBody } from './fronts/machineMesh';
 import type { Raster } from './bake';
-import { bandCell, glossCell, paintCell, paintStationAtlas, panelCell, DECK_PANELS, STATION_ATLAS_SIZE, STATION_BANDS, stationRowSurface, type AtlasCell, type StationBand } from './stationAtlas';
+import { bandCell, frontCell, frontPart, paintCell, paintStationAtlas, panelCell, DECK_PANELS, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, STATION_BANDS, STATION_PLAIN_UV, stationRowSurface, type AtlasCell, type StationBand } from './stationAtlas';
 
-const atlas = paintStationAtlas(3, 5);
+const atlas = paintStationAtlas(3);
 /** The mean colour (and relief) over a cell. */
 function mean(r: Raster, { u0, u1, v0, v1 }: AtlasCell): [number, number, number, number] {
   const sum = [0, 0, 0, 0];
@@ -19,8 +21,8 @@ const near = (a: readonly number[], hex: number, within: number): void => {
 
 describe('the station trim atlas', () => {
   it('is deterministic, and its bands fill it without overlap, on whole texels of its half-size maps', () => {
-    expect(paintStationAtlas(3, 5).data).toEqual(atlas.data);
-    expect(paintStationAtlas(4, 5).data).not.toEqual(atlas.data);
+    expect(paintStationAtlas(3).data).toEqual(atlas.data);
+    expect(paintStationAtlas(4).data).not.toEqual(atlas.data);
     let row = 0;
     for (const [r0, r1] of Object.values(STATION_BANDS)) {
       expect(r0).toBe(row);
@@ -49,14 +51,33 @@ describe('the station trim atlas', () => {
     near(mean(atlas, paintCell('leaf')), STATION.leaf, 1);
   });
 
+  it('stands in flat colours for what is drawn on canvases, until it is, and gives no light from its bands', () => {
+    near(mean(atlas, frontCell('bin')), DRAWN.bin.body[0], 1);
+    const body = machineBody('red');
+    const spot = (Math.floor((1 - body.v0) * STATION_ATLAS_HEIGHT) * STATION_ATLAS_SIZE + Math.floor(body.u0 * STATION_ATLAS_SIZE)) * 4;
+    near([...atlas.data.slice(spot, spot + 3)], DRAWN.machines.red.body[0], 1);
+    // The middle of the gloss band's free part, where the maps are taken from for all of it (surface.ts).
+    const [u, v] = STATION_PLAIN_UV;
+    const row = Math.floor((1 - v) * STATION_ATLAS_SIZE);
+    expect(row).toBeGreaterThan(STATION_BANDS.gloss[0] + 2);
+    expect(row).toBeLessThan(STATION_BANDS.gloss[1] - 2);
+    const at = (row * STATION_ATLAS_SIZE + Math.floor(u * STATION_ATLAS_SIZE)) * 4;
+    const relief = atlas.data[at + 3];
+    for (const step of [-8, -4, 4, 8]) expect(atlas.data[at + step + 3]).toBe(relief);
+  });
+
   it('keeps its cells apart, inside the atlas', () => {
-    const cells = [glossCell('vending'), glossCell('notice'), glossCell('bin')];
-    for (const c of cells) {
+    // What is drawn on canvases lies under the bands (fronts/layout.test.ts has them apart from each other).
+    const under = 1 - STATION_ATLAS_SIZE / STATION_ATLAS_HEIGHT;
+    for (const name of FRONT_NAMES) {
+      const c = frontCell(name);
       expect(c.u0).toBeGreaterThanOrEqual(0);
       expect(c.u1).toBeLessThanOrEqual(1);
+      expect(c.v0).toBeGreaterThanOrEqual(0);
+      expect(c.v1).toBeLessThanOrEqual(under);
+      expect(frontPart(name, [0, 0, FRONT_CELLS[name][4], frontHeight(name)])).toEqual({ u0: expect.closeTo(c.u0, 2), u1: expect.closeTo(c.u1, 2), v0: expect.closeTo(c.v0, 2), v1: expect.closeTo(c.v1, 2) });
     }
-    cells.sort((a, b) => a.u0 - b.u0);
-    for (let i = 0; i + 1 < cells.length; i++) expect(cells[i]!.u1).toBeLessThan(cells[i + 1]!.u0);
+    expect(bandCell('gloss').v0).toBeGreaterThanOrEqual(under - 1e-9);
     expect(paintCell('frame').u1).toBeLessThanOrEqual(1);
   });
 });

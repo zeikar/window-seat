@@ -1,3 +1,4 @@
+import { FRONT_PAINTERS } from '../src/render/fronts/Fronts';
 import { FACE_FAMILY, Print, type Face, type PrintContext } from '../src/render/posters/print';
 import { SHEETS, type Box, type Sheet } from '../src/render/posters/sheets';
 
@@ -15,7 +16,7 @@ export interface SetType {
 const FACES = Object.keys(FACE_FAMILY) as Face[];
 
 /** Draw a sheet on a context that draws nothing, and hear what is set in type. Every character is as wide as its size. */
-export function typeOf(sheet: Sheet, words = true): SetType[] {
+export function typeOf(sheet: Pick<Sheet, 'draw'>, words = true): SetType[] {
   const set: SetType[] = [];
   let font = '';
   let align = 'left';
@@ -69,9 +70,9 @@ export function typeOf(sheet: Sheet, words = true): SetType[] {
   return set;
 }
 
-/** Every character the advertisements set in each face, in code point order: what the faces' subsets hold. */
+/** Every character the advertisements and the drawn fronts (render/fronts/) set in each face, in code point order: what the faces' subsets hold. */
 export function posterCharacters(): Record<Face, string> {
-  const all = Object.values(SHEETS).flatMap((sheet) => typeOf(sheet));
+  const all = [...Object.values(SHEETS), ...Object.values(FRONT_PAINTERS).map((draw) => ({ draw }))].flatMap((sheet) => typeOf(sheet));
   const of = (face: Face): string => [...new Set(all.filter((set) => set.face === face).flatMap(({ text }) => [...text]))].sort().join('');
   return { gothic: of('gothic'), mincho: of('mincho'), round: of('round') };
 }

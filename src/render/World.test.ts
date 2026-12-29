@@ -516,7 +516,7 @@ describe('World', () => {
         'crossing-post', 'crossing-lamp-lit', 'crossing-lamp', 'crossing-arm',
         'station-trim', 'name-boards-0',
         'bridge-girders', 'bridge-railing', 'bridge-concrete', 'tunnel-portals-entrance', 'tunnel-portals-exit',
-        'houses-body', 'vending-pale', 'vending-deep',
+        'houses-body', 'vending',
         'hamlet-boundaries', 'cutting-banks', 'trees-flat', 'trees-crowns', 'sea-wall', 'tunnel-hills',
       ].sort(),
     );
