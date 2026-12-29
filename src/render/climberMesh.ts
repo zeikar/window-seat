@@ -1,6 +1,5 @@
 import { STATION_POTS, STATION_POTS_ROW } from '../config';
 import { createRandom, hash, type Random } from '../sim/random';
-import type { ChunkDescription } from '../world/generate';
 import { EARLY, lampU } from './surface';
 import type { StationProp } from '../world/stations';
 import { flat } from './agedMesh';
@@ -64,10 +63,10 @@ function pot(w: TrimWriter, x: number, lateral: number, foot: number, r: number,
       flat(w, [at(i, k0, y0), at(i + 1, k0, y0), at(i + 1, k1, y1), at(i, k1, y1)], cell, [Math.sin(m), 0.01, Math.cos(m)]);
     }
   }
-  flat(w, [at(-2.5, 0.92, h - 0.02), at(2.5, 0.92, h - 0.02), at(0.9 + 5 / 2, 0.92, h - 0.02), at(-0.9 - 5 / 2, 0.92, h - 0.02)], 'timberDark', [0, 1, 0]);
+  flat(w, [at(-2.5, 0.92, h - 0.02), at(2.5, 0.92, h - 0.02), at(3.4, 0.92, h - 0.02), at(-3.4, 0.92, h - 0.02)], 'timberDark', [0, 1, 0]);
 }
 
-/** Its pots from the largest, as shares of the row's middle outwards: how far along (m), half across at the rim, height, and paints. */
+/** The pots from the largest: how far from the row's middle, outwards (m), half across at the rim, height, and paints. */
 const POTS: readonly (readonly [x: number, r: number, h: number, body: Swatch, rim: Swatch])[] = [
   [0, 0.17, 0.3, 'terracotta', 'terracotta'],
   [-0.33, 0.125, 0.23, 'zinc', 'zinc'],
@@ -90,7 +89,7 @@ export function potsFrame(w: TrimWriter, p: StationProp): void {
 }
 
 /** What grows in them. */
-export function potPlants(w: TrimWriter, p: StationProp, _chunk: ChunkDescription): void {
+export function potPlants(w: TrimWriter, p: StationProp): void {
   const m = (p.x0 + p.x1) / 2;
   const { side, climber } = p.style;
   const rng = rngOf(p, 1);

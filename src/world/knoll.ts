@@ -23,7 +23,7 @@ export interface Knoll {
   readonly lateral1: number;
   /** The stair's way, from its foot up: each stone's middle, its top (m over the ground datum), and how far its way is turned from straight away from the line (rad). */
   readonly steps: readonly Step[];
-  /** Bushes on its top. */
+  /** The bushes on it. */
   readonly bushes: readonly { readonly out: number; readonly lateral: number; readonly height: number; readonly crown: number; readonly rank: number }[];
 }
 export interface Step {
