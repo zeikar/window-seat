@@ -642,6 +642,28 @@ export const MAX_DT_S = 0.1;
 /** Frame-rate cap; a 120 Hz display draws every other refresh. */
 export const FPS_CAP = 60;
 /**
+ * Where the refresh is no multiple of the cap (75, 90, 144 Hz) every picture is held for the same number of refreshes, the
+ * fewest that keep to this many pictures a second: 75 at 75 Hz, 72 at 144, 55 at 165, 50 at 100, 45 at 90. An even 45 slides
+ * more smoothly than an uneven 60, whose pictures stand for one refresh and two in turn.
+ */
+export const FPS_MAX = 75;
+/** Where that would leave fewer than this (80 Hz), the cap's uneven grid shows more. */
+export const FPS_MIN = 41;
+/** The refresh is measured over this many callbacks in a row in which nothing is done, before the ride's first picture and after a hide: a sixth of a second at 60 Hz. */
+export const REFRESH_CALLBACKS = 10;
+/** Three in four of the gaps between them must lie this near (ms) to the middle one, or the next callbacks are asked too: the page is still busy starting. */
+export const REFRESH_AGREE_MS = 1.5;
+/** The picture waits no longer than this (ms) for them; after that the refresh is unknown. */
+export const REFRESH_WAIT_MS = 400;
+/** A refresh this near (a share) to a multiple of the cap counts as one: timestamps in whole ms measure no better. */
+export const REFRESH_NEAR = 0.05;
+/** While pictures are held: how far (in refreshes) from its slot one is still on it, for FRAME_EARLY_TOLERANCE_MS and FRAME_RESYNC_MS. */
+export const HOLD_NEAR = 1 / 3;
+/** And how far off (in refreshes) a gap may be and still tell of the refresh measured: 144 and 165 Hz are 15% apart. */
+export const HOLD_OFF = 0.12;
+/** A hold is given up, for the cap's grid, after this many pictures that did not keep it, each one that did making up for a quarter. */
+export const HOLD_DOUBTS = 20;
+/**
  * How early (ms) a refresh may arrive before the next frame slot and still be drawn.
  * Absorbs rAF timestamp jitter so a 60 Hz display never drops a frame, while staying well
  * under half a 120 Hz refresh (8.3 ms) so that display is still halved.
