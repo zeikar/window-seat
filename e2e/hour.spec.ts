@@ -18,13 +18,20 @@ async function open(page: Page, quality: string, hour: number): Promise<void> {
   await postersPrinted(page);
 }
 
-/** The frame's digest once it has held still for a few frames (the far scenery is painted over the first ones). */
+/**
+ * The frame's digest once nothing is on its way into it any more: the far scenery's pictures are painted now, not one a frame, and
+ * the captured sky, taken a face a frame while the frames look alike, is through. Then two frames more are the same.
+ */
 const still = (page: Page): Promise<string> =>
   page.evaluate(async () => {
     const h = window.__windowSeat!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    h.paintTrees();
+    await frame();
+    while (h.skyLight?.pending) await frame();
     let last = '';
-    for (let same = 0; same < 10; ) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+    for (let same = 0; same < 2; ) {
+      await frame();
       const { digest } = h.frameDigest();
       same = digest === last ? same + 1 : 0;
       last = digest;

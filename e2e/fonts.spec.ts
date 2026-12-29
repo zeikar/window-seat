@@ -121,7 +121,7 @@ test('the advertisements hang on plain grounds while their figures’ drawings d
   const asked: string[] = [];
   let answer = (): void => undefined;
   const seenGround = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/figures-*.js', async (route) => {
+  await page.route('**/figures-*.js*', async (route) => {
     asked.push(new URL(route.request().url()).origin);
     if (asked.length === 1) return route.abort();
     await seenGround;
@@ -145,7 +145,7 @@ test('the advertisements hang on plain grounds while their figures’ drawings d
   expect(ground.posters.sheets.slice(7, 11)).toEqual(['ramune', expect.any(String), expect.any(String), 'dayTicket']);
   expect(warned).toEqual([expect.stringContaining('figures did not load')]);
   // Asked for again some seconds after it failed (LOAD_RETRY), and only then printed: each has a wait of its own.
-  const come = page.waitForEvent('requestfinished', { predicate: (request) => /figures-.*\.js$/.test(request.url()), ...RENDER_WAIT });
+  const come = page.waitForEvent('requestfinished', { predicate: (request) => /figures-.*\.js/.test(request.url()), ...RENDER_WAIT });
   answer();
   await come;
   await postersPrinted(page);
