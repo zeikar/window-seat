@@ -1514,7 +1514,7 @@ export const SEA_STROKES = {
   lifeS: 5,
   calm: 0.5,
   mid: 0.86,
-  midM: [45, 300],
+  midM: [36, 230],
   cloud: 0.5,
   bed: 0.7,
   light: 0.62,

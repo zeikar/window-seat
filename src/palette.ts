@@ -488,7 +488,7 @@ export const SUMMER_DAY: Palette = {
   waterMirror: 0.8,
   waterCloud: 0.6,
   seaTint: 0x62b2dc,
-  seaMid: 0x0a86ae,
+  seaMid: 0x0898c2,
   seaGlitter: 1,
 
   cabinLit: 0xffffff,
