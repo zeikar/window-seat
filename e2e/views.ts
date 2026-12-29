@@ -77,13 +77,24 @@ export async function postersPrinted(page: Page): Promise<void> {
   // The printing begins after the first picture.
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 1, null, RENDER_WAIT);
   const loop = await page.evaluateHandle(() => {
-    const ask = window.requestAnimationFrame;
-    const held: FrameRequestCallback[] = [];
-    window.requestAnimationFrame = (callback) => -held.push(callback);
+    const { requestAnimationFrame: ask, cancelAnimationFrame: cancel } = window;
+    const held = new Map<number, FrameRequestCallback>();
+    // What was held goes by its own number still when it is let go: a ride paused right after must stop its loop by it.
+    const asked = new Map<number, number>();
+    let last = 0;
+    window.requestAnimationFrame = (callback) => {
+      held.set(--last, callback);
+      return last;
+    };
+    window.cancelAnimationFrame = (id) => {
+      held.delete(id);
+      cancel.call(window, asked.get(id) ?? id);
+    };
     return {
       goOn: (): void => {
         window.requestAnimationFrame = ask;
-        for (const callback of held) window.requestAnimationFrame(callback);
+        for (const [id, callback] of held) asked.set(id, window.requestAnimationFrame(callback));
+        held.clear();
       },
     };
   });

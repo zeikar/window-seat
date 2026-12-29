@@ -45,6 +45,7 @@ import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weat
 import { Rain } from './render/rain/Rain';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
+import { pictureName, savePicture } from './picture';
 import { copyLink, hourParam, placeParam, shareLink } from './share';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
@@ -412,6 +413,13 @@ if (measuring) {
       const { distance } = engine.ride;
       const view = { seed, distance, time: time.choice, hour: DAY_STATIONS[day.hour ?? startHour]!.hour, weather: weatherSetting.choice };
       return copyLink(shareLink(window.location.href, view), window);
+    },
+    save: async () => {
+      // Before it there is nothing to be had, nor to be seen.
+      await pictured;
+      const { renderer } = engine;
+      const drawing = { canvas: renderer.domElement, draw: () => engine.renderFrame(), lost: () => renderer.getContext().isContextLost() };
+      return savePicture(drawing, pictureName(seed, engine.ride.distance, new Date()), window);
     },
     firstPicture: pictured,
     onPausedChange: (paused) => {

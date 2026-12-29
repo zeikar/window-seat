@@ -1,5 +1,5 @@
 import { cuttingsIn, groundAt } from './cutting';
-import { TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_EDGES, WOOD_ENDS, WOOD_MANTLE, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
+import { GROVE_MANTLE, TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_EDGES, WOOD_ENDS, WOOD_MANTLE, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights } from './biomes';
 import { CARD_HALF_M, type Tree, TREE_MARGIN_M, type WoodCard, woodsPresent } from './forests';
@@ -14,7 +14,8 @@ import { clearOfFeatures, clearRun } from './villages';
  * them a wall: cards with trunk behind trunk and the crowns' ragged edge on top
  * (render/vegetation/standPictures.ts). The wall stands in place of every tree beyond it. Only at a
  * parcel's ends are there more, all the way out, for a track or a clearing beside it shows them: a near
- * plantation thins out there in young cedars and undergrowth, which hide where its wall ends (#289); and
+ * plantation thins out there in young cedars and undergrowth, which hide where its wall ends (#289), and a near
+ * grove in younger, lower culms, their plumes nearer the ground (#297); and
  * where the row before it is wooded too, a wood is planted only as far in from its ends as the gaps
  * before it show. Beside a level crossing those ends stand back from the road, as every tree does.
  *
@@ -49,7 +50,7 @@ const CLOSE = 19;
 /** The odd ones, which may be dark, start late: the bright ones are the longer. */
 const cellStart = (seed: number, k: number): number => (k + (k % 2 === 0 ? 0 : WOODS.longerM / 2 / WOODS.cellM)) * WOODS.cellM + (hash01(seed, k, SALT_CELL) * 2 - 1) * WOODS.strayM;
 
-/** Whether a wood is one that closes like a wall, and lets no light in. */
+/** Whether a wood is one that closes like a wall. */
 export const isDark = (kind: WoodKind | null): boolean => kind === 'sugi' || kind === 'bamboo';
 
 /** Which wood grows at a world distance, where there is one. */
@@ -89,26 +90,29 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   // Where its wall stands. A mixed wood has none: its trees stand all through it (world/forests.ts).
   const wallIn = kind === 'mixed' ? Infinity : (hill?.at ?? WOOD_WALLS[kind].at[near ? 0 : 1]);
   const wallAt = kind === 'mixed' ? Infinity : Math.min(p.lateral0 + wallIn, p.lateral1 - TREE_MARGIN_M - WOOD_WALLS[kind].strayM - CARD_HALF_M);
-  // Where a plantation's trees begin and end along the line: its parcel's ends, or as far in as they keep clear of a crossing.
-  const clear = kind === 'sugi' ? clearRun(features, p.x0, p.x1, p.lateral0, p.lateral1) : undefined;
+  // Where a dark wood's trees begin and end along the line: its parcel's ends, or as far in as they keep clear of a crossing.
+  const clear = isDark(kind) ? clearRun(features, p.x0, p.x1, p.lateral0, p.lateral1) : undefined;
   const x0 = clear ? Math.max(p.x0, clear[0] - TREE_MARGIN_M) : p.x0;
   const x1 = clear ? Math.min(p.x1, clear[1] + TREE_MARGIN_M) : p.x1;
   // Several trees on one card stand as low as the lowest of them, so that none hangs over a slope.
   const lowest = (x: number, at: number, crown: number): number => (cuttings.length > 0 ? Math.min(...[-0.6, 0, 0.6].map((u) => groundAt(cuttings, x + u * crown, at))) : 0);
   const wallFoot = (x: number, at: number, crown: number): number => Math.max(lowest(x, at, crown) - WOOD_WALLS.sugi.hill.sunkM, 0);
+  const caneFoot = (x: number, at: number): number => Math.max(groundAt(cuttings, x, at) - WOOD_WALLS.bamboo.sunkM, 0);
   const put = (plant: WoodCard | 'under' | 'broadleaf' | 'cedar', x: number, lateral: number, r: (n: number) => number, heightM?: readonly [number, number]): void => {
     if (x < start || x >= end) return;
     const card = plant === 'under' || plant === 'broadleaf' || plant === 'cedar' ? undefined : plant;
     const [low, high] = UNDERGROWTH.heightM;
     const shape = TREE_SHAPES[plant === 'cedar' ? 'cedar' : 'broadleaf'];
-    const height = card ? between(WOOD_CARDS[card].heightM, r(3)) : plant === 'under' ? low + (high - low) * r(3) ** 1.6 : between(heightM ?? [shape.minHeight + 1, shape.maxHeight + 1.5], r(3));
+    const stands = card ? between((card === 'cane' ? heightM : undefined) ?? WOOD_CARDS[card].heightM, r(3)) : plant === 'under' ? low + (high - low) * r(3) ** 1.6 : between(heightM ?? [shape.minHeight + 1, shape.maxHeight + 1.5], r(3));
+    const sunk = card === 'cane' ? GROVE_MANTLE.sunk * Math.min(Math.max((WOOD_CARDS.cane.heightM[0] - stands) / GROVE_MANTLE.lowerM, 0), 1) : 0;
+    const height = stands / (1 - sunk);
     const crown = height * (card ? crownOf(card) : plant === 'under' ? between(UNDERGROWTH.crown, r(4)) : shape.crown);
     const deep = card ? CARD_HALF_M : crown;
     const at = Math.min(Math.max(lateral, p.lateral0 + TREE_MARGIN_M + deep), p.lateral1 - TREE_MARGIN_M - deep);
     if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M || at - deep < p.lateral0 + TREE_MARGIN_M) return;
     if (!clearOfFeatures(features, x - crown, x + crown, at - deep, at + deep) || !woodsPresent(seed, x)) return;
-    const ground = card === 'sugiWall' ? wallFoot(x, at, crown) : card === 'boles' ? lowest(x, at, crown) : groundAt(cuttings, x, at);
-    trees.push({ ...(ground > 0 ? { ground: ground - (card === 'caneWall' ? 1.6 : card === 'sugiWall' ? 0 : 0.2) } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : plant === 'cedar' ? 'cedar' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card === 'boles' ? { wallM: wallAt - at } : {}), ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
+    const ground = card === 'sugiWall' ? wallFoot(x, at, crown) : card === 'caneWall' ? caneFoot(x, at) : card === 'boles' ? lowest(x, at, crown) : groundAt(cuttings, x, at);
+    trees.push({ ...(ground > 0 || sunk > 0 ? { ground: ground - (ground > 0 && card !== 'sugiWall' && card !== 'caneWall' ? 0.2 : 0) - sunk * height } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : plant === 'cedar' ? 'cedar' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card === 'boles' ? { wallM: wallAt - at } : {}), ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
   };
   const stream = (rank: number, k: number) => (n: number): number => hash01(seed, p.id, SALT_RANK(8 * rank + n) + k);
 
@@ -135,7 +139,7 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   // The wall, its cards overlapping.
   const wall = WOOD_WALLS[kind];
   const half = WOOD_CARDS[wall.card].heightM[1] * crownOf(wall.card) + TREE_MARGIN_M + 0.05;
-  const inset = half + (kind === 'sugi' ? WOOD_MANTLE.closeM.wall : 0);
+  const inset = half + (kind === 'sugi' ? WOOD_MANTLE : GROVE_MANTLE).closeM.wall;
   const from = x0 + inset;
   const run = x1 - inset - from;
   // A whole cedar before the wall, where a card's side would show.
@@ -145,36 +149,55 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
     const height = between(heightM, r(0));
     put('cedar', x, wallAt - before - height * TREE_SHAPES.cedar.crown, r, [height, height]);
   };
+  const n = Math.max(1, Math.ceil(run / (half * 1.25)));
+  // How far wall card `k` of a grove reaches to either side.
+  const reach = (k: number): number => between(WOOD_CARDS.caneWall.heightM, stream(WALL, k)(3)) * crownOf('caneWall');
   if (run >= 0) {
-    let last: number | undefined;
-    const n = Math.max(1, Math.ceil(run / (half * 1.25)));
+    let last: { readonly x: number; readonly foot: number; readonly side: number } | undefined;
     for (let k = 0; k <= n; k++) {
       const r = stream(WALL, k);
       const x = from + (run * (k + (k > 0 && k < n ? (r(1) - 0.5) * 0.3 : 0))) / n;
       if (seen(x)) put(wall.card, x, wallAt + (((k % 2) * 2 - 1) * 0.5 + (r(2) - 0.5)) * wall.strayM, r);
       // On a hill its cards stand one above the other, and the higher one's side is to be seen.
-      const step = kind !== 'sugi' || last === undefined ? 0 : wallFoot(x, wallAt, half) - wallFoot(last, wallAt, half);
-      if (Math.abs(step) > WOOD_MANTLE.closeM.stepM) close(step > 0 ? x - half * 0.8 : last! + half * 0.8, 2 + k);
-      last = x;
+      const card = kind === 'sugi' ? { x, foot: wallFoot(x, wallAt, half), side: half * 0.8 } : { x, foot: caneFoot(x, wallAt), side: reach(k) };
+      const step = last ? card.foot - last.foot : 0;
+      const side = step > 0 ? x - card.side : last ? last.x + last.side : x;
+      if (kind === 'sugi' && Math.abs(step) > WOOD_MANTLE.closeM.stepM) close(side, 2 + k);
+      // A grove's side is lit, from the ground to the crowns: a whole clump before its upper part, a young one before its foot.
+      if (kind === 'bamboo' && Math.abs(step) > GROVE_MANTLE.closeM.stepM && seen(side)) {
+        GROVE_MANTLE.closeM.steps.forEach(({ aside, before, heightM }, i) => {
+          const s = stream(CLOSE, 16 + k * 2 + i);
+          put('cane', side + Math.sign(step) * between(aside, s(1)), wallAt - between(before, s(2)), s, heightM);
+        });
+      }
+      last = card;
     }
   }
 
-  if (kind === 'sugi') {
-    for (const side of [0, 1]) {
+  for (const side of [0, 1]) {
+    if (!seen(side === 0 ? from : from + run)) continue;
+    if (kind === 'sugi') {
       const inM = between(WOOD_MANTLE.closeM.inM, stream(CLOSE, side)(1));
-      if (seen(side === 0 ? from : from + run)) close(side === 0 ? x0 + inM : x1 - inM, side);
+      close(side === 0 ? x0 + inM : x1 - inM, side);
+      continue;
     }
+    // Bamboo is bare below: a few culms of falling heights, and a bush at their feet.
+    GROVE_MANTLE.closeM.plants.forEach(({ plant, aside, before, heightM }, i) => {
+      const r = stream(CLOSE, side * 8 + i);
+      const x = between(aside, r(1));
+      put(plant, side === 0 ? from - reach(0) + x : from + run + reach(n) - x, wallAt - between(before, r(2)), r, heightM);
+    });
   }
 
-  // A near plantation's ends, all the way out.
-  if (near && kind === 'sugi') {
-    const { fromM, pitchM, files } = WOOD_MANTLE;
+  // A near wood's ends, all the way out.
+  if (near) {
+    const { fromM, pitchM, files } = kind === 'sugi' ? WOOD_MANTLE : GROVE_MANTLE;
     for (let k = 0; p.lateral0 + fromM + k * pitchM < p.lateral1; k++) {
       for (const side of [0, 1]) {
         files.forEach((file, i) => {
           const r = stream(MANTLE, k * 8 + side * 4 + i);
           const x = between(file.inM, r(1));
-          put(r(0) < file.cedars ? 'cedar' : file.else, side === 0 ? x0 + x : x1 - x, p.lateral0 + fromM + (k + r(2)) * pitchM, r, file.heightM);
+          put(r(0) < file.young ? (kind === 'sugi' ? 'cedar' : 'cane') : file.else, side === 0 ? x0 + x : x1 - x, p.lateral0 + fromM + (k + r(2)) * pitchM, r, file.heightM);
         });
       }
     }

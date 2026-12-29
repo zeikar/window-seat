@@ -450,8 +450,15 @@ export const WATERS = {
  * slope moves it, which breaks its outline; `strokes`, `breaks`: where it holds together less than the
  * one it breaks up, under the first there is none, and how far a wave's slope counts in that; `bankM`:
  * over how many metres along and across a paddy it thins out before the bank.
+ * In the paddies and their ditches (`paddy`, #297) it is washed in, not cut out, for they lie still and near: read `lod` levels
+ * down in the painting, four times on top of itself, each `drawn` (rad) nearer the eye than the last, and over that whole ramp;
+ * the waves tilt what is mirrored `calm` as much, move it `aside` and break it up less, water shows through all of it (`most`: the share it covers at most), and where one
+ * looks down more steeply than `steep` (the ray's fall, from and to) all but `near` of it is gone.
  */
-export const CLOUD_IN_WATER = { aside: 0.9, strokes: [0.25, 0.85], breaks: 6, bankM: [9, 5] } as const;
+export const CLOUD_IN_WATER = {
+  aside: 0.9, strokes: [0.25, 0.85], breaks: 6, bankM: [9, 5],
+  paddy: { calm: 0.45, aside: 0.5, strokes: [0, 0.9], breaks: 2.5, lod: 3, drawn: 0.017, most: 0.8, steep: [0.14, 0.27], near: 0.25 },
+} as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
  * in place of its `rise`, `graze` and `clouds` above, which are Low's. A low sun's paddy is the brightest

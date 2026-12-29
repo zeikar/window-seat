@@ -68,9 +68,9 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
   });
 });
 
-describe('a plantation’s wall (#289)', () => {
+describe.each([['plantation', 'sugiWall', 0.25, 0.45, 1e-6], ['grove', 'caneWall', 0.35, 0.58, 0.15]] as const)('a %s’s wall (#289, #297)', (_, style, nearer, farther, lean) => {
   for (const preset of ['low', 'high'] as const) {
-    const pictures = treePictures(PRESETS[preset].trees).filter((p) => p.style === 'sugiWall');
+    const pictures = treePictures(PRESETS[preset].trees).filter((p) => p.style === style);
     layOut(pictures, 2048);
     const read = pictures.map((p) => {
       const dabs: number[] = [];
@@ -98,10 +98,10 @@ describe('a plantation’s wall (#289)', () => {
 
     it(`has the darker trunks nearer: thicker, and their feet lower, on ${preset}`, () => {
       for (const { p, dabs } of read) {
-        // Its trunks: upright, darker than the light, and far longer than wide.
-        const trunks = dabs.filter(([, , along, across, turn, , , tone, cell]) => cell! < 0 && tone! < WOOD_TONE && Math.abs(turn! - Math.PI / 2) < 1e-6 && along! > across! * 6);
-        const near = trunks.filter((d) => d[5]! < 2 * 0.25 - 1);
-        const far = trunks.filter((d) => d[5]! > 2 * 0.45 - 1);
+        // Its trunks: upright or all but, darker than the light, and far longer than wide.
+        const trunks = dabs.filter(([, , along, across, turn, , , tone, cell]) => cell! < 0 && tone! < WOOD_TONE && Math.abs(turn! - Math.PI / 2) < lean && along! > across! * 6);
+        const near = trunks.filter((d) => d[5]! < 2 * nearer - 1);
+        const far = trunks.filter((d) => d[5]! > 2 * farther - 1);
         const mean = (of: number[][], i: number): number => of.reduce((sum, d) => sum + d[i]!, 0) / of.length;
         const foot = (of: number[][]): number => Math.min(...of.map((d) => d[1]! - d[2]!)) - p.y;
         expect(near.length).toBeGreaterThan(0);

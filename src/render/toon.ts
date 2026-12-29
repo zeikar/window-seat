@@ -80,6 +80,7 @@ export interface LookUniforms {
   uWoodGreens: IUniform<Color[]>;
   uTreeBark: IUniform<Color[]>;
   uWoodLight: IUniform<Color[]>;
+  uCaneLight: IUniform<Color[]>;
   uTreeTones: IUniform<Color[]>;
   /** The water's paint (render/water/waterShading.ts): away from the sun, across, towards it, and what it deepens to; its share of what is mirrored, and the least that mirrors. */
   uWaterPaint: IUniform<Color[]>;
@@ -248,6 +249,7 @@ export function createLook(palette: Palette): Look {
     uWoodGreens: { value: treeGreens.slice(2 * TREE_GREENS) },
     uTreeBark: colors(palette.treeBark),
     uWoodLight: colors(palette.woodLight),
+    uCaneLight: colors(palette.caneLight),
     uTreeTones: { value: [new Color(), new Color()] },
     uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
     uWaterMirror: { value: new Vector3() },
@@ -358,6 +360,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   }
   setColors(u.uTreeBark, palette.treeBark);
   setColors(u.uWoodLight, palette.woodLight);
+  setColors(u.uCaneLight, palette.caneLight);
   u.uTreeTones.value[0]!.fromArray(palette.treeCool);
   u.uTreeTones.value[1]!.fromArray(palette.treeWarm);
   const water = u.uWaterPaint.value;

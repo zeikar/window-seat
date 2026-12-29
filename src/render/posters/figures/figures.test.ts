@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from '../print';
 import { canvasColor, POSTER } from '../../../palette';
 import { printSheet } from '../Posters';
-import { hasFigure, SHEET_NAMES, SHEETS } from '../sheets';
+import { hasPicture, SHEET_NAMES, SHEETS } from '../sheets';
 import { drawFigure, FIGURES } from './figures';
 import { FIGURE_HEIGHT, FIGURE_WIDTH, points } from './kit';
 
@@ -110,10 +110,10 @@ describe('the figures', () => {
   afterAll(() => void vi.unstubAllGlobals());
 
   it('are drawn for the sheets that have one', () => {
-    expect(Object.keys(FIGURES).sort()).toEqual(SHEET_NAMES.filter(hasFigure).sort());
+    expect(Object.keys(FIGURES).sort()).toEqual(SHEET_NAMES.filter(hasPicture).sort());
   });
 
-  describe.each(SHEET_NAMES.filter(hasFigure))('%s', (name) => {
+  describe.each(SHEET_NAMES.filter(hasPicture))('%s', (name) => {
     let drawn: ReturnType<typeof record>;
     beforeAll(() => void (drawn = record(name)));
 
@@ -145,7 +145,7 @@ describe('the figures', () => {
     });
 
     it('lies on a ground of its sheet’s own colours, which hangs without it until it comes, both tinted with the paper before a word is set', () => {
-      const { ground } = SHEETS[name].figure;
+      const { ground } = SHEETS[name].picture;
       expect(new Set(ground).size).toBe(3);
       const under = `source-over ${ground.map((colour) => canvasColor(colour)).join(' ')}`;
       const paper = `multiply ${canvasColor(POSTER.print.paper)}`;

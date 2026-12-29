@@ -119,8 +119,17 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   float towers = uWaterMirror.z * mirror.w;
   if (towers > 0.0) {
     float wave = slope.x + slope.y;
+    #ifdef CLOUD_WASH
+      up = mix(vec3(dir.x, -dir.y, dir.z), up, ${f(CLOUD_IN_WATER.paddy.calm)});
+    #endif
     vec4 cloud = mirroredCloud(up, wave);
-    float whole = smoothstep(${f(CLOUD_IN_WATER.strokes[0])}, ${f(CLOUD_IN_WATER.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.breaks)} * wave);
+    #ifdef CLOUD_WASH
+      float whole = smoothstep(${f(CLOUD_IN_WATER.paddy.strokes[0])}, ${f(CLOUD_IN_WATER.paddy.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.paddy.breaks)} * wave);
+      // Close by one looks down through it.
+      whole *= ${f(CLOUD_IN_WATER.paddy.most)} * mix(1.0, ${f(CLOUD_IN_WATER.paddy.near)}, smoothstep(${f(CLOUD_IN_WATER.paddy.steep[0])}, ${f(CLOUD_IN_WATER.paddy.steep[1])}, -dir.y));
+    #else
+      float whole = smoothstep(${f(CLOUD_IN_WATER.strokes[0])}, ${f(CLOUD_IN_WATER.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.breaks)} * wave);
+    #endif
     mirrored = mix(mirrored, cloud.rgb, cloud.a * towers * whole);
   }
   vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
