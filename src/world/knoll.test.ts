@@ -108,7 +108,12 @@ describe('the rise behind a great tree', () => {
       }
       const on = trees.filter((t) => t.out > knoll.from && t.out < knoll.to && t.lateral > knoll.lateral0 && !t.card);
       expect(on.length).toBe(knoll.plants.length);
-      for (const t of on) expect(Math.abs((t.ground ?? 0) - knollHeight(knoll, t.out, t.lateral))).toBeLessThan(0.2);
+      // On its ground, but the small trees well down in it: their leaves begin near the grass, and no bare stem shows against the sky.
+      for (const t of on) {
+        const sunk = knollHeight(knoll, t.out, t.lateral) - (t.ground ?? 0);
+        if (t.kind === 'broadleaf') expect(sunk).toBeCloseTo(0.3 * t.height);
+        else expect(Math.abs(sunk)).toBeLessThan(0.2);
+      }
     }
   });
 });
