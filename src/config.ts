@@ -1498,6 +1498,45 @@ export const SHORE = {
 } as const satisfies { readonly wander: readonly (readonly [rounds: number, m: number, turn: number])[]; readonly dunes: readonly (readonly [up: number, rounds: number, turn: number])[]; readonly [k: string]: unknown };
 
 /**
+ * The sea's strokes (render/water/seaPaint.ts, #301). Its rows are drawn as tall on screen as a painter has them: some pixels far
+ * off, and past `nearM` in to the eye ever taller; an eye `eyeM` over it sees them so. `layers`: the rows to a doubling of
+ * that, how many times as long as tall a stroke's place is, and how strong it is; the places come round every `wrapM` along the line. `upright`: how far one stands level to the eye instead of slanting off with the water's plane. One lives about `lifeS`.
+ * `light`, `dark`: how far one takes the water to its lights and to its depths. Under them the waves all waters have tilt `calm` as much, and the water goes
+ * from its shallows over its `mid` colour, so much of it, to the deep between `midM` out (m); a cloud's
+ * shade is `cloud` as deep on it as on the land, and the stones on its bed show `bed` through its shallows.
+ */
+export const SEA_STROKES = {
+  nearM: 160,
+  eyeM: 6,
+  layers: [[7, 9, 0.9], [12.5, 8, 1]],
+  upright: 0.5,
+  wrapM: 4800,
+  lifeS: 5,
+  calm: 0.5,
+  mid: 0.86,
+  midM: [45, 300],
+  cloud: 0.5,
+  bed: 0.7,
+  light: 0.62,
+  dark: 0.5,
+} as const satisfies { readonly layers: readonly (readonly [rows: number, aspect: number, share: number])[]; readonly [k: string]: unknown };
+/**
+ * The light's path on the sea in sparks (#301): it lies on the light's side, no more than `aside` (deg) off the window's middle, wherever the
+ * light stands; `wide`: how broad it is, far off and close by (the sine of the angle at which a third is left), `denser` how full.
+ * Its two kinds of spark, fine and broad, lie in `rows` to a doubling as the strokes do. One comes and goes in about `lifeS`, slow enough never
+ * to flicker. `level`: how bright, as a multiple of the light's glow; `shade`: what is left of it before a cloud.
+ */
+export const SEA_GLITTER = {
+  aside: 21,
+  wide: [0.13, 0.27],
+  denser: [1.1, 0.72],
+  cell: [{ rows: 13, aspect: 7 }, { rows: 8, aspect: 7 }],
+  lifeS: 3.2,
+  level: 1.6,
+  shade: 0.3,
+} as const;
+
+/**
  * What lies on a coast's open sand (world/beachThings.ts): the cells it is cut into, how far they keep from what else is
  * there (m), the share of the cells each thing takes, the rest bare; and the beach grass under the sea wall: one place
  * to stand every `pitchM`, in runs about `runM` long where a slow noise is over `over`, how far out and how tall (m); and more

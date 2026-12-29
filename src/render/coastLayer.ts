@@ -9,7 +9,7 @@ import {
   SEA_WALL_TOP_M,
 } from '../config';
 import { ALBEDO } from '../palette';
-import { beachFrom, seaWallPieces, shoreLateral, type SeaWall, type ShoreSample, waterlineOf } from '../world/coast';
+import { beachFrom, openSea, seaWallPieces, shoreLateral, type SeaWall, type ShoreSample, waterlineOf } from '../world/coast';
 import { bayIn, HEADLAND_COLUMNS, headlandFoot, headlandOf } from '../world/bay';
 import { COAST_PART_SIZE, seaFrontAt, shoreOpen } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
@@ -366,7 +366,8 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
     let sea = false;
     for (let i = 0; i < FAR_SAMPLES; i++) {
       const x = i * COAST_SAMPLE_STEP;
-      const shore = shoreLateral(far.seed, far.start + x);
+      // Past the coast's ends it lies open beyond their capes.
+      const shore = openSea(far.seed, far.start + x);
       if (shore !== null) sea = true;
       writeShore(this.surface, i, { x, shore, ...(shore === null ? { front: 0, bay: 0 } : seaFrontAt(far.seed, far.start + x)) }, far.seed, far.start);
     }
@@ -382,10 +383,11 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
 }
 
 /** One water material per band's kind, its water moved once a frame. */
-function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0]): ShaderMaterial {
+function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0], over: boolean): ShaderMaterial {
   return createWatersideMaterial(context.look, context.textures, {
     water: 'sea',
     surf: true,
+    over,
   });
 }
 
@@ -393,13 +395,13 @@ function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0]): Shade
 export const coastLayer: LayerKind<ChunkDescription> = {
   name: 'coast',
   setup(context): LayerFactory<ChunkDescription> {
-    const water = seaMaterial(context);
+    const water = seaMaterial(context, false);
     const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2], ink: 'solid' });
     const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2], { large: true });
     return {
       create: () => new CoastMiddleLayer(water, concrete, outline),
       update(frame) {
-        advanceWater(water, 'sea', frame.time);
+        advanceWater(water, 'sea', frame.time, frame.distance);
       },
       dispose() {
         water.dispose();
@@ -414,11 +416,11 @@ export const coastLayer: LayerKind<ChunkDescription> = {
 export const seaLayer: LayerKind<FarChunk> = {
   name: 'sea',
   setup(context): LayerFactory<FarChunk> {
-    const water = seaMaterial(context);
+    const water = seaMaterial(context, true);
     return {
       create: () => new CoastFarLayer(water),
       update(frame) {
-        advanceWater(water, 'sea', frame.time);
+        advanceWater(water, 'sea', frame.time, frame.distance);
       },
       dispose() {
         water.dispose();

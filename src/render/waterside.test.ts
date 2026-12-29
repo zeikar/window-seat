@@ -12,7 +12,7 @@ import {
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { segmentStretches, stretchCore, type BiomeStretch } from '../world/biomes';
-import { shoreLateral } from '../world/coast';
+import { openSea } from '../world/coast';
 import { generateChunk } from '../world/generate';
 import { nextFeature, type LineFeature } from '../world/line';
 import { generateRivers, RIVER_ROWS, riverValley, VALLEY_KNOTS, VALLEY_ROWS } from '../world/river';
@@ -220,7 +220,7 @@ describe('river valleys, bridges and the coast in the world', () => {
       const pos = positions(sea);
       let any = false;
       for (let s = 0; s * COAST_SAMPLE_STEP <= FAR_CHUNK_LENGTH; s++) {
-        const shore = shoreLateral(seed, f * FAR_CHUNK_LENGTH + s * COAST_SAMPLE_STEP);
+        const shore = openSea(seed, f * FAR_CHUNK_LENGTH + s * COAST_SAMPLE_STEP);
         if (shore !== null) any = true;
         // Sample s: beach's two edges, then the sea's, from the band's inner edge out to the horizon.
         const lateral = (j: number) => -(pos[(s * 4 + j) * 3 + 2] ?? NaN);

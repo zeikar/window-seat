@@ -139,16 +139,35 @@ test('the sea holds still while frozen, moves with the ride time, and glints und
       h.passTime(1);
       const moved = h.frameDigest().digest;
       const after = lumas();
+      // Twenty frames on end, at 60 a second: how far each point goes from one to the next.
+      let last = after;
+      let most = 0;
+      let steps = 0;
+      for (let k = 0; k < 20; k++) {
+        h.passTime(1 / 60);
+        const next = lumas();
+        next.forEach((v, i) => {
+          const step = Math.abs(v - last[i]!);
+          steps += step;
+          if (step > 40) most++;
+        });
+        last = next;
+      }
+      const twinkle = { jumps: most, mean: steps / (20 * after.length) };
       h.setSunAzimuth(20);
-      return JSON.stringify({ still, moved, before, after, sunlit: lumas(), xs });
+      return JSON.stringify({ still, moved, twinkle, before, after, sunlit: lumas(), xs });
     }),
-  ) as { still: string[]; moved: string; before: number[]; after: number[]; sunlit: number[]; xs: number[] };
+  ) as { still: string[]; moved: string; twinkle: { jumps: number; mean: number }; before: number[]; after: number[]; sunlit: number[]; xs: number[] };
   // Frozen, two frames are the same; a second on, the waves have moved: over a tenth of
   // the sea's points changed.
   expect(seen.still[1]).toBe(seen.still[0]);
   expect(seen.moved).not.toBe(seen.still[0]);
   const changed = seen.after.filter((v, i) => Math.abs(v - seen.before[i]!) > 2).length;
   expect(changed, `${changed} of ${seen.before.length} points moved`).toBeGreaterThan(seen.before.length / 10);
+  // Its sparks and strokes come and go and never flicker (#301): in a frame's time a point changes by a trifle.
+  expect(seen.twinkle.jumps, 'points that jump from one frame to the next').toBeLessThanOrEqual(seen.before.length / 1000);
+  expect(seen.twinkle.mean).toBeGreaterThan(0);
+  expect(seen.twinkle.mean).toBeLessThan(1);
   // The sun turned to 20°, in the frame: its path crosses the sea below it, the glints at least
   // 30% brighter than the sea round them (10° or more to the right of it, off the path).
   const near: number[] = [];

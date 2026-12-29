@@ -443,7 +443,7 @@ export const SURFACES = {
 export const WATERS = {
   paddy: { slope: [0.05, 0.02], roughness: [0.05, 0.3], lean: [0, 0.05], rise: 0.1, graze: 0.85, clouds: 0.35, towers: 1, glint: [8, 44] },
   river: { slope: [0.13, 0.07], roughness: [0.05, 0.4], lean: [0, 0.1], rise: 0.05, graze: 1, clouds: 1, towers: 0.35, glint: [3, 0] },
-  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1, towers: 0, glint: [3, 0] },
+  sea: { slope: [0.26, 0.14], roughness: [0.1, 0.5], lean: [0.08, 0.17], rise: 0.05, graze: 1, clouds: 1, towers: 0, glint: [9, 0] },
 } as const;
 /**
  * The clouds' painting laid in the water (render/water/cloudMirror.ts): `aside`: how far (rad) a wave's

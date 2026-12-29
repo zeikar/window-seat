@@ -1,12 +1,14 @@
 import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
-import { BEACH_WIDTH_M, CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SEA_WALL_FADE_FROM_M, SEA_WALL_FADE_TO_M, SHORE } from '../config';
+import { BEACH_WIDTH_M, CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SEA_STROKES, SEA_WALL_FADE_FROM_M, SEA_WALL_FADE_TO_M, SHORE } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
+import { RELIEF_LAYER } from './bakeMaps';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { WET_GLSL } from './rain/wet';
 import { CELL_HASH_GLSL, CREEP_GLSL, RELIEF_GLSL } from './relief';
+import { SEA_PAINT, SEA_PAINT_GLSL } from './water/seaPaint';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -89,6 +91,10 @@ uniform vec3 uWetSand;
 uniform vec3 uGravel;
 uniform vec3 uPool;
 uniform vec3 uWoods;
+uniform vec3 uSeaBed;
+uniform vec3 uSeaTint;
+uniform vec3 uSeaMid;
+uniform float uSeaGlitter;
 uniform float uSandTile;
 uniform float uGrassTile;
 uniform vec2 uClip;
@@ -105,6 +111,7 @@ ${WATER_GLSL}
 ${RELIEF_GLSL}
 ${CREEP_GLSL}
 ${CELL_HASH_GLSL}
+${SEA_PAINT_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
 
@@ -172,6 +179,8 @@ void main() {
   float edgeWidth = max(fwidth(vEdge), 1e-3);
   vec2 px = fwidth(vLocal);
   float wide = abs(dFdx(vLocal.x));
+  float rows = seaRows(vLocal.y);
+  float rowPx = fwidth(rows);
   // Only this chunk's own stretch: its neighbour draws the rest of a shape that crosses the edge.
   if (vLocal.x < uClip.x || vLocal.x >= uClip.y) discard;
   vec3 n = normalize(vNormalW);
@@ -234,6 +243,8 @@ void main() {
     if (dry && sandy) form = FORM_SAND * landForm(bar > 0.5 ? clumps : landClumps(vLocal, 1.0));
   #endif
   float level = clamp(rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0) * sunLit) + form * sunLit, 0.0, 1.0);
+  // A cloud's shade lies thin on the open sea.
+  if (water && uSurf > 0.5) level = mix(rampLevel(clamp(n.y * uSunDir.y, 0.0, 1.0)), level, SEA_CLOUD);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * (1.0 + FORM_TONE * form);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
 
@@ -246,7 +257,16 @@ void main() {
     float shallow = max(exp(-max(vEdge, 0.0) * 0.04), clamp(1.2 * steep - 0.08, 0.0, 0.8));
     vec3 body = mix(uDeep, uShallow, shallow) * light + lift;
     vec2 slope = waterSlope(vLocal, uWave);
-    color = waterShade(slope, ray, body, uFinish, uMirror, sunLit);
+    // The sea's waves are strokes of their own (render/water/seaPaint.ts): under them it lies in broad quiet bands.
+    color = waterShade(uSurf > 0.5 ? SEA_CALM * slope : slope, ray, body, uFinish, uMirror, sunLit);
+    if (uSurf > 0.5) {
+      color *= uSeaTint;
+      // From its shallows it goes over a clear blue-green to the deep.
+      float depth = log2(max(vEdge, 1.0)) + 3.0 * (slope.x + slope.y);
+      // Towards a sun ahead it keeps the hour's gold.
+      float gold = smoothstep(0.3, 0.9, dot(ray.xz, uSunFlat) / max(length(ray.xz), 1e-3) + 1.5 * (slope.x + slope.y));
+      color = mix(color, uSeaMid * light + lift, SEA_MID * (1.0 - 0.9 * gold) * (1.0 - smoothstep(SEA_MID_FROM, SEA_MID_TO, depth)));
+    }
     if (uSurf < 0.5) {
       // A river (#197) is clear: over its stones one sees them, by its edges and where it breaks, and into its
       // pools a green, until one looks across it too flatly to see anything but the sky.
@@ -279,11 +299,23 @@ void main() {
       }
     }
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
+    if (uSurf > 0.5) {
+      // Its waves: light on their backs, and the deep in the hollows before them.
+      vec2 at = vec2(ray.x, vLocal.y);
+      float stroke = seaStrokes(at, rows, rowPx);
+      vec3 crest = 1.3 * color + 0.3 * uWaterPaint[1] * (light + lift);
+      color = stroke > 0.0 ? mix(color, crest, min(SEA_LIGHT * stroke, 1.0)) : color * (1.0 + SEA_DARK * max(stroke, -1.0));
+      if (uSeaGlitter > 0.0) color += uSunGlow * (SEA_SPARK * uSeaGlitter * mix(SEA_SHADE, 1.0, sunLit) * seaGlitter(at, rows, rowPx, ray.xz / max(length(ray.xz), 1e-3)));
+    }
     if (uSurf > 0.5 && sea < SHORE_SEEN) {
       // Over the sand it lies on it is clear and pale, in strokes.
       float torn = 4.0 * (slope.x + slope.y);
-      color = mix(color, uShallow * light + lift, 0.72 * (1.0 - smoothstep(0.0, SHORE_SHALLOWS, sea + 7.0 * torn)));
+      color = mix(color, uShallow * light + lift, 0.72 * (1.0 - 0.45 * uRain) * (1.0 - smoothstep(0.0, SHORE_SHALLOWS, sea + 7.0 * torn)));
+      // Its bed shows through it: sand, and stones and weed in dark patches, wavering with the waves, till it is too deep to see.
       color = mix(color, uSandTint * uWetSand * light + lift, 0.45 * (1.0 - smoothstep(0.0, 7.0, sea + 3.0 * torn)));
+      vec2 bed = textureGrad(uWaves, vec3((vLocal + 4.0 * slope) * vec2(0.025, 0.04), RELIEF_AT), vec2(px.x * 0.025, 0.0), vec2(0.0, px.y * 0.04)).zw * 2.0 - 1.0;
+      float stones = smoothstep(0.1, 0.24, bed.x + 0.4 * bed.y);
+      color = mix(color, uSeaBed * light + lift, SEA_BED * stones * smoothstep(1.0, 6.0, sea) * (1.0 - smoothstep(14.0, 46.0, sea + 5.0 * torn)));
       // The waves on their way in, the nearest breaking: a dark face, a white edge, and foam torn behind it, here broken and there still whole.
       vec3 white = foamColor(light, lift, ray);
       float p = fract(count);
@@ -292,10 +324,11 @@ void main() {
         float id = floor(count) - float(i);
         float at = SHORE_BREAK * (1.0 - near) + 5.0 * sin(ROUND * 5.0 * vLocal.x + 2.1 * id) * near * (1.0 - near) - 2.0 * edgeWidth * near;
         float along = sin(ROUND * 4.0 * vLocal.x + 2.4 * id) + 0.6 * sin(ROUND * 11.0 * vLocal.x + 4.4 * id);
-        float broken = smoothstep(0.35, 0.8, near + 0.24 * along) * mix(0.3, 1.0, vDry);
+        // Where the shore is sheltered they come in low, a white crest here and there.
+        float broken = smoothstep(0.35, 0.8, near + 0.24 * along) * mix(smoothstep(0.1, 0.9, 0.6 * along - 0.5 + 5.0 * slope.x), 1.0, smoothstep(0.0, 0.6, vDry));
         // On the sand it is the film's own edge.
         broken = mix(broken, 1.0, smoothstep(0.85, 1.0, near));
-        float deep = mix(0.5, SHORE_FOAM, broken) * mix(1.0, 0.45, smoothstep(0.75, 1.0, near));
+        float deep = mix(0.5, SHORE_FOAM, broken) * mix(1.0, 0.45, smoothstep(0.75, 1.0, near)) * mix(0.3, 1.0, vDry);
         float behind = sea - at;
         float face = smoothstep(-5.0 - edgeWidth, -0.5, behind) * (1.0 - smoothstep(-edgeWidth, edgeWidth, behind));
         color = mix(color, uDeep * light + lift, 0.4 * face * smoothstep(0.1, 0.45, near) * (1.0 - smoothstep(0.8, 1.0, near)));
@@ -372,6 +405,8 @@ export interface WatersideOptions {
    * shape crossing an edge is cut there exactly, half in each chunk (default: no clip).
    */
   readonly clip?: number;
+  /** Lie over the plain it covers however far off, where the depth can't tell a few centimetres apart. */
+  readonly over?: boolean;
 }
 
 /**
@@ -398,6 +433,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uSand: { value: textures.sand },
       uGrass: { value: textures.grass },
       uTime: { value: 0 },
+      uSeaAt: { value: 0 },
       uSurf: { value: options.surf ? 1 : 0 },
       uSurfColor: { value: new Color(WATERSIDE.surf) },
       uMeadow: { value: new Color(WATERSIDE.meadow) },
@@ -405,6 +441,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uGravel: { value: new Color(WATERSIDE.gravel) },
       uPool: { value: new Color(WATERSIDE.riverPool) },
       uWoods: { value: new Color(WATERSIDE.riverWoods) },
+      uSeaBed: { value: new Color(WATERSIDE.seaBed) },
       uSandTile: { value: SAND_TILE_M },
       uGrassTile: { value: FIELD_TILE_M },
       uClip: { value: new Vector2(options.clip === undefined ? -NO_CLIP : 0, options.clip ?? NO_CLIP) },
@@ -430,9 +467,21 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       SHORE_SHALLOWS: SHORE.shallowsM.toFixed(1),
       SHORE_FOAM: SHORE.foamM.toFixed(1),
       SHORE_SEEN: SHORE.seenM.toFixed(1),
+      SEA_CALM: SEA_STROKES.calm.toFixed(2),
+      SEA_CLOUD: SEA_STROKES.cloud.toFixed(2),
+      RELIEF_AT: RELIEF_LAYER.toFixed(1),
+      SEA_BED: SEA_STROKES.bed.toFixed(2),
+      SEA_MID: SEA_STROKES.mid.toFixed(2),
+      SEA_MID_FROM: Math.log2(SEA_STROKES.midM[0]).toFixed(3),
+      SEA_MID_TO: Math.log2(SEA_STROKES.midM[1]).toFixed(3),
+      SEA_LIGHT: SEA_PAINT.light.toFixed(3),
+      SEA_DARK: SEA_PAINT.dark.toFixed(3),
+      SEA_SPARK: SEA_PAINT.level.toFixed(3),
+      SEA_SHADE: SEA_PAINT.shade.toFixed(3),
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
+    ...(options.over ? { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 } : {}),
   });
   // The meadow, the banks, the beach and the water receive the sun's cast shadows.
   return reflectSky(look, receiveShadows(look, material));
@@ -440,10 +489,11 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
 
 /**
  * Move a waterside material's water to ride time `time` (s): its waves drift (config.ts, WAVES)
- * and the surf rolls. Allocates nothing.
+ * and the surf rolls; the sea's strokes lie at places of the line, by the train's `distance` (m). Allocates nothing.
  */
-export function advanceWater(material: ShaderMaterial, water: 'river' | 'sea', time: number): void {
+export function advanceWater(material: ShaderMaterial, water: 'river' | 'sea', time: number, distance = 0): void {
   advanceWaves(material, water, time);
+  (material.uniforms.uSeaAt as { value: number }).value = distance % SEA_STROKES.wrapM;
   (material.uniforms.uTime as { value: number }).value = time;
 }
 
