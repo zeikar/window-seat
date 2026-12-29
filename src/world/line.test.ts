@@ -10,7 +10,7 @@ import {
   STATION_SPACING_MIN_M,
   TRAIN_LENGTH_M,
 } from '../config';
-import { hash01 } from '../sim/random';
+import { hash01, MAX_SEED } from '../sim/random';
 import { biomeWeights, segmentIndexAt, segmentStart, type Biome } from './biomes';
 import {
   FEATURE_KINDS,
@@ -18,6 +18,7 @@ import {
   featuresIn,
   nextFeature,
   nextStop,
+  openingStation,
   ownsPoint,
   segmentFeatures,
   toChunkFeature,
@@ -181,6 +182,32 @@ describe('feature schedule', () => {
 });
 
 describe('opening stretch', () => {
+  // Small and big: half of all seeds have the top bit set.
+  const OPENINGS = Array.from({ length: 1000 }, (_, i) => (i < 200 ? i : i < 400 ? MAX_SEED + 200 - i : (i * 2246822519) >>> 0));
+
+  it('begins each ride at the last station before distance 0', () => {
+    for (const seed of OPENINGS) {
+      const opening = openingStation(seed);
+      expect(opening.segment).toBe(-1);
+      expect(opening.end).toBeLessThan(0);
+      // The next one is the first beyond 0: segment 0's, whose layout is the opening's.
+      expect(nextStop(seed, opening.stop)).toBe(nextStop(seed, 0));
+      expect(nextStop(seed, 0).segment).toBe(0);
+    }
+  });
+
+  it('has a crossing, a tunnel and a village between the station a ride begins at and the next, near enough, for 1000 seeds small and big (#279)', () => {
+    for (const seed of OPENINGS) {
+      const opening = openingStation(seed);
+      const next = nextStop(seed, opening.stop);
+      expect(next.stop - opening.stop, `seed ${seed}`).toBeLessThanOrEqual(OPENING_STRETCH_M);
+      const ahead = featuresIn(seed, opening.end, next.start);
+      expect(ahead.some((f) => f.kind === 'crossing'), `seed ${seed}: a crossing`).toBe(true);
+      expect(ahead.some((f) => f.kind === 'tunnel'), `seed ${seed}: a tunnel`).toBe(true);
+      expect(biomeWeights(seed, next.start).village).toBe(1);
+    }
+  });
+
   it('is the distance the stop must come by at cruise speed, less the time kept for braking and dwell', () => {
     expect(OPENING_STRETCH_M / CRUISE_SPEED + OPENING_STOP_RESERVE_S).toBeCloseTo(OPENING_STOP_BY_S, 9);
     expect(OPENING_STRETCH_M).toBeLessThanOrEqual(5000);

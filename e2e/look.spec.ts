@@ -330,7 +330,9 @@ for (const preset of ['low', 'high'] as const) {
     const problems = watchProblems(page);
     await page.setViewportSize(SMALL_VIEWPORT);
     // Ungraded: the light on the clouds, which the grade then softens on every surface alike.
-    await openView(page, 'paddies', preset === 'low' ? undefined : preset, UNGRADED);
+    // Not at the paddies: a ride's first tower may begin with a slope out past the canvas's side
+    // (#274). By this stop it has drifted wholly onto it.
+    await openView(page, 'facing', preset === 'low' ? undefined : preset, UNGRADED);
     const light = await expectLitCumulus(page, preset);
     await testInfo.attach(`cloud-light-${preset}`, { body: JSON.stringify(light), contentType: 'application/json' });
     console.log(`cloud light at ${preset}: ${JSON.stringify(light)}`);

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../../config';
 import { Ride } from '../../sim/Ride';
-import { nextStop } from '../../world/line';
+import { nextStop, openingStation } from '../../world/line';
 import { silence } from './kit';
 import { hasMelody } from './melody';
 import type { Hour } from './insects';
@@ -90,7 +90,7 @@ function aboard({ late = false } = {}) {
   const requests: StopRequest[] = [];
   const waiting: (() => void)[] = [];
   const outside: { hour: Hour; through: boolean } = { hour: 'day', through: false };
-  const first = nextStop(SEED, 0);
+  const first = openingStation(SEED);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
   const stops = new Stops({
     seed: SEED,
@@ -231,7 +231,7 @@ describe('the sounds of a stop, against the ride', () => {
   it('are those of the station behind when the ride is put back', () => {
     const { ride, run, requests } = aboard();
     run(() => ride.state === 'BRAKING');
-    const [first, second] = [nextStop(SEED, 0), requests.at(-1)!.station];
+    const [first, second] = [openingStation(SEED), requests.at(-1)!.station];
     run(() => ride.state === 'STOPPED');
     run(() => ride.state === 'RUNNING');
     ride.distance = first.stop + 200;

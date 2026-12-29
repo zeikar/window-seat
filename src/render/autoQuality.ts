@@ -31,8 +31,9 @@ import type { QualityPreset } from './quality';
 //   Each source is measured its own way, so a change of source starts the window afresh:
 //   - GPU: the p90 of the window against the preset's budget (AUTO_QUALITY_GPU_BUDGET_MS).
 //   - Intervals: the rate achieved, i.e. the window's mean interval (each clipped at a few
-//     slots, over its last AUTO_QUALITY_RAF_WINDOW_MS) against the slot the display allows, max(1000 / FPS_CAP, its refresh period),
-//     times AUTO_QUALITY_RAF_SLOW. Not the p90: the fps cap draws unevenly where the refresh
+//     slots, over its last AUTO_QUALITY_RAF_WINDOW_MS) against the slot the display allows,
+//     max(1000 / FPS_CAP, its refresh period, the refreshes a picture is held for), times
+//     AUTO_QUALITY_RAF_SLOW. Not the p90: the cap's grid draws unevenly where the refresh
 //     is not a multiple of 60 Hz, but averages its slot. Under a fixed cadence of
 //     AUTO_QUALITY_THROTTLE_MS or more, or with the refresh unknown (the feed hands out NaN
 //     where it stops showing in the callbacks), the intervals cannot tell a browser's

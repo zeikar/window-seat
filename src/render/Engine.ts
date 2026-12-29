@@ -139,7 +139,8 @@ export class Engine {
    */
   readonly ride: Ride;
 
-  private readonly clock = new FrameClock({
+  /** Says which callbacks draw, and what it knows of the display (`?measure` reports it). */
+  readonly clock = new FrameClock({
     fpsCap: FPS_CAP,
     maxDt: MAX_DT_S,
     earlyToleranceMs: FRAME_EARLY_TOLERANCE_MS,
@@ -154,6 +155,8 @@ export class Engine {
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
+  /** The size of the screen the window is on; a turned phone's stays. */
+  private screenPixels = window.screen.width * window.screen.height;
   /** The HDR target and the final pass, on the `hdr` path; null on `direct`. */
   private chain: PostChain | null = null;
   private preset: QualityPreset;
@@ -355,6 +358,8 @@ export class Engine {
     this.applyQuality();
     if (this.renderPath !== path) this.onRenderPathChange?.(this.renderPath);
     this.compile();
+    // A stall already: the time to look at the display, where what the old preset asked had put its refresh in doubt.
+    if (this.rafId !== 0) this.clock.measure();
     // The new preset's frames are a new run for the frame times (and the timer queries get
     // another chance where they starved).
     this.feed?.restart();
@@ -655,6 +660,8 @@ export class Engine {
       if (this.rafId === 0) {
         // A new run of frames: the first interval would span the stop.
         this.feed?.restart();
+        // Nothing moves yet: the time to look at the display, if it isn't known.
+        this.clock.measure();
         this.rafId = requestAnimationFrame(this.frame);
       }
     } else {
@@ -682,12 +689,17 @@ export class Engine {
 
   // Bound once, so the loop allocates nothing per frame.
   private readonly frame = (now: number): void => {
+    // The window may have moved to another screen: no event tells of it.
+    const pixels = window.screen.width * window.screen.height;
+    if (pixels !== this.screenPixels) this.clock.doubt();
+    this.screenPixels = pixels;
     this.onFrame(now);
   };
 
   /** One rAF callback of the loop, at `now` (its timestamp). */
   private onFrame(now: number): void {
     this.rafId = requestAnimationFrame(this.frame);
+    if (this.clock.measuring && this.clock.listen(now)) return;
     // Every callback, skipped or drawn: the display's refresh period for auto quality.
     this.feed?.tick(now);
     // Auto quality's probe of an ambiguous refresh: this callback stays undrawn, and the clock
@@ -696,22 +708,25 @@ export class Engine {
     const dt = this.clock.tick(now);
     if (dt === SKIP) return;
     // Before the draw: GPU samples read back during it are stamped with this frame's time.
-    this.feed?.frame(now);
+    this.feed?.frame(now, this.clock.heldMs);
     this.draw(dt);
   }
 
   private readonly onResize = (): void => {
     this.resize();
-    // While stopped nothing redraws, so draw the resized frame now (without advancing time).
-    if (this.rafId === 0) this.draw(0);
+    // While stopped, or waiting for the display's refresh, nothing redraws, so draw the resized frame now (without advancing time).
+    if (this.rafId === 0 || this.clock.measuring) this.draw(0);
   };
 
   private readonly onPixelRatioChange = (): void => {
+    // Another display, most often.
+    this.clock.doubt();
     this.watchPixelRatio();
     this.onResize();
   };
 
   private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden') this.clock.doubt();
     this.sync();
   };
 }

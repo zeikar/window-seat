@@ -16,9 +16,9 @@ export interface ReferenceView {
  * The seven reference views (PLAN §6; #48's screenshot views and #168's), at seed 7. Each is where a rule
  * puts it (src/budgets.test.ts checks them against the line):
  * - paddies: 500 m, in the first stretch of paddies alone (biome weight 1);
- * - village: 70 m past the first station's platform, in its village (weight 1), as
+ * - village: 70 m past the platform of the first station beyond distance 0 (a ride opens at the one before), in its village (weight 1), as
  *   e2e/villages.spec.ts looks;
- * - station: standing at the first stop (`nextStop(7, 0).stop`);
+ * - station: standing at that station's stop (`nextStop(7, 0).stop`);
  * - coast: the middle of the first stretch of coast alone, as e2e/waterside.spec.ts looks;
  * - portal: the first tunnel's entrance (`nextFeature(7, 'tunnel', 0).start`), the window half
  *   in daylight and half on the tunnel wall;

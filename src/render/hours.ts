@@ -66,6 +66,9 @@ export const HOUR_FIELDS = {
   ridge: 'colour',
   ridgeSunward: 'colour',
   ridgeLit: 'colour',
+  mountain: 'colour',
+  mountainSunward: 'colour',
+  mountainLit: 'colour',
   waterAway: 'colour',
   waterAcross: 'colour',
   waterSunward: 'colour',
@@ -171,7 +174,7 @@ export function changesLight(a: Palette, b: Palette): boolean {
 const LIGHT_OWN = ['sunElevationDeg', 'sunAzimuthDeg', 'sun', 'sunDisc', 'sunGlow', 'skyGlow', 'sunIntensity', 'rimIntensity', 'specularIntensity', 'moon'] as const satisfies readonly (keyof Palette)[];
 /** What lies on the light's side of the picture, and what lies away from it. */
 const LIGHT_SIDES = [['skySunward', 'skyAway'], ['ridgeSunward', 'ridge']] as const satisfies readonly (readonly [keyof Palette, keyof Palette])[];
-const LIGHT_SIDE = [['hazeSunward', 'hazeAway'], ['waterSunward', 'waterAway'], ['waterAcross', 'waterAway']] as const satisfies readonly (readonly [keyof Palette, keyof Palette])[];
+const LIGHT_SIDE = [['mountainSunward', 'mountain'], ['hazeSunward', 'hazeAway'], ['waterSunward', 'waterAway'], ['waterAcross', 'waterAway']] as const satisfies readonly (readonly [keyof Palette, keyof Palette])[];
 
 /**
  * From the sun to the moon, or back, over a mix (#139). They stand at different places, so a light that went

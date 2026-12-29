@@ -176,7 +176,7 @@ test('the scenery moves through the window while the interior holds still', asyn
 test('the ride moves the world on its own when not frozen', async ({ page }) => {
   await page.goto('./?seed=9');
   await ready(page);
-  // It starts standing at its first station: ride on through the stop first.
+  // It starts standing at a station: ride on through the stop first.
   await departStation(page);
   const start = await page.evaluate(() => window.__windowSeat!.distance);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.distance), RENDER_WAIT).toBeGreaterThan(start + 5);

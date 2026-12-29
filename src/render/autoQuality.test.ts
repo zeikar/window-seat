@@ -14,6 +14,7 @@ import {
   MAX_DT_S,
 } from '../config';
 import { AUTO_LADDER, AutoQualityPolicy, RefreshEstimator, selectQuantile } from './autoQuality';
+import { chance, STAMPS, watch, type Stamps } from '../testing/display';
 import { FrameClock, SKIP } from './frameClock';
 import { FrameTimeFeed, GpuTimer, type FrameSampleSource, type FrameTimeSink } from './gpuTimer';
 import { QUALITY_PRESET_NAMES, type QualityPreset } from './quality';
@@ -806,6 +807,56 @@ describe('the frame-interval fallback on real display pacing', () => {
         expect(switches.map((s) => s.to), label).toEqual(['low']);
         // The warm-up, the fewest frames there must be, 2 s over budget, and the frames a probe takes.
         expect(switches[0]!.at, label).toBeLessThan(10_000);
+      }
+    }
+  });
+});
+
+describe('the frame-interval fallback where pictures are held for whole refreshes (#276)', () => {
+  /** When auto first steps down (s; Infinity for never) from High, on a clock that measures the display as the engine's does. */
+  function firstStep(hz: (at: number) => number, stamps: Stamps, seconds: number, work: (i: number, at: number) => number): number {
+    const clock = new FrameClock({ fpsCap: FPS_CAP, maxDt: MAX_DT_S, earlyToleranceMs: FRAME_EARLY_TOLERANCE_MS, resyncMs: FRAME_RESYNC_MS });
+    clock.measure();
+    const noQueries = { getExtension: () => null } as unknown as WebGLRenderingContext;
+    const feed = new FrameTimeFeed(new GpuTimer(noQueries, { windowSize: 4, queryPool: 4 }), { starvedFrames: 6 });
+    const policy = new AutoQualityPolicy('high');
+    let step = Number.POSITIVE_INFINITY;
+    feed.connect({
+      frameTime(ms, source, now, refreshMs) {
+        if (policy.sample(ms, source, now, refreshMs) !== null) step = Math.min(step, now - 5000);
+      },
+      restart: () => policy.restart(),
+    });
+    watch(
+      {
+        get measuring() {
+          return clock.measuring;
+        },
+        listen: (now) => clock.listen(now),
+        tick(now) {
+          feed.tick(now);
+          if (feed.probe(now)) return SKIP;
+          const dt = clock.tick(now);
+          if (dt !== SKIP) feed.frame(now, clock.heldMs);
+          return dt;
+        },
+      },
+      { hz, seconds, stamps, work },
+    );
+    return step / 1000;
+  }
+
+  it.each(STAMPS)('takes an even 42 to 50 pictures a second for no overload, with "%s" stamps', (stamps) => {
+    for (const hz of [72, 75, 85, 90, 100, 110, 144, 155, 165]) expect(firstStep(() => hz, stamps, 60, () => 3), `${hz} Hz`).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it.each(STAMPS)('steps down in time where the display falls to 60 Hz and the pictures come late, with "%s" stamps', (stamps) => {
+    for (const from of [85, 90, 100, 144]) {
+      for (const [label, load] of [['25 ms', () => () => 25], ['20 to 30 ms', (random: () => number) => () => 20 + 10 * random()]] as const) {
+        const heavy = load(chance(from));
+        const step = firstStep((at) => (at < 10_000 ? from : 60), stamps, 20, (_, at) => (at < 10_000 ? 3 : heavy()));
+        expect(step, `${from} Hz, ${label}`).toBeGreaterThan(12);
+        expect(step, `${from} Hz, ${label}`).toBeLessThan(15);
       }
     }
   });

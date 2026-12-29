@@ -73,6 +73,8 @@ export interface LookUniforms {
   uRidge: IUniform<Color[]>;
   uRidgeSunward: IUniform<Color[]>;
   uRidgeLit: IUniform<Color[]>;
+  /** The mountains' heads (#272): away from the sun, towards it and in its light. */
+  uMountain: IUniform<Color[]>;
   /** The trees' (render/vegetation/treeCards.ts): five greens each for the broadleaved, the conifers and the ridges' woods, these last by themselves too, the same colours; the bark; and what the coolest and the warmest tree's greens are multiplied by. */
   uTreeGreens: IUniform<Color[]>;
   uWoodGreens: IUniform<Color[]>;
@@ -237,6 +239,7 @@ export function createLook(palette: Palette): Look {
     uRidge: colors(palette.ridge),
     uRidgeSunward: colors(palette.ridgeSunward),
     uRidgeLit: colors(palette.ridgeLit),
+    uMountain: colors([palette.mountain, palette.mountainSunward, palette.mountainLit]),
     uTreeGreens: { value: treeGreens },
     uWoodGreens: { value: treeGreens.slice(2 * TREE_GREENS) },
     uTreeBark: colors(palette.treeBark),
@@ -337,6 +340,9 @@ export function applyPalette(look: Look, palette: Palette): void {
   setColors(u.uRidge, palette.ridge);
   setColors(u.uRidgeLit, palette.ridgeLit);
   setColors(u.uRidgeSunward, palette.ridgeSunward);
+  u.uMountain.value[0]!.set(palette.mountain);
+  u.uMountain.value[1]!.set(palette.mountainSunward);
+  u.uMountain.value[2]!.set(palette.mountainLit);
   const greens = u.uTreeGreens.value;
   for (let i = 0; i < TREE_GREENS; i++) {
     greens[i]!.set(palette.treeBroad[i]!);

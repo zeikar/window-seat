@@ -89,7 +89,7 @@ export class HeardFireworks {
     if (!(Math.abs(distance - this.lookedAt) < 100)) {
       this.lookedAt = distance;
       this.show = showNear(seed, distance, heardM);
-      this.tunnels = this.show ? featuresIn(seed, Math.max(0, distance - 150), distance + 250).filter((f) => f.kind === 'tunnel') : [];
+      this.tunnels = this.show ? featuresIn(seed, distance - 150, distance + 250).filter((f) => f.kind === 'tunnel') : [];
     }
     const { show } = this;
     if (show === null) return;

@@ -4,7 +4,7 @@ import { resolveTime } from './render/timeOfDay';
 import { resolveWeather } from './render/weatherSetting';
 import { resolveSeed } from './seed';
 import { copyLink, hourParam, placeParam, shareLink, type SharedView } from './share';
-import { nextStop, stopAt } from './world/line';
+import { nextStop, openingStation, stopAt } from './world/line';
 
 const PAGE = 'https://example.org/window-seat/?seed=9&quality=high&utm_source=x#top';
 const VIEW: SharedView = { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'auto' };
@@ -27,16 +27,20 @@ describe('a link to a place (#255)', () => {
   });
 
   it('names no place or hour where it is not one', () => {
-    for (const bad of ['', '?at=', '?at=x', '?at=-5', '?at=Infinity', '?at=1e30', '?at=NaN']) expect(placeParam(bad), bad).toBeNull();
+    for (const bad of ['', '?at=', '?at=x', '?at=Infinity', '?at=-Infinity', '?at=1e30', '?at=-1e30', '?at=NaN']) expect(placeParam(bad), bad).toBeNull();
     for (const bad of ['', '?hour=', '?hour=noon', '?hour=constructor']) expect(hourParam(bad, DAY_STATIONS), bad).toBeNull();
     expect(placeParam('?at=0')).toBe(0);
   });
 
   it('begins standing at a station when it was made there, and under way anywhere else', () => {
     for (const seed of [3, 7, 11]) {
-      let station = nextStop(seed, 0);
-      for (let i = 0; i < 5; i++, station = nextStop(seed, station.stop)) {
-        expect(stopAt(seed, Math.round(station.stop))).toBe(station);
+      // From the one the ride opens at, before distance 0 (#279).
+      let station = openingStation(seed);
+      expect(station.stop).toBeLessThan(0);
+      for (let i = 0; i < 6; i++, station = nextStop(seed, station.stop)) {
+        const place = placeParam(search(shareLink(PAGE, { ...VIEW, seed, distance: station.stop })))!;
+        expect(place).toBe(Math.round(station.stop));
+        expect(stopAt(seed, place)).toBe(station);
         expect(stopAt(seed, station.stop + 60)).toBeNull();
         expect(stopAt(seed, station.stop - 60)).toBeNull();
       }

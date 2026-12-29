@@ -18,8 +18,12 @@ import {
 } from 'three';
 import {
   CHUNK_LENGTH,
+  CUTTING,
   FIELD_TILE_M,
+  GRASS_CREEP_M,
+  GROUND_TILE_M,
   HILL_WOODS,
+  MIDDLE_BAND_MIN,
   PORTAL_FACE_LATERAL,
   PORTAL_FACE_RISE,
   PORTAL_FACE_TOP,
@@ -38,7 +42,7 @@ import {
   TUNNEL_PORTAL_DEPTH_M,
   TUNNEL_WALL_LATERAL,
 } from '../config';
-import { TUNNEL } from '../palette';
+import { LAND, TUNNEL } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import {
   portalFaceTop,
@@ -52,9 +56,10 @@ import { emptyCaster, type FeatureLayer, type LayerContext, type LayerFactory, t
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { CuttingBanks } from './cuttingMesh';
 import { createGlowMaterial } from './lampGlow';
+import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { INK_LEVELS } from './post/edges';
 import { WET_GLSL } from './rain/wet';
-import { CELL_HASH_GLSL } from './relief';
+import { CELL_HASH_GLSL, CREEP_GLSL } from './relief';
 import { createOutline, createOutlineMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
 
@@ -473,6 +478,9 @@ flat varying vec3 vKey;
 // Where it is stone (1), its place on the face (along it, up it), and how far in from its edge (m).
 varying float vStone;
 varying vec3 vFace;
+// How far in from the nearer end of its cutting (m); far in, on a hill.
+varying float vIn;
+${SHADOW_VERTEX_GLSL}
 #endif
 ${HILL_GLSL}
 
@@ -481,8 +489,7 @@ void main() {
     // The sun's side as the trees' cards take it (render/vegetation/treeCards.ts).
     vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
     vKey.x *= modelMatrix[0].x;
-  #endif
-  #ifdef WOODED_HILL
+    vIn = 1000.0;
     if (aLateral < -1.5) {
       // A cutting's bank (render/cuttingMesh.ts), written out: its normal, how far under its coping where it is stone, else its shade.
       vec4 seen = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
@@ -490,6 +497,8 @@ void main() {
       gl_Position = projectionMatrix * seen;
       vNormalW = mat3(modelMatrix) * vec3(aAlong, sqrt(max(1.0 - dot(aAlong, aAlong), 0.0)));
       vStone = aLateral < -9.0 ? 2.0 : 0.0;
+      vIn = normal.x;
+      sunShadowVertex((modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz, vNormalW, -seen.z);
       vOnHill = vec3(position.xy, -position.z);
       vFace = vec3(position.xy, vStone > 0.5 ? -10.0 - aLateral : aLateral + 2.0);
       return;
@@ -498,6 +507,10 @@ void main() {
   if (aLateral < 0.0) {
     // A portal's face (portalGeometry).
     vec4 at = instanceMatrix * vec4(position, 1.0);
+    #ifndef WOODED_HILL
+      // In a shadow map a cutting's bank goes into the ground before its ragged end: it would shade the grass between its tongues.
+      if (aLateral < -1.5) at.y -= 1.0 - smoothstep(${f(CUTTING.end.raggedM)}, ${f(CUTTING.end.raggedM + 3)}, normal.x);
+    #endif
     vec4 seen = modelViewMatrix * at;
     vViewPos = seen.xyz;
     gl_Position = projectionMatrix * seen;
@@ -554,11 +567,15 @@ uniform vec3 uBaseColor;
 uniform vec3 uStone;
 uniform float uStoneInk;
 uniform vec3 uGrassTint;
+uniform vec3 uGrassMid;
+uniform vec3 uFieldTint[3];
+uniform vec3 uVergeTint[2];
 uniform sampler2D uMap;
 varying vec3 vNormalW;
 varying vec3 vViewPos;
 varying float vStone;
 varying vec3 vFace;
+varying float vIn;
 // Its place on the hill: along it from the entrance, up from the field, out from the track (m).
 varying vec3 vOnHill;
 flat varying vec3 vKey;
@@ -566,7 +583,9 @@ ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${WET_GLSL}
 ${CELL_HASH_GLSL}
+${CREEP_GLSL}
 ${TREETOPS_GLSL}
+${SHADOW_FRAGMENT_GLSL}
 
 // The facing (#194): courses of dressed stone, each block a tone of its own, under a coping, streaked by
 // the rain that runs down it, with moss down from its top and up from its foot.
@@ -642,7 +661,25 @@ vec3 grassAt(vec3 at, vec3 n) {
 
 void main() {
   vec3 n = normalize(vNormalW);
-  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0));
+  // At its ends a cutting's bank runs out into the verge (render/worldMaterials.ts): patch by patch it is the same grass, and
+  // it stops in tongues ragged with the grain, for under the trees and in their shade the ground beside it is another.
+  float grown = 0.0;
+  float sunLit = 1.0;
+  // The slope as from above, its sheer foot as from the line.
+  vec2 lies = n.y < 0.3 ? vOnHill.xy : vOnHill.xz;
+  float tuft = vIn < 900.0 ? 1.5 * texture2D(uMap, lies * 0.11).g - 0.75 : 0.0;
+  vec3 verge = vec3(0.0); // palette-guard: not a colour
+  if (vIn < ${f(CUTTING.end.raggedM + CUTTING.end.greenM)}) {
+    vec3 turf = texture2D(uMap, lies * ${f(1 / GROUND_TILE_M)}).rgb * uGrassTint;
+    float in0 = vIn - ${f(CUTTING.end.raggedM)} * (0.1 + 0.85 * creep(vOnHill.x + vOnHill.z)) + 4.0 * (turf.g - uGrassMid.g);
+    if (in0 < 0.0) discard;
+    grown = 1.0 - smoothstep(0.0, ${f(CUTTING.end.greenM)}, in0 - 1.5 - 6.0 * tuft);
+    // It lies in the light the level grass does, and in the shadows that fall on that.
+    sunLit = mix(1.0, sunShadow(), 1.0 - smoothstep(${f(CUTTING.end.raggedM)}, ${f(CUTTING.end.raggedM + CUTTING.end.greenM)}, vIn));
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), grown)); // palette-guard: not a colour
+    verge = mix(uGrassMid, turf, 0.75) * mix(0.72, 1.04, smoothstep(-0.14, 0.14, tuft)) * mix(uFieldTint[0], uFieldTint[2], 0.45) * mix(uVergeTint[0], uVergeTint[1], 0.5);
+  }
+  float level = rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) * sunLit;
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
   vec3 color = vec3(0.0); // palette-guard: not a colour
@@ -651,8 +688,8 @@ void main() {
     float moss;
     vec3 base = vStone > 1.5 ? rubbleFace(vFace, moss) : stoneFace(vFace, moss);
     if (moss > 0.0) base = mix(base, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
-    color = base * light + lift;
-    ink = uStoneInk;
+    color = mix(base, verge, grown) * light + lift;
+    ink = uStoneInk * (1.0 - grown);
   } else if (vFace.z < 0.0) {
     // A cutting's bank: bare wet earth where it is steep, between the moss and the grass.
     float bare = 0.0;
@@ -664,8 +701,9 @@ void main() {
     // Its grass is laid along the slope, which only ever rises away from the line: one look at it does for every side.
     if (bare < 1.0) color = mix(uBaseColor * uGrassTint * texture2D(uMap, vec2(vOnHill.x, vOnHill.y + vOnHill.z) * ${f(1 / FIELD_TILE_M)}).rgb * (1.0 + vFace.z) * light + lift, color, bare);
     // Between its ferns moss in cushions, and hollows gone dark.
-    float tuft = 1.5 * texture2D(uMap, vOnHill.xz * 0.11).g - 0.75;
     color *= mix(vec3(0.5, 0.62, 0.72), vec3(1.25, 1.12, 0.8), smoothstep(-0.14, 0.14, tuft)); // palette-guard: not a colour
+    // Farther in, under the trees, the floor beside it is no verge.
+    color = mix(color, verge * light + lift, grown * (1.0 - smoothstep(${f(MIDDLE_BAND_MIN)}, ${f(MIDDLE_BAND_MIN + GRASS_CREEP_M.forest)}, vOnHill.z)));
   } else {
     // Its woods, seen between and over its cards (world/hillWoods.ts): rows of treetops by height, as the window sees them.
     // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
@@ -679,10 +717,10 @@ void main() {
       color = wood < 1.0 ? mix(color, tops, wood) : tops;
     }
   }
-  // A cutting's stones and moss are wet by the rain (render/rain/wet.ts).
+  // A cutting's stones and moss are wet by the rain (render/rain/wet.ts); where it is the verge's grass, as that is.
   if (uWet > 0.0) {
     float stony = step(1.5, vStone);
-    color = soaked(color, uWet * step(0.5, stony + step(vFace.z, -0.001)), mix(0.3, 1.0, stony));
+    color = soaked(color, uWet * (1.0 - 0.5 * grown) * step(0.5, stony + step(vFace.z, -0.001)), mix(mix(0.3, 1.0, stony), WET_GRASS, grown));
   }
   // The depth edges' mask, as a surface's (render/surface.ts).
   gl_FragColor = vec4(applyAtmosphereView(color, vViewPos), 1.0 - ink * (1.0 + gl_FragCoord.w));
@@ -838,7 +876,8 @@ class TunnelHillLayer implements FeatureLayer<ChunkDescription> {
 
 /** The hill's ground, and the stone that faces it beside a portal and the portal itself: one program. */
 function hillMaterial(context: LayerContext): ShaderMaterial {
-  return new ShaderMaterial({
+  // The ends of a cutting's bank lie in the sun's shadows, as the grass they run out into does.
+  return receiveShadows(context.look, new ShaderMaterial({
     name: 'tunnel-hill',
     uniforms: {
       ...skyColorUniforms(context.look),
@@ -846,6 +885,7 @@ function hillMaterial(context: LayerContext): ShaderMaterial {
       uStone: { value: new Color(TUNNEL.portal) },
       uStoneInk: { value: INK_LEVELS.solid },
       uMap: { value: context.textures.grass },
+      uVergeTint: { value: LAND.verge.map((c) => new Color(c)) },
       // The broadleaved trees' greens of the hour, the same colours as the cards'.
       ...treetopUniforms(context.look, { value: context.look.uniforms.uTreeGreens.value.slice(0, TREE_GREENS) }),
     },
@@ -854,7 +894,7 @@ function hillMaterial(context: LayerContext): ShaderMaterial {
     fragmentShader: HILL_FRAGMENT,
     // An open shell, with no far side under it: the slopes the sun lights cast its shadow.
     shadowSide: FrontSide,
-  });
+  }));
 }
 
 /** The same in the sun's shadow maps (#55): its own vertex shader, depth only. */

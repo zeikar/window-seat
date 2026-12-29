@@ -16,10 +16,11 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { CRUISE_SPEED, DPR_CAP, MAX_DRAWN_PIXELS, VIEW_WIDEST } from '../config';
+import { CRUISE_SPEED, DPR_CAP, MAX_DRAWN_PIXELS, REFRESH_CALLBACKS, VIEW_WIDEST } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
+import { FrameClock } from './frameClock';
 import { Sun } from './light/Sun';
 import { createGradeUniforms } from './post/grade';
 import { createLook } from './toon';
@@ -180,6 +181,25 @@ describe('Engine', () => {
     expect(engine.draw).toHaveBeenCalledTimes(5);
     expect(engine.clock.tick).toHaveBeenCalledTimes(5);
     expect(feed.frame).toHaveBeenCalledTimes(5);
+  });
+
+  it("leaves the callbacks that measure the display undrawn, and unseen by auto quality, but for the last (#276)", () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const clock = new FrameClock({ fpsCap: 60, maxDt: 0.1, earlyToleranceMs: 4, resyncMs: 1 });
+    clock.measure();
+    const feed = { tick: vi.fn(), probe: vi.fn(() => false), frame: vi.fn() };
+    const engine = { isFrozen: false, rafId: 0, feed, frame: () => undefined, clock, draw: vi.fn() };
+    const onFrame = (Engine.prototype as unknown as { onFrame(now: number): void }).onFrame;
+    for (let i = 1; i < REFRESH_CALLBACKS; i++) onFrame.call(engine, i * 10);
+    expect([feed.tick, feed.frame, engine.draw].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+    // 100 Hz: known, and every other refresh drawn from here on, auto told how long they are held.
+    for (let i = 0; i < 5; i++) onFrame.call(engine, (REFRESH_CALLBACKS + i) * 10);
+    expect(feed.tick).toHaveBeenCalledTimes(5);
+    expect(engine.draw.mock.calls).toEqual([[0], [0.02], [0.02]]);
+    expect(feed.frame.mock.calls.map(([, heldMs]) => heldMs as number)).toEqual([20, 20, 20]);
   });
 
   it('holds time in advance while paused: the ride stays put and the update gets dt = 0', () => {

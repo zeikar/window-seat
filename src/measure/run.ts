@@ -139,6 +139,7 @@ class Run {
       hasTimer: this.hasTimer,
       window: this.window,
       drawn: [...this.drawn.values()],
+      display: this.target.engine.clock.pacing,
       short: this.plan.short,
       resized: this.resized,
       hidden: this.hidden,
@@ -294,7 +295,7 @@ class Run {
       engine.measureFrames(null);
       engine.pause();
     }
-    return { gpu: summarize(times), pace: summarizePace(intervals, 1000 / FPS_CAP) };
+    return { gpu: summarize(times), pace: summarizePace(intervals, engine.clock.heldMs || 1000 / FPS_CAP) };
   }
 
   /** Let the page's own auto quality choose, as on a first visit; nothing is stored. */

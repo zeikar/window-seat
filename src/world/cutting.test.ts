@@ -53,4 +53,31 @@ describe('the cuttings in the woods (#197)', () => {
     }
     expect(cut).toBeGreaterThan(1);
   });
+
+  it('run out at both ends: the bank is low where it stops, and its plants come down with it (#273)', () => {
+    const { end, rampM } = CUTTING;
+    const sum = { ends: 0, middle: 0 };
+    const count = { ends: 0, middle: 0 };
+    for (const seed of SEEDS) {
+      for (const c of cuttingsIn(seed, 0, 60_000)) {
+        const where = `seed ${seed}, ${c.x0}`;
+        // Its edge lies anywhere within `raggedM` of the end (render/tunnelLayers.ts): nowhere a step one sees from the seat.
+        for (const x of [c.x0 + end.raggedM, c.x1 - end.raggedM]) {
+          expect(cuttingWall(c, x), where).toBeLessThan(0.45);
+          for (let l = CUTTING.footM; l < CUTTING.outerM; l += 1) expect(cuttingHeight(c, x, l), where).toBeLessThan(0.75);
+        }
+        for (const t of generateCuttingPlants(seed, c.x0, c.x1)) {
+          // Those on the slope: the wall's own go by the wall.
+          if (t.lateral < CUTTING.footM + CUTTING.batterM + 0.1) continue;
+          const within = Math.min(t.x, c.x1 - c.x0 - t.x);
+          const at = within < 9 ? 'ends' : within > rampM ? 'middle' : null;
+          if (!at) continue;
+          sum[at] += t.height;
+          count[at]++;
+        }
+      }
+    }
+    expect(count.ends).toBeGreaterThan(20);
+    expect(sum.ends / count.ends).toBeLessThan((0.8 * sum.middle) / count.middle);
+  });
 });

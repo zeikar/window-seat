@@ -19,7 +19,7 @@ import {
 import { REFERENCE_SEED, REFERENCE_VIEWS } from '../referenceViews';
 import { Ride } from '../sim/Ride';
 import { hash } from '../sim/random';
-import { featureAt, nextStop, segmentFeatures, stopAt, type StationFeature } from './line';
+import { featureAt, nextStop, openingStation, segmentFeatures, stopAt, type StationFeature } from './line';
 import { loopLateral } from './loop';
 import { meetingAt, meetingFront, MeetingWatch, openingDwell, type Meeting, type MeetingKind } from './meetings';
 
@@ -65,9 +65,12 @@ describe('which stations have a meeting', () => {
     expect(all.length / loops).toBeLessThan(0.85);
   });
 
-  it('is never the first station, where the ride opens with its doors about to close', () => {
-    expect(all.filter((m) => m.station.segment === 0)).toEqual([]);
-    expect(SEEDS.filter((seed) => stationOf(seed, 0).loop).length).toBeGreaterThan(5);
+  it('is never the station the ride opens at, its doors about to close, nor the next, where rides once opened', () => {
+    for (const k of [-1, 0]) {
+      expect(SEEDS.filter((seed) => meetingAt(seed, stationOf(seed, k)))).toEqual([]);
+      expect(SEEDS.filter((seed) => stationOf(seed, k).loop).length).toBeGreaterThan(5);
+    }
+    expect(SEEDS.every((seed) => openingStation(seed) === stationOf(seed, -1))).toBe(true);
   });
 
   it('is not the reference view’s, whose platform is judged with nothing before it', () => {
@@ -302,15 +305,16 @@ describe('a ride that a link opens near a station (#275)', () => {
     const at = stopAt(seed, place);
     return new Ride({ distance: place, targetSpeed, stops: (after) => nextStop(seed, after), ...(at ? { startAt: at, startDwell: openingDwell(seed, at) } : {}) });
   }
-  // Big seeds and small ones: a station of each kind of meeting, and one with none.
+  // Big seeds and small ones: a station of each kind of meeting and one with none, and the one a ride opens at, before distance 0.
   const seeds = [1, 7, 911, 0x7fffffff, 0x80000000, 0xffffffff, ...Array.from({ length: 6 }, (_, i) => hash(275, i))];
-  const near = seeds.flatMap((seed) =>
-    [...KINDS, undefined].map((kind) => {
+  const near = seeds.flatMap((seed) => [
+    { seed, station: openingStation(seed) },
+    ...[...KINDS, undefined].map((kind) => {
       let station = nextStop(seed, 5000);
       while (meetingAt(seed, station)?.kind !== kind) station = nextStop(seed, station.stop);
       return { seed, station };
     }),
-  );
+  ]);
 
   for (const [pace, targetSpeed] of [['at the usual speed', CRUISE_SPEED], ['at the slower one of reduced motion', REDUCED_MOTION_SPEED]] as const) {
     it(`stops there, and meets its train as any ride does, from each second of the approach, the stop and the departure, ${pace}`, () => {
@@ -354,6 +358,6 @@ describe('a ride that a link opens near a station (#275)', () => {
 
   it('stands as long as the meeting needs, and only briefly where there is none', () => {
     for (const { seed, station } of near) expect(openingDwell(seed, station)).toBe(meetingAt(seed, station) ? STATION_DWELL_S : OPENING_DWELL_S);
-    for (const seed of seeds) expect(openingDwell(seed, nextStop(seed, 0))).toBe(OPENING_DWELL_S);
+    for (const seed of seeds) expect(openingDwell(seed, openingStation(seed))).toBe(OPENING_DWELL_S);
   });
 });
