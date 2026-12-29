@@ -317,6 +317,8 @@ describe('the village and forest layers', () => {
             if (Math.abs(before.x - t.x) < before.crown + t.crown) expect(Math.abs(depth + mesh.instanceMatrix.array[j * 16 + 2]!)).toBeGreaterThan(CARD_STEPS * depthStep(t.lateral));
           }
           if (t.card === 'bough' || t.card === 'boughShade') expect(Math.abs(at[1]! - t.ground!)).toBeLessThan(0.06);
+          // A bush on a station's rise stands in its turf.
+          else if (t.ground !== undefined) expect(Math.abs(at[1]! - t.ground)).toBeLessThan(0.4);
           else expect(at[1]).toBeLessThanOrEqual(0);
         });
         trees += chunk.middle.trees.length;
