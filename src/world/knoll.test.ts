@@ -106,13 +106,15 @@ describe('the rise behind a great tree', () => {
       for (let c = Math.floor((f.stop - 40) / CHUNK_LENGTH); c <= Math.floor((f.stop + 40) / CHUNK_LENGTH); c++) {
         for (const t of generateChunk(seed, c).middle.stationTrees) trees.push({ ...t, out: (t.x + c * CHUNK_LENGTH - f.stop) * knoll.side });
       }
-      const on = trees.filter((t) => t.out > knoll.from && t.out < knoll.to && t.lateral > knoll.lateral0 && !t.card);
+      // The great tree's own clumps are never turned.
+      const on = trees.filter((t) => t.out > knoll.from && t.out < knoll.to && t.lateral > knoll.lateral0 && (!t.card || t.rotation > 0));
       expect(on.length).toBe(knoll.plants.length);
-      // On its ground, but the small trees well down in it: their leaves begin near the grass, and no bare stem shows against the sky.
+      // On its ground, but the cedar well down in it; and the other small trees are leaves alone: no bare stem shows under the great tree's crown.
       for (const t of on) {
         const sunk = knollHeight(knoll, t.out, t.lateral) - (t.ground ?? 0);
-        if (t.kind === 'broadleaf') expect(sunk).toBeCloseTo(0.3 * t.height);
-        else expect(Math.abs(sunk)).toBeLessThan(0.2);
+        if (t.kind === 'cedar') expect(sunk).toBeCloseTo(0.3 * t.height);
+        else expect(Math.abs(sunk)).toBeLessThan(0.35);
+        expect(t.card).toBe(t.kind === 'broadleaf' ? 'bough' : undefined);
       }
     }
   });

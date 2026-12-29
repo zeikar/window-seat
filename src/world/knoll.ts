@@ -1,4 +1,4 @@
-import { FORECOURT, GREAT_TREE, KNOLL, LOOP_TRACK_SPACING_M, PLATFORM_BACK_LATERAL_M, PLATFORM_HEIGHT_M, STATION_EXIT_OFFSET_M, STATION_YARD_LATERAL_M, TREE_SHAPES } from '../config';
+import { FORECOURT, GREAT_TREE, KNOLL, LOOP_TRACK_SPACING_M, PLATFORM_BACK_LATERAL_M, PLATFORM_HEIGHT_M, STATION_EXIT_OFFSET_M, STATION_YARD_LATERAL_M, TREE_SHAPES, WOOD_CARDS } from '../config';
 import { hash01 } from '../sim/random';
 import type { Tree } from './forests';
 import { landUseIn, type ParcelKind } from './landuse';
@@ -162,19 +162,22 @@ export function knollOf(seed: number, k: number, stop: number, look: StationLook
   const last = steps.at(-1)!;
   const [sin, cos] = [Math.sin(last.turn), Math.cos(last.turn)];
   const gate = { ...steps.find((s) => s.lateral > lateral0 + KNOLL.gateM)!, painted: roll(12) < KNOLL.painted };
-  // About its head a few trees close the sky, and a bush stands at either side of the last stone and one past it; two more break the long slope of the rise's end, the last nearly at its foot.
+  // About its head a few trees close the sky, and a bush stands at either side of the last stone and one past it; two more break the long slope of the rise's end, the last nearly at its foot. And one stands before the foot of each small tree.
   const plants = ([
-    ['broadleaf', tree + 0.7, lateral1 - 1.5, 5.4],
-    ['cedar', tree + 3.1, lateral1 - 1.35, 5.4],
-    ['broadleaf', tree + 5.2, lateral1 - 1.7, 5.8],
+    ['broadleaf', tree + 0.7, lateral1 - 1.5, 3.3],
+    ['cedar', tree + 3.1, lateral1 - 1.35, 6.8],
+    ['broadleaf', tree + 5.2, lateral1 - 1.7, 3.5],
     ['bush', last.out - 1.15 * cos, last.lateral + 1.15 * sin, 1.3],
     ['bush', last.out + 1.3 * cos, last.lateral - 1.3 * sin, 1.5],
     ['bush', last.out + 0.9 * sin, last.lateral + 0.9 * cos, 1.6],
     ['bush', tree + 7.4, lateral0 + 4.6, 1.7],
     ['bush', tree + 9.9, lateral0 + 6.4, 1.9],
+    ['bush', tree + 0.7, lateral1 - 2.1, 1.9],
+    ['bush', tree + 3.1, lateral1 - 1.95, 1.9],
+    ['bush', tree + 5.2, lateral1 - 2.3, 2],
   ] as const).map(([kind, out, lateral, high], i) => {
     const height = high * (0.88 + 0.24 * roll(i));
-    return { kind, out: Math.min(out + (kind === 'bush' && i < 6 ? 0 : 0.7 * (roll(20 + i) - 0.5)), to - 1.2), lateral, height, crown: height * (kind === 'bush' ? 0.7 : TREE_SHAPES[kind].crown), rank: 0.05 + 0.03 * i };
+    return { kind, out: Math.min(out + (kind === 'bush' && i < 6 ? 0 : 0.7 * (roll(20 + (i < 8 ? i : i - 8)) - 0.5)), to - 1.2), lateral, height, crown: height * (kind === 'bush' ? 0.7 : kind === 'broadleaf' ? WOOD_CARDS.bough.wide / 2.12 : TREE_SHAPES.cedar.crown), rank: 0.04 + 0.02 * i };
   });
   return { side, ...own, grid: gridOf(own, steps), foot, steps, gate, plants };
 }
@@ -208,14 +211,17 @@ function stair(own: Ground, back: number, foot: number, near: number, tree: numb
   return steps;
 }
 
-/** How much of a small tree at the head of the stair is down in the ground (a share of its height): its leaves begin near the grass. Bare, its stem would seem to hang from the great tree's leaves before it. */
+/** How much of the cedar at the head of the stair is down in the ground (a share of its height): its leaves begin near the grass. */
 const STEM_SUNK = 0.3;
 
-/** Its trees and bushes as those they are drawn as, `x0` the stop's place in the chunk. */
+/**
+ * Its trees and bushes as those they are drawn as, `x0` the stop's place in the chunk. The broadleaves are clumps like the great tree's own, leaves alone:
+ * under its crown a small tree's bare stem would seem to hang from that, or to stand out of the slope.
+ */
 export const knollTrees = (knoll: Knoll, x0: number): Tree[] =>
   knoll.plants.map(({ kind, out, lateral, height, crown, rank }) => {
-    const sunk = kind === 'broadleaf' ? height * STEM_SUNK : 0.1;
-    return { kind, x: x0 + knoll.side * out, lateral, height, crown, rotation: rank * 40, rank, ground: knollHeight(knoll, out, lateral) - sunk };
+    const sunk = kind === 'cedar' ? height * STEM_SUNK : kind === 'broadleaf' ? height * 0.08 : 0.1;
+    return { kind, ...(kind === 'broadleaf' ? { card: 'bough' as const } : {}), x: x0 + knoll.side * out, lateral, height, crown, rotation: rank * 40, rank, ground: knollHeight(knoll, out, lateral) - sunk };
   });
 
 /** Whether a place along the line (m from the stop) is before it or on it, or within `room` of that. */
