@@ -36,7 +36,8 @@ import { freezeAll, memoBySegment } from './memo';
  *   valley stretch;
  * - zero to CROSSINGS_PER_STRETCH_MAX crossings in each paddies, forest or coast stretch.
  * Segment 0, from distance 0, always has a crossing in its paddies, a tunnel in its mountain
- * and its station inside OPENING_STRETCH_M (config.ts, "The opening stretch").
+ * and its station inside OPENING_STRETCH_M (config.ts, "The opening stretch"). A ride begins at the
+ * station before it (`openingStation`), so all of that lies ahead.
  *
  * No two features overlap, and their extents are at least FEATURE_SPACING_M apart, within a
  * segment and across segment boundaries (every feature keeps at least half the spacing inside
@@ -112,7 +113,7 @@ const SALT_SPAN_LENGTH = 0x7301;
 const SALT_SPAN_AT = 0x7401;
 const SALT_CROSSING_COUNT = 0x7501;
 const SALT_CROSSING_AT = 0x7601;
-/** Such that seed 7's first station, the reference view's, has its doors on the right. */
+/** Such that seed 7's station 0, the reference view's, has its doors on the right. */
 const SALT_DOORS = 0x7702;
 
 type Draft =
@@ -262,6 +263,14 @@ export function nextStop(seed: number, after: number): StationFeature {
       if (f.kind === 'station' && f.stop > after) return f;
     }
   }
+}
+
+/**
+ * The station a ride begins at: the last one before distance 0, segment -1's, so that the opening stretch lies
+ * ahead of every ride (#279).
+ */
+export function openingStation(seed: number): StationFeature {
+  return nextStop(seed, segmentStart(seed, -1));
 }
 
 /** The station a train stands at with its window at `distance` (m), or null: its stop point is within a metre. */

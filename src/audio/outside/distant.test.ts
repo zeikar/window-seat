@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { landUseAt } from '../../world/landuse';
-import { nextStop } from '../../world/line';
+import { nextStop, openingStation } from '../../world/line';
 import { STOP_RATE } from '../stop/kit';
 import { distantFrogs, paddiesRound } from './distant';
 import { DISTANT } from './tone';
 
-/** Some hundred stops of several lines. */
+/** Some hundred stops of several lines, from the one the ride opens at. */
 const STOPS = [1, 2, 7, 42].flatMap((seed) => {
   const at: { seed: number; stop: number }[] = [];
-  while (at.length < 25) at.push({ seed, stop: nextStop(seed, at.at(-1)?.stop ?? 0).stop });
+  while (at.length < 25) at.push({ seed, stop: at.length === 0 ? openingStation(seed).stop : nextStop(seed, at.at(-1)!.stop).stop });
   return at;
 });
 

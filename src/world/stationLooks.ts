@@ -78,7 +78,7 @@ export interface StationLook {
   readonly forecourt: boolean;
 }
 
-/** Stations dealt at a time, and the salts of the deal and of what goes with a make: such that seed 7's first two stations are the ones the reference views were drawn with. */
+/** Stations dealt at a time, and the salts of the deal and of what goes with a make: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
 const DEAL = 2 * STATION_DOORS_BLOCK;
 const SALT_DEAL = 0x5e07;
 const SALT_LOOK = 0xfd740;

@@ -19,7 +19,7 @@ export interface Paddies {
 export function paddiesRound(seed: number, stop: number): Paddies[] {
   const { reach, aside } = DISTANT;
   const ways: { along: number; out: number; near: number; power: number }[] = [];
-  for (const { kind, x0, x1, lateral0, lateral1 } of landUseIn(seed, Math.max(0, stop - reach), stop + reach).parcels) {
+  for (const { kind, x0, x1, lateral0, lateral1 } of landUseIn(seed, stop - reach, stop + reach).parcels) {
     if (kind !== 'paddy') continue;
     const along = Math.min(Math.max(stop, x0), x1) - stop;
     const near = Math.hypot(along, lateral0);

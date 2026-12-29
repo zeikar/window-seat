@@ -4,7 +4,7 @@ import { TREE_PAINT_BUDGET_MS } from './budgets';
 
 // What painting the trees' pictures (#136) costs the start of the ride: not part of the suite. The
 // timing job runs it (`WS_TIMING=1 npx playwright test --project=timing e2e/tree-paint.trend.ts`).
-// Every sample is a page in a browser of its own, so no program is in a cache, at the first station.
+// Every sample is a page in a browser of its own, so no program is in a cache, at the station the ride opens at.
 // - `steps`: each step of the painting, the GPU waited for before and after.
 //   Other work of the page's can land on the GPU meanwhile (the station signs' font arrives then): a
 //   single load's step may stand over its 50 ms for that, so the median of the loads is what the
@@ -14,13 +14,13 @@ import { TREE_PAINT_BUDGET_MS } from './budgets';
 
 const LOADS = Number(process.env.WS_TREE_LOADS ?? 3);
 const FRAMES = 20;
-const WORST = { low: 85, high: 280 };
+const WORST = { low: 372, high: 214 };
 
 interface Start { readonly first: number; readonly frames: number[]; readonly steps: { what: string; pictures: number; ms: number; script?: number; at?: number; idle?: number }[]; readonly font: number }
 
 const median = (v: readonly number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
-// Seed 7, the suite's, and of 400 seeds the one whose first pictures are the most to paint.
+// Seed 7, the suite's, and of 400 seeds the one whose first pictures are the most to paint (texels, #279).
 for (const [quality, seed] of [['low', 7], ['low', WORST.low], ['high', 7], ['high', WORST.high]] as const) {
   test(`painting the trees at the start, ${quality}, seed ${seed}`, async ({ playwright, baseURL, launchOptions }, testInfo) => {
     const load = async (mode: string): Promise<Start> => {

@@ -9,8 +9,8 @@ import { isRealPlace } from './realPlaces';
  * vowel or y.
  *
  * A name is a pure function of (seed, station id). Names that match a prominent real place
- * (`realPlaces.ts`) are re-rolled deterministically, and consecutive stations never share a
- * name. `STATION_NAME_CHARACTERS` is exactly the set of characters the generator can produce;
+ * (`realPlaces.ts`) are re-rolled deterministically, and no station shares its name with the two before
+ * it or the two after: a board shows the names either side of it as well. `STATION_NAME_CHARACTERS` is exactly the set of characters the generator can produce;
  * the Japanese font subset is built from it (scripts/subset-font.ts).
  */
 
@@ -222,17 +222,21 @@ function firstName(seed: number, id: number, avoid: readonly string[]): StationN
   throw new Error('no station name is left after the denylist');
 }
 
+/** The stations (offsets of their ids) whose names a station leaves alone, by its id modulo 4. */
+const LEAVES = [[], [-1, 1], [-2, 2], [-2, -1, 1, 2]] as const;
+
 /**
  * The name of station `stationId` (any safe integer) on the line of `seed`. Deterministic.
- * Even ids take the first acceptable name of their own stream; odd ids also skip their two
- * (even) neighbours' names, so consecutive stations always differ without a chain of lookups.
+ * Any three stations in a row have different names, without a chain of lookups along the line: of every
+ * four, one takes the first acceptable name of its own stream, and the others also skip the names of the stations
+ * up to two away that choose before them: first the other even id, then the odd ids, one after the other. (The
+ * even ids first, for they always did: a name has changed only where it stood two stations on as well, #279.)
  */
 export function stationName(seed: number, stationId: number): StationName {
   assertSeed(seed);
   if (!Number.isSafeInteger(stationId)) throw new RangeError(`station id must be a safe integer: ${stationId}`);
-  if (stationId % 2 === 0) return firstName(seed, stationId, []);
-  const neighbours = [firstName(seed, stationId - 1, []).kanji, firstName(seed, stationId + 1, []).kanji];
-  return firstName(seed, stationId, neighbours);
+  const turn = ((stationId % 4) + 4) % 4;
+  return firstName(seed, stationId, LEAVES[turn]!.map((away) => stationName(seed, stationId + away).kanji));
 }
 
 /** Every name the generator can return: each combination of parts that is not a real place. */

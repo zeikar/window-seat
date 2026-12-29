@@ -14,8 +14,8 @@ import {
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { stretchAt } from '../world/biomes';
-import { featureAt, featuresIn, nextStop } from '../world/line';
-import { hash, hash01 } from './random';
+import { featureAt, featuresIn, nextStop, openingStation } from '../world/line';
+import { hash, hash01, MAX_SEED } from './random';
 import { Ride, type RideState, type StopLookup, type StopTarget } from './Ride';
 
 function run(ride: Ride, steps: number, dt: number): Ride {
@@ -379,9 +379,9 @@ describe('station stops', () => {
     expect(Math.abs(ride.distance - nextStop(seed, ride.distance - 1).stop)).toBeLessThan(1e-6);
   });
 
-  it('starts standing at the first station: at its stop point, STOPPED for the opening dwell, then departs', () => {
+  it('starts standing at the station it opens at: at its stop point, STOPPED for the opening dwell, then departs', () => {
     for (const seed of [7, 9, 0x5eed]) {
-      const first = nextStop(seed, 0);
+      const first = openingStation(seed);
       const ride = new Ride({ distance: 123, speed: 5, startAt: first, stops: line(seed) });
       // At the stop point (the window's centre at the platform's middle, inside the platform), at rest.
       expect(ride.distance).toBe(first.stop);
@@ -415,9 +415,9 @@ describe('station stops', () => {
     }
   });
 
-  it('starts at the first station the same way at 60 Hz and 120 Hz, and holds the dwell while paused', () => {
+  it('starts at a station the same way at 60 Hz and 120 Hz, and holds the dwell while paused', () => {
     const seed = 7;
-    const first = nextStop(seed, 0);
+    const first = openingStation(seed);
     const a = new Ride({ startAt: first, stops: line(seed) });
     const b = new Ride({ startAt: first, stops: line(seed) });
     run(a, 60 * 30, 1 / 60);
@@ -434,8 +434,8 @@ describe('station stops', () => {
     expect(c.dwellRemaining).toBeCloseTo(OPENING_DWELL_S - 1 / 60, 9);
   });
 
-  it('departs a start at the first station towards the reduced-motion speed', () => {
-    const first = nextStop(7, 0);
+  it('departs a start at a station towards the reduced-motion speed', () => {
+    const first = openingStation(7);
     const ride = new Ride({ startAt: first, targetSpeed: REDUCED_MOTION_SPEED, stops: line(7) });
     runUntil(ride, 1 / 60, (r) => r.state === 'RUNNING', OPENING_DWELL_S + 60);
     expect(ride.speed).toBe(REDUCED_MOTION_SPEED);
@@ -444,7 +444,8 @@ describe('station stops', () => {
   it('put down anywhere along the line goes on as the ride that came there: braking, or drawing away, near a station (#275)', () => {
     for (const targetSpeed of [CRUISE_SPEED, REDUCED_MOTION_SPEED, SPEED_MAX]) {
       for (const seed of [3, 7, 0x9e3779b9, 0xdeadbeef]) {
-        const station = nextStop(seed, 5000);
+        // One of them the station a ride opens at, before distance 0 (#279).
+        const station = seed === 7 ? openingStation(seed) : nextStop(seed, 5000);
         const came = new Ride({ distance: station.stop - 900, targetSpeed, stops: line(seed) });
         const seen = new Set<RideState>();
         while (came.distance < station.stop + 900) {
@@ -487,25 +488,28 @@ describe('station stops', () => {
     expect([ride.state, ride.speed]).toEqual(['RUNNING', CRUISE_SPEED]);
   });
 
-  it('fits the braking loss and the dwell in the opening stop reserve', () => {
-    // Braking from cruise at a takes v/a and covers v²/2a, which cruising covers in v/2a.
+  it('fits the opening dwell, what pulling away and braking lose, and the dwell in the opening stop reserve', () => {
+    // Braking from cruise at a takes v/a and covers v²/2a, which cruising covers in v/2a; pulling away the same.
     const brakingLoss = CRUISE_SPEED / (2 * STATION_BRAKE_DECEL);
-    expect(brakingLoss + STATION_DWELL_S).toBeLessThanOrEqual(OPENING_STOP_RESERVE_S);
+    const departingLoss = CRUISE_SPEED / (2 * STATION_DEPART_ACCEL);
+    expect(OPENING_DWELL_S + departingLoss + brakingLoss + STATION_DWELL_S).toBeLessThanOrEqual(OPENING_STOP_RESERVE_S);
   });
 
-  it('passes a crossing, a village stretch and a tunnel and stops at a station within 300 s, for 200 seeds (Done when)', () => {
+  it('from where the page opens it, passes a crossing, a village stretch and a tunnel and stops at a station within 300 s, for 200 seeds small and big (Done when, #279)', () => {
     let worst = 0;
     for (let i = 0; i < 200; i++) {
-      const seed = hash(i, 0x5eed, 26);
-      const ride = new Ride({ stops: line(seed) });
-      const time = runUntil(ride, 1 / 60, (r) => r.state === 'STOPPED', OPENING_STOP_BY_S);
+      const seed = i < 20 ? i : i < 40 ? MAX_SEED + 20 - i : hash(i, 0x5eed, 26);
+      const opening = openingStation(seed);
+      const ride = new Ride({ startAt: opening, stops: line(seed) });
+      const time =
+        runUntil(ride, 1 / 60, (r) => r.state === 'DEPARTING', OPENING_STOP_BY_S) + runUntil(ride, 1 / 60, (r) => r.state === 'STOPPED', OPENING_STOP_BY_S);
       expect(time, `seed ${seed}`).toBeLessThanOrEqual(OPENING_STOP_BY_S);
       worst = Math.max(worst, time);
       const d = ride.distance;
       const station = featureAt(seed, d);
       expect(station?.kind, `seed ${seed}`).toBe('station');
       expect(windowInside(d, station as StopTarget), `seed ${seed}`).toBe(true);
-      const passed = featuresIn(seed, 0, d).filter((f) => f.end <= d);
+      const passed = featuresIn(seed, opening.end, d).filter((f) => f.end <= d);
       expect(passed.some((f) => f.kind === 'crossing'), `seed ${seed}`).toBe(true);
       expect(passed.some((f) => f.kind === 'tunnel'), `seed ${seed}`).toBe(true);
       const village = stretchAt(seed, d).stretch;

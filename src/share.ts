@@ -14,7 +14,7 @@ export const PLACE_PARAM = 'at';
 /** And the one with the hour the passing day begins in, which goes on from there. */
 export const HOUR_PARAM = 'hour';
 
-/** The farthest a link begins (m): a hundred hours' ride. */
+/** The farthest a link begins (m), either way: a hundred hours' ride. A ride opens a little before distance 0. */
 const FARTHEST_M = 1e7;
 
 /** The place `?at=` begins the ride at (m), or null where it names none. */
@@ -22,7 +22,7 @@ export function placeParam(search: string): number | null {
   const value = new URLSearchParams(search).get(PLACE_PARAM)?.trim();
   if (!value) return null;
   const place = Number(value);
-  return Number.isFinite(place) && place >= 0 && place <= FARTHEST_M ? place : null;
+  return Math.abs(place) <= FARTHEST_M ? place : null;
 }
 
 /** The hour of `hours` that `?hour=` names, by its place among them, or null. */
@@ -48,7 +48,7 @@ export function shareLink(href: string, { seed, distance, time, hour, weather }:
   url.search = '';
   url.hash = '';
   url.searchParams.set(SEED_PARAM, String(seed));
-  url.searchParams.set(PLACE_PARAM, String(Math.max(0, Math.round(distance))));
+  url.searchParams.set(PLACE_PARAM, String(Math.round(distance)));
   url.searchParams.set(TIME_PARAM, time);
   if (time === 'auto') url.searchParams.set(HOUR_PARAM, hour);
   url.searchParams.set(WEATHER_PARAM, weather);
