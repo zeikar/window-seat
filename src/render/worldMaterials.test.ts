@@ -5,6 +5,7 @@ import { getBakedTextures } from './bake';
 import { CREEP_GLSL, creep } from './relief';
 import { createLook } from './toon';
 import { RICE_ROWS_GLSL } from './vegetation/riceRows';
+import { GROVE_FLOOR } from './villages';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
 
@@ -49,5 +50,14 @@ describe('ground material', () => {
     expect(Math.min(...at)).toBeLessThan(0.25);
     expect(Math.max(...at)).toBeGreaterThan(0.75);
     for (const c of at) expect(c >= 0 && c <= 1).toBe(true);
+  });
+
+  it('keeps the light on a bamboo grove’s floor, which it darkens under the cedars (#297)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const [from, to] = /float grove = step\((\d\.\d+), vShade\) \* step\(vShade, (\d\.\d+)\)/.exec(shader)!.slice(1).map(Number) as [number, number];
+    const dark = Number(/step\((\d\.\d+), vShade\) \* smoothstep\(WOOD_FLOOR_FROM/.exec(shader)![1]);
+    expect(0.5).toBeLessThan(from);
+    expect(from < GROVE_FLOOR && GROVE_FLOOR < to).toBe(true);
+    expect(dark > to && dark < 1).toBe(true);
   });
 });

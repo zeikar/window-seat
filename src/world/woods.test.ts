@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cuttingsIn, groundAt } from './cutting';
-import { CUTTING, WOOD_CARDS, WOOD_MANTLE, WOOD_WALLS, WOODS } from '../config';
+import { CUTTING, GROVE_MANTLE, WOOD_CARDS, WOOD_MANTLE, WOOD_WALLS, WOODS } from '../config';
 import { biomeWeights } from './biomes';
 import { generateForest, isWall, woodOf } from './forests';
 import { chunkStart, generateChunk } from './generate';
@@ -241,7 +241,39 @@ describe('the woods (#197)', () => {
     expect(edges).toBeGreaterThan(5);
   });
 
-  it('darken the floor under the dark ones alone', () => {
+  it('of bamboo thin out at both ends in lower culms and bushes, and hide where the wall ends (#297)', () => {
+    let ends = 0;
+    for (const seed of [...SEEDS, 11, 1999]) {
+      const [from, to] = [chunkStart(0), chunkStart(120)];
+      for (const p of landUseIn(seed, from, to).parcels) {
+        if (p.x0 <= from || p.x1 >= to || woodOf(seed, p) !== 'bamboo') continue;
+        const trees = generateForest(seed, p.x0, p.x1).filter((t) => t.lateral > p.lateral0 && t.lateral < p.lateral1);
+        const walls = trees.filter((t) => t.card === 'caneWall');
+        const canes = trees.filter((t) => t.card === 'cane');
+        for (const side of [0, 1]) {
+          const inFrom = (t: { x: number }): number => (side === 0 ? t.x : p.x1 - p.x0 - t.x);
+          const end = walls.map((t) => ({ t, at: inFrom(t) - (t.height * WOOD_CARDS.caneWall.wide) / 2 })).sort((a, b) => a.at - b.at)[0];
+          // Where a crossing or another feature takes this end it stands back from it, or where the row before hides it.
+          if (!end || end.at > 5) continue;
+          ends++;
+          expect(end.at, `${seed} ${p.x0} ${side}`).toBeGreaterThan(GROVE_MANTLE.closeM.wall);
+          const before = canes.filter((t) => t.lateral < end.t.lateral && t.lateral > end.t.lateral - 4.5 && inFrom(t) < 9);
+          expect(before.some((t) => inFrom(t) - t.crown < end.at && inFrom(t) + t.crown > end.at), `${seed} ${p.x0} ${side}`).toBe(true);
+          expect(Math.min(...before.map((t) => t.height)), `${seed} ${p.x0} ${side}`).toBeLessThan(6);
+          if (parcelRow(p) > 0) continue;
+          // And one by the line does so all the way out.
+          const near = trees.filter((t) => inFrom(t) < 9 && !isWall(t.card));
+          const low = near.filter((t) => t.card === 'cane' && t.height < WOOD_CARDS.cane.heightM[0]);
+          expect(low.length, `${seed} ${p.x0} ${side}`).toBeGreaterThan(5);
+          expect(Math.max(...low.map((t) => t.lateral)) - Math.min(...low.map((t) => t.lateral)), `${seed} ${p.x0} ${side}`).toBeGreaterThan(12);
+          expect(near.some((t) => t.under), `${seed} ${p.x0} ${side}`).toBe(true);
+        }
+      }
+    }
+    expect(ends).toBeGreaterThan(30);
+  });
+
+  it('darken the floor under the dark ones alone, and tell a grove’s from a plantation’s', () => {
     let dark = 0;
     let light = 0;
     for (let k = 0; k < 120; k++) {
@@ -249,6 +281,8 @@ describe('the woods (#197)', () => {
         if (s.cover !== 'forest') expect(s.dark === undefined || s.cover === 'grove').toBe(true);
         else if (s.dark) dark++;
         else light++;
+        expect(s.grove === undefined || s.dark).toBe(true);
+        if (s.cover === 'forest') expect(s.grove ?? false).toBe(woodAt(7, chunkStart(k) + (s.parcelX0 + s.parcelX1) / 2) === 'bamboo');
         if (s.cover === 'forest') expect(s.dark ?? false).toBe(isDark(woodAt(7, chunkStart(k) + (s.parcelX0 + s.parcelX1) / 2)));
       }
     }

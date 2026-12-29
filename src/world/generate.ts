@@ -159,6 +159,8 @@ export interface GroundStrip {
   shade: number;
   /** The floor of a wood that closes like a wall (world/woods.ts): no sun comes in to it. */
   dark?: true;
+  /** The floor of a bamboo grove: of the dark ones, but the light comes down to it through the leaves. */
+  grove?: true;
   x0: number;
   x1: number;
   lateral0: number;
@@ -457,8 +459,9 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
     const x0 = Math.max(box.x0, 0);
     const x1 = Math.min(box.x1, length);
     if (x1 <= x0) return;
+    const wood = woodOf(seed, p, start);
     const { lateral0, lateral1 } = box;
-    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), ...(isDark(woodOf(seed, p, start)) ? { dark: true } : {}), x0, x1, lateral0, lateral1 });
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), ...(wood === 'bamboo' ? { dark: true, grove: true } : isDark(wood) ? { dark: true } : {}), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
     if (p.shrine) {
