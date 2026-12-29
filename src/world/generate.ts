@@ -19,7 +19,7 @@ import {
   WIRE_OFFSETS,
   WIRE_SAG_RATIO,
 } from '../config';
-import { assertSeed, fractalNoise1D, hash01, valueNoise1D } from '../sim/random';
+import { assertSeed, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
 import { generateBeachThings } from './beachThings';
 import { generateCoastFeatures, type CoastPart } from './coastFeatures';
@@ -35,6 +35,8 @@ import type { FarmThing, Greenhouse } from './farmland';
 import { generateFieldPlants } from './crops';
 import { generateFieldThings, type FieldThing } from './fieldThings';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
+import { mountainShare, withMountains } from './mountains';
+import { plainRidge } from './ridges';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
 import { cuttingsIn, generateCuttingPlants, type Cutting } from './cutting';
@@ -176,6 +178,8 @@ export interface RidgeLayer {
    * difference, across the chunk's ends as well as inside it, so neighbouring chunks agree.
    */
   slopes: number[];
+  /** How far the ridge is a mountain (0–1; world/mountains.ts, mountainShare) at each height. */
+  raised: number[];
 }
 
 /** The biome weights at chunk-local `x`. */
@@ -287,8 +291,6 @@ const SALT_EMBANKMENT = 0x3001;
 const SALT_PARCEL_SHADE = 0x4901;
 /** Where a paddy strays in the turn of the rice's stages. */
 const SALT_PADDY_STAGE = 0x4902;
-const SALT_RIDGE = 0x5001;
-const SALT_RIDGE_SWELL = 0x5801;
 /** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
 const VERGE_MIN_M = 0.01;
 
@@ -503,19 +505,15 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
 }
 
 /**
- * Height of far ridge layer `layer` at a world distance (m): its noise between the layer's
- * heights, its rise swelling and sinking over long stretches where it has a `swell`, scaled
- * by `ridgeScale` (world/coast.ts), so ridges come down to the coast in headlands, and raised in the
- * mountain biome round tunnels (world/tunnel.ts, mountainRidgeScale): between
- * minHeight · ridgeScale and maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
+ * Height of far ridge layer `layer` at a world distance (m): the plain's own (world/ridges.ts), raised in the mountain biome
+ * round tunnels (world/tunnel.ts, mountainRidgeScale), passing over into a range of mountains along the stretches that have
+ * one (world/mountains.ts), and all of it scaled by `ridgeScale` (world/coast.ts), so ridges and mountains come down to the
+ * coast in headlands. Away from the ranges it lies between minHeight · ridgeScale and
+ * maxHeight · ridgeScale · (1 + MOUNTAIN_RIDGE_RAISE[layer]).
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
-  const spec = RIDGE_LAYERS[layer];
-  if (!spec) throw new RangeError(`no ridge layer ${layer}`);
-  const n = fractalNoise1D(seed, SALT_RIDGE + layer * 0x100, distance / spec.wavelength);
-  const { swell } = spec;
-  const rise = swell ? swell.low + (1 - swell.low) * valueNoise1D(seed, SALT_RIDGE_SWELL + layer * 0x100, distance / swell.wavelength) : 1;
-  return (spec.minHeight + (spec.maxHeight - spec.minHeight) * n * rise) * ridgeScale(seed, distance, layer) * mountainRidgeScale(seed, layer, distance);
+  const plain = plainRidge(seed, layer, distance) * mountainRidgeScale(seed, layer, distance);
+  return withMountains(seed, layer, distance, plain) * ridgeScale(seed, distance, layer);
 }
 
 function generateRidges(seed: number, start: number, length: number): RidgeLayer[] {
@@ -525,7 +523,8 @@ function generateRidges(seed: number, start: number, length: number): RidgeLayer
     const heights: number[] = [];
     for (let i = 0; i <= count; i++) heights.push(at(i));
     const slopes = heights.map((_, i) => ((heights[i + 1] ?? at(count + 1)) - (heights[i - 1] ?? at(-1))) / (2 * spec.step));
-    return { layer, depth: spec.depth, step: spec.step, heights, slopes };
+    const raised = heights.map((_, i) => mountainShare(seed, layer, start + i * spec.step));
+    return { layer, depth: spec.depth, step: spec.step, heights, slopes, raised };
   });
 }
 

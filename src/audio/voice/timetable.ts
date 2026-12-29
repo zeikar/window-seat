@@ -7,7 +7,8 @@ import { GUARD_LEAD_S, OPENING_GUARD_LEAD_S } from '../stop/scene';
 /*
  * When the crew are heard (pure). A cue is given in the one frame in which its moment passes, and
  * only if the frames before it were seen too: a ride that has jumped, or a sound that comes back, is
- * told nothing it has missed.
+ * told nothing it has missed. Only the arrival waits: for the crew's radio to end, should it be speaking at
+ * that moment (#277).
  */
 
 /** What is heard of the crew: the guard before a station, before the doors shut, and at the station the ride opens at; their radio. */
@@ -134,9 +135,13 @@ export class Timetable {
   /** Gives `cue` if its moment is now: once, if it is there to be heard, and if nothing else is being said. */
   private pass(cue: Cue, left: number, length: number): Cue | null {
     const before = this.left[cue];
+    const due = before > 0 && left <= 0 && length > 0;
+    // A rider who speeds up brings the arrival into the radio. It is wanted more than any other line, so its moment
+    // has not passed until the radio is over, or there is no time left for it (`length` is 0).
+    if (due && this.speaking > 0 && cue === 'arrival') return null;
     // Once its moment has passed it stays passed, though the train slows down again.
     this.left[cue] = before <= 0 ? before : left;
-    if (!(before > 0 && left <= 0) || length <= 0 || this.speaking > 0) return null;
+    if (!due || this.speaking > 0) return null;
     this.speaking = length;
     return cue;
   }

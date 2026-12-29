@@ -1,5 +1,5 @@
 import { hash01 } from '../sim/random';
-import { BandPass, runningGain, Softener, TAU, type Noise } from './dsp';
+import { BandPass, noiseGain, runningGain, Softener, TAU, type Noise } from './dsp';
 import { createPlace, Placed, placeAt, type Placing } from './place';
 import { EARS, KNOCK, type Blow } from './tone';
 import { AXLES, type HeardAxle } from './train';
@@ -38,6 +38,7 @@ export class AxleVoice {
   private swell = 0;
   private struck = 0;
   private readonly strike: number;
+  private readonly white: number;
   private readonly lid: Softener;
 
   constructor(
@@ -52,6 +53,7 @@ export class AxleVoice {
     this.bursts = KNOCK.bursts.map((part) => new BandPass(part.hz, BURST_Q, rate));
     this.again = KNOCK.bursts.map((part) => new BandPass(part.hz, BURST_Q, rate));
     this.burstDecay = Float64Array.from(KNOCK.bursts, (part) => Math.exp(-1 / (part.decay * rate)));
+    this.white = noiseGain(rate);
     // What comes from further off comes in softer.
     this.strike = 1 - Math.exp(-1 / (KNOCK.attack * (1 + axle.loss / 12) * rate));
     this.lid = new Softener(KNOCK.soft, rate);
@@ -82,7 +84,7 @@ export class AxleVoice {
     }
     for (let b = 0; b < BURSTS; b++) {
       const part = KNOCK.bursts[b]!;
-      this.burst[b] = level * part.level * top ** heightOf(part.hz) * (1 + spread.part * own(24 + b));
+      this.burst[b] = level * part.level * top ** heightOf(part.hz) * (1 + spread.part * own(24 + b)) * this.white;
     }
     this.swell = 0;
     this.struck = 0;

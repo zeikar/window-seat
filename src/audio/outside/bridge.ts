@@ -1,5 +1,5 @@
 import { BOGIE_AXLE_SPACING, BRIDGE_SPAN_MAX_M } from '../../config';
-import { approach, BandPass, Noise, runningGain, smoothstep, Softener } from '../dsp';
+import { approach, BandPass, Noise, noiseGain, runningGain, smoothstep, Softener } from '../dsp';
 import { createPlace, placeAt } from '../place';
 import { EARS, LOSS } from '../tone';
 import { BOGIES } from '../train';
@@ -24,6 +24,7 @@ function girder({ start, end }: Span): number {
 /** A bridge without ballast, under the train: each bogie sets its girders humming from the moment it is on. */
 export class Bridge {
   private readonly noises: readonly Noise[];
+  private readonly white: number;
   private readonly webs: readonly (readonly BandPass[])[];
   private readonly softs: readonly Softener[];
   private readonly blowBand: BandPass;
@@ -43,6 +44,7 @@ export class Bridge {
     seed: number,
   ) {
     this.noises = [new Noise(seed ^ 0x4f6cdd1d), new Noise(seed ^ 0x19d699a5)];
+    this.white = noiseGain(rate);
     this.webs = [-1, 1].map((side) => BRIDGE.webs.map(({ hz, q }, i) => new BandPass(hz * (1 + side * (i % 2 ? 0.5 : -0.5) * BRIDGE.apart), q, rate)));
     this.softs = this.noises.map(() => new Softener(BRIDGE.soft, rate));
     this.blowBand = new BandPass(BRIDGE.abutment.hz, BRIDGE.abutment.q, rate);
@@ -70,7 +72,7 @@ export class Bridge {
     this.meet(bridges, distance, speed);
     if (Math.max(toLeft, toRight, this.onLeft, this.onRight, this.blow, this.blowNow) < STILL) return;
 
-    const rolling = BRIDGE.rolling * runningGain(speed) ** BRIDGE.growth;
+    const rolling = BRIDGE.rolling * runningGain(speed) ** BRIDGE.growth * this.white;
     const leftBy = (toLeft - this.onLeft) / block;
     const rightBy = (toRight - this.onRight) / block;
     for (let i = 0; i < block; i++) {
@@ -111,7 +113,7 @@ export class Bridge {
       for (const { start, end } of bridges) {
         if (!((last < start && at >= start) || (last < end && at >= end))) continue;
         const uneven = 1 - BRIDGE.abutment.uneven * Math.abs(this.blowNoise.next());
-        this.blow = Math.max(this.blow, BRIDGE.abutment.level * SHARES[bogie]!.loudness * runningGain(speed) * uneven);
+        this.blow = Math.max(this.blow, BRIDGE.abutment.level * SHARES[bogie]!.loudness * runningGain(speed) * uneven * this.white);
       }
     }
   }

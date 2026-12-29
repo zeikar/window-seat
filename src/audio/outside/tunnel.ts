@@ -1,5 +1,5 @@
 import { TRAIN_LENGTH_M, TRAVEL_SCREEN_X } from '../../config';
-import { approach, BandPass, Noise, runningGain, Softener, TAU } from '../dsp';
+import { approach, BandPass, Noise, noiseGain, runningGain, Softener, TAU } from '../dsp';
 import type { Moment } from './moment';
 import { coverAll, type Span } from './scenery';
 import { TUNNEL } from './tone';
@@ -68,6 +68,7 @@ export class Lining {
 /** A tunnel heard from inside the train: its lining gives back the train's sound, and the air it shuts in booms. */
 export class Tunnel {
   private readonly noises: readonly Noise[];
+  private readonly white: number;
   private readonly bands: readonly (readonly BandPass[])[];
   private readonly softs: readonly Softener[];
   private readonly lining: Lining;
@@ -90,6 +91,7 @@ export class Tunnel {
     seed: number,
   ) {
     this.noises = [new Noise(seed ^ 0x1b56c4e9), new Noise(seed ^ 0x7a1f36d5)];
+    this.white = noiseGain(rate);
     this.bands = this.noises.map(() => TUNNEL.roar.map(({ hz, q }) => new BandPass(hz, q, rate)));
     this.softs = this.noises.map(() => new Softener(TUNNEL.soft, rate));
     this.lining = new Lining(rate);
@@ -111,10 +113,10 @@ export class Tunnel {
     if (near < STILL && this.boom < STILL && this.boomNow < STILL) return;
 
     const running = runningGain(speed) ** TUNNEL.growth;
-    // The lining is not even: what it gives back stirs as it goes by.
-    this.stir += (this.noises[0]!.next() - this.stir) * approach((block / rate) * speed, TUNNEL.uneven.metres * 0.35);
+    // The lining is not even: what it gives back stirs as it goes by, by one number a block, and those come faster at a higher rate too.
+    this.stir += (this.noises[0]!.next() * this.white - this.stir) * approach((block / rate) * speed, TUNNEL.uneven.metres * 0.35);
     this.stirred += (this.stir * 6 - this.stirred) * approach((block / rate) * speed, TUNNEL.uneven.metres * 0.35);
-    const roar = running * (1 + TUNNEL.uneven.depth * Math.min(Math.max(this.stirred, -1), 1));
+    const roar = running * (1 + TUNNEL.uneven.depth * Math.min(Math.max(this.stirred, -1), 1)) * this.white;
     const leftBy = (toLeft - this.overLeft) / block;
     const rightBy = (toRight - this.overRight) / block;
     for (let i = 0; i < block; i++) {
@@ -150,7 +152,7 @@ export class Tunnel {
     const last = this.front;
     this.front = front;
     if (!(front - last < 5)) return;
-    const blow = TUNNEL.boom.level * runningGain(speed) ** 2;
+    const blow = TUNNEL.boom.level * runningGain(speed) ** 2 * this.white;
     for (const { start, end } of tunnels) {
       if (last < start && front >= start) this.boom = Math.max(this.boom, blow);
       if (last < end && front >= end) this.boom = Math.max(this.boom, blow * TUNNEL.boom.out);

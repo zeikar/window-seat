@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, RAIN_LANES, SUN_DISC_RADIUS_DEG } from '../config';
+import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, RAIN_LANES, SUN_DISC_RADIUS_DEG } from '../config';
+import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY } from '../palette';
 import { CLOUD_PLACE_SIZE, CloudField, isSoft } from './cloudField';
+import { CLOUD_TEXELS_PER_DEG, CLOUD_TILES, type CloudTile } from './cloudPaint';
 
 type Cloud = ReturnType<CloudField['clouds']>[number];
 /** What the window shows: about 37° either way. */
 const inView = (c: Cloud): boolean => Math.abs(c.azimuth) < 37;
 /** One hour at cruising speed (m). */
 const HOUR_M = CRUISE_SPEED * 3600;
+const TOWERS = CLOUD_LANES.findIndex((lane) => lane.kind === 'tower');
 
 describe('the clouds’ places', () => {
   it('are the same for a seed and a distance, however the ride came there', () => {
@@ -29,14 +32,98 @@ describe('the clouds’ places', () => {
     }
   });
 
-  it('open every ride with a tower in the window', () => {
-    for (let seed = 0; seed < 50; seed++) {
-      const towers = new CloudField(seed).clouds().filter((c) => c.kind === 'tower' && c.azimuth === CLOUD_FIRST_TOWER_DEG);
-      expect(towers, `seed ${seed}`).toHaveLength(1);
-      // Its painted top is a little under its tile's: as high as the window shows whole.
-      expect(towers[0]!.top, `seed ${seed}`).toBeGreaterThan(CLOUD_FIRST_TOWER_TOP_DEG);
-      expect(towers[0]!.top, `seed ${seed}`).toBeLessThan(CLOUD_FIRST_TOWER_TOP_DEG + 1.7);
-    }
+  describe('a ride’s first tower (#274)', () => {
+    const SEEDS = 200;
+    /** The towers in the pool: where each stands, its size and its tile. */
+    const towersOf = ({ count, places, looks }: CloudField): { at: number; foot: number; scale: number; tile: CloudTile }[] =>
+      [...Array(count).keys()]
+        .filter((i) => places[4 * i + 3] === TOWERS)
+        .map((i) => ({ at: places[4 * i]!, foot: places[4 * i + 1]!, scale: places[4 * i + 2]!, tile: CLOUD_TILES[looks[4 * i + 2]!]! }));
+    const firsts = Array.from({ length: SEEDS }, (_, seed) => {
+      const field = new CloudField(seed);
+      const towers = towersOf(field).sort((a, b) => Math.abs(a.at) - Math.abs(b.at));
+      const { at, foot, scale, tile } = towers[0]!;
+      return { seed, field, at, scale, tile, span: (tile.width / CLOUD_TEXELS_PER_DEG) * scale, top: foot + tile.rise * scale };
+    });
+
+    it('always towers in the window, its body whole and its top just under the window’s upper edge', () => {
+      for (const { seed, at, span, scale, top } of firsts) {
+        // Beyond the window's side (35° out) goes less than a third of it, its slope.
+        expect(-35 - (at - span / 2), `seed ${seed}`).toBeLessThan(span / 3);
+        expect(at + span / 2, `seed ${seed}`).toBeLessThan(CLOUD_FIRST_TOWER.rightDeg[1] + 1e-3);
+        // A tower, not a bank: more than twice as high as the hills, whatever its shape.
+        expect(top, `seed ${seed}`).toBeGreaterThan(10.5);
+        expect(top, `seed ${seed}`).toBeLessThan(13.7);
+        expect(span, `seed ${seed}`).toBeLessThan(CLOUD_FIRST_TOWER.spanDeg + 1e-3);
+        // Not so much larger than it was painted that its texels show.
+        expect(scale, `seed ${seed}`).toBeLessThan(1.1);
+      }
+    });
+
+    it('reaches into the picture on a phone held upright, 12° to either side', () => {
+      for (const { seed, at, span } of firsts) expect(at + span / 2 + 12, `seed ${seed}`).toBeGreaterThan(5.9);
+    });
+
+    it('is of any shape, and stands elsewhere and higher or lower from seed to seed', () => {
+      const shapes = CLOUD_TILES.filter((t) => t.kind === 'tower');
+      for (const tile of shapes) expect(firsts.filter((f) => f.tile === tile).length).toBeGreaterThan(SEEDS / shapes.length / 2);
+      const spread = (of: readonly number[]): number => Math.max(...of) - Math.min(...of);
+      expect(spread(firsts.map((f) => f.at))).toBeGreaterThan(15);
+      expect(spread(firsts.map((f) => f.top))).toBeGreaterThan(2.5);
+      // The wide shapes too: of each, a good many stand well apart.
+      for (const tile of shapes) {
+        const places = firsts.filter((f) => f.tile === tile).map((f) => f.at).sort((a, b) => a - b);
+        expect(places[Math.floor(0.9 * places.length)]! - places[Math.floor(0.1 * places.length)]!, `tile ${CLOUD_TILES.indexOf(tile)}`).toBeGreaterThan(8);
+      }
+      // Two rides seldom begin alike.
+      const looks = new Set(firsts.map((f) => `${CLOUD_TILES.indexOf(f.tile)} ${Math.round(f.at / 3)} ${Math.round(f.top)}`));
+      expect(looks.size).toBeGreaterThan(50);
+    });
+
+    it('stands clear of the sun at every hour: whole by day, at golden hour and at dusk, and by the night’s moon still well over the hills, if lower', () => {
+      for (const [hour, { sunAzimuthDeg: azimuth, sunElevationDeg: elevation }] of Object.entries({ day: SUMMER_DAY, golden: GOLDEN_HOUR, dusk: DUSK, night: NIGHT })) {
+        const tops: number[] = [];
+        for (const { seed, field, at, span, scale } of firsts) {
+          const find = (sun?: Parameters<CloudField['clouds']>[0]): Cloud => field.clouds(sun).find((c) => c.kind === 'tower' && Math.abs(c.azimuth - at) < 1e-3)!;
+          const [whole, now] = [find(), find({ azimuth, elevation })];
+          if (hour !== 'night') expect(now.top, `${hour}, seed ${seed}`).toBeCloseTo(whole.top, 6);
+          // The tile's top is a little over the cloud's.
+          tops.push(now.top - 1.1 * scale);
+          if (Math.abs(azimuth - at) < span / 2 && elevation > 0) expect(now.top, `${hour}, seed ${seed}`).toBeLessThan(elevation);
+        }
+        // The hills stand some 4° high.
+        expect(Math.min(...tops), hour).toBeGreaterThan(8);
+        expect(tops.filter((t) => t > 9).length / SEEDS, hour).toBeGreaterThan(0.7);
+      }
+    });
+
+    it('is followed by others: none of its shape or its size for the next hour, and its shape again later', () => {
+      const { pitchDeg, driftDegPerKm } = CLOUD_LANES[TOWERS]!;
+      for (const { seed, tile, scale } of firsts) {
+        // Ridden to and fro by a few places, so that all of them come into the pool.
+        const field = new CloudField(seed);
+        const met = new Set<number>();
+        for (let step = -CLOUD_FIRST_TOWER_ALONE; step <= CLOUD_FIRST_TOWER_ALONE; step++) {
+          field.move((step * pitchDeg * 1000) / driftDegPerKm, 0);
+          for (const other of towersOf(field)) {
+            const place = Math.round(other.at / pitchDeg);
+            if (place === 0 || Math.abs(place) > CLOUD_FIRST_TOWER_ALONE) continue;
+            met.add(place);
+            expect(other.tile, `seed ${seed}, place ${place}`).not.toBe(tile);
+            expect(other.scale, `seed ${seed}, place ${place}`).not.toBe(scale);
+          }
+        }
+        // The next four either way: about an hour's ride and more.
+        expect(met.size).toBe(2 * 4);
+      }
+      const field = new CloudField(7);
+      const later = new Set<CloudTile>();
+      for (let hour = 2; hour < 12; hour++) {
+        field.move(hour * HOUR_M, 0);
+        for (const { tile } of towersOf(field)) later.add(tile);
+      }
+      expect(later).toContain(firsts[7]!.tile);
+    });
   });
 
   it('move on: over an hour every tower in the window has left it, and the hours do not repeat', () => {

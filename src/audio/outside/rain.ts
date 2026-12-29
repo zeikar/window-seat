@@ -1,6 +1,6 @@
 import { STATION_ROOF_FRONT_LATERAL_M, CARRIAGE_WALL_LATERAL } from '../../config';
 import { valueNoise1D } from '../../sim/random';
-import { approach, BandPass, Noise, runningGain, smoothstep, Softener } from '../dsp';
+import { approach, BandPass, Noise, noiseGain, runningGain, smoothstep, Softener, VOICED_RATE } from '../dsp';
 import type { Told } from '../motion';
 import { createPlace, Placed, placeAt } from '../place';
 import { Hiss } from '../rolling';
@@ -23,8 +23,6 @@ export const CLEAR: Air = { overcast: 0, rain: 0, wet: 0, doors: 0 };
 const SILENT = 1e-4;
 /** All of it has rung out this long after the last of it (s). */
 const RINGS_S = 0.4;
-/** The levels are as at this rate; one sample's blow is worth more the longer the sample. */
-const BLOW_RATE = 48_000;
 
 /** Drops that fall by chance, so many a second; the odds of one never depend on the last. */
 class Falls {
@@ -75,7 +73,8 @@ class Patter {
     this.bands = tone.bands.map(({ hz, q }) => new BandPass(hz, q, rate));
     this.soft = new Softener(tone.soft, rate);
     this.placed = new Placed(placeAt(along, out, createPlace()), rate);
-    this.blow = (tone.level * rate) / BLOW_RATE;
+    // One sample's blow is worth more the longer the sample.
+    this.blow = (tone.level * rate) / VOICED_RATE;
   }
 
   /** `drops` a second, each `loud`. */
@@ -119,6 +118,7 @@ class Tick {
   private readonly lid: Softener;
   private readonly placed: Placed;
   private readonly dries: number;
+  /** How loud the noise of one is: by how near it falls, and at any rate alike. */
   private readonly near: number;
 
   constructor(
@@ -133,7 +133,7 @@ class Tick {
     this.pane = pane ? new BandPass(pane.hz, pane.q, rate) : null;
     this.lid = new Softener(hz[1] * 1.6, rate);
     const place = placeAt(along, out, createPlace());
-    this.near = place.level;
+    this.near = place.level * noiseGain(rate);
     this.placed = new Placed(place, rate);
     this.dries = Math.exp(-1 / (dry * rate));
   }

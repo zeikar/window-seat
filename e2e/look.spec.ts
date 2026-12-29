@@ -330,13 +330,53 @@ for (const preset of ['low', 'high'] as const) {
     const problems = watchProblems(page);
     await page.setViewportSize(SMALL_VIEWPORT);
     // Ungraded: the light on the clouds, which the grade then softens on every surface alike.
-    await openView(page, 'paddies', preset === 'low' ? undefined : preset, UNGRADED);
+    // Not at the paddies: a ride's first tower may begin with a slope out past the canvas's side
+    // (#274). By this stop it has drifted wholly onto it.
+    await openView(page, 'facing', preset === 'low' ? undefined : preset, UNGRADED);
     const light = await expectLitCumulus(page, preset);
     await testInfo.attach(`cloud-light-${preset}`, { body: JSON.stringify(light), contentType: 'application/json' });
     console.log(`cloud light at ${preset}: ${JSON.stringify(light)}`);
     expect(problems).toEqual([]);
   });
 }
+
+test('the carriage fills a 32:9 window under a browser’s bars, and a strip of 5:1: the land shows in the window alone', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  await openView(page, 'paddies', undefined, 'time=day');
+  await stopLoop(page);
+  for (const [width, height] of [
+    [1270, 320],
+    [1000, 200],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(([w, h]) => window.__windowSeat!.width === w && window.__windowSeat!.height === h, [width, height] as const, RENDER_WAIT);
+    // Where the picture changes as the land and the sky are put out, column by column.
+    const outside = JSON.parse(
+      await page.evaluate(() => {
+        const h = window.__windowSeat!;
+        const [cols, rows] = [200, 25];
+        h.setWorldVisible(true);
+        const shown = h.sampleGrid(cols, rows);
+        h.setWorldVisible(false);
+        const bare = h.sampleGrid(cols, rows);
+        h.setWorldVisible(true);
+        const changed: number[] = [];
+        for (let x = 0; x < cols; x++) {
+          let n = 0;
+          for (let y = 0; y < rows; y++) for (let c = 0; c < 3; c++) if (Math.abs(shown[(y * cols + x) * 3 + c]! - bare[(y * cols + x) * 3 + c]!) > 2) n++;
+          if (n > 0) changed.push((x + 0.5) / cols);
+        }
+        return JSON.stringify(changed);
+      }),
+    ) as number[];
+    const where = `${width}×${height}: ${outside[0]} to ${outside.at(-1)}`;
+    expect(outside.length, where).toBeGreaterThan(60);
+    expect(outside[0]!, where).toBeGreaterThan(0.25);
+    expect(outside.at(-1)!, where).toBeLessThan(0.75);
+  }
+  expect(problems).toEqual([]);
+});
 
 test("the palette's grade shows the same on both paths: in Low's materials, and on Medium from a LUT baked once", async ({ page }) => {
   const problems = watchProblems(page);

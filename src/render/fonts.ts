@@ -1,4 +1,5 @@
 import stationFontUrl from '../assets/fonts/station-names.woff2?url';
+import { FONT_RETRY } from '../config';
 
 /*
  * The station-name font: a Noto Sans JP Bold subset (SIL OFL 1.1, src/assets/fonts/OFL.txt)
@@ -25,11 +26,13 @@ export type FontFaceConstructor = new (
 ) => FontFaceLike;
 export interface FontSetLike {
   add(font: FontFaceLike): unknown;
+  delete(font: FontFaceLike): unknown;
 }
 
 /**
  * Registers the station-name face with `fonts` (the page's `document.fonts`) and starts
- * loading it. Resolves once the face is ready to draw, and rejects if it fails to load. Async,
+ * loading it. Resolves once the face is ready to draw, and rejects if it fails to load, the face
+ * taken out again: a failed one never loads any more. Async,
  * so a synchronous failure (no `FontFace`, no `document.fonts`) is a rejection too, never a
  * throw that would stop the caller.
  */
@@ -44,9 +47,35 @@ export async function loadStationFont(
     display: 'block',
   });
   fonts.add(face);
-  const loaded = await face.load();
-  stationFontIsLoaded = true;
-  return loaded;
+  try {
+    const loaded = await face.load();
+    stationFontIsLoaded = true;
+    return loaded;
+  } catch (error) {
+    fonts.delete(face);
+    throw error;
+  }
+}
+
+/**
+ * Asks for the station-name face until it comes, so that one lost request does not leave the boards
+ * blank for the visit: again after some seconds, then twice as long each time (FONT_RETRY).
+ * `failed` hears of the first failure alone. Resolves once the face is ready to draw.
+ */
+export async function keepLoadingStationFont(
+  load: () => Promise<unknown>,
+  failed: (error: unknown) => void,
+  wait: (seconds: number) => Promise<unknown> = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
+): Promise<void> {
+  for (let seconds: number = FONT_RETRY.firstS; ; seconds = Math.min(seconds * 2, FONT_RETRY.mostS)) {
+    try {
+      await load();
+      return;
+    } catch (error) {
+      if (seconds === FONT_RETRY.firstS) failed(error);
+    }
+    await wait(seconds);
+  }
 }
 
 let stationFontIsLoaded = false;

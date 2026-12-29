@@ -746,6 +746,38 @@ button.ws-note:focus-visible {
     width: 34px;
   }
 }
+/* A folded phone's cover, a sliver of a window: the speed stands over its unit, and then every button gives a little. */
+@media (max-width: 319px) {
+  #controls {
+    right: 4px;
+    gap: 2px;
+  }
+  .ws-pill .ws-button {
+    width: 30px;
+  }
+  .ws-speed-value {
+    width: 28px;
+    min-width: 0;
+    font-size: 11px;
+    line-height: 13px;
+    letter-spacing: 0;
+  }
+  .ws-menu-row {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 279px) {
+  #controls {
+    right: 2px;
+    gap: 1px;
+  }
+  .ws-button {
+    width: 38px;
+  }
+  .ws-pill .ws-button {
+    width: 24px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   #controls, html.${IDLE_CLASS} #controls, #credit, html.${IDLE_CLASS} #credit, .ws-button, .ws-menu-item, .ws-note, .ws-note[data-gone] {
     transition: none;

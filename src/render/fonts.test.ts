@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { FONT_RETRY } from '../config';
 import {
   type FontFaceLike,
+  keepLoadingStationFont,
   loadStationFont,
   STATION_FONT_FAMILY,
   STATION_FONT_URL,
@@ -19,7 +21,7 @@ describe('loadStationFont', () => {
         return Promise.resolve(this);
       }
     }
-    const face = await loadStationFont({ add: (f) => added.push(f) }, FakeFace, '/window-seat/assets/s-abc.woff2');
+    const face = await loadStationFont({ add: (f) => added.push(f), delete: () => undefined }, FakeFace, '/window-seat/assets/s-abc.woff2');
     expect(added).toEqual([face]);
     expect(made).toEqual([
       {
@@ -30,13 +32,15 @@ describe('loadStationFont', () => {
     ]);
   });
 
-  it('rejects when the face fails to load', async () => {
+  it('rejects when the face fails to load, and takes it out again', async () => {
     class BrokenFace implements FontFaceLike {
       load(): Promise<FontFaceLike> {
         return Promise.reject(new Error('network'));
       }
     }
-    await expect(loadStationFont({ add: () => undefined }, BrokenFace)).rejects.toThrow('network');
+    const kept = new Set<FontFaceLike>();
+    await expect(loadStationFont(kept, BrokenFace)).rejects.toThrow('network');
+    expect(kept.size).toBe(0);
   });
 
   it('rejects, rather than throws, when FontFace or document.fonts is missing', async () => {
@@ -48,15 +52,39 @@ describe('loadStationFont', () => {
         return Promise.resolve(this);
       }
     }
-    const loading = loadStationFont({ add: () => undefined }, ThrowingFace);
+    const loading = loadStationFont(new Set(), ThrowingFace);
     expect(loading).toBeInstanceOf(Promise);
     await expect(loading).rejects.toThrow('FontFace is not supported');
-    const noFonts = undefined as unknown as { add: () => undefined };
+    const noFonts = undefined as unknown as Set<FontFaceLike>;
     await expect(loadStationFont(noFonts, class implements FontFaceLike {
       load(): Promise<FontFaceLike> {
         return Promise.resolve(this);
       }
     })).rejects.toThrow(TypeError);
+  });
+
+  it('is asked for again until it comes, after some seconds and then more seldom, and complains once', async () => {
+    const waits: number[] = [];
+    const complaints: unknown[] = [];
+    let asked = 0;
+    const load = () => (++asked <= 9 ? Promise.reject(new Error(`network ${asked}`)) : Promise.resolve());
+    const wait = (seconds: number) => Promise.resolve(waits.push(seconds));
+    await keepLoadingStationFont(load, (error) => complaints.push(error), wait);
+    expect(asked).toBe(10);
+    expect(waits).toHaveLength(9);
+    expect(waits[0]).toBe(FONT_RETRY.firstS);
+    for (let i = 1; i < waits.length; i++) expect(waits[i]).toBe(Math.min(waits[i - 1]! * 2, FONT_RETRY.mostS));
+    expect(waits.at(-1)).toBe(FONT_RETRY.mostS);
+    expect(complaints).toEqual([new Error('network 1')]);
+  });
+
+  it('is asked for once where it comes at once', async () => {
+    let asked = 0;
+    const never = () => {
+      throw new Error('no wait, no complaint');
+    };
+    await keepLoadingStationFont(() => Promise.resolve(asked++), never, never);
+    expect(asked).toBe(1);
   });
 
   it('points at the WOFF2 subset by default', () => {
