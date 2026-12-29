@@ -2,7 +2,6 @@ import gothicUrl from '../assets/fonts/poster-gothic.woff2?url';
 import minchoUrl from '../assets/fonts/poster-mincho.woff2?url';
 import roundUrl from '../assets/fonts/poster-round.woff2?url';
 import stationFontUrl from '../assets/fonts/station-names.woff2?url';
-import { FONT_RETRY } from '../config';
 import { FACE_FAMILY, type Face as PosterFace } from './posters/print';
 
 /*
@@ -58,27 +57,6 @@ export async function loadStationFont(
   } catch (error) {
     fonts.delete(face);
     throw error;
-  }
-}
-
-/**
- * Asks for a face until it comes, so that one lost request does not leave the boards or the
- * advertisements without words for the visit: again after some seconds, then twice as long each time (FONT_RETRY).
- * `failed` hears of the first failure alone. Resolves once the face is ready to draw.
- */
-export async function keepLoadingFont(
-  load: () => Promise<unknown>,
-  failed: (error: unknown) => void,
-  wait: (seconds: number) => Promise<unknown> = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
-): Promise<void> {
-  for (let seconds: number = FONT_RETRY.firstS; ; seconds = Math.min(seconds * 2, FONT_RETRY.mostS)) {
-    try {
-      await load();
-      return;
-    } catch (error) {
-      if (seconds === FONT_RETRY.firstS) failed(error);
-    }
-    await wait(seconds);
   }
 }
 

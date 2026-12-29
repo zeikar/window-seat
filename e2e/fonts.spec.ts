@@ -114,3 +114,41 @@ test('the advertisements are printed at their full size while a face of theirs i
   answer();
   await postersPrinted(page);
 });
+
+// Six of them have a figure (#291), drawn by a chunk of its own.
+test('the advertisements hang on plain grounds while their figures’ drawings do not load, and with the figures when they do, in a paused ride too', async ({ page, baseURL }) => {
+  await page.setViewportSize(SMALL_VIEWPORT);
+  const asked: string[] = [];
+  let answer = (): void => undefined;
+  const seenGround = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/figures-*.js', async (route) => {
+    asked.push(new URL(route.request().url()).origin);
+    if (asked.length === 1) return route.abort();
+    await seenGround;
+    return route.continue();
+  });
+  const warned: string[] = [];
+  page.on('console', (message) => void (message.type() === 'warning' && message.text().includes('advertisements') && warned.push(message.text())));
+  await page.goto('./?seed=4&freeze=500');
+  await page.waitForFunction(() => window.__windowSeat?.posters.texels === 240, null, RENDER_WAIT);
+  await page.keyboard.press('Space');
+  /** The colours of the ramune, over the left of the window, and of the day ticket, over the right. */
+  const seen = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      const sheet = (x: number): string => h.readPixels(Array.from({ length: 48 }, (_, i): [number, number] => [x + (i % 12) * 0.004, 0.015 + Math.floor(i / 12) * 0.012])).join();
+      return { posters: h.posters, paused: h.paused, ramune: sheet(0.31), dayTicket: sheet(0.65) };
+    });
+  const ground = await seen();
+  expect(ground.paused).toBe(true);
+  expect(ground.posters.printed).toBe(false);
+  expect(ground.posters.sheets.slice(7, 11)).toEqual(['ramune', expect.any(String), expect.any(String), 'dayTicket']);
+  expect(warned).toEqual([expect.stringContaining('figures did not load')]);
+  answer();
+  await postersPrinted(page);
+  const figures = await seen();
+  expect(figures.paused).toBe(true);
+  expect(figures.ramune).not.toBe(ground.ramune);
+  expect(figures.dayTicket).not.toBe(ground.dayTicket);
+  expect(asked).toEqual(Array(2).fill(new URL(baseURL!).origin));
+});

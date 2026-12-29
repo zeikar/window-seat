@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FONT_RETRY } from '../config';
 import {
   type FontFaceLike,
-  keepLoadingFont,
   loadPosterFonts,
   loadStationFont,
   POSTER_FONTS,
@@ -63,30 +61,6 @@ describe('loadStationFont', () => {
         return Promise.resolve(this);
       }
     })).rejects.toThrow(TypeError);
-  });
-
-  it('is asked for again until it comes, after some seconds and then more seldom, and complains once', async () => {
-    const waits: number[] = [];
-    const complaints: unknown[] = [];
-    let asked = 0;
-    const load = () => (++asked <= 9 ? Promise.reject(new Error(`network ${asked}`)) : Promise.resolve());
-    const wait = (seconds: number) => Promise.resolve(waits.push(seconds));
-    await keepLoadingFont(load, (error) => complaints.push(error), wait);
-    expect(asked).toBe(10);
-    expect(waits).toHaveLength(9);
-    expect(waits[0]).toBe(FONT_RETRY.firstS);
-    for (let i = 1; i < waits.length; i++) expect(waits[i]).toBe(Math.min(waits[i - 1]! * 2, FONT_RETRY.mostS));
-    expect(waits.at(-1)).toBe(FONT_RETRY.mostS);
-    expect(complaints).toEqual([new Error('network 1')]);
-  });
-
-  it('is asked for once where it comes at once', async () => {
-    let asked = 0;
-    const never = () => {
-      throw new Error('no wait, no complaint');
-    };
-    await keepLoadingFont(() => Promise.resolve(asked++), never, never);
-    expect(asked).toBe(1);
   });
 
   it('points at the WOFF2 subset by default', () => {

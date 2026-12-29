@@ -3,17 +3,22 @@ import { POSTER_FIRST_TEXELS, POSTER_IDLE } from '../../config';
 import type { DrawnOnce } from '../drawnOnce';
 import { PRESETS, type QualityPreset } from '../quality';
 import { atlasSize, cellOf } from './atlas';
+import type { drawFigure } from './figures/figures';
 import { hangPosters } from './hang';
-import { Print, SHEET_WIDTH, type PrintContext } from './print';
-import { SHEET_NAMES, SHEETS, type Sheet, type SheetName } from './sheets';
+import { Print, SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from './print';
+import { hasFigure, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
 
 /*
  * The carriage's advertisements in their one texture. From the first frame the sheets hang there small and
- * wordless, bars in place of their lines. Once the faces have come they are printed again while the page is
- * idle, a sheet at a time, onto a canvas of the preset's size and from it into a texture of its own, which
- * takes the first one's place when all are in it. Without the faces that printing is wordless too. The canvas
- * stays: a lost graphics context takes the sheets from there.
+ * wordless, bars in place of their lines, and six of them without their figures. Once the faces and the figures'
+ * drawings (figures/, a chunk of their own) have come they are printed again while the page is idle, a sheet or a part of a
+ * figure at a time, onto a canvas of the preset's size and from it into a texture of its own, which takes the first one's
+ * place when all are in it. That printing goes without what fails or is long in coming, and another follows when it is there.
+ * The canvas stays: a lost graphics context takes the sheets from there.
  */
+
+/** Draws a sheet's figure, a part a step. */
+type DrawFigure = typeof drawFigure;
 
 export interface PosterSurface {
   readonly image: TexImageSource;
@@ -60,8 +65,8 @@ const whenIdle: WhenIdle = (work) => {
   } else setTimeout(() => work(() => 0), POSTER_IDLE.elseMs);
 };
 
-/** Print a place's sheet into its cell. */
-export function printSheet(context: PrintContext, name: SheetName, place: number, texels: number, words: boolean): void {
+/** Print a place's sheet into its cell, step by step: a figure takes too long for one moment. Without `figures` its sheet is left with its ground. */
+export function* printSheet(context: PrintContext, name: SheetName, place: number, texels: number, words: boolean, figures: DrawFigure | null): Generator<void, void> {
   const { x, y, width, height, gutter } = cellOf(place, texels);
   const scale = texels / SHEET_WIDTH;
   context.save();
@@ -71,8 +76,13 @@ export function printSheet(context: PrintContext, name: SheetName, place: number
   context.clip();
   context.setTransform(scale, 0, 0, scale, x + gutter, y + gutter);
   // Every copy of a sheet is the same one, whatever the line.
-  const print = new Print(context, words, SHEET_NAMES.indexOf(name) + 1);
-  (SHEETS[name] as Sheet).draw(print);
+  const print = new Print(context, words, SHEET_NAMES.indexOf(name) + 1, texels <= POSTER_FIRST_TEXELS);
+  if (hasFigure(name)) {
+    print.ground(print.down(0, SHEET_HEIGHT, ...SHEETS[name].figure.ground));
+    if (figures) yield* figures(context, name);
+    print.onPaper();
+  }
+  SHEETS[name].draw(print);
   print.finish();
   context.restore();
 }
@@ -95,12 +105,13 @@ export class Posters implements DrawnOnce {
   private readonly onHung: (texture: Texture) => void;
   private texels: number;
   private words = false;
-  /** The faces have come or failed: until then the first small printing does. */
+  private figures: DrawFigure | null = null;
+  /** The faces and the figures have come, or are late or have failed: until then the first small printing does. */
   private asked = false;
   /** The texture being printed; one begun later puts it out of date. */
   private next: Texture | null = null;
   private run = 0;
-  private hung: { readonly texels: number; readonly words: boolean } | null = null;
+  private hung: { readonly texels: number; readonly words: boolean; readonly figures: boolean } | null = null;
 
   constructor(
     /** What hangs. */
@@ -117,15 +128,15 @@ export class Posters implements DrawnOnce {
     this.onHung = options.onHung ?? (() => undefined);
     const first = this.surface(...atlasSize(POSTER_FIRST_TEXELS));
     if (!first) return;
-    this.sheets.forEach((name, place) => printSheet(first.context, name, place, POSTER_FIRST_TEXELS, false));
+    this.sheets.forEach((name, place) => [...printSheet(first.context, name, place, POSTER_FIRST_TEXELS, false, null)]);
     texture.image = first.image;
     texture.needsUpdate = true;
-    this.hung = { texels: POSTER_FIRST_TEXELS, words: false };
+    this.hung = { texels: POSTER_FIRST_TEXELS, words: false, figures: false };
   }
 
-  /** Whether the sheets hang with their words, at the preset's size. */
+  /** Whether the sheets hang with their words and figures, at the preset's size. */
   get printed(): boolean {
-    return this.hung !== null && this.hung.words && this.hung.texels === this.texels;
+    return this.hung !== null && this.hung.words && this.hung.figures && this.hung.texels === this.texels;
   }
 
   /** How wide (texels) the sheets that hang were printed. */
@@ -133,15 +144,26 @@ export class Posters implements DrawnOnce {
     return this.hung?.texels ?? 0;
   }
 
-  /** The faces have come: print the words. */
+  /** The faces have come. */
   fontsReady(): void {
     this.words = true;
-    this.printAll();
+    this.come();
   }
 
-  /** The faces have failed or are long in coming: until they do the sheets go without words, but at their full size. */
-  fontsLate(): void {
+  /** The figures' drawings have come. */
+  figuresReady(figures: DrawFigure): void {
+    this.figures = figures;
+    this.come();
+  }
+
+  /** The faces or the figures have failed or are long in coming: until they do the sheets go without them, but at their full size. */
+  late(): void {
     if (!this.asked) this.printAll();
+  }
+
+  /** One printing for both, unless one of them is late. */
+  private come(): void {
+    if (this.asked || (this.words && this.figures)) this.printAll();
   }
 
   setQuality(preset: QualityPreset): void {
@@ -161,11 +183,12 @@ export class Posters implements DrawnOnce {
     const run = ++this.run;
     this.next?.dispose();
     this.next = null;
-    const { texels, words } = this;
-    if (this.hung?.texels === texels && this.hung.words === words) return;
+    const { texels, words, figures } = this;
+    if (this.hung?.texels === texels && this.hung.words === words && this.hung.figures === (figures !== null)) return;
     let surface: PosterSurface | null = null;
     let texture = this.texture;
     let place = 0;
+    let sheet: ReturnType<typeof printSheet> | null = null;
     const work = (left: () => number): void => {
       if (run !== this.run) return;
       if (!surface) {
@@ -175,22 +198,26 @@ export class Posters implements DrawnOnce {
         // Room for them all is work enough for one moment.
         return this.idle(work);
       }
-      // As many as the idle time holds, going by the one before; one at the least.
+      // As many steps as the idle time holds, going by the one before; one at the least.
       let took: number;
       do {
         const from = performance.now();
-        printSheet(surface.context, this.sheets[place]!, place, texels, words);
-        if (this.upload) {
-          const { x, y, width, height } = cellOf(place, texels);
-          this.upload.send(texture, surface.context.getImageData(x, y, width, height), x, y, place === this.sheets.length - 1);
-        }
+        sheet ??= printSheet(surface.context, this.sheets[place]!, place, texels, words, figures);
+        if (sheet.next().done) {
+          if (this.upload) {
+            const { x, y, width, height } = cellOf(place, texels);
+            this.upload.send(texture, surface.context.getImageData(x, y, width, height), x, y, place === this.sheets.length - 1);
+          }
+          sheet = null;
+          place++;
+        } else surface.context.getImageData(0, 0, 1, 1); // a canvas puts its drawing off until it is read, which would leave the last part all of it
         took = performance.now() - from;
-      } while (++place < this.sheets.length && left() > took * 1.5);
+      } while (place < this.sheets.length && left() > took * 1.5);
       if (place < this.sheets.length) return this.idle(work);
       this.texture.dispose();
       this.texture = texture;
       this.next = null;
-      this.hung = { texels, words };
+      this.hung = { texels, words, figures: figures !== null };
       this.onHung(texture);
     };
     this.idle(work);

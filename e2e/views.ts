@@ -66,8 +66,8 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
 }
 
 /**
- * Wait until the carriage's advertisements hang with their words, at the preset's size: they are printed in idle moments once
- * their faces have come, into a texture that is one more until they hang, and then change the picture once.
+ * Wait until the carriage's advertisements hang with their words and figures, at the preset's size: they are printed in idle moments once
+ * those have come, into a texture that is one more until they hang, and then change the picture once.
  */
 export async function postersPrinted(page: Page): Promise<void> {
   await page.waitForFunction(() => window.__windowSeat?.posters.printed, null, RENDER_WAIT);

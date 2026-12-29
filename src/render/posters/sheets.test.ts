@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { typeOf } from '../../../scripts/poster-characters';
-import { SHEET_FOLD, SHEET_HEIGHT, SHEET_WIDTH } from './print';
-import { SHEET_NAMES, SHEETS } from './sheets';
+import { Print, SHEET_FOLD, SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from './print';
+import { SHEET_NAMES, SHEETS, type Sheet } from './sheets';
+
+/** A context that draws nothing. */
+const nowhere = (): PrintContext => new Proxy({} as Record<string, unknown>, {
+  get: (own, key) => own[key as string] ?? (() => ({ width: 0, addColorStop: () => undefined })),
+  set: (own, key, value) => { own[key as string] = value; return true; },
+}) as unknown as PrintContext;
 
 describe('the advertisements', () => {
   it('are some twenty, each a drawing of its own', () => {
@@ -36,6 +42,34 @@ describe('the advertisements', () => {
       // A character whole below the fold: the row over the window shows no more.
       const large = set.filter(({ y, size }) => y - size * 0.88 >= SHEET_FOLD - 4 && size >= 24);
       expect(large.length, large.map(({ text }) => text).join('')).toBeGreaterThanOrEqual(5);
+    });
+
+    it('sets no word on its figure’s face, hair or hands, and has her face in the part an ordinary window shows', () => {
+      const { figure } = SHEETS[name] as Sheet;
+      if (!figure) return;
+      const [left, eyes, right, chin] = figure.face;
+      expect(eyes).toBeGreaterThan(SHEET_FOLD);
+      expect(chin).toBeLessThan(SHEET_HEIGHT);
+      expect(chin - eyes).toBeGreaterThan(60);
+      expect(left).toBeGreaterThan(0);
+      expect(right).toBeLessThan(SHEET_WIDTH);
+      // Her face is in her head, and she has a hand besides.
+      expect(figure.clear.length).toBeGreaterThanOrEqual(2);
+      const [l, t, r, b] = figure.clear[0]!;
+      expect(l <= left && t <= eyes && r >= right && b >= chin).toBe(true);
+      for (const { text, box } of set) for (const part of figure.clear) {
+        expect(box[2] > part[0] && box[0] < part[2] && box[3] > part[1] && box[1] < part[3], `${text} on ${part}`).toBe(false);
+      }
+    });
+
+    it('is the same picture in the small printing of the start as in the full one', () => {
+      // Both have drawn alike from the sheet's chance when the gloss is laid: no cloud and no light jumps as the full one hangs.
+      const [small, full] = [true, false].map((rough) => {
+        const print = new Print(nowhere(), false, 1, rough);
+        (SHEETS[name] as Sheet).draw(print);
+        return print.random.next();
+      });
+      expect(small).toBe(full);
     });
 
     it('gives no telephone number and no address on the web', () => {

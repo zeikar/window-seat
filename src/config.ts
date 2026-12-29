@@ -1719,8 +1719,8 @@ export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
 export const POSTER_GUTTER = 1 / 48;
 export const POSTER_FIRST_TEXELS = 144;
 export const POSTER_IDLE = { waitMs: 120, lateMs: 16, lateShare: 0.25, elseMs: 30 } as const;
-/** How long (s) after the first picture the advertisements wait for their faces before they are printed at full size without words. */
-export const POSTER_FACES_LATE_S = 2;
+/** How long (s) after the first picture the advertisements wait for their faces and their figures before they are printed at full size without what is not there. */
+export const POSTER_LATE_S = 2;
 
 // Sway and rail-joint bump. Both are functions of the distance travelled, scaled by speed.
 //
@@ -1822,8 +1822,8 @@ export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
  */
 export const SOUND_WATCH = { everyS: 1, leastPeak: 1e-6, patience: 3, mostPatience: 60, againS: 5 } as const;
 
-/** The station names' font, where it does not load (render/fonts.ts): asked for again after `firstS`, then twice as long each time, up to `mostS`. */
-export const FONT_RETRY = { firstS: 5, mostS: 300 } as const;
+/** The station names' font and the advertisements' faces and figures, where one does not load (render/loading.ts): asked for again after `firstS`, then twice as long each time, up to `mostS`. */
+export const LOAD_RETRY = { firstS: 5, mostS: 300 } as const;
 
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //

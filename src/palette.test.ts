@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -201,7 +201,7 @@ describe('palette guard', () => {
 
 /** The palette's tables of things' own colours. A new one belongs here only if no hour would paint it otherwise. */
 const OWN_COLOURS = [
-  'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'GLASS_REFLECTION_NIGHT_OPACITY', 'LAMP_LIGHTS', 'POSTER', 'UI_COLORS', 'STATION', 'NOTICES',
+  'NEUTRAL_ALBEDO', 'ALBEDO', 'WATERSIDE', 'CARRIAGE', 'GLASS_TINT_OPACITY', 'TUNNEL', 'GLASS_REFLECTION_MAX_OPACITY', 'GLASS_REFLECTION_NIGHT_OPACITY', 'LAMP_LIGHTS', 'POSTER', 'POSTER_FIGURES', 'UI_COLORS', 'STATION', 'NOTICES',
   'WEAR', 'STATION_BOARD', 'STATION_SWATCHES', 'STATION_BRICK', 'VENDING', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST', 'OTHER_TRAIN', 'BIRD_COLOURS',
   'VERGE', 'YARD_CROP', 'FENCE', 'FIREWORK_LIGHTS',
 ];
@@ -320,6 +320,13 @@ describe('palette', () => {
     for (const [sheet, inks] of Object.entries(POSTER)) {
       for (const [name, c] of Object.entries(inks)) expect(isRgb(c), `${sheet}.${name}`).toBe(true);
       expect(Object.keys(inks).length, sheet).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('gives each figure on them tables of valid inks', () => {
+    const { pen, ...figures } = POSTER_FIGURES;
+    for (const table of [pen, ...Object.values(figures).flatMap((figure) => Object.values(figure))]) {
+      for (const [name, c] of Object.entries(table)) expect(isRgb(c), `${name} ${c}`).toBe(true);
     }
   });
 
