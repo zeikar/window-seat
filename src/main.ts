@@ -8,7 +8,7 @@ import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
-import { loadStationFont } from './render/fonts';
+import { keepLoadingStationFont, loadStationFont } from './render/fonts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
@@ -316,10 +316,12 @@ const pictured = firstPicture(() => engine.frames > 0, (callback) => requestAnim
 void pictured.then(showPicture);
 watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isContextLost(), document, { lost: () => firstPaint.lost(), back: showPicture });
 
-// The station-name font (a Japanese subset) loads in the background, ready for the boards.
-loadStationFont(document.fonts).catch((error: unknown) => {
-  console.warn('window-seat: the station-name font did not load', error);
-});
+// The station-name font (a Japanese subset) loads in the background, ready for the boards, which paint
+// their names once it is there; a stopped loop draws them now.
+void keepLoadingStationFont(
+  () => loadStationFont(document.fonts),
+  (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
+).then(() => engine.redraw());
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
