@@ -106,7 +106,7 @@ const outlineRows = (of: 'up' | 'half' | 'mid'): string => `vec3[](${OUTLINE_NAM
 const FOOT_M = 0.05;
 /** How high up a culm (share of it) its plumes begin (render/vegetation/standPictures.ts, cane). */
 const CANE_BARE = 0.4;
-/** How much of the light a grove's leaves let through to their shaded side: how far its darkest green goes towards its middle one; the next goes half as far. */
+/** How much of the light a grove's leaves let through to their shaded side: how far its second green goes towards its middle one. The darkest, between its plumes, stays as dark as any wood's, or they would run into one sheet. */
 const CANE_THIN = 0.2;
 /** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
 const PLANT_NEARER_M = 0.45;
@@ -262,8 +262,8 @@ void main() {
       vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
       vWood[1] = bloom * (uSunColor + uAmbient);
     }
-    vec3 g0 = mix(uGreens[k], uGreens[k + 2], thin) * tone;
-    vec3 g1 = mix(uGreens[k + 1], uGreens[k + 2], 0.5 * thin) * tone;
+    vec3 g0 = uGreens[k] * tone;
+    vec3 g1 = mix(uGreens[k + 1], uGreens[k + 2], thin) * tone;
     vec3 g2 = uGreens[k + 2] * tone;
     vec3 g3 = uGreens[k + 3] * tone;
     vec3 g4 = uGreens[k + 4] * tone;
@@ -417,7 +417,8 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
   out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bulge * t.crown;
   const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
-  out[o + 9] = dark ? dark[0] : bush ? 0.35 : 0.62;
+  // A young culm's is the lower; over 1.5, as a wood's tall cards all have it (VERTEX).
+  out[o + 9] = dark ? (t.card === 'cane' ? Math.max(dark[0] * Math.min(t.height / WOOD_CARDS.cane.heightM[0], 1), 1.5) : dark[0]) : bush ? 0.35 : 0.62;
   out[o + 10] = dark ? dark[1] : bush ? 0.6 : 0.42;
   out[o + 11] = OUTLINE_NAMES.indexOf(outlineOf(p));
   out[o + 12] = p.x / atlas.width;

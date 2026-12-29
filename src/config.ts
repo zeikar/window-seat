@@ -2991,13 +2991,13 @@ export const WOOD_EDGES = {
 /**
  * A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third.
  * A plantation's `boles` have their shadows from the clear ground `clearM` before it, where no card stands; and the `light`
- * within it, seen whole from the line, is down to `left` of it where it stands farther out than `outM` (m, from and to): across the fields a wood is dark within, all of it down to `dim`. A grove's `light` is so too, but keeps more of it.
+ * within it, seen whole from the line, is down to `left` of it where it stands farther out than `outM` (m, from and to): across the fields a wood is dark within, all of it down to `dim`. A grove's `light` is so too, but keeps more of it; over a cutting its cards stand `sunkM` down into the hill (m).
  * Over a cutting it stands `hill.at` in (m), on the hill's level top (CUTTING.levelM) and not at the hill's far foot, `sunkM` down into it, so that from below the light is a low strip under the boughs; and what stands more than `fromM` in before
  * it stands `close` as far from it as elsewhere, but no nearer than `clearM`; there undergrowth takes the place of the ferns, and in a share of their places `young` cedars, `heightM` high.
  */
 export const WOOD_WALLS = {
   sugi: { card: 'sugiWall', at: [24.5, 13], hill: { at: 14.5, sunkM: 2.8, fromM: 12, close: 0.65, clearM: 1.2, young: { share: 0.36, heightM: [2.5, 8] } }, strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
-  bamboo: { card: 'caneWall', at: [13, 7], strayM: 0.7, light: { outM: [48, 70], left: 0.5 } },
+  bamboo: { card: 'caneWall', at: [13, 7], sunkM: 1.6, strayM: 0.7, light: { outM: [48, 70], left: 0.5 } },
 } as const;
 /** The ends of a wood farther out, beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
@@ -3017,21 +3017,29 @@ export const WOOD_MANTLE = {
 } as const;
 /**
  * A bamboo grove's, as WOOD_MANTLE is a plantation's (#297): culms the lower the nearer its end, their plumes the nearer
- * the ground, and bushes. In every row the wall's end is hidden by a few such `plants`, each `before` it (m).
+ * the ground, and bushes. In every row the wall's end is hidden by a few such `plants`, each so far in from its side (`aside`, m) and `before` it (m); over a
+ * cutting two more (`steps`) stand so at the side of every card of the wall that is `stepM` higher than the next.
+ * All the culms' card is a full-grown clump, bare to half its height. One lower than those stands up to `sunk` of its card down in
+ * the ground, all of that `lowerM` lower: a young one has its leaves from near the ground on.
  */
 export const GROVE_MANTLE = {
   fromM: 3.5, pitchM: 2.9,
+  sunk: 0.3, lowerM: 4,
   closeM: {
-    wall: 2.6,
+    wall: 2.6, stepM: 0.8,
     plants: [
-      { plant: 'cane', inM: [2.2, 2.8], before: [0.8, 1.4], heightM: [4, 5.5] },
-      { plant: 'cane', inM: [3.2, 4], before: [1.6, 2.2], heightM: [6.5, 8] },
-      { plant: 'cane', inM: [4.6, 5.8], before: [0.9, 1.5], heightM: [8.5, 10.5] },
-      { plant: 'under', inM: [2.6, 3.6], before: [2.2, 3], heightM: undefined },
+      { plant: 'cane', aside: [-0.4, 0.5], before: [0.8, 1.4], heightM: [4.2, 5.2] },
+      { plant: 'cane', aside: [-0.1, 0.9], before: [1.6, 2.2], heightM: [6.5, 8] },
+      { plant: 'cane', aside: [1.4, 2.6], before: [0.9, 1.5], heightM: [8.5, 10.5] },
+      { plant: 'under', aside: [-0.3, 0.8], before: [2.2, 3], heightM: undefined },
+    ],
+    steps: [
+      { aside: [-0.3, 0.4], before: [0.8, 1.4], heightM: [9.5, 11] },
+      { aside: [-0.6, 0.2], before: [1.6, 2.2], heightM: [5, 6.5] },
     ],
   },
   files: [
-    { inM: [1.5, 4], young: 0.55, heightM: [2.6, 5.2], else: 'under' },
+    { inM: [1.5, 4], young: 0.55, heightM: [3.8, 5.6], else: 'under' },
     { inM: [4.4, 8], young: 0.75, heightM: [5, 9.5], else: 'under' },
   ],
 } as const;

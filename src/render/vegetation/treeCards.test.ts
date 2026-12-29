@@ -1,6 +1,6 @@
 import { ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS } from '../../config';
+import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import type { FarChunk } from '../ChunkBuilder';
@@ -94,6 +94,20 @@ describe('the painted trees (#136)', () => {
     expect(out[1]).toBeCloseTo(11, 0);
     // The leaves before the wood.
     expect(out[2]).toBeGreaterThan(out[18]!);
+  });
+
+  it('have the shade at a young culm’s foot the lower the lower it is, so that its head stands in the light (#297)', () => {
+    const shade = (height: number): number => {
+      const tree: Tree = { kind: 'bamboo', card: 'cane', x: 12, lateral: 30, height, crown: 0.217 * height, rotation: 0 };
+      const pick = pickTree(tree, 7, 400, pictures, newPick());
+      const out = new Float32Array(16);
+      putCard(tree, pick, pictures[pick.leaves]!, atlas, 0, 0, out, 0);
+      return out[9]!;
+    };
+    expect(shade(12)).toBeCloseTo(WOOD_CARDS.cane.dark[0]);
+    expect(shade(6)).toBeLessThan(0.4 * 6);
+    // Never so low as to be read as a tree's that is no tall card (VERTEX, c.y).
+    expect(shade(3)).toBeGreaterThanOrEqual(1.5);
   });
 
   it('come from pictures that lie in the atlas without overlapping, nor sharing a texel at any level', () => {

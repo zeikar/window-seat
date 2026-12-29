@@ -221,15 +221,16 @@ function sprouts(out: Stroke[], x: number, z: number, rng: Random): void {
   }
 }
 
-const PLUME_UNDER = 0.4;
-/** The plumes at a culm's head: small hanging sprays, light on top, and no darker underneath than leaves the light comes through. */
+/** How much darker a culm’s lowest plume is than its highest: it hangs under all the rest. */
+const PLUME_UNDER = 0.6;
+/** The plumes at a culm's head: small hanging sprays, each light on top and dark below, so that it hangs before the next. */
 function plumes(clumps: Clump[], x: number, y0: number, y1: number, n: number, reach: number, half: number, deep: number, z: number, rng: Random): void {
   for (let k = 0; k < n; k++) {
     const t = n > 1 ? k / (n - 1) : 1;
     const rx = reach * rng.range(0.6, 1) * mix(0.85, 1, 1 - Math.abs(t - 0.5));
     clumps.push({
       x: clamp(x + rng.range(-0.6, 0.6) * reach, -half + rx * 1.25, half - rx * 1.25), y: Math.min(mix(y0, y1, t) + rng.range(-0.015, 0.015), 0.93), z: z + 0.002 * k, rx, ry: rng.range(0.036, 0.052),
-      deep: deep + PLUME_UNDER * (1 - t) * (1 - t), leaf: 0.0095, hang: 0.7, tone: rng.range(-0.06, 0.06), of: { x, y: 0.72, rx: reach * 1.6, ry: 0.32 }, turn: [0.45, 0.6],
+      deep: deep + PLUME_UNDER * (1 - t) * (1 - t), leaf: 0.0095, hang: 0.7, tone: rng.range(-0.1, 0.1), of: { x, y: 0.72, rx: reach * 1.6, ry: 0.32 }, turn: [0.62, 0.5],
     });
   }
 }
@@ -294,7 +295,7 @@ function caneWall(rng: Random): TreePlan {
   for (let i = 0; i < columns; i++) {
     const u = ((i + 0.5) / columns) * 2 - 1;
     const more = (0.6 * Math.sin(u * 5.5 + phase) + 0.4 * Math.sin(u * 13 + 2.3 * phase)) * clamp((0.8 - Math.abs(u)) * 5);
-    upright(strokes, u * (half - 0.035), 0.04, mix(0.64, 0.42, clamp((Math.abs(u) - 0.86) / 0.14)), 0.03, 0.03, half, inside(0.84 + 0.16 * more, 0.5 + 0.1 * more), -1 + 0.0002 * ((i * 7) % columns));
+    upright(strokes, u * (half - 0.035), 0.04, mix(0.64, 0.42, clamp((Math.abs(u) - 0.86) / 0.14)), 0.03, 0.03, half, inside(mix(0.84 + 0.16 * more, 0.42, clamp((Math.abs(u) - 0.76) / 0.18)), 0.5 + 0.1 * more), -1 + 0.0002 * ((i * 7) % columns));
   }
   // Leaves far in, all but light themselves, and the low growth at the grove's far edge.
   for (let i = 0; i < 26; i++) sprays(strokes, across(26, i, 0.5), rng.range(0.3, 0.56), rng.range(0.04, 0.08), rng.range(0.56, 0.74), -0.96 + 0.002 * (i % 9), half, rng);
@@ -314,6 +315,8 @@ function caneWall(rng: Random): TreePlan {
     const top = mix(0.92, 0.6, Math.max(Math.abs(u) - 0.35, 0) / 0.55) - rng.range(0, 0.08);
     plumes(clumps, u * half, 0.54 + rng.range(-0.06, 0.05), top, 6, half * rng.range(0.15, 0.21), half, 0.1, 0.02 * ((i * 4) % 11), rng);
   }
+  // Towards the picture's sides the light goes out behind leaves hanging all the way down: ended at its brightest, it would end along a ruled line.
+  for (const side of [-1, 1]) for (let i = 0; i < 14; i++) sprays(strokes, side * half * rng.range(0.8, 0.95), 0.05 + (0.55 * (i + 0.5)) / 14, rng.range(0.03, 0.055), rng.range(0.3, 0.46), -0.6 + 0.002 * i, half, rng);
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
 }
 
