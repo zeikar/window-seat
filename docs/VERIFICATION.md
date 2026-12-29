@@ -176,7 +176,8 @@ The guard reads the table below, so keep to this format:
   - **The clouds.** [src/render/cloudPaint.test.ts](../src/render/cloudPaint.test.ts) holds their
     pictures: between two hours the light on them is made only of what the two hours light, and
     trimming cuts nothing off. [src/render/cloudField.test.ts](../src/render/cloudField.test.ts)
-    follows three hours' ride: a tower as high as the window shows whole at the start, and none
+    follows three hours' ride: a tower in the window at the start, whole at every hour but under
+    the night's moon, and of another shape, place and height from seed to seed (#274), and none
     that ever reaches the sun, wherever that stands. [e2e/look.spec.ts](../e2e/look.spec.ts)
     reads a tower off the screen: brighter towards the sun, bluer below.
   - **The shade.** [src/render/surface.test.ts](../src/render/surface.test.ts) and

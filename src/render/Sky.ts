@@ -40,7 +40,7 @@ import {
 import { atmosphereUniforms, SKY_VIEW_GLSL } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
 import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, SKY_LANES } from './cloudField';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, trimClouds, type CloudAtlas } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, FIRST_STREAK, STREAK_STRETCH, trimClouds, type CloudAtlas } from './cloudPaint';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { cloudMirrorUniforms, mirrorClouds, type CloudMirrorUniforms } from './water/cloudMirror';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
@@ -201,6 +201,7 @@ void main() {
   // A piece of the sky's sphere, as many degrees wide and high as the cloud was painted.
   vec2 size = aTile.zw * vec2(${glsl(CLOUD_ATLAS_WIDTH / CLOUD_TEXELS_PER_DEG)}, ${glsl(CLOUD_ATLAS_HEIGHT / CLOUD_TEXELS_PER_DEG)}) * aPlace.z;
   if (rain) size.x *= ${glsl(RAIN_STRETCH)};
+  else if (tile >= ${FIRST_STREAK}) size.x *= ${glsl(STREAK_STRETCH)};
   float bottom = aPlace.y - aLook.w * aPlace.z;
   float middle = radians(aPlace.x + uSlid[int(aPlace.w)]);
   // A tower or a bank sinks clear of the sun (render/cloudField.ts, sunkFor).

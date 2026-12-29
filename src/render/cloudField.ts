@@ -1,6 +1,6 @@
-import { CLOUD_FIRST_TOWER_DEG, CLOUD_FIRST_TOWER_TOP_DEG, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, TRAVEL_SCREEN_X, type CloudLane, type RainLane } from '../config';
+import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, TRAVEL_SCREEN_X, type CloudLane, type RainLane } from '../config';
 import { hash01 } from '../sim/random';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, type CloudTile } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, STREAK_STRETCH, type CloudTile } from './cloudPaint';
 
 // Where the clouds stand (#134). Each lane of the sky (config.ts, CLOUD_LANES) is an endless line
 // of places in degrees of azimuth; what stands at a place is a function of the line's seed and the
@@ -83,7 +83,7 @@ class Lane {
   ) {
     this.count = Math.round(360 / spec.pitchDeg);
     this.tiles = tilesOf(spec.kind);
-    this.stretch = isRain(spec) ? RAIN_STRETCH : 1;
+    this.stretch = isRain(spec) ? RAIN_STRETCH : spec.kind === 'streak' ? STREAK_STRETCH : 1;
   }
 
   private draw(k: number, what: number): number {
@@ -101,26 +101,50 @@ class Lane {
   tileAt(k: number): CloudTile {
     const n = this.tiles.length;
     if (n < 3) return this.tiles[modulo(k, n)]!;
-    const free = (j: number): number => Math.floor(this.draw(j, DRAW.tile) * n);
-    if (modulo(k, 2) === 0) return this.tiles[free(k)]!;
-    const before = free(k - 1);
-    const after = free(k + 1);
-    let left = Math.floor(this.draw(k, DRAW.tile) * (before === after ? n - 1 : n - 2));
-    for (let i = 0; ; i++) if (i !== before && i !== after && left-- === 0) return this.tiles[i]!;
+    if (modulo(k, 2) === 0) return this.tiles[this.free(k)]!;
+    return this.tiles[this.pick(k, this.free(k - 1), this.free(k + 1), this.opener(k))]!;
   }
 
-  /** A ride's first tower always stands in the window, as large as it shows whole. */
+  /** The tile of an even place. */
+  private free(k: number): number {
+    return this.pick(k, this.opener(k), -1, -1);
+  }
+
+  /** The tile of the ride's first tower, for the places that may not have it as well; -1 for the rest. */
+  private opener(k: number): number {
+    return this.spec.kind === 'tower' && k !== 0 && Math.abs(k) <= CLOUD_FIRST_TOWER_ALONE ? this.pick(0, -1, -1, -1) : -1;
+  }
+
+  /** The draw of a place from all the tiles but three. */
+  private pick(k: number, a: number, b: number, c: number): number {
+    const n = this.tiles.length;
+    let left = 0;
+    for (let i = 0; i < n; i++) if (i !== a && i !== b && i !== c) left++;
+    left = Math.floor(this.draw(k, DRAW.tile) * left);
+    for (let i = 0; ; i++) if (i !== a && i !== b && i !== c && left-- === 0) return i;
+  }
+
+  /** A ride's first tower always stands in the window (CLOUD_FIRST_TOWER). */
   private opens(k: number): boolean {
     return this.spec.kind === 'tower' && k === 0;
   }
 
   at(k: number): number {
-    if (this.opens(k)) return CLOUD_FIRST_TOWER_DEG;
+    if (this.opens(k)) {
+      const [from, to] = CLOUD_FIRST_TOWER.betweenDeg;
+      const span = (this.tileAt(k).width / CLOUD_TEXELS_PER_DEG) * this.scaleAt(k);
+      return (from + to) / 2 + (this.draw(k, DRAW.jitter) - 0.5) * (to - from - span);
+    }
     return k * this.spec.pitchDeg + (this.draw(k, DRAW.jitter) * 2 - 1) * this.spec.jitterDeg;
   }
 
   scaleAt(k: number): number {
-    if (this.opens(k)) return (CLOUD_FIRST_TOWER_TOP_DEG - this.footAt(k)) / this.tileAt(k).rise;
+    if (this.opens(k)) {
+      const { scale, topDeg, betweenDeg } = CLOUD_FIRST_TOWER;
+      const tile = this.tileAt(k);
+      const whole = Math.min((topDeg - this.footAt(k)) / tile.rise, ((betweenDeg[1] - betweenDeg[0]) * CLOUD_TEXELS_PER_DEG) / tile.width);
+      return Math.min(this.between(scale, k, DRAW.scale), whole);
+    }
     const { share, huge, scale } = this.spec;
     if (this.draw(k, DRAW.there) >= share) return 0;
     return this.between(huge && this.draw(k, DRAW.huge) < huge.share ? huge.scale : scale, k, DRAW.scale);
