@@ -68,6 +68,8 @@ export const CAMERA_FAR_M = 8000;
  * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
  *   the woods on a tunnel's hill (`hill`: near, far) and of the small plants along a river and on a
  *   cutting's slope (`banks`).
+ * - `posters`: how wide (texels) each advertisement in the carriage is printed: a little over what it covers of
+ *   a 1920 px window at the preset's `dprCap`.
  */
 export const QUALITY_PRESETS = {
   low: {
@@ -86,6 +88,7 @@ export const QUALITY_PRESETS = {
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
     trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2], banks: 0.28 },
+    posters: { texels: 240 },
   },
   medium: {
     renderPath: 'hdr',
@@ -103,6 +106,7 @@ export const QUALITY_PRESETS = {
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
     trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
+    posters: { texels: 336 },
   },
   high: {
     renderPath: 'hdr',
@@ -120,6 +124,7 @@ export const QUALITY_PRESETS = {
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
     trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
+    posters: { texels: 432 },
   },
   ultra: {
     renderPath: 'hdr',
@@ -137,6 +142,7 @@ export const QUALITY_PRESETS = {
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
     trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
+    posters: { texels: 576 },
   },
 } as const;
 /**
@@ -1704,8 +1710,17 @@ export const TRAIN_WINDOW_PITCH_M = 5.2;
 export const CABIN_SUN = { benchElevationDeg: 34, benchAcrossDeg: 24, fadeBelowDeg: 5, facing: [0.05, 0.3] } as const;
 /** Outline width (CSS px) of the interior's poles, rails and straps. */
 export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
-/** Seed of the interior's ad posters (abstract, fictional; baked once). */
-export const POSTER_SEED = 7310;
+/**
+ * The carriage's advertisements (render/posters/): the margin round each in their texture, a share of its width; the width (texels) of the
+ * first, wordless printing, which the start waits for; and the longest wait (ms) for an idle moment to
+ * print in, how long it prints at a time where none came (at the least, and as a share of the wait), and
+ * the pause where a browser tells of none.
+ */
+export const POSTER_GUTTER = 1 / 48;
+export const POSTER_FIRST_TEXELS = 144;
+export const POSTER_IDLE = { waitMs: 120, lateMs: 16, lateShare: 0.25, elseMs: 30 } as const;
+/** How long (s) after the first picture the advertisements wait for their faces before they are printed at full size without words. */
+export const POSTER_FACES_LATE_S = 2;
 
 // Sway and rail-joint bump. Both are functions of the distance travelled, scaled by speed.
 //

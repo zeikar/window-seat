@@ -1,5 +1,5 @@
 import { playAsMedia, SoundSetting } from './audio/SoundSetting';
-import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG } from './config';
+import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_FACES_LATE_S } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
@@ -8,7 +8,9 @@ import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
-import { keepLoadingStationFont, loadStationFont } from './render/fonts';
+import { keepLoadingFont, loadPosterFonts, loadStationFont } from './render/fonts';
+import { Posters } from './render/posters/Posters';
+import { posterUpload } from './render/posters/upload';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
@@ -124,6 +126,16 @@ let motion = motionPrefs(prefersReducedMotion(window));
 // leaves the rider's choice and auto's record alone.
 const qualityChoice = measuring ? 'low' : resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
+// The carriage's advertisements (#285): the line's seed hangs them, without their words until the faces come (below). A
+// new printing goes up a sheet at a time, between frames, and changes the night glass's picture of the carriage, and a stopped loop's frame.
+const posters = new Posters(textures.posters, seed, initialPreset, {
+  upload: posterUpload(() => engine.renderer),
+  onHung: (texture) => {
+    carriage.hangPosters(texture);
+    glassReflection.renew();
+    engine.redraw();
+  },
+});
 // The surface material's preset defines, before any surface material is made, and the grass's and the trees';
 // and the sky, its clouds standing where the line's seed puts them.
 setSurfaceQuality(look, initialPreset);
@@ -271,7 +283,7 @@ const tunnels = new TunnelView(
 );
 // Drawn on the GPU once: drawn again if the browser takes the graphics context away and gives it back,
 // the sky's table first, which the sky light captures.
-engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, glassReflection]);
+engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, posters, glassReflection]);
 // The one way to another hour while riding (#152).
 const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection }, firstHour, weather.overcast);
 const atOnce = (): boolean => timeStands || engine.paused || motion.reduced;
@@ -320,10 +332,20 @@ watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isCo
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards, which paint
 // their names once it is there; a stopped loop draws them now.
-void keepLoadingStationFont(
+void keepLoadingFont(
   () => loadStationFont(document.fonts),
   (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
 ).then(() => engine.redraw());
+// The advertisements' faces beside it, for sheets that hang wordless meanwhile: small ones at first, and at
+// their full size where a face fails, or is still not there some seconds into the ride. The first picture never waits for them.
+void keepLoadingFont(
+  loadPosterFonts(document.fonts),
+  (error) => {
+    console.warn('window-seat: the advertisements\' fonts did not load; they are asked for again', error);
+    void pictured.then(() => posters.fontsLate());
+  },
+).then(() => pictured).then(() => posters.fontsReady());
+void pictured.then(() => setTimeout(() => posters.fontsLate(), POSTER_FACES_LATE_S * 1000));
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
@@ -346,6 +368,7 @@ const applyPreset = (preset: QualityPreset): void => {
   setGrassQuality(look, preset);
   setTreeQuality(look, preset);
   rain.setQuality(preset);
+  posters.setQuality(preset);
   engine.setQuality(preset);
   skyLight.setQuality(preset);
   engine.redraw();
@@ -400,7 +423,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather, posters);
 }
 
 function formatStats(stats: FrameTimeStats): string {

@@ -20,7 +20,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
@@ -46,6 +46,7 @@ const collectErrors = (page: Page): string[] => {
 
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
 }
 
 /** Where world points (distance along the line, height, lateral) fall on the canvas now. */

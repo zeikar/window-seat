@@ -9,12 +9,15 @@ import type { RoofFinish } from '../src/world/houseLooks';
 import { landUseIn, parcelRow } from '../src/world/landuse';
 import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { drawFrozen, expectFrozenFramesIdentical, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
+import { drawFrozen, expectFrozenFramesIdentical, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // Villages and forests in the window, for the test seed, found through the debug handle (no
 // hard-coded distances): frozen in a village, tiled roofs stand where the houses are; frozen in
 // a forest, foliage stands where the trees are; frozen where paddies turn into a village, both
 // show, field by field. The frozen frames are attached as screenshots.
+
+// Small: what these look for is metres wide, and they draw many frames.
+test.use({ viewport: SMALL_VIEWPORT });
 
 type Pixel = [number, number, number, number];
 
@@ -29,6 +32,8 @@ const collectErrors = (page: Page): string[] => {
 
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
+  await waitFrames(page, 1);
 }
 
 /** The middle of the first 400 m with nothing but forest on a seed's line. */
@@ -221,7 +226,6 @@ test('frozen in a forest, foliage stands where the trees are', async ({ page }, 
 for (const preset of ['low', 'high'] as const) {
   test(`frozen in a forest on ${preset}, its trees hold still, within their allowance`, async ({ page }, testInfo) => {
     const errors = collectErrors(page);
-    await page.setViewportSize(SMALL_VIEWPORT);
     await page.goto(`./?seed=7&freeze=${forestCore(7)}&quality=${preset}`);
     await ready(page);
     const drawn = await drawFrozen(page);
@@ -309,7 +313,6 @@ test('the panes of the village’s windows hold the sky: brighter and bluer than
   const seed = 7;
   // Looking out at three old houses by the line, their boarded fronts to the window.
   const distance = 2560;
-  await page.setViewportSize({ width: 640, height: 360 });
   await page.goto(`./?seed=${seed}&freeze=${distance}&quality=medium`);
   await ready(page);
   await waitFrames(page, 2);

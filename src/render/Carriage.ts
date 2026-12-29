@@ -21,6 +21,7 @@ import {
   Float32BufferAttribute,
   type Material,
   type PerspectiveCamera,
+  type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -43,7 +44,9 @@ import { createStrapSwing, createSwayPose, strapSwing, swayPose, type StrapSwing
 import type { Strike } from '../world/loop';
 import { CABIN_OPEN, CabinLight, shadeContacts, type CabinOpening, type CabinWall } from './light/cabin';
 import { SHADOW_ONLY_LAYER } from './light/Sun';
-import { MOQUETTE_TILES_PER_SEAT, POSTER_COUNT, posterUv, type BakedTextures } from './bake';
+import { MOQUETTE_TILES_PER_SEAT, type BakedTextures } from './bake';
+import { posterUv } from './posters/atlas';
+import { ROW_PLACES } from './posters/hang';
 import { GLASS_BLENDING } from './post/edges';
 import {
   createOutline,
@@ -57,8 +60,8 @@ import {
 //
 // A commuter car with longitudinal benches, seen across the aisle: the opposite wall with a
 // big round-cornered window (a wide pane and a narrow one), the blue bench below it, grab
-// poles in front, and above, the luggage rack, a rail of hanging straps and a row of ad
-// posters cut off by the top of the view.
+// poles in front, and above, the luggage rack, a rail of hanging straps and a row of
+// advertisements (posters/) cut off by the top of the view.
 //
 // The carriage is a rig: the camera and the interior are its children, so they sway together
 // and the interior holds still on screen while the world outside appears to move. Only the
@@ -124,9 +127,9 @@ export const BENCH = {
   kickInset: 0.14,
 } as const;
 
-/** The luggage rack above the window and the strap rail in front of it. */
+/** The luggage rack above the window: seen from the eye it clears the window's frame, and the posters clear it. */
 const RACK = {
-  height: 2.1,
+  height: 2.08,
   /** Its longitudinal rods, out from the wall, and the front rail. */
   rods: [0.06, 0.11, 0.16, 0.21, 0.26] as const,
   rodRadius: 0.0055,
@@ -138,8 +141,8 @@ const RACK = {
 
 /** The hanging grab straps, in rig-local metres. */
 export const STRAPS = {
-  /** The rail they hang from: height, out from the wall, radius. */
-  railHeight: 2.15,
+  /** The rail they hang from: height, out from the wall, radius. Seen from the eye it lies along the rack's front, so that it crosses neither the posters nor the window. */
+  railHeight: 2.052,
   railOut: 0.42,
   railRadius: 0.012,
   /**
@@ -152,7 +155,7 @@ export const STRAPS = {
   /** One more hangs on the left in a wide window ({@link WIDE_HALF_LENGTH}). */
   wideCount: 16,
   /** The strap band: length, width, thickness. */
-  length: 0.22,
+  length: 0.122,
   width: 0.024,
   thickness: 0.004,
   /** The triangular handle: circumradius and tube radius. */
@@ -175,13 +178,14 @@ export const POLES = {
 
 /** The ad posters: a row along the top of the wall, and one beside the window each side. */
 export const POSTERS = {
-  width: 0.51,
-  height: 0.34,
-  /** The top row: bottom edge above the floor, and the spacing of their centres. */
-  rowBottom: 2.16,
-  rowPitch: 0.6,
-  rowCount: 13,
-  /** As many more at each end in a wide window ({@link WIDE_HALF_LENGTH}): the row begins again. */
+  width: 0.4875,
+  height: 0.325,
+  /** The top row: bottom edge above the floor, just over the rack's front as the eye sees it, and the spacing of their centres. */
+  rowBottom: 2.21,
+  rowPitch: 0.585,
+  /** An even number: the row has a gap in its middle, and with that pitch one behind either grab pole as the eye sees it ({@link POLES}). */
+  rowCount: 14,
+  /** As many more at each end in a wide window ({@link WIDE_HALF_LENGTH}). */
   wideMore: 2,
   /** The two beside the window: centre x either side, and bottom edge. */
   sideX: 2.48,
@@ -475,24 +479,24 @@ function trimParts(ends = false): BufferGeometry[] {
 }
 
 /**
- * Centre x and bottom edge of every poster, and which it is: the top row, then the two beside the window,
- * each its own. Or those of the `ends`: the row going on, from its other end again.
+ * Centre x and bottom edge of every poster, and its place (posters/hang.ts): those of the row an ordinary window has, then the two
+ * beside the window. Or those of the `ends`.
  */
-function posterPlaces(ends = false): [x: number, bottom: number, poster: number][] {
+function posterPlaces(ends = false): [x: number, bottom: number, place: number][] {
   const p = POSTERS;
-  const inRow = (i: number): [number, number, number] => [(i - (p.rowCount - 1) / 2) * p.rowPitch, p.rowBottom, (i + p.rowCount) % p.rowCount];
-  if (ends) return Array.from({ length: p.wideMore }, (_, i) => [inRow(-1 - i), inRow(p.rowCount + i)]).flat();
-  const places = Array.from({ length: p.rowCount }, (_, i) => inRow(i));
-  places.push([-p.sideX, p.sideBottom, p.rowCount], [p.sideX, p.sideBottom, p.rowCount + 1]);
+  const inRow = (place: number): [number, number, number] => [(place - (ROW_PLACES - 1) / 2) * p.rowPitch, p.rowBottom, place];
+  if (ends) return Array.from({ length: p.wideMore }, (_, i) => [inRow(i), inRow(ROW_PLACES - 1 - i)]).flat();
+  const places = Array.from({ length: p.rowCount }, (_, i) => inRow(i + p.wideMore));
+  places.push([-p.sideX, p.sideBottom, ROW_PLACES], [p.sideX, p.sideBottom, ROW_PLACES + 1]);
   return places;
 }
 
-/** The posters: one quad each, mapped to its cell of the baked atlas. */
+/** The posters: one quad each, mapped to its place's cell of their texture. */
 function posterGeometry(): BufferGeometry {
   const p = POSTERS;
-  const sheet = ([cx, bottom, poster]: readonly [number, number, number]): BufferGeometry => {
+  const sheet = ([cx, bottom, place]: readonly [number, number, number]): BufferGeometry => {
     const quad = new PlaneGeometry(p.width, p.height);
-    const [u0, v0, u1, v1] = posterUv(poster % POSTER_COUNT);
+    const [u0, v0, u1, v1] = posterUv(place);
     const uv = quad.getAttribute('uv');
     for (let k = 0; k < uv.count; k++) {
       uv.setXY(k, uv.getX(k) > 0.5 ? u1 : u0, uv.getY(k) > 0.5 ? v1 : v0);
@@ -805,7 +809,7 @@ export class Carriage {
   readonly panels: Mesh;
   readonly seat: Mesh;
   readonly stainless: Mesh;
-  readonly posters: Mesh;
+  readonly posters: Mesh<BufferGeometry, ShaderMaterial>;
   readonly straps: InstancedMesh<BufferGeometry, ShaderMaterial>;
   readonly glass: Mesh;
   /** The current sway pose (read-only outside). */
@@ -934,6 +938,11 @@ export class Carriage {
   /** Sway again as the last {@link update} left it. */
   resume(): void {
     this.update(this.ridden.distance, this.ridden.speed, this.ridden.amount);
+  }
+
+  /** Hang the advertisements printed in `texture` (posters/Posters.ts). */
+  hangPosters(texture: Texture): void {
+    this.posters.material.uniforms.uMap!.value = texture;
   }
 
   /** Draw the wall, the bench and all along them out to a wide window's sides, or only as far as an ordinary one sees. */

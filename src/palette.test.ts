@@ -212,7 +212,7 @@ const LIGHT_WORDS = /sun|sky|haze|shad(?:e|ow)|light|lit(?![a-z])|glow|ambient|m
 /** Those in the tables that are no light of the hour: lamps, what they light (the sash bar's edge to the ceiling's), and a button's highlight. */
 const LAMPS = [
   'CARRIAGE.sashLit',
-  'TUNNEL.lamp', 'TUNNEL.lampGlow', 'POSTER.light', 'UI_COLORS.highlightOpacity', 'STATION.lampHousing', 'STATION.lampTube',
+  'TUNNEL.lamp', 'TUNNEL.lampGlow', 'UI_COLORS.highlightOpacity', 'STATION.lampHousing', 'STATION.lampTube',
   'CROSSING.lampLit', 'CROSSING.lampUnlit', 'CROSSING.lampLight', 'CROSSING.lampShade', 'VILLAGE.windowLit',
   'OTHER_TRAIN.headlamp', 'OTHER_TRAIN.tailLamp', 'STATION_SWATCHES.tailLamp',
 ];
@@ -316,12 +316,11 @@ describe('palette', () => {
     expect(luma(INTERIOR_LIGHT.lit)).toBeGreaterThan(240);
   });
 
-  it('gives the ad posters a small palette of valid colours', () => {
-    const all = [...POSTER.paper, ...POSTER.accent, ...POSTER.ink, POSTER.light];
-    for (const c of all) expect(isRgb(c), `${c}`).toBe(true);
-    expect(POSTER.paper.length).toBeGreaterThanOrEqual(3);
-    expect(POSTER.accent.length).toBeGreaterThanOrEqual(5);
-    expect(new Set(all).size).toBe(all.length);
+  it('gives each advertisement a few printing inks of its own', () => {
+    for (const [sheet, inks] of Object.entries(POSTER)) {
+      for (const [name, c] of Object.entries(inks)) expect(isRgb(c), `${sheet}.${name}`).toBe(true);
+      expect(Object.keys(inks).length, sheet).toBeGreaterThanOrEqual(5);
+    }
   });
 
   it('gives every albedo list valid colours, dark to light', () => {

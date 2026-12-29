@@ -1,6 +1,5 @@
 import {
   ClampToEdgeWrapping,
-  LinearFilter,
   LinearMipmapLinearFilter,
   NoColorSpace,
   PerspectiveCamera,
@@ -8,8 +7,8 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BAKE_SEED, POSTER_SEED } from '../config';
-import { ALBEDO, GOLDEN_HOUR, POSTER } from '../palette';
+import { BAKE_SEED } from '../config';
+import { ALBEDO, GOLDEN_HOUR } from '../palette';
 import {
   bakeCount,
   getBakedTextures,
@@ -17,16 +16,8 @@ import {
   paintGrass,
   paintImages,
   paintMoquette,
-  paintPosters,
   paintSand,
   paintWoodGrain,
-  POSTER_ATLAS_COLUMNS,
-  POSTER_CELL_HEIGHT,
-  POSTER_CELL_WIDTH,
-  POSTER_COUNT,
-  POSTER_TEMPLATES,
-  posterTemplate,
-  posterUv,
   type Raster,
 } from './bake';
 import { bakeWaves } from './bakeMaps';
@@ -138,75 +129,6 @@ describe('seat moquette', () => {
   });
 });
 
-describe('ad posters', () => {
-  it('choose a layout template by a hash of (seed, index): deterministic, varied, seed-dependent', () => {
-    const templates = (seed: number) => Array.from({ length: POSTER_COUNT }, (_, i) => posterTemplate(seed, i));
-    expect(templates(POSTER_SEED)).toEqual(templates(POSTER_SEED));
-    for (const t of templates(POSTER_SEED)) expect(POSTER_TEMPLATES).toContain(t);
-    // A row of them uses several templates.
-    expect(new Set(templates(POSTER_SEED)).size).toBeGreaterThanOrEqual(3);
-    // Across seeds every template turns up, and another seed gives another set.
-    const all = new Set<string>();
-    for (let seed = 0; seed < 20; seed++) for (const t of templates(seed)) all.add(t);
-    expect(all).toEqual(new Set(POSTER_TEMPLATES));
-    expect(templates(POSTER_SEED + 1)).not.toEqual(templates(POSTER_SEED));
-  });
-
-  it('paint the same atlas for a seed, and another for another seed', () => {
-    const a = paintPosters(POSTER_SEED);
-    expect(paintPosters(POSTER_SEED).data).toEqual(a.data);
-    expect(paintPosters(POSTER_SEED + 1).data).not.toEqual(a.data);
-    expect(a.width).toBe(POSTER_CELL_WIDTH * POSTER_ATLAS_COLUMNS);
-    expect(a.height).toBe(POSTER_CELL_HEIGHT * (POSTER_COUNT / POSTER_ATLAS_COLUMNS));
-  });
-
-  it('paint every poster in the poster palette: a paper, bold shapes and text bars', () => {
-    const r = paintPosters(POSTER_SEED);
-    const palette = [...POSTER.paper, ...POSTER.accent, ...POSTER.ink, POSTER.light].map((c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]);
-    for (let i = 0; i < POSTER_COUNT; i++) {
-      const ox = (i % POSTER_ATLAS_COLUMNS) * POSTER_CELL_WIDTH;
-      const oy = Math.floor(i / POSTER_ATLAS_COLUMNS) * POSTER_CELL_HEIGHT;
-      const counts = new Map<number, number>();
-      let onPalette = 0;
-      let total = 0;
-      for (let y = oy; y < oy + POSTER_CELL_HEIGHT; y++) {
-        for (let x = ox; x < ox + POSTER_CELL_WIDTH; x++) {
-          const t = [texel(r, x, y, 0), texel(r, x, y, 1), texel(r, x, y, 2)];
-          total++;
-          const k = palette.findIndex((p) => Math.abs(p[0]! - t[0]!) + Math.abs(p[1]! - t[1]!) + Math.abs(p[2]! - t[2]!) <= 3);
-          if (k >= 0) {
-            onPalette++;
-            counts.set(k, (counts.get(k) ?? 0) + 1);
-          }
-        }
-      }
-      // Flat palette colours everywhere but the antialiased edges between shapes.
-      expect(onPalette / total, `poster ${i}`).toBeGreaterThan(0.9);
-      // At least three colours each covering a visible share: not a blank card.
-      const used = [...counts.values()].filter((n) => n > total * 0.02);
-      expect(used.length, `poster ${i}`).toBeGreaterThanOrEqual(3);
-      // Dark "text" bars somewhere on it (the headline ink or a bold accent).
-      const ink = palette.findIndex((p) => p[0] === ((POSTER.ink[0] >> 16) & 255) && p[1] === ((POSTER.ink[0] >> 8) & 255));
-      expect((counts.get(ink) ?? 0) + (counts.get(ink + 1) ?? 0), `poster ${i} bars`).toBeGreaterThan(0);
-    }
-  });
-
-  it('map each poster to its own cell, inset half a texel', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < POSTER_COUNT; i++) {
-      const [u0, v0, u1, v1] = posterUv(i);
-      expect(u0).toBeGreaterThan(0);
-      expect(v0).toBeGreaterThan(0);
-      expect(u1).toBeLessThan(1);
-      expect(v1).toBeLessThan(1);
-      expect(u1 - u0).toBeCloseTo(1 / POSTER_ATLAS_COLUMNS, 2);
-      seen.add(`${u0},${v0}`);
-    }
-    expect(seen.size).toBe(POSTER_COUNT);
-    expect(posterUv(POSTER_COUNT)).toEqual(posterUv(0));
-  });
-});
-
 describe('baked textures', () => {
   it('are baked once at startup and reused by every material, never re-baked per frame', () => {
     expect(bakeCount()).toBe(0);
@@ -250,12 +172,12 @@ describe('baked textures', () => {
     expect(textures.clouds.wrapS).toBe(ClampToEdgeWrapping);
     expect(textures.dither.colorSpace).toBe(NoColorSpace);
     expect(textures.dither.wrapS).toBe(RepeatWrapping);
-    // The poster atlas: colours, clamped (it does not tile), with no mipmaps, whose smaller
-    // levels would bleed a neighbouring cell into each poster's edge.
+    // The advertisements: colours, clamped, small print with smaller levels against shimmer; blank until they are printed.
     expect(textures.posters.colorSpace).toBe(SRGBColorSpace);
     expect(textures.posters.wrapS).toBe(ClampToEdgeWrapping);
-    expect(textures.posters.generateMipmaps).toBe(false);
-    expect(textures.posters.minFilter).toBe(LinearFilter);
+    expect(textures.posters.generateMipmaps).toBe(true);
+    expect(textures.posters.minFilter).toBe(LinearMipmapLinearFilter);
+    expect(textures.posters.anisotropy).toBeGreaterThan(1);
     expect(textures.grass.minFilter).toBe(LinearMipmapLinearFilter);
   });
 });

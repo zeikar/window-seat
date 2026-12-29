@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { FONT_RETRY } from '../config';
 import {
   type FontFaceLike,
-  keepLoadingStationFont,
+  keepLoadingFont,
+  loadPosterFonts,
   loadStationFont,
+  POSTER_FONTS,
   STATION_FONT_FAMILY,
   STATION_FONT_URL,
   STATION_FONT_WEIGHT,
@@ -69,7 +71,7 @@ describe('loadStationFont', () => {
     let asked = 0;
     const load = () => (++asked <= 9 ? Promise.reject(new Error(`network ${asked}`)) : Promise.resolve());
     const wait = (seconds: number) => Promise.resolve(waits.push(seconds));
-    await keepLoadingStationFont(load, (error) => complaints.push(error), wait);
+    await keepLoadingFont(load, (error) => complaints.push(error), wait);
     expect(asked).toBe(10);
     expect(waits).toHaveLength(9);
     expect(waits[0]).toBe(FONT_RETRY.firstS);
@@ -83,11 +85,44 @@ describe('loadStationFont', () => {
     const never = () => {
       throw new Error('no wait, no complaint');
     };
-    await keepLoadingStationFont(() => Promise.resolve(asked++), never, never);
+    await keepLoadingFont(() => Promise.resolve(asked++), never, never);
     expect(asked).toBe(1);
   });
 
   it('points at the WOFF2 subset by default', () => {
     expect(STATION_FONT_URL).toMatch(/station-names.*\.woff2$/);
+  });
+});
+
+describe('loadPosterFonts', () => {
+  it('loads the three faces at once, and asks again for those alone that did not come', async () => {
+    const asked: string[] = [];
+    let broken = true;
+    class Face implements FontFaceLike {
+      constructor(
+        private readonly family: string,
+        _source: string,
+        readonly descriptors?: FontFaceDescriptors,
+      ) {}
+      load(): Promise<FontFaceLike> {
+        asked.push(`${this.family} ${this.descriptors?.weight}`);
+        return broken && this.family.includes('Mincho') ? Promise.reject(new Error('network')) : Promise.resolve(this);
+      }
+    }
+    const kept = new Set<FontFaceLike>();
+    const load = loadPosterFonts(kept, Face);
+    await expect(load()).rejects.toThrow('network');
+    expect(asked).toEqual(['Window Seat Gothic 100 900', 'Window Seat Mincho 200 900', 'Window Seat Round 700']);
+    expect(kept.size).toBe(2);
+    broken = false;
+    await load();
+    expect(asked.slice(3)).toEqual(['Window Seat Mincho 200 900']);
+    expect(kept.size).toBe(3);
+    for (const { url } of Object.values(POSTER_FONTS)) expect(url).toMatch(/poster-.*\.woff2$/);
+  });
+
+  it('rejects, rather than throws, when FontFace is missing', async () => {
+    // Node has none.
+    await expect(loadPosterFonts(new Set())()).rejects.toThrow(ReferenceError);
   });
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, postersPrinted, SMALL_VIEWPORT } from './views';
 
 const collectErrors = (page: Page): string[] => {
   const errors: string[] = [];
@@ -129,6 +129,7 @@ test('a tab hidden for a long time comes back without the world jumping', async 
   });
   await page.goto('./');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  await postersPrinted(page);
   // It starts standing at a station: ride on through the stop first.
   await departStation(page);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('RUNNING');
@@ -283,6 +284,7 @@ test.describe('the render paths (#46)', () => {
     const errors = pipelineErrors(page);
     await page.goto('./?seed=7&freeze=500&pipeline=hdr');
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+    await postersPrinted(page);
     // SwiftShader has half-float colour targets, so the path is not the fallback.
     expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', samples: 4 });
 

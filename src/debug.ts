@@ -20,11 +20,13 @@ import {
 } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
 import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
+import { treePainter } from './render/forests';
 import type { Hour } from './render/hours';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { LiveHour } from './render/LiveHour';
+import type { Posters } from './render/posters/Posters';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import type { RideState, StopTarget } from './sim/Ride';
@@ -102,6 +104,8 @@ export interface DebugHandle {
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
   readonly bakeTimes: BakeTimes;
+  /** The carriage's advertisements (render/posters/): whether they hang with their words, at the preset's size, how wide those that hang are (texels), and which hangs where. */
+  readonly posters: { readonly printed: boolean; readonly texels: number; readonly sheets: readonly string[] };
   /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
   readonly distance: number;
   readonly speed: number;
@@ -355,6 +359,11 @@ export interface DebugHandle {
    */
   frameDigest(): { width: number; height: number; digest: string };
   /**
+   * Paint at once the trees' pictures still to come, a few a frame over the ride's first ones (render/forests.ts):
+   * each may shift the edge of one in view, its neighbour in the atlas, by a level.
+   */
+  paintTrees(): void;
+  /**
    * The line's next feature of a kind for this seed (world/line.ts, nextFeature): the first that
    * starts at or after `from` (m), as plain data (world distances), or null when none comes
    * within 1000 segments. Freeze there (`?freeze=`) to look at a feature without hard-coding a
@@ -460,6 +469,7 @@ export function installDebugHandle(
   day?: PassingDay,
   dayHours: readonly Hour[] = [],
   weather?: WeatherClock,
+  posters?: Posters,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
@@ -550,6 +560,9 @@ export function installDebugHandle(
     },
     get bakeTimes() {
       return bakeTimes();
+    },
+    get posters() {
+      return { printed: posters?.printed ?? false, texels: posters?.hungTexels ?? 0, sheets: posters?.sheets ?? [] };
     },
     get distance() {
       return engine.ride.distance;
@@ -888,6 +901,10 @@ export function installDebugHandle(
         }
       }
       return out;
+    },
+    paintTrees() {
+      const painter = treePainter(look);
+      painter.paint([...painter.pictures.keys()]);
     },
     frameDigest() {
       engine.renderFrame();
