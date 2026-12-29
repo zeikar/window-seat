@@ -163,6 +163,8 @@ test.describe('grass and rice (#64), on Medium and up', () => {
       const problems = watchProblems(page);
       await page.goto(`./?seed=${REFERENCE_SEED}&freeze=${before}&quality=${preset}`);
       await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+      // The planter before the grass is drawn after the first picture.
+      await postersPrinted(page);
       const arrival = await page.evaluate(() => window.__windowSeat!.simulate(36, 1 / 30).map((s) => s.state));
       expect(arrival).toEqual(['RUNNING', 'BRAKING', 'STOPPED']);
       const where = () => page.evaluate(() => [window.__windowSeat!.rideState, window.__windowSeat!.distance] as const);
