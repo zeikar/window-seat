@@ -697,7 +697,7 @@ export const REDUCED_MOTION_NEAR_DENSITY = 0.5;
 // the distance left to the next stop point is the braking distance at STATION_BRAKE_DECEL, and
 // follows the remaining distance so the window's centre ends at the platform's middle. A train
 // that cannot stop with the whole window inside the platform even at STATION_BRAKE_DECEL_MAX
-// (joining late, or a jump along the line) runs through and plans the next station. Braking
+// (put there at speed, or a jump along the line) runs through and plans the next station. Braking
 // from cruise loses CRUISE_SPEED / (2 · STATION_BRAKE_DECEL) ≈ 13.9 s against cruising on to the
 // stop point; that plus the dwell fits in OPENING_STOP_RESERVE_S (a unit test checks it).
 
@@ -709,7 +709,8 @@ export const STATION_BRAKE_DECEL_MAX = 1.0;
 export const STATION_DWELL_S = 18;
 /**
  * How long it stands at the first station when the page opens (s), for nothing moves until then: the
- * doors stand open, close after about 4 s (#164), and the train is away.
+ * doors stand open, close after about 4 s (#164), and the train is away. Where a link opens the ride at a
+ * station with another train to meet, it stands for STATION_DWELL_S, which the meeting is timed for.
  */
 export const OPENING_DWELL_S = 6;
 /** Constant acceleration away from a station, up to the rider's target speed (m/s²). */
