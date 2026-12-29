@@ -11,6 +11,13 @@ export const DPR_CAP = 2;
  */
 export const MAX_DRAWN_PIXELS = 3200 * 1800;
 export const CAMERA_FOV_DEG = 50;
+/**
+ * The widest the view opens, as width / height: a little more than a browser's window filling a 32:9
+ * monitor, its bars taken off (about 4:1). In a still wider window the picture is as wide and
+ * loses its top and bottom, about the horizon. The carriage is built out to this
+ * (render/Carriage.ts, WIDE_HALF_LENGTH).
+ */
+export const VIEW_WIDEST = 4.2;
 export const CAMERA_NEAR_M = 0.1;
 /** Far plane (m): beyond the sky dome, which holds the clouds beyond the farthest ridges. */
 export const CAMERA_FAR_M = 8000;
@@ -1667,6 +1674,9 @@ export const SOUND_FADE = { inS: 0.15, outS: 0.03 } as const;
  */
 export const SOUND_WATCH = { everyS: 1, leastPeak: 1e-6, patience: 3, mostPatience: 60, againS: 5 } as const;
 
+/** The station names' font, where it does not load (render/fonts.ts): asked for again after `firstS`, then twice as long each time, up to `mostS`. */
+export const FONT_RETRY = { firstS: 5, mostS: 300 } as const;
+
 // Chunk building and streaming (render/ChunkBuilder.ts, render/ChunkStreamer.ts)
 //
 // The builder lays a chunk out in the world group's frame (see "Carriage and camera"): `x`
@@ -1678,7 +1688,8 @@ export const SOUND_WATCH = { everyS: 1, leastPeak: 1e-6, patience: 3, mostPatien
 /**
  * Tangent of the widest horizontal half field of view the streaming windows cover: about
  * 60°, a 3.7:1 view at the 50° vertical FOV, with room for camera sway. A band's window
- * reaches this times its farthest content's depth from the eye along the line each way.
+ * reaches this times its farthest content's depth from the eye along the line each way. A wider
+ * window (VIEW_WIDEST) needs no more: the land is seen through the carriage's window alone, at under 0.8.
  */
 export const VIEW_HALF_WIDTH_TAN = 1.75;
 /**

@@ -16,7 +16,7 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { CRUISE_SPEED, DPR_CAP, MAX_DRAWN_PIXELS } from '../config';
+import { CRUISE_SPEED, DPR_CAP, MAX_DRAWN_PIXELS, VIEW_WIDEST } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
 import { Ride } from '../sim/Ride';
 import { Engine } from './Engine';
@@ -426,6 +426,27 @@ describe('Engine quality presets', () => {
     }
     vi.stubGlobal('window', { innerWidth: 3840, innerHeight: 2160, devicePixelRatio: 1 });
     expect(qualityEngine('ultra').buffer).toEqual({ width: 3840, height: 2160 });
+  });
+
+  it('opens the view as wide as the window up to VIEW_WIDEST, and past it takes from the top and bottom', () => {
+    const sees = (innerWidth: number, innerHeight: number) => {
+      vi.stubGlobal('window', { innerWidth, innerHeight, devicePixelRatio: 1 });
+      const { camera } = qualityEngine('low').engine;
+      expect(camera.aspect).toBe(innerWidth / innerHeight);
+      const [across, up] = [1 / camera.projectionMatrix.elements[0]!, 1 / camera.projectionMatrix.elements[5]!];
+      // Never squashed.
+      expect(across / up).toBeCloseTo(innerWidth / innerHeight, 9);
+      return { across, up };
+    };
+    const { across, up } = sees(1280, 720);
+    // A 32:9 monitor's window, its bars taken off, still sees as far up and down.
+    expect(sees(5120, 1290).up).toBeCloseTo(up, 9);
+    for (const height of [256, 160, 40]) {
+      const strip = sees(1280, height);
+      expect(strip.across).toBeCloseTo(up * VIEW_WIDEST, 9);
+      expect(strip.up).toBeLessThan(up);
+    }
+    expect(across).toBeLessThan(up * VIEW_WIDEST);
   });
 
   it('never draws at more than the device pixel ratio', () => {
