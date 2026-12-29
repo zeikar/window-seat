@@ -16,6 +16,9 @@ import { drawFrozen, expectFrozenFramesIdentical, postersPrinted, SMALL_VIEWPORT
 // a forest, foliage stands where the trees are; frozen where paddies turn into a village, both
 // show, field by field. The frozen frames are attached as screenshots.
 
+// Small: what these look for is metres wide, and they draw many frames.
+test.use({ viewport: SMALL_VIEWPORT });
+
 type Pixel = [number, number, number, number];
 
 const collectErrors = (page: Page): string[] => {
@@ -223,7 +226,6 @@ test('frozen in a forest, foliage stands where the trees are', async ({ page }, 
 for (const preset of ['low', 'high'] as const) {
   test(`frozen in a forest on ${preset}, its trees hold still, within their allowance`, async ({ page }, testInfo) => {
     const errors = collectErrors(page);
-    await page.setViewportSize(SMALL_VIEWPORT);
     await page.goto(`./?seed=7&freeze=${forestCore(7)}&quality=${preset}`);
     await ready(page);
     const drawn = await drawFrozen(page);
@@ -311,7 +313,6 @@ test('the panes of the village’s windows hold the sky: brighter and bluer than
   const seed = 7;
   // Looking out at three old houses by the line, their boarded fronts to the window.
   const distance = 2560;
-  await page.setViewportSize({ width: 640, height: 360 });
   await page.goto(`./?seed=${seed}&freeze=${distance}&quality=medium`);
   await ready(page);
   await waitFrames(page, 2);
