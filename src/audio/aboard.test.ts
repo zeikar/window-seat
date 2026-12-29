@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STATION_DWELL_S } from '../config';
+import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
 import { FEATURE_ID_STRIDE, nextStop, openingStation, type DoorSide, type StationFeature } from '../world/line';
-import { meetingAt, MeetingWatch } from '../world/meetings';
+import { meetingAt, MeetingWatch, openingDwell } from '../world/meetings';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
 import type { SoundGraph } from './graph';
@@ -20,6 +20,8 @@ const DT = 1 / 60;
 const clock = { currentTime: 0 };
 /** What was played, and from when to when. */
 let played: { name: string; from: number; to: number }[] = [];
+/** When what goes on beyond the doors was let run. */
+let beyond: number[] = [];
 let workers: FakeWorker[] = [];
 
 class FakeParam {
@@ -55,7 +57,8 @@ class FakeSource extends FakeNode {
   }
   start(at = clock.currentTime): void {
     const name = Object.entries(PARTS).find(([, s]) => Math.abs(s - this.seconds) < 1e-3)?.[0] ?? 'guard';
-    if (!this.loop) played.push({ name, from: at, to: at + this.seconds });
+    if (this.loop) beyond.push(at);
+    else played.push({ name, from: at, to: at + this.seconds });
   }
   stop = (): void => undefined;
 }
@@ -90,6 +93,7 @@ class FakeWorker {
 
 beforeEach(() => {
   played = [];
+  beyond = [];
   workers = [];
   clock.currentTime = 0;
   for (const name of ['GainNode', 'BiquadFilterNode', 'ConvolverNode']) vi.stubGlobal(name, FakeNode);
@@ -99,15 +103,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** The ride from the station it opens at, or from shortly before `station`, with the trains it meets. */
-function riding({ station, reduced = false }: { station?: StationFeature; reduced?: boolean } = {}) {
-  const first = openingStation(SEED);
-  const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop - 400 } : { startAt: first }) });
+/** The ride from the station it opens at (or from another that a link opens it at), or from shortly before `station` or another way from its stop, with the trains it meets. */
+function riding({ station, from = -400, first = openingStation(SEED), reduced = false }: { station?: StationFeature; from?: number; first?: StationFeature; reduced?: boolean } = {}) {
+  const dwell = openingDwell(SEED, first);
+  const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop + from } : { startAt: first, startDwell: dwell }) });
   const meeting = new MeetingWatch(SEED);
   const motion = { reduced };
   const words: Word[] = [];
   const graph = { context: clock, beside: new FakeNode(), ride: new FakeNode(), pass: (word: Word) => void words.push(word) } as unknown as SoundGraph;
-  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: station ? null : first.id, hour: () => 'day', meeting });
+  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: station ? null : first.id, openingDwell: dwell, hour: () => 'day', meeting });
   const run = (until: () => boolean): void => {
     for (let i = 0; !until(); i++) {
       if (i > 60 * 1200) throw new Error('it never came');
@@ -174,6 +178,43 @@ describe('the guard and the station together', () => {
       expect(words.filter((word) => word.meeting).at(0)!.meeting).toEqual({ ...meetingAt(SEED, station, reduced), stop: station.stop });
     }
   }, 30_000);
+
+  it('hold the doors open where a link opens the ride with a train to meet, and shut them just before it leaves (#275)', () => {
+    let station = nextStop(SEED, 0);
+    while (meetingAt(SEED, station)?.kind !== 'stops') station = nextStop(SEED, station.stop);
+    for (const [first, dwell] of [[openingStation(SEED), OPENING_DWELL_S], [station, STATION_DWELL_S]] as const) {
+      played = [];
+      beyond = [];
+      clock.currentTime = 0;
+      const { ride, run, graph } = riding({ first });
+      run(() => ride.stood > dwell - 4);
+      expect(graph.doors).toBe(1);
+      // What sings outside is heard through them from the first.
+      expect(beyond).toHaveLength(1);
+      expect(beyond[0]).toBeLessThan(0.1);
+      run(() => ride.state === 'DEPARTING');
+      expect(clock.currentTime).toBeCloseTo(dwell, 1);
+      const stop = [...played].sort((a, b) => a.from - b.from);
+      expect(stop.map(({ name }) => name)).toEqual(['guard', 'chime', 'shut']);
+      expect(dwell - stop[2]!.from).toBeCloseTo(2.6, 1);
+      for (const [n, { from }] of stop.entries()) if (n > 0) expect(from).toBeGreaterThanOrEqual(stop[n - 1]!.to - 0.02);
+    }
+  });
+
+  it('say and ring nothing where a link opens the ride drawing away from the station it began at, and are ready at the next (#275, #279)', () => {
+    const first = openingStation(SEED);
+    const { ride, run, graph } = riding({ station: first, from: 5 });
+    expect(ride.state).toBe('DEPARTING');
+    run(() => ride.state === 'RUNNING');
+    expect(played).toEqual([]);
+    expect(beyond).toEqual([]);
+    expect(graph.doors).toBe(0);
+    run(() => ride.state === 'STOPPED');
+    expect(ride.distance).toBe(nextStop(SEED, first.stop).stop);
+    run(() => ride.state === 'DEPARTING');
+    // It is a stop like any other, not the short one of an opening.
+    expect([...played].sort((a, b) => a.from - b.from).map(({ name }) => name).filter((name) => name !== 'melody')).toEqual(['guard', 'open', 'guard', 'whistle', 'chime', 'shut']);
+  });
 
   it("tell the audio thread how far the station's doors stand open, for the rain beyond them (#191)", () => {
     const { ride, run, graph } = riding();

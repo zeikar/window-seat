@@ -50,7 +50,7 @@ import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { shownUnder } from './world/fireworks';
-import { MeetingWatch } from './world/meetings';
+import { MeetingWatch, openingDwell } from './world/meetings';
 import { nextStop, openingStation, stopAt } from './world/line';
 import { strikesNear } from './world/loop';
 
@@ -89,9 +89,10 @@ const share = testable ? hourShare(window.location.search) : null;
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
 
 // Where the ride begins: standing at the last station before distance 0, the opening stretch ahead of it, or, by a link to a place (`?at=`, #255), under way there;
-// a link made while the train stood at a station begins standing at it.
+// a link made while the train stood at a station begins standing at it, for as long as a train met there needs.
 const place = measuring || frozen !== null ? null : placeParam(window.location.search);
 const opening = frozen !== null ? null : place === null ? openingStation(seed) : stopAt(seed, place);
+const openingStop = opening ? openingDwell(seed, opening) : 0;
 
 // The weather (#189): `?weather=auto|clear|rain`, else the rider's stored choice, else the line's own. No time passes in a frozen view, nor while
 // `?measure` runs: there `auto` is clear.
@@ -140,14 +141,15 @@ const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed. It starts standing at
-// its opening station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere; a
-// frozen view keeps its distance.
+// its opening station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere: there it is as
+// a ride would be, near a station braking or drawing away. A frozen view keeps its distance, at the speed of the open line.
 const engine = new Engine({
   container,
   measure: gpuOverlay,
   ride: new Ride({
     distance: frozen ?? place ?? 0,
-    ...(opening ? { startAt: opening } : {}),
+    ...(opening ? { startAt: opening, startDwell: openingStop } : {}),
+    ...(frozen !== null ? { speed: motion.initialSpeed } : {}),
     targetSpeed: motion.initialSpeed,
     stops: (after) => nextStop(seed, after),
   }),
@@ -245,7 +247,7 @@ const sound = new SoundSetting({
   load: async (lost) => {
     const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
     const { ride } = engine;
-    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null };
+    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null, openingDwell: openingStop };
     const fireworks = { time: () => world.time, shown: () => shownUnder(look.uniforms.uStars.value), calm: () => motion.reduced };
     const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
     return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour, meeting, weather, fireworks, ...line }), onLost: lost });

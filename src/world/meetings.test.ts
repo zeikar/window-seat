@@ -3,20 +3,25 @@ import {
   GAUGE_BODY_HALF_WIDTH,
   LOOP_TRACK_SPACING_M,
   MEETING,
+  OPENING_DWELL_S,
   OTHER_TRAIN_HALF_WIDTH_M,
   OTHER_TRAIN_M,
   PLATFORM_EDGE_LATERAL_M,
   STATION_BOARD_LATERAL_M,
   STATION_BOARD_WIDTH_M,
+  STATION_BRAKE_DECEL,
   STATION_DWELL_S,
   CAMERA_ACROSS_AISLE,
+  CRUISE_SPEED,
+  REDUCED_MOTION_SPEED,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { REFERENCE_SEED, REFERENCE_VIEWS } from '../referenceViews';
 import { Ride } from '../sim/Ride';
-import { featureAt, nextStop, openingStation, segmentFeatures, type StationFeature } from './line';
+import { hash } from '../sim/random';
+import { featureAt, nextStop, openingStation, segmentFeatures, stopAt, type StationFeature } from './line';
 import { loopLateral } from './loop';
-import { meetingAt, meetingFront, MeetingWatch, type Meeting, type MeetingKind } from './meetings';
+import { meetingAt, meetingFront, MeetingWatch, openingDwell, type Meeting, type MeetingKind } from './meetings';
 
 // Another train at a passing loop (#177): which stations have one, and where it is when.
 
@@ -234,6 +239,23 @@ describe('the watch that follows the ride', () => {
     }
   });
 
+  it('takes a train away that comes only while we stand, once we are past without having stood (#275)', () => {
+    for (const kind of KINDS) {
+      for (const { seed, station } of of(kind).slice(0, 20)) {
+        // Put there at speed, too near to stop.
+        const ride = new Ride({ distance: station.stop - 30, speed: CRUISE_SPEED, stops: (after) => nextStop(seed, after) });
+        const watch = new MeetingWatch(seed);
+        while (ride.distance < station.loop!.end + 50) {
+          ride.update(1 / 20);
+          watch.update(ride, false);
+          if (kind !== 'waits') expect(watch.front).toBeNull();
+          // Nor is it heard.
+          if (ride.distance > station.stop) expect(watch.meeting?.kind).toBe(kind === 'waits' ? kind : undefined);
+        }
+      }
+    }
+  });
+
   it('heeds a change to reduced motion at the next train, not in the middle of one', () => {
     const { seed, station } = of('through')[0]!;
     const watch = new MeetingWatch(seed);
@@ -274,5 +296,68 @@ describe('the watch that follows the ride', () => {
         }
       }
     }
+  });
+});
+
+describe('a ride that a link opens near a station (#275)', () => {
+  /** As main.ts opens it: standing at the station, or as a ride would be there. */
+  function open(seed: number, place: number, targetSpeed: number): Ride {
+    const at = stopAt(seed, place);
+    return new Ride({ distance: place, targetSpeed, stops: (after) => nextStop(seed, after), ...(at ? { startAt: at, startDwell: openingDwell(seed, at) } : {}) });
+  }
+  // Big seeds and small ones: a station of each kind of meeting and one with none, and the one a ride opens at, before distance 0.
+  const seeds = [1, 7, 911, 0x7fffffff, 0x80000000, 0xffffffff, ...Array.from({ length: 6 }, (_, i) => hash(275, i))];
+  const near = seeds.flatMap((seed) => [
+    { seed, station: openingStation(seed) },
+    ...[...KINDS, undefined].map((kind) => {
+      let station = nextStop(seed, 5000);
+      while (meetingAt(seed, station)?.kind !== kind) station = nextStop(seed, station.stop);
+      return { seed, station };
+    }),
+  ]);
+
+  for (const [pace, targetSpeed] of [['at the usual speed', CRUISE_SPEED], ['at the slower one of reduced motion', REDUCED_MOTION_SPEED]] as const) {
+    it(`stops there, and meets its train as any ride does, from each second of the approach, the stop and the departure, ${pace}`, () => {
+      const reduced = targetSpeed === REDUCED_MOTION_SPEED;
+      const met = new Set<string>();
+      for (const { seed, station } of near) {
+        // From some seconds before the brakes until it is away.
+        const reach = targetSpeed ** 2 / (2 * STATION_BRAKE_DECEL) + 5 * targetSpeed;
+        const came = open(seed, station.stop - reach, targetSpeed);
+        while (came.distance < station.stop + reach) {
+          for (let i = 0; i < 10; i++) came.update(1 / 10);
+          // The link's own rounding.
+          const place = Math.round(came.distance);
+          const ride = open(seed, place, targetSpeed);
+          const watch = new MeetingWatch(seed);
+          watch.update(ride, reduced);
+          const where = `seed ${seed}, ${place - station.stop} m from the stop, ${ride.state}`;
+          let front = watch.front;
+          let stands = ride.state === 'STOPPED';
+          for (let i = 0; i < 10 * 90 && ride.distance < station.stop + 70; i++) {
+            ride.update(1 / 10);
+            watch.update(ride, reduced);
+            stands ||= ride.state === 'STOPPED';
+            if (watch.front !== null && front !== null) {
+              const kind = watch.meeting!.kind;
+              met.add(kind);
+              // It holds still only at its place beside the platform.
+              if (watch.front === front) expect(kind !== 'through' && Math.abs(front - station.stop - MEETING.rest[kind]) < 1e-6, `${where}: ${kind} held at ${front - station.stop}`).toBe(true);
+              expect(Math.abs(watch.front - front), where).toBeLessThan(17 / 10);
+            }
+            front = watch.front;
+            if (ride.state === 'STOPPED') expect(ride.distance, where).toBe(station.stop);
+          }
+          if (place <= station.stop) expect(stands, where).toBe(true);
+          expect(ride.distance, where).toBeGreaterThanOrEqual(station.stop + 70);
+        }
+      }
+      expect(met).toEqual(new Set(reduced ? ['stops', 'waits'] : KINDS));
+    }, 30_000);
+  }
+
+  it('stands as long as the meeting needs, and only briefly where there is none', () => {
+    for (const { seed, station } of near) expect(openingDwell(seed, station)).toBe(meetingAt(seed, station) ? STATION_DWELL_S : OPENING_DWELL_S);
+    for (const seed of seeds) expect(openingDwell(seed, openingStation(seed))).toBe(OPENING_DWELL_S);
   });
 });

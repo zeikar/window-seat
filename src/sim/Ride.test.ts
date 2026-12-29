@@ -441,6 +441,53 @@ describe('station stops', () => {
     expect(ride.speed).toBe(REDUCED_MOTION_SPEED);
   });
 
+  it('put down anywhere along the line goes on as the ride that came there: braking, or drawing away, near a station (#275)', () => {
+    for (const targetSpeed of [CRUISE_SPEED, REDUCED_MOTION_SPEED, SPEED_MAX]) {
+      for (const seed of [3, 7, 0x9e3779b9, 0xdeadbeef]) {
+        // One of them the station a ride opens at, before distance 0 (#279).
+        const station = seed === 7 ? openingStation(seed) : nextStop(seed, 5000);
+        const came = new Ride({ distance: station.stop - 900, targetSpeed, stops: line(seed) });
+        const seen = new Set<RideState>();
+        while (came.distance < station.stop + 900) {
+          run(came, 60, 1 / 60);
+          if (came.state === 'STOPPED') continue;
+          const put = new Ride({ distance: came.distance, targetSpeed, stops: line(seed) });
+          const where = `seed ${seed}, ${came.distance - station.stop} m from the stop at ${targetSpeed} m/s`;
+          expect(put.state, where).toBe(came.state);
+          expect(Math.abs(put.speed - came.speed), where).toBeLessThan(1e-6);
+          expect(Math.abs(put.acceleration - came.acceleration), where).toBeLessThan(1e-6);
+          if (came.state === 'DEPARTING') {
+            expect(put.stoodAt).toBe(station.stop);
+            expect(put.stood).toBeCloseTo(came.stood, 9);
+          }
+          seen.add(put.state);
+          runUntil(put, 1 / 60, (r) => r.state === 'STOPPED', 900);
+          expect(Math.abs(put.distance - (came.distance < station.stop ? station : nextStop(seed, station.stop)).stop), where).toBeLessThan(1e-6);
+          expect(put.dwellRemaining).toBeGreaterThan(STATION_DWELL_S - 1 / 30);
+        }
+        expect([...seen]).toEqual(['RUNNING', 'BRAKING', 'DEPARTING', 'RUNNING'].filter((s, i, all) => all.indexOf(s) === i));
+      }
+    }
+  });
+
+  it('put down between two stations too close to reach its speed brakes as soon as it must', () => {
+    const [a, b]: StopTarget[] = [{ start: 0, end: 80, stop: 40 }, { start: 100, end: 180, stop: 140 }] as const;
+    const stops: StopLookup = (after) => (a!.stop > after ? a! : b!.stop > after ? b! : null);
+    const leaving = new Ride({ distance: 60, stops });
+    expect([leaving.state, leaving.speed]).toEqual(['DEPARTING', Math.sqrt(2 * STATION_DEPART_ACCEL * 20)]);
+    const arriving = new Ride({ distance: 120, stops });
+    expect([arriving.state, arriving.speed]).toEqual(['BRAKING', Math.sqrt(2 * STATION_BRAKE_DECEL * 20)]);
+    for (const ride of [leaving, arriving]) {
+      runUntil(ride, 1 / 60, (r) => r.state === 'STOPPED', 60);
+      expect(ride.distance).toBe(b!.stop);
+    }
+  });
+
+  it('keeps the speed it is given, wherever it is put', () => {
+    const ride = new Ride({ distance: STATION.stop - 50, speed: CRUISE_SPEED, stops: only(STATION) });
+    expect([ride.state, ride.speed]).toEqual(['RUNNING', CRUISE_SPEED]);
+  });
+
   it('fits the opening dwell, what pulling away and braking lose, and the dwell in the opening stop reserve', () => {
     // Braking from cruise at a takes v/a and covers v²/2a, which cruising covers in v/2a; pulling away the same.
     const brakingLoss = CRUISE_SPEED / (2 * STATION_BRAKE_DECEL);
