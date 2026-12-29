@@ -9,7 +9,7 @@ import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
 import { loadPosterFonts, loadStationFont } from './render/fonts';
-import { keepLoading } from './render/loading';
+import { importAgain, keepLoading } from './render/loading';
 import { Posters } from './render/posters/Posters';
 import { frontUpload, posterUpload } from './render/posters/upload';
 import { Fronts } from './render/fronts/Fronts';
@@ -355,8 +355,9 @@ void keepLoading(loadPosterFonts(document.fonts), asksAgain('fonts', facesLate))
   fronts.fontsReady();
   posters.fontsReady();
 });
+const loadFigures = importAgain(() => import('./render/posters/figures/figures'));
 void keepLoading(async () => {
-  const { drawFigure } = await import('./render/posters/figures/figures');
+  const { drawFigure } = await loadFigures();
   void pictured.then(() => posters.figuresReady(drawFigure));
 }, asksAgain('figures', () => posters.late()));
 void pictured.then(() => setTimeout(facesLate, POSTER_LATE_S * 1000));
