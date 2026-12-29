@@ -56,6 +56,9 @@ export function createGlowSquare(): PlaneGeometry {
   return square;
 }
 
+/** Which of a light's sixteen numbers its strength is. */
+export const GLOW_STRENGTH = 8;
+
 /** Write a light as instance `i`'s sixteen numbers. */
 export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   const o = i * 16;
@@ -68,7 +71,7 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + 5] = c ? c[1] : 1e6;
   out[o + 6] = c ? c[2] : -1e6;
   out[o + 7] = c ? c[3] : 1e6;
-  out[o + 8] = g.strength;
+  out[o + GLOW_STRENGTH] = g.strength;
   out[o + 9] = g.ground ?? 0;
   out[o + 10] = out[o + 11] = 0;
   out[o + 12] = g.x;

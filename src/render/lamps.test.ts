@@ -5,7 +5,7 @@ import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from 
 import { REFERENCE_VIEWS } from '../referenceViews';
 import { getBakedTextures } from './bake';
 import { createGlowSquare, GLOW } from './lampGlow';
-import { lampLayer, lampsSeen, type LampSeen } from './lamps';
+import { lampLayer, lampsSeen, type LampSeen, lighthouseLevel } from './lamps';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 
@@ -118,6 +118,30 @@ describe('the lamps’ light (#139)', () => {
     expect(lateral).toBeLessThan(HUT.backM - HUT.inset.back);
     expect(lateral).toBeGreaterThan(HUT.frontM + HUT.inset.front);
     world.dispose();
+  });
+
+  it('turns a lighthouse’s lamp with the ride’s time and nothing else, and stands still with it (#301)', () => {
+    // The bay of seed 7, its lighthouse in view.
+    const at = 21_590;
+    const { world, meshes } = lamps(NIGHT, at);
+    const strengths = (): number[] => lights(meshes('lamp-halos')).map((l) => l[8]!);
+    world.update(at, 0, 0);
+    const first = strengths();
+    world.update(at, 0, 0);
+    expect(strengths()).toEqual(first);
+    world.update(at, 2.5, 0);
+    const later = strengths();
+    const changed = later.filter((s, i) => s !== first[i]);
+    // Its halo and its path on the water.
+    expect(changed).toHaveLength(2);
+    for (const s of changed) expect(s).toBeGreaterThan(0);
+    world.dispose();
+    // Once a turn it comes round, slowly enough to be no flash, and is never quite out.
+    let most = 0;
+    for (let t = 0; t < 7; t += 1 / 60) most = Math.max(most, Math.abs(lighthouseLevel(t + 1 / 60) - lighthouseLevel(t)));
+    expect(most).toBeLessThan(0.03);
+    expect(lighthouseLevel(0)).toBe(1);
+    expect(lighthouseLevel(3.5)).toBeLessThan(0.01);
   });
 
   it('is no body: no ray meets it, and no box round it grows', () => {
