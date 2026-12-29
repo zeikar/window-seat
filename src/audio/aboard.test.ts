@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
-import { FEATURE_ID_STRIDE, nextStop, type DoorSide, type StationFeature } from '../world/line';
+import { FEATURE_ID_STRIDE, nextStop, openingStation, type DoorSide, type StationFeature } from '../world/line';
 import { meetingAt, MeetingWatch, openingDwell } from '../world/meetings';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
@@ -103,10 +103,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** The ride from its first station (or from another that it opens at), or from shortly before `station`, with the trains it meets. */
-function riding({ station, first = nextStop(SEED, 0), reduced = false }: { station?: StationFeature; first?: StationFeature; reduced?: boolean } = {}) {
+/** The ride from the station it opens at (or from another that a link opens it at), or from shortly before `station` or another way from its stop, with the trains it meets. */
+function riding({ station, from = -400, first = openingStation(SEED), reduced = false }: { station?: StationFeature; from?: number; first?: StationFeature; reduced?: boolean } = {}) {
   const dwell = openingDwell(SEED, first);
-  const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop - 400 } : { startAt: first, startDwell: dwell }) });
+  const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop + from } : { startAt: first, startDwell: dwell }) });
   const meeting = new MeetingWatch(SEED);
   const motion = { reduced };
   const words: Word[] = [];
@@ -182,7 +182,7 @@ describe('the guard and the station together', () => {
   it('hold the doors open where a link opens the ride with a train to meet, and shut them just before it leaves (#275)', () => {
     let station = nextStop(SEED, 0);
     while (meetingAt(SEED, station)?.kind !== 'stops') station = nextStop(SEED, station.stop);
-    for (const [first, dwell] of [[nextStop(SEED, 0), OPENING_DWELL_S], [station, STATION_DWELL_S]] as const) {
+    for (const [first, dwell] of [[openingStation(SEED), OPENING_DWELL_S], [station, STATION_DWELL_S]] as const) {
       played = [];
       beyond = [];
       clock.currentTime = 0;
@@ -199,6 +199,21 @@ describe('the guard and the station together', () => {
       expect(dwell - stop[2]!.from).toBeCloseTo(2.6, 1);
       for (const [n, { from }] of stop.entries()) if (n > 0) expect(from).toBeGreaterThanOrEqual(stop[n - 1]!.to - 0.02);
     }
+  });
+
+  it('say and ring nothing where a link opens the ride drawing away from the station it began at, and are ready at the next (#275, #279)', () => {
+    const first = openingStation(SEED);
+    const { ride, run, graph } = riding({ station: first, from: 5 });
+    expect(ride.state).toBe('DEPARTING');
+    run(() => ride.state === 'RUNNING');
+    expect(played).toEqual([]);
+    expect(beyond).toEqual([]);
+    expect(graph.doors).toBe(0);
+    run(() => ride.state === 'STOPPED');
+    expect(ride.distance).toBe(nextStop(SEED, first.stop).stop);
+    run(() => ride.state === 'DEPARTING');
+    // It is a stop like any other, not the short one of an opening.
+    expect([...played].sort((a, b) => a.from - b.from).map(({ name }) => name).filter((name) => name !== 'melody')).toEqual(['guard', 'open', 'guard', 'whistle', 'chime', 'shut']);
   });
 
   it("tell the audio thread how far the station's doors stand open, for the rain beyond them (#191)", () => {

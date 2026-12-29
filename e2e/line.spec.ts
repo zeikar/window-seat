@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   CRUISE_SPEED,
+  OPENING_DWELL_S,
   OPENING_STOP_BY_S,
   OPENING_STRETCH_M,
   STATION_BRAKE_DECEL,
@@ -14,7 +15,7 @@ import { SMALL_VIEWPORT } from './views';
 
 // The line's layout through the debug handle: features and biomes for the test seed, found
 // without hard-coded distances; a frozen view at a crossing; and the first five minutes of the
-// ride from load, stepped by the debug handle's simulation (so no wait depends on the frame rate).
+// ride from where the page opens it, stepped by the debug handle's simulation (so no wait depends on the frame rate).
 
 const collectErrors = (page: Page): string[] => {
   const errors: string[] = [];
@@ -98,21 +99,36 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
   // States and distances only (the screenshots are for people): draw small, so the frames
   // drawn between the legs stay cheap on SwiftShader.
   await page.setViewportSize(SMALL_VIEWPORT);
-  // Seed 7 also reaches the coast within the five minutes, after the stop.
-  await page.goto('./?seed=7&freeze=0');
-  await ready(page);
+  // An ordinary ride, not a frozen one, from where the page opens it. After its first few frames the page's own
+  // loop is held (e2e/views.ts, stopLoop), once the frame under way is over: from there only the simulation goes on.
+  await page.addInitScript(() => {
+    const hold = (): void => {
+      if ((window.__windowSeat?.frames ?? 0) <= 2) return void requestAnimationFrame(hold);
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = () => 0;
+      next(() => next(() => Object.assign(window, { __held: true })));
+    };
+    requestAnimationFrame(hold);
+  });
+  // Its hour is held too: as the day passed, each simulated step would paint a new sky that nobody sees, 45 s of them.
+  await page.goto('./?seed=7&time=golden');
+  await expect.poll(() => page.evaluate(() => '__held' in window), RENDER_WAIT).toBe(true);
   const now = () =>
     page.evaluate(() => {
       const h = window.__windowSeat!;
       return { state: h.rideState, distance: h.distance, speed: h.speed };
     });
-  expect(await now()).toEqual({ state: 'RUNNING', distance: 0, speed: CRUISE_SPEED });
+  // Standing at a station, its opening dwell hardly begun.
+  const opening = await now();
+  const dwell = await page.evaluate(() => window.__windowSeat!.dwellRemaining);
+  expect(opening).toMatchObject({ state: 'STOPPED', speed: 0 });
+  expect(dwell).toBeGreaterThan(OPENING_DWELL_S - 1);
 
-  // The line ahead, from the debug handle: the first crossing, tunnel and station, and the first
-  // stretch of coast after the station.
-  const line = await page.evaluate(() => {
+  // The line ahead, from the debug handle: the first crossing, tunnel and station beyond the opening one, and
+  // the first stretch of coast after that.
+  const line = await page.evaluate((from) => {
     const h = window.__windowSeat!;
-    const station = h.nextFeature('station', 0);
+    const station = h.nextFeature('station', from);
     let coastStart = Number.NaN;
     let coastEnd = Number.NaN;
     for (let d = station?.end ?? 0; d < 6000; d += 10) {
@@ -123,8 +139,8 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
         break;
       }
     }
-    return { crossing: h.nextFeature('crossing', 0), tunnel: h.nextFeature('tunnel', 0), station, coastStart, coastEnd };
-  });
+    return { crossing: h.nextFeature('crossing', from), tunnel: h.nextFeature('tunnel', from), station, coastStart, coastEnd };
+  }, opening.distance);
   const { crossing, tunnel, station } = line;
   expect(crossing?.kind).toBe('crossing');
   expect(tunnel?.kind).toBe('tunnel');
@@ -133,12 +149,12 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
   expect(line.coastEnd).toBeGreaterThan(line.coastStart);
 
   // The whole ride is OPENING_STOP_BY_S (300 s) of simulated time, in legs that end where there
-  // is something to look at. Each leg's state changes are kept, on the ride's clock.
-  let elapsed = 0;
+  // is something to look at, stepped at the frame clock's dt cap. Each leg's state changes are kept, on the ride's clock.
+  let elapsed = OPENING_DWELL_S - dwell;
   const changes: SimulatedState[] = [];
   const ride = async (seconds: number, shot?: string): Promise<SimulatedState[]> => {
     expect(seconds).toBeGreaterThan(0);
-    const leg = await page.evaluate((s) => window.__windowSeat!.simulate(s), seconds);
+    const leg = await page.evaluate((s) => window.__windowSeat!.simulate(s, 0.1), seconds);
     // The first entry is the state the leg started in, already kept.
     changes.push(...leg.slice(changes.length === 0 ? 0 : 1).map((c) => ({ ...c, time: elapsed + c.time })));
     elapsed += seconds;
@@ -152,6 +168,11 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
   };
   /** Seconds to run at cruise speed from the current distance to `to`. */
   const cruiseTo = async (to: number) => (to - (await now()).distance) / CRUISE_SPEED;
+
+  // Away from the station, up to cruise speed.
+  const away = await ride(dwell + CRUISE_SPEED / STATION_DEPART_ACCEL + 1);
+  expect(away.map((c) => c.state)).toEqual(['STOPPED', 'DEPARTING', 'RUNNING']);
+  expect((await now()).speed).toBe(CRUISE_SPEED);
 
   // On the level crossing, running at cruise speed.
   const crossingMiddle = (crossing!.start + crossing!.end) / 2;
@@ -195,13 +216,7 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
   expect(departure.map((c) => c.state)).toEqual(['STOPPED', 'DEPARTING', 'RUNNING']);
   expect((await now()).speed).toBe(CRUISE_SPEED);
 
-  // Along the coast.
-  const coastMiddle = (line.coastStart + line.coastEnd) / 2;
-  await ride(await cruiseTo(coastMiddle), 'line-seed-7-coast');
-  const onCoast = await now();
-  expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).coast, onCoast.distance)).toBe(1);
-
-  // And on to the end of the five minutes.
+  // On to the end of the five minutes.
   const rest = OPENING_STOP_BY_S - elapsed;
   expect(rest).toBeGreaterThan(0);
   await ride(rest);
@@ -209,13 +224,17 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
 
   // In order: the crossing and the tunnel passed, then the stop in the village, all inside the
   // five minutes with room for the dwell, and then running on again.
-  expect(changes.map((c) => c.state)).toEqual(['RUNNING', 'BRAKING', 'STOPPED', 'DEPARTING', 'RUNNING']);
-  const stoppedAt = changes[2]!;
+  expect(changes.map((c) => c.state)).toEqual(['STOPPED', 'DEPARTING', 'RUNNING', 'BRAKING', 'STOPPED', 'DEPARTING', 'RUNNING']);
+  const stoppedAt = changes[4]!;
   expect(stoppedAt.time + STATION_DWELL_S).toBeLessThanOrEqual(OPENING_STOP_BY_S);
   expect(crossing!.end).toBeLessThan(stoppedAt.distance);
   expect(tunnel!.end).toBeLessThan(stoppedAt.distance);
-  const end = await now();
-  expect(end.state).toBe('RUNNING');
-  expect(end.distance).toBeGreaterThan(line.coastEnd);
+  expect((await now()).state).toBe('RUNNING');
+
+  // And along the coast, which seed 7 comes to next.
+  await ride(await cruiseTo((line.coastStart + line.coastEnd) / 2), 'line-seed-7-coast');
+  const onCoast = await now();
+  expect(onCoast.state).toBe('RUNNING');
+  expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).coast, onCoast.distance)).toBe(1);
   expect(errors).toEqual([]);
 });

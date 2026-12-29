@@ -55,15 +55,16 @@ describe('stationName', () => {
     expect(stationName(1, 8)).toEqual({ kanji: '藤島', kana: 'ふじしま', romaji: 'Fujishima' });
   });
 
-  it('gives consecutive stations different names', () => {
+  it('gives any three stations in a row different names, so that a board shows three (#279)', () => {
     for (const seed of SEEDS) {
-      let previous = stationName(seed, -1).kanji;
-      for (let id = 0; id < IDS; id++) {
-        const name = stationName(seed, id).kanji;
-        expect(name, `seed ${seed}, stations ${id - 1} and ${id}`).not.toBe(previous);
-        previous = name;
-      }
+      const names = Array.from({ length: IDS }, (_, i) => stationName(seed, i - 100).kanji);
+      names.forEach((name, i) => {
+        if (i > 0) expect(name, `seed ${seed}, stations ${i - 101} and ${i - 100}`).not.toBe(names[i - 1]);
+        if (i > 1) expect(name, `seed ${seed}, stations ${i - 102} and ${i - 100}`).not.toBe(names[i - 2]);
+      });
     }
+    // Where it was seen: 鷺ヶ尾 between two 赤島. Only the first of the two has another name for it.
+    expect([2, 3, 4, 5, 6].map((id) => stationName(1954612792, id).kanji)).toEqual(['花岡', '西瀬', '鷺ヶ尾', '赤島', '白ノ平']);
   });
 
   it('varies along the line and between seeds', () => {

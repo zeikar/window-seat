@@ -104,11 +104,11 @@ function prng(seed: number): () => number {
 }
 
 /**
- * World spans to sweep for a seed: the opening (a crossing, a tunnel and a station), the next
+ * World spans to sweep for a seed: from before the station the ride opens at through the opening (a crossing, a tunnel and a station), the next
  * segment, and round the first coast stretch and the first bridge, if any are near.
  */
 function spansOf(seed: number): [number, number][] {
-  const out: [number, number][] = [[-400, segmentStart(seed, 2)]];
+  const out: [number, number][] = [[-1000, segmentStart(seed, 2)]];
   for (let k = 2; k < 12; k++) {
     const coast = segmentStretches(seed, k).find((s) => s.biome === 'coast');
     if (coast) {

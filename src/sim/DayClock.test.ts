@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CRUISE_SPEED, DAY_CROSSING, DAY_START_REST_S, DAY_STATIONS, DAY_TUNNEL, REDUCED_MOTION_SPEED, REDUCED_MOTION_SUN_CROSSING_M, SPEED_MAX, SPEED_MIN, STATION_SPACING_MIN_M } from '../config';
 import { dayLine } from '../world/dayLine';
-import { nextStop } from '../world/line';
+import { nextStop, openingStation } from '../world/line';
 import { tunnelHidesView } from '../world/tunnel';
 import { DayClock, type DayLine, type DayStation } from './DayClock';
 import { Ride } from './Ride';
@@ -294,7 +294,7 @@ describe('DayClock', () => {
     let dawns = 0;
     const { rest, latest, passage } = DAY_STATIONS[3];
     for (let seed = 1; seed <= 12; seed++) {
-      const ride = new Ride({ startAt: nextStop(seed, 0), stops: (after) => nextStop(seed, after) });
+      const ride = new Ride({ startAt: openingStation(seed), stops: (after) => nextStop(seed, after) });
       const clock = new DayClock(DAY_STATIONS, dayLine(seed), { restLeft: DAY_START_REST_S });
       let day = 0;
       let last = 0;
