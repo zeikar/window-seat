@@ -10,9 +10,9 @@ import { hasPicture, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
 
 /*
  * The carriage's advertisements in their one texture. From the first frame the sheets hang there small and
- * wordless, bars in place of their lines, and six of them without their figures. Once the faces and the figures'
+ * wordless, bars in place of their lines, and nine of them without their drawings. Once the faces and those
  * drawings (figures/, a chunk of their own) have come they are printed again while the page is idle, a sheet or a part of a
- * figure at a time, onto a canvas of the preset's size and from it into a texture of its own, which takes the first one's
+ * drawing at a time, onto a canvas of the preset's size and from it into a texture of its own, which takes the first one's
  * place when all are in it. That printing goes without what fails or is long in coming, and another follows when it is there.
  * The canvas stays: a lost graphics context takes the sheets from there.
  */
