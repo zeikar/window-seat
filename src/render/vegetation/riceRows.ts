@@ -10,6 +10,10 @@ import { dryCrop } from '../../world/crops';
 // parcel's shade), and a few centimetres off straight. From the seat one looks along them, and sees
 // the water between: rows along the line hide it behind one another. They sweep past, so
 // their spacing keeps the step of a frame well under half a row (RICE.rowM; riceRows.test.ts).
+//
+// In a share of the fields (RICE.along, #302) they run nearly along the line instead, wider apart, as rows seen from
+// the side: the train runs along them, so they never strobe. Row k there lies at
+// l = (k + ½) · along.rowM + lean · x, `x` and `l` from the parcel's own corner.
 
 const f = (x: number): string => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 const TAU = 6.283185307;
@@ -19,6 +23,8 @@ const FULL = [0.75, 1] as const;
 
 /**
  * - `riceOffset(l, field)`: how far a field's rows have moved along the line `l` metres out;
+ * - `riceAlong(field)`: whether its rows run along the line; `riceAlongLean(field)`: how far (m) they come out a metre along it;
+ * - `riceTone(field)`: where its green lies between a deep field's and a lit one's (materials.ts, RICE_TONES), 0-1;
  * - `riceGrowth(field)`: how far its rice has grown, 0 (still open water) to 1 (full).
  * - `rowCrop(field)`: which crop a dry field has in the same rows (world/crops.ts, dryCrop): 1 soybeans (#223), 2 sweet potatoes (#238), else 0;
  * - `sunflowerField(field)`: whether it is under sunflowers: 1 or 0.
@@ -27,6 +33,15 @@ const FULL = [0.75, 1] as const;
 export const RICE_ROWS_GLSL = /* glsl */ `
 float riceOffset(float l, float field) {
   return (fract(field * 17.0) * 2.0 - 1.0) * ${f(RICE.lean)} * l + ${f(RICE.swayM)} * sin(${f(TAU / RICE.swayLengthM)} * l + ${f(TAU)} * field);
+}
+bool riceAlong(float field) {
+  return fract(field * 23.0) < ${f(RICE.along.share)};
+}
+float riceAlongLean(float field) {
+  return (fract(field * 37.0) * 2.0 - 1.0) * ${f(RICE.along.lean)};
+}
+float riceTone(float field) {
+  return fract(field * 31.0);
 }
 float riceGrowth(float field) {
   float stage = fract(field * ${f(RICE.stages)});
@@ -48,6 +63,11 @@ const fract = (x: number): number => x - Math.floor(x);
 export function riceOffset(l: number, field: number): number {
   return (fract(field * 17) * 2 - 1) * RICE.lean * l + RICE.swayM * Math.sin((TAU / RICE.swayLengthM) * l + TAU * field);
 }
+
+/** `riceAlong` on the CPU. */
+export const riceAlong = (field: number): boolean => fract(field * 23) < RICE.along.share;
+/** `riceAlongLean` on the CPU. */
+export const riceAlongLean = (field: number): number => (fract(field * 37) * 2 - 1) * RICE.along.lean;
 
 /** `riceGrowth` on the CPU. */
 export function riceGrowth(field: number): number {

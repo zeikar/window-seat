@@ -194,12 +194,14 @@ test('a flooded paddy mirrors more of the sky far off than close by (#62)', asyn
   await stopLoop(page);
   // One paddy at two heights on the canvas, 2 m inside its near edge and 6 m inside its far one
   // (the far levee's reflection past), each averaged over 3 m out and 6 m along (over four rows of
-  // rice), without the haze, which brightens the far one too.
+  // rice), without the haze, which brightens the far one too, and without the land that stands in the
+  // far one (#302).
   const paddy = paddyInView();
   const seen = JSON.parse(
     await page.evaluate(({ distance, near, far }) => {
       const h = window.__windowSeat!;
       h.setHazeVisible(false);
+      h.setLandInWater(false);
       const patch = (from: number, lateral: number) => {
         const points = Array.from({ length: 120 }, (_, i) => h.screenPoint(distance - from - (i % 6), 0, lateral + Math.floor(i / 6) * 0.15));
         const luma = h.readPixels(points.map((p) => [p.x, p.y])).reduce((s, p) => s + 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2], 0);
@@ -211,6 +213,35 @@ test('a flooded paddy mirrors more of the sky far off than close by (#62)', asyn
   expect([seen.near.hidden, seen.far.hidden]).toEqual([0, 0]);
   expect(seen.near.y).toBeGreaterThan(seen.far.y + 0.05);
   expect(seen.far.luma, JSON.stringify(seen)).toBeGreaterThan(seen.near.luma * 1.05);
+  expect(errors).toEqual([]);
+});
+
+test('the land beyond a flooded paddy stands upside down in its far water, and not in the near (#302)', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
+  await page.goto(`./?${referenceQuery('paddies')}`);
+  await ready(page);
+  await stopLoop(page);
+  // The same water with the land in it and without, over the paddy's far water and at its near edge.
+  const seen = JSON.parse(
+    await page.evaluate(({ distance, near, far }) => {
+      const h = window.__windowSeat!;
+      const luma = (lateral: number) => {
+        const points = Array.from({ length: 200 }, (_, i) => h.screenPoint(distance - 4 - (i % 20), 0, lateral + Math.floor(i / 20) * 0.15)).filter((p) => !p.hidden);
+        return h.readPixels(points.map((p) => [p.x, p.y])).reduce((s, p) => s + 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2], 0) / points.length;
+      };
+      const both = () => ({ near: luma(near + 2), far: luma(far - 9) });
+      const stood = both();
+      h.setLandInWater(false);
+      const bare = both();
+      h.setLandInWater(true);
+      return JSON.stringify({ stood, bare, again: both() });
+    }, paddyInView()),
+  ) as Record<'stood' | 'bare' | 'again', Record<'near' | 'far', number>>;
+  // The woods are darker than the sky they stand before.
+  expect(seen.stood.far, JSON.stringify(seen)).toBeLessThan(0.9 * seen.bare.far);
+  expect(seen.stood.near, JSON.stringify(seen)).toBeGreaterThan(0.95 * seen.bare.near);
+  expect(seen.again).toEqual(seen.stood);
   expect(errors).toEqual([]);
 });
 

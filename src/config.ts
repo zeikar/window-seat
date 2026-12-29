@@ -1992,6 +1992,9 @@ export const LEVEE_LUMPS = { toM: 26, stepM: 4.5, riseM: 0.24 } as const;
  *   moves it 0.556 m (riceRows.test.ts holds the rule);
  * - `lean`: the most a field's rows lean from straight away (m along the line per m out), and
  *   `swayM`, `swayLengthM`: how far they are off straight (m), over what length;
+ * - `along`: the `share` of the fields whose rows run nearly along the line instead (#302): `rowM` apart out from it, so that
+ *   the water shows between them, leaning up to `lean`; a tuft stands up to half of `jitterM` off its row, just planted and full, and
+ *   between `looseM` out the rows dissolve, where they would be a pixel or two apart;
  * - `openShare`, `youngShare`: the shares of the paddies still open water and just planted; the
  *   rest are full;
  * - `falloff`: the tufts along a row stand further apart as (lateral)^falloff: seen along itself a
@@ -2006,6 +2009,7 @@ export const RICE = {
   lean: 0.25,
   swayM: 0.04,
   swayLengthM: 17,
+  along: { share: 0.4, rowM: 1.7, lean: 0.1, jitterM: [0.08, 0.5], looseM: [35, 75] },
   openShare: 0.22,
   youngShare: 0.36,
   falloff: 2,
@@ -2067,8 +2071,8 @@ export const GRASS = {
  */
 export const BLADE_SHAPES: Readonly<Record<'grass' | 'youngRice' | 'rice' | 'beans', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
   grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
-  youngRice: { minHeight: 0.13, maxHeight: 0.24, width: 0.03, spread: 0.03, lean: 0.3 },
-  rice: { minHeight: 0.36, maxHeight: 0.6, width: 0.065, spread: 0.34, lean: 0.5 },
+  youngRice: { minHeight: 0.15, maxHeight: 0.28, width: 0.028, spread: 0.03, lean: 0.16 },
+  rice: { minHeight: 0.4, maxHeight: 0.66, width: 0.06, spread: 0.26, lean: 0.36 },
   beans: { minHeight: 0.3, maxHeight: 0.52, width: 0.3, spread: 0.3, lean: 0.75 },
 };
 /**

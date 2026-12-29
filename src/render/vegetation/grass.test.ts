@@ -14,7 +14,7 @@ import { QUALITY_PRESET_NAMES } from '../quality';
 import { creep } from '../relief';
 import { createLook } from '../surface';
 import { dryCrop } from '../../world/crops';
-import { riceGrowth, riceOffset, rowCrop } from './riceRows';
+import { riceAlong, riceAlongLean, riceGrowth, riceOffset, rowCrop } from './riceRows';
 import { castsSunShadow, World } from '../World';
 import {
   clumpAt,
@@ -171,6 +171,14 @@ describe('the grass table and placement', () => {
             const growth = riceGrowth(strip.shade);
             if (!(growth > 0)) fail(c, 'rice in open water');
             // Within a few centimetres of a row where it is just planted (grass.ts, RICE_JITTER).
+            if (riceAlong(strip.shade)) {
+              // Its rows along the line, near enough that they have not dissolved yet.
+              const out = (c.lateral - strip.lateral0 - riceAlongLean(strip.shade) * (c.x - strip.parcelX0)) / RICE.along.rowM - 0.5;
+              if (strip.lateral0 >= MIDDLE_BAND_MIN && c.lateral < RICE.along.looseM[0]) {
+                if (Math.abs(out - Math.round(out)) * RICE.along.rowM > (growth < 0.5 ? 0.1 : 0.3)) fail(c, 'rice off its row along the line');
+              }
+              continue;
+            }
             const row = (c.x - strip.parcelX0 - riceOffset(c.lateral - strip.lateral0, strip.shade)) / RICE.rowM - 0.5;
             if (growth < 0.5 && c.lateral > MIDDLE_BAND_MIN + 1 && strip.lateral0 > MIDDLE_BAND_MIN && Math.abs(row - Math.round(row)) * RICE.rowM > 0.08) fail(c, 'rice off its row');
           } else if (strip.cover === 'paddy') {
@@ -226,6 +234,25 @@ describe('the grass table and placement', () => {
     expect(all.filter((c) => c.kind === GRASS_KIND.rice).length).toBeGreaterThan(2000);
     expect(all.filter((c) => c.kind === GRASS_KIND.levee).length).toBeGreaterThan(300);
     expect(all.filter((c) => c.kind === GRASS_KIND.grass).length).toBeGreaterThan(2000);
+  });
+
+  it('draws the tufts of a share of the fields in to rows along the line, spread evenly along them, as many as before (#302)', () => {
+    // Two parcels just planted, before the window at 4.0 km (seed 11).
+    const chunk = generateChunk(11, 20);
+    const strip = chunk.middle.groundStrips.find((s) => s.cover === 'paddy' && s.lateral0 < 21 && riceAlong(s.shade))!;
+    expect(strip).toBeDefined();
+    const rice = clumps(grassTable(chunk, HIGH), HIGH).filter((c) => c.kind === GRASS_KIND.rice && c.x > strip.x0 && c.x < strip.x1 && c.lateral > strip.lateral0 && c.lateral < strip.lateral1);
+    expect(rice.length).toBeGreaterThan(300);
+    const rows = new Map<number, number[]>();
+    for (const c of rice) {
+      const out = (c.lateral - strip.lateral0 - riceAlongLean(strip.shade) * (c.x - strip.parcelX0)) / RICE.along.rowM - 0.5;
+      expect(Math.abs(out - Math.round(out)) * RICE.along.rowM).toBeLessThan(0.1);
+      rows.set(Math.round(out), [...(rows.get(Math.round(out)) ?? []), c.x]);
+    }
+    expect(rows.size).toBeGreaterThan(4);
+    // The fullest of them has no long gap.
+    const xs = [...rows.values()].sort((a, b) => b.length - a.length)[0]!.sort((a, b) => a - b);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeLessThan(2.5);
   });
 
   it('takes its regions from the parcels: a paddy’s rice inside its levees, a row of levee grass along each levee in reach', () => {

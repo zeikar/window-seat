@@ -35,7 +35,7 @@ import {
   WOOD_FLOOR,
   WIND_WAVES,
 } from '../config';
-import { BEAN_GREEN, CLOUD_IN_WATER, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RIDGE_FORM, WATERS } from '../materials';
+import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -51,6 +51,7 @@ import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { CLOUD_WASH_DEFINE } from './water/cloudMirror';
+import { landMirrorUniforms } from './water/landMirror';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies (with their
@@ -318,11 +319,10 @@ void main() {
     // Paddy water: mud close by, and more and more of the sky with distance.
     vec3 ray = vWorld - cameraPosition;
     vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
-    // The cloud in it thins out into strokes before its banks.
-    vec4 mirror = uPaddyMirror;
-    vec2 toBank = min(vLocal, vSize - vLocal) - uLeveeWidth;
-    mirror.w *= smoothstep(0.0, 1.0, min(toBank.x * CLOUD_BANK.x, toBank.y * CLOUD_BANK.y));
-    color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, mirror, sunLit);
+    // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
+    ruffled = smoothstep(RUFFLES.x, RUFFLES.y, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)));
+    slope *= 1.0 + 2.0 * ruffled;
+    color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, uPaddyMirror, sunLit);
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
@@ -333,12 +333,18 @@ void main() {
     float growth = riceGrowth(vShade);
     float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
     float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
+    if (riceAlong(vShade)) {
+      // Rows along the line, and what stands in the water before each: its own plants, drawn out towards the eye.
+      row = (vLocal.y - riceAlongLean(vShade) * vLocal.x) / RICE_ALONG_ROW;
+      lines = max(riceLines(row, vLocal.x, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth)), 0.6 * riceLines(row + 0.22, vLocal.x, 0.5));
+    }
     float planted = step(1e-3, growth);
-    vec3 rice = waved(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade), growth) * light + lift;
+    vec3 rice = waved(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * mix(RICE_DEEP, RICE_LIT, riceTone(vShade)), growth) * light + lift;
     #ifdef SURFACE_ENV_MAP
       // Blades stand here as far out as the preset grows them, and in a full one little water
       // shows between their feet; past them the field is painted, a full one all but closed.
       float past = smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z);
+      color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);
       color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
       color = mix(color, rice, planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth));
     #else
@@ -503,6 +509,8 @@ void main() {
     }
     float levee = 1.0 - smoothstep(width - aa, width + aa, e);
     vec3 bank = vKind < 0.5 ? uFieldTint[0] : uFieldTint[2];
+    // Where it meets the water, a pale edge: young grass and wet mud in the light, and the sky at its foot.
+    if (vKind < 0.5) color = mix(color, 1.25 * mix(uGrassMid, uStubble, 0.45) * light + lift, 0.6 * (1.0 - smoothstep(width + 0.06, width + 0.2 + aa, e)));
     color = mix(color, grass * bank * light + lift, levee);
   }
 
@@ -568,6 +576,10 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       WAVE_GRASS: WIND_WAVES.grass.toFixed(3),
       ROWS_YOUNG: vec4(PADDY_ROWS.young),
       ROWS_FULL: vec4(PADDY_ROWS.full),
+      ROWS_MIRRORED: PADDY_ROWS.mirrored.toFixed(3),
+      RICE_ALONG_ROW: RICE.along.rowM.toFixed(3),
+      RICE_DEEP: `vec3(${RICE_TONES[0].map((c) => c.toFixed(3)).join(', ')})`,
+      RICE_LIT: `vec3(${RICE_TONES[1].map((c) => c.toFixed(3)).join(', ')})`,
       ROWS_SHADE: PADDY_ROWS.shade.toFixed(3),
       ROWS_FADE: `vec2(${PADDY_ROWS.fadeM.map((m) => m.toFixed(1)).join(', ')})`,
       FURROW: FURROW_M.toFixed(3),
@@ -579,7 +591,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_SOIL: LAND_FORM.soil.toFixed(3),
       FORM_FURROW: LAND_FORM.furrow.toFixed(3),
       [CLOUD_WASH_DEFINE]: '',
-      CLOUD_BANK: `vec2(${CLOUD_IN_WATER.bankM.map((m) => (1 / m).toFixed(4)).join(', ')})`,
+      RUFFLES: `vec2(${STILL_WATER.ruffles.map((r) => r.toFixed(2)).join(', ')})`,
       FORM_LEVEE: LAND_FORM.levee.toFixed(3),
       FORM_TRACK: LAND_FORM.track.toFixed(3),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
@@ -601,6 +613,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       ...skyColorUniforms(look),
       ...waterUniforms(look, waves, 'paddy'),
       ...skyLightUniforms(look),
+      ...landMirrorUniforms(look),
       uPaddyWave: { value: wave },
       uPaddyFinish: { value: finish },
       uPaddyMirrors: { value: [mirror, new Vector4(PADDY_MIRROR.rise, PADDY_MIRROR.graze, PADDY_MIRROR.clouds, WATERS.paddy.towers)] },

@@ -85,6 +85,8 @@ export interface LookUniforms {
   /** The water's paint (render/water/waterShading.ts): away from the sun, across, towards it, and what it deepens to; its share of what is mirrored, and the least that mirrors. */
   uWaterPaint: IUniform<Color[]>;
   uWaterMirror: IUniform<Vector3>;
+  /** That paint's share in the paddies. */
+  uStillPaint: IUniform<number>;
   /** The sea's own (render/water/seaPaint.ts): the tint over that paint, its water between shallow and deep, and how much of the light's path lies on it in sparks. */
   uSeaTint: IUniform<Color>;
   uSeaMid: IUniform<Color>;
@@ -259,6 +261,7 @@ export function createLook(palette: Palette): Look {
     uTreeTones: { value: [new Color(), new Color()] },
     uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
     uWaterMirror: { value: new Vector3() },
+    uStillPaint: { value: 0 },
     uSeaTint: color(),
     uSeaMid: color(),
     uSeaGlitter: { value: 0 },
@@ -379,6 +382,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   water[2]!.set(palette.waterSunward);
   water[3]!.set(palette.waterDeep);
   u.uWaterMirror.value.set(palette.waterPaint, palette.waterMirror, palette.waterCloud);
+  u.uStillPaint.value = palette.paddyPaint;
   u.uSeaTint.value.set(palette.seaTint);
   u.uSeaMid.value.set(palette.seaMid);
   u.uSeaGlitter.value = palette.seaGlitter;

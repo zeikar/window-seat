@@ -12,7 +12,7 @@ import {
   type IUniform,
 } from 'three';
 import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, POTATOES, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND, WIND_WAVES } from '../../config';
-import { BEAN_GREEN, BLADES, LAND_FORM, POTATO_GREEN } from '../../materials';
+import { BEAN_GREEN, BLADES, LAND_FORM, POTATO_GREEN, RICE_TONES } from '../../materials';
 import { hash } from '../../sim/random';
 import { dryCrop } from '../../world/crops';
 import type { ChunkDescription, GroundCover, GroundStrip } from '../../world/generate';
@@ -26,7 +26,7 @@ import { PRESETS, type QualityPreset } from '../quality';
 import { creep, CREEP_GLSL, RELIEF_GLSL } from '../relief';
 import { LOOK_UNIFORMS_GLSL, SURFACE_RAMP_GLSL, type Look } from '../surface';
 import { skyColorUniforms } from '../worldMaterials';
-import { RICE_ROWS_GLSL, riceGrowth, riceOffset, riceRange, rowCrop } from './riceRows';
+import { RICE_ROWS_GLSL, riceAlong, riceAlongLean, riceGrowth, riceOffset, riceRange, rowCrop } from './riceRows';
 import { updateWaves, waveOffset, Wind, WIND_WAVES_GLSL } from './wind';
 
 // Dense instanced grass and rice with wind (#64; PLAN §6, "Vegetation"), in the middle band, on
@@ -92,7 +92,7 @@ export interface GrassRegion {
   readonly kind: KindCode;
   /** A paddy's shade, by which its rice stands and has grown; how deep a fringe's valley is, over FRINGE_DROP_M; 0 on other cover. */
   readonly field: number;
-  /** How far (in rows, 0–1) a paddy's first row's cell starts before `x0`; where a fringe comes from ({@link fringeFrom}). */
+  /** How far (in rows, 0–1) a paddy's first row's cell starts before `x0`, or, where its rows run along the line, how far their lean has brought them out there; where a fringe comes from ({@link fringeFrom}). */
   readonly ahead: number;
   /** Index of its first clump in the slot's draw. */
   readonly start: number;
@@ -130,6 +130,8 @@ export const RICE_INSET_M = 0.25;
  * the row (m): hardly, just planted; full, the plants reach over to the next row and close up.
  */
 const RICE_JITTER = { along: 0.6, youngM: 0.05, fullM: 0.75 } as const;
+/** The golden ratio's fraction: whole steps of it fall evenly over a stretch, however many there are. */
+const GOLDEN = 0.618034;
 /** The grass on a levee is left to grow taller than a field's (a share of its height), so that it shows over the rice before it (#223). */
 const LEVEE_TALL = 1.35;
 /** The beans stand as close as a rice field most of the way grown. */
@@ -271,12 +273,16 @@ function riceDraft(x0: number, x1: number, strip: GroundStrip, settings: GrassSe
   if (growth <= 0 || l1 <= l0 || x1 <= x0) return null;
   const s = RICE.rowM;
   const cells = (x0 - strip.parcelX0) / s;
-  const ahead = cells - Math.floor(cells);
+  const along = (riceAlongLean(strip.shade) * (x0 - strip.parcelX0)) / RICE.along.rowM;
+  const ahead = alongLine(kind, strip.shade) ? along - Math.floor(along) : cells - Math.floor(cells);
   const k = RICE.falloff - 1;
   const over = (MIDDLE_BAND_MIN ** RICE.falloff * (l0 ** -k - l1 ** -k)) / k;
   const density = baseDensity(kind, settings) * (RICE_DENSITY[0] + (RICE_DENSITY[1] - RICE_DENSITY[0]) * growth);
   return { x0, x1, l0, l1, cols: Math.ceil((x1 - x0) / s + ahead), rows: Math.max(1, Math.ceil(density * s * over)), kind, field: strip.shade, ahead };
 }
+
+/** Whether a region is rice in rows along the line (riceRows.ts). */
+const alongLine = (kind: KindCode, field: number): boolean => kind === GRASS_KIND.rice && riceAlong(field);
 
 /** How far a crop in rows has grown (0–1): the rice by its field, the beans all alike. */
 const growthOf = (kind: KindCode, field: number): number => (kind === GRASS_KIND.beans ? BEANS_GROWTH : riceGrowth(field));
@@ -449,6 +455,19 @@ export function clumpAt(table: GrassTable, i: number, settings: GrassSettings): 
   const key = clumpKey(table.seed, i);
   if (r.kind === GRASS_KIND.rice || r.kind === GRASS_KIND.beans) {
     const lateral = riceLateral(r.l0, r.l1, (row + 0.5 + (hash24(key, 2) - 0.5) * RICE_JITTER.along) / r.rows);
+    if (alongLine(r.kind, r.field)) {
+      // The same tufts, drawn in to the nearest row, and spread out along it.
+      const g = (row + 0.5) * GOLDEN + hash24(clumpKey(table.seed, r.start + col), 10);
+      const x = r.x0 + ((col + g - Math.floor(g)) / r.cols) * (r.x1 - r.x0);
+      const failed = hash24(clumpKey(table.seed, r.start + 1024 * Math.floor(row / 3) + Math.floor(x * 2)), 9) < RICE.gaps;
+      const { rowM, jitterM, looseM } = RICE.along;
+      const from = r.l0 - LEVEE_WIDTH_M - RICE_INSET_M + riceAlongLean(r.field) * (x - r.x0) + r.ahead * rowM;
+      const off = jitterM[0] + (jitterM[1] - jitterM[0]) * growthOf(r.kind, r.field) ** 2 + rowM * smoothstep(looseM[0], looseM[1], lateral);
+      const l = from + (Math.floor((lateral - from) / rowM) + 0.5) * rowM + (hash24(key, 1) - 0.5) * off;
+      const keep = (1 + THIN_SOFT) * (1 - smoothstep(settings.rangeM * (1 - GRASS.fade), settings.rangeM, l)) - hash24(key, 3);
+      if (failed || !(keep > 0) || l < r.l0 || l > r.l1) return null;
+      return { x, lateral: l, kind: r.kind, size: smoothstep(0, THIN_SOFT, keep) * (l / MIDDLE_BAND_MIN) ** GRASS.growth, drop: 0 };
+    }
     // A row that leaves the field at one side comes in at the other.
     const at = col + 0.5 + riceOffset(lateral - r.l0 + LEVEE_WIDTH_M + RICE_INSET_M, r.field) / RICE.rowM;
     const x = r.x0 + (at - Math.floor(at / r.cols) * r.cols - r.ahead) * RICE.rowM + (hash24(key, 1) - 0.5) * (RICE_JITTER.youngM + (RICE_JITTER.fullM - RICE_JITTER.youngM) * growthOf(r.kind, r.field) ** 2);
@@ -501,6 +520,7 @@ varying float vKind;
 varying float vShade;
 varying float vForm;
 varying float vStraw;
+// Whether a dry field's row is sweet potatoes, and a paddy's tone.
 varying float vPotato;
 varying vec2 vWave;
 varying vec3 vNormalW;
@@ -583,11 +603,23 @@ void main() {
     growth = beans ? BEANS_GROWTH : riceGrowth(field);
     float t = (float(row) + 0.5 + (grassHash(key, 2u) - 0.5) * RICE_JITTER.x) / grid.z;
     lateral = pow(mix(pow(region.z, 1.0 - RICE_FALLOFF), pow(region.w, 1.0 - RICE_FALLOFF), t), 1.0 / (1.0 - RICE_FALLOFF));
+    if (!beans && riceAlong(field)) {
+      // Drawn in to the nearest of the rows along the line, and spread out along it.
+      float g = (float(row) + 0.5) * GOLDEN + grassHash(grassPcg(uint(uGrassSeed) ^ grassPcg(uint(int(grid.x) + col))), 10u);
+      x = region.x + (float(col) + fract(g)) * dx;
+      float from = region.z - RICE_FROM + riceAlongLean(field) * (x - region.x) + 2.0 * fract(grid.y) * ALONG_ROW;
+      float off = mix(ALONG_JITTER.x, ALONG_JITTER.y, growth * growth) + ALONG_ROW * smoothstep(ALONG_LOOSE.x, ALONG_LOOSE.y, lateral);
+      lateral = from + (floor((lateral - from) / ALONG_ROW) + 0.5) * ALONG_ROW + (grassHash(key, 1u) - 0.5) * off;
+      keep = (1.0 + GRASS_THIN_SOFT) * (1.0 - smoothstep(uGrassRange.y, uGrassRange.x, lateral)) - grassHash(key, 3u);
+      uint few = uint(int(grid.x) + 1024 * (row / 3) + int(floor(x * 2.0)));
+      if (grassHash(grassPcg(uint(uGrassSeed) ^ grassPcg(few)), 9u) < RICE_GAPS || lateral < region.z || lateral > region.w) keep = 0.0;
+    } else {
     float at = float(col) + 0.5 + riceOffset(lateral - region.z + RICE_FROM, field) / RICE_ROW;
     x = region.x + (at - floor(at / cols) * cols - 2.0 * fract(grid.y)) * RICE_ROW + (grassHash(key, 1u) - 0.5) * mix(RICE_JITTER.y, RICE_JITTER.z, growth * growth);
     keep = (1.0 + GRASS_THIN_SOFT) * (1.0 - smoothstep(uGrassRange.y, uGrassRange.x, lateral)) - grassHash(key, 3u);
     uint few = uint(int(grid.x) + col * 1024 + row / 3);
     if (grassHash(grassPcg(uint(uGrassSeed) ^ grassPcg(few)), 9u) < RICE_GAPS || x < region.x || x > region.y) keep = 0.0;
+    }
   }
   if (abs(kind - 2.0) < 0.5) {
     for (int e = 0; e < GRASS_MAX_EXCLUSIONS; e++) {
@@ -610,7 +642,7 @@ void main() {
   vForm = GRASS_FORM * landForm(swell);
   // A dry field's grass is straw where the ground's stubble stands; short and greener between.
   vStraw = kind < 0.5 ? 0.25 + stubbleCover(swell) : 0.0;
-  vPotato = potatoes ? 1.0 : 0.0;
+  vPotato = beans ? (potatoes ? 1.0 : 0.0) : riceTone(field);
 
   // The blade: \`position\` is (side −1…1, height 0…1, blade index).
   float side = position.x;
@@ -697,6 +729,7 @@ void main() {
   vec3 base = t < 0.5 ? mix(c0, c1, t * 2.0) : mix(c1, c2, t * 2.0 - 1.0);
   base = mix(base, uStubble * (0.75 + 0.25 * t), GRASS_STRAW * vStraw);
   if (beans) base *= mix(BEAN_GREEN, POTATO_GREEN, vPotato);
+  else if (rice) base *= mix(RICE_DEEP, RICE_LIT, vPotato);
   base = windPale(base * (0.86 + 0.28 * vShade), vWave.x * (0.4 + 0.6 * t), vWave.y);
   // normal blend, ramp softness, root occlusion, translucency
   vec4 look = rice ? uRiceShade : uGrassShade;
@@ -944,6 +977,12 @@ const GRASS_DEFINES: Record<string, string> = {
   RICE_ROW: glslFloat(RICE.rowM),
   RICE_FALLOFF: glslFloat(RICE.falloff),
   RICE_GAPS: glslFloat(RICE.gaps),
+  GOLDEN: glslFloat(GOLDEN),
+  ALONG_ROW: glslFloat(RICE.along.rowM),
+  ALONG_JITTER: `vec2(${RICE.along.jitterM.map(glslFloat).join(', ')})`,
+  ALONG_LOOSE: `vec2(${RICE.along.looseM.map(glslFloat).join(', ')})`,
+  RICE_DEEP: `vec3(${RICE_TONES[0].map(glslFloat).join(', ')})`,
+  RICE_LIT: `vec3(${RICE_TONES[1].map(glslFloat).join(', ')})`,
   RICE_FROM: glslFloat(LEVEE_WIDTH_M + RICE_INSET_M),
   RICE_JITTER: `vec3(${[RICE_JITTER.along, RICE_JITTER.youngM, RICE_JITTER.fullM].map(glslFloat).join(', ')})`,
   GRASS_LEVEE_LIFT: glslFloat(LEVEE_HEIGHT_M),
