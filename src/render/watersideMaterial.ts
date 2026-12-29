@@ -32,6 +32,15 @@ const NO_CLIP = 1e9;
 /** `shoreWander` (world/coast.ts) in GLSL, by the chunk's own `x`. */
 const wanderGlsl = (): string => SHORE.wander.map(([rounds, m, turn]) => `${m.toFixed(2)} * sin(ROUND * ${rounds.toFixed(1)} * x + ${turn.toFixed(2)})`).join(' + ');
 
+/** `duneAt` (world/coast.ts) in GLSL for each dune: its crest and how much of one it is, then what it does to the sand. */
+const dunesGlsl = (): string =>
+  SHORE.dunes
+    .map(([up, rounds, turn]) => {
+      const wave = (n: number, t: number): string => `sin(ROUND * ${n.toFixed(1)} * x + ${t.toFixed(2)})`;
+      return `dune(${up.toFixed(1)} + 2.4 * ${wave(rounds, turn)} + 1.1 * ${wave(2 * rounds + 3, 2 * turn)}, smoothstep(0.0, 0.8, ${wave(rounds + 2, 3 * turn)} + 0.6 * ${wave(9, turn)} + 0.15), up, soft)`;
+    })
+    .join(' + ');
+
 const VERTEX = /* glsl */ `
 attribute float aKind;
 attribute float aEdge;
@@ -132,6 +141,14 @@ vec3 gravel(vec2 at, float drift, vec2 px) {
 // The shore (config.ts, SHORE). Its waterline wanders in and out of the coast's own line (m; world/coast.ts, shoreWander).
 float wander(float x) {
   return ${wanderGlsl()};
+}
+// A low dune in the open sand (world/coast.ts, duneAt), "up" from the water (m): its landward side in the shade of its crest, that crest itself in the light, for so much more or less of it.
+float dune(float crest, float full, float up, float soft) {
+  float over = up - crest;
+  return full * (0.12 * smoothstep(-4.0, -0.3, over) * (1.0 - smoothstep(-soft, soft, over)) - 0.34 * smoothstep(-soft, soft, over) * (1.0 - smoothstep(0.6, 6.5 * full + 1.0, over)));
+}
+float dunes(float x, float up, float soft) {
+  return ${dunesGlsl()};
 }
 // The waves come in one after another, here a little sooner and there later: how many have by now, and how far the next is on its way.
 float waveCount(float x) {
@@ -295,7 +312,9 @@ void main() {
     float wet = uSurf * (1.0 - smoothstep(0.85 * reach, 1.25 * reach + edgeWidth, -sea));
     // What the last tide left: a line of weed, broken, a little above the waves.
     float tide = abs(-sea - 1.55 * reach - 0.8 * sin(ROUND * 13.0 * vLocal.x) - 3.0 * (sand.g - 0.6));
-    sand *= 1.0 - 0.3 * uSurf * vDry * (1.0 - smoothstep(0.2, 0.5 + edgeWidth, tide)) * smoothstep(-0.2, 0.5, sin(ROUND * 7.0 * vLocal.x) + sin(ROUND * 19.0 * vLocal.x));
+    sand *= 1.0 - 0.42 * uSurf * vDry * (1.0 - smoothstep(0.25, 0.55 + edgeWidth, tide)) * smoothstep(-0.4, 0.3, sin(ROUND * 7.0 * vLocal.x) + sin(ROUND * 19.0 * vLocal.x));
+    // Higher up it lies in dunes.
+    if (uSurf * vDry > 0.0) sand *= 1.0 + uSurf * vDry * dunes(vLocal.x, -sea - 2.4 * (sand.g - 0.6), 0.25 + edgeWidth);
     color = mix(sand, sand * uWetSand, wet) * light + lift;
     if (wet > 0.0) {
       // Where a wave has just been the sand mirrors the sky; where it still runs, a film of water, white at its edge and in shreds behind.
