@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BAKE_SEED } from '../config';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TILES, FIRST_SHRED, paintCloudAtlas, trimClouds, type CloudTile } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, paintCloudAtlas, trimClouds, type CloudTile } from './cloudPaint';
 
 const atlas = paintCloudAtlas(BAKE_SEED);
 const at = (t: CloudTile, x: number, y: number, c: number): number => atlas.data[((t.y + y) * CLOUD_ATLAS_WIDTH + t.x + x) * 4 + c]!;
@@ -22,6 +22,41 @@ describe('the clouds’ atlas', () => {
         expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${a.kind} and ${b.kind}`).toBe(true);
       }
     }
+  });
+
+  it('leaves hardly any room between them, so that it is no larger than it must be', () => {
+    const filled = CLOUD_TILES.reduce((sum, t) => sum + t.width * t.height, 0);
+    expect(filled / (CLOUD_ATLAS_WIDTH * CLOUD_ATLAS_HEIGHT)).toBeGreaterThan(0.95);
+  });
+
+  it('has towers of clearly different outlines: two apart, an anvil, a long wall and two broad heaps (#274)', () => {
+    const outlines = CLOUD_TILES.filter((t) => t.kind === 'tower').map((t) => {
+      const foot = Math.round(t.foot * CLOUD_TEXELS_PER_DEG);
+      const rise = t.rise * CLOUD_TEXELS_PER_DEG;
+      const tops: number[] = [];
+      // How much of its width hangs over clear sky.
+      let over = 0;
+      for (let x = 0; x < t.width; x++) {
+        let top = t.height - 1;
+        while (top > foot && at(t, x, top, 3) < 128) top--;
+        let open = 0;
+        for (let y = foot; y < top; y++) if (at(t, x, y, 3) < 128) open++;
+        if (open > 0.1 * rise) over += 1 / t.width;
+        tops.push((top - foot) / rise);
+      }
+      // Over its middle: how deep it dips between two tops, and how level it is.
+      const middle = tops.slice(Math.round(t.width * 0.2), Math.round(t.width * 0.8));
+      const dip = Math.max(...middle.map((top, i) => Math.min(Math.max(...middle.slice(0, i + 1)), Math.max(...middle.slice(i))) - top));
+      return { dip, over, level: Math.min(...middle), long: t.width / t.height };
+    });
+    const having = (is: (o: (typeof outlines)[number]) => boolean): number[] => outlines.flatMap((o, i) => (is(o) ? [i] : []));
+    const apart = having((o) => o.dip > 0.4);
+    const anvil = having((o) => o.over > 0.1);
+    const wall = having((o) => o.level > 0.65 && o.long > 3.3);
+    const told = JSON.stringify(outlines);
+    for (const one of [apart, anvil, wall]) expect(one, told).toHaveLength(1);
+    expect(new Set([...apart, ...anvil, ...wall]).size, told).toBe(3);
+    expect(outlines, told).toHaveLength(5);
   });
 
   it('keeps every cloud clear of its tile’s sides and top, so none is cut off', () => {

@@ -540,10 +540,17 @@ export const RAIN_STRETCH = 1.8;
 export const CLOUD_CLOSE_OVER = 0.45;
 /** Between how much of the closing (0–1) the clouds of a clear sky go. */
 export const CLOUD_GONE_BY = [0.3, 0.85] as const;
-/** Where a ride's first tower stands as it sets off (deg from straight out): a ride always begins with one in view. */
-export const CLOUD_FIRST_TOWER_DEG = -14;
-/** How high its top is (deg): just inside the window's upper edge, so it is as large as the window shows whole. */
-export const CLOUD_FIRST_TOWER_TOP_DEG = 13.6;
+/**
+ * A ride's first tower (#274): a ride always begins with one in view, but which, where and how large is the seed's.
+ * Its top stands between two elevations (deg), high over the hills and just inside the window's upper edge, but it is
+ * drawn no wider than `spanDeg`. Its right end stands between two azimuths (deg from straight out): farther right the
+ * night's moon would sink it to the hills (a lower one sooner, so it stops as many degrees short as its top lacks), and
+ * farther left a phone held upright would hardly show it. Nor does more than the share `lost` of its width, a slope,
+ * go out past the window's left side at `sideDeg`.
+ */
+export const CLOUD_FIRST_TOWER = { topDeg: [10.8, 13.6], spanDeg: 46, rightDeg: [-6, 6], sideDeg: -35, lost: 0.33 } as const;
+/** Until this many towers have come after it, none is of its shape. */
+export const CLOUD_FIRST_TOWER_ALONE = 4;
 /** The mixed light (render/cloudPaint.ts) at which the clouds' light sets in, is full, and is at its brightest: from, to. */
 export const CLOUD_LIGHT_EDGE = [0.2, 0.3] as const;
 export const CLOUD_LIGHT_BODY = [0.42, 0.62] as const;

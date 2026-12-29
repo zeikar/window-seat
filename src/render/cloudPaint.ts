@@ -53,9 +53,11 @@ interface Heap {
   readonly lump: number;
   /** Levels of smaller billows on them. */
   readonly levels: number;
+  /** An anvil's head, spread out over its towers: its place across, its half-width, and how high its underside is in its middle (0…1). */
+  readonly head?: Vec3;
 }
 
-/** A torn wisp or a high streak: its size (deg). */
+/** A torn wisp or a high streak: its size as painted (deg). */
 interface Shred {
   readonly kind: 'wisp' | 'streak';
   readonly width: number;
@@ -67,7 +69,12 @@ export type CloudKind = Heap['kind'] | Shred['kind'];
 const HEAPS: readonly Heap[] = [
   { kind: 'tower', width: 43, height: 12.8, lump: 0.2, levels: 3, towers: [[0.1, 1, 0.28], [0.38, 0.86, 0.22], [-0.2, 0.93, 0.26], [0.6, 0.64, 0.21], [-0.52, 0.82, 0.24], [-0.79, 0.52, 0.19], [0.82, 0.34, 0.16]] },
   { kind: 'tower', width: 36, height: 12.4, lump: 0.2, levels: 3, towers: [[-0.04, 1, 0.3], [-0.36, 0.88, 0.22], [0.28, 0.9, 0.24], [0.52, 0.72, 0.22], [-0.62, 0.64, 0.22], [-0.83, 0.38, 0.16], [0.72, 0.5, 0.2], [0.85, 0.3, 0.14]] },
-  { kind: 'tower', width: 40, height: 11.4, lump: 0.22, levels: 3, towers: [[-0.28, 1, 0.28], [0.02, 0.88, 0.24], [-0.6, 0.8, 0.24], [0.3, 0.68, 0.24], [0.54, 0.82, 0.21], [0.78, 0.5, 0.2], [-0.86, 0.4, 0.13]] },
+  // Two apart: a lesser one and a tall, over one foot that stands higher than the hills.
+  { kind: 'tower', width: 39, height: 11.4, lump: 0.2, levels: 3, towers: [[0.6, 1, 0.24], [0.4, 0.78, 0.2], [0.82, 0.6, 0.16], [0, 0.55, 0.6], [-0.6, 0.9, 0.22], [-0.78, 0.6, 0.18], [-0.44, 0.62, 0.16]] },
+  // An anvil: one column that spreads out flat where it can rise no further.
+  { kind: 'tower', width: 34, height: 12.6, lump: 0.19, levels: 3, towers: [[-0.05, 0.98, 0.26], [0.16, 0.86, 0.18], [-0.4, 0.7, 0.24], [-0.52, 0.7, 0.16], [0.42, 0.7, 0.24], [0.56, 0.7, 0.18], [0.84, 0.28, 0.15], [-0.76, 0.38, 0.18]], head: [0.02, 0.54, 0.5] },
+  // A long wall, its top nearly level.
+  { kind: 'tower', width: 40, height: 10.6, lump: 0.22, levels: 3, towers: [[-0.84, 0.56, 0.15], [-0.62, 0.84, 0.2], [-0.36, 0.96, 0.22], [-0.06, 0.9, 0.24], [0.22, 1, 0.2], [0.5, 0.88, 0.22], [0.7, 0.9, 0.16], [0.86, 0.5, 0.13]] },
   { kind: 'bank', width: 36, height: 4.6, lump: 0.34, levels: 2, towers: [[-0.6, 0.7, 0.4], [-0.1, 1, 0.36], [0.34, 0.74, 0.3], [0.7, 0.5, 0.3]] },
   { kind: 'bank', width: 30, height: 5, lump: 0.32, levels: 2, towers: [[-0.5, 0.6, 0.45], [0.2, 1, 0.4], [0.66, 0.66, 0.32]] },
   { kind: 'bank', width: 38, height: 3.6, lump: 0.36, levels: 2, towers: [[-0.7, 0.9, 0.3], [-0.25, 0.6, 0.35], [0.2, 1, 0.3], [0.66, 0.76, 0.34]] },
@@ -78,9 +85,11 @@ const SHREDS: readonly Shred[] = [
   { kind: 'wisp', width: 11, height: 2.8 },
   { kind: 'wisp', width: 18, height: 3.2 },
   { kind: 'wisp', width: 8, height: 2.4 },
-  { kind: 'streak', width: 42, height: 8 },
-  { kind: 'streak', width: 42, height: 8 },
+  { kind: 'streak', width: 21, height: 8 },
+  { kind: 'streak', width: 21, height: 8 },
 ];
+/** How much wider than painted a streak lies: its fibres run along it, and need no more texels that way. */
+export const STREAK_STRETCH = 2;
 
 /** Clear sky round a heap within its tile (deg), below its foot and above its top. */
 const MARGIN = { side: 2, below: 0.9, above: 1.1 } as const;
@@ -104,9 +113,11 @@ export interface CloudTile {
 
 /** The atlas's size. */
 export const CLOUD_ATLAS_WIDTH = 1024;
-export const CLOUD_ATLAS_HEIGHT = 576;
+export const CLOUD_ATLAS_HEIGHT = 612;
+/** The order the tiles are laid out in: found by trying, as the one that leaves the least room between them. */
+const LAID = [12, 13, 2, 1, 4, 5, 10, 9, 3, 8, 0, 6, 7, 11];
 
-/** Lay the tiles out in rows, left to right and up, in their order. */
+/** Lay the tiles out, each as low down as it finds room, and there as far to the left. */
 function layOut(): readonly CloudTile[] {
   const px = CLOUD_TEXELS_PER_DEG;
   const texels = (deg: number): number => Math.ceil((deg * px) / 4) * 4;
@@ -114,20 +125,23 @@ function layOut(): readonly CloudTile[] {
     ...HEAPS.map((h) => ({ kind: h.kind, width: texels(h.width + 2 * MARGIN.side), height: texels(h.height + MARGIN.below + MARGIN.above), foot: MARGIN.below, rise: h.height })),
     ...SHREDS.map((s) => ({ kind: s.kind, width: texels(s.width), height: texels(s.height), foot: s.height / 2, rise: s.height / 2 })),
   ];
-  // The tallest first, each in the first row with room.
-  const rows: { y: number; height: number; used: number }[] = [];
+  // How high the atlas is filled so far, at every fourth texel across.
+  const filled = new Array<number>(CLOUD_ATLAS_WIDTH / 4).fill(0);
   const tiles: CloudTile[] = [];
-  const order = wanted.map((_, i) => i).sort((a, b) => wanted[b]!.height - wanted[a]!.height || a - b);
-  for (const i of order) {
+  for (const i of LAID) {
     const t = wanted[i]!;
-    let row = rows.find((r) => r.height >= t.height && r.used + t.width <= CLOUD_ATLAS_WIDTH);
-    if (!row) {
-      const last = rows.at(-1);
-      row = { y: last ? last.y + last.height : 0, height: t.height, used: 0 };
-      rows.push(row);
+    const across = t.width / 4;
+    let x = 0;
+    let y = Infinity;
+    for (let c = 0; c + across <= filled.length; c++) {
+      // It lies lowest just past a higher one, if anywhere.
+      if (c > 0 && filled[c] === filled[c - 1]) continue;
+      let over = 0;
+      for (let k = c; k < c + across; k++) over = Math.max(over, filled[k]!);
+      if (over < y) [x, y] = [c, over];
     }
-    tiles[i] = { ...t, x: row.used, y: row.y };
-    row.used += t.width;
+    filled.fill(y + t.height, x, x + across);
+    tiles[i] = { ...t, x: x * 4, y };
   }
   return tiles;
 }
@@ -135,6 +149,7 @@ function layOut(): readonly CloudTile[] {
 /** Every cloud in the atlas: the towers, the banks, and from {@link FIRST_SHRED} on the wisps and the streaks. */
 export const CLOUD_TILES: readonly CloudTile[] = layOut();
 export const FIRST_SHRED = HEAPS.length;
+export const FIRST_STREAK = CLOUD_TILES.findIndex((t) => t.kind === 'streak');
 
 /** A cloud is drawn as a strip this many quads wide, trimmed to its shape ({@link trimClouds}). */
 export const CLOUD_COLUMNS = 8;
@@ -236,6 +251,21 @@ function towersAt(heap: Heap, u: number): number {
   return top;
 }
 
+/** The billows of an anvil's head, and how deep it is at its tips, a share of the height: small ones there, so that it frays. */
+const HEAD_BILLOWS = 150;
+const HEAD_TIP = 0.025;
+/** How far its tips hang below its middle, a share of the height. */
+const HEAD_DROOP = 0.12;
+
+/** One of a heap's big billows: its middle, its radius (texels) and its levels of smaller ones. */
+interface Billow {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly r: number;
+  readonly levels: number;
+}
+
 /** Builds a heap: big billows from its foot up to its towers' outline, each with smaller ones on its head, shoulders and front. */
 class HeapBuilder {
   constructor(
@@ -260,6 +290,7 @@ class HeapBuilder {
       const top = towersAt(heap, u) * h - 1.4 * core;
       for (let y = 0; y < top; y += core) this.billow(this.w / 2 + (u * w) / 2, foot + y, -2 * lump, core, 0);
     }
+    const big: Billow[] = heap.head ? this.spread(heap.head, w, h, foot, lump) : [];
     const n = Math.round(((w * h) / (lump * lump)) * 2.2);
     for (let i = 0; i < n; i++) {
       const u = rng.next() * 2 - 1;
@@ -268,8 +299,25 @@ class HeapBuilder {
       const r = lump * mix(0.55, 1.05, rng.next()) * mix(0.5, 1, Math.min(top * 1.3, 1));
       const y = Math.max(top * h - r, 0) * Math.sqrt(rng.next());
       const z = (rng.next() - 0.55) * lump * 1.1 - Math.abs(u) * lump * 0.6 + (1 - y / h) * lump * 0.7;
-      this.billow(this.w / 2 + (u * w) / 2, foot + y, z, r, heap.levels);
+      big.push({ x: this.w / 2 + (u * w) / 2, y: foot + y, z, r, levels: heap.levels });
     }
+    // The foremost first: what they hide is then never built.
+    big.sort((a, b) => b.z + b.r - a.z - a.r);
+    for (const { x, y, z, r, levels } of big) this.billow(x, y, z, r, levels);
+  }
+
+  /** An anvil's head: nearly level above, its underside sloping up from the neck to its tips, each billow as deep as it is there. */
+  private spread([at, half, low]: Vec3, w: number, h: number, foot: number, lump: number): Billow[] {
+    const { rng } = this;
+    const out: Billow[] = [];
+    for (let i = 0; i < HEAD_BILLOWS; i++) {
+      const d = ((i + rng.next()) / HEAD_BILLOWS) * 2 - 1;
+      const thick = mix(1 - low, HEAD_TIP, Math.abs(d) ** 1.2) * h;
+      const r = Math.min(thick / 2, lump) * mix(0.75, 1, rng.next());
+      const y = mix(h - thick + r, h - r, rng.next() ** 0.6) - HEAD_DROOP * d * d * h;
+      out.push({ x: this.w / 2 + ((at + d * half) * w) / 2, y: foot + y, z: (rng.next() - 0.4 - Math.abs(d) * 0.3) * lump, r, levels: 2 });
+    }
+    return out;
   }
 
   private billow(x: number, y: number, z: number, r: number, level: number): void {
@@ -279,10 +327,12 @@ class HeapBuilder {
     if (heights.z[at]! > z + 0.8 * r && heights.edge[at]! >= CLOUD_EDGE_TEXELS) return;
     const ragged = 0.18 * r + 0.24 * Math.min(r, 0.4 * CLOUD_TEXELS_PER_DEG);
     const reach = r + 0.4 * ragged + CLOUD_EDGE_TEXELS;
-    const from = Math.max(Math.ceil(x - reach), 0);
-    const to = Math.min(Math.floor(x + reach), w - 1);
     const y1 = Math.min(Math.floor(y + reach), h - 1);
     for (let row = Math.max(Math.ceil(y - reach), 0); row <= y1; row++) {
+      // Only as wide as it is at this height.
+      const half = Math.sqrt(reach * reach - (row - y) ** 2);
+      const from = Math.max(Math.ceil(x - half), 0);
+      const to = Math.min(Math.floor(x + half), w - 1);
       billowRow(heights.z, heights.edge, this.grain, row * w, from, to, ((row + this.gy) & (GRAIN - 1)) * GRAIN, this.gx, x, (row - y) ** 2, z, r, ragged);
     }
     if (level <= 0 || r < 2) return;
@@ -539,9 +589,13 @@ function streakRow(data: Uint8Array, d0: number, y: number, w: number, h: number
   for (let x = 0; x < w; x++) {
     const u = ((x + 0.5) / w) * 2 - 1;
     const body = (1 - u * u) * (1 - v * v);
-    const row = (Math.round(y + 0.1 * (x - w / 2) + 10 * tear[((x + sx) >> 1) & (GRAIN - 1)]!) + 4 * GRAIN) & (GRAIN - 1);
-    const fibre = fibres[row * GRAIN + (((x + sx) >> 1) & (GRAIN - 1))]!;
-    const patch = tear[(((y + sx) >> 2) & (GRAIN - 1)) * GRAIN + (((x + sx) >> 2) & (GRAIN - 1))]!;
+    const along = x + (sx >> 1);
+    const column = along & (GRAIN - 1);
+    // Between two rows of fibres, or a streak would go down in steps.
+    const at = y + 0.1 * STREAK_STRETCH * (x - w / 2) + 10 * tear[column]! + 4 * GRAIN;
+    const row = Math.floor(at);
+    const fibre = mix(fibres[(row & (GRAIN - 1)) * GRAIN + column]!, fibres[((row + 1) & (GRAIN - 1)) * GRAIN + column]!, at - row);
+    const patch = tear[(((y + sx) >> 2) & (GRAIN - 1)) * GRAIN + ((along >> 1) & (GRAIN - 1))]!;
     const alpha = 0.55 * smooth(0.45, 0.85, fibre) * smooth(0.36, 0.6, patch) * smooth(0, 0.5, body);
     const d = d0 + x * 4;
     data[d] = 230;
