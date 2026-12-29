@@ -986,6 +986,12 @@ export const VERGE_GROUND = {
 } as const;
 /** Where the verge comes into view over the bench, and how far out from there a full shoulder of ballast reaches (m). */
 export const BALLAST_SHOULDER_M = { from: 13, reach: 3.8 } as const;
+/**
+ * The low grass in patches on that shoulder (#297), drawn on the ground alone: how much the grass's own picture is stretched
+ * for them (tiles a ground tile, along and out; a whole number of them along a chunk), and how much it must stand over its mean to be one of them (`least`), there
+ * and here over this far out (m): few by the track, close by the grass.
+ */
+export const BALLAST_TUFTS = { tiles: [0.36, 0.6], least: [0.42, -0.02], overM: [9.5, 15.5] } as const;
 /** The cable trough: its middle's distance from the line, its width and its lids' height above the ground (m). */
 export const VERGE_TROUGH = { lateral: 15.2, widthM: 0.42, heightM: 0.13 } as const;
 /** How wide each plant's picture is, as a share of its height (render/vegetation/treePictures.ts). */

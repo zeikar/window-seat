@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRASS_CREEP_M, MIDDLE_BAND_MIN } from '../config';
+import { BALLAST_SHOULDER_M, BALLAST_TUFTS, CHUNK_LENGTH, GRASS_CREEP_M, GROUND_TILE_M, MIDDLE_BAND_MIN } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CREEP_GLSL, creep } from './relief';
@@ -50,6 +50,15 @@ describe('ground material', () => {
     expect(Math.min(...at)).toBeLessThan(0.25);
     expect(Math.max(...at)).toBeGreaterThan(0.75);
     for (const c of at) expect(c >= 0 && c <= 1).toBe(true);
+  });
+
+  it('grows low grass in patches over the verge’s ballast, joining across chunks, and more of it the farther out from the track (#297)', () => {
+    const patches = (CHUNK_LENGTH / GROUND_TILE_M) * BALLAST_TUFTS.tiles[0];
+    expect(Math.abs(patches - Math.round(patches))).toBeLessThan(1e-9);
+    expect(BALLAST_TUFTS.least[0]).toBeGreaterThan(BALLAST_TUFTS.least[1]);
+    // The most of it is in sight over the bench, before the ballast ends.
+    expect(BALLAST_TUFTS.overM[1]).toBeGreaterThan(BALLAST_SHOULDER_M.from);
+    expect(BALLAST_TUFTS.overM[1]).toBeLessThan(BALLAST_SHOULDER_M.from + BALLAST_SHOULDER_M.reach);
   });
 
   it('keeps the light on a bamboo grove’s floor, which it darkens under the cedars (#297)', () => {

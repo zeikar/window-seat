@@ -15,6 +15,7 @@ import {
   GARDEN_ROW_M,
   GROUND_TILE_M,
   BALLAST_SHOULDER_M,
+  BALLAST_TUFTS,
   GRASS_CREEP_M,
   LAND_SWELL,
   MIDDLE_BAND_MIN,
@@ -424,7 +425,12 @@ void main() {
       float stone = texture2D(uGrass, vUv * vec2(1.5, 2.6) + 0.13).g / uGrassMid.g * uGrassTint.g;
       // It darkens more than the grass as the light goes, or the train's own windows and the lamps would burn it out.
       float day = dot(uSunColor + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
-      color = mix(color, mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)) * mix(0.4, 1.0, min(2.2 * day, 1.0)), ballast);
+      vec3 stones = mix(uBallast[0], uBallast[1], clamp(0.5 * stone + 0.1, 0.0, 1.0)) * mix(0.4, 1.0, min(2.2 * day, 1.0));
+      // Low grass has come up through it in patches, the closer the farther out from the track, each in a little shade of its own.
+      float tuft = textureLod(uGrass, vUv * TUFTS_AT + 0.57, 0.0).g / uGrassMid.g * uGrassTint.g - 1.0 + 1.1 * (grass.g - uGrassMid.g) - mix(TUFTS_LEAST.x, TUFTS_LEAST.y, smoothstep(TUFTS_FROM, TUFTS_TO, out0));
+      stones = mix(stones, 0.72 * stones, smoothstep(-0.16, 0.0, tuft));
+      stones = mix(stones, 0.92 * color, smoothstep(0.0, 0.06, tuft));
+      color = mix(color, stones, ballast);
     }
     color = color * light + lift;
   } else if (vKind > 5.5) {
@@ -580,6 +586,10 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       WOOD_FLOOR_LEFT: WOOD_FLOOR.left.toFixed(2),
       MIDDLE_FROM: MIDDLE_BAND_MIN.toFixed(1),
       CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
+      TUFTS_AT: `vec2(${BALLAST_TUFTS.tiles.map((t) => t.toFixed(3)).join(', ')})`,
+      TUFTS_LEAST: `vec2(${BALLAST_TUFTS.least.map((t) => t.toFixed(3)).join(', ')})`,
+      TUFTS_FROM: BALLAST_TUFTS.overM[0].toFixed(1),
+      TUFTS_TO: BALLAST_TUFTS.overM[1].toFixed(1),
       VERGE_FROM: BALLAST_SHOULDER_M.from.toFixed(1),
       BALLAST_M: BALLAST_SHOULDER_M.reach.toFixed(1),
     },
