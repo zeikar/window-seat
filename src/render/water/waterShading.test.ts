@@ -1,7 +1,7 @@
 import type { ShaderMaterial, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, WAVE_FINE, WAVES } from '../../config';
-import { SURFACES, WATERS, type WaterKey } from '../../materials';
+import { CLOUD_IN_WATER, SURFACES, WATERS, type WaterKey } from '../../materials';
 import { GOLDEN_HOUR } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { FAR_CHUNK_LENGTH } from '../ChunkBuilder';
@@ -9,6 +9,7 @@ import { skyLightUniforms } from '../light/ibl';
 import { createLook, setSurfaceQuality } from '../surface';
 import { createWatersideMaterial } from '../watersideMaterial';
 import { createGroundMaterial } from '../worldMaterials';
+import { CLOUD_MIRROR_GLSL, CLOUD_WASH_DEFINE } from './cloudMirror';
 import { advanceWaves, WATER_ENV_DEFINE, WATER_GLSL, waterParams } from './waterShading';
 
 // The shared water (#62): one chunk in the ground and the waterside, its waves joining across
@@ -34,6 +35,17 @@ describe('water shading', () => {
     expect(materials[2]!.fragmentShader).toBe(materials[1]!.fragmentShader);
     expect(materials[2]!.defines).toEqual(materials[1]!.defines);
     expect(materials[1]!.uniforms.uWaveDrift).not.toBe(materials[2]!.uniforms.uWaveDrift);
+  });
+
+  it('washes the clouds into the paddies alone, over the very chunk the rivers and the sea have (#297)', () => {
+    const look = createLook(GOLDEN_HOUR);
+    expect(createGroundMaterial(look, textures.waves, textures.grass).defines).toHaveProperty(CLOUD_WASH_DEFINE);
+    for (const water of ['river', 'sea'] as const) expect(createWatersideMaterial(look, textures, { water, surf: water === 'sea' }).defines).not.toHaveProperty(CLOUD_WASH_DEFINE);
+    // Its readings weigh one together, and each reaches lower in the cloud: what is drawn out is drawn out towards the eye.
+    const weights = [0, 1, 2, 3].map((i) => 0.4 - 0.1 * i);
+    expect(CLOUD_MIRROR_GLSL).toContain('0.4 - 0.1 * float(i)');
+    expect(weights.reduce((a, b) => a + b)).toBeCloseTo(1);
+    expect(CLOUD_IN_WATER.paddy.drawn).toBeGreaterThan(0);
   });
 
   it('reflects the PMREM from Medium up, where there is one, and the sky view’s table on Low', () => {

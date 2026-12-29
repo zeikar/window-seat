@@ -50,6 +50,7 @@ import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
+import { CLOUD_WASH_DEFINE } from './water/cloudMirror';
 import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies (with their
@@ -575,6 +576,7 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       FORM_GRASS: LAND_FORM.grass.toFixed(3),
       FORM_SOIL: LAND_FORM.soil.toFixed(3),
       FORM_FURROW: LAND_FORM.furrow.toFixed(3),
+      [CLOUD_WASH_DEFINE]: '',
       CLOUD_BANK: `vec2(${CLOUD_IN_WATER.bankM.map((m) => (1 / m).toFixed(4)).join(', ')})`,
       FORM_LEVEE: LAND_FORM.levee.toFixed(3),
       FORM_TRACK: LAND_FORM.track.toFixed(3),
