@@ -1,4 +1,4 @@
-import { STATION_DOORS_BLOCK } from '../config';
+import { GREAT_TREE, STATION_DOORS_BLOCK } from '../config';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
 import { doorSide } from './line';
 
@@ -76,12 +76,15 @@ export interface StationLook {
   readonly cat: (typeof CAT_COATS)[number] | null;
   /** Whether there is a forecourt behind the fence (world/forecourt.ts). */
   readonly forecourt: boolean;
+  /** Whether a great old tree stands behind it (world/greatTree.ts). */
+  readonly tree: boolean;
 }
 
-/** Stations dealt at a time, and the salts of the deal and of what goes with a make: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
+/** Stations dealt at a time, and the salts of the deal, of what goes with a make and of the great trees: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
 const DEAL = 2 * STATION_DOORS_BLOCK;
 const SALT_DEAL = 0x5e07;
 const SALT_LOOK = 0xfd740;
+const SALT_TREE = 0x74940;
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
@@ -163,6 +166,13 @@ const FITS: Readonly<Record<StationMake, Fit>> = {
 /** Share of the stations with a cat, where there is a bench before the window for it. */
 const CAT_SHARE = 0.16;
 
+/** Whether a great tree falls to station `k`: of a run of those that rolled one, every other, so that it is never at two running. */
+function treeFalls(seed: number, k: number): boolean {
+  let run = 0;
+  while (hash01(seed, k - run, SALT_TREE) < GREAT_TREE.roll) run++;
+  return run % 2 === 1;
+}
+
 /** The look of station `k` (its segment's number). Pure. */
 export function stationLook(seed: number, k: number): StationLook {
   const make = stationMake(seed, k);
@@ -187,5 +197,7 @@ export function stationLook(seed: number, k: number): StationLook {
     stripe: pick(BOARD_STRIPES, roll(11)),
     cat: roll(12) < CAT_SHARE ? pick(CAT_COATS, roll(13)) : null,
     forecourt: roll(14) < fit.forecourt,
+    // Not under a whole roof, over which no more than its top would show.
+    tree: make !== 'roof' && treeFalls(seed, k),
   };
 }

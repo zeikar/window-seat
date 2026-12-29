@@ -35,6 +35,7 @@ import { MACHINE_CELLS } from './fronts/machineMesh';
 import { KAWARA_COLUMNS } from './houseAtlas';
 import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
 import { frontCell } from './stationAtlas';
+import { PRESETS } from './quality';
 import { PLINTH_M } from './stationMesh';
 import { lampOnAt } from './surface';
 import { createLook } from './toon';
@@ -298,8 +299,9 @@ describe('the village and forest layers', () => {
       }
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
-        // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts).
-        const wanted = [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.yardPlants].sort((a, b) => a.lateral - b.lateral);
+        // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts); and of a great tree's leaves the larger clumps.
+        const leaves = chunk.middle.stationTrees.filter((t) => (t.rank ?? 0) < PRESETS.low.trees.banks);
+        const wanted = [...chunk.near.vergePlants, ...chunk.middle.trees, ...leaves, ...chunk.middle.yardPlants].sort((a, b) => a.lateral - b.lateral);
         const mesh = instanced(object, 'trees-flat');
         expect(mesh.count).toBe(wanted.length);
         expect(instanced(object, 'trees-crowns').count).toBe(0);
@@ -314,7 +316,8 @@ describe('the village and forest layers', () => {
             const before = wanted[j]!;
             if (Math.abs(before.x - t.x) < before.crown + t.crown) expect(Math.abs(depth + mesh.instanceMatrix.array[j * 16 + 2]!)).toBeGreaterThan(CARD_STEPS * depthStep(t.lateral));
           }
-          expect(at[1]).toBeLessThanOrEqual(0);
+          if (t.card === 'bough' || t.card === 'boughShade') expect(Math.abs(at[1]! - t.ground!)).toBeLessThan(0.06);
+          else expect(at[1]).toBeLessThanOrEqual(0);
         });
         trees += chunk.middle.trees.length;
         const floor = object.getObjectByName('forest-ground') as Mesh;

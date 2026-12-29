@@ -23,7 +23,7 @@ import {
 } from '../materials';
 import { CARRIAGE, VILLAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
-import { STATION_PLAIN_UV } from './stationAtlas';
+import { STATION_MATTE_BELOW, STATION_MATTE_UV, STATION_PLAIN_UV } from './stationAtlas';
 import { surfaceMaps } from './bakeMaps';
 import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
@@ -522,6 +522,8 @@ vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, wor
 export const SURFACE_MAPS_GLSL = /* glsl */ `
 #ifdef SURFACE_NORMAL_MAP
 #define SURFACE_MAP_PLAIN ${STATION_PLAIN_UV.map(glslFloat).join(', ')}
+#define SURFACE_MAP_MATTE ${STATION_MATTE_UV.map(glslFloat).join(', ')}
+#define SURFACE_MAP_MATTE_BELOW ${glslFloat(STATION_MATTE_BELOW)}
 uniform sampler2DArray uSurfaceMaps;
 uniform float uMapLayer;
 uniform float uMapScale;
@@ -531,9 +533,9 @@ vec2 surfaceMapUv() {
   // outside any branch (derivatives are undefined in one), and picked by a select, not an if.
   vec3 f = abs(cross(dFdx(vMapPos), dFdy(vMapPos)));
   vec2 p = f.x > f.y && f.x > f.z ? vMapPos.zy : (f.y > f.z ? vMapPos.xz : vMapPos.xy);
-  // The maps are of an atlas's upper part alone where it is that many times higher: past it, one plain spot of them.
+  // The maps are of an atlas's upper part alone where it is that many times higher: past it, one plain spot of them, or further down a matte one.
   float v = 1.0 - (1.0 - vUv.y) * -uMapScale;
-  vec2 part = uMapScale < 0.0 ? (v < 0.0 ? vec2(SURFACE_MAP_PLAIN) : vec2(vUv.x, v)) : vUv;
+  vec2 part = uMapScale < 0.0 ? (v < 0.0 ? (v < SURFACE_MAP_MATTE_BELOW ? vec2(SURFACE_MAP_MATTE) : vec2(SURFACE_MAP_PLAIN)) : vec2(vUv.x, v)) : vUv;
   return uMapScale > 0.0 ? p * uMapScale : part;
 }
 vec3 surfaceNormal(vec3 n) {

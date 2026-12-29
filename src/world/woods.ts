@@ -67,7 +67,7 @@ export function woodAt(seed: number, x: number): WoodKind {
   return kinds[0]!;
 }
 
-const cardKind = { stand: 'cedar', boles: 'cedar', cane: 'bamboo', sugiWall: 'cedar', caneWall: 'bamboo', ferns: 'cedar', willow: 'broadleaf' } as const satisfies Record<WoodCard, Tree['kind']>;
+const cardKind = { stand: 'cedar', boles: 'cedar', cane: 'bamboo', sugiWall: 'cedar', caneWall: 'bamboo', ferns: 'cedar', willow: 'broadleaf', bough: 'broadleaf', boughShade: 'broadleaf' } as const satisfies Record<WoodCard, Tree['kind']>;
 /** A card's half-width over its height: a tree's card is 2.12 crown radii wide (render/vegetation/treeCards.ts). */
 const crownOf = (card: WoodCard): number => WOOD_CARDS[card].wide / 2.12;
 const between = ([low, high]: readonly [number, number], r: number): number => low + (high - low) * r;

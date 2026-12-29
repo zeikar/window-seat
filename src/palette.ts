@@ -1523,6 +1523,8 @@ export const DRAWN = {
     salvia: [0xe2432f, 0xb02a44, 0x6a1f38, 0xffc08a],
     salviaViolet: [0x9a7ee0, 0x7355bd, 0x3f2f78, 0xd9ccf6],
   },
+  /** An old tree's bark: where it takes the light, its middle tone, its shade, the ink of its fissures, and the moss on it. */
+  bark: [0xb59a80, 0x94765f, 0x6d5558, 0x43364a, 0x7f9455],
   /** A sunflower's heart, from its rim in. */
   heart: [0x8a5a2e, 0x5a3825, 0xb98a3c],
   /** The cats asleep on the benches: a coat (lit, shade), its ink, its muzzle and paws, and its stripes; the pink of a nose, and shut eyes on a light coat and on a dark one. */

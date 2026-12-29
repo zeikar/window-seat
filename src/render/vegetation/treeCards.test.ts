@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS } from '../../config';
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
+import { nextStop } from '../../world/line';
+import { stationLook } from '../../world/stationLooks';
 import type { FarChunk } from '../ChunkBuilder';
 import { CARD_STEPS, depthStep } from '../depthSteps';
 import { GOLDEN_HOUR } from '../../palette';
@@ -39,6 +41,30 @@ describe('the painted trees (#136)', () => {
     expect(crowns).toBeGreaterThan(0);
     expect(flat).toBeLessThanOrEqual(MAX_TREE_CARDS.flat * 0.8);
     expect(crowns).toBeLessThanOrEqual(MAX_TREE_CARDS.crowns * 0.8);
+  });
+
+  it('keep the chunks with a great tree in them, too, the leaves of all it has in one card each (#300)', () => {
+    let great = 0;
+    for (const seed of [7, 11, 42, 99]) {
+      let after = -1;
+      for (let i = 0; i < 12; i++) {
+        const f = nextStop(seed, after);
+        after = f.stop;
+        if (!stationLook(seed, f.segment).tree) continue;
+        great++;
+        const chunk = generateChunk(seed, Math.floor(f.stop / CHUNK_LENGTH));
+        const { stationTrees, pines, bankPlants } = chunk.middle;
+        // As if none of them took two.
+        expect(drawnOf(chunk).length + stationTrees.length + pines.length + bankPlants.length).toBeLessThanOrEqual(MAX_TREE_CARDS.flat * 0.8);
+        for (const t of stationTrees) {
+          if (t.card !== 'bough' && t.card !== 'boughShade') continue;
+          const { leaves, stem } = pickTree(t, chunk.seed, chunk.start, pictures, newPick());
+          expect(stem).toBe(-1);
+          expect(pictures[leaves]).toMatchObject({ style: t.card, part: 'all' });
+        }
+      }
+    }
+    expect(great).toBeGreaterThan(8);
   });
 
   it('show the same tree the same way in every world, and near trees in two cards', () => {

@@ -121,9 +121,9 @@ describe('the station mesh', () => {
   it('keeps every vertex above the ground, by its platform and out of the structure gauge', () => {
     for (const { f, chunk, quads } of LINE.flatMap(({ f, chunks }) => chunks.map((c) => ({ f, ...c })))) {
       const platform = chunk.near.stations.find((p) => p.kind === 'platform')!;
-      // To the platform's back, or that of what stands past it, a house or a forecourt.
+      // To the platform's back, or that of what stands past it, a house, a forecourt or a great tree.
       const back = Math.max(...chunk.near.stations.map((p) => p.lateral1));
-      if (['roof', 'hut'].includes(platform.style.make) && !platform.style.forecourt) expect(back).toBe(platform.lateral1);
+      if (['roof', 'hut'].includes(platform.style.make) && !platform.style.forecourt && !platform.style.tree) expect(back).toBe(platform.lateral1);
       // A thing standing at a chunk's edge is whole in the chunk its middle is in.
       const from = Math.min(...chunk.near.stations.map((p) => p.x0));
       const to = Math.max(...chunk.near.stations.map((p) => p.x1));

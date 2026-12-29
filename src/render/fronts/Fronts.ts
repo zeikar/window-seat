@@ -2,6 +2,7 @@ import type { DataTexture } from 'three';
 import { domPosterSurface, whenIdle, type PosterSurfaceFactory, type WhenIdle } from '../posters/Posters';
 import { Print, type PrintContext } from '../posters/print';
 import { STATION_ATLAS_SIZE } from '../stationAtlas';
+import { bark } from './bark';
 import { cat, CATS, type CatName } from './cat';
 import { FRONT_CELLS, FRONT_NAMES, type FrontName } from './layout';
 import { machine } from './machines';
@@ -30,6 +31,7 @@ export const FRONT_PAINTERS: Readonly<Record<FrontName, (p: Print) => void>> = {
   sunflower,
   sunflowerLeaf,
   sunflowerBud,
+  bark,
   ...(Object.fromEntries(CLUMPS.map((name) => [name, (p: Print) => clump(p, name)])) as Record<ClumpName, (p: Print) => void>),
   ...(Object.fromEntries(CATS.map((name) => [name, (p: Print) => cat(p, name)])) as Record<CatName, (p: Print) => void>),
 };

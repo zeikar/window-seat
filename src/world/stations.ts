@@ -2,6 +2,7 @@ import {
   BLOCK,
   FACING,
   FORECOURT,
+  GREAT_TREE,
   HUT,
   LOOP_TRACK_SPACING_M,
   MAKE_LAMP_POSTS,
@@ -89,6 +90,7 @@ import {
 import { hash01 } from '../sim/random';
 import { forecourt } from './forecourt';
 import type { Tree } from './forests';
+import { clumpTree, greatTree, type GreatTree, type TreeLimb } from './greatTree';
 import type { FootprintSource } from './gauge';
 import { featuresIn, ownsPoint, toChunkFeature, type ChunkFeature } from './line';
 import { stationLook, type StationLook } from './stationLooks';
@@ -153,6 +155,8 @@ export const STATION_PROP_KINDS = [
   'post-box',
   'car',
   'palm',
+  'tree',
+  'boughs',
 ] as const;
 export type StationPropKind = (typeof STATION_PROP_KINDS)[number];
 
@@ -218,11 +222,17 @@ export interface StationCarProp extends StationPropBase {
   heading: 1 | -1;
 }
 
-export interface StationPlainProp extends StationPropBase {
-  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car'>;
+/** A great old tree (world/greatTree.ts): its bed, trunk and roots, or the boughs above them, by the limbs they are drawn from. */
+export interface StationTreeProp extends StationPropBase {
+  kind: 'tree' | 'boughs';
+  limbs: readonly TreeLimb[];
 }
 
-export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationPlainProp;
+export interface StationPlainProp extends StationPropBase {
+  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car' | 'tree' | 'boughs'>;
+}
+
+export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationTreeProp | StationPlainProp;
 
 /** Most props of each kind one chunk can hold (a chunk holds at most one station). */
 export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
@@ -253,8 +263,12 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   'post-box': 1,
   car: 1,
   palm: 1,
+  tree: 1,
+  boughs: 1,
 };
 
+/** No other tree stands this near a great one along the line (m). */
+const CLEAR_OF_GREAT_M = 6;
 const WEED_SALT = 0x7eed;
 const HUT_SALT = 0x7a11;
 
@@ -625,13 +639,51 @@ function pushForecourt(site: Site): void {
   }
 }
 
-/** The trees behind the stations among `features`, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
+/** The great tree behind station `k`, if one stands there (world/greatTree.ts): on the side away from a hut, which has its own. */
+export function greatTreeOf(seed: number, k: number, look: StationLook): GreatTree | null {
+  if (!look.tree || look.make === 'roof') return null;
+  return greatTree(seed, k, look.make, look.make === 'hut' ? hutLook(seed, k).side : look.side);
+}
+
+/** The great tree's bed and trunk, and over them its boughs, which hang clear of all that stands on the platform. */
+function pushGreatTree(site: Site): void {
+  const { seed, f, look, out, base } = site;
+  const tree = greatTreeOf(seed, f.segment, look);
+  if (!tree || !ownsPoint(site, f.stopX + tree.x)) return;
+  const x = f.stopX + tree.x;
+  const across = base.across + tree.lateral;
+  const { bed, forkM } = GREAT_TREE;
+  out.push({ ...base, kind: 'tree', limbs: tree.limbs, x0: x - bed.halfM, x1: x + bed.halfM, lateral0: across - bed.deepM, lateral1: across + bed.deepM, bottom: 0, top: PLATFORM_HEIGHT_M + forkM });
+  const points = tree.limbs.filter((l) => l.kind === 'bough').flatMap((l) => l.points);
+  out.push({
+    ...base,
+    kind: 'boughs',
+    limbs: tree.limbs,
+    x0: f.stopX + Math.min(...points.map((p) => p.x - p.r)),
+    x1: f.stopX + Math.max(...points.map((p) => p.x + p.r)),
+    lateral0: base.across + Math.min(...points.map((p) => p.lateral - p.r)),
+    lateral1: base.across + Math.max(...points.map((p) => p.lateral + p.r)),
+    bottom: Math.min(...points.map((p) => p.y - p.r)),
+    top: Math.max(...points.map((p) => p.y + p.r)),
+  });
+}
+
+/** The trees behind the stations among `features`, and the clumps of a great tree's leaves, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
 export function stationTrees(seed: number, features: readonly ChunkFeature[], start: number, length: number): Tree[] {
   const out: Tree[] = [];
   for (const f of features) {
     if (f.kind !== 'station') continue;
-    for (const t of forecourt(seed, f.segment, start + f.stopX, stationLook(seed, f.segment)).trees) {
+    const look = stationLook(seed, f.segment);
+    const great = greatTreeOf(seed, f.segment, look);
+    for (const t of forecourt(seed, f.segment, start + f.stopX, look).trees) {
+      // Behind a great tree the sky is left open.
+      if (great && Math.abs(t.x - start - f.stopX - great.x) < CLEAR_OF_GREAT_M) continue;
       if (ownsPoint({ length }, t.x - start)) out.push({ ...t, x: t.x - start });
+    }
+    // Its leaves are all in the one its trunk is in, as its wood is.
+    if (great && ownsPoint({ length }, f.stopX + great.x)) {
+      const across = f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0;
+      for (const c of great.clumps) out.push(clumpTree(c, f.stopX + c.x, across));
     }
   }
   return out;
@@ -647,6 +699,7 @@ function pushStation(seed: number, f: Station, start: number, length: number, ou
   else if (look.make === 'roof') pushRoofed(site);
   else pushMade(site, look.make);
   pushForecourt(site);
+  pushGreatTree(site);
 }
 
 /**

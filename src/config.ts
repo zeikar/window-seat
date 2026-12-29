@@ -2482,6 +2482,25 @@ export const FORECOURT = {
   palm: { length: 0.36, depth: 0.36, height: 6.2, crown: 1.9, frontM: 17.6 },
   carM: 17.2,
 } as const;
+/**
+ * The great old tree behind some of the small stations' platforms (#300; world/greatTree.ts): a camphor by its form. `roll` is
+ * the share of stations it falls to, before one in every running pair of them is passed over and the roofed ones are: about one
+ * in three is left. Its trunk's lateral, off the platform's back and what grows along it, and its radius at a man's chest (m); where
+ * it parts into boughs, over the platform (m); where it stands along the line from the stop, by make (m, as FURNITURE has it): never
+ * before the clouds over the name board; and the bed of earth its roots lie on, walled up to the platform's height, half as
+ * long and half as deep, and how much it rises to the trunk (m).
+ */
+export const GREAT_TREE = {
+  roll: 0.6,
+  lateralM: 8.45,
+  radiusM: 0.5,
+  forkM: 1.95,
+  offsetM: { bare: -6.2, old: -6.2, garden: -7.6, house: -5.4, wagon: 6.2, shelter: 5.5, block: 6.6, hut: -7 },
+  bed: { halfM: 1.75, deepM: 1.05, riseM: 0.2 },
+  /** Its leaves hang no lower than this over the top of a name board they come before or beside, and no lower over the platform (m). */
+  overBoardM: 0.14,
+  hangM: 2.05,
+} as const;
 /** A small car of the light class, as those about the stations and at the crossings are: length, width and height (m). A light truck is KEI_TRUCK. */
 export const KEI_CAR = { length: 3.35, width: 1.48, height: 1.56 } as const;
 /** How high a van of that class is, and a light truck with the frame behind its cab or a hood over its bed (m). */
@@ -2926,7 +2945,7 @@ export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 /** Share of the other kind mixed into either. */
 export const FOREST_MIX = 0.12;
 /**
- * The cards a wood is closed with (render/vegetation/standPictures.ts): a card's width over its height, its
+ * The cards a wood is closed with (render/vegetation/standPictures.ts), and a willow's and a great tree's: a card's width over its height, its
  * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps. In a
  * plantation's own (`boles`, `sugiWall`) that height is also how far up the light between its trunks fades.
  */
@@ -2938,6 +2957,9 @@ export const WOOD_CARDS = {
   caneWall: { wide: 1.15, heightM: [9.5, 12], dark: [6, 0.32] },
   willow: { wide: 1.1, heightM: [6.5, 9.5], dark: [3.5, 0.4] },
   ferns: { wide: 2.1, heightM: [0.6, 1.15], dark: [1, 0.55] },
+  // The leaves of the great tree by a platform (world/greatTree.ts), many to a tree: a clump in the light, and one in the shade behind.
+  bough: { wide: 1.6, heightM: [0.7, 3], dark: [1.5, 0.86] },
+  boughShade: { wide: 1.6, heightM: [0.9, 3.4], dark: [1.5, 0.8] },
 } as const;
 /**
  * How a wood is planted, from its edge in (world/woods.ts): ranks along the line, each a card or a tree, how far

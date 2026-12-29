@@ -12,7 +12,7 @@ import { OTHER_TRAIN, STATION, STATION_BOARD, STATION_BRICK, STATION_SWATCHES, W
 import { createRandom, type Random } from '../sim/random';
 import { bytesOf, CellPainter, createRaster, type Raster } from './bake';
 import { layFlat } from './fronts/glow';
-import { FRONT_CELLS, FRONT_ROWS, frontHeight, plantMargins, type FrontName } from './fronts/layout';
+import { FRONT_CELLS, FRONT_ROWS, frontHeight, MATTE_FROM, plantMargins, type FrontName } from './fronts/layout';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
 import { RELIEF_FLAT, weather } from './wear';
@@ -69,6 +69,10 @@ const BAND_SURFACE: Readonly<Record<StationBand, SurfaceKey>> = {
 export const STATION_MAP_SCALE = STATION_ATLAS_HEIGHT / STATION_ATLAS_SIZE;
 /** Where those maps are plain: the middle of the gloss band's free part, smooth paint without relief. */
 export const STATION_PLAIN_UV = [0.4, 1 - (STATION_BANDS.gloss[0] + STATION_BANDS.gloss[1]) / 2 / STATION_ATLAS_SIZE] as const;
+
+/** Where they are concrete's, for what is drawn matte, and the `v` under which that lies, as the maps have it: below their own part (0–1). */
+export const STATION_MATTE_UV = [0.4, 1 - (STATION_BANDS.face[0] + STATION_BANDS.face[1]) / 2 / STATION_ATLAS_SIZE] as const;
+export const STATION_MATTE_BELOW = -MATTE_FROM / STATION_ATLAS_SIZE;
 
 /** The surface an atlas row (top first) is. */
 export function stationRowSurface(row: number): SurfaceKey {

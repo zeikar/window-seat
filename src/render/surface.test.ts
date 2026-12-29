@@ -594,8 +594,8 @@ describe('the surface material', () => {
     expect(concrete.defines).toEqual(wood.defines);
     expect(concrete.vertexShader).toContain('vMapPos = local.xyz');
     expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('return uMapScale>0.0?p*uMapScale:part;');
-    // An atlas higher than its maps (the station's): its bands follow its UVs, and what lies under them takes one plain spot.
-    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('vec2 part=uMapScale<0.0?(v<0.0?vec2(SURFACE_MAP_PLAIN):vec2(vUv.x,v)):vUv;');
+    // An atlas higher than its maps (the station's): its bands follow its UVs, and what lies under them takes one plain spot, or a matte one.
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('vec2 part=uMapScale<0.0?(v<0.0?(v<SURFACE_MAP_MATTE_BELOW?vec2(SURFACE_MAP_MATTE):vec2(SURFACE_MAP_PLAIN)):vec2(vUv.x,v)):vUv;');
     const station = createSurfaceMaterial(look, 'stationTrim', { map: getBakedTextures().station });
     expect(station.uniforms.uMapScale!.value).toBe(-STATION_MAP_SCALE);
     // The bands' last row is their maps' last.

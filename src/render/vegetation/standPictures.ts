@@ -5,7 +5,7 @@ import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePl
 
 /*
  * The pictures a wood is closed with (#197): the tall trees of its edge, bare a long way up, the wall
- * of trunks and leaves behind them that the eye goes into and not through, and the ferns at their feet.
+ * of trunks and leaves behind them that the eye goes into and not through, and the ferns at their feet. And the leaves of a great tree by a platform (#300), clump by clump.
  *
  * A wall is one card for some fifteen metres of wood. A grove's is dark below and light only along its
  * ragged top, and its culms are little lighter than what lies between them: they go by fast, and
@@ -25,6 +25,8 @@ export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [
   caneWall: { up: [0, 0.72, 1], half: [1, 1, 0.33] },
   ferns: { up: [0, 0.2, 0.91], half: [0.82, 0.97, 0.48] },
   willow: { up: [0, 0.62, 1], half: [0.93, 0.97, 0.28] },
+  bough: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
+  boughShade: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
 };
 
 /** Bark's long fibres along an upright trunk: darker and lighter runs, by how the light takes them. */
@@ -380,6 +382,62 @@ function willow(rng: Random): TreePlan {
   return { clumps, limbs, strokes, crown: { x: 0, y: 0.6, rx: half, ry: 0.42 } };
 }
 
+/** The masses of a clump on a great tree's bough (across and up, in shares of its half and of its height, and how wide): no two of one size side by side, and gaps in its lower edge. */
+const BOUGH_MASSES: readonly (readonly (readonly [u: number, y: number, r: number])[])[] = [
+  [[-0.3, 0.66, 0.29], [0.24, 0.72, 0.25], [0.6, 0.5, 0.22], [-0.68, 0.46, 0.2], [0.08, 0.44, 0.24], [-0.34, 0.26, 0.15]],
+  [[0.3, 0.68, 0.3], [-0.24, 0.62, 0.24], [-0.62, 0.52, 0.23], [0.7, 0.42, 0.18], [0.04, 0.38, 0.22], [0.42, 0.24, 0.14]],
+  [[-0.02, 0.74, 0.25], [-0.46, 0.58, 0.28], [0.44, 0.56, 0.29], [0.76, 0.42, 0.16], [-0.12, 0.38, 0.19], [-0.6, 0.3, 0.15]],
+  [[-0.5, 0.64, 0.25], [0.1, 0.62, 0.32], [0.58, 0.6, 0.21], [-0.74, 0.42, 0.17], [0.36, 0.34, 0.2], [-0.24, 0.32, 0.17]],
+];
+/**
+ * A clump of leaves on a great tree's bough, from a few metres off: rounded masses, each lit on its crown and dark beneath, with smaller ones
+ * breaking its edge and single leaves past it. In the shade, one dark mass with an edge alike: what is seen between the clumps before it.
+ */
+function boughLeaves(variant: number, shade: boolean, rng: Random): TreePlan {
+  const half = STAND_ASPECT.bough / 2;
+  const { up, half: halves } = STAND_OUTLINES.bough;
+  /** Half as wide as the outline Low cuts it to is at a height, less a little. */
+  const within = (y: number): number => {
+    const row = y < up[1] ? 0 : 1;
+    return (mix(halves[row]!, halves[row + 1]!, clamp((y - up[row]!) / (up[row + 1]! - up[row]!))) * half) - 0.015;
+  };
+  const clumps: Clump[] = [];
+  const strokes: Stroke[] = [];
+  const put = (x: number, y: number, r: number, z: number, deep: number, of: Crown | undefined): void => {
+    const ry = r * rng.range(0.62, 0.74);
+    const at = clamp(y, ry * 1.3, 0.99 - ry * 1.72);
+    const room = Math.min(within(at - ry), within(at + ry), within(at)) - r * 1.25;
+    clumps.push({ x: clamp(x, -Math.max(room, 0), Math.max(room, 0)), y: at, z, rx: r, ry, deep, leaf: 0.038, hang: 0.25, tone: rng.range(-0.04, 0.04), of, turn: [0.6, 0.6] });
+  };
+  const flip = rng.next() < 0.5 ? -1 : 1;
+  BOUGH_MASSES[variant % BOUGH_MASSES.length]!.forEach(([u, y, r], i) => {
+    const x = flip * u * half + rng.range(-0.03, 0.03);
+    // Each mass turns the light round itself first, so that its crown is bright and its foot dark.
+    const of: Crown = { x, y: y - 0.05, rx: r * 1.3, ry: r * 0.95 };
+    const z = 0.1 * i;
+    if (shade) put(x, y, r * 1.12, z - 0.5, 1 + 0.1 * (i % 2), of);
+    else {
+      put(x * 0.92, y - 0.42 * r, r * 0.95, -0.6, 1, of);
+      put(x, y, r, z, 0.3, of);
+    }
+    for (let k = 0; k < (shade ? 2 : 4); k++) {
+      // On a ring about it, more of them over it than under.
+      const a = ((k + rng.range(0.1, 0.9)) / (shade ? 2 : 4)) * Math.PI * 1.3 - 0.15 * Math.PI;
+      put(x + Math.cos(a) * r * 0.82, y + Math.sin(a) * r * 0.55, r * rng.range(0.3, 0.46), z + 0.05, shade ? 0.85 : 0.12, of);
+    }
+    for (let k = 0; k < 9; k++) {
+      const a = rng.range(0, Math.PI * 2);
+      const long = rng.range(0.022, 0.034);
+      const py = clamp(y + Math.sin(a) * r * 0.84, long * 1.5, 1 - long * 1.5);
+      const room = within(py) - long * 1.3;
+      const low = Math.sin(a) < 0;
+      strokes.push({ x: clamp(x + Math.cos(a) * r * 1.16, -room, room), y: py, hl: long, hw: long * 0.52, turn: a + rng.range(-0.8, 0.8), nx: 0.5 * Math.cos(a), ny: low ? -0.5 : 0.5, tone: shade ? rng.range(0.2, 0.32) : low ? rng.range(0.25, 0.42) : rng.range(0.4, 0.66), z: z + 0.04 });
+    }
+  });
+  return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.6 } };
+}
+
 export const STAND_PLANS: Record<WoodCard, (rng: Random, variant: number) => TreePlan> = {
   stand, boles: (rng, v) => boles(v, rng), cane: (rng, v) => cane(v, rng), sugiWall, caneWall, ferns: (rng, v) => rosette(v, rng), willow,
+  bough: (rng, v) => boughLeaves(v, false, rng), boughShade: (rng, v) => boughLeaves(v, true, rng),
 };

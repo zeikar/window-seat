@@ -69,6 +69,7 @@ import {
   wagonFittings,
   yardGround,
 } from './stationMakes';
+import { greatBoughs, greatTreeBed, greatTrunk } from './greatTreeMesh';
 import { machineBody, machineFront } from './fronts/machineMesh';
 import { clumpAt, kindAt, PLANTER_KINDS } from './fronts/clumpMesh';
 import { plantSize } from './fronts/layout';
@@ -111,7 +112,7 @@ export type V3 = readonly [number, number, number];
 type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
-export const MAX_STATION_QUADS = 2500;
+export const MAX_STATION_QUADS = 3400;
 
 /** The faces of a box: towards the track, away from it, back and on along the line, up and down. */
 export type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -137,8 +138,8 @@ export class TrimWriter {
     this.uv = new Float32Array(capacity * 8);
   }
 
-  /** One quad (corners in order round it), wound to face along `facing`, shaded by its own normal or `normal`. */
-  quad(corners: readonly [V3, V3, V3, V3], uvs: readonly [Uv, Uv, Uv, Uv], facing: V3, normal?: V3): void {
+  /** One quad (corners in order round it), wound to face along `facing`, shaded by its own normal, by `normal`, or round by one at each corner. */
+  quad(corners: readonly [V3, V3, V3, V3], uvs: readonly [Uv, Uv, Uv, Uv], facing: V3, normal?: V3, round?: readonly [V3, V3, V3, V3]): void {
     if (this.count >= this.capacity) {
       this.dropped++;
       return;
@@ -168,6 +169,7 @@ export class TrimWriter {
       this.normal[(v + i) * 3] = nx;
       this.normal[(v + i) * 3 + 1] = ny;
       this.normal[(v + i) * 3 + 2] = nz;
+      if (round) this.normal.set(round[from]!, (v + i) * 3);
       this.uv.set(uvs[from]!, (v + i) * 2);
     }
   }
@@ -677,6 +679,8 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   'post-box': postBox,
   car: (w, p) => p.kind === 'car' && parkedCar(w, p),
   palm,
+  tree: greatTrunk,
+  boughs: greatBoughs,
 };
 
 /** What casts a shadow without an outline. */
@@ -690,6 +694,7 @@ const CASTING: typeof OUTLINED = {
   cat,
   'bike-shed': bicycles,
   palm: palmFronds,
+  tree: greatTreeBed,
 };
 
 /** The rest: laid surfaces, panes and rims, thin fittings and plants. */
