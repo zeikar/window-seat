@@ -235,10 +235,11 @@ function planting(seed: number, p: LandParcel): Planting | null {
 export function generateForest(seed: number, start: number, end: number): Tree[] {
   const trees: Tree[] = [];
   const margin = VILLAGE_FEATURE_CLEARANCE_M + TUNNEL_HILL_REACH;
-  const features = featuresIn(seed, start - margin, end + margin);
   const { parcels } = landUseIn(seed, start - WOOD_SEEN_M, end + WOOD_SEEN_M);
-  for (const p of parcels) {
-    if (p.x1 <= start || p.x0 >= end) continue;
+  const own = parcels.filter((p) => p.x1 > start && p.x0 < end);
+  // Those by its parcels' far ends too: a wood is laid out from end to end.
+  const features = featuresIn(seed, Math.min(start, ...own.map((p) => p.x0)) - margin, Math.max(end, ...own.map((p) => p.x1)) + margin);
+  for (const p of own) {
     const wood = woodOf(seed, p);
     if (wood) {
       plantWood(seed, p, wood, parcels, features, start, end, trees);

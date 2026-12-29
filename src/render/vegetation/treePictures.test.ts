@@ -112,3 +112,22 @@ describe('a plantation’s wall (#289)', () => {
     });
   }
 });
+
+describe('the young trees within a plantation (#289)', () => {
+  for (const preset of ['low', 'high'] as const) {
+    it(`stand on dark feet, no paler than the boughs that hang about them, on ${preset}`, () => {
+      const pictures = treePictures(PRESETS[preset].trees).filter((p) => p.style === 'boles');
+      layOut(pictures, 2048);
+      expect(pictures.length).toBeGreaterThan(1);
+      for (const p of pictures) {
+        const dabs: number[] = [];
+        dabPicture(p, dabs);
+        const feet = Array.from({ length: dabs.length / DAB_FLOATS }, (_, i) => dabs.slice(i * DAB_FLOATS, (i + 1) * DAB_FLOATS))
+          .filter(([, y, along, , turn, , , , cell]) => cell! < 0 && y! - along! * Math.abs(Math.sin(turn!)) < p.y + 0.02 * p.h);
+        // Bark at its darkest, or leaves in their own dark.
+        expect(feet.length).toBeGreaterThan(1);
+        for (const [, , , , , , ny, tone] of feet) expect(tone! < WOOD_TONE ? ny! : tone! - 1, `${p.variant}`).toBeLessThan(-0.7);
+      }
+    });
+  }
+});

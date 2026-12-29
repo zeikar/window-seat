@@ -2970,9 +2970,11 @@ export const WOOD_EDGES = {
  * A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third.
  * A plantation's `boles` have their shadows from the clear ground `clearM` before it, where no card stands; and the `light`
  * within it, seen whole from the line, is down to `left` of it where it stands farther out than `outM` (m, from and to): across the fields a wood is dark within, all of it down to `dim`.
+ * Over a cutting it stands `hill.at` in (m), on the hill's level top (CUTTING.levelM) and not at the hill's far foot, `sunkM` down into it, so that from below the light is a low strip under the boughs; and what stands more than `fromM` in before
+ * it stands `close` as far from it as elsewhere, but no nearer than `clearM`; there undergrowth takes the place of the ferns, and in a share of their places `young` cedars, `heightM` high.
  */
 export const WOOD_WALLS = {
-  sugi: { card: 'sugiWall', at: [24.5, 13], strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
+  sugi: { card: 'sugiWall', at: [24.5, 13], hill: { at: 14.5, sunkM: 2.8, fromM: 12, close: 0.65, clearM: 1.2, young: { share: 0.36, heightM: [2.5, 8] } }, strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
   bamboo: { card: 'caneWall', at: [12, 7], strayM: 0.7 },
 } as const;
 /** A grove's ends beyond its wall, and a farther plantation's, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */

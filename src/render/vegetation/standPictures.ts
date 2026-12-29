@@ -144,9 +144,20 @@ function boles(variant: number, rng: Random): TreePlan {
   trees[variant % 3]!.forEach(([u, top, base], i) => {
     const x = (u + rng.range(-0.06, 0.06)) * half;
     const w = rng.range(0.0085, 0.0125);
-    upright(strokes, x, 0.01, base + 0.14, w * 1.1, w * 0.8, half, inside(0.08 * ((i + variant) % 3), 0.4), -0.5 + 0.01 * i, true);
-    // Its foot, spread and in the shade.
-    strokes.push({ x, y: 0.012, hl: 0.034, hw: 0.014, turn: Math.PI / 2, ...inside(0, 0.25), z: -0.45, rooted: true });
+    const deep = 0.08 * ((i + variant) % 3);
+    if (base > 0.2) {
+      upright(strokes, x, 0.05, base + 0.14, w * 1.1, w * 0.8, half, inside(deep, 0.4), -0.5 + 0.01 * i);
+      // Down to its foot, spread and round, it goes into the shade.
+      for (let k = 0; k < 7; k++) strokes.push({ x, y: 0.034 + 0.03 * k, hl: 0.032, hw: w * mix(1.75, 1.15, Math.min(k / 3, 1)), turn: Math.PI / 2, ...inside(deep * (k / 7), 0.4 * (k / 7)), z: -0.45 - 0.001 * k, rooted: true });
+    } else {
+      // One with boughs to the ground stands in their own dark: their tips hang round it, lowest in its middle.
+      for (let k = 0; k < 15; k++) {
+        const across = k / 7 - 1;
+        const stray = ((k * 7) % 15) / 15;
+        const long = 0.035 + 0.015 * stray;
+        strokes.push({ x: x + across * 0.065, y: 0.014 + 0.035 * across * across + 0.016 * (1 - stray) + long, hl: long, hw: 0.011, turn: Math.PI / 2 + across * 0.3, nx: 0, ny: -0.8, tone: 0.2, z: -0.45 });
+      }
+    }
     youngCrown(clumps, strokes, x, base + rng.range(-0.02, 0.02), top, half * rng.range(0.3, 0.38), half, 0.1 * i, 0, rng);
   });
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };

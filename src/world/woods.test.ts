@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { cuttingsIn, groundAt } from './cutting';
-import { WOOD_CARDS, WOOD_MANTLE, WOOD_WALLS, WOODS } from '../config';
+import { CUTTING, WOOD_CARDS, WOOD_MANTLE, WOOD_WALLS, WOODS } from '../config';
 import { biomeWeights } from './biomes';
 import { generateForest, isWall, woodOf } from './forests';
 import { chunkStart, generateChunk } from './generate';
 import { landUseIn, parcelRow } from './landuse';
+import { featuresIn } from './line';
+import { clearOfFeatures } from './villages';
 import { isDark, woodAt, type WoodKind } from './woods';
 
 const SEEDS = [1, 4, 7, 2024, 31337];
@@ -58,7 +60,8 @@ describe('the woods (#197)', () => {
         }
         // Between its ends nothing is planted behind it.
         const back = Math.max(...cards.map((t) => t.lateral)) + 1;
-        expect(trees.filter((t) => t.lateral > back && t.x > 14 && t.x < p.x1 - p.x0 - 14)).toEqual([]);
+        const ends = [cards[0]!, cards.at(-1)!].map((t, i) => t.x + (i * 2 - 1) * ((t.height * WOOD_CARDS[card].wide) / 2 - 10.5));
+        expect(trees.filter((t) => t.lateral > back && t.x > ends[0]! && t.x < ends[1]!)).toEqual([]);
       }
     }
     expect(walls).toBeGreaterThan(20);
@@ -102,6 +105,69 @@ describe('the woods (#197)', () => {
       }
     }
     expect(onHills).toBeGreaterThan(5);
+  });
+
+  it('of cedar over a cutting close on the hill’s top, not at its far foot (#289)', () => {
+    let onTop = 0;
+    for (const seed of [...SEEDS, 333, 9001, 123456]) {
+      for (const c of cuttingsIn(seed, chunkStart(0), chunkStart(260))) {
+        const { parcels } = landUseIn(seed, c.x0, c.x1);
+        for (const p of parcels.filter((q) => q.kind === 'forest' && parcelRow(q) === 0 && woodOf(seed, q) === 'sugi')) {
+          const walls = generateForest(seed, p.x0, p.x1).filter((t) => t.card === 'sugiWall' && t.lateral < p.lateral1);
+          for (const t of walls) {
+            const x = p.x0 + t.x;
+            expect(t.lateral, `${seed} ${x}`).toBeLessThan(CUTTING.levelM + 2);
+            const crest = groundAt([c], x, CUTTING.crestM);
+            if (x < c.x0 + CUTTING.rampM + 6 || x > c.x1 - CUTTING.rampM - 6 || crest < 5) continue;
+            onTop++;
+            // Its crowns stand well over the crest, and its foot is in the hill.
+            expect((t.ground ?? 0) + 0.45 * t.height, `${seed} ${x}`).toBeGreaterThan(crest + 0.5);
+            expect(t.ground ?? 0).toBeLessThan(groundAt([c], x, t.lateral));
+          }
+        }
+      }
+    }
+    expect(onTop).toBeGreaterThan(10);
+  });
+
+  it('of cedar have a whole tree before each end of their wall beside a level crossing too, clear of its road (#289)', () => {
+    let ends = 0;
+    for (const seed of [2024, 42, 9001, 123456, 1234]) {
+      const [from, to] = [chunkStart(0), chunkStart(320)];
+      for (const p of landUseIn(seed, from, to).parcels) {
+        if (p.kind !== 'forest' || p.x0 <= from || p.x1 >= to || woodOf(seed, p) !== 'sugi') continue;
+        const crossings = featuresIn(seed, p.x0 - 30, p.x1 + 30).filter((f) => f.kind === 'crossing' && !clearOfFeatures([f], p.x0, p.x1, p.lateral0, p.lateral1));
+        if (crossings.length === 0) continue;
+        const trees = generateForest(seed, p.x0, p.x1).filter((t) => t.lateral > p.lateral0 && t.lateral < p.lateral1);
+        const walls = trees.filter((t) => t.card === 'sugiWall');
+        for (const f of crossings) {
+          const side = f.start + f.end < p.x0 + p.x1 ? 1 : -1;
+          if (walls.length === 0) continue;
+          const end = walls.map((t) => ({ t, x: t.x - side * t.height * WOOD_CARDS.sugiWall.wide / 2 })).sort((a, b) => side * (a.x - b.x))[0]!;
+          ends++;
+          const whole = trees.filter((t) => t.kind === 'cedar' && !t.card && side * (t.x - end.x) < 7);
+          expect(whole.some((t) => t.lateral < end.t.lateral && Math.abs(t.x - end.x) < t.crown), `${seed} ${p.x0}`).toBe(true);
+          if (parcelRow(p) > 0) continue;
+          // And one by the line thins out there, all the way out.
+          expect(whole.length, `${seed} ${p.x0}`).toBeGreaterThan(4);
+          expect(Math.max(...whole.map((t) => t.lateral)) - Math.min(...whole.map((t) => t.lateral)), `${seed} ${p.x0}`).toBeGreaterThan(12);
+        }
+      }
+    }
+    expect(ends).toBeGreaterThan(16);
+  });
+
+  it('of cedar are planted alike whichever part of them is asked for, a crossing at their far end or not (#289)', () => {
+    let asked = 0;
+    for (const [seed, x] of [[9001, 13058], [9001, 13090], [2024, 16670], [2024, 16705], [333, 25085]] as const) {
+      for (const p of landUseIn(seed, x - 100, x + 100).parcels.filter((q) => parcelRow(q) === 0 && woodOf(seed, q) === 'sugi')) {
+        const at = (from: number, to: number): string[] => generateForest(seed, from, to).map((t) => `${(t.x + from).toFixed(6)} ${t.lateral} ${t.height} ${t.ground?.toFixed(6)}`);
+        const cuts = [p.x0, p.x0 + 14, p.x0 + 31, (p.x0 + p.x1) / 2, p.x1 - 17, p.x1].sort((a, b) => a - b);
+        expect(cuts.slice(1).flatMap((to, i) => at(cuts[i]!, to)).sort()).toEqual(at(p.x0, p.x1).sort());
+        asked++;
+      }
+    }
+    expect(asked).toBeGreaterThan(5);
   });
 
   it('of cedar farther out have a whole tree before each end of their wall too (#289)', () => {
