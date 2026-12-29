@@ -55,27 +55,24 @@ function expectSame(now: Picture, loaded: Picture, quality: string): void {
 }
 
 for (const quality of QUALITIES) {
-  test(`?quality=${quality}: an hour put in force while riding draws as one the page was loaded at, and makes nothing`, async ({ page }) => {
-    const problems = watchProblems(page);
-    await open(page, quality, 1);
-    const summer = await still(page);
-    await open(page, quality, 0);
-    const golden = await still(page);
-    expect(golden).not.toBe(summer);
-    const memory = await page.evaluate(() => window.__windowSeat!.memory);
-    for (const [hour, loaded] of [
-      [1, summer],
-      [0, golden],
-    ] as const) {
-      await page.evaluate((t) => window.__windowSeat!.setHour(t), hour);
+  // Each way and each weather in a test of its own, as each picture held still is slow on Medium.
+  for (const [name, from, to] of [
+    ['summer', 0, 1],
+    ['golden', 1, 0],
+  ] as const) {
+    test(`?quality=${quality}: the ${name} hour put in force while riding draws as one the page was loaded at, and makes nothing`, async ({ page }) => {
+      const problems = watchProblems(page);
+      await open(page, quality, to);
+      const loaded = await picture(page);
+      await open(page, quality, from);
+      expect(apart(await grid(page), loaded.grid)).toBeGreaterThan(50);
+      await page.evaluate((t) => window.__windowSeat!.setHour(t), to);
       await page.waitForFunction(() => !window.__windowSeat!.hour.busy, null, RENDER_WAIT);
-      expect(await still(page), `the hour ${hour}`).toBe(loaded);
-      expect(await page.evaluate(() => window.__windowSeat!.memory)).toEqual(memory);
-    }
-    expect(problems).toEqual([]);
-  });
+      expect(await picture(page)).toEqual(loaded);
+      expect(problems).toEqual([]);
+    });
+  }
 
-  // In two, as each picture held still is slow on Medium.
   test(`?quality=${quality}: the sky closed over draws as a page loaded in the rain, and makes nothing`, async ({ page }) => {
     const problems = watchProblems(page);
     await openIn(page, quality, 'rain');
