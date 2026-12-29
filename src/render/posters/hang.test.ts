@@ -46,7 +46,7 @@ describe('hangPosters', () => {
 });
 
 describe('the figures in the row', () => {
-  const figures = (seed: number): boolean[] => hangPosters(seed).map((name) => (SHEETS[name] as Sheet).figure !== undefined);
+  const figures = (seed: number): boolean[] => hangPosters(seed).map((name) => (SHEETS[name] as Sheet).picture?.face !== undefined);
 
   it('has one or two in what an ordinary window shows, for every seed', () => {
     for (const seed of MANY) {
@@ -76,8 +76,8 @@ describe('the figures in the row', () => {
   });
 
   it('lets each of them come before an ordinary window', () => {
-    const met = new Set(MANY.flatMap((seed) => hangPosters(seed).slice(SEEN_PLACES.from, SEEN_PLACES.to + 1)).filter((name) => (SHEETS[name] as Sheet).figure));
-    expect(met.size).toBe(Object.values(SHEETS).filter((sheet) => (sheet as Sheet).figure).length);
+    const met = new Set(MANY.flatMap((seed) => hangPosters(seed).slice(SEEN_PLACES.from, SEEN_PLACES.to + 1)).filter((name) => (SHEETS[name] as Sheet).picture?.face));
+    expect(met.size).toBe(Object.values(SHEETS).filter((sheet) => (sheet as Sheet).picture?.face).length);
   });
 });
 

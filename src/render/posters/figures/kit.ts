@@ -2,7 +2,7 @@ import { POSTER_FIGURES } from '../../../palette';
 import type { PrintContext } from '../print';
 
 /*
- * The ink and wash the six figures are drawn with, on a sheet of FIGURE_WIDTH by FIGURE_HEIGHT units.
+ * The ink and wash the nine drawings are made with, on a sheet of FIGURE_WIDTH by FIGURE_HEIGHT units.
  *
  * A line is written as a string of knots, "x,y x,y ...", joined by a smooth curve: "x,y!" is a sharp corner, ";" parts
  * several lines, and a third number, "x,y,w", is the half-width a lock of hair has there, or the radius of a spot.
