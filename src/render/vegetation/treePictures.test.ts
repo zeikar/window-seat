@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COAST_FEATURE } from '../../config';
 import { PRESETS } from '../quality';
 import { treePictures } from './treeCards';
-import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, outlineOf, OUTLINES, PINES, type TreePicture } from './treePictures';
+import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, outlineOf, OUTLINES, PINES, type TreePicture, WOOD_TONE } from './treePictures';
 
 type Point = readonly [number, number];
 
@@ -66,4 +66,68 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
       expect(beside, `${p.style} ${p.variant}`).toBeLessThan(0.02);
     }
   });
+});
+
+describe('a plantation’s wall (#289)', () => {
+  for (const preset of ['low', 'high'] as const) {
+    const pictures = treePictures(PRESETS[preset].trees).filter((p) => p.style === 'sugiWall');
+    layOut(pictures, 2048);
+    const read = pictures.map((p) => {
+      const dabs: number[] = [];
+      dabPicture(p, dabs);
+      return { p, dabs: Array.from({ length: dabs.length / DAB_FLOATS }, (_, i) => dabs.slice(i * DAB_FLOATS, (i + 1) * DAB_FLOATS)) };
+    });
+
+    it(`has light behind its trunks from side to side, with no gap to see through, on ${preset}`, () => {
+      for (const { p, dabs } of read) {
+        for (const up of [0.15, 0.3, 0.4]) {
+          for (let u = -0.9; u <= 0.9; u += 0.01) {
+            const x = p.x + (p.w * (u + 1)) / 2;
+            const y = p.y + p.h * up;
+            const covered = dabs.some(([dx, dy, along, across, turn, , , tone, cell]) => {
+              if (cell! >= 0 || tone! > WOOD_TONE) return false;
+              const a = ((x - dx!) * Math.cos(turn!) + (y - dy!) * Math.sin(turn!)) / along!;
+              const b = ((y - dy!) * Math.cos(turn!) - (x - dx!) * Math.sin(turn!)) / across!;
+              return a * a + Math.abs(b) < 1;
+            });
+            expect(covered, `${p.variant}: ${u.toFixed(2)}, ${up}`).toBe(true);
+          }
+        }
+      }
+    });
+
+    it(`has the darker trunks nearer: thicker, and their feet lower, on ${preset}`, () => {
+      for (const { p, dabs } of read) {
+        // Its trunks: upright, darker than the light, and far longer than wide.
+        const trunks = dabs.filter(([, , along, across, turn, , , tone, cell]) => cell! < 0 && tone! < WOOD_TONE && Math.abs(turn! - Math.PI / 2) < 1e-6 && along! > across! * 6);
+        const near = trunks.filter((d) => d[5]! < 2 * 0.25 - 1);
+        const far = trunks.filter((d) => d[5]! > 2 * 0.45 - 1);
+        const mean = (of: number[][], i: number): number => of.reduce((sum, d) => sum + d[i]!, 0) / of.length;
+        const foot = (of: number[][]): number => Math.min(...of.map((d) => d[1]! - d[2]!)) - p.y;
+        expect(near.length).toBeGreaterThan(0);
+        expect(far.length).toBeGreaterThan(near.length);
+        expect(mean(near, 3)).toBeGreaterThan(1.6 * mean(far, 3));
+        expect(foot(near)).toBeLessThan(foot(far));
+      }
+    });
+  }
+});
+
+describe('the young trees within a plantation (#289)', () => {
+  for (const preset of ['low', 'high'] as const) {
+    it(`stand on dark feet, no paler than the boughs that hang about them, on ${preset}`, () => {
+      const pictures = treePictures(PRESETS[preset].trees).filter((p) => p.style === 'boles');
+      layOut(pictures, 2048);
+      expect(pictures.length).toBeGreaterThan(1);
+      for (const p of pictures) {
+        const dabs: number[] = [];
+        dabPicture(p, dabs);
+        const feet = Array.from({ length: dabs.length / DAB_FLOATS }, (_, i) => dabs.slice(i * DAB_FLOATS, (i + 1) * DAB_FLOATS))
+          .filter(([, y, along, , turn, , , , cell]) => cell! < 0 && y! - along! * Math.abs(Math.sin(turn!)) < p.y + 0.02 * p.h);
+        // Bark at its darkest, or leaves in their own dark.
+        expect(feet.length).toBeGreaterThan(1);
+        for (const [, , , , , , ny, tone] of feet) expect(tone! < WOOD_TONE ? ny! : tone! - 1, `${p.variant}`).toBeLessThan(-0.7);
+      }
+    });
+  }
 });
