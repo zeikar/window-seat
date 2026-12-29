@@ -83,9 +83,10 @@ export function knollOf(seed: number, k: number, stop: number, look: StationLook
   if (all === 0 || kept < all * 0.5) return null;
   const own = { from, to, lateral0, lateral1 };
   const roll = (n: number): number => hash01(seed, k, SALT + n);
-  const bushes = [0, 1, 2].map((i) => {
-    const height = 1.1 + 0.8 * roll(i);
-    return { out: tree + [-0.2, 3.4, 6.2][i]! + roll(3 + i), lateral: lateral1 - KNOLL.backM - 0.4 - 0.5 * roll(6 + i), height, crown: height * 0.62, rank: 0.1 + 0.3 * i };
+  // One on its brow, and two that break the long slope of its end, the last nearly at its foot.
+  const bushes = ([[2.6, 0.92, 1.2], [6.2, 0.5, 1.7], [9.6, 0.72, 1.9]] as const).map(([past, up, high], i) => {
+    const height = high * (0.85 + 0.3 * roll(i));
+    return { out: Math.min(tree + past, to - 1.2) + 0.8 * (roll(3 + i) - 0.5), lateral: lateral0 + (lateral1 - KNOLL.backM - lateral0) * up, height, crown: height * 0.7, rank: 0.1 + 0.15 * i };
   });
   return { side, ...own, steps: stair(own, tree), bushes };
 }

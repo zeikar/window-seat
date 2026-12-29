@@ -573,9 +573,11 @@ function lamp(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0:
 const LIT_V = -SWATCH_PX / STATION_ATLAS_HEIGHT;
 /** No lamp, but by the same way (#300): a morning glory goes over to its picture when shut. */
 const SHUTS = new Vector4(0, frontCell('gloryBlueShut').v0 - frontCell('gloryBlue').v0, 0, 0);
+/** What is in this mesh but no part of the platform, the rise behind it: beyond the lamps' reach, which lights all the rest (surface.ts, `wash`). As good as no light, for one that has none at all is glass with the sky in it. */
+const APART = new Vector4(0, 0, -1e-4, 1e-4);
 /** A platform's lamps (#139), as kinds of the atlas's: its tubes, a machine's front (as much of it as its alpha says: fronts/glow.ts; a third as strongly by day, to show what it sells under a roof), a room behind glass and a parked car's lamps; how much of the whole shines, and how strongly. */
-export const STATION_LAMP_KIND = { tube: 0, drinks: 1, room: 2, lens: 3, flower: 4 } as const;
-export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, -VENDING_GLOW / 3, VENDING_GLOW), new Vector4(0, LIT_V, 1, 1.25), new Vector4(0, LIT_V, 1, 1.6), SHUTS, ...Array.from({ length: LAMP_KINDS - 5 }, () => new Vector4())];
+export const STATION_LAMP_KIND = { tube: 0, drinks: 1, room: 2, lens: 3, flower: 4, land: 5 } as const;
+export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, -VENDING_GLOW / 3, VENDING_GLOW), new Vector4(0, LIT_V, 1, 1.25), new Vector4(0, LIT_V, 1, 1.6), SHUTS, APART, ...Array.from({ length: LAMP_KINDS - 6 }, () => new Vector4())];
 /** The tubes start one after another; the drinks before them all. */
 const lampMoment = (x: number): number => 0.06 + 0.14 * hash01(Math.round(x * 10), 0x5a11);
 export const stationLampMoment = (_chunk: ChunkDescription, x: number): number => 0.02 + 0.95 * lampMoment(2 * x);
@@ -607,6 +609,11 @@ const PLANT_SALT = 0x91a7;
 export function leaf(w: TrimWriter, corners: readonly [V3, V3, V3, V3], cell: AtlasCell): void {
   const uv = [(cell.u0 + cell.u1) / 2, (cell.v0 + cell.v1) / 2] as const;
   w.quad(corners, [uv, uv, uv, uv], FRONT, [0, 0.8, 0.6]);
+}
+
+/** Leave what was written since `from` out of the platform's lamplight. */
+function outOfLamps(w: TrimWriter, from: number): void {
+  for (let i = from * 4; i < w.count * 4; i++) w.uv[i * 2] = lampU(w.uv[i * 2]!, STATION_LAMP_KIND.land, 0);
 }
 
 /** A tuft of weeds in a joint of a kept platform: pairs of blades, each a narrow V out of one root. An older one has grass there (wearMesh.ts). */
@@ -707,9 +714,11 @@ const CASTING: typeof OUTLINED = {
   palm: palmFronds,
   tree: greatTreeBed,
   knoll: (w, p) => {
+    const from = w.count;
     knollGround(w, p);
     knollWall(w, p);
     knollStair(w, p);
+    outOfLamps(w, from);
   },
 };
 
@@ -770,7 +779,11 @@ const PLAIN: typeof OUTLINED = {
   yard: yardGround,
   'post-box': postBoxMarks,
   pots: potPlants,
-  knoll: knollGrass,
+  knoll: (w, p) => {
+    const from = w.count;
+    knollGrass(w, p);
+    outOfLamps(w, from);
+  },
 };
 
 /** How much of a station's mesh each pass draws: its first quads up to these counts. */

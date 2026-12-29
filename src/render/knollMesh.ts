@@ -12,7 +12,7 @@ import type { TrimWriter, V3 } from './stationMesh';
  */
 
 /** Its ground's pieces along the line, over its shoulder, its middle and its end, and up it: small enough that it is round, and the turf on its steep sides is no more drawn out than on its top. */
-const OVER = [5, 6, 4] as const;
+const OVER = [5, 4, 7] as const;
 const ALONG = OVER[0] + OVER[1] + OVER[2];
 const UP = 8;
 /** The stones' width and how deep into the ground they go (m). */
@@ -128,7 +128,7 @@ export function knollStair(w: TrimWriter, p: StationProp): void {
 export function knollGrass(w: TrimWriter, p: StationProp): void {
   if (p.kind !== 'knoll') return;
   const { knoll } = p;
-  const { steps, side, from, to, lateral0 } = knoll;
+  const { steps, side, from, to, lateral0, lateral1 } = knoll;
   const rng = createRandom(hash(p.segment >>> 0, 0x57a2));
   const grow = (out: number, l: number, high: number): void => tuft(w, p.stopX + side * out, knollHeight(knoll, out, l) - 0.02, l - p.across, high, false, rng);
   steps.forEach((s, k) => {
@@ -138,5 +138,8 @@ export function knollGrass(w: TrimWriter, p: StationProp): void {
       grow(s.out + Math.cos(s.turn) * off, s.lateral - Math.sin(s.turn) * off - KNOLL.runM * 0.5, rng.range(0.3, 0.5));
     }
   });
+  // Longer grass in clumps over its slopes, more of it where they run out.
+  const [free, deep] = [to - from - 6, lateral1 - lateral0 - KNOLL.backM - 1];
+  for (let i = 0; i < 11; i++) grow(to - 0.8 - free * rng.next() ** 1.4, lateral0 + 0.6 + deep * ((i * 0.618) % 1), rng.range(0.35, 0.6));
   for (let i = 0; i < 14; i++) grow(from + 0.9 + ((to - from) * 0.75 * (i + rng.next())) / 14, lateral0 + (i % 3 ? 0.06 : rng.range(0.5, 1.4)), rng.range(0.28, 0.42));
 }
