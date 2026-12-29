@@ -1,7 +1,7 @@
 /*
  * Where the drawn things lie in the lower part of the station's atlas (stationAtlas.ts): the vending machines'
- * fronts, the notice boards, the bin, a clock's dial, the plants, the cats and an old tree's bark. Each is drawn in its own units, mostly
- * millimetres, by a painter of its own (machines.ts, notices.ts, plants.ts, hedge.ts, sunflower.ts, small.ts, cat.ts, bark.ts), and printed by Fronts.ts.
+ * fronts, the notice boards, the bin, a clock's dial, the plants, the cats, an old tree's bark, and what goes with it (#300): old boards, turf and a climber's leaves and flowers. Each is drawn in its own units, mostly
+ * millimetres, by a painter of its own (machines.ts, notices.ts, plants.ts, hedge.ts, sunflower.ts, small.ts, cat.ts, bark.ts, aged.ts, glory.ts), and printed by Fronts.ts.
  */
 
 /** Rows of the atlas given to them, under its painted bands; with those a whole number of 64s, so that its smaller levels halve evenly. */
@@ -42,6 +42,17 @@ export const FRONT_CELLS = {
   catWhite: [256, 1728, 128, 64, 420],
   catGrey: [384, 1728, 128, 64, 420],
   bark: [0, MATTE_FROM, 256, 256, 1000],
+  oldWood: [256, MATTE_FROM, 256, 64, 2560],
+  oldBlue: [256, MATTE_FROM + 64, 256, 32, 2560],
+  turf: [256, MATTE_FROM + 96, 176, 124, 1760],
+  gloryLeaf: [432, MATTE_FROM + 96, 40, 40, 100],
+  gloryLeafDeep: [472, MATTE_FROM + 96, 40, 40, 100],
+  gloryBlue: [432, MATTE_FROM + 136, 26, 26, 100],
+  gloryViolet: [458, MATTE_FROM + 136, 26, 26, 100],
+  gloryPink: [484, MATTE_FROM + 136, 26, 26, 100],
+  gloryBlueShut: [432, MATTE_FROM + 162, 26, 26, 100],
+  gloryVioletShut: [458, MATTE_FROM + 162, 26, 26, 100],
+  gloryPinkShut: [484, MATTE_FROM + 162, 26, 26, 100],
 } as const satisfies Record<string, readonly [number, number, number, number, number]>;
 export type FrontName = keyof typeof FRONT_CELLS;
 export const FRONT_NAMES = Object.keys(FRONT_CELLS) as FrontName[];
