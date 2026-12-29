@@ -1,6 +1,9 @@
 import { HUT } from '../config';
 import type { StationHutProp } from '../world/stations';
-import { bandCell, frontCell, frontPart, NOTICE_PANEL_M, paintCell, STATION_TILE_M, type AtlasCell, type PaintCell } from './stationAtlas';
+import { bandCell, frontCell, frontPart, NOTICE_PANEL_M, paintCell, STATION_TILE_M, swatchCell, type AtlasCell, type PaintCell } from './stationAtlas';
+import { createRandom, hash } from '../sim/random';
+import { clockAt, oldBoards, oldSlat } from './agedMesh';
+import { dripLine, tinWear } from './wearMesh';
 import { pane, rim, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
 
 /*
@@ -19,6 +22,12 @@ const PAINTS: Readonly<Record<StationHutProp['look']['roof'], { roof: PaintCell;
   green: { roof: 'noticeFrame', frame: 'rafter' },
   blue: { roof: 'bin', frame: 'rafter' },
 };
+
+/** Whether it is old (#300): of upright boards the weather has turned grey, its frame bare, its roof rusty, and a bench in old paint in it. */
+const isOld = (p: StationHutProp): boolean => p.style.age > 0;
+/** The paint of its frame, and of its windows' and its roof's edges. */
+const frameOf = (p: StationHutProp): AtlasCell => (isOld(p) ? swatchCell('timberGrey') : paintCell(PAINTS[p.look.roof].frame));
+const trimOf = (p: StationHutProp): AtlasCell => (isOld(p) ? swatchCell('bareWood') : paintCell('rafter'));
 
 const POST_M = 0.1;
 /** How thick the roof reads at its eaves, and its fascia's height (m). */
@@ -82,6 +91,11 @@ function onWall(w: TrimWriter, at: Plane, s0: number, s1: number, y0: number, y1
   }
 }
 
+/** The upright boards of an old one's. */
+function upright(w: TrimWriter, foot: number, at: Plane, s0: number, s1: number, y0: number, y1: number): void {
+  oldBoards(w, 'x' in at ? { at: (l, y) => [at.x, y, -l], facing: [at.facing, 0, 0] } : { at: (x, y) => [x, y, -at.lateral], facing: [0, 0, at.facing] }, s0, s1, y0, y1, foot);
+}
+
 /** The lapped boards of a stretch of wall: each its own piece of the grain. */
 function boards(w: TrimWriter, foot: number, at: Plane, s0: number, s1: number, y0: number, y1: number): void {
   const wood = bandCell('wood');
@@ -143,9 +157,10 @@ function bars(w: TrimWriter, p: StationHutProp, along: 'x' | 'lateral', at: numb
 export function hutFrame(w: TrimWriter, p: StationHutProp): void {
   const { a, b, front, back, wall, eaves, ridge, ridgeAt, middle } = shape(p);
   const paints = PAINTS[p.look.roof];
-  const frame = paintCell(paints.frame);
+  const frame = frameOf(p);
   const roof = paintCell(paints.roof);
-  const trim = paintCell('rafter');
+  const trim = trimOf(p);
+  const old = isOld(p);
   const half = POST_M / 2;
   // Posts at the corners, and in the middle where half the front is boarded; a head over the front with a brace into it at each open corner.
   for (const x of p.look.halfOpen ? [a + half, middle, b - half] : [a + half, b - half]) {
@@ -194,15 +209,17 @@ export function hutFrame(w: TrimWriter, p: StationHutProp): void {
   const s0 = middle - length / 2;
   for (let i = 0; i < 3; i++) {
     const l = back - 0.06 - (seat.depth * (i + 0.5)) / 3;
-    w.box(s0, s0 + length, y - 0.045, y, l - seat.depth * 0.15, l + seat.depth * 0.15, trim, i === 2 ? STANDING : ['top', 'left', 'right']);
+    w.box(s0, s0 + length, y - 0.045, y, l - seat.depth * 0.15, l + seat.depth * 0.15, old ? oldSlat(p.style.benchPaint, length, i) : trim, i === 2 ? STANDING : ['top', 'left', 'right']);
   }
+  // An old bench has a back, off the wall: under the windows' sills.
+  if (old) for (const [i, h] of [0.17, 0.33].entries()) w.box(s0, s0 + length, y + h - 0.06, y + h + 0.06, back - 0.075, back - 0.045, oldSlat(p.style.benchPaint, length, i + 3), STANDING);
   for (const x of [s0 + 0.2, middle, s0 + length - 0.2]) w.box(x - 0.035, x + 0.035, p.bottom, y - 0.045, back - seat.depth, back - 0.1, frame, SIDES);
 }
 
 /** The boarded walls, their backs, and the gables over the side walls. */
 export function hutBoards(w: TrimWriter, p: StationHutProp): void {
   const { a, b, front, back, wall, sill, head, eaves, ridge, ridgeAt } = shape(p);
-  for (const [at, s0, s1, y0, y1] of wallRuns(p)) boards(w, p.bottom, at, s0, s1, y0, y1);
+  for (const [at, s0, s1, y0, y1] of wallRuns(p)) (isOld(p) ? upright : boards)(w, p.bottom, at, s0, s1, y0, y1);
   const outside: Plane = { lateral: back + 0.05, facing: -1 };
   const dark = flat(bandCell('wood'));
   for (const [y0, y1] of [[p.bottom, sill], [head, wall]] as const) onWall(w, outside, a, b, y0, y1, 0, dark);
@@ -238,9 +255,10 @@ function cushion(w: TrimWriter, x: number, y: number, l: number, cell: AtlasCell
 export function hutFittings(w: TrimWriter, p: StationHutProp): void {
   const { a, b, front, back, eaves, ridge, ridgeAt, middle, sill } = shape(p);
   const paints = PAINTS[p.look.roof];
-  const trim = paintCell('rafter');
+  const trim = trimOf(p);
+  const old = isOld(p);
   // The laps' shadows, but on the inside of the side walls, where they are hardly seen.
-  for (const [at, s0, s1, y0, y1] of wallRuns(p)) if (!('x' in at) || at.facing === (at.x > middle ? 1 : -1)) laps(w, p.bottom, at, s0, s1, y0, y1);
+  if (!old) for (const [at, s0, s1, y0, y1] of wallRuns(p)) if (!('x' in at) || at.facing === (at.x > middle ? 1 : -1)) laps(w, p.bottom, at, s0, s1, y0, y1);
   bars(w, p, 'x', back - 0.02, a + 0.3, middle - 0.74, 3, trim);
   bars(w, p, 'x', back - 0.02, middle + 0.74, b - 0.3, 3, trim);
   for (const x of [a + 0.025, b - 0.025]) bars(w, p, 'lateral', x, front + 0.05, back - 0.2, 2, trim);
@@ -254,10 +272,18 @@ export function hutFittings(w: TrimWriter, p: StationHutProp): void {
     const x = p.x0 + 0.02 + ((p.x1 - p.x0 - 0.04) * i) / BAYS;
     w.beam([x, (eaves + ROOF_M + ridge) / 2 + 0.012, -(p.lateral0 + ridgeAt) / 2], [0.016, 0, 0], [0, 0.022, 0], [0, (eaves + ROOF_M - ridge) / 2, (ridgeAt - p.lateral0) / 2], roof, ['left', 'right', 'top']);
   }
-  // Two cushions on the seat, one slid along it.
+  if (old) {
+    const rng = createRandom(hash(p.segment >>> 0, 0x4a7));
+    const [run, rise] = [ridgeAt - p.lateral0, ridge - eaves - ROOF_M];
+    const high = Math.hypot(run, rise);
+    const slope = { at: (x: number, t: number): V3 => [x, eaves + ROOF_M + (ridge - eaves - ROOF_M) * t + 0.005, -(p.lateral0 + (ridgeAt - p.lateral0) * t)], facing: [0, run / high, rise / high] as V3 };
+    tinWear(w, slope, p.x0, p.x1, high, BAYS, p.style.age, rng);
+    dripLine(w, p, rng);
+  }
+  // Two cushions on the seat, one slid along it; on old paint none.
   const seat = p.bottom + HUT.seat.height;
   const l = back - 0.05 - HUT.seat.depth / 2;
-  for (const [at, cell] of [[-0.62, 'planter'], [0.35, 'bin']] as const) {
+  if (!old) for (const [at, cell] of [[-0.62, 'planter'], [0.35, 'bin']] as const) {
     const x = middle + at * p.look.side;
     cushion(w, x, seat, l, flat(paintCell(cell)));
   }
@@ -266,8 +292,12 @@ export function hutFittings(w: TrimWriter, p: StationHutProp): void {
   const scale = 0.84;
   const y = sill + 0.02;
   const wide = (width * scale) / 2;
-  pane(w, middle - wide, middle + wide, y, y + height * scale, back - 0.03, frontCell('noticeTrains'));
-  rim(w, middle - wide - 0.03, middle + wide + 0.03, y - 0.03, y + height * scale + 0.03, back - 0.03, 0.02, 0.024, 0.014, paintCell('noticeFrame'));
+  // To one side of the wall's middle, where a clock hangs on its other, towards the board.
+  const { clock, side } = p.style;
+  const at = clock ? middle - side * 0.2 : middle;
+  if (clock) clockAt(w, middle + side * 0.545, p.bottom + 1.66, back - 0.05, 0.165);
+  pane(w, at - wide, at + wide, y, y + height * scale, back - 0.03, frontCell('noticeTrains'));
+  rim(w, at - wide - 0.03, at + wide + 0.03, y - 0.03, y + height * scale + 0.03, back - 0.03, 0.02, 0.024, 0.014, paintCell('noticeFrame'));
   // A bin in the corner.
   const x = p.look.side > 0 ? b - 0.2 : a + 0.2;
   w.box(x - 0.16, x + 0.16, p.bottom, p.bottom + 0.52, back - 0.42, back - 0.1, paintCell('bin'), STANDING);

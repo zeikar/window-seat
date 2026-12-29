@@ -2531,6 +2531,21 @@ export const GREAT_TREE = {
   overBoardM: 0.14,
   hangM: 2.05,
 } as const;
+/**
+ * The pots set out at the makes that have some (#300): their middle from the stop, as FURNITURE has it, and their row's front (m); and
+ * what climbs from them, where something does: up a post of the shelter, along the fence, or up a rack of canes.
+ */
+export const STATION_POTS = {
+  shelter: { offsetM: -2.08, frontM: 4.62, up: 'post' },
+  house: { offsetM: -2.32, frontM: 6.02, up: 'canes' },
+  old: { offsetM: -1.84, frontM: 5.75, up: 'canes' },
+  wagon: { offsetM: -1.95, frontM: 4.58, up: 'canes' },
+  bare: { offsetM: 3.3, frontM: 5.95, up: 'fence' },
+  block: { offsetM: -2.12, frontM: 5.55, up: 'canes' },
+  garden: { offsetM: -2.35, frontM: 5.95, up: 'canes' },
+} as const;
+/** A row of them: as long, deep and high as its flowers, and how high what climbs goes: up a post, up canes, and along a fence (m). */
+export const STATION_POTS_ROW = { lengthM: 0.96, depthM: 0.36, heightM: 0.62, upM: { post: 1.95, canes: 1.85, fence: 1.2 } } as const;
 /** A small car of the light class, as those about the stations and at the crossings are: length, width and height (m). A light truck is KEI_TRUCK. */
 export const KEI_CAR = { length: 3.35, width: 1.48, height: 1.56 } as const;
 /** How high a van of that class is, and a light truck with the frame behind its cab or a hood over its bed (m). */

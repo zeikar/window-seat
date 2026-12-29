@@ -18,9 +18,11 @@ import { nextStop, type StationFeature } from '../world/line';
 import { stationLook } from '../world/stationLooks';
 import { HUT_ROOFS, STATION_PROP_KINDS, type StationHutProp } from '../world/stations';
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
-import { bandCell, paintCell, panelCell, DECK_PANELS, swatchCell, type AtlasCell } from './stationAtlas';
+import { GLORIES } from './fronts/glory';
+import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM } from './fronts/layout';
+import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, swatchCell, type AtlasCell } from './stationAtlas';
 import { FRAMES } from './stationMakes';
-import { MAX_RAFTERS, MAX_STATION_QUADS, TrimWriter, writeStation } from './stationMesh';
+import { MAX_RAFTERS, MAX_STATION_QUADS, STATION_LAMP_KIND, STATION_LAMPS, TrimWriter, writeStation } from './stationMesh';
 
 // The station's one mesh: every quad faces where its normal says, stays with its props and out of
 // the gauge, lies in its atlas cell, and runs on across chunk edges with no gap and no end face.
@@ -252,5 +254,28 @@ describe('the station mesh', () => {
       }
     }
     expect(cuts).toBeGreaterThan(3);
+  });
+
+  it('wears no kept station, and every other in its joints, on its posts and at its edge', () => {
+    // What age brings, by its paints; none of them is anything else's.
+    const worn = (['moss', 'mossDark', 'crack', 'damp', 'mended', 'rust', 'rustDark', 'undercoat', 'bareWood', 'bladeTip', 'blade', 'bladeDark'] as const).map(swatchCell);
+    const drawn = FRONT_NAMES.filter((name) => FRONT_CELLS[name][1] >= MATTE_FROM && name !== 'bark').map(frontCell);
+    for (const { look, chunks } of LINE) {
+      const n = chunks.flatMap(({ quads }) => quads).filter((q) => [...worn, ...drawn].some((cell) => inCell(q, cell))).length;
+      if (look.age === 0) expect(n, look.make).toBe(0);
+      else expect(n, look.make).toBeGreaterThan(150);
+    }
+  });
+
+  it('shuts its morning glories towards the evening, one after another, and has them open by day', () => {
+    const { flower } = STATION_LAMP_KIND;
+    const { x, y, z, w: shine } = STATION_LAMPS[flower]!;
+    // Over to the picture below, with no light of its own.
+    expect([x, z, shine]).toEqual([0, 0, 0]);
+    for (const name of GLORIES) {
+      const [open, shut] = [frontCell(name), frontCell(`${name}Shut`)];
+      expect(open.v0 + y).toBeCloseTo(shut.v0, 6);
+      expect(open.u0).toBe(shut.u0);
+    }
   });
 });

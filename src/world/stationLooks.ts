@@ -78,13 +78,23 @@ export interface StationLook {
   readonly forecourt: boolean;
   /** Whether a great old tree stands behind it (world/greatTree.ts). */
   readonly tree: boolean;
+  /** How long it has stood as it is (#300): kept neat, lived with, or asleep, with grass in its joints and rust on its posts. */
+  readonly age: 0 | 1 | 2;
+  /** The paint of an old station's bench: a blue the sun has faded, or worn off to the wood. */
+  readonly benchPaint: 'blue' | 'none';
+  /** Pots of flowers set out by someone, and whether morning glories climb from them. */
+  readonly pots: boolean;
+  readonly climber: boolean;
+  /** A round clock, under a shelter that has a wall for it. */
+  readonly clock: boolean;
 }
 
-/** Stations dealt at a time, and the salts of the deal, of what goes with a make and of the great trees: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
+/** Stations dealt at a time, and the salts of the deal, of what goes with a make, of the great trees and of what age brings: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
 const DEAL = 2 * STATION_DOORS_BLOCK;
 const SALT_DEAL = 0x5e07;
 const SALT_LOOK = 0xfd740;
 const SALT_TREE = 0x74940;
+const SALT_AGE = 0xa6e00;
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
@@ -163,6 +173,30 @@ const FITS: Readonly<Record<StationMake, Fit>> = {
   block: { frame: ['blue', 'green'], deck: ['slabs', 'asphalt'], back: ['rails', 'pickets'], bench: ['seats'], machine: 0.6, notice: 0.7, planter: 0.6, forecourt: 0 },
   garden: { frame: ['brown', 'cream', 'green'], deck: ['asphalt', 'earth'], back: ['brick'], bench: ['plank', 'slats'], machine: 0.3, notice: 0.4, planter: 0, forecourt: 0 },
 };
+/** How old a make looks at the least, and the share of its stations that look a step older. A great tree adds one, too. */
+const AGES: Readonly<Record<StationMake, readonly [from: 0 | 1 | 2, older: number]>> = {
+  roof: [0, 0.3],
+  hut: [0, 0.35],
+  block: [0, 0.5],
+  bare: [1, 0.4],
+  house: [1, 0.35],
+  garden: [1, 0.35],
+  shelter: [1, 0.55],
+  wagon: [1, 0.6],
+  old: [2, 0],
+};
+/** The makes with pots by a place to sit, how many of them (none at a kept one), and the share of those from which something climbs; a bed of flowers leaves it no room. */
+const POTTED: Readonly<Partial<Record<StationMake, readonly [pots: number, climber: number]>>> = {
+  shelter: [0.85, 0.75],
+  house: [0.8, 0.7],
+  old: [0.8, 0.6],
+  wagon: [0.75, 0.6],
+  bare: [0.7, 0.7],
+  block: [0.6, 0.6],
+  garden: [0.7, 0],
+};
+const CLOCKED: Readonly<Partial<Record<StationMake, number>>> = { shelter: 0.6, block: 0.6 };
+
 /** Share of the stations with a cat, where there is a bench before the window for it. */
 const CAT_SHARE = 0.16;
 
@@ -178,6 +212,13 @@ export function stationLook(seed: number, k: number): StationLook {
   const make = stationMake(seed, k);
   const roll = (n: number): number => hash01(seed, k, SALT_LOOK + n);
   const fit = FITS[make];
+  // Not under a whole roof, over which no more than its top would show.
+  const tree = make !== 'roof' && treeFalls(seed, k);
+  const old = (n: number): number => hash01(seed, k, SALT_AGE + n);
+  const [from, older] = AGES[make];
+  const age = Math.min(from + (old(0) < older ? 1 : 0) + (tree ? 1 : 0), 2) as StationLook['age'];
+  const [potted, climbs] = (age > 0 && POTTED[make]) || [0, 0];
+  const pots = old(2) < potted;
   return {
     make,
     roofed: make === 'roof',
@@ -197,7 +238,11 @@ export function stationLook(seed: number, k: number): StationLook {
     stripe: pick(BOARD_STRIPES, roll(11)),
     cat: roll(12) < CAT_SHARE ? pick(CAT_COATS, roll(13)) : null,
     forecourt: roll(14) < fit.forecourt,
-    // Not under a whole roof, over which no more than its top would show.
-    tree: make !== 'roof' && treeFalls(seed, k),
+    tree,
+    age,
+    benchPaint: old(1) < 0.65 ? 'blue' : 'none',
+    pots,
+    climber: pots && old(3) < climbs,
+    clock: old(4) < (CLOCKED[make] ?? 0),
   };
 }

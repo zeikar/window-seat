@@ -1018,8 +1018,10 @@ describe('the shader, pinned to its CPU mirror', () => {
       'float moment=mod(lamp,36.0)/32.0;',
       'float on=step(moment<1.0?0.02+0.95*moment:0.096*moment-0.093,uLampsOn);',
       'vUv+=on*kind.xy;',
-      'vGlow=vec2(mix(max(-kind.z,0.0),kind.w,on),kind.z);',
-      'if(lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
+      // One that moves with no light of its own, a flower that shuts (#300), stays lit as what is about it.
+      'bool shuts=kind.y !=0.0 && kind.z==0.0 && kind.w==0.0;',
+      'if(!shuts)vGlow=vec2(mix(max(-kind.z,0.0),kind.w,on),kind.z);',
+      'if(!shuts && lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
     ]) expect(vertex, step).toContain(step);
     for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [EARLY, -0.6, -1e-9, 0, 0.3, 0.99, 1]) {
       // As a 32-bit float holds it.
@@ -1038,6 +1040,8 @@ describe('the shader, pinned to its CPU mirror', () => {
       else expect(on).toBeGreaterThanOrEqual(LAMPS_CAST_FROM);
       expect(GOLDEN_HOUR.lampsOn).toBeLessThan(LAMPS_CAST_FROM);
     }
+    // Glass that never lights moves to no other picture, so the hour's sky lies in it still.
+    expect(HOUSE_LAMPS.filter((k) => k.z === 0 && k.w === 0).every((k) => k.y === 0)).toBe(true);
     // A thing with no lamps takes no notice of them: no u of a texture comes near.
     expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));
   });

@@ -66,6 +66,8 @@ import {
   STATION_PLANTER_LATERAL_M,
   STATION_PLANTER_LENGTH_M,
   STATION_PLANTER_OFFSET_M,
+  STATION_POTS,
+  STATION_POTS_ROW,
   STATION_PROP_MARGIN_M,
   STATION_RAFTER_DEPTH_M,
   STATION_RAILING_HEIGHT_M,
@@ -157,6 +159,7 @@ export const STATION_PROP_KINDS = [
   'palm',
   'tree',
   'boughs',
+  'pots',
 ] as const;
 export type StationPropKind = (typeof STATION_PROP_KINDS)[number];
 
@@ -265,6 +268,7 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   palm: 1,
   tree: 1,
   boughs: 1,
+  pots: 1,
 };
 
 /** No other tree stands this near a great one along the line (m). */
@@ -609,6 +613,13 @@ function pushMade(site: Site, make: keyof typeof FURNITURE): void {
     pushLamp(site, offsetM, frontM + 0.7, topM - 0.32, topM - 0.2);
     if (look.cat) pushCat(site, offsetM + 1.95, backM - 0.5, 0);
     taken.push([offsetM, widthM / 2]);
+  }
+  if (look.pots) {
+    // Under the shelter's own eaves, or beside what shelters or seats.
+    const { offsetM, frontM, up } = STATION_POTS[make];
+    const { lengthM, depthM, heightM, upM } = STATION_POTS_ROW;
+    place(site, 'pots', offsetM, lengthM, frontM, depthM, look.climber ? upM[up] : heightM);
+    taken.push([offsetM, lengthM / 2]);
   }
   if (at.bench !== null) pushBench(site, at.bench);
   if (look.machine) {

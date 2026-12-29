@@ -14,8 +14,10 @@ import type { FramePaint, StationLook } from '../world/stationLooks';
 import type { StationCarProp, StationProp } from '../world/stations';
 import { BRICK_CELL_M, bandCell, brickCell, flatCell, paintCell, plantCell, STATION_TILE_M, swatchCell, type AtlasCell, type PaintCell, type Swatch } from './stationAtlas';
 import { FACE_GAP_M, HUNG, litCell, SIDES, STANDING, type Face, type TrimWriter, type V3 } from './stationMesh';
+import { blot, clockAt, crack, oldBoards, oldSlat, raggedBand, wallOf } from './agedMesh';
+import { tinWear } from './wearMesh';
 import type { CatName } from './fronts/cat';
-import { budAt, catAt, clumpAt, clumpEnd, dialAt, sunflowerAt, sunflowerLeafAt } from './fronts/clumpMesh';
+import { budAt, catAt, clumpAt, clumpEnd, sunflowerAt, sunflowerLeafAt } from './fronts/clumpMesh';
 import { vehicleQuads } from './vehicleMesh';
 
 /*
@@ -160,23 +162,26 @@ export function houseWalls(w: TrimWriter, p: StationProp): void {
   // The front goes on up behind the eaves to the roof, out of sight but for the light between the rafters.
   const top = floor + eavesM;
   const under = floor + houseRoof(frontM) - 0.05;
+  // Lapped boards, or upright ones the weather has turned grey.
+  const old = p.style.age > 0;
+  const boards = (x0: number, x1: number, y1: number): void => (old ? oldBoards(w, wallOf(frontM, 0), x0, x1, floor, y1, floor) : boarding(w, x0, x1, floor, y1, frontM, 4));
+  const ofSide = (x: number, facing: number, l1: number): void => (old ? oldBoards(w, { at: (l, y) => [x, y, -l], facing: [facing, 0, 0] }, frontM, l1, floor, floor + boardingM, floor) : across(w, x, facing, frontM, l1, floor, floor + boardingM, { ...bandCell('wood'), u0: 0.2, u1: 1.2 }));
   for (const [s, e] of solid) {
     const [x0, x1] = span(p, s, e);
-    boarding(w, x0, x1, floor, floor + boardingM, frontM, 4);
+    boards(x0, x1, floor + boardingM);
     front(w, x0, x1, floor + boardingM, under, frontM, plaster);
   }
   for (const [s, e, sill, head] of windows) {
     const [x0, x1] = span(p, s, e);
-    if (sill > 0.5) boarding(w, x0, x1, floor, floor + sill, frontM, 4);
+    if (sill > 0.5) boards(x0, x1, floor + sill);
     // A door's stone sill, down to the platform.
     else front(w, x0, x1, floor, floor + sill, frontM, swatch('stone'));
     front(w, x0, x1, floor + head, under, frontM, plaster);
   }
   // Its ends, and the walls of the passage, which face into it; daylight at its far end.
-  const wood = bandCell('wood');
   const [a, b] = span(p, ...ends);
   for (const [x, facing] of [[a, -1], [b, 1]] as const) {
-    across(w, x, facing, frontM, backM - 0.3, floor, floor + boardingM, { ...wood, u0: 0.1, u1: 1.1 });
+    ofSide(x, facing, backM - 0.3);
     across(w, x, facing, frontM, backM - 0.3, floor + boardingM, top, plaster);
     sheet(w, [[x, top, -frontM], [x, top, -(backM - 0.3)], [x, floor + ridgeM - 0.1, -ridgeAtM], [x, floor + houseRoof(frontM), -frontM]], plaster, [facing, 0, 0]);
     // The bank it stands on.
@@ -185,7 +190,7 @@ export function houseWalls(w: TrimWriter, p: StationProp): void {
   const [q0, q1] = span(p, ...passage);
   front(w, q0, q1, top - 0.24, under, frontM, plaster);
   for (const [x, facing] of [[q0, 1], [q1, -1]] as const) {
-    across(w, x, facing, frontM, backM, floor, floor + boardingM, { ...wood, u0: 0.3, u1: 1.3 });
+    ofSide(x, facing, backM);
     across(w, x, facing, frontM, backM, floor + boardingM, top, swatch('plasterLow'));
   }
 }
@@ -204,10 +209,11 @@ export function houseFittings(w: TrimWriter, p: StationProp): void {
   const laps = (x0: number, x1: number, high: number): void => {
     for (let k = 1; k < 4; k++) front(w, x0, x1, floor + (high * k) / 4, floor + (high * k) / 4 + 0.018, frontM - FACE_GAP_M, dark);
   };
-  for (const [s, e] of solid) laps(...span(p, s, e), boardingM);
+  const old = p.style.age > 0;
+  if (!old) for (const [s, e] of solid) laps(...span(p, s, e), boardingM);
   windows.forEach(([s, e, sill, head], i) => {
     const [x0, x1] = span(p, s, e);
-    if (sill > 0.5) laps(x0, x1, sill);
+    if (sill > 0.5 && !old) laps(x0, x1, sill);
     const door = sill < 0.5;
     glazing(w, x0, x1, floor + sill, floor + head, frontM, 0.1 + 0.05 * i);
     const bar = swatch('timber');
@@ -238,15 +244,24 @@ export function houseFittings(w: TrimWriter, p: StationProp): void {
     const [x0, x1] = [Math.max(x - 0.014, p.x0), Math.min(x + 0.014, p.x1)];
     strip(x0, x1, 0, 1, line);
   }
+  const { age } = p.style;
+  const worn = createRandom(hash(p.segment >>> 0, 0x3a91));
+  if (!tiles && age > 0) {
+    const [run, rise] = [ridgeAtM - eavesAtM, y1 - y0];
+    const slope = Math.hypot(run, rise);
+    tinWear(w, { at: (x, t) => { const [y, z] = on(t); return [x, y - 0.007, z]; }, facing: [0, run / slope, rise / slope] }, p.x0, p.x1, slope, rolls, age - 1, worn);
+  }
+  // Damp at the foot of its walls, and a crack in the plaster over a window.
+  if (age === 2) {
+    for (const [s, e] of solid) {
+      const [x0, x1] = span(p, s, e);
+      if (x1 - x0 > 0.4) raggedBand(w, wallOf(frontM), x0 + 0.06, x1 - 0.06, floor, floor + 0.1, 5, 'mossDark', worn);
+    }
+    crack(w, wallOf(frontM), at(p, 3), floor + 2.1, -1.2, 0.5, 0.012, 'plasterLow', worn);
+  }
   // The clock beside the passage, at ten past four; and the box for used tickets on its post.
   const [cx, cy] = [at(p, STATION_EXIT_OFFSET_M + 0.97), floor + 1.98];
-  dialAt(w, cx, cy, frontM - 0.08, 0.17);
-  for (const [angle, long, wide] of [[-125, 0.075, 0.014], [-60, 0.115, 0.01]] as const) {
-    // The world is drawn in a mirror: round the other way here.
-    const [sx, sy] = [Math.sin((angle * Math.PI) / 180), Math.cos((angle * Math.PI) / 180)];
-    const z = -(frontM - 0.09);
-    sheet(w, [[cx - sy * wide, cy + sx * wide, z], [cx + sy * wide, cy - sx * wide, z], [cx + sx * long + sy * wide, cy + sy * long - sx * wide, z], [cx + sx * long - sy * wide, cy + sy * long + sx * wide, z]], dark, [0, 0, 1]);
-  }
+  clockAt(w, cx, cy, frontM - 0.08);
   const box = at(p, STATION_EXIT_OFFSET_M - 0.92);
   w.box(box - 0.02, box + 0.02, floor, floor + 0.8, frontM - 0.3, frontM - 0.26, dark, SIDES);
   w.box(box - 0.13, box + 0.13, floor + 0.8, floor + 1.06, frontM - 0.38, frontM - 0.18, swatch('wagonGreen'), STANDING);
@@ -342,13 +357,26 @@ export function wagonFittings(w: TrimWriter, p: StationProp): void {
   }
   // A small pane high in the door.
   glazing(w, door - 0.26, door + 0.26, floor + 1.12, floor + 1.6, l0 - 0.012, 0.14);
-  const rust = flat('planter');
+  if (p.style.age === 2) {
+    const worn = createRandom(hash(p.segment >>> 0, 0x3a92));
+    // Its paint has flaked from it in places, down to the undercoat and to rust, on its door too.
+    for (let tries = 0, flakes = 0; tries < 60 && flakes < 8; tries++) {
+      const x = worn.range(p.x0 + 0.3, p.x1 - 0.3);
+      const [rx, ry] = [worn.range(0.05, 0.16), worn.range(0.05, 0.15)];
+      if (Math.abs(x - m) < DOOR_HALF_M + rx + 0.05 || Math.abs(Math.abs(x - door) - DOOR_HALF_M) < rx + 0.08 || WAGON_WINDOWS.some((c) => Math.abs(x - m - c) < half + rx + 0.07)) continue;
+      const on = wallOf(Math.abs(x - door) < DOOR_HALF_M ? l0 - 0.01 : l0 + 0.05, 0.006);
+      const y = floor + worn.range(0.4, 1.75);
+      flakes++;
+      blot(w, on, x, y, rx, ry, flakes % 3 ? 'undercoat' : 'rust', worn);
+      if (flakes % 3 === 1) blot(w, wallOf(Math.abs(x - door) < DOOR_HALF_M ? l0 - 0.01 : l0 + 0.05, 0.009), x, y - ry * 0.3, rx * 0.55, ry * 0.5, 'rust', worn);
+    }
+    raggedBand(w, wallOf(l0 - 0.05, 0.004), p.x0 + 0.05, p.x1 - 0.05, eaves, eaves - 0.045, 14, 'rust', worn);
+  }
+  // Rust along its foot, up from where the wet stands.
   const rng = createRandom(hash(p.segment >>> 0, 0x3a90));
-  for (let i = 0; i < 9; i++) {
-    const x = rng.range(p.x0 + 0.1, p.x1 - 0.2);
-    if (Math.abs(x - m) < DOOR_HALF_M + 0.2 || Math.abs(x - door) < DOOR_HALF_M + 0.1) continue;
-    const [wide, high] = [rng.range(0.05, 0.2), rng.range(0.08, 0.3)];
-    sheet(w, [[x, floor + 0.14, -l0 - 0.045], [x + wide, floor + 0.14, -l0 - 0.045], [x + wide * 0.7, floor + 0.14 + high * 0.6, -l0 - 0.045], [x + wide * 0.2, floor + 0.14 + high, -l0 - 0.045]], rust, [0, 0, 1]);
+  for (const [x0, x1] of [[p.x0 + 0.06, m - DOOR_HALF_M - 0.02], [m + DOOR_HALF_M + 0.02, p.x1 - 0.06]] as const) {
+    raggedBand(w, wallOf(l0 + 0.02), x0, x1, floor + 0.14, floor + 0.25, 9, 'rust', rng);
+    raggedBand(w, wallOf(l0 + 0.02, 0.007), x0, x1, floor + 0.14, floor + 0.19, 9, 'rustDark', rng);
   }
 }
 
@@ -382,6 +410,23 @@ export function blockWalls(w: TrimWriter, p: StationProp): void {
   sheet(w, [[a, bottom, -l1], [b, bottom, -l1], [b, under, -l1], [a, under, -l1]], swatch('concreteLow'), [0, 0, -1]);
 }
 
+/** What hangs on its wall and what the years have done to it: a clock, and rain down its roof's edge, cracks and moss. */
+export function blockFittings(w: TrimWriter, p: StationProp): void {
+  const { x0, x1, bottom, top, lateral0: l0, lateral1: l1 } = p;
+  const { age, clock, side } = p.style;
+  const k = l1 - 0.12;
+  if (clock) clockAt(w, mid(p) + side * 1.1, bottom + 1.6, k - 0.05, 0.19);
+  if (age === 0) return;
+  const rng = createRandom(hash(p.segment >>> 0, 0x3a93));
+  for (let i = 0; i < 2 + 2 * age; i++) {
+    const [x, half] = [rng.range(x0 + 0.3, x1 - 0.3), rng.range(0.05, 0.22)];
+    raggedBand(w, wallOf(l0), x - half, x + half, top, top - rng.range(0.07, 0.19), 3, 'damp', rng);
+  }
+  const wall = wallOf(k);
+  for (let i = 0; i < age; i++) crack(w, wall, rng.range(x0 + 0.8, x1 - 0.8), top - 0.25, -Math.PI / 2, rng.range(0.4, 0.8), 0.014, 'plasterLow', rng);
+  for (const x of [x0 + 0.22, x1 - 0.22]) raggedBand(w, wallOf(l0 + 0.42), x - 0.08, x + 0.08, bottom, bottom + 0.12 * age, 2, 'mossDark', rng);
+}
+
 /** A moulded seat on its bar: a pan, and a back leaning a little; its middle at `x`, its front at lateral `l`. */
 function bucketSeat(w: TrimWriter, x: number, y: number, l: number, { seat }: StationLook): void {
   const cell = swatch(seat === 'blue' ? 'seatBlue' : seat === 'orange' ? 'seatOrange' : 'seatGreen');
@@ -405,8 +450,15 @@ export function plainBench(w: TrimWriter, p: StationProp): void {
     }
     return;
   }
-  const plank = swatch('timberGrey');
-  for (const [l0, l1] of [[0.02, 0.2], [0.215, 0.4]] as const) w.box(p.x0, p.x1, y - 0.06, y, p.lateral0 + l0, p.lateral0 + l1, plank, STANDING);
+  const { age, benchPaint } = p.style;
+  for (const [i, [l0, l1]] of ([[0.02, 0.2], [0.215, 0.4]] as const).entries()) {
+    w.box(p.x0, p.x1, y - 0.06, y, p.lateral0 + l0, p.lateral0 + l1, age > 0 ? oldSlat(benchPaint, p.x1 - p.x0, i) : swatch('timberGrey'), STANDING);
+  }
+  // An old one has its back still: two slats on posts.
+  if (age > 0) {
+    for (const [i, h] of [0.2, 0.36].entries()) w.box(p.x0, p.x1, y + h - 0.055, y + h + 0.055, p.lateral0 + 0.4, p.lateral0 + 0.425, oldSlat(benchPaint, p.x1 - p.x0, i + 2), STANDING);
+    for (const x of [-1, 1]) w.box(m + x * 0.62 - 0.03, m + x * 0.62 + 0.03, p.bottom, y + 0.4, p.lateral0 + 0.425, p.lateral0 + 0.45, swatch('timberGrey'), STANDING);
+  }
   for (const x of [-1, 1]) {
     const c = m + x * (STATION_BENCH_LENGTH_M / 2 - 0.22);
     w.box(c - 0.045, c + 0.045, p.bottom, y - 0.06, p.lateral0 + 0.08, p.lateral0 + 0.34, swatch('timber'), SIDES);

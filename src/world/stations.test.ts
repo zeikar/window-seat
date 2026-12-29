@@ -273,6 +273,8 @@ describe('station props', () => {
             for (const b of standing.slice(i + 1)) {
               const apart = a.x1 <= b.x0 + EPS || b.x1 <= a.x0 + EPS || a.lateral1 <= b.lateral0 + EPS || b.lateral1 <= a.lateral0 + EPS;
               // A downpipe comes down over the railing from the gutter at the roof's back edge.
+              // The pots at a shelter's front post are under its eaves.
+              if (!apart && a.style.make === 'shelter' && [a.kind, b.kind].sort().join() === 'hut,pots') continue;
               if (!apart) expect([a.kind, b.kind].sort(), `station ${f.id}, seed ${seed}`).toEqual(['downpipe', 'railing']);
             }
           });

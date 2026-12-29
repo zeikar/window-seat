@@ -317,7 +317,13 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
     if (count > 0) {
       this.bound(count);
       this.trim.computeBoundingSphere();
-      for (const name of ['position', 'normal', 'uv']) (this.geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
+      for (const name of ['position', 'normal', 'uv']) {
+        const attribute = this.geometry.getAttribute(name) as BufferAttribute;
+        // No more of it goes to the GPU than this chunk fills.
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, count * 4 * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
     }
 
     // The boards show their station's pooled texture, painted now if it shows another station.

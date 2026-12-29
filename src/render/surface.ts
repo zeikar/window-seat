@@ -382,7 +382,9 @@ void main() {
       // From 1 on, the moments before the evening's: the day's last, all of them past by LAMPS_CAST_FROM.
       float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;
-      vGlow = vec2(mix(max(-kind.z, 0.0), kind.w, on), kind.z);
+      // What moves to another picture with no light of its own, a flower that shuts, is lit as all about it is.
+      bool shuts = kind.y != 0.0 && kind.z == 0.0 && kind.w == 0.0;
+      if (!shuts) vGlow = vec2(mix(max(-kind.z, 0.0), kind.w, on), kind.z);
       if (kind.w < 0.0) {
         const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
         float day = dot(uPaneSky, luma);
@@ -390,7 +392,7 @@ void main() {
         vPane = mix(vPane, uFilmLamp, on * step(1e-3, kind.z));
       }
       // A pane not lit has the hour's sky lying in it.
-      if (lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
+      if (!shuts && lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
   #endif
   #ifdef SURFACE_NORMAL_MAP
