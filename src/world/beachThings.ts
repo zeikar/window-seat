@@ -1,15 +1,15 @@
-import { BEACH_THINGS, SEA_WALL_GAP_MARGIN_M, SHORE, SHORE_NEAR_M, VERGE_PLANT_WIDE } from '../config';
+import { BEACH_THINGS, SEA_FRONT, SEA_WALL_GAP_MARGIN_M, SHORE, SHORE_NEAR_M, VERGE_PLANT_WIDE } from '../config';
 import { hash01, valueNoise1D } from '../sim/random';
 import { segmentIndexAt, segmentStretches, stretchCore } from './biomes';
-import { shoreWander } from './coast';
-import { coastFeaturesIn, type CoastPart, type CoastPartKind, shoreOpen } from './coastFeatures';
+import { duneAt, shoreWander } from './coast';
+import { coastFeaturesIn, type CoastPart, type CoastPartKind, seaFrontAt, shoreOpen } from './coastFeatures';
 import type { Tree } from './forests';
 import { featuresIn } from './line';
 import { memoBySegment } from './memo';
 
 /*
  * What lies on the sand (#220): skiffs drawn up on it, a trunk the sea has left, a row of old piles running
- * down into the surf, a heap of floats, and beach grass in tufts under the sea wall. Pure functions of
+ * down into the surf, a heap of floats, and beach grass in tufts under the sea wall and along the crests of the dunes. Pure functions of
  * (seed, world position), no Three.js.
  *
  * The open beach of a coast's core is cut into cells, most of them bare, no two in a row with the same; all of it
@@ -19,6 +19,7 @@ import { memoBySegment } from './memo';
 const SALT_THING = 0x22001;
 const SALT_GRASS = 0x22021;
 const SALT_GRASS_RUN = 0x22031;
+const SALT_MARRAM = 0x30181;
 
 /** The waterline's lateral distance on an open shore at a world distance in a coast's core, where the waves don't reach (m). */
 function edgeAt(x: number): number {
@@ -28,10 +29,14 @@ function edgeAt(x: number): number {
 const laid = memoBySegment(6, (seed, k): { parts: CoastPart[]; plants: Tree[] } => {
   const parts: CoastPart[] = [];
   const plants: Tree[] = [];
-  const { cellM, keepM, odds, grass } = BEACH_THINGS;
+  const { cellM, keepM, odds, grass, marram } = BEACH_THINGS;
   for (const stretch of segmentStretches(seed, k)) {
     if (stretch.biome !== 'coast') continue;
     const { start, end } = stretchCore(stretch);
+    const { front, bay } = seaFrontAt(seed, (start + end) / 2);
+    // A bay has no beach.
+    if (bay > 0) continue;
+    const beach = grass.lateralM[0] + 1 + front * (SEA_FRONT.outM + 7);
     const taken: (readonly [number, number])[] = [
       ...featuresIn(seed, start - keepM, end + keepM).map((f) => [f.start - SEA_WALL_GAP_MARGIN_M, f.end + SEA_WALL_GAP_MARGIN_M] as const),
       // Pines stand behind the wall, and an islet out at sea: their beach is as open as a plain one.
@@ -71,8 +76,8 @@ const laid = memoBySegment(6, (seed, k): { parts: CoastPart[]; plants: Tree[] } 
         put('floats', 0, above + 3 + 2 * r(2), Math.PI * 2 * r(3));
       }
     }
-    // Beach grass in runs under the wall, taller and closer in the middle of one.
-    for (let c = Math.ceil(start / grass.pitchM); (c + 1) * grass.pitchM <= end; c++) {
+    // Beach grass in runs under the wall, taller and closer in the middle of one; behind a sea front's none of it would be seen.
+    for (let c = front ? Infinity : Math.ceil(start / grass.pitchM); (c + 1) * grass.pitchM <= end; c++) {
       const r = (n: number): number => hash01(seed, c, SALT_GRASS + n);
       const x = (c + 0.15 + 0.7 * r(0)) * grass.pitchM;
       const full = valueNoise1D(seed, SALT_GRASS_RUN, x / grass.runM) - grass.over;
@@ -81,6 +86,20 @@ const laid = memoBySegment(6, (seed, k): { parts: CoastPart[]; plants: Tree[] } 
       const lateral = grass.lateralM[0] + (grass.lateralM[1] - grass.lateralM[0]) * r(2) ** 1.5;
       plants.push({ kind: 'bush', verge: 'weeds', x, lateral, height, crown: (height * VERGE_PLANT_WIDE.weeds) / 2.12, rotation: 2 * Math.PI * r(3) });
     }
+    // Marram on the dunes, which holds them there: thickest where they are highest.
+    SHORE.dunes.forEach((dune, d) => {
+      for (let c = Math.ceil(start / marram.pitchM); (c + 1) * marram.pitchM <= end; c++) {
+        const r = (n: number): number => hash01(seed, c * 2 + d, SALT_MARRAM + n);
+        const x = (c + 0.1 + 0.8 * r(0)) * marram.pitchM;
+        const { up, full } = duneAt(dune, x);
+        if (full < marram.full || r(1) > marram.share * full || !free(x, 1) || shoreOpen(seed, x) < 1) continue;
+        const lateral = edgeAt(x) - up - 0.9 * r(2);
+        if (lateral < beach) continue;
+        const verge = r(4) < marram.plumes ? 'susuki' : 'weeds';
+        const height = (marram.heightM[0] + (marram.heightM[1] - marram.heightM[0]) * r(5)) * (0.6 + 0.4 * full) * (verge === 'susuki' ? 1.5 : 1);
+        plants.push({ kind: 'bush', verge, x, lateral, height, crown: (height * VERGE_PLANT_WIDE[verge]) / 2.12, rotation: 2 * Math.PI * r(3) });
+      }
+    });
   }
   return { parts, plants };
 });

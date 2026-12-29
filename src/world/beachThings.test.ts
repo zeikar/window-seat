@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_THINGS, BEACH_WIDTH_M, CHUNK_LENGTH, SHORE, SHORE_NEAR_M } from '../config';
+import { BEACH_THINGS, BEACH_WIDTH_M, CHUNK_LENGTH, SEA_FRONT, SHORE, SHORE_NEAR_M } from '../config';
 import { generateBeachThings } from './beachThings';
 import { segmentStretches, stretchCore } from './biomes';
-import { shoreWander } from './coast';
+import { duneAt, shoreWander } from './coast';
 import { COAST_PART_SIZE, coastFeaturesIn, type CoastPart, shoreOpen } from './coastFeatures';
 import type { Tree } from './forests';
 import { featuresIn } from './line';
@@ -75,13 +75,35 @@ describe('the shore', () => {
     expect(most + 1.55 * SHORE.runM).toBeLessThan(BEACH_WIDTH_M);
   });
 
+  it('lies in low dunes on the open sand with marram along their crests, clear of the waves (#301)', () => {
+    let grown = 0;
+    let highest = 0;
+    for (const dune of SHORE.dunes) {
+      for (let d = 0; d < CHUNK_LENGTH; d++) {
+        const { up, full } = duneAt(dune, d);
+        expect(full).toBeGreaterThanOrEqual(0);
+        expect(full).toBeLessThanOrEqual(1);
+        highest = Math.max(highest, full);
+        // Never as far down as a wave runs, nor up at the wall.
+        expect(up).toBeGreaterThan(SHORE.runM);
+        expect(up).toBeLessThan(BEACH_WIDTH_M - 3);
+        // The next chunk's go on where this one's end.
+        expect(duneAt(dune, d + CHUNK_LENGTH).up).toBeCloseTo(up, 6);
+      }
+    }
+    expect(highest).toBe(1);
+    for (const { plants } of all) grown += plants.filter((p) => p.lateral > BEACH_THINGS.grass.lateralM[1]).length;
+    expect(grown).toBeGreaterThan(200);
+  });
+
   it('lies still in a harbour and behind a breakwater, and is open away from them', () => {
     let met = 0;
     for (const seed of SEEDS) {
       for (const f of coastFeaturesIn(seed, 0, 100_000)) {
-        const calm = f.kind === 'harbour' || f.kind === 'breakwater';
+        const calm = f.kind === 'harbour' || f.kind === 'breakwater' || f.kind === 'bay';
         expect(shoreOpen(seed, f.at)).toBe(calm ? 0 : 1);
-        expect(shoreOpen(seed, f.at + f.half + SHORE.easeM + 1)).toBe(1);
+        // A bay is calm from end to end.
+        expect(shoreOpen(seed, f.kind === 'bay' ? f.core[1] + SEA_FRONT.landM : f.at + f.half + SHORE.easeM + 1)).toBe(1);
         if (calm) met++;
       }
     }

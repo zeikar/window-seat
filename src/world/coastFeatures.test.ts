@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, COAST_FEATURE, SHORE_NEAR_M } from '../config';
+import { BAY, CHUNK_LENGTH, COAST_FEATURE, SHORE_NEAR_M } from '../config';
 import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { shoreLateral } from './coast';
-import { COAST_FEATURE_KINDS, COAST_PART_SIZE, coastFeaturesIn, generateCoastFeatures, harbourLights, type CoastFeature, type CoastFeatureKind, type CoastPart } from './coastFeatures';
+import { seaWall, shoreLateral, waterlineOf } from './coast';
+import { COAST_FEATURE_KINDS, COAST_PART_SIZE, coastFeaturesIn, generateCoastFeatures, harbourLights, seaFrontAt, type CoastFeature, type CoastFeatureKind, type CoastPart } from './coastFeatures';
 import type { Tree } from './forests';
 import { generateChunk } from './generate';
 import { featuresIn } from './line';
@@ -38,16 +38,59 @@ describe('the coasts’ features', () => {
         const core = stretchCore(stretch);
         const own = all.filter((f) => f.at >= stretch.start && f.at < stretch.end);
         expect(own, `seed ${seed} at ${stretch.start}`).toHaveLength(1);
-        const [{ kind, at, half }] = own as [CoastFeature];
+        const [{ kind, at, half, side }] = own as [CoastFeature];
         if (kind === 'beach') continue;
-        expect(at - half).toBeGreaterThanOrEqual(core.start);
-        expect(at + half).toBeLessThanOrEqual(core.end);
-        expect(featuresIn(seed, at - half - COAST_FEATURE.keepM + 0.01, at + half + COAST_FEATURE.keepM - 0.01)).toEqual([]);
+        // A bay's harbour stands on the land the shore turns away from, so begins a little behind the core's end (world/bay.ts).
+        const behind = kind === 'bay' ? -BAY.harbourM[0] : 0;
+        expect(at - half).toBeGreaterThanOrEqual(core.start - (side > 0 ? behind : 0) - 1e-6);
+        expect(at + half).toBeLessThanOrEqual(core.end + (side < 0 ? behind : 0) + 1e-6);
+        const near = featuresIn(seed, at - half - COAST_FEATURE.keepM + 0.01, at + half + COAST_FEATURE.keepM - 0.01);
+        // A road that crosses the line at a bay ends in the lane before the sea wall, and all the bay has is out beyond that.
+        if (kind === 'bay') {
+          expect(near.filter((l) => l.kind !== 'crossing')).toEqual([]);
+          const { lateral1 } = seaWall(SHORE_NEAR_M, { front: 1, bay: 1 })!;
+          for (const p of parts(seed, own[0]!).parts) expect(p.lateral - Math.max(...COAST_PART_SIZE[p.kind].slice(0, 2)) * p.scale, p.kind).toBeGreaterThan(lateral1);
+        } else expect(near).toEqual([]);
       }
     }
     for (const [kind, of] of found) expect(of.length, kind).toBeGreaterThanOrEqual(4);
     // The first coast of the reference seed is the plain beach, which the reference views show.
     expect(coastFeaturesIn(7, 0, 5000).map((f) => f.kind)).toEqual(['beach']);
+  });
+
+  it('deals a bay to every rider early, and never two running (#301)', () => {
+    let early = 0;
+    let coastsMet = 0;
+    let bays = 0;
+    const seeds = 60;
+    for (let seed = 1; seed <= seeds; seed++) {
+      const kinds = coastFeaturesIn(seed, 0, 120_000).map((f) => f.kind);
+      if (kinds.slice(0, 3).includes('bay')) early++;
+      coastsMet += kinds.length;
+      bays += kinds.filter((k) => k === 'bay').length;
+      for (let i = 1; i < kinds.length; i++) expect(kinds[i] === 'bay' && kinds[i - 1] === 'bay', `seed ${seed}`).toBe(false);
+    }
+    expect(early / seeds).toBeGreaterThan(0.7);
+    // The others keep most of the line.
+    expect(bays / coastsMet).toBeLessThan(0.4);
+  });
+
+  it('has a sea front along every bay and harbour and some breakwaters, whole over the core and to where its lane ends, and an open beach at the rest (#301)', () => {
+    for (const [kind, of] of found) {
+      const fronts = of.map(({ seed, f }) => seaFrontAt(seed, (f.core[0] + f.core[1]) / 2));
+      if (kind === 'bay') for (const f of fronts) expect(f).toEqual({ front: 1, bay: 1 });
+      else if (kind === 'harbour') for (const f of fronts) expect(f).toEqual({ front: 1, bay: 0 });
+      else if (kind !== 'breakwater') for (const f of fronts) expect(f).toEqual({ front: 0, bay: 0 });
+      for (const { seed, f } of of) {
+        // Its water comes to the foot of the wall without a jump.
+        let before = seaFrontAt(seed, f.core[0] - 80);
+        for (let d = f.core[0] - 80; d <= f.core[1] + 80; d += 1) {
+          const now = seaFrontAt(seed, d);
+          expect(Math.abs(now.bay - before.bay)).toBeLessThan(0.12);
+          before = now;
+        }
+      }
+    }
   });
 
   it('puts each together from its own parts, all of them within it, each in one chunk', () => {
@@ -65,6 +108,19 @@ describe('the coasts’ features', () => {
       expect(count(own, 'light-red', 'light-white')).toBe(1);
       expect(count(own, 'mole')).toBeGreaterThan(0);
       expect([2, 3]).toContain(count(own, 'boat', 'boat-blue'));
+      expect(count(own, 'trawler')).toBe(1);
+      expect(count(own, 'house-c', 'harbour-shed')).toBe(1);
+    }
+    for (const own of all('bay')) {
+      expect(count(own, 'lighthouse')).toBe(1);
+      expect(count(own, 'boat', 'boat-blue', 'trawler')).toBe(4);
+      expect(count(own, 'harbour-shed', 'house-a', 'house-b', 'house-c', 'net-shed')).toBe(5);
+      // The mole runs on from the wharf without a gap, and the lighthouse stands on its last block.
+      const mole = own.parts.filter((p) => p.kind === 'breakwater' || p.kind === 'wharf').sort((a, b) => a.x - b.x);
+      for (let i = 1; i < mole.length; i++) expect(mole[i]!.x - mole[i - 1]!.x).toBeLessThanOrEqual(10.001);
+      const light = own.parts.find((p) => p.kind === 'lighthouse')!;
+      expect(mole.some((p) => p.kind === 'breakwater' && Math.abs(p.x - light.x) < 4 && Math.abs(p.lateral - light.lateral) < 1)).toBe(true);
+      expect(light.y).toBe(COAST_PART_SIZE.breakwater[2]);
     }
     for (const own of all('breakwater')) {
       expect(count(own, 'light-red', 'light-white')).toBe(1);
@@ -102,8 +158,22 @@ describe('the coasts’ features', () => {
     for (const [kind, of] of found) {
       for (const { seed, f } of of) {
         const own = parts(seed, f);
+        if (kind === 'bay') {
+          // Everything in a bay is out in its water, or on the wharf and the mole over it.
+          for (const p of own.parts) {
+            expect(p.lateral + COAST_PART_SIZE[p.kind][1], p.kind).toBeGreaterThan(waterlineOf({ shore: shoreLateral(seed, p.x)!, bay: 1 }));
+            if (p.y > 0) expect(p.y, p.kind).toBeGreaterThanOrEqual(COAST_PART_SIZE.wharf[2]);
+          }
+          continue;
+        }
         for (const p of own.parts) {
           expect(shoreLateral(seed, p.x)).toBeCloseTo(SHORE_NEAR_M, 0);
+          // What stands on the quay stands on its top.
+          if (kind === 'harbour' && ['floats', 'house-c', 'harbour-shed', 'net-shed', 'net-rack'].includes(p.kind)) {
+            expect(p.y).toBe(COAST_PART_SIZE.quay[2]);
+            expect(own.parts.some((q) => q.kind === 'quay' && Math.abs(q.x - p.x) <= 5.01 && Math.abs(q.lateral - p.lateral) < 6.5)).toBe(true);
+            continue;
+          }
           if (['net-shed', 'net-rack', 'skiff', 'quay'].includes(p.kind)) expect(p.lateral, p.kind).toBeLessThan(SHORE_NEAR_M);
           else expect(p.lateral + COAST_PART_SIZE[p.kind][1], p.kind).toBeGreaterThan(SHORE_NEAR_M);
         }
@@ -112,11 +182,12 @@ describe('the coasts’ features', () => {
     }
   });
 
-  it('has a lamp to light at a harbour and a breakwater alone, and is the same however it is asked for', () => {
+  it('has a lamp to light at a harbour, a breakwater and a bay alone, and is the same however it is asked for', () => {
     for (const [kind, of] of found) {
       for (const { seed, f } of of) {
         const lights = Array.from({ length: 4 }, (_, i) => generateChunk(seed, Math.floor(f.at / CHUNK_LENGTH) + i - 2)).flatMap((c) => harbourLights(c));
-        expect(lights.length, kind).toBe(kind === 'harbour' || kind === 'breakwater' ? 1 : 0);
+        expect(lights.length, kind).toBe(kind === 'harbour' || kind === 'breakwater' || kind === 'bay' ? 1 : 0);
+            if (kind === 'bay') expect(lights[0]!.turns).toBe(true);
         expect(coastFeaturesIn(seed, f.at - 1, f.at + 1)).toEqual([f]);
       }
     }

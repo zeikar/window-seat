@@ -29,7 +29,8 @@ describe('the looks of the houses', () => {
     let lit = 0;
     let washing = 0;
     let porches = 0;
-    for (const seed of SEEDS) {
+    // A big enough sample that the share of neighbours alike is the looks' own, not a few hamlets'.
+    for (const seed of [...SEEDS, 8, 9, 10, 11, 12]) {
       for (let k = 0; k < 120; k++) {
         const near = generateChunk(seed, k).middle.houses.filter((h) => h.lateral < 60);
         near.sort((a, b) => a.x - b.x);

@@ -1,4 +1,5 @@
 import {
+  BAY,
   BEACH_WIDTH_M,
   CHUNK_LENGTH,
   COAST_LAND_MARGIN_M,
@@ -8,6 +9,7 @@ import {
   HEADLANDS,
   HEADLAND_MOST,
   HEADLAND_SPREAD,
+  SEA_FRONT,
   SEA_LIFT_M,
   SEA_OUTER_M,
   SEA_WALL_FADE_FROM_M,
@@ -21,6 +23,7 @@ import {
 } from '../config';
 import { hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, emptyWeights, segmentIndexAt, segmentStretches } from './biomes';
+import { coastFeaturesIn, type SeaFrontAt, seaFrontAt } from './coastFeatures';
 import type { FootprintSource } from './gauge';
 import type { ChunkDescription } from './generate';
 
@@ -38,10 +41,13 @@ import type { ChunkDescription } from './generate';
  *   a level crossing's road runs on to the beach (`seaWallPieces`);
  * - village lots and forest trees stand only inland of the sea wall (`landReach`), never on
  *   the beach or in the sea.
+ *
+ * At a bay and at some other coasts (world/coastFeatures.ts, seaFrontAt) the wall stands farther out and higher, with a lane
+ * before it (world/seaFront.ts), and in a bay the waterline comes in to its foot; everything else counts from the coast's own line as ever.
  */
 
 /** The coast's shoreline at a chunk-local `x`: the waterline's lateral distance, or null where there is no sea. */
-export interface ShoreSample {
+export interface ShoreSample extends SeaFrontAt {
   x: number;
   shore: number | null;
 }
@@ -64,13 +70,17 @@ export function coastWeight(seed: number, distance: number): number {
 
 const SALT_HEADLAND = 0xf401;
 const SALT_KNOLL = 0xf501;
+const SALT_CAPE = 0x30141;
 /** The farthest off a coast's edge can be and still lower a ridge (m). */
 const HEADLAND_REACH_M = Math.max(...HEADLANDS.map((h) => h.inlandM)) * (1 + HEADLAND_SPREAD);
+/** The farthest a bay's cape runs out from the end of its coast (m). */
+const CAPE_REACH_M = Math.max(...BAY.capeM);
 
 /**
  * How tall far ridge layer `layer` stands at a world distance, as a share of its height inland: 1
  * away from the coasts, and at each end of one a headland (HEADLANDS), falling to its point over
- * knolls and saddles. 0 in the coast's core. Continuous in distance, so ridges join wherever chunks are cut.
+ * knolls and saddles. 0 in the coast's core, but for a bay's: there the farther layers run on out over the sea on its headland's side,
+ * in long low capes (BAY.capeM). Continuous in distance, so ridges join wherever chunks are cut.
  */
 export function ridgeScale(seed: number, distance: number, layer: number): number {
   const spec = HEADLANDS[layer];
@@ -91,7 +101,25 @@ export function ridgeScale(seed: number, distance: number, layer: number): numbe
       }
     }
   }
-  return share;
+  return BAY.capeM[layer] && share < 1 ? Math.max(share, cape(seed, distance, layer)) : share;
+}
+
+/** How tall a bay's cape stands at a world distance in far ridge layer `layer`, as a share of the ridge's height inland; 0 where there is none. */
+function cape(seed: number, distance: number, layer: number): number {
+  const reach = BAY.capeM[layer]!;
+  for (const f of coastFeaturesIn(seed, distance - CAPE_REACH_M - 400, distance + CAPE_REACH_M + 400)) {
+    if (f.kind !== 'bay') continue;
+    // From well behind the coast's end it runs out to its point.
+    const u = f.side * (distance - (f.side > 0 ? f.core[0] : f.core[1]));
+    const long = reach * (0.85 + 0.3 * hash01(seed, f.key, SALT_CAPE + layer));
+    const t = (long - u) / (long + 260);
+    if (t <= 0 || u < -260) continue;
+    // A long back in knolls, that comes down to a low point.
+    const { knollM, bite } = HEADLANDS[layer]!;
+    const knolls = valueNoise1D(seed, SALT_CAPE + layer + 0x10, distance / (0.8 * knollM));
+    return 0.8 * Math.min((u + 260) / 180, 1) * (1 - (1 - Math.min(t, 1)) ** 1.7) ** 1.1 * (1 - 0.8 * bite * knolls * Math.min(6 * t, 1));
+  }
+  return 0;
 }
 
 /** A headland's height `t` of the way (0–1) from its point to the whole ridge, as a share of the ridge's. */
@@ -129,18 +157,43 @@ export function shoreWander(distance: number): number {
   return out;
 }
 
+/** A dune of the open sand (SHORE.dunes) at a world distance: how far up from the waterline its crest lies (m), and how much of a dune it is there (0–1). */
+export function duneAt([up, rounds, turn]: readonly [number, number, number], distance: number): { up: number; full: number } {
+  const wave = (n: number, t: number): number => Math.sin(((2 * Math.PI * n) / CHUNK_LENGTH) * distance + t);
+  return {
+    up: up + 2.4 * wave(rounds, turn) + 1.1 * wave(2 * rounds + 3, 2 * turn),
+    full: smooth((wave(rounds + 2, 3 * turn) + 0.6 * wave(9, turn) + 0.15) / 0.8),
+  };
+}
+
+const smooth = (t: number): number => {
+  const c = Math.min(Math.max(t, 0), 1);
+  return c * c * (3 - 2 * c);
+};
+const NO_FRONT: SeaFrontAt = { front: 0, bay: 0 };
+
 /** Where the sea wall behind the beach of a waterline stands, and how high: 0 where it has sunk into the ground. */
-function wallBehind(shore: number): SeaWall {
-  const lateral1 = shore - BEACH_WIDTH_M;
+function wallBehind(shore: number, { front }: SeaFrontAt): SeaWall {
+  const lateral1 = shore - BEACH_WIDTH_M + front * SEA_FRONT.outM;
   const lateral0 = lateral1 - SEA_WALL_TOP_M - SEA_WALL_SLOPE_M;
-  const t = Math.min(Math.max((lateral0 - SEA_WALL_FADE_FROM_M) / (SEA_WALL_FADE_TO_M - SEA_WALL_FADE_FROM_M), 0), 1);
-  return { lateral0, lateral1, height: SEA_WALL_HEIGHT_M * (1 - t * t * (3 - 2 * t)) };
+  const [from, to] = front ? SEA_FRONT.sinkM : [SEA_WALL_FADE_FROM_M, SEA_WALL_FADE_TO_M];
+  return { lateral0, lateral1, height: (front ? SEA_FRONT.heightM : SEA_WALL_HEIGHT_M) * (1 - smooth((lateral0 - from) / (to - from))) };
 }
 
 /** The sea wall behind the beach of a waterline, or null where it has faded out (too far from the line). */
-export function seaWall(shore: number): SeaWall | null {
-  const wall = wallBehind(shore);
+export function seaWall(shore: number, front: SeaFrontAt = NO_FRONT): SeaWall | null {
+  const wall = wallBehind(shore, front);
   return wall.height > 0 ? wall : null;
+}
+
+/** The waterline itself: the coast's own line, but in a bay it has come in to the foot of the wall. */
+export function waterlineOf(s: { readonly shore: number; readonly bay: number }): number {
+  return s.shore - s.bay * BAY.inM;
+}
+
+/** Where the sand before the water begins: at the foot of the sea wall. */
+export function beachFrom(s: { readonly shore: number; readonly front: number }): number {
+  return s.shore - BEACH_WIDTH_M + s.front * SEA_FRONT.outM;
 }
 
 /** How far the sea wall's landward face lies inland of its waterline (m): the beach, then the wall. */
@@ -149,11 +202,12 @@ export const WALL_INLAND_M = BEACH_WIDTH_M + SEA_WALL_TOP_M + SEA_WALL_SLOPE_M;
 /**
  * How far from the line inland content may reach at a world distance (lateral m): the sea
  * wall's landward face (where the wall stands or would stand) less COAST_LAND_MARGIN_M, or
- * Infinity where there is no sea.
+ * Infinity where there is no sea. Behind either end of a sea front it stays as in the core, over the land its lane turns out on.
  */
 export function landReach(seed: number, distance: number): number {
   const shore = shoreLateral(seed, distance);
-  return shore === null ? Infinity : shore - WALL_INLAND_M - COAST_LAND_MARGIN_M;
+  if (shore === null) return Infinity;
+  return (shore > SHORE_NEAR_M && seaFrontAt(seed, distance).front ? SHORE_NEAR_M : shore) - WALL_INLAND_M - COAST_LAND_MARGIN_M;
 }
 
 /** The least landReach along [x0, x1] (world m): at both ends and every COAST_LAND_STEP_M between. */
@@ -172,8 +226,8 @@ const NO_WALL: SeaWall = { lateral0: SEA_WALL_FADE_TO_M, lateral1: SEA_WALL_FADE
  * The sea wall's cross-section at a shoreline sample: NO_WALL where there is no sea, and flat on the ground behind the
  * beach where it has faded out, so its last piece runs on along the shore as it sinks.
  */
-export function wallAt(shore: number | null): SeaWall {
-  return shore === null ? NO_WALL : wallBehind(shore);
+export function wallAt(shore: number | null, front: SeaFrontAt = NO_FRONT): SeaWall {
+  return shore === null ? NO_WALL : wallBehind(shore, front);
 }
 
 /**
@@ -201,7 +255,7 @@ function lerpWall(a: SeaWall, b: SeaWall, t: number): SeaWall {
 /**
  * The sea wall along a chunk, piece by piece: between each two shoreline samples where the
  * wall stands at either, less a gap over each level crossing's road (SEA_WALL_GAP_MARGIN_M
- * wider each side), so the road runs through the wall and on to the beach. Pieces either side
+ * wider each side), so the road runs through the wall and on to the beach; not in a bay, where it ends at the lane and there is no beach. Pieces either side
  * of a chunk edge meet there exactly: both take the cross-section from the same samples.
  */
 export function seaWallPieces(chunk: Pick<ChunkDescription, 'middle' | 'near'>): SeaWallPiece[] {
@@ -210,8 +264,8 @@ export function seaWallPieces(chunk: Pick<ChunkDescription, 'middle' | 'near'>):
   for (let i = 0; i + 1 < samples.length; i++) {
     const a = samples[i] as ShoreSample;
     const b = samples[i + 1] as ShoreSample;
-    const wa = wallAt(a.shore);
-    const wb = wallAt(b.shore);
+    const wa = wallAt(a.shore, a);
+    const wb = wallAt(b.shore, b);
     if (wa.height <= 0 && wb.height <= 0) continue;
     // The segment less every gap: walk along it, stepping over the gaps that overlap it.
     let from = a.x;
@@ -221,7 +275,7 @@ export function seaWallPieces(chunk: Pick<ChunkDescription, 'middle' | 'near'>):
       const span = b.x - a.x;
       pieces.push({ x0: from, x1: to, start: lerpWall(wa, wb, (from - a.x) / span), end: lerpWall(wa, wb, (to - a.x) / span), capStart, capEnd });
     };
-    const gaps = chunk.near.crossings
+    const gaps = (a.bay > 0 ? [] : chunk.near.crossings)
       .map((c) => [c.roadX0 - SEA_WALL_GAP_MARGIN_M, c.roadX1 + SEA_WALL_GAP_MARGIN_M] as const)
       .filter(([g0, g1]) => g1 > a.x && g0 < b.x)
       .sort((p, q) => p[0] - q[0]);
@@ -248,7 +302,7 @@ export function generateShore(seed: number, start: number, length: number): Shor
     const x = i * COAST_SAMPLE_STEP;
     const shore = shoreLateral(seed, start + x);
     if (shore !== null) sea = true;
-    samples.push({ x, shore });
+    samples.push({ x, shore, ...(shore === null ? NO_FRONT : seaFrontAt(seed, start + x)) });
   }
   return sea ? samples : [];
 }
@@ -265,7 +319,7 @@ export const shoreFootprints: FootprintSource = (chunk, out) => {
     const b = samples[i + 1] as ShoreSample;
     if (a.shore === null || b.shore === null) continue;
     const near = Math.min(a.shore, b.shore);
-    out.push({ source: 'middle.shore', kind: 'sea', x0: a.x, x1: b.x, lateral0: near - BEACH_WIDTH_M, lateral1: SEA_OUTER_M, bottom: 0, top: SEA_LIFT_M });
+    out.push({ source: 'middle.shore', kind: 'sea', x0: a.x, x1: b.x, lateral0: near - BEACH_WIDTH_M + Math.min(a.front, b.front) * SEA_FRONT.outM, lateral1: SEA_OUTER_M, bottom: 0, top: SEA_LIFT_M });
   }
   for (const p of seaWallPieces(chunk)) {
     out.push({

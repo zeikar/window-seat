@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_HEIGHT, MOUNTAINS, RIDGE_LAYERS } from '../config';
+import { BAY, CAMERA_HEIGHT, MOUNTAINS, RIDGE_LAYERS } from '../config';
 import { GOLDEN_HOUR, NIGHT } from '../palette';
 import { biomeWeights, emptyWeights, segmentIndexAt, segmentStretches } from './biomes';
 import { ridgeScale } from './coast';
+import { coastFeaturesIn } from './coastFeatures';
 import { generateChunkRidges, ridgeHeight } from './generate';
 import { mountainShare, rangeIn, withMountains, type MountainRange } from './mountains';
 
@@ -199,7 +200,9 @@ describe('the mountains (#272)', () => {
         for (const { biome, start, end } of segmentStretches(seed, k)) {
           if (biome !== 'coast') continue;
           coasts++;
-          for (const layer of RISING) expect(ridgeHeight(seed, layer, (start + end) / 2)).toBe(0);
+          // But where a bay's capes run out over it (world/bay.ts).
+          const bay = coastFeaturesIn(seed, start, end).some((f) => f.kind === 'bay');
+          for (const layer of RISING) if (!bay || !(BAY.capeM as readonly number[])[layer]) expect(ridgeHeight(seed, layer, (start + end) / 2)).toBe(0);
         }
       }
     }

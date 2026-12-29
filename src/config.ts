@@ -1476,29 +1476,33 @@ export const COAST_SAMPLE_STEP = 5;
  * to a chunk, so far either way (m) and turned by so much (rad); a wave's period (s), how far up the sand one runs, how
  * far out they first show, how deep one's foam is and over how many metres the water pales towards the sand. Past
  * `seenM` from the line there is none of it. A harbour and what lies behind a breakwater have a shore as the coast's
- * line is, without the surf, and come to the open one over `easeM`.
+ * line is, without the surf, and come to the open one over `easeM`. The open sand lies in long low dunes, their crests so far up
+ * from the waterline (m), winding in so many waves to a chunk (`dunes`; world/coast.ts, duneAt).
  */
 export const SHORE = {
   wander: [[2, 3.8, 1.1], [5, 2.6, 4], [11, 0.9, 2]],
   periodS: 7,
   runM: 7,
   breakM: 40,
+  dunes: [[11.5, 2, 1.7], [18.5, 3, 0.4]],
   foamM: 8,
   shallowsM: 42,
   seenM: 80,
   easeM: 30,
-} as const satisfies { readonly wander: readonly (readonly [rounds: number, m: number, turn: number])[]; readonly [k: string]: unknown };
+} as const satisfies { readonly wander: readonly (readonly [rounds: number, m: number, turn: number])[]; readonly dunes: readonly (readonly [up: number, rounds: number, turn: number])[]; readonly [k: string]: unknown };
 
 /**
  * What lies on a coast's open sand (world/beachThings.ts): the cells it is cut into, how far they keep from what else is
  * there (m), the share of the cells each thing takes, the rest bare; and the beach grass under the sea wall: one place
- * to stand every `pitchM`, in runs about `runM` long where a slow noise is over `over`, how far out and how tall (m).
+ * to stand every `pitchM`, in runs about `runM` long where a slow noise is over `over`, how far out and how tall (m); and more
+ * along the crests of the dunes, where one is over `full` of its height, a `share` of the places taken, one in so many (`plumes`) by silver grass.
  */
 export const BEACH_THINGS = {
   cellM: 32,
   keepM: 8,
   odds: { skiffs: 0.13, driftwood: 0.16, piles: 0.12, floats: 0.06 },
   grass: { pitchM: 1.7, runM: 12, over: 0.47, lateralM: [27.8, 33.5], heightM: [0.6, 1.15] },
+  marram: { pitchM: 1.5, full: 0.45, share: 0.85, heightM: [0.6, 1.3], plumes: 0.16 },
 } as const;
 
 /**
@@ -1512,6 +1516,21 @@ export const COAST_FEATURE = {
   /** The pines: their height, their crown's radius as a share of it, how many looks there are of one (render/vegetation/treePictures.ts), how far apart two of a clump stand and two clumps, and how many a clump holds. */
   pines: { heightM: [6.2, 11], crown: [0.37, 0.45], looks: 4, apartM: [3.4, 10.5], gapM: [17, 32], clump: [1, 5] },
 } as const;
+/**
+ * The bay (world/bay.ts, #301): one coast in every `segments` of the line where the coasts have the room, a core at least `coreM`
+ * long, and nothing within `clearM` behind it that its headland would stand on. Its waterline lies `inM` nearer than a beach's, at the foot of the sea wall.
+ * Everything of the headland and the harbour is placed from the end of the core it stands at, on into the bay: the harbour takes
+ * `harbourM` of the line, and the far ridge layers' own capes run out from there so far over the sea (`capeM`; 0: as at any coast).
+ */
+export const BAY = { segments: 9, coreM: 340, clearM: 330, inM: 18.4, harbourM: [-16, 136], capeM: [0, 0, 640, 1500] } as const;
+/**
+ * The way between the line and the sea (world/seaFront.ts, #301), at every bay and harbour and at a `share` of the breakwaters: the
+ * sea wall stands `outM` farther out and is `heightM` high, and before it a lane runs along the coast, its near edge
+ * and its width `laneM`, with grass and shrubs between the two. At either end they turn with the shore out to the sea: the wall
+ * sinks as its distance from the line grows between `sinkM`, the lane runs on to `laneToM`. The land there is kept free for `landM` past the core.
+ */
+export const SEA_FRONT = { share: 0.6, outM: 8.4, heightM: 1.55, laneM: [26.9, 4.2], laneToM: 146, sinkM: [36, 96], landM: 40 } as const;
+
 /**
  * The fishing boats' lights on the horizon by night (render/fishingLights.ts): one in `share` of the
  * line's `cellM` cells at a coast, how far out they lie, the lamps' height and glow (m; per km out), and

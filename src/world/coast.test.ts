@@ -10,11 +10,13 @@ import {
   SEA_WALL_FADE_TO_M,
   SEA_WALL_GAP_MARGIN_M,
   SEA_WALL_HEIGHT_M,
+  SEA_FRONT,
   SHORE_NEAR_M,
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt } from './coast';
+import { beachFrom, coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt, waterlineOf } from './coast';
+import { seaFrontAt } from './coastFeatures';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
 import { nextFeature } from './line';
@@ -122,6 +124,16 @@ describe('the coast', () => {
     }
   });
 
+  it('has a higher wall farther out along a sea front, the sand before it so much narrower, and in a bay the water at its foot (#301)', () => {
+    const wall = seaWall(SHORE_NEAR_M, { front: 1, bay: 1 })!;
+    expect(wall.height).toBeCloseTo(SEA_FRONT.heightM, 9);
+    expect(wall.lateral1 - seaWall(SHORE_NEAR_M)!.lateral1).toBeCloseTo(SEA_FRONT.outM, 9);
+    expect(beachFrom({ shore: SHORE_NEAR_M, front: 1 })).toBeCloseTo(wall.lateral1, 9);
+    const water = waterlineOf({ shore: SHORE_NEAR_M, bay: 1 });
+    expect(water).toBeGreaterThan(wall.lateral1);
+    expect(water).toBeLessThan(wall.lateral1 + 4);
+  });
+
   it('samples the shoreline along a chunk on a grid shared with its neighbours, or not at all inland', () => {
     for (const seed of SEEDS) {
       const [stretch] = coastStretches(seed, 1) as [BiomeStretch];
@@ -137,7 +149,7 @@ describe('the coast', () => {
         }
         withSea++;
         expect(a.middle.shore).toHaveLength(CHUNK_LENGTH / COAST_SAMPLE_STEP + 1);
-        a.middle.shore.forEach((s, i) => expect(s).toEqual({ x: i * COAST_SAMPLE_STEP, shore: shoreLateral(seed, a.start + s.x) }));
+        a.middle.shore.forEach((s, i) => expect(s).toEqual({ x: i * COAST_SAMPLE_STEP, shore: shoreLateral(seed, a.start + s.x), ...(s.shore === null ? { front: 0, bay: 0 } : seaFrontAt(seed, a.start + s.x)) }));
         // The last sample of a chunk is the first of the next.
         if (b.middle.shore.length > 0) expect(a.middle.shore.at(-1)?.shore).toBe(b.middle.shore[0]?.shore);
       }
@@ -175,10 +187,11 @@ describe('the coast', () => {
               if (here.height > 0 || other.height <= 0) continue;
               ends++;
               // It was low before it ended, and ends as wide as it stood, behind the beach there.
-              expect(other.height).toBeLessThan(SEA_WALL_HEIGHT_M);
+              const at = start + (here === p.start ? p.x0 : p.x1);
+              const { front } = seaFrontAt(seed, at);
+              expect(other.height).toBeLessThan(front ? SEA_FRONT.heightM : SEA_WALL_HEIGHT_M);
               expect(here.lateral1 - here.lateral0).toBeCloseTo(other.lateral1 - other.lateral0, 9);
-              const shore = shoreLateral(seed, start + (here === p.start ? p.x0 : p.x1));
-              expect(here.lateral1).toBeCloseTo(shore! - BEACH_WIDTH_M, 9);
+              expect(here.lateral1).toBeCloseTo(beachFrom({ shore: shoreLateral(seed, at)!, front }), 9);
             }
           }
         }
@@ -195,13 +208,15 @@ describe('the coast', () => {
         const chunk = generateChunk(seed, index);
         const samples = chunk.middle.shore;
         const pieces = seaWallPieces(chunk);
-        const gaps = chunk.near.crossings.map((c) => [c.roadX0 - SEA_WALL_GAP_MARGIN_M, c.roadX1 + SEA_WALL_GAP_MARGIN_M] as const);
+        // In a bay the road ends at the lane before the wall (world/seaFront.ts), which has no gap.
+        const bay = samples.some((s) => s.bay > 0);
+        const gaps = (bay ? [] : chunk.near.crossings).map((c) => [c.roadX0 - SEA_WALL_GAP_MARGIN_M, c.roadX1 + SEA_WALL_GAP_MARGIN_M] as const);
         // Where the wall stands, its pieces and the gaps cover each shoreline segment exactly once.
         let expected = 0;
         for (let i = 0; i + 1 < samples.length; i++) {
           const a = samples[i]!;
           const b = samples[i + 1]!;
-          if (wallAt(a.shore).height <= 0 && wallAt(b.shore).height <= 0) continue;
+          if (wallAt(a.shore, a).height <= 0 && wallAt(b.shore, b).height <= 0) continue;
           let open = 0;
           for (const [g0, g1] of gaps) open += Math.max(0, Math.min(g1, b.x) - Math.max(g0, a.x));
           expected += b.x - a.x - open;
@@ -218,8 +233,8 @@ describe('the coast', () => {
           // Its cross-section is the wall's, between the samples either side.
           for (const [x, wall] of [[p.x0, p.start], [p.x1, p.end]] as const) {
             const i = Math.min(Math.floor(x / COAST_SAMPLE_STEP), samples.length - 2);
-            const a = wallAt(samples[i]!.shore);
-            const b = wallAt(samples[i + 1]!.shore);
+            const a = wallAt(samples[i]!.shore, samples[i]!);
+            const b = wallAt(samples[i + 1]!.shore, samples[i + 1]!);
             const t = (x - samples[i]!.x) / COAST_SAMPLE_STEP;
             expect(wall.height).toBeCloseTo(a.height + (b.height - a.height) * t, 9);
             expect(wall.lateral0).toBeCloseTo(a.lateral0 + (b.lateral0 - a.lateral0) * t, 9);
