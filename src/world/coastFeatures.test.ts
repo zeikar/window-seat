@@ -62,15 +62,24 @@ describe('the coasts’ features', () => {
     let early = 0;
     let coastsMet = 0;
     let bays = 0;
+    const looks = [0, 0, 0];
     const seeds = 60;
     for (let seed = 1; seed <= seeds; seed++) {
-      const kinds = coastFeaturesIn(seed, 0, 120_000).map((f) => f.kind);
+      const all = coastFeaturesIn(seed, 0, 120_000);
+      const kinds = all.map((f) => f.kind);
+      // Nor is one laid out as the last one was.
+      const of = all.filter((f) => f.kind === 'bay').map((f) => f.look);
+      of.forEach((look, i) => {
+        looks[look]!++;
+        expect(look, `seed ${seed}`).not.toBe(of[i - 1]);
+      });
       if (kinds.slice(0, 3).includes('bay')) early++;
       coastsMet += kinds.length;
       bays += kinds.filter((k) => k === 'bay').length;
       for (let i = 1; i < kinds.length; i++) expect(kinds[i] === 'bay' && kinds[i - 1] === 'bay', `seed ${seed}`).toBe(false);
     }
     expect(early / seeds).toBeGreaterThan(0.7);
+    for (const n of looks) expect(n / bays).toBeGreaterThan(0.2);
     // The others keep most of the line.
     expect(bays / coastsMet).toBeLessThan(0.4);
   });
@@ -111,17 +120,32 @@ describe('the coasts’ features', () => {
       expect(count(own, 'trawler')).toBe(1);
       expect(count(own, 'house-c', 'harbour-shed')).toBe(1);
     }
+    const looks = new Set<number>();
     for (const own of all('bay')) {
       expect(count(own, 'lighthouse')).toBe(1);
-      expect(count(own, 'boat', 'boat-blue', 'trawler')).toBe(4);
-      expect(count(own, 'harbour-shed', 'house-a', 'house-b', 'house-c', 'net-shed')).toBe(5);
+      expect(count(own, 'wharf-head')).toBe(1);
+      expect(count(own, 'crag', 'rock')).toBeGreaterThan(3);
       // The mole runs on from the wharf without a gap, and the lighthouse stands on its last block.
-      const mole = own.parts.filter((p) => p.kind === 'breakwater' || p.kind === 'wharf').sort((a, b) => a.x - b.x);
+      const mole = own.parts.filter((p) => p.kind === 'breakwater' || p.kind === 'wharf' || p.kind === 'wharf-head').sort((a, b) => a.x - b.x);
       for (let i = 1; i < mole.length; i++) expect(mole[i]!.x - mole[i - 1]!.x).toBeLessThanOrEqual(10.001);
       const light = own.parts.find((p) => p.kind === 'lighthouse')!;
+      const [boats, houses] = [count(own, 'boat', 'boat-blue', 'trawler', 'skiff'), count(own, 'harbour-shed', 'house-a', 'house-b', 'house-c', 'net-shed')];
+      looks.add(houses);
+      expect([houses === 5 && boats >= 3, houses === 2 && boats === 4, houses === 0 && boats >= 1]).toContain(true);
+      if (houses === 0) {
+        // On rocks of its own past the mole's end, its foot well in them.
+        const crag = own.parts.filter((p) => p.kind === 'crag').sort((a, b) => b.scale - a.scale)[0]!;
+        expect(Math.hypot(light.x - crag.x, light.lateral - crag.lateral)).toBeLessThan(1);
+        expect(light.y).toBeGreaterThan(2);
+        expect(light.y).toBeLessThan(crag.y + COAST_PART_SIZE.crag[2] * crag.scale - 0.5);
+        expect(Math.min(...mole.map((p) => Math.abs(p.x - light.x)))).toBeGreaterThan(15);
+        continue;
+      }
       expect(mole.some((p) => p.kind === 'breakwater' && Math.abs(p.x - light.x) < 4 && Math.abs(p.lateral - light.lateral) < 1)).toBe(true);
       expect(light.y).toBe(COAST_PART_SIZE.breakwater[2]);
     }
+    // All three ways to lay one out are met.
+    expect(looks).toEqual(new Set([0, 2, 5]));
     for (const own of all('breakwater')) {
       expect(count(own, 'light-red', 'light-white')).toBe(1);
       expect(count(own, 'breakwater')).toBeGreaterThan(3);
@@ -161,6 +185,11 @@ describe('the coasts’ features', () => {
         if (kind === 'bay') {
           // Everything in a bay is out in its water, or on the wharf and the mole over it.
           for (const p of own.parts) {
+            // But for the wharf's own head, which is on the land the lane comes over.
+            if (p.kind === 'wharf-head') {
+              expect(waterlineOf({ shore: shoreLateral(seed, p.x)!, bay: 1 })).toBeGreaterThan(p.lateral);
+              continue;
+            }
             expect(p.lateral + COAST_PART_SIZE[p.kind][1], p.kind).toBeGreaterThan(waterlineOf({ shore: shoreLateral(seed, p.x)!, bay: 1 }));
             if (p.y > 0) expect(p.y, p.kind).toBeGreaterThanOrEqual(COAST_PART_SIZE.wharf[2]);
           }

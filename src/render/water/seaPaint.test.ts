@@ -21,6 +21,14 @@ describe("the sea's own hand (#301)", () => {
     }
   });
 
+  it('has the finest sparks close by alone, where they are some pixels high too', () => {
+    const { rows, from } = SEA_GLITTER.near;
+    // As far out as any of them lies.
+    const out = nearM / ((1 + nearM / 55) ** from - 1);
+    expect(out).toBeLessThan(400);
+    expect(rowPx(out, rows, 720)).toBeGreaterThan(1.2);
+  });
+
   it('twinkles slowly: no spark comes and goes more than once a second, nor lies outside an ordinary window', () => {
     expect(1.3 / SEA_GLITTER.lifeS).toBeLessThan(1);
     expect(1.3 / SEA_STROKES.lifeS).toBeLessThan(1);

@@ -1,7 +1,7 @@
 import type { BufferGeometry } from 'three';
 import { SHRINE_GATE } from '../config';
 import { hash01 } from '../sim/random';
-import { COAST_PART_SIZE, HARBOUR_LIGHT_M, LIGHTHOUSE_LIGHT_M, type CoastPartKind } from '../world/coastFeatures';
+import { COAST_PART_SIZE, HARBOUR_LIGHT_M, LIGHTHOUSE_LIGHT_M, WHARF_RAMP_M, type CoastPartKind } from '../world/coastFeatures';
 import { BLOCK_COPING_U, type KawaraBand, kawaraBandV } from './bake';
 import { houseBand, houseCell, type HouseCell, housePaint, type HousePaint, WALL_REPEAT_M, WALL_STOREY_M } from './houseAtlas';
 import { beam, roofSlab, ShapeBuilder, type V3 } from './villages';
@@ -486,6 +486,8 @@ function harbourShed(): BufferGeometry {
     face(b, [[x0, 2.6, hz], [x1, 2.6, hz], [x1, eave, hz], [x0, eave, hz]], 'washWhite', [0, 0, 1]);
     face(b, [[x0, 0, hz - 0.6], [x1, 0, hz - 0.6], [x1, 2.6, hz - 0.6], [x0, 2.6, hz - 0.6]], 'solar', [0, 0, 1]);
     face(b, [[x0, 2.6, hz], [x1, 2.6, hz], [x1, 2.6, hz - 0.6], [x0, 2.6, hz - 0.6]], 'footing', [0, -1, 0]);
+    // Its sides, or one would see past the dark and out at the back.
+    for (const [x, n] of [[x0, 1], [x1, -1]] as const) face(b, [[x, 0, hz], [x, 0, hz - 0.6], [x, 2.6, hz - 0.6], [x, 2.6, hz]], 'solar', [n, 0, 0]);
   }
   box(b, -hx - 0.02, hx + 0.02, hz - 0.02, hz + 0.04, 2.68, 3.02, 'washBlue');
   box(b, -4.3, -3.1, hz + 0.2, hz + 0.9, 0, 0.7, 'washBlue', 'solar');
@@ -569,39 +571,27 @@ function trawler(): BufferGeometry {
   return b.geometry();
 }
 
-/** Ten metres of what a sea wall's face shows, hung from its top: the coping's lip, the joint to the next length, and where the rain and the salt have run down it. */
-function wallFace(way: number, breaks: -1 | 0 | 1 = 0): BufferGeometry {
+/**
+ * Where the lane of a bay comes up to its wharf: a block that stands on the land and carries the wharf on, and a ramp up to it from the line's side, as wide
+ * as the lane and its edges.
+ */
+function wharfHead(): BufferGeometry {
   const b = new ShapeBuilder();
-  const r = (k: number): number => hash01(way, k, 0x19841);
-  const high = 1.55;
-  box(b, -4.97, 4.97, -0.3, 0.09, -0.2, 0.05, 'concrete');
-  if (breaks !== 0) {
-    // In runs down the wall from its coping, each narrower and shorter than the last, towards the end that is bare.
-    for (let k = 0; k < 14; k++) {
-      const t = k / 14;
-      const [x, w] = [breaks * (-4.97 + 9.6 * t), 0.72 * (1 - 0.8 * t)];
-      const long = (high - 0.2) * Math.min(1.5 - 1.25 * t - 0.35 * r(k + 40), 1);
-      const xs = [x, x + breaks * w].sort((p, q) => p - q) as [number, number];
-      face(b, [[xs[0], -0.19, 0.01], [xs[1], -0.19, 0.01], [xs[1] - 0.1 * w, -0.19 - long, 0.01], [xs[0] + 0.1 * w, -0.19 - 0.9 * long, 0.01]], 'gutterGrey', [0, 0, 1]);
-    }
-    return b.geometry();
+  const [hx, hz, height] = COAST_PART_SIZE.wharf;
+  const lip = 0.24;
+  box(b, -hx, hx, -hz + 0.12, hz - 0.12, -0.5, height - lip, 'stone');
+  box(b, -hx, hx, -hz, hz, height - lip, height, 'concrete');
+  const [half, foot] = [2.9, WHARF_RAMP_M];
+  const p = (x: number, y: number, z: number): V3 => [x, y, z];
+  face(b, [p(-half, height + 0.005, hz - 0.02), p(half, height + 0.005, hz - 0.02), p(half, 0.02, hz + foot), p(-half, 0.02, hz + foot)], 'concrete', [0, 1, 0]);
+  for (const s of [-1, 1]) {
+    face(b, [p(s * half, -0.3, hz), p(s * half, height, hz), p(s * half, 0.02, hz + foot), p(s * half, -0.3, hz + foot)], 'stone', [s, 0, 0]);
+    // A kerb along either side of it.
+    const [x0, x1] = [s * half - 0.14, s * half + 0.14];
+    face(b, [p(x0, height + 0.3, hz), p(x1, height + 0.3, hz), p(x1, 0.3, hz + foot - 0.4), p(x0, 0.3, hz + foot - 0.4)], 'washWhite', [0, 1, 0]);
+    for (const [x, n] of [[x0, -1], [x1, 1]] as const) face(b, [p(x, height, hz), p(x, height + 0.3, hz), p(x, 0.3, hz + foot - 0.4), p(x, 0, hz + foot - 0.4)], 'mortar', [n, 0, 0]);
+    face(b, [p(x0, 0, hz + foot - 0.4), p(x1, 0, hz + foot - 0.4), p(x1, 0.3, hz + foot - 0.4), p(x0, 0.3, hz + foot - 0.4)], 'mortar', [0, 0, 1]);
   }
-  face(b, [[-5.03, -high, 0.03], [-4.97, -high, 0.03], [-4.97, 0.05, 0.095], [-5.03, 0.05, 0.095]], 'footing', [0, 0, 1]);
-  // Its foot is damp, unevenly.
-  face(b, [[-4.97, -high, 0.01], [4.97, -high, 0.01], [4.97, -0.19, 0.01], [-4.97, -0.19, 0.01]], 'gutterGrey', [0, 0, 1]);
-  const n = 9;
-  for (let i = 0; i < n; i++) {
-    const [x0, x1] = [-4.97 + (9.94 * i) / n, -4.97 + (9.94 * (i + 1)) / n];
-    const h = (k: number): number => 0.16 + 0.3 * r(20 + (k % n));
-    face(b, [[x0, -high, 0.018], [x1, -high, 0.018], [x1, -high + h(i + 1), 0.018], [x0, -high + h(i), 0.018]], 'footing', [0, 0, 1]);
-  }
-  // Streaks from under the coping, wide where they start and torn off lower down.
-  for (let k = 0; k < 9; k++) {
-    const x = -4.6 + 9.2 * ((k + 0.8 * r(k)) / 9);
-    const [w, long] = [0.05 + 0.16 * r(k + 9) ** 2, 0.35 + 0.8 * r(k + 18)];
-    face(b, [[x - w, -0.2, 0.026], [x + w, -0.2, 0.026], [x + 0.5 * w, -0.2 - long, 0.026], [x - 0.6 * w, -0.2 - 0.85 * long, 0.026]], k % 4 === 0 ? 'mortar' : 'stone', [0, 0, 1]);
-  }
-  for (const x of [-2.4, 2.6]) box(b, x - 0.09, x + 0.09, -0.02, 0.02, -1.12, -0.96, 'footing');
   return b.geometry();
 }
 
@@ -653,15 +643,7 @@ export function coastPartGeometry(kind: CoastPartKind): BufferGeometry {
       return lighthouse();
     case 'trawler':
       return trawler();
-    case 'sea-wall-a':
-      return wallFace(0);
-    case 'sea-wall-b':
-      return wallFace(1);
-    case 'sea-wall-c':
-      return wallFace(2);
-    case 'sea-wall-from':
-      return wallFace(3, -1);
-    case 'sea-wall-to':
-      return wallFace(4, 1);
+    case 'wharf-head':
+      return wharfHead();
   }
 }

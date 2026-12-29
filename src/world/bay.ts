@@ -15,18 +15,35 @@ const SALT_HEAD = 0x30111;
 const SALT_SPUR = 0x30121;
 const SALT_CROWN = 0x30131;
 
-/** Its foot along the side towards the line, from the land round its point: [u, lateral, how high its cliff stands there] (m). */
-const FOOT: readonly (readonly [number, number, number])[] = [
-  [-300, 330, 0], [-235, 262, 0], [-165, 222, 0], [-95, 203, 0], [-35, 196, 1], [10, 201, 6], [50, 212, 11], [88, 226, 17], [120, 246, 15], [150, 268, 17], [176, 292, 12], [198, 316, 9], [213, 340, 5], [214, 364, 4], [196, 386, 5], [168, 404, 6],
+type Rows = readonly (readonly [number, number, number])[];
+/**
+ * What a headland's form goes by, one for each of a bay's looks (BAY_LOOKS): a long back coming down to its point; two hills with a cove
+ * between them; and a high one with a long low tongue, an islet off its end.
+ * `foot`: its foot along the side towards the line, from the land round its point: [u, lateral, how high its cliff stands there] (m).
+ * `crest`: its crest over each of those: [u, lateral, height].
+ */
+const FORMS: readonly { readonly foot: Rows; readonly crest: Rows; readonly islet?: readonly [u: number, lateral: number] }[] = [
+  {
+    foot: [[-300, 330, 0], [-235, 262, 0], [-165, 222, 0], [-95, 203, 0], [-35, 196, 1], [10, 201, 6], [50, 212, 11], [88, 226, 17], [120, 246, 15], [150, 268, 17], [176, 292, 12], [198, 316, 9], [213, 340, 5], [214, 364, 4], [196, 386, 5], [168, 404, 6]],
+    crest: [[-306, 372, 3], [-250, 358, 22], [-185, 345, 42], [-120, 336, 53], [-60, 330, 50], [-5, 327, 57], [40, 327, 51], [76, 328, 38], [106, 331, 35], [132, 335, 31], [156, 340, 24], [176, 346, 17], [191, 351, 12], [193, 357, 11], [183, 364, 13], [164, 372, 16]],
+  },
+  {
+    foot: [[-300, 330, 0], [-235, 268, 0], [-165, 232, 0], [-95, 210, 0], [-38, 200, 2], [6, 198, 9], [44, 214, 14], [76, 240, 8], [104, 262, 4], [130, 258, 9], [158, 262, 17], [186, 282, 19], [206, 310, 14], [212, 338, 8], [198, 364, 5], [170, 388, 6]],
+    crest: [[-306, 372, 3], [-250, 358, 20], [-188, 345, 38], [-124, 338, 46], [-66, 332, 54], [-12, 328, 60], [36, 328, 46], [72, 332, 25], [102, 336, 16], [130, 334, 27], [152, 332, 38], [168, 334, 34], [178, 340, 23], [184, 348, 13], [178, 358, 11], [162, 370, 14]],
+  },
+  {
+    foot: [[-300, 330, 0], [-240, 258, 0], [-172, 214, 0], [-104, 196, 2], [-44, 194, 8], [0, 206, 14], [34, 224, 19], [66, 244, 14], [98, 262, 8], [128, 276, 5], [158, 290, 6], [186, 306, 7], [208, 326, 6], [214, 350, 4], [198, 376, 5], [168, 398, 6]],
+    crest: [[-306, 372, 3], [-252, 356, 24], [-190, 342, 46], [-128, 334, 60], [-72, 330, 62], [-24, 328, 52], [16, 328, 40], [52, 330, 28], [86, 332, 19], [116, 334, 15], [144, 336, 14], [168, 340, 16], [184, 346, 13], [190, 354, 9], [182, 364, 10], [164, 374, 12]],
+    islet: [262, 322],
+  },
 ];
-/** Its crest over each of those: [u, lateral, height]. */
-const CREST: readonly (readonly [number, number, number])[] = [
-  [-306, 372, 3], [-250, 358, 22], [-185, 345, 42], [-120, 336, 53], [-60, 330, 50], [-5, 327, 57], [40, 327, 51], [76, 328, 38], [106, 331, 35], [132, 335, 31], [156, 340, 24], [176, 346, 17], [191, 351, 12], [193, 357, 11], [183, 364, 13], [164, 372, 16],
-];
+/** How many columns a buttress of its cliffs is wide, at least and at most, and how far a cleft beside one goes in, as a share of the cliff's height. */
+const BUTTRESS = [2, 5] as const;
+const CLEFT_IN = 0.16;
 /** Columns between two of those, and rows up its cliff and up its slope above that. */
-const COLUMNS = 5;
-export const HEADLAND_COLUMNS = (FOOT.length - 1) * COLUMNS + 1;
-const CLIFF_UP = [0, 0.3, 0.72, 1] as const;
+const COLUMNS = 8;
+export const HEADLAND_COLUMNS = (FORMS[0]!.foot.length - 1) * COLUMNS + 1;
+const CLIFF_UP = [0, 0.16, 0.36, 0.6, 0.82, 1] as const;
 const SLOPE_ROWS = 6;
 export const HEADLAND_ROWS = CLIFF_UP.length + SLOPE_ROWS;
 /** The row its cliff ends at and its woods begin. */
@@ -45,6 +62,10 @@ export interface Headland {
   /** Whether each column's foot stands in the water, and how high its cliff is (m). */
   readonly wet: readonly boolean[];
   readonly cliff: readonly number[];
+  /** Whether each lies in a cleft between two buttresses of it. */
+  readonly cleft: readonly boolean[];
+  /** Where the islet off its point stands, and which way into the bay lies from there; null where it has none. */
+  readonly islet: { readonly x: number; readonly lateral: number; readonly side: 1 | -1 } | null;
   readonly key: number;
 }
 
@@ -63,22 +84,27 @@ const placeOf = (f: CoastFeature): { end: number; side: 1 | -1 } => ({ end: f.si
 /** A bay's headland. */
 export function headlandOf(seed: number, f: CoastFeature): Headland {
   const { end, side } = placeOf(f);
+  const { foot, crest, islet } = FORMS[f.look]!;
   const own = 0.9 + 0.24 * hash01(seed, f.key, SALT_HEAD);
   const phase = 1000 * hash01(seed, f.key, SALT_HEAD + 1);
   const noise = (salt: number, at: number): number => 2 * valueNoise1D(seed, SALT_SPUR + salt, phase + at) - 1;
   const columns: HeadlandPoint[][] = [];
   const wet: boolean[] = [];
   const cliff: number[] = [];
+  // The cliffs stand in buttresses, each leaning and ledged as one, with a cleft between two.
+  const cleft: boolean[] = [];
+  let buttress = 0;
+  let left = 0;
   for (let c = 0; c < HEADLAND_COLUMNS; c++) {
     const t = c / COLUMNS;
-    const [fu, fl] = [along(FOOT, t, 0), along(FOOT, t, 1)];
-    const [cu, cl] = [along(CREST, t, 0), along(CREST, t, 1)];
-    const high = Math.max(along(CREST, t, 2) * own * (1 + 0.13 * noise(0, t / 1.3) + 0.07 * noise(9, t / 0.45)), 2);
+    const [fu, fl] = [along(foot, t, 0), along(foot, t, 1)];
+    const [cu, cl] = [along(crest, t, 0), along(crest, t, 1)];
+    const high = Math.max(along(crest, t, 2) * own * (1 + 0.13 * noise(0, t / 1.3) + 0.07 * noise(9, t / 0.45)), 2);
     const inward = Math.hypot(cu - fu, cl - fl);
     const [iu, il] = [(cu - fu) / inward, (cl - fl) / inward];
     // Spurs and gullies down its side: the foot itself goes in and out with them.
     const spur = 0.65 * noise(1, t / 0.8) + 0.35 * noise(2, t / 0.35);
-    const bank = Math.max(along(FOOT, t, 2), 0) * (0.85 + 0.6 * noise(3, t / 0.6));
+    const bank = Math.max(along(foot, t, 2), 0) * (0.85 + 0.6 * noise(3, t / 0.6));
     // The land's edge lies there (world/coast.ts, shoreForWeight).
     const inWater = fu > -22;
     const out = 9 * Math.min(bank / 6, 1) * spur;
@@ -86,9 +112,13 @@ export function headlandOf(seed: number, f: CoastFeature): Headland {
     cliff.push(bank);
     const column: HeadlandPoint[] = [];
     const put = (m: number, y: number): void => void column.push({ x: end + side * (fu + iu * m), lateral: fl + il * m, y });
-    const jag = (k: number): number => hash01(seed, f.key + c * 16 + k, SALT_HEAD + 2) - 0.5;
-    // Up the cliff in ledges, no two columns alike.
-    CLIFF_UP.forEach((up, k) => put(-out + bank * (0.5 * up + (k === 0 ? 0 : 0.34 * jag(k))), k === 0 ? (inWater ? -0.8 : 0) : Math.max(bank * (up + (k < CLIFF_UP.length - 1 ? 0.22 * jag(k + 4) : 0.12 * jag(k + 4))), 0)));
+    const split = left-- === 0;
+    if (split) left = BUTTRESS[0] + Math.floor((BUTTRESS[1] - BUTTRESS[0] + 1) * hash01(seed, f.key + ++buttress, SALT_HEAD + 3));
+    cleft.push(split);
+    const jag = (k: number): number => 0.72 * (hash01(seed, f.key + buttress * 16 + k, SALT_HEAD + 2) - 0.5) + 0.28 * (hash01(seed, f.key + c * 16 + k, SALT_HEAD + 4) - 0.5);
+    const inTo = split ? CLEFT_IN * bank : 0;
+    // Up the cliff in ledges.
+    CLIFF_UP.forEach((up, k) => put(-out + inTo * (1 - up * up) + bank * (0.5 * up + (k === 0 ? 0 : 0.3 * jag(k))), k === 0 ? (inWater ? -0.8 : 0) : Math.max(bank * (up + (k < CLIFF_UP.length - 1 ? 0.13 * jag(k + 6) : 0.1 * jag(k + 6))), 0)));
     // And on up the slope, steep over the brink and rounding off to the crest.
     const from = column[CLIFF_UP.length - 1]!;
     const m0 = -out + bank * 0.5;
@@ -99,7 +129,7 @@ export function headlandOf(seed: number, f: CoastFeature): Headland {
     }
     columns.push(column);
   }
-  return { columns, wet, cliff, key: f.key };
+  return { columns, wet, cliff, cleft, islet: islet ? { x: end + side * islet[0], lateral: islet[1], side } : null, key: f.key };
 }
 
 /** The line where its foot stands in the water, world m, and the way out from it at each place. */
@@ -111,6 +141,9 @@ export function headlandFoot(head: Headland): { x: number; lateral: number; outX
     return [{ x: p.x, lateral: p.lateral, outX: (p.x - crest.x) / long, outLateral: (p.lateral - crest.lateral) / long }];
   });
 }
+
+/** How high an islet's back lies where its trees stand (m). */
+const ISLET_TOP_M = 7;
 
 /** One card of treetops on the headland's slope. */
 export interface HeadlandCrown extends HeadlandPoint {
@@ -156,7 +189,9 @@ export function headlandCrowns(seed: number, head: Headland, apart = 1): Headlan
         const id = n++;
         if (k > rows) continue;
         const s = Math.min(Math.max((k + 0.6 * (r(id, 2) - 0.5)) / rows, 0), 1);
-        const p = at(cc, HEADLAND_BRINK + s * (last - HEADLAND_BRINK));
+        // Some of the lowest row hang down over the brink.
+        const over = k === 0 && r(id, 2) < 0.4 ? 0.3 + 0.7 * r(id, 3) : 0;
+        const p = at(cc, HEADLAND_BRINK + s * (last - HEADLAND_BRINK) - over);
         // A stand of old trees here, scrub there; lower where the wind has them, at the point and on the brink.
         const patch = (k: number, m: number): number => 0.5 * (valueNoise1D(seed, SALT_CROWN + k, (p.x + 0.5 * p.lateral) / m) + valueNoise1D(seed, SALT_CROWN + k + 1, (p.y * 2.2 - 0.4 * p.x) / m));
         const stand = Math.min(Math.max(2 * (patch(0x10, 30) - 0.25), 0), 1);
@@ -166,6 +201,15 @@ export function headlandCrowns(seed: number, head: Headland, apart = 1): Headlan
       walked += step;
     }
     if (!any) break;
+  }
+  // A few leaning over the islet's back.
+  const { islet } = head;
+  if (islet) {
+    for (let i = 0; i < 5; i++) {
+      const id = n++;
+      const u = -9 + 4.4 * i + 2 * r(id, 0);
+      out.push({ x: islet.x + u, lateral: islet.lateral - 1 + 2 * r(id, 1), y: ISLET_TOP_M - 0.024 * u * u, height: 5 + 2.6 * r(id, 3), tone: 0.3 + 0.4 * r(id, 4), look: r(id, 5), mirror: r(id, 6) < 0.5, dark: r(id, 7) < 0.4 });
+    }
   }
   return out.sort((a, b) => a.lateral - b.lateral);
 }
@@ -179,6 +223,13 @@ export function headlandRocks(seed: number, head: Headland): (HeadlandPoint & { 
   const r = (n: number): number => hash01(seed, head.key + n, SALT_HEAD + 9);
   let n = 0;
   let crags = 0;
+  const { islet } = head;
+  if (islet) {
+    const put = (u: number, m: number, rotation: number, scale: number): void => void out.push({ kind: 'crag', x: islet.x + islet.side * u, lateral: islet.lateral + m, y: -0.6, rotation, scale });
+    put(0, 0, 0.5 * r(900), 1.2);
+    put(19, 5, 2.4 + r(901), 0.62);
+    crags += 2;
+  }
   head.columns.forEach((column, c) => {
     if (!head.wet[c]) return;
     const [a, b] = [column[0]!, column[HEADLAND_BRINK]!];
@@ -187,8 +238,8 @@ export function headlandRocks(seed: number, head: Headland): (HeadlandPoint & { 
     for (let i = 0; i < (tip ? 2 : 1); i++) {
       const [own, size] = [r(n++), r(n++)];
       const m = 1 + (tip ? 16 : 7) * r(n++) * r(n++);
-      if (own > (tip ? 0.85 : 0.6)) continue;
-      const crag = own < 0.1 && crags++ < MOST_CRAGS;
+      if (own > (tip ? 0.53 : 0.375)) continue;
+      const crag = own < 0.0625 && crags++ < MOST_CRAGS;
       out.push({ kind: crag ? 'crag' : 'rock', x: a.x + ((a.x - b.x) / away) * m, lateral: a.lateral + ((a.lateral - b.lateral) / away) * m, y: -0.5, rotation: 6.28 * r(n++), scale: crag ? 0.34 + 0.2 * size : 1.1 + 1.9 * size });
     }
   });

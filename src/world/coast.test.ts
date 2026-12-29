@@ -16,7 +16,7 @@ import {
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { beachFrom, coastWeight, generateShore, landReach, openSea, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt, waterlineOf } from './coast';
+import { beachFrom, coastWeight, generateShore, landReach, openSea, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, turnBetween, WALL_INLAND_M, wallAt, waterlineOf } from './coast';
 import { seaFrontAt } from './coastFeatures';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
@@ -157,6 +157,14 @@ describe('the coast', () => {
     expect(water).toBeLessThan(wall.lateral1 + 4);
   });
 
+  it('knows how far the shore has turned: not at all along the line, and nearly all the way where it runs out (#301)', () => {
+    expect(turnBetween(55, 55, 55)).toBe(0);
+    // Landward of a shore that runs away from the line as one goes on lies on ahead.
+    expect(turnBetween(55, 55 + COAST_SAMPLE_STEP, 55 + 2 * COAST_SAMPLE_STEP)).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(turnBetween(1055, 555, 55)).toBeLessThan(-0.99);
+    expect(turnBetween(null, 55, 55)).toBe(0);
+  });
+
   it('samples the shoreline along a chunk on a grid shared with its neighbours, or not at all inland', () => {
     for (const seed of SEEDS) {
       const [stretch] = coastStretches(seed, 1) as [BiomeStretch];
@@ -172,9 +180,9 @@ describe('the coast', () => {
         }
         withSea++;
         expect(a.middle.shore).toHaveLength(CHUNK_LENGTH / COAST_SAMPLE_STEP + 1);
-        a.middle.shore.forEach((s, i) => expect(s).toEqual({ x: i * COAST_SAMPLE_STEP, shore: shoreLateral(seed, a.start + s.x), ...(s.shore === null ? { front: 0, bay: 0 } : seaFrontAt(seed, a.start + s.x)) }));
+        a.middle.shore.forEach((s, i) => expect(s).toEqual({ x: i * COAST_SAMPLE_STEP, shore: shoreLateral(seed, a.start + s.x), turn: turnBetween(...[-1, 0, 1].map((k) => shoreLateral(seed, a.start + s.x + k * COAST_SAMPLE_STEP)) as [number | null, number | null, number | null]), ...(s.shore === null ? { front: 0, bay: 0 } : seaFrontAt(seed, a.start + s.x)) }));
         // The last sample of a chunk is the first of the next.
-        if (b.middle.shore.length > 0) expect(a.middle.shore.at(-1)?.shore).toBe(b.middle.shore[0]?.shore);
+        if (b.middle.shore.length > 0) expect({ ...a.middle.shore.at(-1), x: 0 }).toEqual(b.middle.shore[0]);
       }
       expect(withSea).toBeGreaterThan(0);
     }

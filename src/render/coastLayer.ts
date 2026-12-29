@@ -9,7 +9,7 @@ import {
   SEA_WALL_TOP_M,
 } from '../config';
 import { ALBEDO } from '../palette';
-import { beachFrom, openSea, seaWallPieces, shoreLateral, type SeaWall, type ShoreSample, waterlineOf } from '../world/coast';
+import { beachFrom, openSea, seaWallPieces, shoreLateral, type SeaWall, type ShoreSample, turnBetween, waterlineOf } from '../world/coast';
 import { bayIn, HEADLAND_COLUMNS, headlandFoot, headlandOf } from '../world/bay';
 import { COAST_PART_SIZE, seaFrontAt, shoreOpen } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
@@ -232,10 +232,16 @@ class CoastSurface {
   }
 }
 
+/** How far the shore's waves still come in where it has turned so far away from the line (ShoreSample.turn): they run along it, so past its corner there are none. */
+function facesSea(turn: number): number {
+  const t = Math.min(Math.max((Math.sqrt(1 - turn * turn) - 0.45) / 0.45, 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
 /** Write sample `i` of a slot whose own `start` its `x` counts from. */
 function writeShore(surface: CoastSurface, i: number, s: ShoreSample, seed: number, start: number): void {
   if (s.shore === null) surface.write(i, s.x, 0, null, 1);
-  else surface.write(i, s.x, beachFrom({ shore: s.shore, front: s.front }), waterlineOf({ shore: s.shore, bay: s.bay }), shoreOpen(seed, start + s.x));
+  else surface.write(i, s.x, beachFrom({ shore: s.shore, front: s.front }), waterlineOf({ shore: s.shore, bay: s.bay }), shoreOpen(seed, start + s.x) * facesSea(s.turn));
 }
 
 /** How far out from the coast's waterline a place is, chunk-local; nothing on the land behind its ends. */
@@ -284,12 +290,16 @@ class SeaWallMesh {
     this.outline.name = 'sea-wall-outline';
   }
 
-  /** Write one end's cross-section of piece `i` (end 0 or 1) at chunk-local `x`, and its cap (or a degenerate one). */
+  /**
+   * Write one end's cross-section of piece `i` (end 0 or 1) at chunk-local `x`, and its cap (or a degenerate one). Its faces look the way the wall
+   * has turned there, or the sun would be taken to stand full on a face it grazes, and the shadow map would hatch it.
+   */
   private writeEnd(i: number, end: 0 | 1, x: number, wall: SeaWall, cap: boolean): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
-    const { lateral0: l0, lateral1: l1, height: h } = wall;
+    const { lateral0: l0, lateral1: l1, height: h, turn } = wall;
+    const facing = Math.sqrt(1 - turn * turn);
     const top = l0 + SEA_WALL_TOP_M;
     const slope = Math.hypot(l1 - top, h) || 1;
     const set = (v: number, l: number, y: number, nx: number, ny: number, nz: number): void => {
@@ -302,12 +312,12 @@ class SeaWallMesh {
     };
     // Landward face (towards the window), flat top, seaward slope.
     const v = i * PIECE_VERTICES + end * WALL_VERTICES;
-    set(v, l0, 0, 0, 0, 1);
-    set(v + 1, l0, h, 0, 0, 1);
+    set(v, l0, 0, turn, 0, facing);
+    set(v + 1, l0, h, turn, 0, facing);
     set(v + 2, l0, h, 0, 1, 0);
     set(v + 3, top, h, 0, 1, 0);
-    set(v + 4, top, h, 0, (l1 - top) / slope, -h / slope);
-    set(v + 5, l1, 0, 0, (l1 - top) / slope, -h / slope);
+    set(v + 4, top, h, (-turn * h) / slope, (l1 - top) / slope, (-facing * h) / slope);
+    set(v + 5, l1, 0, (-turn * h) / slope, (l1 - top) / slope, (-facing * h) / slope);
     // The cap: the cross-section, or all four corners on one point where the wall runs on.
     const c = i * PIECE_VERTICES + 2 * WALL_VERTICES + end * 4;
     const nx = end === 0 ? -1 : 1;
@@ -388,12 +398,16 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
   build(far: FarChunk): void {
     // The far chunk's shoreline, on the chunks' sampling grid; none at all when it has no sea.
     let sea = false;
+    // Past the coast's ends it lies open beyond their capes.
+    let before = openSea(far.seed, far.start - COAST_SAMPLE_STEP);
+    let shore = openSea(far.seed, far.start);
     for (let i = 0; i < FAR_SAMPLES; i++) {
       const x = i * COAST_SAMPLE_STEP;
-      // Past the coast's ends it lies open beyond their capes.
-      const shore = openSea(far.seed, far.start + x);
+      const after = openSea(far.seed, far.start + x + COAST_SAMPLE_STEP);
       if (shore !== null) sea = true;
-      writeShore(this.surface, i, { x, shore, ...(shore === null ? { front: 0, bay: 0 } : seaFrontAt(far.seed, far.start + x)) }, far.seed, far.start);
+      writeShore(this.surface, i, { x, shore, turn: turnBetween(before, shore, after), ...(shore === null ? { front: 0, bay: 0 } : seaFrontAt(far.seed, far.start + x)) }, far.seed, far.start);
+      before = shore;
+      shore = after;
     }
     this.surface.clearFeet();
     const bay = bayIn(far.seed, far.start, far.start + far.length);

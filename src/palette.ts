@@ -377,7 +377,7 @@ export const GOLDEN_HOUR: Palette = {
   waterCloud: 0,
   seaTint: 0xe8ecf4,
   seaMid: 0x3a80d4,
-  seaGlitter: 1.5,
+  seaGlitter: 2.5,
 
   cabinLit: 0xfff4e0,
   cabinShade: 0x7488c0,

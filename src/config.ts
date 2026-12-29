@@ -1523,14 +1523,17 @@ export const SEA_STROKES = {
 /**
  * The light's path on the sea in sparks (#301): it lies on the light's side, no more than `aside` (deg) off the window's middle, wherever the
  * light stands; `wide`: how broad it is, far off and close by (the sine of the angle at which a third is left), `denser` how full.
- * Its two kinds of spark, fine and broad, lie in `rows` to a doubling as the strokes do. One comes and goes in about `lifeS`, slow enough never
+ * Its kinds of spark, fine and broad, lie in `rows` to a doubling as the strokes do; close by, where a broad one would lie on the water like a scrap
+ * of paper, a finer kind takes its place, from `near.from` to `near.to` of the way there. Under the path the water is `under` darker, so that it shows on a sea of the light's own gold too. One comes and goes in about `lifeS`, slow enough never
  * to flicker. `level`: how bright, as a multiple of the light's glow; `shade`: what is left of it before a cloud.
  */
 export const SEA_GLITTER = {
   aside: 21,
-  wide: [0.13, 0.27],
-  denser: [1.1, 0.72],
+  wide: [0.11, 0.2],
+  denser: [1.25, 0.66],
   cell: [{ rows: 13, aspect: 7 }, { rows: 8, aspect: 7 }],
+  near: { rows: 24, aspect: 8, from: 0.3, to: 0.62 },
+  under: 0.2,
   lifeS: 3.2,
   level: 1.6,
   shade: 0.3,
@@ -1572,9 +1575,9 @@ export const BAY = { segments: 9, coreM: 340, clearM: 330, inM: 18.4, harbourM: 
  * The way between the line and the sea (world/seaFront.ts, #301), at every bay and harbour and at a `share` of the breakwaters: the
  * sea wall stands `outM` farther out and is `heightM` high, and before it a lane runs along the coast, its near edge
  * and its width `laneM`, with grass and shrubs between the two. At either end they turn with the shore out to the sea: the wall
- * sinks as its distance from the line grows between `sinkM`, the lane runs on to `laneToM`. The land there is kept free for `landM` past the core.
+ * sinks as its distance from the line grows between `sinkM`, the lane runs on to `laneToM`, or in a bay to its wharf, and past `trackM` it is gravel where it goes to none. The land there is kept free for `landM` past the core.
  */
-export const SEA_FRONT = { share: 0.6, outM: 8.4, heightM: 1.55, laneM: [26.9, 4.2], laneToM: 146, sinkM: [36, 96], landM: 40 } as const;
+export const SEA_FRONT = { share: 0.6, outM: 8.4, heightM: 1.55, laneM: [26.9, 4.2], laneToM: 146, trackM: 62, sinkM: [36, 96], landM: 40 } as const;
 
 /**
  * The fishing boats' lights on the horizon by night (render/fishingLights.ts): one in `share` of the
@@ -3305,7 +3308,7 @@ export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
  * `alongM`), and without this much of their foot, where the slope shows the same woods.
  */
 export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
-/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts; a thousand of the 2 100 it takes at the most). */
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 146, over 300 seeds the bay of seed 114 near 51 200 m. */
 export const MAX_RIDGE_CARDS = 2304;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the

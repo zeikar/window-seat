@@ -216,14 +216,15 @@ function writeRibbon(w: GroundWriter, from: LaneEdge, to: LaneEdge, y: number, k
   w.top([[from.x1, from.lateral1], [to.x1, to.lateral1], [to.x0, to.lateral0], [from.x0, from.lateral0]], y, kind, shade, [[0, from.at], [0, to.at], [width, to.at], [width, from.at]], [width, 1e4]);
 }
 
-/** A lane by the sea (world/seaFront.ts), and the white line along its far edge. */
+/** A lane by the sea (world/seaFront.ts), and the white line along its far edge where it is paved. */
 function writeSeaLane(w: GroundWriter, { from, to }: LanePiece): void {
   const width = Math.hypot(from.x1 - from.x0, from.lateral1 - from.lateral0);
-  writeRibbon(w, from, to, LANE_TOP_M, GROUND_KIND.lane, ROAD_ALONG_SHADE, width);
+  writeRibbon(w, from, to, LANE_TOP_M, from.track || to.track ? GROUND_KIND.track : GROUND_KIND.lane, ROAD_ALONG_SHADE, width);
+  if (from.track || to.track) return;
   const strip = (e: LaneEdge): LaneEdge => {
     const at = (t: number): [number, number] => [e.x0 + (e.x1 - e.x0) * t, e.lateral0 + (e.lateral1 - e.lateral0) * t];
     const [[x0, lateral0], [x1, lateral1]] = [at(0.05), at(0.09)];
-    return { x0, lateral0, x1, lateral1, at: e.at };
+    return { x0, lateral0, x1, lateral1, at: e.at, track: false };
   };
   writeRibbon(w, strip(from), strip(to), LANE_TOP_M + 0.012, GROUND_KIND.concrete, 1.6, 0.2);
 }

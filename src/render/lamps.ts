@@ -31,13 +31,20 @@ const LAMP_SEEN_M = 90;
 const HARBOUR_LIGHT = { moment: 0.16, haloM: 3.4, halo: 1.2, streak: 0.8 } as const;
 /** A lighthouse's: wider and stronger than a mole's light, it swells once a turn of its lens (s) and sinks to this share of it between. */
 const LIGHTHOUSE = { moment: 0.08, haloM: 7, halo: 2.2, streak: 0.9, turnS: 7, low: 0.16 } as const;
-/** The lit windows of a harbour's houses: in from the house's middle, up, half width and half height (m), and when each comes on. */
+/**
+ * The lit windows of a harbour's houses, each a pane of theirs (render/coastShapes.ts): its middle in from the house's, and up, half its width and height (m),
+ * and when each comes on. House-b's washing hangs before its other one.
+ */
 const HARBOUR_WINDOWS: Readonly<Partial<Record<CoastPartKind, readonly (readonly [x: number, y: number, w: number, h: number, moment: number])[]>>> = {
-  'house-a': [[-2, 1.25, 1.9, 1.35, 0.14], [1.9, 4.2, 1.4, 0.95, 0.5]],
-  'house-b': [[-1.9, 1.4, 1.75, 1.05, 0.3]],
-  'house-c': [[1.5, 3.75, 1.3, 0.95, 0.22]],
-  'harbour-shed': [[-2.8, 1.4, 2.6, 1.7, 0.1]],
+  'house-a': [[-2, 1.23, 1.2, 0.88, 0.14], [1.9, 4.2, 0.9, 0.5, 0.5]],
+  'house-b': [[1.6, 1.1, 0.8, 0.95, 0.3]],
+  'house-c': [[1.5, 3.75, 0.8, 0.5, 0.22]],
+  'harbour-shed': [[-2.8, 1.3, 1.85, 1.25, 0.1]],
 };
+/** How strong such a window is, and its path on the water. */
+const HARBOUR_WINDOW = { pane: 0.62, path: 0.5 } as const;
+/** How far a path on the sea reaches either way from where the lamp is mirrored, as a share of the lamp's distance: out to the lamp's own foot. */
+const SEA_PATH = 0.72;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
@@ -213,7 +220,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     const { moment, haloM, halo, streak: path } = l.turns ? LIGHTHOUSE : HARBOUR_LIGHT;
     halos.add(GLOW.halo, light, moment, l.x, l.height, z + 0.3 + (l.turns ? 0.5 : 0), haloM, haloM, halo);
     if (l.turns) halos.turns(halo);
-    halos.add(GLOW.streak, light, moment, l.x, l.height, z, l.turns ? 1.4 : 0.8, 0.3 * l.lateral, path, water(l.turns), SEA_LIFT_M);
+    halos.add(GLOW.dashes, light, moment, l.x, l.height, z, l.turns ? 2.4 : 1.5, SEA_PATH * l.lateral, path, water(l.turns), SEA_LIFT_M);
     if (l.turns) halos.turns(path);
   }
 
@@ -221,10 +228,11 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   for (const p of chunk.middle.coastParts) {
     HARBOUR_WINDOWS[p.kind]?.forEach(([x, y, w, h, on], k) => {
       const [sin, cos] = [Math.sin(p.rotation), Math.cos(p.rotation)];
-      const front = COAST_PART_SIZE[p.kind][1];
-      const [wx, z] = [p.x + x * cos + front * sin, -p.lateral - x * sin + front * cos];
-      halos.add(GLOW.wall, 'street', on, wx, p.y + y, z + 0.3, 1.05 * w, 1.1 * h, 1.5);
-      if (k === 0 && p.lateral > SHORE_NEAR_M + BAY.inM) halos.add(GLOW.streak, 'street', on, wx, p.y + y, z, 0.8, 0.16 * p.lateral, 0.9, water(true), SEA_LIFT_M);
+      const front = COAST_PART_SIZE[p.kind][1] * p.scale;
+      const [wx, wy, z] = [p.x + x * p.scale * cos + front * sin, p.y + y * p.scale, -p.lateral - x * p.scale * sin + front * cos];
+      // Its pane is the middle half of the square.
+      halos.add(GLOW.pane, 'street', on, wx, wy, z + 0.3, 2 * w * p.scale, 2 * h * p.scale, HARBOUR_WINDOW.pane);
+      if (k === 0 && p.lateral > SHORE_NEAR_M + BAY.inM) halos.add(GLOW.dashes, 'street', on, wx, wy, z, 1.1, 0.5 * SEA_PATH * p.lateral, HARBOUR_WINDOW.path, water(true), SEA_LIFT_M);
     });
   }
 

@@ -258,7 +258,9 @@ void main() {
     vec3 body = mix(uDeep, uShallow, shallow) * light + lift;
     vec2 slope = waterSlope(vLocal, uWave);
     // The sea's waves are strokes of their own (render/water/seaPaint.ts): under them it lies in broad quiet bands.
-    color = waterShade(uSurf > 0.5 ? SEA_CALM * slope : slope, ray, body, uFinish, uMirror, sunLit);
+    // Far out, where the sun's or the moon's one image in level water would stand as a solid block, the sparks of its path are all there is of it.
+    float mirrors = 1.0 - uSurf * smoothstep(90.0, 420.0, length(ray));
+    color = waterShade(uSurf > 0.5 ? SEA_CALM * slope : slope, ray, body, uFinish, uMirror, sunLit * mirrors);
     if (uSurf > 0.5) {
       color *= uSeaTint;
       // From its shallows it goes over a clear blue-green to the deep.
@@ -305,7 +307,10 @@ void main() {
       float stroke = seaStrokes(at, rows, rowPx);
       vec3 crest = 1.3 * color + 0.3 * uWaterPaint[1] * (light + lift);
       color = stroke > 0.0 ? mix(color, crest, min(SEA_LIGHT * stroke, 1.0)) : color * (1.0 + SEA_DARK * max(stroke, -1.0));
-      if (uSeaGlitter > 0.0) color += uSunGlow * (SEA_SPARK * uSeaGlitter * mix(SEA_SHADE, 1.0, sunLit) * seaGlitter(at, rows, rowPx, ray.xz / max(length(ray.xz), 1e-3)));
+      if (uSeaGlitter > 0.0) {
+        vec2 sparks = seaGlitter(at, rows, rowPx, ray.xz / max(length(ray.xz), 1e-3));
+        color = color * (1.0 - SEA_UNDER * sparks.y) + uSunGlow * (SEA_SPARK * uSeaGlitter * mix(SEA_SHADE, 1.0, sunLit) * sparks.x);
+      }
     }
     if (uSurf > 0.5 && sea < SHORE_SEEN) {
       // Over the sand it lies on it is clear and pale, in strokes.
@@ -319,22 +324,25 @@ void main() {
       // The waves on their way in, the nearest breaking: a dark face, a white edge, and foam torn behind it, here broken and there still whole.
       vec3 white = foamColor(light, lift, ray);
       float p = fract(count);
-      for (int i = 0; i < 3; i++) {
+      // Into a harbour or a bay none come, nor round a rock: only the film of the last washes at the wall and the stones.
+      float open = smoothstep(0.3, 0.85, vDry);
+      for (int i = 0; i < 3 && open > 0.0; i++) {
         float near = (p + float(i)) / 3.0;
         float id = floor(count) - float(i);
         float at = SHORE_BREAK * (1.0 - near) + 5.0 * sin(ROUND * 5.0 * vLocal.x + 2.1 * id) * near * (1.0 - near) - 2.0 * edgeWidth * near;
         float along = sin(ROUND * 4.0 * vLocal.x + 2.4 * id) + 0.6 * sin(ROUND * 11.0 * vLocal.x + 4.4 * id);
-        // Where the shore is sheltered they come in low, a white crest here and there.
-        float broken = smoothstep(0.35, 0.8, near + 0.24 * along) * mix(smoothstep(0.1, 0.9, 0.6 * along - 0.5 + 5.0 * slope.x), 1.0, smoothstep(0.0, 0.6, vDry));
+        float broken = smoothstep(0.35, 0.8, near + 0.24 * along);
         // On the sand it is the film's own edge.
         broken = mix(broken, 1.0, smoothstep(0.85, 1.0, near));
-        float deep = mix(0.5, SHORE_FOAM, broken) * mix(1.0, 0.45, smoothstep(0.75, 1.0, near)) * mix(0.3, 1.0, vDry);
+        float deep = mix(0.5, SHORE_FOAM, broken) * mix(1.0, 0.45, smoothstep(0.75, 1.0, near));
         float behind = sea - at;
         float face = smoothstep(-5.0 - edgeWidth, -0.5, behind) * (1.0 - smoothstep(-edgeWidth, edgeWidth, behind));
-        color = mix(color, uDeep * light + lift, 0.4 * face * smoothstep(0.1, 0.45, near) * (1.0 - smoothstep(0.8, 1.0, near)));
-        color = mix(color, white, foamBehind(behind, deep, torn, edgeWidth) * smoothstep(0.0, 0.2, broken));
+        color = mix(color, uDeep * light + lift, 0.4 * open * face * smoothstep(0.1, 0.45, near) * (1.0 - smoothstep(0.8, 1.0, near)));
+        color = mix(color, white, foamBehind(behind, deep, torn, edgeWidth) * smoothstep(0.0, 0.2, broken) * open);
       }
-      color = mix(color, white, foamBehind(sea + ran, 0.45 * SHORE_FOAM, torn, edgeWidth));
+      // In still water that film is in shreds, and too thin to see far off.
+      float whole = max(open, smoothstep(-0.25, 0.35, sin(ROUND * 23.0 * vLocal.x + 0.9 * vLocal.y) + 0.5 * sin(1.7 * vLocal.y) + 5.0 * slope.x) * (1.0 - smoothstep(0.25, 0.9, edgeWidth)));
+      color = mix(color, white, whole * foamBehind(sea + ran, 0.45 * SHORE_FOAM, torn, edgeWidth));
     }
   } else if (bar > 0.5) {
     // A river's gravel, dark by the water.
@@ -478,6 +486,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       SEA_DARK: SEA_PAINT.dark.toFixed(3),
       SEA_SPARK: SEA_PAINT.level.toFixed(3),
       SEA_SHADE: SEA_PAINT.shade.toFixed(3),
+      SEA_UNDER: SEA_PAINT.under.toFixed(3),
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,

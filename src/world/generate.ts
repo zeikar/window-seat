@@ -236,7 +236,7 @@ export interface ChunkDescription {
     shore: ShoreSample[];
     /** The lane between the line and the sea, where the coast has one, in pieces (world/seaFront.ts). */
     seaLanes: LanePiece[];
-    /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines; with what lies and grows on the sand (world/beachThings.ts) and along the sea front. */
+    /** What the coast has of its own (world/coastFeatures.ts): its harbour's, breakwater's or islet's shapes, and its pines; with what lies and grows on the sand (world/beachThings.ts), and what grows along the sea front (world/seaFront.ts). */
     coastParts: CoastPart[];
     pines: Tree[];
     /** What the rivers have of their own (world/riverside.ts): boulders, a weir's ends, a road's bridge; their reeds, grasses and trees, and the ferns on the cuttings' slopes. */
@@ -602,7 +602,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       rivers: generateRivers(s, start, end),
       shore: generateShore(s, start, length),
       seaLanes: front.lanes,
-      coastParts: [...coast.coastParts, ...sand.parts, ...front.parts],
+      coastParts: [...coast.coastParts, ...sand.parts],
       pines: [...coast.pines, ...sand.plants, ...front.plants],
       riverParts: riverside.riverParts,
       bankPlants: [...riverside.riverPlants, ...generateCuttingPlants(s, start, end)],

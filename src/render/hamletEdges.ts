@@ -12,6 +12,7 @@ import { BLOCK_COPING_U, BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV } 
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { coastPartGeometry } from './coastShapes';
 import { riverPartGeometry } from './riverShapes';
+import { writeSeaWallDress } from './seaWallDress';
 import { createSurfaceMaterial } from './surface';
 import { propGeometry } from './props';
 import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villages';
@@ -41,8 +42,9 @@ import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villa
 
 /**
  * Pool sizes: the most vertices and triangles one slot draws. The most a chunk needs over 300
- * seeds × 300 chunks is 13 166 and 7 100 (render/hamletEdges.test.ts checks a sample stays
- * within 80% of them). A chunk beyond them would leave out its last runs, not fail.
+ * seeds × 300 chunks is 13 296 and 6 404 (seed 66 at 52 800 m), at a coast 13 110 (seed 93's bay at
+ * 20 000 m); render/hamletEdges.test.ts checks a sample stays within 80% of them. A chunk beyond them
+ * would leave out its last runs, not fail.
  */
 export const MAX_EDGE_VERTICES = 17_000;
 export const MAX_EDGE_TRIANGLES = 9_000;
@@ -386,6 +388,7 @@ export function writeHamletEdges(w: EdgeWriter, chunk: ChunkDescription, shapes:
   for (const s of chunk.middle.shrines) writePart(w, shapes[s.kind], s);
   for (const p of chunk.middle.props) writePart(w, shapes[p.kind], p);
   for (const p of [...chunk.middle.coastParts, ...chunk.middle.riverParts]) writePart(w, shapes[p.kind], p, p.y, p.scale);
+  writeSeaWallDress(w, chunk);
   const frame = new RunFrame(w);
   for (const e of chunk.middle.hamletEdges) {
     if (!frame.set(e, chunk)) continue;

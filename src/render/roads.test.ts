@@ -156,9 +156,12 @@ describe('lanes, farm tracks and ditches', () => {
       const only = { ...chunk, middle: { ...chunk.middle, roads: [], ditches: [] } };
       for (const q of landQuads(only)) quads.push({ ...q, corners: q.corners.map((v, k) => (k % 3 === 0 ? v + chunk.start : v)) });
     }
-    const lane = quads.filter((q) => q.kind === GROUND_KIND.lane);
-    expect(lane.length).toBeGreaterThan(20);
-    expect(quads.filter((q) => q.kind === GROUND_KIND.concrete)).toHaveLength(lane.length);
+    const paved = quads.filter((q) => q.kind === GROUND_KIND.lane);
+    expect(paved.length).toBeGreaterThan(20);
+    expect(quads.filter((q) => q.kind === GROUND_KIND.concrete)).toHaveLength(paved.length);
+    // Past its turn at the open end it is gravel.
+    const lane = [...paved, ...quads.filter((q) => q.kind === GROUND_KIND.track)];
+    expect(lane.length).toBeGreaterThan(paved.length + 10);
     const near = (p: number[], q: Quad): boolean => [0, 1, 2, 3].some((k) => Math.hypot(q.corners[k * 3]! - p[0]!, q.corners[k * 3 + 2]! - p[1]!) < 0.01);
     let ends = 0;
     for (const q of lane) {

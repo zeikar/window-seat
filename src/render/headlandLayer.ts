@@ -26,14 +26,27 @@ const SALT_FACE = 0x30171;
 /** How long a splash along its foot is, about (m). */
 const SPRAY_M = 3.4;
 
-/** The paint of one face of the cliff: wet and dark at the water, clefts in shade, and between them bare or weathered stone, warm and cold. */
-function stoneOf(seed: number, key: number, column: number, row: number, y: number, half: number): Paint {
-  if (y < 1) return 'capIbushi';
-  const cleft = hash01(seed, key + column, SALT_FACE);
-  const r = hash01(seed, key + column * 16 + row * 2 + half, SALT_FACE + 1);
-  if (cleft < 0.26) return r < 0.5 ? 'capBrown' : 'footing';
-  if (row === HEADLAND_BRINK - 1 && r < 0.3) return 'leafDark';
-  return r < 0.4 ? 'mortar' : r < 0.7 ? 'stone' : r < 0.86 ? 'gutterGrey' : 'gutterBrown';
+/**
+ * The paint of a length of the cliff between two columns and two rows, both its triangles alike: a dark wet foot, clefts in shade from foot to brink, and
+ * between them stone of a few near tones that lie in beds, paler towards the top. What green hangs over the brink is cards (world/bay.ts, headlandCrowns).
+ */
+function stoneOf(seed: number, head: Headland, column: number, row: number): Paint {
+  if (row === 0) return 'gutterBrown';
+  const r = (k: number, n: number): number => hash01(seed, head.key + n, SALT_FACE + k);
+  if (head.cleft[column] || (head.cleft[column + 1] && row < 3)) return 'footing';
+  // A bed runs on through the buttresses, with a slab of another tone now and then.
+  const bed = row / (HEADLAND_BRINK - 1) + 0.22 * (r(1, column * 8 + row) - 0.5) + 0.5 * (r(5, Math.floor(column / 3)) - 0.5);
+  return bed < 0.42 ? 'stone' : bed < 0.62 ? 'gutterGrey' : 'mortar';
+}
+
+type Place = readonly [number, number, number];
+/** The way four corners in order round it face on the whole, up or out from the crest behind them. */
+function slab(p: Place, q: Place, s: Place, t: Place, crest: Place): number[] {
+  const [e, f] = [[s[0] - p[0], s[1] - p[1], s[2] - p[2]], [t[0] - q[0], t[1] - q[1], t[2] - q[2]]] as const;
+  const n = [e[1]! * f[2]! - e[2]! * f[1]!, e[2]! * f[0]! - e[0]! * f[2]!, e[0]! * f[1]! - e[1]! * f[0]!] as const;
+  const long = Math.hypot(...n) || 1;
+  const out = n[1] + (n[0] * (p[0] - crest[0]) + n[2] * (p[2] - crest[2])) * 0.02;
+  return n.map((v) => (out < 0 ? -v : v) / long);
 }
 
 /** Write a headland, its places from `origin` (world m), from the writer's start. */
@@ -47,7 +60,7 @@ export function writeHeadland(w: EdgeWriter, seed: number, head: Headland, origi
   for (let c = 0; c + 1 < head.columns.length; c++) {
     for (let k = 0; k + 1 < HEADLAND_ROWS; k++) {
       const [p, q, s, t] = [at(c, k), at(c + 1, k), at(c + 1, k + 1), at(c, k + 1)];
-      (((c + k) % 2 ? [[p, q, s], [p, s, t]] : [[p, q, t], [q, s, t]]) as [number, number, number][][]).forEach((corners, half) => {
+      (((c + k) % 2 ? [[p, q, s], [p, s, t]] : [[p, q, t], [q, s, t]]) as [number, number, number][][]).forEach((corners) => {
         const [a, b, d] = corners as [[number, number, number], [number, number, number], [number, number, number]];
         const [e, f] = [[b[0] - a[0], b[1] - a[1], b[2] - a[2]], [d[0] - a[0], d[1] - a[1], d[2] - a[2]]] as const;
         let n = [e[1]! * f[2]! - e[2]! * f[1]!, e[2]! * f[0]! - e[0]! * f[2]!, e[0]! * f[1]! - e[1]! * f[0]!];
@@ -58,7 +71,9 @@ export function writeHeadland(w: EdgeWriter, seed: number, head: Headland, origi
         const out = n[1]! * 1 + (n[0]! * (a[0] - crest[0]) + n[2]! * (a[2] - crest[2])) * 0.02;
         const turned = out < 0;
         n = n.map((v) => (turned ? -v : v) / long);
-        const paint = k < HEADLAND_BRINK ? stoneOf(seed, head.key, c, k, (a[1] + b[1] + d[1]) / 3, half) : 'leafDark';
+        // Of stone the two halves are one slab, in one light.
+        if (k < HEADLAND_BRINK) n = slab(p, q, s, t, crest);
+        const paint = k < HEADLAND_BRINK ? stoneOf(seed, head, c, k) : 'leafDark';
         const [u, v] = paintUv(paint);
         const first = w.vertices;
         for (const point of turned ? [a, d, b] : [a, b, d]) w.vertex(...point, n[0]!, n[1]!, n[2]!, u, v);
@@ -80,7 +95,7 @@ export function writeHeadland(w: EdgeWriter, seed: number, head: Headland, origi
       const [t0, t1] = [(k * SPRAY_M) / long, Math.min(((k + 1.5) * SPRAY_M) / long, 1)];
       const out = 1.6 + 1.4 * r(n + 5000);
       const [[ax, az], [bx, bz]] = [place(t0, out), place(t1, out)];
-      const high = 0.35 + 1.3 * r(n + 10_000) ** 2;
+      const high = 0.3 + 0.75 * r(n + 10_000) ** 2;
       const lean = 0.25 + 0.5 * r(n + 15_000);
       const first = w.vertices;
       for (const [s, y] of [[0, -0.1], [1, -0.1], [lean + 0.2, high], [lean - 0.2, high * 0.8]] as const) w.vertex(ax + (bx - ax) * s, y, az + (bz - az) * s, p.outX, 0.3, -p.outLateral, u, v);

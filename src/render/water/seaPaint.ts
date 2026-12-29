@@ -10,13 +10,13 @@ import { CAMERA_ACROSS_AISLE, SEA_GLITTER, SEA_STROKES } from '../../config';
 
 const f = (x: number): string => x.toFixed(5);
 const { nearM, wrapM, layers, lifeS, light: strokeLight, dark: strokeDark } = SEA_STROKES;
-const { aside, wide, denser, cell, lifeS: sparkS, level, shade } = SEA_GLITTER;
+const { aside, wide, denser, cell, near, lifeS: sparkS, level, shade, under } = SEA_GLITTER;
 
 /**
  * Needs `cellHash` (relief.ts), `uSunFlat` and `uTime`; `uSeaAt` is the train's place along the line, within SEA_STROKES.wrapM. `p` is a place across from
  * the eye along the line and out from the line (m), `at` its row for one to a doubling (`seaRows`), and `px` how much of that a pixel is.
  * - `seaStrokes(p, at, px)`: the strokes over a place: how light (above 0) or dark (below) it is, −1…1;
- * - `seaGlitter(p, at, px, dir)`: the sparks there on the way to the light, seen along `dir`: 0–1, before the light's own strength.
+ * - `seaGlitter(p, at, px, dir)`: the sparks there on the way to the light, seen along `dir`: 0–1, before the light's own strength; and how much of that way it is (0–1).
  */
 export const SEA_PAINT_GLSL = /* glsl */ `
 uniform float uSeaAt;
@@ -54,7 +54,7 @@ float seaStroke(vec2 p, float at, float px, float perDoubling, float aspect, flo
 float seaStrokes(vec2 p, float at, float px) {
   return ${layers.map(([perDoubling, aspect, share], i) => `${f(share)} * seaStroke(p, at, px, ${f(perDoubling)}, ${f(aspect)}, ${f(17.3 * i + 0.41 * i)})`).join('\n    + ')};
 }
-float seaGlitter(vec2 p, float at, float px, vec2 dir) {
+vec2 seaGlitter(vec2 p, float at, float px, vec2 dir) {
   // The painter's path: below the sun or the moon, brought in to where the window has it, on the side the light is on, though it be behind the train.
   vec2 to = vec2(clamp(uSunFlat.x / max(length(uSunFlat), 0.01), ${f(-Math.sin((aside * Math.PI) / 180))}, ${f(Math.sin((aside * Math.PI) / 180))}), 0.0);
   to.y = -sqrt(1.0 - to.x * to.x);
@@ -63,15 +63,19 @@ float seaGlitter(vec2 p, float at, float px, vec2 dir) {
   // Broader towards the eye, and ragged: each row as wide as its own.
   float path = off / mix(${f(wide[0])}, ${f(wide[1])}, close);
   path = exp(-path * path);
-  if (path < 0.02) return 0.0;
+  if (path < 0.02) return vec2(0.0);
   float sum = 0.0;
-  for (int i = 0; i < 2; i++) {
-    float per = i == 0 ? ${f(cell[0]!.rows)} : ${f(cell[1]!.rows)};
-    float aspect = i == 0 ? ${f(cell[0]!.aspect)} : ${f(cell[1]!.aspect)};
+  // Close by the broad ones give way to fine ones.
+  float fine = smoothstep(${f(near.from)}, ${f(near.to)}, close);
+  for (int i = 0; i < 3; i++) {
+    float share = i == 0 ? 1.0 - 0.45 * fine : i == 1 ? 1.0 - fine : fine;
+    if (share <= 0.0) continue;
+    float per = i == 0 ? ${f(cell[0]!.rows)} : i == 1 ? ${f(cell[1]!.rows)} : ${f(near.rows)};
+    float aspect = i < 2 ? ${f(cell[0]!.aspect)} : ${f(near.aspect)};
     vec4 c = seaCell(p, at * per + 5.3 * float(i), per, aspect);
     vec2 h = cellHash(c.zw + 91.0 + 13.0 * float(i));
     vec2 g = cellHash(c.wz + 57.0);
-    float dense = path * mix(${f(denser[0])}, ${f(denser[1])}, close) * (0.55 + 0.9 * fract(g.x * 7.0 + 0.618 * c.w));
+    float dense = share * path * mix(${f(denser[0])}, ${f(denser[1])}, close) * (0.55 + 0.9 * fract(g.x * 7.0 + 0.618 * c.w));
     // It comes and goes, each in its own time, and most of that time it is away.
     float t = 0.5 + 0.5 * sin(uTime * ${f((2 * Math.PI) / sparkS)} * (0.7 + 0.6 * h.x) + 6.2832 * h.y);
     float lit = smoothstep(1.0 - dense, 1.45 - dense, 0.55 * t + 0.45 * g.y);
@@ -79,12 +83,12 @@ float seaGlitter(vec2 p, float at, float px, vec2 dir) {
     vec2 q = vec2(c.x - (h.y - 0.5) * 0.35 * aspect, c.y - (g.x - 0.5) * 0.4);
     // A dash bent this way or that, thicker to one side, its ends drawn out thin.
     float u = q.x / (aspect * (0.14 + 0.24 * h.x) * (0.6 + 0.4 * lit));
-    float thick = (0.09 + 0.13 * g.y) * max(1.0 - u * u, 0.0) * (1.0 + (h.y - 0.5) * u) * (0.5 + 0.5 * lit);
+    float thick = (0.09 + 0.13 * g.y) * (i == 0 ? 1.0 - 0.4 * fine : 1.0) * max(1.0 - u * u, 0.0) * (1.0 + (h.y - 0.5) * u) * (0.5 + 0.5 * lit);
     float soft = clamp(px * per, 0.03, 0.6);
     sum += lit * step(abs(u), 1.0) * (1.0 - smoothstep(thick - 0.5 * soft, thick + 0.5 * soft, abs(q.y + (g.x - 0.5) * 0.34 * u + 0.05 * sin(3.0 * u + 6.0 * h.y)))) * min(2.0 * thick / soft, 1.0);
   }
-  return sum;
+  return vec2(sum, path);
 }
 `;
 
-export const SEA_PAINT = { light: strokeLight, dark: strokeDark, level, shade } as const;
+export const SEA_PAINT = { light: strokeLight, dark: strokeDark, level, shade, under } as const;
