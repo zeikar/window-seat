@@ -1,12 +1,14 @@
 import { BufferGeometry, FrontSide, InstancedMesh, Material, Matrix4, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, PORTAL_FACE_LATERAL } from '../config';
+import { CHUNK_LENGTH, CUTTING, PORTAL_FACE_LATERAL } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { generateChunk } from '../world/generate';
 import { nextFeature } from '../world/line';
 import { TUNNEL_HILL_REACH } from '../world/tunnel';
 import { getBakedTextures } from './bake';
 import { MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
+import { SHADOW_DEFINE, setShadowReceivers } from './light/shadows';
+import { CREEP_GLSL } from './relief';
 import { createLook } from './toon';
 import {
   MAX_TUNNEL_HILLS,
@@ -160,6 +162,29 @@ describe('tunnel layers', () => {
     expect(rows.filter((l) => Math.abs(l - PORTAL_FACE_LATERAL) < 0.05)).toEqual([PORTAL_FACE_LATERAL, PORTAL_FACE_LATERAL + 0.01, PORTAL_FACE_LATERAL + 0.02]);
     // The ground's grass lies by the ground's own turn, in metres: nothing is drawn out down a slope.
     for (const plane of ['at.xz).rgb * turned.y', 'at.zy).rgb * turned.x', 'at.xy).rgb * turned.z']) expect(material.fragmentShader).toContain(plane);
+    world.dispose();
+  });
+
+  it('let a cutting’s bank run out in tongues at its ends, and shade nothing between them (#273)', () => {
+    const world = new World(look, textures, { seed: 7 });
+    const hills = world.middle.slots[0]!.layers.find((l) => l.object.name === 'hills')!.object;
+    const [hill, banks] = ['tunnel-hills', 'cutting-banks'].map((name) => layerMesh(hills, name)) as [InstancedMesh, InstancedMesh];
+    // One program still draws both.
+    expect(banks.material).toBe(hill.material);
+    const { fragmentShader } = hill.material as ShaderMaterial;
+    expect(fragmentShader).toContain(CREEP_GLSL);
+    expect(fragmentShader).toContain('discard;');
+    // Only a bank has ends: a hill's ground is far in from any.
+    expect((hill.material as ShaderMaterial).vertexShader).toContain('vIn = 1000.0;');
+    // It takes the shadows the grass before it lies in, on the presets that have them.
+    setShadowReceivers(look, true);
+    expect((hill.material as ShaderMaterial).defines).toHaveProperty(SHADOW_DEFINE);
+    setShadowReceivers(look, false);
+    expect((hill.material as ShaderMaterial).defines).not.toHaveProperty(SHADOW_DEFINE);
+    // In the shadow maps it goes under the ground before its edge.
+    const depth = banks.customDepthMaterial as ShaderMaterial;
+    expect(depth.defines ?? {}).not.toHaveProperty('WOODED_HILL');
+    expect(depth.vertexShader).toContain(`at.y -= 1.0 - smoothstep(${CUTTING.end.raggedM.toFixed(1)}, `);
     world.dispose();
   });
 

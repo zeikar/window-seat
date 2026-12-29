@@ -86,6 +86,9 @@ export function cuttingsIn(seed: number, from: number, to: number): Cutting[] {
 /** How far up a cutting has come at `x`, 0 at its ends. */
 const risen = (c: Cutting, x: number): number => smooth(Math.min(x - c.x0, c.x1 - x) / CUTTING.rampM);
 
+/** How tall its plants are at `x`, a share of their height: they come down with it towards its ends. */
+const grown = (c: Cutting, x: number): number => 0.4 + 0.6 * smooth(Math.min(x - c.x0, c.x1 - x) / CUTTING.end.plantsM);
+
 /** How high its foot stands sheer at `x` (m). */
 export function cuttingWall(c: Cutting, x: number): number {
   const up = Math.min(risen(c, x) * 1.35, 1);
@@ -109,6 +112,12 @@ export function cuttingHeight(c: Cutting, x: number, lateral: number): number {
 export function groundAt(cuttings: readonly Cutting[], x: number, lateral: number): number {
   for (const c of cuttings) if (x > c.x0 && x < c.x1) return cuttingHeight(c, x, lateral);
   return 0;
+}
+
+/** Whether the bank, as it climbs along the line, would cover half of a card `half` m to either side and `height` m tall. */
+function buried(c: Cutting, x: number, lateral: number, half: number, height: number): boolean {
+  const beside = Math.max(cuttingHeight(c, x - half / 2, lateral), cuttingHeight(c, x + half / 2, lateral));
+  return beside - cuttingHeight(c, x, lateral) > 0.3 * height;
 }
 
 /** What grows on a cutting's bank: a card of the woods', the verge's or the undergrowth's. */
@@ -148,12 +157,12 @@ export function generateCuttingPlants(seed: number, start: number, end: number):
         const count = 1 + Math.floor(own(4) * clumps.each[plant]);
         for (let i = 0; i < count; i++) {
           const r = (m: number): number => hash01(seed, c.id * 65536 + n * 8192 + k * 16 + i, SALT + 0x50 + m);
-          const height = (big[0] + (big[1] - big[0]) * own(5)) * (i === 0 ? 1 : 0.42 + 0.4 * r(0));
           const x = middle + (i === 0 ? 0 : (r(1) * 2 - 1) * clumps.reachM);
           const at = Math.max(lateral + (i === 0 ? 0 : (r(2) * 2 - 1) * clumps.reachM * 0.7), footM + batterM + 0.1);
+          const height = (big[0] + (big[1] - big[0]) * own(5)) * (i === 0 ? 1 : 0.42 + 0.4 * r(0)) * grown(c, x);
           const ground = cuttingHeight(c, x, at);
-          // None where the bank has hardly begun: the wood's own come up to there.
-          if (ground > 0.35) put(plant, x, at, height, ground - 0.12, r(3), i / clumps.each.ferns);
+          // None where the bank has hardly begun: the wood's own come up to there. A mound so small would be a dark spot in the grass.
+          if (ground > 0.2 && !(plant === 'under' && grown(c, x) < 0.6) && !buried(c, x, at, (height * PLANT[plant].wide) / 2, height)) put(plant, x, at, height, ground - 0.12 * grown(c, x), r(3), i / clumps.each.ferns);
         }
       }
     });
