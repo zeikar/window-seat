@@ -1449,6 +1449,12 @@ export const SHORE_NEAR_M = 55;
  * inside the sky dome wherever it shows through the window.
  */
 export const SEA_OUTER_M = 4500;
+/**
+ * Past either end of a coast the sea lies open still beyond its cape (world/coast.ts, openSea; #301), or a strip of flat land would run along all of
+ * the horizon: from `fromM` out, just behind the nearest ridge, as far as `levelM` past the end of the coast's core, and from there so much farther out for every
+ * `slant` m on, as far as the window sees past the cape; where it would begin beyond `toM` there is none. The far ridges stand in it as capes.
+ */
+export const OPEN_SEA = { fromM: 335, levelM: 260, slant: 0.9, toM: 2400 } as const;
 /** Width of the beach on the landward side of the waterline (m). */
 export const BEACH_WIDTH_M = 28;
 /** The sea wall behind the beach: its height, flat top and seaward slope (m). */

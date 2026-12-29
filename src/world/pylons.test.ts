@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PYLON } from '../config';
 import { biomeWeights } from './biomes';
+import { openSea } from './coast';
 import { featuresIn } from './line';
 import { pylonsIn } from './pylons';
 
@@ -40,6 +41,10 @@ describe('the power lines', () => {
       }
     }
     expect(runs).toBeGreaterThan(30);
+  });
+
+  it('never stand in the sea beyond a coast, nor at its edge (#301)', () => {
+    for (const seed of SEEDS) for (const { tower } of pylonsIn(seed, 0, 48_000)) expect(tower.lateral).toBeLessThan((openSea(seed, tower.x) ?? Infinity) - 30);
   });
 
   it('come close only in open land: no village, and nothing over a bridge’s valley', () => {

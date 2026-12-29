@@ -9,6 +9,7 @@ import {
   HEADLANDS,
   HEADLAND_MOST,
   HEADLAND_SPREAD,
+  OPEN_SEA,
   SEA_FRONT,
   SEA_LIFT_M,
   SEA_OUTER_M,
@@ -22,7 +23,7 @@ import {
   SHORE_NEAR_M,
 } from '../config';
 import { hash01, valueNoise1D } from '../sim/random';
-import { biomeWeights, emptyWeights, segmentIndexAt, segmentStretches } from './biomes';
+import { biomeWeights, emptyWeights, segmentIndexAt, segmentStretches, stretchCore } from './biomes';
 import { coastFeaturesIn, type SeaFrontAt, seaFrontAt } from './coastFeatures';
 import type { FootprintSource } from './gauge';
 import type { ChunkDescription } from './generate';
@@ -148,6 +149,28 @@ export function shoreForWeight(weight: number): number | null {
 /** The waterline's lateral distance at a world distance, or null where there is no sea. */
 export function shoreLateral(seed: number, distance: number): number | null {
   return shoreForWeight(coastWeight(seed, distance));
+}
+
+/** How far past a coast's core its open sea is still looked for (m). */
+const OPEN_SEA_REACH_M = OPEN_SEA.levelM + (OPEN_SEA.toM - OPEN_SEA.fromM) * OPEN_SEA.slant;
+
+/**
+ * How far out the sea begins at a world distance as it is seen from the line, or null where none is: at the waterline, and off a coast's ends beyond its cape
+ * (OPEN_SEA). For what is drawn past the nearest ridge alone; the coast's own land and all that stands on it go by `shoreLateral`.
+ */
+export function openSea(seed: number, distance: number): number | null {
+  const shore = shoreLateral(seed, distance);
+  let from = shore ?? Infinity;
+  if (from <= OPEN_SEA.fromM) return shore;
+  for (let k = segmentIndexAt(seed, distance - OPEN_SEA_REACH_M); k <= segmentIndexAt(seed, distance + OPEN_SEA_REACH_M); k++) {
+    for (const stretch of segmentStretches(seed, k)) {
+      if (stretch.biome !== 'coast') continue;
+      const core = stretchCore(stretch);
+      const past = Math.max(core.start - distance, distance - core.end) - OPEN_SEA.levelM;
+      from = Math.min(from, OPEN_SEA.fromM + Math.max(past, 0) / OPEN_SEA.slant);
+    }
+  }
+  return from < OPEN_SEA.toM ? from : shore;
 }
 
 /** How far out of the coast's own line its waterline wanders at a world distance, on an open shore (m). */

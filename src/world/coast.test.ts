@@ -3,6 +3,7 @@ import {
   BEACH_WIDTH_M,
   COAST_LAND_MARGIN_M,
   CHUNK_LENGTH,
+  OPEN_SEA,
   COAST_SAMPLE_STEP,
   COAST_SEA_THRESHOLD,
   RIDGE_LAYERS,
@@ -15,7 +16,7 @@ import {
   VILLAGE_FEATURE_CLEARANCE_M,
 } from '../config';
 import { segmentStretches, stretchCore, type BiomeStretch } from './biomes';
-import { beachFrom, coastWeight, generateShore, landReach, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt, waterlineOf } from './coast';
+import { beachFrom, coastWeight, generateShore, landReach, openSea, ridgeScale, seaWall, seaWallPieces, shoreForWeight, shoreLateral, WALL_INLAND_M, wallAt, waterlineOf } from './coast';
 import { seaFrontAt } from './coastFeatures';
 import { generateChunk } from './generate';
 import { footprints, gaugeIntrusion } from './gauge';
@@ -32,6 +33,28 @@ function coastStretches(seed: number, count: number): BiomeStretch[] {
 }
 
 describe('the coast', () => {
+  it('has the sea open past its ends, behind the nearest ridge, farther and farther out to none, and its own shore as it is (#301)', () => {
+    for (const seed of SEEDS) {
+      const [stretch] = coastStretches(seed, 1) as [BiomeStretch];
+      const core = stretchCore(stretch);
+      let past = 0;
+      for (let x = core.start - 3500; x < core.end + 3500; x += 25) {
+        const [shore, open] = [shoreLateral(seed, x), openSea(seed, x)];
+        // Never nearer than the shore's own line or than the ridge, and never farther than the shore.
+        if (shore !== null && shore <= OPEN_SEA.fromM) expect(open).toBe(shore);
+        else if (open !== null) expect(open).toBeGreaterThanOrEqual(OPEN_SEA.fromM);
+        if (shore !== null) expect(open).toBeLessThanOrEqual(shore);
+        if (open !== shore) past++;
+        const next = openSea(seed, x + 25);
+        if (open !== null && next !== null && open >= OPEN_SEA.fromM && next >= OPEN_SEA.fromM) expect(Math.abs(next - open)).toBeLessThanOrEqual(25 / OPEN_SEA.slant + 1e-6 + (Math.max(open, next) > OPEN_SEA.toM ? Infinity : 0));
+      }
+      expect(past).toBeGreaterThan(50);
+      // The middle of the window at the coast's end looks out over it: there is no land behind the ridge.
+      expect(openSea(seed, core.end)).toBeLessThanOrEqual(OPEN_SEA.fromM);
+      expect(openSea(seed, core.start)).toBeLessThanOrEqual(OPEN_SEA.fromM);
+    }
+  });
+
   it('brings each ridge layer down to the sea in headlands: over hills and saddles, the farther layer the longer (#194)', () => {
     const falls: number[][] = RIDGE_LAYERS.map(() => []);
     let saddles = 0;
