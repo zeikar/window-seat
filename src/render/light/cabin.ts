@@ -1,7 +1,8 @@
 import { Color, Float32BufferAttribute, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform } from 'three';
-import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
+import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_FLOOR_HEIGHT, CARRIAGE_WALL_LATERAL, LEAF_LIGHT, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
 import { LAMP_LIGHTS } from '../../palette';
+import { LEAF_LIGHT_GLSL } from './leafLight';
 import { createLightColors, type LightColorUniforms, type Look } from '../toon';
 
 // The light inside the carriage (#66): what the surface family (render/surface.ts) draws the
@@ -363,6 +364,8 @@ uniform vec3 uCabinGlass;
 uniform vec4 uCabinBack;
 uniform vec3 uCabinPassing;
 uniform vec2 uCabinPassed;
+uniform vec4 uLeafCabin;
+${LEAF_LIGHT_GLSL}
 
 // The window's opening at a point of its plane, its edge soft by w: 1 inside.
 float cabinOpening(vec2 at, float w) {
@@ -458,7 +461,10 @@ void main() {
       facing = groove * ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
     }
   }
-  vec3 sun = uCabinSunColor * (facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0);
+  float through = facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0;
+  // By a great tree it comes through its leaves, or those of one behind the rider.
+  if (uLeafCabin.y > 0.0 && through > 0.0) through *= leafLight(at.x, at.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, at.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
+  vec3 sun = uCabinSunColor * through;
 
   // The ceiling lights, through the ramp, and the sun.
   float level = surfaceRamp(clamp(dot(n, uSunDir), 0.0, 1.0), uRampSoftness);
