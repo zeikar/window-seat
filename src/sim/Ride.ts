@@ -33,7 +33,10 @@ export interface RideOptions {
   distance?: number;
   /** Target speed (m/s). Defaults to the cruise speed. */
   targetSpeed?: number;
-  /** Starting speed (m/s). Defaults to the target speed, so the ride starts already moving. */
+  /**
+   * Starting speed (m/s). Without it the ride starts under way, as one at the target speed would be there: at that
+   * speed, or, near a station, already braking for it or still drawing away from it.
+   */
   speed?: number;
   /** Easing rate towards the target speed (1/s). */
   easingRate?: number;
@@ -77,7 +80,7 @@ const BISECTION_STEPS = 60;
  * BRAKING begins at the exact moment, found within the step, when the distance left to the
  * planned stop point equals the braking distance v²/(2a) at the comfortable deceleration. The
  * deceleration is then fixed so the train stops exactly there (v²/2s: the comfortable one
- * unless the ride joined inside the braking distance), and the distance follows the remaining
+ * unless the ride was put inside the braking distance at speed), and the distance follows the remaining
  * distance in closed form, stop − v²/(2a), reaching the stop point exactly. So the stop
  * position does not depend on the frame rate. If even the strongest deceleration cannot stop
  * the train with the whole window inside the platform, the train runs through and plans the
@@ -139,7 +142,7 @@ export class Ride {
       this.plan = start;
       this.planned = true;
       this.stoodAtNow = start.stop;
-    }
+    } else if (options.speed === undefined && this.stops) this.beginUnderWay(this.stops);
   }
 
   get targetSpeed(): number {
@@ -257,6 +260,30 @@ export class Ride {
       this.distance = this.probeDistance;
       this.speed = this.probeSpeed;
     }
+  }
+
+  /**
+   * Take up the speed and the state a ride at its target speed has here. Stations lie farther apart than a train
+   * needs to get away, so the last one it can still be drawing away from is the only one so near.
+   */
+  private beginUnderWay(stops: StopLookup): void {
+    const { target, distance } = this;
+    const last = stops(distance - (target * target) / (2 * this.departAccel));
+    if (last !== null && last.stop <= distance) {
+      this.speed = Math.min(target, Math.sqrt(2 * this.departAccel * (distance - last.stop)));
+      this.rideState = 'DEPARTING';
+      // It has stood there for the whole of a stop: what the train met there does goes by it.
+      this.stoodAtNow = last.stop;
+      this.stoodNow = this.dwellTime;
+    }
+    const plan = this.currentPlan();
+    if (plan === null) return;
+    const slowed = Math.sqrt(2 * this.brakeDecel * (plan.stop - distance));
+    if (slowed >= this.speed) return;
+    this.speed = slowed;
+    this.brakeTo = plan.stop;
+    this.decel = this.brakeDecel;
+    this.rideState = 'BRAKING';
   }
 
   /** RUNNING or DEPARTING for up to `h` seconds, braking where the plan says; returns the time left. */

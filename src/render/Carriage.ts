@@ -149,6 +149,8 @@ export const STRAPS = {
   spacing: 0.55,
   offset: 0.55,
   count: 15,
+  /** One more hangs on the left in a wide window ({@link WIDE_HALF_LENGTH}). */
+  wideCount: 16,
   /** The strap band: length, width, thickness. */
   length: 0.22,
   width: 0.024,
@@ -179,6 +181,8 @@ export const POSTERS = {
   rowBottom: 2.16,
   rowPitch: 0.6,
   rowCount: 13,
+  /** As many more at each end in a wide window ({@link WIDE_HALF_LENGTH}): the row begins again. */
+  wideMore: 2,
   /** The two beside the window: centre x either side, and bottom edge. */
   sideX: 2.48,
   sideBottom: 1.22,
@@ -189,8 +193,23 @@ export const POSTERS = {
 /** Wall extent: along the line each way, and up to the ceiling. */
 const WALL_HALF_LENGTH = 4.5;
 const WALL_HEIGHT = 2.55;
+/**
+ * In a wide window everything along the wall goes on to here, past the edge of the widest view
+ * (config.ts, VIEW_WIDEST). These ends are the last of each geometry and drawn only there, so an
+ * ordinary window's frame is without them.
+ */
+export const WIDE_HALF_LENGTH = 5.2;
+/** How far to the side (a tangent) the view sees nothing of the ends: to where the row's next poster would be. */
+export const ORDINARY_VIEW_TAN =
+  (((POSTERS.rowCount + 1) / 2) * POSTERS.rowPitch - POSTERS.width / 2 - POSTERS.frame) / (CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL);
+/** The two ends' stretches along the line. */
+const ENDS = [
+  [-WIDE_HALF_LENGTH, -WALL_HALF_LENGTH],
+  [WALL_HALF_LENGTH, WIDE_HALF_LENGTH],
+] as const;
 /** Panel seams in the wall: vertical ones along the line, and a horizontal one under the rack. */
 const SEAMS_X = [-3.6, -2.17, 2.17, 3.6] as const;
+const WIDE_SEAMS_X = [-5.03, 5.03] as const;
 const SEAM_Y = 2.08;
 const SEAM_WIDTH = 0.006;
 
@@ -199,10 +218,11 @@ const KEPT_ATTRIBUTES = ['position', 'normal', 'uv', 'color', CABIN_OPEN];
 
 /**
  * Merge parts into one geometry (non-indexed: position, normal, uv, and color and the contact
- * shading where every part has them), disposing the parts.
+ * shading where every part has them), disposing the parts. The `ends` come last, out of the range drawn
+ * until {@link Carriage} widens it.
  */
-function merged(parts: BufferGeometry[]): BufferGeometry {
-  const flat = parts.map((part) => {
+function merged(parts: BufferGeometry[], ends: BufferGeometry[] = []): BufferGeometry {
+  const flat = [...parts, ...ends].map((part) => {
     const out = part.index ? part.toNonIndexed() : part;
     if (out !== part) part.dispose();
     for (const name of Object.keys(out.attributes)) {
@@ -210,11 +230,13 @@ function merged(parts: BufferGeometry[]): BufferGeometry {
     }
     return out;
   });
+  const drawn = flat.slice(0, parts.length).reduce((sum, part) => sum + part.getAttribute('position').count, 0);
   const geometry = mergeGeometries(flat, false);
   for (const part of flat) part.dispose();
   if (!geometry) throw new Error('carriage geometry failed to merge');
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();
+  if (ends.length > 0) geometry.setDrawRange(0, drawn);
   return geometry;
 }
 
@@ -235,11 +257,11 @@ function box(x: readonly [number, number], y: readonly [number, number], z: read
   return geometry;
 }
 
-/** A round bar along the line (x), centred at (y, z), its ends open (they lie beyond the view). */
-function rod(radius: number, halfLength: number, y: number, z: number, segments = 16): BufferGeometry {
+/** A round bar along the line (x), about `middle`, centred at (y, z), its ends open (they lie beyond the view). */
+function rod(radius: number, halfLength: number, y: number, z: number, segments = 16, middle = 0): BufferGeometry {
   const geometry = new CylinderGeometry(radius, radius, halfLength * 2, segments, 1, true);
   geometry.rotateZ(Math.PI / 2);
-  geometry.translate(0, y, z);
+  geometry.translate(middle, y, z);
   return geometry;
 }
 
@@ -286,9 +308,10 @@ const WALL_ROWS_ABOVE = [2.12, 2.18, 2.3, 2.42] as const;
 
 /**
  * The wall: off-white panels around the window opening (and its frame), in strips from the bottom
- * up. A strip's ends lie on the opening's outline, and it shares every vertex with the next.
+ * up. A strip's ends lie on the opening's outline, and it shares every vertex with the next. Or its
+ * `ends` alone, in the same strips.
  */
-function wallGeometry(): BufferGeometry {
+function wallGeometry(ends = false): BufferGeometry {
   const w = WINDOW;
   const [y0, y1] = [w.bottom - w.frame, w.top + w.frame];
   const radius = w.cornerRadius + w.frame;
@@ -312,6 +335,10 @@ function wallGeometry(): BufferGeometry {
     quads.push([-end, a, -at(a), a, -at(b), b, -end, b], [at(a), a, end, a, end, b, at(b), b]);
   }
   const above = [y1, ...WALL_ROWS_ABOVE, WALL_HEIGHT];
+  if (ends) {
+    const rows = [0, ...heights, ...above.slice(1)];
+    return wallPanels(ENDS.flatMap(([x0, x1]) => rows.slice(1).map((top, i) => [x0, rows[i]!, x1, rows[i]!, x1, top, x0, top] as const)));
+  }
   for (let i = 1; i < above.length; i++) across(above[i - 1]!, above[i]!, [-end, -flat, flat, end]);
   return wallPanels(quads);
 }
@@ -321,7 +348,8 @@ function panelGeometry(): BufferGeometry {
   // The window's parts have few vertices, over which a contact would smear.
   const bare = [...frameParts(), ...sashParts()].map((part) => shadeContacts(part, []));
   const parts = [tinted(wallGeometry(), CARRIAGE.wall), ...trimParts().map((part) => tinted(part, CARRIAGE.trim))];
-  return merged([...bare, ...parts.map((part) => shadeContacts(part, CONTACT_WALLS))]);
+  const ends = [tinted(wallGeometry(true), CARRIAGE.wall), ...trimParts(true).map((part) => tinted(part, CARRIAGE.trim))];
+  return merged([...bare, ...parts.map((part) => shadeContacts(part, CONTACT_WALLS))], ends.map((part) => shadeContacts(part, CONTACT_WALLS)));
 }
 
 /** The reveal's paint by its depth: a share of the way from the glass to the room, and its colour there. */
@@ -424,17 +452,17 @@ function sashParts(): BufferGeometry[] {
   return [tinted(mullion, CARRIAGE.trim), bar, ...catches];
 }
 
-/** Light grey metal: the wall's seams and the poster frames. */
-function trimParts(): BufferGeometry[] {
+/** Light grey metal: the wall's seams and the poster frames, of the ordinary wall or of its `ends`. */
+function trimParts(ends = false): BufferGeometry[] {
   const parts: BufferGeometry[] = [];
   // Panel seams: thin strips just proud of the wall.
   const seam = [WALL_Z, WALL_Z + 0.002] as const;
-  for (const x of SEAMS_X) parts.push(box([x - SEAM_WIDTH / 2, x + SEAM_WIDTH / 2], [0, WALL_HEIGHT], seam));
-  parts.push(box([-WALL_HALF_LENGTH, WALL_HALF_LENGTH], [SEAM_Y - SEAM_WIDTH / 2, SEAM_Y + SEAM_WIDTH / 2], seam));
+  for (const x of ends ? WIDE_SEAMS_X : SEAMS_X) parts.push(box([x - SEAM_WIDTH / 2, x + SEAM_WIDTH / 2], [0, WALL_HEIGHT], seam));
+  for (const along of ends ? ENDS : [[-WALL_HALF_LENGTH, WALL_HALF_LENGTH] as const]) parts.push(box(along, [SEAM_Y - SEAM_WIDTH / 2, SEAM_Y + SEAM_WIDTH / 2], seam));
   // Poster frames.
   const p = POSTERS;
   const z = [WALL_Z, WALL_Z + 0.01] as const;
-  for (const [cx, bottom] of posterPlaces()) {
+  for (const [cx, bottom] of posterPlaces(ends)) {
     const x0 = cx - p.width / 2 - p.frame;
     const x1 = cx + p.width / 2 + p.frame;
     const y0 = bottom - p.frame;
@@ -446,21 +474,25 @@ function trimParts(): BufferGeometry[] {
   return parts;
 }
 
-/** Centre x and bottom edge of every poster: the top row, then the two beside the window. */
-function posterPlaces(): [number, number][] {
+/**
+ * Centre x and bottom edge of every poster, and which it is: the top row, then the two beside the window,
+ * each its own. Or those of the `ends`: the row going on, from its other end again.
+ */
+function posterPlaces(ends = false): [x: number, bottom: number, poster: number][] {
   const p = POSTERS;
-  const places: [number, number][] = [];
-  for (let i = 0; i < p.rowCount; i++) places.push([(i - (p.rowCount - 1) / 2) * p.rowPitch, p.rowBottom]);
-  places.push([-p.sideX, p.sideBottom], [p.sideX, p.sideBottom]);
+  const inRow = (i: number): [number, number, number] => [(i - (p.rowCount - 1) / 2) * p.rowPitch, p.rowBottom, (i + p.rowCount) % p.rowCount];
+  if (ends) return Array.from({ length: p.wideMore }, (_, i) => [inRow(-1 - i), inRow(p.rowCount + i)]).flat();
+  const places = Array.from({ length: p.rowCount }, (_, i) => inRow(i));
+  places.push([-p.sideX, p.sideBottom, p.rowCount], [p.sideX, p.sideBottom, p.rowCount + 1]);
   return places;
 }
 
-/** The posters: one quad each, mapped to its own cell of the baked atlas. */
+/** The posters: one quad each, mapped to its cell of the baked atlas. */
 function posterGeometry(): BufferGeometry {
   const p = POSTERS;
-  const parts = posterPlaces().map(([cx, bottom], i) => {
+  const sheet = ([cx, bottom, poster]: readonly [number, number, number]): BufferGeometry => {
     const quad = new PlaneGeometry(p.width, p.height);
-    const [u0, v0, u1, v1] = posterUv(i % POSTER_COUNT);
+    const [u0, v0, u1, v1] = posterUv(poster % POSTER_COUNT);
     const uv = quad.getAttribute('uv');
     for (let k = 0; k < uv.count; k++) {
       uv.setXY(k, uv.getX(k) > 0.5 ? u1 : u0, uv.getY(k) > 0.5 ? v1 : v0);
@@ -468,8 +500,8 @@ function posterGeometry(): BufferGeometry {
     quad.translate(cx, bottom + p.height / 2, WALL_Z + 0.006);
     // Untinted, so that the posters draw with the seats' program on Low.
     return shadeContacts(tinted(quad, NEUTRAL_ALBEDO), CONTACT_WALLS);
-  });
-  return merged(parts);
+  };
+  return merged(posterPlaces().map(sheet), posterPlaces(true).map(sheet));
 }
 
 /** A point of the bench's cross-section: height, z, and its normal's. */
@@ -523,9 +555,8 @@ const SEAT_PROFILE: readonly ProfilePoint[] = (() => {
   ];
 })();
 
-/** A part of the bench: its cross-section swept along the line, the moquette's pattern square on it. */
-function sweptBench(profile: readonly ProfilePoint[]): BufferGeometry {
-  const half = BENCH.halfLength;
+/** A part of the bench: its cross-section swept along a stretch of the line, the moquette's pattern square on it. */
+function sweptBench(profile: readonly ProfilePoint[], stretch: readonly [number, number]): BufferGeometry {
   const tile = BENCH.seatWidth / MOQUETTE_TILES_PER_SEAT;
   const position: number[] = [];
   const normal: number[] = [];
@@ -535,7 +566,7 @@ function sweptBench(profile: readonly ProfilePoint[]): BufferGeometry {
   profile.forEach(([y, z, ny, nz], i) => {
     const before = profile[i - 1];
     if (before) along += Math.hypot(y - before[0], z - before[1]);
-    for (const x of [-half, half]) {
+    for (const x of stretch) {
       position.push(x, y, z);
       normal.push(0, ny, nz);
       uv.push(x / tile, along / tile);
@@ -553,8 +584,9 @@ function sweptBench(profile: readonly ProfilePoint[]): BufferGeometry {
 
 /** The bench: its leaning back with a rolled top, and its seat with a rolled front edge. */
 function seatGeometry(): BufferGeometry {
-  const parts = [tinted(sweptBench(SEAT_PROFILE), CARRIAGE.seat), tinted(sweptBench(BACK_PROFILE), CARRIAGE.seatBack)];
-  return merged(parts.map((part) => shadeContacts(part, CONTACT_WALLS)));
+  const along = (stretch: readonly [number, number]): BufferGeometry[] =>
+    [tinted(sweptBench(SEAT_PROFILE, stretch), CARRIAGE.seat), tinted(sweptBench(BACK_PROFILE, stretch), CARRIAGE.seatBack)].map((part) => shadeContacts(part, CONTACT_WALLS));
+  return merged(along([-BENCH.halfLength, BENCH.halfLength]), ENDS.flatMap(along));
 }
 
 /** The window as the sun meets it, and the bench under it (render/light/cabin.ts). */
@@ -608,17 +640,25 @@ function stainlessGeometry(): BufferGeometry {
     pole.translate(x, POLES.height / 2, WALL_Z + POLES.out);
     parts.push(pole);
   }
-  for (const out of r.rods) parts.push(rod(r.rodRadius, WALL_HALF_LENGTH, r.height, WALL_Z + out, 8));
-  parts.push(rod(r.frontRadius, WALL_HALF_LENGTH, r.height + 0.005, WALL_Z + r.front));
+  const rods = (half: number, middle: number): BufferGeometry[] => [
+    ...r.rods.map((out) => rod(r.rodRadius, half, r.height, WALL_Z + out, 8, middle)),
+    rod(r.frontRadius, half, r.height + 0.005, WALL_Z + r.front, 16, middle),
+    rod(STRAPS.railRadius, half, STRAPS.railHeight, WALL_Z + STRAPS.railOut, 16, middle),
+  ];
+  parts.push(...rods(WALL_HALF_LENGTH, 0));
   for (const x of r.brackets) parts.push(box([x - 0.006, x + 0.006], [r.height - 0.05, r.height + 0.01], [WALL_Z, WALL_Z + r.front]));
-  parts.push(rod(STRAPS.railRadius, WALL_HALF_LENGTH, STRAPS.railHeight, WALL_Z + STRAPS.railOut));
+  const steel = (part: BufferGeometry): BufferGeometry => shadeContacts(tinted(part, CARRIAGE.stainless), []);
   // The kick plate: from the floor up under the seat, a little behind its front.
-  const kick = new PlaneGeometry(b.halfLength * 2, b.cushionTop - b.cushionThickness, 1, 8);
-  kick.translate(0, (b.cushionTop - b.cushionThickness) / 2, WALL_Z + b.cushionFront - b.kickInset);
-  return merged([
-    ...parts.map((part) => shadeContacts(tinted(part, CARRIAGE.stainless), [])),
-    shadeContacts(tinted(kick, CARRIAGE.kickPlate), CONTACT_WALLS),
-  ]);
+  const kick = (half: number, middle: number): BufferGeometry => {
+    const plate = new PlaneGeometry(half * 2, b.cushionTop - b.cushionThickness, 1, 8);
+    plate.translate(middle, (b.cushionTop - b.cushionThickness) / 2, WALL_Z + b.cushionFront - b.kickInset);
+    return shadeContacts(tinted(plate, CARRIAGE.kickPlate), CONTACT_WALLS);
+  };
+  const ends = ENDS.flatMap(([x0, x1]) => {
+    const [half, middle] = [(x1 - x0) / 2, (x0 + x1) / 2];
+    return [...rods(half, middle).map(steel), kick(half, middle)];
+  });
+  return merged([...parts.map(steel), kick(b.halfLength, 0)], ends);
 }
 
 /** One strap, hanging from its pivot at the origin: a sleeve on the rail, a band and a worn triangular handle, point up. */
@@ -705,9 +745,10 @@ export function lookAtInterior(camera: PerspectiveCamera): void {
   camera.updateProjectionMatrix();
 }
 
-/** Where strap `i` hangs along the line. */
+/** Where strap `i` hangs along the line; those a wide window adds go on from the left end. */
 export function strapX(i: number): number {
-  return STRAPS.offset + (i - Math.floor(STRAPS.count / 2)) * STRAPS.spacing;
+  const place = i < STRAPS.count ? i : STRAPS.count - 1 - i;
+  return STRAPS.offset + (place - Math.floor(STRAPS.count / 2)) * STRAPS.spacing;
 }
 
 const GLASS_VERTEX = /* glsl */ `
@@ -789,6 +830,11 @@ export class Carriage {
   private readonly unit = new Vector3(1, 1, 1);
   private readonly matrix = new Matrix4();
 
+  private readonly camera: PerspectiveCamera;
+  /** The geometries with ends for a wide window, and how much of each an ordinary one draws. */
+  private readonly ended: readonly { readonly geometry: BufferGeometry; readonly ordinary: number }[];
+  private wide = false;
+
   /** `strikes`: what the wheels strike in the turnouts about a distance along the line (world/loop.ts); nothing unless given. */
   constructor(look: Look, textures: BakedTextures, camera: PerspectiveCamera, private readonly strikes: (distance: number) => readonly Strike[] | undefined = () => undefined) {
     this.object.name = 'carriage';
@@ -824,8 +870,9 @@ export class Carriage {
     this.straps = new InstancedMesh(
       strapGeometry(),
       createSurfaceMaterial(look, 'plastic', { color: CARRIAGE.strap, vertexColors: true, ...lit }),
-      STRAPS.count,
+      STRAPS.wideCount,
     );
+    this.straps.count = STRAPS.count;
     this.straps.name = 'carriage-straps';
     // They swing a little about their pivots; never cull them by the rest pose's bounds.
     this.straps.frustumCulled = false;
@@ -837,12 +884,13 @@ export class Carriage {
     this.interior.add(this.panels, this.seat, this.stainless, this.posters, this.straps);
     this.interior.add(stainlessOutline, strapsOutline);
     this.glass = glassMesh();
+    this.ended = [this.panels, this.seat, this.stainless, this.posters].map(({ geometry }) => ({ geometry, ordinary: geometry.drawRange.count }));
 
     this.strapPivots = Array.from(
-      { length: STRAPS.count },
+      { length: STRAPS.wideCount },
       (_, i) => new Vector3(strapX(i), STRAPS.railHeight - STRAPS.railRadius, WALL_Z + STRAPS.railOut),
     );
-    this.swings = Array.from({ length: STRAPS.count }, createStrapSwing);
+    this.swings = Array.from({ length: STRAPS.wideCount }, createStrapSwing);
 
     // Level, looking out of the window (-z) from across the aisle; the lens shift frames the
     // bench below and the rack and posters above.
@@ -854,6 +902,7 @@ export class Carriage {
     camera.setViewOffset(1, 1, 0, CAMERA_VIEW_SHIFT, 1, 1);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    this.camera = camera;
     this.object.add(this.interior, this.glass, camera);
     this.apply(0, 0, 0);
   }
@@ -866,12 +915,18 @@ export class Carriage {
     this.ridden.distance = distance;
     this.ridden.speed = speed;
     this.ridden.amount = amount;
+    // How far to the side the view sees, whatever the window's shape and zoom.
+    this.widen(1 / this.camera.projectionMatrix.elements[0]! > ORDINARY_VIEW_TAN);
     swayPose(distance, speed, amount, this.pose, this.strikes(distance));
     this.apply(distance, speed, amount);
   }
 
-  /** Hold still as at the start, level, the straps hanging: until {@link resume}. Allocates nothing. */
+  /**
+   * Hold still as at the start, level, the straps hanging, and without a wide window's ends, so that the
+   * glass's reflection is the same in any window: until {@link resume}. Allocates nothing.
+   */
   rest(): void {
+    this.widen(false);
     swayPose(0, 0, 0, this.pose);
     this.apply(0, 0, 0);
   }
@@ -879,6 +934,14 @@ export class Carriage {
   /** Sway again as the last {@link update} left it. */
   resume(): void {
     this.update(this.ridden.distance, this.ridden.speed, this.ridden.amount);
+  }
+
+  /** Draw the wall, the bench and all along them out to a wide window's sides, or only as far as an ordinary one sees. */
+  private widen(wide: boolean): void {
+    if (wide === this.wide) return;
+    this.wide = wide;
+    for (const { geometry, ordinary } of this.ended) geometry.setDrawRange(0, wide ? Infinity : ordinary);
+    this.straps.count = wide ? STRAPS.wideCount : STRAPS.count;
   }
 
   private apply(distance: number, speed: number, amount: number): void {
@@ -889,7 +952,7 @@ export class Carriage {
     this.object.position.set(0, -CAMERA_EYE_ABOVE_FLOOR + this.pose.heave, -CAMERA_ACROSS_AISLE - this.pose.side);
     this.object.rotation.set(this.pose.roll + this.pose.nod, 0, alongTravel(this.pose.pitch));
     const strikes = this.strikes(distance);
-    for (let i = 0; i < STRAPS.count; i++) {
+    for (let i = 0; i < this.straps.count; i++) {
       const swing = this.swings[i] as StrapSwing;
       strapSwing(distance, speed, amount, i, swing, strikes);
       this.euler.set(swing.across, 0, alongTravel(swing.along));

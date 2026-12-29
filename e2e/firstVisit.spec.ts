@@ -83,14 +83,23 @@ test.describe('on a phone', () => {
     // The menu's last sections, the weather's, the sound's and the link's, end it.
     const last = menu.locator('> :last-child');
     await expect(last.locator('#settings-share')).toHaveCount(1);
-    for (const [width, height] of [[375, 553], [667, 331], [640, 360], [320, 480]] as const) {
+    for (const [width, height] of [[375, 553], [667, 331], [640, 360], [320, 480], [280, 653], [240, 400]] as const) {
       await page.setViewportSize({ width, height });
       const size = `${width}×${height}`;
       const box = (await menu.boundingBox())!;
       expect(box.y, size).toBeGreaterThanOrEqual(8);
       expect(box.x, size).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height, size).toBeLessThan((await button.boundingBox())!.y);
-      expect((await page.locator('#controls').boundingBox())!.x, size).toBeGreaterThanOrEqual(0);
+      expect(await menu.evaluate((el) => el.scrollWidth - el.clientWidth), `nothing of the menu beside itself at ${size}`).toBeLessThanOrEqual(0);
+      // The whole bar is on the page, its buttons side by side, tall enough for a finger.
+      let end = 0;
+      for (const id of ['pause-button', 'slower-button', 'speed-value', 'faster-button', 'sound-button', 'settings-button', 'fullscreen-button']) {
+        const part = (await page.locator(`#${id}`).boundingBox())!;
+        expect(part.x, `${id} at ${size}`).toBeGreaterThanOrEqual(end);
+        end = part.x + part.width;
+        if (id !== 'speed-value') expect(part.height, `${id} at ${size}`).toBeGreaterThanOrEqual(42);
+      }
+      expect(end, size).toBeLessThanOrEqual(width);
       await menu.evaluate((el) => el.scrollTo(0, 0));
       await expect(page.locator('#settings-quality-heading'), `the menu's start at ${size}`).toBeInViewport({ ratio: 1 });
       await menu.evaluate((el) => el.scrollTo(0, el.scrollHeight));

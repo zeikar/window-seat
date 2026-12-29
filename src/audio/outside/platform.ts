@@ -1,5 +1,5 @@
 import { TRAVEL_SCREEN_X } from '../../config';
-import { BandPass, Noise, runningGain, Softener } from '../dsp';
+import { BandPass, Noise, noiseGain, runningGain, Softener } from '../dsp';
 import type { Moment } from './moment';
 import { coverAll, type Span } from './scenery';
 import { PLATFORM, type PlatformFace } from './tone';
@@ -8,6 +8,7 @@ import { Lining } from './tunnel';
 /** One platform's face along the line: the wheels' rush comes back off it, first from the side the train goes to. */
 class Face {
   private readonly noises: readonly Noise[];
+  private readonly white: number;
   private readonly bands: readonly (readonly BandPass[])[];
   private readonly softs: readonly Softener[];
   private readonly lining: Lining;
@@ -24,6 +25,7 @@ class Face {
     private readonly tone: PlatformFace,
   ) {
     this.noises = [new Noise(seed ^ 0x35a98f4d), new Noise(seed ^ 0x0b4711ef)];
+    this.white = noiseGain(rate);
     this.bands = this.noises.map(() => PLATFORM.rush.map(({ hz, q }) => new BandPass(hz, q, rate)));
     this.softs = this.noises.map(() => new Softener(tone.soft, rate));
     this.lining = new Lining(rate);
@@ -35,7 +37,7 @@ class Face {
     const toLeft = coverAll(platforms, moment.distance - TRAVEL_SCREEN_X * PLATFORM.ahead, tone.reach);
     const toRight = coverAll(platforms, moment.distance + TRAVEL_SCREEN_X * PLATFORM.ahead, tone.reach);
     if (toLeft + toRight + this.overLeft + this.overRight === 0) return;
-    const rush = runningGain(moment.speed) ** PLATFORM.growth;
+    const rush = runningGain(moment.speed) ** PLATFORM.growth * this.white;
     const leftBy = (toLeft - this.overLeft) / block;
     const rightBy = (toRight - this.overRight) / block;
     for (let i = 0; i < block; i++) {

@@ -8,7 +8,7 @@ import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
-import { loadStationFont } from './render/fonts';
+import { keepLoadingStationFont, loadStationFont } from './render/fonts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
@@ -50,7 +50,7 @@ import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { shownUnder } from './world/fireworks';
-import { MeetingWatch } from './world/meetings';
+import { MeetingWatch, openingDwell } from './world/meetings';
 import { nextStop, stopAt } from './world/line';
 import { strikesNear } from './world/loop';
 
@@ -89,9 +89,10 @@ const share = testable ? hourShare(window.location.search) : null;
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
 
 // Where the ride begins: standing at the line's first station, or, by a link to a place (`?at=`, #255), under way there;
-// a link made while the train stood at a station begins standing at it.
+// a link made while the train stood at a station begins standing at it, for as long as a train met there needs.
 const place = measuring || frozen !== null ? null : placeParam(window.location.search);
 const opening = frozen !== null ? null : place === null ? nextStop(seed, 0) : stopAt(seed, place);
+const openingStop = opening ? openingDwell(seed, opening) : 0;
 
 // The weather (#189): `?weather=auto|clear|rain`, else the rider's stored choice, else the line's own. No time passes in a frozen view, nor while
 // `?measure` runs: there `auto` is clear.
@@ -140,14 +141,15 @@ const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed. It starts standing at
-// the line's first station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere; a
-// frozen view keeps its distance.
+// the line's first station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere: there it is as
+// a ride would be, near a station braking or drawing away. A frozen view keeps its distance, at the speed of the open line.
 const engine = new Engine({
   container,
   measure: gpuOverlay,
   ride: new Ride({
     distance: frozen ?? place ?? 0,
-    ...(opening ? { startAt: opening } : {}),
+    ...(opening ? { startAt: opening, startDwell: openingStop } : {}),
+    ...(frozen !== null ? { speed: motion.initialSpeed } : {}),
     targetSpeed: motion.initialSpeed,
     stops: (after) => nextStop(seed, after),
   }),
@@ -245,7 +247,7 @@ const sound = new SoundSetting({
   load: async (lost) => {
     const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
     const { ride } = engine;
-    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null };
+    const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null, openingDwell: openingStop };
     const fireworks = { time: () => world.time, shown: () => shownUnder(look.uniforms.uStars.value), calm: () => motion.reduced };
     const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
     return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour, meeting, weather, fireworks, ...line }), onLost: lost });
@@ -316,10 +318,12 @@ const pictured = firstPicture(() => engine.frames > 0, (callback) => requestAnim
 void pictured.then(showPicture);
 watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isContextLost(), document, { lost: () => firstPaint.lost(), back: showPicture });
 
-// The station-name font (a Japanese subset) loads in the background, ready for the boards.
-loadStationFont(document.fonts).catch((error: unknown) => {
-  console.warn('window-seat: the station-name font did not load', error);
-});
+// The station-name font (a Japanese subset) loads in the background, ready for the boards, which paint
+// their names once it is there; a stopped loop draws them now.
+void keepLoadingStationFont(
+  () => loadStationFont(document.fonts),
+  (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
+).then(() => engine.redraw());
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);

@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CRUISE_SPEED, OPENING_DWELL_S, STATION_DWELL_S } from '../src/config';
+import { nextStop } from '../src/world/line';
+import { meetingAt } from '../src/world/meetings';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
@@ -580,6 +583,56 @@ test.describe('a link to here (#255)', () => {
     await expect(share).toHaveText('Link copied');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
     expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain`);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('a link made at a station (#275)', () => {
+  test.use({ viewport: SMALL_VIEWPORT });
+  const SEED = 3735928559;
+  const opened = async (page: Page, at: number): Promise<void> => {
+    await page.goto(`./?seed=${SEED}&at=${at}&weather=clear`);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(1);
+  };
+
+  test('as the train comes in, it opens braking, and stops there', async ({ page }) => {
+    const errors = collectErrors(page);
+    const station = nextStop(SEED, 41451);
+    await opened(page, 41451);
+    const { state, speed, stands, distance } = await page.evaluate(() => {
+      const h = window.__windowSeat!;
+      const { rideState: state, speed } = h;
+      for (let i = 0; i < 10 && h.rideState !== 'STOPPED'; i++) h.simulate(2, 0.1);
+      return { state, speed, stands: h.rideState, distance: h.distance };
+    });
+    // Slowly drawn frames may have brought it to its stop already.
+    expect(['BRAKING', 'STOPPED']).toContain(state);
+    expect(speed).toBeLessThan(CRUISE_SPEED * 0.6);
+    expect(stands).toBe('STOPPED');
+    expect(distance).toBe(station.stop);
+    expect(errors).toEqual([]);
+  });
+
+  test('while it stands with a train to meet, it stands until that has come and gone', async ({ page }) => {
+    const errors = collectErrors(page);
+    const station = nextStop(SEED, 41451);
+    const meeting = meetingAt(SEED, station)!;
+    expect(meeting.kind).toBe('through');
+    await opened(page, Math.round(station.stop));
+    const seen = await page.evaluate((left) => {
+      const h = window.__windowSeat!;
+      const first = { state: h.rideState, dwell: h.dwellRemaining };
+      // To the moment its front passes the window, then to our own departure.
+      h.simulate(Math.max(0, h.dwellRemaining - left), 0.1);
+      const beside = h.otherTrain.ahead;
+      h.simulate(h.dwellRemaining + 0.2, 0.1);
+      return { ...first, beside, left: h.rideState, ahead: h.otherTrain.ahead };
+    }, STATION_DWELL_S - meeting.at);
+    expect(seen.state).toBe('STOPPED');
+    expect(seen.dwell).toBeGreaterThan(OPENING_DWELL_S);
+    expect(seen.beside).toBeCloseTo(0, 0);
+    expect(seen.left).toBe('DEPARTING');
+    expect(seen.ahead).toBeNull();
     expect(errors).toEqual([]);
   });
 });

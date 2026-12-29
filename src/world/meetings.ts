@@ -1,4 +1,4 @@
-import { MEETING, OTHER_TRAIN_M } from '../config';
+import { MEETING, OPENING_DWELL_S, OTHER_TRAIN_M, STATION_DWELL_S } from '../config';
 import { hash01 } from '../sim/random';
 import { segmentIndexAt } from './biomes';
 import { segmentFeatures, type StationFeature } from './line';
@@ -13,8 +13,8 @@ import { segmentFeatures, type StationFeature } from './line';
  * - `waits`: it stands there as we come in, and leaves while we stand, on to the line we have cleared.
  *
  * All of it is a pure function of the seed, the station and how long we have stood there, so it pauses, steps and
- * freezes with the ride. The first station has none: the ride opens there with its doors about to close. Pure; no
- * Three.js.
+ * freezes with the ride. The first station has none: the ride opens there with its doors about to close. Where the
+ * ride goes by without a stop none is met but the one that waits, for no other has a place to be. Pure; no Three.js.
  */
 
 export type MeetingKind = 'through' | 'stops' | 'waits';
@@ -53,6 +53,11 @@ export function meetingAt(seed: number, station: StationFeature, reduced = false
   return null;
 }
 
+/** How long the ride stands at the station it opens at (s): briefly, but where a train is met as long as at any other stop. */
+export function openingDwell(seed: number, station: StationFeature): number {
+  return meetingAt(seed, station) ? STATION_DWELL_S : OPENING_DWELL_S;
+}
+
 /**
  * Where its front is, ahead of the station's stop point (m along the line, so it falls as the train runs), when we
  * have stood `stood` seconds. The rest of it, OTHER_TRAIN_M, is behind its front: farther along the line.
@@ -76,7 +81,7 @@ export interface StandingRide {
 export class MeetingWatch {
   /** Where its front is on the line (m); null while there is none near enough to be drawn. */
   front: number | null = null;
-  /** The meeting at the last station near. */
+  /** The meeting at the last station near; null once we have gone by without the stop it is timed for. */
   meeting: Meeting | null = null;
   /** Where the last station near has its stop point (m along the line). */
   stop = 0;
@@ -112,6 +117,8 @@ export class MeetingWatch {
         this.meeting = meetingAt(this.seed, f, reduced);
         if (!arrived && this.near(f, stood, distance) !== null) this.meeting = null;
       }
+      // Gone by without a stop: a train that moves only while we stand would be held where it is before that, on its way.
+      if (!here && distance > f.stop && this.meeting?.kind !== 'waits') this.meeting = null;
       this.stop = f.stop;
       this.stood = stood;
       this.front = this.near(f, stood, distance);

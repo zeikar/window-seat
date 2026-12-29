@@ -25,12 +25,14 @@ import {
   GAUGE_BODY_HALF_WIDTH,
   TRACK_BED_HEIGHT,
   TRAVEL_SCREEN_X,
+  VIEW_WIDEST,
   WINDOW_HALF_WIDTH_M,
 } from '../config';
 import { CARRIAGE, GOLDEN_HOUR } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
 import { getBakedTextures, POSTER_COUNT } from './bake';
-import { BENCH, Carriage, lookAtInterior, POLES, STRAPS, strapX, WINDOW } from './Carriage';
+import { BENCH, Carriage, lookAtInterior, ORDINARY_VIEW_TAN, POLES, POSTERS, STRAPS, strapX, WIDE_HALF_LENGTH, WINDOW } from './Carriage';
+import { viewZoom } from './Engine';
 import { createLook, rampLevel, shadeDiffuse } from './surface';
 
 const look = createLook(GOLDEN_HOUR);
@@ -61,7 +63,9 @@ function setup(aspect = 16 / 9): { carriage: Carriage; camera: PerspectiveCamera
   const carriage = new Carriage(look, textures, camera);
   // As the engine does on resize: the aspect changes after the carriage has framed the view.
   camera.aspect = aspect;
+  camera.zoom = viewZoom(aspect);
   camera.updateProjectionMatrix();
+  carriage.update(0, 0, 0);
   carriage.object.updateMatrixWorld(true);
   return { carriage, camera };
 }
@@ -86,6 +90,18 @@ function screenOf(carriage: Carriage, camera: PerspectiveCamera, local: Vector3)
 function horizonY(camera: PerspectiveCamera): number {
   const p = camera.getWorldPosition(new Vector3()).add(new Vector3(0, 0, -1000)).project(camera);
   return (1 - p.y) / 2;
+}
+
+/** The posters drawn: the middle and the bottom edge of each, and the atlas's cell it shows. */
+function drawnPosters(carriage: Carriage): { x: number; bottom: number; cell: string }[] {
+  const { geometry } = carriage.posters;
+  const [position, uv] = [geometry.getAttribute('position'), geometry.getAttribute('uv')];
+  const mean = (of: (i: number) => number, from: number) => [0, 1, 2, 3, 4, 5].reduce((sum, k) => sum + of(from + k) / 6, 0);
+  return Array.from({ length: Math.min(geometry.drawRange.count, position.count) / 6 }, (_, n) => ({
+    x: mean((i) => position.getX(i), n * 6),
+    bottom: Number(Math.min(...[0, 1, 2, 3, 4, 5].map((k) => position.getY(n * 6 + k))).toFixed(4)),
+    cell: `${mean((i) => uv.getX(i), n * 6).toFixed(3)},${mean((i) => uv.getY(i), n * 6).toFixed(3)}`,
+  }));
 }
 
 /** Labels down a column of the view, with repeats collapsed. */
@@ -179,6 +195,68 @@ describe('Carriage', () => {
     expect(share).toBeGreaterThan(0.43);
     const square = setup(4 / 3);
     expect(outsideShare(square.carriage, square.camera)).toBeGreaterThan(share);
+  });
+
+  // 21:9, 32:9, that with a browser's bars on two monitors, the widest view, and strips along a screen's edge.
+  for (const aspect of [21 / 9, 32 / 9, 5120 / 1290, 3840 / 945, VIEW_WIDEST, 5, 8, 30]) {
+    it(`fills the picture's sides from top to bottom at ${aspect.toFixed(2)}:1`, () => {
+      const { carriage, camera } = setup(aspect);
+      for (const x of [0.0005, 0.01, 0.03, 0.97, 0.99, 0.9995]) expect(column(carriage, camera, x), `at ${x}`).not.toContain('outside');
+      // The view out is still there, about the horizon.
+      expect(horizonY(camera)).toBeCloseTo(0.41, 3);
+      for (const x of [0.45, 0.55]) expect(hitAt(carriage, camera, x, 0.41, true)).toBeNull();
+    });
+  }
+
+  it('hangs its posters and straps on in their rhythm out to the sides of the widest view', () => {
+    const { carriage, camera } = setup(VIEW_WIDEST);
+    const row = drawnPosters(carriage).filter((p) => p.bottom === POSTERS.rowBottom);
+    const straps = Array.from({ length: carriage.straps.count }, (_, i) => strapX(i));
+    const reach = (depth: number): number => depth / camera.projectionMatrix.elements[0]!;
+    const wall = CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL;
+    for (const [what, xs, pitch, half, side] of [
+      ['posters', row.map((p) => p.x), POSTERS.rowPitch, POSTERS.width / 2, reach(wall)],
+      ['straps', straps, STRAPS.spacing, STRAPS.handleRadius, reach(wall - STRAPS.railOut)],
+    ] as const) {
+      const sorted = [...xs].sort((a, b) => a - b);
+      for (let i = 1; i < sorted.length; i++) expect(sorted[i]! - sorted[i - 1]!, what).toBeCloseTo(pitch, 5);
+      // The next one either way would hang out of sight.
+      expect(sorted[0]! - pitch + half, what).toBeLessThan(-side);
+      expect(sorted.at(-1)! + pitch - half, what).toBeGreaterThan(side);
+    }
+    // No poster hangs beside its like.
+    const along = [...row].sort((a, b) => a.x - b.x);
+    for (let i = 1; i < along.length; i++) expect(along[i]!.cell).not.toBe(along[i - 1]!.cell);
+    expect(WIDE_HALF_LENGTH).toBeGreaterThan(reach(wall));
+  });
+
+  it('draws its ends in a wide window alone, and never in the reflection at rest', () => {
+    const { carriage, camera } = setup(21 / 9);
+    const drawn = () => [carriage.panels, carriage.seat, carriage.stainless, carriage.posters].map((m) => Math.min(m.geometry.drawRange.count, m.geometry.getAttribute('position').count)).concat(carriage.straps.count);
+    const shape = (aspect: number) => {
+      camera.aspect = aspect;
+      camera.zoom = viewZoom(aspect);
+      camera.updateProjectionMatrix();
+      carriage.update(0, 0, 0);
+      return drawn();
+    };
+    const ordinary = shape(16 / 9);
+    expect(shape(21 / 9)).toEqual(ordinary);
+    // Nothing of an ordinary window's carriage lies past the old wall's end, and it reaches as far as such a window sees.
+    const position = carriage.panels.geometry.getAttribute('position');
+    let far = 0;
+    for (let i = 0; i < ordinary[0]!; i++) far = Math.max(far, Math.abs(position.getX(i)));
+    expect(far).toBe(BENCH.halfLength);
+    expect(BENCH.halfLength).toBeGreaterThan(ORDINARY_VIEW_TAN * (CAMERA_ACROSS_AISLE + CARRIAGE_WALL_LATERAL));
+    const wide = shape(32 / 9);
+    wide.forEach((count, i) => expect(count).toBeGreaterThan(ordinary[i]!));
+    carriage.rest();
+    expect(drawn()).toEqual(ordinary);
+    carriage.resume();
+    expect(drawn()).toEqual(wide);
+    // It costs a wide window little.
+    const triangles = (counts: number[]) => counts.slice(0, 4).reduce((a, b) => a + b, 0) / 3;
+    expect(triangles(wide) - triangles(ordinary)).toBeLessThan(1500);
   });
 
   it('has an interior close-up reference view: the bench, a grab pole and the kick plate fill most of it', () => {
@@ -422,23 +500,20 @@ describe('Carriage', () => {
     expect(luma(shade(CARRIAGE.wall, 0.05))).toBeLessThan(luma(lit) * 0.8);
   });
 
-  it('maps every poster to its own cell of the baked atlas', () => {
+  it('maps every poster to its own cell of the baked atlas; a wide window has more of the row’s', () => {
     const { carriage } = setup();
     const uv = carriage.posters.geometry.getAttribute('uv');
-    const cells = new Set<string>();
-    for (let i = 0; i < uv.count; i += 6) {
-      let u = 0;
-      let v = 0;
-      for (let k = 0; k < 6; k++) {
-        u += uv.getX(i + k) / 6;
-        v += uv.getY(i + k) / 6;
-        expect(uv.getX(i + k)).toBeGreaterThanOrEqual(0);
-        expect(uv.getX(i + k)).toBeLessThanOrEqual(1);
-      }
-      cells.add(`${u.toFixed(3)},${v.toFixed(3)}`);
+    for (let i = 0; i < uv.count; i++) {
+      expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
+      expect(uv.getX(i)).toBeLessThanOrEqual(1);
     }
-    expect(cells.size).toBe(uv.count / 6);
-    expect(cells.size).toBeLessThanOrEqual(POSTER_COUNT);
+    const cells = (of: Carriage) => new Set(drawnPosters(of).map((p) => p.cell));
+    expect(drawnPosters(carriage)).toHaveLength(POSTERS.rowCount + 2);
+    expect(cells(carriage).size).toBe(POSTERS.rowCount + 2);
+    expect(cells(carriage).size).toBeLessThanOrEqual(POSTER_COUNT);
+    const wide = setup(VIEW_WIDEST).carriage;
+    expect(drawnPosters(wide)).toHaveLength(uv.count / 6);
+    expect(cells(wide)).toEqual(cells(carriage));
   });
 
   it('sways with speed, holds still at rest or with sway off, and never turns its heading', () => {

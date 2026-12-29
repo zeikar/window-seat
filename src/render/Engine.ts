@@ -13,6 +13,7 @@ import {
   GPU_TIMER_WINDOW,
   MAX_DT_S,
   TONE_MAPPING,
+  VIEW_WIDEST,
 } from '../config';
 import type { Palette } from '../palette';
 import { Ride, type RideState } from '../sim/Ride';
@@ -609,8 +610,9 @@ export class Engine {
 
   /**
    * Match the viewport: drawing-buffer size, pixel ratio (the device's, capped by the preset
-   * and DPR_CAP, and by MAX_DRAWN_PIXELS in a large window), camera aspect and the HDR targets (resized in place, so their memory is
-   * reallocated only here).
+   * and DPR_CAP, and by MAX_DRAWN_PIXELS in a large window), camera aspect (a window wider
+   * than VIEW_WIDEST sees no more to the sides, and less above and below) and the HDR targets
+   * (resized in place, so their memory is reallocated only here).
    */
   private resize(): void {
     const width = window.innerWidth;
@@ -622,6 +624,7 @@ export class Engine {
     this.chain?.setSize(width, height, pixelRatio);
     this.onViewport?.(width, height, pixelRatio);
     this.camera.aspect = width / height;
+    this.camera.zoom = viewZoom(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.sun?.fit(this.camera);
   }
@@ -723,6 +726,11 @@ export class Engine {
  */
 function createRenderer(): WebGLRenderer {
   return new WebGLRenderer({ antialias: true, depth: true });
+}
+
+/** The camera's zoom in a window of an aspect: past VIEW_WIDEST its sides stand still. */
+export function viewZoom(aspect: number): number {
+  return Math.max(1, aspect / VIEW_WIDEST);
 }
 
 /** A look the engine writes over and the post chain reads. */
