@@ -4,7 +4,7 @@ import { nextStop } from '../src/world/line';
 import { meetingAt } from '../src/world/meetings';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { postersPrinted, SMALL_VIEWPORT } from './views';
 
 // The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
 // Speeds are in m/s on the debug handle; the label shows km/h.
@@ -474,6 +474,7 @@ test('the sound is off until its button or M turns it on; it is kept, and comes 
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: s });
       document.dispatchEvent(new Event('visibilitychange'));
     }, state);
+  await postersPrinted(page);
   await show('hidden');
   const left = await ride();
   await expect.poll(async () => (await ride()).gone, RENDER_WAIT).toBeGreaterThan(left.gone + 1);
@@ -1048,6 +1049,7 @@ test.describe('reduced motion', () => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('./?seed=7');
     await started(page);
+    await postersPrinted(page);
     await page.keyboard.press('Space');
     expect((await ride(page)).paused).toBe(true);
     const full = await nearPoles(page);

@@ -1019,18 +1019,34 @@ export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
 export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
 
 /**
- * The ad posters' small palette: fictional, abstract advertising (colour blocks, simple
- * shapes and bars standing in for text). The baked posters paint only with these.
+ * The advertisements' inks (render/posters/sheets.ts): a table for each sheet, and `print`, what all of
+ * them share. The whitest paper stays a step under white, so that no sheet outshines the view.
  */
 export const POSTER = {
-  /** Poster backgrounds: pale papers. */
-  paper: [0xfffaf0, 0xe6f1fb, 0xfdeef0, 0xebf6ea, 0xfff3cf],
-  /** Bold blocks and shapes. */
-  accent: [0xe65a4e, 0xf2973b, 0xf4cd47, 0x58b66f, 0x2ea39c, 0x3b7bd3, 0x7a66c6, 0xee86a9],
-  /** Bars standing in for text: a dark headline ink and a lighter body ink. */
-  ink: [0x323c5a, 0x8a90a8],
-  /** Light parts of a picture: a sun's core, a cup's highlight, white bars. */
-  light: 0xffffff,
+  /** The film over every sheet, its lamp-side gloss and its shaded edges, a printer's black and the search box's grey. */
+  print: { film: 0xe9e4d6, gloss: 0xffffff, edge: 0x3a3548, black: 0x25242c, white: 0xf6f3ea, box: 0xc9c6bf },
+  fireworks: { top: 0x101b42, low: 0x3a3a7c, hill: 0x0b1230, river: 0x1b2a5e, gold: 0xf6c65b, coral: 0xee7a5c, blue: 0xa9d3ee, core: 0xfff3cf, type: 0xf7f3ea },
+  dayTicket: { ground: 0x3f9a63, deep: 0x33855a, pale: 0x63b27c, card: 0xf7efd7, cardEdge: 0xcdbf97, wave: 0xecd9b4, band: 0xe28268, ink: 0x2a3b35, type: 0xf7f4e8, rail: 0x276b47 },
+  manners: { paper: 0xeff1e8, ink: 0x2f3532, body: 0x3a332c, back: 0x5c4c3c, wing: 0xb4cfc0, vein: 0x7f9d90, phone: 0x59697a, phoneEdge: 0x455361, screen: 0x3a4653, rule: 0x5aa06a, ground: 0xdbe3d3 },
+  onsen: { high: 0xe79a7d, low: 0xf9d7a4, disc: 0xfff0c9, far: 0xb08f9f, near: 0x86708f, wood: 0x5d5570, water: 0x7fae9f, waterPale: 0xb9d8c4, waterDeep: 0x4f8580, rock: 0x4a4a52, rockTop: 0x6d6b72, rockFoot: 0x34343d, bucket: 0xd6a063, bucketDark: 0xa06f3e, hoop: 0xc9b27a, steam: 0xfdf1e2, type: 0xfbf6ea, ink: 0x3b2a26 },
+  weekly: { paper: 0xf4f1e8, ink: 0x22222a, blue: 0x2456a6, red: 0xd0402f, yellow: 0xf6d446, rule: 0xa9a59b, white: 0xf9f5ea, pink: 0xf6dcd2, sky: 0xd6e6f2, beetle: 0x3b241c, beetleTop: 0x7a4a33 },
+  cramSchool: { ground: 0xfbd23c, step: 0xf1a92c, riser: 0xd98a1f, band: 0x1f4fa3, white: 0xf9f6ea, leaf: 0xfaf6e6, leafTop: 0xd9483a, shaft: 0x3f9a63, shaftDark: 0x2c7a4c, wood: 0xf0d2a0, lead: 0x3a3a40 },
+  barleyTea: { ground: 0xd3eaec, ripple: 0xbcdde1, tea: 0xb5692a, teaDeep: 0x7c3f17, teaPale: 0xdb9a4c, glass: 0xf4fbfa, glassEdge: 0x86b4bc, ice: 0xfbf3e2, ink: 0x4a2a17, label: 0x34508c, cap: 0x3b7a5c, white: 0xf6f4ea },
+  ramune: { ground: 0x2f8fd6, deep: 0x2579bd, bottle: 0xa9e0d2, edge: 0x5fb7a7, dark: 0x3f978c, marble: 0xe8fbff, white: 0xf8f7ef, label: 0x2a6fb4, cap: 0x57b9c9 },
+  clinic: { paper: 0xf3f4ec, green: 0x4fae8b, pale: 0xdcefe4, ink: 0x33505a, soft: 0x7d949a, bird: 0x2d4257, breast: 0xf6f3ea, throat: 0xc9694f, slope: 0xa9d6bd, white: 0xf8f8f0 },
+  creditBank: { ground: 0xf7ecd2, table: 0xecdab4, tin: 0xe2704a, tinDark: 0xb9502f, tinPale: 0xf0936c, band: 0xf7e3b8, gold: 0xd9b45a, goldDark: 0xa98436, silver: 0xb9bcc4, silverDark: 0x888d99, pencil: 0xf1c232, pencilDark: 0xcb9a1d, wood: 0xecd0a2, lead: 0x3a3a40, ink: 0x1f5a4a },
+  museum: { paper: 0xf1f2ed, glass: 0x9fc4cf, stroke: 0x2f64ad, tag: 0xdfe8ea, tagEdge: 0xb4c6cc, thread: 0x9aa3a6, veil: 0xe2e8e7, ink: 0x2e3338, fish: 0xd4573f },
+  farmShop: { yellow: 0xfbdc4e, box: 0xf8f4e4, red: 0xd9362b, green: 0x3d8f45, deep: 0x2b6b35, leaf: 0x6fb14f, maize: 0xf5c33a, maizeDark: 0xd99a20, tomato: 0xdf4a35, tomatoDark: 0xb5311f, melon: 0x4f9a4b, melonDark: 0x24552d, melonFlesh: 0xe4544e, rind: 0xe5eec6, plum: 0x57407c, plumDark: 0x382755, peach: 0xf5b49a, peachDark: 0xe37f74, ink: 0x2a2a2a, seed: 0x2d2522 },
+  flats: { high: 0x233d63, low: 0x5d84ab, wall: 0xe9e2d5, shade: 0xb3aeae, deep: 0x7d7f8d, pane: 0x5c7391, lamp: 0xf8d98a, gold: 0xf0cd84, type: 0xf7f4ec, roof: 0xd8d2c6, floor: 0x5b6579, hedge: 0x3f5d5a, umbrella: 0x9c3d45 },
+  drivingSchool: { high: 0x59b7e6, low: 0xb9e2ee, sea: 0x3b8fc9, road: 0x4b5260, dash: 0xf4f1e6, grass: 0x7cc35b, grassDark: 0x5ca446, white: 0xf6f4ec, edge: 0x173a66, tag: 0xf58a2c, car: 0xf3f2ec, carShade: 0xc3cad3, pane: 0x4d7ea8, paneTop: 0x8fc0dc, tyre: 0x2b2d35, stripe: 0x2f8f63, cone: 0xec6a33 },
+  paperbacks: { high: 0xb0a0c8, low: 0xf6cfa0, ground: 0x7b6a92, groundDark: 0x5f5179, cover: 0x1f6570, coverPale: 0x35868c, spine: 0x174c57, page: 0xf8efdc, pageEdge: 0xd9c8a6, rail: 0xf6e2bb, ribbon: 0xc9503f, tower: 0xf5ece0, beam: 0xffe7b0, ink: 0x2b2a3c },
+  stampRally: { card: 0xf8edd0, grid: 0xe0cfa6, vermilion: 0xd6503f, indigo: 0x35538f, green: 0x3f8d5e, empty: 0xc2ae86, flesh: 0xe4544e, rind: 0x2f7d43, rindPale: 0xdcebbd, seed: 0x2d2522, ink: 0x3a2d28 },
+  beach: { high: 0x3fa3e0, low: 0xbfe6f5, sea: 0x1f86bf, shore: 0x7fd0d8, surf: 0xf6f8f2, sand: 0xf0dcae, sandDark: 0xdcc28c, red: 0xe2574c, white: 0xf7f4ea, stop: 0x35333d, stopRed: 0xb8423a, cloud: 0xf7f8f4, cloudShade: 0xc4def0, navy: 0x1d3c63 },
+  wagashi: { ground: 0x1f2d4d, groundPale: 0x2d3f66, plate: 0xdfe7e6, plateEdge: 0xa9b9bf, jelly: 0x5a2b2e, jellyTop: 0x74393b, jellySide: 0x431d22, wet: 0xd79a9c, leaf: 0x5e9a5b, leafPale: 0x8fbd77, type: 0xf5f1e6 },
+  newspaper: { paper: 0xe9e5d8, ink: 0x2a2a2a, grey: 0xa9a69d, pale: 0xcfcbbf, red: 0xc23b32, clear: 0xf1ede1, night: 0x3a3a40, white: 0xf5f1e6 },
+  mosquitoCoil: { high: 0x3f3a68, low: 0x8a7aa6, coil: 0x2f5a45, coilPale: 0x4a7f62, coilDark: 0x1f3d30, ember: 0xff7a3d, ash: 0xc9c1bb, smoke: 0xefe9f2, type: 0xfbf1d9, ink: 0x2f5a45, tray: 0x37325c },
+  space: { paper: 0xf4f3ec, ink: 0x23262b, dash: 0xb2b8bf, soft: 0x6f757d, green: 0x3f9a63, pin: 0xcf4a3a, pinDark: 0x9c3227 },
+  tatami: { old: 0xd9b970, oldDark: 0xc7a45b, fresh: 0x8fb36a, freshDark: 0x7ba258, cloth: 0x2f3d4a, clothPale: 0x51657a, ink: 0x26302a, type: 0xf3efe2 },
 } as const;
 
 /**
@@ -1287,8 +1303,8 @@ export const VENDING = {
 } as const;
 
 /** A palette colour (sRGB `0xRRGGBB`) as a CSS colour, for Canvas2D painting. */
-export function canvasColor(color: number): string {
-  return cssRgb(color);
+export function canvasColor(color: number, opacity = 1): string {
+  return cssRgb(color, opacity);
 }
 
 /**

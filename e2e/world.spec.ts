@@ -3,7 +3,7 @@ import { CAMERA_ACROSS_AISLE, WIRE_ATTACH_HEIGHTS } from '../src/config';
 import { TREE_KINDS } from '../src/world/forests';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, SMALL_VIEWPORT, waitFrames } from './views';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
 // the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
@@ -23,6 +23,8 @@ const collectErrors = (page: Page): string[] => {
 
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
+  await waitFrames(page, 1);
 }
 
 /** Pixels at fractions of the canvas from the top left, all from one drawn frame. */

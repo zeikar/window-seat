@@ -26,7 +26,7 @@ You sit in the window seat of a two-car local train somewhere in rural Japan, an
 - **A place, not props.** The countryside is laid out the way land is used, before anything stands on it: roads and farm tracks, irrigation ditches, paddy blocks and their levees, then a hamlet's lanes, lots, gardens, walls and hedges, and only then houses, trees and props in the places that layout made. Nothing is scattered over an open field. A better house generator can't fix a house standing alone on grass; a village generator can.
 - **One hour at a time, each done beautifully.** Golden hour over paddies and a farming hamlet is drawn first, then a high summer afternoon, and only then does the day pass between them. An hour is accepted by eye while it is held still, before anything moves into or out of it.
 - **Japanese by detail.** Sagging power lines, crossing lights, vending machines, kanji station boards, flooded paddies reflecting the sky. The detail carries the setting, not a flag or a famous landmark.
-- **Original art only.** Everything is procedural or made for this repo, apart from open-licence fonts recorded in the README (the station-name font subset). Stations and towns are fictional.
+- **Original art only.** Everything is procedural or made for this repo, apart from open-licence fonts recorded in the README (subsets for the station names and the carriage's advertisements). Stations, towns and everything advertised are fictional.
   - VISION.md forbids copying from an anime, a game or a real railway. This plan goes further and also excludes open-licence image data: no third-party textures, models, HDRIs (CC0 ones included), LUTs or noise textures (blue noise included), and no game assets.
   - Reference titles (modern anime open-world games, anime films) are for mood and quality only, never copied 1:1, and no reference screenshots are committed.
   - The one exception is the art targets (section 6): concept frames made for this repo from its own screenshots. They are references to compare against, never loaded or shipped by the app, and the prompts that make them describe qualities (light, colour, density, line), never a title, a studio or an artist.
@@ -303,6 +303,7 @@ Four presets scale the look. One table in `config.ts` holds every per-preset fla
 | Water reflection | env only | planar ¼ res (far + sky) | planar ½ res (+ middle band) | planar ½ res (+ vegetation) |
 | Grass / rice | shader rows (today) | to 50 m | to 100 m | to 150 m, denser |
 | Trees | solid crown masses | alpha cards + wind | same | + denser foliage |
+| Advertisements (width of each, texels) | 240 | 336 | 432 | 576 |
 
 "Same" and "+" read from the column to the left. CA is chromatic aberration. Planar water reflections (#63) are deferred until after #71's sign-off and may be dropped: until then High and Ultra draw the environment reflection, and the table keeps their row as the intended scaling. A raymarched cloud layer (#61) was planned for High and Ultra and is dropped: every preset draws the painted sky (#134). Render scale = the DPR cap: each preset renders at `min(devicePixelRatio, DPR cap)` × the CSS size, with no separate scale factor. #46's Low path is (b), the HDR target plus the final pass, if it costs no more than 8% over the baseline, otherwise (a), direct to the canvas with canvas MSAA and no post. #46 measured (b) at about 24% (p50 and p90) over the baseline on SwiftShader, so Low draws direct (a): every material tone maps and encodes sRGB itself, and the sky dithers its own gradient. Medium and up draw through the HDR target. Both candidates' numbers are in `e2e/budgets.ts`.
 
@@ -336,7 +337,8 @@ Definitions the budgets use:
 ### Coordinates and the moving window
 
 - The camera sits at the origin inside the carriage and looks along the train's side. Only the world moves.
-- The carriage fills the picture at any shape of window (#278). A wide one, from about 3.2:1, has more of the wall, the bench, the racks, the straps and the posters at each side; an ordinary one draws none of it. The view opens to 4.2:1 (`VIEW_WIDEST`), a little more than a browser's window on a 32:9 monitor. A still wider strip shows no more to the sides, and less above and below.
+- The carriage fills the picture at any shape of window (#278). A wide one, from about 3.2:1, has more of the wall, the bench, the racks, the straps and the advertisements at each side; an ordinary one draws none of it. The view opens to 4.2:1 (`VIEW_WIDEST`), a little more than a browser's window on a 32:9 monitor. A still wider strip shows no more to the sides, and less above and below.
+- **The advertisements** (#285, `render/posters/`) are 22 sheets of one summer of the line's own country, drawn and set in Japanese by code at the start, on Canvas2D: a fireworks night, the railway's day ticket and its notices, an inn, a weekly, a barley tea, a clinic. Everything on them is made up, no person is drawn, and none gives a telephone number or a web address. An ordinary window shows the lower half of the row over it, so what a sheet is and who sells it stands there, whole; the rack and the strap rail lie one behind the other as the eye sees them, and the poles in the row's gaps, so that nothing crosses the type. The line's seed hangs them (`hang.ts`): every place has a sheet of its own, out to the widest window, and beside each other hang no two of a kind or of a tone. They share one texture, sized by the preset (`posters` in the table of presets). It holds small wordless sheets from the first frame; once the three faces have come they are printed in idle moments, a sheet or a few at a time, and go up in one upload. Where a face does not come they stay without words, at full size, and it is asked for again as the station names' is.
 - The train travels towards frame left (`TRAVEL_SCREEN_X` in config.ts). The streamed world is laid out with the line running towards +x, as the generator describes it, and drawn as its mirror image (the world group's `scale.x = -1`; three.js turns the faces' winding for a negative determinant). Text is counter-mirrored where it is painted: the boxes the name boards' and vending machines' faces sit on run their `u` along −x, and the name board puts the next station on its left, towards the direction of travel. Whatever moves with the direction of travel (the carriage's pitch, the straps' swing along the line, the clouds' sway) takes its sign from the same constant; the sun keeps its place on screen.
 - The train's distance along the line is a float64 `number` on the CPU. Chunk positions are computed on the CPU as `chunk start - train distance` before reaching the GPU, so float32 never sees large values.
 - The line's heading stays fixed in camera space: the carriage always points the same way and the world is laid out along a path whose curves show only as the near ground curving away. (Elsewhere's slow heading drift turned its "fixed" backdrop and was removed; don't repeat it.)
@@ -439,7 +441,7 @@ Definitions the budgets use:
 ```text
 index.html               # The page's head, its first paint, and the words where there is no picture
 public/                  # Shipped as it is: the share card and the sitemap
-scripts/                 # Build time: the first paint's colours, the base-path check, the font subset; and the survey ride
+scripts/                 # Build time: the first paint's colours, the base-path check, the font subsets; and the survey ride
 src/
 ├── main.ts              # Bootstrap: wires the engine to the UI
 ├── config.ts            # Speeds, distances, chunk length, timings, DPR cap, the quality preset table
@@ -676,7 +678,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 - [ ] With reduced motion set, the ride starts slower without sway.
 - [ ] The aspect ratio is correct after resizing, and the carriage fills a window of any shape.
 - [ ] After 30 minutes, heap, frame time and renderer resource counts have not drifted.
-- [ ] Asset paths, including the font subset, resolve at `https://zeikar.dev/window-seat/`.
+- [ ] Asset paths, including the font subsets, resolve at `https://zeikar.dev/window-seat/`.
 - [ ] No house, tree or vending machine stands on open field cover, and every house fronts a lane or road.
 - [ ] Each quality preset stays within its frame budget at the reference views.
 - [ ] The quality preset is picked automatically and can be overridden.

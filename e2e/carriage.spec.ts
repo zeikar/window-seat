@@ -10,6 +10,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
+import { postersPrinted } from './views';
 
 const SEED = 7;
 
@@ -30,13 +31,9 @@ const AT = {
     [0.01, 0.4],
     [0.99, 0.4],
   ],
-  /** The ad posters along the top, cut off by the top of the view (poster centres). */
-  posters: [
-    [0.221, 0.01],
-    [0.5, 0.01],
-    [0.639, 0.01],
-    [0.779, 0.01],
-  ],
+  /** The four advertisements in the middle of the row along the top, cut off by the top of the view: their centres, and rows of the picture through them. */
+  posters: [0.2915, 0.4305, 0.5695, 0.7085],
+  posterRows: [0.012, 0.024, 0.036, 0.048, 0.06],
   /** The bench, off its seams: the backrest, the cushion in the shade by the window's end, and in the sun. */
   backrest: [0.57, 0.72],
   cushion: [0.97, 0.88],
@@ -130,8 +127,10 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     if (msg.type() === 'error' || /webgl|shader|three\./i.test(text)) problems.push(`${msg.type()}: ${text}`);
   });
 
-  await page.goto('./?time=golden');
+  // The line's seed hangs the advertisements.
+  await page.goto(`./?time=golden&seed=${SEED}`);
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
+  await postersPrinted(page);
   expect(await page.evaluate(() => [window.__windowSeat!.width, window.__windowSeat!.height])).toEqual([1280, 720]);
 
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
@@ -144,14 +143,13 @@ test('a commuter-car interior frames a big window onto the moving view', async (
   const [sky, ...interior] = await samples(page, [
     [0.5, horizonY - 0.02],
     ...AT.wall,
-    ...AT.posters,
     AT.backrest,
     AT.cushion,
     AT.sunlit,
     AT.kickPlate,
     AT.pole,
   ]);
-  const [wallL, wallR, p1, p2, p3, p4, backrest, cushion, sunlit, kick, pole] = interior as Pixel[];
+  const [wallL, wallR, backrest, cushion, sunlit, kick, pole] = interior as Pixel[];
 
   // Through the window, just above the horizon: the warm sky.
   expect(sky![0], `sky ${sky}`).toBeGreaterThan(sky![2]!);
@@ -171,10 +169,21 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     expect(Math.abs(p![0] - p![1]), `${name} ${p}`).toBeLessThan(15);
   }
 
-  // The ads along the top: colourful, and not all the same.
-  const posters = [p1, p2, p3, p4] as Pixel[];
-  expect(posters.filter((p) => chroma(p) > 60).length, JSON.stringify(posters)).toBeGreaterThanOrEqual(2);
-  expect(new Set(posters.map((p) => p.slice(0, 3).join())).size).toBeGreaterThanOrEqual(3);
+  // The advertisements along the top, by their lower parts: large type or a picture on each, some colour among
+  // them, no two alike, and all of them darker than the sky.
+  const across = Array.from({ length: 25 }, (_, i) => (i - 12) * 0.004);
+  const sheets: Pixel[][] = [];
+  for (const x of AT.posters) sheets.push(await samples(page, AT.posterRows.flatMap((y) => across.map((dx) => [x + dx, y] as const))));
+  const looks = sheets.map((pixels) => {
+    const lumas = pixels.map(luma).sort((a, b) => a - b);
+    return { mean: Math.round(lumas.reduce((sum, l) => sum + l, 0) / lumas.length), range: Math.round(lumas.at(-4)! - lumas[3]!), chroma: Math.max(...pixels.map(chroma)) };
+  });
+  for (const look of looks) {
+    expect(look.range, JSON.stringify(looks)).toBeGreaterThan(55);
+    expect(look.mean, JSON.stringify(looks)).toBeLessThan(luma(sky!));
+  }
+  expect(looks.filter((look) => look.chroma > 60).length, JSON.stringify(looks)).toBeGreaterThanOrEqual(2);
+  expect(new Set(sheets.map((pixels) => pixels.join())).size).toBe(sheets.length);
 
   // The bench: deep blue moquette, darker than the sky; the cushion catches more light than the
   // backrest.
@@ -211,7 +220,7 @@ test('a commuter-car interior frames a big window onto the moving view', async (
   // Riding on, the interior holds still on screen (it rides with the camera) while the view
   // through the window moves against it: the body's roll and the rail-joint knock move the
   // horizon.
-  const still: [number, number][] = [...AT.wall, ...AT.posters, AT.backrest, AT.cushion, AT.kickPlate, AT.pole].map(
+  const still: [number, number][] = [...AT.wall, ...AT.posters.map((x): [number, number] => [x, 0.03]), AT.backrest, AT.cushion, AT.kickPlate, AT.pole].map(
     ([x, y]) => [x, y],
   );
   const before = await samples(page, still);

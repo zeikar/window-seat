@@ -25,6 +25,7 @@ import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './rend
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import type { LiveHour } from './render/LiveHour';
+import type { Posters } from './render/posters/Posters';
 import type { Sky } from './render/Sky';
 import type { World, WorldStats } from './render/World';
 import type { RideState, StopTarget } from './sim/Ride';
@@ -102,6 +103,8 @@ export interface DebugHandle {
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
   readonly bakeTimes: BakeTimes;
+  /** The carriage's advertisements (render/posters/): whether they hang with their words, at the preset's size, how wide those that hang are (texels), and which hangs where. */
+  readonly posters: { readonly printed: boolean; readonly texels: number; readonly sheets: readonly string[] };
   /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
   readonly distance: number;
   readonly speed: number;
@@ -460,6 +463,7 @@ export function installDebugHandle(
   day?: PassingDay,
   dayHours: readonly Hour[] = [],
   weather?: WeatherClock,
+  posters?: Posters,
 ): void {
   const frameTargets = trackFrameTargets(engine.renderer);
   const shadowCalls = trackShadowCalls(engine.renderer);
@@ -550,6 +554,9 @@ export function installDebugHandle(
     },
     get bakeTimes() {
       return bakeTimes();
+    },
+    get posters() {
+      return { printed: posters?.printed ?? false, texels: posters?.hungTexels ?? 0, sheets: posters?.sheets ?? [] };
     },
     get distance() {
       return engine.ride.distance;

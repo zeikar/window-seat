@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT, watchProblems } from './views';
+import { postersPrinted, SMALL_VIEWPORT, watchProblems } from './views';
 
 // The hour changed while riding (#152; src/render/LiveHour.ts): the frozen frame it leaves is the
 // one a page loaded at that hour draws, pixel for pixel, and nothing is made for it on the GPU.
@@ -15,6 +15,7 @@ const QUALITIES = ['low', 'medium'] as const;
 async function open(page: Page, quality: string, hour: number): Promise<void> {
   await page.goto(`./?seed=7&freeze=500&quality=${quality}&sky=${hour}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+  await postersPrinted(page);
 }
 
 /** The frame's digest once it has held still for a few frames (the far scenery is painted over the first ones). */
@@ -34,6 +35,7 @@ const still = (page: Page): Promise<string> =>
 const openIn = async (page: Page, quality: string, weather: string): Promise<void> => {
   await page.goto(`./?seed=7&freeze=500&quality=${quality}&time=day&weather=${weather}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+  await postersPrinted(page);
 };
 const turn = async (page: Page, weather: 'clear' | 'rain'): Promise<void> => {
   await page.evaluate((to) => window.__windowSeat!.setWeather(to), weather);

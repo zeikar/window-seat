@@ -30,7 +30,9 @@ import {
 } from '../config';
 import { CARRIAGE, GOLDEN_HOUR } from '../palette';
 import { AXLE_OFFSETS, railJointBump } from '../sim/sway';
-import { getBakedTextures, POSTER_COUNT } from './bake';
+import { getBakedTextures } from './bake';
+import { POSTER_PLACES } from './posters/hang';
+import { SHEET_FOLD, SHEET_HEIGHT } from './posters/print';
 import { BENCH, Carriage, lookAtInterior, ORDINARY_VIEW_TAN, POLES, POSTERS, STRAPS, strapX, WIDE_HALF_LENGTH, WINDOW } from './Carriage';
 import { viewZoom } from './Engine';
 import { createLook, rampLevel, shadeDiffuse } from './surface';
@@ -174,7 +176,7 @@ describe('Carriage', () => {
     expect(labels[labels.length - 1]).toBe('carriage-stainless');
     expect(labels.filter((l) => l === 'outside')).toHaveLength(1);
     // The ads run along the whole top of the view.
-    for (const x of [-1.2, 0, 0.6, 1.2]) {
+    for (const x of [-1.5, -0.3, 0.3, 0.9]) {
       const p = screenOf(carriage, camera, new Vector3(x, 2.3, -CARRIAGE_WALL_LATERAL));
       expect(hitAt(carriage, camera, p.x, 0.01)?.name, `poster at ${x}`).toBe('carriage-posters');
     }
@@ -500,7 +502,7 @@ describe('Carriage', () => {
     expect(luma(shade(CARRIAGE.wall, 0.05))).toBeLessThan(luma(lit) * 0.8);
   });
 
-  it('maps every poster to its own cell of the baked atlas; a wide window has more of the row’s', () => {
+  it('maps every poster to its own cell of their texture, a wide window’s too', () => {
     const { carriage } = setup();
     const uv = carriage.posters.geometry.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) {
@@ -510,10 +512,24 @@ describe('Carriage', () => {
     const cells = (of: Carriage) => new Set(drawnPosters(of).map((p) => p.cell));
     expect(drawnPosters(carriage)).toHaveLength(POSTERS.rowCount + 2);
     expect(cells(carriage).size).toBe(POSTERS.rowCount + 2);
-    expect(cells(carriage).size).toBeLessThanOrEqual(POSTER_COUNT);
     const wide = setup(VIEW_WIDEST).carriage;
     expect(drawnPosters(wide)).toHaveLength(uv.count / 6);
-    expect(cells(wide)).toEqual(cells(carriage));
+    expect(cells(wide).size).toBe(POSTER_PLACES);
+  });
+
+  it('shows the lower half of the row over an ordinary window, down to its foot, with nothing across it: the poles stand in its gaps', () => {
+    const { carriage, camera } = setup();
+    const bottom = POSTERS.rowBottom;
+    const fold = bottom + POSTERS.height * (1 - SHEET_FOLD / SHEET_HEIGHT);
+    for (const cx of [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5]) {
+      for (const across of [-0.46, -0.2, 0, 0.2, 0.46]) {
+        for (const y of [bottom + 0.005, (bottom + fold) / 2, fold - 0.004]) {
+          const at = screenOf(carriage, camera, new Vector3(cx + across * POSTERS.width, y, -CARRIAGE_WALL_LATERAL));
+          expect(at.y, `${y}`).toBeGreaterThan(0);
+          expect(hitAt(carriage, camera, at.x, at.y)?.name, `${cx} ${across}, ${y}`).toBe('carriage-posters');
+        }
+      }
+    }
   });
 
   it('sways with speed, holds still at rest or with sway off, and never turns its heading', () => {

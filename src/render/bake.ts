@@ -10,13 +10,13 @@ import {
   RepeatWrapping,
   RGBAFormat,
   SRGBColorSpace,
+  Texture,
   UnsignedByteType,
 } from 'three';
 import {
   BAKE_SEED,
-  POSTER_SEED,
 } from '../config';
-import { ALBEDO, FOREST, POSTER, VENDING, VILLAGE } from '../palette';
+import { ALBEDO, FOREST, VENDING, VILLAGE } from '../palette';
 import { paintHouses } from './houseAtlas';
 import { paintStationAtlas, VENDING_FRONT_HEIGHT, VENDING_FRONT_WIDTH } from './stationAtlas';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
@@ -259,31 +259,6 @@ function moquetteRow(r: Raster, y: number, rng: Random, yarns: readonly [Rgb, Rg
   }
 }
 
-// Ad posters: fictional, abstract adverts in the interior. Each is built from a layout
-// template (chosen by a hash of the seed and the poster's index) out of colour blocks, simple
-// shapes (a sun over hills, a cup, circles, waves) and rounded bars standing in for text. No
-// writing, no brands, no places: every colour comes from POSTER in the palette.
-
-/** One poster's cell in the atlas (texels), 3:2 landscape. */
-export const POSTER_CELL_WIDTH = 192;
-export const POSTER_CELL_HEIGHT = 128;
-/** Cells across and down the atlas. */
-export const POSTER_ATLAS_COLUMNS = 4;
-export const POSTER_ATLAS_ROWS = 4;
-/** How many posters the atlas holds. */
-export const POSTER_COUNT = POSTER_ATLAS_COLUMNS * POSTER_ATLAS_ROWS;
-/** The layout templates a poster is drawn from. */
-export const POSTER_TEMPLATES = ['landscape', 'cup', 'headline', 'split', 'waves'] as const;
-export type PosterTemplate = (typeof POSTER_TEMPLATES)[number];
-
-/** The layout template of poster `index` for a seed: a hash of (seed, index). */
-export function posterTemplate(seed: number, index: number): PosterTemplate {
-  return POSTER_TEMPLATES[hash(seed, index, POSTER_TEMPLATE_SALT) % POSTER_TEMPLATES.length] ?? 'headline';
-}
-
-const POSTER_TEMPLATE_SALT = 0x51a7;
-const POSTER_PAINT_SALT = 0x5a1d;
-
 /**
  * The signed distances (texels, negative inside) of a row of a cell's texels, `x0` to `x1`, their
  * middles at height `py`, into `out` by column. A row at a time, as a call a texel costs more than
@@ -427,128 +402,6 @@ function pick<T>(rng: Random, items: readonly T[]): T {
   return item;
 }
 
-/** Two different picks from `items`. */
-function pickTwo<T>(rng: Random, items: readonly T[]): [T, T] {
-  const i = Math.floor(rng.next() * items.length);
-  const j = (i + 1 + Math.floor(rng.next() * (items.length - 1))) % items.length;
-  return [items[i] as T, items[j] as T];
-}
-
-/** Lines of "text": rounded bars of varied lengths, left-aligned at (x, y). */
-function textLines(p: CellPainter, rng: Random, x: number, y: number, width: number, lines: number, height: number, gap: number, color: Rgb): void {
-  for (let i = 0; i < lines; i++) {
-    const w = width * (i === lines - 1 ? rng.range(0.35, 0.6) : rng.range(0.7, 1));
-    p.bar(x, y + i * (height + gap), w, height, color);
-  }
-}
-
-/** Paint poster `index` for a seed into its cell of the atlas raster. */
-function paintPoster(r: Raster, seed: number, index: number): void {
-  const col = index % POSTER_ATLAS_COLUMNS;
-  const row = Math.floor(index / POSTER_ATLAS_COLUMNS);
-  const p = new CellPainter(r, col * POSTER_CELL_WIDTH, row * POSTER_CELL_HEIGHT, POSTER_CELL_WIDTH, POSTER_CELL_HEIGHT);
-  const rng = createRandom(hash(seed, index, POSTER_PAINT_SALT));
-  const w = POSTER_CELL_WIDTH;
-  const h = POSTER_CELL_HEIGHT;
-  const paper = bytesOf(pick(rng, POSTER.paper));
-  const [a, b] = pickTwo(rng, POSTER.accent).map(bytesOf) as [Rgb, Rgb];
-  const headline = bytesOf(POSTER.ink[0]);
-  const body = bytesOf(POSTER.ink[1]);
-  const light = bytesOf(POSTER.light);
-  p.rect(0, 0, w, h, paper);
-
-  switch (posterTemplate(seed, index)) {
-    case 'landscape': {
-      // A picture panel: sun over two hills, with a caption below it.
-      const ph = h * 0.66;
-      p.rect(0, 0, w, ph, a);
-      const sx = w * rng.range(0.55, 0.8);
-      p.circle(sx, ph * 0.38, h * 0.16, bytesOf(POSTER.accent[2]));
-      p.circle(sx, ph * 0.38, h * 0.09, light);
-      p.triangle(-w * 0.1, ph, w * rng.range(0.25, 0.4), ph * rng.range(0.25, 0.4), w * 0.8, ph, b);
-      p.triangle(w * 0.35, ph, w * rng.range(0.65, 0.8), ph * rng.range(0.4, 0.55), w * 1.1, ph, bytesOf(POSTER.accent[4]));
-      p.bar(w * 0.08, ph + h * 0.08, w * 0.5, h * 0.09, headline);
-      textLines(p, rng, w * 0.08, ph + h * 0.21, w * 0.42, 1, h * 0.045, h * 0.03, body);
-      p.circle(w * 0.84, ph + h * 0.17, h * 0.1, b);
-      break;
-    }
-    case 'cup': {
-      // A product on a big disc, with bars to its right.
-      p.circle(w * 0.3, h * 0.52, h * 0.4, a);
-      const cx = w * 0.3;
-      const cw = h * 0.34;
-      p.ring(cx + cw * 0.55, h * 0.52, h * 0.08, h * 0.04, light);
-      p.rect(cx - cw / 2, h * 0.36, cw, h * 0.34, light, h * 0.06);
-      p.rect(cx - cw / 2 + h * 0.04, h * 0.42, cw * 0.18, h * 0.2, b, h * 0.03);
-      p.bar(cx - cw * 0.8, h * 0.74, cw * 1.6, h * 0.05, light);
-      p.bar(w * 0.6, h * 0.22, w * 0.32, h * 0.11, headline);
-      textLines(p, rng, w * 0.6, h * 0.42, w * 0.3, 3, h * 0.045, h * 0.045, body);
-      p.bar(w * 0.6, h * 0.76, w * 0.2, h * 0.09, b);
-      break;
-    }
-    case 'headline': {
-      // A colour band across the top, big stacked headline bars, circles in a corner.
-      p.rect(0, 0, w, h * 0.2, a);
-      p.bar(w * 0.07, h * 0.3, w * rng.range(0.55, 0.7), h * 0.12, headline);
-      p.bar(w * 0.07, h * 0.48, w * rng.range(0.4, 0.55), h * 0.12, b);
-      textLines(p, rng, w * 0.07, h * 0.68, w * 0.45, 2, h * 0.045, h * 0.05, body);
-      p.circle(w * 0.8, h * 0.66, h * 0.2, b);
-      p.circle(w * 0.9, h * 0.42, h * 0.1, a);
-      p.circle(w * 0.72, h * 0.86, h * 0.06, bytesOf(POSTER.accent[2]));
-      break;
-    }
-    case 'split': {
-      // Two blocks side by side: a bold circle motif on one, bars on the paper.
-      const left = rng.next() < 0.5;
-      const bx = left ? 0 : w * 0.5;
-      const tx = left ? w * 0.56 : w * 0.06;
-      p.rect(bx, 0, w * 0.5, h, a);
-      p.circle(bx + w * 0.25, h * 0.5, h * 0.3, light);
-      p.circle(bx + w * 0.25, h * 0.5, h * 0.18, b);
-      p.circle(bx + w * 0.38, h * 0.24, h * 0.07, light);
-      p.bar(tx, h * 0.2, w * 0.36, h * 0.1, headline);
-      textLines(p, rng, tx, h * 0.4, w * 0.36, 3, h * 0.045, h * 0.05, body);
-      p.bar(tx, h * 0.78, w * 0.18, h * 0.08, a);
-      break;
-    }
-    case 'waves': {
-      // A sea of layered waves under a sky, a sail, and a caption box.
-      p.rect(0, 0, w, h, a);
-      p.circle(w * 0.18, h * 0.24, h * 0.1, light);
-      p.wave(h * 0.55, h * 0.04, w * 0.35, rng.next() * 6, b);
-      p.wave(h * 0.7, h * 0.035, w * 0.28, rng.next() * 6, bytesOf(POSTER.accent[5]));
-      p.triangle(w * 0.62, h * 0.52, w * 0.62, h * 0.2, w * 0.76, h * 0.52, light);
-      p.rect(w * 0.06, h * 0.78, w * 0.6, h * 0.16, paper, h * 0.04);
-      p.bar(w * 0.1, h * 0.83, w * 0.32, h * 0.06, headline);
-      p.circle(w * 0.86, h * 0.84, h * 0.08, bytesOf(POSTER.accent[2]));
-      break;
-    }
-  }
-}
-
-/** The poster atlas: POSTER_COUNT posters for a seed, in a grid of cells. Pure. */
-export function paintPosters(seed: number): Raster {
-  const r = createRaster(POSTER_CELL_WIDTH * POSTER_ATLAS_COLUMNS, POSTER_CELL_HEIGHT * POSTER_ATLAS_ROWS);
-  for (let i = 0; i < POSTER_COUNT; i++) paintPoster(r, seed, i);
-  return r;
-}
-
-/** The atlas rectangle (u0, v0, u1, v1; v = 1 at the top) of poster `index`, for its quad's UVs. */
-export function posterUv(index: number): readonly [number, number, number, number] {
-  const i = ((index % POSTER_COUNT) + POSTER_COUNT) % POSTER_COUNT;
-  const col = i % POSTER_ATLAS_COLUMNS;
-  const row = Math.floor(i / POSTER_ATLAS_COLUMNS);
-  // Half a texel in from each edge, so filtering never bleeds in a neighbour.
-  const du = 0.5 / (POSTER_CELL_WIDTH * POSTER_ATLAS_COLUMNS);
-  const dv = 0.5 / (POSTER_CELL_HEIGHT * POSTER_ATLAS_ROWS);
-  return [
-    col / POSTER_ATLAS_COLUMNS + du,
-    1 - (row + 1) / POSTER_ATLAS_ROWS + dv,
-    (col + 1) / POSTER_ATLAS_COLUMNS - du,
-    1 - row / POSTER_ATLAS_ROWS - dv,
-  ];
-}
-
 /** Uniform random bytes in R: an ordered-free dither pattern sampled by screen position. */
 export function paintDither(seed: number): Raster {
   const rng = createRandom(seed);
@@ -566,7 +419,6 @@ export interface BakedImages {
   readonly relief: Raster;
   readonly woodGrain: Raster;
   readonly moquette: Raster;
-  readonly posters: Raster;
   /** Every cloud, bottom row first (cloudPaint.ts). */
   readonly clouds: CloudAtlas;
   readonly dither: Raster;
@@ -585,7 +437,6 @@ export function paintImages(seed: number): BakedImages {
     relief: bakeRelief(seed + 7),
     woodGrain: paintWoodGrain(seed + 3),
     moquette: paintMoquette(seed + 5),
-    posters: paintPosters(POSTER_SEED),
     clouds: paintCloudAtlas(seed + 100),
     dither: paintDither(seed + 4),
     kawara: paintKawara(seed + 29),
@@ -601,8 +452,8 @@ export interface BakedTextures {
   readonly woodGrain: DataTexture;
   /** Seat fabric: one seat per tile, the seam between seats down its middle. */
   readonly moquette: DataTexture;
-  /** The interior's ad posters, one per cell (see {@link posterUv}). */
-  readonly posters: DataTexture;
+  /** The carriage's advertisements, a cell a place (posters/atlas.ts); empty until posters/Posters.ts prints them. */
+  readonly posters: Texture;
   /** The clouds' atlas: masses of light, no colour, one set for every hour (cloudPaint.ts). */
   readonly clouds: DataTexture;
   /** Screen-space dither, sampled per pixel by gradients that would otherwise band. */
@@ -620,7 +471,7 @@ export interface BakedTextures {
   readonly maps: MapTextures;
 }
 
-type TextureKind = 'tile' | 'atlas' | 'dither';
+type TextureKind = 'tile' | 'dither';
 
 function toTexture(raster: Raster, kind: TextureKind): DataTexture {
   const texture = new DataTexture(raster.data, raster.width, raster.height, RGBAFormat, UnsignedByteType);
@@ -632,18 +483,24 @@ function toTexture(raster: Raster, kind: TextureKind): DataTexture {
     texture.colorSpace = NoColorSpace;
     texture.generateMipmaps = false;
   } else {
-    const tiles = kind === 'tile';
-    texture.wrapS = texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
+    texture.wrapS = texture.wrapT = RepeatWrapping;
     texture.magFilter = LinearFilter;
-    // The poster atlas is seen at a fixed distance, near its own size, so it needs no mipmaps:
-    // their smaller levels would blend each cell's edge with its neighbour's.
-    const atlas = kind === 'atlas';
-    texture.minFilter = atlas ? LinearFilter : LinearMipmapLinearFilter;
-    texture.generateMipmaps = !atlas;
-    // Surface textures and posters are colours.
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    // Surface textures are colours.
     texture.colorSpace = SRGBColorSpace;
   }
   texture.needsUpdate = true;
+  return texture;
+}
+
+/** The advertisements' texture, without a picture yet: small print seen a little askew, so with smaller levels and the ends' slant allowed for. */
+function posterTexture(): Texture {
+  const texture = new Texture();
+  texture.name = 'posters';
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -666,7 +523,7 @@ export function createTextures(images: BakedImages): Omit<BakedTextures, 'maps'>
     waves: slopeTexture(images.waves, images.relief),
     woodGrain: toTexture(images.woodGrain, 'tile'),
     moquette: toTexture(images.moquette, 'tile'),
-    posters: toTexture(images.posters, 'atlas'),
+    posters: posterTexture(),
     clouds: cloudTexture(images.clouds),
     dither: toTexture(images.dither, 'dither'),
     kawara: kawaraTexture(images.kawara),
@@ -739,7 +596,7 @@ export function bakeTimes(): BakeTimes {
   return times;
 }
 
-// Stations (#27): the vending machine's face, painted once like the posters: fictional, with
+// Stations (#27): the vending machine's face, painted once: fictional, with
 // no brand and no writing, only colour blocks (palette.ts, VENDING), into the station's trim
 // atlas (stationAtlas.ts).
 

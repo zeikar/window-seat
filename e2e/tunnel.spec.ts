@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { nextFeature } from '../src/world/line';
 import { tunnelDarkness, tunnelLampPositions } from '../src/world/tunnel';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, SMALL_VIEWPORT, waitFrames } from './views';
 
 // Tunnels seen from the carriage: frozen deep in the test seed's first tunnel the window is dark,
 // with a lamp in view and the interior's faint reflection on the glass; at the portal the view is
@@ -33,6 +33,8 @@ const collectErrors = (page: Page): string[] => {
 async function open(page: Page, query: string): Promise<void> {
   await page.goto(`./?seed=${SEED}&${query}`);
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
+  await postersPrinted(page);
+  await waitFrames(page, 2);
 }
 
 /** The frame as block averages (see DebugHandle.sampleGrid). */

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
+import { postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
 
 // The browser takes the page's graphics context away and gives it back (#153;
 // Engine.restoreContext): a driver reset, a laptop waking, a phone short of memory. All that was
@@ -35,6 +35,8 @@ for (const quality of ['low', 'medium'] as const) {
     await page.goto(`./?seed=7&freeze=500&quality=${quality}`);
     // The trees out of view are painted over the first frames.
     await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 40, null, RENDER_WAIT);
+    await postersPrinted(page);
+    await waitFrames(page, 2);
     const outside = await digest(page);
     const { programs, textures } = await page.evaluate(() => window.__windowSeat!.memory);
 

@@ -1,0 +1,67 @@
+import { FACE_FAMILY, Print, type Face, type PrintContext } from '../src/render/posters/print';
+import { SHEETS, type Sheet } from '../src/render/posters/sheets';
+
+/** A character, or figures set as one: the face it is in, its size, and where its foot stands on the sheet, in the sheet's units. */
+export interface SetType {
+  readonly face: Face;
+  readonly text: string;
+  readonly size: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+const FACES = Object.keys(FACE_FAMILY) as Face[];
+
+/** Draw a sheet on a context that draws nothing, and hear what is set in type. Every character is as wide as its size. */
+export function typeOf(sheet: Sheet, words = true): SetType[] {
+  const set: SetType[] = [];
+  let font = '';
+  let m: readonly [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+  const saved: (typeof m)[] = [];
+  const times = (a: number, b: number, c: number, d: number, e: number, f: number): void => {
+    const [A, B, C, D, E, F] = m;
+    m = [A * a + C * b, B * a + D * b, A * c + C * d, B * c + D * d, A * e + C * f + E, B * e + D * f + F];
+  };
+  const letter = (text: string, x: number, y: number): void => {
+    set.push({
+      face: FACES.find((face) => font.includes(FACE_FAMILY[face]))!,
+      text,
+      size: Number(/([\d.]+)px/.exec(font)![1]),
+      x: m[0] * x + m[2] * y + m[4],
+      y: m[1] * x + m[3] * y + m[5],
+    });
+  };
+  const gradient = { addColorStop: () => undefined };
+  const drawn: Record<string, unknown> = {
+    save: () => saved.push(m),
+    restore: () => (m = saved.pop()!),
+    translate: (x: number, y: number) => times(1, 0, 0, 1, x, y),
+    scale: (x: number, y: number) => times(x, 0, 0, y, 0, 0),
+    rotate: (turn: number) => times(Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), 0, 0),
+    transform: times,
+    fillText: letter,
+    strokeText: letter,
+    measureText: (text: string) => ({ width: 100 * (/^[!-~]/.test(text) ? text.length * 0.56 : 1), actualBoundingBoxLeft: -8, actualBoundingBoxRight: 92 }),
+    createLinearGradient: () => gradient,
+    createRadialGradient: () => gradient,
+  };
+  const context = new Proxy(drawn, {
+    get: (own, key) => own[key as string] ?? (() => undefined),
+    set: (own, key, value) => {
+      if (key === 'font') font = value as string;
+      else own[key as string] = value;
+      return true;
+    },
+  });
+  const print = new Print(context as unknown as PrintContext, words, 1);
+  sheet.draw(print);
+  print.finish();
+  return set;
+}
+
+/** Every character the advertisements set in each face, in code point order: what the faces' subsets hold. */
+export function posterCharacters(): Record<Face, string> {
+  const all = Object.values(SHEETS).flatMap((sheet) => typeOf(sheet));
+  const of = (face: Face): string => [...new Set(all.filter((set) => set.face === face).flatMap(({ text }) => [...text]))].sort().join('');
+  return { gothic: of('gothic'), mincho: of('mincho'), round: of('round') };
+}

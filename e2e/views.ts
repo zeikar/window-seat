@@ -65,6 +65,11 @@ export async function waitFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction((n) => window.__windowSeat!.frames >= n, frames + count, RENDER_WAIT);
 }
 
+/** Wait until the carriage's advertisements hang with their words: they are printed in idle moments once their faces have come, and then change the picture once. */
+export async function postersPrinted(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__windowSeat?.posters.printed, null, RENDER_WAIT);
+}
+
 /** The renderer's live resources (the debug handle's `memory`). */
 export type Resources = NonNullable<typeof window.__windowSeat>['memory'];
 
@@ -94,7 +99,7 @@ export async function firstFrameResources(page: Page): Promise<Resources> {
 
 /**
  * Open a reference view, frozen, at a preset (`?quality=`; without one, the e2e build's default,
- * Low), and wait until it has settled: a few frames drawn, and the station-name face loaded and
+ * Low), and wait until it has settled: a few frames drawn, the advertisements printed, and the station-name face loaded and
  * painted onto the boards (the repaint happens in the next update, the upload in the next draw).
  * `query` adds to the URL ({@link UNGRADED}).
  */
@@ -102,6 +107,7 @@ export async function openView(page: Page, view: ReferenceViewName, preset?: Qua
   await page.goto(`./?${referenceQuery(view)}${preset ? `&quality=${preset}` : ''}${query && `&${query}`}`);
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
+  await postersPrinted(page);
   await waitFrames(page, 3);
 }
 
