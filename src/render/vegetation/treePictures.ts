@@ -359,7 +359,7 @@ function susuki(rng: Random): TreePlan {
       for (let j = 0; j < 4; j++) {
         const step = (size * (1 - 0.22 * Math.abs(apart)) * rng.range(0.85, 1.1)) / 4;
         a += 0.13 + 0.09 * j + 0.07 * apart;
-        strokes.push({ x: x + (Math.sin(a) * step) / 2, y: y + (Math.cos(a) * step) / 2, hl: step * 0.78, hw: [0.0085, 0.0115, 0.0105, 0.007][j]!, turn: Math.PI / 2 - a, nx: k % 3 ? 0.3 : -0.3, ny: k % 3 ? 0.5 : 0, tone: BLOOM, z: z + 0.001 * (k * 4 + j) });
+        strokes.push({ x: x + (Math.sin(a) * step) / 2, y: y + (Math.cos(a) * step) / 2, hl: step * 0.78, hw: [0.0085, 0.0115, 0.0105, 0.007][j]!, turn: Math.PI / 2 - a, nx: (k % 2 ? 0.8 : -0.8), ny: 0.55, tone: BLOOM, z: z + 0.001 * (k * 4 + j) });
         x += Math.sin(a) * step;
         y += Math.cos(a) * step;
       }

@@ -271,15 +271,15 @@ describe('villages', () => {
     pools['vending-'] = MAX_VILLAGE_VENDING;
     for (const t of TREE_KINDS) pools[`tree-${t}`] = MAX_TREES_PER_KIND;
 
-    // 40 seeds in two halves, each well inside CI's time for one test.
-    it.each([1, 2])('over 20 seeds × 300 chunks, half %i', (half) => {
+    // 40 seeds in four parts, each well inside CI's time for one test on its slowest machine.
+    it.each([1, 2, 3, 4])('over 10 seeds × 300 chunks, part %i of 4', (part) => {
       const most: Record<string, number> = {};
       const count = (prefix: string, kinds: readonly string[]): void => {
         const here = new Map<string, number>();
         for (const k of kinds) here.set(k, (here.get(k) ?? 0) + 1);
         for (const [k, n] of here) most[prefix + k] = Math.max(most[prefix + k] ?? 0, n);
       };
-      for (let seed = half - 1; seed < 40; seed += 2) {
+      for (let seed = part - 1; seed < 40; seed += 4) {
         for (let k = -20; k < 280; k++) {
           const { vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
           count('vending-', vendingMachines.map(() => ''));
