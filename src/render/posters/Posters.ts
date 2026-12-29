@@ -6,13 +6,13 @@ import { atlasSize, cellOf } from './atlas';
 import type { drawFigure } from './figures/figures';
 import { hangPosters } from './hang';
 import { Print, SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from './print';
-import { hasFigure, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
+import { hasPicture, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
 
 /*
  * The carriage's advertisements in their one texture. From the first frame the sheets hang there small and
- * wordless, bars in place of their lines, and six of them without their figures. Once the faces and the figures'
+ * wordless, bars in place of their lines, and nine of them without their drawings. Once the faces and those
  * drawings (figures/, a chunk of their own) have come they are printed again while the page is idle, a sheet or a part of a
- * figure at a time, onto a canvas of the preset's size and from it into a texture of its own, which takes the first one's
+ * drawing at a time, onto a canvas of the preset's size and from it into a texture of its own, which takes the first one's
  * place when all are in it. That printing goes without what fails or is long in coming, and another follows when it is there.
  * The canvas stays: a lost graphics context takes the sheets from there.
  */
@@ -77,8 +77,8 @@ export function* printSheet(context: PrintContext, name: SheetName, place: numbe
   context.setTransform(scale, 0, 0, scale, x + gutter, y + gutter);
   // Every copy of a sheet is the same one, whatever the line.
   const print = new Print(context, words, SHEET_NAMES.indexOf(name) + 1, texels <= POSTER_FIRST_TEXELS);
-  if (hasFigure(name)) {
-    print.ground(print.down(0, SHEET_HEIGHT, ...SHEETS[name].figure.ground));
+  if (hasPicture(name)) {
+    print.ground(print.down(0, SHEET_HEIGHT, ...SHEETS[name].picture.ground));
     if (figures) yield* figures(context, name);
     print.onPaper();
   }
