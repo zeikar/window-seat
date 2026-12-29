@@ -2124,6 +2124,24 @@ export const LEAF_LIGHT = {
   settleS: 5,
 } as const;
 /**
+ * The sun off the water in the carriage (render/light/seaLight.ts, #301): streaks in waves of `cell` (m to a radian, along and up), leaning by `lean`, that waver about
+ * `hz` times a second; a streak is as broad as `line` says, from where it begins to where it is whole. It sets in from `fromY[0]` to `fromY[1]` over the floor (m) as faint as `wall`
+ * and is whole over the window (`fromY[2]`); over the advertisements' foot it falls to `paper.share`. It comes with the `coast`'s weight, whole
+ * where the clouds' shadows are at least `wholeAt` deep, and is `level` of the sun that comes in at the window.
+ */
+export const SEA_LIGHT = {
+  cell: [0.075, 0.032],
+  lean: -0.8,
+  hz: 0.1,
+  line: [0.62, 1],
+  fromY: [0.95, 1.9, 2.07],
+  wall: 0.14,
+  paper: { from: 2.2, to: 2.24, share: 0.4 },
+  coast: [0.45, 0.95],
+  wholeAt: 0.7,
+  level: 0.85,
+} as const;
+/**
  * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
  * wind, `crestM` apart on average, that move with the gusts. On one the leaves turn their pale undersides
  * up, `pale` of the way to it (and between two they stand `deep` darker), and lean `lean` further

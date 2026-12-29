@@ -981,6 +981,8 @@ export const WATERSIDE = {
  * own light (the hour's `cabin` colours) shades them, from its own direction (config.ts).
  */
 export const CARRIAGE = {
+  /** The sun's light as the sea casts it up into the car, over the sun's own colour (render/light/seaLight.ts). */
+  seaCast: 0xffe4b4,
   /** Off-white painted panels: the wall around the window. */
   wall: 0xedecee,
   /** Light grey metal: the window frame and mullion, panel seams and poster frames. */

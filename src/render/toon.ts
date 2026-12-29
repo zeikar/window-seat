@@ -119,6 +119,8 @@ export interface LookUniforms {
   /** The sun through a great tree's leaves (light/leafLight.ts), on the land and in the carriage: where it is, how deep its shade, how still it lies, and the wind's phase. */
   uLeafAt: IUniform<Vector4>;
   uLeafCabin: IUniform<Vector4>;
+  /** The sun off the water in the carriage (light/seaLight.ts): how strong it is, and how far on in its round. */
+  uSeaCabin: IUniform<Vector2>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -276,6 +278,7 @@ export function createLook(palette: Palette): Look {
     uCloudAt: { value: new Vector2() },
     uLeafAt: { value: new Vector4() },
     uLeafCabin: { value: new Vector4() },
+    uSeaCabin: { value: new Vector2() },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },
