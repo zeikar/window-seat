@@ -156,8 +156,11 @@ test('?quality=medium: a preset switch keeps the old environment until the new s
   // Step until the new size is filtered: at most 7 frames (the paused view's redraw at the switch
   // may run one), the old size's PMREM the surfaces' until the last.
   const untilFiltered = async (size: number, old: number): Promise<void> => {
-    for (let frame = 0; frame < 7 && (await stats(page)).pending; frame++) {
-      expect(await stats(page), `frame ${frame}`).toMatchObject({ size, pmremSize: old, renderTargets: SKY_LIGHT_GPU_TARGETS });
+    // One look a frame: what is printed in idle moments (the advertisements, the platforms) redraws a paused view between two.
+    for (let frame = 0; frame < 7; frame++) {
+      const now = await stats(page);
+      if (!now.pending) break;
+      expect(now, `frame ${frame}`).toMatchObject({ size, pmremSize: old, renderTargets: SKY_LIGHT_GPU_TARGETS });
       await steps(page, 1);
     }
     expect(await stats(page)).toMatchObject({ size, pmremSize: size, pending: false, renderTargets: SKY_LIGHT_GPU_TARGETS });
